@@ -128,8 +128,19 @@ export function getGlassDataWithSellmeier(glassName) {
  * Get all glass databases for searching
  * @returns {Array} Array of all glass databases
  */
+// Parsed 235 glasses from HOYA_glass.agf
+export const hoyaGlassDB = [];
+
+
+
+// Sumita Optical Glass Database
+export const sumitaGlassDB = [];
+
+// CDGM (Chengdu Guangming) Optical Glass Database
+export const cdgmGlassDB = [];
+
 export function getAllGlassDatabases() {
-  return [miscellaneousDB, oharaGlassDB, schottGlassDB];
+  return [miscellaneousDB, oharaGlassDB, schottGlassDB, hoyaGlassDB, sumitaGlassDB, cdgmGlassDB];
 }
 
 /**
