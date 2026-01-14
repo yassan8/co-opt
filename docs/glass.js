@@ -4,6 +4,7 @@ export const miscellaneousDB = [
     "name": "null",
     "nd": 1,
     "vd": 1e10,
+    "manufacturer": "Special",
     "sellmeier": {
       "A1": 0,
       "A2": 0,
@@ -17,6 +18,7 @@ export const miscellaneousDB = [
     "name": "AIR",
     "nd": 1,
     "vd": 1,
+    "manufacturer": "Special",
     "sellmeier": {
       "A1": 0,
       "A2": 0,
@@ -30,6 +32,7 @@ export const miscellaneousDB = [
     "name": "MIRROR",
     "nd": -1,
     "vd": 1,
+    "manufacturer": "Special",
     "sellmeier": {
       "A1": 0,
       "A2": 0,
@@ -81,9 +84,106 @@ export function calculateRefractiveIndex(sellmeierCoeffs, wavelength) {
 }
 
 /**
- * Get glass data with Sellmeier coefficients from all databases
+ * Calculate refractive index using Schott equation (used by CDGM)
+ * Schott formula: n² = A0 + A1*λ² + A2*λ⁻² + A3*λ⁻⁴ + A4*λ⁻⁶ + A5*λ⁻⁸
+ * @param {Object} schottCoeffs - Schott coefficients {A0, A1, A2, A3, A4, A5}
+ * @param {number} wavelength - Wavelength in micrometers (μm)
+ * @returns {number} Calculated refractive index
+ */
+export function calculateRefractiveIndexSchott(schottCoeffs, wavelength) {
+  if (!schottCoeffs || wavelength <= 0) {
+    return 1.0;
+  }
+  
+  const { A0, A1, A2, A3, A4, A5 } = schottCoeffs;
+  const lambda2 = wavelength * wavelength;
+  const lambdaMinus2 = 1 / lambda2;
+  const lambdaMinus4 = lambdaMinus2 * lambdaMinus2;
+  const lambdaMinus6 = lambdaMinus4 * lambdaMinus2;
+  const lambdaMinus8 = lambdaMinus4 * lambdaMinus4;
+  
+  try {
+    const n2 = A0 + A1 * lambda2 + A2 * lambdaMinus2 + A3 * lambdaMinus4 + A4 * lambdaMinus6 + A5 * lambdaMinus8;
+    const n = Math.sqrt(n2);
+    
+    // Sanity check
+    if (!isFinite(n) || n < 1.0 || n > 3.0) {
+      console.warn(`⚠️ Calculated refractive index (Schott) ${n} seems invalid for wavelength ${wavelength}μm`);
+      return 1.0;
+    }
+    
+    return n;
+  } catch (error) {
+    console.warn(`⚠️ Error calculating refractive index (Schott): ${error.message}`);
+    return 1.0;
+  }
+}
+
+/**
+ * Calculate refractive index using Sumita equation
+ * Sumita formula: n² = A0 + A1*λ² + A2*λ⁻² + A3*λ⁻⁴ + A4*λ⁻⁶ + A5*λ⁻⁸
+ * (Same as Schott formula, but stored separately for clarity)
+ * @param {Object} sumitaCoeffs - Sumita coefficients {A0, A1, A2, A3, A4, A5}
+ * @param {number} wavelength - Wavelength in micrometers (μm)
+ * @returns {number} Calculated refractive index
+ */
+export function calculateRefractiveIndexSumita(sumitaCoeffs, wavelength) {
+  if (!sumitaCoeffs || wavelength <= 0) {
+    return 1.0;
+  }
+  
+  const { A0, A1, A2, A3, A4, A5 } = sumitaCoeffs;
+  const lambda2 = wavelength * wavelength;
+  const lambdaMinus2 = 1 / lambda2;
+  const lambdaMinus4 = lambdaMinus2 * lambdaMinus2;
+  const lambdaMinus6 = lambdaMinus4 * lambdaMinus2;
+  const lambdaMinus8 = lambdaMinus4 * lambdaMinus4;
+  
+  try {
+    const n2 = A0 + A1 * lambda2 + A2 * lambdaMinus2 + A3 * lambdaMinus4 + A4 * lambdaMinus6 + A5 * lambdaMinus8;
+    const n = Math.sqrt(n2);
+    
+    // Sanity check
+    if (!isFinite(n) || n < 1.0 || n > 3.0) {
+      console.warn(`⚠️ Calculated refractive index (Sumita) ${n} seems invalid for wavelength ${wavelength}μm`);
+      return 1.0;
+    }
+    
+    return n;
+  } catch (error) {
+    console.warn(`⚠️ Error calculating refractive index (Sumita): ${error.message}`);
+    return 1.0;
+  }
+}
+
+/**
+ * Calculate refractive index for a glass at a given wavelength
+ * Automatically detects the formula type (Sellmeier, Schott, or Sumita)
+ * @param {Object} glassData - Glass data with coefficients
+ * @param {number} wavelength - Wavelength in micrometers (μm)
+ * @returns {number} Calculated refractive index
+ */
+export function calculateGlassRefractiveIndex(glassData, wavelength) {
+  if (!glassData || wavelength <= 0) {
+    return 1.0;
+  }
+  
+  if (glassData.sellmeier) {
+    return calculateRefractiveIndex(glassData.sellmeier, wavelength);
+  } else if (glassData.schott) {
+    return calculateRefractiveIndexSchott(glassData.schott, wavelength);
+  } else if (glassData.sumita) {
+    return calculateRefractiveIndexSumita(glassData.sumita, wavelength);
+  }
+  
+  // Fallback: return nd if available
+  return glassData.nd || 1.0;
+}
+
+/**
+ * Get glass data with coefficients from all databases
  * @param {string} glassName - Name of the glass material (or numeric string for direct refractive index)
- * @returns {Object|null} Glass data with Sellmeier coefficients or null if not found
+ * @returns {Object|null} Glass data with coefficients or null if not found
  */
 export function getGlassDataWithSellmeier(glassName) {
   if (!glassName) return null;
@@ -109,17 +209,12 @@ export function getGlassDataWithSellmeier(glassName) {
     };
   }
   
-  // Search in miscellaneousDB first
-  let glassData = miscellaneousDB.find(glass => glass.name === glassName);
-  if (glassData) return glassData;
-  
-  // Search in oharaGlassDB
-  glassData = oharaGlassDB.find(glass => glass.name === glassName);
-  if (glassData) return glassData;
-  
-  // Search in schottGlassDB
-  glassData = schottGlassDB.find(glass => glass.name === glassName);
-  if (glassData) return glassData;
+  // Search in all databases
+  const databases = getAllGlassDatabases();
+  for (const db of databases) {
+    const glassData = db.find(glass => glass.name === glassName);
+    if (glassData) return glassData;
+  }
   
   return null;
 }
@@ -128,8 +223,21 @@ export function getGlassDataWithSellmeier(glassName) {
  * Get all glass databases for searching
  * @returns {Array} Array of all glass databases
  */
+// Parsed 235 glasses from HOYA_glass.agf
+export const hoyaGlassDB = [];
+
+
+
+// Sumita Optical Glass Database
+export const sumitaGlassDB = [];
+
+
+// CDGM (Chengdu Guangming) Optical Glass Database
+export const cdgmGlassDB = [];
+
+
 export function getAllGlassDatabases() {
-  return [miscellaneousDB, oharaGlassDB, schottGlassDB];
+  return [miscellaneousDB, oharaGlassDB, schottGlassDB, hoyaGlassDB, sumitaGlassDB, cdgmGlassDB];
 }
 
 /**
@@ -165,6 +273,7 @@ export function findSimilarGlassesByNdVd(targetNd, targetVd, maxResults = 20) {
         name: String(glass.name),
         nd,
         vd,
+        manufacturer: glass.manufacturer || 'Unknown',
         ndDiff,
         vdDiff,
         totalDiff
@@ -255,7 +364,7 @@ export function findSimilarGlassNames(query, maxResults = 20) {
       if (nn.includes(qn) || qn.includes(nn)) score = 0;
       else score = __levenshteinDistance(qn, nn, 24);
 
-      out.push({ name, score });
+      out.push({ name, score, manufacturer: g.manufacturer || 'Unknown' });
     }
   }
 

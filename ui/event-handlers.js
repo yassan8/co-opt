@@ -646,7 +646,6 @@ const ensurePopupMessageHandler = () => {
 
     window.addEventListener('message', messageHandler);
     window.popupMessageHandlerRegistered = true;
-    console.log('📡 Popup message handler registered');
 };
 
 async function executeCrossSectionView({
@@ -1088,7 +1087,6 @@ function updateColorButtonStates(objectBtn, segmentBtn, activeMode) {
  * @param {Function} options.drawOpticalSystemSurfaceWrapper - Function to draw surfaces
  */
 export function setupViewButtons(options) {
-    console.log('🔧 setupViewButtons called with options:', options);
     
     if (!options) {
         throw new Error('❌ setupViewButtons: options parameter is required');
@@ -1105,18 +1103,6 @@ export function setupViewButtons(options) {
         calculateOpticalSystemOffset,
         drawOpticalSystemSurfaceWrapper
     } = options;
-
-    console.log('🔧 setupViewButtons: Extracted options:', {
-        scene: !!scene,
-        camera: !!camera,
-        controls: !!controls,
-        renderer: !!renderer,
-        drawOptimizedRaysFromObjects: !!drawOptimizedRaysFromObjects,
-        getOpticalSystemRows: !!getOpticalSystemRows,
-        getObjectRows: !!getObjectRows,
-        calculateOpticalSystemOffset: !!calculateOpticalSystemOffset,
-        drawOpticalSystemSurfaceWrapper: !!drawOpticalSystemSurfaceWrapper
-    });
 
     // Validate required options
     if (!scene || !camera || !controls || !renderer) {
@@ -1154,25 +1140,11 @@ export function setupViewButtons(options) {
  * Setup simplified view buttons without complex dependencies
  */
 export function setupSimpleViewButtons() {
-    console.log('🔧 Setting up simplified view buttons...');
-    console.log('🔧 Available functions check:', {
-        getOpticalSystemRows: typeof window.getOpticalSystemRows,
-        getObjectRows: typeof window.getObjectRows,
-        generateCrossBeam: typeof window.generateCrossBeam,
-        generateInfiniteSystemCrossBeam: typeof window.generateInfiniteSystemCrossBeam,
-        drawOpticalSystemSurfaces: typeof window.drawOpticalSystemSurfaces,
-        drawCrossBeamRays: typeof window.drawCrossBeamRays
-    });
     
     // X-Z View button (modified functionality)
     const xzBtn = document.getElementById('view-xz-btn');
-    console.log('🔧 X-Z button element:', xzBtn);
     if (xzBtn) {
-        console.log('🔧 Adding event listener to X-Z button');
         xzBtn.addEventListener('click', async function() {
-            console.log('🎯 X-Z view button clicked - Draw Cross based functionality');
-            console.log('🔧 Button event fired successfully');
-            
             try {
                 await executeCrossSectionView({ viewAxis: 'XZ', buttonElement: xzBtn });
             } catch (error) {
@@ -1183,13 +1155,8 @@ export function setupSimpleViewButtons() {
     
     // Y-Z View button (modified functionality)
     const yzBtn = document.getElementById('view-yz-btn');
-    console.log('🔧 Y-Z button element:', yzBtn);
     if (yzBtn) {
-        console.log('🔧 Adding event listener to Y-Z button');
         yzBtn.addEventListener('click', async function() {
-            console.log('🎯 Y-Z view button clicked - Draw Cross based functionality');
-            console.log('🔧 Button event fired successfully');
-            
             try {
                 await executeCrossSectionView({ viewAxis: 'YZ', buttonElement: yzBtn });
             } catch (error) {
@@ -1197,8 +1164,6 @@ export function setupSimpleViewButtons() {
             }
         });
     }
-    
-    console.log('✅ Simplified view buttons set up');
 }
 
 /**
@@ -1206,7 +1171,6 @@ export function setupSimpleViewButtons() {
  * Handles table data changes and automatically clears optical elements when needed
  */
 export function setupOpticalSystemChangeListeners(scene) {
-    console.log('🔧 Setting up optical system change listeners...');
 
     // Guard: avoid duplicate listener registration.
     if (window.__opticalSystemChangeListenersBound) {
@@ -3986,6 +3950,7 @@ export function setupOpticalSystemChangeListeners(scene) {
             const zernikeSampling = popupZernikeSampling ? parseInt(popupZernikeSampling.value, 10) : sampling;
             const logScale = !!(popupLog && popupLog.checked);
             const forceWasm = !!(popupForceWasm && popupForceWasm.checked);
+            const PSF_DEBUG = !!(typeof globalThis !== 'undefined' && globalThis.__PSF_DEBUG);
 
             const openerObject = getOpenerEl('psf-object-select');
             const openerSampling = getOpenerEl('psf-sampling-select');
@@ -4274,13 +4239,20 @@ export function setupOpticalSystemChangeListeners(scene) {
                     }
                     
                     onProgress({ percent: 0, phase: 'opd', message: 'OPD...' });
-                    const wavefrontMap = await raceWithCancel(analyzer.generateWavefrontMap(fieldSetting, Number.isFinite(zernikeSampling) ? zernikeSampling : sampling, 'circular', {
-                        // Use raw OPD data directly (no Zernike approximation)
-                        recordRays: true,  // Record ray data
+                    const wavefrontGridSize = Number.isFinite(zernikeSampling) ? Math.max(16, Math.floor(Number(zernikeSampling))) : Math.max(16, Math.floor(Number(sampling) || 128));
+                    const wavefrontMap = await raceWithCancel(analyzer.generateWavefrontMap(fieldSetting, wavefrontGridSize, 'circular', {
+                        // Match OPD display pipeline:
+                        // - referenceSphere
+                        // - no Zernike fit
+                        // - piston+tilt removed (display)
+                        recordRays: false,
                         progressEvery: 0,
-                        zernikeMaxNoll: 36,
-                        renderFromZernike: false,  // Use raw OPD data
-                        // Use raw OPD with geometric tilt, let PSF calculator remove it
+                        renderFromZernike: false,
+                        skipZernikeFit: true,
+                        opdMode: 'referenceSphere',
+                        opdDisplayMode: 'pistonTiltRemoved',
+                        diagnoseDiscontinuities: PSF_DEBUG,
+                        diagTopK: 8,
                         cancelToken: activeCancelToken,
                         onProgress: (evt) => {
                             const p = Number(evt && evt.percent);
@@ -4299,32 +4271,6 @@ export function setupOpticalSystemChangeListeners(scene) {
                         throw err;
                     }
 
-                    // Get raw ray data from wavefrontMap
-                    const rawRays = wavefrontMap && wavefrontMap.rayData ? wavefrontMap.rayData : [];
-                    if (!Array.isArray(rawRays) || rawRays.length === 0) {
-                        throw new Error('No ray data available for PSF calculation');
-                    }
-                    
-                    // Debug: Check ray data structure
-                    console.log('🔍 [PSF Popup] Ray data count:', rawRays.length);
-                    if (rawRays.length > 0) {
-                        console.log('🔍 [PSF Popup] First ray structure:', Object.keys(rawRays[0]));
-                        console.log('🔍 [PSF Popup] First 3 rays:', rawRays.slice(0, 3).map(r => ({
-                            pupilX: r.pupilX, 
-                            pupilY: r.pupilY, 
-                            opd: r.opd
-                        })));
-                        
-                        // Check pupil coordinate range
-                        const validRays = rawRays.filter(r => !r.isVignetted);
-                        if (validRays.length > 0) {
-                            const pupilXs = validRays.map(r => r.pupilX || 0);
-                            const pupilYs = validRays.map(r => r.pupilY || 0);
-                            console.log('🔍 [PSF Popup] Pupil X range:', Math.min(...pupilXs), 'to', Math.max(...pupilXs));
-                            console.log('🔍 [PSF Popup] Pupil Y range:', Math.min(...pupilYs), 'to', Math.max(...pupilYs));
-                        }
-                    }
-                    
                     // Debug: Check wavefront map metadata
                     console.log('🔍 [PSF Popup] Wavefront map keys:', Object.keys(wavefrontMap));
                     console.log('🔍 [PSF Popup] pupilPhysicalRadiusMm:', wavefrontMap.pupilPhysicalRadiusMm);
@@ -4340,33 +4286,123 @@ export function setupOpticalSystemChangeListeners(scene) {
                     
                     console.log('🔍 [PSF Popup] Using actualPupilRadiusMm:', actualPupilRadiusMm);
 
-                    // Convert to PSF calculator format
-                    // Use raw pupil coordinates as-is (already normalized by generateWavefrontMap)
+                    // Convert to PSF calculator format (gridData)
+                    // Build OPD grid from the wavefront map samples (piston+tilt removed display OPD).
+                    const gridSize = Number.isFinite(sampling) ? Math.max(16, Math.floor(Number(sampling))) : 128;
+                    const s = Math.max(2, Math.floor(Number(gridSize)));
+                    const opdGrid = Array.from({ length: s }, () => new Float32Array(s));
+                    const ampGrid = Array.from({ length: s }, () => new Float32Array(s));
+                    const maskGrid = Array.from({ length: s }, () => Array(s).fill(false));
+                    const xCoords = new Float32Array(s);
+                    const yCoords = new Float32Array(s);
+
+                    const pupilRange = (Number.isFinite(Number(wavefrontMap?.pupilRange)) && Number(wavefrontMap.pupilRange) > 0)
+                        ? Number(wavefrontMap.pupilRange)
+                        : 1.0;
+                    for (let i = 0; i < s; i++) {
+                        const t = (i / (s - 1 || 1)) * 2 - 1;
+                        xCoords[i] = t * pupilRange;
+                        yCoords[i] = t * pupilRange;
+                    }
+
+                    const coords = Array.isArray(wavefrontMap?.pupilCoordinates) ? wavefrontMap.pupilCoordinates : [];
+                    const opdMicrons = (wavefrontMap?.display && Array.isArray(wavefrontMap.display.opds))
+                        ? wavefrontMap.display.opds
+                        : (Array.isArray(wavefrontMap?.opds) ? wavefrontMap.opds : []);
+                    const n = Math.min(coords.length, opdMicrons.length);
+                    for (let k = 0; k < n; k++) {
+                        const c = coords[k];
+                        const ix = Number.isInteger(c?.ix) ? c.ix : null;
+                        const iy = Number.isInteger(c?.iy) ? c.iy : null;
+                        if (ix === null || iy === null) continue;
+                        if (ix < 0 || ix >= s || iy < 0 || iy >= s) continue;
+                        const vMicrons = Number(opdMicrons[k]);
+                        if (!Number.isFinite(vMicrons)) continue;
+                        maskGrid[iy][ix] = true;
+                        opdGrid[iy][ix] = vMicrons;
+                        ampGrid[iy][ix] = 1.0;
+                    }
+
                     const opdData = {
+                        gridSize: s,
                         wavelength: wavelength,
-                        rayData: rawRays.map(ray => ({
-                            pupilX: ray.pupilX || ray.x || 0,
-                            pupilY: ray.pupilY || ray.y || 0,
-                            opd: ray.opd || 0,
-                            isVignetted: ray.isVignetted || false
-                        }))
+                        gridData: {
+                            opd: opdGrid,
+                            amplitude: ampGrid,
+                            pupilMask: maskGrid,
+                            xCoords,
+                            yCoords
+                        }
                     };
                     
-                    // Debug: OPD statistics
-                    const validOpdRays = opdData.rayData.filter(r => !r.isVignetted);
-                    if (validOpdRays.length > 0) {
-                        const opdValues = validOpdRays.map(r => r.opd);
-                        const opdMin = Math.min(...opdValues);
-                        const opdMax = Math.max(...opdValues);
-                        const opdMean = opdValues.reduce((a, b) => a + b, 0) / opdValues.length;
-                        const opdPV = opdMax - opdMin;
-                        console.log('🔍 [PSF Popup] OPD stats (μm):', {
-                            min: opdMin.toFixed(6),
-                            max: opdMax.toFixed(6),
-                            mean: opdMean.toFixed(6),
-                            PV: opdPV.toFixed(6)
-                        });
-                    }
+                    // OPD grid stats: valid coverage + RMS + P-V.
+                    try {
+                        let valid = 0;
+                        let sum = 0;
+                        let sum2 = 0;
+                        let min = Infinity;
+                        let max = -Infinity;
+                        for (let iy = 0; iy < s; iy++) {
+                            for (let ix = 0; ix < s; ix++) {
+                                if (!maskGrid[iy][ix]) continue;
+                                const v = Number(opdGrid[iy][ix]);
+                                if (!Number.isFinite(v)) continue;
+                                valid++;
+                                sum += v;
+                                sum2 += v * v;
+                                if (v < min) min = v;
+                                if (v > max) max = v;
+                            }
+                        }
+                        const mean = valid ? (sum / valid) : NaN;
+                        const rms = valid ? Math.sqrt(Math.max(0, sum2 / valid - mean * mean)) : NaN;
+                        const ptp = (Number.isFinite(min) && Number.isFinite(max)) ? (max - min) : NaN;
+                        const rmsW = (Number.isFinite(rms) && Number.isFinite(wavelength) && wavelength > 0) ? (rms / wavelength) : NaN;
+                        const ptpW = (Number.isFinite(ptp) && Number.isFinite(wavelength) && wavelength > 0) ? (ptp / wavelength) : NaN;
+                        const line = '📌 [PSF popup] OPD grid stats: valid=' + valid + '/' + (s * s) +
+                            ' (' + (100 * valid / (s * s)).toFixed(1) + '%)' +
+                            ' rms=' + (Number.isFinite(rms) ? rms.toExponential(3) : String(rms)) + 'µm' +
+                            ' (' + (Number.isFinite(rmsW) ? rmsW.toExponential(3) : String(rmsW)) + 'λ)' +
+                            ' ptp=' + (Number.isFinite(ptp) ? ptp.toExponential(3) : String(ptp)) + 'µm' +
+                            ' (' + (Number.isFinite(ptpW) ? ptpW.toExponential(3) : String(ptpW)) + 'λ)';
+                        console.log(line);
+                        try {
+                            if (window.opener && window.opener.console && typeof window.opener.console.log === 'function') {
+                                window.opener.console.log(line);
+                            }
+                        } catch (_) {}
+                        if (wavefrontMap?.pupilMaskStats) {
+                            console.log('📌 [PSF popup] pupilMaskStats:', wavefrontMap.pupilMaskStats);
+                        }
+
+                        try {
+                            const mode = wavefrontMap && wavefrontMap.pupilSamplingMode;
+                            const bestEffort = !!(wavefrontMap && wavefrontMap.bestEffortVignettedPupil);
+                            if (mode) {
+                                const msg = '📌 [PSF popup] pupilSamplingMode=' + String(mode) + (bestEffort ? ' (bestEffortVignettedPupil=true)' : '');
+                                console.log(msg);
+                                try {
+                                    if (window.opener && window.opener.console && typeof window.opener.console.log === 'function') {
+                                        window.opener.console.log(msg);
+                                    }
+                                } catch (_) {}
+                            }
+
+                            const reasons = (wavefrontMap && wavefrontMap.invalidReasonCounts) ? wavefrontMap.invalidReasonCounts : null;
+                            const top = reasons
+                                ? Object.entries(reasons).sort((a, b) => ((b && b[1]) || 0) - ((a && a[1]) || 0)).slice(0, 8)
+                                : [];
+                            if (top.length) {
+                                const msg = '📌 [PSF popup] invalid reasons top: ' + top.map((kv) => String(kv && kv[0]) + ':' + String(kv && kv[1])).join(', ');
+                                console.log(msg);
+                                try {
+                                    if (window.opener && window.opener.console && typeof window.opener.console.log === 'function') {
+                                        window.opener.console.log(msg);
+                                    }
+                                } catch (_) {}
+                            }
+                        } catch (_) {}
+                    } catch (_) {}
 
                     let pupilDiameterMm = actualPupilRadiusMm * 2;  // Use actual entrance pupil diameter
                     let focalLengthMm = 100.0;
@@ -4420,7 +4456,9 @@ export function setupOpticalSystemChangeListeners(scene) {
                         pupilDiameter: pupilDiameterMm,
                         focalLength: focalLengthMm,
                         forceImplementation: forceWasm ? 'wasm' : null,
-                        removeTilt: true,  // Remove best-fit plane during PSF calculation
+                        // Zernike render removes piston+tilt (Noll 1..3) by design.
+                        // Still safe to leave removeTilt=true for robustness; but keep it off to preserve definition.
+                        removeTilt: false,
                         onProgress: (evt) => {
                             const p = Number(evt && evt.percent);
                             const msg = (evt && evt.message) || (evt && evt.phase) || 'PSF...';
@@ -4995,5 +5033,4 @@ export function setupOpticalSystemChangeListeners(scene) {
                 });
         }
     
-    console.log('✅ Optical system change listeners set up');
 }
