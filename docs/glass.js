@@ -1,4 +1,5 @@
 
+
 export const miscellaneousDB = [
   {
     "name": "null",
@@ -239,6 +240,7 @@ export const cdgmGlassDB = [];
 export function getAllGlassDatabases() {
   return [miscellaneousDB, oharaGlassDB, schottGlassDB, hoyaGlassDB, sumitaGlassDB, cdgmGlassDB];
 }
+
 
 /**
  * Find similar glasses by nd/vd (Abbe) using a simple weighted distance.
