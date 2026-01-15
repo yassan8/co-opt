@@ -249,7 +249,7 @@ export function getAllGlassDatabases() {
  * @param {number} targetNd
  * @param {number} targetVd
  * @param {number} [maxResults=20]
- * @returns {Array<{name:string, nd:number, vd:number, ndDiff:number, vdDiff:number, totalDiff:number}>}
+ * @returns {Array<{name:string, nd:number, vd:number, manufacturer:string, price:(number|null), ndDiff:number, vdDiff:number, totalDiff:number}>}
  */
 export function findSimilarGlassesByNdVd(targetNd, targetVd, maxResults = 20) {
   if (!Number.isFinite(targetNd) || !Number.isFinite(targetVd)) return [];
@@ -257,7 +257,7 @@ export function findSimilarGlassesByNdVd(targetNd, targetVd, maxResults = 20) {
   if (targetVd <= 0) return [];
 
   const dbs = getAllGlassDatabases();
-  /** @type {Array<{name:string, nd:number, vd:number, ndDiff:number, vdDiff:number, totalDiff:number}>} */
+  /** @type {Array<{name:string, nd:number, vd:number, manufacturer:string, price:(number|null), ndDiff:number, vdDiff:number, totalDiff:number}>} */
   const out = [];
 
   for (const db of dbs) {
@@ -276,6 +276,7 @@ export function findSimilarGlassesByNdVd(targetNd, targetVd, maxResults = 20) {
         nd,
         vd,
         manufacturer: glass.manufacturer || 'Unknown',
+        price: Number.isFinite(glass.price) ? Number(glass.price) : null,
         ndDiff,
         vdDiff,
         totalDiff
@@ -340,7 +341,7 @@ function __levenshteinDistance(a, b, maxDistance = 32) {
  *
  * @param {string} query
  * @param {number} [maxResults=20]
- * @returns {Array<{name:string, score:number}>}
+ * @returns {Array<{name:string, score:number, manufacturer:string, price:(number|null)}>} 
  */
 export function findSimilarGlassNames(query, maxResults = 20) {
   const q = String(query ?? '').trim();
@@ -350,7 +351,7 @@ export function findSimilarGlassNames(query, maxResults = 20) {
   if (qn === '') return [];
 
   const dbs = getAllGlassDatabases();
-  /** @type {Array<{name:string, score:number}>} */
+  /** @type {Array<{name:string, score:number, manufacturer:string, price:(number|null)}>} */
   const out = [];
 
   for (const db of dbs) {
@@ -366,7 +367,12 @@ export function findSimilarGlassNames(query, maxResults = 20) {
       if (nn.includes(qn) || qn.includes(nn)) score = 0;
       else score = __levenshteinDistance(qn, nn, 24);
 
-      out.push({ name, score, manufacturer: g.manufacturer || 'Unknown' });
+      out.push({
+        name,
+        score,
+        manufacturer: g.manufacturer || 'Unknown',
+        price: Number.isFinite(g.price) ? Number(g.price) : null,
+      });
     }
   }
 
