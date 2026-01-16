@@ -1,3 +1,5 @@
+import { hikariGlassDB } from './hikari_catalog.js';
+
 
 
 export const miscellaneousDB = [
@@ -238,7 +240,7 @@ export const cdgmGlassDB = [];
 
 
 export function getAllGlassDatabases() {
-  return [miscellaneousDB, oharaGlassDB, schottGlassDB, hoyaGlassDB, sumitaGlassDB, cdgmGlassDB];
+  return [miscellaneousDB, oharaGlassDB, schottGlassDB, hoyaGlassDB, hikariGlassDB, sumitaGlassDB, cdgmGlassDB];
 }
 
 
