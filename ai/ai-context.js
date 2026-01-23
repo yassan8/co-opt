@@ -4,9 +4,9 @@
  * Converts the current optical system state into a token-efficient JSON format for the LLM.
  */
 
-import { getOpticalSystemRows, getObjectRows, getSourceRows } from './utils/data-utils.js';
-import { calculateSeidelCoefficients } from './evaluation/aberrations/seidel-coefficients.js';
-import { calculateParaxialData } from './raytracing/core/ray-paraxial.js';
+import { getOpticalSystemRows, getObjectRows, getSourceRows } from '../utils/data-utils.js';
+import { calculateSeidelCoefficients } from '../evaluation/aberrations/seidel-coefficients.js';
+import { calculateParaxialData } from '../raytracing/core/ray-paraxial.js';
 
 function loadSystemConfigurationsRaw() {
     try {
