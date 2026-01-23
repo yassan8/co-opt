@@ -16,7 +16,7 @@ if (!globalThis.localStorage || typeof globalThis.localStorage.getItem !== 'func
 }
 
 // Load Transverse Aberration module
-const { calculateTransverseAberration, findStopSurfaceIndex } = await import('./eva-transverse-aberration.js');
+const { calculateTransverseAberration, findStopSurfaceIndex } = await import('../evaluation/aberrations/transverse-aberration.js');
 
 function cloneJson(x) {
   return JSON.parse(JSON.stringify(x));
