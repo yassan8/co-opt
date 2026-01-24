@@ -1212,7 +1212,7 @@ class SystemRequirementsEditor {
         const t1c = compact(t1);
         const t2c = compact(t2);
         const isCb = (v) => v === 'ct' || v === 'coordtrans' || v === 'coordinatebreak';
-        return isCb(stc) || isCb(t1c) || isCb(t2c) || st === 'coord break' || st === 'coordinate break' || t1 === 'coord break' || t1 === 'coordinate break' || t2 === 'coord break' || t2 === 'coordinate break';
+        return isCb(stc) || isCb(t1c) || isCb(t2c) || st === 'coord trans' || st === 'coordinate transform' || t1 === 'coord trans' || t1 === 'coordinate transform' || t2 === 'coord trans' || t2 === 'coordinate transform';
       };
 
       const imageIdx = (() => {
