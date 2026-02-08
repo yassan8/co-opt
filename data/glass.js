@@ -1,4 +1,4 @@
-import { hikariGlassDB } from './hikari_catalog.js';
+import { hikariGlassDB } from './hikari_catalog.ts';
 
 
 
