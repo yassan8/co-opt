@@ -16,8 +16,8 @@ import { APP_CONFIG, initializeReferences, setIsGeneratingSpotDiagram, setIsGene
 import { initializeThreeJS, initializeLighting, renderScene, animate } from './core/scene-setup.js';
 
 // Table data modules
-import { loadTableData as loadSourceTableData, saveTableData as saveSourceTableData, tableSource } from './data/table-source.js';
-import { loadTableData as loadObjectTableData, saveTableData as saveObjectTableData, tableObject } from './data/table-object.js';
+import { loadTableData as loadSourceTableData, saveTableData as saveSourceTableData, tableSource, mountTableSourceIfReady } from './data/table-source.js';
+import { loadTableData as loadObjectTableData, saveTableData as saveObjectTableData, tableObject, mountTableObjectIfReady } from './data/table-object.js';
 import { loadTableData as loadOpticalSystemTableData, saveTableData as saveLensTableData, tableOpticalSystem, updateAllRefractiveIndices, updateOpticalPropertiesFromMaterial } from './data/table-optical-system.js';
 
 // Optical system modules
@@ -57,7 +57,7 @@ import { initAIAssistant } from './ai/ai-assistant.js';
 import { setRayEmissionPattern, setRayColorMode, getRayEmissionPattern, getRayColorMode, optimizeObjectPositionForStop, optimizeAngleObjectPosition, generateRayStartPointsForObject, drawRayWithSegmentColors } from './optical/ray-renderer.js';
 
 // UI modules
-import { setupRayPatternButtons, setupRayColorButtons, setupViewButtons, setupOpticalSystemChangeListeners, setupSimpleViewButtons, setupTransformationControls, updateTransformSurfaceSelect } from './ui/event-handlers.js';
+import { setupRayPatternButtons, setupRayColorButtons, setupViewButtons, setupOpticalSystemChangeListeners, setupSimpleViewButtons, setupTransformationControls, updateTransformSurfaceSelect, setupAnalysisWindows } from './ui/event-handlers.js';
 import { updateSurfaceNumberSelect, updateAllUIElements, initializeUIEventListeners } from './ui/ui-updates.js';
 import { loadFromCompressedDataHashIfPresent, setupDOMEventHandlers, loadSystemConfigurations, saveSystemConfigurations, loadActiveConfigurationToTables, refreshBlockInspector } from './ui/dom-event-handlers.js';
 import { updateWavefrontObjectSelect, initializeWavefrontObjectUI, debugResetObjectTable } from './ui/wavefront-object-select.js';
@@ -87,8 +87,9 @@ import { clearAllDrawing, showSpotDiagram, showTransverseAberrationDiagram, show
 import * as THREE from 'three';
 import { OrbitControls } from 'OrbitControls';
 
-// Export THREE to global scope for test scripts
+// Export THREE and OrbitControls to global scope for popup windows
 window.THREE = THREE;
+window.OrbitControls = OrbitControls;
 
 // Global WASM system instance
 let wasmSystem = null;
@@ -113,10 +114,11 @@ async function initializeApplication() {
         // ForceWASMSystemがグローバルに利用可能かチェック
         const ForceWASMSystemClass = globalThis.ForceWASMSystem || window?.ForceWASMSystem;
         if (!ForceWASMSystemClass) {
-            throw new Error('ForceWASMSystem not available. Make sure wasm/raytracing/force-wasm-system.js is loaded.');
+            console.warn('ForceWASMSystem not available. Continuing without WASM acceleration.');
+            wasmSystem = null;
+        } else {
+            wasmSystem = new ForceWASMSystemClass();
         }
-        
-        wasmSystem = new ForceWASMSystemClass();
         // Ensure getter returns the latest instance even if initialization fails.
         try {
             if (typeof globalThis !== 'undefined') globalThis.getWASMSystem = () => wasmSystem;
@@ -140,6 +142,10 @@ async function initializeApplication() {
         
         // Initialize THREE.js scene components
         const { scene, camera, renderer, controls } = initializeThreeJS();
+
+        // Ensure React-rendered tables are mounted before wiring references
+        try { mountTableSourceIfReady(); } catch (_) {}
+        try { mountTableObjectIfReady(); } catch (_) {}
         
         // Initialize lighting
         const lightingResult = initializeLighting(scene);
@@ -171,6 +177,13 @@ async function initializeApplication() {
         try {
             setupTransformationControls();
         } catch (error) {
+        }
+        
+        try {
+            // Setup analysis window buttons (must be called after React mount)
+            setupAnalysisWindows();
+        } catch (error) {
+            console.error('Failed to setup analysis windows:', error);
         }
         
         try {
@@ -1342,50 +1355,51 @@ window.updateSurfaceNumberSelect = updateSurfaceNumberSelect;
 // APPLICATION STARTUP
 // =============================================================================
 
-// Initialize application on DOM content loaded
-if (typeof document !== 'undefined' && document?.addEventListener) document.addEventListener('DOMContentLoaded', async function() {
-    try {
-        // Initialize the main application
-
-        initAIAssistant();
-        const appComponents = await initializeApplication();
+const startApplicationOnce = (() => {
+    let started = false;
+    return async () => {
+        if (started) return;
+        started = true;
+        try {
+            initAIAssistant();
+            const appComponents = await initializeApplication();
         
-        if (!appComponents) {
-            throw new Error('Failed to initialize application components');
-        }
+            if (!appComponents) {
+                throw new Error('Failed to initialize application components');
+            }
         
         // Store references globally for backward compatibility
-        if (appComponents) {
-            window.scene = appComponents.scene;
-            window.camera = appComponents.camera;
-            window.renderer = appComponents.renderer;
-            window.controls = appComponents.controls;
-            window.ambientLight = appComponents.ambientLight;
-            window.directionalLight = appComponents.directionalLight;
-        } else {
-        }
+            if (appComponents) {
+                window.scene = appComponents.scene;
+                window.camera = appComponents.camera;
+                window.renderer = appComponents.renderer;
+                window.controls = appComponents.controls;
+                window.ambientLight = appComponents.ambientLight;
+                window.directionalLight = appComponents.directionalLight;
+            } else {
+            }
         
         // Store table references globally
-        window.tableOpticalSystem = tableOpticalSystem;
-        window.tableObject = tableObject;
-        window.tableSource = tableSource;
+            window.tableOpticalSystem = tableOpticalSystem;
+            window.tableObject = tableObject;
+            window.tableSource = tableSource;
 
         // URL share load (hash: #compressed_data=...)
         // Run on next tick so other DOMContentLoaded listeners can finish too.
-        setTimeout(() => {
-            try {
-                Promise.resolve(loadFromCompressedDataHashIfPresent()).catch((e) => {
-                });
-            } catch (e) {
-            }
-        }, 0);
+            setTimeout(() => {
+                try {
+                    Promise.resolve(loadFromCompressedDataHashIfPresent()).catch((e) => {
+                    });
+                } catch (e) {
+                }
+            }, 0);
         
         // (removed) OPD Rays drawing feature
         
         // 🔍 Objectデータデバッグボタンの設定
-        const debugObjectDataBtn = document.getElementById('debug-object-data');
-        if (debugObjectDataBtn) {
-            debugObjectDataBtn.addEventListener('click', () => {
+            const debugObjectDataBtn = document.getElementById('debug-object-data');
+            if (debugObjectDataBtn) {
+                debugObjectDataBtn.addEventListener('click', () => {
                 
                 const objectRows = window.getObjectRows ? window.getObjectRows() : [];
                 const objectSelect = document.getElementById('wavefront-object-select');
@@ -1427,8 +1441,8 @@ if (typeof document !== 'undefined' && document?.addEventListener) document.addE
                 
                 // コンソールクリアボタンの説明
                 console.log('💡 [ObjectDebug] ヒント: コンソールをクリアするには、ブラウザのF12で開発者ツールを開き、コンソールタブで右クリック→"Clear console"を選択してください。');
-            });
-        }
+                });
+            }
         
         // 🔍 光線角度デバッグボタンの設定
         const debugRayAnglesBtn = document.getElementById('debug-ray-angles');
@@ -1808,10 +1822,34 @@ if (typeof document !== 'undefined' && document?.addEventListener) document.addE
             }
         }
         
-    } catch (error) {
-        alert(`Failed to initialize application: ${error.message}`);
+        } catch (error) {
+            alert(`Failed to initialize application: ${error.message}`);
+        }
+    };
+})();
+
+const scheduleApplicationStart = () => {
+    const hasReactRoot = !!document.getElementById('react-root');
+    if (hasReactRoot) {
+        if (window.__cooptReactMounted) {
+            startApplicationOnce();
+            return;
+        }
+        window.addEventListener('coopt:react-mounted', () => {
+            startApplicationOnce();
+        }, { once: true });
+    } else {
+        startApplicationOnce();
     }
-});
+};
+
+if (typeof document !== 'undefined' && document?.addEventListener) {
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', scheduleApplicationStart);
+    } else {
+        scheduleApplicationStart();
+    }
+}
 
 // =============================================================================
 // EXPORT MAIN FUNCTIONS FOR MODULE USAGE
