@@ -1817,7 +1817,7 @@ export class PSFCalculator {
 
 // グローバル公開
 if (typeof window !== 'undefined') {
-    window.PSFCalculator = PSFCalculator;
+    window['PSFCalculator'] = PSFCalculator;
     // console.log('✅ [PSF] PSF計算モジュール読み込み完了（WASM対応）');
 }
 

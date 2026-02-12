@@ -1,12 +1,16 @@
+import { setWindowDebugBagValue } from '../../utils/window-debug-bag.ts';
+
 // Runtime build stamp (for cache/stale-module diagnostics)
 const RAY_TRACING_BUILD = '2025-12-30a';
 if (typeof window !== 'undefined') {
-  window.__RAY_TRACING_BUILD = RAY_TRACING_BUILD;
+  setWindowDebugBagValue('buildStamps', 'rayTracing', RAY_TRACING_BUILD);
 }
 
 // Import functions from ray-paraxial.js without destructuring for compatibility
 import * as rayParaxial from './ray-paraxial.ts';
 import { asphericSagDerivative, toricSurfaceZ, toricSagDerivatives } from '../../optical/surface-math.ts';
+import { getWASMSystem as getWASMSystemService } from '../../core/wasm-service.ts';
+import { setAsphericSagImplementation } from '../../core/aspheric-sag-service.ts';
 const getSafeThickness = rayParaxial.getSafeThickness;
 const getRefractiveIndex = rayParaxial.getRefractiveIndex;
 const isCoordTransSurface = rayParaxial.isCoordTransSurface;
@@ -72,9 +76,7 @@ function __getWasmSystemCached() {
   if ((t - __wasmSystemLastCheckAt) < __WASM_SYSTEM_RECHECK_MS) return null;
   __wasmSystemLastCheckAt = t;
   try {
-    const getWASMSystem = (typeof globalThis !== 'undefined') ? globalThis.getWASMSystem : null;
-    if (typeof getWASMSystem !== 'function') return null;
-    const wasmSystem = getWASMSystem();
+    const wasmSystem = getWASMSystemService?.();
     if (wasmSystem?.isWASMReady && wasmSystem?.wasmModule) {
       __wasmSystemCached = wasmSystem;
       return wasmSystem;
@@ -2770,14 +2772,21 @@ export function getPerformanceReport() {
 
 // グローバルスコープで関数を利用できるように設定（Horner法+解析的微分最適化済み）
 if (typeof window !== 'undefined') {
-  window.asphericSag = asphericSag;
-  window.asphericSagDerivative = asphericSagDerivative;
-  window.surfaceNormal = surfaceNormal;
-  window.displayCacheStats = displayCacheStats;
-  window.getPerformanceReport = getPerformanceReport;
-  window.enableRayTracingProfiler = enableRayTracingProfiler;
-  window.isRayTracingProfilerEnabled = isRayTracingProfilerEnabled;
-  window.getRayTracingProfile = getRayTracingProfile;
+  // window.asphericSag is owned by core/aspheric-sag-service.ts
+  (window as any)['asphericSagDerivative'] = asphericSagDerivative;
+  (window as any)['surfaceNormal'] = surfaceNormal;
+  (window as any)['displayCacheStats'] = displayCacheStats;
+  (window as any)['getPerformanceReport'] = getPerformanceReport;
+  (window as any)['enableRayTracingProfiler'] = enableRayTracingProfiler;
+  (window as any)['isRayTracingProfilerEnabled'] = isRayTracingProfilerEnabled;
+  (window as any)['getRayTracingProfile'] = getRayTracingProfile;
+}
+
+// Install the base implementation for window.asphericSag via the service.
+try {
+  setAsphericSagImplementation(asphericSag);
+} catch (_) {
+  // ignore
 }
 
 // Lightweight profiler for ray-tracing hotspots (opt-in)
