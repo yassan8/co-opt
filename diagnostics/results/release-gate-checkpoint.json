@@ -1,6 +1,6 @@
 {
-  "timestamp": "2026-03-03T09:08:16.739Z",
-  "startedAt": "2026-03-03T09:08:16.547Z",
+  "timestamp": "2026-03-03T09:21:47.022Z",
+  "startedAt": "2026-03-03T09:21:46.662Z",
   "thresholds": {
     "raytraceMaxMismatchRate": 0,
     "raytraceMaxSuccessMismatchRate": 0,
@@ -22,15 +22,15 @@
   },
   "controls": {
     "startFrom": "raytrace",
-    "output": "diagnostics/results/release-gate-2026-03-03T09-08-16-548Z.json",
+    "output": "diagnostics/results/release-gate-2026-03-03T09-21-46-663Z.json",
     "checkpoint": "diagnostics/results/release-gate-checkpoint.json"
   },
   "steps": {
     "raytrace": {
       "passed": true,
       "skipped": false,
-      "golden": "diagnostics/results/raytrace-golden-2026-03-03T09-08-16-585Z-aperture.json",
-      "analysis": "diagnostics/results/raytrace-golden-analysis-2026-03-03T09-08-16-728Z.json"
+      "golden": "diagnostics/results/raytrace-golden-2026-03-03T09-21-46-801Z-aperture.json",
+      "analysis": "diagnostics/results/raytrace-golden-analysis-2026-03-03T09-21-47-010Z.json"
     },
     "opd": {
       "passed": false,
