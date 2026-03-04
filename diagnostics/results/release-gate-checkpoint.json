@@ -1,6 +1,6 @@
 {
-  "timestamp": "2026-03-03T09:21:47.022Z",
-  "startedAt": "2026-03-03T09:21:46.662Z",
+  "timestamp": "2026-03-04T07:10:14.414Z",
+  "startedAt": "2026-03-04T07:10:14.107Z",
   "thresholds": {
     "raytraceMaxMismatchRate": 0,
     "raytraceMaxSuccessMismatchRate": 0,
@@ -8,6 +8,11 @@
     "raytraceMaxOplUm": 0,
     "opdMinSpeedup": 1.05,
     "opdMaxValidDiff": 0,
+    "taMinMedianOfMedianSpeedup": 0.99,
+    "taMinPerRaycountSpeedup": 0.97,
+    "taRayCounts": "21,31,51,81,101,151",
+    "taLoops": 20,
+    "taRepeat": 11,
     "kktMinTotalSpeedup": 1.5,
     "kktMinSolverSpeedup": 1,
     "kktMinWasmOkRate": 1,
@@ -22,17 +27,23 @@
   },
   "controls": {
     "startFrom": "raytrace",
-    "output": "diagnostics/results/release-gate-2026-03-03T09-21-46-663Z.json",
+    "output": "diagnostics/results/release-gate-2026-03-04T07-10-14-107Z.json",
     "checkpoint": "diagnostics/results/release-gate-checkpoint.json"
   },
   "steps": {
     "raytrace": {
       "passed": true,
       "skipped": false,
-      "golden": "diagnostics/results/raytrace-golden-2026-03-03T09-21-46-801Z-aperture.json",
-      "analysis": "diagnostics/results/raytrace-golden-analysis-2026-03-03T09-21-47-010Z.json"
+      "golden": "diagnostics/results/raytrace-golden-2026-03-04T07-10-14-239Z-aperture.json",
+      "analysis": "diagnostics/results/raytrace-golden-analysis-2026-03-04T07-10-14-402Z.json"
     },
     "opd": {
+      "passed": false,
+      "skipped": false,
+      "result": null,
+      "analysis": null
+    },
+    "ta": {
       "passed": false,
       "skipped": false,
       "result": null,
