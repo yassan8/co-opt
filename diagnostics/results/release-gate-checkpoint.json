@@ -1,11 +1,16 @@
 {
-  "timestamp": "2026-03-04T07:10:14.414Z",
-  "startedAt": "2026-03-04T07:10:14.107Z",
+  "timestamp": "2026-03-08T15:18:39.097Z",
+  "startedAt": "2026-03-08T15:18:14.074Z",
   "thresholds": {
     "raytraceMaxMismatchRate": 0,
     "raytraceMaxSuccessMismatchRate": 0,
     "raytraceMaxMeanOplUm": 0,
     "raytraceMaxOplUm": 0,
+    "opdParityMaxDiffWaves": 0.001,
+    "opdParityRmsDiffWaves": 0.0005,
+    "opdParityMeanDiffWaves": 0.0005,
+    "opdParityGrid": 65,
+    "opdParityFields": "0,5,10,15",
     "opdMinSpeedup": 1.05,
     "opdMaxValidDiff": 0,
     "taMinMedianOfMedianSpeedup": 0.99,
@@ -26,37 +31,55 @@
     "maxIter": 20
   },
   "controls": {
-    "startFrom": "raytrace",
-    "output": "diagnostics/results/release-gate-2026-03-04T07-10-14-107Z.json",
+    "startFrom": "perfquick",
+    "endAt": "kkt",
+    "enablePerfQuick": true,
+    "stepTimeoutMs": 600000,
+    "stepIdleTimeoutMs": 20000,
+    "stepRetries": 1,
+    "stepHeartbeatMs": 5000,
+    "output": "diagnostics/results/release-gate-2026-03-08T15-18-14-075Z.json",
     "checkpoint": "diagnostics/results/release-gate-checkpoint.json"
   },
   "steps": {
-    "raytrace": {
-      "passed": true,
+    "perfquick": {
+      "passed": false,
       "skipped": false,
-      "golden": "diagnostics/results/raytrace-golden-2026-03-04T07-10-14-239Z-aperture.json",
-      "analysis": "diagnostics/results/raytrace-golden-analysis-2026-03-04T07-10-14-402Z.json"
+      "result": "diagnostics/results/opd-full-batch-quick-release-gate-2026-03-08T15-18-14-075Z.json",
+      "raytrace": null,
+      "aperture": null
+    },
+    "raytrace": {
+      "passed": false,
+      "skipped": false,
+      "golden": "diagnostics/results/raytrace-golden-2026-03-08T15-14-31-407Z.json",
+      "analysis": "diagnostics/results/raytrace-golden-analysis-2026-03-08T15-14-31-565Z.json"
+    },
+    "opdparity": {
+      "passed": false,
+      "skipped": false,
+      "result": "diagnostics/results/opd-js-rust-parity-release-gate-2026-03-08T15-14-31-574Z.json"
     },
     "opd": {
       "passed": false,
       "skipped": false,
-      "result": null,
-      "analysis": null
+      "result": "diagnostics/results/opd-full-batch-quick-release-gate-2026-03-08T15-18-14-075Z.json",
+      "analysis": "diagnostics/results/opd-full-batch-analysis-release-gate-2026-03-08T15-14-32-038Z.json"
     },
     "ta": {
       "passed": false,
       "skipped": false,
-      "result": null,
-      "analysis": null
+      "result": "diagnostics/results/ta-rms-lightweight-vs-statsonly-2026-03-08T15-14-57-256Z.json",
+      "analysis": "diagnostics/results/ta-rms-lightweight-vs-statsonly-analysis-2026-03-08T15-14-57-256Z.json"
     },
     "kkt": {
       "passed": false,
       "skipped": false,
-      "result": null,
-      "analysis": null
+      "result": "diagnostics/results/kkt-e2e-2026-03-08T15-15-30-923Z.json",
+      "analysis": "diagnostics/results/kkt-e2e-analysis-2026-03-08T15-15-30-999Z.json"
     }
   },
   "passed": false,
-  "failedStep": null,
-  "error": null
+  "failedStep": "perfquick",
+  "error": "diagnostics/perf-quick-auto.mjs idle timed out after 20000ms with no output"
 }
