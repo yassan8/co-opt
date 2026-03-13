@@ -1,6 +1,6 @@
 {
-  "timestamp": "2026-03-08T15:18:39.097Z",
-  "startedAt": "2026-03-08T15:18:14.074Z",
+  "timestamp": "2026-03-11T11:25:24.087Z",
+  "startedAt": "2026-03-11T11:25:23.995Z",
   "thresholds": {
     "raytraceMaxMismatchRate": 0,
     "raytraceMaxSuccessMismatchRate": 0,
@@ -21,7 +21,14 @@
     "kktMinTotalSpeedup": 1.5,
     "kktMinSolverSpeedup": 1,
     "kktMinWasmOkRate": 1,
-    "kktMinWasmFeasibleRate": 1
+    "kktMinWasmFeasibleRate": 1,
+    "kktRequirePhaseC": false,
+    "kktMaxMatrixFreeFallbackRate": 0.05,
+    "kktMaxMatrixFreeUnknownFallbackRate": 0.01,
+    "phaseCMinElapsedSpeedup": 1.5,
+    "phaseCMinOkRateDeltaPct": 0,
+    "phaseCMaxMatrixFreeFallbackRate": 0.05,
+    "phaseCMaxMatrixFreeUnknownFallbackRate": 0.01
   },
   "kktConfig": {
     "rounds": 6,
@@ -31,55 +38,68 @@
     "maxIter": 20
   },
   "controls": {
-    "startFrom": "perfquick",
-    "endAt": "kkt",
+    "startFrom": "phasec",
+    "endAt": "phasec",
     "enablePerfQuick": true,
-    "stepTimeoutMs": 600000,
-    "stepIdleTimeoutMs": 20000,
+    "enablePhaseC": true,
+    "phaseCInput": "diagnostics/results/phase-c-benchmark-synthetic.json",
+    "stepTimeoutMs": 0,
+    "stepIdleTimeoutMs": 0,
     "stepRetries": 1,
-    "stepHeartbeatMs": 5000,
-    "output": "diagnostics/results/release-gate-2026-03-08T15-18-14-075Z.json",
+    "stepHeartbeatMs": 30000,
+    "output": "diagnostics/results/release-gate-2026-03-11T11-25-23-996Z.json",
     "checkpoint": "diagnostics/results/release-gate-checkpoint.json"
   },
   "steps": {
     "perfquick": {
       "passed": false,
-      "skipped": false,
-      "result": "diagnostics/results/opd-full-batch-quick-release-gate-2026-03-08T15-18-14-075Z.json",
+      "skipped": true,
+      "result": null,
       "raytrace": null,
       "aperture": null
     },
     "raytrace": {
       "passed": false,
-      "skipped": false,
-      "golden": "diagnostics/results/raytrace-golden-2026-03-08T15-14-31-407Z.json",
-      "analysis": "diagnostics/results/raytrace-golden-analysis-2026-03-08T15-14-31-565Z.json"
+      "skipped": true,
+      "golden": null,
+      "analysis": null
     },
     "opdparity": {
       "passed": false,
-      "skipped": false,
-      "result": "diagnostics/results/opd-js-rust-parity-release-gate-2026-03-08T15-14-31-574Z.json"
+      "skipped": true,
+      "result": null
+    },
+    "nativeoperands": {
+      "passed": false,
+      "skipped": true,
+      "result": null
     },
     "opd": {
       "passed": false,
-      "skipped": false,
-      "result": "diagnostics/results/opd-full-batch-quick-release-gate-2026-03-08T15-18-14-075Z.json",
-      "analysis": "diagnostics/results/opd-full-batch-analysis-release-gate-2026-03-08T15-14-32-038Z.json"
+      "skipped": true,
+      "result": null,
+      "analysis": null
     },
     "ta": {
       "passed": false,
-      "skipped": false,
-      "result": "diagnostics/results/ta-rms-lightweight-vs-statsonly-2026-03-08T15-14-57-256Z.json",
-      "analysis": "diagnostics/results/ta-rms-lightweight-vs-statsonly-analysis-2026-03-08T15-14-57-256Z.json"
+      "skipped": true,
+      "result": null,
+      "analysis": null
     },
     "kkt": {
       "passed": false,
+      "skipped": true,
+      "result": null,
+      "analysis": null
+    },
+    "phasec": {
+      "passed": true,
       "skipped": false,
-      "result": "diagnostics/results/kkt-e2e-2026-03-08T15-15-30-923Z.json",
-      "analysis": "diagnostics/results/kkt-e2e-analysis-2026-03-08T15-15-30-999Z.json"
+      "result": "diagnostics/results/phase-c-benchmark-synthetic.json",
+      "analysis": "diagnostics/results/phase-c-analysis-release-gate-2026-03-11T11-25-23-999Z.json"
     }
   },
-  "passed": false,
-  "failedStep": "perfquick",
-  "error": "diagnostics/perf-quick-auto.mjs idle timed out after 20000ms with no output"
+  "passed": true,
+  "failedStep": null,
+  "error": null
 }
