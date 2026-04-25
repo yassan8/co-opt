@@ -288,8 +288,9 @@ export function findSimilarGlassesByNdVd(targetNd, targetVd, maxResults = 20) {
     if (!Array.isArray(db)) continue;
     for (const glass of db) {
       if (!glass) continue;
-      const nd = glass.nd;
-      const vd = glass.vd;
+      const pricedGlass = glass as GlassRecordWithPrice;
+      const nd = Number(pricedGlass.nd);
+      const vd = Number(pricedGlass.vd);
       if (!Number.isFinite(nd) || !Number.isFinite(vd)) continue;
       const ndDiff = nd - targetNd;
       const vdDiff = vd - targetVd;
@@ -297,11 +298,11 @@ export function findSimilarGlassesByNdVd(targetNd, targetVd, maxResults = 20) {
       const normalizedVdDiff = Math.abs(vdDiff) / vdRange;
       const totalDiff = normalizedNdDiff + normalizedVdDiff;
       out.push({
-        name: String(glass.name),
+        name: String(pricedGlass.name),
         nd,
         vd,
-        manufacturer: glass.manufacturer || 'Unknown',
-        price: Number.isFinite(glass.price) ? Number(glass.price) : null,
+        manufacturer: pricedGlass.manufacturer || 'Unknown',
+        price: Number.isFinite(pricedGlass.price) ? Number(pricedGlass.price) : null,
         ndDiff,
         vdDiff,
         totalDiff
@@ -393,8 +394,9 @@ export function findSimilarGlassNames(query, maxResults = 20) {
   for (const db of dbs) {
     if (!Array.isArray(db)) continue;
     for (const g of db) {
-      if (!g || typeof g.name !== 'string') continue;
-      const name = g.name;
+      const glass = g as GlassRecordWithPrice;
+      if (!glass || typeof glass.name !== 'string') continue;
+      const name = glass.name;
       const nn = __normalizeGlassNameForSearch(name);
       if (nn === '') continue;
 
@@ -406,10 +408,10 @@ export function findSimilarGlassNames(query, maxResults = 20) {
       out.push({
         name,
         score,
-        manufacturer: g.manufacturer || 'Unknown',
-        price: Number.isFinite(g.price) ? Number(g.price) : null,
-        nd: g.nd,
-        vd: g.vd,
+        manufacturer: glass.manufacturer || 'Unknown',
+        price: Number.isFinite(glass.price) ? Number(glass.price) : null,
+        nd: glass.nd,
+        vd: glass.vd,
       });
     }
   }
