@@ -621,6 +621,22 @@ export function run_native_mtf_from_psf_wasm_json(req_json) {
 }
 
 /**
+ * Compute MTF with Malacara/Hopkins-style pupil autocorrelation directly from OPD grid.
+ * This is intended for strict Rust/WASM-only MTF in web runtime (no JS fallback).
+ * @param {string} req_json
+ * @returns {any}
+ */
+export function run_native_mtf_malacara_from_opd_wasm_json(req_json) {
+    const ptr0 = passStringToWasm0(req_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.run_native_mtf_malacara_from_opd_wasm_json(ptr0, len0);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
  * @param {string} req_json
  * @returns {any}
  */
