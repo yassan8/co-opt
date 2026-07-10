@@ -42,8 +42,6 @@ export function compute_lca_series_from_image_heights(field_values: Float64Array
 
 export function compute_native_opd_grid_rms_waves_wasm_json(req_json: string): any;
 
-export function cooptInitThreadPool(thread_count: number): Promise<any>;
-
 /**
  *
  * * High-performance 2D FFT for PSF calculation
@@ -111,29 +109,6 @@ export function run_native_chief_ray_angle_wasm_json(req_json: string): any;
 
 export function run_native_distortion_wasm_json(req_json: string): any;
 
-/**
- * Compute sagittal & tangential MTF from a (fft-shifted) PSF grid.
- * Matches the Tauri-native `run_native_mtf_map` logic.
- *
- * Input JSON:
- * ```json
- * {
- *   "psfData":             number[][],
- *   "pixelSizeUm":         number,
- *   "maxFrequencyLpmm":    number,    // optional; default = Nyquist
- *   "targetFrequencyLpmm": number,    // optional; if given, interpolated values are included
- *   "points":              number     // default 121
- * }
- * ```
- * Output JSON:
- * ```json
- * {
- *   "frequencyAxis": number[], "mtfTangential": number[], "mtfSagittal": number[],
- *   "nyquistLpmm": number,
- *   "targetMtfTangential": number|null, "targetMtfSagittal": number|null
- * }
- * ```
- */
 export function run_native_mtf_from_psf_wasm_json(req_json: string): any;
 
 /**
@@ -144,27 +119,24 @@ export function run_native_mtf_malacara_from_opd_wasm_json(req_json: string): an
 
 export function run_native_opd_map_wasm_json(req_json: string): any;
 
-export function run_native_opd_rms_waves_wasm_json(req_json: string): any;
-
-export function run_native_paraxial_metrics_wasm_json(req_json: string): any;
-
 /**
- * Compute PSF from an OPD map grid (grids are in *waves*, nulls = outside pupil).
- * Matches the Tauri-native `run_native_psf_map` logic.
+ * Batch multiple OPD+PSF+MTF jobs in a single JS→WASM call.
  *
  * Input JSON:
  * ```json
  * {
- *   "rawOpdGrid":     (number|null)[][],  // OPD in waves; null = outside pupil
- *   "displayOpdGrid": (number|null)[][],  // preferred display OPD (same units)
- *   "wavelengthUm":   number,
- *   "pixelSizeUm":    number,
- *   "zeroPadTo":      number,             // 0 = use grid size
- *   "removeTilt":     bool               // default false
+ *   "jobs": [ { ... run_native_opd_psf_mtf_wasm_json request ... } ]
  * }
  * ```
- * Output JSON: `{ backend, gridSize, fftSize, psfData: number[][], message }`
  */
+export function run_native_opd_psf_mtf_batch_wasm_json(req_json: string): any;
+
+export function run_native_opd_psf_mtf_wasm_json(req_json: string): any;
+
+export function run_native_opd_rms_waves_wasm_json(req_json: string): any;
+
+export function run_native_paraxial_metrics_wasm_json(req_json: string): any;
+
 export function run_native_psf_from_opd_wasm_json(req_json: string): any;
 
 export function run_native_seidel_wasm_json(req_json: string): any;
@@ -270,6 +242,7 @@ export class wbg_rayon_PoolBuilder {
     free(): void;
     [Symbol.dispose](): void;
     build(): void;
+    mainJS(): string;
     numThreads(): number;
     receiver(): number;
 }
@@ -279,7 +252,6 @@ export function wbg_rayon_start_worker(receiver: number): void;
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
 export interface InitOutput {
-    readonly cooptInitThreadPool: (a: number) => any;
     readonly intersect_aspheric_rt10: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
     readonly intersect_aspheric_rt10_batch: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
     readonly surface_normal_aspheric_rt10: (a: number, b: number, c: number, d: number, e: number) => [number, number];
@@ -344,7 +316,10 @@ export interface InitOutput {
     readonly run_native_psf_from_opd_wasm_json: (a: number, b: number) => [number, number, number];
     readonly run_native_mtf_from_psf_wasm_json: (a: number, b: number) => [number, number, number];
     readonly run_native_mtf_malacara_from_opd_wasm_json: (a: number, b: number) => [number, number, number];
+    readonly run_native_opd_psf_mtf_wasm_json: (a: number, b: number) => [number, number, number];
+    readonly run_native_opd_psf_mtf_batch_wasm_json: (a: number, b: number) => [number, number, number];
     readonly __wbg_wbg_rayon_poolbuilder_free: (a: number, b: number) => void;
+    readonly wbg_rayon_poolbuilder_mainJS: (a: number) => any;
     readonly wbg_rayon_poolbuilder_numThreads: (a: number) => number;
     readonly wbg_rayon_poolbuilder_receiver: (a: number) => number;
     readonly wbg_rayon_poolbuilder_build: (a: number) => void;

@@ -1,5 +1,5 @@
-﻿/* @ts-self-types="./surface_origins.d.ts" */
-import { startWorkers } from './snippets/wasm-bindgen-rayon-38edf6e439f6d70d/src/workerHelpers.js';
+/* @ts-self-types="./surface_origins.d.ts" */
+import { startWorkers } from './snippets/wasm-bindgen-rayon-38edf6e439f6d70d/src/workerHelpers.no-bundler.js';
 
 /**
  * @param {Float64Array} pos
@@ -214,15 +214,6 @@ export function compute_native_opd_grid_rms_waves_wasm_json(req_json) {
         throw takeFromExternrefTable0(ret[1]);
     }
     return takeFromExternrefTable0(ret[0]);
-}
-
-/**
- * @param {number} thread_count
- * @returns {Promise<any>}
- */
-export function cooptInitThreadPool(thread_count) {
-    const ret = wasm.cooptInitThreadPool(thread_count);
-    return ret;
 }
 
 /**
@@ -605,27 +596,6 @@ export function run_native_distortion_wasm_json(req_json) {
 }
 
 /**
- * Compute sagittal & tangential MTF from a (fft-shifted) PSF grid.
- * Matches the Tauri-native `run_native_mtf_map` logic.
- *
- * Input JSON:
- * ```json
- * {
- *   "psfData":             number[][],
- *   "pixelSizeUm":         number,
- *   "maxFrequencyLpmm":    number,    // optional; default = Nyquist
- *   "targetFrequencyLpmm": number,    // optional; if given, interpolated values are included
- *   "points":              number     // default 121
- * }
- * ```
- * Output JSON:
- * ```json
- * {
- *   "frequencyAxis": number[], "mtfTangential": number[], "mtfSagittal": number[],
- *   "nyquistLpmm": number,
- *   "targetMtfTangential": number|null, "targetMtfSagittal": number|null
- * }
- * ```
  * @param {string} req_json
  * @returns {any}
  */
@@ -670,6 +640,42 @@ export function run_native_opd_map_wasm_json(req_json) {
 }
 
 /**
+ * Batch multiple OPD+PSF+MTF jobs in a single JS→WASM call.
+ *
+ * Input JSON:
+ * ```json
+ * {
+ *   "jobs": [ { ... run_native_opd_psf_mtf_wasm_json request ... } ]
+ * }
+ * ```
+ * @param {string} req_json
+ * @returns {any}
+ */
+export function run_native_opd_psf_mtf_batch_wasm_json(req_json) {
+    const ptr0 = passStringToWasm0(req_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.run_native_opd_psf_mtf_batch_wasm_json(ptr0, len0);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * @param {string} req_json
+ * @returns {any}
+ */
+export function run_native_opd_psf_mtf_wasm_json(req_json) {
+    const ptr0 = passStringToWasm0(req_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.run_native_opd_psf_mtf_wasm_json(ptr0, len0);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
  * @param {string} req_json
  * @returns {any}
  */
@@ -698,21 +704,6 @@ export function run_native_paraxial_metrics_wasm_json(req_json) {
 }
 
 /**
- * Compute PSF from an OPD map grid (grids are in *waves*, nulls = outside pupil).
- * Matches the Tauri-native `run_native_psf_map` logic.
- *
- * Input JSON:
- * ```json
- * {
- *   "rawOpdGrid":     (number|null)[][],  // OPD in waves; null = outside pupil
- *   "displayOpdGrid": (number|null)[][],  // preferred display OPD (same units)
- *   "wavelengthUm":   number,
- *   "pixelSizeUm":    number,
- *   "zeroPadTo":      number,             // 0 = use grid size
- *   "removeTilt":     bool               // default false
- * }
- * ```
- * Output JSON: `{ backend, gridSize, fftSize, psfData: number[][], message }`
  * @param {string} req_json
  * @returns {any}
  */
@@ -820,7 +811,7 @@ export function solve_linear_system(a_flat, n, b) {
  *
  * KKT system:
  *   [H  A^T][dx] = [-g]
- *   [A   0 ][ﾎｽ ]   [-c]
+ *   [A   0 ][ν ]   [-c]
  *
  * Returns packed vector of length (n + 1):
  *   [dx_0, ..., dx_{n-1}, predicted_reduction]
@@ -1234,7 +1225,7 @@ export function vector_add_scaled(x, y, alpha) {
 }
 
 /**
- * Vector dot product: result = x ﾂｷ y
+ * Vector dot product: result = x · y
  * @param {Float64Array} x
  * @param {Float64Array} y
  * @returns {number}
@@ -1249,7 +1240,8 @@ export function vector_dot(x, y) {
 }
 
 /**
- * Vector L2 norm: result = ||x||竄・ * @param {Float64Array} x
+ * Vector L2 norm: result = ||x||₂
+ * @param {Float64Array} x
  * @returns {number}
  */
 export function vector_norm(x) {
@@ -1279,6 +1271,13 @@ export class wbg_rayon_PoolBuilder {
     }
     build() {
         wasm.wbg_rayon_poolbuilder_build(this.__wbg_ptr);
+    }
+    /**
+     * @returns {string}
+     */
+    mainJS() {
+        const ret = wasm.wbg_rayon_poolbuilder_mainJS(this.__wbg_ptr);
+        return ret;
     }
     /**
      * @returns {number}
@@ -1524,7 +1523,7 @@ function __wbg_get_imports(memory) {
         __wbg_set_f43e577aea94465b: function(arg0, arg1, arg2) {
             arg0[arg1 >>> 0] = arg2;
         },
-        __wbg_startWorkers_2ca11761e08ff5d5: function(arg0, arg1, arg2) {
+        __wbg_startWorkers_2329d931beb7bef4: function(arg0, arg1, arg2) {
             const ret = startWorkers(arg0, arg1, wbg_rayon_PoolBuilder.__wrap(arg2));
             return ret;
         },
@@ -1539,6 +1538,10 @@ function __wbg_get_imports(memory) {
         __wbg_static_accessor_SELF_a621d3dfbb60d0ce: function() {
             const ret = typeof self === 'undefined' ? null : self;
             return isLikeNone(ret) ? 0 : addToExternrefTable0(ret);
+        },
+        __wbg_static_accessor_URL_151cb8815849ce83: function() {
+            const ret = import.meta.url;
+            return ret;
         },
         __wbg_static_accessor_WINDOW_f8727f0cf888e0bd: function() {
             const ret = typeof window === 'undefined' ? null : window;
@@ -1914,4 +1917,3 @@ async function __wbg_init(module_or_path, memory) {
 }
 
 export { initSync, __wbg_init as default };
-

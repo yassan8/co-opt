@@ -1,6 +1,5 @@
 /* tslint:disable */
 /* eslint-disable */
-export const cooptInitThreadPool: (a: number) => any;
 export const intersect_aspheric_rt10: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
 export const intersect_aspheric_rt10_batch: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
 export const surface_normal_aspheric_rt10: (a: number, b: number, c: number, d: number, e: number) => [number, number];
@@ -65,7 +64,10 @@ export const compute_lca_series_from_image_heights: (a: number, b: number, c: nu
 export const run_native_psf_from_opd_wasm_json: (a: number, b: number) => [number, number, number];
 export const run_native_mtf_from_psf_wasm_json: (a: number, b: number) => [number, number, number];
 export const run_native_mtf_malacara_from_opd_wasm_json: (a: number, b: number) => [number, number, number];
+export const run_native_opd_psf_mtf_wasm_json: (a: number, b: number) => [number, number, number];
+export const run_native_opd_psf_mtf_batch_wasm_json: (a: number, b: number) => [number, number, number];
 export const __wbg_wbg_rayon_poolbuilder_free: (a: number, b: number) => void;
+export const wbg_rayon_poolbuilder_mainJS: (a: number) => any;
 export const wbg_rayon_poolbuilder_numThreads: (a: number) => number;
 export const wbg_rayon_poolbuilder_receiver: (a: number) => number;
 export const wbg_rayon_poolbuilder_build: (a: number) => void;
