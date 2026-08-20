@@ -1148,7 +1148,6 @@
             "parameters": {
               "semiDiameter": 6.8
             },
-            "variables": {},
             "metadata": {
               "source": "legacy-opticalSystem"
             }
