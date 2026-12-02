@@ -13412,7 +13412,7 @@ const collectLegacyCrossRays = async (
   };
   const [{ text: statusFileText, color: statusFileColor }, setStatusFile] = useState(resolveStatusFile);
   const activeWorkspaceLabel = workspaceSections.find((s) => s.key === workspaceFocus)?.label || 'Config';
-  type WorkspaceMenu = 'file' | 'data' | 'edit' | 'view' | 'window' | 'run' | 'analysis';
+  type WorkspaceMenu = 'file' | 'data' | 'edit' | 'view' | 'window' | 'run' | 'analysis' | 'help';
   const [openMenu, setOpenMenu] = useState<WorkspaceMenu | null>(null);
   const [isExamplesMenuExpanded, setIsExamplesMenuExpanded] = useState(false);
 
@@ -15628,7 +15628,9 @@ const collectLegacyCrossRays = async (
           <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'file'} onClick={toggleWorkspaceMenu('file')}>File</button>
           <div className="app-shell__menuPanel" role="menu">
             <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleNewFile)}>New</button>
-            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleLoad)}>Load…</button>
+            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleLoad)}>Open…</button>
+            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleSave)}>Save</button>
+            <hr role="separator" />
             <button
               type="button"
               className="app-shell__menuAction"
@@ -15647,7 +15649,7 @@ const collectLegacyCrossRays = async (
                 {fileName}
               </button>
             ))}
-            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleSave)}>Save</button>
+            <hr role="separator" />
             <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleImportZemax)}>Import Zemax</button>
             <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleExportZemax)}>Export Zemax</button>
             <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleShareUrl)}>Share URL</button>
@@ -15690,6 +15692,12 @@ const collectLegacyCrossRays = async (
         </div>
         <div className="app-shell__menu">
           <button type="button" className="app-shell__menuItem" onClick={runMenuAction(openSettingsMdiWindow)}>Settings</button>
+        </div>
+        <div className={`app-shell__menu${openMenu === 'help' ? ' is-open' : ''}`} onMouseEnter={() => handleMenuMouseEnter('help')}>
+          <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'help'} onClick={toggleWorkspaceMenu('help')}>Help</button>
+          <div className="app-shell__menuPanel" role="menu">
+            <a className="app-shell__menuAction" href={`${import.meta.env.BASE_URL}manual/co-opt_Manual_rev02.pdf`} target="_blank" rel="noopener noreferrer" onClick={closeWorkspaceMenus}>Manual (PDF)</a>
+          </div>
         </div>
       </div>
 
