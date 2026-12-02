@@ -2253,11 +2253,15 @@ function fitCameraToOpticalSystem() {
         const cameraDistance = Math.max(systemSize * 1.5, 600); // 光学系のサイズの1.5倍またはmin 600
         
         
-        // Position camera to view the system from a good angle
-        // View the bench from -X so the camera's screen-right axis follows +Z.
-        // This keeps the optical propagation direction left-to-right, matching
-        // both cross-section views and the conventional lens-layout reading.
-        camera.position.set(-cameraDistance * 0.7, cameraDistance * 0.5, systemCenterZ);
+        // Look from the object side so the aperture is visible and +Z still projects to the right.
+        const azimuth = THREE.MathUtils.degToRad(25); // from -X towards -Z
+        const elevation = THREE.MathUtils.degToRad(15); // above the X-Z plane
+        const horizontalDistance = cameraDistance * Math.cos(elevation);
+        camera.position.set(
+            -horizontalDistance * Math.cos(azimuth),
+            cameraDistance * Math.sin(elevation),
+            systemCenterZ - horizontalDistance * Math.sin(azimuth),
+        );
         camera.up.set(0, 1, 0);
         camera.lookAt(0, 0, systemCenterZ);
         
