@@ -1,3 +1,4 @@
+import { uiText, analysisChoice } from '../shared/ui-language';
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { PSFPlotter } from '../../evaluation/psf/psf-plot.ts';
 import {
@@ -288,7 +289,7 @@ function PsfMosaicCanvas({
       className="multi-field-psf-mosaic"
       role="img"
       aria-label={`PSF mosaic over ${rows} by ${columns} field grid in ${unit}`}
-      title="All field PSFs in global image coordinates. Click a PSF to inspect it."
+      title={uiText("All field PSFs in global image coordinates. Click a PSF to inspect it.")}
       onClick={handleClick}
     />
   );
@@ -691,31 +692,31 @@ export function MultiFieldPsfPage() {
   return (
     <div className="analysis-window-page multi-field-psf-page" data-analysis-kind="multi-field-psf">
       <div className="analysis-window-commandbar multi-field-psf-commandbar">
-        <label className="analysis-window-field"><span>Field Grid</span><select value={gridPreset} onChange={(event) => setGridPreset(event.target.value)}>{MULTI_FIELD_PSF_GRID_PRESETS.map((size) => <option key={size} value={size}>{size}×{size}</option>)}<option value="custom">Custom</option></select></label>
+        <label className="analysis-window-field"><span>{uiText("Field Grid")}</span><select value={gridPreset} onChange={(event) => setGridPreset(event.target.value)}>{MULTI_FIELD_PSF_GRID_PRESETS.map((size) => <option key={size} value={size}>{size}×{size}</option>)}<option value="custom">{uiText("Custom")}</option></select></label>
         {gridPreset === 'custom' ? <>
-          <label className="analysis-window-field"><span>Rows</span><input type="number" min={1} max={31} value={customRows} onChange={(event) => setCustomRows(Math.max(1, Math.min(31, Number(event.target.value) || 1)))} /></label>
-          <label className="analysis-window-field"><span>Columns</span><input type="number" min={1} max={31} value={customColumns} onChange={(event) => setCustomColumns(Math.max(1, Math.min(31, Number(event.target.value) || 1)))} /></label>
+          <label className="analysis-window-field"><span>{uiText("Rows")}</span><input type="number" min={1} max={31} value={customRows} onChange={(event) => setCustomRows(Math.max(1, Math.min(31, Number(event.target.value) || 1)))} /></label>
+          <label className="analysis-window-field"><span>{uiText("Columns")}</span><input type="number" min={1} max={31} value={customColumns} onChange={(event) => setCustomColumns(Math.max(1, Math.min(31, Number(event.target.value) || 1)))} /></label>
         </> : null}
-        <label className="analysis-window-field"><span>Color</span><select value={colorMode} onChange={(event) => setColorMode(event.target.value as ColorMode)}><option value="true">True color</option><option value="pseudo">Pseudo color</option><option value="false">False color (UV/IR)</option></select></label>
-        <details className="analysis-window-options multi-field-psf-options"><summary>Options</summary><div className="analysis-window-options__panel">
-          <label className="analysis-window-field"><span>Wavelength</span><select value={wavelength} onChange={(event) => setWavelength(event.target.value)}>{wavelengthOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
-          <label className="analysis-window-field"><span>Field shape</span><select value={shape} onChange={(event) => setShape(event.target.value as MultiFieldPsfShape)}><option value="ellipse">Ellipse</option><option value="rectangle">Rectangle</option></select></label>
-          <label className="analysis-window-field"><span>Half width X ({fieldDefinition.unit})</span><input type="number" min={0} step="any" value={maxX} onChange={(event) => setMaxX(Math.max(0, Number(event.target.value) || 0))} /></label>
-          <label className="analysis-window-field"><span>Half height Y ({fieldDefinition.unit})</span><input type="number" min={0} step="any" value={maxY} onChange={(event) => setMaxY(Math.max(0, Number(event.target.value) || 0))} /></label>
-          <AnalysisGridSamplingField value={samplingSize} options={ANALYSIS_PUPIL_SAMPLING_OPTIONS} onValueChange={(value) => setSamplingSize(Number(value))} title="Ray-traced OPD grid size for each field" />
-          <label className="analysis-window-field"><span>Zero pad</span><select value={zeroPad} onChange={(event) => setZeroPad(event.target.value as ZeroPadMode)}><option value="none">None</option><option value="auto">Auto 2x</option><option value="128">128</option><option value="256">256</option><option value="512">512</option><option value="1024">1024</option></select></label>
-          <label className="analysis-window-field"><span>Wavefront</span><select value={opdMode} onChange={(event) => setOpdMode(event.target.value as OpdMode)}><option value="raw">Preserve P/T (Raw)</option><option value="pistonTiltRemoved">Remove P/T</option><option value="pistonTiltDefocusRemoved">Remove P/T/D</option></select></label>
-          <label className="analysis-window-toggle"><input type="checkbox" checked={logScale} onChange={(event) => setLogScale(event.target.checked)} />Log scale</label>
+        <label className="analysis-window-field"><span>{uiText("Color")}</span><select value={colorMode} onChange={(event) => setColorMode(event.target.value as ColorMode)}><option value="true">{uiText("True color")}</option><option value="pseudo">{uiText("Pseudo color")}</option><option value="false">{uiText("False color (UV/IR)")}</option></select></label>
+        <details className="analysis-window-options multi-field-psf-options"><summary>{uiText("Options")}</summary><div className="analysis-window-options__panel">
+          <label className="analysis-window-field"><span>{uiText("Wavelength")}</span><select value={wavelength} onChange={(event) => setWavelength(event.target.value)}>{wavelengthOptions.map((option) => <option key={option.value} value={option.value}>{analysisChoice(option.label)}</option>)}</select></label>
+          <label className="analysis-window-field"><span>{uiText("Field shape")}</span><select value={shape} onChange={(event) => setShape(event.target.value as MultiFieldPsfShape)}><option value="ellipse">{uiText("Ellipse")}</option><option value="rectangle">{uiText("Rectangle")}</option></select></label>
+          <label className="analysis-window-field"><span>{uiText("Half width X (")}{fieldDefinition.unit})</span><input type="number" min={0} step="any" value={maxX} onChange={(event) => setMaxX(Math.max(0, Number(event.target.value) || 0))} /></label>
+          <label className="analysis-window-field"><span>{uiText("Half height Y (")}{fieldDefinition.unit})</span><input type="number" min={0} step="any" value={maxY} onChange={(event) => setMaxY(Math.max(0, Number(event.target.value) || 0))} /></label>
+          <AnalysisGridSamplingField value={samplingSize} options={ANALYSIS_PUPIL_SAMPLING_OPTIONS} onValueChange={(value) => setSamplingSize(Number(value))} title={uiText("Ray-traced OPD grid size for each field")} />
+          <label className="analysis-window-field"><span>{uiText("Zero pad")}</span><select value={zeroPad} onChange={(event) => setZeroPad(event.target.value as ZeroPadMode)}><option value="none">{uiText("None")}</option><option value="auto">{uiText("Auto 2x")}</option><option value="128">128</option><option value="256">256</option><option value="512">512</option><option value="1024">1024</option></select></label>
+          <label className="analysis-window-field"><span>{uiText("Wavefront")}</span><select value={opdMode} onChange={(event) => setOpdMode(event.target.value as OpdMode)}><option value="raw">{uiText("Preserve P/T (Raw)")}</option><option value="pistonTiltRemoved">{uiText("Remove P/T")}</option><option value="pistonTiltDefocusRemoved">{uiText("Remove P/T/D")}</option></select></label>
+          <label className="analysis-window-toggle"><input type="checkbox" checked={logScale} onChange={(event) => setLogScale(event.target.checked)} />{uiText("Log scale")}</label>
         </div></details>
-        <button className="analysis-window-primary-action" type="button" title="Calculate the PSF at every field-grid point" onClick={() => void run()} disabled={busy || activePointCount <= 0}>{busy ? 'Calculating…' : 'Show'}</button>
+        <button className="analysis-window-primary-action" type="button" title={uiText("Calculate the PSF at every field-grid point")} onClick={() => void run()} disabled={busy || activePointCount <= 0}>{busy ? uiText("Calculating…") : uiText("Show")}</button>
       </div>
       <div className="multi-field-psf-summary">
-        <span><strong>{rows}×{columns}</strong> grid</span>
-        <span>{activePointCount} field points</span>
-        <span>{spectralJobCount} spectral PSFs</span>
+        <span><strong>{rows}×{columns}</strong> {uiText("grid")}</span>
+        <span>{activePointCount} {uiText("field points")}</span>
+        <span>{spectralJobCount} {uiText("spectral PSFs")}</span>
         <span>{fieldDefinition.mode === 'angle' ? 'Angle field' : fieldDefinition.mode === 'imageheight' ? 'Image-height field' : 'Object-height field'}</span>
-        <span title="Every local field PSF is transformed into these global image coordinates">Global image: +Y ↑ · +X →</span>
-        {tiles.length ? <span>{completedCount} complete{failedCount ? ` · ${failedCount} unavailable` : ''}</span> : null}
+        <span title={uiText("Every local field PSF is transformed into these global image coordinates")}>{uiText("Global image: +Y ↑ · +X →")}</span>
+        {tiles.length ? <span>{completedCount} {uiText("complete")}{failedCount ? ` · ${failedCount} unavailable` : ''}</span> : null}
       </div>
       {(busy || !!progressText) ? <ProgressBar value={progress} text={progressText || 'Working...'} /> : null}
       {error ? <div className="analysis-window-error">{error}</div> : null}
@@ -731,21 +732,21 @@ export function MultiFieldPsfPage() {
             onSelect={setSelectedKey}
           />
         ) : (
-          <div className="multi-field-psf-empty"><strong>Multi-Field PSF</strong><span>Choose a Field Grid and press Show. Every PSF is placed at its global field position.</span></div>
+          <div className="multi-field-psf-empty"><strong>{uiText("Multi-Field PSF")}</strong><span>{uiText("Choose a Field Grid and press Show. Every PSF is placed at its global field position.")}</span></div>
         )}
       </div>
       {selectedTile ? (
         <div className="multi-field-psf-dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedKey(null); }}>
-          <section className="multi-field-psf-dialog" role="dialog" aria-modal="true" aria-label="Field PSF detail">
-            <header><div><strong>Field PSF</strong><span>X {selectedTile.x.toFixed(4)}, Y {selectedTile.y.toFixed(4)} {fieldDefinition.unit}</span></div><button type="button" onClick={() => setSelectedKey(null)} aria-label="Close PSF detail">Close</button></header>
-            <PsfCanvas image={selectedTile.image} label="Selected field PSF" className="multi-field-psf-dialog__canvas" />
+          <section className="multi-field-psf-dialog" role="dialog" aria-modal="true" aria-label={uiText("Field PSF detail")}>
+            <header><div><strong>{uiText("Field PSF")}</strong><span>X {selectedTile.x.toFixed(4)}, Y {selectedTile.y.toFixed(4)} {fieldDefinition.unit}</span></div><button type="button" onClick={() => setSelectedKey(null)} aria-label={uiText("Close PSF detail")}>{uiText("Close")}</button></header>
+            <PsfCanvas image={selectedTile.image} label={uiText("Selected field PSF")} className="multi-field-psf-dialog__canvas" />
             <div className="multi-field-psf-dialog__metrics">
-              <span><small>Strehl</small>{formatMetric(selectedTile.metrics?.strehlRatio, 4)}</span>
+              <span><small>{uiText("Strehl")}</small>{formatMetric(selectedTile.metrics?.strehlRatio, 4)}</span>
               <span><small>OPD RMS</small>{formatMetric(selectedTile.metrics?.opdRmsUm, 4)} µm</span>
               <span><small>FWHM X</small>{formatMetric(selectedTile.metrics?.fwhm?.x, 3)} µm</span>
               <span><small>FWHM Y</small>{formatMetric(selectedTile.metrics?.fwhm?.y, 3)} µm</span>
-              <span><small>Field azimuth</small>{formatMetric(selectedTile.fieldAzimuthDeg, 2)}°</span>
-              <span><small>Backend</small>{selectedTile.backend || '—'}</span>
+              <span><small>{uiText("Field azimuth")}</small>{formatMetric(selectedTile.fieldAzimuthDeg, 2)}°</span>
+              <span><small>{uiText("Backend")}</small>{selectedTile.backend || '—'}</span>
             </div>
           </section>
         </div>

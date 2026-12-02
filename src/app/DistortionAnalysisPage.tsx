@@ -1,3 +1,4 @@
+import { uiText } from '../shared/ui-language';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Plotly from 'plotly.js-dist-min';
 import { detectConjugateType } from '../../utils/conjugate-detection.ts';
@@ -677,14 +678,14 @@ export function DistortionAnalysisPage({ type }: { type: DistortionAnalysisType 
       <div className="analysis-window-commandbar">
         {type === 'distortion-grid' ? (
           <AnalysisGridSamplingField
-            label="Field grid"
+            label={uiText("Field grid")}
             value={gridSize}
             options={['10', '15', '20', '25', '30', '35', '40', '45', '50']}
             onValueChange={setGridSize}
           />
         ) : null}
         {type === 'distortion' ? (
-          <label className="analysis-window-field"><span>Field samples</span>
+          <label className="analysis-window-field"><span>{uiText("Field samples")}</span>
             <input
               type="text"
               value={samplingPointsInput}
@@ -696,9 +697,9 @@ export function DistortionAnalysisPage({ type }: { type: DistortionAnalysisType 
           </label>
         ) : null}
         <details className="analysis-window-options">
-          <summary>Options</summary>
+          <summary>{uiText("Options")}</summary>
           <div className="analysis-window-options__panel">
-            <label className="analysis-window-field"><span>Enlargement factor</span>
+            <label className="analysis-window-field"><span>{uiText("Enlargement factor")}</span>
               <input
                 id={type === 'distortion-grid' ? 'grid-enlargement-factor-input' : undefined}
                 type="text"
@@ -709,18 +710,18 @@ export function DistortionAnalysisPage({ type }: { type: DistortionAnalysisType 
               />
             </label>
             {type === 'distortion-grid' ? <>
-              <label className="analysis-window-field"><span>Sensor width (mm)</span><input id="grid-sensor-width-input" type="number" min="0.001" step="0.1" value={sensorWidthInput} onChange={(event) => setSensorWidthInput(event.target.value)} placeholder="Auto" /></label>
-              <label className="analysis-window-field"><span>Sensor height (mm)</span><input id="grid-sensor-height-input" type="number" min="0.001" step="0.1" value={sensorHeightInput} onChange={(event) => setSensorHeightInput(event.target.value)} placeholder="Auto" /></label>
+              <label className="analysis-window-field"><span>{uiText("Sensor width (mm)")}</span><input id="grid-sensor-width-input" type="number" min="0.001" step="0.1" value={sensorWidthInput} onChange={(event) => setSensorWidthInput(event.target.value)} placeholder={uiText("Auto")} /></label>
+              <label className="analysis-window-field"><span>{uiText("Sensor height (mm)")}</span><input id="grid-sensor-height-input" type="number" min="0.001" step="0.1" value={sensorHeightInput} onChange={(event) => setSensorHeightInput(event.target.value)} placeholder={uiText("Auto")} /></label>
             </> : null}
             {type === 'distortion' && (
-              <label className="analysis-window-field"><span>Distortion range ±%</span>
-                <input type="text" value={distRangeAbsInput} onChange={(e) => setDistRangeAbsInput(e.target.value)} inputMode="decimal" placeholder="auto" />
+              <label className="analysis-window-field"><span>{uiText("Distortion range ±%")}</span>
+                <input type="text" value={distRangeAbsInput} onChange={(e) => setDistRangeAbsInput(e.target.value)} inputMode="decimal" placeholder={uiText("auto")} />
               </label>
             )}
           </div>
         </details>
         <button className="analysis-window-primary-action" type="button" onClick={type === 'distortion' ? handleRenderDistortion : handleRenderGrid} disabled={progressVisible}>
-          {progressVisible ? 'Calculating…' : 'Show'}
+          {progressVisible ? uiText("Calculating…") : uiText("Show")}
         </button>
         {backendInfo ? <span className="analysis-window-status">{backendInfo}</span> : null}
       </div>

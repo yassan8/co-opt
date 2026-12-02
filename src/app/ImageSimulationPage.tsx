@@ -1,3 +1,4 @@
+import { uiText, analysisChoice } from '../shared/ui-language';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { PSFPlotter } from '../../evaluation/psf/psf-plot.ts';
 import { normalizeDistortionMapsToReference } from '../../evaluation/aberrations/distortion-normalization.ts';
@@ -127,29 +128,29 @@ function ComparisonViewer({
   onSplitChange: (value: number) => void;
 }) {
   if (!original) {
-    return <div className="image-simulation-empty"><strong>Image Simulation</strong><span>Select a source and run the simulation.</span></div>;
+    return <div className="image-simulation-empty"><strong>{uiText("Image Simulation")}</strong><span>{uiText("Select a source and run the simulation.")}</span></div>;
   }
   if (mode === 'side-by-side') {
     return (
       <div className="image-simulation-side-by-side">
-        <figure><figcaption>Original</figcaption><CanvasImage image={original} label="Original source image" /></figure>
-        <figure><figcaption>Simulated</figcaption><CanvasImage image={simulated || original} label="Simulated optical image" /></figure>
+        <figure><figcaption>{uiText("Original")}</figcaption><CanvasImage image={original} label={uiText("Original source image")} /></figure>
+        <figure><figcaption>{uiText("Simulated")}</figcaption><CanvasImage image={simulated || original} label={uiText("Simulated optical image")} /></figure>
       </div>
     );
   }
   if (mode === 'difference') {
     return (
       <div className="image-simulation-single">
-        <span className="image-simulation-canvas-label">Difference ×3</span>
-        <CanvasImage image={difference || original} label="Difference between original and simulated image" />
+        <span className="image-simulation-canvas-label">{uiText("Difference ×3")}</span>
+        <CanvasImage image={difference || original} label={uiText("Difference between original and simulated image")} />
       </div>
     );
   }
   return (
     <div className="image-simulation-wipe" style={{ '--image-simulation-split': split + '%' } as React.CSSProperties}>
-      <CanvasImage image={simulated || original} className="image-simulation-wipe__canvas" label="Simulated optical image" />
+      <CanvasImage image={simulated || original} className="image-simulation-wipe__canvas" label={uiText("Simulated optical image")} />
       <div className="image-simulation-wipe__result">
-        <CanvasImage image={original} className="image-simulation-wipe__canvas" label="Original source image" />
+        <CanvasImage image={original} className="image-simulation-wipe__canvas" label={uiText("Original source image")} />
       </div>
       <span className="image-simulation-wipe__divider" aria-hidden="true" />
       <input
@@ -158,7 +159,7 @@ function ComparisonViewer({
         min={0}
         max={100}
         value={split}
-        aria-label="Reveal original image over simulated image"
+        aria-label={uiText("Reveal original image over simulated image")}
         onChange={(event) => onSplitChange(Number(event.currentTarget.value))}
       />
     </div>
@@ -765,58 +766,58 @@ export function ImageSimulationPage() {
   return (
     <div className="analysis-window-page image-simulation-page" data-analysis-kind="image-simulation">
       <div className="analysis-window-commandbar image-simulation-commandbar">
-        <label className="analysis-window-field"><span>Source</span>
+        <label className="analysis-window-field"><span>{uiText("Source")}</span>
           <select value={sourceKind} onChange={(event) => setSourceKind(event.target.value as ImageSimulationTargetKind | 'upload')}>
-            <option value="optical-showcase">USAF 1951 Radial Grid</option>
-            <option value="field-chart">Calibrated Camera Resolution Chart</option>
-            <option value="usaf-array">USAF 1951 Field Array</option>
-            <option value="grid-points">Grid & Point Sources</option>
-            <option value="upload">Upload image…</option>
+            <option value="optical-showcase">{uiText("USAF 1951 Radial Grid")}</option>
+            <option value="field-chart">{uiText("Calibrated Camera Resolution Chart")}</option>
+            <option value="usaf-array">{uiText("USAF 1951 Field Array")}</option>
+            <option value="grid-points">{uiText("Grid & Point Sources")}</option>
+            <option value="upload">{uiText("Upload image…")}</option>
           </select>
         </label>
-        {sourceKind === 'upload' && <label className="analysis-window-field image-simulation-upload"><span>Image</span><input type="file" accept="image/*" onChange={(event) => void handleUpload(event.currentTarget.files?.[0] || null)} /></label>}
-        {sourceSvg && <button className="analysis-window-primary-action" type="button" title="Save the resolution-independent source target" onClick={downloadSourceSvg}>Save SVG</button>}
-        <label className="analysis-window-field"><span>Simulation</span>
+        {sourceKind === 'upload' && <label className="analysis-window-field image-simulation-upload"><span>{uiText("Image")}</span><input type="file" accept="image/*" onChange={(event) => void handleUpload(event.currentTarget.files?.[0] || null)} /></label>}
+        {sourceSvg && <button className="analysis-window-primary-action" type="button" title={uiText("Save the resolution-independent source target")} onClick={downloadSourceSvg}>{uiText("Save SVG")}</button>}
+        <label className="analysis-window-field"><span>{uiText("Simulation")}</span>
           <select value={simulationMode} onChange={(event) => setSimulationMode(event.target.value as SimulationMode)}>
-            <option value="full">Full: Distortion + PSF</option>
-            <option value="distortion">Distortion only</option>
-            <option value="psf">PSF only</option>
+            <option value="full">{uiText("Full: Distortion + PSF")}</option>
+            <option value="distortion">{uiText("Distortion only")}</option>
+            <option value="psf">{uiText("PSF only")}</option>
           </select>
         </label>
-        <label className="analysis-window-field"><span>Compare</span>
+        <label className="analysis-window-field"><span>{uiText("Compare")}</span>
           <select value={comparisonMode} onChange={(event) => setComparisonMode(event.target.value as ComparisonMode)}>
-            <option value="wipe">Wipe slider</option>
-            <option value="side-by-side">Side by side</option>
-            <option value="difference">Difference</option>
+            <option value="wipe">{uiText("Wipe slider")}</option>
+            <option value="side-by-side">{uiText("Side by side")}</option>
+            <option value="difference">{uiText("Difference")}</option>
           </select>
         </label>
-        <details className="analysis-window-options image-simulation-options"><summary>Options</summary><div className="analysis-window-options__panel">
-          <label className="analysis-window-field"><span>Raster output</span><select value={outputSize} onChange={(event) => setOutputSize(Number(event.target.value))}><option value={1024}>1024×1024</option><option value={1536}>1536×1536</option><option value={2048}>2048×2048</option><option value={3072}>3072×3072 · slow</option><option value={4096}>4096×4096 · very slow</option></select></label>
-          <label className="analysis-window-field"><span>Image scale</span><select value={scaleMode} onChange={(event) => setScaleMode(event.target.value as ImageSimulationScaleMode)}>
-            <option value="field-fit">Field fit</option>
-            <option value="sensor-width">Sensor size</option>
-            <option value="pixel-pitch">Pixel pitch</option>
+        <details className="analysis-window-options image-simulation-options"><summary>{uiText("Options")}</summary><div className="analysis-window-options__panel">
+          <label className="analysis-window-field"><span>{uiText("Raster output")}</span><select value={outputSize} onChange={(event) => setOutputSize(Number(event.target.value))}><option value={1024}>1024×1024</option><option value={1536}>1536×1536</option><option value={2048}>2048×2048</option><option value={3072}>{uiText("3072×3072 · slow")}</option><option value={4096}>{uiText("4096×4096 · very slow")}</option></select></label>
+          <label className="analysis-window-field"><span>{uiText("Image scale")}</span><select value={scaleMode} onChange={(event) => setScaleMode(event.target.value as ImageSimulationScaleMode)}>
+            <option value="field-fit">{uiText("Field fit")}</option>
+            <option value="sensor-width">{uiText("Sensor size")}</option>
+            <option value="pixel-pitch">{uiText("Pixel pitch")}</option>
           </select></label>
           {scaleMode === 'sensor-width' ? <>
-            <label className="analysis-window-field"><span>Sensor width (mm)</span><input id="image-simulation-sensor-width-input" type="number" min="0.001" step="0.1" value={sensorWidthMm} onChange={(event) => setSensorWidthMm(event.target.value)} /></label>
-            <label className="analysis-window-field"><span>Sensor height (mm)</span><input id="image-simulation-sensor-height-input" type="number" min="0.001" step="0.1" value={sensorHeightMm} onChange={(event) => setSensorHeightMm(event.target.value)} /></label>
+            <label className="analysis-window-field"><span>{uiText("Sensor width (mm)")}</span><input id="image-simulation-sensor-width-input" type="number" min="0.001" step="0.1" value={sensorWidthMm} onChange={(event) => setSensorWidthMm(event.target.value)} /></label>
+            <label className="analysis-window-field"><span>{uiText("Sensor height (mm)")}</span><input id="image-simulation-sensor-height-input" type="number" min="0.001" step="0.1" value={sensorHeightMm} onChange={(event) => setSensorHeightMm(event.target.value)} /></label>
           </> : null}
-          {scaleMode === 'pixel-pitch' && <label className="analysis-window-field"><span>Pixel pitch (µm)</span><input type="number" min="0.001" step="0.1" value={pixelPitchUm} onChange={(event) => setPixelPitchUm(event.target.value)} /></label>}
+          {scaleMode === 'pixel-pitch' && <label className="analysis-window-field"><span>{uiText("Pixel pitch (µm)")}</span><input type="number" min="0.001" step="0.1" value={pixelPitchUm} onChange={(event) => setPixelPitchUm(event.target.value)} /></label>}
           <div className="image-simulation-scale-guide" role="note" aria-live="polite">
-            <strong>Scale guide</strong>
+            <strong>{uiText("Scale guide")}</strong>
             <span>{scaleGuidePrimary}</span>
             <span>{scaleGuideSampling}</span>
             <small>{scaleMode === 'pixel-pitch' ? 'Use the real detector pitch only when Raster output matches the sensor/crop pixel count. Otherwise use Sensor size.' : 'Use the real active sensor/crop width and height for camera simulation. Raster output changes numerical sampling, not the physical Airy diameter.'}</small>
           </div>
-          <label className="analysis-window-field"><span>Field PSFs</span><select value={fieldGridSize} onChange={(event) => setFieldGridSize(Number(event.target.value))}><option value={3}>3×3</option><option value={5}>5×5</option><option value={7}>7×7</option><option value={9}>9×9</option></select></label>
-          <AnalysisGridSamplingField value={samplingSize} options={ANALYSIS_PUPIL_SAMPLING_OPTIONS} onValueChange={(value) => setSamplingSize(Number(value))} title="Pupil sampling used for every field PSF" />
-          <label className="analysis-window-field"><span>Wavelength</span><select value={wavelength} onChange={(event) => setWavelength(event.target.value)}>{wavelengthOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
-          <label className="analysis-window-field"><span>Zero pad</span><select value={zeroPad} onChange={(event) => setZeroPad(event.target.value as ZeroPadMode)}><option value="none">None</option><option value="auto">Auto 2×</option><option value="128">128</option><option value="256">256</option><option value="512">512</option></select></label>
-          <label className="analysis-window-field"><span>Kernel support</span><select value={kernelSize} onChange={(event) => setKernelSize(Number(event.target.value))}><option value={15}>15×15</option><option value={21}>21×21</option><option value={31}>31×31</option><option value={41}>41×41</option></select></label>
-          <p className="image-simulation-options__note">Field fit maps the source across the full traced field. Sensor size and Pixel pitch define a centered physical sensor area, and the same width and height are used for distortion coordinates, field-PSF placement, and convolution. USAF 1951 Radial Grid is a 240 × 240 mm native SVG: a central Group −2/−1 pair is surrounded by eight radial and sixteen orthogonal Group 0/1 pairs. Each pair follows the classic imaginary-square layout: the horizontal bars of primary Elements 2–6 share its left edge, the secondary elements share its right edge, and primary Element 1 closes the lower-right corner with its bottom aligned to Element 6. Four binary radial charts sample the field corners; an sRGB color bar and an eleven-step grayscale bar span the upper and lower edges. Frequencies follow 2^(group + (element−1)/6); every tri-bar occupies a 5w × 5w square, with equal bar and space widths. Within each pair, both group headings are 3.75× the coarser Element 1 bar width; primary and secondary element numbers are 2.70× and 1.65×. The calibrated chart remains available for eSFR, USAF and Siemens-star evaluation. Every Source wavelength uses its own distortion map and monochromatic Remove P/T PSF.</p>
+          <label className="analysis-window-field"><span>{uiText("Field PSFs")}</span><select value={fieldGridSize} onChange={(event) => setFieldGridSize(Number(event.target.value))}><option value={3}>3×3</option><option value={5}>5×5</option><option value={7}>7×7</option><option value={9}>9×9</option></select></label>
+          <AnalysisGridSamplingField value={samplingSize} options={ANALYSIS_PUPIL_SAMPLING_OPTIONS} onValueChange={(value) => setSamplingSize(Number(value))} title={uiText("Pupil sampling used for every field PSF")} />
+          <label className="analysis-window-field"><span>{uiText("Wavelength")}</span><select value={wavelength} onChange={(event) => setWavelength(event.target.value)}>{wavelengthOptions.map((option) => <option key={option.value} value={option.value}>{analysisChoice(option.label)}</option>)}</select></label>
+          <label className="analysis-window-field"><span>{uiText("Zero pad")}</span><select value={zeroPad} onChange={(event) => setZeroPad(event.target.value as ZeroPadMode)}><option value="none">{uiText("None")}</option><option value="auto">{uiText("Auto 2×")}</option><option value="128">128</option><option value="256">256</option><option value="512">512</option></select></label>
+          <label className="analysis-window-field"><span>{uiText("Kernel support")}</span><select value={kernelSize} onChange={(event) => setKernelSize(Number(event.target.value))}><option value={15}>15×15</option><option value={21}>21×21</option><option value={31}>31×31</option><option value={41}>41×41</option></select></label>
+          <p className="image-simulation-options__note">{uiText("Field fit maps the source across the full traced field. Sensor size and Pixel pitch define a centered physical sensor area, and the same width and height are used for distortion coordinates, field-PSF placement, and convolution. USAF 1951 Radial Grid is a 240 × 240 mm native SVG: a central Group −2/−1 pair is surrounded by eight radial and sixteen orthogonal Group 0/1 pairs. Each pair follows the classic imaginary-square layout: the horizontal bars of primary Elements 2–6 share its left edge, the secondary elements share its right edge, and primary Element 1 closes the lower-right corner with its bottom aligned to Element 6. Four binary radial charts sample the field corners; an sRGB color bar and an eleven-step grayscale bar span the upper and lower edges. Frequencies follow 2^(group + (element−1)/6); every tri-bar occupies a 5w × 5w square, with equal bar and space widths. Within each pair, both group headings are 3.75× the coarser Element 1 bar width; primary and secondary element numbers are 2.70× and 1.65×. The calibrated chart remains available for eSFR, USAF and Siemens-star evaluation. Every Source wavelength uses its own distortion map and monochromatic Remove P/T PSF.")}</p>
         </div></details>
         <button className="analysis-window-primary-action" type="button" disabled={busy || !sourceImage} onClick={() => void run()}>{busy ? 'Simulating…' : 'Simulate'}</button>
-        <button className="analysis-window-primary-action" type="button" title="Save the latest simulated image as PNG" disabled={busy || !simulatedImage} onClick={() => void downloadSimulatedPng()}>Save PNG</button>
+        <button className="analysis-window-primary-action" type="button" title={uiText("Save the latest simulated image as PNG")} disabled={busy || !simulatedImage} onClick={() => void downloadSimulatedPng()}>{uiText("Save PNG")}</button>
       </div>
       {(busy || progressText) && (
         <div
@@ -842,22 +843,21 @@ export function ImageSimulationPage() {
 
       {summary && <footer className="image-simulation-metrics">
         {summary.unreachedDistortionPoints > 0 && <div className="image-simulation-reachability-warning" role="status">
-          <strong>Distortion extrapolated</strong>
-          <span>{summary.unreachedDistortionPoints} of {summary.distortionPoints} distortion grid nodes were unreached across {summary.distortionMapsWithUnreached} wavelength {summary.distortionMapsWithUnreached === 1 ? 'map' : 'maps'}.
-            Neighboring reached nodes were used for the simulated image.</span>
+          <strong>{uiText("Distortion extrapolated")}</strong>
+          <span>{summary.unreachedDistortionPoints} {uiText("of")} {summary.distortionPoints} {uiText("distortion grid nodes were unreached across")} {summary.distortionMapsWithUnreached} {uiText("wavelength")} {summary.distortionMapsWithUnreached === 1 ? 'map' : 'maps'}{uiText(". Neighboring reached nodes were used for the simulated image.")}</span>
         </div>}
-        <span><small>Distortion map</small>{summary.distortionMaps > 0 ? summary.backend + ' · local affine reference' : 'Not applied'}</span>
-        <span><small>Conjugate</small>{summary.conjugateType === 'infinite' ? 'Infinite' : 'Finite'}</span>
-        <span><small>Max displacement</small>{summary.maxDistortionPercent.toFixed(3)}% field diagonal</span>
-        <span><small>Lateral chromatic</small>{summary.maxLateralChromaticUm.toFixed(3)} µm max separation</span>
-        <span><small>Image pitch</small>{summary.imagePixelPitchXUm.toFixed(2)} × {summary.imagePixelPitchYUm.toFixed(2)} µm/px</span>
-        <span><small>Distortion fields</small>{summary.distortionPoints - summary.unreachedDistortionPoints}/{summary.distortionPoints} reached{summary.unreachedDistortionPoints > 0 ? ' · ' + summary.unreachedDistortionPoints + ' extrapolated' : ''}</span>
-        <span><small>Image scale</small>{summary.scaleMode === 'field-fit' ? 'Field fit' : summary.scaleMode === 'sensor-width' ? 'Sensor size' : 'Pixel pitch'} · {summary.rasterWidthMm.toFixed(3)} × {summary.rasterHeightMm.toFixed(3)} mm</span>
-        <span><small>EFL · F/# · Airy diameter</small>{Number.isFinite(summary.focalLengthMm) && Number.isFinite(summary.workingFNumber) && Number.isFinite(summary.airyDiameterUm) ? summary.focalLengthMm.toFixed(3) + ' mm · F/' + summary.workingFNumber.toFixed(2) + ' · ' + summary.airyDiameterUm.toFixed(2) + ' µm · ' + summary.airyDiameterPixels.toFixed(2) + ' px' : 'Unavailable'}</span>
-        <span><small>Nyquist · cutoff</small>{summary.nyquistLpmm.toFixed(1)} lp/mm · {Number.isFinite(summary.cutoffLpmm) ? summary.cutoffLpmm.toFixed(1) + ' lp/mm · MTF ' + summary.diffractionMtfAtNyquist.toFixed(3) : 'cutoff unavailable'}</span>
-        <span><small>Chart frequency</small>{summary.chartFrequencyLpmm !== null ? summary.chartFrequencyLpmm.toFixed(1) + ' lp/mm · diffraction MTF ' + (Number.isFinite(summary.diffractionMtfAtChart) ? summary.diffractionMtfAtChart.toFixed(3) : '—') + (sourceKind === 'field-chart' ? ' · calibrated target maximum' : sourceKind === 'optical-showcase' ? ' · USAF G1 E6 maximum' : ' · USAF E3 nominal') : 'Broadband ≤ ' + summary.nyquistLpmm.toFixed(1) + ' lp/mm'}</span>
-        <span><small>PSF fields</small>{summary.psfFields}{summary.lineSpreadFields > 0 ? ' · ' + summary.lineSpreadFields + ' line · ' + summary.effectiveKernelSupport + ' px support' : ''}{summary.failedFields > 0 ? ' · ' + summary.failedFields + ' unavailable' : ''}</span>
-        <span><small>Elapsed</small>{(summary.elapsedMs / 1000).toFixed(2)} s</span>
+        <span><small>{uiText("Distortion map")}</small>{summary.distortionMaps > 0 ? summary.backend + ' · local affine reference' : 'Not applied'}</span>
+        <span><small>{uiText("Conjugate")}</small>{summary.conjugateType === 'infinite' ? 'Infinite' : 'Finite'}</span>
+        <span><small>{uiText("Max displacement")}</small>{summary.maxDistortionPercent.toFixed(3)}{uiText("% field diagonal")}</span>
+        <span><small>{uiText("Lateral chromatic")}</small>{summary.maxLateralChromaticUm.toFixed(3)} {uiText("µm max separation")}</span>
+        <span><small>{uiText("Image pitch")}</small>{summary.imagePixelPitchXUm.toFixed(2)} × {summary.imagePixelPitchYUm.toFixed(2)} µm/px</span>
+        <span><small>{uiText("Distortion fields")}</small>{summary.distortionPoints - summary.unreachedDistortionPoints}/{summary.distortionPoints} {uiText("reached")}{summary.unreachedDistortionPoints > 0 ? ' · ' + summary.unreachedDistortionPoints + ' extrapolated' : ''}</span>
+        <span><small>{uiText("Image scale")}</small>{summary.scaleMode === 'field-fit' ? uiText("Field fit") : summary.scaleMode === 'sensor-width' ? 'Sensor size' : 'Pixel pitch'} · {summary.rasterWidthMm.toFixed(3)} × {summary.rasterHeightMm.toFixed(3)} mm</span>
+        <span><small>{uiText("EFL · F/# · Airy diameter")}</small>{Number.isFinite(summary.focalLengthMm) && Number.isFinite(summary.workingFNumber) && Number.isFinite(summary.airyDiameterUm) ? summary.focalLengthMm.toFixed(3) + ' mm · F/' + summary.workingFNumber.toFixed(2) + ' · ' + summary.airyDiameterUm.toFixed(2) + ' µm · ' + summary.airyDiameterPixels.toFixed(2) + ' px' : 'Unavailable'}</span>
+        <span><small>{uiText("Nyquist · cutoff")}</small>{summary.nyquistLpmm.toFixed(1)} lp/mm · {Number.isFinite(summary.cutoffLpmm) ? summary.cutoffLpmm.toFixed(1) + ' lp/mm · MTF ' + summary.diffractionMtfAtNyquist.toFixed(3) : 'cutoff unavailable'}</span>
+        <span><small>{uiText("Chart frequency")}</small>{summary.chartFrequencyLpmm !== null ? summary.chartFrequencyLpmm.toFixed(1) + ' lp/mm · diffraction MTF ' + (Number.isFinite(summary.diffractionMtfAtChart) ? summary.diffractionMtfAtChart.toFixed(3) : '—') + (sourceKind === 'field-chart' ? ' · calibrated target maximum' : sourceKind === 'optical-showcase' ? ' · USAF G1 E6 maximum' : ' · USAF E3 nominal') : 'Broadband ≤ ' + summary.nyquistLpmm.toFixed(1) + ' lp/mm'}</span>
+        <span><small>{uiText("PSF fields")}</small>{summary.psfFields}{summary.lineSpreadFields > 0 ? ' · ' + summary.lineSpreadFields + ' line · ' + summary.effectiveKernelSupport + ' px support' : ''}{summary.failedFields > 0 ? ' · ' + summary.failedFields + ' unavailable' : ''}</span>
+        <span><small>{uiText("Elapsed")}</small>{(summary.elapsedMs / 1000).toFixed(2)} s</span>
       </footer>}
     </div>
   );

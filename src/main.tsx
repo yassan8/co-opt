@@ -1,3 +1,4 @@
+import { uiText } from './shared/ui-language';
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./app/App";
@@ -71,7 +72,7 @@ function installVersionUpdatePrompt(): void {
       if (!latestKey || latestKey === currentKey) return;
 
       (window as any).__cooptVersionPromptDone = true;
-      const reloadNow = window.confirm('新しいバージョンがあります。再読み込みしますか？\nA new version is available. Reload now?');
+      const reloadNow = window.confirm(uiText('A new version is available. Reload now?'));
       if (reloadNow) {
         window.location.reload();
       }

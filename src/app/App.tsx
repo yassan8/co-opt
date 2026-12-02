@@ -1,3 +1,4 @@
+import { uiText, useUiLanguage, setUiLanguage, updateDocumentLanguage } from '../shared/ui-language';
 import { useEffect, useRef, useState } from "react";
 import Plotly from 'plotly.js-dist-min';
 import * as THREE from 'three';
@@ -4322,6 +4323,7 @@ function readCurrentForceMode(): 'stop' | 'entrance' | '' {
 }
 
 function DesktopSettingsPage() {
+  const language = useUiLanguage();
   const [forceMode, setForceMode] = useState<'stop' | 'entrance' | ''>(readForceModeFromUrl);
   const [opdReferenceMode, setOpdReferenceMode] = useState<OpdReferenceModeSetting>(() => {
     try { return sanitizeOpdReferenceModeSetting(localStorage.getItem(OPD_REFERENCE_MODE_KEY)); } catch (_) { return 'exit-pupil'; }
@@ -4474,10 +4476,19 @@ function DesktopSettingsPage() {
   return (
     <div className="settings-page">
       <div className="settings-page__content">
-        <div className="settings-section-title is-first">Glass Map: Default Manufacturers</div>
+        <div className="settings-section-title is-first">{uiText('Display language')}</div>
+        <div className="settings-section-help">{uiText('Choose the language for menus, settings and analysis controls.')}</div>
+        <label className="settings-field-row" htmlFor="ui-language">
+          <span>{uiText('Language')}</span>
+          <select id="ui-language" value={language} onChange={event => setUiLanguage(event.target.value === 'ja' ? 'ja' : 'en')}>
+            <option value="ja" lang="ja">日本語</option>
+            <option value="en" lang="en">English</option>
+          </select>
+        </label>
+        <div className="settings-section-title">{uiText("Glass Map: Default Manufacturers")}</div>
         <div className="settings-section-help">
-          Choose which manufacturers are enabled by default when opening Glass Map.<br />
-          If nothing is selected, Glass Map will show all manufacturers.
+          {uiText("Choose which manufacturers are enabled by default when opening Glass Map.")}<br />
+          {uiText("If nothing is selected, Glass Map will show all manufacturers.")}
         </div>
         <div className="settings-choice-grid">
           {ALLOWED_MFR.map(mfr => (
@@ -4487,20 +4498,20 @@ function DesktopSettingsPage() {
           ))}
         </div>
 
-        <div className="settings-section-title">Appearance</div>
-        <div className="settings-section-help">Use a dark workspace palette throughout Co-opt.</div>
+        <div className="settings-section-title">{uiText("Appearance")}</div>
+        <div className="settings-section-help">{uiText("Use a dark workspace palette throughout Co-opt.")}</div>
         <label className="settings-toggle-row">
-          <input type="checkbox" checked={darkMode} onChange={e => handleDarkModeChange(e.target.checked)} />{' '}Enable Dark Mode
+          <input type="checkbox" checked={darkMode} onChange={e => handleDarkModeChange(e.target.checked)} />{' '}{uiText("Enable Dark Mode")}
         </label>
 
-        <div className="settings-section-title">Optimization</div>
+        <div className="settings-section-title">{uiText("Optimization")}</div>
         <div className="settings-section-help">
-          Select the pupil sampling density used by Spot operands during optimization.
+          {uiText("Select the pupil sampling density used by Spot operands during optimization.")}
         </div>
         <label className="settings-field-row">
-          <span>Ray grid</span>
+          <span>{uiText("Ray grid")}</span>
           <select
-            aria-label="Optimize Ray Grid Size"
+            aria-label={uiText("Optimize Ray Grid Size")}
             value={optimizeRayGridSize}
             onChange={e => handleOptimizeRayGridSizeChange(e.target.value)}
           >
@@ -4510,185 +4521,184 @@ function DesktopSettingsPage() {
           </select>
         </label>
 
-        <div className="settings-section-title">Analysis Defaults</div>
+        <div className="settings-section-title">{uiText("Analysis Defaults")}</div>
         <div className="settings-section-help">
-          Fix the sampling mode used for infinite-field wavefront/PSF/MTF generation.<br />
-          This sets <code>__COOPT_FORCE_INFINITE_PUPIL_MODE</code> to <code>stop</code> or <code>entrance</code>.
+          {uiText("Fix the sampling mode used for infinite-field wavefront/PSF/MTF generation.")}<br />
         </div>
-        {!loaded && <div className="settings-loading">Loading…</div>}
-        <div className="settings-choice-list" role="group" aria-label="Infinite field pupil sampling mode">
+        {!loaded && <div className="settings-loading">{uiText("Loading…")}</div>}
+        <div className="settings-choice-list" role="group" aria-label={uiText("Infinite field pupil sampling mode")}>
           {(['', 'stop', 'entrance'] as const).map(val => (
             <label key={val}>
               <input type="radio" name="force-mode" value={val} checked={forceMode === val} onChange={() => handleForceModeChange(val)} />
-              {' '}{val === '' ? 'Auto (default)' : val === 'stop' ? <>Force <code>stop</code></> : <>Force <code>entrance</code></>}
+              {' '}{uiText(val === '' ? 'Auto (default)' : val === 'stop' ? 'Force stop-plane sampling' : 'Force entrance-pupil sampling')}
             </label>
           ))}
         </div>
-        <div className="settings-note">Changes take effect on the next calculation.</div>
+        <div className="settings-note">{uiText("Changes take effect on the next calculation.")}</div>
 
-        <div className="settings-subtitle">OPD Reference</div>
+        <div className="settings-subtitle">{uiText("OPD Reference")}</div>
         <div className="settings-section-help">
-          Select the reference used for OPD, wavefront, PSF, and MTF calculations.
+          {uiText("Select the reference used for OPD, wavefront, PSF, and MTF calculations.")}
         </div>
-        <div className="settings-choice-list" role="group" aria-label="OPD reference">
+        <div className="settings-choice-list" role="group" aria-label={uiText("OPD reference")}>
           <label>
             <input type="radio" name="opd-reference-mode" value="exit-pupil" checked={opdReferenceMode === 'exit-pupil'} onChange={() => handleOpdReferenceModeChange('exit-pupil')} />{' '}
-            Exit Pupil
+            {uiText("Exit Pupil")}
           </label>
           <label>
             <input type="radio" name="opd-reference-mode" value="image-plane" checked={opdReferenceMode === 'image-plane'} onChange={() => handleOpdReferenceModeChange('image-plane')} />{' '}
-            Image Plane
+            {uiText("Image Plane")}
           </label>
         </div>
-        <div className="settings-note">Changes take effect on the next calculation.</div>
+        <div className="settings-note">{uiText("Changes take effect on the next calculation.")}</div>
 
-        <div className="settings-subtitle">OPD Chief Ray</div>
+        <div className="settings-subtitle">{uiText("OPD Chief Ray")}</div>
         <div className="settings-section-help">
-          Select the center used by the chief ray for OPD reference calculations.
+          {uiText("Select the center used by the chief ray for OPD reference calculations.")}
         </div>
-        <div className="settings-choice-list" role="group" aria-label="OPD chief ray">
+        <div className="settings-choice-list" role="group" aria-label={uiText("OPD chief ray")}>
           <label>
             <input type="radio" name="opd-chief-ray-mode" value="stop-center" checked={opdChiefRayMode === 'stop-center'} onChange={() => handleOpdChiefRayModeChange('stop-center')} />{' '}
-            Stop Center
+            {uiText("Stop Center")}
           </label>
           <label>
             <input type="radio" name="opd-chief-ray-mode" value="entrance-pupil-center" checked={opdChiefRayMode === 'entrance-pupil-center'} onChange={() => handleOpdChiefRayModeChange('entrance-pupil-center')} />{' '}
-            Entrance Pupil Center
+            {uiText("Entrance Pupil Center")}
           </label>
           <label>
             <input type="radio" name="opd-chief-ray-mode" value="transmitted-pupil-center" checked={opdChiefRayMode === 'transmitted-pupil-center'} onChange={() => handleOpdChiefRayModeChange('transmitted-pupil-center')} />{' '}
-            Transmitted Pupil Center
+            {uiText("Transmitted Pupil Center")}
           </label>
         </div>
 
-        <div className="settings-subtitle">OPD Pupil Normalization</div>
+        <div className="settings-subtitle">{uiText("OPD Pupil Normalization")}</div>
         <div className="settings-section-help">
-          Select whether the OPD Fan coordinate uses the fixed paraxial entrance pupil or the transmitted pupil envelope.
+          {uiText("Select whether the OPD Fan coordinate uses the fixed paraxial entrance pupil or the transmitted pupil envelope.")}
         </div>
-        <div className="settings-choice-list" role="group" aria-label="OPD pupil normalization">
+        <div className="settings-choice-list" role="group" aria-label={uiText("OPD pupil normalization")}>
           <label>
             <input type="radio" name="opd-pupil-normalization-mode" value="fixed-entrance-pupil" checked={opdPupilNormalizationMode === 'fixed-entrance-pupil'} onChange={() => handleOpdPupilNormalizationModeChange('fixed-entrance-pupil')} />{' '}
-            Fixed Entrance Pupil
+            {uiText("Fixed Entrance Pupil")}
           </label>
           <label>
             <input type="radio" name="opd-pupil-normalization-mode" value="effective-transmitted-pupil" checked={opdPupilNormalizationMode === 'effective-transmitted-pupil'} onChange={() => handleOpdPupilNormalizationModeChange('effective-transmitted-pupil')} />{' '}
-            Effective Transmitted Pupil
+            {uiText("Effective Transmitted Pupil")}
           </label>
         </div>
 
-        <div className="settings-subtitle">Exit Pupil Reference Point</div>
+        <div className="settings-subtitle">{uiText("Exit Pupil Reference Point")}</div>
         <div className="settings-section-help">
-          Select the point on the exit pupil used to define the reference sphere.
+          {uiText("Select the point on the exit pupil used to define the reference sphere.")}
         </div>
-        <div className="settings-choice-list" role="group" aria-label="Exit pupil reference point">
+        <div className="settings-choice-list" role="group" aria-label={uiText("Exit pupil reference point")}>
           <label>
             <input type="radio" name="opd-exit-pupil-reference-point-mode" value="chief-ray-intersection" checked={opdExitPupilReferencePointMode === 'chief-ray-intersection'} onChange={() => handleOpdExitPupilReferencePointModeChange('chief-ray-intersection')} />{' '}
-            Chief Ray / Exit Pupil Intersection
+            {uiText("Chief Ray / Exit Pupil Intersection")}
           </label>
           <label>
             <input type="radio" name="opd-exit-pupil-reference-point-mode" value="exit-pupil-center" checked={opdExitPupilReferencePointMode === 'exit-pupil-center'} onChange={() => handleOpdExitPupilReferencePointModeChange('exit-pupil-center')} />{' '}
-            Exit Pupil Center
+            {uiText("Exit Pupil Center")}
           </label>
         </div>
 
         <details className="settings-advanced">
-          <summary>Reference Sphere Conventions</summary>
-          <p>Configure the geometric and sign conventions used by the OPD reference sphere.</p>
+          <summary>{uiText("Reference Sphere Conventions")}</summary>
+          <p>{uiText("Configure the geometric and sign conventions used by the OPD reference sphere.")}</p>
           <div className="settings-advanced__grid">
-          <label>Reference sphere wavelength
+          <label>{uiText("Reference sphere wavelength")}
             <select value={opdReferenceSphereOptions.referenceSphereWavelengthMode} onChange={e => handleOpdReferenceSphereOptionChange('referenceSphereWavelengthMode', e.target.value)}>
-              <option value="primary-wavelength">Primary wavelength</option><option value="per-wavelength">Per wavelength</option>
+              <option value="primary-wavelength">{uiText("Primary wavelength")}</option><option value="per-wavelength">{uiText("Per wavelength")}</option>
             </select>
           </label>
           <div>
-            <div style={{ marginBottom: 4 }}>OPD defocus treatment</div>
+            <div style={{ marginBottom: 4 }}>{uiText("OPD defocus treatment")}</div>
             <label style={{ display: 'block', marginBottom: 4 }}>
               <input type="radio" name="opd-display-mode" value="raw" checked={opdReferenceSphereOptions.opdDisplayMode === 'raw'} onChange={() => handleOpdReferenceSphereOptionChange('opdDisplayMode', 'raw')} />{' '}
-              Raw
+              {uiText("Raw")}
             </label>
             <label style={{ display: 'block', marginBottom: 4 }}>
               <input type="radio" name="opd-display-mode" value="pistonRemoved" checked={opdReferenceSphereOptions.opdDisplayMode === 'pistonRemoved'} onChange={() => handleOpdReferenceSphereOptionChange('opdDisplayMode', 'pistonRemoved')} />{' '}
-              Remove piston
+              {uiText("Remove piston")}
             </label>
             <label style={{ display: 'block', marginBottom: 4 }}>
               <input type="radio" name="opd-display-mode" value="pistonTiltRemoved" checked={opdReferenceSphereOptions.opdDisplayMode === 'pistonTiltRemoved'} onChange={() => handleOpdReferenceSphereOptionChange('opdDisplayMode', 'pistonTiltRemoved')} />{' '}
-              Remove piston / tilt
+              {uiText("Remove piston / tilt")}
             </label>
             <label style={{ display: 'block', marginBottom: 4 }}>
               <input type="radio" name="opd-display-mode" value="pistonDefocusRemoved" checked={opdReferenceSphereOptions.opdDisplayMode === 'pistonDefocusRemoved'} onChange={() => handleOpdReferenceSphereOptionChange('opdDisplayMode', 'pistonDefocusRemoved')} />{' '}
-              Remove piston / defocus
+              {uiText("Remove piston / defocus")}
             </label>
             <label style={{ display: 'block' }}>
               <input type="radio" name="opd-display-mode" value="pistonTiltDefocusRemoved" checked={opdReferenceSphereOptions.opdDisplayMode === 'pistonTiltDefocusRemoved'} onChange={() => handleOpdReferenceSphereOptionChange('opdDisplayMode', 'pistonTiltDefocusRemoved')} />{' '}
-              Remove piston / tilt / defocus
+              {uiText("Remove piston / tilt / defocus")}
             </label>
           </div>
-          <label>Exit pupil position sign
+          <label>{uiText("Exit pupil position sign")}
             <select value={opdReferenceSphereOptions.exitPupilPositionSign} onChange={e => handleOpdReferenceSphereOptionChange('exitPupilPositionSign', e.target.value)}>
-              <option value="as-is">As configured</option><option value="negated">Negated</option>
+              <option value="as-is">{uiText("As configured")}</option><option value="negated">{uiText("Negated")}</option>
             </select>
           </label>
-          <label>Exit pupil plane
+          <label>{uiText("Exit pupil plane")}
             <select value={opdReferenceSphereOptions.exitPupilPlaneDefinition} onChange={e => handleOpdReferenceSphereOptionChange('exitPupilPlaneDefinition', e.target.value)}>
-              <option value="surface-local-axis">Surface local axis</option><option value="global-z">Global Z plane</option>
+              <option value="surface-local-axis">{uiText("Surface local axis")}</option><option value="global-z">{uiText("Global Z plane")}</option>
             </select>
           </label>
           <div>
-            <div style={{ marginBottom: 4 }}>Image point reference</div>
+            <div style={{ marginBottom: 4 }}>{uiText("Image point reference")}</div>
             <label style={{ display: 'block', marginBottom: 4 }}>
               <input type="radio" name="opd-image-point-reference" value="chief-ray-image-point" checked={opdReferenceSphereOptions.chiefImagePoint === 'chief-ray-image-point'} onChange={() => handleOpdReferenceSphereOptionChange('chiefImagePoint', 'chief-ray-image-point')} />{' '}
-              Chief-ray image point
+              {uiText("Chief-ray image point")}
             </label>
             <label style={{ display: 'block', marginBottom: 4 }}>
               <input type="radio" name="opd-image-point-reference" value="paraxial-image-point" checked={opdReferenceSphereOptions.chiefImagePoint === 'paraxial-image-point'} onChange={() => handleOpdReferenceSphereOptionChange('chiefImagePoint', 'paraxial-image-point')} />{' '}
-              Paraxial image point
+              {uiText("Paraxial image point")}
             </label>
             <label style={{ display: 'block' }}>
               <input type="radio" name="opd-image-point-reference" value="sagittal-best-focus-point" checked={opdReferenceSphereOptions.chiefImagePoint === 'sagittal-best-focus-point'} onChange={() => handleOpdReferenceSphereOptionChange('chiefImagePoint', 'sagittal-best-focus-point')} />{' '}
-              Sagittal best-focus point
+              {uiText("Sagittal best-focus point")}
             </label>
             <label style={{ display: 'block', marginTop: 4 }}>
               <input type="radio" name="opd-image-point-reference" value="tangential-best-focus-point" checked={opdReferenceSphereOptions.chiefImagePoint === 'tangential-best-focus-point'} onChange={() => handleOpdReferenceSphereOptionChange('chiefImagePoint', 'tangential-best-focus-point')} />{' '}
-              Tangential best-focus point
+              {uiText("Tangential best-focus point")}
             </label>
             <label style={{ display: 'block', marginTop: 4 }}>
               <input type="radio" name="opd-image-point-reference" value="tan-sag-mid-focus-point" checked={opdReferenceSphereOptions.chiefImagePoint === 'tan-sag-mid-focus-point'} onChange={() => handleOpdReferenceSphereOptionChange('chiefImagePoint', 'tan-sag-mid-focus-point')} />{' '}
-              Tan/Sag mid-focus point
+              {uiText("Tan/Sag mid-focus point")}
             </label>
             <label style={{ display: 'block', marginTop: 4 }}>
               <input type="radio" name="opd-image-point-reference" value="rms-wavefront-best-focus-point" checked={opdReferenceSphereOptions.chiefImagePoint === 'rms-wavefront-best-focus-point'} onChange={() => handleOpdReferenceSphereOptionChange('chiefImagePoint', 'rms-wavefront-best-focus-point')} />{' '}
-              Minimum RMS wavefront focus
+              {uiText("Minimum RMS wavefront focus")}
             </label>
             <label style={{ display: 'block', marginTop: 4 }}>
               <input type="radio" name="opd-image-point-reference" value="circle-of-least-confusion-point" checked={opdReferenceSphereOptions.chiefImagePoint === 'circle-of-least-confusion-point'} onChange={() => handleOpdReferenceSphereOptionChange('chiefImagePoint', 'circle-of-least-confusion-point')} />{' '}
-              Circle of least confusion
+              {uiText("Circle of least confusion")}
             </label>
             <label style={{ display: 'block', marginTop: 4 }}>
               <input type="radio" name="opd-image-point-reference" value="defocus-zero-reference-point" checked={opdReferenceSphereOptions.chiefImagePoint === 'defocus-zero-reference-point'} onChange={() => handleOpdReferenceSphereOptionChange('chiefImagePoint', 'defocus-zero-reference-point')} />{' '}
-              Defocus-zero reference point
+              {uiText("Defocus-zero reference point")}
             </label>
             <label style={{ display: 'block', marginTop: 4 }}>
               <input type="radio" name="opd-image-point-reference" value="weighted-tan-sag-focus-point" checked={opdReferenceSphereOptions.chiefImagePoint === 'weighted-tan-sag-focus-point'} onChange={() => handleOpdReferenceSphereOptionChange('chiefImagePoint', 'weighted-tan-sag-focus-point')} />{' '}
-              Weighted Tan/Sag focus
+              {uiText("Weighted Tan/Sag focus")}
             </label>
             <label style={{ display: 'block', marginTop: 4 }}>
               <input type="radio" name="opd-image-point-reference" value="per-wavelength-best-focus-point" checked={opdReferenceSphereOptions.chiefImagePoint === 'per-wavelength-best-focus-point'} onChange={() => handleOpdReferenceSphereOptionChange('chiefImagePoint', 'per-wavelength-best-focus-point')} />{' '}
-              Per-wavelength best focus
+              {uiText("Per-wavelength best focus")}
             </label>
           </div>
-          <label>Sphere intersection
+          <label>{uiText("Sphere intersection")}
             <select value={opdReferenceSphereOptions.sphereIntersection} onChange={e => handleOpdReferenceSphereOptionChange('sphereIntersection', e.target.value)}>
-              <option value="exit-pupil-side">Exit-pupil side</option><option value="opposite-side">Opposite side</option>
+              <option value="exit-pupil-side">{uiText("Exit-pupil side")}</option><option value="opposite-side">{uiText("Opposite side")}</option>
             </select>
           </label>
-          <label>Optical path sign
+          <label>{uiText("Optical path sign")}
             <select value={opdReferenceSphereOptions.opticalPathSign} onChange={e => handleOpdReferenceSphereOptionChange('opticalPathSign', e.target.value)}>
-              <option value="positive">Positive</option><option value="negative">Negative</option>
+              <option value="positive">{uiText("Positive")}</option><option value="negative">{uiText("Negative")}</option>
             </select>
           </label>
-          <label>Exit pupil direction
+          <label>{uiText("Exit pupil direction")}
             <select value={opdReferenceSphereOptions.exitPupilDirection} onChange={e => handleOpdReferenceSphereOptionChange('exitPupilDirection', e.target.value)}>
-              <option value="image-to-exit-pupil">Image to exit pupil</option><option value="exit-pupil-to-image">Exit pupil to image</option>
+              <option value="image-to-exit-pupil">{uiText("Image to exit pupil")}</option><option value="exit-pupil-to-image">{uiText("Exit pupil to image")}</option>
             </select>
           </label>
           </div>
@@ -4699,6 +4709,8 @@ function DesktopSettingsPage() {
 }
 
 export default function App() {
+  const language = useUiLanguage();
+  useEffect(() => { updateDocumentLanguage(language); }, [language]);
   const optimizeRowsSyncKey = 'coopt.optimizeRowsSync';
   useEffect(() => {
     return installNonSequentialRenderOverlay();
@@ -12306,8 +12318,8 @@ const collectLegacyCrossRays = async (
         <header className="optimize-progress-header">
           <div className="optimize-progress-heading">
             <div>
-              <div className="optimize-progress-eyebrow">Optimizer</div>
-              <h1>Optimize Progress</h1>
+              <div className="optimize-progress-eyebrow">{uiText("Optimizer")}</div>
+              <h1>{uiText("Optimize Progress")}</h1>
             </div>
             <span className={`optimize-progress-status${optimizeStatusClass}`}>{optimizeStatusLabel}</span>
           </div>
@@ -12315,7 +12327,7 @@ const collectLegacyCrossRays = async (
             <div
               className="optimize-progress-track"
               role="progressbar"
-              aria-label="Optimization progress"
+              aria-label={uiText("Optimization progress")}
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={Math.round(percent)}
@@ -12328,31 +12340,31 @@ const collectLegacyCrossRays = async (
 
         <div className="optimize-progress-actions">
           <div className="optimize-progress-action-group">
-            <button type="button" className="optimize-progress-button is-primary" disabled={optRunning} onClick={() => { void runOptimize(); }}>Run</button>
-            <button type="button" className="optimize-progress-button is-danger" disabled={!optRunning} onClick={requestOptimizeStop}>Stop</button>
+            <button type="button" className="optimize-progress-button is-primary" disabled={optRunning} onClick={() => { void runOptimize(); }}>{uiText("Run")}</button>
+            <button type="button" className="optimize-progress-button is-danger" disabled={!optRunning} onClick={requestOptimizeStop}>{uiText("Stop")}</button>
           </div>
-          <button type="button" className="optimize-progress-button" disabled={optRunning} onClick={() => { void exportEscapeSnapshots(); }}>Export Snapshots</button>
+          <button type="button" className="optimize-progress-button" disabled={optRunning} onClick={() => { void exportEscapeSnapshots(); }}>{uiText("Export Snapshots")}</button>
         </div>
 
         <section className="optimize-progress-card" aria-labelledby="optimize-run-settings-title">
           <div className="optimize-progress-card-header">
-            <h2 id="optimize-run-settings-title">Run settings</h2>
-            <span>Locked while optimization is running</span>
+            <h2 id="optimize-run-settings-title">{uiText("Run settings")}</h2>
+            <span>{uiText("Locked while optimization is running")}</span>
           </div>
           <div className="optimize-progress-settings-grid">
             <label className="optimize-progress-field is-wide">
-              <span>Method</span>
+              <span>{uiText("Method")}</span>
               <select value={optMethod} disabled={optRunning} onChange={(e) => setOptMethod((e.target.value as 'kkt-sqp' | 'kkt' | 'lm' | 'cd' | 'global-al' | 'global-lm'))}>
                 <option value="kkt-sqp">KKT-SQP</option>
                 <option value="kkt">AL + Gauss-Newton</option>
-                <option value="global-al">Global AL + Gauss-Newton (Escape Function)</option>
-                <option value="global-lm">Global LM (LM + Escape Function)</option>
+                <option value="global-al">{uiText("Global AL + Gauss-Newton (Escape Function)")}</option>
+                <option value="global-lm">{uiText("Global LM (LM + Escape Function)")}</option>
                 <option value="lm">Levenberg-Marquardt (LM)</option>
-                <option value="cd">Coordinate Descent (CD)</option>
+                <option value="cd">{uiText("Coordinate Descent (CD)")}</option>
               </select>
             </label>
             <label className="optimize-progress-field">
-              <span>Max iterations</span>
+              <span>{uiText("Max iterations")}</span>
               <input
                 type="number"
                 min={1}
@@ -12366,7 +12378,7 @@ const collectLegacyCrossRays = async (
               />
             </label>
             <label className="optimize-progress-field">
-              <span>Max escape loops (Global only)</span>
+              <span>{uiText("Max escape loops (Global only)")}</span>
               <input
                 type="number"
                 min={1}
@@ -12380,7 +12392,7 @@ const collectLegacyCrossRays = async (
               />
             </label>
             <label className="optimize-progress-field">
-              <span>Escape width (W)</span>
+              <span>{uiText("Escape width (W)")}</span>
               <input
                 type="number"
                 min={0}
@@ -12394,7 +12406,7 @@ const collectLegacyCrossRays = async (
               />
             </label>
             <label className="optimize-progress-field">
-              <span>Escape height (H)</span>
+              <span>{uiText("Escape height (H)")}</span>
               <input
                 type="number"
                 min={0}
@@ -12410,31 +12422,31 @@ const collectLegacyCrossRays = async (
             <label className="optimize-progress-toggle is-wide">
               <input type="checkbox" checked={optAutoRenderOnAccept} disabled={optRunning} onChange={(e) => setOptAutoRenderOnAccept(!!e.target.checked)} />
               <span>
-                <strong>Auto-render accepted steps</strong>
-                <small>Refresh the optical view after each accepted update.</small>
+                <strong>{uiText("Auto-render accepted steps")}</strong>
+                <small>{uiText("Refresh the optical view after each accepted update.")}</small>
               </span>
             </label>
           </div>
         </section>
 
-        <section className="optimize-progress-metrics" aria-label="Optimization summary">
-          <div className="optimize-progress-metric"><span>Iteration</span><strong>{String(optimizeState?.iterations ?? 0)}</strong></div>
-          <div className="optimize-progress-metric"><span>Score</span><strong>{Number.isFinite(optimizeDisplayScore) ? optimizeDisplayScore.toFixed(6) : '-'}</strong></div>
-          <div className="optimize-progress-metric"><span>Best</span><strong>{Number.isFinite(optimizeDisplayBest) ? optimizeDisplayBest.toFixed(6) : '-'}</strong></div>
-          <div className="optimize-progress-metric"><span>Accept / Reject</span><strong>{`${Number(optimizeState?.acceptCount || 0)} / ${Number(optimizeState?.rejectCount || 0)}`}</strong></div>
+        <section className="optimize-progress-metrics" aria-label={uiText("Optimization summary")}>
+          <div className="optimize-progress-metric"><span>{uiText("Iteration")}</span><strong>{String(optimizeState?.iterations ?? 0)}</strong></div>
+          <div className="optimize-progress-metric"><span>{uiText("Score")}</span><strong>{Number.isFinite(optimizeDisplayScore) ? optimizeDisplayScore.toFixed(6) : '-'}</strong></div>
+          <div className="optimize-progress-metric"><span>{uiText("Best")}</span><strong>{Number.isFinite(optimizeDisplayBest) ? optimizeDisplayBest.toFixed(6) : '-'}</strong></div>
+          <div className="optimize-progress-metric"><span>{uiText("Accept / Reject")}</span><strong>{`${Number(optimizeState?.acceptCount || 0)} / ${Number(optimizeState?.rejectCount || 0)}`}</strong></div>
         </section>
 
         <section className="optimize-progress-card" aria-labelledby="optimize-run-details-title">
           <div className="optimize-progress-card-header">
-            <h2 id="optimize-run-details-title">Run details</h2>
+            <h2 id="optimize-run-details-title">{uiText("Run details")}</h2>
           </div>
           <dl className="optimize-progress-details">
-            <div><dt>Phase</dt><dd>{optimizePhase}</dd></div>
-            <div><dt>Decision</dt><dd>{optimizeDecision}</dd></div>
-            <div><dt>Escape loop</dt><dd>{optimizeEscapeLoopLabel}</dd></div>
-            <div><dt>Variables</dt><dd>{String(optimizeState?.variableCount ?? 0)}</dd></div>
-            <div><dt>Requirements</dt><dd>{String(optimizeState?.requirementCount ?? '-')}</dd></div>
-            <div className="is-wide"><dt>Issue</dt><dd>{String(optimizeState?.issue || '-')}</dd></div>
+            <div><dt>{uiText("Phase")}</dt><dd>{optimizePhase}</dd></div>
+            <div><dt>{uiText("Decision")}</dt><dd>{optimizeDecision}</dd></div>
+            <div><dt>{uiText("Escape loop")}</dt><dd>{optimizeEscapeLoopLabel}</dd></div>
+            <div><dt>{uiText("Variables")}</dt><dd>{String(optimizeState?.variableCount ?? 0)}</dd></div>
+            <div><dt>{uiText("Requirements")}</dt><dd>{String(optimizeState?.requirementCount ?? '-')}</dd></div>
+            <div className="is-wide"><dt>{uiText("Issue")}</dt><dd>{String(optimizeState?.issue || '-')}</dd></div>
           </dl>
         </section>
       </div>
@@ -12522,30 +12534,30 @@ const collectLegacyCrossRays = async (
     return (
       <div className="analysis-window-page">
         <div className="analysis-window-commandbar">
-          <label className="analysis-window-field" htmlFor="analysis-astig-chief-ray"><span>Chief ray</span>
+          <label className="analysis-window-field" htmlFor="analysis-astig-chief-ray"><span>{uiText("Chief ray")}</span>
           <select
             id="analysis-astig-chief-ray"
             value={astigChiefRayDefinition}
             onChange={(e) => setAstigChiefRayDefinition(e.target.value)}
           >
-            <option value="stop-center">Stop center</option>
-            <option value="beam-midpoint">Beam midpoint</option>
-            <option value="beam-centroid">Beam centroid</option>
+            <option value="stop-center">{uiText("Stop center")}</option>
+            <option value="beam-midpoint">{uiText("Beam midpoint")}</option>
+            <option value="beam-centroid">{uiText("Beam centroid")}</option>
           </select>
           </label>
-          <label className="analysis-window-field" htmlFor="analysis-astig-beam-pattern"><span>Pupil pattern</span>
+          <label className="analysis-window-field" htmlFor="analysis-astig-beam-pattern"><span>{uiText("Pupil pattern")}</span>
           <select
             id="analysis-astig-beam-pattern"
             value={astigBeamPattern}
             onChange={(e) => setAstigBeamPattern(e.target.value as 'cross' | 'grid' | 'annular')}
           >
-            <option value="cross">Cross</option>
-            <option value="grid">Grid</option>
-            <option value="annular">Annular</option>
+            <option value="cross">{uiText("Cross")}</option>
+            <option value="grid">{uiText("Grid")}</option>
+            <option value="annular">{uiText("Annular")}</option>
           </select>
           </label>
           <details className="analysis-window-options">
-            <summary>Options</summary>
+            <summary>{uiText("Options")}</summary>
             <div className="analysis-window-options__panel">
               <AnalysisRayCountField
                 id="analysis-astig-ray-count"
@@ -12558,7 +12570,7 @@ const collectLegacyCrossRays = async (
                   setAstigRayCount(Math.max(9, Math.min(2001, Math.round(parsed))));
                 }}
               />
-              <label className="analysis-window-field" htmlFor="analysis-astig-point-count"><span>Field samples</span>
+              <label className="analysis-window-field" htmlFor="analysis-astig-point-count"><span>{uiText("Field samples")}</span>
                 <input
                   id="analysis-astig-point-count"
                   type="number"
@@ -12574,7 +12586,7 @@ const collectLegacyCrossRays = async (
                 />
               </label>
               {astigBeamPattern === 'annular' && (
-              <label className="analysis-window-field" htmlFor="analysis-astig-ring-count"><span>Rings</span>
+              <label className="analysis-window-field" htmlFor="analysis-astig-ring-count"><span>{uiText("Rings")}</span>
               <input
                 id="analysis-astig-ring-count"
                 type="number"
@@ -12590,7 +12602,7 @@ const collectLegacyCrossRays = async (
               />
               </label>
               )}
-              <label className="analysis-window-field" htmlFor="analysis-astig-focus-range"><span>Focus range ± mm</span>
+              <label className="analysis-window-field" htmlFor="analysis-astig-focus-range"><span>{uiText("Focus range ± mm")}</span>
                 <input
                   id="analysis-astig-focus-range"
                   type="number"
@@ -12612,7 +12624,7 @@ const collectLegacyCrossRays = async (
             onClick={rerenderAstigmatism}
             disabled={astigBusy}
           >
-            {astigBusy ? 'Rendering...' : 'Show'}
+            {astigBusy ? 'Rendering...' : uiText("Show")}
           </button>
           <span className={`analysis-window-status${astigStatus.startsWith('Astigmatism error:') ? ' is-error' : ''}`}>
             {astigStatus || ''}
@@ -12641,7 +12653,7 @@ const collectLegacyCrossRays = async (
     return (
       <>
         <div style={{ height: '100vh', width: '100vw', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#f4f4f4', color: '#444', fontSize: 13 }}>
-          Launching analysis window...
+          {uiText("Launching analysis window...")}
         </div>
         <div style={{ display: 'none' }}>
           <MainToolbar />
@@ -12962,7 +12974,7 @@ const collectLegacyCrossRays = async (
       <>
         <div className="render-window-page">
           <div className="render-window-commandbar window-commandbar">
-            <div className="window-segmented-control" role="group" aria-label="Render view">
+            <div className="window-segmented-control" role="group" aria-label={uiText("Render view")}>
               <button type="button" aria-pressed={renderViewMode === '3D'} onClick={handleRenderDraw}>3D</button>
               <button type="button" aria-pressed={renderViewMode === 'XZ'} onClick={handleViewXZ}>X-Z</button>
               <button type="button" aria-pressed={renderViewMode === 'YZ'} onClick={handleViewYZ}>Y-Z</button>
@@ -12976,12 +12988,12 @@ const collectLegacyCrossRays = async (
                 setRenderSurfaceColorsCollapsed(true);
               }}
             >
-              Options
+              {uiText("Options")}
             </button>
             {renderOptionsOpen && (
               <div className="render-options-panel render-options-panel--unified">
             <label
-              title="Display closed lens volumes in the 3D view"
+              title={uiText("Display closed lens volumes in the 3D view")}
               style={{ display: 'flex', alignItems: 'center', gap: 3, height: 27, padding: '0 3px', fontSize: 11, fontWeight: 500, opacity: renderViewMode === '3D' ? 1 : 0.5, whiteSpace: 'nowrap' }}
             >
               <input
@@ -12994,10 +13006,10 @@ const collectLegacyCrossRays = async (
                   if (!checked) setRenderShowSectionCut(false);
                 }}
               />
-              Solid
+              {uiText("Solid")}
             </label>
             <label
-              title="Cut away the half facing the selected angle around +Z"
+              title={uiText("Cut away the half facing the selected angle around +Z")}
               style={{ display: 'flex', alignItems: 'center', gap: 3, height: 27, padding: '0 2px', fontSize: 11, fontWeight: 500, opacity: renderViewMode === '3D' ? 1 : 0.5, whiteSpace: 'nowrap' }}
             >
               <input
@@ -13010,14 +13022,14 @@ const collectLegacyCrossRays = async (
                   if (checked) setRenderShowSolids(true);
                 }}
               />
-              Section
+              {uiText("Section")}
             </label>
             <label
-              title="Section opening direction: 0°=+X, 90°=+Y, 180°=-X, 270°=-Y"
+              title={uiText("Section opening direction: 0°=+X, 90°=+Y, 180°=-X, 270°=-Y")}
               style={{ display: 'flex', alignItems: 'center', gap: 2, height: 27, fontSize: 11, fontWeight: 500, opacity: renderViewMode === '3D' && renderShowSectionCut ? 1 : 0.5, whiteSpace: 'nowrap' }}
             >
               <input
-                aria-label="3D section angle"
+                aria-label={uiText("3D section angle")}
                 type="number"
                 min={0}
                 max={359}
@@ -13035,24 +13047,24 @@ const collectLegacyCrossRays = async (
             </label>
             <span className="render-options-divider" />
             <select
-              aria-label="Export format"
+              aria-label={uiText("Export format")}
               value={renderExportFormat}
               onChange={(event) => setRenderExportFormat(event.target.value as 'fcstd' | 'solid-stl' | 'surface-stl')}
               style={{ height: 27, width: 176, fontSize: 12 }}
             >
-              <option value="fcstd">FreeCAD Document (.FCStd)</option>
-              <option value="solid-stl">Solid STL (.stl)</option>
-              <option value="surface-stl">Surface STL (.stl)</option>
+              <option value="fcstd">{uiText("FreeCAD Document (.FCStd)")}</option>
+              <option value="solid-stl">{uiText("Solid STL (.stl)")}</option>
+              <option value="surface-stl">{uiText("Surface STL (.stl)")}</option>
             </select>
             <button
               type="button"
               onClick={() => void handleExportCad()}
-              title="Export the rendered optical system in the selected CAD format"
+              title={uiText("Export the rendered optical system in the selected CAD format")}
               style={{ height: 27 }}
             >
-              Export
+              {uiText("Export")}
             </button>
-            <label htmlFor="render-ray-count" style={{ marginLeft: 4, fontSize: 11, fontWeight: 500 }}>Rays</label>
+            <label htmlFor="render-ray-count" style={{ marginLeft: 4, fontSize: 11, fontWeight: 500 }}>{uiText("Rays")}</label>
             <input
               id="render-ray-count"
               type="number"
@@ -13067,30 +13079,30 @@ const collectLegacyCrossRays = async (
               style={{ width: 54, height: 27, fontSize: 12 }}
             />
                 <span className="render-options-divider" />
-                <label htmlFor="render-compare-scope">Configs</label>
+                <label htmlFor="render-compare-scope">{uiText("Configs")}</label>
                 <select id="render-compare-scope" value={renderCompareScope} onChange={(e) => handleRenderCompareScopeChange(e.target.value === 'all' ? 'all' : 'active')}>
-                  <option value="active">Active only</option>
-                  <option value="all">All configs</option>
+                  <option value="active">{uiText("Active only")}</option>
+                  <option value="all">{uiText("All configs")}</option>
                 </select>
                 <label htmlFor="render-compare-direction" style={{ opacity: renderCompareScope === 'all' ? 1 : 0.5 }}>{renderViewMode === 'YZ' ? 'Offset Y' : 'Offset X'}</label>
                 <select id="render-compare-direction" value={renderCompareOffsetDirection} onChange={(e) => setRenderCompareOffsetDirection((e.target.value as RenderCompareOffsetDirection) || 'centered')} disabled={renderCompareScope !== 'all'}>
-                  <option value="centered">Centered</option>
+                  <option value="centered">{uiText("Centered")}</option>
                   <option value="positive">{renderViewMode === 'YZ' ? 'Up' : 'Right'}</option>
                   <option value="negative">{renderViewMode === 'YZ' ? 'Down' : 'Left'}</option>
                 </select>
-                <label htmlFor="render-compare-step" style={{ opacity: renderCompareScope === 'all' ? 1 : 0.5 }}>Step mm</label>
+                <label htmlFor="render-compare-step" style={{ opacity: renderCompareScope === 'all' ? 1 : 0.5 }}>{uiText("Step mm")}</label>
                 <input id="render-compare-step" type="number" min={0} step={1} value={renderCompareOffsetStepMm} onChange={(e) => { const parsed = Number.parseFloat(e.target.value); setRenderCompareOffsetStepMm(Number.isFinite(parsed) && parsed >= 0 ? parsed : 0); }} disabled={renderCompareScope !== 'all'} />
-                <label htmlFor="render-compare-align" style={{ opacity: renderCompareScope === 'all' && renderViewMode !== '3D' ? 1 : 0.5 }}>Align</label>
+                <label htmlFor="render-compare-align" style={{ opacity: renderCompareScope === 'all' && renderViewMode !== '3D' ? 1 : 0.5 }}>{uiText("Align")}</label>
                 <select id="render-compare-align" value={renderCompareAlignReference} onChange={(e) => setRenderCompareAlignReference(e.target.value === 'image' ? 'image' : 'object')} disabled={renderCompareScope !== 'all' || renderViewMode === '3D'}>
-                  <option value="object">Object</option>
-                  <option value="image">Image</option>
+                  <option value="object">{uiText("Object")}</option>
+                  <option value="image">{uiText("Image")}</option>
                 </select>
                 <span className="render-options-divider" />
-                <label className="render-option-toggle" title="Show intended Port Connections as dotted arrows. Solid coloured lines remain traced rays."><input type="checkbox" checked={renderShowPortConnections} onChange={(e) => setRenderShowPortConnections(e.target.checked)} />Connections</label>
-                <label className="render-option-toggle"><input type="checkbox" checked={renderShowDesignIntentLabels} onChange={(e) => handleToggleRenderLabels(e.target.checked)} />Labels</label>
-                <label className="render-option-toggle"><input type="checkbox" checked={renderShowPrincipalPointLabels} onChange={(e) => handleToggleRenderPrincipalPoints(e.target.checked)} />Paraxial</label>
-                <label className="render-option-toggle"><input type="checkbox" checked={renderShowSurfaceNumberLabels} onChange={(e) => handleToggleRenderSurfaceNumbers(e.target.checked)} />Surface No.</label>
-                <label className="render-option-toggle" title="Reflect Design Intent numeric edits in an open Render window"><input type="checkbox" checked={renderDesignIntentLiveSync} onChange={(e) => handleToggleRenderDesignIntentLiveSync(e.target.checked)} />Intent Sync</label>
+                <label className="render-option-toggle" title={uiText("Show intended Port Connections as dotted arrows. Solid coloured lines remain traced rays.")}><input type="checkbox" checked={renderShowPortConnections} onChange={(e) => setRenderShowPortConnections(e.target.checked)} />{uiText("Connections")}</label>
+                <label className="render-option-toggle"><input type="checkbox" checked={renderShowDesignIntentLabels} onChange={(e) => handleToggleRenderLabels(e.target.checked)} />{uiText("Labels")}</label>
+                <label className="render-option-toggle"><input type="checkbox" checked={renderShowPrincipalPointLabels} onChange={(e) => handleToggleRenderPrincipalPoints(e.target.checked)} />{uiText("Paraxial")}</label>
+                <label className="render-option-toggle"><input type="checkbox" checked={renderShowSurfaceNumberLabels} onChange={(e) => handleToggleRenderSurfaceNumbers(e.target.checked)} />{uiText("Surface No.")}</label>
+                <label className="render-option-toggle" title={uiText("Reflect Design Intent numeric edits in an open Render window")}><input type="checkbox" checked={renderDesignIntentLiveSync} onChange={(e) => handleToggleRenderDesignIntentLiveSync(e.target.checked)} />{uiText("Intent Sync")}</label>
                 {renderCompareScope === 'all' && <span className="render-options-note">{renderViewMode === '3D' ? 'Compare offset applies to X-Z / Y-Z views.' : `${comparePreviewEntries.length || 0} configs, ${compareDirectionLabel}, step ${Math.max(0, Number(renderCompareOffsetStepMm) || 0)} mm, align ${compareAlignLabel}`}</span>}
               </div>
             )}
@@ -13107,7 +13119,7 @@ const collectLegacyCrossRays = async (
                 });
               }}
             >
-              Colors
+              {uiText("Colors")}
             </button>
             <span className="render-window-status" title={renderWindowStatus}>{renderWindowStatus}</span>
           </div>
@@ -13115,7 +13127,7 @@ const collectLegacyCrossRays = async (
             <div style={{ flex: 1, minHeight: 0, position: 'relative', background: '#fff', overflow: 'hidden' }}>
               <div
                 id="threejs-canvas-container"
-                aria-label="Optical system 3D canvas"
+                aria-label={uiText("Optical system 3D canvas")}
                 style={{
                   width: '100%',
                   height: '100%',
@@ -13168,7 +13180,7 @@ const collectLegacyCrossRays = async (
                     boxShadow: '0 8px 20px rgba(0,0,0,0.08)',
                   }}
                 >
-                  <div style={{ fontSize: 12, fontWeight: 700, color: '#111827' }}>Compare Offsets</div>
+                  <div style={{ fontSize: 12, fontWeight: 700, color: '#111827' }}>{uiText("Compare Offsets")}</div>
                   {comparePreviewEntries.map((entry, index) => {
                     const offset = comparePreviewOffsets[index] || 0;
                     const signed = offset > 0 ? `+${offset}` : `${offset}`;
@@ -13227,22 +13239,22 @@ const collectLegacyCrossRays = async (
               {!renderSurfaceColorsCollapsed && (
                 <div className="render-surface-colors-panel">
                     <div className="render-surface-colors-header">
-                      <strong>Surface Colors</strong>
-                      <button type="button" onClick={() => setRenderSurfaceColorsCollapsed(true)} aria-label="Close surface colors">×</button>
+                      <strong>{uiText("Surface Colors")}</strong>
+                      <button type="button" onClick={() => setRenderSurfaceColorsCollapsed(true)} aria-label={uiText("Close surface colors")}>×</button>
                     </div>
                     <div className="render-surface-colors-actions">
-                      <span>Changes apply immediately</span>
-                      <button type="button" onClick={handleResetAllLensColors}>Reset colors</button>
+                      <span>{uiText("Changes apply immediately")}</span>
+                      <button type="button" onClick={handleResetAllLensColors}>{uiText("Reset colors")}</button>
                     </div>
                     <div style={{ padding: 8, overflow: 'auto', flex: 1, minHeight: 0 }}>
                       {renderLensColorTargets.length === 0 ? (
-                        <div style={{ fontSize: 12, color: '#777' }}>No object intervals detected.</div>
+                        <div style={{ fontSize: 12, color: '#777' }}>{uiText("No object intervals detected.")}</div>
                       ) : (
                         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11 }}>
                           <thead>
                             <tr>
-                              <th style={{ textAlign: 'left', padding: '4px 2px', borderBottom: '1px solid #ddd' }}>Object</th>
-                              <th style={{ textAlign: 'left', padding: '4px 2px', borderBottom: '1px solid #ddd' }}>Color</th>
+                              <th style={{ textAlign: 'left', padding: '4px 2px', borderBottom: '1px solid #ddd' }}>{uiText("Object")}</th>
+                              <th style={{ textAlign: 'left', padding: '4px 2px', borderBottom: '1px solid #ddd' }}>{uiText("Color")}</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -13273,7 +13285,7 @@ const collectLegacyCrossRays = async (
                                         aria-label={`${target.label} color`}
                                         style={{ flex: 1, minWidth: 0, fontSize: 11, backgroundColor: '#FFFFFF', color: '#111827' }}
                                       >
-                                        <option value="" style={{ backgroundColor: '#00CCFF', color: '#111827' }}>Default</option>
+                                        <option value="" style={{ backgroundColor: '#00CCFF', color: '#111827' }}>{uiText("Default")}</option>
                                         {RENDER_SURFACE_COLOR_PALETTE.map((entry) => (
                                           <option
                                             key={entry.hex}
@@ -15623,13 +15635,13 @@ const collectLegacyCrossRays = async (
     <div className="app-shell win-mdi-shell">
 
       {/* ── Windows-style menu bar ── */}
-      <div className="app-shell__menubar win-menubar" role="menubar" aria-label="Application menu" onMouseLeave={handleMenuMouseLeave}>
+      <div className="app-shell__menubar win-menubar" role="menubar" aria-label={uiText("Application menu")} onMouseLeave={handleMenuMouseLeave}>
         <div className={`app-shell__menu${openMenu === 'file' ? ' is-open' : ''}`} onMouseEnter={() => handleMenuMouseEnter('file')}>
-          <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'file'} onClick={toggleWorkspaceMenu('file')}>File</button>
+          <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'file'} onClick={toggleWorkspaceMenu('file')}>{uiText("File")}</button>
           <div className="app-shell__menuPanel" role="menu">
-            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleNewFile)}>New</button>
-            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleLoad)}>Open…</button>
-            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleSave)}>Save</button>
+            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleNewFile)}>{uiText("New")}</button>
+            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleLoad)}>{uiText("Open…")}</button>
+            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleSave)}>{uiText("Save")}</button>
             <hr role="separator" />
             <button
               type="button"
@@ -15637,7 +15649,7 @@ const collectLegacyCrossRays = async (
               aria-expanded={isExamplesMenuExpanded}
               onClick={() => setIsExamplesMenuExpanded((prev) => !prev)}
             >
-              {isExamplesMenuExpanded ? 'Examples ▾' : 'Examples ▸'}
+              {uiText(isExamplesMenuExpanded ? 'Examples ▾' : 'Examples ▸')}
             </button>
             {isExamplesMenuExpanded && EXAMPLE_PROJECT_FILES.map((fileName) => (
               <button
@@ -15650,53 +15662,53 @@ const collectLegacyCrossRays = async (
               </button>
             ))}
             <hr role="separator" />
-            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleImportZemax)}>Import Zemax</button>
-            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleExportZemax)}>Export Zemax</button>
-            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleShareUrl)}>Share URL</button>
-            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleClearStorage)}>Clear Cache</button>
+            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleImportZemax)}>{uiText("Import Zemax")}</button>
+            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleExportZemax)}>{uiText("Export Zemax")}</button>
+            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleShareUrl)}>{uiText("Share URL")}</button>
+            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleClearStorage)}>{uiText("Clear Cache")}</button>
           </div>
         </div>
         <div className={`app-shell__menu${openMenu === 'edit' ? ' is-open' : ''}`} onMouseEnter={() => handleMenuMouseEnter('edit')}>
-          <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'edit'} onClick={toggleWorkspaceMenu('edit')}>Edit</button>
+          <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'edit'} onClick={toggleWorkspaceMenu('edit')}>{uiText("Edit")}</button>
           <div className="app-shell__menuPanel" role="menu">
-            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleUndoMenu)}>Undo</button>
-            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleRedoMenu)}>Redo</button>
+            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleUndoMenu)}>{uiText("Undo")}</button>
+            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleRedoMenu)}>{uiText("Redo")}</button>
           </div>
         </div>
         <div className={`app-shell__menu${openMenu === 'view' ? ' is-open' : ''}`} onMouseEnter={() => handleMenuMouseEnter('view')}>
-          <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'view'} onClick={toggleWorkspaceMenu('view')}>View</button>
+          <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'view'} onClick={toggleWorkspaceMenu('view')}>{uiText("View")}</button>
           <div className="app-shell__menuPanel" role="menu">
-            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(openRenderMdiWindow)}>Render</button>
-            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(openSystemDataMdiWindow)}>System Data</button>
+            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(openRenderMdiWindow)}>{uiText("Render")}</button>
+            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(openSystemDataMdiWindow)}>{uiText("System Data")}</button>
           </div>
         </div>
         <div className={`app-shell__menu${openMenu === 'window' ? ' is-open' : ''}`} onMouseEnter={() => handleMenuMouseEnter('window')}>
-          <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'window'} onClick={toggleWorkspaceMenu('window')}>Window</button>
+          <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'window'} onClick={toggleWorkspaceMenu('window')}>{uiText("Window")}</button>
           <div className="app-shell__menuPanel" role="menu">
-            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(autoArrangeMdiWindows)}>Auto Arrange</button>
+            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(autoArrangeMdiWindows)}>{uiText("Auto Arrange")}</button>
           </div>
         </div>
         <div className={`app-shell__menu${openMenu === 'run' ? ' is-open' : ''}`} onMouseEnter={() => handleMenuMouseEnter('run')}>
-          <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'run'} onClick={toggleWorkspaceMenu('run')}>Run</button>
+          <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'run'} onClick={toggleWorkspaceMenu('run')}>{uiText("Run")}</button>
           <div className="app-shell__menuPanel" role="menu">
-            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(openOptimizeMdiWindow)}>Optimize</button>
+            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(openOptimizeMdiWindow)}>{uiText("Optimize")}</button>
           </div>
         </div>
         <div className={`app-shell__menu${openMenu === 'analysis' ? ' is-open' : ''}`} onMouseEnter={() => handleMenuMouseEnter('analysis')}>
-          <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'analysis'} onClick={toggleWorkspaceMenu('analysis')}>Analysis</button>
+          <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'analysis'} onClick={toggleWorkspaceMenu('analysis')}>{uiText("Analysis")}</button>
           <div className="app-shell__menuPanel" role="menu">
             {WIN_ANALYSIS_ITEMS.map(a => (
-              <button key={a.value} type="button" className="app-shell__menuAction" onClick={runAnalysisAction(a.value)}>{a.label}</button>
+              <button key={a.value} type="button" className="app-shell__menuAction" onClick={runAnalysisAction(a.value)}>{uiText(a.label)}</button>
             ))}
           </div>
         </div>
         <div className="app-shell__menu">
-          <button type="button" className="app-shell__menuItem" onClick={runMenuAction(openSettingsMdiWindow)}>Settings</button>
+          <button type="button" className="app-shell__menuItem" onClick={runMenuAction(openSettingsMdiWindow)}>{uiText("Settings")}</button>
         </div>
         <div className={`app-shell__menu${openMenu === 'help' ? ' is-open' : ''}`} onMouseEnter={() => handleMenuMouseEnter('help')}>
-          <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'help'} onClick={toggleWorkspaceMenu('help')}>Help</button>
+          <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'help'} onClick={toggleWorkspaceMenu('help')}>{uiText("Help")}</button>
           <div className="app-shell__menuPanel" role="menu">
-            <a className="app-shell__menuAction" href={`${import.meta.env.BASE_URL}manual/co-opt_Manual_rev02.pdf`} target="_blank" rel="noopener noreferrer" onClick={closeWorkspaceMenus}>Manual (PDF)</a>
+            <a className="app-shell__menuAction" href={`${import.meta.env.BASE_URL}manual/co-opt_Manual_rev03.pdf`} target="_blank" rel="noopener noreferrer" onClick={closeWorkspaceMenus}>{uiText("Manual (PDF)")}</a>
           </div>
         </div>
       </div>
@@ -15710,16 +15722,16 @@ const collectLegacyCrossRays = async (
       <div className={`win-mdi-body${navigatorCollapsed ? ' is-navigator-collapsed' : ''}`}>
 
         {/* Left navigator tree */}
-        <aside className={`win-tree-panel${navigatorCollapsed ? ' is-collapsed' : ''}`} aria-label="Workspace navigator">
+        <aside className={`win-tree-panel${navigatorCollapsed ? ' is-collapsed' : ''}`} aria-label={uiText("Workspace navigator")}>
           <div className="win-tree-panel-header">
-            {!navigatorCollapsed && <div className="win-tree-section-header">Navigator</div>}
+            {!navigatorCollapsed && <div className="win-tree-section-header">{uiText("Navigator")}</div>}
             <button
               type="button"
               className="win-tree-collapse-button"
               onClick={toggleNavigatorCollapsed}
               aria-expanded={!navigatorCollapsed}
-              aria-label={navigatorCollapsed ? 'Open navigator' : 'Collapse navigator'}
-              title={navigatorCollapsed ? 'Open Navigator' : 'Collapse Navigator'}
+              aria-label={navigatorCollapsed ? uiText("Open navigator") : uiText("Collapse navigator")}
+              title={navigatorCollapsed ? uiText("Open Navigator") : uiText("Collapse Navigator")}
             >
               <span aria-hidden="true">{navigatorCollapsed ? '›' : '‹'}</span>
             </button>
@@ -15730,10 +15742,10 @@ const collectLegacyCrossRays = async (
               type="button"
               className="win-tree-rail-label"
               onClick={toggleNavigatorCollapsed}
-              aria-label="Open navigator"
-              title="Open Navigator"
+              aria-label={uiText("Open navigator")}
+              title={uiText("Open Navigator")}
             >
-              Navigator
+              {uiText("Navigator")}
             </button>
           )}
 
@@ -15745,7 +15757,7 @@ const collectLegacyCrossRays = async (
               onClick={() => toggleTreeGroup('panels')}
             >
               <span className="win-tree-caret">{treeOpenGroups.has('panels') ? '▾' : '▸'}</span>
-              <span>Workspace</span>
+              <span>{uiText("Workspace")}</span>
             </div>
             {treeOpenGroups.has('panels') && (
               <div className="win-tree-children">
@@ -15755,14 +15767,14 @@ const collectLegacyCrossRays = async (
                     className={`win-tree-leaf${mdiWindowStates[s.key].open ? ' is-open' : ''}${workspaceFocus === s.key ? ' is-active' : ''}`}
                     onClick={() => openMdiWindow(s.key)}
                   >
-                    {s.label}
+                    {uiText(s.label)}
                   </div>
                 ))}
                 <div
                   className={`win-tree-leaf${mdiAuxWindows[SYSTEM_TEXT_WINDOW_ID]?.open ? ' is-open' : ''}`}
                   onClick={() => { closeWorkspaceMenus(); focusSystemConsoleWindow(); }}
                 >
-                  {SYSTEM_TEXT_WINDOW_TITLE}
+                  {uiText(SYSTEM_TEXT_WINDOW_TITLE)}
                 </div>
               </div>
             )}
@@ -15774,7 +15786,7 @@ const collectLegacyCrossRays = async (
               onClick={() => toggleTreeGroup('analysis')}
             >
               <span className="win-tree-caret">{treeOpenGroups.has('analysis') ? '▾' : '▸'}</span>
-              <span>Analysis</span>
+              <span>{uiText("Analysis")}</span>
             </div>
             {treeOpenGroups.has('analysis') && (
               <div className="win-tree-children">
@@ -15784,17 +15796,17 @@ const collectLegacyCrossRays = async (
                     onClick={() => toggleTreeGroup('analysis-system')}
                   >
                     <span className="win-tree-caret">{treeOpenGroups.has('analysis-system') ? '▾' : '▸'}</span>
-                    <span>System</span>
+                    <span>{uiText("System")}</span>
                   </div>
                   {treeOpenGroups.has('analysis-system') && <div className="win-tree-subgroup-children">
                     <div
                       className={`win-tree-leaf${mdiAuxWindows.render?.open ? ' is-open' : ''}`}
                       onClick={() => { closeWorkspaceMenus(); openRenderMdiWindow(); }}
-                    >Render</div>
+                    >{uiText("Render")}</div>
                     <div
                       className={`win-tree-leaf${mdiAuxWindows['analysis-system-data']?.open ? ' is-open' : ''}`}
                       onClick={() => { closeWorkspaceMenus(); openSystemDataMdiWindow(); }}
-                    >System Data</div>
+                    >{uiText("System Data")}</div>
                   </div>}
                 </div>
                 {WIN_ANALYSIS_GROUPS.map((group) => {
@@ -15806,7 +15818,7 @@ const collectLegacyCrossRays = async (
                       onClick={() => toggleTreeGroup(groupKey)}
                     >
                       <span className="win-tree-caret">{isOpen ? '▾' : '▸'}</span>
-                      <span>{group.label}</span>
+                      <span>{uiText(group.label)}</span>
                     </div>
                     {isOpen && <div className="win-tree-subgroup-children">
                       {group.items.map((item) => (
@@ -15815,8 +15827,8 @@ const collectLegacyCrossRays = async (
                           className={`win-tree-leaf${mdiAuxWindows[`analysis-${item.value}`]?.open ? ' is-open' : ''}`}
                           onClick={() => { closeWorkspaceMenus(); openAnalysisMdiWindow(item.value, item.label); }}
                         >
-                          <span>{item.label}</span>
-                          {item.beta ? <span className="win-tree-beta">Beta</span> : null}
+                          <span>{uiText(item.label)}</span>
+                          {item.beta ? <span className="win-tree-beta">{uiText("Beta")}</span> : null}
                         </div>
                       ))}
                     </div>}
@@ -15851,26 +15863,26 @@ const collectLegacyCrossRays = async (
                     <button
                       type="button"
                       className="win-mdi-btn win-mdi-btn--close"
-                      title="Close"
+                      title={uiText("Close")}
                       onPointerDown={(e) => e.stopPropagation()}
                       onClick={(e) => { e.stopPropagation(); closeMdiWindow(s.key); }}
                     />
                     <button
                       type="button"
                       className="win-mdi-btn win-mdi-btn--minimize"
-                      title="Minimize"
+                      title={uiText("Minimize")}
                       onPointerDown={(e) => e.stopPropagation()}
                       onClick={(e) => { e.stopPropagation(); minimizeMdiWindow(s.key); }}
                     />
                     <button
                       type="button"
                       className="win-mdi-btn win-mdi-btn--zoom"
-                      title="Zoom"
+                      title={uiText("Zoom")}
                       onPointerDown={(e) => e.stopPropagation()}
                       onClick={(e) => { e.stopPropagation(); toggleMdiWindowMaximize(s.key); }}
                     />
                   </div>
-                  <span className="win-mdi-title">{s.label}</span>
+                  <span className="win-mdi-title">{uiText(s.label)}</span>
                   <div className="win-mdi-controls">
                     <button type="button" className="win-mdi-btn win-mdi-btn--ghost" aria-hidden="true" tabIndex={-1} />
                   </div>
@@ -15888,7 +15900,7 @@ const collectLegacyCrossRays = async (
                 <button
                   type="button"
                   className="win-mdi-resizeHandle"
-                  aria-label="Resize window"
+                  aria-label={uiText("Resize window")}
                   onPointerDown={(e) => handleWinResizePointerDown(e, s.key, ws)}
                 />
               </div>
@@ -15923,7 +15935,7 @@ const collectLegacyCrossRays = async (
                       <button
                         type="button"
                         className="win-mdi-btn win-mdi-btn--close"
-                        title="Close"
+                        title={uiText("Close")}
                         onPointerDown={(e) => e.stopPropagation()}
                         onClick={(e) => { e.stopPropagation(); closeMdiAuxWindow(aux.id); }}
                       />
@@ -15931,19 +15943,19 @@ const collectLegacyCrossRays = async (
                     <button
                       type="button"
                       className="win-mdi-btn win-mdi-btn--minimize"
-                      title="Minimize"
+                      title={uiText("Minimize")}
                       onPointerDown={(e) => e.stopPropagation()}
                       onClick={(e) => { e.stopPropagation(); minimizeMdiAuxWindow(aux.id); }}
                     />
                     <button
                       type="button"
                       className="win-mdi-btn win-mdi-btn--zoom"
-                      title="Zoom"
+                      title={uiText("Zoom")}
                       onPointerDown={(e) => e.stopPropagation()}
                       onClick={(e) => { e.stopPropagation(); toggleMdiAuxWindowMaximize(aux.id); }}
                     />
                   </div>
-                  <span className="win-mdi-title">{aux.title}</span>
+                  <span className="win-mdi-title">{uiText(aux.title)}</span>
                   <div className="win-mdi-controls">
                     <button type="button" className="win-mdi-btn win-mdi-btn--ghost" aria-hidden="true" tabIndex={-1} />
                   </div>
@@ -15985,7 +15997,7 @@ const collectLegacyCrossRays = async (
                       </div>
                     ) : (
                       <iframe
-                        title={aux.title}
+                        title={uiText(aux.title)}
                         src={aux.url}
                         onFocus={() => bringMdiAuxToFront(aux.id)}
                         style={{ width: '100%', height: '100%', border: 'none', background: '#ffffff' }}
@@ -15996,7 +16008,7 @@ const collectLegacyCrossRays = async (
                 <button
                   type="button"
                   className="win-mdi-resizeHandle"
-                  aria-label="Resize window"
+                  aria-label={uiText("Resize window")}
                   onPointerDown={(e) => handleWinResizePointerDown(e, aux.id, aux)}
                 />
               </div>
@@ -16007,11 +16019,11 @@ const collectLegacyCrossRays = async (
 
       {/* ── Windows-style status bar ── */}
       <div className="app-shell__statusbar win-statusbar">
-        <span className="win-statusbar-pane">Ready</span>
+        <span className="win-statusbar-pane">{uiText("Ready")}</span>
         <span className="win-statusbar-pane" style={{ color: statusFileColor }}>{statusFileText}</span>
-        <span className="win-statusbar-pane">View: {activeWorkspaceLabel}</span>
-        <span className="win-statusbar-pane">Variables: {variableCountSummary}</span>
-        <span className="win-statusbar-pane" style={{ color: optimizeTone }}>Optimizer: {optimizeStatusText}</span>
+        <span className="win-statusbar-pane">{uiText("View:")} {activeWorkspaceLabel}</span>
+        <span className="win-statusbar-pane">{uiText("Variables:")} {variableCountSummary}</span>
+        <span className="win-statusbar-pane" style={{ color: optimizeTone }}>{uiText("Optimizer:")} {optimizeStatusText}</span>
       </div>
 
       <div style={{ display: 'none' }}>

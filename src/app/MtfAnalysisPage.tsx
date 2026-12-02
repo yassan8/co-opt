@@ -1,3 +1,4 @@
+import { uiText, analysisChoice } from '../shared/ui-language';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Plotly from 'plotly.js-dist-min';
 import { runNativeFieldMtfMap } from '../../src/desktop/ipc/client.ts';
@@ -1633,9 +1634,9 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
   // ─── Render ────────────────────────────────────────────────────────────────
 
   const wlSelect = (
-    <label className="analysis-window-field"><span>Wavelength</span>
+    <label className="analysis-window-field"><span>{uiText("Wavelength")}</span>
       <select value={wavelength} onChange={e => setWavelength(e.target.value)}>
-        {wlOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+        {wlOptions.map(o => <option key={o.value} value={o.value}>{analysisChoice(o.label)}</option>)}
       </select></label>
   );
   const samplingSelect = (
@@ -1648,7 +1649,7 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
   const removePtdChk = (
     <label className="analysis-window-toggle">
       <input type="checkbox" checked={removePtd} onChange={e => setRemovePtd(e.target.checked)} />
-      Remove P/T/D
+      {uiText("Remove P/T/D")}
     </label>
   );
 
@@ -1657,56 +1658,56 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
       <div className="analysis-window-commandbar">
         {wlSelect}
         {type !== 'field-mtf' && (
-          <label className="analysis-window-field"><span>Object</span>
+          <label className="analysis-window-field"><span>{uiText("Object")}</span>
             <select value={objectIdx} onChange={e => setObjectIdx(e.target.value)}>
-              {objOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+              {objOptions.map(o => <option key={o.value} value={o.value}>{analysisChoice(o.label)}</option>)}
             </select></label>
         )}
-        {type === 'mtf' && (<label className="analysis-window-field"><span>Max frequency · lp/mm</span>
+        {type === 'mtf' && (<label className="analysis-window-field"><span>{uiText("Max frequency · lp/mm")}</span>
           <input type="number" min="0" step="1" value={maxFreq} onChange={e => setMaxFreq(e.target.value)} />
         </label>)}
-        {type === 'through-focus-mtf' && (<label className="analysis-window-field"><span>Frequency · lp/mm</span>
+        {type === 'through-focus-mtf' && (<label className="analysis-window-field"><span>{uiText("Frequency · lp/mm")}</span>
           <input type="number" min="0" step="1" value={targetFreq} onChange={e => setTargetFreq(e.target.value)} />
         </label>)}
         {type === 'field-mtf' && (<>
-          <label className="analysis-window-field"><span>Frequency 1 · lp/mm</span>
+          <label className="analysis-window-field"><span>{uiText("Frequency 1 · lp/mm")}</span>
           <input type="number" min="0" step="1" value={freq1} onChange={e => setFreq1(e.target.value)} />
           </label>
-          <label className="analysis-window-field"><span>Frequency 2 · lp/mm</span>
+          <label className="analysis-window-field"><span>{uiText("Frequency 2 · lp/mm")}</span>
           <input type="number" min="0" step="1" value={freq2} onChange={e => setFreq2(e.target.value)} />
           </label>
-          <label className="analysis-window-field"><span>Frequency 3 · lp/mm</span>
+          <label className="analysis-window-field"><span>{uiText("Frequency 3 · lp/mm")}</span>
           <input type="number" min="0" step="1" value={freq3} onChange={e => setFreq3(e.target.value)} />
           </label>
         </>)}
         <details className="analysis-window-options">
-          <summary>Options</summary>
+          <summary>{uiText("Options")}</summary>
           <div className="analysis-window-options__panel">
             {samplingSelect}
             {type === 'through-focus-mtf' && (<>
-              <label className="analysis-window-field"><span>Defocus min · mm</span><input type="number" step="0.001" value={defocusMin} onChange={e => setDefocusMin(e.target.value)} /></label>
-              <label className="analysis-window-field"><span>Defocus max · mm</span><input type="number" step="0.001" value={defocusMax} onChange={e => setDefocusMax(e.target.value)} /></label>
-              <label className="analysis-window-field"><span>Steps</span><input type="number" min="3" max="201" step="1" value={tfSteps} onChange={e => setTfSteps(e.target.value)} /></label>
+              <label className="analysis-window-field"><span>{uiText("Defocus min · mm")}</span><input type="number" step="0.001" value={defocusMin} onChange={e => setDefocusMin(e.target.value)} /></label>
+              <label className="analysis-window-field"><span>{uiText("Defocus max · mm")}</span><input type="number" step="0.001" value={defocusMax} onChange={e => setDefocusMax(e.target.value)} /></label>
+              <label className="analysis-window-field"><span>{uiText("Steps")}</span><input type="number" min="3" max="201" step="1" value={tfSteps} onChange={e => setTfSteps(e.target.value)} /></label>
             </>)}
             {type === 'field-mtf' && (<>
-              <label className="analysis-window-field"><span>Object min</span><input type="number" step="0.001" value={fieldMin} onChange={e => setFieldMin(e.target.value)} /></label>
-              <label className="analysis-window-field"><span>Object max</span><input type="number" step="0.001" value={fieldMax} onChange={e => setFieldMax(e.target.value)} /></label>
-              <label className="analysis-window-field"><span>Steps</span><input type="number" min="3" max="201" step="1" value={fieldSteps} onChange={e => setFieldSteps(e.target.value)} /></label>
+              <label className="analysis-window-field"><span>{uiText("Object min")}</span><input type="number" step="0.001" value={fieldMin} onChange={e => setFieldMin(e.target.value)} /></label>
+              <label className="analysis-window-field"><span>{uiText("Object max")}</span><input type="number" step="0.001" value={fieldMax} onChange={e => setFieldMax(e.target.value)} /></label>
+              <label className="analysis-window-field"><span>{uiText("Steps")}</span><input type="number" min="3" max="201" step="1" value={fieldSteps} onChange={e => setFieldSteps(e.target.value)} /></label>
             </>)}
-            <label className="analysis-window-field"><span>Method</span>
+            <label className="analysis-window-field"><span>{uiText("Method")}</span>
               <select value={mtfMethod} onChange={e => setMtfMethod(e.target.value as MtfMethodOption)}>
                 <option value="hopkins-tcc">Hopkins-TCC</option>
-                <option value="legacy-otf-axis">Legacy OTF Axis</option>
+                <option value="legacy-otf-axis">{uiText("Legacy OTF Axis")}</option>
               </select>
             </label>
             {removePtdChk}
             {type === 'mtf' && (
-              <label className="analysis-window-toggle"><input type="checkbox" checked={showDiffLimit} onChange={e => setShowDiffLimit(e.target.checked)} />Diffraction limit</label>
+              <label className="analysis-window-toggle"><input type="checkbox" checked={showDiffLimit} onChange={e => setShowDiffLimit(e.target.checked)} />{uiText("Diffraction limit")}</label>
             )}
           </div>
         </details>
         <button className="analysis-window-primary-action" type="button" onClick={handleCompute} disabled={progressVisible}>
-          {progressVisible ? 'Calculating…' : 'Show'}
+          {progressVisible ? uiText("Calculating…") : uiText("Show")}
         </button>
       </div>
       {progressVisible && (

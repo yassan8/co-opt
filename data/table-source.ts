@@ -1,3 +1,4 @@
+import { setUiLabel, setUiTitle } from '../src/shared/ui-language.ts';
 // Typed window reference to avoid TypeScript 'as any' syntax in compiled output
 declare global {
   interface Window {
@@ -335,7 +336,7 @@ const createDOMTableSource = (container: HTMLElement | null, initialRows: Source
     const headers = ['Source', 'Wavelength (μm)', 'Weight', 'Primary Wavelength'];
     headers.forEach(text => {
       const th = document.createElement('th');
-      th.textContent = text;
+      setUiLabel(th, text);
       headerRow.appendChild(th);
     });
     thead.appendChild(headerRow);
@@ -428,7 +429,7 @@ const createDOMTableSource = (container: HTMLElement | null, initialRows: Source
 
       const dragHandle = document.createElement('span');
       dragHandle.textContent = '⠿';
-      dragHandle.title = 'Drag to reorder';
+      setUiTitle(dragHandle, "Drag to reorder");
       dragHandle.className = 'glass-search-drag-handle';
       dragHandle.draggable = data.length > 1;
 

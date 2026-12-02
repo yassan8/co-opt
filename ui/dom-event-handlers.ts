@@ -1,3 +1,4 @@
+import { setUiLabel, setUiTitle } from '../src/shared/ui-language.ts';
 // ui/dom-event-handlers.ts
 // DOM event handlers orchestration: comprehensive UI management for the entire application
 
@@ -3901,11 +3902,11 @@ function setupOptimizeDesignIntentButton(): void {
 
                     if (!terminalPhase) {
                         if (stopFlag.stop) {
-                            if (stopState) stopState.textContent = 'Stopping...';
+                            if (stopState) setUiLabel(stopState, "Stopping...");
                             const waited = stopRequestedAtMs > 0 ? formatElapsedLabel(now - stopRequestedAtMs) : '0s';
                             setPopupText('opt-stop-detail', `Stop requested ${waited} ago. Waiting for a safe stop point.`);
                         } else {
-                            if (stopState && isRunning) stopState.textContent = 'Running...';
+                            if (stopState && isRunning) setUiLabel(stopState, "Running...");
                             setPopupText('opt-stop-detail', isRunning ? 'No stop requested.' : 'Idle');
                         }
                     }
@@ -4166,7 +4167,7 @@ function setupOptimizeDesignIntentButton(): void {
                                 } catch (_) {}
                                 try { if (stopBtn) stopBtn.disabled = true; } catch (_) {}
                                 try { if (runBtn) runBtn.disabled = true; } catch (_) {}
-                                if (stopState) stopState.textContent = 'Stopping...';
+                                if (stopState) setUiLabel(stopState, "Stopping...");
                                 refreshPopupRuntimeStatus();
                             });
                         }
@@ -4176,17 +4177,17 @@ function setupOptimizeDesignIntentButton(): void {
                                     stopRequestedAtMs = 0;
                                     lastProgressAtMs = 0;
                                     lastActivityText = 'Run requested. Preparing optimizer...';
-                                    if (stopState) stopState.textContent = 'Running...';
+                                    if (stopState) setUiLabel(stopState, "Running...");
                                     const phaseEl = popup?.document?.getElementById('opt-phase');
                                     if (phaseEl && String(phaseEl.textContent || '').trim() === '-') {
-                                        phaseEl.textContent = 'starting';
+                                        setUiLabel(phaseEl, "starting");
                                     }
                                     const startupWrap = popup?.document?.getElementById('opt-startup-progress-wrap') as HTMLElement | null;
                                     const startupBar = popup?.document?.getElementById('opt-startup-progress-bar') as HTMLElement | null;
                                     const startupLabel = popup?.document?.getElementById('opt-startup-progress-label') as HTMLElement | null;
                                     if (startupWrap) startupWrap.style.display = 'block';
                                     if (startupBar) startupBar.style.width = '5%';
-                                    if (startupLabel) startupLabel.textContent = 'Run clicked. Preparing...';
+                                    if (startupLabel) setUiLabel(startupLabel, "Run clicked. Preparing...");
                                     setPopupText('opt-glass-mfr', getOptimizerGlassManufacturerLabel());
                                     if (runBtn) runBtn.disabled = true;
                                     if (stopBtn) stopBtn.disabled = false;
@@ -4386,7 +4387,7 @@ function setupOptimizeDesignIntentButton(): void {
                     if (vioEl) vioEl.textContent = Number.isFinite(score) ? score.toFixed(6) : '-';
                     if (softEl) softEl.textContent = Number.isFinite(score) ? '0.000000' : '-';
                     if (phaseEl && String(phaseEl.textContent || '').trim() === '-') {
-                        phaseEl.textContent = 'ready';
+                        setUiLabel(phaseEl, "ready");
                     }
                 } catch (_) {}
             };
@@ -4998,10 +4999,10 @@ function setupOptimizeDesignIntentButton(): void {
                             const phaseEl = doc.getElementById('opt-phase');
                             if (stopBtn) stopBtn.disabled = false;
                             if (runBtn) runBtn.disabled = true;
-                            if (stopState) stopState.textContent = 'Running...';
+                            if (stopState) setUiLabel(stopState, "Running...");
                             setPopupText('opt-stop-detail', 'No stop requested.');
                             setPopupText('opt-last-update', 'Waiting for first progress event');
-                            if (phaseEl) phaseEl.textContent = 'starting';
+                            if (phaseEl) setUiLabel(phaseEl, "starting");
                         }
                     } catch (_) {}
 
@@ -5299,7 +5300,7 @@ function setupOptimizeDesignIntentButton(): void {
                                 const stopState = doc.getElementById('opt-stop-state');
                                 if (stopBtn) stopBtn.disabled = true;
                                 if (runBtn) runBtn.disabled = false;
-                                if (stopState && stopFlag.stop) stopState.textContent = 'Stopped';
+                                if (stopState && stopFlag.stop) setUiLabel(stopState, "Stopped");
                                 if (stopFlag.stop) {
                                     setPopupText('opt-stop-detail', stopRequestedAtMs > 0
                                         ? `Stop completed after ${formatElapsedLabel(Date.now() - stopRequestedAtMs)}.`
@@ -5314,7 +5315,7 @@ function setupOptimizeDesignIntentButton(): void {
                         try {
                             if (popup && !popup.closed) {
                                 const el = popup.document.getElementById('opt-phase');
-                                if (el) el.textContent = 'error';
+                                if (el) setUiLabel(el, "error");
                                 const curEl = popup.document.getElementById('opt-cur');
                                 if (curEl) curEl.textContent = reason;
                             }
@@ -9414,7 +9415,7 @@ function __zoom_collectState(): any {
 
         const state = __zoom_collectState();
         if (!state || !state.available) {
-                configName.textContent = 'No zoom controller on active config';
+                setUiLabel(configName, "No zoom controller on active config");
                 zoomValue.textContent = '0.00';
                 zoomSlider.value = '0';
                 zoomSlider.disabled = true;
@@ -10081,7 +10082,7 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
         empty.style.padding = '8px';
         empty.style.fontSize = '13px';
         empty.style.color = '#666';
-        empty.textContent = 'No blocks (or no provenance).';
+        setUiLabel(empty, "No blocks (or no provenance).");
         container.appendChild(empty);
         return;
     }
@@ -10160,10 +10161,10 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
     const headerDrag = document.createElement('div');
     headerDrag.textContent = '';
     const headerId = document.createElement('div');
-    headerId.textContent = 'Block';
+    setUiLabel(headerId, "Block");
     const headerIdResizer = document.createElement('span');
     headerIdResizer.className = 'block-inspector-col-resizer';
-    headerIdResizer.title = 'Block width';
+    setUiTitle(headerIdResizer, "Block width");
     headerId.appendChild(headerIdResizer);
     attachDiColumnResizer(headerIdResizer, 'item', container);
     const headerValues = document.createElement('div');
@@ -10182,9 +10183,9 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
         headerValues.appendChild(span);
     }
     const headerZoom = document.createElement('div');
-    headerZoom.textContent = 'Zoom';
+    setUiLabel(headerZoom, "Zoom");
     const headerSurf = document.createElement('div');
-    headerSurf.textContent = 'Surfaces / ports';
+    setUiLabel(headerSurf, "Surfaces / ports");
     collapsedHeader.appendChild(headerDrag);
     collapsedHeader.appendChild(headerId);
     collapsedHeader.appendChild(headerValues);
@@ -10313,7 +10314,7 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
         sectionToggle.type = 'button';
         sectionToggle.className = 'block-inspector-section-toggle';
         sectionToggle.textContent = collapsedLensSections.has(group.key) ? '▸' : '▾';
-        sectionToggle.title = 'Collapse / expand this lens train';
+        setUiTitle(sectionToggle, "Collapse / expand this lens train");
         const sectionTitle = document.createElement('div');
         sectionTitle.className = 'block-inspector-section-title-wrap';
         const sectionEyebrow = document.createElement('span');
@@ -10323,13 +10324,13 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
         sectionTitle.append(sectionEyebrow, sectionName);
         const frontPort = document.createElement('span');
         frontPort.className = 'block-inspector-port-chip';
-        frontPort.textContent = 'Front';
+        setUiLabel(frontPort, "Front");
         const flowArrow = document.createElement('span');
         flowArrow.className = 'block-inspector-section-flow';
         flowArrow.textContent = '→';
         const backPort = document.createElement('span');
         backPort.className = 'block-inspector-port-chip';
-        backPort.textContent = 'Back';
+        setUiLabel(backPort, "Back");
         const sectionCount = document.createElement('span');
         sectionCount.className = 'block-inspector-section-count';
         sectionCount.textContent = `${group.blockIds.length} blocks`;
@@ -10341,7 +10342,7 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
         addSequentialBlockOptions(addSelect);
         const addButton = document.createElement('button');
         addButton.type = 'button';
-        addButton.textContent = 'Add';
+        setUiLabel(addButton, "Add");
         addButton.title = `Add an exact sequential block to ${group.label}`;
         addButton.onclick = (event: MouseEvent) => {
             event.preventDefault();
@@ -10365,9 +10366,9 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
         const launchHeading = document.createElement('div');
         launchHeading.className = 'block-inspector-launch-heading';
         const launchTitle = document.createElement('strong');
-        launchTitle.textContent = 'Analysis input';
+        setUiLabel(launchTitle, "Analysis input");
         const launchHelp = document.createElement('span');
-        launchHelp.textContent = 'Route uses connected optics. Local launches the selected Source and Field directly at this port.';
+        setUiLabel(launchHelp, "Route uses connected optics. Local launches the selected Source and Field directly at this port.");
         launchHeading.append(launchTitle, launchHelp);
         launchPanel.appendChild(launchHeading);
 
@@ -10446,9 +10447,9 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
         const launchSummary = document.createElement('summary');
         const launchSummaryText = document.createElement('span');
         const launchSummaryTitle = document.createElement('strong');
-        launchSummaryTitle.textContent = 'Local analysis input';
+        setUiLabel(launchSummaryTitle, "Local analysis input");
         const launchSummaryHelp = document.createElement('small');
-        launchSummaryHelp.textContent = 'Optional Source and Field override for standalone Front / Back analysis.';
+        setUiLabel(launchSummaryHelp, "Optional Source and Field override for standalone Front / Back analysis.");
         launchSummaryText.append(launchSummaryTitle, launchSummaryHelp);
         launchSummary.appendChild(launchSummaryText);
         launchDetails.append(launchSummary, launchPanel);
@@ -10456,7 +10457,7 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
         if (group.blockIds.length === 0) {
             const empty = document.createElement('div');
             empty.className = 'block-inspector-section-empty';
-            empty.textContent = 'Add a Lens, Surface, Stop, Gap, or Coordinate Transform here.';
+            setUiLabel(empty, "Add a Lens, Surface, Stop, Gap, or Coordinate Transform here.");
             sectionBody.appendChild(empty);
         }
         const setCollapsed = (collapsed: boolean) => {
@@ -10519,7 +10520,7 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
         assemblyCount.textContent = `${physicalBlockIds.length} parts`;
         const assemblyHint = document.createElement('span');
         assemblyHint.className = 'block-inspector-assembly-hint';
-        assemblyHint.textContent = 'Add from the toolbar above';
+        setUiLabel(assemblyHint, "Add from the toolbar above");
         assemblyHeader.append(assemblyIcon, assemblyTitle, assemblyCount, assemblyHint);
         assemblyBody = document.createElement('div');
         assemblyBody.className = 'block-inspector-section-body';
@@ -10850,7 +10851,7 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
         dialog.style.boxShadow = '0 20px 50px rgba(0, 0, 0, 0.25)';
 
         const title = document.createElement('div');
-        title.textContent = 'Select Glass';
+        setUiLabel(title, "Select Glass");
         title.style.fontSize = '13px';
         title.style.fontWeight = '600';
         title.style.marginBottom = '10px';
@@ -11026,15 +11027,15 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
             const render = () => {
                 if (state === 'perConfig') {
                     btn.textContent = 'v';
-                    btn.title = 'Pre-config';
+                    setUiTitle(btn, "Pre-config");
                     btn.style.opacity = '1';
                 } else if (state === 'global') {
                     btn.textContent = 'w';
-                    btn.title = 'Share';
+                    setUiTitle(btn, "Share");
                     btn.style.opacity = '1';
                 } else {
                     btn.textContent = '';
-                    btn.title = 'Off';
+                    setUiTitle(btn, "Off");
                     btn.style.opacity = '0.5';
                 }
             };
@@ -11165,7 +11166,7 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
                     ? 'Local Y'
                     : 'Custom';
             const shell = createQuickFieldShell('Grooves');
-            shell.wrapper.title = 'Grating groove direction in the component local plane. Render shows the same direction.';
+            setUiTitle(shell.wrapper, "Grating groove direction in the component local plane. Render shows the same direction.");
             const select = document.createElement('select');
             styleQuickInput(select, 82);
             ['Local X', 'Local Y', 'Custom'].forEach((value) => {
@@ -11261,7 +11262,7 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
             searchBtn.type = 'button';
             searchBtn.className = 'block-inspector-quick-btn';
             searchBtn.textContent = '🔍';
-            searchBtn.title = 'Find glass';
+            setUiTitle(searchBtn, "Find glass");
             searchBtn.onclick = (event) => {
                 try { event.preventDefault(); } catch (_) {}
                 try { event.stopPropagation(); } catch (_) {}
@@ -11306,7 +11307,7 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
             mapBtn.type = 'button';
             mapBtn.className = 'block-inspector-quick-btn';
             mapBtn.textContent = '🗺️';
-            mapBtn.title = 'Open glass map';
+            setUiTitle(mapBtn, "Open glass map");
             mapBtn.onclick = (event) => {
                 try { event.preventDefault(); } catch (_) {}
                 try { event.stopPropagation(); } catch (_) {}
@@ -11702,7 +11703,7 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
             const removeButton = document.createElement('button');
             removeButton.type = 'button';
             removeButton.className = 'block-inspector-physical-remove';
-            removeButton.textContent = 'Remove';
+            setUiLabel(removeButton, "Remove");
             removeButton.title = 'Remove ' + buildBlockInspectorLabelText(b);
             removeButton.onclick = (event: MouseEvent) => {
                 event.preventDefault();
@@ -11718,7 +11719,7 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
         const dragHandle = document.createElement('span');
         dragHandle.className = 'block-inspector-drag-handle';
         dragHandle.textContent = '⠿';
-        dragHandle.title = 'ドラッグして並び替え';
+        setUiTitle(dragHandle, "Drag to reorder rows");
 
         row.appendChild(dragHandle);
         row.appendChild(colId);
@@ -13199,14 +13200,14 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
                     glassBtn.type = 'button';
                     glassBtn.className = 'block-inspector-icon-btn';
                     glassBtn.textContent = '🔍';
-                    glassBtn.title = 'Find Glass';
+                    setUiTitle(glassBtn, "Find Glass");
 
                     // Glass Map button
                     const glassMapBtn = document.createElement('button');
                     glassMapBtn.type = 'button';
                     glassMapBtn.className = 'block-inspector-icon-btn';
                     glassMapBtn.textContent = '🗺️';
-                    glassMapBtn.title = 'Open Glass Map';
+                    setUiTitle(glassMapBtn, "Open Glass Map");
 
                     glassMapBtn.onclick = (e) => {
                         e.preventDefault();
@@ -13371,7 +13372,7 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
                         dialog.style.boxShadow = '0 4px 20px rgba(0,0,0,0.3)';
                         
                         const title = document.createElement('h3');
-                        title.textContent = '🔍 Select Glass Material';
+                        setUiLabel(title, "🔍 Select Glass Material");
                         title.style.margin = '0 0 15px 0';
                         title.style.color = isDark ? '#f9fafb' : '#111827';
                         
@@ -13414,7 +13415,7 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
                         });
                         
                         const cancelBtn = document.createElement('button');
-                        cancelBtn.textContent = 'Cancel';
+                        setUiLabel(cancelBtn, "Cancel");
                         cancelBtn.style.padding = '6px 16px';
                         cancelBtn.style.border = 'none';
                         cancelBtn.style.borderRadius = '4px';
@@ -14056,7 +14057,7 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
 
             if (paramKeys.length === 0 && varKeys.length === 0) {
                 const empty = document.createElement('div');
-                empty.textContent = 'No parameters defined for this block.';
+                setUiLabel(empty, "No parameters defined for this block.");
                 empty.style.fontSize = '12px';
                 empty.style.color = isDarkMode ? '#9ca3af' : '#6b7280';
                 panel.appendChild(empty);

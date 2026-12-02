@@ -1,3 +1,4 @@
+import { uiText } from '../../shared/ui-language';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import type { DragEvent } from 'react';
 import { InspectorManager, OPERAND_DEFINITIONS } from '../../../ui/editors/merit-function-inspector';
@@ -333,7 +334,7 @@ export default function RequirementsSection() {
       tabIndex={0}
       className="requirements-react-dragHandle"
       draggable
-      title="Drag to reorder"
+      title={uiText("Drag to reorder")}
       aria-label={`Move requirement ${index + 1}`}
       onClick={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
@@ -372,21 +373,21 @@ export default function RequirementsSection() {
   const updateAllWeights = () => commitRows(rows.map((row) => row.rowType === 'memo' ? row : { ...row, weight: 1 }));
 
   return (
-    <section className="merit-function-section requirements-section ide-section-card" id="requirements-container" aria-label="Requirements">
-      <div className="merit-function-buttons-container ide-toolbar window-commandbar" role="toolbar" aria-label="Requirements controls">
-        <button className="window-primary-action" type="button" onClick={addRequirement}>Add requirement</button>
+    <section className="merit-function-section requirements-section ide-section-card" id="requirements-container" aria-label={uiText("Requirements")}>
+      <div className="merit-function-buttons-container ide-toolbar window-commandbar" role="toolbar" aria-label={uiText("Requirements controls")}>
+        <button className="window-primary-action" type="button" onClick={addRequirement}>{uiText("Add requirement")}</button>
         <details className="window-action-menu">
-          <summary aria-label="More requirement actions">More</summary>
-          <div className="window-action-menu__panel window-action-menu__panel--wide" role="group" aria-label="Requirement actions" onClick={(event) => { const menu = event.currentTarget.closest('details'); if (menu) menu.open = false; }}>
-            <button type="button" onClick={addMemo}>Add memo</button>
-            <button id="update-requirement-btn" type="button" onClick={async () => { await getEditor()?.updateAllConfigsAndEvaluate?.(); refresh(); }}>Recalculate all</button>
+          <summary aria-label={uiText("More requirement actions")}>{uiText("More")}</summary>
+          <div className="window-action-menu__panel window-action-menu__panel--wide" role="group" aria-label={uiText("Requirement actions")} onClick={(event) => { const menu = event.currentTarget.closest('details'); if (menu) menu.open = false; }}>
+            <button type="button" onClick={addMemo}>{uiText("Add memo")}</button>
+            <button id="update-requirement-btn" type="button" onClick={async () => { await getEditor()?.updateAllConfigsAndEvaluate?.(); refresh(); }}>{uiText("Recalculate all")}</button>
             <div className="window-action-menu__divider" />
-            <button type="button" onClick={() => updateAllEnabled(true)}>Enable all</button>
-            <button type="button" onClick={() => updateAllEnabled(false)}>Disable all</button>
-            <button type="button" onClick={updateAllWeights}>Reset weights to 1</button>
-            <button type="button" onClick={async () => { await getEditor()?.normalizeWeightsForUnitScore?.(); refresh(); }}>Normalize score to 1</button>
+            <button type="button" onClick={() => updateAllEnabled(true)}>{uiText("Enable all")}</button>
+            <button type="button" onClick={() => updateAllEnabled(false)}>{uiText("Disable all")}</button>
+            <button type="button" onClick={updateAllWeights}>{uiText("Reset weights to 1")}</button>
+            <button type="button" onClick={async () => { await getEditor()?.normalizeWeightsForUnitScore?.(); refresh(); }}>{uiText("Normalize score to 1")}</button>
             <div className="window-action-menu__divider" />
-            <button className="is-danger" type="button" onClick={deleteSelected} disabled={!selectedId}>Delete selected</button>
+            <button className="is-danger" type="button" onClick={deleteSelected} disabled={!selectedId}>{uiText("Delete selected")}</button>
           </div>
         </details>
       </div>
@@ -394,9 +395,9 @@ export default function RequirementsSection() {
       <div className="requirements-layout">
         <div id="table-system-requirements" className="ide-table-container requirements-react-table" data-react-managed="true">
           <table className="sr-table">
-            <thead><tr><th>Num</th><th>On</th><th>Requirement</th><th>Spec</th><th>Current</th><th>Status</th><th>Details</th><th>Score</th></tr></thead>
+            <thead><tr><th>{uiText("Num")}</th><th>{uiText("On")}</th><th>{uiText("Requirement")}</th><th>{uiText("Spec")}</th><th>{uiText("Current")}</th><th>{uiText("Status")}</th><th>{uiText("Details")}</th><th>{uiText("Score")}</th></tr></thead>
             <tbody>
-              {rows.length === 0 && <tr><td colSpan={8} className="requirements-react-empty">No requirements defined. Click Add Requirement to create one.</td></tr>}
+              {rows.length === 0 && <tr><td colSpan={8} className="requirements-react-empty">{uiText("No requirements defined. Click Add Requirement to create one.")}</td></tr>}
               {rows.map((row, index) => {
                 const id = String(row.id);
                 const dragClass = [
@@ -406,7 +407,7 @@ export default function RequirementsSection() {
                 ].filter(Boolean).join(' ');
                 if (row.rowType === 'memo') return (
                   <tr key={id} className={dragClass} onClick={() => setSelectedId(id)} {...rowDragProps(id)}>
-                    {moveCell(id, index)}<td colSpan={7}><input className="requirements-react-memo" value={String(row.memo || '')} placeholder="Memo / Note" onChange={(event) => patchRow(id, { memo: event.target.value }, false)} /></td>
+                    {moveCell(id, index)}<td colSpan={7}><input className="requirements-react-memo" value={String(row.memo || '')} placeholder={uiText("Memo / Note")} onChange={(event) => patchRow(id, { memo: event.target.value }, false)} /></td>
                   </tr>
                 );
                 const isExpanded = expandedId === id;
@@ -509,7 +510,7 @@ function RequirementDetails({ row, rows, patch, configurationOptions, wavelength
     return options ? select(label, key, options) : input(label, key);
   };
   return <div className="sr-inline-editor requirements-react-details">
-    <div className="sr-inline-editor-title">Details</div>
+    <div className="sr-inline-editor-title">{uiText("Details")}</div>
     {select('Config', 'configId', configurationOptions)}
     {select('Wavelength', 'wavelengthScope', wavelengthOptions)}
     {select('Field', 'fieldScope', fieldOptions)}
@@ -520,6 +521,6 @@ function RequirementDetails({ row, rows, patch, configurationOptions, wavelength
       {select('Operand', 'op', ['=', '<=', '>='].map((value) => ({ value, label: value })))}
       {input('Tolerance', 'tol', 'number')}{input('Target', 'target', 'number')}{input('Weight', 'weight', 'number')}
     </div>
-    <label className="requirements-react-field requirements-react-field--wide"><span>Rationale</span><textarea value={String(row.rationale || '')} onChange={(event) => patch({ rationale: event.target.value }, false)} /></label>
+    <label className="requirements-react-field requirements-react-field--wide"><span>{uiText("Rationale")}</span><textarea value={String(row.rationale || '')} onChange={(event) => patch({ rationale: event.target.value }, false)} /></label>
   </div>;
 }
