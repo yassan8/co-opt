@@ -9041,10 +9041,8 @@ const collectLegacyCrossRays = async (
         setRenderWindowStatus('Finalizing camera and render...');
         const cameraStartMs = performance.now();
         if (typeof w.fitCameraToOpticalSystem === 'function') {
-          // 3D must restore its oblique camera after either cross-section
-          // view. fitCameraToOpticalSystem keeps optical Z horizontal while
-          // still exposing both transverse axes; the Hybrid overlay then fits
-          // the complete assembly without replacing this direction.
+          // Restore the oblique 3D view after a section view. The assembly
+          // overlay then fits the complete path while preserving that direction.
           w.fitCameraToOpticalSystem();
         } else if (typeof w.fitCameraToScene === 'function') {
           w.fitCameraToScene();
@@ -9054,8 +9052,6 @@ const collectLegacyCrossRays = async (
           const renderer = w.renderer || (typeof w.getRenderer === 'function' ? w.getRenderer() : null);
           w.adjustCameraView(sceneForDraw, camera, controls, renderer);
         }
-        // Keep the optical Z axis horizontal in the default 3D view. Users can
-        // still orbit manually when they want to inspect the X-pupil bundle.
         timingStages.push({ label: 'camera', ms: performance.now() - cameraStartMs });
         if (Array.isArray(startupStages)) updateRenderStartupBreakdown(timingStages);
       } catch (_) {}
@@ -15708,7 +15704,7 @@ const collectLegacyCrossRays = async (
         <div className={`app-shell__menu${openMenu === 'help' ? ' is-open' : ''}`} onMouseEnter={() => handleMenuMouseEnter('help')}>
           <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'help'} onClick={toggleWorkspaceMenu('help')}>{uiText("Help")}</button>
           <div className="app-shell__menuPanel" role="menu">
-            <a className="app-shell__menuAction" href={`${import.meta.env.BASE_URL}manual/co-opt_Manual_rev03.pdf`} target="_blank" rel="noopener noreferrer" onClick={closeWorkspaceMenus}>{uiText("Manual (PDF)")}</a>
+            <a className="app-shell__menuAction" href={`${import.meta.env.BASE_URL}manual/co-opt_Manual_rev04.pdf`} target="_blank" rel="noopener noreferrer" onClick={closeWorkspaceMenus}>{uiText("Manual (PDF)")}</a>
           </div>
         </div>
       </div>
