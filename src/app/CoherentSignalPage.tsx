@@ -1,3 +1,4 @@
+import { uiText } from '../shared/ui-language';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   buildDetectorDisplayRaster,
@@ -327,7 +328,7 @@ function ImagingSignalCanvas({ signal, quantity, logScale, pixelPitchUm }: { sig
     className="coherent-signal-axis-frame--detector"
     imageAspectRatio={signal.width / signal.height}
   >
-    <div className="coherent-signal-detector-stage" aria-label="Area Detector pixel boundary" style={{ aspectRatio: `${signal.width} / ${signal.height}` }}>
+    <div className="coherent-signal-detector-stage" aria-label={uiText("Area Detector pixel boundary")} style={{ aspectRatio: `${signal.width} / ${signal.height}` }}>
       <canvas ref={ref} className="coherent-signal-heatmap" aria-label={`${quantity} detector signal`} />
     </div>
   </PlotAxes>;
@@ -383,7 +384,7 @@ function CoherenceEnvelopeCanvas({ result }: { result: CoherentSurfaceSimulation
     className="coherent-signal-axis-frame--reconstruction"
   >
     <div className="coherent-signal-reconstruction-image-stage">
-      <canvas ref={ref} className="coherent-signal-reconstruction-image" aria-label="Coherence envelope and detected depth ridge" />
+      <canvas ref={ref} className="coherent-signal-reconstruction-image" aria-label={uiText("Coherence envelope and detected depth ridge")} />
     </div>
   </PlotAxes>;
 }
@@ -461,7 +462,7 @@ function HeightProfileCanvas({ result }: { result: Pick<CoherentSurfaceSimulatio
     context.fillText('Height (µm)', 0, 0);
     context.restore();
   }, [result]);
-  return <canvas ref={ref} className="coherent-signal-profile-plot" aria-label="Input and reconstructed Target height profile" />;
+  return <canvas ref={ref} className="coherent-signal-profile-plot" aria-label={uiText("Input and reconstructed Target height profile")} />;
 }
 
 function TimeSignalCanvas({ result }: { result: NonSequentialDetectorResult }) {
@@ -536,7 +537,7 @@ function TimeSignalCanvas({ result }: { result: NonSequentialDetectorResult }) {
     context.fillText('Power (W)', 0, 0);
     context.restore();
   }, [result]);
-  return <canvas ref={ref} className="coherent-signal-timeplot" aria-label="Time detector signal" />;
+  return <canvas ref={ref} className="coherent-signal-timeplot" aria-label={uiText("Time detector signal")} />;
 }
 
 export function CoherentSignalPage() {
@@ -1419,11 +1420,11 @@ export function CoherentSignalPage() {
   return <div className="analysis-window-page coherent-signal-page">
     <header className="analysis-window-commandbar coherent-signal-commandbar">
       <div className="coherent-signal-identity">
-        <div className="coherent-signal-title"><strong>Coherent Signal</strong><span>{snapshot.configName}</span></div>
+        <div className="coherent-signal-title"><strong>{uiText("Coherent Signal")}</strong><span>{snapshot.configName}</span></div>
       </div>
-      <div className="coherent-signal-controls" role="group" aria-label="Signal display controls">
+      <div className="coherent-signal-controls" role="group" aria-label={uiText("Signal display controls")}>
         <label className="window-inline-field coherent-signal-control coherent-signal-control--field">
-          <span>Field</span>
+          <span>{uiText("Field")}</span>
           <select value={objectIndex} onChange={(event) => {
             setObjectIndex(Number(event.target.value));
             clearComputedResults();
@@ -1433,13 +1434,13 @@ export function CoherentSignalPage() {
           </select>
         </label>
         <label className="window-inline-field coherent-signal-control coherent-signal-control--detector">
-          <span>Detector</span>
+          <span>{uiText("Detector")}</span>
           <select value={selectedEntry?.id ?? ''} onChange={(event) => setSelectedDetectorId(event.target.value)}>
             {detectorEntries.map((entry) => <option key={entry.id} value={entry.id}>{entry.label}</option>)}
           </select>
         </label>
-        <label className="window-inline-field coherent-signal-control" title="Standalone Sequential PSF only. Routed Camera sampling is set on the physical source.">
-          <span>PSF pupil sampling</span>
+        <label className="window-inline-field coherent-signal-control" title={uiText("Standalone Sequential PSF only. Routed Camera sampling is set on the physical source.")}>
+          <span>{uiText("PSF pupil sampling")}</span>
           <select value={samplingSize} disabled={hasPhysicalSignalPath && (automaticSceneRouting || design.portRoutes?.some(route => route.enabled !== false))} onChange={(event) => {
             setSamplingSize(Number(event.target.value));
             clearComputedResults();
@@ -1450,15 +1451,15 @@ export function CoherentSignalPage() {
         </label>
         {selectedEntry?.detector.kind !== 'time' ? <>
           <label className="window-inline-field coherent-signal-control">
-            <span>Display</span>
+            <span>{uiText("Display")}</span>
             <select value={quantity} onChange={(event) => setQuantity(event.target.value as DisplayQuantity)}>
-              <option value="adu">ADU</option><option value="electrons">Electrons</option><option value="power">W/pixel</option>
+              <option value="adu">ADU</option><option value="electrons">{uiText("Electrons")}</option><option value="power">W/pixel</option>
             </select>
           </label>
           <label className="window-inline-field coherent-signal-control">
-            <span>Scale</span>
+            <span>{uiText("Scale")}</span>
             <select value={logScale ? 'log' : 'linear'} onChange={(event) => setLogScale(event.target.value === 'log')}>
-              <option value="linear">Linear</option><option value="log">Log</option>
+              <option value="linear">{uiText("Linear")}</option><option value="log">{uiText("Log")}</option>
             </select>
           </label>
         </> : null}
@@ -1468,40 +1469,40 @@ export function CoherentSignalPage() {
           onClick={() => void run('full')}
           disabled={!compiledSystem?.canRun || progress.running}
           title={!compiledSystem?.canRun ? 'Resolve the System Check errors before running.' : undefined}
-        >Run</button>
+        >{uiText("Run")}</button>
       </div>
     </header>
 
-    <section className="coherent-signal-overview" aria-label="Current signal model">
-      <div><span>Selected detector</span><strong>{selectedEntry?.label ?? 'None'}</strong></div>
-      <div><span>Detector type</span><strong>{selectedEntry?.detector.kind === 'time' ? 'Time signal' : `${selectedEntry?.detector.pixelCountX ?? 0} × ${selectedEntry?.detector.pixelCountY ?? 0} · ${format(selectedEntry?.detector.pixelPitchUm, 3)} µm`}</strong></div>
-      <div><span>Receivers</span><strong>{detectorEntries.length} configured · {physicalDetectorCount} physical</strong></div>
-      <div><span>Assembly</span><strong>{automaticSceneRouting
+    <section className="coherent-signal-overview" aria-label={uiText("Current signal model")}>
+      <div><span>{uiText("Selected detector")}</span><strong>{selectedEntry?.label ?? 'None'}</strong></div>
+      <div><span>{uiText("Detector type")}</span><strong>{selectedEntry?.detector.kind === 'time' ? 'Time signal' : `${selectedEntry?.detector.pixelCountX ?? 0} × ${selectedEntry?.detector.pixelCountY ?? 0} · ${format(selectedEntry?.detector.pixelPitchUm, 3)} µm`}</strong></div>
+      <div><span>{uiText("Receivers")}</span><strong>{detectorEntries.length} {uiText("configured ·")} {physicalDetectorCount} {uiText("physical")}</strong></div>
+      <div><span>{uiText("Assembly")}</span><strong>{automaticSceneRouting
         ? `${compiledSystem?.paths.length ?? 0} compiled path${(compiledSystem?.paths.length ?? 0) === 1 ? '' : 's'}${hasConnectedSplitter ? ' · split' : ''}`
         : (design.connections.length > 0 ? `${design.connections.length} connections${hasConnectedSplitter ? ' · split paths' : ''}` : 'Not connected')}</strong></div>
-      <div><span>Exact optics</span><strong>{selectedSequentialGroups.length > 0 ? selectedSequenceLabel : 'Not connected'}</strong></div>
-      <div className="coherent-signal-status" aria-live="polite"><span>Status</span><strong>{status}</strong></div>
-      <div className="coherent-signal-target-summary"><span>Target</span><strong>{selectedTargetSummary}</strong></div>
+      <div><span>{uiText("Exact optics")}</span><strong>{selectedSequentialGroups.length > 0 ? selectedSequenceLabel : 'Not connected'}</strong></div>
+      <div className="coherent-signal-status" aria-live="polite"><span>{uiText("Status")}</span><strong>{status}</strong></div>
+      <div className="coherent-signal-target-summary"><span>{uiText("Target")}</span><strong>{selectedTargetSummary}</strong></div>
     </section>
 
-    {compiledSystem ? <section className={`coherent-system-check is-${compiledSystem.status}`} aria-label="System Check">
+    {compiledSystem ? <section className={`coherent-system-check is-${compiledSystem.status}`} aria-label={uiText("System Check")}>
       <div className="coherent-system-check__status">
-        <span><strong>System Check</strong><small>Blocks → exact lens trains → physical paths → Detector</small></span>
-        <em>{compiledSystem.status === 'ready' ? 'Ready' : compiledSystem.status === 'warning' ? `${compileWarnings.length} checks` : `${compileErrors.length} errors`}</em>
+        <span><strong>{uiText("System Check")}</strong><small>{uiText("Blocks → exact lens trains → physical paths → Detector")}</small></span>
+        <em>{compiledSystem.status === 'ready' ? uiText("Ready") : compiledSystem.status === 'warning' ? `${compileWarnings.length} checks` : `${compileErrors.length} errors`}</em>
       </div>
       <div className="coherent-system-check__facts">
-        <span><b>{compiledSystem.paths.length}</b> paths</span>
-        <span><b>{compiledSystem.detectors.length}</b> receivers</span>
-        <span><b>{compiledMemory}</b> memory estimate</span>
+        <span><b>{compiledSystem.paths.length}</b> {uiText("paths")}</span>
+        <span><b>{compiledSystem.detectors.length}</b> {uiText("receivers")}</span>
+        <span><b>{compiledMemory}</b> {uiText("memory estimate")}</span>
         <span><b>{compiledSystem.routeSource === 'physical-scene' ? 'Physical scene' : compiledSystem.routeSource === 'saved-paths' ? 'Stored branch hints' : 'Compatibility fallback'}</b></span>
       </div>
       {compiledSystem.issues.length ? <details className="coherent-system-check__issues" open={compileErrors.length > 0}>
-        <summary>Review {compiledSystem.issues.length} {compiledSystem.issues.length === 1 ? 'item' : 'items'}</summary>
+        <summary>{uiText("Review")} {compiledSystem.issues.length} {compiledSystem.issues.length === 1 ? 'item' : 'items'}</summary>
         <div>{compiledSystem.issues.map((issue) => <p className={`is-${issue.severity}`} key={issue.id}><b>{issue.title}</b><span>{issue.message}</span></p>)}</div>
       </details> : null}
     </section> : null}
 
-    {progress.visible ? <section className={`coherent-signal-progress${progress.running ? ' is-running' : ''}`} aria-label="Detector signal calculation progress">
+    {progress.visible ? <section className={`coherent-signal-progress${progress.running ? ' is-running' : ''}`} aria-label={uiText("Detector signal calculation progress")}>
       <div className="coherent-signal-progress__track" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress.percent)}>
         <div className="coherent-signal-progress__value" style={{ width: `${Math.max(0, Math.min(100, progress.percent))}%` }} />
       </div>
@@ -1509,40 +1510,40 @@ export function CoherentSignalPage() {
     </section> : null}
 
     {error ? <div className="analysis-window-error coherent-signal-error">{error}</div> : null}
-    {physicalDetectorCount === 0 ? <div className="coherent-signal-warning coherent-signal-page-warning">Add an Area Detector or Time Detector in Design Intents, then connect it to the assembly.</div> : null}
-    {selectedEntry && !physicalDetectorConnected ? <div className="coherent-signal-warning coherent-signal-page-warning">{selectedEntry.label} is not connected, so it cannot receive assembly rays.</div> : null}
-    {!automaticSceneRouting && selectedSequentialGroups.length > 1 && routeMetrics.length === 0 ? <div className="coherent-signal-warning coherent-signal-page-warning">{selectedEntry?.label} has {selectedSequentialGroups.length} Exact Sequential Groups upstream. Save an Optical Route to trace them in explicit Port order.</div> : null}
-    {detectorEntries.length > 1 ? <div className="coherent-signal-note">All detectors are calculated in one run. Choose a detector above to inspect it. A detector absorbs the first ray that reaches its active surface; a detector directly behind it will not receive that ray.</div> : null}
+    {physicalDetectorCount === 0 ? <div className="coherent-signal-warning coherent-signal-page-warning">{uiText("Add an Area Detector or Time Detector in Design Intents, then connect it to the assembly.")}</div> : null}
+    {selectedEntry && !physicalDetectorConnected ? <div className="coherent-signal-warning coherent-signal-page-warning">{selectedEntry.label} {uiText("is not connected, so it cannot receive assembly rays.")}</div> : null}
+    {!automaticSceneRouting && selectedSequentialGroups.length > 1 && routeMetrics.length === 0 ? <div className="coherent-signal-warning coherent-signal-page-warning">{selectedEntry?.label} {uiText("has")} {selectedSequentialGroups.length} {uiText("Exact Sequential Groups upstream. Save an Optical Route to trace them in explicit Port order.")}</div> : null}
+    {detectorEntries.length > 1 ? <div className="coherent-signal-note">{uiText("All detectors are calculated in one run. Choose a detector above to inspect it. A detector absorbs the first ray that reaches its active surface; a detector directly behind it will not receive that ray.")}</div> : null}
 
     <main className="coherent-signal-results-grid">
       {selectedEntry?.detector.kind !== 'time' ? <>
         <section className="coherent-signal-result-card coherent-signal-result-card--primary">
-          <header><div><h2>{selectedEntry?.label ?? 'Detector'} · Physical signal</h2><p>{selectedAreaResult?.propagation === 'routed-coherent' ? 'Complex amplitudes traced through the complete optical routes to the Camera are combined by wavelength and coherence group. No standalone lens PSF is applied again.' : selectedAreaResult?.propagation === 'coherent-field' ? 'Complex fields pass through the exact-lens coherent PSF and interfere by wavelength and coherence group.' : selectedAreaResult?.propagation === 'port-routed-exact' ? (automaticSceneRouting ? 'Automatic scene tracing traverses every inferred physical branch and Exact Sequential Group.' : 'Saved Optical Routes traverse every Exact Sequential Group and physical component in order.') : 'Assembly amplitude and phase pass through the exact sequential-lens complex PSF before detector conversion.'}</p></div></header>
+          <header><div><h2>{selectedEntry?.label ?? 'Detector'} {uiText("· Physical signal")}</h2><p>{selectedAreaResult?.propagation === 'routed-coherent' ? 'Complex amplitudes traced through the complete optical routes to the Camera are combined by wavelength and coherence group. No standalone lens PSF is applied again.' : selectedAreaResult?.propagation === 'coherent-field' ? 'Complex fields pass through the exact-lens coherent PSF and interfere by wavelength and coherence group.' : selectedAreaResult?.propagation === 'port-routed-exact' ? (automaticSceneRouting ? 'Automatic scene tracing traverses every inferred physical branch and Exact Sequential Group.' : 'Saved Optical Routes traverse every Exact Sequential Group and physical component in order.') : 'Assembly amplitude and phase pass through the exact sequential-lens complex PSF before detector conversion.'}</p></div></header>
           {selectedAreaResult && selectedRawResult ? <>
             <figure className="coherent-signal-figure">
               <ImagingSignalCanvas signal={selectedAreaResult.signal} quantity={quantity} logScale={logScale} pixelPitchUm={finite(selectedEntry?.detector.pixelPitchUm, 1)} />
-              <figcaption>{quantity === 'adu' ? 'ADU' : quantity === 'electrons' ? 'Electrons / pixel' : 'W / pixel'} · {logScale ? 'Log' : 'Linear'} · {selectedAreaResult.signal.width} × {selectedAreaResult.signal.height} pixels</figcaption>
+              <figcaption>{quantity === 'adu' ? 'ADU' : quantity === 'electrons' ? 'Electrons / pixel' : 'W / pixel'} · {logScale ? uiText("Log") : uiText("Linear")} · {selectedAreaResult.signal.width} × {selectedAreaResult.signal.height} {uiText("pixels")}</figcaption>
             </figure>
             <div className="coherent-signal-metrics">
-              <span>Propagation<strong>{selectedAreaResult.propagation === 'routed-coherent' ? 'Routed wavefront · ray-based' : selectedAreaResult.propagation === 'port-routed-exact' ? 'Port-routed exact' : selectedAreaResult.propagation === 'coherent-field' ? 'Complex field + exact lens' : 'Intensity fallback'}</strong></span>
-              <span>Detected<strong>{selectedAreaResult.signal.integratedPowerW.toExponential(4)} W</strong></span>
-              <span>Maximum<strong>{selectedAreaResult.signal.maximumPowerWPerPixel.toExponential(4)} W/pixel</strong></span>
-              <span>Peak charge<strong>{selectedAreaResult.signal.maximumElectronsPerPixel.toExponential(4)} e⁻</strong></span>
-              <span>Saturated<strong>{selectedAreaResult.signal.saturatedPixelCount.toLocaleString()} px</strong></span>
-              <span>Detector hits<strong>{selectedRawResult.hitCount.toLocaleString()}</strong></span>
-              <span>Rays launched<strong>{selectedLaunchedRays.toLocaleString()}</strong></span>
-              <span>Ray hit rate<strong>{selectedLaunchedRays > 0 ? `${format(selectedReachedRays / selectedLaunchedRays * 100, 2)}%` : '—'}</strong></span>
-              <span>Interfering modes<strong>{selectedAreaResult.interferingModeCount.toLocaleString()}</strong></span>
-              <span>Spectral modes<strong>{selectedAreaResult.spectralModeCount.toLocaleString()}</strong></span>
-              {selectedAreaResult.propagation !== 'routed-coherent' ? <span>Lens wavelengths<strong>{selectedAreaResult.complexKernelCount.toLocaleString()}</strong></span> : null}
-              <span>Physical OPD<strong>{selectedRouteMetrics.length > 1 ? `${format(selectedPhysicalOpdMm, 6)} mm` : '—'}</strong></span>
-              <span>Calibrated OPD<strong>{selectedRouteMetrics.length > 1 ? `${format(selectedCalibratedOpdMm, 6)} mm` : '—'}</strong></span>
-              <span>Beam offset<strong>{selectedRouteMetrics.length > 1 ? `${format(selectedBeamOffsetMm, 4)} mm` : '—'}</strong></span>
-              <span>Detector plane<strong>{selectedPlaneOffset?.supported ? `ΔZ ${format(selectedPlaneOffset.defocusMm, 3)} mm` : 'Sequential image'}</strong></span>
-              <span>Energy accounted<strong>{format(accountedEnergy, 2)}%</strong></span>
+              <span>{uiText("Propagation")}<strong>{selectedAreaResult.propagation === 'routed-coherent' ? 'Routed wavefront · ray-based' : selectedAreaResult.propagation === 'port-routed-exact' ? 'Port-routed exact' : selectedAreaResult.propagation === 'coherent-field' ? 'Complex field + exact lens' : 'Intensity fallback'}</strong></span>
+              <span>{uiText("Detected")}<strong>{selectedAreaResult.signal.integratedPowerW.toExponential(4)} W</strong></span>
+              <span>{uiText("Maximum")}<strong>{selectedAreaResult.signal.maximumPowerWPerPixel.toExponential(4)} W/pixel</strong></span>
+              <span>{uiText("Peak charge")}<strong>{selectedAreaResult.signal.maximumElectronsPerPixel.toExponential(4)} e⁻</strong></span>
+              <span>{uiText("Saturated")}<strong>{selectedAreaResult.signal.saturatedPixelCount.toLocaleString()} px</strong></span>
+              <span>{uiText("Detector hits")}<strong>{selectedRawResult.hitCount.toLocaleString()}</strong></span>
+              <span>{uiText("Rays launched")}<strong>{selectedLaunchedRays.toLocaleString()}</strong></span>
+              <span>{uiText("Ray hit rate")}<strong>{selectedLaunchedRays > 0 ? `${format(selectedReachedRays / selectedLaunchedRays * 100, 2)}%` : '—'}</strong></span>
+              <span>{uiText("Interfering modes")}<strong>{selectedAreaResult.interferingModeCount.toLocaleString()}</strong></span>
+              <span>{uiText("Spectral modes")}<strong>{selectedAreaResult.spectralModeCount.toLocaleString()}</strong></span>
+              {selectedAreaResult.propagation !== 'routed-coherent' ? <span>{uiText("Lens wavelengths")}<strong>{selectedAreaResult.complexKernelCount.toLocaleString()}</strong></span> : null}
+              <span>{uiText("Physical OPD")}<strong>{selectedRouteMetrics.length > 1 ? `${format(selectedPhysicalOpdMm, 6)} mm` : '—'}</strong></span>
+              <span>{uiText("Calibrated OPD")}<strong>{selectedRouteMetrics.length > 1 ? `${format(selectedCalibratedOpdMm, 6)} mm` : '—'}</strong></span>
+              <span>{uiText("Beam offset")}<strong>{selectedRouteMetrics.length > 1 ? `${format(selectedBeamOffsetMm, 4)} mm` : '—'}</strong></span>
+              <span>{uiText("Detector plane")}<strong>{selectedPlaneOffset?.supported ? `ΔZ ${format(selectedPlaneOffset.defocusMm, 3)} mm` : 'Sequential image'}</strong></span>
+              <span>{uiText("Energy accounted")}<strong>{format(accountedEnergy, 2)}%</strong></span>
             </div>
             {selectedAreaResult.warning ? <div className="coherent-signal-warning">{selectedAreaResult.warning}</div> : null}
-            {selectedAreaResult.propagation === 'routed-coherent' ? <div className="coherent-signal-note">Ray-based wavefront reconstruction retains traced OPL, material dispersion and interference. Aperture diffraction and unresolved wavefront discontinuities are not a full wave-optics solution.</div> : null}
+            {selectedAreaResult.propagation === 'routed-coherent' ? <div className="coherent-signal-note">{uiText("Ray-based wavefront reconstruction retains traced OPL, material dispersion and interference. Aperture diffraction and unresolved wavefront discontinuities are not a full wave-optics solution.")}</div> : null}
           </> : <div className="coherent-signal-empty">{hasPhysicalSignalPath ? 'No rays reached this detector.' : 'Connect this detector to the optical assembly.'}</div>}
         </section>
 
@@ -1551,136 +1552,136 @@ export function CoherentSignalPage() {
           {selectedReference ? <>
             <figure className="coherent-signal-figure">
               <ImagingSignalCanvas signal={selectedReference} quantity={quantity} logScale={logScale} pixelPitchUm={finite(selectedEntry?.detector.pixelPitchUm, 1)} />
-              <figcaption>Reference only · {selectedReference.width} × {selectedReference.height} pixels</figcaption>
+              <figcaption>{uiText("Reference only ·")} {selectedReference.width} × {selectedReference.height} {uiText("pixels")}</figcaption>
             </figure>
             <div className="coherent-signal-metrics">
-              <span>Input on detector<strong>{selectedReference.integratedPowerW.toExponential(4)} W</strong></span>
-              <span>Captured<strong>{format(selectedReference.capturedFraction * 100, 2)}%</strong></span>
-              <span>Detector plane<strong>{selectedPlaneOffset?.supported ? `ΔZ ${format(selectedPlaneOffset.defocusMm, 3)} mm` : 'Sequential image'}</strong></span>
-              <span>Strehl<strong>{format(selectedPsf?.metrics?.strehlRatio, 4)}</strong></span>
+              <span>{uiText("Input on detector")}<strong>{selectedReference.integratedPowerW.toExponential(4)} W</strong></span>
+              <span>{uiText("Captured")}<strong>{format(selectedReference.capturedFraction * 100, 2)}%</strong></span>
+              <span>{uiText("Detector plane")}<strong>{selectedPlaneOffset?.supported ? `ΔZ ${format(selectedPlaneOffset.defocusMm, 3)} mm` : 'Sequential image'}</strong></span>
+              <span>{uiText("Strehl")}<strong>{format(selectedPsf?.metrics?.strehlRatio, 4)}</strong></span>
               <span>OPD RMS<strong>{format(selectedPsf?.metrics?.opdRmsUm, 4)} µm</strong></span>
-              <span>PSF sample<strong>{format(selectedPsf?.pixelSizeUm, 4)} µm</strong></span>
+              <span>{uiText("PSF sample")}<strong>{format(selectedPsf?.pixelSizeUm, 4)} µm</strong></span>
             </div>
           </> : routeMetrics.length > 0 && selectedPsf ? <>
             <div className="coherent-signal-metrics">
-              <span>Detector raster<strong>Not allocated</strong></span>
-              <span>Strehl<strong>{format(selectedPsf.metrics?.strehlRatio, 4)}</strong></span>
+              <span>{uiText("Detector raster")}<strong>{uiText("Not allocated")}</strong></span>
+              <span>{uiText("Strehl")}<strong>{format(selectedPsf.metrics?.strehlRatio, 4)}</strong></span>
               <span>OPD RMS<strong>{format(selectedPsf.metrics?.opdRmsUm, 4)} µm</strong></span>
-              <span>PSF sample<strong>{format(selectedPsf.pixelSizeUm, 4)} µm</strong></span>
+              <span>{uiText("PSF sample")}<strong>{format(selectedPsf.pixelSizeUm, 4)} µm</strong></span>
             </div>
-            <div className="coherent-signal-note">The diagnostic detector-sized reference image is omitted for routed calculations. The physical Camera signal and exact-lens PSF metrics are unchanged.</div>
+            <div className="coherent-signal-note">{uiText("The diagnostic detector-sized reference image is omitted for routed calculations. The physical Camera signal and exact-lens PSF metrics are unchanged.")}</div>
           </> : <div className="coherent-signal-empty">{routeMetrics.length > 0 ? 'Standalone PSF is not applied to routed Camera fields. Use the separate PSF analysis for a lens-design reference.' : 'Waiting for the exact sequential PSF.'}</div>}
         </section>
 
         {selectedSurfaceReconstruction && !selectedSurfaceReconstruction.usable ? <section className="coherent-signal-result-card coherent-signal-result-card--wide coherent-signal-reconstruction-card">
-          <header><div><h2>Surface reconstruction unavailable</h2><p>{surfaceReconstructionBlockingSummary}</p></div></header>
+          <header><div><h2>{uiText("Surface reconstruction unavailable")}</h2><p>{surfaceReconstructionBlockingSummary}</p></div></header>
           <div className="coherent-signal-metrics">
-            <span>Target span sampled<strong>{format(selectedSurfaceReconstruction.sampledTargetSpanMm, 3)} mm · {format(selectedSurfaceReconstruction.targetCoverageFraction * 100, 1)}%</strong></span>
-            <span>Configured Target span<strong>{format(design.target.spanMm, 3)} mm</strong></span>
-            <span>Depth sampling<strong>{format(selectedSurfaceReconstruction.result.detectorHeightStepUm, 4)} µm / Camera pixel</strong></span>
-            <span>Envelope sampling<strong>{format(selectedSurfaceReconstruction.result.envelopeSamplesPerFwhm, 2)} pixels / FWHM</strong></span>
-            <span>Camera ray samples<strong>{selectedSurfaceReconstruction.result.measurementSampleCount?.toLocaleString() ?? '—'} hits</strong></span>
-            <span>Camera signal columns<strong>{format(selectedSurfaceReconstruction.result.signalCoverageFraction * 100, 1)}%</strong></span>
-            <span>Interfering spectral modes<strong>{selectedAreaResult ? `${selectedAreaResult.interferingModeCount} / ${selectedAreaResult.spectralModeCount}` : '—'}</strong></span>
-            <span>Diagnostic recovered P–V<strong>{format(profilePeakToValley(selectedSurfaceReconstruction.result.recoveredHeightUm), 3)} µm</strong></span>
-            <span>Diagnostic RMS error<strong>{format(selectedSurfaceReconstruction.result.rmsHeightErrorUm, 4)} µm</strong></span>
-            <span>Ridge confidence<strong>{format(selectedSurfaceReconstruction.result.meanRidgeConfidence * 100, 1)}%</strong></span>
+            <span>{uiText("Target span sampled")}<strong>{format(selectedSurfaceReconstruction.sampledTargetSpanMm, 3)} mm · {format(selectedSurfaceReconstruction.targetCoverageFraction * 100, 1)}%</strong></span>
+            <span>{uiText("Configured Target span")}<strong>{format(design.target.spanMm, 3)} mm</strong></span>
+            <span>{uiText("Depth sampling")}<strong>{format(selectedSurfaceReconstruction.result.detectorHeightStepUm, 4)} {uiText("µm / Camera pixel")}</strong></span>
+            <span>{uiText("Envelope sampling")}<strong>{format(selectedSurfaceReconstruction.result.envelopeSamplesPerFwhm, 2)} {uiText("pixels / FWHM")}</strong></span>
+            <span>{uiText("Camera ray samples")}<strong>{selectedSurfaceReconstruction.result.measurementSampleCount?.toLocaleString() ?? '—'} {uiText("hits")}</strong></span>
+            <span>{uiText("Camera signal columns")}<strong>{format(selectedSurfaceReconstruction.result.signalCoverageFraction * 100, 1)}%</strong></span>
+            <span>{uiText("Interfering spectral modes")}<strong>{selectedAreaResult ? `${selectedAreaResult.interferingModeCount} / ${selectedAreaResult.spectralModeCount}` : '—'}</strong></span>
+            <span>{uiText("Diagnostic recovered P–V")}<strong>{format(profilePeakToValley(selectedSurfaceReconstruction.result.recoveredHeightUm), 3)} µm</strong></span>
+            <span>{uiText("Diagnostic RMS error")}<strong>{format(selectedSurfaceReconstruction.result.rmsHeightErrorUm, 4)} µm</strong></span>
+            <span>{uiText("Ridge confidence")}<strong>{format(selectedSurfaceReconstruction.result.meanRidgeConfidence * 100, 1)}%</strong></span>
           </div>
           {selectedSurfaceReconstruction.blockingReasons.map((reason) => <div className="coherent-signal-warning" key={reason}>{reason}</div>)}
-          <div className="coherent-signal-note">Increase the sample-arm field of view, overlap corresponding measurement/reference pupil samples on the Camera, and resolve one flat-referenced delay peak along Camera Y. Run again after those physical settings are corrected.</div>
+          <div className="coherent-signal-note">{uiText("Increase the sample-arm field of view, overlap corresponding measurement/reference pupil samples on the Camera, and resolve one flat-referenced delay peak along Camera Y. Run again after those physical settings are corrected.")}</div>
         </section> : null}
 
         {selectedUsableSurfaceReconstruction ? <section className="coherent-signal-result-card coherent-signal-result-card--wide coherent-signal-reconstruction-card">
-          <header><div><h2>Surface reconstruction · area-detector signal</h2><p>The detector W/pixel raster is the only shape-measurement input. The configured profile maps to Detector X; each column is differentially correlated with a flat-reference capture to measure the white-light delay shift along Detector Y.</p></div></header>
+          <header><div><h2>{uiText("Surface reconstruction · area-detector signal")}</h2><p>The detector W/pixel raster is the only shape-measurement input. The configured profile maps to Detector X; each column is differentially correlated with a flat-reference capture to measure the white-light delay shift along Detector Y.</p></div></header>
           <div className="coherent-signal-reconstruction-grid">
             <figure className="coherent-signal-figure">
               <CoherenceEnvelopeCanvas result={selectedUsableSurfaceReconstruction.result} />
-              <figcaption>Detector W/pixel → DC removal → flat-referenced correlation · cyan: detected y<sub>peak</sub>(x)</figcaption>
+              <figcaption>Detector W/pixel → DC removal → flat-referenced correlation · cyan: detected y<sub>{uiText("peak")}</sub>(x)</figcaption>
             </figure>
             <figure className="coherent-signal-figure">
               <HeightProfileCanvas result={selectedUsableSurfaceReconstruction.result} />
-              <figcaption className="coherent-signal-profile-legend"><span><i className="is-input" />Input Target</span><span><i className="is-recovered" />Reconstructed</span></figcaption>
+              <figcaption className="coherent-signal-profile-legend"><span><i className="is-input" />{uiText("Input Target")}</span><span><i className="is-recovered" />{uiText("Reconstructed")}</span></figcaption>
             </figure>
           </div>
           <div className="coherent-signal-metrics">
-            <span>Recovery<strong>Flat-referenced Camera Y shift → OPD → height</strong></span>
-            <span>Input P–V<strong>{format(profilePeakToValley(selectedUsableSurfaceReconstruction.result.targetHeightUm), 3)} µm</strong></span>
-            <span>Recovered P–V<strong>{format(profilePeakToValley(selectedUsableSurfaceReconstruction.result.recoveredHeightUm), 3)} µm</strong></span>
-            {selectedRecoveredStepUm !== null ? <span>Recovered step<strong>{format(selectedRecoveredStepUm, 3)} µm</strong></span> : null}
-            <span>Height RMS error<strong>{format(selectedUsableSurfaceReconstruction.result.rmsHeightErrorUm, 4)} µm</strong></span>
-            <span>Maximum error<strong>{format(selectedUsableSurfaceReconstruction.result.maxAbsHeightErrorUm, 4)} µm</strong></span>
-            <span>Target X sampling<strong>{selectedUsableSurfaceReconstruction.result.width.toLocaleString()} points · ΔX {format(selectedUsableSurfaceReconstruction.result.xSampleIntervalMm, 4)} mm</strong></span>
-            {selectedUsableSurfaceReconstruction.result.samplesPerTargetPeriod !== null ? <span>Sin sampling<strong>{format(selectedUsableSurfaceReconstruction.result.samplesPerTargetPeriod, 2)} samples / period</strong></span> : null}
-            <span>Depth sampling<strong>{format(selectedUsableSurfaceReconstruction.result.detectorHeightStepUm, 4)} µm / pixel</strong></span>
-            <span>Detected spectral modes<strong>{selectedUsableSurfaceReconstruction.result.spectralSampleCount.toLocaleString()}</strong></span>
-            <span>Camera ray samples<strong>{selectedUsableSurfaceReconstruction.result.measurementSampleCount?.toLocaleString() ?? '—'} hits</strong></span>
-            <span>Camera X coverage<strong>{format(selectedUsableSurfaceReconstruction.result.signalCoverageFraction * 100, 1)}%</strong></span>
-            <span>System calibration<strong>{selectedUsableSurfaceReconstruction.result.flatReferenceApplied ? 'Flat Camera interferogram applied' : 'Routed OPD + grating axis'}</strong></span>
-            <span>Ridge confidence<strong>{format(selectedUsableSurfaceReconstruction.result.meanRidgeConfidence * 100, 1)}%</strong></span>
+            <span>{uiText("Recovery")}<strong>{uiText("Flat-referenced Camera Y shift → OPD → height")}</strong></span>
+            <span>{uiText("Input P–V")}<strong>{format(profilePeakToValley(selectedUsableSurfaceReconstruction.result.targetHeightUm), 3)} µm</strong></span>
+            <span>{uiText("Recovered P–V")}<strong>{format(profilePeakToValley(selectedUsableSurfaceReconstruction.result.recoveredHeightUm), 3)} µm</strong></span>
+            {selectedRecoveredStepUm !== null ? <span>{uiText("Recovered step")}<strong>{format(selectedRecoveredStepUm, 3)} µm</strong></span> : null}
+            <span>{uiText("Height RMS error")}<strong>{format(selectedUsableSurfaceReconstruction.result.rmsHeightErrorUm, 4)} µm</strong></span>
+            <span>{uiText("Maximum error")}<strong>{format(selectedUsableSurfaceReconstruction.result.maxAbsHeightErrorUm, 4)} µm</strong></span>
+            <span>{uiText("Target X sampling")}<strong>{selectedUsableSurfaceReconstruction.result.width.toLocaleString()} {uiText("points · ΔX")} {format(selectedUsableSurfaceReconstruction.result.xSampleIntervalMm, 4)} mm</strong></span>
+            {selectedUsableSurfaceReconstruction.result.samplesPerTargetPeriod !== null ? <span>{uiText("Sin sampling")}<strong>{format(selectedUsableSurfaceReconstruction.result.samplesPerTargetPeriod, 2)} {uiText("samples / period")}</strong></span> : null}
+            <span>{uiText("Depth sampling")}<strong>{format(selectedUsableSurfaceReconstruction.result.detectorHeightStepUm, 4)} {uiText("µm / pixel")}</strong></span>
+            <span>{uiText("Detected spectral modes")}<strong>{selectedUsableSurfaceReconstruction.result.spectralSampleCount.toLocaleString()}</strong></span>
+            <span>{uiText("Camera ray samples")}<strong>{selectedUsableSurfaceReconstruction.result.measurementSampleCount?.toLocaleString() ?? '—'} {uiText("hits")}</strong></span>
+            <span>{uiText("Camera X coverage")}<strong>{format(selectedUsableSurfaceReconstruction.result.signalCoverageFraction * 100, 1)}%</strong></span>
+            <span>{uiText("System calibration")}<strong>{selectedUsableSurfaceReconstruction.result.flatReferenceApplied ? 'Flat Camera interferogram applied' : 'Routed OPD + grating axis'}</strong></span>
+            <span>{uiText("Ridge confidence")}<strong>{format(selectedUsableSurfaceReconstruction.result.meanRidgeConfidence * 100, 1)}%</strong></span>
             <span>Envelope width<strong>{format(selectedUsableSurfaceReconstruction.result.coherenceEnvelopeFwhmUm, 4)} µm FWHM</strong></span>
-            <span>Envelope sampling<strong>{format(selectedUsableSurfaceReconstruction.result.envelopeSamplesPerFwhm, 2)} pixels / FWHM</strong></span>
-            <span>Route OPD metadata<strong>{format(selectedUsableSurfaceReconstruction.baseOpdMm * 1000, 3)} µm</strong></span>
-            <span>Depth zero<strong>{selectedUsableSurfaceReconstruction.result.flatReferenceApplied ? 'Flat Target Camera ridge = 0 µm' : 'Routed zero-OPD plane'}</strong></span>
-            <span>Calibration range<strong>{format(selectedUsableSurfaceReconstruction.calibrationMinUm, 1)} … {format(selectedUsableSurfaceReconstruction.calibrationMaxUm, 1)} µm</strong></span>
-            <span>Spectrum propagated<strong>{format(selectedUsableSurfaceReconstruction.result.propagatingFraction * 100, 2)}%</strong></span>
+            <span>{uiText("Envelope sampling")}<strong>{format(selectedUsableSurfaceReconstruction.result.envelopeSamplesPerFwhm, 2)} {uiText("pixels / FWHM")}</strong></span>
+            <span>{uiText("Route OPD metadata")}<strong>{format(selectedUsableSurfaceReconstruction.baseOpdMm * 1000, 3)} µm</strong></span>
+            <span>{uiText("Depth zero")}<strong>{selectedUsableSurfaceReconstruction.result.flatReferenceApplied ? 'Flat Target Camera ridge = 0 µm' : 'Routed zero-OPD plane'}</strong></span>
+            <span>{uiText("Calibration range")}<strong>{format(selectedUsableSurfaceReconstruction.calibrationMinUm, 1)} … {format(selectedUsableSurfaceReconstruction.calibrationMaxUm, 1)} µm</strong></span>
+            <span>{uiText("Spectrum propagated")}<strong>{format(selectedUsableSurfaceReconstruction.result.propagatingFraction * 100, 2)}%</strong></span>
           </div>
           {selectedUsableSurfaceReconstruction.result.warningMessages
             .filter((warning) => !warning.startsWith('Assembly dimensions') && !warning.includes('mechanical-envelope'))
             .map((warning) => <div className="coherent-signal-warning" key={warning}>{warning}</div>)}
-          <div className="coherent-signal-note">The orange profile is derived from the measured and flat-reference Camera interferograms. The configured Target supplies only the gray comparison curve and error figures; it is not used by the reconstruction.</div>
+          <div className="coherent-signal-note">{uiText("The orange profile is derived from the measured and flat-reference Camera interferograms. The configured Target supplies only the gray comparison curve and error figures; it is not used by the reconstruction.")}</div>
         </section> : null}
 
         {selectedDualCombReconstruction ? <section className="coherent-signal-result-card coherent-signal-result-card--wide coherent-signal-reconstruction-card">
-          <header><div><h2>Dual-comb surface reconstruction · Camera RF phase</h2><p>The current and flat-reference Camera pixel I/Q fields are differentially demodulated with the same LO. The optical-frequency phase slope gives OPD; reflected-path OPD is converted to relative surface height.</p></div></header>
+          <header><div><h2>{uiText("Dual-comb surface reconstruction · Camera RF phase")}</h2><p>{uiText("The current and flat-reference Camera pixel I/Q fields are differentially demodulated with the same LO. The optical-frequency phase slope gives OPD; reflected-path OPD is converted to relative surface height.")}</p></div></header>
           <figure className="coherent-signal-figure coherent-signal-dual-comb-profile">
             <HeightProfileCanvas result={selectedDualCombReconstruction.result} />
-            <figcaption className="coherent-signal-profile-legend"><span><i className="is-input" />Input Target (comparison only)</span><span><i className="is-recovered" />Camera RF reconstruction</span></figcaption>
+            <figcaption className="coherent-signal-profile-legend"><span><i className="is-input" />{uiText("Input Target (comparison only)")}</span><span><i className="is-recovered" />{uiText("Camera RF reconstruction")}</span></figcaption>
           </figure>
           <div className="coherent-signal-metrics">
-            <span>Recovery<strong>{selectedDualCombReconstruction.result.reconstructionMethod === 'camera-slope' ? 'Camera X/Y shift + RF phase → calibrated height' : 'Camera RF I/Q → phase slope → OPD → height'}</strong></span>
-            <span>Input P–V<strong>{format(profilePeakToValley(selectedDualCombReconstruction.result.targetHeightUm), 3)} µm</strong></span>
-            <span>Recovered P–V<strong>{format(profilePeakToValley(selectedDualCombReconstruction.result.recoveredHeightUm), 3)} µm</strong></span>
-            <span>Height RMS error<strong>{format(selectedDualCombReconstruction.result.rmsHeightErrorUm, 4)} µm</strong></span>
-            <span>Maximum error<strong>{format(selectedDualCombReconstruction.result.maxAbsHeightErrorUm, 4)} µm</strong></span>
-            <span>Profile mapping<strong>Target profile → Camera {selectedDualCombReconstruction.result.profileAxis.toUpperCase()}</strong></span>
-            <span>Camera sampling<strong>{selectedDualCombReconstruction.result.width.toLocaleString()} points</strong></span>
-            <span>Camera bins recovered<strong>{format(selectedDualCombReconstruction.result.coverageFraction * 100, 1)}%</strong></span>
-            <span>Target span sampled<strong>{format(selectedDualCombReconstruction.result.targetRangeMm, 3)} mm · {format(selectedDualCombReconstruction.result.targetCoverageFraction * 100, 1)}%</strong></span>
-            <span>Matched comb lines<strong>{format(selectedDualCombReconstruction.result.meanLineCount, 1)} / profile bin</strong></span>
-            <span>Phase-fit RMS<strong>{format(selectedDualCombReconstruction.result.meanPhaseFitRmsRad, 5)} rad</strong></span>
-            <span>System-phase calibration<strong>{selectedDualCombReconstruction.result.flatReferenceApplied ? 'Flat Camera RF reference applied' : 'Not applied'}</strong></span>
-            <span>Surface calibration<strong>{selectedDualCombReconstruction.result.slopeCalibrationApplied ? `${selectedDualCombReconstruction.result.slopeCalibrationReferenceCount ?? 1} tilt × ${selectedDualCombReconstruction.result.heightCalibrationReferenceCount ?? 0} height references · mean shift ${format(selectedDualCombReconstruction.result.meanCameraShiftPx, 3)} px` : 'Not required / not detected'}</strong></span>
-            <span>Maximum RF beat<strong>{format(selectedDualCombReconstruction.result.maximumBeatFrequencyHz / 1e6, 6)} MHz</strong></span>
-            <span>Required Camera rate<strong>≥ {format(selectedDualCombReconstruction.result.requiredFrameRateHz / 1e6, 3)} Mfps or pixel I/Q</strong></span>
-            <span>Depth zero<strong>X {format(selectedDualCombReconstruction.result.referenceXmm, 4)} mm · column {selectedDualCombReconstruction.result.referenceColumn + 1}</strong></span>
-            <span>Measurement route<strong>{selectedDualCombReconstruction.measurementRouteLabel}</strong></span>
-            <span>Reference route<strong>{selectedDualCombReconstruction.referenceRouteLabel}</strong></span>
-            <span>LO route<strong>{selectedDualCombReconstruction.localOscillatorRouteLabel}</strong></span>
+            <span>{uiText("Recovery")}<strong>{selectedDualCombReconstruction.result.reconstructionMethod === 'camera-slope' ? 'Camera X/Y shift + RF phase → calibrated height' : 'Camera RF I/Q → phase slope → OPD → height'}</strong></span>
+            <span>{uiText("Input P–V")}<strong>{format(profilePeakToValley(selectedDualCombReconstruction.result.targetHeightUm), 3)} µm</strong></span>
+            <span>{uiText("Recovered P–V")}<strong>{format(profilePeakToValley(selectedDualCombReconstruction.result.recoveredHeightUm), 3)} µm</strong></span>
+            <span>{uiText("Height RMS error")}<strong>{format(selectedDualCombReconstruction.result.rmsHeightErrorUm, 4)} µm</strong></span>
+            <span>{uiText("Maximum error")}<strong>{format(selectedDualCombReconstruction.result.maxAbsHeightErrorUm, 4)} µm</strong></span>
+            <span>{uiText("Profile mapping")}<strong>{uiText("Target profile → Camera")} {selectedDualCombReconstruction.result.profileAxis.toUpperCase()}</strong></span>
+            <span>{uiText("Camera sampling")}<strong>{selectedDualCombReconstruction.result.width.toLocaleString()} {uiText("points")}</strong></span>
+            <span>{uiText("Camera bins recovered")}<strong>{format(selectedDualCombReconstruction.result.coverageFraction * 100, 1)}%</strong></span>
+            <span>{uiText("Target span sampled")}<strong>{format(selectedDualCombReconstruction.result.targetRangeMm, 3)} mm · {format(selectedDualCombReconstruction.result.targetCoverageFraction * 100, 1)}%</strong></span>
+            <span>{uiText("Matched comb lines")}<strong>{format(selectedDualCombReconstruction.result.meanLineCount, 1)} {uiText("/ profile bin")}</strong></span>
+            <span>{uiText("Phase-fit RMS")}<strong>{format(selectedDualCombReconstruction.result.meanPhaseFitRmsRad, 5)} rad</strong></span>
+            <span>{uiText("System-phase calibration")}<strong>{selectedDualCombReconstruction.result.flatReferenceApplied ? 'Flat Camera RF reference applied' : 'Not applied'}</strong></span>
+            <span>{uiText("Surface calibration")}<strong>{selectedDualCombReconstruction.result.slopeCalibrationApplied ? `${selectedDualCombReconstruction.result.slopeCalibrationReferenceCount ?? 1} tilt × ${selectedDualCombReconstruction.result.heightCalibrationReferenceCount ?? 0} height references · mean shift ${format(selectedDualCombReconstruction.result.meanCameraShiftPx, 3)} px` : 'Not required / not detected'}</strong></span>
+            <span>{uiText("Maximum RF beat")}<strong>{format(selectedDualCombReconstruction.result.maximumBeatFrequencyHz / 1e6, 6)} MHz</strong></span>
+            <span>{uiText("Required Camera rate")}<strong>≥ {format(selectedDualCombReconstruction.result.requiredFrameRateHz / 1e6, 3)} {uiText("Mfps or pixel I/Q")}</strong></span>
+            <span>{uiText("Depth zero")}<strong>X {format(selectedDualCombReconstruction.result.referenceXmm, 4)} {uiText("mm · column")} {selectedDualCombReconstruction.result.referenceColumn + 1}</strong></span>
+            <span>{uiText("Measurement route")}<strong>{selectedDualCombReconstruction.measurementRouteLabel}</strong></span>
+            <span>{uiText("Reference route")}<strong>{selectedDualCombReconstruction.referenceRouteLabel}</strong></span>
+            <span>{uiText("LO route")}<strong>{selectedDualCombReconstruction.localOscillatorRouteLabel}</strong></span>
           </div>
           {selectedDualCombReconstruction.result.warningMessages.map((warning) => <div className="coherent-signal-warning" key={warning}>{warning}</div>)}
-          <div className="coherent-signal-note">The orange profile is recovered only from the measured and flat-reference Camera RF fields. The configured Target supplies only the gray comparison curve and error figures. A conventional single time-integrated Camera image cannot retain dual-comb RF phase; use a high-speed frame sequence or per-pixel lock-in I/Q acquisition.</div>
+          <div className="coherent-signal-note">{uiText("The orange profile is recovered only from the measured and flat-reference Camera RF fields. The configured Target supplies only the gray comparison curve and error figures. A conventional single time-integrated Camera image cannot retain dual-comb RF phase; use a high-speed frame sequence or per-pixel lock-in I/Q acquisition.")}</div>
         </section> : null}
       </> : <section className="coherent-signal-result-card coherent-signal-result-card--wide">
-        <header><div><h2>{selectedEntry?.label ?? 'Time Detector'} · Time signal</h2><p>Fields with the same optical frequency and coherence group interfere; comb-pair differences appear as RF beats.</p></div></header>
+        <header><div><h2>{selectedEntry?.label ?? 'Time Detector'} {uiText("· Time signal")}</h2><p>{uiText("Fields with the same optical frequency and coherence group interfere; comb-pair differences appear as RF beats.")}</p></div></header>
         {selectedRawResult?.kind === 'time' && selectedRawResult.timeSignalW?.length ? <>
           <figure className="coherent-signal-figure">
             <TimeSignalCanvas result={selectedRawResult} />
-            <figcaption>{selectedRawResult.timeSignalW.length.toLocaleString()} samples · {format((selectedRawResult.timeSeconds.at(-1) ?? 0) * 1e6, 3)} µs</figcaption>
+            <figcaption>{selectedRawResult.timeSignalW.length.toLocaleString()} {uiText("samples ·")} {format((selectedRawResult.timeSeconds.at(-1) ?? 0) * 1e6, 3)} µs</figcaption>
           </figure>
           <div className="coherent-signal-metrics">
-            <span>Integrated<strong>{selectedRawResult.integratedPowerW.toExponential(4)} W</strong></span>
-            <span>Maximum<strong>{selectedRawResult.maximumWPerPixel.toExponential(4)} W</strong></span>
-            <span>Detector hits<strong>{selectedRawResult.hitCount.toLocaleString()}</strong></span>
-            <span>RF beats<strong>{selectedRawResult.rfBeats.length.toLocaleString()}</strong></span>
-            <span>Strongest beat<strong>{selectedRawResult.rfBeats.length ? `${(selectedRawResult.rfBeats.reduce((best, item) => item.powerW > best.powerW ? item : best).frequencyHz / 1e6).toFixed(6)} MHz` : '—'}</strong></span>
-            <span>Energy accounted<strong>{format(accountedEnergy, 2)}%</strong></span>
+            <span>{uiText("Integrated")}<strong>{selectedRawResult.integratedPowerW.toExponential(4)} W</strong></span>
+            <span>{uiText("Maximum")}<strong>{selectedRawResult.maximumWPerPixel.toExponential(4)} W</strong></span>
+            <span>{uiText("Detector hits")}<strong>{selectedRawResult.hitCount.toLocaleString()}</strong></span>
+            <span>{uiText("RF beats")}<strong>{selectedRawResult.rfBeats.length.toLocaleString()}</strong></span>
+            <span>{uiText("Strongest beat")}<strong>{selectedRawResult.rfBeats.length ? `${(selectedRawResult.rfBeats.reduce((best, item) => item.powerW > best.powerW ? item : best).frequencyHz / 1e6).toFixed(6)} MHz` : '—'}</strong></span>
+            <span>{uiText("Energy accounted")}<strong>{format(accountedEnergy, 2)}%</strong></span>
           </div>
         </> : <div className="coherent-signal-empty">{hasPhysicalSignalPath ? 'No time-domain signal reached this detector.' : 'Connect this detector to the optical assembly.'}</div>}
-        {isDualCombDesign ? <div className="coherent-signal-note">A 1 × 1 Time Detector recovers one mean OPD only; it has no spatial pixels from which to reconstruct a surface. For a height profile, use an Area Detector (phase Camera) on the same Route Set and acquire per-pixel RF I/Q or a frame rate above twice the maximum beat frequency.</div> : null}
+        {isDualCombDesign ? <div className="coherent-signal-note">{uiText("A 1 × 1 Time Detector recovers one mean OPD only; it has no spatial pixels from which to reconstruct a surface. For a height profile, use an Area Detector (phase Camera) on the same Route Set and acquire per-pixel RF I/Q or a frame rate above twice the maximum beat frequency.")}</div> : null}
       </section>}
 
       {routeMetrics.length > 0 ? <section className="coherent-signal-result-card coherent-signal-result-card--wide">
-        <header><div><h2>Optical route results</h2><p>One physical trace supplies Render, Detector signal and optimization metrics.</p></div></header>
+        <header><div><h2>{uiText("Optical route results")}</h2><p>{uiText("One physical trace supplies Render, Detector signal and optimization metrics.")}</p></div></header>
         <div className="coherent-signal-metrics">
           {routeMetrics.map((route) => <span key={route.routeId} className={route.valid ? '' : 'coherent-signal-route-invalid'}>
             {route.routeLabel}<strong>{route.valid
@@ -1691,7 +1692,7 @@ export function CoherentSignalPage() {
       </section> : null}
 
       {(branchResult?.warnings ?? []).length ? <section className="coherent-signal-result-card coherent-signal-result-card--wide">
-        <header><div><h2>Trace messages</h2></div></header>
+        <header><div><h2>{uiText("Trace messages")}</h2></div></header>
         {branchResult!.warnings.map((warning) => <div className="coherent-signal-warning" key={warning}>{warning}</div>)}
       </section> : null}
     </main>

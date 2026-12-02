@@ -1,3 +1,4 @@
+import { uiText, analysisChoice } from '../shared/ui-language';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Plotly from 'plotly.js-dist-min';
 import {
@@ -346,14 +347,14 @@ export function WavefrontAnalysisPage() {
   return (
     <div className="analysis-window-page" data-analysis-kind="opd">
       <div className="analysis-window-commandbar">
-        <label className="analysis-window-field"><span>Object</span><select value={objectIndex} onChange={(event) => setObjectIndex(event.target.value)}>{objects.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
-        <label className="analysis-window-field"><span>Plot type</span><select value={plotType} onChange={(event) => setPlotType(event.target.value as any)}><option value="surface">3D Surface</option><option value="heatmap">Heatmap</option><option value="multifield">Multi-field Comparison</option></select></label>
-        <details className="analysis-window-options"><summary>Options</summary><div className="analysis-window-options__panel">
+        <label className="analysis-window-field"><span>{uiText("Object")}</span><select value={objectIndex} onChange={(event) => setObjectIndex(event.target.value)}>{objects.map((option) => <option key={option.value} value={option.value}>{analysisChoice(option.label)}</option>)}</select></label>
+        <label className="analysis-window-field"><span>{uiText("Plot type")}</span><select value={plotType} onChange={(event) => setPlotType(event.target.value as any)}><option value="surface">{uiText("3D Surface")}</option><option value="heatmap">{uiText("Heatmap")}</option><option value="multifield">{uiText("Multi-field Comparison")}</option></select></label>
+        <details className="analysis-window-options"><summary>{uiText("Options")}</summary><div className="analysis-window-options__panel">
           <AnalysisGridSamplingField value={gridSize} options={ANALYSIS_PUPIL_SAMPLING_OPTIONS} onValueChange={(value) => setGridSize(Number(value))} />
-          <label className="analysis-window-toggle"><input type="checkbox" checked={zernikeFit} onChange={(event) => setZernikeFit(event.target.checked)} />Zernike (calc)</label>
-          <label className="analysis-window-toggle"><input type="checkbox" checked={removePtd} onChange={(event) => setRemovePtd(event.target.checked)} />Remove P/T/D</label>
+          <label className="analysis-window-toggle"><input type="checkbox" checked={zernikeFit} onChange={(event) => setZernikeFit(event.target.checked)} />{uiText("Zernike (calc)")}</label>
+          <label className="analysis-window-toggle"><input type="checkbox" checked={removePtd} onChange={(event) => setRemovePtd(event.target.checked)} />{uiText("Remove P/T/D")}</label>
         </div></details>
-        <button className="analysis-window-primary-action" type="button" title="Show wavefront diagram" onClick={() => void run()} disabled={busy}>{busy ? 'Calculating…' : 'Show'}</button>
+        <button className="analysis-window-primary-action" type="button" title={uiText("Show wavefront diagram")} onClick={() => void run()} disabled={busy}>{busy ? uiText("Calculating…") : uiText("Show")}</button>
       </div>
       {(busy || !!progressText) ? <ProgressBar value={progress} text={progressText || 'Working...'} /> : null}
       {error ? <div className="analysis-window-error">{error}</div> : null}

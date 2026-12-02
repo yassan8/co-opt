@@ -1,3 +1,4 @@
+import { uiText } from '../shared/ui-language';
 type AnalysisRayCountFieldProps = {
   value: string | number;
   onValueChange: (value: string) => void;
@@ -19,7 +20,7 @@ export function AnalysisRayCountField({
 }: AnalysisRayCountFieldProps) {
   return (
     <label className="analysis-window-field" htmlFor={id}>
-      <span>Rays</span>
+      <span>{uiText("Rays")}</span>
       <input
         id={id}
         type="number"

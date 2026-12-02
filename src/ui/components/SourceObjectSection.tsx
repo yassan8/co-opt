@@ -1,3 +1,4 @@
+import { uiText } from '../../shared/ui-language';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   DEFAULT_FIELD_SET_ID,
@@ -135,19 +136,19 @@ function AnalysisSetToolbar({ kind }: { kind: AnalysisSetKind }) {
   }, [activeSetId, config, defaultSetId, kind, refresh, sets, storageKey, tableName]);
 
   return (
-    <div className="analysis-set-toolbar" aria-label={noun}>
+    <div className="analysis-set-toolbar" aria-label={uiText(noun)}>
       <label>
-        <span>{noun}</span>
+        <span>{uiText(noun)}</span>
         <select value={activeSetId} onChange={(event) => void applySet(event.target.value)}>
           {sets.map((entry) => <option key={entry.id} value={entry.id}>{entry.label}</option>)}
         </select>
       </label>
-      <button type="button" onClick={() => void addSet()}>Duplicate</button>
+      <button type="button" onClick={() => void addSet()}>{uiText("Duplicate")}</button>
       <details className="window-action-menu analysis-set-toolbar__menu">
-        <summary aria-label={`More ${noun.toLowerCase()} actions`}>More</summary>
+        <summary aria-label={`More ${noun.toLowerCase()} actions`}>{uiText("More")}</summary>
         <div className="window-action-menu__panel" role="group">
-          <button type="button" onClick={renameSet}>Rename</button>
-          <button type="button" className="is-danger" disabled={activeSetId === defaultSetId} onClick={() => void deleteSet()}>Delete</button>
+          <button type="button" onClick={renameSet}>{uiText("Rename")}</button>
+          <button type="button" className="is-danger" disabled={activeSetId === defaultSetId} onClick={() => void deleteSet()}>{uiText("Delete")}</button>
         </div>
       </details>
     </div>
@@ -156,11 +157,11 @@ function AnalysisSetToolbar({ kind }: { kind: AnalysisSetKind }) {
 
 export function SourceSection() {
   return (
-    <section className="source-section source-field-section ide-section-card" aria-label="Source">
+    <section className="source-section source-field-section ide-section-card" aria-label={uiText("Source")}>
       <AnalysisSetToolbar kind="source" />
-      <div className="source-object-toolbar ide-toolbar window-commandbar" role="toolbar" aria-label="Source controls">
-        <button id="add-source-btn" className="window-primary-action" type="button">Add source</button>
-        <button id="delete-source-btn" className="window-quiet-action" type="button">Delete selected</button>
+      <div className="source-object-toolbar ide-toolbar window-commandbar" role="toolbar" aria-label={uiText("Source controls")}>
+        <button id="add-source-btn" className="window-primary-action" type="button">{uiText("Add source")}</button>
+        <button id="delete-source-btn" className="window-quiet-action" type="button">{uiText("Delete selected")}</button>
       </div>
       <div id="table-source" className="ide-table-container"></div>
     </section>
@@ -169,20 +170,20 @@ export function SourceSection() {
 
 export function FieldSection() {
   return (
-    <section className="field-section object-section source-field-section ide-section-card" aria-label="Field">
+    <section className="field-section object-section source-field-section ide-section-card" aria-label={uiText("Field")}>
       <AnalysisSetToolbar kind="field" />
-      <div className="source-object-toolbar ide-toolbar window-commandbar" role="toolbar" aria-label="Field controls">
-        <button id="add-object-btn" className="window-primary-action" type="button">Add field</button>
-        <div className="window-segmented-control" role="group" aria-label="Field coordinate type">
-          <button id="object-angle-btn" type="button">Angle</button>
+      <div className="source-object-toolbar ide-toolbar window-commandbar" role="toolbar" aria-label={uiText("Field controls")}>
+        <button id="add-object-btn" className="window-primary-action" type="button">{uiText("Add field")}</button>
+        <div className="window-segmented-control" role="group" aria-label={uiText("Field coordinate type")}>
+          <button id="object-angle-btn" type="button">{uiText("Angle")}</button>
           {/* <button id="object-height-circle-btn">Height Circle</button> */}
-          <button id="object-height-rect-btn" type="button">Object height</button>
-          <button id="object-image-height-btn" type="button">Image height</button>
+          <button id="object-height-rect-btn" type="button">{uiText("Object height")}</button>
+          <button id="object-image-height-btn" type="button">{uiText("Image height")}</button>
         </div>
         <details className="window-action-menu">
-          <summary aria-label="More field actions">More</summary>
-          <div className="window-action-menu__panel" role="group" aria-label="Field actions" onClick={(event) => { const menu = event.currentTarget.closest('details'); if (menu) menu.open = false; }}>
-            <button id="delete-object-btn" className="is-danger" type="button">Delete selected</button>
+          <summary aria-label={uiText("More field actions")}>{uiText("More")}</summary>
+          <div className="window-action-menu__panel" role="group" aria-label={uiText("Field actions")} onClick={(event) => { const menu = event.currentTarget.closest('details'); if (menu) menu.open = false; }}>
+            <button id="delete-object-btn" className="is-danger" type="button">{uiText("Delete selected")}</button>
           </div>
         </details>
       </div>
@@ -193,7 +194,7 @@ export function FieldSection() {
 
 export default function SourceObjectSection() {
   return (
-    <section className="source-object-container" aria-label="Source and Field">
+    <section className="source-object-container" aria-label={uiText("Source and Field")}>
       <SourceSection />
       <FieldSection />
     </section>

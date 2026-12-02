@@ -1,3 +1,4 @@
+import { uiText } from '../shared/ui-language';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Plotly from 'plotly.js-dist-min';
 import { generateSurfaceOptions } from '../../evaluation/spot-diagram.ts';
@@ -895,72 +896,72 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
         <div className="analysis-window-commandbar">
           {type === 'spot-diagram' ? (
             <>
-              <label className="analysis-window-field"><span>Surf</span>
-                <select value={surfaceId} onChange={(event) => setSurfaceId(event.target.value)} aria-label="Surf">
-                  {!surfaceOptions.length ? <option value="">Select Surf</option> : null}
+              <label className="analysis-window-field"><span>{uiText("Surf")}</span>
+                <select value={surfaceId} onChange={(event) => setSurfaceId(event.target.value)} aria-label={uiText("Surf")}>
+                  {!surfaceOptions.length ? <option value="">{uiText("Select Surf")}</option> : null}
                   {surfaceOptions.map((option) => <option key={`${option.surfaceId}-${option.rowIndex ?? ''}`} value={option.surfaceId}>{option.label}</option>)}
                 </select>
               </label>
-              <details className="analysis-window-options"><summary>Options</summary><div className="analysis-window-options__panel">
+              <details className="analysis-window-options"><summary>{uiText("Options")}</summary><div className="analysis-window-options__panel">
                 <AnalysisRayCountField value={spotRayCount} max={20001} onValueChange={(value) => setSpotRayCount(Number(value))} />
-                <label className="analysis-window-field"><span>Rings</span><select value={spotRingCount} onChange={(event) => setSpotRingCount(Number(event.target.value))}>{RING_OPTIONS.map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
-                <label className="analysis-window-field"><span>Pupil pattern</span><select value={spotPattern} onChange={(event) => setSpotPattern(event.target.value as 'annular' | 'grid')}><option value="annular">Annular</option><option value="grid">Rectangle</option></select></label>
+                <label className="analysis-window-field"><span>{uiText("Rings")}</span><select value={spotRingCount} onChange={(event) => setSpotRingCount(Number(event.target.value))}>{RING_OPTIONS.map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
+                <label className="analysis-window-field"><span>{uiText("Pupil pattern")}</span><select value={spotPattern} onChange={(event) => setSpotPattern(event.target.value as 'annular' | 'grid')}><option value="annular">{uiText("Annular")}</option><option value="grid">{uiText("Rectangle")}</option></select></label>
               </div></details>
             </>
           ) : null}
 
           {type === 'spherical-aberration' ? (
             <>
-              <details className="analysis-window-options"><summary>Options</summary><div className="analysis-window-options__panel">
+              <details className="analysis-window-options"><summary>{uiText("Options")}</summary><div className="analysis-window-options__panel">
                 <AnalysisRayCountField value={sphericalRayCount} max={1001} onValueChange={(value) => setSphericalRayCount(Number(value))} />
-                <label className="analysis-window-field"><span>Reference focus</span><select value={referenceFocusMode} onChange={(event) => setReferenceFocusMode(event.target.value as any)}><option value="primary-paraxial">Primary paraxial</option><option value="current-paraxial">Current paraxial</option><option value="chief-ray">Chief ray</option></select></label>
-                <span className="analysis-window-status">(Always normalized by stop diameter)</span>
+                <label className="analysis-window-field"><span>{uiText("Reference focus")}</span><select value={referenceFocusMode} onChange={(event) => setReferenceFocusMode(event.target.value as any)}><option value="primary-paraxial">{uiText("Primary paraxial")}</option><option value="current-paraxial">{uiText("Current paraxial")}</option><option value="chief-ray">{uiText("Chief ray")}</option></select></label>
+                <span className="analysis-window-status">{uiText("(Always normalized by stop diameter)")}</span>
               </div></details>
             </>
           ) : null}
 
           {type === 'magnification-chromatic-aberration' ? (
             <>
-              <label className="analysis-window-field"><span>Lateral displacement (+/- mm)</span><input type="number" min={0} step={0.01} value={lateralRange} onChange={(event) => setLateralRange(Number(event.target.value))} /></label>
-              <details className="analysis-window-options"><summary>Options</summary><div className="analysis-window-options__panel">
+              <label className="analysis-window-field"><span>{uiText("Lateral displacement (+/- mm)")}</span><input type="number" min={0} step={0.01} value={lateralRange} onChange={(event) => setLateralRange(Number(event.target.value))} /></label>
+              <details className="analysis-window-options"><summary>{uiText("Options")}</summary><div className="analysis-window-options__panel">
                 <AnalysisRayCountField value={lateralRayCount} max={5001} onValueChange={(value) => setLateralRayCount(Number(value))} />
-                <label className="analysis-window-field"><span>Field samples</span><input type="number" min={2} max={201} step={1} value={lateralPointCount} onChange={(event) => setLateralPointCount(Number(event.target.value))} /></label>
-                <label className="analysis-window-field"><span>Rings</span><input type="number" min={1} max={99} step={1} value={lateralRingCount} onChange={(event) => setLateralRingCount(Number(event.target.value))} /></label>
-                <label className="analysis-window-field"><span>Chief ray</span><select value={lateralChiefRay} onChange={(event) => setLateralChiefRay(event.target.value as any)}><option value="stop-center">Stop center</option><option value="beam-centroid">Beam centroid</option></select></label>
-                <label className="analysis-window-field"><span>Smooth N</span><input type="number" min={0} max={50} step={1} value={lateralSmoothN} onChange={(event) => setLateralSmoothN(Number(event.target.value))} /></label>
+                <label className="analysis-window-field"><span>{uiText("Field samples")}</span><input type="number" min={2} max={201} step={1} value={lateralPointCount} onChange={(event) => setLateralPointCount(Number(event.target.value))} /></label>
+                <label className="analysis-window-field"><span>{uiText("Rings")}</span><input type="number" min={1} max={99} step={1} value={lateralRingCount} onChange={(event) => setLateralRingCount(Number(event.target.value))} /></label>
+                <label className="analysis-window-field"><span>{uiText("Chief ray")}</span><select value={lateralChiefRay} onChange={(event) => setLateralChiefRay(event.target.value as any)}><option value="stop-center">{uiText("Stop center")}</option><option value="beam-centroid">{uiText("Beam centroid")}</option></select></label>
+                <label className="analysis-window-field"><span>{uiText("Smooth N")}</span><input type="number" min={0} max={50} step={1} value={lateralSmoothN} onChange={(event) => setLateralSmoothN(Number(event.target.value))} /></label>
               </div></details>
             </>
           ) : null}
 
           {type === 'transverse-aberration' ? (
             <>
-              <details className="analysis-window-options"><summary>Options</summary><div className="analysis-window-options__panel">
+              <details className="analysis-window-options"><summary>{uiText("Options")}</summary><div className="analysis-window-options__panel">
                 <AnalysisRayCountField value={transverseRayCount} min={9} max={10001} onValueChange={(value) => setTransverseRayCount(Number(value))} />
-                <span className="analysis-window-status">(Always normalized by stop diameter)</span>
+                <span className="analysis-window-status">{uiText("(Always normalized by stop diameter)")}</span>
               </div></details>
             </>
           ) : null}
 
           {type === 'opd-fan' ? (
             <>
-              <details className="analysis-window-options"><summary>Options</summary><div className="analysis-window-options__panel">
+              <details className="analysis-window-options"><summary>{uiText("Options")}</summary><div className="analysis-window-options__panel">
                 <AnalysisGridSamplingField value={opdFanGridSize} options={[33, 65, 129]} onValueChange={(value) => setOpdFanGridSize(Number(value))} />
-                <label className="analysis-window-field"><span>Aberration scale (± waves)</span><input type="number" min={0.001} step={0.01} value={opdFanScale} onChange={(event) => setOpdFanScale(Number(event.target.value))} /></label>
-                <span className="analysis-window-status">Entrance pupil / image-point reference sphere / raw OPD</span>
+                <label className="analysis-window-field"><span>{uiText("Aberration scale (± waves)")}</span><input type="number" min={0.001} step={0.01} value={opdFanScale} onChange={(event) => setOpdFanScale(Number(event.target.value))} /></label>
+                <span className="analysis-window-status">{uiText("Entrance pupil / image-point reference sphere / raw OPD")}</span>
               </div></details>
             </>
           ) : null}
 
           {type === 'through-focus-spot' ? (
             <>
-              <label className="analysis-window-field"><span>Wavelength</span><select value={throughFocusWavelength} onChange={(event) => setThroughFocusWavelength(event.target.value as 'all' | 'primary')}><option value="all">All</option><option value="primary">Primary</option></select></label>
-              <label className="analysis-window-field"><span>Defocus ±mm</span><input type="number" min={0} step={0.001} value={throughFocusDefocus} onChange={(event) => setThroughFocusDefocus(Number(event.target.value))} /></label>
-              <details className="analysis-window-options"><summary>Options</summary><div className="analysis-window-options__panel">
+              <label className="analysis-window-field"><span>{uiText("Wavelength")}</span><select value={throughFocusWavelength} onChange={(event) => setThroughFocusWavelength(event.target.value as 'all' | 'primary')}><option value="all">{uiText("All")}</option><option value="primary">{uiText("Primary")}</option></select></label>
+              <label className="analysis-window-field"><span>{uiText("Defocus ±mm")}</span><input type="number" min={0} step={0.001} value={throughFocusDefocus} onChange={(event) => setThroughFocusDefocus(Number(event.target.value))} /></label>
+              <details className="analysis-window-options"><summary>{uiText("Options")}</summary><div className="analysis-window-options__panel">
                 <AnalysisRayCountField value={throughFocusRayCount} max={20001} onValueChange={(value) => setThroughFocusRayCount(Number(value))} />
-                <label className="analysis-window-field"><span>Rings</span><select value={throughFocusRingCount} onChange={(event) => setThroughFocusRingCount(Number(event.target.value))}>{RING_OPTIONS.map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
-                <label className="analysis-window-field"><span>Pupil pattern</span><select value={throughFocusPattern} onChange={(event) => setThroughFocusPattern(event.target.value as 'annular' | 'grid')}><option value="annular">Annular</option><option value="grid">Rectangle</option></select></label>
-                <label className="analysis-window-field"><span>Steps</span><input type="number" min={3} max={61} step={1} value={throughFocusSteps} onChange={(event) => setThroughFocusSteps(Number(event.target.value))} /></label>
-                <label className="analysis-window-field"><span>Scale (µm)</span><input type="number" min={1} step={1} value={throughFocusScale} onChange={(event) => setThroughFocusScale(Number(event.target.value))} /></label>
+                <label className="analysis-window-field"><span>{uiText("Rings")}</span><select value={throughFocusRingCount} onChange={(event) => setThroughFocusRingCount(Number(event.target.value))}>{RING_OPTIONS.map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
+                <label className="analysis-window-field"><span>{uiText("Pupil pattern")}</span><select value={throughFocusPattern} onChange={(event) => setThroughFocusPattern(event.target.value as 'annular' | 'grid')}><option value="annular">{uiText("Annular")}</option><option value="grid">{uiText("Rectangle")}</option></select></label>
+                <label className="analysis-window-field"><span>{uiText("Steps")}</span><input type="number" min={3} max={61} step={1} value={throughFocusSteps} onChange={(event) => setThroughFocusSteps(Number(event.target.value))} /></label>
+                <label className="analysis-window-field"><span>{uiText("Scale (µm)")}</span><input type="number" min={1} step={1} value={throughFocusScale} onChange={(event) => setThroughFocusScale(Number(event.target.value))} /></label>
               </div></details>
             </>
           ) : null}

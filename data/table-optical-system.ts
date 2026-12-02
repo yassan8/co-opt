@@ -1,3 +1,4 @@
+import { setUiLabel } from '../src/shared/ui-language.ts';
 import { miscellaneousDB, oharaGlassDB, schottGlassDB, calculateRefractiveIndex, calculateRefractiveIndexHikari, getGlassDataWithSellmeier, getAllGlassDatabases, getPrimaryWavelength } from './glass.ts';
 import { loadSystemConfigurations, saveSystemConfigurations, loadActiveConfigurationToTables, getActiveConfiguration } from './table-configuration.ts';
 import { configurationHasBlocks, validateBlocksConfiguration, expandBlocksToOpticalSystemRows, deriveBlocksFromLegacyOpticalSystemRows } from './block-schema.ts';
@@ -2441,12 +2442,12 @@ function showGlassSearchDialog(rowData, rowIndex) {
     
     const selectBtn = document.createElement('button');
     selectBtn.className = 'btn-select';
-    selectBtn.textContent = '選択したガラスに置き換え';
+    setUiLabel(selectBtn, "Replace with the selected glass");
     selectBtn.disabled = true;
     
     const cancelBtn = document.createElement('button');
     cancelBtn.className = 'btn-cancel';
-    cancelBtn.textContent = 'キャンセル';
+    setUiLabel(cancelBtn, "Cancel");
     
     footer.appendChild(selectBtn);
     footer.appendChild(cancelBtn);

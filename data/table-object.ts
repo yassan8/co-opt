@@ -1,3 +1,4 @@
+import { setUiLabel, setUiTitle } from '../src/shared/ui-language.ts';
 // Typed window reference to avoid TypeScript 'as any' syntax in compiled output
 declare global {
   interface Window {
@@ -467,7 +468,7 @@ const createDOMTableObject = (container: HTMLElement | null, initialRows: Object
     const headers = ['Field', 'On', xTitle, yTitle, 'Position'];
     headers.forEach(text => {
       const th = document.createElement('th');
-      th.textContent = text;
+      setUiLabel(th, text);
       headerRow.appendChild(th);
     });
     thead.appendChild(headerRow);
@@ -563,7 +564,7 @@ const createDOMTableObject = (container: HTMLElement | null, initialRows: Object
 
       const dragHandle = document.createElement('span');
       dragHandle.textContent = '⠿';
-      dragHandle.title = 'Drag to reorder';
+      setUiTitle(dragHandle, "Drag to reorder");
       dragHandle.className = 'glass-search-drag-handle';
       dragHandle.draggable = data.length > 1;
 
@@ -580,7 +581,7 @@ const createDOMTableObject = (container: HTMLElement | null, initialRows: Object
       const inputEnabled = document.createElement('input');
       inputEnabled.type = 'checkbox';
       inputEnabled.checked = rowData.enabled !== false;
-      inputEnabled.title = 'Enable field for chief-ray related calculations';
+      setUiTitle(inputEnabled, "Enable field for chief-ray related calculations");
       inputEnabled.addEventListener('change', () => {
         const oldValue = rowData.enabled !== false;
         rowData.enabled = inputEnabled.checked;
@@ -702,7 +703,7 @@ const createDOMTableObject = (container: HTMLElement | null, initialRows: Object
       [['Angle', 'Angle'], ['Rectangle', 'Height Rect'], ['ImageHeight', 'Image Height']].forEach(([v, label]) => {
         const opt = document.createElement('option');
         opt.value = v;
-        opt.textContent = label;
+        setUiLabel(opt, label);
         selectPos.appendChild(opt);
       });
       selectPos.value = rowData.position;

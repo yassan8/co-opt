@@ -1,3 +1,4 @@
+import { uiText } from '../shared/ui-language';
 type AnalysisGridSamplingFieldProps = {
   value: string | number;
   options: readonly (string | number)[];
@@ -26,7 +27,7 @@ export function AnalysisGridSamplingField({
 }: AnalysisGridSamplingFieldProps) {
   return (
     <label className="analysis-window-field">
-      <span>{label}</span>
+      <span>{uiText(label)}</span>
       <select
         value={String(value)}
         onChange={(event) => onValueChange(event.target.value)}

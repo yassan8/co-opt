@@ -1,3 +1,4 @@
+import { uiText, analysisChoice } from '../shared/ui-language';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Plotly from 'plotly.js-dist-min';
 import { PSFPlotter } from '../../evaluation/psf/psf-plot.ts';
@@ -657,17 +658,17 @@ export function PsfAnalysisPage() {
   return (
     <div className="analysis-window-page" data-analysis-kind="psf">
       <div className="analysis-window-commandbar">
-        <label className="analysis-window-field"><span>Wavelength</span><select value={wavelength} onChange={(event) => setWavelength(event.target.value)}>{wavelengthOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
-        <label className="analysis-window-field"><span>Object</span><select value={objectIndex} onChange={(event) => setObjectIndex(event.target.value)}>{objectOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
-        <details className="analysis-window-options"><summary>Options</summary><div className="analysis-window-options__panel">
-          <AnalysisGridSamplingField value={samplingSize} options={ANALYSIS_PUPIL_SAMPLING_OPTIONS} onValueChange={(value) => setSamplingSize(Number(value))} title="Ray-traced OPD grid size across the pupil" />
-          <label className="analysis-window-field"><span>Zero pad</span><select value={zeroPad} onChange={(event) => setZeroPad(event.target.value as any)} title="Auto 4x: FFT size = OPD grid x4. None: no padding."><option value="auto">Auto 4x</option><option value="none">None</option><option value="512">512</option><option value="1024">1024</option><option value="2048">2048</option><option value="4096">4096</option></select></label>
-          <label className="analysis-window-toggle"><input type="checkbox" checked={logScale} onChange={(event) => setLogScale(event.target.checked)} />Log scale</label>
-          <label className="analysis-window-field"><span>Color</span><select value={colorMode} onChange={(event) => setColorMode(event.target.value as any)} title="True color renders wavelengths outside the modeled human visual response black. False color gives UV/IR symbolic analysis colours."><option value="pseudo">Pseudo color</option><option value="true">True color</option><option value="false">False color (UV/IR)</option></select></label>
-          <label className="analysis-window-field"><span>Wavefront</span><select value={opdMode} onChange={(event) => setOpdMode(event.target.value as any)} title="Raw preserves wavefront tilt and wavelength-dependent image displacement."><option value="raw">Preserve P/T (Raw)</option><option value="pistonTiltRemoved">Remove P/T</option><option value="pistonTiltDefocusRemoved">Remove P/T/D</option></select></label>
+        <label className="analysis-window-field"><span>{uiText("Wavelength")}</span><select value={wavelength} onChange={(event) => setWavelength(event.target.value)}>{wavelengthOptions.map((option) => <option key={option.value} value={option.value}>{analysisChoice(option.label)}</option>)}</select></label>
+        <label className="analysis-window-field"><span>{uiText("Object")}</span><select value={objectIndex} onChange={(event) => setObjectIndex(event.target.value)}>{objectOptions.map((option) => <option key={option.value} value={option.value}>{analysisChoice(option.label)}</option>)}</select></label>
+        <details className="analysis-window-options"><summary>{uiText("Options")}</summary><div className="analysis-window-options__panel">
+          <AnalysisGridSamplingField value={samplingSize} options={ANALYSIS_PUPIL_SAMPLING_OPTIONS} onValueChange={(value) => setSamplingSize(Number(value))} title={uiText("Ray-traced OPD grid size across the pupil")} />
+          <label className="analysis-window-field"><span>{uiText("Zero pad")}</span><select value={zeroPad} onChange={(event) => setZeroPad(event.target.value as any)} title={uiText("Auto 4x: FFT size = OPD grid x4. None: no padding.")}><option value="auto">{uiText("Auto 4x")}</option><option value="none">{uiText("None")}</option><option value="512">512</option><option value="1024">1024</option><option value="2048">2048</option><option value="4096">4096</option></select></label>
+          <label className="analysis-window-toggle"><input type="checkbox" checked={logScale} onChange={(event) => setLogScale(event.target.checked)} />{uiText("Log scale")}</label>
+          <label className="analysis-window-field"><span>{uiText("Color")}</span><select value={colorMode} onChange={(event) => setColorMode(event.target.value as any)} title={uiText("True color renders wavelengths outside the modeled human visual response black. False color gives UV/IR symbolic analysis colours.")}><option value="pseudo">{uiText("Pseudo color")}</option><option value="true">{uiText("True color")}</option><option value="false">{uiText("False color (UV/IR)")}</option></select></label>
+          <label className="analysis-window-field"><span>{uiText("Wavefront")}</span><select value={opdMode} onChange={(event) => setOpdMode(event.target.value as any)} title={uiText("Raw preserves wavefront tilt and wavelength-dependent image displacement.")}><option value="raw">{uiText("Preserve P/T (Raw)")}</option><option value="pistonTiltRemoved">{uiText("Remove P/T")}</option><option value="pistonTiltDefocusRemoved">{uiText("Remove P/T/D")}</option></select></label>
           {pipelineBadge ? <span className={`analysis-window-status${pipelineBadge === 'Error' ? ' is-error' : ''}`}>{pipelineBadge}</span> : null}
         </div></details>
-        <button className="analysis-window-primary-action" type="button" title="Show PSF" onClick={() => void run()} disabled={busy}>{busy ? 'Calculating…' : 'Show'}</button>
+        <button className="analysis-window-primary-action" type="button" title={uiText("Show PSF")} onClick={() => void run()} disabled={busy}>{busy ? uiText("Calculating…") : uiText("Show")}</button>
       </div>
       {(busy || !!progressText) ? <ProgressBar value={progress} text={progressText || 'Working...'} /> : null}
       {error ? <div className="analysis-window-error">{error}</div> : null}

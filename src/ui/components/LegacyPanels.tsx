@@ -1,3 +1,4 @@
+import { uiText } from '../../shared/ui-language';
 import { useEffect, useRef, useState } from 'react';
 import { loadOptimizeRayGridSize, OPTIMIZE_RAY_GRID_SIZES } from '../../../ui/optimization-settings-storage.ts';
 
@@ -2621,8 +2622,8 @@ export function LiteratureImportPanel() {
       <div className="literature-import-panel">
         <div className="literature-import-panel__header">
           <div>
-            <h3>Optical Prescription Import</h3>
-            <p>Read an optical prescription from a source PDF, verify the detected surface rows, and import an editable configuration.</p>
+            <h3>{uiText("Optical Prescription Import")}</h3>
+            <p>{uiText("Read an optical prescription from a source PDF, verify the detected surface rows, and import an editable configuration.")}</p>
           </div>
         </div>
 
@@ -2632,8 +2633,8 @@ export function LiteratureImportPanel() {
           <div className="literature-import-panel__stepHeader">
             <span className="literature-import-panel__stepNumber">1</span>
             <div>
-              <h4>Choose the source document</h4>
-              <p>PDF text is read locally. Scanned PDFs can be processed with OCR.</p>
+              <h4>{uiText("Choose the source document")}</h4>
+              <p>{uiText("PDF text is read locally. Scanned PDFs can be processed with OCR.")}</p>
             </div>
           </div>
 
@@ -2648,23 +2649,23 @@ export function LiteratureImportPanel() {
           </div>
 
           <details className="literature-import-panel__advanced">
-            <summary>Use a document URL or pasted text</summary>
+            <summary>{uiText("Use a document URL or pasted text")}</summary>
             <div className="literature-import-panel__advancedBody">
               <label className="literature-import-panel__field">
-                <span>Document URL</span>
+                <span>{uiText("Document URL")}</span>
                 <div className="literature-import-panel__inlineControl">
                   <input value={sourceUrl} onChange={(event) => setSourceUrl(event.target.value)} placeholder="https://…/document.pdf" />
-                  <button type="button" onClick={handleLoadFromUrl} disabled={isLoadingUrl}>{isLoadingUrl ? 'Loading…' : 'Load'}</button>
+                  <button type="button" onClick={handleLoadFromUrl} disabled={isLoadingUrl}>{isLoadingUrl ? uiText("Loading…") : 'Load'}</button>
                 </div>
               </label>
               <label className="literature-import-panel__field">
-                <span>Extracted or pasted text</span>
+                <span>{uiText("Extracted or pasted text")}</span>
                 <textarea
                   value={rawText}
                   onChange={(event) => setRawText(event.target.value)}
                   onPaste={handleRawTextPaste}
                   rows={7}
-                  placeholder="Paste prescription table text or OCR output here…"
+                  placeholder={uiText("Paste prescription table text or OCR output here…")}
                 />
               </label>
             </div>
@@ -2675,31 +2676,31 @@ export function LiteratureImportPanel() {
           <div className="literature-import-panel__stepHeader">
             <span className="literature-import-panel__stepNumber">2</span>
             <div>
-              <h4>Extract and review the prescription</h4>
-              <p>Verify radius (r), thickness (d), refractive index (N), Abbe number (v), and asphere coefficients.</p>
+              <h4>{uiText("Extract and review the prescription")}</h4>
+              <p>{uiText("Verify radius (r), thickness (d), refractive index (N), Abbe number (v), and asphere coefficients.")}</p>
             </div>
           </div>
 
           <div className="literature-import-panel__actions">
             <button type="button" onClick={handleExtract} disabled={!rawText.trim() || isRunningOcr}>
-              Extract prescription
+              {uiText("Extract prescription")}
             </button>
           </div>
 
           {result ? (
             <>
-              <div className="literature-import-panel__chips" aria-label="Extraction summary">
-                <span>{surfaceCount} surfaces</span>
-                <span>{result.glassNames.length} glasses</span>
-                <span>{countCandidateRowsWithPatentAsphereMarkers(result.candidateTableRows)} asphere rows</span>
-                <span>{result.focalLengths.length} focal lengths</span>
+              <div className="literature-import-panel__chips" aria-label={uiText("Extraction summary")}>
+                <span>{surfaceCount} {uiText("surfaces")}</span>
+                <span>{result.glassNames.length} {uiText("glasses")}</span>
+                <span>{countCandidateRowsWithPatentAsphereMarkers(result.candidateTableRows)} {uiText("asphere rows")}</span>
+                <span>{result.focalLengths.length} {uiText("focal lengths")}</span>
               </div>
 
               {(embodimentChoices.length > 1 || prescriptionVariants.length > 1) ? (
                 <div className="literature-import-panel__grid literature-import-panel__grid--selectors">
                   {embodimentChoices.length > 1 ? (
                     <label>
-                      <span>Example</span>
+                      <span>{uiText("Example")}</span>
                       <select value={selectedEmbodiment} onChange={(event) => { void handleEmbodimentChange(event.target.value); }}>
                         {embodimentChoices.map((option) => <option key={option.key} value={option.key}>{option.label}</option>)}
                       </select>
@@ -2707,7 +2708,7 @@ export function LiteratureImportPanel() {
                   ) : null}
                   {prescriptionVariants.length > 1 ? (
                     <label>
-                      <span>Prescription variant</span>
+                      <span>{uiText("Prescription variant")}</span>
                       <select value={selectedZoom} onChange={(event) => { void handleZoomChange(event.target.value); }}>
                         {prescriptionVariants.map((option) => <option key={option.key} value={option.key}>{option.label}</option>)}
                       </select>
@@ -2717,7 +2718,7 @@ export function LiteratureImportPanel() {
               ) : null}
 
               <label className="literature-import-panel__field">
-                <span>Detected surface rows</span>
+                <span>{uiText("Detected surface rows")}</span>
                 <textarea
                   value={candidateRowsText}
                   onChange={(event) => setCandidateRowsText(event.target.value)}
@@ -2726,10 +2727,10 @@ export function LiteratureImportPanel() {
                   placeholder="r1=… d1=… N1=… v1=…"
                 />
               </label>
-              <div className="literature-import-panel__hint">Review these rows before importing. You may correct OCR mistakes directly in this box.</div>
+              <div className="literature-import-panel__hint">{uiText("Review these rows before importing. You may correct OCR mistakes directly in this box.")}</div>
             </>
           ) : (
-            <div className="literature-import-panel__empty">Select a PDF or paste text, then choose “Extract prescription”.</div>
+            <div className="literature-import-panel__empty">{uiText("Select a PDF or paste text, then choose “Extract prescription”.")}</div>
           )}
         </section>
 
@@ -2737,14 +2738,14 @@ export function LiteratureImportPanel() {
           <div className="literature-import-panel__stepHeader">
             <span className="literature-import-panel__stepNumber">3</span>
             <div>
-              <h4>Import into Co-opt</h4>
-              <p>A new configuration is created. Your current optical system is not replaced.</p>
+              <h4>{uiText("Import into Co-opt")}</h4>
+              <p>{uiText("A new configuration is created. Your current optical system is not replaced.")}</p>
             </div>
           </div>
           <div className="literature-import-panel__importRow">
             <span>{canImport ? `${surfaceCount} surface rows are ready.` : 'Complete extraction and review first.'}</span>
             <button type="button" onClick={handleApplyDraftAsNewConfig} disabled={!canImport}>
-              Import as new configuration
+              {uiText("Import as new configuration")}
             </button>
           </div>
         </section>
@@ -2966,7 +2967,7 @@ export function SystemDataPanel({ visible = false }: { visible?: boolean }) {
         className="merit-function-help"
         style={{ display: 'none', borderLeftColor: '#dc3545', marginBottom: 10 }}
       >
-        <strong>Error:</strong> <span id="transform-error-text"></span>
+        <strong>{uiText("Error:")}</strong> <span id="transform-error-text"></span>
       </div>
 
       <div
@@ -2979,35 +2980,35 @@ export function SystemDataPanel({ visible = false }: { visible?: boolean }) {
           marginBottom: 10,
         }}
       >
-        <div id="transform-progress-text">Calculating...</div>
+        <div id="transform-progress-text">{uiText("Calculating...")}</div>
         <progress id="transform-progressbar" max={100} value={0} style={{ width: '100%', marginTop: 4 }}></progress>
       </div>
 
       <div className="system-controls window-commandbar">
         <label className="window-inline-field" htmlFor="system-data-calculation-kind">
-          <span>Calculation</span>
+          <span>{uiText("Calculation")}</span>
           <select
             id="system-data-calculation-kind"
             value={calculationKind}
             onChange={(event) => setCalculationKind(event.target.value as 'paraxial' | 'seidel' | 'seidel-afocal')}
           >
-            <option value="paraxial">Paraxial data</option>
-            <option value="seidel">Aberration coefficients</option>
-            <option value="seidel-afocal">Aberration coefficients · Afocal</option>
+            <option value="paraxial">{uiText("Paraxial data")}</option>
+            <option value="seidel">{uiText("Aberration coefficients")}</option>
+            <option value="seidel-afocal">{uiText("Aberration coefficients · Afocal")}</option>
           </select>
         </label>
         {calculationKind !== 'paraxial' && (
           <label className="window-inline-field" htmlFor="reference-focal-length">
-            <span>Reference focal length</span>
-            <input type="text" id="reference-focal-length" placeholder="Auto" />
+            <span>{uiText("Reference focal length")}</span>
+            <input type="text" id="reference-focal-length" placeholder={uiText("Auto")} />
           </label>
         )}
-        <button className="window-primary-action" type="button" onClick={runSelectedCalculation}>Calculate</button>
-        <button id="coord-transform-btn" className="window-quiet-action" type="button">Coordinate transform</button>
+        <button className="window-primary-action" type="button" onClick={runSelectedCalculation}>{uiText("Calculate")}</button>
+        <button id="coord-transform-btn" className="window-quiet-action" type="button">{uiText("Coordinate transform")}</button>
         <div className="window-legacy-actions" aria-hidden="true">
-          <button id="calculate-paraxial-btn" type="button" tabIndex={-1}>Calculate Paraxial</button>
-          <button id="calculate-seidel-btn" type="button" tabIndex={-1}>Aberration Coefficients</button>
-          <button id="calculate-seidel-afocal-btn" type="button" tabIndex={-1}>Aberration Coefficients (Afocal)</button>
+          <button id="calculate-paraxial-btn" type="button" tabIndex={-1}>{uiText("Calculate Paraxial")}</button>
+          <button id="calculate-seidel-btn" type="button" tabIndex={-1}>{uiText("Aberration Coefficients")}</button>
+          <button id="calculate-seidel-afocal-btn" type="button" tabIndex={-1}>{uiText("Aberration Coefficients (Afocal)")}</button>
         </div>
       </div>
       <textarea id="system-data" rows={15} cols={100}></textarea>
@@ -3062,56 +3063,56 @@ export default function LegacyPanels() {
   return (
     <>
       <div className="merit-function-section" style={{ display: "none" }}>
-        <h2>System Evaluation</h2>
+        <h2>{uiText("System Evaluation")}</h2>
         <div className="merit-function-help">
-          <strong>Note:</strong> This evaluation encodes design intent. Optimization is optional and always explicit.
+          <strong>{uiText("Note:")}</strong> {uiText("This evaluation encodes design intent. Optimization is optional and always explicit.")}
           <br />
-          <strong>Terminology / 用語:</strong>
-          Target = requirement value（要求値／目標の数字）, Weight = scoring weight（評価の重み／採点上の重要度）.
+          <strong>{uiText("Terminology")}</strong>
+          {uiText("Target is the required value. Weight sets its importance in the score.")}
         </div>
         <div className="merit-function-buttons-container">
-          <button onClick={handleAddOperand}>Add Term</button>
-          <button onClick={handleDeleteOperand}>Delete Term</button>
-          <button onClick={handleCalculateMerit}>Calculate Evaluation</button>
+          <button onClick={handleAddOperand}>{uiText("Add Term")}</button>
+          <button onClick={handleDeleteOperand}>{uiText("Delete Term")}</button>
+          <button onClick={handleCalculateMerit}>{uiText("Calculate Evaluation")}</button>
         </div>
         <div id="table-merit-function"></div>
         <div className="merit-summary">
-          <strong>Requirements Score:</strong> <span id="total-merit-value">0.000</span>
+          <strong>{uiText("Requirements Score:")}</strong> <span id="total-merit-value">0.000</span>
         </div>
         <div id="operand-inspector" className="operand-inspector" style={{ display: "none" }}>
-          <h3>Evaluation Detail / Inspector</h3>
+          <h3>{uiText("Evaluation Detail / Inspector")}</h3>
           <div id="inspector-content"></div>
         </div>
 
         <div id="block-contribution-section" className="block-contribution-section" style={{ display: "none" }}>
-          <h3>Block Contribution Summary</h3>
+          <h3>{uiText("Block Contribution Summary")}</h3>
           <div className="merit-function-help">
-            <strong>Note:</strong> Updated when running “Aberration Coefficients”. Aggregated by expanded-row provenance (_blockId).
+            <strong>{uiText("Note:")}</strong> {uiText("Updated when running “Aberration Coefficients”. Aggregated by expanded-row provenance (_blockId).")}
           </div>
           <textarea
             id="block-contribution-summary"
             rows={10}
             cols={100}
             readOnly
-            placeholder="Block contribution summary will appear here..."
+            placeholder={uiText("Block contribution summary will appear here...")}
           ></textarea>
         </div>
       </div>
       {false && (
       <div className="draw-system-container">
         <div className="draw-section">
-          <div id="threejs-canvas-container" aria-label="Optical system 3D canvas" />
+          <div id="threejs-canvas-container" aria-label={uiText("Optical system 3D canvas")} />
 
           <div className="spot-diagram-section" style={{ display: "none" }}>
-            <h2>Spot Diagram</h2>
+            <h2>{uiText("Spot Diagram")}</h2>
             <div className="spot-diagram-controls">
-              <label htmlFor="surface-number-select">Surface number:</label>
+              <label htmlFor="surface-number-select">{uiText("Surface number:")}</label>
               <select id="surface-number-select">
-                <option value="">Select surface...</option>
+                <option value="">{uiText("Select surface...")}</option>
               </select>
-              <label htmlFor="ray-count-input">Ray number:</label>
+              <label htmlFor="ray-count-input">{uiText("Ray number:")}</label>
               <input type="number" id="ray-count-input" defaultValue={101} min={1} max={10001} step={1} />
-              <label htmlFor="ring-count-select">Ring count:</label>
+              <label htmlFor="ring-count-select">{uiText("Ring count:")}</label>
               <select id="ring-count-select" defaultValue="10">
                 <option value="1">1</option>
                 <option value="2">2</option>
@@ -3130,89 +3131,87 @@ export default function LegacyPanels() {
                 <option value="24">24</option>
                 <option value="32">32</option>
               </select>
-              <span className="ray-count-note ring-count-note">(Limited by available rays)</span>
+              <span className="ray-count-note ring-count-note">{uiText("(Limited by available rays)")}</span>
 
               <div className="ray-pattern-controls">
-                <label>Ray pattern:</label>
+                <label>{uiText("Ray pattern:")}</label>
                 <button id="annular-pattern-btn" className="pattern-btn active">
-                  Annular
+                  {uiText("Annular")}
                 </button>
                 <button id="grid-pattern-btn" className="pattern-btn">
-                  Rectangle
+                  {uiText("Rectangle")}
                 </button>
               </div>
 
-              <button id="show-spot-diagram-btn" title="Generate spot diagram for the selected surface">
-                Show spot diagram
+              <button id="show-spot-diagram-btn" title={uiText("Generate spot diagram for the selected surface")}>
+                {uiText("Show spot diagram")}
               </button>
             </div>
             <div className="spot-diagram-help">
-              <strong>Note:</strong>
-              • Select a surface where rays can reach (usually Image surface or earlier)
-              • If you get "rays not reaching surface" error, try selecting an earlier surface
-              • Higher ray count provides better accuracy but takes longer to compute
+              <strong>{uiText("Note:")}</strong>
+              {uiText("• Select a surface where rays can reach (usually Image surface or earlier) • If you get \"rays not reaching surface\" error, try selecting an earlier surface • Higher ray count provides better accuracy but takes longer to compute")}
             </div>
             <div id="spot-diagram-container"></div>
           </div>
 
           <div className="longitudinal-aberration-section" style={{ display: "none" }}>
-            <h2>Spherical Aberration Diagram</h2>
+            <h2>{uiText("Spherical Aberration Diagram")}</h2>
             <div className="longitudinal-aberration-help">
-              <strong>Note:</strong> Spherical aberration shows the axial displacement of focus along the optical axis (X-axis: longitudinal aberration, Y-axis: normalized pupil coordinate).
+              <strong>{uiText("Note:")}</strong> {uiText("Spherical aberration shows the axial displacement of focus along the optical axis (X-axis: longitudinal aberration, Y-axis: normalized pupil coordinate).")}
             </div>
             <div className="longitudinal-aberration-controls">
-              <label htmlFor="longitudinal-ray-count-input">Ray number:</label>
+              <label htmlFor="longitudinal-ray-count-input">{uiText("Ray number:")}</label>
               <input type="number" id="longitudinal-ray-count-input" defaultValue={100} min={1} max={1001} step={1} />
-              <span className="note">(Always normalized by stop diameter)</span>
-              <label htmlFor="longitudinal-reference-focus-mode" style={{ marginLeft: 10 }}>Reference focus:</label>
+              <span className="note">{uiText("(Always normalized by stop diameter)")}</span>
+              <label htmlFor="longitudinal-reference-focus-mode" style={{ marginLeft: 10 }}>{uiText("Reference focus:")}</label>
               <select id="longitudinal-reference-focus-mode" defaultValue="current-paraxial">
-                <option value="primary-paraxial">Primary paraxial</option>
-                <option value="current-paraxial">Current paraxial</option>
-                <option value="chief-ray">Chief ray</option>
+                <option value="primary-paraxial">{uiText("Primary paraxial")}</option>
+                <option value="current-paraxial">{uiText("Current paraxial")}</option>
+                <option value="chief-ray">{uiText("Chief ray")}</option>
               </select>
-              <button id="show-longitudinal-aberration-diagram-btn">Show spherical aberration diagram</button>
+              <button id="show-longitudinal-aberration-diagram-btn">{uiText("Show spherical aberration diagram")}</button>
             </div>
             <div id="longitudinal-aberration-container"></div>
           </div>
 
           <div className="transverse-aberration-section" style={{ display: "none" }}>
-            <h2>Transverse Aberration Diagram</h2>
+            <h2>{uiText("Transverse Aberration Diagram")}</h2>
             <div className="transverse-aberration-controls">
-              <label htmlFor="transverse-ray-count-input">Ray number:</label>
+              <label htmlFor="transverse-ray-count-input">{uiText("Ray number:")}</label>
               <input type="number" id="transverse-ray-count-input" defaultValue={21} min={9} max={10001} step={1} />
-              <span className="note">(Always normalized by stop diameter)</span>
-              <button id="show-transverse-aberration-diagram-btn">Show transverse aberration diagram</button>
+              <span className="note">{uiText("(Always normalized by stop diameter)")}</span>
+              <button id="show-transverse-aberration-diagram-btn">{uiText("Show transverse aberration diagram")}</button>
             </div>
             <div id="transverse-aberration-container"></div>
           </div>
 
           <div className="astigmatism-section" style={{ display: "none" }}>
-            <h2>Astigmatism Diagram</h2>
+            <h2>{uiText("Astigmatism Diagram")}</h2>
             <div className="astigmatism-help">
-              <strong>Note:</strong> Astigmatism diagram shows the sagittal and meridional focal positions across different field angles.
+              <strong>{uiText("Note:")}</strong> {uiText("Astigmatism diagram shows the sagittal and meridional focal positions across different field angles.")}
             </div>
             <div className="astigmatism-controls">
               <label htmlFor="astigmatism-chief-ray-mode" style={{ marginRight: 8 }}>
-                Chief Ray Definition:
+                {uiText("Chief Ray Definition:")}
               </label>
               <select id="astigmatism-chief-ray-mode" defaultValue="stopCenter">
-                <option value="stopCenter">① 絞り中央通過 (Stop Center)</option>
-                <option value="beamCenter">② 光束巾の真ん中 (Beam Center)</option>
-                <option value="centroid">③ 光束の重心 (Centroid)</option>
+                <option value="stopCenter">{uiText("1. Stop center")}</option>
+                <option value="beamCenter">{uiText("2. Beam center")}</option>
+                <option value="centroid">{uiText("3. Beam centroid")}</option>
               </select>
-              <label htmlFor="astigmatism-point-count-input" style={{ marginLeft: 10 }}>Points:</label>
+              <label htmlFor="astigmatism-point-count-input" style={{ marginLeft: 10 }}>{uiText("Points:")}</label>
               <input type="number" id="astigmatism-point-count-input" defaultValue={21} min={2} max={201} step={1} />
-              <label htmlFor="astigmatism-ray-count-input" style={{ marginLeft: 10 }}>Rays:</label>
+              <label htmlFor="astigmatism-ray-count-input" style={{ marginLeft: 10 }}>{uiText("Rays:")}</label>
               <input type="number" id="astigmatism-ray-count-input" defaultValue={101} min={9} max={2001} step={1} />
-              <label htmlFor="astigmatism-ring-count-input" style={{ marginLeft: 10 }}>Rings:</label>
+              <label htmlFor="astigmatism-ring-count-input" style={{ marginLeft: 10 }}>{uiText("Rings:")}</label>
               <input type="number" id="astigmatism-ring-count-input" defaultValue={256} min={1} max={1024} step={1} />
-              <label htmlFor="astigmatism-focus-range-input" style={{ marginLeft: 10 }}>Focus (+/- mm):</label>
+              <label htmlFor="astigmatism-focus-range-input" style={{ marginLeft: 10 }}>{uiText("Focus (+/- mm):")}</label>
               <input type="number" id="astigmatism-focus-range-input" defaultValue={0.4} min={0} step={0.01} />
-              <button id="show-astigmatism-diagram-btn" style={{ marginLeft: 12 }}>Show astigmatism diagram</button>
+              <button id="show-astigmatism-diagram-btn" style={{ marginLeft: 12 }}>{uiText("Show astigmatism diagram")}</button>
             </div>
             <div id="astigmatism-progress-wrapper" style={{ display: "none", margin: "8px 0" }}>
               <div id="astigmatism-progress-text" style={{ marginBottom: 6, fontSize: 12, color: "#333" }}>
-                Calculating astigmatism...
+                {uiText("Calculating astigmatism...")}
               </div>
               <progress id="astigmatism-progressbar" max={100} value={0} style={{ width: "100%" }}></progress>
             </div>
@@ -3221,29 +3220,28 @@ export default function LegacyPanels() {
           </div>
 
           <div className="distortion-section" style={{ display: "none" }}>
-            <h2>Distortion Diagram</h2>
+            <h2>{uiText("Distortion Diagram")}</h2>
             <div className="distortion-help">
-              <strong>Note:</strong> Distortion shows the deviation of real image height from ideal (paraxial) image height.
-              Field angles are automatically detected from Object table.
+              <strong>{uiText("Note:")}</strong> {uiText("Distortion shows the deviation of real image height from ideal (paraxial) image height. Field angles are automatically detected from Object table.")}
             </div>
             <div className="distortion-controls">
               <label htmlFor="enlargement-factor-input" style={{ marginRight: 8 }}>
-                Enlargement Factor:
+                {uiText("Enlargement Factor:")}
               </label>
               <input id="enlargement-factor-input" type="number" defaultValue={1} step="0.1" style={{ width: 72, marginRight: 12 }} />
-              <button id="show-distortion-diagram-btn">Show distortion diagram</button>
+              <button id="show-distortion-diagram-btn">{uiText("Show distortion diagram")}</button>
             </div>
             <div id="distortion-percent"></div>
           </div>
 
           <div className="distortion-grid-section" style={{ display: "none" }}>
-            <h2>Distortion Grid</h2>
+            <h2>{uiText("Distortion Grid")}</h2>
             <div className="distortion-help">
-              <strong>Note:</strong> Distortion Grid plots ideal grid lines and traced image points.
+              <strong>{uiText("Note:")}</strong> {uiText("Distortion Grid plots ideal grid lines and traced image points.")}
             </div>
             <div className="distortion-controls">
               <label htmlFor="grid-size-select" style={{ marginLeft: 20 }}>
-                Grid Size:
+                {uiText("Grid Size:")}
               </label>
               <select id="grid-size-select" defaultValue="20">
                 <option value="10">10×10</option>
@@ -3256,38 +3254,38 @@ export default function LegacyPanels() {
                 <option value="45">45×45</option>
                 <option value="50">50×50</option>
               </select>
-              <button id="show-distortion-grid-btn">Show grid distortion</button>
+              <button id="show-distortion-grid-btn">{uiText("Show grid distortion")}</button>
             </div>
             <div id="distortion-grid"></div>
           </div>
 
           <div className="magnification-chromatic-aberration-section" style={{ display: "none" }}>
-            <h2>Lateral Chromatic Aberration</h2>
+            <h2>{uiText("Lateral Chromatic Aberration")}</h2>
             <div className="magnification-chromatic-aberration-help">
-              <strong>Note:</strong> Lateral displacement is plotted relative to the primary wavelength at each object value.
+              <strong>{uiText("Note:")}</strong> {uiText("Lateral displacement is plotted relative to the primary wavelength at each object value.")}
             </div>
             <div className="magnification-chromatic-aberration-controls">
-              <label htmlFor="mca-xrange-input">Lateral displacement (+/- mm):</label>
+              <label htmlFor="mca-xrange-input">{uiText("Lateral displacement (+/- mm):")}</label>
               <input type="number" id="mca-xrange-input" defaultValue={0.04} min={0} step={0.01} />
               <span className="note">(mm)</span>
-              <label htmlFor="mca-point-count-input" style={{ marginLeft: 10 }}>Points:</label>
+              <label htmlFor="mca-point-count-input" style={{ marginLeft: 10 }}>{uiText("Points:")}</label>
               <input type="number" id="mca-point-count-input" defaultValue={41} min={2} max={201} step={1} />
-              <label htmlFor="mca-ray-count-input" style={{ marginLeft: 10 }}>Rays:</label>
+              <label htmlFor="mca-ray-count-input" style={{ marginLeft: 10 }}>{uiText("Rays:")}</label>
               <input type="number" id="mca-ray-count-input" defaultValue={101} min={1} max={5001} step={1} />
-              <label htmlFor="mca-ring-count-input" style={{ marginLeft: 10 }}>Rings:</label>
+              <label htmlFor="mca-ring-count-input" style={{ marginLeft: 10 }}>{uiText("Rings:")}</label>
               <input type="number" id="mca-ring-count-input" defaultValue={30} min={1} max={99} step={1} />
-              <label htmlFor="mca-chief-ray-definition" style={{ marginLeft: 10 }}>Chief ray:</label>
+              <label htmlFor="mca-chief-ray-definition" style={{ marginLeft: 10 }}>{uiText("Chief ray:")}</label>
               <select id="mca-chief-ray-definition" defaultValue="stop-center">
-                <option value="stop-center">Stop center</option>
-                <option value="beam-centroid">Beam centroid</option>
+                <option value="stop-center">{uiText("Stop center")}</option>
+                <option value="beam-centroid">{uiText("Beam centroid")}</option>
               </select>
-              <label htmlFor="mca-smoothing-adjacent-points-input" style={{ marginLeft: 10 }}>Smooth N:</label>
+              <label htmlFor="mca-smoothing-adjacent-points-input" style={{ marginLeft: 10 }}>{uiText("Smooth N:")}</label>
               <input type="number" id="mca-smoothing-adjacent-points-input" defaultValue={0} min={0} max={50} step={1} />
-              <button id="show-magnification-chromatic-aberration-btn">Show lateral chromatic aberration</button>
+              <button id="show-magnification-chromatic-aberration-btn">{uiText("Show lateral chromatic aberration")}</button>
             </div>
             <div id="mca-progress-wrapper" style={{ display: "none", margin: "8px 0" }}>
               <div id="mca-progress-text" style={{ marginBottom: 6, fontSize: 12, color: "#333" }}>
-                Calculating lateral chromatic aberration...
+                {uiText("Calculating lateral chromatic aberration...")}
               </div>
               <progress id="mca-progressbar" max={100} value={0} style={{ width: "100%" }}></progress>
             </div>
@@ -3295,33 +3293,33 @@ export default function LegacyPanels() {
           </div>
 
           <section className="diagram-section" style={{ display: "none" }}>
-            <h2>Integrated Aberration Diagram</h2>
+            <h2>{uiText("Integrated Aberration Diagram")}</h2>
             <div className="distortion-help">
-              <strong>Note:</strong> This diagram combines Spherical Aberration, Astigmatic Field Curves, and Distortion in one view.
+              <strong>{uiText("Note:")}</strong> {uiText("This diagram combines Spherical Aberration, Astigmatic Field Curves, and Distortion in one view.")}
             </div>
             <div className="distortion-controls">
-              <button id="show-integrated-aberration-btn">Show integrated aberration diagram</button>
+              <button id="show-integrated-aberration-btn">{uiText("Show integrated aberration diagram")}</button>
             </div>
           </section>
 
           <div className="wavefront-aberration-section" style={{ display: "none" }}>
-            <h2>Optical Path Difference</h2>
+            <h2>{uiText("Optical Path Difference")}</h2>
             <div className="wavefront-aberration-controls">
-              <label htmlFor="wavefront-object-select">Object:</label>
+              <label htmlFor="wavefront-object-select">{uiText("Object:")}</label>
               <select id="wavefront-object-select">
-                <option value="0">Object 1</option>
-                <option value="1">Object 2</option>
-                <option value="2">Object 3</option>
-                <option value="3">Object 4</option>
-                <option value="4">Object 5</option>
+                <option value="0">{uiText("Object 1")}</option>
+                <option value="1">{uiText("Object 2")}</option>
+                <option value="2">{uiText("Object 3")}</option>
+                <option value="3">{uiText("Object 4")}</option>
+                <option value="4">{uiText("Object 5")}</option>
               </select>
-              <label htmlFor="wavefront-plot-type-select">Plot type:</label>
+              <label htmlFor="wavefront-plot-type-select">{uiText("Plot type:")}</label>
               <select id="wavefront-plot-type-select">
-                <option value="surface">3D Surface</option>
-                <option value="heatmap">Heatmap</option>
-                <option value="multifield">Multi-field Comparison</option>
+                <option value="surface">{uiText("3D Surface")}</option>
+                <option value="heatmap">{uiText("Heatmap")}</option>
+                <option value="multifield">{uiText("Multi-field Comparison")}</option>
               </select>
-              <label htmlFor="wavefront-grid-size-select">sampling:</label>
+              <label htmlFor="wavefront-grid-size-select">{uiText("sampling:")}</label>
               <select id="wavefront-grid-size-select" defaultValue={defaultWavefrontGridSize}>
                 {OPTIMIZE_RAY_GRID_SIZES.map((size) => (
                   <option key={`wavefront-grid-${size}`} value={String(size)}>{size}x{size}</option>
@@ -3329,10 +3327,10 @@ export default function LegacyPanels() {
               </select>
               <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
                 <input type="checkbox" id="opd-remove-ptd-checkbox" />
-                Remove P/T/D
+                {uiText("Remove P/T/D")}
               </label>
-              <button id="show-wavefront-diagram-btn">Show wavefront diagram</button>
-              <button id="zernike-fit-btn">Zernike Fit</button>
+              <button id="show-wavefront-diagram-btn">{uiText("Show wavefront diagram")}</button>
+              <button id="zernike-fit-btn">{uiText("Zernike Fit")}</button>
             </div>
             <div id="opd-progress" style={{ margin: "8px 0", fontSize: 13, color: "#666" }}></div>
             <div id="wavefront-container"></div>
@@ -3340,17 +3338,17 @@ export default function LegacyPanels() {
           </div>
 
           <div className="psf-section" style={{ display: "none" }}>
-            <h2>Point Spread Function</h2>
+            <h2>{uiText("Point Spread Function")}</h2>
             <div className="psf-controls">
-              <label htmlFor="psf-wavelength-select">Wavelength:</label>
+              <label htmlFor="psf-wavelength-select">{uiText("Wavelength:")}</label>
               <select id="psf-wavelength-select" defaultValue="all">
-                <option value="all">All</option>
+                <option value="all">{uiText("All")}</option>
               </select>
-              <label htmlFor="psf-object-select">Object:</label>
+              <label htmlFor="psf-object-select">{uiText("Object:")}</label>
               <select id="psf-object-select">
-                <option value="0">Object 1</option>
+                <option value="0">{uiText("Object 1")}</option>
               </select>
-              <label htmlFor="psf-sampling-select">FFT grid:</label>
+              <label htmlFor="psf-sampling-select">{uiText("FFT grid:")}</label>
               <select id="psf-sampling-select" defaultValue="32">
                 <option value="32">32x32</option>
                 <option value="64">64x64</option>
@@ -3363,26 +3361,26 @@ export default function LegacyPanels() {
               </select>
               <label
                 htmlFor="psf-zeropad-select"
-                title="Zero-padding increases PSF sampling resolution by enlarging FFT size without increasing OPD ray grid."
+                title={uiText("Zero-padding increases PSF sampling resolution by enlarging FFT size without increasing OPD ray grid.")}
               >
-                Zero pad:
+                {uiText("Zero pad:")}
               </label>
               <select
                 id="psf-zeropad-select"
-                title="Auto 4x: FFT size = OPD grid x4. None: no padding (fast). Or choose an explicit FFT size."
+                title={uiText("Auto 4x: FFT size = OPD grid x4. None: no padding (fast). Or choose an explicit FFT size.")}
                 defaultValue="auto"
               >
-                <option value="auto">Auto 4x</option>
-                <option value="none">None</option>
+                <option value="auto">{uiText("Auto 4x")}</option>
+                <option value="none">{uiText("None")}</option>
                 <option value="512">512</option>
                 <option value="1024">1024</option>
                 <option value="2048">2048</option>
                 <option value="4096">4096</option>
               </select>
-              <label htmlFor="psf-zernike-sampling-select">OPD grid sampling:</label>
+              <label htmlFor="psf-zernike-sampling-select">{uiText("OPD grid sampling:")}</label>
               <select
                 id="psf-zernike-sampling-select"
-                title="Ray-traced OPD grid size (number of rays traced across pupil)"
+                title={uiText("Ray-traced OPD grid size (number of rays traced across pupil)")}
                 defaultValue="32"
               >
                 <option value="32">32x32</option>
@@ -3396,27 +3394,27 @@ export default function LegacyPanels() {
               </select>
               <label>
                 <input type="checkbox" id="psf-log-scale-checkbox" />
-                Log scale
+                {uiText("Log scale")}
               </label>
               <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
                 <input type="checkbox" id="psf-remove-ptd-checkbox" />
-                Remove P/T/D
+                {uiText("Remove P/T/D")}
               </label>
-              <label htmlFor="psf-performance-select">Calculator:</label>
+              <label htmlFor="psf-performance-select">{uiText("Calculator:")}</label>
               <select id="psf-performance-select" defaultValue="auto">
-                <option value="auto">Auto (WASM preferred)</option>
-                <option value="wasm">Force WASM</option>
-                <option value="javascript">Force JavaScript</option>
+                <option value="auto">{uiText("Auto (WASM preferred)")}</option>
+                <option value="wasm">{uiText("Force WASM")}</option>
+                <option value="javascript">{uiText("Force JavaScript")}</option>
               </select>
-              <button id="show-psf-btn" title="Calculate and display PSF from OPD data">
-                Show PSF
+              <button id="show-psf-btn" title={uiText("Calculate and display PSF from OPD data")}>
+                {uiText("Show PSF")}
               </button>
-              <span id="psf-pipeline-badge" title="PSF execution route">
-                Unified pipeline: Ready
+              <span id="psf-pipeline-badge" title={uiText("PSF execution route")}>
+                {uiText("Unified pipeline: Ready")}
               </span>
             </div>
             <div className="psf-help" style={{ fontSize: 12, color: "#666", margin: "10px 0" }}>
-              <strong>Note:</strong> PSF is calculated from OPD data using Fourier transform. Generate OPD data first using the Optical Path Difference section above.
+              <strong>{uiText("Note:")}</strong> {uiText("PSF is calculated from OPD data using Fourier transform. Generate OPD data first using the Optical Path Difference section above.")}
             </div>
             <div id="psf-container"></div>
             <div id="psf-container-stats"></div>
@@ -3430,7 +3428,7 @@ export default function LegacyPanels() {
                 display: "none",
               }}
             >
-              <h4>Benchmark Results</h4>
+              <h4>{uiText("Benchmark Results")}</h4>
               <div id="psf-benchmark-details"></div>
             </div>
           </div>
@@ -3454,7 +3452,7 @@ export default function LegacyPanels() {
             href="https://x.com/yassan_8"
             target="_blank"
             rel="noopener noreferrer"
-            aria-label="X profile: @yassan_8"
+            aria-label={uiText("X profile: @yassan_8")}
             title="X: @yassan_8"
             style={{ display: "inline-flex", alignItems: "center", gap: 6, textDecoration: "none" }}
           >
@@ -3466,7 +3464,7 @@ export default function LegacyPanels() {
             </svg>
             <span>@yassan_8</span>
           </a>
-          <span style={{ opacity: 0.8 }}>Contact: For inquiries, please reach out via X.</span>
+          <span style={{ opacity: 0.8 }}>{uiText("Contact: For inquiries, please reach out via X.")}</span>
         </div>
         <div
           style={{
@@ -3480,9 +3478,9 @@ export default function LegacyPanels() {
           }}
         >
           <div style={{ color: "black" }}>
-            <strong>Privacy Policy:</strong> We use Google Analytics to improve our service, but no personally identifiable information is collected.
+            <strong>{uiText("Privacy Policy:")}</strong> {uiText("We use Google Analytics to improve our service, but no personally identifiable information is collected.")}
           </div>
-          <div style={{ color: "black" }}>Also, your design data is processed locally and never sent to our server.</div>
+          <div style={{ color: "black" }}>{uiText("Also, your design data is processed locally and never sent to our server.")}</div>
         </div>
       </footer>
     </>

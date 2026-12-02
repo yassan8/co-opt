@@ -1,3 +1,4 @@
+import { uiText, setUiLabel, getUiLanguage } from '../src/shared/ui-language.ts';
 // Typed window reference to avoid TypeScript 'as any' syntax in compiled output
 declare global {
   interface Window {
@@ -534,13 +535,13 @@ function renderConfigurationOrderList(): void {
 
   const title = document.createElement('div');
   title.className = 'config-order-list-title';
-  title.textContent = canReorder ? 'Drag to reorder' : 'Active configuration';
+  setUiLabel(title, canReorder ? 'Drag to reorder' : 'Active configuration');
   container.appendChild(title);
 
   if (configList.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'config-order-empty';
-    empty.textContent = 'No configuration found.';
+    setUiLabel(empty, 'No configuration found.');
     container.appendChild(empty);
     return;
   }
@@ -558,7 +559,7 @@ function renderConfigurationOrderList(): void {
     const handle = document.createElement('span');
     handle.className = 'config-order-handle';
     handle.textContent = canReorder ? '⠿' : '●';
-    handle.title = canReorder ? 'Drag to reorder' : 'Active configuration';
+    handle.title = uiText(canReorder ? 'Drag to reorder' : 'Active configuration');
 
     const name = document.createElement('span');
     name.className = 'config-order-name';
@@ -635,17 +636,27 @@ function updateConfigInfo(): void {
   const configList = getConfigurationList();
   
   if (!activeConfig) {
-    infoDiv.innerHTML = '<em>No configuration found</em>';
+    const empty = document.createElement('em');
+    setUiLabel(empty, 'No configuration found.');
+    infoDiv.replaceChildren(empty);
     return;
   }
   
-  const modifiedDate = new Date(activeConfig.metadata.modified).toLocaleString('ja-JP');
-  
-  infoDiv.innerHTML = `
-    <strong>Active:</strong> ${activeConfig.name} | 
-    <strong>Total Configs:</strong> ${configList.length} | 
-    <strong>Last Modified:</strong> ${modifiedDate}
-  `;
+  const modifiedDate = document.createElement('time');
+  modifiedDate.dataset.cooptUiDate = '';
+  const modified = new Date(activeConfig.metadata.modified);
+  if (Number.isFinite(modified.getTime())) {
+    modifiedDate.dateTime = modified.toISOString();
+    modifiedDate.textContent = modified.toLocaleString(getUiLanguage());
+  }
+  const fields: Array<[string, string | number | Node]> = [['Active:', activeConfig.name], ['Total Configs:', configList.length], ['Last Modified:', modifiedDate]];
+  infoDiv.replaceChildren();
+  fields.forEach(([label, value], index) => {
+    const strong = document.createElement('strong');
+    setUiLabel(strong, label);
+    if (index) infoDiv.append(' | ');
+    infoDiv.append(strong, ' ', value instanceof Node ? value : String(value));
+  });
 }
 
 /**
