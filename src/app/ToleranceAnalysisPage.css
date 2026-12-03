@@ -14,6 +14,7 @@
   position: sticky;
   top: 0;
   z-index: 5;
+  flex-shrink: 0;
   flex-wrap: wrap;
   border-bottom: 1px solid var(--tol-border);
 }
@@ -60,7 +61,8 @@
 .tolerance-section-heading strong { font-size: 14px; }
 .tolerance-section-heading span { color: var(--tol-text-soft); font-size: 11px; }
 .tolerance-add-controls { display: flex; gap: 6px; align-items: center; }
-.tolerance-add-controls select { width: min(390px, 36vw); }
+.tolerance-add-controls select { min-width: 0; width: min(390px, 36vw); }
+.tolerance-add-controls > button { white-space: nowrap; }
 
 .tolerance-table-wrap { width: 100%; overflow: auto; }
 .tolerance-running-setup {

@@ -40,6 +40,18 @@ for (const mode of ['sensitivity-analysis', 'tolerance-analysis']) {
       await expectAligned(compensation.locator('.tolerance-compensator-row').first().locator('input, button'));
     }
 
+    await page.setViewportSize({ width: 920, height: 620 });
+    const lines = await add.locator('button').evaluateAll(buttons => buttons.map(button => {
+      const range = document.createRange();
+      range.selectNodeContents(button);
+      return range.getClientRects().length;
+    }));
+    expect(lines).toEqual([1, 1]);
+    const barBottom = (await toolbar.boundingBox())!;
+    const fields = await toolbar.locator(':scope > label select, :scope > button').evaluateAll(elements =>
+      elements.map(element => element.getBoundingClientRect().bottom));
+    expect(Math.max(...fields)).toBeLessThanOrEqual(barBottom.y + barBottom.height);
+
     await page.setViewportSize({ width: 840, height: 720 });
     await expectAligned(add.locator('select, button'));
     await expectAligned(controls);
