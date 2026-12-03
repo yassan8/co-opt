@@ -35,7 +35,7 @@ function installVersionUpdatePrompt(): void {
   if (w.__cooptVersionWatcherInstalled) return;
   w.__cooptVersionWatcherInstalled = true;
 
-  const collectVersionedModuleScripts = (doc: Document): string[] => {
+  const collectVersionedAssets = (doc: Document): string[] => {
     try {
       const scripts = Array.from(doc.querySelectorAll('script[type="module"][src]'))
         .map((el) => String((el as HTMLScriptElement).getAttribute('src') || '').trim())
@@ -49,13 +49,15 @@ function installVersionUpdatePrompt(): void {
         })
         .filter((path) => path.includes('/assets/') && /-[A-Za-z0-9_-]+\.js$/i.test(path))
         .sort();
+      const theme = doc.querySelector<HTMLLinkElement>('link#coopt-theme');
+      if (scripts.length && theme) scripts.push(theme.getAttribute('href') || '');
       return scripts;
     } catch (_) {
       return [];
     }
   };
 
-  const currentKey = collectVersionedModuleScripts(document).join('|');
+  const currentKey = collectVersionedAssets(document).join('|');
   if (!currentKey) return;
 
   const checkForUpdate = async () => {
@@ -69,13 +71,15 @@ function installVersionUpdatePrompt(): void {
       if (!html) return;
 
       const parsed = new DOMParser().parseFromString(html, 'text/html');
-      const latestKey = collectVersionedModuleScripts(parsed).join('|');
+      const latestKey = collectVersionedAssets(parsed).join('|');
       if (!latestKey || latestKey === currentKey) return;
 
       (window as any).__cooptVersionPromptDone = true;
       const reloadNow = window.confirm(uiText('A new version is available. Reload now?'));
       if (reloadNow) {
-        window.location.reload();
+        const latest = new URL(window.location.href);
+        latest.searchParams.set('v', String(Date.now()));
+        window.location.replace(latest.href);
       }
     } catch (_) {
       // ignore update check failures
