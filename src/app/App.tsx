@@ -27,6 +27,7 @@ import {
   injectActiveOpticalRows,
   selectCanonicalOptimizedRows,
 } from './optimized-result-sync.ts';
+import { MdiTitlebar } from './MdiTitlebar';
 import MainToolbar from "../ui/components/MainToolbar";
 import ConfigurationSection from "../ui/components/ConfigurationSection";
 import SourceObjectSection, { FieldSection, SourceSection } from "../ui/components/SourceObjectSection";
@@ -15265,6 +15266,7 @@ const collectLegacyCrossRays = async (
             [key]: {
               ...w,
               maximized: false,
+              minimized: false,
               x: restore.x,
               y: restore.y,
               width: restore.width,
@@ -15278,6 +15280,7 @@ const collectLegacyCrossRays = async (
           [key]: {
             ...w,
             maximized: false,
+            minimized: false,
             zIndex: nextZ,
           }
         };
@@ -15314,6 +15317,7 @@ const collectLegacyCrossRays = async (
             [id]: {
               ...w,
               maximized: false,
+              minimized: false,
               x: restore.x,
               y: restore.y,
               width: restore.width,
@@ -15327,6 +15331,7 @@ const collectLegacyCrossRays = async (
           [id]: {
             ...w,
             maximized: false,
+            minimized: false,
             zIndex: nextZ,
           }
         };
@@ -15822,54 +15827,31 @@ const collectLegacyCrossRays = async (
               <div
                 key={s.key}
                 className={`win-mdi-window win-mdi-window--${s.key}${ws.minimized ? ' is-minimized' : ''}${ws.maximized ? ' is-maximized' : ''}${workspaceFocus === s.key ? ' is-focused' : ''}`}
-                style={{ left: ws.x, top: ws.y, width: ws.width, height: ws.minimized ? 44 : ws.height, zIndex: ws.zIndex }}
+                style={{ left: ws.x, top: ws.y, width: ws.width, height: ws.minimized ? 'auto' : ws.height, zIndex: ws.zIndex }}
                 onPointerDownCapture={() => bringMdiToFront(s.key)}
                 onFocusCapture={() => bringMdiToFront(s.key)}
                 onPointerUp={(e) => syncWindowGeometry(s.key, e.currentTarget as HTMLElement)}
                 onMouseUp={(e) => syncWindowGeometry(s.key, e.currentTarget as HTMLElement)}
               >
-                <div
-                  className={`win-mdi-titlebar${workspaceFocus === s.key ? ' is-focused' : ''}`}
-                  onPointerDown={(e) => handleWinTitlePointerDown(e, s.key, ws)}
-                >
-                  <div className="win-mdi-traffic">
-                    <button
-                      type="button"
-                      className="win-mdi-btn win-mdi-btn--close"
-                      title={uiText("Close")}
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onClick={(e) => { e.stopPropagation(); closeMdiWindow(s.key); }}
-                    />
-                    <button
-                      type="button"
-                      className="win-mdi-btn win-mdi-btn--minimize"
-                      title={uiText("Minimize")}
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onClick={(e) => { e.stopPropagation(); minimizeMdiWindow(s.key); }}
-                    />
-                    <button
-                      type="button"
-                      className="win-mdi-btn win-mdi-btn--zoom"
-                      title={uiText("Zoom")}
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onClick={(e) => { e.stopPropagation(); toggleMdiWindowMaximize(s.key); }}
-                    />
-                  </div>
-                  <span className="win-mdi-title">{uiText(s.label)}</span>
-                  <div className="win-mdi-controls">
-                    <button type="button" className="win-mdi-btn win-mdi-btn--ghost" aria-hidden="true" tabIndex={-1} />
-                  </div>
+                <MdiTitlebar
+                  title={uiText(s.label)}
+                  focused={workspaceFocus === s.key}
+                  collapsed={ws.minimized}
+                  maximized={ws.maximized}
+                  contentId={`mdi-workspace-${s.key}`}
+                  onDragStart={e => handleWinTitlePointerDown(e, s.key, ws)}
+                  onToggleCollapse={() => minimizeMdiWindow(s.key)}
+                  onToggleMaximize={() => toggleMdiWindowMaximize(s.key)}
+                  onClose={() => closeMdiWindow(s.key)}
+                />
+                <div id={`mdi-workspace-${s.key}`} className="win-mdi-content" hidden={ws.minimized}>
+                  {s.key === 'configuration' && <ConfigurationSection />}
+                  {s.key === 'source'        && <SourceSection />}
+                  {s.key === 'field'         && <FieldSection />}
+                  {s.key === 'intent'        && <DesignIntentSection />}
+                  {s.key === 'literature'    && <LiteratureImportPanel />}
+                  {s.key === 'requirements'  && <RequirementsSection />}
                 </div>
-                {!ws.minimized && (
-                  <div className="win-mdi-content">
-                    {s.key === 'configuration' && <ConfigurationSection />}
-                    {s.key === 'source'        && <SourceSection />}
-                    {s.key === 'field'         && <FieldSection />}
-                    {s.key === 'intent'        && <DesignIntentSection />}
-                    {s.key === 'literature'    && <LiteratureImportPanel />}
-                    {s.key === 'requirements'  && <RequirementsSection />}
-                  </div>
-                )}
                 <button
                   type="button"
                   className="win-mdi-resizeHandle"
@@ -15886,98 +15868,66 @@ const collectLegacyCrossRays = async (
               <div
                 key={aux.id}
                 className={`win-mdi-window${aux.minimized ? ' is-minimized' : ''}${aux.maximized ? ' is-maximized' : ''}`}
-                style={{ left: aux.x, top: aux.y, width: aux.width, height: aux.minimized ? 44 : aux.height, zIndex: aux.zIndex }}
+                style={{ left: aux.x, top: aux.y, width: aux.width, height: aux.minimized ? 'auto' : aux.height, zIndex: aux.zIndex }}
                 onPointerDownCapture={() => bringMdiAuxToFront(aux.id)}
                 onFocusCapture={() => bringMdiAuxToFront(aux.id)}
                 onPointerUp={(e) => syncAuxWindowGeometry(aux.id, e.currentTarget as HTMLElement)}
                 onMouseUp={(e) => syncAuxWindowGeometry(aux.id, e.currentTarget as HTMLElement)}
               >
-                <div
-                  className="win-mdi-titlebar is-focused"
-                  onPointerDown={(e) => handleWinTitlePointerDown(e, aux.id, aux)}
-                >
-                  <div className="win-mdi-traffic">
-                    {isSystemTextWindow ? (
-                      <button
-                        type="button"
-                        className="win-mdi-btn win-mdi-btn--ghost"
-                        aria-hidden="true"
-                        tabIndex={-1}
-                      />
-                    ) : (
-                      <button
-                        type="button"
-                        className="win-mdi-btn win-mdi-btn--close"
-                        title={uiText("Close")}
-                        onPointerDown={(e) => e.stopPropagation()}
-                        onClick={(e) => { e.stopPropagation(); closeMdiAuxWindow(aux.id); }}
-                      />
-                    )}
-                    <button
-                      type="button"
-                      className="win-mdi-btn win-mdi-btn--minimize"
-                      title={uiText("Minimize")}
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onClick={(e) => { e.stopPropagation(); minimizeMdiAuxWindow(aux.id); }}
-                    />
-                    <button
-                      type="button"
-                      className="win-mdi-btn win-mdi-btn--zoom"
-                      title={uiText("Zoom")}
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onClick={(e) => { e.stopPropagation(); toggleMdiAuxWindowMaximize(aux.id); }}
-                    />
-                  </div>
-                  <span className="win-mdi-title">{uiText(aux.title)}</span>
-                  <div className="win-mdi-controls">
-                    <button type="button" className="win-mdi-btn win-mdi-btn--ghost" aria-hidden="true" tabIndex={-1} />
-                  </div>
-                </div>
-                {!aux.minimized && (
-                  <div className="win-mdi-content" style={isSystemTextWindow ? undefined : { padding: 0 }}>
-                    {isSystemTextWindow ? (
-                      <div className="system-text-window">
-                        <div className="system-text-window__log" ref={systemTextLogRef}>
-                          {systemTextLines.map((line, index) => (
-                            <div key={`line-${index}`} className="system-text-window__line">{uiText(line)}</div>
-                          ))}
-                        </div>
-                        <form
-                          className="system-text-window__commandRow"
-                          onSubmit={(e) => {
-                            e.preventDefault();
-                            const cmd = systemTextCommand;
-                            setSystemTextCommand('');
-                            runSystemTextCommand(cmd);
-                          }}
-                        >
-                          <label className="system-text-window__label" htmlFor="system-text-window-command">{uiText("Command")}</label>
-                          <input
-                            id="system-text-window-command"
-                            className="system-text-window__input"
-                            list="system-text-window-history"
-                            value={systemTextCommand}
-                            onChange={(e) => setSystemTextCommand(e.target.value)}
-                            autoComplete="off"
-                            spellCheck={false}
-                          />
-                          <datalist id="system-text-window-history">
-                            {systemTextHistory.map((entry, index) => (
-                              <option key={`history-${index}`} value={entry} />
-                            ))}
-                          </datalist>
-                        </form>
+                <MdiTitlebar
+                  title={uiText(aux.title)}
+                  focused={true}
+                  collapsed={aux.minimized}
+                  maximized={aux.maximized}
+                  contentId={`mdi-aux-${aux.id}`}
+                  onDragStart={e => handleWinTitlePointerDown(e, aux.id, aux)}
+                  onToggleCollapse={() => minimizeMdiAuxWindow(aux.id)}
+                  onToggleMaximize={() => toggleMdiAuxWindowMaximize(aux.id)}
+                  onClose={isSystemTextWindow ? undefined : () => closeMdiAuxWindow(aux.id)}
+                />
+                <div id={`mdi-aux-${aux.id}`} className="win-mdi-content" hidden={aux.minimized} style={isSystemTextWindow ? undefined : { padding: 0 }}>
+                  {isSystemTextWindow ? (
+                    <div className="system-text-window">
+                      <div className="system-text-window__log" ref={systemTextLogRef}>
+                        {systemTextLines.map((line, index) => (
+                          <div key={`line-${index}`} className="system-text-window__line">{uiText(line)}</div>
+                        ))}
                       </div>
-                    ) : (
-                      <iframe
-                        title={uiText(aux.title)}
-                        src={aux.url}
-                        onFocus={() => bringMdiAuxToFront(aux.id)}
-                        style={{ width: '100%', height: '100%', border: 'none', background: 'var(--ui-bg, #ffffff)' }}
-                      />
-                    )}
-                  </div>
-                )}
+                      <form
+                        className="system-text-window__commandRow"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const cmd = systemTextCommand;
+                          setSystemTextCommand('');
+                          runSystemTextCommand(cmd);
+                        }}
+                      >
+                        <label className="system-text-window__label" htmlFor="system-text-window-command">{uiText("Command")}</label>
+                        <input
+                          id="system-text-window-command"
+                          className="system-text-window__input"
+                          list="system-text-window-history"
+                          value={systemTextCommand}
+                          onChange={(e) => setSystemTextCommand(e.target.value)}
+                          autoComplete="off"
+                          spellCheck={false}
+                        />
+                        <datalist id="system-text-window-history">
+                          {systemTextHistory.map((entry, index) => (
+                            <option key={`history-${index}`} value={entry} />
+                          ))}
+                        </datalist>
+                      </form>
+                    </div>
+                  ) : (
+                    <iframe
+                      title={uiText(aux.title)}
+                      src={aux.url}
+                      onFocus={() => bringMdiAuxToFront(aux.id)}
+                      style={{ width: '100%', height: '100%', border: 'none', background: 'var(--ui-bg, #ffffff)' }}
+                    />
+                  )}
+                </div>
                 <button
                   type="button"
                   className="win-mdi-resizeHandle"
