@@ -13468,11 +13468,7 @@ const collectLegacyCrossRays = async (
   };
 
   const handleMenuMouseEnter = (menu: WorkspaceMenu) => {
-    setOpenMenu(menu);
-  };
-
-  const handleMenuMouseLeave = () => {
-    setOpenMenu(null);
+    setOpenMenu((current) => current === null ? null : menu);
   };
 
   const runMenuAction = (action: () => void) => () => {
@@ -15623,7 +15619,7 @@ const collectLegacyCrossRays = async (
     <div className="app-shell win-mdi-shell">
 
       {/* ── Windows-style menu bar ── */}
-      <div className="app-shell__menubar win-menubar" role="menubar" aria-label={uiText("Application menu")} onMouseLeave={handleMenuMouseLeave}>
+      <div className="app-shell__menubar win-menubar" role="menubar" aria-label={uiText("Application menu")}>
         <div className={`app-shell__menu${openMenu === 'file' ? ' is-open' : ''}`} onMouseEnter={() => handleMenuMouseEnter('file')}>
           <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'file'} onClick={toggleWorkspaceMenu('file')}>{uiText("File")}</button>
           <div className="app-shell__menuPanel" role="menu">
