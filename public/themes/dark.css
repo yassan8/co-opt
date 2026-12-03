@@ -128,3 +128,60 @@ html.dark-mode body :is(.ai-panel,.ai-panel-header,.ai-input-area,.ai-chat-histo
 html.dark-mode body :is(.ai-message-user,.ai-message-content,.ai-panel textarea) {
   background: var(--ui-raised); color: var(--ui-fg);
 }
+
+/* The editors render their own tables and controls inside each MDI window. */
+html.dark-mode :is(#table-source,#table-object) thead,
+html.dark-mode #table-system-requirements .sr-table thead th {
+  background: var(--ui-raised) !important;
+  color: var(--ui-fg);
+  border-color: var(--ui-line) !important;
+}
+html.dark-mode #table-system-requirements .sr-table td,
+html.dark-mode #table-system-requirements .sr-inline-editor {
+  background: var(--ui-panel);
+  border-color: var(--ui-line);
+  color: var(--ui-fg);
+}
+html.dark-mode #table-system-requirements .sr-table :is(input,select,textarea) {
+  background: var(--ui-bg) !important;
+  color: var(--ui-fg) !important;
+  border-color: var(--ui-line) !important;
+}
+html.dark-mode #table-system-requirements .sr-table tbody tr:is(.sr-selected,:hover) td,
+html.dark-mode #table-system-requirements .sr-table tbody tr.sr-selected div {
+  background-color: var(--ui-selected);
+}
+html.dark-mode #table-system-requirements :is(.requirements-react-field > span,.sr-summary) {
+  color: var(--ui-dim);
+}
+html.dark-mode #design-intent-toolbar :is(button:not(.di-primary-button),.di-more-actions > summary),
+html.dark-mode .literature-import-panel :is(button,.literature-import-panel__fileButton) {
+  background: var(--ui-raised);
+  color: var(--ui-fg);
+  border-color: var(--ui-line);
+}
+html.dark-mode #design-intent-toolbar :is(button:not(:disabled),summary):hover,
+html.dark-mode .literature-import-panel :is(button:not(:disabled),.literature-import-panel__fileButton):hover {
+  background: var(--ui-hover);
+}
+html.dark-mode body :is(.di-system-legacy-note,.literature-import-panel__step,.literature-import-panel__empty,
+  .literature-import-panel__status,.literature-import-panel__chips > *,
+  .coopt-legacy-window .metric,.coopt-legacy-window .tuning-params,.coopt-legacy-window .log) {
+  background: var(--ui-panel);
+  border-color: var(--ui-line);
+  color: var(--ui-fg);
+}
+html.dark-mode .di-system-legacy-note { border-left-color: #dda949; }
+html.dark-mode .di-system-legacy-note strong { color: #f4cb84; }
+html.dark-mode body :is(.di-system-workflow b,.literature-import-panel__stepNumber,
+  .optimize-progress-status:not(.is-running,.is-complete,.is-error),.coopt-legacy-window .progress-bar) {
+  background: var(--ui-raised);
+  color: var(--ui-fg);
+}
+html.dark-mode .literature-import-panel :is(h3,h4,label,summary,.literature-import-panel__fileButton span),
+html.dark-mode .coopt-legacy-window .metric-value { color: var(--ui-fg); }
+html.dark-mode .literature-import-panel :is(p,small,.literature-import-panel__hint,.literature-import-panel__field > span),
+html.dark-mode .coopt-legacy-window .metric-label { color: var(--ui-dim); }
+html.dark-mode .literature-import-panel :is(input:not([type="file"]),textarea,select) {
+  background: var(--ui-bg); color: var(--ui-fg); border-color: var(--ui-line);
+}
