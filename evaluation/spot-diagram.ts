@@ -3303,7 +3303,7 @@ export function drawSpotDiagram(spotData, surfaceNumber, containerId, primaryWav
             
             // ケラれたObjectの警告メッセージを表示
             const warningContainer = doc.createElement('div');
-            warningContainer.style.cssText = 'margin-bottom: 30px; padding: 15px; border: 2px solid #ff9800; border-radius: 5px; background-color: #fff3e0;';
+            warningContainer.style.cssText = 'margin-bottom: 30px; padding: 15px; border: 2px solid #ff9800; border-radius: 5px; background-color: var(--ui-panel, #fff3e0);';
             
             const warningTitle = doc.createElement('h4');
             warningTitle.textContent = `Field ${objectData.objectId} (${objectData.objectType})`;
@@ -4033,7 +4033,7 @@ export function drawSpotDiagram(spotData, surfaceNumber, containerId, primaryWav
 
         // Create stats DOM element
         const stats = doc.createElement('div');
-        stats.style.cssText = 'padding: 10px; background: #f9f9f9; border-left: 3px solid #0066cc; margin: 10px 0;';
+        stats.style.cssText = 'padding: 10px; background: var(--ui-panel, #f9f9f9); border-left: 3px solid #0066cc; margin: 10px 0;';
         
         stats.innerHTML = `
             <div><strong>Field ${objectData.objectId} Statistics:</strong></div>

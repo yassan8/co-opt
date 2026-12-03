@@ -15988,7 +15988,7 @@ const collectLegacyCrossRays = async (
                         title={uiText(aux.title)}
                         src={aux.url}
                         onFocus={() => bringMdiAuxToFront(aux.id)}
-                        style={{ width: '100%', height: '100%', border: 'none', background: '#ffffff' }}
+                        style={{ width: '100%', height: '100%', border: 'none', background: 'var(--ui-bg, #ffffff)' }}
                       />
                     )}
                   </div>

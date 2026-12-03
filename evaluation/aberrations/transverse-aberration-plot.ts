@@ -13,6 +13,7 @@
  */
 
 import plotlyScriptUrl from 'plotly.js-dist-min/plotly.min.js?url';
+import { installAppearance } from '../../src/shared/appearance.ts';
 
 /**
  * 横収差図をPlotlyで表示
@@ -519,7 +520,8 @@ export function showTransverseAberrationInNewWindow(aberrationData) {
     }
 
     newWindow.document.title = 'Transverse Aberration Plot';
-    newWindow.document.body.style.backgroundColor = '#f0f0f0';
+    installAppearance(newWindow);
+    newWindow.document.body.style.backgroundColor = 'var(--ui-bg, #f0f0f0)';
     newWindow.document.body.style.margin = '0';
     newWindow.document.body.style.padding = '0';
 

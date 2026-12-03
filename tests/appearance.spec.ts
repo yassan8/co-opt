@@ -42,3 +42,28 @@ test('Settings changes the workspace and open analyses and persists across reloa
   await expect(menu).toHaveCSS('background-color', light);
   await expect(psf.locator('body')).not.toHaveClass(/dark-mode/);
 });
+
+test('dark mode paints the contents of the workspace editors', async ({ page }) => {
+  await page.goto('./', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const settings = page.frameLocator('iframe[src*="coopt_settings_window"]');
+  await settings.getByRole('checkbox', { name: 'Enable Dark Mode' }).check();
+
+  const navigator = page.locator('.win-tree-rail-label');
+  if (await navigator.isVisible()) await navigator.click();
+  const group = page.locator('.win-tree-group-label', { hasText: 'Workspace' });
+  if ((await group.innerText()).includes('▸')) await group.click();
+  const open = (name: string) => page.locator('.win-tree-leaf').getByText(name, { exact: true }).or(
+    page.locator('.win-tree-leaf').filter({ hasText: new RegExp('^' + name + '$') })
+  ).first().click();
+  await open('Source');
+  await expect(page.locator('.win-mdi-content #table-source thead').first()).toHaveCSS('background-color', 'rgb(34, 48, 67)');
+  await open('Field');
+  await expect(page.locator('.win-mdi-content #table-object thead').first()).toHaveCSS('background-color', 'rgb(34, 48, 67)');
+  await open('Requirements');
+  const table = page.locator('.win-mdi-content #table-system-requirements');
+  await expect(table.locator('th').first()).toHaveCSS('background-color', 'rgb(34, 48, 67)');
+  await expect(table.locator('select').first()).toHaveCSS('background-color', 'rgb(16, 24, 34)');
+  await open('Prescription Import');
+  await expect(page.locator('.win-mdi-content .literature-import-panel__step').first()).toHaveCSS('background-color', 'rgb(25, 35, 49)');
+});

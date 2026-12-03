@@ -5672,6 +5672,8 @@ function setupSuggestOptimizeButtons(): void {
 </body>
 </html>
             `);
+            popup.document.close();
+            installAppearance(popup);
         } catch (err) {
             console.error('❌ Failed to open optimization popup:', err);
         }
