@@ -33,16 +33,35 @@ test('navigator uses a single arrow to expand and collapse', async ({ page }) =>
   const open = navigator.getByRole('button', { name: 'Open navigator', expanded: false });
   const close = navigator.getByRole('button', { name: 'Collapse navigator', expanded: true });
 
-  await expect(navigator).toHaveText('→');
+  async function checkArrow(button: typeof open, pointsRight: boolean) {
+    const arrow = button.locator('svg path');
+    await expect(arrow).toBeVisible();
+    const geometry = await arrow.evaluate(element => {
+      const path = element as SVGPathElement;
+      const frame = path.closest('button')!.getBoundingClientRect();
+      const bounds = path.getBoundingClientRect();
+      const tail = path.getPointAtLength(0).matrixTransform(path.getScreenCTM()!);
+      return {
+        offsetY: (bounds.top + bounds.bottom - frame.top - frame.bottom) / 2,
+        pointsRight: tail.x < bounds.left + bounds.width / 2,
+      };
+    });
+    expect(Math.abs(geometry.offsetY)).toBeLessThan(0.5);
+    expect(geometry.pointsRight).toBe(pointsRight);
+  }
+
+  await expect(navigator.getByRole('button')).toHaveCount(1);
+  await expect(navigator).toHaveText('');
+  await checkArrow(open, true);
   await open.click();
-  await expect(close).toHaveText('←');
+  await checkArrow(close, false);
   await expect(navigator.getByText('Workspace', { exact: true })).toBeVisible();
   await page.reload({ waitUntil: 'domcontentloaded' });
   await close.press('Enter');
-  await expect(navigator).toHaveText('→');
+  await expect(navigator).toHaveText('');
   await expect(open).toBeFocused();
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(open).toHaveText('→');
+  await checkArrow(open, true);
 });
 
 test('creates and selects a named configuration, then opens Optimize directly', async ({ page }) => {

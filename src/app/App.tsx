@@ -15715,7 +15715,10 @@ const collectLegacyCrossRays = async (
               aria-label={navigatorCollapsed ? uiText("Open navigator") : uiText("Collapse navigator")}
               title={navigatorCollapsed ? uiText("Open Navigator") : uiText("Collapse Navigator")}
             >
-              <span aria-hidden="true">{navigatorCollapsed ? '→' : '←'}</span>
+              <svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 18 18"
+                fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M2 9h14 M11 4l5 5-5 5" />
+              </svg>
             </button>
           </div>
 
