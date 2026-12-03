@@ -101,9 +101,10 @@ html.dark-mode body :is(.settings-field-row > span,.analysis-window-field > span
   .command-workspace__line.is-notice,.win-statusbar-pane) { color: var(--ui-dim); }
 html.dark-mode body .command-prescription :is(th,td) button,
 html.dark-mode body .command-workspace__tabs button { background: transparent; }
-html.dark-mode body .win-mdi-titlebar .win-mdi-btn--close { background: #e65d62; }
-html.dark-mode body .win-mdi-titlebar .win-mdi-btn--minimize { background: #dfa32c; }
-html.dark-mode body .win-mdi-titlebar .win-mdi-btn--zoom { background: #4aba77; }
+html.dark-mode .win-mdi-titlebar {
+  --mdi-action-hover: #ffffff1f;
+  --mdi-action-active: #ffffff36;
+}
 
 /* Plotly draws chrome as SVG with inline paint. Target the paper, axes and glyphs,
    leaving trace paths, heatmaps, spectral images and colour bars untouched. */

@@ -5086,11 +5086,14 @@ h4 {
     overflow: hidden;
 }
 
-.win-mdi-window.is-minimized {
-    overflow: hidden;
-}
+.win-mdi-window.is-minimized { min-height: 0; }
+
+.win-mdi-content[hidden] { display: none; }
 
 .win-mdi-titlebar {
+    --mdi-action-hover: #00000012;
+    --mdi-action-active: #00000024;
+    color: #1f2937;
     height: 34px;
     display: flex;
     align-items: center;
@@ -5104,29 +5107,51 @@ h4 {
     background: #dbeafe;
 }
 
-.win-mdi-traffic {
-    display: inline-flex;
-    gap: 6px;
+.win-mdi-controls {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 2px;
+    margin-inline-start: auto;
 }
 
-.win-mdi-btn {
-    width: 14px;
-    height: 14px;
-    border-radius: 50%;
-    border: 1px solid rgba(0, 0, 0, 0.15);
-    background: #e5e7eb;
+.win-mdi-titlebar .win-mdi-btn {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
     padding: 0;
+    margin: 0;
+    color: inherit;
+    background: transparent;
+    border: 0;
+    border-radius: 4px;
+    box-shadow: none;
+    transform: none;
+    transition: background-color 100ms ease;
 }
 
-.win-mdi-btn--close { background: #ef4444; }
-.win-mdi-btn--minimize { background: #f59e0b; }
-.win-mdi-btn--zoom { background: #22c55e; }
-.win-mdi-btn--ghost { opacity: 0; pointer-events: none; }
+.win-mdi-btn svg { display: block; }
+
+.win-mdi-titlebar .win-mdi-btn:hover,
+.win-mdi-titlebar .win-mdi-btn:focus-visible { background: var(--mdi-action-hover); }
+
+.win-mdi-titlebar .win-mdi-btn:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
+}
+
+.win-mdi-titlebar .win-mdi-btn:active { background: var(--mdi-action-active); }
 
 .win-mdi-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: start;
     font-size: 12px;
     font-weight: 600;
-    color: #1f2937;
+    color: inherit;
 }
 
 .win-mdi-content {
