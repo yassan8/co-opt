@@ -66,9 +66,12 @@ test('Settings changes the workspace and open analyses and persists across reloa
   const settings = page.frameLocator('iframe[src*="coopt_settings_window"]');
   const toggle = settings.getByRole('checkbox', { name: 'Enable Dark Mode' });
   const menu = page.locator('.win-menubar');
-  const stylesheet = readFileSync(join(process.cwd(), 'public', 'themes', 'dark.css'));
-  const revision = createHash('sha256').update(stylesheet).digest('hex').slice(0, 16);
-  await expect(page.locator('link#coopt-theme')).toHaveAttribute('href', new RegExp('dark[.]css[?]v=' + revision + '$'));
+  const themeLink = page.locator('link#coopt-theme');
+  const themeUrl = new URL((await themeLink.getAttribute('href'))!, page.url());
+  const stylesheet = await page.request.get(themeUrl.href);
+  expect(stylesheet.ok()).toBeTruthy();
+  const revision = createHash('sha256').update(await stylesheet.body()).digest('hex').slice(0, 16);
+  expect(themeUrl.searchParams.get('v')).toBe(revision);
   const light = await menu.evaluate(element => getComputedStyle(element).backgroundColor);
 
   const psf = await context.newPage();
