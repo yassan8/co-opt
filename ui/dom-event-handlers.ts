@@ -1,3 +1,4 @@
+import { installAppearance } from '../src/shared/appearance.ts';
 import { setUiLabel, setUiTitle } from '../src/shared/ui-language.ts';
 // ui/dom-event-handlers.ts
 // DOM event handlers orchestration: comprehensive UI management for the entire application
@@ -4131,6 +4132,7 @@ function setupOptimizeDesignIntentButton(): void {
      </body>
     </html>`);
                     popup.document.close();
+                    installAppearance(popup);
 
                     try {
                         const varsEl = popup.document.getElementById('opt-vars');
@@ -9738,6 +9740,7 @@ function openZoomControlWindow(): void {
 </body>
 </html>`);
         popup.document.close();
+        installAppearance(popup);
 }
 
 try {

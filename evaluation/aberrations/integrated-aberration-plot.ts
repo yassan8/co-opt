@@ -12,6 +12,7 @@
  */
 
 import plotlyScriptUrl from 'plotly.js-dist-min/plotly.min.js?url';
+import { installAppearance } from '../../src/shared/appearance.ts';
 
 /**
  * 波長から色を取得（6段階スペクトル）
@@ -187,6 +188,7 @@ export function plotIntegratedAberrationDiagram(longitudinalData, astigmatismDat
         </html>
     `);
     newWindow.document.close();
+    installAppearance(newWindow);
 
     const checkPlotly = setInterval(() => {
         if (newWindow.Plotly) {

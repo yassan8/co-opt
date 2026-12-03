@@ -5,6 +5,7 @@
  */
 
 import { getSystemContext } from './ai-context.ts';
+import { installAppearance } from '../src/shared/appearance.ts';
 import { requestRefreshBlockInspector } from '../core/window-facade.ts';
 import { BLOCK_SCHEMA_VERSION, expandBlocksToOpticalSystemRows, deriveBlocksFromLegacyOpticalSystemRows } from '../data/block-schema.ts';
 import {
@@ -593,7 +594,7 @@ function openAIAssistantPopup() {
 
                 try { popup.document.open(); } catch (_) {}
                 try { popup.document.write(html); } catch (_) {}
-                try { popup.document.close(); } catch (_) {}
+                try { popup.document.close(); installAppearance(popup); } catch (_) {}
                 try { popup.focus(); } catch (_) {}
                 return true;
         } catch (e) {
