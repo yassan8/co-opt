@@ -110,4 +110,15 @@ test('dark mode paints the contents of the workspace editors', async ({ page }) 
   const patent = page.locator('.win-mdi-content .literature-import-panel__step').first();
   await patent.locator('summary').click();
   await expect(patent.locator('textarea')).toHaveCSS('background-color', 'rgb(34, 48, 67)');
+  await open('System Console');
+  const consoleWindow = page.locator('.win-mdi-window').filter({has: page.locator('.win-mdi-title', {hasText: 'System Console'})}).first();
+  await expect(consoleWindow).toBeVisible();
+  const lightSurfaces = await consoleWindow.locator('.win-mdi-content').evaluate(element =>
+    [element, ...element.querySelectorAll('div, form, input, textarea')].filter(node => {
+      if (!(node instanceof HTMLElement) || !node.offsetWidth || !node.offsetHeight) return false;
+      const rgb = getComputedStyle(node).backgroundColor.match(/^rgb\((\d+), (\d+), (\d+)\)$/);
+      return rgb && Math.min(...rgb.slice(1).map(Number)) >= 184;
+    }).map(node => node.className)
+  );
+  expect(lightSurfaces).toEqual([]);
 });

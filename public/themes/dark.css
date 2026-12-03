@@ -206,3 +206,17 @@ html.dark-mode .literature-import-panel :is(.literature-import-panel__advanced,.
   background: var(--ui-panel); border-color: var(--ui-line); color: var(--ui-fg);
 }
 html.dark-mode .literature-import-panel :is(.literature-import-panel__grid label span,.literature-import-panel__importRow > span) { color: var(--ui-dim); }
+
+html.dark-mode .system-text-window,
+html.dark-mode .system-text-window__commandRow {
+  background: var(--ui-panel);
+  color: var(--ui-fg);
+  border-color: var(--ui-line);
+}
+html.dark-mode .system-text-window__log,
+html.dark-mode .system-text-window__input {
+  background: var(--ui-bg);
+  color: var(--ui-fg);
+  border-color: var(--ui-line);
+}
+html.dark-mode .system-text-window__label { color: var(--ui-fg); }
