@@ -4,25 +4,59 @@ import { join } from 'node:path';
 
 test.use({ locale: 'en-US' });
 
-test('Help opens the current revision of the manual in another tab', async ({ page, context }) => {
-  const directory = join(process.cwd(), 'public', 'manual');
-  const revisions = readdirSync(directory).filter(name => /^co-opt_Manual_rev\d+\.pdf$/.test(name));
-  const latest = revisions.sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).at(-1)!;
+for (const [edition, label] of [['JA', 'Manual (日本語)'], ['EN', 'Manual (ENG)']]) {
+  test('Help opens the current ' + edition + ' manual in another tab', async ({ page, context }) => {
+    const directory = join(process.cwd(), 'public', 'manual');
+    const revisions = readdirSync(directory).filter(name => new RegExp('^co-opt_Manual_' + edition + '_rev[0-9]+[.]pdf$').test(name));
+    const latest = revisions.sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).at(-1)!;
+    await page.goto('./', { waitUntil: 'domcontentloaded' });
+    await page.locator('.win-menubar').getByRole('button', { name: 'Help', exact: true }).click();
+    const link = page.getByRole('link', { name: label, exact: true });
+    const href = await link.getAttribute('href');
+    expect(href?.split('/').pop()).toBe(latest);
+    const destination = new URL(href!, page.url()).href;
+    const [response] = await Promise.all([
+      context.waitForEvent('response', res => res.url() === destination && res.request().isNavigationRequest()),
+      context.waitForEvent('page'),
+      link.click(),
+    ]);
+    expect(response.status()).toBe(200);
+    const pdf = await page.request.get(destination);
+    expect((await pdf.body()).equals(readFileSync(join(directory, latest)))).toBeTruthy();
+  });
+}
+
+test('creates and selects a named configuration, then opens Optimize directly', async ({ page }) => {
   await page.goto('./', { waitUntil: 'domcontentloaded' });
-  await page.locator('.win-menubar').getByRole('button', { name: 'Help', exact: true }).click();
-  const link = page.getByRole('link', { name: 'Manual (PDF)' });
-  const href = await link.getAttribute('href');
-  expect(href?.split('/').pop()).toBe(latest);
-  const destination = new URL(href!, page.url()).href;
-  const [navigation] = await Promise.all([
-    context.waitForEvent('response', res => res.url() === destination && res.request().isNavigationRequest()),
-    context.waitForEvent('page'),
-    link.click(),
-  ]);
-  expect(navigation.status()).toBe(200);
-  const pdf = await page.request.get(destination);
-  expect(pdf.ok()).toBeTruthy();
-  expect((await pdf.body()).equals(readFileSync(join(directory, latest)))).toBeTruthy();
+  const rail = page.locator('.win-tree-rail-label');
+  if (await rail.isVisible()) await rail.click();
+  const group = page.locator('.win-tree-group-label', { hasText: 'Workspace' });
+  if ((await group.innerText()).includes('▸')) await group.click();
+  await page.locator('.win-tree-leaf').filter({ hasText: /^Config$/ }).click();
+  const panel = page.locator('.win-mdi-window--configuration');
+  const rows = panel.locator('.config-order-row');
+  const count = await rows.count();
+  const originalId = await panel.locator('.config-order-row.active').getAttribute('data-config-id');
+  // The configuration editor must also work when the source editor has not mounted.
+  const sourceSnapshot = () => page.evaluate(() => {
+    const state = (window as any).__cooptSystemConfig;
+    const active = state.configurations.find((config: {id: string | number}) => String(config.id) === String(state.activeConfigId));
+    return active.sourceSets.map((set: {rows: unknown[]}) => set.rows);
+  });
+  const originalSources = await sourceSnapshot();
+  expect(originalSources.flat().length).toBeGreaterThan(0);
+  await page.evaluate(() => { (window as any).tableSource = undefined; });
+  await panel.locator('#add-config-btn').click();
+  const name = panel.getByRole('textbox', {name: 'Configuration name'});
+  await name.fill('Comparison design');
+  await name.press('Enter');
+  await expect(rows).toHaveCount(count + 1);
+  await expect(panel.locator('.config-order-row.active .config-order-name')).toHaveText(/^Comparison design\s*★?$/);
+  expect(await sourceSnapshot()).toEqual(originalSources);
+  await panel.locator('[data-config-id="' + originalId + '"]').click();
+  await expect(panel.locator('.config-order-row.active')).toHaveAttribute('data-config-id', originalId!);
+  await page.locator('.win-menubar').getByRole('button', {name: 'Optimize', exact: true}).click();
+  await expect(page.frameLocator('iframe[src*="coopt_optimize_window"]').getByRole('button', {name: 'Run', exact: true})).toBeVisible();
 });
 
 test('Settings changes the workspace and open analyses and persists across reload', async ({ page, context }) => {
@@ -71,6 +105,9 @@ test('dark mode paints the contents of the workspace editors', async ({ page }) 
   const table = page.locator('.win-mdi-content #table-system-requirements');
   await expect(table.locator('th').first()).toHaveCSS('background-color', 'rgb(34, 48, 67)');
   await expect(table.locator('select').first()).toHaveCSS('background-color', 'rgb(16, 24, 34)');
-  await open('Prescription Import');
+  await open('Patent Data Import (Beta)');
   await expect(page.locator('.win-mdi-content .literature-import-panel__step').first()).toHaveCSS('background-color', 'rgb(25, 35, 49)');
+  const patent = page.locator('.win-mdi-content .literature-import-panel__step').first();
+  await patent.locator('summary').click();
+  await expect(patent.locator('textarea')).toHaveCSS('background-color', 'rgb(34, 48, 67)');
 });

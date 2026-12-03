@@ -967,11 +967,13 @@ export function saveCurrentToActiveConfiguration(options: SaveConfigurationOptio
   // Source/Field tables edit the currently selected named sets in this config.
   normalizeLensSectionAnalysisInputs(activeConfig);
   try {
-    const globalSource = w.tableSource ? w.tableSource.getData() : [];
-    storageSetItem('sourceTableData', JSON.stringify(globalSource));
-    const activeSourceSet = activeConfig.sourceSets?.find((set) => set.id === getActiveAnalysisSetId('source', activeConfig));
-    if (activeSourceSet && Array.isArray(globalSource)) activeSourceSet.rows = cloneRowsForAnalysisSet(globalSource);
-    if (Array.isArray(globalSource)) activeConfig.source = cloneRowsForAnalysisSet(globalSource);
+    const globalSource = w.tableSource?.getData?.();
+    if (Array.isArray(globalSource)) {
+      storageSetItem('sourceTableData', JSON.stringify(globalSource));
+      const activeSourceSet = activeConfig.sourceSets?.find((set) => set.id === getActiveAnalysisSetId('source', activeConfig));
+      if (activeSourceSet) activeSourceSet.rows = cloneRowsForAnalysisSet(globalSource);
+      activeConfig.source = cloneRowsForAnalysisSet(globalSource);
+    }
   } catch (_) {}
   
   // Do not wipe object rows when this window does not host the Object table
@@ -1003,7 +1005,7 @@ export function saveCurrentToActiveConfiguration(options: SaveConfigurationOptio
     return [];
   })();
   if (!configurationHasBlocks(activeConfig) || shouldPreferImportedOpticalRows(activeConfig)) {
-    activeConfig.opticalSystem = opticalRowsFromTable;
+    if (w.tableOpticalSystem || opticalRowsFromTable.length > 0) activeConfig.opticalSystem = opticalRowsFromTable;
   } else {
     try {
       if (options.syncExpandedRowsToBlocks !== false && Array.isArray(opticalRowsFromTable) && opticalRowsFromTable.length > 0 && typeof w.__cooptSyncRowsBackToActiveBlocks === 'function') {

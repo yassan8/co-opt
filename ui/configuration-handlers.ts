@@ -386,21 +386,11 @@ function handleConfigurationReorder(targetConfigId: string, position: 'before' |
   updateConfigInfo();
 }
 
-async function activateConfiguration(newConfigId: string): Promise<void> {
+async function activateConfiguration(newConfigId: string, currentAlreadySaved = false): Promise<void> {
   const normalizedConfigId = String(newConfigId ?? '').trim();
   const currentConfigId = getActiveConfigId();
 
   if (!normalizedConfigId || String(normalizedConfigId) === String(currentConfigId)) {
-    return;
-  }
-
-  if (!areTablesReady()) {
-    console.warn('⚠️ [Configuration] Tables not ready yet, deferring config switch...');
-    setTimeout(() => {
-      if (areTablesReady()) {
-        void activateConfiguration(normalizedConfigId);
-      }
-    }, 500);
     return;
   }
 
@@ -419,10 +409,8 @@ async function activateConfiguration(newConfigId: string): Promise<void> {
 
   console.log(`🔄 [Configuration] Switching from ${currentConfigId} to ${normalizedConfigId}...`);
   console.log(`💾 [Configuration] Saving current config ${currentConfigId} before switch...`);
-  saveCurrentToActiveConfiguration();
-  console.log('✅ [Configuration] Current config saved');
-
   try {
+    if (!currentAlreadySaved) saveCurrentToActiveConfiguration();
     setActiveConfiguration(normalizedConfigId);
 
     const targetConfig = getActiveConfiguration();
@@ -707,23 +695,19 @@ function setupConfigurationEventListeners(): void {
 /**
  * Configuration追加ハンドラー
  */
-function handleAddConfiguration(): void {
-  const name = prompt('新しいConfiguration名を入力してください:', `Config ${getConfigurationList().length + 1}`);
-  
-  if (!name || name.trim() === '') {
-    return;
-  }
-  
-  // 現在の編集内容を保存してから追加
+export async function createWorkspaceConfiguration(name: string): Promise<void> {
+  if (!name.trim()) throw new Error(uiText("Enter a configuration name."));
+  if (isConfigurationSwitching) throw new Error(uiText("Wait for the current configuration to finish loading."));
   saveCurrentToActiveConfiguration();
-  
-  const newId = addConfiguration(name.trim());
-  
-  if (newId) {
-    alert(`Configuration "${name}" を作成しました。`);
-    updateConfigurationSelect();
-    updateConfigInfo();
-  }
+  const id = addConfiguration(name.trim());
+  updateConfigurationSelect();
+  updateConfigInfo();
+  await activateConfiguration(String(id), true);
+}
+
+function handleAddConfiguration(): void {
+  const name = prompt(uiText("Configuration name"), uiText("Config") + ' ' + (getConfigurationList().length + 1));
+  if (name?.trim()) void createWorkspaceConfiguration(name).catch(error => alert(error.message));
 }
 
 /**
