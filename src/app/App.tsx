@@ -15948,7 +15948,7 @@ const collectLegacyCrossRays = async (
                       <div className="system-text-window">
                         <div className="system-text-window__log" ref={systemTextLogRef}>
                           {systemTextLines.map((line, index) => (
-                            <div key={`line-${index}`} className="system-text-window__line">{line}</div>
+                            <div key={`line-${index}`} className="system-text-window__line">{uiText(line)}</div>
                           ))}
                         </div>
                         <form
@@ -15960,7 +15960,7 @@ const collectLegacyCrossRays = async (
                             runSystemTextCommand(cmd);
                           }}
                         >
-                          <label className="system-text-window__label" htmlFor="system-text-window-command">Command</label>
+                          <label className="system-text-window__label" htmlFor="system-text-window-command">{uiText("Command")}</label>
                           <input
                             id="system-text-window-command"
                             className="system-text-window__input"

@@ -1,5 +1,8 @@
 // English source labels and their Japanese interface equivalents.
 export const uiMessages: Record<string, string> = {
+  "Command": "コマンド",
+  "co-opt System Console": "co-opt システムコンソール",
+  "Type \"help\" for commands. Type \"cls\" to clear window.": "help でコマンド一覧を表示し、cls でログを消去します。",
   "Patent Data Import (Beta)": "パテントデータの読み込み（試験版）",
   "Configuration name": "構成名",
   "Enter a configuration name.": "構成名を入力してください。",
