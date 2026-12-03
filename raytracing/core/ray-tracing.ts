@@ -4283,7 +4283,7 @@ function __traceRayHitPointBatch_lockstep(opticalSystemRows, rays, n0, targetSur
     const radius = Number(row.radius);
     const isIdealThinLens = __rtIsThinLensRow(row);
     const isPlaneSurface = isIdealThinLens || !Number.isFinite(radius) || radius === 0;
-    const rowIsStopSurface = __rtIsStopSurfaceRow(row);
+    const apertureOnlyStop = __rtIsStopSurfaceRow(row) && !rayParaxial.hasStopMedium(row);
     const rowIsImageSurface = __rtIsImageSurfaceRow(row);
     const surfType = String(row.surfType ?? row.type ?? '').trim().toLowerCase();
     const isToricSurface = !isIdealThinLens && surfType === 'toric';
@@ -4730,7 +4730,7 @@ function __traceRayHitPointBatch_lockstep(opticalSystemRows, rays, n0, targetSur
     const isMirror = String(row?.material ?? '').trim().toUpperCase() === 'MIRROR';
     let rustRefractOut = null;
     let rustRefractN2 = null;
-    if (!isIdealThinLens && !isMirror && !rowIsStopSurface && !rowIsImageSurface && useRustWasm && pendingNormalRows.length) {
+    if (!isIdealThinLens && !isMirror && !apertureOnlyStop && !rowIsImageSurface && useRustWasm && pendingNormalRows.length) {
       const buffers = __ensureRustRefractBuffers(pendingNormalRows.length);
       if (buffers) {
         for (let p = 0; p < pendingNormalRows.length; p++) {
@@ -4832,7 +4832,7 @@ function __traceRayHitPointBatch_lockstep(opticalSystemRows, rays, n0, targetSur
             s.dir = reflectRay(s.dir, globalNormal);
           }
         }
-      } else if (rowIsStopSurface || rowIsImageSurface) {
+      } else if (apertureOnlyStop || rowIsImageSurface) {
         // Stop/Image面は開口制限のみ。屈折計算も媒質更新も行わない。
       } else {
         if (rustRefractOut) {
@@ -6269,7 +6269,7 @@ function __traceRayEvalBatch_lockstep(opticalSystemRows, rays, n0, targetSurface
     const radius = Number(row.radius);
     const isIdealThinLens = __rtIsThinLensRow(row);
     const isPlaneSurface = isIdealThinLens || !Number.isFinite(radius) || radius === 0;
-    const rowIsStopSurface = __rtIsStopSurfaceRow(row);
+    const apertureOnlyStop = __rtIsStopSurfaceRow(row) && !rayParaxial.hasStopMedium(row);
     const rowIsImageSurface = __rtIsImageSurfaceRow(row);
     const surfType = String(row.surfType ?? row.type ?? '').trim().toLowerCase();
     const isToricSurface = !isIdealThinLens && surfType === 'toric';
@@ -6683,7 +6683,7 @@ function __traceRayEvalBatch_lockstep(opticalSystemRows, rays, n0, targetSurface
     const isMirror = String(row?.material ?? '').trim().toUpperCase() === 'MIRROR';
     let rustRefractOut = null;
     let rustRefractN2 = null;
-    if (!isIdealThinLens && !isMirror && !rowIsStopSurface && !rowIsImageSurface && useRustWasm && pendingNormalRows.length) {
+    if (!isIdealThinLens && !isMirror && !apertureOnlyStop && !rowIsImageSurface && useRustWasm && pendingNormalRows.length) {
       const buffers = __ensureRustRefractBuffers(pendingNormalRows.length);
       if (buffers) {
         for (let p = 0; p < pendingNormalRows.length; p++) {
@@ -6776,7 +6776,7 @@ function __traceRayEvalBatch_lockstep(opticalSystemRows, rays, n0, targetSurface
             s.dir = reflectRay(s.dir, globalNormal);
           }
         }
-      } else if (rowIsStopSurface || rowIsImageSurface) {
+      } else if (apertureOnlyStop || rowIsImageSurface) {
         // Stop/Image面は開口制限のみ。屈折計算も媒質更新も行わない。
       } else {
         if (rustRefractOut) {
@@ -7124,7 +7124,7 @@ function __traceRay_impl(opticalSystemRows, ray0, n0 = 1.0, debugLog = null, max
 
     // マテリアルタイプの判定（通常面では純粋にマテリアル判定のみ、CB面では座標変換パラメータとして使用）
     const materialType = (typeof row.material === 'string' && row.material === "MIRROR") ? "MIRROR" : "REFRACTIVE";
-    const rowIsStopSurface = __rtIsStopSurfaceRow(row);
+    const apertureOnlyStop = __rtIsStopSurfaceRow(row) && !rayParaxial.hasStopMedium(row);
     const rowIsImageSurface = __rtIsImageSurfaceRow(row);
     const isThinLensSurface = __rtIsThinLensRow(row);
     const isThinLensBackSurface = __rtIsThinLensBackRow(row);
@@ -7951,7 +7951,7 @@ function __traceRay_impl(opticalSystemRows, ray0, n0 = 1.0, debugLog = null, max
         }
         // 光線方向はそのまま維持（透過）
       }
-    } else if (rowIsStopSurface || rowIsImageSurface || isEvaluationSurface) {
+    } else if (apertureOnlyStop || rowIsImageSurface || isEvaluationSurface) {
       // Stop/Image/評価面は開口制限・評価のみ。媒質は変化させない。
       if (isDetailedDebug) {
         debugLog.push(`Stop/Image/Eval surface: keep refractive index n=${n.toFixed(6)} (no medium transition)`);

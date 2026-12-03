@@ -1,6 +1,8 @@
 import { uiText, analysisChoice } from '../shared/ui-language';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Plotly from 'plotly.js-dist-min';
+import { getActiveConfiguration, loadSystemConfigurations, saveSystemConfigurations } from '../../data/table-configuration';
+import { runNativeOpdMap, runNativeOpdRmsWaves } from '../desktop/ipc/client';
 import {
   ANALYSIS_PUPIL_SAMPLING_OPTIONS,
   AnalysisGridSamplingField,
@@ -158,6 +160,8 @@ export function WavefrontAnalysisPage() {
   const [progressText, setProgressText] = useState('');
   const [error, setError] = useState('');
 
+  const [optalixRadius, setOptalixRadius] = useState('');
+  const [optalixRms, setOptalixRms] = useState<number | null>(null);
   const refreshObjects = useCallback(() => {
     const host = getBestHost();
     const next = buildObjectOptions(host);
@@ -166,6 +170,63 @@ export function WavefrontAnalysisPage() {
   }, []);
 
   useEffect(() => {
+  useEffect(() => {
+    const refresh = () => {
+      const config = getBestHost()?.getActiveConfiguration?.() ?? getActiveConfiguration();
+      setOptalixRadius(String(config?.systemData?.optalixReferenceSphereRadiusMm ?? ''));
+    };
+    refresh();
+    window.addEventListener('storage', refresh);
+    return () => window.removeEventListener('storage', refresh);
+  }, []);
+
+  const runOptalixRms = async () => {
+    const radiusMm = Number(optalixRadius);
+    if (!Number.isFinite(radiusMm) || radiusMm <= 0) {
+      setError(uiText('Enter a positive reference sphere radius in mm.'));
+      return;
+    }
+    setBusy(true);
+    setError('');
+    setOptalixRms(null);
+    try {
+      const host = getBestHost();
+      const system = (host.loadSystemConfigurations?.() ?? loadSystemConfigurations()) as ReturnType<typeof loadSystemConfigurations>;
+      const config = system.configurations.find(entry => String(entry.id) === String(system.activeConfigId));
+      if (!config) throw new Error('No active optical configuration.');
+      const sourceRows = config.source ?? [];
+      const wavelengthUm = Number(sourceRows.find(row => /primary/i.test(String(row.primary ?? '')))?.wavelength);
+      if (!(wavelengthUm > 0)) throw new Error('Set the primary wavelength before calculating wavefront RMS.');
+      const pupilDiameter = Number(config.systemData?.entrancePupilDiameterMm);
+      const request = {
+        opticalSystemRows: getRows(host, 'optical'), sourceRows, objectRows: getRows(host, 'object'),
+        objectIndex: Number(objectIndex), wavelengthUm, opdReferenceWavelengthUm: wavelengthUm,
+        pupilRadiusMm: pupilDiameter > 0 ? pupilDiameter / 2 : undefined,
+        pupilSamplingMode: 'entrance' as const, pupilNormalizationMode: 'fixed-entrance-pupil' as const,
+        referenceMode: 'optalix-direct' as const, opdDisplayMode: 'raw' as const,
+        referenceSphereOptions: { referenceSphereWavelengthMode: 'per-wavelength' as const },
+      };
+      const initial = await runNativeOpdMap({ ...request, gridSize: 17 });
+      const center = initial.chiefImagePoint;
+      const incident = initial.chiefSurfaceTrace?.find(entry => entry.surfaceIndex === initial.targetSurface)?.direction;
+      if (!center || !incident) throw new Error('The chief ray at the image surface is unavailable.');
+      const direction = { x: -incident.x, y: -incident.y, z: -incident.z };
+      const result = await runNativeOpdRmsWaves({
+        ...request, gridSize: 1025,
+        referenceSphereGeometry: { center, direction, radiusMm },
+      });
+      if (!Number.isFinite(result.rmsWaves)) throw new Error('No finite wavefront RMS was returned.');
+      config.systemData = { ...config.systemData, optalixReferenceSphereRadiusMm: radiusMm };
+      if (host.saveSystemConfigurations) host.saveSystemConfigurations(system);
+      else saveSystemConfigurations(system);
+      setOptalixRms(result.rmsWaves);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setBusy(false);
+    }
+  };
+
     (window as any).Plotly = (window as any).Plotly || Plotly;
     refreshObjects();
     const refresh = () => refreshObjects();
@@ -356,9 +417,12 @@ export function WavefrontAnalysisPage() {
         </div></details>
         <button className="analysis-window-primary-action" type="button" title={uiText("Show wavefront diagram")} onClick={() => void run()} disabled={busy}>{busy ? uiText("Calculating…") : uiText("Show")}</button>
       </div>
+        <label className="analysis-window-field"><span>{uiText('OpTaliX reference sphere radius (mm)')}</span><input type="number" min="0" step="any" value={optalixRadius} onChange={event => { setOptalixRadius(event.target.value); setOptalixRms(null); }} /></label>
+        <button type="button" onClick={() => void runOptalixRms()} disabled={busy || !optalixRadius}>{uiText('Calculate OpTaliX RMS')}</button>
       {(busy || !!progressText) ? <ProgressBar value={progress} text={progressText || 'Working...'} /> : null}
       {error ? <div className="analysis-window-error">{error}</div> : null}
       <div className="analysis-window-opd-content">
+      {optalixRms !== null ? <output className="analysis-window-opd-stats">OpTaliX RMS {optalixRms.toFixed(8)} λ</output> : null}
         <div id="analysis-opd-chart-stats" className="analysis-window-opd-stats" />
         <div id="analysis-opd-chart" className="analysis-window-chart analysis-window-opd-chart" ref={chartRef} />
       </div>
