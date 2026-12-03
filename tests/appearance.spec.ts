@@ -27,9 +27,27 @@ for (const [edition, label] of [['JA', 'Manual (日本語)'], ['EN', 'Manual (EN
   });
 }
 
+test('navigator uses a single arrow to expand and collapse', async ({ page }) => {
+  await page.goto('./', { waitUntil: 'domcontentloaded' });
+  const navigator = page.getByRole('complementary', { name: 'Workspace navigator' });
+  const open = navigator.getByRole('button', { name: 'Open navigator', expanded: false });
+  const close = navigator.getByRole('button', { name: 'Collapse navigator', expanded: true });
+
+  await expect(navigator).toHaveText('→');
+  await open.click();
+  await expect(close).toHaveText('←');
+  await expect(navigator.getByText('Workspace', { exact: true })).toBeVisible();
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await close.press('Enter');
+  await expect(navigator).toHaveText('→');
+  await expect(open).toBeFocused();
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(open).toHaveText('→');
+});
+
 test('creates and selects a named configuration, then opens Optimize directly', async ({ page }) => {
   await page.goto('./', { waitUntil: 'domcontentloaded' });
-  const rail = page.locator('.win-tree-rail-label');
+  const rail = page.getByRole('button', { name: 'Open navigator', expanded: false });
   if (await rail.isVisible()) await rail.click();
   const group = page.locator('.win-tree-group-label', { hasText: 'Workspace' });
   if ((await group.innerText()).includes('▸')) await group.click();
@@ -97,7 +115,7 @@ test('dark mode paints the contents of the workspace editors', async ({ page }) 
   const settings = page.frameLocator('iframe[src*="coopt_settings_window"]');
   await settings.getByRole('checkbox', { name: 'Enable Dark Mode' }).check();
 
-  const navigator = page.locator('.win-tree-rail-label');
+  const navigator = page.getByRole('button', { name: 'Open navigator', expanded: false });
   if (await navigator.isVisible()) await navigator.click();
   const group = page.locator('.win-tree-group-label', { hasText: 'Workspace' });
   if ((await group.innerText()).includes('▸')) await group.click();

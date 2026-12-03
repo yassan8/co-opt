@@ -4984,40 +4984,6 @@ h4 {
     margin-top: 4px;
 }
 
-.win-tree-rail-label {
-    width: 28px;
-    min-height: 92px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    margin: 8px auto 0;
-    padding: 8px 0;
-    border: 1px solid transparent;
-    border-radius: 7px;
-    background: transparent;
-    color: #64748b;
-    font-family: inherit;
-    font-size: 10px;
-    font-weight: 700;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    writing-mode: vertical-rl;
-    transform: rotate(180deg);
-    cursor: pointer;
-    user-select: none;
-}
-
-.win-tree-rail-label:hover {
-    border-color: #cbd5e1;
-    background: #e2e8f0;
-    color: #0f172a;
-}
-
-.win-tree-rail-label:focus-visible {
-    outline: 2px solid #2563eb;
-    outline-offset: 2px;
-}
-
 .win-tree-group-label {
     font-size: 12px;
     font-weight: 600;
@@ -5739,9 +5705,6 @@ body.dark-mode .optimize-progress-button.is-danger {
         justify-content: flex-end;
     }
 
-    .win-tree-rail-label {
-        display: none;
-    }
 }
 
 .ai-message {

@@ -51,7 +51,7 @@ html.dark-mode body :is(.win-mdi-titlebar,.win-tree-panel-header,.win-tree-beta,
   color: var(--ui-fg);
 }
 html.dark-mode body :is(.win-tree-section-header,.win-tree-group-label,.win-tree-subgroup-label,
-  .win-tree-leaf,.win-tree-rail-label,.win-tree-collapse-button,.win-mdi-title,.win-tree-caret,
+  .win-tree-leaf,.win-tree-collapse-button,.win-mdi-title,.win-tree-caret,
   .win-menubar .app-shell__menuItem,.win-menubar .app-shell__menuSummary,.win-menubar .app-shell__menuAction,
   .settings-section-title,.settings-subtitle,.command-workspace__tabs button,.command-prescription td button,
   .coherent-signal-page strong,.coherent-signal-page h2,.coherent-signal-page h3,.tolerance-page h2,
@@ -61,7 +61,7 @@ html.dark-mode body :is(.win-tree-section-header,.win-tree-group-label,.win-tree
 html.dark-mode body .win-menubar :is(.app-shell__menuItem,.app-shell__menuSummary,.app-shell__menuAction),
 html.dark-mode body .win-tree-leaf { background: transparent; }
 html.dark-mode body :is(.win-mdi-titlebar.is-focused,.win-tree-leaf.is-active,.win-tree-leaf.is-open,
-  .win-tree-subgroup-label:hover,.win-tree-leaf:hover,.win-tree-rail-label:hover,
+  .win-tree-subgroup-label:hover,.win-tree-leaf:hover,.win-tree-collapse-button:hover,
   .win-menubar .is-open > .app-shell__menuSummary,.win-menubar .app-shell__menuAction:hover,
   .win-menubar .app-shell__menuSummary:hover,.win-menubar .app-shell__menuItem:hover,
   .config-order-row.active,.command-completion > button.is-selected,
