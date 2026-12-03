@@ -1,3 +1,4 @@
+import { drawThemeAwarePlot } from '../../src/shared/appearance.ts';
 /**
  * このファイルは `eva-wavefront.js` に定義された光学計算（OPDやWλ）を利用して、
  * Plotly.js を使った 3D可視化（サーフェスプロットやヒートマップ）を行う責務を持つ。
@@ -23,6 +24,7 @@ import { setLastWavefrontState, getLastWavefrontMeta } from './last-wavefront-ru
 import { createOPDCalculator, createWavefrontAnalyzer } from './wavefront.ts';
 import { detectConjugateType } from '../../utils/conjugate-detection.ts';
 import { convertImageHeightToEffectiveObject } from '../../optical/ray-renderer.ts';
+import { isRotationallySymmetricIdealThinLensOnlySystem } from '../../utils/ideal-thin-lens.ts';
 
 function toFiniteNumber(value, fallback = 0) {
     const num = Number(value);
@@ -94,7 +96,7 @@ function toWavefrontFieldSettingFromObjectRow(objRow, index0, opticalSystemRows,
                 normalizedRow = {
                     ...objRow,
                     ...effectiveRow,
-                    position: effectiveRow.__cooptEffectivePosition ?? effectiveRow.position ?? objRow.position,
+                    position: objRow.position,
                     __cooptOriginalPosition: objRow.position,
                 };
             }
@@ -289,9 +291,29 @@ export class WavefrontPlotter {
     constructor(containerElementIdOrElement) {
         this.containerElementIdOrElement = containerElementIdOrElement;
         this.plotlyConfig = {
-            displayModeBar: true,
-            modeBarButtonsToRemove: ['pan2d', 'lasso2d'],
-            responsive: true
+            responsive: true,
+            displayModeBar: 'hover',
+            modeBarButtons: [[
+                'toImage',
+                'zoom2d',
+                'pan2d',
+                'zoomIn2d',
+                'zoomOut2d',
+                'autoScale2d',
+                'resetScale2d'
+            ]]
+        };
+        this.plotly3dConfig = {
+            ...this.plotlyConfig,
+            modeBarButtons: [[
+                'toImage',
+                'zoom3d',
+                'pan3d',
+                'orbitRotation',
+                'tableRotation',
+                'resetCameraDefault3d',
+                'resetCameraLastSave3d'
+            ]]
         };
     }
 
@@ -1102,6 +1124,43 @@ export class WavefrontPlotter {
         return container.ownerDocument.getElementById(`${containerId}-stats`);
     }
 
+    buildOpdStatsAnnotation(statistics) {
+        const formatStat = (value, digits = 4) => {
+            const n = Number(value);
+            return Number.isFinite(n) ? n.toFixed(digits) : 'n/a';
+        };
+
+        return {
+            x: 0.02,
+            y: 0.98,
+            xref: 'paper',
+            yref: 'paper',
+            xanchor: 'left',
+            yanchor: 'top',
+            align: 'left',
+            showarrow: false,
+            text: [
+                `<b>RMS:</b> ${formatStat(statistics?.rms)} λ`,
+                `<b>Peak-to-Peak:</b> ${formatStat(statistics?.peakToPeak)} λ`,
+                `<b>Min:</b> ${formatStat(statistics?.min)} λ`,
+                `<b>Max:</b> ${formatStat(statistics?.max)} λ`
+            ].join('<br>'),
+            font: { size: 12, color: '#222' },
+            bgcolor: 'rgba(255,255,255,0.88)',
+            bordercolor: '#cfcfcf',
+            borderwidth: 1,
+            borderpad: 6
+        };
+    }
+
+    clearStatsContainer() {
+        const container = this.resolveContainer();
+        const statsContainer = this.resolveStatsContainer(container);
+        if (statsContainer) {
+            statsContainer.innerHTML = '';
+        }
+    }
+
     _setSystemDataText(text) {
         const value = typeof text === 'string' ? text : String(text ?? '');
         try {
@@ -1381,7 +1440,7 @@ export class WavefrontPlotter {
                 connectgaps: false,
                 colorscale: WavefrontPlotter.getBlueGreenRedColorscale(),
                 showscale: true,
-                colorbar: { title: 'OPD [λ]' },
+                colorbar: { title: 'OPD [λ]', x: 1.02, len: 0.9, thickness: 16, outlinewidth: 1 },
             };
 
             // プロット設定
@@ -1406,8 +1465,17 @@ export class WavefrontPlotter {
                         eye: { x: 1.5, y: 1.5, z: 1.5 }
                     }
                 },
-                margin: { l: 0, r: 0, b: 0, t: 40 }
+                margin: { l: 0, r: 110, b: 0, t: 40 },
+                annotations: []
             };
+
+            {
+                const stats = wavefrontMap?.statistics?.display?.opdWavelengths
+                    ? wavefrontMap.statistics.display.opdWavelengths
+                    : (wavefrontMap?.statistics?.raw?.opdWavelengths || wavefrontMap?.statistics?.opdWavelengths);
+                layout.annotations = [this.buildOpdStatsAnnotation(stats)];
+                this.clearStatsContainer();
+            }
 
             try {
                 const container = this.resolveContainer();
@@ -1433,7 +1501,7 @@ export class WavefrontPlotter {
 
                 emitProgress(96, 'Rendering OPD surface...');
                 layout.autosize = true;
-                await plotly.newPlot(container, [surfaceData], layout, this.plotlyConfig);
+                await drawThemeAwarePlot(plotly, container, [surfaceData], layout, this.plotly3dConfig);
                 emitProgress(100, 'Completed');
                 console.log('✅ OPD 3Dサーフェス描画完了');
             } catch (error) {
@@ -1450,19 +1518,9 @@ export class WavefrontPlotter {
                 const plotly = this.resolvePlotly(container);
                 if (container && plotly) {
                     layout.autosize = true;
-                    await plotly.newPlot(container, [fallbackData], layout, this.plotlyConfig);
+                    await drawThemeAwarePlot(plotly, container, [fallbackData], layout, this.plotly3dConfig);
                 }
                 console.log('⚠️ フォールバックデータで描画しました');
-            }
-
-            // 統計情報を表示
-            {
-                // IMPORTANT: Stats must match what is plotted.
-                // OPD is fixed to piston+tilt removed display (fallback to raw if missing).
-                const stats = wavefrontMap?.statistics?.display?.opdWavelengths
-                    ? wavefrontMap.statistics.display.opdWavelengths
-                    : (wavefrontMap?.statistics?.raw?.opdWavelengths || wavefrontMap?.statistics?.opdWavelengths);
-                this.displayStatistics(stats, 'OPD', 'λ');
             }
 
             console.log('✅ OPD 3Dサーフェスプロット生成完了');
@@ -1571,7 +1629,7 @@ export class WavefrontPlotter {
                         z: dense.z,
                         colorscale: WavefrontPlotter.getBlueGreenRedColorscale(),
                         showscale: true,
-                        colorbar: { title: 'Wλ [波長]' },
+                        colorbar: { title: 'Wλ [波長]', x: 1.02, len: 0.9, thickness: 16, outlinewidth: 1 },
                         flatshading: false,
                         lighting: {
                             ambient: 0.85,
@@ -1610,7 +1668,7 @@ export class WavefrontPlotter {
                         eye: { x: 1.5, y: 1.5, z: 1.5 }
                     }
                 },
-                margin: { l: 0, r: 0, b: 0, t: 40 }
+                margin: { l: 0, r: 110, b: 0, t: 40 }
             };
 
             try {
@@ -1636,7 +1694,7 @@ export class WavefrontPlotter {
 
                 layout.autosize = true;
                 if (profileEnabled) console.time('⏱️ plotWavefrontSurface.Plotly.newPlot');
-                await plotly.newPlot(container, [surfaceData], layout, this.plotlyConfig);
+                await drawThemeAwarePlot(plotly, container, [surfaceData], layout, this.plotly3dConfig);
                 if (profileEnabled) console.timeEnd('⏱️ plotWavefrontSurface.Plotly.newPlot');
                 console.log('✅ 波面収差 3Dサーフェス描画完了');
             } catch (error) {
@@ -1653,7 +1711,7 @@ export class WavefrontPlotter {
                 const plotly = this.resolvePlotly(container);
                 if (container && plotly) {
                     layout.autosize = true;
-                    await plotly.newPlot(container, [fallbackData], layout, this.plotlyConfig);
+                    await drawThemeAwarePlot(plotly, container, [fallbackData], layout, this.plotly3dConfig);
                 }
                 console.log('⚠️ フォールバックデータで描画しました');
             }
@@ -1725,7 +1783,8 @@ export class WavefrontPlotter {
                 type: 'heatmap',
                 zsmooth: 'best',
                 colorscale: WavefrontPlotter.getBlueGreenRedColorscale(),
-                colorbar: { title: 'OPD [λ]' },
+                showscale: true,
+                colorbar: { title: 'OPD [λ]', x: 1.02, len: 0.9, thickness: 16, outlinewidth: 1 },
             };
             
             // 🆕 実際のデータ範囲に基づいて軸範囲を設定
@@ -1754,8 +1813,18 @@ export class WavefrontPlotter {
                 },
                 width: 600,
                 height: 600,
-                margin: { l: 60, r: 60, b: 60, t: 60 }
+                margin: { l: 60, r: 60, b: 60, t: 60 },
+                annotations: []
             };
+
+            {
+                const stats = wavefrontMap?.statistics?.display?.opdWavelengths
+                    ? wavefrontMap.statistics.display.opdWavelengths
+                    : (wavefrontMap?.statistics?.raw?.opdWavelengths || wavefrontMap?.statistics?.opdWavelengths);
+                layout.annotations = [this.buildOpdStatsAnnotation(stats)];
+                this.clearStatsContainer();
+            }
+
             const container = this.resolveContainer();
             const plotly = this.resolvePlotly(container);
             if (!container || !plotly) {
@@ -1765,18 +1834,8 @@ export class WavefrontPlotter {
             delete layout.width;
             delete layout.height;
             emitProgress(96, 'Rendering OPD heatmap...');
-            await plotly.newPlot(container, [heatmapData], layout, this.plotlyConfig);
+            await drawThemeAwarePlot(plotly, container, [heatmapData], layout, this.plotlyConfig);
             emitProgress(100, 'Completed');
-            // 統計情報を表示
-            {
-                // IMPORTANT: Stats must match what is plotted.
-                // - Zernike fit OFF(raw): plot shows raw OPD → show raw stats.
-                // - Zernike fit ON: plot shows OPD after removedModel (default piston) → show primary stats.
-                const stats = wavefrontMap?.statistics?.display?.opdWavelengths
-                    ? wavefrontMap.statistics.display.opdWavelengths
-                    : (wavefrontMap?.statistics?.raw?.opdWavelengths || wavefrontMap?.statistics?.opdWavelengths);
-                this.displayStatistics(stats, 'OPD', 'λ');
-            }
             console.log('✅ OPD ヒートマップ生成完了');
             return wavefrontMap;
         } catch (error) {
@@ -1846,7 +1905,7 @@ export class WavefrontPlotter {
             layout.autosize = true;
             delete layout.width;
             delete layout.height;
-            await plotly.newPlot(container, [heatmapData], layout, this.plotlyConfig);
+            await drawThemeAwarePlot(plotly, container, [heatmapData], layout, this.plotlyConfig);
 
             this.displayStatistics(wavefrontMap.statistics.wavefront, 'Wavefront', 'λ');
             console.log('✅ 波面収差（Wλ）ヒートマップ生成完了');
@@ -1920,7 +1979,7 @@ export class WavefrontPlotter {
                 throw new Error('Plotly.jsライブラリが読み込まれていません');
             }
             layout.autosize = true;
-            await plotly.newPlot(container, traces, layout, this.plotlyConfig);
+            await drawThemeAwarePlot(plotly, container, traces, layout, this.plotlyConfig);
             
             console.log('✅ マルチフィールド比較プロット生成完了');
             
@@ -1976,7 +2035,7 @@ export class WavefrontPlotter {
                 throw new Error('Plotly.jsライブラリが読み込まれていません');
             }
             layout.autosize = true;
-            await plotly.newPlot(container, traces, layout, this.plotlyConfig);
+            await drawThemeAwarePlot(plotly, container, traces, layout, this.plotlyConfig);
 
             console.log('✅ マルチフィールド OPD 比較プロット生成完了 (Rust)');
         } catch (error) {
@@ -2894,52 +2953,7 @@ export class WavefrontPlotter {
 }
 
 function isIdealParaxialOnlySystem(opticalSystemRows: any[] = []) {
-    if (!Array.isArray(opticalSystemRows) || opticalSystemRows.length === 0) return false;
-
-    const normalize = (value: any) => String(value ?? '').trim().toLowerCase();
-    const compact = (value: any) => normalize(value).replace(/[\s_-]+/g, '');
-
-    let hasIdealParaxial = false;
-
-    for (const row of opticalSystemRows) {
-        if (!row || typeof row !== 'object') continue;
-
-        const objectType = compact(row?.['object type'] ?? row?.objectType ?? row?.object ?? '');
-        const surfType = compact(row?.surfType ?? row?.['surf type'] ?? row?.type ?? row?.surfaceType ?? '');
-        const blockType = compact(row?._blockType ?? row?.blockType ?? '');
-        const kind = compact(row?.kind ?? '');
-
-        const isIdealParaxial = (
-            blockType === 'paraxial'
-            || blockType === 'thinlens'
-            || surfType === 'thinlens'
-            || Number.isFinite(Number(row?._thinLensFocalLengthX))
-            || Number.isFinite(Number(row?._thinLensFocalLengthY))
-        );
-
-        if (isIdealParaxial) {
-            hasIdealParaxial = true;
-            continue;
-        }
-
-        const isPassiveRow = (
-            objectType === 'object'
-            || objectType === 'image'
-            || objectType === 'stop'
-            || surfType === 'stop'
-            || surfType === 'gap'
-            || surfType === 'airgap'
-            || blockType === 'gap'
-            || blockType === 'coordbreak'
-            || kind === 'gap'
-        );
-
-        if (isPassiveRow) continue;
-
-        return false;
-    }
-
-    return hasIdealParaxial;
+    return isRotationallySymmetricIdealThinLensOnlySystem(opticalSystemRows);
 }
 
 /**
@@ -2989,7 +3003,7 @@ export async function showWavefrontDiagram(plotType = 'surface', dataType = 'wav
             console.error('❌ 光学系データがありません');
             throw new Error('光学系データがありません。JSONファイルをロードしてください。');
         }
-        
+
         if (!objectRows || objectRows.length === 0) {
             console.warn('⚠️ Objectデータがありません、軸上設定を使用');
             // デフォルトのObjectデータを作成

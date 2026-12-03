@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'OrbitControls';
 import { getLegacyWasmAsphericSagFn } from '../core/wasm-service.ts';
 import { toricSurfaceZ, toricSagDerivatives } from './surface-math.ts';
+import { evaluateConicBaseSagDerivative, evaluateQconSagDerivative, evaluateQconSagDeviation } from './qcon-basis.ts';
 
 // Debug control: Set to true to enable all 🔸 debug logs
 const ENABLE_DEBUG_LOGS = true;
@@ -35,6 +36,14 @@ function __coopt_isCoordTransSurfaceLike(params) {
     objType === 'cb' || objType === 'coordtrans' ||
     objType === 'coordinatebreak'
   );
+}
+
+function __coopt_isStopSurfaceLike(params) {
+  if (!params || typeof params !== 'object') return false;
+  const surfType = String(params.surfType ?? params.type ?? params.surfaceType ?? '').trim().toLowerCase().replace(/[\s_-]+/g, '');
+  const objType = String(params['object type'] ?? params.object ?? params.objectType ?? '').trim().toLowerCase().replace(/[\s_-]+/g, '');
+  return surfType === 'stop' || surfType === 'sto' || surfType === 'aperturestop' ||
+    objType === 'stop' || objType === 'sto' || objType === 'aperturestop';
 }
 
 function __coopt_getSemidiaMm(params) {
@@ -392,11 +401,15 @@ export function asphericSurfaceZ(r, params, mode = "even") {
 
     let asphere = 0;
     const coefs = [coef1, coef2, coef3, coef4, coef5, coef6, coef7, coef8, coef9, coef10];
-    for (let i = 0; i < coefs.length; i++) {
-      if (mode === "even") {
-        asphere += (coefs[i] || 0) * Math.pow(radialSample, 2 * (i + 2));
-      } else if (mode === "odd") {
-        asphere += (coefs[i] || 0) * Math.pow(radialSample, 2 * (i + 1) + 1);
+    if (String(mode || '').toLowerCase() === 'qcon') {
+      asphere = evaluateQconSagDeviation(radialSample, params, coefs);
+    } else {
+      for (let i = 0; i < coefs.length; i++) {
+        if (mode === "even") {
+          asphere += (coefs[i] || 0) * Math.pow(radialSample, 2 * (i + 2));
+        } else if (mode === "odd") {
+          asphere += (coefs[i] || 0) * Math.pow(radialSample, 2 * (i + 1) + 1);
+        }
       }
     }
 
@@ -477,12 +490,44 @@ export function asphericSurfaceZ(r, params, mode = "even") {
   return result;
 }
 
+function __coopt_getQconNrad(surface) {
+  const nrad = Number(surface?.qconNrad ?? surface?.qconNRadius ?? surface?.nrad ?? surface?.NRAD);
+  if (Number.isFinite(nrad) && nrad > 0) return nrad;
+  const semidia = __coopt_getSemidiaMm(surface);
+  if (Number.isFinite(semidia) && semidia > 0) return semidia;
+  return 0;
+}
+
+function __coopt_getQconOffset(surface) {
+  const offset = Number(surface?.qconOffset ?? surface?.qcon_offset ?? surface?.offset);
+  return Number.isFinite(offset) ? offset : 0;
+}
+
+function __coopt_resolveAsphereMode(params, fallbackMode = 'even') {
+  const fallback = String(fallbackMode || 'even').trim().toLowerCase() || 'even';
+  const surfType = String(params?.surfType ?? params?.type ?? params?.surfaceType ?? '').trim().toLowerCase();
+  if (surfType.includes('qcon')) return 'qcon';
+  if (surfType.includes('odd')) return 'odd';
+  return fallback;
+}
+
 // ray-tracing.js 互換: 非球面サグの1階微分 ds/dr
 // 解析式は条件分岐や符号(負半径)が絡むため、ここでは堅牢な数値微分を採用
 export function asphericSagDerivative(r, params, mode = "even") {
   const rr = Number(r);
   if (!isFinite(rr)) {
     return NaN;
+  }
+  if (String(mode || '').toLowerCase() === 'qcon') {
+    const baseDerivative = evaluateConicBaseSagDerivative(rr, params);
+    const deviationDerivative = evaluateQconSagDerivative(rr, params, [
+      params?.coef1, params?.coef2, params?.coef3, params?.coef4, params?.coef5,
+      params?.coef6, params?.coef7, params?.coef8, params?.coef9, params?.coef10,
+    ]);
+    if (!isFinite(baseDerivative) || !isFinite(deviationDerivative)) {
+      return NaN;
+    }
+    return baseDerivative + deviationDerivative;
   }
   // スケールに応じて刻み幅を調整
   const base = Math.max(1, Math.abs(rr));
@@ -620,6 +665,7 @@ export function drawLensSurface(scene, params, mode = "even", segments = 100, zO
     coef9: Number(params.coef9) || 0,
     coef10: Number(params.coef10) || 0,
   };
+  const resolvedMode = __coopt_resolveAsphereMode(paramsForZ, mode);
   // 各パラメータが数値かどうかチェック
   Object.entries(paramsForZ).forEach(([k, v]) => {
     if (["radius","conic","coef1","coef2","coef3","coef4","coef5","coef6","coef7","coef8","coef9","coef10"].includes(k)) {
@@ -633,7 +679,7 @@ export function drawLensSurface(scene, params, mode = "even", segments = 100, zO
       const r = (semidia * j) / segments;
       const x = r * Math.cos(theta);
       const y = r * Math.sin(theta);
-      let z = isIdealThinLens ? 0 : asphericSurfaceZ(r, paramsForZ, mode);
+      let z = isIdealThinLens ? 0 : asphericSurfaceZ(r, paramsForZ, resolvedMode);
       if (!isFinite(z)) z = 0;
       
       // 座標ブレーク変換を適用（{0,0,0}中心で回転）
@@ -800,6 +846,7 @@ export function drawLensSurfaceWithOrigin(scene, params, origin = {x: 0, y: 0, z
     coef9: Number(params.coef9) || 0,
     coef10: Number(params.coef10) || 0,
   };
+  const resolvedMode = __coopt_resolveAsphereMode(paramsForZ, mode);
 
   const shouldUseRect = apertureShape === 'Square' || apertureShape === 'Rectangular';
   let rectWidth = apertureWidth;
@@ -824,7 +871,7 @@ export function drawLensSurfaceWithOrigin(scene, params, origin = {x: 0, y: 0, z
       for (let ix = 0; ix <= segments; ix++) {
         const x = -halfW + (2 * halfW * ix / segments);
         const r = Math.sqrt(x * x + y * y);
-        let z = isIdealThinLens ? 0 : asphericSurfaceZ(r, paramsForZ, mode);
+        let z = isIdealThinLens ? 0 : asphericSurfaceZ(r, paramsForZ, resolvedMode);
         if (!isFinite(z)) z = 0;
 
         let vertex = new THREE_CTX.Vector3(x, y, z);
@@ -856,7 +903,7 @@ export function drawLensSurfaceWithOrigin(scene, params, origin = {x: 0, y: 0, z
         const r = (semidia * j) / segments;
         const x = r * Math.cos(theta);
         const y = r * Math.sin(theta);
-        let z = isIdealThinLens ? 0 : asphericSurfaceZ(r, paramsForZ, mode);
+        let z = isIdealThinLens ? 0 : asphericSurfaceZ(r, paramsForZ, resolvedMode);
         if (!isFinite(z)) z = 0;
         
         // 座標変換を適用（回転行列と原点オフセット）
@@ -966,10 +1013,9 @@ export function drawToricSurfaceWithOrigin(scene, params, origin = {x: 0, y: 0, 
   const rxIsFlat = !isFinite(radiusX) || radiusX === 0;
   const ryIsFlat = !isFinite(radiusY) || radiusY === 0;
   
-  if (rxIsFlat && ryIsFlat) {
+  const isFlatToric = rxIsFlat && ryIsFlat;
+  if (isFlatToric) {
     console.warn('⚠️ drawToricSurfaceWithOrigin: Both radiusX and radiusY are flat (INF), rendering as plane');
-    // Could still render a flat disc here if needed, but skip for now
-    return;
   }
   
   if (!isFinite(semidia) || semidia <= 0) {
@@ -979,68 +1025,75 @@ export function drawToricSurfaceWithOrigin(scene, params, origin = {x: 0, y: 0, 
   
   const positions = [];
   const indices = [];
-  
-  // Build 50x50 grid mesh (non-rotationally symmetric)
-  const vertexInAperture = []; // Track which vertices are within aperture
-  
-  for (let iy = 0; iy <= segments; iy++) {
-    const ty = iy / segments;
-    const y = -semidia + 2 * semidia * ty; // Range: [-semidia, +semidia]
-    
-    for (let ix = 0; ix <= segments; ix++) {
-      const tx = ix / segments;
-      const x = -semidia + 2 * semidia * tx; // Range: [-semidia, +semidia]
-      
-      // Check if point is within circular aperture
-      const r = Math.sqrt(x * x + y * y);
-      const isInside = r <= semidia;
-      vertexInAperture.push(isInside);
-      
-      let z = 0;
-      if (isInside) {
-        // Calculate toric surface sag
-        z = toricSurfaceZ(x, y, { radiusX, radiusY, conic: conic || 0, axis: params.axis || 0 });
-        if (!isFinite(z)) {
-          z = 0; // Fallback for points outside valid domain
-        }
+  const apertureShape = __coopt_getApertureShape(params);
+  const apertureDims = __coopt_getApertureDims(params);
+  const shouldUseRect = apertureShape === 'Square' || apertureShape === 'Rectangular';
+  let rectWidth = apertureDims.width;
+  let rectHeight = apertureDims.height;
+  if (apertureShape === 'Square') {
+    const side = rectWidth ?? rectHeight ?? semidia * 2;
+    rectWidth = side;
+    rectHeight = side;
+  } else if (apertureShape === 'Rectangular') {
+    rectWidth = rectWidth ?? rectHeight ?? semidia * 2;
+    rectHeight = rectHeight ?? rectWidth ?? semidia * 2;
+  }
+  const useRectMesh = shouldUseRect
+    && Number.isFinite(Number(rectWidth)) && Number(rectWidth) > 0
+    && Number.isFinite(Number(rectHeight)) && Number(rectHeight) > 0;
+  const halfWidth = useRectMesh ? Number(rectWidth) / 2 : semidia;
+  const halfHeight = useRectMesh ? Number(rectHeight) / 2 : semidia;
+
+  const addVertex = (x, y) => {
+    let z = 0;
+    if (!isFlatToric) {
+      z = toricSurfaceZ(x, y, { radiusX, radiusY, conic: conic || 0, axis: params.axis || 0 });
+      if (!isFinite(z)) z = 0;
+    }
+
+    let vertex = new THREE_CTX.Vector3(x, y, z);
+    if (rotationMatrix) {
+      const R = rotationMatrix;
+      const newX = R[0][0] * vertex.x + R[0][1] * vertex.y + R[0][2] * vertex.z;
+      const newY = R[1][0] * vertex.x + R[1][1] * vertex.y + R[1][2] * vertex.z;
+      const newZ = R[2][0] * vertex.x + R[2][1] * vertex.y + R[2][2] * vertex.z;
+      vertex = new THREE_CTX.Vector3(newX, newY, newZ);
+    }
+    vertex.x += origin.x || 0;
+    vertex.y += origin.y || 0;
+    vertex.z += origin.z || 0;
+    positions.push(vertex.x, vertex.y, vertex.z);
+  };
+
+  if (useRectMesh) {
+    // Rectangular aperture: Cartesian grid reaches the four exact corners.
+    for (let iy = 0; iy <= segments; iy++) {
+      const y = -halfHeight + 2 * halfHeight * (iy / segments);
+      for (let ix = 0; ix <= segments; ix++) {
+        const x = -halfWidth + 2 * halfWidth * (ix / segments);
+        addVertex(x, y);
       }
-      
-      // Create vertex in local coordinates
-      let vertex = new THREE_CTX.Vector3(x, y, z);
-      
-      // Apply rotation matrix if provided
-      if (rotationMatrix) {
-        const R = rotationMatrix;
-        const newX = R[0][0] * vertex.x + R[0][1] * vertex.y + R[0][2] * vertex.z;
-        const newY = R[1][0] * vertex.x + R[1][1] * vertex.y + R[1][2] * vertex.z;
-        const newZ = R[2][0] * vertex.x + R[2][1] * vertex.y + R[2][2] * vertex.z;
-        vertex = new THREE_CTX.Vector3(newX, newY, newZ);
+    }
+  } else {
+    // Circular aperture: radial grid reaches the exact circular edge. The old
+    // clipped Cartesian grid produced a stair-step rim that hid real cutouts.
+    for (let ia = 0; ia <= segments; ia++) {
+      const theta = (ia / segments) * Math.PI * 2;
+      for (let ir = 0; ir <= segments; ir++) {
+        const r = semidia * (ir / segments);
+        addVertex(r * Math.cos(theta), r * Math.sin(theta));
       }
-      
-      // Apply origin offset
-      vertex.x += origin.x || 0;
-      vertex.y += origin.y || 0;
-      vertex.z += origin.z || 0;
-      
-      positions.push(vertex.x, vertex.y, vertex.z);
     }
   }
-  
-  // Triangulate grid - only create triangles where all vertices are within aperture
-  for (let iy = 0; iy < segments; iy++) {
-    for (let ix = 0; ix < segments; ix++) {
-      const i0 = iy * (segments + 1) + ix;
+
+  for (let row = 0; row < segments; row++) {
+    for (let column = 0; column < segments; column++) {
+      const i0 = row * (segments + 1) + column;
       const i1 = i0 + 1;
       const i2 = i0 + (segments + 1);
       const i3 = i2 + 1;
-      
-      // Only create triangles if all vertices are within aperture
-      if (vertexInAperture[i0] && vertexInAperture[i1] && vertexInAperture[i2]) {
-        indices.push(i0, i2, i1);
-      }
-      if (vertexInAperture[i1] && vertexInAperture[i2] && vertexInAperture[i3]) {
-        indices.push(i1, i2, i3);
-      }
+      indices.push(i0, i2, i1);
+      indices.push(i1, i2, i3);
     }
   }
   
@@ -1117,6 +1170,7 @@ export function drawSemidiaRingWithOriginAndSurface(scene, semidia = 20, segment
   // 非球面・トーリック面パラメータを準備
   let asphericParams = null;
   let toricParams = null;
+  let asphereMode = 'even';
   const isIdealThinLens = __coopt_isIdealThinLensSurface(surf);
   const isToric = surf && surf.surfType === 'Toric' && !isIdealThinLens;
   
@@ -1150,8 +1204,16 @@ export function drawSemidiaRingWithOriginAndSurface(scene, semidia = 20, segment
         coef7: Number(surf.coef7) || 0,
         coef8: Number(surf.coef8) || 0,
         coef9: Number(surf.coef9) || 0,
-        coef10: Number(surf.coef10) || 0
+        coef10: Number(surf.coef10) || 0,
+        qconNrad: __coopt_getQconNrad(surf),
+        qconOffset: __coopt_getQconOffset(surf),
+        qconTermCount: Number(surf.qconTermCount)
       };
+      try {
+        const st = String(surf.surfType ?? '').toLowerCase();
+        if (st.includes('qcon')) asphereMode = 'qcon';
+        else if (st.includes('odd')) asphereMode = 'odd';
+      } catch (_) {}
     }
   }
 
@@ -1176,7 +1238,7 @@ export function drawSemidiaRingWithOriginAndSurface(scene, semidia = 20, segment
     } else if (asphericParams) {
       // Rotationally symmetric surface: use radial distance
       const r = Math.sqrt(x * x + y * y); // 各点での半径
-      sagZ = asphericSurfaceZ(r, asphericParams, "even");
+      sagZ = asphericSurfaceZ(r, asphericParams, asphereMode);
       if (!isFinite(sagZ)) {
         sagZ = 0; // 計算エラーの場合は0にフォールバック
       }
@@ -1296,11 +1358,15 @@ export function drawRectApertureWithOriginAndSurface(scene, width = 20, height =
         coef7: Number(surf.coef7) || 0,
         coef8: Number(surf.coef8) || 0,
         coef9: Number(surf.coef9) || 0,
-        coef10: Number(surf.coef10) || 0
+        coef10: Number(surf.coef10) || 0,
+        qconNrad: __coopt_getQconNrad(surf),
+        qconOffset: __coopt_getQconOffset(surf),
+        qconTermCount: Number(surf.qconTermCount)
       };
       try {
         const st = String(surf.surfType ?? '').toLowerCase();
-        if (st.includes('odd')) asphereMode = 'odd';
+        if (st.includes('qcon')) asphereMode = 'qcon';
+        else if (st.includes('odd')) asphereMode = 'odd';
       } catch (_) {}
     }
   }
@@ -1801,14 +1867,36 @@ export function drawLensCrossSection(scene, surfaces, coordinateTransforms = [],
       }
       return 10; // final fallback
     })();
+    const isStopSurface = __coopt_isStopSurfaceLike(s.params ?? s) || __coopt_isStopSurfaceLike(s);
     
     if (isPlane) {
-      // 平面プロファイル - 正しいZ位置で作成
-      for (let j = 0; j <= segments; j++) {
-        const y = -effectiveSemidia + (2 * effectiveSemidia * j / segments);
-        pointsYZ.push(new THREE.Vector3(0, y, s.zOffset)); // 最初からzOffsetで配置
-        const x = -effectiveSemidia + (2 * effectiveSemidia * j / segments);
-        pointsXZ.push(new THREE.Vector3(x, 0, s.zOffset)); // 最初からzOffsetで配置
+      if (isStopSurface) {
+        const bladeLength = effectiveSemidia * 0.18;
+        const chevronDepth = effectiveSemidia * 0.08;
+        pointsYZ.push(
+          new THREE.Vector3(0, -effectiveSemidia - bladeLength, s.zOffset - chevronDepth),
+          new THREE.Vector3(0, -effectiveSemidia, s.zOffset),
+          new THREE.Vector3(0, -effectiveSemidia - bladeLength, s.zOffset + chevronDepth),
+          new THREE.Vector3(0, effectiveSemidia + bladeLength, s.zOffset - chevronDepth),
+          new THREE.Vector3(0, effectiveSemidia, s.zOffset),
+          new THREE.Vector3(0, effectiveSemidia + bladeLength, s.zOffset + chevronDepth)
+        );
+        pointsXZ.push(
+          new THREE.Vector3(-effectiveSemidia - bladeLength, 0, s.zOffset - chevronDepth),
+          new THREE.Vector3(-effectiveSemidia, 0, s.zOffset),
+          new THREE.Vector3(-effectiveSemidia - bladeLength, 0, s.zOffset + chevronDepth),
+          new THREE.Vector3(effectiveSemidia + bladeLength, 0, s.zOffset - chevronDepth),
+          new THREE.Vector3(effectiveSemidia, 0, s.zOffset),
+          new THREE.Vector3(effectiveSemidia + bladeLength, 0, s.zOffset + chevronDepth)
+        );
+      } else {
+        // 平面プロファイル - 正しいZ位置で作成
+        for (let j = 0; j <= segments; j++) {
+          const y = -effectiveSemidia + (2 * effectiveSemidia * j / segments);
+          pointsYZ.push(new THREE.Vector3(0, y, s.zOffset));
+          const x = -effectiveSemidia + (2 * effectiveSemidia * j / segments);
+          pointsXZ.push(new THREE.Vector3(x, 0, s.zOffset));
+        }
       }
     } else {
       // 通常の非平面 - 正しいZ位置で作成
@@ -1921,18 +2009,25 @@ export function drawLensCrossSection(scene, surfaces, coordinateTransforms = [],
     //   continue;
     // }
     
+    const isStopProfile = __coopt_isStopSurfaceLike(surfaces[i]?.params ?? surfaces[i]) || __coopt_isStopSurfaceLike(surfaces[i]);
+    const addProfileLine = (profilePoints, color, crossSection) => {
+      const geometry = new THREE.BufferGeometry().setFromPoints(profilePoints);
+      const material = new THREE.LineBasicMaterial({ color, linewidth: 2 });
+      const line = new THREE.Line(geometry, material);
+      line.userData = { surfaceIndex: i, crossSection, type: isStopProfile ? 'apertureStopChevron' : 'surfaceProfile' };
+      group.add(line);
+    };
+
     // YZ プロファイル描画
     if (profilesYZ[i] && profilesYZ[i].length > 0) {
       // console.log(`  Surface ${i}: Creating YZ profile with ${profilesYZ[i].length} points`);
       try {
-        const geometryYZ = new THREE.BufferGeometry().setFromPoints(profilesYZ[i]);
-        const materialYZ = new THREE.LineBasicMaterial({ 
-          color: 0x000000,
-          linewidth: 2
-        });
-        const lineYZ = new THREE.Line(geometryYZ, materialYZ);
-        lineYZ.userData = { surfaceIndex: i, crossSection: 'YZ' };
-        group.add(lineYZ);
+        if (isStopProfile && profilesYZ[i].length === 6) {
+          addProfileLine(profilesYZ[i].slice(0, 3), 0x000000, 'YZ');
+          addProfileLine(profilesYZ[i].slice(3, 6), 0x000000, 'YZ');
+        } else {
+          addProfileLine(profilesYZ[i], 0x000000, 'YZ');
+        }
         drawnYZ++;
         // console.log(`  ✓ Surface ${i}: YZ profile drawn successfully`);
         
@@ -1952,14 +2047,12 @@ export function drawLensCrossSection(scene, surfaces, coordinateTransforms = [],
     if (profilesXZ[i] && profilesXZ[i].length > 0) {
       // console.log(`  Surface ${i}: Creating XZ profile with ${profilesXZ[i].length} points`);
       try {
-        const geometryXZ = new THREE.BufferGeometry().setFromPoints(profilesXZ[i]);
-        const materialXZ = new THREE.LineBasicMaterial({ 
-          color: 0xff0000,
-          linewidth: 2
-        });
-        const lineXZ = new THREE.Line(geometryXZ, materialXZ);
-        lineXZ.userData = { surfaceIndex: i, crossSection: 'XZ' };
-        group.add(lineXZ);
+        if (isStopProfile && profilesXZ[i].length === 6) {
+          addProfileLine(profilesXZ[i].slice(0, 3), 0xff0000, 'XZ');
+          addProfileLine(profilesXZ[i].slice(3, 6), 0xff0000, 'XZ');
+        } else {
+          addProfileLine(profilesXZ[i], 0xff0000, 'XZ');
+        }
         drawnXZ++;
         // console.log(`  ✓ Surface ${i}: XZ profile drawn successfully`);
         
@@ -2321,11 +2414,20 @@ export function drawLensCrossSectionWithSurfaceOrigins(scene, rows, surfaceOrigi
         coef7: Number(surf.coef7) || 0,
         coef8: Number(surf.coef8) || 0,
         coef9: Number(surf.coef9) || 0,
-        coef10: Number(surf.coef10) || 0
+        coef10: Number(surf.coef10) || 0,
+        qconNrad: __coopt_getQconNrad(surf),
+        qconOffset: __coopt_getQconOffset(surf),
+        qconTermCount: Number(surf.qconTermCount)
       };
 
+      let mode = 'even';
+      try {
+        if (surfTypeNorm.includes('qcon')) mode = 'qcon';
+        else if (surfTypeNorm.includes('odd')) mode = 'odd';
+      } catch (_) {}
+
       const r = Math.sqrt(x * x + y * y);
-      const z = asphericSurfaceZ(r, asphericParams, "even");
+      const z = asphericSurfaceZ(r, asphericParams, mode);
       return Number.isFinite(z) ? z : 0;
     };
 
@@ -2384,13 +2486,20 @@ export function drawLensCrossSectionWithSurfaceOrigins(scene, rows, surfaceOrigi
         
         const currentBlockId = String(currentSurf?._blockId ?? currentSurf?.blockId ?? '').trim();
         const nextBlockId = String(nextSurf?._blockId ?? nextSurf?.blockId ?? '').trim();
-        const currentIsLens = (__coopt_hasLensTag(currentSurf) || (currentSurf.material && currentSurf.material !== '' && currentSurf.material !== 'AIR' && currentSurf.material !== '0' && currentSurf.material !== 'MIRROR'));
-        const nextIsLens = (__coopt_hasLensTag(nextSurf) || (nextSurf.material && nextSurf.material !== '' && nextSurf.material !== 'AIR' && nextSurf.material !== '0' && nextSurf.material !== 'MIRROR'));
+        const isGlassMaterial = (materialValue) => {
+          const material = String(materialValue ?? '').trim().toUpperCase();
+          return !!material && material !== 'AIR' && material !== '0' && material !== 'MIRROR';
+        };
+        const currentIsLens = (__coopt_hasLensTag(currentSurf) || isGlassMaterial(currentSurf.material));
+        const nextIsLens = (__coopt_hasLensTag(nextSurf) || isGlassMaterial(nextSurf.material));
+
+        const sameBlock = currentBlockId && nextBlockId && currentBlockId === nextBlockId;
+        const blockIdsMissing = !currentBlockId && !nextBlockId;
+        const canDrawAdjacentLensPair = (sameBlock && currentIsLens && nextIsLens) || (blockIdsMissing && currentIsLens);
 
         if (__coopt_isRenderableLensConnectionSurface(currentSurf) &&
           __coopt_isRenderableLensConnectionSurface(nextSurf) &&
-          currentBlockId && nextBlockId && currentBlockId === nextBlockId &&
-          currentIsLens && nextIsLens) {
+          canDrawAdjacentLensPair) {
             const surfaceIndex = i;
             const nextSurfaceIndex = i + 1;
             
@@ -2442,11 +2551,17 @@ export function drawLensCrossSectionWithSurfaceOrigins(scene, rows, surfaceOrigi
                             coef7: Number(surf.coef7) || 0,
                             coef8: Number(surf.coef8) || 0,
                             coef9: Number(surf.coef9) || 0,
-                            coef10: Number(surf.coef10) || 0
+                            coef10: Number(surf.coef10) || 0,
+                            qconNrad: __coopt_getQconNrad(surf),
+                            qconOffset: __coopt_getQconOffset(surf),
+                            qconTermCount: Number(surf.qconTermCount)
                         };
+
+                          const surfTypeNorm = String(surf?.surfType ?? surf?.type ?? '').trim().toLowerCase();
+                          const mode = surfTypeNorm.includes('qcon') ? 'qcon' : (surfTypeNorm.includes('odd') ? 'odd' : 'even');
                         
                         const r = Math.sqrt(x * x + y * y);
-                        return asphericSurfaceZ(r, asphericParams, "even") || 0;
+                          return asphericSurfaceZ(r, asphericParams, mode) || 0;
                     };
                     
                     // 接続線を描画する関数（4本の線: +Y, -Y, +X, -X）
@@ -2644,6 +2759,66 @@ export function drawLensCrossSectionWithSurfaceOrigins(scene, rows, surfaceOrigi
         }
 
         const { halfX: profileHalfX, halfY: profileHalfY } = __coopt_getProfileHalfExtents(surf, semidia);
+
+        if (__coopt_isStopSurface(surf)) {
+          const transformStopPoint = (localPoint) => {
+            let transformed = localPoint;
+            if (origin.rotationMatrix) {
+              const R = origin.rotationMatrix;
+              transformed = new THREE.Vector3(
+                R[0][0] * localPoint.x + R[0][1] * localPoint.y + R[0][2] * localPoint.z,
+                R[1][0] * localPoint.x + R[1][1] * localPoint.y + R[1][2] * localPoint.z,
+                R[2][0] * localPoint.x + R[2][1] * localPoint.y + R[2][2] * localPoint.z
+              );
+            }
+            return new THREE.Vector3(
+              origin.origin.x + transformed.x,
+              origin.origin.y + transformed.y,
+              origin.origin.z + transformed.z
+            );
+          };
+          const addStopChevron = (points, color, profileType) => {
+            const geometry = new THREE.BufferGeometry().setFromPoints(points.map(transformStopPoint));
+            const material = new THREE.LineBasicMaterial({
+              color,
+              linewidth: 3,
+              transparent: true,
+              opacity: 1.0,
+              depthTest: false
+            });
+            const line = new THREE.Line(geometry, material);
+            line.renderOrder = 70000;
+            line.frustumCulled = false;
+            line.userData = { type: 'apertureStopChevron', profileType, surfaceIndex: i + 1, isOpticalElement: true };
+            scene.add(line);
+          };
+          const yzBladeLength = profileHalfY * 0.18;
+          const xzBladeLength = profileHalfX * 0.18;
+          const chevronDepth = semidia * 0.08;
+          addStopChevron([
+            new THREE.Vector3(0, -profileHalfY - yzBladeLength, -chevronDepth),
+            new THREE.Vector3(0, -profileHalfY, 0),
+            new THREE.Vector3(0, -profileHalfY - yzBladeLength, chevronDepth)
+          ], 0x000000, 'YZ');
+          addStopChevron([
+            new THREE.Vector3(0, profileHalfY + yzBladeLength, -chevronDepth),
+            new THREE.Vector3(0, profileHalfY, 0),
+            new THREE.Vector3(0, profileHalfY + yzBladeLength, chevronDepth)
+          ], 0x000000, 'YZ');
+          addStopChevron([
+            new THREE.Vector3(-profileHalfX - xzBladeLength, 0, -chevronDepth),
+            new THREE.Vector3(-profileHalfX, 0, 0),
+            new THREE.Vector3(-profileHalfX - xzBladeLength, 0, chevronDepth)
+          ], 0xff0000, 'XZ');
+          addStopChevron([
+            new THREE.Vector3(profileHalfX + xzBladeLength, 0, -chevronDepth),
+            new THREE.Vector3(profileHalfX, 0, 0),
+            new THREE.Vector3(profileHalfX + xzBladeLength, 0, chevronDepth)
+          ], 0xff0000, 'XZ');
+          yzProfileCount += 2;
+          xzProfileCount += 2;
+          continue;
+        }
         
         // console.log(`🔸 Surface ${i}: 描画対象、semidia=${semidia}`);
         
@@ -2825,11 +3000,16 @@ export function drawConnectionCornerRings3D(scene, rows, surfaceOrigins) {
       coef7: Number(surf.coef7) || 0,
       coef8: Number(surf.coef8) || 0,
       coef9: Number(surf.coef9) || 0,
-      coef10: Number(surf.coef10) || 0
+      coef10: Number(surf.coef10) || 0,
+      qconNrad: __coopt_getQconNrad(surf),
+      qconOffset: __coopt_getQconOffset(surf),
+      qconTermCount: Number(surf.qconTermCount)
     };
 
     const r = Math.sqrt(x * x + y * y);
-    return asphericSurfaceZ(r, asphericParams, "even") || 0;
+    const surfTypeNorm = String(surf?.surfType ?? surf?.type ?? '').trim().toLowerCase();
+    const mode = surfTypeNorm.includes('qcon') ? 'qcon' : (surfTypeNorm.includes('odd') ? 'odd' : 'even');
+    return asphericSurfaceZ(r, asphericParams, mode) || 0;
   };
 
   for (let i = 0; i < rows.length - 1; i++) {

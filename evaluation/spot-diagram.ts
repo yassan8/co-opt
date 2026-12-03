@@ -2,7 +2,7 @@
 // 仕様書に基づくスポットダイアグラム機能
 
 // @ts-nocheck
-import { traceRay, traceRayHitPointBatch, calculateSurfaceOrigins, transformPointToLocal } from '../raytracing/core/ray-tracing.ts';
+import { traceRay, traceRayHitPointBatch, traceRaySpotMetricBatch, calculateSurfaceOrigins, transformPointToLocal } from '../raytracing/core/ray-tracing.ts';
 import { findStopSurfaceIndex, calculateFocalLength, calculateParaxialData } from '../raytracing/core/ray-paraxial.ts';
 import { generateRayStartPointsForObject } from '../optical/ray-renderer.ts';
 import { detectConjugateType, ConjugateType } from '../utils/conjugate-detection.ts';
@@ -317,8 +317,10 @@ function generateRayStartPointsForSpot(obj, opticalSystemRows, rayNumber, apertu
 }
 
 // スポットダイアグラムの生成
-export function generateSpotDiagram(opticalSystemRows, sourceRows, objectRows, surfaceNumber, rayNumber = 501, ringCount = 3, options = {}) {
+export function generateSpotDiagram(opticalSystemRows, sourceRows, objectRows, surfaceNumber, rayNumber = 128, ringCount = 3, options = {}) {
     // console.log('🎯 Generating spot diagram...');
+
+    const conjugateType = options?.conjugateType || detectConjugateType(opticalSystemRows, options);
     
     // 現在のカラーモードを表示
     const currentColorMode = window.rayColorMode || window.getRayColorMode?.() || 'object';
@@ -360,6 +362,13 @@ export function generateSpotDiagram(opticalSystemRows, sourceRows, objectRows, s
     // 選択された面の種類をチェック
     const selectedSurface = opticalSystemRows[surfaceNumber - 1]; // 0-indexed
     const surfaceType = selectedSurface.surfType || selectedSurface.type || selectedSurface['object type'] || 'Standard';
+    
+    // Detect Qcon surface and validate parameters
+    const isQconSurface = String(surfaceType || '').toLowerCase().includes('qcon');
+    const qconNrad = isQconSurface ? (Number(selectedSurface.qconNrad ?? selectedSurface.qconNRadius ?? selectedSurface.semidia ?? selectedSurface.radius) || 1) : null;
+    if (isQconSurface) {
+        console.log(`🔬 [Q-con Surface Detected] Surface ${surfaceNumber}: qconNrad=${qconNrad}, surfType=${surfaceType}`);
+    }
     
     // Object / CoordTrans / Gap rows are non-evaluable for Spot.
     if (__spot_isSkippableRayPathRow(selectedSurface)) {
@@ -451,6 +460,15 @@ export function generateSpotDiagram(opticalSystemRows, sourceRows, objectRows, s
 
     // 各Object毎にスポットを計算
     const spotData = [];
+    const totalObjects = objectRows.length;
+    const failFastConsecutiveNoSuccessObjects = (() => {
+        const raw = Number(options?.failFastConsecutiveNoSuccessObjects);
+        if (!Number.isFinite(raw) || raw <= 0) return 0;
+        return Math.max(1, Math.floor(raw));
+    })();
+    let consecutiveNoSuccessObjects = 0;
+    let failFastAborted = false;
+    let failFastAbortAtObject = null;
     
     for (let objectIndex = 0; objectIndex < objectRows.length; objectIndex++) {
         const obj = objectRows[objectIndex];
@@ -753,8 +771,8 @@ export function generateSpotDiagram(opticalSystemRows, sourceRows, objectRows, s
                     } else {
                         __spot_recordTraceFailure(diag, traced.failure, 'NOT_REACHED_TARGET', opticalSystemRows, rayPath);
                     }
-                } catch (_) {
-                    __spot_recordTraceFailure(diag, null, 'EXCEPTION', opticalSystemRows, null);
+                } catch (error) {
+                    __spot_recordTraceFailure(diag, null, 'EXCEPTION', opticalSystemRows, null, error);
                 }
             }
             return { starts, ok, spotPoints: pts, diagnostics: diag, originSolveTraceBackend: attemptOriginSolveTraceBackend };
@@ -1120,6 +1138,21 @@ export function generateSpotDiagram(opticalSystemRows, sourceRows, objectRows, s
             emissionPoints: emissionPatternPoints,
             diagnostics: diagnostics
         });
+
+        if (Number(successfulRays) > 0) {
+            consecutiveNoSuccessObjects = 0;
+        } else {
+            consecutiveNoSuccessObjects += 1;
+            if (
+                failFastConsecutiveNoSuccessObjects > 0
+                && consecutiveNoSuccessObjects >= failFastConsecutiveNoSuccessObjects
+                && objectIndex + 1 < totalObjects
+            ) {
+                failFastAborted = true;
+                failFastAbortAtObject = objectIndex + 1;
+                break;
+            }
+        }
     }
     
     // 結果の検証
@@ -1149,6 +1182,9 @@ export function generateSpotDiagram(opticalSystemRows, sourceRows, objectRows, s
         errorMessage += `- 成功した光線数: ${totalSuccessfulRays}\n`;
         errorMessage += `- 光学系の面数: ${opticalSystemRows.length}\n`;
         errorMessage += `- 指定された面: Surf ${Math.max(0, surfaceNumber - 1)}\n`;
+        if (failFastAborted) {
+            errorMessage += `- 早期打ち切り: ${failFastAbortAtObject}/${totalObjects} objects (all failed)\n`;
+        }
         if (reachableSurfaces.length > 0) {
             errorMessage += `- 到達可能な面: ${reachableSurfaces.join(', ')}\n`;
         }
@@ -1271,6 +1307,12 @@ export function generateSpotDiagram(opticalSystemRows, sourceRows, objectRows, s
                     retry: r,
                     topKinds: kindCounts,
                     topSurfaces: surfaceCounts,
+                    exceptionMessage: o && typeof o === 'object' && o.diagnostics && o.diagnostics.exceptionMessage
+                        ? String(o.diagnostics.exceptionMessage).substring(0, 250)
+                        : null,
+                    exceptionStack: o && typeof o === 'object' && o.diagnostics && o.diagnostics.exceptionStack
+                        ? String(o.diagnostics.exceptionStack).substring(0, 200)
+                        : null,
                     example: ex,
                     exampleSummary: (ex && typeof ex === 'object') ? {
                         kind: ex.kind ?? null,
@@ -1348,6 +1390,9 @@ export function generateSpotDiagram(opticalSystemRows, sourceRows, objectRows, s
             errorMessage += `\nDiagnostics (retry/blockers):\n`;
             objDiag.forEach((d, i) => {
                 errorMessage += `- Object ${i + 1} (id=${d.objectId}): `;
+                if (d.exceptionMessage) {
+                    errorMessage += `EXCEPTION: ${d.exceptionMessage}. `;
+                }
                 if (d.retry && typeof d.retry === 'object') {
                     const aim = d.retry.aimThroughStopUsed;
                     const used = d.retry.pupilScaleUsed;
@@ -1594,7 +1639,7 @@ function __spot_withRayTraceFailureCapture(runTraceFn) {
     }
 }
 
-function __spot_recordTraceFailure(diag, failure, fallbackKind, rows, rayPath) {
+function __spot_recordTraceFailure(diag, failure, fallbackKind, rows, rayPath, errorObj = null) {
     if (!diag) return;
     const kind = (failure && typeof failure === 'object' && typeof failure.kind === 'string' && failure.kind)
         ? failure.kind
@@ -1619,6 +1664,34 @@ function __spot_recordTraceFailure(diag, failure, fallbackKind, rows, rayPath) {
         }
     }
 
+    if (
+        (!diag.exceptionMessage || !diag.exceptionStack)
+        && (kind === 'EXCEPTION' || String(kind).startsWith('EXCEPTION'))
+    ) {
+        const errMsgFromFailure = String(details?.errorMessage || details?.message || '').trim();
+        const errStackFromFailure = String(details?.errorStack || details?.stack || '').trim();
+        const errMsgFromErrorObj = (() => {
+            try {
+                return errorObj ? String(errorObj?.message || errorObj).trim() : '';
+            } catch (_) {
+                return '';
+            }
+        })();
+        const errStackFromErrorObj = (() => {
+            try {
+                return errorObj && errorObj?.stack
+                    ? String(errorObj.stack).split('\n').slice(0, 5).join('\n')
+                    : '';
+            } catch (_) {
+                return '';
+            }
+        })();
+        const resolvedMessage = errMsgFromFailure || errMsgFromErrorObj;
+        const resolvedStack = errStackFromFailure || errStackFromErrorObj;
+        if (resolvedMessage) diag.exceptionMessage = resolvedMessage;
+        if (resolvedStack) diag.exceptionStack = resolvedStack;
+    }
+
     if (Array.isArray(diag.examples) && diag.examples.length < (diag.maxExamples || 6)) {
         diag.examples.push({ kind, details: details || null, surfaceIndex: Number.isFinite(surfaceIndex) ? surfaceIndex : null });
     }
@@ -1631,7 +1704,7 @@ export async function generateSpotDiagramAsync(
     sourceRows,
     objectRows,
     surfaceNumber,
-    rayNumber = 501,
+    rayNumber = 128,
     ringCount = 3,
     options = {}
 ) {
@@ -1654,6 +1727,7 @@ export async function generateSpotDiagramAsync(
             raysGenerated: 0,
             raysTried: 0,
             traceRayCalls: 0,
+            traceRayBatchCalls: 0,
             traceRaySuccesses: 0,
             pupilAttempts: 0,
             startGenerationCacheHits: 0,
@@ -1741,6 +1815,11 @@ export async function generateSpotDiagramAsync(
     })();
     const collectTraceFailureDetails = (enableSpotFailureDiagnostics || enableSpotRetryDiagnostics) === true;
     const collectRetryAttemptDetails = enableSpotRetryDiagnostics === true;
+    const spotMetricReferencePoint = (() => {
+        const x = Number(enhancedOptions?.spotMetricReferencePoint?.x);
+        const y = Number(enhancedOptions?.spotMetricReferencePoint?.y);
+        return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
+    })();
     asyncProfile.flags = {
         failureDiagnostics: enableSpotFailureDiagnostics,
         retryDiagnostics: enableSpotRetryDiagnostics
@@ -1762,6 +1841,15 @@ export async function generateSpotDiagramAsync(
 
     const selectedSurface = opticalSystemRows[surfaceNumber - 1];
     const surfaceType = selectedSurface.surfType || selectedSurface.type || selectedSurface['object type'] || 'Standard';
+    
+    // Detect Qcon surface and validate parameters
+    const isQconSurface = String(surfaceType || '').toLowerCase().includes('qcon');
+    const qconNrad = isQconSurface ? (Number(selectedSurface.qconNrad ?? selectedSurface.qconNRadius ?? selectedSurface.semidia ?? selectedSurface.radius) || 1) : null;
+    if (isQconSurface) {
+        console.log(`🔬 [Q-con Async] Surface ${surfaceNumber}: qconNrad=${qconNrad}, surfType=${surfaceType}`);
+        asyncProfile.qconSurface = { surfaceNumber, isQcon: true, qconNrad };
+    }
+    
     if (__spot_isSkippableRayPathRow(selectedSurface)) {
         throw new Error('The selected row is a non-physical surface (Object / CoordTrans / Gap) and cannot be used as the spot diagram evaluation surface. Please select a normal optical surface or the Image surface.');
     }
@@ -1795,6 +1883,16 @@ export async function generateSpotDiagramAsync(
 
     const spotData = [];
     const totalObjects = objectRows.length;
+    const failFastConsecutiveNoSuccessObjects = (() => {
+        try {
+            const raw = Number(enhancedOptions?.failFastConsecutiveNoSuccessObjects);
+            if (Number.isFinite(raw) && raw >= 0) return Math.floor(raw);
+        } catch (_) {}
+        return 2;
+    })();
+    let consecutiveNoSuccessObjects = 0;
+    let failFastAborted = false;
+    let failFastAbortAtObject = null;
     asyncProfile.counters.objects = totalObjects;
     asyncProfile.counters.raysRequested = Math.max(0, totalObjects * Math.max(0, Number(rayNumber) || 0));
     let completedWork = 0;
@@ -1851,6 +1949,7 @@ export async function generateSpotDiagramAsync(
         let annularRingsUsed = 0;
         let selectedRingOverride = Number(ringCount ?? 0);
         let spotPoints = [];
+        let spotMetric = null;
         let successfulRays = 0;
         let diagnostics = null;
         let pupilScaleUsed = null;
@@ -2008,8 +2107,7 @@ export async function generateSpotDiagramAsync(
             }
             asyncProfile.counters.raysGenerated += starts.length;
 
-            const diag = collectTraceFailureDetails
-                ? {
+            const diag = {
                     objectId,
                     objectType,
                     targetSurfaceNumber: surfaceNumber,
@@ -2017,8 +2115,8 @@ export async function generateSpotDiagramAsync(
                     rayCountGenerated: starts.length,
                     kindCounts: {},
                     surfaceCounts: {},
-                    examples: [],
-                    maxExamples: 6,
+                    examples: collectTraceFailureDetails ? [] : null,
+                    maxExamples: collectTraceFailureDetails ? 6 : 0,
                     retry: {
                         pupilScaleRequested: scale,
                         aimThroughStopRequested: !!aimThroughStop,
@@ -2044,8 +2142,7 @@ export async function generateSpotDiagramAsync(
                             }
                             : null
                     }
-                }
-                : null;
+                            };
             const pts = [];
             let ok = 0;
             const maxRaysThisObject = Math.min(starts.length, rayNumber);
@@ -2057,6 +2154,151 @@ export async function generateSpotDiagramAsync(
                 asyncProfile.timingsMs.cloneRows += Math.max(0, nowMs() - cloneStartMs);
                 return rows;
             })();
+
+            const enableSpotTraceDebugLog = !!(enhancedOptions && typeof enhancedOptions === 'object' && enhancedOptions.enableSpotTraceDebugLog === true);
+            if (!enableSpotFailureDiagnostics && !enableSpotTraceDebugLog && targetPointIndex !== null && targetSurfaceIndex >= 0 && maxRaysThisObject > 0) {
+                try {
+                    const opticalRowsCopy = sharedOpticalRows || __spot_cloneRowsPreserveSpecialNumbers(opticalSystemRows);
+                    const rayBundle = [];
+                    const rayBundleIndices = [];
+                    for (let i = 0; i < maxRaysThisObject; i++) {
+                        const rayStart = starts[i];
+                        if (!rayStart?.startP || !rayStart?.dir) continue;
+                        rayBundle.push({
+                            pos: rayStart.startP,
+                            dir: rayStart.dir,
+                            wavelength: Number(primaryWavelength?.wavelength) || 0.5876
+                        });
+                        rayBundleIndices.push(i);
+                    }
+                    const traceStartMs = nowMs();
+                    if (spotMetricReferencePoint) {
+                        const metric = traceRaySpotMetricBatch(
+                            opticalRowsCopy,
+                            rayBundle,
+                            spotMetricReferencePoint,
+                            1.0,
+                            targetSurfaceIndex,
+                            traceOptions
+                        );
+                        if (metric && Number(metric.validCount) > 0) {
+                            asyncProfile.timingsMs.traceRay += Math.max(0, nowMs() - traceStartMs);
+                            asyncProfile.counters.traceRayCalls += rayBundle.length;
+                            asyncProfile.counters.traceRayBatchCalls += 1;
+                            asyncProfile.counters.raysTried += rayBundle.length;
+                            asyncProfile.counters.traceRaySuccesses += Number(metric.validCount);
+                            completedWork += rayBundle.length;
+                            return {
+                                starts,
+                                ok: Number(metric.validCount),
+                                spotPoints: [],
+                                spotMetric: metric,
+                                diagnostics: diag,
+                                originSolveTraceBackend: attemptOriginSolveTraceBackend
+                            };
+                        }
+                    }
+                    const hitPoints = traceRayHitPointBatch(opticalRowsCopy, rayBundle, 1.0, targetSurfaceIndex, traceOptions);
+                    if (spotMetricReferencePoint) {
+                        let validCount = 0;
+                        let sumX = 0;
+                        let sumY = 0;
+                        let sumDx2 = 0;
+                        let sumDy2 = 0;
+                        let maxR2 = 0;
+                        for (const hitPoint of hitPoints) {
+                            const x = Number(hitPoint?.x);
+                            const y = Number(hitPoint?.y);
+                            if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+                            const dx = x - spotMetricReferencePoint.x;
+                            const dy = y - spotMetricReferencePoint.y;
+                            const r2 = dx * dx + dy * dy;
+                            validCount += 1;
+                            sumX += x;
+                            sumY += y;
+                            sumDx2 += dx * dx;
+                            sumDy2 += dy * dy;
+                            if (r2 > maxR2) maxR2 = r2;
+                        }
+                        if (validCount > 0) {
+                            const rmsX = Math.sqrt(sumDx2 / validCount);
+                            const rmsY = Math.sqrt(sumDy2 / validCount);
+                            asyncProfile.timingsMs.traceRay += Math.max(0, nowMs() - traceStartMs);
+                            asyncProfile.counters.traceRayCalls += rayBundle.length;
+                            asyncProfile.counters.traceRayBatchCalls += 1;
+                            asyncProfile.counters.raysTried += rayBundle.length;
+                            asyncProfile.counters.traceRaySuccesses += validCount;
+                            completedWork += rayBundle.length;
+                            return {
+                                starts,
+                                ok: validCount,
+                                spotPoints: [],
+                                spotMetric: {
+                                    validCount,
+                                    centroidX: sumX / validCount,
+                                    centroidY: sumY / validCount,
+                                    rmsX,
+                                    rmsY,
+                                    rmsTotal: Math.hypot(rmsX, rmsY),
+                                    diameter: 2 * Math.sqrt(maxR2),
+                                    backend: 'ts-lockstep-compact'
+                                },
+                                diagnostics: diag,
+                                originSolveTraceBackend: attemptOriginSolveTraceBackend
+                            };
+                        }
+                    }
+                    asyncProfile.timingsMs.traceRay += Math.max(0, nowMs() - traceStartMs);
+                    asyncProfile.counters.traceRayCalls += rayBundle.length;
+                    asyncProfile.counters.traceRayBatchCalls += 1;
+                    asyncProfile.counters.raysTried += rayBundle.length;
+                    for (let batchIndex = 0; batchIndex < hitPoints.length; batchIndex++) {
+                        const i = rayBundleIndices[batchIndex];
+                        const rayStart = starts[i];
+                        const hitPointGlobal = hitPoints[batchIndex];
+                        if (!hitPointGlobal) {
+                            __spot_recordTraceFailure(diag, null, 'NOT_REACHED_TARGET', opticalSystemRows, null);
+                            continue;
+                        }
+                        const surfaceInfo = surfaceInfoList[targetSurfaceIndex];
+                        const hitPointLocal = surfaceInfo ? transformPointToLocal(hitPointGlobal, surfaceInfo) : hitPointGlobal;
+                        if (!hitPointLocal || typeof hitPointLocal.x !== 'number' || typeof hitPointLocal.y !== 'number') {
+                            __spot_recordTraceFailure(diag, null, 'INVALID_HIT_POINT', opticalSystemRows, null);
+                            continue;
+                        }
+                        const u = Number(rayStart?.planeCoords?.u);
+                        const v = Number(rayStart?.planeCoords?.v);
+                        const centerByPlaneCoords = Number.isFinite(u) && Number.isFinite(v) && Math.abs(u) <= 1e-12 && Math.abs(v) <= 1e-12;
+                        pts.push({
+                            x: hitPointGlobal.x,
+                            y: hitPointGlobal.y,
+                            z: hitPointLocal.z,
+                            globalX: hitPointGlobal.x,
+                            globalY: hitPointGlobal.y,
+                            globalZ: hitPointGlobal.z,
+                            wavelength: primaryWavelength.wavelength,
+                            wavelengthName: primaryWavelength.name,
+                            isPrimary: true,
+                            objectId: obj.id,
+                            rayIndex: i,
+                            isChiefRay: rayStart.isChief === true || centerByPlaneCoords || (!strictChiefRayMarker && rayStart.isChief === undefined && i === 0),
+                            pupilU: Number.isFinite(u) ? u : undefined,
+                            pupilV: Number.isFinite(v) ? v : undefined,
+                        });
+                        ok++;
+                        asyncProfile.counters.traceRaySuccesses += 1;
+                    }
+                    completedWork += rayBundle.length;
+                    if (onProgress) {
+                        const pct = 5 + (85 * (completedWork / estimatedTotalWork));
+                        safeProgress(Math.min(90, Math.max(0, pct)), `Tracing rays (${completedWork}/${estimatedTotalWork})...`);
+                    }
+                    await yieldToUI();
+                    return { starts, ok, spotPoints: pts, diagnostics: diag, originSolveTraceBackend: attemptOriginSolveTraceBackend };
+                } catch (_) {
+                    // Fall through to scalar tracing for unsupported systems or unexpected batch failures.
+                }
+            }
 
             for (let i = 0; i < maxRaysThisObject; i++) {
                 const rayStart = starts[i];
@@ -2076,7 +2318,7 @@ export async function generateSpotDiagramAsync(
                         dir: rayStart.dir,
                         wavelength: Number(primaryWavelength?.wavelength) || 0.5876
                     };
-                    const traceDebugLog = (enhancedOptions && typeof enhancedOptions === 'object' && enhancedOptions.enableSpotTraceDebugLog === true)
+                    const traceDebugLog = enableSpotTraceDebugLog
                         ? []
                         : null;
                     const traceStartMs = nowMs();
@@ -2133,9 +2375,9 @@ export async function generateSpotDiagramAsync(
                     } else if (diag) {
                         __spot_recordTraceFailure(diag, traced.failure, 'NOT_REACHED_TARGET', opticalSystemRows, rayPath);
                     }
-                } catch (_) {
+                } catch (error) {
                     if (diag) {
-                        __spot_recordTraceFailure(diag, null, 'EXCEPTION', opticalSystemRows, null);
+                        __spot_recordTraceFailure(diag, null, 'EXCEPTION', opticalSystemRows, null, error);
                     }
                 }
 
@@ -2291,6 +2533,7 @@ export async function generateSpotDiagramAsync(
 
                         if (r.ok > 0) {
                             spotPoints = r.spotPoints;
+                            spotMetric = r.spotMetric || null;
                             successfulRays = r.ok;
                             pupilScaleUsed = s;
                             aimThroughStopUsed = !!aim;
@@ -2324,21 +2567,56 @@ export async function generateSpotDiagramAsync(
         // In physical-vignetting mode, do NOT fall back to aimThroughStop=true by default.
         // However, for Angle objects in physical mode, match OPD behavior by aiming through stop.
         // CRITICAL: For infinite conjugate, ALWAYS use aimThroughStop=true to enable chief ray analysis
-        if (opdCompatibleAngle) {
-            // For infinite conjugate, use chief ray analysis; for finite conjugate, use geometric ray generation
-            const useAimThroughStop = (conjugateType === 'infinite');
-            const ok = await tryPupilScales(useAimThroughStop);
-            if (!ok) {
-                await tryPupilScales(!useAimThroughStop);
-            }
-        } else if (conjugateType === 'infinite') {
-            // Infinite conjugate non-angle object: keep a single mode to avoid duplicate spot traces.
-            // Recovery path: if no starts are generated at all, try the alternate mode once.
-            if (!(await tryPupilScales(false)) && (!Array.isArray(rayStartPoints) || rayStartPoints.length === 0)) {
+        try {
+            if (opdCompatibleAngle) {
+                // For infinite conjugate, use chief ray analysis; for finite conjugate, use geometric ray generation
+                const useAimThroughStop = (conjugateType === 'infinite');
+                const ok = await tryPupilScales(useAimThroughStop);
+                if (!ok) {
+                    await tryPupilScales(!useAimThroughStop);
+                }
+            } else if (conjugateType === 'infinite') {
+                // Infinite conjugate non-angle object: keep a single mode to avoid duplicate spot traces.
+                // Recovery path: if no starts are generated at all, try the alternate mode once.
+                if (!(await tryPupilScales(false)) && (!Array.isArray(rayStartPoints) || rayStartPoints.length === 0)) {
+                    await tryPupilScales(true);
+                }
+            } else if (!(await tryPupilScales(false))) {
                 await tryPupilScales(true);
             }
-        } else if (!(await tryPupilScales(false))) {
-            await tryPupilScales(true);
+        } catch (traceError) {
+            const errorMsg = String((traceError as any)?.message || traceError);
+            const errorStack = (traceError as any)?.stack ? String((traceError as any).stack).split('\n').slice(0, 5).join('\n') : null;
+            
+            // Special handling for Qcon surface tracing errors
+            if (isQconSurface) {
+                console.error(`❌ [Q-con Trace Error] Object ${objectId}, Surface ${surfaceNumber} (qconNrad=${qconNrad}):`, errorMsg);
+            } else {
+                console.error(`❌ [Trace Exception] Object ${objectId}:`, errorMsg);
+            }
+            
+            if (!diagnostics) {
+                diagnostics = {
+                    objectId,
+                    objectType,
+                    targetSurfaceNumber: surfaceNumber,
+                    rayCountRequested: rayNumber,
+                    rayCountGenerated: 0,
+                    kindCounts: { 'TRACE_EXCEPTION': 1 },
+                    surfaceCounts: {},
+                    examples: null,
+                    isQconSurface: isQconSurface,
+                    qconNradValue: qconNrad,
+                    exceptionMessage: errorMsg,
+                    exceptionStack: errorStack,
+                    retry: { pupilScaleRequested: null, aimThroughStopRequested: null }
+                };
+            } else {
+                diagnostics.isQconSurface = isQconSurface;
+                diagnostics.qconNradValue = qconNrad;
+                diagnostics.exceptionMessage = errorMsg;
+                diagnostics.exceptionStack = errorStack;
+            }
         }
 
         if (!rayStartPoints || !Array.isArray(rayStartPoints) || rayStartPoints.length === 0) {
@@ -2355,6 +2633,27 @@ export async function generateSpotDiagramAsync(
 
         annularRingsUsed = Number(rayStartPoints?.annularRingsUsed ?? 0);
         selectedRingOverride = Number(rayStartPoints?.selectedRingOverride ?? ringCount ?? 0);
+
+        if (spotMetric) {
+            spotData.push({
+                objectId,
+                objectType,
+                objectIndex,
+                spotPoints: [],
+                spotMetric,
+                successRate: successfulRays / rayStartPoints.length,
+                totalRays: rayStartPoints.length,
+                successfulRays,
+                pupilScaleUsed,
+                aimThroughStopUsed,
+                physicalVignettingUsed: physicalVignetting,
+                annularRingsUsed,
+                selectedRingOverride,
+                diagnostics
+            });
+            consecutiveNoSuccessObjects = 0;
+            continue;
+        }
 
         // Rays were traced inside traceOnceWithScale(); keep rayStartPoints for emission-pattern diagnostics.
 
@@ -2452,6 +2751,20 @@ export async function generateSpotDiagramAsync(
             if (mag < 1e-12) return null;
             return { x: dir.x / mag, y: dir.y / mag, z: dir.z / mag };
         })();
+        const chiefRayIndex = (() => {
+            const chiefPoint = spotPoints.find(p => p && p.isChiefRay === true && Number.isInteger(p.rayIndex));
+            return Number.isInteger(chiefPoint?.rayIndex) ? Number(chiefPoint.rayIndex) : 0;
+        })();
+        const chiefRayImageDir = __spot_computeChiefRayImageDirection(
+            opticalSystemRows,
+            rayStartPoints?.[chiefRayIndex],
+            primaryWavelength?.wavelength,
+            targetSurfaceIndex,
+            (options && typeof options === 'object' && options.traceOptions && typeof options.traceOptions === 'object')
+                ? options.traceOptions
+                : null
+        );
+        const chiefRayAngleDeg = __spot_computeChiefRayAngleDegFromDirection(chiefRayImageDir);
 
         if (shouldApplyCentroidOffset) {
             spotPoints.forEach(point => {
@@ -2660,6 +2973,12 @@ export async function generateSpotDiagramAsync(
                     retry: r,
                     topKinds: kindCounts,
                     topSurfaces: surfaceCounts,
+                    exceptionMessage: o && typeof o === 'object' && o.diagnostics && o.diagnostics.exceptionMessage
+                        ? String(o.diagnostics.exceptionMessage).substring(0, 250)
+                        : null,
+                    exceptionStack: o && typeof o === 'object' && o.diagnostics && o.diagnostics.exceptionStack
+                        ? String(o.diagnostics.exceptionStack).substring(0, 200)
+                        : null,
                     example: ex,
                     exampleSummary: (ex && typeof ex === 'object') ? {
                         kind: ex.kind ?? null,
@@ -2692,6 +3011,12 @@ export async function generateSpotDiagramAsync(
             errorMessage += `\nDiagnostics (retry/blockers):\n`;
             objDiag.forEach((d, i) => {
                 errorMessage += `- Object ${i + 1} (id=${d.objectId}): `;
+                    if (d.isQconSurface) {
+                        errorMessage += `[Q-con: qconNrad=${d.qconNradValue}] `;
+                    }
+                    if (d.exceptionMessage) {
+                    errorMessage += `EXCEPTION: ${d.exceptionMessage}. `;
+                }
                 if (d.retry && typeof d.retry === 'object') {
                     const aim = d.retry.aimThroughStopUsed;
                     const used = d.retry.pupilScaleUsed;
@@ -2978,10 +3303,10 @@ export function drawSpotDiagram(spotData, surfaceNumber, containerId, primaryWav
             
             // ケラれたObjectの警告メッセージを表示
             const warningContainer = doc.createElement('div');
-            warningContainer.style.cssText = 'margin-bottom: 30px; padding: 15px; border: 2px solid #ff9800; border-radius: 5px; background-color: #fff3e0;';
+            warningContainer.style.cssText = 'margin-bottom: 30px; padding: 15px; border: 2px solid #ff9800; border-radius: 5px; background-color: var(--ui-panel, #fff3e0);';
             
             const warningTitle = doc.createElement('h4');
-            warningTitle.textContent = `Object ${objectData.objectId} (${objectData.objectType})`;
+            warningTitle.textContent = `Field ${objectData.objectId} (${objectData.objectType})`;
             warningTitle.style.cssText = 'margin: 0 0 10px 0; color: #e65100;';
             warningContainer.appendChild(warningTitle);
             
@@ -3075,7 +3400,7 @@ export function drawSpotDiagram(spotData, surfaceNumber, containerId, primaryWav
         const chiefAngleInfo = Number.isFinite(Number(objectData.chiefRayAngleDeg))
             ? ` • Chief@Image(deg): ${fmtAngle(objectData.chiefRayAngleDeg)}`
             : '';
-        objectTitle.textContent = `Object ${objectData.objectId} (${objectData.objectType}) - Success: ${rayInfo} rays (${successRate}%)${ringInfo}${angleInfo}${chiefAngleInfo}`;
+        objectTitle.textContent = `Field ${objectData.objectId} (${objectData.objectType}) - Success: ${rayInfo} rays (${successRate}%)${ringInfo}${angleInfo}${chiefAngleInfo}`;
         objectTitle.style.cssText = 'margin: 0 0 10px 0; color: #555;';
         graphContainer.appendChild(objectTitle);
         
@@ -3317,7 +3642,7 @@ export function drawSpotDiagram(spotData, surfaceNumber, containerId, primaryWav
             text: hoverTexts,
             mode: 'markers',
             type: 'scattergl',
-            name: `Object ${objectData.objectId}`,
+            name: `Field ${objectData.objectId}`,
             marker: {
                 color: colors,
                 size: 6,
@@ -3371,7 +3696,7 @@ export function drawSpotDiagram(spotData, surfaceNumber, containerId, primaryWav
                     font: { size: 12, color: '#333' }
                 },
                 {
-                    text: `Object ${objectData.objectId}`,
+                    text: `Field ${objectData.objectId}`,
                     x: 1,
                     y: 1.05,
                     xref: 'paper',
@@ -3708,10 +4033,10 @@ export function drawSpotDiagram(spotData, surfaceNumber, containerId, primaryWav
 
         // Create stats DOM element
         const stats = doc.createElement('div');
-        stats.style.cssText = 'padding: 10px; background: #f9f9f9; border-left: 3px solid #0066cc; margin: 10px 0;';
+        stats.style.cssText = 'padding: 10px; background: var(--ui-panel, #f9f9f9); border-left: 3px solid #0066cc; margin: 10px 0;';
         
         stats.innerHTML = `
-            <div><strong>Object ${objectData.objectId} Statistics:</strong></div>
+            <div><strong>Field ${objectData.objectId} Statistics:</strong></div>
             <div>Valid rays: ${objectData.spotPoints.length} / ${objectData.totalRays} (${(objectData.successRate * 100).toFixed(1)}%)</div>
             <div>RMS X: ${rmsXUm.toFixed(3)} µm</div>
             <div>RMS Y: ${rmsYUm.toFixed(3)} µm</div>

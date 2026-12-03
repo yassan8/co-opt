@@ -11,11 +11,12 @@
  */
 
 import { traceRay, traceRayHitPoint, traceRayHitPointBatch, traceRayEvalBatchSummary, calculateSurfaceOrigins } from '../../raytracing/core/ray-tracing.ts';
-import { getRefractiveIndex as getCatalogRefractiveIndex } from '../../raytracing/core/ray-paraxial.ts';
+import { calculateExitPupilDiameter, getRefractiveIndex as getCatalogRefractiveIndex } from '../../raytracing/core/ray-paraxial.ts';
 import { findFiniteSystemChiefRayDirection } from '../../raytracing/generation/gen-ray-cross-finite.ts';
 import { findInfiniteSystemChiefRayOrigin } from '../../raytracing/generation/gen-ray-cross-infinite.ts';
 import { fitZernikeWeighted, reconstructOPD, jToNM, nmToJ, getZernikeName } from './zernike-fitting.ts';
 import { getGlobalWavefrontCache, WavefrontCache } from './wavefront-cache.ts';
+import { isRotationallySymmetricIdealThinLensOnlySystem } from '../../utils/ideal-thin-lens.ts';
 
 // Helper function to detect mirror surfaces
 function isMirrorRow(row) {
@@ -45,45 +46,7 @@ function __wavefrontIsGapRow(row) {
 }
 
 function __wavefrontIsIdealParaxialOnlySystem(opticalSystemRows: any[] = []) {
-    if (!Array.isArray(opticalSystemRows) || opticalSystemRows.length === 0) return false;
-
-    let hasIdealParaxial = false;
-    for (const row of opticalSystemRows) {
-        if (!row || typeof row !== 'object') continue;
-
-        const objectType = String(row?.['object type'] ?? row?.object ?? row?.Object ?? '').trim().toLowerCase();
-        const surfType = String(row?.surfType ?? row?.type ?? row?.surfaceType ?? '').trim().toLowerCase();
-        const blockType = String(row?._blockType ?? row?.blockType ?? '').trim().toLowerCase();
-
-        const isIdealParaxial = (
-            blockType === 'paraxial'
-            || blockType === 'thinlens'
-            || surfType === 'thinlens'
-            || Number.isFinite(Number(row?._thinLensFocalLengthX))
-            || Number.isFinite(Number(row?._thinLensFocalLengthY))
-        );
-        if (isIdealParaxial) {
-            hasIdealParaxial = true;
-            continue;
-        }
-
-        const isPassiveRow = (
-            objectType === ''
-            || objectType === 'object'
-            || objectType === 'image'
-            || objectType === 'stop'
-            || __wavefrontIsGapRow(row)
-            || surfType === 'coordinate break'
-            || surfType === 'coordbrk'
-            || blockType === 'coordinate break'
-            || blockType === 'coordbrk'
-        );
-        if (isPassiveRow) continue;
-
-        return false;
-    }
-
-    return hasIdealParaxial;
+    return isRotationallySymmetricIdealThinLensOnlySystem(opticalSystemRows);
 }
 function setCheckOnAxisOPDSymmetry(enabled) {
     try {
@@ -3361,6 +3324,8 @@ ${surfaceTypeList}
      */
     calculateOPDReferenceSphere(pupilX, pupilY, fieldSetting, removeTilt = false, options = undefined) {
         const currentFieldKey = this.getFieldCacheKey(fieldSetting);
+        const referenceMode = String(options?.referenceMode || 'reference-sphere').trim().toLowerCase();
+        const geometryCacheKey = `${currentFieldKey}|${referenceMode}`;
         const needResetRef = (this.referenceOpticalPath === null || this.lastFieldKey !== currentFieldKey);
         if (needResetRef) {
             this.setReferenceRay(fieldSetting);
@@ -3368,6 +3333,8 @@ ${surfaceTypeList}
             try {
                 if (this._referenceSphereCache && typeof this._referenceSphereCache.delete === 'function') {
                     this._referenceSphereCache.delete(currentFieldKey);
+                    this._referenceSphereCache.delete(`${currentFieldKey}|reference-sphere`);
+                    this._referenceSphereCache.delete(`${currentFieldKey}|exit-pupil`);
                 }
             } catch (_) {}
         }
@@ -3417,7 +3384,7 @@ ${surfaceTypeList}
             let cachedRadius = null;
             let cachedSphereCenter = null;
             try {
-                const c = this._referenceSphereCache?.get?.(currentFieldKey);
+                const c = this._referenceSphereCache?.get?.(geometryCacheKey);
                 if (c && typeof c === 'object') {
                     cachedCenter = c.center || null;
                     cachedRadius = c.radius;
@@ -3430,7 +3397,9 @@ ${surfaceTypeList}
                 cachedCenter = this.getChiefRayImagePoint();
             }
             if (cachedRadius === null || cachedRadius === undefined) {
-                const geom = this.calculateImageSphereGeometry(cachedCenter);
+                const geom = referenceMode === 'exit-pupil'
+                    ? this.calculateExitPupilReferenceSphereGeometry(cachedCenter)
+                    : this.calculateImageSphereGeometry(cachedCenter);
                 cachedRadius = geom?.imageSphereRadius;
                 cachedSphereCenter = geom?.referenceSphereCenter;
                 // On-axis fallback: if chief ray is exactly on-axis, geometry returns Infinity.
@@ -3449,11 +3418,12 @@ ${surfaceTypeList}
                     }
                 }
                 try {
-                    this._referenceSphereCache?.set?.(currentFieldKey, { center: cachedCenter, radius: cachedRadius, sphereCenter: cachedSphereCenter });
+                    this._referenceSphereCache?.set?.(geometryCacheKey, { center: cachedCenter, radius: cachedRadius, sphereCenter: cachedSphereCenter });
                 } catch (_) {}
             }
 
             const ref = this.calculateOPDFromReferenceSphere(marginalRay, marginalOpticalPath, fieldSetting, removeTilt, {
+                referenceMode,
                 imageSphereCenter: cachedCenter,
                 imageSphereRadius: cachedRadius,
                 _imageSphereGeometry: {
@@ -3602,17 +3572,8 @@ ${surfaceTypeList}
      */
 
     /**
-     * 参照球面を用いた光路差（OPD）計算【理論修正版】
-     * 
-     * 【修正理由】
-     * 前の実装では軸外でtilt成分が異常に大きくなる問題があった。
-     * これは参照球面の定義と光路差計算の理論的誤りによるもの。
-     * 
-     * 【正しい理論】
-     * 1. 軸外OPD = 周辺光線光路長 - 修正参照光路長
-     * 2. 修正参照光路長 = 主光線光路長 + 幾何学的光路差補正
-     * 3. 幾何学的光路差補正 = (周辺光線像点距離 - 参照球半径)
-     * 4. Tilt成分の適切な処理が必要
+     * 主光線と周辺光線の追跡済み光路長からOPDを計算する。
+     * 参照球の幾何はmetadataにのみ使用し、像面交点から球中心までの距離では補正しない。
      * 
      * @param {Object} marginalRay - 周辺光線データ
      * @param {number} marginalOpticalPath - 周辺光線の光路長
@@ -3680,64 +3641,18 @@ ${surfaceTypeList}
             const marginalImagePoint = getRayImagePoint(marginalRay);
             if (!marginalImagePoint) throw new Error('周辺光線の像面交点が不足しています');
 
-            // Calculate distances from image points to reference sphere center
-            const chiefDist = Math.sqrt(
-                (chiefImagePoint.x - referenceSphereCenter.x)**2 + 
-                (chiefImagePoint.y - referenceSphereCenter.y)**2 + 
-                (chiefImagePoint.z - referenceSphereCenter.z)**2
-            );
-            
             const marginalDist = Math.sqrt(
                 (marginalImagePoint.x - referenceSphereCenter.x)**2 + 
                 (marginalImagePoint.y - referenceSphereCenter.y)**2 + 
                 (marginalImagePoint.z - referenceSphereCenter.z)**2
             );
 
-            // Refractive index in image space
-            const nImg = (() => {
-                try {
-                    const margPath = this.getPathData(marginalRay);
-                    const segIdx = Math.max(0, (margPath?.length || 2) - 2);
-                    const n = this.getRefractiveIndex(segIdx);
-                    return (Number.isFinite(n) && n > 0) ? n : 1.0;
-                } catch (_) {
-                    return 1.0;
-                }
-            })();
-
-            let opd, spherePathDifference, referenceOpticalPathCorrected;
-            
-            if (useSimplifiedMode) {
-                // Simplified mode: image plane reference with geometric correction
-                // Even without a reference sphere, we need to correct for position differences
-                // on the image plane. Use chief ray image point as reference.
-                
-                // Calculate distance from marginal image point to chief image point
-                const dx = marginalImagePoint.x - chiefImagePoint.x;
-                const dy = marginalImagePoint.y - chiefImagePoint.y;
-                const dz = marginalImagePoint.z - chiefImagePoint.z;
-                const imagePlaneDistance = Math.sqrt(dx*dx + dy*dy + dz*dz); // mm
-                
-                // Geometric correction: subtract the straight-line distance on image plane
-                const geometricCorrection = imagePlaneDistance * nImg * 1000; // mm to μm
-                
-                // OPD = optical path difference - geometric distance difference
-                opd = (marginalOpticalPath - this.referenceOpticalPath) - geometricCorrection;
-                spherePathDifference = imagePlaneDistance; // mm
-                referenceOpticalPathCorrected = this.referenceOpticalPath;
-                
-            } else {
-                // Standard mode: OPD calculation based on reference sphere
-                // OPD = (marginal optical path - marginal geometric distance to sphere)
-                //     - (chief optical path - chief geometric distance to sphere)
-                // Since chief ray defines the sphere (chiefDist ≈ radius), the second term ≈ 0
-                const marginalGeometricCorrection = (marginalDist - referenceSphereRadius) * nImg * 1000; // mm to μm
-                const chiefGeometricCorrection = (chiefDist - referenceSphereRadius) * nImg * 1000; // mm to μm
-                
-                opd = (marginalOpticalPath - marginalGeometricCorrection) - (this.referenceOpticalPath - chiefGeometricCorrection);
-                spherePathDifference = marginalDist - referenceSphereRadius; // mm
-                referenceOpticalPathCorrected = this.referenceOpticalPath - chiefGeometricCorrection;
-            }
+            const referenceMode = String(precomputed?.referenceMode || 'reference-sphere').trim().toLowerCase();
+            const opd = referenceMode === 'image-plane'
+                ? this.referenceOpticalPath - marginalOpticalPath
+                : marginalOpticalPath - this.referenceOpticalPath;
+            const spherePathDifference = 0;
+            const referenceOpticalPathCorrected = this.referenceOpticalPath;
 
             return {
                 success: true,
@@ -3753,7 +3668,7 @@ ${surfaceTypeList}
                 referenceOpticalPathCorrected: referenceOpticalPathCorrected,
                 marginalOpticalPath,
                 referenceChiefPath: this.referenceOpticalPath,
-                referenceMode: useSimplifiedMode ? 'imagePlaneSimplified' : 'axisCenterStandardSphere'
+                referenceMode: referenceMode === 'image-plane' ? 'imagePlaneOplDifference' : 'chiefOplDifference'
             };
         } catch (error) {
             console.warn(`⚠️ 参照球計算に失敗: ${error.message}`);
@@ -3825,6 +3740,39 @@ ${surfaceTypeList}
         } catch (error) {
             console.error(`❌ 像参照球幾何計算エラー: ${error.message}`);
             return { imageSphereRadius: null, referenceSphereCenter: null, axisIntersectionZ: null };
+        }
+    }
+
+    calculateExitPupilReferenceSphereGeometry(imageSpherePoint) {
+        try {
+            const exitPupil = calculateExitPupilDiameter(this.opticalSystemRows, this.wavelength);
+            const position = Number(exitPupil?.position);
+            const diameter = Number(exitPupil?.diameter);
+            if (!Number.isFinite(position) || !Number.isFinite(diameter) || diameter <= 0) {
+                return { imageSphereRadius: Infinity, referenceSphereCenter: null, axisIntersectionZ: null };
+            }
+            const physicalOrigins = Array.isArray(this._surfaceOrigins)
+                ? this._surfaceOrigins.filter((surface) => Number.isFinite(Number(surface?.origin?.z)))
+                : [];
+            const lastSurfaceZ = physicalOrigins.length > 0
+                ? Number(physicalOrigins[physicalOrigins.length - 1].origin.z)
+                : 0;
+            const center = { x: 0, y: 0, z: lastSurfaceZ + position };
+            const dx = Number(imageSpherePoint?.x) - center.x;
+            const dy = Number(imageSpherePoint?.y) - center.y;
+            const dz = Number(imageSpherePoint?.z) - center.z;
+            const radius = Math.sqrt(dx * dx + dy * dy + dz * dz);
+            if (!Number.isFinite(radius) || radius <= 0) {
+                return { imageSphereRadius: Infinity, referenceSphereCenter: null, axisIntersectionZ: null };
+            }
+            return {
+                imageSphereRadius: radius,
+                referenceSphereCenter: center,
+                axisIntersectionZ: center.z,
+                exitPupilDiameterMm: diameter,
+            };
+        } catch (_) {
+            return { imageSphereRadius: Infinity, referenceSphereCenter: null, axisIntersectionZ: null };
         }
     }
 
@@ -5836,7 +5784,7 @@ ${surfaceTypeList}
             //     console.log(`  セグメント${i}: 距離=${distance.toFixed(4)}mm = ${distanceInMicrons.toFixed(4)}μm, 屈折率=${refractiveIndex.toFixed(4)}, 光路長=${opticalSegment.toFixed(4)}μm`);
             // }
         }
-        
+
         // console.log(`📏 総光路長: ${totalOpticalPath.toFixed(4)} μm`);  // ログ削減
 
         const result = (totalOpticalPath > 0 && isFinite(totalOpticalPath)) ? totalOpticalPath : NaN;
@@ -6820,6 +6768,27 @@ export class WavefrontAberrationAnalyzer {
      * @returns {Object} 波面収差マップデータ
      */
     async generateWavefrontMap(fieldSetting, gridSize = 16, gridPattern = 'circular', options: any = {}) {
+        // Default preset: reduce iterative ray-trace cost while preserving caller overrides.
+        const normalizedOptions: any = (options && typeof options === 'object') ? { ...options } : {};
+        const enableIterationReductionPreset = normalizedOptions?.iterationReductionPreset !== false;
+        if (enableIterationReductionPreset) {
+            if (normalizedOptions.fastSolve === undefined) normalizedOptions.fastSolve = true;
+            if (normalizedOptions.fastMarginalRay === undefined) normalizedOptions.fastMarginalRay = true;
+            if (!Number.isFinite(Number(normalizedOptions.fastMaxIterations))) normalizedOptions.fastMaxIterations = 6;
+            if (normalizedOptions.fullBatchTraceExperimental === undefined) normalizedOptions.fullBatchTraceExperimental = true;
+            if (normalizedOptions.fullBatchPreferRustMetaBatch === undefined) normalizedOptions.fullBatchPreferRustMetaBatch = true;
+
+            const baseTraceOptions = (normalizedOptions.traceOptions && typeof normalizedOptions.traceOptions === 'object')
+                ? { ...normalizedOptions.traceOptions }
+                : {};
+            if (baseTraceOptions.useRustWasm === undefined) baseTraceOptions.useRustWasm = true;
+            if (baseTraceOptions.requireWasmRayTracing === undefined) baseTraceOptions.requireWasmRayTracing = true;
+            if (baseTraceOptions.requireRustWasm === undefined) baseTraceOptions.requireRustWasm = true;
+            if (baseTraceOptions.allowNonStrict === undefined) baseTraceOptions.allowNonStrict = false;
+            normalizedOptions.traceOptions = baseTraceOptions;
+        }
+        options = normalizedOptions;
+
         const cancelToken = (options && options.cancelToken) ? options.cancelToken : null;
         const throwIfCancelled = () => {
             if (cancelToken && cancelToken.aborted) {
@@ -6856,7 +6825,7 @@ export class WavefrontAberrationAnalyzer {
                 : callerTraceOptions);
         const traceOptionsPatch = forceWasmTraceOptions ? { traceOptions: forceWasmTraceOptions } : null;
 
-        if (forceRustWasmOPD) {
+        if (forceRustWasmOPD && typeof window === 'undefined') {
             try {
                 const { preloadRustRayTracingWasm, getRustRayTracingWasmInitError } = await import('../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts');
                 const rustApi = await preloadRustRayTracingWasm();
@@ -7756,7 +7725,12 @@ export class WavefrontAberrationAnalyzer {
             const preferFast = true;
             // For entrance-pupil mode, keep the sampling scale fixed to the (design) stop radius,
             // and mask non-traceable regions as invalid (do NOT shrink the pupil to make everything valid).
-            const pupilScaleRadiusMm = (isInfiniteField && passMode === 'entrance') ? stopRadius : undefined;
+            const requestedPupilScaleRadiusMm = Number(options?.pupilScaleRadiusMm);
+            const pupilScaleRadiusMm = (isInfiniteField && passMode === 'entrance')
+                ? ((Number.isFinite(requestedPupilScaleRadiusMm) && requestedPupilScaleRadiusMm > 0)
+                    ? requestedPupilScaleRadiusMm
+                    : stopRadius)
+                : undefined;
             const solveOptionsFast = originDeltaHints
                 ? { originDeltaHints, fastMarginalRay: true, pupilScaleRadiusMm, ...(traceOptionsPatch || {}) }
                 : { fastMarginalRay: true, pupilScaleRadiusMm, ...(traceOptionsPatch || {}) };
@@ -7786,19 +7760,23 @@ export class WavefrontAberrationAnalyzer {
             } else {
 
             const computeOPD = (opts) => {
+                const opdOptions = {
+                    ...(opts || {}),
+                    referenceMode: options?.referenceMode || 'reference-sphere',
+                };
                 if (prof) {
                     const t0 = now();
                     const v = (opdMode === 'referenceSphere')
-                        ? this.opdCalculator.calculateOPDReferenceSphere(pupilX, pupilY, fieldSetting, false, opts)
-                        : this.opdCalculator.calculateOPD(pupilX, pupilY, fieldSetting, opts);
+                        ? this.opdCalculator.calculateOPDReferenceSphere(pupilX, pupilY, fieldSetting, false, opdOptions)
+                        : this.opdCalculator.calculateOPD(pupilX, pupilY, fieldSetting, opdOptions);
                     const dt = now() - t0;
                     prof.opdCalls++;
                     prof.opdCallMs += Number.isFinite(dt) ? dt : 0;
                     return v;
                 }
                 return (opdMode === 'referenceSphere')
-                    ? this.opdCalculator.calculateOPDReferenceSphere(pupilX, pupilY, fieldSetting, false, opts)
-                    : this.opdCalculator.calculateOPD(pupilX, pupilY, fieldSetting, opts);
+                    ? this.opdCalculator.calculateOPDReferenceSphere(pupilX, pupilY, fieldSetting, false, opdOptions)
+                    : this.opdCalculator.calculateOPD(pupilX, pupilY, fieldSetting, opdOptions);
             };
 
             opd = preferFast ? computeOPD(solveOptionsFast) : computeOPD(solveOptionsSlow);
@@ -8366,7 +8344,7 @@ export class WavefrontAberrationAnalyzer {
         };
         
         // Check OPD value symmetry for on-axis fields
-        if (window.__checkOnAxisOPDSymmetry && wavefrontMap.pupilCoordinates && wavefrontMap.opds) {
+        if (typeof window !== 'undefined' && window.__checkOnAxisOPDSymmetry && wavefrontMap.pupilCoordinates && wavefrontMap.opds) {
             setCheckOnAxisOPDSymmetry(false); // Clear flag
             console.log(`🔍 [OPD Symmetry] Checking ${wavefrontMap.opds.length} OPD values...`);
             

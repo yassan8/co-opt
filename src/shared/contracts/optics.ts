@@ -38,6 +38,8 @@ export interface NativeSpotSeries {
   wavelengthUm?: number;
   points: NativeSpotPoint[];
   chiefPointUm?: NativeSpotPoint;
+  rmsUm?: number;
+  diameterUm?: number;
   hasFieldAngle?: boolean;
 }
 
@@ -56,6 +58,7 @@ export interface NativeSpotSeriesStats {
 
 export interface NativeSpotRaytraceRequest {
   opticalSystemRows: unknown[];
+  referenceOpticalSystemRows?: unknown[];
   sourceRows?: unknown[];
   objectRows?: unknown[];
   surfaceIndex?: number;
@@ -64,6 +67,8 @@ export interface NativeSpotRaytraceRequest {
   pattern?: string;
   wavelengthMode?: string;
   forceRustWasm?: boolean;
+  strictChiefOnly?: boolean;
+  independentObjectOrigins?: boolean;
   raySeries?: NativeSpotInputSeries[];
 }
 
@@ -146,6 +151,16 @@ export interface NativeParaxialMetricsRequest {
 export interface NativeParaxialMetricsResponse {
   backend: string;
   metrics: NativeParaxialMetrics;
+  /** Axis-resolved metrics. X is the sagittal/X-Z meridian, Y the tangential/Y-Z meridian. */
+  axisMetrics?: {
+    x: NativeParaxialMetrics;
+    y: NativeParaxialMetrics;
+  };
+  axisFocusStatus?: {
+    x: "finite" | "afocal";
+    y: "finite" | "afocal";
+  };
+  primaryAxis?: "x" | "y";
   message: string;
 }
 
@@ -249,11 +264,14 @@ export interface NativeAstigmatismRequest {
   sourceRows?: unknown[];
   objectRows?: unknown[];
   surfaceIndex?: number;
+  pointCount?: number;
   rayCount?: number;
   ringCount?: number;
   pattern?: "annular" | "grid" | "cross";
   chiefRayMode?: string;
   wavelengthMode?: "all" | "primary";
+  requireRustWasm?: boolean;
+  forceWasmInTauri?: boolean;
 }
 
 export interface NativeAstigmatismFieldData {
@@ -284,12 +302,14 @@ export interface NativeTransverseAberrationRequest {
   opticalSystemRows: unknown[];
   sourceRows?: unknown[];
   objectRows?: unknown[];
+  jobId?: string;
   surfaceIndex?: number;
   rayCount?: number;
   ringCount?: number;
   pattern?: "annular" | "grid" | "cross";
   wavelengthMode?: "all" | "primary";
   wavelength?: number;
+  profileTransverse?: boolean;
 }
 
 export interface NativeTransverseAberrationPoint {
@@ -335,6 +355,10 @@ export interface NativeTransverseRmsRequest {
   component?: "total" | "meridional" | "sagittal";
 }
 
+export interface NativeTransverseRmsBatchRequest {
+  items: NativeTransverseRmsRequest[];
+}
+
 export interface NativeTransverseRmsResponse {
   backend: string;
   wavelength: number;
@@ -348,23 +372,110 @@ export interface NativeTransverseRmsResponse {
   message: string;
 }
 
+export interface NativeTransverseRmsBatchResponse {
+  backend: string;
+  results: NativeTransverseRmsResponse[];
+  message: string;
+}
+
+export type OpdReferenceMode =
+  | "reference-sphere"
+  | "image-sphere"
+  | "optalix-direct"
+  | "exit-pupil"
+  | "image-plane"
+  | "absolute"
+  | "absolute2"
+  | "afocal-image-space";
+
+export type OpdChiefRayMode =
+  | "stop-center"
+  | "entrance-pupil-center"
+  | "transmitted-pupil-center";
+
+export type OpdPupilNormalizationMode =
+  | "fixed-entrance-pupil"
+  | "effective-transmitted-pupil";
+
+export type OpdExitPupilReferencePointMode =
+  | "chief-ray-intersection"
+  | "exit-pupil-center";
+
+export interface OpdReferenceSphereOptions {
+  referenceSphereWavelengthMode?: "primary-wavelength" | "per-wavelength";
+  opdDisplayMode?: "raw" | "pistonRemoved" | "pistonTiltRemoved" | "pistonDefocusRemoved" | "pistonTiltDefocusRemoved";
+  exitPupilPositionSign?: "as-is" | "negated";
+  exitPupilPlaneDefinition?: "surface-local-axis" | "global-z";
+  chiefImagePoint?:
+    | "chief-ray-image-point"
+    | "paraxial-image-point"
+    | "sagittal-best-focus-point"
+    | "tangential-best-focus-point"
+    | "tan-sag-mid-focus-point"
+    | "rms-wavefront-best-focus-point"
+    | "circle-of-least-confusion-point"
+    | "defocus-zero-reference-point"
+    | "weighted-tan-sag-focus-point"
+    | "per-wavelength-best-focus-point"
+    | "target-surface-center";
+  sphereIntersection?: "exit-pupil-side" | "opposite-side";
+  opticalPathSign?: "positive" | "negative";
+  exitPupilDirection?: "image-to-exit-pupil" | "exit-pupil-to-image";
+}
+
 export interface NativeOpdMapRequest {
   jobId?: string;
   opticalSystemRows: unknown[];
+  referenceOpticalSystemRows?: unknown[];
   sourceRows?: unknown[];
   objectRows?: unknown[];
   objectIndex?: number;
   surfaceIndex?: number;
   gridSize?: number;
   wavelengthUm?: number;
+  opdReferenceWavelengthUm?: number;
+  opdWaveNormalization?: "reference" | "trace";
   pupilRadiusMm?: number;
+  entrancePupilPositionFromFirstSurfaceMm?: number;
+  exitPupilPositionFromLastSurfaceMm?: number;
   pupilSamplingMode?: "stop" | "entrance";
-  opdDisplayMode?: "raw" | "pistonTiltRemoved" | "pistonTiltDefocusRemoved";
+  chiefRayMode?: OpdChiefRayMode;
+  referenceRayPupilCoordinate?: { x: number; y: number };
+  chiefRayLaunchOrigin?: { x: number; y: number; z: number };
+  chiefRayLaunchDirection?: { x: number; y: number; z: number };
+  sampleRayLaunchOrigin?: { x: number; y: number; z: number };
+  preserveImageHeightChiefRay?: boolean;
+  resolveImageHeightChiefRayInRuntime?: boolean;
+  aimPupilSamplesToStop?: boolean;
+  aimPupilSamplesAtReferenceWavelength?: boolean;
+  pupilNormalizationMode?: OpdPupilNormalizationMode;
+  exitPupilReferencePointMode?: OpdExitPupilReferencePointMode;
+  referenceSphereOptions?: OpdReferenceSphereOptions;
+  referenceMode?: OpdReferenceMode;
+  referenceSphereGeometry?: {
+    center: { x: number; y: number; z: number };
+    radiusMm: number;
+    direction: { x: number; y: number; z: number };
+  };
+  opdDisplayMode?: "raw" | "pistonRemoved" | "pistonTiltRemoved" | "pistonDefocusRemoved" | "pistonTiltDefocusRemoved";
 }
 
 export interface NativeOpdMapResponse {
   backend: string;
   chiefReferenceMode?: string;
+  chiefRayLaunchOrigin?: { x: number; y: number; z: number };
+  imageHeightChiefRayApplied?: boolean;
+  imageHeightChiefRayPreserved?: boolean;
+  imageHeightChiefRayRuntimeResolved?: boolean;
+  imageHeightChiefDirection?: { x: number; y: number; z: number };
+  imageHeightRuntimeSolvedAngle?: { x: number; y: number; z: number };
+  imageHeightSolverHit?: { x: number; y: number; z: number };
+  imageHeightSolverSurfaceIndex?: number;
+  chiefStopPoint?: { x: number; y: number; z: number };
+  chiefStopDirection?: { x: number; y: number; z: number };
+  chiefSurfaceTrace?: Array<{ surfaceIndex: number; oplUm?: number; point: { x: number; y: number; z: number }; direction: { x: number; y: number; z: number } }>;
+  sampleRayLaunchOriginApplied?: boolean;
+  transmittedPupilCenterUv?: { u: number; v: number };
   targetSurface: number;
   stopSurface: number;
   requestedObjectIndex?: number;
@@ -372,12 +483,130 @@ export interface NativeOpdMapResponse {
   usedObjectPosition: string;
   usedObjectX: number;
   usedObjectY: number;
+  imageHeightTargetX?: number;
+  imageHeightTargetY?: number;
+  chiefImageLocalPoint?: { x: number; y: number; z: number };
   wavelengthUm: number;
+  referenceSphereWavelengthUsed?: number;
+  primaryReferenceGeometryApplied?: boolean;
+  currentReferenceSphereRadiusMm?: number;
+  primaryReferenceSphereRadiusMm?: number;
+  opdReferenceWavelengthUm?: number;
   gridSize: number;
+  effectivePupilRadiusMm?: number;
+  pupilMaskGrid?: Array<Array<boolean | null>>;
+  referenceSphereOpdGrid?: Array<Array<number | null>>;
+  chiefOplUm?: number;
+  chiefReferenceSphereOpdUm?: number;
+  opdTermSamples?: Array<{
+    label: string;
+    pupilU: number;
+    pupilV: number;
+    chiefOplUm: number;
+    marginalOplUm: number;
+    chiefPreTargetOplUm?: number;
+    marginalPreTargetOplUm?: number;
+    chiefPreTargetPoint?: [number, number, number];
+    marginalPreTargetPoint?: [number, number, number];
+    chiefPreTargetDirection?: [number, number, number];
+    marginalPreTargetDirection?: [number, number, number];
+    marginalTargetPoint?: [number, number, number];
+    marginalTargetDirection?: [number, number, number];
+    beforeTargetOpdUm?: number;
+    targetSegmentOpdUm?: number;
+    chiefSphereOplUm?: number;
+    marginalSphereOplUm?: number;
+    referenceOpdUm?: number;
+    spherePathDeltaUm?: number;
+    surfaceTrace?: Array<{
+      surfaceIndex: number;
+      oplUm: number;
+      globalPoint?: { x: number; y: number; z: number };
+      point: { x: number; y: number; z: number };
+      direction: { x: number; y: number; z: number };
+    }>;
+  }>;
+  entrancePupilCoordinateXGrid?: Array<Array<number | null>>;
+  entrancePupilCoordinateYGrid?: Array<Array<number | null>>;
+  /** Ray intersection coordinates on the evaluation surface, in its local frame. */
+  targetHitXGridMm?: Array<Array<number | null>>;
+  targetHitYGridMm?: Array<Array<number | null>>;
   sampleCount: number;
   hitCount: number;
+  referenceCorrectedSampleCount?: number;
+  referenceOpdRmsUm?: number;
+  trackedOpdRmsUm?: number;
+  beforeTargetTrackedOpdRmsUm?: number;
+  targetSegmentOpdRmsUm?: number;
+  spherePathDeltaRmsUm?: number;
+  spherePathOptimalScale?: number;
+  spherePathOptimalRmsUm?: number;
+  currentReferenceOpdRmsUm?: number;
+  alternateSphereIntersection?: "exit-pupil-side" | "opposite-side";
+  alternateReferenceOpdRmsUm?: number;
+  targetOriginReferenceOpdRmsUm?: number;
+  imageSpaceN?: number;
+  airReferenceOpdRmsUm?: number;
+  alternateOpticalPathSign?: "positive" | "negative";
+  alternateSignReferenceOpdRmsUm?: number;
+  axisReferenceSphereRmsUm?: number;
+  sphereRadiusOptimalScale?: number;
+  sphereRadiusOptimalRmsUm?: number;
   pupilSamplingMode: "stop" | "entrance";
+  chiefRayMode?: OpdChiefRayMode;
+  referenceRayPupilCoordinate?: { x: number; y: number };
+  pupilNormalizationMode?: OpdPupilNormalizationMode;
+  exitPupilReferencePointMode?: OpdExitPupilReferencePointMode;
+  referenceMode?: OpdReferenceMode;
+  referenceSphereCenter?: { x: number; y: number; z: number };
+  referenceSphereRadiusMm?: number;
+  referenceSphereDirection?: { x: number; y: number; z: number };
+  chiefImagePoint?: { x: number; y: number; z: number };
+  paraxialImagePoint?: { x: number; y: number; z: number };
+  sagittalBestFocusPoint?: { x: number; y: number; z: number };
+  tangentialBestFocusPoint?: { x: number; y: number; z: number };
+  rmsBestFocusPoint?: { x: number; y: number; z: number };
+  rmsBestFocusDiagnostics?: {
+    baseZ: number;
+    searchMinZ: number;
+    searchMaxZ: number;
+    searchRangeMode: "derived" | "derived-ray-bundle" | "fallback";
+    rayCount: number;
+    paraxialRmsMm: number;
+    bestFocusRmsMm: number;
+    improvementMm: number;
+    bestFocusDeltaZ: number;
+  };
+  selectedImagePoint?: { x: number; y: number; z: number };
+  selectedImagePointMode?: string;
+  exitPupilCenter?: { x: number; y: number; z: number };
+  exitPupilRadiusMm?: number;
+  displayFit?: {
+    sampleCount: number;
+    basis: string;
+    piston: number;
+    tiltX: number;
+    tiltY: number;
+    defocus: number;
+    defocusScale: number;
+    defocusMeanRadiusSquared?: number;
+    coordinateSource?: "entrance-pupil" | "grid-index-fallback";
+    physicalCoordinateSampleCount?: number;
+  };
+  wavefrontFit?: {
+    sampleCount: number;
+    basis: string;
+    piston: number;
+    tiltX: number;
+    tiltY: number;
+    defocus: number;
+    defocusScale: number;
+    defocusMeanRadiusSquared?: number;
+    coordinateSource?: "entrance-pupil" | "grid-index-fallback";
+    physicalCoordinateSampleCount?: number;
+  };
   rawOpdGrid: Array<Array<number | null>>;
+  unreferencedOpdGrid?: Array<Array<number | null>>;
   displayOpdGrid: Array<Array<number | null>>;
   referenceSphereOpdGrid?: Array<Array<number | null>>;
   message: string;
@@ -386,20 +615,45 @@ export interface NativeOpdMapResponse {
 export interface NativeOpdRmsWavesRequest {
   jobId?: string;
   opticalSystemRows: unknown[];
+  referenceOpticalSystemRows?: unknown[];
   sourceRows?: unknown[];
   objectRows?: unknown[];
   objectIndex?: number;
   surfaceIndex?: number;
   gridSize?: number;
+  globalPoint?: { x: number; y: number; z: number };
   wavelengthUm?: number;
   pupilRadiusMm?: number;
   pupilSamplingMode?: "stop" | "entrance";
-  opdDisplayMode?: "raw" | "pistonTiltRemoved" | "pistonTiltDefocusRemoved";
+  aimPupilSamplesToStop?: boolean;
+  aimPupilSamplesAtReferenceWavelength?: boolean;
+  chiefRayMode?: OpdChiefRayMode;
+  sampleRayLaunchOrigin?: { x: number; y: number; z: number };
+  pupilNormalizationMode?: OpdPupilNormalizationMode;
+  exitPupilReferencePointMode?: OpdExitPupilReferencePointMode;
+  referenceSphereOptions?: OpdReferenceSphereOptions;
+  referenceMode?: OpdReferenceMode;
+  referenceSphereGeometry?: {
+    center: { x: number; y: number; z: number };
+    radiusMm: number;
+    direction: { x: number; y: number; z: number };
+  };
+  opdDisplayMode?: "raw" | "pistonRemoved" | "pistonTiltRemoved" | "pistonDefocusRemoved" | "pistonTiltDefocusRemoved";
 }
 
 export interface NativeOpdRmsWavesResponse {
   backend: string;
   chiefReferenceMode?: string;
+  chiefRayLaunchOrigin?: { x: number; y: number; z: number };
+  imageHeightChiefRayApplied?: boolean;
+  imageHeightChiefRayPreserved?: boolean;
+  imageHeightChiefRayRuntimeResolved?: boolean;
+  imageHeightChiefDirection?: { x: number; y: number; z: number };
+  imageHeightRuntimeSolvedAngle?: { x: number; y: number; z: number };
+  imageHeightSolverHit?: { x: number; y: number; z: number };
+  imageHeightSolverSurfaceIndex?: number;
+  sampleRayLaunchOriginApplied?: boolean;
+  transmittedPupilCenterUv?: { u: number; v: number };
   targetSurface: number;
   stopSurface: number;
   requestedObjectIndex?: number;
@@ -407,11 +661,80 @@ export interface NativeOpdRmsWavesResponse {
   usedObjectPosition: string;
   usedObjectX: number;
   usedObjectY: number;
+  imageHeightTargetX?: number;
+  imageHeightTargetY?: number;
   wavelengthUm: number;
   gridSize: number;
   sampleCount: number;
   hitCount: number;
+  pupilMaskGrid?: Array<Array<boolean | null>>;
+  unreferencedOpdGrid?: Array<Array<number | null>>;
+  opdTermSamples?: NativeOpdMapResponse['opdTermSamples'];
+  referenceSphereWavelengthUsed?: number;
+  primaryReferenceGeometryApplied?: boolean;
+  currentReferenceSphereRadiusMm?: number;
+  primaryReferenceSphereRadiusMm?: number;
+  referenceCorrectedSampleCount?: number;
+  referenceOpdRmsUm?: number;
+  trackedOpdRmsUm?: number;
+  beforeTargetTrackedOpdRmsUm?: number;
+  targetSegmentOpdRmsUm?: number;
+  spherePathDeltaRmsUm?: number;
+  spherePathOptimalScale?: number;
+  spherePathOptimalRmsUm?: number;
+  currentReferenceOpdRmsUm?: number;
+  alternateSphereIntersection?: "exit-pupil-side" | "opposite-side";
+  alternateReferenceOpdRmsUm?: number;
+  targetOriginReferenceOpdRmsUm?: number;
+  imageSpaceN?: number;
+  airReferenceOpdRmsUm?: number;
+  alternateOpticalPathSign?: "positive" | "negative";
+  alternateSignReferenceOpdRmsUm?: number;
+  axisReferenceSphereRmsUm?: number;
+  sphereRadiusOptimalScale?: number;
+  sphereRadiusOptimalRmsUm?: number;
   pupilSamplingMode: "stop" | "entrance";
+  referenceSphereCenter?: { x: number; y: number; z: number };
+  referenceSphereRadiusMm?: number;
+  referenceSphereDirection?: { x: number; y: number; z: number };
+  chiefImagePoint?: { x: number; y: number; z: number };
+  paraxialImagePoint?: { x: number; y: number; z: number };
+  sagittalBestFocusPoint?: { x: number; y: number; z: number };
+  tangentialBestFocusPoint?: { x: number; y: number; z: number };
+  rmsBestFocusPoint?: { x: number; y: number; z: number };
+  rmsBestFocusDiagnostics?: {
+    baseZ: number;
+    searchMinZ: number;
+    searchMaxZ: number;
+    searchRangeMode: "derived" | "derived-ray-bundle" | "fallback";
+    rayCount: number;
+    paraxialRmsMm: number;
+    bestFocusRmsMm: number;
+    improvementMm: number;
+    bestFocusDeltaZ: number;
+  };
+  selectedImagePoint?: { x: number; y: number; z: number };
+  selectedImagePointMode?: string;
+  exitPupilCenter?: { x: number; y: number; z: number };
+  referenceMode?: OpdReferenceMode;
+  /** RMS of the current display mode, used for individual-cell reporting. */
+  displayRmsWaves?: number;
+  /** RMS of the unprocessed reference-sphere OPD, used for total reporting. */
+  referenceRmsWaves?: number;
+  displayFit?: {
+    sampleCount: number;
+    basis: string;
+    piston: number;
+    tiltX: number;
+    tiltY: number;
+    defocus: number;
+    defocusScale: number;
+    defocusMeanRadiusSquared?: number;
+    coordinateSource?: "entrance-pupil" | "grid-index-fallback";
+    physicalCoordinateSampleCount?: number;
+  };
+  referenceSphereCenter?: { x: number; y: number; z: number };
+  referenceSphereRadiusMm?: number;
   rmsWaves: number;
   message: string;
 }
@@ -426,6 +749,16 @@ export interface NativePsfMapRequest {
   removeTilt?: boolean;
   zeroPadTo?: number;
   recenterIfWrapped?: boolean;
+  /** Auto retains coherent FFT when sampled adequately and uses a geometric hybrid for severe blur. */
+  propagationMode?: "auto" | "coherent-fft" | "hybrid-geometric";
+  targetHitXGridMm?: Array<Array<number | null>>;
+  targetHitYGridMm?: Array<Array<number | null>>;
+  rayHitsUm?: Array<{ xUm: number; yUm: number; weight?: number }>;
+  hybridOutputSize?: number;
+  diffractionFwhmXUm?: number;
+  diffractionFwhmYUm?: number;
+  /** Return the normalized complex detector-plane impulse response for coherent signal propagation. */
+  includeComplexField?: boolean;
 }
 
 export interface NativePsfFwhm {
@@ -453,8 +786,25 @@ export interface NativePsfMapResponse {
   gridSize: number;
   fftSize: number;
   psfData: number[][];
+  fieldReal?: number[][];
+  fieldImag?: number[][];
   metrics: NativePsfMetrics;
   pixelSizeUm?: number;
+  method?: "coherent-fft" | "hybrid-geometric";
+  fieldOfViewUm?: number;
+  geometricSpanUm?: { x: number; y: number };
+  geometricSampling?: {
+    mode: "line" | "area";
+    rayCount: number;
+    effectiveSpacingUm: number;
+    axis: { x: number; y: number };
+  };
+  phaseSampling?: {
+    maxAdjacentWaves: number;
+    requiredPupilSampling: number;
+    undersampled: boolean;
+  };
+  diagnostic?: string;
   message: string;
 }
 
@@ -464,6 +814,17 @@ export interface NativeMtfMapRequest {
   pixelSizeUm: number;
   maxFrequencyLpmm?: number;
   points?: number;
+  sampleFrequenciesLpmm?: number[];
+  directEvalOnly?: boolean;
+  method?: "legacy-otf-axis" | "hopkins-tcc" | "malacara-wasm-required";
+  rawOpdGrid?: Array<Array<number | null>>;
+  displayOpdGrid?: Array<Array<number | null>>;
+  amplitudeGrid?: number[][];
+  pupilRange?: number;
+  wavelengthUm?: number;
+  fNumber?: number;
+  tangentialDir?: { x: number; y: number };
+  sagittalDir?: { x: number; y: number };
 }
 
 export interface NativeMtfMapResponse {
@@ -471,7 +832,49 @@ export interface NativeMtfMapResponse {
   frequencyAxis: number[];
   mtfTangential: number[];
   mtfSagittal: number[];
+  sampledFrequenciesLpmm?: number[];
+  sampledMtfTangential?: number[];
+  sampledMtfSagittal?: number[];
   nyquistLpmm: number;
+  message: string;
+}
+
+/** Compact native MTF jobs used only while optimizing desktop candidates. */
+export interface NativeOptimizerMtfJob {
+  opticalSystemRows: unknown[];
+  sourceRows?: unknown[];
+  objectRows?: unknown[];
+  objectIndex: number;
+  gridSize: number;
+  wavelengthUm: number;
+  fNumber: number;
+  pupilRange?: number;
+  sampleFrequenciesLpmm: number[];
+  directEvalOnly?: boolean;
+  pupilSamplingMode?: "stop" | "entrance";
+  tangentialDir?: { x: number; y: number };
+  sagittalDir?: { x: number; y: number };
+  meta?: Record<string, unknown>;
+}
+
+export interface NativeOptimizerMtfBatchRequest {
+  jobs: NativeOptimizerMtfJob[];
+}
+
+export interface NativeOptimizerMtfBatchResult {
+  jobIndex: number;
+  meta: Record<string, unknown>;
+  mtf: {
+    sampledMtfTangential: number[];
+    sampledMtfSagittal: number[];
+  };
+}
+
+export interface NativeOptimizerMtfBatchResponse {
+  backend: string;
+  results: NativeOptimizerMtfBatchResult[];
+  workerCount: number;
+  elapsedMs: number;
   message: string;
 }
 
@@ -498,6 +901,7 @@ export interface NativeThroughFocusMtfMapRequest {
   zeroPadTo?: number;
   pixelSizeUm?: number;
   opdDisplayMode?: string;
+  method?: "legacy-otf-axis" | "hopkins-tcc" | "malacara-wasm-required";
 }
 
 export interface NativeThroughFocusMtfMapResponse {
@@ -514,6 +918,8 @@ export interface NativeFieldMtfSeries {
   sagittalFirst: number[];
   meridionalSecond: number[];
   sagittalSecond: number[];
+  meridionalThird?: number[];
+  sagittalThird?: number[];
   fieldDiagnostics?: NativeFieldMtfPointDiagnostic[];
 }
 
@@ -551,6 +957,7 @@ export interface NativeFieldMtfMapRequest {
   wavelengths?: number[];
   firstFrequencyLpmm?: number;
   secondFrequencyLpmm?: number;
+  thirdFrequencyLpmm?: number;
   fieldMin?: number;
   fieldMax?: number;
   steps?: number;
@@ -559,6 +966,10 @@ export interface NativeFieldMtfMapRequest {
   pixelSizeUm?: number;
   opdDisplayMode?: string;
   fieldAxisMode?: "angle" | "height";
+  method?: "legacy-otf-axis" | "hopkins-tcc" | "malacara-wasm-required";
+  adaptiveSampling?: boolean;
+  adaptiveThreshold?: number;
+  adaptiveInitialSteps?: number;
 }
 
 export interface NativeFieldMtfMapResponse {
@@ -576,7 +987,9 @@ export interface NativeDistortionRequest {
   surfaceIndex?: number;
   fieldSamples: number[];
   heightMode?: boolean;
+  distortionMetric?: 'chief-ray' | 'spot-gravity';
   wavelength?: number;
+  onProgress?: (evt: { percent?: number; message?: string }) => void;
 }
 
 export interface NativeDistortionResponse {
@@ -598,6 +1011,10 @@ export interface NativeGridDistortionRequest {
   surfaceIndex?: number;
   gridSize?: number;
   wavelength?: number;
+  sensorWidthMm?: number;
+  sensorHeightMm?: number;
+  detailProgress?: boolean;
+  onProgress?: (evt: { percent?: number; message?: string }) => void;
 }
 
 export interface NativeGridDistortionResponse {
@@ -640,6 +1057,6 @@ export interface NativeMagnificationChromaticAberrationResponse {
   referenceWavelength: number;
   imageSurfaceIndex: number;
   dataByWavelength: NativeMagnificationChromaticAberrationSeries[];
-  meta: Record<string, number | string | boolean>;
+  meta: Record<string, unknown>;
   message: string;
 }

@@ -1,47 +1,94 @@
-import { useEffect, useRef, useState } from "react";
+import { uiText, useUiLanguage, setUiLanguage, updateDocumentLanguage } from '../shared/ui-language';
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { readDarkMode, setDarkMode, subscribeAppearance } from '../shared/appearance';
+import Plotly from 'plotly.js-dist-min';
 import * as THREE from 'three';
+import { BasicAnalysisPage, type BasicAnalysisType } from './BasicAnalysisPage';
 import { DistortionAnalysisPage } from './DistortionAnalysisPage';
 import { MtfAnalysisPage } from './MtfAnalysisPage';
+import { PsfAnalysisPage } from './PsfAnalysisPage';
+import { MultiFieldPsfPage } from './MultiFieldPsfPage';
+import { ImageSimulationPage } from './ImageSimulationPage';
+import ToleranceAnalysisPage from './ToleranceAnalysisPage';
+import {
+  DESIGN_CONNECTION_SELECTED_EVENT,
+  installNonSequentialRenderOverlay,
+  PORT_ROUTED_RENDER_STATUS_EVENT,
+  RENDER_CONNECTIONS_STORAGE_KEY,
+  RENDER_CONNECTIONS_VISIBILITY_EVENT,
+  type PortRoutedRenderStatusDetail,
+} from './nonsequential-render-overlay';
+import { CoherentInterferometerPage } from './CoherentInterferometerEntry';
+import { cloneOptimizeConfigWithLiveObjectRows } from './optimize-run-config';
+import { WavefrontAnalysisPage } from './WavefrontAnalysisPage';
+import { AnalysisRayCountField } from './AnalysisRayCountField';
+import {
+  getOptimizedResultApplySnapshots,
+  injectActiveOpticalRows,
+  selectCanonicalOptimizedRows,
+} from './optimized-result-sync.ts';
 import MainToolbar from "../ui/components/MainToolbar";
 import ConfigurationSection from "../ui/components/ConfigurationSection";
-import SourceObjectSection from "../ui/components/SourceObjectSection";
+import SourceObjectSection, { FieldSection, SourceSection } from "../ui/components/SourceObjectSection";
 import DesignIntentSection from "../ui/components/DesignIntentSection";
-import ZoomSection from "../ui/components/ZoomSection.tsx";
 import RequirementsSection from "../ui/components/RequirementsSection";
 import LegacyPanels from "../ui/components/LegacyPanels";
 import { LiteratureImportPanel, SystemDataPanel } from "../ui/components/LegacyPanels";
 import {
-  handleAnalysisSelect,
   handleClearStorage,
   handleExportZemax,
   handleImportZemax,
   handleLoad,
-  handleLoadDefault,
+  handleLoadExample,
   handleNewFile,
-  handleOpenSettings,
-  handleOptimize,
-  handleRender3D,
   handleSave,
   handleShareUrl,
-  handleSystemData,
 } from "../../ui/toolbar-handlers";
-import { runOptimizationMVP } from "../../optimization/optimizer-mvp.ts";
+import { OPTIMIZER_POLICY_ID, runOptimizationMVP } from "../../optimization/optimizer-mvp.ts";
 import { listDesignVariablesFromBlocks } from "../../optimization/design-variables.ts";
-import { clearOptimizerStop, readDesktopSetting, runNativeChiefRayAngle, startPreventDisplaySleep, stopPreventDisplaySleep, writeDesktopSetting } from "../../src/desktop/ipc/client.ts";
+import { clearOptimizerStop, exportFreeCadDocument, readDesktopSetting, releaseWebOptimizerWorkerResources, runNativeChiefRayAngle, startPreventDisplaySleep, stopPreventDisplaySleep, writeDesktopSetting } from "../../src/desktop/ipc/client.ts";
 import { isTauriRuntime } from "../../src/desktop/runtime.ts";
 import { getOrCreateCooptWindowSyncSenderId, requestRefreshBlockInspector } from "../../core/window-facade.ts";
 import { calculateSurfaceOrigins, transformPointToGlobal, transformPointToLocal, traceRay, traceRayHitPoint } from "../../raytracing/core/ray-tracing.ts";
 import { calculateParaxialData } from "../../raytracing/core/ray-paraxial.ts";
 import { calculateChiefRayNewton } from "../../evaluation/aberrations/transverse-aberration.ts";
-import { convertImageHeightToEffectiveObject, generateRayStartPointsForObject } from "../../optical/ray-renderer.ts";
+import { convertImageHeightToEffectiveObject, generateRayStartPointsForObject, solveRayOriginToStopPointFast } from "../../optical/ray-renderer.ts";
+import { findStopSurface } from "../../optical/system-renderer.ts";
 import { detectConjugateType } from "../../utils/conjugate-detection.ts";
+import { listBundledExampleProjectFiles } from "../../utils/default-project-loader.ts";
+import { getLoadedFileName, getLoadedFileWarn } from "../../ui/loaded-file-storage";
+import { createOpticalSceneSolidGroup, downloadStl, generateOpticalSceneStl } from "../../import-export/stl-export.ts";
+import { downloadFreeCadDocument, generateFreeCadDocument } from "../../import-export/freecad-export.ts";
+import {
+  loadOptimizeRayGridSize,
+  OPTIMIZE_RAY_GRID_SIZES,
+  saveOptimizeRayGridSize,
+  type OptimizeRayGridSize,
+} from "../../ui/optimization-settings-storage.ts";
+import { getRustRayTracingWasmSync } from "../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts";
+import {
+  calculateOptimizeConsoleImprovement,
+  formatOptimizeConsoleCell,
+  formatOptimizeConsoleHeader,
+  formatOptimizeConsoleRow,
+  formatOptimizeElapsed,
+  shouldAppendOptimizeConsoleRow,
+} from './optimize-console-format.ts';
+import { calculateMdiTileLayout, type MdiTileRect } from './mdi-layout.ts';
 
 const SURFACE_COLOR_OVERRIDES_STORAGE_KEY = 'coopt.surfaceColorOverrides';
 const RENDER_SHOW_LABELS_KEY = 'coopt.render.showDesignIntentLabels';
 const RENDER_SHOW_PRINCIPAL_POINTS_KEY = 'coopt.render.showPrincipalPointLabels';
 const RENDER_SHOW_SURFACE_NUMBERS_KEY = 'coopt.render.showSurfaceNumberLabels';
+const RENDER_SHOW_SOLIDS_KEY = 'coopt.render.showSolids';
+const RENDER_SHOW_SECTION_CUT_KEY = 'coopt.render.showSectionCut';
+const RENDER_SECTION_ANGLE_KEY = 'coopt.render.sectionAngleDegrees';
 const RENDER_DESIGN_INTENT_SYNC_KEY = 'coopt.render.designIntentLiveSync';
 const OPTIMIZE_PROGRESS_SYNC_KEY = 'coopt.optimizeProgress';
+const NAVIGATOR_COLLAPSED_KEY = 'coopt.workspace.navigatorCollapsed';
+const NAVIGATOR_TREE_GROUPS_KEY = 'coopt.workspace.navigatorTreeGroups';
+const SYSTEM_TEXT_WINDOW_ID = 'system-text-window';
+const SYSTEM_TEXT_WINDOW_TITLE = 'System Console';
 const RENDER_SCALE_BAR_MIN_WIDTH_PX = 72;
 const RENDER_SCALE_BAR_TARGET_WIDTH_PX = 160;
 const RENDER_SCALE_BAR_MAX_WIDTH_PX = 240;
@@ -63,6 +110,8 @@ const RENDER_SURFACE_COLOR_PALETTE: Array<{ name: string; hex: string }> = [
   { name: 'Light Peach', hex: '#FFDAB9' },
   { name: 'Light Gray', hex: '#D3D3D3' },
 ];
+
+const EXAMPLE_PROJECT_FILES = listBundledExampleProjectFiles();
 
 type RenderLensColorTarget = {
   label: string;
@@ -92,7 +141,28 @@ type RenderZoomUiState = {
   configName: string;
 };
 
-type WorkspaceFocus = 'configuration' | 'source' | 'intent' | 'literature' | 'zoom' | 'requirements';
+const WORKSPACE_KEYS = ['configuration', 'source', 'field', 'intent', 'literature', 'requirements'] as const;
+type WorkspaceFocus = typeof WORKSPACE_KEYS[number];
+
+type MdiAuxWindowState = {
+  id: string;
+  title: string;
+  url: string;
+  open: boolean;
+  minimized: boolean;
+  maximized: boolean;
+  restoreBounds?: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  } | null;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  zIndex: number;
+};
 
 type RenderTimingStage = {
   label: string;
@@ -200,7 +270,7 @@ const RENDER_3D_SURFACE_MESH_SEGMENTS = 64;
 const RENDER_3D_TORIC_MESH_SEGMENTS = 96;
 const RENDER_IMAGEHEIGHT_APPROX_CACHE_LIMIT = 512;
 const RENDER_LEGACY_CROSS_RAYS_CACHE_LIMIT = 48;
-const RENDER_IMAGEHEIGHT_EXACT_CROSS_CACHE_VERSION = 'imageheight-exact-cross-v6';
+const RENDER_IMAGEHEIGHT_EXACT_CROSS_CACHE_VERSION = 'imageheight-exact-cross-v8';
 
 const RENDER_AUTO_APERTURE_MARGIN_FACTOR = 1.10;
 const RENDER_AUTO_APERTURE_MARGIN_MM = 0.05;
@@ -352,30 +422,325 @@ function isVerticalCrossRay(ray: any): boolean {
     || side === 'top'
     || side === 'bottom';
 }
-
 function selectCrossRaysForAxis(rays: any[], desiredCount: number, axis: 'YZ' | 'XZ' | 'BOTH'): any[] {
   const ordered = Array.isArray(rays) ? [...rays].sort(compareCrossRayDrawOrder) : [];
   if (desiredCount <= 0 || ordered.length === 0) return [];
-  if (axis !== 'BOTH' || desiredCount < 3) return ordered.slice(0, desiredCount);
+  if (axis !== 'BOTH') {
+    const getType = (ray: any) => String(ray?.originalRay?.type ?? ray?.type ?? '').trim().toLowerCase();
+    const getAxisCoord = (ray: any) => {
+      const stopAxis = Number(ray?.__cooptStopAxisCoord ?? ray?.originalRay?.__cooptStopAxisCoord);
+      if (Number.isFinite(stopAxis)) return stopAxis;
+      if (axis === 'XZ') {
+        const startX = Number(
+          ray?.rayStart?.startP?.x
+          ?? ray?.rayStart?.origin?.x
+          ?? ray?.originalRay?.origin?.x
+          ?? ray?.originalRay?.position?.x
+          ?? ray?.originalRay?.pos?.x
+          ?? ray?.rayPath?.[0]?.x
+        );
+        if (Number.isFinite(startX)) return startX;
+        const planeU = Number(ray?.rayStart?.planeCoords?.u ?? ray?.originalRay?.planeCoords?.u ?? ray?.planeCoords?.u);
+        return Number.isFinite(planeU) ? planeU : Number.NaN;
+      }
+      const startY = Number(
+        ray?.rayStart?.startP?.y
+        ?? ray?.rayStart?.origin?.y
+        ?? ray?.originalRay?.origin?.y
+        ?? ray?.originalRay?.position?.y
+        ?? ray?.originalRay?.pos?.y
+        ?? ray?.rayPath?.[0]?.y
+      );
+      if (Number.isFinite(startY)) return startY;
+      const planeV = Number(ray?.rayStart?.planeCoords?.v ?? ray?.originalRay?.planeCoords?.v ?? ray?.planeCoords?.v);
+      return Number.isFinite(planeV) ? planeV : Number.NaN;
+    };
+    const chief = ordered.find((ray) => getType(ray) === 'chief') || null;
+    if (desiredCount === 1) return chief ? [chief] : ordered.slice(0, 1);
 
-  const selected: any[] = [];
-  const remaining = [...ordered];
-  const takeFirst = (predicate: (ray: any) => boolean) => {
-    const index = remaining.findIndex(predicate);
-    if (index < 0) return;
-    selected.push(remaining.splice(index, 1)[0]);
+    const finiteCandidates = ordered
+      .filter((ray) => ray !== chief)
+      .map((ray) => ({ ray, coord: getAxisCoord(ray) }))
+      .filter((entry) => Number.isFinite(entry.coord));
+    if (finiteCandidates.length === 0) return chief ? [chief] : ordered.slice(0, desiredCount);
+
+    const minCoord = Math.min(...finiteCandidates.map((entry) => entry.coord));
+    const maxCoord = Math.max(...finiteCandidates.map((entry) => entry.coord));
+    const chiefCoordRaw = chief ? getAxisCoord(chief) : Number.NaN;
+    const centerCoord = Number.isFinite(chiefCoordRaw) ? chiefCoordRaw : (minCoord + maxCoord) / 2;
+    const remaining = [...finiteCandidates];
+    const selected = chief ? [chief] : [];
+    const slots = Math.max(0, desiredCount - selected.length);
+    const negativeSlots = Math.floor(slots / 2);
+    const positiveSlots = slots - negativeSlots;
+    const pickUniformSide = (from: number, count: number) => {
+      for (let index = count; index >= 1; index -= 1) {
+        if (remaining.length === 0) break;
+        const target = centerCoord + (from - centerCoord) * (index / count);
+        let bestIndex = 0;
+        for (let candidateIndex = 1; candidateIndex < remaining.length; candidateIndex += 1) {
+          if (Math.abs(remaining[candidateIndex].coord - target) < Math.abs(remaining[bestIndex].coord - target)) {
+            bestIndex = candidateIndex;
+          }
+        }
+        selected.push(remaining.splice(bestIndex, 1)[0].ray);
+      }
+    };
+    pickUniformSide(minCoord, negativeSlots);
+    pickUniformSide(maxCoord, positiveSlots);
+    return selected.slice(0, desiredCount);
+  }
+  const getType = (ray: any) => String(ray?.originalRay?.type ?? ray?.type ?? '').trim().toLowerCase();
+  const chief = ordered.find((ray) => getType(ray) === 'chief') || null;
+  if (desiredCount === 1) return chief ? [chief] : ordered.slice(0, 1);
+
+  const getStopCoord = (ray: any, coordAxis: 'x' | 'y') => {
+    const key = coordAxis === 'x' ? '__cooptStopXCoord' : '__cooptStopYCoord';
+    const stopCoord = Number(ray?.[key] ?? ray?.originalRay?.[key]);
+    if (Number.isFinite(stopCoord)) return stopCoord;
+    const startCoord = Number(ray?.rayStart?.startP?.[coordAxis] ?? ray?.originalRay?.origin?.[coordAxis]);
+    return Number.isFinite(startCoord) ? startCoord : Number.NaN;
+  };
+  const selectUniformAxis = (candidates: any[], coordAxis: 'x' | 'y', count: number) => {
+    if (count <= 0) return [];
+    const center = chief ? getStopCoord(chief, coordAxis) : 0;
+    const finite = candidates
+      .map((ray) => ({ ray, coord: getStopCoord(ray, coordAxis) }))
+      .filter((entry) => Number.isFinite(entry.coord));
+    const negative = finite.filter((entry) => entry.coord < center - 1e-9);
+    const positive = finite.filter((entry) => entry.coord > center + 1e-9);
+    const negativeCount = Math.floor(count / 2);
+    const positiveCount = count - negativeCount;
+    const selected: any[] = [];
+    const pickSide = (entries: Array<{ ray: any; coord: number }>, sideCount: number, extremeMode: 'min' | 'max') => {
+      if (sideCount <= 0 || entries.length === 0) return;
+      const pool = [...entries];
+      const extreme = extremeMode === 'min'
+        ? Math.min(...pool.map((entry) => entry.coord))
+        : Math.max(...pool.map((entry) => entry.coord));
+      for (let index = sideCount; index >= 1; index -= 1) {
+        if (pool.length === 0) break;
+        const target = center + (extreme - center) * (index / sideCount);
+        let bestIndex = 0;
+        for (let candidateIndex = 1; candidateIndex < pool.length; candidateIndex += 1) {
+          if (Math.abs(pool[candidateIndex].coord - target) < Math.abs(pool[bestIndex].coord - target)) {
+            bestIndex = candidateIndex;
+          }
+        }
+        selected.push(pool.splice(bestIndex, 1)[0].ray);
+      }
+    };
+    pickSide(negative, negativeCount, 'min');
+    pickSide(positive, positiveCount, 'max');
+    return selected;
+  };
+  const candidates = ordered.filter((ray) => ray !== chief);
+  const availableSlots = Math.max(0, desiredCount - (chief ? 1 : 0));
+  const horizontalCount = Math.floor(availableSlots / 2);
+  const verticalCount = availableSlots - horizontalCount;
+  const selected = chief ? [chief] : [];
+  selected.push(...selectUniformAxis(candidates.filter(isHorizontalCrossRay), 'x', horizontalCount));
+  selected.push(...selectUniformAxis(candidates.filter(isVerticalCrossRay), 'y', verticalCount));
+  return selected.slice(0, desiredCount);
+}
+
+function appendDirectStopCardinalRenderRays(
+  sourceRays: any[],
+  opticalSystemRows: any[],
+  wavelengthUm: number,
+  requestedRayCount: number,
+): any[] {
+  const rays = Array.isArray(sourceRays) ? [...sourceRays] : [];
+  if (!Array.isArray(opticalSystemRows) || opticalSystemRows.length < 2) return rays;
+
+  const stopSurfaceIndex = opticalSystemRows.findIndex((row: any) => {
+    const raw = row?.['object type'] ?? row?.object ?? row?.Object ?? row?.type ?? '';
+    return String(raw).trim().toLowerCase().replace(/[\s_-]+/g, '') === 'stop';
+  });
+  // This direct construction is exact when Stop is the first physical plane.
+  // More complex pre-stop optics continue to use the normal pupil solver.
+  if (stopSurfaceIndex !== 1) return rays;
+
+  let stopSurfaceInfo: any = null;
+  try {
+    const surfaceInfos = withRustRenderSurfaceOrigins(() => calculateSurfaceOrigins(opticalSystemRows));
+    stopSurfaceInfo = Array.isArray(surfaceInfos) ? surfaceInfos[stopSurfaceIndex] : null;
+  } catch (_) {}
+  if (!stopSurfaceInfo) return rays;
+
+  const stopRow = opticalSystemRows[stopSurfaceIndex] || {};
+  const circularRadius = Number(stopRow?.semidia ?? stopRow?.semiDiameter);
+  const halfWidth = Number(stopRow?.apertureWidth) / 2;
+  const halfHeight = Number(stopRow?.apertureHeight) / 2;
+  const radiusX = Number.isFinite(halfWidth) && halfWidth > 0
+    ? halfWidth
+    : (Number.isFinite(circularRadius) && circularRadius > 0 ? circularRadius : 0);
+  const radiusY = Number.isFinite(halfHeight) && halfHeight > 0
+    ? halfHeight
+    : (Number.isFinite(circularRadius) && circularRadius > 0 ? circularRadius : 0);
+  if (!(radiusX > 0) || !(radiusY > 0)) return rays;
+
+  const targetSurfaceIndex = (() => {
+    const imageIndex = opticalSystemRows.findIndex((row: any) => {
+      const raw = row?.['object type'] ?? row?.object ?? row?.Object ?? row?.type ?? '';
+      return String(raw).trim().toLowerCase().replace(/[\s_-]+/g, '').startsWith('image');
+    });
+    return imageIndex >= 0 ? imageIndex : opticalSystemRows.length - 1;
+  })();
+  const axisCountRaw = Math.max(3, Math.floor(Number(requestedRayCount) || 3));
+  const axisCount = axisCountRaw % 2 === 0 ? axisCountRaw + 1 : axisCountRaw;
+  const sideSamples = Math.max(1, Math.floor((axisCount - 1) / 2));
+  const objectsWithNonChief = new Set<number>();
+  const chiefByObject = new Map<number, any>();
+  rays.forEach((ray: any) => {
+    const objectIndexRaw = Number(ray?.objectIndex ?? ray?.originalRay?.objectIndex ?? 0);
+    const objectIndex = Number.isFinite(objectIndexRaw) ? objectIndexRaw : 0;
+    const type = String(ray?.originalRay?.type ?? ray?.type ?? '').trim().toLowerCase();
+    if (type === 'chief') chiefByObject.set(objectIndex, ray);
+    else objectsWithNonChief.add(objectIndex);
+  });
+
+  const rustReady = !!getRustRayTracingWasmSync();
+  const traceOptions = {
+    allowNonStrict: true,
+    useRustWasm: rustReady,
+    requireRustWasm: false,
+    disableWasmRayTracing: false,
+    __renderDirectStopFallback: true,
+  };
+  chiefByObject.forEach((chief: any, objectIndex: number) => {
+    if (objectsWithNonChief.has(objectIndex)) return;
+    const chiefPath = Array.isArray(chief?.rayPath) ? chief.rayPath : [];
+    const startPoint = chief?.originalRay?.origin
+      ?? chief?.originalRay?.position
+      ?? chief?.originalRay?.pos
+      ?? chiefPath[0];
+    if (!isFiniteRenderPoint(startPoint)) return;
+
+    const targets: Array<{ x: number; y: number; type: string; side: string; stopX: number; stopY: number }> = [];
+    for (let sample = 1; sample <= sideSamples; sample += 1) {
+      const fraction = sample / sideSamples;
+      const x = radiusX * fraction;
+      const y = radiusY * fraction;
+      targets.push(
+        { x: -x, y: 0, type: sample === sideSamples ? 'left_marginal' : 'horizontal_cross', side: 'left', stopX: -x, stopY: 0 },
+        { x, y: 0, type: sample === sideSamples ? 'right_marginal' : 'horizontal_cross', side: 'right', stopX: x, stopY: 0 },
+        { x: 0, y: -y, type: sample === sideSamples ? 'lower_marginal' : 'vertical_cross', side: 'lower', stopX: 0, stopY: -y },
+        { x: 0, y, type: sample === sideSamples ? 'upper_marginal' : 'vertical_cross', side: 'upper', stopX: 0, stopY: y },
+      );
+    }
+
+    targets.forEach((target) => {
+      const stopTarget = buildRenderGlobalPointFromLocal({ x: target.x, y: target.y, z: 0 }, stopSurfaceInfo);
+      if (!isFiniteRenderPoint(stopTarget)) return;
+      const dx = Number(stopTarget.x) - Number(startPoint.x);
+      const dy = Number(stopTarget.y) - Number(startPoint.y);
+      const dz = Number(stopTarget.z) - Number(startPoint.z);
+      const length = Math.hypot(dx, dy, dz);
+      if (!(length > 1e-12)) return;
+      const direction = { x: dx / length, y: dy / length, z: dz / length };
+      const rayPath = traceRay(
+        opticalSystemRows,
+        { pos: startPoint, dir: direction, wavelength: wavelengthUm },
+        1.0,
+        null,
+        targetSurfaceIndex,
+        traceOptions,
+      );
+      if (!Array.isArray(rayPath) || rayPath.length <= 1) return;
+      rays.push({
+        ...chief,
+        rayPath,
+        type: target.type,
+        side: target.side,
+        __cooptDirectStopFallback: true,
+        __cooptStopXCoord: target.stopX,
+        __cooptStopYCoord: target.stopY,
+        originalRay: {
+          ...(chief?.originalRay || {}),
+          type: target.type,
+          side: target.side,
+          origin: startPoint,
+          position: startPoint,
+          pos: startPoint,
+          direction,
+          dir: direction,
+          __cooptDirectStopFallback: true,
+          __cooptStopXCoord: target.stopX,
+          __cooptStopYCoord: target.stopY,
+        },
+      });
+    });
+  });
+  return rays;
+}
+
+function normalizeExactSectionCandidates(
+  candidates: Array<{ rayStart: any; type: string; side: string; rayPath: any[] }>,
+  axis: 'YZ' | 'XZ' | 'BOTH',
+): Array<{ rayStart: any; type: string; side: string; rayPath: any[] }> {
+  if (!Array.isArray(candidates) || candidates.length === 0 || axis === 'BOTH') return Array.isArray(candidates) ? candidates : [];
+
+  const primaryCoord = (entry: any) => {
+    if (axis === 'XZ') {
+      const startX = Number(entry?.rayStart?.startP?.x);
+      if (Number.isFinite(startX)) return startX;
+      const planeU = Number(entry?.rayStart?.planeCoords?.u);
+      return Number.isFinite(planeU) ? planeU : 0;
+    }
+    const startY = Number(entry?.rayStart?.startP?.y);
+    if (Number.isFinite(startY)) return startY;
+    const planeV = Number(entry?.rayStart?.planeCoords?.v);
+    return Number.isFinite(planeV) ? planeV : 0;
   };
 
-  takeFirst((ray) => String(ray?.originalRay?.type ?? ray?.type ?? '').trim().toLowerCase() === 'chief');
-  takeFirst(isVerticalCrossRay);
-  takeFirst(isHorizontalCrossRay);
+  const negativeSide = axis === 'XZ' ? 'left' : 'lower';
+  const positiveSide = axis === 'XZ' ? 'right' : 'upper';
+  const marginalTypeForSide = (side: string) => {
+    if (axis === 'XZ') return side === 'left' ? 'left_marginal' : 'right_marginal';
+    return side === 'lower' ? 'lower_marginal' : 'upper_marginal';
+  };
+  const crossType = axis === 'XZ' ? 'horizontal_cross' : 'vertical_cross';
 
-  for (const ray of remaining) {
-    if (selected.length >= desiredCount) break;
-    selected.push(ray);
-  }
+  const classifySide = (entry: any) => {
+    const coord = primaryCoord(entry);
+    if (coord < 0) return negativeSide;
+    if (coord > 0) return positiveSide;
+    if (entry?.side === negativeSide || entry?.side === positiveSide) return entry.side;
+    // For zero primary coord, infer side from orthogonal pupil coord before defaulting.
+    if (axis === 'XZ') {
+      const planeV = Number(entry?.rayStart?.planeCoords?.v ?? entry?.originalRay?.planeCoords?.v ?? entry?.planeCoords?.v);
+      if (Number.isFinite(planeV)) return planeV < 0 ? negativeSide : positiveSide;
+    } else {
+      const planeU = Number(entry?.rayStart?.planeCoords?.u ?? entry?.originalRay?.planeCoords?.u ?? entry?.planeCoords?.u);
+      if (Number.isFinite(planeU)) return planeU < 0 ? negativeSide : positiveSide;
+    }
+    return positiveSide;
+  };
 
-  return selected.slice(0, desiredCount);
+  const bySide = new Map<string, any[]>();
+  [negativeSide, positiveSide].forEach((side) => bySide.set(side, []));
+  candidates.forEach((entry) => {
+    const side = classifySide(entry);
+    if (!bySide.has(side)) bySide.set(side, []);
+    bySide.get(side)!.push({ ...entry, side });
+  });
+
+  const normalized: Array<{ rayStart: any; type: string; side: string; rayPath: any[] }> = [];
+  [negativeSide, positiveSide].forEach((side) => {
+    const ordered = [...(bySide.get(side) || [])].sort((a, b) => Math.abs(primaryCoord(b)) - Math.abs(primaryCoord(a)));
+    ordered.forEach((entry, index) => {
+      const explicitType = String(entry?.type ?? '').trim().toLowerCase();
+      const keepCross = explicitType === crossType;
+      normalized.push({
+        ...entry,
+        side,
+        type: keepCross ? crossType : (index === 0 ? marginalTypeForSide(side) : crossType),
+      });
+    });
+  });
+
+  return normalized;
 }
 
 function buildRenderLegacyCrossRayCacheKey(
@@ -400,39 +765,23 @@ function buildRenderLegacyCrossRayCacheKey(
   ].join('#');
 }
 
-function filterRenderCrossRaysForAxis(rays: any[], axis: 'YZ' | 'XZ'): any[] {
-  if (!Array.isArray(rays) || rays.length === 0) return [];
-  return rays.filter((ray: any) => {
-    const type = String(ray?.originalRay?.type ?? ray?.type ?? '').trim().toLowerCase();
-    const side = String(ray?.originalRay?.side ?? ray?.side ?? '').trim().toLowerCase();
-    if (type === 'chief') return true;
-    if (axis === 'YZ') {
-      return type === 'upper_marginal'
-        || type === 'lower_marginal'
-        || type === 'vertical_cross'
-        || side === 'upper'
-        || side === 'top'
-        || side === 'lower'
-        || side === 'bottom';
-    }
-    return type === 'left_marginal'
-      || type === 'right_marginal'
-      || type === 'horizontal_cross'
-      || side === 'left'
-      || side === 'right';
-  });
-}
-
-function isRenderImageHeightObjectRow(row: any): boolean {
-  const posNorm = String(row?.__cooptOriginalPosition ?? row?.position ?? '')
+function normalizeRenderObjectPositionTag(value: any): string {
+  return String(value ?? '')
     .trim()
     .toLowerCase()
     .replace(/[\s_-]+/g, '');
+}
+
+function isRenderImageHeightObjectRow(row: any): boolean {
+  const currentPosNorm = normalizeRenderObjectPositionTag(row?.position);
+  const originalPosNorm = normalizeRenderObjectPositionTag(row?.__cooptOriginalPosition);
   const storedTarget = row?.__cooptImageHeightTarget;
   const hasStoredImageHeightTarget = storedTarget
     && Number.isFinite(Number(storedTarget.x))
     && Number.isFinite(Number(storedTarget.y));
-  return posNorm === 'imageheight' || !!hasStoredImageHeightTarget;
+  if (currentPosNorm === 'imageheight') return true;
+  if (currentPosNorm && currentPosNorm !== 'imageheight') return false;
+  return originalPosNorm === 'imageheight' || !!hasStoredImageHeightTarget;
 }
 
 function hasRenderImageHeightObjectRows(rows: any[]): boolean {
@@ -522,6 +871,155 @@ function buildRenderGlobalPointFromLocal(localPoint: any, surfaceInfo: any): any
   }, surfaceInfo, true);
 }
 
+function getRenderStopSurfaceInfo(opticalSystemRows: any[]): { index: number; center: { x: number; y: number; z: number } } | null {
+  try {
+    const surfaceInfos = withRustRenderSurfaceOrigins(() => calculateSurfaceOrigins(opticalSystemRows));
+    const stopInfo = findStopSurface(opticalSystemRows, surfaceInfos);
+    const index = Number(stopInfo?.index);
+    const src = stopInfo?.origin?.origin ?? stopInfo?.origin ?? stopInfo?.center ?? stopInfo?.position;
+    const center = {
+      x: Number(src?.x),
+      y: Number(src?.y),
+      z: Number(src?.z),
+    };
+    if (!Number.isInteger(index) || ![center.x, center.y, center.z].every(Number.isFinite)) return null;
+    return { index, center };
+  } catch (_) {
+    return null;
+  }
+}
+
+function ensureRenderChiefStartHitsStopCenter(
+  rayStart: any,
+  opticalSystemRows: any[],
+  wavelengthUm: number,
+  preferredTraceBackend: 'rust' | 'ts',
+  objectIndex: number,
+): any {
+  if (!rayStart?.startP || !rayStart?.dir) return rayStart;
+  const stopInfo = getRenderStopSurfaceInfo(opticalSystemRows);
+  if (!stopInfo) return rayStart;
+  const ray = { pos: rayStart.startP, dir: rayStart.dir, wavelength: wavelengthUm };
+  const hit = traceRayHitPoint(opticalSystemRows, ray, 1.0, stopInfo.index, {
+    allowNonStrict: true,
+    useRustWasm: preferredTraceBackend === 'rust',
+    requireRustWasm: false,
+    disableWasmRayTracing: preferredTraceBackend !== 'rust',
+  });
+  const relativeHit = hit ? {
+    x: Number(hit.x) - stopInfo.center.x,
+    y: Number(hit.y) - stopInfo.center.y,
+    z: Number(hit.z) - stopInfo.center.z,
+  } : null;
+  const residual = relativeHit ? Math.hypot(relativeHit.x, relativeHit.y) : Number.POSITIVE_INFINITY;
+  const objectSurface = Array.isArray(opticalSystemRows) ? opticalSystemRows[0] : null;
+  const logChiefStopDiagnostic = (entry: any) => {
+    try {
+      const w = window as any;
+      const list = Array.isArray(w.__COOPT_RENDER_CHIEF_STOP_LOG)
+        ? w.__COOPT_RENDER_CHIEF_STOP_LOG
+        : [];
+      list.push(entry);
+      while (list.length > 200) list.shift();
+      w.__COOPT_RENDER_CHIEF_STOP_LOG = list;
+      w.__COOPT_LAST_RENDER_CHIEF_STOP_DIAG = entry;
+      console.log('[RenderChiefStopDiag]', entry);
+    } catch (_) {}
+  };
+
+  const baseDiagnostic = {
+    at: new Date().toISOString(),
+    objectIndex,
+    stopSurfaceIndex: stopInfo.index,
+    objectRenderDistance: Number(objectSurface?.objectRenderDistance),
+    renderImageHeightDisplayDistance: Number.isFinite(Number(objectSurface?.__cooptRenderImageHeightDisplayDistance))
+      ? Number(objectSurface?.__cooptRenderImageHeightDisplayDistance)
+      : (Number.isFinite(Number(objectSurface?.objectRenderDistance)) ? Number(objectSurface?.objectRenderDistance) : null),
+    objectThickness: objectSurface?.thickness ?? null,
+    startP: {
+      x: Number(rayStart.startP.x),
+      y: Number(rayStart.startP.y),
+      z: Number(rayStart.startP.z),
+    },
+    direction: {
+      x: Number(rayStart.dir.x),
+      y: Number(rayStart.dir.y),
+      z: Number(rayStart.dir.z),
+    },
+    stopCenter: { ...stopInfo.center },
+    stopHit: hit ? { x: Number(hit.x), y: Number(hit.y), z: Number(hit.z) } : null,
+    relativeToStopCenter: relativeHit,
+    residualXYMm: residual,
+  };
+
+  if (Number.isFinite(residual) && residual <= 1e-3) {
+    logChiefStopDiagnostic({ ...baseDiagnostic, status: 'ok' });
+    return rayStart;
+  }
+
+  const refined = solveRayOriginToStopPointFast(
+    rayStart.startP,
+    rayStart.dir,
+    stopInfo.center,
+    stopInfo.index,
+    opticalSystemRows,
+    wavelengthUm,
+    preferredTraceBackend,
+  );
+  if (!refined || ![refined.x, refined.y, refined.z].every(Number.isFinite)) {
+    logChiefStopDiagnostic({ ...baseDiagnostic, status: 'solve-failed' });
+    return rayStart;
+  }
+
+  const refinedHit = traceRayHitPoint(opticalSystemRows, { pos: refined, dir: rayStart.dir, wavelength: wavelengthUm }, 1.0, stopInfo.index, {
+    allowNonStrict: true,
+    useRustWasm: preferredTraceBackend === 'rust',
+    requireRustWasm: false,
+    disableWasmRayTracing: preferredTraceBackend !== 'rust',
+  });
+  const refinedRelativeHit = refinedHit ? {
+    x: Number(refinedHit.x) - stopInfo.center.x,
+    y: Number(refinedHit.y) - stopInfo.center.y,
+    z: Number(refinedHit.z) - stopInfo.center.z,
+  } : null;
+  const refinedResidual = refinedRelativeHit ? Math.hypot(refinedRelativeHit.x, refinedRelativeHit.y) : Number.POSITIVE_INFINITY;
+  const correctedDiagnostic = {
+    ...baseDiagnostic,
+    status: 'corrected',
+    correctedStartP: { x: Number(refined.x), y: Number(refined.y), z: Number(refined.z) },
+    correctedStopHit: refinedHit ? { x: Number(refinedHit.x), y: Number(refinedHit.y), z: Number(refinedHit.z) } : null,
+    correctedRelativeToStopCenter: refinedRelativeHit,
+    correctedResidualXYMm: refinedResidual,
+  };
+  try {
+    (window as any).__COOPT_LAST_RENDER_CHIEF_STOP_CORRECTION = {
+      at: new Date().toISOString(),
+      objectIndex,
+      stopSurfaceIndex: stopInfo.index,
+      beforeResidualMm: residual,
+      afterResidualMm: refinedResidual,
+      beforeOrigin: rayStart.startP,
+      afterOrigin: refined,
+      direction: rayStart.dir,
+    };
+  } catch (_) {}
+  const strictStopCenterToleranceMm = 1e-2;
+  const materialImprovementMm = Math.max(1e-4, Math.abs(residual) * 0.01);
+  const hasMaterialImprovement = Number.isFinite(refinedResidual) && refinedResidual < residual - materialImprovementMm;
+  if (!Number.isFinite(refinedResidual) || (refinedResidual > strictStopCenterToleranceMm && !hasMaterialImprovement)) {
+    logChiefStopDiagnostic({ ...correctedDiagnostic, status: 'correction-rejected' });
+    return rayStart;
+  }
+  logChiefStopDiagnostic(refinedResidual <= strictStopCenterToleranceMm
+    ? correctedDiagnostic
+    : { ...correctedDiagnostic, status: 'correction-improved' });
+  return {
+    ...rayStart,
+    startP: { x: refined.x, y: refined.y, z: refined.z },
+    isChief: true,
+  };
+}
+
 function normalizeRenderVector3(vector: any, fallback: any = { x: 0, y: 0, z: 1 }): any {
   const x = Number(vector?.x);
   const y = Number(vector?.y);
@@ -567,6 +1065,123 @@ function buildRenderRayStartOnChiefPlane(chiefStart: any, candidate: any): any |
   };
 }
 
+function logQconTraceSummaryForRender(tag: string): void {
+  try {
+    const w = window as any;
+    const logs = Array.isArray(w.__COOPT_QCON_TRACE_LOG) ? w.__COOPT_QCON_TRACE_LOG : [];
+    if (!logs.length) return;
+
+    const failures = logs.filter((entry: any) => {
+      const status = String(entry?.status ?? '').toLowerCase();
+      return status === 'no_intersection' || status === 'tir';
+    });
+    if (!failures.length) return;
+
+    const grouped = new Map<string, { count: number; last: any }>();
+    for (const entry of failures) {
+      const key = `${Number(entry?.surfaceIndex)}:${String(entry?.status ?? '')}`;
+      const current = grouped.get(key);
+      if (current) {
+        current.count += 1;
+        current.last = entry;
+      } else {
+        grouped.set(key, { count: 1, last: entry });
+      }
+    }
+
+    const summary = Array.from(grouped.entries())
+      .map(([key, info]) => {
+        const [surfaceIndexRaw, status] = key.split(':');
+        const surfaceIndex = Number(surfaceIndexRaw);
+        return {
+          surfaceIndex,
+          surfaceNumber: Number.isFinite(surfaceIndex) ? surfaceIndex + 1 : null,
+          status,
+          count: info.count,
+          lastHitRadius: Number(info.last?.hitRadius),
+          lastSagResidual: Number(info.last?.sagResidual),
+          mode: String(info.last?.mode ?? ''),
+        };
+      })
+      .sort((a, b) => a.surfaceIndex - b.surfaceIndex);
+
+    const digest = JSON.stringify(summary);
+    if (w.__COOPT_LAST_QCON_TRACE_SUMMARY_DIGEST === digest) return;
+    w.__COOPT_LAST_QCON_TRACE_SUMMARY_DIGEST = digest;
+    w.__COOPT_LAST_QCON_TRACE_SUMMARY = {
+      at: new Date().toISOString(),
+      tag,
+      totalEntries: logs.length,
+      failureEntries: failures.length,
+      summary,
+      latestFailure: failures[failures.length - 1],
+    };
+    console.warn('[QconTraceSummary]', w.__COOPT_LAST_QCON_TRACE_SUMMARY);
+  } catch (_) {
+    // ignore summary logging failures
+  }
+}
+
+function projectPointToChiefNormalPlane(chiefOrigin: any, chiefDir: any, point: any): any {
+  const origin = {
+    x: Number(chiefOrigin?.x) || 0,
+    y: Number(chiefOrigin?.y) || 0,
+    z: Number(chiefOrigin?.z) || 0,
+  };
+  const p = {
+    x: Number(point?.x) || 0,
+    y: Number(point?.y) || 0,
+    z: Number(point?.z) || 0,
+  };
+  const n = normalizeRenderVector3(chiefDir, { x: 0, y: 0, z: 1 });
+  const vx = p.x - origin.x;
+  const vy = p.y - origin.y;
+  const vz = p.z - origin.z;
+  const dist = vx * n.x + vy * n.y + vz * n.z;
+  return {
+    x: p.x - dist * n.x,
+    y: p.y - dist * n.y,
+    z: p.z - dist * n.z,
+  };
+}
+
+function translateRenderRayPathAlongChiefNormal(path: any[], targetStart: any, chiefOrigin: any, chiefDir: any): any[] {
+  const points = Array.isArray(path) ? path : [];
+  if (points.length < 1) return points;
+  const first = points[0] || {};
+  const fx = Number(first?.x);
+  const fy = Number(first?.y);
+  const fz = Number(first?.z);
+  const tx = Number(targetStart?.x);
+  const ty = Number(targetStart?.y);
+  const tz = Number(targetStart?.z);
+  if (!Number.isFinite(fx) || !Number.isFinite(fy) || !Number.isFinite(fz)) return points;
+  const n = normalizeRenderVector3(chiefDir, { x: 0, y: 0, z: 1 });
+  const hasTarget = Number.isFinite(tx) && Number.isFinite(ty) && Number.isFinite(tz);
+  let deltaN = 0;
+  if (hasTarget) {
+    deltaN = (tx - fx) * n.x + (ty - fy) * n.y + (tz - fz) * n.z;
+  } else {
+    const ox = Number(chiefOrigin?.x) || 0;
+    const oy = Number(chiefOrigin?.y) || 0;
+    const oz = Number(chiefOrigin?.z) || 0;
+    deltaN = -((fx - ox) * n.x + (fy - oy) * n.y + (fz - oz) * n.z);
+  }
+  const dx = deltaN * n.x;
+  const dy = deltaN * n.y;
+  const dz = deltaN * n.z;
+  if (Math.abs(dx) <= 1e-12 && Math.abs(dy) <= 1e-12 && Math.abs(dz) <= 1e-12) return points;
+  return points.map((point: any) => {
+    if (!point || typeof point !== 'object') return point;
+    return {
+      ...point,
+      x: Number(point?.x) + dx,
+      y: Number(point?.y) + dy,
+      z: Number(point?.z) + dz,
+    };
+  });
+}
+
 function buildExactRenderRaysForImageHeightObjects(
   objectRows: any[],
   opticalSystemRows: any[],
@@ -578,10 +1193,13 @@ function buildExactRenderRaysForImageHeightObjects(
   if (!Array.isArray(objectRows) || objectRows.length === 0) return [];
   if (!Array.isArray(opticalSystemRows) || opticalSystemRows.length === 0) return [];
 
+  const rustReady = !!getRustRayTracingWasmSync();
+  const preferredTraceBackend = rustReady ? 'rust' : 'ts';
+
   const traceOptions = {
     allowNonStrict: true,
-    useRustWasm: true,
-    requireRustWasm: true,
+    useRustWasm: rustReady,
+    requireRustWasm: false,
     disableWasmRayTracing: false,
     __renderImageHeightRustPreferred: true,
   };
@@ -617,7 +1235,7 @@ function buildExactRenderRaysForImageHeightObjects(
         ? Number(row.objectIndex)
         : objectIndex;
       const imageHeightTarget = getRenderImageHeightTargetForAxis(row, axis);
-      const exactPattern = axis === 'BOTH' ? 'annular' : 'grid';
+      const exactPattern = 'grid';
       const crossType = axis === 'YZ' ? 'vertical' : (axis === 'XZ' ? 'horizontal' : 'both');
       const resolvedRow = convertImageHeightToEffectiveObject(
         scopedRow,
@@ -665,13 +1283,13 @@ function buildExactRenderRaysForImageHeightObjects(
           aimThroughStop: true,
           useChiefRayAnalysis: true,
           allowStopBasedOriginSolve: true,
-          originSolveTraceBackend: 'rust',
-          imageHeightValidationTraceBackend: 'rust',
+          originSolveTraceBackend: preferredTraceBackend,
+          imageHeightValidationTraceBackend: preferredTraceBackend,
           targetSurfaceIndex,
           disableCrossExtent: true,
           crossType,
           exactCrossBeamSampling: true,
-          displayAxisAlignedSampling: true,
+          displayAxisAlignedSampling: axis !== 'BOTH',
           preserveChiefNormalEmissionPlane: true,
         }
       );
@@ -688,13 +1306,13 @@ function buildExactRenderRaysForImageHeightObjects(
           aimThroughStop: true,
           useChiefRayAnalysis: true,
           allowStopBasedOriginSolve: true,
-          originSolveTraceBackend: 'rust',
-          imageHeightValidationTraceBackend: 'rust',
+          originSolveTraceBackend: preferredTraceBackend,
+          imageHeightValidationTraceBackend: preferredTraceBackend,
           targetSurfaceIndex,
           disableCrossExtent: true,
           crossType,
           exactCrossBeamSampling: true,
-          displayAxisAlignedSampling: true,
+          displayAxisAlignedSampling: axis !== 'BOTH',
           preserveChiefNormalEmissionPlane: true,
         }
       );
@@ -707,6 +1325,7 @@ function buildExactRenderRaysForImageHeightObjects(
 
       const expectedChiefOrigin = rayStarts.expectedChiefOrigin;
       const chiefIndex = renderRayStarts.reduce((bestIndex: number, candidate: any, candidateIndex: number) => {
+        if (candidate?.isChief === true || candidate?.originalRay?.isChief === true) return candidateIndex;
         const planeU = Number(candidate?.planeCoords?.u);
         const planeV = Number(candidate?.planeCoords?.v);
         if (Number.isFinite(planeU) && Number.isFinite(planeV)) {
@@ -743,10 +1362,17 @@ function buildExactRenderRaysForImageHeightObjects(
       const chiefStartCandidate = (Array.isArray(chiefOnlyRayStarts) && chiefOnlyRayStarts[0])
         ? chiefOnlyRayStarts[0]
         : (renderRayStarts[chiefIndex] || renderRayStarts[0]);
-      const chiefStart = getExactImageHeightChiefStart(
+      const rawChiefStart = getExactImageHeightChiefStart(
         separatedResolvedRow,
         chiefStartCandidate,
         'Chief render ray (exact ImageHeight solver)'
+      );
+      const chiefStart = ensureRenderChiefStartHitsStopCenter(
+        rawChiefStart,
+        opticalSystemRows,
+        wavelengthUm,
+        preferredTraceBackend,
+        resolvedObjectIndex,
       );
       const canUseExactChiefEmissionPlane = !!(
         chiefStart?.startP
@@ -773,30 +1399,6 @@ function buildExactRenderRaysForImageHeightObjects(
       const chiefPlaneU = Number(chiefStartCandidate?.planeCoords?.u ?? chiefStart?.planeCoords?.u);
       const chiefPlaneV = Number(chiefStartCandidate?.planeCoords?.v ?? chiefStart?.planeCoords?.v);
       const solvedChiefLocalHit = separatedResolvedRow?.__cooptImageHeightSolve?.hit || null;
-      let imageHeightTargetLocalOffset: { x: number; y: number } | null = null;
-      const marginalReferenceStart = tracedRayStarts[chiefIndex]?.startP && tracedRayStarts[chiefIndex]?.dir
-        ? tracedRayStarts[chiefIndex]
-        : (chiefStartCandidate?.startP && chiefStartCandidate?.dir ? chiefStartCandidate : (renderRayStarts[chiefIndex] || null));
-      if (targetSurfaceInfo && marginalReferenceStart?.startP && marginalReferenceStart?.dir && solvedChiefLocalHit) {
-        const tracedChiefTargetPoint = traceRayHitPoint(
-          opticalSystemRows,
-          { pos: marginalReferenceStart.startP, dir: marginalReferenceStart.dir, wavelength: wavelengthUm },
-          1.0,
-          targetSurfaceIndex,
-          traceOptions,
-        );
-        const tracedChiefLocalHit = tracedChiefTargetPoint ? transformPointToLocal(tracedChiefTargetPoint, targetSurfaceInfo) : null;
-        const solvedX = Number(solvedChiefLocalHit?.x);
-        const solvedY = Number(solvedChiefLocalHit?.y);
-        const tracedX = Number(tracedChiefLocalHit?.x);
-        const tracedY = Number(tracedChiefLocalHit?.y);
-        if ([solvedX, solvedY, tracedX, tracedY].every(Number.isFinite)) {
-          imageHeightTargetLocalOffset = {
-            x: solvedX - tracedX,
-            y: solvedY - tracedY,
-          };
-        }
-      }
 
       tracedRayStarts.forEach((rayStart: any, rayIndex: number) => {
         if (!rayStart?.startP || !rayStart?.dir) {
@@ -811,31 +1413,28 @@ function buildExactRenderRaysForImageHeightObjects(
           targetSurfaceIndex,
           traceOptions,
         );
-        const tracedTargetPoint = traceRayHitPoint(
-          opticalSystemRows,
-          { pos: rayStart.startP, dir: rayStart.dir, wavelength: wavelengthUm },
-          1.0,
-          targetSurfaceIndex,
-          traceOptions,
-        );
+        // Reuse the target-surface hit already present in rayPath instead of
+        // running a second full trace (traceRayHitPoint) per ray. traceRay and
+        // traceRayHitPoint perform the same deterministic trace to the same
+        // surface, so the extracted point matches; only fall back to a
+        // dedicated hit-point trace when the path does not contain the target
+        // surface (e.g. the ray was blocked before reaching it).
+        let tracedTargetPoint = getRenderTargetPointFromRayPath(rayPath, opticalSystemRows, targetSurfaceIndex);
+        if (!isFiniteRenderPoint(tracedTargetPoint)) {
+          tracedTargetPoint = traceRayHitPoint(
+            opticalSystemRows,
+            { pos: rayStart.startP, dir: rayStart.dir, wavelength: wavelengthUm },
+            1.0,
+            targetSurfaceIndex,
+            traceOptions,
+          );
+        }
         const solvedChiefTargetPoint = rayIndex === chiefIndex && solvedChiefLocalHit
           ? buildRenderGlobalPointFromLocal(solvedChiefLocalHit, targetSurfaceInfo)
           : null;
-        let correctedMarginalTargetPoint = null;
-        if (rayIndex !== chiefIndex && imageHeightTargetLocalOffset && tracedTargetPoint && targetSurfaceInfo) {
-          const tracedLocalPoint = transformPointToLocal(tracedTargetPoint, targetSurfaceInfo);
-          const correctedLocalPoint = tracedLocalPoint ? {
-            x: Number(tracedLocalPoint.x) + imageHeightTargetLocalOffset.x,
-            y: Number(tracedLocalPoint.y) + imageHeightTargetLocalOffset.y,
-            z: Number.isFinite(Number(tracedLocalPoint.z)) ? Number(tracedLocalPoint.z) : 0,
-          } : null;
-          correctedMarginalTargetPoint = correctedLocalPoint
-            ? buildRenderGlobalPointFromLocal(correctedLocalPoint, targetSurfaceInfo)
-            : null;
-        }
         const preciseTargetPoint = isFiniteRenderPoint(solvedChiefTargetPoint)
           ? solvedChiefTargetPoint
-          : (isFiniteRenderPoint(correctedMarginalTargetPoint) ? correctedMarginalTargetPoint : tracedTargetPoint);
+          : tracedTargetPoint;
         if (isFiniteRenderPoint(preciseTargetPoint)) {
           rayPath = replaceRenderTargetPointInRayPath(rayPath, opticalSystemRows, targetSurfaceIndex, preciseTargetPoint);
         }
@@ -961,6 +1560,7 @@ function buildExactRenderRaysForImageHeightObjects(
   try {
     (rays as any).__cooptExactRenderDebug = objectDebug;
   } catch (_) {}
+  logQconTraceSummaryForRender('buildExactRenderRaysForImageHeightObjects');
 
   return rays;
 }
@@ -976,13 +1576,23 @@ function buildExactLowCountRenderRaysForObjects(
   if (!Array.isArray(objectRows) || objectRows.length === 0) return [];
   if (!Array.isArray(opticalSystemRows) || opticalSystemRows.length === 0) return [];
 
-  const desiredRayCount = Number.isFinite(Number(rayCount)) ? Math.max(1, Math.floor(Number(rayCount))) : 1;
-  const generationRayCount = desiredRayCount === 1 ? 2 : desiredRayCount;
+  const requestedRayCount = Number.isFinite(Number(rayCount)) ? Math.max(1, Math.floor(Number(rayCount))) : 1;
+  const desiredRayCount = requestedRayCount > 1 && requestedRayCount % 2 === 0
+    ? requestedRayCount + 1
+    : requestedRayCount;
+  const desiredAdditionalRayCount = axis === 'BOTH'
+    ? Math.max(0, 2 * (desiredRayCount - 1))
+    : Math.max(0, desiredRayCount - 1);
+  const generationRayCount = axis === 'BOTH'
+    ? (desiredRayCount === 1 ? 2 : desiredRayCount)
+    : Math.max(desiredRayCount === 1 ? 2 : desiredRayCount, 6);
+  const rustReady = !!getRustRayTracingWasmSync();
+  const preferredTraceBackend = rustReady ? 'rust' : 'ts';
 
   const traceOptions = {
     allowNonStrict: true,
-    useRustWasm: true,
-    requireRustWasm: true,
+    useRustWasm: rustReady,
+    requireRustWasm: false,
     disableWasmRayTracing: false,
     __renderLowCountRustPreferred: true,
   };
@@ -992,9 +1602,14 @@ function buildExactLowCountRenderRaysForObjects(
     return normalized === 'image' || normalized.startsWith('image');
   });
   const targetSurfaceIndex = imageSurfaceIndex >= 0 ? imageSurfaceIndex : Math.max(0, opticalSystemRows.length - 1);
-  const exactPattern = axis === 'BOTH' ? 'annular' : 'grid';
+  const stopSurfaceIndex = opticalSystemRows.findIndex((row: any) => {
+    const raw = row?.['object type'] ?? row?.object ?? row?.Object ?? row?.type ?? '';
+    return String(raw).trim().toLowerCase().replace(/[\s_-]+/g, '') === 'stop';
+  });
+  const exactPattern = 'grid';
   const crossType = axis === 'YZ' ? 'vertical' : (axis === 'XZ' ? 'horizontal' : 'both');
   const getCandidateScore = (candidate: any, expectedChiefOrigin: any) => {
+    if (candidate?.isChief === true || candidate?.originalRay?.isChief === true) return -1;
     const planeU = Number(candidate?.planeCoords?.u);
     const planeV = Number(candidate?.planeCoords?.v);
     if (Number.isFinite(planeU) && Number.isFinite(planeV)) {
@@ -1029,11 +1644,10 @@ function buildExactLowCountRenderRaysForObjects(
 
   const rays: any[] = [];
   const overlappingImageHeightSolveEntries: Array<{ objectIndex: number; targetX: number; targetY: number; solvedX: number; solvedY: number }> = [];
+  let onAxisSectionStopInterval: { min: number; max: number } | null = null;
   objectRows.forEach((row: any, objectIndex: number) => {
     try {
-      const scopedRow = isRenderImageHeightObjectRow(row)
-        ? buildAxisScopedRenderImageHeightRow(row, axis)
-        : row;
+      const scopedRow = buildAxisScopedRenderObjectRow(row, axis);
       const resolvedRow = isRenderImageHeightObjectRow(row)
         ? convertImageHeightToEffectiveObject(
             scopedRow,
@@ -1047,7 +1661,7 @@ function buildExactLowCountRenderRaysForObjects(
               disableWarmStartCache: true,
             }
           )
-        : row;
+        : scopedRow;
       const separatedResolvedRow = separateOverlappingRenderImageHeightSolvedField(
         resolvedRow,
         row,
@@ -1055,6 +1669,10 @@ function buildExactLowCountRenderRaysForObjects(
         objectIndex,
         overlappingImageHeightSolveEntries,
       );
+      const isImageHeight = isRenderImageHeightObjectRow(row);
+      const candidateGenerationRayCount = (!isImageHeight && conjugateType === 'infinite')
+        ? Math.max(generationRayCount, 100)
+        : generationRayCount;
       const chiefOnlyRayStarts = isRenderImageHeightObjectRow(row)
         ? generateRayStartPointsForObject(
             separatedResolvedRow,
@@ -1069,8 +1687,8 @@ function buildExactLowCountRenderRaysForObjects(
               aimThroughStop: true,
               useChiefRayAnalysis: true,
               allowStopBasedOriginSolve: true,
-              originSolveTraceBackend: 'rust',
-              imageHeightValidationTraceBackend: 'rust',
+              originSolveTraceBackend: preferredTraceBackend,
+              imageHeightValidationTraceBackend: preferredTraceBackend,
               targetSurfaceIndex,
               disableCrossExtent: true,
               crossType,
@@ -1083,7 +1701,7 @@ function buildExactLowCountRenderRaysForObjects(
       const rayStarts = generateRayStartPointsForObject(
         separatedResolvedRow,
         opticalSystemRows,
-        generationRayCount,
+        candidateGenerationRayCount,
         null,
         {
           pattern: exactPattern,
@@ -1093,22 +1711,29 @@ function buildExactLowCountRenderRaysForObjects(
           aimThroughStop: true,
           useChiefRayAnalysis: true,
           allowStopBasedOriginSolve: true,
-          originSolveTraceBackend: 'rust',
-          imageHeightValidationTraceBackend: 'rust',
+          originSolveTraceBackend: preferredTraceBackend,
+          imageHeightValidationTraceBackend: preferredTraceBackend,
           targetSurfaceIndex,
           disableCrossExtent: true,
           crossType,
           exactCrossBeamSampling: true,
-          displayAxisAlignedSampling: isRenderImageHeightObjectRow(row),
+          displayAxisAlignedSampling: axis !== 'BOTH',
           preserveChiefNormalEmissionPlane: true,
         }
       );
       const renderRayStarts = Array.isArray(rayStarts) ? rayStarts : [];
       if (renderRayStarts.length === 0) return;
-      const isImageHeight = isRenderImageHeightObjectRow(row);
       const imageHeightTarget = isImageHeight ? getRenderImageHeightTargetForAxis(row, axis) : null;
       const expectedChiefOrigin = rayStarts?.expectedChiefOrigin;
-      const chiefIndex = renderRayStarts.reduce((bestIndex: number, candidate: any, candidateIndex: number) => {
+      const explicitCenterIndex = renderRayStarts.findIndex((candidate: any) => {
+        if (candidate?.isChief === true || candidate?.originalRay?.isChief === true) return true;
+        const planeU = Number(candidate?.planeCoords?.u);
+        const planeV = Number(candidate?.planeCoords?.v);
+        return Math.abs(planeU) <= 1e-9 && Math.abs(planeV) <= 1e-9;
+      });
+      const chiefIndex = explicitCenterIndex >= 0
+        ? explicitCenterIndex
+        : renderRayStarts.reduce((bestIndex: number, candidate: any, candidateIndex: number) => {
         const score = getCandidateScore(candidate, expectedChiefOrigin);
         const bestScore = getCandidateScore(renderRayStarts[bestIndex], expectedChiefOrigin);
         return score < bestScore ? candidateIndex : bestIndex;
@@ -1116,14 +1741,33 @@ function buildExactLowCountRenderRaysForObjects(
       const chiefStartCandidate = isImageHeight && Array.isArray(chiefOnlyRayStarts) && chiefOnlyRayStarts[0]
         ? chiefOnlyRayStarts[0]
         : (renderRayStarts[chiefIndex] || renderRayStarts[0]);
-      const chiefStart = isImageHeight
+      const rawChiefStart = isImageHeight
         ? getExactImageHeightChiefStart(
             separatedResolvedRow,
             chiefStartCandidate,
             'Chief render ray (exact ImageHeight solver)'
           )
         : chiefStartCandidate;
+      const chiefStart = ensureRenderChiefStartHitsStopCenter(
+        rawChiefStart,
+        opticalSystemRows,
+        wavelengthUm,
+        preferredTraceBackend,
+        objectIndex,
+      );
       if (!chiefStart?.startP || !chiefStart?.dir) return;
+      const tracedRayStarts = renderRayStarts.map((candidate: any, candidateIndex: number) => {
+        if (candidateIndex === chiefIndex) {
+          return {
+            ...candidate,
+            ...chiefStart,
+            startP: chiefStart.startP,
+            dir: chiefStart.dir,
+            description: chiefStart.description || candidate?.description,
+          };
+        }
+        return candidate;
+      });
       const chiefRayPath = traceExactRayForRender(chiefStart.startP, chiefStart.dir, isRenderImageHeightObjectRow(row));
       if (!chiefRayPath) return;
       const objectPosition = {
@@ -1136,12 +1780,17 @@ function buildExactLowCountRenderRaysForObjects(
       const chiefPlaneV = Number(chiefStartCandidate?.planeCoords?.v ?? chiefStart?.planeCoords?.v);
       const chiefStartP = chiefStart?.startP || { x: 0, y: 0, z: 0 };
 
-      const pushExactRay = (rayStart: any, type: string, side: string, rayPath: any[]) => {
+      const pushExactRay = (rayStart: any, type: string, side: string, rayPath: any[], pinnedLowCount = false) => {
+        const stopPoint = stopSurfaceIndex >= 0
+          ? getRenderTargetPointFromRayPath(rayPath, opticalSystemRows, stopSurfaceIndex)
+          : null;
+        const stopAxisCoord = axis === 'XZ' ? Number(stopPoint?.x) : Number(stopPoint?.y);
         rays.push({
           success: true,
           rayPath,
           objectIndex,
           objectPosition,
+          ...(Number.isFinite(stopAxisCoord) ? { __cooptStopAxisCoord: stopAxisCoord } : {}),
           ...(isImageHeight ? {
             __cooptImageHeightExactRender: true,
             __cooptImageHeightTarget: imageHeightTarget,
@@ -1151,85 +1800,752 @@ function buildExactLowCountRenderRaysForObjects(
             ? 'chief'
             : (type.includes('left') || type.includes('right') ? 'horizontal' : 'vertical'),
           side,
+          __cooptPinnedLowCount: pinnedLowCount,
           originalRay: {
             type,
             beamType: type === 'chief'
               ? 'chief'
               : (type.includes('left') || type.includes('right') ? 'horizontal' : 'vertical'),
             side,
+            __cooptPinnedLowCount: pinnedLowCount,
             objectIndex,
             origin: rayStart.startP,
             position: rayStart.startP,
             pos: rayStart.startP,
+            planeCoords: rayStart?.planeCoords,
             direction: rayStart.dir,
             dir: rayStart.dir,
             wavelength: wavelengthUm,
             objectPosition,
+            ...(Number.isFinite(stopAxisCoord) ? { __cooptStopAxisCoord: stopAxisCoord } : {}),
             description: rayStart.description || (type === 'chief' ? 'Chief render ray (exact)' : 'Marginal render ray (exact)'),
           },
         });
       };
 
-      pushExactRay(chiefStart, 'chief', 'center', chiefRayPath);
+      pushExactRay(chiefStart, 'chief', 'center', chiefRayPath, false);
 
       if (desiredRayCount <= 1) return;
 
-      const additionalIndices = renderRayStarts
-        .map((_: any, index: number) => index)
-        .filter((index: number) => index !== chiefIndex)
-        .sort((indexA: number, indexB: number) => {
-          const scoreA = getCandidateScore(renderRayStarts[indexA], expectedChiefOrigin);
-          const scoreB = getCandidateScore(renderRayStarts[indexB], expectedChiefOrigin);
-          if (Math.abs(scoreA - scoreB) > 1e-9) return scoreA - scoreB;
-          return indexA - indexB;
-        });
+      // Infinite Angle low-count preset:
+      // - BOTH: chief + 4 cardinals (<=5)
+      // - YZ/XZ: chief + 2 marginals (<=3)
+      // This keeps low-count rendering stable and intuitive without requiring high ray counts.
+      const useInfiniteLowCountCardinalPreset =
+        conjugateType === 'infinite'
+        && !isImageHeight
+        && ((axis === 'BOTH' && desiredRayCount <= 5) || (axis !== 'BOTH' && desiredRayCount <= 3));
+      if (useInfiniteLowCountCardinalPreset) {
+        const candidates = tracedRayStarts
+          .map((rayStart: any, index: number) => ({ rayStart, index }))
+          .filter((entry: any) => entry.index !== chiefIndex)
+          .map((entry: any) => {
+            const rayStart = entry.rayStart;
+            if (!rayStart?.startP || !rayStart?.dir) return null;
+            const rayPath = traceExactRayForRender(rayStart.startP, rayStart.dir, false);
+            if (!rayPath) return null;
+            const u = Number(rayStart?.planeCoords?.u);
+            const v = Number(rayStart?.planeCoords?.v);
+            return {
+              ...entry,
+              rayPath,
+              u: Number.isFinite(u) ? u : Number.NaN,
+              v: Number.isFinite(v) ? v : Number.NaN,
+            };
+          })
+          .filter((entry: any) => entry && (Number.isFinite(entry.u) || Number.isFinite(entry.v)));
 
-      const candidateExactRays: Array<{ rayStart: any; type: string; side: string; rayPath: any[] }> = [];
-      for (const rayIndex of additionalIndices) {
-        const rayStart = renderRayStarts[rayIndex];
-        if (!rayStart?.startP || !rayStart?.dir) continue;
-        const rayPath = traceExactRayForRender(rayStart.startP, rayStart.dir, isImageHeight);
-        if (!rayPath) continue;
+        if (candidates.length > 0) {
+          const used = new Set<number>();
+          const pick = (key: 'u' | 'v', mode: 'min' | 'max') => {
+            const pool = candidates.filter((entry: any) => !used.has(entry.index) && Number.isFinite(Number(entry[key])));
+            if (pool.length === 0) return null;
+            const best = pool.reduce((acc: any, cur: any) => {
+              if (!acc) return cur;
+              return mode === 'min'
+                ? (Number(cur[key]) < Number(acc[key]) ? cur : acc)
+                : (Number(cur[key]) > Number(acc[key]) ? cur : acc);
+            }, null);
+            if (!best) return null;
+            used.add(best.index);
+            return best;
+          };
+          const mirrorCandidate = (seed: any, axisToMirror: 'u' | 'v') => {
+            if (!seed?.rayStart) return null;
+            const u0 = Number(seed?.rayStart?.planeCoords?.u);
+            const v0 = Number(seed?.rayStart?.planeCoords?.v);
+            const hasU = Number.isFinite(u0);
+            const hasV = Number.isFinite(v0);
+            if (!hasU && !hasV) return null;
+            const mirroredU = axisToMirror === 'u'
+              ? -(hasU ? u0 : 0)
+              : (hasU ? u0 : 0);
+            const mirroredV = axisToMirror === 'v'
+              ? -(hasV ? v0 : 0)
+              : (hasV ? v0 : 0);
+            const rebuiltStart = buildRenderRayStartOnChiefPlane(chiefStart, {
+              ...(seed.rayStart || {}),
+              planeCoords: { u: mirroredU, v: mirroredV },
+            });
+            if (!rebuiltStart?.startP || !rebuiltStart?.dir) return null;
+            const mirroredPath = traceExactRayForRender(rebuiltStart.startP, rebuiltStart.dir, false);
+            if (!mirroredPath) return null;
+            return {
+              rayStart: rebuiltStart,
+              rayPath: mirroredPath,
+              u: mirroredU,
+              v: mirroredV,
+            };
+          };
 
-        const planeU = Number(rayStart?.planeCoords?.u);
-        const planeV = Number(rayStart?.planeCoords?.v);
-        const deltaX = (Number.isFinite(planeU) && Number.isFinite(chiefPlaneU))
-          ? planeU - chiefPlaneU
-          : Number(rayStart.startP.x) - Number(chiefStartP.x);
-        const deltaY = (Number.isFinite(planeV) && Number.isFinite(chiefPlaneV))
-          ? planeV - chiefPlaneV
-          : Number(rayStart.startP.y) - Number(chiefStartP.y);
+          if (axis === 'YZ') {
+            const baseCount = rays.length;
+            let lower = null as any;
+            let upper = null as any;
+            if (desiredRayCount >= 2) {
+              lower = pick('v', 'min');
+              if (lower) pushExactRay(lower.rayStart, 'lower_marginal', 'lower', lower.rayPath, true);
+            }
+            if (desiredRayCount >= 3) {
+              upper = pick('v', 'max');
+              if (upper) pushExactRay(upper.rayStart, 'upper_marginal', 'upper', upper.rayPath, true);
+            }
+            if (desiredRayCount >= 3 && (!lower || !upper)) {
+              if (!lower && upper) {
+                const mirrored = mirrorCandidate(upper, 'v');
+                if (mirrored) {
+                  lower = mirrored;
+                  pushExactRay(mirrored.rayStart, 'lower_marginal', 'lower', mirrored.rayPath, true);
+                }
+              }
+              if (!upper && lower) {
+                const mirrored = mirrorCandidate(lower, 'v');
+                if (mirrored) {
+                  upper = mirrored;
+                  pushExactRay(mirrored.rayStart, 'upper_marginal', 'upper', mirrored.rayPath, true);
+                }
+              }
+            }
+            const added = rays.length - baseCount;
+            const requiredAdded = Math.max(0, Math.min(2, desiredRayCount - 1));
+            if (added >= requiredAdded) return;
+          }
 
-        let type = 'marginal';
-        let side = 'center';
-        if (axis === 'XZ') {
-          type = deltaX >= 0 ? 'right_marginal' : 'left_marginal';
-          side = deltaX >= 0 ? 'right' : 'left';
-        } else if (axis === 'YZ') {
-          type = deltaY >= 0 ? 'upper_marginal' : 'lower_marginal';
-          side = deltaY >= 0 ? 'upper' : 'lower';
-        } else if (Math.abs(deltaY) >= Math.abs(deltaX)) {
-          type = deltaY >= 0 ? 'upper_marginal' : 'lower_marginal';
-          side = deltaY >= 0 ? 'upper' : 'lower';
-        } else {
-          type = deltaX >= 0 ? 'right_marginal' : 'left_marginal';
-          side = deltaX >= 0 ? 'right' : 'left';
+          if (axis === 'XZ') {
+            const baseCount = rays.length;
+            let left = null as any;
+            let right = null as any;
+            if (desiredRayCount >= 2) {
+              left = pick('u', 'min');
+              if (left) pushExactRay(left.rayStart, 'left_marginal', 'left', left.rayPath, true);
+            }
+            if (desiredRayCount >= 3) {
+              right = pick('u', 'max');
+              if (right) pushExactRay(right.rayStart, 'right_marginal', 'right', right.rayPath, true);
+            }
+            if (desiredRayCount >= 3 && (!left || !right)) {
+              if (!left && right) {
+                const mirrored = mirrorCandidate(right, 'u');
+                if (mirrored) {
+                  left = mirrored;
+                  pushExactRay(mirrored.rayStart, 'left_marginal', 'left', mirrored.rayPath, true);
+                }
+              }
+              if (!right && left) {
+                const mirrored = mirrorCandidate(left, 'u');
+                if (mirrored) {
+                  right = mirrored;
+                  pushExactRay(mirrored.rayStart, 'right_marginal', 'right', mirrored.rayPath, true);
+                }
+              }
+            }
+            const added = rays.length - baseCount;
+            const requiredAdded = Math.max(0, Math.min(2, desiredRayCount - 1));
+            if (added >= requiredAdded) return;
+          }
+
+          if (axis === 'BOTH') {
+            const baseCount = rays.length;
+            let upper = null as any;
+            let lower = null as any;
+            let left = null as any;
+            let right = null as any;
+            if (desiredRayCount >= 2) {
+              upper = pick('v', 'max');
+              if (upper) pushExactRay(upper.rayStart, 'upper_marginal', 'upper', upper.rayPath, true);
+            }
+            if (desiredRayCount >= 3) {
+              lower = pick('v', 'min');
+              if (lower) pushExactRay(lower.rayStart, 'lower_marginal', 'lower', lower.rayPath, true);
+            }
+            if (desiredRayCount >= 4) {
+              left = pick('u', 'min');
+              if (left) pushExactRay(left.rayStart, 'left_marginal', 'left', left.rayPath, true);
+            }
+            if (desiredRayCount >= 5) {
+              right = pick('u', 'max');
+              if (right) pushExactRay(right.rayStart, 'right_marginal', 'right', right.rayPath, true);
+            }
+            if (desiredRayCount >= 3 && (!upper || !lower)) {
+              if (!upper && lower) {
+                const mirrored = mirrorCandidate(lower, 'v');
+                if (mirrored) {
+                  upper = mirrored;
+                  pushExactRay(mirrored.rayStart, 'upper_marginal', 'upper', mirrored.rayPath, true);
+                }
+              }
+              if (!lower && upper) {
+                const mirrored = mirrorCandidate(upper, 'v');
+                if (mirrored) {
+                  lower = mirrored;
+                  pushExactRay(mirrored.rayStart, 'lower_marginal', 'lower', mirrored.rayPath, true);
+                }
+              }
+            }
+            if (desiredRayCount >= 5 && (!left || !right)) {
+              if (!left && right) {
+                const mirrored = mirrorCandidate(right, 'u');
+                if (mirrored) {
+                  left = mirrored;
+                  pushExactRay(mirrored.rayStart, 'left_marginal', 'left', mirrored.rayPath, true);
+                }
+              }
+              if (!right && left) {
+                const mirrored = mirrorCandidate(left, 'u');
+                if (mirrored) {
+                  right = mirrored;
+                  pushExactRay(mirrored.rayStart, 'right_marginal', 'right', mirrored.rayPath, true);
+                }
+              }
+            }
+            const added = rays.length - baseCount;
+            const requiredAdded = Math.max(0, Math.min(4, desiredRayCount - 1));
+            if (added >= requiredAdded) return;
+          }
         }
-
-        candidateExactRays.push({ rayStart, type, side, rayPath });
       }
 
-      const selectedExactRays = selectCrossRaysForAxis(
-        candidateExactRays.map((entry) => ({
-          ...entry,
-          originalRay: {
+      const collectAxisCandidateExactRays = (candidateStarts: any[], candidateExpectedChiefOrigin: any) => {
+        const starts = Array.isArray(candidateStarts) ? candidateStarts : [];
+        if (starts.length === 0) return [] as Array<{ rayStart: any; type: string; side: string; rayPath: any[] }>;
+        const localExplicitCenterIndex = starts.findIndex((candidate: any) => {
+          const planeU = Number(candidate?.planeCoords?.u);
+          const planeV = Number(candidate?.planeCoords?.v);
+          return Math.abs(planeU) <= 1e-9 && Math.abs(planeV) <= 1e-9;
+        });
+        const localChiefIndex = localExplicitCenterIndex >= 0
+          ? localExplicitCenterIndex
+          : starts.reduce((bestIndex: number, candidate: any, candidateIndex: number) => {
+              const score = getCandidateScore(candidate, candidateExpectedChiefOrigin);
+              const bestScore = getCandidateScore(starts[bestIndex], candidateExpectedChiefOrigin);
+              return score < bestScore ? candidateIndex : bestIndex;
+            }, 0);
+        const additionalIndices = starts
+          .map((_: any, index: number) => index)
+          .filter((index: number) => index !== localChiefIndex)
+          .sort((indexA: number, indexB: number) => {
+            const scoreA = getCandidateScore(starts[indexA], candidateExpectedChiefOrigin);
+            const scoreB = getCandidateScore(starts[indexB], candidateExpectedChiefOrigin);
+            if (Math.abs(scoreA - scoreB) > 1e-9) return scoreA - scoreB;
+            return indexA - indexB;
+          });
+
+        const candidates: Array<{ rayStart: any; type: string; side: string; rayPath: any[] }> = [];
+        for (const rayIndex of additionalIndices) {
+          const rayStart = starts[rayIndex];
+          if (!rayStart?.startP || !rayStart?.dir) continue;
+          const rayPath = traceExactRayForRender(rayStart.startP, rayStart.dir, isImageHeight);
+          if (!rayPath) continue;
+
+          const planeU = Number(rayStart?.planeCoords?.u);
+          const planeV = Number(rayStart?.planeCoords?.v);
+          const deltaX = Number.isFinite(planeU)
+            ? planeU
+            : (Number(rayStart.startP.x) - Number(chiefStartP.x));
+          const deltaY = Number.isFinite(planeV)
+            ? planeV
+            : (Number(rayStart.startP.y) - Number(chiefStartP.y));
+
+          let type = 'marginal';
+          let side = 'center';
+          if (axis === 'XZ') {
+            const hasUV = Number.isFinite(planeU) && Number.isFinite(planeV);
+            if (hasUV && Math.abs(planeV) > Math.abs(planeU) + 1e-9) {
+              // Orthogonal cardinal rays should remain cross rays (not re-labeled as marginals).
+              type = 'horizontal_cross';
+              side = planeV >= 0 ? 'right' : 'left';
+            } else {
+              type = deltaX >= 0 ? 'right_marginal' : 'left_marginal';
+              side = deltaX >= 0 ? 'right' : 'left';
+            }
+          } else if (axis === 'YZ') {
+            const hasUV = Number.isFinite(planeU) && Number.isFinite(planeV);
+            if (hasUV && Math.abs(planeU) > Math.abs(planeV) + 1e-9) {
+              // Orthogonal cardinal rays should remain cross rays (not re-labeled as marginals).
+              type = 'vertical_cross';
+              side = planeU >= 0 ? 'upper' : 'lower';
+            } else {
+              type = deltaY >= 0 ? 'upper_marginal' : 'lower_marginal';
+              side = deltaY >= 0 ? 'upper' : 'lower';
+            }
+          } else if (Math.abs(deltaY) >= Math.abs(deltaX)) {
+            type = deltaY >= 0 ? 'upper_marginal' : 'lower_marginal';
+            side = deltaY >= 0 ? 'upper' : 'lower';
+          } else {
+            type = deltaX >= 0 ? 'right_marginal' : 'left_marginal';
+            side = deltaX >= 0 ? 'right' : 'left';
+          }
+
+          const stopPoint = stopSurfaceIndex >= 0
+            ? getRenderTargetPointFromRayPath(rayPath, opticalSystemRows, stopSurfaceIndex)
+            : null;
+          const stopXCoord = Number(stopPoint?.x);
+          const stopYCoord = Number(stopPoint?.y);
+          const stopAxisCoord = axis === 'XZ' ? stopXCoord : stopYCoord;
+          candidates.push({
+            rayStart,
+            type,
+            side,
+            rayPath,
+            ...(Number.isFinite(stopXCoord) ? { __cooptStopXCoord: stopXCoord } : {}),
+            ...(Number.isFinite(stopYCoord) ? { __cooptStopYCoord: stopYCoord } : {}),
+            ...(Number.isFinite(stopAxisCoord) ? { __cooptStopAxisCoord: stopAxisCoord } : {}),
+          });
+        }
+        return candidates;
+      };
+
+      const resampleInfiniteSectionCandidates = (candidates: any[]) => {
+        if (conjugateType !== 'infinite' || axis === 'BOTH' || desiredAdditionalRayCount < 2) return candidates;
+        const coordKey = axis === 'XZ' ? '__cooptStopXCoord' : '__cooptStopYCoord';
+        const sorted = candidates
+          .map((entry: any) => ({ ...entry, stopCoord: Number(entry?.[coordKey]) }))
+          .filter((entry: any) => Number.isFinite(entry.stopCoord))
+          .sort((a: any, b: any) => a.stopCoord - b.stopCoord);
+        if (sorted.length < 2 || stopSurfaceIndex < 0) return candidates;
+
+        const chiefStopPoint = getRenderTargetPointFromRayPath(chiefRayPath, opticalSystemRows, stopSurfaceIndex);
+        const chiefStopCoord = Number(axis === 'XZ' ? chiefStopPoint?.x : chiefStopPoint?.y);
+        if (!Number.isFinite(chiefStopCoord)) return candidates;
+
+        if (objectIndex === 0) {
+          onAxisSectionStopInterval = {
+            min: sorted[0].stopCoord,
+            max: sorted[sorted.length - 1].stopCoord,
+          };
+        }
+
+        const interpolateAtStopCoord = (targetCoord: number, type: string, side: string) => {
+          let lower = sorted[0];
+          let upper = sorted[sorted.length - 1];
+          for (let index = 0; index + 1 < sorted.length; index += 1) {
+            if (sorted[index].stopCoord <= targetCoord && sorted[index + 1].stopCoord >= targetCoord) {
+              lower = sorted[index];
+              upper = sorted[index + 1];
+              break;
+            }
+          }
+          let bestEntry: any = null;
+          for (let iteration = 0; iteration < 6; iteration += 1) {
+            const span = upper.stopCoord - lower.stopCoord;
+            const ratio = Math.abs(span) > 1e-12 ? (targetCoord - lower.stopCoord) / span : 0;
+            const lowerU = Number(lower?.rayStart?.planeCoords?.u) || 0;
+            const lowerV = Number(lower?.rayStart?.planeCoords?.v) || 0;
+            const upperU = Number(upper?.rayStart?.planeCoords?.u) || 0;
+            const upperV = Number(upper?.rayStart?.planeCoords?.v) || 0;
+            const rayStart = buildRenderRayStartOnChiefPlane(chiefStart, {
+              ...(lower?.rayStart || {}),
+              planeCoords: {
+                u: lowerU + (upperU - lowerU) * ratio,
+                v: lowerV + (upperV - lowerV) * ratio,
+              },
+            });
+            if (!rayStart?.startP || !rayStart?.dir) break;
+            const rayPath = traceExactRayForRender(rayStart.startP, rayStart.dir, isImageHeight);
+            if (!rayPath) break;
+            const stopPoint = getRenderTargetPointFromRayPath(rayPath, opticalSystemRows, stopSurfaceIndex);
+            const stopXCoord = Number(stopPoint?.x);
+            const stopYCoord = Number(stopPoint?.y);
+            const actualCoord = axis === 'XZ' ? stopXCoord : stopYCoord;
+            if (!Number.isFinite(actualCoord)) break;
+            bestEntry = {
+              rayStart,
+              type,
+              side,
+              rayPath,
+              ...(Number.isFinite(stopXCoord) ? { __cooptStopXCoord: stopXCoord } : {}),
+              ...(Number.isFinite(stopYCoord) ? { __cooptStopYCoord: stopYCoord } : {}),
+              __cooptStopAxisCoord: actualCoord,
+            };
+            if (Math.abs(actualCoord - targetCoord) <= 1e-9) break;
+            const bracketEntry = { rayStart, stopCoord: actualCoord };
+            if (actualCoord < targetCoord) lower = bracketEntry;
+            else upper = bracketEntry;
+          }
+          return bestEntry;
+        };
+
+        const negativeCount = Math.floor(desiredAdditionalRayCount / 2);
+        const positiveCount = desiredAdditionalRayCount - negativeCount;
+        const resampled: any[] = [];
+        const buildBlendedSectionEntry = (boundaryEntry: any, fraction: number, type: string, side: string) => {
+          const boundaryPath = Array.isArray(boundaryEntry?.rayPath) ? boundaryEntry.rayPath : [];
+          const pointCount = Math.min(chiefRayPath.length, boundaryPath.length);
+          if (pointCount < 2) return null;
+          const rayPath = Array.from({ length: pointCount }, (_, pointIndex) => {
+            const chiefPoint = chiefRayPath[pointIndex];
+            const boundaryPoint = boundaryPath[pointIndex];
+            return {
+              ...chiefPoint,
+              ...boundaryPoint,
+              x: Number(chiefPoint.x) + (Number(boundaryPoint.x) - Number(chiefPoint.x)) * fraction,
+              y: Number(chiefPoint.y) + (Number(boundaryPoint.y) - Number(chiefPoint.y)) * fraction,
+              z: Number(chiefPoint.z) + (Number(boundaryPoint.z) - Number(chiefPoint.z)) * fraction,
+            };
+          });
+          const boundaryStart = boundaryEntry?.rayStart || {};
+          const startP = rayPath[0];
+          const planeU = (Number(boundaryStart?.planeCoords?.u) || 0) * fraction;
+          const planeV = (Number(boundaryStart?.planeCoords?.v) || 0) * fraction;
+          const stopPoint = getRenderTargetPointFromRayPath(rayPath, opticalSystemRows, stopSurfaceIndex);
+          const stopXCoord = Number(stopPoint?.x);
+          const stopYCoord = Number(stopPoint?.y);
+          return {
+            rayStart: {
+              ...boundaryStart,
+              startP,
+              dir: boundaryStart?.dir || chiefStart.dir,
+              planeCoords: { u: planeU, v: planeV },
+            },
+            type,
+            side,
+            rayPath,
+            ...(Number.isFinite(stopXCoord) ? { __cooptStopXCoord: stopXCoord } : {}),
+            ...(Number.isFinite(stopYCoord) ? { __cooptStopYCoord: stopYCoord } : {}),
+            __cooptStopAxisCoord: axis === 'XZ' ? stopXCoord : stopYCoord,
+            __cooptUniformSectionBlend: true,
+          };
+        };
+        const resolveLimitedBoundaryEntry = (candidate: any, limit: number, type: string, side: string) => {
+          if (Math.abs(candidate.stopCoord - limit) <= 1e-9) return candidate;
+          const limited = interpolateAtStopCoord(limit, type, side);
+          const limitedCoord = Number(limited?.__cooptStopAxisCoord);
+          if (limited && Number.isFinite(limitedCoord) && Math.abs(limitedCoord - limit) <= 1e-7) {
+            return { ...limited, stopCoord: limitedCoord };
+          }
+          const span = candidate.stopCoord - chiefStopCoord;
+          const fraction = Math.abs(span) > 1e-12
+            ? Math.max(0, Math.min(1, (limit - chiefStopCoord) / span))
+            : 1;
+          const blended = buildBlendedSectionEntry(candidate, fraction, type, side);
+          const blendedCoord = Number(blended?.__cooptStopAxisCoord);
+          return blended && Number.isFinite(blendedCoord)
+            ? { ...blended, stopCoord: blendedCoord }
+            : candidate;
+        };
+        const appendSide = (boundaryEntry: any, count: number, side: string, marginalType: string, crossType: string) => {
+          const boundary = boundaryEntry.stopCoord;
+          for (let index = 1; index <= count; index += 1) {
+            const fraction = index / count;
+            const target = chiefStopCoord + (boundary - chiefStopCoord) * fraction;
+            const type = index === count ? marginalType : crossType;
+            let entry = interpolateAtStopCoord(target, type, side);
+            const actualCoord = Number(entry?.__cooptStopAxisCoord);
+            if (!Number.isFinite(actualCoord) || Math.abs(actualCoord - target) > 1e-7) {
+              entry = buildBlendedSectionEntry(boundaryEntry, fraction, type, side);
+            }
+            if (entry) resampled.push(entry);
+          }
+        };
+        const negativeLimit = onAxisSectionStopInterval
+          ? Math.max(sorted[0].stopCoord, onAxisSectionStopInterval.min)
+          : sorted[0].stopCoord;
+        const positiveLimit = onAxisSectionStopInterval
+          ? Math.min(sorted[sorted.length - 1].stopCoord, onAxisSectionStopInterval.max)
+          : sorted[sorted.length - 1].stopCoord;
+        const negativeSide = axis === 'XZ' ? 'left' : 'lower';
+        const positiveSide = axis === 'XZ' ? 'right' : 'upper';
+        const negativeMarginal = axis === 'XZ' ? 'left_marginal' : 'lower_marginal';
+        const positiveMarginal = axis === 'XZ' ? 'right_marginal' : 'upper_marginal';
+        const sectionCrossType = axis === 'XZ' ? 'horizontal_cross' : 'vertical_cross';
+        const negativeBoundaryEntry = resolveLimitedBoundaryEntry(sorted[0], negativeLimit, negativeMarginal, negativeSide);
+        const positiveBoundaryEntry = resolveLimitedBoundaryEntry(sorted[sorted.length - 1], positiveLimit, positiveMarginal, positiveSide);
+        appendSide(
+          negativeBoundaryEntry,
+          negativeCount,
+          negativeSide,
+          negativeMarginal,
+          sectionCrossType,
+        );
+        appendSide(
+          positiveBoundaryEntry,
+          positiveCount,
+          positiveSide,
+          positiveMarginal,
+          sectionCrossType,
+        );
+        return resampled.length === desiredAdditionalRayCount ? resampled : candidates;
+      };
+
+      const selectExactCandidates = (candidates: Array<{ rayStart: any; type: string; side: string; rayPath: any[] }>) => {
+        const normalized = normalizeExactSectionCandidates(candidates, axis);
+        const selected = selectCrossRaysForAxis(
+          normalized.map((entry) => ({
+            ...entry,
+            originalRay: {
+              type: entry.type,
+              side: entry.side,
+              __cooptStopXCoord: entry.__cooptStopXCoord,
+              __cooptStopYCoord: entry.__cooptStopYCoord,
+              __cooptStopAxisCoord: entry.__cooptStopAxisCoord,
+            },
+          })),
+          desiredAdditionalRayCount,
+          axis,
+        );
+        return { normalized, selected };
+      };
+
+      const crossCandidateType = axis === 'XZ'
+        ? 'horizontal_cross'
+        : (axis === 'YZ' ? 'vertical_cross' : '');
+      const negativeMarginalType = axis === 'XZ' ? 'left_marginal' : 'lower_marginal';
+      const positiveMarginalType = axis === 'XZ' ? 'right_marginal' : 'upper_marginal';
+      const requiredAdditionalCount = desiredAdditionalRayCount;
+
+      let candidateExactRays = collectAxisCandidateExactRays(tracedRayStarts, expectedChiefOrigin);
+      candidateExactRays = resampleInfiniteSectionCandidates(candidateExactRays);
+      let { normalized: normalizedExactCandidates, selected: selectedExactRays } = selectExactCandidates(candidateExactRays);
+      let selectedHasCrossCandidate = crossCandidateType
+        ? selectedExactRays.some((entry: any) => String(entry?.type ?? '').trim().toLowerCase() === crossCandidateType)
+        : false;
+
+      if (axis !== 'BOTH' && desiredRayCount >= 4 && !selectedHasCrossCandidate) {
+        const oddFallbackGenerationRayCount = candidateGenerationRayCount % 2 === 0
+          ? Math.max(5, candidateGenerationRayCount - 1)
+          : candidateGenerationRayCount;
+        if (oddFallbackGenerationRayCount !== candidateGenerationRayCount) {
+          const fallbackRayStarts = generateRayStartPointsForObject(
+            separatedResolvedRow,
+            opticalSystemRows,
+            oddFallbackGenerationRayCount,
+            null,
+            {
+              pattern: exactPattern,
+              wavelengthUm,
+              conjugateType,
+              pupilScale: 1,
+              aimThroughStop: true,
+              useChiefRayAnalysis: true,
+              allowStopBasedOriginSolve: true,
+              originSolveTraceBackend: preferredTraceBackend,
+              imageHeightValidationTraceBackend: preferredTraceBackend,
+              targetSurfaceIndex,
+              disableCrossExtent: true,
+              crossType,
+              exactCrossBeamSampling: true,
+              displayAxisAlignedSampling: axis !== 'BOTH',
+              preserveChiefNormalEmissionPlane: true,
+            }
+          );
+          const fallbackStarts = Array.isArray(fallbackRayStarts) ? fallbackRayStarts : [];
+          if (fallbackStarts.length > 0) {
+            const fallbackExpectedChiefOrigin = (fallbackRayStarts as any)?.expectedChiefOrigin;
+            const fallbackCandidateExactRays = collectAxisCandidateExactRays(fallbackStarts, fallbackExpectedChiefOrigin);
+            const fallbackSelection = selectExactCandidates(fallbackCandidateExactRays);
+            const fallbackHasCrossCandidate = crossCandidateType
+              ? fallbackSelection.selected.some((entry: any) => String(entry?.type ?? '').trim().toLowerCase() === crossCandidateType)
+              : false;
+            if (fallbackHasCrossCandidate || fallbackSelection.selected.length > selectedExactRays.length) {
+              candidateExactRays = fallbackCandidateExactRays;
+              normalizedExactCandidates = fallbackSelection.normalized;
+              selectedExactRays = fallbackSelection.selected;
+            }
+          }
+        }
+      }
+
+      let syntheticCrossAdded = false;
+      const requiredCrossCount = desiredRayCount === 5 ? 2 : 1;
+      const countCrossInSelected = (items: any[]) => {
+        if (!crossCandidateType) return 0;
+        return (Array.isArray(items) ? items : []).filter((entry: any) => String(entry?.type ?? '').trim().toLowerCase() === crossCandidateType).length;
+      };
+      if (conjugateType !== 'infinite' && axis !== 'BOTH' && desiredRayCount >= 4 && (
+        countCrossInSelected(selectedExactRays) < requiredCrossCount || selectedExactRays.length < requiredAdditionalCount
+      )) {
+        const pickByType = (items: any[], typeName: string) => {
+          return items.find((entry: any) => String(entry?.type ?? '').trim().toLowerCase() === typeName) || null;
+        };
+        const negativeEntry = pickByType(selectedExactRays, negativeMarginalType)
+          || pickByType(normalizedExactCandidates, negativeMarginalType);
+        const positiveEntry = pickByType(selectedExactRays, positiveMarginalType)
+          || pickByType(normalizedExactCandidates, positiveMarginalType);
+
+        if (negativeEntry?.rayStart?.startP && negativeEntry?.rayStart?.dir && positiveEntry?.rayStart?.startP && positiveEntry?.rayStart?.dir) {
+          const nStart = negativeEntry.rayStart.startP;
+          const pStart = positiveEntry.rayStart.startP;
+          const nDir = negativeEntry.rayStart.dir;
+          const pDir = positiveEntry.rayStart.dir;
+          const synthStart = {
+            x: (Number(nStart.x) + Number(pStart.x)) / 2,
+            y: (Number(nStart.y) + Number(pStart.y)) / 2,
+            z: (Number(nStart.z) + Number(pStart.z)) / 2,
+          };
+          const synthDirRaw = {
+            x: (Number(nDir.x) + Number(pDir.x)) / 2,
+            y: (Number(nDir.y) + Number(pDir.y)) / 2,
+            z: (Number(nDir.z) + Number(pDir.z)) / 2,
+          };
+          const synthDirNorm = Math.hypot(synthDirRaw.x, synthDirRaw.y, synthDirRaw.z);
+          const synthDir = synthDirNorm > 1e-9
+            ? {
+                x: synthDirRaw.x / synthDirNorm,
+                y: synthDirRaw.y / synthDirNorm,
+                z: synthDirRaw.z / synthDirNorm,
+              }
+            : { x: 0, y: 0, z: 1 };
+          const synthPathFromPair = (negativeRayPath: any[], positiveRayPath: any[], t = 0.5) => {
+            const leftPath = Array.isArray(negativeRayPath) ? negativeRayPath : [];
+            const rightPath = Array.isArray(positiveRayPath) ? positiveRayPath : [];
+            const pointCount = Math.min(leftPath.length, rightPath.length);
+            if (pointCount < 2) return null;
+            const blended = [] as any[];
+            const alpha = Math.max(0, Math.min(1, Number(t)));
+            for (let i = 0; i < pointCount; i += 1) {
+              const lp = leftPath[i] || {};
+              const rp = rightPath[i] || {};
+              const lx = Number(lp?.x);
+              const ly = Number(lp?.y);
+              const lz = Number(lp?.z);
+              const rx = Number(rp?.x);
+              const ry = Number(rp?.y);
+              const rz = Number(rp?.z);
+              blended.push({
+                ...lp,
+                ...rp,
+                x: Number.isFinite(lx) && Number.isFinite(rx) ? (1 - alpha) * lx + alpha * rx : (Number.isFinite(lx) ? lx : rx),
+                y: Number.isFinite(ly) && Number.isFinite(ry) ? (1 - alpha) * ly + alpha * ry : (Number.isFinite(ly) ? ly : ry),
+                z: Number.isFinite(lz) && Number.isFinite(rz) ? (1 - alpha) * lz + alpha * rz : (Number.isFinite(lz) ? lz : rz),
+                surfaceIndex: Number.isFinite(Number(lp?.surfaceIndex)) ? Number(lp.surfaceIndex) : Number(rp?.surfaceIndex),
+              });
+            }
+            return blended.length >= 2 ? blended : null;
+          };
+          const nU = Number(negativeEntry?.rayStart?.planeCoords?.u);
+          const pU = Number(positiveEntry?.rayStart?.planeCoords?.u);
+          const nV = Number(negativeEntry?.rayStart?.planeCoords?.v);
+          const pV = Number(positiveEntry?.rayStart?.planeCoords?.v);
+          const edgeBiasedPair = axis === 'YZ' ? [0.05, 0.95] : [0.35, 0.65];
+          const tCandidates = requiredCrossCount >= 2 ? [...edgeBiasedPair, 0.5] : [0.5, ...edgeBiasedPair];
+          let synthIndex = 0;
+          for (const t of tCandidates) {
+            const currentCrossCount = countCrossInSelected(selectedExactRays);
+            if (currentCrossCount >= requiredCrossCount && selectedExactRays.length >= requiredAdditionalCount) break;
+
+            const localStart = {
+              x: (1 - t) * Number(nStart.x) + t * Number(pStart.x),
+              y: (1 - t) * Number(nStart.y) + t * Number(pStart.y),
+              z: (1 - t) * Number(nStart.z) + t * Number(pStart.z),
+            };
+            const projectedLocalStart = projectPointToChiefNormalPlane(chiefStart.startP, chiefStart.dir, localStart);
+            const localDirRaw = {
+              x: (1 - t) * Number(nDir.x) + t * Number(pDir.x),
+              y: (1 - t) * Number(nDir.y) + t * Number(pDir.y),
+              z: (1 - t) * Number(nDir.z) + t * Number(pDir.z),
+            };
+            const localDirNorm = Math.hypot(localDirRaw.x, localDirRaw.y, localDirRaw.z);
+            const localDir = localDirNorm > 1e-9
+              ? { x: localDirRaw.x / localDirNorm, y: localDirRaw.y / localDirNorm, z: localDirRaw.z / localDirNorm }
+              : synthDir;
+
+            const tracedSyntheticPath = traceExactRayForRender(projectedLocalStart, localDir, isImageHeight);
+            const fallbackBlendedPath = synthPathFromPair(negativeEntry?.rayPath, positiveEntry?.rayPath, t);
+            const synthPathRaw = Array.isArray(tracedSyntheticPath) && tracedSyntheticPath.length > 1
+              ? tracedSyntheticPath
+              : fallbackBlendedPath;
+            const synthPath = Array.isArray(synthPathRaw)
+              ? translateRenderRayPathAlongChiefNormal(synthPathRaw, projectedLocalStart, chiefStart.startP, chiefStart.dir)
+              : synthPathRaw;
+            if (!synthPath) continue;
+
+            const synthAxisCoord = axis === 'XZ'
+              ? (Number.isFinite(Number(localStart.x)) ? Number(localStart.x) : (Number.isFinite(nU) && Number.isFinite(pU) ? (1 - t) * nU + t * pU : Number.NaN))
+              : (Number.isFinite(Number(localStart.y)) ? Number(localStart.y) : (Number.isFinite(nV) && Number.isFinite(pV) ? (1 - t) * nV + t * pV : Number.NaN));
+            const synthSide = axis === 'XZ'
+              ? (synthAxisCoord < -1e-9 ? 'left' : (synthAxisCoord > 1e-9 ? 'right' : (t < 0.5 ? 'left' : (t > 0.5 ? 'right' : 'center'))))
+              : (synthAxisCoord < -1e-9 ? 'lower' : (synthAxisCoord > 1e-9 ? 'upper' : (t < 0.5 ? 'lower' : (t > 0.5 ? 'upper' : 'center'))));
+            const synthEntry = {
+              rayStart: {
+                startP: projectedLocalStart,
+                dir: localDir,
+                planeCoords: {
+                  u: Number.isFinite(nU) && Number.isFinite(pU) ? (1 - t) * nU + t * pU : 0,
+                  v: Number.isFinite(nV) && Number.isFinite(pV) ? (1 - t) * nV + t * pV : 0,
+                },
+              },
+              type: crossCandidateType,
+              side: synthSide,
+              interpolationRatio: t,
+              rayPath: synthPath,
+              __cooptSyntheticCross: true,
+              __cooptSyntheticCrossIndex: synthIndex++,
+            };
+
+            if (selectedExactRays.length < requiredAdditionalCount) {
+              selectedExactRays = [...selectedExactRays, synthEntry];
+              syntheticCrossAdded = true;
+              continue;
+            }
+
+            if (countCrossInSelected(selectedExactRays) < requiredCrossCount) {
+              const replaceIndex = selectedExactRays.findIndex((entry: any) => {
+                const type = String(entry?.type ?? '').trim().toLowerCase();
+                return type !== negativeMarginalType && type !== positiveMarginalType && type !== crossCandidateType;
+              });
+              if (replaceIndex >= 0) {
+                selectedExactRays = selectedExactRays.map((entry: any, index: number) => index === replaceIndex ? synthEntry : entry);
+                syntheticCrossAdded = true;
+              }
+            }
+          }
+
+          selectedHasCrossCandidate = countCrossInSelected(selectedExactRays) > 0;
+        }
+      }
+
+      try {
+        (window as any).__cooptLastExactLowCountDebug = {
+          axis,
+          desiredRayCount,
+          generationRayCount,
+          objectIndex,
+          totalStartCount: tracedRayStarts.length,
+          tracedCandidateCount: candidateExactRays.length,
+          normalizedCandidateCount: normalizedExactCandidates.length,
+          selectedCandidateCount: selectedExactRays.length,
+          selectedHasCrossCandidate,
+          syntheticCrossAdded,
+          tracedSides: candidateExactRays.map((entry) => ({
             type: entry.type,
             side: entry.side,
-          },
-        })),
-        Math.max(0, desiredRayCount - 1),
-        axis,
-      );
+            u: Number(entry?.rayStart?.planeCoords?.u ?? NaN),
+            v: Number(entry?.rayStart?.planeCoords?.v ?? NaN),
+          })),
+          normalizedSides: normalizedExactCandidates.map((entry) => ({
+            type: entry.type,
+            side: entry.side,
+            u: Number(entry?.rayStart?.planeCoords?.u ?? NaN),
+            v: Number(entry?.rayStart?.planeCoords?.v ?? NaN),
+          })),
+          selectedSides: selectedExactRays.map((entry: any) => ({
+            type: entry.type,
+            side: entry.side,
+            u: Number(entry?.rayStart?.planeCoords?.u ?? NaN),
+            v: Number(entry?.rayStart?.planeCoords?.v ?? NaN),
+          })),
+        };
+      } catch (_) {}
 
       selectedExactRays.forEach((entry: any) => {
         pushExactRay(entry.rayStart, entry.type, entry.side, entry.rayPath);
@@ -1240,6 +2556,7 @@ function buildExactLowCountRenderRaysForObjects(
     }
   });
 
+  logQconTraceSummaryForRender('buildExactLowCountRenderRaysForObjects');
   return rays;
 }
 
@@ -1254,6 +2571,9 @@ function replaceImageHeightChiefRaysWithExactRenderTrace(
   if (!Array.isArray(normalizedObjectRows) || normalizedObjectRows.length === 0) return rays;
   if (!Array.isArray(opticalSystemRows) || opticalSystemRows.length === 0) return rays;
 
+  const rustReady = !!getRustRayTracingWasmSync();
+  const preferredTraceBackend = rustReady ? 'rust' : 'ts';
+
   const imageSurfaceIndex = opticalSystemRows.findIndex((row: any) => {
     const raw = row?.['object type'] ?? row?.object ?? row?.Object ?? row?.type ?? '';
     const normalized = String(raw).trim().toLowerCase().replace(/[\s_-]+/g, '');
@@ -1262,8 +2582,8 @@ function replaceImageHeightChiefRaysWithExactRenderTrace(
   const targetSurfaceIndex = imageSurfaceIndex >= 0 ? imageSurfaceIndex : Math.max(0, opticalSystemRows.length - 1);
   const traceOptions = {
     allowNonStrict: true,
-    useRustWasm: true,
-    requireRustWasm: true,
+    useRustWasm: rustReady,
+    requireRustWasm: false,
     disableWasmRayTracing: false,
   };
   const overlappingImageHeightSolveEntries: Array<{ objectIndex: number; targetX: number; targetY: number; solvedX: number; solvedY: number }> = [];
@@ -1277,14 +2597,10 @@ function replaceImageHeightChiefRaysWithExactRenderTrace(
       ? Number(ray.objectIndex)
       : (Number.isFinite(Number(ray?.originalRay?.objectIndex)) ? Number(ray.originalRay.objectIndex) : 0);
     const objectRow = normalizedObjectRows[objectIndex];
-    const posNorm = String(objectRow?.__cooptOriginalPosition ?? objectRow?.position ?? '')
-      .trim()
-      .toLowerCase()
-      .replace(/[\s_-]+/g, '');
     const hasImageHeightTarget = objectRow?.__cooptImageHeightTarget
       && Number.isFinite(Number(objectRow.__cooptImageHeightTarget.x))
       && Number.isFinite(Number(objectRow.__cooptImageHeightTarget.y));
-    if (posNorm !== 'imageheight' && !hasImageHeightTarget) return ray;
+    if (!isRenderImageHeightObjectRow(objectRow)) return ray;
 
     const dropFallbackChiefRay = (reason: string) => {
       try {
@@ -1299,7 +2615,7 @@ function replaceImageHeightChiefRaysWithExactRenderTrace(
     };
 
     try {
-      const resolvedObjectRow = hasImageHeightTarget || posNorm === 'imageheight'
+      const resolvedObjectRow = hasImageHeightTarget || isRenderImageHeightObjectRow(objectRow)
         ? convertImageHeightToEffectiveObject(
             objectRow,
             opticalSystemRows,
@@ -1307,7 +2623,7 @@ function replaceImageHeightChiefRaysWithExactRenderTrace(
             isInfiniteSystem ? 'infinite' : 'finite',
             {
               skipTsValidation: true,
-              validationTraceBackend: 'rust',
+              validationTraceBackend: preferredTraceBackend,
               disableSolveCache: true,
               disableWarmStartCache: true,
             }
@@ -1332,7 +2648,7 @@ function replaceImageHeightChiefRaysWithExactRenderTrace(
           aimThroughStop: true,
           useChiefRayAnalysis: true,
           allowStopBasedOriginSolve: true,
-          imageHeightValidationTraceBackend: 'rust',
+          imageHeightValidationTraceBackend: preferredTraceBackend,
           preserveChiefNormalEmissionPlane: true,
           targetSurfaceIndex,
           disableCrossExtent: true,
@@ -1392,20 +2708,16 @@ function replaceImageHeightChiefRaysWithExactRenderTrace(
 }
 
 function getRenderImageHeightTarget(row: any): { x: number; y: number } | null {
-  const positionNorm = String(row?.position ?? '')
-    .trim()
-    .toLowerCase()
-    .replace(/[\s_-]+/g, '');
-  const effectivePositionNorm = String(row?.__cooptEffectivePosition ?? '')
-    .trim()
-    .toLowerCase()
-    .replace(/[\s_-]+/g, '');
+  const positionNorm = normalizeRenderObjectPositionTag(row?.position);
+  const effectivePositionNorm = normalizeRenderObjectPositionTag(row?.__cooptEffectivePosition);
   const isRawImageHeightRow = positionNorm === 'imageheight' && !effectivePositionNorm;
   const tableX = Number(row?.xHeightAngle);
   const tableY = Number(row?.yHeightAngle);
   if (isRawImageHeightRow && Number.isFinite(tableX) && Number.isFinite(tableY)) {
     return { x: tableX, y: tableY };
   }
+
+  if (positionNorm && positionNorm !== 'imageheight') return null;
 
   const storedTarget = row?.__cooptImageHeightTarget;
   if (storedTarget && Number.isFinite(Number(storedTarget.x)) && Number.isFinite(Number(storedTarget.y))) {
@@ -1444,12 +2756,21 @@ function getExactImageHeightChiefStart(resolvedRow: any, fallbackRayStart: any, 
   const dx = Number(chiefDir?.x);
   const dy = Number(chiefDir?.y);
   const dz = Number(chiefDir?.z);
-  if (![ox, oy, oz, dx, dy, dz].every(Number.isFinite)) return fallbackRayStart;
+  if (![ox, oy, oz, dx, dy, dz].every(Number.isFinite)) {
+    return fallbackRayStart?.startP && fallbackRayStart?.dir
+      ? {
+        ...fallbackRayStart,
+        isChief: true,
+        description: fallbackRayStart?.description || label,
+      }
+      : fallbackRayStart;
+  }
 
   return {
     ...(fallbackRayStart && typeof fallbackRayStart === 'object' ? fallbackRayStart : {}),
     startP: { x: ox, y: oy, z: oz },
     dir: { x: dx, y: dy, z: dz },
+    isChief: true,
     planeCoords: fallbackRayStart?.planeCoords ?? { u: 0, v: 0 },
     description: fallbackRayStart?.description || label,
   };
@@ -1539,6 +2860,21 @@ function buildAxisScopedRenderImageHeightRow(
     ...row,
     __cooptCrossSectionAxis: axis,
     __cooptOriginalImageHeightTarget: row?.__cooptOriginalImageHeightTarget ?? fullTarget,
+  };
+}
+
+function buildAxisScopedRenderObjectRow(
+  row: any,
+  axis: 'YZ' | 'XZ' | 'BOTH',
+): any {
+  const scopedRow = buildAxisScopedRenderImageHeightRow(row, axis);
+  if (axis === 'BOTH') return scopedRow;
+  return {
+    ...scopedRow,
+    __cooptCrossSectionAxis: axis,
+    ...(axis === 'XZ'
+      ? { yHeightAngle: 0, yAngle: 0, objectAngleY: 0, y: 0, angle: 0, angleY: 0 }
+      : { xHeightAngle: 0, xAngle: 0, objectAngleX: 0, x: 0, angleX: 0 }),
   };
 }
 
@@ -2006,7 +3342,7 @@ function toReqFieldSettingFromRenderObjectRow(
         normalizedRow = {
           ...objRow,
           ...effectiveRow,
-          position: effectiveRow.__cooptEffectivePosition ?? effectiveRow.position ?? objRow.position,
+          position: objRow.position,
           __cooptOriginalPosition: objRow.position,
         };
       }
@@ -2499,8 +3835,6 @@ function applyRenderImageHeightDisplaySpacing(
     }
   } catch (_) {}
 
-  displayDistance = Math.max(displayDistance, 100);
-
   displayDistance = Math.max(displayDistance, Number(maxTargetHeight));
   if (!(Number.isFinite(displayDistance) && displayDistance > 0)) return opticalSystemRows;
   if (Number.isFinite(currentRenderDistance) && Math.abs(currentRenderDistance - displayDistance) < 1e-6) {
@@ -2512,6 +3846,65 @@ function applyRenderImageHeightDisplaySpacing(
     ...objectSurface,
     objectRenderDistance: displayDistance,
     __cooptRenderImageHeightDisplayDistance: displayDistance,
+  };
+  return nextRows;
+}
+
+function getObjectSurfaceRenderDistanceFromConfig(targetWindow: any): number | null {
+  try {
+    const cfgRoot = getSystemConfigFromWindow(targetWindow);
+    const configs = Array.isArray(cfgRoot?.configurations) ? cfgRoot.configurations : [];
+    const activeId = cfgRoot?.activeConfigId;
+    const activeConfig = configs.find((cfg: any) => String(cfg?.id) === String(activeId)) || configs[0] || null;
+    const blocks = Array.isArray(activeConfig?.blocks) ? activeConfig.blocks : [];
+    const objectBlock = blocks.find((block: any) => {
+      const type = String(block?.blockType ?? '').trim();
+      return type === 'ObjectSurface' || type === 'ObjectPlane';
+    });
+    if (!objectBlock) return null;
+    const params = objectBlock.parameters && typeof objectBlock.parameters === 'object' ? objectBlock.parameters : {};
+    const vars = objectBlock.variables && typeof objectBlock.variables === 'object' ? objectBlock.variables : {};
+    const readValue = (key: string) => {
+      if (Object.prototype.hasOwnProperty.call(params, key)) return params[key];
+      const variableValue = vars[key];
+      if (variableValue && typeof variableValue === 'object' && Object.prototype.hasOwnProperty.call(variableValue, 'value')) {
+        return variableValue.value;
+      }
+      return undefined;
+    };
+    const mode = String(readValue('objectDistanceMode') ?? '').trim().replace(/\s+/g, '').toUpperCase();
+    if (mode !== 'INF' && mode !== 'INFINITY') return null;
+    const distance = Number(readValue('objectDistance'));
+    return Number.isFinite(distance) && distance > 0 ? distance : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function syncRenderObjectDistanceFromConfig(opticalSystemRows: any[], targetWindow: any): any[] {
+  if (!Array.isArray(opticalSystemRows) || opticalSystemRows.length === 0) return opticalSystemRows;
+  const objectSurface = opticalSystemRows[0] || {};
+  const thicknessRaw = objectSurface?.thickness;
+  const thicknessStr = String(thicknessRaw ?? '').trim().toUpperCase();
+  const thicknessVal = Number(thicknessRaw);
+  const isInfiniteSystem = (
+    thicknessRaw === Infinity ||
+    thicknessStr === 'INF' ||
+    thicknessStr === 'INFINITY' ||
+    thicknessStr === '∞' ||
+    (Number.isFinite(thicknessVal) && Math.abs(thicknessVal) > 1e6)
+  );
+  if (!isInfiniteSystem) return opticalSystemRows;
+  const configuredDistance = getObjectSurfaceRenderDistanceFromConfig(targetWindow);
+  if (!(Number.isFinite(configuredDistance) && configuredDistance > 0)) return opticalSystemRows;
+  const currentDistance = Number(objectSurface?.objectRenderDistance);
+  if (Number.isFinite(currentDistance) && Math.abs(currentDistance - configuredDistance) <= 1e-9) return opticalSystemRows;
+  const nextRows = opticalSystemRows.slice();
+  nextRows[0] = {
+    ...objectSurface,
+    objectRenderDistance: configuredDistance,
+    __cooptRenderImageHeightDisplayDistance: configuredDistance,
+    __cooptRenderObjectDistanceFromBlocks: configuredDistance,
   };
   return nextRows;
 }
@@ -2582,13 +3975,21 @@ function isGlassMaterial(materialValue: any): boolean {
   return !(material === 'AIR' || material === '0' || material === 'MIRROR');
 }
 
+function isLensFrontSurface(front: any): boolean {
+  return isGlassMaterial(front?.material) || hasLensTag(front);
+}
+
 function isLensInterval(front: any, back: any): boolean {
   if (!front || !back) return false;
   if (!isRenderableLensCandidateSurface(front) || !isRenderableLensCandidateSurface(back)) return false;
   const frontBlockId = String(front?._blockId ?? front?.blockId ?? '').trim();
   const backBlockId = String(back?._blockId ?? back?.blockId ?? '').trim();
-  if (!frontBlockId || !backBlockId || frontBlockId !== backBlockId) return false;
-  return (isGlassMaterial(front?.material) || hasLensTag(front)) && (isGlassMaterial(back?.material) || hasLensTag(back));
+  const frontIsLens = isLensFrontSurface(front);
+  const backIsLens = isGlassMaterial(back?.material) || hasLensTag(back);
+  if (frontBlockId || backBlockId) {
+    return !!(frontBlockId && backBlockId && frontBlockId === backBlockId && frontIsLens && backIsLens);
+  }
+  return frontIsLens;
 }
 
 function buildRenderableSurfaceNumberMap(opticalSystemRows: any[]): Map<number, number> {
@@ -2627,6 +4028,7 @@ function buildRenderLensColorTargets(opticalSystemRows: any[]): RenderLensColorT
 }
 
 function RenderUcsIcon() {
+  const dark = useSyncExternalStore(subscribeAppearance, readDarkMode);
   const hostRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -2706,7 +4108,7 @@ function RenderUcsIcon() {
 
     group.add(
       makeAxis(new THREE.Vector3(1, 0, 0), 0xD32F2F, 'X', '#D32F2F'),
-      makeAxis(new THREE.Vector3(0, 1, 0), 0x111111, 'Y', '#111111'),
+      makeAxis(new THREE.Vector3(0, 1, 0), dark ? 0xe0e8f2 : 0x111111, 'Y', dark ? '#e0e8f2' : '#111111'),
       makeAxis(new THREE.Vector3(0, 0, 1), 0x16A34A, 'Z', '#16A34A'),
       new THREE.Mesh(new THREE.SphereGeometry(0.05, 16, 16), new THREE.MeshBasicMaterial({ color: 0x4B5563 })),
     );
@@ -2738,7 +4140,7 @@ function RenderUcsIcon() {
       try { renderer.dispose(); } catch (_) {}
       try { host.replaceChildren(); } catch (_) {}
     };
-  }, []);
+  }, [dark]);
 
   return (
     <div
@@ -2761,13 +4163,91 @@ function RenderUcsIcon() {
 
 // ---- Settings window page component ----
 const FORCE_MODE_KEY = 'coopt.forceInfinitePupilMode';
+const OPD_REFERENCE_MODE_KEY = 'coopt.opd.referenceMode';
+const OPD_CHIEF_RAY_MODE_KEY = 'coopt.opd.chiefRayMode';
+const OPD_PUPIL_NORMALIZATION_MODE_KEY = 'coopt.opd.pupilNormalizationMode';
+const OPD_EXIT_PUPIL_REFERENCE_POINT_MODE_KEY = 'coopt.opd.exitPupilReferencePointMode';
+const OPD_REFERENCE_SPHERE_OPTIONS_KEY = 'coopt.opd.referenceSphereOptions';
 const GLASS_MAP_MFR_KEY = 'coopt.glassMap.defaultManufacturers';
-const DARK_MODE_KEY = 'coopt.darkMode';
 const ALLOWED_MFR = ['SCHOTT', 'HOYA', 'HIKARI', 'OHARA', 'Sumita', 'CDGM', 'Special'] as const;
 
 function sanitizeForceModeValue(v: any): 'stop' | 'entrance' | '' {
   const s = (typeof v === 'string') ? v.trim().toLowerCase() : '';
   return (s === 'stop' || s === 'entrance') ? s : '';
+}
+
+type OpdReferenceModeSetting = 'exit-pupil' | 'image-plane';
+type OpdChiefRayModeSetting = 'stop-center' | 'entrance-pupil-center' | 'transmitted-pupil-center';
+type OpdPupilNormalizationModeSetting = 'fixed-entrance-pupil' | 'effective-transmitted-pupil';
+type OpdExitPupilReferencePointModeSetting = 'chief-ray-intersection' | 'exit-pupil-center';
+type OpdReferenceSphereOptionsSetting = {
+  referenceSphereWavelengthMode: 'primary-wavelength' | 'per-wavelength';
+  opdDisplayMode: 'raw' | 'pistonRemoved' | 'pistonTiltRemoved' | 'pistonDefocusRemoved' | 'pistonTiltDefocusRemoved';
+  exitPupilPositionSign: 'as-is' | 'negated';
+  exitPupilPlaneDefinition: 'surface-local-axis' | 'global-z';
+  chiefImagePoint: 'chief-ray-image-point' | 'paraxial-image-point' | 'sagittal-best-focus-point' | 'tangential-best-focus-point' | 'tan-sag-mid-focus-point' | 'rms-wavefront-best-focus-point' | 'circle-of-least-confusion-point' | 'defocus-zero-reference-point' | 'weighted-tan-sag-focus-point' | 'per-wavelength-best-focus-point' | 'target-surface-center';
+  sphereIntersection: 'exit-pupil-side' | 'opposite-side';
+  opticalPathSign: 'positive' | 'negative';
+  exitPupilDirection: 'image-to-exit-pupil' | 'exit-pupil-to-image';
+};
+
+const DEFAULT_OPD_REFERENCE_SPHERE_OPTIONS: OpdReferenceSphereOptionsSetting = {
+  referenceSphereWavelengthMode: 'primary-wavelength',
+  opdDisplayMode: 'raw',
+  exitPupilPositionSign: 'as-is',
+  exitPupilPlaneDefinition: 'surface-local-axis',
+  chiefImagePoint: 'chief-ray-image-point',
+  sphereIntersection: 'exit-pupil-side',
+  opticalPathSign: 'positive',
+  exitPupilDirection: 'image-to-exit-pupil',
+};
+
+function sanitizeOpdReferenceModeSetting(v: any): OpdReferenceModeSetting {
+  const mode = String(v ?? '').trim().toLowerCase();
+  return mode === 'exit-pupil' || mode === 'image-plane' ? mode : 'exit-pupil';
+}
+
+function sanitizeOpdChiefRayModeSetting(v: any): OpdChiefRayModeSetting {
+  const mode = String(v ?? '').trim().toLowerCase();
+  return mode === 'entrance-pupil-center' || mode === 'transmitted-pupil-center' ? mode : 'stop-center';
+}
+
+function sanitizeOpdPupilNormalizationModeSetting(v: any): OpdPupilNormalizationModeSetting {
+  return String(v ?? '').trim().toLowerCase() === 'effective-transmitted-pupil'
+    ? 'effective-transmitted-pupil'
+    : 'fixed-entrance-pupil';
+}
+
+function sanitizeOpdExitPupilReferencePointModeSetting(v: any): OpdExitPupilReferencePointModeSetting {
+  const mode = String(v ?? '').trim().toLowerCase();
+  return mode === 'exit-pupil-center' ? mode : 'chief-ray-intersection';
+}
+
+function sanitizeOpdReferenceSphereOptionsSetting(v: any): OpdReferenceSphereOptionsSetting {
+  const raw = v && typeof v === 'object' ? v : {};
+  return {
+    referenceSphereWavelengthMode: raw.referenceSphereWavelengthMode === 'per-wavelength' ? 'per-wavelength' : 'primary-wavelength',
+    opdDisplayMode: raw.opdDisplayMode === 'pistonRemoved' || raw.opdDisplayMode === 'pistonTiltRemoved' || raw.opdDisplayMode === 'pistonDefocusRemoved' || raw.opdDisplayMode === 'pistonTiltDefocusRemoved'
+      ? raw.opdDisplayMode
+      : 'raw',
+    exitPupilPositionSign: raw.exitPupilPositionSign === 'negated' ? 'negated' : 'as-is',
+    exitPupilPlaneDefinition: raw.exitPupilPlaneDefinition === 'global-z' ? 'global-z' : 'surface-local-axis',
+    chiefImagePoint: raw.chiefImagePoint === 'paraxial-image-point'
+      || raw.chiefImagePoint === 'sagittal-best-focus-point'
+      || raw.chiefImagePoint === 'tangential-best-focus-point'
+      || raw.chiefImagePoint === 'tan-sag-mid-focus-point'
+      || raw.chiefImagePoint === 'rms-wavefront-best-focus-point'
+      || raw.chiefImagePoint === 'circle-of-least-confusion-point'
+      || raw.chiefImagePoint === 'defocus-zero-reference-point'
+      || raw.chiefImagePoint === 'weighted-tan-sag-focus-point'
+      || raw.chiefImagePoint === 'per-wavelength-best-focus-point'
+      || raw.chiefImagePoint === 'target-surface-center'
+      ? raw.chiefImagePoint
+      : 'chief-ray-image-point',
+    sphereIntersection: raw.sphereIntersection === 'opposite-side' ? 'opposite-side' : 'exit-pupil-side',
+    opticalPathSign: raw.opticalPathSign === 'negative' ? 'negative' : 'positive',
+    exitPupilDirection: raw.exitPupilDirection === 'exit-pupil-to-image' ? 'exit-pupil-to-image' : 'image-to-exit-pupil',
+  };
 }
 
 function readForceModeFromUrl(): 'stop' | 'entrance' | '' {
@@ -2790,6 +4270,46 @@ function applyForceModeToWindowGlobals(m: 'stop' | 'entrance' | ''): void {
   } catch (_) {}
 }
 
+function applyOpdReferenceModeToWindowGlobals(mode: OpdReferenceModeSetting): void {
+  const w = window as any;
+  try {
+    w.__COOPT_OPD_REFERENCE_MODE = mode;
+    w.COOPT_OPD_REFERENCE_MODE = mode;
+  } catch (_) {}
+}
+
+function applyOpdChiefRayModeToWindowGlobals(mode: OpdChiefRayModeSetting): void {
+  const w = window as any;
+  try {
+    w.__COOPT_OPD_CHIEF_RAY_MODE = mode;
+    w.COOPT_OPD_CHIEF_RAY_MODE = mode;
+  } catch (_) {}
+}
+
+function applyOpdPupilNormalizationModeToWindowGlobals(mode: OpdPupilNormalizationModeSetting): void {
+  const w = window as any;
+  try {
+    w.__COOPT_OPD_PUPIL_NORMALIZATION_MODE = mode;
+    w.COOPT_OPD_PUPIL_NORMALIZATION_MODE = mode;
+  } catch (_) {}
+}
+
+function applyOpdExitPupilReferencePointModeToWindowGlobals(mode: OpdExitPupilReferencePointModeSetting): void {
+  const w = window as any;
+  try {
+    w.__COOPT_OPD_EXIT_PUPIL_REFERENCE_POINT_MODE = mode;
+    w.COOPT_OPD_EXIT_PUPIL_REFERENCE_POINT_MODE = mode;
+  } catch (_) {}
+}
+
+function applyOpdReferenceSphereOptionsToWindowGlobals(options: OpdReferenceSphereOptionsSetting): void {
+  const w = window as any;
+  try {
+    w.__COOPT_OPD_REFERENCE_SPHERE_OPTIONS = options;
+    w.COOPT_OPD_REFERENCE_SPHERE_OPTIONS = options;
+  } catch (_) {}
+}
+
 function readCurrentForceMode(): 'stop' | 'entrance' | '' {
   try {
     const w = window as any;
@@ -2804,13 +4324,32 @@ function readCurrentForceMode(): 'stop' | 'entrance' | '' {
 }
 
 function DesktopSettingsPage() {
+  const language = useUiLanguage();
   const [forceMode, setForceMode] = useState<'stop' | 'entrance' | ''>(readForceModeFromUrl);
+  const [opdReferenceMode, setOpdReferenceMode] = useState<OpdReferenceModeSetting>(() => {
+    try { return sanitizeOpdReferenceModeSetting(localStorage.getItem(OPD_REFERENCE_MODE_KEY)); } catch (_) { return 'exit-pupil'; }
+  });
+  const [opdChiefRayMode, setOpdChiefRayMode] = useState<OpdChiefRayModeSetting>(() => {
+    try { return sanitizeOpdChiefRayModeSetting(localStorage.getItem(OPD_CHIEF_RAY_MODE_KEY)); } catch (_) { return 'stop-center'; }
+  });
+  const [opdPupilNormalizationMode, setOpdPupilNormalizationMode] = useState<OpdPupilNormalizationModeSetting>(() => {
+    try { return sanitizeOpdPupilNormalizationModeSetting(localStorage.getItem(OPD_PUPIL_NORMALIZATION_MODE_KEY)); } catch (_) { return 'fixed-entrance-pupil'; }
+  });
+  const [opdExitPupilReferencePointMode, setOpdExitPupilReferencePointMode] = useState<OpdExitPupilReferencePointModeSetting>(() => {
+    try {
+      return sanitizeOpdExitPupilReferencePointModeSetting(localStorage.getItem(OPD_EXIT_PUPIL_REFERENCE_POINT_MODE_KEY));
+    } catch (_) { return 'chief-ray-intersection'; }
+  });
+  const [opdReferenceSphereOptions, setOpdReferenceSphereOptions] = useState<OpdReferenceSphereOptionsSetting>(() => {
+    try {
+      return sanitizeOpdReferenceSphereOptionsSetting(JSON.parse(localStorage.getItem(OPD_REFERENCE_SPHERE_OPTIONS_KEY) || '{}'));
+    } catch (_) { return DEFAULT_OPD_REFERENCE_SPHERE_OPTIONS; }
+  });
   const [mfrs, setMfrs] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem(GLASS_MAP_MFR_KEY) || '[]'); } catch (_) { return []; }
   });
-  const [darkMode, setDarkMode] = useState<boolean>(() => {
-    try { return localStorage.getItem(DARK_MODE_KEY) === 'true'; } catch (_) { return false; }
-  });
+  const darkMode = useSyncExternalStore(subscribeAppearance, readDarkMode);
+  const [optimizeRayGridSize, setOptimizeRayGridSize] = useState<OptimizeRayGridSize>(loadOptimizeRayGridSize);
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
@@ -2819,6 +4358,49 @@ function DesktopSettingsPage() {
       if (m) { setForceMode(m); applyForceModeToWindowGlobals(m); }
       setLoaded(true);
     }).catch(() => setLoaded(true));
+  }, []);
+
+  useEffect(() => {
+    readDesktopSetting(OPD_PUPIL_NORMALIZATION_MODE_KEY).then((val) => {
+      const mode = sanitizeOpdPupilNormalizationModeSetting(val || localStorage.getItem(OPD_PUPIL_NORMALIZATION_MODE_KEY));
+      setOpdPupilNormalizationMode(mode);
+      applyOpdPupilNormalizationModeToWindowGlobals(mode);
+    }).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    readDesktopSetting(OPD_REFERENCE_SPHERE_OPTIONS_KEY).then((val) => {
+      const parsed = val ? JSON.parse(val) : JSON.parse(localStorage.getItem(OPD_REFERENCE_SPHERE_OPTIONS_KEY) || '{}');
+      const options = sanitizeOpdReferenceSphereOptionsSetting(parsed);
+      setOpdReferenceSphereOptions(options);
+      applyOpdReferenceSphereOptionsToWindowGlobals(options);
+    }).catch(() => applyOpdReferenceSphereOptionsToWindowGlobals(opdReferenceSphereOptions));
+  }, []);
+
+  useEffect(() => {
+    readDesktopSetting(OPD_EXIT_PUPIL_REFERENCE_POINT_MODE_KEY).then((val) => {
+      const mode = sanitizeOpdExitPupilReferencePointModeSetting(
+        val || localStorage.getItem(OPD_EXIT_PUPIL_REFERENCE_POINT_MODE_KEY),
+      );
+      setOpdExitPupilReferencePointMode(mode);
+      applyOpdExitPupilReferencePointModeToWindowGlobals(mode);
+    }).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    readDesktopSetting(OPD_REFERENCE_MODE_KEY).then((val) => {
+      const mode = sanitizeOpdReferenceModeSetting(val || localStorage.getItem(OPD_REFERENCE_MODE_KEY));
+      setOpdReferenceMode(mode);
+      applyOpdReferenceModeToWindowGlobals(mode);
+    }).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    readDesktopSetting(OPD_CHIEF_RAY_MODE_KEY).then((val) => {
+      const mode = sanitizeOpdChiefRayModeSetting(val || localStorage.getItem(OPD_CHIEF_RAY_MODE_KEY));
+      setOpdChiefRayMode(mode);
+      applyOpdChiefRayModeToWindowGlobals(mode);
+    }).catch(() => {});
   }, []);
 
   const handleForceModeChange = async (val: 'stop' | 'entrance' | '') => {
@@ -2832,31 +4414,75 @@ function DesktopSettingsPage() {
     } catch (_) {}
   };
 
+  const handleOpdReferenceModeChange = async (val: OpdReferenceModeSetting) => {
+    setOpdReferenceMode(val);
+    applyOpdReferenceModeToWindowGlobals(val);
+    try { localStorage.setItem(OPD_REFERENCE_MODE_KEY, val); } catch (_) {}
+    await writeDesktopSetting(OPD_REFERENCE_MODE_KEY, val);
+  };
+
+  const handleOpdChiefRayModeChange = async (val: OpdChiefRayModeSetting) => {
+    setOpdChiefRayMode(val);
+    applyOpdChiefRayModeToWindowGlobals(val);
+    try { localStorage.setItem(OPD_CHIEF_RAY_MODE_KEY, val); } catch (_) {}
+    await writeDesktopSetting(OPD_CHIEF_RAY_MODE_KEY, val);
+  };
+
+  const handleOpdPupilNormalizationModeChange = async (val: OpdPupilNormalizationModeSetting) => {
+    setOpdPupilNormalizationMode(val);
+    applyOpdPupilNormalizationModeToWindowGlobals(val);
+    try { localStorage.setItem(OPD_PUPIL_NORMALIZATION_MODE_KEY, val); } catch (_) {}
+    await writeDesktopSetting(OPD_PUPIL_NORMALIZATION_MODE_KEY, val);
+  };
+
+  const handleOpdExitPupilReferencePointModeChange = async (val: OpdExitPupilReferencePointModeSetting) => {
+    setOpdExitPupilReferencePointMode(val);
+    applyOpdExitPupilReferencePointModeToWindowGlobals(val);
+    try { localStorage.setItem(OPD_EXIT_PUPIL_REFERENCE_POINT_MODE_KEY, val); } catch (_) {}
+    await writeDesktopSetting(OPD_EXIT_PUPIL_REFERENCE_POINT_MODE_KEY, val);
+  };
+
+  const handleOpdReferenceSphereOptionChange = async (key: keyof OpdReferenceSphereOptionsSetting, value: string) => {
+    const next = sanitizeOpdReferenceSphereOptionsSetting({ ...opdReferenceSphereOptions, [key]: value });
+    setOpdReferenceSphereOptions(next);
+    applyOpdReferenceSphereOptionsToWindowGlobals(next);
+    const serialized = JSON.stringify(next);
+    try { localStorage.setItem(OPD_REFERENCE_SPHERE_OPTIONS_KEY, serialized); } catch (_) {}
+    await writeDesktopSetting(OPD_REFERENCE_SPHERE_OPTIONS_KEY, serialized);
+  };
+
   const handleMfrChange = (mfr: string, checked: boolean) => {
     const next = checked ? [...mfrs, mfr] : mfrs.filter(m => m !== mfr);
     setMfrs(next);
     try { if (next.length) localStorage.setItem(GLASS_MAP_MFR_KEY, JSON.stringify(next)); else localStorage.removeItem(GLASS_MAP_MFR_KEY); } catch (_) {}
   };
 
-  const handleDarkModeChange = (enabled: boolean) => {
-    setDarkMode(enabled);
-    try { localStorage.setItem(DARK_MODE_KEY, enabled ? 'true' : 'false'); } catch (_) {}
-    try { document.body.classList.toggle('dark-mode', enabled); } catch (_) {}
-    const o = (window as any).opener;
-    try { if (o && typeof o.__cooptSetDarkMode === 'function') o.__cooptSetDarkMode(enabled); } catch (_) {}
+
+  const handleOptimizeRayGridSizeChange = (value: string) => {
+    const next = saveOptimizeRayGridSize(value);
+    setOptimizeRayGridSize(next);
   };
 
   const mfrSet = new Set(mfrs.map(s => String(s).toUpperCase()));
 
   return (
-    <div style={{ height: '100vh', width: '100vw', fontFamily: 'Arial, sans-serif', background: '#f4f4f4', display: 'flex', flexDirection: 'column' }}>
-      <div style={{ padding: 12, background: '#fff', flex: '1 1 auto', overflow: 'auto' }}>
-        <div style={{ fontSize: 13, fontWeight: 600, margin: '0 0 8px 0' }}>Glass Map: Default Manufacturers</div>
-        <div style={{ fontSize: 12, color: '#666', lineHeight: 1.35, margin: '0 0 10px 0' }}>
-          Choose which manufacturers are enabled by default when opening Glass Map.<br />
-          If nothing is selected, Glass Map will show all manufacturers.
+    <div className="settings-page">
+      <div className="settings-page__content">
+        <div className="settings-section-title is-first">{uiText('Display language')}</div>
+        <div className="settings-section-help">{uiText('Choose the language for menus, settings and analysis controls.')}</div>
+        <label className="settings-field-row" htmlFor="ui-language">
+          <span>{uiText('Language')}</span>
+          <select id="ui-language" value={language} onChange={event => setUiLanguage(event.target.value === 'ja' ? 'ja' : 'en')}>
+            <option value="ja" lang="ja">日本語</option>
+            <option value="en" lang="en">English</option>
+          </select>
+        </label>
+        <div className="settings-section-title">{uiText("Glass Map: Default Manufacturers")}</div>
+        <div className="settings-section-help">
+          {uiText("Choose which manufacturers are enabled by default when opening Glass Map.")}<br />
+          {uiText("If nothing is selected, Glass Map will show all manufacturers.")}
         </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, margin: '8px 0 14px 0' }}>
+        <div className="settings-choice-grid">
           {ALLOWED_MFR.map(mfr => (
             <label key={mfr}>
               <input type="checkbox" checked={mfrSet.has(mfr.toUpperCase())} onChange={e => handleMfrChange(mfr, e.target.checked)} />{' '}{mfr}
@@ -2864,42 +4490,302 @@ function DesktopSettingsPage() {
           ))}
         </div>
 
-        <div style={{ fontSize: 13, fontWeight: 600, margin: '0 0 8px 0' }}>Dark Mode</div>
-        <div style={{ fontSize: 12, color: '#666', lineHeight: 1.35, margin: '0 0 10px 0' }}>Enable VS Code-style dark mode for the entire UI.</div>
-        <label style={{ margin: '8px 0 14px 0', display: 'block' }}>
-          <input type="checkbox" checked={darkMode} onChange={e => handleDarkModeChange(e.target.checked)} />{' '}Enable Dark Mode
+        <div className="settings-section-title">{uiText("Appearance")}</div>
+        <div className="settings-section-help">{uiText("Use a dark workspace palette throughout Co-opt.")}</div>
+        <label className="settings-toggle-row">
+          <input type="checkbox" checked={darkMode} onChange={e => setDarkMode(e.target.checked)} />{' '}{uiText("Enable Dark Mode")}
         </label>
 
-        <div style={{ fontSize: 13, fontWeight: 600, margin: '0 0 8px 0' }}>Infinite Field: Pupil Sampling Mode</div>
-        <div style={{ fontSize: 12, color: '#666', lineHeight: 1.35, margin: '0 0 10px 0' }}>
-          Fix the sampling mode used for infinite-field wavefront/PSF/MTF generation.<br />
-          This sets <code>__COOPT_FORCE_INFINITE_PUPIL_MODE</code> to <code>stop</code> or <code>entrance</code>.
+        <div className="settings-section-title">{uiText("Optimization")}</div>
+        <div className="settings-section-help">
+          {uiText("Select the pupil sampling density used by Spot operands during optimization.")}
         </div>
-        {!loaded && <div style={{ fontSize: 12, color: '#888' }}>Loading…</div>}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, margin: '8px 0 12px 0' }}>
+        <label className="settings-field-row">
+          <span>{uiText("Ray grid")}</span>
+          <select
+            aria-label={uiText("Optimize Ray Grid Size")}
+            value={optimizeRayGridSize}
+            onChange={e => handleOptimizeRayGridSizeChange(e.target.value)}
+          >
+            {OPTIMIZE_RAY_GRID_SIZES.map(size => (
+              <option key={size} value={size}>{size}x{size}</option>
+            ))}
+          </select>
+        </label>
+
+        <div className="settings-section-title">{uiText("Analysis Defaults")}</div>
+        <div className="settings-section-help">
+          {uiText("Fix the sampling mode used for infinite-field wavefront/PSF/MTF generation.")}<br />
+        </div>
+        {!loaded && <div className="settings-loading">{uiText("Loading…")}</div>}
+        <div className="settings-choice-list" role="group" aria-label={uiText("Infinite field pupil sampling mode")}>
           {(['', 'stop', 'entrance'] as const).map(val => (
             <label key={val}>
               <input type="radio" name="force-mode" value={val} checked={forceMode === val} onChange={() => handleForceModeChange(val)} />
-              {' '}{val === '' ? 'Auto (default)' : val === 'stop' ? <>Force <code>stop</code></> : <>Force <code>entrance</code></>}
+              {' '}{uiText(val === '' ? 'Auto (default)' : val === 'stop' ? 'Force stop-plane sampling' : 'Force entrance-pupil sampling')}
             </label>
           ))}
         </div>
-        <div style={{ fontSize: 12, color: '#666' }}>Note: Changes take effect on the next calculation.</div>
+        <div className="settings-note">{uiText("Changes take effect on the next calculation.")}</div>
+
+        <div className="settings-subtitle">{uiText("OPD Reference")}</div>
+        <div className="settings-section-help">
+          {uiText("Select the reference used for OPD, wavefront, PSF, and MTF calculations.")}
+        </div>
+        <div className="settings-choice-list" role="group" aria-label={uiText("OPD reference")}>
+          <label>
+            <input type="radio" name="opd-reference-mode" value="exit-pupil" checked={opdReferenceMode === 'exit-pupil'} onChange={() => handleOpdReferenceModeChange('exit-pupil')} />{' '}
+            {uiText("Exit Pupil")}
+          </label>
+          <label>
+            <input type="radio" name="opd-reference-mode" value="image-plane" checked={opdReferenceMode === 'image-plane'} onChange={() => handleOpdReferenceModeChange('image-plane')} />{' '}
+            {uiText("Image Plane")}
+          </label>
+        </div>
+        <div className="settings-note">{uiText("Changes take effect on the next calculation.")}</div>
+
+        <div className="settings-subtitle">{uiText("OPD Chief Ray")}</div>
+        <div className="settings-section-help">
+          {uiText("Select the center used by the chief ray for OPD reference calculations.")}
+        </div>
+        <div className="settings-choice-list" role="group" aria-label={uiText("OPD chief ray")}>
+          <label>
+            <input type="radio" name="opd-chief-ray-mode" value="stop-center" checked={opdChiefRayMode === 'stop-center'} onChange={() => handleOpdChiefRayModeChange('stop-center')} />{' '}
+            {uiText("Stop Center")}
+          </label>
+          <label>
+            <input type="radio" name="opd-chief-ray-mode" value="entrance-pupil-center" checked={opdChiefRayMode === 'entrance-pupil-center'} onChange={() => handleOpdChiefRayModeChange('entrance-pupil-center')} />{' '}
+            {uiText("Entrance Pupil Center")}
+          </label>
+          <label>
+            <input type="radio" name="opd-chief-ray-mode" value="transmitted-pupil-center" checked={opdChiefRayMode === 'transmitted-pupil-center'} onChange={() => handleOpdChiefRayModeChange('transmitted-pupil-center')} />{' '}
+            {uiText("Transmitted Pupil Center")}
+          </label>
+        </div>
+
+        <div className="settings-subtitle">{uiText("OPD Pupil Normalization")}</div>
+        <div className="settings-section-help">
+          {uiText("Select whether the OPD Fan coordinate uses the fixed paraxial entrance pupil or the transmitted pupil envelope.")}
+        </div>
+        <div className="settings-choice-list" role="group" aria-label={uiText("OPD pupil normalization")}>
+          <label>
+            <input type="radio" name="opd-pupil-normalization-mode" value="fixed-entrance-pupil" checked={opdPupilNormalizationMode === 'fixed-entrance-pupil'} onChange={() => handleOpdPupilNormalizationModeChange('fixed-entrance-pupil')} />{' '}
+            {uiText("Fixed Entrance Pupil")}
+          </label>
+          <label>
+            <input type="radio" name="opd-pupil-normalization-mode" value="effective-transmitted-pupil" checked={opdPupilNormalizationMode === 'effective-transmitted-pupil'} onChange={() => handleOpdPupilNormalizationModeChange('effective-transmitted-pupil')} />{' '}
+            {uiText("Effective Transmitted Pupil")}
+          </label>
+        </div>
+
+        <div className="settings-subtitle">{uiText("Exit Pupil Reference Point")}</div>
+        <div className="settings-section-help">
+          {uiText("Select the point on the exit pupil used to define the reference sphere.")}
+        </div>
+        <div className="settings-choice-list" role="group" aria-label={uiText("Exit pupil reference point")}>
+          <label>
+            <input type="radio" name="opd-exit-pupil-reference-point-mode" value="chief-ray-intersection" checked={opdExitPupilReferencePointMode === 'chief-ray-intersection'} onChange={() => handleOpdExitPupilReferencePointModeChange('chief-ray-intersection')} />{' '}
+            {uiText("Chief Ray / Exit Pupil Intersection")}
+          </label>
+          <label>
+            <input type="radio" name="opd-exit-pupil-reference-point-mode" value="exit-pupil-center" checked={opdExitPupilReferencePointMode === 'exit-pupil-center'} onChange={() => handleOpdExitPupilReferencePointModeChange('exit-pupil-center')} />{' '}
+            {uiText("Exit Pupil Center")}
+          </label>
+        </div>
+
+        <details className="settings-advanced">
+          <summary>{uiText("Reference Sphere Conventions")}</summary>
+          <p>{uiText("Configure the geometric and sign conventions used by the OPD reference sphere.")}</p>
+          <div className="settings-advanced__grid">
+          <label>{uiText("Reference sphere wavelength")}
+            <select value={opdReferenceSphereOptions.referenceSphereWavelengthMode} onChange={e => handleOpdReferenceSphereOptionChange('referenceSphereWavelengthMode', e.target.value)}>
+              <option value="primary-wavelength">{uiText("Primary wavelength")}</option><option value="per-wavelength">{uiText("Per wavelength")}</option>
+            </select>
+          </label>
+          <div>
+            <div style={{ marginBottom: 4 }}>{uiText("OPD defocus treatment")}</div>
+            <label style={{ display: 'block', marginBottom: 4 }}>
+              <input type="radio" name="opd-display-mode" value="raw" checked={opdReferenceSphereOptions.opdDisplayMode === 'raw'} onChange={() => handleOpdReferenceSphereOptionChange('opdDisplayMode', 'raw')} />{' '}
+              {uiText("Raw")}
+            </label>
+            <label style={{ display: 'block', marginBottom: 4 }}>
+              <input type="radio" name="opd-display-mode" value="pistonRemoved" checked={opdReferenceSphereOptions.opdDisplayMode === 'pistonRemoved'} onChange={() => handleOpdReferenceSphereOptionChange('opdDisplayMode', 'pistonRemoved')} />{' '}
+              {uiText("Remove piston")}
+            </label>
+            <label style={{ display: 'block', marginBottom: 4 }}>
+              <input type="radio" name="opd-display-mode" value="pistonTiltRemoved" checked={opdReferenceSphereOptions.opdDisplayMode === 'pistonTiltRemoved'} onChange={() => handleOpdReferenceSphereOptionChange('opdDisplayMode', 'pistonTiltRemoved')} />{' '}
+              {uiText("Remove piston / tilt")}
+            </label>
+            <label style={{ display: 'block', marginBottom: 4 }}>
+              <input type="radio" name="opd-display-mode" value="pistonDefocusRemoved" checked={opdReferenceSphereOptions.opdDisplayMode === 'pistonDefocusRemoved'} onChange={() => handleOpdReferenceSphereOptionChange('opdDisplayMode', 'pistonDefocusRemoved')} />{' '}
+              {uiText("Remove piston / defocus")}
+            </label>
+            <label style={{ display: 'block' }}>
+              <input type="radio" name="opd-display-mode" value="pistonTiltDefocusRemoved" checked={opdReferenceSphereOptions.opdDisplayMode === 'pistonTiltDefocusRemoved'} onChange={() => handleOpdReferenceSphereOptionChange('opdDisplayMode', 'pistonTiltDefocusRemoved')} />{' '}
+              {uiText("Remove piston / tilt / defocus")}
+            </label>
+          </div>
+          <label>{uiText("Exit pupil position sign")}
+            <select value={opdReferenceSphereOptions.exitPupilPositionSign} onChange={e => handleOpdReferenceSphereOptionChange('exitPupilPositionSign', e.target.value)}>
+              <option value="as-is">{uiText("As configured")}</option><option value="negated">{uiText("Negated")}</option>
+            </select>
+          </label>
+          <label>{uiText("Exit pupil plane")}
+            <select value={opdReferenceSphereOptions.exitPupilPlaneDefinition} onChange={e => handleOpdReferenceSphereOptionChange('exitPupilPlaneDefinition', e.target.value)}>
+              <option value="surface-local-axis">{uiText("Surface local axis")}</option><option value="global-z">{uiText("Global Z plane")}</option>
+            </select>
+          </label>
+          <div>
+            <div style={{ marginBottom: 4 }}>{uiText("Image point reference")}</div>
+            <label style={{ display: 'block', marginBottom: 4 }}>
+              <input type="radio" name="opd-image-point-reference" value="chief-ray-image-point" checked={opdReferenceSphereOptions.chiefImagePoint === 'chief-ray-image-point'} onChange={() => handleOpdReferenceSphereOptionChange('chiefImagePoint', 'chief-ray-image-point')} />{' '}
+              {uiText("Chief-ray image point")}
+            </label>
+            <label style={{ display: 'block', marginBottom: 4 }}>
+              <input type="radio" name="opd-image-point-reference" value="paraxial-image-point" checked={opdReferenceSphereOptions.chiefImagePoint === 'paraxial-image-point'} onChange={() => handleOpdReferenceSphereOptionChange('chiefImagePoint', 'paraxial-image-point')} />{' '}
+              {uiText("Paraxial image point")}
+            </label>
+            <label style={{ display: 'block' }}>
+              <input type="radio" name="opd-image-point-reference" value="sagittal-best-focus-point" checked={opdReferenceSphereOptions.chiefImagePoint === 'sagittal-best-focus-point'} onChange={() => handleOpdReferenceSphereOptionChange('chiefImagePoint', 'sagittal-best-focus-point')} />{' '}
+              {uiText("Sagittal best-focus point")}
+            </label>
+            <label style={{ display: 'block', marginTop: 4 }}>
+              <input type="radio" name="opd-image-point-reference" value="tangential-best-focus-point" checked={opdReferenceSphereOptions.chiefImagePoint === 'tangential-best-focus-point'} onChange={() => handleOpdReferenceSphereOptionChange('chiefImagePoint', 'tangential-best-focus-point')} />{' '}
+              {uiText("Tangential best-focus point")}
+            </label>
+            <label style={{ display: 'block', marginTop: 4 }}>
+              <input type="radio" name="opd-image-point-reference" value="tan-sag-mid-focus-point" checked={opdReferenceSphereOptions.chiefImagePoint === 'tan-sag-mid-focus-point'} onChange={() => handleOpdReferenceSphereOptionChange('chiefImagePoint', 'tan-sag-mid-focus-point')} />{' '}
+              {uiText("Tan/Sag mid-focus point")}
+            </label>
+            <label style={{ display: 'block', marginTop: 4 }}>
+              <input type="radio" name="opd-image-point-reference" value="rms-wavefront-best-focus-point" checked={opdReferenceSphereOptions.chiefImagePoint === 'rms-wavefront-best-focus-point'} onChange={() => handleOpdReferenceSphereOptionChange('chiefImagePoint', 'rms-wavefront-best-focus-point')} />{' '}
+              {uiText("Minimum RMS wavefront focus")}
+            </label>
+            <label style={{ display: 'block', marginTop: 4 }}>
+              <input type="radio" name="opd-image-point-reference" value="circle-of-least-confusion-point" checked={opdReferenceSphereOptions.chiefImagePoint === 'circle-of-least-confusion-point'} onChange={() => handleOpdReferenceSphereOptionChange('chiefImagePoint', 'circle-of-least-confusion-point')} />{' '}
+              {uiText("Circle of least confusion")}
+            </label>
+            <label style={{ display: 'block', marginTop: 4 }}>
+              <input type="radio" name="opd-image-point-reference" value="defocus-zero-reference-point" checked={opdReferenceSphereOptions.chiefImagePoint === 'defocus-zero-reference-point'} onChange={() => handleOpdReferenceSphereOptionChange('chiefImagePoint', 'defocus-zero-reference-point')} />{' '}
+              {uiText("Defocus-zero reference point")}
+            </label>
+            <label style={{ display: 'block', marginTop: 4 }}>
+              <input type="radio" name="opd-image-point-reference" value="weighted-tan-sag-focus-point" checked={opdReferenceSphereOptions.chiefImagePoint === 'weighted-tan-sag-focus-point'} onChange={() => handleOpdReferenceSphereOptionChange('chiefImagePoint', 'weighted-tan-sag-focus-point')} />{' '}
+              {uiText("Weighted Tan/Sag focus")}
+            </label>
+            <label style={{ display: 'block', marginTop: 4 }}>
+              <input type="radio" name="opd-image-point-reference" value="per-wavelength-best-focus-point" checked={opdReferenceSphereOptions.chiefImagePoint === 'per-wavelength-best-focus-point'} onChange={() => handleOpdReferenceSphereOptionChange('chiefImagePoint', 'per-wavelength-best-focus-point')} />{' '}
+              {uiText("Per-wavelength best focus")}
+            </label>
+          </div>
+          <label>{uiText("Sphere intersection")}
+            <select value={opdReferenceSphereOptions.sphereIntersection} onChange={e => handleOpdReferenceSphereOptionChange('sphereIntersection', e.target.value)}>
+              <option value="exit-pupil-side">{uiText("Exit-pupil side")}</option><option value="opposite-side">{uiText("Opposite side")}</option>
+            </select>
+          </label>
+          <label>{uiText("Optical path sign")}
+            <select value={opdReferenceSphereOptions.opticalPathSign} onChange={e => handleOpdReferenceSphereOptionChange('opticalPathSign', e.target.value)}>
+              <option value="positive">{uiText("Positive")}</option><option value="negative">{uiText("Negative")}</option>
+            </select>
+          </label>
+          <label>{uiText("Exit pupil direction")}
+            <select value={opdReferenceSphereOptions.exitPupilDirection} onChange={e => handleOpdReferenceSphereOptionChange('exitPupilDirection', e.target.value)}>
+              <option value="image-to-exit-pupil">{uiText("Image to exit pupil")}</option><option value="exit-pupil-to-image">{uiText("Exit pupil to image")}</option>
+            </select>
+          </label>
+          </div>
+        </details>
       </div>
     </div>
   );
 }
 
 export default function App() {
+  const language = useUiLanguage();
+  useEffect(() => { updateDocumentLanguage(language); }, [language]);
   const optimizeRowsSyncKey = 'coopt.optimizeRowsSync';
+  useEffect(() => {
+    return installNonSequentialRenderOverlay();
+  }, []);
+
   const [renderWindowStatus, setRenderWindowStatus] = useState("Initializing...");
+  const portRoutedRenderActiveRef = useRef(false);
+  useEffect(() => {
+    const handlePortRoutedStatus = (event: Event) => {
+      const detail = (event as CustomEvent<PortRoutedRenderStatusDetail>).detail;
+      const previouslyOwnedRays = portRoutedRenderActiveRef.current;
+      // Keep the legacy rays available while a Port-routed trace is still
+      // running, failed, or returned no drawable rays.  The routed overlay
+      // takes ownership only after it has a completed, non-empty result.
+      portRoutedRenderActiveRef.current = detail?.active === true
+        && detail.state === 'ready'
+        && Number(detail.rayCount) > 0;
+      if (previouslyOwnedRays && !portRoutedRenderActiveRef.current) {
+        // A stale routed result may already have caused the base rays to be
+        // omitted. Regenerate them when the next trace cannot own the view.
+        window.setTimeout(() => {
+          try { void (window as any).__cooptRenderWindowRedraw?.(); } catch (_) {}
+        }, 0);
+      }
+      if (!detail?.active) return;
+      if (detail.state === 'tracing') {
+        setRenderWindowStatus(`Tracing optical routes (${detail.routeCount} ${detail.routeCount === 1 ? 'route' : 'routes'})...`);
+        return;
+      }
+      if (detail.state === 'error') {
+        setRenderWindowStatus('Optical route trace failed');
+        return;
+      }
+      if (detail.state === 'ready') {
+        setRenderWindowStatus(
+          `Ready (${detail.rayCount} routed rays · ${detail.routeCount} ${detail.routeCount === 1 ? 'route' : 'routes'})`,
+        );
+      }
+    };
+    window.addEventListener(PORT_ROUTED_RENDER_STATUS_EVENT, handlePortRoutedStatus);
+    return () => window.removeEventListener(PORT_ROUTED_RENDER_STATUS_EVENT, handlePortRoutedStatus);
+  }, []);
   const [renderViewAxis, setRenderViewAxis] = useState<'YZ' | 'XZ'>('YZ');
   const [renderViewMode, setRenderViewMode] = useState<'3D' | 'XZ' | 'YZ'>('3D');
+  const [renderExportFormat, setRenderExportFormat] = useState<'fcstd' | 'solid-stl' | 'surface-stl'>(() => (
+    isTauriRuntime() ? 'fcstd' : 'solid-stl'
+  ));
+  const [renderShowSolids, setRenderShowSolids] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(RENDER_SHOW_SOLIDS_KEY) === 'true'
+        || localStorage.getItem(RENDER_SHOW_SECTION_CUT_KEY) === 'true';
+    } catch (_) {
+      return false;
+    }
+  });
+  const [renderShowSectionCut, setRenderShowSectionCut] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(RENDER_SHOW_SECTION_CUT_KEY) === 'true';
+    } catch (_) {
+      return false;
+    }
+  });
+  const [renderShowPortConnections, setRenderShowPortConnections] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(RENDER_CONNECTIONS_STORAGE_KEY) === 'true';
+    } catch (_) {
+      return false;
+    }
+  });
+  const [renderSectionAngle, setRenderSectionAngle] = useState<number>(() => {
+    try {
+      const stored = Number(localStorage.getItem(RENDER_SECTION_ANGLE_KEY));
+      return Number.isFinite(stored) ? ((stored % 360) + 360) % 360 : 90;
+    } catch (_) {
+      return 90;
+    }
+  });
   const [renderCompareScope, setRenderCompareScope] = useState<RenderCompareScope>('active');
   const [renderCompareOffsetDirection, setRenderCompareOffsetDirection] = useState<RenderCompareOffsetDirection>('centered');
   const [renderCompareOffsetStepMm, setRenderCompareOffsetStepMm] = useState(20);
   const [renderCompareAlignReference, setRenderCompareAlignReference] = useState<RenderCompareAlignReference>('object');
   const [renderRayCount, setRenderRayCount] = useState(6);
+  const [renderOptionsOpen, setRenderOptionsOpen] = useState(false);
   const [renderSurfaceColorsCollapsed, setRenderSurfaceColorsCollapsed] = useState(true);
   const [renderLensColorTargets, setRenderLensColorTargets] = useState<RenderLensColorTarget[]>([]);
   const [renderColorUiRevision, setRenderColorUiRevision] = useState(0);
@@ -2907,12 +4793,98 @@ export default function App() {
   const [renderScaleBarWidthPx, setRenderScaleBarWidthPx] = useState(RENDER_SCALE_BAR_TARGET_WIDTH_PX);
   const [renderZoomUiRevision, setRenderZoomUiRevision] = useState(0);
   const [workspaceFocus, setWorkspaceFocus] = useState<WorkspaceFocus>('configuration');
+  const mdiDesktopRef = useRef<HTMLDivElement>(null);
+  const mdiDragRef = useRef<{
+    key: string;
+    pointerId: number;
+    startMouseX: number;
+    startMouseY: number;
+    startWinX: number;
+    startWinY: number;
+    lastX: number;
+    lastY: number;
+    el: HTMLElement;
+  } | null>(null);
+  const mdiResizeRef = useRef<{
+    key: string;
+    pointerId: number;
+    startMouseX: number;
+    startMouseY: number;
+    startWidth: number;
+    startHeight: number;
+    el: HTMLElement;
+  } | null>(null);
+  const [mdiWindowStates, setMdiWindowStates] = useState<Record<WorkspaceFocus, {
+    open: boolean;
+    minimized: boolean;
+    maximized: boolean;
+    restoreBounds?: {
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+    } | null;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    zIndex: number;
+  }>>({
+    configuration: { open: true,  minimized: false, maximized: false, restoreBounds: null, x: 12,  y: 12,  width: 940, height: 620, zIndex: 6 },
+    source:        { open: false, minimized: false, maximized: false, restoreBounds: null, x: 36,  y: 36,  width: 920, height: 580, zIndex: 5 },
+    field:         { open: false, minimized: false, maximized: false, restoreBounds: null, x: 48,  y: 48,  width: 920, height: 580, zIndex: 4 },
+    intent:        { open: false, minimized: false, maximized: false, restoreBounds: null, x: 60,  y: 60,  width: 980, height: 640, zIndex: 3 },
+    requirements:  { open: false, minimized: false, maximized: false, restoreBounds: null, x: 84,  y: 84,  width: 860, height: 560, zIndex: 2 },
+    literature:    { open: false, minimized: false, maximized: false, restoreBounds: null, x: 108, y: 108, width: 840, height: 540, zIndex: 1 },
+  });
+  const [mdiAuxWindows, setMdiAuxWindows] = useState<Record<string, MdiAuxWindowState>>(() => ({
+    [SYSTEM_TEXT_WINDOW_ID]: {
+      id: SYSTEM_TEXT_WINDOW_ID,
+      title: SYSTEM_TEXT_WINDOW_TITLE,
+      url: '',
+      open: true,
+      minimized: false,
+      maximized: false,
+      restoreBounds: null,
+      x: 160,
+      y: 110,
+      width: 760,
+      height: 360,
+      zIndex: 7,
+    },
+  }));
+  const [systemTextLines, setSystemTextLines] = useState<string[]>([]);
+  const [systemTextCommand, setSystemTextCommand] = useState('');
+  const [systemTextHistory, setSystemTextHistory] = useState<string[]>([]);
+  const systemTextLogRef = useRef<HTMLDivElement | null>(null);
+  const lastOptimizeLogSignatureRef = useRef('');
+  const optimizeConsoleHeaderWrittenRef = useRef(false);
+  const optimizeConsolePrevMinRef = useRef<number>(Number.NaN);
+  const optimizeConsoleLastIterRef = useRef<number>(-1);
+  const optimizeConsoleStartedAtRef = useRef<number>(0);
+  const [treeOpenGroups, setTreeOpenGroups] = useState<Set<string>>(() => {
+    const defaults = new Set(['panels', 'analysis', 'analysis-image-quality', 'analysis-simulation']);
+    try {
+      const stored = JSON.parse(localStorage.getItem(NAVIGATOR_TREE_GROUPS_KEY) || 'null');
+      return Array.isArray(stored) ? new Set(stored.map(String)) : defaults;
+    } catch (_) {
+      return defaults;
+    }
+  });
+  const [navigatorCollapsed, setNavigatorCollapsed] = useState<boolean>(() => {
+    try {
+      const stored = localStorage.getItem(NAVIGATOR_COLLAPSED_KEY);
+      return stored === null ? true : stored === 'true';
+    } catch (_) {
+      return true;
+    }
+  });
   const renderScaleRafRef = useRef<number | null>(null);
   const optimizeDisplaySleepBlockTokenRef = useRef<string | null>(null);
   const optimizeWakeLockRef = useRef<any>(null);
   const renderViewModeRef = useRef<'3D' | 'XZ' | 'YZ'>('3D');
   const renderViewAxisRef = useRef<'YZ' | 'XZ'>('YZ');
-  const renderRayCountRef = useRef(6);
+  const renderRayCountRef = useRef(5);
   const renderRayCountDebounceRef = useRef<number | null>(null);
   const renderRedrawInFlightRef = useRef(false);
   const renderDrawRequestSeqRef = useRef(0);
@@ -2961,6 +4933,16 @@ export default function App() {
       return false;
     }
   });
+  const renderLabelVisibilityRef = useRef({
+    designIntent: renderShowDesignIntentLabels,
+    principalPoints: renderShowPrincipalPointLabels,
+    surfaceNumbers: renderShowSurfaceNumberLabels,
+  });
+  renderLabelVisibilityRef.current = {
+    designIntent: renderShowDesignIntentLabels,
+    principalPoints: renderShowPrincipalPointLabels,
+    surfaceNumbers: renderShowSurfaceNumberLabels,
+  };
   const [renderDesignIntentLiveSync, setRenderDesignIntentLiveSync] = useState<boolean>(() => {
     try {
       const stored = localStorage.getItem(RENDER_DESIGN_INTENT_SYNC_KEY);
@@ -2971,8 +4953,10 @@ export default function App() {
   });
   const [astigChiefRayDefinition, setAstigChiefRayDefinition] = useState('stop-center');
   const [astigBeamPattern, setAstigBeamPattern] = useState<'cross' | 'grid' | 'annular'>('annular');
-  const [astigRayCount, setAstigRayCount] = useState(30);
-  const [astigRingCount, setAstigRingCount] = useState(32);
+  const [astigPointCount, setAstigPointCount] = useState(21);
+  const [astigRayCount, setAstigRayCount] = useState(101);
+  const [astigRingCount, setAstigRingCount] = useState(256);
+  const [astigFocusRange, setAstigFocusRange] = useState(0.4);
   const [astigStatus, setAstigStatus] = useState('');
   const [astigBusy, setAstigBusy] = useState(false);
   const [astigProgress, setAstigProgress] = useState(0);
@@ -3026,12 +5010,12 @@ export default function App() {
       return false;
     }
   })();
-  const [optMethod, setOptMethod] = useState<'kkt' | 'lm' | 'cd' | 'global-al' | 'global-lm'>('kkt');
-  const [optMaxIterations, setOptMaxIterations] = useState(10);
-  const [optMaxEscapeLoops, setOptMaxEscapeLoops] = useState(4);
+  const [optMethod, setOptMethod] = useState<'kkt-sqp' | 'kkt' | 'lm' | 'cd' | 'global-al' | 'global-lm'>('kkt-sqp');
+  const [optMaxIterations, setOptMaxIterations] = useState(20);
+  const [optMaxEscapeLoops, setOptMaxEscapeLoops] = useState(1);
   const [optEscapeFunctionWidth, setOptEscapeFunctionWidth] = useState(1);
   const [optEscapeFunctionHeight, setOptEscapeFunctionHeight] = useState(0.1);
-  const [optAutoRenderOnAccept, setOptAutoRenderOnAccept] = useState(false);
+  const [optAutoRenderOnAccept, setOptAutoRenderOnAccept] = useState(true);
   const [optRunning, setOptRunning] = useState(false);
   const [optStopRequested, setOptStopRequested] = useState(false);
   const [, setSystemConfigVersion] = useState(0);
@@ -3149,6 +5133,17 @@ export default function App() {
       }
     } catch (_) {}
     return null;
+  };
+
+  const shouldPreferImportedOpticalRowsInConfig = (cfg: any): boolean => {
+    try {
+      if (!cfg || typeof cfg !== 'object') return false;
+      if (!Array.isArray(cfg.opticalSystem) || cfg.opticalSystem.length === 0) return false;
+      const metadata = cfg.metadata && typeof cfg.metadata === 'object' ? cfg.metadata : null;
+      return !!(metadata?.importRowsPreferred || metadata?.importAnalyzeMode);
+    } catch (_) {
+      return false;
+    }
   };
 
   function approxEqualNumber(left: any, right: any, epsilon = 1e-9): boolean {
@@ -3332,6 +5327,9 @@ export default function App() {
 
   const getConfigRowsForRender = (targetWindow: any, cfg: any, systemConfig?: any): any[] => {
     if (!cfg || typeof cfg !== 'object') return [];
+    if (shouldPreferImportedOpticalRowsInConfig(cfg)) {
+      return Array.isArray(cfg.opticalSystem) ? cfg.opticalSystem : [];
+    }
     try {
       const activeId = systemConfig?.activeConfigId;
       const isActive = activeId !== undefined && activeId !== null && String(cfg.id) === String(activeId);
@@ -3355,6 +5353,11 @@ export default function App() {
     return Array.isArray(cfg.opticalSystem) ? cfg.opticalSystem : [];
   };
 
+  const filterEnabledObjectRowsForRender = (rows: any[]): any[] => {
+    if (!Array.isArray(rows)) return [];
+    return rows.filter((row: any) => row && row.enabled !== false);
+  };
+
   const getConfigObjectRowsForRender = (targetWindow: any, cfg: any, systemConfig?: any): any[] => {
     if (!cfg || typeof cfg !== 'object') return [];
     try {
@@ -3362,13 +5365,13 @@ export default function App() {
       const isActive = activeId !== undefined && activeId !== null && String(cfg.id) === String(activeId);
       if (isActive && typeof targetWindow?.getObjectRows === 'function') {
         const tableRows = targetWindow.getObjectRows(targetWindow.tableObject);
-        if (Array.isArray(tableRows) && tableRows.length > 0) {
-          return tableRows;
+        if (Array.isArray(tableRows)) {
+          return filterEnabledObjectRowsForRender(tableRows);
         }
       }
     } catch (_) {}
 
-    return Array.isArray(cfg.object) ? cfg.object : [];
+    return filterEnabledObjectRowsForRender(Array.isArray(cfg.object) ? cfg.object : []);
   };
 
   const getRenderCompareEntries = (targetWindow: any): RenderCompareEntry[] => {
@@ -3395,6 +5398,10 @@ export default function App() {
 
   const getRenderHostWindow = (): any => {
     try {
+      const parentWindow = (window as any).parent;
+      if (parentWindow && parentWindow !== window && !parentWindow.closed) return parentWindow;
+    } catch (_) {}
+    try {
       const openerWindow = (window as any).opener;
       if (openerWindow && !openerWindow.closed) return openerWindow;
     } catch (_) {}
@@ -3410,6 +5417,15 @@ export default function App() {
       }
     } catch (_) {}
     try {
+      const parentWindow = currentWindow.parent;
+      if (parentWindow && parentWindow !== currentWindow && !parentWindow.closed) {
+        try {
+          currentWindow.__cooptOptimizeHostWindow = parentWindow;
+        } catch (_) {}
+        return parentWindow;
+      }
+    } catch (_) {}
+    try {
       const openerWindow = currentWindow.opener;
       if (openerWindow && !openerWindow.closed) {
         try {
@@ -3419,6 +5435,45 @@ export default function App() {
       }
     } catch (_) {}
     return currentWindow;
+  };
+
+  const appendSystemTextLine = (lineRaw: any) => {
+    const line = String(lineRaw ?? '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    if (!line) return;
+    setSystemTextLines((prev) => {
+      const next = [...prev, ...line.split('\n')];
+      if (next.length > 3000) {
+        return next.slice(next.length - 3000);
+      }
+      return next;
+    });
+  };
+
+  const appendOptimizeConsoleLine = (line: string) => {
+    try {
+      const hostWindow = getRenderHostWindow() as any;
+      if (hostWindow && hostWindow !== window && typeof hostWindow.__cooptTextWindowWrite === 'function') {
+        hostWindow.__cooptTextWindowWrite(line);
+        return;
+      }
+    } catch (_) {}
+    appendSystemTextLine(line);
+  };
+
+  const appendOptimizeConsoleHeader = () => {
+    appendOptimizeConsoleLine(formatOptimizeConsoleHeader());
+  };
+
+  const appendOptimizeConsoleRow = (row: {
+    iter: number;
+    elapsedMs: number;
+    min: number;
+    damping: number;
+    rho: number;
+    alpha: number;
+    improv: number;
+  }) => {
+    appendOptimizeConsoleLine(formatOptimizeConsoleRow(row));
   };
 
   const getOptimizeSyncTargetWindow = (): any => {
@@ -3472,67 +5527,81 @@ export default function App() {
     const hostWindow = targetWindow || getRenderHostWindow();
     const preferConfigRows = Array.isArray(opticalSystemRowsOverride) && opticalSystemRowsOverride.length > 0;
     let objectRows: any[] = [];
+    let objectRowsResolved = false;
 
     const finalizeObjectRows = (rows: any[]): any[] => {
       if (!Array.isArray(rows)) return [];
+      const enabledRows = filterEnabledObjectRowsForRender(rows);
       if (preferConfigRows) {
-        return normalizeRenderObjectRows(hostWindow, rows, opticalSystemRowsOverride);
+        return normalizeRenderObjectRows(hostWindow, enabledRows, opticalSystemRowsOverride);
       }
-      return rows;
+      return enabledRows;
     };
 
     if (preferConfigRows) {
       try {
         const g = (typeof globalThis !== 'undefined') ? (globalThis as any) : null;
-        const overrideRows = g && Array.isArray(g.__cooptRenderObjectRowsOverride) && g.__cooptRenderObjectRowsOverride.length > 0
+        const overrideRows = g && Array.isArray(g.__cooptRenderObjectRowsOverride)
           ? g.__cooptRenderObjectRowsOverride
           : null;
         if (overrideRows) {
           objectRows = overrideRows;
+          objectRowsResolved = true;
         }
       } catch (_) {}
 
       try {
-        if (objectRows.length === 0) {
+        if (!objectRowsResolved) {
           const systemConfig = getSystemConfigFromWindow(hostWindow);
           const activeCfg = getActiveConfigFromSystemConfig(systemConfig);
-          if (Array.isArray(activeCfg?.object) && activeCfg.object.length > 0) {
+          if (Array.isArray(activeCfg?.object)) {
             objectRows = activeCfg.object;
+            objectRowsResolved = true;
           }
         }
       } catch (_) {}
     }
 
     try {
-      if (objectRows.length === 0) {
+      if (!objectRowsResolved) {
         const g = (typeof globalThis !== 'undefined') ? (globalThis as any) : null;
-        const overrideRows = g && Array.isArray(g.__cooptRenderObjectRowsOverride) && g.__cooptRenderObjectRowsOverride.length > 0
+        const overrideRows = g && Array.isArray(g.__cooptRenderObjectRowsOverride)
           ? g.__cooptRenderObjectRowsOverride
           : null;
         if (overrideRows) {
           objectRows = overrideRows;
+          objectRowsResolved = true;
         }
       }
     } catch (_) {}
 
     try {
-      if (objectRows.length === 0 && typeof hostWindow?.getObjectRows === 'function') {
+      if (!objectRowsResolved && hostWindow?.tableObject && typeof hostWindow?.getObjectRows === 'function') {
         const rows = hostWindow.getObjectRows(hostWindow.tableObject);
-        if (Array.isArray(rows) && rows.length > 0) objectRows = rows;
+        if (Array.isArray(rows)) {
+          objectRows = rows;
+          objectRowsResolved = true;
+        }
       }
     } catch (_) {}
 
     try {
-      if (objectRows.length === 0) {
+      if (!objectRowsResolved) {
         const systemConfig = getSystemConfigFromWindow(hostWindow);
         const activeCfg = getActiveConfigFromSystemConfig(systemConfig);
-        if (Array.isArray(activeCfg?.object) && activeCfg.object.length > 0) objectRows = activeCfg.object;
+        if (Array.isArray(activeCfg?.object)) {
+          objectRows = activeCfg.object;
+          objectRowsResolved = true;
+        }
       }
     } catch (_) {}
     try {
-      if (objectRows.length === 0 && typeof window?.getObjectRows === 'function') {
+      if (!objectRowsResolved && (window as any).tableObject && typeof window?.getObjectRows === 'function') {
         const rows = window.getObjectRows((window as any).tableObject);
-        if (Array.isArray(rows) && rows.length > 0) objectRows = rows;
+        if (Array.isArray(rows)) {
+          objectRows = rows;
+          objectRowsResolved = true;
+        }
       }
     } catch (_) {}
     return finalizeObjectRows(objectRows);
@@ -3759,6 +5828,8 @@ export default function App() {
       type === 'connectionLine' ||
       type === 'renderWindowDirectFill' ||
       type === 'popupLensFill' ||
+      type === 'renderSolidGroup' ||
+      type === 'renderSolid' ||
       type === 'optical-ray' ||
       type === 'ray' ||
       type === 'crossSection' ||
@@ -4635,7 +6706,7 @@ export default function App() {
           active.object = cloneValue(objectRows);
         }
 
-        if (!Array.isArray(active.blocks) || active.blocks.length === 0) {
+        if (shouldPreferImportedOpticalRowsInConfig(active) || !Array.isArray(active.blocks) || active.blocks.length === 0) {
           active.opticalSystem = cloneValue(rows);
           if (!active.metadata || typeof active.metadata !== 'object') active.metadata = {};
           active.metadata.modified = new Date().toISOString();
@@ -4675,6 +6746,10 @@ export default function App() {
         for (const block of active.blocks) {
           const blockId = String(block?.blockId ?? '').trim();
           if (!blockId) continue;
+          if (String(block?.blockType ?? '').trim() === 'Stop') {
+            block.variables = {};
+            continue;
+          }
           mergeBlockVariablesFromSnapshot(block, blockVariableSnapshots.get(blockId));
         }
 
@@ -5076,8 +7151,19 @@ export default function App() {
       try {
         const w = window as any;
         const g = (typeof globalThis !== 'undefined') ? (globalThis as any) : null;
-        const prevRunning = g ? !!g.__cooptOptimizerIsRunning : false;
-        const prevObjectOverride = g ? g.__cooptRenderObjectRowsOverride : null;
+        const activeRenderSyncLease = g?.__cooptRenderSyncLease;
+        const hasActiveRenderSyncLease = !!activeRenderSyncLease && typeof activeRenderSyncLease === 'object';
+        const prevRunning = hasActiveRenderSyncLease
+          ? !!activeRenderSyncLease.prevRunning
+          : (g ? !!g.__cooptOptimizerIsRunning : false);
+        const prevRowsOverride = hasActiveRenderSyncLease
+          ? activeRenderSyncLease.prevRowsOverride
+          : (g ? g.__cooptOpticalSystemRowsOverride : null);
+        const prevObjectOverride = hasActiveRenderSyncLease
+          ? activeRenderSyncLease.prevObjectOverride
+          : (g ? g.__cooptRenderObjectRowsOverride : null);
+        const restoreScheduledAt = Date.now();
+        const renderSyncLease = { prevRunning, prevRowsOverride, prevObjectOverride };
         const clonedSystemConfig = systemConfig && typeof systemConfig === 'object'
           ? (cloneJson(systemConfig) || systemConfig)
           : null;
@@ -5091,7 +7177,10 @@ export default function App() {
           try { w.__cooptPendingRenderSystemConfig = clonedSystemConfig; } catch (_) {}
         }
         // Set optimizer flag so draw-cross handler skips loadActiveConfigurationToTables
-        if (g) g.__cooptOptimizerIsRunning = true;
+        if (g) {
+          g.__cooptRenderSyncLease = renderSyncLease;
+          g.__cooptOptimizerIsRunning = true;
+        }
         try {
           if (typeof w.__cooptRenderWindowRedraw === 'function') {
             void Promise.resolve(w.__cooptRenderWindowRedraw(rows, syncStamp || undefined, objectRows));
@@ -5125,9 +7214,12 @@ export default function App() {
         // Restore flags after popup message roundtrip (~400 ms)
         setTimeout(() => {
           try {
-            if (g) g.__cooptOptimizerIsRunning = prevRunning;
-            if (g) g.__cooptOpticalSystemRowsOverride = null;
-            if (g) g.__cooptRenderObjectRowsOverride = prevObjectOverride;
+            if (!g || g.__cooptRenderSyncLease !== renderSyncLease) return;
+            const optimizationEndedAt = Number(g.__cooptLastOptimizationSyncAt) || 0;
+            g.__cooptOptimizerIsRunning = optimizationEndedAt >= restoreScheduledAt ? false : prevRunning;
+            g.__cooptOpticalSystemRowsOverride = optimizationEndedAt >= restoreScheduledAt ? null : prevRowsOverride;
+            g.__cooptRenderObjectRowsOverride = prevObjectOverride;
+            delete g.__cooptRenderSyncLease;
           } catch (_) {}
         }, 400);
       } catch (_) {}
@@ -5193,9 +7285,7 @@ export default function App() {
             setTimeout(() => { try { localStorage.removeItem(handledKey); } catch (_) {} }, 15000);
           } catch (_) {}
         }
-        const undoSnapshots = {
-          afterRows: Array.isArray(payload?.afterRowsSnapshot) ? payload.afterRowsSnapshot : [],
-        };
+        const undoSnapshots = getOptimizedResultApplySnapshots(payload);
         logOptimizeSyncDiag('storage-optimizeRowsSync:received', {
           token,
           rows: getDiagRowsFingerprint(rows),
@@ -5240,9 +7330,7 @@ export default function App() {
                   setTimeout(() => { try { localStorage.removeItem(handledKey); } catch (_) {} }, 15000);
                 } catch (_) {}
               }
-              const undoSnapshots = {
-                afterRows: Array.isArray(ev?.payload?.afterRowsSnapshot) ? ev.payload.afterRowsSnapshot : [],
-              };
+              const undoSnapshots = getOptimizedResultApplySnapshots(ev?.payload);
               logOptimizeSyncDiag('tauri-optimizeRowsSync:received', {
                 token,
                 rows: getDiagRowsFingerprint(rows),
@@ -5329,31 +7417,7 @@ export default function App() {
     if (w.Plotly && typeof w.Plotly.newPlot === 'function') {
       return;
     }
-
-    await new Promise<void>((resolve, reject) => {
-      const existing = document.querySelector('script[data-coopt-plotly="1"]') as HTMLScriptElement | null;
-      if (existing) {
-        if (w.Plotly && typeof w.Plotly.newPlot === 'function') {
-          resolve();
-          return;
-        }
-        existing.addEventListener('load', () => resolve(), { once: true });
-        existing.addEventListener('error', () => reject(new Error('Failed to load Plotly')), { once: true });
-        return;
-      }
-
-      const script = document.createElement('script');
-      script.src = 'https://cdn.plot.ly/plotly-2.32.0.min.js';
-      script.async = true;
-      script.setAttribute('data-coopt-plotly', '1');
-      script.addEventListener('load', () => resolve(), { once: true });
-      script.addEventListener('error', () => reject(new Error('Failed to load Plotly')), { once: true });
-      document.head.appendChild(script);
-    });
-
-    if (!(window as any).Plotly || typeof (window as any).Plotly.newPlot !== 'function') {
-      throw new Error('Plotly is unavailable');
-    }
+    w.Plotly = Plotly;
   };
 
   const ensureRenderCanvasAttached = (): boolean => {
@@ -5452,13 +7516,6 @@ const collectLegacyCrossRays = async (
         return currentRenderRayCount;
       })();
 
-      const toNumber = (value: any) => {
-        const parsed = parseFloat(String(value ?? ''));
-        return Number.isFinite(parsed) ? parsed : 0;
-      };
-
-      let crossBeamResult: any = null;
-      const crossType = axis === 'YZ' ? 'vertical' : (axis === 'XZ' ? 'horizontal' : 'both');
       const requestedPupilSamplingMode = readCurrentForceMode() || undefined;
       const normalizedObjectRows = objectRows.map((row: any, index: number) => {
         const posNorm = String(row?.position ?? '').trim().toLowerCase().replace(/[\s_-]+/g, '');
@@ -5475,7 +7532,6 @@ const collectLegacyCrossRays = async (
         }
       });
 
-      const cacheHasExactRows = effectiveRayCount <= 5 || normalizedObjectRows.some((row: any) => isRenderImageHeightObjectRow(row));
       const cacheKey = buildRenderLegacyCrossRayCacheKey(
         opticalSystemRows,
         normalizedObjectRows,
@@ -5483,241 +7539,80 @@ const collectLegacyCrossRays = async (
         effectiveRayCount,
         primaryWavelength,
         requestedPupilSamplingMode,
-        cacheHasExactRows,
+        true,
       );
       const cachedRays = renderLegacyCrossRaysCache.get(cacheKey);
       if (cachedRays) {
         return attachRenderObjectColorSlots(cloneRenderLegacyCrossRays(cachedRays), normalizedObjectRows);
       }
 
-      const hasExactImageHeightRows = normalizedObjectRows.some((row: any) => isRenderImageHeightObjectRow(row));
-      if (effectiveRayCount <= 5 || hasExactImageHeightRows) {
-        const exactImageHeightRows = normalizedObjectRows.filter((row: any) => isRenderImageHeightObjectRow(row));
-        const exactNonImageHeightRows = normalizedObjectRows.filter((row: any) => !isRenderImageHeightObjectRow(row));
-        const exactImageHeightRays = buildExactRenderRaysForImageHeightObjects(
-          exactImageHeightRows,
-          opticalSystemRows,
-          primaryWavelength,
-          isInfiniteSystem ? 'infinite' : 'finite',
-          axis,
-          effectiveRayCount,
-        );
-        const exactLowCountRays = buildExactLowCountRenderRaysForObjects(
-          exactNonImageHeightRows,
-          opticalSystemRows,
-          primaryWavelength,
-          isInfiniteSystem ? 'infinite' : 'finite',
-          axis,
-          effectiveRayCount,
-        );
-        const mergedExactRays = [
-          ...(Array.isArray(exactImageHeightRays) ? exactImageHeightRays : []),
-          ...(Array.isArray(exactLowCountRays) ? exactLowCountRays : []),
-        ];
-        if (mergedExactRays.length > 0) {
-          const colorizedMergedExactRays = attachRenderObjectColorSlots(mergedExactRays, normalizedObjectRows);
-          renderLegacyCrossRaysCache.set(cacheKey, cloneRenderLegacyCrossRays(colorizedMergedExactRays));
-          clampRenderCacheSize(renderLegacyCrossRaysCache, RENDER_LEGACY_CROSS_RAYS_CACHE_LIMIT);
-          return colorizedMergedExactRays;
-        }
-      }
-
-      const directExactImageHeightRows: any[] = [];
-      const crossBeamGenerationRows: any[] = [];
-      normalizedObjectRows.forEach((row: any, index: number) => {
-        if (isRenderImageHeightObjectRow(row)) {
-          directExactImageHeightRows.push({
-            ...row,
-            objectIndex: Number.isFinite(Number(row?.objectIndex)) ? Number(row.objectIndex) : index,
-          });
-          return;
-        }
-
-        crossBeamGenerationRows.push({
-          ...row,
-          objectIndex: Number.isFinite(Number(row?.objectIndex)) ? Number(row.objectIndex) : index,
-        });
-      });
       try {
-        const classificationSummary = normalizedObjectRows.map((row: any, index: number) => {
-          const posNorm = String(row?.position ?? '').trim().toLowerCase().replace(/[\s_-]+/g, '');
-          const originalPosNorm = String(row?.__cooptOriginalPosition ?? '').trim().toLowerCase().replace(/[\s_-]+/g, '');
-          const storedTarget = row?.__cooptImageHeightTarget;
-          const hasStoredImageHeightTarget = !!(
-            storedTarget
-            && Number.isFinite(Number(storedTarget.x))
-            && Number.isFinite(Number(storedTarget.y))
-          );
-          return {
-            index,
-            objectIndex: Number.isFinite(Number(row?.objectIndex)) ? Number(row.objectIndex) : index,
-            position: row?.position ?? null,
-            originalPosition: row?.__cooptOriginalPosition ?? null,
-            posNorm,
-            originalPosNorm,
-            hasStoredImageHeightTarget,
-            bucket: isRenderImageHeightObjectRow(row) ? 'exact-imageheight' : 'legacy-crossbeam',
-          };
-        });
+        const classificationSummary = normalizedObjectRows.map((row: any, index: number) => ({
+          index,
+          objectIndex: Number.isFinite(Number(row?.objectIndex)) ? Number(row.objectIndex) : index,
+          position: row?.position ?? null,
+          originalPosition: row?.__cooptOriginalPosition ?? null,
+          bucket: isRenderImageHeightObjectRow(row) ? 'exact-imageheight' : 'exact-cross',
+        }));
         (w as any).__COOPT_LAST_RENDER_IMAGEHEIGHT_CLASSIFICATION = {
           at: new Date().toISOString(),
           axis,
           effectiveRayCount,
           isInfiniteSystem,
-          directExactImageHeightCount: directExactImageHeightRows.length,
-          legacyCrossBeamCount: crossBeamGenerationRows.length,
+          directExactImageHeightCount: normalizedObjectRows.filter((row: any) => isRenderImageHeightObjectRow(row)).length,
+          legacyCrossBeamCount: 0,
           rows: classificationSummary,
+          objectDebug: [],
+          exactImageHeightRayCount: 0,
         };
       } catch (_) {}
+
+      // Always use exact rays for render window
+      const exactImageHeightRows = normalizedObjectRows.filter((row: any) => isRenderImageHeightObjectRow(row));
+      const exactNonImageHeightRows = normalizedObjectRows.filter((row: any) => !isRenderImageHeightObjectRow(row));
       const exactImageHeightRays = buildExactRenderRaysForImageHeightObjects(
-        directExactImageHeightRows,
+        exactImageHeightRows,
         opticalSystemRows,
         primaryWavelength,
         isInfiniteSystem ? 'infinite' : 'finite',
         axis,
         effectiveRayCount,
       );
-      try {
-        const lastClassification = (w as any).__COOPT_LAST_RENDER_IMAGEHEIGHT_CLASSIFICATION;
-        if (lastClassification && typeof lastClassification === 'object') {
-          lastClassification.exactImageHeightRayCount = Array.isArray(exactImageHeightRays) ? exactImageHeightRays.length : 0;
-          lastClassification.objectDebug = Array.isArray((exactImageHeightRays as any)?.__cooptExactRenderDebug)
-            ? (exactImageHeightRays as any).__cooptExactRenderDebug
-            : [];
-        }
-      } catch (_) {}
-      const generateStartMs = performance.now();
-      if (crossBeamGenerationRows.length > 0 && isInfiniteSystem && typeof w.generateInfiniteSystemCrossBeam === 'function') {
-        const objectAngles = crossBeamGenerationRows.map((row: any) => {
-          return {
-            x: toNumber(row?.xHeightAngle ?? row?.x),
-            y: toNumber(row?.yHeightAngle ?? row?.y),
-            objectIndex: Number.isFinite(Number(row?.objectIndex)) ? Number(row.objectIndex) : 0,
-          };
-        });
+      const exactLowCountRays = buildExactLowCountRenderRaysForObjects(
+        exactNonImageHeightRows,
+        opticalSystemRows,
+        primaryWavelength,
+        isInfiniteSystem ? 'infinite' : 'finite',
+        axis,
+        effectiveRayCount,
+      );
+      const mergedExactRays = [
+        ...(Array.isArray(exactImageHeightRays) ? exactImageHeightRays : []),
+        ...(Array.isArray(exactLowCountRays) ? exactLowCountRays : []),
+      ];
+      let allExactRays = mergedExactRays;
 
-        const isImageRow = (row: any) => {
-          const raw = row?.['object type'] ?? row?.object ?? row?.Object ?? row?.type ?? '';
-          const normalized = String(raw).trim().toLowerCase().replace(/[\s_-]+/g, '');
-          return normalized === 'image' || normalized.startsWith('image');
-        };
-        const imageSurfaceIndex = opticalSystemRows.findIndex((row: any) => row && isImageRow(row));
-        const targetSurfaceIndex = imageSurfaceIndex >= 0 ? imageSurfaceIndex : Math.max(0, opticalSystemRows.length - 1);
-
-        crossBeamResult = await w.generateInfiniteSystemCrossBeam(opticalSystemRows, objectAngles, {
-          rayCount: effectiveRayCount,
-          debugMode: false,
-          wavelength: primaryWavelength,
-          useRustWasm: true,
-          crossType,
-          pupilSamplingMode: requestedPupilSamplingMode,
-          targetSurfaceIndex,
-          angleUnit: 'deg',
-          chiefZ: -20
-        });
-      } else if (crossBeamGenerationRows.length > 0 && typeof w.generateCrossBeam === 'function') {
-        const allObjectPositions = crossBeamGenerationRows.map((row: any, index: number) => {
-          if (Array.isArray(row)) {
-            return { x: toNumber(row[1]), y: toNumber(row[2]), z: 0, objectIndex: index };
-          }
-          return {
-            x: toNumber(row?.xHeightAngle ?? row?.x ?? row?.height ?? row?.heightX),
-            y: toNumber(row?.yHeightAngle ?? row?.y ?? row?.height ?? row?.heightY),
-            z: 0,
-            objectIndex: row?.objectIndex ?? index
-          };
-        });
-
-        crossBeamResult = await w.generateCrossBeam(opticalSystemRows, allObjectPositions, {
-          rayCount: effectiveRayCount,
-          debugMode: false,
-          wavelength: primaryWavelength,
-          useRustWasm: true,
-          crossType
-        });
+      // Fallback exact generation path for windows where object rows are sparse/unavailable.
+      if ((!Array.isArray(allExactRays) || allExactRays.length === 0) && normalizedObjectRows.length > 0) {
+        const fallbackExactRays = buildExactLowCountRenderRaysForObjects(
+          normalizedObjectRows,
+          opticalSystemRows,
+          primaryWavelength,
+          isInfiniteSystem ? 'infinite' : 'finite',
+          axis,
+          effectiveRayCount,
+        );
+        allExactRays = Array.isArray(fallbackExactRays) ? fallbackExactRays : [];
       }
-      recordCooptPerfSample('collectLegacyCrossRays.generate', performance.now() - generateStartMs);
 
-      let allRays: any[] = [...exactImageHeightRays];
-      if (!crossBeamResult || crossBeamResult.success === false) {
+      if (!Array.isArray(allExactRays) || allExactRays.length === 0) {
         recordCooptPerfSample('collectLegacyCrossRays.normalize', 0);
         recordCooptPerfSample('collectLegacyCrossRays.limit', 0);
         recordCooptPerfSample('collectLegacyCrossRays.total', performance.now() - totalStartMs);
-        const colorizedAllRays = attachRenderObjectColorSlots(allRays, normalizedObjectRows);
-        if (allRays.length > 0) {
-          renderLegacyCrossRaysCache.set(cacheKey, cloneRenderLegacyCrossRays(colorizedAllRays));
-          clampRenderCacheSize(renderLegacyCrossRaysCache, RENDER_LEGACY_CROSS_RAYS_CACHE_LIMIT);
-        }
-        return colorizedAllRays;
+        return [];
       }
 
-      const normalizeStartMs = performance.now();
-      const objectResults = Array.isArray(crossBeamResult.objectResults)
-        ? crossBeamResult.objectResults
-        : (Array.isArray(crossBeamResult.results) ? crossBeamResult.results : null);
-      if (objectResults) {
-        objectResults.forEach((result: any, resultIndex: number) => {
-          const objectIndex = Number.isFinite(Number(result?.objectIndex))
-            ? Number(result.objectIndex)
-            : resultIndex;
-          const tracedRays = Array.isArray(result?.tracedRays)
-            ? result.tracedRays
-            : (Array.isArray(result?.rays) ? result.rays : []);
-
-          const normalized = tracedRays.map((ray: any) => {
-            const fallbackType = ray?.type || ray?.beamType || 'chief';
-            const fallbackSide = ray?.side;
-            const resolvedObjectIndex = Number.isFinite(Number(ray?.objectIndex))
-              ? Number(ray.objectIndex)
-              : objectIndex;
-            return {
-              ...ray,
-              objectIndex: resolvedObjectIndex,
-              originalRay: {
-                ...(ray?.originalRay || {}),
-                type: ray?.originalRay?.type || fallbackType,
-                side: ray?.originalRay?.side || fallbackSide,
-                objectIndex: Number.isFinite(Number(ray?.originalRay?.objectIndex))
-                  ? Number(ray.originalRay.objectIndex)
-                  : resolvedObjectIndex
-              }
-            };
-          });
-          allRays = allRays.concat(normalized);
-        });
-      } else if (
-        crossBeamResult.allCrossBeamRays && Array.isArray(crossBeamResult.allCrossBeamRays) &&
-        crossBeamResult.allTracedRays && Array.isArray(crossBeamResult.allTracedRays)
-      ) {
-        // Fallback only for legacy return shapes. Index-based zipping is unsafe when
-        // per-object tracing drops rays, so prefer objectResults/results above.
-        allRays = allRays.concat(crossBeamResult.allTracedRays.map((tracedRay: any, index: number) => {
-          const crossRay = crossBeamResult.allCrossBeamRays[index];
-          if (crossRay) {
-            tracedRay.type = tracedRay.type ?? crossRay.type;
-            tracedRay.beamType = tracedRay.beamType ?? crossRay.beamType;
-            tracedRay.side = tracedRay.side ?? crossRay.side;
-            tracedRay.objectIndex = tracedRay.objectIndex ?? crossRay.objectIndex;
-            tracedRay.originalRay = {
-              ...(crossRay || {}),
-              ...(tracedRay.originalRay || {}),
-              type: tracedRay.originalRay?.type || crossRay.type,
-              side: tracedRay.originalRay?.side || crossRay.side,
-              objectIndex: tracedRay.originalRay?.objectIndex ?? tracedRay.objectIndex ?? crossRay.objectIndex
-            };
-          }
-          return tracedRay;
-        }));
-      } else if (crossBeamResult.allCrossBeamRays && Array.isArray(crossBeamResult.allCrossBeamRays)) {
-        allRays = allRays.concat(crossBeamResult.allCrossBeamRays);
-      } else if (crossBeamResult.allTracedRays && Array.isArray(crossBeamResult.allTracedRays)) {
-        allRays = allRays.concat(crossBeamResult.allTracedRays);
-      } else if (crossBeamResult.tracedRays && Array.isArray(crossBeamResult.tracedRays)) {
-        allRays = allRays.concat(crossBeamResult.tracedRays);
-      } else if (Array.isArray(crossBeamResult)) {
-        allRays = allRays.concat(crossBeamResult);
-      }
-      const normalizedAllRaysRaw = Array.isArray(allRays) ? allRays.map((ray: any) => {
+      const normalizedAllRaysRaw = allExactRays.map((ray: any) => {
         const inferredObjectIndex = Number.isFinite(Number(ray?.objectIndex))
           ? Number(ray.objectIndex)
           : (Number.isFinite(Number(ray?.originalRay?.objectIndex))
@@ -5730,17 +7625,87 @@ const collectLegacyCrossRays = async (
             ...(ray?.originalRay || {}),
             type: ray?.originalRay?.type || ray?.type,
             side: ray?.originalRay?.side || ray?.side,
-            objectIndex: inferredObjectIndex
-          }
+            objectIndex: inferredObjectIndex,
+          },
         };
-      }) : [];
-      const normalizedAllRays = normalizedAllRaysRaw;
-      recordCooptPerfSample('collectLegacyCrossRays.normalize', performance.now() - normalizeStartMs);
+      });
+      const stopSurfaceIndex = opticalSystemRows.findIndex((row: any) => {
+        const raw = row?.['object type'] ?? row?.object ?? row?.Object ?? row?.type ?? '';
+        return String(raw).trim().toLowerCase().replace(/[\s_-]+/g, '') === 'stop';
+      });
+      const getStopPoint = (ray: any) => stopSurfaceIndex >= 0
+        ? getRenderTargetPointFromRayPath(ray?.rayPath, opticalSystemRows, stopSurfaceIndex)
+        : null;
+      const onAxisRays = normalizedAllRaysRaw.filter((ray: any) => Number(ray?.objectIndex) === 0);
+      const onAxisStopPoints = onAxisRays.map(getStopPoint).filter((point: any) => (
+        point && Number.isFinite(Number(point.x)) && Number.isFinite(Number(point.y))
+      ));
+      const onAxisStopLimits = onAxisStopPoints.length > 0
+        ? {
+            minX: Math.min(...onAxisStopPoints.map((point: any) => Number(point.x))),
+            maxX: Math.max(...onAxisStopPoints.map((point: any) => Number(point.x))),
+            minY: Math.min(...onAxisStopPoints.map((point: any) => Number(point.y))),
+            maxY: Math.max(...onAxisStopPoints.map((point: any) => Number(point.y))),
+          }
+        : null;
+      const chiefByObject = new Map<number, any>();
+      normalizedAllRaysRaw.forEach((ray: any) => {
+        const type = String(ray?.originalRay?.type ?? ray?.type ?? '').trim().toLowerCase();
+        if (type === 'chief') chiefByObject.set(Number(ray.objectIndex), ray);
+      });
+      const normalizedAllRays = normalizedAllRaysRaw.map((ray: any) => {
+        const objectIndex = Number(ray?.objectIndex);
+        if (!onAxisStopLimits || objectIndex === 0) return ray;
+        const stopPoint = getStopPoint(ray);
+        const chief = chiefByObject.get(objectIndex);
+        const chiefStopPoint = getStopPoint(chief);
+        if (!stopPoint || !chiefStopPoint) return ray;
+        let fraction = 1;
+        (['x', 'y'] as const).forEach((coordinateAxis) => {
+          const coordinate = Number(stopPoint[coordinateAxis]);
+          const chiefCoordinate = Number(chiefStopPoint[coordinateAxis]);
+          const minLimit = coordinateAxis === 'x' ? onAxisStopLimits.minX : onAxisStopLimits.minY;
+          const maxLimit = coordinateAxis === 'x' ? onAxisStopLimits.maxX : onAxisStopLimits.maxY;
+          const limitedCoordinate = Math.max(minLimit, Math.min(maxLimit, coordinate));
+          const span = coordinate - chiefCoordinate;
+          if (Number.isFinite(coordinate) && Number.isFinite(chiefCoordinate) && Math.abs(span) > 1e-12) {
+            fraction = Math.min(fraction, Math.max(0, Math.min(1, (limitedCoordinate - chiefCoordinate) / span)));
+          }
+        });
+        if (fraction >= 1 - 1e-9) return ray;
+        const chiefPath = Array.isArray(chief?.rayPath) ? chief.rayPath : [];
+        const rayPath = Array.isArray(ray?.rayPath) ? ray.rayPath : [];
+        const pointCount = Math.min(chiefPath.length, rayPath.length);
+        if (pointCount < 2) return ray;
+        const constrainedPath = Array.from({ length: pointCount }, (_, pointIndex) => ({
+          ...rayPath[pointIndex],
+          x: Number(chiefPath[pointIndex].x) + (Number(rayPath[pointIndex].x) - Number(chiefPath[pointIndex].x)) * fraction,
+          y: Number(chiefPath[pointIndex].y) + (Number(rayPath[pointIndex].y) - Number(chiefPath[pointIndex].y)) * fraction,
+          z: Number(chiefPath[pointIndex].z) + (Number(rayPath[pointIndex].z) - Number(chiefPath[pointIndex].z)) * fraction,
+        }));
+        return {
+          ...ray,
+          rayPath: constrainedPath,
+          __cooptStopXCoord: Number(chiefStopPoint.x) + (Number(stopPoint.x) - Number(chiefStopPoint.x)) * fraction,
+          __cooptStopYCoord: Number(chiefStopPoint.y) + (Number(stopPoint.y) - Number(chiefStopPoint.y)) * fraction,
+          originalRay: {
+            ...(ray.originalRay || {}),
+            __cooptStopXCoord: Number(chiefStopPoint.x) + (Number(stopPoint.x) - Number(chiefStopPoint.x)) * fraction,
+            __cooptStopYCoord: Number(chiefStopPoint.y) + (Number(stopPoint.y) - Number(chiefStopPoint.y)) * fraction,
+          },
+        };
+      });
+      recordCooptPerfSample('collectLegacyCrossRays.normalize', 0);
 
-      const desiredCount = effectiveRayCount;
-      const limitStartMs = performance.now();
+      const normalizedAxisCount = effectiveRayCount > 1 && effectiveRayCount % 2 === 0
+        ? effectiveRayCount + 1
+        : effectiveRayCount;
+      const desiredCount = axis === 'BOTH'
+        ? Math.max(1, 2 * normalizedAxisCount - 1)
+        : normalizedAxisCount;
       const exactImageHeightRaysOnly = normalizedAllRays.filter((ray: any) => ray?.__cooptImageHeightExactRender === true);
-      const limitCandidateRays = normalizedAllRays.filter((ray: any) => ray?.__cooptImageHeightExactRender !== true);
+      const nonExactCandidateRays = normalizedAllRays.filter((ray: any) => ray?.__cooptImageHeightExactRender !== true);
+      const limitCandidateRays = nonExactCandidateRays;
       const grouped = new Map<number, any[]>();
       limitCandidateRays.forEach((ray: any) => {
         const objectIndex = Number.isFinite(Number(ray?.objectIndex)) ? Number(ray.objectIndex) : 0;
@@ -5749,36 +7714,48 @@ const collectLegacyCrossRays = async (
       });
 
       const limitedRays: any[] = [...exactImageHeightRaysOnly];
-      const perObjectCount = {};
+      const perObjectCount: Record<number, number> = {};
       exactImageHeightRaysOnly.forEach((ray: any) => {
         const objectIndex = Number.isFinite(Number(ray?.objectIndex)) ? Number(ray.objectIndex) : 0;
         perObjectCount[objectIndex] = (Number(perObjectCount[objectIndex]) || 0) + 1;
       });
+
       grouped.forEach((rays, objectIndex) => {
-        const chief = rays.filter((r: any) => String(r?.originalRay?.type || r?.type || '').toLowerCase() === 'chief');
-        const nonChief = rays.filter((r: any) => String(r?.originalRay?.type || r?.type || '').toLowerCase() !== 'chief');
-
-        const ordered = [...chief, ...nonChief]
-          .sort(compareCrossRayDrawOrder)
-          .map((r: any) => ({
-          ...r,
-          objectIndex,
-          originalRay: {
-            ...(r?.originalRay || {}),
-            type: r?.originalRay?.type || r?.type,
-            side: r?.originalRay?.side || r?.side,
-            objectIndex
-          }
-          }));
-
         const alreadyKept = Number(perObjectCount[objectIndex]) || 0;
         const remainingSlots = Math.max(0, desiredCount - alreadyKept);
-        const limited = remainingSlots > 0 ? selectCrossRaysForAxis(ordered, remainingSlots, axis) : [];
-        perObjectCount[objectIndex] = alreadyKept + limited.length;
-        limitedRays.push(...limited);
+        const pinnedCandidates = Array.isArray(rays)
+          ? rays.filter((ray: any) => ray?.__cooptPinnedLowCount === true || ray?.originalRay?.__cooptPinnedLowCount === true)
+          : [];
+        const selected = remainingSlots > 0
+          ? (() => {
+              if (pinnedCandidates.length <= 0) {
+                return selectCrossRaysForAxis(rays, remainingSlots, axis);
+              }
+              const orderedAll = Array.isArray(rays) ? [...rays].sort(compareCrossRayDrawOrder) : [];
+              const chief = orderedAll.find((ray: any) => String(ray?.originalRay?.type ?? ray?.type ?? '').trim().toLowerCase() === 'chief') || null;
+              const pool = [...pinnedCandidates].sort(compareCrossRayDrawOrder);
+              const picked: any[] = [];
+              if (chief) picked.push(chief);
+              for (const candidate of pool) {
+                if (picked.length >= remainingSlots) break;
+                if (picked.includes(candidate)) continue;
+                picked.push(candidate);
+              }
+              if (picked.length < remainingSlots) {
+                for (const candidate of orderedAll) {
+                  if (picked.length >= remainingSlots) break;
+                  if (picked.includes(candidate)) continue;
+                  picked.push(candidate);
+                }
+              }
+              return picked.slice(0, remainingSlots);
+            })()
+          : [];
+        perObjectCount[objectIndex] = alreadyKept + selected.length;
+        limitedRays.push(...selected);
       });
 
-      const finalRays = directExactImageHeightRows.length > 0
+      const finalRays = exactImageHeightRows.length > 0
         ? limitedRays
         : replaceImageHeightChiefRaysWithExactRenderTrace(
             limitedRays,
@@ -5788,17 +7765,25 @@ const collectLegacyCrossRays = async (
             isInfiniteSystem,
           );
       const colorizedFinalRays = attachRenderObjectColorSlots(finalRays, normalizedObjectRows);
-
-      recordCooptPerfSample('collectLegacyCrossRays.limit', performance.now() - limitStartMs);
+      recordCooptPerfSample('collectLegacyCrossRays.limit', 0);
       recordCooptPerfSample('collectLegacyCrossRays.total', performance.now() - totalStartMs);
+
+      try {
+        const lastClassification = (w as any).__COOPT_LAST_RENDER_IMAGEHEIGHT_CLASSIFICATION;
+        if (lastClassification && typeof lastClassification === 'object') {
+          lastClassification.exactImageHeightRayCount = Array.isArray(colorizedFinalRays) ? colorizedFinalRays.length : 0;
+          lastClassification.objectDebug = Array.isArray((exactImageHeightRays as any)?.__cooptExactRenderDebug)
+            ? (exactImageHeightRays as any).__cooptExactRenderDebug
+            : [];
+        }
+      } catch (_) {}
 
       renderLegacyCrossRaysCache.set(cacheKey, cloneRenderLegacyCrossRays(colorizedFinalRays));
       clampRenderCacheSize(renderLegacyCrossRaysCache, RENDER_LEGACY_CROSS_RAYS_CACHE_LIMIT);
-
       return colorizedFinalRays;
     } catch (error) {
       recordCooptPerfSample('collectLegacyCrossRays.total', performance.now() - totalStartMs);
-      console.error('[RenderWindow] Legacy cross-beam generation failed:', error);
+      console.warn('[RenderWindow] Exact ray generation failed:', error);
       return [];
     }
   };
@@ -6290,19 +8275,29 @@ const collectLegacyCrossRays = async (
     renderDeferredFullPassTimerRef.current = window.setTimeout(() => {
       renderDeferredFullPassTimerRef.current = null;
       if (!isLatestRenderDrawRequest(requestId)) return;
-      scheduleRenderRedraw(undefined, undefined, beginRenderDrawRequest(), { useLiveRayCount: true }).catch(() => {
-        setRenderWindowStatus('Draw failed');
+      // Yield two animation frames so the quick-pass 3D result actually paints
+      // before the heavy (synchronous) full ray-tracing pass blocks the main
+      // thread. Without this, the last painted frame stays stale (e.g. the
+      // "Initializing scene..." status) for the entire trace duration.
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          if (!isLatestRenderDrawRequest(requestId)) return;
+          scheduleRenderRedraw(undefined, undefined, beginRenderDrawRequest(), { useLiveRayCount: true }).catch(() => {
+            setRenderWindowStatus('Draw failed');
+          });
+        });
       });
     }, 0);
   };
 
-  const buildRenderSyncSignature = (rows: any[], redrawOptions?: RenderRedrawOptions): string => {
+  const buildRenderSyncSignature = (rows: any[], objectRows?: any[], redrawOptions?: RenderRedrawOptions): string => {
     const quickRayCount = resolveQuickInitialRenderRayCount(redrawOptions);
     return [
       renderViewModeRef.current,
       renderViewAxisRef.current,
       Number(quickRayCount || resolveRenderRedrawRayCountOverride(redrawOptions) || getLiveRenderRayCount(renderRayCountRef.current) || 0),
       buildRenderRowsSignature(rows),
+      buildRenderObjectRowsSignature(Array.isArray(objectRows) ? objectRows : []),
     ].join('#');
   };
 
@@ -6444,8 +8439,9 @@ const collectLegacyCrossRays = async (
       const renderObjectRows = !compareEnabled ? getRenderObjectRows(hostWindow, rows) : [];
       const renderSourceRows = !compareEnabled ? getRenderSourceRows(hostWindow) : [];
       const imageSemidiaWarning = !compareEnabled ? getRenderImageSemidiaWarning(rows, renderObjectRows) : null;
-      const rowsWithDisplaySpacing = !compareEnabled ? applyRenderImageHeightDisplaySpacing(rows, renderObjectRows) : rows;
-      const rowsForRender = !compareEnabled ? applyRenderImageSemidiaWarning(rowsWithDisplaySpacing, imageSemidiaWarning) : rows;
+      const rowsWithObjectDistance = !compareEnabled ? syncRenderObjectDistanceFromConfig(rows, hostWindow) : rows;
+      const rowsWithDisplaySpacing = !compareEnabled ? applyRenderImageHeightDisplaySpacing(rowsWithObjectDistance, renderObjectRows) : rowsWithObjectDistance;
+      const rowsForRender = !compareEnabled ? applyRenderImageSemidiaWarning(rowsWithDisplaySpacing, imageSemidiaWarning) : rowsWithObjectDistance;
       renderImageSemidiaWarningRef.current = imageSemidiaWarning;
       let rayCollectMs = 0;
       let rayDrawMs = 0;
@@ -6514,9 +8510,9 @@ const collectLegacyCrossRays = async (
               showSurfaceOrigins: false,
               showSemidiaRing: false,
               showMirrorBackText: false,
-              showDesignIntentLabels: renderShowDesignIntentLabels,
-              showPrincipalPointLabels: renderShowPrincipalPointLabels,
-              showSurfaceNumberLabels: renderShowSurfaceNumberLabels,
+              showDesignIntentLabels: renderLabelVisibilityRef.current.designIntent,
+              showPrincipalPointLabels: renderLabelVisibilityRef.current.principalPoints,
+              showSurfaceNumberLabels: renderLabelVisibilityRef.current.surfaceNumbers,
               crossSectionDirection: axis,
               crossSectionCenterOffset: 0
             });
@@ -6532,9 +8528,9 @@ const collectLegacyCrossRays = async (
               rayCountOverride: effectiveRayCountOverride,
             });
             rayCollectMs += performance.now() - collectStartMs;
-            if (compareRays.length > 0 && typeof w.drawCrossBeamRays === 'function') {
+            if (compareRays.length > 0 && typeof w.drawSectionPlaneRays === 'function') {
               const drawStartMs = performance.now();
-              w.drawCrossBeamRays(compareRays, group);
+              w.drawSectionPlaneRays(compareRays, group);
               rayDrawMs += performance.now() - drawStartMs;
             }
           }
@@ -6546,9 +8542,9 @@ const collectLegacyCrossRays = async (
             showSurfaceOrigins: false,
             showSemidiaRing: false,
             showMirrorBackText: false,
-            showDesignIntentLabels: renderShowDesignIntentLabels,
-            showPrincipalPointLabels: renderShowPrincipalPointLabels,
-            showSurfaceNumberLabels: renderShowSurfaceNumberLabels,
+            showDesignIntentLabels: renderLabelVisibilityRef.current.designIntent,
+            showPrincipalPointLabels: renderLabelVisibilityRef.current.principalPoints,
+            showSurfaceNumberLabels: renderLabelVisibilityRef.current.surfaceNumbers,
             crossSectionDirection: axis,
             crossSectionCenterOffset: 0
           });
@@ -6570,17 +8566,38 @@ const collectLegacyCrossRays = async (
         } catch (_) {}
       }
 
+      if (!compareEnabled && sceneForDraw) {
+        try {
+          applyRenderWindowDirectCrossFill(sceneForDraw, axis, rowsForRender);
+        } catch (fillErr) {
+          console.warn('[RenderWindow] Cross-section lens fill failed:', fillErr);
+        }
+      }
+
       if (!compareEnabled && !shouldSkipRayGeneration) {
         const collectStartMs = performance.now();
         const legacyCrossRays = await collectLegacyCrossRays(
           rowsForRender,
           axis,
-          Array.isArray(renderObjectRows) && renderObjectRows.length > 0 ? renderObjectRows : undefined,
+          Array.isArray(renderObjectRows) ? renderObjectRows : [],
           {
             rayCountOverride: effectiveRayCountOverride,
           }
         );
-        const filteredCrossRays = legacyCrossRays;
+        const groupedSectionRays = new Map<number, any[]>();
+        (Array.isArray(legacyCrossRays) ? legacyCrossRays : []).forEach((ray: any) => {
+          const rawObjectIndex = Number(ray?.objectIndex ?? ray?.originalRay?.objectIndex ?? 0);
+          const objectIndex = Number.isFinite(rawObjectIndex) ? rawObjectIndex : 0;
+          if (!groupedSectionRays.has(objectIndex)) groupedSectionRays.set(objectIndex, []);
+          groupedSectionRays.get(objectIndex)!.push(ray);
+        });
+        const requestedSectionRayCount = Math.max(1, Math.floor(Number(effectiveRayCountOverride) || 1));
+        const sectionAxisRayCount = requestedSectionRayCount > 1 && requestedSectionRayCount % 2 === 0
+          ? requestedSectionRayCount + 1
+          : requestedSectionRayCount;
+        const sectionRays = Array.from(groupedSectionRays.entries())
+          .sort((a, b) => a[0] - b[0])
+          .flatMap(([, group]) => selectCrossRaysForAxis(group, sectionAxisRayCount, axis));
         rayCollectMs += performance.now() - collectStartMs;
         if (!isLatestRenderDrawRequest(requestId)) {
           return false;
@@ -6595,7 +8612,7 @@ const collectLegacyCrossRays = async (
             });
             const targetSurfaceIndex = imageSurfaceIndex >= 0 ? imageSurfaceIndex : Math.max(0, rows.length - 1);
             showDrawCrossCoordinateReport(
-              filteredCrossRays,
+              sectionRays,
               rowsForRender,
               Array.isArray(renderObjectRows) ? renderObjectRows : [],
               targetSurfaceIndex,
@@ -6603,60 +8620,30 @@ const collectLegacyCrossRays = async (
             );
           }
         } catch (_) {}
-        try {
-          const classification = (w as any).__COOPT_LAST_RENDER_IMAGEHEIGHT_CLASSIFICATION;
-          if (classification && hasImageHeightRows) {
-            const rowSummary = Array.isArray(classification.rows)
-              ? classification.rows.map((entry: any) => {
-                  const objectIndex = Number.isFinite(Number(entry?.objectIndex)) ? Number(entry.objectIndex) : '?';
-                  const bucket = String(entry?.bucket ?? 'unknown');
-                  const position = String(entry?.position ?? '');
-                  const originalPosition = String(entry?.originalPosition ?? '');
-                  return `obj${objectIndex + 1}:${bucket}:${position}${originalPosition ? `/${originalPosition}` : ''}`;
-                }).join(' | ')
-              : 'rows=n/a';
-            const objectDebugSummary = Array.isArray(classification.objectDebug)
-              ? classification.objectDebug.map((entry: any) => {
-                  const objectIndex = Number.isFinite(Number(entry?.objectIndex)) ? Number(entry.objectIndex) : '?';
-                  const residualRaw = entry?.chiefResidualMm;
-                  const residualNumber = typeof residualRaw === 'number' ? residualRaw : NaN;
-                  const residualLabel = Number.isFinite(residualNumber)
-                    ? ` r=${residualNumber.toFixed(4)}`
-                    : ' r=-';
-                  return `obj${objectIndex + 1}:${Number(entry?.kept) || 0}/${Number(entry?.starts) || 0}/${Number(entry?.requested) || 0}${residualLabel}`;
-                }).join(' | ')
-              : 'debug=n/a';
-            setRenderVisibleDebug([
-              `[ImageHeight ${axis}] req=${Number(classification.effectiveRayCount) || 0} exactRows=${Number(classification.directExactImageHeightCount) || 0} legacyRows=${Number(classification.legacyCrossBeamCount) || 0} exactRays=${Number(classification.exactImageHeightRayCount) || 0}`,
-              objectDebugSummary,
-              rowSummary,
-            ].join('\n'));
-          } else {
-            setRenderVisibleDebug('');
-          }
-        } catch (_) {
-          setRenderVisibleDebug('');
-        }
-        if (filteredCrossRays.length > 0 && typeof w.drawCrossBeamRays === 'function') {
+        if (sectionRays.length > 0 && typeof w.drawSectionPlaneRays === 'function') {
           const drawStartMs = performance.now();
-          w.drawCrossBeamRays(filteredCrossRays, sceneForDraw);
+          w.drawSectionPlaneRays(sectionRays, sceneForDraw);
           rayDrawMs += performance.now() - drawStartMs;
         }
-        try {
-          applyRenderWindowDirectCrossFill(sceneForDraw, axis, rowsForRender);
-        } catch (fillErr) {
-          console.warn('[RenderWindow] Cross-section lens fill failed:', fillErr);
-        }
-
       }
       if (rayCollectMs > 0) timingStages.push({ label: 'rayCollect', ms: rayCollectMs });
       if (rayDrawMs > 0) timingStages.push({ label: 'rayDraw', ms: rayDrawMs });
 
       const cameraStartMs = performance.now();
       if (axis === 'XZ' && typeof w.setCameraForXZCrossSection === 'function') {
-        w.setCameraForXZCrossSection({ includeRayStartMargin: true, storeDrawCrossBounds: true });
+        w.setCameraForXZCrossSection({
+          includeRayStartMargin: true,
+          storeDrawCrossBounds: true,
+          centerVerticalOnOpticalAxis: true,
+          fitOpticalSystemOnly: true,
+        });
       } else if (axis === 'YZ' && typeof w.setCameraForYZCrossSection === 'function') {
-        w.setCameraForYZCrossSection({ includeRayStartMargin: true, storeDrawCrossBounds: true });
+        w.setCameraForYZCrossSection({
+          includeRayStartMargin: true,
+          storeDrawCrossBounds: true,
+          centerVerticalOnOpticalAxis: true,
+          fitOpticalSystemOnly: true,
+        });
       }
       timingStages.push({ label: 'camera', ms: performance.now() - cameraStartMs });
 
@@ -6712,7 +8699,7 @@ const collectLegacyCrossRays = async (
     const quickInitialRayCount = resolveQuickInitialRenderRayCount(redrawOptions);
     const fullRayCount = resolveRenderRedrawRayCountOverride(redrawOptions);
     const effectiveRayCountOverride = quickInitialRayCount || fullRayCount;
-    const shouldSkipRayGeneration = redrawOptions?.skipRayGeneration === true;
+    const shouldSkipRayGeneration = redrawOptions?.skipRayGeneration === true || portRoutedRenderActiveRef.current;
     const rustOriginsGlobal = (typeof globalThis !== 'undefined') ? (globalThis as any) : null;
     const hadOwnRustOriginsFlag = !!(rustOriginsGlobal && Object.prototype.hasOwnProperty.call(rustOriginsGlobal, '__COOPT_USE_RUST_SURFACE_ORIGINS'));
     const previousRustOriginsFlag = rustOriginsGlobal ? rustOriginsGlobal.__COOPT_USE_RUST_SURFACE_ORIGINS : undefined;
@@ -6756,14 +8743,55 @@ const collectLegacyCrossRays = async (
 
       const renderObjectRows = getRenderObjectRows(hostWindow, rows);
       const imageSemidiaWarning = getRenderImageSemidiaWarning(rows, renderObjectRows);
-      const rowsWithDisplaySpacing = applyRenderImageHeightDisplaySpacing(rows, renderObjectRows);
+      const rowsWithObjectDistance = syncRenderObjectDistanceFromConfig(rows, hostWindow);
+      const rowsWithDisplaySpacing = applyRenderImageHeightDisplaySpacing(rowsWithObjectDistance, renderObjectRows);
       const rowsForRender = applyRenderImageSemidiaWarning(rowsWithDisplaySpacing, imageSemidiaWarning);
       renderImageSemidiaWarningRef.current = imageSemidiaWarning;
 
-      const sceneForDraw = w.scene || (typeof w.getScene === 'function' ? w.getScene() : null);
+      let sceneForDraw = w.scene || (typeof w.getScene === 'function' ? w.getScene() : null);
       if (!sceneForDraw) {
-        setRenderWindowStatus('Scene unavailable');
-        return false;
+        setRenderWindowStatus('Initializing scene...');
+        const sceneWaitStartMs = performance.now();
+        const g = (typeof globalThis !== 'undefined') ? (globalThis as any) : null;
+        const sceneWaitBudgetMs = Number.isFinite(Number(g?.__COOPT_RENDER_SCENE_WAIT_MS))
+          ? Math.max(0, Math.floor(Number(g.__COOPT_RENDER_SCENE_WAIT_MS)))
+          : 10000;
+        const scenePollMs = Number.isFinite(Number(g?.__COOPT_RENDER_SCENE_POLL_MS))
+          ? Math.max(16, Math.floor(Number(g.__COOPT_RENDER_SCENE_POLL_MS)))
+          : 40;
+        let attemptCount = 0;
+
+        const waitForScenePoll = () => new Promise<void>((resolve) => {
+          window.setTimeout(() => resolve(), scenePollMs);
+        });
+
+        // In hidden/inactive windows requestAnimationFrame can be heavily throttled
+        // or suspended, so use a time-based poll to avoid getting stuck.
+        while (!sceneForDraw && (performance.now() - sceneWaitStartMs) < sceneWaitBudgetMs) {
+          if (!isLatestRenderDrawRequest(requestId)) {
+            return false;
+          }
+          attemptCount += 1;
+          if (attemptCount === 1 || attemptCount % 25 === 0) {
+            const elapsedMs = Math.round(performance.now() - sceneWaitStartMs);
+            console.warn(`[RenderWindow] Waiting for scene initialization: ${elapsedMs}ms (attempt ${attemptCount})`);
+          }
+          if (attemptCount === 1 || attemptCount % 10 === 0) {
+            ensureRenderCanvasAttached();
+          }
+          await waitForScenePoll();
+          sceneForDraw = w.scene || (typeof w.getScene === 'function' ? w.getScene() : null);
+        }
+        if (!sceneForDraw) {
+          const elapsedMs = Math.round(performance.now() - sceneWaitStartMs);
+          console.error(`[RenderWindow] Scene initialization timed out after ${elapsedMs}ms (${attemptCount} polls)`);
+          setRenderWindowStatus('Scene unavailable');
+          return false;
+        }
+        const sceneWaitMs = performance.now() - sceneWaitStartMs;
+        timingStages.push({ label: 'sceneWait', ms: sceneWaitMs });
+        if (Array.isArray(startupStages)) updateRenderStartupBreakdown(timingStages);
+        console.log(`[RenderWindow] Scene ready after ${Math.round(sceneWaitMs)}ms`);
       }
 
       const g = (typeof globalThis !== 'undefined') ? (globalThis as any) : null;
@@ -6788,7 +8816,7 @@ const collectLegacyCrossRays = async (
             rows,
             prevOrigins || [],
             nextSurfaceOrigins,
-            renderShowDesignIntentLabels || renderShowPrincipalPointLabels || renderShowSurfaceNumberLabels,
+            renderLabelVisibilityRef.current.designIntent || renderLabelVisibilityRef.current.principalPoints || renderLabelVisibilityRef.current.surfaceNumbers,
           )
         ) {
           const renderer = w.renderer || (typeof w.getRenderer === 'function' ? w.getRenderer() : null);
@@ -6809,6 +8837,7 @@ const collectLegacyCrossRays = async (
       }
 
       const scenePrepStartMs = performance.now();
+      setRenderWindowStatus('Preparing render scene...');
   if (Array.isArray(startupStages)) updateRenderStartupBreakdown(timingStages);
       if (typeof w.clearAllOpticalElements === 'function') {
         try { w.clearAllOpticalElements(sceneForDraw); } catch (_) {}
@@ -6834,6 +8863,7 @@ const collectLegacyCrossRays = async (
           }
         }
         const surfacesStartMs = performance.now();
+        setRenderWindowStatus('Drawing surfaces...');
         w.drawOpticalSystemSurfaces({
           opticalSystemData: rowsForRender,
           surfaceOrigins: nextSurfaceOrigins,
@@ -6842,9 +8872,9 @@ const collectLegacyCrossRays = async (
           showSurfaceOrigins: false,
           showSemidiaRing: true,
           showMirrorBackText: false,
-          showDesignIntentLabels: renderShowDesignIntentLabels,
-          showPrincipalPointLabels: renderShowPrincipalPointLabels,
-          showSurfaceNumberLabels: renderShowSurfaceNumberLabels,
+          showDesignIntentLabels: renderLabelVisibilityRef.current.designIntent,
+          showPrincipalPointLabels: renderLabelVisibilityRef.current.principalPoints,
+          showSurfaceNumberLabels: renderLabelVisibilityRef.current.surfaceNumbers,
           surfaceMeshSegments: RENDER_3D_SURFACE_MESH_SEGMENTS,
           toricMeshSegments: RENDER_3D_TORIC_MESH_SEGMENTS,
           crossSectionDirection: 'YZ',
@@ -6854,17 +8884,131 @@ const collectLegacyCrossRays = async (
         if (Array.isArray(startupStages)) updateRenderStartupBreakdown(timingStages);
       }
 
+      if (renderShowSolids) {
+        const solidsStartMs = performance.now();
+        setRenderWindowStatus('Building solid lenses...');
+        const solidScene = createOpticalSceneSolidGroup(sceneForDraw, rowsForRender, {
+          sectionAngleDegrees: renderShowSectionCut ? renderSectionAngle : null,
+        });
+        if (solidScene.solidCount > 0) {
+          // Retain the source surfaces at low opacity so exports can still find
+          // them while the closed display meshes provide the visible volume.
+          sceneForDraw.traverse((child: any) => {
+            const artifactType = String(child?.userData?.type || '');
+            const isSourceSurface = child?.userData?.isLensSurface === true;
+            const isSourceOutline = artifactType === 'semidiaRing'
+              || artifactType === 'apertureRect'
+              || artifactType === 'connectionCornerRing';
+            if (!isSourceSurface && !(renderShowSectionCut && isSourceOutline)) return;
+            const materials = Array.isArray(child.material) ? child.material : [child.material];
+            materials.forEach((material: any) => {
+              if (!material) return;
+              material.transparent = true;
+              material.opacity = renderShowSectionCut
+                ? 0
+                : Math.min(0.1, Number(material.opacity) || 0.1);
+              material.depthWrite = false;
+              material.needsUpdate = true;
+            });
+          });
+
+          solidScene.group.traverse((child: any) => {
+            if (!child?.isMesh) return;
+            try { child.material?.dispose?.(); } catch (_) {}
+            child.material = new THREE.MeshPhongMaterial({
+              color: Number(child.userData?.displayColor) || 0x67c7ff,
+              transparent: true,
+              opacity: renderShowSectionCut ? 0.82 : 0.62,
+              side: THREE.DoubleSide,
+              depthWrite: true,
+              shininess: 90,
+              specular: 0xffffff,
+            });
+            child.renderOrder = 1;
+          });
+          solidScene.group.add(new THREE.HemisphereLight(0xffffff, 0x31506b, 1.35));
+          const solidKeyLight = new THREE.DirectionalLight(0xffffff, 1.1);
+          solidKeyLight.position.set(-1, 1.5, 2);
+          solidScene.group.add(solidKeyLight);
+          sceneForDraw.add(solidScene.group);
+        }
+        timingStages.push({ label: 'solids', ms: performance.now() - solidsStartMs });
+      }
+
+      let rendered3DRayCount = 0;
+      let render3DTransverseRadiusMm = 0;
       if (!shouldSkipRayGeneration) {
         const rayCollectStartMs = performance.now();
-        const legacyCrossRays = await collectLegacyCrossRays(
+        setRenderWindowStatus('Tracing rays / calculating image height...');
+        // Let the browser paint the "Tracing rays..." status before the heavy,
+        // largely-synchronous ray trace runs, so the UI does not appear frozen
+        // on a stale status while tracing.
+        await new Promise<void>((resolve) => {
+          let settled = false;
+          const finish = () => {
+            if (settled) return;
+            settled = true;
+            window.clearTimeout(fallbackTimer);
+            resolve();
+          };
+          // A detached/occluded MDI iframe may suspend requestAnimationFrame.
+          // Never let that visual yield prevent the actual ray trace.
+          const fallbackTimer = window.setTimeout(finish, 80);
+          requestAnimationFrame(() => requestAnimationFrame(finish));
+        });
+        if (!isLatestRenderDrawRequest(requestId)) {
+          return false;
+        }
+        const collectedCrossRays = await collectLegacyCrossRays(
           rowsForRender,
           'BOTH',
-          Array.isArray(renderObjectRows) && renderObjectRows.length > 0 ? renderObjectRows : undefined,
+          Array.isArray(renderObjectRows) ? renderObjectRows : [],
           {
             rayCountOverride: effectiveRayCountOverride,
           }
         );
+        const primaryWavelength = (typeof w.getPrimaryWavelength === 'function')
+          ? (Number(w.getPrimaryWavelength()) || 0.5876)
+          : 0.5876;
+        // A finite system whose Stop is the first physical plane needs no
+        // iterative pupil solve for cardinal rays. If the combined sampler
+        // returned only chiefs, aim directly at uniformly sampled Stop points
+        // and trace those rays through the same exact surface sequence.
+        const legacyCrossRays = appendDirectStopCardinalRenderRays(
+          collectedCrossRays,
+          rowsForRender,
+          primaryWavelength,
+          Number(effectiveRayCountOverride ?? renderRayCountRef.current ?? 1),
+        );
         timingStages.push({ label: 'rayCollect', ms: performance.now() - rayCollectStartMs });
+        rendered3DRayCount = legacyCrossRays.length;
+        for (const ray of legacyCrossRays) {
+          const rayPath = Array.isArray(ray?.rayPath)
+            ? ray.rayPath
+            : (Array.isArray(ray?.rayPathToTarget) ? ray.rayPathToTarget : []);
+          for (const point of rayPath) {
+            const x = Number(point?.x);
+            const y = Number(point?.y);
+            if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+            render3DTransverseRadiusMm = Math.max(render3DTransverseRadiusMm, Math.hypot(x, y));
+          }
+        }
+        try {
+          (window as any).__COOPT_LAST_RENDER_3D_RAY_SUMMARY = {
+            at: new Date().toISOString(),
+            requestedPerObject: Number(effectiveRayCountOverride ?? renderRayCountRef.current ?? 0),
+            objectCount: Array.isArray(renderObjectRows) ? renderObjectRows.length : 0,
+            collectedRayCount: rendered3DRayCount,
+            initialCollectedRayCount: collectedCrossRays.length,
+            directStopFallbackRayCount: legacyCrossRays.filter((ray: any) => ray?.__cooptDirectStopFallback === true).length,
+            transverseRadiusMm: render3DTransverseRadiusMm,
+            types: legacyCrossRays.reduce((counts: Record<string, number>, ray: any) => {
+              const type = String(ray?.originalRay?.type ?? ray?.type ?? 'unknown');
+              counts[type] = (counts[type] || 0) + 1;
+              return counts;
+            }, {}),
+          };
+        } catch (_) {}
         if (Array.isArray(startupStages)) updateRenderStartupBreakdown(timingStages);
         if (!isLatestRenderDrawRequest(requestId)) {
           return false;
@@ -6872,39 +9016,26 @@ const collectLegacyCrossRays = async (
         if (legacyCrossRays.length > 0 && typeof w.drawCrossBeamRays === 'function') {
           const rayDrawStartMs = performance.now();
           w.drawCrossBeamRays(legacyCrossRays, sceneForDraw);
+          try {
+            let sceneRayObjectCount = 0;
+            sceneForDraw.traverse((child: any) => {
+              if (child?.userData?.rayType === 'crossBeam') sceneRayObjectCount += 1;
+            });
+            const summary = (window as any).__COOPT_LAST_RENDER_3D_RAY_SUMMARY;
+            if (summary && typeof summary === 'object') summary.sceneRayObjectCount = sceneRayObjectCount;
+          } catch (_) {}
           timingStages.push({ label: 'rayDraw', ms: performance.now() - rayDrawStartMs });
           if (Array.isArray(startupStages)) updateRenderStartupBreakdown(timingStages);
         }
       }
 
       try {
+        setRenderWindowStatus('Finalizing camera and render...');
         const cameraStartMs = performance.now();
-        // Calculate actual bounds of drawn rays before adjusting camera
-        const rayBoundsForCamera = { minY: Infinity, maxY: -Infinity };
-        if (sceneForDraw) {
-          sceneForDraw.traverse((child: any) => {
-            if (child?.userData?.rayType === 'crossBeam' && child.geometry) {
-              const positions = child.geometry.attributes?.position;
-              const posArray = positions?.array as ArrayLike<number> | undefined;
-              if (posArray && typeof posArray.length === 'number' && posArray.length >= 2) {
-                for (let i = 1; i < posArray.length; i += 3) {
-                  const y = posArray[i];
-                  if (Number.isFinite(y)) {
-                    rayBoundsForCamera.minY = Math.min(rayBoundsForCamera.minY, y);
-                    rayBoundsForCamera.maxY = Math.max(rayBoundsForCamera.maxY, y);
-                  }
-                }
-              }
-            }
-          });
-        }
-        
-        const cameraBoundsOverride = (Number.isFinite(rayBoundsForCamera.minY) && Number.isFinite(rayBoundsForCamera.maxY))
-          ? { minY: rayBoundsForCamera.minY, maxY: rayBoundsForCamera.maxY }
-          : null;
-        
-        if (typeof w.setCameraForYZCrossSection === 'function') {
-          w.setCameraForYZCrossSection({ includeRayStartMargin: true, storeDrawCrossBounds: true, cameraBoundsOverride });
+        if (typeof w.fitCameraToOpticalSystem === 'function') {
+          // Restore the oblique 3D view after a section view. The assembly
+          // overlay then fits the complete path while preserving that direction.
+          w.fitCameraToOpticalSystem();
         } else if (typeof w.fitCameraToScene === 'function') {
           w.fitCameraToScene();
         } else if (typeof w.adjustCameraView === 'function') {
@@ -6938,7 +9069,10 @@ const collectLegacyCrossRays = async (
         return false;
       }
       markRenderViewportReady();
-      publishRenderTiming('Ready (3D)', '3d', timingStages, blockPerfBefore);
+      const ready3DLabel = renderShowSectionCut
+        ? `Ready (3D section ${Math.round(renderSectionAngle)}°)`
+        : `Ready (3D · ${rendered3DRayCount} rays)`;
+      publishRenderTiming(ready3DLabel, '3d', timingStages, blockPerfBefore);
       if (redrawOptions?.scheduleFullRayPass === true && (shouldSkipRayGeneration || Number(fullRayCount || 0) > Number(effectiveRayCountOverride || 0))) {
         scheduleDeferredFullRenderPass(requestId);
       }
@@ -7053,11 +9187,49 @@ const collectLegacyCrossRays = async (
     return Number(requestId) === renderDrawRequestSeqRef.current;
   };
 
-  const setRenderVisibleDebug = (_text: string) => {
+  const setRenderVisibleDebug = (text: string) => {
     try {
       const doc = window.document;
-      const existingBanner = doc.getElementById('coopt-drawcross-debug-banner');
-      if (existingBanner) existingBanner.remove();
+      let banner = doc.getElementById('coopt-drawcross-debug-banner') as HTMLDivElement | null;
+      const safeText = String(text ?? '');
+      if (!safeText) {
+        if (banner) banner.remove();
+        return;
+      }
+      if (!banner) {
+        banner = doc.createElement('div');
+        banner.id = 'coopt-drawcross-debug-banner';
+        banner.style.position = 'fixed';
+        banner.style.left = '8px';
+        banner.style.bottom = '8px';
+        banner.style.zIndex = '2147483647';
+        banner.style.maxWidth = 'min(720px, calc(100vw - 16px))';
+        banner.style.maxHeight = '40vh';
+        banner.style.overflow = 'auto';
+        banner.style.padding = '8px 10px';
+        banner.style.background = 'rgba(0, 0, 0, 0.82)';
+        banner.style.color = '#9ef59e';
+        banner.style.border = '1px solid rgba(158, 245, 158, 0.35)';
+        banner.style.borderRadius = '6px';
+        banner.style.fontFamily = 'Consolas, "Courier New", monospace';
+        banner.style.fontSize = '11px';
+        banner.style.lineHeight = '1.35';
+        banner.style.whiteSpace = 'pre-wrap';
+        banner.style.pointerEvents = 'none';
+        (doc.body || doc.documentElement)?.appendChild(banner);
+      }
+      banner.textContent = safeText;
+      try {
+        (window as any).__cooptLastSectionDebug = safeText;
+        const history = Array.isArray((window as any).__cooptSectionDebugHistory)
+          ? (window as any).__cooptSectionDebugHistory
+          : [];
+        history.push(safeText);
+        (window as any).__cooptSectionDebugHistory = history.slice(-20);
+      } catch (_) {}
+      try {
+        console.warn(safeText);
+      } catch (_) {}
     } catch (_) {}
   };
 
@@ -7065,6 +9237,7 @@ const collectLegacyCrossRays = async (
     if (!isRenderWindowMode) return;
     setRenderStartupBreakdown('');
     setRenderViewportVisible(true);
+    window.dispatchEvent(new CustomEvent('coopt:render-redraw-complete'));
   };
 
   const updateRenderStartupBreakdown = (stages: RenderTimingStage[]): void => {
@@ -7179,6 +9352,27 @@ const collectLegacyCrossRays = async (
 
   useEffect(() => {
     if (!isRenderWindowMode) return;
+    try {
+      localStorage.setItem(RENDER_SHOW_SOLIDS_KEY, renderShowSolids ? 'true' : 'false');
+      localStorage.setItem(RENDER_SHOW_SECTION_CUT_KEY, renderShowSectionCut ? 'true' : 'false');
+      localStorage.setItem(RENDER_SECTION_ANGLE_KEY, String(renderSectionAngle));
+    } catch (_) {}
+    scheduleRenderRedraw().catch(() => {
+      setRenderWindowStatus('Draw failed');
+    });
+  }, [renderShowSolids, renderShowSectionCut, renderSectionAngle]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(RENDER_CONNECTIONS_STORAGE_KEY, renderShowPortConnections ? 'true' : 'false');
+    } catch (_) {}
+    window.dispatchEvent(new CustomEvent(RENDER_CONNECTIONS_VISIBILITY_EVENT, {
+      detail: { visible: renderShowPortConnections },
+    }));
+  }, [renderShowPortConnections]);
+
+  useEffect(() => {
+    if (!isRenderWindowMode) return;
     scheduleRenderRedraw().catch(() => {
       setRenderWindowStatus('Draw failed');
     });
@@ -7275,9 +9469,15 @@ const collectLegacyCrossRays = async (
       } catch (_) {}
       return false;
     };
+    const releasePendingSystemConfigPreference = () => {
+      if (renderRedrawInFlightRef.current) return;
+      if (renderNeedsVisibilityReplayRef.current) return;
+      if (Array.isArray(renderPendingRowsRef.current) && renderPendingRowsRef.current.length > 0) return;
+      try { delete w.__cooptPreferRuntimeSystemConfig; } catch (_) {}
+    };
     w.__cooptRenderWindowRedraw = async (rows?: any[], syncStamp?: string, objectRows?: any[]) => {
       const normalizedSyncStamp = String(syncStamp ?? '').trim();
-      let appliedPendingSystemConfig = false;
+      let appliedSystemConfig = false;
       try {
         const pendingSystemConfig = w.__cooptPendingRenderSystemConfig;
         if (pendingSystemConfig && typeof pendingSystemConfig === 'object') {
@@ -7288,12 +9488,22 @@ const collectLegacyCrossRays = async (
           try {
             w.__cooptSystemConfig = clonedPendingSystemConfig;
             w.__cooptPreferRuntimeSystemConfig = true;
+            appliedSystemConfig = true;
           } catch (_) {}
-          appliedPendingSystemConfig = true;
         }
       } catch (_) {
       } finally {
         try { delete w.__cooptPendingRenderSystemConfig; } catch (_) {}
+      }
+      if (appliedSystemConfig) {
+        // The Render iframe has its own event scope. Notify its Hybrid overlay
+        // immediately after adopting the host Config so detector pitch/count,
+        // component envelopes and port positions rebuild before ray redraw.
+        try {
+          window.dispatchEvent(new CustomEvent('coopt:system-configurations-updated', {
+            detail: { reason: 'render-system-config-sync' },
+          }));
+        } catch (_) {}
       }
       if (Array.isArray(objectRows)) {
         renderActiveObjectRowsRef.current = objectRows.length > 0 ? objectRows : [];
@@ -7311,8 +9521,9 @@ const collectLegacyCrossRays = async (
           renderNeedsVisibilityReplayRef.current = true;
           return;
         }
-        const redrawSignature = buildRenderSyncSignature(rows, { useLiveRayCount: true });
+        const redrawSignature = buildRenderSyncSignature(rows, Array.isArray(objectRows) ? objectRows : [], { useLiveRayCount: true });
         if (!renderNeedsVisibilityReplayRef.current && redrawSignature === renderLastCompletedSyncSignatureRef.current && !renderRedrawInFlightRef.current) {
+          releasePendingSystemConfigPreference();
           return;
         }
         renderPendingRowsRef.current = rows;
@@ -7359,13 +9570,15 @@ const collectLegacyCrossRays = async (
                 await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
               } catch (_) {}
             }
-            const quickInitialRayCount = Math.min(3, Math.max(1, Number(getLiveRenderRayCount(renderRayCountRef.current) || 1)));
-            const redrawOk = await redrawCurrentRenderView(undefined, undefined, redrawRequestId, {
-              quickInitialRayCount,
-              scheduleFullRayPass: true,
-              useLiveRayCount: true,
-              skipRayGeneration: true,
-            });
+            const redrawOptions: RenderRedrawOptions = renderViewModeRef.current === '3D'
+              ? { useLiveRayCount: true }
+              : {
+                  quickInitialRayCount: Math.min(3, Math.max(1, Number(getLiveRenderRayCount(renderRayCountRef.current) || 1))),
+                  scheduleFullRayPass: true,
+                  useLiveRayCount: true,
+                  skipRayGeneration: true,
+                };
+            const redrawOk: any = await redrawCurrentRenderView(undefined, undefined, redrawRequestId, redrawOptions);
             if (queuedSyncStamp && redrawOk !== false) {
               try { w.__cooptLastRenderSyncStamp = queuedSyncStamp; } catch (_) {}
               if (String(renderPendingSyncStampRef.current ?? '').trim() === queuedSyncStamp) {
@@ -7373,7 +9586,7 @@ const collectLegacyCrossRays = async (
               }
             }
             if (queuedRows && redrawOk !== false) {
-              renderLastCompletedSyncSignatureRef.current = buildRenderSyncSignature(queuedRows, { useLiveRayCount: true });
+              renderLastCompletedSyncSignatureRef.current = buildRenderSyncSignature(queuedRows, Array.isArray(queuedObjectRows) ? queuedObjectRows : [], { useLiveRayCount: true });
             }
           } finally {
             if (g) {
@@ -7386,6 +9599,7 @@ const collectLegacyCrossRays = async (
       } catch (_) {
       } finally {
         renderRedrawInFlightRef.current = false;
+        releasePendingSystemConfigPreference();
       }
     };
 
@@ -7403,12 +9617,15 @@ const collectLegacyCrossRays = async (
       const queuedObjectRows = Array.isArray(renderPendingObjectRowsRef.current) ? renderPendingObjectRowsRef.current : null;
       renderNeedsVisibilityReplayRef.current = false;
       if (queuedRows && queuedRows.length > 0 && typeof w.__cooptRenderWindowRedraw === 'function') {
-        void Promise.resolve(w.__cooptRenderWindowRedraw(queuedRows, undefined, queuedObjectRows || undefined));
+        void Promise.resolve(w.__cooptRenderWindowRedraw(queuedRows, undefined, queuedObjectRows || undefined))
+          .finally(releasePendingSystemConfigPreference);
         return;
       }
-      scheduleRenderRedraw().catch(() => {
-        setRenderWindowStatus('Draw failed');
-      });
+      scheduleRenderRedraw()
+        .catch(() => {
+          setRenderWindowStatus('Draw failed');
+        })
+        .finally(releasePendingSystemConfigPreference);
     };
 
     document.addEventListener('visibilitychange', onVisibilityChange);
@@ -7607,36 +9824,56 @@ const collectLegacyCrossRays = async (
           } catch (_) {}
 
           if (rowCount === 0) {
-            try {
-              const cm = w.ConfigurationManager;
-              if (cm && typeof cm.loadActiveConfigurationToTables === 'function') {
-                const startMs = performance.now();
-                await Promise.resolve(cm.loadActiveConfigurationToTables({ applyToUI: true }));
-                startupStages.push({ label: 'load', ms: performance.now() - startMs });
-              }
-            } catch (err) {
-              console.warn('[RenderWindow] Configuration load failed before draw:', err);
-            }
-
-            try {
-              if (typeof w.initializeAllTables === 'function') {
-                const startMs = performance.now();
-                w.initializeAllTables();
-                startupStages.push({ label: 'tables', ms: performance.now() - startMs });
-              }
-            } catch (_) {}
-
-            try {
-              if (typeof w.getOpticalSystemRows === 'function') {
-                const rows = w.getOpticalSystemRows(w.tableOpticalSystem);
-                rowCount = Array.isArray(rows) ? rows.length : 0;
-              }
-            } catch (_) {}
-          }
-
-          if (rowCount === 0) {
+            // Show empty-state immediately; do table/config hydration in background so
+            // users are not blocked for several seconds before seeing "No optical data".
             setRenderWindowStatus('No optical data');
             setRenderLensColorTargets([]);
+
+            void (async () => {
+              let redrawRequested = false;
+              const requestRedrawIfRowsReady = (): boolean => {
+                try {
+                  if (redrawRequested || typeof w.getOpticalSystemRows !== 'function') return redrawRequested;
+                  const rows = w.getOpticalSystemRows(w.tableOpticalSystem);
+                  const nextCount = Array.isArray(rows) ? rows.length : 0;
+                  if (nextCount > 0) {
+                    redrawRequested = true;
+                    scheduleRenderRedraw().catch(() => {
+                      setRenderWindowStatus('Draw failed');
+                    });
+                    return true;
+                  }
+                } catch (_) {}
+                return false;
+              };
+
+              // Trigger a redraw as soon as rows arrive instead of waiting for
+              // the full hydration chain to settle.
+              for (let attempt = 0; attempt < 25 && !redrawRequested; attempt++) {
+                if (requestRedrawIfRowsReady()) break;
+                await new Promise((resolve) => window.setTimeout(resolve, 120));
+              }
+
+              try {
+                const cm = w.ConfigurationManager;
+                if (cm && typeof cm.loadActiveConfigurationToTables === 'function') {
+                  void Promise.resolve(cm.loadActiveConfigurationToTables({ applyToUI: true }))
+                    .catch((err) => {
+                      console.warn('[RenderWindow] Deferred configuration load failed:', err);
+                    });
+                }
+              } catch (_) {}
+
+              try {
+                if (typeof w.initializeAllTables === 'function') {
+                  void Promise.resolve(w.initializeAllTables());
+                }
+              } catch (_) {}
+
+              // Final check after deferred hydration tasks were kicked.
+              requestRedrawIfRowsReady();
+            })();
+
             return false;
           }
 
@@ -7646,7 +9883,7 @@ const collectLegacyCrossRays = async (
             const requestId = beginRenderDrawRequest();
             const quickInitialRayCount = Math.min(3, Math.max(1, Number(getLiveRenderRayCount(renderRayCountRef.current) || 1)));
             const ok = currentMode === '3D'
-              ? await drawRender3DView(startupStages, requestId, { quickInitialRayCount, scheduleFullRayPass: true, useLiveRayCount: true, skipRayGeneration: true })
+              ? await drawRender3DView(startupStages, requestId, { useLiveRayCount: true })
               : await drawCrossSectionView(currentMode === 'XZ' ? 'XZ' : currentAxis === 'XZ' ? 'XZ' : 'YZ', requestId, { quickInitialRayCount, scheduleFullRayPass: true, useLiveRayCount: true, skipRayGeneration: true });
             if (!ok) {
               setRenderWindowStatus('Draw failed');
@@ -7882,7 +10119,7 @@ const collectLegacyCrossRays = async (
         const activeCfg = Array.isArray(cfg?.configurations)
           ? (cfg.configurations.find((c: any) => c && String(c.id) === String(activeId)) || cfg.configurations[0])
           : null;
-        if (activeCfg && Array.isArray(activeCfg.blocks) && activeCfg.blocks.length > 0 && typeof sourceWindow.expandBlocksToOpticalSystemRows === 'function') {
+        if (activeCfg && !shouldPreferImportedOpticalRowsInConfig(activeCfg) && Array.isArray(activeCfg.blocks) && activeCfg.blocks.length > 0 && typeof sourceWindow.expandBlocksToOpticalSystemRows === 'function') {
           const expanded = sourceWindow.expandBlocksToOpticalSystemRows(activeCfg.blocks);
           if (expanded && Array.isArray(expanded.rows) && expanded.rows.length > 0) {
             rows = expanded.rows;
@@ -7913,7 +10150,7 @@ const collectLegacyCrossRays = async (
   useEffect(() => {
     if (!analysisWindowMode.enabled) return;
     if (analysisWindowMode.analysis === 'astigmatism') return;
-    if (analysisWindowMode.analysis === 'mtf' || analysisWindowMode.analysis === 'through-focus-mtf' || analysisWindowMode.analysis === 'field-mtf' || analysisWindowMode.analysis === 'distortion' || analysisWindowMode.analysis === 'distortion-grid') return;
+    if (analysisWindowMode.analysis === 'mtf' || analysisWindowMode.analysis === 'through-focus-mtf' || analysisWindowMode.analysis === 'field-mtf' || analysisWindowMode.analysis === 'distortion' || analysisWindowMode.analysis === 'distortion-grid' || analysisWindowMode.analysis === 'spot-diagram' || analysisWindowMode.analysis === 'spherical-aberration' || analysisWindowMode.analysis === 'magnification-chromatic-aberration' || analysisWindowMode.analysis === 'integrated-aberration' || analysisWindowMode.analysis === 'transverse-aberration' || analysisWindowMode.analysis === 'opd-fan' || analysisWindowMode.analysis === 'through-focus-spot' || analysisWindowMode.analysis === 'opd' || analysisWindowMode.analysis === 'psf' || analysisWindowMode.analysis === 'multi-field-psf' || analysisWindowMode.analysis === 'image-simulation' || analysisWindowMode.analysis === 'sensitivity-analysis' || analysisWindowMode.analysis === 'tolerance-analysis') return;
 
     let restoreOpener: (() => void) | null = null;
     let tauriCloseUnlisten: (() => void) | null = null;
@@ -7978,8 +10215,11 @@ const collectLegacyCrossRays = async (
       'magnification-chromatic-aberration': 'open-magnification-chromatic-aberration-window-btn',
       'integrated-aberration': 'open-integrated-aberration-window-btn',
       'transverse-aberration': 'open-transverse-aberration-window-btn',
+      'opd-fan': 'open-opd-fan-window-btn',
       'opd': 'open-opd-window-btn',
       'psf': 'open-psf-window-btn',
+      'multi-field-psf': 'open-multi-field-psf-window-btn',
+      'image-simulation': 'open-image-simulation-window-btn',
       'mtf': 'open-mtf-window-btn',
       'through-focus-spot': 'open-through-focus-spot-window-btn',
       'through-focus-mtf': 'open-through-focus-mtf-window-btn',
@@ -7995,14 +10235,20 @@ const collectLegacyCrossRays = async (
       'magnification-chromatic-aberration': 'Lateral Chromatic Aberration',
       'integrated-aberration': 'Integrated Aberration',
       'transverse-aberration': 'Transverse Aberration',
+      'opd-fan': 'Optical Path Difference Fan',
       'opd': 'Optical Path Difference',
       'psf': 'Point Spread Function',
+      'multi-field-psf': 'Multi-Field PSF',
+      'image-simulation': 'Image Simulation',
+      'coherent-interferometer': 'Coherent Signal',
+      'sensitivity-analysis': 'Sensitivity Analysis',
+      'tolerance-analysis': 'Tolerance Analysis',
       'mtf': 'Modulation Transfer Function',
       'through-focus-spot': 'Through-Focus Spot',
       'through-focus-mtf': 'Through-Focus MTF',
-      'field-mtf': 'Object MTF',
+      'field-mtf': 'Field MTF',
     };
-    const reactManagedAnalysis = new Set(['mtf', 'through-focus-mtf', 'field-mtf', 'distortion', 'distortion-grid']);
+    const reactManagedAnalysis = new Set(['mtf', 'through-focus-mtf', 'field-mtf', 'distortion', 'distortion-grid', 'spot-diagram', 'spherical-aberration', 'magnification-chromatic-aberration', 'integrated-aberration', 'transverse-aberration', 'opd-fan', 'through-focus-spot', 'opd', 'psf', 'multi-field-psf', 'image-simulation', 'coherent-interferometer', 'sensitivity-analysis', 'tolerance-analysis']);
 
     const targetButtonId = analysisButtonMap[analysisWindowMode.analysis];
     const targetPopupTitle = analysisPopupTitleMap[analysisWindowMode.analysis];
@@ -8103,8 +10349,45 @@ const collectLegacyCrossRays = async (
     return <DistortionAnalysisPage type={analysisWindowMode.analysis as any} />;
   }
 
+  if (['spot-diagram', 'spherical-aberration', 'magnification-chromatic-aberration', 'integrated-aberration', 'transverse-aberration', 'opd-fan', 'through-focus-spot'].includes(analysisWindowMode.analysis)) {
+    return <BasicAnalysisPage type={analysisWindowMode.analysis as BasicAnalysisType} />;
+  }
+
+  if (analysisWindowMode.analysis === 'opd') {
+    return <WavefrontAnalysisPage />;
+  }
+
+  if (analysisWindowMode.analysis === 'psf') {
+    return <PsfAnalysisPage />;
+  }
+
+  if (analysisWindowMode.analysis === 'multi-field-psf') {
+    return <MultiFieldPsfPage />;
+  }
+
+  if (analysisWindowMode.analysis === 'coherent-interferometer') {
+    return <CoherentInterferometerPage />;
+  }
+
+  if (analysisWindowMode.analysis === 'image-simulation') {
+    return <ImageSimulationPage />;
+  }
+
+  if (analysisWindowMode.analysis === 'sensitivity-analysis') {
+    return <ToleranceAnalysisPage mode="sensitivity" />;
+  }
+  if (analysisWindowMode.analysis === 'tolerance-analysis') {
+    return <ToleranceAnalysisPage mode="tolerance" />;
+  }
+
   if (isOptimizeWindowMode) {
-    const percent = Number.isFinite(Number(optimizeState?.percent)) ? Math.max(0, Math.min(100, Number(optimizeState.percent))) : 0;
+    const optimizeStateStatus = String(optimizeState?.status || 'Idle');
+    const optimizeHasDoneStatus = /^(done|finished|complete)$/i.test(optimizeStateStatus);
+    const optimizeHasTerminalStatus = optimizeHasDoneStatus || /^(stopped|error)$/i.test(optimizeStateStatus);
+    const rawOptimizePercent = Number.isFinite(Number(optimizeState?.percent))
+      ? Math.max(0, Math.min(100, Number(optimizeState.percent)))
+      : 0;
+    const percent = optimizeHasDoneStatus ? rawOptimizePercent : Math.min(99, rawOptimizePercent);
 
     const getSystemConfigFromTargetWindow = (targetWindow: any) => {
       return getSystemConfigFromWindow(targetWindow);
@@ -8286,42 +10569,50 @@ const collectLegacyCrossRays = async (
       };
     };
 
-    const maybeAutoRender = async (rowsSnapshot: any[], options?: { force?: boolean }) => {
-      // Always refresh the render when forced (e.g. on optimization completion)
-      // so the displayed optical system reflects the applied best result even
-      // when the live auto-render-on-accept toggle is disabled.
-      if (!optAutoRenderOnAccept && options?.force !== true) return;
-      try {
-        const rows = Array.isArray(rowsSnapshot) ? rowsSnapshot : [];
-        const objectRows = getRenderObjectRows(window as any, rows);
-        const systemConfig = loadSystemConfigSnapshot();
-        const syncToken = `${Date.now()}-opt-auto-render`;
-        applyRenderSync(rows, syncToken, objectRows, systemConfig);
-      } catch (_) {}
-    };
-
     const runOptimize = async () => {
       if (optRunning) return;
       const w = window as any;
       const hostWindow = getOptimizeHostWindow();
+      const cloneJsonLocal = (v: any) => {
+        try { return JSON.parse(JSON.stringify(v)); } catch (_) { return null; }
+      };
       const loadHostSystemConfigSnapshot = () => {
         return getSystemConfigFromWindow(hostWindow) || getSystemConfigFromWindow(w) || null;
       };
 
-      try {
-        if (hostWindow) {
-          delete hostWindow.__cooptPreferRuntimeSystemConfig;
-          delete hostWindow.__cooptSystemConfig;
+      // The Object table is the user's latest Field definition. Capture and
+      // persist it before touching runtime overrides; otherwise a stale saved
+      // configuration can be reloaded here and collapse the table back to its
+      // original min/max rows when Optimize starts.
+      const liveObjectRowsAtRunClick = (() => {
+        try {
+          const table = hostWindow?.tableObject || w.tableObject;
+          const rows = table && typeof table.getData === 'function' ? table.getData() : [];
+          return Array.isArray(rows) ? (cloneJsonLocal(rows) || rows.map((row: any) => ({ ...row }))) : [];
+        } catch (_) {
+          return [];
         }
-      } catch (_) {}
-      try {
-        delete w.__cooptPreferRuntimeSystemConfig;
-        delete w.__cooptSystemConfig;
-      } catch (_) {}
-
-      const cloneJsonLocal = (v: any) => {
-        try { return JSON.parse(JSON.stringify(v)); } catch (_) { return null; }
-      };
+      })();
+      const synchronizedHostConfigAtRunClick = cloneOptimizeConfigWithLiveObjectRows(
+        loadHostSystemConfigSnapshot(),
+        liveObjectRowsAtRunClick,
+      );
+      if (synchronizedHostConfigAtRunClick) {
+        try {
+          if (typeof hostWindow?.saveSystemConfigurationsFromTableConfig === 'function') {
+            hostWindow.saveSystemConfigurationsFromTableConfig(cloneJsonLocal(synchronizedHostConfigAtRunClick) || synchronizedHostConfigAtRunClick);
+          } else if (typeof hostWindow?.saveSystemConfigurations === 'function') {
+            hostWindow.saveSystemConfigurations(cloneJsonLocal(synchronizedHostConfigAtRunClick) || synchronizedHostConfigAtRunClick);
+          }
+        } catch (_) {}
+        for (const target of [hostWindow, w].filter((target, index, values) => target && values.indexOf(target) === index)) {
+          try {
+            target.__cooptSystemConfig = cloneJsonLocal(synchronizedHostConfigAtRunClick) || synchronizedHostConfigAtRunClick;
+            target.__cooptPreferRuntimeSystemConfig = true;
+            target.__cooptDeferDerivedUiUntil = Date.now() + 60000;
+          } catch (_) {}
+        }
+      }
 
       const publishRuntimeSystemConfigForOptimizeSync = (nextConfig: any, deferMs = 1500) => {
         const clonedConfig = nextConfig && typeof nextConfig === 'object'
@@ -8347,7 +10638,7 @@ const collectLegacyCrossRays = async (
 
       let frozenHostConfigForRun: any = null;
       try {
-        const hostConfigBeforeSync = loadHostSystemConfigSnapshot();
+        const hostConfigBeforeSync = synchronizedHostConfigAtRunClick || loadHostSystemConfigSnapshot();
         frozenHostConfigForRun = cloneJsonLocal(hostConfigBeforeSync) || hostConfigBeforeSync || null;
         if (frozenHostConfigForRun) {
           try {
@@ -8361,14 +10652,9 @@ const collectLegacyCrossRays = async (
       await syncHostDesignIntentAndRequirements(hostWindow, 'optimize-run-click', 'before');
 
       try {
-        if (hostWindow === w) {
-          try { delete w.__cooptPreferRuntimeSystemConfig; } catch (_) {}
-          try { delete w.__cooptSystemConfig; } catch (_) {}
-        }
-
-        const hostConfig = loadHostSystemConfigSnapshot();
+        const hostConfig = synchronizedHostConfigAtRunClick || loadHostSystemConfigSnapshot();
         if (hostConfig && typeof hostConfig === 'object') {
-          const clonedHostConfig = cloneJson(hostConfig) || hostConfig;
+          const clonedHostConfig = cloneJsonLocal(hostConfig) || hostConfig;
           w.__cooptSystemConfig = clonedHostConfig;
           w.__cooptPreferRuntimeSystemConfig = true;
           w.__cooptDeferDerivedUiUntil = Date.now() + 1500;
@@ -8456,7 +10742,7 @@ const collectLegacyCrossRays = async (
         const activeCfg = Array.isArray(cfg?.configurations)
           ? (cfg.configurations.find((c: any) => c && String(c.id) === String(activeId)) || cfg.configurations[0])
           : null;
-        if (activeCfg && Array.isArray(activeCfg.blocks) && activeCfg.blocks.length > 0 && typeof hostWindow.expandBlocksToOpticalSystemRows === 'function') {
+        if (activeCfg && !shouldPreferImportedOpticalRowsInConfig(activeCfg) && Array.isArray(activeCfg.blocks) && activeCfg.blocks.length > 0 && typeof hostWindow.expandBlocksToOpticalSystemRows === 'function') {
           const expanded = hostWindow.expandBlocksToOpticalSystemRows(activeCfg.blocks);
           if (expanded && Array.isArray(expanded.rows) && expanded.rows.length > 0) {
             rows = expanded.rows;
@@ -8590,6 +10876,10 @@ const collectLegacyCrossRays = async (
         }
       } catch (_) {}
       setOptStopRequested(false);
+      optimizeConsoleHeaderWrittenRef.current = false;
+      optimizeConsolePrevMinRef.current = Number.NaN;
+      optimizeConsoleLastIterRef.current = -1;
+      optimizeConsoleStartedAtRef.current = Date.now();
       setOptRunning(true);
       optimizeDisplaySleepBlockTokenRef.current = sleepBlockToken || null;
       if (sleepBlockToken) {
@@ -8611,6 +10901,9 @@ const collectLegacyCrossRays = async (
         percent: 0,
         progressEvents: [],
       }));
+      appendOptimizeConsoleLine(`[Optimizer] policy=${OPTIMIZER_POLICY_ID} runner=local-window`);
+      appendOptimizeConsoleHeader();
+      optimizeConsoleHeaderWrittenRef.current = true;
 
       const sourceRows = (() => {
         try {
@@ -8654,8 +10947,9 @@ const collectLegacyCrossRays = async (
         let renderSyncSequence = 0;
         let lastRenderSyncAt = 0;
         const RENDER_SYNC_MIN_INTERVAL_MS = 400;
-        const renderSyncQueue: any[][] = [];
+        const renderSyncQueue: Array<{ rows: any[]; finalizeAutoSemidia?: boolean }> = [];
         let renderSyncInFlight = false;
+        let renderSyncDrainPromise: Promise<void> | null = null;
         let lastQueuedRenderSyncSignature = '';
         let lastCompletedRenderSyncSignature = '';
         let optimizeFinalized = false;
@@ -8792,8 +11086,8 @@ const collectLegacyCrossRays = async (
           return Array.isArray(rowsForRender) ? (cloneJsonLocal(rowsForRender) || rowsForRender) : [];
         };
 
-        const performRenderSync = async (rowsForRender: any[], options?: { finalizeAutoSemidia?: boolean }) => {
-          if (!optAutoRenderOnAccept) return;
+        const performRenderSync = async (rowsForRender: any[], options?: { finalizeAutoSemidia?: boolean; force?: boolean }) => {
+          if (!optAutoRenderOnAccept && options?.force !== true) return;
 
           const renderRows = await materializeAutoImageSemidiaForRender(rowsForRender, options?.finalizeAutoSemidia === true);
 
@@ -8916,6 +11210,20 @@ const collectLegacyCrossRays = async (
             }
           } catch (_) {}
           try {
+            const renderIframe = hostWindow?.document?.querySelector?.('iframe[title="Render"]') as HTMLIFrameElement | null;
+            const embeddedRenderWindow = renderIframe?.contentWindow as any;
+            if (embeddedRenderWindow && typeof embeddedRenderWindow.__cooptRenderWindowRedraw === 'function') {
+              if (systemConfig) {
+                try {
+                  embeddedRenderWindow.__cooptPendingRenderSystemConfig = systemConfig;
+                  embeddedRenderWindow.__cooptSystemConfig = systemConfig;
+                  embeddedRenderWindow.__cooptPreferRuntimeSystemConfig = true;
+                } catch (_) {}
+              }
+              await Promise.resolve(embeddedRenderWindow.__cooptRenderWindowRedraw(renderRows, payloadToken, objectRows));
+            }
+          } catch (_) {}
+          try {
             if (hostWindow !== w && typeof w.drawOpticalSystem === 'function') {
               w.drawOpticalSystem();
             }
@@ -8959,7 +11267,15 @@ const collectLegacyCrossRays = async (
           }
           renderSyncQueue.push({ rows: rowsForRender, finalizeAutoSemidia: options?.finalizeAutoSemidia === true });
           lastQueuedRenderSyncSignature = signature;
-          void drainRenderSyncQueue();
+          if (!renderSyncDrainPromise) {
+            const pendingDrain = drainRenderSyncQueue().catch((error) => {
+              console.warn('[Optimize] Render sync queue failed', error);
+            });
+            renderSyncDrainPromise = pendingDrain;
+            void pendingDrain.finally(() => {
+              if (renderSyncDrainPromise === pendingDrain) renderSyncDrainPromise = null;
+            });
+          }
         };
 
         const loadHostConfigSnapshot = () => {
@@ -9091,21 +11407,10 @@ const collectLegacyCrossRays = async (
           }
         };
 
-        const optimizerRunner = (() => {
-          try {
-            const hostOpt = hostWindow?.OptimizationMVP;
-            if (hostWindow && hostWindow !== w && hostOpt && typeof hostOpt.run === 'function') {
-              return {
-                source: 'host-window',
-                run: hostOpt.run.bind(hostOpt),
-              };
-            }
-          } catch (_) {}
-          return {
-            source: 'local-window',
-            run: runOptimizationMVP,
-          };
-        })();
+        const optimizerRunner = {
+          source: 'local-window',
+          run: runOptimizationMVP,
+        };
 
         let tsResult: any = null;
         try {
@@ -9123,10 +11428,16 @@ const collectLegacyCrossRays = async (
             escapeFunctionHeight: optEscapeFunctionHeight,
             preferNative: isTauriRuntime(),
             kktUseWasmPilotOptimizer: true,
+            // Collect low-overhead timing counters for every local run.  The
+            // detailed table stays out of the browser developer console; the
+            // concise, non-overlapping-in-total cost summary is printed below.
+            profile: true,
+            profileConsole: false,
             shouldStop: () => !!(window as any).__cooptOptimizeStopRequested,
             onProgress: (ev: any) => {
             const phase = String(ev?.phase ?? 'running');
             const phaseLower = phase.toLowerCase();
+            const elapsedMs = Math.max(0, Date.now() - optimizeConsoleStartedAtRef.current);
             const progressMethod = String(ev?.method ?? (optMethod || 'kkt')).trim().toLowerCase();
             const iter = Number(ev?.iter ?? 0);
             const requirementSnapshots = Array.isArray(ev?.requirementSnapshots) ? ev.requirementSnapshots : [];
@@ -9143,28 +11454,107 @@ const collectLegacyCrossRays = async (
             // during optimization creates competing state writers; final done/stop
             // snapshot application below is the only host-facing update path.
             const snap = getRequirementTableScoreSnapshot();
-            const progressCurrentScore = Number(ev?.current);
             const progressBestScore = Number(ev?.best);
-            const progressViolationScore = Number(ev?.violationScore);
             const snapshotScore = getRequirementSnapshotScore(requirementSnapshots);
+            const eventRequirementScore = Number(ev?.requirementScore);
             const tableScore = Number(snap.score);
-            // ev.current = violationScore + softPenalty (total Requirement score)
-            // ev.violationScore = hard violations only (fall back)
-            const displayScore = Number.isFinite(snapshotScore)
-              ? snapshotScore
-              : (Number.isFinite(progressCurrentScore)
-                ? progressCurrentScore
-                : (Number.isFinite(progressViolationScore)
-                  ? progressViolationScore
-                  : (Number.isFinite(tableScore) ? tableScore : Number.NaN)));
-            const requirementDisplayScore = Number.isFinite(displayScore)
+            // Only externally meaningful Requirement scores may reach the console.
+            // KKT/SQP objective, merit, violation, and best values stay internal.
+            const displayScore = Number.isFinite(eventRequirementScore)
+              ? eventRequirementScore
+              : (Number.isFinite(snapshotScore)
+                ? snapshotScore
+                : (phaseLower === 'start' && Number.isFinite(tableScore) ? tableScore : Number.NaN));
+            const scorelessStart = phaseLower === 'start'
+              && !Number.isFinite(eventRequirementScore)
+              && !Number.isFinite(snapshotScore);
+            const requirementDisplayScore = !scorelessStart && Number.isFinite(displayScore)
               ? displayScore
-              : (Number.isFinite(progressBestScore)
-                ? progressBestScore
-                : (Number.isFinite(tableScore) ? tableScore : Number.NaN));
+              : Number.NaN;
+
+            if (phaseLower === 'initializing') {
+              const candidate = Math.max(1, Math.floor(Number(ev?.candidate) || 1));
+              const candidates = Math.max(candidate, Math.floor(Number(ev?.candidates) || candidate));
+              const initializationStatus = String(ev?.status ?? '').trim().toLowerCase();
+              const bestCandidate = Number(ev?.best);
+              if (initializationStatus === 'start' && candidate === 1) {
+                appendOptimizeConsoleLine(`[${formatOptimizeElapsed(elapsedMs)}] Initializing Qcon candidates 1/${candidates}...`);
+              } else if (initializationStatus === 'progress') {
+                const localIteration = Math.max(1, Math.floor(Number(ev?.localIteration) || 1));
+                const localIterations = Math.max(localIteration, Math.floor(Number(ev?.localIterations) || localIteration));
+                appendOptimizeConsoleLine(
+                  `[${formatOptimizeElapsed(elapsedMs)}] Qcon candidate ${candidate}/${candidates}, local iteration ${localIteration}/${localIterations}`
+                );
+              } else if (initializationStatus === 'done') {
+                const bestText = Number.isFinite(bestCandidate)
+                  ? `  Best ${formatOptimizeConsoleCell(bestCandidate, 14, 6).trim()}`
+                  : '';
+                appendOptimizeConsoleLine(`[${formatOptimizeElapsed(elapsedMs)}] Initialized Qcon candidate ${candidate}/${candidates}${bestText}`);
+              }
+            }
+
+            const dampingFactor = Number(
+              ev?.dampingFactor ??
+              ev?.lmDamp ??
+              ev?.damping ??
+              ev?.lambda ??
+              ev?.stepScale ??
+              Number.NaN
+            );
+            const rho = Number(ev?.rho ?? Number.NaN);
+            const alpha = Number(ev?.alpha ?? Number.NaN);
+            const consoleMin = Number.isFinite(progressBestScore)
+              ? progressBestScore
+              : requirementDisplayScore;
+            const previousMin = optimizeConsolePrevMinRef.current;
+            const improvement = calculateOptimizeConsoleImprovement(previousMin, consoleMin);
+            const iterInt = Number.isFinite(iter) ? Math.max(0, Math.floor(iter)) : -1;
+            const consoleIter = (progressMethod === 'kkt' || progressMethod === 'kkt-sqp') && phaseLower !== 'start'
+              ? iterInt + 1
+              : iterInt;
+            const isConsoleProgressPhase = phaseLower === 'start'
+              || phaseLower === 'iter'
+              || phaseLower === 'kkt-iter';
+            if (phaseLower === 'restart') {
+              const reason = String(ev?.reason ?? 'optimizer-restart').trim();
+              appendOptimizeConsoleLine(`[${formatOptimizeElapsed(elapsedMs)}] ${reason}`);
+            }
+            if (isConsoleProgressPhase
+              && shouldAppendOptimizeConsoleRow(phaseLower, ev?.accepted, previousMin, consoleMin)
+              && Number.isFinite(consoleMin)
+              && consoleIter >= 0
+              && consoleIter > optimizeConsoleLastIterRef.current) {
+              if (!optimizeConsoleHeaderWrittenRef.current) {
+                appendOptimizeConsoleHeader();
+                optimizeConsoleHeaderWrittenRef.current = true;
+              }
+              appendOptimizeConsoleRow({
+                iter: consoleIter,
+                elapsedMs,
+                min: consoleMin,
+                damping: dampingFactor,
+                rho,
+                alpha,
+                improv: improvement,
+              });
+              optimizeConsoleLastIterRef.current = consoleIter;
+              if (Number.isFinite(consoleMin)) {
+                optimizeConsolePrevMinRef.current = consoleMin;
+              }
+            }
 
             if (phaseLower === 'accept') tsAcceptCount += 1;
             if (phaseLower === 'reject') tsRejectCount += 1;
+            const acceptedRows = Array.isArray(ev?.rows) ? ev.rows : [];
+            if (optAutoRenderOnAccept
+              && acceptedRows.length > 0
+              && (phaseLower === 'accept' || ev?.accepted === true)) {
+              const now = Date.now();
+              if ((now - lastRenderSyncAt) >= RENDER_SYNC_MIN_INTERVAL_MS) {
+                lastRenderSyncAt = now;
+                requestRenderSync(acceptedRows);
+              }
+            }
             if (Number.isFinite(progressBestScore)) {
               tsBestScore = Math.min(tsBestScore, progressBestScore);
             }
@@ -9181,6 +11571,9 @@ const collectLegacyCrossRays = async (
               lastRenderSyncAt = Date.now();
             }
 
+            const runningPercent = phaseLower === 'initializing'
+              ? Math.round((Math.max(0, Number(ev?.candidate) || 0) / Math.max(1, Number(ev?.candidates) || 1)) * 100)
+              : (maxIterations > 0 ? Math.round((Math.max(0, iter) / maxIterations) * 100) : 0);
             setOptimizeState((prev: any) => ({
               ...prev,
               status: 'running',
@@ -9197,12 +11590,10 @@ const collectLegacyCrossRays = async (
               acceptCount: tsAcceptCount,
               rejectCount: tsRejectCount,
               issue: '-',
-              percent: maxIterations > 0 ? Math.round((Math.max(0, iter) / maxIterations) * 100) : 0,
+              percent: Math.min(99, Math.max(0, runningPercent)),
               best: Number.isFinite(tsBestRequirementScore)
                 ? tsBestRequirementScore
-                : (Number.isFinite(tsBestScore)
-                  ? tsBestScore
-                  : prev.best),
+                : prev.best,
               bestRequirementScore: Number.isFinite(tsBestRequirementScore)
                 ? tsBestRequirementScore
                 : prev.bestRequirementScore,
@@ -9224,6 +11615,39 @@ const collectLegacyCrossRays = async (
           throw new Error(`TS/WASM optimizer produced no iterations (iterations=${String(tsResult?.iterations)})`);
         }
 
+        // Timers are intentionally reported as individual (and potentially
+        // nested) measurements.  They identify which work dominates a run,
+        // without falsely implying that the values can be added together.
+        try {
+          const profile = (w as any)?.OptimizationMVP?.getLastProfile?.();
+          const profileStartedAt = Number(profile?.startedAt);
+          const runStartedAt = Number(optimizeConsoleStartedAtRef.current);
+          if (profile && (!Number.isFinite(profileStartedAt) || profileStartedAt >= runStartedAt - 1000)) {
+            const counts = profile?.counts || {};
+            const asInt = (value: any) => Math.max(0, Math.floor(Number(value) || 0));
+            const asSeconds = (value: any) => `${(Math.max(0, Number(value) || 0) / 1000).toFixed(1)}s`;
+            const totalMs = Number(profile?.totalMs);
+            const fdMs = Number(counts?.kktFiniteDiffJacobianMs);
+            const mtfMs = Number(counts?.kktMtfBatchMs);
+            const fdCalls = asInt(counts?.kktFiniteDiffJacobianCalls);
+            const fdColumns = asInt(counts?.kktFiniteDiffColumnsEffective || counts?.kktFiniteDiffColumns);
+            const candidateEvals = asInt(counts?.kktCandidateEvalCount);
+            const mtfCalls = asInt(counts?.kktMtfBatchCalls);
+            const mtfJobs = asInt(counts?.kktMtfBatchJobs);
+            const workerPoolCalls = asInt(counts?.kktMtfWorkerPoolCalls);
+            const workers = asInt(counts?.kktMtfWorkerPoolWorkers);
+            const sharedBatches = asInt(counts?.kktMtfWorkerSharedBatches);
+            const accepted = asInt(counts?.kktAcceptedSteps);
+            const rejected = asInt(counts?.kktRejectedSteps);
+            const backtracks = asInt(counts?.kktLineSearchBacktracks);
+            appendOptimizeConsoleLine(
+              `[Cost] total ${asSeconds(totalMs)} | FD Jacobian ${asSeconds(fdMs)} (${fdCalls}x, ${fdColumns} cols) `
+              + `| MTF ${asSeconds(mtfMs)} (${mtfCalls} batches, ${mtfJobs} jobs, pool ${workerPoolCalls}x/${workers}, shared ${sharedBatches}) `
+              + `| trial ${candidateEvals}, accept/reject ${accepted}/${rejected}, backtrack ${backtracks}`
+            );
+          }
+        } catch (_) {}
+
         optimizeFinalized = true;
 
         const clearOptimizeRuntimeConfigOverride = () => {
@@ -9238,9 +11662,7 @@ const collectLegacyCrossRays = async (
         };
 
         const applyHostSystemConfigSnapshot = async (snapshot: any, rowsSnapshot?: any[]) => {
-          const cloned = snapshot && typeof snapshot === 'object'
-            ? (cloneJsonLocal(snapshot) || snapshot)
-            : null;
+          const cloned = injectActiveOpticalRows(snapshot, Array.isArray(rowsSnapshot) ? rowsSnapshot : []);
           if (!cloned) return false;
           const applyToTarget = async (target: any) => {
             if (!target) return false;
@@ -9308,19 +11730,9 @@ const collectLegacyCrossRays = async (
 
         clearOptimizeRuntimeConfigOverride();
 
-        const extractRowsFromConfigSnapshot = (cfg: any): any[] => {
-          try {
-            const activeId = String(cfg?.activeConfigId ?? '').trim();
-            const active = Array.isArray(cfg?.configurations)
-              ? (cfg.configurations.find((c: any) => String(c?.id ?? '') === activeId) || cfg.configurations[0])
-              : null;
-            const rows = Array.isArray(active?.opticalSystem)
-              ? active.opticalSystem
-              : (Array.isArray(active?.opticalSystemRows) ? active.opticalSystemRows : []);
-            return Array.isArray(rows) ? (cloneJsonLocal(rows) || rows) : [];
-          } catch (_) {
-            return [];
-          }
+        const extractRowsFromConfigSnapshot = (cfg: any, directRows: any[] = []): any[] => {
+          const expander = hostWindow?.expandBlocksToOpticalSystemRows || w?.expandBlocksToOpticalSystemRows;
+          return selectCanonicalOptimizedRows(cfg, directRows, expander);
         };
 
         const resultConfigSnapshot = tsResult?.systemConfigSnapshot && typeof tsResult.systemConfigSnapshot === 'object'
@@ -9329,9 +11741,10 @@ const collectLegacyCrossRays = async (
         const resultRowsDirect = Array.isArray(tsResult?.opticalSystemRowsSnapshot)
           ? (cloneJsonLocal(tsResult.opticalSystemRowsSnapshot) || tsResult.opticalSystemRowsSnapshot)
           : [];
-        const resultRowsSnapshot = Array.isArray(resultRowsDirect) && resultRowsDirect.length > 0
-          ? resultRowsDirect
-          : extractRowsFromConfigSnapshot(resultConfigSnapshot);
+        const resultRowsFromBlocks = extractRowsFromConfigSnapshot(resultConfigSnapshot, resultRowsDirect);
+        const resultRowsSnapshot = Array.isArray(resultRowsFromBlocks) && resultRowsFromBlocks.length > 0
+          ? resultRowsFromBlocks
+          : resultRowsDirect;
 
         try {
           if ((window as any).__COOPT_AL_DIAG !== true) throw new Error('AL diag disabled');
@@ -9437,7 +11850,9 @@ const collectLegacyCrossRays = async (
         let afterHostConfigSnapshot: any = null;
         let afterHostRowsSnapshot: any[] = [];
         try {
-          afterHostConfigSnapshot = resultConfigSnapshot || loadHostConfigSnapshot();
+          afterHostConfigSnapshot = resultConfigSnapshot
+            ? injectActiveOpticalRows(resultConfigSnapshot, resultRowsSnapshot)
+            : loadHostConfigSnapshot();
           afterHostRowsSnapshot = resultRowsSnapshot.length > 0 ? resultRowsSnapshot : loadHostRowsSnapshot();
           if (!tsAborted && typeof hostWindow.__cooptRecordOptimizationUndoFromSnapshots === 'function') {
             hostWindow.__cooptRecordOptimizationUndoFromSnapshots(
@@ -9485,10 +11900,13 @@ const collectLegacyCrossRays = async (
               ? (cloneJsonLocal(committedRowsSnapshot) || committedRowsSnapshot)
               : [];
             if (Array.isArray(rowsAfter) && rowsAfter.length > 0) {
-              await maybeAutoRender(rowsAfter, { force: true });
+              renderSyncQueue.length = 0;
+              const pendingRenderSync = renderSyncDrainPromise;
+              if (pendingRenderSync) await pendingRenderSync;
+              await performRenderSync(rowsAfter, { finalizeAutoSemidia: true, force: true });
               const applyToken = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
               const applyCreatedAt = Date.now();
-              const shouldBroadcastRowsSync = isTauriRuntime() || !hostResultSnapshotApplied;
+              const shouldBroadcastRowsSync = true;
               logDoneApplyDiag('before-optimizeRowsSync-setItem', {
                 applyToken,
                 shouldBroadcastRowsSync,
@@ -9618,12 +12036,6 @@ const collectLegacyCrossRays = async (
           } catch (_) {}
         }
 
-        const resultBestScore = Number(tsResult?.best);
-        const resultObjectiveScore = Number(tsResult?.objectiveScore);
-        if (Number.isFinite(resultBestScore)) {
-          tsBestScore = Math.min(tsBestScore, resultBestScore);
-        }
-
         const pickBestFiniteMin = (...values: number[]) => {
           let best = Number.NaN;
           for (const value of values) {
@@ -9633,12 +12045,7 @@ const collectLegacyCrossRays = async (
           return best;
         };
 
-        const abortedTrackedBest = pickBestFiniteMin(
-          tsBestRequirementScore,
-          tsBestScore,
-          resultBestScore,
-          resultObjectiveScore
-        );
+        const abortedTrackedBest = pickBestFiniteMin(tsBestRequirementScore, finalTableScore);
 
         if (tsAborted && Number.isFinite(abortedTrackedBest)) {
           finalTableScore = abortedTrackedBest;
@@ -9687,47 +12094,27 @@ const collectLegacyCrossRays = async (
           }
         } catch (_) {}
 
-        const doneTrackedBestRequirementScore = pickBestFiniteMin(
-          tsBestRequirementScore,
-          resultBestScore,
-          resultObjectiveScore,
-          tsBestScore
-        );
+        const doneTrackedBestRequirementScore = pickBestFiniteMin(tsBestRequirementScore, finalTableScore);
 
         const finalScore = tsAborted
-          ? (Number.isFinite(abortedTrackedBest)
-            ? abortedTrackedBest
-            : (Number.isFinite(resultBestScore)
-              ? resultBestScore
-              : (Number.isFinite(resultObjectiveScore) ? resultObjectiveScore : Number.NaN)))
+          ? abortedTrackedBest
           : (Number.isFinite(doneTrackedBestRequirementScore)
             ? doneTrackedBestRequirementScore
             : (Number.isFinite(finalTableScore)
               ? finalTableScore
-              : (Number.isFinite(resultBestScore)
-                ? resultBestScore
-                : (Number.isFinite(resultObjectiveScore) ? resultObjectiveScore : Number.NaN))));
+              : Number.NaN));
         const finalBest = tsAborted
-          ? (Number.isFinite(abortedTrackedBest)
-            ? abortedTrackedBest
-            : (Number.isFinite(resultBestScore) ? resultBestScore : finalScore))
+          ? abortedTrackedBest
           : (Number.isFinite(tsBestRequirementScore)
             ? tsBestRequirementScore
             : (Number.isFinite(finalTableScore)
               ? finalTableScore
-              : (Number.isFinite(resultBestScore)
-                ? resultBestScore
-                : (Number.isFinite(tsBestScore)
-                  ? tsBestScore
-                  : finalScore))));
+              : finalScore));
 
         try {
           if ((window as any).__COOPT_AL_DIAG === true) {
             console.log('🩺 [AL-DIAG] done score aggregation', {
               tsAborted,
-              resultBestScore,
-              resultObjectiveScore,
-              tsBestScore,
               tsBestRequirementScore,
               finalTableScore,
               doneTrackedBestRequirementScore,
@@ -9764,7 +12151,9 @@ const collectLegacyCrossRays = async (
               : (Number.isFinite(finalTableScore)
                 ? finalTableScore
                 : (Number.isFinite(finalScore) ? finalScore : prev.bestRequirementScore))),
-          percent: 100,
+          percent: aborted
+            ? Math.min(99, Math.max(0, Number(prev.percent) || 0))
+            : 100,
         }));
 
       } catch (tsErr) {
@@ -9773,7 +12162,7 @@ const collectLegacyCrossRays = async (
           status: 'error',
           phase: 'error',
           issue: (tsErr as any)?.message || String(tsErr),
-          percent: 100,
+          percent: Math.min(99, Math.max(0, Number(prev.percent) || 0)),
         }));
       } finally {
         try {
@@ -9795,6 +12184,9 @@ const collectLegacyCrossRays = async (
         }
         try { await releaseOptimizeWakeLock(); } catch (_) {}
         try { await clearOptimizerStop(); } catch (_) {}
+        if (!isTauriRuntime()) {
+          try { await releaseWebOptimizerWorkerResources(); } catch (_) {}
+        }
         try {
           const g = window as any;
           if (g.__cooptStopPulseTimer) {
@@ -9807,9 +12199,21 @@ const collectLegacyCrossRays = async (
         (window as any).__cooptOptimizeStopRequested = false;
         try { (globalThis as any).__stopOptimization = false; } catch (_) {}
         try {
-          (window as any).__cooptOptimizerIsRunning = false;
-          if (hostWindow && hostWindow !== w) {
-            hostWindow.__cooptOptimizerIsRunning = false;
+          const optimizationEndedAt = Date.now();
+          const cleanupTargets = new Set<any>([w, window, hostWindow]);
+          try { cleanupTargets.add(hostWindow?.popup3DWindow); } catch (_) {}
+          try {
+            cleanupTargets.add(hostWindow?.document?.querySelector?.('iframe[title="Render"]')?.contentWindow);
+          } catch (_) {}
+          for (const target of cleanupTargets) {
+            if (!target || target.closed) continue;
+            target.__cooptLastOptimizationSyncAt = optimizationEndedAt;
+            target.__cooptOptimizerIsRunning = false;
+            target.__cooptOptimizeStopRequested = false;
+            target.__cooptOpticalSystemRowsOverride = null;
+            target.__cooptDrawCrossLastData = null;
+            target.__cooptDrawCrossInFlight = false;
+            try { delete target.__cooptRenderSyncLease; } catch (_) {}
           }
         } catch (_) {}
       }
@@ -9853,6 +12257,23 @@ const collectLegacyCrossRays = async (
       }
     };
 
+    const requestOptimizeStop = () => {
+      (window as any).__cooptOptimizeStopRequested = true;
+      try { (globalThis as any).__stopOptimization = true; } catch (_) {}
+      setOptStopRequested(true);
+      try {
+        const wAny = window as any;
+        if (wAny.OptimizationMVP && typeof wAny.OptimizationMVP.stop === 'function') {
+          wAny.OptimizationMVP.stop();
+        }
+        const op = wAny.opener;
+        if (op && !op.closed && op.OptimizationMVP && typeof op.OptimizationMVP.stop === 'function') {
+          op.OptimizationMVP.stop();
+        }
+      } catch (_) {}
+      setOptimizeState((prev: any) => ({ ...prev, phase: 'stopping', issue: 'Stop requested...' }));
+    };
+
     const optimizeDisplayScore = Number.isFinite(Number(optimizeState?.requirementScoreTable))
       ? Number(optimizeState.requirementScoreTable)
       : (Number.isFinite(Number(optimizeState?.requirementScoreAfter))
@@ -9868,124 +12289,154 @@ const collectLegacyCrossRays = async (
       }
       return '-';
     })();
+    const optimizePhase = String(optimizeState?.phase || '-');
+    const optimizeDecision = optimizeState?.phase === 'accept'
+      ? 'ACCEPT'
+      : (optimizeState?.phase === 'reject' ? 'REJECT' : '-');
+    const optimizeStatusLabel = optimizeHasTerminalStatus
+      ? optimizeStateStatus
+      : (optStopRequested && optRunning ? 'Stopping' : (optRunning ? 'Running' : optimizeStateStatus));
+    const optimizeStatusClass = optimizeHasTerminalStatus
+      ? (/error|fail/i.test(optimizeStatusLabel) ? ' is-error' : (optimizeHasDoneStatus ? ' is-complete' : ''))
+      : (optRunning ? ' is-running' : '');
+    const usesEscapeLoops = optMethod === 'global-al' || optMethod === 'global-lm';
 
     return (
-      <div style={{ height: '100vh', width: '100vw', display: 'flex', flexDirection: 'column', background: '#f4f4f4', color: '#222', padding: 12, boxSizing: 'border-box', gap: 10 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'nowrap', whiteSpace: 'nowrap' }}>
-          <div style={{ fontSize: 14, fontWeight: 600, flex: '0 0 auto' }}>Optimize Progress</div>
-          <div style={{ height: 6, background: '#eceef2', borderRadius: 999, overflow: 'hidden', flex: '1 1 auto', minWidth: 120 }}>
-            <div style={{ width: `${percent}%`, height: '100%', background: '#4f8cff', transition: 'width 120ms linear' }} />
+      <div className="optimize-progress-page">
+        <header className="optimize-progress-header">
+          <div className="optimize-progress-heading">
+            <div>
+              <div className="optimize-progress-eyebrow">{uiText("Optimizer")}</div>
+              <h1>{uiText("Optimize Progress")}</h1>
+            </div>
+            <span className={`optimize-progress-status${optimizeStatusClass}`}>{optimizeStatusLabel}</span>
           </div>
-          <div style={{ fontSize: 12, color: '#666', flex: '0 0 auto' }}>{optRunning ? 'Running' : String(optimizeState?.status || 'Idle')}</div>
+          <div className="optimize-progress-track-row">
+            <div
+              className="optimize-progress-track"
+              role="progressbar"
+              aria-label={uiText("Optimization progress")}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(percent)}
+            >
+              <div className="optimize-progress-track-value" style={{ width: `${percent}%` }} />
+            </div>
+            <span className="optimize-progress-percent">{Math.round(percent)}%</span>
+          </div>
+        </header>
+
+        <div className="optimize-progress-actions">
+          <div className="optimize-progress-action-group">
+            <button type="button" className="optimize-progress-button is-primary" disabled={optRunning} onClick={() => { void runOptimize(); }}>{uiText("Run")}</button>
+            <button type="button" className="optimize-progress-button is-danger" disabled={!optRunning} onClick={requestOptimizeStop}>{uiText("Stop")}</button>
+          </div>
+          <button type="button" className="optimize-progress-button" disabled={optRunning} onClick={() => { void exportEscapeSnapshots(); }}>{uiText("Export Snapshots")}</button>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <button type="button" disabled={optRunning} onClick={() => { void runOptimize(); }} style={{ padding: '6px 10px' }}>Run</button>
-          <button type="button" disabled={!optRunning} onClick={() => {
-            (window as any).__cooptOptimizeStopRequested = true;
-            try { (globalThis as any).__stopOptimization = true; } catch (_) {}
-            setOptStopRequested(true);
-            try {
-              const wAny = window as any;
-              if (wAny.OptimizationMVP && typeof wAny.OptimizationMVP.stop === 'function') {
-                wAny.OptimizationMVP.stop();
-              }
-              const op = wAny.opener;
-              if (op && !op.closed && op.OptimizationMVP && typeof op.OptimizationMVP.stop === 'function') {
-                op.OptimizationMVP.stop();
-              }
-            } catch (_) {}
-            setOptimizeState((prev: any) => ({ ...prev, phase: 'stopping', issue: 'Stop requested...' }));
-          }} style={{ padding: '6px 10px' }}>Stop</button>
-          <button type="button" disabled={optRunning} onClick={() => { void exportEscapeSnapshots(); }} style={{ padding: '6px 10px' }}>Export Snapshots</button>
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <label style={{ fontSize: 12, color: '#555', display: 'flex', alignItems: 'center', gap: 6 }}>
-            Method
-            <select value={optMethod} disabled={optRunning} onChange={(e) => setOptMethod((e.target.value as 'kkt' | 'lm' | 'cd' | 'global-al' | 'global-lm'))} style={{ padding: '4px 6px' }}>
-              <option value="kkt">Augmented Lagrangian (AL)</option>
-              <option value="global-al">Global AL (KKT + Escape Function)</option>
-              <option value="global-lm">Global LM (LM + Escape Function)</option>
-              <option value="lm">Levenberg-Marquardt (LM)</option>
-              <option value="cd">Coordinate Descent (CD)</option>
-            </select>
-          </label>
-          <label style={{ fontSize: 12, color: '#555', display: 'flex', alignItems: 'center', gap: 6 }}>
-            Max Iterations
-            <input
-              type="number"
-              min={1}
-              step={1}
-              value={optMaxIterations}
-              disabled={optRunning}
-              onChange={(e) => {
-                const n = Number(e.target.value);
-                setOptMaxIterations(Number.isFinite(n) ? Math.max(1, Math.floor(n)) : 1);
-              }}
-              style={{ width: 100, padding: '4px 6px' }}
-            />
-          </label>
-          <label style={{ fontSize: 12, color: '#555', display: 'flex', alignItems: 'center', gap: 6 }}>
-            Max Escape
-            <input
-              type="number"
-              min={1}
-              step={1}
-              value={optMaxEscapeLoops}
-              disabled={optRunning}
-              onChange={(e) => {
-                const n = Number(e.target.value);
-                setOptMaxEscapeLoops(Number.isFinite(n) ? Math.max(1, Math.floor(n)) : 1);
-              }}
-              style={{ width: 100, padding: '4px 6px' }}
-            />
-          </label>
-          <label style={{ fontSize: 12, color: '#555', display: 'flex', alignItems: 'center', gap: 6 }}>
-            W
-            <input
-              type="number"
-              min={0}
-              step={0.01}
-              value={optEscapeFunctionWidth}
-              disabled={optRunning}
-              onChange={(e) => {
-                const n = Number(e.target.value);
-                setOptEscapeFunctionWidth(Number.isFinite(n) ? n : 1);
-              }}
-              style={{ width: 100, padding: '4px 6px' }}
-            />
-          </label>
-          <label style={{ fontSize: 12, color: '#555', display: 'flex', alignItems: 'center', gap: 6 }}>
-            H
-            <input
-              type="number"
-              min={0}
-              step={0.01}
-              value={optEscapeFunctionHeight}
-              disabled={optRunning}
-              onChange={(e) => {
-                const n = Number(e.target.value);
-                setOptEscapeFunctionHeight(Number.isFinite(n) ? n : 0.1);
-              }}
-              style={{ width: 100, padding: '4px 6px' }}
-            />
-          </label>
-          <label style={{ fontSize: 12, color: '#555', display: 'flex', alignItems: 'center', gap: 6 }}>
-            <input type="checkbox" checked={optAutoRenderOnAccept} disabled={optRunning} onChange={(e) => setOptAutoRenderOnAccept(!!e.target.checked)} style={{ width: 16, height: 16 }} />
-            Auto-render
-          </label>
-        </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <div style={{ display: 'flex', alignItems: 'baseline' }}><span style={{ display: 'inline-block', width: 110, color: '#555' }}>Phase</span><span>{String(optimizeState?.phase || '-')}</span></div>
-          <div style={{ display: 'flex', alignItems: 'baseline' }}><span style={{ display: 'inline-block', width: 110, color: '#555' }}>Decision</span><span>{String(optimizeState?.phase === 'accept' ? 'ACCEPT' : optimizeState?.phase === 'reject' ? 'REJECT' : '-')}</span></div>
-          <div style={{ display: 'flex', alignItems: 'baseline' }}><span style={{ display: 'inline-block', width: 110, color: '#555' }}>Accept/Reject</span><span>{`${Number(optimizeState?.acceptCount || 0)} / ${Number(optimizeState?.rejectCount || 0)}`}</span></div>
-          <div style={{ display: 'flex', alignItems: 'baseline' }}><span style={{ display: 'inline-block', width: 110, color: '#555' }}>Escape</span><span>{optimizeEscapeLoopLabel}</span></div>
-          <div style={{ display: 'flex', alignItems: 'baseline' }}><span style={{ display: 'inline-block', width: 110, color: '#555' }}>Iter</span><span>{String(optimizeState?.iterations ?? 0)}</span></div>
-          <div style={{ display: 'flex', alignItems: 'baseline' }}><span style={{ display: 'inline-block', width: 110, color: '#555' }}>Vars</span><span>{String(optimizeState?.variableCount ?? 0)}</span></div>
-          <div style={{ display: 'flex', alignItems: 'baseline' }}><span style={{ display: 'inline-block', width: 110, color: '#555' }}>Req</span><span>{String(optimizeState?.requirementCount ?? '-')}</span></div>
-          <div style={{ display: 'flex', alignItems: 'baseline' }}><span style={{ display: 'inline-block', width: 110, color: '#555' }}>Score</span><span>{Number.isFinite(optimizeDisplayScore) ? optimizeDisplayScore.toFixed(6) : '-'}</span></div>
-          <div style={{ display: 'flex', alignItems: 'baseline' }}><span style={{ display: 'inline-block', width: 110, color: '#555' }}>Best</span><span>{Number.isFinite(optimizeDisplayBest) ? optimizeDisplayBest.toFixed(6) : '-'}</span></div>
-          <div style={{ display: 'flex', alignItems: 'baseline' }}><span style={{ display: 'inline-block', width: 110, color: '#555' }}>Issue</span><span>{String(optimizeState?.issue || '-')}</span></div>
-        </div>
+
+        <section className="optimize-progress-card" aria-labelledby="optimize-run-settings-title">
+          <div className="optimize-progress-card-header">
+            <h2 id="optimize-run-settings-title">{uiText("Run settings")}</h2>
+            <span>{uiText("Locked while optimization is running")}</span>
+          </div>
+          <div className="optimize-progress-settings-grid">
+            <label className="optimize-progress-field is-wide">
+              <span>{uiText("Method")}</span>
+              <select value={optMethod} disabled={optRunning} onChange={(e) => setOptMethod((e.target.value as 'kkt-sqp' | 'kkt' | 'lm' | 'cd' | 'global-al' | 'global-lm'))}>
+                <option value="kkt-sqp">KKT-SQP</option>
+                <option value="kkt">AL + Gauss-Newton</option>
+                <option value="global-al">{uiText("Global AL + Gauss-Newton (Escape Function)")}</option>
+                <option value="global-lm">{uiText("Global LM (LM + Escape Function)")}</option>
+                <option value="lm">Levenberg-Marquardt (LM)</option>
+                <option value="cd">{uiText("Coordinate Descent (CD)")}</option>
+              </select>
+            </label>
+            <label className="optimize-progress-field">
+              <span>{uiText("Max iterations")}</span>
+              <input
+                type="number"
+                min={1}
+                step={1}
+                value={optMaxIterations}
+                disabled={optRunning}
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  setOptMaxIterations(Number.isFinite(n) ? Math.max(1, Math.floor(n)) : 1);
+                }}
+              />
+            </label>
+            <label className="optimize-progress-field">
+              <span>{uiText("Max escape loops (Global only)")}</span>
+              <input
+                type="number"
+                min={1}
+                step={1}
+                value={optMaxEscapeLoops}
+                disabled={optRunning || !usesEscapeLoops}
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  setOptMaxEscapeLoops(Number.isFinite(n) ? Math.max(1, Math.floor(n)) : 1);
+                }}
+              />
+            </label>
+            <label className="optimize-progress-field">
+              <span>{uiText("Escape width (W)")}</span>
+              <input
+                type="number"
+                min={0}
+                step={0.01}
+                value={optEscapeFunctionWidth}
+                disabled={optRunning}
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  setOptEscapeFunctionWidth(Number.isFinite(n) ? n : 1);
+                }}
+              />
+            </label>
+            <label className="optimize-progress-field">
+              <span>{uiText("Escape height (H)")}</span>
+              <input
+                type="number"
+                min={0}
+                step={0.01}
+                value={optEscapeFunctionHeight}
+                disabled={optRunning}
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  setOptEscapeFunctionHeight(Number.isFinite(n) ? n : 0.1);
+                }}
+              />
+            </label>
+            <label className="optimize-progress-toggle is-wide">
+              <input type="checkbox" checked={optAutoRenderOnAccept} disabled={optRunning} onChange={(e) => setOptAutoRenderOnAccept(!!e.target.checked)} />
+              <span>
+                <strong>{uiText("Auto-render accepted steps")}</strong>
+                <small>{uiText("Refresh the optical view after each accepted update.")}</small>
+              </span>
+            </label>
+          </div>
+        </section>
+
+        <section className="optimize-progress-metrics" aria-label={uiText("Optimization summary")}>
+          <div className="optimize-progress-metric"><span>{uiText("Iteration")}</span><strong>{String(optimizeState?.iterations ?? 0)}</strong></div>
+          <div className="optimize-progress-metric"><span>{uiText("Score")}</span><strong>{Number.isFinite(optimizeDisplayScore) ? optimizeDisplayScore.toFixed(6) : '-'}</strong></div>
+          <div className="optimize-progress-metric"><span>{uiText("Best")}</span><strong>{Number.isFinite(optimizeDisplayBest) ? optimizeDisplayBest.toFixed(6) : '-'}</strong></div>
+          <div className="optimize-progress-metric"><span>{uiText("Accept / Reject")}</span><strong>{`${Number(optimizeState?.acceptCount || 0)} / ${Number(optimizeState?.rejectCount || 0)}`}</strong></div>
+        </section>
+
+        <section className="optimize-progress-card" aria-labelledby="optimize-run-details-title">
+          <div className="optimize-progress-card-header">
+            <h2 id="optimize-run-details-title">{uiText("Run details")}</h2>
+          </div>
+          <dl className="optimize-progress-details">
+            <div><dt>{uiText("Phase")}</dt><dd>{optimizePhase}</dd></div>
+            <div><dt>{uiText("Decision")}</dt><dd>{optimizeDecision}</dd></div>
+            <div><dt>{uiText("Escape loop")}</dt><dd>{optimizeEscapeLoopLabel}</dd></div>
+            <div><dt>{uiText("Variables")}</dt><dd>{String(optimizeState?.variableCount ?? 0)}</dd></div>
+            <div><dt>{uiText("Requirements")}</dt><dd>{String(optimizeState?.requirementCount ?? '-')}</dd></div>
+            <div className="is-wide"><dt>{uiText("Issue")}</dt><dd>{String(optimizeState?.issue || '-')}</dd></div>
+          </dl>
+        </section>
       </div>
     );
   }
@@ -10003,8 +12454,8 @@ const collectLegacyCrossRays = async (
 
     return (
       <>
-        <div style={{ height: '100vh', width: '100vw', overflow: 'hidden', display: 'flex', flexDirection: 'column', background: '#f4f4f4' }}>
-          <div style={{ flex: '1 1 auto', minHeight: 0, display: 'flex' }}>
+        <div className="analysis-window-page analysis-window-page--system-data">
+          <div className="analysis-window-result">
             <SystemDataPanel visible />
           </div>
         </div>
@@ -10012,7 +12463,7 @@ const collectLegacyCrossRays = async (
           <MainToolbar />
           <ConfigurationSection />
           <SourceObjectSection />
-          <DesignIntentSection />
+          <DesignIntentSection hideTable />
           <RequirementsSection />
         </div>
       </>
@@ -10036,8 +12487,12 @@ const collectLegacyCrossRays = async (
           containerId: 'analysis-astig-container',
           chiefRayDefinition: astigChiefRayDefinition,
           pattern: astigBeamPattern,
+          pointCount: astigPointCount,
           rayCount: astigRayCount,
           ringCount: astigRingCount,
+          focusRange: astigFocusRange,
+          requireRustWasm: true,
+          forceWasmInTauri: true,
           onProgress: ({ percent, message }: { percent?: number; message?: string }) => {
             let nextPercent: number | null = null;
             if (typeof percent === 'number' && Number.isFinite(percent)) {
@@ -10065,48 +12520,61 @@ const collectLegacyCrossRays = async (
     };
 
     return (
-      <div style={{ height: '100vh', width: '100vw', display: 'flex', flexDirection: 'column', background: '#f4f4f4' }}>
-        <div style={{ padding: '10px 12px', background: '#f8f8f8', borderBottom: '1px solid #ddd', display: 'flex', gap: 10, alignItems: 'center' }}>
-          <label htmlFor="analysis-astig-chief-ray" style={{ fontSize: 12, color: '#333' }}>Chief ray:</label>
+      <div className="analysis-window-page">
+        <div className="analysis-window-commandbar">
+          <label className="analysis-window-field" htmlFor="analysis-astig-chief-ray"><span>{uiText("Chief ray")}</span>
           <select
             id="analysis-astig-chief-ray"
             value={astigChiefRayDefinition}
             onChange={(e) => setAstigChiefRayDefinition(e.target.value)}
-            style={{ padding: '5px 8px', fontSize: 12, border: '1px solid #bbb', borderRadius: 4, background: 'white' }}
           >
-            <option value="stop-center">Stop center</option>
-            <option value="beam-midpoint">Beam midpoint</option>
-            <option value="beam-centroid">Beam centroid</option>
+            <option value="stop-center">{uiText("Stop center")}</option>
+            <option value="beam-midpoint">{uiText("Beam midpoint")}</option>
+            <option value="beam-centroid">{uiText("Beam centroid")}</option>
           </select>
-          <label htmlFor="analysis-astig-beam-pattern" style={{ fontSize: 12, color: '#333' }}>Beam:</label>
+          </label>
+          <label className="analysis-window-field" htmlFor="analysis-astig-beam-pattern"><span>{uiText("Pupil pattern")}</span>
           <select
             id="analysis-astig-beam-pattern"
             value={astigBeamPattern}
             onChange={(e) => setAstigBeamPattern(e.target.value as 'cross' | 'grid' | 'annular')}
-            style={{ padding: '5px 8px', fontSize: 12, border: '1px solid #bbb', borderRadius: 4, background: 'white' }}
           >
-            <option value="cross">Cross</option>
-            <option value="grid">Grid</option>
-            <option value="annular">Annular</option>
+            <option value="cross">{uiText("Cross")}</option>
+            <option value="grid">{uiText("Grid")}</option>
+            <option value="annular">{uiText("Annular")}</option>
           </select>
-          <label htmlFor="analysis-astig-ray-count" style={{ fontSize: 12, color: '#333' }}>Rays:</label>
-          <input
-            id="analysis-astig-ray-count"
-            type="number"
-            min={9}
-            max={2001}
-            step={1}
-            value={astigRayCount}
-            onChange={(e) => {
-              const parsed = Number(e.target.value);
-              if (!Number.isFinite(parsed)) return;
-              setAstigRayCount(Math.max(9, Math.min(2001, Math.round(parsed))));
-            }}
-            style={{ width: 88, padding: '5px 8px', fontSize: 12, border: '1px solid #bbb', borderRadius: 4, background: 'white' }}
-          />
-          {astigBeamPattern === 'annular' && (
-            <>
-              <label htmlFor="analysis-astig-ring-count" style={{ fontSize: 12, color: '#333' }}>Rings:</label>
+          </label>
+          <details className="analysis-window-options">
+            <summary>{uiText("Options")}</summary>
+            <div className="analysis-window-options__panel">
+              <AnalysisRayCountField
+                id="analysis-astig-ray-count"
+                value={astigRayCount}
+                min={9}
+                max={2001}
+                onValueChange={(value) => {
+                  const parsed = Number(value);
+                  if (!Number.isFinite(parsed)) return;
+                  setAstigRayCount(Math.max(9, Math.min(2001, Math.round(parsed))));
+                }}
+              />
+              <label className="analysis-window-field" htmlFor="analysis-astig-point-count"><span>{uiText("Field samples")}</span>
+                <input
+                  id="analysis-astig-point-count"
+                  type="number"
+                  min={2}
+                  max={201}
+                  step={1}
+                  value={astigPointCount}
+                  onChange={(e) => {
+                    const parsed = Number(e.target.value);
+                    if (!Number.isFinite(parsed)) return;
+                    setAstigPointCount(Math.max(2, Math.min(201, Math.round(parsed))));
+                  }}
+                />
+              </label>
+              {astigBeamPattern === 'annular' && (
+              <label className="analysis-window-field" htmlFor="analysis-astig-ring-count"><span>{uiText("Rings")}</span>
               <input
                 id="analysis-astig-ring-count"
                 type="number"
@@ -10117,43 +12585,54 @@ const collectLegacyCrossRays = async (
                 onChange={(e) => {
                   const parsed = Number(e.target.value);
                   if (!Number.isFinite(parsed)) return;
-                  setAstigRingCount(Math.max(1, Math.min(64, Math.round(parsed))));
+                  setAstigRingCount(Math.max(1, Math.min(1024, Math.round(parsed))));
                 }}
-                style={{ width: 78, padding: '5px 8px', fontSize: 12, border: '1px solid #bbb', borderRadius: 4, background: 'white' }}
               />
-            </>
-          )}
+              </label>
+              )}
+              <label className="analysis-window-field" htmlFor="analysis-astig-focus-range"><span>{uiText("Focus range ± mm")}</span>
+                <input
+                  id="analysis-astig-focus-range"
+                  type="number"
+                  min={0}
+                  step={0.01}
+                  value={astigFocusRange}
+                  onChange={(e) => {
+                    const parsed = Number(e.target.value);
+                    if (!Number.isFinite(parsed)) return;
+                    setAstigFocusRange(Math.max(0, parsed));
+                  }}
+                />
+              </label>
+            </div>
+          </details>
           <button
             type="button"
+            className="analysis-window-primary-action"
             onClick={rerenderAstigmatism}
             disabled={astigBusy}
-            style={{ padding: '6px 10px', border: '1px solid #bbb', borderRadius: 4, background: '#f8f8f8', cursor: astigBusy ? 'default' : 'pointer', fontSize: 12 }}
           >
-            {astigBusy ? 'Rendering...' : 'Show'}
+            {astigBusy ? 'Rendering...' : uiText("Show")}
           </button>
-          <span style={{ marginLeft: 'auto', fontSize: 12, color: astigStatus.startsWith('Astigmatism error:') ? '#b00020' : '#666' }}>
+          <span className={`analysis-window-status${astigStatus.startsWith('Astigmatism error:') ? ' is-error' : ''}`}>
             {astigStatus || ''}
           </span>
         </div>
         {(astigBusy || !!astigProgressText) && (
-          <>
-            <div style={{ padding: '6px 12px', fontSize: 12, color: '#333', display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div className="analysis-window-progress">
+            <div className="analysis-window-progress__label">
               <span style={{ fontVariantNumeric: 'tabular-nums', minWidth: 40 }}>{Math.round(astigProgress)}%</span>
               <span>{astigProgressText || 'Calculating...'}</span>
             </div>
-            <div style={{ height: 4, background: '#e6e6e6', width: '100%' }}>
+            <div className="analysis-window-progress__track">
               <div
-                style={{
-                  height: '100%',
-                  width: `${astigProgress}%`,
-                  background: '#1677ff',
-                  transition: 'width 120ms linear'
-                }}
+                className="analysis-window-progress__value"
+                style={{ width: `${astigProgress}%` }}
               />
             </div>
-          </>
+          </div>
         )}
-        <div id="analysis-astig-container" style={{ flex: 1, minHeight: 0, background: 'white' }} />
+        <div id="analysis-astig-container" className="analysis-window-canvas" />
       </div>
     );
   }
@@ -10162,13 +12641,13 @@ const collectLegacyCrossRays = async (
     return (
       <>
         <div style={{ height: '100vh', width: '100vw', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#f4f4f4', color: '#444', fontSize: 13 }}>
-          Launching analysis window...
+          {uiText("Launching analysis window...")}
         </div>
         <div style={{ display: 'none' }}>
           <MainToolbar />
           <ConfigurationSection />
           <SourceObjectSection />
-          <DesignIntentSection />
+          <DesignIntentSection hideTable />
         </div>
       </>
     );
@@ -10240,13 +12719,150 @@ const collectLegacyCrossRays = async (
       }
     };
 
+    const handleExportCad = async () => {
+      try {
+        const w = window as any;
+        const scene = w.scene || (typeof w.getScene === 'function' ? w.getScene() : null);
+        if (!scene) {
+          throw new Error('Render scene is not ready. Press Render first.');
+        }
+
+        const native = isTauriRuntime();
+        setRenderWindowStatus(renderExportFormat === 'fcstd' ? 'Generating FreeCAD document...' : 'Generating STL...');
+        const opticalSystemRows = typeof w.getOpticalSystemRows === 'function'
+          ? w.getOpticalSystemRows(w.tableOpticalSystem)
+          : [];
+        const solid = renderExportFormat !== 'surface-stl';
+        const result = generateOpticalSceneStl(scene, {
+          binary: renderExportFormat !== 'fcstd' && !native,
+          opticalSystemRows,
+          solid,
+        });
+        const loaded = String(getLoadedFileName() ?? '')
+          .replace(/\s*\(surfaces only\)\s*$/i, '')
+          .replace(/\.(json|zmx)$/i, '')
+          .trim();
+        const baseName = loaded || 'co-opt-render';
+
+        if (renderExportFormat === 'fcstd') {
+          if (!native) {
+            const exported = await generateFreeCadDocument(result.solidMeshes, baseName);
+            downloadFreeCadDocument(exported.data, `${baseName}.FCStd`);
+            setRenderWindowStatus(`FreeCAD exported: ${exported.solidCount} solids, ${exported.triangleCount.toLocaleString()} triangles`);
+            return;
+          }
+          const { save } = await import('@tauri-apps/plugin-dialog');
+          const target = await save({
+            defaultPath: `${baseName}.FCStd`,
+            filters: [{ name: 'FreeCAD document', extensions: ['FCStd'] }],
+          });
+          if (!target) {
+            setRenderWindowStatus(`Ready (${renderViewModeRef.current} view)`);
+            return;
+          }
+          const exported = await exportFreeCadDocument({
+            outputPath: target,
+            stlText: String(result.data),
+          });
+          setRenderWindowStatus(`FreeCAD exported: ${exported.solidCount || result.solidCount} solids`);
+          return;
+        }
+
+        const filename = `${baseName}.stl`;
+
+        if (native) {
+          const { saveTextFromNativeDialog } = await import('../desktop/adapters/file.ts');
+          const savedPath = await saveTextFromNativeDialog(String(result.data), {
+            filters: [{ name: 'STL mesh', extensions: ['stl'] }],
+          });
+          if (!savedPath) {
+            setRenderWindowStatus(`Ready (${renderViewModeRef.current} view)`);
+            return;
+          }
+        } else {
+          downloadStl(result.data, filename);
+        }
+
+        setRenderWindowStatus(solid
+          ? `STL exported: ${result.solidCount} solids, ${result.triangleCount.toLocaleString()} triangles`
+          : `STL exported: ${result.meshCount} surfaces, ${result.triangleCount.toLocaleString()} triangles`);
+      } catch (err) {
+        console.error('[RenderWindow] CAD export failed:', err);
+        const message = (err as Error)?.message || String(err);
+        setRenderWindowStatus('Export failed');
+        alert(`Export failed: ${message}`);
+      }
+    };
+
+    const refreshRenderCrossSectionSurfaces = (axis: 'XZ' | 'YZ') => {
+      const w = window as any;
+      const scene = w.scene || (typeof w.getScene === 'function' ? w.getScene() : null);
+      const rows = typeof w.getOpticalSystemRows === 'function'
+        ? w.getOpticalSystemRows(w.tableOpticalSystem)
+        : [];
+      if (!scene || !Array.isArray(rows) || rows.length === 0) return;
+
+      if (typeof w.drawOpticalSystemSurfaces === 'function') {
+        w.drawOpticalSystemSurfaces({
+          opticalSystemData: rows,
+          scene,
+          crossSectionOnly: true,
+          showSurfaceOrigins: false,
+          showSemidiaRing: false,
+          showMirrorBackText: false,
+          showDesignIntentLabels: renderLabelVisibilityRef.current.designIntent,
+          showPrincipalPointLabels: renderLabelVisibilityRef.current.principalPoints,
+          showSurfaceNumberLabels: renderLabelVisibilityRef.current.surfaceNumbers,
+          crossSectionDirection: axis,
+          crossSectionCenterOffset: 0,
+        });
+      }
+      applyRenderWindowDirectCrossFill(scene, axis, rows);
+      scene.traverse((child: any) => {
+        const userData = child?.userData || {};
+        if (userData.type === 'surfaceProfile' && (userData.profileType === 'YZ' || userData.profileType === 'XZ')) {
+          child.visible = userData.profileType === axis;
+        }
+        if (userData.type === 'connectionLine' && (userData.direction === 'YZ' || userData.direction === 'XZ')) {
+          child.visible = userData.direction === axis;
+        }
+      });
+    };
+
+    const switchRenderSectionView = (axis: 'XZ' | 'YZ') => {
+      const w = window as any;
+      refreshRenderCrossSectionSurfaces(axis);
+      if (axis === 'XZ' && typeof w.setCameraForXZCrossSection === 'function') {
+        w.setCameraForXZCrossSection({
+          includeRayStartMargin: true,
+          preserveDrawCrossBounds: true,
+          storeDrawCrossBounds: true,
+        });
+      } else if (axis === 'YZ' && typeof w.setCameraForYZCrossSection === 'function') {
+        w.setCameraForYZCrossSection({
+          includeRayStartMargin: true,
+          preserveDrawCrossBounds: true,
+          storeDrawCrossBounds: true,
+        });
+      }
+      syncOrthoBoundsToRendererAspect();
+      const renderer = w.renderer || (typeof w.getRenderer === 'function' ? w.getRenderer() : null);
+      const scene = w.scene || (typeof w.getScene === 'function' ? w.getScene() : null);
+      const camera = w.camera || (typeof w.getCamera === 'function' ? w.getCamera() : null);
+      if (renderer && scene && camera && typeof renderer.render === 'function') {
+        renderer.render(scene, camera);
+      }
+      setRenderWindowStatus(`Ready (${axis} view)`);
+    };
+
     const handleViewXZ = () => {
       renderViewAxisRef.current = 'XZ';
       renderViewModeRef.current = 'XZ';
       setRenderViewAxis('XZ');
       setRenderViewMode('XZ');
-      refreshRenderLensTargets();
-      scheduleRenderRedraw('XZ', 'XZ').catch(() => {
+      switchRenderSectionView('XZ');
+      setRenderWindowStatus('Tracing XZ section rays...');
+      scheduleRenderRedraw('XZ', 'XZ', beginRenderDrawRequest()).catch(() => {
         setRenderWindowStatus('Draw failed');
       });
     };
@@ -10256,8 +12872,9 @@ const collectLegacyCrossRays = async (
       renderViewModeRef.current = 'YZ';
       setRenderViewAxis('YZ');
       setRenderViewMode('YZ');
-      refreshRenderLensTargets();
-      scheduleRenderRedraw('YZ', 'YZ').catch(() => {
+      switchRenderSectionView('YZ');
+      setRenderWindowStatus('Tracing YZ section rays...');
+      scheduleRenderRedraw('YZ', 'YZ', beginRenderDrawRequest()).catch(() => {
         setRenderWindowStatus('Draw failed');
       });
     };
@@ -10343,124 +12960,162 @@ const collectLegacyCrossRays = async (
     const compareAlignLabel = renderCompareAlignReference === 'image' ? 'Image' : 'Object';
     return (
       <>
-        <div style={{ height: '100vh', width: '100vw', display: 'flex', flexDirection: 'column', margin: 0 }}>
-          <div style={{ padding: '8px 12px', borderBottom: '1px solid #ddd', fontSize: 14, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <button type="button" onClick={handleRenderDraw}>Render</button>
-            <button type="button" onClick={handleViewXZ}>X-Z View</button>
-            <button type="button" onClick={handleViewYZ}>Y-Z View</button>
-            <label htmlFor="render-compare-scope" style={{ marginLeft: 12, fontSize: 12, fontWeight: 500 }}>Configs</label>
-            <select
-              id="render-compare-scope"
-              value={renderCompareScope}
-              onChange={(e) => handleRenderCompareScopeChange(e.target.value === 'all' ? 'all' : 'active')}
-              style={{ height: 28 }}
-            >
-              <option value="active">Active only</option>
-              <option value="all">All configs</option>
-            </select>
-            <label htmlFor="render-compare-direction" style={{ fontSize: 12, fontWeight: 500, opacity: renderCompareScope === 'all' ? 1 : 0.5 }}>
-              {renderViewMode === 'YZ' ? 'Offset Y' : 'Offset X'}
-            </label>
-            <select
-              id="render-compare-direction"
-              value={renderCompareOffsetDirection}
-              onChange={(e) => setRenderCompareOffsetDirection((e.target.value as RenderCompareOffsetDirection) || 'centered')}
-              disabled={renderCompareScope !== 'all'}
-              style={{ height: 28 }}
-            >
-              <option value="centered">Centered</option>
-              <option value="positive">{renderViewMode === 'YZ' ? 'Up' : 'Right'}</option>
-              <option value="negative">{renderViewMode === 'YZ' ? 'Down' : 'Left'}</option>
-            </select>
-            <label htmlFor="render-compare-step" style={{ fontSize: 12, fontWeight: 500, opacity: renderCompareScope === 'all' ? 1 : 0.5 }}>Step (mm)</label>
-            <input
-              id="render-compare-step"
-              type="number"
-              min={0}
-              step={1}
-              value={renderCompareOffsetStepMm}
-              onChange={(e) => {
-                const parsed = Number.parseFloat(e.target.value);
-                setRenderCompareOffsetStepMm(Number.isFinite(parsed) && parsed >= 0 ? parsed : 0);
+        <div className="render-window-page">
+          <div className="render-window-commandbar window-commandbar">
+            <div className="window-segmented-control" role="group" aria-label={uiText("Render view")}>
+              <button type="button" aria-pressed={renderViewMode === '3D'} onClick={handleRenderDraw}>3D</button>
+              <button type="button" aria-pressed={renderViewMode === 'XZ'} onClick={handleViewXZ}>X-Z</button>
+              <button type="button" aria-pressed={renderViewMode === 'YZ'} onClick={handleViewYZ}>Y-Z</button>
+            </div>
+            <button
+              type="button"
+              className="render-toolbar-popover-button"
+              aria-expanded={renderOptionsOpen}
+              onClick={() => {
+                setRenderOptionsOpen((open) => !open);
+                setRenderSurfaceColorsCollapsed(true);
               }}
-              disabled={renderCompareScope !== 'all'}
-              style={{ width: 86 }}
-            />
-            <label htmlFor="render-compare-align" style={{ fontSize: 12, fontWeight: 500, opacity: renderCompareScope === 'all' && renderViewMode !== '3D' ? 1 : 0.5 }}>Align</label>
-            <select
-              id="render-compare-align"
-              value={renderCompareAlignReference}
-              onChange={(e) => setRenderCompareAlignReference(e.target.value === 'image' ? 'image' : 'object')}
-              disabled={renderCompareScope !== 'all' || renderViewMode === '3D'}
-              style={{ height: 28 }}
             >
-              <option value="object">Object</option>
-              <option value="image">Image</option>
+              {uiText("Options")}
+            </button>
+            {renderOptionsOpen && (
+              <div className="render-options-panel render-options-panel--unified">
+            <label
+              title={uiText("Display closed lens volumes in the 3D view")}
+              style={{ display: 'flex', alignItems: 'center', gap: 3, height: 27, padding: '0 3px', fontSize: 11, fontWeight: 500, opacity: renderViewMode === '3D' ? 1 : 0.5, whiteSpace: 'nowrap' }}
+            >
+              <input
+                type="checkbox"
+                checked={renderShowSolids}
+                disabled={renderViewMode !== '3D'}
+                onChange={(event) => {
+                  const checked = event.target.checked;
+                  setRenderShowSolids(checked);
+                  if (!checked) setRenderShowSectionCut(false);
+                }}
+              />
+              {uiText("Solid")}
+            </label>
+            <label
+              title={uiText("Cut away the half facing the selected angle around +Z")}
+              style={{ display: 'flex', alignItems: 'center', gap: 3, height: 27, padding: '0 2px', fontSize: 11, fontWeight: 500, opacity: renderViewMode === '3D' ? 1 : 0.5, whiteSpace: 'nowrap' }}
+            >
+              <input
+                type="checkbox"
+                checked={renderShowSectionCut}
+                disabled={renderViewMode !== '3D'}
+                onChange={(event) => {
+                  const checked = event.target.checked;
+                  setRenderShowSectionCut(checked);
+                  if (checked) setRenderShowSolids(true);
+                }}
+              />
+              {uiText("Section")}
+            </label>
+            <label
+              title={uiText("Section opening direction: 0°=+X, 90°=+Y, 180°=-X, 270°=-Y")}
+              style={{ display: 'flex', alignItems: 'center', gap: 2, height: 27, fontSize: 11, fontWeight: 500, opacity: renderViewMode === '3D' && renderShowSectionCut ? 1 : 0.5, whiteSpace: 'nowrap' }}
+            >
+              <input
+                aria-label={uiText("3D section angle")}
+                type="number"
+                min={0}
+                max={359}
+                step={1}
+                value={renderSectionAngle}
+                disabled={renderViewMode !== '3D' || !renderShowSectionCut}
+                onChange={(event) => {
+                  const value = Number(event.target.value);
+                  if (!Number.isFinite(value)) return;
+                  setRenderSectionAngle(((value % 360) + 360) % 360);
+                }}
+                style={{ width: 55, height: 27, fontSize: 12 }}
+              />
+              °
+            </label>
+            <span className="render-options-divider" />
+            <select
+              aria-label={uiText("Export format")}
+              value={renderExportFormat}
+              onChange={(event) => setRenderExportFormat(event.target.value as 'fcstd' | 'solid-stl' | 'surface-stl')}
+              style={{ height: 27, width: 176, fontSize: 12 }}
+            >
+              <option value="fcstd">{uiText("FreeCAD Document (.FCStd)")}</option>
+              <option value="solid-stl">{uiText("Solid STL (.stl)")}</option>
+              <option value="surface-stl">{uiText("Surface STL (.stl)")}</option>
             </select>
-            <label htmlFor="render-ray-count-input" style={{ marginLeft: 12, fontSize: 12, fontWeight: 500 }}>Raynum</label>
+            <button
+              type="button"
+              onClick={() => void handleExportCad()}
+              title={uiText("Export the rendered optical system in the selected CAD format")}
+              style={{ height: 27 }}
+            >
+              {uiText("Export")}
+            </button>
+            <label htmlFor="render-ray-count" style={{ marginLeft: 4, fontSize: 11, fontWeight: 500 }}>{uiText("Rays")}</label>
             <input
-              id="render-ray-count-input"
+              id="render-ray-count"
               type="number"
-              min={1}
-              max={10001}
+              min={6}
               step={1}
               value={renderRayCount}
               onChange={(e) => {
-                const parsed = parseInt(e.target.value, 10);
-                if (Number.isFinite(parsed) && parsed > 0) {
-                  setRenderRayCount(parsed);
-                } else if (e.target.value === '') {
-                  setRenderRayCount(5);
-                }
+                const parsed = Number.parseInt(e.target.value, 10);
+                if (!Number.isFinite(parsed)) return;
+                setRenderRayCount(Math.max(6, parsed));
               }}
-              style={{ width: 84 }}
+              style={{ width: 54, height: 27, fontSize: 12 }}
             />
-            <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 500 }}>
-              <input
-                type="checkbox"
-                checked={renderShowDesignIntentLabels}
-                onChange={(e) => handleToggleRenderLabels(e.target.checked)}
-              />
-              Labels
-            </label>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 500 }}>
-              <input
-                type="checkbox"
-                checked={renderShowPrincipalPointLabels}
-                onChange={(e) => handleToggleRenderPrincipalPoints(e.target.checked)}
-              />
-              Paraxial
-            </label>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 500 }}>
-              <input
-                type="checkbox"
-                checked={renderShowSurfaceNumberLabels}
-                onChange={(e) => handleToggleRenderSurfaceNumbers(e.target.checked)}
-              />
-              Surface No.
-            </label>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 500 }} title="Reflect Design Intent numeric edits in an open Render window">
-              <input
-                type="checkbox"
-                checked={renderDesignIntentLiveSync}
-                onChange={(e) => handleToggleRenderDesignIntentLiveSync(e.target.checked)}
-              />
-              Intent Sync
-            </label>
-            {renderCompareScope === 'all' && (
-              <span style={{ fontWeight: 400, fontSize: 12, color: '#666' }}>
-                {renderViewMode === '3D'
-                  ? 'Compare offset applies to X-Z / Y-Z views.'
-                  : `${comparePreviewEntries.length || 0} configs, ${compareDirectionLabel}, step ${Math.max(0, Number(renderCompareOffsetStepMm) || 0)} mm, align ${compareAlignLabel}`}
-              </span>
+                <span className="render-options-divider" />
+                <label htmlFor="render-compare-scope">{uiText("Configs")}</label>
+                <select id="render-compare-scope" value={renderCompareScope} onChange={(e) => handleRenderCompareScopeChange(e.target.value === 'all' ? 'all' : 'active')}>
+                  <option value="active">{uiText("Active only")}</option>
+                  <option value="all">{uiText("All configs")}</option>
+                </select>
+                <label htmlFor="render-compare-direction" style={{ opacity: renderCompareScope === 'all' ? 1 : 0.5 }}>{renderViewMode === 'YZ' ? 'Offset Y' : 'Offset X'}</label>
+                <select id="render-compare-direction" value={renderCompareOffsetDirection} onChange={(e) => setRenderCompareOffsetDirection((e.target.value as RenderCompareOffsetDirection) || 'centered')} disabled={renderCompareScope !== 'all'}>
+                  <option value="centered">{uiText("Centered")}</option>
+                  <option value="positive">{renderViewMode === 'YZ' ? 'Up' : 'Right'}</option>
+                  <option value="negative">{renderViewMode === 'YZ' ? 'Down' : 'Left'}</option>
+                </select>
+                <label htmlFor="render-compare-step" style={{ opacity: renderCompareScope === 'all' ? 1 : 0.5 }}>{uiText("Step mm")}</label>
+                <input id="render-compare-step" type="number" min={0} step={1} value={renderCompareOffsetStepMm} onChange={(e) => { const parsed = Number.parseFloat(e.target.value); setRenderCompareOffsetStepMm(Number.isFinite(parsed) && parsed >= 0 ? parsed : 0); }} disabled={renderCompareScope !== 'all'} />
+                <label htmlFor="render-compare-align" style={{ opacity: renderCompareScope === 'all' && renderViewMode !== '3D' ? 1 : 0.5 }}>{uiText("Align")}</label>
+                <select id="render-compare-align" value={renderCompareAlignReference} onChange={(e) => setRenderCompareAlignReference(e.target.value === 'image' ? 'image' : 'object')} disabled={renderCompareScope !== 'all' || renderViewMode === '3D'}>
+                  <option value="object">{uiText("Object")}</option>
+                  <option value="image">{uiText("Image")}</option>
+                </select>
+                <span className="render-options-divider" />
+                <label className="render-option-toggle" title={uiText("Show intended Port Connections as dotted arrows. Solid coloured lines remain traced rays.")}><input type="checkbox" checked={renderShowPortConnections} onChange={(e) => setRenderShowPortConnections(e.target.checked)} />{uiText("Connections")}</label>
+                <label className="render-option-toggle"><input type="checkbox" checked={renderShowDesignIntentLabels} onChange={(e) => handleToggleRenderLabels(e.target.checked)} />{uiText("Labels")}</label>
+                <label className="render-option-toggle"><input type="checkbox" checked={renderShowPrincipalPointLabels} onChange={(e) => handleToggleRenderPrincipalPoints(e.target.checked)} />{uiText("Paraxial")}</label>
+                <label className="render-option-toggle"><input type="checkbox" checked={renderShowSurfaceNumberLabels} onChange={(e) => handleToggleRenderSurfaceNumbers(e.target.checked)} />{uiText("Surface No.")}</label>
+                <label className="render-option-toggle" title={uiText("Reflect Design Intent numeric edits in an open Render window")}><input type="checkbox" checked={renderDesignIntentLiveSync} onChange={(e) => handleToggleRenderDesignIntentLiveSync(e.target.checked)} />{uiText("Intent Sync")}</label>
+                {renderCompareScope === 'all' && <span className="render-options-note">{renderViewMode === '3D' ? 'Compare offset applies to X-Z / Y-Z views.' : `${comparePreviewEntries.length || 0} configs, ${compareDirectionLabel}, step ${Math.max(0, Number(renderCompareOffsetStepMm) || 0)} mm, align ${compareAlignLabel}`}</span>}
+              </div>
             )}
-            <span style={{ marginLeft: 'auto', fontWeight: 400, fontSize: 12, color: '#666' }}>{renderWindowStatus}</span>
+            <button
+              type="button"
+              className="render-toolbar-popover-button"
+              aria-expanded={!renderSurfaceColorsCollapsed}
+              onClick={() => {
+                setRenderOptionsOpen(false);
+                setRenderSurfaceColorsCollapsed((collapsed) => {
+                  const next = !collapsed;
+                  if (!next) refreshRenderLensTargets();
+                  return next;
+                });
+              }}
+            >
+              {uiText("Colors")}
+            </button>
+            <span className="render-window-status" title={renderWindowStatus}>{renderWindowStatus}</span>
           </div>
           <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
-            <div style={{ flex: 1, minHeight: 0, position: 'relative', background: '#fff', overflow: 'hidden' }}>
+            <div style={{ flex: 1, minHeight: 0, position: 'relative', background: 'var(--ray-background, #fff)', overflow: 'hidden' }}>
               <div
                 id="threejs-canvas-container"
-                aria-label="Optical system 3D canvas"
+                aria-label={uiText("Optical system 3D canvas")}
                 style={{
                   width: '100%',
                   height: '100%',
@@ -10513,7 +13168,7 @@ const collectLegacyCrossRays = async (
                     boxShadow: '0 8px 20px rgba(0,0,0,0.08)',
                   }}
                 >
-                  <div style={{ fontSize: 12, fontWeight: 700, color: '#111827' }}>Compare Offsets</div>
+                  <div style={{ fontSize: 12, fontWeight: 700, color: '#111827' }}>{uiText("Compare Offsets")}</div>
                   {comparePreviewEntries.map((entry, index) => {
                     const offset = comparePreviewOffsets[index] || 0;
                     const signed = offset > 0 ? `+${offset}` : `${offset}`;
@@ -10547,7 +13202,7 @@ const collectLegacyCrossRays = async (
                 }}
               >
                 <div style={{ position: 'relative', width: `${renderScaleBarWidthPx}px`, height: 14 }}>
-                  <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, borderTop: '2px solid #111827' }} />
+                  <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, borderTop: '2px solid var(--ray-rule, #111827)' }} />
                   {Array.from({ length: 11 }).map((_, idx) => {
                     const isMajor = idx === 0 || idx === 10;
                     const isMid = idx === 5;
@@ -10560,73 +13215,34 @@ const collectLegacyCrossRays = async (
                           bottom: 0,
                           width: 0,
                           height: isMajor ? 12 : (isMid ? 9 : 6),
-                          borderLeft: '2px solid #111827',
+                          borderLeft: '2px solid var(--ray-rule, #111827)',
                           transform: idx === 10 ? 'translateX(-2px)' : 'none',
                         }}
                       />
                     );
                   })}
                 </div>
-                <span style={{ width: `${renderScaleBarWidthPx}px`, fontSize: 11, lineHeight: 1, color: '#111827', fontWeight: 600, textShadow: '0 0 2px rgba(255,255,255,0.95)', textAlign: 'right' }}>{renderScaleLabel}</span>
+                <span style={{ width: `${renderScaleBarWidthPx}px`, fontSize: 11, lineHeight: 1, color: 'var(--ray-rule, #111827)', fontWeight: 600, textShadow: '0 0 2px var(--ray-background, white)', textAlign: 'right' }}>{renderScaleLabel}</span>
               </div>
-              <div
-                style={{
-                  position: 'absolute',
-                  top: 0,
-                  right: 0,
-                  bottom: 0,
-                  width: renderSurfaceColorsCollapsed ? 34 : 274,
-                  borderLeft: '1px solid #ddd',
-                  background: '#fafafa',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  transition: 'width 120ms ease',
-                  overflow: 'hidden',
-                  zIndex: 2,
-                  boxShadow: renderSurfaceColorsCollapsed ? 'none' : '-4px 0 12px rgba(0,0,0,0.08)',
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRenderSurfaceColorsCollapsed((prev) => {
-                      const next = !prev;
-                      if (!next) refreshRenderLensTargets();
-                      return next;
-                    });
-                  }}
-                  title={renderSurfaceColorsCollapsed ? 'Open surface colors' : 'Collapse surface colors'}
-                  style={{
-                    width: '100%',
-                    border: 0,
-                    borderBottom: '1px solid #e3e3e3',
-                    background: '#f0f0f0',
-                    textAlign: 'left',
-                    padding: renderSurfaceColorsCollapsed ? '10px 8px' : '10px 10px',
-                    fontSize: 12,
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  {renderSurfaceColorsCollapsed ? '▶' : '▼ Surface Colors'}
-                </button>
-
-                {!renderSurfaceColorsCollapsed && (
-                  <>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', borderBottom: '1px solid #ececec' }}>
-                      <button type="button" onClick={() => { refreshRenderLensTargets(); }} style={{ fontSize: 11, padding: '4px 8px' }}>Refresh</button>
-                      <button type="button" onClick={handleResetAllLensColors} style={{ fontSize: 11, padding: '4px 8px' }}>Reset All</button>
+              {!renderSurfaceColorsCollapsed && (
+                <div className="render-surface-colors-panel">
+                    <div className="render-surface-colors-header">
+                      <strong>{uiText("Surface Colors")}</strong>
+                      <button type="button" onClick={() => setRenderSurfaceColorsCollapsed(true)} aria-label={uiText("Close surface colors")}>×</button>
+                    </div>
+                    <div className="render-surface-colors-actions">
+                      <span>{uiText("Changes apply immediately")}</span>
+                      <button type="button" onClick={handleResetAllLensColors}>{uiText("Reset colors")}</button>
                     </div>
                     <div style={{ padding: 8, overflow: 'auto', flex: 1, minHeight: 0 }}>
                       {renderLensColorTargets.length === 0 ? (
-                        <div style={{ fontSize: 12, color: '#777' }}>No object intervals detected.</div>
+                        <div style={{ fontSize: 12, color: '#777' }}>{uiText("No object intervals detected.")}</div>
                       ) : (
                         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11 }}>
                           <thead>
                             <tr>
-                              <th style={{ textAlign: 'left', padding: '4px 2px', borderBottom: '1px solid #ddd' }}>Object</th>
-                              <th style={{ textAlign: 'left', padding: '4px 2px', borderBottom: '1px solid #ddd' }}>Color</th>
+                              <th style={{ textAlign: 'left', padding: '4px 2px', borderBottom: '1px solid #ddd' }}>{uiText("Object")}</th>
+                              <th style={{ textAlign: 'left', padding: '4px 2px', borderBottom: '1px solid #ddd' }}>{uiText("Color")}</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -10637,15 +13253,35 @@ const collectLegacyCrossRays = async (
                                 <tr key={`${target.key}-${target.frontSurfaceIndex0}`}>
                                   <td style={{ padding: '5px 2px', borderBottom: '1px solid #eee' }}>{target.label}</td>
                                   <td style={{ padding: '5px 2px', borderBottom: '1px solid #eee' }}>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                      <span
+                                        aria-hidden="true"
+                                        title={`Current color: ${selectedHex}`}
+                                        style={{
+                                          width: 16,
+                                          height: 16,
+                                          flex: '0 0 16px',
+                                          borderRadius: 3,
+                                          backgroundColor: selectedHex,
+                                          border: '1px solid rgba(15, 23, 42, 0.35)',
+                                          boxShadow: 'inset 0 0 0 1px rgba(255, 255, 255, 0.35)',
+                                        }}
+                                      />
                                       <select
                                         value={resolveOverrideColorHex(loadSurfaceColorOverridesSafe(), target.keys) ?? ''}
                                         onChange={(e) => handleSetLensColor(target, e.target.value || null)}
-                                        style={{ flex: 1, minWidth: 0, fontSize: 11, backgroundColor: selectedHex }}
+                                        aria-label={`${target.label} color`}
+                                        style={{ flex: 1, minWidth: 0, fontSize: 11, backgroundColor: '#FFFFFF', color: '#111827' }}
                                       >
-                                        <option value="">Default</option>
+                                        <option value="" style={{ backgroundColor: '#00CCFF', color: '#111827' }}>{uiText("Default")}</option>
                                         {RENDER_SURFACE_COLOR_PALETTE.map((entry) => (
-                                          <option key={entry.hex} value={entry.hex}>{entry.name}</option>
+                                          <option
+                                            key={entry.hex}
+                                            value={entry.hex}
+                                            style={{ backgroundColor: entry.hex, color: '#111827' }}
+                                          >
+                                            {entry.name}
+                                          </option>
                                         ))}
                                       </select>
                                     </div>
@@ -10657,9 +13293,8 @@ const collectLegacyCrossRays = async (
                         </table>
                       )}
                     </div>
-                  </>
-                )}
-              </div>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -10692,6 +13327,9 @@ const collectLegacyCrossRays = async (
           const w = window as any;
           if (focus === 'source') {
             w.tableSource?.redraw?.(true);
+            return;
+          }
+          if (focus === 'field') {
             w.tableObject?.redraw?.(true);
             return;
           }
@@ -10706,9 +13344,9 @@ const collectLegacyCrossRays = async (
   useEffect(() => {
     const w = window as any;
     w.__cooptFocusZoomTab = () => {
-      selectWorkspaceTab('zoom');
+      selectWorkspaceTab('intent');
       try {
-        const container = document.getElementById('zoom-container');
+        const container = document.getElementById('design-intent-container');
         container?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       } catch (_) {}
     };
@@ -10727,12 +13365,12 @@ const collectLegacyCrossRays = async (
     label: string;
     icon: string;
   }> = [
-    { key: 'configuration', label: 'System', icon: '🧭' },
-    { key: 'source', label: 'Sources / Objects', icon: '🔎' },
+    { key: 'configuration', label: 'Config', icon: '🧭' },
+    { key: 'source', label: 'Source', icon: 'λ' },
+    { key: 'field', label: 'Field', icon: '◎' },
     { key: 'intent', label: 'Design Intent', icon: '🧩' },
     { key: 'requirements', label: 'Requirements', icon: '📏' },
-    { key: 'zoom', label: 'Zoom', icon: '🔭' },
-    { key: 'literature', label: 'Patent', icon: '📚' },
+    { key: 'literature', label: 'Prescription Import', icon: '📚' },
   ];
 
   const variableCountSummary = (() => {
@@ -10747,8 +13385,49 @@ const collectLegacyCrossRays = async (
   const optimizeTone = optRunning
     ? '#2563eb'
     : (String(optimizeState?.status || '').toLowerCase() === 'error' ? '#b91c1c' : '#4b5563');
-  const activeWorkspaceLabel = workspaceSections.find((s) => s.key === workspaceFocus)?.label || 'System';
-  const [openMenu, setOpenMenu] = useState<null | 'file' | 'data' | 'edit' | 'view' | 'run' | 'analysis' | 'settings'>(null);
+  const resolveStatusFile = () => {
+    try {
+      const rawName = String(getLoadedFileName() || '').trim();
+      const warn = !!getLoadedFileWarn();
+      if (!rawName) {
+        return { text: 'No file loaded', color: '#64748b' };
+      }
+
+      const hasPath = /[\\/]/.test(rawName) || /^[A-Za-z]:/.test(rawName);
+      const normalized = rawName.replace(/\\/g, '/');
+      const slashIndex = normalized.lastIndexOf('/');
+      const dir = hasPath
+        ? (slashIndex >= 0 ? normalized.slice(0, slashIndex) : normalized)
+        : '.';
+      const file = slashIndex >= 0 ? normalized.slice(slashIndex + 1) : normalized;
+      const pathText = `${dir}/${file}`;
+
+      return {
+        text: warn ? `${pathText} (surfaces only)` : pathText,
+        color: warn ? '#b45309' : '#334155'
+      };
+    } catch (_) {
+      return { text: 'No file loaded', color: '#64748b' };
+    }
+  };
+  const [{ text: statusFileText, color: statusFileColor }, setStatusFile] = useState(resolveStatusFile);
+  const activeWorkspaceLabel = workspaceSections.find((s) => s.key === workspaceFocus)?.label || 'Config';
+  type WorkspaceMenu = 'file' | 'data' | 'edit' | 'view' | 'window' | 'run' | 'analysis' | 'help';
+  const [openMenu, setOpenMenu] = useState<WorkspaceMenu | null>(null);
+  const [isExamplesMenuExpanded, setIsExamplesMenuExpanded] = useState(false);
+
+  useEffect(() => {
+    const refresh = () => {
+      setStatusFile(resolveStatusFile());
+    };
+    refresh();
+    window.addEventListener('coopt:loaded-file-updated', refresh as EventListener);
+    window.addEventListener('storage', refresh);
+    return () => {
+      window.removeEventListener('coopt:loaded-file-updated', refresh as EventListener);
+      window.removeEventListener('storage', refresh);
+    };
+  }, []);
 
   useEffect(() => {
     const handlePointerDown = (event: MouseEvent) => {
@@ -10774,15 +13453,21 @@ const collectLegacyCrossRays = async (
     };
   }, []);
 
+  useEffect(() => {
+    if (openMenu !== 'file' && isExamplesMenuExpanded) {
+      setIsExamplesMenuExpanded(false);
+    }
+  }, [openMenu, isExamplesMenuExpanded]);
+
   const closeWorkspaceMenus = () => {
     setOpenMenu(null);
   };
 
-  const toggleWorkspaceMenu = (menu: 'file' | 'data' | 'edit' | 'view' | 'run' | 'analysis' | 'settings') => () => {
+  const toggleWorkspaceMenu = (menu: WorkspaceMenu) => () => {
     setOpenMenu((current) => (current === menu ? null : menu));
   };
 
-  const handleMenuMouseEnter = (menu: 'file' | 'data' | 'edit' | 'view' | 'run' | 'analysis' | 'settings') => {
+  const handleMenuMouseEnter = (menu: WorkspaceMenu) => {
     setOpenMenu(menu);
   };
 
@@ -10797,7 +13482,7 @@ const collectLegacyCrossRays = async (
 
   const runAnalysisAction = (value: string) => () => {
     closeWorkspaceMenus();
-    handleAnalysisSelect(value);
+    openAnalysisMdiWindow(value);
   };
 
   const handleUndoMenu = () => {
@@ -10819,16 +13504,16 @@ const collectLegacyCrossRays = async (
           <ConfigurationSection />
         </div>
         <div className={`app-shell__tabBody${workspaceFocus === 'source' ? '' : ' is-hidden'}`}>
-          <SourceObjectSection />
+          <SourceSection />
+        </div>
+        <div className={`app-shell__tabBody${workspaceFocus === 'field' ? '' : ' is-hidden'}`}>
+          <FieldSection />
         </div>
         <div className={`app-shell__tabBody${workspaceFocus === 'intent' ? '' : ' is-hidden'}`}>
           <DesignIntentSection />
         </div>
         <div className={`app-shell__tabBody${workspaceFocus === 'literature' ? '' : ' is-hidden'}`}>
           <LiteratureImportPanel />
-        </div>
-        <div className={`app-shell__tabBody${workspaceFocus === 'zoom' ? '' : ' is-hidden'}`}>
-          <ZoomSection />
         </div>
         <div className={`app-shell__tabBody${workspaceFocus === 'requirements' ? '' : ' is-hidden'}`}>
           <RequirementsSection />
@@ -10837,117 +13522,2496 @@ const collectLegacyCrossRays = async (
     );
   };
 
+  const WIN_ANALYSIS_GROUPS = [
+    {
+      id: 'image-quality', label: 'Image Quality', items: [
+        { value: 'spot-diagram', label: 'Spot Diagram' },
+        { value: 'psf', label: 'PSF', beta: true },
+        { value: 'multi-field-psf', label: 'Multi-Field PSF' },
+        { value: 'mtf', label: 'MTF', beta: true },
+        { value: 'field-mtf', label: 'Field MTF', beta: true },
+      ],
+    },
+    {
+      id: 'aberrations', label: 'Aberrations', items: [
+        { value: 'spherical-aberration', label: 'Spherical Aberration' },
+        { value: 'astigmatism', label: 'Astigmatism' },
+        { value: 'magnification-chromatic-aberration', label: 'Lateral Chromatic Aberration' },
+        { value: 'transverse-aberration', label: 'Transverse Aberration' },
+        { value: 'integrated-aberration', label: 'Integrated Aberration' },
+        { value: 'opd-fan', label: 'OPD Fan', beta: true },
+        { value: 'opd', label: 'OPD', beta: true },
+      ],
+    },
+    {
+      id: 'field-focus', label: 'Field & Focus', items: [
+        { value: 'distortion', label: 'Distortion' },
+        { value: 'distortion-grid', label: 'Grid Distortion' },
+        { value: 'through-focus-spot', label: 'Through-Focus Spot' },
+        { value: 'through-focus-mtf', label: 'Through-Focus MTF', beta: true },
+      ],
+    },
+    {
+      id: 'simulation', label: 'Simulation', items: [
+        { value: 'image-simulation', label: 'Image Simulation', beta: true },
+        { value: 'coherent-interferometer', label: 'Coherent Signal', beta: true },
+      ],
+    },
+    {
+      id: 'engineering', label: 'Engineering', items: [
+        { value: 'sensitivity-analysis', label: 'Sensitivity Analysis', beta: true },
+        { value: 'tolerance-analysis', label: 'Tolerance Analysis', beta: true },
+      ],
+    },
+  ];
+  const WIN_ANALYSIS_ITEMS = WIN_ANALYSIS_GROUPS.flatMap((group) => group.items);
+
+  const getNextMdiZIndex = () => {
+    const zWorkspace = Object.values(mdiWindowStates).map((w) => Number(w.zIndex) || 0);
+    const zAux = Object.values(mdiAuxWindows).map((w) => Number(w.zIndex) || 0);
+    return Math.max(0, ...zWorkspace, ...zAux) + 1;
+  };
+
+  const getMdiDesktopBounds = () => {
+    const el = mdiDesktopRef.current;
+    const width = Math.max(420, Math.round(el?.clientWidth || window.innerWidth || 1200));
+    const height = Math.max(280, Math.round(el?.clientHeight || window.innerHeight || 800));
+    return { x: 0, y: 0, width, height };
+  };
+
+  const normalizeMdiBoundsForOpen = (
+    bounds: { x?: number; y?: number; width?: number; height?: number },
+    fallback: { x: number; y: number; width: number; height: number }
+  ) => {
+    const desktop = getMdiDesktopBounds();
+    const minWidth = 320;
+    const minHeight = 180;
+    const maxWidth = Math.max(minWidth, desktop.width);
+    const maxHeight = Math.max(minHeight, desktop.height);
+
+    const rawWidth = Number(bounds?.width);
+    const rawHeight = Number(bounds?.height);
+    const width = Math.max(minWidth, Math.min(maxWidth, Number.isFinite(rawWidth) ? rawWidth : fallback.width));
+    const height = Math.max(minHeight, Math.min(maxHeight, Number.isFinite(rawHeight) ? rawHeight : fallback.height));
+
+    const rawX = Number(bounds?.x);
+    const rawY = Number(bounds?.y);
+    const baseX = Number.isFinite(rawX) ? rawX : fallback.x;
+    const baseY = Number.isFinite(rawY) ? rawY : fallback.y;
+    const maxX = Math.max(0, desktop.width - width);
+    const maxY = Math.max(0, desktop.height - height);
+
+    return {
+      x: Math.min(Math.max(0, Math.round(baseX)), Math.round(maxX)),
+      y: Math.min(Math.max(0, Math.round(baseY)), Math.round(maxY)),
+      width: Math.round(width),
+      height: Math.round(height),
+    };
+  };
+
+  const buildMdiModeUrl = (mode: 'render' | 'analysis' | 'settings' | 'optimize', analysis?: string) => {
+    const url = new URL(window.location.href);
+    const cacheBust = url.searchParams.get('v');
+    url.search = '';
+    if (cacheBust) {
+      url.searchParams.set('v', cacheBust);
+    }
+    if (mode === 'render') {
+      url.searchParams.set('coopt_render_window', '1');
+    } else if (mode === 'optimize') {
+      url.searchParams.set('coopt_optimize_window', '1');
+    } else if (mode === 'settings') {
+      url.searchParams.set('coopt_settings_window', '1');
+    } else {
+      url.searchParams.set('coopt_analysis_window', '1');
+      if (analysis) url.searchParams.set('coopt_analysis', analysis);
+    }
+    return url.toString();
+  };
+
+  const openMdiAuxWindow = (id: string, title: string, url: string, defaultBounds?: { width?: number; height?: number; x?: number; y?: number }) => {
+    const nextZ = getNextMdiZIndex();
+    setMdiAuxWindows((prev) => {
+      const existing = prev[id];
+      const defaultX = defaultBounds?.x ?? (180 + (Object.keys(prev).length % 7) * 24);
+      const defaultY = defaultBounds?.y ?? (90 + (Object.keys(prev).length % 7) * 24);
+      const normalized = normalizeMdiBoundsForOpen(
+        {
+          x: existing?.x,
+          y: existing?.y,
+          width: existing?.width,
+          height: existing?.height,
+        },
+        {
+          x: defaultX,
+          y: defaultY,
+          width: defaultBounds?.width ?? 920,
+          height: defaultBounds?.height ?? 620,
+        }
+      );
+      return {
+        ...prev,
+        [id]: {
+          id,
+          title,
+          url,
+          open: true,
+          minimized: false,
+          maximized: false,
+          restoreBounds: null,
+          x: normalized.x,
+          y: normalized.y,
+          width: normalized.width,
+          height: normalized.height,
+          zIndex: nextZ,
+        }
+      };
+    });
+  };
+
+  const closeMdiAuxWindow = (id: string) => {
+    if (id === SYSTEM_TEXT_WINDOW_ID) return;
+    setMdiAuxWindows((prev) => prev[id] ? ({ ...prev, [id]: { ...prev[id], open: false } }) : prev);
+  };
+
+  const minimizeMdiAuxWindow = (id: string) => {
+    setMdiAuxWindows((prev) => prev[id] ? ({ ...prev, [id]: { ...prev[id], minimized: !prev[id].minimized } }) : prev);
+  };
+
+  const bringMdiAuxToFront = (id: string) => {
+    const nextZ = getNextMdiZIndex();
+    setMdiAuxWindows((prev) => prev[id] ? ({ ...prev, [id]: { ...prev[id], zIndex: nextZ } }) : prev);
+  };
+
+  const openRenderMdiWindow = () => {
+    openMdiAuxWindow('render', 'Render', buildMdiModeUrl('render'));
+  };
+
+  const openSystemDataMdiWindow = () => {
+    openMdiAuxWindow('analysis-system-data', 'System Data', buildMdiModeUrl('analysis', 'system-data'));
+  };
+
+  const openAnalysisMdiWindow = (value: string, label?: string) => {
+    const item = WIN_ANALYSIS_ITEMS.find((a) => a.value === value);
+    const title = label || item?.label || value;
+    openMdiAuxWindow(`analysis-${value}`, title, buildMdiModeUrl('analysis', value));
+  };
+
+  const openSettingsMdiWindow = () => {
+    openMdiAuxWindow('settings', 'Settings', buildMdiModeUrl('settings'), { width: 520, height: 620, x: 220, y: 110 });
+  };
+
+  const openOptimizeMdiWindow = () => {
+    openMdiAuxWindow('optimize', 'Optimize Progress', buildMdiModeUrl('optimize'), { width: 620, height: 680, x: 200, y: 80 });
+  };
+
+  const focusSystemConsoleWindow = () => {
+    const nextZ = getNextMdiZIndex();
+    setMdiAuxWindows((prev) => {
+      const current = prev[SYSTEM_TEXT_WINDOW_ID];
+      if (!current) return prev;
+      return {
+        ...prev,
+        [SYSTEM_TEXT_WINDOW_ID]: {
+          ...current,
+          open: true,
+          minimized: false,
+          zIndex: nextZ,
+        },
+      };
+    });
+  };
+
+  const deriveWavefrontPupilRadiusMm = (opticalSystemRows: any[], objectRows: any[]) => {
+    const readPositive = (row: any, keys: string[]) => {
+      for (const key of keys) {
+        const value = Number(row?.[key]);
+        if (Number.isFinite(value) && value > 0) return Math.abs(value);
+      }
+      return Number.NaN;
+    };
+    const isStop = (row: any) => String(row?.['object type'] ?? row?.object ?? row?.Object ?? '').trim().toLowerCase() === 'stop';
+    const stopRow = opticalSystemRows.find(isStop);
+    if (!stopRow) return { radiusMm: undefined, source: 'unavailable' };
+
+    const stopAperture = readPositive(stopRow, ['aperture', 'Aperture']);
+    const stopSemidia = readPositive(stopRow, ['__cooptActualSemidia', '__cooptExplicitApertureSemidia', 'semidia', 'Semidia', 'Semi Diameter']);
+    let radiusMm = Number.isFinite(stopAperture) ? stopAperture * 0.5 : stopSemidia;
+    if (!(Number.isFinite(radiusMm) && radiusMm > 0)) return { radiusMm: undefined, source: 'unavailable' };
+
+    for (const row of opticalSystemRows) {
+      if (isStop(row)) continue;
+      const clearAperture = readPositive(row, ['__cooptActualSemidia', '__cooptExplicitApertureSemidia', 'semidia', 'Semidia', 'Semi Diameter']);
+      if (Number.isFinite(clearAperture)) radiusMm = Math.min(radiusMm, clearAperture);
+    }
+
+    let vignetteFactor = 1;
+    for (const row of [...opticalSystemRows, ...objectRows]) {
+      for (const key of ['vignettingFactor', 'vignetteFactor', 'vignetting', 'vignette', 'vignettingX', 'vignettingY', 'vignetteX', 'vignetteY']) {
+        const value = Number(row?.[key]);
+        if (Number.isFinite(value) && value >= 0 && value <= 1) vignetteFactor = Math.min(vignetteFactor, value);
+      }
+    }
+    radiusMm *= vignetteFactor;
+    return {
+      radiusMm: Number.isFinite(radiusMm) && radiusMm > 0 ? radiusMm : undefined,
+      source: vignetteFactor < 1 ? 'stop-clear-aperture-vignetting' : 'stop-clear-aperture',
+    };
+  };
+
+  const runWavefrontRmsConsoleCommand = async (
+    requestedGridSize = 129,
+    requestedPupilRadiusMm?: number,
+    requestedWavelengthsUm?: number[],
+    requestedRelativeWeights?: number[],
+    requestedSphereWavelengthMode?: 'primary-wavelength' | 'per-wavelength',
+    requestedChiefImagePoint?: 'chief-ray-image-point' | 'paraxial-image-point' | 'target-surface-center' | 'per-wavelength-best-focus-point',
+    requestedDisplayMode?: 'raw' | 'pistonRemoved' | 'pistonTiltRemoved' | 'referenceSphereTiltRemoved' | 'pistonDefocusRemoved' | 'pistonTiltDefocusRemoved',
+    requestedPupilNormalizationMode?: 'fixed-entrance-pupil' | 'effective-transmitted-pupil',
+    requestedDefocusScale?: number,
+    requestedFixedReferenceSphereGeometry = false,
+    requestedExitPupilReferencePointMode?: 'chief-ray-intersection' | 'exit-pupil-center',
+    requestedFieldMode: 'primary-fixed' | 'per-wavelength' = 'primary-fixed',
+    requestedChiefRayMode?: 'stop-center' | 'entrance-pupil-center' | 'transmitted-pupil-center',
+    requestedReferenceRayPupilCoordinate?: { x: number; y: number },
+    requestedDetailedDiagnostics = false,
+    requestedOpdTermDiagnostics = false,
+  ) => {
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    try {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      const hostWindow = getRenderHostWindow();
+      const opdReferenceMode = sanitizeOpdReferenceModeSetting(
+        (hostWindow as any).__COOPT_OPD_REFERENCE_MODE || localStorage.getItem(OPD_REFERENCE_MODE_KEY),
+      );
+      const opdChiefRayMode = requestedChiefRayMode || sanitizeOpdChiefRayModeSetting(
+        (hostWindow as any).__COOPT_OPD_CHIEF_RAY_MODE || localStorage.getItem(OPD_CHIEF_RAY_MODE_KEY),
+      );
+      const referenceRayPupilCoordinate = requestedReferenceRayPupilCoordinate;
+      const configuredPupilNormalizationMode = sanitizeOpdPupilNormalizationModeSetting(
+        (hostWindow as any).__COOPT_OPD_PUPIL_NORMALIZATION_MODE || localStorage.getItem(OPD_PUPIL_NORMALIZATION_MODE_KEY),
+      );
+      const opdPupilNormalizationMode = requestedPupilNormalizationMode || configuredPupilNormalizationMode;
+      const opdExitPupilReferencePointMode = requestedExitPupilReferencePointMode || sanitizeOpdExitPupilReferencePointModeSetting(
+        (hostWindow as any).__COOPT_OPD_EXIT_PUPIL_REFERENCE_POINT_MODE || localStorage.getItem(OPD_EXIT_PUPIL_REFERENCE_POINT_MODE_KEY),
+      );
+      let opdReferenceSphereOptions = DEFAULT_OPD_REFERENCE_SPHERE_OPTIONS;
+      try {
+        const storedOptions = (hostWindow as any).__COOPT_OPD_REFERENCE_SPHERE_OPTIONS
+          || JSON.parse(localStorage.getItem(OPD_REFERENCE_SPHERE_OPTIONS_KEY) || '{}');
+        opdReferenceSphereOptions = sanitizeOpdReferenceSphereOptionsSetting(storedOptions);
+      } catch (_) {}
+      if (requestedSphereWavelengthMode) {
+        opdReferenceSphereOptions = { ...opdReferenceSphereOptions, referenceSphereWavelengthMode: requestedSphereWavelengthMode };
+      }
+      if (requestedChiefImagePoint) {
+        opdReferenceSphereOptions = { ...opdReferenceSphereOptions, chiefImagePoint: requestedChiefImagePoint };
+      }
+      const systemConfig = getSystemConfigFromWindow(hostWindow);
+      const activeConfig = getActiveConfigFromSystemConfig(systemConfig);
+      const opticalSystemRows = getConfigRowsForRender(hostWindow, activeConfig, systemConfig);
+      const renderedObjectRows = Array.isArray(activeConfig?.object) && activeConfig.object.length > 0
+        ? activeConfig.object
+        : getRenderObjectRows(hostWindow, opticalSystemRows);
+      const objectRows = renderedObjectRows.map((row: any) => {
+        const originalPosition = String(row?.__cooptOriginalPosition ?? '').trim().toLowerCase();
+        const target = row?.__cooptImageHeightTarget;
+        if (originalPosition !== 'imageheight' || !target || !Number.isFinite(Number(target.y))) return row;
+        return {
+          ...row,
+          position: 'ImageHeight',
+          xHeight: Number(target.x ?? 0),
+          yHeight: Number(target.y),
+          xHeightAngle: Number(target.x ?? 0),
+          yHeightAngle: Number(target.y),
+          x: Number(target.x ?? 0),
+          y: Number(target.y),
+        };
+      });
+      const sourceRows = getRenderSourceRows(hostWindow);
+      const pupilRadiusOverrideMm = Number.isFinite(Number(requestedPupilRadiusMm)) && Number(requestedPupilRadiusMm) > 0
+        ? Number(requestedPupilRadiusMm)
+        : undefined;
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      if (opticalSystemRows.length === 0 || objectRows.length === 0 || sourceRows.length === 0) {
+        appendSystemTextLine('wav: optical system, object, or wavelength data is unavailable.');
+        return;
+      }
+
+      const rawWavelengths = (requestedWavelengthsUm
+        ? requestedWavelengthsUm.map((wavelengthUm, index) => ({
+          index,
+          wavelengthUm: Number(wavelengthUm),
+          relativeWeight: Number(requestedRelativeWeights?.[index] ?? sourceRows[index]?.relativeWeight ?? sourceRows[index]?.relWeight ?? sourceRows[index]?.weight ?? sourceRows[index]?.weighting ?? (index === 0 ? 1 : 0)),
+        }))
+        : sourceRows.map((row: any, index: number) => ({
+          index,
+          wavelengthUm: Number(row?.wavelength ?? row?.Wavelength),
+          relativeWeight: Number(row?.relativeWeight ?? row?.relWeight ?? row?.weight ?? row?.weighting ?? (index === 0 ? 1 : 0)),
+        })))
+      .filter((entry) => Number.isFinite(entry.wavelengthUm) && entry.wavelengthUm > 0);
+      if (rawWavelengths.length === 0) {
+        appendSystemTextLine('wav: no valid wavelengths were found.');
+        return;
+      }
+      const primaryIndex = requestedWavelengthsUm
+        ? rawWavelengths.reduce((bestIndex, entry, index, entries) => (
+          entry.relativeWeight > entries[bestIndex].relativeWeight ? index : bestIndex
+        ), 0)
+        : rawWavelengths.findIndex((entry) => {
+          const row: any = sourceRows[entry.index] || {};
+          const rawPrimary = row?.isPrimary ?? row?.primary ?? row?.Primary ?? row?.['Primary Wavelength'];
+          const primaryText = String(rawPrimary ?? '').trim().toLowerCase();
+          return rawPrimary === true
+            || primaryText === 'true'
+            || primaryText === '1'
+            || primaryText === 'yes'
+            || primaryText.includes('primary');
+        });
+      const primaryWeight = (primaryIndex >= 0 ? rawWavelengths[primaryIndex]?.relativeWeight : undefined)
+        || rawWavelengths.find((entry) => entry.relativeWeight > 0)?.relativeWeight
+        || 1;
+      const wavelengths = rawWavelengths.map((entry) => ({
+        ...entry,
+        relativeWeight: entry.relativeWeight / primaryWeight,
+      }));
+      const effectiveRmsDisplayMode = Number.isFinite(requestedDefocusScale)
+        ? `pistonDefocusScaled:${Math.max(0, Math.min(1, Number(requestedDefocusScale))).toFixed(6)}`
+        : requestedDisplayMode || 'pistonRemoved';
+      const backendRmsDisplayMode = effectiveRmsDisplayMode === 'referenceSphereTiltRemoved'
+        ? 'pistonTiltRemoved'
+        : effectiveRmsDisplayMode;
+
+      appendSystemTextLine('WAVEFRONT ABERRATION (co-opt RMS/lambda)');
+      appendSystemTextLine(`Wavelengths: ${wavelengths.map((entry) => `${entry.index + 1}=${entry.wavelengthUm.toFixed(6)}um`).join(', ')}`);
+      const primaryWavelength = primaryIndex >= 0
+        ? rawWavelengths[primaryIndex]?.wavelengthUm
+        : rawWavelengths[0]?.wavelengthUm;
+      if (requestedDetailedDiagnostics) {
+        appendSystemTextLine(`Reference: ${opdReferenceMode} | Image point: ${opdReferenceSphereOptions.chiefImagePoint} | RMS: ${effectiveRmsDisplayMode} | Pupil: ${opdPupilNormalizationMode}`);
+        if (requestedFixedReferenceSphereGeometry) appendSystemTextLine('Reference sphere geometry: fixed from chief-ray primary-wavelength result per Field');
+        appendSystemTextLine(`Reference sphere wavelength: ${opdReferenceSphereOptions.referenceSphereWavelengthMode} (primary=${Number(primaryWavelength ?? 0).toFixed(6)}um)`);
+        appendSystemTextLine(`Pupil radius: ${pupilRadiusOverrideMm != null ? `${pupilRadiusOverrideMm.toFixed(6)} mm (command override)` : 'native-derived from optical system and vignetting'}`);
+      }
+      appendSystemTextLine(`OPD conditions: ${requestedFieldMode === 'per-wavelength' ? 'Per-wavelength Field' : 'Primary-fixed Field'} | ${pupilRadiusOverrideMm != null ? 'command pupil override' : 'native-derived pupil'} | reference ray X=${Number(referenceRayPupilCoordinate?.x ?? 0).toFixed(6)}, Y=${Number(referenceRayPupilCoordinate?.y ?? 0).toFixed(6)}`);
+      appendSystemTextLine(' Field  Wavel.  Rel.Wgt        RMS/lambda');
+      appendSystemTextLine('------------------------------------------');
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      const [{ normalizeTransverseObjectRowsForImageHeight, runNativeOpdMap, runNativeOpdRmsWaves }, { calculateExitPupilDiameter, calculatePupilsByNewSpec }] = await Promise.all([
+        import('../desktop/ipc/client.ts'),
+        import('../../raytracing/core/ray-paraxial.ts'),
+      ]);
+      const tracedObjectRows = await normalizeTransverseObjectRowsForImageHeight(
+        opticalSystemRows,
+        sourceRows,
+        objectRows,
+        Number(primaryWavelength),
+      );
+      const tracedObjectRowsByWavelength = requestedFieldMode === 'per-wavelength'
+        ? new Map(await Promise.all(wavelengths.map(async (wavelength) => [
+          wavelength.index,
+          await normalizeTransverseObjectRowsForImageHeight(
+            opticalSystemRows,
+            sourceRows,
+            objectRows,
+            wavelength.wavelengthUm,
+          ),
+        ] as const)))
+        : undefined;
+      const primaryPupils = calculatePupilsByNewSpec(opticalSystemRows, Number(primaryWavelength));
+      const entrancePupilPositionFromFirstSurfaceMm = Number(primaryPupils?.entrancePupil?.position);
+      const derivedEntrancePupilDiameterMm = Number(primaryPupils?.entrancePupil?.diameter);
+      const effectivePupilRadiusMm = pupilRadiusOverrideMm
+        ?? (Number.isFinite(derivedEntrancePupilDiameterMm) && derivedEntrancePupilDiameterMm > 0
+          ? derivedEntrancePupilDiameterMm / 2
+          : undefined);
+      const exitPupilPositionFromLastSurfaceMm = Number(
+        calculateExitPupilDiameter(opticalSystemRows, Number(primaryWavelength))?.position,
+      );
+      const summarizePupilMask = (mask: any) => {
+        if (!Array.isArray(mask) || mask.length === 0) return null;
+        const height = mask.length;
+        const width = mask.reduce((max: number, row: any) => Math.max(max, Array.isArray(row) ? row.length : 0), 0);
+        if (width === 0) return null;
+        const centerX = (width - 1) / 2;
+        const centerY = (height - 1) / 2;
+        const scale = Math.max(centerX, centerY) || 1;
+        let candidateCount = 0;
+        let validCount = 0;
+        let sumU = 0;
+        let sumV = 0;
+        let minU = Infinity;
+        let maxU = -Infinity;
+        let minV = Infinity;
+        let maxV = -Infinity;
+        let maxRadius = 0;
+        for (let rowIndex = 0; rowIndex < height; rowIndex += 1) {
+          const row = Array.isArray(mask[rowIndex]) ? mask[rowIndex] : [];
+          for (let columnIndex = 0; columnIndex < width; columnIndex += 1) {
+            const value = row[columnIndex];
+            if (value === null || value === undefined) continue;
+            candidateCount += 1;
+            if (value !== true) continue;
+            validCount += 1;
+            const u = (columnIndex - centerX) / scale;
+            const v = (rowIndex - centerY) / scale;
+            const radius = Math.hypot(u, v);
+            sumU += u;
+            sumV += v;
+            minU = Math.min(minU, u);
+            maxU = Math.max(maxU, u);
+            minV = Math.min(minV, v);
+            maxV = Math.max(maxV, v);
+            maxRadius = Math.max(maxRadius, radius);
+          }
+        }
+        if (validCount === 0) return { candidateCount, validCount, validRatio: 0 };
+        return {
+          candidateCount,
+          validCount,
+          validRatio: validCount / Math.max(1, candidateCount),
+          centroidU: sumU / validCount,
+          centroidV: sumV / validCount,
+          minU,
+          maxU,
+          minV,
+          maxV,
+          maxRadius,
+        };
+      };
+      const conditionReferenceGrid = (grid: any) => {
+        if (!Array.isArray(grid) || grid.length === 0) return null;
+        const rowIndex = (grid.length - 1) / 2;
+        if (!Number.isInteger(rowIndex) || !Array.isArray(grid[rowIndex])) return null;
+        const width = grid[rowIndex].length;
+        if (width === 0) return null;
+        const sampleColumn = (-1 / 32 + 1) * (width - 1) / 2;
+        const leftColumn = Math.floor(sampleColumn);
+        const rightColumn = Math.ceil(sampleColumn);
+        if (grid[rowIndex][leftColumn] == null || grid[rowIndex][rightColumn] == null) return null;
+        const leftValue = Number(grid[rowIndex][leftColumn]);
+        const rightValue = Number(grid[rowIndex][rightColumn]);
+        if (!Number.isFinite(leftValue) || !Number.isFinite(rightValue)) return null;
+        const fraction = sampleColumn - leftColumn;
+        const referenceValue = leftValue + (rightValue - leftValue) * fraction;
+        let squareSum = 0;
+        let finiteCount = 0;
+        const conditionedGrid = grid.map((row: any) => Array.isArray(row) ? row.map((value: any) => {
+          if (value == null) return null;
+          const numericValue = Number(value);
+          if (!Number.isFinite(numericValue)) return null;
+          const conditionedValue = numericValue - referenceValue;
+          squareSum += conditionedValue * conditionedValue;
+          finiteCount += 1;
+          return conditionedValue;
+        }) : []);
+        return finiteCount > 0
+          ? { grid: conditionedGrid, rmsWaves: Math.sqrt(squareSum / finiteCount), referenceValue }
+          : null;
+      };
+      let weightedSquareSum = 0;
+      let weightSum = 0;
+      let validSampleWeightedSquareSum = 0;
+      let validSampleWeightSum = 0;
+      let referenceWeightedSquareSum = 0;
+      let referenceWeightSum = 0;
+      let pooledReferenceSquareSum = 0;
+      let pooledReferenceSampleWeight = 0;
+      let backendName = '';
+      for (let objectIndex = 0; objectIndex < objectRows.length; objectIndex += 1) {
+        let fixedReferenceSphereGeometry: {
+          center: { x: number; y: number; z: number };
+          radiusMm: number;
+          direction: { x: number; y: number; z: number };
+        } | undefined;
+        if (requestedFixedReferenceSphereGeometry) {
+          try {
+            const chiefGeometryResult: any = await runNativeOpdRmsWaves({
+              opticalSystemRows,
+              sourceRows,
+              objectRows: tracedObjectRows,
+              objectIndex,
+              wavelengthUm: Number(primaryWavelength),
+              gridSize: requestedGridSize,
+              pupilRadiusMm: effectivePupilRadiusMm,
+              entrancePupilPositionFromFirstSurfaceMm: Number.isFinite(entrancePupilPositionFromFirstSurfaceMm)
+                ? entrancePupilPositionFromFirstSurfaceMm
+                : undefined,
+              exitPupilPositionFromLastSurfaceMm: Number.isFinite(exitPupilPositionFromLastSurfaceMm)
+                ? exitPupilPositionFromLastSurfaceMm
+                : undefined,
+              pupilSamplingMode: 'entrance',
+              chiefRayMode: opdChiefRayMode,
+              referenceRayPupilCoordinate,
+              pupilNormalizationMode: opdPupilNormalizationMode,
+              exitPupilReferencePointMode: opdExitPupilReferencePointMode,
+              referenceSphereOptions: { ...opdReferenceSphereOptions, chiefImagePoint: 'chief-ray-image-point' },
+              referenceMode: opdReferenceMode,
+              opdDisplayMode: 'raw',
+            });
+            const center = chiefGeometryResult?.referenceSphereCenter;
+            const direction = chiefGeometryResult?.referenceSphereDirection;
+            const radiusMm = Number(chiefGeometryResult?.referenceSphereRadiusMm);
+            if (center && direction && Number.isFinite(radiusMm) && radiusMm > 0) {
+              fixedReferenceSphereGeometry = {
+                center: { x: Number(center.x), y: Number(center.y), z: Number(center.z) },
+                radiusMm,
+                direction: { x: Number(direction.x), y: Number(direction.y), z: Number(direction.z) },
+              };
+            }
+          } catch (_) {
+            appendSystemTextLine(`  Field ${objectIndex + 1}: fixed chief reference geometry unavailable`);
+          }
+        }
+        for (const wavelength of wavelengths) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
+          let result: any;
+          try {
+            const fieldObjectRows = tracedObjectRowsByWavelength?.get(wavelength.index) || tracedObjectRows;
+            result = await runNativeOpdRmsWaves({
+              opticalSystemRows,
+              sourceRows,
+              objectRows: fieldObjectRows,
+              objectIndex,
+              wavelengthUm: wavelength.wavelengthUm,
+              gridSize: requestedGridSize,
+              pupilRadiusMm: effectivePupilRadiusMm,
+              entrancePupilPositionFromFirstSurfaceMm: Number.isFinite(entrancePupilPositionFromFirstSurfaceMm)
+                ? entrancePupilPositionFromFirstSurfaceMm
+                : undefined,
+              exitPupilPositionFromLastSurfaceMm: Number.isFinite(exitPupilPositionFromLastSurfaceMm)
+                ? exitPupilPositionFromLastSurfaceMm
+                : undefined,
+              pupilSamplingMode: 'entrance',
+              chiefRayMode: opdChiefRayMode,
+              referenceRayPupilCoordinate,
+              pupilNormalizationMode: opdPupilNormalizationMode,
+              exitPupilReferencePointMode: opdExitPupilReferencePointMode,
+              referenceSphereOptions: opdReferenceSphereOptions,
+              referenceSphereGeometry: fixedReferenceSphereGeometry,
+              referenceMode: opdReferenceMode,
+              opdDisplayMode: backendRmsDisplayMode,
+            });
+          } catch (error) {
+            appendSystemTextLine(`  Field ${objectIndex + 1} Wavel. ${wavelength.index + 1}: failed: ${String((error as any)?.message || error)}`);
+            continue;
+          }
+          if (!backendName && result?.backend) backendName = String(result.backend);
+          const maskSummary = summarizePupilMask(result?.pupilMaskGrid);
+          if (requestedDetailedDiagnostics && maskSummary) {
+            appendSystemTextLine(`  Mask Field ${objectIndex + 1} Wavel. ${wavelength.index + 1}: valid=${maskSummary.validCount}/${maskSummary.candidateCount} ratio=${maskSummary.validRatio.toFixed(4)}${maskSummary.validCount > 0 ? ` centroid=(${maskSummary.centroidU.toFixed(4)},${maskSummary.centroidV.toFixed(4)}) bounds=(${maskSummary.minU.toFixed(4)},${maskSummary.maxU.toFixed(4)})x(${maskSummary.minV.toFixed(4)},${maskSummary.maxV.toFixed(4)}) rmax=${maskSummary.maxRadius.toFixed(4)}` : ''}`);
+          }
+          const conditionedReference = conditionReferenceGrid(result?.referenceSphereOpdGrid);
+          const nativeRms = Number(result?.displayRmsWaves ?? result?.rmsWaves);
+          const rms = effectiveRmsDisplayMode === 'raw' && conditionedReference
+            ? conditionedReference.rmsWaves
+            : nativeRms;
+          if (!Number.isFinite(rms)) continue;
+          const validSampleCount = maskSummary?.validCount ?? Number(result?.sampleCount ?? 0);
+          if (requestedDetailedDiagnostics) {
+            const sphereCenter = result?.referenceSphereCenter;
+            const sphereText = sphereCenter
+              ? ` sphere=(${Number(sphereCenter.x).toFixed(3)},${Number(sphereCenter.y).toFixed(3)},${Number(sphereCenter.z).toFixed(3)}) r=${Number(result?.referenceSphereRadiusMm ?? 0).toFixed(3)}`
+              : '';
+            const direction = result?.referenceSphereDirection;
+            const directionText = direction
+              ? ` dir=(${Number(direction.x).toFixed(6)},${Number(direction.y).toFixed(6)},${Number(direction.z).toFixed(6)})`
+              : '';
+            const exitPupilPoint = result?.exitPupilCenter;
+            const exitPupilText = exitPupilPoint
+              ? ` exit=(${Number(exitPupilPoint.x).toFixed(3)},${Number(exitPupilPoint.y).toFixed(3)},${Number(exitPupilPoint.z).toFixed(3)})`
+              : '';
+            const gridSize = Number(result?.gridSize ?? requestedGridSize);
+            const candidateCount = maskSummary?.candidateCount
+              ?? (gridSize > 1 ? Math.round(Math.PI * ((gridSize - 1) / 2) ** 2) : 1);
+            const hitCount = Number(result?.hitCount ?? 0);
+            const validRatio = candidateCount > 0 ? validSampleCount / candidateCount : 0;
+            const geometrySource = result?.primaryReferenceGeometryApplied === true
+              ? 'cross-wavelength-primary'
+              : Math.abs(Number(wavelength.wavelengthUm) - Number(result?.referenceSphereWavelengthUsed)) <= 1e-12
+                ? 'native-primary'
+                : 'per-wavelength';
+            const currentRadiusText = Number.isFinite(Number(result?.currentReferenceSphereRadiusMm))
+              ? Number(result.currentReferenceSphereRadiusMm).toFixed(6)
+              : 'n/a';
+            const primaryRadiusText = result?.primaryReferenceSphereRadiusMm != null && Number.isFinite(Number(result.primaryReferenceSphereRadiusMm))
+              ? Number(result.primaryReferenceSphereRadiusMm).toFixed(6)
+              : 'n/a';
+            const formatPoint = (point: any) => point && [point.x, point.y, point.z].every((value: any) => Number.isFinite(Number(value)))
+              ? `(${Number(point.x).toFixed(6)},${Number(point.y).toFixed(6)},${Number(point.z).toFixed(6)})`
+              : 'unavailable';
+            const selectedPointText = formatPoint(result?.selectedImagePoint);
+            const rmsBestFocusPointText = formatPoint(result?.rmsBestFocusPoint);
+            const runtimeAngle = result?.imageHeightRuntimeSolvedAngle;
+            const runtimeAngleText = runtimeAngle
+              ? `->(${Number(runtimeAngle.x).toFixed(6)},${Number(runtimeAngle.y).toFixed(6)}) runtime=${result?.imageHeightChiefRayRuntimeResolved === true ? 'resolved' : 'not-resolved'} preserved=${result?.imageHeightChiefRayPreserved === true ? 'yes' : 'no'}`
+              : '';
+            appendSystemTextLine(`  Field ${objectIndex + 1} input: ${String(result?.usedObjectPosition || 'unknown')} target=(${Number(result?.imageHeightTargetX ?? 0).toFixed(6)},${Number(result?.imageHeightTargetY ?? 0).toFixed(6)}) angle=(${Number(result?.usedObjectX ?? 0).toFixed(6)},${Number(result?.usedObjectY ?? 0).toFixed(6)})${runtimeAngleText}${sphereText}${directionText}${exitPupilText} refWl=${Number(result?.referenceSphereWavelengthUsed ?? 0).toFixed(6)} geometry=${geometrySource} radius=${currentRadiusText}->${primaryRadiusText} pupilRadius=${Number(result?.effectivePupilRadiusMm ?? 0).toFixed(6)} chiefMode=${String(result?.chiefReferenceMode ?? 'unknown')} corrected=${Number(result?.referenceCorrectedSampleCount ?? 0)} grid=${gridSize} hit=${hitCount}/${candidateCount} finite=${validSampleCount} validRatio=${validRatio.toFixed(4)} trackedRmsUm=${Number(result?.trackedOpdRmsUm ?? 0).toFixed(6)} beforeTargetRmsUm=${Number(result?.beforeTargetTrackedOpdRmsUm ?? 0).toFixed(6)} targetSegmentRmsUm=${Number(result?.targetSegmentOpdRmsUm ?? 0).toFixed(6)} sphereDeltaRmsUm=${Number(result?.spherePathDeltaRmsUm ?? 0).toFixed(6)} pathScale*=${Number(result?.spherePathOptimalScale ?? 0).toFixed(6)} minRmsUm=${Number(result?.spherePathOptimalRmsUm ?? 0).toFixed(6)} refRmsUm=${Number(result?.referenceOpdRmsUm ?? 0).toFixed(6)} currentRmsUm=${Number(result?.currentReferenceOpdRmsUm ?? 0).toFixed(6)} alternate(${String(result?.alternateSphereIntersection ?? 'unknown')})RmsUm=${Number(result?.alternateReferenceOpdRmsUm ?? 0).toFixed(6)} targetOriginRmsUm=${Number(result?.targetOriginReferenceOpdRmsUm ?? 0).toFixed(6)} imageSpaceN=${Number(result?.imageSpaceN ?? 0).toFixed(6)} airRmsUm=${Number(result?.airReferenceOpdRmsUm ?? 0).toFixed(6)} alternateSign(${String(result?.alternateOpticalPathSign ?? 'unknown')})RmsUm=${Number(result?.alternateSignReferenceOpdRmsUm ?? 0).toFixed(6)} axisReferenceRmsUm=${Number(result?.axisReferenceSphereRmsUm ?? 0).toFixed(6)} radiusScale*=${Number(result?.sphereRadiusOptimalScale ?? 0).toFixed(6)} radiusRmsUm=${Number(result?.sphereRadiusOptimalRmsUm ?? 0).toFixed(6)}`);
+            appendSystemTextLine(`       imagePointMode=${String(result?.selectedImagePointMode ?? 'unknown')} selected=${selectedPointText} rmsBestFocus=${rmsBestFocusPointText}`);
+            const focusDiagnostics = result?.rmsBestFocusDiagnostics;
+            if (focusDiagnostics) {
+              appendSystemTextLine(`       rmsFocus range=${String(focusDiagnostics.searchRangeMode)} baseZ=${Number(focusDiagnostics.baseZ).toFixed(6)} deltaZ=${Number(focusDiagnostics.bestFocusDeltaZ).toFixed(6)} paraxialRmsMm=${Number(focusDiagnostics.paraxialRmsMm).toFixed(6)} bestRmsMm=${Number(focusDiagnostics.bestFocusRmsMm).toFixed(6)} improvementMm=${Number(focusDiagnostics.improvementMm).toFixed(6)} rays=${Number(focusDiagnostics.rayCount)}`);
+            }
+          }
+          const relativeWeight = Number.isFinite(wavelength.relativeWeight) ? wavelength.relativeWeight : 0;
+          const fieldText = String(objectIndex + 1).padStart(6, ' ');
+          const wavelengthText = String(wavelength.index + 1).padStart(7, ' ');
+          const weightText = relativeWeight.toFixed(3).padStart(9, ' ');
+          const rmsText = rms.toFixed(5).padStart(16, ' ');
+          appendSystemTextLine(`${fieldText}${wavelengthText}${weightText}${rmsText}`);
+          const diagnosticWavelength = Math.max(1e-12, Number(wavelength.wavelengthUm));
+          const trackedRmsUm = Number(result?.trackedOpdRmsUm);
+          const referenceRmsUm = Number(result?.referenceOpdRmsUm);
+          if (requestedDetailedDiagnostics && (Number.isFinite(trackedRmsUm) || Number.isFinite(referenceRmsUm))) {
+            appendSystemTextLine(`       diagnostic preRef=${Number.isFinite(trackedRmsUm) ? (trackedRmsUm * 1000 / diagnosticWavelength).toFixed(5) : 'n/a'} postRef=${Number.isFinite(referenceRmsUm) ? (referenceRmsUm * 1000 / diagnosticWavelength).toFixed(5) : 'n/a'} waves valid=${Number(result?.referenceCorrectedSampleCount ?? result?.hitCount ?? 0)}`);
+          }
+          const displayFit = result?.wavefrontFit || result?.displayFit;
+          if (requestedDetailedDiagnostics && displayFit && Number.isFinite(Number(displayFit.piston))) {
+            appendSystemTextLine(`       fit basis=${String(displayFit.basis ?? 'unknown')} coord=${String(displayFit.coordinateSource ?? 'unknown')} samples=${Number(displayFit.sampleCount ?? 0)} physical=${Number(displayFit.physicalCoordinateSampleCount ?? 0)} meanR2=${Number(displayFit.defocusMeanRadiusSquared ?? 0).toFixed(6)} pistonWaves=${Number(displayFit.piston).toFixed(6)} defocusWaves=${Number(displayFit.defocus ?? 0).toFixed(6)} scale=${Number(displayFit.defocusScale ?? 0).toFixed(6)} tilt=retained`);
+          }
+          if (requestedOpdTermDiagnostics && Array.isArray(result?.opdTermSamples)) {
+            for (const sample of result.opdTermSamples) {
+              appendSystemTextLine(`       opdTerms ${String(sample?.label ?? 'sample')} uv=(${Number(sample?.pupilU ?? 0).toFixed(4)},${Number(sample?.pupilV ?? 0).toFixed(4)}) tracked=${(Number(sample?.chiefOplUm) - Number(sample?.marginalOplUm)).toFixed(6)}um beforeTarget=${Number(sample?.beforeTargetOpdUm ?? 0).toFixed(6)}um targetSegment=${Number(sample?.targetSegmentOpdUm ?? 0).toFixed(6)}um sphereDelta=${Number(sample?.spherePathDeltaUm ?? 0).toFixed(6)}um reference=${Number(sample?.referenceOpdUm ?? 0).toFixed(6)}um`);
+            }
+          }
+          if (relativeWeight > 0) {
+            weightedSquareSum += relativeWeight * rms * rms;
+            weightSum += relativeWeight;
+            const validSampleWeight = Math.max(0, validSampleCount);
+            validSampleWeightedSquareSum += relativeWeight * validSampleWeight * rms * rms;
+            validSampleWeightSum += relativeWeight * validSampleWeight;
+            const referenceRmsWaves = conditionedReference?.rmsWaves
+              ?? Number(result?.referenceRmsWaves ?? result?.referenceOpdRmsUm / Math.max(1e-12, Number(wavelength.wavelengthUm)));
+            if (Number.isFinite(referenceRmsWaves)) {
+              referenceWeightedSquareSum += relativeWeight * referenceRmsWaves * referenceRmsWaves;
+              referenceWeightSum += relativeWeight;
+            }
+            const referenceGrid = conditionedReference?.grid ?? result?.referenceSphereOpdGrid;
+            if (Array.isArray(referenceGrid)) {
+              let pooledFiniteCount = 0;
+              let pooledSquareSum = 0;
+              for (const gridRow of referenceGrid) {
+                if (!Array.isArray(gridRow)) continue;
+                for (const value of gridRow) {
+                  const opdWaves = Number(value);
+                  if (!Number.isFinite(opdWaves)) continue;
+                  pooledFiniteCount += 1;
+                  pooledSquareSum += opdWaves * opdWaves;
+                }
+              }
+              pooledReferenceSquareSum += relativeWeight * pooledSquareSum;
+              pooledReferenceSampleWeight += relativeWeight * pooledFiniteCount;
+            }
+          }
+        }
+      }
+      if (weightSum > 0) {
+        appendSystemTextLine('------------------------------------------');
+        appendSystemTextLine(` Individual-cell RMS/lambda: ${(Math.sqrt(weightedSquareSum / weightSum)).toFixed(5).padStart(16, ' ')}`);
+        if (validSampleWeightSum > 0) {
+          appendSystemTextLine(` Valid-sample-weighted RMS/lambda: ${(Math.sqrt(validSampleWeightedSquareSum / validSampleWeightSum)).toFixed(5).padStart(16, ' ')}`);
+        }
+        if (referenceWeightSum > 0) {
+          appendSystemTextLine(` Reference-sphere total RMS/lambda: ${(Math.sqrt(referenceWeightedSquareSum / referenceWeightSum)).toFixed(5).padStart(16, ' ')}`);
+        }
+        if (pooledReferenceSampleWeight > 0) {
+          appendSystemTextLine(` Pooled reference-ray RMS/lambda: ${(Math.sqrt(pooledReferenceSquareSum / pooledReferenceSampleWeight)).toFixed(5).padStart(16, ' ')}`);
+        }
+      }
+      if (backendName) appendSystemTextLine(`Backend: ${backendName}`);
+    } catch (error) {
+      appendSystemTextLine(`wav: failed: ${String((error as any)?.message || error)}`);
+    }
+  };
+
+  const runChiefRayOpdConsoleCommand = async (
+    requestedDetailedDiagnostics = false,
+    requestedChiefRayMode: 'stop-center' | 'entrance-pupil-center' | 'transmitted-pupil-center' = 'stop-center',
+    requestedChiefImagePoint: 'chief-ray-image-point' | 'paraxial-image-point' | 'target-surface-center' = 'chief-ray-image-point',
+    requestedExitPupilReferencePointMode: 'chief-ray-intersection' | 'exit-pupil-center' = 'chief-ray-intersection',
+    requestedComparisonRay: { x: number; y: number } = { x: -1 / 32, y: 0 },
+    requestedPupilSamplingMode: 'entrance' | 'stop' = 'entrance',
+    requestedPupilFit = false,
+    requestedGlobalReferenceSphere = false,
+    requestedOpdBasis: 'sphere' | 'chief' = 'sphere',
+    requestedPupilRadiusMode: 'effective' | 'nominal' | 'per-wavelength-nominal' = 'effective',
+    requestedDirectOpd = false,
+    requestedRsiPrimaryLaunchBlend = 0,
+    requestedPreserveImageHeightChiefRay = false,
+    requestedResolveImageHeightChiefRayInRuntime = false,
+  ) => {
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    try {
+      const hostWindow = getRenderHostWindow();
+      const systemConfig = getSystemConfigFromWindow(hostWindow);
+      const activeConfig = getActiveConfigFromSystemConfig(systemConfig);
+      const opticalSystemRows = getConfigRowsForRender(hostWindow, activeConfig, systemConfig);
+      const objectRows = getRenderObjectRows(hostWindow, opticalSystemRows);
+      const sourceRows = getRenderSourceRows(hostWindow);
+      if (opticalSystemRows.length === 0 || objectRows.length === 0 || sourceRows.length === 0) {
+        appendSystemTextLine('opd: optical system, object, or wavelength data is unavailable.');
+        return;
+      }
+      const wavelengths = sourceRows.map((row: any, index: number) => ({
+        index,
+        wavelengthUm: Number(row?.wavelength ?? row?.Wavelength),
+      })).filter((entry) => Number.isFinite(entry.wavelengthUm) && entry.wavelengthUm > 0);
+      if (wavelengths.length === 0) {
+        appendSystemTextLine('opd: no valid wavelengths were found.');
+        return;
+      }
+      const primaryIndex = wavelengths.findIndex((entry) => {
+        const row: any = sourceRows[entry.index] || {};
+        const rawPrimary = row?.isPrimary ?? row?.primary ?? row?.Primary ?? row?.['Primary Wavelength'];
+        const primaryText = String(rawPrimary ?? '').trim().toLowerCase();
+        return rawPrimary === true || primaryText === 'true' || primaryText === '1'
+          || primaryText === 'yes' || primaryText.includes('primary');
+      });
+      const resolvedPrimaryIndex = primaryIndex >= 0 ? primaryIndex : 0;
+      const primaryWavelength = wavelengths[resolvedPrimaryIndex].wavelengthUm;
+      const [{ normalizeTransverseObjectRowsForImageHeight, runNativeOpdMap }, { calculateEntrancePupilDiameter, calculateExitPupilDiameter, calculatePupilsByNewSpec }] = await Promise.all([
+        import('../desktop/ipc/client.ts'),
+        import('../../raytracing/core/ray-paraxial.ts'),
+      ]);
+      const tracedObjectRows = await normalizeTransverseObjectRowsForImageHeight(
+        opticalSystemRows,
+        sourceRows,
+        objectRows,
+        primaryWavelength,
+      );
+      const entrancePupilPosition = Number(calculatePupilsByNewSpec(opticalSystemRows, primaryWavelength)?.entrancePupil?.position);
+      const exitPupilPosition = Number(calculateExitPupilDiameter(opticalSystemRows, primaryWavelength)?.position);
+      const nominalEntrancePupilDiameter = Number(calculateEntrancePupilDiameter(opticalSystemRows, primaryWavelength));
+      const nominalEntrancePupilRadius = nominalEntrancePupilDiameter > 0 && Number.isFinite(nominalEntrancePupilDiameter)
+        ? nominalEntrancePupilDiameter / 2
+        : undefined;
+      const requestedPupilRadiusMm = requestedPupilRadiusMode === 'nominal' ? nominalEntrancePupilRadius : undefined;
+      const chiefOplUm: number[][] = [];
+      const sampledOpdMm: Array<Array<number | null>> = [];
+      const referenceSphereOpdGridsMm: Array<Array<Array<Array<number | null>>>> = [];
+      const chiefRelativeOpdGridsMm: Array<Array<Array<Array<number | null>>>> = [];
+      const transmittedPupilCenters: Array<Array<{ u: number; v: number } | undefined>> = [];
+      const tracedFieldInputs: Array<{
+        position: string;
+        x: number;
+        y: number;
+        chiefLaunchOrigin?: { x: number; y: number; z: number };
+        imageHeightChiefRayApplied: boolean;
+        imageHeightChiefRayPreserved: boolean;
+        imageHeightChiefRayRuntimeResolved: boolean;
+        imageHeightChiefDirection?: { x: number; y: number; z: number };
+        imageHeightRuntimeSolvedAngle?: { x: number; y: number; z: number };
+        imageHeightSolverHit?: { x: number; y: number; z: number };
+        imageHeightSolverSurfaceIndex?: number;
+        chiefStopPoint?: { x: number; y: number; z: number };
+        chiefStopDirection?: { x: number; y: number; z: number };
+        chiefImagePoint?: { x: number; y: number; z: number };
+        chiefImageLocalPoint?: { x: number; y: number; z: number };
+        chiefSurfaceTrace?: Array<{ surfaceIndex: number; point: { x: number; y: number; z: number }; direction: { x: number; y: number; z: number } }>;
+        sourcePosition: string;
+        imageHeightTargetY?: number;
+        imageHeightSolveMode?: string;
+      } | undefined> = [];
+      let primaryLaunchOverrideRequestedCount = 0;
+      let primaryLaunchOverrideAppliedCount = 0;
+      let globalReferenceSphereGeometry: { center: any; radiusMm: number; direction: any } | undefined;
+      const comparisonGridSize = 129;
+      const comparisonRelativeApertureX = requestedComparisonRay.x;
+      const comparisonRelativeApertureY = requestedComparisonRay.y;
+      const comparisonGridIndex = (relativeAperture: number) => Math.round((relativeAperture + 1) * (comparisonGridSize - 1) / 2);
+      const comparisonXIndex = comparisonGridIndex(comparisonRelativeApertureX);
+      const comparisonYIndex = comparisonGridIndex(comparisonRelativeApertureY);
+        const referenceRayPupilCoordinate = requestedOpdBasis === 'chief'
+          ? { x: 0, y: 0 }
+          : requestedComparisonRay;
+      // Chief-relative display needs the unreferenced OPD grid, which the RMS wrapper does not preserve.
+      const runOpdComparison = runNativeOpdMap;
+      for (let objectIndex = 0; objectIndex < objectRows.length; objectIndex += 1) {
+        const referenceSphereOptions = {
+          referenceSphereWavelengthMode: 'primary-wavelength' as const,
+          chiefImagePoint: requestedChiefImagePoint,
+          sphereIntersection: 'exit-pupil-side' as const,
+          exitPupilDirection: 'image-to-exit-pupil' as const,
+        };
+        const primaryResult: any = await runOpdComparison({
+          opticalSystemRows,
+          sourceRows,
+          objectRows: tracedObjectRows,
+          objectIndex,
+          wavelengthUm: primaryWavelength,
+          gridSize: comparisonGridSize,
+          pupilRadiusMm: requestedPupilRadiusMode === 'per-wavelength-nominal'
+            ? nominalEntrancePupilRadius
+            : requestedPupilRadiusMm,
+          entrancePupilPositionFromFirstSurfaceMm: Number.isFinite(entrancePupilPosition) ? entrancePupilPosition : undefined,
+          exitPupilPositionFromLastSurfaceMm: Number.isFinite(exitPupilPosition) ? exitPupilPosition : undefined,
+          pupilSamplingMode: requestedPupilSamplingMode,
+          chiefRayMode: requestedChiefRayMode,
+            referenceRayPupilCoordinate,
+          preserveImageHeightChiefRay: requestedPreserveImageHeightChiefRay,
+          resolveImageHeightChiefRayInRuntime: requestedResolveImageHeightChiefRayInRuntime,
+          pupilNormalizationMode: 'fixed-entrance-pupil',
+          exitPupilReferencePointMode: requestedExitPupilReferencePointMode,
+          referenceMode: 'reference-sphere',
+          referenceSphereOptions,
+          referenceSphereGeometry: requestedGlobalReferenceSphere ? globalReferenceSphereGeometry : undefined,
+          opdDisplayMode: 'raw',
+        });
+        const calculatedReferenceSphereGeometry = primaryResult?.referenceSphereCenter
+          && Number.isFinite(Number(primaryResult?.referenceSphereRadiusMm))
+          && primaryResult?.referenceSphereDirection
+          ? {
+              center: primaryResult.referenceSphereCenter,
+              radiusMm: Number(primaryResult.referenceSphereRadiusMm),
+              direction: primaryResult.referenceSphereDirection,
+            }
+          : undefined;
+        if (requestedGlobalReferenceSphere && !globalReferenceSphereGeometry) {
+          globalReferenceSphereGeometry = calculatedReferenceSphereGeometry;
+        }
+        const referenceSphereGeometry = requestedGlobalReferenceSphere
+          ? globalReferenceSphereGeometry
+          : calculatedReferenceSphereGeometry;
+        const primaryChiefLaunchOrigin = primaryResult?.chiefRayLaunchOrigin;
+        const primaryImageHeightChiefDirection = primaryResult?.imageHeightChiefDirection;
+        const primaryImageHeightRuntimeSolvedAngle = primaryResult?.imageHeightRuntimeSolvedAngle;
+        const primaryImageHeightSolverHit = primaryResult?.imageHeightSolverHit;
+        const primaryChiefStopPoint = primaryResult?.chiefStopPoint;
+        const primaryChiefStopDirection = primaryResult?.chiefStopDirection;
+        const primaryChiefImagePoint = primaryResult?.chiefImagePoint;
+        const primaryChiefImageLocalPoint = primaryResult?.chiefImageLocalPoint;
+        const tracedObjectRow = tracedObjectRows[objectIndex] || {};
+        const imageHeightTargetY = Number(tracedObjectRow?.__cooptImageHeightTarget?.y);
+        const toNativePoint = (value: any): { x: number; y: number; z: number } | undefined => (
+          [value?.x, value?.y, value?.z].every((coordinate) => Number.isFinite(Number(coordinate)))
+            ? { x: Number(value.x), y: Number(value.y), z: Number(value.z) }
+            : undefined
+        );
+        tracedFieldInputs[objectIndex] = {
+          position: String(primaryResult?.usedObjectPosition || 'unknown'),
+          x: Number(primaryResult?.usedObjectX),
+          y: Number(primaryResult?.usedObjectY),
+          chiefLaunchOrigin: toNativePoint(primaryChiefLaunchOrigin),
+          imageHeightChiefRayApplied: primaryResult?.imageHeightChiefRayApplied === true,
+          imageHeightChiefRayPreserved: primaryResult?.imageHeightChiefRayPreserved === true,
+          imageHeightChiefRayRuntimeResolved: primaryResult?.imageHeightChiefRayRuntimeResolved === true,
+          imageHeightChiefDirection: toNativePoint(primaryImageHeightChiefDirection),
+          imageHeightRuntimeSolvedAngle: toNativePoint(primaryImageHeightRuntimeSolvedAngle),
+          imageHeightSolverHit: toNativePoint(primaryImageHeightSolverHit),
+          imageHeightSolverSurfaceIndex: Number.isInteger(Number(primaryResult?.imageHeightSolverSurfaceIndex))
+            ? Number(primaryResult.imageHeightSolverSurfaceIndex)
+            : undefined,
+          chiefStopPoint: toNativePoint(primaryChiefStopPoint),
+          chiefStopDirection: toNativePoint(primaryChiefStopDirection),
+          chiefImagePoint: toNativePoint(primaryChiefImagePoint),
+          chiefImageLocalPoint: toNativePoint(primaryChiefImageLocalPoint),
+          chiefSurfaceTrace: Array.isArray(primaryResult?.chiefSurfaceTrace) ? primaryResult.chiefSurfaceTrace : undefined,
+          sourcePosition: String(tracedObjectRow?.__cooptOriginalPosition ?? tracedObjectRow?.position ?? 'unknown'),
+          imageHeightTargetY: Number.isFinite(imageHeightTargetY) ? imageHeightTargetY : undefined,
+          imageHeightSolveMode: typeof tracedObjectRow?.__cooptImageHeightSolve?.mode === 'string'
+            ? tracedObjectRow.__cooptImageHeightSolve.mode
+            : undefined,
+        };
+        const fieldValues: number[] = [];
+        for (const wavelength of wavelengths) {
+          const request = {
+            opticalSystemRows,
+            sourceRows,
+            objectRows: tracedObjectRows,
+            objectIndex,
+            wavelengthUm: wavelength.wavelengthUm,
+            gridSize: comparisonGridSize,
+            pupilRadiusMm: requestedPupilRadiusMode === 'per-wavelength-nominal'
+              ? Number(calculateEntrancePupilDiameter(opticalSystemRows, wavelength.wavelengthUm)) / 2
+              : requestedPupilRadiusMm,
+            entrancePupilPositionFromFirstSurfaceMm: Number.isFinite(entrancePupilPosition) ? entrancePupilPosition : undefined,
+            exitPupilPositionFromLastSurfaceMm: Number.isFinite(exitPupilPosition) ? exitPupilPosition : undefined,
+            pupilSamplingMode: requestedPupilSamplingMode,
+            chiefRayMode: requestedChiefRayMode,
+              referenceRayPupilCoordinate,
+            preserveImageHeightChiefRay: requestedPreserveImageHeightChiefRay,
+            resolveImageHeightChiefRayInRuntime: requestedResolveImageHeightChiefRayInRuntime,
+            pupilNormalizationMode: 'fixed-entrance-pupil',
+            exitPupilReferencePointMode: requestedExitPupilReferencePointMode,
+            referenceMode: 'reference-sphere',
+            referenceSphereOptions,
+            referenceSphereGeometry,
+            opdDisplayMode: 'raw',
+          };
+          let result: any = await runOpdComparison(request);
+          if (requestedRsiPrimaryLaunchBlend > 0 && wavelength.index !== resolvedPrimaryIndex) {
+            const currentChiefLaunchOrigin = result?.chiefRayLaunchOrigin;
+            const originValues = [primaryChiefLaunchOrigin?.x, primaryChiefLaunchOrigin?.y, primaryChiefLaunchOrigin?.z,
+              currentChiefLaunchOrigin?.x, currentChiefLaunchOrigin?.y, currentChiefLaunchOrigin?.z];
+            if (originValues.every((value) => Number.isFinite(Number(value)))) {
+              const blend = requestedRsiPrimaryLaunchBlend;
+              result = await runOpdComparison({
+                ...request,
+                sampleRayLaunchOrigin: {
+                  x: Number(currentChiefLaunchOrigin.x) + blend * (Number(primaryChiefLaunchOrigin.x) - Number(currentChiefLaunchOrigin.x)),
+                  y: Number(currentChiefLaunchOrigin.y) + blend * (Number(primaryChiefLaunchOrigin.y) - Number(currentChiefLaunchOrigin.y)),
+                  z: Number(currentChiefLaunchOrigin.z) + blend * (Number(primaryChiefLaunchOrigin.z) - Number(currentChiefLaunchOrigin.z)),
+                },
+              });
+            }
+            primaryLaunchOverrideRequestedCount += 1;
+            if (result?.sampleRayLaunchOriginApplied === true) primaryLaunchOverrideAppliedCount += 1;
+          }
+          const oplUm = Number(result?.chiefOplUm);
+          if (!Number.isFinite(oplUm)) throw new Error(`Field ${objectIndex + 1} Colour ${wavelength.index + 1}: chief OPL unavailable`);
+          fieldValues[wavelength.index] = oplUm;
+          transmittedPupilCenters[objectIndex] ??= [];
+          const transmittedPupilCenter = result?.transmittedPupilCenterUv;
+          const legacyTransmittedPupilCenter = /\(u=([-+\d.eE]+),v=([-+\d.eE]+),r=/.exec(String(result?.chiefReferenceMode || ''));
+          const transmittedPupilU = Number.isFinite(Number(transmittedPupilCenter?.u))
+            ? Number(transmittedPupilCenter.u)
+            : Number(legacyTransmittedPupilCenter?.[1]);
+          const transmittedPupilV = Number.isFinite(Number(transmittedPupilCenter?.v))
+            ? Number(transmittedPupilCenter.v)
+            : Number(legacyTransmittedPupilCenter?.[2]);
+          transmittedPupilCenters[objectIndex][wavelength.index] = Number.isFinite(transmittedPupilU)
+            && Number.isFinite(transmittedPupilV)
+            ? { u: transmittedPupilU, v: transmittedPupilV }
+            : undefined;
+          if (!sampledOpdMm[objectIndex]) sampledOpdMm[objectIndex] = [];
+          const referenceSphereGrid = result?.referenceSphereOpdGrid;
+          referenceSphereOpdGridsMm[objectIndex] ??= [];
+          referenceSphereOpdGridsMm[objectIndex][wavelength.index] = Array.isArray(referenceSphereGrid)
+            ? referenceSphereGrid.map((row: unknown) => Array.isArray(row)
+              ? row.map((value) => {
+                  const waves = Number(value);
+                  return Number.isFinite(waves) ? waves * wavelength.wavelengthUm / 1000 : null;
+                })
+              : [])
+            : [];
+          const chiefRelativeGrid = result?.unreferencedOpdGrid;
+          chiefRelativeOpdGridsMm[objectIndex] ??= [];
+          chiefRelativeOpdGridsMm[objectIndex][wavelength.index] = Array.isArray(chiefRelativeGrid)
+            ? chiefRelativeGrid.map((row: unknown) => Array.isArray(row)
+              ? row.map((value) => {
+                  const waves = Number(value);
+                  return Number.isFinite(waves) ? waves * wavelength.wavelengthUm / 1000 : null;
+                })
+              : [])
+            : [];
+          const sampledOpdWaves = Number(referenceSphereGrid?.[comparisonYIndex]?.[comparisonXIndex]);
+          sampledOpdMm[objectIndex][wavelength.index] = Number.isFinite(sampledOpdWaves)
+            ? sampledOpdWaves * wavelength.wavelengthUm / 1000
+            : null;
+        }
+        chiefOplUm[objectIndex] = fieldValues;
+      }
+      appendSystemTextLine(requestedDirectOpd
+        ? `OPTICAL PATH DIFFERENCE (co-opt ${requestedOpdBasis === 'chief' ? 'chief-relative' : 'reference-sphere'} single ray, mm)`
+        : requestedOpdBasis === 'chief'
+        ? 'OPTICAL PATH DIFFERENCE (co-opt chief-relative single ray, mm)'
+        : 'OPTICAL PATH DIFFERENCE (co-opt reference-sphere comparison ray, mm)');
+      const pupilDescription = requestedPupilRadiusMode === 'per-wavelength-nominal'
+        ? `per-wavelength-nominal(${wavelengths.map((wavelength) => `${(Number(calculateEntrancePupilDiameter(opticalSystemRows, wavelength.wavelengthUm)) / 2).toFixed(6)}mm`).join('/')})`
+        : requestedPupilRadiusMm != null
+          ? `nominal(${requestedPupilRadiusMm.toFixed(6)}mm)`
+          : 'effective';
+      appendSystemTextLine(`Ray: relative aperture X=${comparisonRelativeApertureX.toFixed(6)}, Y=${comparisonRelativeApertureY.toFixed(6)}; reference: ${requestedDirectOpd ? (requestedOpdBasis === 'chief' ? 'same Field and wavelength chief ray' : 'same Field and wavelength reference sphere') : requestedOpdBasis === 'chief' ? 'same Field and wavelength chief ray' : 'Field 1 and Primary Colour'}; sphere: ${requestedGlobalReferenceSphere ? 'Field 1 Primary shared globally' : 'primary shared per Field'}; chief=${requestedChiefRayMode}; point=${requestedChiefImagePoint}; exit=${requestedExitPupilReferencePointMode}; sampling=${requestedPupilSamplingMode}${requestedRsiPrimaryLaunchBlend > 0 ? `+primary-launch(${requestedRsiPrimaryLaunchBlend.toFixed(6)})` : ''}; pupil=${pupilDescription}; fit-basis=${requestedOpdBasis}`);
+      appendSystemTextLine(requestedDirectOpd
+        ? (requestedOpdBasis === 'chief' ? 'Sign: chief OPL minus sampled-ray OPL' : 'Sign: reference-sphere OPL minus sampled-ray OPL')
+        : requestedOpdBasis === 'chief'
+        ? 'Sign: chief OPL minus sampled-ray OPL'
+        : 'Sign: spectral direction normalized about Primary Colour');
+      if (requestedRsiPrimaryLaunchBlend > 0) {
+        appendSystemTextLine(`RSI primary-launch override: native applied=${primaryLaunchOverrideAppliedCount}/${primaryLaunchOverrideRequestedCount}`);
+      }
+      appendSystemTextLine(' Field  Colour                 OPD (mm)');
+      for (let objectIndex = 0; objectIndex < chiefOplUm.length; objectIndex += 1) {
+        for (const wavelength of wavelengths) {
+          if (requestedDirectOpd || requestedOpdBasis === 'chief') {
+            const directOpdMm = (requestedOpdBasis === 'chief'
+              ? chiefRelativeOpdGridsMm
+              : referenceSphereOpdGridsMm)[objectIndex]?.[wavelength.index]?.[comparisonYIndex]?.[comparisonXIndex];
+            const directText = directOpdMm != null && Number.isFinite(directOpdMm)
+              ? Number(directOpdMm).toFixed(12).padStart(22)
+              : 'n/a'.padStart(22);
+            appendSystemTextLine(` ${String(objectIndex + 1).padStart(5)} ${String(wavelength.index + 1).padStart(7)} ${directText}`);
+            if (requestedDetailedDiagnostics && wavelength.index === resolvedPrimaryIndex) {
+              const tracedFieldInput = tracedFieldInputs[objectIndex];
+              if (tracedFieldInput) {
+                const launch = tracedFieldInput.chiefLaunchOrigin;
+                const imageHeightChiefDirection = tracedFieldInput.imageHeightChiefDirection;
+                const imageHeightRuntimeSolvedAngle = tracedFieldInput.imageHeightRuntimeSolvedAngle;
+                const imageHeightSolverHit = tracedFieldInput.imageHeightSolverHit;
+                const stopPoint = tracedFieldInput.chiefStopPoint;
+                const stopDirection = tracedFieldInput.chiefStopDirection;
+                const imagePoint = tracedFieldInput.chiefImagePoint;
+                const imageLocalPoint = tracedFieldInput.chiefImageLocalPoint;
+                const sourceField = `; sourceField position=${tracedFieldInput.sourcePosition}`
+                  + (Number.isFinite(tracedFieldInput.imageHeightTargetY) ? ` imageHeightY=${tracedFieldInput.imageHeightTargetY.toFixed(9)}` : '')
+                  + (tracedFieldInput.imageHeightSolveMode ? ` solve=${tracedFieldInput.imageHeightSolveMode}` : '');
+                const imageHit = imagePoint ? `; chiefImage x=${imagePoint.x.toFixed(9)} y=${imagePoint.y.toFixed(9)} z=${imagePoint.z.toFixed(9)}`
+                  + (Number.isFinite(tracedFieldInput.imageHeightTargetY) ? ` residualY=${(imagePoint.y - tracedFieldInput.imageHeightTargetY).toFixed(9)}` : '')
+                  : '';
+                const imageLocalHit = imageLocalPoint ? `; chiefImageLocal x=${imageLocalPoint.x.toFixed(9)} y=${imageLocalPoint.y.toFixed(9)} z=${imageLocalPoint.z.toFixed(9)}`
+                  + (Number.isFinite(tracedFieldInput.imageHeightTargetY) ? ` residualY=${(imageLocalPoint.y - tracedFieldInput.imageHeightTargetY).toFixed(9)}` : '')
+                  : '';
+                appendSystemTextLine(
+                  `       nativeField position=${tracedFieldInput.position} x=${tracedFieldInput.x.toFixed(9)} y=${tracedFieldInput.y.toFixed(9)}`
+                  + (launch ? `; chiefLaunch x=${launch.x.toFixed(9)} y=${launch.y.toFixed(9)} z=${launch.z.toFixed(9)}` : '')
+                  + `; imageHeightChief applied=${tracedFieldInput.imageHeightChiefRayApplied ? '1' : '0'} preserved=${tracedFieldInput.imageHeightChiefRayPreserved ? '1' : '0'} runtime=${tracedFieldInput.imageHeightChiefRayRuntimeResolved ? '1' : '0'}`
+                  + (imageHeightChiefDirection ? ` dirY=${imageHeightChiefDirection.y.toFixed(9)} dirZ=${imageHeightChiefDirection.z.toFixed(9)}` : '')
+                  + (imageHeightRuntimeSolvedAngle ? ` runtimeAngleY=${imageHeightRuntimeSolvedAngle.y.toFixed(9)}` : '')
+                  + (imageHeightSolverHit ? `; solverHit x=${imageHeightSolverHit.x.toFixed(9)} y=${imageHeightSolverHit.y.toFixed(9)} z=${imageHeightSolverHit.z.toFixed(9)} surface=${tracedFieldInput.imageHeightSolverSurfaceIndex ?? 'unknown'}` : '')
+                  + (stopPoint ? `; chiefStop x=${stopPoint.x.toFixed(9)} y=${stopPoint.y.toFixed(9)} z=${stopPoint.z.toFixed(9)}` : '')
+                  + (stopDirection ? `; chiefStopDir x=${stopDirection.x.toFixed(9)} y=${stopDirection.y.toFixed(9)} z=${stopDirection.z.toFixed(9)}` : '')
+                  + imageHit
+                  + imageLocalHit
+                  + sourceField
+                );
+                if (objectIndex === tracedFieldInputs.length - 1 && Array.isArray(tracedFieldInput.chiefSurfaceTrace)) {
+                  appendSystemTextLine('       PRIMARY CHIEF SURFACE TRACE (local coordinates)');
+                  for (const state of tracedFieldInput.chiefSurfaceTrace) {
+                    appendSystemTextLine(`       REL ${String(state.surfaceIndex + 1).padStart(3)} X=${state.point.x.toFixed(5)} Y=${state.point.y.toFixed(5)} Z=${state.point.z.toFixed(5)} CX=${state.direction.x.toFixed(7)} CY=${state.direction.y.toFixed(7)} CZ=${state.direction.z.toFixed(7)}`);
+                  }
+                }
+              }
+            }
+            continue;
+          }
+          const sampleMm = sampledOpdMm[objectIndex]?.[wavelength.index];
+          const fieldPrimaryMm = sampledOpdMm[objectIndex]?.[resolvedPrimaryIndex];
+          const axialColourMm = sampledOpdMm[0]?.[wavelength.index];
+          const axialPrimaryMm = sampledOpdMm[0]?.[resolvedPrimaryIndex];
+          if (![sampleMm, fieldPrimaryMm, axialColourMm, axialPrimaryMm].every((value) => value != null && Number.isFinite(value))) {
+            appendSystemTextLine(` ${String(objectIndex + 1).padStart(5)} ${String(wavelength.index + 1).padStart(7)} ${'n/a'.padStart(22)}`);
+            continue;
+          }
+          const rawValueMm = Number(sampleMm) - Number(fieldPrimaryMm) - Number(axialColourMm) + Number(axialPrimaryMm);
+          const rawChiefOplMm = (chiefOplUm[objectIndex][wavelength.index]
+            - chiefOplUm[objectIndex][resolvedPrimaryIndex]
+            - chiefOplUm[0][wavelength.index]
+            + chiefOplUm[0][resolvedPrimaryIndex]) / 1000;
+          const spectralDirection = Math.sign(primaryWavelength - wavelength.wavelengthUm);
+          const valueMm = spectralDirection === 0 ? 0 : rawValueMm * spectralDirection;
+          const chiefOplValueMm = spectralDirection === 0 ? 0 : rawChiefOplMm * spectralDirection;
+          appendSystemTextLine(` ${String(objectIndex + 1).padStart(5)} ${String(wavelength.index + 1).padStart(7)} ${valueMm.toFixed(12).padStart(22)}`);
+          if (requestedDetailedDiagnostics) {
+            const tracedFieldInput = tracedFieldInputs[objectIndex];
+            if (wavelength.index === resolvedPrimaryIndex && tracedFieldInput) {
+              const launch = tracedFieldInput.chiefLaunchOrigin;
+              const imageHeightChiefDirection = tracedFieldInput.imageHeightChiefDirection;
+              const imageHeightRuntimeSolvedAngle = tracedFieldInput.imageHeightRuntimeSolvedAngle;
+              const imageHeightSolverHit = tracedFieldInput.imageHeightSolverHit;
+              const stopPoint = tracedFieldInput.chiefStopPoint;
+              const stopDirection = tracedFieldInput.chiefStopDirection;
+              const imagePoint = tracedFieldInput.chiefImagePoint;
+              const imageLocalPoint = tracedFieldInput.chiefImageLocalPoint;
+              const sourceField = `; sourceField position=${tracedFieldInput.sourcePosition}`
+                + (Number.isFinite(tracedFieldInput.imageHeightTargetY) ? ` imageHeightY=${tracedFieldInput.imageHeightTargetY.toFixed(9)}` : '')
+                + (tracedFieldInput.imageHeightSolveMode ? ` solve=${tracedFieldInput.imageHeightSolveMode}` : '');
+              const imageHit = imagePoint ? `; chiefImage x=${imagePoint.x.toFixed(9)} y=${imagePoint.y.toFixed(9)} z=${imagePoint.z.toFixed(9)}`
+                + (Number.isFinite(tracedFieldInput.imageHeightTargetY) ? ` residualY=${(imagePoint.y - tracedFieldInput.imageHeightTargetY).toFixed(9)}` : '')
+                : '';
+              const imageLocalHit = imageLocalPoint ? `; chiefImageLocal x=${imageLocalPoint.x.toFixed(9)} y=${imageLocalPoint.y.toFixed(9)} z=${imageLocalPoint.z.toFixed(9)}`
+                + (Number.isFinite(tracedFieldInput.imageHeightTargetY) ? ` residualY=${(imageLocalPoint.y - tracedFieldInput.imageHeightTargetY).toFixed(9)}` : '')
+                : '';
+              appendSystemTextLine(
+                `       nativeField position=${tracedFieldInput.position} x=${tracedFieldInput.x.toFixed(9)} y=${tracedFieldInput.y.toFixed(9)}`
+                + (launch ? `; chiefLaunch x=${launch.x.toFixed(9)} y=${launch.y.toFixed(9)} z=${launch.z.toFixed(9)}` : '')
+                + `; imageHeightChief applied=${tracedFieldInput.imageHeightChiefRayApplied ? '1' : '0'} preserved=${tracedFieldInput.imageHeightChiefRayPreserved ? '1' : '0'} runtime=${tracedFieldInput.imageHeightChiefRayRuntimeResolved ? '1' : '0'}`
+                + (imageHeightChiefDirection ? ` dirY=${imageHeightChiefDirection.y.toFixed(9)} dirZ=${imageHeightChiefDirection.z.toFixed(9)}` : '')
+                + (imageHeightRuntimeSolvedAngle ? ` runtimeAngleY=${imageHeightRuntimeSolvedAngle.y.toFixed(9)}` : '')
+                + (imageHeightSolverHit ? `; solverHit x=${imageHeightSolverHit.x.toFixed(9)} y=${imageHeightSolverHit.y.toFixed(9)} z=${imageHeightSolverHit.z.toFixed(9)} surface=${tracedFieldInput.imageHeightSolverSurfaceIndex ?? 'unknown'}` : '')
+                + (stopPoint ? `; chiefStop x=${stopPoint.x.toFixed(9)} y=${stopPoint.y.toFixed(9)} z=${stopPoint.z.toFixed(9)}` : '')
+                + (stopDirection ? `; chiefStopDir x=${stopDirection.x.toFixed(9)} y=${stopDirection.y.toFixed(9)} z=${stopDirection.z.toFixed(9)}` : '')
+                + imageHit
+                + imageLocalHit
+                + sourceField
+              );
+            }
+            appendSystemTextLine(`       chiefOpl=${(chiefOplUm[objectIndex][wavelength.index] / 1000).toFixed(12)} mm referenceRayDoubleDifference=${valueMm.toFixed(12)} mm chiefOplDoubleDifference=${chiefOplValueMm.toFixed(12)} mm`);
+            const transmittedPupilCenter = transmittedPupilCenters[objectIndex]?.[wavelength.index];
+            if (transmittedPupilCenter) appendSystemTextLine(`       transmittedPupilCenter=(u=${transmittedPupilCenter.u.toFixed(6)}, v=${transmittedPupilCenter.v.toFixed(6)})`);
+          }
+        }
+      }
+      if (requestedPupilFit) {
+        const comparedOpdGridsMm = requestedOpdBasis === 'chief'
+          ? chiefRelativeOpdGridsMm
+          : referenceSphereOpdGridsMm;
+        const optalixOpdMm = [
+          [0, 0, 0],
+          [-0.1390136788e-6, 0, -0.1704400887e-7],
+          [-0.5399195118e-6, 0, -0.2118370048e-6],
+          [-0.1149045936e-5, 0, -0.4508545359e-6],
+          [-0.1897933338e-5, 0, -0.7449473429e-6],
+          [-0.2705162210e-5, 0, -0.1062509376e-5],
+          [-0.3458456163e-5, 0, -0.1359999430e-5],
+          [-0.4043324140e-5, 0, -0.1593527671e-5],
+          [-0.4358425116e-5, 0, -0.1724933917e-5],
+          [-0.4348004005e-5, 0, -0.1733990111e-5],
+          [-0.4017089637e-5, 0, -0.1623581745e-5],
+        ];
+        type FitCandidate = { x: number; y: number; maeMm: number; rmseMm: number };
+        const gridSize = comparedOpdGridsMm[0]?.[0]?.length ?? 0;
+        const bestCandidates: Record<string, FitCandidate | undefined> = {};
+        const calculateMetrics = (valuesMm: number[][], colourIndexes: number[]) => {
+          let sumAbs = 0;
+          let sumSquares = 0;
+          let count = 0;
+          for (let fieldIndex = 1; fieldIndex < objectRows.length; fieldIndex += 1) {
+            for (const colourIndex of colourIndexes) {
+              const deltaMm = valuesMm[fieldIndex]?.[colourIndex] - optalixOpdMm[fieldIndex][colourIndex];
+              if (!Number.isFinite(deltaMm)) continue;
+              sumAbs += Math.abs(deltaMm);
+              sumSquares += deltaMm * deltaMm;
+              count += 1;
+            }
+          }
+          return count > 0 ? { maeMm: sumAbs / count, rmseMm: Math.sqrt(sumSquares / count) } : undefined;
+        };
+        const evaluateCandidate = (xIndex: number, yIndex: number, colourIndexes: number[]): FitCandidate | undefined => {
+          let sumAbs = 0;
+          let sumSquares = 0;
+          let count = 0;
+          for (let fieldIndex = 1; fieldIndex < objectRows.length; fieldIndex += 1) {
+            for (const colourIndex of colourIndexes) {
+              const sampleMm = comparedOpdGridsMm[fieldIndex]?.[colourIndex]?.[yIndex]?.[xIndex];
+              const fieldPrimaryMm = comparedOpdGridsMm[fieldIndex]?.[resolvedPrimaryIndex]?.[yIndex]?.[xIndex];
+              const axialColourMm = comparedOpdGridsMm[0]?.[colourIndex]?.[yIndex]?.[xIndex];
+              const axialPrimaryMm = comparedOpdGridsMm[0]?.[resolvedPrimaryIndex]?.[yIndex]?.[xIndex];
+              if (![sampleMm, fieldPrimaryMm, axialColourMm, axialPrimaryMm].every((value) => value != null && Number.isFinite(value))) return undefined;
+              const direction = Math.sign(primaryWavelength - wavelengths[colourIndex].wavelengthUm);
+              const predictedMm = direction * (Number(sampleMm) - Number(fieldPrimaryMm) - Number(axialColourMm) + Number(axialPrimaryMm));
+              const deltaMm = predictedMm - optalixOpdMm[fieldIndex][colourIndex];
+              sumAbs += Math.abs(deltaMm);
+              sumSquares += deltaMm * deltaMm;
+              count += 1;
+            }
+          }
+          return count > 0 ? {
+            x: -1 + 2 * xIndex / (gridSize - 1),
+            y: -1 + 2 * yIndex / (gridSize - 1),
+            maeMm: sumAbs / count,
+            rmseMm: Math.sqrt(sumSquares / count),
+          } : undefined;
+        };
+        for (let yIndex = 0; yIndex < gridSize; yIndex += 1) {
+          for (let xIndex = 0; xIndex < gridSize; xIndex += 1) {
+            const pupilX = -1 + 2 * xIndex / (gridSize - 1);
+            const pupilY = -1 + 2 * yIndex / (gridSize - 1);
+            if (pupilX * pupilX + pupilY * pupilY > 1 + 1e-9) continue;
+            for (const [label, colourIndexes] of [['combined', [0, 2]], ['colour-1', [0]], ['colour-3', [2]]] as const) {
+              const candidate = evaluateCandidate(xIndex, yIndex, colourIndexes);
+              if (candidate && (!bestCandidates[label] || candidate.maeMm < bestCandidates[label]!.maeMm)) bestCandidates[label] = candidate;
+            }
+          }
+        }
+        appendSystemTextLine(`OPTALIX FIXED-PUPIL 2D FIT (Fields 2-11; ${requestedOpdBasis === 'chief' ? 'chief-relative OPD' : 'referenceRayDoubleDifference'})`);
+        for (const label of ['combined', 'colour-1', 'colour-3']) {
+          const candidate = bestCandidates[label];
+          if (candidate) appendSystemTextLine(` ${label.padEnd(10)} ray=(${candidate.x.toFixed(6)}, ${candidate.y.toFixed(6)}) MAE=${(candidate.maeMm * 1e6).toFixed(6)} um RMSE=${(candidate.rmseMm * 1e6).toFixed(6)} um`);
+        }
+        const pupilMeanMm = comparedOpdGridsMm.map((field) => field.map((grid) => {
+          let sum = 0;
+          let count = 0;
+          for (const row of grid || []) {
+            for (const value of row || []) {
+              if (value != null && Number.isFinite(value)) {
+                sum += value;
+                count += 1;
+              }
+            }
+          }
+          return count > 0 ? sum / count : Number.NaN;
+        }));
+        const pupilMeanDoubleDifferenceMm = pupilMeanMm.map((field, fieldIndex) => field.map((value, colourIndex) => {
+          const direction = Math.sign(primaryWavelength - wavelengths[colourIndex].wavelengthUm);
+          return direction * (value - pupilMeanMm[fieldIndex][resolvedPrimaryIndex] - pupilMeanMm[0][colourIndex] + pupilMeanMm[0][resolvedPrimaryIndex]);
+        }));
+        const pupilMeanMetrics = calculateMetrics(pupilMeanDoubleDifferenceMm, [0, 2]);
+        if (pupilMeanMetrics) appendSystemTextLine(` pupil-mean  ray=(pupil average) MAE=${(pupilMeanMetrics.maeMm * 1e6).toFixed(6)} um RMSE=${(pupilMeanMetrics.rmseMm * 1e6).toFixed(6)} um`);
+        if (requestedOpdBasis === 'chief') {
+          type FieldPrimaryCandidate = FitCandidate & { sign: number };
+          let bestFieldPrimary: FieldPrimaryCandidate | undefined;
+          for (let yIndex = 0; yIndex < gridSize; yIndex += 1) {
+            for (let xIndex = 0; xIndex < gridSize; xIndex += 1) {
+              const pupilX = -1 + 2 * xIndex / (gridSize - 1);
+              const pupilY = -1 + 2 * yIndex / (gridSize - 1);
+              if (pupilX * pupilX + pupilY * pupilY > 1 + 1e-9) continue;
+              for (const sign of [1, -1]) {
+                let sumAbs = 0;
+                let sumSquares = 0;
+                let count = 0;
+                let valid = true;
+                for (let fieldIndex = 0; fieldIndex < objectRows.length && valid; fieldIndex += 1) {
+                  for (const colourIndex of [0, 2]) {
+                    const sampleMm = chiefRelativeOpdGridsMm[fieldIndex]?.[colourIndex]?.[yIndex]?.[xIndex];
+                    const primaryMm = chiefRelativeOpdGridsMm[fieldIndex]?.[resolvedPrimaryIndex]?.[yIndex]?.[xIndex];
+                    if (![sampleMm, primaryMm].every((value) => value != null && Number.isFinite(value))) {
+                      valid = false;
+                      break;
+                    }
+                    const predictedMm = sign * (Number(sampleMm) - Number(primaryMm));
+                    const deltaMm = predictedMm - optalixOpdMm[fieldIndex][colourIndex];
+                    sumAbs += Math.abs(deltaMm);
+                    sumSquares += deltaMm * deltaMm;
+                    count += 1;
+                  }
+                }
+                const candidate = valid && count > 0 ? {
+                  x: pupilX,
+                  y: pupilY,
+                  sign,
+                  maeMm: sumAbs / count,
+                  rmseMm: Math.sqrt(sumSquares / count),
+                } : undefined;
+                if (candidate && (!bestFieldPrimary || candidate.maeMm < bestFieldPrimary.maeMm)) bestFieldPrimary = candidate;
+              }
+            }
+          }
+          if (bestFieldPrimary) {
+            appendSystemTextLine(` chief-primary ray=(${bestFieldPrimary.x.toFixed(6)}, ${bestFieldPrimary.y.toFixed(6)}) sign=${bestFieldPrimary.sign > 0 ? '+' : '-'} MAE=${(bestFieldPrimary.maeMm * 1e6).toFixed(6)} um RMSE=${(bestFieldPrimary.rmseMm * 1e6).toFixed(6)} um`);
+          }
+          let bestChiefAbsolute: FieldPrimaryCandidate | undefined;
+          for (let yIndex = 0; yIndex < gridSize; yIndex += 1) {
+            for (let xIndex = 0; xIndex < gridSize; xIndex += 1) {
+              const pupilX = -1 + 2 * xIndex / (gridSize - 1);
+              const pupilY = -1 + 2 * yIndex / (gridSize - 1);
+              if (pupilX * pupilX + pupilY * pupilY > 1 + 1e-9) continue;
+              for (const sign of [1, -1]) {
+                let sumAbs = 0;
+                let sumSquares = 0;
+                let count = 0;
+                let valid = true;
+                for (let fieldIndex = 0; fieldIndex < objectRows.length && valid; fieldIndex += 1) {
+                  for (const colourIndex of wavelengths.map(({ index }) => index)) {
+                    const sampleMm = chiefRelativeOpdGridsMm[fieldIndex]?.[colourIndex]?.[yIndex]?.[xIndex];
+                    if (!(sampleMm != null && Number.isFinite(sampleMm))) {
+                      valid = false;
+                      break;
+                    }
+                    const deltaMm = sign * Number(sampleMm) - optalixOpdMm[fieldIndex][colourIndex];
+                    sumAbs += Math.abs(deltaMm);
+                    sumSquares += deltaMm * deltaMm;
+                    count += 1;
+                  }
+                }
+                const candidate = valid && count > 0 ? {
+                  x: pupilX,
+                  y: pupilY,
+                  sign,
+                  maeMm: sumAbs / count,
+                  rmseMm: Math.sqrt(sumSquares / count),
+                } : undefined;
+                if (candidate && (!bestChiefAbsolute || candidate.maeMm < bestChiefAbsolute.maeMm)) bestChiefAbsolute = candidate;
+              }
+            }
+          }
+          if (bestChiefAbsolute) {
+            appendSystemTextLine(` chief-absolute ray=(${bestChiefAbsolute.x.toFixed(6)}, ${bestChiefAbsolute.y.toFixed(6)}) sign=${bestChiefAbsolute.sign > 0 ? '+' : '-'} MAE=${(bestChiefAbsolute.maeMm * 1e6).toFixed(6)} um RMSE=${(bestChiefAbsolute.rmseMm * 1e6).toFixed(6)} um`);
+          }
+          type ChiefOplCandidate = { sign: number; maeMm: number; rmseMm: number };
+          let bestChiefOplPrimary: ChiefOplCandidate | undefined;
+          for (const sign of [1, -1]) {
+            let sumAbs = 0;
+            let sumSquares = 0;
+            let count = 0;
+            let valid = true;
+            for (let fieldIndex = 0; fieldIndex < objectRows.length && valid; fieldIndex += 1) {
+              const primaryOplUm = chiefOplUm[fieldIndex]?.[resolvedPrimaryIndex];
+              if (!Number.isFinite(primaryOplUm)) {
+                valid = false;
+                break;
+              }
+              for (const colourIndex of wavelengths.map(({ index }) => index)) {
+                const sampleOplUm = chiefOplUm[fieldIndex]?.[colourIndex];
+                if (!Number.isFinite(sampleOplUm)) {
+                  valid = false;
+                  break;
+                }
+                const predictedMm = sign * (sampleOplUm - primaryOplUm) / 1000;
+                const deltaMm = predictedMm - optalixOpdMm[fieldIndex][colourIndex];
+                sumAbs += Math.abs(deltaMm);
+                sumSquares += deltaMm * deltaMm;
+                count += 1;
+              }
+            }
+            const candidate = valid && count > 0 ? {
+              sign,
+              maeMm: sumAbs / count,
+              rmseMm: Math.sqrt(sumSquares / count),
+            } : undefined;
+            if (candidate && (!bestChiefOplPrimary || candidate.maeMm < bestChiefOplPrimary.maeMm)) bestChiefOplPrimary = candidate;
+          }
+          if (bestChiefOplPrimary) {
+            appendSystemTextLine(` chief-opl-primary ray=(stop-center) sign=${bestChiefOplPrimary.sign > 0 ? '+' : '-'} MAE=${(bestChiefOplPrimary.maeMm * 1e6).toFixed(6)} um RMSE=${(bestChiefOplPrimary.rmseMm * 1e6).toFixed(6)} um`);
+          }
+        }
+        type ChiefOplCrossTermCandidate = { mode: 'raw' | 'spectral'; sign: number; maeMm: number; rmseMm: number };
+        let bestChiefOplCrossTerm: ChiefOplCrossTermCandidate | undefined;
+        for (const mode of ['raw', 'spectral'] as const) {
+          for (const sign of [1, -1]) {
+            let sumAbs = 0;
+            let sumSquares = 0;
+            let count = 0;
+            let valid = true;
+            for (let fieldIndex = 0; fieldIndex < objectRows.length && valid; fieldIndex += 1) {
+              const fieldPrimaryOplUm = chiefOplUm[fieldIndex]?.[resolvedPrimaryIndex];
+              const axialPrimaryOplUm = chiefOplUm[0]?.[resolvedPrimaryIndex];
+              if (!(Number.isFinite(fieldPrimaryOplUm) && Number.isFinite(axialPrimaryOplUm))) {
+                valid = false;
+                break;
+              }
+              for (const wavelength of wavelengths) {
+                const sampleOplUm = chiefOplUm[fieldIndex]?.[wavelength.index];
+                const axialOplUm = chiefOplUm[0]?.[wavelength.index];
+                if (!(Number.isFinite(sampleOplUm) && Number.isFinite(axialOplUm))) {
+                  valid = false;
+                  break;
+                }
+                const spectralDirection = mode === 'spectral'
+                  ? Math.sign(primaryWavelength - wavelength.wavelengthUm)
+                  : 1;
+                const predictedMm = sign * spectralDirection * (
+                  sampleOplUm - fieldPrimaryOplUm - axialOplUm + axialPrimaryOplUm
+                ) / 1000;
+                const deltaMm = predictedMm - optalixOpdMm[fieldIndex][wavelength.index];
+                sumAbs += Math.abs(deltaMm);
+                sumSquares += deltaMm * deltaMm;
+                count += 1;
+              }
+            }
+            const candidate = valid && count > 0 ? {
+              mode,
+              sign,
+              maeMm: sumAbs / count,
+              rmseMm: Math.sqrt(sumSquares / count),
+            } : undefined;
+            if (candidate && (!bestChiefOplCrossTerm || candidate.maeMm < bestChiefOplCrossTerm.maeMm)) bestChiefOplCrossTerm = candidate;
+          }
+        }
+        if (bestChiefOplCrossTerm) {
+          appendSystemTextLine(` chief-opl-cross-term ray=(stop-center) mode=${bestChiefOplCrossTerm.mode} sign=${bestChiefOplCrossTerm.sign > 0 ? '+' : '-'} MAE=${(bestChiefOplCrossTerm.maeMm * 1e6).toFixed(6)} um RMSE=${(bestChiefOplCrossTerm.rmseMm * 1e6).toFixed(6)} um`);
+        }
+      }
+      appendSystemTextLine(`Backend: ${String(chiefOplUm.length > 0 ? 'web-rust-wasm-native-api:map' : 'unknown')}`);
+    } catch (error) {
+      appendSystemTextLine(`opd: failed: ${String((error as any)?.message || error)}`);
+    }
+  };
+
+  const runSystemTextCommand = (rawCommand: string) => {
+    const command = String(rawCommand ?? '').trim();
+    if (!command) return;
+    setSystemTextHistory((prev) => {
+      const next = [command, ...prev.filter((entry) => entry !== command)];
+      return next.slice(0, 30);
+    });
+    const lower = command.toLowerCase();
+    if (lower === 'wav') {
+      setSystemTextLines([]);
+    }
+    if (lower === 'cls') {
+      setSystemTextLines([]);
+      return;
+    }
+    appendSystemTextLine(`> ${command}`);
+    if (lower === 'help') {
+      appendSystemTextLine('Commands: cls, help, wasm reload, opd [chief=stop|entrance|transmitted] [point=chief|paraxial|target] [exit=chief|center] [ray=x,y] [sampling=entrance|stop] [pupil=effective|nominal|per-wavelength-nominal] [sphere=field|global] [basis=sphere|chief] [direct=1] [rsi=0..1] [imgchief=1|runtime] [fit=1] [detail=1], wav [grid] [pupil=radius] [sphere=primary|per-wavelength] [point=chief|paraxial|target|per-wavelength-best-focus|paraxial-fixed-sphere|per-wavelength-best-focus-fixed-sphere] [exit=chief|center] [mode=raw|piston|piston-tilt|reference-sphere-tilt|piston-defocus|piston-tilt-defocus] [defocus=0..1] [norm=fixed|effective] [detail=1] [wl=w1,w2,...] [wt=w1,w2,...]');
+      return;
+    }
+    if (lower === 'wasm reload') {
+      void (async () => {
+        try {
+          const { reloadRustRayTracingWasm, getRustRayTracingWasmInitError } = await import('../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts');
+          const api = await reloadRustRayTracingWasm();
+          appendSystemTextLine(api
+            ? 'wasm: reloaded current artifact.'
+            : `wasm: reload failed: ${String(getRustRayTracingWasmInitError?.() || 'unknown initialization error')}`);
+        } catch (error) {
+          appendSystemTextLine(`wasm: reload failed: ${String((error as any)?.message || error)}`);
+        }
+      })();
+      return;
+    }
+    if (lower === 'opd' || lower.startsWith('opd ')) {
+      const detailArgument = command.slice(3).trim().split(/\s+/).find((argument) => /^detail=/i.test(argument));
+      const requestedDetailedDiagnostics = detailArgument
+        ? ['1', 'true', 'yes', 'on'].includes(detailArgument.slice(detailArgument.indexOf('=') + 1).toLowerCase())
+        : false;
+      const chiefArgument = command.slice(3).trim().split(/\s+/).find((argument) => /^chief=/i.test(argument));
+      const chiefValue = chiefArgument?.slice(chiefArgument.indexOf('=') + 1).toLowerCase();
+      const requestedChiefRayMode = chiefValue === 'entrance'
+        ? 'entrance-pupil-center'
+        : chiefValue === 'transmitted'
+          ? 'transmitted-pupil-center'
+          : 'stop-center';
+      const pointArgument = command.slice(3).trim().split(/\s+/).find((argument) => /^point=/i.test(argument));
+      const pointValue = pointArgument?.slice(pointArgument.indexOf('=') + 1).toLowerCase();
+      const requestedChiefImagePoint = pointValue === 'paraxial'
+        ? 'paraxial-image-point'
+        : pointValue === 'target'
+          ? 'target-surface-center'
+          : 'chief-ray-image-point';
+      const exitArgument = command.slice(3).trim().split(/\s+/).find((argument) => /^exit=/i.test(argument));
+      const exitValue = exitArgument?.slice(exitArgument.indexOf('=') + 1).toLowerCase();
+      const requestedExitPupilReferencePointMode = exitValue === 'center'
+        ? 'exit-pupil-center'
+        : 'chief-ray-intersection';
+      const rayArgument = command.slice(3).trim().split(/\s+/).find((argument) => /^ray=/i.test(argument));
+      const rayValues = rayArgument?.slice(rayArgument.indexOf('=') + 1).split(',').map(Number);
+      const requestedComparisonRay = rayValues?.length === 2
+        && rayValues.every((value) => Number.isFinite(value) && Math.abs(value) <= 1)
+        ? { x: rayValues[0], y: rayValues[1] }
+        : undefined;
+      const samplingArgument = command.slice(3).trim().split(/\s+/).find((argument) => /^sampling=/i.test(argument));
+      const requestedPupilSamplingMode = samplingArgument?.slice(samplingArgument.indexOf('=') + 1).toLowerCase() === 'stop'
+        ? 'stop'
+        : 'entrance';
+      const fitArgument = command.slice(3).trim().split(/\s+/).find((argument) => /^fit=/i.test(argument));
+      const requestedPupilFit = fitArgument
+        ? ['1', 'true', 'yes', 'on'].includes(fitArgument.slice(fitArgument.indexOf('=') + 1).toLowerCase())
+        : false;
+      const sphereArgument = command.slice(3).trim().split(/\s+/).find((argument) => /^sphere=/i.test(argument));
+      const requestedGlobalReferenceSphere = sphereArgument?.slice(sphereArgument.indexOf('=') + 1).toLowerCase() === 'global';
+      const basisArgument = command.slice(3).trim().split(/\s+/).find((argument) => /^basis=/i.test(argument));
+      const requestedOpdBasis = basisArgument?.slice(basisArgument.indexOf('=') + 1).toLowerCase() === 'chief'
+        ? 'chief'
+        : 'sphere';
+      const pupilArgument = command.slice(3).trim().split(/\s+/).find((argument) => /^pupil=/i.test(argument));
+      const pupilValue = pupilArgument?.slice(pupilArgument.indexOf('=') + 1).toLowerCase();
+      const requestedPupilRadiusMode = pupilValue === 'per-wavelength-nominal'
+        ? 'per-wavelength-nominal'
+        : pupilValue === 'nominal'
+          ? 'nominal'
+          : 'effective';
+      const directArgument = command.slice(3).trim().split(/\s+/).find((argument) => /^direct=/i.test(argument));
+      const requestedDirectOpd = directArgument
+        ? ['1', 'true', 'yes', 'on'].includes(directArgument.slice(directArgument.indexOf('=') + 1).toLowerCase())
+        : false;
+      const rsiArgument = command.slice(3).trim().split(/\s+/).find((argument) => /^rsi=/i.test(argument));
+      const rsiValue = rsiArgument?.slice(rsiArgument.indexOf('=') + 1).toLowerCase();
+      const requestedRsiPrimaryLaunchBlend = ['true', 'yes', 'on'].includes(String(rsiValue))
+        ? 1
+        : Math.min(1, Math.max(0, Number(rsiValue)));
+      const imageHeightChiefArgument = command.slice(3).trim().split(/\s+/).find((argument) => /^imgchief=/i.test(argument));
+      const imageHeightChiefValue = imageHeightChiefArgument?.slice(imageHeightChiefArgument.indexOf('=') + 1).toLowerCase();
+      const requestedResolveImageHeightChiefRayInRuntime = imageHeightChiefValue === 'runtime';
+      const requestedPreserveImageHeightChiefRay = imageHeightChiefArgument
+        ? requestedResolveImageHeightChiefRayInRuntime || ['1', 'true', 'yes', 'on'].includes(String(imageHeightChiefValue))
+        : false;
+      void runChiefRayOpdConsoleCommand(requestedDetailedDiagnostics, requestedChiefRayMode, requestedChiefImagePoint, requestedExitPupilReferencePointMode, requestedComparisonRay, requestedPupilSamplingMode, requestedPupilFit, requestedGlobalReferenceSphere, requestedOpdBasis, requestedPupilRadiusMode, requestedDirectOpd, Number.isFinite(requestedRsiPrimaryLaunchBlend) ? requestedRsiPrimaryLaunchBlend : 0, requestedPreserveImageHeightChiefRay, requestedResolveImageHeightChiefRayInRuntime);
+      return;
+    }
+    if (lower === 'wav' || lower.startsWith('wav ')) {
+      const commandArguments = command.slice(3).trim().split(/\s+/).filter(Boolean);
+      const gridArgument = Number(commandArguments[0]);
+      const pupilArgument = commandArguments.find((argument) => /^pupil=/i.test(argument));
+      const requestedPupilRadiusMm = pupilArgument ? Number(pupilArgument.slice(pupilArgument.indexOf('=') + 1)) : undefined;
+      const wavelengthArgument = commandArguments.find((argument) => /^wl=/i.test(argument));
+      const requestedWavelengthsUm = wavelengthArgument
+        ? wavelengthArgument.slice(wavelengthArgument.indexOf('=') + 1).split(',').map(Number).filter((value) => Number.isFinite(value) && value > 0)
+        : undefined;
+      const weightArgument = commandArguments.find((argument) => /^wt=/i.test(argument));
+      const requestedRelativeWeights = weightArgument
+        ? weightArgument.slice(weightArgument.indexOf('=') + 1).split(',').map(Number).filter((value) => Number.isFinite(value) && value >= 0)
+        : undefined;
+      const sphereArgument = commandArguments.find((argument) => /^sphere=/i.test(argument));
+      const sphereValue = sphereArgument?.slice(sphereArgument.indexOf('=') + 1).toLowerCase();
+      const requestedSphereWavelengthMode = sphereValue === 'per-wavelength'
+        ? 'per-wavelength'
+        : sphereValue === 'primary'
+          ? 'primary-wavelength'
+          : undefined;
+      const pointArgument = commandArguments.find((argument) => /^point=/i.test(argument));
+      const pointValue = pointArgument?.slice(pointArgument.indexOf('=') + 1).toLowerCase();
+      const fixedReferenceSphereGeometry = pointValue?.endsWith('-fixed-sphere') === true;
+      const imagePointValue = fixedReferenceSphereGeometry
+        ? pointValue?.slice(0, -'-fixed-sphere'.length)
+        : pointValue;
+      const requestedChiefImagePoint = imagePointValue === 'paraxial'
+        ? 'paraxial-image-point'
+        : imagePointValue === 'target'
+          ? 'target-surface-center'
+          : imagePointValue === 'per-wavelength-best-focus'
+            ? 'per-wavelength-best-focus-point'
+          : imagePointValue === 'chief'
+            ? 'chief-ray-image-point'
+            : undefined;
+      const modeArgument = commandArguments.find((argument) => /^mode=/i.test(argument));
+      const modeValue = modeArgument?.slice(modeArgument.indexOf('=') + 1).toLowerCase();
+      const requestedDisplayMode = modeValue === 'piston-tilt-defocus'
+        ? 'pistonTiltDefocusRemoved'
+        : modeValue === 'piston-tilt'
+        ? 'pistonTiltRemoved'
+        : modeValue === 'reference-sphere-tilt'
+        ? 'referenceSphereTiltRemoved'
+        : modeValue === 'piston-defocus'
+        ? 'pistonDefocusRemoved'
+        : modeValue === 'piston'
+          ? 'pistonRemoved'
+          : modeValue === 'raw'
+            ? 'raw'
+            : undefined;
+      const normArgument = commandArguments.find((argument) => /^norm=/i.test(argument));
+      const normValue = normArgument?.slice(normArgument.indexOf('=') + 1).toLowerCase();
+      const requestedPupilNormalizationMode = normValue === 'effective'
+        ? 'effective-transmitted-pupil'
+        : normValue === 'fixed'
+          ? 'fixed-entrance-pupil'
+          : undefined;
+      const exitArgument = commandArguments.find((argument) => /^exit=/i.test(argument));
+      const exitValue = exitArgument?.slice(exitArgument.indexOf('=') + 1).toLowerCase();
+      const requestedExitPupilReferencePointMode = exitValue === 'center'
+        ? 'exit-pupil-center'
+        : exitValue === 'chief'
+          ? 'chief-ray-intersection'
+          : undefined;
+      const fieldArgument = commandArguments.find((argument) => /^field=/i.test(argument));
+      const fieldValue = fieldArgument?.slice(fieldArgument.indexOf('=') + 1).toLowerCase();
+      const requestedFieldMode = fieldValue === 'per-wavelength'
+        ? 'per-wavelength'
+        : 'primary-fixed';
+      const chiefArgument = commandArguments.find((argument) => /^chief=/i.test(argument));
+      const chiefValue = chiefArgument?.slice(chiefArgument.indexOf('=') + 1).toLowerCase();
+      const requestedChiefRayMode = chiefValue === 'entrance'
+        ? 'entrance-pupil-center'
+        : chiefValue === 'transmitted'
+          ? 'transmitted-pupil-center'
+          : chiefValue === 'stop'
+            ? 'stop-center'
+            : undefined;
+      const referenceRayArgument = commandArguments.find((argument) => /^ref-ray=/i.test(argument));
+      const referenceRayValue = referenceRayArgument?.slice(referenceRayArgument.indexOf('=') + 1).toLowerCase();
+      const requestedReferenceRayPupilCoordinate = referenceRayValue === 'near-chief'
+        ? { x: -1 / 32, y: 0 }
+        : undefined;
+      const termsArgument = commandArguments.find((argument) => /^terms=/i.test(argument));
+      const requestedOpdTermDiagnostics = termsArgument?.slice(termsArgument.indexOf('=') + 1) === '1';
+      const defocusArgument = commandArguments.find((argument) => /^defocus=/i.test(argument));
+      const requestedDefocusScale = defocusArgument
+        ? Number(defocusArgument.slice(defocusArgument.indexOf('=') + 1))
+        : undefined;
+      const detailArgument = commandArguments.find((argument) => /^detail=/i.test(argument));
+      const requestedDetailedDiagnostics = detailArgument
+        ? ['1', 'true', 'yes', 'on'].includes(detailArgument.slice(detailArgument.indexOf('=') + 1).toLowerCase())
+        : false;
+      const gridSize = Number.isFinite(gridArgument)
+        ? Math.max(17, Math.min(257, Math.floor(gridArgument)))
+        : 129;
+      void runWavefrontRmsConsoleCommand(gridSize, requestedPupilRadiusMm, requestedWavelengthsUm, requestedRelativeWeights, requestedSphereWavelengthMode, requestedChiefImagePoint, requestedDisplayMode, requestedPupilNormalizationMode, requestedDefocusScale, fixedReferenceSphereGeometry, requestedExitPupilReferencePointMode, requestedFieldMode, requestedChiefRayMode, requestedReferenceRayPupilCoordinate, requestedDetailedDiagnostics, requestedOpdTermDiagnostics);
+      return;
+    }
+    appendSystemTextLine(`Command not identified : ${command}`);
+  };
+
+  useEffect(() => {
+    setSystemTextLines((prev) => {
+      if (prev.length > 0) return prev;
+      return [
+        'co-opt System Console',
+        'Type "help" for commands. Type "cls" to clear window.',
+      ];
+    });
+  }, []);
+
+  useEffect(() => {
+    const el = systemTextLogRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+  }, [systemTextLines]);
+
+  useEffect(() => {
+    const wAny = window as any;
+    const previousWriter = wAny.__cooptTextWindowWrite;
+    const nextWriter = (message: any) => {
+      appendSystemTextLine(message);
+    };
+    wAny.__cooptTextWindowWrite = nextWriter;
+    return () => {
+      try {
+        if (wAny.__cooptTextWindowWrite === nextWriter) {
+          if (typeof previousWriter === 'function') {
+            wAny.__cooptTextWindowWrite = previousWriter;
+          } else {
+            delete wAny.__cooptTextWindowWrite;
+          }
+        }
+      } catch (_) {}
+    };
+  }, []);
+
+  useEffect(() => {
+    const phase = String(optimizeState?.phase ?? '').trim().toLowerCase();
+    const iterations = Number(optimizeState?.iterations ?? 0);
+    const score = Number(optimizeState?.requirementScoreAfter ?? optimizeState?.meritAfter);
+    const best = Number(optimizeState?.bestRequirementScore ?? optimizeState?.best);
+    const signature = [
+      optRunning ? '1' : '0',
+      phase,
+      String(iterations),
+      Number.isFinite(score) ? score.toFixed(6) : '-',
+      Number.isFinite(best) ? best.toFixed(6) : '-',
+      String(optEscapeFunctionHeight),
+      String(optEscapeFunctionWidth),
+    ].join('|');
+    if (signature === lastOptimizeLogSignatureRef.current) return;
+    lastOptimizeLogSignatureRef.current = signature;
+
+    if (optRunning) return;
+
+    if (phase === 'done' || phase === 'stopped' || phase === 'error') {
+      appendSystemTextLine(
+        `[Optimize] ${phase} score=${Number.isFinite(score) ? score.toFixed(6) : '-'} best=${Number.isFinite(best) ? best.toFixed(6) : '-'} H=${optEscapeFunctionHeight} W=${optEscapeFunctionWidth}`
+      );
+    }
+  }, [optRunning, optimizeState, optEscapeFunctionHeight, optEscapeFunctionWidth]);
+
+  const syncWorkspaceUiAfterOpen = () => {
+    const run = async () => {
+      try {
+        const w = window as any;
+        if (typeof w.initializeAllTables === 'function') {
+          w.initializeAllTables();
+        }
+      } catch (_) {}
+      try {
+        const mgr = (window as any).ConfigurationManager;
+        if (mgr && typeof mgr.loadActiveConfigurationToTables === 'function') {
+          await Promise.resolve(mgr.loadActiveConfigurationToTables({ applyToUI: true }));
+        } else if (typeof (window as any).loadActiveConfigurationToTables === 'function') {
+          await Promise.resolve((window as any).loadActiveConfigurationToTables({ applyToUI: true }));
+        }
+      } catch (_) {}
+      try { requestRefreshBlockInspector(window); } catch (_) {}
+      try { if (typeof (window as any).refreshBlockInspector === 'function') (window as any).refreshBlockInspector(); } catch (_) {}
+      try { if (typeof (window as any).refreshAllUI === 'function') (window as any).refreshAllUI(); } catch (_) {}
+    };
+
+    void run();
+    setTimeout(() => { void run(); }, 120);
+    setTimeout(() => { void run(); }, 420);
+  };
+
+  const openMdiWindow = (key: WorkspaceFocus) => {
+    setMdiWindowStates(prev => {
+      const max = getNextMdiZIndex();
+      const current = prev[key];
+      const normalized = normalizeMdiBoundsForOpen(
+        {
+          x: current?.x,
+          y: current?.y,
+          width: current?.width,
+          height: current?.height,
+        },
+        {
+          x: 32,
+          y: 32,
+          width: 900,
+          height: 620,
+        }
+      );
+      return {
+        ...prev,
+        [key]: {
+          ...current,
+          open: true,
+          minimized: false,
+          maximized: false,
+          restoreBounds: null,
+          x: normalized.x,
+          y: normalized.y,
+          width: normalized.width,
+          height: normalized.height,
+          zIndex: max,
+        }
+      };
+    });
+    selectWorkspaceTab(key);
+    syncWorkspaceUiAfterOpen();
+  };
+
+  (window as any).__cooptOpenDesignConnection = (detail: {
+    connectionId?: string;
+    fromComponentId?: string;
+    toComponentId?: string;
+  }) => {
+    openMdiWindow('intent');
+    window.setTimeout(() => {
+      window.dispatchEvent(new CustomEvent(DESIGN_CONNECTION_SELECTED_EVENT, { detail }));
+    }, 120);
+  };
+
+  const closeMdiWindow = (key: WorkspaceFocus) => {
+    setMdiWindowStates(prev => ({ ...prev, [key]: { ...prev[key], open: false } }));
+  };
+
+  const minimizeMdiWindow = (key: WorkspaceFocus) => {
+    setMdiWindowStates(prev => ({ ...prev, [key]: { ...prev[key], minimized: !prev[key].minimized } }));
+  };
+
+  const bringMdiToFront = (key: WorkspaceFocus) => {
+    setMdiWindowStates(prev => {
+      const max = getNextMdiZIndex();
+      return { ...prev, [key]: { ...prev[key], zIndex: max } };
+    });
+    selectWorkspaceTab(key);
+  };
+
+  const toggleMdiWindowMaximize = (key: WorkspaceFocus) => {
+    const nextZ = getNextMdiZIndex();
+    const desktop = getMdiDesktopBounds();
+    setMdiWindowStates((prev) => {
+      const w = prev[key];
+      if (!w) return prev;
+      if (w.maximized) {
+        const restore = w.restoreBounds;
+        if (restore) {
+          return {
+            ...prev,
+            [key]: {
+              ...w,
+              maximized: false,
+              x: restore.x,
+              y: restore.y,
+              width: restore.width,
+              height: restore.height,
+              zIndex: nextZ,
+            }
+          };
+        }
+        return {
+          ...prev,
+          [key]: {
+            ...w,
+            maximized: false,
+            zIndex: nextZ,
+          }
+        };
+      }
+      return {
+        ...prev,
+        [key]: {
+          ...w,
+          maximized: true,
+          minimized: false,
+          restoreBounds: { x: w.x, y: w.y, width: w.width, height: w.height },
+          x: desktop.x,
+          y: desktop.y,
+          width: desktop.width,
+          height: desktop.height,
+          zIndex: nextZ,
+        }
+      };
+    });
+    selectWorkspaceTab(key);
+  };
+
+  const toggleMdiAuxWindowMaximize = (id: string) => {
+    const nextZ = getNextMdiZIndex();
+    const desktop = getMdiDesktopBounds();
+    setMdiAuxWindows((prev) => {
+      const w = prev[id];
+      if (!w) return prev;
+      if (w.maximized) {
+        const restore = w.restoreBounds;
+        if (restore) {
+          return {
+            ...prev,
+            [id]: {
+              ...w,
+              maximized: false,
+              x: restore.x,
+              y: restore.y,
+              width: restore.width,
+              height: restore.height,
+              zIndex: nextZ,
+            }
+          };
+        }
+        return {
+          ...prev,
+          [id]: {
+            ...w,
+            maximized: false,
+            zIndex: nextZ,
+          }
+        };
+      }
+      return {
+        ...prev,
+        [id]: {
+          ...w,
+          maximized: true,
+          minimized: false,
+          restoreBounds: { x: w.x, y: w.y, width: w.width, height: w.height },
+          x: desktop.x,
+          y: desktop.y,
+          width: desktop.width,
+          height: desktop.height,
+          zIndex: nextZ,
+        }
+      };
+    });
+  };
+
+  const handleWinTitlePointerDown = (e: React.PointerEvent, key: string, wsState: { x: number; y: number }) => {
+    if (e.button !== 0) return;
+    const isMaximized = (WORKSPACE_KEYS as readonly string[]).includes(key)
+      ? !!mdiWindowStates[key as WorkspaceFocus]?.maximized
+      : !!mdiAuxWindows[key]?.maximized;
+    if (isMaximized) return;
+    e.preventDefault();
+    const el = (e.currentTarget as HTMLElement).closest('.win-mdi-window') as HTMLElement | null;
+    if (!el) return;
+    if ((WORKSPACE_KEYS as readonly string[]).includes(key)) {
+      bringMdiToFront(key as WorkspaceFocus);
+    } else {
+      bringMdiAuxToFront(key);
+    }
+    try {
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    } catch (_) {}
+    mdiDragRef.current = {
+      key,
+      pointerId: e.pointerId,
+      startMouseX: e.clientX,
+      startMouseY: e.clientY,
+      startWinX: wsState.x,
+      startWinY: wsState.y,
+      lastX: wsState.x,
+      lastY: wsState.y,
+      el,
+    };
+    el.style.willChange = 'transform';
+  };
+
+  const handleWinResizePointerDown = (e: React.PointerEvent, key: string, wsState: { x: number; y: number; width: number; height: number }) => {
+    if (e.button !== 0) return;
+    const isMaximized = (WORKSPACE_KEYS as readonly string[]).includes(key)
+      ? !!mdiWindowStates[key as WorkspaceFocus]?.maximized
+      : !!mdiAuxWindows[key]?.maximized;
+    if (isMaximized) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    const el = (e.currentTarget as HTMLElement).closest('.win-mdi-window') as HTMLElement | null;
+    if (!el) return;
+    if ((WORKSPACE_KEYS as readonly string[]).includes(key)) {
+      bringMdiToFront(key as WorkspaceFocus);
+    } else {
+      bringMdiAuxToFront(key);
+    }
+    try {
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    } catch (_) {}
+    mdiResizeRef.current = {
+      key,
+      pointerId: e.pointerId,
+      startMouseX: e.clientX,
+      startMouseY: e.clientY,
+      startWidth: wsState.width,
+      startHeight: wsState.height,
+      el,
+    };
+  };
+
+  useEffect(() => {
+    const onPointerMove = (e: PointerEvent) => {
+      if (mdiDragRef.current && e.pointerId === mdiDragRef.current.pointerId) {
+        const { startMouseX, startMouseY, startWinX, startWinY, el } = mdiDragRef.current;
+        const x = Math.max(0, startWinX + e.clientX - startMouseX);
+        const y = Math.max(0, startWinY + e.clientY - startMouseY);
+        mdiDragRef.current.lastX = x;
+        mdiDragRef.current.lastY = y;
+        el.style.transform = `translate3d(${x - startWinX}px, ${y - startWinY}px, 0)`;
+        return;
+      }
+
+      if (!mdiResizeRef.current || e.pointerId !== mdiResizeRef.current.pointerId) return;
+      const { key, startMouseX, startMouseY, startWidth, startHeight } = mdiResizeRef.current;
+      const width = Math.max(420, Math.round(startWidth + e.clientX - startMouseX));
+      const height = Math.max(280, Math.round(startHeight + e.clientY - startMouseY));
+      if ((WORKSPACE_KEYS as readonly string[]).includes(key)) {
+        setMdiWindowStates(prev => {
+          const w = prev[key as WorkspaceFocus];
+          if (!w || w.maximized || w.minimized) return prev;
+          return {
+            ...prev,
+            [key as WorkspaceFocus]: {
+              ...w,
+              width,
+              height,
+            }
+          };
+        });
+      } else {
+        setMdiAuxWindows(prev => {
+          const w = prev[key];
+          if (!w || w.maximized || w.minimized) return prev;
+          return {
+            ...prev,
+            [key]: {
+              ...w,
+              width,
+              height,
+            }
+          };
+        });
+      }
+    };
+    const onPointerUp = (e: PointerEvent) => {
+      if (mdiDragRef.current && e.pointerId === mdiDragRef.current.pointerId) {
+        const { key, lastX, lastY, el } = mdiDragRef.current;
+        el.style.transform = '';
+        el.style.willChange = '';
+        if ((WORKSPACE_KEYS as readonly string[]).includes(key)) {
+          setMdiWindowStates(prev => ({ ...prev, [key as WorkspaceFocus]: { ...prev[key as WorkspaceFocus], x: lastX, y: lastY } }));
+        } else {
+          setMdiAuxWindows(prev => prev[key] ? ({ ...prev, [key]: { ...prev[key], x: lastX, y: lastY } }) : prev);
+        }
+        mdiDragRef.current = null;
+        return;
+      }
+
+      if (mdiResizeRef.current && e.pointerId === mdiResizeRef.current.pointerId) {
+        const { key, el } = mdiResizeRef.current;
+        if ((WORKSPACE_KEYS as readonly string[]).includes(key)) {
+          setMdiWindowStates(prev => {
+            const w = prev[key as WorkspaceFocus];
+            if (!w || w.maximized || w.minimized) return prev;
+            return { ...prev, [key as WorkspaceFocus]: { ...w, width: Math.max(420, Math.round(el.offsetWidth)), height: Math.max(280, Math.round(el.offsetHeight)) } };
+          });
+        } else {
+          setMdiAuxWindows(prev => {
+            const w = prev[key];
+            if (!w || w.maximized || w.minimized) return prev;
+            return { ...prev, [key]: { ...w, width: Math.max(420, Math.round(el.offsetWidth)), height: Math.max(280, Math.round(el.offsetHeight)) } };
+          });
+        }
+        mdiResizeRef.current = null;
+      }
+    };
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+    };
+  }, []);
+
+  const toggleTreeGroup = (group: string) => {
+    setTreeOpenGroups(prev => {
+      const next = new Set(prev);
+      if (next.has(group)) next.delete(group);
+      else next.add(group);
+      try { localStorage.setItem(NAVIGATOR_TREE_GROUPS_KEY, JSON.stringify(Array.from(next))); } catch (_) {}
+      return next;
+    });
+  };
+
+  const autoArrangeMdiWindows = () => {
+    const openWindows = [
+      ...WORKSPACE_KEYS
+        .filter((key) => mdiWindowStates[key].open)
+        .map((key) => ({ kind: 'workspace' as const, id: key, zIndex: mdiWindowStates[key].zIndex })),
+      ...Object.values(mdiAuxWindows)
+        .filter((windowState) => windowState.open)
+        .map((windowState) => ({ kind: 'aux' as const, id: windowState.id, zIndex: windowState.zIndex })),
+    ].sort((a, b) => a.zIndex - b.zIndex);
+    if (openWindows.length === 0) return;
+
+    const desktop = getMdiDesktopBounds();
+    const layout = calculateMdiTileLayout(openWindows.length, desktop.width, desktop.height);
+    const nextZ = getNextMdiZIndex();
+    const workspaceRects = new Map<WorkspaceFocus, { rect: MdiTileRect; zIndex: number }>();
+    const auxRects = new Map<string, { rect: MdiTileRect; zIndex: number }>();
+
+    openWindows.forEach((windowEntry, index) => {
+      const placement = { rect: layout[index], zIndex: nextZ + index };
+      if (windowEntry.kind === 'workspace') workspaceRects.set(windowEntry.id, placement);
+      else auxRects.set(windowEntry.id, placement);
+    });
+
+    setMdiWindowStates((prev) => {
+      const next = { ...prev };
+      workspaceRects.forEach(({ rect, zIndex }, key) => {
+        next[key] = {
+          ...next[key],
+          ...rect,
+          minimized: false,
+          maximized: false,
+          restoreBounds: null,
+          zIndex,
+        };
+      });
+      return next;
+    });
+    setMdiAuxWindows((prev) => {
+      const next = { ...prev };
+      auxRects.forEach(({ rect, zIndex }, id) => {
+        if (!next[id]) return;
+        next[id] = {
+          ...next[id],
+          ...rect,
+          minimized: false,
+          maximized: false,
+          restoreBounds: null,
+          zIndex,
+        };
+      });
+      return next;
+    });
+
+    window.requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+  };
+
+  const toggleNavigatorCollapsed = () => {
+    setNavigatorCollapsed((collapsed) => {
+      const next = !collapsed;
+      try {
+        localStorage.setItem(NAVIGATOR_COLLAPSED_KEY, String(next));
+      } catch (_) {}
+      return next;
+    });
+  };
+
+  const syncWindowGeometry = (key: WorkspaceFocus, el: HTMLElement | null) => {
+    if (!el) return;
+    setMdiWindowStates(prev => {
+      const w = prev[key];
+      if (!w || w.maximized || w.minimized) return prev;
+      const x = Math.max(0, Math.round(el.offsetLeft));
+      const y = Math.max(0, Math.round(el.offsetTop));
+      const width = Math.max(420, Math.round(el.offsetWidth));
+      const height = Math.max(280, Math.round(el.offsetHeight));
+      return {
+        ...prev,
+        [key]: {
+          ...w,
+          x,
+          y,
+          width,
+          height,
+        }
+      };
+    });
+  };
+
+  const syncAuxWindowGeometry = (key: string, el: HTMLElement | null) => {
+    if (!el) return;
+    setMdiAuxWindows(prev => {
+      const w = prev[key];
+      if (!w || w.maximized || w.minimized) return prev;
+      const x = Math.max(0, Math.round(el.offsetLeft));
+      const y = Math.max(0, Math.round(el.offsetTop));
+      const width = Math.max(420, Math.round(el.offsetWidth));
+      const height = Math.max(280, Math.round(el.offsetHeight));
+      return {
+        ...prev,
+        [key]: {
+          ...w,
+          x,
+          y,
+          width,
+          height,
+        }
+      };
+    });
+  };
+
   return (
-    <div className="app-shell">
-      <div className="app-shell__header">
+    <div className="app-shell win-mdi-shell">
+
+      {/* ── Windows-style menu bar ── */}
+      <div className="app-shell__menubar win-menubar" role="menubar" aria-label={uiText("Application menu")} onMouseLeave={handleMenuMouseLeave}>
+        <div className={`app-shell__menu${openMenu === 'file' ? ' is-open' : ''}`} onMouseEnter={() => handleMenuMouseEnter('file')}>
+          <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'file'} onClick={toggleWorkspaceMenu('file')}>{uiText("File")}</button>
+          <div className="app-shell__menuPanel" role="menu">
+            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleNewFile)}>{uiText("New")}</button>
+            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleLoad)}>{uiText("Open…")}</button>
+            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleSave)}>{uiText("Save")}</button>
+            <hr role="separator" />
+            <button
+              type="button"
+              className="app-shell__menuAction"
+              aria-expanded={isExamplesMenuExpanded}
+              onClick={() => setIsExamplesMenuExpanded((prev) => !prev)}
+            >
+              {uiText(isExamplesMenuExpanded ? 'Examples ▾' : 'Examples ▸')}
+            </button>
+            {isExamplesMenuExpanded && EXAMPLE_PROJECT_FILES.map((fileName) => (
+              <button
+                key={fileName}
+                type="button"
+                className="app-shell__menuAction"
+                onClick={runMenuAction(() => { void handleLoadExample(fileName); })}
+              >
+                {fileName}
+              </button>
+            ))}
+            <hr role="separator" />
+            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleImportZemax)}>{uiText("Import Zemax")}</button>
+            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleExportZemax)}>{uiText("Export Zemax")}</button>
+            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleShareUrl)}>{uiText("Share URL")}</button>
+            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleClearStorage)}>{uiText("Clear Cache")}</button>
+          </div>
+        </div>
+        <div className={`app-shell__menu${openMenu === 'edit' ? ' is-open' : ''}`} onMouseEnter={() => handleMenuMouseEnter('edit')}>
+          <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'edit'} onClick={toggleWorkspaceMenu('edit')}>{uiText("Edit")}</button>
+          <div className="app-shell__menuPanel" role="menu">
+            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleUndoMenu)}>{uiText("Undo")}</button>
+            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleRedoMenu)}>{uiText("Redo")}</button>
+          </div>
+        </div>
+        <div className={`app-shell__menu${openMenu === 'view' ? ' is-open' : ''}`} onMouseEnter={() => handleMenuMouseEnter('view')}>
+          <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'view'} onClick={toggleWorkspaceMenu('view')}>{uiText("View")}</button>
+          <div className="app-shell__menuPanel" role="menu">
+            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(openRenderMdiWindow)}>{uiText("Render")}</button>
+            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(openSystemDataMdiWindow)}>{uiText("System Data")}</button>
+          </div>
+        </div>
+        <div className={`app-shell__menu${openMenu === 'window' ? ' is-open' : ''}`} onMouseEnter={() => handleMenuMouseEnter('window')}>
+          <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'window'} onClick={toggleWorkspaceMenu('window')}>{uiText("Window")}</button>
+          <div className="app-shell__menuPanel" role="menu">
+            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(autoArrangeMdiWindows)}>{uiText("Auto Arrange")}</button>
+          </div>
+        </div>
+        <div className={`app-shell__menu${openMenu === 'run' ? ' is-open' : ''}`} onMouseEnter={() => handleMenuMouseEnter('run')}>
+          <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'run'} onClick={toggleWorkspaceMenu('run')}>{uiText("Run")}</button>
+          <div className="app-shell__menuPanel" role="menu">
+            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(openOptimizeMdiWindow)}>{uiText("Optimize")}</button>
+          </div>
+        </div>
+        <div className={`app-shell__menu${openMenu === 'analysis' ? ' is-open' : ''}`} onMouseEnter={() => handleMenuMouseEnter('analysis')}>
+          <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'analysis'} onClick={toggleWorkspaceMenu('analysis')}>{uiText("Analysis")}</button>
+          <div className="app-shell__menuPanel" role="menu">
+            {WIN_ANALYSIS_ITEMS.map(a => (
+              <button key={a.value} type="button" className="app-shell__menuAction" onClick={runAnalysisAction(a.value)}>{uiText(a.label)}</button>
+            ))}
+          </div>
+        </div>
+        <div className="app-shell__menu">
+          <button type="button" className="app-shell__menuItem" onClick={runMenuAction(openSettingsMdiWindow)}>{uiText("Settings")}</button>
+        </div>
+        <div className={`app-shell__menu${openMenu === 'help' ? ' is-open' : ''}`} onMouseEnter={() => handleMenuMouseEnter('help')}>
+          <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'help'} onClick={toggleWorkspaceMenu('help')}>{uiText("Help")}</button>
+          <div className="app-shell__menuPanel" role="menu">
+            <a className="app-shell__menuAction" href={`${import.meta.env.BASE_URL}manual/co-opt_Manual_rev05.pdf`} target="_blank" rel="noopener noreferrer" onClick={closeWorkspaceMenus}>{uiText("Manual (PDF)")}</a>
+          </div>
+        </div>
+      </div>
+
+      {/* Keep toolbar DOM hooks for legacy handlers, but do not reserve visible layout space. */}
+      <div style={{ display: 'none' }}>
         <MainToolbar minimal />
       </div>
 
-      <div className="app-shell__menubar" role="menubar" aria-label="Application menu" onMouseLeave={handleMenuMouseLeave}>
-        <div className={`app-shell__menu${openMenu === 'file' ? ' is-open' : ''}`} onMouseEnter={() => handleMenuMouseEnter('file')}>
-          <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'file'} onClick={toggleWorkspaceMenu('file')}>File</button>
-          <div className="app-shell__menuPanel" role="menu">
-            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleNewFile)}>New</button>
-            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleLoad)}>Load…</button>
-            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleLoadDefault)}>Load Default</button>
-            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleSave)}>Save</button>
-            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleShareUrl)}>Share URL</button>
-            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleClearStorage)}>Clear Cache</button>
-          </div>
-        </div>
+      {/* ── Main body: left navigator tree + MDI desktop ── */}
+      <div className={`win-mdi-body${navigatorCollapsed ? ' is-navigator-collapsed' : ''}`}>
 
-        <div className={`app-shell__menu${openMenu === 'data' ? ' is-open' : ''}`} onMouseEnter={() => handleMenuMouseEnter('data')}>
-          <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'data'} onClick={toggleWorkspaceMenu('data')}>Data</button>
-          <div className="app-shell__menuPanel" role="menu">
-            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleImportZemax)}>Import Zemax</button>
-            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleExportZemax)}>Export Zemax</button>
+        {/* Left navigator tree */}
+        <aside className={`win-tree-panel${navigatorCollapsed ? ' is-collapsed' : ''}`} aria-label={uiText("Workspace navigator")}>
+          <div className="win-tree-panel-header">
+            {!navigatorCollapsed && <div className="win-tree-section-header">{uiText("Navigator")}</div>}
+            <button
+              type="button"
+              className="win-tree-collapse-button"
+              onClick={toggleNavigatorCollapsed}
+              aria-expanded={!navigatorCollapsed}
+              aria-label={navigatorCollapsed ? uiText("Open navigator") : uiText("Collapse navigator")}
+              title={navigatorCollapsed ? uiText("Open Navigator") : uiText("Collapse Navigator")}
+            >
+              <span aria-hidden="true">{navigatorCollapsed ? '›' : '‹'}</span>
+            </button>
           </div>
-        </div>
 
-        <div className={`app-shell__menu${openMenu === 'edit' ? ' is-open' : ''}`} onMouseEnter={() => handleMenuMouseEnter('edit')}>
-          <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'edit'} onClick={toggleWorkspaceMenu('edit')}>Edit</button>
-          <div className="app-shell__menuPanel" role="menu">
-            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleUndoMenu)}>Undo</button>
-            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleRedoMenu)}>Redo</button>
-          </div>
-        </div>
+          {navigatorCollapsed && (
+            <button
+              type="button"
+              className="win-tree-rail-label"
+              onClick={toggleNavigatorCollapsed}
+              aria-label={uiText("Open navigator")}
+              title={uiText("Open Navigator")}
+            >
+              {uiText("Navigator")}
+            </button>
+          )}
 
-        <div className={`app-shell__menu${openMenu === 'view' ? ' is-open' : ''}`} onMouseEnter={() => handleMenuMouseEnter('view')}>
-          <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'view'} onClick={toggleWorkspaceMenu('view')}>View</button>
-          <div className="app-shell__menuPanel" role="menu">
-            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleRender3D)}>Open Render</button>
-            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleSystemData)}>Open System Data</button>
-          </div>
-        </div>
+          {!navigatorCollapsed && <div className="win-tree-content">
 
-        <div className={`app-shell__menu${openMenu === 'run' ? ' is-open' : ''}`} onMouseEnter={() => handleMenuMouseEnter('run')}>
-          <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'run'} onClick={toggleWorkspaceMenu('run')}>Run</button>
-          <div className="app-shell__menuPanel" role="menu">
-            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleOptimize)}>Optimize</button>
-          </div>
-        </div>
-
-        <div className={`app-shell__menu${openMenu === 'analysis' ? ' is-open' : ''}`} onMouseEnter={() => handleMenuMouseEnter('analysis')}>
-          <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'analysis'} onClick={toggleWorkspaceMenu('analysis')}>Analysis</button>
-          <div className="app-shell__menuPanel" role="menu">
-            <button type="button" className="app-shell__menuAction" onClick={runAnalysisAction('spot-diagram')}>Spot Diagram</button>
-            <button type="button" className="app-shell__menuAction" onClick={runAnalysisAction('spherical-aberration')}>Spherical Aberration</button>
-            <button type="button" className="app-shell__menuAction" onClick={runAnalysisAction('astigmatism')}>Astigmatism</button>
-            <button type="button" className="app-shell__menuAction" onClick={runAnalysisAction('distortion')}>Distortion</button>
-            <button type="button" className="app-shell__menuAction" onClick={runAnalysisAction('distortion-grid')}>Distortion Grid</button>
-            <button type="button" className="app-shell__menuAction" onClick={runAnalysisAction('magnification-chromatic-aberration')}>Lateral Chromatic Aberration</button>
-            <button type="button" className="app-shell__menuAction" onClick={runAnalysisAction('integrated-aberration')}>Integrated Aberration</button>
-            <button type="button" className="app-shell__menuAction" onClick={runAnalysisAction('transverse-aberration')}>Transverse Aberration</button>
-            <button type="button" className="app-shell__menuAction" onClick={runAnalysisAction('opd')}>Optical Path Difference</button>
-            <button type="button" className="app-shell__menuAction" onClick={runAnalysisAction('psf')}>Point Spread Function</button>
-            <button type="button" className="app-shell__menuAction" onClick={runAnalysisAction('mtf')}>Modulation Transfer Function</button>
-            <button type="button" className="app-shell__menuAction" onClick={runAnalysisAction('through-focus-spot')}>Through-Focus Spot</button>
-            <button type="button" className="app-shell__menuAction" onClick={runAnalysisAction('through-focus-mtf')}>Through-Focus MTF</button>
-            <button type="button" className="app-shell__menuAction" onClick={runAnalysisAction('field-mtf')}>Object MTF</button>
-          </div>
-        </div>
-
-        <div className={`app-shell__menu${openMenu === 'settings' ? ' is-open' : ''}`} onMouseEnter={() => handleMenuMouseEnter('settings')}>
-          <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'settings'} onClick={toggleWorkspaceMenu('settings')}>Settings</button>
-          <div className="app-shell__menuPanel" role="menu">
-            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleOpenSettings)}>Open Settings</button>
-          </div>
-        </div>
-      </div>
-
-      <div className="app-shell__body app-shell__body--tabs">
-        <main className="app-shell__workspace">
-          <section className="app-shell__workspacePane">
-            <div className="app-shell__tabbar" role="tablist" aria-label="Workspace tabs">
-              {workspaceSections.map((section) => (
-                <button
-                  key={section.key}
-                  type="button"
-                  role="tab"
-                  aria-selected={workspaceFocus === section.key}
-                  className={`app-shell__tabButton${workspaceFocus === section.key ? ' is-active' : ''}`}
-                  onClick={() => selectWorkspaceTab(section.key)}
+          <div className="win-tree-group">
+            <div
+              className={`win-tree-group-label${treeOpenGroups.has('panels') ? ' is-open' : ''}`}
+              onClick={() => toggleTreeGroup('panels')}
+            >
+              <span className="win-tree-caret">{treeOpenGroups.has('panels') ? '▾' : '▸'}</span>
+              <span>{uiText("Workspace")}</span>
+            </div>
+            {treeOpenGroups.has('panels') && (
+              <div className="win-tree-children">
+                {workspaceSections.map(s => (
+                  <div
+                    key={s.key}
+                    className={`win-tree-leaf${mdiWindowStates[s.key].open ? ' is-open' : ''}${workspaceFocus === s.key ? ' is-active' : ''}`}
+                    onClick={() => openMdiWindow(s.key)}
+                  >
+                    {uiText(s.label)}
+                  </div>
+                ))}
+                <div
+                  className={`win-tree-leaf${mdiAuxWindows[SYSTEM_TEXT_WINDOW_ID]?.open ? ' is-open' : ''}`}
+                  onClick={() => { closeWorkspaceMenus(); focusSystemConsoleWindow(); }}
                 >
-                  <span>{section.label}</span>
-                </button>
-              ))}
-            </div>
+                  {uiText(SYSTEM_TEXT_WINDOW_TITLE)}
+                </div>
+              </div>
+            )}
+          </div>
 
-            <div className="app-shell__tabPanel">
-              {renderWorkspaceTabContent()}
+          <div className="win-tree-group">
+            <div
+              className={`win-tree-group-label${treeOpenGroups.has('analysis') ? ' is-open' : ''}`}
+              onClick={() => toggleTreeGroup('analysis')}
+            >
+              <span className="win-tree-caret">{treeOpenGroups.has('analysis') ? '▾' : '▸'}</span>
+              <span>{uiText("Analysis")}</span>
             </div>
-          </section>
-        </main>
+            {treeOpenGroups.has('analysis') && (
+              <div className="win-tree-children">
+                <div className="win-tree-subgroup">
+                  <div
+                    className={`win-tree-subgroup-label${treeOpenGroups.has('analysis-system') ? ' is-open' : ''}`}
+                    onClick={() => toggleTreeGroup('analysis-system')}
+                  >
+                    <span className="win-tree-caret">{treeOpenGroups.has('analysis-system') ? '▾' : '▸'}</span>
+                    <span>{uiText("System")}</span>
+                  </div>
+                  {treeOpenGroups.has('analysis-system') && <div className="win-tree-subgroup-children">
+                    <div
+                      className={`win-tree-leaf${mdiAuxWindows.render?.open ? ' is-open' : ''}`}
+                      onClick={() => { closeWorkspaceMenus(); openRenderMdiWindow(); }}
+                    >{uiText("Render")}</div>
+                    <div
+                      className={`win-tree-leaf${mdiAuxWindows['analysis-system-data']?.open ? ' is-open' : ''}`}
+                      onClick={() => { closeWorkspaceMenus(); openSystemDataMdiWindow(); }}
+                    >{uiText("System Data")}</div>
+                  </div>}
+                </div>
+                {WIN_ANALYSIS_GROUPS.map((group) => {
+                  const groupKey = `analysis-${group.id}`;
+                  const isOpen = treeOpenGroups.has(groupKey);
+                  return <div className="win-tree-subgroup" key={group.id}>
+                    <div
+                      className={`win-tree-subgroup-label${isOpen ? ' is-open' : ''}`}
+                      onClick={() => toggleTreeGroup(groupKey)}
+                    >
+                      <span className="win-tree-caret">{isOpen ? '▾' : '▸'}</span>
+                      <span>{uiText(group.label)}</span>
+                    </div>
+                    {isOpen && <div className="win-tree-subgroup-children">
+                      {group.items.map((item) => (
+                        <div
+                          key={item.value}
+                          className={`win-tree-leaf${mdiAuxWindows[`analysis-${item.value}`]?.open ? ' is-open' : ''}`}
+                          onClick={() => { closeWorkspaceMenus(); openAnalysisMdiWindow(item.value, item.label); }}
+                        >
+                          <span>{uiText(item.label)}</span>
+                          {item.beta ? <span className="win-tree-beta">{uiText("Beta")}</span> : null}
+                        </div>
+                      ))}
+                    </div>}
+                  </div>;
+                })}
+              </div>
+            )}
+          </div>
+          </div>}
+        </aside>
+
+        {/* MDI desktop */}
+        <div className="win-mdi-desktop" ref={mdiDesktopRef}>
+          {workspaceSections.map(s => {
+            const ws = mdiWindowStates[s.key];
+            if (!ws.open) return null;
+            return (
+              <div
+                key={s.key}
+                className={`win-mdi-window win-mdi-window--${s.key}${ws.minimized ? ' is-minimized' : ''}${ws.maximized ? ' is-maximized' : ''}${workspaceFocus === s.key ? ' is-focused' : ''}`}
+                style={{ left: ws.x, top: ws.y, width: ws.width, height: ws.minimized ? 44 : ws.height, zIndex: ws.zIndex }}
+                onPointerDownCapture={() => bringMdiToFront(s.key)}
+                onFocusCapture={() => bringMdiToFront(s.key)}
+                onPointerUp={(e) => syncWindowGeometry(s.key, e.currentTarget as HTMLElement)}
+                onMouseUp={(e) => syncWindowGeometry(s.key, e.currentTarget as HTMLElement)}
+              >
+                <div
+                  className={`win-mdi-titlebar${workspaceFocus === s.key ? ' is-focused' : ''}`}
+                  onPointerDown={(e) => handleWinTitlePointerDown(e, s.key, ws)}
+                >
+                  <div className="win-mdi-traffic">
+                    <button
+                      type="button"
+                      className="win-mdi-btn win-mdi-btn--close"
+                      title={uiText("Close")}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => { e.stopPropagation(); closeMdiWindow(s.key); }}
+                    />
+                    <button
+                      type="button"
+                      className="win-mdi-btn win-mdi-btn--minimize"
+                      title={uiText("Minimize")}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => { e.stopPropagation(); minimizeMdiWindow(s.key); }}
+                    />
+                    <button
+                      type="button"
+                      className="win-mdi-btn win-mdi-btn--zoom"
+                      title={uiText("Zoom")}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => { e.stopPropagation(); toggleMdiWindowMaximize(s.key); }}
+                    />
+                  </div>
+                  <span className="win-mdi-title">{uiText(s.label)}</span>
+                  <div className="win-mdi-controls">
+                    <button type="button" className="win-mdi-btn win-mdi-btn--ghost" aria-hidden="true" tabIndex={-1} />
+                  </div>
+                </div>
+                {!ws.minimized && (
+                  <div className="win-mdi-content">
+                    {s.key === 'configuration' && <ConfigurationSection />}
+                    {s.key === 'source'        && <SourceSection />}
+                    {s.key === 'field'         && <FieldSection />}
+                    {s.key === 'intent'        && <DesignIntentSection />}
+                    {s.key === 'literature'    && <LiteratureImportPanel />}
+                    {s.key === 'requirements'  && <RequirementsSection />}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  className="win-mdi-resizeHandle"
+                  aria-label={uiText("Resize window")}
+                  onPointerDown={(e) => handleWinResizePointerDown(e, s.key, ws)}
+                />
+              </div>
+            );
+          })}
+          {Object.values(mdiAuxWindows).map((aux) => {
+            if (!aux.open) return null;
+            const isSystemTextWindow = aux.id === SYSTEM_TEXT_WINDOW_ID;
+            return (
+              <div
+                key={aux.id}
+                className={`win-mdi-window${aux.minimized ? ' is-minimized' : ''}${aux.maximized ? ' is-maximized' : ''}`}
+                style={{ left: aux.x, top: aux.y, width: aux.width, height: aux.minimized ? 44 : aux.height, zIndex: aux.zIndex }}
+                onPointerDownCapture={() => bringMdiAuxToFront(aux.id)}
+                onFocusCapture={() => bringMdiAuxToFront(aux.id)}
+                onPointerUp={(e) => syncAuxWindowGeometry(aux.id, e.currentTarget as HTMLElement)}
+                onMouseUp={(e) => syncAuxWindowGeometry(aux.id, e.currentTarget as HTMLElement)}
+              >
+                <div
+                  className="win-mdi-titlebar is-focused"
+                  onPointerDown={(e) => handleWinTitlePointerDown(e, aux.id, aux)}
+                >
+                  <div className="win-mdi-traffic">
+                    {isSystemTextWindow ? (
+                      <button
+                        type="button"
+                        className="win-mdi-btn win-mdi-btn--ghost"
+                        aria-hidden="true"
+                        tabIndex={-1}
+                      />
+                    ) : (
+                      <button
+                        type="button"
+                        className="win-mdi-btn win-mdi-btn--close"
+                        title={uiText("Close")}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => { e.stopPropagation(); closeMdiAuxWindow(aux.id); }}
+                      />
+                    )}
+                    <button
+                      type="button"
+                      className="win-mdi-btn win-mdi-btn--minimize"
+                      title={uiText("Minimize")}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => { e.stopPropagation(); minimizeMdiAuxWindow(aux.id); }}
+                    />
+                    <button
+                      type="button"
+                      className="win-mdi-btn win-mdi-btn--zoom"
+                      title={uiText("Zoom")}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => { e.stopPropagation(); toggleMdiAuxWindowMaximize(aux.id); }}
+                    />
+                  </div>
+                  <span className="win-mdi-title">{uiText(aux.title)}</span>
+                  <div className="win-mdi-controls">
+                    <button type="button" className="win-mdi-btn win-mdi-btn--ghost" aria-hidden="true" tabIndex={-1} />
+                  </div>
+                </div>
+                {!aux.minimized && (
+                  <div className="win-mdi-content" style={isSystemTextWindow ? undefined : { padding: 0 }}>
+                    {isSystemTextWindow ? (
+                      <div className="system-text-window">
+                        <div className="system-text-window__log" ref={systemTextLogRef}>
+                          {systemTextLines.map((line, index) => (
+                            <div key={`line-${index}`} className="system-text-window__line">{line}</div>
+                          ))}
+                        </div>
+                        <form
+                          className="system-text-window__commandRow"
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            const cmd = systemTextCommand;
+                            setSystemTextCommand('');
+                            runSystemTextCommand(cmd);
+                          }}
+                        >
+                          <label className="system-text-window__label" htmlFor="system-text-window-command">Command</label>
+                          <input
+                            id="system-text-window-command"
+                            className="system-text-window__input"
+                            list="system-text-window-history"
+                            value={systemTextCommand}
+                            onChange={(e) => setSystemTextCommand(e.target.value)}
+                            autoComplete="off"
+                            spellCheck={false}
+                          />
+                          <datalist id="system-text-window-history">
+                            {systemTextHistory.map((entry, index) => (
+                              <option key={`history-${index}`} value={entry} />
+                            ))}
+                          </datalist>
+                        </form>
+                      </div>
+                    ) : (
+                      <iframe
+                        title={uiText(aux.title)}
+                        src={aux.url}
+                        onFocus={() => bringMdiAuxToFront(aux.id)}
+                        style={{ width: '100%', height: '100%', border: 'none', background: 'var(--ui-bg, #ffffff)' }}
+                      />
+                    )}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  className="win-mdi-resizeHandle"
+                  aria-label={uiText("Resize window")}
+                  onPointerDown={(e) => handleWinResizePointerDown(e, aux.id, aux)}
+                />
+              </div>
+            );
+          })}
+        </div>
       </div>
 
-      <div className="app-shell__statusbar">
-        <span>Ready</span>
-        <span>•</span>
-        <span>View: {activeWorkspaceLabel}</span>
-        <span>•</span>
-        <span>Variables: {variableCountSummary}</span>
-        <span>•</span>
-        <span>Optimizer: {optimizeStatusText}</span>
+      {/* ── Windows-style status bar ── */}
+      <div className="app-shell__statusbar win-statusbar">
+        <span className="win-statusbar-pane">{uiText("Ready")}</span>
+        <span className="win-statusbar-pane" style={{ color: statusFileColor }}>{statusFileText}</span>
+        <span className="win-statusbar-pane">{uiText("View:")} {activeWorkspaceLabel}</span>
+        <span className="win-statusbar-pane">{uiText("Variables:")} {variableCountSummary}</span>
+        <span className="win-statusbar-pane" style={{ color: optimizeTone }}>{uiText("Optimizer:")} {optimizeStatusText}</span>
       </div>
 
       <div style={{ display: 'none' }}>

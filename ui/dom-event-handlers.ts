@@ -1,3 +1,5 @@
+import { installAppearance } from '../src/shared/appearance.ts';
+import { setUiLabel, setUiTitle } from '../src/shared/ui-language.ts';
 // ui/dom-event-handlers.ts
 // DOM event handlers orchestration: comprehensive UI management for the entire application
 
@@ -114,8 +116,12 @@ import {
     evaluateZoomCompensation,
     validateZoomLawDefinitions,
     validateBlocksConfiguration,
+    isPhysicalBlockType,
+    type PhysicalBlockType,
     BLOCK_SCHEMA_VERSION
 } from '../data/block-schema.ts';
+import { createDefaultPhysicalBlock, normalizeDesignConnections, portsForPhysicalBlock } from '../analysis/hybrid-design.ts';
+import { resolveSubstrateDispersion } from '../analysis/material-dispersion.ts';
 import { SetBlockParameterCommand } from '../core/undo-history.ts';
 import { getOrCreateCooptWindowSyncSenderId, requestRefreshBlockInspector, requestUpdateSurfaceNumberSelect } from '../core/window-facade.ts';
 import { 
@@ -128,14 +134,6 @@ import { getWindowDebugBagValue } from '../utils/window-debug-bag.ts';
 import { setupOpticalSystemChangeListeners, setupAnalysisWindows } from './event-handlers.ts';
 import { parseZMXArrayBufferToOpticalSystemRows } from '../import-export/zemax-import.ts';
 import { listDesignVariablesFromBlocks } from '../optimization/design-variables.ts';
-import {
-    DOUBLET_BENDING_BASE_KEY,
-    getDoubletBendingCurrentValue,
-    isDoubletBendingBlock,
-    resolveDoubletBendingUpdate,
-    storeDoubletBendingBaseCurvatures,
-    syncDoubletBendingState,
-} from '../optimization/doublet-bending.ts';
 import { calculateParaxialData, getRefractiveIndex } from '../raytracing/core/ray-paraxial.ts';
 import {
     loadSystemConfigurations as loadSystemConfigurationsFromTableConfig,
@@ -143,7 +141,13 @@ import {
     saveSystemConfigurations as saveSystemConfigurationsFromTableConfig,
     saveCurrentToActiveConfiguration as saveCurrentToActiveConfigurationFromTableConfig,
     loadActiveConfigurationToTables as loadActiveConfigurationToTablesFromTableConfig,
-    clearAllPersistedState
+    shouldPreferImportedOpticalRows,
+    clearAllPersistedState,
+    getLensSectionInputBinding,
+    normalizeLensSectionAnalysisInputs,
+    setLensSectionInputBinding,
+    type LensSectionInputBinding,
+    type LensSectionPort
 } from '../data/table-configuration.ts';
 import {
     loadTableData as loadSourceTableData,
@@ -166,7 +170,7 @@ import {
     loadTableData as loadSystemRequirementsTableData,
     saveTableData as saveSystemRequirementsTableData
 } from '../data/table-system-requirements.ts';
-import { loadBrowserDefaultProjectJson } from '../utils/default-project-loader.ts';
+import { loadBundledExampleProjectJson } from '../utils/default-project-loader.ts';
 import { createOptimizationActivityGuard } from '../utils/optimization-activity-guard.ts';
 import { isTauriRuntime } from '../src/desktop/runtime.ts';
 import { saveJsonFromNativeDialog } from '../src/desktop/adapters/file.ts';
@@ -174,7 +178,9 @@ import { basenameFromPath } from '../src/desktop/runtime.ts';
 import {
     requiresExpandedRowsForDesignIntentChange,
     requiresBlockInspectorRefreshForDesignIntentChange,
-    requiresZoomUiRefreshForDesignIntentChange
+    requiresZoomUiRefreshForDesignIntentChange,
+    reconcileDesignIntentVariableValues,
+    syncDesignIntentParameterToVariable
 } from './design-intent-refresh-policy.ts';
 import { clearOptimizerStop } from '../src/desktop/ipc/client.ts';
 import { createOPDCalculator, createWavefrontAnalyzer } from '../evaluation/wavefront/wavefront.ts';
@@ -195,8 +201,8 @@ type ChangeRecord = {
 
 // Default stop semiDiameter constant
 const DEFAULT_STOP_SEMI_DIAMETER = 10;
-const COOPT_AUTO_APERTURE_MARGIN_FACTOR = 1.10;
-const COOPT_AUTO_APERTURE_MARGIN_MM = 0.05;
+const COOPT_AUTO_APERTURE_MARGIN_FACTOR = 1.03;
+const COOPT_AUTO_APERTURE_MARGIN_MM = 0.01;
 
 function __cooptApplyAutoApertureMargin(radiusMm: number, factor = COOPT_AUTO_APERTURE_MARGIN_FACTOR, absoluteMm = COOPT_AUTO_APERTURE_MARGIN_MM): number {
     const radius = Number(radiusMm);
@@ -1904,7 +1910,10 @@ function __zmxApplySemidiaOverridesFromMarginalRays(rows: any[], wavelengthMicro
         const prev = __zmxReadPositiveFiniteSemidiaMm(r);
         const maxRRaw = maxBySurface[i];
         const maxR = __cooptApplyAutoApertureMargin(maxRRaw, options?.apertureMarginFactor, options?.apertureMarginMm);
-        if (maxR > 0 && (forceOverwriteSemidia || wasMissing || prev === null || maxR > (prev + 1e-6) || maxR < (prev - 1e-6))) {
+        const shouldApply = forceOverwriteSemidia
+            ? (wasMissing || prev === null || Math.abs(maxR - (prev ?? 0)) > 1e-6)
+            : (wasMissing || prev === null);
+        if (maxR > 0 && shouldApply) {
             r.semidia = maxR;
             updateCount++;
             const winner = maxBySurfaceSource[i];
@@ -1928,13 +1937,13 @@ function __zmxApplySemidiaOverridesFromMarginalRays(rows: any[], wavelengthMicro
     }
 }
 
-function autoCalculateMissingSemidia(sourceRows: any[], objectRows: any[], options: { entrancePupilDiameterMm?: number; stopSemidiaWasMissing?: boolean; forceOverwriteSemidia?: boolean; strictMaxImageHeightMarginalOnly?: boolean; apertureMarginFactor?: number; apertureMarginMm?: number } = {}): void {
+function autoCalculateMissingSemidia(sourceRows: any[], objectRows: any[], options: { entrancePupilDiameterMm?: number; stopSemidiaWasMissing?: boolean; forceOverwriteSemidia?: boolean; strictMaxImageHeightMarginalOnly?: boolean; apertureMarginFactor?: number; apertureMarginMm?: number } = {}): any[] | null {
     console.log('[autoCalculateMissingSemidia] START');
-    const tbl = w.tableOpticalSystem || w.tableOpticalSystem;
+    const tbl = w.tableOpticalSystem || w.opticalSystemTabulator;
     const rows = (tbl && typeof tbl.getData === 'function') ? tbl.getData() : null;
     if (!Array.isArray(rows) || rows.length < 2) {
         console.warn('[autoCalculateMissingSemidia] Invalid rows:', rows);
-        return;
+        return null;
     }
     console.log('[autoCalculateMissingSemidia] Table loaded with', rows.length, 'rows');
     console.log('[autoCalculateMissingSemidia] Initial rows (first 5):', 
@@ -1957,7 +1966,7 @@ function autoCalculateMissingSemidia(sourceRows: any[], objectRows: any[], optio
             console.warn('Primary wavelength is unavailable. Semidia auto-calculation is skipped.');
             return NaN;
         })();
-        if (!Number.isFinite(primaryWavelength) || primaryWavelength <= 0) return;
+        if (!Number.isFinite(primaryWavelength) || primaryWavelength <= 0) return null;
 
         const enpd = Number(options?.entrancePupilDiameterMm);
         const stopIndex = __zmxGetStopSurfaceIndex(rows);
@@ -2038,7 +2047,10 @@ function autoCalculateMissingSemidia(sourceRows: any[], objectRows: any[], optio
         } catch (err) {
             console.error('[autoCalculateMissingSemidia] ❌ Failed to save configuration:', err);
         }
-    } catch (_) {}
+        return rows;
+    } catch (_) {
+        return null;
+    }
 }
 
 function __cooptExpectedApertureKeysForBlockType(blockTypeRaw: any): string[] {
@@ -2099,8 +2111,8 @@ function __cooptAutoCalculateMissingDesignIntentApertures(): boolean {
             try { return loadObjectTableData(); } catch (_) { return []; }
         })();
 
-        autoCalculateMissingSemidia(sourceRows, objectRows, {});
-        __zmxSyncDesignIntentApertureFromOpticalRows();
+        const updatedRows = autoCalculateMissingSemidia(sourceRows, objectRows, {});
+        __zmxSyncDesignIntentApertureFromOpticalRows(updatedRows);
         return true;
     } catch (err) {
         console.warn('[DesignIntent] Missing aperture auto-calculation failed:', err);
@@ -2111,32 +2123,72 @@ function __cooptAutoCalculateMissingDesignIntentApertures(): boolean {
 function autoSetBlockAperturesFromLargestObjectCondition(): boolean {
     try {
         const systemConfig = (typeof loadSystemConfigurations === 'function') ? loadSystemConfigurations() : null;
+        const activeCfg = Array.isArray(systemConfig?.configurations)
+            ? (systemConfig.configurations.find((c: any) => c && String(c.id) === String(systemConfig?.activeConfigId)) || systemConfig.configurations[0])
+            : null;
         const sourceRows = (() => {
             try {
-                const activeCfg = Array.isArray(systemConfig?.configurations)
-                    ? (systemConfig.configurations.find((c: any) => c && String(c.id) === String(systemConfig?.activeConfigId)) || systemConfig.configurations[0])
-                    : null;
                 if (Array.isArray(activeCfg?.source) && activeCfg.source.length > 0) return activeCfg.source;
             } catch (_) {}
             try { return loadSourceTableData(); } catch (_) { return []; }
         })();
         const objectRows = (() => {
             try {
-                const activeCfg = Array.isArray(systemConfig?.configurations)
-                    ? (systemConfig.configurations.find((c: any) => c && String(c.id) === String(systemConfig?.activeConfigId)) || systemConfig.configurations[0])
-                    : null;
                 if (Array.isArray(activeCfg?.object) && activeCfg.object.length > 0) return activeCfg.object;
             } catch (_) {}
             try { return loadObjectTableData(); } catch (_) { return []; }
         })();
 
-        autoCalculateMissingSemidia(sourceRows, objectRows, {
-            forceOverwriteSemidia: true,
-            strictMaxImageHeightMarginalOnly: true,
+        const opticalRowsForOverwriteCheck = (() => {
+            try {
+                if (Array.isArray(activeCfg?.opticalSystem) && activeCfg.opticalSystem.length > 0) return activeCfg.opticalSystem;
+            } catch (_) {}
+            try {
+                const tbl = w.tableOpticalSystem || w.opticalSystemTabulator;
+                const tableRows = (tbl && typeof tbl.getData === 'function') ? tbl.getData() : null;
+                if (Array.isArray(tableRows) && tableRows.length > 0) return tableRows;
+            } catch (_) {}
+            return [];
+        })();
+
+        const hasMissingPhysicalSemidia = Array.isArray(opticalRowsForOverwriteCheck)
+            && opticalRowsForOverwriteCheck.some((row: any) => __zmxIsPhysicalOpticalRow(row) && __zmxIsMissingSemidia(row));
+
+        const representativeObjectRows = (() => {
+            if (!Array.isArray(objectRows) || objectRows.length === 0) return objectRows;
+            const angleRows = objectRows
+                .map((row: any, index: number) => {
+                    const posNorm = String(row?.position ?? row?.object ?? row?.objectType ?? '').trim().toLowerCase();
+                    if (posNorm !== 'angle') return null;
+                    const x = Number(row?.xHeightAngle ?? row?.x ?? row?.fieldX ?? 0);
+                    const y = Number(row?.yHeightAngle ?? row?.y ?? row?.fieldY ?? 0);
+                    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+                    return { row, index, radius: Math.hypot(x, y) };
+                })
+                .filter(Boolean) as Array<{ row: any; index: number; radius: number }>;
+
+            if (angleRows.length === 0) return objectRows;
+            angleRows.sort((a, b) => b.radius - a.radius);
+            const winner = angleRows[0];
+            return winner ? [winner.row] : objectRows;
+        })();
+
+        let updatedRows = autoCalculateMissingSemidia(sourceRows, representativeObjectRows, {
+            forceOverwriteSemidia: hasMissingPhysicalSemidia,
             apertureMarginFactor: COOPT_AUTO_APERTURE_MARGIN_FACTOR,
             apertureMarginMm: COOPT_AUTO_APERTURE_MARGIN_MM
         } as any);
-        __zmxSyncDesignIntentApertureFromOpticalRows();
+        if (!Array.isArray(updatedRows) || updatedRows.length === 0) {
+            const tbl = w.tableOpticalSystem || w.opticalSystemTabulator;
+            const tableRows = (tbl && typeof tbl.getData === 'function') ? tbl.getData() : null;
+            if (Array.isArray(tableRows) && tableRows.length > 0) {
+                updatedRows = tableRows;
+            } else if (Array.isArray(activeCfg?.opticalSystem) && activeCfg.opticalSystem.length > 0) {
+                updatedRows = activeCfg.opticalSystem;
+            }
+        }
+        if (!Array.isArray(updatedRows) || updatedRows.length === 0) return false;
+        __zmxSyncDesignIntentApertureFromOpticalRows(updatedRows);
         return true;
     } catch (err) {
         console.warn('[DesignIntent] Largest-object aperture auto-calculation failed:', err);
@@ -2144,11 +2196,13 @@ function autoSetBlockAperturesFromLargestObjectCondition(): boolean {
     }
 }
 
-function __zmxSyncDesignIntentApertureFromOpticalRows(): void {
+function __zmxSyncDesignIntentApertureFromOpticalRows(rowsOverride: any[] | null = null): void {
     console.log('[__zmxSyncDesignIntentApertureFromOpticalRows] START');
     try {
         const tbl = w.tableOpticalSystem || w.opticalSystemTabulator;
-        const tableRows = (tbl && typeof tbl.getData === 'function') ? tbl.getData() : null;
+        const tableRows = Array.isArray(rowsOverride) && rowsOverride.length > 0
+            ? rowsOverride
+            : ((tbl && typeof tbl.getData === 'function') ? tbl.getData() : null);
         if (!Array.isArray(tableRows) || tableRows.length === 0) {
             console.warn('[__zmxSyncDesignIntentApertureFromOpticalRows] No table rows found');
             return;
@@ -2322,6 +2376,10 @@ function __zmxSyncDesignIntentApertureFromOpticalRows(): void {
 async function __loadAllDataObjectIntoApp(allData: any, options: { filename?: string } = {}): Promise<boolean> {
     const displayName = options?.filename || 'shared-link.json';
     try { (window as any).__cooptLastLoadFailureReason = ''; } catch (_) {}
+    try { localStorage.removeItem('coopt.renderSyncRequest'); } catch (_) {}
+    try { delete (window as any).__cooptRenderSnapshotRows; } catch (_) {}
+    try { delete (window as any).__cooptRenderSnapshotObjectRows; } catch (_) {}
+    try { delete (window as any).__cooptRenderSnapshotSystemConfig; } catch (_) {}
     const failLoad = (reason: string, detail?: any): false => {
         try { (window as any).__cooptLastLoadFailureReason = String(reason || 'unknown-load-failure'); } catch (_) {}
         try { console.error('❌ [Load] ' + reason, detail); } catch (_) {}
@@ -2346,7 +2404,9 @@ async function __loadAllDataObjectIntoApp(allData: any, options: { filename?: st
     };
 
     try {
-        (window as any).__cooptSuppressStartupConfigApplyUntil = Date.now() + 5000;
+        // Keep a short debounce to avoid duplicate startup apply, but do not
+        // block the first render handoff for several seconds.
+        (window as any).__cooptSuppressStartupConfigApplyUntil = Date.now() + 1200;
     } catch (_) {}
 
     // Accept optimizer escape snapshot wrapper files directly.
@@ -2601,7 +2661,9 @@ async function __loadAllDataObjectIntoApp(allData: any, options: { filename?: st
         if (!candidateConfig.meritFunction && Array.isArray(allData?.meritFunction)) {
             candidateConfig.meritFunction = allData.meritFunction;
         }
-        if (!candidateConfig.systemRequirements && Array.isArray(allData?.systemRequirements)) {
+        if (Array.isArray(allData?.systemRequirements)
+            && allData.systemRequirements.length > 0
+            && (!Array.isArray(candidateConfig.systemRequirements) || candidateConfig.systemRequirements.length === 0)) {
             candidateConfig.systemRequirements = allData.systemRequirements;
         }
     } catch (_) {}
@@ -2665,7 +2727,7 @@ async function __loadAllDataObjectIntoApp(allData: any, options: { filename?: st
     for (const cfg of cfgList) {
         try {
             const hasBlocks = configurationHasBlocks(cfg);
-            if (hasBlocks && typeof w.expandBlocksIntoConfiguration === 'function') {
+            if (hasBlocks && !shouldPreferImportedOpticalRows(cfg) && typeof w.expandBlocksIntoConfiguration === 'function') {
                 w.expandBlocksIntoConfiguration(cfg);
             }
         } catch (_) {}
@@ -2690,7 +2752,7 @@ async function __loadAllDataObjectIntoApp(allData: any, options: { filename?: st
     try {
         const activeId = candidateConfig?.activeConfigId || 1;
         const activeCfg = cfgList.find((c: any) => c.id === activeId) || cfgList[0];
-        if (activeCfg && configurationHasBlocks(activeCfg)) {
+        if (activeCfg && configurationHasBlocks(activeCfg) && !shouldPreferImportedOpticalRows(activeCfg)) {
             const refreshed = (typeof expandBlocksIntoConfiguration === 'function')
                 ? expandBlocksIntoConfiguration(activeCfg, { captureLegacyAperture: true })
                 : ((typeof w.expandBlocksIntoConfiguration === 'function')
@@ -2715,7 +2777,7 @@ async function __loadAllDataObjectIntoApp(allData: any, options: { filename?: st
                 // Source is persisted globally; per-config duplicates increase storage pressure.
                 try { delete cfg.source; } catch (_) {}
                 // For block-driven designs, expanded optical rows are derivable and can be large.
-                if (Array.isArray(cfg.blocks) && cfg.blocks.length > 0) {
+                if (Array.isArray(cfg.blocks) && cfg.blocks.length > 0 && !shouldPreferImportedOpticalRows(cfg)) {
                     try { delete cfg.opticalSystem; } catch (_) {}
                 }
             }
@@ -2833,6 +2895,30 @@ async function __loadAllDataObjectIntoApp(allData: any, options: { filename?: st
         (window as any).__cooptPreferRuntimeSystemConfig = true;
     } catch (_) {}
 
+    if (persistedConfigOk) {
+        try {
+            const importedConfigurations = Array.isArray(candidateConfig?.configurations)
+                ? candidateConfig.configurations.map((config: any) => ({
+                    id: config?.id,
+                    name: config?.name,
+                    blocks: Array.isArray(config?.blocks)
+                        ? JSON.parse(JSON.stringify(config.blocks))
+                        : [],
+                }))
+                : [];
+            localStorage.setItem('coopt.importedDesignIntentBaseline', JSON.stringify({
+                version: 1,
+                filename: displayName,
+                capturedAt: Date.now(),
+                activeConfigId: candidateConfig?.activeConfigId,
+                configurations: importedConfigurations,
+            }));
+        } catch (snapshotError) {
+            try { localStorage.removeItem('coopt.importedDesignIntentBaseline'); } catch (_) {}
+            console.warn('[Load] Imported Design Intent baseline could not be preserved.', snapshotError);
+        }
+    }
+
     // Determine effective data for tables
     let effectiveSource = allData.source;
     let effectiveObject = allData.object;
@@ -2881,6 +2967,9 @@ async function __loadAllDataObjectIntoApp(allData: any, options: { filename?: st
     // Save to localStorage for table loading
     try {
         clearTableProjectionKeys();
+        if (effectiveSource === undefined || effectiveSource === null) {
+            effectiveSource = loadSourceTableData();
+        }
         if (effectiveSource) {
             saveSourceTableData(effectiveSource as any);
         }
@@ -3057,6 +3146,12 @@ async function __loadAllDataObjectIntoApp(allData: any, options: { filename?: st
         alert('Load completed partially: the file was applied to tables, but persistent storage failed.\n\nTry reducing file size or clearing old local data.');
     }
 
+    try {
+        if (!isStaleLoadSession()) {
+            __cooptRequestRenderRedrawWithRows(Array.isArray(effectiveOpticalSystem) ? effectiveOpticalSystem : null);
+        }
+    } catch (_) {}
+
     return true;
 }
 
@@ -3159,6 +3254,8 @@ function __coopt_isInfLike(value: any): boolean {
     return s === 'INF' || s === 'INFINITY' || s === '∞';
 }
 
+const __COOPT_DEFAULT_INF_OBJECT_DISTANCE_MM = 10;
+
 function __coopt_buildFallbackBlocksFromRows(rows: any[]): any[] {
     const safeRows = Array.isArray(rows) ? rows : [];
     const blocks: any[] = [];
@@ -3176,14 +3273,22 @@ function __coopt_buildFallbackBlocksFromRows(rows: any[]): any[] {
     const first = safeRows[0] || {};
     const objectDistanceMode = __coopt_isInfLike(first?.thickness) ? 'INF' : 'Finite';
     const objectDistanceVal = Number(first?.thickness);
+    const objectRenderDistanceVal = Number(first?.objectRenderDistance);
+    const objectParameters = objectDistanceMode === 'INF'
+        ? { objectDistanceMode: 'INF' }
+        : { objectDistanceMode: 'Finite' };
+    if (objectDistanceMode === 'INF') {
+        if (Number.isFinite(objectRenderDistanceVal) && objectRenderDistanceVal > 0) objectParameters.objectDistance = objectRenderDistanceVal;
+        else objectParameters.objectDistance = __COOPT_DEFAULT_INF_OBJECT_DISTANCE_MM;
+    } else if (Number.isFinite(objectDistanceVal) && objectDistanceVal > 0) {
+        objectParameters.objectDistance = objectDistanceVal;
+    }
     blocks.push({
         blockId: 'ObjectSurface-1',
         blockType: 'ObjectSurface',
         role: null,
         constraints: {},
-        parameters: objectDistanceMode === 'INF'
-            ? { objectDistanceMode: 'INF' }
-            : { objectDistanceMode: 'Finite', objectDistance: Number.isFinite(objectDistanceVal) ? objectDistanceVal : 10 },
+        parameters: objectParameters,
         variables: {},
         metadata: { source: 'zemax-fallback' }
     });
@@ -3303,13 +3408,15 @@ function __coopt_normalizeObjectDistanceInBlocks(blocks: any[]): any[] {
         if (infMode) {
             params.objectDistanceMode = 'INF';
             const dInf = Number(params.objectDistance);
-            params.objectDistance = Number.isFinite(dInf) ? dInf : 10;
+            if (Number.isFinite(dInf) && dInf > 0) params.objectDistance = dInf;
+            else params.objectDistance = __COOPT_DEFAULT_INF_OBJECT_DISTANCE_MM;
             continue;
         }
 
         params.objectDistanceMode = 'Finite';
         const d = Number(params.objectDistance);
-        params.objectDistance = Number.isFinite(d) ? d : 10;
+        if (Number.isFinite(d) && d > 0) params.objectDistance = d;
+        else delete params.objectDistance;
     }
 
     if (!hasObjectSurface) {
@@ -3318,7 +3425,7 @@ function __coopt_normalizeObjectDistanceInBlocks(blocks: any[]): any[] {
             blockType: 'ObjectSurface',
             role: null,
             constraints: {},
-            parameters: { objectDistanceMode: 'Finite', objectDistance: 10 },
+            parameters: { objectDistanceMode: 'Finite' },
             variables: {},
             metadata: { source: 'zemax-fallback', inserted: true }
         });
@@ -3358,17 +3465,19 @@ function __buildZemaxLoadPayload(parsed: any): any {
         const fatals = Array.isArray(derived?.issues)
             ? derived.issues.filter((it: any) => it?.severity === 'fatal')
             : [];
-        if (Array.isArray(derived?.blocks) && derived.blocks.length > 0 && fatals.length === 0) {
+        if (Array.isArray(derived?.blocks) && derived.blocks.length > 0 && fatals.length === 0 && __coopt_shouldAcceptDerivedBlocks(derived.blocks, rows)) {
             blocks = __coopt_normalizeObjectDistanceInBlocks(derived.blocks);
         } else {
-            blocks = __coopt_normalizeObjectDistanceInBlocks(__coopt_buildFallbackBlocksFromRows(rows));
+            blocks = [];
             if (fatals.length > 0) {
-                console.warn('⚠️ [Zemax Import] deriveBlocks had fatals; fallback blocks generated:', fatals);
+                console.warn('⚠️ [Zemax Import] deriveBlocks had fatals; using explicit rows only:', fatals);
+            } else if (Array.isArray(derived?.blocks) && derived.blocks.length > 0) {
+                console.warn('⚠️ [Zemax Import] derived blocks were too lossy; using explicit rows only.');
             }
         }
     } catch (e) {
-        console.warn('⚠️ [Zemax Import] deriveBlocks failed; fallback blocks generated:', e);
-        blocks = __coopt_normalizeObjectDistanceInBlocks(__coopt_buildFallbackBlocksFromRows(rows));
+        console.warn('⚠️ [Zemax Import] deriveBlocks failed; using explicit rows only:', e);
+        blocks = [];
     }
 
     const now = new Date().toISOString();
@@ -3387,7 +3496,9 @@ function __buildZemaxLoadPayload(parsed: any): any {
                 created: now,
                 modified: now,
                 locked: false,
-                importedFrom: 'zemax'
+                importedFrom: 'zemax',
+                importAnalyzeMode: blocks.length === 0,
+                importRowsPreferred: true
             }
         }],
         activeConfigId: 1,
@@ -3470,19 +3581,37 @@ function setupImportZemaxButton(): void {
                         const n = Number(s);
                         return !(Number.isFinite(n) && n > 0);
                     })();
+                    const hasMissingSemidia = parsedRows.some((row: any, index: number) => {
+                        const objectType = String(row?.['object type'] ?? row?.object ?? '').trim().toLowerCase();
+                        if (objectType === 'object' || objectType === 'ct') return false;
+                        if (index === 0) return false;
+                        return __zmxIsMissingSemidia(row);
+                    });
+                    const imageSurfaceIndex = parsedRows.findIndex((row: any, index: number) => {
+                        if (index === parsedRows.length - 1) return true;
+                        const objectType = String(row?.['object type'] ?? row?.object ?? '').trim().toLowerCase();
+                        return objectType === 'image';
+                    });
+                    const imageSemidiaMissing = imageSurfaceIndex < 0 || __zmxIsMissingSemidia(parsedRows[imageSurfaceIndex]);
 
-                    autoCalculateMissingSemidia(
-                        Array.isArray(parsed?.sourceRows) ? parsed.sourceRows : [],
-                        Array.isArray(parsed?.objectRows) ? parsed.objectRows : [],
-                        {
-                            entrancePupilDiameterMm: Number(parsed?.entrancePupilDiameterMm),
-                            stopSemidiaWasMissing
-                        }
-                    );
+                    if (hasMissingSemidia || stopSemidiaWasMissing) {
+                        autoCalculateMissingSemidia(
+                            Array.isArray(parsed?.sourceRows) ? parsed.sourceRows : [],
+                            Array.isArray(parsed?.objectRows) ? parsed.objectRows : [],
+                            {
+                                entrancePupilDiameterMm: Number(parsed?.entrancePupilDiameterMm),
+                                stopSemidiaWasMissing
+                            }
+                        );
+                    }
+
+                    if (!imageSemidiaMissing) {
+                        (w as any).__cooptSkipImportImageSemidiaAutoFill = true;
+                    }
                 } catch (_) {}
 
                 try {
-                    if (typeof w.calculateImageSemiDiaFromChiefRays === 'function') {
+                    if ((w as any).__cooptSkipImportImageSemidiaAutoFill !== true && typeof w.calculateImageSemiDiaFromChiefRays === 'function') {
                         const tryAutoImageSemidia = (triesLeft: number) => {
                             setTimeout(() => {
                                 try {
@@ -3512,9 +3641,16 @@ function setupImportZemaxButton(): void {
                         tryAutoImageSemidia(4);
                     }
                 } catch (_) {}
+                try {
+                    delete (w as any).__cooptSkipImportImageSemidiaAutoFill;
+                } catch (_) {}
 
                 try {
                     __zmxSyncDesignIntentApertureFromOpticalRows();
+                } catch (_) {}
+                try {
+                    const importedRows = Array.isArray(parsed?.rows) ? parsed.rows : null;
+                    __cooptRequestRenderRedrawWithRows(Array.isArray(importedRows) ? importedRows : null);
                 } catch (_) {}
 
             } catch (err) {
@@ -3767,11 +3903,11 @@ function setupOptimizeDesignIntentButton(): void {
 
                     if (!terminalPhase) {
                         if (stopFlag.stop) {
-                            if (stopState) stopState.textContent = 'Stopping...';
+                            if (stopState) setUiLabel(stopState, "Stopping...");
                             const waited = stopRequestedAtMs > 0 ? formatElapsedLabel(now - stopRequestedAtMs) : '0s';
                             setPopupText('opt-stop-detail', `Stop requested ${waited} ago. Waiting for a safe stop point.`);
                         } else {
-                            if (stopState && isRunning) stopState.textContent = 'Running...';
+                            if (stopState && isRunning) setUiLabel(stopState, "Running...");
                             setPopupText('opt-stop-detail', isRunning ? 'No stop requested.' : 'Idle');
                         }
                     }
@@ -3864,7 +4000,8 @@ function setupOptimizeDesignIntentButton(): void {
     <label style="font-size:12px; color:#555; display:flex; align-items:center; gap:6px;">
         Method
         <select id="opt-method" style="padding:4px 6px;">
-            <option value="kkt" selected>Augmented Lagrangian (AL)</option>
+            <option value="kkt" selected>AL + Gauss-Newton (July 27)</option>
+            <option value="kkt-sqp">KKT-SQP</option>
             <option value="global">Global (Escape Function)</option>
             <option value="lm">Levenberg-Marquardt (LM)</option>
             <option value="cd">Coordinate Descent (CD)</option>
@@ -3995,6 +4132,7 @@ function setupOptimizeDesignIntentButton(): void {
      </body>
     </html>`);
                     popup.document.close();
+                    installAppearance(popup);
 
                     try {
                         const varsEl = popup.document.getElementById('opt-vars');
@@ -4031,7 +4169,7 @@ function setupOptimizeDesignIntentButton(): void {
                                 } catch (_) {}
                                 try { if (stopBtn) stopBtn.disabled = true; } catch (_) {}
                                 try { if (runBtn) runBtn.disabled = true; } catch (_) {}
-                                if (stopState) stopState.textContent = 'Stopping...';
+                                if (stopState) setUiLabel(stopState, "Stopping...");
                                 refreshPopupRuntimeStatus();
                             });
                         }
@@ -4041,17 +4179,17 @@ function setupOptimizeDesignIntentButton(): void {
                                     stopRequestedAtMs = 0;
                                     lastProgressAtMs = 0;
                                     lastActivityText = 'Run requested. Preparing optimizer...';
-                                    if (stopState) stopState.textContent = 'Running...';
+                                    if (stopState) setUiLabel(stopState, "Running...");
                                     const phaseEl = popup?.document?.getElementById('opt-phase');
                                     if (phaseEl && String(phaseEl.textContent || '').trim() === '-') {
-                                        phaseEl.textContent = 'starting';
+                                        setUiLabel(phaseEl, "starting");
                                     }
                                     const startupWrap = popup?.document?.getElementById('opt-startup-progress-wrap') as HTMLElement | null;
                                     const startupBar = popup?.document?.getElementById('opt-startup-progress-bar') as HTMLElement | null;
                                     const startupLabel = popup?.document?.getElementById('opt-startup-progress-label') as HTMLElement | null;
                                     if (startupWrap) startupWrap.style.display = 'block';
                                     if (startupBar) startupBar.style.width = '5%';
-                                    if (startupLabel) startupLabel.textContent = 'Run clicked. Preparing...';
+                                    if (startupLabel) setUiLabel(startupLabel, "Run clicked. Preparing...");
                                     setPopupText('opt-glass-mfr', getOptimizerGlassManufacturerLabel());
                                     if (runBtn) runBtn.disabled = true;
                                     if (stopBtn) stopBtn.disabled = false;
@@ -4251,7 +4389,7 @@ function setupOptimizeDesignIntentButton(): void {
                     if (vioEl) vioEl.textContent = Number.isFinite(score) ? score.toFixed(6) : '-';
                     if (softEl) softEl.textContent = Number.isFinite(score) ? '0.000000' : '-';
                     if (phaseEl && String(phaseEl.textContent || '').trim() === '-') {
-                        phaseEl.textContent = 'ready';
+                        setUiLabel(phaseEl, "ready");
                     }
                 } catch (_) {}
             };
@@ -4464,13 +4602,11 @@ function setupOptimizeDesignIntentButton(): void {
                     }
                 } catch (_) {}
 
-                const cur = Number(p?.current);
-                const progressViolationScore = Number(p?.violationScore);
                 const snap = getRequirementScoreSnapshot();
                 const tableRequirementScore = Number(snap.score);
                 const displayCurrentScore = Number.isFinite(tableRequirementScore)
                     ? tableRequirementScore
-                    : (Number.isFinite(cur) ? cur : Number.NaN);
+                    : Number.NaN;
                 if (Number.isFinite(displayCurrentScore)) {
                     bestRequirementScore = Number.isFinite(bestRequirementScore)
                         ? Math.min(bestRequirementScore, displayCurrentScore)
@@ -4865,10 +5001,10 @@ function setupOptimizeDesignIntentButton(): void {
                             const phaseEl = doc.getElementById('opt-phase');
                             if (stopBtn) stopBtn.disabled = false;
                             if (runBtn) runBtn.disabled = true;
-                            if (stopState) stopState.textContent = 'Running...';
+                            if (stopState) setUiLabel(stopState, "Running...");
                             setPopupText('opt-stop-detail', 'No stop requested.');
                             setPopupText('opt-last-update', 'Waiting for first progress event');
-                            if (phaseEl) phaseEl.textContent = 'starting';
+                            if (phaseEl) setUiLabel(phaseEl, "starting");
                         }
                     } catch (_) {}
 
@@ -4965,12 +5101,12 @@ function setupOptimizeDesignIntentButton(): void {
                     }
 
                     const resolveOptMethod = (): string => {
-                        let method = 'kkt'; // default (AL)
+                        let method = 'kkt';
                         try {
                             if (popup && !popup.closed) {
                                 const el = popup.document.getElementById('opt-method') as HTMLSelectElement | null;
                                 const v = el ? String(el.value).toLowerCase().trim() : '';
-                                if (v === 'cd' || v === 'lm' || v === 'kkt' || v === 'global') {
+                                if (v === 'cd' || v === 'lm' || v === 'kkt' || v === 'kkt-sqp' || v === 'global') {
                                     method = v;
                                 }
                             }
@@ -5166,7 +5302,7 @@ function setupOptimizeDesignIntentButton(): void {
                                 const stopState = doc.getElementById('opt-stop-state');
                                 if (stopBtn) stopBtn.disabled = true;
                                 if (runBtn) runBtn.disabled = false;
-                                if (stopState && stopFlag.stop) stopState.textContent = 'Stopped';
+                                if (stopState && stopFlag.stop) setUiLabel(stopState, "Stopped");
                                 if (stopFlag.stop) {
                                     setPopupText('opt-stop-detail', stopRequestedAtMs > 0
                                         ? `Stop completed after ${formatElapsedLabel(Date.now() - stopRequestedAtMs)}.`
@@ -5181,7 +5317,7 @@ function setupOptimizeDesignIntentButton(): void {
                         try {
                             if (popup && !popup.closed) {
                                 const el = popup.document.getElementById('opt-phase');
-                                if (el) el.textContent = 'error';
+                                if (el) setUiLabel(el, "error");
                                 const curEl = popup.document.getElementById('opt-cur');
                                 if (curEl) curEl.textContent = reason;
                             }
@@ -5536,6 +5672,8 @@ function setupSuggestOptimizeButtons(): void {
 </body>
 </html>
             `);
+            popup.document.close();
+            installAppearance(popup);
         } catch (err) {
             console.error('❌ Failed to open optimization popup:', err);
         }
@@ -5549,7 +5687,7 @@ function setupNewFileButton(): void {
     if (isReactManagedButton(btn as HTMLElement)) return;
 
     // Remove existing listener to prevent duplicates
-    const newHandler = () => {
+    const newHandler = async () => {
         if (!confirm('Create new file? Current data will be cleared.')) return;
         
         try {
@@ -5616,6 +5754,10 @@ function setupNewFileButton(): void {
                 optimizationRules: {}
             };
             
+            try {
+                const { setLoadedFileName } = await import('./loaded-file-storage.ts');
+                setLoadedFileName('new-project-template.json');
+            } catch (_) {}
             saveSystemConfigurations(systemConfig);
             location.reload();
         } catch (err) {
@@ -5665,19 +5807,10 @@ function setupSaveButton(): void {
                 const { getLoadedFileName } = await import('./loaded-file-storage.ts');
                 loadedFileName = getLoadedFileName();
             } catch (_) {}
-            let defaultName = 'optical_system_data';
-            
+            let filename = 'optical_system_data.json';
             if (loadedFileName) {
-                defaultName = loadedFileName.replace(/\.json$/i, '');
+                filename = loadedFileName;
             }
-
-            let filename = prompt(
-                "保存するファイル名を入力してください（拡張子 .json は自動で付きます）\n\n" +
-                "※ダウンロードフォルダに既存ファイルがある場合はブラウザが自動的に連番を付けます",
-                defaultName
-            );
-            
-            if (!filename) return;
             if (!filename.endsWith('.json')) filename += '.json';
 
             const blob = new Blob([serialized], { type: 'application/json' });
@@ -5868,7 +6001,7 @@ function setupLoadDefaultButton(): void {
         if (!confirm('Load default optical system? Current data will be replaced.')) return;
         
         try {
-            const data = await loadBrowserDefaultProjectJson();
+            const data = await loadBundledExampleProjectJson('default-load.json');
             
             await __loadAllDataObjectIntoApp(data, { filename: 'default-load.json' });
         } catch (err) {
@@ -5880,6 +6013,77 @@ function setupLoadDefaultButton(): void {
     const newBtn = btn.cloneNode(true) as HTMLElement;
     btn.parentNode?.replaceChild(newBtn, btn);
     newBtn.addEventListener('click', defaultHandler);
+}
+
+function isThreeBlockPlaceholderConfiguration(systemConfig: any): boolean {
+    try {
+        const cfgs = Array.isArray(systemConfig?.configurations) ? systemConfig.configurations : [];
+        if (cfgs.length !== 1) return false;
+
+        const activeId = systemConfig?.activeConfigId;
+        const activeCfg = cfgs.find((c: any) => String(c?.id ?? '') === String(activeId ?? '')) || cfgs[0];
+        if (!activeCfg || typeof activeCfg !== 'object') return false;
+
+        const blocks = Array.isArray(activeCfg.blocks) ? activeCfg.blocks : [];
+        if (blocks.length !== 3) return false;
+
+        const blockTypes = blocks.map((b: any) => String(b?.blockType ?? '').trim()).sort();
+        const expected = ['ImageSurface', 'ObjectSurface', 'Stop'];
+        if (blockTypes.length !== expected.length) return false;
+        for (let i = 0; i < expected.length; i++) {
+            if (blockTypes[i] !== expected[i]) return false;
+        }
+
+        const opticalLen = Array.isArray(activeCfg.opticalSystem) ? activeCfg.opticalSystem.length : 0;
+        if (opticalLen > 3) return false;
+
+        return true;
+    } catch (_) {
+        return false;
+    }
+}
+
+async function maybeAutoRecoverDefaultLensData(): Promise<void> {
+    try {
+        if ((window as any).__cooptAutoRecoverDefaultLensDataStarted) return;
+        (window as any).__cooptAutoRecoverDefaultLensDataStarted = true;
+    } catch (_) {}
+
+    try {
+        // Never auto-recover while an explicit file/URL load is in progress.
+        if ((window as any).__cooptFileLoadInProgress) return;
+
+        const compressed = getCompressedStringFromLocation();
+        if (compressed) return;
+
+        const markerKey = 'coopt.autoRecoverDefaultLensData.v1';
+
+        const systemConfig = loadSystemConfigurations();
+        const markerDone = (() => {
+            try { return localStorage.getItem(markerKey) === 'done'; } catch (_) { return false; }
+        })();
+        const isPlaceholder = isThreeBlockPlaceholderConfiguration(systemConfig);
+        if (markerDone && !isPlaceholder) return;
+        if (!isPlaceholder) return;
+
+        let loadedFileName = '';
+        try {
+            const { getLoadedFileName } = await import('./loaded-file-storage.ts');
+            loadedFileName = String(getLoadedFileName() || '').trim();
+        } catch (_) {}
+        const normalizedLoadedName = loadedFileName.toLowerCase();
+        const looksDefaultLabel = normalizedLoadedName.includes('default-load.json') || normalizedLoadedName.includes('/default-load.json');
+        if (loadedFileName && !looksDefaultLabel) return;
+
+        const defaultData = await loadBundledExampleProjectJson('default-load.json');
+        const loaded = await __loadAllDataObjectIntoApp(defaultData, { filename: 'default-load.json' });
+        if (loaded) {
+            try { localStorage.setItem(markerKey, 'done'); } catch (_) {}
+            console.log('✅ [AutoRecover] Loaded default lens data from placeholder 3-block state.');
+        }
+    } catch (err) {
+        console.warn('⚠️ [AutoRecover] Failed to auto-recover default lens data:', err);
+    }
 }
 
 // Setup Share URL Button
@@ -6330,7 +6534,10 @@ function setupMagnificationChromaticAberrationButton(): void {
             } catch (_) {}
         };
 
-        w.showMagnificationChromaticAberrationDiagram({ onProgress });
+        const chiefRayEl = document.getElementById('mca-chief-ray-definition') as HTMLSelectElement | null;
+        const chiefRayDefinition = (chiefRayEl && chiefRayEl.value) ? chiefRayEl.value : 'stop-center';
+
+        w.showMagnificationChromaticAberrationDiagram({ onProgress, chiefRayDefinition });
     });
 }
 
@@ -6769,27 +6976,19 @@ let __cooptBlockInspectorLastSummary: any[] | null = null;
 let __cooptBlockInspectorLastGroups: any = null;
 let __cooptBlockInspectorLastBlockById: Map<string, any> | null = null;
 let __cooptBlockInspectorLastBlocksInOrder: any[] | null = null;
-const DESIGN_INTENT_QUICK_EDITOR_STORAGE_KEY = 'coopt.blockInspectorQuickEditorEnabled';
 let __designIntentQuickEditorDelegatedBindingInstalled = false;
+let __designIntentToolbarDelegatedBindingInstalled = false;
 
 function readDesignIntentQuickEditorEnabled(): boolean {
-    try {
-        const stored = localStorage.getItem(DESIGN_INTENT_QUICK_EDITOR_STORAGE_KEY);
-        if (stored === '0' || stored === 'false') return false;
-        if (stored === '1' || stored === 'true') return true;
-    } catch (_) {}
     return true;
 }
 
 function writeDesignIntentQuickEditorEnabled(enabled: boolean): void {
-    try {
-        localStorage.setItem(DESIGN_INTENT_QUICK_EDITOR_STORAGE_KEY, enabled ? '1' : '0');
-    } catch (_) {}
+    void enabled;
 }
 
 function syncDesignIntentQuickEditorToggle(): void {
-    const toggle = document.getElementById('design-intent-quick-editor-toggle') as HTMLInputElement | null;
-    if (toggle) toggle.checked = readDesignIntentQuickEditorEnabled();
+    // Quick editor is always enabled.
 }
 
 function rerenderBlockInspectorFromCache(): boolean {
@@ -6809,29 +7008,10 @@ function rerenderBlockInspectorFromCache(): boolean {
 
 function ensureDesignIntentQuickEditorToggleBinding(): void {
     if (__designIntentQuickEditorDelegatedBindingInstalled) {
-        syncDesignIntentQuickEditorToggle();
         return;
     }
 
-    document.addEventListener('click', (event) => {
-        const target = event.target as HTMLElement | null;
-        if (target && target.id === 'design-intent-quick-editor-toggle') {
-            try { event.stopPropagation(); } catch (_) {}
-        }
-    });
-
-    document.addEventListener('change', (event) => {
-        const target = event.target as HTMLInputElement | null;
-        if (!target || target.id !== 'design-intent-quick-editor-toggle') return;
-        writeDesignIntentQuickEditorEnabled(!!target.checked);
-        syncDesignIntentQuickEditorToggle();
-        if (!rerenderBlockInspectorFromCache()) {
-            try { refreshBlockInspector(); } catch (_) {}
-        }
-    });
-
     __designIntentQuickEditorDelegatedBindingInstalled = true;
-    syncDesignIntentQuickEditorToggle();
 }
 
 function __blocks_shouldMarkVar(v: any): boolean {
@@ -7008,6 +7188,7 @@ function __blocks_getVisibleParameterKeys(block: any): string[] {
         const kl = String(key ?? '').trim().toLowerCase();
         if (kl === 'chiefrayshiftx' || kl === 'chiefrayshifty' || kl === 'chiefrayshiftz') return false;
         if (kl === 'zoomgroupaprofile' || kl === 'zoomgroupbprofile') return false;
+        if (blockType === 'Doublet' && kl === 'bending') return false;
         if ((blockType === 'ObjectSurface' || blockType === 'ObjectPlane') && (kl === 'zoomposition' || kl === 'zoomgroupprofiles')) return false;
         if (blockType === 'Paraxial') {
             if (kl === 'material' || kl === 'abbe' || kl === 'vd' || kl === 'nd' || kl === 'rindex' || kl === 'bending') return false;
@@ -7042,7 +7223,7 @@ function __blocks_getVisibleParameterKeys(block: any): string[] {
         if (!keys.includes('focalLengthX')) keys.push('focalLengthX');
         if (!keys.includes('focalLengthY')) keys.push('focalLengthY');
     }
-    if (blockType === 'Lens' || blockType === 'PositiveLens' || blockType === 'Doublet') {
+    if (blockType === 'Lens' || blockType === 'PositiveLens') {
         if (!keys.includes('bending')) keys.push('bending');
     }
     if ((blockType === 'Lens' || blockType === 'PositiveLens') && !keys.includes('rindex')) keys.push('rindex');
@@ -7062,7 +7243,7 @@ function __blocks_getVisibleParameterKeys(block: any): string[] {
         if (!keys.includes('abbe3')) keys.push('abbe3');
     }
     if (blockType === 'Stop' && !keys.includes('semiDiameter')) keys.push('semiDiameter');
-    if (blockType !== 'Gap' && blockType !== 'AirGap' && blockType !== 'ImageSurface' && blockType !== 'ObjectSurface' && blockType !== 'ObjectPlane') {
+    if (blockType !== 'Gap' && blockType !== 'AirGap' && blockType !== 'Stop' && blockType !== 'ImageSurface' && blockType !== 'ObjectSurface' && blockType !== 'ObjectPlane') {
         if (!keys.includes('zoomGroup')) keys.push('zoomGroup');
     }
     if (blockType === 'Lens' || blockType === 'PositiveLens' || blockType === 'SingleSurface' || blockType === 'Mirror') {
@@ -7154,6 +7335,11 @@ function __blocks_setVarScope(blockId: string, key: string, scope: string): void
 
         const b = activeCfg.blocks.find((x: any) => x && String(x.blockId ?? '') === String(blockId));
         if (!b) return;
+        if (String(b?.blockType ?? '').trim() === 'Stop') {
+            b.variables = {};
+            saveSystemConfigurations(systemConfig);
+            return;
+        }
 
         const initialValue = ((String(key ?? '').trim().toLowerCase() === 'bending')
             && !!cooptGetBendingConfigForBlock(b))
@@ -7182,6 +7368,108 @@ function __blocks_setVarScope(blockId: string, key: string, scope: string): void
     } catch (_) {}
 }
 
+function __blocks_sequentialGroupKey(value: any): string {
+    return String(value ?? '').trim()
+        .replace(/^sequential-group:/, '')
+        .replace(/^sequential:/, '') || 'main';
+}
+
+function __blocks_ensureSequentialGroup(activeCfg: any, groupId: string): any {
+    if (!activeCfg || typeof activeCfg !== 'object') return null;
+    if (!Array.isArray(activeCfg.sequentialGroups)) activeCfg.sequentialGroups = [];
+    const key = __blocks_sequentialGroupKey(groupId);
+    let group = activeCfg.sequentialGroups.find((entry: any) => __blocks_sequentialGroupKey(entry?.id) === key);
+    if (!group) {
+        group = {
+            id: key,
+            label: key === 'main' ? 'Lens train 1' : `Lens train ${activeCfg.sequentialGroups.length + 1}`,
+            blockIds: [],
+            pathLabel: key === 'main' ? 'main' : key,
+            rootTransform: {
+                positionMm: { x: 0, y: 0, z: 0 },
+                rotationDeg: { x: 0, y: 0, z: 0 }
+            }
+        };
+        activeCfg.sequentialGroups.push(group);
+    }
+    if (!Array.isArray(group.blockIds)) group.blockIds = [];
+    return group;
+}
+
+function __blocks_assignSequentialBlockToGroup(activeCfg: any, blockId: string, groupId: string): boolean {
+    const id = String(blockId ?? '').trim();
+    if (!activeCfg || !id || !Array.isArray(activeCfg.blocks)) return false;
+    const block = activeCfg.blocks.find((entry: any) => String(entry?.blockId ?? '').trim() === id);
+    if (!block || isPhysicalBlockType(String(block?.blockType ?? ''))) return false;
+
+    const target = __blocks_ensureSequentialGroup(activeCfg, groupId);
+    if (!target) return false;
+    for (const group of activeCfg.sequentialGroups) {
+        if (!Array.isArray(group?.blockIds)) group.blockIds = [];
+        group.blockIds = group.blockIds.filter((candidate: any) => String(candidate ?? '').trim() !== id);
+    }
+    target.blockIds.push(id);
+    const orderById = new Map<string, number>();
+    activeCfg.blocks.forEach((entry: any, index: number) => {
+        const entryId = String(entry?.blockId ?? '').trim();
+        if (entryId) orderById.set(entryId, index);
+    });
+    target.blockIds.sort((left: any, right: any) => (
+        (orderById.get(String(left ?? '').trim()) ?? Number.MAX_SAFE_INTEGER)
+        - (orderById.get(String(right ?? '').trim()) ?? Number.MAX_SAFE_INTEGER)
+    ));
+    return true;
+}
+
+function __blocks_groupIdForBlock(activeCfg: any, blockId: string): string {
+    const id = String(blockId ?? '').trim();
+    if (!id) return '';
+    const group = (Array.isArray(activeCfg?.sequentialGroups) ? activeCfg.sequentialGroups : []).find((entry: any) => (
+        Array.isArray(entry?.blockIds)
+        && entry.blockIds.some((candidate: any) => String(candidate ?? '').trim() === id)
+    ));
+    if (group) return __blocks_sequentialGroupKey(group.id);
+    const block = Array.isArray(activeCfg?.blocks)
+        ? activeCfg.blocks.find((entry: any) => String(entry?.blockId ?? '').trim() === id)
+        : null;
+    return block && !isPhysicalBlockType(String(block?.blockType ?? '')) ? 'main' : '';
+}
+
+function __blocks_updateLensSectionInput(
+    sectionId: string,
+    port: LensSectionPort,
+    patch: Partial<LensSectionInputBinding>
+): void {
+    try {
+        const systemConfig = cooptLoadCanonicalDesignIntentSystemConfig();
+        if (!systemConfig || !Array.isArray(systemConfig.configurations)) return;
+        const activeCfg = systemConfig.configurations.find((entry: any) => (
+            String(entry?.id ?? '') === String(systemConfig.activeConfigId ?? '')
+        ));
+        if (!activeCfg) return;
+        normalizeLensSectionAnalysisInputs(activeCfg);
+        const current = getLensSectionInputBinding(activeCfg, sectionId, port);
+        setLensSectionInputBinding(activeCfg, { ...current, ...patch, sectionId, port });
+        if (!activeCfg.metadata || typeof activeCfg.metadata !== 'object') activeCfg.metadata = {};
+        activeCfg.metadata.modified = new Date().toISOString();
+        saveSystemConfigurationsFromTableConfig(systemConfig);
+        try { window.dispatchEvent(new CustomEvent('coopt:analysis-input-sets-updated')); } catch (_) {}
+        try { window.dispatchEvent(new CustomEvent('coopt:system-configurations-updated')); } catch (_) {}
+    } catch (_) {}
+}
+
+function __blocks_refreshExpandedRows(activeCfg: any): void {
+    try {
+        if (typeof expandBlocksToOpticalSystemRows === 'function' && Array.isArray(activeCfg?.blocks)) {
+            const exp = expandBlocksToOpticalSystemRows(activeCfg.blocks);
+            if (exp && Array.isArray(exp.rows)) {
+                activeCfg.opticalSystem = exp.rows;
+                try { if (typeof saveOpticalSystemTableData === 'function') saveOpticalSystemTableData(exp.rows as any); } catch (_) {}
+            }
+        }
+    } catch (_) {}
+}
+
 function __blocks_moveBlock(fromBlockId: string, toBlockId: string, position: 'before' | 'after'): void {
     try {
         const systemConfig = loadSystemConfigurations();
@@ -7200,16 +7488,49 @@ function __blocks_moveBlock(fromBlockId: string, toBlockId: string, position: 'b
         const finalIdx = (position === 'before') ? insertIdx : insertIdx + 1;
         blocks.splice(finalIdx, 0, moved);
 
+        const destinationGroupId = __blocks_groupIdForBlock(activeCfg, toBlockId);
+        if (destinationGroupId && !isPhysicalBlockType(String(moved?.blockType ?? ''))) {
+            __blocks_assignSequentialBlockToGroup(activeCfg, fromBlockId, destinationGroupId);
+        }
+
         // Re-expand optical system from new block order
-        try {
-            if (typeof expandBlocksToOpticalSystemRows === 'function') {
-                const exp = expandBlocksToOpticalSystemRows(blocks);
-                if (exp && Array.isArray(exp.rows)) {
-                    activeCfg.opticalSystem = exp.rows;
-                    try { if (typeof saveOpticalSystemTableData === 'function') saveOpticalSystemTableData(exp.rows as any); } catch (_) {}
-                }
-            }
-        } catch (_) {}
+        __blocks_refreshExpandedRows(activeCfg);
+
+        if (!activeCfg.metadata || typeof activeCfg.metadata !== 'object') activeCfg.metadata = {};
+        activeCfg.metadata.modified = new Date().toISOString();
+        saveSystemConfigurations(systemConfig);
+        try { refreshBlockInspector(); } catch (_) {}
+        try { if (typeof (w as any).loadActiveConfigurationToTables === 'function') (w as any).loadActiveConfigurationToTables({ applyToUI: true }); } catch (_) {}
+    } catch (_) {}
+}
+
+function __blocks_moveBlockToSequentialGroup(blockId: string, targetGroupId: string): void {
+    try {
+        const systemConfig = loadSystemConfigurations();
+        if (!systemConfig || !Array.isArray(systemConfig.configurations)) return;
+        const activeCfg = systemConfig.configurations.find((entry: any) => entry && String(entry.id) === String(systemConfig.activeConfigId));
+        if (!activeCfg || !Array.isArray(activeCfg.blocks)) return;
+
+        const id = String(blockId ?? '').trim();
+        const blockIndex = activeCfg.blocks.findIndex((entry: any) => String(entry?.blockId ?? '').trim() === id);
+        if (blockIndex < 0 || isPhysicalBlockType(String(activeCfg.blocks[blockIndex]?.blockType ?? ''))) return;
+
+        const target = __blocks_ensureSequentialGroup(activeCfg, targetGroupId);
+        if (!target) return;
+        const previousTargetIds = target.blockIds.map(String).filter((candidate: string) => candidate !== id);
+        const [moved] = activeCfg.blocks.splice(blockIndex, 1);
+        let insertIndex = activeCfg.blocks.length;
+        const lastTargetId = previousTargetIds[previousTargetIds.length - 1];
+        if (lastTargetId) {
+            const lastTargetIndex = activeCfg.blocks.findIndex((entry: any) => String(entry?.blockId ?? '').trim() === lastTargetId);
+            if (lastTargetIndex >= 0) insertIndex = lastTargetIndex + 1;
+        } else {
+            const imageIndex = activeCfg.blocks.findIndex((entry: any) => String(entry?.blockType ?? '').trim() === 'ImageSurface');
+            if (imageIndex >= 0) insertIndex = imageIndex;
+        }
+        activeCfg.blocks.splice(insertIndex, 0, moved);
+        __blocks_assignSequentialBlockToGroup(activeCfg, id, targetGroupId);
+        __blocks_refreshExpandedRows(activeCfg);
 
         if (!activeCfg.metadata || typeof activeCfg.metadata !== 'object') activeCfg.metadata = {};
         activeCfg.metadata.modified = new Date().toISOString();
@@ -7259,6 +7580,10 @@ function __blocks_setVarMode(blockId: string, key: string, enabled: boolean, sco
             const b = cfg.blocks.find((x: any) => x && String(x.blockId ?? '') === String(blockId));
             if (!b) {
                 missing.push({ configId: String(cfg?.id ?? '(none)'), configName: cfg?.name });
+                continue;
+            }
+            if (String(b?.blockType ?? '').trim() === 'Stop') {
+                b.variables = {};
                 continue;
             }
 
@@ -7342,13 +7667,31 @@ function __blocks_setParameterAndApertureModeBulk(enabled: boolean): { ok: boole
         }
 
         const activeId = systemConfig.activeConfigId;
-        const activeCfg = systemConfig.configurations.find((c: any) => c && c.id === activeId) || null;
+        const activeCfg = systemConfig.configurations.find((c: any) => c && String(c.id) === String(activeId))
+            || systemConfig.configurations[0]
+            || null;
         if (!activeCfg || !Array.isArray(activeCfg.blocks)) {
             return { ok: false, changedCount: 0, reason: 'active configuration or blocks not found' };
         }
 
         const beforeBlocks = JSON.parse(JSON.stringify(activeCfg.blocks));
         let changedCount = 0;
+
+        const getBulkTargetState = (currentVarEntry: any): { mode: 'V' | 'F'; scope: 'perConfig' | 'global' } => {
+            if (!enabled) {
+                return { mode: 'F', scope: 'perConfig' };
+            }
+
+            const isEnabled = __blocks_shouldMarkVar(currentVarEntry);
+            const currentScope = __blocks_getVarScope(currentVarEntry);
+            if (!isEnabled) {
+                return { mode: 'V', scope: 'perConfig' };
+            }
+            return {
+                mode: 'V',
+                scope: currentScope === 'global' ? 'perConfig' : 'global'
+            };
+        };
 
         for (const block of activeCfg.blocks) {
             if (!block || typeof block !== 'object') continue;
@@ -7359,35 +7702,56 @@ function __blocks_setParameterAndApertureModeBulk(enabled: boolean): { ok: boole
 
             const params = (block.parameters && typeof block.parameters === 'object') ? block.parameters : null;
             const blockType = String(block?.blockType || block?.type || 'unknown');
+            if (blockType === 'Stop') {
+                if (Object.keys(block.variables).length > 0) changedCount++;
+                block.variables = {};
+                continue;
+            }
             const paramKeys = __blocks_getVisibleParameterKeys(block);
             for (const key of paramKeys) {
-                const mode = __blocks_getBulkOptimizeModeForParameter(block, key, enabled);
+                const currentVarEntry = __blocks_getVarEntryForKey(block.variables, key);
+                const targetState = getBulkTargetState(currentVarEntry);
+                const mode = enabled
+                    ? __blocks_getBulkOptimizeModeForParameter(block, key, true)
+                    : 'F';
                 const initialValue = ((String(key ?? '').trim().toLowerCase() === 'bending')
                     && !!cooptGetBendingConfigForBlock(block))
                     ? cooptComputeLensBendingValue(block, blockType)
                     : (cooptGetBlockNumericValue(block, key) ?? params?.[key] ?? '');
-                if (!block.variables[key] || typeof block.variables[key] !== 'object') {
-                    block.variables[key] = { value: initialValue };
+                const storageKey = __blocks_resolveVarStorageKey(block.variables, key) || String(key ?? '').trim();
+                if (!block.variables[storageKey] || typeof block.variables[storageKey] !== 'object') {
+                    block.variables[storageKey] = { value: initialValue };
                 }
-                if (Object.prototype.hasOwnProperty.call(block.variables[key], 'value') === false) {
-                    block.variables[key].value = initialValue;
+                if (Object.prototype.hasOwnProperty.call(block.variables[storageKey], 'value') === false) {
+                    block.variables[storageKey].value = initialValue;
                 }
-                if (!block.variables[key].optimize || typeof block.variables[key].optimize !== 'object') {
-                    block.variables[key].optimize = {};
+                if (!block.variables[storageKey].optimize || typeof block.variables[storageKey].optimize !== 'object') {
+                    block.variables[storageKey].optimize = {};
                 }
 
-                const prevMode = String(block.variables[key].optimize.mode ?? '').trim();
+                const prevMode = String(block.variables[storageKey].optimize.mode ?? '').trim();
+                const prevScope = String(block.variables[storageKey].optimize.scope ?? '').trim();
                 if (prevMode !== mode) changedCount++;
-                block.variables[key].optimize.mode = mode;
-                if (!block.variables[key].optimize.scope) {
-                    block.variables[key].optimize.scope = 'perConfig';
+                if (prevScope !== targetState.scope) changedCount++;
+                block.variables[storageKey].optimize.mode = mode;
+                block.variables[storageKey].optimize.scope = targetState.scope;
+
+                const aliasKey = __blocks_getAliasKeyForMaterialFamily(storageKey);
+                if (aliasKey && block.variables[aliasKey] && typeof block.variables[aliasKey] === 'object') {
+                    if (!block.variables[aliasKey].optimize || typeof block.variables[aliasKey].optimize !== 'object') {
+                        block.variables[aliasKey].optimize = {};
+                    }
+                    block.variables[aliasKey].optimize.mode = mode;
+                    block.variables[aliasKey].optimize.scope = targetState.scope;
                 }
             }
 
             const aperture = (block.aperture && typeof block.aperture === 'object') ? block.aperture : null;
             const apertureKeys = __blocks_getVisibleApertureKeys(block);
             for (const key of apertureKeys) {
-                const mode = enabled ? 'V' : 'F';
+                const currentVarEntry = __blocks_getVarEntryForKey(block.variables, key);
+                const targetState = getBulkTargetState(currentVarEntry);
+                const mode = targetState.mode;
                 if (!block.variables[key] || typeof block.variables[key] !== 'object') {
                     block.variables[key] = { value: aperture ? aperture[key] : '' };
                 }
@@ -7399,15 +7763,22 @@ function __blocks_setParameterAndApertureModeBulk(enabled: boolean): { ok: boole
                 }
 
                 const prevMode = String(block.variables[key].optimize.mode ?? '').trim();
+                const prevScope = String(block.variables[key].optimize.scope ?? '').trim();
                 if (prevMode !== mode) changedCount++;
+                if (prevScope !== targetState.scope) changedCount++;
                 block.variables[key].optimize.mode = mode;
-                if (!block.variables[key].optimize.scope) {
-                    block.variables[key].optimize.scope = 'perConfig';
-                }
+                block.variables[key].optimize.scope = targetState.scope;
             }
         }
 
         if (changedCount <= 0) {
+            __cooptScheduleDesignIntentUiRefresh({
+                systemConfig,
+                activeConfigId: String(activeCfg.id ?? activeId ?? ''),
+                refreshBlockInspector: true,
+                triggerRender: true,
+                debounceMs: 40,
+            });
             return { ok: true, changedCount: 0 };
         }
 
@@ -7455,18 +7826,41 @@ function formatBlockPreview(block: any): string {
     };
 
     const type = String(b.blockType ?? '');
+    if (isPhysicalBlockType(type)) {
+        const p = b.parameters ?? {};
+        const xyz = `Offset XYZ=${String(p.positionXmm ?? 0)},${String(p.positionYmm ?? 0)},${String(p.positionZmm ?? 0)} mm`;
+        if (type === 'BroadbandSource') return `${p.minWavelengthNm ?? '—'}–${p.maxWavelengthNm ?? '—'} nm · ${p.totalPowerW ?? '—'} W · rays R${p.renderSpatialSamples ?? Math.min(9, p.spatialSamples ?? 9)}/D${p.detectorSpatialSamples ?? p.spatialSamples ?? 81} · ${xyz}`;
+        if (type === 'FrequencyCombSource') return `f_rep=${p.repetitionRateHz ?? '—'} Hz · f_ceo=${p.ceoFrequencyHz ?? '—'} Hz · rays R${p.renderSpatialSamples ?? Math.min(9, p.spatialSamples ?? 9)}/D${p.detectorSpatialSamples ?? p.spatialSamples ?? 81} · ${xyz}`;
+        if (type === 'BeamSplitter') {
+            const model = String(p.beamSplitterModel ?? 'ideal');
+            const modelLabel = model === 'ideal' ? 'Ideal' : model.charAt(0).toUpperCase() + model.slice(1);
+            const substrate = model === 'ideal'
+                ? ''
+                : ` · n(d)=${p.substrateIndexNd ?? '—'} · t=${p.substrateThicknessMm ?? '—'} mm`;
+            return `${modelLabel} · R/T=${p.reflectance ?? '—'}/${p.transmittance ?? '—'}${substrate} · ${xyz}`;
+        }
+        if (type === 'ReflectionGrating') return `${p.grooveDensityLinesPerMm ?? '—'} lines/mm · order ${p.order ?? '—'} · ${xyz}`;
+        if (type === 'AreaDetector') return `${p.pixelCountX ?? '—'}×${p.pixelCountY ?? '—'} · ${p.pixelPitchUm ?? '—'} µm · ${xyz}`;
+        if (type === 'TimeDetector') return `${p.samplingRateHz ?? '—'} Hz · ${p.sampleCount ?? '—'} samples · ${xyz}`;
+        if (type === 'Target') return `${p.profile ?? 'flat'} / ${p.interaction ?? 'specular'} · ${xyz}`;
+        return `${p.widthMm ?? '—'}×${p.heightMm ?? '—'}×${p.depthMm ?? '—'} mm · ${xyz}`;
+    }
+
     const isAsphereType = (v: any): boolean => {
         const s = String(v ?? '').trim().toLowerCase().replace(/\s+/g, '');
         return s.includes('aspheric');
     };
     
     if (type === 'Paraxial') {
-        const flx = pick('focalLengthX') || pick('focalLength');
-        const fly = pick('focalLengthY') || pick('focalLength');
+        const shared = pick('focalLength');
+        const explicitX = pick('focalLengthX');
+        const explicitY = pick('focalLengthY');
+        const flx = String(explicitX) !== '' ? explicitX : shared;
+        const fly = String(explicitY) !== '' ? explicitY : shared;
         const parts = [];
         if (String(flx) !== '' || String(fly) !== '') {
-            parts.push(`Fx=${String(flx || fly)}`);
-            parts.push(`Fy=${String(fly || flx)}`);
+            parts.push(`Fx=${String(String(flx) !== '' ? flx : fly)}`);
+            parts.push(`Fy=${String(String(fly) !== '' ? fly : flx)}`);
         }
         return parts.join(' ');
     }
@@ -7683,12 +8077,6 @@ function cooptGetBendingConfigForBlock(blockOrType: any): {
 }
 
 function cooptComputeLensBendingValue(blockOrParams: any, blockType: string = 'Lens'): number | '' {
-    if (isDoubletBendingBlock(blockType)) {
-        const block = (blockOrParams && typeof blockOrParams === 'object' && (blockOrParams.parameters || blockOrParams.variables))
-            ? blockOrParams
-            : { blockType, parameters: blockOrParams };
-        return getDoubletBendingCurrentValue(block);
-    }
     const config = cooptGetBendingConfigForBlock(blockType);
     if (!config) return '';
     const block = (blockOrParams && typeof blockOrParams === 'object' && (blockOrParams.parameters || blockOrParams.variables))
@@ -8028,30 +8416,31 @@ function __cooptRequestRenderRedrawWithRows(rowsSnapshot: any[] | null): void {
         return;
     }
 
-    let rows = Array.isArray(rowsSnapshot) ? rowsSnapshot : [];
-    let objectRows: any[] = [];
     try {
-        if (typeof w.getObjectRows === 'function') {
-            const liveTableRows = w.getObjectRows(w.tableObject);
-            if (Array.isArray(liveTableRows) && liveTableRows.length > 0) {
-                objectRows = liveTableRows.slice();
-            }
+        if (typeof (w as any).__cooptFlushPendingRowsToBlocks === 'function') {
+            (w as any).__cooptFlushPendingRowsToBlocks();
         }
     } catch (_) {}
+
+    let rows = Array.isArray(rowsSnapshot) ? rowsSnapshot.slice() : [];
+    let objectRows: any[] = [];
+    let runtimeSystemConfig: any = null;
+    let activeConfig: any = null;
+
     try {
-        const runtimeSystemConfig = __cooptGetSystemConfig();
-        const activeConfig = runtimeSystemConfig?.configurations?.find((cfg: any) => cfg && String(cfg.id) === String(runtimeSystemConfig?.activeConfigId))
+        runtimeSystemConfig = __cooptGetSystemConfig();
+        activeConfig = runtimeSystemConfig?.configurations?.find((cfg: any) => cfg && String(cfg.id) === String(runtimeSystemConfig?.activeConfigId))
             || runtimeSystemConfig?.configurations?.[0]
             || null;
-        if (objectRows.length === 0 && Array.isArray(activeConfig?.object) && activeConfig.object.length > 0) {
-            objectRows = activeConfig.object.slice();
-        }
-        if (rows.length === 0) {
-            const activeBlocks = Array.isArray(activeConfig?.blocks) ? activeConfig.blocks : [];
-            if (Array.isArray(activeConfig?.opticalSystem) && activeConfig.opticalSystem.length > 0) {
+    } catch (_) {}
+
+    if (rows.length === 0) {
+        try {
+            if (shouldPreferImportedOpticalRows(activeConfig) && Array.isArray(activeConfig?.opticalSystem) && activeConfig.opticalSystem.length > 0) {
                 rows = activeConfig.opticalSystem.slice();
-            } else if (activeBlocks.length > 0) {
-                const legacyRows = Array.isArray(activeConfig?.opticalSystem) ? activeConfig.opticalSystem : [];
+            }
+            const activeBlocks = Array.isArray(activeConfig?.blocks) ? activeConfig.blocks : [];
+            if (rows.length === 0 && activeBlocks.length > 0) {
                 const autoGapResult = cooptAutoApplyGapThicknessModes(activeBlocks, '');
                 const expandedRows = Array.isArray(autoGapResult?.rows)
                     ? autoGapResult.rows
@@ -8060,22 +8449,29 @@ function __cooptRequestRenderRedrawWithRows(rowsSnapshot: any[] | null): void {
                         return expanded && Array.isArray(expanded.rows) ? expanded.rows : [];
                     })();
                 if (expandedRows.length > 0) {
-                    cooptPreserveLegacySemidiaIntoExpanded(expandedRows, legacyRows);
                     rows = expandedRows.slice();
                     try {
                         activeConfig.opticalSystem = expandedRows;
                     } catch (_) {}
                 }
+            } else if (rows.length === 0 && Array.isArray(activeConfig?.opticalSystem) && activeConfig.opticalSystem.length > 0) {
+                rows = activeConfig.opticalSystem.slice();
+            }
+        } catch (_) {}
+    }
+
+    try {
+        if (typeof w.getObjectRows === 'function') {
+            const tableRows = w.getObjectRows(w.tableObject);
+            if (Array.isArray(tableRows) && tableRows.length > 0) {
+                objectRows = tableRows.slice();
             }
         }
     } catch (_) {}
     if (objectRows.length === 0) {
         try {
-            if (typeof w.getObjectRows === 'function') {
-                const tableRows = w.getObjectRows(w.tableObject);
-                if (Array.isArray(tableRows) && tableRows.length > 0) {
-                    objectRows = tableRows.slice();
-                }
+            if (Array.isArray(activeConfig?.object) && activeConfig.object.length > 0) {
+                objectRows = activeConfig.object.slice();
             }
         } catch (_) {}
     }
@@ -8086,7 +8482,7 @@ function __cooptRequestRenderRedrawWithRows(rowsSnapshot: any[] | null): void {
     __cooptPendingRenderSyncRequest = {
         rows: Array.isArray(rows) ? rows.slice() : [],
         objectRows: Array.isArray(objectRows) ? objectRows.slice() : [],
-        systemConfig: __cooptGetSystemConfig(),
+        systemConfig: runtimeSystemConfig,
     };
 
     if (__cooptRenderSyncTimer !== null) {
@@ -8150,10 +8546,6 @@ function __cooptRequestRenderRedrawWithRows(rowsSnapshot: any[] | null): void {
                     popup.postMessage({ action: 'request-redraw', rows: renderRowsPayload, objectRows: renderObjectRowsPayload, systemConfig, ts: token, token }, '*');
                 }
             }
-        } catch (_) {}
-
-        try {
-            localStorage.setItem('coopt.renderSyncRequest', JSON.stringify({ ts: token, token, rows: renderRowsPayload, objectRows: renderObjectRowsPayload, systemConfig, senderId: getOrCreateCooptWindowSyncSenderId() }));
         } catch (_) {}
 
         try {
@@ -8306,47 +8698,8 @@ function cooptApplyBlockValue(blockId: string, path: string, oldValue: any, newV
     if (!block) return;
 
     const blockType = String(block?.blockType ?? '').trim();
-    if ((blockType === 'Lens' || blockType === 'PositiveLens' || blockType === 'Doublet') && String(path) === 'parameters.bending') {
-        if (blockType === 'Doublet') {
-            const bendingUpdate = resolveDoubletBendingUpdate(block, newValue);
-            if (!bendingUpdate) {
-                try { refreshBlockInspector(); } catch (_) {}
-                return;
-            }
-
-            const oldBase = cooptCloneJsonValue(block?.metadata?.[DOUBLET_BENDING_BASE_KEY]);
-            try {
-                if (w.undoHistory && w.CompoundCommand && w.SetBlockParameterCommand && !w.undoHistory.isExecuting) {
-                    const cmd = new w.CompoundCommand(`Set ${String(blockId)}.bending`);
-                    cmd.addCommand(new w.SetBlockParameterCommand(activeConfig.name, String(blockId), 'parameters.radius1', bendingUpdate.oldRadius1, bendingUpdate.newRadius1));
-                    cmd.addCommand(new w.SetBlockParameterCommand(activeConfig.name, String(blockId), 'parameters.radius2', bendingUpdate.oldRadius2, bendingUpdate.newRadius2));
-                    cmd.addCommand(new w.SetBlockParameterCommand(activeConfig.name, String(blockId), 'parameters.radius3', bendingUpdate.oldRadius3, bendingUpdate.newRadius3));
-                    cmd.addCommand(new w.SetBlockParameterCommand(activeConfig.name, String(blockId), 'parameters.bending', block?.parameters?.bending, bendingUpdate.bending));
-                    cmd.addCommand(new w.SetBlockParameterCommand(activeConfig.name, String(blockId), `metadata.${DOUBLET_BENDING_BASE_KEY}`, oldBase, cooptCloneJsonValue(bendingUpdate.baseCurvatures)));
-                    w.undoHistory.record(cmd);
-                }
-            } catch (_) {}
-
-            cooptSetNestedValue(block, 'parameters.radius1', bendingUpdate.newRadius1);
-            cooptSetNestedValue(block, 'parameters.radius2', bendingUpdate.newRadius2);
-            cooptSetNestedValue(block, 'parameters.radius3', bendingUpdate.newRadius3);
-            cooptSetNestedValue(block, 'parameters.bending', bendingUpdate.bending);
-            cooptSetNestedValue(block, `metadata.${DOUBLET_BENDING_BASE_KEY}`, cooptCloneJsonValue(bendingUpdate.baseCurvatures));
-            if (block.variables?.radius1 && typeof block.variables.radius1 === 'object' && Object.prototype.hasOwnProperty.call(block.variables.radius1, 'value')) {
-                block.variables.radius1.value = bendingUpdate.newRadius1;
-            }
-            if (block.variables?.radius2 && typeof block.variables.radius2 === 'object' && Object.prototype.hasOwnProperty.call(block.variables.radius2, 'value')) {
-                block.variables.radius2.value = bendingUpdate.newRadius2;
-            }
-            if (block.variables?.radius3 && typeof block.variables.radius3 === 'object' && Object.prototype.hasOwnProperty.call(block.variables.radius3, 'value')) {
-                block.variables.radius3.value = bendingUpdate.newRadius3;
-            }
-            if (block.variables?.bending && typeof block.variables.bending === 'object' && Object.prototype.hasOwnProperty.call(block.variables.bending, 'value')) {
-                block.variables.bending.value = bendingUpdate.bending;
-            }
-        }
-
-        if (blockType !== 'Doublet') {
+    const isPhysicalAssemblyChange = isPhysicalBlockType(blockType);
+    if ((blockType === 'Lens' || blockType === 'PositiveLens') && String(path) === 'parameters.bending') {
             const bendingUpdate = cooptResolveLensBendingUpdate(block, newValue);
             if (!bendingUpdate) {
                 try { refreshBlockInspector(); } catch (_) {}
@@ -8384,7 +8737,6 @@ function cooptApplyBlockValue(blockId: string, path: string, oldValue: any, newV
             if (block.variables?.bending && typeof block.variables.bending === 'object' && Object.prototype.hasOwnProperty.call(block.variables.bending, 'value')) {
                 block.variables.bending.value = Number(newValue);
             }
-        }
     } else {
 
         if (oldValue !== newValue) {
@@ -8397,16 +8749,7 @@ function cooptApplyBlockValue(blockId: string, path: string, oldValue: any, newV
         }
 
         cooptSetNestedValue(block, path, newValue);
-    }
-    if (blockType === 'Doublet' && /^parameters\.radius[123]$/.test(String(path))) {
-        const bending = syncDoubletBendingState(block);
-        if (block.variables?.bending && typeof block.variables.bending === 'object' && Object.prototype.hasOwnProperty.call(block.variables.bending, 'value')) {
-            block.variables.bending.value = bending;
-        }
-        const baseCurvatures = cooptCloneJsonValue(block?.metadata?.[DOUBLET_BENDING_BASE_KEY]);
-        if (baseCurvatures) {
-            storeDoubletBendingBaseCurvatures(block, baseCurvatures);
-        }
+        syncDesignIntentParameterToVariable(block, path, newValue);
     }
     if (blockType === 'ImageSurface' && String(path) === 'parameters.semidia') {
         const semidiaText = String(newValue ?? '').trim().toLowerCase();
@@ -8436,9 +8779,12 @@ function cooptApplyBlockValue(blockId: string, path: string, oldValue: any, newV
         w.__cooptPreferRuntimeSystemConfig = true;
     } catch (_) {}
 
+    const activeConfigId = String(systemConfig?.activeConfigId ?? activeConfig?.id ?? '');
+    __cooptRememberBlockVariablesForConfig(activeConfigId, [block]);
+
     __cooptBlockParamPendingRefresh = {
         systemConfig,
-        activeConfigId: String(systemConfig?.activeConfigId ?? activeConfig?.id ?? ''),
+        activeConfigId,
         changedPath: String(path ?? '')
     };
 
@@ -8512,8 +8858,8 @@ function cooptApplyBlockValue(blockId: string, path: string, oldValue: any, newV
             }
             __cooptRequestRenderRedrawWithRows(rowsSnapshot);
             try { delete w.__cooptDeferDerivedUiUntil; } catch (_) {}
-        }, 650);
-    }, 420);
+        }, isPhysicalAssemblyChange ? 0 : 650);
+    }, isPhysicalAssemblyChange ? 40 : 420);
 }
 
 const ZOOM_GROUP_OPTIONS = ['Fixed', ...Array.from({ length: 26 }, (_, index) => String.fromCharCode(65 + index))];
@@ -8813,38 +9159,7 @@ function __zoom_parseLawGroupNames(rawValue: any): string[] {
         if (window.Plotly && typeof window.Plotly.newPlot === 'function') {
             return;
         }
-
-        if (!__zoomPlotlyLoadPromise) {
-            __zoomPlotlyLoadPromise = new Promise<void>((resolve, reject) => {
-                const existing = document.querySelector('script[data-coopt-plotly="1"]') as HTMLScriptElement | null;
-                if (existing) {
-                    if (window.Plotly && typeof window.Plotly.newPlot === 'function') {
-                        resolve();
-                        return;
-                    }
-                    existing.addEventListener('load', () => resolve(), { once: true });
-                    existing.addEventListener('error', () => reject(new Error('Failed to load Plotly')), { once: true });
-                    return;
-                }
-
-                const script = document.createElement('script');
-                script.src = 'https://cdn.plot.ly/plotly-2.32.0.min.js';
-                script.async = true;
-                script.setAttribute('data-coopt-plotly', '1');
-                script.addEventListener('load', () => resolve(), { once: true });
-                script.addEventListener('error', () => reject(new Error('Failed to load Plotly')), { once: true });
-                document.head.appendChild(script);
-            }).finally(() => {
-                if (!(window.Plotly && typeof window.Plotly.newPlot === 'function')) {
-                    __zoomPlotlyLoadPromise = null;
-                }
-            });
-        }
-
-        await __zoomPlotlyLoadPromise;
-        if (!(window.Plotly && typeof window.Plotly.newPlot === 'function')) {
-            throw new Error('Plotly is unavailable');
-        }
+        throw new Error('Plotly is unavailable; the bundled Plotly 3.7.0 module has not loaded');
     }
 
     async function __zoom_renderCompensationChart(target: HTMLElement, compensation: any): Promise<void> {
@@ -9104,7 +9419,7 @@ function __zoom_collectState(): any {
 
         const state = __zoom_collectState();
         if (!state || !state.available) {
-                configName.textContent = 'No zoom controller on active config';
+                setUiLabel(configName, "No zoom controller on active config");
                 zoomValue.textContent = '0.00';
                 zoomSlider.value = '0';
                 zoomSlider.disabled = true;
@@ -9124,7 +9439,7 @@ function __zoom_collectState(): any {
                 emptyState.style.display = '';
                 lawError.textContent = '';
                 lawError.style.display = 'none';
-                renderChips(groupChips, [], 'ZG ', 'design-intent-zoom-chip design-intent-zoom-chip-group', 'No zoom groups');
+                renderChips(groupChips, [], '', 'design-intent-zoom-chip design-intent-zoom-chip-group', 'No zoom groups');
                 renderChips(lawChips, [], 'Law ', 'design-intent-zoom-chip design-intent-zoom-chip-law', 'No zoom laws');
                 return;
         }
@@ -9147,7 +9462,7 @@ function __zoom_collectState(): any {
         compSamplesInput.value = String(Number(state.compensationSamples || 33));
         body.style.display = '';
         emptyState.style.display = 'none';
-        renderChips(groupChips, state.groupNames || [], 'ZG ', 'design-intent-zoom-chip design-intent-zoom-chip-group', 'No zoom groups');
+        renderChips(groupChips, state.groupNames || [], '', 'design-intent-zoom-chip design-intent-zoom-chip-group', 'No zoom groups');
         renderChips(lawChips, state.lawGroups || [], 'Law ', 'design-intent-zoom-chip design-intent-zoom-chip-law', 'No zoom laws');
         if (Array.isArray(state.lawErrors) && state.lawErrors.length > 0) {
             lawError.textContent = state.lawErrors[0];
@@ -9360,7 +9675,7 @@ function openZoomControlWindow(): void {
                     slider.value = '0';
                     lawError.textContent = '';
                     lawError.style.display = 'none';
-                    renderChips(groupChips, [], 'chip-group', 'ZG ');
+                    renderChips(groupChips, [], 'chip-group', '');
                     renderChips(lawChips, [], 'chip-law', 'Law ');
                     if (!suspendTextSync) lawsInput.value = '';
                     return;
@@ -9369,7 +9684,7 @@ function openZoomControlWindow(): void {
                 configName.textContent = state.configName || 'Active config';
                 zoomValue.textContent = Number(state.zoomPosition || 0).toFixed(2);
                 slider.value = String(state.zoomPosition || 0);
-                renderChips(groupChips, state.groupNames || [], 'chip-group', 'ZG ');
+                renderChips(groupChips, state.groupNames || [], 'chip-group', '');
                 renderChips(lawChips, state.lawGroups || [], 'chip-law', 'Law ');
                 if (Array.isArray(state.lawErrors) && state.lawErrors.length > 0) {
                     lawError.textContent = state.lawErrors[0];
@@ -9427,6 +9742,7 @@ function openZoomControlWindow(): void {
 </body>
 </html>`);
         popup.document.close();
+        installAppearance(popup);
 }
 
 try {
@@ -9453,7 +9769,298 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
     syncDesignIntentQuickEditorToggle();
     const activeCfg = (typeof getActiveConfiguration === 'function') ? getActiveConfiguration() : null;
     const activeConfigIdForInspector = String(activeCfg?.id ?? '').trim();
+    type AssemblyParameterChoice = { value: string | number | boolean; label: string };
+    type AssemblyParameterPresentation = { label: string; compactLabel?: string; help: string; choices?: AssemblyParameterChoice[] };
+    const getAssemblyParameterPresentation = (type: string, rawKey: string): AssemblyParameterPresentation | null => {
+        if (!isPhysicalBlockType(type)) return null;
+        const common: Record<string, AssemblyParameterPresentation> = {
+            positionXmm: { label: 'Position X (mm)', compactLabel: 'X (mm)', help: 'Manual offset along the world X axis from the automatic port placement.' },
+            positionYmm: { label: 'Position Y (mm)', compactLabel: 'Y (mm)', help: 'Manual offset along the world Y axis from the automatic port placement.' },
+            positionZmm: { label: 'Position Z (mm)', compactLabel: 'Z (mm)', help: 'Manual offset along the world Z axis from the automatic port placement.' },
+            rotationXdeg: { label: 'Rotation X (deg)', compactLabel: 'Rot. X', help: 'Manual rotation about the component X axis, in degrees.' },
+            rotationYdeg: { label: 'Rotation Y (deg)', compactLabel: 'Rot. Y', help: 'Manual rotation about the component Y axis, in degrees.' },
+            rotationZdeg: { label: 'Rotation Z (deg)', compactLabel: 'Rot. Z', help: 'Manual rotation about the component Z axis, in degrees.' },
+            widthMm: { label: 'Body width (mm)', compactLabel: 'Width (mm)', help: 'Physical outer width used by Render, fit and collision checks.' },
+            heightMm: { label: 'Body height (mm)', compactLabel: 'Height (mm)', help: 'Physical outer height used by Render, fit and collision checks.' },
+            depthMm: { label: 'Body depth (mm)', compactLabel: 'Depth (mm)', help: 'Physical length along the local optical axis.' },
+            apertureDiameterMm: { label: 'Clear aperture (mm)', help: 'Usable optical diameter; rays outside this aperture are clipped.' },
+            substrateMaterial: { label: 'Substrate glass', help: 'Catalog glass uses its wavelength-dependent dispersion formula. Leave blank to use nd and Abbe number below.' },
+            substrateIndexNd: { label: 'Substrate index nd', help: 'Index at 587.5618 nm for a custom substrate. Used when Substrate glass is blank.' },
+            substrateAbbeNumber: { label: 'Substrate Abbe number', help: 'With blank Substrate glass, a positive Abbe number gives a Cauchy dispersion estimate; 0 gives a constant index. Catalog glass uses its own dispersion coefficients.' },
+            initialPhaseRad: { label: 'Initial phase (rad)', help: 'Optical phase at the source exit.' },
+            relativeDelayFs: { label: 'Relative delay (fs)', help: 'Spectral phase slope relative to the source center frequency.' },
+            groupDelayDispersionFs2: { label: 'Group-delay dispersion (fs²)', help: 'Quadratic spectral phase at the source exit. Shared source phase cancels between two arms split from the same source.' },
+            dimensionConfidence: {
+                label: 'Dimension confidence',
+                help: 'Exact means measured input, Estimated uses an assumed envelope, and Missing prevents a confirmed volume.',
+                choices: [
+                    { value: 'Exact', label: 'Exact' },
+                    { value: 'Estimated', label: 'Estimated' },
+                    { value: 'Missing', label: 'Missing' },
+                ],
+            },
+            radialClearanceMm: { label: 'Radial clearance (mm)', help: 'Mechanical allowance added around the optical body.' },
+            axialClearanceMm: { label: 'Axial clearance (mm)', help: 'Mechanical allowance added before and after the optical body.' },
+            centerWavelengthNm: { label: 'Center wavelength (nm)', compactLabel: 'Center λ (nm)', help: 'Center of the emitted optical spectrum.' },
+            totalPowerW: { label: 'Total optical power (W)', compactLabel: 'Power (W)', help: 'Total power distributed across all spatial samples and wavelengths or comb lines.' },
+            beamDiameterMm: { label: 'Beam diameter (mm)', help: 'Diameter of the emitted beam at the Source end face.' },
+            sourceModel: {
+                label: 'Emission model',
+                help: 'Fiber facet uses the numerical aperture and ambient refractive index to derive the launch half-angle.',
+                choices: [
+                    { value: 'fiber-facet', label: 'Fiber facet' },
+                    { value: 'collimated', label: 'Collimated beam' },
+                ],
+            },
+            numericalAperture: { label: 'Numerical aperture (NA)', compactLabel: 'NA', help: 'Source-side numerical aperture. In air, NA 0.1 corresponds to a 5.739 deg launch half-angle.' },
+            ambientRefractiveIndex: { label: 'Ambient refractive index', compactLabel: 'Ambient n', help: 'Refractive index immediately outside the emitting facet; use 1.0 for air.' },
+            coherenceGroupId: { label: 'Coherence group', help: 'Only fields with the same group and optical frequency are added coherently.' },
+            renderSpatialSamples: { label: 'Render rays / wavelength', compactLabel: 'Render rays', help: 'Pupil ray samples emitted per wavelength or comb line for the live Render view. Keep this modest for responsive editing.' },
+            detectorSpatialSamples: { label: 'Detector rays / wavelength', compactLabel: 'Signal rays', help: 'Pupil ray samples emitted per wavelength or comb line when Coherent Signal calculates Detector power and phase.' },
+            reflectance: { label: 'Reflectance R', compactLabel: 'Reflectance', help: 'Fraction of incident optical power sent into the reflected path.' },
+            transmittance: { label: 'Transmittance T', compactLabel: 'Transmittance', help: 'Fraction of incident optical power sent into the transmitted path.' },
+            transmission: { label: 'Transmission T', compactLabel: 'Transmission', help: 'Fraction of incident optical power passed by this component.' },
+            interaction: { label: 'Ray interaction', help: 'Selects how a ray is reflected, scattered, transmitted or absorbed at this component.' },
+        };
+        const byType: Partial<Record<PhysicalBlockType, Record<string, AssemblyParameterPresentation>>> = {
+            BroadbandSource: {
+                minWavelengthNm: { label: 'Minimum wavelength (nm)', compactLabel: 'Min λ (nm)', help: 'Shortest wavelength included in the emitted spectrum.' },
+                maxWavelengthNm: { label: 'Maximum wavelength (nm)', compactLabel: 'Max λ (nm)', help: 'Longest wavelength included in the emitted spectrum.' },
+                spectralSamples: { label: 'Spectral samples', help: 'Number of wavelength samples used between the minimum and maximum wavelengths.' },
+                divergenceDeg: { label: 'Launch half-angle (deg)', help: 'Fallback angular half-width. When Numerical aperture is present, the half-angle is derived from asin(NA / ambient n).' },
+                spectralShape: {
+                    label: 'Spectral profile',
+                    help: 'Selects the wavelength-domain power envelope.',
+                    choices: [
+                        { value: 'gaussian', label: 'Gaussian' },
+                        { value: 'flat', label: 'Flat' },
+                        { value: 'csv', label: 'CSV data' },
+                    ],
+                },
+                spatialProfile: {
+                    label: 'Spatial profile',
+                    help: 'Gaussian weights rays toward the axis; Top-hat uses uniform irradiance.',
+                    choices: [
+                        { value: 'gaussian', label: 'Gaussian' },
+                        { value: 'top-hat', label: 'Top-hat' },
+                    ],
+                },
+                spatialSamples: { label: 'Legacy shared ray samples', help: 'Compatibility value used only when separate Render and Detector ray counts are absent.' },
+            },
+            FrequencyCombSource: {
+                repetitionRateHz: { label: 'Repetition rate (Hz)', compactLabel: 'Rep. rate (Hz)', help: 'Frequency spacing f_rep between adjacent comb lines.' },
+                ceoFrequencyHz: { label: 'CEO frequency (Hz)', compactLabel: 'CEO freq. (Hz)', help: 'Carrier-envelope offset f_ceo in νn = f_ceo + n f_rep.' },
+                lineCount: { label: 'Comb line count', compactLabel: 'Comb lines', help: 'Number of discrete optical frequencies generated around the center.' },
+                lineWidthHz: { label: 'Comb linewidth (Hz)', help: 'Optical linewidth assigned to each comb mode.' },
+                initialPhaseRad: { label: 'Initial phase (rad)', help: 'Common starting optical phase of this comb source.' },
+                divergenceDeg: { label: 'Launch half-angle (deg)', help: 'Fallback angular half-width. When Numerical aperture is present, the half-angle is derived from asin(NA / ambient n).' },
+                spectralShape: {
+                    label: 'Spectral envelope',
+                    help: 'Selects the power envelope applied across the generated comb lines.',
+                    choices: [
+                        { value: 'gaussian', label: 'Gaussian' },
+                        { value: 'flat', label: 'Flat' },
+                        { value: 'csv', label: 'CSV data' },
+                    ],
+                },
+                spatialProfile: {
+                    label: 'Spatial profile',
+                    help: 'Gaussian weights rays toward the axis; Top-hat uses uniform irradiance.',
+                    choices: [
+                        { value: 'gaussian', label: 'Gaussian' },
+                        { value: 'top-hat', label: 'Top-hat' },
+                    ],
+                },
+            },
+            BeamSplitter: {
+                beamSplitterModel: {
+                    label: 'Beam-splitter model',
+                    compactLabel: 'BS model',
+                    help: 'Ideal is a zero-thickness splitting surface. Cube traces between its exterior faces and diagonal coating. Plate includes refraction through the parallel substrate and the resulting lateral optical-axis displacement.',
+                    choices: [
+                        { value: 'ideal', label: 'Ideal surface' },
+                        { value: 'plate', label: 'Plate' },
+                        { value: 'cube', label: 'Cube' },
+                        { value: 'pellicle', label: 'Pellicle' },
+                    ],
+                },
+                reflectionPort: {
+                    label: 'Common reflection side',
+                    compactLabel: 'Reflect side',
+                    help: 'Selects which lateral port receives the Common-port reflected beam and therefore fixes the diagonal coating orientation.',
+                    choices: [
+                        { value: 'reflect', label: 'Reflect (+X)' },
+                        { value: 'recombine', label: 'Recombine (-X)' },
+                    ],
+                },
+                reflectedPhaseDeg: { label: 'Reflected phase (deg)', help: 'Phase shift applied to the reflected complex field.' },
+                transmittedPhaseDeg: { label: 'Transmitted phase (deg)', help: 'Phase shift applied to the transmitted complex field.' },
+                substrateThicknessMm: { label: 'Substrate thickness (mm)', help: 'Normal substrate thickness. For Plate, this value and the refractive index determine the transmitted-beam lateral displacement.' },
+                wedgeDeg: { label: 'Substrate wedge (deg)', help: 'Angle between the front and rear substrate faces.' },
+                backSurfaceReflectance: { label: 'Rear-surface reflectance', help: 'Residual power reflectance of the substrate rear face.' },
+            },
+            ReflectionGrating: {
+                grooveDensityLinesPerMm: { label: 'Groove density (lines/mm)', compactLabel: 'Grooves (lines/mm)', help: 'Number of grating grooves per millimetre used by the vector grating equation.' },
+                detectorMagnification: { label: 'Detector depth magnification', compactLabel: 'Depth mag.', help: 'Effective relay magnification from grating angle to the Camera depth axis. It must match the physical relay lens ratio; increase it to reduce spectral-carrier cycles per Camera pixel.' },
+                delayModel: {
+                    label: 'Delay model',
+                    help: 'Diffractive phase models an ordinary zero-thickness grating. Detector-linear OPD models the calibrated grating/relay delay gradient along Camera Y for white-light depth encoding.',
+                    choices: [
+                        { value: 'diffractive-phase', label: 'Diffractive phase' },
+                        { value: 'detector-linear-opd', label: 'Detector-linear OPD' },
+                    ],
+                },
+                order: { label: 'Primary diffraction order', compactLabel: 'Order', help: 'Diffraction order emphasized for the main connected output.' },
+                allowedOrders: { label: 'Allowed orders', help: 'List of diffraction orders that may generate outgoing rays.' },
+                efficiency: { label: 'Diffraction efficiency', compactLabel: 'Efficiency', help: 'Fraction of incident power assigned to the selected diffraction order.' },
+                blazeAngleDeg: { label: 'Blaze angle (deg)', help: 'Facet blaze angle used for the grating efficiency model.' },
+                blazeWavelengthNm: { label: 'Blaze wavelength (nm)', help: 'Wavelength at which the configured order is centered on the blaze condition.' },
+                grooveDirectionX: { label: 'Groove direction X', help: 'X component of the local groove-direction vector.' },
+                grooveDirectionY: { label: 'Groove direction Y', help: 'Y component of the local groove-direction vector.' },
+                grooveDirectionZ: { label: 'Groove direction Z', help: 'Z component of the local groove-direction vector.' },
+                incidentSide: {
+                    label: 'Incident side',
+                    help: 'Selects which physical face accepts the incoming ray.',
+                    choices: [
+                        { value: 'front', label: 'Front face' },
+                        { value: 'back', label: 'Back face' },
+                    ],
+                },
+            },
+            Target: {
+                profile: {
+                    label: 'Surface profile',
+                    help: 'Selects the mathematical or imported target surface shape.',
+                    choices: [
+                        { value: 'flat', label: 'Flat' },
+                        { value: 'step', label: 'Step' },
+                        { value: 'tilt', label: 'Tilt' },
+                        { value: 'sine', label: 'Sine' },
+                        { value: 'csv', label: 'CSV profile' },
+                    ],
+                },
+                interaction: {
+                    label: 'Ray interaction',
+                    help: 'Selects the reflection or single-scatter model used at the target.',
+                    choices: [
+                        { value: 'specular', label: 'Specular' },
+                        { value: 'lambertian', label: 'Lambertian' },
+                        { value: 'abg', label: 'ABg scatter' },
+                        { value: 'harvey-shack', label: 'Harvey–Shack' },
+                        { value: 'bsdf-csv', label: 'BSDF CSV' },
+                    ],
+                },
+                surfaceResponse: {
+                    label: 'Surface response',
+                    help: 'Specular normal applies the local profile slope to the reflected-ray direction. Telecentric phase keeps the nominal return direction and encodes the surface only as the physical round-trip optical path; use it for the coaxial line-imaging approximation where lateral beam walk is intentionally excluded.',
+                    choices: [
+                        { value: 'specular-normal', label: 'Specular normal' },
+                        { value: 'telecentric-phase', label: 'Telecentric phase' },
+                    ],
+                },
+                offsetUm: { label: 'Base height (µm)', help: 'Reference height added to the selected target profile.' },
+                amplitudeUm: { label: 'Profile amplitude (µm)', help: 'Step: height change. Tilt: half of the edge-to-edge height change, so local X = -width/2 is offset-amplitude and +width/2 is offset+amplitude. Sine: peak height about the base height.' },
+                periodMm: { label: 'Profile period (mm)', help: 'Spatial period of a sinusoidal target profile.' },
+                stepPositionMm: { label: 'Step position (mm)', help: 'Lateral position of the height discontinuity for a step target.' },
+                scatterSamples: { label: 'Scatter samples', help: 'Number of sampled outgoing rays generated by a scattering interaction.' },
+                scatterA: { label: 'ABg A', help: 'Scale coefficient A of the ABg scatter model.' },
+                scatterB: { label: 'ABg B', help: 'Offset coefficient B of the ABg scatter model.' },
+                scatterG: { label: 'ABg g', help: 'Angular exponent g of the ABg scatter model.' },
+                scatterSigmaDeg: { label: 'Scatter sigma (deg)', help: 'Angular width used by the Harvey-Shack style scatter approximation.' },
+                bsdfSamples: { label: 'BSDF data', help: 'Sampled bidirectional scattering distribution used by the target.' },
+            },
+            AreaDetector: {
+                pixelCountX: { label: 'Pixels X', compactLabel: 'Pixels X', help: 'Number of active detector columns.' },
+                pixelCountY: { label: 'Pixels Y', compactLabel: 'Pixels Y', help: 'Number of active detector rows.' },
+                pixelPitchUm: { label: 'Pixel pitch (µm)', compactLabel: 'Pitch (µm)', help: 'Center-to-center spacing of adjacent detector pixels.' },
+                quantumEfficiency: { label: 'Quantum efficiency', compactLabel: 'QE', help: 'Fraction of incident photons converted to photoelectrons.' },
+                fillFactor: { label: 'Fill factor', help: 'Active photosensitive area divided by total pixel area.' },
+                exposureTimeS: { label: 'Exposure time (s)', help: 'Time over which optical power is integrated into charge.' },
+                saturationElectrons: { label: 'Full well (electrons)', help: 'Maximum stored charge before the pixel saturates.' },
+                bitDepth: { label: 'ADC bit depth', help: 'Digital output resolution used when converting electrons to ADU.' },
+                calibrationMinUm: { label: 'Minimum reconstructed height (µm)', compactLabel: 'Height min (µm)', help: 'Lower limit of the calibrated surface-height search range. Keep this close to the expected physical measurement range to reject unrelated correlation peaks.' },
+                calibrationMaxUm: { label: 'Maximum reconstructed height (µm)', compactLabel: 'Height max (µm)', help: 'Upper limit of the calibrated surface-height search range. It must be greater than the minimum reconstructed height.' },
+                frontOnly: {
+                    label: 'Accepted incidence',
+                    help: 'Front only rejects rays arriving from the detector rear; Both sides accept either direction.',
+                    choices: [
+                        { value: true, label: 'Front only' },
+                        { value: false, label: 'Front and rear' },
+                    ],
+                },
+            },
+            TimeDetector: {
+                samplingRateHz: { label: 'Sampling rate (Hz)', compactLabel: 'Sample rate (Hz)', help: 'Number of temporal signal samples acquired each second.' },
+                sampleCount: { label: 'Time samples', compactLabel: 'Samples', help: 'Number of samples in the detector time record.' },
+                detectionBandwidthHz: { label: 'Detection bandwidth (Hz)', compactLabel: 'Bandwidth (Hz)', help: 'Electrical bandwidth retained by the time detector.' },
+                integrationTimeS: { label: 'Integration time (s)', help: 'Observation interval used for temporal power and RF beat analysis.' },
+                responsivity: { label: 'Responsivity (A/W)', help: 'Electrical current produced per watt of incident optical power.' },
+            },
+            STLObject: {
+                stlPath: { label: 'STL file', help: 'Path to the triangulated mechanical or optical object used for intersection tests.' },
+            },
+        };
+        const known = byType[type as PhysicalBlockType]?.[rawKey] ?? common[rawKey];
+        if (known) return known;
+        const readable = String(rawKey ?? '')
+            .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+            .replace(/\bMm\b/g, '(mm)')
+            .replace(/\bNm\b/g, '(nm)')
+            .replace(/\bDeg\b/g, '(deg)')
+            .replace(/^./, (value) => value.toUpperCase());
+        return { label: readable || rawKey, help: 'Physical or optical parameter stored with this assembly component.' };
+    };
     const maxImageHeightTargetMm = __cooptGetMaxImageHeightTargetMmFromObjectRows(Array.isArray(activeCfg?.object) ? activeCfg.object : []);
+    const hierarchyConnections = normalizeDesignConnections(Array.isArray(activeCfg?.blocks) ? activeCfg.blocks : [], activeCfg?.designConnections);
+    const hierarchyChildren = new Map<string, string[]>();
+    const hierarchyParents = new Map<string, string[]>();
+    const hierarchyPathByChild = new Map<string, string>();
+    for (const connection of hierarchyConnections) {
+        const fromId = String(connection?.from?.blockId ?? '').trim();
+        const toId = String(connection?.to?.blockId ?? '').trim();
+        if (!fromId || !toId) continue;
+        const children = hierarchyChildren.get(fromId) ?? [];
+        if (!children.includes(toId)) children.push(toId);
+        hierarchyChildren.set(fromId, children);
+        const parents = hierarchyParents.get(toId) ?? [];
+        if (!parents.includes(fromId)) parents.push(fromId);
+        hierarchyParents.set(toId, parents);
+        hierarchyPathByChild.set(toId, String(connection?.pathLabel ?? 'main'));
+    }
+    const hierarchyDepth = new Map<string, number>();
+    const physicalIds = (Array.isArray(blocksInOrder) ? blocksInOrder : [])
+        .filter((block: any) => isPhysicalBlockType(String(block?.blockType ?? '')))
+        .map((block: any) => String(block?.blockId ?? '')).filter(Boolean);
+    for (const id of physicalIds) if (!(hierarchyParents.get(id)?.length)) hierarchyDepth.set(id, 0);
+    for (let pass = 0; pass < physicalIds.length; pass += 1) {
+        let changed = false;
+        for (const id of physicalIds) {
+            const parentDepths = (hierarchyParents.get(id) ?? []).map((parentId) => hierarchyDepth.get(parentId)).filter((value): value is number => Number.isFinite(value));
+            if (!parentDepths.length) continue;
+            const nextDepth = Math.min(...parentDepths) + 1;
+            if (hierarchyDepth.get(id) !== nextDepth) { hierarchyDepth.set(id, nextDepth); changed = true; }
+        }
+        if (!changed) break;
+    }
+    const hierarchyStorageKey = `coopt.designIntent.collapsedPaths.${activeConfigIdForInspector || 'default'}`;
+    const collapsedHierarchyIds = (() => {
+        try {
+            const parsed = JSON.parse(localStorage.getItem(hierarchyStorageKey) || '[]');
+            return new Set<string>(Array.isArray(parsed) ? parsed.map(String) : []);
+        } catch (_) { return new Set<string>(); }
+    })();
+    const persistCollapsedHierarchy = () => {
+        try { localStorage.setItem(hierarchyStorageKey, JSON.stringify(Array.from(collapsedHierarchyIds))); } catch (_) {}
+    };
+    const isHiddenByCollapsedParent = (id: string, visiting = new Set<string>()): boolean => {
+        if (!id || visiting.has(id)) return false;
+        visiting.add(id);
+        const parents = hierarchyParents.get(id) ?? [];
+        for (const parentId of parents) {
+            if (collapsedHierarchyIds.has(parentId) || isHiddenByCollapsedParent(parentId, new Set(visiting))) return true;
+        }
+        return false;
+    };
 
     // Show error banner if scope errors exist
     try {
@@ -9480,10 +10087,454 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
         empty.style.padding = '8px';
         empty.style.fontSize = '13px';
         empty.style.color = '#666';
-        empty.textContent = 'No blocks (or no provenance).';
+        setUiLabel(empty, "No blocks (or no provenance).");
         container.appendChild(empty);
         return;
     }
+
+    const DI_COL_WIDTH_STORAGE_KEY = 'coopt.designIntent.columnWidths';
+    const diColKeys = ['item', 'r', 'ct', 'g', 'n', 'abbe', 'sd'] as const;
+    type DiColKey = typeof diColKeys[number];
+    const diColVarNameByKey: Record<DiColKey, string> = {
+        item: '--di-col-item',
+        r: '--di-col-r',
+        ct: '--di-col-ct',
+        g: '--di-col-g',
+        n: '--di-col-n',
+        abbe: '--di-col-abbe',
+        sd: '--di-col-sd'
+    };
+
+    const applySavedDiColumnWidths = (scopeEl: HTMLElement): void => {
+        try {
+            const raw = localStorage.getItem(DI_COL_WIDTH_STORAGE_KEY);
+            if (!raw) return;
+            const parsed = JSON.parse(raw);
+            for (const key of diColKeys) {
+                const width = Number(parsed?.[key]);
+                if (!Number.isFinite(width)) continue;
+                const px = Math.max(72, Math.min(560, Math.round(width)));
+                scopeEl.style.setProperty(diColVarNameByKey[key], `${px}px`);
+            }
+        } catch (_) {}
+    };
+
+    const persistDiColumnWidth = (scopeEl: HTMLElement, key: DiColKey, nextWidth: number): void => {
+        const px = Math.max(72, Math.min(560, Math.round(nextWidth)));
+        try {
+            const raw = localStorage.getItem(DI_COL_WIDTH_STORAGE_KEY);
+            const state = raw ? JSON.parse(raw) : {};
+            state[key] = px;
+            localStorage.setItem(DI_COL_WIDTH_STORAGE_KEY, JSON.stringify(state));
+        } catch (_) {}
+        scopeEl.style.setProperty(diColVarNameByKey[key], `${px}px`);
+    };
+
+    const attachDiColumnResizer = (handleEl: HTMLElement, key: DiColKey, scopeEl: HTMLElement): void => {
+        handleEl.addEventListener('mousedown', (downEvent: MouseEvent) => {
+            try { downEvent.preventDefault(); } catch (_) {}
+            try { downEvent.stopPropagation(); } catch (_) {}
+
+            const cssValue = getComputedStyle(scopeEl).getPropertyValue(diColVarNameByKey[key]);
+            const parsedCss = Number.parseFloat(cssValue);
+            const fallbackWidth = handleEl.parentElement?.getBoundingClientRect().width ?? 120;
+            const startWidth = Number.isFinite(parsedCss) ? parsedCss : fallbackWidth;
+            const startX = downEvent.clientX;
+
+            const onMove = (moveEvent: MouseEvent) => {
+                const delta = moveEvent.clientX - startX;
+                const liveWidth = Math.max(72, Math.min(560, Math.round(startWidth + delta)));
+                scopeEl.style.setProperty(diColVarNameByKey[key], `${liveWidth}px`);
+            };
+
+            const onUp = (upEvent: MouseEvent) => {
+                const delta = upEvent.clientX - startX;
+                persistDiColumnWidth(scopeEl, key, startWidth + delta);
+                document.removeEventListener('mousemove', onMove);
+                document.removeEventListener('mouseup', onUp);
+            };
+
+            document.addEventListener('mousemove', onMove);
+            document.addEventListener('mouseup', onUp);
+        });
+    };
+
+    applySavedDiColumnWidths(container);
+
+    const collapsedHeader = document.createElement('div');
+    collapsedHeader.className = 'block-inspector-table-header';
+    const headerDrag = document.createElement('div');
+    headerDrag.textContent = '';
+    const headerId = document.createElement('div');
+    setUiLabel(headerId, "Block");
+    const headerIdResizer = document.createElement('span');
+    headerIdResizer.className = 'block-inspector-col-resizer';
+    setUiTitle(headerIdResizer, "Block width");
+    headerId.appendChild(headerIdResizer);
+    attachDiColumnResizer(headerIdResizer, 'item', container);
+    const headerValues = document.createElement('div');
+    headerValues.className = 'block-inspector-values-header';
+    const valueHeaderColumns: Array<{ label: string; key: DiColKey }> = [
+        { label: 'Radius', key: 'r' },
+        { label: 'Center Thickness', key: 'ct' },
+        { label: 'Glass', key: 'g' },
+        { label: 'Refractive Index', key: 'n' },
+        { label: 'Abbe', key: 'abbe' },
+        { label: 'Semi Diameter', key: 'sd' }
+    ];
+    for (const item of valueHeaderColumns) {
+        const span = document.createElement('span');
+        span.textContent = item.label;
+        headerValues.appendChild(span);
+    }
+    const headerZoom = document.createElement('div');
+    setUiLabel(headerZoom, "Zoom");
+    const headerSurf = document.createElement('div');
+    setUiLabel(headerSurf, "Surfaces / ports");
+    collapsedHeader.appendChild(headerDrag);
+    collapsedHeader.appendChild(headerId);
+    collapsedHeader.appendChild(headerValues);
+    collapsedHeader.appendChild(headerZoom);
+    collapsedHeader.appendChild(headerSurf);
+    container.appendChild(collapsedHeader);
+
+    type SequentialGroupView = {
+        key: string;
+        label: string;
+        blockIds: string[];
+    };
+    const sequentialBlockIds = list
+        .filter((entry: any) => !isPhysicalBlockType(String(entry?.blockType ?? '')))
+        .map((entry: any) => String(entry?.blockId ?? '').trim())
+        .filter(Boolean);
+    const sequentialIdSet = new Set(sequentialBlockIds);
+    const sequentialGroups: SequentialGroupView[] = [];
+    const assignedSequentialIds = new Set<string>();
+    const configuredGroups = Array.isArray(activeCfg?.sequentialGroups) ? activeCfg.sequentialGroups : [];
+    for (const definition of configuredGroups) {
+        const key = __blocks_sequentialGroupKey(definition?.id);
+        if (sequentialGroups.some((entry) => entry.key === key)) continue;
+        const memberIds = (Array.isArray(definition?.blockIds) ? definition.blockIds : [])
+            .map((value: any) => String(value ?? '').trim())
+            .filter((id: string) => sequentialIdSet.has(id) && !assignedSequentialIds.has(id));
+        memberIds.forEach((id: string) => assignedSequentialIds.add(id));
+        const rawLabel = String(definition?.label ?? '').trim();
+        sequentialGroups.push({
+            key,
+            label: !rawLabel || rawLabel === 'Exact sequential optics'
+                ? (key === 'main' ? 'Main lens train' : `Lens train · ${key}`)
+                : rawLabel.replace(/^Lens\s+(?:section|design)\b/i, 'Lens train'),
+            blockIds: memberIds
+        });
+    }
+    if (sequentialGroups.length === 0) {
+        sequentialGroups.push({ key: 'main', label: 'Lens train 1', blockIds: [] });
+    }
+    const unassignedSequentialIds = sequentialBlockIds.filter((id: string) => !assignedSequentialIds.has(id));
+    let mainSequentialGroup = sequentialGroups.find((entry) => entry.key === 'main');
+    if (!mainSequentialGroup && unassignedSequentialIds.length > 0) {
+        mainSequentialGroup = { key: 'main', label: 'Lens train 1', blockIds: [] };
+        sequentialGroups.unshift(mainSequentialGroup);
+    }
+    (mainSequentialGroup ?? sequentialGroups[0]).blockIds.push(...unassignedSequentialIds);
+
+    const renderTargetByBlockId = new Map<string, HTMLElement>();
+    // A numeric Config id is commonly reused by unrelated JSON files.  Using
+    // it alone made a collapsed Lens design in one file hide the Blocks of a
+    // newly loaded file with the same id.  Include the authored group/member
+    // signature so collapse state follows the actual design instead.
+    const lensSectionSignature = sequentialGroups
+        .map((group) => `${group.key}:${group.blockIds.join(',')}`)
+        .join('|');
+    let lensSectionSignatureHash = 2166136261;
+    for (let index = 0; index < lensSectionSignature.length; index += 1) {
+        lensSectionSignatureHash ^= lensSectionSignature.charCodeAt(index);
+        lensSectionSignatureHash = Math.imul(lensSectionSignatureHash, 16777619);
+    }
+    const lensSectionStorageKey = `coopt.designIntent.collapsedLensSections.${activeConfigIdForInspector || 'default'}.${(lensSectionSignatureHash >>> 0).toString(36)}`;
+    const collapsedLensSections = (() => {
+        try {
+            const parsed = JSON.parse(localStorage.getItem(lensSectionStorageKey) || '[]');
+            return new Set<string>(Array.isArray(parsed) ? parsed.map(String) : []);
+        } catch (_) {
+            return new Set<string>();
+        }
+    })();
+    const persistCollapsedLensSections = () => {
+        try { localStorage.setItem(lensSectionStorageKey, JSON.stringify(Array.from(collapsedLensSections))); } catch (_) {}
+    };
+    const recordAddedBlock = (res: any) => {
+        __blockInspectorExpandedBlockId = String(res?.blockId ?? '') || null;
+        try {
+            if (w.undoHistory && w.AddBlockCommand && !w.undoHistory.isExecuting && res?.blockData && typeof res?.insertIndex === 'number') {
+                const sysConfig = loadSystemConfigurations();
+                const cmd = new w.AddBlockCommand(sysConfig.activeConfigId, res.blockData, res.insertIndex);
+                w.undoHistory.record(cmd);
+            }
+        } catch (_) {}
+        try {
+            __cooptScheduleDesignIntentUiRefresh({ forceExpandedRows: true, refreshBlockInspector: true, triggerRender: true, debounceMs: 40 });
+        } catch (_) {}
+    };
+    const addSequentialBlockOptions = (select: HTMLSelectElement) => {
+        const exactGroup = document.createElement('optgroup');
+        exactGroup.label = 'Exact sequential optics';
+        const options: Array<[string, string]> = [
+            ['SingleSurface', 'Single Surface'],
+            ['Lens', 'Lens'],
+            ['Paraxial', 'Paraxial'],
+            ['Doublet', 'Doublet'],
+            ['Triplet', 'Triplet'],
+            ['Mirror', 'Sequential Mirror'],
+            ['Gap', 'Gap'],
+            ['Stop', 'Stop'],
+            ['CoordTrans', 'Coordinate Transform']
+        ];
+        for (const [value, label] of options) {
+            const option = document.createElement('option');
+            option.value = value;
+            option.textContent = label;
+            exactGroup.appendChild(option);
+        }
+        const planeGroup = document.createElement('optgroup');
+        planeGroup.label = 'Boundary planes';
+        for (const [value, label] of [['ObjectPlane', 'Object Surface'], ['ImagePlane', 'Image Surface']] as Array<[string, string]>) {
+            const option = document.createElement('option');
+            option.value = value;
+            option.textContent = label;
+            planeGroup.appendChild(option);
+        }
+        select.append(exactGroup, planeGroup);
+        select.value = 'Lens';
+    };
+    for (const [groupIndex, group] of sequentialGroups.entries()) {
+        const section = document.createElement('section');
+        section.className = 'block-inspector-lens-section';
+        section.dataset.sequentialGroupId = group.key;
+        if (collapsedLensSections.has(group.key)) section.classList.add('is-collapsed');
+
+        const sectionHeader = document.createElement('div');
+        sectionHeader.className = 'block-inspector-section-header';
+        const sectionToggle = document.createElement('button');
+        sectionToggle.type = 'button';
+        sectionToggle.className = 'block-inspector-section-toggle';
+        sectionToggle.textContent = collapsedLensSections.has(group.key) ? '▸' : '▾';
+        setUiTitle(sectionToggle, "Collapse / expand this lens train");
+        const sectionTitle = document.createElement('div');
+        sectionTitle.className = 'block-inspector-section-title-wrap';
+        const sectionEyebrow = document.createElement('span');
+        sectionEyebrow.textContent = `LENS TRAIN ${groupIndex + 1}`;
+        const sectionName = document.createElement('strong');
+        sectionName.textContent = group.label;
+        sectionTitle.append(sectionEyebrow, sectionName);
+        const frontPort = document.createElement('span');
+        frontPort.className = 'block-inspector-port-chip';
+        setUiLabel(frontPort, "Front");
+        const flowArrow = document.createElement('span');
+        flowArrow.className = 'block-inspector-section-flow';
+        flowArrow.textContent = '→';
+        const backPort = document.createElement('span');
+        backPort.className = 'block-inspector-port-chip';
+        setUiLabel(backPort, "Back");
+        const sectionCount = document.createElement('span');
+        sectionCount.className = 'block-inspector-section-count';
+        sectionCount.textContent = `${group.blockIds.length} blocks`;
+
+        const addControl = document.createElement('div');
+        addControl.className = 'block-inspector-section-add';
+        const addSelect = document.createElement('select');
+        addSelect.setAttribute('aria-label', `Add block to ${group.label}`);
+        addSequentialBlockOptions(addSelect);
+        const addButton = document.createElement('button');
+        addButton.type = 'button';
+        setUiLabel(addButton, "Add");
+        addButton.title = `Add an exact sequential block to ${group.label}`;
+        addButton.onclick = (event: MouseEvent) => {
+            event.preventDefault();
+            event.stopPropagation();
+            const lastGroupBlockId = [...group.blockIds].reverse().find((id) => sequentialIdSet.has(id)) ?? null;
+            const res = __blocks_addBlockToActiveConfig(addSelect.value, lastGroupBlockId, group.key);
+            if (!res || res.ok !== true) {
+                alert(`Failed to add block: ${res?.reason || 'unknown error'}`);
+                return;
+            }
+            recordAddedBlock(res);
+        };
+        addControl.append(addSelect, addButton);
+        sectionHeader.append(sectionToggle, sectionTitle, addControl, frontPort, flowArrow, backPort, sectionCount);
+
+        const sectionBody = document.createElement('div');
+        sectionBody.className = 'block-inspector-section-body';
+        normalizeLensSectionAnalysisInputs(activeCfg);
+        const launchPanel = document.createElement('div');
+        launchPanel.className = 'block-inspector-launch-panel';
+        const launchHeading = document.createElement('div');
+        launchHeading.className = 'block-inspector-launch-heading';
+        const launchTitle = document.createElement('strong');
+        setUiLabel(launchTitle, "Analysis input");
+        const launchHelp = document.createElement('span');
+        setUiLabel(launchHelp, "Route uses connected optics. Local launches the selected Source and Field directly at this port.");
+        launchHeading.append(launchTitle, launchHelp);
+        launchPanel.appendChild(launchHeading);
+
+        const sourceSets = Array.isArray(activeCfg?.sourceSets) ? activeCfg.sourceSets : [];
+        const fieldSets = Array.isArray(activeCfg?.fieldSets) ? activeCfg.fieldSets : [];
+        const makeLaunchSelect = (
+            label: string,
+            value: string,
+            options: Array<{ value: string; label: string }>,
+            title: string
+        ): { field: HTMLLabelElement; select: HTMLSelectElement } => {
+            const field = document.createElement('label');
+            field.className = 'block-inspector-launch-field';
+            const caption = document.createElement('span');
+            caption.textContent = label;
+            const select = document.createElement('select');
+            select.title = title;
+            for (const optionDefinition of options) {
+                const option = document.createElement('option');
+                option.value = optionDefinition.value;
+                option.textContent = optionDefinition.label;
+                select.appendChild(option);
+            }
+            select.value = value;
+            field.append(caption, select);
+            return { field, select };
+        };
+
+        for (const port of ['Front', 'Back'] as LensSectionPort[]) {
+            const binding = getLensSectionInputBinding(activeCfg, group.key, port);
+            const launchRow = document.createElement('div');
+            launchRow.className = 'block-inspector-launch-row';
+            const portLabel = document.createElement('strong');
+            portLabel.className = 'block-inspector-launch-port';
+            portLabel.textContent = port;
+            const modeControl = makeLaunchSelect('Input', binding.mode, [
+                { value: 'route', label: 'From route' },
+                { value: 'local', label: 'Local analysis' },
+                { value: 'disabled', label: 'Disabled' }
+            ], 'From route follows Port connections. Local analysis starts a standalone ray set here.');
+            const sourceControl = makeLaunchSelect(
+                'Source',
+                binding.sourceSetId,
+                sourceSets.map((set: any) => ({ value: String(set.id), label: String(set.label) })),
+                'Named wavelength and weight table edited in Source.'
+            );
+            const fieldControl = makeLaunchSelect(
+                'Field',
+                binding.fieldSetId,
+                fieldSets.map((set: any) => ({ value: String(set.id), label: String(set.label) })),
+                'Named field-angle or object-height table edited in Field.'
+            );
+            const syncEnabledState = () => {
+                const local = modeControl.select.value === 'local';
+                sourceControl.select.disabled = !local;
+                fieldControl.select.disabled = !local;
+                launchRow.classList.toggle('is-route', modeControl.select.value === 'route');
+                launchRow.classList.toggle('is-disabled', modeControl.select.value === 'disabled');
+            };
+            modeControl.select.onchange = () => {
+                __blocks_updateLensSectionInput(group.key, port, { mode: modeControl.select.value as any });
+                syncEnabledState();
+            };
+            sourceControl.select.onchange = () => {
+                __blocks_updateLensSectionInput(group.key, port, { sourceSetId: sourceControl.select.value });
+            };
+            fieldControl.select.onchange = () => {
+                __blocks_updateLensSectionInput(group.key, port, { fieldSetId: fieldControl.select.value });
+            };
+            launchRow.append(portLabel, modeControl.field, sourceControl.field, fieldControl.field);
+            launchPanel.appendChild(launchRow);
+            syncEnabledState();
+        }
+        const launchDetails = document.createElement('details');
+        launchDetails.className = 'block-inspector-launch-details';
+        const launchSummary = document.createElement('summary');
+        const launchSummaryText = document.createElement('span');
+        const launchSummaryTitle = document.createElement('strong');
+        setUiLabel(launchSummaryTitle, "Local analysis input");
+        const launchSummaryHelp = document.createElement('small');
+        setUiLabel(launchSummaryHelp, "Optional Source and Field override for standalone Front / Back analysis.");
+        launchSummaryText.append(launchSummaryTitle, launchSummaryHelp);
+        launchSummary.appendChild(launchSummaryText);
+        launchDetails.append(launchSummary, launchPanel);
+        sectionBody.appendChild(launchDetails);
+        if (group.blockIds.length === 0) {
+            const empty = document.createElement('div');
+            empty.className = 'block-inspector-section-empty';
+            setUiLabel(empty, "Add a Lens, Surface, Stop, Gap, or Coordinate Transform here.");
+            sectionBody.appendChild(empty);
+        }
+        const setCollapsed = (collapsed: boolean) => {
+            section.classList.toggle('is-collapsed', collapsed);
+            sectionToggle.textContent = collapsed ? '▸' : '▾';
+            if (collapsed) collapsedLensSections.add(group.key); else collapsedLensSections.delete(group.key);
+            persistCollapsedLensSections();
+        };
+        sectionToggle.onclick = (event: MouseEvent) => {
+            event.preventDefault();
+            event.stopPropagation();
+            setCollapsed(!section.classList.contains('is-collapsed'));
+        };
+        sectionHeader.ondblclick = (event: MouseEvent) => {
+            if ((event.target as HTMLElement)?.closest('button, select')) return;
+            setCollapsed(!section.classList.contains('is-collapsed'));
+        };
+        const clearGroupDropState = () => section.classList.remove('is-drag-target');
+        section.addEventListener('dragover', (event: DragEvent) => {
+            const draggedId = String(__blocks_draggedBlockId ?? '').trim();
+            if (!draggedId || !sequentialIdSet.has(draggedId) || group.blockIds.includes(draggedId)) return;
+            event.preventDefault();
+            section.classList.add('is-drag-target');
+        });
+        section.addEventListener('dragleave', (event: DragEvent) => {
+            if (!section.contains(event.relatedTarget as Node | null)) clearGroupDropState();
+        });
+        section.addEventListener('drop', (event: DragEvent) => {
+            const draggedId = String(__blocks_draggedBlockId ?? '').trim();
+            clearGroupDropState();
+            if (!draggedId || !sequentialIdSet.has(draggedId) || group.blockIds.includes(draggedId)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            __blocks_moveBlockToSequentialGroup(draggedId, group.key);
+        });
+
+        section.append(sectionHeader, sectionBody);
+        container.appendChild(section);
+        group.blockIds.forEach((blockId) => renderTargetByBlockId.set(blockId, sectionBody));
+    }
+
+    const physicalBlockIds = list
+        .filter((entry: any) => isPhysicalBlockType(String(entry?.blockType ?? '')))
+        .map((entry: any) => String(entry?.blockId ?? '').trim())
+        .filter(Boolean);
+    let assemblyBody: HTMLElement | null = null;
+    if (physicalBlockIds.length > 0) {
+        const assemblySection = document.createElement('section');
+        assemblySection.className = 'block-inspector-assembly-section';
+        const assemblyHeader = document.createElement('div');
+        assemblyHeader.className = 'block-inspector-section-header block-inspector-assembly-header';
+        const assemblyIcon = document.createElement('span');
+        assemblyIcon.className = 'block-inspector-assembly-icon';
+        assemblyIcon.textContent = '◇';
+        const assemblyTitle = document.createElement('div');
+        assemblyTitle.className = 'block-inspector-section-title-wrap';
+        assemblyTitle.innerHTML = '<span>PHYSICAL ASSEMBLY</span><strong>Sources, routing parts, targets, and detectors</strong>';
+        const assemblyCount = document.createElement('span');
+        assemblyCount.className = 'block-inspector-section-count';
+        assemblyCount.textContent = `${physicalBlockIds.length} parts`;
+        const assemblyHint = document.createElement('span');
+        assemblyHint.className = 'block-inspector-assembly-hint';
+        setUiLabel(assemblyHint, "Add from the toolbar above");
+        assemblyHeader.append(assemblyIcon, assemblyTitle, assemblyCount, assemblyHint);
+        assemblyBody = document.createElement('div');
+        assemblyBody.className = 'block-inspector-section-body';
+        assemblySection.append(assemblyHeader, assemblyBody);
+        container.appendChild(assemblySection);
+        physicalBlockIds.forEach((blockId) => renderTargetByBlockId.set(blockId, assemblyBody as HTMLElement));
+    }
+    const fallbackRenderTarget = assemblyBody ?? container;
+    const blockRenderTargetForId = (blockId: string): HTMLElement => renderTargetByBlockId.get(blockId) ?? fallbackRenderTarget;
 
     const quickEditorEnabled = readDesignIntentQuickEditorEnabled();
 
@@ -9591,7 +10642,6 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
         }
     } catch (_) {}
 
-    const unifiedLensToneTypes = new Set(['lens', 'doublet', 'triplet']);
     const buildBlockInspectorLabelText = (blockLike: any) => {
         const rawId = String(blockLike?.blockId ?? '(none)');
         const label = displayLabelByBlockId.get(rawId) || formatSingletonBlockLabel(blockLike?.blockType, rawId);
@@ -9608,22 +10658,6 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
         }
         return label;
     };
-
-    const unifiedLensBadgeWidthCh = (() => {
-        let maxChars = 0;
-        for (const item of list) {
-            const rawType = String(item?.blockType ?? '').trim();
-            const normalized = (() => {
-                const t = (rawType === 'ObjectPlane') ? 'ObjectSurface' : rawType;
-                if (t === 'PositiveLens' || t === 'Paraxial') return 'lens';
-                if (t === 'AirGap') return 'gap';
-                return String(t || 'unknown').trim().toLowerCase();
-            })();
-            if (!unifiedLensToneTypes.has(normalized)) continue;
-            maxChars = Math.max(maxChars, buildBlockInspectorLabelText(item).length);
-        }
-        return Math.max(14, maxChars + 1);
-    })();
 
     const getZoomGroupLabel = (blockLike: any): string => {
         if (!blockLike || typeof blockLike !== 'object') return '';
@@ -9663,7 +10697,8 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
         if (blockType !== 'ObjectSurface' && blockType !== 'ObjectPlane') return '';
         const params = (blockLike.parameters && typeof blockLike.parameters === 'object') ? blockLike.parameters : null;
         const value = Number(params?.zoomPosition);
-        if (!Number.isFinite(value)) return 'Zoom x=0.00';
+        if (!Number.isFinite(value)) return '';
+        if (Math.abs(value) < 1e-9) return '';
         return `Zoom x=${value.toFixed(2)}`;
     };
 
@@ -9695,11 +10730,7 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
     };
 
     const getGapZoomChipLabel = (blockLike: any): string => {
-        const boundary = String(getGapBoundaryLabel(blockLike) || '').trim();
-        if (!boundary) return '';
-        const parts = boundary.split(/->|→/).map((part) => String(part ?? '').trim()).filter(Boolean);
-        if (parts.length === 2 && parts[0] === parts[1]) return parts[0];
-        return boundary;
+        return '';
     };
 
     const createSummaryChip = (text: string, kind: 'group' | 'controller' | 'gap'): HTMLElement => {
@@ -9732,9 +10763,9 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
     const styleQuickInput = (el: HTMLInputElement | HTMLSelectElement, widthPx: number): void => {
         const dark = document.body.classList.contains('dark-mode');
         el.className = 'block-inspector-quick-input';
-        el.style.width = `${widthPx}px`;
-        el.style.minWidth = `${widthPx}px`;
-        el.style.height = '24px';
+        el.style.width = '100%';
+        el.style.minWidth = '0';
+        el.style.height = '20px';
         el.style.boxSizing = 'border-box';
         el.style.fontSize = '11px';
         el.style.padding = '2px 6px';
@@ -9744,9 +10775,22 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
         el.style.color = dark ? '#f9fafb' : '#111827';
     };
 
+    const resolveQuickColumnIndex = (label: string): number => {
+        const key = String(label || '').trim().toLowerCase();
+        if (!key) return 1;
+        if (key.startsWith('r')) return 1;
+        if (key === 'ct') return 2;
+        if (key.startsWith('g')) return 3;
+        if (key.startsWith('n')) return 4;
+        if (key.startsWith('abbe') || key.startsWith('vd')) return 5;
+        if (key.startsWith('sd')) return 6;
+        return 6;
+    };
+
     const createQuickFieldShell = (label: string): { wrapper: HTMLSpanElement; content: HTMLSpanElement } => {
         const wrapper = document.createElement('span');
         wrapper.className = 'block-inspector-quick-field';
+        wrapper.style.gridColumn = String(resolveQuickColumnIndex(label));
         const tag = document.createElement('span');
         tag.className = 'block-inspector-quick-label';
         tag.textContent = label;
@@ -9755,6 +10799,36 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
         wrapper.appendChild(tag);
         wrapper.appendChild(content);
         return { wrapper, content };
+    };
+
+    const getPreferredGlassManufacturers = (): string[] => {
+        try {
+            if (typeof localStorage === 'undefined') return [];
+            const raw = JSON.parse(localStorage.getItem('coopt.glassMap.defaultManufacturers') || '[]');
+            if (!Array.isArray(raw)) return [];
+            const allowed = new Set(['SCHOTT', 'HOYA', 'HIKARI', 'OHARA', 'SUMITA', 'CDGM', 'SPECIAL']);
+            const out: string[] = [];
+            for (const value of raw) {
+                const upper = String(value ?? '').trim().toUpperCase();
+                if (!upper || !allowed.has(upper)) continue;
+                out.push(upper);
+            }
+            return Array.from(new Set(out));
+        } catch (_) {
+            return [];
+        }
+    };
+
+    const isGlassAllowedByPreferredManufacturers = (name: string, preferredManufacturers: string[]): boolean => {
+        if (!Array.isArray(preferredManufacturers) || preferredManufacturers.length === 0) return true;
+        try {
+            const glass = getGlassDataWithSellmeier(name);
+            const manufacturer = String(glass?.manufacturer ?? '').trim().toUpperCase();
+            if (!manufacturer) return false;
+            return preferredManufacturers.includes(manufacturer);
+        } catch (_) {
+            return false;
+        }
     };
 
     const openQuickGlassPicker = (results: any[], onPick: (glass: any) => void): void => {
@@ -9782,7 +10856,7 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
         dialog.style.boxShadow = '0 20px 50px rgba(0, 0, 0, 0.25)';
 
         const title = document.createElement('div');
-        title.textContent = 'Select Glass';
+        setUiLabel(title, "Select Glass");
         title.style.fontSize = '13px';
         title.style.fontWeight = '600';
         title.style.marginBottom = '10px';
@@ -9923,11 +10997,13 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
         const blockType = String(blockLike?.blockType ?? '').trim();
         const params = (blockLike.parameters && typeof blockLike.parameters === 'object') ? blockLike.parameters : {};
         const aperture = (blockLike.aperture && typeof blockLike.aperture === 'object') ? blockLike.aperture : {};
+        const vars = (blockLike.variables && typeof blockLike.variables === 'object') ? blockLike.variables : {};
         const blockId = String(blockLike?.blockId ?? '').trim();
         if (!blockId) return null;
 
         const root = document.createElement('div');
         root.className = 'block-inspector-quick-editor';
+        root.style.setProperty('--quick-cols', '6');
         stopRowToggle(root);
 
         const createQuickRow = (): HTMLDivElement => {
@@ -9937,7 +11013,81 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
             return row;
         };
 
-        const appendTextField = (label: string, path: string, currentValue: any, widthPx: number, target: HTMLElement = root) => {
+        const createQuickScopeToggle = (varKey: string): HTMLButtonElement => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'block-inspector-quick-scope-btn';
+
+            const key = String(varKey || '').trim();
+            let state: 'off' | 'perConfig' | 'global' = 'off';
+
+            const resolveState = () => {
+                const vEntry = __cooptGetEffectiveBlockVariableEntry(activeConfigIdForInspector, blockId, vars, key);
+                const enabled = __blocks_shouldMarkVar(vEntry);
+                const scope = __blocks_getVarScope(vEntry);
+                if (!enabled) return 'off';
+                return scope === 'global' ? 'global' : 'perConfig';
+            };
+
+            const render = () => {
+                if (state === 'perConfig') {
+                    btn.textContent = 'v';
+                    setUiTitle(btn, "Pre-config");
+                    btn.style.opacity = '1';
+                } else if (state === 'global') {
+                    btn.textContent = 'w';
+                    setUiTitle(btn, "Share");
+                    btn.style.opacity = '1';
+                } else {
+                    btn.textContent = '';
+                    setUiTitle(btn, "Off");
+                    btn.style.opacity = '0.5';
+                }
+            };
+
+            state = resolveState();
+            render();
+
+            btn.onclick = (event: MouseEvent) => {
+                try { event.preventDefault(); } catch (_) {}
+                try { event.stopPropagation(); } catch (_) {}
+
+                state = state === 'off' ? 'perConfig' : (state === 'perConfig' ? 'global' : 'off');
+
+                if (state === 'off') {
+                    __blocks_setVarMode(blockId, key, false, 'perConfig');
+                } else if (state === 'perConfig') {
+                    __blocks_setVarScope(blockId, key, 'perConfig');
+                    __blocks_setVarMode(blockId, key, true, 'perConfig');
+                } else {
+                    __blocks_setVarScope(blockId, key, 'global');
+                    __blocks_setVarMode(blockId, key, true, 'global');
+                }
+                render();
+            };
+
+            stopRowToggle(btn);
+            return btn;
+        };
+
+        const attachQuickScopeToggle = (wrapper: HTMLElement, path: string) => {
+            if (blockType === 'Stop' || isPhysicalBlockType(blockType)) return;
+            const key = String(path ?? '').trim().split('.').pop() || '';
+            if (!key) return;
+            wrapper.insertBefore(createQuickScopeToggle(key), wrapper.firstChild);
+        };
+
+        const applyAssemblyQuickFieldPresentation = (wrapper: HTMLElement, path: string) => {
+            const key = String(path ?? '').trim().split('.').pop() || '';
+            const presentation = getAssemblyParameterPresentation(blockType, key);
+            if (!presentation) return;
+            const tag = wrapper.querySelector('.block-inspector-quick-label') as HTMLElement | null;
+            if (tag) tag.textContent = presentation.compactLabel ?? presentation.label;
+            wrapper.title = `${presentation.label}\n${presentation.help}`;
+            wrapper.setAttribute('aria-label', `${presentation.label}. ${presentation.help}`);
+        };
+
+        const appendTextField = (label: string, path: string, currentValue: any, widthPx: number, target: HTMLElement = root): HTMLElement => {
             const shell = createQuickFieldShell(label);
             const input = document.createElement('input');
             input.type = 'text';
@@ -9964,7 +11114,10 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
             input.addEventListener('blur', commit);
             stopRowToggle(input);
             shell.content.appendChild(input);
+            attachQuickScopeToggle(shell.wrapper, path);
+            applyAssemblyQuickFieldPresentation(shell.wrapper, path);
             target.appendChild(shell.wrapper);
+            return shell.wrapper;
         };
 
         const appendSpacerField = (label: string, widthPx: number, target: HTMLElement = root) => {
@@ -9988,7 +11141,9 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
             for (const item of items) {
                 const option = document.createElement('option');
                 option.value = item;
-                option.textContent = item;
+                option.textContent = path === 'parameters.beamSplitterModel'
+                    ? ({ ideal: 'Ideal surface', plate: 'Plate', cube: 'Cube', pellicle: 'Pellicle' } as Record<string, string>)[item] ?? item
+                    : item;
                 if (item === currentText) option.selected = true;
                 select.appendChild(option);
             }
@@ -9997,6 +11152,42 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
                 if (nextValue !== currentValue) {
                     cooptApplyBlockValue(blockId, path, currentValue, nextValue);
                 }
+            });
+            stopRowToggle(select);
+            shell.content.appendChild(select);
+            attachQuickScopeToggle(shell.wrapper, path);
+            applyAssemblyQuickFieldPresentation(shell.wrapper, path);
+            target.appendChild(shell.wrapper);
+            return shell.wrapper;
+        };
+
+        const appendGrooveAxisField = (target: HTMLElement = root) => {
+            const x = Number(params.grooveDirectionX) || 0;
+            const y = Number(params.grooveDirectionY) || 0;
+            const z = Number(params.grooveDirectionZ) || 0;
+            const axis = Math.abs(z) < 1e-9 && Math.abs(x) > 0.999 && Math.abs(y) < 1e-9
+                ? 'Local X'
+                : Math.abs(z) < 1e-9 && Math.abs(y) > 0.999 && Math.abs(x) < 1e-9
+                    ? 'Local Y'
+                    : 'Custom';
+            const shell = createQuickFieldShell('Grooves');
+            setUiTitle(shell.wrapper, "Grating groove direction in the component local plane. Render shows the same direction.");
+            const select = document.createElement('select');
+            styleQuickInput(select, 82);
+            ['Local X', 'Local Y', 'Custom'].forEach((value) => {
+                const option = document.createElement('option');
+                option.value = value;
+                option.textContent = value;
+                option.selected = value === axis;
+                select.appendChild(option);
+            });
+            select.addEventListener('change', () => {
+                if (select.value === 'Custom') return;
+                const nextX = select.value === 'Local X' ? 1 : 0;
+                const nextY = select.value === 'Local Y' ? 1 : 0;
+                if (x !== nextX) cooptApplyBlockValue(blockId, 'parameters.grooveDirectionX', params.grooveDirectionX, nextX);
+                if (y !== nextY) cooptApplyBlockValue(blockId, 'parameters.grooveDirectionY', params.grooveDirectionY, nextY);
+                if (z !== 0) cooptApplyBlockValue(blockId, 'parameters.grooveDirectionZ', params.grooveDirectionZ, 0);
             });
             stopRowToggle(select);
             shell.content.appendChild(select);
@@ -10076,18 +11267,42 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
             searchBtn.type = 'button';
             searchBtn.className = 'block-inspector-quick-btn';
             searchBtn.textContent = '🔍';
-            searchBtn.title = 'Find glass';
+            setUiTitle(searchBtn, "Find glass");
             searchBtn.onclick = (event) => {
                 try { event.preventDefault(); } catch (_) {}
                 try { event.stopPropagation(); } catch (_) {}
                 const query = String(input.value ?? '').trim();
+
+                const parseMaterialIndexSuffix = (pathValue: string): string => {
+                    const key = String(pathValue || '').trim().split('.').pop() || '';
+                    const m = key.toLowerCase().match(/^material(\d+)$/);
+                    return m && m[1] ? m[1] : '';
+                };
+                const suffix = parseMaterialIndexSuffix(materialPath);
+                const rindexKey = suffix ? `rindex${suffix}` : 'rindex';
+                const abbeKey = suffix ? `abbe${suffix}` : 'abbe';
+                const vdKey = suffix ? `vd${suffix}` : 'vd';
+
+                const p: any = params && typeof params === 'object' ? params : null;
+                let targetNd = Number.isFinite(Number(p?.[rindexKey])) ? Number(p?.[rindexKey]) : NaN;
+                let targetVd = Number.isFinite(Number(p?.[abbeKey])) ? Number(p?.[abbeKey]) : NaN;
+                if (!Number.isFinite(targetVd) || targetVd <= 0) {
+                    targetVd = Number.isFinite(Number(p?.[vdKey])) ? Number(p?.[vdKey]) : NaN;
+                }
+
                 const numericNd = /^[-+]?((\d+\.\d*)|(\d*\.\d+)|(\d+))(e[-+]?\d+)?$/i.test(query) ? Number(query) : NaN;
+                if (!Number.isFinite(targetNd) && Number.isFinite(numericNd) && numericNd > 0 && numericNd < 4) {
+                    targetNd = numericNd;
+                }
+
                 let results: any[] = [];
-                if (Number.isFinite(numericNd) && numericNd > 0 && numericNd < 4 && Number.isFinite(Number(abbeValue)) && Number(abbeValue) > 0) {
-                    results = findSimilarGlassesByNdVd(Number(numericNd), Number(abbeValue), 12);
+                if (Number.isFinite(targetNd) && targetNd > 0 && targetNd < 4 && Number.isFinite(targetVd) && targetVd > 0) {
+                    results = findSimilarGlassesByNdVd(Number(targetNd), Number(targetVd), 12);
                 } else {
                     results = findSimilarGlassNames(query || String(materialValue ?? ''), 12);
                 }
+                const preferredManufacturers = getPreferredGlassManufacturers();
+                results = results.filter((glass: any) => isGlassAllowedByPreferredManufacturers(glass?.name, preferredManufacturers));
                 openQuickGlassPicker(results, applyGlass);
             };
             stopRowToggle(searchBtn);
@@ -10097,7 +11312,7 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
             mapBtn.type = 'button';
             mapBtn.className = 'block-inspector-quick-btn';
             mapBtn.textContent = '🗺️';
-            mapBtn.title = 'Open glass map';
+            setUiTitle(mapBtn, "Open glass map");
             mapBtn.onclick = (event) => {
                 try { event.preventDefault(); } catch (_) {}
                 try { event.stopPropagation(); } catch (_) {}
@@ -10115,87 +11330,207 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
             group.appendChild(mapBtn);
 
             shell.content.appendChild(group);
+            attachQuickScopeToggle(shell.wrapper, materialPath);
             target.appendChild(shell.wrapper);
         };
 
-        if (blockType === 'Lens' || blockType === 'PositiveLens') {
-            appendTextField('R1', 'parameters.frontRadius', params.frontRadius, 62);
-            appendTextField('R2', 'parameters.backRadius', params.backRadius, 62);
-            appendTextField('CT', 'parameters.centerThickness', params.centerThickness, 54);
-            appendMaterialField('parameters.material', params.material, 'parameters.abbe', params.abbe);
-            appendTextField('n', 'parameters.rindex', params.rindex, 54);
-            appendTextField('Abbe', 'parameters.abbe', params.abbe, 54);
-            appendTextField('SD1', 'aperture.front', aperture.front, 50);
-            appendTextField('SD2', 'aperture.back', aperture.back, 50);
-        } else if (blockType === 'Doublet') {
+        if (isPhysicalBlockType(blockType)) {
+            root.classList.add('block-inspector-quick-editor-physical');
+            const specRow = createQuickRow();
+            if (blockType === 'BroadbandSource') {
+                appendTextField('λ min', 'parameters.minWavelengthNm', params.minWavelengthNm, 74, specRow);
+                appendTextField('λ max', 'parameters.maxWavelengthNm', params.maxWavelengthNm, 74, specRow);
+                appendTextField('Power W', 'parameters.totalPowerW', params.totalPowerW, 72, specRow);
+            } else if (blockType === 'FrequencyCombSource') {
+                appendTextField('λ center', 'parameters.centerWavelengthNm', params.centerWavelengthNm, 76, specRow);
+                appendTextField('f rep', 'parameters.repetitionRateHz', params.repetitionRateHz, 94, specRow);
+                appendTextField('f CEO', 'parameters.ceoFrequencyHz', params.ceoFrequencyHz, 94, specRow);
+                appendTextField('Lines', 'parameters.lineCount', params.lineCount, 62, specRow);
+            } else if (blockType === 'BeamSplitter') {
+                const splitterModel = String(params.beamSplitterModel ?? 'ideal').toLowerCase();
+                appendSelectField('Model', 'parameters.beamSplitterModel', splitterModel, ['ideal', 'plate', 'cube', 'pellicle'], 82, specRow);
+                appendSelectField('Reflect side', 'parameters.reflectionPort', String(params.reflectionPort ?? 'reflect').toLowerCase(), ['reflect', 'recombine'], 96, specRow);
+                appendTextField('R', 'parameters.reflectance', params.reflectance, 62, specRow);
+                appendTextField('T', 'parameters.transmittance', params.transmittance, 62, specRow);
+            } else if (blockType === 'ReflectionGrating') {
+                appendTextField('lines/mm', 'parameters.grooveDensityLinesPerMm', params.grooveDensityLinesPerMm, 82, specRow);
+                appendGrooveAxisField(specRow);
+                appendTextField('Depth mag.', 'parameters.detectorMagnification', params.detectorMagnification ?? 1, 72, specRow);
+                appendTextField('Order', 'parameters.order', params.order, 58, specRow);
+                appendTextField('Efficiency', 'parameters.efficiency', params.efficiency, 68, specRow);
+            } else if (blockType === 'Target') {
+                appendSelectField('Profile', 'parameters.profile', params.profile, ['flat', 'step', 'tilt', 'sine', 'csv', 'stl'], 82, specRow);
+                appendSelectField('Interaction', 'parameters.interaction', params.interaction, ['specular', 'lambertian', 'abg', 'harvey-shack', 'bsdf-csv'], 108, specRow);
+                appendTextField('Reflect.', 'parameters.reflectance', params.reflectance, 68, specRow);
+            } else if (blockType === 'AreaDetector') {
+                appendTextField('Pixels X', 'parameters.pixelCountX', params.pixelCountX, 72, specRow);
+                appendTextField('Pixels Y', 'parameters.pixelCountY', params.pixelCountY, 72, specRow);
+                appendTextField('Pitch µm', 'parameters.pixelPitchUm', params.pixelPitchUm, 72, specRow);
+                appendTextField('QE', 'parameters.quantumEfficiency', params.quantumEfficiency, 60, specRow);
+                appendTextField('Height min', 'parameters.calibrationMinUm', params.calibrationMinUm ?? -80, 72, specRow);
+                appendTextField('Height max', 'parameters.calibrationMaxUm', params.calibrationMaxUm ?? 80, 72, specRow);
+            } else if (blockType === 'TimeDetector') {
+                appendTextField('Sample Hz', 'parameters.samplingRateHz', params.samplingRateHz, 94, specRow);
+                appendTextField('Samples', 'parameters.sampleCount', params.sampleCount, 72, specRow);
+                appendTextField('Bandwidth', 'parameters.detectionBandwidthHz', params.detectionBandwidthHz, 94, specRow);
+            } else {
+                if (blockType === 'NDFilter') appendTextField('T', 'parameters.transmission', params.transmission, 62, specRow);
+                if (blockType === 'FoldMirror') appendTextField('R', 'parameters.reflectance', params.reflectance, 62, specRow);
+            }
+            if (specRow.childElementCount > 0) root.appendChild(specRow);
+            if (blockType === 'BroadbandSource' || blockType === 'FrequencyCombSource') {
+                const rayRow = createQuickRow();
+                appendTextField('Render rays', 'parameters.renderSpatialSamples', params.renderSpatialSamples ?? Math.min(9, Number(params.spatialSamples) || 9), 78, rayRow);
+                appendTextField('Signal rays', 'parameters.detectorSpatialSamples', params.detectorSpatialSamples ?? params.spatialSamples ?? 81, 78, rayRow);
+                root.appendChild(rayRow);
+            }
+            if (blockType === 'Target') {
+                const profile = String(params.profile ?? 'flat').toLowerCase();
+                const shapeRow = createQuickRow();
+                if (profile === 'step' || profile === 'tilt' || profile === 'sine') {
+                    appendTextField('Height µm', 'parameters.amplitudeUm', params.amplitudeUm ?? 0, 72, shapeRow);
+                }
+                if (profile === 'sine') appendTextField('Period mm', 'parameters.periodMm', params.periodMm ?? 2, 72, shapeRow);
+                if (profile === 'step') appendTextField('Step X mm', 'parameters.stepPositionMm', params.stepPositionMm ?? 0, 72, shapeRow);
+                if (shapeRow.childElementCount > 0) root.appendChild(shapeRow);
+            }
+
+            // Placement and envelope are common to every assembly part. Keep
+            // them compact instead of repeating ten full-width parameter rows.
+            const placementRow = createQuickRow();
+            appendTextField('X mm', 'parameters.positionXmm', params.positionXmm ?? 0, 66, placementRow);
+            appendTextField('Y mm', 'parameters.positionYmm', params.positionYmm ?? 0, 66, placementRow);
+            appendTextField('Z mm', 'parameters.positionZmm', params.positionZmm ?? 0, 66, placementRow);
+            appendTextField('Rot X', 'parameters.rotationXdeg', params.rotationXdeg ?? 0, 62, placementRow);
+            appendTextField('Rot Y', 'parameters.rotationYdeg', params.rotationYdeg ?? 0, 62, placementRow);
+            appendTextField('Rot Z', 'parameters.rotationZdeg', params.rotationZdeg ?? 0, 62, placementRow);
+            root.appendChild(placementRow);
+
+            const envelopeRow = createQuickRow();
+            appendTextField('Width', 'parameters.widthMm', params.widthMm, 66, envelopeRow);
+            appendTextField('Height', 'parameters.heightMm', params.heightMm, 66, envelopeRow);
+            appendTextField('Depth', 'parameters.depthMm', params.depthMm, 66, envelopeRow);
+            appendTextField('Aperture', 'parameters.apertureDiameterMm', params.apertureDiameterMm, 72, envelopeRow);
+            root.appendChild(envelopeRow);
+        } else if (blockType === 'Paraxial') {
             root.classList.add('block-inspector-quick-editor-multiline');
+            const semiDiameter = aperture.front ?? aperture.s1 ?? aperture.back ?? '';
+
+            // Fx/Fy are the ideal-lens equivalents of surface radius, so keep
+            // both controls in the Radius column. Explicit grid placement is
+            // intentional: nested display:contents rows can otherwise place
+            // these controls in the last visible spreadsheet column.
+            const fxField = appendTextField('Fx', 'parameters.focalLengthX', params.focalLengthX ?? params.focalLengthY ?? params.focalLength, 72);
+            fxField.style.gridColumn = '1';
+            fxField.style.gridRow = '1';
+
+            const fyField = appendTextField('Fy', 'parameters.focalLengthY', params.focalLengthY ?? params.focalLengthX ?? params.focalLength, 72);
+            fyField.style.gridColumn = '1';
+            fyField.style.gridRow = '2';
+
+            const sdField = appendTextField('SD', 'aperture.front', semiDiameter, 58);
+            sdField.style.gridColumn = '6';
+            sdField.style.gridRow = '1 / span 2';
+        } else if (blockType === 'Lens' || blockType === 'PositiveLens') {
+            root.classList.add('block-inspector-quick-editor-multiline');
+            root.style.setProperty('--quick-cols', '6');
             const row1 = createQuickRow();
             const row2 = createQuickRow();
 
-            appendTextField('R1', 'parameters.radius1', params.radius1, 62, row1);
-            appendTextField('R2', 'parameters.radius2', params.radius2, 62, row1);
-            appendTextField('CT', 'parameters.thickness1', params.thickness1, 54, row1);
-            appendMaterialField('parameters.material1', params.material1, 'parameters.abbe1', params.abbe1, 'G1', row1);
-            appendTextField('n1', 'parameters.rindex1', params.rindex1, 60, row1);
-            appendTextField('Abbe1', 'parameters.abbe1', params.abbe1, 60, row1);
-            appendTextField('SD1', 'aperture.s1', aperture.s1, 50, row1);
-            appendTextField('SD2', 'aperture.s2', aperture.s2, 50, row1);
+            appendTextField('R1', 'parameters.frontRadius', params.frontRadius, 62, row1);
+            appendTextField('CT', 'parameters.centerThickness', params.centerThickness, 54, row1);
+            appendMaterialField('parameters.material', params.material, 'parameters.abbe', params.abbe, 'G', row1);
+            appendTextField('n', 'parameters.rindex', params.rindex, 54, row1);
+            appendTextField('Abbe', 'parameters.abbe', params.abbe, 54, row1);
+            appendTextField('SD1', 'aperture.front', aperture.front, 50, row1);
 
-            appendSpacerField('R1', 62, row2);
-            appendTextField('R3', 'parameters.radius3', params.radius3, 62, row2);
-            appendTextField('CT', 'parameters.thickness2', params.thickness2, 54, row2);
-            appendMaterialField('parameters.material2', params.material2, 'parameters.abbe2', params.abbe2, 'G2', row2);
-            appendTextField('n2', 'parameters.rindex2', params.rindex2, 60, row2);
-            appendTextField('Abbe2', 'parameters.abbe2', params.abbe2, 60, row2);
-            appendSpacerField('SD1', 50, row2);
-            appendTextField('SD3', 'aperture.s3', aperture.s3, 50, row2);
+            appendTextField('R2', 'parameters.backRadius', params.backRadius, 62, row2);
+            appendSpacerField('CT', 54, row2);
+            appendSpacerField('G', 188, row2);
+            appendSpacerField('n', 54, row2);
+            appendSpacerField('Abbe', 54, row2);
+            appendTextField('SD2', 'aperture.back', aperture.back, 50, row2);
 
             root.appendChild(row1);
             root.appendChild(row2);
-        } else if (blockType === 'Triplet') {
+        } else if (blockType === 'Doublet') {
             root.classList.add('block-inspector-quick-editor-multiline');
+            root.style.setProperty('--quick-cols', '6');
             const row1 = createQuickRow();
             const row2 = createQuickRow();
             const row3 = createQuickRow();
 
             appendTextField('R1', 'parameters.radius1', params.radius1, 62, row1);
-            appendTextField('R2', 'parameters.radius2', params.radius2, 62, row1);
             appendTextField('CT', 'parameters.thickness1', params.thickness1, 54, row1);
             appendMaterialField('parameters.material1', params.material1, 'parameters.abbe1', params.abbe1, 'G1', row1);
             appendTextField('n1', 'parameters.rindex1', params.rindex1, 60, row1);
             appendTextField('Abbe1', 'parameters.abbe1', params.abbe1, 60, row1);
             appendTextField('SD1', 'aperture.s1', aperture.s1, 50, row1);
-            appendTextField('SD2', 'aperture.s2', aperture.s2, 50, row1);
 
-            appendSpacerField('R1', 62, row2);
-            appendTextField('R3', 'parameters.radius3', params.radius3, 62, row2);
+            appendTextField('R2', 'parameters.radius2', params.radius2, 62, row2);
             appendTextField('CT', 'parameters.thickness2', params.thickness2, 54, row2);
             appendMaterialField('parameters.material2', params.material2, 'parameters.abbe2', params.abbe2, 'G2', row2);
             appendTextField('n2', 'parameters.rindex2', params.rindex2, 60, row2);
             appendTextField('Abbe2', 'parameters.abbe2', params.abbe2, 60, row2);
-            appendSpacerField('SD1', 50, row2);
-            appendTextField('SD3', 'aperture.s3', aperture.s3, 50, row2);
+            appendTextField('SD2', 'aperture.s2', aperture.s2, 50, row2);
 
-            appendSpacerField('R1', 62, row3);
-            appendSpacerField('R2', 62, row3);
-            appendTextField('R4', 'parameters.radius4', params.radius4, 62, row3);
+            appendTextField('R3', 'parameters.radius3', params.radius3, 62, row3);
+            appendSpacerField('CT', 54, row3);
+            appendSpacerField('G1', 188, row3);
+            appendSpacerField('n1', 60, row3);
+            appendSpacerField('Abbe1', 60, row3);
+            appendTextField('SD3', 'aperture.s3', aperture.s3, 50, row3);
+
+            root.appendChild(row1);
+            root.appendChild(row2);
+            root.appendChild(row3);
+        } else if (blockType === 'Triplet') {
+            root.classList.add('block-inspector-quick-editor-multiline');
+            root.style.setProperty('--quick-cols', '6');
+            const row1 = createQuickRow();
+            const row2 = createQuickRow();
+            const row3 = createQuickRow();
+
+            appendTextField('R1', 'parameters.radius1', params.radius1, 62, row1);
+            appendTextField('CT', 'parameters.thickness1', params.thickness1, 54, row1);
+            appendMaterialField('parameters.material1', params.material1, 'parameters.abbe1', params.abbe1, 'G1', row1);
+            appendTextField('n1', 'parameters.rindex1', params.rindex1, 60, row1);
+            appendTextField('Abbe1', 'parameters.abbe1', params.abbe1, 60, row1);
+            appendTextField('SD1', 'aperture.s1', aperture.s1, 50, row1);
+
+            appendTextField('R2', 'parameters.radius2', params.radius2, 62, row2);
+            appendTextField('CT', 'parameters.thickness2', params.thickness2, 54, row2);
+            appendMaterialField('parameters.material2', params.material2, 'parameters.abbe2', params.abbe2, 'G2', row2);
+            appendTextField('n2', 'parameters.rindex2', params.rindex2, 60, row2);
+            appendTextField('Abbe2', 'parameters.abbe2', params.abbe2, 60, row2);
+            appendTextField('SD2', 'aperture.s2', aperture.s2, 50, row2);
+
+            appendTextField('R3', 'parameters.radius3', params.radius3, 62, row3);
             appendTextField('CT', 'parameters.thickness3', params.thickness3, 54, row3);
             appendMaterialField('parameters.material3', params.material3, 'parameters.abbe3', params.abbe3, 'G3', row3);
             appendTextField('n3', 'parameters.rindex3', params.rindex3, 60, row3);
             appendTextField('Abbe3', 'parameters.abbe3', params.abbe3, 60, row3);
-            appendSpacerField('SD1', 50, row3);
-            appendSpacerField('SD2', 50, row3);
+            appendTextField('SD3', 'aperture.s3', aperture.s3, 50, row3);
+            appendTextField('R4', 'parameters.radius4', params.radius4, 62, row3);
             appendTextField('SD4', 'aperture.s4', aperture.s4, 50, row3);
 
             root.appendChild(row1);
             root.appendChild(row2);
             root.appendChild(row3);
         } else if (blockType === 'Gap' || blockType === 'AirGap') {
-            appendSpacerField('R1', 62);
-            appendSpacerField('R2', 62);
+            appendSpacerField('R', 62);
             appendTextField('CT', 'parameters.thickness', params.thickness, 54);
-            appendMaterialField('parameters.material', params.material, 'parameters.abbe', params.abbe);
+            appendMaterialField('parameters.material', params.material, 'parameters.abbe', params.abbe, 'G');
+            appendTextField('n', 'parameters.rindex', params.rindex, 54);
             appendTextField('Abbe', 'parameters.abbe', params.abbe, 54);
+            appendSpacerField('SD', 50);
+        } else if (blockType === 'Stop') {
+            appendSpacerField('R', 62);
+            appendSpacerField('CT', 54);
+            appendSpacerField('G', 188);
+            appendSpacerField('n', 54);
+            appendSpacerField('Abbe', 54);
+            appendTextField('SD', 'parameters.semiDiameter', params.semiDiameter, 54);
         } else if (blockType === 'SingleSurface' || blockType === 'Mirror') {
             appendTextField('R', 'parameters.radius', params.radius, 62);
             if (Object.prototype.hasOwnProperty.call(params, 'material')) {
@@ -10230,13 +11565,46 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
 
     for (const b of list) {
         const blockId = String(b.blockId ?? '').trim();
+        if (isPhysicalBlockType(String(b?.blockType ?? '')) && isHiddenByCollapsedParent(blockId)) continue;
         const row = document.createElement('div');
-        row.className = 'block-inspector-row';
+        row.className = 'block-inspector-row block-inspector-row-spreadsheet';
         if (blockId && __blockInspectorExpandedBlockId === blockId) row.classList.add('selected');
 
         const colId = document.createElement('div');
         colId.className = 'block-inspector-col-id';
-        colId.textContent = buildBlockInspectorLabelText(b);
+        const blockLabel = document.createElement('span');
+        blockLabel.className = 'block-inspector-tree-label';
+        blockLabel.textContent = buildBlockInspectorLabelText(b);
+        const isPhysicalTreeBlock = isPhysicalBlockType(String(b?.blockType ?? ''));
+        if (isPhysicalTreeBlock) row.classList.add('block-inspector-row-physical');
+        if (isPhysicalTreeBlock) {
+            const depth = Math.max(0, hierarchyDepth.get(blockId) ?? 0);
+            colId.classList.add('block-inspector-col-id-tree');
+            colId.style.setProperty('--di-tree-depth', String(depth));
+            const children = hierarchyChildren.get(blockId) ?? [];
+            const toggle = document.createElement('button');
+            toggle.type = 'button';
+            toggle.className = 'block-inspector-tree-toggle';
+            toggle.textContent = children.length ? (collapsedHierarchyIds.has(blockId) ? '▸' : '▾') : '·';
+            toggle.disabled = children.length === 0;
+            toggle.title = children.length ? 'Collapse / expand connected downstream blocks' : 'No downstream connection';
+            toggle.onclick = (event: MouseEvent) => {
+                event.preventDefault(); event.stopPropagation();
+                if (!children.length) return;
+                if (collapsedHierarchyIds.has(blockId)) collapsedHierarchyIds.delete(blockId); else collapsedHierarchyIds.add(blockId);
+                persistCollapsedHierarchy();
+                try { refreshBlockInspector(); } catch (_) {}
+            };
+            colId.appendChild(toggle);
+            const pathLabel = hierarchyPathByChild.get(blockId);
+            if (pathLabel) {
+                const pathChip = document.createElement('span');
+                pathChip.className = 'block-inspector-tree-path';
+                pathChip.textContent = pathLabel;
+                colId.appendChild(pathChip);
+            }
+        }
+        colId.appendChild(blockLabel);
 
         const realBlock = (blockById && typeof blockById.get === 'function') ? blockById.get(blockId) || b : b;
         const zoomGroupLabel = getZoomGroupLabel(realBlock);
@@ -10247,7 +11615,7 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
             const chip = document.createElement('button');
             chip.type = 'button';
             chip.className = 'block-inspector-zg-chip';
-            chip.textContent = `ZG ${currentZoomGroupValue}`;
+            chip.textContent = currentZoomGroupValue === 'Fixed' ? 'Fixed' : currentZoomGroupValue;
             chip.title = `Zoom Group: ${currentZoomGroupValue}`;
             chip.onclick = (e: MouseEvent) => {
                 try { e.preventDefault(); } catch (_) {}
@@ -10262,10 +11630,18 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
         } else if (gapZoomChipLabel) {
             const chip = document.createElement('span');
             chip.className = 'block-inspector-zg-chip block-inspector-zg-chip-gap';
-            chip.textContent = `ZG ${gapZoomChipLabel}`;
+            chip.textContent = gapZoomChipLabel === 'Fixed' ? 'Fixed' : gapZoomChipLabel;
             chip.title = `Zoom Group: ${gapZoomChipLabel}`;
             zoomGroupChip = chip;
         }
+        const zoomGroupCell = zoomGroupChip || (() => {
+            const empty = document.createElement('span');
+            empty.className = 'block-inspector-zg-chip-placeholder';
+            return empty;
+        })();
+        const colZoom = document.createElement('div');
+        colZoom.className = 'block-inspector-col-zg';
+        colZoom.appendChild(zoomGroupCell);
 
         const rawType = String(b.blockType ?? '').trim();
         const displayType = (rawType === 'ObjectPlane') ? 'ObjectSurface' : String(b.blockType ?? '(none)');
@@ -10278,18 +11654,12 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
         row.dataset.blockType = toneType;
         colId.dataset.blockType = toneType;
         colId.title = displayType;
-        if (unifiedLensToneTypes.has(toneType) || toneType === 'gap') {
-            const unifiedWidth = `${unifiedLensBadgeWidthCh}ch`;
-            colId.style.width = unifiedWidth;
-            colId.style.minWidth = unifiedWidth;
-            colId.style.maxWidth = unifiedWidth;
-            colId.style.flex = `0 0 ${unifiedWidth}`;
-        }
-
         const colParams = document.createElement('div');
         colParams.className = 'block-inspector-col-params';
         const previewText = String(b.preview ?? '');
-        const quickEditor = quickEditorEnabled ? createQuickEditor(realBlock) : null;
+        const quickEditor = quickEditorEnabled && (!isPhysicalTreeBlock || __blockInspectorExpandedBlockId === blockId)
+            ? createQuickEditor(realBlock)
+            : null;
         if (quickEditor) {
             if (previewText) colParams.title = previewText;
             colParams.appendChild(quickEditor);
@@ -10302,38 +11672,64 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
 
         const rawTypeForSummary = String(realBlock?.blockType ?? b?.blockType ?? '').trim();
         if (rawTypeForSummary === 'ObjectSurface' || rawTypeForSummary === 'ObjectPlane') {
-            colParams.appendChild(createSummaryChip(getZoomPositionSummary(realBlock), 'controller'));
+            const zoomSummary = getZoomPositionSummary(realBlock);
+            if (zoomSummary) {
+                colParams.appendChild(createSummaryChip(zoomSummary, 'controller'));
+            }
             const lawGroups = getZoomLawGroupNames(realBlock);
             if (lawGroups.length > 0) {
                 colParams.appendChild(createSummaryChip(`Laws: ${lawGroups.join(', ')}`, 'controller'));
             }
-        } else if ((rawTypeForSummary === 'Gap' || rawTypeForSummary === 'AirGap') && !zoomGroupChip) {
-            const gapBoundaryText = getGapBoundaryLabel(realBlock);
-            if (gapBoundaryText) {
-                colParams.appendChild(createSummaryChip(`ZG ${gapBoundaryText}`, 'gap'));
-            }
         } else if (!quickEditor && !zoomGroupChip) {
             const zoomGroupText = getZoomGroupLabel(realBlock);
             if (zoomGroupText) {
-                colParams.appendChild(createSummaryChip(`ZG ${zoomGroupText}`, 'group'));
+                colParams.appendChild(createSummaryChip(zoomGroupText === 'Fixed' ? 'Fixed' : zoomGroupText, 'group'));
             }
         }
 
         const colCount = document.createElement('div');
         colCount.className = 'block-inspector-col-count';
         const n = getLogicalSurfaceCountForBlock(b);
-        colCount.textContent = `→ ${Number.isFinite(n) ? n : 0} surfaces`;
+        if (isPhysicalTreeBlock) {
+            colCount.classList.add('block-inspector-physical-actions');
+            const portLabel = document.createElement('span');
+            portLabel.textContent = String(portsForPhysicalBlock(rawTypeForSummary as PhysicalBlockType).length) + ' ports';
+            const editButton = document.createElement('button');
+            editButton.type = 'button';
+            editButton.className = 'block-inspector-physical-edit';
+            editButton.textContent = __blockInspectorExpandedBlockId === blockId ? 'Done' : 'Edit';
+            editButton.title = __blockInspectorExpandedBlockId === blockId ? 'Close parameter editor' : 'Edit parameters';
+            editButton.onclick = (event: MouseEvent) => {
+                event.preventDefault();
+                event.stopPropagation();
+                __blockInspectorExpandedBlockId = __blockInspectorExpandedBlockId === blockId ? null : blockId;
+                try { refreshBlockInspector(); } catch (_) {}
+            };
+            const removeButton = document.createElement('button');
+            removeButton.type = 'button';
+            removeButton.className = 'block-inspector-physical-remove';
+            setUiLabel(removeButton, "Remove");
+            removeButton.title = 'Remove ' + buildBlockInspectorLabelText(b);
+            removeButton.onclick = (event: MouseEvent) => {
+                event.preventDefault();
+                event.stopPropagation();
+                __deleteDesignIntentBlock(blockId);
+            };
+            colCount.append(portLabel, editButton, removeButton);
+        } else {
+            colCount.textContent = '→ ' + String(Number.isFinite(n) ? n : 0) + ' surfaces';
+        }
 
         // Drag handle
         const dragHandle = document.createElement('span');
         dragHandle.className = 'block-inspector-drag-handle';
         dragHandle.textContent = '⠿';
-        dragHandle.title = 'ドラッグして並び替え';
+        setUiTitle(dragHandle, "Drag to reorder rows");
 
         row.appendChild(dragHandle);
         row.appendChild(colId);
         row.appendChild(colParams);
-        if (zoomGroupChip) row.appendChild(zoomGroupChip);
+        row.appendChild(colZoom);
         row.appendChild(colCount);
 
         // Drag-and-drop support (only when blocksInOrder is available)
@@ -10396,7 +11792,7 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
             try { refreshBlockInspector(); } catch (_) {}
         };
 
-        container.appendChild(row);
+        blockRenderTargetForId(blockId).appendChild(row);
 
         const expandedBlock = blockById && typeof blockById.get === 'function' ? blockById.get(blockId) : null;
         if (expandedBlock && __blockInspectorExpandedBlockId === blockId) {
@@ -10412,8 +11808,16 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
             panel.dataset.blockId = String(blockId);
             panel.setAttribute('data-block-id', String(blockId));
 
-            const params = (expandedBlock.parameters && typeof expandedBlock.parameters === 'object') ? expandedBlock.parameters : {};
+            const storedParams = (expandedBlock.parameters && typeof expandedBlock.parameters === 'object') ? expandedBlock.parameters : {};
+            // Show dispersion controls on older files without mutating them just by opening the inspector.
+            const params = blockType === 'NDFilter' || blockType === 'BeamSplitter'
+                ? { ...resolveSubstrateDispersion(storedParams), ...storedParams }
+                : blockType === 'BroadbandSource' || blockType === 'FrequencyCombSource'
+                  ? { initialPhaseRad: 0, relativeDelayFs: 0, groupDelayDispersionFs2: 0, ...storedParams }
+                  : storedParams;
             const vars = (expandedBlock.variables && typeof expandedBlock.variables === 'object') ? expandedBlock.variables : {};
+            const quickEditorCoveredParamKeys = new Set<string>();
+            const quickEditorCoveredApertureKeys = new Set<string>();
             
             // Custom sort order: material1 → material2 → abbe → front* → back* → radius → conic → thickness → semidia → coef*
             const sortParameterKeys = (keys: string[]): string[] => {
@@ -10602,12 +12006,86 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
             };
             
             const blockType = String(expandedBlock.blockType || expandedBlock.type || 'unknown');
+            const shouldHideExpandedField = (rawKey: string): boolean => {
+                const key = String(rawKey ?? '').trim().toLowerCase();
+                if (!key) return false;
+                if (key === 'zoomgroup') return true;
+                if (key.includes('semidia') || key === 'semidiameter') return true;
+                if (/^rindex\d*$/.test(key)) return true;
+                if ((blockType === 'BroadbandSource' || blockType === 'FrequencyCombSource') && key === 'spatialsamples') return true;
+                return false;
+            };
+            if (quickEditorEnabled) {
+                if (isPhysicalBlockType(blockType)) {
+                    [
+                        'positionXmm', 'positionYmm', 'positionZmm',
+                        'rotationXdeg', 'rotationYdeg', 'rotationZdeg',
+                        'widthMm', 'heightMm', 'depthMm', 'apertureDiameterMm',
+                    ].forEach((k) => quickEditorCoveredParamKeys.add(k.toLowerCase()));
+                    const physicalQuickKeys: Partial<Record<PhysicalBlockType, string[]>> = {
+                        BroadbandSource: ['minWavelengthNm', 'maxWavelengthNm', 'totalPowerW', 'renderSpatialSamples', 'detectorSpatialSamples'],
+                        FrequencyCombSource: ['centerWavelengthNm', 'repetitionRateHz', 'ceoFrequencyHz', 'lineCount', 'renderSpatialSamples', 'detectorSpatialSamples'],
+                        BeamSplitter: ['beamSplitterModel', 'reflectionPort', 'reflectance', 'transmittance'],
+                        FoldMirror: ['reflectance'],
+                        NDFilter: ['transmission'],
+                        ReflectionGrating: ['grooveDensityLinesPerMm', 'detectorMagnification', 'order', 'efficiency'],
+                        Target: ['profile', 'interaction', 'reflectance'],
+                        AreaDetector: ['pixelCountX', 'pixelCountY', 'pixelPitchUm', 'quantumEfficiency', 'calibrationMinUm', 'calibrationMaxUm'],
+                        TimeDetector: ['samplingRateHz', 'sampleCount', 'detectionBandwidthHz'],
+                    };
+                    (physicalQuickKeys[blockType as PhysicalBlockType] ?? []).forEach((k) => quickEditorCoveredParamKeys.add(k.toLowerCase()));
+                    if (blockType === 'Target') {
+                        const profile = String(params.profile ?? 'flat').toLowerCase();
+                        if (profile === 'step' || profile === 'tilt' || profile === 'sine') quickEditorCoveredParamKeys.add('amplitudeum');
+                        if (profile === 'sine') quickEditorCoveredParamKeys.add('periodmm');
+                        if (profile === 'step') quickEditorCoveredParamKeys.add('steppositionmm');
+                    }
+                    if (blockType === 'ReflectionGrating') {
+                        const gx = Number(params.grooveDirectionX) || 0;
+                        const gy = Number(params.grooveDirectionY) || 0;
+                        const gz = Number(params.grooveDirectionZ) || 0;
+                        const isAxisAligned = Math.abs(gz) < 1e-9 && (
+                            (Math.abs(gx) > 0.999 && Math.abs(gy) < 1e-9)
+                            || (Math.abs(gy) > 0.999 && Math.abs(gx) < 1e-9)
+                        );
+                        if (isAxisAligned) {
+                            ['grooveDirectionX', 'grooveDirectionY', 'grooveDirectionZ'].forEach((k) => quickEditorCoveredParamKeys.add(k.toLowerCase()));
+                        }
+                    }
+                } else if (blockType === 'Paraxial') {
+                    ['focalLengthX', 'focalLengthY'].forEach((k) => quickEditorCoveredParamKeys.add(k.toLowerCase()));
+                    ['front', 's1', 'back', 'surf1', 'surf2'].forEach((k) => quickEditorCoveredApertureKeys.add(k.toLowerCase()));
+                } else if (blockType === 'Lens' || blockType === 'PositiveLens') {
+                    ['frontRadius', 'backRadius', 'centerThickness', 'material', 'rindex', 'abbe'].forEach((k) => quickEditorCoveredParamKeys.add(k.toLowerCase()));
+                    ['front', 'back'].forEach((k) => quickEditorCoveredApertureKeys.add(k.toLowerCase()));
+                } else if (blockType === 'Doublet') {
+                    ['radius1', 'radius2', 'radius3', 'thickness1', 'thickness2', 'material1', 'material2', 'rindex1', 'rindex2', 'abbe1', 'abbe2'].forEach((k) => quickEditorCoveredParamKeys.add(k.toLowerCase()));
+                    ['s1', 's2', 's3'].forEach((k) => quickEditorCoveredApertureKeys.add(k.toLowerCase()));
+                } else if (blockType === 'Triplet') {
+                    ['radius1', 'radius2', 'radius3', 'radius4', 'thickness1', 'thickness2', 'thickness3', 'material1', 'material2', 'material3', 'rindex1', 'rindex2', 'rindex3', 'abbe1', 'abbe2', 'abbe3'].forEach((k) => quickEditorCoveredParamKeys.add(k.toLowerCase()));
+                    ['s1', 's2', 's3', 's4'].forEach((k) => quickEditorCoveredApertureKeys.add(k.toLowerCase()));
+                } else if (blockType === 'Gap' || blockType === 'AirGap') {
+                    ['thickness', 'material', 'abbe'].forEach((k) => quickEditorCoveredParamKeys.add(k.toLowerCase()));
+                } else if (blockType === 'SingleSurface' || blockType === 'Mirror') {
+                    quickEditorCoveredParamKeys.add('radius');
+                    if (Object.prototype.hasOwnProperty.call(params, 'material')) {
+                        quickEditorCoveredParamKeys.add('material');
+                        quickEditorCoveredParamKeys.add('abbe');
+                    }
+                    quickEditorCoveredApertureKeys.add('semidia');
+                } else if (blockType === 'ImageSurface') {
+                    quickEditorCoveredParamKeys.add('semidia');
+                }
+            }
+
             // For Gap blocks, ensure material/thicknessMode are always in paramKeys even if not set
             const allParamKeys = Object.keys(params || {}).filter(k => {
                 // chiefRayShiftX/Y/Z は廃止フィールド。表示しない
                 const kl = k.toLowerCase();
+                if (shouldHideExpandedField(kl)) return false;
                 if (kl === 'chiefrayshiftx' || kl === 'chiefrayshifty' || kl === 'chiefrayshiftz') return false;
                 if (kl === 'zoomgroupaprofile' || kl === 'zoomgroupbprofile') return false;
+                if (blockType === 'Doublet' && kl === 'bending') return false;
                 if ((blockType === 'ObjectSurface' || blockType === 'ObjectPlane') && (kl === 'zoomposition' || kl === 'zoomgroupprofiles')) return false;
                 if (blockType === 'Paraxial') {
                     if (kl === 'material' || kl === 'abbe' || kl === 'vd' || kl === 'nd' || kl === 'rindex' || kl === 'bending') return false;
@@ -10619,6 +12097,14 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
                 }
                 return true;
             });
+            if (blockType === 'BroadbandSource' || blockType === 'FrequencyCombSource') {
+                if (!allParamKeys.includes('renderSpatialSamples')) allParamKeys.push('renderSpatialSamples');
+                if (!allParamKeys.includes('detectorSpatialSamples')) allParamKeys.push('detectorSpatialSamples');
+            }
+            if (blockType === 'AreaDetector') {
+                if (!allParamKeys.includes('calibrationMinUm')) allParamKeys.push('calibrationMinUm');
+                if (!allParamKeys.includes('calibrationMaxUm')) allParamKeys.push('calibrationMaxUm');
+            }
             if ((blockType === 'Gap' || blockType === 'AirGap') && !allParamKeys.includes('material')) {
                 allParamKeys.push('material');
             }
@@ -10637,6 +12123,9 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
                 if (!allParamKeys.includes('thickness')) allParamKeys.push('thickness');
                 if (!allParamKeys.includes('surfType')) allParamKeys.push('surfType');
                 if (!allParamKeys.includes('conic')) allParamKeys.push('conic');
+                if (String(params.surfType ?? '').toLowerCase() === 'qcon' && !allParamKeys.includes('qconNrad')) {
+                    allParamKeys.push('qconNrad');
+                }
                 for (let i = 1; i <= 10; i++) {
                     const coefKey = `coef${i}`;
                     if (!allParamKeys.includes(coefKey)) allParamKeys.push(coefKey);
@@ -10647,44 +12136,86 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
                 if (!allParamKeys.includes('focalLengthX')) allParamKeys.push('focalLengthX');
                 if (!allParamKeys.includes('focalLengthY')) allParamKeys.push('focalLengthY');
             }
-            if (blockType === 'Lens' || blockType === 'PositiveLens' || blockType === 'Doublet') {
+            if (blockType === 'Lens' || blockType === 'PositiveLens') {
                 if (!allParamKeys.includes('bending')) allParamKeys.push('bending');
-            }
-            if ((blockType === 'Lens' || blockType === 'PositiveLens') && !allParamKeys.includes('rindex')) {
-                allParamKeys.push('rindex');
             }
             if ((blockType === 'Lens' || blockType === 'PositiveLens') && !allParamKeys.includes('abbe')) {
                 allParamKeys.push('abbe');
             }
             if (blockType === 'Doublet') {
-                if (!allParamKeys.includes('rindex1')) allParamKeys.push('rindex1');
-                if (!allParamKeys.includes('rindex2')) allParamKeys.push('rindex2');
                 if (!allParamKeys.includes('abbe1')) allParamKeys.push('abbe1');
                 if (!allParamKeys.includes('abbe2')) allParamKeys.push('abbe2');
             }
             if (blockType === 'Triplet') {
-                if (!allParamKeys.includes('rindex1')) allParamKeys.push('rindex1');
-                if (!allParamKeys.includes('rindex2')) allParamKeys.push('rindex2');
-                if (!allParamKeys.includes('rindex3')) allParamKeys.push('rindex3');
                 if (!allParamKeys.includes('abbe1')) allParamKeys.push('abbe1');
                 if (!allParamKeys.includes('abbe2')) allParamKeys.push('abbe2');
                 if (!allParamKeys.includes('abbe3')) allParamKeys.push('abbe3');
-            }
-            if (blockType === 'Stop') {
-                if (!allParamKeys.includes('semiDiameter')) allParamKeys.push('semiDiameter');
-            }
-            if (blockType !== 'Gap' && blockType !== 'AirGap' && blockType !== 'ImageSurface' && blockType !== 'ObjectSurface' && blockType !== 'ObjectPlane') {
-                if (!allParamKeys.includes('zoomGroup')) allParamKeys.push('zoomGroup');
             }
             // For Lens and other blocks with front/back surfaces, ensure coefficient fields are present
             if (blockType === 'Lens' || blockType === 'PositiveLens' || blockType === 'SingleSurface' || blockType === 'Mirror') {
                 if (!allParamKeys.includes('frontSurfType')) allParamKeys.push('frontSurfType');
                 if (!allParamKeys.includes('backSurfType')) allParamKeys.push('backSurfType');
+                if (String(params.frontSurfType ?? '').toLowerCase() === 'qcon' && !allParamKeys.includes('frontQconNrad')) {
+                    allParamKeys.push('frontQconNrad');
+                }
+                if (String(params.backSurfType ?? '').toLowerCase() === 'qcon' && !allParamKeys.includes('backQconNrad')) {
+                    allParamKeys.push('backQconNrad');
+                }
                 for (let i = 1; i <= 10; i++) {
                     const frontCoefKey = `frontCoef${i}`;
                     const backCoefKey = `backCoef${i}`;
                     if (!allParamKeys.includes(frontCoefKey)) allParamKeys.push(frontCoefKey);
                     if (!allParamKeys.includes(backCoefKey)) allParamKeys.push(backCoefKey);
+                }
+            }
+            if (blockType === 'Doublet') {
+                if (!allParamKeys.includes('surf1SurfType')) allParamKeys.push('surf1SurfType');
+                if (!allParamKeys.includes('surf2SurfType')) allParamKeys.push('surf2SurfType');
+                if (!allParamKeys.includes('surf3SurfType')) allParamKeys.push('surf3SurfType');
+                if (String(params.surf1SurfType ?? '').toLowerCase() === 'qcon' && !allParamKeys.includes('surf1QconNrad')) {
+                    allParamKeys.push('surf1QconNrad');
+                }
+                if (String(params.surf2SurfType ?? '').toLowerCase() === 'qcon' && !allParamKeys.includes('surf2QconNrad')) {
+                    allParamKeys.push('surf2QconNrad');
+                }
+                if (String(params.surf3SurfType ?? '').toLowerCase() === 'qcon' && !allParamKeys.includes('surf3QconNrad')) {
+                    allParamKeys.push('surf3QconNrad');
+                }
+                for (let i = 1; i <= 10; i++) {
+                    const surf1CoefKey = `surf1Coef${i}`;
+                    const surf2CoefKey = `surf2Coef${i}`;
+                    const surf3CoefKey = `surf3Coef${i}`;
+                    if (!allParamKeys.includes(surf1CoefKey)) allParamKeys.push(surf1CoefKey);
+                    if (!allParamKeys.includes(surf2CoefKey)) allParamKeys.push(surf2CoefKey);
+                    if (!allParamKeys.includes(surf3CoefKey)) allParamKeys.push(surf3CoefKey);
+                }
+            }
+            if (blockType === 'Triplet') {
+                if (!allParamKeys.includes('surf1SurfType')) allParamKeys.push('surf1SurfType');
+                if (!allParamKeys.includes('surf2SurfType')) allParamKeys.push('surf2SurfType');
+                if (!allParamKeys.includes('surf3SurfType')) allParamKeys.push('surf3SurfType');
+                if (!allParamKeys.includes('surf4SurfType')) allParamKeys.push('surf4SurfType');
+                if (String(params.surf1SurfType ?? '').toLowerCase() === 'qcon' && !allParamKeys.includes('surf1QconNrad')) {
+                    allParamKeys.push('surf1QconNrad');
+                }
+                if (String(params.surf2SurfType ?? '').toLowerCase() === 'qcon' && !allParamKeys.includes('surf2QconNrad')) {
+                    allParamKeys.push('surf2QconNrad');
+                }
+                if (String(params.surf3SurfType ?? '').toLowerCase() === 'qcon' && !allParamKeys.includes('surf3QconNrad')) {
+                    allParamKeys.push('surf3QconNrad');
+                }
+                if (String(params.surf4SurfType ?? '').toLowerCase() === 'qcon' && !allParamKeys.includes('surf4QconNrad')) {
+                    allParamKeys.push('surf4QconNrad');
+                }
+                for (let i = 1; i <= 10; i++) {
+                    const surf1CoefKey = `surf1Coef${i}`;
+                    const surf2CoefKey = `surf2Coef${i}`;
+                    const surf3CoefKey = `surf3Coef${i}`;
+                    const surf4CoefKey = `surf4Coef${i}`;
+                    if (!allParamKeys.includes(surf1CoefKey)) allParamKeys.push(surf1CoefKey);
+                    if (!allParamKeys.includes(surf2CoefKey)) allParamKeys.push(surf2CoefKey);
+                    if (!allParamKeys.includes(surf3CoefKey)) allParamKeys.push(surf3CoefKey);
+                    if (!allParamKeys.includes(surf4CoefKey)) allParamKeys.push(surf4CoefKey);
                 }
             }
             const paramKeys = sortParameterKeys(allParamKeys);
@@ -10714,21 +12245,63 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
                     return a.localeCompare(b);
                 });
             };
-            const varKeys = sortVariableKeys(Object.keys(vars || {}));
+            const varKeys = blockType === 'Stop'
+                ? []
+                : sortVariableKeys(Object.keys(vars || {}).filter((k) => !shouldHideExpandedField(k)));
 
             const normalizeSurfTypeLabel = (value: any) => {
                 return String(value ?? '').trim().toLowerCase().replace(/\s+/g, '');
             };
 
+            const isQconSurfTypeValue = (value: any): boolean => {
+                return normalizeSurfTypeLabel(value) === 'qcon';
+            };
+
             const getSurfTypeForCoefKey = (key: string) => {
                 const lower = String(key).toLowerCase();
                 if (lower.startsWith('frontcoef')) return params.frontSurfType;
+                if (lower.startsWith('frontqconnrad')) return params.frontSurfType;
                 if (lower.startsWith('backcoef')) return params.backSurfType;
-                if (lower.startsWith('surf1coef')) return params.surf1SurfType;
-                if (lower.startsWith('surf2coef')) return params.surf2SurfType;
-                if (lower.startsWith('surf3coef')) return params.surf3SurfType;
+                if (lower.startsWith('backqconnrad')) return params.backSurfType;
+                if (lower.startsWith('surf1coef') || lower.startsWith('surf1qconnrad')) return params.surf1SurfType;
+                if (lower.startsWith('surf2coef') || lower.startsWith('surf2qconnrad')) return params.surf2SurfType;
+                if (lower.startsWith('surf3coef') || lower.startsWith('surf3qconnrad')) return params.surf3SurfType;
+                if (lower.startsWith('surf4coef') || lower.startsWith('surf4qconnrad')) return params.surf4SurfType;
                 return params.surfType;
             };
+
+            const getSurfTypeForConicKey = (key: string) => {
+                const lower = String(key).toLowerCase();
+                if (lower === 'frontconic' || lower === 'frontqconnrad') return params.frontSurfType;
+                if (lower === 'backconic' || lower === 'backqconnrad') return params.backSurfType;
+                if (lower === 'surf1conic' || lower === 'surf1qconnrad') return params.surf1SurfType;
+                if (lower === 'surf2conic' || lower === 'surf2qconnrad') return params.surf2SurfType;
+                if (lower === 'surf3conic' || lower === 'surf3qconnrad') return params.surf3SurfType;
+                if (lower === 'surf4conic' || lower === 'surf4qconnrad') return params.surf4SurfType;
+                if (lower === 'conic') return params.surfType;
+                return undefined;
+            };
+
+            const isQconCoefKey = (key: string): boolean => {
+                if (!/coef\d+/i.test(String(key))) return false;
+                return isQconSurfTypeValue(getSurfTypeForCoefKey(key));
+            };
+
+            const isQconNradKey = (key: string): boolean => {
+                const lower = String(key).toLowerCase();
+                if (lower === 'qconNrad') return true;
+                // Match front/back/surf variants
+                if (/^(?:front|back|surf\d+)?[Qq]con[Nn]rad$/.test(key)) return isQconSurfTypeValue(getSurfTypeForConicKey(key));
+                return false;
+            };
+
+            const QCON_POLYNOMIAL_TOOLTIP = [
+                'Qcon sag: z = z_conic + u^4 * Σ(a_m * Q_m^con(u^2))',
+                'u = r / NRAD',
+                'Q(0,x) = 1',
+                'Q(1,x) = 6x - 5',
+                'Q(n+1,x) = ((A_n x + B_n)Q(n,x)) - C_n Q(n-1,x)'
+            ].join('\n');
 
             const getCoefDisplayLabel = (key: string) => {
                 const match = String(key).match(/coef(\d+)/i);
@@ -10740,8 +12313,6 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
                 const surfType = normalizeSurfTypeLabel(surfTypeRaw);
                 const isEven = surfType === 'asphericeven' || surfType === 'asphericaleven' || surfType === 'aspheric-even' || surfType === 'aspherical-even';
                 const isOdd = surfType === 'asphericodd' || surfType === 'asphericalodd' || surfType === 'aspheric-odd' || surfType === 'aspherical-odd';
-                if (!isEven && !isOdd) return null;
-
                 const aIndex = isEven ? (2 * idx + 2) : (2 * idx + 1);
                 const lower = String(key).toLowerCase();
                 let prefix = '';
@@ -10751,11 +12322,20 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
                 else if (lower.startsWith('surf2coef')) prefix = 's2 ';
                 else if (lower.startsWith('surf3coef')) prefix = 's3 ';
                 else if (lower.startsWith('surf4coef')) prefix = 's4 ';
+                const isQcon = surfType === 'qcon';
+                if (isQcon) {
+                    // For Qcon: coef1=C3, coef2=C4, etc.
+                    // C1 is conic, C2 is NRAD (shown separately)
+                    return `${prefix}C${idx + 2}`.trim();
+                }
+                if (!isEven && !isOdd) return null;
                 return `${prefix}A${aIndex}`.trim();
             };
 
             const getDisplayLabelForKey = (rawLabel: string): string => {
                 const label = String(rawLabel ?? '').trim();
+                const assemblyPresentation = getAssemblyParameterPresentation(blockType, label);
+                if (assemblyPresentation) return assemblyPresentation.label;
                 if (blockType === 'Paraxial') {
                     if (label === 'surfType' || label === 'frontSurfType') return 'X/Y Power';
                     if (label === 'focalLengthX') return 'Focal Length X';
@@ -10771,6 +12351,26 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
                 if (label === 'surf2SurfType') return 's2 Surf Type';
                 if (label === 'surf3SurfType') return 's3 Surf Type';
                 if (label === 'surf4SurfType') return 's4 Surf Type';
+                if (label === 'conic' && isQconSurfTypeValue(getSurfTypeForConicKey(label))) return 'C1 (K)';
+                if (label === 'qconNrad') return isQconSurfTypeValue(getSurfTypeForConicKey(label)) ? 'C2 (Nrad)' : '';
+                if (label === 'frontConic' && isQconSurfTypeValue(getSurfTypeForConicKey(label))) return 's1 C1 (K)';
+                if (label === 'frontQconNrad' && isQconSurfTypeValue(getSurfTypeForConicKey(label))) return 's1 C2 (Nrad)';
+                if (label === 'frontQconNrad') return '';
+                if (label === 'backConic' && isQconSurfTypeValue(getSurfTypeForConicKey(label))) return 's2 C1 (K)';
+                if (label === 'backQconNrad' && isQconSurfTypeValue(getSurfTypeForConicKey(label))) return 's2 C2 (Nrad)';
+                if (label === 'backQconNrad') return '';
+                if (label === 'surf1Conic' && isQconSurfTypeValue(getSurfTypeForConicKey(label))) return 's1 C1 (K)';
+                if (label === 'surf1QconNrad' && isQconSurfTypeValue(getSurfTypeForConicKey(label))) return 's1 C2 (Nrad)';
+                if (label === 'surf1QconNrad') return '';
+                if (label === 'surf2Conic' && isQconSurfTypeValue(getSurfTypeForConicKey(label))) return 's2 C1 (K)';
+                if (label === 'surf2QconNrad' && isQconSurfTypeValue(getSurfTypeForConicKey(label))) return 's2 C2 (Nrad)';
+                if (label === 'surf2QconNrad') return '';
+                if (label === 'surf3Conic' && isQconSurfTypeValue(getSurfTypeForConicKey(label))) return 's3 C1 (K)';
+                if (label === 'surf3QconNrad' && isQconSurfTypeValue(getSurfTypeForConicKey(label))) return 's3 C2 (Nrad)';
+                if (label === 'surf3QconNrad') return '';
+                if (label === 'surf4Conic' && isQconSurfTypeValue(getSurfTypeForConicKey(label))) return 's4 C1 (K)';
+                if (label === 'surf4QconNrad' && isQconSurfTypeValue(getSurfTypeForConicKey(label))) return 's4 C2 (Nrad)';
+                if (label === 'surf4QconNrad') return '';
                 if (label === 'frontConic') return 's1 Conic';
                 if (label === 'backConic') return 's2 Conic';
                 if (label === 'surf1Conic') return 's1 Conic';
@@ -10778,6 +12378,32 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
                 if (label === 'surf3Conic') return 's3 Conic';
                 if (label === 'surf4Conic') return 's4 Conic';
                 return label;
+            };
+
+            const getGroupedSurfaceParamInfo = (rawKey: string): { groupKey: string; surfaceIndex: number } | null => {
+                const key = String(rawKey ?? '').trim();
+                if (!key) return null;
+
+                const frontBackMatch = key.match(/^(front|back)([A-Z].+)$/);
+                if (frontBackMatch) {
+                    const surfaceIndex = frontBackMatch[1] === 'front' ? 1 : 2;
+                    return {
+                        surfaceIndex,
+                        groupKey: frontBackMatch[2],
+                    };
+                }
+
+                const surfMatch = key.match(/^surf(\d+)([A-Z].+)$/);
+                if (surfMatch) {
+                    const surfaceIndex = Number(surfMatch[1]);
+                    if (!Number.isFinite(surfaceIndex) || surfaceIndex <= 0) return null;
+                    return {
+                        surfaceIndex,
+                        groupKey: surfMatch[2],
+                    };
+                }
+
+                return null;
             };
 
             const createSectionTitle = (label: string) => {
@@ -10790,31 +12416,143 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
                 return title;
             };
 
+            const normalizeScopeForToggle = (scopeValue: any): string => {
+                const s = String(scopeValue ?? '').trim().toLowerCase();
+                if (s === 'global' || s === 'shared') return 'global';
+                if (s === 'perconfig' || s === 'per-config' || s === 'local') return 'perConfig';
+                return '';
+            };
+
+            const createOptimizeScopeIconControl = (
+                initialEnabled: boolean,
+                initialScope: any,
+                onStateChange: (state: 'off' | 'perConfig' | 'global') => void,
+            ) => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'block-inspector-quick-scope-btn';
+                btn.style.flex = '0 0 18px';
+                btn.style.cursor = 'pointer';
+                btn.addEventListener('click', (event) => {
+                    try { event.stopPropagation(); } catch (_) {}
+                });
+
+                let currentScope = normalizeScopeForToggle(initialScope);
+                let currentEnabled = !!initialEnabled;
+
+                const getState = (): 'off' | 'perConfig' | 'global' => {
+                    if (!currentEnabled) return 'off';
+                    return currentScope === 'global' ? 'global' : 'perConfig';
+                };
+
+                const render = () => {
+                    btn.textContent = !currentEnabled
+                        ? ''
+                        : (currentScope === 'perConfig' ? 'V' : (currentScope === 'global' ? 'W' : ''));
+                    btn.title = currentEnabled
+                        ? (currentScope === 'global' ? 'Share' : 'Per-config')
+                        : 'Disabled';
+                    btn.style.opacity = currentEnabled ? '1' : '0.45';
+                };
+
+                btn.onclick = (event) => {
+                    try { event.preventDefault(); } catch (_) {}
+                    try { event.stopPropagation(); } catch (_) {}
+
+                    const state = getState();
+                    if (state === 'off') {
+                        currentEnabled = true;
+                        currentScope = 'perConfig';
+                    } else if (state === 'perConfig') {
+                        currentEnabled = true;
+                        currentScope = 'global';
+                    } else {
+                        currentEnabled = false;
+                        currentScope = 'perConfig';
+                    }
+
+                    render();
+                    onStateChange(getState());
+                };
+
+                render();
+
+                return {
+                    button: btn,
+                    getState,
+                    setState: (nextState: 'off' | 'perConfig' | 'global') => {
+                        if (nextState === 'off') {
+                            currentEnabled = false;
+                            currentScope = 'perConfig';
+                        } else {
+                            currentEnabled = true;
+                            currentScope = nextState === 'global' ? 'global' : 'perConfig';
+                        }
+                        render();
+                    },
+                };
+            };
+
             const createRow = (label: string, value: any, path: string, badge?: string, paramType?: string) => {
+                const isGroupedSurfaceLayout = paramType === '__groupedSurface';
                 const row = document.createElement('div');
                 row.className = 'block-inspector-detail-row';
-                row.style.display = 'flex';
-                row.style.gap = '8px';
+                row.style.display = 'grid';
+                row.style.gridTemplateColumns = isGroupedSurfaceLayout
+                    ? '56px minmax(136px,1fr)'
+                    : '148px minmax(220px,1fr) 56px';
+                row.style.gap = isGroupedSurfaceLayout ? '6px' : '8px';
                 row.style.alignItems = 'center';
-                row.style.minHeight = '32px';
-                row.style.marginBottom = '4px';
+                row.style.minHeight = isGroupedSurfaceLayout ? '28px' : '32px';
+                row.style.marginBottom = '0';
+                row.style.padding = isGroupedSurfaceLayout ? '0' : '4px 0';
+                row.style.borderBottom = isGroupedSurfaceLayout
+                    ? 'none'
+                    : (isDarkMode ? '1px solid #1f2937' : '1px solid #eef2f7');
 
                 const name = document.createElement('div');
                 const coefLabel = getCoefDisplayLabel(label);
                 const displayLabel = getDisplayLabelForKey(label);
-                name.textContent = coefLabel || displayLabel;
-                name.title = coefLabel || displayLabel;
+                const assemblyPresentation = getAssemblyParameterPresentation(blockType, label);
+                name.textContent = `${coefLabel || displayLabel}${assemblyPresentation ? ' ⓘ' : ''}`;
+                name.title = assemblyPresentation
+                    ? `${assemblyPresentation.label}\n${assemblyPresentation.help}`
+                    : isQconCoefKey(label)
+                    ? `${coefLabel || displayLabel}\n\n${QCON_POLYNOMIAL_TOOLTIP}`
+                    : (coefLabel || displayLabel);
                 name.style.fontSize = '12px';
                 name.style.color = isDarkMode ? '#d1d5db' : '#374151';
-                name.style.flex = '0 0 140px';
+                name.style.minWidth = '0';
                 name.style.whiteSpace = 'nowrap';
                 name.style.overflow = 'hidden';
                 name.style.textOverflow = 'ellipsis';
                 name.style.lineHeight = '1.2';
+                if (isGroupedSurfaceLayout) {
+                    name.style.fontSize = '11px';
+                }
+
+                const relaxFieldSizing = (element: HTMLElement | null | undefined) => {
+                    if (!element || !isGroupedSurfaceLayout) return;
+                    element.style.minWidth = '0';
+                    element.style.maxWidth = '100%';
+                    element.style.width = '100%';
+                    element.style.boxSizing = 'border-box';
+                };
+
+                const applyCompactEditorSizing = (element: HTMLInputElement | HTMLSelectElement | null | undefined) => {
+                    if (!element) return;
+                    element.style.width = '100%';
+                    element.style.minWidth = '0';
+                    element.style.height = '20px';
+                    element.style.boxSizing = 'border-box';
+                    element.style.fontSize = '11px';
+                    element.style.padding = '2px 6px';
+                    element.style.borderRadius = '4px';
+                };
 
                 // Check parameter type - surfType uses exact match (case-sensitive key)
                 const isSurfType = label === 'surfType' || label === 'frontSurfType' || label === 'backSurfType' || 
-                                   label === 'surf1SurfType' || label === 'surf2SurfType' || label === 'surf3SurfType';
+                                   label === 'surf1SurfType' || label === 'surf2SurfType' || label === 'surf3SurfType' || label === 'surf4SurfType';
                 const isMaterial = label.toLowerCase().includes('material') || paramType === 'material';
                 const isGapThicknessMode = (blockType === 'Gap' || blockType === 'AirGap') && label === 'thicknessMode';
                 const isObjectDistanceMode = (blockType === 'ObjectSurface' || blockType === 'ObjectPlane') && label === 'objectDistanceMode';
@@ -10824,6 +12562,7 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
                 const isCoordOrder = blockType === 'CoordTrans' && label === 'order';
                 const isCoordToSurf = blockType === 'CoordTrans' && label === 'toSurf';
                 const isZoomGroup = label === 'zoomGroup';
+                const assemblyChoices = assemblyPresentation?.choices ?? [];
                 // Exclude refractive-index / dispersion fields from slider display.
                 const isGlassProperty = /^(?:rindex|nd|vd|abbe)\d*$/i.test(label);
                 const isNumeric = !isMaterial && !isSurfType && !isGlassProperty && !isGapThicknessMode && !isObjectDistanceMode && !isImageSemidiaMode && !isApertureShape && !isCoordReturn && !isCoordOrder && !isCoordToSurf && !isZoomGroup && !isNaN(parseFloat(String(value)));
@@ -10836,7 +12575,42 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
 
                 let inputElement: HTMLElement;
 
-                if (isSurfType) {
+                if (assemblyChoices.length > 0) {
+                    const select = document.createElement('select');
+                    select.style.border = isDarkMode ? '1px solid #444' : '1px solid #ddd';
+                    select.style.background = isDarkMode ? '#111827' : '#fff';
+                    select.style.color = isDarkMode ? '#f9fafb' : '#111827';
+                    select.style.cursor = 'pointer';
+
+                    const valueKey = (candidate: string | number | boolean): string => `${typeof candidate}:${String(candidate)}`;
+                    const currentKey = valueKey(value as string | number | boolean);
+                    const hasCurrentValue = assemblyChoices.some((choice) => valueKey(choice.value) === currentKey);
+                    const resolvedChoices: AssemblyParameterChoice[] = hasCurrentValue
+                        ? assemblyChoices
+                        : [
+                            { value: value as string | number | boolean, label: `${String(value)} (current)` },
+                            ...assemblyChoices,
+                        ];
+
+                    resolvedChoices.forEach((choice, choiceIndex) => {
+                        const option = document.createElement('option');
+                        option.value = String(choiceIndex);
+                        option.textContent = choice.label;
+                        if (valueKey(choice.value) === currentKey) option.selected = true;
+                        select.appendChild(option);
+                    });
+
+                    select.addEventListener('change', () => {
+                        const nextValue = resolvedChoices[Number(select.value)]?.value;
+                        if (nextValue !== undefined && valueKey(nextValue) !== currentKey) {
+                            cooptApplyBlockValue(blockId, path, value, nextValue);
+                        }
+                    });
+
+                    applyCompactEditorSizing(select);
+                    relaxFieldSizing(select);
+                    inputElement = select;
+                } else if (isSurfType) {
                     // Create dropdown for surface type
                     const select = document.createElement('select');
                     select.style.fontSize = '12px';
@@ -10855,8 +12629,9 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
                         ? [{ value: 'Toric', label: 'X/Y power' }]
                         : [
                             { value: 'Spherical', label: 'Spherical' },
-                            { value: 'Aspherical even', label: 'Aspherical even' },
-                            { value: 'Aspherical odd', label: 'Aspherical odd' },
+                            { value: 'Aspheric even', label: 'Aspheric even' },
+                            { value: 'Aspheric odd', label: 'Aspheric odd' },
+                            { value: 'Qcon', label: 'Qcon' },
                             { value: 'Toric', label: 'Astigmatic (X/Y power)' }
                         ];
                     const currentValue = String(value || 'Spherical');
@@ -10877,6 +12652,9 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
                             cooptApplyBlockValue(blockId, path, value, newValue);
                         }
                     });
+
+                    applyCompactEditorSizing(select);
+                    relaxFieldSizing(select);
 
                     inputElement = select;
                 } else if (isGapThicknessMode) {
@@ -10957,6 +12735,9 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
                         }
                     });
 
+                    applyCompactEditorSizing(select);
+                    relaxFieldSizing(select);
+
                     inputElement = select;
                 } else if (isObjectDistanceMode) {
                     const select = document.createElement('select');
@@ -11003,6 +12784,9 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
                             }
                         }
                     });
+
+                    applyCompactEditorSizing(select);
+                    relaxFieldSizing(select);
 
                     inputElement = select;
                 } else if (isImageSemidiaMode) {
@@ -11060,6 +12844,9 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
                         }
                     });
 
+                    applyCompactEditorSizing(select);
+                    relaxFieldSizing(select);
+
                     inputElement = select;
                 } else if (isCoordReturn) {
                     const select = document.createElement('select');
@@ -11108,6 +12895,9 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
                         }
                     });
 
+                    applyCompactEditorSizing(select);
+                    relaxFieldSizing(select);
+
                     inputElement = select;
                 } else if (isCoordOrder) {
                     const select = document.createElement('select');
@@ -11147,6 +12937,9 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
                             cooptApplyBlockValue(blockId, path, oldValue, newValue);
                         }
                     });
+
+                    applyCompactEditorSizing(select);
+                    relaxFieldSizing(select);
 
                     inputElement = select;
                 } else if (isCoordToSurf) {
@@ -11236,6 +13029,9 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
                         }
                     });
 
+                    applyCompactEditorSizing(select);
+                    relaxFieldSizing(select);
+
                     inputElement = select;
                 } else if (isApertureShape) {
                     const select = document.createElement('select');
@@ -11276,6 +13072,9 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
                         }
                     });
 
+                    applyCompactEditorSizing(select);
+                    relaxFieldSizing(select);
+
                     inputElement = select;
                 } else if (isZoomGroup) {
                     const select = document.createElement('select');
@@ -11311,209 +13110,45 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
                         }
                     });
 
+                    applyCompactEditorSizing(select);
+                    relaxFieldSizing(select);
+
                     inputElement = select;
                 } else if (isNumeric) {
-                    // Create parameter slider with Lin/Log, ×0.1/×10 buttons
-                    const container = document.createElement('div');
-                    container.className = 'param-input-with-slider';
-                    container.style.display = 'grid';
-                    container.style.gridTemplateColumns = '120px 40px 40px 40px 140px 220px';
-                    container.style.columnGap = '6px';
-                    container.style.alignItems = 'center';
-                    container.style.flex = '1';
+                    // Spreadsheet-style numeric editor (slider controls removed)
+                    const input = document.createElement('input');
+                    input.type = 'text';
+                    input.value = value === undefined || value === null ? '' : String(value);
+                    input.style.fontSize = '12px';
+                    input.style.padding = '4px 6px';
+                    input.style.border = isDarkMode ? '1px solid #444' : '1px solid #ddd';
+                    input.style.background = isDarkMode ? '#111827' : '#fff';
+                    input.style.color = isDarkMode ? '#f9fafb' : '#111827';
+                    input.style.borderRadius = '4px';
+                    input.style.flex = '1';
+                    input.style.minWidth = '200px';
+                    input.style.height = '28px';
+                    input.style.boxSizing = 'border-box';
 
-                    // Parse initial value
-                    const initialVal = parseFloat(String(value));
-                    const hasValidValue = Number.isFinite(initialVal);
-
-                    // Get initial range
-                    let rangeConfig = getSliderRangeForParameter(label, blockType, value);
-                    let { min, max, step } = rangeConfig;
-                    let useLog = false;
-                    let magnitudeMultiplier = 1.0;
-
-                    // Text input
-                    const textInput = document.createElement('input');
-                    textInput.type = 'text';
-                    textInput.value = value === undefined || value === null ? '' : String(value);
-                    textInput.style.fontSize = '12px';
-                    textInput.style.padding = '4px 6px';
-                    textInput.style.border = isDarkMode ? '1px solid #444' : '1px solid #ddd';
-                    textInput.style.background = isDarkMode ? '#111827' : '#fff';
-                    textInput.style.color = isDarkMode ? '#f9fafb' : '#111827';
-                    textInput.style.borderRadius = '4px';
-                    textInput.style.boxSizing = 'border-box';
-                    textInput.style.height = '28px';
-
-                    // Lin/Log toggle button
-                    const scaleBtn = document.createElement('button');
-                    scaleBtn.type = 'button';
-                    scaleBtn.className = 'scale-mode-btn';
-                    scaleBtn.textContent = 'Lin';
-                    scaleBtn.title = 'Toggle linear/logarithmic scale';
-                    scaleBtn.style.fontSize = '10px';
-                    scaleBtn.style.padding = '2px';
-                    scaleBtn.style.boxSizing = 'border-box';
-                    scaleBtn.style.height = '28px';
-
-                    // Magnitude down button (×0.1)
-                    const magDownBtn = document.createElement('button');
-                    magDownBtn.type = 'button';
-                    magDownBtn.className = 'magnitude-btn';
-                    magDownBtn.textContent = '×0.1';
-                    magDownBtn.title = 'Decrease range by 10x';
-                    magDownBtn.style.fontSize = '9px';
-                    magDownBtn.style.padding = '2px';
-                    magDownBtn.style.boxSizing = 'border-box';
-                    magDownBtn.style.height = '28px';
-
-                    // Magnitude up button (×10)
-                    const magUpBtn = document.createElement('button');
-                    magUpBtn.type = 'button';
-                    magUpBtn.className = 'magnitude-btn';
-                    magUpBtn.textContent = '×10';
-                    magUpBtn.title = 'Increase range by 10x';
-                    magUpBtn.style.fontSize = '9px';
-                    magUpBtn.style.padding = '2px';
-                    magUpBtn.style.boxSizing = 'border-box';
-                    magUpBtn.style.height = '28px';
-
-                    // Range display
-                    const rangeDisplay = document.createElement('div');
-                    rangeDisplay.className = 'slider-range-display';
-                    rangeDisplay.style.fontSize = '9px';
-                    rangeDisplay.style.color = '#666';
-                    rangeDisplay.style.whiteSpace = 'nowrap';
-                    rangeDisplay.style.overflow = 'hidden';
-                    rangeDisplay.style.textOverflow = 'ellipsis';
-                    rangeDisplay.style.fontFamily = 'monospace';
-                    rangeDisplay.title = 'Slider range (min ~ max)';
-
-                    // Range slider
-                    const slider = document.createElement('input');
-                    slider.type = 'range';
-                    slider.min = '0';
-                    slider.max = '1';
-                    slider.step = '0.001';
-                    slider.value = hasValidValue ? String(valueToSlider(initialVal, min, max, useLog)) : '0.5';
-
-                    // Update range display
-                    const formatRangeValue = (val: number, precision: number) => {
-                        const n = Number(val);
-                        if (!Number.isFinite(n)) return String(val ?? '');
-                        const abs = Math.abs(n);
-                        if (abs > 0 && abs < 1e-6) return n.toExponential(2);
-                        return n.toFixed(precision);
-                    };
-
-                    const updateRangeDisplay = () => {
-                        const precision = Math.max(2, Math.min(6, -Math.floor(Math.log10(Math.abs(max - min) / 100))));
-                        rangeDisplay.textContent = `[${formatRangeValue(min, precision)} ~ ${formatRangeValue(max, precision)}]`;
-                    };
-                    updateRangeDisplay();
-
-                    // Update range from magnitude multiplier
-                    const updateRangeFromMultiplier = () => {
-                        const baseConfig = getSliderRangeForParameter(label, blockType, value);
-                        const center = (baseConfig.min + baseConfig.max) / 2;
-                        const baseRange = (baseConfig.max - baseConfig.min) / 2;
-                        const newRange = baseRange * magnitudeMultiplier;
-
-                        min = center - newRange;
-                        max = center + newRange;
-                        step = baseConfig.step * magnitudeMultiplier;
-
-                        // For non-negative parameters, clamp min to 0
-                        if (label.includes('Thickness') || label.includes('hickness') ||
-                            label.includes('semidia') || label.includes('aperture')) {
-                            if (min < 0) {
-                                min = 0;
-                                max = center * 2;
-                            }
-                        }
-
-                        updateSliderPosition();
-                        updateRangeDisplay();
-                    };
-
-                    // Update slider position
-                    const updateSliderPosition = () => {
-                        const val = parseFloat(textInput.value);
-                        if (Number.isFinite(val)) {
-                            slider.value = String(valueToSlider(val, min, max, useLog));
+                    const commit = () => {
+                        const newValue = cooptNormalizeInputValue(input.value, value, path);
+                        if (newValue !== value) {
+                            cooptApplyBlockValue(blockId, path, value, newValue);
                         }
                     };
 
-                    // Event handlers
-                    scaleBtn.addEventListener('click', (e) => {
-                        e.stopPropagation();
-                        useLog = !useLog;
-                        scaleBtn.textContent = useLog ? 'Log' : 'Lin';
-                        scaleBtn.style.background = useLog ? '#007acc' : '';
-                        scaleBtn.style.color = useLog ? 'white' : '';
-                        updateSliderPosition();
-                        updateRangeDisplay();
-                    });
-
-                    magDownBtn.addEventListener('click', (e) => {
-                        e.stopPropagation();
-                        magnitudeMultiplier *= 0.1;
-                        updateRangeFromMultiplier();
-                    });
-
-                    magUpBtn.addEventListener('click', (e) => {
-                        e.stopPropagation();
-                        magnitudeMultiplier *= 10;
-                        updateRangeFromMultiplier();
-                    });
-
-                    slider.addEventListener('input', (e) => {
-                        e.stopPropagation();
-                        const sliderVal = parseFloat(slider.value);
-                        const paramVal = sliderToValue(sliderVal, min, max, useLog);
-                        const precision = getDisplayPrecision(paramVal, max - min);
-                        textInput.value = paramVal.toFixed(precision);
-                    });
-
-                    slider.addEventListener('change', (e) => {
-                        e.stopPropagation();
-                        const sliderVal = parseFloat(slider.value);
-                        const paramVal = sliderToValue(sliderVal, min, max, useLog);
-                        const precision = getDisplayPrecision(paramVal, max - min);
-                        const newValue = paramVal.toFixed(precision);
-                        textInput.value = newValue;
-                        cooptApplyBlockValue(blockId, path, value, newValue);
-                    });
-
-                    const tryCommit = () => {
-                        const newValue = textInput.value;
-                        const numVal = parseFloat(newValue);
-                        if (Number.isFinite(numVal)) {
-                            slider.value = String(valueToSlider(numVal, min, max, useLog));
-                        }
-                        cooptApplyBlockValue(blockId, path, value, newValue);
-                    };
-
-                    textInput.addEventListener('keydown', (e) => {
+                    input.addEventListener('keydown', (e) => {
                         if (e.key === 'Enter') {
                             e.preventDefault();
                             e.stopPropagation();
-                            tryCommit();
+                            commit();
                         }
                     });
 
-                    textInput.addEventListener('blur', () => {
-                        tryCommit();
-                    });
-
-                    container.appendChild(textInput);
-                    container.appendChild(scaleBtn);
-                    container.appendChild(magDownBtn);
-                    container.appendChild(magUpBtn);
-                    container.appendChild(rangeDisplay);
-                    container.appendChild(slider);
-
-                    inputElement = container;
+                    input.addEventListener('blur', commit);
+                    applyCompactEditorSizing(input);
+                    relaxFieldSizing(input);
+                    inputElement = input;
                 } else if (isMaterial) {
                     // Create material input with glass search
                     const container = document.createElement('div');
@@ -11523,6 +13158,11 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
                     container.style.flex = '1';
                     container.style.flexWrap = 'nowrap';
                     container.style.minHeight = '28px';
+                    if (isGroupedSurfaceLayout) {
+                        container.style.gap = '4px';
+                        container.style.minWidth = '0';
+                        container.style.width = '100%';
+                    }
 
                     const applyMaterialDerivedFields = (nextMaterialValue: any, selectedGlass?: any) => {
                         const glass = (selectedGlass && typeof selectedGlass === 'object')
@@ -11558,19 +13198,21 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
                     input.style.minWidth = '200px';
                     input.style.height = '28px';
                     input.style.boxSizing = 'border-box';
+                    applyCompactEditorSizing(input);
+                    relaxFieldSizing(input);
 
                     const glassBtn = document.createElement('button');
                     glassBtn.type = 'button';
                     glassBtn.className = 'block-inspector-icon-btn';
                     glassBtn.textContent = '🔍';
-                    glassBtn.title = 'Find Glass';
+                    setUiTitle(glassBtn, "Find Glass");
 
                     // Glass Map button
                     const glassMapBtn = document.createElement('button');
                     glassMapBtn.type = 'button';
                     glassMapBtn.className = 'block-inspector-icon-btn';
                     glassMapBtn.textContent = '🗺️';
-                    glassMapBtn.title = 'Open Glass Map';
+                    setUiTitle(glassMapBtn, "Open Glass Map");
 
                     glassMapBtn.onclick = (e) => {
                         e.preventDefault();
@@ -11622,7 +13264,7 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
                             const p: any = params && typeof params === 'object' ? params : null;
                             if (!p) return null;
 
-                            const materialKey = String(label || '').trim();
+                            const materialKey = String(path || '').split('.').pop() || String(label || '').trim();
                             const abbeKey = resolveAbbeKeyForMaterial(materialKey);
                             const vdKey = resolveVdKeyForMaterial(materialKey);
 
@@ -11646,7 +13288,7 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
                             const p: any = params && typeof params === 'object' ? params : null;
                             if (!p) return null;
 
-                            const materialKey = String(label || '').trim();
+                            const materialKey = String(path || '').split('.').pop() || String(label || '').trim();
                             const rindexKey = resolveRindexKeyForMaterial(materialKey);
                             const rindexVal = parseFloat(String(p[rindexKey]));
                             if (Number.isFinite(rindexVal) && rindexVal > 1 && rindexVal < 4) return rindexVal;
@@ -11664,67 +13306,47 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
                         };
                         
                         let similarGlasses: any[] = [];
-                        let isNumericSearch = false;
-                        
-                        // Check if current material is a numeric value
-                        const numericValue = parseStrictNumericMaterialNd(currentMaterial);
-                        if (numericValue !== null) {
-                            // Search by nd plus sibling abbe/vd
-                            isNumericSearch = true;
-                            try {
-                                const targetVd = resolveTargetVdFromParameters();
-                                if (targetVd === null) {
-                                    alert('Abbe (Vd) value is required for numeric material search.');
-                                    return;
-                                }
-                                similarGlasses = findSimilarGlassesByNdVd(numericValue, targetVd, 20);
-                                console.log('✅ Found', similarGlasses.length, 'glasses with similar nd/vd to', numericValue, targetVd);
-                            } catch (err) {
-                                console.error('❌ Failed to find glasses by numeric nd/abbe:', err);
-                            }
-                        } else {
-                            // Search by nd and vd for glass names
-                            let targetNd: number | null = resolveTargetNdFromParameters();
-                            let targetVd: number | null = resolveTargetVdFromParameters();
-                            
-                            // Try to get current glass properties
-                            if (currentMaterial) {
-                                try {
-                                    const glassData = getGlassDataWithSellmeier(currentMaterial);
-                                    
-                                    if (glassData && glassData.nd !== undefined && glassData.vd !== undefined) {
-                                        if (!Number.isFinite(targetNd)) targetNd = glassData.nd;
-                                        if (!Number.isFinite(targetVd)) targetVd = glassData.vd;
-                                        console.log('✅ Found glass properties - nd:', targetNd, 'vd:', targetVd);
-                                    } else {
-                                        alert('Current material does not have valid nd/vd in the glass database.');
-                                        return;
-                                    }
-                                } catch (err) {
-                                    console.warn('❌ Failed to get glass data:', err);
-                                    alert('Failed to resolve nd/vd from current material.');
-                                    return;
-                                }
-                            } else {
-                                alert('Enter a material name or numeric nd value first.');
-                                return;
-                            }
 
-                            if (!Number.isFinite(targetNd) || !Number.isFinite(targetVd)) {
-                                alert('Valid nd/vd values are required to search similar glasses.');
-                                return;
-                            }
-                            
-                            console.log('🔍 Searching for glasses similar to nd:', targetNd, 'vd:', targetVd);
-                            
-                            // Find similar glasses using imported function
+                        // Prioritize explicit RI/Abbe inputs from sibling fields.
+                        let targetNd: number | null = resolveTargetNdFromParameters();
+                        let targetVd: number | null = resolveTargetVdFromParameters();
+
+                        // If RI field is empty, allow numeric material input as RI fallback.
+                        const numericValue = parseStrictNumericMaterialNd(currentMaterial);
+                        if (!Number.isFinite(targetNd) && numericValue !== null) {
+                            targetNd = numericValue;
+                        }
+
+                        // Only fill missing pieces from current material name if needed.
+                        if (currentMaterial && (!Number.isFinite(targetNd) || !Number.isFinite(targetVd))) {
                             try {
-                                similarGlasses = findSimilarGlassesByNdVd(targetNd as number, targetVd as number, 20);
-                                console.log('✅ Found', similarGlasses.length, 'similar glasses');
+                                const glassData = getGlassDataWithSellmeier(currentMaterial);
+                                if (glassData && Number.isFinite(Number(glassData.nd)) && !Number.isFinite(targetNd)) {
+                                    targetNd = Number(glassData.nd);
+                                }
+                                if (glassData && Number.isFinite(Number(glassData.vd)) && !Number.isFinite(targetVd)) {
+                                    targetVd = Number(glassData.vd);
+                                }
                             } catch (err) {
-                                console.error('❌ Failed to find similar glasses:', err);
+                                console.warn('⚠️ Failed to resolve fallback nd/vd from current material:', err);
                             }
                         }
+
+                        if (!Number.isFinite(targetNd) || !Number.isFinite(targetVd)) {
+                            alert('RI (nd) and Abbe (Vd) values are required to search similar glasses.');
+                            return;
+                        }
+
+                        console.log('🔍 Searching for glasses similar to nd:', targetNd, 'vd:', targetVd);
+                        try {
+                            similarGlasses = findSimilarGlassesByNdVd(targetNd as number, targetVd as number, 20);
+                            console.log('✅ Found', similarGlasses.length, 'similar glasses');
+                        } catch (err) {
+                            console.error('❌ Failed to find similar glasses:', err);
+                        }
+
+                        const preferredManufacturers = getPreferredGlassManufacturers();
+                        similarGlasses = similarGlasses.filter((glass: any) => isGlassAllowedByPreferredManufacturers(glass?.name, preferredManufacturers));
                         
                         if (similarGlasses.length === 0) {
                             alert('No glasses found in database.');
@@ -11755,7 +13377,7 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
                         dialog.style.boxShadow = '0 4px 20px rgba(0,0,0,0.3)';
                         
                         const title = document.createElement('h3');
-                        title.textContent = '🔍 Select Glass Material';
+                        setUiLabel(title, "🔍 Select Glass Material");
                         title.style.margin = '0 0 15px 0';
                         title.style.color = isDark ? '#f9fafb' : '#111827';
                         
@@ -11798,7 +13420,7 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
                         });
                         
                         const cancelBtn = document.createElement('button');
-                        cancelBtn.textContent = 'Cancel';
+                        setUiLabel(cancelBtn, "Cancel");
                         cancelBtn.style.padding = '6px 16px';
                         cancelBtn.style.border = 'none';
                         cancelBtn.style.borderRadius = '4px';
@@ -11884,6 +13506,7 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
                     container.appendChild(input);
                     container.appendChild(glassBtn);
                     container.appendChild(glassMapBtn);
+                    relaxFieldSizing(container);
                     inputElement = container;
                 } else {
                     // Standard text input
@@ -11908,6 +13531,9 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
                         }
                     });
 
+                    applyCompactEditorSizing(input);
+                    relaxFieldSizing(input);
+
                     inputElement = input;
                 }
 
@@ -11919,44 +13545,105 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
                 chip.style.border = badge ? (isDarkMode ? '1px solid #374151' : '1px solid #e5e7eb') : 'none';
                 chip.style.color = isDarkMode ? '#9ca3af' : '#6b7280';
                 chip.style.visibility = badge ? 'visible' : 'hidden';
+                chip.style.justifySelf = 'center';
+
+                if (isGroupedSurfaceLayout) {
+                    chip.style.display = 'none';
+                }
 
                 row.appendChild(name);
                 row.appendChild(inputElement);
-                row.appendChild(chip);
+                if (!isGroupedSurfaceLayout) {
+                    row.appendChild(chip);
+                }
                 return row;
             };
 
             if (paramKeys.length > 0) {
-                panel.appendChild(createSectionTitle('Parameters'));
+
+                const shouldSkipExpandedParamKey = (key: string): boolean => {
+                    if (shouldHideExpandedField(key)) return true;
+                    if (quickEditorEnabled && quickEditorCoveredParamKeys.has(String(key).toLowerCase())) return true;
+                    if (isPhysicalBlockType(blockType)) {
+                        const lower = String(key).toLowerCase();
+                        const sourceUsesNa = Number(params.numericalAperture) > 0;
+                        if ((blockType === 'BroadbandSource' || blockType === 'FrequencyCombSource') && sourceUsesNa && lower === 'divergencedeg') return true;
+                        if (blockType === 'BeamSplitter') {
+                            const model = String(params.beamSplitterModel ?? 'ideal').toLowerCase();
+                            if (model === 'ideal' && [
+                                'substratematerial', 'substrateindexnd', 'substrateabbenumber',
+                                'substratethicknessmm', 'wedgedeg', 'backsurfacereflectance',
+                            ].includes(lower)) return true;
+                            if (model !== 'plate' && lower === 'wedgedeg') return true;
+                        }
+                        if (blockType === 'ReflectionGrating' && lower === 'allowedorders') {
+                            const configured = Array.isArray(params.allowedOrders) ? params.allowedOrders.map(Number).filter(Number.isFinite) : [];
+                            if (configured.length <= 1 && (!configured.length || configured[0] === Number(params.order))) return true;
+                        }
+                        if (blockType === 'Target') {
+                            const profile = String(params.profile ?? 'flat').toLowerCase();
+                            const interaction = String(params.interaction ?? 'specular').toLowerCase();
+                            if (lower === 'periodmm' && profile !== 'sine') return true;
+                            if (lower === 'steppositionmm' && profile !== 'step') return true;
+                            if (lower === 'amplitudeum' && !['step', 'tilt', 'sine'].includes(profile)) return true;
+                            if (['scattersamples', 'scattera', 'scatterb', 'scatterg', 'scattersigmadeg', 'bsdfsamples'].includes(lower)) {
+                                if (interaction === 'specular') return true;
+                                if (lower === 'bsdfsamples' && interaction !== 'bsdf-csv') return true;
+                                if (['scattera', 'scatterb', 'scatterg'].includes(lower) && interaction !== 'abg') return true;
+                                if (lower === 'scattersigmadeg' && interaction !== 'harvey-shack') return true;
+                            }
+                        }
+                        if (blockType === 'AreaDetector' && lower === 'responsivity' && Number.isFinite(Number(params.quantumEfficiency))) return true;
+                    }
+                    if (blockType === 'ImageSurface' && key === 'optimizeSemiDia') return true;
+                    if (blockType === 'ImageSurface' && key === 'thickness') return true;
+                    if (/^coef\d+$/.test(key) && params.surfType === 'Spherical') return true;
+                    if (/^frontCoef\d+$/.test(key) && params.frontSurfType === 'Spherical') return true;
+                    if (/^backCoef\d+$/.test(key) && params.backSurfType === 'Spherical') return true;
+                    if (/^surf1Coef\d+$/.test(key) && params.surf1SurfType === 'Spherical') return true;
+                    if (/^surf2Coef\d+$/.test(key) && params.surf2SurfType === 'Spherical') return true;
+                    if (/^surf3Coef\d+$/.test(key) && params.surf3SurfType === 'Spherical') return true;
+                    if (/^surf4Coef\d+$/.test(key) && params.surf4SurfType === 'Spherical') return true;
+                    if (isQconNradKey(key) && !isQconSurfTypeValue(getSurfTypeForConicKey(key))) return true;
+                    return false;
+                };
+
+                const groupedSurfaceParamRows: Array<{
+                    groupKey: string;
+                    keysBySurface: Map<number, string>;
+                }> = [];
+                const groupedSurfaceParamRowMap = new Map<string, { groupKey: string; keysBySurface: Map<number, string> }>();
+                let groupedSurfaceParamColumnCount = 0;
+
                 for (const key of paramKeys) {
-                    if (blockType === 'ImageSurface' && key === 'optimizeSemiDia') {
-                        continue;
+                    if (shouldSkipExpandedParamKey(key)) continue;
+                    const info = getGroupedSurfaceParamInfo(key);
+                    if (!info) continue;
+                    let row = groupedSurfaceParamRowMap.get(info.groupKey);
+                    if (!row) {
+                        row = { groupKey: info.groupKey, keysBySurface: new Map<number, string>() };
+                        groupedSurfaceParamRowMap.set(info.groupKey, row);
+                        groupedSurfaceParamRows.push(row);
                     }
-                    // Skip thickness field for ImageSurface (image plane doesn't need thickness)
-                    if (blockType === 'ImageSurface' && key === 'thickness') {
-                        continue;
-                    }
-                    // Skip coef* parameters when surfType is "Spherical"
-                    if (/^coef\d+$/.test(key) && params.surfType === 'Spherical') {
-                        continue;
-                    }
-                    if (/^frontCoef\d+$/.test(key) && params.frontSurfType === 'Spherical') {
-                        continue;
-                    }
-                    if (/^backCoef\d+$/.test(key) && params.backSurfType === 'Spherical') {
-                        continue;
-                    }
-                    if (/^surf1Coef\d+$/.test(key) && params.surf1SurfType === 'Spherical') {
-                        continue;
-                    }
-                    if (/^surf2Coef\d+$/.test(key) && params.surf2SurfType === 'Spherical') {
-                        continue;
-                    }
-                    if (/^surf3Coef\d+$/.test(key) && params.surf3SurfType === 'Spherical') {
-                        continue;
-                    }
-                    
+                    row.keysBySurface.set(info.surfaceIndex, key);
+                    groupedSurfaceParamColumnCount = Math.max(groupedSurfaceParamColumnCount, info.surfaceIndex);
+                }
+
+                const groupedSurfaceParamKeys = new Set<string>();
+                for (const row of groupedSurfaceParamRows) {
+                    for (const key of row.keysBySurface.values()) groupedSurfaceParamKeys.add(key);
+                }
+
+                const renderedGroupedSurfaceParamRows = new Set<string>();
+
+                const resolveExpandedParamValue = (key: string) => {
                     let value = (params as any)[key];
+                    if ((blockType === 'BroadbandSource' || blockType === 'FrequencyCombSource') && key === 'renderSpatialSamples' && (value === undefined || value === null || String(value).trim() === '')) {
+                        value = Math.min(9, Number((params as any).spatialSamples) || 9);
+                    }
+                    if ((blockType === 'BroadbandSource' || blockType === 'FrequencyCombSource') && key === 'detectorSpatialSamples' && (value === undefined || value === null || String(value).trim() === '')) {
+                        value = Number((params as any).spatialSamples) || 81;
+                    }
                     if (blockType === 'Paraxial' && key === 'focalLengthX' && (value === undefined || value === null || String(value).trim() === '')) {
                         value = (params as any).focalLengthY ?? (params as any).focalLength ?? 100;
                     }
@@ -11980,74 +13667,157 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
                     if (key === 'zoomGroup' && (value === undefined || value === null || String(value).trim() === '')) {
                         value = 'Fixed';
                     }
-                    if ((blockType === 'Lens' || blockType === 'PositiveLens' || blockType === 'Doublet') && key === 'bending') {
+                    if ((blockType === 'Lens' || blockType === 'PositiveLens') && key === 'bending') {
                         value = cooptComputeLensBendingValue(expandedBlock, blockType);
                     }
                     if (blockType === 'ImageSurface' && key === 'semidiaMode' && (value === undefined || value === null || String(value).trim() === '')) {
                         const opt = String((params as any)?.optimizeSemiDia ?? '').trim().toUpperCase();
                         value = (opt === 'A' || opt === 'AUTO') ? 'Auto' : 'Manual';
                     }
-                    // For Gap/AirGap material, default to 'AIR' if undefined or empty
                     if ((blockType === 'Gap' || blockType === 'AirGap') && key === 'material' && (value === undefined || value === null || value === '')) {
                         value = 'AIR';
                     }
+                    return value;
+                };
+
+                const renderExpandedParamRow = (key: string, mode: 'default' | 'compact' = 'default') => {
+                    const value = resolveExpandedParamValue(key);
+                    const canOptimize = blockType !== 'Stop';
                     const varEntry = __cooptGetEffectiveBlockVariableEntry(activeConfigIdForInspector, blockId, vars, key);
                     const isAbbeRow = key === 'abbe' || key === 'vd' || /^abbe\d+$/.test(key) || /^vd\d+$/.test(key);
                     const isGroupedSurfTypeRow =
                         (blockType === 'Doublet' || blockType === 'Triplet') &&
                         /^surf\d+SurfType$/.test(key);
+                    const isCompact = mode === 'compact';
 
-                    // Create row with optimize checkbox and scope selector
                     const paramRow = document.createElement('div');
-                    paramRow.style.display = 'flex';
+                    paramRow.style.display = 'grid';
+                    paramRow.style.gridTemplateColumns = canOptimize
+                        ? (isCompact ? '18px minmax(0,1fr)' : '32px minmax(0,1fr)')
+                        : 'minmax(0,1fr)';
                     paramRow.style.alignItems = 'center';
                     paramRow.style.gap = '6px';
-                    paramRow.style.minHeight = '32px';
-                    paramRow.style.marginBottom = (isAbbeRow || isGroupedSurfTypeRow) ? '8px' : '4px';
+                    paramRow.style.minHeight = isCompact ? '28px' : '34px';
+                    paramRow.style.marginBottom = isCompact ? '0' : ((isAbbeRow || isGroupedSurfTypeRow) ? '4px' : '0');
+                    if (isCompact) {
+                        paramRow.style.width = '244px';
+                        paramRow.style.maxWidth = '100%';
+                    }
 
-                    // Optimize checkbox
-                    const cb = document.createElement('input');
-                    cb.type = 'checkbox';
-                    cb.style.flex = '0 0 auto';
-                    cb.style.width = '16px';
-                    cb.style.height = '16px';
-                    cb.style.margin = '0 4px 0 0';
-                    cb.checked = __blocks_shouldMarkVar(varEntry);
-                    cb.addEventListener('click', (e) => e.stopPropagation());
+                    const optimizeControl = canOptimize
+                        ? createOptimizeScopeIconControl(
+                            __blocks_shouldMarkVar(varEntry),
+                            __blocks_getVarScope(varEntry),
+                            (nextState) => {
+                                if (nextState === 'off') {
+                                    __blocks_setVarMode(blockId, key, false, 'perConfig');
+                                    return;
+                                }
+                                const scope = nextState === 'global' ? 'global' : 'perConfig';
+                                __blocks_setVarScope(blockId, key, scope);
+                                __blocks_setVarMode(blockId, key, true, scope);
+                            }
+                        )
+                        : null;
 
-                    // Scope select (Per-config / Shared)
-                    const scopeSel = document.createElement('select');
-                    scopeSel.style.flex = '0 0 110px';
-                    scopeSel.style.fontSize = '12px';
-                    scopeSel.style.padding = '2px 4px';
-                    scopeSel.innerHTML = '<option value="perConfig">Per-config</option><option value="global">Shared (all configs)</option>';
-                    scopeSel.value = __blocks_getVarScope(varEntry);
-                    scopeSel.disabled = !cb.checked;
-                    scopeSel.addEventListener('click', (e) => e.stopPropagation());
-
-                    cb.addEventListener('change', (e) => {
-                        e.stopPropagation();
-                        try { scopeSel.disabled = !cb.checked; } catch (_) {}
-                        __blocks_setVarMode(blockId, key, cb.checked, String(scopeSel.value));
-                    });
-
-                    scopeSel.addEventListener('change', (e) => {
-                        e.stopPropagation();
-                        const newScope = String(scopeSel.value);
-                        __blocks_setVarScope(blockId, key, newScope);
-                        if (cb.checked) {
-                            __blocks_setVarMode(blockId, key, true, newScope);
-                        }
-                    });
-
-                    const innerRow = createRow(key, value, `parameters.${key}`);
+                    const innerRow = createRow(key, value, `parameters.${key}`, undefined, isCompact ? '__groupedSurface' : undefined);
                     innerRow.style.flex = '1';
                     innerRow.style.marginBottom = '0';
+                    if (isCompact) {
+                        innerRow.style.minWidth = '0';
+                    }
 
-                    paramRow.appendChild(cb);
-                    paramRow.appendChild(scopeSel);
+                    if (optimizeControl) paramRow.appendChild(optimizeControl.button);
                     paramRow.appendChild(innerRow);
                     panel.appendChild(paramRow);
+                };
+
+                const renderGroupedSurfaceParamRow = (groupKey: string) => {
+                    const row = groupedSurfaceParamRowMap.get(groupKey);
+                    if (!row || renderedGroupedSurfaceParamRows.has(groupKey)) return;
+                    renderedGroupedSurfaceParamRows.add(groupKey);
+
+                    const pairRowScroll = document.createElement('div');
+                    pairRowScroll.style.overflowX = 'auto';
+                    pairRowScroll.style.overflowY = 'hidden';
+                    pairRowScroll.style.paddingBottom = '2px';
+
+                    const pairRow = document.createElement('div');
+                    pairRow.style.display = 'grid';
+                    pairRow.style.gridTemplateColumns = `repeat(${Math.max(1, groupedSurfaceParamColumnCount)}, 244px)`;
+                    pairRow.style.gap = '8px';
+                    pairRow.style.alignItems = 'start';
+                    pairRow.style.marginBottom = '0';
+                    pairRow.style.width = 'max-content';
+                    pairRow.style.minWidth = '100%';
+
+                    for (let surfaceIndex = 1; surfaceIndex <= Math.max(1, groupedSurfaceParamColumnCount); surfaceIndex += 1) {
+                        const key = row.keysBySurface.get(surfaceIndex);
+                        if (!key) {
+                            pairRow.appendChild(document.createElement('div'));
+                            continue;
+                        }
+
+                        let value = (params as any)[key];
+                        if (blockType === 'Paraxial' && key === 'surfType' && (value === undefined || value === null || String(value).trim() === '')) {
+                            value = 'Toric';
+                        }
+
+                        const varEntry = __cooptGetEffectiveBlockVariableEntry(activeConfigIdForInspector, blockId, vars, key);
+                        const cell = document.createElement('div');
+                        cell.style.display = 'grid';
+                        cell.style.gridTemplateColumns = '18px minmax(0,1fr)';
+                        cell.style.alignItems = 'center';
+                        cell.style.gap = '6px';
+                        cell.style.minHeight = '28px';
+                        cell.style.minWidth = '0';
+
+                        const optimizeControl = createOptimizeScopeIconControl(
+                            __blocks_shouldMarkVar(varEntry),
+                            __blocks_getVarScope(varEntry),
+                            (nextState) => {
+                                if (nextState === 'off') {
+                                    __blocks_setVarMode(blockId, key, false, 'perConfig');
+                                    return;
+                                }
+                                const scope = nextState === 'global' ? 'global' : 'perConfig';
+                                __blocks_setVarScope(blockId, key, scope);
+                                __blocks_setVarMode(blockId, key, true, scope);
+                            }
+                        );
+
+                        const innerRow = createRow(key, value, `parameters.${key}`, undefined, '__groupedSurface');
+                        innerRow.style.flex = '1';
+                        innerRow.style.marginBottom = '0';
+                        innerRow.style.minWidth = '0';
+
+                        cell.appendChild(optimizeControl.button);
+                        cell.appendChild(innerRow);
+                        pairRow.appendChild(cell);
+                    }
+
+                    pairRowScroll.appendChild(pairRow);
+                    panel.appendChild(pairRowScroll);
+                };
+
+                if (paramKeys.includes('bending') && !shouldSkipExpandedParamKey('bending')) {
+                    renderExpandedParamRow('bending', 'compact');
+                }
+
+                if ((blockType === 'Gap' || blockType === 'AirGap') && paramKeys.includes('thicknessMode') && !shouldSkipExpandedParamKey('thicknessMode')) {
+                    renderExpandedParamRow('thicknessMode', 'compact');
+                }
+
+                for (const key of paramKeys) {
+                    if (shouldSkipExpandedParamKey(key)) continue;
+                    if (key === 'bending') continue;
+                    if ((blockType === 'Gap' || blockType === 'AirGap') && key === 'thicknessMode') continue;
+                    if (groupedSurfaceParamKeys.has(key)) {
+                        const info = getGroupedSurfaceParamInfo(key);
+                        if (info) renderGroupedSurfaceParamRow(info.groupKey);
+                        continue;
+                    }
+                    renderExpandedParamRow(key);
                     
                     // nd/vd display is no longer shown here -- abbe field already holds vd,
                     // and nd can be looked up via the glass search button.
@@ -12151,68 +13921,80 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
                 }
             }
 
-            if (apertureEntries.length > 0) {
+            if (apertureEntries.length > 0 && !shouldHideExpandedField('semidia')) {
                 panel.appendChild(createSectionTitle('Aperture (Semidiameter)'));
 
-                for (const { rawKey, displayKey, value } of apertureEntries) {
-                    const apertureEntry = __cooptGetEffectiveBlockVariableEntry(activeConfigIdForInspector, blockId, vars, rawKey);
-                    
-                    // Create row with optimize checkbox and scope selector
-                    const apertureRow = document.createElement('div');
-                    apertureRow.style.display = 'flex';
-                    apertureRow.style.alignItems = 'center';
-                    apertureRow.style.gap = '6px';
-                    apertureRow.style.minHeight = '32px';
-                    apertureRow.style.marginBottom = '4px';
-
-                    // Optimize checkbox
-                    const cb = document.createElement('input');
-                    cb.type = 'checkbox';
-                    cb.style.flex = '0 0 auto';
-                    cb.style.width = '16px';
-                    cb.style.height = '16px';
-                    cb.style.margin = '0 4px 0 0';
-                    cb.checked = __blocks_shouldMarkVar(apertureEntry);
-                    cb.addEventListener('click', (e) => e.stopPropagation());
-
-                    // Scope select (Per-config / Shared)
-                    const scopeSel = document.createElement('select');
-                    scopeSel.style.flex = '0 0 110px';
-                    scopeSel.style.fontSize = '12px';
-                    scopeSel.style.padding = '2px 4px';
-                    scopeSel.innerHTML = '<option value="perConfig">Per-config</option><option value="global">Shared (all configs)</option>';
-                    scopeSel.value = __blocks_getVarScope(apertureEntry);
-                    scopeSel.disabled = !cb.checked;
-                    scopeSel.addEventListener('click', (e) => e.stopPropagation());
-
-                    cb.addEventListener('change', (e) => {
-                        e.stopPropagation();
-                        try { scopeSel.disabled = !cb.checked; } catch (_) {}
-                        __blocks_setVarMode(blockId, rawKey, cb.checked, String(scopeSel.value));
-                    });
-
-                    scopeSel.addEventListener('change', (e) => {
-                        e.stopPropagation();
-                        const newScope = String(scopeSel.value);
-                        __blocks_setVarScope(blockId, rawKey, newScope);
-                        if (cb.checked) {
-                            __blocks_setVarMode(blockId, rawKey, true, newScope);
+                const renderApertureEntry = (rawKey: string, displayKey: string, value: any): HTMLElement | null => {
+                    if (quickEditorEnabled) {
+                        const rawLower = String(rawKey).toLowerCase();
+                        const displayLower = String(displayKey).toLowerCase();
+                        if (quickEditorCoveredApertureKeys.has(rawLower) || quickEditorCoveredApertureKeys.has(displayLower)) {
+                            return null;
                         }
-                    });
+                    }
+
+                    const apertureEntry = __cooptGetEffectiveBlockVariableEntry(activeConfigIdForInspector, blockId, vars, rawKey);
+
+                    const apertureCell = document.createElement('div');
+                    apertureCell.style.display = 'grid';
+                    apertureCell.style.gridTemplateColumns = '24px minmax(0,1fr)';
+                    apertureCell.style.alignItems = 'center';
+                    apertureCell.style.gap = '6px';
+                    apertureCell.style.minHeight = '34px';
+                    apertureCell.style.marginBottom = '0';
+
+                    const optimizeControl = createOptimizeScopeIconControl(
+                        __blocks_shouldMarkVar(apertureEntry),
+                        __blocks_getVarScope(apertureEntry),
+                        (nextState) => {
+                            if (nextState === 'off') {
+                                __blocks_setVarMode(blockId, rawKey, false, 'perConfig');
+                                return;
+                            }
+                            const scope = nextState === 'global' ? 'global' : 'perConfig';
+                            __blocks_setVarScope(blockId, rawKey, scope);
+                            __blocks_setVarMode(blockId, rawKey, true, scope);
+                        }
+                    );
 
                     const innerRow = createRow(displayKey, value, `aperture.${rawKey}`);
                     innerRow.style.flex = '1';
                     innerRow.style.marginBottom = '0';
 
-                    apertureRow.appendChild(cb);
-                    apertureRow.appendChild(scopeSel);
-                    apertureRow.appendChild(innerRow);
-                    panel.appendChild(apertureRow);
+                    apertureCell.appendChild(optimizeControl.button);
+                    apertureCell.appendChild(innerRow);
+                    return apertureCell;
+                };
+
+                for (let i = 0; i < apertureEntries.length; i += 2) {
+                    const pairRow = document.createElement('div');
+                    pairRow.style.display = 'grid';
+                    pairRow.style.gridTemplateColumns = 'minmax(0,1fr) minmax(0,1fr)';
+                    pairRow.style.gap = '8px';
+                    pairRow.style.alignItems = 'start';
+
+                    const first = apertureEntries[i];
+                    const second = apertureEntries[i + 1];
+                    const firstCell = first ? renderApertureEntry(first.rawKey, first.displayKey, first.value) : null;
+                    const secondCell = second ? renderApertureEntry(second.rawKey, second.displayKey, second.value) : null;
+
+                    if (firstCell) pairRow.appendChild(firstCell);
+                    else pairRow.appendChild(document.createElement('div'));
+
+                    if (secondCell) pairRow.appendChild(secondCell);
+                    else pairRow.appendChild(document.createElement('div'));
+
+                    if (firstCell || secondCell) {
+                        panel.appendChild(pairRow);
+                    }
                 }
             }
 
             if (varKeys.length > 0) {
                 for (const key of varKeys) {
+                    if (shouldHideExpandedField(key)) {
+                        continue;
+                    }
                     const normalizedVarKey = String(key ?? '').trim().toLowerCase()
                         .replace(/^front$/, 's1')
                         .replace(/^back$/, blockType === 'Lens' || blockType === 'PositiveLens' ? 's2' : 's3')
@@ -12224,53 +14006,39 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
                     if (paramKeys.includes(key) || renderedApertureKeys.has(normalizedVarKey)) {
                         continue;
                     }
+                    if (quickEditorEnabled) {
+                        const keyLower = String(key).toLowerCase();
+                        if (quickEditorCoveredParamKeys.has(keyLower) || quickEditorCoveredApertureKeys.has(keyLower) || quickEditorCoveredApertureKeys.has(normalizedVarKey)) {
+                            continue;
+                        }
+                    }
                     
                     const entry = __cooptGetEffectiveBlockVariableEntry(activeConfigIdForInspector, blockId, vars, key);
                     const value = entry && typeof entry === 'object' && 'value' in entry ? entry.value : entry;
 
-                    // Create a row with checkbox and scope select
+                    // Create a row with optimize/scope icon control
                     const varRow = document.createElement('div');
-                    varRow.style.display = 'flex';
+                    varRow.style.display = 'grid';
+                    varRow.style.gridTemplateColumns = '32px minmax(0,1fr)';
                     varRow.style.alignItems = 'center';
                     varRow.style.gap = '6px';
-                    varRow.style.marginBottom = '4px';
+                    varRow.style.marginBottom = '0';
 
-                    // Optimize checkbox
-                    const cb = document.createElement('input');
-                    cb.type = 'checkbox';
-                    cb.style.flex = '0 0 auto';
-                    cb.style.width = '16px';
-                    cb.style.height = '16px';
-                    cb.style.margin = '0 4px 0 0';
-                    cb.checked = __blocks_shouldMarkVar(entry);
-                    cb.addEventListener('click', (e) => e.stopPropagation());
-
-                    // Scope select (Per-config / Shared)
-                    const scopeSel = document.createElement('select');
-                    scopeSel.style.flex = '0 0 110px';
-                    scopeSel.style.fontSize = '12px';
-                    scopeSel.style.padding = '2px 4px';
-                    scopeSel.innerHTML = '<option value="perConfig">Per-config</option><option value="global">Shared (all configs)</option>';
-                    scopeSel.value = __blocks_getVarScope(entry);
-                    scopeSel.disabled = !cb.checked;
-                    scopeSel.addEventListener('click', (e) => e.stopPropagation());
-
-                    cb.addEventListener('change', (e) => {
-                        e.stopPropagation();
-                        try { scopeSel.disabled = !cb.checked; } catch (_) {}
-                        __blocks_setVarMode(blockId, key, cb.checked, String(scopeSel.value));
-                        updateOptimizeChip();
-                    });
-
-                    scopeSel.addEventListener('change', (e) => {
-                        e.stopPropagation();
-                        const newScope = String(scopeSel.value);
-                        __blocks_setVarScope(blockId, key, newScope);
-                        if (cb.checked) {
-                            __blocks_setVarMode(blockId, key, true, newScope);
+                    const optimizeControl = createOptimizeScopeIconControl(
+                        __blocks_shouldMarkVar(entry),
+                        __blocks_getVarScope(entry),
+                        (nextState) => {
+                            if (nextState === 'off') {
+                                __blocks_setVarMode(blockId, key, false, 'perConfig');
+                                updateOptimizeChip();
+                                return;
+                            }
+                            const scope = nextState === 'global' ? 'global' : 'perConfig';
+                            __blocks_setVarScope(blockId, key, scope);
+                            __blocks_setVarMode(blockId, key, true, scope);
+                            updateOptimizeChip();
                         }
-                        updateOptimizeChip();
-                    });
+                    );
 
                     // Build the standard createRow content but embed in this container
                     const badge = entry && typeof entry === 'object' && entry.optimize && entry.optimize.mode ? `V:${entry.optimize.mode}` : 'V';
@@ -12280,13 +14048,13 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
                     const chip = innerRow.lastElementChild as HTMLDivElement | null;
                     const updateOptimizeChip = () => {
                         if (!chip) return;
-                        chip.textContent = cb.checked ? 'V:V' : 'V:F';
+                        chip.textContent = optimizeControl.getState() === 'off' ? 'V:F' : 'V:V';
                         chip.style.border = isDarkMode ? '1px solid #374151' : '1px solid #e5e7eb';
                         chip.style.visibility = 'visible';
                     };
 
-                    varRow.appendChild(cb);
-                    varRow.appendChild(scopeSel);
+                    updateOptimizeChip();
+                    varRow.appendChild(optimizeControl.button);
                     varRow.appendChild(innerRow);
                     panel.appendChild(varRow);
                 }
@@ -12294,13 +14062,13 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
 
             if (paramKeys.length === 0 && varKeys.length === 0) {
                 const empty = document.createElement('div');
-                empty.textContent = 'No parameters defined for this block.';
+                setUiLabel(empty, "No parameters defined for this block.");
                 empty.style.fontSize = '12px';
                 empty.style.color = isDarkMode ? '#9ca3af' : '#6b7280';
                 panel.appendChild(empty);
             }
 
-            container.appendChild(panel);
+            blockRenderTargetForId(blockId).appendChild(panel);
         }
     }
 }
@@ -12313,10 +14081,6 @@ const __cooptBlockVariableCacheByConfigId = new Map<string, Map<string, any>>();
 
 function __cooptIsPlainRecord(value: any): value is Record<string, any> {
     return !!value && typeof value === 'object' && !Array.isArray(value);
-}
-
-function __cooptIsGlassFamilyKey(key: string): boolean {
-    return /^(?:material|rindex|abbe|vd|nd)\d*$/i.test(String(key ?? '').trim());
 }
 
 function __cooptMergeVariableSnapshot(snapshotVars: any, currentVars: any, currentParams?: any): Record<string, any> {
@@ -12335,7 +14099,7 @@ function __cooptMergeVariableSnapshot(snapshotVars: any, currentVars: any, curre
                 ...(__cooptIsPlainRecord(currentEntry.optimize) ? currentEntry.optimize : {}),
             };
         }
-        if (Object.prototype.hasOwnProperty.call(params, key) && (__cooptIsGlassFamilyKey(key) || !Object.prototype.hasOwnProperty.call(mergedEntry, 'value'))) {
+        if (Object.prototype.hasOwnProperty.call(params, key)) {
             mergedEntry.value = params[key];
         }
         merged[key] = mergedEntry;
@@ -12488,6 +14252,9 @@ export function refreshBlockInspector(): void {
         }
 
         if (Array.isArray(blocks) && blocks.length > 0 && activeConfigId) {
+            for (const block of blocks) {
+                reconcileDesignIntentVariableValues(block);
+            }
             const restoredCount = __cooptRestoreBlockVariablesFromCache(activeConfigId, blocks);
             if (restoredCount > 0) {
                 try {
@@ -12746,6 +14513,12 @@ function __blocks_makeDefaultBlock(blockType: string, blockId: string): any {
         metadata: { source: 'ui-add' }
     };
 
+    if (isPhysicalBlockType(type)) {
+        const physical = createDefaultPhysicalBlock(type, id) as any;
+        physical.metadata = { ...(physical.metadata ?? {}), source: 'ui-add' };
+        return physical;
+    }
+
     if (type === 'Paraxial') {
         base.parameters = {
             zoomGroup: 'Fixed',
@@ -12848,7 +14621,6 @@ function __blocks_makeDefaultBlock(blockType: string, blockId: string): any {
     if (type === 'ObjectSurface') {
         base.parameters = {
             objectDistanceMode: 'Finite',
-            objectDistance: 100,
             zoomPosition: 0,
             zoomGroupProfiles: 'A=0:0,1:0'
         };
@@ -12934,7 +14706,11 @@ function __blocks_makeDefaultBlock(blockType: string, blockId: string): any {
     return base;
 }
 
-function __blocks_addBlockToActiveConfig(blockType: string, insertAfterBlockId: string | null = null): any {
+function __blocks_addBlockToActiveConfig(
+    blockType: string,
+    insertAfterBlockId: string | null = null,
+    sequentialGroupId: string | null = null
+): any {
     const systemConfig = loadSystemConfigurations();
     if (!systemConfig || !Array.isArray(systemConfig.configurations)) {
         return { ok: false, reason: 'systemConfigurations not found.' };
@@ -12994,20 +14770,32 @@ function __blocks_addBlockToActiveConfig(blockType: string, insertAfterBlockId: 
 
     const newId = __blocks_generateUniqueBlockId(blocks, type);
     const newBlock = __blocks_makeDefaultBlock(type, newId);
+    const validationIssueKey = (issue: any): string => `${String(issue?.blockId ?? '')}\u0000${String(issue?.message ?? '')}`;
+    const preExistingFatalKeys = new Set<string>();
+    try {
+        for (const issue of validateBlocksConfiguration(activeCfg)) {
+            if (issue?.severity === 'fatal') preExistingFatalKeys.add(validationIssueKey(issue));
+        }
+    } catch (_) {}
 
     let imageIdx = blocks.findIndex(b => b && String(b.blockType ?? '').trim() === 'ImageSurface');
     if (imageIdx < 0) imageIdx = blocks.length;
 
-    let insertIdx = imageIdx;
+    const physicalBlock = isPhysicalBlockType(type);
+    let insertIdx = physicalBlock ? blocks.length : imageIdx;
     if (type === 'ObjectSurface') insertIdx = 0;
 
     const afterId = String(insertAfterBlockId ?? '').trim();
     if (afterId) {
         const idx = blocks.findIndex(b => b && String(b.blockId ?? '').trim() === afterId);
-        if (idx >= 0) insertIdx = Math.min(idx + 1, imageIdx);
+        if (idx >= 0) insertIdx = physicalBlock ? idx + 1 : Math.min(idx + 1, imageIdx);
     }
 
     blocks.splice(insertIdx, 0, newBlock);
+
+    if (!physicalBlock && String(sequentialGroupId ?? '').trim()) {
+        __blocks_assignSequentialBlockToGroup(activeCfg, newId, String(sequentialGroupId));
+    }
 
     try {
         if (!activeCfg.metadata || typeof activeCfg.metadata !== 'object') activeCfg.metadata = {};
@@ -13017,9 +14805,18 @@ function __blocks_addBlockToActiveConfig(blockType: string, insertAfterBlockId: 
     try {
         const issues = validateBlocksConfiguration(activeCfg);
         const fatals = issues.filter(i => i && i.severity === 'fatal');
-        if (fatals.length > 0) {
+        // Existing configuration errors belong to their original blocks and
+        // must not disable insertion of an otherwise valid, unrelated block.
+        const introducedFatals = fatals.filter((issue) => !preExistingFatalKeys.has(validationIssueKey(issue)));
+        if (introducedFatals.length > 0) {
             blocks.splice(insertIdx, 1);
-            return { ok: false, reason: 'block validation failed.' };
+            if (Array.isArray(activeCfg.sequentialGroups)) {
+                for (const group of activeCfg.sequentialGroups) {
+                    if (!Array.isArray(group?.blockIds)) continue;
+                    group.blockIds = group.blockIds.filter((candidate: any) => String(candidate ?? '').trim() !== newId);
+                }
+            }
+            return { ok: false, reason: String(introducedFatals[0]?.message ?? 'block validation failed.') };
         }
     } catch (_) {}
 
@@ -13053,15 +14850,31 @@ function __blocks_deleteBlockFromActiveConfig(blockId: string): any {
     if (idx < 0) return { ok: false, reason: `block not found: ${id}` };
 
     const type = String(blocks[idx]?.blockType ?? '').trim();
+    const previousSequentialGroupId = __blocks_groupIdForBlock(activeCfg, id);
 
     const removedBlock = JSON.parse(JSON.stringify(blocks[idx]));
     const removed = blocks.splice(idx, 1);
+    if (Array.isArray(activeCfg.sequentialGroups)) {
+        for (const group of activeCfg.sequentialGroups) {
+            if (!Array.isArray(group?.blockIds)) continue;
+            group.blockIds = group.blockIds.filter((candidate: any) => String(candidate ?? '').trim() !== id);
+        }
+    }
+    if (Array.isArray(activeCfg.designConnections)) {
+        activeCfg.designConnections = activeCfg.designConnections.filter((connection: any) => (
+            String(connection?.from?.blockId ?? '') !== id && String(connection?.to?.blockId ?? '') !== id
+        ));
+    }
+    if (isPhysicalBlockType(type)) delete activeCfg.coherentDesign;
 
     // If ImageSurface was deleted, immediately recreate it at the end to keep system valid
     if (type === 'ImageSurface') {
         const newId = __blocks_generateUniqueBlockId(blocks, 'ImageSurface');
         const newBlock = __blocks_makeDefaultBlock('ImageSurface', newId);
         blocks.push(newBlock);
+        if (previousSequentialGroupId) {
+            __blocks_assignSequentialBlockToGroup(activeCfg, newId, previousSequentialGroupId);
+        }
     }
 
     try {
@@ -13069,14 +14882,22 @@ function __blocks_deleteBlockFromActiveConfig(blockId: string): any {
         activeCfg.metadata.modified = new Date().toISOString();
     } catch (_) {}
 
-    try {
-        const issues = validateBlocksConfiguration(activeCfg);
-        const fatals = issues.filter(i => i && i.severity === 'fatal');
-        if (fatals.length > 0) {
-            blocks.splice(idx, 0, ...(removed || []));
-            return { ok: false, reason: 'block validation failed.' };
-        }
-    } catch (_) {}
+    // Removing an assembly-only block cannot invalidate the exact sequential
+    // surface train. Do not let unrelated legacy validation errors prevent
+    // Source/Comb/Splitter/Detector removal.
+    if (!isPhysicalBlockType(type)) {
+        try {
+            const issues = validateBlocksConfiguration(activeCfg);
+            const fatals = issues.filter(i => i && i.severity === 'fatal');
+            if (fatals.length > 0) {
+                blocks.splice(idx, 0, ...(removed || []));
+                if (previousSequentialGroupId) {
+                    __blocks_assignSequentialBlockToGroup(activeCfg, id, previousSequentialGroupId);
+                }
+                return { ok: false, reason: 'block validation failed.' };
+            }
+        } catch (_) {}
+    }
 
     try {
         saveSystemConfigurations(systemConfig);
@@ -13085,6 +14906,31 @@ function __blocks_deleteBlockFromActiveConfig(blockId: string): any {
     }
 
     return { ok: true, blockData: removedBlock, blockIndex: idx };
+}
+
+function __deleteDesignIntentBlock(blockId: string): boolean {
+    const bid = String(blockId ?? '').trim();
+    if (!bid) {
+        alert('Select a block first to delete.');
+        return false;
+    }
+    const res = __blocks_deleteBlockFromActiveConfig(bid);
+    if (!res || res.ok !== true) {
+        alert('Failed to delete block: ' + (res?.reason || 'unknown error'));
+        return false;
+    }
+    try {
+        if (w.undoHistory && w.DeleteBlockCommand && !w.undoHistory.isExecuting && res.blockData && typeof res.blockIndex === 'number') {
+            const sysConfig = loadSystemConfigurations();
+            const cmd = new w.DeleteBlockCommand(sysConfig.activeConfigId, res.blockData, res.blockIndex);
+            w.undoHistory.record(cmd);
+        }
+    } catch (_) {}
+    if (__blockInspectorExpandedBlockId === bid) __blockInspectorExpandedBlockId = null;
+    try {
+        __cooptScheduleDesignIntentUiRefresh({ forceExpandedRows: true, refreshBlockInspector: true, triggerRender: true, debounceMs: 40 });
+    } catch (_) {}
+    return true;
 }
 
 function __blocks_generateZoomScenariosForActiveConfig(): any {
@@ -13159,22 +15005,33 @@ function __blocks_generateZoomScenariosForActiveConfig(): any {
 
 // Design Intent Add/Delete Buttons Setup
 function setupDesignIntentButtons(): void {
-    const addBtn = document.getElementById('design-intent-add-block-btn');
-    const deleteBtn = document.getElementById('design-intent-delete-block-btn');
-    const paramAllOnBtn = document.getElementById('design-intent-param-all-on-btn');
-    const paramAllOffBtn = document.getElementById('design-intent-param-all-off-btn');
-    const autoSetAperturesBtn = document.getElementById('design-intent-auto-set-apertures-btn');
-    const zoomScenarioBtn = document.getElementById('design-intent-generate-zoom-scenarios-btn');
-    const typeSelect = document.getElementById('design-intent-add-block-type') as HTMLSelectElement | null;
     ensureDesignIntentQuickEditorToggleBinding();
+    if (__designIntentToolbarDelegatedBindingInstalled) return;
+    __designIntentToolbarDelegatedBindingInstalled = true;
 
-    if (addBtn && !addBtn.dataset.designIntentAddBound) {
-        addBtn.dataset.designIntentAddBound = '1';
+    document.addEventListener('click', (e) => {
+        const target = e.target as HTMLElement | null;
+        if (!target) return;
 
-        addBtn.addEventListener('click', (e) => {
-            try { e?.preventDefault?.(); } catch (_) {}
-            try { e?.stopPropagation?.(); } catch (_) {}
+        const toolbar = target.closest('[id="design-intent-toolbar"]') as HTMLElement | null;
+        if (!toolbar) return;
 
+        const typeSelect = toolbar.querySelector('[id="design-intent-add-block-type"]') as HTMLSelectElement | null;
+        const addBtn = target.closest('[id="design-intent-add-block-btn"]');
+        const deleteBtn = target.closest('[id="design-intent-delete-block-btn"]');
+        const paramAllOnBtn = target.closest('[id="design-intent-param-all-on-btn"]');
+        const paramAllOffBtn = target.closest('[id="design-intent-param-all-off-btn"]');
+        const autoSetAperturesBtn = target.closest('[id="design-intent-auto-set-apertures-btn"]');
+        const zoomScenarioBtn = target.closest('[id="design-intent-generate-zoom-scenarios-btn"]');
+
+        if (!addBtn && !deleteBtn && !paramAllOnBtn && !paramAllOffBtn && !autoSetAperturesBtn && !zoomScenarioBtn) {
+            return;
+        }
+
+        try { e.preventDefault(); } catch (_) {}
+        try { e.stopPropagation(); } catch (_) {}
+
+        if (addBtn) {
             try {
                 const type = String(typeSelect?.value ?? 'Lens').trim();
                 const after = __blockInspectorExpandedBlockId;
@@ -13184,134 +15041,67 @@ function setupDesignIntentButtons(): void {
                     return;
                 }
                 __blockInspectorExpandedBlockId = String(res.blockId ?? '') || null;
-
-                // Record undo
                 try {
                     if (w.undoHistory && w.AddBlockCommand && !w.undoHistory.isExecuting && res.blockData && typeof res.insertIndex === 'number') {
                         const sysConfig = loadSystemConfigurations();
                         const cmd = new w.AddBlockCommand(sysConfig.activeConfigId, res.blockData, res.insertIndex);
                         w.undoHistory.record(cmd);
                     }
-                } catch (undoError) {
-                }
-
-                try {
-                    __cooptScheduleDesignIntentUiRefresh({
-                        forceExpandedRows: true,
-                        refreshBlockInspector: true,
-                        triggerRender: true,
-                        debounceMs: 40,
-                    });
                 } catch (_) {}
-            } catch (e) {
-                console.error('❌ Failed to add block:', e);
-                alert(`Failed to add block: ${(e as Error)?.message || String(e)}`);
+                try {
+                    __cooptScheduleDesignIntentUiRefresh({ forceExpandedRows: true, refreshBlockInspector: true, triggerRender: true, debounceMs: 40 });
+                } catch (_) {}
+            } catch (err) {
+                console.error('❌ Failed to add block:', err);
+                alert(`Failed to add block: ${(err as Error)?.message || String(err)}`);
             }
-        });
-    }
+            return;
+        }
 
-    if (deleteBtn && !deleteBtn.dataset.designIntentDeleteBound) {
-        deleteBtn.dataset.designIntentDeleteBound = '1';
-
-        deleteBtn.addEventListener('click', (e) => {
-            try { e?.preventDefault?.(); } catch (_) {}
-            try { e?.stopPropagation?.(); } catch (_) {}
-
+        if (deleteBtn) {
             try {
-                const bid = String(__blockInspectorExpandedBlockId ?? '').trim();
-                if (!bid) {
-                    alert('Select (expand) a block first to delete.');
-                    return;
-                }
-                const res = __blocks_deleteBlockFromActiveConfig(bid);
-                if (!res || res.ok !== true) {
-                    alert(`Failed to delete block: ${res?.reason || 'unknown error'}`);
-                    return;
-                }
-
-                // Record undo
-                try {
-                    if (w.undoHistory && w.DeleteBlockCommand && !w.undoHistory.isExecuting && res.blockData && typeof res.blockIndex === 'number') {
-                        const sysConfig = loadSystemConfigurations();
-                        const cmd = new w.DeleteBlockCommand(sysConfig.activeConfigId, res.blockData, res.blockIndex);
-                        w.undoHistory.record(cmd);
-                    }
-                } catch (undoError) {
-                }
-
-                __blockInspectorExpandedBlockId = null;
-                try {
-                    __cooptScheduleDesignIntentUiRefresh({
-                        forceExpandedRows: true,
-                        refreshBlockInspector: true,
-                        triggerRender: true,
-                        debounceMs: 40,
-                    });
-                } catch (_) {}
-            } catch (e) {
-                console.error('❌ Failed to delete block:', e);
-                alert(`Failed to delete block: ${(e as Error)?.message || String(e)}`);
+                __deleteDesignIntentBlock(String(__blockInspectorExpandedBlockId ?? ''));
+            } catch (err) {
+                console.error('Failed to delete block:', err);
+                alert('Failed to delete block: ' + ((err as Error)?.message || String(err)));
             }
-        });
-    }
+            return;
+        }
 
-    if (paramAllOnBtn && !paramAllOnBtn.dataset.designIntentParamAllOnBound) {
-        paramAllOnBtn.dataset.designIntentParamAllOnBound = '1';
-        paramAllOnBtn.addEventListener('click', (e) => {
-            try { e?.preventDefault?.(); } catch (_) {}
-            try { e?.stopPropagation?.(); } catch (_) {}
+        if (paramAllOnBtn) {
             const res = __blocks_setParameterAndApertureModeBulk(true);
             if (!res || res.ok !== true) {
                 alert(`Failed to set Parameter All ON: ${res?.reason || 'unknown error'}`);
             }
-        });
-    }
+            return;
+        }
 
-    if (paramAllOffBtn && !paramAllOffBtn.dataset.designIntentParamAllOffBound) {
-        paramAllOffBtn.dataset.designIntentParamAllOffBound = '1';
-        paramAllOffBtn.addEventListener('click', (e) => {
-            try { e?.preventDefault?.(); } catch (_) {}
-            try { e?.stopPropagation?.(); } catch (_) {}
+        if (paramAllOffBtn) {
             const res = __blocks_setParameterAndApertureModeBulk(false);
             if (!res || res.ok !== true) {
                 alert(`Failed to set Parameter All OFF: ${res?.reason || 'unknown error'}`);
             }
-        });
-    }
+            return;
+        }
 
-    if (autoSetAperturesBtn && !autoSetAperturesBtn.dataset.designIntentAutoSetAperturesBound) {
-        autoSetAperturesBtn.dataset.designIntentAutoSetAperturesBound = '1';
-        autoSetAperturesBtn.addEventListener('click', (e) => {
-            try { e?.preventDefault?.(); } catch (_) {}
-            try { e?.stopPropagation?.(); } catch (_) {}
+        if (autoSetAperturesBtn) {
             try {
-                const ok = typeof w.autoSetBlockAperturesFromLargestObjectCondition === 'function'
-                    ? w.autoSetBlockAperturesFromLargestObjectCondition()
-                    : false;
+                const ok = autoSetBlockAperturesFromLargestObjectCondition();
                 if (!ok) {
                     alert('Failed to auto-set apertures.');
                     return;
                 }
                 try {
-                    __cooptScheduleDesignIntentUiRefresh({
-                        forceExpandedRows: true,
-                        refreshBlockInspector: true,
-                        triggerRender: true,
-                        debounceMs: 40,
-                    });
+                    __cooptScheduleDesignIntentUiRefresh({ forceExpandedRows: true, refreshBlockInspector: true, triggerRender: true, debounceMs: 40 });
                 } catch (_) {}
             } catch (err) {
                 console.error('❌ Failed to auto-set apertures:', err);
                 alert(`Failed to auto-set apertures: ${(err as Error)?.message || String(err)}`);
             }
-        });
-    }
+            return;
+        }
 
-    if (zoomScenarioBtn && !zoomScenarioBtn.dataset.designIntentZoomScenarioBound) {
-        zoomScenarioBtn.dataset.designIntentZoomScenarioBound = '1';
-        zoomScenarioBtn.addEventListener('click', (e) => {
-            try { e?.preventDefault?.(); } catch (_) {}
-            try { e?.stopPropagation?.(); } catch (_) {}
+        if (zoomScenarioBtn) {
             try {
                 const res = __blocks_generateZoomScenariosForActiveConfig();
                 if (!res || res.ok !== true) {
@@ -13319,20 +15109,14 @@ function setupDesignIntentButtons(): void {
                     return;
                 }
                 try {
-                    __cooptScheduleDesignIntentUiRefresh({
-                        forceExpandedRows: true,
-                        refreshBlockInspector: true,
-                        refreshZoomUi: true,
-                        triggerRender: true,
-                        debounceMs: 40,
-                    });
+                    __cooptScheduleDesignIntentUiRefresh({ forceExpandedRows: true, refreshBlockInspector: true, refreshZoomUi: true, triggerRender: true, debounceMs: 40 });
                 } catch (_) {}
-            } catch (e) {
-                console.error('❌ Failed to generate zoom scenarios:', e);
-                alert(`Failed to generate zoom scenarios: ${(e as Error)?.message || String(e)}`);
+            } catch (err) {
+                console.error('❌ Failed to generate zoom scenarios:', err);
+                alert(`Failed to generate zoom scenarios: ${(err as Error)?.message || String(err)}`);
             }
-        });
-    }
+        }
+    });
 }
 
 // Main DOM Event Handlers Setup Function
@@ -13375,6 +15159,11 @@ export function setupDOMEventHandlers(): void {
     } catch (err) {
         console.error('❌ [DOM] Failed to setup event handlers:', err);
     }
+
+    // Recover from a stale placeholder config that can hide lens data in Design Intent.
+    setTimeout(() => {
+        void maybeAutoRecoverDefaultLensData();
+    }, 50);
 }
 
 /**

@@ -18,6 +18,7 @@ import { setWindowDebugBagValue } from '../../utils/window-debug-bag.ts';
 const RENDER_RUST_TRACE_OPTIONS = {
     allowNonStrict: true,
     requireWasmRayTracing: false,
+    returnPartialOnPhysicalBlock: true,
     useRustWasm: true,
     requireRustWasm: false,
     disableWasmRayTracing: false,
@@ -55,6 +56,22 @@ function shouldEmitOptimizationWarning(key: string, intervalMs = 1500): boolean 
     } catch (_) {
         return true;
     }
+}
+
+function isTransverseProfileEnabled(options: any = null): boolean {
+    try {
+        if (options && typeof options === 'object' && options.profileTransverse === true) return true;
+        if (typeof globalThis !== 'undefined' && (globalThis as any).__COOPT_PROFILE_TRANSVERSE === true) return true;
+        if (typeof window !== 'undefined') {
+            const qs = new URLSearchParams(window.location?.search || '');
+            const qv = String(qs.get('coopt_profile_transverse') ?? qs.get('profileTransverse') ?? '').trim().toLowerCase();
+            if (qv === '1' || qv === 'true' || qv === 'yes' || qv === 'on') return true;
+            const ls = String(window.localStorage?.getItem('coopt.profileTransverse') ?? '').trim().toLowerCase();
+            if (ls === '1' || ls === 'true' || ls === 'yes' || ls === 'on') return true;
+        }
+    } catch (_) {
+    }
+    return false;
 }
 
 type CooptPerfCounter = {
@@ -227,9 +244,25 @@ function isGapRow(row) {
 }
 
 function isStopRow(row) {
-    const raw = row?.['object type'] ?? row?.object ?? row?.Object ?? row?.type ?? row?.Type ?? '';
-    const t = String(raw ?? '').trim().toLowerCase();
-    return t === 'stop' || t === 'sto';
+    if (!row || typeof row !== 'object') return false;
+    const candidates = [
+        row.type,
+        row.Type,
+        row.surfType,
+        row.surfaceType,
+        row['surf type'],
+        row['object type'],
+        row.object,
+        row.Object,
+        row.objectType,
+        row.material,
+        row._blockType,
+        row.blockType,
+    ];
+    return candidates.some((value) => {
+        const t = String(value ?? '').trim().toLowerCase().replace(/[\s_-]+/g, '');
+        return t === 'stop' || t === 'sto' || t === 'aperturestop';
+    });
 }
 
 function isThinLensRow(row) {
@@ -309,9 +342,9 @@ export function clearInfiniteCrossBeamCaches(): void {
     try { infiniteCrossBeamChiefOriginCache.clear(); } catch (_) {}
 }
 
-function buildChiefRayOriginSearchFamilyKey(stopCenter, stopSurfaceIndex, targetSurfaceIndex, opticalSystemRows, wavelength) {
+function buildChiefRayOriginSearchFamilyKey(stopCenter, stopSurfaceIndex, targetSurfaceIndex, opticalSystemRows, wavelength, precomputedRowsSig: string | null = null) {
     try {
-        const rowsSig = fnv1a32(JSON.stringify((opticalSystemRows || []).map((row) => ({
+        const rowsSig = precomputedRowsSig || fnv1a32(JSON.stringify((opticalSystemRows || []).map((row) => ({
             t: row?.surfType ?? row?.['object type'] ?? row?.object ?? row?.type,
             r: row?.radius,
             th: row?.thickness,
@@ -383,9 +416,9 @@ function storeChiefRayOriginSeed(familyKey, direction, origin) {
     }
 }
 
-function buildChiefRayOriginSearchCacheKey(direction, stopCenter, stopSurfaceIndex, targetSurfaceIndex, opticalSystemRows, wavelength) {
+function buildChiefRayOriginSearchCacheKey(direction, stopCenter, stopSurfaceIndex, targetSurfaceIndex, opticalSystemRows, wavelength, precomputedRowsSig: string | null = null) {
     try {
-        const rowsSig = buildInfiniteCrossBeamRowsSignature(opticalSystemRows);
+        const rowsSig = precomputedRowsSig || buildInfiniteCrossBeamRowsSignature(opticalSystemRows);
         return [
             rowsSig,
             Number(direction?.i || 0).toFixed(10),
@@ -761,13 +794,25 @@ export function findApertureBoundaryRays(chiefOrigin, direction, opticalSystemRo
     // 主光線方向に垂直な基底ベクトルを生成
     const basis = makeBasis(direction);
     
-    // 絞り半径の2倍を検索範囲とする
-    const searchRadius = (stopInfo.radius || 10) * 2;
+    // 高画角では chief 原点から stop 端に到達するための原点オフセットが
+    // stop半径の2倍を大きく超えることがあるため、方向とZ差に応じて動的に拡大する。
+    const stopRadius = Number.isFinite(Number(stopInfo?.radius)) && Number(stopInfo.radius) > 0
+        ? Number(stopInfo.radius)
+        : 10;
+    const dzToStop = Math.abs((Number(stopInfo?.center?.z) || 0) - (Number(chiefOrigin?.z) || 0));
+    const dirK = Math.abs(Number(direction?.k) || 0);
+    const dirTan = dirK > 1e-9
+        ? Math.hypot(Number(direction?.i) || 0, Number(direction?.j) || 0) / dirK
+        : 0;
+    const obliqueFootprintMm = dirTan * dzToStop;
+    const dynamicRadius = stopRadius + obliqueFootprintMm + Math.max(2, stopRadius * 2);
+    const searchRadius = Math.max(stopRadius * 2, Math.min(250, dynamicRadius));
     
     if (debugMode) {
         console.log(`🔍 [ApertureBoundary] 絞り周辺光線検索開始`);
         console.log(`   検索範囲: ±${searchRadius.toFixed(2)}mm`);
         console.log(`   許容誤差: ${tolerance}mm`);
+            console.log(`   補正情報: stopRadius=${stopRadius.toFixed(4)}mm, dz=${dzToStop.toFixed(4)}mm, tan(theta)=${dirTan.toFixed(6)}, oblique=${obliqueFootprintMm.toFixed(4)}mm`);
     }
     
     const boundaryRays = [];
@@ -1224,7 +1269,7 @@ function generateCrossBeamFromBoundaryRays(chiefOrigin, direction, boundaryRays,
                 };
             }
 
-            if (index === 1) {
+            if (index === lineRays.length - 1) {
                 return {
                     ...ray,
                     type: endType,
@@ -1263,17 +1308,10 @@ function generateCrossBeamFromBoundaryRays(chiefOrigin, direction, boundaryRays,
     const horizontalRays = boundaryRays.filter(r => ['left', 'right'].includes(r.direction));
     const useVertical = (crossType === 'both' || crossType === 'vertical') && verticalRays.length >= 2;
     const useHorizontal = (crossType === 'both' || crossType === 'horizontal') && horizontalRays.length >= 2;
-    const minimumExtentRayCount = 1 + (useVertical ? 2 : 0) + (useHorizontal ? 2 : 0);
-    const effectiveRayCount = Math.max(rayCount, minimumExtentRayCount);
-    
-    // Render では少本数でも stop 端まで届くクロスを優先し、各有効軸の端点を最低2本確保する。
-    let remainingCount = Math.max(0, effectiveRayCount - 1);
-    const verticalTargetCount = useVertical
-        ? (useHorizontal ? Math.floor(remainingCount / 2) : remainingCount)
-        : 0;
-    const horizontalTargetCount = useHorizontal
-        ? (useVertical ? (remainingCount - verticalTargetCount) : remainingCount)
-        : 0;
+    const requestedAxisCount = Math.max(3, Math.floor(Number(rayCount) || 0));
+    const uniformAxisCount = requestedAxisCount % 2 === 0 ? requestedAxisCount + 1 : requestedAxisCount;
+    const verticalTargetCount = useVertical ? uniformAxisCount : 0;
+    const horizontalTargetCount = useHorizontal ? uniformAxisCount : 0;
 
     // 3. 垂直クロスビーム生成
     if (verticalTargetCount > 0 && useVertical) {
@@ -1386,10 +1424,11 @@ function generateCrossBeamFromEntrancePupil(centerOrigin, direction, planeU, pla
     const addLineFromOffsets = (lineOffsets, centerType, roleStart, roleEnd, endpointStartType, endpointEndType, endpointStartSide, endpointEndSide) => {
         if (!Array.isArray(lineOffsets) || lineOffsets.length < 1) return;
 
-        const rustPoints = generateParallelPointsFromOffsetsViaRust(centerOrigin, planeU, planeV, lineOffsets);
-        const points = (Array.isArray(rustPoints) && rustPoints.length === lineOffsets.length)
+        const nonChiefOffsets = lineOffsets.filter(ofs => Math.abs(Number(ofs?.u) || 0) > 1e-12 || Math.abs(Number(ofs?.v) || 0) > 1e-12);
+        const rustPoints = generateParallelPointsFromOffsetsViaRust(centerOrigin, planeU, planeV, nonChiefOffsets);
+        const points = (Array.isArray(rustPoints) && rustPoints.length === nonChiefOffsets.length)
             ? rustPoints
-            : lineOffsets.map(ofs => ({
+            : nonChiefOffsets.map(ofs => ({
                 x: centerOrigin.x + planeU.x * ofs.u + planeV.x * ofs.v,
                 y: centerOrigin.y + planeU.y * ofs.u + planeV.y * ofs.v,
                 z: centerOrigin.z + planeU.z * ofs.u + planeV.z * ofs.v
@@ -1424,15 +1463,10 @@ function generateCrossBeamFromEntrancePupil(centerOrigin, direction, planeU, pla
 
     const useVertical = (crossType === 'both' || crossType === 'vertical');
     const useHorizontal = (crossType === 'both' || crossType === 'horizontal');
-    const minimumExtentRayCount = 1 + (useVertical ? 2 : 0) + (useHorizontal ? 2 : 0);
-    const effectiveRayCount = Math.max(rayCount, minimumExtentRayCount);
-    let remainingCount = Math.max(0, effectiveRayCount - 1);
-    const verticalTargetCount = useVertical
-        ? (useHorizontal ? Math.floor(remainingCount / 2) : remainingCount)
-        : 0;
-    const horizontalTargetCount = useHorizontal
-        ? (useVertical ? (remainingCount - verticalTargetCount) : remainingCount)
-        : 0;
+    const requestedAxisCount = Math.max(3, Math.floor(Number(rayCount) || 0));
+    const uniformAxisCount = requestedAxisCount % 2 === 0 ? requestedAxisCount + 1 : requestedAxisCount;
+    const verticalTargetCount = useVertical ? uniformAxisCount : 0;
+    const horizontalTargetCount = useHorizontal ? uniformAxisCount : 0;
 
     // Use planeV as "vertical" and planeU as "horizontal" to match Draw Cross conventions.
     if (verticalTargetCount > 0) {
@@ -1669,30 +1703,9 @@ function generateRaysBetweenBoundaries(ray1, ray2, direction, count, type, objec
         return rays;
     }
     
-    // 境界光線自体を追加
-    rays.push({
-        origin: ray1.origin,
-        direction: direction,
-        type: type,
-        role: ray1.direction,
-        objectIndex: objectIndex,
-        wavelength
-    });
-    
-    rays.push({
-        origin: ray2.origin,
-        direction: direction,
-        type: type,
-        role: ray2.direction,
-        objectIndex: objectIndex,
-        wavelength
-    });
-    
-    // 中間光線を生成
-    const intermediateCount = Math.max(0, targetCount - 2); // 境界光線2本を除く
-    for (let i = 1; i <= intermediateCount; i++) {
-        const t = i / (intermediateCount + 1); // 0から1の間で等間隔
-        
+    for (let i = 0; i < targetCount; i++) {
+        const t = i / (targetCount - 1);
+        if (Math.abs(t - 0.5) <= 1e-12) continue;
         const intermediateOrigin = {
             x: ray1.origin.x + t * (ray2.origin.x - ray1.origin.x),
             y: ray1.origin.y + t * (ray2.origin.y - ray1.origin.y),
@@ -1703,7 +1716,7 @@ function generateRaysBetweenBoundaries(ray1, ray2, direction, count, type, objec
             origin: intermediateOrigin,
             direction: direction,
             type: type,
-            role: `${type}_${i}`,
+            role: i === 0 ? ray1.direction : (i === targetCount - 1 ? ray2.direction : `${type}_${i}`),
             objectIndex: objectIndex,
             wavelength
         });
@@ -1832,6 +1845,8 @@ export function generateInfiniteSystemCrossBeam(opticalSystemRows, objectAngles,
         pupilSamplingMode = 'stop',
         logEntrancePupilConfig = false
     } = options;
+    const perfProfileEnabled = isTransverseProfileEnabled(options);
+    const rowsSignature = buildInfiniteCrossBeamRowsSignature(opticalSystemRows);
 
     const resolvedTargetSurfaceIndex = (() => {
         const rows = Array.isArray(opticalSystemRows) ? opticalSystemRows : [];
@@ -1870,6 +1885,9 @@ export function generateInfiniteSystemCrossBeam(opticalSystemRows, objectAngles,
         sharedSurfaceOrigins = null;
     }
     const sharedStopSurfaceInfo = findStopSurface(opticalSystemRows, sharedSurfaceOrigins);
+    const resolvedStopSurfaceIndex = Number.isInteger(sharedStopSurfaceInfo?.index)
+        ? Math.max(0, Math.min(Number(sharedStopSurfaceInfo.index), Math.max(0, (opticalSystemRows?.length ?? 1) - 1)))
+        : null;
 
     for (let objectIndex = 0; objectIndex < angles.length; objectIndex++) {
         const objectAngle = angles[objectIndex];
@@ -1930,7 +1948,8 @@ export function generateInfiniteSystemCrossBeam(opticalSystemRows, objectAngles,
             stopSurfaceInfo.index,
             resolvedTargetSurfaceIndex,
             opticalSystemRows,
-            wavelength
+            wavelength,
+            rowsSignature
         );
         let chiefRayOrigin = chiefOriginCacheKey ? infiniteCrossBeamChiefOriginCache.get(chiefOriginCacheKey) ?? null : null;
         if (chiefRayOrigin) {
@@ -1943,7 +1962,8 @@ export function generateInfiniteSystemCrossBeam(opticalSystemRows, objectAngles,
                 opticalSystemRows,
                 debugMode,
                 resolvedTargetSurfaceIndex,
-                wavelength
+                wavelength,
+                rowsSignature
             );
             if (chiefOriginCacheKey) {
                 infiniteCrossBeamChiefOriginCache.set(chiefOriginCacheKey, chiefRayOrigin ? {
@@ -2284,17 +2304,17 @@ export function generateInfiniteSystemCrossBeam(opticalSystemRows, objectAngles,
             );
             boundaryBuildMs += performance.now() - boundaryBuildStartMs;
 
-            const needsThinLensFallback = thinLensSystem && (
+            const needsBoundaryFallback = (
                 crossBeamRays.length <= 1 ||
                 !hasUsableBoundaryRaysForCrossType(apertureBoundaryRays, crossType)
             );
 
-            if (needsThinLensFallback) {
+            if (needsBoundaryFallback) {
                 effectivePupilSamplingMode = 'entrance';
                 apertureBoundaryRays = [];
                 crossBeamRays = [];
                 if (debugMode) {
-                    console.warn(`⚠️ [InfiniteSystem] Object${objectIndex + 1}: stop-based boundary search produced degenerate rays in thin-lens/paraxial system; falling back to entrance pupil sampling`);
+                    console.warn(`⚠️ [InfiniteSystem] Object${objectIndex + 1}: stop-based boundary search produced degenerate rays${thinLensSystem ? ' in thin-lens/paraxial system' : ''}; falling back to entrance pupil sampling`);
                 }
                 buildEntrancePupilCrossBeam();
             }
@@ -2308,7 +2328,8 @@ export function generateInfiniteSystemCrossBeam(opticalSystemRows, objectAngles,
             crossBeamRays,
             wavelength,
             debugMode,
-            resolvedTargetSurfaceIndex
+            resolvedTargetSurfaceIndex,
+            resolvedStopSurfaceIndex
         );
         traceCrossMs += performance.now() - traceCrossStartMs;
 
@@ -2391,7 +2412,8 @@ export function generateInfiniteSystemCrossBeam(opticalSystemRows, objectAngles,
         wavelength: wavelength
     };
 
-    recordCooptPerfSample('ray.infiniteCrossBeam.total', performance.now() - totalStartMs);
+    const totalMs = performance.now() - totalStartMs;
+    recordCooptPerfSample('ray.infiniteCrossBeam.total', totalMs);
     if (chiefSolveMs > 0) recordCooptPerfSample('ray.infiniteCrossBeam.chiefSolve', chiefSolveMs);
     if (chiefRefineMs > 0) recordCooptPerfSample('ray.infiniteCrossBeam.chiefRefine', chiefRefineMs);
     if (boundaryBuildMs > 0) recordCooptPerfSample('ray.infiniteCrossBeam.boundary', boundaryBuildMs);
@@ -2510,9 +2532,10 @@ function calculateInfiniteSystemDirection(objectAngle) {
  * @param {number} targetSurfaceIndex - 評価面インデックス
  * @returns {Object|null} 射出座標 {x, y, z}
  */
-export function findInfiniteSystemChiefRayOrigin(direction, stopCenter, stopSurfaceIndex, opticalSystemRows, debugMode, targetSurfaceIndex, wavelength) {
-    const cacheKey = buildChiefRayOriginSearchCacheKey(direction, stopCenter, stopSurfaceIndex, targetSurfaceIndex, opticalSystemRows, wavelength);
-    const familyKey = buildChiefRayOriginSearchFamilyKey(stopCenter, stopSurfaceIndex, targetSurfaceIndex, opticalSystemRows, wavelength);
+export function findInfiniteSystemChiefRayOrigin(direction, stopCenter, stopSurfaceIndex, opticalSystemRows, debugMode, targetSurfaceIndex, wavelength, precomputedRowsSig: string | null = null) {
+    const rowsSig = precomputedRowsSig || buildInfiniteCrossBeamRowsSignature(opticalSystemRows);
+    const cacheKey = buildChiefRayOriginSearchCacheKey(direction, stopCenter, stopSurfaceIndex, targetSurfaceIndex, opticalSystemRows, wavelength, rowsSig);
+    const familyKey = buildChiefRayOriginSearchFamilyKey(stopCenter, stopSurfaceIndex, targetSurfaceIndex, opticalSystemRows, wavelength, rowsSig);
     if (cacheKey && chiefRayOriginSearchCache.has(cacheKey)) {
         const cached = chiefRayOriginSearchCache.get(cacheKey);
         return cached ? { ...cached } : null;
@@ -2883,6 +2906,189 @@ export function findInfiniteSystemChiefRayOrigin(direction, stopCenter, stopSurf
             }
             storeChiefRayOriginSeed(familyKey, direction, result);
 
+            return result;
+        }
+
+        // At strongly vignetted fields the physical ray bundle can miss the exact
+        // stop center even though a useful portion of the pupil still reaches the
+        // image. A coarse grid spanning the old ±50 mm search easily skips that
+        // narrow bundle. Sample the first finite aperture instead, keep only rays
+        // that reach both the stop and target, and use the center of that surviving
+        // pupil region as the reference ray for transverse aberration.
+        const findTraceablePupilReferenceOrigin = () => {
+            try {
+                const detailedOrigins = calculateSurfaceOrigins(opticalSystemRows);
+                if (!Array.isArray(detailedOrigins) || detailedOrigins.length !== opticalSystemRows.length) {
+                    return null;
+                }
+
+                const readApertureRadius = (row) => {
+                    const semidia = Number.parseFloat(String(
+                        row?.semidia ?? row?.semiDiameter ?? row?.['semi-diameter'] ?? row?.semiDia ?? ''
+                    ));
+                    if (Number.isFinite(semidia) && semidia > 0) return semidia;
+                    const aperture = Number.parseFloat(String(row?.aperture ?? row?.Aperture ?? ''));
+                    if (Number.isFinite(aperture) && aperture > 0) return aperture / 2;
+                    return null;
+                };
+
+                let entranceSurfaceIndex = -1;
+                let entranceRadius = 0;
+                const lastEntranceCandidate = Math.min(
+                    Math.max(1, Number(stopSurfaceIndex) || 1),
+                    opticalSystemRows.length - 1
+                );
+                for (let index = 1; index <= lastEntranceCandidate; index += 1) {
+                    const row = opticalSystemRows[index];
+                    if (!row || isObjectRow(row) || isCoordTransRow(row) || isGapRow(row) || isThinLensBackRow(row)) {
+                        continue;
+                    }
+                    const radius = readApertureRadius(row);
+                    if (Number.isFinite(radius) && radius > 0) {
+                        entranceSurfaceIndex = index;
+                        entranceRadius = radius;
+                        break;
+                    }
+                }
+                if (entranceSurfaceIndex < 0 || !(entranceRadius > 0)) return null;
+
+                const surfaceEntry = detailedOrigins[entranceSurfaceIndex];
+                const surfaceCenter = surfaceEntry?.origin;
+                if (!surfaceCenter || !Number.isFinite(surfaceCenter.x) || !Number.isFinite(surfaceCenter.y) || !Number.isFinite(surfaceCenter.z)) {
+                    return null;
+                }
+
+                const rotation = surfaceEntry?.rotationMatrix;
+                const axisU = {
+                    x: Number(rotation?.[0]?.[0] ?? 1),
+                    y: Number(rotation?.[1]?.[0] ?? 0),
+                    z: Number(rotation?.[2]?.[0] ?? 0)
+                };
+                const axisV = {
+                    x: Number(rotation?.[0]?.[1] ?? 0),
+                    y: Number(rotation?.[1]?.[1] ?? 1),
+                    z: Number(rotation?.[2]?.[1] ?? 0)
+                };
+
+                const originForEntranceCoordinates = (u, v) => {
+                    const point = {
+                        x: surfaceCenter.x + axisU.x * u + axisV.x * v,
+                        y: surfaceCenter.y + axisU.y * u + axisV.y * v,
+                        z: surfaceCenter.z + axisU.z * u + axisV.z * v
+                    };
+                    const travel = (point.z - initialZ) / safeK;
+                    return {
+                        x: point.x - direction.i * travel,
+                        y: point.y - direction.j * travel,
+                        z: initialZ
+                    };
+                };
+
+                const candidates = [];
+                const gridIntervals = 20;
+                for (let iy = -gridIntervals / 2; iy <= gridIntervals / 2; iy += 1) {
+                    const v = (2 * entranceRadius * iy) / gridIntervals;
+                    for (let ix = -gridIntervals / 2; ix <= gridIntervals / 2; ix += 1) {
+                        const u = (2 * entranceRadius * ix) / gridIntervals;
+                        if (u * u + v * v > entranceRadius * entranceRadius * 0.999 * 0.999) continue;
+                        candidates.push({ u, v, origin: originForEntranceCoordinates(u, v) });
+                    }
+                }
+                if (!candidates.length) return null;
+
+                const rays = candidates.map((candidate) => ({
+                    pos: candidate.origin,
+                    dir: { x: direction.i, y: direction.j, z: direction.k },
+                    wavelength
+                }));
+                const stopHits = traceRayHitPointBatchForChiefSearch(opticalSystemRows, rays, 1.0, stopSurfaceIndex);
+                const effectiveTargetSurfaceIndex = Number.isInteger(targetSurfaceIndex)
+                    ? Math.max(0, Math.min(Number(targetSurfaceIndex), opticalSystemRows.length - 1))
+                    : opticalSystemRows.length - 1;
+                const targetHits = effectiveTargetSurfaceIndex === stopSurfaceIndex
+                    ? stopHits
+                    : traceRayHitPointBatchForChiefSearch(opticalSystemRows, rays, 1.0, effectiveTargetSurfaceIndex);
+
+                const validCandidates = [];
+                for (let index = 0; index < candidates.length; index += 1) {
+                    const stopHit = Array.isArray(stopHits) ? stopHits[index] : null;
+                    const targetHit = Array.isArray(targetHits) ? targetHits[index] : null;
+                    if (!stopHit || !targetHit) continue;
+                    validCandidates.push({
+                        ...candidates[index],
+                        stopError: Math.hypot(Number(stopHit.x) - stopX, Number(stopHit.y) - stopY)
+                    });
+                }
+                if (!validCandidates.length) return null;
+
+                const centroidU = validCandidates.reduce((sum, candidate) => sum + candidate.u, 0) / validCandidates.length;
+                const centroidV = validCandidates.reduce((sum, candidate) => sum + candidate.v, 0) / validCandidates.length;
+                validCandidates.sort((a, b) => {
+                    const da = Math.hypot(a.u - centroidU, a.v - centroidV);
+                    const db = Math.hypot(b.u - centroidU, b.v - centroidV);
+                    return da - db || a.stopError - b.stopError;
+                });
+                const centered = validCandidates[0];
+                const nearestStop = validCandidates.reduce((best, candidate) => (
+                    !best || candidate.stopError < best.stopError ? candidate : best
+                ), null);
+
+                return {
+                    origin: { ...centered.origin },
+                    stopError: centered.stopError,
+                    nearestStopOrigin: nearestStop ? { ...nearestStop.origin } : { ...centered.origin },
+                    validSampleCount: validCandidates.length,
+                    totalSampleCount: candidates.length,
+                    entranceSurfaceIndex
+                };
+            } catch (_) {
+                return null;
+            }
+        };
+
+        const traceablePupilReference = findTraceablePupilReferenceOrigin();
+        if (traceablePupilReference) {
+            // If the stop center is reachable but the initial guesses were outside
+            // the entrance aperture, a valid pupil sample gives Newton one last,
+            // well-conditioned seed before accepting the vignetted reference ray.
+            const recoveredNewton = solveChiefOriginByNewton2D(
+                traceablePupilReference.nearestStopOrigin.x,
+                traceablePupilReference.nearestStopOrigin.y
+            );
+            const result = recoveredNewton
+                ? { x: recoveredNewton.x, y: recoveredNewton.y, z: initialZ }
+                : { ...traceablePupilReference.origin };
+            const resultError = recoveredNewton?.error ?? traceablePupilReference.stopError;
+            const resultMethod = recoveredNewton
+                ? 'newton-2d-stop-center'
+                : 'traceable-vignetted-pupil';
+
+            if (typeof window !== 'undefined') {
+                setLastChiefRayResult({
+                    direction,
+                    optimalX: result.x,
+                    optimalY: result.y,
+                    error: resultError,
+                    method: resultMethod
+                });
+            }
+
+            if (cacheKey) {
+                chiefRayOriginSearchCache.set(cacheKey, { ...result });
+                if (chiefRayOriginSearchCache.size > 256) {
+                    const firstKey = chiefRayOriginSearchCache.keys().next().value;
+                    if (firstKey !== undefined) chiefRayOriginSearchCache.delete(firstKey);
+                }
+            }
+            storeChiefRayOriginSeed(familyKey, direction, result);
+
+            if (debugMode) {
+                console.log(
+                    `✅ [InfiniteSystem] Traceable pupil reference: surface=${traceablePupilReference.entranceSurfaceIndex}, ` +
+                    `samples=${traceablePupilReference.validSampleCount}/${traceablePupilReference.totalSampleCount}, ` +
+                    `stop error=${resultError.toFixed(6)}mm`
+                );
+            }
             return result;
         }
 
@@ -3279,6 +3485,7 @@ export function findInfiniteSystemChiefRayOrigin(direction, stopCenter, stopSurf
  * @param {number} distanceFromCenter - 絞り中心からの距離（mm）
  * @param {string} optimizationMethod - 最適化手法
  */
+let hasWarnedMissingSystemDataTextarea = false;
 export function outputChiefRayConvergenceToSystemData(objectNumber, xAngle, yAngle, distanceFromCenter, optimizationMethod) {
     try {
         
@@ -3295,12 +3502,10 @@ export function outputChiefRayConvergenceToSystemData(objectNumber, xAngle, yAng
         }
         
         if (!systemDataTextarea) {
-            console.error('❌ [SystemData] system-data テキストエリアが見つかりません。以下のセレクタを試しました:');
-            console.error('  - #system-data');
-            console.error('  - #systemData');
-            console.error('  - textarea[data-system-data]');
-            console.error('  - .system-data');
-            console.error('📝 [SystemData] 利用可能なtextarea要素:', document.querySelectorAll('textarea'));
+            if (!hasWarnedMissingSystemDataTextarea) {
+                hasWarnedMissingSystemDataTextarea = true;
+                console.warn('⚠️ [SystemData] system-data テキストエリアが見つかりません。System Data 出力をスキップします。');
+            }
             return;
         }
         
@@ -4560,7 +4765,7 @@ function generateInfiniteSystemCrossBeamRays(chiefRayOrigin, direction, perpendi
  * @param {number} targetSurfaceIndex - 評価面インデックス
  * @returns {Array} 追跡済み光線配列
  */
-function traceCrossBeamRays(opticalSystemRows, crossBeamRays, wavelength, debugMode, targetSurfaceIndex) {
+function traceCrossBeamRays(opticalSystemRows, crossBeamRays, wavelength, debugMode, targetSurfaceIndex, stopSurfaceIndex = null) {
     const tracedRays = [];
 
     // calculateSurfaceOrigins は opticalSystemRows 参照でキャッシュされるため、
@@ -4575,6 +4780,111 @@ function traceCrossBeamRays(opticalSystemRows, crossBeamRays, wavelength, debugM
     // traceRay の rayPath は Object/Coord Trans 行を交点として記録しないため、
     // テーブル行インデックス(=surfaceIndex) → rayPath point index に変換して判定する。
     const effectiveTargetPointIndex = getRayPathPointIndexForSurfaceIndex(systemRowsForTrace, effectiveTargetIndex);
+
+    const effectiveStopIndex = Number.isInteger(stopSurfaceIndex)
+        ? Math.max(0, Number(stopSurfaceIndex))
+        : null;
+    const effectiveStopPointIndex = Number.isInteger(effectiveStopIndex)
+        ? getRayPathPointIndexForSurfaceIndex(systemRowsForTrace, effectiveStopIndex)
+        : null;
+
+    const compactBatchInput = [];
+    const compactBatchToSourceIndex = [];
+    if (!debugMode) {
+        for (let i = 0; i < crossBeamRays.length; i++) {
+            const ray = crossBeamRays[i];
+            const rayPosition = ray?.position || ray?.origin;
+            const rayDirection = ray?.direction;
+            if (!rayPosition || !rayDirection) continue;
+            compactBatchInput.push({
+                pos: rayPosition,
+                dir: rayDirection,
+                wavelength: wavelength
+            });
+            compactBatchToSourceIndex.push(i);
+        }
+    }
+
+    let targetHits = null;
+    let stopHits = null;
+    if (!debugMode && compactBatchInput.length > 0) {
+        try {
+            targetHits = traceRayHitPointBatchForRenderTs(systemRowsForTrace, compactBatchInput, 1.0, effectiveTargetIndex);
+        } catch (_) {
+            targetHits = null;
+        }
+        if (Number.isInteger(effectiveStopIndex)) {
+            try {
+                stopHits = traceRayHitPointBatchForRenderTs(systemRowsForTrace, compactBatchInput, 1.0, effectiveStopIndex);
+            } catch (_) {
+                stopHits = null;
+            }
+        }
+    }
+
+    const batchTargetHitMap = new Map();
+    const batchStopHitMap = new Map();
+    if (Array.isArray(targetHits)) {
+        for (let i = 0; i < targetHits.length; i++) {
+            const sourceIndex = compactBatchToSourceIndex[i];
+            if (!Number.isInteger(sourceIndex)) continue;
+            const hit = targetHits[i];
+            if (hit && Number.isFinite(Number(hit.x)) && Number.isFinite(Number(hit.y)) && Number.isFinite(Number(hit.z))) {
+                batchTargetHitMap.set(sourceIndex, { x: Number(hit.x), y: Number(hit.y), z: Number(hit.z) });
+            }
+        }
+    }
+    if (Array.isArray(stopHits)) {
+        for (let i = 0; i < stopHits.length; i++) {
+            const sourceIndex = compactBatchToSourceIndex[i];
+            if (!Number.isInteger(sourceIndex)) continue;
+            const hit = stopHits[i];
+            if (hit && Number.isFinite(Number(hit.x)) && Number.isFinite(Number(hit.y)) && Number.isFinite(Number(hit.z))) {
+                batchStopHitMap.set(sourceIndex, { x: Number(hit.x), y: Number(hit.y), z: Number(hit.z) });
+            }
+        }
+    }
+
+    const batchTargetResolved = Array.isArray(targetHits);
+
+    const buildCompactPath = (startPos, targetHit, stopHit) => {
+        const targetIdx = Number.isInteger(effectiveTargetPointIndex)
+            ? Math.max(1, Number(effectiveTargetPointIndex))
+            : 1;
+        const stopIdx = Number.isInteger(effectiveStopPointIndex)
+            ? Math.max(1, Number(effectiveStopPointIndex))
+            : null;
+        const maxIdx = Math.max(targetIdx, Number.isInteger(stopIdx) ? stopIdx : 1);
+        const sx = Number(startPos?.x) || 0;
+        const sy = Number(startPos?.y) || 0;
+        const sz = Number(startPos?.z) || 0;
+        const path = new Array(maxIdx + 1);
+        for (let k = 0; k <= maxIdx; k++) {
+            const t = maxIdx > 0 ? (k / maxIdx) : 1;
+            path[k] = {
+                x: sx + (targetHit.x - sx) * t,
+                y: sy + (targetHit.y - sy) * t,
+                z: sz + (targetHit.z - sz) * t,
+                surfaceIndex: null
+            };
+        }
+        path[0].surfaceIndex = -1;
+        path[targetIdx] = {
+            x: targetHit.x,
+            y: targetHit.y,
+            z: targetHit.z,
+            surfaceIndex: effectiveTargetIndex
+        };
+        if (Number.isInteger(stopIdx) && stopHit) {
+            path[stopIdx] = {
+                x: stopHit.x,
+                y: stopHit.y,
+                z: stopHit.z,
+                surfaceIndex: effectiveStopIndex
+            };
+        }
+        return path;
+    };
     
     for (let i = 0; i < crossBeamRays.length; i++) {
         const ray = crossBeamRays[i];
@@ -4587,6 +4897,50 @@ function traceCrossBeamRays(opticalSystemRows, crossBeamRays, wavelength, debugM
             if (!rayPosition || !rayDirection) {
                 console.warn(`⚠️ [TraceRays] Ray ${i}: 不正な光線データ (position/direction missing)`);
                 continue;
+            }
+
+            if (!debugMode) {
+                const targetHit = batchTargetHitMap.get(i);
+                if (targetHit) {
+                    const stopHit = batchStopHitMap.get(i) || null;
+                    const compactPath = buildCompactPath(rayPosition, targetHit, stopHit);
+
+                    const origType = ray.type || '';
+                    const origSide = ray.side || '';
+                    let beamType;
+                    if (origType.includes('horizontal') || origSide === 'left' || origSide === 'right') {
+                        beamType = 'horizontal';
+                    } else if (origType.includes('vertical') || origSide === 'upper' || origSide === 'lower' || origSide === 'top' || origSide === 'bottom') {
+                        beamType = 'vertical';
+                    } else if (origType === 'chief') {
+                        beamType = 'chief';
+                    }
+
+                    tracedRays.push({
+                        success: true,
+                        rayIndex: i,
+                        originalRay: ray,
+                        rayPath: compactPath,
+                        rayPathToTarget: compactPath,
+                        beamType,
+                        side: origSide || undefined,
+                        segments: Math.max(1, compactPath.length - 1)
+                    });
+                    continue;
+                }
+                if (batchTargetResolved) {
+                    tracedRays.push({
+                        success: false,
+                        rayIndex: i,
+                        originalRay: ray,
+                        rayPath: null,
+                        rayPathToTarget: null,
+                        fallback: true,
+                        fallbackReason: 'batch-target-miss',
+                        segments: 0
+                    });
+                    continue;
+                }
             }
             
             // 全面まで追跡（描画・評価を兼用）

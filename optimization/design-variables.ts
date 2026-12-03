@@ -6,13 +6,19 @@
  */
 
 import { getGlassDataWithSellmeier } from '../data/glass.ts';
-import {
-  getDoubletBendingCurrentValue,
-  isDoubletBendingBlock,
-  resolveDoubletBendingUpdate,
-  storeDoubletBendingBaseCurvatures,
-  syncDoubletBendingState,
-} from './doublet-bending.ts';
+
+export interface ToleranceVariableDescriptor {
+  id: string;
+  configId?: string;
+  blockId: string;
+  blockType: string;
+  key: string;
+  value: number;
+  label: string;
+  unit: string;
+  category: 'radius' | 'thickness' | 'material' | 'asphere' | 'decenter' | 'tilt' | 'aperture' | 'position' | 'other';
+  suggestedCompensator?: boolean;
+}
 
 function isPlainObject(v) {
   return !!v && typeof v === 'object' && !Array.isArray(v);
@@ -73,11 +79,6 @@ function parseRadiusCurvature(value) {
 function isLensBlock(block) {
   const blockType = String(block?.blockType ?? '').trim();
   return blockType === 'Lens' || blockType === 'PositiveLens';
-}
-
-function isDoubletBlock(block) {
-  const blockType = String(block?.blockType ?? '').trim();
-  return blockType === 'Doublet';
 }
 
 function getBendingConfig(block) {
@@ -169,12 +170,6 @@ function syncDerivedLensBendingValue(block) {
   if (!isPlainObject(block)) return;
   const params = ensureBlockParameters(block);
   if (!params) return;
-  if (isDoubletBendingBlock(block)) {
-    const bending = syncDoubletBendingState(block);
-    params.bending = bending;
-    syncLegacyVariableValue(block, 'bending', bending);
-    return;
-  }
   if (!getBendingConfig(block)) return;
   const bending = computeLensBendingValue(block);
   params.bending = bending;
@@ -215,9 +210,6 @@ function isDerivedGapThicknessVariable(block, key) {
 function getValueFromBlock(block, key) {
   if (!isPlainObject(block)) return '';
   if (String(key ?? '').trim().toLowerCase() === 'bending') {
-    if (isDoubletBendingBlock(block)) {
-      return getDoubletBendingCurrentValue(block);
-    }
     if (getBendingConfig(block)) {
       return computeLensBendingValue(block);
     }
@@ -309,6 +301,7 @@ export function listDesignVariablesFromBlocks(blocksOrConfig) {
     const blockId = String(b.blockId ?? '').trim();
     if (!blockId) continue;
     const blockType = String(b.blockType ?? '').trim();
+    if (blockType === 'Stop') continue;
 
     const vars = isPlainObject(b.variables) ? b.variables : null;
     if (!vars) continue;
@@ -318,6 +311,7 @@ export function listDesignVariablesFromBlocks(blocksOrConfig) {
       if (!shouldMarkV(entry)) continue;
       if (isUnsupportedCategoricalKey(key)) continue;
       if (isDerivedGapThicknessVariable(b, key)) continue;
+      if (blockType === 'Doublet' && String(key).trim().toLowerCase() === 'bending') continue;
 
       const value = normalizeMaybeNumber(getValueFromBlock(b, key));
       out.push({
@@ -331,6 +325,246 @@ export function listDesignVariablesFromBlocks(blocksOrConfig) {
   }
 
   return out;
+}
+
+/** Returns the current numeric value for any stable "blockId.parameter" reference. */
+export function getDesignVariableValue(config, variableId) {
+  if (!config || !Array.isArray(config.blocks)) return '';
+  const id = String(variableId ?? '').trim();
+  const dot = id.indexOf('.');
+  if (dot <= 0) return '';
+  const blockId = id.slice(0, dot);
+  const key = id.slice(dot + 1);
+  const block = config.blocks.find((entry) => isPlainObject(entry) && String(entry.blockId) === blockId);
+  return block ? getValueFromBlock(block, key) : '';
+}
+
+const TOLERANCE_BLOCK_TYPES = new Set([
+  'Lens', 'PositiveLens', 'Doublet', 'Triplet', 'Surface', 'Stop', 'Gap', 'AirGap',
+  'CoordinateTransform', 'Paraxial', 'ParaxialLens', 'IdealLens', 'Mirror', 'FoldMirror',
+  'BeamSplitter', 'NDFilter', 'ReflectionGrating', 'Target', 'AreaDetector', 'TimeDetector',
+]);
+
+const TOLERANCE_KEY_PATTERN = /(radius|thickness|conic|coef|coefficient|qcon|decenter|tilt|position[xyz]|rotation[xyz]|rindex|refractiveindex|abbe|semi(?:dia|diameter)|wedge|distance|focal(?:length)?[xy]?|pixelpitch|pitchum)/i;
+const TOLERANCE_KEY_DENY_PATTERN = /(sample|sampling|count|number|rays?|wavelength|power|weight|primary|mode|shape|profile|order|density|efficiency|reflect|transmi|phase|exposure|bitdepth|saturation|fillfactor|quantum|responsivity|period|amplitude|offset|height|width|depth)/i;
+
+function toleranceCategory(key) {
+  const value = String(key ?? '').toLowerCase();
+  if (value.includes('radius') || value.includes('focal')) return 'radius';
+  if (value.includes('thickness') || value.includes('distance')) return 'thickness';
+  if (value.includes('rindex') || value.includes('refractive') || value.includes('abbe')) return 'material';
+  if (value.includes('conic') || value.includes('coef') || value.includes('qcon')) return 'asphere';
+  if (value.includes('decenter')) return 'decenter';
+  if (value.includes('tilt') || value.includes('rotation')) return 'tilt';
+  if (value.includes('semi')) return 'aperture';
+  if (value.includes('position')) return 'position';
+  return 'other';
+}
+
+function toleranceUnit(key, category) {
+  const value = String(key ?? '').toLowerCase();
+  if (category === 'tilt' || value.includes('angle')) return 'deg';
+  if (category === 'material' || category === 'asphere') return '';
+  if (value.includes('pitchum')) return 'µm';
+  return 'mm';
+}
+
+function readableToleranceKey(key) {
+  return String(key ?? '')
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/_/g, ' ')
+    .replace(/^./, (value) => value.toUpperCase());
+}
+
+/**
+ * Enumerates manufacturing/alignment values independently from Optimize's V flags.
+ * Categorical and calculation-control fields are intentionally omitted.
+ */
+export function listToleranceVariablesFromConfig(config): ToleranceVariableDescriptor[] {
+  if (!config || !Array.isArray(config.blocks)) return [];
+  const out: ToleranceVariableDescriptor[] = [];
+  const seen = new Set();
+  const blocks = config.blocks;
+  let lastGapId = '';
+  for (const block of blocks) {
+    const blockType = String(block?.blockType ?? '').trim();
+    if (blockType === 'Gap' || blockType === 'AirGap') lastGapId = String(block?.blockId ?? '');
+  }
+
+  for (let blockIndex = 0; blockIndex < blocks.length; blockIndex++) {
+    const block = blocks[blockIndex];
+    if (!isPlainObject(block)) continue;
+    const blockId = String(block.blockId ?? '').trim();
+    const blockType = String(block.blockType ?? '').trim();
+    if (!blockId || !TOLERANCE_BLOCK_TYPES.has(blockType)) continue;
+    const keys = new Set([
+      ...Object.keys(isPlainObject(block.parameters) ? block.parameters : {}),
+      ...Object.keys(isPlainObject(block.variables) ? block.variables : {}),
+    ]);
+    for (const key of keys) {
+      if (!TOLERANCE_KEY_PATTERN.test(key) || TOLERANCE_KEY_DENY_PATTERN.test(key)) continue;
+      if (/^(bending|objectdistance|imagedistance|thicknessmode|semidiamode)$/i.test(key)) continue;
+      const numeric = Number(getValueFromBlock(block, key));
+      if (!Number.isFinite(numeric)) continue;
+      const id = `${blockId}.${key}`;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const category = toleranceCategory(key);
+      const blockLabel = String(block?.parameters?.label ?? block?.parameters?.name ?? block?.metadata?.label ?? blockId);
+      out.push({
+        id,
+        blockId,
+        blockType,
+        key,
+        value: numeric,
+        label: `${blockLabel} · ${readableToleranceKey(key)}`,
+        unit: toleranceUnit(key, category),
+        category,
+        suggestedCompensator: blockId === lastGapId && /^thickness$/i.test(key),
+      });
+    }
+  }
+
+  for (const connection of (Array.isArray(config.designConnections) ? config.designConnections : [])) {
+    const ownerId = String(connection?.id ?? '').trim();
+    if (!ownerId) continue;
+    for (const key of CONNECTION_VARIABLE_KEYS) {
+      const value = Number(assemblyVariableValue(config, 'connection', connection, key));
+      if (!Number.isFinite(value)) continue;
+      const id = `connection:${ownerId}.${key}`;
+      out.push({
+        id,
+        blockId: `connection:${ownerId}`,
+        blockType: 'PortConnection',
+        key,
+        value,
+        label: `${String(connection?.label ?? ownerId)} · ${readableToleranceKey(key)}`,
+        unit: key === 'distanceMm' ? 'mm' : 'deg',
+        category: key === 'distanceMm' ? 'position' : 'tilt',
+      });
+    }
+  }
+
+  for (const group of (Array.isArray(config.sequentialGroups) ? config.sequentialGroups : [])) {
+    const ownerId = String(group?.id ?? '').trim();
+    if (!ownerId) continue;
+    for (const key of GROUP_VARIABLE_KEYS) {
+      const value = Number(assemblyVariableValue(config, 'group', group, key));
+      if (!Number.isFinite(value)) continue;
+      const id = `group:${ownerId}.${key}`;
+      out.push({
+        id,
+        blockId: `group:${ownerId}`,
+        blockType: 'SequentialGroupPose',
+        key,
+        value,
+        label: `${String(group?.label ?? ownerId)} · ${readableToleranceKey(key)}`,
+        unit: key.startsWith('position') ? 'mm' : 'deg',
+        category: key.startsWith('position') ? 'position' : 'tilt',
+      });
+    }
+  }
+  return out;
+}
+
+const CONNECTION_VARIABLE_KEYS = ['distanceMm', 'azimuthDeg', 'elevationDeg'];
+const GROUP_VARIABLE_KEYS = ['positionX', 'positionY', 'positionZ', 'rotationX', 'rotationY', 'rotationZ'];
+
+function assemblyVariableValue(config, kind, owner, key) {
+  if (kind === 'connection') return normalizeMaybeNumber(owner?.[key]);
+  const root = owner?.rootTransform ?? {};
+  if (key === 'positionX') return normalizeMaybeNumber(root?.positionMm?.x ?? 0);
+  if (key === 'positionY') return normalizeMaybeNumber(root?.positionMm?.y ?? 0);
+  if (key === 'positionZ') return normalizeMaybeNumber(root?.positionMm?.z ?? 0);
+  if (key === 'rotationX') return normalizeMaybeNumber(root?.rotationDeg?.x ?? 0);
+  if (key === 'rotationY') return normalizeMaybeNumber(root?.rotationDeg?.y ?? 0);
+  if (key === 'rotationZ') return normalizeMaybeNumber(root?.rotationDeg?.z ?? 0);
+  return '';
+}
+
+/** Continuous Port-route layout variables, expressed with the same descriptors as block variables. */
+export function listAssemblyDesignVariables(config) {
+  if (!config || typeof config !== 'object') return [];
+  const out = [];
+  for (const connection of (Array.isArray(config.designConnections) ? config.designConnections : [])) {
+    const ownerId = String(connection?.id ?? '').trim();
+    if (!ownerId) continue;
+    for (const key of CONNECTION_VARIABLE_KEYS) {
+      const entry = connection?.variables?.[key];
+      if (!shouldMarkV(entry)) continue;
+      out.push({
+        id: `connection:${ownerId}.${key}`,
+        blockId: `connection:${ownerId}`,
+        blockType: 'PortConnection',
+        key,
+        value: assemblyVariableValue(config, 'connection', connection, key),
+      });
+    }
+  }
+  for (const group of (Array.isArray(config.sequentialGroups) ? config.sequentialGroups : [])) {
+    const ownerId = String(group?.id ?? '').trim();
+    if (!ownerId) continue;
+    for (const key of GROUP_VARIABLE_KEYS) {
+      const entry = group?.rootTransformVariables?.[key];
+      if (!shouldMarkV(entry)) continue;
+      out.push({
+        id: `group:${ownerId}.${key}`,
+        blockId: `group:${ownerId}`,
+        blockType: 'SequentialGroupPose',
+        key,
+        value: assemblyVariableValue(config, 'group', group, key),
+      });
+    }
+  }
+  return out;
+}
+
+export function getAssemblyVariableEntry(config, variableId) {
+  const match = String(variableId ?? '').trim().match(/^(connection|group):(.+)\.([^.]+)$/);
+  if (!match || !config || typeof config !== 'object') return null;
+  const [, kind, ownerId, key] = match;
+  if (kind === 'connection') {
+    const owner = (config.designConnections ?? []).find((item) => String(item?.id) === ownerId);
+    return owner?.variables?.[key] ?? null;
+  }
+  const owner = (config.sequentialGroups ?? []).find((item) => String(item?.id) === ownerId);
+  return owner?.rootTransformVariables?.[key] ?? null;
+}
+
+export function getAssemblyDesignVariableValue(config, variableId) {
+  const match = String(variableId ?? '').trim().match(/^(connection|group):(.+)\.([^.]+)$/);
+  if (!match || !config || typeof config !== 'object') return '';
+  const [, kind, ownerId, key] = match;
+  const owner = kind === 'connection'
+    ? (config.designConnections ?? []).find((item) => String(item?.id) === ownerId)
+    : (config.sequentialGroups ?? []).find((item) => String(item?.id) === ownerId);
+  return owner ? assemblyVariableValue(config, kind, owner, key) : '';
+}
+
+export function setAssemblyDesignVariableValue(config, variableId, newValue) {
+  const match = String(variableId ?? '').trim().match(/^(connection|group):(.+)\.([^.]+)$/);
+  const numeric = Number(newValue);
+  if (!match || !Number.isFinite(numeric) || !config || typeof config !== 'object') return false;
+  const [, kind, ownerId, key] = match;
+  if (kind === 'connection') {
+    if (!CONNECTION_VARIABLE_KEYS.includes(key)) return false;
+    const owner = (config.designConnections ?? []).find((item) => String(item?.id) === ownerId);
+    if (!owner) return false;
+    owner[key] = key === 'distanceMm' ? Math.max(0, numeric) : (key === 'elevationDeg' ? Math.max(-90, Math.min(90, numeric)) : numeric);
+    if (owner.variables?.[key]) owner.variables[key].value = owner[key];
+    return true;
+  }
+  if (!GROUP_VARIABLE_KEYS.includes(key)) return false;
+  const owner = (config.sequentialGroups ?? []).find((item) => String(item?.id) === ownerId);
+  if (!owner) return false;
+  if (!owner.rootTransform) owner.rootTransform = { positionMm: { x: 0, y: 0, z: 0 }, rotationDeg: { x: 0, y: 0, z: 0 } };
+  if (!owner.rootTransform.positionMm) owner.rootTransform.positionMm = { x: 0, y: 0, z: 0 };
+  if (!owner.rootTransform.rotationDeg) owner.rootTransform.rotationDeg = { x: 0, y: 0, z: 0 };
+  const positionKey = key.startsWith('position');
+  const axis = key.slice(-1).toLowerCase();
+  (positionKey ? owner.rootTransform.positionMm : owner.rootTransform.rotationDeg)[axis] = numeric;
+  if (owner.rootTransformVariables?.[key]) owner.rootTransformVariables[key].value = numeric;
+  return true;
 }
 
 /**
@@ -354,28 +588,12 @@ export function setDesignVariableValue(config, variableId, newValue) {
 
   const block = config.blocks.find(b => isPlainObject(b) && String(b.blockId) === blockId);
   if (!block) return false;
+  if (String(block.blockType ?? '').trim() === 'Stop') return false;
 
   const params = ensureBlockParameters(block);
   if (!params) return false;
 
   const bendingConfig = getBendingConfig(block);
-  const isDoubletBending = isDoubletBendingBlock(block);
-
-  if (String(key).trim().toLowerCase() === 'bending' && isDoubletBending) {
-    const resolved = resolveDoubletBendingUpdate(block, newValue);
-    if (!resolved) return false;
-
-    params.radius1 = resolved.newRadius1;
-    params.radius2 = resolved.newRadius2;
-    params.radius3 = resolved.newRadius3;
-    params.bending = resolved.bending;
-    storeDoubletBendingBaseCurvatures(block, resolved.baseCurvatures);
-    syncLegacyVariableValue(block, 'radius1', resolved.newRadius1);
-    syncLegacyVariableValue(block, 'radius2', resolved.newRadius2);
-    syncLegacyVariableValue(block, 'radius3', resolved.newRadius3);
-    syncLegacyVariableValue(block, 'bending', resolved.bending);
-    return true;
-  }
 
   if (String(key).trim().toLowerCase() === 'bending' && bendingConfig) {
     const resolved = resolveLensBendingUpdate(block, newValue);
@@ -396,10 +614,6 @@ export function setDesignVariableValue(config, variableId, newValue) {
 
   // Keep legacy duplicated storage in sync, if present.
   syncLegacyVariableValue(block, key, normalized);
-  if (isDoubletBending && /^(radius1|radius2|radius3)$/i.test(String(key ?? '').trim())) {
-    const bending = syncDoubletBendingState(block);
-    syncLegacyVariableValue(block, 'bending', bending);
-  }
   if (bendingConfig && (bendingConfig.syncKeys.test(String(key ?? '').trim()) || String(key ?? '').trim().toLowerCase() === 'bending')) {
     syncDerivedLensBendingValue(block);
   }

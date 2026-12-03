@@ -5,8 +5,33 @@ import { resolve } from 'path';
 
 export default defineConfig({
   base: '/co-opt/',
+  server: {
+    watch: {
+      ignored: ['**/src-tauri/target/**']
+    }
+  },
+  worker: {
+    format: 'es'
+  },
   plugins: [
     react(),
+    {
+      name: 'coopt-wasm-thread-headers',
+      configureServer(server) {
+        server.middlewares.use((_request, response, next) => {
+          response.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+          response.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
+          next();
+        });
+      },
+      configurePreviewServer(server) {
+        server.middlewares.use((_request, response, next) => {
+          response.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+          response.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
+          next();
+        });
+      }
+    },
     {
       name: 'inject-main-script',
       transformIndexHtml: {
@@ -58,6 +83,7 @@ export default defineConfig({
         main: "main.ts",
       },
       output: {
+        assetFileNames: 'assets/[name]-[hash][extname]',
         entryFileNames: (chunkInfo) => {
           // Keep main.js with a stable name for script tags
           if (chunkInfo.name === 'main') {

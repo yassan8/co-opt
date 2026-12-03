@@ -38,6 +38,8 @@ export function calculate_surface_origins(optical_system_rows: any[]): any;
  */
 export function cholesky_factorization(a_flat: Float64Array, n: number): Float64Array;
 
+export function clear_trace_system_metadata_cache(): void;
+
 export function compute_lca_series_from_image_heights(field_values: Float64Array, wavelengths: Float64Array, reference_wavelength: number, image_heights_flat: Float64Array): any;
 
 export function compute_native_opd_grid_rms_waves_wasm_json(req_json: string): any;
@@ -73,6 +75,10 @@ export function intersect_aspheric_rt10(ray: Float64Array, params: Float64Array,
 
 export function intersect_aspheric_rt10_batch(rays: Float64Array, ray_count: number, params: Float64Array, mode_odd: number, max_iter: number, tol: number): Float64Array;
 
+export function intersect_qcon_surface(ray: Float64Array, params: Float64Array, _mode_odd: number, max_iter: number, tol: number): number;
+
+export function intersect_qcon_surface_batch(rays: Float64Array, ray_count: number, params: Float64Array, _mode_odd: number, max_iter: number, tol: number): Float64Array;
+
 export function malloc(size: number): number;
 
 /**
@@ -99,55 +105,47 @@ export function reflect_ray_batch(dirs: Float64Array, normals: Float64Array, cou
 
 export function refract_ray_batch(dirs: Float64Array, normals: Float64Array, n1: Float64Array, n2: Float64Array, count: number): Float64Array;
 
+export function register_trace_system_metadata(row_meta: Int32Array, row_params: Float64Array, row_origins: Float64Array, row_inv_rots: Float64Array, row_rots: Float64Array, row_count: number): number;
+
+export function register_trace_system_metadata_with_rows_json(optical_rows_json: string, wavelength_um: number, target_surface_index: number): number;
+
+export function run_native_chief_ray_angle_wasm_json(req_json: string): any;
+
 export function run_native_distortion_wasm_json(req_json: string): any;
 
-/**
- * Compute sagittal & tangential MTF from a (fft-shifted) PSF grid.
- * Matches the Tauri-native `run_native_mtf_map` logic.
- *
- * Input JSON:
- * ```json
- * {
- *   "psfData":             number[][],
- *   "pixelSizeUm":         number,
- *   "maxFrequencyLpmm":    number,    // optional; default = Nyquist
- *   "targetFrequencyLpmm": number,    // optional; if given, interpolated values are included
- *   "points":              number     // default 121
- * }
- * ```
- * Output JSON:
- * ```json
- * {
- *   "frequencyAxis": number[], "mtfTangential": number[], "mtfSagittal": number[],
- *   "nyquistLpmm": number,
- *   "targetMtfTangential": number|null, "targetMtfSagittal": number|null
- * }
- * ```
- */
 export function run_native_mtf_from_psf_wasm_json(req_json: string): any;
+
+/**
+ * Compute MTF with Malacara/Hopkins-style pupil autocorrelation directly from OPD grid.
+ * This is intended for strict Rust/WASM-only MTF in web runtime (no JS fallback).
+ */
+export function run_native_mtf_malacara_from_opd_wasm_json(req_json: string): any;
 
 export function run_native_opd_map_wasm_json(req_json: string): any;
 
-export function run_native_opd_rms_waves_wasm_json(req_json: string): any;
-
 /**
- * Compute PSF from an OPD map grid (grids are in *waves*, nulls = outside pupil).
- * Matches the Tauri-native `run_native_psf_map` logic.
+ * Batch multiple OPD+PSF+MTF jobs in a single JS→WASM call.
  *
  * Input JSON:
  * ```json
  * {
- *   "rawOpdGrid":     (number|null)[][],  // OPD in waves; null = outside pupil
- *   "displayOpdGrid": (number|null)[][],  // preferred display OPD (same units)
- *   "wavelengthUm":   number,
- *   "pixelSizeUm":    number,
- *   "zeroPadTo":      number,             // 0 = use grid size
- *   "removeTilt":     bool               // default false
+ *   "jobs": [ { ... run_native_opd_psf_mtf_wasm_json request ... } ]
  * }
  * ```
- * Output JSON: `{ backend, gridSize, fftSize, psfData: number[][], message }`
  */
+export function run_native_opd_psf_mtf_batch_wasm_json(req_json: string): any;
+
+export function run_native_opd_psf_mtf_wasm_json(req_json: string): any;
+
+export function run_native_opd_rms_waves_wasm_json(req_json: string): any;
+
+export function run_native_paraxial_metrics_wasm_json(req_json: string): any;
+
 export function run_native_psf_from_opd_wasm_json(req_json: string): any;
+
+export function run_native_seidel_wasm_json(req_json: string): any;
+
+export function run_nonsequential_trace_wasm_json(request_json: string): any;
 
 export function solve_image_height_component_with_rows(optical_system_rows: any, image_surface_index: number, wavelength_um: number, conjugate_mode: number, component_index: number, target_value: number, initial_guess: number, fixed_value: number, initial_step: number, max_step: number): Float64Array;
 
@@ -192,6 +190,10 @@ export function surface_normal_aspheric_rt10(pt: Float64Array, params: Float64Ar
 
 export function surface_normal_aspheric_rt10_batch(points: Float64Array, count: number, params: Float64Array, mode_odd: number): Float64Array;
 
+export function surface_normal_qcon_surface(pt: Float64Array, params: Float64Array, _mode_odd: number): Float64Array;
+
+export function surface_normal_qcon_surface_batch(points: Float64Array, count: number, params: Float64Array, _mode_odd: number): Float64Array;
+
 export function trace_image_height_finite_candidate_with_rows(optical_system_rows: any, image_surface_index: number, wavelength_um: number, object_x: number, object_y: number): Float64Array;
 
 export function trace_image_height_infinite_candidate_exact_with_rows(optical_system_rows: any, image_surface_index: number, wavelength_um: number, angle_x_deg: number, angle_y_deg: number): Float64Array;
@@ -200,7 +202,15 @@ export function trace_image_height_infinite_candidate_with_rows(optical_system_r
 
 export function trace_image_height_infinite_chief_ray_exact_with_rows(optical_system_rows: any, image_surface_index: number, wavelength_um: number, angle_x_deg: number, angle_y_deg: number): Float64Array;
 
+export function trace_ray_batch_hit_point_cached(rays: Float64Array, ray_count: number, target_surface_index: number, n_start: number, metadata_handle: number): Float64Array;
+
 export function trace_ray_batch_hit_point_with_meta(rays: Float64Array, ray_count: number, target_surface_index: number, n_start: number, row_meta: Int32Array, row_params: Float64Array, row_origins: Float64Array, row_inv_rots: Float64Array, row_rots: Float64Array, row_count: number): Float64Array;
+
+export function trace_ray_batch_hit_point_with_rows_json(optical_rows_json: string, rays: Float64Array, ray_count: number, target_surface_index: number, wavelength_um: number, n_start: number): Float64Array;
+
+export function trace_ray_batch_spot_metrics_cached(rays: Float64Array, ray_count: number, target_surface_index: number, n_start: number, reference_x: number, reference_y: number, metadata_handle: number): Float64Array;
+
+export function trace_ray_batch_spot_metrics_with_meta(rays: Float64Array, ray_count: number, target_surface_index: number, n_start: number, reference_x: number, reference_y: number, row_meta: Int32Array, row_params: Float64Array, row_origins: Float64Array, row_inv_rots: Float64Array, row_rots: Float64Array, row_count: number): Float64Array;
 
 /**
  * Phase 3: High-performance batch tracing with system metadata embedded in JSON
@@ -210,7 +220,25 @@ export function trace_ray_batch_hit_point_with_meta(rays: Float64Array, ray_coun
  */
 export function trace_ray_batch_with_system_json(ray_array_ptr: number, system_meta_json: string, row_count: number, n_start: number): any;
 
+/**
+ * Surface-by-surface companion for Render. Results are stored in traversal
+ * order as `[status, opl_um, x, y, z, dx, dy, dz]` for every ray and every
+ * saved row. The tracing physics is exactly the same as the final-state API.
+ */
+export function trace_sequential_group_path_with_rows_json(optical_rows_json: string, rays: Float64Array, ray_count: number, wavelength_um: number, n_start: number, entry_port: string, front_medium_index: number): Float64Array;
+
+/**
+ * Exact Sequential Group tracing for the Hybrid Port router.
+ *
+ * `entry_port` is `front` or `back`.  Back entry traverses the same packed
+ * physical surfaces in descending order; radii, conics and polynomial/Qcon/
+ * Toric coefficients are never sign-rewritten.
+ */
+export function trace_sequential_group_with_rows_json(optical_rows_json: string, rays: Float64Array, ray_count: number, wavelength_um: number, n_start: number, entry_port: string, front_medium_index: number): Float64Array;
+
 export function trace_single_ray_hit_point_with_meta(ray: Float64Array, target_surface_index: number, n_start: number, row_meta: Int32Array, row_params: Float64Array, row_origins: Float64Array, row_inv_rots: Float64Array, row_rots: Float64Array, row_count: number): Float64Array;
+
+export function trace_spot_metric_jobs_cached(rays: Float64Array, ray_offsets: Uint32Array, ray_counts: Uint32Array, target_surface_indices: Uint32Array, n_starts: Float64Array, reference_xs: Float64Array, reference_ys: Float64Array, metadata_handles: Uint32Array, job_count: number): Float64Array;
 
 export function transform_point_to_global_batch(points: Float64Array, origin: Float64Array, rot_mat: Float64Array, count: number): Float64Array;
 
@@ -254,6 +282,7 @@ export interface InitOutput {
     readonly build_normal_equations: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly calculate_surface_origins: (a: number, b: number) => [number, number, number];
     readonly cholesky_factorization: (a: number, b: number, c: number) => [number, number];
+    readonly clear_trace_system_metadata_cache: () => void;
     readonly compute_lca_series_from_image_heights: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number];
     readonly compute_native_opd_grid_rms_waves_wasm_json: (a: number, b: number) => [number, number, number];
     readonly fft_2d_forward: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number];
@@ -265,6 +294,8 @@ export interface InitOutput {
     readonly generate_parallel_start_points_flat: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number, number];
     readonly intersect_aspheric_rt10: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
     readonly intersect_aspheric_rt10_batch: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
+    readonly intersect_qcon_surface: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
+    readonly intersect_qcon_surface_batch: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
     readonly malloc: (a: number) => number;
     readonly matrix_vector_multiply: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly normal_eq_matvec: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
@@ -273,11 +304,20 @@ export interface InitOutput {
     readonly qr_factorization: (a: number, b: number, c: number, d: number) => [number, number];
     readonly reflect_ray_batch: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly refract_ray_batch: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number, number];
+    readonly register_trace_system_metadata: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => number;
+    readonly register_trace_system_metadata_with_rows_json: (a: number, b: number, c: number, d: number) => [number, number, number];
+    readonly run_native_chief_ray_angle_wasm_json: (a: number, b: number) => [number, number, number];
     readonly run_native_distortion_wasm_json: (a: number, b: number) => [number, number, number];
     readonly run_native_mtf_from_psf_wasm_json: (a: number, b: number) => [number, number, number];
+    readonly run_native_mtf_malacara_from_opd_wasm_json: (a: number, b: number) => [number, number, number];
     readonly run_native_opd_map_wasm_json: (a: number, b: number) => [number, number, number];
+    readonly run_native_opd_psf_mtf_batch_wasm_json: (a: number, b: number) => [number, number, number];
+    readonly run_native_opd_psf_mtf_wasm_json: (a: number, b: number) => [number, number, number];
     readonly run_native_opd_rms_waves_wasm_json: (a: number, b: number) => [number, number, number];
+    readonly run_native_paraxial_metrics_wasm_json: (a: number, b: number) => [number, number, number];
     readonly run_native_psf_from_opd_wasm_json: (a: number, b: number) => [number, number, number];
+    readonly run_native_seidel_wasm_json: (a: number, b: number) => [number, number, number];
+    readonly run_nonsequential_trace_wasm_json: (a: number, b: number) => [number, number, number];
     readonly solve_image_height_component_with_rows: (a: any, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => [number, number];
     readonly solve_image_height_pair_exact_with_rows: (a: any, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
     readonly solve_image_height_pair_with_rows: (a: any, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
@@ -288,13 +328,22 @@ export interface InitOutput {
     readonly solve_spd_linear_system: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly surface_normal_aspheric_rt10: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly surface_normal_aspheric_rt10_batch: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
+    readonly surface_normal_qcon_surface: (a: number, b: number, c: number, d: number, e: number) => [number, number];
+    readonly surface_normal_qcon_surface_batch: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly trace_image_height_finite_candidate_with_rows: (a: any, b: number, c: number, d: number, e: number) => [number, number];
     readonly trace_image_height_infinite_candidate_exact_with_rows: (a: any, b: number, c: number, d: number, e: number) => [number, number];
     readonly trace_image_height_infinite_candidate_with_rows: (a: any, b: number, c: number, d: number, e: number) => [number, number];
     readonly trace_image_height_infinite_chief_ray_exact_with_rows: (a: any, b: number, c: number, d: number, e: number) => [number, number];
+    readonly trace_ray_batch_hit_point_cached: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly trace_ray_batch_hit_point_with_meta: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number) => [number, number];
+    readonly trace_ray_batch_hit_point_with_rows_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number, number, number];
+    readonly trace_ray_batch_spot_metrics_cached: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
+    readonly trace_ray_batch_spot_metrics_with_meta: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number) => [number, number];
     readonly trace_ray_batch_with_system_json: (a: number, b: number, c: number, d: number, e: number) => [number, number, number];
+    readonly trace_sequential_group_path_with_rows_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => [number, number, number, number];
+    readonly trace_sequential_group_with_rows_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => [number, number, number, number];
     readonly trace_single_ray_hit_point_with_meta: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number) => [number, number];
+    readonly trace_spot_metric_jobs_cached: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number) => [number, number];
     readonly transform_point_to_global_batch: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
     readonly transform_ray_to_local_batch: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number, number];
     readonly update_trust_region_radius: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => number;

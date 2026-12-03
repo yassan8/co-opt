@@ -164,6 +164,107 @@ function normalizeChiefRayMode(mode: any): string {
         .replace(/-+/g, '-');
 }
 
+function summarizeFiniteSeries(values: Array<number | null>) {
+    const finite = (Array.isArray(values) ? values : [])
+        .map((value) => Number(value))
+        .filter((value) => Number.isFinite(value));
+    if (finite.length === 0) {
+        return {
+            finiteCount: 0,
+            minMm: null,
+            maxMm: null,
+            meanMm: null,
+            spanMm: null,
+        };
+    }
+    const minMm = Math.min(...finite);
+    const maxMm = Math.max(...finite);
+    const meanMm = finite.reduce((sum, value) => sum + value, 0) / finite.length;
+    return {
+        finiteCount: finite.length,
+        minMm,
+        maxMm,
+        meanMm,
+        spanMm: maxMm - minMm,
+    };
+}
+
+function weightedMean(values: Array<{ y: number; w: number }>): number | null {
+    let sumW = 0;
+    let sumYW = 0;
+    for (const item of values) {
+        const y = Number(item?.y);
+        const w = Number(item?.w);
+        if (!Number.isFinite(y) || !Number.isFinite(w) || w <= 0) continue;
+        sumW += w;
+        sumYW += y * w;
+    }
+    if (!Number.isFinite(sumW) || sumW <= 0) return null;
+    return sumYW / sumW;
+}
+
+function annularAreaWeights(points: any[]): Array<{ y: number; w: number }> {
+    const samples = (Array.isArray(points) ? points : [])
+        .map((point) => {
+            const y = Number(point?.yUm);
+            const u = Number(point?.pupilU);
+            const v = Number(point?.pupilV);
+            if (!Number.isFinite(y)) return null;
+            const r = (Number.isFinite(u) && Number.isFinite(v)) ? Math.hypot(u, v) : Number.NaN;
+            return { y, r };
+        })
+        .filter((item: any) => !!item);
+    if (samples.length === 0) return [];
+
+    const hasFiniteRadius = samples.some((item: any) => Number.isFinite(item.r));
+    if (!hasFiniteRadius) {
+        return samples.map((item: any) => ({ y: Number(item.y), w: 1 }));
+    }
+
+    const bins = new Map<number, { radius: number; count: number }>();
+    for (const item of samples) {
+        const r = Number(item.r);
+        if (!Number.isFinite(r)) continue;
+        const key = Math.round(r * 1000) / 1000;
+        const prev = bins.get(key);
+        bins.set(key, {
+            radius: key,
+            count: (prev?.count || 0) + 1,
+        });
+    }
+
+    const radii = Array.from(bins.values())
+        .map((bin) => Number(bin.radius))
+        .filter((radius) => Number.isFinite(radius))
+        .sort((a, b) => a - b);
+    if (radii.length === 0) {
+        return samples.map((item: any) => ({ y: Number(item.y), w: 1 }));
+    }
+
+    const areaPerKey = new Map<number, number>();
+    for (let i = 0; i < radii.length; i++) {
+        const ri = radii[i];
+        const rPrev = i > 0 ? radii[i - 1] : 0;
+        const rNext = i + 1 < radii.length ? radii[i + 1] : 1;
+        const inner = i > 0 ? (rPrev + ri) * 0.5 : 0;
+        const outer = i + 1 < radii.length ? (ri + rNext) * 0.5 : 1;
+        const annularArea = Math.max(0, (outer * outer) - (inner * inner));
+        const count = Math.max(1, Number(bins.get(ri)?.count || 1));
+        areaPerKey.set(ri, annularArea / count);
+    }
+
+    return samples.map((item: any) => {
+        const r = Number(item.r);
+        if (!Number.isFinite(r)) return { y: Number(item.y), w: 1 };
+        const key = Math.round(r * 1000) / 1000;
+        const w = Number(areaPerKey.get(key));
+        return {
+            y: Number(item.y),
+            w: (Number.isFinite(w) && w > 0) ? w : 1,
+        };
+    });
+}
+
 export async function calculateMagnificationChromaticAberrationData(
     opticalSystemRows,
     fieldValues,
@@ -341,12 +442,11 @@ export async function calculateMagnificationChromaticAberrationData(
             return ((minY + maxY) * 0.5 / 1000) * mirrorSign;
         }
         if (mode.startsWith('beam-centroid')) {
-            const ys = points
-                .map((p: any) => Number(p?.yUm))
-                .filter((v: number) => Number.isFinite(v));
-            if (ys.length === 0) return null;
-            const mean = ys.reduce((a: number, b: number) => a + b, 0) / ys.length;
-            return (mean / 1000) * mirrorSign;
+            const weighted = annularAreaWeights(points);
+            if (weighted.length === 0) return null;
+            const mean = weightedMean(weighted);
+            if (!Number.isFinite(Number(mean))) return null;
+            return (Number(mean) / 1000) * mirrorSign;
         }
         // Native-like stop-center: prefer ray closest to pupil center (u,v) when available.
         const centerByPupil = points
@@ -387,7 +487,7 @@ export async function calculateMagnificationChromaticAberrationData(
                 wavelengths: wavelengthCandidates,
                 referenceWavelength,
                 heightMode,
-                chiefRayDefinition,
+                chiefRayDefinition: chiefRayMode,
             });
 
             if (!response || typeof response !== 'object') {
@@ -403,29 +503,74 @@ export async function calculateMagnificationChromaticAberrationData(
         }
 
         await preloadRustRayTracingWasm();
-        const { runNativeSpotRaytrace } = await import('../../src/desktop/ipc/client.ts');
         const {
-            traceChiefRayLocalImagePointForObject,
+            generateRayStartPointsForObject,
             convertImageHeightToEffectiveObject,
+            traceChiefRayForAngleDetails,
         } = await import('../../optical/ray-renderer.ts');
+        const { traceRayEvalBatchSummary, calculateSurfaceOrigins } = await import('../../raytracing/core/ray-tracing.ts');
+        const { calculateParaxialData } = await import('../../raytracing/core/ray-paraxial.ts');
+        const { findStopSurface } = await import('../../optical/system-renderer.ts');
 
-        const tracedObjectRows = imageHeightMode
-            ? objectRowsNativeLike.map((obj) => {
-                const effectiveObj = convertImageHeightToEffectiveObject(
-                    obj,
+        const imageHeightSolveSurfaceOrigins = imageHeightMode ? calculateSurfaceOrigins(opticalSystemRows) : null;
+        const imageHeightSolveStopInfo = imageHeightMode
+            ? findStopSurface(opticalSystemRows, imageHeightSolveSurfaceOrigins)
+            : null;
+        const imageHeightSolveStopCenter = (() => {
+            const src = imageHeightSolveStopInfo?.origin?.origin
+                ?? imageHeightSolveStopInfo?.origin
+                ?? imageHeightSolveStopInfo?.center
+                ?? imageHeightSolveStopInfo?.position;
+            const x = Number(src?.x);
+            const y = Number(src?.y);
+            const z = Number(src?.z);
+            return [x, y, z].every(Number.isFinite) ? { x, y, z } : null;
+        })();
+        const imageHeightSolveScopeKey = imageHeightMode
+            ? `${JSON.stringify(opticalSystemRows)}||${referenceWavelength}||${imageHeightConjugateType || 'infinite'}||rust-only`
+            : null;
+
+        // ImageHeight is the requested reference-wavelength chief-ray image height,
+        // not merely EFL*tan(field angle). Solve that inverse mapping exactly once at
+        // the reference wavelength, then keep the solved object field fixed for every
+        // wavelength. The previous paraxial-only conversion switched chief-ray origin
+        // fallbacks in Wide near 11 mm and produced artificial straight/kinked LCA curves.
+        const tracedObjectRows = (() => {
+            if (!imageHeightMode) return objectRowsNativeLike;
+            const paraxial = calculateParaxialData(opticalSystemRows, referenceWavelength);
+            return sortedFieldValues.map((sample, index) => {
+                const yMm = Number(sample);
+                const rawImageHeightObject = {
+                    id: `Field-${index}`,
+                    name: `Field-${index}`,
+                    position: 'ImageHeight',
+                    xHeightAngle: 0,
+                    yHeightAngle: Number.isFinite(yMm) ? yMm : 0,
+                    x: 0,
+                    y: Number.isFinite(yMm) ? yMm : 0,
+                    __cooptImageHeightTarget: { x: 0, y: Number.isFinite(yMm) ? yMm : 0 },
+                };
+                return convertImageHeightToEffectiveObject(
+                    rawImageHeightObject,
                     opticalSystemRows,
                     referenceWavelength,
                     imageHeightConjugateType === 'finite' ? 'finite' : 'infinite',
                     {
                         skipTsValidation: true,
                         validationTraceBackend: 'rust',
+                        precomputedParaxial: paraxial,
+                        precomputedSurfaceOrigins: imageHeightSolveSurfaceOrigins,
+                        precomputedImageSurfaceIndex: imageSurfaceIndex,
+                        precomputedStopInfo: imageHeightSolveStopInfo,
+                        precomputedStopCenter3d: imageHeightSolveStopCenter,
+                        precomputedSolveScopeKey: imageHeightSolveScopeKey,
                     },
                 );
-                return effectiveObj && effectiveObj !== obj ? effectiveObj : obj;
-            })
-            : objectRowsNativeLike;
+            });
+        })();
 
         const perWavelengthHeights = new Map<number, Array<number | null>>();
+        const perWavelengthTraceStats = new Map<number, { attempted: number; hit: number }>();
         const stopCenterMode = chiefRayMode.startsWith('stop-center');
         const beamAveragedMode = chiefRayMode.startsWith('beam-centroid') || chiefRayMode.startsWith('beam-midpoint');
         const stopCenterExactOnly = stopCenterMode;
@@ -434,74 +579,180 @@ export async function calculateMagnificationChromaticAberrationData(
         const lcaRayCount = requestedRayCount ?? defaultRayCount;
         const lcaRingCount = requestedRingCount ?? defaultRingCount;
         const lcaPattern = (stopCenterMode || beamAveragedMode) ? 'annular' : 'cross';
+        const traceConjugateType = imageHeightMode
+            ? (imageHeightConjugateType === 'finite' ? 'finite' : 'infinite')
+            : detectConjugateType(opticalSystemRows);
+        const traceOptions = {
+            useRustWasm: true,
+            requireRustWasm: true,
+            disableWasmRayTracing: false,
+            allowNonStrict: true,
+        } as any;
+
+        const traceChiefImageHeightMm = (obj: any, wl: number): number | null => {
+            const solvedFieldX = Number(obj?.__cooptImageHeightSolve?.solved?.x);
+            const solvedFieldY = Number(obj?.__cooptImageHeightSolve?.solved?.y);
+            if (imageHeightMode
+                && imageHeightConjugateType !== 'finite'
+                && Number.isFinite(solvedFieldX)
+                && Number.isFinite(solvedFieldY)) {
+                const details = traceChiefRayForAngleDetails(
+                    opticalSystemRows,
+                    solvedFieldX,
+                    solvedFieldY,
+                    imageSurfaceIndex,
+                    imageHeightSolveSurfaceOrigins?.[imageSurfaceIndex] || null,
+                    wl,
+                    {
+                        surfaceOrigins: imageHeightSolveSurfaceOrigins,
+                        stopInfo: imageHeightSolveStopInfo,
+                        stopCenter3d: imageHeightSolveStopCenter,
+                    },
+                    'rust',
+                );
+                const localHitY = Number(details?.localHit?.y);
+                if (Number.isFinite(localHitY)) return localHitY * mirrorSign;
+            }
+
+            const starts = generateRayStartPointsForObject(
+                obj,
+                opticalSystemRows,
+                1,
+                null,
+                {
+                    pattern: 'cross',
+                    annularRingCount: 1,
+                    wavelengthUm: wl,
+                    conjugateType: traceConjugateType,
+                    aimThroughStop: true,
+                    useChiefRayAnalysis: true,
+                    allowStopBasedOriginSolve: true,
+                    originSolveTraceBackend: 'rust',
+                    strictChiefDirectionSolve: true,
+                    targetSurfaceIndex: imageSurfaceIndex,
+                    skipImageHeightTsValidation: true,
+                    imageHeightValidationTraceBackend: 'rust',
+                },
+            );
+            const ray = Array.isArray(starts) && starts.length > 0 ? starts[0] : null;
+            const startP = ray?.startP;
+            const dir = ray?.dir;
+            if (!startP || !dir) return null;
+            const batch = [{
+                wavelength: Number(wl),
+                pos: {
+                    x: Number(startP?.x) || 0,
+                    y: Number(startP?.y) || 0,
+                    z: Number(startP?.z) || 0,
+                },
+                dir: {
+                    x: Number(dir?.x) || 0,
+                    y: Number(dir?.y) || 0,
+                    z: Number(dir?.z) || 1,
+                },
+            }];
+            const summaries = traceRayEvalBatchSummary(
+                opticalSystemRows,
+                batch,
+                1.0,
+                imageSurfaceIndex,
+                traceOptions,
+            );
+            const hitY = Number(Array.isArray(summaries) ? summaries[0]?.hitPoint?.y : NaN);
+            return Number.isFinite(hitY) ? (hitY * mirrorSign) : null;
+        };
+
+        const traceSeriesImageHeightMm = (obj: any, wl: number): number | null => {
+            const starts = generateRayStartPointsForObject(
+                obj,
+                opticalSystemRows,
+                lcaRayCount,
+                null,
+                {
+                    pattern: lcaPattern,
+                    annularRingCount: lcaRingCount,
+                    wavelengthUm: wl,
+                    conjugateType: traceConjugateType,
+                    aimThroughStop: stopCenterMode,
+                    useChiefRayAnalysis: stopCenterMode,
+                    allowStopBasedOriginSolve: stopCenterMode,
+                    originSolveTraceBackend: stopCenterMode ? 'rust' : 'ts',
+                    strictChiefDirectionSolve: stopCenterMode,
+                    targetSurfaceIndex: imageSurfaceIndex,
+                    skipImageHeightTsValidation: stopCenterMode,
+                    imageHeightValidationTraceBackend: stopCenterMode ? 'rust' : 'ts',
+                },
+            );
+            const rays = Array.isArray(starts) ? starts : [];
+            if (rays.length === 0) return null;
+
+            const batch = rays
+                .map((ray: any) => {
+                    const startP = ray?.startP;
+                    const dir = ray?.dir;
+                    if (!startP || !dir) return null;
+                    return {
+                        wavelength: Number(wl),
+                        pos: {
+                            x: Number(startP?.x) || 0,
+                            y: Number(startP?.y) || 0,
+                            z: Number(startP?.z) || 0,
+                        },
+                        dir: {
+                            x: Number(dir?.x) || 0,
+                            y: Number(dir?.y) || 0,
+                            z: Number(dir?.z) || 1,
+                        },
+                    };
+                })
+                .filter((entry: any) => !!entry);
+            if (batch.length === 0) return null;
+
+            const summaries = traceRayEvalBatchSummary(
+                opticalSystemRows,
+                batch,
+                1.0,
+                imageSurfaceIndex,
+                traceOptions,
+            );
+
+            const points = batch.map((_, index) => {
+                const hitY = Number(Array.isArray(summaries) ? summaries[index]?.hitPoint?.y : NaN);
+                if (!Number.isFinite(hitY)) return null;
+                const ray = rays[index] || {};
+                return {
+                    rayIndex: index,
+                    yUm: hitY * mirrorSign * 1000,
+                    pupilU: Number(ray?.planeCoords?.u),
+                    pupilV: Number(ray?.planeCoords?.v),
+                };
+            }).filter((entry: any) => !!entry);
+
+            if (points.length === 0) return null;
+            return selectImageHeightMm({ points });
+        };
+
         for (let wi = 0; wi < wavelengthCandidates.length; wi++) {
             const wl = wavelengthCandidates[wi];
             const imageHeights = new Array<number | null>(sortedFieldValues.length).fill(null);
-            if (stopCenterMode && stopCenterExactOnly) {
-                for (let fi = 0; fi < sortedFieldValues.length; fi++) {
-                    const obj = tracedObjectRows[fi] || {
-                        id: `Field-${fi}`,
-                        name: `Field-${fi}`,
-                        position: 'Angle',
-                        xHeightAngle: 0,
-                        yHeightAngle: sortedFieldValues[fi],
-                    };
-                    const localHit = traceChiefRayLocalImagePointForObject(
-                        opticalSystemRows,
-                        obj,
-                        wl,
-                        {
-                            traceBackend: 'rust',
-                            conjugateType: imageHeightConjugateType === 'finite' ? 'finite' : 'infinite',
-                            imageHeightValidationTraceBackend: 'rust',
-                        },
-                    );
-                    const yLocal = Number(localHit?.y);
-                    imageHeights[fi] = Number.isFinite(yLocal) ? (yLocal * mirrorSign) : null;
-                }
-            } else {
-                const sourceRowsForWl = defaultLcaSourceRows(wl);
-                const spotResponse = await runNativeSpotRaytrace({
-                    opticalSystemRows,
-                    sourceRows: sourceRowsForWl,
-                    objectRows: tracedObjectRows,
-                    surfaceIndex: imageSurfaceIndex,
-                    rayCount: lcaRayCount,
-                    ringCount: lcaRingCount,
-                    pattern: lcaPattern,
-                    wavelengthMode: 'primary',
-                    forceRustWasm: true,
-                });
-                const series = Array.isArray(spotResponse?.series) ? spotResponse.series : [];
-                for (const s of series) {
-                    const objectIndex = Number(s?.objectIndex);
-                    const idx = Number.isInteger(objectIndex)
-                        ? objectIndex
-                        : parseFieldIndex(String(s?.label || ''));
-                    if (!Number.isInteger(idx) || idx < 0 || idx >= imageHeights.length) continue;
-                    imageHeights[idx] = selectImageHeightMm(s);
-                }
-                if (stopCenterMode) {
-                    for (let fi = 0; fi < imageHeights.length; fi++) {
-                        if (Number.isFinite(Number(imageHeights[fi]))) continue;
-                        const obj = tracedObjectRows[fi];
-                        if (!obj) continue;
-                        const localHit = traceChiefRayLocalImagePointForObject(
-                            opticalSystemRows,
-                            obj,
-                            wl,
-                            {
-                                traceBackend: 'rust',
-                                conjugateType: imageHeightConjugateType === 'finite' ? 'finite' : 'infinite',
-                                imageHeightValidationTraceBackend: 'rust',
-                            },
-                        );
-                        const yLocal = Number(localHit?.y);
-                        imageHeights[fi] = Number.isFinite(yLocal) ? (yLocal * mirrorSign) : null;
-                    }
-                }
+            for (let fi = 0; fi < imageHeights.length; fi++) {
+                const obj = tracedObjectRows[fi] || {
+                    id: `Field-${fi}`,
+                    name: `Field-${fi}`,
+                    position: 'Angle',
+                    xHeightAngle: 0,
+                    yHeightAngle: sortedFieldValues[fi],
+                };
+                const yLocal = stopCenterExactOnly
+                    ? (traceChiefImageHeightMm(obj, wl) ?? traceSeriesImageHeightMm(obj, wl))
+                    : traceSeriesImageHeightMm(obj, wl);
+                imageHeights[fi] = (typeof yLocal === 'number' && Number.isFinite(yLocal)) ? yLocal : null;
             }
             perWavelengthHeights.set(wl, imageHeights);
+            perWavelengthTraceStats.set(wl, {
+                attempted: imageHeights.length,
+                hit: imageHeights.filter((v) => Number.isFinite(Number(v))).length,
+            });
 
             const p = 10 + (70 * (wi + 1)) / Math.max(1, wavelengthCandidates.length);
             try { onProgress?.({ percent: p, message: `Tracing λ=${(wl * 1000).toFixed(1)}nm (Rust/WASM)...` }); } catch (_) {}
@@ -522,7 +773,9 @@ export async function calculateMagnificationChromaticAberrationData(
             const imageHeights = perWavelengthHeights.get(wl) || new Array<number | null>(sortedFieldValues.length).fill(null);
             const displacements = imageHeights.map((h, i) => {
                 const ref = referenceHeights?.[i];
-                return (Number.isFinite(Number(h)) && Number.isFinite(Number(ref))) ? (Number(h) - Number(ref)) : null;
+                return (typeof h === 'number' && Number.isFinite(h) && typeof ref === 'number' && Number.isFinite(ref))
+                    ? (h - ref)
+                    : null;
             });
             return {
                 wavelength: wl,
@@ -548,6 +801,27 @@ export async function calculateMagnificationChromaticAberrationData(
                 finiteCount,
                 maxAbsMm: maxAbs,
                 maxAbsUm: maxAbs * 1000,
+                attemptedRays: Number(perWavelengthTraceStats.get(wl)?.attempted || 0),
+                hitRays: Number(perWavelengthTraceStats.get(wl)?.hit || 0),
+            };
+        });
+        const absoluteHeightStats = dataByWavelength.map((entry) => {
+            const wl = Number(entry?.wavelength);
+            const stats = summarizeFiniteSeries(Array.isArray(entry?.imageHeights) ? entry.imageHeights : []);
+            return {
+                wavelength: wl,
+                ...stats,
+            };
+        });
+        const referenceHeightStats = summarizeFiniteSeries(referenceHeights);
+        const referenceMeanHeightMm = Number(referenceHeightStats.meanMm);
+        const absoluteShiftVsReferenceMean = absoluteHeightStats.map((entry) => {
+            const meanMm = Number(entry?.meanMm);
+            return {
+                wavelength: Number(entry?.wavelength),
+                meanShiftMm: (Number.isFinite(meanMm) && Number.isFinite(referenceMeanHeightMm))
+                    ? (meanMm - referenceMeanHeightMm)
+                    : null,
             };
         });
 
@@ -561,7 +835,7 @@ export async function calculateMagnificationChromaticAberrationData(
             imageSurfaceIndex,
             dataByWavelength,
             meta: {
-                source: 'typescript-spot-series-native-like',
+                source: 'typescript-render-raytrace-native-like',
                 requireRustWasm,
                 sourceRowCount: Array.isArray(sourceRows) ? sourceRows.length : 0,
                 finiteSystem,
@@ -569,7 +843,11 @@ export async function calculateMagnificationChromaticAberrationData(
                 lcaPattern,
                 lcaRayCount,
                 lcaRingCount,
+                chiefRayMode,
                 displacementStats,
+                absoluteHeightStats,
+                referenceHeightStats,
+                absoluteShiftVsReferenceMean,
             },
             message: 'Computed via Rust/WASM ray tracing + Rust/WASM LCA reduction on Web'
         };

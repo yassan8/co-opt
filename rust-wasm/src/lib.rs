@@ -1,9 +1,20 @@
+#![recursion_limit = "512"]
+
+use js_sys::{Float64Array, Function};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use wasm_bindgen::prelude::*;
-use js_sys::{Float64Array, Function};
 use std::cell::RefCell;
 use std::f64::consts::PI;
+use wasm_bindgen::prelude::*;
+
+#[path = "../../rust-shared/nonsequential.rs"]
+mod nonsequential;
+
+#[cfg(feature = "wasm-threads")]
+use rayon::prelude::*;
+
+#[cfg(feature = "wasm-threads")]
+pub use wasm_bindgen_rayon::init_thread_pool;
 
 const EPS_R: f64 = 1e-10;
 const OPT_STATUS_OK: u32 = 0;
@@ -13,6 +24,25 @@ const OPT_STATUS_JACOBIAN_FAILURE: u32 = 3;
 const OPT_STATUS_NORMAL_EQ_FAILURE: u32 = 4;
 const OPT_STATUS_LINEAR_SOLVE_FAILURE: u32 = 5;
 const OPT_STATUS_INTERNAL_ERROR: u32 = 6;
+const TRACE_SYSTEM_METADATA_CACHE_CAPACITY: usize = 16;
+
+#[wasm_bindgen]
+pub fn run_nonsequential_trace_wasm_json(request_json: String) -> Result<JsValue, JsValue> {
+    let request: nonsequential::TraceRequest =
+        serde_json::from_str(&request_json).map_err(|error| {
+            JsValue::from_str(&format!(
+                "run_nonsequential_trace_wasm_json: invalid request: {error}"
+            ))
+        })?;
+    let result = nonsequential::trace_nonsequential(&request).map_err(|error| {
+        JsValue::from_str(&format!("run_nonsequential_trace_wasm_json: {error}"))
+    })?;
+    serde_wasm_bindgen::to_value(&result).map_err(|error| {
+        JsValue::from_str(&format!(
+            "run_nonsequential_trace_wasm_json: serialize error: {error}"
+        ))
+    })
+}
 
 #[derive(Clone)]
 struct ChiefRayOriginSeedEntryNative {
@@ -26,8 +56,21 @@ struct ChiefRayOriginSeedFamilyNative {
     entries: Vec<ChiefRayOriginSeedEntryNative>,
 }
 
+#[derive(Clone)]
+struct TraceSystemMetadataCacheEntry {
+    handle: u32,
+    row_meta: Vec<i32>,
+    row_params: Vec<f64>,
+    row_origins: Vec<f64>,
+    row_inv_rots: Vec<f64>,
+    row_rots: Vec<f64>,
+    row_count: usize,
+}
+
 thread_local! {
     static CHIEF_RAY_ORIGIN_SEED_CACHE_NATIVE: RefCell<Vec<ChiefRayOriginSeedFamilyNative>> = RefCell::new(Vec::new());
+    static TRACE_SYSTEM_METADATA_CACHE: RefCell<Vec<TraceSystemMetadataCacheEntry>> = RefCell::new(Vec::new());
+    static TRACE_SYSTEM_METADATA_NEXT_HANDLE: RefCell<u32> = RefCell::new(1);
 }
 
 fn build_chief_ray_origin_seed_family_key_native(
@@ -74,11 +117,7 @@ fn get_nearby_chief_ray_origin_seed_native(
     })
 }
 
-fn store_chief_ray_origin_seed_native(
-    family_key: &str,
-    direction: [f64; 3],
-    origin: [f64; 3],
-) {
+fn store_chief_ray_origin_seed_native(family_key: &str, direction: [f64; 3], origin: [f64; 3]) {
     CHIEF_RAY_ORIGIN_SEED_CACHE_NATIVE.with(|cache| {
         let mut families = cache.borrow_mut();
         let family_index = families.iter().position(|entry| entry.key == family_key);
@@ -222,7 +261,13 @@ struct WasmParaxialMetrics {
 fn value_to_lower_json(v: &Value) -> String {
     match v {
         Value::String(s) => s.trim().to_lowercase(),
-        Value::Bool(b) => if *b { "true".to_string() } else { "false".to_string() },
+        Value::Bool(b) => {
+            if *b {
+                "true".to_string()
+            } else {
+                "false".to_string()
+            }
+        }
         Value::Number(n) => n.to_string().to_lowercase(),
         _ => String::new(),
     }
@@ -277,7 +322,12 @@ fn detect_stop_surface_index_json(rows: &[Value]) -> Option<usize> {
     }
 
     let mut valid = Vec::<usize>::new();
-    for (i, row) in rows.iter().enumerate().skip(1).take(rows.len().saturating_sub(2)) {
+    for (i, row) in rows
+        .iter()
+        .enumerate()
+        .skip(1)
+        .take(rows.len().saturating_sub(2))
+    {
         if is_image_surface_json(row) || is_coord_trans_surface_json(row) {
             continue;
         }
@@ -342,8 +392,15 @@ fn get_refractive_index_json(row: &Value) -> f64 {
         return 1.0;
     };
 
+    if let Some(v) = parse_finite_numeric_json(obj.get("__cooptResolvedRindex")) {
+        if v > 0.0 {
+            return v;
+        }
+    }
+
     if let Some(v) = parse_finite_numeric_json(
-        obj.get("__cooptActualRindex")
+        obj.get("__cooptGapRindex")
+            .or_else(|| obj.get("__cooptActualRindex"))
             .or_else(|| obj.get("rindex"))
             .or_else(|| obj.get("ref index"))
             .or_else(|| obj.get("refIndex"))
@@ -405,14 +462,21 @@ fn calculate_marginal_alpha_at_stop_json(rows: &[Value], stop_index: usize) -> f
     };
     let stop_thickness = get_safe_thickness_json(stop_row);
     let stop_n = get_refractive_index_json(stop_row);
-    let effective_thickness = if stop_thickness.abs() <= 1e-15 { 1e-18 } else { stop_thickness };
+    let effective_thickness = if stop_thickness.abs() <= 1e-15 {
+        1e-18
+    } else {
+        stop_thickness
+    };
     if !stop_n.is_finite() || stop_n.abs() <= 1e-12 {
         return 0.0;
     }
     1.0 / (-effective_thickness * stop_n)
 }
 
-fn trace_paraxial_ray_from_stop_json(rows: &[Value], stop_index: usize) -> Option<WasmStopRayTraceResult> {
+fn trace_paraxial_ray_from_stop_json(
+    rows: &[Value],
+    stop_index: usize,
+) -> Option<WasmStopRayTraceResult> {
     if rows.is_empty() || stop_index >= rows.len() {
         return None;
     }
@@ -442,14 +506,22 @@ fn trace_paraxial_ray_from_stop_json(rows: &[Value], stop_index: usize) -> Optio
         }
 
         if i < rows.len().saturating_sub(2) {
-            let effective_thickness = if thickness.abs() <= 1e-15 { 1e-18 } else { thickness };
+            let effective_thickness = if thickness.abs() <= 1e-15 {
+                1e-18
+            } else {
+                thickness
+            };
             if effective_thickness > 0.0 && next_n.abs() > 1e-12 {
                 h -= effective_thickness * alpha / next_n;
             }
         }
     }
 
-    let image_distance_mm = if alpha.abs() > 1e-10 { h / alpha } else { f64::INFINITY };
+    let image_distance_mm = if alpha.abs() > 1e-10 {
+        h / alpha
+    } else {
+        f64::INFINITY
+    };
 
     Some(WasmStopRayTraceResult {
         image_distance_mm,
@@ -486,7 +558,10 @@ fn build_reversed_system_for_entrance_json(rows: &[Value], stop_index: usize) ->
                     map.insert("material".to_string(), v.clone());
                 }
                 let prev_row = Value::Object(prev.clone());
-                map.insert("rindex".to_string(), Value::from(get_refractive_index_json(&prev_row)));
+                map.insert(
+                    "rindex".to_string(),
+                    Value::from(get_refractive_index_json(&prev_row)),
+                );
             }
         } else {
             map.insert("thickness".to_string(), Value::from(0.0));
@@ -500,7 +575,11 @@ fn build_reversed_system_for_entrance_json(rows: &[Value], stop_index: usize) ->
     reversed
 }
 
-fn estimate_entrance_pupil_json(rows: &[Value], stop_index: usize, stop_diameter: f64) -> Option<WasmPupilEstimate> {
+fn estimate_entrance_pupil_json(
+    rows: &[Value],
+    stop_index: usize,
+    stop_diameter: f64,
+) -> Option<WasmPupilEstimate> {
     if stop_diameter <= 0.0 {
         return None;
     }
@@ -576,7 +655,11 @@ fn calculate_paraxial_trace_core_json(rows: &[Value], initial_alpha: f64) -> Opt
         };
         alpha += phi * h;
 
-        if j < rows.len().saturating_sub(2) && thickness.is_finite() && thickness > 0.0 && next_n.abs() > 1e-12 {
+        if j < rows.len().saturating_sub(2)
+            && thickness.is_finite()
+            && thickness > 0.0
+            && next_n.abs() > 1e-12
+        {
             h -= thickness * alpha / next_n;
         }
 
@@ -646,14 +729,37 @@ fn calculate_full_system_paraxial_trace_json(rows: &[Value]) -> Option<WasmParax
 }
 
 fn safe0_json(v: f64) -> f64 {
-    if v.is_finite() { v } else { 0.0 }
+    if v.is_finite() {
+        v
+    } else {
+        0.0
+    }
 }
 
-fn compute_native_paraxial_metrics_wasm(rows: &[Value], source_rows: &[Value], object_rows: &[Value]) -> WasmParaxialMetrics {
+fn compute_native_paraxial_metrics_wasm(
+    rows: &[Value],
+    source_rows: &[Value],
+    object_rows: &[Value],
+) -> WasmParaxialMetrics {
     let zero = WasmParaxialMetrics {
-        fl: 0.0, efl: 0.0, bfl: 0.0, imd: 0.0, objd: 0.0, tsl: 0.0,
-        bexp: 0.0, expd: 0.0, expp: 0.0, enpd: 0.0, enpp: 0.0, enpm: 0.0,
-        pmag: 0.0, fno_obj: 0.0, fno_img: 0.0, fno_wrk: 0.0, na_obj: 0.0, na_img: 0.0,
+        fl: 0.0,
+        efl: 0.0,
+        bfl: 0.0,
+        imd: 0.0,
+        objd: 0.0,
+        tsl: 0.0,
+        bexp: 0.0,
+        expd: 0.0,
+        expp: 0.0,
+        enpd: 0.0,
+        enpp: 0.0,
+        enpm: 0.0,
+        pmag: 0.0,
+        fno_obj: 0.0,
+        fno_img: 0.0,
+        fno_wrk: 0.0,
+        na_obj: 0.0,
+        na_img: 0.0,
     };
     if rows.is_empty() {
         return zero;
@@ -710,12 +816,21 @@ fn compute_native_paraxial_metrics_wasm(rows: &[Value], source_rows: &[Value], o
         .filter(|v| v.is_finite() && *v > 1e-12)
         .unwrap_or(stop_diameter);
 
-    let enpd = safe0_json(entrance.as_ref().map(|v| v.diameter_mm).unwrap_or(stop_diameter));
+    let enpd = safe0_json(
+        entrance
+            .as_ref()
+            .map(|v| v.diameter_mm)
+            .unwrap_or(stop_diameter),
+    );
     let enpp = safe0_json(entrance.as_ref().map(|v| v.position_mm).unwrap_or(0.0));
     let enpm = safe0_json(entrance.as_ref().map(|v| v.magnification).unwrap_or(1.0));
 
     let beta = if let Some(d0) = t.object_distance_mm {
-        if t.final_alpha.abs() > 1e-10 { (-1.0 / d0) / t.final_alpha } else { 0.0 }
+        if t.final_alpha.abs() > 1e-10 {
+            (-1.0 / d0) / t.final_alpha
+        } else {
+            0.0
+        }
     } else {
         0.0
     };
@@ -755,9 +870,24 @@ fn compute_native_paraxial_metrics_wasm(rows: &[Value], source_rows: &[Value], o
     let _ = object_rows;
 
     WasmParaxialMetrics {
-        fl, efl, bfl, imd, objd, tsl,
-        bexp, expd, expp, enpd, enpp, enpm, pmag,
-        fno_obj, fno_img, fno_wrk, na_obj, na_img,
+        fl,
+        efl,
+        bfl,
+        imd,
+        objd,
+        tsl,
+        bexp,
+        expd,
+        expp,
+        enpd,
+        enpp,
+        enpm,
+        pmag,
+        fno_obj,
+        fno_img,
+        fno_wrk,
+        na_obj,
+        na_img,
     }
 }
 
@@ -845,7 +975,11 @@ fn initial_alpha_for_chief_json(rows: &[Value], stop_index: usize) -> f64 {
     (stop_radius / object_distance).clamp(0.0001, 0.2)
 }
 
-fn trace_ray_surface_states_with_wavelength_json(rows: &[Value], mut alpha: f64, wavelength_um: f64) -> Vec<WasmRaySurfaceState> {
+fn trace_ray_surface_states_with_wavelength_json(
+    rows: &[Value],
+    mut alpha: f64,
+    wavelength_um: f64,
+) -> Vec<WasmRaySurfaceState> {
     let mut states = Vec::new();
     if rows.is_empty() {
         return states;
@@ -892,7 +1026,11 @@ fn trace_ray_surface_states_with_wavelength_json(rows: &[Value], mut alpha: f64,
             n_after: next_n,
         });
 
-        if j < rows.len().saturating_sub(1) && thickness.is_finite() && thickness > 0.0 && next_n.abs() > 1e-12 {
+        if j < rows.len().saturating_sub(1)
+            && thickness.is_finite()
+            && thickness > 0.0
+            && next_n.abs() > 1e-12
+        {
             h -= thickness * alpha / next_n;
         }
 
@@ -936,7 +1074,10 @@ fn estimate_refractive_index_from_nd_vd_json(nd: f64, vd: f64, wavelength_um: f6
     }
 }
 
-fn calculate_refractive_index_sellmeier_json(coeffs: &Map<String, Value>, wavelength_um: f64) -> Option<f64> {
+fn calculate_refractive_index_sellmeier_json(
+    coeffs: &Map<String, Value>,
+    wavelength_um: f64,
+) -> Option<f64> {
     if wavelength_um <= 0.0 {
         return None;
     }
@@ -960,7 +1101,10 @@ fn calculate_refractive_index_sellmeier_json(coeffs: &Map<String, Value>, wavele
     }
 }
 
-fn calculate_refractive_index_schott_json(coeffs: &Map<String, Value>, wavelength_um: f64) -> Option<f64> {
+fn calculate_refractive_index_schott_json(
+    coeffs: &Map<String, Value>,
+    wavelength_um: f64,
+) -> Option<f64> {
     if wavelength_um <= 0.0 {
         return None;
     }
@@ -998,6 +1142,51 @@ fn get_refractive_index_for_wavelength_json(row: &Value, wavelength_um: f64) -> 
     let Some(obj) = row.as_object() else {
         return 1.0;
     };
+
+    if let Some(v) = parse_finite_numeric_json(obj.get("__cooptResolvedRindex")) {
+        if v > 0.0 {
+            return v;
+        }
+    }
+
+    if let Some(gap_material) = obj.get("__cooptGapMaterial") {
+        let m = value_to_lower_json(gap_material);
+        if m.is_empty() || m == "air" || m == "empty" || m == "0" {
+            return 1.0;
+        }
+        if let Ok(num) = m.parse::<f64>() {
+            if num > 1.0 {
+                let vd = parse_finite_numeric_json(obj.get("__cooptGapAbbe"));
+                if let Some(vd_val) = vd {
+                    if vd_val > 0.0 {
+                        return estimate_refractive_index_from_nd_vd_json(
+                            num,
+                            vd_val,
+                            wavelength_um,
+                        );
+                    }
+                }
+                return num;
+            }
+        }
+    }
+
+    let gap_nd = parse_finite_numeric_json(obj.get("__cooptGapRindex"));
+    if let Some(nd_val) = gap_nd {
+        if nd_val > 0.0 {
+            let gap_vd = parse_finite_numeric_json(obj.get("__cooptGapAbbe"));
+            if let Some(vd_val) = gap_vd {
+                if vd_val > 0.0 {
+                    return estimate_refractive_index_from_nd_vd_json(
+                        nd_val,
+                        vd_val,
+                        wavelength_um,
+                    );
+                }
+            }
+            return nd_val;
+        }
+    }
 
     if let Some(sell) = obj
         .get("sellmeier")
@@ -1104,7 +1293,8 @@ fn get_nd_abbe_from_row_json(row: Option<&Map<String, Value>>) -> (Option<f64>, 
     };
 
     let mut nd = parse_finite_numeric_json(
-        obj.get("__cooptActualRindex")
+        obj.get("__cooptGapRindex")
+            .or_else(|| obj.get("__cooptActualRindex"))
             .or_else(|| obj.get("Ref Index"))
             .or_else(|| obj.get("refIndex"))
             .or_else(|| obj.get("ref index"))
@@ -1121,7 +1311,8 @@ fn get_nd_abbe_from_row_json(row: Option<&Map<String, Value>>) -> (Option<f64>, 
     }
 
     let abbe = parse_finite_numeric_json(
-        obj.get("__cooptActualAbbe")
+        obj.get("__cooptGapAbbe")
+            .or_else(|| obj.get("__cooptActualAbbe"))
             .or_else(|| obj.get("Abbe"))
             .or_else(|| obj.get("abbe"))
             .or_else(|| obj.get("Vd"))
@@ -1205,11 +1396,27 @@ fn compute_seidel_surface_coefficients_json(
     reference_wavelength_um: f64,
     wavelength_range: Option<(f64, f64)>,
 ) -> (Vec<WasmSeidelSurfaceCoeff>, WasmSeidelTotals) {
-    let marginal = trace_ray_surface_states_with_wavelength_json(rows, initial_alpha_for_marginal_json(rows), reference_wavelength_um);
-    let chief = trace_ray_surface_states_with_wavelength_json(rows, initial_alpha_for_chief_json(rows, stop_index), reference_wavelength_um);
+    let marginal = trace_ray_surface_states_with_wavelength_json(
+        rows,
+        initial_alpha_for_marginal_json(rows),
+        reference_wavelength_um,
+    );
+    let chief = trace_ray_surface_states_with_wavelength_json(
+        rows,
+        initial_alpha_for_chief_json(rows, stop_index),
+        reference_wavelength_um,
+    );
     let (short_wl, long_wl) = wavelength_range.unwrap_or((0.486_132_7, 0.656_272_5));
-    let marginal_short = trace_ray_surface_states_with_wavelength_json(rows, initial_alpha_for_marginal_json(rows), short_wl);
-    let marginal_long = trace_ray_surface_states_with_wavelength_json(rows, initial_alpha_for_marginal_json(rows), long_wl);
+    let marginal_short = trace_ray_surface_states_with_wavelength_json(
+        rows,
+        initial_alpha_for_marginal_json(rows),
+        short_wl,
+    );
+    let marginal_long = trace_ray_surface_states_with_wavelength_json(
+        rows,
+        initial_alpha_for_marginal_json(rows),
+        long_wl,
+    );
 
     let mut totals = WasmSeidelTotals {
         i: 0.0,
@@ -1239,7 +1446,10 @@ fn compute_seidel_surface_coefficients_json(
             .map(value_to_lower_json)
             .map(|s| s == "gap")
             .unwrap_or(false);
-        let is_mirror = rows.get(m.surface_index).map(is_mirror_surface_json).unwrap_or(false);
+        let is_mirror = rows
+            .get(m.surface_index)
+            .map(is_mirror_surface_json)
+            .unwrap_or(false);
         if is_gap && !is_mirror {
             continue;
         }
@@ -1302,8 +1512,12 @@ fn compute_seidel_surface_coefficients_json(
             scale * j * iv
         };
 
-        let short_state = marginal_short.iter().find(|x| x.surface_index == m.surface_index);
-        let long_state = marginal_long.iter().find(|x| x.surface_index == m.surface_index);
+        let short_state = marginal_short
+            .iter()
+            .find(|x| x.surface_index == m.surface_index);
+        let long_state = marginal_long
+            .iter()
+            .find(|x| x.surface_index == m.surface_index);
         let (lca, tca) = compute_chromatic_lca_tca_for_surface_json(
             rows,
             m.surface_index,
@@ -1322,16 +1536,15 @@ fn compute_seidel_surface_coefficients_json(
         } else if is_mirror {
             "MIRROR".to_string()
         } else {
-            row
-                .and_then(|o| {
-                    o.get("object type")
-                        .or_else(|| o.get("object"))
-                        .or_else(|| o.get("surf type"))
-                })
-                .and_then(Value::as_str)
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-                .unwrap_or_default()
+            row.and_then(|o| {
+                o.get("object type")
+                    .or_else(|| o.get("object"))
+                    .or_else(|| o.get("surf type"))
+            })
+            .and_then(Value::as_str)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_default()
         };
 
         totals.i += i;
@@ -1415,93 +1628,24 @@ fn compute_finite_opd_grid_rms_waves(grid: &[Vec<Option<f64>>]) -> Option<f64> {
     if width == 0 {
         return None;
     }
-
-    let map_coord = |index: usize, len: usize| -> f64 {
-        if len <= 1 {
-            0.0
-        } else {
-            -1.0 + 2.0 * (index as f64) / ((len - 1) as f64)
-        }
-    };
-
     let mut count = 0usize;
-    let mut sum_x = 0.0_f64;
-    let mut sum_y = 0.0_f64;
-    let mut sum_xx = 0.0_f64;
-    let mut sum_xy = 0.0_f64;
-    let mut sum_yy = 0.0_f64;
-    let mut sum_z = 0.0_f64;
-    let mut sum_xz = 0.0_f64;
-    let mut sum_yz = 0.0_f64;
-    let mut fallback_sum = 0.0_f64;
-    let mut fallback_sum_sq = 0.0_f64;
-
-    for (iy, row) in grid.iter().enumerate() {
-        let y = map_coord(iy, height);
-        for (ix, value) in row.iter().enumerate() {
+    let mut sum_sq = 0.0_f64;
+    for row in grid.iter() {
+        for value in row.iter() {
             let Some(v) = *value else {
                 continue;
             };
             if !v.is_finite() {
                 continue;
             }
-            let x = map_coord(ix, width);
-
             count += 1;
-            sum_x += x;
-            sum_y += y;
-            sum_xx += x * x;
-            sum_xy += x * y;
-            sum_yy += y * y;
-            sum_z += v;
-            sum_xz += x * v;
-            sum_yz += y * v;
-
-            fallback_sum += v;
-            fallback_sum_sq += v * v;
+            sum_sq += v * v;
         }
     }
-
     if count == 0 {
         return None;
     }
-
-    if count >= 6 {
-        let system = [
-            [count as f64, sum_x, sum_y, sum_z],
-            [sum_x, sum_xx, sum_xy, sum_xz],
-            [sum_y, sum_xy, sum_yy, sum_yz],
-        ];
-        if let Some((a0, b0, c0)) = solve_augmented_3x3(system) {
-            let mut residual_count = 0usize;
-            let mut residual_sum_sq = 0.0_f64;
-            for (iy, row) in grid.iter().enumerate() {
-                let y = map_coord(iy, height);
-                for (ix, value) in row.iter().enumerate() {
-                    let Some(v) = *value else {
-                        continue;
-                    };
-                    if !v.is_finite() {
-                        continue;
-                    }
-                    let x = map_coord(ix, width);
-                    let residual = v - (a0 + b0 * x + c0 * y);
-                    if !residual.is_finite() {
-                        continue;
-                    }
-                    residual_sum_sq += residual * residual;
-                    residual_count += 1;
-                }
-            }
-            if residual_count > 0 {
-                return Some((residual_sum_sq / residual_count as f64).sqrt());
-            }
-        }
-    }
-
-    let mean = fallback_sum / count as f64;
-    let variance = ((fallback_sum_sq / count as f64) - (mean * mean)).max(0.0);
-    Some(variance.sqrt())
+    Some((sum_sq / count as f64).sqrt())
 }
 
 fn distance3(a: [f64; 3], b: [f64; 3]) -> f64 {
@@ -1511,122 +1655,93 @@ fn distance3(a: [f64; 3], b: [f64; 3]) -> f64 {
     (dx * dx + dy * dy + dz * dz).sqrt()
 }
 
-fn compute_reference_sphere_geometry(
-    chief_prev_point: [f64; 3],
+fn reference_sphere_geometry_from_chief(
     chief_image_point: [f64; 3],
-) -> Option<([f64; 3], f64)> {
-    let dir = [
-        chief_prev_point[0] - chief_image_point[0],
-        chief_prev_point[1] - chief_image_point[1],
-        chief_prev_point[2] - chief_image_point[2],
+    exit_pupil_point: [f64; 3],
+) -> Option<([f64; 3], f64, [f64; 3])> {
+    let center = chief_image_point;
+    let radius = distance3(center, exit_pupil_point);
+    if !radius.is_finite() || radius <= 1.0e-9 {
+        return None;
+    }
+    let image_side_direction = [
+        exit_pupil_point[0] - center[0],
+        exit_pupil_point[1] - center[1],
+        exit_pupil_point[2] - center[2],
     ];
-    let len = (dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]).sqrt();
-    if !len.is_finite() || len <= 0.0 {
-        return None;
-    }
-
-    let nd = [dir[0] / len, dir[1] / len, dir[2] / len];
-    let t = if nd[0].abs() > 1.0e-10 {
-        -chief_image_point[0] / nd[0]
-    } else if nd[1].abs() > 1.0e-10 {
-        -chief_image_point[1] / nd[1]
-    } else {
-        return None;
-    };
-    if !t.is_finite() {
-        return None;
-    }
-
-    let axis_intersection_z = chief_image_point[2] + t * nd[2];
-    if !axis_intersection_z.is_finite() {
-        return None;
-    }
-
-    let dz = chief_image_point[2] - axis_intersection_z;
-    let radius = (
-        chief_image_point[0] * chief_image_point[0]
-            + chief_image_point[1] * chief_image_point[1]
-            + dz * dz
-    )
-    .sqrt();
-    if !radius.is_finite() {
-        return None;
-    }
-
-    Some(([0.0, 0.0, axis_intersection_z], radius))
+    Some((center, radius, image_side_direction))
 }
 
-fn compute_reference_sphere_corrected_opd_waves(
-    chief_image_point: [f64; 3],
-    chief_prev_point: Option<[f64; 3]>,
-    reference_sphere_geometry: Option<([f64; 3], f64)>,
-    chief_opl_um: f64,
-    marginal_image_point: [f64; 3],
-    marginal_opl_um: f64,
-    wavelength_um: f64,
+fn optical_path_to_reference_sphere(
+    ray_state: &[f64; 8],
+    sphere_center: [f64; 3],
+    sphere_radius: f64,
+    object_side_direction: [f64; 3],
     image_space_n: f64,
+    sphere_intersection: &str,
+    optical_path_sign: &str,
 ) -> Option<f64> {
-    if !chief_opl_um.is_finite()
-        || !marginal_opl_um.is_finite()
-        || !wavelength_um.is_finite()
-        || wavelength_um <= 0.0
+    if (ray_state[0] - 1.0).abs() > f64::EPSILON
+        || !ray_state[1].is_finite()
+        || !sphere_radius.is_finite()
+        || sphere_radius <= 0.0
+        || !image_space_n.is_finite()
+        || image_space_n <= 0.0
     {
         return None;
     }
-
-    let n_img = if image_space_n.is_finite() && image_space_n > 0.0 {
-        image_space_n
+    let direction = normalize3(ray_state[5], ray_state[6], ray_state[7]);
+    let offset = [
+        ray_state[2] - sphere_center[0],
+        ray_state[3] - sphere_center[1],
+        ray_state[4] - sphere_center[2],
+    ];
+    let projection = offset[0] * direction[0] + offset[1] * direction[1] + offset[2] * direction[2];
+    let discriminant = projection * projection
+        - (offset[0] * offset[0] + offset[1] * offset[1] + offset[2] * offset[2]
+            - sphere_radius * sphere_radius);
+    if !discriminant.is_finite() || discriminant < 0.0 {
+        return None;
+    }
+    let root = discriminant.sqrt();
+    let mut selected_t = f64::NAN;
+    let mut selected_score = if sphere_intersection == "opposite-side" {
+        f64::INFINITY
     } else {
-        1.0
+        f64::NEG_INFINITY
     };
-
-    const MIN_RADIUS_MM: f64 = 1.0e-6;
-    const MAX_RADIUS_MM: f64 = 1.0e6;
-
-    let geometry = reference_sphere_geometry.or_else(|| {
-        chief_prev_point.and_then(|prev_point| compute_reference_sphere_geometry(prev_point, chief_image_point))
-    });
-
-    if let Some((reference_sphere_center, reference_sphere_radius)) = geometry {
-        if reference_sphere_radius.is_finite()
-            && reference_sphere_radius >= MIN_RADIUS_MM
-            && reference_sphere_radius <= MAX_RADIUS_MM
-        {
-            let chief_dist = distance3(chief_image_point, reference_sphere_center);
-            let marginal_dist = distance3(marginal_image_point, reference_sphere_center);
-            if chief_dist.is_finite() && marginal_dist.is_finite() {
-                let chief_geometric_correction_um =
-                    (chief_dist - reference_sphere_radius) * n_img * 1000.0;
-                let marginal_geometric_correction_um =
-                    (marginal_dist - reference_sphere_radius) * n_img * 1000.0;
-                let opd_um = (marginal_opl_um - marginal_geometric_correction_um)
-                    - (chief_opl_um - chief_geometric_correction_um);
-                if opd_um.is_finite() {
-                    let opd_waves = opd_um / wavelength_um;
-                    if opd_waves.is_finite() {
-                        return Some(opd_waves);
-                    }
-                }
-            }
+    for t in [-projection - root, -projection + root] {
+        if !t.is_finite() || t < -1.0e-9 {
+            continue;
+        }
+        let radial = [
+            offset[0] + t * direction[0],
+            offset[1] + t * direction[1],
+            offset[2] + t * direction[2],
+        ];
+        let score = radial[0] * object_side_direction[0]
+            + radial[1] * object_side_direction[1]
+            + radial[2] * object_side_direction[2];
+        let is_better = if sphere_intersection == "opposite-side" {
+            score < selected_score
+        } else {
+            score > selected_score
+        };
+        if is_better {
+            selected_score = score;
+            selected_t = t;
         }
     }
-
-    let image_plane_distance_mm = distance3(marginal_image_point, chief_image_point);
-    if !image_plane_distance_mm.is_finite() {
+    if !selected_t.is_finite() {
         return None;
     }
-    let geometric_correction_um = image_plane_distance_mm * n_img * 1000.0;
-    let opd_um = (marginal_opl_um - chief_opl_um) - geometric_correction_um;
-    if !opd_um.is_finite() {
-        return None;
-    }
-
-    let opd_waves = opd_um / wavelength_um;
-    if opd_waves.is_finite() {
-        Some(opd_waves)
+    let sphere_path_um = selected_t * image_space_n * 1000.0;
+    let optical_path_um = if optical_path_sign == "negative" {
+        ray_state[1] - sphere_path_um
     } else {
-        None
-    }
+        ray_state[1] + sphere_path_um
+    };
+    optical_path_um.is_finite().then_some(optical_path_um)
 }
 
 #[derive(Debug, Deserialize)]
@@ -1635,6 +1750,8 @@ struct NativeOpdMapWasmResponseForScalar {
     backend: String,
     #[serde(default)]
     chief_reference_mode: Option<String>,
+    #[serde(default)]
+    transmitted_pupil_center_uv: Option<[f64; 2]>,
     target_surface: usize,
     stop_surface: usize,
     #[serde(default)]
@@ -1647,9 +1764,51 @@ struct NativeOpdMapWasmResponseForScalar {
     grid_size: usize,
     sample_count: usize,
     hit_count: usize,
+    #[serde(default)]
+    reference_corrected_sample_count: Option<usize>,
+    #[serde(default)]
+    reference_opd_rms_um: Option<f64>,
+    #[serde(default)]
+    tracked_opd_rms_um: Option<f64>,
+    #[serde(default)]
+    before_target_tracked_opd_rms_um: Option<f64>,
+    #[serde(default)]
+    target_segment_opd_rms_um: Option<f64>,
+    #[serde(default)]
+    first_surface_opd_rms_um: Option<f64>,
+    #[serde(default)]
+    current_reference_opd_rms_um: Option<f64>,
+    #[serde(default)]
+    alternate_reference_opd_rms_um: Option<f64>,
+    #[serde(default)]
+    target_origin_reference_opd_rms_um: Option<f64>,
+    #[serde(default)]
+    air_reference_opd_rms_um: Option<f64>,
+    #[serde(default)]
+    alternate_sign_reference_opd_rms_um: Option<f64>,
+    #[serde(default)]
+    axis_reference_sphere_rms_um: Option<f64>,
     pupil_sampling_mode: String,
     #[serde(default)]
+    reference_sphere_center: Option<[f64; 3]>,
+    #[serde(default)]
+    reference_sphere_radius_mm: Option<f64>,
+    #[serde(default)]
+    reference_sphere_direction: Option<[f64; 3]>,
+    #[serde(default)]
+    exit_pupil_center: Option<[f64; 3]>,
+    #[serde(default)]
     reference_sphere_opd_grid: Option<Vec<Vec<Option<f64>>>>,
+    #[serde(default)]
+    unreferenced_opd_grid: Option<Vec<Vec<Option<f64>>>>,
+    #[serde(default)]
+    chief_ray_launch_origin: Option<[f64; 3]>,
+    #[serde(default)]
+    sample_ray_launch_origin_applied: Option<bool>,
+    #[serde(default)]
+    pupil_mask_grid: Option<Vec<Vec<Option<bool>>>>,
+    #[serde(default)]
+    display_fit: Option<Value>,
     display_opd_grid: Vec<Vec<Option<f64>>>,
     message: String,
 }
@@ -1689,10 +1848,19 @@ fn has_explicit_coord_params(row: &Value) -> bool {
 
 fn is_coord_trans_row(row: &Value) -> bool {
     let keys = [
-        "surfType", "type", "surfaceType", "surface_type", "surfTypeName",
-        "object type", "object", "Object",
-        "comment", "Comment",
-        "blockType", "block_type", "blockTypeName",
+        "surfType",
+        "type",
+        "surfaceType",
+        "surface_type",
+        "surfTypeName",
+        "object type",
+        "object",
+        "Object",
+        "comment",
+        "Comment",
+        "blockType",
+        "block_type",
+        "blockTypeName",
     ];
     for key in keys.iter() {
         if let Some(v) = get_field(row, key) {
@@ -1701,7 +1869,12 @@ fn is_coord_trans_row(row: &Value) -> bool {
                 if s.is_empty() {
                     continue;
                 }
-                if s == "ct" || s == "coordtrans" || s == "coordinatebreak" || s == "coord trans" || s == "coordinate break" {
+                if s == "ct"
+                    || s == "coordtrans"
+                    || s == "coordinatebreak"
+                    || s == "coord trans"
+                    || s == "coordinate break"
+                {
                     return true;
                 }
                 if s.contains("coord trans") || s.contains("coordinate break") {
@@ -1750,6 +1923,98 @@ fn is_gap_row(row: &Value) -> bool {
     })
 }
 
+const TRACE_FLAG_IDEAL_THIN_LENS: i32 = 128;
+const TRACE_FLAG_IDEAL_THIN_LENS_BACK: i32 = 256;
+
+fn is_ideal_thin_lens_row(row: &Value) -> bool {
+    if get_field(row, "_idealThinLens")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        return true;
+    }
+
+    ["_blockType", "blockType", "block_type", "blockTypeName"]
+        .iter()
+        .filter_map(|key| get_field(row, key).and_then(value_to_string))
+        .map(|value| compact(&value))
+        .any(|value| value == "thinlens" || value == "paraxial")
+}
+
+fn is_ideal_thin_lens_back_row(row: &Value) -> bool {
+    is_ideal_thin_lens_row(row)
+        && ["_surfaceRole", "surfaceRole"]
+            .iter()
+            .filter_map(|key| get_field(row, key).and_then(value_to_string))
+            .map(|value| compact(&value))
+            .any(|value| value == "back")
+}
+
+fn parse_ideal_thin_lens_focal(value: Option<&Value>) -> f64 {
+    let focal = value.and_then(value_to_f64).unwrap_or(f64::INFINITY);
+    if focal.is_finite() && focal.abs() >= 1.0e-12 {
+        focal
+    } else {
+        f64::INFINITY
+    }
+}
+
+fn ideal_thin_lens_focal_pair(row: &Value) -> (f64, f64) {
+    let scalar = get_field(row, "focalLength");
+    let x = get_field(row, "_thinLensFocalLengthX")
+        .or_else(|| get_field(row, "focalLengthX"))
+        .or(scalar)
+        .or_else(|| get_field(row, "_thinLensFocalLengthY"))
+        .or_else(|| get_field(row, "focalLengthY"));
+    let y = get_field(row, "_thinLensFocalLengthY")
+        .or_else(|| get_field(row, "focalLengthY"))
+        .or(scalar)
+        .or_else(|| get_field(row, "_thinLensFocalLengthX"))
+        .or_else(|| get_field(row, "focalLengthX"));
+    (
+        parse_ideal_thin_lens_focal(x),
+        parse_ideal_thin_lens_focal(y),
+    )
+}
+
+fn apply_ideal_thin_lens_local(
+    ldx: f64,
+    ldy: f64,
+    ldz: f64,
+    hit_x: f64,
+    hit_y: f64,
+    focal_x: f64,
+    focal_y: f64,
+) -> [f64; 3] {
+    if !ldz.is_finite() || ldz.abs() < 1.0e-12 {
+        return normalize3(ldx, ldy, ldz);
+    }
+
+    // Slopes are expressed against the fixed local +Z coordinate. The lens
+    // power changes sign while tracing in -Z, preserving reciprocity.
+    let z_sign = if ldz >= 0.0 { 1.0 } else { -1.0 };
+    let mut slope_x = ldx / ldz;
+    let mut slope_y = ldy / ldz;
+    if focal_x.is_finite() {
+        slope_x -= z_sign * hit_x / focal_x;
+    }
+    if focal_y.is_finite() {
+        slope_y -= z_sign * hit_y / focal_y;
+    }
+    normalize3(slope_x * z_sign, slope_y * z_sign, z_sign)
+}
+
+fn ideal_thin_lens_opd_mm(hit_x: f64, hit_y: f64, focal_x: f64, focal_y: f64) -> f64 {
+    let mut opd = 0.0;
+    if focal_x.is_finite() {
+        opd -= hit_x * hit_x / (2.0 * focal_x);
+    }
+    if focal_y.is_finite() {
+        opd -= hit_y * hit_y / (2.0 * focal_y);
+    }
+    opd
+}
+
 fn get_safe_thickness(row: &Value) -> f64 {
     if is_coord_trans_row(row) {
         if let Some(gap) = get_field(row, "__cooptGapThickness") {
@@ -1780,12 +2045,19 @@ fn get_safe_thickness(row: &Value) -> f64 {
         }
         return 0.0;
     }
-    thickness.and_then(value_to_f64).filter(|v| v.is_finite()).unwrap_or(0.0)
+    thickness
+        .and_then(value_to_f64)
+        .filter(|v| v.is_finite())
+        .unwrap_or(0.0)
 }
 
 fn infer_refractive_index_from_material(material_raw: &str) -> Option<f64> {
     let n = parse_refractive_index_from_material(material_raw);
-    if n > 0.0 { Some(n) } else { None }
+    if n > 0.0 {
+        Some(n)
+    } else {
+        None
+    }
 }
 
 fn parse_refractive_index_from_material(s: &str) -> f64 {
@@ -1839,7 +2111,10 @@ fn estimate_refractive_index_from_nd_vd(nd: f64, vd: f64, wavelength_um: f64) ->
     }
 }
 
-fn calculate_refractive_index_sellmeier(coeffs: &Map<String, Value>, wavelength_um: f64) -> Option<f64> {
+fn calculate_refractive_index_sellmeier(
+    coeffs: &Map<String, Value>,
+    wavelength_um: f64,
+) -> Option<f64> {
     if wavelength_um <= 0.0 {
         return None;
     }
@@ -1863,7 +2138,10 @@ fn calculate_refractive_index_sellmeier(coeffs: &Map<String, Value>, wavelength_
     }
 }
 
-fn calculate_refractive_index_schott(coeffs: &Map<String, Value>, wavelength_um: f64) -> Option<f64> {
+fn calculate_refractive_index_schott(
+    coeffs: &Map<String, Value>,
+    wavelength_um: f64,
+) -> Option<f64> {
     if wavelength_um <= 0.0 {
         return None;
     }
@@ -1898,6 +2176,15 @@ fn calculate_refractive_index_schott(coeffs: &Map<String, Value>, wavelength_um:
 }
 
 fn get_correct_refractive_index(row: &Value, wavelength_um: f64) -> f64 {
+    // Highest priority: explicit resolved index injected by the JS client
+    // (glass-catalog value at the exact wavelength). Guarantees JS parity.
+    if let Some(n) = get_field(row, "__cooptResolvedRindex")
+        .and_then(value_to_f64)
+        .filter(|v| v.is_finite() && *v > 0.0)
+    {
+        return n;
+    }
+
     if let Some(m) = get_field(row, "material").and_then(value_to_string) {
         let n = parse_refractive_index_from_material(&m);
         if n > 0.0 {
@@ -1963,16 +2250,35 @@ fn parse_coord_trans_params(row: &Value) -> (f64, f64, f64, f64, f64, f64, i32) 
         return (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1);
     }
 
-    let decenter_x = get_field_from_params(row, "decenterX").and_then(value_to_f64).unwrap_or(0.0);
-    let decenter_y = get_field_from_params(row, "decenterY").and_then(value_to_f64).unwrap_or(0.0);
-    let decenter_z = get_field_from_params(row, "decenterZ").and_then(value_to_f64).unwrap_or(0.0);
-    let tilt_x = get_field_from_params(row, "tiltX").and_then(value_to_f64).unwrap_or(0.0);
-    let tilt_y = get_field_from_params(row, "tiltY").and_then(value_to_f64).unwrap_or(0.0);
-    let tilt_z = get_field_from_params(row, "tiltZ").and_then(value_to_f64).unwrap_or(0.0);
+    let decenter_x = get_field_from_params(row, "decenterX")
+        .and_then(value_to_f64)
+        .unwrap_or(0.0);
+    let decenter_y = get_field_from_params(row, "decenterY")
+        .and_then(value_to_f64)
+        .unwrap_or(0.0);
+    let decenter_z = get_field_from_params(row, "decenterZ")
+        .and_then(value_to_f64)
+        .unwrap_or(0.0);
+    let tilt_x = get_field_from_params(row, "tiltX")
+        .and_then(value_to_f64)
+        .unwrap_or(0.0);
+    let tilt_y = get_field_from_params(row, "tiltY")
+        .and_then(value_to_f64)
+        .unwrap_or(0.0);
+    let tilt_z = get_field_from_params(row, "tiltZ")
+        .and_then(value_to_f64)
+        .unwrap_or(0.0);
 
     let order_candidate = get_field(row, "order").or_else(|| get_field(row, "coef1"));
-    let order_raw = order_candidate.and_then(value_to_string).and_then(|s| s.trim().parse::<i32>().ok()).unwrap_or(1);
-    let transform_order = if order_raw == 0 || order_raw == 1 { order_raw } else { 1 };
+    let order_raw = order_candidate
+        .and_then(value_to_string)
+        .and_then(|s| s.trim().parse::<i32>().ok())
+        .unwrap_or(1);
+    let transform_order = if order_raw == 0 || order_raw == 1 {
+        order_raw
+    } else {
+        1
+    };
 
     (
         decenter_x,
@@ -1995,15 +2301,30 @@ fn normalize_coord_trans_row(row: &Value) -> Value {
     }
 
     let mut out = row.clone();
-    let decenter_x = get_field(row, "semidia").and_then(value_to_f64).unwrap_or(0.0);
-    let decenter_y = get_field(row, "material").and_then(value_to_f64).unwrap_or(0.0);
+    let decenter_x = get_field(row, "semidia")
+        .and_then(value_to_f64)
+        .unwrap_or(0.0);
+    let decenter_y = get_field(row, "material")
+        .and_then(value_to_f64)
+        .unwrap_or(0.0);
     let decenter_z = 0.0;
-    let tilt_x = get_field(row, "rindex").and_then(value_to_f64).unwrap_or(0.0);
+    let tilt_x = get_field(row, "rindex")
+        .and_then(value_to_f64)
+        .unwrap_or(0.0);
     let tilt_y = get_field(row, "abbe").and_then(value_to_f64).unwrap_or(0.0);
-    let tilt_z = get_field(row, "conic").and_then(value_to_f64).unwrap_or(0.0);
+    let tilt_z = get_field(row, "conic")
+        .and_then(value_to_f64)
+        .unwrap_or(0.0);
     let order_candidate = get_field(row, "order").or_else(|| get_field(row, "coef1"));
-    let order_raw = order_candidate.and_then(value_to_string).and_then(|s| s.trim().parse::<i32>().ok()).unwrap_or(1);
-    let order = if order_raw == 0 || order_raw == 1 { order_raw } else { 1 };
+    let order_raw = order_candidate
+        .and_then(value_to_string)
+        .and_then(|s| s.trim().parse::<i32>().ok())
+        .unwrap_or(1);
+    let order = if order_raw == 0 || order_raw == 1 {
+        order_raw
+    } else {
+        1
+    };
 
     if let Value::Object(map) = &mut out {
         map.insert("decenterX".to_string(), Value::from(decenter_x));
@@ -2121,7 +2442,13 @@ fn aspheric_sag(r: f64, radius: f64, conic: f64, coefs: &[f64; 10], mode_odd: bo
     base + asphere
 }
 
-fn aspheric_sag_derivative(r: f64, radius: f64, conic: f64, coefs: &[f64; 10], mode_odd: bool) -> f64 {
+fn aspheric_sag_derivative(
+    r: f64,
+    radius: f64,
+    conic: f64,
+    coefs: &[f64; 10],
+    mode_odd: bool,
+) -> f64 {
     if !radius.is_finite() || radius == 0.0 || r < EPS_R {
         return 0.0;
     }
@@ -2171,7 +2498,14 @@ fn toric_rotate_to_local_xy(x: f64, y: f64, axis_deg: f64) -> (f64, f64, f64, f6
     (x_rot, y_rot, cos_a, sin_a)
 }
 
-fn toric_surface_sag(x: f64, y: f64, radius_x: f64, radius_y: f64, conic: f64, axis_deg: f64) -> f64 {
+fn toric_surface_sag(
+    x: f64,
+    y: f64,
+    radius_x: f64,
+    radius_y: f64,
+    conic: f64,
+    axis_deg: f64,
+) -> f64 {
     if !x.is_finite() || !y.is_finite() {
         return f64::NAN;
     }
@@ -2189,7 +2523,11 @@ fn toric_surface_sag(x: f64, y: f64, radius_x: f64, radius_y: f64, conic: f64, a
             return f64::NAN;
         }
         let sag_x_abs = x2 / (abs_rx * (1.0 + sqrt_term_x.sqrt()));
-        sag_x = if radius_x > 0.0 { sag_x_abs } else { -sag_x_abs };
+        sag_x = if radius_x > 0.0 {
+            sag_x_abs
+        } else {
+            -sag_x_abs
+        };
     }
 
     let mut sag_y = 0.0_f64;
@@ -2200,14 +2538,29 @@ fn toric_surface_sag(x: f64, y: f64, radius_x: f64, radius_y: f64, conic: f64, a
             return f64::NAN;
         }
         let sag_y_abs = y2 / (abs_ry * (1.0 + sqrt_term_y.sqrt()));
-        sag_y = if radius_y > 0.0 { sag_y_abs } else { -sag_y_abs };
+        sag_y = if radius_y > 0.0 {
+            sag_y_abs
+        } else {
+            -sag_y_abs
+        };
     }
 
     let out = sag_x + sag_y;
-    if out.is_finite() { out } else { f64::NAN }
+    if out.is_finite() {
+        out
+    } else {
+        f64::NAN
+    }
 }
 
-fn toric_sag_derivatives(x: f64, y: f64, radius_x: f64, radius_y: f64, conic: f64, axis_deg: f64) -> (f64, f64) {
+fn toric_sag_derivatives(
+    x: f64,
+    y: f64,
+    radius_x: f64,
+    radius_y: f64,
+    conic: f64,
+    axis_deg: f64,
+) -> (f64, f64) {
     if !x.is_finite() || !y.is_finite() {
         return (f64::NAN, f64::NAN);
     }
@@ -2268,7 +2621,13 @@ fn intersect_toric_internal(
     let dx = ray[3];
     let dy = ray[4];
     let dz = ray[5];
-    if !ox.is_finite() || !oy.is_finite() || !oz.is_finite() || !dx.is_finite() || !dy.is_finite() || !dz.is_finite() {
+    if !ox.is_finite()
+        || !oy.is_finite()
+        || !oz.is_finite()
+        || !dx.is_finite()
+        || !dy.is_finite()
+        || !dz.is_finite()
+    {
         return f64::NAN;
     }
 
@@ -2296,7 +2655,11 @@ fn intersect_toric_internal(
     guesses.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
 
     let max_iter = if max_iter <= 0 { 20 } else { max_iter } as usize;
-    let tol = if tol.is_finite() && tol > 0.0 { tol } else { 1e-7 };
+    let tol = if tol.is_finite() && tol > 0.0 {
+        tol
+    } else {
+        1e-7
+    };
 
     for guess in guesses.iter() {
         let mut t = *guess;
@@ -2398,12 +2761,22 @@ fn intersect_aspheric_internal(
     let dy = ray[4];
     let dz = ray[5];
 
-    if !ox.is_finite() || !oy.is_finite() || !oz.is_finite() || !dx.is_finite() || !dy.is_finite() || !dz.is_finite() {
+    if !ox.is_finite()
+        || !oy.is_finite()
+        || !oz.is_finite()
+        || !dx.is_finite()
+        || !dy.is_finite()
+        || !dz.is_finite()
+    {
         return f64::NAN;
     }
 
     let (semidia_raw, radius, conic, coefs) = parse_params(params);
-    let semidia = if semidia_raw.is_finite() && semidia_raw > 0.0 { semidia_raw } else { f64::INFINITY };
+    let semidia = if semidia_raw.is_finite() && semidia_raw > 0.0 {
+        semidia_raw
+    } else {
+        f64::INFINITY
+    };
     let mut guesses: Vec<f64> = Vec::new();
     if radius.is_finite() && radius != 0.0 {
         let cz = radius;
@@ -2443,7 +2816,11 @@ fn intersect_aspheric_internal(
     guesses.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
 
     let max_iter = if max_iter <= 0 { 20 } else { max_iter } as usize;
-    let tol = if tol.is_finite() && tol > 0.0 { tol } else { 1e-7 };
+    let tol = if tol.is_finite() && tol > 0.0 {
+        tol
+    } else {
+        1e-7
+    };
 
     for guess in guesses.iter() {
         let mut t = *guess;
@@ -2533,7 +2910,13 @@ pub fn intersect_aspheric_rt10_batch(
 
     for i in 0..ray_count {
         let offset = i * 6;
-        let t = intersect_aspheric_internal(&rays[offset..offset + 6], params, mode_odd != 0, max_iter, tol);
+        let t = intersect_aspheric_internal(
+            &rays[offset..offset + 6],
+            params,
+            mode_odd != 0,
+            max_iter,
+            tol,
+        );
         out[i] = t;
     }
 
@@ -2541,11 +2924,7 @@ pub fn intersect_aspheric_rt10_batch(
 }
 
 #[wasm_bindgen]
-pub fn surface_normal_aspheric_rt10(
-    pt: &[f64],
-    params: &[f64],
-    mode_odd: i32,
-) -> Vec<f64> {
+pub fn surface_normal_aspheric_rt10(pt: &[f64], params: &[f64], mode_odd: i32) -> Vec<f64> {
     if pt.len() < 3 {
         return vec![0.0, 0.0, 1.0];
     }
@@ -2604,12 +2983,435 @@ pub fn surface_normal_aspheric_rt10_batch(
     out
 }
 
+fn jacobi_recurrence_coefficients(n: usize, alpha: f64, beta: f64) -> (f64, f64, f64) {
+    if n == 0 {
+        return (1.0 + 0.5 * (alpha + beta), 0.5 * (alpha - beta), 1.0);
+    }
+
+    let n1 = (n + 1) as f64;
+    let sum = alpha + beta;
+    let a_num = (2.0 * n as f64 + sum + 1.0) * (2.0 * n as f64 + sum + 2.0);
+    let a_den = 2.0 * n1 * (n as f64 + sum + 1.0);
+    let a = a_num / a_den;
+    let b = ((alpha * alpha) - (beta * beta)) * (2.0 * n as f64 + sum + 1.0)
+        / (2.0 * n1 * (n as f64 + sum + 1.0) * (2.0 * n as f64 + sum));
+    let c = (n as f64 + alpha) * (n as f64 + beta) * (2.0 * n as f64 + sum + 2.0)
+        / (n1 * (n as f64 + sum + 1.0) * (2.0 * n as f64 + sum));
+    (a, b, c)
+}
+
+fn jacobi_polynomial_with_derivative(n: usize, alpha: f64, beta: f64, x: f64) -> (f64, f64) {
+    if !x.is_finite() {
+        return (f64::NAN, f64::NAN);
+    }
+    if n == 0 {
+        return (1.0, 0.0);
+    }
+
+    let p1 = alpha + 1.0 + (alpha + beta + 2.0) * ((x - 1.0) * 0.5);
+    let dp1 = 0.5 * (alpha + beta + 2.0);
+    if n == 1 {
+        return (p1, dp1);
+    }
+
+    let mut pnm2 = 1.0;
+    let mut dpnm2 = 0.0;
+    let mut pnm1 = p1;
+    let mut dpnm1 = dp1;
+    let mut pn = p1;
+    let mut dpn = dp1;
+
+    for i in 2..=n {
+        let (a, b, c) = jacobi_recurrence_coefficients(i - 1, alpha, beta);
+        let lin = a * x + b;
+        pn = lin * pnm1 - c * pnm2;
+        dpn = a * pnm1 + lin * dpnm1 - c * dpnm2;
+        pnm2 = pnm1;
+        dpnm2 = dpnm1;
+        pnm1 = pn;
+        dpnm1 = dpn;
+    }
+
+    (pn, dpn)
+}
+
+fn parse_qcon_params(params: &[f64]) -> (f64, f64, f64, f64, f64, [f64; 10]) {
+    let semidia = get_param(params, 0, 0.0);
+    let radius = get_param(params, 1, 0.0);
+    let conic = get_param(params, 2, 0.0);
+    let qcon_nrad = get_param(params, 3, 0.0);
+    let qcon_offset = get_param(params, 4, 0.0);
+    let mut coefs = [0.0_f64; 10];
+    for i in 0..10 {
+        coefs[i] = get_param(params, 5 + i, 0.0);
+    }
+    (semidia, radius, conic, qcon_nrad, qcon_offset, coefs)
+}
+
+fn resolve_qcon_scale(semidia: f64, radius: f64, qcon_nrad: f64) -> f64 {
+    if qcon_nrad.is_finite() && qcon_nrad > 0.0 {
+        return if semidia.is_finite() && semidia > 0.0 {
+            qcon_nrad.abs().max(semidia.abs())
+        } else {
+            qcon_nrad.abs()
+        };
+    }
+    if semidia.is_finite() && semidia > 0.0 {
+        return semidia.abs();
+    }
+    if radius.is_finite() && radius != 0.0 {
+        return radius.abs();
+    }
+    1.0
+}
+
+fn get_effective_qcon_term_count(coefs: &[f64; 10]) -> usize {
+    for i in (0..coefs.len()).rev() {
+        if coefs[i] != 0.0 {
+            return i + 1;
+        }
+    }
+    0
+}
+
+fn qcon_sag_deviation(r: f64, semidia: f64, radius: f64, qcon_nrad: f64, coefs: &[f64; 10]) -> f64 {
+    if !r.is_finite() {
+        return f64::NAN;
+    }
+    let scale = resolve_qcon_scale(semidia, radius, qcon_nrad);
+    if !scale.is_finite() || scale <= 0.0 {
+        return f64::NAN;
+    }
+
+    let u = r / scale;
+    let u2 = u * u;
+    let x = 2.0 * u2 - 1.0;
+    let u4 = u2 * u2;
+    let terms = get_effective_qcon_term_count(coefs);
+    let mut sag = 0.0_f64;
+
+    for i in 0..terms {
+        let coef = coefs[i];
+        if coef == 0.0 {
+            continue;
+        }
+        let (pn, _) = jacobi_polynomial_with_derivative(i, 0.0, 4.0, x);
+        sag += coef * (u4 * pn);
+    }
+
+    sag
+}
+
+fn qcon_sag_derivative(
+    r: f64,
+    semidia: f64,
+    radius: f64,
+    qcon_nrad: f64,
+    coefs: &[f64; 10],
+) -> f64 {
+    if !r.is_finite() {
+        return f64::NAN;
+    }
+    if r == 0.0 {
+        return 0.0;
+    }
+
+    let scale = resolve_qcon_scale(semidia, radius, qcon_nrad);
+    if !scale.is_finite() || scale <= 0.0 {
+        return f64::NAN;
+    }
+
+    let u = r / scale;
+    let u2 = u * u;
+    let x = 2.0 * u2 - 1.0;
+    let terms = get_effective_qcon_term_count(coefs);
+    let mut derivative = 0.0_f64;
+
+    for i in 0..terms {
+        let coef = coefs[i];
+        if coef == 0.0 {
+            continue;
+        }
+        let (pn, d_pn_dx) = jacobi_polynomial_with_derivative(i, 0.0, 4.0, x);
+        derivative += coef * ((4.0 * u * u2 * pn) + (4.0 * u * u2 * u2 * d_pn_dx)) / scale;
+    }
+
+    derivative
+}
+
+fn qcon_total_sag(
+    r: f64,
+    semidia: f64,
+    radius: f64,
+    conic: f64,
+    qcon_nrad: f64,
+    qcon_offset: f64,
+    coefs: &[f64; 10],
+) -> f64 {
+    let base = aspheric_sag(r, radius, conic, &[0.0_f64; 10], false);
+    let deviation = qcon_sag_deviation(r, semidia, radius, qcon_nrad, coefs);
+    base + deviation + qcon_offset
+}
+
+fn qcon_total_sag_derivative(
+    r: f64,
+    semidia: f64,
+    radius: f64,
+    conic: f64,
+    qcon_nrad: f64,
+    coefs: &[f64; 10],
+) -> f64 {
+    let base = aspheric_sag_derivative(r, radius, conic, &[0.0_f64; 10], false);
+    let deviation = qcon_sag_derivative(r, semidia, radius, qcon_nrad, coefs);
+    base + deviation
+}
+
+fn intersect_qcon_internal(
+    ray: &[f64],
+    params: &[f64],
+    _mode_odd: bool,
+    max_iter: i32,
+    tol: f64,
+) -> f64 {
+    if ray.len() < 6 {
+        return f64::NAN;
+    }
+
+    let ox = ray[0];
+    let oy = ray[1];
+    let oz = ray[2];
+    let dx = ray[3];
+    let dy = ray[4];
+    let dz = ray[5];
+
+    if !ox.is_finite()
+        || !oy.is_finite()
+        || !oz.is_finite()
+        || !dx.is_finite()
+        || !dy.is_finite()
+        || !dz.is_finite()
+    {
+        return f64::NAN;
+    }
+
+    let (semidia_raw, radius, conic, qcon_nrad, qcon_offset, coefs) = parse_qcon_params(params);
+    let semidia = if semidia_raw.is_finite() && semidia_raw > 0.0 {
+        semidia_raw
+    } else {
+        f64::INFINITY
+    };
+    let mut guesses: Vec<f64> = Vec::new();
+
+    // Keep the initial guess strategy aligned with intersect_aspheric_internal.
+    if radius.is_finite() && radius != 0.0 {
+        let cz = radius;
+        let a = dx * dx + dy * dy + dz * dz;
+        let b = 2.0 * (ox * dx + oy * dy + (oz - cz) * dz);
+        let c = ox * ox + oy * oy + (oz - cz) * (oz - cz) - radius * radius;
+        let d = b * b - 4.0 * a * c;
+        if d >= 0.0 {
+            let sqrt_d = d.sqrt();
+            let t1 = (-b - sqrt_d) / (2.0 * a);
+            let t2 = (-b + sqrt_d) / (2.0 * a);
+            if t1 > 1e-10 {
+                guesses.push(t1);
+            }
+            if t2 > 1e-10 {
+                guesses.push(t2);
+            }
+        }
+    }
+
+    if dz.abs() > 1e-10 {
+        let t_plane = -oz / dz;
+        if t_plane > 1e-10 {
+            guesses.push(t_plane);
+        }
+    }
+
+    if guesses.is_empty() {
+        guesses.push(0.01);
+        guesses.push(1.0);
+        guesses.push(10.0);
+    } else if guesses.len() == 1 {
+        guesses.push(1.0);
+    }
+
+    guesses.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    guesses.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+
+    let max_iter = if max_iter <= 0 { 20 } else { max_iter } as usize;
+    let tol = if tol.is_finite() && tol > 0.0 {
+        tol
+    } else {
+        1e-7
+    };
+
+    for guess in guesses.iter() {
+        let mut t = *guess;
+        let mut last_valid_t = f64::NAN;
+        let mut last_valid_f = f64::INFINITY;
+
+        for _ in 0..max_iter {
+            let px = ox + dx * t;
+            let py = oy + dy * t;
+            let pz = oz + dz * t;
+            let r = (px * px + py * py).sqrt();
+            let sag = qcon_total_sag(r, semidia, radius, conic, qcon_nrad, qcon_offset, &coefs);
+            let f = pz - sag;
+
+            if r <= semidia && f.abs() < last_valid_f.abs() {
+                last_valid_t = t;
+                last_valid_f = f;
+            }
+
+            if f.abs() < tol {
+                return t;
+            }
+
+            let dzdr = qcon_total_sag_derivative(r, semidia, radius, conic, qcon_nrad, &coefs);
+            let r_safe = if r > EPS_R { r } else { EPS_R };
+            let d_fdt = dz - dzdr * (px * dx + py * dy) / r_safe;
+
+            if d_fdt.abs() < 1e-12 {
+                break;
+            }
+
+            let delta_t = f / d_fdt;
+            let max_delta = t.abs() * 0.5 + 1.0;
+            if delta_t.abs() > max_delta {
+                t -= delta_t.signum() * max_delta;
+            } else {
+                t -= delta_t;
+            }
+
+            if t < -10000.0 || t > 10000.0 {
+                break;
+            }
+        }
+
+        let px = ox + dx * t;
+        let py = oy + dy * t;
+        let pz = oz + dz * t;
+        let r = (px * px + py * py).sqrt();
+        let sag = qcon_total_sag(r, semidia, radius, conic, qcon_nrad, qcon_offset, &coefs);
+        let f = pz - sag;
+        if f.abs() < tol * 10.0 && r <= semidia * 1.1 {
+            return t;
+        }
+
+        if last_valid_t.is_finite() && last_valid_f.abs() < tol * 50.0 {
+            return last_valid_t;
+        }
+    }
+
+    f64::NAN
+}
+
 #[wasm_bindgen]
-pub fn batch_mat3_mul_vec3(
-    mat: &[f64],
-    vecs: &[f64],
-    count: usize,
+pub fn intersect_qcon_surface(
+    ray: &[f64],
+    params: &[f64],
+    _mode_odd: i32,
+    max_iter: i32,
+    tol: f64,
+) -> f64 {
+    intersect_qcon_internal(ray, params, false, max_iter, tol)
+}
+
+#[wasm_bindgen]
+pub fn intersect_qcon_surface_batch(
+    rays: &[f64],
+    ray_count: usize,
+    params: &[f64],
+    _mode_odd: i32,
+    max_iter: i32,
+    tol: f64,
 ) -> Vec<f64> {
+    let mut out = vec![f64::NAN; ray_count];
+    if rays.len() < ray_count * 6 {
+        return out;
+    }
+
+    for i in 0..ray_count {
+        let offset = i * 6;
+        let t = intersect_qcon_internal(&rays[offset..offset + 6], params, false, max_iter, tol);
+        out[i] = t;
+    }
+
+    out
+}
+
+#[wasm_bindgen]
+pub fn surface_normal_qcon_surface(pt: &[f64], params: &[f64], _mode_odd: i32) -> Vec<f64> {
+    if pt.len() < 3 {
+        return vec![0.0, 0.0, 1.0];
+    }
+
+    let x = pt[0];
+    let y = pt[1];
+    let r = (x * x + y * y).sqrt();
+    if r < EPS_R {
+        return vec![0.0, 0.0, 1.0];
+    }
+
+    let (semidia_raw, radius, conic, qcon_nrad, _qcon_offset, coefs) = parse_qcon_params(params);
+    let semidia = if semidia_raw.is_finite() && semidia_raw > 0.0 {
+        semidia_raw
+    } else {
+        f64::INFINITY
+    };
+    let dzdr = qcon_total_sag_derivative(r, semidia, radius, conic, qcon_nrad, &coefs);
+    let dzdx = dzdr * (x / r);
+    let dzdy = dzdr * (y / r);
+    let n = normalize3(-dzdx, -dzdy, 1.0);
+    vec![n[0], n[1], n[2]]
+}
+
+#[wasm_bindgen]
+pub fn surface_normal_qcon_surface_batch(
+    points: &[f64],
+    count: usize,
+    params: &[f64],
+    _mode_odd: i32,
+) -> Vec<f64> {
+    let mut out = vec![0.0_f64; count * 3];
+    if points.len() < count * 3 {
+        return out;
+    }
+
+    let (semidia_raw, radius, conic, qcon_nrad, _qcon_offset, coefs) = parse_qcon_params(params);
+    let semidia = if semidia_raw.is_finite() && semidia_raw > 0.0 {
+        semidia_raw
+    } else {
+        f64::INFINITY
+    };
+    for i in 0..count {
+        let base = i * 3;
+        let x = points[base];
+        let y = points[base + 1];
+        let r = (x * x + y * y).sqrt();
+        if r < EPS_R {
+            out[base] = 0.0;
+            out[base + 1] = 0.0;
+            out[base + 2] = 1.0;
+            continue;
+        }
+
+        let dzdr = qcon_total_sag_derivative(r, semidia, radius, conic, qcon_nrad, &coefs);
+        let dzdx = dzdr * (x / r);
+        let dzdy = dzdr * (y / r);
+        let n = normalize3(-dzdx, -dzdy, 1.0);
+        out[base] = n[0];
+        out[base + 1] = n[1];
+        out[base + 2] = n[2];
+    }
+
+    out
+}
+
+#[wasm_bindgen]
+pub fn batch_mat3_mul_vec3(mat: &[f64], vecs: &[f64], count: usize) -> Vec<f64> {
     let mut out = vec![0.0_f64; count * 3];
     if mat.len() < 9 || vecs.len() < count * 3 {
         return out;
@@ -2743,20 +3545,43 @@ pub fn refract_ray_batch(
         let dx = dirs[j];
         let dy = dirs[j + 1];
         let dz = dirs[j + 2];
-        let nx = normals[j];
-        let ny = normals[j + 1];
-        let nz = normals[j + 2];
+        let mut nx = normals[j];
+        let mut ny = normals[j + 1];
+        let mut nz = normals[j + 2];
         let n1v = n1[i];
         let n2v = n2[i];
-        if !dx.is_finite() || !dy.is_finite() || !dz.is_finite() ||
-           !nx.is_finite() || !ny.is_finite() || !nz.is_finite() ||
-           !n1v.is_finite() || !n2v.is_finite() || n2v == 0.0 {
+        if !dx.is_finite()
+            || !dy.is_finite()
+            || !dz.is_finite()
+            || !nx.is_finite()
+            || !ny.is_finite()
+            || !nz.is_finite()
+            || !n1v.is_finite()
+            || !n2v.is_finite()
+            || n2v == 0.0
+        {
             continue;
         }
 
-        let cos_i = -(nx * dx + ny * dy + nz * dz);
+        let d_dot_n = dx * nx + dy * ny + dz * nz;
+        if d_dot_n > 0.0 {
+            nx = -nx;
+            ny = -ny;
+            nz = -nz;
+        }
+
+        let mut cos_i = -(nx * dx + ny * dy + nz * dz);
+        if cos_i < 0.0 {
+            cos_i = 0.0;
+        }
+        if cos_i > 1.0 {
+            cos_i = 1.0;
+        }
         let eta = n1v / n2v;
-        let k = 1.0 - eta * eta * (1.0 - cos_i * cos_i);
+        let mut k = 1.0 - eta * eta * (1.0 - cos_i * cos_i);
+        if k < 0.0 && k > -1.0e-10 {
+            k = 0.0;
+        }
         if k < 0.0 {
             continue;
         }
@@ -2774,11 +3599,7 @@ pub fn refract_ray_batch(
 }
 
 #[wasm_bindgen]
-pub fn reflect_ray_batch(
-    dirs: &[f64],
-    normals: &[f64],
-    count: usize,
-) -> Vec<f64> {
+pub fn reflect_ray_batch(dirs: &[f64], normals: &[f64], count: usize) -> Vec<f64> {
     let mut out = vec![f64::NAN; count * 3];
     if dirs.len() < count * 3 || normals.len() < count * 3 {
         return out;
@@ -2792,8 +3613,13 @@ pub fn reflect_ray_batch(
         let nx = normals[j];
         let ny = normals[j + 1];
         let nz = normals[j + 2];
-        if !dx.is_finite() || !dy.is_finite() || !dz.is_finite() ||
-           !nx.is_finite() || !ny.is_finite() || !nz.is_finite() {
+        if !dx.is_finite()
+            || !dy.is_finite()
+            || !dz.is_finite()
+            || !nx.is_finite()
+            || !ny.is_finite()
+            || !nz.is_finite()
+        {
             continue;
         }
 
@@ -2811,12 +3637,7 @@ pub fn reflect_ray_batch(
 }
 
 #[wasm_bindgen]
-pub fn advance_ray_batch(
-    pos: &[f64],
-    dirs: &[f64],
-    thickness: f64,
-    count: usize,
-) -> Vec<f64> {
+pub fn advance_ray_batch(pos: &[f64], dirs: &[f64], thickness: f64, count: usize) -> Vec<f64> {
     let mut out = vec![0.0_f64; count * 3];
     if pos.len() < count * 3 || dirs.len() < count * 3 {
         return out;
@@ -2837,9 +3658,7 @@ pub fn advance_ray_batch(
 }
 
 #[wasm_bindgen]
-pub fn calculate_surface_origins(
-    optical_system_rows: Vec<JsValue>,
-) -> Result<JsValue, JsValue> {
+pub fn calculate_surface_origins(optical_system_rows: Vec<JsValue>) -> Result<JsValue, JsValue> {
     let mut rows: Vec<Value> = Vec::new();
     for row in optical_system_rows {
         match serde_wasm_bindgen::from_value::<Value>(row) {
@@ -2860,12 +3679,17 @@ pub fn calculate_surface_origins(
 
     for s in 0..normalized.len() {
         let surface = &normalized[s];
-        let previous = if s > 0 { Some(&normalized[s - 1]) } else { None };
+        let previous = if s > 0 {
+            Some(&normalized[s - 1])
+        } else {
+            None
+        };
         let mut surface_origin;
         let mut surface_rot;
 
         if is_coord_trans_row(surface) {
-            let (decenter_x, decenter_y, decenter_z, tilt_x, tilt_y, tilt_z, transform_order) = parse_coord_trans_params(surface);
+            let (decenter_x, decenter_y, decenter_z, tilt_x, tilt_y, tilt_z, transform_order) =
+                parse_coord_trans_params(surface);
             let mut thickness = previous.map(get_safe_thickness).unwrap_or(0.0);
             if !thickness.is_finite() {
                 thickness = 0.0;
@@ -2881,13 +3705,25 @@ pub fn calculate_surface_origins(
                 let dx_term = vec3_scale(apply_matrix_to_vec3(prev_rot, ex), decenter_x);
                 let dy_term = vec3_scale(apply_matrix_to_vec3(prev_rot, ey), decenter_y);
                 let dz_term = vec3_scale(apply_matrix_to_vec3(prev_rot, ez), decenter_z);
-                surface_origin = vec3_add(vec3_add(vec3_add(vec3_add(current_origin, tz_term), dx_term), dy_term), dz_term);
+                surface_origin = vec3_add(
+                    vec3_add(
+                        vec3_add(vec3_add(current_origin, tz_term), dx_term),
+                        dy_term,
+                    ),
+                    dz_term,
+                );
             } else {
                 let tz_term = vec3_scale(apply_matrix_to_vec3(prev_rot, ez), thickness);
                 let dx_term = vec3_scale(apply_matrix_to_vec3(new_rot, ex), decenter_x);
                 let dy_term = vec3_scale(apply_matrix_to_vec3(new_rot, ey), decenter_y);
                 let dz_term = vec3_scale(apply_matrix_to_vec3(new_rot, ez), decenter_z);
-                surface_origin = vec3_add(vec3_add(vec3_add(vec3_add(current_origin, tz_term), dx_term), dy_term), dz_term);
+                surface_origin = vec3_add(
+                    vec3_add(
+                        vec3_add(vec3_add(current_origin, tz_term), dx_term),
+                        dy_term,
+                    ),
+                    dz_term,
+                );
             }
         } else {
             let mut thickness = previous.map(get_safe_thickness).unwrap_or(0.0);
@@ -2899,8 +3735,14 @@ pub fn calculate_surface_origins(
             surface_rot = current_rot;
         }
 
-        if !surface_origin[0].is_finite() || !surface_origin[1].is_finite() || !surface_origin[2].is_finite() {
-            if !(current_origin[0].is_finite() && current_origin[1].is_finite() && current_origin[2].is_finite()) {
+        if !surface_origin[0].is_finite()
+            || !surface_origin[1].is_finite()
+            || !surface_origin[2].is_finite()
+        {
+            if !(current_origin[0].is_finite()
+                && current_origin[1].is_finite()
+                && current_origin[2].is_finite())
+            {
                 surface_origin = [0.0, 0.0, 0.0];
             }
         }
@@ -2912,7 +3754,9 @@ pub fn calculate_surface_origins(
             [0.0, 0.0, 0.0, 1.0],
         ];
 
-        let surface_type = get_field(surface, "surfType").and_then(value_to_string).unwrap_or_default();
+        let surface_type = get_field(surface, "surfType")
+            .and_then(value_to_string)
+            .unwrap_or_default();
         let mut debug = serde_json::json!({
             "surfaceIndex": s + 1,
             "surfaceType": surface_type,
@@ -2923,23 +3767,33 @@ pub fn calculate_surface_origins(
         });
 
         if is_coord_trans_row(surface) {
-            let (decenter_x, decenter_y, decenter_z, tilt_x, tilt_y, tilt_z, transform_order) = parse_coord_trans_params(surface);
+            let (decenter_x, decenter_y, decenter_z, tilt_x, tilt_y, tilt_z, transform_order) =
+                parse_coord_trans_params(surface);
             if let Value::Object(map) = &mut debug {
-                map.insert("cbParams".to_string(), serde_json::json!({
-                    "decenterX": decenter_x,
-                    "decenterY": decenter_y,
-                    "decenterZ": decenter_z,
-                    "tiltX": tilt_x,
-                    "tiltY": tilt_y,
-                    "tiltZ": tilt_z,
-                    "transformOrder": transform_order
-                }));
-                map.insert("previousOrigin".to_string(), serde_json::json!({
-                    "x": current_origin[0],
-                    "y": current_origin[1],
-                    "z": current_origin[2]
-                }));
-                map.insert("thickness".to_string(), serde_json::json!(previous.map(get_safe_thickness).unwrap_or(0.0)));
+                map.insert(
+                    "cbParams".to_string(),
+                    serde_json::json!({
+                        "decenterX": decenter_x,
+                        "decenterY": decenter_y,
+                        "decenterZ": decenter_z,
+                        "tiltX": tilt_x,
+                        "tiltY": tilt_y,
+                        "tiltZ": tilt_z,
+                        "transformOrder": transform_order
+                    }),
+                );
+                map.insert(
+                    "previousOrigin".to_string(),
+                    serde_json::json!({
+                        "x": current_origin[0],
+                        "y": current_origin[1],
+                        "z": current_origin[2]
+                    }),
+                );
+                map.insert(
+                    "thickness".to_string(),
+                    serde_json::json!(previous.map(get_safe_thickness).unwrap_or(0.0)),
+                );
             }
         }
 
@@ -2974,13 +3828,13 @@ pub fn trace_ray_batch_with_system_json(
     // Parse system metadata JSON
     let system_meta: Value = match serde_json::from_str(&system_meta_json) {
         Ok(v) => v,
-        Err(e) => return Err(JsValue::from_str(&format!("Invalid JSON: {}", e)))
+        Err(e) => return Err(JsValue::from_str(&format!("Invalid JSON: {}", e))),
     };
 
     // Extract ray count from metadata
     let ray_count = match system_meta.get("rayCount") {
         Some(Value::Number(n)) => n.as_u64().unwrap_or(0) as usize,
-        _ => return Err(JsValue::from_str("Missing rayCount in metadata"))
+        _ => return Err(JsValue::from_str("Missing rayCount in metadata")),
     };
 
     if ray_count == 0 {
@@ -2994,11 +3848,15 @@ pub fn trace_ray_batch_with_system_json(
     // Get rows from system metadata
     let rows = match system_meta.get("rows") {
         Some(Value::Array(r)) => r.clone(),
-        _ => return Err(JsValue::from_str("Missing rows array in metadata"))
+        _ => return Err(JsValue::from_str("Missing rows array in metadata")),
     };
 
     if rows.len() < row_count {
-        return Err(JsValue::from_str(&format!("Expected {} rows, got {}", row_count, rows.len())));
+        return Err(JsValue::from_str(&format!(
+            "Expected {} rows, got {}",
+            row_count,
+            rows.len()
+        )));
     }
 
     // Current refractive index for all rays
@@ -3012,9 +3870,7 @@ pub fn trace_ray_batch_with_system_json(
 
         // Extract surface parameters from row metadata
         let params_vec = match row.get("params") {
-            Some(Value::Array(p)) => {
-                p.iter().filter_map(|v| value_to_f64(v)).collect::<Vec<_>>()
-            },
+            Some(Value::Array(p)) => p.iter().filter_map(|v| value_to_f64(v)).collect::<Vec<_>>(),
             _ => vec![0.0; 13],
         };
         let mut params = [0.0_f64; 13];
@@ -3042,7 +3898,6 @@ pub fn trace_ray_batch_with_system_json(
 
         // Trace all rays through this surface
         for ray_idx in 0..ray_count {
-
             // Read ray from WASM memory safely
             let (ox, oy, oz, dx, dy, dz): (f64, f64, f64, f64, f64, f64) = unsafe {
                 let ray_ptr = ray_array_ptr as *const f64;
@@ -3057,16 +3912,26 @@ pub fn trace_ray_batch_with_system_json(
             };
 
             // Skip invalid rays
-            if !ox.is_finite() || !oy.is_finite() || !oz.is_finite() ||
-               !dx.is_finite() || !dy.is_finite() || !dz.is_finite() {
+            if !ox.is_finite()
+                || !oy.is_finite()
+                || !oz.is_finite()
+                || !dx.is_finite()
+                || !dy.is_finite()
+                || !dz.is_finite()
+            {
                 continue;
             }
 
             // Perform intersection with surface
             let ray_data = vec![ox, oy, oz, dx, dy, dz];
-            let t_intersect = if surf_type.to_lowercase().contains("coord") || surf_type.is_empty() {
+            let t_intersect = if surf_type.to_lowercase().contains("coord") || surf_type.is_empty()
+            {
                 // Coordinate break: propagate at dz distance
-                if dz.abs() > EPS_R { -oz / dz } else { 0.0 }
+                if dz.abs() > EPS_R {
+                    -oz / dz
+                } else {
+                    0.0
+                }
             } else {
                 // Aspheric/spheric surface intersection
                 intersect_aspheric_internal(&ray_data, &params, false, 20, 1e-7)
@@ -3088,41 +3953,58 @@ pub fn trace_ray_batch_with_system_json(
                 continue;
             }
 
-            let nx = normal[0];
-            let ny = normal[1];
-            let nz = normal[2];
+            let mut nx = normal[0];
+            let mut ny = normal[1];
+            let mut nz = normal[2];
+
+            let d_dot_n = dx * nx + dy * ny + dz * nz;
+            if d_dot_n > 0.0 {
+                nx = -nx;
+                ny = -ny;
+                nz = -nz;
+            }
 
             // Refract or reflect based on surface properties
-            let (new_dx, new_dy, new_dz) = if next_n.is_finite() && next_n > 0.0 && (current_n - next_n).abs() > EPS_R {
-                // Refraction
-                let cos_i = -(nx * dx + ny * dy + nz * dz);
-                let eta = current_n / next_n;
-                let k = 1.0 - eta * eta * (1.0 - cos_i * cos_i);
-                if k >= 0.0 {
-                    let sqrt_k = k.sqrt();
-                    let rx = eta * dx + (eta * cos_i - sqrt_k) * nx;
-                    let ry = eta * dy + (eta * cos_i - sqrt_k) * ny;
-                    let rz = eta * dz + (eta * cos_i - sqrt_k) * nz;
-                    let n = normalize3(rx, ry, rz);
-                    (n[0], n[1], n[2])
+            let (new_dx, new_dy, new_dz) =
+                if next_n.is_finite() && next_n > 0.0 && (current_n - next_n).abs() > EPS_R {
+                    // Refraction
+                    let mut cos_i = -(nx * dx + ny * dy + nz * dz);
+                    if cos_i < 0.0 {
+                        cos_i = 0.0;
+                    }
+                    if cos_i > 1.0 {
+                        cos_i = 1.0;
+                    }
+                    let eta = current_n / next_n;
+                    let mut k = 1.0 - eta * eta * (1.0 - cos_i * cos_i);
+                    if k < 0.0 && k > -1.0e-10 {
+                        k = 0.0;
+                    }
+                    if k >= 0.0 {
+                        let sqrt_k = k.sqrt();
+                        let rx = eta * dx + (eta * cos_i - sqrt_k) * nx;
+                        let ry = eta * dy + (eta * cos_i - sqrt_k) * ny;
+                        let rz = eta * dz + (eta * cos_i - sqrt_k) * nz;
+                        let n = normalize3(rx, ry, rz);
+                        (n[0], n[1], n[2])
+                    } else {
+                        // Total internal reflection
+                        let dot = dx * nx + dy * ny + dz * nz;
+                        let rx = dx - 2.0 * dot * nx;
+                        let ry = dy - 2.0 * dot * ny;
+                        let rz = dz - 2.0 * dot * nz;
+                        let n = normalize3(rx, ry, rz);
+                        (n[0], n[1], n[2])
+                    }
                 } else {
-                    // Total internal reflection
+                    // Reflection (mirror or no refraction data)
                     let dot = dx * nx + dy * ny + dz * nz;
                     let rx = dx - 2.0 * dot * nx;
                     let ry = dy - 2.0 * dot * ny;
                     let rz = dz - 2.0 * dot * nz;
                     let n = normalize3(rx, ry, rz);
                     (n[0], n[1], n[2])
-                }
-            } else {
-                // Reflection (mirror or no refraction data)
-                let dot = dx * nx + dy * ny + dz * nz;
-                let rx = dx - 2.0 * dot * nx;
-                let ry = dy - 2.0 * dot * ny;
-                let rz = dz - 2.0 * dot * nz;
-                let n = normalize3(rx, ry, rz);
-                (n[0], n[1], n[2])
-            };
+                };
 
             // Propagate to next surface (advance by thickness)
             let final_x = int_x + new_dx * thickness;
@@ -3143,7 +4025,11 @@ pub fn trace_ray_batch_with_system_json(
         }
 
         // Update refractive index for next surface
-        current_n = if next_n.is_finite() && next_n > 0.0 { next_n } else { current_n };
+        current_n = if next_n.is_finite() && next_n > 0.0 {
+            next_n
+        } else {
+            current_n
+        };
         rows_traced += 1;
     }
 
@@ -3187,6 +4073,45 @@ pub fn trace_single_ray_hit_point_with_meta(
     .to_vec()
 }
 
+struct OpdTraceCheckpoints {
+    first_index: Option<usize>,
+    stop_index: Option<usize>,
+    previous_index: Option<usize>,
+    first_state: Option<[f64; 8]>,
+    stop_state: Option<[f64; 8]>,
+    previous_state: Option<[f64; 8]>,
+}
+
+impl OpdTraceCheckpoints {
+    fn new(
+        first_index: Option<usize>,
+        stop_index: Option<usize>,
+        previous_index: Option<usize>,
+    ) -> Self {
+        Self {
+            first_index,
+            stop_index,
+            previous_index,
+            first_state: None,
+            stop_state: None,
+            previous_state: None,
+        }
+    }
+
+    #[inline]
+    fn capture(&mut self, surface_index: usize, state: [f64; 8]) {
+        if self.first_index == Some(surface_index) {
+            self.first_state = Some(state);
+        }
+        if self.stop_index == Some(surface_index) {
+            self.stop_state = Some(state);
+        }
+        if self.previous_index == Some(surface_index) {
+            self.previous_state = Some(state);
+        }
+    }
+}
+
 fn trace_single_ray_hit_point_with_meta_core(
     ray: &[f64],
     target_surface_index: usize,
@@ -3197,6 +4122,32 @@ fn trace_single_ray_hit_point_with_meta_core(
     row_inv_rots: &[f64],
     row_rots: &[f64],
     row_count: usize,
+) -> [f64; 5] {
+    trace_single_ray_hit_point_with_meta_core_impl(
+        ray,
+        target_surface_index,
+        n_start,
+        row_meta,
+        row_params,
+        row_origins,
+        row_inv_rots,
+        row_rots,
+        row_count,
+        None,
+    )
+}
+
+fn trace_single_ray_hit_point_with_meta_core_impl(
+    ray: &[f64],
+    target_surface_index: usize,
+    n_start: f64,
+    row_meta: &[i32],
+    row_params: &[f64],
+    row_origins: &[f64],
+    row_inv_rots: &[f64],
+    row_rots: &[f64],
+    row_count: usize,
+    mut checkpoints: Option<&mut OpdTraceCheckpoints>,
 ) -> [f64; 5] {
     let mut out = [0.0_f64; 5]; // [status, opl, x, y, z]
     if ray.len() < 6 || row_count == 0 || target_surface_index >= row_count {
@@ -3219,7 +4170,13 @@ fn trace_single_ray_hit_point_with_meta_core(
     let mut dx = ray[3];
     let mut dy = ray[4];
     let mut dz = ray[5];
-    if !px.is_finite() || !py.is_finite() || !pz.is_finite() || !dx.is_finite() || !dy.is_finite() || !dz.is_finite() {
+    if !px.is_finite()
+        || !py.is_finite()
+        || !pz.is_finite()
+        || !dx.is_finite()
+        || !dy.is_finite()
+        || !dz.is_finite()
+    {
         out[0] = 2.0;
         return out;
     }
@@ -3229,8 +4186,13 @@ fn trace_single_ray_hit_point_with_meta_core(
     dy = dn[1];
     dz = dn[2];
 
-    let mut n_cur = if n_start.is_finite() && n_start > 0.0 { n_start } else { 1.0 };
+    let mut n_cur = if n_start.is_finite() && n_start > 0.0 {
+        n_start
+    } else {
+        1.0
+    };
     let mut opl = 0.0_f64;
+    let mut preceding_surface_thickness: Option<f64> = None;
 
     for i in 0..=target_surface_index {
         let m = i * 4;
@@ -3241,13 +4203,23 @@ fn trace_single_ray_hit_point_with_meta_core(
         let is_toric = (flags & 4) != 0;
         let is_rect_ap = (flags & 16) != 0;
         let is_odd_asphere = (flags & 32) != 0;
+        let is_ideal_thin_lens = (flags & TRACE_FLAG_IDEAL_THIN_LENS) != 0;
+        let is_ideal_thin_lens_back = (flags & TRACE_FLAG_IDEAL_THIN_LENS_BACK) != 0;
 
         let p = i * 24;
         let radius = row_params[p + 0];
         let conic = row_params[p + 1];
         let coefs = [
-            row_params[p + 2], row_params[p + 3], row_params[p + 4], row_params[p + 5], row_params[p + 6],
-            row_params[p + 7], row_params[p + 8], row_params[p + 9], row_params[p + 10], row_params[p + 11],
+            row_params[p + 2],
+            row_params[p + 3],
+            row_params[p + 4],
+            row_params[p + 5],
+            row_params[p + 6],
+            row_params[p + 7],
+            row_params[p + 8],
+            row_params[p + 9],
+            row_params[p + 10],
+            row_params[p + 11],
         ];
         let semidia = row_params[p + 12];
         let radius_x = row_params[p + 13];
@@ -3258,9 +4230,15 @@ fn trace_single_ray_hit_point_with_meta_core(
         let rect_half_w = row_params[p + 18];
         let rect_half_h = row_params[p + 19];
         let n2 = row_params[p + 20];
+        let qcon_nrad = row_params[p + 21];
+        let qcon_offset = row_params[p + 22];
+        let is_qcon = (flags & 64) != 0;
 
         // Object row: skip entirely (kind == 1)
         if kind == 1 {
+            if let Some(checkpoint_set) = checkpoints.as_deref_mut() {
+                checkpoint_set.capture(i, [1.0, opl, px, py, pz, dx, dy, dz]);
+            }
             if i == target_surface_index {
                 out[0] = 1.0;
                 out[1] = opl;
@@ -3274,6 +4252,9 @@ fn trace_single_ray_hit_point_with_meta_core(
 
         // Gap row: medium update only, no OPL addition from thickness (kind == 2)
         if kind == 2 {
+            if let Some(checkpoint_set) = checkpoints.as_deref_mut() {
+                checkpoint_set.capture(i, [1.0, opl, px, py, pz, dx, dy, dz]);
+            }
             if i == target_surface_index {
                 out[0] = 1.0;
                 out[1] = opl;
@@ -3290,6 +4271,9 @@ fn trace_single_ray_hit_point_with_meta_core(
 
         // CoordTrans row: medium update only (kind == 3)
         if kind == 3 {
+            if let Some(checkpoint_set) = checkpoints.as_deref_mut() {
+                checkpoint_set.capture(i, [1.0, opl, px, py, pz, dx, dy, dz]);
+            }
             if i == target_surface_index {
                 out[0] = 1.0;
                 out[1] = opl;
@@ -3301,6 +4285,22 @@ fn trace_single_ray_hit_point_with_meta_core(
             if n2.is_finite() && n2 > 0.0 {
                 n_cur = n2;
             }
+            continue;
+        }
+
+        if is_ideal_thin_lens_back {
+            if let Some(checkpoint_set) = checkpoints.as_deref_mut() {
+                checkpoint_set.capture(i, [1.0, opl, px, py, pz, dx, dy, dz]);
+            }
+            if i == target_surface_index {
+                out[0] = 1.0;
+                out[1] = opl;
+                out[2] = px;
+                out[3] = py;
+                out[4] = pz;
+                return out;
+            }
+            preceding_surface_thickness = Some(thickness);
             continue;
         }
 
@@ -3332,23 +4332,68 @@ fn trace_single_ray_hit_point_with_meta_core(
         let ldy = im10 * dx + im11 * dy + im12 * dz;
         let ldz = im20 * dx + im21 * dy + im22 * dz;
 
-        let t = if is_toric {
-            intersect_toric_internal(&[lpx, lpy, lpz, ldx, ldy, ldz], radius_x, radius_y, conic, toric_axis, 20, 1e-7)
+        let t = if is_ideal_thin_lens {
+            if ldz.abs() < EPS_R {
+                f64::NAN
+            } else {
+                -lpz / ldz
+            }
+        } else if is_toric {
+            intersect_toric_internal(
+                &[lpx, lpy, lpz, ldx, ldy, ldz],
+                radius_x,
+                radius_y,
+                conic,
+                toric_axis,
+                20,
+                1e-7,
+            )
         } else if is_plane {
-            if ldz.abs() < EPS_R { f64::NAN } else { -lpz / ldz }
+            if ldz.abs() < EPS_R {
+                f64::NAN
+            } else {
+                -lpz / ldz
+            }
+        } else if is_qcon {
+            let mut ip = [0.0_f64; 15];
+            ip[0] = semidia;
+            ip[1] = radius;
+            ip[2] = conic;
+            ip[3] = qcon_nrad;
+            ip[4] = qcon_offset;
+            for k in 0..10 {
+                ip[5 + k] = coefs[k];
+            }
+            intersect_qcon_internal(&[lpx, lpy, lpz, ldx, ldy, ldz], &ip, false, 20, 1e-7)
         } else {
-            let mut ip = vec![0.0_f64; 13];
+            let mut ip = [0.0_f64; 13];
             ip[0] = semidia;
             ip[1] = radius;
             ip[2] = conic;
             for k in 0..10 {
                 ip[3 + k] = coefs[k];
             }
-            intersect_aspheric_internal(&[lpx, lpy, lpz, ldx, ldy, ldz], &ip, is_odd_asphere, 20, 1e-7)
+            intersect_aspheric_internal(
+                &[lpx, lpy, lpz, ldx, ldy, ldz],
+                &ip,
+                is_odd_asphere,
+                20,
+                1e-7,
+            )
         };
 
         if !t.is_finite() {
             out[0] = 3.0; // no intersection
+            out[1] = opl;
+            return out;
+        }
+        // A non-negative sequential thickness must not accept an intersection
+        // behind the preceding surface hit. Overlapping curved surfaces can
+        // otherwise select a non-physical backwards branch and create an OPD
+        // fan discontinuity. Explicit negative-thickness virtual propagation
+        // remains supported.
+        if t < -1.0e-7 && preceding_surface_thickness.is_some_and(|value| value >= 0.0) {
+            out[0] = 3.0;
             out[1] = opl;
             return out;
         }
@@ -3375,6 +4420,10 @@ fn trace_single_ray_hit_point_with_meta_core(
                 out[1] = opl;
                 return out;
             }
+        }
+
+        if is_ideal_thin_lens {
+            opl += ideal_thin_lens_opd_mm(hx, hy, radius_x, radius_y) * 1000.0;
         }
 
         // Transform hit to global
@@ -3404,21 +4453,40 @@ fn trace_single_ray_hit_point_with_meta_core(
 
         // Compute local normal
         let (mut nx, mut ny, mut nz) = if is_plane {
-            if ldz > 0.0 { (0.0, 0.0, -1.0) } else { (0.0, 0.0, 1.0) }
+            if ldz > 0.0 {
+                (0.0, 0.0, -1.0)
+            } else {
+                (0.0, 0.0, 1.0)
+            }
         } else if is_toric {
-            let (dz_dx, dz_dy) = toric_sag_derivatives(hx, hy, radius_x, radius_y, conic, toric_axis);
+            let (dz_dx, dz_dy) =
+                toric_sag_derivatives(hx, hy, radius_x, radius_y, conic, toric_axis);
             let nvec = normalize3(-dz_dx, -dz_dy, 1.0);
             (nvec[0], nvec[1], nvec[2])
-        } else {
-            let mut np = vec![0.0_f64; 13];
-            np[0] = semidia;
-            np[1] = radius;
-            np[2] = conic;
-            for k in 0..10 {
-                np[3 + k] = coefs[k];
+        } else if is_qcon {
+            let r = (hx * hx + hy * hy).sqrt();
+            if r < EPS_R {
+                (0.0, 0.0, 1.0)
+            } else {
+                let semidia_eff = if semidia.is_finite() && semidia > 0.0 {
+                    semidia
+                } else {
+                    f64::INFINITY
+                };
+                let dzdr =
+                    qcon_total_sag_derivative(r, semidia_eff, radius, conic, qcon_nrad, &coefs);
+                let nvec = normalize3(-dzdr * (hx / r), -dzdr * (hy / r), 1.0);
+                (nvec[0], nvec[1], nvec[2])
             }
-            let nvec = surface_normal_aspheric_rt10(&[hx, hy, hz], &np, 0);
-            if nvec.len() >= 3 { (nvec[0], nvec[1], nvec[2]) } else { (0.0, 0.0, 1.0) }
+        } else {
+            let r = (hx * hx + hy * hy).sqrt();
+            if r < EPS_R {
+                (0.0, 0.0, 1.0)
+            } else {
+                let dzdr = aspheric_sag_derivative(r, radius, conic, &coefs, is_odd_asphere);
+                let nvec = normalize3(-dzdr * (hx / r), -dzdr * (hy / r), 1.0);
+                (nvec[0], nvec[1], nvec[2])
+            }
         };
 
         let d_dot_n = ldx * nx + ldy * ny + ldz * nz;
@@ -3428,7 +4496,10 @@ fn trace_single_ray_hit_point_with_meta_core(
             nz = -nz;
         }
 
-        let (ndx, ndy, ndz, n_next) = if is_mirror {
+        let (ndx, ndy, ndz, n_next) = if is_ideal_thin_lens {
+            let nn = apply_ideal_thin_lens_local(ldx, ldy, ldz, hx, hy, radius_x, radius_y);
+            (nn[0], nn[1], nn[2], n_cur)
+        } else if is_mirror {
             let dotn = ldx * nx + ldy * ny + ldz * nz;
             let rx = ldx - 2.0 * dotn * nx;
             let ry = ldy - 2.0 * dotn * ny;
@@ -3436,9 +4507,24 @@ fn trace_single_ray_hit_point_with_meta_core(
             let nn = normalize3(rx, ry, rz);
             (nn[0], nn[1], nn[2], n_cur)
         } else if n2.is_finite() && n2 > 0.0 && (n_cur - n2).abs() > EPS_R {
-            let cos_i = -(nx * ldx + ny * ldy + nz * ldz);
+            let mut cos_i = -(nx * ldx + ny * ldy + nz * ldz);
+            if cos_i < 0.0 {
+                cos_i = 0.0;
+            }
+            if cos_i > 1.0 {
+                cos_i = 1.0;
+            }
             let eta = n_cur / n2;
-            let k = 1.0 - eta * eta * (1.0 - cos_i * cos_i);
+            let mut k = 1.0 - eta * eta * (1.0 - cos_i * cos_i);
+            if k < 0.0 {
+                if k > -1.0e-10 {
+                    k = 0.0;
+                } else {
+                    out[0] = 5.0; // TIR
+                    out[1] = opl;
+                    return out;
+                }
+            }
             if k < 0.0 {
                 out[0] = 5.0; // TIR
                 out[1] = opl;
@@ -3460,6 +4546,10 @@ fn trace_single_ray_hit_point_with_meta_core(
         let gdz = rm20 * ndx + rm21 * ndy + rm22 * ndz;
         let gnorm = normalize3(gdx, gdy, gdz);
 
+        if let Some(checkpoint_set) = checkpoints.as_deref_mut() {
+            checkpoint_set.capture(i, [1.0, opl, ghx, ghy, ghz, gnorm[0], gnorm[1], gnorm[2]]);
+        }
+
         px = ghx;
         py = ghy;
         pz = ghz;
@@ -3467,6 +4557,7 @@ fn trace_single_ray_hit_point_with_meta_core(
         dy = gnorm[1];
         dz = gnorm[2];
         n_cur = n_next;
+        preceding_surface_thickness = Some(thickness);
 
         // Native parity: do not advance by thickness here.
         // Surface origins already include previous thickness/coord transforms.
@@ -3477,9 +4568,9 @@ fn trace_single_ray_hit_point_with_meta_core(
     out
 }
 
-fn trace_single_ray_hit_state_with_meta_core(
+fn trace_single_ray_hit_state_with_meta_core_direction(
     ray: &[f64],
-    target_surface_index: usize,
+    target_step_index: usize,
     n_start: f64,
     row_meta: &[i32],
     row_params: &[f64],
@@ -3487,9 +4578,11 @@ fn trace_single_ray_hit_state_with_meta_core(
     row_inv_rots: &[f64],
     row_rots: &[f64],
     row_count: usize,
+    reverse: bool,
+    front_medium_index: f64,
 ) -> [f64; 8] {
     let mut out = [0.0_f64; 8];
-    if ray.len() < 6 || row_count == 0 || target_surface_index >= row_count {
+    if ray.len() < 6 || row_count == 0 || target_step_index >= row_count {
         out[0] = 2.0;
         return out;
     }
@@ -3509,7 +4602,13 @@ fn trace_single_ray_hit_state_with_meta_core(
     let mut dx = ray[3];
     let mut dy = ray[4];
     let mut dz = ray[5];
-    if !px.is_finite() || !py.is_finite() || !pz.is_finite() || !dx.is_finite() || !dy.is_finite() || !dz.is_finite() {
+    if !px.is_finite()
+        || !py.is_finite()
+        || !pz.is_finite()
+        || !dx.is_finite()
+        || !dy.is_finite()
+        || !dz.is_finite()
+    {
         out[0] = 2.0;
         return out;
     }
@@ -3519,10 +4618,46 @@ fn trace_single_ray_hit_state_with_meta_core(
     dy = dn[1];
     dz = dn[2];
 
-    let mut n_cur = if n_start.is_finite() && n_start > 0.0 { n_start } else { 1.0 };
+    let mut n_cur = if n_start.is_finite() && n_start > 0.0 {
+        n_start
+    } else {
+        1.0
+    };
     let mut opl = 0.0_f64;
+    let mut preceding_surface_thickness: Option<f64> = None;
 
-    for i in 0..=target_surface_index {
+    // The physical prescription remains unchanged for Back entry.  This table
+    // only describes which medium exists immediately before each saved surface
+    // in the original Front -> Back coordinate system.
+    let mut reverse_medium_before = vec![
+        if front_medium_index.is_finite() && front_medium_index > 0.0 {
+            front_medium_index
+        } else {
+            1.0
+        };
+        row_count
+    ];
+    if reverse {
+        let mut forward_medium = reverse_medium_before[0];
+        for surface_index in 0..row_count {
+            reverse_medium_before[surface_index] = forward_medium;
+            let meta_base = surface_index * 4;
+            let param_base = surface_index * 24;
+            let kind = row_meta[meta_base];
+            let flags = row_meta[meta_base + 1];
+            let is_mirror = (flags & 1) != 0;
+            let is_ideal_thin_lens = (flags & TRACE_FLAG_IDEAL_THIN_LENS) != 0;
+            let n_after = row_params[param_base + 20];
+            if !is_mirror && !is_ideal_thin_lens && n_after.is_finite() && n_after > 0.0
+                && (kind == 0 || kind == 2 || kind == 3)
+            {
+                forward_medium = n_after;
+            }
+        }
+    }
+
+    for step in 0..=target_step_index {
+        let i = if reverse { row_count - 1 - step } else { step };
         let m = i * 4;
         let kind = row_meta[m + 0];
         let flags = row_meta[m + 1];
@@ -3531,25 +4666,39 @@ fn trace_single_ray_hit_state_with_meta_core(
         let is_toric = (flags & 4) != 0;
         let is_rect_ap = (flags & 16) != 0;
         let is_odd_asphere = (flags & 32) != 0;
+        let is_ideal_thin_lens = (flags & TRACE_FLAG_IDEAL_THIN_LENS) != 0;
+        let is_ideal_thin_lens_back = (flags & TRACE_FLAG_IDEAL_THIN_LENS_BACK) != 0;
 
         let p = i * 24;
         let radius = row_params[p + 0];
         let conic = row_params[p + 1];
         let coefs = [
-            row_params[p + 2], row_params[p + 3], row_params[p + 4], row_params[p + 5], row_params[p + 6],
-            row_params[p + 7], row_params[p + 8], row_params[p + 9], row_params[p + 10], row_params[p + 11],
+            row_params[p + 2],
+            row_params[p + 3],
+            row_params[p + 4],
+            row_params[p + 5],
+            row_params[p + 6],
+            row_params[p + 7],
+            row_params[p + 8],
+            row_params[p + 9],
+            row_params[p + 10],
+            row_params[p + 11],
         ];
         let semidia = row_params[p + 12];
         let radius_x = row_params[p + 13];
         let radius_y = row_params[p + 14];
         let toric_axis = row_params[p + 15];
+        let thickness = row_params[p + 16];
         let aperture_limit = row_params[p + 17];
         let rect_half_w = row_params[p + 18];
         let rect_half_h = row_params[p + 19];
         let n2 = row_params[p + 20];
+        let qcon_nrad = row_params[p + 21];
+        let qcon_offset = row_params[p + 22];
+        let is_qcon = (flags & 64) != 0;
 
         if kind == 1 || kind == 2 || kind == 3 {
-            if i == target_surface_index {
+            if step == target_step_index {
                 out[0] = 1.0;
                 out[1] = opl;
                 out[2] = px;
@@ -3560,9 +4709,25 @@ fn trace_single_ray_hit_state_with_meta_core(
                 out[7] = dz;
                 return out;
             }
-            if (kind == 2 || kind == 3) && n2.is_finite() && n2 > 0.0 {
+            if !reverse && (kind == 2 || kind == 3) && n2.is_finite() && n2 > 0.0 {
                 n_cur = n2;
             }
+            continue;
+        }
+
+        if is_ideal_thin_lens_back {
+            if step == target_step_index {
+                out[0] = 1.0;
+                out[1] = opl;
+                out[2] = px;
+                out[3] = py;
+                out[4] = pz;
+                out[5] = dx;
+                out[6] = dy;
+                out[7] = dz;
+                return out;
+            }
+            preceding_surface_thickness = Some(thickness);
             continue;
         }
 
@@ -3594,22 +4759,62 @@ fn trace_single_ray_hit_state_with_meta_core(
         let ldy = im10 * dx + im11 * dy + im12 * dz;
         let ldz = im20 * dx + im21 * dy + im22 * dz;
 
-        let t = if is_toric {
-            intersect_toric_internal(&[lpx, lpy, lpz, ldx, ldy, ldz], radius_x, radius_y, conic, toric_axis, 20, 1e-7)
+        let t = if is_ideal_thin_lens {
+            if ldz.abs() < EPS_R {
+                f64::NAN
+            } else {
+                -lpz / ldz
+            }
+        } else if is_toric {
+            intersect_toric_internal(
+                &[lpx, lpy, lpz, ldx, ldy, ldz],
+                radius_x,
+                radius_y,
+                conic,
+                toric_axis,
+                20,
+                1e-7,
+            )
         } else if is_plane {
-            if ldz.abs() < EPS_R { f64::NAN } else { -lpz / ldz }
+            if ldz.abs() < EPS_R {
+                f64::NAN
+            } else {
+                -lpz / ldz
+            }
+        } else if is_qcon {
+            let mut ip = [0.0_f64; 15];
+            ip[0] = semidia;
+            ip[1] = radius;
+            ip[2] = conic;
+            ip[3] = qcon_nrad;
+            ip[4] = qcon_offset;
+            for k in 0..10 {
+                ip[5 + k] = coefs[k];
+            }
+            intersect_qcon_internal(&[lpx, lpy, lpz, ldx, ldy, ldz], &ip, false, 20, 1e-7)
         } else {
-            let mut ip = vec![0.0_f64; 13];
+            let mut ip = [0.0_f64; 13];
             ip[0] = semidia;
             ip[1] = radius;
             ip[2] = conic;
             for k in 0..10 {
                 ip[3 + k] = coefs[k];
             }
-            intersect_aspheric_internal(&[lpx, lpy, lpz, ldx, ldy, ldz], &ip, is_odd_asphere, 20, 1e-7)
+            intersect_aspheric_internal(
+                &[lpx, lpy, lpz, ldx, ldy, ldz],
+                &ip,
+                is_odd_asphere,
+                20,
+                1e-7,
+            )
         };
 
         if !t.is_finite() {
+            out[0] = 3.0;
+            out[1] = opl;
+            return out;
+        }
+        if t < -1.0e-7 && preceding_surface_thickness.is_some_and(|value| value >= 0.0) {
             out[0] = 3.0;
             out[1] = opl;
             return out;
@@ -3635,6 +4840,10 @@ fn trace_single_ray_hit_state_with_meta_core(
             }
         }
 
+        if is_ideal_thin_lens {
+            opl += ideal_thin_lens_opd_mm(hx, hy, radius_x, radius_y) * 1000.0;
+        }
+
         let rr = i * 9;
         let rm00 = row_rots[rr + 0];
         let rm01 = row_rots[rr + 1];
@@ -3651,21 +4860,40 @@ fn trace_single_ray_hit_state_with_meta_core(
         let ghz = rm20 * hx + rm21 * hy + rm22 * hz + oz;
 
         let (mut nx, mut ny, mut nz) = if is_plane {
-            if ldz > 0.0 { (0.0, 0.0, -1.0) } else { (0.0, 0.0, 1.0) }
+            if ldz > 0.0 {
+                (0.0, 0.0, -1.0)
+            } else {
+                (0.0, 0.0, 1.0)
+            }
         } else if is_toric {
-            let (dz_dx, dz_dy) = toric_sag_derivatives(hx, hy, radius_x, radius_y, conic, toric_axis);
+            let (dz_dx, dz_dy) =
+                toric_sag_derivatives(hx, hy, radius_x, radius_y, conic, toric_axis);
             let nvec = normalize3(-dz_dx, -dz_dy, 1.0);
             (nvec[0], nvec[1], nvec[2])
-        } else {
-            let mut np = vec![0.0_f64; 13];
-            np[0] = semidia;
-            np[1] = radius;
-            np[2] = conic;
-            for k in 0..10 {
-                np[3 + k] = coefs[k];
+        } else if is_qcon {
+            let r = (hx * hx + hy * hy).sqrt();
+            if r < EPS_R {
+                (0.0, 0.0, 1.0)
+            } else {
+                let semidia_eff = if semidia.is_finite() && semidia > 0.0 {
+                    semidia
+                } else {
+                    f64::INFINITY
+                };
+                let dzdr =
+                    qcon_total_sag_derivative(r, semidia_eff, radius, conic, qcon_nrad, &coefs);
+                let nvec = normalize3(-dzdr * (hx / r), -dzdr * (hy / r), 1.0);
+                (nvec[0], nvec[1], nvec[2])
             }
-            let nvec = surface_normal_aspheric_rt10(&[hx, hy, hz], &np, 0);
-            if nvec.len() >= 3 { (nvec[0], nvec[1], nvec[2]) } else { (0.0, 0.0, 1.0) }
+        } else {
+            let r = (hx * hx + hy * hy).sqrt();
+            if r < EPS_R {
+                (0.0, 0.0, 1.0)
+            } else {
+                let dzdr = aspheric_sag_derivative(r, radius, conic, &coefs, is_odd_asphere);
+                let nvec = normalize3(-dzdr * (hx / r), -dzdr * (hy / r), 1.0);
+                (nvec[0], nvec[1], nvec[2])
+            }
         };
 
         let d_dot_n = ldx * nx + ldy * ny + ldz * nz;
@@ -3675,17 +4903,36 @@ fn trace_single_ray_hit_state_with_meta_core(
             nz = -nz;
         }
 
-        let (ndx, ndy, ndz, n_next) = if is_mirror {
+        let exit_medium = if reverse { reverse_medium_before[i] } else { n2 };
+        let (ndx, ndy, ndz, n_next) = if is_ideal_thin_lens {
+            let nn = apply_ideal_thin_lens_local(ldx, ldy, ldz, hx, hy, radius_x, radius_y);
+            (nn[0], nn[1], nn[2], n_cur)
+        } else if is_mirror {
             let dotn = ldx * nx + ldy * ny + ldz * nz;
             let rx = ldx - 2.0 * dotn * nx;
             let ry = ldy - 2.0 * dotn * ny;
             let rz = ldz - 2.0 * dotn * nz;
             let nn = normalize3(rx, ry, rz);
             (nn[0], nn[1], nn[2], n_cur)
-        } else if n2.is_finite() && n2 > 0.0 && (n_cur - n2).abs() > EPS_R {
-            let cos_i = -(nx * ldx + ny * ldy + nz * ldz);
-            let eta = n_cur / n2;
-            let k = 1.0 - eta * eta * (1.0 - cos_i * cos_i);
+        } else if exit_medium.is_finite() && exit_medium > 0.0 && (n_cur - exit_medium).abs() > EPS_R {
+            let mut cos_i = -(nx * ldx + ny * ldy + nz * ldz);
+            if cos_i < 0.0 {
+                cos_i = 0.0;
+            }
+            if cos_i > 1.0 {
+                cos_i = 1.0;
+            }
+            let eta = n_cur / exit_medium;
+            let mut k = 1.0 - eta * eta * (1.0 - cos_i * cos_i);
+            if k < 0.0 {
+                if k > -1.0e-10 {
+                    k = 0.0;
+                } else {
+                    out[0] = 5.0;
+                    out[1] = opl;
+                    return out;
+                }
+            }
             if k < 0.0 {
                 out[0] = 5.0;
                 out[1] = opl;
@@ -3696,7 +4943,7 @@ fn trace_single_ray_hit_state_with_meta_core(
             let ry = eta * ldy + (eta * cos_i - sqrt_k) * ny;
             let rz = eta * ldz + (eta * cos_i - sqrt_k) * nz;
             let nn = normalize3(rx, ry, rz);
-            (nn[0], nn[1], nn[2], n2)
+            (nn[0], nn[1], nn[2], exit_medium)
         } else {
             (ldx, ldy, ldz, n_cur)
         };
@@ -3706,7 +4953,7 @@ fn trace_single_ray_hit_state_with_meta_core(
         let gdz = rm20 * ndx + rm21 * ndy + rm22 * ndz;
         let gnorm = normalize3(gdx, gdy, gdz);
 
-        if i == target_surface_index {
+        if step == target_step_index {
             out[0] = 1.0;
             out[1] = opl;
             out[2] = ghx;
@@ -3725,11 +4972,38 @@ fn trace_single_ray_hit_state_with_meta_core(
         dy = gnorm[1];
         dz = gnorm[2];
         n_cur = n_next;
+        preceding_surface_thickness = Some(thickness);
     }
 
     out[0] = 6.0;
     out[1] = opl;
     out
+}
+
+fn trace_single_ray_hit_state_with_meta_core(
+    ray: &[f64],
+    target_surface_index: usize,
+    n_start: f64,
+    row_meta: &[i32],
+    row_params: &[f64],
+    row_origins: &[f64],
+    row_inv_rots: &[f64],
+    row_rots: &[f64],
+    row_count: usize,
+) -> [f64; 8] {
+    trace_single_ray_hit_state_with_meta_core_direction(
+        ray,
+        target_surface_index,
+        n_start,
+        row_meta,
+        row_params,
+        row_origins,
+        row_inv_rots,
+        row_rots,
+        row_count,
+        false,
+        n_start,
+    )
 }
 
 #[wasm_bindgen]
@@ -3792,13 +5066,457 @@ pub fn trace_ray_batch_hit_point_with_meta(
     out
 }
 
+#[wasm_bindgen]
+pub fn trace_ray_batch_hit_point_with_rows_json(
+    optical_rows_json: String,
+    rays: &[f64],
+    ray_count: usize,
+    target_surface_index: usize,
+    wavelength_um: f64,
+    n_start: f64,
+) -> Result<Vec<f64>, JsValue> {
+    let raw_rows: Vec<Value> = serde_json::from_str(&optical_rows_json).map_err(|error| {
+        JsValue::from_str(&format!(
+            "trace_ray_batch_hit_point_with_rows_json: rows JSON: {error}"
+        ))
+    })?;
+    if raw_rows.is_empty() || target_surface_index >= raw_rows.len() {
+        return Err(JsValue::from_str(
+            "trace_ray_batch_hit_point_with_rows_json: invalid rows/target",
+        ));
+    }
+    let rows = raw_rows
+        .iter()
+        .map(normalize_coord_trans_row)
+        .collect::<Vec<Value>>();
+    let packed = build_packed_meta_for_opd(&rows, wavelength_um, target_surface_index);
+    Ok(trace_ray_batch_hit_point_with_meta(
+        rays,
+        ray_count,
+        target_surface_index,
+        n_start,
+        &packed.row_meta,
+        &packed.row_params,
+        &packed.row_origins,
+        &packed.row_inv_rots,
+        &packed.row_rots,
+        packed.row_count,
+    ))
+}
+
+/// Exact Sequential Group tracing for the Hybrid Port router.
+///
+/// `entry_port` is `front` or `back`.  Back entry traverses the same packed
+/// physical surfaces in descending order; radii, conics and polynomial/Qcon/
+/// Toric coefficients are never sign-rewritten.
+#[wasm_bindgen]
+pub fn trace_sequential_group_with_rows_json(
+    optical_rows_json: String,
+    rays: &[f64],
+    ray_count: usize,
+    wavelength_um: f64,
+    n_start: f64,
+    entry_port: String,
+    front_medium_index: f64,
+) -> Result<Vec<f64>, JsValue> {
+    let raw_rows: Vec<Value> = serde_json::from_str(&optical_rows_json).map_err(|error| {
+        JsValue::from_str(&format!(
+            "trace_sequential_group_with_rows_json: rows JSON: {error}"
+        ))
+    })?;
+    if raw_rows.is_empty() || rays.len() < ray_count.saturating_mul(6) {
+        return Err(JsValue::from_str(
+            "trace_sequential_group_with_rows_json: invalid rows/rays",
+        ));
+    }
+    let rows = raw_rows
+        .iter()
+        .map(normalize_coord_trans_row)
+        .collect::<Vec<Value>>();
+    let reverse = entry_port.trim().eq_ignore_ascii_case("back");
+    let aperture_target = if reverse { 0 } else { rows.len() - 1 };
+    let packed = build_packed_meta_for_opd(&rows, wavelength_um, aperture_target);
+    let mut out = vec![0.0_f64; ray_count.saturating_mul(8)];
+    for ray_index in 0..ray_count {
+        let ray_base = ray_index * 6;
+        let result = trace_single_ray_hit_state_with_meta_core_direction(
+            &rays[ray_base..ray_base + 6],
+            packed.row_count - 1,
+            n_start,
+            &packed.row_meta,
+            &packed.row_params,
+            &packed.row_origins,
+            &packed.row_inv_rots,
+            &packed.row_rots,
+            packed.row_count,
+            reverse,
+            front_medium_index,
+        );
+        let out_base = ray_index * 8;
+        out[out_base..out_base + 8].copy_from_slice(&result);
+    }
+    Ok(out)
+}
+
+/// Surface-by-surface companion for Render. Results are stored in traversal
+/// order as `[status, opl_um, x, y, z, dx, dy, dz]` for every ray and every
+/// saved row. The tracing physics is exactly the same as the final-state API.
+#[wasm_bindgen]
+pub fn trace_sequential_group_path_with_rows_json(
+    optical_rows_json: String,
+    rays: &[f64],
+    ray_count: usize,
+    wavelength_um: f64,
+    n_start: f64,
+    entry_port: String,
+    front_medium_index: f64,
+) -> Result<Vec<f64>, JsValue> {
+    let raw_rows: Vec<Value> = serde_json::from_str(&optical_rows_json).map_err(|error| {
+        JsValue::from_str(&format!(
+            "trace_sequential_group_path_with_rows_json: rows JSON: {error}"
+        ))
+    })?;
+    if raw_rows.is_empty() || rays.len() < ray_count.saturating_mul(6) {
+        return Err(JsValue::from_str(
+            "trace_sequential_group_path_with_rows_json: invalid rows/rays",
+        ));
+    }
+    let rows = raw_rows
+        .iter()
+        .map(normalize_coord_trans_row)
+        .collect::<Vec<Value>>();
+    let reverse = entry_port.trim().eq_ignore_ascii_case("back");
+    let aperture_target = if reverse { 0 } else { rows.len() - 1 };
+    let packed = build_packed_meta_for_opd(&rows, wavelength_um, aperture_target);
+    let row_count = packed.row_count;
+    let mut out = vec![0.0_f64; ray_count.saturating_mul(row_count).saturating_mul(8)];
+    for ray_index in 0..ray_count {
+        let ray_base = ray_index * 6;
+        for target_step in 0..row_count {
+            let result = trace_single_ray_hit_state_with_meta_core_direction(
+                &rays[ray_base..ray_base + 6],
+                target_step,
+                n_start,
+                &packed.row_meta,
+                &packed.row_params,
+                &packed.row_origins,
+                &packed.row_inv_rots,
+                &packed.row_rots,
+                row_count,
+                reverse,
+                front_medium_index,
+            );
+            let out_base = (ray_index * row_count + target_step) * 8;
+            out[out_base..out_base + 8].copy_from_slice(&result);
+        }
+    }
+    Ok(out)
+}
+
+#[wasm_bindgen]
+pub fn register_trace_system_metadata_with_rows_json(
+    optical_rows_json: String,
+    wavelength_um: f64,
+    target_surface_index: usize,
+) -> Result<u32, JsValue> {
+    let raw_rows: Vec<Value> = serde_json::from_str(&optical_rows_json).map_err(|error| {
+        JsValue::from_str(&format!(
+            "register_trace_system_metadata_with_rows_json: rows JSON: {error}"
+        ))
+    })?;
+    if raw_rows.is_empty() || target_surface_index >= raw_rows.len() {
+        return Err(JsValue::from_str(
+            "register_trace_system_metadata_with_rows_json: invalid rows/target",
+        ));
+    }
+    let rows = raw_rows
+        .iter()
+        .map(normalize_coord_trans_row)
+        .collect::<Vec<Value>>();
+    let packed = build_packed_meta_for_opd(&rows, wavelength_um, target_surface_index);
+    let handle = register_trace_system_metadata(
+        &packed.row_meta,
+        &packed.row_params,
+        &packed.row_origins,
+        &packed.row_inv_rots,
+        &packed.row_rots,
+        packed.row_count,
+    );
+    if handle == 0 {
+        return Err(JsValue::from_str(
+            "register_trace_system_metadata_with_rows_json: metadata registration failed",
+        ));
+    }
+    Ok(handle)
+}
+
+#[wasm_bindgen]
+pub fn trace_ray_batch_spot_metrics_with_meta(
+    rays: &[f64],
+    ray_count: usize,
+    target_surface_index: usize,
+    n_start: f64,
+    reference_x: f64,
+    reference_y: f64,
+    row_meta: &[i32],
+    row_params: &[f64],
+    row_origins: &[f64],
+    row_inv_rots: &[f64],
+    row_rots: &[f64],
+    row_count: usize,
+) -> Vec<f64> {
+    let mut out = vec![0.0_f64; 8];
+    let has_global_invalid = ray_count == 0
+        || !reference_x.is_finite()
+        || !reference_y.is_finite()
+        || row_count == 0
+        || target_surface_index >= row_count
+        || row_meta.len() < row_count * 4
+        || row_params.len() < row_count * 24
+        || row_origins.len() < row_count * 3
+        || row_inv_rots.len() < row_count * 9
+        || row_rots.len() < row_count * 9
+        || rays.len() < ray_count * 6;
+    if has_global_invalid {
+        return out;
+    }
+
+    let mut count = 0usize;
+    let mut sum_x = 0.0_f64;
+    let mut sum_y = 0.0_f64;
+    let mut sum_dx2 = 0.0_f64;
+    let mut sum_dy2 = 0.0_f64;
+    let mut max_r2 = 0.0_f64;
+
+    for i in 0..ray_count {
+        let rbase = i * 6;
+        let result = trace_single_ray_hit_point_with_meta_core(
+            &rays[rbase..(rbase + 6)],
+            target_surface_index,
+            n_start,
+            row_meta,
+            row_params,
+            row_origins,
+            row_inv_rots,
+            row_rots,
+            row_count,
+        );
+        let x = result[2];
+        let y = result[3];
+        if result[0] != 1.0 || !x.is_finite() || !y.is_finite() {
+            continue;
+        }
+
+        let dx = x - reference_x;
+        let dy = y - reference_y;
+        let r2 = dx * dx + dy * dy;
+        count += 1;
+        sum_x += x;
+        sum_y += y;
+        sum_dx2 += dx * dx;
+        sum_dy2 += dy * dy;
+        max_r2 = max_r2.max(r2);
+    }
+
+    if count == 0 {
+        return out;
+    }
+
+    let count_f64 = count as f64;
+    let rms_x = (sum_dx2 / count_f64).sqrt();
+    let rms_y = (sum_dy2 / count_f64).sqrt();
+    out[0] = count_f64;
+    out[1] = sum_x / count_f64;
+    out[2] = sum_y / count_f64;
+    out[3] = rms_x;
+    out[4] = rms_y;
+    out[5] = (rms_x * rms_x + rms_y * rms_y).sqrt();
+    out[6] = 2.0 * max_r2.sqrt();
+    out[7] = 1.0;
+    out
+}
+
+#[wasm_bindgen]
+pub fn register_trace_system_metadata(
+    row_meta: &[i32],
+    row_params: &[f64],
+    row_origins: &[f64],
+    row_inv_rots: &[f64],
+    row_rots: &[f64],
+    row_count: usize,
+) -> u32 {
+    if row_count == 0
+        || row_meta.len() < row_count * 4
+        || row_params.len() < row_count * 24
+        || row_origins.len() < row_count * 3
+        || row_inv_rots.len() < row_count * 9
+        || row_rots.len() < row_count * 9
+    {
+        return 0;
+    }
+
+    let handle = TRACE_SYSTEM_METADATA_NEXT_HANDLE.with(|next| {
+        let mut value = next.borrow_mut();
+        let handle = *value;
+        *value = value.wrapping_add(1).max(1);
+        handle
+    });
+    let entry = TraceSystemMetadataCacheEntry {
+        handle,
+        row_meta: row_meta[..row_count * 4].to_vec(),
+        row_params: row_params[..row_count * 24].to_vec(),
+        row_origins: row_origins[..row_count * 3].to_vec(),
+        row_inv_rots: row_inv_rots[..row_count * 9].to_vec(),
+        row_rots: row_rots[..row_count * 9].to_vec(),
+        row_count,
+    };
+    TRACE_SYSTEM_METADATA_CACHE.with(|cache| {
+        let mut entries = cache.borrow_mut();
+        entries.push(entry);
+        if entries.len() > TRACE_SYSTEM_METADATA_CACHE_CAPACITY {
+            entries.remove(0);
+        }
+    });
+    handle
+}
+
+#[wasm_bindgen]
+pub fn clear_trace_system_metadata_cache() {
+    TRACE_SYSTEM_METADATA_CACHE.with(|cache| cache.borrow_mut().clear());
+}
+
+#[wasm_bindgen]
+pub fn trace_ray_batch_hit_point_cached(
+    rays: &[f64],
+    ray_count: usize,
+    target_surface_index: usize,
+    n_start: f64,
+    metadata_handle: u32,
+) -> Vec<f64> {
+    let cached = TRACE_SYSTEM_METADATA_CACHE.with(|cache| {
+        cache
+            .borrow()
+            .iter()
+            .find(|entry| entry.handle == metadata_handle)
+            .cloned()
+    });
+    let Some(entry) = cached else {
+        return Vec::new();
+    };
+    trace_ray_batch_hit_point_with_meta(
+        rays,
+        ray_count,
+        target_surface_index,
+        n_start,
+        &entry.row_meta,
+        &entry.row_params,
+        &entry.row_origins,
+        &entry.row_inv_rots,
+        &entry.row_rots,
+        entry.row_count,
+    )
+}
+
+#[wasm_bindgen]
+pub fn trace_ray_batch_spot_metrics_cached(
+    rays: &[f64],
+    ray_count: usize,
+    target_surface_index: usize,
+    n_start: f64,
+    reference_x: f64,
+    reference_y: f64,
+    metadata_handle: u32,
+) -> Vec<f64> {
+    let cached = TRACE_SYSTEM_METADATA_CACHE.with(|cache| {
+        cache
+            .borrow()
+            .iter()
+            .find(|entry| entry.handle == metadata_handle)
+            .cloned()
+    });
+    let Some(entry) = cached else {
+        return vec![0.0_f64; 8];
+    };
+    trace_ray_batch_spot_metrics_with_meta(
+        rays,
+        ray_count,
+        target_surface_index,
+        n_start,
+        reference_x,
+        reference_y,
+        &entry.row_meta,
+        &entry.row_params,
+        &entry.row_origins,
+        &entry.row_inv_rots,
+        &entry.row_rots,
+        entry.row_count,
+    )
+}
+
+#[wasm_bindgen]
+pub fn trace_spot_metric_jobs_cached(
+    rays: &[f64],
+    ray_offsets: &[u32],
+    ray_counts: &[u32],
+    target_surface_indices: &[u32],
+    n_starts: &[f64],
+    reference_xs: &[f64],
+    reference_ys: &[f64],
+    metadata_handles: &[u32],
+    job_count: usize,
+) -> Vec<f64> {
+    if job_count == 0
+        || ray_offsets.len() < job_count
+        || ray_counts.len() < job_count
+        || target_surface_indices.len() < job_count
+        || n_starts.len() < job_count
+        || reference_xs.len() < job_count
+        || reference_ys.len() < job_count
+        || metadata_handles.len() < job_count
+    {
+        return Vec::new();
+    }
+
+    let mut out = vec![0.0_f64; job_count * 8];
+    for job_index in 0..job_count {
+        let ray_offset = ray_offsets[job_index] as usize;
+        let ray_count = ray_counts[job_index] as usize;
+        let ray_start = match ray_offset.checked_mul(6) {
+            Some(value) => value,
+            None => continue,
+        };
+        let ray_end = match ray_count
+            .checked_mul(6)
+            .and_then(|len| ray_start.checked_add(len))
+        {
+            Some(value) if value <= rays.len() => value,
+            _ => continue,
+        };
+        let metrics = trace_ray_batch_spot_metrics_cached(
+            &rays[ray_start..ray_end],
+            ray_count,
+            target_surface_indices[job_index] as usize,
+            n_starts[job_index],
+            reference_xs[job_index],
+            reference_ys[job_index],
+            metadata_handles[job_index],
+        );
+        out[job_index * 8..(job_index + 1) * 8].copy_from_slice(&metrics);
+    }
+    out
+}
+
 fn parse_matrix3(value: &Value) -> [[f64; 3]; 3] {
     let mut out = [[0.0_f64; 3]; 3];
     if let Value::Array(rows) = value {
         for r in 0..3 {
             if let Some(Value::Array(cols)) = rows.get(r) {
                 for c in 0..3 {
-                    out[r][c] = cols.get(c).and_then(value_to_f64).unwrap_or(if r == c { 1.0 } else { 0.0 });
+                    out[r][c] = cols.get(c).and_then(value_to_f64).unwrap_or(if r == c {
+                        1.0
+                    } else {
+                        0.0
+                    });
                 }
             } else {
                 out[r][r] = 1.0;
@@ -3930,8 +5648,10 @@ fn compute_native_chief_ray_angle_deg_wasm(
     let target_surface_index = find_eval_surface_index(&rows).min(rows.len().saturating_sub(1));
     let stop_surface_index = find_stop_surface_index(&rows).min(rows.len().saturating_sub(1));
     let wavelength = get_primary_wavelength_um_native(&source_rows_effective, 0.5876);
-    let (packed_stop, n_start) = build_trace_packed_meta_for_wavelength(&rows, wavelength, stop_surface_index);
-    let (packed_target, _) = build_trace_packed_meta_for_wavelength(&rows, wavelength, target_surface_index);
+    let (packed_stop, n_start) =
+        build_trace_packed_meta_for_wavelength(&rows, wavelength, stop_surface_index);
+    let (packed_target, _) =
+        build_trace_packed_meta_for_wavelength(&rows, wavelength, target_surface_index);
 
     let stop_base = stop_surface_index.saturating_mul(3);
     if stop_base + 2 >= packed_stop.row_origins.len() {
@@ -3951,7 +5671,13 @@ fn compute_native_chief_ray_angle_deg_wasm(
         .or_else(|| object_map.get("objectType"))
         .or_else(|| object_map.get("type"))
         .and_then(value_to_string)
-        .unwrap_or_else(|| if is_infinite_conjugate_native(&rows) { "Angle".to_string() } else { "Rectangle".to_string() })
+        .unwrap_or_else(|| {
+            if is_infinite_conjugate_native(&rows) {
+                "Angle".to_string()
+            } else {
+                "Rectangle".to_string()
+            }
+        })
         .trim()
         .to_ascii_lowercase();
 
@@ -3966,20 +5692,29 @@ fn compute_native_chief_ray_angle_deg_wasm(
         fallback
     };
 
-    let ray_state = if is_infinite_conjugate_native(&rows) || object_position.contains("angle") || object_position == "point" {
-        let angle_x = pick_first_finite(&[
-            object_map.get("xHeightAngle").and_then(value_to_f64),
-            object_map.get("xFieldAngle").and_then(value_to_f64),
-            object_map.get("x").and_then(value_to_f64),
-            object_map.get("xHeight").and_then(value_to_f64),
-        ], 0.0);
-        let angle_y = pick_first_finite(&[
-            object_map.get("yHeightAngle").and_then(value_to_f64),
-            object_map.get("yFieldAngle").and_then(value_to_f64),
-            object_map.get("fieldAngle").and_then(value_to_f64),
-            object_map.get("y").and_then(value_to_f64),
-            object_map.get("yHeight").and_then(value_to_f64),
-        ], 0.0);
+    let ray_state = if is_infinite_conjugate_native(&rows)
+        || object_position.contains("angle")
+        || object_position == "point"
+    {
+        let angle_x = pick_first_finite(
+            &[
+                object_map.get("xHeightAngle").and_then(value_to_f64),
+                object_map.get("xFieldAngle").and_then(value_to_f64),
+                object_map.get("x").and_then(value_to_f64),
+                object_map.get("xHeight").and_then(value_to_f64),
+            ],
+            0.0,
+        );
+        let angle_y = pick_first_finite(
+            &[
+                object_map.get("yHeightAngle").and_then(value_to_f64),
+                object_map.get("yFieldAngle").and_then(value_to_f64),
+                object_map.get("fieldAngle").and_then(value_to_f64),
+                object_map.get("y").and_then(value_to_f64),
+                object_map.get("yHeight").and_then(value_to_f64),
+            ],
+            0.0,
+        );
         let (origin, direction, _) = trace_image_height_infinite_chief_ray_exact_native(
             &rows,
             &packed_stop,
@@ -3993,7 +5728,14 @@ fn compute_native_chief_ray_angle_deg_wasm(
             angle_y,
         )?;
         trace_single_ray_hit_state_with_meta_core(
-            &[origin[0], origin[1], origin[2], direction[0], direction[1], direction[2]],
+            &[
+                origin[0],
+                origin[1],
+                origin[2],
+                direction[0],
+                direction[1],
+                direction[2],
+            ],
             target_surface_index,
             n_start,
             &packed_target.row_meta,
@@ -4004,15 +5746,21 @@ fn compute_native_chief_ray_angle_deg_wasm(
             packed_target.row_count,
         )
     } else {
-        let object_x = pick_first_finite(&[
-            object_map.get("xHeight").and_then(value_to_f64),
-            object_map.get("x").and_then(value_to_f64),
-        ], 0.0);
-        let object_y = pick_first_finite(&[
-            object_map.get("yHeight").and_then(value_to_f64),
-            object_map.get("y").and_then(value_to_f64),
-            object_map.get("height").and_then(value_to_f64),
-        ], 0.0);
+        let object_x = pick_first_finite(
+            &[
+                object_map.get("xHeight").and_then(value_to_f64),
+                object_map.get("x").and_then(value_to_f64),
+            ],
+            0.0,
+        );
+        let object_y = pick_first_finite(
+            &[
+                object_map.get("yHeight").and_then(value_to_f64),
+                object_map.get("y").and_then(value_to_f64),
+                object_map.get("height").and_then(value_to_f64),
+            ],
+            0.0,
+        );
         let first_surface_z = packed_target.row_origins.get(2).copied().unwrap_or(0.0);
         let object_sag = compute_object_surface_sag_native(&rows, object_x, object_y);
         let object_point = [object_x, object_y, first_surface_z + object_sag];
@@ -4030,7 +5778,14 @@ fn compute_native_chief_ray_angle_deg_wasm(
             initial_direction,
         )?;
         trace_single_ray_hit_state_with_meta_core(
-            &[object_point[0], object_point[1], object_point[2], direction[0], direction[1], direction[2]],
+            &[
+                object_point[0],
+                object_point[1],
+                object_point[2],
+                direction[0],
+                direction[1],
+                direction[2],
+            ],
             target_surface_index,
             n_start,
             &packed_target.row_meta,
@@ -4099,64 +5854,158 @@ fn solve_linear(mut a: Vec<Vec<f64>>, mut b: Vec<f64>) -> Option<Vec<f64>> {
     Some(b)
 }
 
-fn apply_display_mode_grid(raw: &[Vec<Option<f64>>], mode: &str) -> Vec<Vec<Option<f64>>> {
+fn apply_display_mode_grid(
+    raw: &[Vec<Option<f64>>],
+    entrance_x: &[Vec<Option<f64>>],
+    entrance_y: &[Vec<Option<f64>>],
+    pupil_mask: &[Vec<Option<bool>>],
+    mode: &str,
+) -> (Vec<Vec<Option<f64>>>, Value) {
     let n = raw.len();
     if n == 0 {
-        return Vec::new();
+        return (Vec::new(), Value::Null);
     }
-    let remove_defocus = mode.eq_ignore_ascii_case("pistonTiltDefocusRemoved");
-    let remove_plane = mode.eq_ignore_ascii_case("pistonTiltRemoved") || remove_defocus;
-    if !remove_plane {
-        return raw.to_vec();
+    let mode_text = mode.trim();
+    let scaled_defocus = mode_text
+        .strip_prefix("pistonDefocusScaled:")
+        .and_then(|value| value.parse::<f64>().ok())
+        .filter(|value| value.is_finite())
+        .map(|value| value.clamp(0.0, 1.0));
+    let remove_tilt = mode.eq_ignore_ascii_case("pistonTiltRemoved")
+        || mode.eq_ignore_ascii_case("pistonTiltDefocusRemoved");
+    let remove_defocus = scaled_defocus.map(|value| value > 1e-12).unwrap_or(false)
+        || mode.eq_ignore_ascii_case("pistonDefocusRemoved")
+        || mode.eq_ignore_ascii_case("pistonTiltDefocusRemoved");
+    let defocus_scale = scaled_defocus.unwrap_or(1.0);
+    let remove_piston = scaled_defocus.is_some()
+        || mode.eq_ignore_ascii_case("pistonRemoved")
+        || remove_tilt
+        || remove_defocus;
+    if !remove_piston {
+        return (raw.to_vec(), Value::Null);
     }
 
-    let k = if remove_defocus { 4 } else { 3 };
-    let mut normal = vec![vec![0.0_f64; k]; k];
-    let mut rhs = vec![0.0_f64; k];
-    let mut count = 0usize;
-
+    let sample_coordinates = |iy: usize, ix: usize| {
+        let physical_x = entrance_x
+            .get(iy)
+            .and_then(|row| row.get(ix))
+            .and_then(|value| *value);
+        let physical_y = entrance_y
+            .get(iy)
+            .and_then(|row| row.get(ix))
+            .and_then(|value| *value);
+        match (physical_x, physical_y) {
+            (Some(x), Some(y)) if x.is_finite() && y.is_finite() => (x, y, true),
+            _ => {
+                let x = if n > 1 {
+                    (2.0 * ix as f64) / ((n - 1) as f64) - 1.0
+                } else {
+                    0.0
+                };
+                let y = if n > 1 {
+                    (2.0 * iy as f64) / ((n - 1) as f64) - 1.0
+                } else {
+                    0.0
+                };
+                (x, y, false)
+            }
+        }
+    };
+    let mut samples = Vec::<(usize, usize, f64, f64, f64, bool)>::new();
     for iy in 0..n {
         for ix in 0..n {
-            let Some(z) = raw[iy][ix] else { continue; };
-            let x = if n > 1 { (2.0 * ix as f64) / ((n - 1) as f64) - 1.0 } else { 0.0 };
-            let y = if n > 1 { (2.0 * iy as f64) / ((n - 1) as f64) - 1.0 } else { 0.0 };
-            let basis = if remove_defocus {
-                [1.0, x, y, x * x + y * y]
-            } else {
-                [1.0, x, y, 0.0]
+            let Some(z) = raw[iy][ix] else {
+                continue;
             };
-            count += 1;
-            for r in 0..k {
-                rhs[r] += basis[r] * z;
-                for c in 0..k {
-                    normal[r][c] += basis[r] * basis[c];
-                }
+            if pupil_mask
+                .get(iy)
+                .and_then(|row| row.get(ix))
+                .and_then(|value| *value)
+                == Some(false)
+            {
+                continue;
+            }
+            let (x, y, physical) = sample_coordinates(iy, ix);
+            samples.push((iy, ix, z, x, y, physical));
+        }
+    }
+    let defocus_mean_radius_squared = if remove_defocus && !samples.is_empty() {
+        samples
+            .iter()
+            .map(|sample| sample.3 * sample.3 + sample.4 * sample.4)
+            .sum::<f64>()
+            / samples.len() as f64
+    } else {
+        0.0
+    };
+    let physical_coordinate_sample_count = samples.iter().filter(|sample| sample.5).count();
+    let k = if remove_tilt && remove_defocus {
+        4
+    } else if remove_tilt {
+        3
+    } else if remove_defocus {
+        2
+    } else {
+        1
+    };
+    let mut normal = vec![vec![0.0_f64; k]; k];
+    let mut rhs = vec![0.0_f64; k];
+    let count = samples.len();
+
+    for (_, _, z, x, y, _) in samples.iter().copied() {
+        let orthogonal_defocus = x * x + y * y - defocus_mean_radius_squared;
+        let basis = if remove_tilt && remove_defocus {
+            [1.0, x, y, orthogonal_defocus]
+        } else if remove_tilt {
+            [1.0, x, y, 0.0]
+        } else if remove_defocus {
+            [1.0, orthogonal_defocus, 0.0, 0.0]
+        } else {
+            [1.0, 0.0, 0.0, 0.0]
+        };
+        for r in 0..k {
+            rhs[r] += basis[r] * z;
+            for c in 0..k {
+                normal[r][c] += basis[r] * basis[c];
             }
         }
     }
 
     if count <= k {
-        return raw.to_vec();
+        return (raw.to_vec(), Value::Null);
     }
     let Some(coeff) = solve_linear(normal, rhs) else {
-        return raw.to_vec();
+        return (raw.to_vec(), Value::Null);
     };
 
+    let fit_diagnostic = serde_json::json!({
+        "sampleCount": count,
+        "basis": if remove_tilt && remove_defocus { "pistonTiltDefocus" } else if remove_tilt { "pistonTilt" } else if remove_defocus { "pistonDefocus" } else { "piston" },
+        "piston": coeff.first().copied().unwrap_or(0.0),
+        "tiltX": if remove_tilt { coeff.get(1).copied().unwrap_or(0.0) } else { 0.0 },
+        "tiltY": if remove_tilt { coeff.get(2).copied().unwrap_or(0.0) } else { 0.0 },
+        "defocus": if remove_tilt && remove_defocus { coeff.get(3).copied().unwrap_or(0.0) } else if remove_defocus { coeff.get(1).copied().unwrap_or(0.0) } else { 0.0 },
+        "defocusScale": if remove_defocus { defocus_scale } else { 0.0 },
+        "defocusMeanRadiusSquared": if remove_defocus { Some(defocus_mean_radius_squared) } else { None },
+        "coordinateSource": if physical_coordinate_sample_count == count { "entrance-pupil" } else { "grid-index-fallback" },
+        "physicalCoordinateSampleCount": physical_coordinate_sample_count
+    });
+
     let mut out = vec![vec![None; n]; n];
-    for iy in 0..n {
-        for ix in 0..n {
-            let Some(z) = raw[iy][ix] else { continue; };
-            let x = if n > 1 { (2.0 * ix as f64) / ((n - 1) as f64) - 1.0 } else { 0.0 };
-            let y = if n > 1 { (2.0 * iy as f64) / ((n - 1) as f64) - 1.0 } else { 0.0 };
-            let fit = if remove_defocus {
-                coeff[0] + coeff[1] * x + coeff[2] * y + coeff[3] * (x * x + y * y)
-            } else {
-                coeff[0] + coeff[1] * x + coeff[2] * y
-            };
-            out[iy][ix] = Some(z - fit);
-        }
+    for (iy, ix, z, x, y, _) in samples {
+        let orthogonal_defocus = x * x + y * y - defocus_mean_radius_squared;
+        let fit = if remove_tilt && remove_defocus {
+            coeff[0] + coeff[1] * x + coeff[2] * y + defocus_scale * coeff[3] * orthogonal_defocus
+        } else if remove_tilt {
+            coeff[0] + coeff[1] * x + coeff[2] * y
+        } else if remove_defocus {
+            coeff[0] + defocus_scale * coeff[1] * orthogonal_defocus
+        } else {
+            coeff[0]
+        };
+        out[iy][ix] = Some(z - fit);
     }
-    out
+    (out, fit_diagnostic)
 }
 
 #[derive(Clone)]
@@ -4169,6 +6018,336 @@ struct PackedMeta {
     row_count: usize,
 }
 
+fn compute_packed_surface_origins_for_opd(
+    rows: &[Value],
+    row_origins: &mut Vec<f64>,
+    row_rots: &mut Vec<f64>,
+    row_inv_rots: &mut Vec<f64>,
+) {
+    let ex = [1.0_f64, 0.0, 0.0];
+    let ey = [0.0_f64, 1.0, 0.0];
+    let ez = [0.0_f64, 0.0, 1.0];
+    let mut current_origin = [0.0_f64; 3];
+    let mut current_rot = create_identity_matrix();
+
+    for s in 0..rows.len() {
+        let surface = &rows[s];
+        let previous = if s > 0 { Some(&rows[s - 1]) } else { None };
+
+        let (surface_origin, surface_rot) = if is_coord_trans_row(surface) {
+            let (dx, dy, dz, tx, ty, tz, order) = parse_coord_trans_params(surface);
+            let mut thickness = previous.map(get_safe_thickness).unwrap_or(0.0);
+            if !thickness.is_finite() {
+                thickness = 0.0;
+            }
+            let prev_rot = current_rot;
+            let single_rot = create_rotation_matrix(tx, ty, tz, order);
+            let new_rot = multiply_matrices(single_rot, current_rot);
+            let o = if order == 0 {
+                let tz_term = vec3_scale(apply_matrix_to_vec3(prev_rot, ez), thickness);
+                let dx_term = vec3_scale(apply_matrix_to_vec3(prev_rot, ex), dx);
+                let dy_term = vec3_scale(apply_matrix_to_vec3(prev_rot, ey), dy);
+                let dz_term = vec3_scale(apply_matrix_to_vec3(prev_rot, ez), dz);
+                vec3_add(
+                    vec3_add(
+                        vec3_add(vec3_add(current_origin, tz_term), dx_term),
+                        dy_term,
+                    ),
+                    dz_term,
+                )
+            } else {
+                let tz_term = vec3_scale(apply_matrix_to_vec3(prev_rot, ez), thickness);
+                let dx_term = vec3_scale(apply_matrix_to_vec3(new_rot, ex), dx);
+                let dy_term = vec3_scale(apply_matrix_to_vec3(new_rot, ey), dy);
+                let dz_term = vec3_scale(apply_matrix_to_vec3(new_rot, ez), dz);
+                vec3_add(
+                    vec3_add(
+                        vec3_add(vec3_add(current_origin, tz_term), dx_term),
+                        dy_term,
+                    ),
+                    dz_term,
+                )
+            };
+            (o, new_rot)
+        } else {
+            let mut thickness = previous.map(get_safe_thickness).unwrap_or(0.0);
+            if !thickness.is_finite() {
+                thickness = 0.0;
+            }
+            let tz_term = vec3_scale(apply_matrix_to_vec3(current_rot, ez), thickness);
+            (vec3_add(current_origin, tz_term), current_rot)
+        };
+
+        let o = s * 3;
+        row_origins[o] = surface_origin[0];
+        row_origins[o + 1] = surface_origin[1];
+        row_origins[o + 2] = surface_origin[2];
+
+        let r = s * 9;
+        for rr in 0..3 {
+            for cc in 0..3 {
+                row_rots[r + rr * 3 + cc] = surface_rot[rr][cc];
+                row_inv_rots[r + rr * 3 + cc] = surface_rot[cc][rr];
+            }
+        }
+
+        current_origin = surface_origin;
+        current_rot = surface_rot;
+    }
+}
+
+fn build_packed_meta_for_opd(
+    rows: &[Value],
+    wavelength_um: f64,
+    target_surface_index: usize,
+) -> PackedMeta {
+    let mut row_meta = vec![0_i32; rows.len() * 4];
+    let mut row_params = vec![0.0_f64; rows.len() * 24];
+    let mut row_origins = vec![0.0_f64; rows.len() * 3];
+    let mut row_inv_rots = vec![0.0_f64; rows.len() * 9];
+    let mut row_rots = vec![0.0_f64; rows.len() * 9];
+    compute_packed_surface_origins_for_opd(
+        rows,
+        &mut row_origins,
+        &mut row_rots,
+        &mut row_inv_rots,
+    );
+    for i in 0..rows.len() {
+        let row = &rows[i];
+        let m = i * 4;
+        let p = i * 24;
+
+        let kind = get_surface_kind(row);
+        row_meta[m] = kind;
+        row_meta[m + 2] = i as i32;
+        row_meta[m + 3] = 0;
+
+        let material = get_field(row, "material")
+            .and_then(value_to_string)
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_uppercase();
+        let is_mirror = material == "MIRROR";
+        let surf_type = get_field(row, "surfType")
+            .or_else(|| get_field(row, "type"))
+            .and_then(value_to_string)
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        let image_type_raw = get_field(row, "object type")
+            .or_else(|| get_field(row, "object"))
+            .or_else(|| get_field(row, "Object"))
+            .or_else(|| get_field(row, "type"))
+            .and_then(value_to_string)
+            .unwrap_or_default();
+        let image_norm = compact(&image_type_raw);
+        let is_image_surface = image_norm == "image" || image_norm.starts_with("image");
+        let aperture_shape = get_field(row, "_apertureShape")
+            .or_else(|| get_field(row, "apertureShape"))
+            .or_else(|| get_field(row, "ApertureShape"))
+            .and_then(value_to_string)
+            .unwrap_or_default();
+        let shape_key = compact(&aperture_shape);
+        let is_square_shape = shape_key == "square" || shape_key == "sq";
+        let is_rect_shape = is_square_shape
+            || shape_key == "rect"
+            || shape_key == "rectangle"
+            || shape_key == "rectangular";
+
+        let mut rect_half_w = f64::NAN;
+        let mut rect_half_h = f64::NAN;
+        if is_rect_shape {
+            let w_num = get_field(row, "_apertureWidth")
+                .or_else(|| get_field(row, "apertureWidth"))
+                .or_else(|| get_field(row, "apertureX"))
+                .or_else(|| get_field(row, "apertureWidthMm"))
+                .and_then(value_to_f64)
+                .unwrap_or(f64::NAN);
+            let h_num = get_field(row, "_apertureHeight")
+                .or_else(|| get_field(row, "apertureHeight"))
+                .or_else(|| get_field(row, "apertureY"))
+                .or_else(|| get_field(row, "apertureHeightMm"))
+                .and_then(value_to_f64)
+                .unwrap_or(f64::NAN);
+
+            if is_square_shape {
+                let side = if w_num.is_finite() { w_num } else { h_num };
+                if side.is_finite() && side > 0.0 {
+                    rect_half_w = side * 0.5;
+                    rect_half_h = side * 0.5;
+                }
+            } else {
+                if w_num.is_finite() && w_num > 0.0 {
+                    rect_half_w = w_num * 0.5;
+                }
+                if h_num.is_finite() && h_num > 0.0 {
+                    rect_half_h = h_num * 0.5;
+                }
+            }
+        }
+
+        let is_ideal_thin_lens = is_ideal_thin_lens_row(row);
+        let is_ideal_thin_lens_back = is_ideal_thin_lens_back_row(row);
+        let is_toric = !is_ideal_thin_lens && surf_type.contains("toric");
+        let is_odd = surf_type.contains("odd");
+        let radius = get_field(row, "radius")
+            .and_then(value_to_f64)
+            .unwrap_or(f64::NAN);
+        let is_plane = is_ideal_thin_lens
+            || !radius.is_finite()
+            || radius.abs() < 1e-12
+            || surf_type.contains("plane");
+
+        let mut flags = 0_i32;
+        if is_mirror {
+            flags |= 1;
+        }
+        if is_plane {
+            flags |= 2;
+        }
+        if is_toric {
+            flags |= 4;
+        }
+        if is_image_surface {
+            flags |= 8;
+        }
+        if rect_half_w.is_finite() && rect_half_h.is_finite() {
+            flags |= 16;
+        }
+        if is_odd {
+            flags |= 32;
+        }
+        if is_ideal_thin_lens {
+            flags |= TRACE_FLAG_IDEAL_THIN_LENS;
+        }
+        if is_ideal_thin_lens_back {
+            flags |= TRACE_FLAG_IDEAL_THIN_LENS_BACK;
+        }
+        row_meta[m + 1] = flags;
+
+        row_params[p] = radius;
+        row_params[p + 1] = get_field(row, "conic")
+            .and_then(value_to_f64)
+            .unwrap_or(0.0);
+        for k in 0..10 {
+            let key = format!("coef{}", k + 1);
+            row_params[p + 2 + k] = get_field(row, &key).and_then(value_to_f64).unwrap_or(0.0);
+        }
+        let semidia =
+            match get_field(row, "__cooptActualSemidia").or_else(|| get_field(row, "semidia")) {
+                Some(Value::String(s))
+                    if s.trim().eq_ignore_ascii_case("auto") || s.trim().is_empty() =>
+                {
+                    f64::INFINITY
+                }
+                Some(v) => {
+                    let n = value_to_f64(v).unwrap_or(f64::NAN);
+                    if n.is_finite() && n > 0.0 {
+                        n
+                    } else {
+                        f64::INFINITY
+                    }
+                }
+                None => f64::INFINITY,
+            };
+        row_params[p + 12] = semidia;
+        let (ideal_focal_x, ideal_focal_y) = ideal_thin_lens_focal_pair(row);
+        row_params[p + 13] = if is_ideal_thin_lens {
+            ideal_focal_x
+        } else {
+            get_field(row, "radiusX")
+                .and_then(value_to_f64)
+                .unwrap_or(f64::NAN)
+        };
+        row_params[p + 14] = if is_ideal_thin_lens {
+            ideal_focal_y
+        } else {
+            get_field(row, "radiusY")
+                .and_then(value_to_f64)
+                .unwrap_or(f64::NAN)
+        };
+        row_params[p + 15] = get_field(row, "axis").and_then(value_to_f64).unwrap_or(0.0);
+        row_params[p + 16] = get_safe_thickness(row);
+        let mut ap_lim = get_field(row, "aperture")
+            .and_then(value_to_f64)
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .map(|v| v * 0.5)
+            .unwrap_or(f64::INFINITY);
+        if semidia.is_finite() {
+            ap_lim = ap_lim.min(semidia);
+        }
+        row_params[p + 17] = if i == target_surface_index || is_image_surface {
+            f64::INFINITY
+        } else {
+            ap_lim
+        };
+        row_params[p + 18] = rect_half_w;
+        row_params[p + 19] = rect_half_h;
+
+        let n2 = if kind == 0 {
+            if is_mirror {
+                0.0
+            } else {
+                let n = get_correct_refractive_index(row, wavelength_um);
+                if n.is_finite() && n > 0.0 {
+                    n
+                } else {
+                    0.0
+                }
+            }
+        } else if kind == 2 {
+            let material = get_field(row, "material")
+                .and_then(value_to_string)
+                .unwrap_or_default();
+            let n = parse_refractive_index_from_material(&material);
+            if n > 0.0 {
+                n
+            } else {
+                0.0
+            }
+        } else if kind == 3 {
+            let material = get_field(row, "__cooptGapMaterial")
+                .and_then(value_to_string)
+                .unwrap_or_default();
+            let n = parse_refractive_index_from_material(&material);
+            if n > 0.0 {
+                n
+            } else {
+                0.0
+            }
+        } else {
+            0.0
+        };
+        row_params[p + 20] = n2;
+
+        if surf_type.contains("qcon") {
+            row_meta[m + 1] |= 64;
+        }
+        row_params[p + 21] = get_field(row, "qconNrad")
+            .or_else(|| get_field(row, "qconNRadius"))
+            .or_else(|| get_field(row, "nrad"))
+            .or_else(|| get_field(row, "NRAD"))
+            .and_then(value_to_f64)
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .map(|v| v.abs())
+            .unwrap_or(0.0);
+        row_params[p + 22] = get_field(row, "qconOffset")
+            .or_else(|| get_field(row, "qcon_offset"))
+            .or_else(|| get_field(row, "offset"))
+            .and_then(value_to_f64)
+            .filter(|v| v.is_finite())
+            .unwrap_or(0.0);
+    }
+
+    PackedMeta {
+        row_meta,
+        row_params,
+        row_origins,
+        row_inv_rots,
+        row_rots,
+        row_count: rows.len(),
+    }
+}
+
 fn parse_angle_like_input(s: &str) -> Option<f64> {
     let t = s.trim().replace(',', ".");
     if t.is_empty() {
@@ -4177,7 +6356,8 @@ fn parse_angle_like_input(s: &str) -> Option<f64> {
     let mut started = false;
     let mut token = String::new();
     for ch in t.chars() {
-        let valid = ch.is_ascii_digit() || ch == '+' || ch == '-' || ch == '.' || ch == 'e' || ch == 'E';
+        let valid =
+            ch.is_ascii_digit() || ch == '+' || ch == '-' || ch == '.' || ch == 'e' || ch == 'E';
         if valid {
             started = true;
             token.push(ch);
@@ -4247,8 +6427,15 @@ fn distortion_is_mirror_row(row: &Value) -> bool {
 }
 
 fn distortion_mirror_sign(rows: &[Value]) -> f64 {
-    let mirror_count = rows.iter().filter(|row| distortion_is_mirror_row(row)).count();
-    if mirror_count % 2 == 1 { -1.0 } else { 1.0 }
+    let mirror_count = rows
+        .iter()
+        .filter(|row| distortion_is_mirror_row(row))
+        .count();
+    if mirror_count % 2 == 1 {
+        -1.0
+    } else {
+        1.0
+    }
 }
 
 fn get_primary_wavelength_um_native(source_rows: &[Value], default_wavelength: f64) -> f64 {
@@ -4264,7 +6451,16 @@ fn get_primary_wavelength_um_native(source_rows: &[Value], default_wavelength: f
                 _ => None,
             })
             .unwrap_or(false);
-        if !is_primary {
+        let primary_marker = get_field(row, "primary")
+            .or_else(|| get_field(row, "Primary"))
+            .or_else(|| get_field(row, "Primary Wavelength"))
+            .and_then(value_to_string)
+            .map(|value| {
+                let text = value.trim().to_ascii_lowercase();
+                text == "true" || text == "1" || text == "yes" || text.contains("primary")
+            })
+            .unwrap_or(false);
+        if !is_primary && !primary_marker {
             return None;
         }
         get_field(row, "wavelength")
@@ -4285,6 +6481,51 @@ fn get_primary_wavelength_um_native(source_rows: &[Value], default_wavelength: f
         })
         .find(|w| w.is_finite() && *w > 0.0)
         .unwrap_or(default_wavelength)
+}
+
+fn distortion_source_rows_for_wavelength_native(
+    source_rows: &[Value],
+    wavelength: f64,
+) -> Vec<Value> {
+    let wl = if wavelength.is_finite() && wavelength > 0.0 {
+        wavelength
+    } else {
+        0.5876
+    };
+
+    let mut picked: Option<Value> = None;
+    let mut best_delta = f64::INFINITY;
+    for row in source_rows {
+        let row_wl = get_field(row, "wavelength")
+            .or_else(|| get_field(row, "Wavelength"))
+            .or_else(|| get_field(row, "wavelengthUm"))
+            .and_then(value_to_f64);
+        if let Some(v) = row_wl {
+            if v.is_finite() && v > 0.0 {
+                let d = (v - wl).abs();
+                if d < best_delta {
+                    best_delta = d;
+                    picked = Some(row.clone());
+                }
+            }
+        }
+    }
+
+    let mut src = picked
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_else(Map::new);
+    src.insert("wavelength".to_string(), Value::from(wl));
+    src.insert("Wavelength".to_string(), Value::from(wl));
+    src.insert("wavelengthUm".to_string(), Value::from(wl));
+    src.insert("primary".to_string(), Value::from("Primary Wavelength"));
+    src.insert("isPrimary".to_string(), Value::from(true));
+    if !src.contains_key("id") {
+        src.insert("id".to_string(), Value::from("NativeDistortionSource"));
+    }
+    if !src.contains_key("name") {
+        src.insert("name".to_string(), Value::from("NativeDistortionSource"));
+    }
+    vec![Value::Object(src)]
 }
 
 fn compute_packed_surface_origins_native(
@@ -4317,13 +6558,25 @@ fn compute_packed_surface_origins_native(
                 let dx_term = vec3_scale(apply_matrix_to_vec3(prev_rot, ex), dx);
                 let dy_term = vec3_scale(apply_matrix_to_vec3(prev_rot, ey), dy);
                 let dz_term = vec3_scale(apply_matrix_to_vec3(prev_rot, ez), dz);
-                vec3_add(vec3_add(vec3_add(vec3_add(current_origin, tz_term), dx_term), dy_term), dz_term)
+                vec3_add(
+                    vec3_add(
+                        vec3_add(vec3_add(current_origin, tz_term), dx_term),
+                        dy_term,
+                    ),
+                    dz_term,
+                )
             } else {
                 let tz_term = vec3_scale(apply_matrix_to_vec3(prev_rot, ez), thickness);
                 let dx_term = vec3_scale(apply_matrix_to_vec3(new_rot, ex), dx);
                 let dy_term = vec3_scale(apply_matrix_to_vec3(new_rot, ey), dy);
                 let dz_term = vec3_scale(apply_matrix_to_vec3(new_rot, ez), dz);
-                vec3_add(vec3_add(vec3_add(vec3_add(current_origin, tz_term), dx_term), dy_term), dz_term)
+                vec3_add(
+                    vec3_add(
+                        vec3_add(vec3_add(current_origin, tz_term), dx_term),
+                        dy_term,
+                    ),
+                    dz_term,
+                )
             };
             (o, new_rot)
         } else {
@@ -4402,7 +6655,10 @@ fn build_trace_packed_meta_for_wavelength(
             .unwrap_or_default();
         let shape_key = compact(&aperture_shape);
         let is_square_shape = shape_key == "square" || shape_key == "sq";
-        let is_rect_shape = is_square_shape || shape_key == "rect" || shape_key == "rectangle" || shape_key == "rectangular";
+        let is_rect_shape = is_square_shape
+            || shape_key == "rect"
+            || shape_key == "rectangle"
+            || shape_key == "rectangular";
 
         let mut rect_half_w = f64::NAN;
         let mut rect_half_h = f64::NAN;
@@ -4436,37 +6692,86 @@ fn build_trace_packed_meta_for_wavelength(
             }
         }
 
-        let is_toric = surf_type.contains("toric");
+        let is_ideal_thin_lens = is_ideal_thin_lens_row(row);
+        let is_ideal_thin_lens_back = is_ideal_thin_lens_back_row(row);
+        let is_toric = !is_ideal_thin_lens && surf_type.contains("toric");
         let is_odd = surf_type.contains("odd");
-        let radius = get_field(row, "radius").and_then(value_to_f64).unwrap_or(f64::NAN);
-        let is_plane = !radius.is_finite() || radius.abs() < 1e-12 || surf_type.contains("plane");
+        let radius = get_field(row, "radius")
+            .and_then(value_to_f64)
+            .unwrap_or(f64::NAN);
+        let is_plane = is_ideal_thin_lens
+            || !radius.is_finite()
+            || radius.abs() < 1e-12
+            || surf_type.contains("plane");
 
         let mut flags = 0_i32;
-        if is_mirror { flags |= 1; }
-        if is_plane { flags |= 2; }
-        if is_toric { flags |= 4; }
-        if is_image_surface { flags |= 8; }
-        if rect_half_w.is_finite() && rect_half_h.is_finite() { flags |= 16; }
-        if is_odd { flags |= 32; }
+        if is_mirror {
+            flags |= 1;
+        }
+        if is_plane {
+            flags |= 2;
+        }
+        if is_toric {
+            flags |= 4;
+        }
+        if is_image_surface {
+            flags |= 8;
+        }
+        if rect_half_w.is_finite() && rect_half_h.is_finite() {
+            flags |= 16;
+        }
+        if is_odd {
+            flags |= 32;
+        }
+        if is_ideal_thin_lens {
+            flags |= TRACE_FLAG_IDEAL_THIN_LENS;
+        }
+        if is_ideal_thin_lens_back {
+            flags |= TRACE_FLAG_IDEAL_THIN_LENS_BACK;
+        }
         row_meta[m + 1] = flags;
 
         row_params[p] = radius;
-        row_params[p + 1] = get_field(row, "conic").and_then(value_to_f64).unwrap_or(0.0);
+        row_params[p + 1] = get_field(row, "conic")
+            .and_then(value_to_f64)
+            .unwrap_or(0.0);
         for k in 0..10 {
             let key = format!("coef{}", k + 1);
             row_params[p + 2 + k] = get_field(row, &key).and_then(value_to_f64).unwrap_or(0.0);
         }
-        let semidia = match get_field(row, "__cooptActualSemidia").or_else(|| get_field(row, "semidia")) {
-            Some(Value::String(s)) if s.trim().eq_ignore_ascii_case("auto") || s.trim().is_empty() => f64::INFINITY,
-            Some(v) => {
-                let n = value_to_f64(v).unwrap_or(f64::NAN);
-                if n.is_finite() && n > 0.0 { n } else { f64::INFINITY }
-            }
-            None => f64::INFINITY,
-        };
+        let semidia =
+            match get_field(row, "__cooptActualSemidia").or_else(|| get_field(row, "semidia")) {
+                Some(Value::String(s))
+                    if s.trim().eq_ignore_ascii_case("auto") || s.trim().is_empty() =>
+                {
+                    f64::INFINITY
+                }
+                Some(v) => {
+                    let n = value_to_f64(v).unwrap_or(f64::NAN);
+                    if n.is_finite() && n > 0.0 {
+                        n
+                    } else {
+                        f64::INFINITY
+                    }
+                }
+                None => f64::INFINITY,
+            };
         row_params[p + 12] = semidia;
-        row_params[p + 13] = get_field(row, "radiusX").and_then(value_to_f64).unwrap_or(f64::NAN);
-        row_params[p + 14] = get_field(row, "radiusY").and_then(value_to_f64).unwrap_or(f64::NAN);
+        let (ideal_focal_x, ideal_focal_y) = ideal_thin_lens_focal_pair(row);
+        row_params[p + 13] = if is_ideal_thin_lens {
+            ideal_focal_x
+        } else {
+            get_field(row, "radiusX")
+                .and_then(value_to_f64)
+                .unwrap_or(f64::NAN)
+        };
+        row_params[p + 14] = if is_ideal_thin_lens {
+            ideal_focal_y
+        } else {
+            get_field(row, "radiusY")
+                .and_then(value_to_f64)
+                .unwrap_or(f64::NAN)
+        };
         row_params[p + 15] = get_field(row, "axis").and_then(value_to_f64).unwrap_or(0.0);
         row_params[p + 16] = get_safe_thickness(row);
         let mut ap_lim = get_field(row, "aperture")
@@ -4490,20 +6795,54 @@ fn build_trace_packed_meta_for_wavelength(
                 0.0
             } else {
                 let n = get_correct_refractive_index(row, wavelength_um);
-                if n.is_finite() && n > 0.0 { n } else { 0.0 }
+                if n.is_finite() && n > 0.0 {
+                    n
+                } else {
+                    0.0
+                }
             }
         } else if kind == 2 {
-            let material = get_field(row, "material").and_then(value_to_string).unwrap_or_default();
+            let material = get_field(row, "material")
+                .and_then(value_to_string)
+                .unwrap_or_default();
             let n = parse_refractive_index_from_material(&material);
-            if n > 0.0 { n } else { 0.0 }
+            if n > 0.0 {
+                n
+            } else {
+                0.0
+            }
         } else if kind == 3 {
-            let material = get_field(row, "__cooptGapMaterial").and_then(value_to_string).unwrap_or_default();
+            let material = get_field(row, "__cooptGapMaterial")
+                .and_then(value_to_string)
+                .unwrap_or_default();
             let n = parse_refractive_index_from_material(&material);
-            if n > 0.0 { n } else { 0.0 }
+            if n > 0.0 {
+                n
+            } else {
+                0.0
+            }
         } else {
             0.0
         };
         row_params[p + 20] = n2;
+
+        if surf_type.contains("qcon") {
+            row_meta[m + 1] |= 64;
+        }
+        row_params[p + 21] = get_field(row, "qconNrad")
+            .or_else(|| get_field(row, "qconNRadius"))
+            .or_else(|| get_field(row, "nrad"))
+            .or_else(|| get_field(row, "NRAD"))
+            .and_then(value_to_f64)
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .map(|v| v.abs())
+            .unwrap_or(0.0);
+        row_params[p + 22] = get_field(row, "qconOffset")
+            .or_else(|| get_field(row, "qcon_offset"))
+            .or_else(|| get_field(row, "offset"))
+            .and_then(value_to_f64)
+            .filter(|v| v.is_finite())
+            .unwrap_or(0.0);
     }
 
     let object_space_n = rows
@@ -4529,6 +6868,7 @@ fn trace_distortion_chief_y_mm(
     rows: &[Value],
     packed: &PackedMeta,
     n_start: f64,
+    wavelength_um: f64,
     stop_surface_index: usize,
     target_surface_index: usize,
     field_value: f64,
@@ -4546,7 +6886,7 @@ fn trace_distortion_chief_y_mm(
         packed.row_origins[stop_base + 2],
     ];
 
-    if finite || height_mode {
+    if finite {
         let h_obj = if height_mode {
             field_value
         } else {
@@ -4581,7 +6921,8 @@ fn trace_distortion_chief_y_mm(
     let object_plane_z = packed.row_origins.get(2).copied().unwrap_or(0.0);
     let dir = build_direction_from_field_angles_native(0.0, field_value);
     let dummy_obj = Map::<String, Value>::new();
-    let object_z = resolve_infinite_object_z_native(rows, &dummy_obj, object_plane_z, stop_center[2]);
+    let object_z =
+        resolve_infinite_object_z_native(rows, &dummy_obj, object_plane_z, stop_center[2]);
 
     let trace_target_y = |origin: [f64; 3]| -> Option<f64> {
         let ray = [origin[0], origin[1], origin[2], dir[0], dir[1], dir[2]];
@@ -4602,6 +6943,25 @@ fn trace_distortion_chief_y_mm(
         Some(hit[3])
     };
 
+    // Use the same continuity-aware chief-ray origin solver as the image-height
+    // path before trying the legacy independent candidates below. Wide-angle
+    // retrofocus systems have a strongly displaced entrance pupil; the legacy
+    // seeds can lose the physical stop-center branch and then force the caller
+    // to mix in render-ray fallbacks, which appears as a kink in distortion.
+    if let Some(exact_origin) = find_infinite_system_chief_ray_origin_exact_native(
+        rows,
+        packed,
+        n_start,
+        wavelength_um,
+        stop_surface_index,
+        stop_center,
+        dir,
+    ) {
+        if let Some(y) = trace_target_y(exact_origin) {
+            return Some(y);
+        }
+    }
+
     let mut candidate_origins: Vec<[f64; 3]> = Vec::new();
 
     // Candidate A: tiny nominal tan-offset (legacy behavior).
@@ -4615,8 +6975,12 @@ fn trace_distortion_chief_y_mm(
     candidate_origins.push([opt_xy[0], opt_xy[1], object_z + opt_sag]);
 
     // Candidate C: entrance-center estimate.
-    let entrance_origin = estimate_entrance_center_origin_native(rows, &packed.row_origins, stop_center, dir);
-    if entrance_origin[0].is_finite() && entrance_origin[1].is_finite() && entrance_origin[2].is_finite() {
+    let entrance_origin =
+        estimate_entrance_center_origin_native(rows, &packed.row_origins, stop_center, dir);
+    if entrance_origin[0].is_finite()
+        && entrance_origin[1].is_finite()
+        && entrance_origin[2].is_finite()
+    {
         candidate_origins.push(entrance_origin);
     }
 
@@ -4628,7 +6992,8 @@ fn trace_distortion_chief_y_mm(
             stop_surface_index,
             packed,
             n_start,
-        ).unwrap_or(initial_origin);
+        )
+        .unwrap_or(initial_origin);
 
         if let Some(y) = trace_target_y(refined_origin) {
             return Some(y);
@@ -4657,7 +7022,8 @@ fn trace_distortion_chief_y_mm(
             stop_surface_index,
             packed,
             n_start,
-        ).unwrap_or(grid_origin);
+        )
+        .unwrap_or(grid_origin);
         if let Some(y) = trace_target_y(refined_origin) {
             return Some(y);
         }
@@ -4716,7 +7082,12 @@ fn build_perpendicular_basis_native(dir: [f64; 3]) -> ([f64; 3], [f64; 3]) {
     (u, v)
 }
 
-fn resolve_infinite_object_z_native(rows: &[Value], obj: &Map<String, Value>, object_plane_z: f64, stop_center_z: f64) -> f64 {
+fn resolve_infinite_object_z_native(
+    rows: &[Value],
+    obj: &Map<String, Value>,
+    object_plane_z: f64,
+    stop_center_z: f64,
+) -> f64 {
     let render_dist_from_rows = rows
         .first()
         .and_then(|row| get_field(row, "objectRenderDistance"))
@@ -4726,8 +7097,11 @@ fn resolve_infinite_object_z_native(rows: &[Value], obj: &Map<String, Value>, ob
     let render_dist = if render_dist_from_rows.is_finite() && render_dist_from_rows.abs() > 1e-12 {
         render_dist_from_rows
     } else {
-        get_object_numeric(obj, &["objectRenderDistance", "renderDistance", "distance", "z"])
-            .unwrap_or(0.0)
+        get_object_numeric(
+            obj,
+            &["objectRenderDistance", "renderDistance", "distance", "z"],
+        )
+        .unwrap_or(0.0)
     };
 
     if render_dist.is_finite() && render_dist.abs() > 1e-12 {
@@ -4741,7 +7115,11 @@ fn resolve_infinite_object_z_native(rows: &[Value], obj: &Map<String, Value>, ob
             }
         }
 
-        let stop_z = if stop_center_z.is_finite() { stop_center_z.abs() } else { object_plane_z.abs() };
+        let stop_z = if stop_center_z.is_finite() {
+            stop_center_z.abs()
+        } else {
+            object_plane_z.abs()
+        };
 
         -100.0_f64.max(system_length * 2.0).max(stop_z + 100.0)
     }
@@ -4773,7 +7151,9 @@ fn compute_object_surface_sag_native(rows: &[Value], x: f64, y: f64) -> f64 {
         return 0.0;
     };
 
-    let conic = get_field(first, "conic").and_then(value_to_f64).unwrap_or(0.0);
+    let conic = get_field(first, "conic")
+        .and_then(value_to_f64)
+        .unwrap_or(0.0);
     let mut coefs = [0.0_f64; 10];
     for i in 0..10 {
         let key = format!("coef{}", i + 1);
@@ -4789,7 +7169,11 @@ fn compute_object_surface_sag_native(rows: &[Value], x: f64, y: f64) -> f64 {
 
     let r = (x * x + y * y).sqrt();
     let sag = aspheric_sag(r, radius, conic, &coefs, mode_odd);
-    if sag.is_finite() { sag } else { 0.0 }
+    if sag.is_finite() {
+        sag
+    } else {
+        0.0
+    }
 }
 
 fn optimize_angle_object_position_native(
@@ -4946,7 +7330,11 @@ where
             d = golden_ratio * e;
         }
 
-        let u = if d.abs() >= tol1 { x + d } else { x + if d > 0.0 { tol1 } else { -tol1 } };
+        let u = if d.abs() >= tol1 {
+            x + d
+        } else {
+            x + if d > 0.0 { tol1 } else { -tol1 }
+        };
         let fu = f(u);
 
         if fu <= fx {
@@ -5024,7 +7412,11 @@ fn search_entrance_origin_grid_brent_native(
         first_surface_z - 2000.0,
     ];
     plane_candidates.retain(|z| z.is_finite());
-    plane_candidates.sort_by(|a, b| a.abs().partial_cmp(&b.abs()).unwrap_or(std::cmp::Ordering::Equal));
+    plane_candidates.sort_by(|a, b| {
+        a.abs()
+            .partial_cmp(&b.abs())
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     plane_candidates.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
 
     let safe_dir_z = if dir[2].abs() > 1e-12 {
@@ -5041,7 +7433,11 @@ fn search_entrance_origin_grid_brent_native(
         let ex = hit[0] - stop_center[0];
         let ey = hit[1] - stop_center[1];
         let err = (ex * ex + ey * ey).sqrt();
-        if err.is_finite() { Some(err) } else { None }
+        if err.is_finite() {
+            Some(err)
+        } else {
+            None
+        }
     };
 
     for plane_z in plane_candidates {
@@ -5129,7 +7525,7 @@ fn solve_ray_origin_to_stop_point_fast_native(
     }
 
     let eps = 1e-3;
-    let tol_mm = 1e-3;
+    let tol_mm = 1e-9;
     let max_iter = 20;
     let max_step = 10.0;
     let mut best_origin = origin;
@@ -5137,7 +7533,14 @@ fn solve_ray_origin_to_stop_point_fast_native(
 
     for _ in 0..max_iter {
         let hit = trace_hit_xy_with_packed(
-            [origin[0], origin[1], origin[2], base_dir[0], base_dir[1], base_dir[2]],
+            [
+                origin[0],
+                origin[1],
+                origin[2],
+                base_dir[0],
+                base_dir[1],
+                base_dir[2],
+            ],
             stop_surface_index,
             n_start,
             packed,
@@ -5167,13 +7570,27 @@ fn solve_ray_origin_to_stop_point_fast_native(
         }
 
         let hit_x = trace_hit_xy_with_packed(
-            [origin[0] + eps, origin[1], origin[2], base_dir[0], base_dir[1], base_dir[2]],
+            [
+                origin[0] + eps,
+                origin[1],
+                origin[2],
+                base_dir[0],
+                base_dir[1],
+                base_dir[2],
+            ],
             stop_surface_index,
             n_start,
             packed,
         );
         let hit_y = trace_hit_xy_with_packed(
-            [origin[0], origin[1] + eps, origin[2], base_dir[0], base_dir[1], base_dir[2]],
+            [
+                origin[0],
+                origin[1] + eps,
+                origin[2],
+                base_dir[0],
+                base_dir[1],
+                base_dir[2],
+            ],
             stop_surface_index,
             n_start,
             packed,
@@ -5254,7 +7671,12 @@ fn solve_chief_ray_origin_by_newton2d_native(
     let tol = 1.0e-6;
 
     for _ in 0..40 {
-        let Some(hit0) = trace_hit_xy_with_packed([x, y, z, dir[0], dir[1], dir[2]], stop_surface_index, n_start, packed) else {
+        let Some(hit0) = trace_hit_xy_with_packed(
+            [x, y, z, dir[0], dir[1], dir[2]],
+            stop_surface_index,
+            n_start,
+            packed,
+        ) else {
             return None;
         };
 
@@ -5270,11 +7692,29 @@ fn solve_chief_ray_origin_by_newton2d_native(
         }
 
         let eps = (1.0e-3 * (1.0 + center_error)).max(1.0e-4);
-        let Some(hit_x) = trace_hit_xy_with_packed([x + eps, y, z, dir[0], dir[1], dir[2]], stop_surface_index, n_start, packed) else {
-            return if best_error < 1.0e-3 { Some(best) } else { None };
+        let Some(hit_x) = trace_hit_xy_with_packed(
+            [x + eps, y, z, dir[0], dir[1], dir[2]],
+            stop_surface_index,
+            n_start,
+            packed,
+        ) else {
+            return if best_error < 1.0e-3 {
+                Some(best)
+            } else {
+                None
+            };
         };
-        let Some(hit_y) = trace_hit_xy_with_packed([x, y + eps, z, dir[0], dir[1], dir[2]], stop_surface_index, n_start, packed) else {
-            return if best_error < 1.0e-3 { Some(best) } else { None };
+        let Some(hit_y) = trace_hit_xy_with_packed(
+            [x, y + eps, z, dir[0], dir[1], dir[2]],
+            stop_surface_index,
+            n_start,
+            packed,
+        ) else {
+            return if best_error < 1.0e-3 {
+                Some(best)
+            } else {
+                None
+            };
         };
 
         let j11 = (hit_x[0] - hit0[0]) / eps;
@@ -5290,7 +7730,11 @@ fn solve_chief_ray_origin_by_newton2d_native(
         };
 
         if !dx.is_finite() || !dy.is_finite() {
-            return if best_error < 1.0e-3 { Some(best) } else { None };
+            return if best_error < 1.0e-3 {
+                Some(best)
+            } else {
+                None
+            };
         }
 
         let max_step = 0.5_f64.max(dynamic_half_range * 0.05);
@@ -5306,7 +7750,12 @@ fn solve_chief_ray_origin_by_newton2d_native(
         for _ in 0..10 {
             let nx = x + alpha * dx;
             let ny = y + alpha * dy;
-            if let Some(next_hit) = trace_hit_xy_with_packed([nx, ny, z, dir[0], dir[1], dir[2]], stop_surface_index, n_start, packed) {
+            if let Some(next_hit) = trace_hit_xy_with_packed(
+                [nx, ny, z, dir[0], dir[1], dir[2]],
+                stop_surface_index,
+                n_start,
+                packed,
+            ) {
                 let ex = next_hit[0] - stop_target[0];
                 let ey = next_hit[1] - stop_target[1];
                 let next_error = (ex * ex + ey * ey).sqrt();
@@ -5321,7 +7770,11 @@ fn solve_chief_ray_origin_by_newton2d_native(
         }
 
         if !accepted {
-            return if best_error < 1.0e-3 { Some(best) } else { None };
+            return if best_error < 1.0e-3 {
+                Some(best)
+            } else {
+                None
+            };
         }
     }
 
@@ -5399,9 +7852,21 @@ fn solve_ray_direction_to_stop_point_fast_native(
     let z_sign = if dz0 >= 0.0 { 1.0 } else { -1.0 };
     let build_dir_from_slopes = |u: f64, v: f64| normalize3(u, v, z_sign);
 
-    let initial = normalize3(initial_direction[0], initial_direction[1], initial_direction[2]);
-    let mut u = if initial[2].abs() > 1e-9 { initial[0] / initial[2] } else { 0.0 };
-    let mut v = if initial[2].abs() > 1e-9 { initial[1] / initial[2] } else { 0.0 };
+    let initial = normalize3(
+        initial_direction[0],
+        initial_direction[1],
+        initial_direction[2],
+    );
+    let mut u = if initial[2].abs() > 1e-9 {
+        initial[0] / initial[2]
+    } else {
+        0.0
+    };
+    let mut v = if initial[2].abs() > 1e-9 {
+        initial[1] / initial[2]
+    } else {
+        0.0
+    };
     let slope_guess = (dx0 / dz0).abs().max((dy0 / dz0).abs()).max(0.0);
     let max_slope = 3.0_f64.max((slope_guess * 4.0 + 1.5).min(10.0));
     let tol_mm = 1e-3;
@@ -5416,7 +7881,14 @@ fn solve_ray_direction_to_stop_point_fast_native(
 
         let dir = build_dir_from_slopes(u, v);
         let hit = trace_hit_xy_with_packed(
-            [center_point[0], center_point[1], center_point[2], dir[0], dir[1], dir[2]],
+            [
+                center_point[0],
+                center_point[1],
+                center_point[2],
+                dir[0],
+                dir[1],
+                dir[2],
+            ],
             stop_surface_index,
             n_start,
             packed,
@@ -5444,13 +7916,27 @@ fn solve_ray_direction_to_stop_point_fast_native(
         let dir_u = build_dir_from_slopes(u + eps, v);
         let dir_v = build_dir_from_slopes(u, v + eps);
         let hit_u = trace_hit_xy_with_packed(
-            [center_point[0], center_point[1], center_point[2], dir_u[0], dir_u[1], dir_u[2]],
+            [
+                center_point[0],
+                center_point[1],
+                center_point[2],
+                dir_u[0],
+                dir_u[1],
+                dir_u[2],
+            ],
             stop_surface_index,
             n_start,
             packed,
         );
         let hit_v = trace_hit_xy_with_packed(
-            [center_point[0], center_point[1], center_point[2], dir_v[0], dir_v[1], dir_v[2]],
+            [
+                center_point[0],
+                center_point[1],
+                center_point[2],
+                dir_v[0],
+                dir_v[1],
+                dir_v[2],
+            ],
             stop_surface_index,
             n_start,
             packed,
@@ -5517,7 +8003,8 @@ fn find_infinite_system_chief_ray_origin_exact_native(
     );
     let object_plane_z = packed_stop.row_origins.get(2).copied().unwrap_or(0.0);
     let dummy_obj = Map::<String, Value>::new();
-    let object_z = resolve_infinite_object_z_native(rows, &dummy_obj, object_plane_z, stop_center[2]);
+    let object_z =
+        resolve_infinite_object_z_native(rows, &dummy_obj, object_plane_z, stop_center[2]);
     let safe_k = if direction[2].abs() > 1e-12 {
         direction[2]
     } else if direction[2].is_sign_negative() {
@@ -5533,13 +8020,21 @@ fn find_infinite_system_chief_ray_origin_exact_native(
         guess_y,
         object_z + compute_object_surface_sag_native(rows, guess_x, guess_y),
     ];
-    let angle_x_deg = direction[0].atan2(direction[2].abs().max(1e-12)) * 180.0 / std::f64::consts::PI;
-    let angle_y_deg = direction[1].atan2(direction[2].abs().max(1e-12)) * 180.0 / std::f64::consts::PI;
+    let angle_x_deg =
+        direction[0].atan2(direction[2].abs().max(1e-12)) * 180.0 / std::f64::consts::PI;
+    let angle_y_deg =
+        direction[1].atan2(direction[2].abs().max(1e-12)) * 180.0 / std::f64::consts::PI;
     let stop_radius_guess = estimate_stop_radius_from_row(&rows[stop_surface_index]).max(10.0);
     let guess_abs = guess_x.abs().max(guess_y.abs());
     let dynamic_half_range = 50.0_f64.max(guess_abs + 2.0 * stop_radius_guess + 10.0);
-    let optimized_xy = optimize_angle_object_position_native(angle_x_deg, angle_y_deg, stop_center, object_z);
-    let entrance_origin = estimate_entrance_center_origin_native(rows, &packed_stop.row_origins, stop_center, direction);
+    let optimized_xy =
+        optimize_angle_object_position_native(angle_x_deg, angle_y_deg, stop_center, object_z);
+    let entrance_origin = estimate_entrance_center_origin_native(
+        rows,
+        &packed_stop.row_origins,
+        stop_center,
+        direction,
+    );
     let nearby_seed = get_nearby_chief_ray_origin_seed_native(&family_key, direction);
     let mut candidate_origins = Vec::with_capacity(4);
     if let Some(seed) = nearby_seed {
@@ -5562,7 +8057,10 @@ fn find_infinite_system_chief_ray_origin_exact_native(
     let mut batch_count = 0usize;
 
     for &candidate_origin in &candidate_origins {
-        if !candidate_origin[0].is_finite() || !candidate_origin[1].is_finite() || !candidate_origin[2].is_finite() {
+        if !candidate_origin[0].is_finite()
+            || !candidate_origin[1].is_finite()
+            || !candidate_origin[2].is_finite()
+        {
             continue;
         }
         batch_initial_origins.extend_from_slice(&candidate_origin);
@@ -5600,8 +8098,12 @@ fn find_infinite_system_chief_ray_origin_exact_native(
             let solved_origin = [solved_batch[b], solved_batch[b + 1], solved_batch[b + 2]];
             let Some(hit_xy) = trace_hit_xy_with_packed(
                 [
-                    solved_origin[0], solved_origin[1], solved_origin[2],
-                    direction[0], direction[1], direction[2],
+                    solved_origin[0],
+                    solved_origin[1],
+                    solved_origin[2],
+                    direction[0],
+                    direction[1],
+                    direction[2],
                 ],
                 stop_surface_index,
                 n_start,
@@ -5609,7 +8111,9 @@ fn find_infinite_system_chief_ray_origin_exact_native(
             ) else {
                 continue;
             };
-            let error = ((hit_xy[0] - stop_center[0]).powi(2) + (hit_xy[1] - stop_center[1]).powi(2)).sqrt();
+            let error = ((hit_xy[0] - stop_center[0]).powi(2)
+                + (hit_xy[1] - stop_center[1]).powi(2))
+            .sqrt();
             if error < best_error {
                 best_error = error;
                 best_origin = Some(solved_origin);
@@ -5665,14 +8169,19 @@ fn find_infinite_system_chief_ray_origin_exact_native(
             packed_stop,
             n_start,
             dynamic_half_range,
-        ).or(Some(grid_origin)) {
+        )
+        .or(Some(grid_origin))
+        {
             store_chief_ray_origin_seed_native(&family_key, direction, refined_grid_origin);
             return Some(refined_grid_origin);
         }
     }
 
     for &candidate_origin in &candidate_origins {
-        if !candidate_origin[0].is_finite() || !candidate_origin[1].is_finite() || !candidate_origin[2].is_finite() {
+        if !candidate_origin[0].is_finite()
+            || !candidate_origin[1].is_finite()
+            || !candidate_origin[2].is_finite()
+        {
             continue;
         }
         let Some(refined_origin) = solve_ray_origin_to_stop_point_fast_native(
@@ -5688,8 +8197,12 @@ fn find_infinite_system_chief_ray_origin_exact_native(
 
         let Some(hit_xy) = trace_hit_xy_with_packed(
             [
-                refined_origin[0], refined_origin[1], refined_origin[2],
-                direction[0], direction[1], direction[2],
+                refined_origin[0],
+                refined_origin[1],
+                refined_origin[2],
+                direction[0],
+                direction[1],
+                direction[2],
             ],
             stop_surface_index,
             n_start,
@@ -5698,7 +8211,8 @@ fn find_infinite_system_chief_ray_origin_exact_native(
             continue;
         };
 
-        let error = ((hit_xy[0] - stop_center[0]).powi(2) + (hit_xy[1] - stop_center[1]).powi(2)).sqrt();
+        let error =
+            ((hit_xy[0] - stop_center[0]).powi(2) + (hit_xy[1] - stop_center[1]).powi(2)).sqrt();
         if error < best_error {
             best_error = error;
             best_origin = Some(refined_origin);
@@ -5749,7 +8263,8 @@ fn trace_image_height_infinite_candidate_local_exact_native(
         packed_stop,
         n_start,
         nominal_direction,
-    ).unwrap_or(nominal_direction);
+    )
+    .unwrap_or(nominal_direction);
 
     let mut trace_origin = find_infinite_system_chief_ray_origin_exact_native(
         rows,
@@ -5759,7 +8274,8 @@ fn trace_image_height_infinite_candidate_local_exact_native(
         stop_surface_index,
         stop_center,
         refined_direction,
-    ).unwrap_or(origin);
+    )
+    .unwrap_or(origin);
 
     if let Some(polished_origin) = solve_ray_origin_to_stop_point_fast_native(
         trace_origin,
@@ -5774,8 +8290,12 @@ fn trace_image_height_infinite_candidate_local_exact_native(
 
     trace_surface_local_with_packed(
         [
-            trace_origin[0], trace_origin[1], trace_origin[2],
-            refined_direction[0], refined_direction[1], refined_direction[2],
+            trace_origin[0],
+            trace_origin[1],
+            trace_origin[2],
+            refined_direction[0],
+            refined_direction[1],
+            refined_direction[2],
         ],
         target_surface_index,
         n_start,
@@ -5813,7 +8333,8 @@ fn trace_image_height_infinite_chief_ray_exact_native(
         packed_stop,
         n_start,
         nominal_direction,
-    ).unwrap_or(nominal_direction);
+    )
+    .unwrap_or(nominal_direction);
 
     let mut trace_origin = find_infinite_system_chief_ray_origin_exact_native(
         rows,
@@ -5823,7 +8344,8 @@ fn trace_image_height_infinite_chief_ray_exact_native(
         stop_surface_index,
         stop_center,
         refined_direction,
-    ).unwrap_or(origin);
+    )
+    .unwrap_or(origin);
 
     if let Some(polished_origin) = solve_ray_origin_to_stop_point_fast_native(
         trace_origin,
@@ -5838,8 +8360,12 @@ fn trace_image_height_infinite_chief_ray_exact_native(
 
     let local_hit = trace_surface_local_with_packed(
         [
-            trace_origin[0], trace_origin[1], trace_origin[2],
-            refined_direction[0], refined_direction[1], refined_direction[2],
+            trace_origin[0],
+            trace_origin[1],
+            trace_origin[2],
+            refined_direction[0],
+            refined_direction[1],
+            refined_direction[2],
         ],
         target_surface_index,
         n_start,
@@ -5862,21 +8388,31 @@ fn trace_image_height_infinite_candidate_local_native(
 ) -> Option<[f64; 3]> {
     let object_plane_z = packed_target.row_origins.get(2).copied().unwrap_or(0.0);
     let dummy_obj = Map::<String, Value>::new();
-    let object_z = resolve_infinite_object_z_native(rows, &dummy_obj, object_plane_z, stop_center[2]);
+    let object_z =
+        resolve_infinite_object_z_native(rows, &dummy_obj, object_plane_z, stop_center[2]);
     let direction = build_direction_from_field_angles_native(angle_x_deg, angle_y_deg);
 
     let nominal_x = angle_x_deg.to_radians().tan();
     let nominal_y = angle_y_deg.to_radians().tan();
     let nominal_sag = compute_object_surface_sag_native(rows, nominal_x, nominal_y);
-    let optimized_xy = optimize_angle_object_position_native(angle_x_deg, angle_y_deg, stop_center, object_z);
+    let optimized_xy =
+        optimize_angle_object_position_native(angle_x_deg, angle_y_deg, stop_center, object_z);
     let optimized_sag = compute_object_surface_sag_native(rows, optimized_xy[0], optimized_xy[1]);
-    let entrance_origin = estimate_entrance_center_origin_native(rows, &packed_target.row_origins, stop_center, direction);
+    let entrance_origin = estimate_entrance_center_origin_native(
+        rows,
+        &packed_target.row_origins,
+        stop_center,
+        direction,
+    );
 
     let mut candidate_origins = vec![
         [nominal_x, nominal_y, object_z + nominal_sag],
         [optimized_xy[0], optimized_xy[1], object_z + optimized_sag],
     ];
-    if entrance_origin[0].is_finite() && entrance_origin[1].is_finite() && entrance_origin[2].is_finite() {
+    if entrance_origin[0].is_finite()
+        && entrance_origin[1].is_finite()
+        && entrance_origin[2].is_finite()
+    {
         candidate_origins.push(entrance_origin);
     }
 
@@ -5904,8 +8440,12 @@ fn trace_image_height_infinite_candidate_local_native(
 
         if let Some(local_hit) = trace_surface_local_with_packed(
             [
-                refined_origin[0], refined_origin[1], refined_origin[2],
-                refined_direction[0], refined_direction[1], refined_direction[2],
+                refined_origin[0],
+                refined_origin[1],
+                refined_origin[2],
+                refined_direction[0],
+                refined_direction[1],
+                refined_direction[2],
             ],
             target_surface_index,
             n_start,
@@ -5913,7 +8453,6 @@ fn trace_image_height_infinite_candidate_local_native(
         ) {
             return Some(local_hit);
         }
-
     }
 
     let entrance_radius = estimate_entrance_radius_from_rows(rows).clamp(0.01, 500.0);
@@ -5950,8 +8489,12 @@ fn trace_image_height_infinite_candidate_local_native(
 
         if let Some(local_hit) = trace_surface_local_with_packed(
             [
-                refined_origin[0], refined_origin[1], refined_origin[2],
-                refined_direction[0], refined_direction[1], refined_direction[2],
+                refined_origin[0],
+                refined_origin[1],
+                refined_origin[2],
+                refined_direction[0],
+                refined_direction[1],
+                refined_direction[2],
             ],
             target_surface_index,
             n_start,
@@ -5994,8 +8537,12 @@ fn trace_image_height_finite_candidate_local_native(
 
     trace_surface_local_with_packed(
         [
-            object_point[0], object_point[1], object_point[2],
-            direction[0], direction[1], direction[2],
+            object_point[0],
+            object_point[1],
+            object_point[2],
+            direction[0],
+            direction[1],
+            direction[2],
         ],
         target_surface_index,
         n_start,
@@ -6014,13 +8561,21 @@ fn solve_image_height_component_native<F>(
 where
     F: FnMut(f64) -> Option<[f64; 3]>,
 {
-    let target = if target_value.is_finite() { target_value } else { 0.0 };
+    let target = if target_value.is_finite() {
+        target_value
+    } else {
+        0.0
+    };
     if target.abs() < 1e-12 {
         let hit = evaluate_candidate(0.0)?;
         return Some((0.0, hit));
     }
 
-    let finite_initial = if initial_guess.is_finite() { initial_guess } else { 0.0 };
+    let finite_initial = if initial_guess.is_finite() {
+        initial_guess
+    } else {
+        0.0
+    };
     let mut best_candidate = finite_initial;
     let mut best_hit: Option<[f64; 3]> = None;
     let mut best_error = f64::INFINITY;
@@ -6051,12 +8606,17 @@ where
     let base_step = if initial_step.is_finite() && initial_step > 0.0 {
         initial_step
     } else {
-        (finite_initial.abs() * 0.05).max(target.abs() * 0.02).max(0.1)
+        (finite_initial.abs() * 0.05)
+            .max(target.abs() * 0.02)
+            .max(0.1)
     };
     let max_step_value = if max_step.is_finite() && max_step > base_step {
         max_step
     } else {
-        (base_step * 32.0).max(finite_initial.abs() * 2.0).max(target.abs() * 0.5).max(1.0)
+        (base_step * 32.0)
+            .max(finite_initial.abs() * 2.0)
+            .max(target.abs() * 0.5)
+            .max(1.0)
     };
 
     let mut bracket_low: Option<(f64, f64, [f64; 3])> = None;
@@ -6201,12 +8761,32 @@ where
         error: f64,
     }
 
-    let mut x = if initial_x.is_finite() { initial_x } else { 0.0 };
-    let mut y = if initial_y.is_finite() { initial_y } else { 0.0 };
-    let tol = if tolerance.is_finite() { tolerance.max(1e-8) } else { 1e-6 };
+    let mut x = if initial_x.is_finite() {
+        initial_x
+    } else {
+        0.0
+    };
+    let mut y = if initial_y.is_finite() {
+        initial_y
+    } else {
+        0.0
+    };
+    let tol = if tolerance.is_finite() {
+        tolerance.max(1e-8)
+    } else {
+        1e-6
+    };
     let max_iters = max_iterations.max(1);
-    let base_finite_diff_step = if finite_diff_step.is_finite() { finite_diff_step.max(1e-8) } else { 1e-4 };
-    let max_step_norm = if max_step.is_finite() { max_step.max(1e-6) } else { 0.25 };
+    let base_finite_diff_step = if finite_diff_step.is_finite() {
+        finite_diff_step.max(1e-8)
+    } else {
+        1e-4
+    };
+    let max_step_norm = if max_step.is_finite() {
+        max_step.max(1e-6)
+    } else {
+        0.25
+    };
     let target_x_value = if target_x.is_finite() { target_x } else { 0.0 };
     let target_y_value = if target_y.is_finite() { target_y } else { 0.0 };
     let mut best: Option<PairSample> = None;
@@ -6229,7 +8809,10 @@ where
             err_y,
             error,
         };
-        if best.map(|current| sample.error < current.error).unwrap_or(true) {
+        if best
+            .map(|current| sample.error < current.error)
+            .unwrap_or(true)
+        {
             best = Some(sample);
         }
         Some(sample)
@@ -6317,28 +8900,52 @@ where
     F: FnMut(f64, f64) -> Option<[f64; 3]>,
 {
     let is_infinite = conjugate_mode == 0;
-    let mut solved_x = if initial_x.is_finite() { initial_x } else { 0.0 };
-    let mut solved_y = if initial_y.is_finite() { initial_y } else { 0.0 };
+    let mut solved_x = if initial_x.is_finite() {
+        initial_x
+    } else {
+        0.0
+    };
+    let mut solved_y = if initial_y.is_finite() {
+        initial_y
+    } else {
+        0.0
+    };
 
     let initial_step_x = if is_infinite {
-        0.05_f64.max(initial_x.abs() * 0.05).max(target_x.abs() * 0.005)
+        0.05_f64
+            .max(initial_x.abs() * 0.05)
+            .max(target_x.abs() * 0.005)
     } else {
-        0.01_f64.max(initial_x.abs() * 0.05).max(target_x.abs() * 0.01)
+        0.01_f64
+            .max(initial_x.abs() * 0.05)
+            .max(target_x.abs() * 0.01)
     };
     let max_step_x = if is_infinite {
-        2.0_f64.max(initial_x.abs() * 0.5).max(target_x.abs() * 0.05)
+        2.0_f64
+            .max(initial_x.abs() * 0.5)
+            .max(target_x.abs() * 0.05)
     } else {
-        1.0_f64.max(initial_x.abs() * 0.5).max(target_x.abs() * 0.25)
+        1.0_f64
+            .max(initial_x.abs() * 0.5)
+            .max(target_x.abs() * 0.25)
     };
     let initial_step_y = if is_infinite {
-        0.05_f64.max(initial_y.abs() * 0.05).max(target_y.abs() * 0.005)
+        0.05_f64
+            .max(initial_y.abs() * 0.05)
+            .max(target_y.abs() * 0.005)
     } else {
-        0.01_f64.max(initial_y.abs() * 0.05).max(target_y.abs() * 0.01)
+        0.01_f64
+            .max(initial_y.abs() * 0.05)
+            .max(target_y.abs() * 0.01)
     };
     let max_step_y = if is_infinite {
-        2.0_f64.max(initial_y.abs() * 0.5).max(target_y.abs() * 0.05)
+        2.0_f64
+            .max(initial_y.abs() * 0.5)
+            .max(target_y.abs() * 0.05)
     } else {
-        1.0_f64.max(initial_y.abs() * 0.5).max(target_y.abs() * 0.25)
+        1.0_f64
+            .max(initial_y.abs() * 0.5)
+            .max(target_y.abs() * 0.25)
     };
 
     for iter in 0..4 {
@@ -6368,7 +8975,7 @@ where
         };
         let err_x = (local_hit[0] - target_x).abs();
         let err_y = (local_hit[1] - target_y).abs();
-        if (err_x < 1e-6 && err_y < 1e-6) || (iter > 0 && err_x < 1e-4 && err_y < 1e-4) {
+        if (err_x < 1e-6 && err_y < 1e-6) || (iter > 1 && err_x < 1e-5 && err_y < 1e-5) {
             break;
         }
     }
@@ -6383,7 +8990,8 @@ where
         1e-4,
         0.1,
         evaluate_pair,
-    ).or_else(|| evaluate_pair(solved_x, solved_y).map(|hit| (solved_x, solved_y, hit)))
+    )
+    .or_else(|| evaluate_pair(solved_x, solved_y).map(|hit| (solved_x, solved_y, hit)))
 }
 
 #[wasm_bindgen]
@@ -6412,9 +9020,15 @@ pub fn solve_image_height_component_with_rows(
     let rows: Vec<Value> = rows_raw.iter().map(normalize_coord_trans_row).collect();
     let target_surface_index = image_surface_index.min(rows.len().saturating_sub(1));
     let stop_surface_index = find_stop_surface_index(&rows).min(rows.len().saturating_sub(1));
-    let wavelength = if wavelength_um.is_finite() && wavelength_um > 0.0 { wavelength_um } else { 0.5876 };
-    let (packed_stop, n_start) = build_trace_packed_meta_for_wavelength(&rows, wavelength, stop_surface_index);
-    let (packed_target, _) = build_trace_packed_meta_for_wavelength(&rows, wavelength, target_surface_index);
+    let wavelength = if wavelength_um.is_finite() && wavelength_um > 0.0 {
+        wavelength_um
+    } else {
+        0.5876
+    };
+    let (packed_stop, n_start) =
+        build_trace_packed_meta_for_wavelength(&rows, wavelength, stop_surface_index);
+    let (packed_target, _) =
+        build_trace_packed_meta_for_wavelength(&rows, wavelength, target_surface_index);
 
     let stop_base = stop_surface_index.saturating_mul(3);
     if stop_base + 2 >= packed_stop.row_origins.len() {
@@ -6441,8 +9055,16 @@ pub fn solve_image_height_component_with_rows(
         max_step,
         |candidate| {
             if use_infinite_mode {
-                let angle_x = if component == 0 { candidate } else { fixed_value };
-                let angle_y = if component == 1 { candidate } else { fixed_value };
+                let angle_x = if component == 0 {
+                    candidate
+                } else {
+                    fixed_value
+                };
+                let angle_y = if component == 1 {
+                    candidate
+                } else {
+                    fixed_value
+                };
                 trace_image_height_infinite_candidate_local_native(
                     &rows,
                     &packed_stop,
@@ -6455,8 +9077,16 @@ pub fn solve_image_height_component_with_rows(
                     angle_y,
                 )
             } else {
-                let object_x = if component == 0 { candidate } else { fixed_value };
-                let object_y = if component == 1 { candidate } else { fixed_value };
+                let object_x = if component == 0 {
+                    candidate
+                } else {
+                    fixed_value
+                };
+                let object_y = if component == 1 {
+                    candidate
+                } else {
+                    fixed_value
+                };
                 trace_image_height_finite_candidate_local_native(
                     &rows,
                     &packed_stop,
@@ -6508,9 +9138,15 @@ pub fn solve_image_height_pair_with_rows(
     let rows: Vec<Value> = rows_raw.iter().map(normalize_coord_trans_row).collect();
     let target_surface_index = image_surface_index.min(rows.len().saturating_sub(1));
     let stop_surface_index = find_stop_surface_index(&rows).min(rows.len().saturating_sub(1));
-    let wavelength = if wavelength_um.is_finite() && wavelength_um > 0.0 { wavelength_um } else { 0.5876 };
-    let (packed_stop, n_start) = build_trace_packed_meta_for_wavelength(&rows, wavelength, stop_surface_index);
-    let (packed_target, _) = build_trace_packed_meta_for_wavelength(&rows, wavelength, target_surface_index);
+    let wavelength = if wavelength_um.is_finite() && wavelength_um > 0.0 {
+        wavelength_um
+    } else {
+        0.5876
+    };
+    let (packed_stop, n_start) =
+        build_trace_packed_meta_for_wavelength(&rows, wavelength, stop_surface_index);
+    let (packed_target, _) =
+        build_trace_packed_meta_for_wavelength(&rows, wavelength, target_surface_index);
 
     let stop_base = stop_surface_index.saturating_mul(3);
     if stop_base + 2 >= packed_stop.row_origins.len() {
@@ -6601,9 +9237,15 @@ pub fn solve_image_height_pair_exact_with_rows(
     let rows: Vec<Value> = rows_raw.iter().map(normalize_coord_trans_row).collect();
     let target_surface_index = image_surface_index.min(rows.len().saturating_sub(1));
     let stop_surface_index = find_stop_surface_index(&rows).min(rows.len().saturating_sub(1));
-    let wavelength = if wavelength_um.is_finite() && wavelength_um > 0.0 { wavelength_um } else { 0.5876 };
-    let (packed_stop, n_start) = build_trace_packed_meta_for_wavelength(&rows, wavelength, stop_surface_index);
-    let (packed_target, _) = build_trace_packed_meta_for_wavelength(&rows, wavelength, target_surface_index);
+    let wavelength = if wavelength_um.is_finite() && wavelength_um > 0.0 {
+        wavelength_um
+    } else {
+        0.5876
+    };
+    let (packed_stop, n_start) =
+        build_trace_packed_meta_for_wavelength(&rows, wavelength, stop_surface_index);
+    let (packed_target, _) =
+        build_trace_packed_meta_for_wavelength(&rows, wavelength, target_surface_index);
 
     let stop_base = stop_surface_index.saturating_mul(3);
     if stop_base + 2 >= packed_stop.row_origins.len() {
@@ -6689,9 +9331,15 @@ pub fn trace_image_height_infinite_candidate_with_rows(
     let rows: Vec<Value> = rows_raw.iter().map(normalize_coord_trans_row).collect();
     let target_surface_index = image_surface_index.min(rows.len().saturating_sub(1));
     let stop_surface_index = find_stop_surface_index(&rows).min(rows.len().saturating_sub(1));
-    let wavelength = if wavelength_um.is_finite() && wavelength_um > 0.0 { wavelength_um } else { 0.5876 };
-    let (packed_stop, n_start) = build_trace_packed_meta_for_wavelength(&rows, wavelength, stop_surface_index);
-    let (packed_target, _) = build_trace_packed_meta_for_wavelength(&rows, wavelength, target_surface_index);
+    let wavelength = if wavelength_um.is_finite() && wavelength_um > 0.0 {
+        wavelength_um
+    } else {
+        0.5876
+    };
+    let (packed_stop, n_start) =
+        build_trace_packed_meta_for_wavelength(&rows, wavelength, stop_surface_index);
+    let (packed_target, _) =
+        build_trace_packed_meta_for_wavelength(&rows, wavelength, target_surface_index);
 
     let stop_base = stop_surface_index.saturating_mul(3);
     if stop_base + 2 >= packed_stop.row_origins.len() {
@@ -6746,9 +9394,15 @@ pub fn trace_image_height_infinite_candidate_exact_with_rows(
     let rows: Vec<Value> = rows_raw.iter().map(normalize_coord_trans_row).collect();
     let target_surface_index = image_surface_index.min(rows.len().saturating_sub(1));
     let stop_surface_index = find_stop_surface_index(&rows).min(rows.len().saturating_sub(1));
-    let wavelength = if wavelength_um.is_finite() && wavelength_um > 0.0 { wavelength_um } else { 0.5876 };
-    let (packed_stop, n_start) = build_trace_packed_meta_for_wavelength(&rows, wavelength, stop_surface_index);
-    let (packed_target, _) = build_trace_packed_meta_for_wavelength(&rows, wavelength, target_surface_index);
+    let wavelength = if wavelength_um.is_finite() && wavelength_um > 0.0 {
+        wavelength_um
+    } else {
+        0.5876
+    };
+    let (packed_stop, n_start) =
+        build_trace_packed_meta_for_wavelength(&rows, wavelength, stop_surface_index);
+    let (packed_target, _) =
+        build_trace_packed_meta_for_wavelength(&rows, wavelength, target_surface_index);
 
     let stop_base = stop_surface_index.saturating_mul(3);
     if stop_base + 2 >= packed_stop.row_origins.len() {
@@ -6804,9 +9458,15 @@ pub fn trace_image_height_infinite_chief_ray_exact_with_rows(
     let rows: Vec<Value> = rows_raw.iter().map(normalize_coord_trans_row).collect();
     let target_surface_index = image_surface_index.min(rows.len().saturating_sub(1));
     let stop_surface_index = find_stop_surface_index(&rows).min(rows.len().saturating_sub(1));
-    let wavelength = if wavelength_um.is_finite() && wavelength_um > 0.0 { wavelength_um } else { 0.5876 };
-    let (packed_stop, n_start) = build_trace_packed_meta_for_wavelength(&rows, wavelength, stop_surface_index);
-    let (packed_target, _) = build_trace_packed_meta_for_wavelength(&rows, wavelength, target_surface_index);
+    let wavelength = if wavelength_um.is_finite() && wavelength_um > 0.0 {
+        wavelength_um
+    } else {
+        0.5876
+    };
+    let (packed_stop, n_start) =
+        build_trace_packed_meta_for_wavelength(&rows, wavelength, stop_surface_index);
+    let (packed_target, _) =
+        build_trace_packed_meta_for_wavelength(&rows, wavelength, target_surface_index);
 
     let stop_base = stop_surface_index.saturating_mul(3);
     if stop_base + 2 >= packed_stop.row_origins.len() {
@@ -6866,9 +9526,15 @@ pub fn trace_image_height_finite_candidate_with_rows(
     let rows: Vec<Value> = rows_raw.iter().map(normalize_coord_trans_row).collect();
     let target_surface_index = image_surface_index.min(rows.len().saturating_sub(1));
     let stop_surface_index = find_stop_surface_index(&rows).min(rows.len().saturating_sub(1));
-    let wavelength = if wavelength_um.is_finite() && wavelength_um > 0.0 { wavelength_um } else { 0.5876 };
-    let (packed_stop, n_start) = build_trace_packed_meta_for_wavelength(&rows, wavelength, stop_surface_index);
-    let (packed_target, _) = build_trace_packed_meta_for_wavelength(&rows, wavelength, target_surface_index);
+    let wavelength = if wavelength_um.is_finite() && wavelength_um > 0.0 {
+        wavelength_um
+    } else {
+        0.5876
+    };
+    let (packed_stop, n_start) =
+        build_trace_packed_meta_for_wavelength(&rows, wavelength, stop_surface_index);
+    let (packed_target, _) =
+        build_trace_packed_meta_for_wavelength(&rows, wavelength, target_surface_index);
 
     let stop_base = stop_surface_index.saturating_mul(3);
     if stop_base + 2 >= packed_stop.row_origins.len() {
@@ -6902,85 +9568,36 @@ pub fn trace_image_height_finite_candidate_with_rows(
     out
 }
 
-#[wasm_bindgen]
-pub fn run_native_opd_map_wasm_json(req_json: String) -> Result<JsValue, JsValue> {
-    // Direct Rust computation of surface origins/rotations without JsValue round-trip
-    fn compute_packed_surface_origins(
-        rows: &[Value],
-        row_origins: &mut Vec<f64>,
-        row_rots: &mut Vec<f64>,
-        row_inv_rots: &mut Vec<f64>,
-    ) {
-        let ex = [1.0_f64, 0.0, 0.0];
-        let ey = [0.0_f64, 1.0, 0.0];
-        let ez = [0.0_f64, 0.0, 1.0];
-        let mut current_origin = [0.0_f64; 3];
-        let mut current_rot = create_identity_matrix();
+fn run_native_opd_map_value_with_rows(
+    req: &Value,
+    normalized_optical_rows: Option<&[Value]>,
+    shared_packed_meta: Option<&PackedMeta>,
+) -> Result<Value, JsValue> {
+    let req_obj = req
+        .as_object()
+        .ok_or_else(|| JsValue::from_str("request must be an object"))?;
 
-        for s in 0..rows.len() {
-            let surface = &rows[s];
-            let previous = if s > 0 { Some(&rows[s - 1]) } else { None };
-
-            let (surface_origin, surface_rot) = if is_coord_trans_row(surface) {
-                let (dx, dy, dz, tx, ty, tz, order) = parse_coord_trans_params(surface);
-                let mut thickness = previous.map(get_safe_thickness).unwrap_or(0.0);
-                if !thickness.is_finite() { thickness = 0.0; }
-                let prev_rot = current_rot;
-                let single_rot = create_rotation_matrix(tx, ty, tz, order);
-                let new_rot = multiply_matrices(single_rot, current_rot);
-                let o = if order == 0 {
-                    let tz_term = vec3_scale(apply_matrix_to_vec3(prev_rot, ez), thickness);
-                    let dx_term = vec3_scale(apply_matrix_to_vec3(prev_rot, ex), dx);
-                    let dy_term = vec3_scale(apply_matrix_to_vec3(prev_rot, ey), dy);
-                    let dz_term = vec3_scale(apply_matrix_to_vec3(prev_rot, ez), dz);
-                    vec3_add(vec3_add(vec3_add(vec3_add(current_origin, tz_term), dx_term), dy_term), dz_term)
-                } else {
-                    let tz_term = vec3_scale(apply_matrix_to_vec3(prev_rot, ez), thickness);
-                    let dx_term = vec3_scale(apply_matrix_to_vec3(new_rot, ex), dx);
-                    let dy_term = vec3_scale(apply_matrix_to_vec3(new_rot, ey), dy);
-                    let dz_term = vec3_scale(apply_matrix_to_vec3(new_rot, ez), dz);
-                    vec3_add(vec3_add(vec3_add(vec3_add(current_origin, tz_term), dx_term), dy_term), dz_term)
-                };
-                (o, new_rot)
-            } else {
-                let mut thickness = previous.map(get_safe_thickness).unwrap_or(0.0);
-                if !thickness.is_finite() { thickness = 0.0; }
-                let tz_term = vec3_scale(apply_matrix_to_vec3(current_rot, ez), thickness);
-                (vec3_add(current_origin, tz_term), current_rot)
-            };
-
-            let o = s * 3;
-            row_origins[o]     = surface_origin[0];
-            row_origins[o + 1] = surface_origin[1];
-            row_origins[o + 2] = surface_origin[2];
-
-            // Store 3×3 as row-major. Transpose = inverse for orthonormal rotation.
-            let r = s * 9;
-            for rr in 0..3 {
-                for cc in 0..3 {
-                    row_rots[r + rr * 3 + cc]     = surface_rot[rr][cc];
-                    row_inv_rots[r + rr * 3 + cc] = surface_rot[cc][rr];
-                }
-            }
-
-            current_origin = surface_origin;
-            current_rot = surface_rot;
+    let rows_owned;
+    let rows: &[Value] = if let Some(rows) = normalized_optical_rows {
+        if rows.is_empty() {
+            return Err(JsValue::from_str("opticalSystemRows is empty"));
         }
-    }
-
-    let req: Value = serde_json::from_str(&req_json)
-        .map_err(|e| JsValue::from_str(&format!("invalid request json: {}", e)))?;
-    let req_obj = req.as_object().ok_or_else(|| JsValue::from_str("request must be an object"))?;
-
-    let rows_raw = req_obj
-        .get("opticalSystemRows")
-        .and_then(|v| v.as_array())
-        .cloned()
-        .ok_or_else(|| JsValue::from_str("opticalSystemRows is required"))?;
-    if rows_raw.is_empty() {
-        return Err(JsValue::from_str("opticalSystemRows is empty"));
-    }
-    let rows: Vec<Value> = rows_raw.iter().map(normalize_coord_trans_row).collect();
+        rows
+    } else {
+        let rows_raw = req_obj
+            .get("opticalSystemRows")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .ok_or_else(|| JsValue::from_str("opticalSystemRows is required"))?;
+        if rows_raw.is_empty() {
+            return Err(JsValue::from_str("opticalSystemRows is empty"));
+        }
+        rows_owned = rows_raw
+            .iter()
+            .map(normalize_coord_trans_row)
+            .collect::<Vec<Value>>();
+        &rows_owned
+    };
 
     let grid_size = req_obj
         .get("gridSize")
@@ -6993,10 +9610,153 @@ pub fn run_native_opd_map_wasm_json(req_json: String) -> Result<JsValue, JsValue
         .and_then(value_to_f64)
         .filter(|v| v.is_finite() && *v > 0.0)
         .unwrap_or(0.5876);
+    let source_rows_for_metrics = req_obj
+        .get("sourceRows")
+        .and_then(|value| value.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let opd_reference_wavelength_um = req_obj
+        .get("opdReferenceWavelengthUm")
+        .and_then(value_to_f64)
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .unwrap_or(wavelength_um);
+    let opd_wave_normalization = req_obj
+        .get("opdWaveNormalization")
+        .and_then(value_to_string)
+        .map(|value| value.trim().to_ascii_lowercase())
+        .unwrap_or_else(|| "reference".to_string());
     let opd_display_mode = req_obj
         .get("opdDisplayMode")
         .and_then(value_to_string)
         .unwrap_or_else(|| "pistonTiltRemoved".to_string());
+    let mut reference_mode = req_obj
+        .get("referenceMode")
+        .and_then(value_to_string)
+        .map(|value| value.trim().to_ascii_lowercase())
+        .unwrap_or_else(|| "exit-pupil".to_string());
+    if reference_mode == "reference-sphere" {
+        reference_mode = "exit-pupil".to_string();
+    }
+    let exit_pupil_reference_point_mode = req_obj
+        .get("exitPupilReferencePointMode")
+        .and_then(value_to_string)
+        .map(|value| value.trim().to_ascii_lowercase())
+        .filter(|value| value == "exit-pupil-center")
+        .unwrap_or_else(|| "chief-ray-intersection".to_string());
+    let reference_sphere_options = req_obj.get("referenceSphereOptions");
+    let reference_option = |name: &str, default_value: &str| -> String {
+        reference_sphere_options
+            .and_then(|value| value.get(name))
+            .and_then(value_to_string)
+            .map(|value| value.trim().to_ascii_lowercase())
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| default_value.to_string())
+    };
+    let exit_pupil_position_sign = reference_option("exitPupilPositionSign", "as-is");
+    let exit_pupil_plane_definition = reference_option("exitPupilPlaneDefinition", "global-z");
+    let reference_sphere_wavelength_mode =
+        reference_option("referenceSphereWavelengthMode", "primary-wavelength");
+    let primary_reference_wavelength =
+        get_primary_wavelength_um_native(&source_rows_for_metrics, wavelength_um);
+    let reference_sphere_wavelength_used = if reference_sphere_wavelength_mode == "per-wavelength" {
+        wavelength_um
+    } else {
+        primary_reference_wavelength
+    };
+    let mut primary_reference_geometry_applied = false;
+    let chief_image_point_mode = reference_option("chiefImagePoint", "chief-ray-image-point");
+    let reference_sphere_evaluation_surface = reference_option("evaluationSurface", "pre-target");
+    let sphere_intersection = reference_option("sphereIntersection", "exit-pupil-side");
+    let optical_path_sign = reference_option("opticalPathSign", "positive");
+    let exit_pupil_direction_mode = reference_option("exitPupilDirection", "image-to-exit-pupil");
+    let reference_sphere_radius_scale = reference_option("referenceSphereRadiusScale", "1")
+        .parse::<f64>()
+        .ok()
+        .filter(|value| value.is_finite() && *value > 0.0)
+        .unwrap_or(1.0);
+    let requested_chief_ray_mode = req_obj
+        .get("chiefRayMode")
+        .and_then(value_to_string)
+        .map(|value| value.trim().to_ascii_lowercase())
+        .filter(|value| value == "entrance-pupil-center" || value == "transmitted-pupil-center")
+        .unwrap_or_else(|| "stop-center".to_string());
+    let pupil_grid_sampling = req_obj
+        .get("pupilGridSampling")
+        .and_then(value_to_string)
+        .map(|value| value.trim().to_ascii_lowercase())
+        .filter(|value| value == "cell-centered")
+        .unwrap_or_else(|| "edge-inclusive".to_string());
+    let reference_ray_pupil_coordinate = req_obj
+        .get("referenceRayPupilCoordinate")
+        .and_then(|value| value.as_object())
+        .and_then(|value| {
+            Some([
+                value.get("x").and_then(value_to_f64)?,
+                value.get("y").and_then(value_to_f64)?,
+            ])
+        })
+        .filter(|coordinate| coordinate.iter().all(|value| value.is_finite()))
+        .unwrap_or([0.0, 0.0]);
+    let sample_ray_launch_origin = req_obj
+        .get("sampleRayLaunchOrigin")
+        .and_then(|value| value.as_object())
+        .and_then(|value| {
+            Some([
+                value.get("x").and_then(value_to_f64)?,
+                value.get("y").and_then(value_to_f64)?,
+                value.get("z").and_then(value_to_f64)?,
+            ])
+        })
+        .filter(|origin| origin.iter().all(|value| value.is_finite()));
+    let requested_chief_ray_launch_origin = req_obj
+        .get("chiefRayLaunchOrigin")
+        .and_then(|value| value.as_object())
+        .and_then(|value| {
+            Some([
+                value.get("x").and_then(value_to_f64)?,
+                value.get("y").and_then(value_to_f64)?,
+                value.get("z").and_then(value_to_f64)?,
+            ])
+        })
+        .filter(|origin| origin.iter().all(|value| value.is_finite()));
+    let requested_chief_ray_launch_direction = req_obj
+        .get("chiefRayLaunchDirection")
+        .and_then(|value| value.as_object())
+        .and_then(|value| {
+            Some(normalize3(
+                value.get("x").and_then(value_to_f64)?,
+                value.get("y").and_then(value_to_f64)?,
+                value.get("z").and_then(value_to_f64)?,
+            ))
+        })
+        .filter(|direction| direction.iter().all(|value| value.is_finite()));
+    let preserve_image_height_chief_ray = req_obj
+        .get("preserveImageHeightChiefRay")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let resolve_image_height_chief_ray_in_runtime = req_obj
+        .get("resolveImageHeightChiefRayInRuntime")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let aim_pupil_samples_to_stop = req_obj
+        .get("aimPupilSamplesToStop")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let aim_pupil_samples_at_reference_wavelength = req_obj
+        .get("aimPupilSamplesAtReferenceWavelength")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let pupil_normalization_mode = req_obj
+        .get("pupilNormalizationMode")
+        .and_then(value_to_string)
+        .map(|value| value.trim().to_ascii_lowercase())
+        .filter(|value| value == "effective-transmitted-pupil")
+        .unwrap_or_else(|| "fixed-entrance-pupil".to_string());
+    let omit_reference_sphere_opd_grid = req_obj
+        .get("omitReferenceSphereOpdGrid")
+        .or_else(|| req_obj.get("omitReferenceGrid"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
 
     let stop_surface_index = req_obj
         .get("stopSurfaceIndex")
@@ -7010,6 +9770,11 @@ pub fn run_native_opd_map_wasm_json(req_json: String) -> Result<JsValue, JsValue
         .map(|v| v.max(0.0) as usize)
         .unwrap_or_else(|| find_eval_surface_index(&rows))
         .min(rows.len().saturating_sub(1));
+    let stop_clear_radius = rows
+        .get(stop_surface_index)
+        .and_then(|row| get_field(row, "semidia"))
+        .and_then(value_to_f64)
+        .filter(|radius| radius.is_finite() && *radius > 0.0);
 
     let object_space_n = rows
         .first()
@@ -7017,182 +9782,65 @@ pub fn run_native_opd_map_wasm_json(req_json: String) -> Result<JsValue, JsValue
         .filter(|n| n.is_finite() && *n > 0.0)
         .unwrap_or(1.0);
 
-    let mut row_meta = vec![0_i32; rows.len() * 4];
-    let mut row_params = vec![0.0_f64; rows.len() * 24];
-    let mut row_origins = vec![0.0_f64; rows.len() * 3];
-    let mut row_inv_rots = vec![0.0_f64; rows.len() * 9];
-    let mut row_rots = vec![0.0_f64; rows.len() * 9];
-    // Compute origins/rotations directly (no JsValue round-trip)
-    compute_packed_surface_origins(&rows, &mut row_origins, &mut row_rots, &mut row_inv_rots);
-    for i in 0..rows.len() {
-        let row = &rows[i];
-
-        let m = i * 4;
-        let p = i * 24;
-
-        let kind = get_surface_kind(row);
-        row_meta[m] = kind;
-        row_meta[m + 2] = i as i32;
-        row_meta[m + 3] = 0;
-
-        let material = get_field(row, "material")
-            .and_then(value_to_string)
-            .unwrap_or_default()
-            .trim()
-            .to_ascii_uppercase();
-        let is_mirror = material == "MIRROR";
-        let surf_type = get_field(row, "surfType")
-            .or_else(|| get_field(row, "type"))
-            .and_then(value_to_string)
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-        let image_type_raw = get_field(row, "object type")
-            .or_else(|| get_field(row, "object"))
-            .or_else(|| get_field(row, "Object"))
-            .or_else(|| get_field(row, "type"))
-            .and_then(value_to_string)
-            .unwrap_or_default();
-        let image_norm = compact(&image_type_raw);
-        let is_image_surface = image_norm == "image" || image_norm.starts_with("image");
-        let aperture_shape = get_field(row, "_apertureShape")
-            .or_else(|| get_field(row, "apertureShape"))
-            .or_else(|| get_field(row, "ApertureShape"))
-            .and_then(value_to_string)
-            .unwrap_or_default();
-        let shape_key = compact(&aperture_shape);
-        let is_square_shape = shape_key == "square" || shape_key == "sq";
-        let is_rect_shape = is_square_shape || shape_key == "rect" || shape_key == "rectangle" || shape_key == "rectangular";
-
-        let mut rect_half_w = f64::NAN;
-        let mut rect_half_h = f64::NAN;
-        if is_rect_shape {
-            let w_num = get_field(row, "_apertureWidth")
-                .or_else(|| get_field(row, "apertureWidth"))
-                .or_else(|| get_field(row, "apertureX"))
-                .or_else(|| get_field(row, "apertureWidthMm"))
-                .and_then(value_to_f64)
-                .unwrap_or(f64::NAN);
-            let h_num = get_field(row, "_apertureHeight")
-                .or_else(|| get_field(row, "apertureHeight"))
-                .or_else(|| get_field(row, "apertureY"))
-                .or_else(|| get_field(row, "apertureHeightMm"))
-                .and_then(value_to_f64)
-                .unwrap_or(f64::NAN);
-
-            if is_square_shape {
-                let side = if w_num.is_finite() { w_num } else { h_num };
-                if side.is_finite() && side > 0.0 {
-                    rect_half_w = side * 0.5;
-                    rect_half_h = side * 0.5;
-                }
-            } else {
-                if w_num.is_finite() && w_num > 0.0 {
-                    rect_half_w = w_num * 0.5;
-                }
-                if h_num.is_finite() && h_num > 0.0 {
-                    rect_half_h = h_num * 0.5;
-                }
-            }
-        }
-
-        let is_toric = surf_type.contains("toric");
-        let is_odd = surf_type.contains("odd");
-        let radius = get_field(row, "radius").and_then(value_to_f64).unwrap_or(f64::NAN);
-        let is_plane = !radius.is_finite() || radius.abs() < 1e-12 || surf_type.contains("plane");
-
-        let mut flags = 0_i32;
-        if is_mirror { flags |= 1; }
-        if is_plane { flags |= 2; }
-        if is_toric { flags |= 4; }
-        if is_image_surface { flags |= 8; }
-        if rect_half_w.is_finite() && rect_half_h.is_finite() { flags |= 16; }
-        if is_odd { flags |= 32; }
-        row_meta[m + 1] = flags;
-
-        row_params[p] = radius;
-        row_params[p + 1] = get_field(row, "conic").and_then(value_to_f64).unwrap_or(0.0);
-        for k in 0..10 {
-            let key = format!("coef{}", k + 1);
-            row_params[p + 2 + k] = get_field(row, &key).and_then(value_to_f64).unwrap_or(0.0);
-        }
-        let semidia = match get_field(row, "__cooptActualSemidia").or_else(|| get_field(row, "semidia")) {
-            Some(Value::String(s)) if s.trim().eq_ignore_ascii_case("auto") || s.trim().is_empty() => f64::INFINITY,
-            Some(v) => {
-                let n = value_to_f64(v).unwrap_or(f64::NAN);
-                if n.is_finite() && n > 0.0 { n } else { f64::INFINITY }
-            }
-            None => f64::INFINITY,
-        };
-        row_params[p + 12] = semidia;
-        row_params[p + 13] = get_field(row, "radiusX").and_then(value_to_f64).unwrap_or(f64::NAN);
-        row_params[p + 14] = get_field(row, "radiusY").and_then(value_to_f64).unwrap_or(f64::NAN);
-        row_params[p + 15] = get_field(row, "axis").and_then(value_to_f64).unwrap_or(0.0);
-        row_params[p + 16] = get_safe_thickness(row);
-        let mut ap_lim = get_field(row, "aperture")
-            .and_then(value_to_f64)
-            .filter(|v| v.is_finite() && *v > 0.0)
-            .map(|v| v * 0.5)
-            .unwrap_or(f64::INFINITY);
-        if semidia.is_finite() {
-            ap_lim = ap_lim.min(semidia);
-        }
-        row_params[p + 17] = if i == target_surface_index || is_image_surface {
-            f64::INFINITY
-        } else {
-            ap_lim
-        };
-        row_params[p + 18] = rect_half_w;
-        row_params[p + 19] = rect_half_h;
-
-        let n2 = if kind == 0 {
-            if is_mirror {
-                0.0
-            } else {
-                let n = get_correct_refractive_index(row, wavelength_um);
-                if n.is_finite() && n > 0.0 { n } else { 0.0 }
-            }
-        } else if kind == 2 {
-            let material = get_field(row, "material").and_then(value_to_string).unwrap_or_default();
-            let n = parse_refractive_index_from_material(&material);
-            if n > 0.0 { n } else { 0.0 }
-        } else if kind == 3 {
-            let material = get_field(row, "__cooptGapMaterial").and_then(value_to_string).unwrap_or_default();
-            let n = parse_refractive_index_from_material(&material);
-            if n > 0.0 { n } else { 0.0 }
-        } else {
-            0.0
-        };
-        row_params[p + 20] = n2;
-
-    }
+    let packed_meta_owned;
+    let packed_meta = if let Some(shared) = shared_packed_meta {
+        shared
+    } else {
+        packed_meta_owned = build_packed_meta_for_opd(rows, wavelength_um, target_surface_index);
+        &packed_meta_owned
+    };
     let stop_center = [
-        row_origins[stop_surface_index * 3],
-        row_origins[stop_surface_index * 3 + 1],
-        row_origins[stop_surface_index * 3 + 2],
+        packed_meta.row_origins[stop_surface_index * 3],
+        packed_meta.row_origins[stop_surface_index * 3 + 1],
+        packed_meta.row_origins[stop_surface_index * 3 + 2],
     ];
     let stop_rot_base = stop_surface_index * 9;
     let stop_plane_u = normalize3(
-        row_rots[stop_rot_base],
-        row_rots[stop_rot_base + 3],
-        row_rots[stop_rot_base + 6],
+        packed_meta.row_rots[stop_rot_base],
+        packed_meta.row_rots[stop_rot_base + 3],
+        packed_meta.row_rots[stop_rot_base + 6],
     );
     let stop_plane_v = normalize3(
-        row_rots[stop_rot_base + 1],
-        row_rots[stop_rot_base + 4],
-        row_rots[stop_rot_base + 7],
+        packed_meta.row_rots[stop_rot_base + 1],
+        packed_meta.row_rots[stop_rot_base + 4],
+        packed_meta.row_rots[stop_rot_base + 7],
     );
-
-    let packed_meta = PackedMeta {
-        row_meta,
-        row_params,
-        row_origins,
-        row_inv_rots,
-        row_rots,
-        row_count: rows.len(),
+    let packed_target = packed_meta;
+    let packed_stop = packed_meta;
+    let reference_aim_rows_owned = if aim_pupil_samples_at_reference_wavelength {
+        req_obj
+            .get("referenceOpticalSystemRows")
+            .and_then(Value::as_array)
+            .map(|reference_rows| {
+                reference_rows
+                    .iter()
+                    .map(normalize_coord_trans_row)
+                    .collect::<Vec<Value>>()
+            })
+            .filter(|reference_rows| !reference_rows.is_empty())
+    } else {
+        None
     };
-    let packed_target = &packed_meta;
-    let packed_stop = &packed_meta;
-
+    let aim_rows = reference_aim_rows_owned.as_deref().unwrap_or(rows);
+    let packed_reference_aim_owned;
+    let packed_aim = if aim_pupil_samples_at_reference_wavelength
+        && (primary_reference_wavelength - wavelength_um).abs() > 1.0e-12
+    {
+        packed_reference_aim_owned =
+            build_packed_meta_for_opd(aim_rows, primary_reference_wavelength, stop_surface_index);
+        &packed_reference_aim_owned
+    } else {
+        packed_stop
+    };
+    let aim_object_space_n = if aim_pupil_samples_at_reference_wavelength {
+        aim_rows
+            .first()
+            .map(|row| get_correct_refractive_index(row, primary_reference_wavelength))
+            .filter(|index| index.is_finite() && *index > 0.0)
+            .unwrap_or(object_space_n)
+    } else {
+        object_space_n
+    };
     let mut object_rows = req_obj
         .get("objectRows")
         .and_then(|v| v.as_array())
@@ -7241,52 +9889,72 @@ pub fn run_native_opd_map_wasm_json(req_json: String) -> Result<JsValue, JsValue
         pos_lower.contains("angle") || pos_lower == "point"
     };
 
-    let angle_object_x = get_object_numeric(selected_object_map, &["xHeightAngle", "xFieldAngle", "xAngle", "x", "X", "xHeight"]).unwrap_or(0.0);
-    let angle_object_y = get_object_numeric(selected_object_map, &["yHeightAngle", "yFieldAngle", "fieldAngle", "yAngle", "angle", "y", "Y", "yHeight"]).unwrap_or(0.0);
-    let height_object_x = get_object_numeric(selected_object_map, &["xHeight", "x", "X"]).unwrap_or(0.0);
-    let height_object_y = get_object_numeric(selected_object_map, &["yHeight", "y", "Y", "height"]).unwrap_or(0.0);
-
-    let image_height_target = selected_object_map
-        .get("__cooptImageHeightTarget")
-        .and_then(|v| v.as_object());
-    let reported_object_position = if is_original_image_height {
-        "ImageHeight".to_string()
-    } else {
-        used_object_position.clone()
-    };
-    let reported_object_x = if is_original_image_height {
-        image_height_target
-            .and_then(|v| v.get("x"))
-            .and_then(value_to_f64)
-            .unwrap_or(height_object_x)
-    } else if use_infinite_mode {
-        angle_object_x
-    } else {
-        height_object_x
-    };
-    let reported_object_y = if is_original_image_height {
-        image_height_target
-            .and_then(|v| v.get("y"))
-            .and_then(value_to_f64)
-            .unwrap_or(height_object_y)
-    } else if use_infinite_mode {
-        angle_object_y
-    } else {
-        height_object_y
-    };
+    let angle_object_x = get_object_numeric(
+        selected_object_map,
+        &["xHeightAngle", "xFieldAngle", "xAngle", "x", "X", "xHeight"],
+    )
+    .unwrap_or(0.0);
+    let angle_object_y = get_object_numeric(
+        selected_object_map,
+        &[
+            "yHeightAngle",
+            "yFieldAngle",
+            "fieldAngle",
+            "yAngle",
+            "angle",
+            "y",
+            "Y",
+            "yHeight",
+        ],
+    )
+    .unwrap_or(0.0);
+    let height_object_x =
+        get_object_numeric(selected_object_map, &["xHeight", "x", "X"]).unwrap_or(0.0);
+    let height_object_y =
+        get_object_numeric(selected_object_map, &["yHeight", "y", "Y", "height"]).unwrap_or(0.0);
 
     let (used_object_x, used_object_y) = if use_infinite_mode {
-        if is_angle_object { (angle_object_x, angle_object_y) } else { (0.0, 0.0) }
+        if is_angle_object {
+            (angle_object_x, angle_object_y)
+        } else {
+            (0.0, 0.0)
+        }
     } else {
         (height_object_x, height_object_y)
     };
+    let reported_object_position = if use_infinite_mode {
+        "Angle".to_string()
+    } else {
+        used_object_position.clone()
+    };
+    let reported_object_x = used_object_x;
+    let reported_object_y = used_object_y;
 
     let stop_radius = estimate_stop_radius_from_row(&rows[stop_surface_index]).max(0.01);
-    let entrance_radius = estimate_entrance_radius_from_rows(&rows).clamp(0.01, 500.0);
+    let requested_pupil_radius = req_obj
+        .get("pupilRadiusMm")
+        .and_then(value_to_f64)
+        .filter(|value| value.is_finite() && *value > 0.0);
+    let requested_pupil_radius = if pupil_normalization_mode == "effective-transmitted-pupil" {
+        None
+    } else {
+        requested_pupil_radius
+    };
+    let requested_entrance_pupil_position = req_obj
+        .get("entrancePupilPositionFromFirstSurfaceMm")
+        .and_then(value_to_f64)
+        .filter(|value| value.is_finite());
+    let entrance_radius = requested_pupil_radius
+        .unwrap_or_else(|| estimate_entrance_radius_from_rows(&rows))
+        .clamp(0.01, 500.0);
     let sampling_radius = stop_radius.min(entrance_radius).max(0.01);
 
     let finite_object_distance = {
-        let t0 = rows.first().map(get_safe_thickness).unwrap_or(f64::NAN).abs();
+        let t0 = rows
+            .first()
+            .map(get_safe_thickness)
+            .unwrap_or(f64::NAN)
+            .abs();
         if t0.is_finite() && t0 > 1e-9 {
             t0
         } else {
@@ -7295,7 +9963,11 @@ pub fn run_native_opd_map_wasm_json(req_json: String) -> Result<JsValue, JsValue
                 z0.max(1.0)
             } else {
                 let stop_z = stop_center[2].abs();
-                if stop_z.is_finite() { (stop_z + 25.0).max(25.0) } else { 100.0 }
+                if stop_z.is_finite() {
+                    (stop_z + 25.0).max(25.0)
+                } else {
+                    100.0
+                }
             }
         }
     };
@@ -7305,15 +9977,19 @@ pub fn run_native_opd_map_wasm_json(req_json: String) -> Result<JsValue, JsValue
         .and_then(value_to_string)
         .map(|s| s.trim().to_ascii_lowercase())
         .filter(|s| s == "stop" || s == "entrance");
-    let prefer_entrance_sampling = use_infinite_mode
-        && matches!(requested_pupil_sampling_mode.as_deref(), Some("entrance"));
-    let mut effective_pupil_sampling_mode = if prefer_entrance_sampling { "entrance" } else { "stop" };
+    let prefer_entrance_sampling =
+        use_infinite_mode && matches!(requested_pupil_sampling_mode.as_deref(), Some("entrance"));
+    let mut effective_pupil_sampling_mode = if prefer_entrance_sampling {
+        "entrance"
+    } else {
+        "stop"
+    };
 
     let image_height_chief_ray = selected_object_map
         .get("__cooptImageHeightSolve")
         .and_then(|v| v.get("chiefRay"))
         .and_then(|v| v.as_object());
-    let image_height_chief_origin = image_height_chief_ray
+    let mut image_height_chief_origin = image_height_chief_ray
         .and_then(|v| v.get("origin"))
         .and_then(|v| v.as_object())
         .and_then(|origin| {
@@ -7326,7 +10002,7 @@ pub fn run_native_opd_map_wasm_json(req_json: String) -> Result<JsValue, JsValue
                 None
             }
         });
-    let image_height_chief_dir = image_height_chief_ray
+    let mut image_height_chief_dir = image_height_chief_ray
         .and_then(|v| v.get("dir"))
         .and_then(|v| v.as_object())
         .and_then(|dir| {
@@ -7340,20 +10016,146 @@ pub fn run_native_opd_map_wasm_json(req_json: String) -> Result<JsValue, JsValue
                 None
             }
         });
+    let image_height_solver_hit = selected_object_map
+        .get("__cooptImageHeightSolve")
+        .and_then(|value| value.get("hit"))
+        .and_then(|value| value.as_object())
+        .and_then(|hit| {
+            let x = hit.get("x").and_then(value_to_f64)?;
+            let y = hit.get("y").and_then(value_to_f64)?;
+            if x.is_finite() && y.is_finite() {
+                Some([
+                    x,
+                    y,
+                    hit.get("z")
+                        .and_then(value_to_f64)
+                        .filter(|z| z.is_finite())
+                        .unwrap_or(0.0),
+                ])
+            } else {
+                None
+            }
+        });
+    let image_height_solver_surface_index = selected_object_map
+        .get("__cooptImageHeightSolve")
+        .and_then(|value| value.get("imageSurfaceIndex"))
+        .and_then(value_to_f64)
+        .filter(|index| index.is_finite() && *index >= 0.0)
+        .map(|index| index as usize);
     let has_image_height_chief_override = use_infinite_mode
         && is_original_image_height
         && image_height_chief_origin.is_some()
         && image_height_chief_dir.is_some();
+    let mut image_height_runtime_solved_angle: Option<[f64; 3]> = None;
+    let mut image_height_chief_runtime_resolved = false;
+    if has_image_height_chief_override {
+        let solve_wavelength_um = if resolve_image_height_chief_ray_in_runtime {
+            wavelength_um
+        } else {
+            primary_reference_wavelength
+        };
+        let solve_rows_owned = if resolve_image_height_chief_ray_in_runtime {
+            None
+        } else {
+            req_obj
+                .get("referenceOpticalSystemRows")
+                .and_then(Value::as_array)
+                .map(|reference_rows| {
+                    reference_rows
+                        .iter()
+                        .map(normalize_coord_trans_row)
+                        .collect::<Vec<Value>>()
+                })
+                .filter(|reference_rows| !reference_rows.is_empty())
+        };
+        let solve_rows = solve_rows_owned.as_deref().unwrap_or(rows);
+        let solve_packed =
+            build_packed_meta_for_opd(solve_rows, solve_wavelength_um, target_surface_index);
+        let solve_stop_center = [
+            solve_packed.row_origins[stop_surface_index * 3],
+            solve_packed.row_origins[stop_surface_index * 3 + 1],
+            solve_packed.row_origins[stop_surface_index * 3 + 2],
+        ];
+        let solve_object_space_n = solve_rows
+            .first()
+            .map(|row| get_correct_refractive_index(row, solve_wavelength_um))
+            .filter(|index| index.is_finite() && *index > 0.0)
+            .unwrap_or(1.0);
+        let target_x = selected_object_map
+            .get("__cooptImageHeightTarget")
+            .and_then(|value| value.get("x"))
+            .and_then(value_to_f64)
+            .unwrap_or(0.0);
+        let target_y = selected_object_map
+            .get("__cooptImageHeightTarget")
+            .and_then(|value| value.get("y"))
+            .and_then(value_to_f64)
+            .unwrap_or(0.0);
+        if target_x.is_finite() && target_y.is_finite() {
+            let initial_x = angle_object_x;
+            let initial_y = angle_object_y;
+            if let Some((solved_x, solved_y, _)) = solve_image_height_pair_native(
+                target_x,
+                target_y,
+                initial_x,
+                initial_y,
+                0,
+                &mut |candidate_x, candidate_y| {
+                    trace_image_height_infinite_candidate_local_exact_native(
+                        solve_rows,
+                        &solve_packed,
+                        &solve_packed,
+                        solve_object_space_n,
+                        solve_wavelength_um,
+                        stop_surface_index,
+                        target_surface_index,
+                        solve_stop_center,
+                        candidate_x,
+                        candidate_y,
+                    )
+                },
+            ) {
+                if let Some((origin, direction, _)) =
+                    trace_image_height_infinite_chief_ray_exact_native(
+                        solve_rows,
+                        &solve_packed,
+                        &solve_packed,
+                        solve_object_space_n,
+                        solve_wavelength_um,
+                        stop_surface_index,
+                        target_surface_index,
+                        solve_stop_center,
+                        solved_x,
+                        solved_y,
+                    )
+                {
+                    image_height_chief_origin = Some(origin);
+                    image_height_chief_dir = Some(direction);
+                    image_height_runtime_solved_angle = Some([solved_x, solved_y, 0.0]);
+                    image_height_chief_runtime_resolved = true;
+                }
+            }
+        }
+    }
+    let preserve_image_height_chief_ray = (preserve_image_height_chief_ray
+        || (image_height_chief_runtime_resolved && resolve_image_height_chief_ray_in_runtime))
+        && has_image_height_chief_override;
 
     let object_plane_z = packed_meta.row_origins.get(2).copied().unwrap_or(0.0);
-    let mut infinite_direction = build_direction_from_field_angles_native(used_object_x, used_object_y);
+    let mut infinite_direction =
+        build_direction_from_field_angles_native(used_object_x, used_object_y);
     if let Some(dir) = image_height_chief_dir {
         if has_image_height_chief_override {
             infinite_direction = dir;
         }
     }
     let (infinite_u_axis, infinite_v_axis) = build_perpendicular_basis_native(infinite_direction);
-    let mut infinite_object_z = resolve_infinite_object_z_native(&rows, selected_object_map, object_plane_z, stop_center[2]);
+    let mut infinite_object_z = resolve_infinite_object_z_native(
+        &rows,
+        selected_object_map,
+        object_plane_z,
+        stop_center[2],
+    );
     if let Some(origin) = image_height_chief_origin {
         if has_image_height_chief_override {
             infinite_object_z = origin[2];
@@ -7365,12 +10167,23 @@ pub fn run_native_opd_map_wasm_json(req_json: String) -> Result<JsValue, JsValue
         if has_image_height_chief_override {
             [origin[0], origin[1]]
         } else {
-            optimize_angle_object_position_native(used_object_x, used_object_y, stop_center, infinite_object_z)
+            optimize_angle_object_position_native(
+                used_object_x,
+                used_object_y,
+                stop_center,
+                infinite_object_z,
+            )
         }
     } else {
-        optimize_angle_object_position_native(used_object_x, used_object_y, stop_center, infinite_object_z)
+        optimize_angle_object_position_native(
+            used_object_x,
+            used_object_y,
+            stop_center,
+            infinite_object_z,
+        )
     };
-    let infinite_origin_sag = compute_object_surface_sag_native(&rows, infinite_origin_xy[0], infinite_origin_xy[1]);
+    let infinite_origin_sag =
+        compute_object_surface_sag_native(&rows, infinite_origin_xy[0], infinite_origin_xy[1]);
     let mut infinite_emission_origin = if let Some(origin) = image_height_chief_origin {
         if has_image_height_chief_override {
             origin
@@ -7438,7 +10251,13 @@ pub fn run_native_opd_map_wasm_json(req_json: String) -> Result<JsValue, JsValue
             effective_stop_center = [chief_stop_hit[2], chief_stop_hit[3], chief_stop_hit[4]];
         }
     }
-    let stop_center_for_sampling = if use_infinite_mode { effective_stop_center } else { stop_center };
+    let stop_center_for_sampling = if aim_pupil_samples_to_stop || prefer_entrance_sampling {
+        stop_center
+    } else if use_infinite_mode {
+        effective_stop_center
+    } else {
+        stop_center
+    };
 
     let stop_inv = [
         packed_meta.row_inv_rots[stop_rot_base],
@@ -7452,121 +10271,183 @@ pub fn run_native_opd_map_wasm_json(req_json: String) -> Result<JsValue, JsValue
         packed_meta.row_inv_rots[stop_rot_base + 8],
     ];
 
-    let build_marginal_ray = |u: f64, v: f64, sample_radius: f64, launch_origin: [f64; 3]| -> Option<[f64; 6]> {
-        if !u.is_finite() || !v.is_finite() {
-            return None;
-        }
-        let desired_local_x = u * sample_radius;
-        let desired_local_y = v * sample_radius;
-        let stop_target = [
-            stop_center_for_sampling[0] + stop_plane_u[0] * desired_local_x + stop_plane_v[0] * desired_local_y,
-            stop_center_for_sampling[1] + stop_plane_u[1] * desired_local_x + stop_plane_v[1] * desired_local_y,
-            stop_center_for_sampling[2] + stop_plane_u[2] * desired_local_x + stop_plane_v[2] * desired_local_y,
-        ];
-
-        if use_infinite_mode {
-            let start = [
-                launch_origin[0] + infinite_u_axis[0] * desired_local_x + infinite_v_axis[0] * desired_local_y,
-                launch_origin[1] + infinite_u_axis[1] * desired_local_x + infinite_v_axis[1] * desired_local_y,
-                launch_origin[2] + infinite_u_axis[2] * desired_local_x + infinite_v_axis[2] * desired_local_y,
+    let build_marginal_ray =
+        |u: f64, v: f64, sample_radius: f64, launch_origin: [f64; 3]| -> Option<[f64; 6]> {
+            if !u.is_finite() || !v.is_finite() {
+                return None;
+            }
+            let target_radius = if aim_pupil_samples_to_stop {
+                stop_clear_radius.unwrap_or(sample_radius)
+            } else {
+                sample_radius
+            };
+            let desired_local_x = u * target_radius;
+            let desired_local_y = v * target_radius;
+            let stop_local_x = if aim_pupil_samples_to_stop {
+                desired_local_x
+                    * (infinite_u_axis[0] * stop_plane_u[0]
+                        + infinite_u_axis[1] * stop_plane_u[1]
+                        + infinite_u_axis[2] * stop_plane_u[2])
+                        .signum()
+            } else {
+                desired_local_x
+            };
+            let stop_local_y = if aim_pupil_samples_to_stop {
+                desired_local_y
+                    * (infinite_v_axis[0] * stop_plane_v[0]
+                        + infinite_v_axis[1] * stop_plane_v[1]
+                        + infinite_v_axis[2] * stop_plane_v[2])
+                        .signum()
+            } else {
+                desired_local_y
+            };
+            let stop_target = [
+                stop_center_for_sampling[0]
+                    + stop_plane_u[0] * stop_local_x
+                    + stop_plane_v[0] * stop_local_y,
+                stop_center_for_sampling[1]
+                    + stop_plane_u[1] * stop_local_x
+                    + stop_plane_v[1] * stop_local_y,
+                stop_center_for_sampling[2]
+                    + stop_plane_u[2] * stop_local_x
+                    + stop_plane_v[2] * stop_local_y,
             ];
-            return Some([
-                start[0],
-                start[1],
-                start[2],
-                infinite_direction[0],
-                infinite_direction[1],
-                infinite_direction[2],
-            ]);
-        }
 
-        let object_pos = [used_object_x, used_object_y, -finite_object_distance];
-        let mut aimed_stop = stop_target;
-        let mut ray_dir = normalize3(
-            aimed_stop[0] - object_pos[0],
-            aimed_stop[1] - object_pos[1],
-            aimed_stop[2] - object_pos[2],
-        );
-        if !ray_dir[0].is_finite() || !ray_dir[1].is_finite() || !ray_dir[2].is_finite() {
-            return None;
-        }
+            if use_infinite_mode {
+                let start = [
+                    launch_origin[0]
+                        + infinite_u_axis[0] * desired_local_x
+                        + infinite_v_axis[0] * desired_local_y,
+                    launch_origin[1]
+                        + infinite_u_axis[1] * desired_local_x
+                        + infinite_v_axis[1] * desired_local_y,
+                    launch_origin[2]
+                        + infinite_u_axis[2] * desired_local_x
+                        + infinite_v_axis[2] * desired_local_y,
+                ];
+                let start = if aim_pupil_samples_to_stop {
+                    let solved = solve_ray_origin_to_stop_point_fast_native(
+                        start,
+                        infinite_direction,
+                        stop_target,
+                        stop_surface_index,
+                        packed_aim,
+                        aim_object_space_n,
+                    )?;
+                    let plane_offset = (solved[0] - launch_origin[0]) * infinite_direction[0]
+                        + (solved[1] - launch_origin[1]) * infinite_direction[1]
+                        + (solved[2] - launch_origin[2]) * infinite_direction[2];
+                    [
+                        solved[0] - plane_offset * infinite_direction[0],
+                        solved[1] - plane_offset * infinite_direction[1],
+                        solved[2] - plane_offset * infinite_direction[2],
+                    ]
+                } else {
+                    start
+                };
+                return Some([
+                    start[0],
+                    start[1],
+                    start[2],
+                    infinite_direction[0],
+                    infinite_direction[1],
+                    infinite_direction[2],
+                ]);
+            }
 
-        let stop_tol = 0.03;
-        let max_stop_iters = 8;
-        let gain = 0.7;
-        let max_step = (sample_radius * 0.12).max(0.5);
+            let object_pos = [used_object_x, used_object_y, -finite_object_distance];
+            let mut aimed_stop = stop_target;
+            let mut ray_dir = normalize3(
+                aimed_stop[0] - object_pos[0],
+                aimed_stop[1] - object_pos[1],
+                aimed_stop[2] - object_pos[2],
+            );
+            if !ray_dir[0].is_finite() || !ray_dir[1].is_finite() || !ray_dir[2].is_finite() {
+                return None;
+            }
 
-        for _ in 0..max_stop_iters {
-            let trial_ray = [
+            let stop_tol = 0.03;
+            let max_stop_iters = 8;
+            let gain = 0.7;
+            let max_step = (sample_radius * 0.12).max(0.5);
+
+            for _ in 0..max_stop_iters {
+                let trial_ray = [
+                    object_pos[0],
+                    object_pos[1],
+                    object_pos[2],
+                    ray_dir[0],
+                    ray_dir[1],
+                    ray_dir[2],
+                ];
+                let stop_hit = trace_single_ray_hit_point_with_meta_core(
+                    &trial_ray,
+                    stop_surface_index,
+                    object_space_n,
+                    &packed_stop.row_meta,
+                    &packed_stop.row_params,
+                    &packed_stop.row_origins,
+                    &packed_stop.row_inv_rots,
+                    &packed_stop.row_rots,
+                    packed_stop.row_count,
+                );
+                if (stop_hit[0] - 1.0).abs() > f64::EPSILON {
+                    break;
+                }
+
+                let rel = [
+                    stop_hit[2] - stop_center[0],
+                    stop_hit[3] - stop_center[1],
+                    stop_hit[4] - stop_center[2],
+                ];
+                let local = mul_mat3_vec3(&stop_inv, rel);
+                let err_lx = local[0] - desired_local_x;
+                let err_ly = local[1] - desired_local_y;
+                let err_mag = (err_lx * err_lx + err_ly * err_ly).sqrt();
+                if !err_mag.is_finite() || err_mag <= stop_tol {
+                    break;
+                }
+
+                let err_vec = [
+                    stop_plane_u[0] * err_lx + stop_plane_v[0] * err_ly,
+                    stop_plane_u[1] * err_lx + stop_plane_v[1] * err_ly,
+                    stop_plane_u[2] * err_lx + stop_plane_v[2] * err_ly,
+                ];
+                let step_mag =
+                    (err_vec[0] * err_vec[0] + err_vec[1] * err_vec[1] + err_vec[2] * err_vec[2])
+                        .sqrt();
+                let step_scale = if step_mag.is_finite() && step_mag > max_step {
+                    max_step / step_mag
+                } else {
+                    1.0
+                };
+                let step = [
+                    err_vec[0] * gain * step_scale,
+                    err_vec[1] * gain * step_scale,
+                    err_vec[2] * gain * step_scale,
+                ];
+
+                aimed_stop = [
+                    aimed_stop[0] - step[0],
+                    aimed_stop[1] - step[1],
+                    aimed_stop[2] - step[2],
+                ];
+                ray_dir = normalize3(
+                    aimed_stop[0] - object_pos[0],
+                    aimed_stop[1] - object_pos[1],
+                    aimed_stop[2] - object_pos[2],
+                );
+            }
+
+            Some([
                 object_pos[0],
                 object_pos[1],
                 object_pos[2],
                 ray_dir[0],
                 ray_dir[1],
                 ray_dir[2],
-            ];
-            let stop_hit = trace_single_ray_hit_point_with_meta_core(
-                &trial_ray,
-                stop_surface_index,
-                object_space_n,
-                &packed_stop.row_meta,
-                &packed_stop.row_params,
-                &packed_stop.row_origins,
-                &packed_stop.row_inv_rots,
-                &packed_stop.row_rots,
-                packed_stop.row_count,
-            );
-            if (stop_hit[0] - 1.0).abs() > f64::EPSILON {
-                break;
-            }
-
-            let rel = [
-                stop_hit[2] - stop_center[0],
-                stop_hit[3] - stop_center[1],
-                stop_hit[4] - stop_center[2],
-            ];
-            let local = mul_mat3_vec3(&stop_inv, rel);
-            let err_lx = local[0] - desired_local_x;
-            let err_ly = local[1] - desired_local_y;
-            let err_mag = (err_lx * err_lx + err_ly * err_ly).sqrt();
-            if !err_mag.is_finite() || err_mag <= stop_tol {
-                break;
-            }
-
-            let err_vec = [
-                stop_plane_u[0] * err_lx + stop_plane_v[0] * err_ly,
-                stop_plane_u[1] * err_lx + stop_plane_v[1] * err_ly,
-                stop_plane_u[2] * err_lx + stop_plane_v[2] * err_ly,
-            ];
-            let step_mag = (err_vec[0] * err_vec[0] + err_vec[1] * err_vec[1] + err_vec[2] * err_vec[2]).sqrt();
-            let step_scale = if step_mag.is_finite() && step_mag > max_step { max_step / step_mag } else { 1.0 };
-            let step = [
-                err_vec[0] * gain * step_scale,
-                err_vec[1] * gain * step_scale,
-                err_vec[2] * gain * step_scale,
-            ];
-
-            aimed_stop = [
-                aimed_stop[0] - step[0],
-                aimed_stop[1] - step[1],
-                aimed_stop[2] - step[2],
-            ];
-            ray_dir = normalize3(
-                aimed_stop[0] - object_pos[0],
-                aimed_stop[1] - object_pos[1],
-                aimed_stop[2] - object_pos[2],
-            );
-        }
-
-        Some([
-            object_pos[0],
-            object_pos[1],
-            object_pos[2],
-            ray_dir[0],
-            ray_dir[1],
-            ray_dir[2],
-        ])
-    };
+            ])
+        };
 
     let estimate_effective_entrance_radius = |center_origin: [f64; 3], max_radius: f64| -> f64 {
         if !use_infinite_mode || !max_radius.is_finite() || max_radius <= 1.0e-9 {
@@ -7629,9 +10510,17 @@ pub fn run_native_opd_map_wasm_json(req_json: String) -> Result<JsValue, JsValue
         }
 
         let r_pos_u = find_max_along(infinite_u_axis);
-        let r_neg_u = find_max_along([-infinite_u_axis[0], -infinite_u_axis[1], -infinite_u_axis[2]]);
+        let r_neg_u = find_max_along([
+            -infinite_u_axis[0],
+            -infinite_u_axis[1],
+            -infinite_u_axis[2],
+        ]);
         let r_pos_v = find_max_along(infinite_v_axis);
-        let r_neg_v = find_max_along([-infinite_v_axis[0], -infinite_v_axis[1], -infinite_v_axis[2]]);
+        let r_neg_v = find_max_along([
+            -infinite_v_axis[0],
+            -infinite_v_axis[1],
+            -infinite_v_axis[2],
+        ]);
         let r_min = r_pos_u.min(r_neg_u).min(r_pos_v).min(r_neg_v);
         let r_max = r_pos_u.max(r_neg_u).max(r_pos_v).max(r_neg_v);
         let eps = 1.0e-9;
@@ -7644,9 +10533,40 @@ pub fn run_native_opd_map_wasm_json(req_json: String) -> Result<JsValue, JsValue
         }
     };
 
-    let mut chief_start_dir = build_marginal_ray(0.0, 0.0, sampling_radius, effective_emission_origin)
-        .ok_or_else(|| JsValue::from_str("run_native_opd_map_wasm_json: chief ray not found"))?;
-    let mut chief_reference_mode = "center-chief".to_string();
+    let use_real_entrance_pupil_chief = use_infinite_mode
+        && requested_chief_ray_mode == "entrance-pupil-center"
+        && requested_entrance_pupil_position.is_some();
+    let use_transmitted_pupil_chief =
+        use_infinite_mode && requested_chief_ray_mode == "transmitted-pupil-center";
+    if use_real_entrance_pupil_chief {
+        // The real entrance-pupil center is the back-projection of the chief ray
+        // through the stop center, not the geometric center of the entrance plane.
+        // The latter is wrong for off-axis fields and decentered/tilted systems.
+        if let Some(center) = solve_ray_origin_to_stop_point_fast_native(
+            effective_emission_origin,
+            infinite_direction,
+            stop_center_for_sampling,
+            stop_surface_index,
+            &packed_stop,
+            object_space_n,
+        ) {
+            effective_emission_origin = apply_symmetry_axis_lock(center);
+        }
+    }
+
+    let mut chief_start_dir = build_marginal_ray(
+        reference_ray_pupil_coordinate[0],
+        reference_ray_pupil_coordinate[1],
+        sampling_radius,
+        effective_emission_origin,
+    )
+    .ok_or_else(|| JsValue::from_str("run_native_opd_map_wasm_json: chief ray not found"))?;
+    let mut chief_reference_mode = if use_real_entrance_pupil_chief {
+        "entrance-pupil-center-chief".to_string()
+    } else {
+        "center-chief".to_string()
+    };
+    let mut validated_requested_chief = false;
     let mut chief_target_hit = trace_single_ray_hit_point_with_meta_core(
         &chief_start_dir,
         target_surface_index,
@@ -7660,33 +10580,20 @@ pub fn run_native_opd_map_wasm_json(req_json: String) -> Result<JsValue, JsValue
     );
 
     if (chief_target_hit[0] - 1.0).abs() > f64::EPSILON && use_infinite_mode {
-        let estimated_entrance_origin = estimate_entrance_center_origin_native(
-            &rows,
-            &packed_meta.row_origins,
-            stop_center_for_sampling,
-            infinite_direction,
-        );
-        let entrance_origin = if estimated_entrance_origin[0].is_finite()
-            && estimated_entrance_origin[1].is_finite()
-            && estimated_entrance_origin[2].is_finite()
-        {
-            estimated_entrance_origin
-        } else {
-            search_entrance_origin_grid_brent_native(
-                &rows,
-                &packed_meta.row_origins,
-                stop_center_for_sampling,
-                infinite_direction,
-                stop_surface_index,
-                &packed_stop,
-                object_space_n,
-                entrance_radius,
-            )
-            .unwrap_or(estimated_entrance_origin)
-        };
-        if let Some(entrance_chief_ray) = build_marginal_ray(0.0, 0.0, entrance_radius.max(0.01), entrance_origin) {
-            let entrance_target_hit = trace_single_ray_hit_point_with_meta_core(
-                &entrance_chief_ray,
+        if let (Some(origin), Some(direction)) = (
+            requested_chief_ray_launch_origin,
+            requested_chief_ray_launch_direction,
+        ) {
+            let requested_chief_ray = [
+                origin[0],
+                origin[1],
+                origin[2],
+                direction[0],
+                direction[1],
+                direction[2],
+            ];
+            let requested_target_hit = trace_single_ray_hit_point_with_meta_core(
+                &requested_chief_ray,
                 target_surface_index,
                 object_space_n,
                 &packed_target.row_meta,
@@ -7696,17 +10603,135 @@ pub fn run_native_opd_map_wasm_json(req_json: String) -> Result<JsValue, JsValue
                 &packed_target.row_rots,
                 packed_target.row_count,
             );
-            if (entrance_target_hit[0] - 1.0).abs() <= f64::EPSILON {
-                chief_start_dir = entrance_chief_ray;
-                chief_target_hit = entrance_target_hit;
-                effective_emission_origin = apply_symmetry_axis_lock(entrance_origin);
-                chief_reference_mode = "entrance-chief-target(estimate-first)".to_string();
+            if (requested_target_hit[0] - 1.0).abs() <= f64::EPSILON {
+                chief_start_dir = requested_chief_ray;
+                chief_target_hit = requested_target_hit;
+                effective_emission_origin = apply_symmetry_axis_lock(origin);
+                chief_reference_mode = "validated-angle-chief".to_string();
+                validated_requested_chief = true;
+            }
+        }
+    }
+
+    if (chief_target_hit[0] - 1.0).abs() > f64::EPSILON && use_infinite_mode {
+        if let Some((exact_origin, exact_direction, _)) =
+            trace_image_height_infinite_chief_ray_exact_native(
+                &rows,
+                &packed_stop,
+                &packed_target,
+                object_space_n,
+                wavelength_um,
+                stop_surface_index,
+                target_surface_index,
+                stop_center_for_sampling,
+                used_object_x,
+                used_object_y,
+            )
+        {
+            let exact_chief_ray = [
+                exact_origin[0],
+                exact_origin[1],
+                exact_origin[2],
+                exact_direction[0],
+                exact_direction[1],
+                exact_direction[2],
+            ];
+            let exact_target_hit = trace_single_ray_hit_point_with_meta_core(
+                &exact_chief_ray,
+                target_surface_index,
+                object_space_n,
+                &packed_target.row_meta,
+                &packed_target.row_params,
+                &packed_target.row_origins,
+                &packed_target.row_inv_rots,
+                &packed_target.row_rots,
+                packed_target.row_count,
+            );
+            if (exact_target_hit[0] - 1.0).abs() <= f64::EPSILON {
+                chief_start_dir = exact_chief_ray;
+                chief_target_hit = exact_target_hit;
+                effective_emission_origin = apply_symmetry_axis_lock(exact_origin);
+                chief_reference_mode = "exact-angle-stop-chief".to_string();
+            }
+        }
+    }
+
+    if (chief_target_hit[0] - 1.0).abs() > f64::EPSILON && use_infinite_mode {
+        let estimated_entrance_origin = estimate_entrance_center_origin_native(
+            &rows,
+            &packed_meta.row_origins,
+            stop_center_for_sampling,
+            infinite_direction,
+        );
+        let brent_entrance_origin = search_entrance_origin_grid_brent_native(
+            &rows,
+            &packed_meta.row_origins,
+            stop_center_for_sampling,
+            infinite_direction,
+            stop_surface_index,
+            &packed_stop,
+            object_space_n,
+            entrance_radius,
+        );
+
+        let mut candidate_origins: Vec<([f64; 3], &'static str)> = Vec::new();
+        if estimated_entrance_origin[0].is_finite()
+            && estimated_entrance_origin[1].is_finite()
+            && estimated_entrance_origin[2].is_finite()
+        {
+            candidate_origins.push((estimated_entrance_origin, "estimate"));
+        }
+        if let Some(brent_origin) = brent_entrance_origin {
+            let is_duplicate = candidate_origins.iter().any(|(origin, _)| {
+                (origin[0] - brent_origin[0]).abs() <= 1.0e-9
+                    && (origin[1] - brent_origin[1]).abs() <= 1.0e-9
+                    && (origin[2] - brent_origin[2]).abs() <= 1.0e-9
+            });
+            if !is_duplicate {
+                candidate_origins.push((brent_origin, "brent"));
+            }
+        }
+
+        let chief_search_radius = estimate_entrance_radius_from_rows(&rows)
+            .max(stop_radius)
+            .max(entrance_radius)
+            .max(0.01);
+
+        for (entrance_origin, mode_tag) in candidate_origins {
+            let chief_fallback_radius =
+                estimate_effective_entrance_radius(entrance_origin, chief_search_radius);
+            if let Some(entrance_chief_ray) = build_marginal_ray(
+                reference_ray_pupil_coordinate[0],
+                reference_ray_pupil_coordinate[1],
+                chief_fallback_radius,
+                entrance_origin,
+            ) {
+                let entrance_target_hit = trace_single_ray_hit_point_with_meta_core(
+                    &entrance_chief_ray,
+                    target_surface_index,
+                    object_space_n,
+                    &packed_target.row_meta,
+                    &packed_target.row_params,
+                    &packed_target.row_origins,
+                    &packed_target.row_inv_rots,
+                    &packed_target.row_rots,
+                    packed_target.row_count,
+                );
+                if (entrance_target_hit[0] - 1.0).abs() <= f64::EPSILON {
+                    chief_start_dir = entrance_chief_ray;
+                    chief_target_hit = entrance_target_hit;
+                    effective_emission_origin = apply_symmetry_axis_lock(entrance_origin);
+                    chief_reference_mode = format!("entrance-chief-target({})", mode_tag);
+                    break;
+                }
             }
         }
     }
 
     if (chief_target_hit[0] - 1.0).abs() > f64::EPSILON {
-        return Err(JsValue::from_str("run_native_opd_map_wasm_json: chief ray did not reach target surface"));
+        return Err(JsValue::from_str(
+            "run_native_opd_map_wasm_json: chief ray did not reach target surface",
+        ));
     }
 
     let mut chief_stop_hit = trace_single_ray_hit_point_with_meta_core(
@@ -7722,8 +10747,12 @@ pub fn run_native_opd_map_wasm_json(req_json: String) -> Result<JsValue, JsValue
     );
     let mut stop_sampling_fallback_to_entrance = false;
     let mut effective_sampling_radius = sampling_radius;
+    let mut transmitted_pupil_center_uv: Option<(f64, f64)> = None;
 
-    if (chief_stop_hit[0] - 1.0).abs() > f64::EPSILON && !prefer_entrance_sampling && use_infinite_mode {
+    if (chief_stop_hit[0] - 1.0).abs() > f64::EPSILON
+        && !prefer_entrance_sampling
+        && use_infinite_mode
+    {
         if let Some(grid_brent_origin) = search_entrance_origin_grid_brent_native(
             &rows,
             &packed_meta.row_origins,
@@ -7817,7 +10846,6 @@ pub fn run_native_opd_map_wasm_json(req_json: String) -> Result<JsValue, JsValue
                     && (candidate_stop_hit[0] - 1.0).abs() <= f64::EPSILON
                 {
                     chief_start_dir = candidate_chief;
-                    chief_start_dir = candidate_chief;
                     chief_target_hit = candidate_target_hit;
                     chief_stop_hit = candidate_stop_hit;
                     chief_reference_mode = "newton-stop-chief".to_string();
@@ -7833,41 +10861,131 @@ pub fn run_native_opd_map_wasm_json(req_json: String) -> Result<JsValue, JsValue
         effective_pupil_sampling_mode = "entrance";
         effective_sampling_radius = entrance_radius.max(0.01);
 
-        if use_infinite_mode {
+        if use_infinite_mode && !preserve_image_height_chief_ray && !validated_requested_chief {
             let estimated_entrance_origin = estimate_entrance_center_origin_native(
                 &rows,
                 &packed_meta.row_origins,
                 stop_center_for_sampling,
                 infinite_direction,
             );
-            effective_emission_origin = apply_symmetry_axis_lock(
-                if estimated_entrance_origin[0].is_finite()
-                    && estimated_entrance_origin[1].is_finite()
-                    && estimated_entrance_origin[2].is_finite()
-                {
-                    estimated_entrance_origin
-                } else {
-                    search_entrance_origin_grid_brent_native(
-                        &rows,
-                        &packed_meta.row_origins,
-                        stop_center_for_sampling,
-                        infinite_direction,
-                        stop_surface_index,
-                        &packed_stop,
-                        object_space_n,
-                        entrance_radius,
-                    )
-                    .unwrap_or(estimated_entrance_origin)
+            if use_real_entrance_pupil_chief {
+                if let Some(center) = solve_ray_origin_to_stop_point_fast_native(
+                    if estimated_entrance_origin[0].is_finite()
+                        && estimated_entrance_origin[1].is_finite()
+                        && estimated_entrance_origin[2].is_finite()
+                    {
+                        estimated_entrance_origin
+                    } else {
+                        infinite_emission_origin
+                    },
+                    infinite_direction,
+                    stop_center_for_sampling,
+                    stop_surface_index,
+                    &packed_stop,
+                    object_space_n,
+                ) {
+                    effective_emission_origin = apply_symmetry_axis_lock(center);
                 }
-            );
-            effective_sampling_radius = estimate_effective_entrance_radius(
-                effective_emission_origin,
-                entrance_radius.max(0.01),
-            );
+            } else {
+                // JS parity: the JS entrance pupil center is the launch point of the
+                // chief ray that passes through the effective stop center (exact
+                // Newton solve), matching findInfiniteSystemChiefRayOrigin usage.
+                let newton_entrance_origin = solve_ray_origin_to_stop_point_fast_native(
+                    if estimated_entrance_origin[0].is_finite()
+                        && estimated_entrance_origin[1].is_finite()
+                        && estimated_entrance_origin[2].is_finite()
+                    {
+                        estimated_entrance_origin
+                    } else {
+                        infinite_emission_origin
+                    },
+                    infinite_direction,
+                    stop_center_for_sampling,
+                    stop_surface_index,
+                    &packed_stop,
+                    object_space_n,
+                );
+                effective_emission_origin =
+                    apply_symmetry_axis_lock(if let Some(origin) = newton_entrance_origin {
+                        origin
+                    } else if estimated_entrance_origin[0].is_finite()
+                        && estimated_entrance_origin[1].is_finite()
+                        && estimated_entrance_origin[2].is_finite()
+                    {
+                        estimated_entrance_origin
+                    } else {
+                        search_entrance_origin_grid_brent_native(
+                            &rows,
+                            &packed_meta.row_origins,
+                            stop_center_for_sampling,
+                            infinite_direction,
+                            stop_surface_index,
+                            &packed_stop,
+                            object_space_n,
+                            entrance_radius,
+                        )
+                        .unwrap_or(estimated_entrance_origin)
+                    });
+            }
+            effective_sampling_radius = if requested_pupil_radius.is_some() {
+                entrance_radius.max(0.01)
+            } else {
+                estimate_effective_entrance_radius(
+                    effective_emission_origin,
+                    entrance_radius.max(0.01),
+                )
+            };
 
-            if let Some(entrance_chief_ray) =
-                build_marginal_ray(0.0, 0.0, effective_sampling_radius, effective_emission_origin)
-            {
+            if use_transmitted_pupil_chief {
+                let probe_grid = 17usize;
+                let mut sum_u = 0.0;
+                let mut sum_v = 0.0;
+                let mut valid_count = 0usize;
+                for probe_y in 0..probe_grid {
+                    for probe_x in 0..probe_grid {
+                        let probe_u = -1.0 + 2.0 * (probe_x as f64) / ((probe_grid - 1) as f64);
+                        let probe_v = -1.0 + 2.0 * (probe_y as f64) / ((probe_grid - 1) as f64);
+                        if probe_u * probe_u + probe_v * probe_v > 1.0 + 1.0e-9 {
+                            continue;
+                        }
+                        let Some(probe_ray) = build_marginal_ray(
+                            probe_u,
+                            probe_v,
+                            effective_sampling_radius,
+                            effective_emission_origin,
+                        ) else {
+                            continue;
+                        };
+                        let probe_hit = trace_single_ray_hit_point_with_meta_core(
+                            &probe_ray,
+                            target_surface_index,
+                            object_space_n,
+                            &packed_target.row_meta,
+                            &packed_target.row_params,
+                            &packed_target.row_origins,
+                            &packed_target.row_inv_rots,
+                            &packed_target.row_rots,
+                            packed_target.row_count,
+                        );
+                        if (probe_hit[0] - 1.0).abs() <= f64::EPSILON {
+                            sum_u += probe_u;
+                            sum_v += probe_v;
+                            valid_count += 1;
+                        }
+                    }
+                }
+                if valid_count > 0 {
+                    transmitted_pupil_center_uv =
+                        Some((sum_u / valid_count as f64, sum_v / valid_count as f64));
+                }
+            }
+
+            if let Some(entrance_chief_ray) = build_marginal_ray(
+                transmitted_pupil_center_uv.map(|(u, _)| u).unwrap_or(0.0),
+                transmitted_pupil_center_uv.map(|(_, v)| v).unwrap_or(0.0),
+                effective_sampling_radius,
+                effective_emission_origin,
+            ) {
                 let entrance_target_hit = trace_single_ray_hit_point_with_meta_core(
                     &entrance_chief_ray,
                     target_surface_index,
@@ -7886,21 +11004,182 @@ pub fn run_native_opd_map_wasm_json(req_json: String) -> Result<JsValue, JsValue
             }
         }
 
-        chief_reference_mode = if prefer_entrance_sampling {
-            format!("entrance-chief-requested(estimate-first,r={:.3})", effective_sampling_radius)
+        chief_reference_mode = if validated_requested_chief {
+            "validated-angle-chief".to_string()
+        } else if use_real_entrance_pupil_chief {
+            format!(
+                "entrance-pupil-center-chief-requested(r={:.3})",
+                effective_sampling_radius
+            )
+        } else if use_transmitted_pupil_chief {
+            let (u, v) = transmitted_pupil_center_uv.unwrap_or((0.0, 0.0));
+            format!(
+                "transmitted-pupil-center-chief-requested(u={:.4},v={:.4},r={:.3})",
+                u, v, effective_sampling_radius
+            )
+        } else if prefer_entrance_sampling {
+            format!(
+                "entrance-chief-requested(estimate-first,r={:.3})",
+                effective_sampling_radius
+            )
         } else {
-            format!("entrance-chief-fallback(estimate-first,r={:.3})", effective_sampling_radius)
+            format!(
+                "entrance-chief-fallback(estimate-first,r={:.3})",
+                effective_sampling_radius
+            )
         };
     }
 
-    let chief_opl = chief_target_hit[1];
-    if !chief_opl.is_finite() {
-        return Err(JsValue::from_str("run_native_opd_map_wasm_json: chief OPL is invalid"));
+    if reference_ray_pupil_coordinate[0].abs() > 1.0e-12
+        || reference_ray_pupil_coordinate[1].abs() > 1.0e-12
+    {
+        chief_reference_mode.push_str("-reference-ray");
     }
 
-    let chief_image_point = [chief_target_hit[2], chief_target_hit[3], chief_target_hit[4]];
-    let chief_prev_point = if target_surface_index > 0 {
-        let prev_hit = trace_single_ray_hit_point_with_meta_core(
+    let chief_stop_state = trace_single_ray_hit_state_with_meta_core(
+        &chief_start_dir,
+        stop_surface_index,
+        object_space_n,
+        &packed_stop.row_meta,
+        &packed_stop.row_params,
+        &packed_stop.row_origins,
+        &packed_stop.row_inv_rots,
+        &packed_stop.row_rots,
+        packed_stop.row_count,
+    );
+    let chief_stop_state = ((chief_stop_state[0] - 1.0).abs() <= f64::EPSILON
+        && chief_stop_state[2..8].iter().all(|value| value.is_finite()))
+    .then_some(chief_stop_state);
+    let mut chief_surface_trace: Vec<Value> = (0..packed_target.row_count)
+        .filter_map(|surface_index| {
+            let state = trace_single_ray_hit_state_with_meta_core(
+                &chief_start_dir,
+                surface_index,
+                object_space_n,
+                &packed_target.row_meta,
+                &packed_target.row_params,
+                &packed_target.row_origins,
+                &packed_target.row_inv_rots,
+                &packed_target.row_rots,
+                packed_target.row_count,
+            );
+            if (state[0] - 1.0).abs() > f64::EPSILON
+                || !state[2..8].iter().all(|value| value.is_finite())
+            {
+                return None;
+            }
+            let point_base = surface_index * 3;
+            let rotation_base = surface_index * 9;
+            if point_base + 2 >= packed_target.row_origins.len()
+                || rotation_base + 8 >= packed_target.row_inv_rots.len()
+            {
+                return None;
+            }
+            let inv = &packed_target.row_inv_rots[rotation_base..rotation_base + 9];
+            let local_point = mul_mat3_vec3(
+                &[
+                    inv[0], inv[1], inv[2], inv[3], inv[4], inv[5], inv[6], inv[7], inv[8],
+                ],
+                [
+                    state[2] - packed_target.row_origins[point_base],
+                    state[3] - packed_target.row_origins[point_base + 1],
+                    state[4] - packed_target.row_origins[point_base + 2],
+                ],
+            );
+            let local_direction = mul_mat3_vec3(
+                &[
+                    inv[0], inv[1], inv[2], inv[3], inv[4], inv[5], inv[6], inv[7], inv[8],
+                ],
+                [state[5], state[6], state[7]],
+            );
+            Some(serde_json::json!({
+                "surfaceIndex": surface_index,
+                "oplUm": state[1],
+                "globalPoint": [state[2], state[3], state[4]],
+                "point": local_point,
+                "direction": local_direction,
+            }))
+        })
+        .collect();
+
+    let chief_opl = chief_target_hit[1];
+    if !chief_opl.is_finite() {
+        return Err(JsValue::from_str(
+            "run_native_opd_map_wasm_json: chief OPL is invalid",
+        ));
+    }
+    let first_optical_surface_index = rows.iter().enumerate().find_map(|(surface_index, row)| {
+        if is_object_row(row) || is_gap_row(row) || is_coord_trans_row(row) {
+            return None;
+        }
+        let state = trace_single_ray_hit_state_with_meta_core(
+            &chief_start_dir,
+            surface_index,
+            object_space_n,
+            &packed_target.row_meta,
+            &packed_target.row_params,
+            &packed_target.row_origins,
+            &packed_target.row_inv_rots,
+            &packed_target.row_rots,
+            packed_target.row_count,
+        );
+        ((state[0] - 1.0).abs() <= f64::EPSILON && state[1].is_finite() && state[1].abs() > 1.0e-9)
+            .then_some(surface_index)
+    });
+    let chief_first_surface_opl = first_optical_surface_index.and_then(|surface_index| {
+        trace_single_ray_hit_point_with_meta_core(
+            &chief_start_dir,
+            surface_index,
+            object_space_n,
+            &packed_target.row_meta,
+            &packed_target.row_params,
+            &packed_target.row_origins,
+            &packed_target.row_inv_rots,
+            &packed_target.row_rots,
+            packed_target.row_count,
+        )
+        .get(1)
+        .copied()
+    });
+
+    let chief_image_point = [
+        chief_target_hit[2],
+        chief_target_hit[3],
+        chief_target_hit[4],
+    ];
+    let chief_image_local_point = trace_surface_local_with_packed(
+        chief_start_dir,
+        target_surface_index,
+        object_space_n,
+        &packed_target,
+    );
+    let target_surface_origin = [
+        packed_target
+            .row_origins
+            .get(target_surface_index * 3)
+            .copied()
+            .unwrap_or(chief_image_point[0]),
+        packed_target
+            .row_origins
+            .get(target_surface_index * 3 + 1)
+            .copied()
+            .unwrap_or(chief_image_point[1]),
+        packed_target
+            .row_origins
+            .get(target_surface_index * 3 + 2)
+            .copied()
+            .unwrap_or(chief_image_point[2]),
+    ];
+    // The paraxial point is the chief-ray transverse image height projected onto
+    // the nominal image surface plane. The sagittal best-focus point is obtained
+    // by intersecting the two symmetric sagittal marginal rays in image space.
+    let paraxial_image_point = [
+        chief_image_point[0],
+        chief_image_point[1],
+        target_surface_origin[2],
+    ];
+    let chief_prev_state = if target_surface_index > 0 {
+        let prev_hit = trace_single_ray_hit_state_with_meta_core(
             &chief_start_dir,
             target_surface_index - 1,
             object_space_n,
@@ -7916,199 +11195,44 @@ pub fn run_native_opd_map_wasm_json(req_json: String) -> Result<JsValue, JsValue
             && prev_hit[3].is_finite()
             && prev_hit[4].is_finite()
         {
-            Some([prev_hit[2], prev_hit[3], prev_hit[4]])
+            Some(prev_hit)
         } else {
             None
         }
     } else {
         None
     };
-    let image_space_n = if target_surface_index > 0 {
-        let n = get_correct_refractive_index(&rows[target_surface_index - 1], wavelength_um);
-        if n.is_finite() && n > 0.0 { n } else { 1.0 }
-    } else {
-        1.0
-    };
-
-    let mut reference_sphere_geometry = chief_prev_point
-        .and_then(|prev_point| compute_reference_sphere_geometry(prev_point, chief_image_point));
-    let reference_geometry_invalid = match reference_sphere_geometry {
-        Some((_, radius)) => !radius.is_finite() || radius < 1.0e-6 || radius > 1.0e6,
-        None => true,
-    };
-    if reference_geometry_invalid {
-        if use_infinite_mode {
-            let _ = trace_image_height_infinite_chief_ray_exact_native(
-                &rows,
-                &packed_stop,
-                &packed_target,
-                object_space_n,
-                wavelength_um,
-                stop_surface_index,
-                target_surface_index,
-                stop_center,
-                used_object_x,
-                used_object_y,
-            );
-            let field_probe_pairs = [(0.0, 0.05), (0.05, 0.0), (0.0, 0.1), (0.1, 0.0)];
-            for (probe_x, probe_y) in field_probe_pairs {
-                let Some((mut probe_origin, mut probe_direction, _)) = trace_image_height_infinite_chief_ray_exact_native(
-                    &rows,
-                    &packed_stop,
-                    &packed_target,
-                    object_space_n,
-                    wavelength_um,
-                    stop_surface_index,
-                    target_surface_index,
-                    stop_center,
-                    probe_x,
-                    probe_y,
-                ) else {
-                    continue;
-                };
-                let initial_probe_ray = [
-                    probe_origin[0],
-                    probe_origin[1],
-                    probe_origin[2],
-                    probe_direction[0],
-                    probe_direction[1],
-                    probe_direction[2],
-                ];
-                let probe_stop_hit = trace_single_ray_hit_point_with_meta_core(
-                    &initial_probe_ray,
-                    stop_surface_index,
-                    object_space_n,
-                    &packed_stop.row_meta,
-                    &packed_stop.row_params,
-                    &packed_stop.row_origins,
-                    &packed_stop.row_inv_rots,
-                    &packed_stop.row_rots,
-                    packed_stop.row_count,
-                );
-                if (probe_stop_hit[0] - 1.0).abs() <= f64::EPSILON
-                    && probe_stop_hit[2].is_finite()
-                    && probe_stop_hit[3].is_finite()
-                    && probe_stop_hit[4].is_finite()
-                {
-                    let probe_stop_center = [probe_stop_hit[2], probe_stop_hit[3], probe_stop_hit[4]];
-                    if let Some((rerun_origin, rerun_direction, _)) = trace_image_height_infinite_chief_ray_exact_native(
-                        &rows,
-                        &packed_stop,
-                        &packed_target,
-                        object_space_n,
-                        wavelength_um,
-                        stop_surface_index,
-                        target_surface_index,
-                        probe_stop_center,
-                        probe_x,
-                        probe_y,
-                    ) {
-                        probe_origin = rerun_origin;
-                        probe_direction = rerun_direction;
-                    }
-                }
-                let probe_ray = [
-                    probe_origin[0],
-                    probe_origin[1],
-                    probe_origin[2],
-                    probe_direction[0],
-                    probe_direction[1],
-                    probe_direction[2],
-                ];
-                let probe_hit = trace_single_ray_hit_point_with_meta_core(
-                    &probe_ray,
-                    target_surface_index,
-                    object_space_n,
-                    &packed_target.row_meta,
-                    &packed_target.row_params,
-                    &packed_target.row_origins,
-                    &packed_target.row_inv_rots,
-                    &packed_target.row_rots,
-                    packed_target.row_count,
-                );
-                if (probe_hit[0] - 1.0).abs() > f64::EPSILON
-                    || !probe_hit[2].is_finite()
-                    || !probe_hit[3].is_finite()
-                    || !probe_hit[4].is_finite()
-                    || target_surface_index == 0
-                {
-                    continue;
-                }
-                let probe_prev_hit = trace_single_ray_hit_point_with_meta_core(
-                    &probe_ray,
-                    target_surface_index - 1,
-                    object_space_n,
-                    &packed_target.row_meta,
-                    &packed_target.row_params,
-                    &packed_target.row_origins,
-                    &packed_target.row_inv_rots,
-                    &packed_target.row_rots,
-                    packed_target.row_count,
-                );
-                if (probe_prev_hit[0] - 1.0).abs() > f64::EPSILON
-                    || !probe_prev_hit[2].is_finite()
-                    || !probe_prev_hit[3].is_finite()
-                    || !probe_prev_hit[4].is_finite()
-                {
-                    continue;
-                }
-                let last = [probe_hit[2], probe_hit[3], probe_hit[4]];
-                let prev = [probe_prev_hit[2], probe_prev_hit[3], probe_prev_hit[4]];
-                let dir = [prev[0] - last[0], prev[1] - last[1], prev[2] - last[2]];
-                let t = if dir[0].abs() > 1.0e-12 {
-                    -last[0] / dir[0]
-                } else if dir[1].abs() > 1.0e-12 {
-                    -last[1] / dir[1]
-                } else {
-                    continue;
-                };
-                if !t.is_finite() {
-                    continue;
-                }
-                let axis_intersection_z = last[2] + t * dir[2];
-                if !axis_intersection_z.is_finite() {
-                    continue;
-                }
-                let center = [0.0, 0.0, axis_intersection_z];
-                let radius = distance3(chief_image_point, center);
-                if radius.is_finite() && radius >= 1.0e-6 && radius <= 1.0e6 {
-                    reference_sphere_geometry = Some((center, radius));
-                    break;
-                }
-            }
+    let chief_target_state = chief_prev_state.as_ref().and_then(|previous_state| {
+        ((chief_target_hit[0] - 1.0).abs() <= f64::EPSILON).then_some([
+            1.0,
+            chief_target_hit[1],
+            chief_target_hit[2],
+            chief_target_hit[3],
+            chief_target_hit[4],
+            previous_state[5],
+            previous_state[6],
+            previous_state[7],
+        ])
+    });
+    let focus_point_for_axis = |axis: usize| -> Option<[f64; 3]> {
+        let chief_state = chief_prev_state.as_ref()?;
+        if target_surface_index == 0 {
+            return None;
         }
-
-        let probe_pairs = [(1.0e-3, 0.0), (0.0, 1.0e-3), (1.0e-2, 0.0), (0.0, 1.0e-2)];
-        for (probe_u, probe_v) in probe_pairs {
-            if reference_sphere_geometry.is_some() {
-                break;
-            }
-            let Some(probe_ray) = build_marginal_ray(probe_u, probe_v, effective_sampling_radius, effective_emission_origin) else {
+        let mut focus_states: Vec<[f64; 8]> = Vec::new();
+        for pupil_u in [-0.7_f64, 0.7_f64] {
+            let (u, v) = if axis == 0 {
+                (pupil_u, 0.0)
+            } else {
+                (0.0, pupil_u)
+            };
+            let Some(ray) =
+                build_marginal_ray(u, v, effective_sampling_radius, effective_emission_origin)
+            else {
                 continue;
             };
-            let probe_hit = trace_single_ray_hit_point_with_meta_core(
-                &probe_ray,
-                target_surface_index,
-                object_space_n,
-                &packed_target.row_meta,
-                &packed_target.row_params,
-                &packed_target.row_origins,
-                &packed_target.row_inv_rots,
-                &packed_target.row_rots,
-                packed_target.row_count,
-            );
-            if (probe_hit[0] - 1.0).abs() > f64::EPSILON
-                || !probe_hit[2].is_finite()
-                || !probe_hit[3].is_finite()
-                || !probe_hit[4].is_finite()
-            {
-                continue;
-            }
-            if target_surface_index == 0 {
-                continue;
-            }
-            let probe_prev_hit = trace_single_ray_hit_point_with_meta_core(
-                &probe_ray,
+            let state = trace_single_ray_hit_state_with_meta_core(
+                &ray,
                 target_surface_index - 1,
                 object_space_n,
                 &packed_target.row_meta,
@@ -8118,51 +11242,1051 @@ pub fn run_native_opd_map_wasm_json(req_json: String) -> Result<JsValue, JsValue
                 &packed_target.row_rots,
                 packed_target.row_count,
             );
-            if (probe_prev_hit[0] - 1.0).abs() > f64::EPSILON
-                || !probe_prev_hit[2].is_finite()
-                || !probe_prev_hit[3].is_finite()
-                || !probe_prev_hit[4].is_finite()
+            if (state[0] - 1.0).abs() <= f64::EPSILON
+                && state[4].is_finite()
+                && state[2 + axis].is_finite()
+                && state[5 + axis].is_finite()
+                && state[7].is_finite()
+                && state[7].abs() > 1.0e-12
             {
-                continue;
+                focus_states.push(state);
             }
-            let last = [probe_hit[2], probe_hit[3], probe_hit[4]];
-            let prev = [probe_prev_hit[2], probe_prev_hit[3], probe_prev_hit[4]];
-            let dir = [prev[0] - last[0], prev[1] - last[1], prev[2] - last[2]];
-            let t = if dir[0].abs() > 1.0e-12 {
-                -last[0] / dir[0]
-            } else if dir[1].abs() > 1.0e-12 {
-                -last[1] / dir[1]
+        }
+        if focus_states.len() != 2 {
+            return None;
+        }
+        let first = focus_states[0];
+        let second = focus_states[1];
+        let first_slope = first[5 + axis] / first[7];
+        let second_slope = second[5 + axis] / second[7];
+        let denominator = first_slope - second_slope;
+        if denominator.abs() <= 1.0e-12 {
+            return None;
+        }
+        let focus_z = (second[2] - first[2] + first_slope * first[4] - second_slope * second[4])
+            / denominator;
+        if !focus_z.is_finite() {
+            return None;
+        }
+        let chief_slope_x = chief_state[5] / chief_state[7];
+        let chief_slope_y = chief_state[6] / chief_state[7];
+        Some([
+            chief_state[2] + chief_slope_x * (focus_z - chief_state[4]),
+            chief_state[3] + chief_slope_y * (focus_z - chief_state[4]),
+            focus_z,
+        ])
+    };
+    let sagittal_best_focus_point = focus_point_for_axis(0);
+    let tangential_best_focus_point = focus_point_for_axis(1);
+    let tan_sag_mid_focus_point = match (tangential_best_focus_point, sagittal_best_focus_point) {
+        (Some(tangential), Some(sagittal)) => {
+            let mid_z = 0.5 * (tangential[2] + sagittal[2]);
+            let chief_state = chief_prev_state.as_ref();
+            chief_state.map(|state| {
+                let chief_slope_x = state[5] / state[7];
+                let chief_slope_y = state[6] / state[7];
+                [
+                    state[2] + chief_slope_x * (mid_z - state[4]),
+                    state[3] + chief_slope_y * (mid_z - state[4]),
+                    mid_z,
+                ]
+            })
+        }
+        _ => None,
+    };
+    let (rms_best_focus_point, rms_best_focus_diagnostics) = {
+        let chief_state = chief_prev_state.as_ref();
+        if target_surface_index == 0 || chief_state.is_none() {
+            (None, None)
+        } else {
+            let base_z = paraxial_image_point[2];
+            let mut focus_candidate_zs = Vec::new();
+            for candidate in [
+                sagittal_best_focus_point,
+                tangential_best_focus_point,
+                tan_sag_mid_focus_point,
+            ]
+            .into_iter()
+            .flatten()
+            {
+                if candidate[2].is_finite() {
+                    focus_candidate_zs.push(candidate[2]);
+                }
+            }
+            let (mut search_min_z, mut search_max_z, mut search_range_mode) =
+                if focus_candidate_zs.is_empty() {
+                    (base_z - 10.0, base_z + 10.0, "fallback")
+                } else {
+                    let candidate_min_z = focus_candidate_zs.iter().copied().fold(base_z, f64::min);
+                    let candidate_max_z = focus_candidate_zs.iter().copied().fold(base_z, f64::max);
+                    let candidate_span = (candidate_max_z - candidate_min_z)
+                        .max((base_z - candidate_min_z).abs())
+                        .max((candidate_max_z - base_z).abs());
+                    let expansion = candidate_span.max(f64::EPSILON);
+                    (
+                        candidate_min_z.min(base_z) - expansion,
+                        candidate_max_z.max(base_z) + expansion,
+                        "derived",
+                    )
+                };
+            let mut rays: Vec<[f64; 6]> = Vec::new();
+            for grid_y in 0..=12 {
+                for grid_x in 0..=12 {
+                    let pupil_u = -1.0 + 2.0 * (grid_x as f64) / 12.0;
+                    let pupil_v = -1.0 + 2.0 * (grid_y as f64) / 12.0;
+                    if pupil_u * pupil_u + pupil_v * pupil_v > 1.0 {
+                        continue;
+                    }
+                    let Some(ray) = build_marginal_ray(
+                        pupil_u,
+                        pupil_v,
+                        effective_sampling_radius,
+                        effective_emission_origin,
+                    ) else {
+                        continue;
+                    };
+                    let state = trace_single_ray_hit_state_with_meta_core(
+                        &ray,
+                        target_surface_index - 1,
+                        object_space_n,
+                        &packed_target.row_meta,
+                        &packed_target.row_params,
+                        &packed_target.row_origins,
+                        &packed_target.row_inv_rots,
+                        &packed_target.row_rots,
+                        packed_target.row_count,
+                    );
+                    if (state[0] - 1.0).abs() <= f64::EPSILON
+                        && state[2].is_finite()
+                        && state[3].is_finite()
+                        && state[4].is_finite()
+                        && state[5].is_finite()
+                        && state[6].is_finite()
+                        && state[7].is_finite()
+                        && state[7].abs() > 1.0e-12
+                    {
+                        rays.push([state[2], state[3], state[4], state[5], state[6], state[7]]);
+                    }
+                }
+            }
+            if focus_candidate_zs.is_empty() && rays.len() >= 3 {
+                let chief = chief_state.unwrap();
+                let chief_slope_x = chief[5] / chief[7];
+                let chief_slope_y = chief[6] / chief[7];
+                let mut ray_focus_zs = Vec::new();
+                for ray in &rays {
+                    let ray_slope_x = ray[3] / ray[5];
+                    let ray_slope_y = ray[4] / ray[5];
+                    let chief_x_at_ray_z = chief[2] + chief_slope_x * (ray[2] - chief[4]);
+                    let chief_y_at_ray_z = chief[3] + chief_slope_y * (ray[2] - chief[4]);
+                    let relative_slope_x = ray_slope_x - chief_slope_x;
+                    let relative_slope_y = ray_slope_y - chief_slope_y;
+                    if relative_slope_x.abs() > 1.0e-12 {
+                        let z = ray[2] - (ray[0] - chief_x_at_ray_z) / relative_slope_x;
+                        if z.is_finite() {
+                            ray_focus_zs.push(z);
+                        }
+                    }
+                    if relative_slope_y.abs() > 1.0e-12 {
+                        let z = ray[2] - (ray[1] - chief_y_at_ray_z) / relative_slope_y;
+                        if z.is_finite() {
+                            ray_focus_zs.push(z);
+                        }
+                    }
+                }
+                if ray_focus_zs.len() >= 3 {
+                    ray_focus_zs.sort_by(|first, second| first.total_cmp(second));
+                    let low = ray_focus_zs[ray_focus_zs.len() / 10];
+                    let high =
+                        ray_focus_zs[(ray_focus_zs.len() * 9 / 10).min(ray_focus_zs.len() - 1)];
+                    let span = (high - low)
+                        .abs()
+                        .max((base_z - low).abs())
+                        .max((high - base_z).abs());
+                    let expansion = span.max(f64::EPSILON);
+                    search_min_z = low.min(base_z) - expansion;
+                    search_max_z = high.max(base_z) + expansion;
+                    search_range_mode = "derived-ray-bundle";
+                }
+            }
+            if rays.len() < 3 {
+                (None, None)
             } else {
-                continue;
-            };
-            if !t.is_finite() {
-                continue;
+                let search_half_width = 0.5 * (search_max_z - search_min_z);
+                let search_center_z = 0.5 * (search_min_z + search_max_z);
+                let rms_at = |z: f64| -> f64 {
+                    let mut sum_x = 0.0;
+                    let mut sum_y = 0.0;
+                    let mut points: Vec<[f64; 2]> = Vec::with_capacity(rays.len());
+                    for ray in &rays {
+                        let dz = z - ray[2];
+                        let x = ray[0] + ray[3] / ray[5] * dz;
+                        let y = ray[1] + ray[4] / ray[5] * dz;
+                        if x.is_finite() && y.is_finite() {
+                            sum_x += x;
+                            sum_y += y;
+                            points.push([x, y]);
+                        }
+                    }
+                    if points.len() < 3 {
+                        return f64::INFINITY;
+                    }
+                    let mean_x = sum_x / points.len() as f64;
+                    let mean_y = sum_y / points.len() as f64;
+                    (points
+                        .iter()
+                        .map(|point| (point[0] - mean_x).powi(2) + (point[1] - mean_y).powi(2))
+                        .sum::<f64>()
+                        / points.len() as f64)
+                        .sqrt()
+                };
+                let mut best_z = base_z;
+                let mut best_rms = f64::INFINITY;
+                let coarse_steps = 40;
+                for step in 0..=coarse_steps {
+                    let z = search_center_z - search_half_width
+                        + 2.0 * search_half_width * (step as f64) / coarse_steps as f64;
+                    let rms = rms_at(z);
+                    if rms < best_rms {
+                        best_rms = rms;
+                        best_z = z;
+                    }
+                }
+                let mut refine_half_width = (2.0 * search_half_width) / coarse_steps as f64;
+                for _ in 0..4 {
+                    let center_z = best_z;
+                    let refine_steps = 20;
+                    for step in 0..=refine_steps {
+                        let z = center_z - refine_half_width
+                            + 2.0 * refine_half_width * (step as f64) / refine_steps as f64;
+                        let rms = rms_at(z);
+                        if rms < best_rms {
+                            best_rms = rms;
+                            best_z = z;
+                        }
+                    }
+                    refine_half_width /= refine_steps as f64;
+                }
+                let state = chief_state.unwrap();
+                let chief_slope_x = state[5] / state[7];
+                let chief_slope_y = state[6] / state[7];
+                let point = Some([
+                    state[2] + chief_slope_x * (best_z - state[4]),
+                    state[3] + chief_slope_y * (best_z - state[4]),
+                    best_z,
+                ]);
+                let paraxial_rms_mm = rms_at(base_z);
+                let diagnostics = Some(serde_json::json!({
+                    "baseZ": base_z,
+                    "searchMinZ": search_min_z,
+                    "searchMaxZ": search_max_z,
+                    "searchRangeMode": search_range_mode,
+                    "rayCount": rays.len(),
+                    "paraxialRmsMm": paraxial_rms_mm,
+                    "bestFocusRmsMm": best_rms,
+                    "improvementMm": paraxial_rms_mm - best_rms,
+                    "bestFocusDeltaZ": best_z - base_z,
+                }));
+                (point, diagnostics)
             }
-            let axis_intersection_z = last[2] + t * dir[2];
-            if !axis_intersection_z.is_finite() {
-                continue;
+        }
+    };
+    let weighted_tan_sag_focus_point =
+        match (tangential_best_focus_point, sagittal_best_focus_point) {
+            (Some(tangential), Some(sagittal)) => {
+                let field_magnitude = used_object_x.abs() + used_object_y.abs();
+                let tangential_weight = if field_magnitude <= 1.0e-12 {
+                    0.5
+                } else {
+                    used_object_y.abs() / field_magnitude
+                };
+                let sagittal_weight = 1.0 - tangential_weight;
+                let focus_z = tangential_weight * tangential[2] + sagittal_weight * sagittal[2];
+                chief_prev_state.as_ref().map(|state| {
+                    let chief_slope_x = state[5] / state[7];
+                    let chief_slope_y = state[6] / state[7];
+                    [
+                        state[2] + chief_slope_x * (focus_z - state[4]),
+                        state[3] + chief_slope_y * (focus_z - state[4]),
+                        focus_z,
+                    ]
+                })
             }
-            let center = [0.0, 0.0, axis_intersection_z];
-            let radius = distance3(chief_image_point, center);
-            if radius.is_finite() {
-                reference_sphere_geometry = Some((center, radius));
-                break;
+            _ => None,
+        };
+    let image_space_n = if target_surface_index > 0 {
+        let n = get_correct_refractive_index(&rows[target_surface_index - 1], wavelength_um);
+        if n.is_finite() && n > 0.0 {
+            n
+        } else {
+            1.0
+        }
+    } else {
+        1.0
+    };
+    let reference_image_space_n = image_space_n;
+    let configured_exit_pupil_position = req_obj
+        .get("exitPupilPositionFromLastSurfaceMm")
+        .and_then(value_to_f64)
+        .filter(|position| position.is_finite());
+    let derived_exit_pupil_position = configured_exit_pupil_position.or_else(|| {
+        let metrics =
+            compute_native_paraxial_metrics_wasm(&rows, &source_rows_for_metrics, &object_rows);
+        if metrics.expp.is_finite() {
+            Some(metrics.expp)
+        } else {
+            None
+        }
+    });
+    let exit_pupil_reference = derived_exit_pupil_position.and_then(|position| {
+        if target_surface_index == 0 {
+            return None;
+        }
+        let last_surface_base = (target_surface_index - 1) * 3;
+        let last_surface_rot_base = (target_surface_index - 1) * 9;
+        let last_surface_z = packed_target
+            .row_origins
+            .get(last_surface_base + 2)
+            .copied()?;
+        let signed_position = if exit_pupil_position_sign == "negated" {
+            -position
+        } else {
+            position
+        };
+        let exit_pupil_z = last_surface_z + signed_position;
+        let chief_state = chief_prev_state.as_ref()?;
+        let chief_direction = normalize3(chief_state[5], chief_state[6], chief_state[7]);
+        if !chief_direction.iter().all(|value| value.is_finite())
+            || chief_direction[2].abs() <= 1.0e-12
+        {
+            return None;
+        }
+        let distance_to_exit_pupil = (exit_pupil_z - chief_state[4]) / chief_direction[2];
+        let mut chief_ray_exit_pupil_point = [
+            chief_state[2] + chief_direction[0] * distance_to_exit_pupil,
+            chief_state[3] + chief_direction[1] * distance_to_exit_pupil,
+            exit_pupil_z,
+        ];
+        let surface_axis_exit_pupil = if last_surface_base + 2 < packed_target.row_origins.len()
+            && last_surface_rot_base + 8 < packed_target.row_rots.len()
+        {
+            let origin = [
+                packed_target.row_origins[last_surface_base],
+                packed_target.row_origins[last_surface_base + 1],
+                packed_target.row_origins[last_surface_base + 2],
+            ];
+            let axis_w = normalize3(
+                packed_target.row_rots[last_surface_rot_base + 2],
+                packed_target.row_rots[last_surface_rot_base + 5],
+                packed_target.row_rots[last_surface_rot_base + 8],
+            );
+            let point = [
+                origin[0] + axis_w[0] * signed_position,
+                origin[1] + axis_w[1] * signed_position,
+                origin[2] + axis_w[2] * signed_position,
+            ];
+            Some((point, axis_w))
+        } else {
+            None
+        };
+        if exit_pupil_plane_definition == "surface-local-axis" {
+            if let Some((plane_point, plane_normal)) = surface_axis_exit_pupil {
+                let denominator = chief_direction[0] * plane_normal[0]
+                    + chief_direction[1] * plane_normal[1]
+                    + chief_direction[2] * plane_normal[2];
+                if denominator.abs() > 1.0e-12 {
+                    let plane_distance = (plane_point[0] - chief_state[2]) * plane_normal[0]
+                        + (plane_point[1] - chief_state[3]) * plane_normal[1]
+                        + (plane_point[2] - chief_state[4]) * plane_normal[2];
+                    let distance = plane_distance / denominator;
+                    chief_ray_exit_pupil_point = [
+                        chief_state[2] + chief_direction[0] * distance,
+                        chief_state[3] + chief_direction[1] * distance,
+                        chief_state[4] + chief_direction[2] * distance,
+                    ];
+                }
+            }
+        }
+        let exit_pupil_point = if exit_pupil_reference_point_mode == "exit-pupil-center" {
+            if exit_pupil_plane_definition == "surface-local-axis" {
+                surface_axis_exit_pupil
+                    .map(|(point, _)| point)
+                    .unwrap_or(chief_ray_exit_pupil_point)
+            } else {
+                [
+                    packed_target.row_origins[last_surface_base],
+                    packed_target.row_origins[last_surface_base + 1],
+                    exit_pupil_z,
+                ]
+            }
+        } else {
+            chief_ray_exit_pupil_point
+        };
+        let reference_center = match chief_image_point_mode.as_str() {
+            "paraxial-image-point" => paraxial_image_point,
+            "sagittal-best-focus-point" => {
+                sagittal_best_focus_point.unwrap_or(paraxial_image_point)
+            }
+            "tangential-best-focus-point" => {
+                tangential_best_focus_point.unwrap_or(paraxial_image_point)
+            }
+            "tan-sag-mid-focus-point" => tan_sag_mid_focus_point.unwrap_or(paraxial_image_point),
+            "rms-wavefront-best-focus-point" => {
+                rms_best_focus_point.unwrap_or(paraxial_image_point)
+            }
+            "circle-of-least-confusion-point" => {
+                tan_sag_mid_focus_point.unwrap_or(paraxial_image_point)
+            }
+            "defocus-zero-reference-point" => rms_best_focus_point.unwrap_or(paraxial_image_point),
+            "weighted-tan-sag-focus-point" => {
+                weighted_tan_sag_focus_point.unwrap_or(paraxial_image_point)
+            }
+            "per-wavelength-best-focus-point" => {
+                rms_best_focus_point.unwrap_or(paraxial_image_point)
+            }
+            "target-surface-center" => target_surface_origin,
+            _ => chief_image_point,
+        };
+        let radius = distance3(reference_center, exit_pupil_point);
+        if !radius.is_finite() || radius <= 1.0e-9 {
+            return None;
+        }
+        let mut exit_pupil_direction = [
+            exit_pupil_point[0] - reference_center[0],
+            exit_pupil_point[1] - reference_center[1],
+            exit_pupil_point[2] - reference_center[2],
+        ];
+        if exit_pupil_direction_mode == "exit-pupil-to-image" {
+            exit_pupil_direction = [
+                -exit_pupil_direction[0],
+                -exit_pupil_direction[1],
+                -exit_pupil_direction[2],
+            ];
+        }
+        let exit_pupil_direction = normalize3(
+            exit_pupil_direction[0],
+            exit_pupil_direction[1],
+            exit_pupil_direction[2],
+        );
+        Some((
+            reference_center,
+            radius,
+            exit_pupil_direction,
+            exit_pupil_point,
+        ))
+    });
+    let reference_sphere_geometry =
+        exit_pupil_reference
+            .as_ref()
+            .and_then(|(center, _, _, exit_pupil_point)| {
+                reference_sphere_geometry_from_chief(*center, *exit_pupil_point)
+            });
+    let primary_reference_geometry = if (reference_sphere_wavelength_mode == "primary-wavelength"
+        || reference_sphere_wavelength_mode == "fixed-primary"
+        || reference_sphere_wavelength_mode == "fixed-midpoint")
+        && req_obj
+            .get("__cooptReferenceGeometryOnly")
+            .and_then(|value| value.as_bool())
+            != Some(true)
+        && req_obj.get("referenceSphereGeometry").is_none()
+    {
+        let primary_wavelength = primary_reference_wavelength;
+        if primary_wavelength.is_finite()
+            && primary_wavelength > 0.0
+            && ((primary_wavelength - wavelength_um).abs() > 1.0e-12
+                || reference_sphere_wavelength_mode == "fixed-midpoint")
+        {
+            let mut reference_request = req.clone();
+            if let Some(reference_object) = reference_request.as_object_mut() {
+                reference_object
+                    .insert("wavelengthUm".to_string(), Value::from(primary_wavelength));
+                reference_object.insert("gridSize".to_string(), Value::from(17_u64));
+                reference_object.insert(
+                    "__cooptReferenceGeometryOnly".to_string(),
+                    Value::Bool(true),
+                );
+                if let Some(reference_rows) = req_obj.get("referenceOpticalSystemRows") {
+                    reference_object
+                        .insert("opticalSystemRows".to_string(), reference_rows.clone());
+                }
+            }
+            let primary_geometry =
+                run_native_opd_map_value(&reference_request)
+                    .ok()
+                    .and_then(|value| {
+                        let center = value
+                            .get("referenceSphereCenter")
+                            .and_then(|value| value.as_array())
+                            .and_then(|values| {
+                                Some([
+                                    values.get(0).and_then(value_to_f64)?,
+                                    values.get(1).and_then(value_to_f64)?,
+                                    values.get(2).and_then(value_to_f64)?,
+                                ])
+                            });
+                        let direction = value
+                            .get("referenceSphereDirection")
+                            .and_then(|value| value.as_array())
+                            .and_then(|values| {
+                                Some([
+                                    values.get(0).and_then(value_to_f64)?,
+                                    values.get(1).and_then(value_to_f64)?,
+                                    values.get(2).and_then(value_to_f64)?,
+                                ])
+                            });
+                        let radius = value.get("referenceSphereRadiusMm").and_then(value_to_f64);
+                        match (center, radius, direction) {
+                            (Some(center), Some(radius), Some(direction))
+                                if center.iter().all(|value| value.is_finite())
+                                    && direction.iter().all(|value| value.is_finite())
+                                    && radius.is_finite()
+                                    && radius > 0.0 =>
+                            {
+                                primary_reference_geometry_applied = true;
+                                Some((
+                                    center,
+                                    radius,
+                                    normalize3(direction[0], direction[1], direction[2]),
+                                ))
+                            }
+                            _ => None,
+                        }
+                    });
+            if reference_sphere_wavelength_mode != "fixed-midpoint" {
+                primary_geometry
+            } else {
+                let mut short_request = reference_request.clone();
+                let mut long_request = reference_request;
+                if let Some(object) = short_request.as_object_mut() {
+                    object.insert("wavelengthUm".to_string(), Value::from(0.475_f64));
+                }
+                if let Some(object) = long_request.as_object_mut() {
+                    object.insert("wavelengthUm".to_string(), Value::from(0.625_f64));
+                }
+                let short = run_native_opd_map_value(&short_request).ok();
+                let long = run_native_opd_map_value(&long_request).ok();
+                let geometry = |value: &Value| {
+                    let center = value
+                        .get("referenceSphereCenter")
+                        .and_then(|value| value.as_array())
+                        .and_then(|values| {
+                            Some([
+                                values.get(0).and_then(value_to_f64)?,
+                                values.get(1).and_then(value_to_f64)?,
+                                values.get(2).and_then(value_to_f64)?,
+                            ])
+                        });
+                    let direction = value
+                        .get("referenceSphereDirection")
+                        .and_then(|value| value.as_array())
+                        .and_then(|values| {
+                            Some([
+                                values.get(0).and_then(value_to_f64)?,
+                                values.get(1).and_then(value_to_f64)?,
+                                values.get(2).and_then(value_to_f64)?,
+                            ])
+                        });
+                    let radius = value.get("referenceSphereRadiusMm").and_then(value_to_f64);
+                    match (center, radius, direction) {
+                        (Some(center), Some(radius), Some(direction))
+                            if center.iter().all(|value| value.is_finite())
+                                && direction.iter().all(|value| value.is_finite())
+                                && radius.is_finite()
+                                && radius > 0.0 =>
+                        {
+                            Some((
+                                center,
+                                radius,
+                                normalize3(direction[0], direction[1], direction[2]),
+                            ))
+                        }
+                        _ => None,
+                    }
+                };
+                match (
+                    short.as_ref().and_then(geometry),
+                    long.as_ref().and_then(geometry),
+                ) {
+                    (
+                        Some((short_center, short_radius, short_direction)),
+                        Some((long_center, long_radius, long_direction)),
+                    ) => {
+                        let center = [
+                            0.5 * (short_center[0] + long_center[0]),
+                            0.5 * (short_center[1] + long_center[1]),
+                            0.5 * (short_center[2] + long_center[2]),
+                        ];
+                        let direction = normalize3(
+                            short_direction[0] + long_direction[0],
+                            short_direction[1] + long_direction[1],
+                            short_direction[2] + long_direction[2],
+                        );
+                        Some((center, 0.5 * (short_radius + long_radius), direction))
+                    }
+                    _ => primary_geometry,
+                }
+            }
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    let axis_reference_geometry = if req_obj.get("referenceSphereGeometry").is_none()
+        && req_obj
+            .get("__cooptReferenceGeometryOnly")
+            .and_then(|value| value.as_bool())
+            != Some(true)
+        && primary_reference_wavelength.is_finite()
+        && primary_reference_wavelength > 0.0
+    {
+        let mut reference_request = req.clone();
+        if let Some(reference_object) = reference_request.as_object_mut() {
+            reference_object.insert(
+                "wavelengthUm".to_string(),
+                Value::from(primary_reference_wavelength),
+            );
+            reference_object.insert("gridSize".to_string(), Value::from(17_u64));
+            reference_object.insert(
+                "__cooptReferenceGeometryOnly".to_string(),
+                Value::Bool(true),
+            );
+            reference_object.insert(
+                "exitPupilReferencePointMode".to_string(),
+                Value::from("exit-pupil-center"),
+            );
+            if let Some(reference_rows) = req_obj.get("referenceOpticalSystemRows") {
+                reference_object.insert("opticalSystemRows".to_string(), reference_rows.clone());
+            }
+        }
+        run_native_opd_map_value(&reference_request)
+            .ok()
+            .and_then(|value| {
+                let center = value
+                    .get("referenceSphereCenter")
+                    .and_then(|value| value.as_array())
+                    .and_then(|values| {
+                        Some([
+                            values.get(0).and_then(value_to_f64)?,
+                            values.get(1).and_then(value_to_f64)?,
+                            values.get(2).and_then(value_to_f64)?,
+                        ])
+                    });
+                let direction = value
+                    .get("referenceSphereDirection")
+                    .and_then(|value| value.as_array())
+                    .and_then(|values| {
+                        Some([
+                            values.get(0).and_then(value_to_f64)?,
+                            values.get(1).and_then(value_to_f64)?,
+                            values.get(2).and_then(value_to_f64)?,
+                        ])
+                    });
+                let radius = value.get("referenceSphereRadiusMm").and_then(value_to_f64);
+                match (center, radius, direction) {
+                    (Some(center), Some(radius), Some(direction))
+                        if center.iter().all(|value| value.is_finite())
+                            && direction.iter().all(|value| value.is_finite())
+                            && radius.is_finite()
+                            && radius > 0.0 =>
+                    {
+                        Some((
+                            center,
+                            radius,
+                            normalize3(direction[0], direction[1], direction[2]),
+                        ))
+                    }
+                    _ => None,
+                }
+            })
+    } else {
+        None
+    };
+    let axis_image_reference_geometry = if reference_mode == "image-sphere" {
+        let image = match chief_image_point_mode.as_str() {
+            "paraxial-image-point" => paraxial_image_point,
+            "sagittal-best-focus-point" => {
+                sagittal_best_focus_point.unwrap_or(paraxial_image_point)
+            }
+            "tangential-best-focus-point" => {
+                tangential_best_focus_point.unwrap_or(paraxial_image_point)
+            }
+            "tan-sag-mid-focus-point" => tan_sag_mid_focus_point.unwrap_or(paraxial_image_point),
+            "rms-wavefront-best-focus-point" => {
+                rms_best_focus_point.unwrap_or(paraxial_image_point)
+            }
+            "circle-of-least-confusion-point" => {
+                tan_sag_mid_focus_point.unwrap_or(paraxial_image_point)
+            }
+            "defocus-zero-reference-point" => rms_best_focus_point.unwrap_or(paraxial_image_point),
+            "weighted-tan-sag-focus-point" => {
+                weighted_tan_sag_focus_point.unwrap_or(paraxial_image_point)
+            }
+            "per-wavelength-best-focus-point" => {
+                rms_best_focus_point.unwrap_or(paraxial_image_point)
+            }
+            _ => [
+                chief_target_hit[2],
+                chief_target_hit[3],
+                chief_target_hit[4],
+            ],
+        };
+        chief_prev_state.as_ref().and_then(|state| {
+            let direction = normalize3(state[5], state[6], state[7]);
+            let transverse_norm = direction[0] * direction[0] + direction[1] * direction[1];
+            if !transverse_norm.is_finite() || transverse_norm <= 1.0e-20 {
+                return None;
+            }
+            let t = -(image[0] * direction[0] + image[1] * direction[1]) / transverse_norm;
+            let center = [0.0, 0.0, image[2] + t * direction[2]];
+            let radius = distance3(image, center);
+            (radius.is_finite() && radius > 1.0e-9).then_some((
+                center,
+                radius,
+                [
+                    image[0] - center[0],
+                    image[1] - center[1],
+                    image[2] - center[2],
+                ],
+            ))
+        })
+    } else {
+        None
+    };
+    let mut selected_reference_geometry = if reference_mode == "optalix-direct" {
+        reference_sphere_geometry
+    } else if reference_mode == "image-sphere" {
+        axis_image_reference_geometry
+    } else if reference_mode == "reference-sphere" {
+        reference_sphere_geometry
+    } else if reference_mode == "exit-pupil" {
+        exit_pupil_reference
+            .as_ref()
+            .map(|(center, radius, direction, _)| (*center, *radius, *direction))
+    } else {
+        None
+    };
+    if let Some((_, radius, _)) = selected_reference_geometry.as_mut() {
+        *radius *= reference_sphere_radius_scale;
+    }
+    let current_reference_geometry = selected_reference_geometry;
+    let current_reference_sphere_radius_mm = selected_reference_geometry
+        .as_ref()
+        .map(|(_, radius, _)| *radius);
+    let mut primary_reference_sphere_radius_mm = if reference_sphere_wavelength_mode
+        == "primary-wavelength"
+        && (primary_reference_wavelength - wavelength_um).abs() <= 1.0e-12
+    {
+        current_reference_sphere_radius_mm
+    } else {
+        None
+    };
+    if let Some(geometry) = primary_reference_geometry {
+        primary_reference_sphere_radius_mm = Some(geometry.1);
+        selected_reference_geometry = if reference_sphere_wavelength_mode == "fixed-primary"
+            || reference_sphere_wavelength_mode == "fixed-midpoint"
+        {
+            Some(geometry)
+        } else {
+            // Keep the image point selected for the traced wavelength. The primary
+            // wavelength controls the reference sphere radius, not the evaluated
+            // wavelength's chief-ray image point.
+            current_reference_geometry
+                .map(|(center, _, direction)| (center, geometry.1, direction))
+                .or(Some(geometry))
+        };
+    }
+    if let Some(geometry) = req_obj
+        .get("referenceSphereGeometry")
+        .and_then(|value| value.as_object())
+    {
+        let center = geometry.get("center").and_then(|value| value.as_object());
+        let direction = geometry
+            .get("direction")
+            .and_then(|value| value.as_object());
+        let radius = geometry.get("radiusMm").and_then(value_to_f64);
+        let center_values = center.and_then(|value| {
+            Some([
+                value.get("x").and_then(value_to_f64)?,
+                value.get("y").and_then(value_to_f64)?,
+                value.get("z").and_then(value_to_f64)?,
+            ])
+        });
+        let direction_values = direction.and_then(|value| {
+            Some([
+                value.get("x").and_then(value_to_f64)?,
+                value.get("y").and_then(value_to_f64)?,
+                value.get("z").and_then(value_to_f64)?,
+            ])
+        });
+        if let (Some(center), Some(direction), Some(radius)) =
+            (center_values, direction_values, radius)
+        {
+            let direction = normalize3(direction[0], direction[1], direction[2]);
+            if center.iter().all(|value| value.is_finite())
+                && direction.iter().all(|value| value.is_finite())
+                && radius.is_finite()
+                && radius > 0.0
+            {
+                selected_reference_geometry = Some((center, radius, direction));
             }
         }
     }
-
+    let chief_reference_state = if reference_sphere_evaluation_surface == "target" {
+        chief_target_state.as_ref()
+    } else {
+        chief_prev_state.as_ref()
+    };
+    let chief_reference_sphere_opl =
+        match (chief_reference_state, selected_reference_geometry.as_ref()) {
+            (Some(state), Some((center, radius, image_side_direction))) => {
+                optical_path_to_reference_sphere(
+                    state,
+                    *center,
+                    *radius,
+                    *image_side_direction,
+                    reference_image_space_n,
+                    &sphere_intersection,
+                    &optical_path_sign,
+                )
+            }
+            _ => None,
+        };
+    let alternate_sphere_intersection = if sphere_intersection == "opposite-side" {
+        "exit-pupil-side"
+    } else {
+        "opposite-side"
+    };
+    let chief_alternate_reference_sphere_opl =
+        match (chief_reference_state, selected_reference_geometry.as_ref()) {
+            (Some(state), Some((center, radius, image_side_direction))) => {
+                optical_path_to_reference_sphere(
+                    state,
+                    *center,
+                    *radius,
+                    *image_side_direction,
+                    reference_image_space_n,
+                    alternate_sphere_intersection,
+                    &optical_path_sign,
+                )
+            }
+            _ => None,
+        };
+    let chief_current_reference_opl =
+        match (chief_reference_state, current_reference_geometry.as_ref()) {
+            (Some(state), Some((center, radius, image_side_direction))) => {
+                optical_path_to_reference_sphere(
+                    state,
+                    *center,
+                    *radius,
+                    *image_side_direction,
+                    image_space_n,
+                    &sphere_intersection,
+                    &optical_path_sign,
+                )
+            }
+            _ => None,
+        };
+    let chief_air_reference_sphere_opl =
+        match (chief_reference_state, selected_reference_geometry.as_ref()) {
+            (Some(state), Some((center, radius, image_side_direction))) => {
+                optical_path_to_reference_sphere(
+                    state,
+                    *center,
+                    *radius,
+                    *image_side_direction,
+                    1.0,
+                    &sphere_intersection,
+                    &optical_path_sign,
+                )
+            }
+            _ => None,
+        };
+    let alternate_optical_path_sign = if optical_path_sign == "negative" {
+        "positive"
+    } else {
+        "negative"
+    };
+    let chief_alternate_sign_reference_sphere_opl =
+        match (chief_reference_state, selected_reference_geometry.as_ref()) {
+            (Some(state), Some((center, radius, image_side_direction))) => {
+                optical_path_to_reference_sphere(
+                    state,
+                    *center,
+                    *radius,
+                    *image_side_direction,
+                    reference_image_space_n,
+                    &sphere_intersection,
+                    alternate_optical_path_sign,
+                )
+            }
+            _ => None,
+        };
+    let chief_axis_reference_sphere_opl =
+        match (chief_reference_state, axis_reference_geometry.as_ref()) {
+            (Some(state), Some((center, radius, image_side_direction))) => {
+                optical_path_to_reference_sphere(
+                    state,
+                    *center,
+                    *radius,
+                    *image_side_direction,
+                    reference_image_space_n,
+                    &sphere_intersection,
+                    &optical_path_sign,
+                )
+            }
+            _ => None,
+        };
+    let radius_probe_scales = [0.50_f64, 0.65, 0.80, 0.90, 1.0, 1.10, 1.25, 1.50, 2.0];
+    let chief_radius_probe_opls: Vec<Option<f64>> = radius_probe_scales
+        .iter()
+        .map(
+            |scale| match (chief_reference_state, selected_reference_geometry.as_ref()) {
+                (Some(state), Some((center, radius, image_side_direction))) => {
+                    optical_path_to_reference_sphere(
+                        state,
+                        *center,
+                        *radius * *scale,
+                        *image_side_direction,
+                        reference_image_space_n,
+                        &sphere_intersection,
+                        &optical_path_sign,
+                    )
+                }
+                _ => None,
+            },
+        )
+        .collect();
+    let chief_reference_sphere_opd_um =
+        chief_reference_sphere_opl.map(|reference_opl| chief_opl - reference_opl);
     let mut sample_count = 0usize;
     let mut hit_count = 0usize;
+    let mut reference_corrected_sample_count = 0usize;
+    let mut reference_opd_sum_sq_um = 0.0_f64;
+    let mut tracked_opd_sum_sq_um = 0.0_f64;
+    let mut tracked_opd_sample_count = 0usize;
+    let mut sphere_path_delta_sum_sq_um = 0.0_f64;
+    let mut tracked_sphere_delta_sum_um2 = 0.0_f64;
+    let mut sphere_path_delta_sample_count = 0usize;
+    let mut current_reference_opd_sum_sq_um = 0.0_f64;
+    let mut current_reference_sample_count = 0usize;
+    let mut alternate_reference_opd_sum_sq_um = 0.0_f64;
+    let mut alternate_reference_sample_count = 0usize;
+    let mut target_origin_reference_opd_sum_sq_um = 0.0_f64;
+    let mut target_origin_reference_sample_count = 0usize;
+    let mut air_reference_opd_sum_sq_um = 0.0_f64;
+    let mut air_reference_sample_count = 0usize;
+    let mut image_plane_reference_opd_sum_sq_um = 0.0_f64;
+    let mut image_plane_reference_sample_count = 0usize;
+    let mut stop_image_reference_opd_sum_sq_um = 0.0_f64;
+    let mut stop_image_reference_sample_count = 0usize;
+    let mut stop_reference_opd_sum_sq_um = 0.0_f64;
+    let mut stop_reference_sample_count = 0usize;
+    let mut alternate_sign_reference_opd_sum_sq_um = 0.0_f64;
+    let mut alternate_sign_reference_sample_count = 0usize;
+    let mut axis_reference_opd_sum_sq_um = 0.0_f64;
+    let mut axis_reference_sample_count = 0usize;
+    let mut radius_probe_sums: Vec<f64> = vec![0.0; radius_probe_scales.len()];
+    let mut radius_probe_counts: Vec<usize> = vec![0; radius_probe_scales.len()];
+    let mut before_target_tracked_opd_sum_sq_um = 0.0_f64;
+    let mut before_target_tracked_opd_sample_count = 0usize;
+    let mut target_segment_opd_sum_sq_um = 0.0_f64;
+    let mut target_segment_opd_sample_count = 0usize;
+    let mut first_surface_opd_sum_sq_um = 0.0_f64;
+    let mut first_surface_opd_sample_count = 0usize;
+    let mut first_surface_excluded_opd_sum_sq_um = 0.0_f64;
+    let mut first_surface_excluded_opd_sample_count = 0usize;
+    let first_surface_trace_status_3_count = 0usize;
+    let first_surface_trace_status_4_count = 0usize;
+    let mut first_surface_trace_status_other_count = 0usize;
     let mut raw_grid = vec![vec![None::<f64>; grid_size]; grid_size];
+    let mut unreferenced_grid = vec![vec![None::<f64>; grid_size]; grid_size];
+    let mut reference_sphere_grid = vec![vec![None::<f64>; grid_size]; grid_size];
+    let mut pupil_mask_grid = vec![vec![None::<bool>; grid_size]; grid_size];
+    let mut target_hit_x_grid_mm = vec![vec![None::<f64>; grid_size]; grid_size];
+    let mut target_hit_y_grid_mm = vec![vec![None::<f64>; grid_size]; grid_size];
+    let grid_index_for_pupil_coordinate = |coordinate: f64| -> usize {
+        (((coordinate + 1.0) * (grid_size.saturating_sub(1)) as f64 / 2.0).round() as isize)
+            .clamp(0, grid_size.saturating_sub(1) as isize) as usize
+    };
+    let mut opd_term_sample_targets: Vec<(String, f64, f64)> = vec![
+        ("near-axis".to_string(), 0.0, 0.0),
+        ("upper".to_string(), 0.0, 0.75),
+        ("lower".to_string(), 0.0, -0.75),
+        ("right".to_string(), 0.75, 0.0),
+        ("left".to_string(), -0.75, 0.0),
+    ];
+    if req_obj
+        .get("includeMeridionalTermSamples")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        for step in -10_i32..=10_i32 {
+            let pupil_v = step as f64 / 10.0;
+            if !opd_term_sample_targets
+                .iter()
+                .any(|(_, pupil_u, existing_v)| {
+                    (*pupil_u).abs() <= 1.0e-12 && (*existing_v - pupil_v).abs() <= 1.0e-12
+                })
+            {
+                opd_term_sample_targets.push((format!("meridional-{step}"), 0.0, pupil_v));
+            }
+        }
+    }
+    let mut opd_term_samples = Vec::new();
+    let entrance_pupil_geometry = requested_entrance_pupil_position.and_then(|position| {
+        let first_surface_index = rows
+            .iter()
+            .position(|row| !is_coord_trans_row(row) && !is_object_row(row) && !is_gap_row(row))?;
+        let origin_base = first_surface_index * 3;
+        let rotation_base = first_surface_index * 9;
+        if origin_base + 2 >= packed_meta.row_origins.len()
+            || rotation_base + 8 >= packed_meta.row_rots.len()
+        {
+            return None;
+        }
+        let origin = [
+            packed_meta.row_origins[origin_base],
+            packed_meta.row_origins[origin_base + 1],
+            packed_meta.row_origins[origin_base + 2],
+        ];
+        let axis_u = normalize3(
+            packed_meta.row_rots[rotation_base],
+            packed_meta.row_rots[rotation_base + 3],
+            packed_meta.row_rots[rotation_base + 6],
+        );
+        let axis_v = normalize3(
+            packed_meta.row_rots[rotation_base + 1],
+            packed_meta.row_rots[rotation_base + 4],
+            packed_meta.row_rots[rotation_base + 7],
+        );
+        let axis_w = normalize3(
+            packed_meta.row_rots[rotation_base + 2],
+            packed_meta.row_rots[rotation_base + 5],
+            packed_meta.row_rots[rotation_base + 8],
+        );
+        let center = [
+            origin[0] + axis_w[0] * position,
+            origin[1] + axis_w[1] * position,
+            origin[2] + axis_w[2] * position,
+        ];
+        Some((center, axis_u, axis_v, axis_w))
+    });
+    let mut entrance_coordinate_x_grid = vec![vec![None::<f64>; grid_size]; grid_size];
+    let mut entrance_coordinate_y_grid = vec![vec![None::<f64>; grid_size]; grid_size];
 
     for y in 0..grid_size {
         for x in 0..grid_size {
-            let u = if grid_size > 1 {
+            let u = if pupil_grid_sampling == "cell-centered" {
+                -1.0 + (2.0 * x as f64 + 1.0) / grid_size as f64
+            } else if grid_size > 1 {
                 -1.0 + 2.0 * (x as f64) / ((grid_size - 1) as f64)
             } else {
                 0.0
             };
-            let v = if grid_size > 1 {
+            let v = if pupil_grid_sampling == "cell-centered" {
+                -1.0 + (2.0 * y as f64 + 1.0) / grid_size as f64
+            } else if grid_size > 1 {
                 -1.0 + 2.0 * (y as f64) / ((grid_size - 1) as f64)
             } else {
                 0.0
@@ -8172,11 +12296,59 @@ pub fn run_native_opd_map_wasm_json(req_json: String) -> Result<JsValue, JsValue
                 continue;
             }
             sample_count += 1;
+            pupil_mask_grid[y][x] = Some(false);
 
-            let Some(ray) = build_marginal_ray(u, v, effective_sampling_radius, effective_emission_origin) else {
+            let Some(ray) = build_marginal_ray(
+                u,
+                v,
+                effective_sampling_radius,
+                sample_ray_launch_origin.unwrap_or(effective_emission_origin),
+            ) else {
                 continue;
             };
-            let target_hit = trace_single_ray_hit_point_with_meta_core(
+            if let Some((center, axis_u, axis_v, axis_w)) = entrance_pupil_geometry.as_ref() {
+                let denominator = ray[3] * axis_w[0] + ray[4] * axis_w[1] + ray[5] * axis_w[2];
+                if denominator.abs() > 1.0e-12 {
+                    let distance = ((center[0] - ray[0]) * axis_w[0]
+                        + (center[1] - ray[1]) * axis_w[1]
+                        + (center[2] - ray[2]) * axis_w[2])
+                        / denominator;
+                    let pupil_point = [
+                        ray[0] + ray[3] * distance,
+                        ray[1] + ray[4] * distance,
+                        ray[2] + ray[5] * distance,
+                    ];
+                    let relative = [
+                        pupil_point[0] - center[0],
+                        pupil_point[1] - center[1],
+                        pupil_point[2] - center[2],
+                    ];
+                    let (center_u, center_v) = transmitted_pupil_center_uv.unwrap_or((0.0, 0.0));
+                    let normalization_radius = if requested_pupil_radius.is_some() {
+                        entrance_radius
+                    } else {
+                        effective_sampling_radius
+                    };
+                    let effective_relative_x =
+                        relative[0] * axis_u[0] + relative[1] * axis_u[1] + relative[2] * axis_u[2]
+                            - center_u * effective_sampling_radius;
+                    let effective_relative_y =
+                        relative[0] * axis_v[0] + relative[1] * axis_v[1] + relative[2] * axis_v[2]
+                            - center_v * effective_sampling_radius;
+                    let coordinate_x = effective_relative_x / normalization_radius;
+                    let coordinate_y = effective_relative_y / normalization_radius;
+                    if coordinate_x.is_finite() && coordinate_y.is_finite() {
+                        entrance_coordinate_x_grid[y][x] = Some(coordinate_x);
+                        entrance_coordinate_y_grid[y][x] = Some(coordinate_y);
+                    }
+                }
+            }
+            let mut trace_checkpoints = OpdTraceCheckpoints::new(
+                first_optical_surface_index,
+                Some(stop_surface_index),
+                target_surface_index.checked_sub(1),
+            );
+            let target_hit = trace_single_ray_hit_point_with_meta_core_impl(
                 &ray,
                 target_surface_index,
                 object_space_n,
@@ -8186,6 +12358,7 @@ pub fn run_native_opd_map_wasm_json(req_json: String) -> Result<JsValue, JsValue
                 &packed_target.row_inv_rots,
                 &packed_target.row_rots,
                 packed_target.row_count,
+                Some(&mut trace_checkpoints),
             );
             if (target_hit[0] - 1.0).abs() > f64::EPSILON {
                 continue;
@@ -8195,20 +12368,524 @@ pub fn run_native_opd_map_wasm_json(req_json: String) -> Result<JsValue, JsValue
             if !ray_opl.is_finite() {
                 continue;
             }
-            let marginal_image_point = [target_hit[2], target_hit[3], target_hit[4]];
-            let opd_waves = compute_reference_sphere_corrected_opd_waves(
-                chief_image_point,
-                chief_prev_point,
-                reference_sphere_geometry,
-                chief_opl,
-                marginal_image_point,
-                ray_opl,
-                wavelength_um,
-                image_space_n,
-            )
-            .unwrap_or_else(|| (ray_opl - chief_opl) / wavelength_um);
+            let target_origin_base = target_surface_index * 3;
+            let target_rotation_base = target_surface_index * 9;
+            if target_origin_base + 2 < packed_target.row_origins.len()
+                && target_rotation_base + 8 < packed_target.row_inv_rots.len()
+            {
+                let inv =
+                    &packed_target.row_inv_rots[target_rotation_base..target_rotation_base + 9];
+                let local_point = mul_mat3_vec3(
+                    &[
+                        inv[0], inv[1], inv[2], inv[3], inv[4], inv[5], inv[6], inv[7], inv[8],
+                    ],
+                    [
+                        target_hit[2] - packed_target.row_origins[target_origin_base],
+                        target_hit[3] - packed_target.row_origins[target_origin_base + 1],
+                        target_hit[4] - packed_target.row_origins[target_origin_base + 2],
+                    ],
+                );
+                if local_point[0].is_finite() && local_point[1].is_finite() {
+                    target_hit_x_grid_mm[y][x] = Some(local_point[0]);
+                    target_hit_y_grid_mm[y][x] = Some(local_point[1]);
+                }
+            }
+            if let Some(chief_first_opl) = chief_first_surface_opl {
+                let marginal_first_state = trace_checkpoints.first_state;
+                if let Some(marginal_first_state) = marginal_first_state {
+                    let first_surface_opd_um = chief_first_opl - marginal_first_state[1];
+                    if first_surface_opd_um.is_finite() {
+                        first_surface_opd_sum_sq_um += first_surface_opd_um * first_surface_opd_um;
+                        first_surface_opd_sample_count += 1;
+                        let first_surface_excluded_opd_um =
+                            (chief_opl - chief_first_opl) - (ray_opl - marginal_first_state[1]);
+                        if first_surface_excluded_opd_um.is_finite() {
+                            first_surface_excluded_opd_sum_sq_um +=
+                                first_surface_excluded_opd_um * first_surface_excluded_opd_um;
+                            first_surface_excluded_opd_sample_count += 1;
+                        }
+                    }
+                } else {
+                    first_surface_trace_status_other_count += 1;
+                }
+            }
+            pupil_mask_grid[y][x] = Some(true);
+            let marginal_prev_state = trace_checkpoints.previous_state;
+            let marginal_target_state = marginal_prev_state.as_ref().and_then(|previous_state| {
+                ((target_hit[0] - 1.0).abs() <= f64::EPSILON).then_some([
+                    1.0,
+                    target_hit[1],
+                    target_hit[2],
+                    target_hit[3],
+                    target_hit[4],
+                    previous_state[5],
+                    previous_state[6],
+                    previous_state[7],
+                ])
+            });
+            let marginal_reference_state = if reference_sphere_evaluation_surface == "target" {
+                marginal_target_state.as_ref()
+            } else {
+                marginal_prev_state.as_ref()
+            };
+            let marginal_stop_state = trace_checkpoints.stop_state.unwrap_or_else(|| {
+                trace_single_ray_hit_state_with_meta_core(
+                    &ray,
+                    stop_surface_index,
+                    object_space_n,
+                    &packed_target.row_meta,
+                    &packed_target.row_params,
+                    &packed_target.row_origins,
+                    &packed_target.row_inv_rots,
+                    &packed_target.row_rots,
+                    packed_target.row_count,
+                )
+            });
+            if (marginal_stop_state[0] - 1.0).abs() <= f64::EPSILON {
+                if let (Some(chief_stop), Some(chief_first_opl), Some(marginal_first_state)) = (
+                    chief_stop_state,
+                    chief_first_surface_opl,
+                    trace_checkpoints.first_state,
+                ) {
+                    let chief_stop_segment_um = chief_stop[1] - chief_first_opl;
+                    let marginal_stop_segment_um = marginal_stop_state[1] - marginal_first_state[1];
+                    let stop_reference_opd_um = chief_stop_segment_um - marginal_stop_segment_um;
+                    if stop_reference_opd_um.is_finite() {
+                        stop_reference_opd_sum_sq_um +=
+                            stop_reference_opd_um * stop_reference_opd_um;
+                        stop_reference_sample_count += 1;
+                    }
+                }
+            }
+            if let Some(chief_stop) = chief_stop_state {
+                if (marginal_stop_state[0] - 1.0).abs() <= f64::EPSILON {
+                    let chief_stop_image_path_um = distance3(
+                        [chief_stop[2], chief_stop[3], chief_stop[4]],
+                        chief_image_point,
+                    ) * image_space_n
+                        * 1000.0;
+                    let marginal_stop_image_path_um = distance3(
+                        [
+                            marginal_stop_state[2],
+                            marginal_stop_state[3],
+                            marginal_stop_state[4],
+                        ],
+                        chief_image_point,
+                    ) * image_space_n
+                        * 1000.0;
+                    let stop_image_reference_opd_um = (chief_stop[1] + chief_stop_image_path_um)
+                        - (marginal_stop_state[1] + marginal_stop_image_path_um);
+                    if stop_image_reference_opd_um.is_finite() {
+                        stop_image_reference_opd_sum_sq_um +=
+                            stop_image_reference_opd_um * stop_image_reference_opd_um;
+                        stop_image_reference_sample_count += 1;
+                    }
+                }
+            }
+            if let (Some(chief_state), Some(marginal_state)) =
+                (chief_prev_state.as_ref(), marginal_prev_state.as_ref())
+            {
+                let chief_image_path_um = distance3(
+                    [chief_state[2], chief_state[3], chief_state[4]],
+                    chief_image_point,
+                ) * image_space_n
+                    * 1000.0;
+                let marginal_image_path_um = distance3(
+                    [marginal_state[2], marginal_state[3], marginal_state[4]],
+                    chief_image_point,
+                ) * image_space_n
+                    * 1000.0;
+                let image_plane_reference_opd_um = (chief_state[1] + chief_image_path_um)
+                    - (marginal_state[1] + marginal_image_path_um);
+                if image_plane_reference_opd_um.is_finite() {
+                    image_plane_reference_opd_sum_sq_um +=
+                        image_plane_reference_opd_um * image_plane_reference_opd_um;
+                    image_plane_reference_sample_count += 1;
+                }
+            }
+            let corrected_opl_pair = match (
+                marginal_reference_state.as_ref(),
+                selected_reference_geometry.as_ref(),
+                chief_reference_sphere_opl,
+            ) {
+                (
+                    Some(state),
+                    Some((center, radius, image_side_direction)),
+                    Some(chief_reference_opl),
+                ) => optical_path_to_reference_sphere(
+                    state,
+                    *center,
+                    *radius,
+                    *image_side_direction,
+                    reference_image_space_n,
+                    &sphere_intersection,
+                    &optical_path_sign,
+                )
+                .map(|marginal_reference_opl| (chief_reference_opl, marginal_reference_opl)),
+                _ => None,
+            };
+            let has_reference_sphere_opd = corrected_opl_pair.is_some();
+            if has_reference_sphere_opd {
+                reference_corrected_sample_count += 1;
+            }
+            let (opd_first, opd_second) =
+                corrected_opl_pair.unwrap_or_else(|| (chief_opl, ray_opl));
+            let opd_wave_denominator = if opd_wave_normalization == "trace" {
+                wavelength_um
+            } else {
+                opd_reference_wavelength_um
+            };
+            let unreferenced_opd_waves = (chief_opl - ray_opl) / opd_wave_denominator;
+            if unreferenced_opd_waves.is_finite() {
+                unreferenced_grid[y][x] = Some(unreferenced_opd_waves);
+            }
+            let tracked_opd_um = chief_opl - ray_opl;
+            if tracked_opd_um.is_finite() {
+                tracked_opd_sum_sq_um += tracked_opd_um * tracked_opd_um;
+                tracked_opd_sample_count += 1;
+            }
+            if let (Some(chief_state), Some(marginal_state)) =
+                (chief_prev_state.as_ref(), marginal_prev_state.as_ref())
+            {
+                let before_target_tracked_opd_um = chief_state[1] - marginal_state[1];
+                let target_segment_opd_um = tracked_opd_um - before_target_tracked_opd_um;
+                if before_target_tracked_opd_um.is_finite() {
+                    before_target_tracked_opd_sum_sq_um +=
+                        before_target_tracked_opd_um * before_target_tracked_opd_um;
+                    before_target_tracked_opd_sample_count += 1;
+                }
+                if target_segment_opd_um.is_finite() {
+                    target_segment_opd_sum_sq_um += target_segment_opd_um * target_segment_opd_um;
+                    target_segment_opd_sample_count += 1;
+                }
+            }
+            if has_reference_sphere_opd {
+                let reference_opd_waves = (opd_first - opd_second) / opd_wave_denominator;
+                if reference_opd_waves.is_finite() {
+                    reference_sphere_grid[y][x] = Some(reference_opd_waves);
+                }
+            }
+            let opd_waves = (opd_first - opd_second) / opd_wave_denominator;
             if !opd_waves.is_finite() {
                 continue;
+            }
+            if has_reference_sphere_opd {
+                let reference_opd_um = opd_first - opd_second;
+                if reference_opd_um.is_finite() {
+                    reference_opd_sum_sq_um += reference_opd_um * reference_opd_um;
+                    let sphere_path_delta_um = reference_opd_um - tracked_opd_um;
+                    if sphere_path_delta_um.is_finite() {
+                        sphere_path_delta_sum_sq_um += sphere_path_delta_um * sphere_path_delta_um;
+                        tracked_sphere_delta_sum_um2 += tracked_opd_um * sphere_path_delta_um;
+                        sphere_path_delta_sample_count += 1;
+                    }
+                }
+            }
+            if let Some((label, _, _)) =
+                opd_term_sample_targets
+                    .iter()
+                    .find(|(_, sample_u, sample_v)| {
+                        x == grid_index_for_pupil_coordinate(*sample_u)
+                            && y == grid_index_for_pupil_coordinate(*sample_v)
+                    })
+            {
+                let surface_trace: Vec<Value> = (0..packed_target.row_count)
+                    .filter_map(|surface_index| {
+                        let state = trace_single_ray_hit_state_with_meta_core(
+                            &ray,
+                            surface_index,
+                            object_space_n,
+                            &packed_target.row_meta,
+                            &packed_target.row_params,
+                            &packed_target.row_origins,
+                            &packed_target.row_inv_rots,
+                            &packed_target.row_rots,
+                            packed_target.row_count,
+                        );
+                        if (state[0] - 1.0).abs() > f64::EPSILON
+                            || !state[1..8].iter().all(|value| value.is_finite())
+                        {
+                            return None;
+                        }
+                        let point_base = surface_index * 3;
+                        let rotation_base = surface_index * 9;
+                        let inv = &packed_target.row_inv_rots[rotation_base..rotation_base + 9];
+                        let local_point = mul_mat3_vec3(
+                            &[
+                                inv[0], inv[1], inv[2], inv[3], inv[4], inv[5], inv[6], inv[7],
+                                inv[8],
+                            ],
+                            [
+                                state[2] - packed_target.row_origins[point_base],
+                                state[3] - packed_target.row_origins[point_base + 1],
+                                state[4] - packed_target.row_origins[point_base + 2],
+                            ],
+                        );
+                        let local_direction = mul_mat3_vec3(
+                            &[
+                                inv[0], inv[1], inv[2], inv[3], inv[4], inv[5], inv[6], inv[7],
+                                inv[8],
+                            ],
+                            [state[5], state[6], state[7]],
+                        );
+                        Some(serde_json::json!({
+                            "surfaceIndex": surface_index,
+                            "oplUm": state[1],
+                            "globalPoint": [state[2], state[3], state[4]],
+                            "point": local_point,
+                            "direction": local_direction,
+                        }))
+                    })
+                    .collect();
+                let chief_pre_target_opl_um = chief_prev_state.as_ref().map(|state| state[1]);
+                let marginal_pre_target_opl_um = marginal_prev_state.as_ref().map(|state| state[1]);
+                let chief_pre_target_point = chief_prev_state
+                    .as_ref()
+                    .map(|state| [state[2], state[3], state[4]]);
+                let marginal_pre_target_point = marginal_prev_state
+                    .as_ref()
+                    .map(|state| [state[2], state[3], state[4]]);
+                let chief_pre_target_direction = chief_prev_state
+                    .as_ref()
+                    .map(|state| [state[5], state[6], state[7]]);
+                let marginal_pre_target_direction = marginal_prev_state
+                    .as_ref()
+                    .map(|state| [state[5], state[6], state[7]]);
+                let marginal_target_point = marginal_target_state
+                    .as_ref()
+                    .map(|state| [state[2], state[3], state[4]]);
+                let marginal_target_direction = marginal_target_state
+                    .as_ref()
+                    .map(|state| [state[5], state[6], state[7]]);
+                let before_target_opd_um = chief_pre_target_opl_um
+                    .zip(marginal_pre_target_opl_um)
+                    .map(|(chief, marginal)| chief - marginal);
+                let target_segment_opd_um =
+                    before_target_opd_um.map(|before| tracked_opd_um - before);
+                let chief_sphere_opl_um = corrected_opl_pair.map(|(chief, _)| chief);
+                let marginal_sphere_opl_um = corrected_opl_pair.map(|(_, marginal)| marginal);
+                let reference_opd_um = chief_sphere_opl_um
+                    .zip(marginal_sphere_opl_um)
+                    .map(|(chief, marginal)| chief - marginal);
+                opd_term_samples.push(serde_json::json!({
+                    "label": label,
+                    "pupilU": u,
+                    "pupilV": v,
+                    "chiefOplUm": chief_opl,
+                    "marginalOplUm": ray_opl,
+                    "chiefPreTargetOplUm": chief_pre_target_opl_um,
+                    "marginalPreTargetOplUm": marginal_pre_target_opl_um,
+                    "chiefPreTargetPoint": chief_pre_target_point,
+                    "marginalPreTargetPoint": marginal_pre_target_point,
+                    "chiefPreTargetDirection": chief_pre_target_direction,
+                    "marginalPreTargetDirection": marginal_pre_target_direction,
+                    "marginalTargetPoint": marginal_target_point,
+                    "marginalTargetDirection": marginal_target_direction,
+                    "beforeTargetOpdUm": before_target_opd_um,
+                    "targetSegmentOpdUm": target_segment_opd_um,
+                    "chiefSphereOplUm": chief_sphere_opl_um,
+                    "marginalSphereOplUm": marginal_sphere_opl_um,
+                    "referenceOpdUm": reference_opd_um,
+                    "spherePathDeltaUm": reference_opd_um.map(|reference| reference - tracked_opd_um),
+                    "surfaceTrace": surface_trace,
+                }));
+            }
+            if let (
+                Some(state),
+                Some((center, radius, image_side_direction)),
+                Some(chief_alternate_opl),
+            ) = (
+                marginal_prev_state.as_ref(),
+                selected_reference_geometry.as_ref(),
+                chief_alternate_reference_sphere_opl,
+            ) {
+                if let Some(alternate_marginal_opl) = optical_path_to_reference_sphere(
+                    state,
+                    *center,
+                    *radius,
+                    *image_side_direction,
+                    reference_image_space_n,
+                    alternate_sphere_intersection,
+                    &optical_path_sign,
+                ) {
+                    let alternate_reference_opd_um = chief_alternate_opl - alternate_marginal_opl;
+                    if alternate_reference_opd_um.is_finite() {
+                        alternate_reference_sample_count += 1;
+                        alternate_reference_opd_sum_sq_um +=
+                            alternate_reference_opd_um * alternate_reference_opd_um;
+                    }
+                }
+            }
+            if let (
+                Some(chief_state),
+                Some(marginal_state),
+                Some((center, radius, image_side_direction)),
+            ) = (
+                chief_target_state.as_ref(),
+                marginal_target_state.as_ref(),
+                selected_reference_geometry.as_ref(),
+            ) {
+                let chief_target_reference_opl = optical_path_to_reference_sphere(
+                    chief_state,
+                    *center,
+                    *radius,
+                    *image_side_direction,
+                    reference_image_space_n,
+                    &sphere_intersection,
+                    &optical_path_sign,
+                );
+                let marginal_target_reference_opl = optical_path_to_reference_sphere(
+                    marginal_state,
+                    *center,
+                    *radius,
+                    *image_side_direction,
+                    reference_image_space_n,
+                    &sphere_intersection,
+                    &optical_path_sign,
+                );
+                if let (Some(chief_reference_opl), Some(marginal_reference_opl)) =
+                    (chief_target_reference_opl, marginal_target_reference_opl)
+                {
+                    let target_origin_reference_opd_um =
+                        chief_reference_opl - marginal_reference_opl;
+                    if target_origin_reference_opd_um.is_finite() {
+                        target_origin_reference_sample_count += 1;
+                        target_origin_reference_opd_sum_sq_um +=
+                            target_origin_reference_opd_um * target_origin_reference_opd_um;
+                    }
+                }
+            }
+            if let (
+                Some(state),
+                Some((center, radius, image_side_direction)),
+                Some(chief_air_opl),
+            ) = (
+                marginal_prev_state.as_ref(),
+                selected_reference_geometry.as_ref(),
+                chief_air_reference_sphere_opl,
+            ) {
+                if let Some(air_marginal_reference_opl) = optical_path_to_reference_sphere(
+                    state,
+                    *center,
+                    *radius,
+                    *image_side_direction,
+                    1.0,
+                    &sphere_intersection,
+                    &optical_path_sign,
+                ) {
+                    let air_reference_opd_um = chief_air_opl - air_marginal_reference_opl;
+                    if air_reference_opd_um.is_finite() {
+                        air_reference_sample_count += 1;
+                        air_reference_opd_sum_sq_um += air_reference_opd_um * air_reference_opd_um;
+                    }
+                }
+            }
+            if let (
+                Some(state),
+                Some((center, radius, image_side_direction)),
+                Some(chief_alternate_sign_opl),
+            ) = (
+                marginal_prev_state.as_ref(),
+                selected_reference_geometry.as_ref(),
+                chief_alternate_sign_reference_sphere_opl,
+            ) {
+                if let Some(alternate_sign_marginal_opl) = optical_path_to_reference_sphere(
+                    state,
+                    *center,
+                    *radius,
+                    *image_side_direction,
+                    reference_image_space_n,
+                    &sphere_intersection,
+                    alternate_optical_path_sign,
+                ) {
+                    let alternate_sign_reference_opd_um =
+                        chief_alternate_sign_opl - alternate_sign_marginal_opl;
+                    if alternate_sign_reference_opd_um.is_finite() {
+                        alternate_sign_reference_sample_count += 1;
+                        alternate_sign_reference_opd_sum_sq_um +=
+                            alternate_sign_reference_opd_um * alternate_sign_reference_opd_um;
+                    }
+                }
+            }
+            if let (
+                Some(state),
+                Some((center, radius, image_side_direction)),
+                Some(chief_axis_opl),
+            ) = (
+                marginal_prev_state.as_ref(),
+                axis_reference_geometry.as_ref(),
+                chief_axis_reference_sphere_opl,
+            ) {
+                if let Some(axis_marginal_reference_opl) = optical_path_to_reference_sphere(
+                    state,
+                    *center,
+                    *radius,
+                    *image_side_direction,
+                    reference_image_space_n,
+                    &sphere_intersection,
+                    &optical_path_sign,
+                ) {
+                    let axis_reference_opd_um = chief_axis_opl - axis_marginal_reference_opl;
+                    if axis_reference_opd_um.is_finite() {
+                        axis_reference_sample_count += 1;
+                        axis_reference_opd_sum_sq_um +=
+                            axis_reference_opd_um * axis_reference_opd_um;
+                    }
+                }
+            }
+            if let (Some(state), Some((center, radius, image_side_direction))) = (
+                marginal_prev_state.as_ref(),
+                selected_reference_geometry.as_ref(),
+            ) {
+                for (index, scale) in radius_probe_scales.iter().enumerate() {
+                    let Some(chief_probe_opl) =
+                        chief_radius_probe_opls.get(index).and_then(|value| *value)
+                    else {
+                        continue;
+                    };
+                    let Some(marginal_probe_opl) = optical_path_to_reference_sphere(
+                        state,
+                        *center,
+                        *radius * *scale,
+                        *image_side_direction,
+                        reference_image_space_n,
+                        &sphere_intersection,
+                        &optical_path_sign,
+                    ) else {
+                        continue;
+                    };
+                    let radius_probe_opd_um = chief_probe_opl - marginal_probe_opl;
+                    if radius_probe_opd_um.is_finite() {
+                        radius_probe_sums[index] += radius_probe_opd_um * radius_probe_opd_um;
+                        radius_probe_counts[index] += 1;
+                    }
+                }
+            }
+            if let (
+                Some(state),
+                Some((center, radius, image_side_direction)),
+                Some(chief_current_opl),
+            ) = (
+                marginal_prev_state.as_ref(),
+                current_reference_geometry.as_ref(),
+                chief_current_reference_opl,
+            ) {
+                if let Some(current_marginal_opl) = optical_path_to_reference_sphere(
+                    state,
+                    *center,
+                    *radius,
+                    *image_side_direction,
+                    image_space_n,
+                    &sphere_intersection,
+                    &optical_path_sign,
+                ) {
+                    let current_reference_opd_um = chief_current_opl - current_marginal_opl;
+                    if current_reference_opd_um.is_finite() {
+                        current_reference_sample_count += 1;
+                        current_reference_opd_sum_sq_um +=
+                            current_reference_opd_um * current_reference_opd_um;
+                    }
+                }
             }
             raw_grid[y][x] = Some(opd_waves);
             hit_count += 1;
@@ -8225,36 +12902,64 @@ pub fn run_native_opd_map_wasm_json(req_json: String) -> Result<JsValue, JsValue
         if hit_count == 0 {
             return Err(JsValue::from_str(&format!(
                 "No valid OPD samples for entrance mode (hit-rate={:.3}, hits={}, samples={})",
-                hit_rate,
-                hit_count,
-                sample_count
+                hit_rate, hit_count, sample_count
             )));
         }
         sparse_entrance_warning = Some(format!(
             "sparse entrance OPD samples (hit-rate={:.3}, hits={}, samples={})",
-            hit_rate,
-            hit_count,
-            sample_count
+            hit_rate, hit_count, sample_count
         ));
     }
 
-    let display_grid = apply_display_mode_grid(&raw_grid, &opd_display_mode);
+    let (display_grid, display_fit) = apply_display_mode_grid(
+        &raw_grid,
+        &entrance_coordinate_x_grid,
+        &entrance_coordinate_y_grid,
+        &pupil_mask_grid,
+        &opd_display_mode,
+    );
+    let wavefront_fit = display_fit.clone();
     let to_json_grid = |src: &[Vec<Option<f64>>]| -> Value {
         Value::Array(
-            src.iter().map(|row| {
-                Value::Array(
-                    row.iter().map(|v| {
-                        match v {
-                            Some(x) if x.is_finite() => Value::from(*x),
-                            _ => Value::Null,
-                        }
-                    }).collect()
-                )
-            }).collect()
+            src.iter()
+                .map(|row| {
+                    Value::Array(
+                        row.iter()
+                            .map(|v| match v {
+                                Some(x) if x.is_finite() => Value::from(*x),
+                                _ => Value::Null,
+                            })
+                            .collect(),
+                    )
+                })
+                .collect(),
+        )
+    };
+    let to_json_bool_grid = |src: &[Vec<Option<bool>>]| -> Value {
+        Value::Array(
+            src.iter()
+                .map(|row| {
+                    Value::Array(
+                        row.iter()
+                            .map(|v| match v {
+                                Some(value) => Value::from(*value),
+                                None => Value::Null,
+                            })
+                            .collect(),
+                    )
+                })
+                .collect(),
         )
     };
 
-    let response = serde_json::json!({
+    chief_surface_trace.push(serde_json::json!({
+        "diagnostic": "firstSurfaceTraceStatusCounts",
+        "status3Count": first_surface_trace_status_3_count,
+        "status4Count": first_surface_trace_status_4_count,
+        "statusOtherCount": first_surface_trace_status_other_count,
+        "validCount": first_surface_opd_sample_count,
+    }));
+    let mut response = serde_json::json!({
         "backend": "web-rust-wasm-native-api",
         "targetSurface": target_surface_index,
         "stopSurface": stop_surface_index,
@@ -8266,12 +12971,155 @@ pub fn run_native_opd_map_wasm_json(req_json: String) -> Result<JsValue, JsValue
         "gridSize": grid_size,
         "sampleCount": sample_count,
         "hitCount": hit_count,
+        "referenceCorrectedSampleCount": reference_corrected_sample_count,
+        "referenceOpdRmsUm": if reference_corrected_sample_count > 0 {
+            Some((reference_opd_sum_sq_um / reference_corrected_sample_count as f64).sqrt())
+        } else {
+            None
+        },
+        "trackedOpdRmsUm": if tracked_opd_sample_count > 0 {
+            Some((tracked_opd_sum_sq_um / tracked_opd_sample_count as f64).sqrt())
+        } else {
+            None
+        },
+        "beforeTargetTrackedOpdRmsUm": if before_target_tracked_opd_sample_count > 0 {
+            Some((before_target_tracked_opd_sum_sq_um / before_target_tracked_opd_sample_count as f64).sqrt())
+        } else {
+            None
+        },
+        "targetSegmentOpdRmsUm": if target_segment_opd_sample_count > 0 {
+            Some((target_segment_opd_sum_sq_um / target_segment_opd_sample_count as f64).sqrt())
+        } else {
+            None
+        },
+        "firstSurfaceOpdRmsUm": if first_surface_opd_sample_count > 0 {
+            Some((first_surface_opd_sum_sq_um / first_surface_opd_sample_count as f64).sqrt())
+        } else {
+            None
+        },
+        "spherePathDeltaRmsUm": if sphere_path_delta_sample_count > 0 {
+            Some((sphere_path_delta_sum_sq_um / sphere_path_delta_sample_count as f64).sqrt())
+        } else {
+            None
+        },
+        "spherePathOptimalScale": if sphere_path_delta_sum_sq_um > 1.0e-18 {
+            Some((-tracked_sphere_delta_sum_um2 / sphere_path_delta_sum_sq_um).clamp(-4.0, 4.0))
+        } else {
+            None
+        },
+        "spherePathOptimalRmsUm": if sphere_path_delta_sample_count > 0 && sphere_path_delta_sum_sq_um > 1.0e-18 {
+            let alpha = -tracked_sphere_delta_sum_um2 / sphere_path_delta_sum_sq_um;
+            let min_sum_sq = (tracked_opd_sum_sq_um
+                + 2.0 * alpha * tracked_sphere_delta_sum_um2
+                + alpha * alpha * sphere_path_delta_sum_sq_um).max(0.0);
+            Some((min_sum_sq / sphere_path_delta_sample_count as f64).sqrt())
+        } else {
+            None
+        },
+        "currentReferenceOpdRmsUm": if current_reference_sample_count > 0 {
+            Some((current_reference_opd_sum_sq_um / current_reference_sample_count as f64).sqrt())
+        } else {
+            None
+        },
+        "alternateSphereIntersection": alternate_sphere_intersection,
+        "alternateReferenceOpdRmsUm": if alternate_reference_sample_count > 0 {
+            Some((alternate_reference_opd_sum_sq_um / alternate_reference_sample_count as f64).sqrt())
+        } else {
+            None
+        },
+        "targetOriginReferenceOpdRmsUm": if target_origin_reference_sample_count > 0 {
+            Some((target_origin_reference_opd_sum_sq_um / target_origin_reference_sample_count as f64).sqrt())
+        } else {
+            None
+        },
+        "imageSpaceN": image_space_n,
+        "airReferenceOpdRmsUm": if air_reference_sample_count > 0 {
+            Some((air_reference_opd_sum_sq_um / air_reference_sample_count as f64).sqrt())
+        } else {
+            None
+        },
+        "alternateOpticalPathSign": alternate_optical_path_sign,
+        "alternateSignReferenceOpdRmsUm": if alternate_sign_reference_sample_count > 0 {
+            Some((alternate_sign_reference_opd_sum_sq_um / alternate_sign_reference_sample_count as f64).sqrt())
+        } else {
+            None
+        },
+        "axisReferenceSphereRmsUm": if axis_reference_sample_count > 0 {
+            Some((axis_reference_opd_sum_sq_um / axis_reference_sample_count as f64).sqrt())
+        } else {
+            None
+        },
+        "sphereRadiusOptimalScale": radius_probe_sums.iter().zip(radius_probe_counts.iter()).enumerate()
+            .filter_map(|(index, (sum_sq, count))| (*count > 0).then_some((radius_probe_scales[index], (*sum_sq / *count as f64).sqrt())))
+            .min_by(|left, right| left.1.partial_cmp(&right.1).unwrap_or(std::cmp::Ordering::Equal))
+            .map(|value| value.0),
+        "sphereRadiusOptimalRmsUm": radius_probe_sums.iter().zip(radius_probe_counts.iter())
+            .filter_map(|(sum_sq, count)| (*count > 0).then_some((*sum_sq / *count as f64).sqrt()))
+            .min_by(|left, right| left.partial_cmp(right).unwrap_or(std::cmp::Ordering::Equal)),
         "wavelengthUm": wavelength_um,
+        "referenceSphereWavelengthUsed": reference_sphere_wavelength_used,
+        "primaryReferenceGeometryApplied": primary_reference_geometry_applied,
+        "currentReferenceSphereRadiusMm": current_reference_sphere_radius_mm,
+        "primaryReferenceSphereRadiusMm": primary_reference_sphere_radius_mm,
+        "opdReferenceWavelengthUm": opd_reference_wavelength_um,
         "chiefOplUm": chief_opl,
+        "chiefRayLaunchOrigin": [chief_start_dir[0], chief_start_dir[1], chief_start_dir[2]],
+        "imageHeightChiefRayApplied": has_image_height_chief_override,
+        "imageHeightChiefRayPreserved": preserve_image_height_chief_ray,
+        "imageHeightChiefRayRuntimeResolved": image_height_chief_runtime_resolved,
+        "imageHeightChiefDirection": image_height_chief_dir,
+        "imageHeightRuntimeSolvedAngle": image_height_runtime_solved_angle,
+        "imageHeightSolverHit": image_height_solver_hit,
+        "imageHeightSolverSurfaceIndex": image_height_solver_surface_index,
+        "chiefStopPoint": chief_stop_state.map(|state| [state[2], state[3], state[4]]),
+        "chiefStopDirection": chief_stop_state.map(|state| [state[5], state[6], state[7]]),
+        "chiefSurfaceTrace": chief_surface_trace,
+        "sampleRayLaunchOriginApplied": sample_ray_launch_origin.is_some(),
+        "chiefReferenceSphereOpdUm": chief_reference_sphere_opd_um,
+        "opdTermSamples": opd_term_samples,
+        "effectivePupilRadiusMm": effective_sampling_radius,
+        "pupilMaskGrid": to_json_bool_grid(&pupil_mask_grid),
+        "entrancePupilCoordinateXGrid": to_json_grid(&entrance_coordinate_x_grid),
+        "entrancePupilCoordinateYGrid": to_json_grid(&entrance_coordinate_y_grid),
+        "targetHitXGridMm": to_json_grid(&target_hit_x_grid_mm),
+        "targetHitYGridMm": to_json_grid(&target_hit_y_grid_mm),
         "pupilSamplingMode": effective_pupil_sampling_mode,
+        "chiefRayMode": requested_chief_ray_mode,
+        "pupilNormalizationMode": pupil_normalization_mode,
+        "exitPupilReferencePointMode": exit_pupil_reference_point_mode,
+        "referenceMode": reference_mode,
+        "referenceSphereCenter": selected_reference_geometry.as_ref().map(|(center, _, _)| *center),
+        "referenceSphereRadiusMm": selected_reference_geometry.as_ref().map(|(_, radius, _)| *radius),
+        "referenceSphereDirection": selected_reference_geometry.as_ref().map(|(_, _, direction)| *direction),
+        "chiefImagePoint": chief_image_point,
+        "chiefImageLocalPoint": chief_image_local_point,
+        "paraxialImagePoint": paraxial_image_point,
+        "sagittalBestFocusPoint": sagittal_best_focus_point,
+        "tangentialBestFocusPoint": tangential_best_focus_point,
+        "rmsBestFocusPoint": rms_best_focus_point,
+        "rmsBestFocusDiagnostics": rms_best_focus_diagnostics,
+        "selectedImagePoint": match chief_image_point_mode.as_str() {
+            "paraxial-image-point" => Some(paraxial_image_point),
+            "sagittal-best-focus-point" => sagittal_best_focus_point.or(Some(paraxial_image_point)),
+            "tangential-best-focus-point" => tangential_best_focus_point.or(Some(paraxial_image_point)),
+            "tan-sag-mid-focus-point" => tan_sag_mid_focus_point.or(Some(paraxial_image_point)),
+            "rms-wavefront-best-focus-point" => rms_best_focus_point.or(Some(paraxial_image_point)),
+            "circle-of-least-confusion-point" => tan_sag_mid_focus_point.or(Some(paraxial_image_point)),
+            "defocus-zero-reference-point" => rms_best_focus_point.or(Some(paraxial_image_point)),
+            "weighted-tan-sag-focus-point" => weighted_tan_sag_focus_point.or(Some(paraxial_image_point)),
+            "per-wavelength-best-focus-point" => rms_best_focus_point.or(Some(paraxial_image_point)),
+            "target-surface-center" => Some(target_surface_origin),
+            _ => Some(chief_image_point),
+        },
+        "selectedImagePointMode": chief_image_point_mode,
+        "displayFit": display_fit,
+        "wavefrontFit": wavefront_fit,
+        "exitPupilCenter": exit_pupil_reference.as_ref().map(|(_, _, _, point)| *point),
         "chiefReferenceMode": chief_reference_mode,
+        "transmittedPupilCenterUv": transmitted_pupil_center_uv.map(|(u, v)| [u, v]),
         "rawOpdGrid": to_json_grid(&raw_grid),
-        "referenceSphereOpdGrid": to_json_grid(&raw_grid),
+        "unreferencedOpdGrid": to_json_grid(&unreferenced_grid),
+        "referenceSphereOpdGrid": if omit_reference_sphere_opd_grid { Value::Null } else { to_json_grid(&reference_sphere_grid) },
         "displayOpdGrid": to_json_grid(&display_grid),
         "message": if let Some(warn) = sparse_entrance_warning.as_deref() {
             if prefer_entrance_sampling {
@@ -8289,7 +13137,63 @@ pub fn run_native_opd_map_wasm_json(req_json: String) -> Result<JsValue, JsValue
             "Computed via Rust-WASM native OPD API".to_string()
         }
     });
+    if let Some(response_object) = response.as_object_mut() {
+        response_object.insert(
+            "firstSurfaceExcludedOpdRmsUm".to_string(),
+            serde_json::json!(if first_surface_excluded_opd_sample_count > 0 {
+                Some(
+                    (first_surface_excluded_opd_sum_sq_um
+                        / first_surface_excluded_opd_sample_count as f64)
+                        .sqrt(),
+                )
+            } else {
+                None::<f64>
+            }),
+        );
+        response_object.insert(
+            "imagePlaneReferenceOpdRmsUm".to_string(),
+            serde_json::json!(if image_plane_reference_sample_count > 0 {
+                Some(
+                    (image_plane_reference_opd_sum_sq_um
+                        / image_plane_reference_sample_count as f64)
+                        .sqrt(),
+                )
+            } else {
+                None::<f64>
+            }),
+        );
+        response_object.insert(
+            "stopReferenceOpdRmsUm".to_string(),
+            serde_json::json!(if stop_reference_sample_count > 0 {
+                Some((stop_reference_opd_sum_sq_um / stop_reference_sample_count as f64).sqrt())
+            } else {
+                None::<f64>
+            }),
+        );
+        response_object.insert(
+            "stopImageReferenceOpdRmsUm".to_string(),
+            serde_json::json!(if stop_image_reference_sample_count > 0 {
+                Some(
+                    (stop_image_reference_opd_sum_sq_um / stop_image_reference_sample_count as f64)
+                        .sqrt(),
+                )
+            } else {
+                None::<f64>
+            }),
+        );
+    }
+    Ok(response)
+}
 
+fn run_native_opd_map_value(req: &Value) -> Result<Value, JsValue> {
+    run_native_opd_map_value_with_rows(req, None, None)
+}
+
+#[wasm_bindgen]
+pub fn run_native_opd_map_wasm_json(req_json: String) -> Result<JsValue, JsValue> {
+    let req: Value = serde_json::from_str(&req_json)
+        .map_err(|e| JsValue::from_str(&format!("invalid request json: {}", e)))?;
+    let response = run_native_opd_map_value(&req)?;
     let serializer = serde_wasm_bindgen::Serializer::json_compatible();
     response
         .serialize(&serializer)
@@ -8300,14 +13204,24 @@ pub fn run_native_opd_map_wasm_json(req_json: String) -> Result<JsValue, JsValue
 pub fn run_native_opd_rms_waves_wasm_json(req_json: String) -> Result<JsValue, JsValue> {
     let map_value = run_native_opd_map_wasm_json(req_json)?;
     let map_response: NativeOpdMapWasmResponseForScalar = serde_wasm_bindgen::from_value(map_value)
-        .map_err(|e| JsValue::from_str(&format!("run_native_opd_rms_waves_wasm_json: decode error: {}", e)))?;
-    let rms_waves = compute_finite_opd_grid_rms_waves(&map_response.display_opd_grid)
-        .ok_or_else(|| JsValue::from_str("run_native_opd_rms_waves_wasm_json: no finite OPD samples"))?;
+        .map_err(|e| {
+            JsValue::from_str(&format!(
+                "run_native_opd_rms_waves_wasm_json: decode error: {}",
+                e
+            ))
+        })?;
+    let rms_waves =
+        compute_finite_opd_grid_rms_waves(&map_response.display_opd_grid).ok_or_else(|| {
+            JsValue::from_str("run_native_opd_rms_waves_wasm_json: no finite OPD samples")
+        })?;
 
     let serializer = serde_wasm_bindgen::Serializer::json_compatible();
     serde_json::json!({
         "backend": format!("{}+scalar-rms", map_response.backend),
         "chiefReferenceMode": map_response.chief_reference_mode,
+        "transmittedPupilCenterUv": map_response.transmitted_pupil_center_uv,
+        "chiefRayLaunchOrigin": map_response.chief_ray_launch_origin,
+        "sampleRayLaunchOriginApplied": map_response.sample_ray_launch_origin_applied,
         "targetSurface": map_response.target_surface,
         "stopSurface": map_response.stop_surface,
         "requestedObjectIndex": map_response.requested_object_index,
@@ -8319,30 +13233,65 @@ pub fn run_native_opd_rms_waves_wasm_json(req_json: String) -> Result<JsValue, J
         "gridSize": map_response.grid_size,
         "sampleCount": map_response.sample_count,
         "hitCount": map_response.hit_count,
+        "referenceCorrectedSampleCount": map_response.reference_corrected_sample_count,
+        "referenceOpdRmsUm": map_response.reference_opd_rms_um,
+        "trackedOpdRmsUm": map_response.tracked_opd_rms_um,
+        "beforeTargetTrackedOpdRmsUm": map_response.before_target_tracked_opd_rms_um,
+        "targetSegmentOpdRmsUm": map_response.target_segment_opd_rms_um,
+        "firstSurfaceOpdRmsUm": map_response.first_surface_opd_rms_um,
+        "currentReferenceOpdRmsUm": map_response.current_reference_opd_rms_um,
+        "alternateReferenceOpdRmsUm": map_response.alternate_reference_opd_rms_um,
+        "targetOriginReferenceOpdRmsUm": map_response.target_origin_reference_opd_rms_um,
+        "airReferenceOpdRmsUm": map_response.air_reference_opd_rms_um,
+        "alternateSignReferenceOpdRmsUm": map_response.alternate_sign_reference_opd_rms_um,
+        "axisReferenceSphereRmsUm": map_response.axis_reference_sphere_rms_um,
         "pupilSamplingMode": map_response.pupil_sampling_mode,
+        "pupilMaskGrid": map_response.pupil_mask_grid,
+        "referenceSphereOpdGrid": map_response.reference_sphere_opd_grid,
+        "unreferencedOpdGrid": map_response.unreferenced_opd_grid,
+        "displayFit": map_response.display_fit,
+        "referenceSphereCenter": map_response.reference_sphere_center,
+        "referenceSphereRadiusMm": map_response.reference_sphere_radius_mm,
+        "referenceSphereDirection": map_response.reference_sphere_direction,
+        "exitPupilCenter": map_response.exit_pupil_center,
         "rmsWaves": rms_waves,
         "message": format!("{} [native scalar RMS]", map_response.message),
     })
-        .serialize(&serializer)
-        .map_err(|e| JsValue::from_str(&format!("run_native_opd_rms_waves_wasm_json: serialize error: {}", e)))
+    .serialize(&serializer)
+    .map_err(|e| {
+        JsValue::from_str(&format!(
+            "run_native_opd_rms_waves_wasm_json: serialize error: {}",
+            e
+        ))
+    })
 }
 
 #[wasm_bindgen]
 pub fn run_native_chief_ray_angle_wasm_json(req_json: String) -> Result<JsValue, JsValue> {
-    let req: Value = serde_json::from_str(&req_json)
-        .map_err(|e| JsValue::from_str(&format!("run_native_chief_ray_angle_wasm_json: invalid request json: {}", e)))?;
-    let req_obj = req.as_object().ok_or_else(|| JsValue::from_str("run_native_chief_ray_angle_wasm_json: request must be an object"))?;
+    let req: Value = serde_json::from_str(&req_json).map_err(|e| {
+        JsValue::from_str(&format!(
+            "run_native_chief_ray_angle_wasm_json: invalid request json: {}",
+            e
+        ))
+    })?;
+    let req_obj = req.as_object().ok_or_else(|| {
+        JsValue::from_str("run_native_chief_ray_angle_wasm_json: request must be an object")
+    })?;
 
     let optical_system_rows = req_obj
         .get("opticalSystemRows")
         .and_then(|v| v.as_array())
         .cloned()
-        .ok_or_else(|| JsValue::from_str("run_native_chief_ray_angle_wasm_json: opticalSystemRows is required"))?;
+        .ok_or_else(|| {
+            JsValue::from_str("run_native_chief_ray_angle_wasm_json: opticalSystemRows is required")
+        })?;
     if optical_system_rows.is_empty() {
-        return Err(JsValue::from_str("run_native_chief_ray_angle_wasm_json: opticalSystemRows is empty"));
+        return Err(JsValue::from_str(
+            "run_native_chief_ray_angle_wasm_json: opticalSystemRows is empty",
+        ));
     }
 
-    let source_rows = req_obj
+    let source_rows_raw = req_obj
         .get("sourceRows")
         .and_then(|v| v.as_array())
         .cloned()
@@ -8353,11 +13302,21 @@ pub fn run_native_chief_ray_angle_wasm_json(req_json: String) -> Result<JsValue,
         .cloned()
         .unwrap_or_default();
     if object_rows.is_empty() {
-        return Err(JsValue::from_str("run_native_chief_ray_angle_wasm_json: objectRows is empty"));
+        return Err(JsValue::from_str(
+            "run_native_chief_ray_angle_wasm_json: objectRows is empty",
+        ));
     }
 
-    let angle_deg = compute_native_chief_ray_angle_deg_wasm(&optical_system_rows, &source_rows, &object_rows)
-        .ok_or_else(|| JsValue::from_str("run_native_chief_ray_angle_wasm_json: chief ray angle calculation failed"))?;
+    let angle_deg = compute_native_chief_ray_angle_deg_wasm(
+        &optical_system_rows,
+        &source_rows_raw,
+        &object_rows,
+    )
+    .ok_or_else(|| {
+        JsValue::from_str(
+            "run_native_chief_ray_angle_wasm_json: chief ray angle calculation failed",
+        )
+    })?;
 
     let serializer = serde_wasm_bindgen::Serializer::json_compatible();
     serde_json::json!({
@@ -8365,23 +13324,40 @@ pub fn run_native_chief_ray_angle_wasm_json(req_json: String) -> Result<JsValue,
         "chiefRayAngleDeg": angle_deg,
         "message": "Computed via Web Rust/WASM chief ray angle API",
     })
-        .serialize(&serializer)
-        .map_err(|e| JsValue::from_str(&format!("run_native_chief_ray_angle_wasm_json: serialize error: {}", e)))
+    .serialize(&serializer)
+    .map_err(|e| {
+        JsValue::from_str(&format!(
+            "run_native_chief_ray_angle_wasm_json: serialize error: {}",
+            e
+        ))
+    })
 }
 
 #[wasm_bindgen]
 pub fn run_native_paraxial_metrics_wasm_json(req_json: String) -> Result<JsValue, JsValue> {
-    let req: Value = serde_json::from_str(&req_json)
-        .map_err(|e| JsValue::from_str(&format!("run_native_paraxial_metrics_wasm_json: invalid request json: {}", e)))?;
-    let req_obj = req.as_object().ok_or_else(|| JsValue::from_str("run_native_paraxial_metrics_wasm_json: request must be an object"))?;
+    let req: Value = serde_json::from_str(&req_json).map_err(|e| {
+        JsValue::from_str(&format!(
+            "run_native_paraxial_metrics_wasm_json: invalid request json: {}",
+            e
+        ))
+    })?;
+    let req_obj = req.as_object().ok_or_else(|| {
+        JsValue::from_str("run_native_paraxial_metrics_wasm_json: request must be an object")
+    })?;
 
     let optical_system_rows = req_obj
         .get("opticalSystemRows")
         .and_then(|v| v.as_array())
         .cloned()
-        .ok_or_else(|| JsValue::from_str("run_native_paraxial_metrics_wasm_json: opticalSystemRows is required"))?;
+        .ok_or_else(|| {
+            JsValue::from_str(
+                "run_native_paraxial_metrics_wasm_json: opticalSystemRows is required",
+            )
+        })?;
     if optical_system_rows.is_empty() {
-        return Err(JsValue::from_str("run_native_paraxial_metrics_wasm_json: opticalSystemRows is empty"));
+        return Err(JsValue::from_str(
+            "run_native_paraxial_metrics_wasm_json: opticalSystemRows is empty",
+        ));
     }
 
     let source_rows = req_obj
@@ -8395,7 +13371,8 @@ pub fn run_native_paraxial_metrics_wasm_json(req_json: String) -> Result<JsValue
         .cloned()
         .unwrap_or_default();
 
-    let metrics = compute_native_paraxial_metrics_wasm(&optical_system_rows, &source_rows, &object_rows);
+    let metrics =
+        compute_native_paraxial_metrics_wasm(&optical_system_rows, &source_rows, &object_rows);
 
     let serializer = serde_wasm_bindgen::Serializer::json_compatible();
     serde_json::json!({
@@ -8403,23 +13380,38 @@ pub fn run_native_paraxial_metrics_wasm_json(req_json: String) -> Result<JsValue
         "metrics": metrics,
         "message": "Computed via Web Rust/WASM paraxial metrics API",
     })
-        .serialize(&serializer)
-        .map_err(|e| JsValue::from_str(&format!("run_native_paraxial_metrics_wasm_json: serialize error: {}", e)))
+    .serialize(&serializer)
+    .map_err(|e| {
+        JsValue::from_str(&format!(
+            "run_native_paraxial_metrics_wasm_json: serialize error: {}",
+            e
+        ))
+    })
 }
 
 #[wasm_bindgen]
 pub fn run_native_seidel_wasm_json(req_json: String) -> Result<JsValue, JsValue> {
-    let req: Value = serde_json::from_str(&req_json)
-        .map_err(|e| JsValue::from_str(&format!("run_native_seidel_wasm_json: invalid request json: {}", e)))?;
-    let req_obj = req.as_object().ok_or_else(|| JsValue::from_str("run_native_seidel_wasm_json: request must be an object"))?;
+    let req: Value = serde_json::from_str(&req_json).map_err(|e| {
+        JsValue::from_str(&format!(
+            "run_native_seidel_wasm_json: invalid request json: {}",
+            e
+        ))
+    })?;
+    let req_obj = req.as_object().ok_or_else(|| {
+        JsValue::from_str("run_native_seidel_wasm_json: request must be an object")
+    })?;
 
     let optical_system_rows = req_obj
         .get("opticalSystemRows")
         .and_then(|v| v.as_array())
         .cloned()
-        .ok_or_else(|| JsValue::from_str("run_native_seidel_wasm_json: opticalSystemRows is required"))?;
+        .ok_or_else(|| {
+            JsValue::from_str("run_native_seidel_wasm_json: opticalSystemRows is required")
+        })?;
     if optical_system_rows.is_empty() {
-        return Err(JsValue::from_str("run_native_seidel_wasm_json: opticalSystemRows is empty"));
+        return Err(JsValue::from_str(
+            "run_native_seidel_wasm_json: opticalSystemRows is empty",
+        ));
     }
 
     let source_rows = req_obj
@@ -8475,55 +13467,90 @@ pub fn run_native_seidel_wasm_json(req_json: String) -> Result<JsValue, JsValue>
         "wavelengthUm": wavelength_um,
         "message": "Computed via Web Rust/WASM Seidel API",
     })
-        .serialize(&serializer)
-        .map_err(|e| JsValue::from_str(&format!("run_native_seidel_wasm_json: serialize error: {}", e)))
+    .serialize(&serializer)
+    .map_err(|e| {
+        JsValue::from_str(&format!(
+            "run_native_seidel_wasm_json: serialize error: {}",
+            e
+        ))
+    })
 }
 
 #[wasm_bindgen]
 pub fn compute_native_opd_grid_rms_waves_wasm_json(req_json: String) -> Result<JsValue, JsValue> {
-    let req: NativeOpdGridScalarRmsRequest = serde_json::from_str(&req_json)
-        .map_err(|e| JsValue::from_str(&format!("compute_native_opd_grid_rms_waves_wasm_json: JSON parse: {}", e)))?;
-    let rms_waves = compute_finite_opd_grid_rms_waves(&req.display_opd_grid)
-        .ok_or_else(|| JsValue::from_str("compute_native_opd_grid_rms_waves_wasm_json: no finite OPD samples"))?;
+    let req: NativeOpdGridScalarRmsRequest = serde_json::from_str(&req_json).map_err(|e| {
+        JsValue::from_str(&format!(
+            "compute_native_opd_grid_rms_waves_wasm_json: JSON parse: {}",
+            e
+        ))
+    })?;
+    let rms_waves = compute_finite_opd_grid_rms_waves(&req.display_opd_grid).ok_or_else(|| {
+        JsValue::from_str("compute_native_opd_grid_rms_waves_wasm_json: no finite OPD samples")
+    })?;
 
     let serializer = serde_wasm_bindgen::Serializer::json_compatible();
     serde_json::json!({
         "backend": "rust-wasm-grid-scalar-rms",
         "rmsWaves": rms_waves,
     })
-        .serialize(&serializer)
-        .map_err(|e| JsValue::from_str(&format!("compute_native_opd_grid_rms_waves_wasm_json: serialize error: {}", e)))
+    .serialize(&serializer)
+    .map_err(|e| {
+        JsValue::from_str(&format!(
+            "compute_native_opd_grid_rms_waves_wasm_json: serialize error: {}",
+            e
+        ))
+    })
 }
 
 #[wasm_bindgen]
 pub fn run_native_distortion_wasm_json(req_json: String) -> Result<JsValue, JsValue> {
-    let req: Value = serde_json::from_str(&req_json)
-        .map_err(|e| JsValue::from_str(&format!("run_native_distortion_wasm_json: JSON parse: {}", e)))?;
-    let req_obj = req
-        .as_object()
-        .ok_or_else(|| JsValue::from_str("run_native_distortion_wasm_json: request must be an object"))?;
+    let req: Value = serde_json::from_str(&req_json).map_err(|e| {
+        JsValue::from_str(&format!(
+            "run_native_distortion_wasm_json: JSON parse: {}",
+            e
+        ))
+    })?;
+    let req_obj = req.as_object().ok_or_else(|| {
+        JsValue::from_str("run_native_distortion_wasm_json: request must be an object")
+    })?;
 
     let rows_raw = req_obj
         .get("opticalSystemRows")
         .and_then(|v| v.as_array())
         .cloned()
-        .ok_or_else(|| JsValue::from_str("run_native_distortion_wasm_json: opticalSystemRows is required"))?;
+        .ok_or_else(|| {
+            JsValue::from_str("run_native_distortion_wasm_json: opticalSystemRows is required")
+        })?;
     if rows_raw.is_empty() {
-        return Err(JsValue::from_str("run_native_distortion_wasm_json: opticalSystemRows is empty"));
+        return Err(JsValue::from_str(
+            "run_native_distortion_wasm_json: opticalSystemRows is empty",
+        ));
     }
     let rows: Vec<Value> = rows_raw.iter().map(normalize_coord_trans_row).collect();
 
     let field_samples: Vec<f64> = req_obj
         .get("fieldSamples")
         .and_then(|v| v.as_array())
-        .map(|arr| arr.iter().filter_map(value_to_f64).filter(|v| v.is_finite()).collect())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(value_to_f64)
+                .filter(|v| v.is_finite())
+                .collect()
+        })
         .unwrap_or_default();
     if field_samples.is_empty() {
-        return Err(JsValue::from_str("run_native_distortion_wasm_json: fieldSamples is empty"));
+        return Err(JsValue::from_str(
+            "run_native_distortion_wasm_json: fieldSamples is empty",
+        ));
     }
 
     let source_rows = req_obj
         .get("sourceRows")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let object_rows = req_obj
+        .get("objectRows")
         .and_then(|v| v.as_array())
         .cloned()
         .unwrap_or_default();
@@ -8533,6 +13560,15 @@ pub fn run_native_distortion_wasm_json(req_json: String) -> Result<JsValue, JsVa
         .and_then(value_to_f64)
         .filter(|w| w.is_finite() && *w > 0.0)
         .unwrap_or_else(|| get_primary_wavelength_um_native(&source_rows, 0.5876));
+    let imageheight_mode = object_rows.iter().any(|row| {
+        let tag = get_field(row, "position")
+            .or_else(|| get_field(row, "objectType"))
+            .or_else(|| get_field(row, "type"))
+            .and_then(value_to_string)
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        tag.contains("imageheight")
+    });
     let height_mode = req_obj
         .get("heightMode")
         .and_then(|v| match v {
@@ -8545,6 +13581,17 @@ pub fn run_native_distortion_wasm_json(req_json: String) -> Result<JsValue, JsVa
             _ => None,
         })
         .unwrap_or(false);
+    let distortion_metric = req_obj
+        .get("distortionMetric")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| s == "chief-ray" || s == "spot-gravity")
+        .unwrap_or_else(|| "chief-ray".to_string());
+    if distortion_metric == "spot-gravity" {
+        return Err(JsValue::from_str(
+            "run_native_distortion_wasm_json: spot-gravity is not supported in direct API; use spot fallback",
+        ));
+    }
 
     let surface_index = req_obj
         .get("surfaceIndex")
@@ -8564,41 +13611,21 @@ pub fn run_native_distortion_wasm_json(req_json: String) -> Result<JsValue, JsVa
         .max(1e-6);
 
     let mirror_sign = distortion_mirror_sign(&rows);
-    let (packed, object_space_n) = build_trace_packed_meta_for_wavelength(&rows, wavelength, surface_index);
+    let (packed, object_space_n) =
+        build_trace_packed_meta_for_wavelength(&rows, wavelength, surface_index);
 
-    let focal_theta_deg = 0.1_f64;
-    let focal_theta_rad = focal_theta_deg.to_radians();
-    let focal_probe = trace_distortion_chief_y_mm(
-        &rows,
-        &packed,
-        object_space_n,
-        stop_surface_index,
-        surface_index,
-        focal_theta_deg,
-        false,
-        finite,
-        object_distance,
-    )
-    .map(|y| (y * mirror_sign) / focal_theta_rad.tan());
-    let focal_length = focal_probe.unwrap_or(1.0);
-
-    let magnification = if height_mode && finite {
-        trace_distortion_chief_y_mm(
-            &rows,
-            &packed,
-            object_space_n,
-            stop_surface_index,
-            surface_index,
-            1.0,
-            true,
-            finite,
-            object_distance,
+    let paraxial_trace = calculate_full_system_paraxial_trace_json(&rows);
+    let paraxial_focal_length = paraxial_trace
+        .as_ref()
+        .map(|t| t.focal_length_mm)
+        .filter(|v| v.is_finite() && v.abs() > 1e-12);
+    let focal_length = paraxial_focal_length.ok_or_else(|| {
+        JsValue::from_str(
+            "run_native_distortion_wasm_json: failed to resolve paraxial focal length",
         )
-        .map(|y| (y * mirror_sign) / 1.0)
-        .unwrap_or(-1.0)
-    } else {
-        -1.0
-    };
+    })?;
+
+    let magnification = -1.0_f64;
 
     let mut real_heights = Vec::with_capacity(field_samples.len());
     let mut ideal_heights = Vec::with_capacity(field_samples.len());
@@ -8606,25 +13633,42 @@ pub fn run_native_distortion_wasm_json(req_json: String) -> Result<JsValue, JsVa
     let mut distortion_percent = Vec::with_capacity(field_samples.len());
 
     for field in &field_samples {
+        let trace_as_height_mode = height_mode && finite && !imageheight_mode;
+        let trace_field_value = if height_mode && (!finite || imageheight_mode) {
+            (field / focal_length).atan().to_degrees()
+        } else {
+            *field
+        };
         let y_real = trace_distortion_chief_y_mm(
             &rows,
             &packed,
             object_space_n,
+            wavelength,
             stop_surface_index,
             surface_index,
-            *field,
-            height_mode,
+            trace_field_value,
+            trace_as_height_mode,
             finite,
             object_distance,
         )
         .map(|y| (y * mirror_sign).abs());
         real_heights.push(y_real);
 
-        let h_ideal = if height_mode {
-            if finite { magnification * *field } else { *field }
+        let w_paraxial_rad = if height_mode {
+            if !finite || imageheight_mode {
+                (field / focal_length).atan()
+            } else {
+                let object_distance_abs = object_distance.abs();
+                if object_distance_abs > 1e-12 {
+                    (field / object_distance_abs).atan()
+                } else {
+                    0.0
+                }
+            }
         } else {
-            focal_length * field.to_radians().tan()
+            field.to_radians()
         };
+        let h_ideal = focal_length * w_paraxial_rad.tan();
         ideal_heights.push(h_ideal);
 
         let d = if h_ideal.abs() < 1e-12 {
@@ -8648,9 +13692,15 @@ pub fn run_native_distortion_wasm_json(req_json: String) -> Result<JsValue, JsVa
         "meta": {
             "wavelength": wavelength,
             "focalLength": focal_length,
+            "paraxialFocalLength": paraxial_focal_length,
             "finiteSystem": finite,
             "heightMode": height_mode,
+            "imageHeightMode": imageheight_mode,
             "magnification": magnification,
+            "paraxialReferenceMode": "strict-paraxial-trace",
+            "paraxialAngleUnit": "radian",
+            "idealHeightFormula": "tan(w_paraxial_rad) * EFL",
+            "distortionDefinition": distortion_metric,
             "mirrorSign": mirror_sign,
             "surfaceIndex": surface_index,
             "stopSurfaceIndex": stop_surface_index,
@@ -8659,9 +13709,12 @@ pub fn run_native_distortion_wasm_json(req_json: String) -> Result<JsValue, JsVa
     });
 
     let serializer = serde_wasm_bindgen::Serializer::json_compatible();
-    response
-        .serialize(&serializer)
-        .map_err(|e| JsValue::from_str(&format!("run_native_distortion_wasm_json: serialize error: {}", e)))
+    response.serialize(&serializer).map_err(|e| {
+        JsValue::from_str(&format!(
+            "run_native_distortion_wasm_json: serialize error: {}",
+            e
+        ))
+    })
 }
 
 #[wasm_bindgen]
@@ -8713,6 +13766,7 @@ pub fn solve_ray_origins_to_stop_points_with_meta_batch(
     let mut best_origins = vec![0.0_f64; ray_count * 3];
     let mut best_errs = vec![f64::INFINITY; ray_count];
     let mut solved = vec![false; ray_count];
+    let mut inactive = vec![false; ray_count];
 
     for i in 0..ray_count {
         let b = i * 3;
@@ -8735,17 +13789,33 @@ pub fn solve_ray_origins_to_stop_points_with_meta_batch(
     }
 
     let iter_max = max_iter.clamp(1, 64);
-    let eps_local = if eps.is_finite() && eps > 0.0 { eps } else { 1e-3 };
-    let tol_local = if tol_mm.is_finite() && tol_mm > 0.0 { tol_mm } else { 1e-3 };
-    let max_step_local = if max_step.is_finite() && max_step > 0.0 { max_step } else { 10.0 };
+    let eps_local = if eps.is_finite() && eps > 0.0 {
+        eps
+    } else {
+        1e-3
+    };
+    let tol_local = if tol_mm.is_finite() && tol_mm > 0.0 {
+        tol_mm
+    } else {
+        1e-3
+    };
+    let max_step_local = if max_step.is_finite() && max_step > 0.0 {
+        max_step
+    } else {
+        10.0
+    };
 
     for _iter in 0..iter_max {
-        if solved.iter().all(|v| *v) {
+        if solved
+            .iter()
+            .zip(inactive.iter())
+            .all(|(is_solved, is_inactive)| *is_solved || *is_inactive)
+        {
             break;
         }
 
         for i in 0..ray_count {
-            if solved[i] {
+            if solved[i] || inactive[i] {
                 continue;
             }
             let b = i * 3;
@@ -8815,7 +13885,13 @@ pub fn solve_ray_origins_to_stop_points_with_meta_batch(
                     row_count,
                 );
 
-                if rx[0] == 1.0 && ry[0] == 1.0 && rx[2].is_finite() && rx[3].is_finite() && ry[2].is_finite() && ry[3].is_finite() {
+                if rx[0] == 1.0
+                    && ry[0] == 1.0
+                    && rx[2].is_finite()
+                    && rx[3].is_finite()
+                    && ry[2].is_finite()
+                    && ry[3].is_finite()
+                {
                     let j11 = (rx[2] - r0[2]) / eps_local;
                     let j21 = (rx[3] - r0[3]) / eps_local;
                     let j12 = (ry[2] - r0[2]) / eps_local;
@@ -8853,9 +13929,15 @@ pub fn solve_ray_origins_to_stop_points_with_meta_batch(
                     origins[b + 2] = oz;
                 }
             } else {
-                origins[b] = 0.5 * (ox + best_origins[b]);
-                origins[b + 1] = 0.5 * (oy + best_origins[b + 1]);
-                origins[b + 2] = oz;
+                if best_errs[i].is_finite() {
+                    origins[b] = 0.5 * (ox + best_origins[b]);
+                    origins[b + 1] = 0.5 * (oy + best_origins[b + 1]);
+                    origins[b + 2] = oz;
+                } else {
+                    // No valid hit has ever been found and the existing fallback
+                    // would retry the identical origin for every remaining loop.
+                    inactive[i] = true;
+                }
             }
         }
     }
@@ -8897,13 +13979,13 @@ pub fn fft_2d_forward(
     use num_complex::Complex;
     use rustfft::num_traits::Zero;
     use rustfft::FftPlanner;
-    
+
     let rows = rows as usize;
     let cols = cols as usize;
     let size = rows * cols;
-    
+
     let start_ms = js_sys::Date::now();
-    
+
     // Read input from WASM memory
     let real_data: Vec<f64> = (0..size)
         .map(|i| unsafe {
@@ -8911,30 +13993,30 @@ pub fn fft_2d_forward(
             std::ptr::read(ptr)
         })
         .collect();
-    
+
     let imag_data: Vec<f64> = (0..size)
         .map(|i| unsafe {
             let ptr = (imag_ptr as *const f64).add(i);
             std::ptr::read(ptr)
         })
         .collect();
-    
+
     let mut data: Vec<Complex<f64>> = real_data
         .iter()
         .zip(imag_data.iter())
         .map(|(r, i)| Complex::new(*r, *i))
         .collect();
-    
+
     // Create FFT planner
     let mut planner = FftPlanner::new();
-    
+
     // Perform row-wise FFT
     let row_fft = planner.plan_fft_forward(cols);
     for row in 0..rows {
         let start_idx = row * cols;
         row_fft.process(&mut data[start_idx..start_idx + cols]);
     }
-    
+
     // Transpose
     let mut transposed = vec![Complex::zero(); size];
     for i in 0..rows {
@@ -8943,14 +14025,14 @@ pub fn fft_2d_forward(
         }
     }
     data = transposed;
-    
+
     // Perform column-wise FFT (now rows since we transposed)
     let col_fft = planner.plan_fft_forward(rows);
     for col in 0..cols {
         let start_idx = col * rows;
         col_fft.process(&mut data[start_idx..start_idx + rows]);
     }
-    
+
     // Transpose back
     transposed = vec![Complex::zero(); size];
     for i in 0..cols {
@@ -8959,9 +14041,9 @@ pub fn fft_2d_forward(
         }
     }
     data = transposed;
-    
+
     let elapsed_ms = (js_sys::Date::now() - start_ms).max(0.0);
-    
+
     // Write output to WASM memory
     unsafe {
         let mut out_real = real_out_ptr as *mut f64;
@@ -8973,7 +14055,7 @@ pub fn fft_2d_forward(
             out_imag = out_imag.add(1);
         }
     }
-    
+
     serde_wasm_bindgen::to_value(&serde_json::json!({
         "status": "fft_complete",
         "rows": rows,
@@ -8999,14 +14081,14 @@ pub fn fft_2d_inverse(
     use num_complex::Complex;
     use rustfft::num_traits::Zero;
     use rustfft::FftPlanner;
-    
+
     let rows = rows as usize;
     let cols = cols as usize;
     let size = rows * cols;
     let norm = 1.0 / (size as f64);
-    
+
     let start_ms = js_sys::Date::now();
-    
+
     // Read input from WASM memory
     let real_data: Vec<f64> = (0..size)
         .map(|i| unsafe {
@@ -9014,30 +14096,30 @@ pub fn fft_2d_inverse(
             std::ptr::read(ptr)
         })
         .collect();
-    
+
     let imag_data: Vec<f64> = (0..size)
         .map(|i| unsafe {
             let ptr = (imag_ptr as *const f64).add(i);
             std::ptr::read(ptr)
         })
         .collect();
-    
+
     let mut data: Vec<Complex<f64>> = real_data
         .iter()
         .zip(imag_data.iter())
-        .map(|(r, i)| Complex::new(*r, -i))  // Conjugate
+        .map(|(r, i)| Complex::new(*r, -i)) // Conjugate
         .collect();
-    
+
     // Create FFT planner
     let mut planner = FftPlanner::new();
-    
+
     // Perform row-wise FFT
     let row_fft = planner.plan_fft_forward(cols);
     for row in 0..rows {
         let start_idx = row * cols;
         row_fft.process(&mut data[start_idx..start_idx + cols]);
     }
-    
+
     // Transpose
     let mut transposed = vec![Complex::zero(); size];
     for i in 0..rows {
@@ -9046,14 +14128,14 @@ pub fn fft_2d_inverse(
         }
     }
     data = transposed;
-    
+
     // Perform column-wise FFT
     let col_fft = planner.plan_fft_forward(rows);
     for col in 0..cols {
         let start_idx = col * rows;
         col_fft.process(&mut data[start_idx..start_idx + rows]);
     }
-    
+
     // Transpose back
     transposed = vec![Complex::zero(); size];
     for i in 0..cols {
@@ -9062,21 +14144,21 @@ pub fn fft_2d_inverse(
         }
     }
     data = transposed;
-    
+
     let elapsed_ms = (js_sys::Date::now() - start_ms).max(0.0);
-    
+
     // Write output to WASM memory (conjugate back)
     unsafe {
         let mut out_real = real_out_ptr as *mut f64;
         let mut out_imag = imag_out_ptr as *mut f64;
         for value in data {
             std::ptr::write(out_real, value.re);
-            std::ptr::write(out_imag, -value.im);  // Conjugate back
+            std::ptr::write(out_imag, -value.im); // Conjugate back
             out_real = out_real.add(1);
             out_imag = out_imag.add(1);
         }
     }
-    
+
     serde_wasm_bindgen::to_value(&serde_json::json!({
         "status": "ifft_complete",
         "rows": rows,
@@ -9482,8 +14564,16 @@ fn optimize_one_iteration_core(
         return Err("non-finite-input");
     }
 
-    let damping = if damping_in.is_finite() && damping_in >= 0.0 { damping_in } else { 1e-6 };
-    let trust_radius = if trust_radius_in.is_finite() && trust_radius_in > 0.0 { trust_radius_in } else { 1.0 };
+    let damping = if damping_in.is_finite() && damping_in >= 0.0 {
+        damping_in
+    } else {
+        1e-6
+    };
+    let trust_radius = if trust_radius_in.is_finite() && trust_radius_in > 0.0 {
+        trust_radius_in
+    } else {
+        1.0
+    };
 
     let mut var_scales = vec![1.0_f64; n];
     if let Some(scales) = var_scales_in {
@@ -9555,7 +14645,11 @@ fn optimize_one_iteration_core(
     Ok((
         dx_limited,
         x_next,
-        if predicted_reduction.is_finite() { predicted_reduction } else { 0.0 },
+        if predicted_reduction.is_finite() {
+            predicted_reduction
+        } else {
+            0.0
+        },
         damping,
         trust_radius,
         m,
@@ -9579,7 +14673,8 @@ pub fn optimize_system_in_wasm(payload_json: String) -> Result<String, JsValue> 
 
     let mut x = vec![0.0_f64; n];
     for i in 0..n {
-        let v = value_to_f64(&x_vals[i]).ok_or_else(|| JsValue::from_str("payload.x contains non-finite values"))?;
+        let v = value_to_f64(&x_vals[i])
+            .ok_or_else(|| JsValue::from_str("payload.x contains non-finite values"))?;
         if !v.is_finite() {
             return Err(JsValue::from_str("payload.x contains non-finite values"));
         }
@@ -9591,13 +14686,18 @@ pub fn optimize_system_in_wasm(payload_json: String) -> Result<String, JsValue> 
         .and_then(|v| v.as_array())
         .ok_or_else(|| JsValue::from_str("payload.steps must be an array"))?;
     if steps_vals.len() != n {
-        return Err(JsValue::from_str("payload.steps length must match payload.x length"));
+        return Err(JsValue::from_str(
+            "payload.steps length must match payload.x length",
+        ));
     }
     let mut steps = vec![0.0_f64; n];
     for i in 0..n {
-        let h = value_to_f64(&steps_vals[i]).ok_or_else(|| JsValue::from_str("payload.steps contains invalid values"))?;
+        let h = value_to_f64(&steps_vals[i])
+            .ok_or_else(|| JsValue::from_str("payload.steps contains invalid values"))?;
         if !h.is_finite() || h == 0.0 {
-            return Err(JsValue::from_str("payload.steps contains zero/non-finite values"));
+            return Err(JsValue::from_str(
+                "payload.steps contains zero/non-finite values",
+            ));
         }
         steps[i] = h;
     }
@@ -9613,9 +14713,12 @@ pub fn optimize_system_in_wasm(payload_json: String) -> Result<String, JsValue> 
 
     let mut r0 = vec![0.0_f64; m];
     for i in 0..m {
-        let v = value_to_f64(&r0_vals[i]).ok_or_else(|| JsValue::from_str("payload.residual0 contains invalid values"))?;
+        let v = value_to_f64(&r0_vals[i])
+            .ok_or_else(|| JsValue::from_str("payload.residual0 contains invalid values"))?;
         if !v.is_finite() {
-            return Err(JsValue::from_str("payload.residual0 contains non-finite values"));
+            return Err(JsValue::from_str(
+                "payload.residual0 contains non-finite values",
+            ));
         }
         r0[i] = v;
     }
@@ -9623,24 +14726,34 @@ pub fn optimize_system_in_wasm(payload_json: String) -> Result<String, JsValue> 
     let r1_cols = payload
         .get("residualsPerturbed")
         .and_then(|v| v.as_array())
-        .ok_or_else(|| JsValue::from_str("payload.residualsPerturbed must be an array of arrays"))?;
+        .ok_or_else(|| {
+            JsValue::from_str("payload.residualsPerturbed must be an array of arrays")
+        })?;
     if r1_cols.len() != n {
-        return Err(JsValue::from_str("payload.residualsPerturbed column count must match variable count"));
+        return Err(JsValue::from_str(
+            "payload.residualsPerturbed column count must match variable count",
+        ));
     }
 
     let mut r_batches = vec![0.0_f64; m * n];
     for col in 0..n {
-        let col_arr = r1_cols[col]
-            .as_array()
-            .ok_or_else(|| JsValue::from_str("payload.residualsPerturbed contains a non-array column"))?;
+        let col_arr = r1_cols[col].as_array().ok_or_else(|| {
+            JsValue::from_str("payload.residualsPerturbed contains a non-array column")
+        })?;
         if col_arr.len() < m {
-            return Err(JsValue::from_str("payload.residualsPerturbed column length is smaller than residual0 length"));
+            return Err(JsValue::from_str(
+                "payload.residualsPerturbed column length is smaller than residual0 length",
+            ));
         }
         let base = col * m;
         for row in 0..m {
-            let v = value_to_f64(&col_arr[row]).ok_or_else(|| JsValue::from_str("payload.residualsPerturbed contains invalid values"))?;
+            let v = value_to_f64(&col_arr[row]).ok_or_else(|| {
+                JsValue::from_str("payload.residualsPerturbed contains invalid values")
+            })?;
             if !v.is_finite() {
-                return Err(JsValue::from_str("payload.residualsPerturbed contains non-finite values"));
+                return Err(JsValue::from_str(
+                    "payload.residualsPerturbed contains non-finite values",
+                ));
             }
             r_batches[base + row] = v;
         }
@@ -9668,8 +14781,16 @@ pub fn optimize_system_in_wasm(payload_json: String) -> Result<String, JsValue> 
         }
     }
     let (dx_limited, x_next, predicted_reduction, _, _, m_shape, n_shape) =
-        optimize_one_iteration_core(&x, &steps, &r0, &r_batches, damping, trust_radius, Some(&var_scales))
-            .map_err(|err| JsValue::from_str(err))?;
+        optimize_one_iteration_core(
+            &x,
+            &steps,
+            &r0,
+            &r_batches,
+            damping,
+            trust_radius,
+            Some(&var_scales),
+        )
+        .map_err(|err| JsValue::from_str(err))?;
 
     Ok(serde_json::to_string(&serde_json::json!({
         "ok": true,
@@ -9721,39 +14842,48 @@ pub fn optimize_one_iter_from_buffers(
         return OPT_STATUS_INVALID_INPUT;
     }
 
-    let result = std::panic::catch_unwind(|| {
-        unsafe {
-            let x = std::slice::from_raw_parts(x_ptr as *const f64, n_usize);
-            let steps = std::slice::from_raw_parts(steps_ptr as *const f64, n_usize);
-            let r0 = std::slice::from_raw_parts(r0_ptr as *const f64, m_usize);
-            let r_batches = std::slice::from_raw_parts(r_batches_ptr as *const f64, batch_len);
-            let scales_opt = if var_scales_ptr == 0 {
-                None
-            } else {
-                Some(std::slice::from_raw_parts(var_scales_ptr as *const f64, n_usize))
-            };
+    let result = std::panic::catch_unwind(|| unsafe {
+        let x = std::slice::from_raw_parts(x_ptr as *const f64, n_usize);
+        let steps = std::slice::from_raw_parts(steps_ptr as *const f64, n_usize);
+        let r0 = std::slice::from_raw_parts(r0_ptr as *const f64, m_usize);
+        let r_batches = std::slice::from_raw_parts(r_batches_ptr as *const f64, batch_len);
+        let scales_opt = if var_scales_ptr == 0 {
+            None
+        } else {
+            Some(std::slice::from_raw_parts(
+                var_scales_ptr as *const f64,
+                n_usize,
+            ))
+        };
 
-            let (dx, x_next, predicted_reduction, used_damping, used_trust_radius, jac_m, jac_n) =
-                optimize_one_iteration_core(x, steps, r0, r_batches, damping, trust_radius, scales_opt)?;
+        let (dx, x_next, predicted_reduction, used_damping, used_trust_radius, jac_m, jac_n) =
+            optimize_one_iteration_core(
+                x,
+                steps,
+                r0,
+                r_batches,
+                damping,
+                trust_radius,
+                scales_opt,
+            )?;
 
-            let out_dx = std::slice::from_raw_parts_mut(out_dx_ptr as *mut f64, n_usize);
-            let out_x_next = std::slice::from_raw_parts_mut(out_x_next_ptr as *mut f64, n_usize);
-            let out_meta = std::slice::from_raw_parts_mut(out_meta_ptr as *mut f64, 8);
+        let out_dx = std::slice::from_raw_parts_mut(out_dx_ptr as *mut f64, n_usize);
+        let out_x_next = std::slice::from_raw_parts_mut(out_x_next_ptr as *mut f64, n_usize);
+        let out_meta = std::slice::from_raw_parts_mut(out_meta_ptr as *mut f64, 8);
 
-            out_dx.copy_from_slice(&dx);
-            out_x_next.copy_from_slice(&x_next);
+        out_dx.copy_from_slice(&dx);
+        out_x_next.copy_from_slice(&x_next);
 
-            out_meta[0] = predicted_reduction;
-            out_meta[1] = used_damping;
-            out_meta[2] = used_trust_radius;
-            out_meta[3] = jac_m as f64;
-            out_meta[4] = jac_n as f64;
-            out_meta[5] = 0.0;
-            out_meta[6] = 0.0;
-            out_meta[7] = 0.0;
+        out_meta[0] = predicted_reduction;
+        out_meta[1] = used_damping;
+        out_meta[2] = used_trust_radius;
+        out_meta[3] = jac_m as f64;
+        out_meta[4] = jac_n as f64;
+        out_meta[5] = 0.0;
+        out_meta[6] = 0.0;
+        out_meta[7] = 0.0;
 
-            Ok::<(), &'static str>(())
-        }
+        Ok::<(), &'static str>(())
     });
 
     match result {
@@ -9814,7 +14944,11 @@ pub fn solve_qp_subproblem_unconstrained(
         rhs[i] = -gi;
     }
 
-    let base_damping = if damping.is_finite() && damping > 0.0 { damping } else { 1e-10 };
+    let base_damping = if damping.is_finite() && damping > 0.0 {
+        damping
+    } else {
+        1e-10
+    };
 
     // Try regularized solves with increasing diagonal damping.
     let mut sol: Option<Vec<f64>> = None;
@@ -9856,7 +14990,11 @@ pub fn solve_qp_subproblem_unconstrained(
 
     let mut out = Vec::with_capacity(n + 1);
     out.extend(dx);
-    out.push(if predicted_reduction.is_finite() { predicted_reduction } else { f64::NAN });
+    out.push(if predicted_reduction.is_finite() {
+        predicted_reduction
+    } else {
+        f64::NAN
+    });
     out
 }
 
@@ -9905,7 +15043,11 @@ pub fn solve_qp_subproblem_kkt_equality(
         rhs[n + i] = -ci;
     }
 
-    let base_damping = if damping.is_finite() && damping > 0.0 { damping } else { 1e-10 };
+    let base_damping = if damping.is_finite() && damping > 0.0 {
+        damping
+    } else {
+        1e-10
+    };
     let mut sol: Option<Vec<f64>> = None;
 
     for k in 0..6 {
@@ -9966,7 +15108,11 @@ pub fn solve_qp_subproblem_kkt_equality(
 
     let mut out = Vec::with_capacity(n + 1);
     out.extend_from_slice(dx);
-    out.push(if predicted_reduction.is_finite() { predicted_reduction } else { f64::NAN });
+    out.push(if predicted_reduction.is_finite() {
+        predicted_reduction
+    } else {
+        f64::NAN
+    });
     out
 }
 
@@ -9996,9 +15142,21 @@ pub fn backtracking_line_search_armijo(
         return 0.0;
     }
 
-    let mut alpha = if alpha_init.is_finite() && alpha_init > 0.0 { alpha_init } else { 1.0 };
-    let rho_eff = if rho.is_finite() && rho > 0.0 && rho < 1.0 { rho } else { 0.5 };
-    let c1_eff = if c1.is_finite() && c1 > 0.0 && c1 < 1.0 { c1 } else { 1e-4 };
+    let mut alpha = if alpha_init.is_finite() && alpha_init > 0.0 {
+        alpha_init
+    } else {
+        1.0
+    };
+    let rho_eff = if rho.is_finite() && rho > 0.0 && rho < 1.0 {
+        rho
+    } else {
+        0.5
+    };
+    let c1_eff = if c1.is_finite() && c1 > 0.0 && c1 < 1.0 {
+        c1
+    } else {
+        1e-4
+    };
     let iter_cap = if max_iter == 0 { 20 } else { max_iter.min(128) };
 
     let mut directional_derivative = 0.0_f64;
@@ -10055,16 +15213,39 @@ pub fn update_trust_region_radius(
     min_radius: f64,
     max_radius: f64,
 ) -> f64 {
-    let cur = if current_radius.is_finite() && current_radius > 0.0 { current_radius } else { 1.0 };
-    let min_r = if min_radius.is_finite() && min_radius > 0.0 { min_radius } else { 1e-8 };
-    let max_r = if max_radius.is_finite() && max_radius >= min_r { max_radius } else { 1e8 };
+    let cur = if current_radius.is_finite() && current_radius > 0.0 {
+        current_radius
+    } else {
+        1.0
+    };
+    let min_r = if min_radius.is_finite() && min_radius > 0.0 {
+        min_radius
+    } else {
+        1e-8
+    };
+    let max_r = if max_radius.is_finite() && max_radius >= min_r {
+        max_radius
+    } else {
+        1e8
+    };
     let e1 = if eta1.is_finite() { eta1 } else { 0.25 };
     let e2 = if eta2.is_finite() { eta2 } else { 0.75 };
-    let g_dec = if gamma_dec.is_finite() && gamma_dec > 0.0 && gamma_dec < 1.0 { gamma_dec } else { 0.5 };
-    let g_inc = if gamma_inc.is_finite() && gamma_inc > 1.0 { gamma_inc } else { 2.0 };
+    let g_dec = if gamma_dec.is_finite() && gamma_dec > 0.0 && gamma_dec < 1.0 {
+        gamma_dec
+    } else {
+        0.5
+    };
+    let g_inc = if gamma_inc.is_finite() && gamma_inc > 1.0 {
+        gamma_inc
+    } else {
+        2.0
+    };
 
     let mut next = cur;
-    if predicted_reduction.is_finite() && predicted_reduction.abs() > 1e-18 && actual_reduction.is_finite() {
+    if predicted_reduction.is_finite()
+        && predicted_reduction.abs() > 1e-18
+        && actual_reduction.is_finite()
+    {
         let ratio = actual_reduction / predicted_reduction;
         if ratio < e1 {
             next = cur * g_dec;
@@ -10080,7 +15261,11 @@ pub fn update_trust_region_radius(
 }
 
 #[wasm_bindgen]
-pub fn generate_annular_offsets_flat(ray_count: usize, max_radius: f64, ring_count: usize) -> Vec<f64> {
+pub fn generate_annular_offsets_flat(
+    ray_count: usize,
+    max_radius: f64,
+    ring_count: usize,
+) -> Vec<f64> {
     let mut out = Vec::<f64>::new();
     if ray_count == 0 {
         return out;
@@ -10116,7 +15301,11 @@ pub fn generate_annular_offsets_flat(ray_count: usize, max_radius: f64, ring_cou
         let rays_for_this_ring = ((remaining_rays / rings_remaining).max(4)) as usize;
         let angles = rays_for_this_ring;
         let angle_step = (2.0 * std::f64::consts::PI) / (angles as f64);
-        let start_angle = if (idx % 2) == 0 { 0.0 } else { angle_step * 0.5 };
+        let start_angle = if (idx % 2) == 0 {
+            0.0
+        } else {
+            angle_step * 0.5
+        };
 
         for i in 0..angles {
             if remaining_rays == 0 {
@@ -10169,8 +15358,16 @@ pub fn generate_centered_grid_offsets_flat(ray_count: usize, half_extent: f64) -
                 if li.max(lj) != layer {
                     continue;
                 }
-                let u = if grid_size > 1 { ((i as f64) - center) * spacing } else { 0.0 };
-                let v = if grid_size > 1 { ((j as f64) - center) * spacing } else { 0.0 };
+                let u = if grid_size > 1 {
+                    ((i as f64) - center) * spacing
+                } else {
+                    0.0
+                };
+                let v = if grid_size > 1 {
+                    ((j as f64) - center) * spacing
+                } else {
+                    0.0
+                };
                 layer_points.push((u, v));
             }
         }
@@ -10280,7 +15477,7 @@ pub fn matrix_vector_multiply(a_flat: &[f64], x: &[f64], rows: usize, cols: usiz
     if a_flat.len() != rows * cols || x.len() != cols {
         return vec![f64::NAN; rows];
     }
-    
+
     let mut result = vec![0.0; rows];
     for i in 0..rows {
         let row_base = i * cols;
@@ -10311,16 +15508,16 @@ pub fn cholesky_factorization(a_flat: &[f64], n: usize) -> Vec<f64> {
     if a_flat.len() != n * n {
         return Vec::new();
     }
-    
+
     let mut l = vec![0.0_f64; n * n];
-    
+
     for i in 0..n {
         for j in 0..=i {
             let mut sum = a_flat[i * n + j];
             for k in 0..j {
                 sum -= l[i * n + k] * l[j * n + k];
             }
-            
+
             if i == j {
                 if !sum.is_finite() || sum <= 1e-20 {
                     return Vec::new(); // Not positive definite
@@ -10335,7 +15532,7 @@ pub fn cholesky_factorization(a_flat: &[f64], n: usize) -> Vec<f64> {
             }
         }
     }
-    
+
     l
 }
 
@@ -10348,18 +15545,18 @@ pub fn bfgs_update(h_flat: &mut [f64], s: &[f64], y: &[f64], n: usize) -> bool {
     if h_flat.len() != n * n || s.len() != n || y.len() != n {
         return false;
     }
-    
+
     // Compute y^T * s
     let mut y_dot_s = 0.0;
     for i in 0..n {
         y_dot_s += y[i] * s[i];
     }
-    
+
     // Check curvature condition
     if y_dot_s <= 1e-12 {
         return false; // Skip update if curvature condition not satisfied
     }
-    
+
     // Compute H * s
     let mut hs = vec![0.0; n];
     for i in 0..n {
@@ -10369,28 +15566,28 @@ pub fn bfgs_update(h_flat: &mut [f64], s: &[f64], y: &[f64], n: usize) -> bool {
         }
         hs[i] = sum;
     }
-    
+
     // Compute s^T * H * s
     let mut s_dot_hs = 0.0;
     for i in 0..n {
         s_dot_hs += s[i] * hs[i];
     }
-    
+
     if s_dot_hs <= 1e-20 {
         return false;
     }
-    
+
     // Update H: H = H + (y*y^T)/(y^T*s) - (H*s*(H*s)^T)/(s^T*H*s)
     let rho = 1.0 / y_dot_s;
     let gamma = 1.0 / s_dot_hs;
-    
+
     for i in 0..n {
         for j in 0..n {
             let idx = i * n + j;
             h_flat[idx] = h_flat[idx] + rho * y[i] * y[j] - gamma * hs[i] * hs[j];
         }
     }
-    
+
     true
 }
 
@@ -10403,28 +15600,28 @@ pub fn qr_factorization(a_flat: &[f64], rows: usize, cols: usize) -> Vec<f64> {
     if a_flat.len() != rows * cols || rows < cols {
         return Vec::new();
     }
-    
+
     let mut r = a_flat.to_vec();
     let mut q = vec![0.0; rows * rows];
-    
+
     // Initialize Q as identity
     for i in 0..rows {
         q[i * rows + i] = 1.0;
     }
-    
+
     for k in 0..cols.min(rows - 1) {
         // Extract column k from row k onwards
         let mut x = vec![0.0; rows - k];
         for i in k..rows {
             x[i - k] = r[i * cols + k];
         }
-        
+
         // Compute norm
         let norm_x: f64 = x.iter().map(|v| v * v).sum::<f64>().sqrt();
         if norm_x < 1e-14 {
             continue; // Column is already zero
         }
-        
+
         // Compute Householder vector
         let s = if x[0] < 0.0 { 1.0 } else { -1.0 };
         let u1 = x[0] - s * norm_x;
@@ -10433,9 +15630,9 @@ pub fn qr_factorization(a_flat: &[f64], rows: usize, cols: usize) -> Vec<f64> {
         for i in 1..rows - k {
             w[i] = x[i] / u1;
         }
-        
+
         let tau = -s * u1 / norm_x;
-        
+
         // Apply Householder reflection to R
         for j in k..cols {
             let mut sum = 0.0;
@@ -10446,7 +15643,7 @@ pub fn qr_factorization(a_flat: &[f64], rows: usize, cols: usize) -> Vec<f64> {
                 r[(k + i) * cols + j] -= tau * w[i] * sum;
             }
         }
-        
+
         // Apply Householder reflection to Q
         for j in 0..rows {
             let mut sum = 0.0;
@@ -10458,7 +15655,7 @@ pub fn qr_factorization(a_flat: &[f64], rows: usize, cols: usize) -> Vec<f64> {
             }
         }
     }
-    
+
     // Concatenate Q and R into single output vector
     // Format: [n_rows, n_cols, Q_data..., R_data...]
     let mut result = Vec::with_capacity(2 + rows * rows + rows * cols);
@@ -10466,7 +15663,7 @@ pub fn qr_factorization(a_flat: &[f64], rows: usize, cols: usize) -> Vec<f64> {
     result.push(cols as f64);
     result.extend(q);
     result.extend(r);
-    
+
     result
 }
 
@@ -10537,16 +15734,24 @@ pub fn compute_lca_series_from_image_heights(
     let field_len = field_values.len();
     let wl_len = wavelengths.len();
     if field_len == 0 || wl_len == 0 {
-        return Err(JsValue::from_str("compute_lca_series_from_image_heights: empty fields or wavelengths"));
+        return Err(JsValue::from_str(
+            "compute_lca_series_from_image_heights: empty fields or wavelengths",
+        ));
     }
     if image_heights_flat.len() != field_len * wl_len {
-        return Err(JsValue::from_str("compute_lca_series_from_image_heights: image_heights_flat length mismatch"));
+        return Err(JsValue::from_str(
+            "compute_lca_series_from_image_heights: image_heights_flat length mismatch",
+        ));
     }
 
     let reference_index = wavelengths
         .iter()
         .position(|w| (*w - reference_wavelength).abs() < 1e-9)
-        .ok_or_else(|| JsValue::from_str("compute_lca_series_from_image_heights: reference wavelength not found"))?;
+        .ok_or_else(|| {
+            JsValue::from_str(
+                "compute_lca_series_from_image_heights: reference wavelength not found",
+            )
+        })?;
 
     let mut reference_heights = vec![None; field_len];
     for fi in 0..field_len {
@@ -10749,6 +15954,617 @@ fn interp_linear_internal(freq: &[f64], vals: &[f64], x: f64) -> f64 {
     vals[last]
 }
 
+fn dft_magnitude_at_integer_index_internal(samples: &[f64], k: usize) -> f64 {
+    if samples.is_empty() {
+        return 0.0;
+    }
+    let n = samples.len() as f64;
+    let kk = k as f64;
+    let mut re = 0.0_f64;
+    let mut im = 0.0_f64;
+    for (i, v) in samples.iter().copied().enumerate() {
+        let vv = if v.is_finite() { v } else { 0.0 };
+        let phase = -2.0 * std::f64::consts::PI * kk * (i as f64) / n;
+        re += vv * phase.cos();
+        im += vv * phase.sin();
+    }
+    re.hypot(im)
+}
+
+fn sample_lsf_mtf_like_fft_bins_internal(
+    lsf: &[f64],
+    freq_lpmm: f64,
+    df_lpmm: f64,
+    nyquist_lpmm: f64,
+    dc: f64,
+) -> f64 {
+    if lsf.is_empty() || !(dc.is_finite() && dc > 0.0) {
+        return 0.0;
+    }
+    let f = freq_lpmm.max(0.0).min(nyquist_lpmm);
+    if f <= 1e-12 {
+        return 1.0;
+    }
+    let idx = f / df_lpmm.max(1e-12);
+    let max_k = lsf.len() / 2;
+    let k0 = (idx.floor() as usize).min(max_k);
+    let k1 = (k0 + 1).min(max_k);
+    let v0 = (dft_magnitude_at_integer_index_internal(lsf, k0) / dc).clamp(0.0, 1.0);
+    if k1 == k0 {
+        return v0;
+    }
+    let v1 = (dft_magnitude_at_integer_index_internal(lsf, k1) / dc).clamp(0.0, 1.0);
+    let t = (idx - k0 as f64).clamp(0.0, 1.0);
+    (v0 + (v1 - v0) * t).clamp(0.0, 1.0)
+}
+
+fn parse_optional_number_grid(
+    req: &Value,
+    key: &str,
+    size: usize,
+) -> Option<Vec<Vec<Option<f64>>>> {
+    let rows = req.get(key)?.as_array()?;
+    if rows.len() != size {
+        return None;
+    }
+    let mut result = Vec::with_capacity(size);
+    for row in rows {
+        let values = row.as_array()?;
+        if values.len() != size {
+            return None;
+        }
+        result.push(
+            values
+                .iter()
+                .map(|value| value.as_f64().filter(|number| number.is_finite()))
+                .collect(),
+        );
+    }
+    Some(result)
+}
+
+fn parse_psf_ray_hits_um(req: &Value) -> Vec<(f64, f64, f64)> {
+    req.get("rayHitsUm")
+        .and_then(Value::as_array)
+        .map(|hits| {
+            hits.iter()
+                .filter_map(|hit| {
+                    let x_um = hit.get("xUm").and_then(Value::as_f64)?;
+                    let y_um = hit.get("yUm").and_then(Value::as_f64)?;
+                    let weight = hit
+                        .get("weight")
+                        .and_then(Value::as_f64)
+                        .filter(|value| value.is_finite() && *value > 0.0)
+                        .unwrap_or(1.0);
+                    (x_um.is_finite() && y_um.is_finite()).then_some((
+                        x_um / 1000.0,
+                        y_um / 1000.0,
+                        weight,
+                    ))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn median_f64(mut values: Vec<f64>) -> f64 {
+    if values.is_empty() {
+        return 0.0;
+    }
+    values.sort_by(|left, right| left.partial_cmp(right).unwrap_or(std::cmp::Ordering::Equal));
+    let middle = values.len() / 2;
+    if values.len() % 2 == 0 {
+        (values[middle - 1] + values[middle]) * 0.5
+    } else {
+        values[middle]
+    }
+}
+
+fn phase_sampling_diagnostic_waves(grid: &[Vec<Option<f64>>]) -> (f64, usize, bool) {
+    let size = grid.len();
+    if size < 2 {
+        return (0.0, size, false);
+    }
+    let mut dx = Vec::new();
+    let mut dy = Vec::new();
+    for y in 0..size {
+        for x in 0..size {
+            let Some(value) = grid.get(y).and_then(|row| row.get(x)).and_then(|v| *v) else {
+                continue;
+            };
+            if x + 1 < size {
+                if let Some(next) = grid[y][x + 1] {
+                    let delta = next - value;
+                    if delta.is_finite() {
+                        dx.push(delta);
+                    }
+                }
+            }
+            if y + 1 < size {
+                if let Some(next) = grid[y + 1][x] {
+                    let delta = next - value;
+                    if delta.is_finite() {
+                        dy.push(delta);
+                    }
+                }
+            }
+        }
+    }
+    // A constant phase ramp merely translates the PSF. Remove the median ramp
+    // so the diagnostic reacts to unresolved curvature/aberration instead.
+    let median_dx = median_f64(dx.clone());
+    let median_dy = median_f64(dy.clone());
+    let max_adjacent_waves = dx
+        .into_iter()
+        .map(|value| (value - median_dx).abs())
+        .chain(dy.into_iter().map(|value| (value - median_dy).abs()))
+        .fold(0.0_f64, f64::max);
+    let required = (((size - 1) as f64 * 2.0 * max_adjacent_waves) + 1.0)
+        .ceil()
+        .max(size as f64) as usize;
+    (max_adjacent_waves, required, max_adjacent_waves > 0.5)
+}
+
+fn gaussian_blur_separable(grid: &mut Vec<Vec<f64>>, sigma_x: f64, sigma_y: f64) {
+    let size = grid.len();
+    if size == 0 {
+        return;
+    }
+    let build_kernel = |sigma: f64| -> Vec<f64> {
+        if !sigma.is_finite() || sigma < 0.35 {
+            return vec![1.0];
+        }
+        let sigma = sigma.min(24.0);
+        let radius = (sigma * 3.0).ceil() as isize;
+        let mut kernel: Vec<f64> = (-radius..=radius)
+            .map(|offset| (-0.5 * (offset as f64 / sigma).powi(2)).exp())
+            .collect();
+        let sum: f64 = kernel.iter().sum();
+        if sum > 0.0 {
+            for value in &mut kernel {
+                *value /= sum;
+            }
+        }
+        kernel
+    };
+    let kernel_x = build_kernel(sigma_x);
+    let kernel_y = build_kernel(sigma_y);
+    if kernel_x.len() > 1 {
+        let radius = (kernel_x.len() / 2) as isize;
+        let source = grid.clone();
+        for y in 0..size {
+            for x in 0..size {
+                let mut value = 0.0;
+                for (index, weight) in kernel_x.iter().enumerate() {
+                    let sx = (x as isize + index as isize - radius)
+                        .clamp(0, size.saturating_sub(1) as isize)
+                        as usize;
+                    value += source[y][sx] * weight;
+                }
+                grid[y][x] = value;
+            }
+        }
+    }
+    if kernel_y.len() > 1 {
+        let radius = (kernel_y.len() / 2) as isize;
+        let source = grid.clone();
+        for y in 0..size {
+            for x in 0..size {
+                let mut value = 0.0;
+                for (index, weight) in kernel_y.iter().enumerate() {
+                    let sy = (y as isize + index as isize - radius)
+                        .clamp(0, size.saturating_sub(1) as isize)
+                        as usize;
+                    value += source[sy][x] * weight;
+                }
+                grid[y][x] = value;
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct DetectorSamplingEstimate {
+    line_like: bool,
+    axis_x: f64,
+    axis_y: f64,
+    spacing_um: f64,
+}
+
+fn estimate_detector_sampling(hits: &[(f64, f64, f64)]) -> DetectorSamplingEstimate {
+    if hits.len() < 3 {
+        return DetectorSamplingEstimate {
+            line_like: false,
+            axis_x: 1.0,
+            axis_y: 0.0,
+            spacing_um: 0.0,
+        };
+    }
+
+    let weight_sum = hits
+        .iter()
+        .map(|(_, _, weight)| weight.max(0.0))
+        .sum::<f64>()
+        .max(1.0e-30);
+    let center_x = hits
+        .iter()
+        .map(|(x, _, weight)| x * weight.max(0.0))
+        .sum::<f64>()
+        / weight_sum;
+    let center_y = hits
+        .iter()
+        .map(|(_, y, weight)| y * weight.max(0.0))
+        .sum::<f64>()
+        / weight_sum;
+    let mut cov_xx = 0.0_f64;
+    let mut cov_xy = 0.0_f64;
+    let mut cov_yy = 0.0_f64;
+    for (x, y, weight) in hits {
+        let dx = (x - center_x) * 1000.0;
+        let dy = (y - center_y) * 1000.0;
+        let weight = weight.max(0.0);
+        cov_xx += weight * dx * dx;
+        cov_xy += weight * dx * dy;
+        cov_yy += weight * dy * dy;
+    }
+    cov_xx /= weight_sum;
+    cov_xy /= weight_sum;
+    cov_yy /= weight_sum;
+
+    let trace = cov_xx + cov_yy;
+    let discriminant = ((cov_xx - cov_yy).powi(2) + 4.0 * cov_xy * cov_xy).sqrt();
+    let major = ((trace + discriminant) * 0.5).max(0.0);
+    let minor = ((trace - discriminant) * 0.5).max(0.0);
+    let (mut axis_x, mut axis_y) = if cov_xy.abs() > 1.0e-24 {
+        (major - cov_yy, cov_xy)
+    } else if cov_xx >= cov_yy {
+        (1.0, 0.0)
+    } else {
+        (0.0, 1.0)
+    };
+    let axis_norm = axis_x.hypot(axis_y);
+    if axis_norm > 0.0 {
+        axis_x /= axis_norm;
+        axis_y /= axis_norm;
+    }
+    let line_like = major > 0.0 && minor / major.max(1.0e-30) < 1.0e-3;
+
+    if line_like {
+        let mut projected = hits
+            .iter()
+            .map(|(x, y, _)| {
+                ((x - center_x) * 1000.0) * axis_x + ((y - center_y) * 1000.0) * axis_y
+            })
+            .filter(|value| value.is_finite())
+            .collect::<Vec<_>>();
+        projected
+            .sort_by(|left, right| left.partial_cmp(right).unwrap_or(std::cmp::Ordering::Equal));
+        let span = projected
+            .last()
+            .zip(projected.first())
+            .map(|(max, min)| max - min)
+            .unwrap_or(0.0)
+            .max(0.0);
+        let nominal_levels = (hits.len() as f64).sqrt().round().max(2.0);
+        let nominal_spacing = span / (nominal_levels - 1.0).max(1.0);
+        let minimum_gap = (nominal_spacing * 0.2).max(span * 1.0e-9).max(1.0e-12);
+        let maximum_gap = (nominal_spacing * 5.0).max(minimum_gap);
+        let gaps = projected
+            .windows(2)
+            .map(|pair| pair[1] - pair[0])
+            .filter(|gap| gap.is_finite() && *gap >= minimum_gap && *gap <= maximum_gap)
+            .collect::<Vec<_>>();
+        let measured_spacing = median_f64(gaps);
+        return DetectorSamplingEstimate {
+            line_like: true,
+            axis_x,
+            axis_y,
+            spacing_um: if measured_spacing > 0.0 {
+                measured_spacing
+            } else {
+                nominal_spacing
+            },
+        };
+    }
+
+    // For a 2-D detector footprint, use a local nearest-neighbour estimate.
+    // X-ordering plus a small neighbourhood keeps this O(N log N) while
+    // avoiding the OPD-grid-size assumption that caused visible dot lattices.
+    let mut points = hits
+        .iter()
+        .map(|(x, y, _)| (x * 1000.0, y * 1000.0))
+        .filter(|(x, y)| x.is_finite() && y.is_finite())
+        .collect::<Vec<_>>();
+    points.sort_by(|left, right| {
+        left.0
+            .partial_cmp(&right.0)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| {
+                left.1
+                    .partial_cmp(&right.1)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+    });
+    let mut nearest = Vec::with_capacity(points.len());
+    for index in 0..points.len() {
+        let mut best = f64::INFINITY;
+        let start = index.saturating_sub(24);
+        let end = (index + 25).min(points.len());
+        for other in start..end {
+            if other == index {
+                continue;
+            }
+            let distance =
+                (points[index].0 - points[other].0).hypot(points[index].1 - points[other].1);
+            if distance > 1.0e-12 && distance < best {
+                best = distance;
+            }
+        }
+        if best.is_finite() {
+            nearest.push(best);
+        }
+    }
+    DetectorSamplingEstimate {
+        line_like: false,
+        axis_x,
+        axis_y,
+        spacing_um: median_f64(nearest),
+    }
+}
+
+fn tent_blur_oriented(grid: &mut Vec<Vec<f64>>, radius_pixels: f64, axis_x: f64, axis_y: f64) {
+    let size = grid.len();
+    if size == 0 || !radius_pixels.is_finite() || radius_pixels < 0.75 {
+        return;
+    }
+    let radius_pixels = radius_pixels.min(48.0);
+    let radius = radius_pixels.ceil() as isize;
+    let mut kernel = (-radius..=radius)
+        .map(|offset| {
+            let distance = (offset as f64).abs();
+            (1.0 - distance / radius_pixels).max(0.0)
+        })
+        .collect::<Vec<_>>();
+    let kernel_sum = kernel.iter().sum::<f64>();
+    if kernel_sum <= 0.0 {
+        return;
+    }
+    for weight in &mut kernel {
+        *weight /= kernel_sum;
+    }
+
+    let source = grid.clone();
+    let sample_bilinear = |x: f64, y: f64| -> f64 {
+        if x < 0.0 || y < 0.0 || x > (size - 1) as f64 || y > (size - 1) as f64 {
+            return 0.0;
+        }
+        let x0 = x.floor() as usize;
+        let y0 = y.floor() as usize;
+        let x1 = (x0 + 1).min(size - 1);
+        let y1 = (y0 + 1).min(size - 1);
+        let tx = x - x0 as f64;
+        let ty = y - y0 as f64;
+        source[y0][x0] * (1.0 - tx) * (1.0 - ty)
+            + source[y0][x1] * tx * (1.0 - ty)
+            + source[y1][x0] * (1.0 - tx) * ty
+            + source[y1][x1] * tx * ty
+    };
+    for y in 0..size {
+        for x in 0..size {
+            let mut value = 0.0;
+            for (index, weight) in kernel.iter().enumerate() {
+                let offset = index as isize - radius;
+                value += sample_bilinear(
+                    x as f64 + axis_x * offset as f64,
+                    y as f64 + axis_y * offset as f64,
+                ) * weight;
+            }
+            grid[y][x] = value;
+        }
+    }
+}
+
+fn fwhm_profile_pixels(profile: &[f64], center: usize) -> f64 {
+    if profile.is_empty() || center >= profile.len() {
+        return 0.0;
+    }
+    let peak = profile[center];
+    if !peak.is_finite() || peak <= 0.0 {
+        return 0.0;
+    }
+    let half = peak * 0.5;
+    let mut left = center;
+    while left > 0 && profile[left] >= half {
+        left -= 1;
+    }
+    let mut right = center;
+    while right + 1 < profile.len() && profile[right] >= half {
+        right += 1;
+    }
+    right.saturating_sub(left) as f64
+}
+
+fn run_hybrid_geometric_psf_value(
+    req: &Value,
+    raw_opd_grid: &[Vec<Option<f64>>],
+    hit_x_grid: Option<&[Vec<Option<f64>>]>,
+    hit_y_grid: Option<&[Vec<Option<f64>>]>,
+    requested_pixel_size_um: f64,
+) -> Result<Value, JsValue> {
+    let grid_size = raw_opd_grid.len();
+    let output_size = req
+        .get("hybridOutputSize")
+        .and_then(Value::as_u64)
+        .unwrap_or(512)
+        .clamp(128, 1024) as usize;
+    let amplitude_grid = parse_optional_number_grid(req, "gridAmplitude", grid_size);
+    let mut hits = parse_psf_ray_hits_um(req);
+    if hits.len() < 3 {
+        hits.clear();
+        if let (Some(hit_x_grid), Some(hit_y_grid)) = (hit_x_grid, hit_y_grid) {
+            for y in 0..grid_size {
+                for x in 0..grid_size {
+                    if raw_opd_grid[y][x].is_none() {
+                        continue;
+                    }
+                    let (Some(hit_x), Some(hit_y)) = (hit_x_grid[y][x], hit_y_grid[y][x]) else {
+                        continue;
+                    };
+                    let amplitude = amplitude_grid
+                        .as_ref()
+                        .and_then(|grid| grid[y][x])
+                        .unwrap_or(1.0)
+                        .max(0.0);
+                    let weight = amplitude * amplitude;
+                    if hit_x.is_finite() && hit_y.is_finite() && weight > 0.0 {
+                        hits.push((hit_x, hit_y, weight));
+                    }
+                }
+            }
+        }
+    }
+    if hits.len() < 3 {
+        return Err(JsValue::from_str(
+            "run_native_psf_from_opd_wasm_json: hybrid mode has too few detector hits",
+        ));
+    }
+    let (mut min_x, mut max_x, mut min_y, mut max_y) = (
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+    );
+    for (x, y, _) in &hits {
+        min_x = min_x.min(*x);
+        max_x = max_x.max(*x);
+        min_y = min_y.min(*y);
+        max_y = max_y.max(*y);
+    }
+    let span_x_um = ((max_x - min_x) * 1000.0).max(0.0);
+    let span_y_um = ((max_y - min_y) * 1000.0).max(0.0);
+    let center_x = (min_x + max_x) * 0.5;
+    let center_y = (min_y + max_y) * 0.5;
+    let default_fwhm = requested_pixel_size_um * 4.112;
+    let diffraction_fwhm_x_um = req
+        .get("diffractionFwhmXUm")
+        .and_then(Value::as_f64)
+        .filter(|value| value.is_finite() && *value > 0.0)
+        .unwrap_or(default_fwhm);
+    let diffraction_fwhm_y_um = req
+        .get("diffractionFwhmYUm")
+        .and_then(Value::as_f64)
+        .filter(|value| value.is_finite() && *value > 0.0)
+        .unwrap_or(default_fwhm);
+    let blur_margin_um = 3.0 * diffraction_fwhm_x_um.max(diffraction_fwhm_y_um);
+    let field_of_view_um = (span_x_um.max(span_y_um) * 1.12 + 2.0 * blur_margin_um)
+        .max(requested_pixel_size_um * output_size as f64)
+        .max(1.0e-6);
+    let pixel_size_um = field_of_view_um / output_size as f64;
+    let center_pixel = (output_size as f64 - 1.0) * 0.5;
+    let mut image = vec![vec![0.0_f64; output_size]; output_size];
+    for (hit_x, hit_y, weight) in &hits {
+        let px = center_pixel + ((*hit_x - center_x) * 1000.0) / pixel_size_um;
+        let py = center_pixel + ((*hit_y - center_y) * 1000.0) / pixel_size_um;
+        if px < 0.0 || py < 0.0 || px > (output_size - 1) as f64 || py > (output_size - 1) as f64 {
+            continue;
+        }
+        let x0 = px.floor() as usize;
+        let y0 = py.floor() as usize;
+        let x1 = (x0 + 1).min(output_size - 1);
+        let y1 = (y0 + 1).min(output_size - 1);
+        let tx = px - x0 as f64;
+        let ty = py - y0 as f64;
+        image[y0][x0] += weight * (1.0 - tx) * (1.0 - ty);
+        image[y0][x1] += weight * tx * (1.0 - ty);
+        image[y1][x0] += weight * (1.0 - tx) * ty;
+        image[y1][x1] += weight * tx * ty;
+    }
+    let sampling = estimate_detector_sampling(&hits);
+    if sampling.line_like {
+        // A line focus collapses one pupil dimension. Reconstruct the missing
+        // detector density along its measured principal axis with a tent
+        // kernel. This is a partition-of-unity interpolation for uniformly
+        // spaced samples and therefore removes the artificial dotted lattice
+        // without increasing the traced ray count.
+        tent_blur_oriented(
+            &mut image,
+            2.0 * sampling.spacing_um / pixel_size_um,
+            sampling.axis_x,
+            sampling.axis_y,
+        );
+    } else if sampling.spacing_um > 0.0 {
+        let sample_sigma_pixels = (sampling.spacing_um * 1.4 / 2.354_820_045) / pixel_size_um;
+        gaussian_blur_separable(&mut image, sample_sigma_pixels, sample_sigma_pixels);
+    }
+    let sigma_scale = 1.0 / 2.354_820_045;
+    gaussian_blur_separable(
+        &mut image,
+        diffraction_fwhm_x_um * sigma_scale / pixel_size_um,
+        diffraction_fwhm_y_um * sigma_scale / pixel_size_um,
+    );
+    let mut peak = 0.0_f64;
+    let mut peak_x = output_size / 2;
+    let mut peak_y = output_size / 2;
+    let mut energy = 0.0_f64;
+    for (y, row) in image.iter().enumerate() {
+        for (x, value) in row.iter().enumerate() {
+            energy += *value;
+            if *value > peak {
+                peak = *value;
+                peak_x = x;
+                peak_y = y;
+            }
+        }
+    }
+    if peak > 0.0 {
+        for row in &mut image {
+            for value in row {
+                *value /= peak;
+            }
+        }
+    }
+    let x_profile = image.get(peak_y).cloned().unwrap_or_default();
+    let y_profile: Vec<f64> = image
+        .iter()
+        .map(|row| row.get(peak_x).copied().unwrap_or(0.0))
+        .collect();
+    let fwhm_x = fwhm_profile_pixels(&x_profile, peak_x) * pixel_size_um;
+    let fwhm_y = fwhm_profile_pixels(&y_profile, peak_y) * pixel_size_um;
+    let (max_adjacent_waves, required_pupil_sampling, phase_undersampled) =
+        phase_sampling_diagnostic_waves(raw_opd_grid);
+    Ok(serde_json::json!({
+        "backend": "web-rust-wasm-hybrid-psf",
+        "gridSize": grid_size,
+        "fftSize": output_size,
+        "pixelSizeUm": pixel_size_um,
+        "fieldOfViewUm": field_of_view_um,
+        "geometricSpanUm": { "x": span_x_um, "y": span_y_um },
+        "geometricSampling": {
+            "mode": if sampling.line_like { "line" } else { "area" },
+            "rayCount": hits.len(),
+            "effectiveSpacingUm": sampling.spacing_um,
+            "axis": { "x": sampling.axis_x, "y": sampling.axis_y }
+        },
+        "method": "hybrid-geometric",
+        "phaseSampling": {
+            "maxAdjacentWaves": max_adjacent_waves,
+            "requiredPupilSampling": required_pupil_sampling,
+            "undersampled": phase_undersampled
+        },
+        "diagnostic": "Coherent FFT sampling was insufficient; detector-plane ray density was convolved with the diffraction kernel.",
+        "psfData": image,
+        "metrics": {
+            "strehlRatio": 0.0,
+            "fwhm": { "x": fwhm_x, "y": fwhm_y, "average": (fwhm_x + fwhm_y) * 0.5 },
+            "peakIntensity": 1.0,
+            "totalEnergy": if peak > 0.0 { energy / peak } else { 0.0 },
+            "encircledEnergy": [],
+            "centerPosition": { "x": peak_x, "y": peak_y }
+        },
+        "message": "Computed via Rust-WASM hybrid geometric + diffraction PSF"
+    }))
+}
+
 /// Compute PSF from an OPD map grid (grids are in *waves*, nulls = outside pupil).
 /// Matches the Tauri-native `run_native_psf_map` logic.
 ///
@@ -10764,18 +16580,16 @@ fn interp_linear_internal(freq: &[f64], vals: &[f64], x: f64) -> f64 {
 /// }
 /// ```
 /// Output JSON: `{ backend, gridSize, fftSize, psfData: number[][], message }`
-#[wasm_bindgen]
-pub fn run_native_psf_from_opd_wasm_json(req_json: String) -> Result<JsValue, JsValue> {
+fn run_native_psf_from_opd_value(req: &Value) -> Result<Value, JsValue> {
     use std::f64::consts::PI;
-
-    let req: Value = serde_json::from_str(&req_json)
-        .map_err(|e| JsValue::from_str(&format!("run_native_psf_from_opd_wasm_json: JSON parse: {}", e)))?;
 
     // ── Extract inputs ────────────────────────────────────────────────────────
     let raw_opd_arr = req
         .get("rawOpdGrid")
         .and_then(|v| v.as_array())
-        .ok_or_else(|| JsValue::from_str("run_native_psf_from_opd_wasm_json: rawOpdGrid missing"))?;
+        .ok_or_else(|| {
+            JsValue::from_str("run_native_psf_from_opd_wasm_json: rawOpdGrid missing")
+        })?;
 
     let display_opd_arr = req
         .get("displayOpdGrid")
@@ -10786,7 +16600,9 @@ pub fn run_native_psf_from_opd_wasm_json(req_json: String) -> Result<JsValue, Js
         .get("wavelengthUm")
         .and_then(|v| v.as_f64())
         .filter(|v| v.is_finite() && *v > 0.0)
-        .ok_or_else(|| JsValue::from_str("run_native_psf_from_opd_wasm_json: wavelengthUm must be > 0"))?;
+        .ok_or_else(|| {
+            JsValue::from_str("run_native_psf_from_opd_wasm_json: wavelengthUm must be > 0")
+        })?;
 
     let pixel_size_um = req
         .get("pixelSizeUm")
@@ -10794,10 +16610,7 @@ pub fn run_native_psf_from_opd_wasm_json(req_json: String) -> Result<JsValue, Js
         .filter(|v| v.is_finite() && *v > 0.0)
         .unwrap_or(1.0);
 
-    let zero_pad_to = req
-        .get("zeroPadTo")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0) as usize;
+    let zero_pad_to = req.get("zeroPadTo").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
 
     let _remove_tilt = req
         .get("removeTilt")
@@ -10811,16 +16624,97 @@ pub fn run_native_psf_from_opd_wasm_json(req_json: String) -> Result<JsValue, Js
         ));
     }
 
+    let raw_opd_grid = parse_optional_number_grid(req, "rawOpdGrid", grid_n).ok_or_else(|| {
+        JsValue::from_str("run_native_psf_from_opd_wasm_json: rawOpdGrid must be square")
+    })?;
+    let diagnostic_opd_grid = parse_optional_number_grid(req, "displayOpdGrid", grid_n)
+        .unwrap_or_else(|| raw_opd_grid.clone());
+    let target_hit_x_grid = parse_optional_number_grid(req, "targetHitXGridMm", grid_n);
+    let target_hit_y_grid = parse_optional_number_grid(req, "targetHitYGridMm", grid_n);
+    let direct_ray_hits = parse_psf_ray_hits_um(req);
+    let requested_mode = req
+        .get("propagationMode")
+        .and_then(Value::as_str)
+        .unwrap_or("coherent-fft")
+        .trim()
+        .to_ascii_lowercase();
+    let (max_adjacent_waves, required_pupil_sampling, phase_undersampled) =
+        phase_sampling_diagnostic_waves(&diagnostic_opd_grid);
+    let requested_fft_size = zero_pad_to.max(grid_n);
+    let coherent_field_of_view_um = pixel_size_um * requested_fft_size as f64;
+    let geometric_span = if direct_ray_hits.len() >= 3 {
+        let (mut min_x, mut max_x, mut min_y, mut max_y) = (
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+        );
+        for (hit_x, hit_y, _) in &direct_ray_hits {
+            min_x = min_x.min(*hit_x);
+            max_x = max_x.max(*hit_x);
+            min_y = min_y.min(*hit_y);
+            max_y = max_y.max(*hit_y);
+        }
+        Some(((max_x - min_x) * 1000.0, (max_y - min_y) * 1000.0))
+    } else {
+        target_hit_x_grid
+            .as_ref()
+            .zip(target_hit_y_grid.as_ref())
+            .and_then(|(x_grid, y_grid)| {
+                let mut min_x = f64::INFINITY;
+                let mut max_x = f64::NEG_INFINITY;
+                let mut min_y = f64::INFINITY;
+                let mut max_y = f64::NEG_INFINITY;
+                let mut count = 0usize;
+                for y in 0..grid_n {
+                    for x in 0..grid_n {
+                        if raw_opd_grid[y][x].is_none() {
+                            continue;
+                        }
+                        if let (Some(hit_x), Some(hit_y)) = (x_grid[y][x], y_grid[y][x]) {
+                            min_x = min_x.min(hit_x);
+                            max_x = max_x.max(hit_x);
+                            min_y = min_y.min(hit_y);
+                            max_y = max_y.max(hit_y);
+                            count += 1;
+                        }
+                    }
+                }
+                (count >= 3).then_some(((max_x - min_x) * 1000.0, (max_y - min_y) * 1000.0))
+            })
+    };
+    let geometric_exceeds_fft = geometric_span
+        .map(|(span_x, span_y)| span_x.max(span_y) > coherent_field_of_view_um * 0.75)
+        .unwrap_or(false);
+    let use_hybrid = requested_mode == "hybrid-geometric"
+        || (requested_mode == "auto" && (phase_undersampled || geometric_exceeds_fft));
+    if use_hybrid {
+        if direct_ray_hits.len() >= 3
+            || (target_hit_x_grid.is_some() && target_hit_y_grid.is_some())
+        {
+            return run_hybrid_geometric_psf_value(
+                req,
+                &diagnostic_opd_grid,
+                target_hit_x_grid.as_deref(),
+                target_hit_y_grid.as_deref(),
+                pixel_size_um,
+            );
+        }
+    }
+
     // ── Build complex pupil ───────────────────────────────────────────────────
     // phase = −2π × opd_um / λ_um  =  −2π × opd_waves
     let phase_scale = -2.0 * PI / wavelength_um;
 
     let mut real_grid = vec![vec![0.0_f64; grid_n]; grid_n];
     let mut imag_grid = vec![vec![0.0_f64; grid_n]; grid_n];
+    let mut n_pupil: usize = 0;
 
     for iy in 0..grid_n {
         let row_raw = raw_opd_arr.get(iy).and_then(|r| r.as_array());
-        let row_display = display_opd_arr.and_then(|d| d.get(iy)).and_then(|r| r.as_array());
+        let row_display = display_opd_arr
+            .and_then(|d| d.get(iy))
+            .and_then(|r| r.as_array());
         let row_len = row_raw.map(|r| r.len()).unwrap_or(0);
 
         for ix in 0..row_len.min(grid_n) {
@@ -10842,6 +16736,7 @@ pub fn run_native_psf_from_opd_wasm_json(req_json: String) -> Result<JsValue, Js
             let phase = phase_scale * opd_um;
             real_grid[iy][ix] = phase.cos();
             imag_grid[iy][ix] = phase.sin();
+            n_pupil += 1;
         }
     }
 
@@ -10859,17 +16754,51 @@ pub fn run_native_psf_from_opd_wasm_json(req_json: String) -> Result<JsValue, Js
     // ── Intensity, normalise, fftShift ────────────────────────────────────────
     let mut intensity = vec![vec![0.0_f64; fft_size]; fft_size];
     let mut peak = 0.0_f64;
+    let mut total_energy = 0.0_f64;
     for y in 0..fft_size {
         for x in 0..fft_size {
             let re = fft_real[y][x];
             let im = fft_imag[y][x];
             let v = re * re + im * im;
             intensity[y][x] = v;
+            total_energy += v;
             if v > peak {
                 peak = v;
             }
         }
     }
+    let include_complex_field = req
+        .get("includeComplexField")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let complex_field = if include_complex_field && total_energy > 0.0 {
+        let normalization = total_energy.sqrt();
+        let field_real = fft_shift_2d_internal(
+            fft_real
+                .iter()
+                .map(|row| row.iter().map(|value| value / normalization).collect())
+                .collect(),
+        );
+        let field_imag = fft_shift_2d_internal(
+            fft_imag
+                .iter()
+                .map(|row| row.iter().map(|value| value / normalization).collect())
+                .collect(),
+        );
+        Some((field_real, field_imag))
+    } else {
+        None
+    };
+
+    // Strehl = actual_peak / ideal_peak where ideal_peak = n_pupil² (unnormalized FFT)
+    let ideal_peak = (n_pupil as f64) * (n_pupil as f64);
+    let strehl_ratio = if ideal_peak > 0.0 {
+        (peak / ideal_peak).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let total_energy_norm = if peak > 0.0 { total_energy / peak } else { 0.0 };
+
     if peak > 0.0 {
         for row in &mut intensity {
             for v in row.iter_mut() {
@@ -10880,18 +16809,117 @@ pub fn run_native_psf_from_opd_wasm_json(req_json: String) -> Result<JsValue, Js
 
     let psf = fft_shift_2d_internal(intensity);
 
-    // ── Serialize ─────────────────────────────────────────────────────────────
-    let serializer = serde_wasm_bindgen::Serializer::json_compatible();
-    serde_json::json!({
+    // ── Metrics: FWHM from shifted PSF profiles ───────────────────────────────
+    let (psf_peak_y, psf_peak_x) = {
+        let mut py = fft_size / 2;
+        let mut px = fft_size / 2;
+        let mut pv = 0.0_f64;
+        for y in 0..fft_size {
+            for x in 0..fft_size {
+                if psf[y][x] > pv {
+                    pv = psf[y][x];
+                    py = y;
+                    px = x;
+                }
+            }
+        }
+        (py, px)
+    };
+
+    let half_max = 0.5_f64; // PSF is normalized to 1.0 at peak
+    let fwhm_pixels = |profile: &[f64], center: usize| -> f64 {
+        if profile.is_empty() {
+            return 0.0;
+        }
+        let mut left = center;
+        let mut right = center;
+        for i in (0..=center.min(profile.len().saturating_sub(1))).rev() {
+            if profile[i] < half_max {
+                left = i;
+                break;
+            }
+        }
+        for i in center..profile.len() {
+            if profile[i] < half_max {
+                right = i;
+                break;
+            }
+        }
+        right.saturating_sub(left) as f64
+    };
+
+    let x_profile: &[f64] = if psf_peak_y < fft_size {
+        &psf[psf_peak_y]
+    } else {
+        &[]
+    };
+    let y_profile: Vec<f64> = (0..fft_size)
+        .map(|yy| {
+            if yy < psf.len() && psf_peak_x < psf[yy].len() {
+                psf[yy][psf_peak_x]
+            } else {
+                0.0
+            }
+        })
+        .collect();
+    let fwhm_x = fwhm_pixels(x_profile, psf_peak_x) * pixel_size_um;
+    let fwhm_y = fwhm_pixels(&y_profile, psf_peak_y) * pixel_size_um;
+    let fwhm_avg = (fwhm_x + fwhm_y) * 0.5;
+
+    let mut response = serde_json::json!({
         "backend": "web-rust-wasm-psf",
         "gridSize": grid_n,
         "fftSize": fft_size,
         "pixelSizeUm": pixel_size_um,
+        "fieldOfViewUm": pixel_size_um * fft_size as f64,
+        "method": "coherent-fft",
+        "geometricSpanUm": geometric_span.map(|(x, y)| serde_json::json!({ "x": x, "y": y })),
+        "phaseSampling": {
+            "maxAdjacentWaves": max_adjacent_waves,
+            "requiredPupilSampling": required_pupil_sampling,
+            "undersampled": phase_undersampled
+        },
+        "diagnostic": if requested_mode == "auto" && use_hybrid && target_hit_x_grid.is_none() {
+            "Hybrid PSF was requested by the sampling diagnostic, but detector hit coordinates were unavailable; coherent FFT was retained."
+        } else if phase_undersampled {
+            "Coherent FFT phase sampling is below Nyquist. Increase pupil sampling or use Auto with detector hit coordinates."
+        } else {
+            "Coherent FFT sampling is adequate."
+        },
         "psfData": psf,
+        "metrics": {
+            "strehlRatio": strehl_ratio,
+            "fwhm": {
+                "x": fwhm_x,
+                "y": fwhm_y,
+                "average": fwhm_avg
+            },
+            "peakIntensity": 1.0,
+            "totalEnergy": total_energy_norm
+        },
+        "strehlRatio": strehl_ratio,
         "message": "Computed via WASM PSF (run_native_psf_from_opd_wasm_json)"
-    })
-    .serialize(&serializer)
-    .map_err(|e| JsValue::from_str(&format!("serialize error: {}", e)))
+    });
+    if let Some((field_real, field_imag)) = complex_field {
+        response["fieldReal"] = serde_json::json!(field_real);
+        response["fieldImag"] = serde_json::json!(field_imag);
+    }
+    Ok(response)
+}
+
+#[wasm_bindgen]
+pub fn run_native_psf_from_opd_wasm_json(req_json: String) -> Result<JsValue, JsValue> {
+    let req: Value = serde_json::from_str(&req_json).map_err(|e| {
+        JsValue::from_str(&format!(
+            "run_native_psf_from_opd_wasm_json: JSON parse: {}",
+            e
+        ))
+    })?;
+    let response = run_native_psf_from_opd_value(&req)?;
+    let serializer = serde_wasm_bindgen::Serializer::json_compatible();
+    response
+        .serialize(&serializer)
+        .map_err(|e| JsValue::from_str(&format!("serialize error: {}", e)))
 }
 
 /// Compute sagittal & tangential MTF from a (fft-shifted) PSF grid.
@@ -10915,11 +16943,7 @@ pub fn run_native_psf_from_opd_wasm_json(req_json: String) -> Result<JsValue, Js
 ///   "targetMtfTangential": number|null, "targetMtfSagittal": number|null
 /// }
 /// ```
-#[wasm_bindgen]
-pub fn run_native_mtf_from_psf_wasm_json(req_json: String) -> Result<JsValue, JsValue> {
-    let req: Value = serde_json::from_str(&req_json)
-        .map_err(|e| JsValue::from_str(&format!("run_native_mtf_from_psf_wasm_json: JSON parse: {}", e)))?;
-
+fn run_native_mtf_from_psf_value(req: &Value) -> Result<Value, JsValue> {
     let psf_data = req
         .get("psfData")
         .and_then(|v| v.as_array())
@@ -10929,7 +16953,9 @@ pub fn run_native_mtf_from_psf_wasm_json(req_json: String) -> Result<JsValue, Js
         .get("pixelSizeUm")
         .and_then(|v| v.as_f64())
         .filter(|v| v.is_finite() && *v > 0.0)
-        .ok_or_else(|| JsValue::from_str("run_native_mtf_from_psf_wasm_json: pixelSizeUm must be > 0"))?;
+        .ok_or_else(|| {
+            JsValue::from_str("run_native_mtf_from_psf_wasm_json: pixelSizeUm must be > 0")
+        })?;
 
     let n = psf_data.len();
     if n == 0 {
@@ -10955,6 +16981,22 @@ pub fn run_native_mtf_from_psf_wasm_json(req_json: String) -> Result<JsValue, Js
         .get("targetFrequencyLpmm")
         .and_then(|v| v.as_f64())
         .filter(|v| v.is_finite() && *v >= 0.0);
+    let sample_frequencies_lpmm = req
+        .get("sampleFrequenciesLpmm")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_f64())
+                .filter(|v| v.is_finite() && *v >= 0.0)
+                .map(|v| v.min(nyquist_lpmm))
+                .collect::<Vec<f64>>()
+        })
+        .unwrap_or_default();
+    let direct_eval_only = req
+        .get("directEvalOnly")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+        && !sample_frequencies_lpmm.is_empty();
 
     // ── Build PSF grid ────────────────────────────────────────────────────────
     let mut psf_real = vec![vec![0.0_f64; n]; n];
@@ -10968,6 +17010,64 @@ pub fn run_native_mtf_from_psf_wasm_json(req_json: String) -> Result<JsValue, Js
             psf_real[y][x] = if v.is_finite() { v } else { 0.0 };
         }
     }
+
+    if direct_eval_only && !sample_frequencies_lpmm.is_empty() {
+        let mut lsf_x = vec![0.0_f64; n];
+        let mut lsf_y = vec![0.0_f64; n];
+        for y in 0..n {
+            for x in 0..n {
+                let v = psf_real[y][x];
+                lsf_x[x] += v;
+                lsf_y[y] += v;
+            }
+        }
+        let dc = lsf_x.iter().copied().sum::<f64>().abs().max(1e-12);
+        let df_lpmm = (1.0 / (n as f64 * pixel_size_um)) * 1000.0;
+
+        let mut sampled_tan = sample_frequencies_lpmm
+            .iter()
+            .map(|f| sample_lsf_mtf_like_fft_bins_internal(&lsf_y, *f, df_lpmm, nyquist_lpmm, dc))
+            .collect::<Vec<f64>>();
+        let mut sampled_sag = sample_frequencies_lpmm
+            .iter()
+            .map(|f| sample_lsf_mtf_like_fft_bins_internal(&lsf_x, *f, df_lpmm, nyquist_lpmm, dc))
+            .collect::<Vec<f64>>();
+        for (idx, f) in sample_frequencies_lpmm.iter().enumerate() {
+            if *f <= 1e-12 {
+                if let Some(v) = sampled_tan.get_mut(idx) {
+                    *v = 1.0;
+                }
+                if let Some(v) = sampled_sag.get_mut(idx) {
+                    *v = 1.0;
+                }
+            }
+        }
+
+        let (target_tan, target_sag) = target_freq
+            .map(|tf| {
+                (
+                    sample_lsf_mtf_like_fft_bins_internal(&lsf_y, tf, df_lpmm, nyquist_lpmm, dc),
+                    sample_lsf_mtf_like_fft_bins_internal(&lsf_x, tf, df_lpmm, nyquist_lpmm, dc),
+                )
+            })
+            .map(|(t, s)| (Value::from(t), Value::from(s)))
+            .unwrap_or((Value::Null, Value::Null));
+
+        return Ok(serde_json::json!({
+            "backend": "web-rust-wasm-mtf-direct-lsf",
+            "frequencyAxis": Vec::<f64>::new(),
+            "mtfTangential": Vec::<f64>::new(),
+            "mtfSagittal": Vec::<f64>::new(),
+            "sampledFrequenciesLpmm": Value::from(sample_frequencies_lpmm),
+            "sampledMtfTangential": Value::from(sampled_tan),
+            "sampledMtfSagittal": Value::from(sampled_sag),
+            "nyquistLpmm": nyquist_lpmm,
+            "targetMtfTangential": target_tan,
+            "targetMtfSagittal": target_sag,
+            "message": "Computed via WASM direct sampled MTF (LSF DFT)",
+        }));
+    }
+
     let psf_imag = vec![vec![0.0_f64; n]; n];
 
     // ── OTF = FFT(PSF) ────────────────────────────────────────────────────────
@@ -10980,7 +17080,12 @@ pub fn run_native_mtf_from_psf_wasm_json(req_json: String) -> Result<JsValue, Js
 
     // ── Sample axes ───────────────────────────────────────────────────────────
     let df_lpmm = (1.0 / (n as f64 * pixel_size_um)) * 1000.0;
-    let k_max = ((max_freq_lpmm / df_lpmm.max(1e-12)).floor() as usize).min(n / 2);
+    let max_sample_freq_lpmm = sample_frequencies_lpmm
+        .iter()
+        .copied()
+        .fold(0.0_f64, f64::max);
+    let required_freq_lpmm = max_freq_lpmm.max(max_sample_freq_lpmm + df_lpmm);
+    let k_max = ((required_freq_lpmm / df_lpmm.max(1e-12)).ceil() as usize).min(n / 2);
 
     let mut freq_raw: Vec<f64> = Vec::with_capacity(k_max + 1);
     let mut tan_raw: Vec<f64> = Vec::with_capacity(k_max + 1);
@@ -11007,17 +17112,46 @@ pub fn run_native_mtf_from_psf_wasm_json(req_json: String) -> Result<JsValue, Js
     let mut freq_axis: Vec<f64> = Vec::with_capacity(out_points);
     let mut tan_out: Vec<f64> = Vec::with_capacity(out_points);
     let mut sag_out: Vec<f64> = Vec::with_capacity(out_points);
-    for i in 0..out_points {
-        let f = max_freq_lpmm * (i as f64) / ((out_points - 1) as f64);
-        freq_axis.push(f);
-        tan_out.push(interp_linear_internal(&freq_raw, &tan_raw, f));
-        sag_out.push(interp_linear_internal(&freq_raw, &sag_raw, f));
+    if !direct_eval_only {
+        for i in 0..out_points {
+            let f = max_freq_lpmm * (i as f64) / ((out_points - 1) as f64);
+            freq_axis.push(f);
+            tan_out.push(interp_linear_internal(&freq_raw, &tan_raw, f));
+            sag_out.push(interp_linear_internal(&freq_raw, &sag_raw, f));
+        }
+        if !tan_out.is_empty() {
+            tan_out[0] = 1.0;
+        }
+        if !sag_out.is_empty() {
+            sag_out[0] = 1.0;
+        }
     }
-    if !tan_out.is_empty() {
-        tan_out[0] = 1.0;
-    }
-    if !sag_out.is_empty() {
-        sag_out[0] = 1.0;
+
+    let mut sampled_tan = if sample_frequencies_lpmm.is_empty() {
+        Vec::<f64>::new()
+    } else {
+        sample_frequencies_lpmm
+            .iter()
+            .map(|f| interp_linear_internal(&freq_raw, &tan_raw, *f).clamp(0.0, 1.0))
+            .collect::<Vec<f64>>()
+    };
+    let mut sampled_sag = if sample_frequencies_lpmm.is_empty() {
+        Vec::<f64>::new()
+    } else {
+        sample_frequencies_lpmm
+            .iter()
+            .map(|f| interp_linear_internal(&freq_raw, &sag_raw, *f).clamp(0.0, 1.0))
+            .collect::<Vec<f64>>()
+    };
+    for (idx, f) in sample_frequencies_lpmm.iter().enumerate() {
+        if *f <= 1e-12 {
+            if let Some(v) = sampled_tan.get_mut(idx) {
+                *v = 1.0;
+            }
+            if let Some(v) = sampled_sag.get_mut(idx) {
+                *v = 1.0;
+            }
+        }
     }
 
     // Optional single-point extraction at targetFrequencyLpmm
@@ -11031,18 +17165,1917 @@ pub fn run_native_mtf_from_psf_wasm_json(req_json: String) -> Result<JsValue, Js
         .map(|(t, s)| (Value::from(t), Value::from(s)))
         .unwrap_or((Value::Null, Value::Null));
 
-    // ── Serialize ─────────────────────────────────────────────────────────────
-    let serializer = serde_wasm_bindgen::Serializer::json_compatible();
-    serde_json::json!({
+    Ok(serde_json::json!({
         "backend": "web-rust-wasm-mtf",
         "frequencyAxis": freq_axis,
         "mtfTangential": tan_out,
         "mtfSagittal":   sag_out,
+        "sampledFrequenciesLpmm": if sample_frequencies_lpmm.is_empty() { Value::Null } else { Value::from(sample_frequencies_lpmm) },
+        "sampledMtfTangential": if sampled_tan.is_empty() { Value::Null } else { Value::from(sampled_tan) },
+        "sampledMtfSagittal": if sampled_sag.is_empty() { Value::Null } else { Value::from(sampled_sag) },
         "nyquistLpmm":   nyquist_lpmm,
         "targetMtfTangential": target_tan,
         "targetMtfSagittal":   target_sag,
         "message": "Computed via WASM MTF (run_native_mtf_from_psf_wasm_json)"
+    }))
+}
+
+#[wasm_bindgen]
+pub fn run_native_mtf_from_psf_wasm_json(req_json: String) -> Result<JsValue, JsValue> {
+    let req: Value = serde_json::from_str(&req_json).map_err(|e| {
+        JsValue::from_str(&format!(
+            "run_native_mtf_from_psf_wasm_json: JSON parse: {}",
+            e
+        ))
+    })?;
+    let response = run_native_mtf_from_psf_value(&req)?;
+    let serializer = serde_wasm_bindgen::Serializer::json_compatible();
+    response
+        .serialize(&serializer)
+        .map_err(|e| JsValue::from_str(&format!("serialize error: {}", e)))
+}
+
+fn pupil_autocorrelation_fft(
+    real: &[Vec<f64>],
+    imag: &[Vec<f64>],
+) -> Result<(Vec<num_complex::Complex<f64>>, usize), String> {
+    use num_complex::Complex;
+    use rustfft::FftPlanner;
+
+    let n = real.len();
+    if n < 2
+        || imag.len() != n
+        || real.iter().any(|row| row.len() != n)
+        || imag.iter().any(|row| row.len() != n)
+    {
+        return Err("pupil_autocorrelation_fft: expected matching square grids".to_string());
+    }
+    let fft_size = (n.saturating_mul(2).saturating_sub(1)).next_power_of_two();
+    let mut data = vec![Complex::new(0.0, 0.0); fft_size * fft_size];
+    for y in 0..n {
+        for x in 0..n {
+            data[y * fft_size + x] = Complex::new(real[y][x], imag[y][x]);
+        }
+    }
+
+    let mut planner = FftPlanner::new();
+    let forward = planner.plan_fft_forward(fft_size);
+    for y in 0..fft_size {
+        forward.process(&mut data[y * fft_size..(y + 1) * fft_size]);
+    }
+    let mut column = vec![Complex::new(0.0, 0.0); fft_size];
+    for x in 0..fft_size {
+        for y in 0..fft_size {
+            column[y] = data[y * fft_size + x];
+        }
+        forward.process(&mut column);
+        for y in 0..fft_size {
+            data[y * fft_size + x] = column[y];
+        }
+    }
+    for value in data.iter_mut() {
+        *value = Complex::new(value.norm_sqr(), 0.0);
+    }
+
+    let inverse = planner.plan_fft_inverse(fft_size);
+    for y in 0..fft_size {
+        inverse.process(&mut data[y * fft_size..(y + 1) * fft_size]);
+    }
+    for x in 0..fft_size {
+        for y in 0..fft_size {
+            column[y] = data[y * fft_size + x];
+        }
+        inverse.process(&mut column);
+        for y in 0..fft_size {
+            data[y * fft_size + x] = column[y];
+        }
+    }
+    let scale = 1.0 / (fft_size * fft_size) as f64;
+    for value in data.iter_mut() {
+        *value *= scale;
+    }
+    Ok((data, fft_size))
+}
+
+fn sample_pupil_autocorrelation(
+    correlation: &[num_complex::Complex<f64>],
+    fft_size: usize,
+    shift_x: f64,
+    shift_y: f64,
+) -> num_complex::Complex<f64> {
+    use num_complex::Complex;
+    if fft_size == 0
+        || correlation.len() < fft_size * fft_size
+        || !shift_x.is_finite()
+        || !shift_y.is_finite()
+    {
+        return Complex::new(0.0, 0.0);
+    }
+    let x0_signed = shift_x.floor() as isize;
+    let y0_signed = shift_y.floor() as isize;
+    let tx = (shift_x - x0_signed as f64).clamp(0.0, 1.0);
+    let ty = (shift_y - y0_signed as f64).clamp(0.0, 1.0);
+    let wrap = |value: isize| value.rem_euclid(fft_size as isize) as usize;
+    let x0 = wrap(x0_signed);
+    let x1 = wrap(x0_signed + 1);
+    let y0 = wrap(y0_signed);
+    let y1 = wrap(y0_signed + 1);
+    let c00 = correlation[y0 * fft_size + x0];
+    let c10 = correlation[y0 * fft_size + x1];
+    let c01 = correlation[y1 * fft_size + x0];
+    let c11 = correlation[y1 * fft_size + x1];
+    let c0 = c00 + (c10 - c00) * tx;
+    let c1 = c01 + (c11 - c01) * tx;
+    c0 + (c1 - c0) * ty
+}
+
+/// Compute MTF with Malacara/Hopkins-style pupil autocorrelation directly from OPD grid.
+/// This is intended for strict Rust/WASM-only MTF in web runtime (no JS fallback).
+fn run_native_mtf_malacara_from_opd_value(req: &Value) -> Result<Value, JsValue> {
+    let display_opd = req
+        .get("displayOpdGrid")
+        .and_then(|v| v.as_array())
+        .or_else(|| req.get("rawOpdGrid").and_then(|v| v.as_array()))
+        .ok_or_else(|| {
+            JsValue::from_str(
+                "run_native_mtf_malacara_from_opd_wasm_json: displayOpdGrid/rawOpdGrid missing",
+            )
+        })?;
+
+    let n = display_opd.len();
+    if n < 2 {
+        return Err(JsValue::from_str(
+            "run_native_mtf_malacara_from_opd_wasm_json: OPD grid must be at least 2x2",
+        ));
+    }
+
+    let wavelength_um = req
+        .get("wavelengthUm")
+        .and_then(|v| v.as_f64())
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .ok_or_else(|| {
+            JsValue::from_str(
+                "run_native_mtf_malacara_from_opd_wasm_json: wavelengthUm must be > 0",
+            )
+        })?;
+
+    let f_number = req
+        .get("fNumber")
+        .and_then(|v| v.as_f64())
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .ok_or_else(|| {
+            JsValue::from_str("run_native_mtf_malacara_from_opd_wasm_json: fNumber must be > 0")
+        })?;
+
+    let pupil_range = req
+        .get("pupilRange")
+        .and_then(|v| v.as_f64())
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .unwrap_or(1.0);
+
+    let max_freq_lpmm = req
+        .get("maxFrequencyLpmm")
+        .and_then(|v| v.as_f64())
+        .filter(|v| v.is_finite() && *v >= 0.0)
+        .unwrap_or(0.0);
+
+    let out_points = req
+        .get("points")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(121)
+        .clamp(2, 2048) as usize;
+    let sampled_frequencies_lpmm = req
+        .get("sampleFrequenciesLpmm")
+        .and_then(|v| v.as_array())
+        .map(|values| {
+            values
+                .iter()
+                .filter_map(|value| value.as_f64())
+                .filter(|value| value.is_finite() && *value >= 0.0)
+                .collect::<Vec<f64>>()
+        })
+        .unwrap_or_default();
+    let direct_eval_only = req
+        .get("directEvalOnly")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+        && !sampled_frequencies_lpmm.is_empty();
+
+    let dir_from_req = |name: &str, default_x: f64, default_y: f64| -> (f64, f64) {
+        if let Some(obj) = req.get(name).and_then(|v| v.as_object()) {
+            let x = obj.get("x").and_then(|v| v.as_f64()).unwrap_or(default_x);
+            let y = obj.get("y").and_then(|v| v.as_f64()).unwrap_or(default_y);
+            let norm = x.hypot(y);
+            if norm > 1e-12 {
+                return (x / norm, y / norm);
+            }
+        }
+        (default_x, default_y)
+    };
+
+    let (tan_x, tan_y) = dir_from_req("tangentialDir", 1.0, 0.0);
+    let (sag_x, sag_y) = dir_from_req("sagittalDir", -tan_y, tan_x);
+
+    let amp_opt = req.get("amplitudeGrid").and_then(|v| v.as_array());
+
+    let mut re_grid = vec![vec![0.0_f64; n]; n];
+    let mut im_grid = vec![vec![0.0_f64; n]; n];
+    let mut denom = 0.0_f64;
+
+    for iy in 0..n {
+        let opd_row = display_opd.get(iy).and_then(|r| r.as_array());
+        let amp_row = amp_opt
+            .and_then(|rows| rows.get(iy))
+            .and_then(|r| r.as_array());
+        for ix in 0..n {
+            let opd_val = opd_row.and_then(|r| r.get(ix)).and_then(|v| v.as_f64());
+            let Some(opd_um) = opd_val else {
+                continue;
+            };
+            if !opd_um.is_finite() {
+                continue;
+            }
+            let amp = amp_row
+                .and_then(|r| r.get(ix))
+                .and_then(|v| v.as_f64())
+                .filter(|v| v.is_finite())
+                .unwrap_or(1.0)
+                .max(0.0);
+            if amp <= 0.0 {
+                continue;
+            }
+            let phase = (2.0 * std::f64::consts::PI * opd_um) / wavelength_um;
+            let re = amp * phase.cos();
+            let im = amp * phase.sin();
+            re_grid[iy][ix] = re;
+            im_grid[iy][ix] = im;
+            denom += re * re + im * im;
+        }
+    }
+
+    if !(denom.is_finite() && denom > 0.0) {
+        return Err(JsValue::from_str(
+            "run_native_mtf_malacara_from_opd_wasm_json: no valid pupil samples",
+        ));
+    }
+
+    let cutoff_lpmm = 1000.0 / (wavelength_um * f_number);
+    if !(cutoff_lpmm.is_finite() && cutoff_lpmm > 0.0) {
+        return Err(JsValue::from_str(
+            "run_native_mtf_malacara_from_opd_wasm_json: invalid diffraction cutoff",
+        ));
+    }
+    let axis_max_lpmm = if max_freq_lpmm > 0.0 {
+        max_freq_lpmm.min(cutoff_lpmm)
+    } else {
+        cutoff_lpmm
+    };
+
+    let x_min = -pupil_range;
+    let x_max = pupil_range;
+    let y_min = -pupil_range;
+    let y_max = pupil_range;
+    let inv_dx = (n - 1) as f64 / (x_max - x_min).max(1e-12);
+    let inv_dy = (n - 1) as f64 / (y_max - y_min).max(1e-12);
+
+    let sample_complex_bilinear =
+        |x: f64, y: f64, re_src: &Vec<Vec<f64>>, im_src: &Vec<Vec<f64>>| -> (f64, f64) {
+            if x < x_min || x > x_max || y < y_min || y > y_max {
+                return (0.0, 0.0);
+            }
+            let u = (x - x_min) * inv_dx;
+            let v = (y - y_min) * inv_dy;
+            let x0 = u.floor().clamp(0.0, (n - 1) as f64) as usize;
+            let y0 = v.floor().clamp(0.0, (n - 1) as f64) as usize;
+            let x1 = (x0 + 1).min(n - 1);
+            let y1 = (y0 + 1).min(n - 1);
+            let tx = (u - x0 as f64).clamp(0.0, 1.0);
+            let ty = (v - y0 as f64).clamp(0.0, 1.0);
+
+            let re00 = re_src[y0][x0];
+            let re10 = re_src[y0][x1];
+            let re01 = re_src[y1][x0];
+            let re11 = re_src[y1][x1];
+            let im00 = im_src[y0][x0];
+            let im10 = im_src[y0][x1];
+            let im01 = im_src[y1][x0];
+            let im11 = im_src[y1][x1];
+
+            let re0 = re00 + (re10 - re00) * tx;
+            let re1 = re01 + (re11 - re01) * tx;
+            let im0 = im00 + (im10 - im00) * tx;
+            let im1 = im01 + (im11 - im01) * tx;
+
+            (re0 + (re1 - re0) * ty, im0 + (im1 - im0) * ty)
+        };
+
+    let pixel_step_x = (x_max - x_min) / (n.saturating_sub(1) as f64).max(1.0);
+    let pixel_step_y = (y_max - y_min) / (n.saturating_sub(1) as f64).max(1.0);
+
+    let evaluation_frequencies = if direct_eval_only {
+        sampled_frequencies_lpmm
+            .iter()
+            .map(|frequency| frequency.min(cutoff_lpmm))
+            .collect::<Vec<f64>>()
+    } else {
+        (0..out_points)
+            .map(|i| {
+                let t = i as f64 / (out_points.saturating_sub(1) as f64).max(1.0);
+                axis_max_lpmm * t
+            })
+            .collect::<Vec<f64>>()
+    };
+    // Direct summation is faster for one or two requested frequencies. Full
+    // curves use a zero-padded linear autocorrelation: O(N² log N) instead of
+    // O(points × N²), with the same bilinear sub-pixel sampling semantics.
+    let correlation_mode = req
+        .get("malacaraCorrelationMode")
+        .and_then(value_to_string)
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let use_fft_correlation = correlation_mode != "direct"
+        && n >= 8
+        && (correlation_mode == "fft" || evaluation_frequencies.len() >= 32);
+    let fft_correlation = if use_fft_correlation {
+        pupil_autocorrelation_fft(&re_grid, &im_grid).ok()
+    } else {
+        None
+    };
+
+    let compute_curve = |dxn: f64, dyn_: f64, frequencies: &[f64]| -> Vec<f64> {
+        let compute_frequency = |f: f64| -> f64 {
+            if f <= 1e-12 {
+                return 1.0;
+            }
+            let nu = f / cutoff_lpmm;
+            if !nu.is_finite() || nu >= 1.0 {
+                return 0.0;
+            }
+            let shift = 2.0 * nu.max(0.0) * pupil_range;
+            let sx = dxn * shift;
+            let sy = dyn_ * shift;
+            // Near cutoff, the discrete pupil correlation is sensitive to subpixel aliasing.
+            // Blend in a 4-tap quarter-pixel sample to suppress high-frequency elbows.
+            let tail_blend = ((nu - 0.7) / 0.3).clamp(0.0, 1.0);
+            let jitter_x = 0.25 * pixel_step_x;
+            let jitter_y = 0.25 * pixel_step_y;
+
+            if let Some((correlation, fft_size)) = fft_correlation.as_ref() {
+                // rustfft's positive-lag convention is the conjugate of the
+                // P(x)·conj(P(x+s)) convention used by the direct evaluator.
+                let shift_pixels_x = -sx * inv_dx;
+                let shift_pixels_y = -sy * inv_dy;
+                let mut value = sample_pupil_autocorrelation(
+                    correlation,
+                    *fft_size,
+                    shift_pixels_x,
+                    shift_pixels_y,
+                );
+                if tail_blend > 0.0 {
+                    let c1 = sample_pupil_autocorrelation(
+                        correlation,
+                        *fft_size,
+                        shift_pixels_x + 0.25,
+                        shift_pixels_y + 0.25,
+                    );
+                    let c2 = sample_pupil_autocorrelation(
+                        correlation,
+                        *fft_size,
+                        shift_pixels_x + 0.25,
+                        shift_pixels_y - 0.25,
+                    );
+                    let c3 = sample_pupil_autocorrelation(
+                        correlation,
+                        *fft_size,
+                        shift_pixels_x - 0.25,
+                        shift_pixels_y + 0.25,
+                    );
+                    let c4 = sample_pupil_autocorrelation(
+                        correlation,
+                        *fft_size,
+                        shift_pixels_x - 0.25,
+                        shift_pixels_y - 0.25,
+                    );
+                    let low_pass = (c1 + c2 + c3 + c4) * 0.25;
+                    value = value * (1.0 - tail_blend) + low_pass * tail_blend;
+                }
+                let mtf = (value.norm() / denom).clamp(0.0, 1.0);
+                return if mtf.is_finite() { mtf } else { 0.0 };
+            }
+
+            let mut sum_re = 0.0_f64;
+            let mut sum_im = 0.0_f64;
+            for iy in 0..n {
+                let py =
+                    y_min + (iy as f64 / (n.saturating_sub(1) as f64).max(1.0)) * (y_max - y_min);
+                for ix in 0..n {
+                    let a = re_grid[iy][ix];
+                    let b = im_grid[iy][ix];
+                    if a == 0.0 && b == 0.0 {
+                        continue;
+                    }
+                    let px = x_min
+                        + (ix as f64 / (n.saturating_sub(1) as f64).max(1.0)) * (x_max - x_min);
+                    let (mut c, mut d) =
+                        sample_complex_bilinear(px + sx, py + sy, &re_grid, &im_grid);
+                    if tail_blend > 0.0 {
+                        let (c1, d1) = sample_complex_bilinear(
+                            px + sx + jitter_x,
+                            py + sy + jitter_y,
+                            &re_grid,
+                            &im_grid,
+                        );
+                        let (c2, d2) = sample_complex_bilinear(
+                            px + sx + jitter_x,
+                            py + sy - jitter_y,
+                            &re_grid,
+                            &im_grid,
+                        );
+                        let (c3, d3) = sample_complex_bilinear(
+                            px + sx - jitter_x,
+                            py + sy + jitter_y,
+                            &re_grid,
+                            &im_grid,
+                        );
+                        let (c4, d4) = sample_complex_bilinear(
+                            px + sx - jitter_x,
+                            py + sy - jitter_y,
+                            &re_grid,
+                            &im_grid,
+                        );
+                        let c_lp = 0.25 * (c1 + c2 + c3 + c4);
+                        let d_lp = 0.25 * (d1 + d2 + d3 + d4);
+                        c = c * (1.0 - tail_blend) + c_lp * tail_blend;
+                        d = d * (1.0 - tail_blend) + d_lp * tail_blend;
+                    }
+                    // p * conj(q)
+                    sum_re += a * c + b * d;
+                    sum_im += b * c - a * d;
+                }
+            }
+            let mtf = (sum_re.hypot(sum_im) / denom).clamp(0.0, 1.0);
+            if mtf.is_finite() {
+                mtf
+            } else {
+                0.0
+            }
+        };
+
+        #[cfg(feature = "wasm-threads")]
+        let mut out = frequencies
+            .par_iter()
+            .map(|frequency| compute_frequency(*frequency))
+            .collect::<Vec<f64>>();
+        #[cfg(not(feature = "wasm-threads"))]
+        let mut out = frequencies
+            .iter()
+            .map(|frequency| compute_frequency(*frequency))
+            .collect::<Vec<f64>>();
+        if frequencies
+            .first()
+            .is_some_and(|frequency| *frequency <= 1e-12)
+        {
+            out[0] = 1.0;
+        }
+        out
+    };
+    let evaluated_tangential = compute_curve(tan_x, tan_y, &evaluation_frequencies);
+    let evaluated_sagittal = compute_curve(sag_x, sag_y, &evaluation_frequencies);
+    let frequency_axis = if direct_eval_only {
+        Vec::new()
+    } else {
+        evaluation_frequencies.clone()
+    };
+    let mtf_tangential = if direct_eval_only {
+        Vec::new()
+    } else {
+        evaluated_tangential.clone()
+    };
+    let mtf_sagittal = if direct_eval_only {
+        Vec::new()
+    } else {
+        evaluated_sagittal.clone()
+    };
+
+    Ok(serde_json::json!({
+        "backend": if fft_correlation.is_some() { "web-rust-wasm-mtf-malacara-fft" } else { "web-rust-wasm-mtf-malacara-direct" },
+        "frequencyAxis": frequency_axis,
+        "mtfTangential": mtf_tangential,
+        "mtfSagittal": mtf_sagittal,
+        "sampledFrequenciesLpmm": if direct_eval_only { Value::from(evaluation_frequencies) } else { Value::Null },
+        "sampledMtfTangential": if direct_eval_only { Value::from(evaluated_tangential) } else { Value::Null },
+        "sampledMtfSagittal": if direct_eval_only { Value::from(evaluated_sagittal) } else { Value::Null },
+        "nyquistLpmm": cutoff_lpmm,
+        "message": if fft_correlation.is_some() { "Computed via WASM Malacara FFT autocorrelation" } else { "Computed via WASM Malacara direct autocorrelation" }
+    }))
+}
+
+/// Compute MTF with Malacara/Hopkins-style pupil autocorrelation directly from OPD grid.
+/// This is intended for strict Rust/WASM-only MTF in web runtime (no JS fallback).
+#[wasm_bindgen]
+pub fn run_native_mtf_malacara_from_opd_wasm_json(req_json: String) -> Result<JsValue, JsValue> {
+    let req: Value = serde_json::from_str(&req_json).map_err(|e| {
+        JsValue::from_str(&format!(
+            "run_native_mtf_malacara_from_opd_wasm_json: JSON parse: {}",
+            e
+        ))
+    })?;
+    let response = run_native_mtf_malacara_from_opd_value(&req)?;
+    let serializer = serde_wasm_bindgen::Serializer::json_compatible();
+    response
+        .serialize(&serializer)
+        .map_err(|e| JsValue::from_str(&format!("serialize error: {}", e)))
+}
+
+/// Batched one-shot pipeline: OPD -> PSF -> MTF in a single WASM call.
+/// This reduces JS<->WASM boundary crossings for TF/Object MTF sweeps.
+///
+/// Input JSON:
+/// {
+///   "opdRequest": { ... run_native_opd_map_wasm_json request ... },
+///   "pixelSizeUm": number,
+///   "maxFrequencyLpmm": number,
+///   "points": number,
+///   "method": "rust-wasm" | "hopkins-tcc" | ...,
+///   "sampleFrequenciesLpmm": number[],
+///   "directEvalOnly": bool
+/// }
+fn run_native_opd_psf_mtf_value_with_rows(
+    req: &Value,
+    normalized_optical_rows: Option<&[Value]>,
+    shared_packed_meta: Option<&PackedMeta>,
+) -> Result<Value, JsValue> {
+    let slim_results = req
+        .get("slimResults")
+        .or_else(|| req.get("compactResults"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let opd_only = req
+        .get("opdOnly")
+        .or_else(|| req.get("skipPsfMtf"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+
+    let mut opd_req = req
+        .get("opdRequest")
+        .ok_or_else(|| JsValue::from_str("run_native_opd_psf_mtf_wasm_json: opdRequest missing"))?;
+    let owned_opd_req;
+    if let Some(mut obj) = opd_req.as_object().cloned() {
+        obj.insert("omitReferenceSphereOpdGrid".to_string(), Value::Bool(true));
+        owned_opd_req = Value::Object(obj);
+        opd_req = &owned_opd_req;
+    }
+
+    let opd_json =
+        run_native_opd_map_value_with_rows(opd_req, normalized_optical_rows, shared_packed_meta)?;
+
+    let wavelength_um = req
+        .get("wavelengthUm")
+        .and_then(|v| v.as_f64())
+        .or_else(|| opd_json.get("wavelengthUm").and_then(|v| v.as_f64()))
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .unwrap_or(0.5876);
+
+    let method = req
+        .get("method")
+        .and_then(value_to_string)
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if method == "malacara-wasm-required" {
+        let mtf_req = serde_json::json!({
+            "displayOpdGrid": opd_json.get("displayOpdGrid"),
+            "rawOpdGrid": opd_json.get("rawOpdGrid"),
+            "amplitudeGrid": req.get("amplitudeGrid"),
+            "wavelengthUm": wavelength_um,
+            "fNumber": req.get("fNumber"),
+            "pupilRange": req.get("pupilRange").and_then(|value| value.as_f64()).unwrap_or(1.0),
+            "maxFrequencyLpmm": req.get("maxFrequencyLpmm"),
+            "points": req.get("points"),
+            "sampleFrequenciesLpmm": req.get("sampleFrequenciesLpmm").cloned().unwrap_or(Value::Null),
+            "directEvalOnly": req.get("directEvalOnly").and_then(|value| value.as_bool()).unwrap_or(false),
+            "tangentialDir": req.get("tangentialDir"),
+            "sagittalDir": req.get("sagittalDir"),
+        });
+        let mtf_json = run_native_mtf_malacara_from_opd_value(&mtf_req)?;
+        let opd_out = if slim_results {
+            serde_json::json!({
+                "backend": opd_json.get("backend").cloned().unwrap_or(Value::Null),
+                "targetSurface": opd_json.get("targetSurface").cloned().unwrap_or(Value::Null),
+                "stopSurface": opd_json.get("stopSurface").cloned().unwrap_or(Value::Null),
+                "wavelengthUm": opd_json.get("wavelengthUm").cloned().unwrap_or(Value::Null),
+                "sampleCount": opd_json.get("sampleCount").cloned().unwrap_or(Value::Null),
+                "hitCount": opd_json.get("hitCount").cloned().unwrap_or(Value::Null),
+                "pupilSamplingMode": opd_json.get("pupilSamplingMode").cloned().unwrap_or(Value::Null),
+                "effectivePupilRadiusMm": opd_json.get("effectivePupilRadiusMm").cloned().unwrap_or(Value::Null),
+            })
+        } else {
+            opd_json
+        };
+        return Ok(serde_json::json!({
+            "backend": "web-rust-wasm-opd-mtf-malacara-batch",
+            "opd": opd_out,
+            "psf": Value::Null,
+            "mtf": mtf_json,
+            "message": "Computed via batched WASM OPD+Malacara MTF",
+        }));
+    }
+
+    if opd_only {
+        return Ok(serde_json::json!({
+            "backend": "web-rust-wasm-opd-batch-opd-only",
+            "opd": opd_json,
+            "psf": Value::Null,
+            "mtf": Value::Null,
+            "message": "Computed via batched WASM OPD only",
+        }));
+    }
+
+    let psf_req = serde_json::json!({
+        "rawOpdGrid": opd_json.get("rawOpdGrid"),
+        "displayOpdGrid": opd_json.get("displayOpdGrid"),
+        "wavelengthUm": wavelength_um,
+        "pixelSizeUm": req.get("pixelSizeUm").and_then(|v| v.as_f64()).unwrap_or(1.0),
+        "zeroPadTo": req.get("zeroPadTo").and_then(|v| v.as_u64()).unwrap_or(0),
+        "removeTilt": req.get("removeTilt").and_then(|v| v.as_bool()).unwrap_or(false),
+    });
+
+    let psf_json = run_native_psf_from_opd_value(&psf_req)?;
+
+    let mtf_req = serde_json::json!({
+        "psfData": psf_json.get("psfData"),
+        "pixelSizeUm": psf_json.get("pixelSizeUm").and_then(|v| v.as_f64()).unwrap_or(1.0),
+        "maxFrequencyLpmm": req.get("maxFrequencyLpmm").and_then(|v| v.as_f64()).unwrap_or(0.0),
+        "targetFrequencyLpmm": req.get("targetFrequencyLpmm").and_then(|v| v.as_f64()),
+        "sampleFrequenciesLpmm": req.get("sampleFrequenciesLpmm").cloned().unwrap_or(Value::Null),
+        "directEvalOnly": req.get("directEvalOnly").and_then(|v| v.as_bool()).unwrap_or(false),
+        "points": req.get("points").and_then(|v| v.as_u64()).unwrap_or(121),
+    });
+
+    let mtf_json = run_native_mtf_from_psf_value(&mtf_req)?;
+
+    let opd_out = if slim_results {
+        serde_json::json!({
+            "backend": opd_json.get("backend").cloned().unwrap_or(Value::Null),
+            "chiefReferenceMode": opd_json.get("chiefReferenceMode").cloned().unwrap_or(Value::Null),
+            "targetSurface": opd_json.get("targetSurface").cloned().unwrap_or(Value::Null),
+            "stopSurface": opd_json.get("stopSurface").cloned().unwrap_or(Value::Null),
+            "requestedObjectIndex": opd_json.get("requestedObjectIndex").cloned().unwrap_or(Value::Null),
+            "usedObjectIndex": opd_json.get("usedObjectIndex").cloned().unwrap_or(Value::Null),
+            "usedObjectPosition": opd_json.get("usedObjectPosition").cloned().unwrap_or(Value::Null),
+            "usedObjectX": opd_json.get("usedObjectX").cloned().unwrap_or(Value::Null),
+            "usedObjectY": opd_json.get("usedObjectY").cloned().unwrap_or(Value::Null),
+            "wavelengthUm": opd_json.get("wavelengthUm").cloned().unwrap_or(Value::Null),
+            "gridSize": opd_json.get("gridSize").cloned().unwrap_or(Value::Null),
+            "sampleCount": opd_json.get("sampleCount").cloned().unwrap_or(Value::Null),
+            "hitCount": opd_json.get("hitCount").cloned().unwrap_or(Value::Null),
+            "pupilSamplingMode": opd_json.get("pupilSamplingMode").cloned().unwrap_or(Value::Null),
+            "effectivePupilRadiusMm": opd_json.get("effectivePupilRadiusMm").cloned().unwrap_or(Value::Null),
+            "message": opd_json.get("message").cloned().unwrap_or(Value::Null),
+        })
+    } else {
+        opd_json
+    };
+    let psf_out = if slim_results { Value::Null } else { psf_json };
+
+    Ok(serde_json::json!({
+        "backend": "web-rust-wasm-opd-psf-mtf-batch",
+        "opd": opd_out,
+        "psf": psf_out,
+        "mtf": mtf_json,
+        "message": if slim_results { "Computed via compact WASM OPD+PSF+MTF" } else { "Computed via batched WASM OPD+PSF+MTF" },
+    }))
+}
+
+fn run_native_opd_psf_mtf_value(req: &Value) -> Result<Value, JsValue> {
+    run_native_opd_psf_mtf_value_with_rows(req, None, None)
+}
+
+fn clone_optical_rows_with_defocus(rows: &[Value], defocus_mm: f64) -> Vec<Value> {
+    let mut cloned = rows.to_vec();
+    if !defocus_mm.is_finite() || defocus_mm.abs() < 1e-15 {
+        return cloned;
+    }
+
+    let image_index = cloned.iter().position(|row| {
+        let object_type = row
+            .get("object type")
+            .or_else(|| row.get("object"))
+            .and_then(value_to_string)
+            .unwrap_or_default();
+        object_type.eq_ignore_ascii_case("image")
+    });
+    let target_index = match image_index {
+        Some(index) if index > 0 => index - 1,
+        _ if cloned.len() >= 2 => cloned.len() - 2,
+        _ => 0,
+    };
+    if let Some(target) = cloned.get_mut(target_index).and_then(Value::as_object_mut) {
+        let thickness = target
+            .get("thickness")
+            .or_else(|| target.get("Thickness"))
+            .and_then(value_to_f64)
+            .unwrap_or(0.0);
+        target.insert("thickness".to_string(), Value::from(thickness + defocus_mm));
+    }
+    cloned
+}
+
+#[wasm_bindgen]
+pub fn run_native_opd_psf_mtf_wasm_json(req_json: String) -> Result<JsValue, JsValue> {
+    let req: Value = serde_json::from_str(&req_json).map_err(|e| {
+        JsValue::from_str(&format!(
+            "run_native_opd_psf_mtf_wasm_json: JSON parse: {}",
+            e
+        ))
+    })?;
+    let response = run_native_opd_psf_mtf_value(&req)?;
+    let serializer = serde_wasm_bindgen::Serializer::json_compatible();
+    response.serialize(&serializer).map_err(|e| {
+        JsValue::from_str(&format!(
+            "run_native_opd_psf_mtf_wasm_json: serialize error: {}",
+            e
+        ))
+    })
+}
+
+/// Batch multiple OPD+PSF+MTF jobs in a single JS→WASM call.
+///
+/// Input JSON:
+/// ```json
+/// {
+///   "jobs": [ { ... run_native_opd_psf_mtf_wasm_json request ... } ]
+/// }
+/// ```
+#[wasm_bindgen]
+pub fn run_native_opd_psf_mtf_batch_wasm_json(req_json: String) -> Result<JsValue, JsValue> {
+    let req: Value = serde_json::from_str(&req_json).map_err(|e| {
+        JsValue::from_str(&format!(
+            "run_native_opd_psf_mtf_batch_wasm_json: JSON parse: {}",
+            e
+        ))
+    })?;
+
+    let jobs = req
+        .get("jobs")
+        .or_else(|| req.get("requests"))
+        .and_then(|v| v.as_array())
+        .ok_or_else(|| JsValue::from_str("run_native_opd_psf_mtf_batch_wasm_json: jobs missing"))?;
+    let shared = req.get("shared").and_then(|v| v.as_object());
+    let shared_normalized_rows = shared
+        .and_then(|obj| obj.get("opdRequest"))
+        .and_then(|opd| opd.get("opticalSystemRows"))
+        .and_then(|rows| rows.as_array())
+        .map(|rows| {
+            rows.iter()
+                .map(normalize_coord_trans_row)
+                .collect::<Vec<Value>>()
+        });
+    let shared_packed_meta =
+        if let (Some(shared_obj), Some(rows)) = (shared, shared_normalized_rows.as_deref()) {
+            let shared_opd = shared_obj.get("opdRequest").and_then(|v| v.as_object());
+            let wavelength_um = shared_opd
+                .and_then(|opd| opd.get("wavelengthUm"))
+                .and_then(value_to_f64)
+                .filter(|v| v.is_finite() && *v > 0.0)
+                .unwrap_or(0.5876);
+            let target_surface_index = shared_opd
+                .and_then(|opd| opd.get("surfaceIndex"))
+                .and_then(value_to_f64)
+                .map(|v| v.max(0.0) as usize)
+                .unwrap_or_else(|| find_eval_surface_index(rows))
+                .min(rows.len().saturating_sub(1));
+            Some(build_packed_meta_for_opd(
+                rows,
+                wavelength_um,
+                target_surface_index,
+            ))
+        } else {
+            None
+        };
+
+    let compute_job = |(job_index, job): (usize, &Value)| -> Result<Value, String> {
+        let job_overrides_optical_rows = job
+            .get("opdRequest")
+            .and_then(|opd| opd.get("opticalSystemRows"))
+            .is_some();
+        let defocus_mm = job.get("defocusMm").and_then(value_to_f64);
+        let can_use_shared_rows =
+            shared_normalized_rows.is_some() && !job_overrides_optical_rows && defocus_mm.is_none();
+        let merged_job;
+        let merged_effective_job = if let Some(shared_obj) = shared {
+            let mut merged = Map::<String, Value>::new();
+            for (key, value) in shared_obj {
+                if key != "opdRequest" {
+                    merged.insert(key.clone(), value.clone());
+                }
+            }
+            if let Some(shared_opd) = shared_obj.get("opdRequest").and_then(|v| v.as_object()) {
+                let mut merged_opd = Map::<String, Value>::new();
+                for (key, value) in shared_opd {
+                    if can_use_shared_rows && key == "opticalSystemRows" {
+                        continue;
+                    }
+                    merged_opd.insert(key.clone(), value.clone());
+                }
+                if let Some(job_opd) = job.get("opdRequest").and_then(|v| v.as_object()) {
+                    for (key, value) in job_opd {
+                        merged_opd.insert(key.clone(), value.clone());
+                    }
+                }
+                merged.insert("opdRequest".to_string(), Value::Object(merged_opd));
+            }
+            if let Some(job_obj) = job.as_object() {
+                for (key, value) in job_obj {
+                    if key != "opdRequest" {
+                        merged.insert(key.clone(), value.clone());
+                    }
+                }
+            }
+            merged_job = Value::Object(merged);
+            &merged_job
+        } else {
+            job
+        };
+        let defocus_job = defocus_mm.map(|defocus| {
+            let mut owned = merged_effective_job.clone();
+            let base_rows = shared
+                .and_then(|obj| obj.get("opdRequest"))
+                .and_then(|opd| opd.get("opticalSystemRows"))
+                .and_then(Value::as_array)
+                .map(|rows| clone_optical_rows_with_defocus(rows, defocus));
+            if let Some(rows) = base_rows {
+                if let Some(opd) = owned.get_mut("opdRequest").and_then(Value::as_object_mut) {
+                    opd.insert("opticalSystemRows".to_string(), Value::Array(rows));
+                }
+            }
+            owned
+        });
+        let effective_job = defocus_job.as_ref().unwrap_or(merged_effective_job);
+        let mut job_result = run_native_opd_psf_mtf_value_with_rows(
+            effective_job,
+            if can_use_shared_rows {
+                shared_normalized_rows.as_deref()
+            } else {
+                None
+            },
+            if can_use_shared_rows {
+                shared_packed_meta.as_ref()
+            } else {
+                None
+            },
+        )
+        .map_err(|error| format!("{error:?}"))?;
+        if let Some(obj) = job_result.as_object_mut() {
+            obj.insert("jobIndex".to_string(), Value::from(job_index as u64));
+            if let Some(meta) = job.get("meta") {
+                obj.insert("meta".to_string(), meta.clone());
+            }
+        }
+        Ok(job_result)
+    };
+
+    #[cfg(feature = "wasm-threads")]
+    let use_rayon = req
+        .get("parallel")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+        && jobs.len() > 1;
+
+    #[cfg(feature = "wasm-threads")]
+    let results: Vec<Value> = if use_rayon {
+        jobs.par_iter()
+            .enumerate()
+            .map(compute_job)
+            .collect::<Result<Vec<_>, _>>()
+    } else {
+        jobs.iter()
+            .enumerate()
+            .map(compute_job)
+            .collect::<Result<Vec<_>, _>>()
+    }
+    .map_err(|error| JsValue::from_str(&error))?;
+
+    #[cfg(not(feature = "wasm-threads"))]
+    let (results, packed_meta_cache_entries, packed_meta_cache_hits): (
+        Vec<Value>,
+        usize,
+        usize,
+    ) = {
+        // The optimizer submits one OPD/MTF job for each field and wavelength.
+        // For a finite-difference candidate the packed optical system is the
+        // same across all fields at the same wavelength, yet the old batch path
+        // rebuilt its surface metadata for every job.  Keep it local to this
+        // request so changed candidates can never leak into a later evaluation.
+        let mut packed_meta_cache: Vec<(Vec<Value>, f64, usize, PackedMeta)> = Vec::new();
+        let mut cache_hits = 0usize;
+        let mut results = Vec::with_capacity(jobs.len());
+
+        for (job_index, job) in jobs.iter().enumerate() {
+            // Shared batches already own their normalized rows and metadata in
+            // `compute_job`.  Optimizer batches carry their own rows so that
+            // each finite-difference candidate remains independent.
+            let job_rows = if shared.is_none() {
+                job.get("opdRequest")
+                    .and_then(|opd| opd.get("opticalSystemRows"))
+                    .and_then(Value::as_array)
+            } else {
+                None
+            };
+
+            let Some(job_rows) = job_rows else {
+                results.push(
+                    compute_job((job_index, job)).map_err(|error| JsValue::from_str(&error))?,
+                );
+                continue;
+            };
+
+            let normalized_rows = job_rows
+                .iter()
+                .map(normalize_coord_trans_row)
+                .collect::<Vec<Value>>();
+            let wavelength_um = job
+                .get("opdRequest")
+                .and_then(|opd| opd.get("wavelengthUm"))
+                .and_then(value_to_f64)
+                .filter(|value| value.is_finite() && *value > 0.0)
+                .unwrap_or(0.5876);
+            let target_surface_index = job
+                .get("opdRequest")
+                .and_then(|opd| opd.get("surfaceIndex"))
+                .and_then(value_to_f64)
+                .map(|value| value.max(0.0) as usize)
+                .unwrap_or_else(|| find_eval_surface_index(&normalized_rows))
+                .min(normalized_rows.len().saturating_sub(1));
+
+            let cache_index = if let Some(index) =
+                packed_meta_cache
+                    .iter()
+                    .position(|(rows, wavelength, target, _)| {
+                        *target == target_surface_index
+                            && (*wavelength - wavelength_um).abs() <= 1.0e-12
+                            && *rows == normalized_rows
+                    }) {
+                cache_hits += 1;
+                index
+            } else {
+                let packed = build_packed_meta_for_opd(
+                    &normalized_rows,
+                    wavelength_um,
+                    target_surface_index,
+                );
+                packed_meta_cache.push((
+                    normalized_rows,
+                    wavelength_um,
+                    target_surface_index,
+                    packed,
+                ));
+                packed_meta_cache.len().saturating_sub(1)
+            };
+            let cached = &packed_meta_cache[cache_index];
+            let mut job_result = run_native_opd_psf_mtf_value_with_rows(
+                job,
+                Some(cached.0.as_slice()),
+                Some(&cached.3),
+            )?;
+            if let Some(obj) = job_result.as_object_mut() {
+                obj.insert("jobIndex".to_string(), Value::from(job_index as u64));
+                if let Some(meta) = job.get("meta") {
+                    obj.insert("meta".to_string(), meta.clone());
+                }
+            }
+            results.push(job_result);
+        }
+
+        (results, packed_meta_cache.len(), cache_hits)
+    };
+
+    #[cfg(feature = "wasm-threads")]
+    let packed_meta_cache_entries = 0usize;
+    #[cfg(feature = "wasm-threads")]
+    let packed_meta_cache_hits = 0usize;
+
+    let serializer = serde_wasm_bindgen::Serializer::json_compatible();
+    #[cfg(feature = "wasm-threads")]
+    let backend = if use_rayon {
+        "web-rust-wasm-opd-psf-mtf-rayon"
+    } else {
+        "web-rust-wasm-opd-psf-mtf-multi-batch"
+    };
+    #[cfg(not(feature = "wasm-threads"))]
+    let backend = "web-rust-wasm-opd-psf-mtf-multi-batch";
+
+    serde_json::json!({
+        "backend": backend,
+        "results": results,
+        "packedMetaCacheEntries": packed_meta_cache_entries,
+        "packedMetaCacheHits": packed_meta_cache_hits,
+        "message": "Computed multiple OPD+PSF+MTF jobs via one WASM batch call",
     })
     .serialize(&serializer)
-    .map_err(|e| JsValue::from_str(&format!("serialize error: {}", e)))
+    .map_err(|e| {
+        JsValue::from_str(&format!(
+            "run_native_opd_psf_mtf_batch_wasm_json: serialize error: {}",
+            e
+        ))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        apply_display_mode_grid, build_packed_meta_for_opd, clear_trace_system_metadata_cache,
+        register_trace_system_metadata, run_native_mtf_malacara_from_opd_value,
+        run_native_psf_from_opd_value, trace_ray_batch_hit_point_cached,
+        trace_ray_batch_hit_point_with_meta, trace_ray_batch_spot_metrics_cached,
+        trace_ray_batch_spot_metrics_with_meta, trace_single_ray_hit_point_with_meta_core_impl,
+        trace_single_ray_hit_state_with_meta_core, trace_single_ray_hit_state_with_meta_core_direction,
+        trace_spot_metric_jobs_cached,
+        OpdTraceCheckpoints,
+    };
+    use serde_json::Value;
+
+    fn test_grid() -> (
+        Vec<Vec<Option<f64>>>,
+        Vec<Vec<Option<f64>>>,
+        Vec<Vec<Option<f64>>>,
+        Vec<Vec<Option<bool>>>,
+    ) {
+        (
+            vec![
+                vec![Some(1.0), Some(2.0), Some(3.0)],
+                vec![Some(4.0), Some(5.0), Some(6.0)],
+                vec![Some(7.0), Some(8.0), Some(9.0)],
+            ],
+            vec![
+                vec![Some(-1.0), Some(0.0), Some(1.0)],
+                vec![Some(-1.0), Some(0.0), Some(1.0)],
+                vec![Some(-1.0), Some(0.0), Some(1.0)],
+            ],
+            vec![
+                vec![Some(-1.0), Some(-1.0), Some(-1.0)],
+                vec![Some(0.0), Some(0.0), Some(0.0)],
+                vec![Some(1.0), Some(1.0), Some(1.0)],
+            ],
+            vec![vec![Some(true); 3]; 3],
+        )
+    }
+
+    #[test]
+    fn malacara_direct_sample_matches_full_curve_endpoint() {
+        let grid = (0..17)
+            .map(|iy| {
+                (0..17)
+                    .map(|ix| {
+                        let x = (ix as f64 - 8.0) / 8.0;
+                        let y = (iy as f64 - 8.0) / 8.0;
+                        if x * x + y * y <= 1.0 {
+                            Some(0.08 * x * x + 0.03 * x * y)
+                        } else {
+                            None
+                        }
+                    })
+                    .collect::<Vec<Option<f64>>>()
+            })
+            .collect::<Vec<Vec<Option<f64>>>>();
+        let common = serde_json::json!({
+            "displayOpdGrid": grid,
+            "wavelengthUm": 0.55,
+            "fNumber": 4.0,
+            "pupilRange": 1.0,
+            "maxFrequencyLpmm": 20.0,
+            "points": 11,
+            "tangentialDir": { "x": 1.0, "y": 0.0 },
+            "sagittalDir": { "x": 0.0, "y": 1.0 },
+        });
+        let full = run_native_mtf_malacara_from_opd_value(&common).expect("full Malacara curve");
+        let mut direct_request = common;
+        direct_request["sampleFrequenciesLpmm"] = serde_json::json!([20.0]);
+        direct_request["directEvalOnly"] = serde_json::json!(true);
+        let direct = run_native_mtf_malacara_from_opd_value(&direct_request)
+            .expect("direct Malacara sample");
+
+        let full_tan = full["mtfTangential"]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap()
+            .as_f64()
+            .unwrap();
+        let full_sag = full["mtfSagittal"]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap()
+            .as_f64()
+            .unwrap();
+        let direct_tan = direct["sampledMtfTangential"][0].as_f64().unwrap();
+        let direct_sag = direct["sampledMtfSagittal"][0].as_f64().unwrap();
+        assert!((full_tan - direct_tan).abs() <= 1e-12);
+        assert!((full_sag - direct_sag).abs() <= 1e-12);
+    }
+
+    #[test]
+    fn malacara_fft_curve_matches_direct_autocorrelation() {
+        let grid = (0..17)
+            .map(|iy| {
+                (0..17)
+                    .map(|ix| {
+                        let x = (ix as f64 - 8.0) / 8.0;
+                        let y = (iy as f64 - 8.0) / 8.0;
+                        if x * x + y * y <= 1.0 {
+                            Some(0.11 * x * x + 0.04 * x * y - 0.02 * y * y)
+                        } else {
+                            None
+                        }
+                    })
+                    .collect::<Vec<Option<f64>>>()
+            })
+            .collect::<Vec<Vec<Option<f64>>>>();
+        let mut direct_request = serde_json::json!({
+            "displayOpdGrid": grid,
+            "wavelengthUm": 0.55,
+            "fNumber": 4.0,
+            "pupilRange": 1.0,
+            "maxFrequencyLpmm": 80.0,
+            "points": 65,
+            "tangentialDir": { "x": 0.8, "y": 0.6 },
+            "sagittalDir": { "x": -0.6, "y": 0.8 },
+            "malacaraCorrelationMode": "direct",
+        });
+        let direct = run_native_mtf_malacara_from_opd_value(&direct_request).expect("direct curve");
+        direct_request["malacaraCorrelationMode"] = serde_json::json!("fft");
+        let fft = run_native_mtf_malacara_from_opd_value(&direct_request).expect("FFT curve");
+        for key in ["mtfTangential", "mtfSagittal"] {
+            let direct_values = direct[key].as_array().unwrap();
+            let fft_values = fft[key].as_array().unwrap();
+            assert_eq!(direct_values.len(), fft_values.len());
+            let mut max_delta = 0.0_f64;
+            for (index, (direct_value, fft_value)) in
+                direct_values.iter().zip(fft_values).enumerate()
+            {
+                let direct_numeric = direct_value.as_f64().unwrap();
+                let fft_numeric = fft_value.as_f64().unwrap();
+                let delta = (direct_numeric - fft_numeric).abs();
+                max_delta = max_delta.max(delta);
+                assert!(
+                    delta <= 0.03,
+                    "{key}[{index}] direct={direct_numeric} fft={fft_numeric} delta={delta}"
+                );
+            }
+            assert!(max_delta > 0.0);
+        }
+    }
+
+    #[test]
+    fn display_fit_reports_requested_piston_mode() {
+        let (raw, entrance_x, entrance_y, pupil_mask) = test_grid();
+        let (_, piston_fit) =
+            apply_display_mode_grid(&raw, &entrance_x, &entrance_y, &pupil_mask, "pistonRemoved");
+        let (_, defocus_fit) = apply_display_mode_grid(
+            &raw,
+            &entrance_x,
+            &entrance_y,
+            &pupil_mask,
+            "pistonDefocusRemoved",
+        );
+
+        assert_eq!(piston_fit["basis"], "piston");
+        assert_eq!(defocus_fit["basis"], "pistonDefocus");
+    }
+
+    #[test]
+    fn spot_metrics_match_batch_hits() {
+        let rays = vec![
+            0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 2.0, 0.0, 0.0, 0.0,
+            1.0,
+        ];
+        let row_meta = vec![0, 2, 0, 0];
+        let mut row_params = vec![0.0; 24];
+        row_params[0] = f64::INFINITY;
+        row_params[12] = f64::INFINITY;
+        row_params[17] = f64::INFINITY;
+        row_params[20] = 1.0;
+        let row_origins = vec![0.0, 0.0, 10.0];
+        let identity = vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+
+        let hits = trace_ray_batch_hit_point_with_meta(
+            &rays,
+            3,
+            0,
+            1.0,
+            &row_meta,
+            &row_params,
+            &row_origins,
+            &identity,
+            &identity,
+            1,
+        );
+        let metrics = trace_ray_batch_spot_metrics_with_meta(
+            &rays,
+            3,
+            0,
+            1.0,
+            0.0,
+            0.0,
+            &row_meta,
+            &row_params,
+            &row_origins,
+            &identity,
+            &identity,
+            1,
+        );
+
+        let valid_hits: Vec<(f64, f64)> = hits
+            .chunks_exact(6)
+            .filter(|hit| hit[0] == 1.0)
+            .map(|hit| (hit[2], hit[3]))
+            .collect();
+        let count = valid_hits.len() as f64;
+        let centroid_x = valid_hits.iter().map(|point| point.0).sum::<f64>() / count;
+        let centroid_y = valid_hits.iter().map(|point| point.1).sum::<f64>() / count;
+        let mean_r2 = valid_hits
+            .iter()
+            .map(|point| point.0 * point.0 + point.1 * point.1)
+            .sum::<f64>()
+            / count;
+        let max_r2 = valid_hits
+            .iter()
+            .map(|point| point.0 * point.0 + point.1 * point.1)
+            .fold(0.0_f64, f64::max);
+
+        assert_eq!(metrics[0], count);
+        assert!((metrics[1] - centroid_x).abs() < 1e-12);
+        assert!((metrics[2] - centroid_y).abs() < 1e-12);
+        assert!((metrics[5] - mean_r2.sqrt()).abs() < 1e-12);
+        assert!((metrics[6] - 2.0 * max_r2.sqrt()).abs() < 1e-12);
+    }
+
+    #[test]
+    fn cached_spot_metrics_match_direct_metadata_path() {
+        clear_trace_system_metadata_cache();
+        let rays = vec![0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+        let row_meta = vec![0, 2, 0, 0];
+        let mut row_params = vec![0.0; 24];
+        row_params[0] = f64::INFINITY;
+        row_params[12] = f64::INFINITY;
+        row_params[17] = f64::INFINITY;
+        row_params[20] = 1.0;
+        let row_origins = vec![0.0, 0.0, 10.0];
+        let identity = vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+        let direct = trace_ray_batch_spot_metrics_with_meta(
+            &rays,
+            2,
+            0,
+            1.0,
+            0.0,
+            0.0,
+            &row_meta,
+            &row_params,
+            &row_origins,
+            &identity,
+            &identity,
+            1,
+        );
+        let handle = register_trace_system_metadata(
+            &row_meta,
+            &row_params,
+            &row_origins,
+            &identity,
+            &identity,
+            1,
+        );
+        assert!(handle > 0);
+        let cached = trace_ray_batch_spot_metrics_cached(&rays, 2, 0, 1.0, 0.0, 0.0, handle);
+        assert_eq!(cached, direct);
+
+        clear_trace_system_metadata_cache();
+        assert_eq!(
+            trace_ray_batch_spot_metrics_cached(&rays, 2, 0, 1.0, 0.0, 0.0, handle)[0],
+            0.0
+        );
+    }
+
+    #[test]
+    fn cached_hit_points_match_direct_metadata_path() {
+        clear_trace_system_metadata_cache();
+        let rays = vec![0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+        let row_meta = vec![0, 2, 0, 0];
+        let mut row_params = vec![0.0; 24];
+        row_params[0] = f64::INFINITY;
+        row_params[12] = f64::INFINITY;
+        row_params[17] = f64::INFINITY;
+        row_params[20] = 1.0;
+        let row_origins = vec![0.0, 0.0, 10.0];
+        let identity = vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+        let direct = trace_ray_batch_hit_point_with_meta(
+            &rays,
+            2,
+            0,
+            1.0,
+            &row_meta,
+            &row_params,
+            &row_origins,
+            &identity,
+            &identity,
+            1,
+        );
+        let handle = register_trace_system_metadata(
+            &row_meta,
+            &row_params,
+            &row_origins,
+            &identity,
+            &identity,
+            1,
+        );
+        assert!(handle > 0);
+        let cached = trace_ray_batch_hit_point_cached(&rays, 2, 0, 1.0, handle);
+        assert_eq!(cached, direct);
+
+        clear_trace_system_metadata_cache();
+        assert!(trace_ray_batch_hit_point_cached(&rays, 2, 0, 1.0, handle).is_empty());
+    }
+
+    #[test]
+    fn opd_checkpoint_trace_matches_individual_surface_traces() {
+        let ray = vec![0.2, -0.1, 0.0, 0.01, -0.02, 1.0];
+        let row_count = 3;
+        let row_meta = vec![0, 2, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0];
+        let mut row_params = vec![0.0; row_count * 24];
+        for index in 0..row_count {
+            let base = index * 24;
+            row_params[base] = f64::INFINITY;
+            row_params[base + 12] = f64::INFINITY;
+            row_params[base + 17] = f64::INFINITY;
+            row_params[base + 20] = 1.0;
+        }
+        let row_origins = vec![0.0, 0.0, 10.0, 0.0, 0.0, 20.0, 0.0, 0.0, 30.0];
+        let identity = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+        let mut row_rots = Vec::new();
+        for _ in 0..row_count {
+            row_rots.extend_from_slice(&identity);
+        }
+
+        let first_direct = trace_single_ray_hit_state_with_meta_core(
+            &ray,
+            0,
+            1.0,
+            &row_meta,
+            &row_params,
+            &row_origins,
+            &row_rots,
+            &row_rots,
+            row_count,
+        );
+        let previous_direct = trace_single_ray_hit_state_with_meta_core(
+            &ray,
+            1,
+            1.0,
+            &row_meta,
+            &row_params,
+            &row_origins,
+            &row_rots,
+            &row_rots,
+            row_count,
+        );
+        let mut checkpoints = OpdTraceCheckpoints::new(Some(0), Some(1), Some(1));
+        let target = trace_single_ray_hit_point_with_meta_core_impl(
+            &ray,
+            2,
+            1.0,
+            &row_meta,
+            &row_params,
+            &row_origins,
+            &row_rots,
+            &row_rots,
+            row_count,
+            Some(&mut checkpoints),
+        );
+        assert_eq!(target[0], 1.0);
+        assert_eq!(checkpoints.first_state, Some(first_direct));
+        assert_eq!(checkpoints.stop_state, Some(previous_direct));
+        assert_eq!(checkpoints.previous_state, Some(previous_direct));
+    }
+
+    fn trace_two_plane_backwards_hit(preceding_thickness: f64) -> ([f64; 5], [f64; 8]) {
+        let ray = vec![0.0, 0.0, -1.0, 0.0, 0.0, 1.0];
+        let row_count = 2;
+        let row_meta = vec![0, 2, 0, 0, 0, 2, 0, 0];
+        let mut row_params = vec![0.0; row_count * 24];
+        for index in 0..row_count {
+            let base = index * 24;
+            row_params[base] = f64::INFINITY;
+            row_params[base + 12] = f64::INFINITY;
+            row_params[base + 17] = f64::INFINITY;
+            row_params[base + 20] = 1.0;
+        }
+        row_params[16] = preceding_thickness;
+
+        let row_origins = vec![0.0, 0.0, 0.0, 0.0, 0.0, -0.5];
+        let identity = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+        let row_rots = identity.repeat(row_count);
+
+        let point = trace_single_ray_hit_point_with_meta_core_impl(
+            &ray,
+            1,
+            1.0,
+            &row_meta,
+            &row_params,
+            &row_origins,
+            &row_rots,
+            &row_rots,
+            row_count,
+            None,
+        );
+        let state = trace_single_ray_hit_state_with_meta_core(
+            &ray,
+            1,
+            1.0,
+            &row_meta,
+            &row_params,
+            &row_origins,
+            &row_rots,
+            &row_rots,
+            row_count,
+        );
+
+        (point, state)
+    }
+
+    #[test]
+    fn sequential_trace_rejects_backwards_hit_after_non_negative_thickness() {
+        let (point, state) = trace_two_plane_backwards_hit(1.0);
+        assert_eq!(point[0], 3.0);
+        assert_eq!(state[0], 3.0);
+    }
+
+    #[test]
+    fn sequential_trace_preserves_backwards_hit_after_negative_thickness() {
+        let (point, state) = trace_two_plane_backwards_hit(-1.0);
+        assert_eq!(point[0], 1.0);
+        assert_eq!(state[0], 1.0);
+        assert!((point[4] + 0.5).abs() < 1.0e-12);
+        assert!((state[4] + 0.5).abs() < 1.0e-12);
+    }
+
+    #[test]
+    fn port_routed_exact_reverse_uses_same_physical_surfaces_and_swapped_media() {
+        let row_count = 2;
+        let row_meta = vec![0, 2, 0, 0, 0, 2, 1, 0];
+        let mut row_params = vec![0.0; row_count * 24];
+        for index in 0..row_count {
+            let base = index * 24;
+            row_params[base] = f64::INFINITY;
+            row_params[base + 12] = f64::INFINITY;
+            row_params[base + 17] = f64::INFINITY;
+        }
+        row_params[16] = 10.0;
+        row_params[20] = 1.5;
+        row_params[24 + 20] = 1.0;
+        let row_origins = vec![0.0, 0.0, 0.0, 0.0, 0.0, 10.0];
+        let identity = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+        let row_rots = identity.repeat(row_count);
+        assert_eq!(row_meta.len(), row_count * 4);
+        assert_eq!(row_params.len(), row_count * 24);
+        assert_eq!(row_origins.len(), row_count * 3);
+        assert_eq!(row_rots.len(), row_count * 9);
+
+        let forward = trace_single_ray_hit_state_with_meta_core_direction(
+            &[0.2, -0.1, -1.0, 0.0, 0.0, 1.0],
+            1,
+            1.0,
+            &row_meta,
+            &row_params,
+            &row_origins,
+            &row_rots,
+            &row_rots,
+            row_count,
+            false,
+            1.0,
+        );
+        let reverse = trace_single_ray_hit_state_with_meta_core_direction(
+            &[forward[2], forward[3], forward[4] + 1.0, -forward[5], -forward[6], -forward[7]],
+            1,
+            1.0,
+            &row_meta,
+            &row_params,
+            &row_origins,
+            &row_rots,
+            &row_rots,
+            row_count,
+            true,
+            1.0,
+        );
+        assert_eq!(forward[0], 1.0, "forward={forward:?}");
+        assert_eq!(reverse[0], 1.0, "reverse={reverse:?}");
+        assert!((forward[1] - reverse[1]).abs() < 1.0e-8);
+        assert!((reverse[2] - 0.2).abs() < 1.0e-9);
+        assert!((reverse[3] + 0.1).abs() < 1.0e-9);
+        assert!(reverse[4].abs() < 1.0e-9);
+        assert!(reverse[5].abs() < 1.0e-12);
+        assert!(reverse[6].abs() < 1.0e-12);
+        assert!((reverse[7] + 1.0).abs() < 1.0e-12);
+    }
+
+    #[test]
+    fn port_routed_reverse_is_reciprocal_for_supported_exact_surface_families() {
+        let prescriptions = vec![
+            serde_json::json!({
+                "surfType": "Spherical", "radius": 45.0, "conic": 0.0,
+                "thickness": 5.0, "material": "1.52", "semidia": 15.0
+            }),
+            serde_json::json!({
+                "surfType": "Aspheric even", "radius": 45.0, "conic": -0.4,
+                "coef1": 2.0e-7, "coef2": -3.0e-10,
+                "thickness": 5.0, "material": "1.52", "semidia": 15.0
+            }),
+            serde_json::json!({
+                "surfType": "Aspheric odd", "radius": 45.0, "conic": -0.2,
+                "coef1": 1.0e-6, "coef2": -2.0e-9,
+                "thickness": 5.0, "material": "1.52", "semidia": 15.0
+            }),
+            serde_json::json!({
+                "surfType": "Qcon", "radius": 45.0, "conic": -0.3,
+                "qconNrad": 15.0, "coef1": 1.0e-5, "coef2": -2.0e-6,
+                "thickness": 5.0, "material": "1.52", "semidia": 15.0
+            }),
+            serde_json::json!({
+                "surfType": "Toric", "radius": 45.0, "radiusX": 55.0,
+                "radiusY": 32.0, "axis": 17.0, "conic": -0.1,
+                "thickness": 5.0, "material": "1.52", "semidia": 15.0
+            }),
+        ];
+        for first_surface in prescriptions {
+            let label = first_surface
+                .get("surfType")
+                .and_then(Value::as_str)
+                .unwrap_or("surface")
+                .to_string();
+            let rows = vec![
+                first_surface,
+                serde_json::json!({
+                    "surfType": "Spherical", "radius": -60.0, "conic": 0.0,
+                    "thickness": 0.0, "material": "AIR", "semidia": 15.0
+                }),
+            ];
+            let packed = build_packed_meta_for_opd(&rows, 0.5876, 1);
+            let norm = (0.012_f64 * 0.012 + 0.007_f64 * 0.007 + 1.0).sqrt();
+            let initial = [0.45, -0.31, -2.0, 0.012 / norm, 0.007 / norm, 1.0 / norm];
+            let first_hit = trace_single_ray_hit_state_with_meta_core_direction(
+                &initial, 0, 1.0, &packed.row_meta, &packed.row_params,
+                &packed.row_origins, &packed.row_inv_rots, &packed.row_rots,
+                packed.row_count, false, 1.0,
+            );
+            let forward = trace_single_ray_hit_state_with_meta_core_direction(
+                &initial, 1, 1.0, &packed.row_meta, &packed.row_params,
+                &packed.row_origins, &packed.row_inv_rots, &packed.row_rots,
+                packed.row_count, false, 1.0,
+            );
+            assert_eq!(first_hit[0], 1.0, "{label} first={first_hit:?}");
+            assert_eq!(forward[0], 1.0, "{label} forward={forward:?}");
+            let reverse_start = [
+                forward[2] + forward[5] * 2.0,
+                forward[3] + forward[6] * 2.0,
+                forward[4] + forward[7] * 2.0,
+                -forward[5], -forward[6], -forward[7],
+            ];
+            let reverse = trace_single_ray_hit_state_with_meta_core_direction(
+                &reverse_start, 1, 1.0, &packed.row_meta, &packed.row_params,
+                &packed.row_origins, &packed.row_inv_rots, &packed.row_rots,
+                packed.row_count, true, 1.0,
+            );
+            assert_eq!(reverse[0], 1.0, "{label} reverse={reverse:?}");
+            assert!((reverse[2] - first_hit[2]).abs() < 1.0e-6, "{label} x");
+            assert!((reverse[3] - first_hit[3]).abs() < 1.0e-6, "{label} y");
+            assert!((reverse[4] - first_hit[4]).abs() < 1.0e-6, "{label} z");
+            assert!((reverse[5] + initial[3]).abs() < 1.0e-8, "{label} dx");
+            assert!((reverse[6] + initial[4]).abs() < 1.0e-8, "{label} dy");
+            assert!((reverse[7] + initial[5]).abs() < 1.0e-8, "{label} dz");
+        }
+    }
+
+    #[test]
+    fn ideal_thin_lens_keeps_unpowered_axis_and_focuses_powered_axis() {
+        let rows = vec![
+            serde_json::json!({
+                "_blockType": "Paraxial",
+                "_surfaceRole": "front",
+                "_idealThinLens": true,
+                "_thinLensFocalLengthX": 100.0,
+                "_thinLensFocalLengthY": 0.0,
+                "radius": 103.36,
+                "surfType": "Toric",
+                "thickness": 100.0,
+                "material": "N-BK7"
+            }),
+            serde_json::json!({
+                "object type": "Image",
+                "radius": "INF",
+                "thickness": 0.0,
+                "material": "AIR"
+            }),
+        ];
+        let packed = build_packed_meta_for_opd(&rows, 0.5876, 1);
+        let ray = [5.0, 4.0, -10.0, 0.0, 0.0, 1.0];
+        let hit = trace_single_ray_hit_state_with_meta_core(
+            &ray,
+            1,
+            1.0,
+            &packed.row_meta,
+            &packed.row_params,
+            &packed.row_origins,
+            &packed.row_inv_rots,
+            &packed.row_rots,
+            packed.row_count,
+        );
+
+        assert_eq!(hit[0], 1.0);
+        assert!(hit[2].abs() < 1.0e-9, "powered X focus: {}", hit[2]);
+        assert!(
+            (hit[3] - 4.0).abs() < 1.0e-9,
+            "unpowered Y height: {}",
+            hit[3]
+        );
+    }
+
+    #[test]
+    fn ideal_thin_lens_phase_flattens_paraxial_focus_and_reverse_trace_is_reciprocal() {
+        let rows = vec![
+            serde_json::json!({
+                "_blockType": "ThinLens",
+                "_surfaceRole": "front",
+                "_idealThinLens": true,
+                "_thinLensFocalLengthX": 100.0,
+                "_thinLensFocalLengthY": 0.0,
+                "radius": 103.36,
+                "surfType": "Toric",
+                "thickness": 100.0,
+                "material": "N-BK7"
+            }),
+            serde_json::json!({
+                "object type": "Image",
+                "radius": "INF",
+                "thickness": 0.0,
+                "material": "AIR"
+            }),
+        ];
+        let packed = build_packed_meta_for_opd(&rows, 0.5876, 1);
+        let chief = trace_single_ray_hit_state_with_meta_core(
+            &[0.0, 4.0, -10.0, 0.0, 0.0, 1.0],
+            1,
+            1.0,
+            &packed.row_meta,
+            &packed.row_params,
+            &packed.row_origins,
+            &packed.row_inv_rots,
+            &packed.row_rots,
+            packed.row_count,
+        );
+        let marginal = trace_single_ray_hit_state_with_meta_core(
+            &[5.0, 4.0, -10.0, 0.0, 0.0, 1.0],
+            1,
+            1.0,
+            &packed.row_meta,
+            &packed.row_params,
+            &packed.row_origins,
+            &packed.row_inv_rots,
+            &packed.row_rots,
+            packed.row_count,
+        );
+        assert!(
+            (marginal[1] - chief[1]).abs() < 0.2,
+            "OPL residual um: {}",
+            marginal[1] - chief[1]
+        );
+
+        let reverse = trace_single_ray_hit_state_with_meta_core(
+            &[0.0, 4.0, 100.0, 5.0, 0.0, -100.0],
+            0,
+            1.0,
+            &packed.row_meta,
+            &packed.row_params,
+            &packed.row_origins,
+            &packed.row_inv_rots,
+            &packed.row_rots,
+            packed.row_count,
+        );
+        assert_eq!(reverse[0], 1.0);
+        assert!(
+            reverse[5].abs() < 1.0e-12,
+            "reverse X direction: {}",
+            reverse[5]
+        );
+        assert!(
+            (reverse[7] + 1.0).abs() < 1.0e-12,
+            "reverse Z direction: {}",
+            reverse[7]
+        );
+    }
+
+    #[test]
+    fn auto_psf_uses_hybrid_detector_density_for_anamorphic_line_focus() {
+        let size = 32usize;
+        let mut opd = vec![vec![Value::Null; size]; size];
+        let mut hit_x = vec![vec![Value::Null; size]; size];
+        let mut hit_y = vec![vec![Value::Null; size]; size];
+        for y in 0..size {
+            let v = -1.0 + 2.0 * y as f64 / (size - 1) as f64;
+            for x in 0..size {
+                let u = -1.0 + 2.0 * x as f64 / (size - 1) as f64;
+                if u * u + v * v > 1.0 {
+                    continue;
+                }
+                opd[y][x] = Value::from(80.0 * v * v);
+                hit_x[y][x] = Value::from(u * 1.0e-9);
+                hit_y[y][x] = Value::from(v * 10.0);
+            }
+        }
+        let response = run_native_psf_from_opd_value(&serde_json::json!({
+            "rawOpdGrid": opd.clone(),
+            "displayOpdGrid": opd,
+            "targetHitXGridMm": hit_x,
+            "targetHitYGridMm": hit_y,
+            "wavelengthUm": 0.5876,
+            "pixelSizeUm": 0.75,
+            "zeroPadTo": 128,
+            "propagationMode": "auto",
+            "hybridOutputSize": 256,
+            "diffractionFwhmXUm": 3.0,
+            "diffractionFwhmYUm": 3.0
+        }))
+        .expect("hybrid PSF should succeed");
+        assert_eq!(
+            response.get("method").and_then(Value::as_str),
+            Some("hybrid-geometric")
+        );
+        let span = response.get("geometricSpanUm").expect("geometric span");
+        assert!(span.get("y").and_then(Value::as_f64).unwrap_or(0.0) > 18_000.0);
+        assert!(span.get("x").and_then(Value::as_f64).unwrap_or(1.0) < 0.001);
+        let fwhm = response
+            .get("metrics")
+            .and_then(|metrics| metrics.get("fwhm"))
+            .expect("FWHM metrics");
+        let fwhm_x = fwhm
+            .get("x")
+            .and_then(Value::as_f64)
+            .unwrap_or(f64::INFINITY);
+        let fwhm_y = fwhm.get("y").and_then(Value::as_f64).unwrap_or(0.0);
+        assert!(fwhm_y > 10_000.0, "vertical line FWHM: {fwhm_y}");
+        assert!(fwhm_x < fwhm_y * 0.02, "line aspect: {fwhm_x} x {fwhm_y}");
+    }
+
+    #[test]
+    fn hybrid_line_density_uses_measured_ray_spacing_when_opd_grid_is_larger() {
+        let opd_size = 256usize;
+        let mut opd = vec![vec![Value::Null; opd_size]; opd_size];
+        for y in 0..opd_size {
+            let v = -1.0 + 2.0 * y as f64 / (opd_size - 1) as f64;
+            for x in 0..opd_size {
+                let u = -1.0 + 2.0 * x as f64 / (opd_size - 1) as f64;
+                if u * u + v * v <= 1.0 {
+                    opd[y][x] = Value::from(80.0 * v * v);
+                }
+            }
+        }
+        let detector_side = 65usize;
+        let repeated_per_row = 64usize;
+        let ray_hits = (0..detector_side)
+            .flat_map(|row| {
+                let y_um = -10_000.0 + 20_000.0 * row as f64 / (detector_side - 1) as f64;
+                (0..repeated_per_row)
+                    .map(move |_| serde_json::json!({ "xUm": 0.0, "yUm": y_um, "weight": 1.0 }))
+            })
+            .collect::<Vec<_>>();
+        let response = run_native_psf_from_opd_value(&serde_json::json!({
+            "rawOpdGrid": opd.clone(),
+            "displayOpdGrid": opd,
+            "rayHitsUm": ray_hits,
+            "wavelengthUm": 0.5876,
+            "pixelSizeUm": 0.75,
+            "zeroPadTo": 1024,
+            "propagationMode": "auto",
+            "hybridOutputSize": 256,
+            "diffractionFwhmXUm": 3.0,
+            "diffractionFwhmYUm": 3.0
+        }))
+        .expect("hybrid PSF should reconstruct the detector line");
+
+        let sampling = response
+            .get("geometricSampling")
+            .expect("geometric sampling diagnostics");
+        assert_eq!(sampling.get("mode").and_then(Value::as_str), Some("line"));
+        let spacing = sampling
+            .get("effectiveSpacingUm")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0);
+        assert!(
+            (spacing - 312.5).abs() < 1.0,
+            "measured detector spacing: {spacing}"
+        );
+
+        let image = response
+            .get("psfData")
+            .and_then(Value::as_array)
+            .expect("PSF image");
+        let center_x = image.len() / 2;
+        let center_y = image.len() / 2;
+        let central_profile = (center_y - 48..=center_y + 48)
+            .filter_map(|y| {
+                image[y]
+                    .as_array()
+                    .and_then(|row| row.get(center_x))
+                    .and_then(Value::as_f64)
+            })
+            .collect::<Vec<_>>();
+        let profile_min = central_profile
+            .iter()
+            .copied()
+            .fold(f64::INFINITY, f64::min);
+        let profile_max = central_profile.iter().copied().fold(0.0_f64, f64::max);
+        assert!(profile_min > 0.0, "central line contains gaps");
+        assert!(
+            (profile_max - profile_min) / profile_max.max(1.0e-30) < 0.05,
+            "artificial line ripple remained: min={profile_min}, max={profile_max}"
+        );
+    }
+
+    #[test]
+    fn auto_psf_retains_coherent_fft_when_phase_and_extent_are_sampled() {
+        let size = 32usize;
+        let mut opd = vec![vec![Value::Null; size]; size];
+        let mut hit_x = vec![vec![Value::Null; size]; size];
+        let mut hit_y = vec![vec![Value::Null; size]; size];
+        for y in 0..size {
+            let v = -1.0 + 2.0 * y as f64 / (size - 1) as f64;
+            for x in 0..size {
+                let u = -1.0 + 2.0 * x as f64 / (size - 1) as f64;
+                if u * u + v * v > 1.0 {
+                    continue;
+                }
+                opd[y][x] = Value::from(0.02 * (u * u + v * v));
+                hit_x[y][x] = Value::from(u * 0.004);
+                hit_y[y][x] = Value::from(v * 0.004);
+            }
+        }
+        let response = run_native_psf_from_opd_value(&serde_json::json!({
+            "rawOpdGrid": opd.clone(),
+            "displayOpdGrid": opd,
+            "targetHitXGridMm": hit_x,
+            "targetHitYGridMm": hit_y,
+            "wavelengthUm": 0.5876,
+            "pixelSizeUm": 0.75,
+            "zeroPadTo": 128,
+            "propagationMode": "auto"
+        }))
+        .expect("coherent PSF should succeed");
+        assert_eq!(
+            response.get("method").and_then(Value::as_str),
+            Some("coherent-fft")
+        );
+        assert_eq!(
+            response
+                .get("phaseSampling")
+                .and_then(|sampling| sampling.get("undersampled"))
+                .and_then(Value::as_bool),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn cached_spot_job_batch_matches_individual_jobs() {
+        clear_trace_system_metadata_cache();
+        let row_meta = vec![0, 2, 0, 0];
+        let mut row_params = vec![0.0; 24];
+        row_params[0] = f64::INFINITY;
+        row_params[12] = f64::INFINITY;
+        row_params[17] = f64::INFINITY;
+        row_params[20] = 1.0;
+        let row_origins = vec![0.0, 0.0, 10.0];
+        let identity = vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+        let handle = register_trace_system_metadata(
+            &row_meta,
+            &row_params,
+            &row_origins,
+            &identity,
+            &identity,
+            1,
+        );
+        let rays = vec![
+            0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 2.0, 0.0, 0.0, 0.0, 1.0,
+        ];
+        let first = trace_ray_batch_spot_metrics_cached(&rays[..12], 2, 0, 1.0, 0.0, 0.0, handle);
+        let second = trace_ray_batch_spot_metrics_cached(&rays[12..], 1, 0, 1.0, 0.0, 0.0, handle);
+        let batched = trace_spot_metric_jobs_cached(
+            &rays,
+            &[0, 2],
+            &[2, 1],
+            &[0, 0],
+            &[1.0, 1.0],
+            &[0.0, 0.0],
+            &[0.0, 0.0],
+            &[handle, handle],
+            2,
+        );
+        assert_eq!(&batched[..8], first.as_slice());
+        assert_eq!(&batched[8..], second.as_slice());
+    }
 }

@@ -334,7 +334,7 @@ export function plotAstigmaticFieldCurves(containerId, astigmatismData, options 
     const yValueLabel = isAngleField ? 'Object Angle θ' : (hasImageHeight ? 'Image Height' : 'Object Height');
     const defaultOptions = {
         title: 'Astigmatic Field Curves',
-        xAxisTitle: 'Image Position (mm)',
+        xAxisTitle: 'Focus (mm)',
         yAxisTitle,
         showLegend: true,
         width: 800,
@@ -346,6 +346,7 @@ export function plotAstigmaticFieldCurves(containerId, astigmatismData, options 
     const plotOptions = { ...defaultOptions, ...options };
     
     const traces = [];
+    const axisNotes = [];
 
     const maxAbsAngle = isAngleField
         ? Math.max(...fsList.map(fs => Math.abs(parseFloat(fs?.y ?? fs?.yFieldAngle ?? fs?.fieldAngle ?? 0) || 0)))
@@ -387,6 +388,9 @@ export function plotAstigmaticFieldCurves(containerId, astigmatismData, options 
                 meridionalZ.push(d.meridionalDeviation);  // 既に相対値
             }
         });
+        if (meridionalAngles.length === 0 && wlData.some(d => d.meridionalFocusStatus === 'afocal')) {
+            axisNotes.push(`M/Y (${(wlNum * 1000).toFixed(1)}nm): afocal`);
+        }
         
         if (meridionalAngles.length > 0) {
             traces.push({
@@ -401,7 +405,7 @@ export function plotAstigmaticFieldCurves(containerId, astigmatismData, options 
                 },
                 hovertemplate: `<b>Meridional ${(wlNum * 1000).toFixed(1)}nm</b><br>` +
                               `${yValueLabel}: %{y:.4f}${yUnit}<br>` +
-                              'Z位置: %{x:.4f}mm<br>' +
+                              'Focus: %{x:.4f}mm<br>' +
                               '<extra></extra>'
             });
         }
@@ -415,6 +419,9 @@ export function plotAstigmaticFieldCurves(containerId, astigmatismData, options 
                 sagittalZ.push(d.sagittalDeviation);  // 既に相対値
             }
         });
+        if (sagittalAngles.length === 0 && wlData.some(d => d.sagittalFocusStatus === 'afocal')) {
+            axisNotes.push(`S/X (${(wlNum * 1000).toFixed(1)}nm): afocal`);
+        }
         
         if (sagittalAngles.length > 0) {
             traces.push({
@@ -429,7 +436,7 @@ export function plotAstigmaticFieldCurves(containerId, astigmatismData, options 
                 },
                 hovertemplate: `<b>Sagittal ${(wlNum * 1000).toFixed(1)}nm</b><br>` +
                               `${yValueLabel}: %{y:.4f}${yUnit}<br>` +
-                              'Z位置: %{x:.4f}mm<br>' +
+                              'Focus: %{x:.4f}mm<br>' +
                               '<extra></extra>'
             });
         }
@@ -448,7 +455,7 @@ export function plotAstigmaticFieldCurves(containerId, astigmatismData, options 
         ? Math.max(symmetricMin, maxAbsX * 1.1)
         : symmetricMin;
     const computedXRange = [-symmetricRange, symmetricRange];
-    const xTickStep = (Number.isFinite(maxAbsX) && maxAbsX > 0.5) ? 0.5 : 0.1;
+    const xTickStep = 0.1;
 
     // 縦軸（画角/物体高）はデータから自動算出
     const yValues = [];
@@ -464,7 +471,16 @@ export function plotAstigmaticFieldCurves(containerId, astigmatismData, options 
         const pad = span * paddingRatio;
         return [min - pad, max + pad];
     };
-    const yRange = makeRange(yValues);
+    const yRangeFromTrace = makeRange(yValues);
+    const maxFieldSettingY = fsList.reduce((max, fs) => {
+        const y = Number(fs?.y);
+        return Number.isFinite(y) ? Math.max(max, Math.abs(y)) : max;
+    }, 0);
+    const yRange = isAngleField
+        ? yRangeFromTrace
+        : ((Number.isFinite(maxFieldSettingY) && maxFieldSettingY > 0)
+            ? [0, maxFieldSettingY]
+            : yRangeFromTrace);
     
     if (traces.length === 0) {
         console.error('❌ プロット可能なデータがありません');
@@ -478,6 +494,14 @@ export function plotAstigmaticFieldCurves(containerId, astigmatismData, options 
             text: plotOptions.title,
             font: { size: 16, family: 'Arial, sans-serif' }
         },
+        annotations: axisNotes.length > 0 ? [{
+            xref: 'paper', yref: 'paper', x: 0.01, y: 0.99,
+            xanchor: 'left', yanchor: 'top',
+            text: axisNotes.join('<br>'), showarrow: false, align: 'left',
+            font: { size: 12, color: '#526176' },
+            bgcolor: 'rgba(255,255,255,0.86)',
+            bordercolor: '#d6dee9', borderwidth: 1, borderpad: 5
+        }] : [],
         xaxis: {
             title: {
                 text: plotOptions.xAxisTitle,

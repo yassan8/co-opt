@@ -1,3 +1,4 @@
+import { installAppearance } from '../src/shared/appearance.ts';
 // Typed window reference to avoid TypeScript 'as any' syntax in compiled output
 declare global {
   interface Window {
@@ -47,14 +48,16 @@ import { createOPDCalculator, createWavefrontAnalyzer, WavefrontAberrationAnalyz
 import { PSFCalculator } from '../evaluation/psf/psf-calculator.ts';
 import { calculateFocalLength, calculateParaxialData, findStopSurfaceIndex, calculateImageSpaceDiffractionParams } from '../raytracing/core/ray-paraxial.ts';
 import { DEFAULT_STOP_SEMI_DIAMETER } from '../data/block-schema.ts';
-import { loadSystemConfigurations } from '../data/table-configuration.ts';
+import { loadSystemConfigurations, shouldPreferImportedOpticalRows } from '../data/table-configuration.ts';
 import { requestUpdateSurfaceNumberSelect } from '../core/window-facade.ts';
 import { showThroughFocusMTFDiagram } from '../evaluation/mtf-plot.ts';
 import { readDesktopSetting, runAnalysisCompute, runNativeDistortion, runNativeFieldMtfMap, runNativeGridDistortion, runNativeMtfMap, runNativeOpdMap, runNativePsfMap, runNativeSphericalAberration, runNativeSpotRaytrace, runNativeThroughFocusMtfMap } from '../src/desktop/ipc/client.ts';
 import { isTauriRuntime } from '../src/desktop/runtime.ts';
 import { listen } from '@tauri-apps/api/event';
+import plotlyScriptUrl from 'plotly.js-dist-min/plotly.min.js?url';
 import { hideAnalysisProgressHud, showAnalysisProgressHud, updateAnalysisProgressHud } from './shared/analysis-progress-hud.ts';
 import type { RunAnalysisComputeRequest, RunAnalysisComputeResponse } from '../src/shared/contracts/analysis.ts';
+import { loadOptimizeRayGridSize, OPTIMIZE_RAY_GRID_SIZES } from './optimization-settings-storage.ts';
 
 let popupPsfCalculatorCache: PSFCalculator | null = null;
 
@@ -118,7 +121,7 @@ function collectPopupRowsFromMainWindow(): {
             let snapshotOpticalRows: any[] = Array.isArray(activeConfig?.opticalSystem)
                 ? activeConfig.opticalSystem.map((row: any) => (row && typeof row === 'object') ? { ...row } : row)
                 : [];
-            if (Array.isArray(activeConfig?.blocks) && activeConfig.blocks.length > 0) {
+            if (!shouldPreferImportedOpticalRows(activeConfig) && Array.isArray(activeConfig?.blocks) && activeConfig.blocks.length > 0) {
                 const expanded = w.expandBlocksToOpticalSystemRows
                     ? w.expandBlocksToOpticalSystemRows(activeConfig.blocks)
                     : null;
@@ -188,6 +191,140 @@ function collectPopupRowsFromMainWindow(): {
     return { opticalSystemRows, sourceRows, objectRows };
 }
 
+function sanitizeOpdReferenceModeForLog(value: any): string {
+    const mode = String(value ?? '').trim().toLowerCase();
+    if (!mode) return '';
+    switch (mode) {
+        case 'reference-sphere':
+        case 'exit-pupil':
+        case 'image-plane':
+        case 'absolute':
+        case 'absolute2':
+        case 'afocal-image-space':
+            return mode;
+        default:
+            return mode;
+    }
+}
+
+function readConfiguredOpdReferenceModeForLog(): string {
+    try {
+        const direct = sanitizeOpdReferenceModeForLog(w.__COOPT_OPD_REFERENCE_MODE ?? w.COOPT_OPD_REFERENCE_MODE);
+        if (direct) return direct;
+    } catch (_) {}
+
+    try {
+        const openerRef = window.opener as any;
+        const openerMode = sanitizeOpdReferenceModeForLog(openerRef?.__COOPT_OPD_REFERENCE_MODE ?? openerRef?.COOPT_OPD_REFERENCE_MODE);
+        if (openerMode) return openerMode;
+    } catch (_) {}
+
+    try {
+        const stored = sanitizeOpdReferenceModeForLog(localStorage.getItem('coopt.opd.referenceMode'));
+        if (stored) return stored;
+    } catch (_) {}
+
+    try {
+        const openerRef = window.opener as any;
+        const openerStored = sanitizeOpdReferenceModeForLog(openerRef?.localStorage?.getItem?.('coopt.opd.referenceMode'));
+        if (openerStored) return openerStored;
+    } catch (_) {}
+
+    return 'exit-pupil';
+}
+
+function logNativeReferenceModeForPopup(
+    metric: 'OPD' | 'PSF' | 'MTF',
+    response: any,
+    options?: {
+        hintReferenceMode?: string;
+        hintChiefReferenceMode?: string;
+        hintReferenceSphereCenter?: { x?: number; y?: number; z?: number };
+        hintReferenceSphereRadiusMm?: number;
+        backend?: string;
+        objectIndex?: number;
+        wavelengthUm?: number;
+    }
+): void {
+    try {
+        const configured = readConfiguredOpdReferenceModeForLog();
+        const referenceMode = sanitizeOpdReferenceModeForLog(
+            response?.referenceMode
+            ?? options?.hintReferenceMode
+            ?? configured
+        ) || configured;
+        const chiefReferenceMode = String(
+            response?.chiefReferenceMode
+            ?? options?.hintChiefReferenceMode
+            ?? ''
+        ).trim();
+        const backend = String(response?.backend ?? options?.backend ?? 'unknown').trim() || 'unknown';
+        const objectIndex = Number.isFinite(Number(response?.usedObjectIndex))
+            ? Number(response?.usedObjectIndex)
+            : (Number.isFinite(Number(options?.objectIndex)) ? Number(options?.objectIndex) : null);
+        const wavelengthUm = Number.isFinite(Number(response?.wavelengthUm))
+            ? Number(response?.wavelengthUm)
+            : (Number.isFinite(Number(options?.wavelengthUm)) ? Number(options?.wavelengthUm) : null);
+        const referenceSphereCenter = response?.referenceSphereCenter ?? options?.hintReferenceSphereCenter ?? null;
+        const centerX = Number(referenceSphereCenter?.x);
+        const centerY = Number(referenceSphereCenter?.y);
+        const centerZ = Number(referenceSphereCenter?.z);
+        const hasReferenceSphereCenter = Number.isFinite(centerX) && Number.isFinite(centerY) && Number.isFinite(centerZ);
+        const referenceSphereRadiusMm = Number(
+            response?.referenceSphereRadiusMm
+            ?? options?.hintReferenceSphereRadiusMm
+        );
+
+        const line =
+            '🔎 [Native ' + metric + ' reference]'
+            + ' configured=' + configured
+            + ' effective=' + referenceMode
+            + (chiefReferenceMode ? (' chief=' + chiefReferenceMode) : '')
+            + ' backend=' + backend
+            + (objectIndex !== null ? (' objectIndex=' + String(objectIndex)) : '')
+            + (wavelengthUm !== null ? (' wavelengthUm=' + String(wavelengthUm)) : '')
+            + (hasReferenceSphereCenter
+                ? (' sphereCenterMm=(' + centerX.toFixed(6) + ',' + centerY.toFixed(6) + ',' + centerZ.toFixed(6) + ')')
+                : '')
+            + (Number.isFinite(referenceSphereRadiusMm)
+                ? (' sphereRadiusMm=' + referenceSphereRadiusMm.toFixed(6))
+                : '');
+
+        console.log(line);
+        try {
+            if (window.opener && window.opener.console && typeof window.opener.console.log === 'function') {
+                window.opener.console.log(line);
+            }
+        } catch (_) {}
+    } catch (_) {}
+}
+
+function collectLiveObjectRowsFromMainWindow(): any[] | null {
+    try {
+        if (typeof w.getObjectRows === 'function') {
+            const rows = w.getObjectRows(w.tableObject);
+            if (Array.isArray(rows) && rows.length > 0) return rows.map((row: any) => (row && typeof row === 'object') ? { ...row } : row);
+        }
+    } catch (_) {}
+
+    try {
+        if (w.tableObject && typeof w.tableObject.getData === 'function') {
+            const rows = w.tableObject.getData();
+            if (Array.isArray(rows) && rows.length > 0) return rows.map((row: any) => (row && typeof row === 'object') ? { ...row } : row);
+        }
+    } catch (_) {}
+
+    try {
+        const tableElement = document.getElementById('table-object');
+        const rows = tableElement && (tableElement as any).tabulator && typeof (tableElement as any).tabulator.getData === 'function'
+            ? (tableElement as any).tabulator.getData()
+            : null;
+        if (Array.isArray(rows) && rows.length > 0) return rows.map((row: any) => (row && typeof row === 'object') ? { ...row } : row);
+    } catch (_) {}
+
+    return null;
+}
+
 function getPrimaryWavelengthMicronsFromSourceRows(sourceRows: any[]): number {
     try {
         if (!Array.isArray(sourceRows) || sourceRows.length === 0) return 0.5876;
@@ -237,13 +374,22 @@ function computePopupAiryRadiusUm(opticalSystemRows: any[], sourceRows: any[]): 
     }
 }
 
+function shouldSuppressNativeOpdPsfProgressLabel(rawLabel: any): boolean {
+    const text = String(rawLabel ?? '').trim();
+    if (!text) return false;
+    return /native\s*opd(\s*\/\s*psf)?|native\s*psf/i.test(text);
+}
+
 async function runDesktopAnalysisComputeForPopup(
     payload: Omit<RunAnalysisComputeRequest, 'opticalSystemRows' | 'sourceRows' | 'objectRows'>,
 ): Promise<RunAnalysisComputeResponse> {
     const jobId = `analysis-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     let unlisten: null | (() => void) = null;
+    const suppressProgressHud = (payload as any)?.suppressProgressHud !== false;
 
-    showAnalysisProgressHud('Starting analysis...', 180);
+    if (!suppressProgressHud) {
+        showAnalysisProgressHud('Starting analysis...', 180);
+    }
 
     const { opticalSystemRows, sourceRows, objectRows } = collectPopupRowsFromMainWindow();
     try {
@@ -256,7 +402,9 @@ async function runDesktopAnalysisComputeForPopup(
                     const message = String(data?.message || data?.phase || 'Computing analysis...');
                     const percentRaw = Number(data?.percent);
                     const percent = Number.isFinite(percentRaw) ? percentRaw : null;
-                    updateAnalysisProgressHud({ label: message, percent });
+                    if (!suppressProgressHud) {
+                        updateAnalysisProgressHud({ label: message, percent });
+                    }
                 } catch (_) {}
             });
         } catch (listenErr) {
@@ -275,7 +423,9 @@ async function runDesktopAnalysisComputeForPopup(
             sourceRows,
             objectRows,
         });
-        updateAnalysisProgressHud({ label: 'Done', percent: 100 });
+        if (!suppressProgressHud) {
+            updateAnalysisProgressHud({ label: 'Done', percent: 100 });
+        }
         return response;
     } finally {
         if (typeof unlisten === 'function') {
@@ -283,11 +433,13 @@ async function runDesktopAnalysisComputeForPopup(
                 unlisten();
             } catch (_) {}
         }
-        window.setTimeout(() => {
-            try {
-                hideAnalysisProgressHud();
-            } catch (_) {}
-        }, 220);
+        if (!suppressProgressHud) {
+            window.setTimeout(() => {
+                try {
+                    hideAnalysisProgressHud();
+                } catch (_) {}
+            }, 220);
+        }
     }
 }
 
@@ -295,27 +447,41 @@ w.runDesktopAnalysisComputeForPopup = runDesktopAnalysisComputeForPopup;
 
 async function runDesktopNativeOpdMapForPopup(payload: {
     objectIndex?: number;
+    objectRowsOverride?: any[];
+    defocusMm?: number;
     gridSize?: number;
     wavelengthUm?: number;
     surfaceIndex?: number;
     opdDisplayMode?: 'raw' | 'pistonTiltRemoved' | 'pistonTiltDefocusRemoved' | string;
+    suppressProgressHud?: boolean;
 }) {
-    const { opticalSystemRows, sourceRows, objectRows } = collectPopupRowsFromMainWindow();
+    const popupRows = collectPopupRowsFromMainWindow();
+    const opticalSystemRows = clonePopupOpticalRowsWithDefocusShift(popupRows.opticalSystemRows, payload?.defocusMm);
+    const sourceRows = popupRows.sourceRows;
+    const objectRows = Array.isArray(payload?.objectRowsOverride) && payload.objectRowsOverride.length > 0
+        ? payload.objectRowsOverride.map((row: any) => row && typeof row === 'object' ? { ...row } : row)
+        : popupRows.objectRows;
     const jobId = `native-opd-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     let unlistenProgress: null | (() => void) = null;
 
     try {
-        showAnalysisProgressHud('Native OPD: starting...', 140);
+        const suppressProgressHud = payload?.suppressProgressHud !== false;
+        if (!suppressProgressHud) {
+            showAnalysisProgressHud('Computing analysis...', 140);
+        }
         try {
             unlistenProgress = await listen('analysis-progress', (event: any) => {
                 try {
                     const data = event?.payload || {};
                     if (!data || String(data.jobId || '') !== jobId) return;
                     const percent = Number(data.percent);
-                    updateAnalysisProgressHud({
-                        label: data.message || 'Native OPD running...',
-                        percent: Number.isFinite(percent) ? Math.max(0, Math.min(100, percent)) : null,
-                    });
+                    const labelRaw = data.message || 'Computing analysis...';
+                    if (!suppressProgressHud) {
+                        updateAnalysisProgressHud({
+                            label: shouldSuppressNativeOpdPsfProgressLabel(labelRaw) ? 'Computing analysis...' : labelRaw,
+                            percent: Number.isFinite(percent) ? Math.max(0, Math.min(100, percent)) : null,
+                        });
+                    }
                 } catch (_) {}
             });
         } catch (listenErr) {
@@ -363,7 +529,14 @@ async function runDesktopNativeOpdMapForPopup(payload: {
             opdDisplayMode: (payload?.opdDisplayMode as any) || 'pistonTiltRemoved',
         });
 
-        updateAnalysisProgressHud({ label: 'Native OPD done', percent: 100 });
+        logNativeReferenceModeForPopup('OPD', result, {
+            objectIndex: Number.isFinite(Number(payload?.objectIndex)) ? Number(payload?.objectIndex) : undefined,
+            wavelengthUm: Number.isFinite(Number(payload?.wavelengthUm)) ? Number(payload?.wavelengthUm) : undefined,
+        });
+
+        if (!suppressProgressHud) {
+            updateAnalysisProgressHud({ label: 'Native OPD done', percent: 100 });
+        }
         return result;
     } finally {
         try {
@@ -371,11 +544,13 @@ async function runDesktopNativeOpdMapForPopup(payload: {
                 unlistenProgress();
             }
         } catch (_) {}
-        setTimeout(() => {
-            try {
-                hideAnalysisProgressHud();
-            } catch (_) {}
-        }, 220);
+        if (payload?.suppressProgressHud === false) {
+            setTimeout(() => {
+                try {
+                    hideAnalysisProgressHud();
+                } catch (_) {}
+            }, 220);
+        }
     }
 }
 
@@ -390,22 +565,42 @@ async function runDesktopNativePsfMapForPopup(payload: {
     removeTilt?: boolean;
     zeroPadTo?: number;
     recenterIfWrapped?: boolean;
+    propagationMode?: 'auto' | 'coherent-fft' | 'hybrid-geometric';
+    targetHitXGridMm?: Array<Array<number | null>>;
+    targetHitYGridMm?: Array<Array<number | null>>;
+    rayHitsUm?: Array<{ xUm: number; yUm: number; weight?: number }>;
+    hybridOutputSize?: number;
+    diffractionFwhmXUm?: number;
+    diffractionFwhmYUm?: number;
+    suppressProgressHud?: boolean;
+    referenceModeHint?: string;
+    chiefReferenceModeHint?: string;
+    referenceSphereCenterHint?: { x?: number; y?: number; z?: number };
+    referenceSphereRadiusMmHint?: number;
+    objectIndexHint?: number;
+    includeComplexField?: boolean;
 }) {
     const jobId = `native-psf-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     let unlistenProgress: null | (() => void) = null;
 
     try {
-        showAnalysisProgressHud('Native PSF: starting...', 140);
+        const suppressProgressHud = payload?.suppressProgressHud !== false;
+        if (!suppressProgressHud) {
+            showAnalysisProgressHud('Computing analysis...', 140);
+        }
         try {
             unlistenProgress = await listen('analysis-progress', (event: any) => {
                 try {
                     const data = event?.payload || {};
                     if (!data || String(data.jobId || '') !== jobId) return;
                     const percent = Number(data.percent);
-                    updateAnalysisProgressHud({
-                        label: data.message || 'Native PSF running...',
-                        percent: Number.isFinite(percent) ? Math.max(0, Math.min(100, percent)) : null,
-                    });
+                    const labelRaw = data.message || 'Computing analysis...';
+                    if (!suppressProgressHud) {
+                        updateAnalysisProgressHud({
+                            label: shouldSuppressNativeOpdPsfProgressLabel(labelRaw) ? 'Computing analysis...' : labelRaw,
+                            percent: Number.isFinite(percent) ? Math.max(0, Math.min(100, percent)) : null,
+                        });
+                    }
                 } catch (_) {}
             });
         } catch (listenErr) {
@@ -425,9 +620,28 @@ async function runDesktopNativePsfMapForPopup(payload: {
             removeTilt: !!payload?.removeTilt,
             zeroPadTo: Number.isFinite(Number(payload?.zeroPadTo)) ? Number(payload?.zeroPadTo) : undefined,
             recenterIfWrapped: !!payload?.recenterIfWrapped,
+            propagationMode: payload?.propagationMode,
+            includeComplexField: payload?.includeComplexField === true,
+            targetHitXGridMm: payload?.targetHitXGridMm,
+            targetHitYGridMm: payload?.targetHitYGridMm,
+            rayHitsUm: payload?.rayHitsUm,
+            hybridOutputSize: Number.isFinite(Number(payload?.hybridOutputSize)) ? Number(payload.hybridOutputSize) : undefined,
+            diffractionFwhmXUm: Number.isFinite(Number(payload?.diffractionFwhmXUm)) ? Number(payload.diffractionFwhmXUm) : undefined,
+            diffractionFwhmYUm: Number.isFinite(Number(payload?.diffractionFwhmYUm)) ? Number(payload.diffractionFwhmYUm) : undefined,
         });
 
-        updateAnalysisProgressHud({ label: 'Native PSF done', percent: 100 });
+        logNativeReferenceModeForPopup('PSF', result, {
+            hintReferenceMode: payload?.referenceModeHint,
+            hintChiefReferenceMode: payload?.chiefReferenceModeHint,
+            hintReferenceSphereCenter: payload?.referenceSphereCenterHint,
+            hintReferenceSphereRadiusMm: payload?.referenceSphereRadiusMmHint,
+            objectIndex: Number.isFinite(Number(payload?.objectIndexHint)) ? Number(payload?.objectIndexHint) : undefined,
+            wavelengthUm: Number.isFinite(Number(payload?.wavelengthUm)) ? Number(payload?.wavelengthUm) : undefined,
+        });
+
+        if (!suppressProgressHud) {
+            updateAnalysisProgressHud({ label: 'Native PSF done', percent: 100 });
+        }
         return result;
     } finally {
         try {
@@ -435,11 +649,13 @@ async function runDesktopNativePsfMapForPopup(payload: {
                 unlistenProgress();
             }
         } catch (_) {}
-        setTimeout(() => {
-            try {
-                hideAnalysisProgressHud();
-            } catch (_) {}
-        }, 220);
+        if (payload?.suppressProgressHud === false) {
+            setTimeout(() => {
+                try {
+                    hideAnalysisProgressHud();
+                } catch (_) {}
+            }, 220);
+        }
     }
 }
 
@@ -450,13 +666,37 @@ async function runDesktopNativeMtfMapForPopup(payload: {
     pixelSizeUm: number;
     maxFrequencyLpmm?: number;
     points?: number;
+    sampleFrequenciesLpmm?: number[];
+    directEvalOnly?: boolean;
+    method?: 'legacy-otf-axis' | 'hopkins-tcc' | 'malacara-wasm-required';
+    referenceModeHint?: string;
+    chiefReferenceModeHint?: string;
+    referenceSphereCenterHint?: { x?: number; y?: number; z?: number };
+    referenceSphereRadiusMmHint?: number;
+    objectIndexHint?: number;
+    wavelengthUmHint?: number;
 }) {
     const result = await runNativeMtfMap({
         psfData: Array.isArray(payload?.psfData) ? payload.psfData : [],
         pixelSizeUm: Number(payload?.pixelSizeUm),
         maxFrequencyLpmm: Number.isFinite(Number(payload?.maxFrequencyLpmm)) ? Number(payload.maxFrequencyLpmm) : undefined,
         points: Number.isFinite(Number(payload?.points)) ? Number(payload.points) : undefined,
+        sampleFrequenciesLpmm: Array.isArray(payload?.sampleFrequenciesLpmm)
+            ? payload.sampleFrequenciesLpmm.map((v) => Number(v)).filter((v) => Number.isFinite(v) && v >= 0)
+            : undefined,
+        directEvalOnly: payload?.directEvalOnly === true,
+        method: payload?.method || 'hopkins-tcc',
     });
+
+    logNativeReferenceModeForPopup('MTF', result, {
+        hintReferenceMode: payload?.referenceModeHint,
+        hintChiefReferenceMode: payload?.chiefReferenceModeHint,
+        hintReferenceSphereCenter: payload?.referenceSphereCenterHint,
+        hintReferenceSphereRadiusMm: payload?.referenceSphereRadiusMmHint,
+        objectIndex: Number.isFinite(Number(payload?.objectIndexHint)) ? Number(payload?.objectIndexHint) : undefined,
+        wavelengthUm: Number.isFinite(Number(payload?.wavelengthUmHint)) ? Number(payload?.wavelengthUmHint) : undefined,
+    });
+
     return result;
 }
 
@@ -474,11 +714,12 @@ async function runDesktopNativeThroughFocusMtfForPopup(payload: {
     zeroPadTo?: number;
     opdDisplayMode?: string;
     onProgress?: (evt: { percent?: number; message?: string }) => void;
+    method?: 'legacy-otf-axis' | 'hopkins-tcc' | 'malacara-wasm-required';
 }) {
     const { opticalSystemRows, sourceRows, objectRows } = collectPopupRowsFromMainWindow();
     const jobId = `native-tfmtf-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     let unlistenProgress: null | (() => void) = null;
-    const samplingSize = Number.isFinite(Number(payload?.samplingSize)) ? Math.max(32, Math.floor(Number(payload.samplingSize))) : 256;
+    const samplingSize = Number.isFinite(Number(payload?.samplingSize)) ? Math.max(32, Math.floor(Number(payload.samplingSize))) : 32;
     const zeroPadTo = Number.isFinite(Number(payload?.zeroPadTo)) ? Math.floor(Number(payload.zeroPadTo)) : 0;
     const objectIndex = Number.isFinite(Number(payload?.objectIndex)) ? Math.max(0, Math.floor(Number(payload.objectIndex))) : 0;
     const fieldSetting = buildPopupFieldSettingFromObjectRows(
@@ -522,9 +763,7 @@ async function runDesktopNativeThroughFocusMtfForPopup(payload: {
         pupilDiameterMm = Number(derived?.pupilDiameterMm);
         focalLengthMm = Number(derived?.focalLengthMm);
     }
-    const requestedFftSize = (!zeroPadTo || zeroPadTo === 0)
-        ? Math.max(samplingSize, 512)
-        : Math.max(samplingSize, zeroPadTo);
+    const requestedFftSize = samplingSize;
     const basePixelPitchUm = (wavelengthForScale * Math.abs(Number(focalLengthMm))) / Math.max(1e-12, Math.abs(Number(pupilDiameterMm)));
     const pixelSizeUm = basePixelPitchUm * (samplingSize / requestedFftSize);
     const reportProgress = (evt?: { percent?: number; message?: string }) => {
@@ -545,7 +784,10 @@ async function runDesktopNativeThroughFocusMtfForPopup(payload: {
                     const data = event?.payload || {};
                     if (!data || String(data.jobId || '') !== jobId) return;
                     const percent = Number(data?.percent);
-                    const message = String(data?.message || data?.phase || 'Computing Through-Focus MTF...');
+                    const messageRaw = String(data?.message || data?.phase || 'Computing Through-Focus MTF...');
+                    const message = shouldSuppressNativeOpdPsfProgressLabel(messageRaw)
+                        ? 'Computing Through-Focus MTF...'
+                        : messageRaw;
                     reportProgress({
                         percent: Number.isFinite(percent) ? Math.max(0, Math.min(100, percent)) : undefined,
                         message,
@@ -578,6 +820,7 @@ async function runDesktopNativeThroughFocusMtfForPopup(payload: {
             zeroPadTo: requestedFftSize,
             pixelSizeUm,
             opdDisplayMode: String(payload?.opdDisplayMode || 'pistonTiltRemoved'),
+            method: payload?.method || 'hopkins-tcc',
         }, reportProgress);
     } finally {
         try {
@@ -599,6 +842,7 @@ async function runPortableThroughFocusMtfForPopup(payload: {
     zeroPadTo?: number;
     opdDisplayMode?: string;
     onProgress?: (evt: { percent?: number; message?: string }) => void;
+    method?: 'legacy-otf-axis' | 'hopkins-tcc' | 'malacara-wasm-required';
 }) {
     const hostDoc = typeof document !== 'undefined' ? document : null;
     if (!hostDoc?.body) {
@@ -623,19 +867,24 @@ async function runPortableThroughFocusMtfForPopup(payload: {
             ? (uniqueWavelengths[0] ?? 0.5876)
             : 'all';
 
-        const result: any = await showThroughFocusMTFDiagram({
-            wavelengthMicrons,
-            objectIndex: Number.isFinite(Number(payload?.objectIndex)) ? Math.max(0, Math.floor(Number(payload?.objectIndex))) : 0,
-            targetFrequencyLpmm: Number.isFinite(Number(payload?.targetFrequencyLpmm)) ? Number(payload?.targetFrequencyLpmm) : 10,
-            defocusMinMm: Number.isFinite(Number(payload?.defocusMinMm)) ? Number(payload?.defocusMinMm) : -0.5,
-            defocusMaxMm: Number.isFinite(Number(payload?.defocusMaxMm)) ? Number(payload?.defocusMaxMm) : 0.5,
-            steps: Number.isFinite(Number(payload?.steps)) ? Math.max(3, Math.floor(Number(payload?.steps))) : 21,
-            samplingSize: Number.isFinite(Number(payload?.samplingSize)) ? Math.max(32, Math.floor(Number(payload?.samplingSize))) : 256,
-            zeroPadTo: Number.isFinite(Number(payload?.zeroPadTo)) ? Math.floor(Number(payload?.zeroPadTo)) : 0,
+        const runOptions = {
+            objectIndex: Number.isFinite(Number(payload?.objectIndex)) ? Math.max(0, Math.floor(Number(payload.objectIndex))) : 0,
+            targetFrequencyLpmm: Number.isFinite(Number(payload?.targetFrequencyLpmm)) ? Number(payload.targetFrequencyLpmm) : 10,
+            defocusMinMm: Number.isFinite(Number(payload?.defocusMinMm)) ? Number(payload.defocusMinMm) : -0.5,
+            defocusMaxMm: Number.isFinite(Number(payload?.defocusMaxMm)) ? Number(payload.defocusMaxMm) : 0.5,
+            steps: Number.isFinite(Number(payload?.steps)) ? Math.max(3, Math.floor(Number(payload.steps))) : 21,
+            samplingSize: Number.isFinite(Number(payload?.samplingSize)) ? Math.max(32, Math.floor(Number(payload.samplingSize))) : 32,
+            zeroPadTo: Number.isFinite(Number(payload?.zeroPadTo)) ? Math.floor(Number(payload.zeroPadTo)) : 0,
             containerElement: scratch,
             onProgress: payload?.onProgress as any,
             opdDisplayMode: String(payload?.opdDisplayMode || 'pistonTiltRemoved'),
-        });
+        };
+        const results: any[] = uniqueWavelengths.length > 1
+            ? await Promise.all(uniqueWavelengths.map((wavelength) => showThroughFocusMTFDiagram({ ...runOptions, wavelengthMicrons: wavelength })))
+            : [await showThroughFocusMTFDiagram({ ...runOptions, wavelengthMicrons })];
+        const result: any = {
+            traces: results.flatMap((entry) => Array.isArray(entry?.traces) ? entry.traces : []),
+        };
 
         const traces = Array.isArray(result?.traces) ? result.traces : [];
         const seriesMap = new Map<string, { wavelengthUm: number; label: string; mtfTangential: number[]; mtfSagittal: number[]; xAxis: number[] }>();
@@ -720,11 +969,9 @@ async function runDesktopNativeCompareMtfVsTfmtfForPopup(payload: {
     const { opticalSystemRows, sourceRows } = collectPopupRowsFromMainWindow();
     const objectIndex = Number.isFinite(Number(payload?.objectIndex)) ? Math.max(0, Math.floor(Number(payload.objectIndex))) : 0;
     const targetFrequencyLpmm = Number.isFinite(Number(payload?.targetFrequencyLpmm)) ? Number(payload.targetFrequencyLpmm) : 10;
-    const samplingSize = Number.isFinite(Number(payload?.samplingSize)) ? Math.max(32, Math.floor(Number(payload.samplingSize))) : 256;
+    const samplingSize = Number.isFinite(Number(payload?.samplingSize)) ? Math.max(32, Math.floor(Number(payload.samplingSize))) : 32;
     const zeroPadToRaw = Number.isFinite(Number(payload?.zeroPadTo)) ? Math.floor(Number(payload.zeroPadTo)) : 0;
-    const requestedFftSize = (!zeroPadToRaw || zeroPadToRaw === 0)
-        ? Math.max(samplingSize, 512)
-        : Math.max(samplingSize, zeroPadToRaw);
+    const requestedFftSize = samplingSize;
     const opdDisplayModeRaw = String(payload?.opdDisplayMode || 'pistonTiltRemoved');
     const opdDisplayMode: 'raw' | 'pistonTiltRemoved' | 'pistonTiltDefocusRemoved' =
         (opdDisplayModeRaw === 'raw' || opdDisplayModeRaw === 'pistonTiltDefocusRemoved')
@@ -800,6 +1047,7 @@ async function runDesktopNativeCompareMtfVsTfmtfForPopup(payload: {
         gridSize: samplingSize,
         wavelengthUm: wl,
         opdDisplayMode,
+        suppressProgressHud: true,
     });
 
     const s = samplingSize;
@@ -876,6 +1124,12 @@ async function runDesktopNativeCompareMtfVsTfmtfForPopup(payload: {
         removeTilt: false,
         zeroPadTo: requestedFftSize,
         recenterIfWrapped: false,
+        suppressProgressHud: true,
+        referenceModeHint: nativeOpdResp?.referenceMode,
+        chiefReferenceModeHint: nativeOpdResp?.chiefReferenceMode,
+        referenceSphereCenterHint: nativeOpdResp?.referenceSphereCenter,
+        referenceSphereRadiusMmHint: nativeOpdResp?.referenceSphereRadiusMm,
+        objectIndexHint: Number.isFinite(objectIndex) ? objectIndex : undefined,
     });
 
     const nativeMtfResp = await runDesktopNativeMtfMapForPopup({
@@ -883,6 +1137,12 @@ async function runDesktopNativeCompareMtfVsTfmtfForPopup(payload: {
         pixelSizeUm,
         maxFrequencyLpmm: Number.isFinite(targetFrequencyLpmm) ? Math.max(1, targetFrequencyLpmm) : 10,
         points: 121,
+        referenceModeHint: nativeOpdResp?.referenceMode,
+        chiefReferenceModeHint: nativeOpdResp?.chiefReferenceMode,
+        referenceSphereCenterHint: nativeOpdResp?.referenceSphereCenter,
+        referenceSphereRadiusMmHint: nativeOpdResp?.referenceSphereRadiusMm,
+        objectIndexHint: Number.isFinite(objectIndex) ? objectIndex : undefined,
+        wavelengthUmHint: wl,
     });
 
     const freqAxis = Array.isArray(nativeMtfResp?.frequencyAxis) ? nativeMtfResp.frequencyAxis : [];
@@ -933,6 +1193,7 @@ async function runDesktopNativeFieldMtfForPopup(payload: {
     wavelengths?: number[];
     firstFrequencyLpmm?: number;
     secondFrequencyLpmm?: number;
+    method?: 'legacy-otf-axis' | 'hopkins-tcc' | 'malacara-wasm-required';
     fieldMin?: number;
     fieldMax?: number;
     steps?: number;
@@ -947,8 +1208,9 @@ async function runDesktopNativeFieldMtfForPopup(payload: {
     }
 
     const { opticalSystemRows, sourceRows, objectRows } = collectPopupRowsFromMainWindow();
-    const samplingSize = Number.isFinite(Number(payload?.samplingSize)) ? Math.max(32, Math.floor(Number(payload.samplingSize))) : 256;
+    const samplingSize = Number.isFinite(Number(payload?.samplingSize)) ? Math.max(32, Math.floor(Number(payload.samplingSize))) : 32;
     const zeroPadTo = Number.isFinite(Number(payload?.zeroPadTo)) ? Math.floor(Number(payload.zeroPadTo)) : 0;
+    const mtfMethod = payload?.method || 'hopkins-tcc';
     const objectIndex = Number.isFinite(Number(payload?.objectIndex)) ? Math.max(0, Math.floor(Number(payload.objectIndex))) : 0;
     const forcedInfinitePupilMode = __cooptGetForceInfinitePupilMode();
     let requestedPupilSamplingMode = (payload?.pupilSamplingMode === 'stop' || payload?.pupilSamplingMode === 'entrance')
@@ -972,7 +1234,7 @@ async function runDesktopNativeFieldMtfForPopup(payload: {
     };
 
     const firstFrequencyLpmm = Number.isFinite(Number(payload?.firstFrequencyLpmm)) ? Number(payload.firstFrequencyLpmm) : 10;
-    const secondFrequencyLpmm = Number.isFinite(Number(payload?.secondFrequencyLpmm)) ? Number(payload.secondFrequencyLpmm) : 30;
+    const secondFrequencyLpmm = Number.isFinite(Number(payload?.secondFrequencyLpmm)) ? Number(payload.secondFrequencyLpmm) : 20;
     const fieldMinRaw = Number.isFinite(Number(payload?.fieldMin)) ? Number(payload.fieldMin) : 0;
     const fieldMaxRaw = Number.isFinite(Number(payload?.fieldMax)) ? Number(payload.fieldMax) : 10;
     const fieldMin = Math.min(fieldMinRaw, fieldMaxRaw);
@@ -1361,22 +1623,12 @@ async function runDesktopNativeFieldMtfForPopup(payload: {
                     recenterIfWrapped: false,
                 });
 
-                const mtfResp = (() => {
-                    if (runNativeMtfWasm) {
-                        const raw = runNativeMtfWasm(JSON.stringify({
-                            psfData: (psfResp as any)?.psfData,
-                            pixelSizeUm,
-                            maxFrequencyLpmm: Math.max(1, Math.max(firstFrequencyLpmm, secondFrequencyLpmm) * 2),
-                            points: 121,
-                        }));
-                        return (typeof raw === 'string') ? JSON.parse(raw) : raw;
-                    }
-                    return null;
-                })() || await runNativeMtfMap({
+                const mtfResp = await runNativeMtfMap({
                     psfData: (psfResp as any)?.psfData,
                     pixelSizeUm,
                     maxFrequencyLpmm: Math.max(1, Math.max(firstFrequencyLpmm, secondFrequencyLpmm) * 2),
                     points: 121,
+                    method: mtfMethod,
                 });
 
                 const freqAxis = Array.isArray((mtfResp as any)?.frequencyAxis) ? (mtfResp as any).frequencyAxis : [];
@@ -1462,9 +1714,11 @@ w.runDesktopNativeFieldMtfForPopup = runDesktopNativeFieldMtfForPopup;
 async function runPortableFieldMtfForPopup(payload: {
     objectIndex?: number;
     pupilSamplingMode?: 'stop' | 'entrance';
+    method?: 'legacy-otf-axis' | 'hopkins-tcc' | 'malacara-wasm-required';
     wavelengths?: number[];
     firstFrequencyLpmm?: number;
     secondFrequencyLpmm?: number;
+    thirdFrequencyLpmm?: number;
     fieldMin?: number;
     fieldMax?: number;
     steps?: number;
@@ -1472,6 +1726,9 @@ async function runPortableFieldMtfForPopup(payload: {
     zeroPadTo?: number;
     opdDisplayMode?: string;
     fieldAxisMode?: 'angle' | 'height';
+    adaptiveSampling?: boolean;
+    adaptiveThreshold?: number;
+    adaptiveInitialSteps?: number;
     onProgress?: (evt: { percent?: number; message?: string }) => void;
 }) {
     // Always use the shared field-MTF implementation so the React analysis
@@ -1486,6 +1743,7 @@ async function runPortableFieldMtfForPopup(payload: {
         wavelengths: Array.isArray(payload?.wavelengths) ? payload.wavelengths : undefined,
         firstFrequencyLpmm: Number.isFinite(Number(payload?.firstFrequencyLpmm)) ? Number(payload?.firstFrequencyLpmm) : undefined,
         secondFrequencyLpmm: Number.isFinite(Number(payload?.secondFrequencyLpmm)) ? Number(payload?.secondFrequencyLpmm) : undefined,
+        thirdFrequencyLpmm: Number.isFinite(Number(payload?.thirdFrequencyLpmm)) ? Number(payload?.thirdFrequencyLpmm) : undefined,
         fieldMin: Number.isFinite(Number(payload?.fieldMin)) ? Number(payload?.fieldMin) : undefined,
         fieldMax: Number.isFinite(Number(payload?.fieldMax)) ? Number(payload?.fieldMax) : undefined,
         steps: Number.isFinite(Number(payload?.steps)) ? Math.max(3, Math.floor(Number(payload?.steps))) : undefined,
@@ -1493,6 +1751,10 @@ async function runPortableFieldMtfForPopup(payload: {
         zeroPadTo: Number.isFinite(Number(payload?.zeroPadTo)) ? Math.floor(Number(payload?.zeroPadTo)) : undefined,
         opdDisplayMode: payload?.opdDisplayMode,
         fieldAxisMode: payload?.fieldAxisMode,
+        method: payload?.method,
+        adaptiveSampling: payload?.adaptiveSampling,
+        adaptiveThreshold: Number.isFinite(Number(payload?.adaptiveThreshold)) ? Number(payload?.adaptiveThreshold) : undefined,
+        adaptiveInitialSteps: Number.isFinite(Number(payload?.adaptiveInitialSteps)) ? Math.max(3, Math.floor(Number(payload?.adaptiveInitialSteps))) : undefined,
         onProgress: payload?.onProgress,
     } as any);
 }
@@ -1750,11 +2012,11 @@ async function runDesktopNativeFieldMtfDiagnosticsForPopup(payload: {
         conditions: {
             objectIndex: Number.isFinite(Number(payload?.objectIndex)) ? Number(payload?.objectIndex) : 0,
             firstFrequencyLpmm: Number.isFinite(Number(payload?.firstFrequencyLpmm)) ? Number(payload?.firstFrequencyLpmm) : 10,
-            secondFrequencyLpmm: Number.isFinite(Number(payload?.secondFrequencyLpmm)) ? Number(payload?.secondFrequencyLpmm) : 30,
+            secondFrequencyLpmm: Number.isFinite(Number(payload?.secondFrequencyLpmm)) ? Number(payload?.secondFrequencyLpmm) : 20,
             fieldMin: Number.isFinite(Number(payload?.fieldMin)) ? Number(payload?.fieldMin) : 0,
             fieldMax: Number.isFinite(Number(payload?.fieldMax)) ? Number(payload?.fieldMax) : 10,
             steps: Number.isFinite(Number(payload?.steps)) ? Number(payload?.steps) : 21,
-            samplingSize: Number.isFinite(Number(payload?.samplingSize)) ? Number(payload?.samplingSize) : 256,
+            samplingSize: Number.isFinite(Number(payload?.samplingSize)) ? Number(payload?.samplingSize) : 32,
             zeroPadTo: Number.isFinite(Number(payload?.zeroPadTo)) ? Number(payload?.zeroPadTo) : 0,
             opdDisplayMode: String(payload?.opdDisplayMode || 'pistonTiltRemoved'),
             fieldAxisMode: payload?.fieldAxisMode === 'height' ? 'height' : 'angle',
@@ -2449,6 +2711,7 @@ async function runDesktopNativeSpotRaytraceForPopup(payload: {
     ringCount?: number;
     pattern?: string;
     wavelengthMode?: string;
+    wavelengthUm?: number;
     objectRows?: any[];
     defocusMm?: number;
     onProgress?: (evt: { percent?: number; message?: string }) => void;
@@ -2471,9 +2734,18 @@ async function runDesktopNativeSpotRaytraceForPopup(payload: {
         const pos = String(obj?.position ?? obj?.object ?? '').trim();
         return pos ? (`Object ${index + 1} (${pos})`) : (`Object ${index + 1}`);
     };
-    const collectSpotWavelengths = (rows: any[], modeRaw: string | undefined): Array<{ wavelengthUm: number; label: string; color: string; isPrimary: boolean }> => {
+    const collectSpotWavelengths = (rows: any[], modeRaw: string | undefined, explicitWavelengthUm?: number): Array<{ wavelengthUm: number; label: string; color: string; isPrimary: boolean }> => {
         const mode = String(modeRaw || 'all').trim().toLowerCase() === 'primary' ? 'primary' : 'all';
         const palette = ['#2563eb', '#dc2626', '#16a34a', '#7c3aed', '#ea580c', '#0891b2', '#4f46e5', '#0f766e'];
+        if (Number.isFinite(Number(explicitWavelengthUm)) && Number(explicitWavelengthUm) > 0) {
+            const wavelengthUm = Number(explicitWavelengthUm);
+            return [{
+                wavelengthUm,
+                label: `${(wavelengthUm * 1000).toFixed(1)}nm`,
+                color: palette[0],
+                isPrimary: true,
+            }];
+        }
         const picked = (Array.isArray(rows) ? rows : [])
             .map((row, idx) => {
                 const wl = normalizeSpotWavelengthUm(row?.wavelength ?? row?.Wavelength);
@@ -2558,7 +2830,11 @@ async function runDesktopNativeSpotRaytraceForPopup(payload: {
             : 'annular';
         const rayCount = Number.isInteger(payload?.rayCount) ? Math.max(1, Number(payload?.rayCount)) : 501;
         const ringCount = Number.isInteger(payload?.ringCount) ? Math.max(1, Number(payload?.ringCount)) : 10;
-        const wavelengths = collectSpotWavelengths(sourceRows, payload?.wavelengthMode ? String(payload.wavelengthMode) : undefined);
+        const wavelengths = collectSpotWavelengths(
+            sourceRows,
+            payload?.wavelengthMode ? String(payload.wavelengthMode) : undefined,
+            payload?.wavelengthUm,
+        );
         const precomputedSurfaceOrigins = calculateSurfaceOrigins(effectiveOpticalRows);
         const raySeries: any[] = [];
         const totalSeriesWork = Math.max(1, (Array.isArray(effectiveObjectRows) ? effectiveObjectRows.length : 0) * Math.max(1, wavelengths.length));
@@ -3059,6 +3335,7 @@ function getRequiredFunctions(): any {
         getObjectRows: w.getObjectRows || (() => []),
         generateCrossBeam: w.generateCrossBeam || (() => ({ results: [] })),
         generateInfiniteSystemCrossBeam: w.generateInfiniteSystemCrossBeam || (() => ({ results: [] })),
+        convertImageHeightToEffectiveObject: w.convertImageHeightToEffectiveObject || null,
         drawOpticalSystemSurfaces: w.drawOpticalSystemSurfaces || (() => {}),
         drawCrossBeamRays: w.drawCrossBeamRays || (() => {}),
         harmonizeSceneGeometry: w.harmonizeSceneGeometry || (() => {}),
@@ -3956,6 +4233,9 @@ function ensurePopupMessageHandler(): void {
         };
 
         const resolveRenderSnapshotObjectRows = (messageData: any, popupWindow?: any): any[] | null => {
+            const liveRows = collectLiveObjectRowsFromMainWindow();
+            if (liveRows && liveRows.length > 0) return liveRows;
+
             const messageRows = Array.isArray(messageData?.objectRows) ? messageData.objectRows : null;
             if (messageRows && messageRows.length > 0) return messageRows;
 
@@ -4013,12 +4293,6 @@ function ensurePopupMessageHandler(): void {
                 let restoreObjectRowsOverride = false;
                 let prevObjectRowsOverride: any = null;
                 
-                if (!isOptimizing && !redrawRows) {
-                    if (typeof w.loadActiveConfigurationToTables === 'function') {
-                        w.loadActiveConfigurationToTables();
-                    }
-                }
-
                 if (redrawRows) {
                     try {
                         prevRowsOverride = w.__cooptOpticalSystemRowsOverride;
@@ -4049,6 +4323,7 @@ function ensurePopupMessageHandler(): void {
                     clearAllOpticalElements,
                     generateCrossBeam,
                     generateInfiniteSystemCrossBeam,
+                    convertImageHeightToEffectiveObject,
                     drawCrossBeamRays
                 } = getRequiredFunctions();
                 
@@ -4147,10 +4422,12 @@ function ensurePopupMessageHandler(): void {
                     thicknessStr === '∞' ||
                     (Number.isFinite(thicknessVal) && Math.abs(thicknessVal) > 1e6)
                 );
+                const normalizeObjectPosition = (row: any): string => String(row?.position ?? row?.objectType ?? row?.fieldType ?? row?.type ?? '')
+                    .trim()
+                    .toLowerCase()
+                    .replace(/[\s_-]+/g, '');
                 const objectRowsIndicateInfinite = !objectRows || objectRows.length === 0 ||
-                    objectRows.every((row: any) => row.position === 'Angle' ||
-                        (!row.height && !row.y && !row.xHeightAngle && !row.yHeightAngle) ||
-                        parseFloat(row.height || 0) === 0);
+                    objectRows.every((row: any) => normalizeObjectPosition(row) === 'angle');
                 const isInfiniteSystem = hasThicknessInfo ? thicknessIndicatesInfinite : objectRowsIndicateInfinite;
                 const primaryWavelength = (() => {
                     try {
@@ -4162,13 +4439,55 @@ function ensurePopupMessageHandler(): void {
                     throw new Error('Primary wavelength is unavailable. Please set Source Primary Wavelength.');
                 })();
 
+                const normalizeObjectRowForTrace = (row: any, index: number): { x: number; y: number; objectIndex: number } => {
+                    const toNumber = (value: any) => {
+                        const num = parseFloat(value);
+                        return Number.isFinite(num) ? num : 0;
+                    };
+                    if (Array.isArray(row)) {
+                        return {
+                            x: toNumber(row[1]),
+                            y: toNumber(row[2]),
+                            objectIndex: index
+                        };
+                    }
+
+                    const sourceRow = row && typeof row === 'object' ? { ...row } : row;
+                    let effectiveRow: any = sourceRow;
+                    const posNorm = String(sourceRow?.position ?? '').trim().toLowerCase().replace(/[\s_-]+/g, '');
+                    if (posNorm === 'imageheight' && typeof convertImageHeightToEffectiveObject === 'function') {
+                        try {
+                            effectiveRow = convertImageHeightToEffectiveObject(
+                                sourceRow,
+                                opticalSystemRows,
+                                primaryWavelength,
+                                isInfiniteSystem ? 'infinite' : 'finite',
+                                { skipTsValidation: true }
+                            );
+                        } catch (error) {
+                            console.warn('⚠️ [Popup draw-cross] Failed to convert ImageHeight object; using raw values.', error);
+                            effectiveRow = row;
+                        }
+                    }
+
+                    return {
+                        x: toNumber(effectiveRow?.xHeightAngle ?? effectiveRow?.x ?? effectiveRow?.height ?? effectiveRow?.heightX),
+                        y: toNumber(effectiveRow?.yHeightAngle ?? effectiveRow?.y ?? effectiveRow?.height ?? effectiveRow?.heightY),
+                        objectIndex: Number.isFinite(Number(row?.objectIndex)) ? Number(row.objectIndex) : index
+                    };
+                };
+
                 let crossBeamResult: any;
                 let coordinateReportSurfaceIndex = Math.max(0, opticalSystemRows.length - 1);
                 if (isInfiniteSystem) {
-                    const objectAngles = objectRows.map((row: any) => ({
-                        x: parseFloat(row.xHeightAngle) || 0,
-                        y: parseFloat(row.yHeightAngle) || 0
-                    }));
+                    const objectAngles = objectRows.map((row: any, index: number) => {
+                        const normalized = normalizeObjectRowForTrace(row, index);
+                        return {
+                            x: normalized.x,
+                            y: normalized.y,
+                            objectIndex: normalized.objectIndex
+                        };
+                    });
 
                     const isImageRow = (row: any) => {
                         const raw = row?.['object type'] ?? row?.object ?? row?.Object ?? row?.type ?? '';
@@ -4190,32 +4509,18 @@ function ensurePopupMessageHandler(): void {
                         wavelength: primaryWavelength,
                         crossType: 'both',
                         targetSurfaceIndex,
-                        pupilSamplingMode: 'entrance',
                         logEntrancePupilConfig: false,
                         angleUnit: 'deg',
                         chiefZ: -20
                     });
                 } else {
-                    const toNumber = (value: any) => {
-                        const num = parseFloat(value);
-                        return Number.isFinite(num) ? num : 0;
-                    };
                     const allObjectPositions = (objectRows || []).map((row: any, index: number) => {
-                        if (Array.isArray(row)) {
-                            return {
-                                x: toNumber(row[1]),
-                                y: toNumber(row[2]),
-                                z: 0,
-                                objectIndex: index
-                            };
-                        }
-                        const xCoord = toNumber(row.xHeightAngle ?? row.x ?? row.height ?? row.heightX);
-                        const yCoord = toNumber(row.yHeightAngle ?? row.y ?? row.height ?? row.heightY);
+                        const normalized = normalizeObjectRowForTrace(row, index);
                         return {
-                            x: xCoord,
-                            y: yCoord,
+                            x: normalized.x,
+                            y: normalized.y,
                             z: 0,
-                            objectIndex: row.objectIndex ?? index
+                            objectIndex: normalized.objectIndex
                         };
                     });
                     if (allObjectPositions.length === 0) {
@@ -4384,9 +4689,7 @@ function ensurePopupMessageHandler(): void {
                     ? data.target
                     : null;
 
-                const hasSavedBounds = !!(popupCamera?.userData?.__drawCrossOrthoBounds);
                 const canSwitchCameraOnly =
-                    hasSavedBounds &&
                     popupScene &&
                     popupCamera &&
                     popupControls &&
@@ -4483,127 +4786,25 @@ function ensurePopupMessageHandler(): void {
                         target: userAdjustedView && targetOverride ? targetOverride : null
                     });
 
-                    try {
-                        const clearSurfacesOnly = (scene: any) => {
-                            if (!scene) return;
-                            const objectsToRemove: any[] = [];
-                            scene.traverse((child: any) => {
-                                const ud = child.userData || {};
-                                if (ud.type === 'popupLensFill' || ud.isUltraDebugOverlay === true) {
-                                    return;
-                                }
-                                if (ud.isRayLine || ud.type === 'ray') {
-                                    return;
-                                }
-
-                                const name = (child.name || '').toString();
-                                const isRing = ud.type === 'semidiaRing' || ud.type === 'ring' || ud.surfaceType === 'ring' || name.toLowerCase().includes('ring');
-                                const isLensSurface = ud.isLensSurface || ud.surfaceType === '3DSurface' || name.toLowerCase().includes('lenssurface') || name.startsWith('surface') || name.startsWith('lens');
-                                const looksLikeTransparentSurface = !!(child.material && child.material.transparent && typeof child.material.opacity === 'number' && child.material.opacity < 1);
-                                
-                                if ((child.isMesh && (isLensSurface || looksLikeTransparentSurface)) || (child.isLine && isRing)) {
-                                    objectsToRemove.push(child);
-                                }
-                            });
-                            [...new Set(objectsToRemove)].forEach((obj: any) => {
-                                scene.remove(obj);
-                                if (obj.geometry) obj.geometry.dispose();
-                                if (obj.material) {
-                                    if (Array.isArray(obj.material)) obj.material.forEach((m: any) => m.dispose());
-                                    else obj.material.dispose();
-                                }
-                            });
-                        };
-
-                        clearSurfacesOnly(popupScene);
-
-                        const { getOpticalSystemRows, drawOpticalSystemSurfaces, drawCrossBeamRays, harmonizeSceneGeometry } = getRequiredFunctions();
-                        const clearRaysOnly = (scene: any) => {
-                            if (!scene) return;
-                            const raysToRemove: any[] = [];
-                            scene.traverse((child: any) => {
-                                const ud = child.userData || {};
-                                if (ud.isRayLine || ud.type === 'ray') {
-                                    raysToRemove.push(child);
-                                }
-                            });
-                            [...new Set(raysToRemove)].forEach((obj: any) => {
-                                scene.remove(obj);
-                                if (obj.geometry) obj.geometry.dispose();
-                                if (obj.material) {
-                                    if (Array.isArray(obj.material)) obj.material.forEach((m: any) => m.dispose());
-                                    else obj.material.dispose();
-                                }
-                            });
-                        };
-                        const opticalSystemRows = resolveRenderSnapshotRows(data, popupWindow) || getOpticalSystemRows();
-                        if (Array.isArray(opticalSystemRows) && opticalSystemRows.length > 0) {
-                            drawOpticalSystemSurfaces({
-                                opticalSystemData: opticalSystemRows,
-                                scene: popupScene,
-                                showSemidiaRing: false,
-                                showSurfaceOrigins: false,
-                                crossSectionOnly: true,
-                                crossSectionDirection: viewAxis,
-                                showDesignIntentLabels: readRenderShowDesignIntentLabelsEnabled()
-                            });
-                            harmonizeSceneGeometry(popupScene);
-                        }
-
-                        const cachedRays = (popupWindow as any).__lastCrossRays || w.__lastCrossRays;
-                        if (Array.isArray(cachedRays) && cachedRays.length > 0 && typeof drawCrossBeamRays === 'function') {
-                            clearRaysOnly(popupScene);
-                            drawCrossBeamRays(cachedRays, popupScene);
-                            harmonizeSceneGeometry(popupScene);
-                        }
-
-                        try {
-                            __coopt_applyPopupCrossSectionLensFill({
-                                popupWindow,
-                                scene: popupScene,
-                                viewAxis,
-                                opticalSystemRows: Array.isArray(opticalSystemRows) ? opticalSystemRows : [],
-                                source: 'view-switch-camera-only'
-                            });
-                        } catch (e) {
-                            console.warn('⚠️ Popup lens fill postprocess failed:', e);
-                        }
-                        
-                        // Re-render to show both rays and updated surfaces
-                        if (popupRenderer && popupScene && popupCamera) {
-                            popupRenderer.render(popupScene, popupCamera);
-                        }
-                    } catch (e) {
-                        console.error('Error updating surfaces:', e);
-                    }
-
                     __coopt_setPopupStatusWithFillDebug(popupWindow, `${viewAxis === 'XZ' ? 'X-Z' : 'Y-Z'} view ready`, viewAxis);
                 } else {
-                    await executeCrossSectionView({
-                        viewAxis,
-                        statusElement: popupStatus,
-                        targetScene: popupScene,
-                        targetCamera: popupCamera,
-                        targetControls: popupControls,
-                        targetRenderer: popupRenderer,
-                        showAlerts: false
-                    });
-
-                    try {
-                        const { getOpticalSystemRows } = getRequiredFunctions();
-                        const opticalSystemRows = getOpticalSystemRows();
-                        __coopt_applyPopupCrossSectionLensFill({
-                            popupWindow,
-                            scene: popupScene,
-                            viewAxis,
-                            opticalSystemRows: Array.isArray(opticalSystemRows) ? opticalSystemRows : [],
-                            source: 'view-switch-execute-after'
-                        });
-                        if (popupRenderer && popupScene && popupCamera) {
-                            popupRenderer.render(popupScene, popupCamera);
-                        }
-                    } catch (e) {
-                        console.warn('⚠️ Popup lens fill postprocess failed:', e);
+                    const cameraOptions = {
+                        camera: popupCamera,
+                        controls: popupControls,
+                        scene: popupScene,
+                        renderer: popupRenderer,
+                        includeRayStartMargin: true,
+                        preserveDrawCrossBounds: true,
+                        preserveCurrentOrthoBounds: true,
+                        storeDrawCrossBounds: false
+                    };
+                    if (viewAxis === 'XZ' && typeof w.setCameraForXZCrossSection === 'function') {
+                        w.setCameraForXZCrossSection(cameraOptions);
+                    } else if (viewAxis === 'YZ' && typeof w.setCameraForYZCrossSection === 'function') {
+                        w.setCameraForYZCrossSection(cameraOptions);
+                    }
+                    if (popupRenderer && popupScene && popupCamera) {
+                        popupRenderer.render(popupScene, popupCamera);
                     }
 
                     __coopt_setPopupStatusWithFillDebug(popupWindow, `${viewAxis === 'XZ' ? 'X-Z' : 'Y-Z'} view ready`, viewAxis);
@@ -4620,7 +4821,7 @@ function ensurePopupMessageHandler(): void {
 // EXECUTE CROSS-SECTION VIEW
 // ============================================================================
 
-function executeCrossSectionView(options: {
+async function executeCrossSectionView(options: {
     viewAxis: string;
     buttonElement?: HTMLElement | null;
     statusElement?: HTMLElement | null;
@@ -4629,7 +4830,7 @@ function executeCrossSectionView(options: {
     targetControls?: any;
     targetRenderer?: any;
     showAlerts?: boolean;
-}): void {
+}): Promise<void> {
     const {
         viewAxis,
         buttonElement = null,
@@ -4663,6 +4864,43 @@ function executeCrossSectionView(options: {
     }
     
     try {
+        const existingScene = targetScene || w.scene;
+        let hasRenderedRays = false;
+        existingScene?.traverse?.((child: any) => {
+            const userData = child?.userData || {};
+            if (userData.isRayLine || userData.type === 'optical-ray' || userData.type === 'ray') {
+                hasRenderedRays = true;
+            }
+        });
+
+        if (hasRenderedRays) {
+            const cameraRef = targetCamera || w.camera;
+            const controlsRef = targetControls || w.controls;
+            const rendererRef = targetRenderer || w.renderer;
+            const cameraOptions = {
+                camera: cameraRef,
+                controls: controlsRef,
+                scene: existingScene,
+                renderer: rendererRef,
+                includeRayStartMargin: true,
+                preserveDrawCrossBounds: true,
+                preserveCurrentOrthoBounds: true,
+                storeDrawCrossBounds: false
+            };
+            if (viewAxis === 'XZ' && typeof w.setCameraForXZCrossSection === 'function') {
+                w.setCameraForXZCrossSection(cameraOptions);
+            } else if (viewAxis === 'YZ' && typeof w.setCameraForYZCrossSection === 'function') {
+                w.setCameraForYZCrossSection(cameraOptions);
+            }
+            if (rendererRef && existingScene && cameraRef) {
+                rendererRef.render(existingScene, cameraRef);
+            }
+            if (statusElement) {
+                statusElement.textContent = `${viewAxis} view ready`;
+            }
+            return;
+        }
+
         const isOptimizing = !!w.__cooptOptimizerIsRunning;
         const hasRowsOverride = Array.isArray(w.__cooptOpticalSystemRowsOverride) && w.__cooptOpticalSystemRowsOverride.length > 0;
         
@@ -4673,11 +4911,6 @@ function executeCrossSectionView(options: {
                     cm.saveCurrentToActiveConfiguration();
                 }
             } catch (_) {}
-
-            const loadActiveConfigurationToTables = w.loadActiveConfigurationToTables;
-            if (!hasRowsOverride && typeof loadActiveConfigurationToTables === 'function') {
-                loadActiveConfigurationToTables();
-            }
         }
         
         const {
@@ -4685,6 +4918,7 @@ function executeCrossSectionView(options: {
             getObjectRows,
             generateCrossBeam,
             generateInfiniteSystemCrossBeam,
+            convertImageHeightToEffectiveObject,
             drawOpticalSystemSurfaces,
             drawCrossBeamRays
         } = getRequiredFunctions();
@@ -4700,22 +4934,91 @@ function executeCrossSectionView(options: {
             return;
         }
         
-        const objectThickness = objectRows && objectRows.length > 0 && objectRows[0] ? objectRows[0].thickness : null;
-        const objectThicknessStr = String(objectThickness).trim().toUpperCase();
-        const isInfiniteSystem = objectThickness === Infinity || 
-                                objectThicknessStr === 'INF' || 
-                                objectThicknessStr === 'INFINITY' || 
-                                (Number(objectThickness) > 1e6);
+        const objectSurface = opticalSystemRows[0] || {};
+        const thicknessRaw = objectSurface?.thickness;
+        const hasThicknessInfo = thicknessRaw !== undefined && thicknessRaw !== null && thicknessRaw !== '';
+        const thicknessStr = hasThicknessInfo ? String(thicknessRaw).trim().toUpperCase() : '';
+        const thicknessVal = Number(thicknessRaw);
+        const thicknessIndicatesInfinite = hasThicknessInfo && (
+            thicknessRaw === Infinity ||
+            thicknessStr === 'INF' ||
+            thicknessStr === 'INFINITY' ||
+            thicknessStr === '∞' ||
+            (Number.isFinite(thicknessVal) && Math.abs(thicknessVal) > 1e6)
+        );
+        const normalizeObjectPosition = (row: any): string => String(row?.position ?? row?.objectType ?? row?.fieldType ?? row?.type ?? '')
+            .trim()
+            .toLowerCase()
+            .replace(/[\s_-]+/g, '');
+        const objectRowsIndicateInfinite = !objectRows || objectRows.length === 0 ||
+            objectRows.every((row: any) => normalizeObjectPosition(row) === 'angle');
+        const isInfiniteSystem = hasThicknessInfo ? thicknessIndicatesInfinite : objectRowsIndicateInfinite;
         const rayCount = (() => {
             const rayCountInput = document.getElementById('draw-ray-count-input') as HTMLInputElement | null;
             const v = parseInt(rayCountInput?.value || '51', 10);
             return Number.isFinite(v) && v > 0 ? v : 51;
         })();
+        const primaryWavelength = (() => {
+            try {
+                if (typeof w.getPrimaryWavelength === 'function') {
+                    const wl = Number(w.getPrimaryWavelength());
+                    if (Number.isFinite(wl) && wl > 0) return wl;
+                }
+            } catch (_) {}
+            return 0.5876;
+        })();
+
+        const normalizeObjectRowForTrace = (row: any, index: number): { x: number; y: number; objectIndex: number } => {
+            const toNumber = (value: any) => {
+                const num = parseFloat(value);
+                return Number.isFinite(num) ? num : 0;
+            };
+
+            if (Array.isArray(row)) {
+                return {
+                    x: toNumber(row[1]),
+                    y: toNumber(row[2]),
+                    objectIndex: index
+                };
+            }
+
+            const sourceRow = row && typeof row === 'object' ? { ...row } : row;
+            let effectiveRow: any = sourceRow;
+            const posNorm = String(sourceRow?.position ?? '').trim().toLowerCase().replace(/[\s_-]+/g, '');
+            if (posNorm === 'imageheight' && typeof convertImageHeightToEffectiveObject === 'function') {
+                try {
+                    effectiveRow = convertImageHeightToEffectiveObject(
+                        sourceRow,
+                        opticalSystemRows,
+                        primaryWavelength,
+                        isInfiniteSystem ? 'infinite' : 'finite',
+                        { skipTsValidation: true }
+                    );
+                } catch (error) {
+                    console.warn('⚠️ [CrossSection] Failed to convert ImageHeight object; using raw values.', error);
+                    effectiveRow = row;
+                }
+            }
+
+            return {
+                x: toNumber(effectiveRow?.xHeightAngle ?? effectiveRow?.x ?? effectiveRow?.height ?? effectiveRow?.heightX),
+                y: toNumber(effectiveRow?.yHeightAngle ?? effectiveRow?.y ?? effectiveRow?.height ?? effectiveRow?.heightY),
+                objectIndex: Number.isFinite(Number(row?.objectIndex)) ? Number(row.objectIndex) : index
+            };
+        };
         
         let result: any;
         let coordinateReportSurfaceIndex = Math.max(0, opticalSystemRows.length - 1);
         if (isInfiniteSystem) {
             if (typeof generateInfiniteSystemCrossBeam === 'function') {
+                const objectAngles = (objectRows || []).map((row: any, index: number) => {
+                    const normalized = normalizeObjectRowForTrace(row, index);
+                    return {
+                        x: normalized.x,
+                        y: normalized.y,
+                        objectIndex: normalized.objectIndex
+                    };
+                });
                 const isImageRow = (row: any) => {
                     const raw = row?.['object type'] ?? row?.object ?? row?.Object ?? row?.type ?? '';
                     const normalized = String(raw).trim().toLowerCase().replace(/[\s_-]+/g, '');
@@ -4723,11 +5026,36 @@ function executeCrossSectionView(options: {
                 };
                 const imageSurfaceIndex = opticalSystemRows.findIndex((row: any) => row && isImageRow(row));
                 coordinateReportSurfaceIndex = imageSurfaceIndex >= 0 ? imageSurfaceIndex : Math.max(0, opticalSystemRows.length - 1);
-                result = generateInfiniteSystemCrossBeam(opticalSystemRows, { rayCount, targetSurfaceIndex: coordinateReportSurfaceIndex });
+                result = await generateInfiniteSystemCrossBeam(opticalSystemRows, objectAngles, {
+                    rayCount,
+                    debugMode: false,
+                    wavelength: primaryWavelength,
+                    crossType: 'both',
+                    targetSurfaceIndex: coordinateReportSurfaceIndex,
+                    angleUnit: 'deg',
+                    chiefZ: -20
+                });
             }
         } else {
-            if (typeof generateCrossBeam === 'function' && objectRows && objectRows.length > 0) {
-                result = generateCrossBeam(opticalSystemRows, objectRows, { rayCount });
+            if (typeof generateCrossBeam === 'function') {
+                const allObjectPositions = (objectRows || []).map((row: any, index: number) => {
+                    const normalized = normalizeObjectRowForTrace(row, index);
+                    return {
+                        x: normalized.x,
+                        y: normalized.y,
+                        z: 0,
+                        objectIndex: normalized.objectIndex
+                    };
+                });
+                if (allObjectPositions.length === 0) {
+                    allObjectPositions.push({ x: 0, y: 0, z: 0, objectIndex: 0 });
+                }
+                result = await generateCrossBeam(opticalSystemRows, allObjectPositions, {
+                    rayCount,
+                    debugMode: false,
+                    wavelength: primaryWavelength,
+                    crossType: 'both'
+                });
             }
         }
         
@@ -5101,6 +5429,9 @@ export function setupViewButtons(options: {
 }
 
 export function setupSimpleViewButtons(): void {
+    const isRenderWindow = new URLSearchParams(window.location.search).get('coopt_render_window') === '1';
+    if (isRenderWindow) return;
+
     const xzBtn = document.getElementById('view-xz-btn');
     const yzBtn = document.getElementById('view-yz-btn');
     
@@ -5506,7 +5837,9 @@ export function setupOpticalSystemChangeListeners(scene: any): void {
             const renderer = new THREE.WebGLRenderer(rendererOptions);
             renderer.setPixelRatio(window.devicePixelRatio || 1);
             renderer.setSize(initialSize.width, initialSize.height, false);
-            renderer.setClearColor(0xffffff, 1);
+            function syncBackground() { renderer.setClearColor(document.body.classList.contains('dark-mode') ? 0x192331 : 0xffffff, 1); }
+            syncBackground();
+            window.addEventListener('coopt:appearance-changed', syncBackground);
             renderer.sortObjects = false;
             renderer.shadowMap.enabled = false;
             container.appendChild(renderer.domElement);
@@ -6067,7 +6400,8 @@ export function setupOpticalSystemChangeListeners(scene: any): void {
             
             const xzBtn = document.getElementById('view-xz-btn');
             if (xzBtn) {
-                xzBtn.addEventListener('click', () => {
+                xzBtn.addEventListener('click', (event) => {
+                    event.stopImmediatePropagation();
                     setCurrentViewAxis('XZ');
                     if (window.opener) {
                         const viewState = getPopupViewState();
@@ -6076,12 +6410,13 @@ export function setupOpticalSystemChangeListeners(scene: any): void {
                         window.opener.postMessage({ action: 'view-xz', rows, objectRows, ...viewState }, '*');
                         status.textContent = 'Switching to X-Z view...';
                     }
-                });
+                }, true);
             }
             
             const yzBtn = document.getElementById('view-yz-btn');
             if (yzBtn) {
-                yzBtn.addEventListener('click', () => {
+                yzBtn.addEventListener('click', (event) => {
+                    event.stopImmediatePropagation();
                     setCurrentViewAxis('YZ');
                     if (window.opener) {
                         const viewState = getPopupViewState();
@@ -6090,7 +6425,7 @@ export function setupOpticalSystemChangeListeners(scene: any): void {
                         window.opener.postMessage({ action: 'view-yz', rows, objectRows, ...viewState }, '*');
                         status.textContent = 'Switching to Y-Z view...';
                     }
-                });
+                }, true);
             }
             
             const clearBtn = document.getElementById('clear-btn');
@@ -6146,6 +6481,7 @@ export function setupOpticalSystemChangeListeners(scene: any): void {
 </html>
             `);
             popup.document.close();
+            installAppearance(popup);
             
             w.popup3DWindow = popup;
     };
@@ -6200,17 +6536,405 @@ export function setupAnalysisWindows() {
 
         w.__analysisWindowsBound = true;
 
+        const applyAnalysisPopupUi = (popup: Window | null) => {
+            try {
+                if (!popup || popup.closed) return;
+                const doc = popup.document;
+                if (!doc?.head || !doc.body) return;
+
+                doc.body.classList.add('coopt-analysis-window');
+                installAppearance(popup);
+                let style = doc.getElementById('coopt-analysis-window-style') as HTMLStyleElement | null;
+                if (!style) {
+                    style = doc.createElement('style');
+                    style.id = 'coopt-analysis-window-style';
+                    doc.head.appendChild(style);
+                }
+                style.textContent = `
+                    html, body { height: 100%; }
+                    body.coopt-analysis-window {
+                        margin: 0 !important;
+                        display: flex !important;
+                        flex-direction: column !important;
+                        overflow: hidden !important;
+                        background: #f5f6f8 !important;
+                        color: #1f2937 !important;
+                        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
+                    }
+                    .coopt-analysis-window .header {
+                        display: none !important;
+                    }
+                    .coopt-analysis-window .controls {
+                        min-height: 52px !important;
+                        padding: 8px 10px !important;
+                        box-sizing: border-box !important;
+                        border-bottom: 1px solid #dce2ea !important;
+                        background: rgba(255,255,255,.96) !important;
+                        display: flex !important;
+                        flex: 0 0 auto !important;
+                        flex-wrap: wrap !important;
+                        align-items: end !important;
+                        gap: 8px !important;
+                    }
+                    .coopt-analysis-window .coopt-analysis-field {
+                        display: grid !important;
+                        gap: 3px !important;
+                        min-width: 88px !important;
+                    }
+                    .coopt-analysis-window .coopt-analysis-field > label,
+                    .coopt-analysis-window .coopt-analysis-field > span {
+                        margin: 0 !important;
+                        color: #64748b !important;
+                        font-size: 10px !important;
+                        font-weight: 650 !important;
+                        letter-spacing: .025em !important;
+                        white-space: nowrap !important;
+                    }
+                    .coopt-analysis-window .coopt-analysis-field > input:not([type="checkbox"]):not([type="radio"]),
+                    .coopt-analysis-window .coopt-analysis-field > select {
+                        width: 100% !important;
+                    }
+                    .coopt-analysis-window .controls input:not([type="checkbox"]):not([type="radio"]),
+                    .coopt-analysis-window .controls select,
+                    .coopt-analysis-window .content input:not([type="checkbox"]):not([type="radio"]),
+                    .coopt-analysis-window .content select {
+                        height: 32px !important;
+                        min-width: 72px !important;
+                        margin: 0 !important;
+                        padding: 0 9px !important;
+                        box-sizing: border-box !important;
+                        border: 1px solid #cbd5e1 !important;
+                        border-radius: 7px !important;
+                        background: #fff !important;
+                        color: #1f2937 !important;
+                        font-size: 12px !important;
+                    }
+                    .coopt-analysis-window .controls button,
+                    .coopt-analysis-window .footer button {
+                        min-height: 32px !important;
+                        height: 32px !important;
+                        margin: 0 !important;
+                        padding: 0 11px !important;
+                        box-sizing: border-box !important;
+                        border: 1px solid #cbd5e1 !important;
+                        border-radius: 7px !important;
+                        background: #fff !important;
+                        color: #334155 !important;
+                        font: 650 12px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
+                        box-shadow: none !important;
+                        transform: none !important;
+                    }
+                    .coopt-analysis-window .controls button:hover,
+                    .coopt-analysis-window .footer button:hover {
+                        border-color: #94a3b8 !important;
+                        background: #f1f5f9 !important;
+                    }
+                    .coopt-analysis-window .controls button.coopt-analysis-primary {
+                        border-color: #2563eb !important;
+                        background: #2563eb !important;
+                        color: #fff !important;
+                    }
+                    .coopt-analysis-window .controls button.coopt-analysis-primary:hover {
+                        border-color: #1d4ed8 !important;
+                        background: #1d4ed8 !important;
+                    }
+                    .coopt-analysis-window .controls button:disabled {
+                        cursor: not-allowed !important;
+                        opacity: .55 !important;
+                    }
+                    .coopt-analysis-window .coopt-analysis-options {
+                        position: relative !important;
+                        margin-left: auto !important;
+                    }
+                    .coopt-analysis-window .coopt-analysis-options > summary {
+                        display: inline-flex !important;
+                        align-items: center !important;
+                        justify-content: center !important;
+                        height: 32px !important;
+                        padding: 0 11px !important;
+                        box-sizing: border-box !important;
+                        border: 1px solid #cbd5e1 !important;
+                        border-radius: 7px !important;
+                        background: #fff !important;
+                        color: #334155 !important;
+                        font-size: 12px !important;
+                        font-weight: 650 !important;
+                        list-style: none !important;
+                        cursor: pointer !important;
+                    }
+                    .coopt-analysis-window .coopt-analysis-options > summary::-webkit-details-marker { display: none !important; }
+                    .coopt-analysis-window .coopt-analysis-options[open] > summary {
+                        border-color: #94a3b8 !important;
+                        background: #f1f5f9 !important;
+                    }
+                    .coopt-analysis-window .coopt-analysis-options-panel {
+                        position: absolute !important;
+                        top: calc(100% + 7px) !important;
+                        right: 0 !important;
+                        z-index: 50 !important;
+                        width: min(420px, calc(100vw - 20px)) !important;
+                        max-height: calc(100vh - 80px) !important;
+                        overflow: auto !important;
+                        display: grid !important;
+                        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+                        gap: 10px !important;
+                        padding: 12px !important;
+                        box-sizing: border-box !important;
+                        border: 1px solid #d7dee8 !important;
+                        border-radius: 10px !important;
+                        background: #fff !important;
+                        box-shadow: 0 16px 38px rgba(15,23,42,.18) !important;
+                    }
+                    .coopt-analysis-window .coopt-analysis-options-panel .coopt-analysis-field {
+                        min-width: 0 !important;
+                    }
+                    .coopt-analysis-window .coopt-analysis-toggle {
+                        display: flex !important;
+                        align-items: center !important;
+                        gap: 8px !important;
+                        min-height: 32px !important;
+                        margin: 0 !important;
+                        color: #334155 !important;
+                        font-size: 12px !important;
+                    }
+                    .coopt-analysis-window .note,
+                    .coopt-analysis-window .help {
+                        border-color: #e2e8f0 !important;
+                        background: #fff !important;
+                        color: #64748b !important;
+                        font-size: 11px !important;
+                    }
+                    .coopt-analysis-window .content {
+                        flex: 1 1 auto !important;
+                        min-height: 0 !important;
+                        overflow: auto !important;
+                        background: #fff !important;
+                    }
+                    .coopt-analysis-window textarea {
+                        border: 1px solid #d7dee8 !important;
+                        border-radius: 8px !important;
+                        background: #fbfcfe !important;
+                        color: #1f2937 !important;
+                    }
+                    .coopt-analysis-window progress {
+                        width: 100% !important;
+                        height: 3px !important;
+                        border: 0 !important;
+                        accent-color: #2563eb;
+                    }
+                    .coopt-analysis-window .section-title {
+                        color: #1e293b !important;
+                        font-size: 13px !important;
+                        font-weight: 700 !important;
+                    }
+                    .coopt-analysis-window .radio-group,
+                    .coopt-analysis-window .checkbox-group {
+                        display: flex !important;
+                        flex-direction: row !important;
+                        flex-wrap: wrap !important;
+                        gap: 6px !important;
+                    }
+                    .coopt-analysis-window .radio-group label,
+                    .coopt-analysis-window .checkbox-group label {
+                        min-height: 30px !important;
+                        padding: 5px 8px !important;
+                        box-sizing: border-box !important;
+                        border: 1px solid #e2e8f0 !important;
+                        border-radius: 7px !important;
+                        background: #f8fafc !important;
+                        color: #334155 !important;
+                        font-size: 12px !important;
+                    }
+                    body.coopt-analysis-window.dark-mode {
+                        background: #0f172a !important;
+                        color: #e2e8f0 !important;
+                    }
+                    .coopt-analysis-window.dark-mode .controls {
+                        border-color: #334155 !important;
+                        background: #172033 !important;
+                    }
+                    .coopt-analysis-window.dark-mode .content,
+                    .coopt-analysis-window.dark-mode .note,
+                    .coopt-analysis-window.dark-mode .help {
+                        border-color: #334155 !important;
+                        background: #111827 !important;
+                        color: #cbd5e1 !important;
+                    }
+                    .coopt-analysis-window.dark-mode .controls input:not([type="checkbox"]):not([type="radio"]),
+                    .coopt-analysis-window.dark-mode .controls select,
+                    .coopt-analysis-window.dark-mode .content input:not([type="checkbox"]):not([type="radio"]),
+                    .coopt-analysis-window.dark-mode .content select,
+                    .coopt-analysis-window.dark-mode .coopt-analysis-options > summary,
+                    .coopt-analysis-window.dark-mode .coopt-analysis-options-panel {
+                        border-color: #475569 !important;
+                        background: #111827 !important;
+                        color: #e2e8f0 !important;
+                    }
+                    .coopt-analysis-window.dark-mode .coopt-analysis-field > label,
+                    .coopt-analysis-window.dark-mode .coopt-analysis-field > span {
+                        color: #94a3b8 !important;
+                    }
+                    @media (max-width: 640px) {
+                        .coopt-analysis-window .coopt-analysis-options { margin-left: 0 !important; }
+                        .coopt-analysis-window .coopt-analysis-options-panel {
+                            position: fixed !important;
+                            top: 58px !important;
+                            right: 10px !important;
+                        }
+                    }
+                `;
+
+                const controls = Array.from(doc.querySelectorAll<HTMLElement>('.controls'));
+                controls.forEach((control) => {
+                    const buttons = Array.from(control.querySelectorAll<HTMLButtonElement>('button'));
+                    const preferred = buttons.filter((button) => /(?:show|render|calculate|run|apply|import)/i.test(button.id || button.textContent || ''));
+                    (preferred.length === 1 ? preferred : (buttons.length === 1 ? buttons : [])).forEach((button) => {
+                        button.classList.add('coopt-analysis-primary');
+                    });
+                });
+
+                const paraxial = doc.getElementById('popup-calculate-paraxial') as HTMLButtonElement | null;
+                const seidel = doc.getElementById('popup-calculate-seidel') as HTMLButtonElement | null;
+                const afocal = doc.getElementById('popup-calculate-seidel-afocal') as HTMLButtonElement | null;
+                const systemControls = paraxial?.closest('.controls') as HTMLElement | null;
+                if (paraxial && seidel && afocal && systemControls && !doc.getElementById('coopt-system-data-calculation')) {
+                    const select = doc.createElement('select');
+                    select.id = 'coopt-system-data-calculation';
+                    select.setAttribute('aria-label', 'Calculation');
+                    select.innerHTML = '<option value="paraxial">Paraxial data</option><option value="seidel">Aberration coefficients</option><option value="afocal">Aberration coefficients · Afocal</option>';
+                    const run = doc.createElement('button');
+                    run.id = 'coopt-system-data-run';
+                    run.type = 'button';
+                    run.textContent = 'Calculate';
+                    run.className = 'coopt-analysis-primary';
+                    run.addEventListener('click', () => {
+                        (select.value === 'seidel' ? seidel : select.value === 'afocal' ? afocal : paraxial).click();
+                    });
+                    [paraxial, seidel, afocal].forEach((button) => { button.style.display = 'none'; });
+                    systemControls.insertBefore(select, paraxial);
+                    systemControls.insertBefore(run, paraxial);
+                }
+
+                const essentialControlIdsByAction: Record<string, string[]> = {
+                    'coopt-system-data-run': ['coopt-system-data-calculation'],
+                    'popup-show-spot-diagram-btn': ['popup-surface-number-select'],
+                    'popup-show-spherical-aberration-btn': ['popup-longitudinal-ray-count-input'],
+                    'popup-show-astigmatism-btn': ['popup-astigmatism-chief-ray', 'popup-astigmatism-beam'],
+                    'popup-show-distortion-btn': ['popup-enlargement-factor-input'],
+                    'popup-show-distortion-grid-btn': ['popup-distortion-grid-size'],
+                    'popup-show-mca-btn': ['popup-mca-xrange'],
+                    'popup-show-wavefront-btn': ['popup-wavefront-object-select', 'popup-wavefront-plot-type-select'],
+                    'popup-show-psf-btn': ['popup-psf-wavelength-select', 'popup-psf-object-select'],
+                    'popup-show-mtf-btn': ['popup-mtf-wavelength-select', 'popup-mtf-object-select', 'popup-mtf-max-freq-input'],
+                    'popup-show-through-focus-spot-btn': ['popup-through-focus-spot-wavelength-mode-select', 'popup-through-focus-spot-defocus-input'],
+                    'popup-show-through-focus-mtf-btn': ['popup-through-focus-mtf-wavelength-select', 'popup-through-focus-mtf-object-select', 'popup-through-focus-mtf-target-freq-input'],
+                    'popup-show-field-mtf-btn': ['popup-field-mtf-wavelength-select', 'popup-field-mtf-meridional-freq-input', 'popup-field-mtf-sagittal-freq-input', 'popup-field-mtf-third-freq-input'],
+                    'popup-show-transverse-aberration-btn': ['popup-transverse-ray-count-input'],
+                    'popup-show-opd-fan-btn': ['popup-opd-fan-grid-size'],
+                };
+
+                controls.forEach((control) => {
+                    if (control.dataset.cooptAnalysisUnified === '1') return;
+                    const allButtons = Array.from(control.querySelectorAll<HTMLButtonElement>('button'));
+                    const visibleButtons = allButtons.filter((button) => !button.hidden && button.style.display !== 'none');
+                    const primary = visibleButtons.find((button) => button.classList.contains('coopt-analysis-primary'))
+                        || visibleButtons.find((button) => /(?:show|render|calculate|run|apply|import)/i.test(button.id || button.textContent || ''))
+                        || (visibleButtons.length === 1 ? visibleButtons[0] : null);
+                    if (!primary) return;
+
+                    primary.classList.add('coopt-analysis-primary');
+                    if (/^popup-show-/.test(primary.id)) {
+                        const originalLabel = String(primary.textContent || '').trim();
+                        if (originalLabel && originalLabel !== 'Show') primary.title = originalLabel;
+                        primary.textContent = 'Show';
+                    }
+
+                    const essentialIds = new Set(essentialControlIdsByAction[primary.id] || []);
+                    const fieldGroups: Array<{ id: string; node: HTMLElement }> = [];
+                    const fieldControls = Array.from(control.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input[id], select[id]'));
+                    fieldControls.forEach((fieldControl) => {
+                        if (fieldControl.type === 'hidden') return;
+                        const id = fieldControl.id;
+                        if (!id || fieldControl.closest('.coopt-analysis-field')) return;
+                        if (fieldControl.type === 'checkbox' || fieldControl.type === 'radio') {
+                            const wrappingLabel = fieldControl.closest('label');
+                            if (wrappingLabel && control.contains(wrappingLabel)) {
+                                wrappingLabel.classList.add('coopt-analysis-toggle');
+                                fieldGroups.push({ id, node: wrappingLabel });
+                                return;
+                            }
+                        }
+
+                        const label = Array.from(control.querySelectorAll<HTMLLabelElement>('label[for]'))
+                            .find((candidate) => candidate.htmlFor === id) || null;
+                        const group = doc.createElement('div');
+                        group.className = 'coopt-analysis-field';
+                        if (label) {
+                            group.appendChild(label);
+                        } else {
+                            const generatedLabel = doc.createElement('span');
+                            generatedLabel.textContent = fieldControl.getAttribute('aria-label') || id.replace(/^popup-/, '').replace(/-/g, ' ');
+                            group.appendChild(generatedLabel);
+                        }
+                        group.appendChild(fieldControl);
+                        fieldGroups.push({ id, node: group });
+                    });
+
+                    const fieldNodes = new Set(fieldGroups.map((entry) => entry.node));
+                    const looseElements = Array.from(control.children).filter((element) => (
+                        !allButtons.includes(element as HTMLButtonElement)
+                        && !fieldNodes.has(element as HTMLElement)
+                    )) as HTMLElement[];
+                    const essentialGroups = fieldGroups.filter((entry) => essentialIds.has(entry.id));
+                    const optionalGroups = fieldGroups.filter((entry) => !essentialIds.has(entry.id));
+                    const secondaryButtons = visibleButtons.filter((button) => button !== primary);
+                    const persistentSecondaryButtons = secondaryButtons.filter((button) => /(?:stop|cancel)/i.test(button.id || button.textContent || ''));
+                    const menuSecondaryButtons = secondaryButtons.filter((button) => !persistentSecondaryButtons.includes(button));
+                    const hiddenButtons = allButtons.filter((button) => !visibleButtons.includes(button));
+                    const optionalNodes: HTMLElement[] = [
+                        ...optionalGroups.map((entry) => entry.node),
+                        ...looseElements,
+                        ...menuSecondaryButtons,
+                    ];
+
+                    let options: HTMLDetailsElement | null = null;
+                    if (optionalNodes.length > 0) {
+                        options = doc.createElement('details');
+                        options.className = 'coopt-analysis-options';
+                        const summary = doc.createElement('summary');
+                        summary.textContent = 'Options';
+                        const panel = doc.createElement('div');
+                        panel.className = 'coopt-analysis-options-panel';
+                        optionalNodes.forEach((node) => panel.appendChild(node));
+                        options.append(summary, panel);
+                        primary.addEventListener('click', () => { if (options) options.open = false; }, { capture: true });
+                    }
+
+                    control.replaceChildren();
+                    essentialGroups.forEach((entry) => control.appendChild(entry.node));
+                    if (options) control.appendChild(options);
+                    control.appendChild(primary);
+                    persistentSecondaryButtons.forEach((button) => control.appendChild(button));
+                    hiddenButtons.forEach((button) => control.appendChild(button));
+                    control.dataset.cooptAnalysisUnified = '1';
+                });
+            } catch (_) {}
+        };
+
         const consumePreopenedAnalysisPopup = (title: string, features: string) => {
+            let popup: Window | null = null;
             try {
                 const store = w.__preopenedAnalysisPopupMap;
                 const pre = store && store[title];
                 if (pre && !pre.closed) {
                     try { delete store[title]; } catch (_) {}
                     try { pre.focus(); } catch (_) {}
-                    return pre;
+                    popup = pre;
                 }
             } catch (_) {}
-            return window.open('', title, features);
+            if (!popup) popup = window.open('', title, features);
+            if (popup) window.setTimeout(() => applyAnalysisPopupUi(popup), 0);
+            return popup;
         };
 
         // System Data popup window button
@@ -6602,7 +7326,7 @@ export function setupAnalysisWindows() {
 </html>
                         `);
 
-                        try { popup.document.close(); } catch (_) {}
+                        try { popup.document.close(); installAppearance(popup); } catch (_) {}
                 });
                 }
         }
@@ -6700,7 +7424,7 @@ export function setupAnalysisWindows() {
             background: #fff;
         }
     </style>
-    <script src="https://cdn.plot.ly/plotly-2.32.0.min.js"></script>
+    <script src="${plotlyScriptUrl}"></script>
 </head>
 <body>
     <div class="header"></div>
@@ -6709,7 +7433,7 @@ export function setupAnalysisWindows() {
         <select id="popup-surface-number-select"></select>
 
         <label for="popup-ray-count-input">Ray number:</label>
-        <input type="number" id="popup-ray-count-input" value="501" min="1" step="1" />
+        <input type="number" id="popup-ray-count-input" value="101" min="1" step="1" />
 
         <label for="popup-ring-count-select">Ring count:</label>
         <select id="popup-ring-count-select">
@@ -7257,24 +7981,10 @@ export function setupAnalysisWindows() {
         }
 
         function syncInputsFromOpener() {
-            const openerRay = getOpenerEl('ray-count-input');
             const openerRing = getOpenerEl('ring-count-select');
-            const popupRay = document.getElementById('popup-ray-count-input');
             const popupRing = document.getElementById('popup-ring-count-select');
 
-            if (popupRay && openerRay && popupRay.value !== openerRay.value) popupRay.value = openerRay.value;
             if (popupRing && openerRing && popupRing.value !== openerRing.value) popupRing.value = openerRing.value;
-
-            // pattern
-            const annular = getOpenerEl('annular-pattern-btn');
-            const popupPattern = document.getElementById('popup-pattern-select');
-            if (popupPattern) {
-                const userLocked = popupPattern.dataset && popupPattern.dataset.userLocked === '1';
-                if (!userLocked) {
-                    const isAnnular = !!annular && annular.classList.contains('active');
-                    popupPattern.value = isAnnular ? 'annular' : 'grid';
-                }
-            }
         }
 
         function setPopupPattern(pattern) {
@@ -7603,10 +8313,16 @@ export function setupAnalysisWindows() {
                                     const name = String(row?.name ?? '').trim();
                                     if (name) return name;
                                     const pos = String(row?.position ?? row?.object ?? '').trim();
-                                    if (pos) return 'Object ' + String(objectIndex + 1) + ' (' + pos + ')';
+                                    if (pos) return 'Field ' + String(objectIndex + 1) + ' (' + pos + ')';
                                 }
                             } catch (_) {}
-                            return 'Object ' + String(objectIndex + 1);
+                            return 'Field ' + String(objectIndex + 1);
+                        };
+                        const toFieldLabel = (rawLabel, fallbackIndex) => {
+                            const text = String(rawLabel || '').trim();
+                            if (/^field\b/i.test(text)) return text;
+                            if (/^object\b/i.test(text)) return text.replace(/^object\b/i, 'Field');
+                            return 'Field ' + (text || String(fallbackIndex + 1));
                         };
 
                         const groupedByObject = new Map();
@@ -7766,7 +8482,7 @@ export function setupAnalysisWindows() {
                                 y: Math.min(1.0, y1 + 0.015),
                                 xref: 'paper',
                                 yref: 'paper',
-                                text: String(objectLabel || ('Object ' + String(i + 1))),
+                                text: toFieldLabel(objectLabel, i),
                                 showarrow: false,
                                 font: { size: 12, color: '#111827' },
                                 xanchor: 'center',
@@ -7867,96 +8583,31 @@ export function setupAnalysisWindows() {
                 if (canUseRustSpotDiagram) {
                     setProgress(25, 'Computing Spot Diagram (Rust)...');
                     const rustStart = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
-                    const result = await opener.runDesktopAnalysisComputeForPopup({
-                        kind: 'spot-diagram',
+                    await opener.showSpotDiagram({
+                        containerElement: popupContainer,
                         surfaceIndex: popupSurface && popupSurface.value !== '' ? parseInt(popupSurface.value, 10) : undefined,
+                        surfaceRowIndex: popupSurfaceRowIndex,
+                        surfaceRowId: popupSurfaceRowId,
+                        surfaceRowSig: popupSurfaceRowSig,
+                        surfaceIsImage: popupSurfaceIsImage,
                         rayCount: popupRay && popupRay.value !== '' ? parseInt(popupRay.value, 10) : undefined,
                         ringCount: popupRing && popupRing.value !== '' ? parseInt(popupRing.value, 10) : undefined,
                         pattern: popupPattern ? String(popupPattern.value || 'annular') : 'annular',
+                        wavelengthMode: 'all',
+                        forceRustWasmTrace: true,
+                        requireRustWasmTrace: true,
+                        onProgress: (evt) => {
+                            try {
+                                const p = Number(evt && evt.percent);
+                                const msg = (evt && evt.message) || (evt && evt.phase) || 'Working...';
+                                if (Number.isFinite(p)) setProgress(p, msg);
+                                else setProgress(undefined, msg);
+                            } catch (_) {}
+                        },
                     });
-                    const series = Array.isArray(result?.spotDiagramSeries) ? result.spotDiagramSeries : [];
-                    if (!series.length) {
-                        throw new Error('Rust Spot Diagram result is empty');
-                    }
-                    if (!window.Plotly || typeof window.Plotly.newPlot !== 'function') {
-                        throw new Error('Plotly is not available in Spot Diagram popup');
-                    }
-
-                    const traces = [];
-                    const groupedByObject = new Map();
-                    for (let i = 0; i < series.length; i++) {
-                        const s = series[i] || {};
-                        const label = String(s?.label || 'Object ' + (i + 1));
-                        const objectLabel = label.replace(/\s*(Primary(?:\s*\([^)]*\))?|\d+(?:\.\d+)?\s*nm)\s*$/i, '').trim() || label;
-                        if (!groupedByObject.has(objectLabel)) {
-                            groupedByObject.set(objectLabel, []);
-                        }
-                        groupedByObject.get(objectLabel).push(s);
-                    }
-
-                    const centeredSeries = [];
-                    const allCenteredPoints = [];
-                    for (const objectSeries of groupedByObject.values()) {
-                        const objectCentroid = computeSpotCentroidUm(
-                            objectSeries.flatMap((seriesItem) => Array.isArray(seriesItem?.points) ? seriesItem.points : [])
-                        );
-                        for (const s of objectSeries) {
-                            const centeredPoints = centerSpotPointsByCentroid(s?.points, objectCentroid);
-                            const culled = cullExtremeSpotOutliers(centeredPoints);
-                            centeredSeries.push({
-                                series: s,
-                                points: culled.points,
-                            });
-                            allCenteredPoints.push(...culled.points);
-                        }
-                    }
-
-                    const unifiedRangeAbs = computeSpotAxisRangeAbsUm(allCenteredPoints);
-                    for (const entry of centeredSeries) {
-                        const s = entry.series;
-                        const points = entry.points;
-                        traces.push({
-                            x: points.map((p) => Number(p?.xUm) || 0),
-                            y: points.map((p) => Number(p?.yUm) || 0),
-                            type: 'scattergl',
-                            mode: 'markers',
-                            name: String(s?.label || 'Series'),
-                            marker: {
-                                size: 3,
-                                color: String(s?.color || '#2563eb'),
-                                opacity: 0.6,
-                            },
-                            hovertemplate: 'x=%{x:.2f}µm<br>y=%{y:.2f}µm<extra></extra>',
-                        });
-                    }
-
-                    setProgress(85, 'Rendering Spot Diagram...');
-                    const plotStart = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
-                    await window.Plotly.newPlot(popupContainer, traces, {
-                        margin: { l: 52, r: 20, t: 20, b: 45 },
-                        xaxis: {
-                            title: 'X (µm)',
-                            zeroline: true,
-                            autorange: false,
-                            range: [-unifiedRangeAbs, unifiedRangeAbs],
-                        },
-                        yaxis: {
-                            title: 'Y (µm)',
-                            zeroline: true,
-                            autorange: false,
-                            range: [-unifiedRangeAbs, unifiedRangeAbs],
-                            scaleanchor: 'x',
-                            scaleratio: 1,
-                        },
-                        showlegend: true,
-                        paper_bgcolor: '#ffffff',
-                        plot_bgcolor: '#ffffff',
-                    }, { responsive: true, displaylogo: false });
-                    const plotEnd = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
                     const rustEnd = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
-                    const plotMs = Math.max(0, plotEnd - plotStart);
                     const wallMs = Math.max(0, rustEnd - rustStart);
-                    setPopupStats('Rust stats: series=' + series.length + ', wall=' + wallMs.toFixed(1) + ', plot=' + plotMs.toFixed(1));
+                    setPopupStats('Rust-WASM stats: wall=' + wallMs.toFixed(1));
                     try {
                         if (progressWrapper) progressWrapper.style.display = 'none';
                     } catch (_) {}
@@ -8037,7 +8688,7 @@ export function setupAnalysisWindows() {
 </html>
                         `);
 
-                        try { popup.document.close(); } catch (_) {}
+                        try { popup.document.close(); installAppearance(popup); } catch (_) {}
                 });
         }
 
@@ -8122,7 +8773,7 @@ export function setupAnalysisWindows() {
         }
         #popup-longitudinal-aberration-container { height: 100%; min-height: 100%; }
     </style>
-    <script src="https://cdn.plot.ly/plotly-2.32.0.min.js"></script>
+    <script src="${plotlyScriptUrl}"></script>
 </head>
 <body>
     <div class="controls">
@@ -8295,7 +8946,7 @@ export function setupAnalysisWindows() {
 </html>
                         `);
 
-                        try { popup.document.close(); } catch (_) {}
+                        try { popup.document.close(); installAppearance(popup); } catch (_) {}
                 });
         }
 
@@ -8359,12 +9010,13 @@ export function setupAnalysisWindows() {
         .content {
             flex: 1 1 auto;
             min-height: 0;
-            overflow: hidden;
+            overflow-x: hidden;
+            overflow-y: auto;
             background: white;
         }
         #popup-astigmatic-field-curves-container { height: 100%; min-height: 100%; }
     </style>
-    <script src="https://cdn.plot.ly/plotly-2.32.0.min.js"></script>
+    <script src="${plotlyScriptUrl}"></script>
 </head>
 <body>
     <div class="controls">
@@ -8380,10 +9032,14 @@ export function setupAnalysisWindows() {
             <option value="grid">Grid</option>
             <option value="annular" selected>Annular</option>
         </select>
+        <label for="popup-astigmatism-point-count" style="font-size:12px;color:#333;white-space:nowrap;">Points:</label>
+        <input id="popup-astigmatism-point-count" type="number" min="2" max="201" step="1" value="21" style="width:72px;padding:5px 8px;font-size:12px;border:1px solid #bbb;border-radius:4px;background:white;" />
         <label for="popup-astigmatism-ray-count" style="font-size:12px;color:#333;white-space:nowrap;">Rays:</label>
-        <input id="popup-astigmatism-ray-count" type="number" min="9" max="2001" step="1" value="30" style="width:72px;padding:5px 8px;font-size:12px;border:1px solid #bbb;border-radius:4px;background:white;" />
+        <input id="popup-astigmatism-ray-count" type="number" min="9" max="2001" step="1" value="101" style="width:72px;padding:5px 8px;font-size:12px;border:1px solid #bbb;border-radius:4px;background:white;" />
         <label id="popup-astigmatism-ring-label" for="popup-astigmatism-ring-count" style="font-size:12px;color:#333;white-space:nowrap;">Rings:</label>
-        <input id="popup-astigmatism-ring-count" type="number" min="1" max="64" step="1" value="32" style="width:72px;padding:5px 8px;font-size:12px;border:1px solid #bbb;border-radius:4px;background:white;" />
+        <input id="popup-astigmatism-ring-count" type="number" min="1" max="1024" step="1" value="256" style="width:72px;padding:5px 8px;font-size:12px;border:1px solid #bbb;border-radius:4px;background:white;" />
+        <label for="popup-astigmatism-focus-range" style="font-size:12px;color:#333;white-space:nowrap;">Focus (+/- mm):</label>
+        <input id="popup-astigmatism-focus-range" type="number" min="0" step="0.01" value="0.4" style="width:84px;padding:5px 8px;font-size:12px;border:1px solid #bbb;border-radius:4px;background:white;" />
         <button id="popup-show-astigmatism-btn" type="button">Show</button>
     </div>
     <div id="popup-astigmatism-progress-wrapper" style="display:none; padding: 8px 12px; font-size: 12px; color: #333; border-bottom: 1px solid #eee; background: #fff;">
@@ -8404,8 +9060,10 @@ export function setupAnalysisWindows() {
             const progressTextEl = document.getElementById('popup-astigmatism-progress-text');
             const chiefRaySelect = document.getElementById('popup-astigmatism-chief-ray');
             const beamSelect = document.getElementById('popup-astigmatism-beam');
+            const pointCountInput = document.getElementById('popup-astigmatism-point-count');
             const rayCountInput = document.getElementById('popup-astigmatism-ray-count');
             const ringCountInput = document.getElementById('popup-astigmatism-ring-count');
+            const focusRangeInput = document.getElementById('popup-astigmatism-focus-range');
             const ringCountLabel = document.getElementById('popup-astigmatism-ring-label');
             const chiefRayDefinition = (chiefRaySelect && chiefRaySelect.value) ? chiefRaySelect.value : 'stop-center';
             const beamPattern = (() => {
@@ -8413,21 +9071,37 @@ export function setupAnalysisWindows() {
                 return (v === 'cross' || v === 'grid' || v === 'annular') ? v : 'annular';
             })();
             const openerRay = (window.opener && window.opener.document)
-                ? window.opener.document.getElementById('ray-count-input')
+                ? (window.opener.document.getElementById('astigmatism-ray-count-input') || window.opener.document.getElementById('ray-count-input'))
                 : null;
             const openerRing = (window.opener && window.opener.document)
-                ? window.opener.document.getElementById('ring-count-select')
+                ? (window.opener.document.getElementById('astigmatism-ring-count-input') || window.opener.document.getElementById('ring-count-select'))
                 : null;
+            const openerPointCount = (window.opener && window.opener.document)
+                ? window.opener.document.getElementById('astigmatism-point-count-input')
+                : null;
+            const openerFocusRange = (window.opener && window.opener.document)
+                ? window.opener.document.getElementById('astigmatism-focus-range-input')
+                : null;
+            const initialPointCount = (() => {
+                const n = Number(openerPointCount && openerPointCount.value);
+                return Number.isFinite(n) ? Math.max(2, Math.min(201, Math.round(n))) : 21;
+            })();
             const initialRayCount = (() => {
                 const n = Number(openerRay && openerRay.value);
-                return Number.isFinite(n) ? Math.max(9, Math.min(2001, Math.round(n))) : 30;
+                return Number.isFinite(n) ? Math.max(9, Math.min(2001, Math.round(n))) : 101;
             })();
             const initialRingCount = (() => {
                 const n = Number(openerRing && openerRing.value);
-                return Number.isFinite(n) ? Math.max(1, Math.min(64, Math.round(n))) : 32;
+                return Number.isFinite(n) ? Math.max(1, Math.min(64, Math.round(n))) : 30;
             })();
+            const initialFocusRange = (() => {
+                const n = Number(openerFocusRange && openerFocusRange.value);
+                return (Number.isFinite(n) && n >= 0) ? n : 0.4;
+            })();
+            if (pointCountInput && !pointCountInput.value) pointCountInput.value = String(initialPointCount);
             if (rayCountInput && !rayCountInput.value) rayCountInput.value = String(initialRayCount);
             if (ringCountInput && !ringCountInput.value) ringCountInput.value = String(initialRingCount);
+            if (focusRangeInput && !focusRangeInput.value) focusRangeInput.value = String(initialFocusRange);
 
             const updateRingVisibility = () => {
                 const isAnnular = beamSelect && String(beamSelect.value || '').toLowerCase() === 'annular';
@@ -8437,6 +9111,11 @@ export function setupAnalysisWindows() {
             updateRingVisibility();
             if (beamSelect) beamSelect.addEventListener('change', updateRingVisibility);
 
+            const pointCount = (() => {
+                const fromInput = Number(pointCountInput && pointCountInput.value);
+                if (Number.isFinite(fromInput)) return Math.max(2, Math.min(201, Math.round(fromInput)));
+                return initialPointCount;
+            })();
             const rayCount = (() => {
                 const fromInput = Number(rayCountInput && rayCountInput.value);
                 if (Number.isFinite(fromInput)) return Math.max(9, Math.min(2001, Math.round(fromInput)));
@@ -8446,6 +9125,11 @@ export function setupAnalysisWindows() {
                 const fromInput = Number(ringCountInput && ringCountInput.value);
                 if (Number.isFinite(fromInput)) return Math.max(1, Math.min(64, Math.round(fromInput)));
                 return initialRingCount;
+            })();
+            const focusRange = (() => {
+                const fromInput = Number(focusRangeInput && focusRangeInput.value);
+                if (Number.isFinite(fromInput) && fromInput >= 0) return fromInput;
+                return initialFocusRange;
             })();
 
             const setProgress = (value, text) => {
@@ -8478,12 +9162,15 @@ export function setupAnalysisWindows() {
                 };
                 await window.opener.showAstigmatismDiagram({
                     containerElement: containerEl,
+                    pointCount,
                     rayCount,
                     ringCount,
+                    focusRange,
                     pattern: beamPattern,
                     requireRustWasm: true,
                     forceRustWasmTrace: true,
                     requireRustWasmTrace: true,
+                    forceWasmInTauri: true,
                     onProgress,
                     chiefRayDefinition,
                     logChiefRayDefinition: true,
@@ -8521,7 +9208,7 @@ export function setupAnalysisWindows() {
 </html>
                         `);
 
-                        try { popup.document.close(); } catch (_) {}
+                        try { popup.document.close(); installAppearance(popup); } catch (_) {}
                 });
         }
 
@@ -8618,10 +9305,12 @@ export function setupAnalysisWindows() {
         .plot-area { width: 100%; height: 100%; min-height: 0; }
         #popup-distortion-percent { height: 100%; }
     </style>
-    <script src="https://cdn.plot.ly/plotly-2.32.0.min.js"></script>
+    <script src="${plotlyScriptUrl}"></script>
 </head>
 <body>
     <div class="controls">
+        <label for="popup-enlargement-factor-input">Enlargement Factor:</label>
+        <input id="popup-enlargement-factor-input" type="number" min="0" step="0.1" value="1" style="width:72px;padding:5px 8px;font-size:12px;border:1px solid #bbb;border-radius:4px;background:white;" />
         <button id="popup-show-distortion-btn" type="button">Show distortion diagram</button>
     </div>
     <div id="popup-distortion-progress-wrapper" style="display:none; padding: 8px 12px; font-size: 12px; color: #333; border-bottom: 1px solid #eee; background: #fff;">
@@ -8648,6 +9337,11 @@ export function setupAnalysisWindows() {
             }
             const list = Array.isArray(dataList) ? dataList.filter(Boolean) : [];
             if (!list.length) throw new Error('No distortion data to plot');
+            const enlargementFactorInput = document.getElementById('popup-enlargement-factor-input');
+            const enlargementFactor = (() => {
+                const n = Number(enlargementFactorInput && 'value' in enlargementFactorInput ? enlargementFactorInput.value : 1);
+                return Number.isFinite(n) ? n : 1;
+            })();
 
             const traces = list.map((data) => {
                 const wavelength = Number(data?.meta?.wavelength || 0.5876);
@@ -8655,8 +9349,12 @@ export function setupAnalysisWindows() {
                 const color = getWavelengthColorLocal(wavelength);
                 const isHeightMode = !!data?.meta?.heightMode;
                 const label = isHeightMode ? 'h' : 'θ';
+                const scaledX = (Array.isArray(data?.distortionPercent) ? data.distortionPercent : []).map((value) => {
+                    const n = Number(value);
+                    return Number.isFinite(n) ? n * enlargementFactor : null;
+                });
                 return {
-                    x: Array.isArray(data?.distortionPercent) ? data.distortionPercent : [],
+                    x: scaledX,
                     y: Array.isArray(data?.fieldValues) ? data.fieldValues : [],
                     name: 'DIST ' + wavelengthNm + 'nm (' + label + ')',
                     mode: 'lines',
@@ -8755,7 +9453,7 @@ export function setupAnalysisWindows() {
 </html>
                         `);
 
-                        try { popup.document.close(); } catch (_) {}
+                        try { popup.document.close(); installAppearance(popup); } catch (_) {}
                 });
         }
 
@@ -8778,6 +9476,7 @@ export function setupAnalysisWindows() {
                             return;
                         }
                         w.__distortionGridPopup = popup;
+                        try { popup.focus(); } catch (_) {}
                         return;
                     } catch (_) {}
                 }
@@ -8840,12 +9539,13 @@ export function setupAnalysisWindows() {
         .content {
             flex: 1 1 auto;
             min-height: 0;
-            overflow: hidden;
+            overflow-x: hidden;
+            overflow-y: auto;
             background: white;
         }
         #popup-distortion-grid { width: 100%; height: 100%; }
     </style>
-    <script src="https://cdn.plot.ly/plotly-2.32.0.min.js"></script>
+    <script src="${plotlyScriptUrl}"></script>
 </head>
 <body>
     <div class="controls">
@@ -8861,6 +9561,8 @@ export function setupAnalysisWindows() {
             <option value="45">45×45</option>
             <option value="50">50×50</option>
         </select>
+        <label for="popup-grid-enlargement-factor-input">Enlargement Factor:</label>
+        <input id="popup-grid-enlargement-factor-input" type="number" min="0" step="0.1" value="1" style="width:72px;padding:5px 8px;font-size:12px;border:1px solid #bbb;border-radius:4px;background:white;" />
         <button id="popup-show-distortion-grid-btn" type="button">Show distortion grid</button>
     </div>
     <div id="popup-distortion-grid-progress-wrapper" style="display:none; padding: 8px 12px; font-size: 12px; color: #333; border-bottom: 1px solid #eee; background: #fff;">
@@ -8895,6 +9597,11 @@ export function setupAnalysisWindows() {
             if (openerGrid && popupGrid) {
                 popupGrid.value = openerGrid.value;
             }
+            const openerEf = getOpenerEl('grid-enlargement-factor-input');
+            const popupEf = document.getElementById('popup-grid-enlargement-factor-input');
+            if (openerEf && popupEf) {
+                popupEf.value = openerEf.value;
+            }
         }
 
         function resizePlot() {
@@ -8923,6 +9630,74 @@ export function setupAnalysisWindows() {
             const realGrid = data.realGrid;
             const gridSize = Number(data.gridSize) || 20;
             const meta = data.meta || {};
+            const enlargementFactorInput = document.getElementById('popup-grid-enlargement-factor-input');
+            const enlargementFactor = (() => {
+                const n = Number(enlargementFactorInput && 'value' in enlargementFactorInput ? enlargementFactorInput.value : 1);
+                return Number.isFinite(n) ? n : 1;
+            })();
+            const estimateGridHorizontalOffset = () => {
+                const idealX = Array.isArray(idealGrid?.x) ? idealGrid.x : [];
+                const idealY = Array.isArray(idealGrid?.y) ? idealGrid.y : [];
+                const realX = Array.isArray(realGrid?.x) ? realGrid.x : [];
+                const n = Math.min(idealX.length, idealY.length, realX.length);
+                if (n <= 0) return null;
+
+                let minAbsY = Number.POSITIVE_INFINITY;
+                for (let i = 0; i < n; i++) {
+                    const y = Number(idealY[i]);
+                    if (Number.isFinite(y)) minAbsY = Math.min(minAbsY, Math.abs(y));
+                }
+                if (!Number.isFinite(minAbsY)) return null;
+
+                const tol = Math.max(1e-9, minAbsY * 1e-6);
+                const pairs = [];
+                for (let i = 0; i < n; i++) {
+                    const xIdeal = Number(idealX[i]);
+                    const yIdeal = Number(idealY[i]);
+                    const xReal = Number(realX[i]);
+                    if (!Number.isFinite(xIdeal) || !Number.isFinite(yIdeal) || !Number.isFinite(xReal)) continue;
+                    if (Math.abs(Math.abs(yIdeal) - minAbsY) > tol) continue;
+                    pairs.push({ xIdeal, absX: Math.abs(xIdeal), dx: xIdeal - xReal });
+                }
+
+                if (!pairs.length) return null;
+                pairs.sort((a, b) => a.absX - b.absX);
+                const nearCenter = pairs.filter((p) => p.absX <= (pairs[0]?.absX ?? 0) + 1e-9);
+                if (nearCenter.length > 0) {
+                    const mean = nearCenter.reduce((s, p) => s + p.dx, 0) / nearCenter.length;
+                    return Number.isFinite(mean) ? mean : null;
+                }
+
+                const nearest = pairs.slice(0, Math.min(3, pairs.length)).map((p) => p.dx).filter((v) => Number.isFinite(v));
+                if (!nearest.length) return null;
+                nearest.sort((a, b) => a - b);
+                return nearest[Math.floor(nearest.length / 2)];
+            };
+            const horizontalOffset = estimateGridHorizontalOffset();
+            const offsetRealGrid = {
+                x: (Array.isArray(realGrid.x) ? realGrid.x : []).map((value) => {
+                    const x = Number(value);
+                    if (!Number.isFinite(x)) return null;
+                    return Number.isFinite(Number(horizontalOffset)) ? x + Number(horizontalOffset) : x;
+                }),
+                y: realGrid.y,
+            };
+            const scaledRealGrid = {
+                x: (Array.isArray(offsetRealGrid.x) ? offsetRealGrid.x : []).map((value, index) => {
+                    const realX = Number(value);
+                    const idealX = Number((idealGrid.x || [])[index]);
+                    if (!Number.isFinite(realX) || !Number.isFinite(idealX)) return null;
+                    const distortionX = enlargementFactor * (idealX - realX);
+                    return idealX - distortionX;
+                }),
+                y: (Array.isArray(offsetRealGrid.y) ? offsetRealGrid.y : []).map((value, index) => {
+                    const realY = Number(value);
+                    const idealY = Number((idealGrid.y || [])[index]);
+                    if (!Number.isFinite(realY) || !Number.isFinite(idealY)) return null;
+                    const distortionY = enlargementFactor * (idealY - realY);
+                    return idealY - distortionY;
+                }),
+            };
             const traces = [];
 
             for (let i = 0; i < gridSize; i++) {
@@ -8968,8 +9743,8 @@ export function setupAnalysisWindows() {
                 const rowY = [];
                 for (let j = 0; j < gridSize; j++) {
                     const idx = i * gridSize + j;
-                    const x = realGrid.x[idx];
-                    const y = realGrid.y[idx];
+                    const x = scaledRealGrid.x[idx];
+                    const y = scaledRealGrid.y[idx];
                     rowX.push((x !== null && x !== undefined && isFinite(x)) ? x : null);
                     rowY.push((y !== null && y !== undefined && isFinite(y)) ? y : null);
                 }
@@ -8977,7 +9752,7 @@ export function setupAnalysisWindows() {
                     x: rowX,
                     y: rowY,
                     mode: 'lines',
-                    line: { color: realGridColor, width: 1.2 },
+                    line: { color: realGridColor, width: 1 },
                     showlegend: i === 0,
                     name: i === 0 ? 'Real Grid (λ=' + Number(meta.wavelength || 0.5876).toFixed(4) + ' μm)' : undefined,
                     hoverinfo: 'skip',
@@ -8991,8 +9766,8 @@ export function setupAnalysisWindows() {
                 const colY = [];
                 for (let i = 0; i < gridSize; i++) {
                     const idx = i * gridSize + j;
-                    const x = realGrid.x[idx];
-                    const y = realGrid.y[idx];
+                    const x = scaledRealGrid.x[idx];
+                    const y = scaledRealGrid.y[idx];
                     colX.push((x !== null && x !== undefined && isFinite(x)) ? x : null);
                     colY.push((y !== null && y !== undefined && isFinite(y)) ? y : null);
                 }
@@ -9000,7 +9775,7 @@ export function setupAnalysisWindows() {
                     x: colX,
                     y: colY,
                     mode: 'lines',
-                    line: { color: realGridColor, width: 1.2 },
+                    line: { color: realGridColor, width: 1 },
                     showlegend: false,
                     hoverinfo: 'skip',
                     connectgaps: false,
@@ -9010,10 +9785,10 @@ export function setupAnalysisWindows() {
 
             const realX = [];
             const realY = [];
-            const totalPoints = Math.max(1, Array.isArray(realGrid.x) ? realGrid.x.length : 0);
+            const totalPoints = Math.max(1, Array.isArray(scaledRealGrid.x) ? scaledRealGrid.x.length : 0);
             for (let i = 0; i < totalPoints; i++) {
-                const x = realGrid.x[i];
-                const y = realGrid.y[i];
+                const x = scaledRealGrid.x[i];
+                const y = scaledRealGrid.y[i];
                 const idealX = idealGrid.x[i];
                 const idealY = idealGrid.y[i];
                 if (x !== null && y !== null && x !== undefined && y !== undefined && isFinite(x) && isFinite(y) && isFinite(idealX) && isFinite(idealY)) {
@@ -9046,7 +9821,13 @@ export function setupAnalysisWindows() {
 
             const maxAbsIdealX = idealGrid.x.reduce((m, v) => (isFinite(v) ? Math.max(m, Math.abs(v)) : m), 0);
             const maxAbsIdealY = idealGrid.y.reduce((m, v) => (isFinite(v) ? Math.max(m, Math.abs(v)) : m), 0);
-            const equalRangeHalf = Math.max(maxAbsIdealX, maxAbsIdealY, 1e-9);
+            const maxAbsRealX = scaledRealGrid.x.reduce((m, v) => (isFinite(v) ? Math.max(m, Math.abs(v)) : m), 0);
+            const maxAbsRealY = scaledRealGrid.y.reduce((m, v) => (isFinite(v) ? Math.max(m, Math.abs(v)) : m), 0);
+            const objectMaxHeight = Number(meta?.objectMaxHeight);
+            const baseRangeHalf = (Number.isFinite(objectMaxHeight) && objectMaxHeight > 0)
+                ? Math.max(objectMaxHeight, 1e-9)
+                : Math.max(maxAbsIdealX, maxAbsIdealY, 1e-9);
+            const equalRangeHalf = Math.max(baseRangeHalf, maxAbsRealX, maxAbsRealY, 1e-9);
 
             return window.Plotly.newPlot(targetEl, traces, {
                 title: 'Grid Distortion (' + gridSize + '×' + gridSize + ', λ=' + Number(meta.wavelength || 0.5876).toFixed(4) + ' μm)',
@@ -9084,6 +9865,9 @@ export function setupAnalysisWindows() {
             const gridSize = gridSizeEl ? parseInt(gridSizeEl.value, 10) : 20;
             const openerGrid = getOpenerEl('grid-size-select');
             if (openerGrid && Number.isFinite(gridSize)) openerGrid.value = String(gridSize);
+            const popupEf = document.getElementById('popup-grid-enlargement-factor-input');
+            const openerEf = getOpenerEl('grid-enlargement-factor-input');
+            if (openerEf && popupEf) openerEf.value = String(popupEf.value || '1');
             let renderSucceeded = false;
 
             try {
@@ -9125,12 +9909,17 @@ export function setupAnalysisWindows() {
         window.addEventListener('resize', resizePlot);
         window.addEventListener('focus', syncFromOpener);
         syncFromOpener();
+
+        // Auto-render immediately on open so the user does not have to click the button.
+        window.addEventListener('load', () => {
+            try { window.renderDistortionGrid(); } catch (_) {}
+        });
     </script>
 </body>
 </html>
                         `);
 
-                        try { popup.document.close(); } catch (_) {}
+                        try { popup.document.close(); installAppearance(popup); } catch (_) {}
                 });
         }
 
@@ -9138,7 +9927,7 @@ export function setupAnalysisWindows() {
         const openMagnificationChromaticAberrationWindowBtn = document.getElementById('open-magnification-chromatic-aberration-window-btn');
         if (openMagnificationChromaticAberrationWindowBtn) {
                 openMagnificationChromaticAberrationWindowBtn.addEventListener('click', () => {
-            const popupVersion = '2026-05-16-lca-exact-chiefray-v1';
+            const popupVersion = '2026-07-07-lca-plusminus-range-v1';
                 try {
                     const namedPopup = window.open('', 'Lateral Chromatic Aberration');
                     if (namedPopup && !namedPopup.closed) {
@@ -9220,27 +10009,26 @@ export function setupAnalysisWindows() {
         #popup-mca-container { flex: 1 1 auto; min-height: 0; }
         .note { padding: 6px 12px; font-size: 12px; color: #666; background: #fff; border-bottom: 1px solid #eee; }
     </style>
-    <script src="https://cdn.plot.ly/plotly-2.32.0.min.js"></script>
+    <script src="${plotlyScriptUrl}"></script>
 </head>
 <body>
     <div class="controls">
-        <label for="popup-mca-xmin">Lateral displacement:</label>
-        <input type="number" id="popup-mca-xmin" value="-0.05" step="0.01" />
-        <span style="font-size:12px;color:#333;">to</span>
-        <input type="number" id="popup-mca-xmax" value="0.05" step="0.01" />
+        <label for="popup-mca-xrange">Lateral displacement (+/- mm):</label>
+        <input type="number" id="popup-mca-xrange" value="0.04" min="0" step="0.01" />
         <span style="font-size:12px;color:#666;">(mm)</span>
         <label for="popup-mca-points" style="margin-left:6px;">Points:</label>
-        <input type="number" id="popup-mca-points" value="21" min="2" max="201" step="1" />
+        <input type="number" id="popup-mca-points" value="41" min="2" max="201" step="1" />
         <label for="popup-mca-rays" style="margin-left:6px;">Rays:</label>
         <input type="number" id="popup-mca-rays" value="101" min="1" max="5001" step="1" />
         <label for="popup-mca-rings" style="margin-left:6px;">Rings:</label>
-        <input type="number" id="popup-mca-rings" value="3" min="1" max="99" step="1" />
+        <input type="number" id="popup-mca-rings" value="30" min="1" max="99" step="1" />
         <label for="popup-mca-chief-ray" style="margin-left:6px;">Chief ray:</label>
         <select id="popup-mca-chief-ray" style="padding:5px 8px;font-size:12px;border:1px solid #bbb;border-radius:4px;background:white;">
             <option value="stop-center">Stop center</option>
-            <option value="beam-midpoint">Beam midpoint</option>
             <option value="beam-centroid">Beam centroid</option>
         </select>
+        <label for="popup-mca-smooth-n" style="margin-left:6px;">Smooth N:</label>
+        <input type="number" id="popup-mca-smooth-n" value="0" min="0" max="50" step="1" />
         <button id="popup-show-mca-btn" type="button">Show lateral chromatic aberration</button>
     </div>
     <div id="popup-mca-progress-wrapper" style="display:none; padding: 8px 12px; font-size: 12px; color: #333; border-bottom: 1px solid #eee; background: #fff;">
@@ -9263,21 +10051,24 @@ export function setupAnalysisWindows() {
         }
 
         function syncFromOpener() {
-            const openerMin = getOpenerEl('mca-xmin-input');
-            const openerMax = getOpenerEl('mca-xmax-input');
+            const openerRange = getOpenerEl('mca-xrange-input');
             const openerPoints = getOpenerEl('mca-point-count-input');
             const openerRays = getOpenerEl('mca-ray-count-input');
             const openerRings = getOpenerEl('mca-ring-count-input');
-            const popupMin = document.getElementById('popup-mca-xmin');
-            const popupMax = document.getElementById('popup-mca-xmax');
+            const openerChiefRay = getOpenerEl('mca-chief-ray-definition');
+            const openerSmoothN = getOpenerEl('mca-smoothing-adjacent-points-input');
+            const popupRange = document.getElementById('popup-mca-xrange');
             const popupPoints = document.getElementById('popup-mca-points');
             const popupRays = document.getElementById('popup-mca-rays');
             const popupRings = document.getElementById('popup-mca-rings');
-            if (openerMin && popupMin && openerMin.value !== '') popupMin.value = openerMin.value;
-            if (openerMax && popupMax && openerMax.value !== '') popupMax.value = openerMax.value;
+            const popupChiefRay = document.getElementById('popup-mca-chief-ray');
+            const popupSmoothN = document.getElementById('popup-mca-smooth-n');
+            if (openerRange && popupRange && openerRange.value !== '') popupRange.value = openerRange.value;
             if (openerPoints && popupPoints && openerPoints.value !== '') popupPoints.value = openerPoints.value;
             if (openerRays && popupRays && openerRays.value !== '') popupRays.value = openerRays.value;
             if (openerRings && popupRings && openerRings.value !== '') popupRings.value = openerRings.value;
+            if (openerChiefRay && popupChiefRay && openerChiefRay.value !== '') popupChiefRay.value = openerChiefRay.value;
+            if (openerSmoothN && popupSmoothN && openerSmoothN.value !== '') popupSmoothN.value = openerSmoothN.value;
         }
 
         window['renderMagnificationChromaticAberration'] = async () => {
@@ -9302,18 +10093,18 @@ export function setupAnalysisWindows() {
                 } catch (_) {}
             };
 
-            const xMinEl = document.getElementById('popup-mca-xmin');
-            const xMaxEl = document.getElementById('popup-mca-xmax');
+            const xRangeEl = document.getElementById('popup-mca-xrange');
             const pointEl = document.getElementById('popup-mca-points');
             const rayEl = document.getElementById('popup-mca-rays');
             const ringEl = document.getElementById('popup-mca-rings');
             const chiefRayEl = document.getElementById('popup-mca-chief-ray');
-            const xMin = xMinEl ? parseFloat(xMinEl.value) : -0.5;
-            const xMax = xMaxEl ? parseFloat(xMaxEl.value) : 0.5;
-            const pointCount = pointEl ? parseInt(pointEl.value, 10) : 11;
+            const smoothNEl = document.getElementById('popup-mca-smooth-n');
+            const xRange = xRangeEl ? parseFloat(xRangeEl.value) : 0.04;
+            const pointCount = pointEl ? parseInt(pointEl.value, 10) : 41;
             const rayCount = rayEl ? parseInt(rayEl.value, 10) : 101;
-            const ringCount = ringEl ? parseInt(ringEl.value, 10) : 3;
+            const ringCount = ringEl ? parseInt(ringEl.value, 10) : 30;
             const chiefRayDefinition = (chiefRayEl && chiefRayEl.value) ? chiefRayEl.value : 'stop-center';
+            const smoothingAdjacentPoints = smoothNEl ? parseInt(smoothNEl.value, 10) : 0;
 
             try {
                 if (!window.opener || typeof window.opener.showMagnificationChromaticAberrationDiagram !== 'function') {
@@ -9330,12 +10121,12 @@ export function setupAnalysisWindows() {
                 };
                 await window.opener.showMagnificationChromaticAberrationDiagram({
                     containerElement: containerEl,
-                    xMin,
-                    xMax,
+                    xRange,
                     pointCount,
                     rayCount,
                     ringCount,
                     chiefRayDefinition,
+                    smoothingAdjacentPoints,
                     onProgress
                 });
                 hideProgress();
@@ -9359,7 +10150,7 @@ export function setupAnalysisWindows() {
 </html>
                         `);
 
-                        try { popup.document.close(); } catch (_) {}
+                        try { popup.document.close(); installAppearance(popup); } catch (_) {}
                 });
         }
 
@@ -9403,12 +10194,13 @@ export function setupAnalysisWindows() {
         .content {
             flex: 1 1 auto;
             min-height: 0;
-            overflow: hidden;
+            overflow-x: hidden;
+            overflow-y: auto;
             background: white;
         }
         #popup-integrated-aberration-container { height: 100%; min-height: 100%; }
     </style>
-    <script src="https://cdn.plot.ly/plotly-2.32.0.min.js"></script>
+    <script src="${plotlyScriptUrl}"></script>
 </head>
 <body>
     <div id="popup-integrated-progress-wrapper" style="display:none; padding: 8px 12px; font-size: 12px; color: #333; border-bottom: 1px solid #eee; background: #fff;">
@@ -9491,7 +10283,7 @@ export function setupAnalysisWindows() {
 </html>
                         `);
 
-                        try { popup.document.close(); } catch (_) {}
+                        try { popup.document.close(); installAppearance(popup); } catch (_) {}
                 });
         }
 
@@ -9511,6 +10303,11 @@ export function setupAnalysisWindows() {
                             return;
                         }
                         w.__opdPopup = popup;
+
+                        const wavefrontGridDefault = loadOptimizeRayGridSize();
+                        const wavefrontGridOptionsHtml = OPTIMIZE_RAY_GRID_SIZES
+                            .map((size) => `<option value="${size}"${size === wavefrontGridDefault ? ' selected' : ''}>${size}x${size}</option>`)
+                            .join('');
 
                         try { popup.document.open(); } catch (_) {}
 
@@ -9572,12 +10369,48 @@ export function setupAnalysisWindows() {
             overflow: hidden;
             background: white;
             display: flex;
-            flex-direction: column;
+            flex-direction: row;
         }
-        #popup-wavefront-container { flex: 1 1 auto; min-height: 0; }
-        #popup-wavefront-container-stats { flex: 0 0 auto; padding: 8px 12px; font-size: 12px; color: #333; border-top: 1px solid #eee; }
+        .js-plotly-plot .modebar { opacity: 0; transition: opacity 120ms ease; }
+        .js-plotly-plot:hover .modebar { opacity: 1; }
+        #popup-wavefront-container { flex: 1 1 auto; min-width: 0; min-height: 0; }
+        #popup-wavefront-container-stats {
+            flex: 0 0 280px;
+            width: 280px;
+            padding: 12px 14px;
+            font-size: 12px;
+            color: #333;
+            border-right: 1px solid #eee;
+            overflow-y: auto;
+            background: #fafafa;
+        }
+        #popup-wavefront-container-stats .wavefront-statistics h4 {
+            margin: 0 0 10px;
+            font-size: 13px;
+        }
+        #popup-wavefront-container-stats .stats-note {
+            margin-bottom: 6px;
+            line-height: 1.35;
+        }
+        #popup-wavefront-container-stats .stats-grid {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 6px;
+            margin-top: 10px;
+        }
+        @media (max-width: 960px) {
+            .content {
+                flex-direction: column;
+            }
+            #popup-wavefront-container-stats {
+                flex: 0 0 auto;
+                width: auto;
+                border-right: 0;
+                border-top: 1px solid #eee;
+            }
+        }
     </style>
-    <script src="https://cdn.plot.ly/plotly-2.32.0.min.js"></script>
+    <script src="${plotlyScriptUrl}"></script>
 </head>
 <body>
     <div class="controls">
@@ -9589,16 +10422,9 @@ export function setupAnalysisWindows() {
             <option value="heatmap">Heatmap</option>
             <option value="multifield">Multi-field Comparison</option>
         </select>
-        <label for="popup-wavefront-grid-size-select">Grid size:</label>
+        <label for="popup-wavefront-grid-size-select">sampling:</label>
         <select id="popup-wavefront-grid-size-select">
-            <option value="32">32x32</option>
-            <option value="64">64x64</option>
-            <option value="128">128x128</option>
-            <option value="256" selected>256x256</option>
-            <option value="512">512x512</option>
-            <option value="1024">1024x1024</option>
-            <option value="2048">2048x2048</option>
-            <option value="4096">4096x4096</option>
+            ${wavefrontGridOptionsHtml}
         </select>
         <label style="display:flex;align-items:center;gap:6px;">
             <input id="popup-zernike-fit-checkbox" type="checkbox" />
@@ -9609,15 +10435,14 @@ export function setupAnalysisWindows() {
             Remove P/T/D
         </label>
         <button id="popup-show-wavefront-btn" type="button">Show wavefront diagram</button>
-        <button id="popup-stop-opd-btn" type="button" disabled>Stop</button>
     </div>
     <div id="popup-opd-progress-wrapper" style="display:none; padding: 8px 12px; font-size: 12px; color: #333; border-bottom: 1px solid #eee; background: #fff;">
         <div id="popup-opd-progress-text" style="margin-bottom: 6px;">Calculating OPD...</div>
         <progress id="popup-opd-progressbar" style="display:block;width:calc(100% + 24px);margin-left:-12px;" max="100"></progress>
     </div>
     <div class="content">
-        <div id="popup-wavefront-container"></div>
         <div id="popup-wavefront-container-stats"></div>
+        <div id="popup-wavefront-container"></div>
     </div>
 
     <script>
@@ -9889,7 +10714,7 @@ export function setupAnalysisWindows() {
                 return Number.isFinite(idx) && idx >= 0 ? idx : 0;
             })();
             const plotType = popupPlotType ? popupPlotType.value : 'surface';
-            const gridSize = popupGrid ? parseInt(popupGrid.value, 10) : 256;
+            const gridSize = popupGrid ? parseInt(popupGrid.value, 10) : wavefrontGridDefault;
             const opdDisplayMode = (popupRemovePtd && popupRemovePtd.checked)
                 ? 'pistonTiltDefocusRemoved'
                 : 'pistonTiltRemoved';
@@ -9950,14 +10775,6 @@ export function setupAnalysisWindows() {
                 
                 const popupCancelToken = createCancelToken();
                 window['__popupOpdCancelToken'] = popupCancelToken;
-                
-                const stopBtn = document.getElementById('popup-stop-opd-btn');
-                
-                
-                if (stopBtn) {
-                    stopBtn.disabled = false;
-                    stopBtn.textContent = 'Stop';
-                }
 
                 setProgress(0, 'Starting...');
 
@@ -10041,7 +10858,7 @@ export function setupAnalysisWindows() {
                         throw new Error('showWavefrontDiagram is not available on opener');
                     }
                     try { opdStageTrace.push('Wavefront call started', 'Delegating to opener.showWavefrontDiagram'); } catch (_) {}
-                    const wavefrontResult = await window.opener.showWavefrontDiagram(plotType, 'opd', Number.isFinite(gridSize) ? gridSize : 256, Number.isFinite(objectIndex) ? objectIndex : 0, {
+                    const wavefrontResult = await window.opener.showWavefrontDiagram(plotType, 'opd', Number.isFinite(gridSize) ? gridSize : wavefrontGridDefault, Number.isFinite(objectIndex) ? objectIndex : 0, {
                         containerElement: containerEl,
                         cancelToken: popupCancelToken,
                         onProgress,
@@ -10386,10 +11203,6 @@ export function setupAnalysisWindows() {
                     setTimeout(() => {
                         try { hideProgress(); } catch (_) {}
                     }, 250);
-                    if (stopBtn) {
-                        stopBtn.disabled = true;
-                        stopBtn.textContent = 'Stop';
-                    }
                     window['__popupOpdCancelToken'] = null;
                 }
             } catch (err) {
@@ -10407,19 +11220,6 @@ export function setupAnalysisWindows() {
         };
 
         document.getElementById('popup-show-wavefront-btn').addEventListener('click', () => window.renderOPD());
-        document.getElementById('popup-stop-opd-btn').addEventListener('click', () => {
-            console.log('🛑 Popup OPD Stop button clicked');
-            const token = window.__popupOpdCancelToken;
-            if (token && typeof token.abort === 'function') {
-                token.abort('Stopped by user');
-                const stopBtn = document.getElementById('popup-stop-opd-btn');
-                if (stopBtn) {
-                    stopBtn.disabled = true;
-                    stopBtn.textContent = 'Stopping...';
-                }
-            }
-        });
-
         function syncAll() {
             syncObjectOptionsFromOpener();
             syncInputsFromOpener();
@@ -10432,14 +11232,87 @@ export function setupAnalysisWindows() {
 </html>
                         `);
 
-                        try { popup.document.close(); } catch (_) {}
+                        try { popup.document.close(); installAppearance(popup); } catch (_) {}
                 });
         }
+
+        const buildMainPsfWavelengthOptions = (): Array<{ value: string; label: string }> => {
+            const out: Array<{ value: string; label: string }> = [{ value: 'all', label: 'All' }];
+            let sourceRows: any[] = [];
+            try {
+                sourceRows = getSourceRows(w.tableSource);
+            } catch (_) {
+                sourceRows = [];
+            }
+            const primary = Number(getPrimaryWavelengthMicronsFromSourceRows(sourceRows));
+            const seen = new Set<string>();
+            for (let i = 0; i < sourceRows.length; i++) {
+                const wl = Number(sourceRows[i]?.wavelength);
+                if (!Number.isFinite(wl) || wl <= 0) continue;
+                const key = wl.toFixed(9);
+                if (seen.has(key)) continue;
+                seen.add(key);
+                const nm = wl * 1000;
+                const label = (Number.isFinite(primary) && Math.abs(wl - primary) < 1e-9)
+                    ? (nm.toFixed(1) + ' nm (primary)')
+                    : (nm.toFixed(1) + ' nm');
+                out.push({ value: String(wl), label });
+            }
+            if (out.length === 1 && Number.isFinite(primary) && primary > 0) {
+                out.push({ value: String(primary), label: (primary * 1000).toFixed(1) + ' nm (primary)' });
+            }
+            return out;
+        };
+
+        const syncMainPsfWavelengthSelect = () => {
+            const selectEl = document.getElementById('psf-wavelength-select') as HTMLSelectElement | null;
+            if (!selectEl) return;
+            const prev = String(selectEl.value || '').trim();
+            const options = buildMainPsfWavelengthOptions();
+            selectEl.innerHTML = '';
+            for (let i = 0; i < options.length; i++) {
+                const opt = document.createElement('option');
+                opt.value = options[i].value;
+                opt.textContent = options[i].label;
+                selectEl.appendChild(opt);
+            }
+            if (prev && Array.from(selectEl.options).some((o) => String(o.value) === prev)) {
+                selectEl.value = prev;
+            } else {
+                const allOpt = Array.from(selectEl.options).find((o) => String(o.value) === 'all');
+                selectEl.value = allOpt ? String(allOpt.value) : String(selectEl.options?.[0]?.value || 'all');
+            }
+        };
+
+        try {
+            syncMainPsfWavelengthSelect();
+            const mainPsfWavelengthSelect = document.getElementById('psf-wavelength-select');
+            if (mainPsfWavelengthSelect && !(mainPsfWavelengthSelect as any).__cooptPsfWavelengthSyncBound) {
+                (mainPsfWavelengthSelect as any).__cooptPsfWavelengthSyncBound = true;
+                mainPsfWavelengthSelect.addEventListener('focus', () => {
+                    syncMainPsfWavelengthSelect();
+                });
+                mainPsfWavelengthSelect.addEventListener('change', () => {
+                    try {
+                        const popup = w.__psfPopup;
+                        if (!popup || popup.closed) return;
+                        const popupSelect = popup.document?.getElementById('popup-psf-wavelength-select') as HTMLSelectElement | null;
+                        if (!popupSelect) return;
+                        const value = String((mainPsfWavelengthSelect as HTMLSelectElement).value || '').trim();
+                        if (value && Array.from(popupSelect.options || []).some((o: any) => String(o.value) === value)) {
+                            popupSelect.value = value;
+                        }
+                    } catch (_) {}
+                });
+            }
+            w.syncMainPsfWavelengthSelect = syncMainPsfWavelengthSelect;
+        } catch (_) {}
 
         // Point Spread Function popup window button
         const openPsfWindowBtn = document.getElementById('open-psf-window-btn');
         if (openPsfWindowBtn) {
                 openPsfWindowBtn.addEventListener('click', () => {
+                        try { syncMainPsfWavelengthSelect(); } catch (_) {}
                         if (w.__psfPopup && !w.__psfPopup.closed) {
                                 // Always reopen fresh so stale about:blank popup code can't persist.
                                 try { w.__psfPopup.close(); } catch (_) {}
@@ -10552,52 +11425,93 @@ export function setupAnalysisWindows() {
             display: flex;
             flex-direction: column;
         }
-        #popup-psf-container { flex: 1 1 auto; min-height: 0; }
-        #popup-psf-container-stats { flex: 0 0 auto; padding: 8px 12px; font-size: 12px; color: #333; border-top: 1px solid #eee; }
+        .psf-content-grid {
+            flex: 1 1 auto;
+            min-height: 0;
+            display: grid;
+            grid-template-columns: 190px minmax(0, 1fr);
+            overflow: hidden;
+        }
+        .js-plotly-plot .modebar { opacity: 0; transition: opacity 120ms ease; }
+        .js-plotly-plot:hover .modebar { opacity: 1; }
+        #popup-psf-container { min-width: 0; min-height: 0; grid-column: 2; grid-row: 1; }
+        #popup-psf-container-stats {
+            grid-column: 1;
+            grid-row: 1;
+            padding: 12px;
+            font-size: 12px;
+            color: #333;
+            border-right: 1px solid #eee;
+            overflow: auto;
+            background: #fff;
+        }
+        #popup-psf-container-stats h4 { margin: 0 0 8px 0; font-size: 13px; }
+        #popup-psf-container-stats .stats-table { width: 100%; border-collapse: collapse; }
+        #popup-psf-container-stats .stats-table td { padding: 2px 0; vertical-align: top; }
+        #popup-psf-container-stats .stats-table td:last-child { text-align: right; white-space: nowrap; }
+        @media (max-width: 700px) {
+            .psf-content-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+            #popup-psf-container { grid-column: 1; grid-row: 1; }
+            #popup-psf-container-stats { grid-column: 1; grid-row: 2; max-height: 180px; border-right: 0; border-top: 1px solid #eee; }
+        }
         .note { padding: 8px 12px; font-size: 12px; color: #666; border-bottom: 1px solid #eee; background: #fff; }
     </style>
-    <script src="https://cdn.plot.ly/plotly-2.32.0.min.js"></script>
+    <script src="${plotlyScriptUrl}"></script>
 </head>
 <body>
     <div class="header"></div>
     <div class="controls">
+        <label for="popup-psf-wavelength-select">Wavelength:</label>
+        <select id="popup-psf-wavelength-select"><option value="all">All</option></select>
         <label for="popup-psf-object-select">Object:</label>
         <select id="popup-psf-object-select"><option value="0">1</option></select>
         <label for="popup-psf-sampling-select" title="Zero-padding increases FFT size without increasing OPD ray grid.">Zero pad:</label>
-        <select id="popup-psf-sampling-select" title="Auto: pad to at least 512. None: no padding (FFT size = OPD grid). Or choose an explicit FFT size.">
-            <option value="auto" selected>Auto (≥512)</option>
+        <select id="popup-psf-sampling-select" title="Auto 4x: FFT size = OPD grid x4. None: no padding (FFT size = OPD grid). Or choose an explicit FFT size.">
+            <option value="auto" selected>Auto 4x</option>
             <option value="none">None</option>
             <option value="512">512</option>
             <option value="1024">1024</option>
             <option value="2048">2048</option>
             <option value="4096">4096</option>
         </select>
-        <label for="popup-psf-zernike-sampling-select">OPD grid:</label>
+        <label for="popup-psf-zernike-sampling-select">OPD grid sampling:</label>
         <select id="popup-psf-zernike-sampling-select" title="Ray-traced OPD grid size (number of rays traced across pupil)">
-            <option value="32">32x32</option>
+            <option value="32" selected>32x32</option>
             <option value="64">64x64</option>
             <option value="128">128x128</option>
-            <option value="256" selected>256x256</option>
+            <option value="256">256x256</option>
             <option value="512">512x512</option>
             <option value="1024">1024x1024</option>
             <option value="2048">2048x2048</option>
             <option value="4096">4096x4096</option>
         </select>
         <label><input type="checkbox" id="popup-psf-log-scale-checkbox"> Log scale</label>
-        <label><input type="checkbox" id="popup-psf-remove-ptd-checkbox"> Remove P/T/D</label>
+        <label for="popup-psf-color-mode-select">Color:</label>
+        <select id="popup-psf-color-mode-select" title="True color renders wavelengths outside the modeled human visual response black. False color gives UV/IR symbolic analysis colours.">
+            <option value="pseudo">Pseudo color</option>
+            <option value="true" selected>True color</option>
+            <option value="false">False color (UV/IR)</option>
+        </select>
+        <label for="popup-psf-opd-mode-select">Wavefront:</label>
+        <select id="popup-psf-opd-mode-select" title="Raw preserves wavefront tilt and wavelength-dependent image displacement.">
+            <option value="raw">Preserve P/T (Raw)</option>
+            <option value="pistonTiltRemoved" selected>Remove P/T</option>
+            <option value="pistonTiltDefocusRemoved">Remove P/T/D</option>
+        </select>
         <button id="popup-show-psf-btn" type="button">Show PSF</button>
-        <button id="popup-stop-psf-btn" type="button" disabled>Stop</button>
         <span id="popup-psf-pipeline-badge"></span>
     </div>
     <div id="popup-psf-progress-wrapper" style="display:none; padding: 8px 12px; font-size: 12px; color: #333; border-bottom: 1px solid #eee; background: #fff;">
         <div id="popup-psf-progress-text" style="margin-bottom: 6px;">Calculating PSF...</div>
         <progress id="popup-psf-progress" style="display:block;width:calc(100% + 24px);margin-left:-12px;" max="100"></progress>
     </div>
-    <div class="content">
-        <div id="popup-psf-container"></div>
-        <div id="popup-psf-container-stats"></div>
-        <div id="popup-psf-opd-parity-diff" style="display:none;height:220px;border-top:1px solid #eee;"></div>
-    </div>
+        <div class="content">
+            <div class="psf-content-grid">
+                <div id="popup-psf-container-stats"></div>
+                <div id="popup-psf-container"></div>
+            </div>
+            <div id="popup-psf-opd-parity-diff" style="display:none;height:220px;border-top:1px solid #eee;"></div>
+        </div>
         <script>
         const __PSF_INITIAL_OBJECT_ROWS = ${psfInitialObjectRowsJson};
         // Debug: confirm the popup script version in console.
@@ -10666,6 +11580,77 @@ export function setupAnalysisWindows() {
             } catch (_) {
                 return null;
             }
+        }
+
+        function getPrimaryWavelengthFromOpener() {
+            try {
+                if (window.opener && typeof window.opener.getPrimaryWavelength === 'function') {
+                    const v = Number(window.opener.getPrimaryWavelength());
+                    if (Number.isFinite(v) && v > 0) return v;
+                }
+            } catch (_) {}
+            return NaN;
+        }
+
+        function buildWavelengthOptionsFromOpener() {
+            const out = [{ value: 'all', label: 'All' }];
+            let sources = [];
+            try {
+                if (window.opener && typeof window.opener.getSourceRows === 'function') {
+                    const rows = window.opener.getSourceRows(window.opener.tableSource);
+                    if (Array.isArray(rows)) sources = rows;
+                }
+            } catch (_) {}
+
+            const primary = getPrimaryWavelengthFromOpener();
+            const seen = new Set();
+            if (Array.isArray(sources)) {
+                for (let i = 0; i < sources.length; i++) {
+                    const wl = Number(sources[i] && sources[i].wavelength);
+                    if (!Number.isFinite(wl) || wl <= 0) continue;
+                    const key = wl.toFixed(9);
+                    if (seen.has(key)) continue;
+                    seen.add(key);
+                    const nm = wl * 1000;
+                    const label = (Number.isFinite(primary) && Math.abs(wl - primary) < 1e-9)
+                        ? (nm.toFixed(1) + ' nm (primary)')
+                        : (nm.toFixed(1) + ' nm');
+                    out.push({ value: String(wl), label: label });
+                }
+            }
+
+            if (out.length === 1 && Number.isFinite(primary) && primary > 0) {
+                out.push({ value: String(primary), label: (primary * 1000).toFixed(1) + ' nm (primary)' });
+            }
+            return out;
+        }
+
+        function syncWavelengthOptionsFromOpener() {
+            const popupSelect = document.getElementById('popup-psf-wavelength-select');
+            if (!popupSelect) return;
+            const openerSelect = getOpenerEl('psf-wavelength-select');
+            const current = String(popupSelect.value || '');
+            const options = buildWavelengthOptionsFromOpener();
+
+            popupSelect.innerHTML = '';
+            for (let i = 0; i < options.length; i++) {
+                const opt = document.createElement('option');
+                opt.value = options[i].value;
+                opt.textContent = options[i].label;
+                popupSelect.appendChild(opt);
+            }
+
+            const openerValue = openerSelect ? String(openerSelect.value || '') : '';
+            if (openerValue && Array.from(popupSelect.options).some((o) => String(o.value) === openerValue)) {
+                popupSelect.value = openerValue;
+                return;
+            }
+            if (current && Array.from(popupSelect.options).some((o) => String(o.value) === current)) {
+                popupSelect.value = current;
+                return;
+            }
+            const allOpt = Array.from(popupSelect.options).find((o) => String(o.value) === 'all');
+            popupSelect.value = allOpt ? String(allOpt.value) : String(popupSelect.options?.[0]?.value || 'all');
         }
 
         function syncObjectOptionsFromOpener() {
@@ -10852,14 +11837,22 @@ export function setupAnalysisWindows() {
         }
 
         function syncInputsFromOpener() {
+            const openerWavelength = getOpenerEl('psf-wavelength-select');
             const openerZeroPad = getOpenerEl('psf-zeropad-select');
             const openerZernikeSampling = getOpenerEl('psf-zernike-sampling-select');
             const openerLog = getOpenerEl('psf-log-scale-checkbox');
             const openerRemovePtd = getOpenerEl('psf-remove-ptd-checkbox');
+            const popupWavelength = document.getElementById('popup-psf-wavelength-select');
             const popupSampling = document.getElementById('popup-psf-sampling-select');
             const popupZernikeSampling = document.getElementById('popup-psf-zernike-sampling-select');
             const popupLog = document.getElementById('popup-psf-log-scale-checkbox');
-            const popupRemovePtd = document.getElementById('popup-psf-remove-ptd-checkbox');
+            const popupColorMode = document.getElementById('popup-psf-color-mode-select');
+            const popupOpdMode = document.getElementById('popup-psf-opd-mode-select');
+            if (popupWavelength && openerWavelength && openerWavelength.value) {
+                if (Array.from(popupWavelength.options || []).some(o => String(o.value) === String(openerWavelength.value))) {
+                    popupWavelength.value = openerWavelength.value;
+                }
+            }
             if (openerZeroPad && popupSampling && openerZeroPad.value) {
                 if (Array.from(popupSampling.options || []).some(o => String(o.value) === String(openerZeroPad.value))) {
                     popupSampling.value = openerZeroPad.value;
@@ -10870,7 +11863,11 @@ export function setupAnalysisWindows() {
                 if (popupLog && openerLog) popupLog.checked = !!openerLog.checked;
             } catch (_) {}
             try {
-                if (popupRemovePtd) popupRemovePtd.checked = !!(openerRemovePtd && openerRemovePtd.checked);
+                if (popupOpdMode && popupOpdMode.value !== 'raw') {
+                    popupOpdMode.value = (openerRemovePtd && openerRemovePtd.checked)
+                        ? 'pistonTiltDefocusRemoved'
+                        : 'pistonTiltRemoved';
+                }
             } catch (_) {}
         }
 
@@ -10966,18 +11963,15 @@ export function setupAnalysisWindows() {
                 } catch (_) {}
             };
 
-            const stopBtn = document.getElementById('popup-stop-psf-btn');
-            if (stopBtn) {
-                stopBtn.disabled = false;
-            }
-
             activeCancelToken = createCancelToken();
 
             const popupObject = document.getElementById('popup-psf-object-select');
+            const popupWavelength = document.getElementById('popup-psf-wavelength-select');
             const popupSampling = document.getElementById('popup-psf-sampling-select');
             const popupZernikeSampling = document.getElementById('popup-psf-zernike-sampling-select');
             const popupLog = document.getElementById('popup-psf-log-scale-checkbox');
-            const popupRemovePtd = document.getElementById('popup-psf-remove-ptd-checkbox');
+            const popupColorMode = document.getElementById('popup-psf-color-mode-select');
+            const popupOpdMode = document.getElementById('popup-psf-opd-mode-select');
 
             let objectIndex = popupObject ? parseInt(popupObject.value, 10) : 0;
             if (!Number.isFinite(objectIndex) && popupObject && Number.isFinite(popupObject.selectedIndex)) {
@@ -10985,19 +11979,32 @@ export function setupAnalysisWindows() {
             }
             const zernikeSampling = popupZernikeSampling ? parseInt(popupZernikeSampling.value, 10) : 128;
             const zeroPadRaw = popupSampling ? String(popupSampling.value || 'auto') : 'auto';
+            const wavelengthRaw = popupWavelength ? String(popupWavelength.value || '').trim() : 'all';
+            const wavelengthMode = (wavelengthRaw.toLowerCase() === 'all') ? 'all' : 'single';
             const logScale = !!(popupLog && popupLog.checked);
-            const opdDisplayMode = (popupRemovePtd && popupRemovePtd.checked)
-                ? 'pistonTiltDefocusRemoved'
-                : 'pistonTiltRemoved';
+            const spectralColorMode = String(popupColorMode?.value || 'true');
+            const trueColor = spectralColorMode !== 'pseudo';
+            const falseColor = spectralColorMode === 'false';
+            const requestedOpdMode = String(popupOpdMode?.value || 'pistonTiltRemoved');
+            const opdDisplayMode = (
+                requestedOpdMode === 'raw' ||
+                requestedOpdMode === 'pistonTiltDefocusRemoved'
+            ) ? requestedOpdMode : 'pistonTiltRemoved';
             const PSF_DEBUG = !!(typeof globalThis !== 'undefined' && globalThis.__PSF_DEBUG);
 
             const openerObject = getOpenerEl('psf-object-select');
+            const openerWavelength = getOpenerEl('psf-wavelength-select');
             const openerSampling = getOpenerEl('psf-sampling-select');
             const openerZeroPad = getOpenerEl('psf-zeropad-select');
             const openerZernikeSampling = getOpenerEl('psf-zernike-sampling-select');
             const openerLog = getOpenerEl('psf-log-scale-checkbox');
             const openerRemovePtd = getOpenerEl('psf-remove-ptd-checkbox');
             if (openerObject && Number.isFinite(objectIndex)) openerObject.value = String(objectIndex);
+            if (openerWavelength && popupWavelength && popupWavelength.value) {
+                if (Array.from(openerWavelength.options || []).some(o => String(o.value) === String(popupWavelength.value))) {
+                    openerWavelength.value = popupWavelength.value;
+                }
+            }
             if (openerSampling && Number.isFinite(zernikeSampling)) openerSampling.value = String(zernikeSampling);
             if (openerZeroPad && zeroPadRaw) {
                 if (Array.from(openerZeroPad.options || []).some(o => String(o.value) === String(zeroPadRaw))) {
@@ -11187,11 +12194,68 @@ export function setupAnalysisWindows() {
                         } catch (_) {}
                         return NaN;
                     })();
-                    const s0 = (sources && sources.length > 0) ? sources[0] : null;
-                    const wl0 = (s0 && s0.wavelength !== undefined && s0.wavelength !== null) ? Number(s0.wavelength) : NaN;
-                    const wavelength = Number.isFinite(primaryWl)
-                        ? primaryWl
-                        : (() => { throw new Error('Primary wavelength is unavailable. Please set Source Primary Wavelength.'); })();
+                    const wavelengthEntries = (() => {
+                        const out = [];
+                        if (wavelengthMode !== 'all') {
+                            const direct = Number(wavelengthRaw);
+                            const wlSingle = (Number.isFinite(direct) && direct > 0)
+                                ? direct
+                                : (Number.isFinite(primaryWl) && primaryWl > 0 ? primaryWl : NaN);
+                            if (Number.isFinite(wlSingle) && wlSingle > 0) {
+                                out.push({ wavelength: wlSingle, weight: 1 });
+                            }
+                        } else {
+                            for (let i = 0; i < sources.length; i++) {
+                                const wl = Number(sources[i]?.wavelength);
+                                if (!Number.isFinite(wl) || wl <= 0) continue;
+                                const rawWeight = Number(sources[i]?.weight);
+                                const ww = Number.isFinite(rawWeight) && rawWeight > 0 ? rawWeight : 1;
+                                out.push({ wavelength: wl, weight: ww });
+                            }
+                        }
+                        if (out.length === 0 && Number.isFinite(primaryWl) && primaryWl > 0) {
+                            out.push({ wavelength: primaryWl, weight: 1 });
+                        }
+                        if (out.length === 0) {
+                            throw new Error('Primary wavelength is unavailable. Please set Source Primary Wavelength.');
+                        }
+
+                        const merged = [];
+                        for (let i = 0; i < out.length; i++) {
+                            const wl = Number(out[i].wavelength);
+                            const weight = Number(out[i].weight);
+                            const existing = merged.find((v) => Math.abs(v.wavelength - wl) < 1e-9);
+                            if (existing) {
+                                existing.weight += Number.isFinite(weight) ? weight : 0;
+                            } else {
+                                merged.push({ wavelength: wl, weight: Number.isFinite(weight) ? weight : 0 });
+                            }
+                        }
+
+                        const sumWeight = merged.reduce((acc, v) => acc + (Number(v.weight) || 0), 0);
+                        if (sumWeight > 0) {
+                            for (let i = 0; i < merged.length; i++) {
+                                merged[i].weight = Number(merged[i].weight) / sumWeight;
+                            }
+                        } else {
+                            const uniform = 1 / Math.max(1, merged.length);
+                            for (let i = 0; i < merged.length; i++) {
+                                merged[i].weight = uniform;
+                            }
+                        }
+
+                        if (Number.isFinite(primaryWl) && primaryWl > 0) {
+                            merged.sort((a, b) => {
+                                const ap = Math.abs(a.wavelength - primaryWl) < 1e-9 ? 0 : 1;
+                                const bp = Math.abs(b.wavelength - primaryWl) < 1e-9 ? 0 : 1;
+                                if (ap !== bp) return ap - bp;
+                                return a.wavelength - b.wavelength;
+                            });
+                        }
+                        return merged;
+                    })();
+                    const wavelength = Number(wavelengthEntries[0]?.wavelength);
+                    const useAllWavelengthComposite = (wavelengthMode === 'all') && wavelengthEntries.length > 1;
 
                     // Match showPSFDiagram(): build a fieldSetting compatible with eva-wavefront.js.
                     const objectX = pickNumber(selectedObject, ['x', 'X', 'xFieldAngle', 'xAngle', 'xHeightAngle', 'XHeightAngle', 'x_height_angle', 'x_field_angle', 'x_angle'], 0);
@@ -11338,6 +12402,7 @@ export function setupAnalysisWindows() {
                                 gridSize: wavefrontGridSize,
                                 wavelengthUm: wavelength,
                                 opdDisplayMode,
+                                suppressProgressHud: true,
                             }), activeCancelToken);
                             throwIfCancelled(activeCancelToken);
                             {
@@ -12001,9 +13066,9 @@ export function setupAnalysisWindows() {
                         throw new Error('Native Rust PSF map path is required but unavailable.');
                     }
 
-                    const minRecommendedFftSize = 512;
+                    const autoFftSize = Math.min(4096, Math.max(psfSamplingSize, psfSamplingSize * 4));
                     const requestedFftSize = (!zeroPadTo || zeroPadTo === 0)
-                        ? Math.max(psfSamplingSize, minRecommendedFftSize)
+                        ? autoFftSize
                         : Math.max(psfSamplingSize, zeroPadTo);
                     const basePixelPitchUm = (Number(wavelength) * Math.abs(Number(focalLengthMm))) / Math.max(1e-12, Math.abs(Number(pupilDiameterMm)));
                     const pixelSizeUm = basePixelPitchUm * (psfSamplingSize / requestedFftSize);
@@ -12018,8 +13083,14 @@ export function setupAnalysisWindows() {
                         removeTilt: false,
                         zeroPadTo: requestedFftSize,
                         recenterIfWrapped: false,
+                        suppressProgressHud: true,
+                        referenceModeHint: nativeOpdResp?.referenceMode,
+                        chiefReferenceModeHint: nativeOpdResp?.chiefReferenceMode,
+                        referenceSphereCenterHint: nativeOpdResp?.referenceSphereCenter,
+                        referenceSphereRadiusMmHint: nativeOpdResp?.referenceSphereRadiusMm,
+                        objectIndexHint: Number.isFinite(idx) ? idx : undefined,
                     }), activeCancelToken);
-                    const psfResult = {
+                    let psfResult = {
                         psfData: nativePsfResp?.psfData,
                         metrics: nativePsfResp?.metrics,
                         samplingSize: psfSamplingSize,
@@ -12032,6 +13103,9 @@ export function setupAnalysisWindows() {
                             samplingSize: psfSamplingSize,
                             fftSize: nativePsfResp?.fftSize,
                             wavelength,
+                            wavelengthMode: useAllWavelengthComposite ? 'all' : 'single',
+                            wavelengths: wavelengthEntries.map((entry) => Number(entry.wavelength)),
+                            opdDisplayMode,
                             pixelSize: pixelSizeUm,
                         },
                         implementationUsed: 'NativeRust',
@@ -12065,7 +13139,7 @@ export function setupAnalysisWindows() {
                         if (statsEl) {
                             statsEl.innerHTML = '';
                             statsEl.textContent = '';
-                            statsEl.style.display = 'none';
+                            statsEl.style.display = 'block';
                             if (nativeOpdDiag && Number.isFinite(nativeOpdDiag.rmsWaves)) {
                                 const maxAllowedRmsWaves = (() => {
                                     const v = Number((typeof window !== 'undefined')
@@ -12230,13 +13304,291 @@ export function setupAnalysisWindows() {
                         } catch (_) {}
                     }
 
+                    if (useAllWavelengthComposite && Array.isArray(wavelengthEntries) && wavelengthEntries.length > 1) {
+                        const canUseNativeOpd = !!(window.opener && typeof window.opener.runDesktopNativeOpdMapForPopup === 'function');
+                        const canUseNativePsf = !!(window.opener && typeof window.opener.runDesktopNativePsfMapForPopup === 'function');
+                        if (canUseNativeOpd && canUseNativePsf) {
+                            const psfSamplingSize = Number.isFinite(zernikeSampling) ? zernikeSampling : 128;
+                            const zeroPadTo = (zeroPadRaw === 'none')
+                                ? psfSamplingSize
+                                : (zeroPadRaw === 'auto')
+                                    ? 0
+                                    : (Number.isFinite(parseInt(zeroPadRaw, 10)) ? parseInt(zeroPadRaw, 10) : 0);
+                            const autoFftSize = Math.min(4096, Math.max(psfSamplingSize, psfSamplingSize * 4));
+                            const requestedFftSize = (!zeroPadTo || zeroPadTo === 0)
+                                ? autoFftSize
+                                : Math.max(psfSamplingSize, zeroPadTo);
+
+                            const calcScale = (wl) => {
+                                let pupilDiameterMm = Number.NaN;
+                                let focalLengthMm = Number.NaN;
+                                try {
+                                    const diffParams = calculateImageSpaceDiffractionParams(opticalSystemRows, wl);
+                                    const fWork = Number(diffParams?.fNumberWorking);
+                                    const derivedFocal = Number(diffParams?.focalLengthMm);
+                                    if (Number.isFinite(fWork) && fWork > 0 && Number.isFinite(derivedFocal) && derivedFocal > 0) {
+                                        focalLengthMm = Math.abs(derivedFocal);
+                                        pupilDiameterMm = focalLengthMm / fWork;
+                                    }
+                                } catch (_) {}
+
+                                if (!(Number.isFinite(pupilDiameterMm) && pupilDiameterMm > 0)) {
+                                    try {
+                                        const si = Number((window.opener && typeof window.opener.findStopSurfaceIndex === 'function')
+                                            ? window.opener.findStopSurfaceIndex(opticalSystemRows)
+                                            : findStopSurfaceIndex(opticalSystemRows));
+                                        const stopRow = (Number.isFinite(si) && si >= 0) ? opticalSystemRows?.[si] : null;
+                                        const sdRaw = stopRow?.semidia ?? stopRow?.Semidia ?? stopRow?.['Semi Diameter'] ?? stopRow?.aperture ?? stopRow?.Aperture ?? NaN;
+                                        const sd = Math.abs(parseFloat(sdRaw));
+                                        if (Number.isFinite(sd) && sd > 0) {
+                                            const isApertureField = !!(stopRow && (stopRow.aperture !== undefined || stopRow.Aperture !== undefined));
+                                            const stopRadiusMm = isApertureField ? (sd * 0.5) : sd;
+                                            if (Number.isFinite(stopRadiusMm) && stopRadiusMm > 0) {
+                                                pupilDiameterMm = stopRadiusMm * 2;
+                                            }
+                                        }
+                                    } catch (_) {}
+                                }
+                                if (!(Number.isFinite(focalLengthMm) && focalLengthMm > 0)) focalLengthMm = 100.0;
+                                const basePixelPitchUm = (Number(wl) * Math.abs(Number(focalLengthMm))) / Math.max(1e-12, Math.abs(Number(pupilDiameterMm)));
+                                const pixelSizeUm = basePixelPitchUm * (psfSamplingSize / requestedFftSize);
+                                return { pupilDiameterMm, focalLengthMm, pixelSizeUm };
+                            };
+
+                            const computeNativePsfForWavelength = async (wl, progressBase, progressSpan) => {
+                                onProgress({ percent: progressBase + Math.max(0, progressSpan * 0.2), message: 'OPD λ=' + (wl * 1000).toFixed(1) + 'nm...' });
+                                const nativeOpd = await raceWithCancel(window.opener.runDesktopNativeOpdMapForPopup({
+                                    objectIndex: idx,
+                                    gridSize: wavefrontGridSize,
+                                    wavelengthUm: wl,
+                                    opdDisplayMode,
+                                    suppressProgressHud: true,
+                                }), activeCancelToken);
+
+                                const sWl = wavefrontGridSize;
+                                const opdGridWl = Array.from({ length: sWl }, () => new Float32Array(sWl));
+                                const ampGridWl = Array.from({ length: sWl }, () => new Float32Array(sWl));
+                                const maskGridWl = Array.from({ length: sWl }, () => Array(sWl).fill(false));
+
+                                const displayOpdGrid = Array.isArray(nativeOpd?.displayOpdGrid) ? nativeOpd.displayOpdGrid : [];
+                                const rawOpdGrid = Array.isArray(nativeOpd?.rawOpdGrid) ? nativeOpd.rawOpdGrid : [];
+                                for (let iy = 0; iy < sWl; iy++) {
+                                    const rowDisplay = displayOpdGrid[iy] || [];
+                                    const rowRaw = rawOpdGrid[iy] || [];
+                                    for (let ix = 0; ix < sWl; ix++) {
+                                        const rawCell = rowRaw[ix];
+                                        if (rawCell === null || rawCell === undefined || rawCell === '') continue;
+                                        const vRawWaves = Number(rawCell);
+                                        if (!Number.isFinite(vRawWaves)) continue;
+                                        const displayCell = rowDisplay[ix];
+                                        const vDisplayWaves = (displayCell === null || displayCell === undefined || displayCell === '')
+                                            ? NaN
+                                            : Number(displayCell);
+                                        const vWaves = Number.isFinite(vDisplayWaves) ? vDisplayWaves : vRawWaves;
+                                        opdGridWl[iy][ix] = vWaves * wl;
+                                        ampGridWl[iy][ix] = 1.0;
+                                        maskGridWl[iy][ix] = true;
+                                    }
+                                }
+
+                                const scale = calcScale(wl);
+                                onProgress({ percent: progressBase + Math.max(0, progressSpan * 0.7), message: 'PSF λ=' + (wl * 1000).toFixed(1) + 'nm...' });
+                                const nativePsf = await raceWithCancel(window.opener.runDesktopNativePsfMapForPopup({
+                                    gridOpd: Array.from({ length: sWl }, (_, iy) => Array.from(opdGridWl[iy] || [])),
+                                    gridAmplitude: Array.from({ length: sWl }, (_, iy) => Array.from(ampGridWl[iy] || [])),
+                                    pupilMask: Array.from({ length: sWl }, (_, iy) => Array.from(maskGridWl[iy] || [])),
+                                    wavelengthUm: wl,
+                                    pixelSizeUm: scale.pixelSizeUm,
+                                    removeTilt: false,
+                                    zeroPadTo: requestedFftSize,
+                                    recenterIfWrapped: false,
+                                    suppressProgressHud: true,
+                                    referenceModeHint: nativeOpd?.referenceMode,
+                                    chiefReferenceModeHint: nativeOpd?.chiefReferenceMode,
+                                    referenceSphereCenterHint: nativeOpd?.referenceSphereCenter,
+                                    referenceSphereRadiusMmHint: nativeOpd?.referenceSphereRadiusMm,
+                                    objectIndexHint: Number.isFinite(idx) ? idx : undefined,
+                                }), activeCancelToken);
+
+                                return {
+                                    wavelength: wl,
+                                    psfData: Array.isArray(nativePsf?.psfData) ? nativePsf.psfData : [],
+                                    metrics: nativePsf?.metrics || null,
+                                    pixelSizeUm: scale.pixelSizeUm,
+                                };
+                            };
+
+                            const toFiniteMetric = (v) => {
+                                const n = Number(v);
+                                return Number.isFinite(n) ? n : NaN;
+                            };
+
+                            const firstWeight = Number(wavelengthEntries[0]?.weight);
+                            let accumulator = null;
+                            let trueColorAccumulator = null;
+                            let sumWeights = 0;
+                            let weightedStrehl = 0;
+                            let strehlWeight = 0;
+                            let weightedFwhmX = 0;
+                            let weightedFwhmY = 0;
+                            let fwhmWeightX = 0;
+                            let fwhmWeightY = 0;
+
+                            const targetPixelSizeUm = Number(psfResult?.options?.pixelSize);
+                            const sampleBilinear = (grid, y, x) => {
+                                const h = Array.isArray(grid) ? grid.length : 0;
+                                const w = h > 0 && grid[0] ? grid[0].length : 0;
+                                if (!(h > 0 && w > 0) || x < 0 || y < 0 || x > w - 1 || y > h - 1) return 0;
+                                const x0 = Math.floor(x), y0 = Math.floor(y);
+                                const x1 = Math.min(w - 1, x0 + 1), y1 = Math.min(h - 1, y0 + 1);
+                                const tx = x - x0, ty = y - y0;
+                                const v00 = Number(grid[y0]?.[x0]) || 0;
+                                const v10 = Number(grid[y0]?.[x1]) || 0;
+                                const v01 = Number(grid[y1]?.[x0]) || 0;
+                                const v11 = Number(grid[y1]?.[x1]) || 0;
+                                return (v00 * (1 - tx) + v10 * tx) * (1 - ty)
+                                    + (v01 * (1 - tx) + v11 * tx) * ty;
+                            };
+
+                            const mergeComposite = (grid, weight, sourcePixelSizeUm, spectralWavelength) => {
+                                if (!Array.isArray(grid) || grid.length === 0 || !(weight > 0)) return;
+                                if (!Array.isArray(accumulator) || accumulator.length === 0) {
+                                    accumulator = grid.map((row) => Array.isArray(row) ? new Array(row.length).fill(0) : []);
+                                    if (trueColor) {
+                                        trueColorAccumulator = {
+                                            red: accumulator.map((row) => new Float32Array(row.length)),
+                                            green: accumulator.map((row) => new Float32Array(row.length)),
+                                            blue: accumulator.map((row) => new Float32Array(row.length)),
+                                        };
+                                    }
+                                }
+
+                                const h = Math.min(accumulator.length, grid.length);
+                                const wMin = h > 0 ? accumulator[0]?.length || 0 : 0;
+                                if (!(h > 0 && wMin > 0)) return;
+                                const sourcePitch = Number(sourcePixelSizeUm);
+                                const targetPitch = Number(targetPixelSizeUm);
+                                const pitchRatio = (Number.isFinite(sourcePitch) && sourcePitch > 0 && Number.isFinite(targetPitch) && targetPitch > 0)
+                                    ? targetPitch / sourcePitch
+                                    : 1;
+                                const sourceCenterY = (grid.length - 1) / 2;
+                                const sourceCenterX = ((grid[0]?.length || 1) - 1) / 2;
+                                const targetCenterY = (accumulator.length - 1) / 2;
+                                const targetCenterX = ((accumulator[0]?.length || 1) - 1) / 2;
+                                const spectralColorFn = falseColor
+                                    ? window.opener?.PSFPlotter?.wavelengthToFalseColorLinearRGB
+                                    : window.opener?.PSFPlotter?.wavelengthToLinearRGB;
+                                const spectralRgb = (trueColor && typeof spectralColorFn === 'function')
+                                    ? spectralColorFn.call(window.opener.PSFPlotter, spectralWavelength)
+                                    : [0, 0, 0];
+                                for (let iy = 0; iy < h; iy++) {
+                                    for (let ix = 0; ix < wMin; ix++) {
+                                        const sourceY = sourceCenterY + (iy - targetCenterY) * pitchRatio;
+                                        const sourceX = sourceCenterX + (ix - targetCenterX) * pitchRatio;
+                                        const v = sampleBilinear(grid, sourceY, sourceX);
+                                        if (!Number.isFinite(v)) continue;
+                                        accumulator[iy][ix] += v * weight;
+                                        if (trueColorAccumulator) {
+                                            trueColorAccumulator.red[iy][ix] += v * weight * (Number(spectralRgb[0]) || 0);
+                                            trueColorAccumulator.green[iy][ix] += v * weight * (Number(spectralRgb[1]) || 0);
+                                            trueColorAccumulator.blue[iy][ix] += v * weight * (Number(spectralRgb[2]) || 0);
+                                        }
+                                    }
+                                }
+                                sumWeights += weight;
+                            };
+
+                            const mergeMetrics = (metrics, weight) => {
+                                if (!metrics || !(weight > 0)) return;
+                                const strehl = toFiniteMetric(metrics?.strehlRatio);
+                                const fwhmX = toFiniteMetric(metrics?.fwhm?.x);
+                                const fwhmY = toFiniteMetric(metrics?.fwhm?.y);
+                                if (Number.isFinite(strehl)) {
+                                    weightedStrehl += strehl * weight;
+                                    strehlWeight += weight;
+                                }
+                                if (Number.isFinite(fwhmX)) {
+                                    weightedFwhmX += fwhmX * weight;
+                                    fwhmWeightX += weight;
+                                }
+                                if (Number.isFinite(fwhmY)) {
+                                    weightedFwhmY += fwhmY * weight;
+                                    fwhmWeightY += weight;
+                                }
+                            };
+
+                            mergeComposite(
+                                psfResult?.psfData,
+                                Number.isFinite(firstWeight) && firstWeight > 0 ? firstWeight : 0,
+                                targetPixelSizeUm,
+                                Number(wavelengthEntries[0]?.wavelength),
+                            );
+                            mergeMetrics(psfResult?.metrics, Number.isFinite(firstWeight) && firstWeight > 0 ? firstWeight : 0);
+
+                            const totalWlCount = wavelengthEntries.length;
+                            for (let wi = 1; wi < totalWlCount; wi++) {
+                                const wl = Number(wavelengthEntries[wi]?.wavelength);
+                                const ww = Number(wavelengthEntries[wi]?.weight);
+                                if (!Number.isFinite(wl) || wl <= 0 || !(ww > 0)) continue;
+                                throwIfCancelled(activeCancelToken);
+                                const start = 80 + (wi / Math.max(1, totalWlCount)) * 15;
+                                const span = 15 / Math.max(1, totalWlCount);
+                                const resp = await computeNativePsfForWavelength(wl, start, span);
+                                mergeComposite(resp?.psfData, ww, resp?.pixelSizeUm, wl);
+                                mergeMetrics(resp?.metrics, ww);
+                            }
+
+                            if (Array.isArray(accumulator) && accumulator.length > 0 && sumWeights > 0) {
+                                for (let iy = 0; iy < accumulator.length; iy++) {
+                                    for (let ix = 0; ix < accumulator[iy].length; ix++) {
+                                        accumulator[iy][ix] = accumulator[iy][ix] / sumWeights;
+                                    }
+                                }
+
+                                psfResult.psfData = accumulator;
+                                if (trueColorAccumulator) psfResult.trueColorData = trueColorAccumulator;
+                                psfResult.wavelength = Number.isFinite(primaryWl) && primaryWl > 0
+                                    ? primaryWl
+                                    : Number(wavelengthEntries[0]?.wavelength);
+                                psfResult.metadata = {
+                                    ...(psfResult.metadata || {}),
+                                    wavelengthMode: 'all',
+                                    wavelengths: wavelengthEntries.map((entry) => Number(entry.wavelength)),
+                                    weights: wavelengthEntries.map((entry) => Number(entry.weight)),
+                                    opdDisplayMode,
+                                };
+                                psfResult.metrics = {
+                                    ...(psfResult.metrics || {}),
+                                    strehlRatio: strehlWeight > 0 ? (weightedStrehl / strehlWeight) : (psfResult?.metrics?.strehlRatio ?? null),
+                                    fwhm: {
+                                        ...(psfResult?.metrics?.fwhm || {}),
+                                        x: fwhmWeightX > 0 ? (weightedFwhmX / fwhmWeightX) : (psfResult?.metrics?.fwhm?.x ?? null),
+                                        y: fwhmWeightY > 0 ? (weightedFwhmY / fwhmWeightY) : (psfResult?.metrics?.fwhm?.y ?? null),
+                                    },
+                                };
+                            }
+                        }
+                    }
+
                     const plotter = (() => {
                         if (window.opener && window.opener.PSFPlotter) {
                             return new window.opener.PSFPlotter(containerEl);
                         }
                         throw new Error('PSFPlotter not available from opener window');
                     })();
-                    await plotter.plot2DPSF(psfResult, { logScale, title: '', recenterToCentroid: false });
+                    await plotter.plot2DPSF(psfResult, {
+                        logScale,
+                        trueColor,
+                        spectralColorMode,
+                        title: '',
+                        recenterToCentroid: false,
+                        showMetrics: false,
+                    });
+                    const statsEl = document.getElementById('popup-psf-container-stats');
+                    if (statsEl && typeof plotter.displayStatistics === 'function') {
+                        plotter.displayStatistics(psfResult, statsEl);
+                        statsEl.style.display = 'block';
+                    }
                 }
 
                 hideProgress();
@@ -12266,28 +13618,13 @@ export function setupAnalysisWindows() {
                             '<pre style="white-space:pre-wrap;word-break:break-word;">' + details + '</pre>' +
                         '</div>';
                 }
-            } finally {
-                try {
-                    if (stopBtn) stopBtn.disabled = true;
-                } catch (_) {}
             }
         };
 
         document.getElementById('popup-show-psf-btn').addEventListener('click', () => window.renderPSF());
 
-        document.getElementById('popup-stop-psf-btn').addEventListener('click', () => {
-            try {
-                const el = document.getElementById('popup-psf-pipeline-badge');
-                if (el) el.textContent = '';
-            } catch (_) {}
-            try {
-                if (activeCancelToken && typeof activeCancelToken.abort === 'function') {
-                    activeCancelToken.abort('Stopped by user');
-                }
-            } catch (_) {}
-        });
-
         function syncAll() {
+            syncWavelengthOptionsFromOpener();
             syncObjectOptionsFromOpener();
             syncInputsFromOpener();
         }
@@ -12304,6 +13641,8 @@ export function setupAnalysisWindows() {
                 const popupSampling = document.getElementById('popup-psf-sampling-select');
                 const popupZernikeSampling = document.getElementById('popup-psf-zernike-sampling-select');
                 const popupLog = document.getElementById('popup-psf-log-scale-checkbox');
+                const popupWavelength = document.getElementById('popup-psf-wavelength-select');
+                if (popupWavelength && !popupWavelength.value) popupWavelength.value = 'all';
                 if (popupSampling && !popupSampling.value) popupSampling.value = 'auto';
                 if (popupZernikeSampling && !popupZernikeSampling.value) popupZernikeSampling.value = '256';
                 if (popupLog && typeof popupLog.checked !== 'boolean') popupLog.checked = false;
@@ -12314,7 +13653,7 @@ export function setupAnalysisWindows() {
 </html>
                         `);
 
-                        try { popup.document.close(); } catch (_) {}
+                        try { popup.document.close(); installAppearance(popup); } catch (_) {}
                 });
 
                 w.runPsfParityCapture = async (options: any = {}) => {
@@ -12369,6 +13708,7 @@ export function setupAnalysisWindows() {
                 if (mainShowPsfBtn && !(mainShowPsfBtn as any).__cooptUnifiedPsfPipelineBound) {
                     (mainShowPsfBtn as any).__cooptUnifiedPsfPipelineBound = true;
                     mainShowPsfBtn.addEventListener('click', async () => {
+                        try { syncMainPsfWavelengthSelect(); } catch (_) {}
                         const setUnifiedPsfBadge = (status: string) => {
                             try {
                                 const el = document.getElementById('psf-pipeline-badge');
@@ -12442,28 +13782,6 @@ export function setupAnalysisWindows() {
                     });
                 }
 
-                const mainStopPsfBtn = document.getElementById('stop-psf-btn');
-                if (mainStopPsfBtn && !(mainStopPsfBtn as any).__cooptUnifiedPsfPipelineBound) {
-                    (mainStopPsfBtn as any).__cooptUnifiedPsfPipelineBound = true;
-                    mainStopPsfBtn.addEventListener('click', () => {
-                        try {
-                            const el = document.getElementById('psf-pipeline-badge');
-                            if (el) el.textContent = '';
-                        } catch (_) {}
-                        try {
-                            const popup = w.__psfPopup;
-                            if (!popup || popup.closed) return;
-                            const stopBtn = popup.document && popup.document.getElementById('popup-stop-psf-btn');
-                            if (stopBtn && typeof (stopBtn as HTMLButtonElement).click === 'function') {
-                                (stopBtn as HTMLButtonElement).click();
-                                return;
-                            }
-                            if (typeof popup.activeCancelToken?.abort === 'function') {
-                                popup.activeCancelToken.abort('Stopped by user');
-                            }
-                        } catch (_) {}
-                    });
-                }
         }
 
         // Modulation Transfer Function (MTF) popup window button
@@ -12559,7 +13877,7 @@ export function setupAnalysisWindows() {
         }
         #popup-mtf-container { flex: 1 1 auto; min-height: 0; }
     </style>
-    <script src="https://cdn.plot.ly/plotly-2.32.0.min.js"></script>
+    <script src="${plotlyScriptUrl}"></script>
 </head>
 <body>
     <div class="controls">
@@ -12569,8 +13887,16 @@ export function setupAnalysisWindows() {
         <select id="popup-mtf-object-select"></select>
         <label for="popup-mtf-max-freq-input">Max (lp/mm):</label>
         <input id="popup-mtf-max-freq-input" type="number" min="0" step="1" value="100" />
+        <label for="popup-mtf-method-select">Method:</label>
+        <select id="popup-mtf-method-select">
+            <option value="hopkins-tcc" selected>Hopkins-TCC</option>
+            <option value="legacy-otf-axis">Legacy OTF Axis</option>
+        </select>
+        <label for="popup-mtf-points-input">Points:</label>
+        <input id="popup-mtf-points-input" type="number" min="2" max="2048" step="1" value="21" />
         <label for="popup-mtf-sampling-select">Sampling:</label>
         <select id="popup-mtf-sampling-select">
+            <option value="16">16x16</option>
             <option value="32">32x32</option>
             <option value="64">64x64</option>
             <option value="128">128x128</option>
@@ -12579,15 +13905,6 @@ export function setupAnalysisWindows() {
             <option value="1024">1024x1024</option>
             <option value="2048">2048x2048</option>
             <option value="4096">4096x4096</option>
-        </select>
-        <label for="popup-mtf-zeropad-select" title="Zero-padding increases FFT size without increasing OPD ray grid.">Zero pad:</label>
-        <select id="popup-mtf-zeropad-select">
-            <option value="none">None</option>
-            <option value="auto" selected>Auto</option>
-            <option value="512">512</option>
-            <option value="1024">1024</option>
-            <option value="2048">2048</option>
-            <option value="4096">4096</option>
         </select>
         <label style="display:flex;align-items:center;gap:6px;">
             <input id="popup-mtf-remove-ptd-checkbox" type="checkbox" />
@@ -12713,16 +14030,9 @@ export function setupAnalysisWindows() {
             const wlSel = document.getElementById('popup-mtf-wavelength-select');
             const prevWl = wlSel ? wlSel.value : '';
             populateSelect(wlSel, buildWavelengthOptions());
-            // Default to Primary (not All) on first open.
             if (wlSel && (!prevWl || !Array.from(wlSel.options).some(o => o.value === prevWl))) {
-                const primary = getPrimaryWavelength();
-                if (Number.isFinite(primary) && Array.from(wlSel.options).some(o => o.value === String(primary))) {
-                    wlSel.value = String(primary);
-                } else {
-                    // Fallback to first numeric wavelength if present
-                    const firstNumeric = Array.from(wlSel.options).find(o => o.value !== 'all');
-                    if (firstNumeric) wlSel.value = firstNumeric.value;
-                }
+                const allOption = Array.from(wlSel.options).find(o => o.value === 'all');
+                if (allOption) wlSel.value = allOption.value;
             }
             populateSelect(document.getElementById('popup-mtf-object-select'), buildObjectOptions());
         }
@@ -12752,8 +14062,9 @@ export function setupAnalysisWindows() {
             const wlSel = document.getElementById('popup-mtf-wavelength-select');
             const objSel = document.getElementById('popup-mtf-object-select');
             const maxEl = document.getElementById('popup-mtf-max-freq-input');
+            const pointsEl = document.getElementById('popup-mtf-points-input');
+            const methodEl = document.getElementById('popup-mtf-method-select');
             const samplingEl = document.getElementById('popup-mtf-sampling-select');
-            const zeroPadEl = document.getElementById('popup-mtf-zeropad-select');
             const removePtdEl = document.getElementById('popup-mtf-remove-ptd-checkbox');
             const showDiffLimitEl = document.getElementById('popup-mtf-show-diff-limit-checkbox');
 
@@ -12762,17 +14073,18 @@ export function setupAnalysisWindows() {
             const wavelength = (wlValue === 'all') ? 'all' : Number(wlValue);
             const objectIndex = objSel ? parseInt(objSel.value, 10) : 0;
             const maxFreq = maxEl ? Number(maxEl.value) : 100;
+            const plotPointCount = pointsEl ? Number(pointsEl.value) : 21;
+            const resolvedPointCount = Number.isFinite(plotPointCount)
+                ? Math.max(2, Math.min(2048, Math.floor(plotPointCount)))
+                : 21;
+            const mtfMethod = (methodEl && typeof methodEl.value === 'string' && methodEl.value.trim())
+                ? methodEl.value.trim()
+                : 'hopkins-tcc';
             const sampling = samplingEl ? Number(samplingEl.value) : 256;
-            const zeroPadRaw = zeroPadEl ? String(zeroPadEl.value || 'auto') : 'auto';
             const opdDisplayMode = (removePtdEl && removePtdEl.checked)
                 ? 'pistonTiltDefocusRemoved'
                 : 'pistonTiltRemoved';
             const showDiffractionLimit = !!(showDiffLimitEl && showDiffLimitEl.checked);
-            const zeroPadTo = (zeroPadRaw === 'none')
-                ? (Number.isFinite(sampling) ? sampling : 256)
-                : (zeroPadRaw === 'auto')
-                    ? 0
-                    : (Number.isFinite(parseInt(zeroPadRaw, 10)) ? parseInt(zeroPadRaw, 10) : 0);
 
             try {
                 const opener = getOpener();
@@ -12810,29 +14122,36 @@ export function setupAnalysisWindows() {
                     const sourceRows = (typeof opener.getSourceRows === 'function')
                         ? (safeCall(() => opener.getSourceRows(opener.tableSource), []) || [])
                         : [];
-                    const wavelengthList = (() => {
-                        const out = [];
-                        if (wavelength === 'all') {
-                            if (Array.isArray(sourceRows) && sourceRows.length > 0) {
-                                for (let i = 0; i < sourceRows.length; i++) {
-                                    const wl = Number(sourceRows[i]?.wavelength);
-                                    if (!Number.isFinite(wl) || wl <= 0) continue;
-                                    if (out.some(v => Math.abs(v - wl) < 1e-9)) continue;
-                                    out.push(wl);
-                                }
-                            }
-                            if (out.length === 0 && Number.isFinite(primary) && primary > 0) {
-                                out.push(primary);
-                            }
-                        } else {
+                    const wavelengthEntries = (() => {
+                        if (wavelength !== 'all') {
                             const wl = (Number.isFinite(Number(wavelength)) && Number(wavelength) > 0)
                                 ? Number(wavelength)
                                 : ((Number.isFinite(primary) && primary > 0) ? primary : 0.5876);
-                            out.push(wl);
+                            return [{ wavelength: wl, weight: 1 }];
                         }
-                        if (out.length === 0) out.push(0.5876);
-                        return out;
+                        const out = [];
+                        if (Array.isArray(sourceRows) && sourceRows.length > 0) {
+                            for (let i = 0; i < sourceRows.length; i++) {
+                                const wl = Number(sourceRows[i]?.wavelength);
+                                if (!Number.isFinite(wl) || wl <= 0) continue;
+                                const rawW = Number(sourceRows[i]?.weight);
+                                const ww = Number.isFinite(rawW) && rawW > 0 ? rawW : 1;
+                                out.push({ wavelength: wl, weight: ww });
+                            }
+                        }
+                        if (out.length === 0) {
+                            const wl = (Number.isFinite(primary) && primary > 0) ? primary : 0.5876;
+                            out.push({ wavelength: wl, weight: 1 });
+                        }
+                        const sumW = out.reduce((acc, v) => acc + (Number(v.weight) || 0), 0);
+                        if (sumW > 0) {
+                            return out.map((v) => ({ wavelength: Number(v.wavelength), weight: Number(v.weight) / sumW }));
+                        }
+                        const uniform = 1 / Math.max(1, out.length);
+                        return out.map((v) => ({ wavelength: Number(v.wavelength), weight: uniform }));
                     })();
+                    const wavelengthList = wavelengthEntries.map((e) => Number(e.wavelength));
+                    const useWeightedComposite = (wavelength === 'all') && wavelengthEntries.length > 1;
 
                     const getColorForWavelengthPopup = (wl) => {
                         try {
@@ -12851,7 +14170,16 @@ export function setupAnalysisWindows() {
 
                     const traces = [];
                     let nyquistGlobal = 0;
+                    let compositeFreq = null;
+                    let compositeTan = null;
+                    let compositeSag = null;
+                    let compositeDiff = null;
                     const selectedObjectIndex = Number.isFinite(objectIndex) ? objectIndex : 0;
+                    const maxFreqForSampling = Number.isFinite(maxFreq) && maxFreq >= 0 ? maxFreq : 100;
+                    const sampleFrequenciesLpmm = Array.from({ length: resolvedPointCount }, (_, i) => {
+                        const t = (resolvedPointCount > 1) ? (i / (resolvedPointCount - 1)) : 0;
+                        return maxFreqForSampling * t;
+                    });
 
                     const isIdealParaxialOnlyPopup = (rows: any[]) => {
                         if (!Array.isArray(rows) || rows.length === 0) return false;
@@ -12911,6 +14239,9 @@ export function setupAnalysisWindows() {
 
                     for (let wli = 0; wli < wavelengthList.length; wli++) {
                         const wl = wavelengthList[wli];
+                        const wlWeight = Number.isFinite(Number(wavelengthEntries[wli]?.weight))
+                            ? Number(wavelengthEntries[wli].weight)
+                            : (1 / Math.max(1, wavelengthList.length));
                         const titleNm = (wl * 1000).toFixed(1);
                         const baseProgress = (wli / Math.max(1, wavelengthList.length)) * 80;
                         setProgress(10 + baseProgress, 'λ=' + titleNm + 'nm: OPD (Rust native)...');
@@ -12920,6 +14251,7 @@ export function setupAnalysisWindows() {
                             gridSize: wavefrontGridSize,
                             wavelengthUm: wl,
                             opdDisplayMode,
+                            suppressProgressHud: true,
                         });
 
                         const s = wavefrontGridSize;
@@ -13008,10 +14340,7 @@ export function setupAnalysisWindows() {
                             focalLengthMm = 100.0;
                         }
 
-                        const minRecommendedFftSize = 512;
-                        const requestedFftSize = (!zeroPadTo || zeroPadTo === 0)
-                            ? Math.max(wavefrontGridSize, minRecommendedFftSize)
-                            : Math.max(wavefrontGridSize, zeroPadTo);
+                        const requestedFftSize = wavefrontGridSize;
                         const basePixelPitchUm = (wl * Math.abs(Number(focalLengthMm))) / Math.max(1e-12, Math.abs(Number(pupilDiameterMm)));
                         const pixelSizeUm = basePixelPitchUm * (wavefrontGridSize / requestedFftSize);
 
@@ -13025,6 +14354,12 @@ export function setupAnalysisWindows() {
                             removeTilt: false,
                             zeroPadTo: requestedFftSize,
                             recenterIfWrapped: false,
+                            suppressProgressHud: true,
+                            referenceModeHint: nativeOpdResp?.referenceMode,
+                            chiefReferenceModeHint: nativeOpdResp?.chiefReferenceMode,
+                            referenceSphereCenterHint: nativeOpdResp?.referenceSphereCenter,
+                            referenceSphereRadiusMmHint: nativeOpdResp?.referenceSphereRadiusMm,
+                            objectIndexHint: Number.isFinite(selectedObjectIndex) ? selectedObjectIndex : undefined,
                         });
 
                         setProgress(30 + baseProgress, 'λ=' + titleNm + 'nm: MTF (Rust native)...');
@@ -13032,13 +14367,27 @@ export function setupAnalysisWindows() {
                             psfData: nativePsfResp?.psfData,
                             pixelSizeUm,
                             maxFrequencyLpmm: Number.isFinite(maxFreq) ? maxFreq : undefined,
-                            // Keep parity with TFMTF native path which uses 121 plot points.
-                            points: 121,
+                            points: resolvedPointCount,
+                            sampleFrequenciesLpmm,
+                            directEvalOnly: true,
+                            method: mtfMethod,
+                            referenceModeHint: nativeOpdResp?.referenceMode,
+                            chiefReferenceModeHint: nativeOpdResp?.chiefReferenceMode,
+                            referenceSphereCenterHint: nativeOpdResp?.referenceSphereCenter,
+                            referenceSphereRadiusMmHint: nativeOpdResp?.referenceSphereRadiusMm,
+                            objectIndexHint: Number.isFinite(selectedObjectIndex) ? selectedObjectIndex : undefined,
+                            wavelengthUmHint: wl,
                         });
 
-                        const freq = Array.isArray(mtfResp?.frequencyAxis) ? mtfResp.frequencyAxis : [];
-                        let tan = Array.isArray(mtfResp?.mtfTangential) ? mtfResp.mtfTangential : [];
-                        let sag = Array.isArray(mtfResp?.mtfSagittal) ? mtfResp.mtfSagittal : [];
+                        const freq = Array.isArray(mtfResp?.sampledFrequenciesLpmm) && mtfResp.sampledFrequenciesLpmm.length > 0
+                            ? mtfResp.sampledFrequenciesLpmm
+                            : (Array.isArray(mtfResp?.frequencyAxis) ? mtfResp.frequencyAxis : []);
+                        let tan = Array.isArray(mtfResp?.sampledMtfTangential) && mtfResp.sampledMtfTangential.length === freq.length
+                            ? mtfResp.sampledMtfTangential
+                            : (Array.isArray(mtfResp?.mtfTangential) ? mtfResp.mtfTangential : []);
+                        let sag = Array.isArray(mtfResp?.sampledMtfSagittal) && mtfResp.sampledMtfSagittal.length === freq.length
+                            ? mtfResp.sampledMtfSagittal
+                            : (Array.isArray(mtfResp?.mtfSagittal) ? mtfResp.mtfSagittal : []);
                         if (!freq.length || !tan.length || !sag.length) {
                             throw new Error('Native Rust MTF result does not contain valid curves');
                         }
@@ -13059,15 +14408,34 @@ export function setupAnalysisWindows() {
                                     removeTilt: false,
                                     zeroPadTo: requestedFftSize,
                                     recenterIfWrapped: false,
+                                    suppressProgressHud: true,
+                                    referenceModeHint: nativeOpdResp?.referenceMode,
+                                    chiefReferenceModeHint: nativeOpdResp?.chiefReferenceMode,
+                                    referenceSphereCenterHint: nativeOpdResp?.referenceSphereCenter,
+                                    referenceSphereRadiusMmHint: nativeOpdResp?.referenceSphereRadiusMm,
+                                    objectIndexHint: Number.isFinite(selectedObjectIndex) ? selectedObjectIndex : undefined,
                                 });
                                 const idealMtfResp = await opener.runDesktopNativeMtfMapForPopup({
                                     psfData: idealNativePsfResp?.psfData,
                                     pixelSizeUm,
                                     maxFrequencyLpmm: Number.isFinite(maxFreq) ? maxFreq : undefined,
-                                    points: 121,
+                                    points: resolvedPointCount,
+                                    sampleFrequenciesLpmm,
+                                    directEvalOnly: true,
+                                    method: mtfMethod,
+                                    referenceModeHint: nativeOpdResp?.referenceMode,
+                                    chiefReferenceModeHint: nativeOpdResp?.chiefReferenceMode,
+                                    referenceSphereCenterHint: nativeOpdResp?.referenceSphereCenter,
+                                    referenceSphereRadiusMmHint: nativeOpdResp?.referenceSphereRadiusMm,
+                                    objectIndexHint: Number.isFinite(selectedObjectIndex) ? selectedObjectIndex : undefined,
+                                    wavelengthUmHint: wl,
                                 });
-                                const idealTan = Array.isArray(idealMtfResp?.mtfTangential) ? idealMtfResp.mtfTangential : [];
-                                const idealSag = Array.isArray(idealMtfResp?.mtfSagittal) ? idealMtfResp.mtfSagittal : [];
+                                const idealTan = Array.isArray(idealMtfResp?.sampledMtfTangential)
+                                    ? idealMtfResp.sampledMtfTangential
+                                    : (Array.isArray(idealMtfResp?.mtfTangential) ? idealMtfResp.mtfTangential : []);
+                                const idealSag = Array.isArray(idealMtfResp?.sampledMtfSagittal)
+                                    ? idealMtfResp.sampledMtfSagittal
+                                    : (Array.isArray(idealMtfResp?.mtfSagittal) ? idealMtfResp.mtfSagittal : []);
                                 if ((idealTan.length === freq.length) || (idealSag.length === freq.length)) {
                                     idealDiffCurveForPopup = freq.map((_, i) => {
                                         const tv = Number(idealTan[i]);
@@ -13125,23 +14493,38 @@ export function setupAnalysisWindows() {
                             }
                         }
 
-                        const color = getColorForWavelengthPopup(wl);
-                        traces.push({
-                            x: freq,
-                            y: tan,
-                            type: 'scatter',
-                            mode: 'lines',
-                            name: 'Tangential (' + titleNm + 'nm)',
-                            line: { color, width: 2, dash: 'solid' },
-                        });
-                        traces.push({
-                            x: freq,
-                            y: sag,
-                            type: 'scatter',
-                            mode: 'lines',
-                            name: 'Sagittal (' + titleNm + 'nm)',
-                            line: { color, width: 2, dash: 'dot' },
-                        });
+                        if (useWeightedComposite) {
+                            if (!compositeFreq || !compositeTan || !compositeSag) {
+                                compositeFreq = freq.slice();
+                                compositeTan = new Array(freq.length).fill(0);
+                                compositeSag = new Array(freq.length).fill(0);
+                            }
+                            const n = Math.min(compositeFreq.length, freq.length, compositeTan.length, compositeSag.length, tan.length, sag.length);
+                            for (let i = 0; i < n; i++) {
+                                const tv = Number(tan[i]);
+                                const sv = Number(sag[i]);
+                                if (Number.isFinite(tv)) compositeTan[i] += wlWeight * tv;
+                                if (Number.isFinite(sv)) compositeSag[i] += wlWeight * sv;
+                            }
+                        } else {
+                            const color = getColorForWavelengthPopup(wl);
+                            traces.push({
+                                x: freq,
+                                y: tan,
+                                type: 'scatter',
+                                mode: 'lines',
+                                name: 'Tangential (' + titleNm + 'nm)',
+                                line: { color, width: 2, dash: 'solid' },
+                            });
+                            traces.push({
+                                x: freq,
+                                y: sag,
+                                type: 'scatter',
+                                mode: 'lines',
+                                name: 'Sagittal (' + titleNm + 'nm)',
+                                line: { color, width: 2, dash: 'dot' },
+                            });
+                        }
 
                         const nyquist = Number(mtfResp?.nyquistLpmm);
                         if (Number.isFinite(nyquist) && nyquist > 0) {
@@ -13173,16 +14556,60 @@ export function setupAnalysisWindows() {
                                     }
                                 }
                                 if (Array.isArray(diffY)) {
-                                    traces.push({
-                                        x: freq,
-                                        y: diffY,
-                                        type: 'scatter',
-                                        mode: 'lines',
-                                        name: 'Diff. Limit (' + titleNm + 'nm)',
-                                        line: { color, width: 1.5, dash: 'dash' },
-                                    });
+                                    if (useWeightedComposite) {
+                                        if (!compositeDiff) {
+                                            compositeDiff = new Array(freq.length).fill(0);
+                                        }
+                                        const n = Math.min(compositeDiff.length, diffY.length);
+                                        for (let i = 0; i < n; i++) {
+                                            const dv = Number(diffY[i]);
+                                            if (Number.isFinite(dv)) compositeDiff[i] += wlWeight * dv;
+                                        }
+                                    } else {
+                                        const color = getColorForWavelengthPopup(wl);
+                                        traces.push({
+                                            x: freq,
+                                            y: diffY,
+                                            type: 'scatter',
+                                            mode: 'lines',
+                                            name: 'Diff. Limit (' + titleNm + 'nm)',
+                                            line: { color, width: 1.5, dash: 'dash' },
+                                        });
+                                    }
                                 }
                             } catch (_) {}
+                        }
+                    }
+
+                    if (useWeightedComposite && compositeFreq && compositeTan && compositeSag) {
+                        if (compositeTan.length > 0) compositeTan[0] = 1;
+                        if (compositeSag.length > 0) compositeSag[0] = 1;
+                        traces.push({
+                            x: compositeFreq,
+                            y: compositeTan,
+                            type: 'scatter',
+                            mode: 'lines',
+                            name: 'Tangential (Weighted Composite)',
+                            line: { color: '#1f4ed8', width: 2, dash: 'solid' },
+                        });
+                        traces.push({
+                            x: compositeFreq,
+                            y: compositeSag,
+                            type: 'scatter',
+                            mode: 'lines',
+                            name: 'Sagittal (Weighted Composite)',
+                            line: { color: '#1f4ed8', width: 2, dash: 'dot' },
+                        });
+                        if (showDiffractionLimit && Array.isArray(compositeDiff) && compositeDiff.length === compositeFreq.length) {
+                            if (compositeDiff.length > 0) compositeDiff[0] = 1;
+                            traces.push({
+                                x: compositeFreq,
+                                y: compositeDiff,
+                                type: 'scatter',
+                                mode: 'lines',
+                                name: 'Diff. Limit (Weighted Composite)',
+                                line: { color: '#1f4ed8', width: 1.5, dash: 'dash' },
+                            });
                         }
                     }
 
@@ -13230,7 +14657,7 @@ export function setupAnalysisWindows() {
 </html>
                         `);
 
-                        try { popup.document.close(); } catch (_) {}
+                        try { popup.document.close(); installAppearance(popup); } catch (_) {}
                 });
         }
 
@@ -13321,17 +14748,18 @@ export function setupAnalysisWindows() {
         .content {
             flex: 1 1 auto;
             min-height: 0;
-            overflow: hidden;
+            overflow: auto;
             background: white;
             display: flex;
             flex-direction: column;
         }
         #popup-through-focus-spot-container {
-            flex: 1 1 auto;
-            min-height: 0;
+            flex: 0 0 auto;
+            width: 100%;
+            min-height: 420px;
         }
     </style>
-    <script src="https://cdn.plot.ly/plotly-2.32.0.min.js"></script>
+    <script src="${plotlyScriptUrl}"></script>
 </head>
 <body>
     <div class="controls">
@@ -13341,11 +14769,8 @@ export function setupAnalysisWindows() {
             <option value="primary">Primary</option>
         </select>
 
-        <label for="popup-through-focus-spot-min-defocus-input">Defocus min (mm):</label>
-        <input id="popup-through-focus-spot-min-defocus-input" type="number" step="0.001" value="-0.5" />
-
-        <label for="popup-through-focus-spot-max-defocus-input">Defocus max (mm):</label>
-        <input id="popup-through-focus-spot-max-defocus-input" type="number" step="0.001" value="0.5" />
+        <label for="popup-through-focus-spot-defocus-input">Defocus ±mm:</label>
+        <input id="popup-through-focus-spot-defocus-input" type="number" min="0" step="0.001" value="0.5" />
 
         <label for="popup-through-focus-spot-steps-input">Steps:</label>
         <input id="popup-through-focus-spot-steps-input" type="number" min="3" max="61" step="1" value="5" />
@@ -13354,7 +14779,7 @@ export function setupAnalysisWindows() {
         <input id="popup-through-focus-spot-scale-input" type="number" min="1" step="1" value="100" />
 
         <label for="popup-through-focus-spot-ray-count-input">Ray number:</label>
-        <input type="number" id="popup-through-focus-spot-ray-count-input" value="501" min="1" max="20001" step="1" />
+        <input type="number" id="popup-through-focus-spot-ray-count-input" value="101" min="1" max="20001" step="1" />
 
         <label for="popup-through-focus-spot-ring-count-select">Ring count:</label>
         <select id="popup-through-focus-spot-ring-count-select">
@@ -13413,19 +14838,9 @@ export function setupAnalysisWindows() {
         }
 
         function syncInputsFromOpener() {
-            const openerRay = getOpenerEl('ray-count-input');
             const openerRing = getOpenerEl('ring-count-select');
-            const popupRay = document.getElementById('popup-through-focus-spot-ray-count-input');
             const popupRing = document.getElementById('popup-through-focus-spot-ring-count-select');
-            if (popupRay && openerRay && popupRay.value !== openerRay.value) popupRay.value = openerRay.value;
             if (popupRing && openerRing && popupRing.value !== openerRing.value) popupRing.value = openerRing.value;
-
-            const annular = getOpenerEl('annular-pattern-btn');
-            const popupPattern = document.getElementById('popup-through-focus-spot-pattern-select');
-            if (popupPattern) {
-                const isAnnular = !!annular && annular.classList.contains('active');
-                popupPattern.value = isAnnular ? 'annular' : 'grid';
-            }
         }
 
         function setPopupPattern(pattern) {
@@ -13438,6 +14853,28 @@ export function setupAnalysisWindows() {
 
         function syncAll() {
             syncInputsFromOpener();
+        }
+
+        function observeThroughFocusSpotSize(containerEl, minimumHeight) {
+            const contentEl = containerEl ? containerEl.parentElement : null;
+            if (!containerEl || !contentEl || !window.Plotly) return;
+
+            try { window.__cooptTfSpotResizeObserver?.disconnect(); } catch (_) {}
+            let resizeFrame = 0;
+            const resizePlot = () => {
+                if (resizeFrame) window.cancelAnimationFrame(resizeFrame);
+                resizeFrame = window.requestAnimationFrame(() => {
+                    const availableHeight = Math.floor(contentEl.clientHeight || 0);
+                    const targetHeight = Math.max(minimumHeight, availableHeight);
+                    containerEl.style.height = targetHeight + 'px';
+                    containerEl.style.minHeight = minimumHeight + 'px';
+                    try { window.Plotly.relayout(containerEl, { height: targetHeight }); } catch (_) {}
+                });
+            };
+            const observer = new ResizeObserver(resizePlot);
+            observer.observe(contentEl);
+            window.__cooptTfSpotResizeObserver = observer;
+            resizePlot();
         }
 
         window.renderThroughFocusSpot = async () => {
@@ -13460,8 +14897,7 @@ export function setupAnalysisWindows() {
             const openerRing = getOpenerEl('ring-count-select');
 
             const wlModeEl = document.getElementById('popup-through-focus-spot-wavelength-mode-select');
-            const minDefocusEl = document.getElementById('popup-through-focus-spot-min-defocus-input');
-            const maxDefocusEl = document.getElementById('popup-through-focus-spot-max-defocus-input');
+            const defocusEl = document.getElementById('popup-through-focus-spot-defocus-input');
             const stepsEl = document.getElementById('popup-through-focus-spot-steps-input');
             const scaleEl = document.getElementById('popup-through-focus-spot-scale-input');
             const rayEl = document.getElementById('popup-through-focus-spot-ray-count-input');
@@ -13528,8 +14964,9 @@ export function setupAnalysisWindows() {
                 const selectedRingCount = ringEl && ringEl.value !== '' ? parseInt(ringEl.value, 10) : undefined;
                 const selectedPattern = patternEl ? String(patternEl.value || 'annular') : 'annular';
                 const selectedWavelengthMode = wlModeEl ? String(wlModeEl.value || 'all') : 'all';
-                const minDefocusMm = toFiniteNumber(minDefocusEl ? minDefocusEl.value : -0.5, -0.5);
-                const maxDefocusMm = toFiniteNumber(maxDefocusEl ? maxDefocusEl.value : 0.5, 0.5);
+                const defocusMagnitudeMm = Math.abs(toFiniteNumber(defocusEl ? defocusEl.value : 0.5, 0.5));
+                const minDefocusMm = -defocusMagnitudeMm;
+                const maxDefocusMm = defocusMagnitudeMm;
                 const steps = clamp(toInt(stepsEl ? stepsEl.value : 5, 5), 3, 61);
                 const scaleUm = Math.max(1, toFiniteNumber(scaleEl ? scaleEl.value : 100, 100));
                 const halfScaleUm = scaleUm * 0.5;
@@ -13893,10 +15330,12 @@ export function setupAnalysisWindows() {
                     }
 
                     setProgress(92, 'Rendering Through-Focus Spot...');
+                    const minimumPlotHeight = Math.max(420, rows * 145 + 90);
                     await window.Plotly.newPlot(containerEl, traces, layout, { responsive: true, displaylogo: false });
                     try {
                         if (progressWrapper) progressWrapper.style.display = 'none';
                     } catch (_) {}
+                    observeThroughFocusSpotSize(containerEl, minimumPlotHeight);
                     return;
                 }
 
@@ -13921,7 +15360,7 @@ export function setupAnalysisWindows() {
 </html>
                         `);
 
-                        try { popup.document.close(); } catch (_) {}
+                        try { popup.document.close(); installAppearance(popup); } catch (_) {}
                 });
         }
 
@@ -14018,7 +15457,7 @@ export function setupAnalysisWindows() {
         }
         #popup-through-focus-mtf-container { flex: 1 1 auto; min-height: 0; }
     </style>
-    <script src="https://cdn.plot.ly/plotly-2.32.0.min.js"></script>
+    <script src="${plotlyScriptUrl}"></script>
 </head>
 <body>
     <div class="controls">
@@ -14028,6 +15467,11 @@ export function setupAnalysisWindows() {
         <select id="popup-through-focus-mtf-object-select"></select>
         <label for="popup-through-focus-mtf-target-freq-input">Freq (lp/mm):</label>
         <input id="popup-through-focus-mtf-target-freq-input" type="number" min="0" step="1" value="10" />
+        <label for="popup-through-focus-mtf-method-select">Method:</label>
+        <select id="popup-through-focus-mtf-method-select">
+            <option value="hopkins-tcc" selected>Hopkins-TCC</option>
+            <option value="legacy-otf-axis">Legacy OTF Axis</option>
+        </select>
         <label for="popup-through-focus-mtf-min-defocus-input">Defocus min (mm):</label>
         <input id="popup-through-focus-mtf-min-defocus-input" type="number" step="0.001" value="-0.5" />
         <label for="popup-through-focus-mtf-max-defocus-input">Defocus max (mm):</label>
@@ -14036,6 +15480,7 @@ export function setupAnalysisWindows() {
         <input id="popup-through-focus-mtf-steps-input" type="number" min="3" max="201" step="1" value="21" />
         <label for="popup-through-focus-mtf-sampling-select">Sampling:</label>
         <select id="popup-through-focus-mtf-sampling-select">
+            <option value="16">16x16</option>
             <option value="32">32x32</option>
             <option value="64">64x64</option>
             <option value="128">128x128</option>
@@ -14175,13 +15620,8 @@ export function setupAnalysisWindows() {
             const prevWl = wlSel ? wlSel.value : '';
             populateSelect(wlSel, buildWavelengthOptions());
             if (wlSel && (!prevWl || !Array.from(wlSel.options).some(o => o.value === prevWl))) {
-                const primary = getPrimaryWavelength();
-                if (Number.isFinite(primary) && Array.from(wlSel.options).some(o => o.value === String(primary))) {
-                    wlSel.value = String(primary);
-                } else {
-                    const firstNumeric = Array.from(wlSel.options).find(o => o.value !== 'all');
-                    if (firstNumeric) wlSel.value = firstNumeric.value;
-                }
+                const allOption = Array.from(wlSel.options).find(o => o.value === 'all');
+                if (allOption) wlSel.value = allOption.value;
             }
             populateSelect(document.getElementById('popup-through-focus-mtf-object-select'), buildObjectOptions());
         }
@@ -14211,6 +15651,7 @@ export function setupAnalysisWindows() {
             const wlSel = document.getElementById('popup-through-focus-mtf-wavelength-select');
             const objSel = document.getElementById('popup-through-focus-mtf-object-select');
             const targetFreqEl = document.getElementById('popup-through-focus-mtf-target-freq-input');
+            const methodEl = document.getElementById('popup-through-focus-mtf-method-select');
             const minDefocusEl = document.getElementById('popup-through-focus-mtf-min-defocus-input');
             const maxDefocusEl = document.getElementById('popup-through-focus-mtf-max-defocus-input');
             const stepsEl = document.getElementById('popup-through-focus-mtf-steps-input');
@@ -14223,6 +15664,9 @@ export function setupAnalysisWindows() {
             const wavelength = (wlValue === 'all') ? 'all' : Number(wlValue);
             const objectIndex = objSel ? parseInt(objSel.value, 10) : 0;
             const targetFrequencyLpmm = targetFreqEl ? Number(targetFreqEl.value) : 10;
+            const mtfMethod = (methodEl && typeof methodEl.value === 'string' && methodEl.value.trim())
+                ? methodEl.value.trim()
+                : 'hopkins-tcc';
             const defocusMinMm = minDefocusEl ? Number(minDefocusEl.value) : -0.5;
             const defocusMaxMm = maxDefocusEl ? Number(maxDefocusEl.value) : 0.5;
             const steps = stepsEl ? Number(stepsEl.value) : 21;
@@ -14270,29 +15714,51 @@ export function setupAnalysisWindows() {
                 const sourceRows = (typeof opener.getSourceRows === 'function')
                     ? (safeCall(() => opener.getSourceRows(opener.tableSource), []) || [])
                     : [];
-                const wavelengthList = (() => {
-                    const out = [];
-                    if (wavelength === 'all') {
-                        if (Array.isArray(sourceRows) && sourceRows.length > 0) {
-                            for (let i = 0; i < sourceRows.length; i++) {
-                                const wl = Number(sourceRows[i]?.wavelength);
-                                if (!Number.isFinite(wl) || wl <= 0) continue;
-                                if (out.some(v => Math.abs(v - wl) < 1e-9)) continue;
-                                out.push(wl);
-                            }
-                        }
-                        if (out.length === 0 && Number.isFinite(primary) && primary > 0) {
-                            out.push(primary);
-                        }
-                    } else {
+                const wavelengthEntries = (() => {
+                    if (wavelength !== 'all') {
                         const wl = (Number.isFinite(Number(wavelength)) && Number(wavelength) > 0)
                             ? Number(wavelength)
                             : ((Number.isFinite(primary) && primary > 0) ? primary : 0.5876);
-                        out.push(wl);
+                        return [{ wavelength: wl, weight: 1 }];
                     }
-                    if (out.length === 0) out.push(0.5876);
-                    return out;
+                    const out = [];
+                    if (Array.isArray(sourceRows) && sourceRows.length > 0) {
+                        for (let i = 0; i < sourceRows.length; i++) {
+                            const wl = Number(sourceRows[i]?.wavelength);
+                            if (!Number.isFinite(wl) || wl <= 0) continue;
+                            const rawW = Number(sourceRows[i]?.weight);
+                            const ww = Number.isFinite(rawW) && rawW > 0 ? rawW : 1;
+                            out.push({ wavelength: wl, weight: ww });
+                        }
+                    }
+                    if (out.length === 0) {
+                        const wl = Number.isFinite(primary) && primary > 0 ? primary : 0.5876;
+                        out.push({ wavelength: wl, weight: 1 });
+                    }
+                    const sumW = out.reduce((acc, v) => acc + (Number(v.weight) || 0), 0);
+                    if (sumW > 0) {
+                        return out.map((v) => ({ wavelength: Number(v.wavelength), weight: Number(v.weight) / sumW }));
+                    }
+                    const uniform = 1 / Math.max(1, out.length);
+                    return out.map((v) => ({ wavelength: Number(v.wavelength), weight: uniform }));
                 })();
+                const wavelengthList = wavelengthEntries.map((e) => Number(e.wavelength));
+                const useWeightedComposite = (wavelength === 'all') && wavelengthEntries.length > 1;
+                const getCompositeWeightForWavelength = (wlUm) => {
+                    const wl = Number(wlUm);
+                    if (!(Number.isFinite(wl) && wl > 0)) return 0;
+                    let sum = 0;
+                    for (let i = 0; i < wavelengthEntries.length; i++) {
+                        const cur = wavelengthEntries[i];
+                        const curWl = Number(cur?.wavelength);
+                        if (!(Number.isFinite(curWl) && curWl > 0)) continue;
+                        if (Math.abs(curWl - wl) < 1e-9) {
+                            const ww = Number(cur?.weight);
+                            if (Number.isFinite(ww) && ww > 0) sum += ww;
+                        }
+                    }
+                    return sum;
+                };
 
                 let lastProgress = 20;
                 setProgress(lastProgress, 'Computing Through-Focus MTF...');
@@ -14303,9 +15769,10 @@ export function setupAnalysisWindows() {
                     defocusMinMm: Number.isFinite(defocusMinMm) ? defocusMinMm : -0.5,
                     defocusMaxMm: Number.isFinite(defocusMaxMm) ? defocusMaxMm : 0.5,
                     steps: Number.isFinite(steps) ? steps : 21,
-                    samplingSize: Number.isFinite(sampling) ? sampling : 256,
+                    samplingSize: Number.isFinite(sampling) ? sampling : 32,
                     zeroPadTo,
                     opdDisplayMode,
+                    method: mtfMethod,
                     onProgress: (evt) => {
                         try {
                             const p = Number(evt?.percent);
@@ -14345,29 +15812,67 @@ export function setupAnalysisWindows() {
                 };
 
                 const traces = [];
-                for (let i = 0; i < series.length; i++) {
-                    const s = series[i] || {};
-                    const wl = Number(s.wavelengthUm);
-                    const nm = Number.isFinite(wl) ? (wl * 1000).toFixed(1) : 'N/A';
-                    const color = getColorForWavelengthPopup(wl);
-                    const tan = Array.isArray(s.mtfTangential) ? s.mtfTangential : [];
-                    const sag = Array.isArray(s.mtfSagittal) ? s.mtfSagittal : [];
+                if (useWeightedComposite) {
+                    const tanComposite = new Array(xAxis.length).fill(0);
+                    const sagComposite = new Array(xAxis.length).fill(0);
+                    for (let i = 0; i < series.length; i++) {
+                        const s = series[i] || {};
+                        const ww = getCompositeWeightForWavelength(s?.wavelengthUm);
+                        if (!(ww > 0)) continue;
+                        const tan = Array.isArray(s.mtfTangential) ? s.mtfTangential : [];
+                        const sag = Array.isArray(s.mtfSagittal) ? s.mtfSagittal : [];
+                        const n = Math.min(xAxis.length, tan.length, sag.length, tanComposite.length, sagComposite.length);
+                        for (let k = 0; k < n; k++) {
+                            const tv = Number(tan[k]);
+                            const sv = Number(sag[k]);
+                            if (Number.isFinite(tv)) tanComposite[k] += ww * tv;
+                            if (Number.isFinite(sv)) sagComposite[k] += ww * sv;
+                        }
+                    }
+                    // NOTE: do NOT force tanComposite[0] = 1 here. Index 0 is defocusMinMm on the
+                    // defocus axis, not the DC (0 lp/mm) component of a frequency axis. Forcing 1.0
+                    // was incorrectly treating the defocus axis as a spatial-frequency axis.
                     traces.push({
                         x: xAxis,
-                        y: tan,
+                        y: tanComposite,
                         type: 'scatter',
                         mode: 'lines',
-                        name: 'Meridional (' + nm + 'nm)',
-                        line: { color, width: 2, dash: 'solid' },
+                        name: 'Meridional (Weighted Composite)',
+                        line: { color: '#1f4ed8', width: 2, dash: 'solid' },
                     });
                     traces.push({
                         x: xAxis,
-                        y: sag,
+                        y: sagComposite,
                         type: 'scatter',
                         mode: 'lines',
-                        name: 'Sagittal (' + nm + 'nm)',
-                        line: { color, width: 2, dash: 'dot' },
+                        name: 'Sagittal (Weighted Composite)',
+                        line: { color: '#1f4ed8', width: 2, dash: 'dot' },
                     });
+                } else {
+                    for (let i = 0; i < series.length; i++) {
+                        const s = series[i] || {};
+                        const wl = Number(s.wavelengthUm);
+                        const nm = Number.isFinite(wl) ? (wl * 1000).toFixed(1) : 'N/A';
+                        const color = getColorForWavelengthPopup(wl);
+                        const tan = Array.isArray(s.mtfTangential) ? s.mtfTangential : [];
+                        const sag = Array.isArray(s.mtfSagittal) ? s.mtfSagittal : [];
+                        traces.push({
+                            x: xAxis,
+                            y: tan,
+                            type: 'scatter',
+                            mode: 'lines',
+                            name: 'Meridional (' + nm + 'nm)',
+                            line: { color, width: 2, dash: 'solid' },
+                        });
+                        traces.push({
+                            x: xAxis,
+                            y: sag,
+                            type: 'scatter',
+                            mode: 'lines',
+                            name: 'Sagittal (' + nm + 'nm)',
+                            line: { color, width: 2, dash: 'dot' },
+                        });
+                    }
                 }
 
                 setProgress(85, 'Rendering Through-Focus MTF...');
@@ -14399,7 +15904,7 @@ export function setupAnalysisWindows() {
 </html>
                         `);
 
-                        try { popup.document.close(); } catch (_) {}
+                        try { popup.document.close(); installAppearance(popup); } catch (_) {}
                 });
         }
 
@@ -14496,7 +16001,7 @@ export function setupAnalysisWindows() {
         }
         #popup-field-mtf-container { flex: 1 1 auto; min-height: 0; }
     </style>
-    <script src="https://cdn.plot.ly/plotly-2.32.0.min.js"></script>
+    <script src="${plotlyScriptUrl}"></script>
 </head>
 <body>
     <div class="controls">
@@ -14505,7 +16010,14 @@ export function setupAnalysisWindows() {
         <label for="popup-field-mtf-meridional-freq-input">1st Freq (lp/mm):</label>
         <input id="popup-field-mtf-meridional-freq-input" type="number" min="0" step="1" value="10" />
         <label for="popup-field-mtf-sagittal-freq-input">2nd Freq (lp/mm):</label>
-        <input id="popup-field-mtf-sagittal-freq-input" type="number" min="0" step="1" value="30" />
+        <input id="popup-field-mtf-sagittal-freq-input" type="number" min="0" step="1" value="20" />
+        <label for="popup-field-mtf-third-freq-input">3rd Freq (lp/mm):</label>
+        <input id="popup-field-mtf-third-freq-input" type="number" min="0" step="1" value="40" />
+        <label for="popup-field-mtf-method-select">Method:</label>
+        <select id="popup-field-mtf-method-select">
+            <option value="hopkins-tcc" selected>Hopkins-TCC</option>
+            <option value="legacy-otf-axis">Legacy OTF Axis</option>
+        </select>
         <label for="popup-field-mtf-min-field-input">Object min:</label>
         <input id="popup-field-mtf-min-field-input" type="number" step="0.001" value="0" />
         <label for="popup-field-mtf-max-field-input">Object max:</label>
@@ -14514,10 +16026,11 @@ export function setupAnalysisWindows() {
         <input id="popup-field-mtf-steps-input" type="number" min="3" max="201" step="1" value="21" />
         <label for="popup-field-mtf-sampling-select">Sampling:</label>
         <select id="popup-field-mtf-sampling-select">
-            <option value="32">32x32</option>
+            <option value="16">16x16</option>
+            <option value="32" selected>32x32</option>
             <option value="64">64x64</option>
             <option value="128">128x128</option>
-            <option value="256" selected>256x256</option>
+            <option value="256">256x256</option>
             <option value="512">512x512</option>
             <option value="1024">1024x1024</option>
             <option value="2048">2048x2048</option>
@@ -14695,13 +16208,8 @@ export function setupAnalysisWindows() {
             const prevWl = wlSel ? wlSel.value : '';
             populateSelect(wlSel, buildWavelengthOptions());
             if (wlSel && (!prevWl || !Array.from(wlSel.options).some(o => o.value === prevWl))) {
-                const primary = getPrimaryWavelength();
-                if (Number.isFinite(primary) && Array.from(wlSel.options).some(o => o.value === String(primary))) {
-                    wlSel.value = String(primary);
-                } else {
-                    const firstNumeric = Array.from(wlSel.options).find(o => o.value !== 'all');
-                    if (firstNumeric) wlSel.value = firstNumeric.value;
-                }
+                const allOption = Array.from(wlSel.options).find(o => o.value === 'all');
+                if (allOption) wlSel.value = allOption.value;
             }
 
             const axisInfo = getAxisInfo();
@@ -14740,6 +16248,8 @@ export function setupAnalysisWindows() {
             const stepsEl = document.getElementById('popup-field-mtf-steps-input');
             const meridionalEl = document.getElementById('popup-field-mtf-meridional-freq-input');
             const sagittalEl = document.getElementById('popup-field-mtf-sagittal-freq-input');
+            const thirdFreqEl = document.getElementById('popup-field-mtf-third-freq-input');
+            const methodEl = document.getElementById('popup-field-mtf-method-select');
             const samplingEl = document.getElementById('popup-field-mtf-sampling-select');
             const zeroPadEl = document.getElementById('popup-field-mtf-zeropad-select');
             const removePtdEl = document.getElementById('popup-field-mtf-remove-ptd-checkbox');
@@ -14751,7 +16261,11 @@ export function setupAnalysisWindows() {
             const fieldMax = maxFieldEl ? Number(maxFieldEl.value) : 10;
             const steps = stepsEl ? Number(stepsEl.value) : 21;
             const meridionalFreq = meridionalEl ? Number(meridionalEl.value) : 10;
-            const sagittalFreq = sagittalEl ? Number(sagittalEl.value) : 30;
+            const sagittalFreq = sagittalEl ? Number(sagittalEl.value) : 20;
+            const thirdFreq = thirdFreqEl ? Number(thirdFreqEl.value) : 40;
+            const mtfMethod = (methodEl && typeof methodEl.value === 'string' && methodEl.value.trim())
+                ? methodEl.value.trim()
+                : 'hopkins-tcc';
             const sampling = samplingEl ? Number(samplingEl.value) : 256;
             const zeroPadRaw = zeroPadEl ? String(zeroPadEl.value || 'auto') : 'auto';
             const opdDisplayMode = (removePtdEl && removePtdEl.checked)
@@ -14783,43 +16297,70 @@ export function setupAnalysisWindows() {
                 const sourceRows = (typeof opener.getSourceRows === 'function')
                     ? (safeCall(() => opener.getSourceRows(opener.tableSource), []) || [])
                     : [];
-                const wavelengthList = (() => {
-                    const out = [];
-                    if (wavelength === 'all') {
-                        if (Array.isArray(sourceRows) && sourceRows.length > 0) {
-                            for (let i = 0; i < sourceRows.length; i++) {
-                                const wl = Number(sourceRows[i]?.wavelength);
-                                if (!Number.isFinite(wl) || wl <= 0) continue;
-                                if (out.some(v => Math.abs(v - wl) < 1e-9)) continue;
-                                out.push(wl);
-                            }
-                        }
-                        if (out.length === 0 && Number.isFinite(primary) && primary > 0) {
-                            out.push(primary);
-                        }
-                    } else {
+                const wavelengthEntries = (() => {
+                    if (wavelength !== 'all') {
                         const wl = (Number.isFinite(Number(wavelength)) && Number(wavelength) > 0)
                             ? Number(wavelength)
                             : ((Number.isFinite(primary) && primary > 0) ? primary : 0.5876);
-                        out.push(wl);
+                        return [{ wavelength: wl, weight: 1 }];
                     }
-                    if (out.length === 0) out.push(0.5876);
-                    return out;
+                    const out = [];
+                    if (Array.isArray(sourceRows) && sourceRows.length > 0) {
+                        for (let i = 0; i < sourceRows.length; i++) {
+                            const wl = Number(sourceRows[i]?.wavelength);
+                            if (!Number.isFinite(wl) || wl <= 0) continue;
+                            const rawW = Number(sourceRows[i]?.weight);
+                            const ww = Number.isFinite(rawW) && rawW > 0 ? rawW : 1;
+                            out.push({ wavelength: wl, weight: ww });
+                        }
+                    }
+                    if (out.length === 0) {
+                        const wl = Number.isFinite(primary) && primary > 0 ? primary : 0.5876;
+                        out.push({ wavelength: wl, weight: 1 });
+                    }
+                    const sumW = out.reduce((acc, v) => acc + (Number(v.weight) || 0), 0);
+                    if (sumW > 0) {
+                        return out.map((v) => ({ wavelength: Number(v.wavelength), weight: Number(v.weight) / sumW }));
+                    }
+                    const uniform = 1 / Math.max(1, out.length);
+                    return out.map((v) => ({ wavelength: Number(v.wavelength), weight: uniform }));
                 })();
+                const wavelengthList = wavelengthEntries.map((e) => Number(e.wavelength));
+                const useWeightedComposite = (wavelength === 'all') && wavelengthEntries.length > 1;
+                const getCompositeWeightForWavelength = (wlUm) => {
+                    const wl = Number(wlUm);
+                    if (!(Number.isFinite(wl) && wl > 0)) return 0;
+                    let sum = 0;
+                    for (let i = 0; i < wavelengthEntries.length; i++) {
+                        const cur = wavelengthEntries[i];
+                        const curWl = Number(cur?.wavelength);
+                        if (!(Number.isFinite(curWl) && curWl > 0)) continue;
+                        if (Math.abs(curWl - wl) < 1e-9) {
+                            const ww = Number(cur?.weight);
+                            if (Number.isFinite(ww) && ww > 0) sum += ww;
+                        }
+                    }
+                    return sum;
+                };
 
                 setProgress(20, 'Computing Object MTF (Rust native)...');
-                const nativeResp = await opener.runPortableFieldMtfForPopup({
+                const payload12 = {
                     objectIndex: 0,
                     wavelengths: wavelengthList,
                     firstFrequencyLpmm: Number.isFinite(meridionalFreq) ? meridionalFreq : 10,
-                    secondFrequencyLpmm: Number.isFinite(sagittalFreq) ? sagittalFreq : 30,
+                    secondFrequencyLpmm: Number.isFinite(sagittalFreq) ? sagittalFreq : 20,
+                    thirdFrequencyLpmm: Number.isFinite(thirdFreq) ? thirdFreq : 40,
                     fieldMin: Number.isFinite(fieldMin) ? fieldMin : 0,
                     fieldMax: Number.isFinite(fieldMax) ? fieldMax : 10,
                     steps: Number.isFinite(steps) ? steps : 21,
-                    samplingSize: Number.isFinite(sampling) ? sampling : 256,
+                    samplingSize: Number.isFinite(sampling) ? sampling : 32,
                     zeroPadTo,
                     opdDisplayMode,
                     fieldAxisMode: axisInfo.mode,
+                    method: mtfMethod,
+                    adaptiveSampling: true,
+                    adaptiveThreshold: 0.04,
+                    adaptiveInitialSteps: Math.max(3, Math.floor((Number.isFinite(steps) ? steps : 21) * 0.45)),
                     onProgress: (evt) => {
                         const p = Number(evt && evt.percent);
                         const msg = String((evt && evt.message) || 'Computing Object MTF...');
@@ -14829,7 +16370,9 @@ export function setupAnalysisWindows() {
                             setProgress(20, msg);
                         }
                     },
-                });
+                };
+
+                const nativeResp = await opener.runPortableFieldMtfForPopup(payload12);
 
                 if (!window.Plotly || typeof window.Plotly.newPlot !== 'function') {
                     throw new Error('Plotly is not available in Object MTF popup');
@@ -14885,51 +16428,153 @@ export function setupAnalysisWindows() {
                 };
 
                 const firstFreqText = String(Number.isFinite(meridionalFreq) ? meridionalFreq.toFixed(1) : '10.0');
-                const secondFreqText = String(Number.isFinite(sagittalFreq) ? sagittalFreq.toFixed(1) : '30.0');
+                const secondFreqText = String(Number.isFinite(sagittalFreq) ? sagittalFreq.toFixed(1) : '20.0');
+                const thirdFreqText = String(Number.isFinite(thirdFreq) ? thirdFreq.toFixed(1) : '40.0');
+                const freq1Color = '#1d4ed8';
+                const freq2Color = '#d97706';
+                const freq3Color = '#059669';
                 const traces = [];
-                for (let i = 0; i < series.length; i++) {
-                    const s = series[i] || {};
-                    const wl = Number(s.wavelengthUm);
-                    const nm = Number.isFinite(wl) ? (wl * 1000).toFixed(1) : 'N/A';
-                    const color = getColorForWavelengthPopup(wl);
+                if (useWeightedComposite) {
+                    const meridionalFirstComposite = new Array(xAxis.length).fill(0);
+                    const sagittalFirstComposite = new Array(xAxis.length).fill(0);
+                    const meridionalSecondComposite = new Array(xAxis.length).fill(0);
+                    const sagittalSecondComposite = new Array(xAxis.length).fill(0);
+                    const meridionalThirdComposite = new Array(xAxis.length).fill(0);
+                    const sagittalThirdComposite = new Array(xAxis.length).fill(0);
+                    for (let i = 0; i < series.length; i++) {
+                        const s = series[i] || {};
+                        const ww = getCompositeWeightForWavelength(s?.wavelengthUm);
+                        if (!(ww > 0)) continue;
+                        const m1 = Array.isArray(s.meridionalFirst) ? s.meridionalFirst : [];
+                        const s1 = Array.isArray(s.sagittalFirst) ? s.sagittalFirst : [];
+                        const m2 = Array.isArray(s.meridionalSecond) ? s.meridionalSecond : [];
+                        const s2 = Array.isArray(s.sagittalSecond) ? s.sagittalSecond : [];
+                        const m3 = Array.isArray(s.meridionalThird) ? s.meridionalThird : [];
+                        const s3v = Array.isArray(s.sagittalThird) ? s.sagittalThird : [];
+                        const n = Math.min(xAxis.length, m1.length, s1.length, m2.length, s2.length, m3.length, s3v.length);
+                        for (let k = 0; k < n; k++) {
+                            const vM1 = Number(m1[k]);
+                            const vS1 = Number(s1[k]);
+                            const vM2 = Number(m2[k]);
+                            const vS2 = Number(s2[k]);
+                            const vM3 = Number(m3[k]);
+                            const vS3 = Number(s3v[k]);
+                            if (Number.isFinite(vM1)) meridionalFirstComposite[k] += ww * vM1;
+                            if (Number.isFinite(vS1)) sagittalFirstComposite[k] += ww * vS1;
+                            if (Number.isFinite(vM2)) meridionalSecondComposite[k] += ww * vM2;
+                            if (Number.isFinite(vS2)) sagittalSecondComposite[k] += ww * vS2;
+                            if (Number.isFinite(vM3)) meridionalThirdComposite[k] += ww * vM3;
+                            if (Number.isFinite(vS3)) sagittalThirdComposite[k] += ww * vS3;
+                        }
+                    }
+                    traces.push({
+                        x: xAxis,
+                        y: meridionalFirstComposite,
+                        type: 'scatter',
+                        mode: 'lines',
+                        name: 'Meridional ' + firstFreqText + ' lp/mm (Weighted Composite)',
+                        line: { color: freq1Color, width: 2, dash: 'dot' },
+                    });
+                    traces.push({
+                        x: xAxis,
+                        y: sagittalFirstComposite,
+                        type: 'scatter',
+                        mode: 'lines',
+                        name: 'Sagittal ' + firstFreqText + ' lp/mm (Weighted Composite)',
+                        line: { color: freq1Color, width: 2, dash: 'solid' },
+                    });
+                    traces.push({
+                        x: xAxis,
+                        y: meridionalSecondComposite,
+                        type: 'scatter',
+                        mode: 'lines',
+                        name: 'Meridional ' + secondFreqText + ' lp/mm (Weighted Composite)',
+                        line: { color: freq2Color, width: 2, dash: 'dot' },
+                    });
+                    traces.push({
+                        x: xAxis,
+                        y: sagittalSecondComposite,
+                        type: 'scatter',
+                        mode: 'lines',
+                        name: 'Sagittal ' + secondFreqText + ' lp/mm (Weighted Composite)',
+                        line: { color: freq2Color, width: 2, dash: 'solid' },
+                    });
+                    traces.push({
+                        x: xAxis,
+                        y: meridionalThirdComposite,
+                        type: 'scatter',
+                        mode: 'lines',
+                        name: 'Meridional ' + thirdFreqText + ' lp/mm (Weighted Composite)',
+                        line: { color: freq3Color, width: 2, dash: 'dot' },
+                    });
+                    traces.push({
+                        x: xAxis,
+                        y: sagittalThirdComposite,
+                        type: 'scatter',
+                        mode: 'lines',
+                        name: 'Sagittal ' + thirdFreqText + ' lp/mm (Weighted Composite)',
+                        line: { color: freq3Color, width: 2, dash: 'solid' },
+                    });
+                } else {
+                    for (let i = 0; i < series.length; i++) {
+                        const s = series[i] || {};
+                        const wl = Number(s.wavelengthUm);
+                        const nm = Number.isFinite(wl) ? (wl * 1000).toFixed(1) : 'N/A';
 
-                    traces.push({
-                        x: xAxis,
-                        y: Array.isArray(s.meridionalFirst) ? s.meridionalFirst : [],
-                        type: 'scatter',
-                        mode: 'lines',
-                        name: 'Meridional ' + firstFreqText + ' lp/mm (' + nm + 'nm)',
-                        line: { color, width: 2, dash: 'solid' },
-                    });
-                    traces.push({
-                        x: xAxis,
-                        y: Array.isArray(s.sagittalFirst) ? s.sagittalFirst : [],
-                        type: 'scatter',
-                        mode: 'lines',
-                        name: 'Sagittal ' + firstFreqText + ' lp/mm (' + nm + 'nm)',
-                        line: { color, width: 2, dash: 'dot' },
-                    });
-                    traces.push({
-                        x: xAxis,
-                        y: Array.isArray(s.meridionalSecond) ? s.meridionalSecond : [],
-                        type: 'scatter',
-                        mode: 'lines',
-                        name: 'Meridional ' + secondFreqText + ' lp/mm (' + nm + 'nm)',
-                        line: { color, width: 2, dash: 'dash' },
-                    });
-                    traces.push({
-                        x: xAxis,
-                        y: Array.isArray(s.sagittalSecond) ? s.sagittalSecond : [],
-                        type: 'scatter',
-                        mode: 'lines',
-                        name: 'Sagittal ' + secondFreqText + ' lp/mm (' + nm + 'nm)',
-                        line: { color, width: 2, dash: 'dashdot' },
-                    });
+                        traces.push({
+                            x: xAxis,
+                            y: Array.isArray(s.meridionalFirst) ? s.meridionalFirst : [],
+                            type: 'scatter',
+                            mode: 'lines',
+                            name: 'Meridional ' + firstFreqText + ' lp/mm (' + nm + 'nm)',
+                            line: { color: freq1Color, width: 2, dash: 'dot' },
+                        });
+                        traces.push({
+                            x: xAxis,
+                            y: Array.isArray(s.sagittalFirst) ? s.sagittalFirst : [],
+                            type: 'scatter',
+                            mode: 'lines',
+                            name: 'Sagittal ' + firstFreqText + ' lp/mm (' + nm + 'nm)',
+                            line: { color: freq1Color, width: 2, dash: 'solid' },
+                        });
+                        traces.push({
+                            x: xAxis,
+                            y: Array.isArray(s.meridionalSecond) ? s.meridionalSecond : [],
+                            type: 'scatter',
+                            mode: 'lines',
+                            name: 'Meridional ' + secondFreqText + ' lp/mm (' + nm + 'nm)',
+                            line: { color: freq2Color, width: 2, dash: 'dot' },
+                        });
+                        traces.push({
+                            x: xAxis,
+                            y: Array.isArray(s.sagittalSecond) ? s.sagittalSecond : [],
+                            type: 'scatter',
+                            mode: 'lines',
+                            name: 'Sagittal ' + secondFreqText + ' lp/mm (' + nm + 'nm)',
+                            line: { color: freq2Color, width: 2, dash: 'solid' },
+                        });
+                        traces.push({
+                            x: xAxis,
+                            y: Array.isArray(s.meridionalThird) ? s.meridionalThird : [],
+                            type: 'scatter',
+                            mode: 'lines',
+                            name: 'Meridional ' + thirdFreqText + ' lp/mm (' + nm + 'nm)',
+                            line: { color: freq3Color, width: 2, dash: 'dot' },
+                        });
+                        traces.push({
+                            x: xAxis,
+                            y: Array.isArray(s.sagittalThird) ? s.sagittalThird : [],
+                            type: 'scatter',
+                            mode: 'lines',
+                            name: 'Sagittal ' + thirdFreqText + ' lp/mm (' + nm + 'nm)',
+                            line: { color: freq3Color, width: 2, dash: 'solid' },
+                        });
+                    }
                 }
 
                 setProgress(85, 'Rendering Object MTF...');
                 await window.Plotly.newPlot(containerEl, traces, {
-                    title: firstFreqText + ' / ' + secondFreqText + ' lp/mm',
+                    title: firstFreqText + ' / ' + secondFreqText + ' / ' + thirdFreqText + ' lp/mm',
                     xaxis: { title: axisInfo.label },
                     yaxis: { title: 'MTF', range: [0, 1.05] },
                     margin: { l: 60, r: 20, t: 50, b: 50 },
@@ -14956,7 +16601,7 @@ export function setupAnalysisWindows() {
 </html>
                         `);
 
-                        try { popup.document.close(); } catch (_) {}
+                        try { popup.document.close(); installAppearance(popup); } catch (_) {}
                 });
         }
 
@@ -14966,6 +16611,20 @@ export function setupAnalysisWindows() {
                 openTransverseAberrationWindowBtn.addEventListener('click', () => {
                         if (w.__transverseAberrationPopup && !w.__transverseAberrationPopup.closed) {
                                 try { w.__transverseAberrationPopup.focus(); } catch (_) {}
+                    try {
+                        const doc = w.__transverseAberrationPopup.document;
+                        const content = doc?.querySelector?.('.content');
+                        if (content && content.style) {
+                            content.style.overflowX = 'hidden';
+                            content.style.overflowY = 'auto';
+                        }
+                        const container = doc?.getElementById?.('popup-transverse-aberration-container');
+                        if (container && container.style) {
+                            container.style.width = '100%';
+                            container.style.minHeight = '100%';
+                            container.style.height = 'auto';
+                        }
+                    } catch (_) {}
                     try {
                         if (typeof w.__transverseAberrationPopup.renderTransverseAberration === 'function') {
                             w.__transverseAberrationPopup.renderTransverseAberration();
@@ -15037,17 +16696,18 @@ export function setupAnalysisWindows() {
         .content {
             flex: 1 1 auto;
             min-height: 0;
-            overflow: hidden;
+            overflow-x: hidden;
+            overflow-y: auto;
             background: white;
         }
-        #popup-transverse-aberration-container { height: 100%; min-height: 100%; }
+        #popup-transverse-aberration-container { width: 100%; min-height: 100%; }
     </style>
-    <script src="https://cdn.plot.ly/plotly-2.32.0.min.js"></script>
+    <script src="${plotlyScriptUrl}"></script>
 </head>
 <body>
     <div class="controls">
         <label for="popup-transverse-ray-count-input">Ray number:</label>
-        <input type="number" id="popup-transverse-ray-count-input" value="101" min="9" max="10001" step="1" />
+        <input type="number" id="popup-transverse-ray-count-input" value="21" min="9" max="10001" step="1" />
         <span class="note-inline" style="font-size:12px;color:#666;">(Always normalized by stop diameter)</span>
         <button id="popup-show-transverse-aberration-btn" type="button">Show transverse aberration diagram</button>
     </div>
@@ -15099,7 +16759,20 @@ export function setupAnalysisWindows() {
             };
 
             const popupRay = document.getElementById('popup-transverse-ray-count-input');
-            const rayCount = popupRay ? parseInt(popupRay.value, 10) : 51;
+            const rayCount = popupRay ? parseInt(popupRay.value, 10) : 21;
+            const profileTransverse = (() => {
+                try {
+                    const g = window;
+                    if (g.__COOPT_PROFILE_TRANSVERSE === true) return true;
+                    const qs = new URLSearchParams(window.location?.search || '');
+                    const qv = String(qs.get('coopt_profile_transverse') ?? qs.get('profileTransverse') ?? '').trim().toLowerCase();
+                    if (qv === '1' || qv === 'true' || qv === 'yes' || qv === 'on') return true;
+                    const ls = String(window.localStorage?.getItem('coopt.profileTransverse') ?? '').trim().toLowerCase();
+                    return ls === '1' || ls === 'true' || ls === 'yes' || ls === 'on';
+                } catch (_) {
+                    return false;
+                }
+            })();
             const openerRay = getOpenerEl('transverse-ray-count-input');
             if (openerRay && Number.isFinite(rayCount)) {
                 openerRay.value = String(rayCount);
@@ -15116,7 +16789,8 @@ export function setupAnalysisWindows() {
                 await window.opener.showTransverseAberrationDiagram({
                     rayCount: Number.isFinite(rayCount) ? rayCount : 51,
                     containerElement: containerEl,
-                    onProgress
+                    onProgress,
+                    profileTransverse,
                 });
                 hideProgress();
             } catch (err) {
@@ -15144,7 +16818,134 @@ export function setupAnalysisWindows() {
 </html>
                         `);
 
-                        try { popup.document.close(); } catch (_) {}
+                        try { popup.document.close(); installAppearance(popup); } catch (_) {}
+                });
+        }
+
+        // Optical Path Difference Fan popup window button
+        const openOpdFanWindowBtn = document.getElementById('open-opd-fan-window-btn');
+        if (openOpdFanWindowBtn) {
+                openOpdFanWindowBtn.addEventListener('click', () => {
+                        if (w.__opdFanPopup && !w.__opdFanPopup.closed) {
+                                try { w.__opdFanPopup.focus(); } catch (_) {}
+                                try { w.__opdFanPopup.renderOpdFan?.(); } catch (_) {}
+                                return;
+                        }
+
+                        const popup = consumePreopenedAnalysisPopup('Optical Path Difference Fan', 'width=980,height=760');
+                        if (!popup) {
+                            alert('ポップアップがブロックされました。ブラウザのポップアップブロッカーを無効にしてください。\n\nPopup was blocked. Please disable your browser\'s popup blocker.');
+                            return;
+                        }
+                        w.__opdFanPopup = popup;
+
+                        popup.document.write(`
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8" />
+    <title>Optical Path Difference Fan</title>
+    <style>
+        html, body { height: 100%; }
+        body { margin: 0; font-family: Arial, sans-serif; display: flex; flex-direction: column; height: 100vh; background: #f4f4f4; }
+        .controls { padding: 10px 12px; background: #f8f8f8; border-bottom: 1px solid #ddd; display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; flex: 0 0 auto; }
+        .controls label, .note { font-size: 12px; color: #333; white-space: nowrap; }
+        .controls input, .controls select { padding: 5px 8px; font-size: 12px; border: 1px solid #bbb; border-radius: 4px; background: white; }
+        .controls input { width: 80px; }
+        .controls button { padding: 6px 10px; border: 1px solid #bbb; background: #f8f8f8; cursor: pointer; border-radius: 4px; font-size: 12px; color: #333; }
+        .controls button:hover { background: #e9e9e9; }
+        .controls button:disabled { cursor: wait; opacity: 0.6; }
+        .content { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; background: white; }
+        #popup-opd-fan-container { width: 100%; min-height: 100%; }
+    </style>
+    <script src="${plotlyScriptUrl}"></script>
+</head>
+<body>
+    <div class="controls">
+        <label for="popup-opd-fan-grid-size">Pupil sampling:</label>
+        <select id="popup-opd-fan-grid-size">
+            <option value="33">33</option>
+            <option value="65">65</option>
+            <option value="129" selected>129</option>
+        </select>
+        <label for="popup-opd-fan-scale">Aberration scale (± waves):</label>
+        <input type="number" id="popup-opd-fan-scale" value="1" min="0.001" step="0.01" />
+        <span class="note">Entrance pupil / image-point reference sphere / raw OPD</span>
+        <button id="popup-show-opd-fan-btn" type="button">Show OPD Fan</button>
+    </div>
+    <div id="popup-opd-fan-progress" style="display:none;padding:8px 12px;border-bottom:1px solid #eee;background:#fff;font-size:12px;color:#555;"></div>
+    <div class="content"><div id="popup-opd-fan-container"></div></div>
+    <script>
+        const scaleInput = document.getElementById('popup-opd-fan-scale');
+        const gridInput = document.getElementById('popup-opd-fan-grid-size');
+        try {
+            const savedScale = Number(localStorage.getItem('coopt.opdFan.scaleWaves'));
+            const savedGrid = Number(localStorage.getItem('coopt.opdFan.gridSize'));
+            if (Number.isFinite(savedScale) && savedScale > 0) scaleInput.value = String(savedScale);
+            if ([33, 65, 129].includes(savedGrid)) gridInput.value = String(savedGrid);
+        } catch (_) {}
+
+        window.renderOpdFan = async () => {
+            const container = document.getElementById('popup-opd-fan-container');
+            const progress = document.getElementById('popup-opd-fan-progress');
+            const button = document.getElementById('popup-show-opd-fan-btn');
+            const aberrationScaleWaves = Number(scaleInput.value);
+            const gridSize = Number(gridInput.value);
+            if (!Number.isFinite(aberrationScaleWaves) || aberrationScaleWaves <= 0) {
+                scaleInput.reportValidity();
+                return;
+            }
+            try {
+                localStorage.setItem('coopt.opdFan.scaleWaves', String(aberrationScaleWaves));
+                localStorage.setItem('coopt.opdFan.gridSize', String(gridSize));
+            } catch (_) {}
+            container.innerHTML = '';
+            progress.style.display = 'block';
+            button.disabled = true;
+            try {
+                if (!window.opener || typeof window.opener.showOpticalPathDifferenceFan !== 'function') throw new Error('OPD Fan analysis is not available on opener');
+                await window.opener.showOpticalPathDifferenceFan({
+                    containerElement: container,
+                    gridSize,
+                    aberrationScaleWaves,
+                    onProgress: (event) => { progress.textContent = event?.message || 'Computing OPD Fan...'; },
+                });
+                progress.style.display = 'none';
+            } catch (error) {
+                console.error(error);
+                const message = String(error?.message || error || 'Unknown error');
+                container.innerHTML = '<div style="padding:20px;color:red;font-family:Arial;">Failed to generate OPD Fan.<br><span style="font-size:12px;color:#555;">' + message.replace(/</g, '&lt;').replace(/>/g, '&gt;') + '</span></div>';
+                progress.textContent = 'Failed';
+            } finally {
+                button.disabled = false;
+            }
+        };
+        document.getElementById('popup-show-opd-fan-btn').addEventListener('click', () => window.renderOpdFan());
+        window.addEventListener('load', () => window.renderOpdFan());
+        let primaryWavelengthRefreshTimer = null;
+        const refreshForPrimaryWavelength = () => {
+            if (primaryWavelengthRefreshTimer !== null) clearTimeout(primaryWavelengthRefreshTimer);
+            primaryWavelengthRefreshTimer = setTimeout(() => {
+                primaryWavelengthRefreshTimer = null;
+                window.renderOpdFan();
+            }, 0);
+        };
+        const analysisHost = window.parent && window.parent !== window ? window.parent : window.opener;
+        try { analysisHost?.addEventListener('coopt:primary-wavelength-updated', refreshForPrimaryWavelength); } catch (_) {}
+        try { analysisHost.__cooptRefreshOpdFan = refreshForPrimaryWavelength; } catch (_) {}
+        window.addEventListener('beforeunload', () => {
+            try { analysisHost?.removeEventListener('coopt:primary-wavelength-updated', refreshForPrimaryWavelength); } catch (_) {}
+            try {
+                if (analysisHost?.__cooptRefreshOpdFan === refreshForPrimaryWavelength) {
+                    delete analysisHost.__cooptRefreshOpdFan;
+                }
+            } catch (_) {}
+        });
+    </script>
+</body>
+</html>
+                        `);
+                        try { popup.document.close(); installAppearance(popup); } catch (_) {}
                 });
         }
 
@@ -15298,6 +17099,15 @@ export function setupAnalysisWindows() {
             <label><input type="radio" name="force-mode" value="entrance" /> Force <code>entrance</code></label>
         </div>
 
+        <div class="section-title">OPD Reference</div>
+        <div class="help">
+            Select the reference used for OPD calculations. Changes take effect on the next calculation.
+        </div>
+        <div class="radio-group">
+            <label><input type="radio" name="opd-reference-mode" value="exit-pupil" /> Exit Pupil</label>
+            <label><input type="radio" name="opd-reference-mode" value="image-plane" /> Image Plane</label>
+        </div>
+
         <div class="help" style="margin-top: 6px;">
             Note: Changes take effect on the next calculation.
         </div>
@@ -15306,12 +17116,17 @@ export function setupAnalysisWindows() {
 
     <script>
         const KEY = 'coopt.forceInfinitePupilMode';
+        const REFERENCE_KEY = 'coopt.opd.referenceMode';
         const isDesktopRuntime = !!(window && (window.__TAURI_INTERNALS__ || window.__TAURI__));
         const GLASS_MAP_MFR_KEY = 'coopt.glassMap.defaultManufacturers';
         const DARK_MODE_KEY = 'coopt.darkMode';
         const sanitize = (v) => {
             const s = (typeof v === 'string') ? v.trim().toLowerCase() : '';
             return (s === 'stop' || s === 'entrance') ? s : '';
+        };
+        const sanitizeReference = (v) => {
+            const s = (typeof v === 'string') ? v.trim().toLowerCase() : '';
+            return s === 'image-plane' ? s : 'exit-pupil';
         };
 
         const sanitizeMfrList = (list) => {
@@ -15353,6 +17168,27 @@ export function setupAnalysisWindows() {
                 const invoke = window?.__TAURI_INTERNALS__?.invoke || window?.__TAURI__?.core?.invoke;
                 if (typeof invoke !== 'function') return;
                 await invoke('write_desktop_setting', { key: KEY, value: m || null });
+            } catch (_) {}
+        }
+
+        async function readDesktopReferenceDirect() {
+            try {
+                const invoke = window?.__TAURI_INTERNALS__?.invoke || window?.__TAURI__?.core?.invoke;
+                if (typeof invoke !== 'function') return '';
+                const raw = await invoke('read_desktop_setting', { key: REFERENCE_KEY });
+                return sanitizeReference(raw);
+            } catch (_) {
+                return '';
+            }
+        }
+
+        async function writeDesktopReferenceDirect(mode) {
+            const m = sanitizeReference(mode);
+            try {
+                const invoke = window?.__TAURI_INTERNALS__?.invoke || window?.__TAURI__?.core?.invoke;
+                if (typeof invoke === 'function') {
+                    await invoke('write_desktop_setting', { key: REFERENCE_KEY, value: m });
+                }
             } catch (_) {}
         }
 
@@ -15432,6 +17268,36 @@ export function setupAnalysisWindows() {
             writeDesktopModeDirect(m);
         }
 
+        function getCurrentReference() {
+            const targets = [window, getOpener()];
+            for (const target of targets) {
+                try {
+                    const value = target && (target.__COOPT_OPD_REFERENCE_MODE ?? target.COOPT_OPD_REFERENCE_MODE);
+                    if (value) return sanitizeReference(value);
+                } catch (_) {}
+            }
+            try {
+                const stored = localStorage.getItem(REFERENCE_KEY);
+                if (stored) return sanitizeReference(stored);
+            } catch (_) {}
+            return 'exit-pupil';
+        }
+
+        function applyReference(mode) {
+            const m = sanitizeReference(mode);
+            const targets = [window, getOpener()];
+            for (const target of targets) {
+                try {
+                    if (target) {
+                        target.__COOPT_OPD_REFERENCE_MODE = m;
+                        target.COOPT_OPD_REFERENCE_MODE = m;
+                    }
+                } catch (_) {}
+            }
+            try { localStorage.setItem(REFERENCE_KEY, m); } catch (_) {}
+            writeDesktopReferenceDirect(m);
+        }
+
         async function hydrateFromDesktopStore() {
             const direct = await readDesktopModeDirect();
             if (direct) {
@@ -15448,6 +17314,11 @@ export function setupAnalysisWindows() {
             radios.forEach(r => {
                 r.checked = (sanitize(r.value) === cur);
                 if (cur === '' && sanitize(r.value) === '') r.checked = true;
+            });
+
+            const reference = getCurrentReference();
+            document.querySelectorAll('input[name="opd-reference-mode"]').forEach(r => {
+                r.checked = sanitizeReference(r.value) === reference;
             });
 
             // Glass Map manufacturers
@@ -15487,21 +17358,18 @@ export function setupAnalysisWindows() {
         }
 
         function applyDarkMode(enabled) {
-            const o = getOpener();
-            try {
-                if (o && typeof o.__cooptSetDarkMode === 'function') {
-                    o.__cooptSetDarkMode(enabled);
-                }
-            } catch (_) {}
-            
-            try {
-                localStorage.setItem(DARK_MODE_KEY, enabled ? 'true' : 'false');
-            } catch (_) {}
+            window.__cooptSetDarkMode(enabled);
         }
 
         document.querySelectorAll('input[name="force-mode"]').forEach(r => {
             r.addEventListener('change', () => {
                 if (r.checked) applyMode(r.value);
+            });
+        });
+
+        document.querySelectorAll('input[name="opd-reference-mode"]').forEach(r => {
+            r.addEventListener('change', () => {
+                if (r.checked) applyReference(r.value);
             });
         });
 
@@ -15518,15 +17386,21 @@ export function setupAnalysisWindows() {
             });
         }
 
+        window.addEventListener('coopt:appearance-changed', syncUI);
         window.addEventListener('focus', syncUI);
         syncUI();
         hydrateFromDesktopStore();
+        readDesktopReferenceDirect().then((mode) => {
+            if (!mode) return;
+            applyReference(mode);
+            syncUI();
+        });
     </script>
 </body>
 </html>
                         `);
 
-                        try { popup.document.close(); } catch (_) {}
+                        try { popup.document.close(); installAppearance(popup); } catch (_) {}
                 };
 
         if (openSettingsBtn && !isTauriRuntime()) {
@@ -15551,35 +17425,7 @@ export function setupAnalysisWindows() {
             (w as any).__cooptSettingsButtonDelegatedBound = true;
         }
 
-        // Dark Mode initialization
-        (() => {
-                const DARK_MODE_KEY = 'coopt.darkMode';
-                
-                function applyDarkModeClass(enabled) {
-                        if (enabled) {
-                                document.body.classList.add('dark-mode');
-                        } else {
-                                document.body.classList.remove('dark-mode');
-                        }
-                }
-                
-                function loadDarkMode() {
-                        try {
-                                const stored = localStorage.getItem(DARK_MODE_KEY);
-                                return stored === 'true';
-                        } catch (_) {
-                                return false;
-                        }
-                }
-                
-                // Expose to Settings popup
-                w.__cooptSetDarkMode = (enabled) => {
-                        applyDarkModeClass(enabled);
-                };
-                
-                // Apply on load
-                applyDarkModeClass(loadDarkMode());
-        })();
+        installAppearance();
 }
 
 // ============================================================================
@@ -15811,8 +17657,11 @@ export function setupTransformationControls(): void {
                     'magnification-chromatic-aberration': 'open-magnification-chromatic-aberration-window-btn',
                     'integrated-aberration': 'open-integrated-aberration-window-btn',
                     'transverse-aberration': 'open-transverse-aberration-window-btn',
+                    'opd-fan': 'open-opd-fan-window-btn',
                     'opd': 'open-opd-window-btn',
                     'psf': 'open-psf-window-btn',
+                    'multi-field-psf': 'open-multi-field-psf-window-btn',
+                    'image-simulation': 'open-image-simulation-window-btn',
                     'mtf': 'open-mtf-window-btn',
                     'through-focus-spot': 'open-through-focus-spot-window-btn',
                     'through-focus-mtf': 'open-through-focus-mtf-window-btn',

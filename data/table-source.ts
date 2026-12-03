@@ -1,3 +1,4 @@
+import { setUiLabel, setUiTitle } from '../src/shared/ui-language.ts';
 // Typed window reference to avoid TypeScript 'as any' syntax in compiled output
 declare global {
   interface Window {
@@ -7,6 +8,7 @@ declare global {
 const w: Record<string, any> = window;
 
 import { getOrCreateCooptWindowSyncSenderId } from '../core/window-facade.ts';
+import { persistRowsToActiveAnalysisSet } from './table-configuration.ts';
 
 // メモ　物体高だけでなく画角も扱えるようにする
 
@@ -52,7 +54,7 @@ interface TableSourceAPI {
 const initialTableData: SourceRow[] = [
   {
     id: 1,
-    wavelength: 0.4358343,  // g線 (mercury spectral line 435.8 nm)
+    wavelength: 0.475,  // Optalix comparison wavelength 475 nm
     weight: 1.0,
     primary: "",
     angle: 0
@@ -117,6 +119,7 @@ export function saveTableData(data: SourceRow[]): void {
   }
   if (data && Array.isArray(data)) {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    persistRowsToActiveAnalysisSet('source', data);
   } else {
     console.warn('⚠️ [TableSource] Invalid data, not saving:', data);
   }
@@ -333,7 +336,7 @@ const createDOMTableSource = (container: HTMLElement | null, initialRows: Source
     const headers = ['Source', 'Wavelength (μm)', 'Weight', 'Primary Wavelength'];
     headers.forEach(text => {
       const th = document.createElement('th');
-      th.textContent = text;
+      setUiLabel(th, text);
       headerRow.appendChild(th);
     });
     thead.appendChild(headerRow);
@@ -426,7 +429,7 @@ const createDOMTableSource = (container: HTMLElement | null, initialRows: Source
 
       const dragHandle = document.createElement('span');
       dragHandle.textContent = '⠿';
-      dragHandle.title = 'Drag to reorder';
+      setUiTitle(dragHandle, "Drag to reorder");
       dragHandle.className = 'glass-search-drag-handle';
       dragHandle.draggable = data.length > 1;
 
@@ -873,9 +876,29 @@ function notifyPrimaryWavelengthChanged(): void {
     w.updateAllRefractiveIndices();
   }
 
+  // System Data テキストを更新（タイミング問題回避のため少し遅延させて実行）
+  try {
+    setTimeout(() => {
+      try {
+        if (typeof w.outputParaxialDataToDebug === 'function') {
+          const ta = typeof document !== 'undefined'
+            ? (document.getElementById('system-data') as HTMLTextAreaElement | null)
+            : null;
+          if (ta) ta.value = '';
+          w.outputParaxialDataToDebug(w.tableOpticalSystem ?? null);
+        }
+      } catch (_) {}
+    }, 0);
+  } catch (_) {}
+
   try {
     w.dispatchEvent?.(new CustomEvent('coopt:primary-wavelength-updated'));
+    if (w.opener && w.opener !== w) {
+      w.opener.dispatchEvent?.(new CustomEvent('coopt:primary-wavelength-updated'));
+    }
   } catch (_) {}
+  try { w.__cooptRefreshOpdFan?.(); } catch (_) {}
+  try { w.opener?.__cooptRefreshOpdFan?.(); } catch (_) {}
 
   // Render uses getPrimaryWavelength() at draw time, so changing the primary
   // source wavelength must trigger a redraw to pick up the new value.

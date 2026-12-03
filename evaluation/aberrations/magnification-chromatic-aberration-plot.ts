@@ -25,29 +25,62 @@ function getWavelengthColor(wavelength) {
 
 function sanitizeLcaSeries(displacements: any[], fieldValues: any[]) {
     const n = Math.min(Array.isArray(displacements) ? displacements.length : 0, Array.isArray(fieldValues) ? fieldValues.length : 0);
-    const pairs: Array<{ x: number | null; y: number }> = [];
+    const outX: Array<number | null> = [];
+    const outY: Array<number | null> = [];
     for (let i = 0; i < n; i++) {
         const y = Number(fieldValues[i]);
         if (!Number.isFinite(y)) continue;
         const xRaw = displacements[i];
         const x = (typeof xRaw === 'number' && Number.isFinite(xRaw)) ? xRaw : null;
-        pairs.push({ x, y });
-    }
-    if (pairs.length < 2) return { x: [] as number[], y: [] as number[] };
-
-    // Keep deterministic ordering on the vertical axis.
-    pairs.sort((a, b) => a.y - b.y);
-
-    const outX: number[] = [];
-    const outY: number[] = [];
-    for (let i = 0; i < pairs.length; i++) {
-        const x = pairs[i].x;
-        const y = pairs[i].y;
-        if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
-        outX.push(Number(x));
+        outX.push(x);
         outY.push(y);
     }
+    if (outX.length < 2) return { x: [] as Array<number | null>, y: [] as Array<number | null> };
     return { x: outX, y: outY };
+}
+
+function smoothByAdjacentWindow(x: Array<number | null>, adjacentCount: number): Array<number | null> {
+    const n = Array.isArray(x) ? x.length : 0;
+    if (n < 3) return Array.isArray(x) ? x.slice() : [];
+    const k = Math.max(0, Math.floor(Number(adjacentCount) || 0));
+    if (k <= 0) return x.slice();
+
+    const out = x.slice();
+    for (let i = 1; i < n - 1; i++) {
+        const center = x[i];
+        let sum = (typeof center === 'number' && Number.isFinite(center)) ? center : 0;
+        let count = (typeof center === 'number' && Number.isFinite(center)) ? 1 : 0;
+        let leftCount = 0;
+        let rightCount = 0;
+
+        for (let d = 1; d <= k; d++) {
+            const li = i - d;
+            if (li >= 0) {
+                const v = x[li];
+                if (typeof v === 'number' && Number.isFinite(v)) {
+                    sum += v;
+                    count += 1;
+                    leftCount += 1;
+                }
+            }
+
+            const ri = i + d;
+            if (ri < n) {
+                const v = x[ri];
+                if (typeof v === 'number' && Number.isFinite(v)) {
+                    sum += v;
+                    count += 1;
+                    rightCount += 1;
+                }
+            }
+        }
+
+        if (leftCount > 0 && rightCount > 0 && count > 1) {
+            out[i] = sum / count;
+        }
+    }
+
+    return out;
 }
 
 function formatLcaBackendLabel(data: any): string {
@@ -74,8 +107,17 @@ export function plotMagnificationChromaticAberration(data, targetDivId = 'magnif
         : 0.5876;
     const backendLabel = formatLcaBackendLabel(data);
 
-    const xMin = Number.isFinite(Number(options.xMin)) ? Number(options.xMin) : -0.05;
-    const xMax = Number.isFinite(Number(options.xMax)) ? Number(options.xMax) : 0.05;
+    const legacyXMin = Number.isFinite(Number(options.xMin)) ? Number(options.xMin) : NaN;
+    const legacyXMax = Number.isFinite(Number(options.xMax)) ? Number(options.xMax) : NaN;
+    let xRange = Number.isFinite(Number(options.xRange))
+        ? Math.abs(Number(options.xRange))
+        : (Number.isFinite(legacyXMin) && Number.isFinite(legacyXMax)
+            ? Math.max(Math.abs(legacyXMin), Math.abs(legacyXMax))
+            : 0.04);
+    if (!Number.isFinite(xRange) || xRange <= 0) xRange = 0.04;
+    const xMin = -xRange;
+    const xMax = xRange;
+    const smoothingAdjacentPoints = Math.max(0, Math.floor(Number(options.smoothingAdjacentPoints) || 0));
 
     const traces: any[] = [];
 
@@ -104,12 +146,13 @@ export function plotMagnificationChromaticAberration(data, targetDivId = 'magnif
     const effectiveMaxY = Number.isFinite(maxY) && maxY > 0 ? maxY : maxField;
 
     const referencePairs = finitePairs(yAxisValues.map(() => 0), yAxisValues);
+    const referenceColor = getWavelengthColor(referenceWavelength);
     const referenceTrace = {
         x: referencePairs.x,
         y: referencePairs.y,
-        name: `d-line ${(referenceWavelength * 1000).toFixed(1)}nm`,
+        name: `Primary ${(referenceWavelength * 1000).toFixed(1)}nm`,
         mode: 'lines',
-        line: { color: '#666', width: 1, dash: 'dash' }
+        line: { color: referenceColor, width: 2 }
     };
     if (referencePairs.x.length >= 2) traces.push(referenceTrace);
 
@@ -122,22 +165,24 @@ export function plotMagnificationChromaticAberration(data, targetDivId = 'magnif
         if (displacements.length === 0) return;
         const pairs = sanitizeLcaSeries(displacements, yAxisValues);
         if (pairs.x.length < 2) return;
-        for (const x of pairs.x) {
+        const smoothedX = smoothByAdjacentWindow(pairs.x, smoothingAdjacentPoints);
+        for (const x of smoothedX) {
             const a = Math.abs(Number(x));
             if (Number.isFinite(a) && a > globalMaxAbsDisp) globalMaxAbsDisp = a;
         }
         const wavelengthNm = (wavelength * 1000).toFixed(1);
         const color = getWavelengthColor(wavelength);
-        const maxAbsUm = pairs.x.reduce((m, v) => {
+        const maxAbsUm = smoothedX.reduce((m, v) => {
             const a = Math.abs(Number(v));
             return Number.isFinite(a) && a > m ? a : m;
         }, 0) * 1000;
 
         traces.push({
-            x: pairs.x,
+            x: smoothedX,
             y: pairs.y,
             name: `λ=${wavelengthNm}nm (max ${maxAbsUm.toFixed(3)}µm)`,
             mode: 'lines',
+            connectgaps: false,
             line: { color, width: 2 }
         });
     });
@@ -153,7 +198,7 @@ export function plotMagnificationChromaticAberration(data, targetDivId = 'magnif
     }
 
     const layout: any = {
-        title: `Lateral Chromatic Aberration (d-line reference) [${backendLabel}]`,
+        title: `Lateral Chromatic Aberration (primary reference) [${backendLabel}]`,
         xaxis: {
             title: 'Lateral Displacement (mm)',
             range: [xMinPlot, xMaxPlot]

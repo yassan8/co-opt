@@ -1,13 +1,29 @@
+import { uiText, analysisChoice } from '../shared/ui-language';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import Plotly from 'plotly.js-dist-min';
 import { runNativeFieldMtfMap } from '../../src/desktop/ipc/client.ts';
 import { isTauriRuntime } from '../../src/desktop/runtime.ts';
+import { isRotationallySymmetricIdealThinLensOnlySystem } from '../../utils/ideal-thin-lens.ts';
+import {
+  ANALYSIS_PUPIL_SAMPLING_OPTIONS,
+  AnalysisGridSamplingField,
+} from './AnalysisGridSamplingField';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 export type MtfAnalysisType = 'mtf' | 'through-focus-mtf' | 'field-mtf';
 
+const formatAnalysisProgress = (label: 'Through-Focus MTF' | 'Field MTF', message: unknown): string => {
+  const normalized = String(message || 'Computing...')
+    .replace(/Object MTF/gi, 'Field MTF');
+  return normalized.toLowerCase().includes(label.toLowerCase())
+    ? normalized
+    : `${label}: ${normalized}`;
+};
+
 interface WlOption { value: string; label: string; }
 interface ObjOption { value: string; label: string; }
+type MtfMethodOption = 'hopkins-tcc' | 'legacy-otf-axis';
 
 // ─── Utility helpers (mirror the popup inline scripts) ────────────────────────
 
@@ -57,7 +73,9 @@ function getRowsFromWindow(w: any): { opticalSystemRows: any[]; sourceRows: any[
       let snapshotOpticalRows = Array.isArray(activeConfig?.opticalSystem)
         ? activeConfig.opticalSystem.map((row: any) => (row && typeof row === 'object') ? { ...row } : row)
         : [];
-      if (Array.isArray(activeConfig?.blocks) && activeConfig.blocks.length > 0 && typeof w.expandBlocksToOpticalSystemRows === 'function') {
+      const metadata = activeConfig?.metadata && typeof activeConfig.metadata === 'object' ? activeConfig.metadata : null;
+      const preferImportedRows = snapshotOpticalRows.length > 0 && !!(metadata?.importRowsPreferred || metadata?.importAnalyzeMode);
+      if (!preferImportedRows && Array.isArray(activeConfig?.blocks) && activeConfig.blocks.length > 0 && typeof w.expandBlocksToOpticalSystemRows === 'function') {
         const expanded = safeCall(() => w.expandBlocksToOpticalSystemRows(activeConfig.blocks), null as any);
         if (Array.isArray(expanded?.rows) && expanded.rows.length > 0) {
           snapshotOpticalRows = expanded.rows.map((row: any) => (row && typeof row === 'object') ? { ...row } : row);
@@ -131,22 +149,10 @@ function getForcedInfinitePupilMode(): 'stop' | 'entrance' | '' {
   }
 }
 
-// Dynamically inject the Plotly CDN script if not already loaded.
-let plotlyLoadPromise: Promise<void> | null = null;
+// Reuse the bundled Plotly 3.7.0 build instead of loading a cross-origin CDN script.
 function loadPlotly(): Promise<void> {
-  if ((window as any).Plotly) return Promise.resolve();
-  if (plotlyLoadPromise) return plotlyLoadPromise;
-  plotlyLoadPromise = new Promise<void>((resolve, reject) => {
-    const s = document.createElement('script');
-    s.src = 'https://cdn.plot.ly/plotly-2.32.0.min.js';
-    s.onload = () => resolve();
-    s.onerror = () => {
-      plotlyLoadPromise = null;
-      reject(new Error('Failed to load Plotly from CDN'));
-    };
-    document.head.appendChild(s);
-  });
-  return plotlyLoadPromise;
+  if (!(window as any).Plotly) (window as any).Plotly = Plotly;
+  return Promise.resolve();
 }
 
 let mtfRuntimeWarmupPromise: Promise<void> | null = null;
@@ -154,8 +160,20 @@ function warmupMtfRuntime(): Promise<void> {
   if (mtfRuntimeWarmupPromise) return mtfRuntimeWarmupPromise;
   mtfRuntimeWarmupPromise = (async () => {
     try {
-      const { preloadRustRayTracingWasm } = await import('../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts');
-      await preloadRustRayTracingWasm();
+      const {
+        preloadRustRayTracingWasm,
+        ensureRustRayTracingWasmThreadPool,
+      } = await import('../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts');
+      const rust = await preloadRustRayTracingWasm();
+      if (
+        rust
+        && typeof ensureRustRayTracingWasmThreadPool === 'function'
+        && typeof globalThis !== 'undefined'
+        && (globalThis as any).crossOriginIsolated === true
+        && typeof (globalThis as any).SharedArrayBuffer === 'function'
+      ) {
+        await ensureRustRayTracingWasmThreadPool(rust);
+      }
     } catch (_) {
       // Keep first compute path functional even if warmup fails.
     }
@@ -299,19 +317,14 @@ function getAxisInfo(): AxisInfo {
 }
 
 function defaultWavelength(options: WlOption[]): string {
+  const allOpt = options.find(o => o.value === 'all');
+  if (allOpt) return allOpt.value;
   const primary = getPrimaryWavelength();
   if (primary !== null) {
     const match = options.find(o => o.value === String(primary));
     if (match) return match.value;
   }
   return options.find(o => o.value !== 'all')?.value ?? options[0]?.value ?? '';
-}
-
-function computeZeroPadTo(zeroPad: string, sampling: number): number {
-  if (zeroPad === 'none') return Number.isFinite(sampling) ? sampling : 256;
-  if (zeroPad === 'auto') return 0;
-  const n = parseInt(zeroPad, 10);
-  return Number.isFinite(n) ? n : 0;
 }
 
 function buildWavelengthList(wlValue: string, sourceRows: any[], primary: number | null): number[] {
@@ -336,129 +349,134 @@ function buildWavelengthList(wlValue: string, sourceRows: any[], primary: number
   return out;
 }
 
-function isIdealParaxialOnlySystem(opticalSystemRows: any[] = []): boolean {
-  if (!Array.isArray(opticalSystemRows) || opticalSystemRows.length === 0) return false;
-  let hasIdealParaxial = false;
-  for (const row of opticalSystemRows) {
-    if (!row || typeof row !== 'object') continue;
-    const objectType = String(row?.['object type'] ?? row?.object ?? row?.Object ?? '').trim().toLowerCase();
-    const surfType = String(row?.surfType ?? row?.type ?? row?.surfaceType ?? '').trim().toLowerCase();
-    const blockType = String(row?._blockType ?? row?.blockType ?? '').trim().toLowerCase();
-    const isIdealParaxial = (
-      blockType === 'paraxial'
-      || blockType === 'thinlens'
-      || surfType === 'thinlens'
-      || Number.isFinite(Number(row?._thinLensFocalLengthX))
-      || Number.isFinite(Number(row?._thinLensFocalLengthY))
-    );
-    if (isIdealParaxial) {
-      hasIdealParaxial = true;
-      continue;
-    }
-    const isPassiveRow = (
-      objectType === ''
-      || objectType === 'object'
-      || objectType === 'image'
-      || objectType === 'stop'
-      || surfType === 'gap'
-      || surfType === 'air gap'
-      || blockType === 'gap'
-      || blockType === 'air gap'
-      || surfType === 'coordinate break'
-      || surfType === 'coordbrk'
-      || blockType === 'coordinate break'
-      || blockType === 'coordbrk'
-    );
-    if (isPassiveRow) continue;
-    return false;
+function buildWeightedWavelengthEntries(
+  wlValue: string,
+  sourceRows: any[],
+  primary: number | null,
+): Array<{ wavelength: number; weight: number; label: string }> {
+  if (wlValue !== 'all') {
+    const wl = Number.isFinite(Number(wlValue)) && Number(wlValue) > 0
+      ? Number(wlValue)
+      : (primary !== null && primary > 0 ? primary : 0.5876);
+    return [{ wavelength: wl, weight: 1, label: `${(wl * 1000).toFixed(1)}nm` }];
   }
-  return hasIdealParaxial;
+
+  const rows = Array.isArray(sourceRows) ? sourceRows : [];
+  const entries = rows
+    .map((row: any) => {
+      const wl = Number(row?.wavelength);
+      if (!Number.isFinite(wl) || wl <= 0) return null;
+      const rawWeight = Number(row?.weight);
+      const weight = Number.isFinite(rawWeight) && rawWeight > 0 ? rawWeight : 1;
+      return { wavelength: wl, weight, label: `${(wl * 1000).toFixed(1)}nm` };
+    })
+    .filter(Boolean) as Array<{ wavelength: number; weight: number; label: string }>;
+
+  if (entries.length === 0) {
+    const wl = (primary !== null && primary > 0) ? primary : 0.5876;
+    return [{ wavelength: wl, weight: 1, label: `${(wl * 1000).toFixed(1)}nm` }];
+  }
+
+  const weightSum = entries.reduce((acc, v) => acc + (Number(v.weight) || 0), 0);
+  if (weightSum > 0) {
+    return entries.map((v) => ({ ...v, weight: v.weight / weightSum }));
+  }
+  const uniform = 1 / entries.length;
+  return entries.map((v) => ({ ...v, weight: uniform }));
 }
 
-// ─── Shared style constants ───────────────────────────────────────────────────
+function getCompositeWeightForWavelength(
+  entries: Array<{ wavelength: number; weight: number }>,
+  wavelengthUm: number,
+): number {
+  if (!Number.isFinite(wavelengthUm) || wavelengthUm <= 0) return 0;
+  let sum = 0;
+  for (const e of entries) {
+    const wl = Number(e?.wavelength);
+    if (!Number.isFinite(wl) || wl <= 0) continue;
+    if (Math.abs(wl - wavelengthUm) < 1e-9) {
+      const w = Number(e?.weight);
+      if (Number.isFinite(w) && w > 0) sum += w;
+    }
+  }
+  return sum;
+}
 
-const CSS = `
-.mtf-page {
-  display: flex;
-  flex-direction: column;
-  height: 100vh;
-  background: #f4f4f4;
-  font-family: Arial, sans-serif;
-  margin: 0;
+function isIdealParaxialOnlySystem(opticalSystemRows: any[] = []): boolean {
+  return isRotationallySymmetricIdealThinLensOnlySystem(opticalSystemRows);
 }
-.mtf-controls {
-  padding: 10px 12px;
-  background: #f8f8f8;
-  border-bottom: 1px solid #ddd;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 10px;
-  align-items: center;
-  flex-shrink: 0;
-}
-.mtf-controls label { font-size: 12px; color: #333; white-space: nowrap; }
-.mtf-controls select, .mtf-controls input[type="number"] {
-  padding: 5px 8px;
-  font-size: 12px;
-  border: 1px solid #bbb;
-  border-radius: 4px;
-  background: white;
-}
-.mtf-controls input[type="number"] { width: 100px; }
-.mtf-controls input[type="checkbox"] { width: auto; }
-.mtf-controls button {
-  padding: 6px 10px;
-  border: 1px solid #bbb;
-  background: #f8f8f8;
-  cursor: pointer;
-  border-radius: 4px;
-  font-size: 12px;
-  color: #333;
-}
-.mtf-controls button:hover { background: #e9e9e9; }
-.mtf-progress {
-  padding: 8px 12px;
-  font-size: 12px;
-  color: #333;
-  border-bottom: 1px solid #eee;
-  background: #fff;
-  flex-shrink: 0;
-}
-.mtf-progress progress {
-  display: block;
-  width: 100%;
-  margin-top: 6px;
-}
-.mtf-content {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: hidden;
-  background: white;
-  display: flex;
-  flex-direction: column;
-}
-.mtf-chart { flex: 1 1 auto; min-height: 0; width: 100%; height: 100%; }
-.mtf-error { padding: 20px; color: red; font-size: 13px; }
-.mtf-debug {
-  padding: 8px 12px;
-  border-top: 1px solid #eee;
-  background: #fafafa;
-  color: #444;
-  font-size: 11px;
-  white-space: pre-wrap;
-  flex-shrink: 0;
- }
-`;
 
-const SAMPLING_OPTIONS = ['32', '64', '128', '256', '512', '1024', '2048', '4096'];
-const ZERO_PAD_OPTIONS = [
-  { value: 'none', label: 'None' },
-  { value: 'auto', label: 'Auto' },
-  { value: '512', label: '512' },
-  { value: '1024', label: '1024' },
-  { value: '2048', label: '2048' },
-  { value: '4096', label: '4096' },
-];
+function buildPchipCurve(xValues: number[], yValues: number[], pointCount = 101): { x: number[]; y: number[] } {
+  const points = xValues
+    .map((x, index) => ({ x: Number(x), y: Number(yValues[index]) }))
+    .filter((point) => Number.isFinite(point.x) && Number.isFinite(point.y))
+    .sort((left, right) => left.x - right.x);
+  const uniquePoints: Array<{ x: number; y: number }> = [];
+  for (const point of points) {
+    const previous = uniquePoints[uniquePoints.length - 1];
+    if (previous && Math.abs(previous.x - point.x) <= 1e-12) previous.y = point.y;
+    else uniquePoints.push(point);
+  }
+  if (uniquePoints.length < 2) {
+    return { x: uniquePoints.map((point) => point.x), y: uniquePoints.map((point) => point.y) };
+  }
+
+  const count = Math.max(2, Math.floor(pointCount));
+  const x = Array.from({ length: count }, (_, index) => {
+    const ratio = index / (count - 1);
+    return uniquePoints[0].x + ratio * (uniquePoints[uniquePoints.length - 1].x - uniquePoints[0].x);
+  });
+  const h = uniquePoints.slice(1).map((point, index) => point.x - uniquePoints[index].x);
+  const delta = uniquePoints.slice(1).map((point, index) => (point.y - uniquePoints[index].y) / h[index]);
+  const slopes = new Array(uniquePoints.length).fill(0);
+  if (uniquePoints.length === 2) {
+    slopes[0] = delta[0];
+    slopes[1] = delta[0];
+  } else {
+    for (let index = 1; index < uniquePoints.length - 1; index++) {
+      const previousDelta = delta[index - 1];
+      const nextDelta = delta[index];
+      if (previousDelta * nextDelta <= 0) continue;
+      const previousH = h[index - 1];
+      const nextH = h[index];
+      const weight = (2 * nextH + previousH) / (nextH + previousH);
+      slopes[index] = (weight + 1) / (weight / previousDelta + (2 - weight) / nextDelta);
+    }
+    const endpointSlope = (first: boolean) => {
+      const index = first ? 0 : delta.length - 1;
+      const adjacent = first ? 1 : delta.length - 2;
+      const span = first ? h[0] : h[h.length - 1];
+      const nextSpan = first ? h[1] : h[h.length - 2];
+      const candidate = ((2 * span + nextSpan) * delta[index] - span * delta[adjacent]) / (span + nextSpan);
+      if (candidate * delta[index] <= 0) return 0;
+      if (Math.abs(candidate) > 3 * Math.abs(delta[index])) return 3 * delta[index];
+      return candidate;
+    };
+    slopes[0] = endpointSlope(true);
+    slopes[slopes.length - 1] = endpointSlope(false);
+  }
+
+  const y = x.map((target) => {
+    let segment = h.length - 1;
+    for (let index = 0; index < h.length; index++) {
+      if (target <= uniquePoints[index + 1].x) {
+        segment = index;
+        break;
+      }
+    }
+    const left = uniquePoints[segment];
+    const right = uniquePoints[segment + 1];
+    const span = right.x - left.x;
+    const t = Math.max(0, Math.min(1, (target - left.x) / span));
+    const t2 = t * t;
+    const t3 = t2 * t;
+    return (2 * t3 - 3 * t2 + 1) * left.y
+      + (t3 - 2 * t2 + t) * span * slopes[segment]
+      + (-2 * t3 + 3 * t2) * right.y
+      + (t3 - t2) * span * slopes[segment + 1];
+  });
+  return { x, y };
+}
 
 // ─── Main component ───────────────────────────────────────────────────────────
 
@@ -472,13 +490,13 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
   const [objectIdx, setObjectIdx] = useState<string>('0');
 
   // ── Shared computation params ──
-  const [sampling, setSampling] = useState('256');
-  const [zeroPad, setZeroPad] = useState('auto');
+  const [sampling, setSampling] = useState(() => type === 'through-focus-mtf' ? '64' : '32');
   const [removePtd, setRemovePtd] = useState(false);
 
   // ── MTF-specific ──
-  const [maxFreq, setMaxFreq] = useState('100');
-  const [showDiffLimit, setShowDiffLimit] = useState(true);
+    const [maxFreq, setMaxFreq] = useState('100');
+    const [showDiffLimit, setShowDiffLimit] = useState(true);
+    const [mtfMethod, setMtfMethod] = useState<MtfMethodOption>('hopkins-tcc');
 
   // ── Through-Focus specific ──
   const [targetFreq, setTargetFreq] = useState('10');
@@ -488,7 +506,8 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
 
   // ── Field MTF specific ──
   const [freq1, setFreq1] = useState('10');
-  const [freq2, setFreq2] = useState('30');
+  const [freq2, setFreq2] = useState('20');
+  const [freq3, setFreq3] = useState('40');
   const [fieldMin, setFieldMin] = useState('0');
   const [fieldMax, setFieldMax] = useState('10');
   const [fieldSteps, setFieldSteps] = useState('21');
@@ -508,7 +527,7 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
     const titleMap: Record<string, string> = {
       'mtf': 'Modulation Transfer Function',
       'through-focus-mtf': 'Through-Focus MTF',
-      'field-mtf': 'Object MTF',
+      'field-mtf': 'Field MTF (Test)',
     };
     document.title = titleMap[type] ?? 'Analysis';
   }, [type]);
@@ -565,6 +584,265 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
   }, []);
   const hideProgress = useCallback(() => setProgressVisible(false), []);
 
+  // ── Batch MTF Helper Functions ──
+  /**
+   * Build batch job structure for MTF calculation.
+   * Uses JavaScript-level parallelization via Promise.all.
+   * Returns array of OPD/PSF/MTF calculation parameters, each with metadata.
+   */
+  const buildMtfBatchJobs = useCallback((
+    wavelengths: number[],
+    opdResponses: Array<{ displayOpdGrid: any[]; rawOpdGrid: any[] }>,
+    params: { objectIndex: number; gridSize: number; wavelengthUm?: number; opdDisplayMode: string }
+  ) => {
+    return wavelengths.map((wl, wli) => ({
+      index: wli,
+      wavelengthUm: wl,
+      objectIndex: params.objectIndex,
+      gridSize: params.gridSize,
+      opdDisplayMode: params.opdDisplayMode,
+      opdResponse: opdResponses[wli],
+      wlTitle: (wl * 1000).toFixed(1),
+    }));
+  }, []);
+
+  /**
+   * Execute batch MTF calculations in parallel using Promise.all.
+   * Each job fetches OPD, computes PSF, then MTF sequentially.
+   * Multiple jobs execute in parallel.
+   */
+  const executeMtfBatch = useCallback(async (
+    jobs: ReturnType<typeof buildMtfBatchJobs>,
+    host: any,
+    psfParams: { pixelSizeUm: number; removeTilt: boolean; zeroPadTo: number; recenterIfWrapped: boolean },
+    mtfParams: { maxFrequencyLpmm?: number; points?: number; sampleFrequenciesLpmm?: number[]; method: string }
+  ) => {
+    return Promise.all(jobs.map(async (job) => {
+      const wl = job.wavelengthUm;
+      const s = job.gridSize;
+      const opdGrid: Float32Array[] = Array.from({ length: s }, () => new Float32Array(s));
+      const ampGrid: Float32Array[] = Array.from({ length: s }, () => new Float32Array(s));
+      const maskGrid: boolean[][] = Array.from({ length: s }, () => Array(s).fill(false));
+      const displayOpdGrid = job.opdResponse?.displayOpdGrid || [];
+      const rawOpdGrid = job.opdResponse?.rawOpdGrid || [];
+      
+      // Build OPD grid from response
+      for (let iy = 0; iy < s; iy++) {
+        const rowDisplay = displayOpdGrid[iy] || [];
+        const rowRaw = rawOpdGrid[iy] || [];
+        for (let ix = 0; ix < s; ix++) {
+          const rawCell = rowRaw[ix];
+          if (rawCell === null || rawCell === undefined || rawCell === '') continue;
+          const vRawWaves = Number(rawCell);
+          if (!Number.isFinite(vRawWaves)) continue;
+          const displayCell = rowDisplay[ix];
+          const vDisplayWaves = (displayCell === null || displayCell === undefined || displayCell === '') ? NaN : Number(displayCell);
+          const vWaves = Number.isFinite(vDisplayWaves) ? vDisplayWaves : vRawWaves;
+          maskGrid[iy][ix] = true;
+          opdGrid[iy][ix] = vWaves * wl;
+          ampGrid[iy][ix] = 1.0;
+        }
+      }
+      
+      // PSF calculation
+      const nativePsfResp = await host.runDesktopNativePsfMapForPopup({
+        gridOpd: Array.from({ length: s }, (_, iy) => Array.from(opdGrid[iy] || [])),
+        gridAmplitude: Array.from({ length: s }, (_, iy) => Array.from(ampGrid[iy] || [])),
+        pupilMask: Array.from({ length: s }, (_, iy) => Array.from(maskGrid[iy] || [])),
+        wavelengthUm: wl,
+        pixelSizeUm: psfParams.pixelSizeUm,
+        removeTilt: psfParams.removeTilt,
+        zeroPadTo: psfParams.zeroPadTo,
+        recenterIfWrapped: psfParams.recenterIfWrapped,
+      });
+      
+      // MTF calculation
+      const mtfResp = await host.runDesktopNativeMtfMapForPopup({
+        psfData: nativePsfResp?.psfData,
+        pixelSizeUm: psfParams.pixelSizeUm,
+        maxFrequencyLpmm: mtfParams.maxFrequencyLpmm,
+        points: mtfParams.points,
+        sampleFrequenciesLpmm: mtfParams.sampleFrequenciesLpmm,
+        directEvalOnly: true,
+        method: mtfParams.method,
+      });
+      
+      return {
+        index: job.index,
+        wavelengthUm: wl,
+        psfResp: nativePsfResp,
+        mtfResp: mtfResp,
+        displayOpdGrid,
+        maskGrid,
+        ampGrid,
+      };
+    }));
+  }, []);
+
+  /**
+   * Parse MTF batch results into frequency/tan/sag curves.
+   * Each result contains PSF and MTF data for one wavelength.
+   */
+  const parseMtfBatchResults = useCallback((results: Awaited<ReturnType<typeof executeMtfBatch>>) => {
+    return results.map(result => {
+      const mtfResp = result.mtfResp;
+      const freq: number[] = Array.isArray(mtfResp?.sampledFrequenciesLpmm) && mtfResp.sampledFrequenciesLpmm.length > 0
+        ? mtfResp.sampledFrequenciesLpmm
+        : (Array.isArray(mtfResp?.frequencyAxis) ? mtfResp.frequencyAxis : []);
+      const tan: number[] = Array.isArray(mtfResp?.sampledMtfTangential) && mtfResp.sampledMtfTangential.length === freq.length
+        ? mtfResp.sampledMtfTangential
+        : (Array.isArray(mtfResp?.mtfTangential) ? mtfResp.mtfTangential : []);
+      const sag: number[] = Array.isArray(mtfResp?.sampledMtfSagittal) && mtfResp.sampledMtfSagittal.length === freq.length
+        ? mtfResp.sampledMtfSagittal
+        : (Array.isArray(mtfResp?.mtfSagittal) ? mtfResp.mtfSagittal : []);
+      
+      return {
+        index: result.index,
+        wavelengthUm: result.wavelengthUm,
+        freq,
+        tan,
+        sag,
+        displayOpdGrid: result.displayOpdGrid,
+        maskGrid: result.maskGrid,
+        ampGrid: result.ampGrid,
+        psfResp: result.psfResp,
+      };
+    });
+  }, []);
+
+  /**
+   * Build WASM batch jobs for MTF calculation.
+   * Includes both normal MTF jobs and ideal diffraction (zero OPD) jobs.
+   * Supports shared OPD request optimization.
+   */
+  const buildMtfWasmBatchRequest = useCallback((
+    wavelengths: number[],
+    params: {
+      opticalSystemRows: any[];
+      objectIndex: number;
+      gridSize: number;
+      opdDisplayMode: string;
+      maxFrequencyLpmm?: number;
+      resolvedPlotPoints: number;
+      sampleFrequenciesLpmm: number[];
+      requestedFftSize: number;
+      mtfMethod: string;
+      showDiffLimit: boolean;
+    }
+  ) => {
+    const jobs: any[] = [];
+    let jobIndexCounter = 0;
+
+    // Phase 1: Build normal MTF jobs for each wavelength
+    for (let wli = 0; wli < wavelengths.length; wli++) {
+      const wl = wavelengths[wli];
+      jobs.push({
+        opdRequest: {
+          opticalSystemRows: params.opticalSystemRows,
+          wavelengthUm: wl,
+          displayMode: params.opdDisplayMode,
+        },
+        psfRequest: {
+          wavelengthUm: wl,
+        },
+        mtfRequest: {
+          wavelengthUm: wl,
+          maxFrequencyLpmm: params.maxFrequencyLpmm,
+          points: params.resolvedPlotPoints,
+          sampleFrequenciesLpmm: params.sampleFrequenciesLpmm,
+          method: params.mtfMethod,
+        },
+        meta: {
+          type: 'normal',
+          wli: wli,
+          wavelengthUm: wl,
+          jobIndex: jobIndexCounter,
+        },
+      });
+      jobIndexCounter++;
+    }
+
+    // Phase 2: Build ideal diffraction jobs (zero OPD) if enabled
+    if (params.showDiffLimit) {
+      for (let wli = 0; wli < wavelengths.length; wli++) {
+        const wl = wavelengths[wli];
+        jobs.push({
+          opdRequest: {
+            opticalSystemRows: params.opticalSystemRows,
+            wavelengthUm: wl,
+            displayMode: 'zero', // Signal zero OPD for ideal calculation
+          },
+          psfRequest: {
+            wavelengthUm: wl,
+          },
+          mtfRequest: {
+            wavelengthUm: wl,
+            maxFrequencyLpmm: params.maxFrequencyLpmm,
+            points: params.resolvedPlotPoints,
+            sampleFrequenciesLpmm: params.sampleFrequenciesLpmm,
+            method: params.mtfMethod,
+          },
+          meta: {
+            type: 'ideal',
+            wli: wli,
+            wavelengthUm: wl,
+            jobIndex: jobIndexCounter,
+          },
+        });
+        jobIndexCounter++;
+      }
+    }
+
+    // Phase 3: Build shared OPD request (base wavelength)
+    const baseWl = wavelengths[0] || 0.5876;
+    const shared = {
+      opdRequest: {
+        opticalSystemRows: params.opticalSystemRows,
+        wavelengthUm: baseWl,
+        displayMode: params.opdDisplayMode,
+      },
+    };
+
+    return { jobs, shared };
+  }, []);
+
+  /**
+   * Parse WASM batch MTF results, separating normal and ideal curves.
+   * Returns { normal: [...], ideal: [...] } where each contains per-wavelength MTF data.
+   */
+  const parseWasmBatchMtfResults = useCallback((results: any[], wavelengths: number[]) => {
+    const normal: any[] = Array(wavelengths.length).fill(null);
+    const ideal: any[] = Array(wavelengths.length).fill(null);
+
+    for (const result of results) {
+      const meta = result?.meta || {};
+      const type = meta.type || 'normal';
+      const wli = meta.wli;
+
+      if (!Number.isFinite(wli) || wli < 0 || wli >= wavelengths.length) continue;
+
+      const freq: number[] = Array.isArray(result?.sampledFrequenciesLpmm)
+        ? result.sampledFrequenciesLpmm
+        : (Array.isArray(result?.frequencyAxis) ? result.frequencyAxis : []);
+      const tan: number[] = Array.isArray(result?.sampledMtfTangential)
+        ? result.sampledMtfTangential
+        : (Array.isArray(result?.mtfTangential) ? result.mtfTangential : []);
+      const sag: number[] = Array.isArray(result?.sampledMtfSagittal)
+        ? result.sampledMtfSagittal
+        : (Array.isArray(result?.mtfSagittal) ? result.mtfSagittal : []);
+
+      const mtfData = { freq, tan, sag };
+
+      if (type === 'ideal') {
+        ideal[wli] = mtfData;
+      } else {
+        normal[wli] = mtfData;
+      }
+    }
+
+    return { normal, ideal };
+  }, []);
+
   // ─── Compute MTF ───────────────────────────────────────────────────────────
   const handleComputeMtf = useCallback(async () => {
     const container = chartRef.current;
@@ -580,12 +858,20 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
     }
     const samplingN = Number(sampling) || 256;
     const maxFreqN = Number(maxFreq) || 100;
-    const zeroPadTo = computeZeroPadTo(zeroPad, samplingN);
+    const resolvedPlotPoints = 21; // Fixed to 21 points for MTF sampling
+    const maxFreqForSampling = Number.isFinite(maxFreqN) && maxFreqN >= 0 ? maxFreqN : 100;
+    const sampleFrequenciesLpmm = Array.from({ length: resolvedPlotPoints }, (_, i) => {
+      const t = resolvedPlotPoints > 1 ? (i / (resolvedPlotPoints - 1)) : 0;
+      return maxFreqForSampling * t;
+    });
+    const requestedFftSize = samplingN;
     const opdDisplayMode = removePtd ? 'pistonTiltDefocusRemoved' : 'pistonTiltRemoved';
     const objIdxN = parseInt(objectIdx, 10) || 0;
     const sourceRows: any[] = typeof host?.getSourceRows === 'function'
       ? safeCall(() => host.getSourceRows(host.tableSource), []) : [];
-    const wavelengthList = buildWavelengthList(wlValue, sourceRows, primary);
+    const wavelengthEntries = buildWeightedWavelengthEntries(wlValue, sourceRows, primary);
+    const wavelengthList = wavelengthEntries.map((e) => e.wavelength);
+    const useWeightedComposite = wlValue === 'all' && wavelengthEntries.length > 1;
     try {
       if (!plotlyReady) throw new Error('Plotly is not loaded yet');
       if (typeof host?.runDesktopNativeOpdMapForPopup !== 'function') throw new Error('runDesktopNativeOpdMapForPopup unavailable');
@@ -593,6 +879,10 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
       if (typeof host?.runDesktopNativeMtfMapForPopup !== 'function') throw new Error('runDesktopNativeMtfMapForPopup unavailable');
       const traces: any[] = [];
       let nyquistGlobal = 0;
+      let compositeFreq: number[] | null = null;
+      let compositeTan: number[] | null = null;
+      let compositeSag: number[] | null = null;
+      let compositeDiff: Array<number | null> | null = null;
       const estimateFiniteGridRms = (grid: any): number => {
         if (!Array.isArray(grid) || grid.length === 0) return Number.NaN;
         let sum = 0;
@@ -618,12 +908,18 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
         const variance = Math.max(0, (sumSq / count) - (mean * mean));
         return Math.sqrt(variance);
       };
-      for (let wli = 0; wli < wavelengthList.length; wli++) {
+
+      // ── Phase 1: Parallel OPD acquisition ──
+      setProgress(5, 'Fetching OPD maps (parallel)...');
+      const opdResponses = await Promise.all(
+        wavelengthList.map(wl => 
+          host.runDesktopNativeOpdMapForPopup({ objectIndex: objIdxN, gridSize: samplingN, wavelengthUm: wl, opdDisplayMode })
+        )
+      );
+
+      // ── Phase 2: Build OPD grids from responses (sequential but fast) ──
+      const opdGrids = opdResponses.map((nativeOpdResp, wli) => {
         const wl = wavelengthList[wli];
-        const titleNm = (wl * 1000).toFixed(1);
-        const baseProgress = (wli / Math.max(1, wavelengthList.length)) * 80;
-        setProgress(10 + baseProgress, `λ=${titleNm}nm: OPD...`);
-        const nativeOpdResp = await host.runDesktopNativeOpdMapForPopup({ objectIndex: objIdxN, gridSize: samplingN, wavelengthUm: wl, opdDisplayMode });
         const s = samplingN;
         const opdGrid: Float32Array[] = Array.from({ length: s }, () => new Float32Array(s));
         const ampGrid: Float32Array[] = Array.from({ length: s }, () => new Float32Array(s));
@@ -646,8 +942,16 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
             ampGrid[iy][ix] = 1.0;
           }
         }
-        const opticalRows: any[] = typeof host?.getOpticalSystemRows === 'function'
-          ? safeCall(() => host.getOpticalSystemRows(host.tableOpticalSystem), []) : [];
+        return { opdGrid, ampGrid, maskGrid, displayOpdGrid };
+      });
+
+      // ── Phase 3: Calculate PSF parameters (pupil diameter, focal length) ──
+      const opticalRows: any[] = typeof host?.getOpticalSystemRows === 'function'
+        ? safeCall(() => host.getOpticalSystemRows(host.tableOpticalSystem), []) : [];
+      const pupilDiameters: number[] = [];
+      const focalLengths: number[] = [];
+
+      for (const wl of wavelengthList) {
         let pupilDiameterMm = 10.0;
         let focalLengthMm = NaN;
         try {
@@ -680,27 +984,82 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
           } catch (_) {}
         }
         if (!(Number.isFinite(focalLengthMm) && focalLengthMm > 0)) focalLengthMm = 100.0;
-        const minRecommendedFftSize = 512;
-        const requestedFftSize = (!zeroPadTo || zeroPadTo === 0)
-          ? Math.max(samplingN, minRecommendedFftSize) : Math.max(samplingN, zeroPadTo);
-        const basePixelPitchUm = (wl * Math.abs(focalLengthMm)) / Math.max(1e-12, Math.abs(pupilDiameterMm));
+        
+        pupilDiameters.push(pupilDiameterMm);
+        focalLengths.push(focalLengthMm);
+      }
+
+      // ── Phase 4: Parallel PSF+MTF calculations ──
+      setProgress(10, 'Computing PSF/MTF (parallel)...');
+      const psfMtfCalculations = wavelengthList.map(async (wl, wli) => {
+        const basePixelPitchUm = (wl * Math.abs(focalLengths[wli])) / Math.max(1e-12, Math.abs(pupilDiameters[wli]));
         const pixelSizeUm = basePixelPitchUm * (samplingN / requestedFftSize);
-        setProgress(20 + baseProgress, `λ=${titleNm}nm: PSF...`);
+        const grids = opdGrids[wli];
+
         const nativePsfResp = await host.runDesktopNativePsfMapForPopup({
-          gridOpd: Array.from({ length: s }, (_, iy) => Array.from(opdGrid[iy] || [])),
-          gridAmplitude: Array.from({ length: s }, (_, iy) => Array.from(ampGrid[iy] || [])),
-          pupilMask: Array.from({ length: s }, (_, iy) => Array.from(maskGrid[iy] || [])),
+          gridOpd: Array.from({ length: samplingN }, (_, iy) => Array.from(grids.opdGrid[iy] || [])),
+          gridAmplitude: Array.from({ length: samplingN }, (_, iy) => Array.from(grids.ampGrid[iy] || [])),
+          pupilMask: Array.from({ length: samplingN }, (_, iy) => Array.from(grids.maskGrid[iy] || [])),
           wavelengthUm: wl, pixelSizeUm, removeTilt: false, zeroPadTo: requestedFftSize, recenterIfWrapped: false,
         });
-        setProgress(30 + baseProgress, `λ=${titleNm}nm: MTF...`);
+
         const mtfResp = await host.runDesktopNativeMtfMapForPopup({
           psfData: nativePsfResp?.psfData, pixelSizeUm,
-          maxFrequencyLpmm: Number.isFinite(maxFreqN) ? maxFreqN : undefined, points: 121,
+          maxFrequencyLpmm: Number.isFinite(maxFreqN) ? maxFreqN : undefined,
+          points: resolvedPlotPoints,
+          sampleFrequenciesLpmm,
+          directEvalOnly: true,
+          method: mtfMethod,
         });
-        const freq: number[] = Array.isArray(mtfResp?.frequencyAxis) ? mtfResp.frequencyAxis : [];
-        let tan: number[] = Array.isArray(mtfResp?.mtfTangential) ? mtfResp.mtfTangential : [];
-        let sag: number[] = Array.isArray(mtfResp?.mtfSagittal) ? mtfResp.mtfSagittal : [];
+
+        return { wli, wl, nativePsfResp, mtfResp, pixelSizeUm, grids };
+      });
+
+      const psfMtfResults = await Promise.all(psfMtfCalculations);
+
+      // ── Phase 5: Process results and render ──
+      for (const result of psfMtfResults) {
+        const { wli, wl, nativePsfResp, mtfResp, pixelSizeUm, grids } = result;
+        const displayOpdGrid = grids.displayOpdGrid;
+        const maskGrid = grids.maskGrid;
+        const ampGrid = grids.ampGrid;
+        const s = samplingN;
+        
+        const wlWeight = Number.isFinite(Number(wavelengthEntries[wli]?.weight))
+          ? Number(wavelengthEntries[wli]?.weight)
+          : (1 / Math.max(1, wavelengthList.length));
+        const titleNm = (wl * 1000).toFixed(1);
+        const baseProgress = (wli / Math.max(1, wavelengthList.length)) * 80;
+        setProgress(45 + baseProgress, `λ=${titleNm}nm: Processing...`);
+
+        const freq: number[] = Array.isArray(mtfResp?.sampledFrequenciesLpmm) && mtfResp.sampledFrequenciesLpmm.length > 0
+          ? mtfResp.sampledFrequenciesLpmm
+          : (Array.isArray(mtfResp?.frequencyAxis) ? mtfResp.frequencyAxis : []);
+        let tan: number[] = Array.isArray(mtfResp?.sampledMtfTangential) && mtfResp.sampledMtfTangential.length === freq.length
+          ? mtfResp.sampledMtfTangential
+          : (Array.isArray(mtfResp?.mtfTangential) ? mtfResp.mtfTangential : []);
+        let sag: number[] = Array.isArray(mtfResp?.sampledMtfSagittal) && mtfResp.sampledMtfSagittal.length === freq.length
+          ? mtfResp.sampledMtfSagittal
+          : (Array.isArray(mtfResp?.mtfSagittal) ? mtfResp.mtfSagittal : []);
         if (!freq.length || !tan.length || !sag.length) throw new Error('MTF result does not contain valid curves');
+        if (freq.some((value) => Math.abs(Number(value) - 10) < 1e-9)) {
+          console.info('[MTF Compare] regular', {
+            wavelengthUm: wl,
+            objectIndex: objIdxN,
+            samplingSize: samplingN,
+            pixelSizeUm,
+            frequencyLpmm: freq,
+            tangentialAt10: tan[freq.findIndex((value) => Math.abs(Number(value) - 10) < 1e-9)],
+            sagittalAt10: sag[freq.findIndex((value) => Math.abs(Number(value) - 10) < 1e-9)],
+            opdBackend: opdResponses[wli]?.backend,
+            opdTargetSurface: opdResponses[wli]?.targetSurface,
+            opdPupilSamplingMode: opdResponses[wli]?.pupilSamplingMode,
+            opdPupilRadiusMm: opdResponses[wli]?.effectivePupilRadiusMm,
+            opdHitRate: Number(opdResponses[wli]?.sampleCount) > 0
+              ? Number(opdResponses[wli]?.hitCount || 0) / Number(opdResponses[wli]?.sampleCount)
+              : 0,
+          });
+        }
 
         const currentWavefrontRms = estimateFiniteGridRms(displayOpdGrid);
         const forceIdealParaxialMtf = isIdealParaxialOnlySystem(opticalRows)
@@ -708,29 +1067,42 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
           && Number.isFinite(currentWavefrontRms)
           && currentWavefrontRms <= 2e-2;
         let idealDiffCurve: Array<number | null> | null = null;
-        if (showDiffLimit || forceIdealParaxialMtf) {
+        
+        // ── Parallel ideal diffraction calculation ──
+        const computeIdealDiffCurve = (async () => {
+          if (!showDiffLimit && !forceIdealParaxialMtf) return null;
           try {
             const zeroOpdGrid = Array.from({ length: s }, () => Array(s).fill(0));
-            const idealNativePsfResp = await host.runDesktopNativePsfMapForPopup({
-              gridOpd: zeroOpdGrid,
-              gridAmplitude: Array.from({ length: s }, (_, iy) => Array.from(ampGrid[iy] || [])),
-              pupilMask: Array.from({ length: s }, (_, iy) => Array.from(maskGrid[iy] || [])),
-              wavelengthUm: wl,
-              pixelSizeUm,
-              removeTilt: false,
-              zeroPadTo: requestedFftSize,
-              recenterIfWrapped: false,
-            });
-            const idealMtfResp = await host.runDesktopNativeMtfMapForPopup({
-              psfData: idealNativePsfResp?.psfData,
+            const [idealPsfResp, idealMtfResp] = await Promise.all([
+              host.runDesktopNativePsfMapForPopup({
+                gridOpd: zeroOpdGrid,
+                gridAmplitude: Array.from({ length: s }, (_, iy) => Array.from(ampGrid[iy] || [])),
+                pupilMask: Array.from({ length: s }, (_, iy) => Array.from(maskGrid[iy] || [])),
+                wavelengthUm: wl,
+                pixelSizeUm,
+                removeTilt: false,
+                zeroPadTo: requestedFftSize,
+                recenterIfWrapped: false,
+              }),
+              Promise.resolve(null), // placeholder for PSF completion
+            ]);
+            const idealMtfRespResult = await host.runDesktopNativeMtfMapForPopup({
+              psfData: idealPsfResp?.psfData,
               pixelSizeUm,
               maxFrequencyLpmm: Number.isFinite(maxFreqN) ? maxFreqN : undefined,
-              points: 121,
+              points: resolvedPlotPoints,
+              sampleFrequenciesLpmm,
+              directEvalOnly: true,
+              method: mtfMethod,
             });
-            const idealTan = Array.isArray(idealMtfResp?.mtfTangential) ? idealMtfResp.mtfTangential : [];
-            const idealSag = Array.isArray(idealMtfResp?.mtfSagittal) ? idealMtfResp.mtfSagittal : [];
+            const idealTan = Array.isArray(idealMtfRespResult?.sampledMtfTangential)
+              ? idealMtfRespResult.sampledMtfTangential
+              : (Array.isArray(idealMtfRespResult?.mtfTangential) ? idealMtfRespResult.mtfTangential : []);
+            const idealSag = Array.isArray(idealMtfRespResult?.sampledMtfSagittal)
+              ? idealMtfRespResult.sampledMtfSagittal
+              : (Array.isArray(idealMtfRespResult?.mtfSagittal) ? idealMtfRespResult.mtfSagittal : []);
             if ((idealTan.length === freq.length) || (idealSag.length === freq.length)) {
-              idealDiffCurve = freq.map((_, i) => {
+              const curve = freq.map((_, i) => {
                 const tv = Number(idealTan[i]);
                 const sv = Number(idealSag[i]);
                 if (Number.isFinite(tv) && Number.isFinite(sv)) return Math.max(0, Math.min(1, 0.5 * (tv + sv)));
@@ -738,12 +1110,17 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
                 if (Number.isFinite(sv)) return Math.max(0, Math.min(1, sv));
                 return null;
               });
-              if (idealDiffCurve.length > 0 && idealDiffCurve[0] !== null) idealDiffCurve[0] = 1.0;
+              if (curve.length > 0 && curve[0] !== null) curve[0] = 1.0;
+              return curve;
             }
+            return null;
           } catch (_) {
-            idealDiffCurve = null;
+            return null;
           }
-        }
+        })();
+        
+        // Execute ideal diffraction in parallel with subsequent calculations
+        idealDiffCurve = await computeIdealDiffCurve;
 
         const clampToEnvelope = (vals: number[]) => vals.map((v, i) => {
           const raw = Number(v);
@@ -763,9 +1140,24 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
           sag = idealDiffCurve.slice() as number[];
         }
 
-        const color = getColorForWavelength(wl);
-        traces.push({ x: freq, y: tan, type: 'scatter', mode: 'lines', name: `Tangential (${titleNm}nm)`, line: { color, width: 2, dash: 'solid' } });
-        traces.push({ x: freq, y: sag, type: 'scatter', mode: 'lines', name: `Sagittal (${titleNm}nm)`, line: { color, width: 2, dash: 'dot' } });
+        if (useWeightedComposite) {
+          if (!compositeFreq || !compositeTan || !compositeSag) {
+            compositeFreq = freq.slice();
+            compositeTan = new Array(freq.length).fill(0);
+            compositeSag = new Array(freq.length).fill(0);
+          }
+          const n = Math.min(compositeFreq.length, freq.length, compositeTan.length, compositeSag.length, tan.length, sag.length);
+          for (let i = 0; i < n; i++) {
+            const tv = Number(tan[i]);
+            const sv = Number(sag[i]);
+            if (Number.isFinite(tv)) compositeTan[i] += wlWeight * tv;
+            if (Number.isFinite(sv)) compositeSag[i] += wlWeight * sv;
+          }
+        } else {
+          const color = getColorForWavelength(wl);
+          traces.push({ x: freq, y: tan, type: 'scatter', mode: 'lines', name: `Tangential (${titleNm}nm)`, line: { color, width: 2, dash: 'solid' } });
+          traces.push({ x: freq, y: sag, type: 'scatter', mode: 'lines', name: `Sagittal (${titleNm}nm)`, line: { color, width: 2, dash: 'dot' } });
+        }
         const nyquist = Number(mtfResp?.nyquistLpmm);
         if (Number.isFinite(nyquist) && nyquist > 0) nyquistGlobal = Math.max(nyquistGlobal, nyquist);
         if (showDiffLimit) {
@@ -774,7 +1166,7 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
             if (Array.isArray(idealDiffCurve) && idealDiffCurve.length === freq.length) {
               diffY = idealDiffCurve.slice();
             } else {
-              const fNumber = Math.abs(focalLengthMm) / Math.max(1e-12, Math.abs(pupilDiameterMm));
+              const fNumber = Math.abs(focalLengths[wli]) / Math.max(1e-12, Math.abs(pupilDiameters[wli]));
               if (Number.isFinite(fNumber) && fNumber > 0) {
                 const cutoff = 1000.0 / (Math.max(1e-12, wl) * fNumber);
                 diffY = freq.map(f => {
@@ -788,9 +1180,54 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
               }
             }
             if (Array.isArray(diffY)) {
-              traces.push({ x: freq, y: diffY, type: 'scatter', mode: 'lines', name: `Diff. Limit (${titleNm}nm)`, line: { color, width: 1.5, dash: 'dash' } });
+              if (useWeightedComposite) {
+                if (!compositeDiff || !compositeFreq) {
+                  compositeDiff = freq.map(() => 0);
+                }
+                const n = Math.min(compositeDiff.length, diffY.length);
+                for (let i = 0; i < n; i++) {
+                  const dv = Number(diffY[i]);
+                  if (Number.isFinite(dv) && compositeDiff[i] !== null) {
+                    compositeDiff[i] = Number(compositeDiff[i] || 0) + wlWeight * dv;
+                  }
+                }
+              } else {
+                const color = getColorForWavelength(wl);
+                traces.push({ x: freq, y: diffY, type: 'scatter', mode: 'lines', name: `Diff. Limit (${titleNm}nm)`, line: { color, width: 1.5, dash: 'dash' } });
+              }
             }
           } catch (_) {}
+        }
+      }
+      if (useWeightedComposite && compositeFreq && compositeTan && compositeSag) {
+        if (compositeTan.length > 0) compositeTan[0] = 1;
+        if (compositeSag.length > 0) compositeSag[0] = 1;
+        traces.push({
+          x: compositeFreq,
+          y: compositeTan,
+          type: 'scatter',
+          mode: 'lines',
+          name: 'Tangential (Weighted Composite)',
+          line: { color: '#1f4ed8', width: 2, dash: 'solid' }
+        });
+        traces.push({
+          x: compositeFreq,
+          y: compositeSag,
+          type: 'scatter',
+          mode: 'lines',
+          name: 'Sagittal (Weighted Composite)',
+          line: { color: '#1f4ed8', width: 2, dash: 'dot' }
+        });
+        if (showDiffLimit && Array.isArray(compositeDiff) && compositeDiff.length === compositeFreq.length) {
+          if (compositeDiff.length > 0 && compositeDiff[0] !== null) compositeDiff[0] = 1;
+          traces.push({
+            x: compositeFreq,
+            y: compositeDiff,
+            type: 'scatter',
+            mode: 'lines',
+            name: 'Diff. Limit (Weighted Composite)',
+            line: { color: '#1f4ed8', width: 1.5, dash: 'dash' }
+          });
         }
       }
       if (!traces.length) throw new Error('MTF did not produce any traces');
@@ -801,13 +1238,25 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
         xaxis: { title: 'Spatial frequency (lp/mm)', ...(Number.isFinite(xMax) ? { range: [0, xMax] } : {}) },
         yaxis: { title: 'MTF', range: [0, 1.05] },
         showlegend: true,
-      }, { responsive: true });
+      }, {
+        responsive: true,
+        displayModeBar: 'hover',
+        modeBarButtons: [[
+          'toImage',
+          'zoom2d',
+          'pan2d',
+          'zoomIn2d',
+          'zoomOut2d',
+          'autoScale2d',
+          'resetScale2d'
+        ]]
+      });
       hideProgress();
     } catch (err: any) {
       setProgress(100, 'Failed');
       setErrorMsg(String(err?.message ?? err ?? 'Unknown error'));
     }
-  }, [w, wavelength, objectIdx, sampling, zeroPad, removePtd, maxFreq, showDiffLimit, plotlyReady, setProgress, hideProgress]);
+  }, [w, wavelength, objectIdx, sampling, removePtd, maxFreq, showDiffLimit, mtfMethod, plotlyReady, setProgress, hideProgress]);
 
   // ─── Compute Through-Focus MTF ─────────────────────────────────────────────
   const handleComputeThroughFocusMtf = useCallback(async () => {
@@ -822,11 +1271,13 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
       return;
     }
     const samplingN = Number(sampling) || 256;
-    const zeroPadTo = computeZeroPadTo(zeroPad, samplingN);
+    const zeroPadTo = samplingN;
     const opdDisplayMode = removePtd ? 'pistonTiltDefocusRemoved' : 'pistonTiltRemoved';
     const sourceRows: any[] = typeof w.getSourceRows === 'function'
       ? safeCall(() => w.getSourceRows(w.tableSource), []) : [];
-    const wavelengthList = buildWavelengthList(wlValue, sourceRows, primary);
+    const wavelengthEntries = buildWeightedWavelengthEntries(wlValue, sourceRows, primary);
+    const wavelengthList = wavelengthEntries.map((e) => e.wavelength);
+    const useWeightedComposite = wlValue === 'all' && wavelengthEntries.length > 1;
     const targetFreqN = Number(targetFreq) || 10;
     const defocusMinN = Number(defocusMin);
     const defocusMaxN = Number(defocusMax);
@@ -834,23 +1285,22 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
     const objIdxN = parseInt(objectIdx, 10) || 0;
     try {
       if (!plotlyReady) throw new Error('Plotly is not loaded yet');
-      const throughFocusRunner = (!isTauriRuntime() && typeof w.runPortableThroughFocusMtfForPopup === 'function')
-        ? w.runPortableThroughFocusMtfForPopup
-        : (typeof w.runDesktopNativeThroughFocusMtfForPopup === 'function'
-          ? w.runDesktopNativeThroughFocusMtfForPopup
-          : (typeof w.runPortableThroughFocusMtfForPopup === 'function' ? w.runPortableThroughFocusMtfForPopup : null));
+      const throughFocusRunner = typeof w.runDesktopNativeThroughFocusMtfForPopup === 'function'
+        ? w.runDesktopNativeThroughFocusMtfForPopup
+        : (typeof w.runPortableThroughFocusMtfForPopup === 'function' ? w.runPortableThroughFocusMtfForPopup : null);
       if (typeof throughFocusRunner !== 'function') throw new Error('Through-Focus MTF runner unavailable');
-      setProgress(0, 'Starting...');
+      setProgress(0, formatAnalysisProgress('Through-Focus MTF', 'Starting...'));
       await new Promise(r => setTimeout(r, 0));
       let lastProgress = 20;
-      setProgress(lastProgress, 'Computing Through-Focus MTF...');
+      setProgress(lastProgress, formatAnalysisProgress('Through-Focus MTF', 'Computing...'));
       const nativeResp = await throughFocusRunner({
         objectIndex: objIdxN, wavelengths: wavelengthList,
         targetFrequencyLpmm: targetFreqN, defocusMinMm: defocusMinN, defocusMaxMm: defocusMaxN,
         steps: stepsN, samplingSize: samplingN, zeroPadTo, opdDisplayMode,
+        method: mtfMethod,
         onProgress: (evt: any) => {
           const p = Number(evt?.percent);
-          const msg = String(evt?.message || 'Computing Through-Focus MTF...');
+          const msg = formatAnalysisProgress('Through-Focus MTF', evt?.message || 'Computing...');
           if (Number.isFinite(p)) { lastProgress = Math.max(lastProgress, p); setProgress(lastProgress, msg); }
           else setProgress(lastProgress, msg);
         },
@@ -859,29 +1309,78 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
       const series: any[] = Array.isArray(nativeResp?.series) ? nativeResp.series : [];
       if (!xAxis.length || !series.length) throw new Error('Through-Focus MTF did not produce valid data');
       const traces: any[] = [];
-      for (const s of series) {
-        const wl = Number(s.wavelengthUm);
-        const nm = Number.isFinite(wl) ? (wl * 1000).toFixed(1) : 'N/A';
-        const color = getColorForWavelength(wl);
-        const tan: number[] = Array.isArray(s.mtfTangential) ? s.mtfTangential : [];
-        const sag: number[] = Array.isArray(s.mtfSagittal) ? s.mtfSagittal : [];
-        traces.push({ x: xAxis, y: tan, type: 'scatter', mode: 'lines', name: `Meridional (${nm}nm)`, line: { color, width: 2, dash: 'solid' } });
-        traces.push({ x: xAxis, y: sag, type: 'scatter', mode: 'lines', name: `Sagittal (${nm}nm)`, line: { color, width: 2, dash: 'dot' } });
+      if (useWeightedComposite) {
+        const tanComposite = new Array(xAxis.length).fill(0);
+        const sagComposite = new Array(xAxis.length).fill(0);
+        const availableWeight = series.reduce((sum, entry) => {
+          const weight = getCompositeWeightForWavelength(wavelengthEntries, Number(entry?.wavelengthUm));
+          return sum + (weight > 0 ? weight : 0);
+        }, 0);
+        for (const s of series) {
+          const wl = Number(s?.wavelengthUm);
+          const rawWeight = getCompositeWeightForWavelength(wavelengthEntries, wl);
+          const ww = availableWeight > 0 ? rawWeight / availableWeight : 0;
+          if (!(ww > 0)) continue;
+          const tan: number[] = Array.isArray(s?.mtfTangential) ? s.mtfTangential : [];
+          const sag: number[] = Array.isArray(s?.mtfSagittal) ? s.mtfSagittal : [];
+          const n = Math.min(xAxis.length, tanComposite.length, sagComposite.length, tan.length, sag.length);
+          for (let i = 0; i < n; i++) {
+            const tv = Number(tan[i]);
+            const sv = Number(sag[i]);
+            if (Number.isFinite(tv)) tanComposite[i] += ww * tv;
+            if (Number.isFinite(sv)) sagComposite[i] += ww * sv;
+          }
+        }
+        // NOTE: Do NOT force [0] = 1 for defocus-axis TF-MTF. The [0] position
+        // represents defocusMinMm, not the DC (0 frequency) component.
+        // Only frequency-axis MTF should have [0] = 1 (representing 0 lp/mm).
+        const tanCurve = buildPchipCurve(xAxis, tanComposite);
+        const sagCurve = buildPchipCurve(xAxis, sagComposite);
+        traces.push({ x: tanCurve.x, y: tanCurve.y, type: 'scatter', mode: 'lines', name: 'Meridional (Weighted Composite)', line: { color: '#1f4ed8', width: 2, dash: 'solid' } });
+        traces.push({ x: xAxis, y: tanComposite, type: 'scatter', mode: 'markers', name: 'Meridional computed points', showlegend: false, marker: { color: '#1f4ed8', size: 6 } });
+        traces.push({ x: sagCurve.x, y: sagCurve.y, type: 'scatter', mode: 'lines', name: 'Sagittal (Weighted Composite)', line: { color: '#1f4ed8', width: 2, dash: 'dot' } });
+        traces.push({ x: xAxis, y: sagComposite, type: 'scatter', mode: 'markers', name: 'Sagittal computed points', showlegend: false, marker: { color: '#1f4ed8', size: 6, symbol: 'diamond' } });
+      } else {
+        for (const s of series) {
+          const wl = Number(s.wavelengthUm);
+          const nm = Number.isFinite(wl) ? (wl * 1000).toFixed(1) : 'N/A';
+          const color = getColorForWavelength(wl);
+          const tan: number[] = Array.isArray(s.mtfTangential) ? s.mtfTangential : [];
+          const sag: number[] = Array.isArray(s.mtfSagittal) ? s.mtfSagittal : [];
+          const tanCurve = buildPchipCurve(xAxis, tan);
+          const sagCurve = buildPchipCurve(xAxis, sag);
+          traces.push({ x: tanCurve.x, y: tanCurve.y, type: 'scatter', mode: 'lines', name: `Meridional (${nm}nm)`, line: { color, width: 2, dash: 'solid' } });
+          traces.push({ x: xAxis, y: tan, type: 'scatter', mode: 'markers', name: `Meridional computed points (${nm}nm)`, showlegend: false, marker: { color, size: 6 } });
+          traces.push({ x: sagCurve.x, y: sagCurve.y, type: 'scatter', mode: 'lines', name: `Sagittal (${nm}nm)`, line: { color, width: 2, dash: 'dot' } });
+          traces.push({ x: xAxis, y: sag, type: 'scatter', mode: 'markers', name: `Sagittal computed points (${nm}nm)`, showlegend: false, marker: { color, size: 6, symbol: 'diamond' } });
+        }
       }
-      setProgress(85, 'Rendering...');
+      setProgress(85, formatAnalysisProgress('Through-Focus MTF', 'Rendering...'));
       await (window as any).Plotly.newPlot(container, traces, {
         title: `${Number.isFinite(targetFreqN) ? targetFreqN.toFixed(1) : 10} lp/mm`,
         xaxis: { title: 'Defocus shift (mm)' },
         yaxis: { title: 'MTF', range: [0, 1.05] },
         margin: { l: 60, r: 20, t: 50, b: 50 },
         showlegend: true,
-      }, { responsive: true, displaylogo: false });
+      }, {
+        responsive: true,
+        displayModeBar: 'hover',
+        modeBarButtons: [[
+          'toImage',
+          'zoom2d',
+          'pan2d',
+          'zoomIn2d',
+          'zoomOut2d',
+          'autoScale2d',
+          'resetScale2d'
+        ]]
+      });
       hideProgress();
     } catch (err: any) {
-      setProgress(100, 'Failed');
+      setProgress(100, formatAnalysisProgress('Through-Focus MTF', 'Failed'));
       setErrorMsg(String(err?.message ?? err ?? 'Unknown error'));
     }
-  }, [w, wavelength, objectIdx, sampling, zeroPad, removePtd, targetFreq, defocusMin, defocusMax, tfSteps, plotlyReady, setProgress, hideProgress]);
+  }, [w, wavelength, objectIdx, sampling, removePtd, targetFreq, defocusMin, defocusMax, tfSteps, mtfMethod, plotlyReady, setProgress, hideProgress]);
 
   // ─── Compute Field MTF ─────────────────────────────────────────────────────
   // Rust+WASM native path (runNativeFieldMtfMap). Both Tauri and Web go through
@@ -898,28 +1397,33 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
       return;
     }
     const samplingN = Number(sampling) || 256;
-    const zeroPadTo = computeZeroPadTo(zeroPad, samplingN);
+    const zeroPadTo = samplingN;
     const opdDisplayMode = removePtd ? 'pistonTiltDefocusRemoved' : 'pistonTiltRemoved';
     const host = getBestAnalysisWindow();
     const { opticalSystemRows, sourceRows, objectRows } = getRowsFromWindow(host);
-    const wavelengthList = buildWavelengthList(wlValue, sourceRows, primary);
+    const wavelengthEntries = buildWeightedWavelengthEntries(wlValue, sourceRows, primary);
+    const wavelengthList = wavelengthEntries.map((e) => e.wavelength);
+    const useWeightedComposite = wlValue === 'all' && wavelengthEntries.length > 1;
     const axisInfo = getAxisInfo();
     const forcedPupilSamplingMode = getForcedInfinitePupilMode();
     const fieldMinN = Number(fieldMin);
     const fieldMaxN = Number(fieldMax) || 10;
     const stepsN = Number(fieldSteps) || 21;
     const freq1N = Number(freq1) || 10;
-    const freq2N = Number(freq2) || 30;
+    const freq2N = Number(freq2) || 20;
+    const freq3N = Number(freq3) || 40;
     try {
       if (!plotlyReady) throw new Error('Plotly is not loaded yet');
-      setProgress(0, 'Starting...');
+      setProgress(0, formatAnalysisProgress('Field MTF', 'Starting...'));
       await new Promise(r => setTimeout(r, 0));
-      setProgress(20, 'Computing Object MTF via Rust...');
+      setProgress(20, formatAnalysisProgress('Field MTF', 'Computing via Rust...'));
       const commonPayload = {
         sampleFromObjectRows: false,
         wavelengths: wavelengthList,
+        method: mtfMethod,
         firstFrequencyLpmm: freq1N,
         secondFrequencyLpmm: freq2N,
+        thirdFrequencyLpmm: freq3N,
         fieldMin: fieldMinN,
         fieldMax: fieldMaxN,
         steps: stepsN,
@@ -930,7 +1434,7 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
         fieldAxisMode: axisInfo.mode,
         onProgress: (evt: any) => {
           const p = Number(evt?.percent);
-          const msg = String(evt?.message || 'Computing Object MTF via Rust...');
+          const msg = formatAnalysisProgress('Field MTF', evt?.message || 'Computing via Rust...');
           if (Number.isFinite(p)) setProgress(p, msg);
           else setProgress(20, msg);
         },
@@ -954,62 +1458,174 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
       }
       const xAxis: number[] = Array.isArray((nativeResp as any)?.xAxis) ? (nativeResp as any).xAxis : [];
       const series: any[] = Array.isArray((nativeResp as any)?.series) ? (nativeResp as any).series : [];
-      if (!xAxis.length || !series.length) throw new Error('Object MTF did not produce valid data');
+      if (!xAxis.length || !series.length) throw new Error('Field MTF did not produce valid data');
       const firstFreqText = String(Number.isFinite(freq1N) ? freq1N.toFixed(1) : '10.0');
-      const secondFreqText = String(Number.isFinite(freq2N) ? freq2N.toFixed(1) : '30.0');
+      const secondFreqText = String(Number.isFinite(freq2N) ? freq2N.toFixed(1) : '20.0');
+      const thirdFreqText = String(Number.isFinite(freq3N) ? freq3N.toFixed(1) : '40.0');
+      const freq1Color = '#1d4ed8';
+      const freq2Color = '#d97706';
+      const freq3Color = '#059669';
       const traces: any[] = [];
-      for (const s of series) {
-        const wl = Number(s.wavelengthUm);
-        const nm = Number.isFinite(wl) ? (wl * 1000).toFixed(1) : 'N/A';
-        const color = getColorForWavelength(wl);
+      if (useWeightedComposite) {
+        const meridionalFirstComposite = new Array(xAxis.length).fill(0);
+        const sagittalFirstComposite = new Array(xAxis.length).fill(0);
+        const meridionalSecondComposite = new Array(xAxis.length).fill(0);
+        const sagittalSecondComposite = new Array(xAxis.length).fill(0);
+        const meridionalThirdComposite = new Array(xAxis.length).fill(0);
+        const sagittalThirdComposite = new Array(xAxis.length).fill(0);
+        for (let si = 0; si < series.length; si++) {
+          const s = series[si];
+          const wl = Number(s?.wavelengthUm);
+          const ww = getCompositeWeightForWavelength(wavelengthEntries, wl);
+          if (!(ww > 0)) continue;
+          const m1 = Array.isArray(s?.meridionalFirst) ? s.meridionalFirst : [];
+          const s1 = Array.isArray(s?.sagittalFirst) ? s.sagittalFirst : [];
+          const m2 = Array.isArray(s?.meridionalSecond) ? s.meridionalSecond : [];
+          const s2 = Array.isArray(s?.sagittalSecond) ? s.sagittalSecond : [];
+          const m3 = Array.isArray(s?.meridionalThird) ? s.meridionalThird : [];
+          const s3v = Array.isArray(s?.sagittalThird) ? s.sagittalThird : [];
+          const n = Math.min(xAxis.length, m1.length, s1.length, m2.length, s2.length, m3.length, s3v.length);
+          for (let i = 0; i < n; i++) {
+            const vM1 = Number(m1[i]);
+            const vS1 = Number(s1[i]);
+            const vM2 = Number(m2[i]);
+            const vS2 = Number(s2[i]);
+            const vM3 = Number(m3[i]);
+            const vS3 = Number(s3v[i]);
+            if (Number.isFinite(vM1)) meridionalFirstComposite[i] += ww * vM1;
+            if (Number.isFinite(vS1)) sagittalFirstComposite[i] += ww * vS1;
+            if (Number.isFinite(vM2)) meridionalSecondComposite[i] += ww * vM2;
+            if (Number.isFinite(vS2)) sagittalSecondComposite[i] += ww * vS2;
+            if (Number.isFinite(vM3)) meridionalThirdComposite[i] += ww * vM3;
+            if (Number.isFinite(vS3)) sagittalThirdComposite[i] += ww * vS3;
+          }
+        }
         traces.push({
           x: xAxis,
-          y: Array.isArray(s.meridionalFirst) ? s.meridionalFirst : [],
+          y: meridionalFirstComposite,
           type: 'scatter', mode: 'lines',
-          name: `Meridional ${firstFreqText} lp/mm (${nm}nm)`,
-          line: { color, width: 2, dash: 'solid' },
+          name: `Meridional ${firstFreqText} lp/mm (Weighted Composite)`,
+          line: { color: freq1Color, width: 2, dash: 'dot' },
         });
         traces.push({
           x: xAxis,
-          y: Array.isArray(s.sagittalFirst) ? s.sagittalFirst : [],
+          y: sagittalFirstComposite,
           type: 'scatter', mode: 'lines',
-          name: `Sagittal ${firstFreqText} lp/mm (${nm}nm)`,
-          line: { color, width: 2, dash: 'dot' },
+          name: `Sagittal ${firstFreqText} lp/mm (Weighted Composite)`,
+          line: { color: freq1Color, width: 2, dash: 'solid' },
         });
         traces.push({
           x: xAxis,
-          y: Array.isArray(s.meridionalSecond) ? s.meridionalSecond : [],
+          y: meridionalSecondComposite,
           type: 'scatter', mode: 'lines',
-          name: `Meridional ${secondFreqText} lp/mm (${nm}nm)`,
-          line: { color, width: 2, dash: 'dash' },
+          name: `Meridional ${secondFreqText} lp/mm (Weighted Composite)`,
+          line: { color: freq2Color, width: 2, dash: 'dot' },
         });
         traces.push({
           x: xAxis,
-          y: Array.isArray(s.sagittalSecond) ? s.sagittalSecond : [],
+          y: sagittalSecondComposite,
           type: 'scatter', mode: 'lines',
-          name: `Sagittal ${secondFreqText} lp/mm (${nm}nm)`,
-          line: { color, width: 2, dash: 'dashdot' },
+          name: `Sagittal ${secondFreqText} lp/mm (Weighted Composite)`,
+          line: { color: freq2Color, width: 2, dash: 'solid' },
         });
+        traces.push({
+          x: xAxis,
+          y: meridionalThirdComposite,
+          type: 'scatter', mode: 'lines',
+          name: `Meridional ${thirdFreqText} lp/mm (Weighted Composite)`,
+          line: { color: freq3Color, width: 2, dash: 'dot' },
+        });
+        traces.push({
+          x: xAxis,
+          y: sagittalThirdComposite,
+          type: 'scatter', mode: 'lines',
+          name: `Sagittal ${thirdFreqText} lp/mm (Weighted Composite)`,
+          line: { color: freq3Color, width: 2, dash: 'solid' },
+        });
+      } else {
+        for (let si = 0; si < series.length; si++) {
+          const s = series[si];
+          const wl = Number(s.wavelengthUm);
+          const nm = Number.isFinite(wl) ? (wl * 1000).toFixed(1) : 'N/A';
+          traces.push({
+            x: xAxis,
+            y: Array.isArray(s.meridionalFirst) ? s.meridionalFirst : [],
+            type: 'scatter', mode: 'lines',
+            name: `Meridional ${firstFreqText} lp/mm (${nm}nm)`,
+            line: { color: freq1Color, width: 2, dash: 'dot' },
+          });
+          traces.push({
+            x: xAxis,
+            y: Array.isArray(s.sagittalFirst) ? s.sagittalFirst : [],
+            type: 'scatter', mode: 'lines',
+            name: `Sagittal ${firstFreqText} lp/mm (${nm}nm)`,
+            line: { color: freq1Color, width: 2, dash: 'solid' },
+          });
+          traces.push({
+            x: xAxis,
+            y: Array.isArray(s.meridionalSecond) ? s.meridionalSecond : [],
+            type: 'scatter', mode: 'lines',
+            name: `Meridional ${secondFreqText} lp/mm (${nm}nm)`,
+            line: { color: freq2Color, width: 2, dash: 'dot' },
+          });
+          traces.push({
+            x: xAxis,
+            y: Array.isArray(s.sagittalSecond) ? s.sagittalSecond : [],
+            type: 'scatter', mode: 'lines',
+            name: `Sagittal ${secondFreqText} lp/mm (${nm}nm)`,
+            line: { color: freq2Color, width: 2, dash: 'solid' },
+          });
+          traces.push({
+            x: xAxis,
+            y: Array.isArray(s?.meridionalThird) ? s.meridionalThird : [],
+            type: 'scatter', mode: 'lines',
+            name: `Meridional ${thirdFreqText} lp/mm (${nm}nm)`,
+            line: { color: freq3Color, width: 2, dash: 'dot' },
+          });
+          traces.push({
+            x: xAxis,
+            y: Array.isArray(s?.sagittalThird) ? s.sagittalThird : [],
+            type: 'scatter', mode: 'lines',
+            name: `Sagittal ${thirdFreqText} lp/mm (${nm}nm)`,
+            line: { color: freq3Color, width: 2, dash: 'solid' },
+          });
+        }
       }
       const nonEmptyTraces = traces.filter(t => Array.isArray(t.y) && t.y.length > 0);
-      if (!nonEmptyTraces.length) throw new Error('Object MTF did not produce plottable traces');
-      setProgress(90, 'Rendering...');
-      await (window as any).Plotly.newPlot(container, nonEmptyTraces, {
-        title: `${firstFreqText} / ${secondFreqText} lp/mm`,
+      if (!nonEmptyTraces.length) throw new Error('Field MTF did not produce plottable traces');
+      const renderedTraces = nonEmptyTraces.map((trace) => {
+        const curve = buildPchipCurve(trace.x, trace.y, Math.max(101, xAxis.length * 5));
+        return { ...trace, x: curve.x, y: curve.y };
+      });
+      setProgress(90, formatAnalysisProgress('Field MTF', 'Rendering...'));
+      await (window as any).Plotly.newPlot(container, renderedTraces, {
+        title: `${firstFreqText} / ${secondFreqText} / ${thirdFreqText} lp/mm`,
         xaxis: { title: axisInfo.label },
         yaxis: { title: 'MTF', range: [0, 1.05] },
         margin: { l: 60, r: 20, t: 40, b: 50 },
         showlegend: true,
-      }, { responsive: true, displaylogo: false });
+      }, {
+        responsive: true,
+        displayModeBar: 'hover',
+        modeBarButtons: [[
+          'toImage',
+          'zoom2d',
+          'pan2d',
+          'zoomIn2d',
+          'zoomOut2d',
+          'autoScale2d',
+          'resetScale2d'
+        ]]
+      });
       hideProgress();
       window.requestAnimationFrame(() => {
         try { (window as any).Plotly?.Plots?.resize?.(container); } catch (_) {}
       });
     } catch (err: any) {
-      setProgress(100, 'Failed');
+      setProgress(100, formatAnalysisProgress('Field MTF', 'Failed'));
       setErrorMsg(String(err?.message ?? err ?? 'Unknown error'));
     }
-  }, [w, wavelength, objectIdx, sampling, zeroPad, removePtd, freq1, freq2, fieldMin, fieldMax, fieldSteps, plotlyReady, setProgress, hideProgress]);
+  }, [w, wavelength, objectIdx, sampling, removePtd, freq1, freq2, freq3, fieldMin, fieldMax, fieldSteps, mtfMethod, plotlyReady, setProgress, hideProgress]);
 
   const handleCompute = type === 'mtf' ? handleComputeMtf
     : type === 'through-focus-mtf' ? handleComputeThroughFocusMtf
@@ -1018,87 +1634,91 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
   // ─── Render ────────────────────────────────────────────────────────────────
 
   const wlSelect = (
-    <><label>Wavelength:</label>
+    <label className="analysis-window-field"><span>{uiText("Wavelength")}</span>
       <select value={wavelength} onChange={e => setWavelength(e.target.value)}>
-        {wlOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-      </select></>
+        {wlOptions.map(o => <option key={o.value} value={o.value}>{analysisChoice(o.label)}</option>)}
+      </select></label>
   );
   const samplingSelect = (
-    <><label>Sampling:</label>
-      <select value={sampling} onChange={e => setSampling(e.target.value)}>
-        {SAMPLING_OPTIONS.map(v => <option key={v} value={v}>{v}×{v}</option>)}
-      </select></>
-  );
-  const zeroPadSelect = (
-    <><label title="Zero-padding increases FFT size without increasing OPD ray grid.">Zero pad:</label>
-      <select value={zeroPad} onChange={e => setZeroPad(e.target.value)}>
-        {ZERO_PAD_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-      </select></>
+    <AnalysisGridSamplingField
+      value={sampling}
+      options={ANALYSIS_PUPIL_SAMPLING_OPTIONS}
+      onValueChange={setSampling}
+    />
   );
   const removePtdChk = (
-    <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+    <label className="analysis-window-toggle">
       <input type="checkbox" checked={removePtd} onChange={e => setRemovePtd(e.target.checked)} />
-      Remove P/T/D
+      {uiText("Remove P/T/D")}
     </label>
   );
 
   return (
-    <div className="mtf-page">
-      <style>{CSS}</style>
-      <div className="mtf-controls">
+    <div className="analysis-window-page" data-analysis-kind={type}>
+      <div className="analysis-window-commandbar">
         {wlSelect}
         {type !== 'field-mtf' && (
-          <><label>Object:</label>
+          <label className="analysis-window-field"><span>{uiText("Object")}</span>
             <select value={objectIdx} onChange={e => setObjectIdx(e.target.value)}>
-              {objOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-            </select></>
+              {objOptions.map(o => <option key={o.value} value={o.value}>{analysisChoice(o.label)}</option>)}
+            </select></label>
         )}
-        {type === 'mtf' && (<>
-          <label>Max (lp/mm):</label>
+        {type === 'mtf' && (<label className="analysis-window-field"><span>{uiText("Max frequency · lp/mm")}</span>
           <input type="number" min="0" step="1" value={maxFreq} onChange={e => setMaxFreq(e.target.value)} />
-        </>)}
-        {type === 'through-focus-mtf' && (<>
-          <label>Freq (lp/mm):</label>
+        </label>)}
+        {type === 'through-focus-mtf' && (<label className="analysis-window-field"><span>{uiText("Frequency · lp/mm")}</span>
           <input type="number" min="0" step="1" value={targetFreq} onChange={e => setTargetFreq(e.target.value)} />
-          <label>Defocus min (mm):</label>
-          <input type="number" step="0.001" value={defocusMin} onChange={e => setDefocusMin(e.target.value)} />
-          <label>Defocus max (mm):</label>
-          <input type="number" step="0.001" value={defocusMax} onChange={e => setDefocusMax(e.target.value)} />
-          <label>Steps:</label>
-          <input type="number" min="3" max="201" step="1" value={tfSteps} onChange={e => setTfSteps(e.target.value)} />
-        </>)}
+        </label>)}
         {type === 'field-mtf' && (<>
-          <label>1st Freq (lp/mm):</label>
+          <label className="analysis-window-field"><span>{uiText("Frequency 1 · lp/mm")}</span>
           <input type="number" min="0" step="1" value={freq1} onChange={e => setFreq1(e.target.value)} />
-          <label>2nd Freq (lp/mm):</label>
-          <input type="number" min="0" step="1" value={freq2} onChange={e => setFreq2(e.target.value)} />
-          <label>Object min:</label>
-          <input type="number" step="0.001" value={fieldMin} onChange={e => setFieldMin(e.target.value)} />
-          <label>Object max:</label>
-          <input type="number" step="0.001" value={fieldMax} onChange={e => setFieldMax(e.target.value)} />
-          <label>Steps:</label>
-          <input type="number" min="3" max="201" step="1" value={fieldSteps} onChange={e => setFieldSteps(e.target.value)} />
-        </>)}
-        {samplingSelect}
-        {zeroPadSelect}
-        {removePtdChk}
-        {type === 'mtf' && (
-          <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <input type="checkbox" checked={showDiffLimit} onChange={e => setShowDiffLimit(e.target.checked)} />
-            Diffraction Limit
           </label>
-        )}
-        <button type="button" onClick={handleCompute}>Show {type === 'mtf' ? 'MTF' : 'Plot'}</button>
+          <label className="analysis-window-field"><span>{uiText("Frequency 2 · lp/mm")}</span>
+          <input type="number" min="0" step="1" value={freq2} onChange={e => setFreq2(e.target.value)} />
+          </label>
+          <label className="analysis-window-field"><span>{uiText("Frequency 3 · lp/mm")}</span>
+          <input type="number" min="0" step="1" value={freq3} onChange={e => setFreq3(e.target.value)} />
+          </label>
+        </>)}
+        <details className="analysis-window-options">
+          <summary>{uiText("Options")}</summary>
+          <div className="analysis-window-options__panel">
+            {samplingSelect}
+            {type === 'through-focus-mtf' && (<>
+              <label className="analysis-window-field"><span>{uiText("Defocus min · mm")}</span><input type="number" step="0.001" value={defocusMin} onChange={e => setDefocusMin(e.target.value)} /></label>
+              <label className="analysis-window-field"><span>{uiText("Defocus max · mm")}</span><input type="number" step="0.001" value={defocusMax} onChange={e => setDefocusMax(e.target.value)} /></label>
+              <label className="analysis-window-field"><span>{uiText("Steps")}</span><input type="number" min="3" max="201" step="1" value={tfSteps} onChange={e => setTfSteps(e.target.value)} /></label>
+            </>)}
+            {type === 'field-mtf' && (<>
+              <label className="analysis-window-field"><span>{uiText("Object min")}</span><input type="number" step="0.001" value={fieldMin} onChange={e => setFieldMin(e.target.value)} /></label>
+              <label className="analysis-window-field"><span>{uiText("Object max")}</span><input type="number" step="0.001" value={fieldMax} onChange={e => setFieldMax(e.target.value)} /></label>
+              <label className="analysis-window-field"><span>{uiText("Steps")}</span><input type="number" min="3" max="201" step="1" value={fieldSteps} onChange={e => setFieldSteps(e.target.value)} /></label>
+            </>)}
+            <label className="analysis-window-field"><span>{uiText("Method")}</span>
+              <select value={mtfMethod} onChange={e => setMtfMethod(e.target.value as MtfMethodOption)}>
+                <option value="hopkins-tcc">Hopkins-TCC</option>
+                <option value="legacy-otf-axis">{uiText("Legacy OTF Axis")}</option>
+              </select>
+            </label>
+            {removePtdChk}
+            {type === 'mtf' && (
+              <label className="analysis-window-toggle"><input type="checkbox" checked={showDiffLimit} onChange={e => setShowDiffLimit(e.target.checked)} />{uiText("Diffraction limit")}</label>
+            )}
+          </div>
+        </details>
+        <button className="analysis-window-primary-action" type="button" onClick={handleCompute} disabled={progressVisible}>
+          {progressVisible ? uiText("Calculating…") : uiText("Show")}
+        </button>
       </div>
       {progressVisible && (
-        <div className="mtf-progress">
-          <div>{progressText}</div>
-          <progress max={100} value={progressValue} />
+        <div className="analysis-window-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progressValue)}>
+          <div className="analysis-window-progress__label"><span>{Math.round(progressValue)}%</span><span>{progressText}</span></div>
+          <div className="analysis-window-progress__track"><div className="analysis-window-progress__value" style={{ width: `${progressValue}%` }} /></div>
         </div>
       )}
-      <div className="mtf-content">
-        {errorMsg ? <div className="mtf-error">{errorMsg}</div> : null}
-        <div className="mtf-chart" ref={chartRef} />
+      <div className="analysis-window-result">
+        {errorMsg ? <div className="analysis-window-error">{errorMsg}</div> : null}
+        <div className="analysis-window-chart" ref={chartRef} />
       </div>
     </div>
   );
