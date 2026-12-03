@@ -13370,7 +13370,7 @@ const collectLegacyCrossRays = async (
     { key: 'field', label: 'Field', icon: '◎' },
     { key: 'intent', label: 'Design Intent', icon: '🧩' },
     { key: 'requirements', label: 'Requirements', icon: '📏' },
-    { key: 'literature', label: 'Prescription Import', icon: '📚' },
+    { key: 'literature', label: 'Patent Data Import (Beta)', icon: '📚' },
   ];
 
   const variableCountSummary = (() => {
@@ -13412,7 +13412,7 @@ const collectLegacyCrossRays = async (
   };
   const [{ text: statusFileText, color: statusFileColor }, setStatusFile] = useState(resolveStatusFile);
   const activeWorkspaceLabel = workspaceSections.find((s) => s.key === workspaceFocus)?.label || 'Config';
-  type WorkspaceMenu = 'file' | 'data' | 'edit' | 'view' | 'window' | 'run' | 'analysis' | 'help';
+  type WorkspaceMenu = 'file' | 'data' | 'edit' | 'view' | 'window' | 'analysis' | 'help';
   const [openMenu, setOpenMenu] = useState<WorkspaceMenu | null>(null);
   const [isExamplesMenuExpanded, setIsExamplesMenuExpanded] = useState(false);
 
@@ -15672,11 +15672,8 @@ const collectLegacyCrossRays = async (
             <button type="button" className="app-shell__menuAction" onClick={runMenuAction(autoArrangeMdiWindows)}>{uiText("Auto Arrange")}</button>
           </div>
         </div>
-        <div className={`app-shell__menu${openMenu === 'run' ? ' is-open' : ''}`} onMouseEnter={() => handleMenuMouseEnter('run')}>
-          <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'run'} onClick={toggleWorkspaceMenu('run')}>{uiText("Run")}</button>
-          <div className="app-shell__menuPanel" role="menu">
-            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(openOptimizeMdiWindow)}>{uiText("Optimize")}</button>
-          </div>
+        <div className="app-shell__menu">
+          <button type="button" className="app-shell__menuItem" onClick={runMenuAction(openOptimizeMdiWindow)}>{uiText("Optimize")}</button>
         </div>
         <div className={`app-shell__menu${openMenu === 'analysis' ? ' is-open' : ''}`} onMouseEnter={() => handleMenuMouseEnter('analysis')}>
           <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'analysis'} onClick={toggleWorkspaceMenu('analysis')}>{uiText("Analysis")}</button>
@@ -15692,7 +15689,8 @@ const collectLegacyCrossRays = async (
         <div className={`app-shell__menu${openMenu === 'help' ? ' is-open' : ''}`} onMouseEnter={() => handleMenuMouseEnter('help')}>
           <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'help'} onClick={toggleWorkspaceMenu('help')}>{uiText("Help")}</button>
           <div className="app-shell__menuPanel" role="menu">
-            <a className="app-shell__menuAction" href={`${import.meta.env.BASE_URL}manual/co-opt_Manual_rev05.pdf`} target="_blank" rel="noopener noreferrer" onClick={closeWorkspaceMenus}>{uiText("Manual (PDF)")}</a>
+            <a className="app-shell__menuAction" href={`${import.meta.env.BASE_URL}manual/co-opt_Manual_JA_rev06.pdf`} lang="ja" hrefLang="ja" target="_blank" rel="noopener noreferrer" onClick={closeWorkspaceMenus}>Manual (日本語)</a>
+            <a className="app-shell__menuAction" href={`${import.meta.env.BASE_URL}manual/co-opt_Manual_EN_rev06.pdf`} lang="en" hrefLang="en" target="_blank" rel="noopener noreferrer" onClick={closeWorkspaceMenus}>Manual (ENG)</a>
           </div>
         </div>
       </div>

@@ -195,3 +195,14 @@ html.dark-mode .coopt-legacy-window :is([id$="-progress-wrapper"],#popup-opd-fan
 html.dark-mode .coopt-legacy-window .controls :is(select,input:not([type="color"],[type="checkbox"],[type="radio"])) {
   background: var(--ui-bg) !important; color: var(--ui-fg) !important; border-color: var(--ui-line) !important;
 }
+
+.config-create-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+html.dark-mode .config-create-form :is(input,button),
+html.dark-mode .literature-import-panel .literature-import-panel__inlineControl :is(button,input),
+html.dark-mode .literature-import-panel :is(textarea,select,.literature-import-panel__importRow button) {
+  background: var(--ui-raised); color: var(--ui-fg); border-color: var(--ui-line);
+}
+html.dark-mode .literature-import-panel :is(.literature-import-panel__advanced,.literature-import-panel__advancedBody,.literature-import-panel__importRow) {
+  background: var(--ui-panel); border-color: var(--ui-line); color: var(--ui-fg);
+}
+html.dark-mode .literature-import-panel :is(.literature-import-panel__grid label span,.literature-import-panel__importRow > span) { color: var(--ui-dim); }

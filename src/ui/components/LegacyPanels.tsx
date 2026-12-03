@@ -1579,7 +1579,7 @@ function formatNumberList(values: number[]): string {
 function buildLiteratureSummary(sourceUrl: string, result: LiteratureExtractResult): string {
   const lines: string[] = [];
   const asphereRowCount = countCandidateRowsWithPatentAsphereMarkers(result.candidateTableRows);
-  lines.push('[Optical Prescription Import Draft]');
+  lines.push('[' + uiText('Patent Data Import (Beta)') + ']');
   lines.push(`Source URL: ${sourceUrl.trim() || (result.sourceUrls[0] || 'n/a')}`);
   lines.push(`Document IDs: ${result.patentIds.length > 0 ? result.patentIds.join(', ') : 'n/a'}`);
   lines.push('');
@@ -2227,7 +2227,7 @@ async function applyDraftToWorkspace(rows: Array<Record<string, any>>, systemDat
           const newId = maxId + 1;
           const importedConfig = JSON.parse(JSON.stringify(activeConfig));
           importedConfig.id = newId;
-          importedConfig.name = `${String(activeConfig.name || 'Config')} (Prescription Import)`;
+          importedConfig.name = `${String(activeConfig.name || uiText('Config'))} — ${uiText('Patent Data Import (Beta)')}`;
           importedConfig.metadata = {
             ...(importedConfig.metadata || {}),
             created: nowIso,
@@ -2622,12 +2622,12 @@ export function LiteratureImportPanel() {
       <div className="literature-import-panel">
         <div className="literature-import-panel__header">
           <div>
-            <h3>{uiText("Optical Prescription Import")}</h3>
+            <h3>{uiText("Patent Data Import (Beta)")}</h3>
             <p>{uiText("Read an optical prescription from a source PDF, verify the detected surface rows, and import an editable configuration.")}</p>
           </div>
         </div>
 
-        <div className="literature-import-panel__status" role="status">{status}</div>
+        <div className="literature-import-panel__status" role="status">{uiText(status)}</div>
 
         <section className="literature-import-panel__step">
           <div className="literature-import-panel__stepHeader">
@@ -2641,10 +2641,10 @@ export function LiteratureImportPanel() {
           <div className="literature-import-panel__actions">
             <label className="literature-import-panel__fileButton">
               <input type="file" accept="application/pdf,.pdf" onChange={handlePdfInputChange} />
-              <span>{isLoadingPdf ? 'Reading PDF…' : 'Select source PDF'}</span>
+              <span>{uiText(isLoadingPdf ? "Reading PDF…" : "Select source PDF")}</span>
             </label>
             <button type="button" onClick={() => void handleRunOcr('append')} disabled={isRunningOcr || !sourcePdfBlob}>
-              {isRunningOcr ? 'Running OCR…' : 'Run OCR'}
+              {uiText(isRunningOcr ? "Running OCR…" : "Run OCR")}
             </button>
           </div>
 
@@ -2655,7 +2655,7 @@ export function LiteratureImportPanel() {
                 <span>{uiText("Document URL")}</span>
                 <div className="literature-import-panel__inlineControl">
                   <input value={sourceUrl} onChange={(event) => setSourceUrl(event.target.value)} placeholder="https://…/document.pdf" />
-                  <button type="button" onClick={handleLoadFromUrl} disabled={isLoadingUrl}>{isLoadingUrl ? uiText("Loading…") : 'Load'}</button>
+                  <button type="button" onClick={handleLoadFromUrl} disabled={isLoadingUrl}>{isLoadingUrl ? uiText("Loading…") : uiText("Load")}</button>
                 </div>
               </label>
               <label className="literature-import-panel__field">
@@ -2743,7 +2743,7 @@ export function LiteratureImportPanel() {
             </div>
           </div>
           <div className="literature-import-panel__importRow">
-            <span>{canImport ? `${surfaceCount} surface rows are ready.` : 'Complete extraction and review first.'}</span>
+            <span>{canImport ? `${surfaceCount} ${uiText("surface rows ready")}` : uiText("Complete extraction and review first.")}</span>
             <button type="button" onClick={handleApplyDraftAsNewConfig} disabled={!canImport}>
               {uiText("Import as new configuration")}
             </button>
