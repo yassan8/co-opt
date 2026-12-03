@@ -321,17 +321,16 @@ function resamplePointsToRequestedPupilCoordinates(points, requestedSamples) {
     const leftPair = findDistinctNeighborPair(sorted, true);
     const rightPair = findDistinctNeighborPair(sorted, false);
 
-    // 外挿限界: データ範囲の20%まで、またはデータカバレッジが50%未満の場合は外挿しない
+    // Trace failures mark the physical/traceable pupil boundary. Never invent
+    // samples beyond the measured range; doing so connects unrelated branches.
     const dataMin = sorted[0].pupilCoordinate;
     const dataMax = sorted[sorted.length - 1].pupilCoordinate;
-    const dataRange = dataMax - dataMin;
     const coverageRatio = dataMax; // 0〜1の範囲でのカバレッジ
-    const extrapolationMargin = coverageRatio < 0.5 ? 0 : dataRange * 0.2;
-    const extrapolationMax = dataMax + extrapolationMargin;
-    const extrapolationMin = Math.max(0, dataMin - extrapolationMargin);
+    const extrapolationMax = dataMax;
+    const extrapolationMin = dataMin;
     
     if (coverageRatio < 0.8) {
-        console.warn(`⚠️ [SA resample] データカバレッジ不足: ${(coverageRatio * 100).toFixed(1)}% (最大瞳座標=${dataMax.toFixed(4)}, ${sorted.length}点). 外挿限界=${extrapolationMax.toFixed(4)}`);
+        console.warn(`⚠️ [SA resample] データカバレッジ不足: ${(coverageRatio * 100).toFixed(1)}% (最大瞳座標=${dataMax.toFixed(4)}, ${sorted.length}点). 未到達領域は描画しません`);
     }
 
     const out = [];
@@ -848,13 +847,21 @@ export function calculateLongitudinalAberration(
         return null;
     };
 
-    // 主波長のBFL（近軸像点位置）を計算
-    // 最終面のZ座標（CoordTransを考慮）
+    const normalizeReferenceFocusMode = (mode) => {
+        const raw = String(mode ?? '').trim().toLowerCase();
+        if (raw === 'primary-paraxial' || raw === 'chief-ray' || raw === 'current-paraxial') return raw;
+        return 'current-paraxial';
+    };
+    const referenceFocusMode = normalizeReferenceFocusMode(options?.referenceFocusMode);
+    console.log(`📊 Reference focus mode: ${referenceFocusMode}`);
+
+    // 主波長の近軸像点位置を BFL 基準で計算
     const primaryBFLRaw = calculateBackFocalLength(opticalSystemRows, primaryWavelength);
     const primaryBFL = resolveBflScalar(primaryBFLRaw);
-    const primaryImageZ = Number.isFinite(primaryBFL) ? (lastSurfaceZ + primaryBFL) : lastSurfaceZ;
-    if (!Number.isFinite(primaryBFL)) {
-        console.warn('⚠️ 主波長BFLが不正のため、像点位置は最終面基準で処理します');
+    const primaryFocusDistance = primaryBFL;
+    const primaryImageZ = Number.isFinite(primaryFocusDistance) ? (lastSurfaceZ + primaryFocusDistance) : lastSurfaceZ;
+    if (!Number.isFinite(primaryFocusDistance)) {
+        console.warn('⚠️ 主波長の像面距離が不正のため、最終面基準で処理します');
     }
     
     // 物体空間と像空間の屈折率を取得
@@ -924,15 +931,16 @@ export function calculateLongitudinalAberration(
         console.log(`\n📊 ========== 波長 ${wlIndex + 1}/${wavelengths.length}: ${wavelength.toFixed(4)} μm ==========`);
             dbg('🐞 [SA] wavelength start', { wlIndex, wavelength });
         
-        // この波長のBFLを計算
+        // この波長の近軸像点位置を BFL 基準で計算
         const currentBFLRaw = calculateBackFocalLength(opticalSystemRows, wavelength);
         const currentBFL = resolveBflScalar(currentBFLRaw);
-        const currentImageZ = Number.isFinite(currentBFL) ? (lastSurfaceZ + currentBFL) : lastSurfaceZ;
-        wavelengthBFLs[wavelength] = currentBFL;
-        if (Number.isFinite(currentBFL)) {
-            console.log(`  この波長の近軸像点位置: ${currentImageZ.toFixed(6)} mm (BFL: ${currentBFL.toFixed(6)} mm)`);
+        const currentFocusDistance = currentBFL;
+        const currentImageZ = Number.isFinite(currentFocusDistance) ? (lastSurfaceZ + currentFocusDistance) : lastSurfaceZ;
+        wavelengthBFLs[wavelength] = Number.isFinite(currentFocusDistance) ? currentFocusDistance : currentBFL;
+        if (Number.isFinite(currentFocusDistance)) {
+            console.log(`  この波長の近軸像点位置: ${currentImageZ.toFixed(6)} mm (BFL: ${currentFocusDistance.toFixed(6)} mm)`);
         } else {
-            console.warn(`⚠️ 波長 ${wavelength.toFixed(4)} μm: BFLが不正のため最終面基準で処理します`);
+            console.warn(`⚠️ 波長 ${wavelength.toFixed(4)} μm: 近軸像面距離が不正のため最終面基準で処理します`);
         }
         
         // 軸上（画角0°）の十字光線を生成
@@ -997,12 +1005,22 @@ export function calculateLongitudinalAberration(
             continue;
         }
         
-        // SA図の基準は「同一波長の近軸像点」を使用
-        // 縦収差 = 実際の焦点位置 - 同一波長の近軸像点位置
-        const referenceImageZ = currentImageZ;
-        let referenceFocusOffset = Number.isFinite(currentBFL) ? currentBFL : 0;
-        if (Number.isFinite(currentBFL)) {
-            console.log(`  基準像点位置（同一波長のBFL）: ${referenceImageZ.toFixed(6)} mm`);
+        // 選択された reference focus mode に従って基準像点を決定する
+        // focus offset は最終面基準の相対距離として統一する
+        let referenceFocusOffset = NaN;
+        let referenceImageZ = lastSurfaceZ;
+        if (referenceFocusMode === 'primary-paraxial') {
+            if (Number.isFinite(primaryFocusDistance)) {
+                referenceFocusOffset = primaryFocusDistance;
+                referenceImageZ = lastSurfaceZ + primaryFocusDistance;
+                console.log(`  基準像点位置（主波長BFL）: ${referenceImageZ.toFixed(6)} mm`);
+            }
+        } else if (referenceFocusMode === 'current-paraxial') {
+            if (Number.isFinite(currentFocusDistance)) {
+                referenceFocusOffset = currentFocusDistance;
+                referenceImageZ = currentImageZ;
+                console.log(`  基準像点位置（同一波長BFL）: ${referenceImageZ.toFixed(6)} mm`);
+            }
         }
         
         // 主光線の焦点位置を求める（瞳位置0のデータ用）
@@ -1026,8 +1044,25 @@ export function calculateLongitudinalAberration(
         // traced chief-ray focus exaggerates chromatic shift when third-order
         // aberration is otherwise small, because the chief ray is not a paraxial
         // reference and depends on sampling/aiming details.
+        if (referenceFocusMode === 'chief-ray' && Number.isFinite(chiefFocusZ)) {
+            referenceFocusOffset = chiefFocusZ;
+            referenceImageZ = lastSurfaceZ + chiefFocusZ;
+            console.log(`  基準像点位置（chief ray）: ${referenceImageZ.toFixed(6)} mm`);
+        }
+
+        if (!Number.isFinite(referenceFocusOffset) && Number.isFinite(currentFocusDistance)) {
+            referenceFocusOffset = currentFocusDistance;
+            referenceImageZ = currentImageZ;
+            console.log(`  基準像点位置（current-paraxial fallback）: ${referenceImageZ.toFixed(6)} mm`);
+        }
+        if (!Number.isFinite(referenceFocusOffset) && Number.isFinite(primaryFocusDistance)) {
+            referenceFocusOffset = primaryFocusDistance;
+            referenceImageZ = lastSurfaceZ + primaryFocusDistance;
+            console.log(`  基準像点位置（primary-paraxial fallback）: ${referenceImageZ.toFixed(6)} mm`);
+        }
         if (!Number.isFinite(referenceFocusOffset) && Number.isFinite(chiefFocusZ)) {
             referenceFocusOffset = chiefFocusZ;
+            referenceImageZ = lastSurfaceZ + chiefFocusZ;
             console.log(`  基準像点位置（chief ray fallback）: ${chiefFocusZ.toFixed(6)} mm`);
         }
         
@@ -1074,6 +1109,8 @@ export function calculateLongitudinalAberration(
                 stopSolveNull: 0,
                 stopSolveTraceFail: 0,
                 stopSolveTraceOk: 0,
+                reachableStopMax: null,
+                apertureLimited: false,
                 firstNull: null,
                 firstTraceFail: null
             };
@@ -1316,11 +1353,7 @@ export function calculateLongitudinalAberration(
                     if (diag) {
                         diag.mode = 'infinite-stop-solve';
                     }
-                    const aimed = [];
-                    for (let idx = 0; idx < normalizedSamples.length; idx++) {
-                        const pNorm = normalizedSamples[idx];
-                        const targetStop = pNorm * stopSolveMax;
-                        if (diag) diag.stopSolveAttempt++;
+                    const traceAtTargetStop = (targetStop, pNorm = null, countDiagnostics = false) => {
                         const stopTarget = {
                             x: stopPlaneCenter3d.x + axisVec.x * targetStop,
                             y: stopPlaneCenter3d.y + axisVec.y * targetStop,
@@ -1331,17 +1364,26 @@ export function calculateLongitudinalAberration(
                             y: Number(chiefOrigin.y) + axisVec.y * targetStop,
                             z: baseZ
                         };
-                        const refined = solveRayOriginToStopPointFast(guess, direction, stopTarget, stopSurfaceIndex, opticalSystemRows, wavelength, traceOptions);
-                        if (!refined) {
-                            if (diag) {
+                        const refined = solveRayOriginToStopPointFast(
+                            guess,
+                            direction,
+                            stopTarget,
+                            stopSurfaceIndex,
+                            opticalSystemRows,
+                            wavelength,
+                            traceOptions
+                        );
+                        if (countDiagnostics && diag) {
+                            diag.stopSolveAttempt++;
+                            if (!refined) {
                                 diag.stopSolveNull++;
                                 if (!diag.firstNull) diag.firstNull = { pNorm, targetStop, guess, stopTarget };
+                            } else {
+                                diag.stopSolveSolved++;
                             }
-                        } else {
-                            if (diag) diag.stopSolveSolved++;
                         }
                         const posSolved = refined || guess;
-                        const trSolved = traceRayWrapped(
+                        const traced = traceRayWrapped(
                             opticalSystemRows,
                             { pos: posSolved, dir: direction, wavelength },
                             targetSurfaceIndex,
@@ -1354,6 +1396,33 @@ export function calculateLongitudinalAberration(
                             },
                             traceOptions
                         );
+                        return { traced, posSolved, stopTarget };
+                    };
+
+                    // The mechanical stop can be larger than the entrance pupil
+                    // admitted by preceding surfaces. Find the largest stop height
+                    // that still reaches the requested image surface, then define
+                    // that physical boundary as normalized pupil coordinate 1.
+                    let reachableStopMax = stopSolveMax;
+                    const mechanicalBoundary = traceAtTargetStop(stopSolveMax).traced;
+                    if (!mechanicalBoundary.success) {
+                        let low = 0;
+                        let high = stopSolveMax;
+                        for (let iteration = 0; iteration < 28; iteration++) {
+                            const mid = (low + high) / 2;
+                            if (traceAtTargetStop(mid).traced.success) low = mid;
+                            else high = mid;
+                        }
+                        reachableStopMax = low * (1 - 1e-6);
+                        if (diag) diag.apertureLimited = true;
+                    }
+                    if (diag) diag.reachableStopMax = reachableStopMax;
+
+                    const aimed = [];
+                    for (let idx = 0; idx < normalizedSamples.length; idx++) {
+                        const pNorm = normalizedSamples[idx];
+                        const targetStop = pNorm * reachableStopMax;
+                        const { traced: trSolved, posSolved, stopTarget } = traceAtTargetStop(targetStop, pNorm, true);
                         if (trSolved.success) {
                             if (diag) diag.stopSolveTraceOk++;
                             aimed.push(trSolved);
@@ -1521,12 +1590,13 @@ export function calculateLongitudinalAberration(
             sagittal: aimedSagittalRays ? aimedSagittalRays.length : null
         });
 
-        // メリジオナル光線の縦収差を計算（垂直クロス光線）
-        // Aimed rays と cross-beam rays を統合してフルアパーチャのカバレッジを確保する。
-        // stop-solve が高瞳座標で失敗した場合でも、cross-beam rays がデータを補完する。
+        // メリジオナル光線の縦収差を計算（垂直クロス光線）。
+        // Aimed rays and cross-beam rays use different pupil parameterizations;
+        // mixing them can splice different focus branches at the same coordinate.
+        // Use cross-beam rays only when aiming produced no usable series at all.
         const crossBeamMeridional = successfulRays.filter(r => r.originalRay && r.originalRay.type === 'vertical_cross');
         const meridionalRays = (aimedMeridionalRays && aimedMeridionalRays.length > 0)
-            ? [...aimedMeridionalRays, ...crossBeamMeridional]
+            ? aimedMeridionalRays
             : crossBeamMeridional;
         const meridionalUsingFallback = !(aimedMeridionalRays && aimedMeridionalRays.length > 0);
         stageCount.meridional.fallbackRayCount = meridionalUsingFallback ? meridionalRays.length : 0;
@@ -1553,6 +1623,7 @@ export function calculateLongitudinalAberration(
             const refFocus = findRayAxisIntersection(referenceRay, lastSurfaceZ);
             if (Number.isFinite(refFocus)) {
                 referenceFocusOffset = refFocus;
+                referenceImageZ = lastSurfaceZ + refFocus;
                 console.log(`  基準像点位置（reference ray fallback）: ${refFocus.toFixed(6)} mm`);
             }
         }
@@ -1576,9 +1647,8 @@ export function calculateLongitudinalAberration(
             const sc = null;
             
             if (focusResult !== null && transverseAb !== null && tracedRay.rayPath && tracedRay.rayPath.length > stopPointIndex) {
-                // 縦収差 = ローカルZ方向の距離（像面中心を基準, local Z=0）
-                // Mirrorが奇数枚の場合は符号反転
-                const longitudinalAberration = mirrorSign * (focusResult - referenceFocusOffset);
+                // BFL/IMD は差し引かず、最終面基準の生の焦点位置をそのまま描画する。
+                const longitudinalAberration = mirrorSign * focusResult;
                 const focusPosition = mirrorSign * focusResult;
                 const stopPoint = tracedRay.rayPath[stopPointIndex];
                 const stopLocal = getStopLocalOffsets(stopPoint, stopPlaneCenter3d, stopPlaneU, stopPlaneV);
@@ -1690,16 +1760,17 @@ export function calculateLongitudinalAberration(
             wavelength: wavelength,
             rayType: 'meridional',
             points: plottedMeridionalPoints,
-            paraxialAberration: (Number.isFinite(currentBFL) && Number.isFinite(primaryBFL))
-                ? (currentBFL - primaryBFL)
+            focusStatus: plottedMeridionalPoints.length > 0 ? 'finite' : 'afocal',
+            axis: 'y',
+            paraxialAberration: (Number.isFinite(currentFocusDistance) && Number.isFinite(primaryFocusDistance))
+                ? (currentFocusDistance - primaryFocusDistance)
                 : null
         });
         
-        // サジタル光線の縦収差を計算
-        // Aimed rays と cross-beam rays を統合してフルアパーチャのカバレッジを確保する。
+        // サジタル光線も同じ規則で、異なる瞳パラメータの混在を避ける。
         const crossBeamSagittal = successfulRays.filter(r => r.originalRay && r.originalRay.type === 'horizontal_cross');
         const sagittalRays = (aimedSagittalRays && aimedSagittalRays.length > 0)
-            ? [...aimedSagittalRays, ...crossBeamSagittal]
+            ? aimedSagittalRays
             : crossBeamSagittal;
         const sagittalUsingFallback = !(aimedSagittalRays && aimedSagittalRays.length > 0);
         stageCount.sagittal.fallbackRayCount = sagittalUsingFallback ? sagittalRays.length : 0;
@@ -1719,9 +1790,8 @@ export function calculateLongitudinalAberration(
             const sc = null;
             
             if (focusResult !== null && transverseAb !== null && tracedRay.rayPath && tracedRay.rayPath.length > stopPointIndex) {
-                // 縦収差 = ローカルZ方向の距離（像面中心を基準, local Z=0）
-                // Mirrorが奇数枚の場合は符号反転
-                const longitudinalAberration = mirrorSign * (focusResult - referenceFocusOffset);
+                // BFL/IMD は差し引かず、最終面基準の生の焦点位置をそのまま描画する。
+                const longitudinalAberration = mirrorSign * focusResult;
                 const stopPoint = tracedRay.rayPath[stopPointIndex];
                 const stopLocal = getStopLocalOffsets(stopPoint, stopPlaneCenter3d, stopPlaneU, stopPlaneV);
                 const pupilHeight = stopLocal ? stopLocal.u : stopPoint.x;
@@ -1831,7 +1901,11 @@ export function calculateLongitudinalAberration(
             wavelength: wavelength,
             rayType: 'sagittal',
             points: plottedSagittalPoints,
-            paraxialAberration: currentBFL - primaryBFL  // 近軸の縦収差（色収差成分）
+            focusStatus: plottedSagittalPoints.length > 0 ? 'finite' : 'afocal',
+            axis: 'x',
+            paraxialAberration: (Number.isFinite(currentFocusDistance) && Number.isFinite(primaryFocusDistance))
+                ? (currentFocusDistance - primaryFocusDistance)
+                : null  // 近軸の縦収差（色収差成分）
         });
 
         stageCounts.push(stageCount);

@@ -32,19 +32,23 @@ import { createOPDCalculator, WavefrontAberrationAnalyzer } from '../../evaluati
 import { expandBlocksToOpticalSystemRows } from '../../data/block-schema.ts';
 import { generateRayStartPointsForObject, setRayEmissionPattern, getRayEmissionPattern, convertImageHeightToEffectiveObject } from '../../optical/ray-renderer.ts';
 import { detectConjugateType } from '../../utils/conjugate-detection.ts';
+import { isTauriRuntime } from '../../src/desktop/runtime.ts';
 import { asphericSurfaceZ, toricSurfaceZ } from '../../optical/surface-math.ts';
 import { calculateLongitudinalAberration } from '../../evaluation/aberrations/longitudinal-aberration.ts';
 import { calculateTransverseAberration } from '../../evaluation/aberrations/transverse-aberration.ts';
 import { calculateChiefRayNewton } from '../../evaluation/aberrations/transverse-aberration.ts';
+import { applyDistortionHorizontalOffset } from '../../evaluation/aberrations/distortion-display.ts';
 import { generateCrossBeam } from '../../raytracing/generation/gen-ray-cross-finite.ts';
 import { generateInfiniteSystemCrossBeam } from '../../raytracing/generation/gen-ray-cross-infinite.ts';
 import { getTableOpticalSystem, getTableObject, getTableSource } from '../../core/app-config.ts';
 import { loadSystemConfigurations } from '../../data/table-configuration.ts';
+import type { Configuration } from '../../data/table-configuration.ts';
+import { runPortRoutedTrace, type PortRouteMetrics } from '../../analysis/port-routed-trace.ts';
 import { tryLoadPersistedTableData as tryLoadPersistedOpticalSystemTableData } from '../../data/table-optical-system.ts';
 import { loadTableData as loadMeritFunctionTableData, saveTableData as saveMeritFunctionTableData } from '../../data/table-merit-function.ts';
 import { loadLastSpotSettings } from '../spot-diagram-settings-storage.ts';
 import { getLastWavefrontMap } from '../../evaluation/wavefront/last-wavefront-runtime.ts';
-import { getDoubletBendingCurrentK } from '../../optimization/doublet-bending.ts';
+import { showMTFDiagram } from '../../evaluation/mtf-plot.ts';
 
 function tryLoadSystemConfigurations(): any {
     try {
@@ -525,7 +529,12 @@ function resolveRequirementRowIndexByIdOrIndex(rows: any[], selectionRaw: any): 
     const byIdIndex = rows.findIndex((row: any) => row && String(row?.id ?? '').trim() === raw);
     if (byIdIndex >= 0) return byIdIndex;
 
-    const index1 = Math.floor(Number(raw));
+    const labeledSurface = /^(?:surf(?:ace)?\s*)?(\d+)(?:\s*:.*)?$/i.exec(raw);
+    const normalizedSelection = labeledSurface?.[1] ?? raw;
+    const byNormalizedIdIndex = rows.findIndex((row: any) => row && String(row?.id ?? '').trim() === normalizedSelection);
+    if (byNormalizedIdIndex >= 0) return byNormalizedIdIndex;
+
+    const index1 = Math.floor(Number(normalizedSelection));
     if (!Number.isFinite(index1) || index1 < 1) return -1;
     const index0 = index1 - 1;
     return (index0 >= 0 && index0 < rows.length) ? index0 : -1;
@@ -543,6 +552,7 @@ function calculateRequirementSurfaceDistance(rows: any[], startSelectionRaw: any
     const startHit = resolveRequirementSurfaceBySelection(rows, startSelectionRaw);
     const endHit = resolveRequirementSurfaceBySelection(rows, endSelectionRaw);
     if (!startHit || !endHit) return NaN;
+    if (startHit.index === endHit.index) return 0;
 
     const startIndex = Math.min(startHit.index, endHit.index);
     const endIndex = Math.max(startHit.index, endHit.index);
@@ -696,7 +706,7 @@ function toFieldSettingFromObjectRow(objRow: any, index0: number, opticalSystemR
                 normalizedRow = {
                     ...objRow,
                     ...effectiveRow,
-                    position: effectiveRow.__cooptEffectivePosition ?? effectiveRow.position ?? objRow.position,
+                    position: objRow.position,
                     __cooptOriginalPosition: objRow.position,
                 };
             }
@@ -1756,6 +1766,28 @@ class MeritFunctionEditor {
         if (!operand || !operand.operand) return 0;
 
         const opticalSystemData = this.getOpticalSystemDataByConfigId(operand.configId);
+        const operandType = String(operand.operand).trim().toUpperCase();
+        const usesWeightedAllWavelengths = [
+            'FL', 'EFL', 'EFFL', 'PP1', 'PP2', 'BFL',
+            'IMD', 'BEXP', 'EXPD', 'EXPP', 'ENPD', 'ENPP', 'ENPM',
+            'PMAG', 'FNO_OBJ', 'FNO_IMG', 'FNO_WRK', 'NA_OBJ', 'NA_IMG',
+        ].includes(operandType)
+            && String(operand.param1 ?? '').trim().toUpperCase() === 'ALL_WEIGHTED';
+        if (usesWeightedAllWavelengths) {
+            const { source: sourceRows } = this.getConfigTablesByConfigId(operand.configId);
+            let weightedValue = 0;
+            let totalWeight = 0;
+            for (let index = 0; index < sourceRows.length; index++) {
+                const wavelength = Number(sourceRows[index]?.wavelength ?? sourceRows[index]?.Wavelength);
+                const weight = Number(sourceRows[index]?.weight ?? sourceRows[index]?.Weight);
+                if (!(Number.isFinite(wavelength) && wavelength > 0 && Number.isFinite(weight) && weight > 0)) continue;
+                const value = Number(this.calculateOperandValue({ ...operand, param1: String(index + 1) }));
+                if (!Number.isFinite(value)) continue;
+                weightedValue += weight * value;
+                totalWeight += weight;
+            }
+            return totalWeight > 0 ? weightedValue / totalWeight : 0;
+        }
 
         const isOperandActiveConfig = (() => {
             try {
@@ -1824,6 +1856,8 @@ class MeritFunctionEditor {
             case 'REAY':
             case 'RSCE':
             case 'TRAC':
+                return 0;
+
             case 'DIST':
                 return 0;
 
@@ -2380,9 +2414,6 @@ class MeritFunctionEditor {
                 return useMinimum ? Math.min(...finiteValues) : Math.max(...finiteValues);
             }
 
-            case 'DBLT_K':
-                return this.calculateDoubletBendingK(operand);
-
             case 'ZERN_COEFF': {
                 const { source: sourceRows, object: objectRows } = this.getConfigTablesByConfigId(operand.configId);
                 const param1Raw = (operand.param1 !== undefined && operand.param1 !== null) ? String(operand.param1).trim() : '';
@@ -2563,6 +2594,18 @@ class MeritFunctionEditor {
             return Number.isFinite(syncNum) ? syncNum : 1e9;
         };
         switch (operand.operand) {
+            case 'ROUTE_OPL':
+            case 'ROUTE_OPD':
+            case 'ROUTE_CX':
+            case 'ROUTE_CY':
+            case 'ROUTE_POWER':
+            case 'ROUTE_SPOT':
+            case 'ROUTE_PSF_RMS':
+            case 'ROUTE_WFE':
+            case 'ROUTE_STREHL':
+            case 'ROUTE_MTF':
+            case 'ROUTE_VIS':
+                return this.calculatePortRouteOperandAsync(operand);
             case 'TOT3_SPH':
             case 'TOT3_COMA':
             case 'TOT3_ASTI':
@@ -2582,8 +2625,6 @@ class MeritFunctionEditor {
             case 'EFL':
             case 'BFL':
             case 'IMD':
-            case 'OBJD':
-            case 'TSL':
             case 'BEXP':
             case 'EXPD':
             case 'EXPP':
@@ -2595,7 +2636,15 @@ class MeritFunctionEditor {
             case 'FNO_IMG':
             case 'FNO_WRK':
             case 'NA_OBJ':
-            case 'NA_IMG': {
+            case 'NA_IMG':
+                return this.calculateOperandValue(operand);
+            case 'MTF':
+            case 'MTFT':
+            case 'MTFS':
+            case 'MTFA':
+                return this.calculateMtfRequirementAsync(operand, opticalSystemData);
+            case 'OBJD':
+            case 'TSL': {
                 if (disableRequirementRustFirst) return this.calculateOperandValue(operand);
                 const nativeVal = await this.calculatePrimarySystemMetricViaNativeAsync(operand, opticalSystemData, operand.operand);
                 if (Number.isFinite(nativeVal as any)) {
@@ -2641,6 +2690,8 @@ class MeritFunctionEditor {
                 }
                 return this.calculateOperandValue(operand);
             }
+            case 'DIST':
+                return this.calculateDistortionAtMaxFieldAsync(operand, opticalSystemData);
             case 'CRA_DEG': {
                 return withRequirementRustRayTracing(async () => {
                     const renderVal = await this.calculateChiefRayAngleDegViaRenderAsync(operand, opticalSystemData);
@@ -2669,6 +2720,350 @@ class MeritFunctionEditor {
             }
             default:
                 return this.calculateOperandValue(operand);
+        }
+    }
+
+    /**
+     * Evaluates one candidate's Requirement operands with the coarsest native /
+     * WASM calls available. This keeps the requested sampling unchanged; it
+     * only combines route traces, multi-field spot traces and independent
+     * worker-backed operands so tolerance studies do not pay one IPC boundary
+     * per scoped Requirement.
+     */
+    async calculateOperandValuesBatchAsync(operands: any[]): Promise<number[]> {
+        const rows = Array.isArray(operands) ? operands : [];
+        if (rows.length === 0) return [];
+        const values = new Array<number>(rows.length).fill(Number.NaN);
+        const handled = new Set<number>();
+        const groupBy = (entries: Array<{ operand: any; index: number }>, keyOf: (operand: any) => string) => {
+            const groups = new Map<string, Array<{ operand: any; index: number }>>();
+            for (const entry of entries) {
+                const key = keyOf(entry.operand);
+                const group = groups.get(key) ?? [];
+                group.push(entry);
+                groups.set(key, group);
+            }
+            return groups;
+        };
+        const indexed = rows.map((operand, index) => ({ operand, index }));
+        const routeTypes = new Set([
+            'ROUTE_OPL', 'ROUTE_OPD', 'ROUTE_CX', 'ROUTE_CY', 'ROUTE_POWER',
+            'ROUTE_SPOT', 'ROUTE_PSF_RMS', 'ROUTE_WFE', 'ROUTE_STREHL', 'ROUTE_MTF', 'ROUTE_VIS',
+        ]);
+        const routeEntries = indexed.filter(({ operand }) => routeTypes.has(String(operand?.operand ?? '').trim().toUpperCase()));
+        for (const group of groupBy(routeEntries, (operand) => String(operand?.configId ?? '')).values()) {
+            const batch = await this.calculatePortRouteOperandsBatchAsync(group.map((entry) => entry.operand));
+            group.forEach((entry, localIndex) => {
+                const value = Number(batch[localIndex]);
+                values[entry.index] = Number.isFinite(value) ? value : 1e9;
+                handled.add(entry.index);
+            });
+        }
+
+        const spotTypes = new Set(['SPOT_SIZE_ANNULAR', 'SPOT_SIZE_RECT', 'SPOT_SIZE_CURRENT']);
+        const spotEntries = indexed.filter(({ operand, index }) => !handled.has(index)
+            && spotTypes.has(String(operand?.operand ?? '').trim().toUpperCase()));
+        const spotKey = (operand: any) => [
+            String(operand?.configId ?? ''),
+            String(operand?.operand ?? '').trim().toUpperCase() === 'SPOT_SIZE_RECT' ? 'grid' : 'annular',
+            String(operand?.param1 ?? ''),
+            String(operand?.param4 ?? ''),
+            String(operand?.param5 ?? ''),
+        ].join('|');
+        for (const group of groupBy(spotEntries, spotKey).values()) {
+            const batch = await this.calculateSpotSizeBatchViaNativeAsync(group.map((entry) => entry.operand));
+            for (let localIndex = 0; localIndex < group.length; localIndex += 1) {
+                const entry = group[localIndex];
+                const value = Number(batch[localIndex]);
+                values[entry.index] = Number.isFinite(value)
+                    ? value
+                    : await this.calculateOperandValueAsync(entry.operand);
+                handled.add(entry.index);
+            }
+        }
+
+        const remaining = indexed.filter(({ index }) => !handled.has(index));
+        // Four concurrent calls fit the existing Web Worker pool without the
+        // large transient allocations caused by launching every MTF/OPD job at
+        // once. Desktop IPC also benefits from overlapping request setup.
+        const workerCount = Math.max(1, Math.min(4, remaining.length));
+        let cursor = 0;
+        await Promise.all(Array.from({ length: workerCount }, async () => {
+            while (cursor < remaining.length) {
+                const entry = remaining[cursor++];
+                const value = Number(await this.calculateOperandValueAsync(entry.operand));
+                values[entry.index] = Number.isFinite(value) ? value : 1e9;
+            }
+        }));
+        return values;
+    }
+
+    getPortRouteConfiguration(configId: any): Configuration | null {
+        const system = tryLoadSystemConfigurations();
+        const configurations = Array.isArray(system?.configurations) ? system.configurations : [];
+        const hint = String(configId ?? system?.activeConfigId ?? '').trim();
+        const source = configurations.find((entry: any) => String(entry?.id) === hint)
+            ?? configurations.find((entry: any) => String(entry?.name ?? '').trim() === hint)
+            ?? configurations.find((entry: any) => String(entry?.id) === String(system?.activeConfigId ?? ''))
+            ?? configurations[0];
+        if (!source) return null;
+        const config = cloneJson(source) as Configuration;
+        const key = String(config.id);
+        const blocksOverride = (typeof window !== 'undefined' ? (window as any).__cooptBlocksOverride : null)?.[key];
+        if (Array.isArray(blocksOverride)) config.blocks = cloneJson(blocksOverride);
+        const assemblyOverride = (typeof window !== 'undefined' ? (window as any).__cooptAssemblyOverride : null)?.[key];
+        if (assemblyOverride && typeof assemblyOverride === 'object') {
+            config.designConnections = cloneJson(assemblyOverride.designConnections ?? config.designConnections ?? []);
+            config.sequentialGroups = cloneJson(assemblyOverride.sequentialGroups ?? config.sequentialGroups ?? []);
+            config.portRoutes = cloneJson(assemblyOverride.portRoutes ?? config.portRoutes ?? []);
+            config.routeSets = cloneJson(assemblyOverride.routeSets ?? config.routeSets ?? []);
+        }
+        return config;
+    }
+
+    portRouteMetricValue(operand: any, metrics: PortRouteMetrics[], config: Configuration): number {
+        const type = String(operand?.operand ?? '').trim().toUpperCase();
+        const selectedId = String(operand?.param1 ?? '').trim();
+        if (type === 'ROUTE_OPD' || type === 'ROUTE_VIS') {
+            const routeSet = (config.routeSets ?? []).find((entry) => String(entry.id) === selectedId);
+            if (!routeSet) return 1e9;
+            const measurement = metrics.find((entry) => entry.routeId === routeSet.measurementRouteId);
+            const reference = metrics.find((entry) => entry.routeId === routeSet.referenceRouteId);
+            if (!measurement?.valid || !reference?.valid || measurement.detectorId !== reference.detectorId) return 1e9;
+            if (type === 'ROUTE_OPD') return measurement.oplMm - reference.oplMm;
+            const sum = measurement.receivedPowerW + reference.receivedPowerW;
+            return sum > 0 ? 2 * Math.sqrt(measurement.receivedPowerW * reference.receivedPowerW) / sum : 1e9;
+        }
+        const metric = metrics.find((entry) => entry.routeId === selectedId);
+        if (!metric?.valid) return 1e9;
+        if (type === 'ROUTE_OPL') return metric.oplMm;
+        if (type === 'ROUTE_CX') return metric.centroidXmm;
+        if (type === 'ROUTE_CY') return metric.centroidYmm;
+        if (type === 'ROUTE_POWER') return metric.receivedPowerW;
+        if (type === 'ROUTE_SPOT') return metric.spotRmsMm;
+        if (type === 'ROUTE_PSF_RMS') return metric.spotRmsMm * 1000;
+        if (type === 'ROUTE_WFE') return metric.wavefrontRmsUm;
+        if (type === 'ROUTE_STREHL') return metric.strehl;
+        if (type === 'ROUTE_MTF') return metric.mtf;
+        return 1e9;
+    }
+
+    async calculatePortRouteOperandsBatchAsync(operands: any[]): Promise<number[]> {
+        const rows = Array.isArray(operands) ? operands : [];
+        if (rows.length === 0) return [];
+        const config = this.getPortRouteConfiguration(rows[0]?.configId);
+        if (!config) return rows.map(() => 1e9);
+        const values = rows.map(() => 1e9);
+        const groups = new Map<string, Array<{ operand: any; index: number }>>();
+        rows.forEach((operand, index) => {
+            const type = String(operand?.operand ?? '').trim().toUpperCase();
+            const frequency = type === 'ROUTE_MTF' ? Math.max(0, Number(operand?.param2) || 0) : 0;
+            const axis = String(operand?.param3 ?? 'A').trim().toUpperCase();
+            const orientation = axis.startsWith('T') ? 'tangential' : axis.startsWith('S') ? 'sagittal' : 'average';
+            const spatialSamples = Math.max(1, Math.min(1024, Math.round(Number(operand?.param4) || 25)));
+            const spectralSamples = Math.max(1, Math.min(129, Math.round(Number(operand?.param5) || 1)));
+            const fieldIndex = Math.max(0, Math.round(Number(operand?.routeFieldIndex) || 0));
+            const spectralLineIndex = String(operand?.routeSpectrumIndex ?? '').trim() === ''
+                ? undefined
+                : Math.max(0, Math.round(Number(operand?.routeSpectrumIndex) || 0));
+            const key = `${spatialSamples}|${spectralSamples}|${frequency}|${orientation}|${fieldIndex}|${spectralLineIndex ?? 'all'}`;
+            const group = groups.get(key) ?? [];
+            group.push({ operand, index });
+            groups.set(key, group);
+        });
+        for (const group of groups.values()) {
+            const routeIds = new Set<string>();
+            for (const { operand } of group) {
+                const type = String(operand?.operand ?? '').trim().toUpperCase();
+                const selectedId = String(operand?.param1 ?? '').trim();
+                if (type === 'ROUTE_OPD' || type === 'ROUTE_VIS') {
+                    const set = (config.routeSets ?? []).find((entry) => String(entry.id) === selectedId);
+                    if (set?.measurementRouteId) routeIds.add(String(set.measurementRouteId));
+                    if (set?.referenceRouteId) routeIds.add(String(set.referenceRouteId));
+                } else if (selectedId) routeIds.add(selectedId);
+            }
+            if (routeIds.size === 0) continue;
+            const first = group[0].operand;
+            const type = String(first?.operand ?? '').trim().toUpperCase();
+            const axis = String(first?.param3 ?? 'A').trim().toUpperCase();
+            const objectRows = Array.isArray((config as any).object) ? (config as any).object : [];
+            const fieldIndex = Math.max(0, Math.min(Math.max(0, objectRows.length - 1), Math.round(Number(first?.routeFieldIndex) || 0)));
+            const spectralLineIndex = String(first?.routeSpectrumIndex ?? '').trim() === ''
+                ? undefined
+                : Math.max(0, Math.round(Number(first?.routeSpectrumIndex) || 0));
+            try {
+                const result = await runPortRoutedTrace(config, {
+                    routeIds: Array.from(routeIds),
+                    spatialSamples: Math.max(1, Math.min(1024, Math.round(Number(first?.param4) || 25))),
+                    spectralSamples: Math.max(1, Math.min(129, Math.round(Number(first?.param5) || 1))),
+                    fieldObjectRow: objectRows[fieldIndex] ? cloneJson(objectRows[fieldIndex]) : undefined,
+                    spectralLineIndex,
+                    renderRayLimit: 0,
+                    mtfFrequencyLpMm: type === 'ROUTE_MTF' ? Math.max(0, Number(first?.param2) || 0) : 0,
+                    mtfOrientation: axis.startsWith('T') ? 'tangential' : axis.startsWith('S') ? 'sagittal' : 'average',
+                });
+                for (const entry of group) values[entry.index] = this.portRouteMetricValue(entry.operand, result.routeMetrics, config);
+            } catch (error) {
+                if (shouldEmitOptimizationWarning('port-route-operand')) console.warn('[Route Operand] Trace failed:', error);
+            }
+        }
+        return values;
+    }
+
+    async calculatePortRouteOperandAsync(operand: any): Promise<number> {
+        const [value] = await this.calculatePortRouteOperandsBatchAsync([operand]);
+        return Number.isFinite(value) ? value : 1e9;
+    }
+
+    async calculateDistortionAtMaxFieldAsync(operand: any, opticalSystemData: any[]): Promise<number> {
+        try {
+            if (!Array.isArray(opticalSystemData) || opticalSystemData.length === 0) return 1e9;
+
+            const { source: sourceRows, object: objectRows } = this.getConfigTablesByConfigId(operand?.configId, {
+                preferConfigTables: true
+            });
+            if (!Array.isArray(objectRows) || objectRows.length === 0) return 1e9;
+
+            const wavelength = this.getSystemWavelengthFromOperandOrPrimary(operand, sourceRows);
+            const objectThickness = Number(opticalSystemData?.[0]?.thickness);
+            const conjugateType = Number.isFinite(objectThickness) && objectThickness < 1e9 ? 'finite' : 'infinite';
+            const normalizedObjectRows = objectRows.map((row: any) => {
+                if (!row || typeof row !== 'object') return row;
+                const normalized = { ...row };
+                if (normalized.xHeightAngle == null && normalized.x != null) normalized.xHeightAngle = normalized.x;
+                if (normalized.yHeightAngle == null && normalized.y != null) normalized.yHeightAngle = normalized.y;
+                if (normalized.position == null && normalized.objectType != null) normalized.position = normalized.objectType;
+                const position = String(normalized.position ?? '').trim().toLowerCase();
+                if (position !== 'imageheight') return normalized;
+                try {
+                    const effective = convertImageHeightToEffectiveObject(
+                        normalized,
+                        opticalSystemData,
+                        wavelength,
+                        conjugateType
+                    );
+                    return effective && typeof effective === 'object'
+                        ? { ...normalized, ...effective, position: normalized.position, __cooptOriginalPosition: normalized.position }
+                        : normalized;
+                } catch {
+                    return normalized;
+                }
+            });
+
+            const tags = normalizedObjectRows
+                .map((row: any) => String(row?.__cooptOriginalPosition ?? row?.position ?? row?.fieldType ?? row?.type ?? '').trim().toLowerCase())
+                .filter(Boolean);
+            const heightMode = tags.some((tag: string) => tag.includes('rect') || tag.includes('height'))
+                && !tags.some((tag: string) => tag.includes('angle'));
+            const fieldValues = normalizedObjectRows
+                .map((row: any) => {
+                    if (heightMode) {
+                        const position = String(row?.__cooptOriginalPosition ?? row?.position ?? '').trim().toLowerCase();
+                        if (position.includes('imageheight')) {
+                            const imageHeightTarget = Number(row?.__cooptImageHeightTarget?.y);
+                            if (Number.isFinite(imageHeightTarget)) return Math.abs(imageHeightTarget);
+                            const specifiedImageHeight = Number(row?.yHeightAngle ?? row?.y);
+                            if (Number.isFinite(specifiedImageHeight)) return Math.abs(specifiedImageHeight);
+                        }
+                        const value = Number(row?.yHeight ?? row?.y ?? row?.height ?? row?.y_height);
+                        return Number.isFinite(value) ? Math.abs(value) : Number.NaN;
+                    }
+                    const angleCandidates = [
+                        row?.xFieldAngle,
+                        row?.xAngle,
+                        row?.xHeightAngle,
+                        row?.x,
+                        row?.yFieldAngle,
+                        row?.yAngle,
+                        row?.yHeightAngle,
+                        row?.fieldAngle,
+                        row?.y
+                    ]
+                        .map((value: any) => Number(value))
+                        .filter((value: number) => Number.isFinite(value))
+                        .map((value: number) => Math.abs(value));
+                    return angleCandidates.length > 0 ? Math.max(...angleCandidates) : Number.NaN;
+                })
+                .filter((value: number) => Number.isFinite(value));
+            if (fieldValues.length === 0) return 1e9;
+
+            const maxField = Math.max(...fieldValues);
+            if (!Number.isFinite(maxField)) return 1e9;
+            if (maxField <= 1e-12) return 0;
+
+            const fieldSamples: number[] = [];
+            if (heightMode) {
+                const sampleCount = 21;
+                for (let index = 0; index < sampleCount; index++) {
+                    fieldSamples.push(Number((maxField * index / (sampleCount - 1)).toFixed(6)));
+                }
+            } else {
+                const step = maxField <= 5
+                    ? 0.5
+                    : (maxField <= 15 ? 1 : (maxField <= 40 ? 2 : Math.ceil(maxField / 25)));
+                const minField = maxField * 0.001;
+                for (let field = minField; field <= maxField + 1e-9; field += step) {
+                    fieldSamples.push(Number(field.toFixed(6)));
+                }
+                if (Math.abs((fieldSamples[fieldSamples.length - 1] ?? 0) - maxField) > 1e-9) {
+                    fieldSamples.push(maxField);
+                }
+            }
+
+            const cfgKey = operand?.configId ? String(operand.configId) : 'active';
+            const cacheKey = `distortion-max:${cfgKey}:wl=${wavelength}:field=${maxField}:height=${heightMode}`;
+            const cached = this._runtimeCache ? this._runtimeCache.get(cacheKey) : null;
+            if (Number.isFinite(cached)) return Number(cached);
+
+            const ipcMod = await import('../../src/desktop/ipc/client.ts');
+            if (!ipcMod || typeof ipcMod.runNativeDistortion !== 'function') return 1e9;
+            const response = await ipcMod.runNativeDistortion({
+                opticalSystemRows: opticalSystemData,
+                sourceRows,
+                objectRows: normalizedObjectRows,
+                fieldSamples,
+                heightMode,
+                distortionMetric: 'chief-ray',
+                wavelength
+            });
+            const responseFields = Array.isArray(response?.fieldValues) ? response.fieldValues : fieldSamples;
+            const correctedData = applyDistortionHorizontalOffset([{
+                fieldValues: responseFields,
+                distortionPercent: Array.isArray(response?.distortionPercent) ? response.distortionPercent : [],
+                meta: response?.meta || {}
+            }])[0];
+            const responseValues = Array.isArray(correctedData?.distortionPercent)
+                ? correctedData.distortionPercent
+                : [];
+            let maxFieldIndex = -1;
+            let maxResolvedField = Number.NEGATIVE_INFINITY;
+            for (let index = 0; index < Math.min(responseFields.length, responseValues.length); index++) {
+                const responseField = Number(responseFields[index]);
+                const responseValue = Number(responseValues[index]);
+                if (!Number.isFinite(responseField) || !Number.isFinite(responseValue)) continue;
+                if (responseField >= maxResolvedField) {
+                    maxResolvedField = responseField;
+                    maxFieldIndex = index;
+                }
+            }
+            const distortionPercent = maxFieldIndex >= 0 ? Number(responseValues[maxFieldIndex]) : Number.NaN;
+            if (!Number.isFinite(distortionPercent)) return 1e9;
+
+            this.stampRequirementBackend('distortion', {
+                backend: String(response?.backend || response?.meta?.backend || 'unknown'),
+                route: 'ipc-wrapper',
+                operand: 'DIST',
+                configId: operand?.configId ?? '',
+                wavelength,
+                maxField,
+                maxResolvedField,
+                heightMode,
+                distortionPercent
+            });
+            if (this._runtimeCache) this._runtimeCache.set(cacheKey, distortionPercent);
+            return distortionPercent;
+        } catch {
+            return 1e9;
         }
     }
 
@@ -3309,7 +3704,7 @@ class MeritFunctionEditor {
         }
     }
 
-    private stampRequirementBackend(kind: 'spot' | 'ta' | 'cra' | 'paraxial' | 'seidel' | 'lca', payload: Record<string, any>): void {
+    private stampRequirementBackend(kind: 'spot' | 'ta' | 'cra' | 'paraxial' | 'seidel' | 'lca' | 'distortion', payload: Record<string, any>): void {
         try {
             if (typeof window === 'undefined') return;
 
@@ -3323,7 +3718,9 @@ class MeritFunctionEditor {
                         ? '__cooptLastChiefRayDebug'
                         : (kind === 'paraxial'
                             ? '__cooptLastParaxialMetricsDebug'
-                            : (kind === 'lca' ? '__cooptLastLcaDebug' : '__cooptLastSeidelDebug'))));
+                            : (kind === 'lca'
+                                ? '__cooptLastLcaDebug'
+                                : (kind === 'distortion' ? '__cooptLastDistortionDebug' : '__cooptLastSeidelDebug')))));
             const currentStore = (w as any)[storeKey];
             const nextStore = (currentStore && typeof currentStore === 'object') ? currentStore : {};
             Object.assign(nextStore, {
@@ -3440,6 +3837,92 @@ class MeritFunctionEditor {
         }
     }
 
+    async calculateTransverseAberrationRmsBatchViaNativeAsync(operands: any[]): Promise<Array<number | null>> {
+        const rows = Array.isArray(operands) ? operands : [];
+        if (rows.length === 0) return [];
+        try {
+            const ipcMod = await import('../../src/desktop/ipc/client.ts');
+            if (!ipcMod || typeof ipcMod.runNativeTransverseRmsBatch !== 'function') {
+                return Promise.all(rows.map((operand) => this.calculateTransverseAberrationRmsUmViaNativeAsync(operand, this.getOpticalSystemDataByConfigId(operand?.configId) || [])));
+            }
+
+            const requests = [] as any[];
+            for (const operand of rows) {
+                const opticalSystemData = this.getOpticalSystemDataByConfigId(operand?.configId);
+                if (!Array.isArray(opticalSystemData) || opticalSystemData.length === 0) {
+                    requests.push(null);
+                    continue;
+                }
+                const { source: sourceRows, object: objectRows } = this.getConfigTablesByConfigId(operand.configId);
+                const param1Raw = (operand.param1 !== undefined && operand.param1 !== null) ? String(operand.param1).trim() : '';
+                const wavelength = (param1Raw === '')
+                    ? this.getPrimaryWavelengthFromSourceRows(sourceRows)
+                    : this.getSystemWavelengthFromOperandOrPrimary(operand, sourceRows);
+                const param2Raw = (operand.param2 !== undefined && operand.param2 !== null) ? String(operand.param2).trim() : '';
+                const objectIndex1 = (param2Raw === '') ? 1 : Math.max(1, Math.floor(Number(param2Raw)));
+                const objectIndex0 = objectIndex1 - 1;
+                const objRow = Array.isArray(objectRows) ? objectRows[objectIndex0] : null;
+                if (!objRow || typeof objRow !== 'object') {
+                    requests.push(null);
+                    continue;
+                }
+                const param3Raw = (operand.param3 !== undefined && operand.param3 !== null) ? String(operand.param3).trim().toLowerCase() : '';
+                const component = (() => {
+                    if (!param3Raw) return 'total';
+                    if (param3Raw === '1' || param3Raw === 'm' || param3Raw.includes('meri') || param3Raw.includes('tang')) return 'meridional';
+                    if (param3Raw === '2' || param3Raw === 's' || param3Raw.includes('sag')) return 'sagittal';
+                    if (param3Raw === '0' || param3Raw === 't' || param3Raw.includes('total') || param3Raw.includes('both')) return 'total';
+                    if (param3Raw === 'meridional' || param3Raw === 'sagittal' || param3Raw === 'total') return param3Raw;
+                    return 'total';
+                })();
+                const param4Raw = (operand.param4 !== undefined && operand.param4 !== null) ? String(operand.param4).trim() : '';
+                let rayCount = (param4Raw === '') ? 51 : Math.floor(Number(param4Raw));
+                if (!Number.isFinite(rayCount) || rayCount < 3) rayCount = 51;
+                if (rayCount > 5000) rayCount = 5000;
+                const imageSurfaceIndex = (() => {
+                    for (let i = opticalSystemData.length - 1; i >= 0; i--) {
+                        const row = opticalSystemData[i];
+                        const ot = String(row?.['object type'] || row?.objectType || row?.object || '').trim().toLowerCase();
+                        if (ot === 'image') return i;
+                    }
+                    return Math.max(0, opticalSystemData.length - 1);
+                })();
+                requests.push({
+                    opticalSystemRows: opticalSystemData,
+                    sourceRows: __cooptBuildPrimaryOnlySourceRows(sourceRows, wavelength),
+                    objectRows: [objRow],
+                    surfaceIndex: imageSurfaceIndex,
+                    rayCount,
+                    wavelengthMode: 'primary',
+                    wavelength,
+                    component,
+                });
+            }
+
+            const validRequests = requests.filter((request) => request && typeof request === 'object');
+            if (validRequests.length === 0) return rows.map(() => null);
+            const response = await ipcMod.runNativeTransverseRmsBatch({ items: validRequests });
+            const results = Array.isArray(response?.results) ? response.results : [];
+            if (results.length !== validRequests.length) {
+                return Promise.all(rows.map((operand) => this.calculateTransverseAberrationRmsUmViaNativeAsync(operand, this.getOpticalSystemDataByConfigId(operand?.configId) || [])));
+            }
+            const values: Array<number | null> = [];
+            let resultIndex = 0;
+            for (const request of requests) {
+                if (!request) {
+                    values.push(null);
+                    continue;
+                }
+                const entry = results[resultIndex++];
+                const rmsUm = Number(entry?.rmsUm);
+                values.push(Number.isFinite(rmsUm) ? rmsUm : null);
+            }
+            return values;
+        } catch {
+            return rows.map(() => null);
+        }
+    }
+
     async calculateSpotSizeUmAsync(operand: any, opticalSystemData: any[], options: any = {}): Promise<number> {
         try {
             if (!Array.isArray(opticalSystemData) || opticalSystemData.length === 0) return 1e9;
@@ -3466,6 +3949,14 @@ class MeritFunctionEditor {
             let rayCount = (param4Raw === '') ? defaultRayCount : Math.floor(Number(param4Raw));
             if (!Number.isFinite(rayCount) || rayCount < 1) rayCount = defaultRayCount;
             if (rayCount > 5000) rayCount = 5000;
+
+            const meritFast = (typeof globalThis !== 'undefined' && w.__cooptMeritFastMode) || null;
+            if (meritFast?.enabled === true) {
+                const fastRayCount = Math.floor(Number(meritFast.spotRayCount));
+                if (Number.isFinite(fastRayCount) && fastRayCount > 0) {
+                    rayCount = fastRayCount;
+                }
+            }
 
             const param5Raw = (operand.param5 !== undefined && operand.param5 !== null) ? String(operand.param5).trim() : '';
             let targetSurfaceNumber1: number | null = null;
@@ -3503,9 +3994,25 @@ class MeritFunctionEditor {
 
             const surfaceNumber1 = targetSurfaceIndex + 1;
             const pattern = (options.pattern === 'grid' || options.pattern === 'annular') ? options.pattern : 'annular';
-            const ringCount = (options.annularRingCount !== undefined && options.annularRingCount !== null)
+            let ringCount = (options.annularRingCount !== undefined && options.annularRingCount !== null)
                 ? Math.max(1, Math.floor(Number(options.annularRingCount)))
                 : 10;
+            if (pattern === 'annular' && meritFast?.enabled === true) {
+                const fastRingCount = Math.floor(Number(meritFast.spotAnnularRingCount));
+                if (Number.isFinite(fastRingCount) && fastRingCount > 0) {
+                    ringCount = Math.min(ringCount, fastRingCount);
+                }
+            }
+            const exactChief = this.resolveExactChiefSpotPoint(
+                opticalSystemData,
+                objectRow,
+                wavelength,
+                targetSurfaceIndex,
+            );
+            const useCompactSpotMetric = !(
+                typeof globalThis !== 'undefined'
+                && (globalThis as any).__cooptDisableCompactSpotMetric === true
+            );
 
             // Prefer desktop native Rust spot tracing on Tauri for optimizer hot path.
             const nativeSpotMetric = await this.calculateSpotSizeUmViaNativeAsync({
@@ -3543,21 +4050,24 @@ class MeritFunctionEditor {
                 {
                     physicalVignetting: true,
                     pattern,
+                    spotMetricReferencePoint: useCompactSpotMetric ? exactChief : null,
                     traceOptions: { ...REQUIREMENT_SPOT_TRACE_OVERRIDE }
                 }
             );
+
+            const spotMetric = spotResult?.spotData?.[0]?.spotMetric;
+            if (spotMetric && Number(spotMetric.validCount) > 0) {
+                const metricMm = metric === 'diameter'
+                    ? Number(spotMetric.diameter)
+                    : Number(spotMetric.rmsTotal);
+                if (Number.isFinite(metricMm)) return metricMm * 1000;
+            }
 
             const hits = (spotResult && Array.isArray(spotResult.spotData) && spotResult.spotData.length > 0)
                 ? (spotResult.spotData[0]?.spotPoints || [])
                 : [];
             if (!Array.isArray(hits) || hits.length <= 0) return 1e9;
 
-            const exactChief = this.resolveExactChiefSpotPoint(
-                opticalSystemData,
-                objectRow,
-                wavelength,
-                targetSurfaceIndex,
-            );
             let chief = exactChief
                 ? { x: exactChief.x, y: exactChief.y }
                 : (hits.find((h: any) => h && h.isChiefRay) || null);
@@ -3635,6 +4145,12 @@ class MeritFunctionEditor {
             if (series.length <= 0) return null;
             const firstSeries = series[0] as any || null;
             if (!firstSeries) return null;
+            const precomputedMetric = ctx.metric === 'diameter'
+                ? Number(firstSeries?.diameterUm)
+                : Number(firstSeries?.rmsUm);
+            if (Number.isFinite(precomputedMetric)) {
+                return precomputedMetric;
+            }
             const points = Array.isArray(firstSeries?.points) ? firstSeries.points : [];
             if (points.length <= 0) return null;
 
@@ -3685,6 +4201,233 @@ class MeritFunctionEditor {
             return (ctx.metric === 'diameter') ? diameter : rmsTotal;
         } catch {
             return null;
+        }
+    }
+
+    async calculateSpotSizeBatchViaNativeAsync(operands: any[]): Promise<Array<number | null>> {
+        const rows = Array.isArray(operands) ? operands : [];
+        if (rows.length === 0) return [];
+        try {
+            const first = rows[0];
+            const opticalSystemData = this.getOpticalSystemDataByConfigId(first?.configId);
+            if (!Array.isArray(opticalSystemData) || opticalSystemData.length === 0) {
+                return rows.map(() => null);
+            }
+            const { source: sourceRows, object: objectRows } = this.getConfigTablesByConfigId(first?.configId, {
+                preferConfigTables: true,
+            });
+            const wavelength = String(first?.param1 ?? '').trim() === ''
+                ? this.getPrimaryWavelengthFromSourceRows(sourceRows)
+                : this.getSystemWavelengthFromOperandOrPrimary(first, sourceRows);
+            const meritFast = (typeof globalThis !== 'undefined' && w.__cooptMeritFastMode) || null;
+            const pattern = String(first?.operand ?? '').trim().toUpperCase() === 'SPOT_SIZE_RECT' ? 'grid' : 'annular';
+            const defaultRayCount = pattern === 'annular' ? 101 : 501;
+            const configuredRayCount = Math.floor(Number(first?.param4));
+            const fastRayCount = meritFast?.enabled === true ? Math.floor(Number(meritFast.spotRayCount)) : Number.NaN;
+            const rayCount = Math.min(5000, Math.max(1,
+                Number.isFinite(fastRayCount) && fastRayCount > 0
+                    ? fastRayCount
+                    : (Number.isFinite(configuredRayCount) && configuredRayCount > 0 ? configuredRayCount : defaultRayCount)
+            ));
+            const fastRingCount = meritFast?.enabled === true ? Math.floor(Number(meritFast.spotAnnularRingCount)) : Number.NaN;
+            const ringCount = Number.isFinite(fastRingCount) && fastRingCount > 0 ? Math.min(10, fastRingCount) : 10;
+            const imageSurfaceIndex = (() => {
+                for (let index = opticalSystemData.length - 1; index >= 0; index--) {
+                    const row = opticalSystemData[index];
+                    const objectType = String(row?.['object type'] || row?.objectType || row?.object || '').trim().toLowerCase();
+                    if (objectType === 'image') return index;
+                }
+                return opticalSystemData.length - 1;
+            })();
+            const targetSurfaceNumber = Math.floor(Number(first?.param5));
+            const targetSurfaceIndex = (() => {
+                if (!(Number.isFinite(targetSurfaceNumber) && targetSurfaceNumber > 0)) return imageSurfaceIndex;
+                try {
+                    const options = generateSurfaceOptions(opticalSystemData);
+                    const match = Array.isArray(options)
+                        ? options.find((option: any) => Number(option?.value) === targetSurfaceNumber || Number(option?.surfaceId) === targetSurfaceNumber)
+                        : null;
+                    if (match && Number.isInteger(match.rowIndex) && match.rowIndex >= 0 && match.rowIndex < opticalSystemData.length) {
+                        return match.rowIndex;
+                    }
+                } catch (_) {}
+                const rowIndex = targetSurfaceNumber - 1;
+                return rowIndex >= 0 && rowIndex < opticalSystemData.length ? rowIndex : imageSurfaceIndex;
+            })();
+            const objectIndices = rows.map((operand) => {
+                const objectIndex = Math.max(0, Math.floor(Number(operand?.param2) || 1) - 1);
+                return objectIndex;
+            });
+            const uniqueObjectIndices = Array.from(new Set(objectIndices));
+            const selectedObjects = uniqueObjectIndices.map((objectIndex) => objectRows?.[objectIndex] || null);
+            if (selectedObjects.some((row) => !row || typeof row !== 'object')) {
+                return rows.map(() => null);
+            }
+
+            const primarySourceRows = __cooptBuildPrimaryOnlySourceRows(sourceRows, wavelength);
+            const spotDiagEnabled = typeof globalThis !== 'undefined' && (globalThis as any).__COOPT_SPOT_PROFILE === true;
+            const spotDiagNow = () => (typeof performance !== 'undefined' && typeof performance.now === 'function')
+                ? performance.now() : Date.now();
+            const preparedGenerationStartedAt = spotDiagNow();
+            let preparedRaySeries: any[] | null = null;
+            // Keep the published compatibility ray-generation path as the default.
+            // The prepared Web path is faster, but it must remain opt-in until its
+            // high-field ImageHeight/chief-ray semantics match generateSpotDiagramAsync.
+            if (!isTauriRuntime() && (globalThis as any).__COOPT_PREPARED_SPOT_OPTIMIZER === true) {
+                try {
+                    const conjugateType = detectConjugateType(opticalSystemData) === 'finite' ? 'finite' : 'infinite';
+                    const generated = selectedObjects.map((objectRow, seriesIndex) => {
+                        const clonedObject = (() => {
+                            try { return JSON.parse(JSON.stringify(objectRow)); } catch (_) { return { ...objectRow }; }
+                        })();
+                        // Match generateSpotDiagramAsync's nominal first attempt.
+                        // Sampling is unchanged; only the Web transport becomes one
+                        // prepared multi-field Rust/WASM request.
+                        const starts = generateRayStartPointsForObject(
+                            clonedObject,
+                            opticalSystemData,
+                            rayCount,
+                            null,
+                            {
+                                conjugateType,
+                                annularRingCount: ringCount,
+                                targetSurfaceIndex,
+                                useChiefRayAnalysis: false,
+                                forceHighFieldChiefRayAnalysis: false,
+                                chiefRaySolveMode: 'legacy',
+                                aimThroughStop: false,
+                                allowStopBasedOriginSolve: false,
+                                wavelengthUm: wavelength,
+                                pupilScale: 1,
+                                pattern,
+                                disableCrossExtent: true,
+                                originSolveTraceBackend: 'rust',
+                            },
+                        );
+                        if (!Array.isArray(starts) || starts.length === 0) {
+                            throw new Error(`No optimizer spot rays generated for field ${seriesIndex + 1}`);
+                        }
+                        const rays = starts.slice(0, rayCount).map((start: any, rayIndex: number) => {
+                            const pupilU = Number(start?.planeCoords?.u);
+                            const pupilV = Number(start?.planeCoords?.v);
+                            const centerByPlaneCoords = Number.isFinite(pupilU)
+                                && Number.isFinite(pupilV)
+                                && Math.abs(pupilU) <= 1e-12
+                                && Math.abs(pupilV) <= 1e-12;
+                            return {
+                                startP: {
+                                    x: Number(start?.startP?.x) || 0,
+                                    y: Number(start?.startP?.y) || 0,
+                                    z: Number(start?.startP?.z) || 0,
+                                },
+                                dir: {
+                                    x: Number(start?.dir?.x) || 0,
+                                    y: Number(start?.dir?.y) || 0,
+                                    z: Number(start?.dir?.z) || 1,
+                                },
+                                wavelengthUm: wavelength,
+                                pupilU: Number.isFinite(pupilU) ? pupilU : undefined,
+                                pupilV: Number.isFinite(pupilV) ? pupilV : undefined,
+                                isChief: start?.isChief === true
+                                    || centerByPlaneCoords
+                                    || (start?.isChief === undefined && rayIndex === 0),
+                            };
+                        });
+                        return {
+                            label: `Optimizer Field ${uniqueObjectIndices[seriesIndex] + 1}`,
+                            hasFieldAngle: String(objectRow?.position ?? '').trim().toLowerCase().includes('angle'),
+                            rays,
+                        };
+                    });
+                    if (generated.length === selectedObjects.length && generated.every((entry) => entry.rays.length > 0)) {
+                        preparedRaySeries = generated;
+                    }
+                } catch (error) {
+                    console.warn('[Optimizer Spot] prepared batch generation failed; using compatibility route', error);
+                    preparedRaySeries = null;
+                }
+            }
+            const preparedGenerationMs = spotDiagNow() - preparedGenerationStartedAt;
+
+            const ipcMod = await import('../../src/desktop/ipc/client.ts');
+            if (!ipcMod || typeof ipcMod.runNativeSpotRaytrace !== 'function') {
+                return rows.map(() => null);
+            }
+            const nativeRequestStartedAt = spotDiagNow();
+            const response = await ipcMod.runNativeSpotRaytrace(preparedRaySeries ? {
+                opticalSystemRows: opticalSystemData,
+                sourceRows: primarySourceRows,
+                surfaceIndex: targetSurfaceIndex,
+                wavelengthMode: 'primary',
+                raySeries: preparedRaySeries,
+            } : {
+                opticalSystemRows: opticalSystemData,
+                sourceRows: primarySourceRows,
+                objectRows: selectedObjects,
+                surfaceIndex: targetSurfaceIndex,
+                rayCount,
+                ringCount,
+                pattern,
+                wavelengthMode: 'primary',
+                independentObjectOrigins: true,
+            });
+            if (spotDiagEnabled) {
+                const diag = (globalThis as any).__cooptSpotRequirementDiag || {
+                    calls: 0,
+                    preparedGenerationMs: 0,
+                    nativeRequestMs: 0,
+                    nativeTraceMs: 0,
+                };
+                diag.calls += 1;
+                diag.preparedGenerationMs += preparedGenerationMs;
+                diag.nativeRequestMs += spotDiagNow() - nativeRequestStartedAt;
+                diag.nativeTraceMs += Math.max(0, Number(response?.traceMs) || 0);
+                (globalThis as any).__cooptSpotRequirementDiag = diag;
+            }
+            const series = Array.isArray(response?.series) ? response.series : [];
+            if (series.length !== selectedObjects.length) return rows.map(() => null);
+            const seriesIndexByObject = new Map(uniqueObjectIndices.map((objectIndex, seriesIndex) => [objectIndex, seriesIndex]));
+
+            return rows.map((operand, index) => {
+                const seriesIndex = seriesIndexByObject.get(objectIndices[index]);
+                if (!Number.isInteger(seriesIndex)) return null;
+                const spotSeries = series[Number(seriesIndex)];
+                const metric = String(operand?.param3 ?? '').trim().toLowerCase();
+                const precomputed = metric === 'diameter' || metric === 'dia'
+                    ? Number(spotSeries?.diameterUm)
+                    : Number(spotSeries?.rmsUm);
+                if (Number.isFinite(precomputed)) return precomputed;
+                const points = Array.isArray(spotSeries?.points) ? spotSeries.points : [];
+                if (points.length === 0) return null;
+                const exactChief = this.resolveExactChiefSpotPoint(
+                    opticalSystemData,
+                    objectRows[objectIndices[index]],
+                    wavelength,
+                    targetSurfaceIndex,
+                );
+                const responseChief = spotSeries?.chiefPointUm;
+                const chiefX = exactChief ? exactChief.x * 1000 : Number(responseChief?.xUm ?? points[0]?.xUm);
+                const chiefY = exactChief ? exactChief.y * 1000 : Number(responseChief?.yUm ?? points[0]?.yUm);
+                if (!Number.isFinite(chiefX) || !Number.isFinite(chiefY)) return null;
+                let sumSquared = 0;
+                let maxRadiusSquared = 0;
+                let count = 0;
+                for (const point of points) {
+                    const dx = Number(point?.xUm) - chiefX;
+                    const dy = Number(point?.yUm) - chiefY;
+                    if (!Number.isFinite(dx) || !Number.isFinite(dy)) continue;
+                    const radiusSquared = dx * dx + dy * dy;
+                    sumSquared += radiusSquared;
+                    maxRadiusSquared = Math.max(maxRadiusSquared, radiusSquared);
+                    count++;
+                }
+                if (count === 0) return null;
+                return metric === 'diameter' || metric === 'dia'
+                    ? 2 * Math.sqrt(maxRadiusSquared)
+                    : Math.sqrt(sumSquared / count);
+            });
+        } catch (_) {
+            return rows.map(() => null);
         }
     }
 
@@ -4677,6 +5420,101 @@ class MeritFunctionEditor {
         }
     }
 
+    async calculateMtfRequirementAsync(operand: any, opticalSystemData: any[]): Promise<number> {
+        if (!Array.isArray(opticalSystemData) || opticalSystemData.length === 0) return 0;
+
+        const { source: sourceRows, object: objectRows } = this.getConfigTablesByConfigId(operand?.configId);
+        if (String(operand?.param1 ?? '').trim().toUpperCase() === 'ALL_WEIGHTED') {
+            let weightedValue = 0;
+            let totalWeight = 0;
+            for (let index = 0; index < sourceRows.length; index++) {
+                const wavelength = Number(sourceRows[index]?.wavelength ?? sourceRows[index]?.Wavelength);
+                const weight = Number(sourceRows[index]?.weight ?? sourceRows[index]?.Weight);
+                if (!(Number.isFinite(wavelength) && wavelength > 0 && Number.isFinite(weight) && weight > 0)) continue;
+                const value = await this.calculateMtfRequirementAsync(
+                    { ...operand, param1: String(index + 1) },
+                    opticalSystemData
+                );
+                if (!Number.isFinite(value)) continue;
+                weightedValue += weight * value;
+                totalWeight += weight;
+            }
+            return totalWeight > 0 ? weightedValue / totalWeight : 0;
+        }
+        const wavelength = this.getSystemWavelengthFromOperandOrPrimary(operand, sourceRows);
+        const objectIndex = Math.max(0, Math.floor(Number(operand?.param2 || 1)) - 1);
+        const objectOverride = Array.isArray(objectRows) ? objectRows[objectIndex] : null;
+        if (!objectOverride) return 0;
+
+        const operandType = String(operand?.operand ?? '').trim().toUpperCase();
+        const mtfTypeRaw = operandType === 'MTFT' || operandType === 'MTFS' || operandType === 'MTFA'
+            ? operandType
+            : String(operand?.param3 ?? 'MTFA').trim().toUpperCase();
+        const mtfType = mtfTypeRaw === 'MTFT' || mtfTypeRaw === 'MTFS' ? mtfTypeRaw : 'MTFA';
+        const frequency = Math.max(0, Number(operand?.param4) || 10);
+        const requestedSampling = Math.floor(Number(operand?.param5) || 32);
+        const samplingOptions = new Set([16, 32, 64, 128, 256, 512, 1024, 2048, 4096]);
+        const configuredSampling = samplingOptions.has(requestedSampling) ? requestedSampling : 32;
+        const meritFast = (typeof globalThis !== 'undefined' && w.__cooptMeritFastMode) || null;
+        const fastSampling = Math.floor(Number(meritFast?.mtfSamplingSize));
+        const sampling = meritFast?.enabled === true && samplingOptions.has(fastSampling)
+            ? Math.max(16, fastSampling)
+            : Math.max(16, configuredSampling);
+        const scenarioId = (() => {
+            try {
+                return String((w as any).__cooptScenarioOverride?.[String(operand?.configId ?? '')] ?? '');
+            } catch (_) {
+                return '';
+            }
+        })();
+        const objectSignature = JSON.stringify(objectOverride);
+        const cacheKey = [
+            'mtf-requirement',
+            String(operand?.configId ?? ''),
+            scenarioId,
+            wavelength,
+            objectIndex,
+            objectSignature,
+            frequency,
+            sampling,
+        ].join(':');
+        let metrics = this._runtimeCache ? this._runtimeCache.get(cacheKey) : null;
+        if (!metrics) {
+            metrics = (async () => {
+                const result = await showMTFDiagram({
+                    wavelengthMicrons: wavelength,
+                    objectIndex,
+                    objectOverride,
+                    opticalSystemRowsOverride: opticalSystemData,
+                    maxFrequencyLpmm: frequency,
+                    targetFrequencyLpmm: frequency,
+                    samplingSize: sampling,
+                    skipPlot: true,
+                    showDiffractionLimit: false,
+                    fastSampleOnly: true,
+                });
+                const traces = Array.isArray(result?.traces) ? result.traces : [];
+                const tangentialTrace = traces.find((trace: any) => /tangential|meridional/i.test(String(trace?.name ?? '')));
+                const sagittalTrace = traces.find((trace: any) => /sagittal/i.test(String(trace?.name ?? '')));
+                return {
+                    tangential: Number(tangentialTrace?.y?.[0]),
+                    sagittal: Number(sagittalTrace?.y?.[0]),
+                };
+            })();
+            if (this._runtimeCache) this._runtimeCache.set(cacheKey, metrics);
+        }
+        metrics = await metrics;
+        const tangential = Number(metrics?.tangential);
+        const sagittal = Number(metrics?.sagittal);
+
+        if (mtfType === 'MTFT') return Number.isFinite(tangential) ? tangential : 0;
+        if (mtfType === 'MTFS') return Number.isFinite(sagittal) ? sagittal : 0;
+        if (Number.isFinite(tangential) && Number.isFinite(sagittal)) return 0.5 * (tangential + sagittal);
+        if (Number.isFinite(tangential)) return tangential;
+        if (Number.isFinite(sagittal)) return sagittal;
+        return 0;
+    }
+
     async calculateSeidelTotalViaNativeAsync(operand: any, opticalSystemData: any[], key: string): Promise<number | null> {
         try {
             const normalizedKey = String(key ?? '').trim().toUpperCase();
@@ -4885,6 +5723,13 @@ class MeritFunctionEditor {
 
             const meritFast = (typeof globalThis !== 'undefined' && w.__cooptMeritFastMode) || null;
             const fastModeEnabled = !!(meritFast && typeof meritFast === 'object');
+
+            if (meritFast?.enabled === true) {
+                const fastRayCount = Math.floor(Number(meritFast.spotRayCount));
+                if (Number.isFinite(fastRayCount) && fastRayCount > 0) {
+                    rayCount = fastRayCount;
+                }
+            }
 
             const rayCountOverride = options.rayCountOverride;
             if (Number.isFinite(rayCountOverride) && rayCountOverride > 0) {
@@ -5184,24 +6029,31 @@ class MeritFunctionEditor {
             stampSpotDebug({ pattern });
 
             const effectiveAnnularRingCount = (() => {
+                const capForFastMode = (value: number) => {
+                    if (meritFast?.enabled !== true) return value;
+                    const fastRingCount = Math.floor(Number(meritFast.spotAnnularRingCount));
+                    return Number.isFinite(fastRingCount) && fastRingCount > 0
+                        ? Math.min(value, fastRingCount)
+                        : value;
+                };
                 if (options.annularRingCount !== undefined && options.annularRingCount !== null) {
-                    return Math.max(1, Math.floor(Number(options.annularRingCount)));
+                    return capForFastMode(Math.max(1, Math.floor(Number(options.annularRingCount))));
                 }
 
                 // Requirements default: annular uses 10 rings (matches inspector/spec note).
                 // Rectangle/grid ignores ring count, so this mainly affects annular operands.
-                if (!useUiDefaults) return 10;
+                if (!useUiDefaults) return capForFastMode(10);
 
                 const ringCount = Number(lastSpotSettings.ringCount);
-                if (Number.isFinite(ringCount) && ringCount > 0) return Math.floor(ringCount);
+                if (Number.isFinite(ringCount) && ringCount > 0) return capForFastMode(Math.floor(ringCount));
 
                 const sel = document.getElementById('ring-count-select') as HTMLSelectElement | null;
                 if (sel && sel.value) {
                     const v = Number(sel.value);
-                    if (Number.isFinite(v) && v > 0) return Math.floor(v);
+                    if (Number.isFinite(v) && v > 0) return capForFastMode(Math.floor(v));
                 }
 
-                return 3;
+                return capForFastMode(3);
             })();
 
             const surfaceNumber1 = targetSurfaceIndex + 1;
@@ -5688,7 +6540,14 @@ class MeritFunctionEditor {
         const idx = Number.isFinite(Number(sourceIndex1Based)) ? Math.floor(Number(sourceIndex1Based)) : 1;
         const index0 = Math.max(0, idx - 1);
         const row = Array.isArray(sourceRows) ? sourceRows[index0] : null;
-        const wl = row ? Number(row.wavelength) : NaN;
+        const wl = row
+            ? Number(
+                row.wavelength
+                ?? row.Wavelength
+                ?? row.lambda
+                ?? row.Lambda
+            )
+            : NaN;
         return (Number.isFinite(wl) && wl > 0) ? wl : 0.5875618;
     }
 
@@ -5899,7 +6758,7 @@ class MeritFunctionEditor {
 
     calculatePrimarySystemMetric(operand: any, opticalSystemData: any[], key: string): number {
         if (!Array.isArray(opticalSystemData) || opticalSystemData.length === 0) return 0;
-        
+
         if (key === 'EFL') {
             const rawScope = (() => {
                 const param4 = String(operand?.param4 ?? '').trim();
@@ -5932,42 +6791,6 @@ class MeritFunctionEditor {
         
         const metrics = this.getPrimarySystemMetricsCached(operand, opticalSystemData);
         return this.safeFiniteNumberOrZero(metrics ? metrics[key] : 0);
-    }
-
-    calculateDoubletBendingK(operand: any): number {
-        const rawSelection = String(operand?.param1 ?? '').trim();
-        if (!rawSelection) return 0;
-
-        try {
-            const sys = tryLoadSystemConfigurations();
-            const configs = Array.isArray(sys?.configurations) ? sys.configurations : [];
-            const activeId = (sys?.activeConfigId !== undefined && sys?.activeConfigId !== null)
-                ? String(sys.activeConfigId).trim()
-                : '';
-            const hint = (operand?.configId === undefined || operand?.configId === null)
-                ? ''
-                : String(operand.configId).trim();
-
-            let cfg = null;
-            if (hint) {
-                cfg = configs.find((c: any) => c && String(c.id).trim() === hint)
-                    || configs.find((c: any) => c && String(c.name).trim() === hint)
-                    || null;
-            }
-            if (!cfg && activeId) {
-                cfg = configs.find((c: any) => c && String(c.id).trim() === activeId) || null;
-            }
-            if (!cfg) cfg = configs[0] || null;
-
-            const blockId = this._convertLabelToBlockId(rawSelection, operand?.configId);
-            const blocks = Array.isArray(cfg?.blocks) ? cfg.blocks : [];
-            const block = blocks.find((entry: any) => entry && String(entry.blockId ?? '').trim() === String(blockId).trim()) || null;
-            if (!block || String(block?.blockType ?? '').trim() !== 'Doublet') return 0;
-            return this.safeFiniteNumberOrZero(getDoubletBendingCurrentK(block));
-        } catch (err) {
-            console.error('[DBLT_K] Error calculating doublet bending K:', err);
-            return 0;
-        }
     }
 
     calculateEFLForBlock(operand: any, opticalSystemData: any[], blockLabel: string): number {

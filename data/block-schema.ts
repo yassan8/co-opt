@@ -7,9 +7,95 @@
 import { getAllGlassDatabases, getGlassDataWithSellmeier } from './glass.ts';
 import { calculateFullSystemParaxialTrace, calculateParaxialData } from '../raytracing/core/ray-paraxial.ts';
 
-export const BLOCK_SCHEMA_VERSION = '0.1';
+export const BLOCK_SCHEMA_VERSION = '0.2';
 export const DEFAULT_SEMIDIA = '10';
 export const DEFAULT_STOP_SEMI_DIAMETER = 5.0;
+
+/**
+ * Assembly blocks share the canonical blocks[] array with the conventional
+ * sequential design. They do not expand into sequential surface rows; the
+ * hybrid assembly tracer consumes them at ports between exact surface runs.
+ */
+export const PHYSICAL_BLOCK_TYPES = [
+  'BroadbandSource',
+  'FrequencyCombSource',
+  'BeamSplitter',
+  'FoldMirror',
+  'NDFilter',
+  'ReflectionGrating',
+  'Target',
+  'AreaDetector',
+  'TimeDetector',
+  'STLObject',
+] as const;
+
+export type PhysicalBlockType = typeof PHYSICAL_BLOCK_TYPES[number];
+const PHYSICAL_BLOCK_TYPE_SET = new Set<string>(PHYSICAL_BLOCK_TYPES);
+
+export function isPhysicalBlockType(value: unknown): value is PhysicalBlockType {
+  return PHYSICAL_BLOCK_TYPE_SET.has(String(value ?? '').trim());
+}
+
+export interface DesignConnectionEndpoint {
+  blockId: string;
+  portId: string;
+}
+
+export interface DesignConnection {
+  id: string;
+  from: DesignConnectionEndpoint;
+  to: DesignConnectionEndpoint;
+  distanceMm: number;
+  azimuthDeg?: number;
+  elevationDeg?: number;
+  /** Passive connections may be traversed in either direction by an explicit route. */
+  allowReverse?: boolean;
+  autoPlace: boolean;
+  /** Distinguishes ordinary generated placement from an intentional geometry override. */
+  placementOverride?: boolean;
+  pathLabel?: string;
+  /** Continuous route-layout variables use the same F/V convention as block variables. */
+  variables?: Partial<Record<'distanceMm' | 'azimuthDeg' | 'elevationDeg', {
+    value?: number;
+    optimize?: { mode?: 'F' | 'V'; min?: number; max?: number; scale?: number };
+  }>>;
+  manualOffset?: {
+    positionMm: { x: number; y: number; z: number };
+    rotationDeg: { x: number; y: number; z: number };
+  };
+}
+
+export type PortRouteTraversalDirection = 'forward' | 'reverse';
+
+export interface PortRouteStep {
+  connectionId: string;
+  direction: PortRouteTraversalDirection;
+  /** Route-specific port used when one physical link returns through another optical port. */
+  departurePortId?: string;
+  arrivalPortId?: string;
+}
+
+export interface PortRoute {
+  id: string;
+  label: string;
+  enabled?: boolean;
+  sourceBlockId?: string;
+  detectorBlockId?: string;
+  /** An explicit ordered list may reference the same connection more than once. */
+  steps: PortRouteStep[];
+  migratedFromPathLabel?: boolean;
+}
+
+export interface PortRouteSet {
+  id: string;
+  label: string;
+  detectorBlockId: string;
+  routeIds: string[];
+  measurementRouteId?: string;
+  referenceRouteId?: string;
+  /** Added to measurement OPL - reference OPL for calibrated interference. */
+  opdCalibrationMm?: number;
+}
 
 type LoadIssueSeverity = 'fatal' | 'warning' | 'info';
 type LoadIssuePhase = 'parse' | 'validate' | 'expand';
@@ -33,7 +119,7 @@ export interface Block {
   aperture?: Record<string, any>;
 }
 
-const ALLOWED_SURF_TYPES = new Set(['', 'Spherical', 'Aspheric even', 'Aspheric odd', 'Toric']);
+const ALLOWED_SURF_TYPES = new Set(['', 'Spherical', 'Aspheric even', 'Aspheric odd', 'Qcon', 'Toric']);
 
 function normalizeSurfTypeValue(value: any): string {
   const s = String(value ?? '').trim();
@@ -56,6 +142,7 @@ function normalizeSurfTypeValue(value: any): string {
   if (key === 'spherical' || key === 'sphere' || key === 'sph') return 'Spherical';
   if (key === 'asphericaleven' || key === 'asphericeven' || key === 'evenasphere' || key === 'evenaspheric' || key === 'evenaspherical' || key === 'evenasperical' || key === 'aspericaleven') return 'Aspheric even';
   if (key === 'asphericalodd' || key === 'asphericodd' || key === 'oddasphere' || key === 'oddaspheric' || key === 'oddaspherical' || key === 'oddasperical' || key === 'aspericalodd') return 'Aspheric odd';
+  if (key === 'qcon' || key === 'q-type' || key === 'qtype' || key === 'qconic') return 'Qcon';
   if (key === 'aspherical' || key === 'aspheric' || key === 'asphere' || key === 'asperical') return 'Aspheric even';
   if (key === 'toric' || key === 'toroidal' || key === 'astigmatic' || key === 'anamorphic' || key === 'xypower' || key === 'x-y-power') return 'Toric';
 
@@ -145,7 +232,7 @@ function computeThinLensSurfaceRadii({ focalLength, focalLengthX, focalLengthY, 
 
 function blockAsphereLooksNonZero({ surfType, conic, coefs }: any): boolean {
   const st = normalizeSurfTypeValue(surfType);
-  if (st === 'Aspheric even' || st === 'Aspheric odd') return true;
+  if (st === 'Aspheric even' || st === 'Aspheric odd' || st === 'Qcon') return true;
   const c = Number(String(conic ?? '').trim());
   if (Number.isFinite(c) && Math.abs(c) > 0) return true;
   if (Array.isArray(coefs)) {
@@ -2178,6 +2265,57 @@ export function validateBlocksConfiguration(config: any): LoadIssue[] {
 
     const blockType = block.blockType === 'ThinLens' ? 'Paraxial' : block.blockType;
     if (block.blockType === 'ThinLens') block.blockType = 'Paraxial';
+
+    if (isPhysicalBlockType(blockType)) {
+      const parameters = isPlainObject(block.parameters) ? block.parameters : {};
+      if (blockType === 'BroadbandSource' || blockType === 'FrequencyCombSource') {
+        const legacySamples = Number(parameters.spatialSamples);
+        const detectorFallback = Number.isFinite(legacySamples) && legacySamples > 0 ? legacySamples : 81;
+        const renderSamples = Number(parameters.renderSpatialSamples);
+        const detectorSamples = Number(parameters.detectorSpatialSamples);
+        if (!Number.isFinite(renderSamples) || renderSamples <= 0) parameters.renderSpatialSamples = Math.min(9, detectorFallback);
+        if (!Number.isFinite(detectorSamples) || detectorSamples <= 0) parameters.detectorSpatialSamples = detectorFallback;
+      }
+      if (blockType === 'AreaDetector') {
+        if (!Number.isFinite(Number(parameters.calibrationMinUm))) parameters.calibrationMinUm = -80;
+        if (!Number.isFinite(Number(parameters.calibrationMaxUm))) parameters.calibrationMaxUm = 80;
+      }
+      const positiveKeysByType: Partial<Record<PhysicalBlockType, string[]>> = {
+        BroadbandSource: ['centerWavelengthNm', 'totalPowerW', 'beamDiameterMm', 'renderSpatialSamples', 'detectorSpatialSamples'],
+        FrequencyCombSource: ['centerWavelengthNm', 'repetitionRateHz', 'totalPowerW', 'beamDiameterMm', 'renderSpatialSamples', 'detectorSpatialSamples'],
+        BeamSplitter: ['widthMm', 'heightMm', 'depthMm'],
+        FoldMirror: ['widthMm', 'heightMm', 'depthMm'],
+        NDFilter: ['widthMm', 'heightMm', 'depthMm'],
+        ReflectionGrating: ['grooveDensityLinesPerMm', 'detectorMagnification', 'widthMm', 'heightMm', 'depthMm'],
+        Target: ['widthMm', 'heightMm', 'depthMm'],
+        AreaDetector: ['pixelCountX', 'pixelCountY', 'pixelPitchUm'],
+        TimeDetector: ['samplingRateHz', 'sampleCount'],
+        STLObject: [],
+      };
+      for (const key of positiveKeysByType[blockType] ?? []) {
+        const value = Number(parameters[key]);
+        if (!Number.isFinite(value) || value <= 0) {
+          issues.push({ severity: 'fatal', phase: 'validate', message: `${blockType}.${key} must be a positive number.`, blockId: block.blockId });
+        }
+      }
+      const poseKeys = ['positionXmm', 'positionYmm', 'positionZmm', 'rotationXdeg', 'rotationYdeg', 'rotationZdeg'];
+      for (const key of poseKeys) {
+        const raw = parameters[key];
+        if (raw === undefined || raw === null || String(raw).trim() === '') continue;
+        if (!Number.isFinite(Number(raw))) {
+          issues.push({ severity: 'fatal', phase: 'validate', message: `${blockType}.${key} must be numeric.`, blockId: block.blockId });
+        }
+      }
+      if (blockType === 'AreaDetector') {
+        const minimumUm = Number(parameters.calibrationMinUm);
+        const maximumUm = Number(parameters.calibrationMaxUm);
+        if (Number.isFinite(minimumUm) && Number.isFinite(maximumUm) && !(minimumUm < maximumUm)) {
+          issues.push({ severity: 'fatal', phase: 'validate', message: 'AreaDetector minimum reconstructed height must be less than its maximum.', blockId: block.blockId });
+        }
+      }
+      continue;
+    }
+
     if (blockType !== 'ObjectSurface' && blockType !== 'ObjectPlane' && blockType !== 'Lens' && blockType !== 'PositiveLens' && blockType !== 'Paraxial' && blockType !== 'Doublet' && blockType !== 'Triplet' && blockType !== 'Gap' && blockType !== 'AirGap' && blockType !== 'Stop' && blockType !== 'CoordTrans' && blockType !== 'Mirror' && blockType !== 'SingleSurface' && blockType !== 'ImageSurface') {
       issues.push({
         severity: 'fatal',
@@ -2378,15 +2516,19 @@ export function validateBlocksConfiguration(config: any): LoadIssue[] {
       const needsDerivedRadii = isThinLens && (!hasFrontRadius || !hasBackRadius);
 
       if (needsDerivedRadii) {
-        const focalBase = focalLengthY ?? focalLength ?? focalLengthX;
-        if (focalBase === undefined || String(focalBase ?? '').trim() === '') {
+        const focalInputs = [
+          ['focalLengthX', focalLengthX],
+          ['focalLengthY', focalLengthY],
+          ['focalLength', focalLength],
+        ].filter(([, value]) => value !== undefined && String(value ?? '').trim() !== '');
+        if (focalInputs.length === 0) {
           issues.push({ severity: 'fatal', phase: 'validate', message: 'ThinLens.focalLengthX or ThinLens.focalLengthY is required when radii are not given.', blockId: block.blockId });
         } else {
-          const f = normalizeThicknessToRowValue(focalBase);
-          if (typeof f !== 'number' && f !== 'INF') {
-            issues.push({ severity: 'fatal', phase: 'validate', message: `ThinLens focal length must be numeric or INF (got: ${String(focalBase)})`, blockId: block.blockId });
-          } else if (typeof f === 'number' && Math.abs(f) < 1e-12) {
-            issues.push({ severity: 'fatal', phase: 'validate', message: 'ThinLens focal length must be non-zero.', blockId: block.blockId });
+          for (const [axis, rawValue] of focalInputs) {
+            const f = normalizeThicknessToRowValue(rawValue);
+            if (typeof f !== 'number' && f !== 'INF') {
+              issues.push({ severity: 'fatal', phase: 'validate', message: `ThinLens ${axis} must be numeric or INF (got: ${String(rawValue)})`, blockId: block.blockId });
+            }
           }
         }
       }
@@ -3014,7 +3156,11 @@ export function expandBlocksToOpticalSystemRows(blocks: Block[], options?: { dis
         rows[0].thickness = 'INF';
         const distRaw = getParamOrVarValue(params, vars, 'objectDistance');
         const distVal = normalizeThicknessToRowValue(distRaw);
-        rows[0].objectRenderDistance = (typeof distVal === 'number' && Number.isFinite(distVal)) ? distVal : 10;
+        if (typeof distVal === 'number' && Number.isFinite(distVal) && distVal > 0) {
+          rows[0].objectRenderDistance = distVal;
+        } else {
+          delete rows[0].objectRenderDistance;
+        }
       } else {
         const distRaw = getParamOrVarValue(params, vars, 'objectDistance');
         rows[0].thickness = normalizeThicknessToRowValue(distRaw);
@@ -3086,6 +3232,11 @@ export function expandBlocksToOpticalSystemRows(blocks: Block[], options?: { dis
       // ObjectSurface/ObjectPlane was already processed before the loop to ensure it's at surface 0
       continue;
     }
+
+    // Physical assembly blocks are canonical Design Intent items, but they are
+    // not sequential optical rows. Keep processing later sequential blocks so a
+    // Detector placed after ImageSurface does not produce an "ignored" warning.
+    if (isPhysicalBlockType(type)) continue;
 
     if (sawImageSurface) {
       issues.push({
@@ -3189,13 +3340,14 @@ export function expandBlocksToOpticalSystemRows(blocks: Block[], options?: { dis
       return false;
     };
 
-    const applyAsphereFieldsFromParams = (row, surfTypeRaw, conicRaw, coefsRaw, radiusXRaw, radiusYRaw, axisRaw, forceAsphere = false) => {
+    const applyAsphereFieldsFromParams = (row, surfTypeRaw, conicRaw, coefsRaw, radiusXRaw, radiusYRaw, axisRaw, qconNradRaw, forceAsphere = false) => {
       const stNorm = normalizeSurfTypeValue(surfTypeRaw);
       let st = (stNorm && ALLOWED_SURF_TYPES.has(stNorm)) ? stNorm : '';
       if (forceAsphere && (!st || st === 'Spherical')) {
         st = 'Aspheric even';
       }
       row.surfType = st || (blockAsphereLooksNonZero({ surfType: stNorm, conic: conicRaw, coefs: coefsRaw }) ? 'Aspheric even' : 'Spherical');
+      const qconNrad = normalizeOptionalNumberToRowValue(qconNradRaw);
       
       if (row.surfType === 'Toric') {
         // Toric surfaces use radiusX (tangential) and row.radius (sagittal/radiusY)
@@ -3211,14 +3363,17 @@ export function expandBlocksToOpticalSystemRows(blocks: Block[], options?: { dis
         row.radiusY = row.radius; // Use existing radius field for Y direction
         row.axis = normalizeOptionalNumberToRowValue(axisRaw);
         row.conic = normalizeOptionalNumberToRowValue(conicRaw);
+        row.qconNrad = '';
         // Toric surfaces don't use aspheric coefficients in initial implementation
         for (let i = 0; i < 10; i++) row[`coef${i + 1}`] = '';
       } else if (row.surfType === 'Spherical') {
         // Keep conic for spherical surfaces (k-only conic section is valid).
         row.conic = normalizeOptionalNumberToRowValue(conicRaw);
+        row.qconNrad = '';
         for (let i = 0; i < 10; i++) row[`coef${i + 1}`] = '';
       } else {
         row.conic = normalizeOptionalNumberToRowValue(conicRaw);
+        row.qconNrad = row.surfType === 'Qcon' ? qconNrad : '';
         for (let i = 0; i < 10; i++) row[`coef${i + 1}`] = normalizeOptionalNumberToRowValue(coefsRaw?.[i]);
       }
     };
@@ -3365,13 +3520,16 @@ export function expandBlocksToOpticalSystemRows(blocks: Block[], options?: { dis
       const frontForceAsphere = isThinLens ? false : (hasVFlag(vars, 'frontConic') || hasAnyCoefV(vars, 'frontCoef'));
       const backForceAsphere = isThinLens ? false : (hasVFlag(vars, 'backConic') || hasAnyCoefV(vars, 'backCoef'));
 
-      applyAsphereFieldsFromParams(front, frontSurfTypeRaw, frontConicRaw, frontCoefsRaw, frontRadiusXRaw, undefined, frontAxisRaw, frontForceAsphere);
+      const frontQconNradRaw = isThinLens ? '' : getParamOrVarValue(params, vars, 'frontQconNrad');
+      const backQconNradRaw = isThinLens ? '' : getParamOrVarValue(params, vars, 'backQconNrad');
+
+      applyAsphereFieldsFromParams(front, frontSurfTypeRaw, frontConicRaw, frontCoefsRaw, frontRadiusXRaw, undefined, frontAxisRaw, frontQconNradRaw, frontForceAsphere);
 
       back.radius = normalizeRadiusToRowValue(backRadius);
       back.thickness = 0; // post spacing is handled by AirGap block only
       back.material = 'AIR';
 
-      applyAsphereFieldsFromParams(back, backSurfTypeRaw, backConicRaw, backCoefsRaw, backRadiusXRaw, undefined, backAxisRaw, backForceAsphere);
+      applyAsphereFieldsFromParams(back, backSurfTypeRaw, backConicRaw, backCoefsRaw, backRadiusXRaw, undefined, backAxisRaw, backQconNradRaw, backForceAsphere);
 
       // Only set optimize flags for variables explicitly present.
       if (vars && Object.prototype.hasOwnProperty.call(vars, 'frontRadius') && shouldMarkV(vars.frontRadius)) {
@@ -3452,7 +3610,8 @@ export function expandBlocksToOpticalSystemRows(blocks: Block[], options?: { dis
 
       applyDerivedGlassDisplay(surf);
       const surfForceAsphere = hasVFlag(vars, 'conic') || hasAnyCoefV(vars, 'coef');
-      applyAsphereFieldsFromParams(surf, surfTypeRaw, conicRaw, coefsRaw, radiusXRaw, radiusYRaw, axisRaw, surfForceAsphere);
+      const qconNradRaw = getParamOrVarValue(params, vars, 'qconNrad');
+      applyAsphereFieldsFromParams(surf, surfTypeRaw, conicRaw, coefsRaw, radiusXRaw, radiusYRaw, axisRaw, qconNradRaw, surfForceAsphere);
 
       // Aperture shape handling (same as Mirror)
       const shape = normalizeApertureShape(getParamOrVarValue(params, vars, 'apertureShape'));
@@ -3747,9 +3906,13 @@ export function expandBlocksToOpticalSystemRows(blocks: Block[], options?: { dis
       const s2ForceAsphere = hasVFlag(vars, 'surf2Conic') || hasAnyCoefV(vars, 'surf2Coef');
       const s3ForceAsphere = hasVFlag(vars, 'surf3Conic') || hasAnyCoefV(vars, 'surf3Coef');
 
-      applyAsphereFieldsFromParams(s1, s1SurfType, s1Conic, s1Coefs, s1RadiusX, undefined, s1Axis, s1ForceAsphere);
-      applyAsphereFieldsFromParams(s2, s2SurfType, s2Conic, s2Coefs, s2RadiusX, undefined, s2Axis, s2ForceAsphere);
-      applyAsphereFieldsFromParams(s3, s3SurfType, s3Conic, s3Coefs, s3RadiusX, undefined, s3Axis, s3ForceAsphere);
+      const s1QconNrad = getParamOrVarValue(params, vars, 'surf1QconNrad');
+      const s2QconNrad = getParamOrVarValue(params, vars, 'surf2QconNrad');
+      const s3QconNrad = getParamOrVarValue(params, vars, 'surf3QconNrad');
+
+      applyAsphereFieldsFromParams(s1, s1SurfType, s1Conic, s1Coefs, s1RadiusX, undefined, s1Axis, s1QconNrad, s1ForceAsphere);
+      applyAsphereFieldsFromParams(s2, s2SurfType, s2Conic, s2Coefs, s2RadiusX, undefined, s2Axis, s2QconNrad, s2ForceAsphere);
+      applyAsphereFieldsFromParams(s3, s3SurfType, s3Conic, s3Coefs, s3RadiusX, undefined, s3Axis, s3QconNrad, s3ForceAsphere);
 
       if (vars && Object.prototype.hasOwnProperty.call(vars, 'radius1') && shouldMarkV(vars.radius1)) applyVFlag(s1, 'optimizeR');
       if (vars && Object.prototype.hasOwnProperty.call(vars, 'thickness1') && shouldMarkV(vars.thickness1)) applyVFlag(s1, 'optimizeT');
@@ -3972,10 +4135,15 @@ export function expandBlocksToOpticalSystemRows(blocks: Block[], options?: { dis
       const s3ForceAsphere = hasVFlag(vars, 'surf3Conic') || hasAnyCoefV(vars, 'surf3Coef');
       const s4ForceAsphere = hasVFlag(vars, 'surf4Conic') || hasAnyCoefV(vars, 'surf4Coef');
 
-      applyAsphereFieldsFromParams(s1, s1SurfType, s1Conic, s1Coefs, s1RadiusX, undefined, s1Axis, s1ForceAsphere);
-      applyAsphereFieldsFromParams(s2, s2SurfType, s2Conic, s2Coefs, s2RadiusX, undefined, s2Axis, s2ForceAsphere);
-      applyAsphereFieldsFromParams(s3, s3SurfType, s3Conic, s3Coefs, s3RadiusX, undefined, s3Axis, s3ForceAsphere);
-      applyAsphereFieldsFromParams(s4, s4SurfType, s4Conic, s4Coefs, s4RadiusX, undefined, s4Axis, s4ForceAsphere);
+      const s1QconNrad = getParamOrVarValue(params, vars, 'surf1QconNrad');
+      const s2QconNrad = getParamOrVarValue(params, vars, 'surf2QconNrad');
+      const s3QconNrad = getParamOrVarValue(params, vars, 'surf3QconNrad');
+      const s4QconNrad = getParamOrVarValue(params, vars, 'surf4QconNrad');
+
+      applyAsphereFieldsFromParams(s1, s1SurfType, s1Conic, s1Coefs, s1RadiusX, undefined, s1Axis, s1QconNrad, s1ForceAsphere);
+      applyAsphereFieldsFromParams(s2, s2SurfType, s2Conic, s2Coefs, s2RadiusX, undefined, s2Axis, s2QconNrad, s2ForceAsphere);
+      applyAsphereFieldsFromParams(s3, s3SurfType, s3Conic, s3Coefs, s3RadiusX, undefined, s3Axis, s3QconNrad, s3ForceAsphere);
+      applyAsphereFieldsFromParams(s4, s4SurfType, s4Conic, s4Coefs, s4RadiusX, undefined, s4Axis, s4QconNrad, s4ForceAsphere);
 
       if (vars && Object.prototype.hasOwnProperty.call(vars, 'radius1') && shouldMarkV(vars.radius1)) applyVFlag(s1, 'optimizeR');
       if (vars && Object.prototype.hasOwnProperty.call(vars, 'thickness1') && shouldMarkV(vars.thickness1)) applyVFlag(s1, 'optimizeT');
@@ -4042,7 +4210,8 @@ export function expandBlocksToOpticalSystemRows(blocks: Block[], options?: { dis
       const conicRaw = getParamOrVarValue(params, vars, 'conic');
       const coefsRaw = Array.from({ length: 10 }, (_, i) => getParamOrVarValue(params, vars, `coef${i + 1}`));
       const mirrorForceAsphere = hasVFlag(vars, 'conic') || hasAnyCoefV(vars, 'coef');
-      applyAsphereFieldsFromParams(mirror, surfTypeRaw, conicRaw, coefsRaw, undefined, undefined, undefined, mirrorForceAsphere);
+      const qconNradRaw = getParamOrVarValue(params, vars, 'qconNrad');
+      applyAsphereFieldsFromParams(mirror, surfTypeRaw, conicRaw, coefsRaw, undefined, undefined, undefined, qconNradRaw, mirrorForceAsphere);
 
       const mat = String(matRaw ?? '').trim();
       mirror.material = mat ? mat : 'MIRROR';
@@ -4567,16 +4736,25 @@ export function deriveBlocksFromLegacyOpticalSystemRows(rows: any[]): { blocks: 
     const objRow = legacyRows[0];
     const objThickness = asNumberOrInfOrZero(objRow.thickness);
     const isInfinite = objThickness === 'INF' || objThickness === Infinity;
+    const renderDistanceRaw = normalizeThicknessToRowValue(objRow.objectRenderDistance);
+    const renderDistance = (typeof renderDistanceRaw === 'number' && Number.isFinite(renderDistanceRaw) && renderDistanceRaw > 0)
+      ? renderDistanceRaw
+      : null;
+    const objectParameters: Record<string, any> = {
+      objectDistanceMode: isInfinite ? 'INF' : 'Finite',
+    };
+    if (isInfinite) {
+      if (renderDistance !== null) objectParameters.objectDistance = renderDistance;
+    } else if (typeof objThickness === 'number' && objThickness > 0) {
+      objectParameters.objectDistance = objThickness;
+    }
     
     blocks.push({
       blockId: 'ObjectSurface-1',
       blockType: 'ObjectSurface',
       role: null,
       constraints: {},
-      parameters: {
-        objectDistanceMode: isInfinite ? 'INF' : 'Finite',
-        ...(isInfinite ? {} : { objectDistance: typeof objThickness === 'number' && objThickness > 0 ? objThickness : 100 })
-      },
+      parameters: objectParameters,
       variables: {},
       metadata: { source: 'legacy-opticalSystem' }
     });
@@ -4792,9 +4970,14 @@ export function deriveBlocksFromLegacyOpticalSystemRows(rows: any[]): { blocks: 
         return isNumericString(s) ? Number(s) : (typeof vv === 'number' && Number.isFinite(vv) ? vv : 0);
       });
       const surfType = inferLegacySurfType(rowObj, conic, coefs);
+      const qconNradRaw = rowObj?.qconNrad;
+      const qconNrad = isNumericString(String(qconNradRaw ?? '').trim())
+        ? Number(String(qconNradRaw).trim())
+        : (typeof qconNradRaw === 'number' && Number.isFinite(qconNradRaw) ? qconNradRaw : '');
       return {
         [`surf${surfIdx}SurfType`]: surfType,
         [`surf${surfIdx}Conic`]: conic,
+        ...(surfType === 'Qcon' && qconNrad !== '' ? { [`surf${surfIdx}QconNrad`]: qconNrad } : {}),
         ...Object.fromEntries(coefs.map((v, idx) => [`surf${surfIdx}Coef${idx + 1}`, v]))
       };
     };
@@ -5065,6 +5248,8 @@ export function deriveBlocksFromLegacyOpticalSystemRows(rows: any[]): { blocks: 
 
     const frontConic = isNumericString(String(r.conic ?? '').trim()) ? Number(String(r.conic).trim()) : (typeof r.conic === 'number' ? r.conic : 0);
     const backConic = isNumericString(String(back.conic ?? '').trim()) ? Number(String(back.conic).trim()) : (typeof back.conic === 'number' ? back.conic : 0);
+    const frontQconNrad = isNumericString(String(r.qconNrad ?? '').trim()) ? Number(String(r.qconNrad).trim()) : (typeof r.qconNrad === 'number' ? r.qconNrad : '');
+    const backQconNrad = isNumericString(String(back.qconNrad ?? '').trim()) ? Number(String(back.qconNrad).trim()) : (typeof back.qconNrad === 'number' ? back.qconNrad : '');
     const frontCoefs = Array.from({ length: 10 }, (_, k) => {
       const vv = r[`coef${k + 1}`];
       const s = String(vv ?? '').trim();
@@ -5116,10 +5301,12 @@ export function deriveBlocksFromLegacyOpticalSystemRows(rows: any[]): { blocks: 
 
         frontSurfType,
         frontConic,
+        ...(frontSurfType === 'Qcon' && frontQconNrad !== '' ? { frontQconNrad } : {}),
         ...Object.fromEntries(frontCoefs.map((v, idx) => [`frontCoef${idx + 1}`, v])),
 
         backSurfType,
         backConic,
+        ...(backSurfType === 'Qcon' && backQconNrad !== '' ? { backQconNrad } : {}),
         ...Object.fromEntries(backCoefs.map((v, idx) => [`backCoef${idx + 1}`, v]))
       },
       aperture: {

@@ -5,13 +5,13 @@
 
 import { 
     calculateParaxialData,
-    calculateFullSystemParaxialTrace
+  calculatePrincipalPointPositions
 } from '../raytracing/core/ray-paraxial.ts';
 import { calculateSurfaceOrigins } from '../raytracing/core/ray-tracing.ts';
 import { getPrimaryWavelength as getPrimaryWavelengthFallback } from '../data/glass.ts';
 import { tryLoadPersistedTableData as tryLoadPersistedSourceTableData } from '../data/table-source.ts';
 import { calculateSeidelCoefficients, formatSeidelCoefficients } from '../evaluation/aberrations/seidel-coefficients.ts';
-import { getActiveConfiguration } from '../data/table-configuration.ts';
+import { getActiveConfiguration, shouldPreferImportedOpticalRows } from '../data/table-configuration.ts';
 import { configurationHasBlocks, expandBlocksToOpticalSystemRows } from '../data/block-schema.ts';
 import { tryLoadPersistedTableData as tryLoadPersistedOpticalSystemTableData } from '../data/table-optical-system.ts';
 
@@ -67,16 +67,17 @@ function resolvePrimaryWavelengthFromRows(sourceRows: any[] | null | undefined):
 }
 
 function resolvePrimaryWavelength(): number {
-  try {
-    const persistedValue = resolvePrimaryWavelengthFromRows(tryLoadPersistedSourceTableData());
-    if (Number.isFinite(persistedValue) && persistedValue > 0) return persistedValue;
-  } catch (_) {}
-
+  // Prefer live DOM/table value so wavelength changes take effect immediately.
   try {
     if (typeof window !== 'undefined' && typeof window.getPrimaryWavelength === 'function') {
       const liveValue = Number(window.getPrimaryWavelength());
       if (Number.isFinite(liveValue) && liveValue > 0) return liveValue;
     }
+  } catch (_) {}
+
+  try {
+    const persistedValue = resolvePrimaryWavelengthFromRows(tryLoadPersistedSourceTableData());
+    if (Number.isFinite(persistedValue) && persistedValue > 0) return persistedValue;
   } catch (_) {}
 
   try {
@@ -271,6 +272,7 @@ function __du_expandActiveBlocksToRows() {
   try {
     if (typeof getActiveConfiguration !== 'function') return null;
     const activeCfg = getActiveConfiguration();
+    if (shouldPreferImportedOpticalRows(activeCfg)) return null;
     if (!configurationHasBlocks(activeCfg)) return null;
 
     const scenarios = Array.isArray(activeCfg?.scenarios) ? activeCfg.scenarios : null;
@@ -350,6 +352,14 @@ export function getOpticalSystemRows(tableOpticalSystem?) {
     try {
       const ov = (typeof globalThis !== 'undefined') ? globalThis.__cooptOpticalSystemRowsOverride : null;
       if (Array.isArray(ov)) return ov;
+    } catch (_) {}
+
+    try {
+      const activeCfg = (typeof getActiveConfiguration === 'function') ? getActiveConfiguration() : null;
+      if (shouldPreferImportedOpticalRows(activeCfg)) {
+        const explicitRows = Array.isArray(activeCfg?.opticalSystem) ? activeCfg.opticalSystem : [];
+        if (explicitRows.length > 0) return explicitRows;
+      }
     } catch (_) {}
 
     // Blocks-first mode: if Design Intent (blocks) exists, it is the source of truth.
@@ -454,10 +464,24 @@ export function getOpticalSystemRows(tableOpticalSystem?) {
  */
 export function getObjectRows(tableObject?, options?: { includeDisabled?: boolean }) {
   const includeDisabled = options?.includeDisabled === true;
-  const filterEnabledRows = (rows) => {
+  const normalizePosition = (value) => {
+    const compact = String(value ?? '').trim().toLowerCase().replace(/[\s_-]+/g, '');
+    if (compact === 'imageheight' || compact === 'imageheigth') return 'ImageHeight';
+    if (compact === 'rectangle' || compact === 'heightrect' || compact === 'rect' || compact === 'height') return 'Rectangle';
+    if (compact === 'angle' || compact === 'fieldangle' || compact === 'point') return 'Angle';
+    return value;
+  };
+  const normalizeRows = (rows) => {
     if (!Array.isArray(rows)) return [];
-    if (includeDisabled) return rows;
-    return rows.filter((row) => row && row.enabled !== false);
+    return rows.map((row) => {
+      if (!row || typeof row !== 'object' || Array.isArray(row)) return row;
+      return { ...row, position: normalizePosition(row.position ?? row.objectType ?? row.fieldType ?? row.type) };
+    });
+  };
+  const filterEnabledRows = (rows) => {
+    const normalizedRows = normalizeRows(rows);
+    if (includeDisabled) return normalizedRows;
+    return normalizedRows.filter((row) => row && row.enabled !== false);
   };
 
   try {
@@ -652,25 +676,71 @@ export function outputParaxialDataToDebug(tableOpticalSystem = null) {
       // === PRIMARY SYSTEM DATA ===
       debugOutput += "=== Primary Optical System Data ===\n";
       debugOutput += `Primary Wavelength:               ${primaryWavelength} μm\n`;
-      debugOutput += `Focal Length (FL):                ${paraxialData.focalLength?.toFixed(6) || 'N/A'} mm\n`;
+      const axisValue = (value: unknown): string => {
+        const numeric = Number(value);
+        if (Number.isFinite(numeric)) return numeric.toFixed(6);
+        if (numeric === Infinity) return 'Infinity';
+        if (numeric === -Infinity) return '-Infinity';
+        return 'N/A';
+      };
+      const focalLengthX = Number(paraxialData.focalLengthX ?? paraxialData.focalLength);
+      const focalLengthY = Number(paraxialData.focalLengthY ?? paraxialData.focalLength);
+      const backFocalLengthX = Number(paraxialData.backFocalLengthX ?? paraxialData.backFocalLength);
+      const backFocalLengthY = Number(paraxialData.backFocalLengthY ?? paraxialData.backFocalLength);
+      const imageDistanceX = Number(paraxialData.imageDistanceX ?? paraxialData.imageDistance);
+      const imageDistanceY = Number(paraxialData.imageDistanceY ?? paraxialData.imageDistance);
+      const axisResolved = (
+        Number.isFinite(focalLengthX)
+        && Number.isFinite(focalLengthY)
+        && Math.abs(focalLengthX - focalLengthY) > 1e-9
+      ) || imageDistanceX !== imageDistanceY;
+
+      if (axisResolved) {
+        debugOutput += `Focal Length X (FLx):             ${axisValue(focalLengthX)} mm\n`;
+        debugOutput += `Focal Length Y (FLy):             ${axisValue(focalLengthY)} mm\n`;
+      } else {
+        debugOutput += `Focal Length (FL):                ${axisValue(paraxialData.focalLength)} mm\n`;
+      }
       
-      // Calculate EFL using h[1] / α[IMG-1] formula considering actual object thickness
+      // Matrix-based first-order values (ABCD): EFL/BFL/principal planes.
       let eflValue = 'N/A';
+      let bflValue = paraxialData.backFocalLength?.toFixed(6) || 'N/A';
+      let sh1Value = 'N/A';
+      let sh2Value = 'N/A';
       try {
-        // Use the actual optical system with current object thickness for EFL calculation
-        const eflResult = calculateFullSystemParaxialTrace(opticalSystemRows, primaryWavelength);
-        duLog('🔍 EFL calculation result:', eflResult);
-        if (eflResult && Math.abs(eflResult.finalAlpha) > 1e-10) {
-          const efl = 1.0 / eflResult.finalAlpha; // h[1] = 1.0, so EFL = h[1] / α[IMG-1]
-          eflValue = efl.toFixed(6);
+        const principal = calculatePrincipalPointPositions(opticalSystemRows, primaryWavelength);
+        duLog('🔍 Principal point calculation result:', principal);
+        if (principal && Number.isFinite(Number(principal.effectiveFocalLengthMm))) {
+          eflValue = Number(principal.effectiveFocalLengthMm).toFixed(6);
+        }
+        if (principal && Number.isFinite(Number(principal.backFocalLengthMm))) {
+          bflValue = Number(principal.backFocalLengthMm).toFixed(6);
+        }
+        if (principal && Number.isFinite(Number(principal.frontPrincipalFromFirstSurfaceMm))) {
+          sh1Value = Number(principal.frontPrincipalFromFirstSurfaceMm).toFixed(6);
+        }
+        if (principal && Number.isFinite(Number(principal.rearPrincipalFromLastSurfaceMm))) {
+          sh2Value = Number(principal.rearPrincipalFromLastSurfaceMm).toFixed(6);
         }
       } catch (error) {
-        duWarn('EFL calculation error:', error);
+        duWarn('Principal point calculation error:', error);
       }
-      debugOutput += `Effective Focal Length (EFL):     ${eflValue} mm\n`;
-      
-      debugOutput += `Back Focal Length (BFL):          ${paraxialData.backFocalLength?.toFixed(6) || 'N/A'} mm\n`;
-      debugOutput += `Image Distance:                   ${paraxialData.imageDistance?.toFixed(6) || 'N/A'} mm\n`;
+      if (axisResolved) {
+        const principalX = calculatePrincipalPointPositions(opticalSystemRows, primaryWavelength, 'sagittal');
+        const principalY = calculatePrincipalPointPositions(opticalSystemRows, primaryWavelength, 'tangential');
+        debugOutput += `Effective Focal Length X (EFLx): ${axisValue(principalX?.effectiveFocalLengthMm ?? focalLengthX)} mm\n`;
+        debugOutput += `Effective Focal Length Y (EFLy): ${axisValue(principalY?.effectiveFocalLengthMm ?? focalLengthY)} mm\n`;
+        debugOutput += `SH1 X / Y:                       ${axisValue(principalX?.frontPrincipalFromFirstSurfaceMm)} / ${axisValue(principalY?.frontPrincipalFromFirstSurfaceMm)} mm\n`;
+        debugOutput += `SH2 X / Y:                       ${axisValue(principalX?.rearPrincipalFromLastSurfaceMm)} / ${axisValue(principalY?.rearPrincipalFromLastSurfaceMm)} mm\n`;
+        debugOutput += `Back Focal Length X / Y:         ${axisValue(backFocalLengthX)} / ${axisValue(backFocalLengthY)} mm\n`;
+        debugOutput += `Image Distance X / Y:            ${axisValue(imageDistanceX)} / ${axisValue(imageDistanceY)} mm\n`;
+      } else {
+        debugOutput += `Effective Focal Length (EFL):     ${eflValue} mm\n`;
+        debugOutput += `SH1 (Princ.Plane 1):              ${sh1Value} mm\n`;
+        debugOutput += `SH2 (Princ.Plane 2):              ${sh2Value} mm\n`;
+        debugOutput += `Back Focal Length (BFL):          ${bflValue} mm\n`;
+        debugOutput += `Image Distance:                   ${axisValue(paraxialData.imageDistance)} mm\n`;
+      }
       
       // Object and Image Distances
       const objectThickness = opticalSystemRows[0].thickness;
@@ -706,9 +776,13 @@ export function outputParaxialDataToDebug(tableOpticalSystem = null) {
       
       // Paraxial Magnification β = α[1] / α[IMG]
       let paraxialMagnification = 'N/A';
+      let paraxialMagnificationX = 'N/A';
+      let paraxialMagnificationY = 'N/A';
       
       if (objectDistanceStr === "INF" || objectDistanceStr === "INFINITY") {
         paraxialMagnification = '0.000000'; // Infinite object
+        paraxialMagnificationX = '0.000000';
+        paraxialMagnificationY = '0.000000';
       } else {
         // Calculate initial alpha for finite object
         const objectDistance = parseFloat(objectThickness);
@@ -718,6 +792,14 @@ export function outputParaxialDataToDebug(tableOpticalSystem = null) {
           if (finalAlpha && Math.abs(finalAlpha) > 1e-10) {
             const beta = initialAlpha / finalAlpha;
             paraxialMagnification = beta.toFixed(6);
+          }
+          const finalAlphaX = Number(paraxialData.finalAlphaX ?? paraxialData.finalAlpha);
+          const finalAlphaY = Number(paraxialData.finalAlphaY ?? paraxialData.finalAlpha);
+          if (Number.isFinite(finalAlphaX) && Math.abs(finalAlphaX) > 1e-10) {
+            paraxialMagnificationX = (initialAlpha / finalAlphaX).toFixed(6);
+          }
+          if (Number.isFinite(finalAlphaY) && Math.abs(finalAlphaY) > 1e-10) {
+            paraxialMagnificationY = (initialAlpha / finalAlphaY).toFixed(6);
           }
         }
       }
@@ -729,7 +811,11 @@ export function outputParaxialDataToDebug(tableOpticalSystem = null) {
         debugOutput += `Exit Pupil Magnification (βexp): ${betaExpStr}\n`;
         debugOutput += `Exit Pupil Diameter (ExPD):     ${exitPupil.diameter.toFixed(6)} mm\n`;
       }
-      debugOutput += `Paraxial Magnification:           ${paraxialMagnification}\n`;
+      if (axisResolved) {
+        debugOutput += `Paraxial Magnification X / Y:     ${paraxialMagnificationX} / ${paraxialMagnificationY}\n`;
+      } else {
+        debugOutput += `Paraxial Magnification:           ${paraxialMagnification}\n`;
+      }
       
       // Object Space F# = ABS(F#_work / β) if β≠0, else 0
       let objectSpaceFNumber = 'N/A';
@@ -754,14 +840,26 @@ export function outputParaxialDataToDebug(tableOpticalSystem = null) {
       
       // Image Space F# = f' / EnPD
       let imageSpaceFNumber = 'N/A';
+      let imageSpaceFNumberValue = NaN;
+      let imageSpaceFNumberX = NaN;
+      let imageSpaceFNumberY = NaN;
       if (focalLength && entrancePupil && entrancePupil.diameter) {
         const fNumberImg = focalLength / entrancePupil.diameter;
+        imageSpaceFNumberValue = fNumberImg;
         imageSpaceFNumber = fNumberImg.toFixed(6);
+        imageSpaceFNumberX = Number.isFinite(focalLengthX) ? Math.abs(focalLengthX / entrancePupil.diameter) : Infinity;
+        imageSpaceFNumberY = Number.isFinite(focalLengthY) ? Math.abs(focalLengthY / entrancePupil.diameter) : Infinity;
       }
-      debugOutput += `Image Space F#:                   ${imageSpaceFNumber}\n`;
+      if (axisResolved) {
+        debugOutput += `Image Space F# X / Y:             ${axisValue(imageSpaceFNumberX)} / ${axisValue(imageSpaceFNumberY)}\n`;
+      } else {
+        debugOutput += `Image Space F#:                   ${imageSpaceFNumber}\n`;
+      }
       
       // Paraxial Working F# = (-ExP + id) / ExPD (using exit pupil position from origin)
       let paraxialWorkingFNumber = 'N/A';
+      let paraxialWorkingFNumberX = NaN;
+      let paraxialWorkingFNumberY = NaN;
       
       // Get exit pupil position from origin (not from Image plane)
       let exitPupilPositionFromOrigin = null;
@@ -772,11 +870,24 @@ export function outputParaxialDataToDebug(tableOpticalSystem = null) {
         exitPupilDiameterForWorkingF = paraxialData.exitPupilDetails.diameter;
       }
       
-      if (exitPupilPositionFromOrigin !== null && exitPupilDiameterForWorkingF && paraxialData.imageDistance) {
+      const isInfiniteConjugate = (objectDistanceStr === "INF" || objectDistanceStr === "INFINITY");
+      if (isInfiniteConjugate && Number.isFinite(imageSpaceFNumberValue) && imageSpaceFNumberValue > 0) {
+        paraxialWorkingFNumber = imageSpaceFNumberValue.toFixed(6);
+      } else if (exitPupilPositionFromOrigin !== null && exitPupilDiameterForWorkingF && paraxialData.imageDistance) {
         const fNumberWork = (-exitPupilPositionFromOrigin + paraxialData.imageDistance) / exitPupilDiameterForWorkingF;
         paraxialWorkingFNumber = fNumberWork.toFixed(6);
       }
-      debugOutput += `Paraxial Working F#:              ${paraxialWorkingFNumber}\n`;
+      if (axisResolved && exitPupilPositionFromOrigin !== null && exitPupilDiameterForWorkingF) {
+        paraxialWorkingFNumberX = Number.isFinite(imageDistanceX)
+          ? Math.abs((-exitPupilPositionFromOrigin + imageDistanceX) / exitPupilDiameterForWorkingF)
+          : Infinity;
+        paraxialWorkingFNumberY = Number.isFinite(imageDistanceY)
+          ? Math.abs((-exitPupilPositionFromOrigin + imageDistanceY) / exitPupilDiameterForWorkingF)
+          : Infinity;
+        debugOutput += `Paraxial Working F# X / Y:        ${axisValue(paraxialWorkingFNumberX)} / ${axisValue(paraxialWorkingFNumberY)}\n`;
+      } else {
+        debugOutput += `Paraxial Working F#:              ${paraxialWorkingFNumber}\n`;
+      }
       
       // Object Space NA = ABS(NA_img * β)
       let objectSpaceNA = 'N/A';
@@ -795,8 +906,23 @@ export function outputParaxialDataToDebug(tableOpticalSystem = null) {
           objectSpaceNA = naObj.toFixed(6);
         }
       }
-      debugOutput += `Object Space NA:                  ${objectSpaceNA}\n`;
-      debugOutput += `Image Space NA:                   ${imageSpaceNA}\n`;
+      if (axisResolved) {
+        const imageSpaceNAX = Number.isFinite(paraxialWorkingFNumberX) && paraxialWorkingFNumberX > 1e-12
+          ? 1 / (2 * paraxialWorkingFNumberX)
+          : 0;
+        const imageSpaceNAY = Number.isFinite(paraxialWorkingFNumberY) && paraxialWorkingFNumberY > 1e-12
+          ? 1 / (2 * paraxialWorkingFNumberY)
+          : 0;
+        const betaX = Number(paraxialMagnificationX);
+        const betaY = Number(paraxialMagnificationY);
+        const objectSpaceNAX = Number.isFinite(betaX) ? Math.abs(imageSpaceNAX * betaX) : 0;
+        const objectSpaceNAY = Number.isFinite(betaY) ? Math.abs(imageSpaceNAY * betaY) : 0;
+        debugOutput += `Object Space NA X / Y:            ${axisValue(objectSpaceNAX)} / ${axisValue(objectSpaceNAY)}\n`;
+        debugOutput += `Image Space NA X / Y:             ${axisValue(imageSpaceNAX)} / ${axisValue(imageSpaceNAY)}\n`;
+      } else {
+        debugOutput += `Object Space NA:                  ${objectSpaceNA}\n`;
+        debugOutput += `Image Space NA:                   ${imageSpaceNA}\n`;
+      }
       
       // === PUPIL CALCULATION RESULTS ===
       debugOutput += "\n=== Pupil Calculation ===\n";
@@ -804,25 +930,21 @@ export function outputParaxialDataToDebug(tableOpticalSystem = null) {
       // 新しい計算式の結果を優先表示
       if (paraxialData.exitPupilDetails && paraxialData.exitPupilDetails.diameter !== null) {
         debugOutput += `Exit Pupil Diameter:              ${paraxialData.exitPupilDetails.diameter.toFixed(6)} mm\n`;
-        // Exit Pupil PositionをImage面からの距離として表示
-        const exitPupilPosFromOrigin = paraxialData.exitPupilDetails.position;
-        const imageDistance = paraxialData.imageDistance;
-        let exitPupilPosFromImage = 'N/A';
-        if (exitPupilPosFromOrigin !== null && exitPupilPosFromOrigin !== undefined && imageDistance) {
-          exitPupilPosFromImage = (exitPupilPosFromOrigin - imageDistance).toFixed(6);
-        }
-        debugOutput += `Exit Pupil Position:              ${exitPupilPosFromImage} mm (from Image)\n`;
+        // Exit Pupil Positionを最終面からの距離として表示
+        const exitPupilPosFromLastSurface = paraxialData.exitPupilDetails.position;
+        const exitPupilPosStr = (exitPupilPosFromLastSurface !== null && exitPupilPosFromLastSurface !== undefined)
+          ? Number(exitPupilPosFromLastSurface).toFixed(6)
+          : 'N/A';
+        debugOutput += `Exit Pupil Position:              ${exitPupilPosStr} mm (from last surface)\n`;
         debugOutput += `Exit Pupil Magnification:         ${paraxialData.exitPupilDetails.magnification?.toFixed(6) || 'N/A'}\n`;
       } else if (paraxialData.newSpecPupils && paraxialData.newSpecPupils.exitPupil) {
         const exitPupil = paraxialData.newSpecPupils.exitPupil;
-        // Exit Pupil PositionをImage面からの距離として表示
-        const exitPupilPosFromOrigin = exitPupil.position;
-        const imageDistance = paraxialData.imageDistance;
-        let exitPupilPosFromImage = 'N/A';
-        if (exitPupilPosFromOrigin !== null && exitPupilPosFromOrigin !== undefined && imageDistance) {
-          exitPupilPosFromImage = (exitPupilPosFromOrigin - imageDistance).toFixed(6);
-        }
-        debugOutput += `Exit Pupil Position:              ${exitPupilPosFromImage} mm (from Image)\n`;
+        // Exit Pupil Positionを最終面からの距離として表示
+        const exitPupilPosFromLastSurf = exitPupil.position;
+        const exitPupilPosStr2 = (exitPupilPosFromLastSurf !== null && exitPupilPosFromLastSurf !== undefined)
+          ? Number(exitPupilPosFromLastSurf).toFixed(6)
+          : 'N/A';
+        debugOutput += `Exit Pupil Position:              ${exitPupilPosStr2} mm (from last surface)\n`;
   debugOutput += `Exit Pupil Diameter:              ${exitPupil.diameter?.toFixed(6) || 'N/A'} mm\n`;
         debugOutput += `Exit Pupil Magnification:         ${exitPupil.magnification?.toFixed(6) || 'N/A'}\n`;
       }

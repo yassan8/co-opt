@@ -3,7 +3,15 @@
 
 // @ts-nocheck
 
-import { miscellaneousDB, oharaGlassDB, schottGlassDB, calculateRefractiveIndex, calculateRefractiveIndexHerzberger } from '../../data/glass.ts';
+import { miscellaneousDB, oharaGlassDB, schottGlassDB, calculateRefractiveIndex, calculateRefractiveIndexHerzberger, calculateRefractiveIndexHikari } from '../../data/glass.ts';
+import { hikariGlassDB } from '../../data/hikari_catalog.ts';
+import { detectConjugateType } from '../../utils/conjugate-detection.ts';
+import {
+  getIdealThinLensFocalPair,
+  isAnamorphicIdealThinLensRow,
+  isIdealThinLensBackRow,
+  isIdealThinLensRow,
+} from '../../utils/ideal-thin-lens.ts';
 
 // デバッグレベル設定（0: エラーのみ、1: 警告+エラー、2: 情報+警告+エラー、3: すべて）
 const DEBUG_LEVEL = 1;
@@ -33,6 +41,9 @@ function getGlassData(glassMaterial) {
   // 次に、oharaGlassDBから検索
   glassData = oharaGlassDB.find(glass => glass.name === glassMaterial);
   if (glassData) return glassData;
+
+  glassData = hikariGlassDB.find(glass => glass.name === glassMaterial);
+  if (glassData) return glassData;
   
   // 最後に、schottGlassDBから検索（存在する場合）
   if (typeof schottGlassDB !== 'undefined') {
@@ -48,29 +59,25 @@ function getGlassData(glassMaterial) {
  */
 export function calculatePupilsByNewSpec(opticalSystemRows, wavelength = 0.5875618) {
   try {
-    // console.log('=== 新仕様による瞳計算開始 ===');
-    
     const stopIndex = findStopSurfaceIndex(opticalSystemRows);
     if (stopIndex === -1) {
-      // console.warn('絞り面が見つかりません');
       return { exitPupil: null, entrancePupil: null, isValid: false };
     }
-    
+
     const stopSurface = opticalSystemRows[stopIndex];
     const stopRadius = parseFloat(stopSurface.semidia || stopSurface["Semi Diameter"] || 10);
-    
-    const exitPupil = calculateExitPupilByNewSpecInternal(opticalSystemRows, stopIndex, stopRadius, wavelength);
-    const entrancePupil = calculateEntrancePupilByNewSpecInternal(opticalSystemRows, stopIndex, stopRadius, wavelength);
-    
+
+    const exitPupil = calculateStrictExitPupil(opticalSystemRows, stopIndex, stopRadius, wavelength);
+    const entrancePupil = calculateStrictEntrancePupil(opticalSystemRows, stopIndex, stopRadius, wavelength);
+
     return {
       exitPupil: exitPupil,
       entrancePupil: entrancePupil,
-      isValid: exitPupil !== null && entrancePupil !== null,
+      isValid: !!exitPupil?.isValid && !!entrancePupil?.isValid,
       stopIndex: stopIndex,
       stopRadius: stopRadius
     };
   } catch (error) {
-    // console.error('新仕様による瞳計算エラー:', error);
     return { exitPupil: null, entrancePupil: null, isValid: false, error: error.message };
   }
 }
@@ -82,9 +89,22 @@ export function calculatePupilsByNewSpec(opticalSystemRows, wavelength = 0.58756
  */
 function hasToricSurfaces(opticalSystemRows) {
   if (!opticalSystemRows || !Array.isArray(opticalSystemRows)) return false;
-  return opticalSystemRows.some(surface => 
-    surface && surface.surfType === 'Toric'
+  return opticalSystemRows.some(surface =>
+    surface && (
+      (surface.surfType === 'Toric' && !isIdealThinLensRow(surface))
+      || isAnamorphicIdealThinLensRow(surface)
+    )
   );
+}
+
+function getIdealThinLensPower(surface, meridian = 'average') {
+  if (!isIdealThinLensRow(surface) || isIdealThinLensBackRow(surface)) return null;
+  const { fx, fy } = getIdealThinLensFocalPair(surface);
+  const powerX = Number.isFinite(fx) ? 1 / fx : 0;
+  const powerY = Number.isFinite(fy) ? 1 / fy : 0;
+  if (meridian === 'sagittal') return powerX;
+  if (meridian === 'tangential') return powerY;
+  return (powerX + powerY) / 2;
 }
 
 /**
@@ -99,6 +119,11 @@ export function getSafeRadius(surface, meridian = 'average') {
     return Infinity;
   }
   
+  // Ideal Paraxial/ThinLens blocks carry their optical power explicitly.
+  // Their serialized front/back radii are editor geometry only and must never
+  // be interpreted as real refracting toric surfaces.
+  if (isIdealThinLensRow(surface)) return Infinity;
+
   // Toric surface handling
   if (surface.surfType === 'Toric') {
     // Get axis rotation (degrees)
@@ -473,7 +498,10 @@ export function calculateFullSystemParaxialTrace(opticalSystemRows, wavelength =
       
       const radius = getSafeRadius(surface, meridian);
       const thickness = getSafeThickness(surface);
-      const combinedPower = Number(surface?.__cooptCombinedPower);
+      const idealThinLensPower = getIdealThinLensPower(surface, meridian);
+      const combinedPower = Number.isFinite(idealThinLensPower)
+        ? idealThinLensPower
+        : Number(surface?.__cooptCombinedPower);
       const isStopSurface = String(surface?.['object type'] ?? surface?.object ?? '').trim().toLowerCase() === 'stop';
       
       // Mirror面の検出
@@ -482,7 +510,7 @@ export function calculateFullSystemParaxialTrace(opticalSystemRows, wavelength =
       // 次の媒質の屈折率を決定
       let nextN = 1.0; // デフォルトは空気
       
-      if (Number.isFinite(combinedPower)) {
+      if (Number.isFinite(combinedPower) || isIdealThinLensBackRow(surface)) {
         nextN = prevN;
       } else if (isMirror) {
         // Mirror面: 屈折率反転法 (n' = -n)
@@ -803,10 +831,20 @@ export function calculateFullSystemParaxialTraceWithToric(opticalSystemRows, wav
     astigmatism: astigmatism,
     // BFL/IMDはY方向（tangential）のみを使用
     focalLength: tangentialResult.focalLength,
+    focalLengthX: sagittalResult.focalLength,
+    focalLengthY: tangentialResult.focalLength,
     backFocalLength: tangentialResult.backFocalLength,
+    backFocalLengthX: sagittalResult.backFocalLength,
+    backFocalLengthY: tangentialResult.backFocalLength,
     imageDistance: tangentialResult.imageDistance,
+    imageDistanceX: sagittalResult.imageDistance,
+    imageDistanceY: tangentialResult.imageDistance,
     finalHeight: tangentialResult.finalHeight,
-    finalAlpha: tangentialResult.finalAlpha
+    finalHeightX: sagittalResult.finalHeight,
+    finalHeightY: tangentialResult.finalHeight,
+    finalAlpha: tangentialResult.finalAlpha,
+    finalAlphaX: sagittalResult.finalAlpha,
+    finalAlphaY: tangentialResult.finalAlpha
   };
   
   return resultObject;
@@ -894,57 +932,13 @@ export function calculateEntrancePupilDiameter(opticalSystemRows, wavelength = 0
     const stopDiameter = stopRadius * 2;
     
     debugLog(2, `Stop面半径: ${stopRadius.toFixed(6)} mm`);
-    // console.log(`📏 実絞り径: ${stopDiameter.toFixed(6)} mm`);
 
-    // 全ての場合で近軸光線追跡による適切な入射瞳径計算を実行
-    // console.log('🔬 近軸光線追跡による入射瞳径計算を実行...');
-    
-    // 新仕様による入射瞳計算を実行
-    const entrancePupilDetails = calculateEntrancePupilByNewSpecInternal(opticalSystemRows, stopIndex, stopRadius, wavelength);
-    
-    if (entrancePupilDetails && entrancePupilDetails.diameter > 0) {
-      // console.log(`✅ 近軸計算による入射瞳径: ${entrancePupilDetails.diameter.toFixed(6)} mm`);
-      // console.log(`📍 入射瞳位置: ${entrancePupilDetails.position.toFixed(6)} mm`);
-      // console.log(`📊 倍率: ${entrancePupilDetails.magnification.toFixed(6)}`);
-      // console.log('================================');
+    const entrancePupilDetails = calculateStrictEntrancePupil(opticalSystemRows, stopIndex, stopRadius, wavelength);
+    if (entrancePupilDetails && Number.isFinite(entrancePupilDetails.diameter)) {
       return entrancePupilDetails.diameter;
     }
-    
-    // フォールバック: 簡単な近軸近似（第1面基準）
-    // console.warn('⚠️ 新仕様計算が失敗、簡単な近軸近似を使用');
-    
-    if (stopIndex === 0) {
-      // 絞りが第1面の場合は絞り径をそのまま使用
-      // console.log('🔍 絞りが第1面: 入射瞳径 = 絞り径');
-      // console.log('================================');
-      return stopDiameter;
-    }
-    
-    // その他の場合：物体面から絞り面への倍率を簡易計算
-    // これは暫定的な処理で、より精密な計算が必要
-    let accumulatedMagnification = 1.0;
-    
-    for (let i = 1; i <= stopIndex; i++) {
-      const currentSurface = opticalSystemRows[i];
-      const radius = Number(currentSurface.radius || currentSurface.Radius || 0);
-      const thickness = Number(currentSurface.thickness || currentSurface.Thickness || 0);
-      const n1 = i > 0 ? Number(opticalSystemRows[i-1]['Ref Index'] || 1.0) : 1.0;
-      const n2 = Number(currentSurface['Ref Index'] || 1.0);
-      
-      if (Math.abs(radius) > 1e-10) {
-        // 簡易的な屈折による倍率変化を考慮（近似）
-        const power = (n2 - n1) / radius;
-        const surfaceMagnification = n1 / n2; // 簡易近似
-        accumulatedMagnification *= surfaceMagnification;
-      }
-    }
-    
-    const estimatedEntrancePupilDiameter = stopDiameter * Math.abs(accumulatedMagnification);
-    
-    // console.log(`📊 簡易近軸近似による入射瞳径: ${estimatedEntrancePupilDiameter.toFixed(6)} mm`);
-    // console.log(`📊 累積倍率: ${accumulatedMagnification.toFixed(6)}`);
-    // console.log('================================');
-    return estimatedEntrancePupilDiameter;
+
+    return stopDiameter;
     
   } catch (error) {
     // console.error('入射瞳径計算エラー:', error);
@@ -988,54 +982,26 @@ export function calculateExitPupilDiameter(opticalSystemRows, wavelength = 0.587
       return null;
     }
 
-    // console.log('=== 射出瞳径計算デバッグ ===');
-    // console.log(`絞り面インデックス: ${stopIndex}`);
-
     const stopSurface = opticalSystemRows[stopIndex];
     const stopRadius = Number(stopSurface.semidia || stopSurface["Semi Diameter"] || 0);
     const stopDiameter = stopRadius * 2;
-    // console.log(`Stop面semidia: ${stopRadius.toFixed(6)} mm`);
-    // console.log(`Stop面径 (semidia*2): ${stopDiameter.toFixed(6)} mm`);
+    const exitPupilDetails = calculateStrictExitPupil(opticalSystemRows, stopIndex, stopRadius, wavelength);
+    if (exitPupilDetails && Number.isFinite(exitPupilDetails.diameter)) {
+      return {
+        diameter: exitPupilDetails.diameter,
+        position: exitPupilDetails.position,
+        magnification: exitPupilDetails.magnification,
+        calculationMethod: 'matrix'
+      };
+    }
 
     if (stopIndex === opticalSystemRows.length - 1) {
-      // 絞りが最終面の場合、射出瞳径は絞り径と同じ
-      // console.log('絞りが最終面のため、射出瞳径 = Stop径');
-      // console.log('==============================');
       return {
         diameter: stopDiameter,
-        position: 0  // 最終面なので位置は0
+        position: 0
       };
     }
 
-    // 標準準拠の近軸光線追跡による射出瞳径計算
-    // console.log(`🔍 射出瞳径計算開始 (標準準拠) - Stop径: ${stopDiameter.toFixed(6)} mm`);
-    
-  // 新公式による射出瞳径計算を実行
-    const newFormulaResult = calculateExitPupilByNewFormula(opticalSystemRows, stopIndex, wavelength);
-    
-    if (newFormulaResult && newFormulaResult.isValid && newFormulaResult.diameter !== null) {
-  // 新公式の射出瞳径を使用
-      return {
-        diameter: newFormulaResult.diameter,
-        position: newFormulaResult.position,
-        magnification: newFormulaResult.magnification,
-  calculationMethod: 'paraxial'
-      };
-    }
-    
-    // フォールバック: Zemax準拠の主光線・周辺光線計算
-    const primaryExitPupilData = calculateExitPupilByParaxialMethod(opticalSystemRows, stopIndex, wavelength);
-    
-    if (primaryExitPupilData && primaryExitPupilData.diameter !== null && isFinite(primaryExitPupilData.diameter)) {
-      // console.log(`✅ 射出瞳位置: ${primaryExitPupilData.position.toFixed(6)} mm`);
-      // console.log(`✅ 射出瞳径 (主光線・周辺光線計算): ${primaryExitPupilData.diameter.toFixed(6)} mm`);
-      // console.log('==============================');
-      return primaryExitPupilData;  // 位置と径の両方を含むオブジェクトを返す
-    }
-    
-    // 新仕様では従来計算は使用しない
-    // console.warn('❌ 主光線・周辺光線計算が失敗しました。仕様準拠計算のみを使用します。');
-    // console.log('==============================');
     return {
       diameter: null,
       position: null
@@ -1665,7 +1631,11 @@ export function getRefractiveIndex(surface, wavelength = 0.5875618) {
       const glassData = getGlassData(effectiveMaterial);
       if (glassData) {
         // 指定波長での屈折率を計算
-        if (glassData.sellmeier) {
+        if (String(glassData.manufacturer || '').toUpperCase() === 'HIKARI' && glassData.dispersion) {
+          return calculateRefractiveIndexHikari(glassData.dispersion, wavelength);
+        } else if (String(glassData.manufacturer || '').toUpperCase() === 'HIKARI' && glassData.nd && glassData.vd) {
+          return estimateRefractiveIndexFromNdVd(glassData.nd, glassData.vd, wavelength);
+        } else if (glassData.sellmeier) {
           const refractiveIndex = calculateRefractiveIndex(glassData.sellmeier, wavelength);
           // console.log(`🔍 ${effectiveMaterial}: λ=${wavelength.toFixed(4)}μm → n=${refractiveIndex.toFixed(6)}`);
           return refractiveIndex;
@@ -1778,6 +1748,201 @@ export function findStopSurfaceIndex(opticalSystemRows) {
   return -1;
 }
 
+function findFirstLastPhysicalSurfaceIndex(opticalSystemRows) {
+  if (!Array.isArray(opticalSystemRows) || opticalSystemRows.length < 3) {
+    return { first: -1, last: -1 };
+  }
+  let first = -1;
+  let last = -1;
+  for (let i = 1; i < opticalSystemRows.length - 1; i++) {
+    const surface = opticalSystemRows[i];
+    if (!surface || isCoordTransSurface(surface)) continue;
+    if (first < 0) first = i;
+    last = i;
+  }
+  return { first, last };
+}
+
+function resolveNextMediumIndex(surface, prevN, wavelength, meridian = 'average') {
+  const idealThinLensPower = getIdealThinLensPower(surface, meridian);
+  const combinedPower = Number.isFinite(idealThinLensPower)
+    ? idealThinLensPower
+    : Number(surface?.__cooptCombinedPower);
+  const isMirror = (surface?.material === 'MIRROR' || surface?.material === 'Mirror');
+  const isStopSurface = String(surface?.['object type'] ?? surface?.object ?? '').trim().toLowerCase() === 'stop';
+
+  let nextN = 1.0;
+  if (Number.isFinite(combinedPower) || isIdealThinLensBackRow(surface)) {
+    nextN = prevN;
+  } else if (isMirror) {
+    // Keep consistent with traceParaxialBasisRay behavior.
+    nextN = prevN;
+  } else if (isStopSurface) {
+    nextN = prevN;
+  } else {
+    const hasManualRefIndex = surface?.rindex || surface?.['ref index'] || surface?.refIndex || surface?.['Ref Index'];
+    const hasMaterial = surface?.material && surface.material !== '' && surface.material !== '0';
+    if (hasManualRefIndex || hasMaterial) {
+      nextN = getRefractiveIndex(surface, wavelength);
+    } else {
+      nextN = 1.0;
+    }
+  }
+  if (!Number.isFinite(nextN) || Math.abs(nextN) < 1e-12) nextN = 1.0;
+
+  let phi = 0;
+  if (Number.isFinite(combinedPower)) {
+    phi = combinedPower;
+  } else {
+    const radius = getSafeRadius(surface, meridian);
+    if (radius !== Infinity && radius !== 0) {
+      phi = (nextN - prevN) / radius;
+      if (!Number.isFinite(phi)) phi = 0;
+    }
+  }
+
+  let thickness = getSafeThickness(surface);
+  if (!Number.isFinite(thickness)) thickness = 0;
+
+  return { nextN, phi, thickness };
+}
+
+function computeMediumBeforeSurfaceIndex(opticalSystemRows, surfaceIndex, wavelength, meridian = 'average') {
+  let prevN = 1.0;
+  if (!Array.isArray(opticalSystemRows) || surfaceIndex <= 1) return prevN;
+
+  for (let j = 1; j < surfaceIndex; j++) {
+    const surface = opticalSystemRows[j];
+    if (!surface || isCoordTransSurface(surface)) continue;
+    const { nextN } = resolveNextMediumIndex(surface, prevN, wavelength, meridian);
+    prevN = nextN;
+  }
+  return prevN;
+}
+
+function multiply2x2(left, right) {
+  return [
+    [left[0][0] * right[0][0] + left[0][1] * right[1][0], left[0][0] * right[0][1] + left[0][1] * right[1][1]],
+    [left[1][0] * right[0][0] + left[1][1] * right[1][0], left[1][0] * right[0][1] + left[1][1] * right[1][1]],
+  ];
+}
+
+function buildParaxialTransferMatrix(opticalSystemRows, startSurfaceIndex, endSurfaceIndex, wavelength = 0.5875618, meridian = 'average') {
+  // Matrix maps [h; alpha] at start surface plane to [h; alpha] at end surface plane.
+  const identity = [[1, 0], [0, 1]];
+  if (!Array.isArray(opticalSystemRows)) {
+    return { matrix: identity, nIn: 1.0, nOut: 1.0 };
+  }
+
+  const start = Number(startSurfaceIndex);
+  const end = Number(endSurfaceIndex);
+  if (!Number.isInteger(start) || !Number.isInteger(end) || end <= start) {
+    const nSame = computeMediumBeforeSurfaceIndex(opticalSystemRows, Math.max(1, Number.isInteger(start) ? start : 1), wavelength, meridian);
+    return { matrix: identity, nIn: nSame, nOut: nSame };
+  }
+
+  let m = identity;
+  let prevN = computeMediumBeforeSurfaceIndex(opticalSystemRows, start, wavelength, meridian);
+  const nIn = prevN;
+
+  for (let j = start; j < end; j++) {
+    const surface = opticalSystemRows[j];
+    if (!surface || isCoordTransSurface(surface)) continue;
+
+    const { nextN, phi, thickness } = resolveNextMediumIndex(surface, prevN, wavelength, meridian);
+    const tOverN = Math.abs(nextN) > 1e-12 ? (thickness / nextN) : 0;
+    const step = [
+      [1 - tOverN * phi, -tOverN],
+      [phi, 1],
+    ];
+    m = multiply2x2(step, m);
+    prevN = nextN;
+  }
+
+  return { matrix: m, nIn, nOut: prevN };
+}
+
+function calculateStrictEntrancePupil(opticalSystemRows, stopIndex, stopRadius, wavelength = 0.5875618, meridian = 'average') {
+  const stopDiameter = Math.abs(Number(stopRadius) || 0) * 2;
+  if (!(stopDiameter > 0)) {
+    return { position: 0, diameter: null, magnification: null, isValid: false };
+  }
+
+  const { first } = findFirstLastPhysicalSurfaceIndex(opticalSystemRows);
+  if (first < 0 || stopIndex <= first) {
+    return { position: 0, diameter: stopDiameter, magnification: 1, isValid: true };
+  }
+
+  const { matrix, nIn } = buildParaxialTransferMatrix(opticalSystemRows, first, stopIndex, wavelength, meridian);
+  const A = Number(matrix?.[0]?.[0]);
+  const B = Number(matrix?.[0]?.[1]);
+  if (!Number.isFinite(A) || Math.abs(A) < 1e-12 || !Number.isFinite(B)) {
+    return { position: 0, diameter: stopDiameter, magnification: 1, isValid: false };
+  }
+
+  // Conjugate condition with translation on object side: B_total = A*(-L/n0) + B = 0
+  const n0 = (Number.isFinite(nIn) && Math.abs(nIn) > 1e-12) ? nIn : 1.0;
+  const lFromFirstSurface = (B * n0) / A;
+  const magnification = 1 / A;
+  const entranceDiameter = Math.abs(magnification) * stopDiameter;
+
+  // Positive means image-side; negative means object-side from first surface vertex.
+  const position = -lFromFirstSurface;
+  return {
+    position,
+    diameter: Number.isFinite(entranceDiameter) ? entranceDiameter : null,
+    magnification,
+    isValid: Number.isFinite(position) && Number.isFinite(entranceDiameter),
+  };
+}
+
+function calculateStrictExitPupil(opticalSystemRows, stopIndex, stopRadius, wavelength = 0.5875618, meridian = 'average') {
+  const stopDiameter = Math.abs(Number(stopRadius) || 0) * 2;
+  if (!(stopDiameter > 0)) {
+    return { position: 0, diameter: null, magnification: null, isValid: false };
+  }
+
+  const { last } = findFirstLastPhysicalSurfaceIndex(opticalSystemRows);
+  if (last < 0 || stopIndex >= last) {
+    return { position: 0, diameter: stopDiameter, magnification: 1, isValid: true };
+  }
+
+  // Build matrix from stop through to image plane (includes last surface refraction + BFL gap),
+  // then remove the BFL propagation so we have the state just after last surface's refraction.
+  const { matrix: rawMatrix, nOut } = buildParaxialTransferMatrix(opticalSystemRows, stopIndex, last + 1, wavelength, meridian);
+  const nImg = (Number.isFinite(nOut) && Math.abs(nOut) > 1e-12) ? nOut : 1.0;
+
+  // Remove trailing BFL propagation: M_target = T_bfl^{-1} * rawMatrix
+  //   T_bfl^{-1} = [[1, +bfl/n], [0, 1]]
+  //   => A_t = rawA + (bfl/n)*rawC,  B_t = rawB + (bfl/n)*rawD,  C_t = rawC,  D_t = rawD
+  const lastSurface = opticalSystemRows[last];
+  const bflMm = Number.isFinite(getSafeThickness(lastSurface)) ? getSafeThickness(lastSurface) : 0;
+  const bflOverN = bflMm / nImg;
+
+  const A = (rawMatrix?.[0]?.[0] ?? 1) + bflOverN * (rawMatrix?.[1]?.[0] ?? 0);
+  const B = (rawMatrix?.[0]?.[1] ?? 0) + bflOverN * (rawMatrix?.[1]?.[1] ?? 1);
+  const C = rawMatrix?.[1]?.[0] ?? 0;
+  const D = rawMatrix?.[1]?.[1] ?? 1;
+  if (!Number.isFinite(A) || !Number.isFinite(B) || !Number.isFinite(C) || !Number.isFinite(D) || Math.abs(D) < 1e-12) {
+    return { position: 0, diameter: stopDiameter, magnification: 1, isValid: false };
+  }
+
+  // This code uses h_new = h - (t/n)*alpha, so the propagation-by-L condition is:
+  // h_exit = B - (L/nImg)*D = 0  →  L = B*nImg/D  (positive formula matches convention)
+  const lFromLastSurface = (B * nImg) / D;
+  const magnification = A - (lFromLastSurface / nImg) * C;
+  const exitDiameter = Math.abs(magnification) * stopDiameter;
+
+  // Positive means image-side from last physical surface vertex.
+  const position = lFromLastSurface;
+  return {
+    position,
+    diameter: Number.isFinite(exitDiameter) ? exitDiameter : null,
+    magnification,
+    isValid: Number.isFinite(position) && Number.isFinite(exitDiameter),
+  };
+}
+
 /**
  * 近軸データの統合計算
  */
@@ -1808,17 +1973,12 @@ export function calculateParaxialData(opticalSystemRows, wavelength = 0.5875618)
     
     let exitPupilDetails = null;
     if (stopIndex !== -1) {
-    // console.log('射出瞳詳細計算中...');
-      // 🆕 新公式による射出瞳径計算を最優先で実行
-      const newFormulaResult = calculateExitPupilByNewFormula(opticalSystemRows, stopIndex, wavelength);
-      
-      if (newFormulaResult && newFormulaResult.isValid) {
-        exitPupilDetails = newFormulaResult;
-      } else {
-        // フォールバック: 従来の計算方法
+      const stopSurface = opticalSystemRows[stopIndex];
+      const stopRadius = Number(stopSurface?.semidia || stopSurface?.["Semi Diameter"] || 0);
+      exitPupilDetails = calculateStrictExitPupil(opticalSystemRows, stopIndex, stopRadius, wavelength);
+      if (!exitPupilDetails || !Number.isFinite(exitPupilDetails.diameter)) {
         exitPupilDetails = calculateExitPupilByParaxialMethod(opticalSystemRows, stopIndex, wavelength);
       }
-    // console.log('射出瞳詳細計算完了:', exitPupilDetails);
     }
 
     // console.log('射出瞳径計算中...');
@@ -1831,9 +1991,17 @@ export function calculateParaxialData(opticalSystemRows, wavelength = 0.5875618)
 
     const result = {
       focalLength: fullSystemResult.focalLength,
+      focalLengthX: fullSystemResult.focalLengthX ?? fullSystemResult.sagittal?.focalLength ?? fullSystemResult.focalLength,
+      focalLengthY: fullSystemResult.focalLengthY ?? fullSystemResult.tangential?.focalLength ?? fullSystemResult.focalLength,
       backFocalLength: fullSystemResult.backFocalLength,
+      backFocalLengthX: fullSystemResult.backFocalLengthX ?? fullSystemResult.sagittal?.backFocalLength ?? fullSystemResult.backFocalLength,
+      backFocalLengthY: fullSystemResult.backFocalLengthY ?? fullSystemResult.tangential?.backFocalLength ?? fullSystemResult.backFocalLength,
       imageDistance: fullSystemResult.imageDistance,
+      imageDistanceX: fullSystemResult.imageDistanceX ?? fullSystemResult.sagittal?.imageDistance ?? fullSystemResult.imageDistance,
+      imageDistanceY: fullSystemResult.imageDistanceY ?? fullSystemResult.tangential?.imageDistance ?? fullSystemResult.imageDistance,
       finalAlpha: fullSystemResult.finalAlpha,
+      finalAlphaX: fullSystemResult.finalAlphaX ?? fullSystemResult.sagittal?.finalAlpha ?? fullSystemResult.finalAlpha,
+      finalAlphaY: fullSystemResult.finalAlphaY ?? fullSystemResult.tangential?.finalAlpha ?? fullSystemResult.finalAlpha,
       entrancePupilDiameter: EnP,
       exitPupilDiameter: ExP,
       wavelength: wavelength,
@@ -1876,10 +2044,27 @@ export function calculateImageSpaceDiffractionParams(opticalSystemRows, waveleng
     const entrancePupilDiameterMm = Number(paraxial?.entrancePupilDiameter);
     const exitPupilDiameterMm = Number(paraxial?.exitPupilDetails?.diameter ?? paraxial?.exitPupilDiameter);
     const exitPupilPositionMm = Number(paraxial?.exitPupilDetails?.position);
+    const conjugateType = detectConjugateType(opticalSystemRows);
+    const isInfiniteConjugate = conjugateType === 'infinite';
+
+    const fNumberImageSpace = (
+      Number.isFinite(focalLengthMm)
+      && Number.isFinite(entrancePupilDiameterMm)
+      && Math.abs(entrancePupilDiameterMm) > 1e-12
+    )
+      ? (Math.abs(focalLengthMm) / Math.abs(entrancePupilDiameterMm))
+      : NaN;
 
     let fNumberWorking = NaN;
 
+    // For infinite conjugates, match Optalix-style first-order definitions:
+    // NA_img = 1/(2*FNO) with FNO = f'/EnPD.
+    if (isInfiniteConjugate && Number.isFinite(fNumberImageSpace) && fNumberImageSpace > 0) {
+      fNumberWorking = fNumberImageSpace;
+    }
+
     if (
+      !(Number.isFinite(fNumberWorking) && fNumberWorking > 0) &&
       Number.isFinite(imageDistanceMm) &&
       Number.isFinite(exitPupilPositionMm) &&
       Number.isFinite(exitPupilDiameterMm) &&
@@ -1895,12 +2080,8 @@ export function calculateImageSpaceDiffractionParams(opticalSystemRows, waveleng
 
     // Fallback to f'/EnPD when working F# is unavailable.
     if (!(Number.isFinite(fNumberWorking) && fNumberWorking > 0)) {
-      if (
-        Number.isFinite(focalLengthMm) &&
-        Number.isFinite(entrancePupilDiameterMm) &&
-        Math.abs(entrancePupilDiameterMm) > 1e-12
-      ) {
-        fNumberWorking = Math.abs(focalLengthMm) / Math.abs(entrancePupilDiameterMm);
+      if (Number.isFinite(fNumberImageSpace) && fNumberImageSpace > 0) {
+        fNumberWorking = fNumberImageSpace;
       }
     }
 
@@ -1923,6 +2104,7 @@ export function calculateImageSpaceDiffractionParams(opticalSystemRows, waveleng
 
     return {
       wavelengthUm: wlUm,
+      conjugateType,
       fNumberWorking,
       naImage,
       cutoffLpmm,
@@ -2163,13 +2345,14 @@ function buildPrincipalPointTraceSystem(opticalSystemRows, wavelength = 0.587561
     if (isThinLensSurface(surface)) {
       const blockId = String(surface._blockId ?? '').trim();
       const frontSurface = { ...surface };
-      let combinedPower = 0;
+      const explicitIdealPower = getIdealThinLensPower(surface, meridian);
+      let combinedPower = Number.isFinite(explicitIdealPower) ? explicitIdealPower : 0;
       let carryThickness = Number(getSafeThickness(surface)) || 0;
       let prevN = 1.0;
       let nextN = getRefractiveIndex(surface, wavelength);
       const frontRadius = getSafeRadius(surface, meridian);
       if (!Number.isFinite(nextN) || nextN === 0) nextN = 1.0;
-      if (frontRadius !== Infinity && frontRadius !== 0) {
+      if (!Number.isFinite(explicitIdealPower) && frontRadius !== Infinity && frontRadius !== 0) {
         combinedPower += (nextN - prevN) / frontRadius;
       }
 
@@ -2189,7 +2372,7 @@ function buildPrincipalPointTraceSystem(opticalSystemRows, wavelength = 0.587561
             const backRadius = getSafeRadius(nextSurface, meridian);
             let exitN = getRefractiveIndex(nextSurface, wavelength);
             if (!Number.isFinite(exitN) || exitN === 0) exitN = 1.0;
-            if (backRadius !== Infinity && backRadius !== 0) {
+            if (!Number.isFinite(explicitIdealPower) && backRadius !== Infinity && backRadius !== 0) {
               combinedPower += (exitN - nextN) / backRadius;
             }
             carryThickness = Number(getSafeThickness(nextSurface)) || 0;
@@ -2242,7 +2425,10 @@ function traceParaxialBasisRay(opticalSystemRows, initialHeight = 1.0, initialAl
     
     const radius = getSafeRadius(surface, meridian);
     const thickness = getSafeThickness(surface);
-    const combinedPower = Number(surface?.__cooptCombinedPower);
+    const idealThinLensPower = getIdealThinLensPower(surface, meridian);
+    const combinedPower = Number.isFinite(idealThinLensPower)
+      ? idealThinLensPower
+      : Number(surface?.__cooptCombinedPower);
     
     // Mirror面の検出
     const isMirror = (surface.material === 'MIRROR' || surface.material === 'Mirror');
@@ -2251,7 +2437,7 @@ function traceParaxialBasisRay(opticalSystemRows, initialHeight = 1.0, initialAl
     // 次の媒質の屈折率を決定
     let nextN = 1.0; // デフォルトは空気
     
-    if (Number.isFinite(combinedPower)) {
+    if (Number.isFinite(combinedPower) || isIdealThinLensBackRow(surface)) {
       nextN = prevN;
     } else if (isMirror) {
       // Mirror面: ZEMAXスタイル - 屈折率は変えずに反射を処理
@@ -2471,9 +2657,11 @@ export function calculatePrincipalPointPositions(opticalSystemRows, wavelength =
       };
     }
 
+    // SH1 = EFL - BFL_rev = reverseEFL - reverseBFL
+    // (front principal plane measured from first surface, positive = toward image)
     const frontPrincipalFromFirstSurfaceMm = (Number.isFinite(reverseBackFocalLengthMm) && Number.isFinite(reverseEffectiveFocalLengthMm))
-      ? (reverseBackFocalLengthMm - reverseEffectiveFocalLengthMm)
-      : (frontFocalLengthMm - effectiveFocalLengthMm);
+      ? (reverseEffectiveFocalLengthMm - reverseBackFocalLengthMm)
+      : (effectiveFocalLengthMm + frontFocalLengthMm); // frontFocalLengthMm = -reverseBFL
     const rearPrincipalFromLastSurfaceMm = backFocalLengthMm - effectiveFocalLengthMm;
     const rearPrincipalFromFirstSurfaceMm = lastSurfacePositionMm + rearPrincipalFromLastSurfaceMm;
 

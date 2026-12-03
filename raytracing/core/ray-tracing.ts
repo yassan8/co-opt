@@ -8,7 +8,7 @@ if (typeof window !== 'undefined') {
 
 // Import functions from ray-paraxial.js without destructuring for compatibility
 import * as rayParaxial from './ray-paraxial.ts';
-import { asphericSagDerivative, toricSurfaceZ, toricSagDerivatives } from '../../optical/surface-math.ts';
+import { asphericSagDerivative, asphericSurfaceZ, toricSurfaceZ, toricSagDerivatives } from '../../optical/surface-math.ts';
 import {
   getWASMSystem as getWASMSystemService,
   getLegacyWasmModule,
@@ -22,6 +22,54 @@ const getRefractiveIndex = rayParaxial.getRefractiveIndex;
 const isCoordTransSurface = rayParaxial.isCoordTransSurface;
 // 循環依存を避けるため、main.jsからのimportを削除
 // import { getWASMSystem } from './main.ts';
+
+function __rtNormalizeStopSurfaceKey(value) {
+  return String(value ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_-]+/g, '');
+}
+
+function __rtIsStopSurfaceRow(row) {
+  if (!row || typeof row !== 'object') return false;
+  const candidates = [
+    row.type,
+    row.surfType,
+    row.surfaceType,
+    row['surf type'],
+    row['object type'],
+    row.object,
+    row.Object,
+    row.objectType,
+    row.material,
+    row._blockType,
+    row.blockType,
+  ];
+  return candidates.some((value) => {
+    const normalized = __rtNormalizeStopSurfaceKey(value);
+    return normalized === 'stop' || normalized === 'sto' || normalized === 'aperturestop';
+  });
+}
+
+function __rtIsImageSurfaceRow(row) {
+  if (!row || typeof row !== 'object') return false;
+  const candidates = [
+    row['object type'],
+    row.object,
+    row.Object,
+    row.objectType,
+    row.type,
+    row.surfaceType,
+    row.surfType,
+    row['surf type'],
+    row._blockType,
+    row.blockType,
+  ];
+  return candidates.some((value) => {
+    const normalized = __rtNormalizeStopSurfaceKey(value);
+    return normalized === 'image' || normalized.startsWith('imagesurface');
+  });
+}
 
 // --- WASM fast-path cache (avoid per-call getWASMSystem() overhead) ---
 let __wasmSystemCached = null;
@@ -37,6 +85,8 @@ let __wasmTraceRayBatchFullFn = null;
 
 let __wasmTmpVec3Ptr = 0;
 let __wasmTmpVec3Module = null;
+
+const __rustQconParamsCache = new WeakMap();
 
 let __wasmBatchIntersectRaysPtr = 0;
 let __wasmBatchIntersectOutPtr = 0;
@@ -66,6 +116,39 @@ let __wasmTraceBatchCachedOrigins = null;
 let __wasmTraceBatchCachedRotations = null;
 let __wasmTraceBatchCachedInvRotations = null;
 let __wasmTraceBatchCachedRowCount = 0;
+const __RUST_TRACE_METADATA_CACHE_LIMIT = 16;
+let __rustTraceMetadataCache = new Map();
+
+function __getQconTraceRuntimeConfig() {
+  try {
+    const g = (typeof globalThis !== 'undefined') ? (globalThis as any) : null;
+    const enabled = !!g && g.__COOPT_QCON_TRACE_LOG_ENABLED !== false;
+    const maxEntriesRaw = Number(g?.__COOPT_QCON_TRACE_MAX_ENTRIES);
+    const maxEntries = Number.isFinite(maxEntriesRaw) && maxEntriesRaw > 0
+      ? Math.max(20, Math.min(5000, Math.trunc(maxEntriesRaw)))
+      : 400;
+    const consoleEnabled = !!g && g.__COOPT_QCON_TRACE_CONSOLE !== false;
+    return { enabled, maxEntries, consoleEnabled, g };
+  } catch (_) {
+    return { enabled: false, maxEntries: 0, consoleEnabled: false, g: null };
+  }
+}
+
+function __emitQconTrace(entry: any) {
+  try {
+    const cfg = __getQconTraceRuntimeConfig();
+    if (!cfg.enabled || !cfg.g) return;
+    const list = Array.isArray(cfg.g.__COOPT_QCON_TRACE_LOG)
+      ? cfg.g.__COOPT_QCON_TRACE_LOG
+      : [];
+    list.push(entry);
+    while (list.length > cfg.maxEntries) list.shift();
+    cfg.g.__COOPT_QCON_TRACE_LOG = list;
+    cfg.g.__COOPT_LAST_QCON_TRACE = entry;
+  } catch (_) {
+    // ignore trace logging failures
+  }
+}
 
 export function clearRayTracingTransientCaches(): void {
   __wasmTraceBatchCachedSystemHash = null;
@@ -76,6 +159,10 @@ export function clearRayTracingTransientCaches(): void {
   __wasmTraceBatchCachedRotations = null;
   __wasmTraceBatchCachedInvRotations = null;
   __wasmTraceBatchCachedRowCount = 0;
+  __rustTraceMetadataCache.clear();
+  try {
+    getRustRayTracingWasmSync()?.clear_trace_system_metadata_cache?.();
+  } catch (_) {}
 }
 
 function __computeWasmTraceBatchSystemHash(effectiveSystemRows, surfaceData, wavelengthRef) {
@@ -115,6 +202,8 @@ function __computeWasmTraceBatchSystemHash(effectiveSystemRows, surfaceData, wav
       mixString(row?.thickness);
       mixString(row?.type);
       mixString(row?.surfType);
+      mixString(row?._blockType ?? row?.blockType ?? row?.block_type);
+      mixString(row?._surfaceRole ?? row?.surfaceRole);
       mixString(row?.['object type'] ?? row?.object ?? row?.Object);
       mixString(row?.apertureShape ?? row?._apertureShape ?? row?.ApertureShape);
       mixString(row?.sto);
@@ -132,9 +221,13 @@ function __computeWasmTraceBatchSystemHash(effectiveSystemRows, surfaceData, wav
       mixNumber(row?.coef8, 1e9);
       mixNumber(row?.coef9, 1e9);
       mixNumber(row?.coef10, 1e9);
+      mixNumber(row?.qconNrad ?? row?.qconNRadius ?? row?.nrad ?? row?.NRAD, 1e6);
+      mixNumber(row?.qconOffset ?? row?.qcon_offset, 1e6);
       mixNumber(row?.__cooptActualSemidia ?? row?.semidia, 1e6);
       mixNumber(row?.radiusX, 1e6);
       mixNumber(row?.radiusY ?? row?.radius, 1e6);
+      mixNumber(row?._thinLensFocalLengthX ?? row?.focalLengthX ?? row?.focalLength, 1e6);
+      mixNumber(row?._thinLensFocalLengthY ?? row?.focalLengthY ?? row?.focalLength, 1e6);
       mixNumber(row?.axis, 1e6);
       mixNumber(row?.thickness, 1e6);
       mixNumber(row?.aperture, 1e6);
@@ -652,6 +745,70 @@ function __buildAsphericParamsArray(params) {
   ]);
   if (safe && typeof safe === 'object') {
     __rustAsphericParamsCache.set(safe, arr);
+  }
+  return arr;
+}
+
+function __buildQconParamsArray(params) {
+  const safe = params || {};
+  const signature = [
+    safe.semidia,
+    safe.radius,
+    safe.conic,
+    safe.qconNrad,
+    safe.qconNRadius,
+    safe.nrad,
+    safe.NRAD,
+    safe.qconOffset,
+    safe.qcon_offset,
+    safe.offset,
+    safe.coef1,
+    safe.coef2,
+    safe.coef3,
+    safe.coef4,
+    safe.coef5,
+    safe.coef6,
+    safe.coef7,
+    safe.coef8,
+    safe.coef9,
+    safe.coef10,
+    safe.semiDia,
+    safe.semiDiameter,
+    safe['Semi Diameter']
+  ].map((value) => String(value ?? '')).join('|');
+  if (safe && typeof safe === 'object') {
+    const cached = __rustQconParamsCache.get(safe);
+    if (cached && cached.signature === signature && cached.array) return cached.array;
+  }
+  const resolvedQconNrad = (() => {
+    const raw = Number(safe.qconNrad ?? safe.qconNRadius ?? safe.nrad ?? safe.NRAD);
+    if (Number.isFinite(raw) && raw > 0) return Math.abs(raw);
+    const semidiaRaw = Number(safe.semidia ?? safe.semiDia ?? safe.semiDiameter ?? safe['Semi Diameter']);
+    if (Number.isFinite(semidiaRaw) && semidiaRaw > 0) return Math.abs(semidiaRaw);
+    const radiusRaw = Number(safe.radius);
+    if (Number.isFinite(radiusRaw) && radiusRaw !== 0) return Math.abs(radiusRaw);
+    return 1;
+  })();
+
+  const arr = new Float64Array([
+    Number(safe.semidia) || 0,
+    Number(safe.radius) || 0,
+    Number(safe.conic) || 0,
+    resolvedQconNrad,
+    Number(safe.qconOffset ?? safe.qcon_offset ?? safe.offset) || 0,
+    Number(safe.coef1) || 0,
+    Number(safe.coef2) || 0,
+    Number(safe.coef3) || 0,
+    Number(safe.coef4) || 0,
+    Number(safe.coef5) || 0,
+    Number(safe.coef6) || 0,
+    Number(safe.coef7) || 0,
+    Number(safe.coef8) || 0,
+    Number(safe.coef9) || 0,
+    Number(safe.coef10) || 0
+  ]);
+  if (safe && typeof safe === 'object') {
+    __rustQconParamsCache.set(safe, { signature, array: arr });
   }
   return arr;
 }
@@ -1185,6 +1342,8 @@ export function asphericSag(r, params, mode = "even") {
 // Internal implementation (kept separate to minimize profiling overhead when disabled)
 function __asphericSag_impl(r, params, mode = "even") {
   const safeParams = params || {};
+  const normalizedMode = String(mode || '').toLowerCase();
+  const isQconMode = normalizedMode.includes('qcon');
   const radius = safeParams.radius;
   const conic = safeParams.conic !== undefined ? safeParams.conic : 0;
   const coef1 = safeParams.coef1 !== undefined ? safeParams.coef1 : 0;
@@ -1198,6 +1357,11 @@ function __asphericSag_impl(r, params, mode = "even") {
   const coef9 = safeParams.coef9 !== undefined ? safeParams.coef9 : 0;
   const coef10 = safeParams.coef10 !== undefined ? safeParams.coef10 : 0;
 
+  if (isQconMode) {
+    // Qcon is not represented by RT10 polynomial kernels.
+    return asphericSurfaceZ(r, safeParams, 'qcon');
+  }
+
   // Optional WASM fast path (ray-tracing.js coefficient convention).
   // This is only used if the loaded RayTracingWASM build exports _aspheric_sag_rt10.
   const wasmSagRt10 = __getWasmSagRt10Fn();
@@ -1206,7 +1370,7 @@ function __asphericSag_impl(r, params, mode = "even") {
     const R = Number(radius);
     const k = Number(conic) || 0;
     if (Number.isFinite(rr) && Number.isFinite(R) && R !== 0) {
-      const modeOdd = (String(mode || '').toLowerCase() === 'odd') ? 1 : 0;
+      const modeOdd = (normalizedMode === 'odd') ? 1 : 0;
       const out = wasmSagRt10(
         rr, R, k,
         coef1 || 0,
@@ -1235,7 +1399,7 @@ function __asphericSag_impl(r, params, mode = "even") {
   let asphere = 0;
   const coefs = [coef1, coef2, coef3, coef4, coef5, coef6, coef7, coef8, coef9, coef10];
   
-  if (mode === "even") {
+  if (normalizedMode === "even") {
     // Math.pow()を使わずに逐次乗算でr^(2n)を計算
     // IMPORTANT: even-mode coefficients are A4..A22 (r^4..r^22)
     let r_power = r2 * r2; // r^4
@@ -1245,7 +1409,7 @@ function __asphericSag_impl(r, params, mode = "even") {
       }
       r_power *= r2; // r^2 → r^4 → r^6 → ...
     }
-  } else if (mode === "odd") {
+  } else if (normalizedMode === "odd") {
     // Math.pow()を使わずに逐次乗算でr^(2n+1)を計算
     let r_power = r2 * r; // r^3
     for (let i = 0; i < coefs.length; i++) {
@@ -1326,7 +1490,9 @@ export function intersectAsphericSurfaceBatch(rays, params, mode = "even", maxIt
   const coef8 = Number(safeParams.coef8 !== undefined ? safeParams.coef8 : 0) || 0;
   const coef9 = Number(safeParams.coef9 !== undefined ? safeParams.coef9 : 0) || 0;
   const coef10 = Number(safeParams.coef10 !== undefined ? safeParams.coef10 : 0) || 0;
-  const modeOdd = (String(mode || '').toLowerCase() === 'odd') ? 1 : 0;
+  const normalizedMode = String(mode || '').toLowerCase();
+  const isQconMode = normalizedMode.includes('qcon');
+  const modeOdd = (normalizedMode === 'odd') ? 1 : 0;
   const forceRustWasm = !!(strictOptions && (strictOptions as any).__forceRustWasmOpd === true);
   const disableWasmRayTracing = !!(strictOptions && strictOptions.disableWasmRayTracing === true);
   const allowNonStrict = !!(strictOptions && strictOptions.allowNonStrict === true);
@@ -1347,6 +1513,96 @@ export function intersectAsphericSurfaceBatch(rays, params, mode = "even", maxIt
   const rustTol = Number.isFinite(Number(strictOptions?.rustTol)) ? Number(strictOptions.rustTol) : null;
 
   try {
+    if (isQconMode) {
+      const rust = useRustWasm ? getRustRayTracingWasmSync() : null;
+      if (!rust || typeof rust.intersect_qcon_surface_batch !== 'function') {
+        if (requireRustWasm) {
+          throw new Error('Rust WASM is unavailable for QCON batch intersection');
+        }
+        return list.map(ray => {
+          try {
+            return intersectAsphericSurface(ray, safeParams, mode, maxIter, tol, null, {
+              ...strictOptions,
+              useRustWasm: false,
+              requireRustWasm: false,
+              requireWasmRayTracing: false,
+              disableWasmRayTracing: true,
+              allowNonStrict: true
+            });
+          } catch (_) {
+            return null;
+          }
+        });
+      }
+      if (!__rustBatchRayBuffer || __rustBatchRayCapacity < list.length) {
+        __rustBatchRayBuffer = new Float64Array(list.length * 6);
+        __rustBatchRayCapacity = list.length;
+      }
+      const raysArr = __rustBatchRayBuffer;
+      for (let i = 0; i < list.length; i++) {
+        const ray = list[i];
+        const base = i * 6;
+        raysArr[base + 0] = Number(ray?.pos?.x);
+        raysArr[base + 1] = Number(ray?.pos?.y);
+        raysArr[base + 2] = Number(ray?.pos?.z);
+        raysArr[base + 3] = Number(ray?.dir?.x);
+        raysArr[base + 4] = Number(ray?.dir?.y);
+        raysArr[base + 5] = Number(ray?.dir?.z);
+      }
+      const paramsArr = __buildQconParamsArray(safeParams);
+      const tHits = rust.intersect_qcon_surface_batch(
+        raysArr,
+        list.length,
+        paramsArr,
+        (normalizedMode === 'odd') ? 1 : 0,
+        (rustMaxIter !== null ? rustMaxIter : maxIter) | 0,
+        (rustTol !== null ? rustTol : (Number(tol) || 1e-7))
+      );
+      if (tHits && tHits.length === list.length) {
+        const out = new Array(list.length);
+        for (let i = 0; i < list.length; i++) {
+          const tHit = tHits[i];
+          const minT = __resolveForwardHitMinTForRay(list[i], safeParams, mode, requireForwardHit);
+          const isForwardHit = requireForwardHit
+            ? (Number.isFinite(tHit) && tHit >= minT)
+            : Number.isFinite(tHit);
+          if (isForwardHit) {
+            const ray = list[i];
+            out[i] = add(ray.pos, scale(ray.dir, tHit));
+          } else {
+            if (requireRustWasm) {
+              out[i] = null;
+            } else {
+              out[i] = intersectAsphericSurface(list[i], safeParams, mode, maxIter, tol, null, {
+                ...strictOptions,
+                useRustWasm: false,
+                requireRustWasm: false,
+                requireWasmRayTracing: false,
+                disableWasmRayTracing: true,
+                allowNonStrict: true
+              });
+            }
+          }
+        }
+        return out;
+      }
+      if (requireRustWasm) return list.map(() => null);
+      return list.map(ray => {
+        try {
+          return intersectAsphericSurface(ray, safeParams, mode, maxIter, tol, null, {
+            ...strictOptions,
+            useRustWasm: false,
+            requireRustWasm: false,
+            requireWasmRayTracing: false,
+            disableWasmRayTracing: true,
+            allowNonStrict: true
+          });
+        } catch (_) {
+          return null;
+        }
+      });
+    }
+
     if (useRustWasm) {
       const rust = getRustRayTracingWasmSync();
       if (!rust) {
@@ -1523,6 +1779,8 @@ function __intersectAsphericSurface_impl(ray, params, mode = "even", maxIter = 2
   const requireRustWasm = !disableWasmRayTracing && (forceRustWasm || !!(strictOptions && strictOptions.requireRustWasm === true));
   const requireForwardHit = !!(strictOptions && strictOptions.requireForwardHit === true);
   const forwardHitMinT = __resolveForwardHitMinTForRay(ray, safeParams, mode, requireForwardHit);
+  const normalizedMode = String(mode || '').toLowerCase();
+  const isQconMode = normalizedMode.includes('qcon');
 
   if (requireWasmRayTracing && debugLog) {
     debugLog = null;
@@ -1530,7 +1788,37 @@ function __intersectAsphericSurface_impl(ray, params, mode = "even", maxIter = 2
 
   // Optional Rust WASM fast-path (skip when debugLog is requested to preserve diagnostics).
   try {
-    if (!debugLog) {
+    if (isQconMode) {
+      if (debugLog) debugLog = null;
+      const rust = useRustWasm ? getRustRayTracingWasmSync() : null;
+      if (!rust || typeof rust.intersect_qcon_surface !== 'function') {
+        // Fall back to JS Qcon Newton solver below.
+      }
+      if (rust && typeof rust.intersect_qcon_surface === 'function') {
+        const rayArr = __buildRayArray(ray);
+        const paramsArr = __buildQconParamsArray(safeParams);
+        const modeOdd = (normalizedMode === 'odd') ? 1 : 0;
+        const tHit = rust.intersect_qcon_surface(
+          rayArr,
+          paramsArr,
+          modeOdd,
+          maxIter | 0,
+          Number(tol) || 1e-7
+        );
+        const isForwardHit = requireForwardHit
+          ? (Number.isFinite(tHit) && tHit >= forwardHitMinT)
+          : Number.isFinite(tHit);
+        if (isForwardHit) {
+          __logOpdBackendOnce('rustWasm', 'intersect_qcon_surface');
+          const pt = add(ray.pos, scale(ray.dir, tHit));
+          if (pt && isFinite(pt.x) && isFinite(pt.y) && isFinite(pt.z)) return pt;
+        }
+      }
+    }
+
+    // Qcon is not representable by RT10 kernels. If Rust Qcon misses, fall back to
+    // the JS Qcon Newton solver below instead of trying RT10 paths.
+    if (!debugLog && !isQconMode) {
       if (useRustWasm) {
         const rust = getRustRayTracingWasmSync();
         if (!rust) {
@@ -1540,7 +1828,7 @@ function __intersectAsphericSurface_impl(ray, params, mode = "even", maxIter = 2
         } else {
           const rayArr = __buildRayArray(ray);
           const paramsArr = __buildAsphericParamsArray(safeParams);
-          const modeOdd = (String(mode || '').toLowerCase() === 'odd') ? 1 : 0;
+          const modeOdd = (normalizedMode === 'odd') ? 1 : 0;
           const tHit = rust.intersect_aspheric_rt10(
             rayArr,
             paramsArr,
@@ -1576,7 +1864,7 @@ function __intersectAsphericSurface_impl(ray, params, mode = "even", maxIter = 2
         const sm = Number(semidia) || 0;
         const R = Number(radius);
         const k = Number(conic) || 0;
-        const modeOdd = (String(mode || '').toLowerCase() === 'odd') ? 1 : 0;
+        const modeOdd = (normalizedMode === 'odd') ? 1 : 0;
         if (Number.isFinite(ox) && Number.isFinite(oy) && Number.isFinite(oz) && Number.isFinite(dx) && Number.isFinite(dy) && Number.isFinite(dz)) {
           const retryMaxIter = Math.max(40, (maxIter | 0) * 3);
           const retryTol = Math.max(1e-6, (Number(tol) || 1e-7) * 10);
@@ -2095,9 +2383,27 @@ export function surfaceNormal(pt, params, mode = "even", options = null) {
 }
 
 function __surfaceNormal_impl(pt, params, mode = "even", options = null) {
+  const normalizedMode = String(mode || '').toLowerCase();
+  const isQconMode = normalizedMode.includes('qcon');
   const useRustWasm = !!(options && options.useRustWasm === true) || __preferRustRayTracingByDefault();
   const requireRustWasm = !!(options && options.requireRustWasm === true);
-  if (useRustWasm) {
+  if (isQconMode) {
+    const rust = useRustWasm ? getRustRayTracingWasmSync() : null;
+    if (rust && typeof rust.surface_normal_qcon_surface === 'function') {
+      const ptArr = __buildPointArray(pt);
+      const paramsArr = __buildQconParamsArray(params);
+      const modeOdd = (normalizedMode === 'odd') ? 1 : 0;
+      const n = rust.surface_normal_qcon_surface(ptArr, paramsArr, modeOdd);
+      if (n && n.length === 3) {
+        return vec3(n[0], n[1], n[2]);
+      }
+      if (requireRustWasm) {
+        return normalize(vec3(0, 0, 1));
+      }
+    } else if (requireRustWasm) {
+      // Qcon normal falls back to analytical JS derivative path below.
+    }
+  } else if (useRustWasm) {
     const rust = getRustRayTracingWasmSync();
     if (!rust) {
       if (requireRustWasm) {
@@ -2106,7 +2412,7 @@ function __surfaceNormal_impl(pt, params, mode = "even", options = null) {
     } else {
       const ptArr = __buildPointArray(pt);
       const paramsArr = __buildAsphericParamsArray(params);
-      const modeOdd = (String(mode || '').toLowerCase() === 'odd') ? 1 : 0;
+      const modeOdd = (normalizedMode === 'odd') ? 1 : 0;
       const n = rust.surface_normal_aspheric_rt10(ptArr, paramsArr, modeOdd);
       if (n && n.length === 3) {
         return vec3(n[0], n[1], n[2]);
@@ -2189,11 +2495,19 @@ function refractRay(dir, normal, n1, n2) {
 }
 
 function __refractRay_impl(dir, normal, n1, n2) {
-  const cosI = -dot(normal, dir);
+  const incident = norm(dir);
+  let n = norm(normal);
+  let cosI = -dot(n, incident);
+  if (cosI < 0) {
+    n = scale(n, -1);
+    cosI = -dot(n, incident);
+  }
   const eta = n1 / n2;
-  const k = 1 - eta * eta * (1 - cosI * cosI);
-  if (k < 0) return null; // 全反射
-  return norm(add(scale(dir, eta), scale(normal, eta * cosI - Math.sqrt(k))));
+  const kRaw = 1 - eta * eta * (1 - cosI * cosI);
+  // Numerical guard: tiny negative values can appear near the critical angle.
+  if (kRaw < -1e-12) return null; // 全反射
+  const k = Math.max(0, kRaw);
+  return norm(add(scale(incident, eta), scale(n, eta * cosI - Math.sqrt(k))));
 }
 
 function reflectRay(dir, normal) {
@@ -2511,14 +2825,24 @@ function __rtApplyIdealThinLens(localRay, hitPoint, row) {
   const hitX = Number(hitPoint?.x) || 0;
   const hitY = Number(hitPoint?.y) || 0;
 
-  if (Number.isFinite(fx)) slopeX -= hitX / fx;
-  if (Number.isFinite(fy)) slopeY -= hitY / fy;
+  if (Number.isFinite(fx)) slopeX -= zSign * hitX / fx;
+  if (Number.isFinite(fy)) slopeY -= zSign * hitY / fy;
 
   return norm({
     x: slopeX * zSign,
     y: slopeY * zSign,
     z: zSign
   });
+}
+
+function __rtIdealThinLensOpdMicrons(hitPoint, row) {
+  const { fx, fy } = __rtGetThinLensFocalPair(row);
+  const x = Number(hitPoint?.x) || 0;
+  const y = Number(hitPoint?.y) || 0;
+  let opdMm = 0;
+  if (Number.isFinite(fx)) opdMm -= (x * x) / (2 * fx);
+  if (Number.isFinite(fy)) opdMm -= (y * y) / (2 * fy);
+  return opdMm * 1000;
 }
 
 // Normalize legacy CoordTrans rows into explicit fields (one-time in-memory migration).
@@ -2911,8 +3235,8 @@ function __getCorrectRefractiveIndex_impl(surface, wavelength = 0.5875618) {
   // For CoordTrans rows, use preserved gap material (the medium AFTER the CoordTrans)
   // or actual material from previous surface
   const effectiveMaterial = surface.__cooptGapMaterial ?? surface.__cooptActualMaterial ?? surface.material;
-  const effectiveRindex = surface.__cooptActualRindex ?? surface.rindex;
-  const effectiveAbbe = surface.__cooptActualAbbe ?? surface.abbe;
+  const effectiveRindex = surface.__cooptGapRindex ?? surface.__cooptActualRindex ?? surface.rindex;
+  const effectiveAbbe = surface.__cooptGapAbbe ?? surface.__cooptActualAbbe ?? surface.abbe;
 
   // Create a temporary object with the effective values for refraction lookup
   const effectiveSurface = {
@@ -3001,6 +3325,31 @@ function __getCorrectRefractiveIndex_impl(surface, wavelength = 0.5875618) {
 // NOTE: opticalSystemRows 配列が「同一参照のまま内容だけ変更」されるケースでは
 // キャッシュが古くなる可能性があるため、必要なら呼び出し側で新しい配列を渡すこと。
 const __surfaceOriginsCache = new WeakMap();
+
+function __rtAsphereModeFromSurfType(surfType) {
+  const normalized = String(surfType ?? '').trim().toLowerCase();
+  if (normalized.includes('qcon')) return 'qcon';
+  if (normalized.includes('odd')) return 'odd';
+  return 'even';
+}
+
+function __rtRowIsQcon(row) {
+  return __rtAsphereModeFromSurfType(row?.surfType ?? row?.type ?? row?.surfaceType ?? row?.surface_type) === 'qcon';
+}
+
+function __rtRowsContainQcon(rows) {
+  return Array.isArray(rows) && rows.some((row) => __rtRowIsQcon(row));
+}
+
+function __rtQconNrad(row) {
+  const raw = Number(row?.qconNrad ?? row?.qconNRadius ?? row?.nrad ?? row?.NRAD);
+  if (Number.isFinite(raw) && raw > 0) return Math.abs(raw);
+  const semidiaRaw = Number(row?.semidia ?? row?.semiDia ?? row?.semiDiameter ?? row?.['Semi Diameter']);
+  if (Number.isFinite(semidiaRaw) && semidiaRaw > 0) return Math.abs(semidiaRaw);
+  const radiusRaw = Number(row?.radius);
+  if (Number.isFinite(radiusRaw) && radiusRaw !== 0) return Math.abs(radiusRaw);
+  return 1;
+}
 
 function __computeSurfaceOriginsSignature(opticalSystemRows) {
   // A lightweight content signature to invalidate stale surface-origin caches when
@@ -3121,6 +3470,7 @@ function __getHitPointPrecomputed(opticalSystemRows, targetSurfaceIndex) {
 function __buildRustStopSolverPackedMeta(effectiveSystemRows, surfaceData, stopSurfaceIndex, wavelengthRef) {
   try {
     if (!Array.isArray(effectiveSystemRows) || !Array.isArray(surfaceData)) return null;
+    if (__rtRowsContainQcon(effectiveSystemRows)) return null;
     const rowCount = effectiveSystemRows.length;
     if (!(rowCount > 0) || !Number.isInteger(stopSurfaceIndex) || stopSurfaceIndex < 0 || stopSurfaceIndex >= rowCount) return null;
 
@@ -3141,8 +3491,10 @@ function __buildRustStopSolverPackedMeta(effectiveSystemRows, surfaceData, stopS
 
       const surfType = String(row?.surfType ?? row?.type ?? '').trim().toLowerCase();
       const radius = Number(row?.radius);
-      const isPlaneSurface = !Number.isFinite(radius) || radius === 0;
-      const isToricSurface = surfType === 'toric';
+      const isIdealThinLens = __rtIsThinLensRow(row);
+      const isIdealThinLensBack = __rtIsThinLensBackRow(row);
+      const isPlaneSurface = isIdealThinLens || !Number.isFinite(radius) || radius === 0;
+      const isToricSurface = !isIdealThinLens && surfType === 'toric';
       // Toric surfaces are now supported by rust-wasm hit-point solver path.
       const isOddAsphere = !isToricSurface && surfType.includes('odd');
       const isMirror = String(row?.material ?? '').trim().toUpperCase() === 'MIRROR';
@@ -3192,6 +3544,8 @@ function __buildRustStopSolverPackedMeta(effectiveSystemRows, surfaceData, stopS
       if (isImageSurface) flags |= 8;
       if (Number.isFinite(rectHalfW) && Number.isFinite(rectHalfH)) flags |= 16;
       if (isOddAsphere) flags |= 32;
+      if (isIdealThinLens) flags |= 128;
+      if (isIdealThinLensBack) flags |= 256;
 
       let n2 = 0;
       if (kind === 0) {
@@ -3243,8 +3597,9 @@ function __buildRustStopSolverPackedMeta(effectiveSystemRows, surfaceData, stopS
       rowParams[p + 10] = Number(row?.coef9) || 0;
       rowParams[p + 11] = Number(row?.coef10) || 0;
       rowParams[p + 12] = semiDia;
-      rowParams[p + 13] = Number(row?.radiusX);
-      rowParams[p + 14] = Number(row?.radiusY);
+      const idealFocal = __rtGetThinLensFocalPair(row);
+      rowParams[p + 13] = isIdealThinLens ? idealFocal.fx : Number(row?.radiusX);
+      rowParams[p + 14] = isIdealThinLens ? idealFocal.fy : Number(row?.radiusY);
       rowParams[p + 15] = Number(row?.axis) || 0;
       rowParams[p + 16] = Number(row?.thickness) || 0;
       rowParams[p + 17] = apertureLimit;
@@ -3507,6 +3862,31 @@ export function traceRayHitPointBatch(opticalSystemRows, rays, n0 = 1.0, targetS
   }));
 }
 
+export function traceRaySpotMetricBatch(opticalSystemRows, rays, referencePoint, n0 = 1.0, targetSurfaceIndex = null, options = null) {
+  const list = Array.isArray(rays) ? rays : [];
+  const idx = Number(targetSurfaceIndex);
+  const referenceX = Number(referencePoint?.x);
+  const referenceY = Number(referencePoint?.y);
+  if (!list.length || !Number.isInteger(idx) || idx < 0 || !Number.isFinite(referenceX) || !Number.isFinite(referenceY)) {
+    return null;
+  }
+
+  const effectiveSystemRows = opticalSystemRows.slice(0, idx + 1);
+  const surfaceData = __getCachedSurfaceData(opticalSystemRows, idx, effectiveSystemRows);
+  if (!surfaceData || __getLockstepBatchIncompatReason(effectiveSystemRows, idx) !== null) {
+    return null;
+  }
+
+  const result = __traceRayEvalBatch_rustMeta(opticalSystemRows, list, n0, idx, {
+    ...(options && typeof options === 'object' ? options : null),
+    useRustWasm: true,
+    __effectiveSystemRows: effectiveSystemRows,
+    __surfaceData: surfaceData,
+    __spotMetricReference: { x: referenceX, y: referenceY }
+  });
+  return result && !Array.isArray(result) ? result : null;
+}
+
 export function traceRayEvalBatchSummary(opticalSystemRows, rays, n0 = 1.0, maxSurfaceIndex = null, options = null) {
   const list = Array.isArray(rays) ? rays : [];
   if (!list.length) return [];
@@ -3713,7 +4093,6 @@ function __getLockstepBatchIncompatReason(effectiveSystemRows, targetSurfaceInde
   for (let i = 0; i <= maxIdx; i++) {
     const row = effectiveSystemRows[i] || {};
 
-    if (__rtIsThinLensRow(row)) return 'thin_lens_requires_scalar';
     if (isObjectRow(row) || __rtIsGapRow(row) || __rtIsCoordTransRow(row)) continue;
     // Plane surfaces (radius=0/INF) are supported in lockstep via local z=0 intersection.
   }
@@ -3880,6 +4259,21 @@ function __traceRayHitPointBatch_lockstep(opticalSystemRows, rays, n0, targetSur
       continue;
     }
 
+    if (__rtIsThinLensBackRow(row)) {
+      const thickness = parseFloat(row.thickness) || 0;
+      for (let r = 0; r < list.length; r++) {
+        if (!alive[r]) continue;
+        const s = rayState[r];
+        if (i === targetSurfaceIndex) {
+          out[r] = { ...s.pos };
+          alive[r] = 0;
+        } else if (thickness !== 0 && Number.isFinite(thickness)) {
+          s.pos = add(s.pos, scale(s.dir, thickness));
+        }
+      }
+      continue;
+    }
+
     const surfaceInfo = surfaceData[i];
     if (!surfaceInfo) {
       for (let r = 0; r < list.length; r++) alive[r] = 0;
@@ -3887,12 +4281,13 @@ function __traceRayHitPointBatch_lockstep(opticalSystemRows, rays, n0, targetSur
     }
 
     const radius = Number(row.radius);
-    const isPlaneSurface = !Number.isFinite(radius) || radius === 0;
-    const rowObjectTypeNorm = String(row?.['object type'] ?? row?.object ?? row?.Object ?? '').trim().toLowerCase();
-    const rowIsStopSurface = rowObjectTypeNorm === 'stop' || rowObjectTypeNorm === 'sto';
+    const isIdealThinLens = __rtIsThinLensRow(row);
+    const isPlaneSurface = isIdealThinLens || !Number.isFinite(radius) || radius === 0;
+    const rowIsStopSurface = __rtIsStopSurfaceRow(row);
+    const rowIsImageSurface = __rtIsImageSurfaceRow(row);
     const surfType = String(row.surfType ?? row.type ?? '').trim().toLowerCase();
-    const isToricSurface = surfType === 'toric';
-    const asphereMode = surfType.includes('odd') ? 'odd' : 'even';
+    const isToricSurface = !isIdealThinLens && surfType === 'toric';
+    const asphereMode = __rtAsphereModeFromSurfType(surfType);
     const n2Uniform = (() => {
       if (!rowRefractiveIndexCache) return NaN;
       let cached = rowRefractiveIndexCache[i];
@@ -3906,6 +4301,7 @@ function __traceRayHitPointBatch_lockstep(opticalSystemRows, rays, n0, targetSur
     const surfaceParams = {
       radius: row.radius,
       conic: Number(row.conic) || 0,
+      qconOffset: Number(row.qconOffset ?? row.qcon_offset) || 0,
       coef1: Number(row.coef1) || 0,
       coef2: Number(row.coef2) || 0,
       coef3: Number(row.coef3) || 0,
@@ -3916,6 +4312,10 @@ function __traceRayHitPointBatch_lockstep(opticalSystemRows, rays, n0, targetSur
       coef8: Number(row.coef8) || 0,
       coef9: Number(row.coef9) || 0,
       coef10: Number(row.coef10) || 0,
+      qconNrad: __rtQconNrad(row),
+      qconNRadius: row.qconNRadius,
+      nrad: row.nrad,
+      NRAD: row.NRAD,
       semidia: (() => {
         const semiDiaValue = row.__cooptActualSemidia ?? row.semidia;
         const semiDiaNum = Number(semiDiaValue);
@@ -3963,6 +4363,19 @@ function __traceRayHitPointBatch_lockstep(opticalSystemRows, rays, n0, targetSur
       for (let r = 0; r < list.length; r++) alive[r] = 0;
       break;
     }
+    const isIdentityRotation = (() => {
+      const matrix = surfaceInfo.rotationMatrix;
+      if (!Array.isArray(matrix) || matrix.length < 3) return false;
+      for (let rowIndex = 0; rowIndex < 3; rowIndex++) {
+        const matrixRow = matrix[rowIndex];
+        if (!Array.isArray(matrixRow) || matrixRow.length < 3) return false;
+        for (let columnIndex = 0; columnIndex < 3; columnIndex++) {
+          const expected = rowIndex === columnIndex ? 1 : 0;
+          if (Math.abs(Number(matrixRow[columnIndex]) - expected) > 1e-14) return false;
+        }
+      }
+      return true;
+    })();
 
     const buffers = __ensureRustTransformBuffers(list.length);
     const posFlat = buffers ? buffers.pos : [];
@@ -3994,11 +4407,24 @@ function __traceRayHitPointBatch_lockstep(opticalSystemRows, rays, n0, targetSur
 
     const aliveCount = localRayIndex.length;
     let localTransformOut = null;
-    if (useRustWasm && buffers && aliveCount > 0) {
+    if (!isIdentityRotation && useRustWasm && buffers && aliveCount > 0) {
       localTransformOut = __transformRayToLocalBatchTryRust(posFlat, dirFlat, surfaceInfo.origin, inverseMatrix, aliveCount);
     }
     const localPosBatch = (() => {
       if (aliveCount <= 0) return null;
+      if (isIdentityRotation) {
+        const out = new Array(aliveCount);
+        for (let k = 0; k < aliveCount; k++) {
+          const ridx = localRayIndex[k];
+          const pos = rayState[ridx].pos;
+          out[k] = vec3(
+            pos.x - surfaceInfo.origin.x,
+            pos.y - surfaceInfo.origin.y,
+            pos.z - surfaceInfo.origin.z
+          );
+        }
+        return out;
+      }
       if (localTransformOut) {
         const out = new Array(aliveCount);
         for (let k = 0; k < aliveCount; k++) {
@@ -4022,6 +4448,13 @@ function __traceRayHitPointBatch_lockstep(opticalSystemRows, rays, n0, targetSur
     })();
     const localDirBatch = (() => {
       if (aliveCount <= 0) return null;
+      if (isIdentityRotation) {
+        const out = new Array(aliveCount);
+        for (let k = 0; k < aliveCount; k++) {
+          out[k] = rayState[localRayIndex[k]].dir;
+        }
+        return out;
+      }
       if (localTransformOut) {
         const out = new Array(aliveCount);
         for (let k = 0; k < aliveCount; k++) {
@@ -4096,6 +4529,7 @@ function __traceRayHitPointBatch_lockstep(opticalSystemRows, rays, n0, targetSur
     const rotatedHitBatch = (() => {
       try {
         if (!Array.isArray(localHits) || !localHits.length) return null;
+        if (isIdentityRotation) return null;
         const flat = new Float64Array(localHits.length * 3);
         let hasAny = false;
         for (let iHit = 0; iHit < localHits.length; iHit++) {
@@ -4131,7 +4565,7 @@ function __traceRayHitPointBatch_lockstep(opticalSystemRows, rays, n0, targetSur
     const rustNormalsFlat = (() => {
       if (!useRustWasm || isPlaneSurface || isToricSurface) return null;
       const rust = getRustRayTracingWasmSync();
-      if (!rust || typeof rust.surface_normal_aspheric_rt10_batch !== 'function') return null;
+      if (!rust) return null;
       if (!__rustBatchPointBuffer || __rustBatchPointCapacity < localHits.length) {
         __rustBatchPointBuffer = new Float64Array(localHits.length * 3);
         __rustBatchPointCapacity = localHits.length;
@@ -4144,9 +4578,16 @@ function __traceRayHitPointBatch_lockstep(opticalSystemRows, rays, n0, targetSur
         points[j + 1] = Number(hit?.y) || 0;
         points[j + 2] = Number(hit?.z) || 0;
       }
-      const paramsArr = __buildAsphericParamsArray(surfaceParams);
-      const modeOdd = (String(asphereMode || '').toLowerCase() === 'odd') ? 1 : 0;
-      const out = rust.surface_normal_aspheric_rt10_batch(points, localHits.length, paramsArr, modeOdd);
+      const modeName = String(asphereMode || '').toLowerCase();
+      const modeOdd = modeName === 'odd' ? 1 : 0;
+      let out = null;
+      if (modeName === 'qcon' && typeof rust.surface_normal_qcon_surface_batch === 'function') {
+        const paramsArr = __buildQconParamsArray(surfaceParams);
+        out = rust.surface_normal_qcon_surface_batch(points, localHits.length, paramsArr, modeOdd);
+      } else if (typeof rust.surface_normal_aspheric_rt10_batch === 'function') {
+        const paramsArr = __buildAsphericParamsArray(surfaceParams);
+        out = rust.surface_normal_aspheric_rt10_batch(points, localHits.length, paramsArr, modeOdd);
+      }
       if (!out || out.length !== localHits.length * 3) return null;
       return out;
     })();
@@ -4234,9 +4675,16 @@ function __traceRayHitPointBatch_lockstep(opticalSystemRows, rays, n0, targetSur
       }
 
       const globalHitPoint = (() => {
+        if (isIdentityRotation) {
+          return vec3(
+            hitPoint.x + surfaceInfo.origin.x,
+            hitPoint.y + surfaceInfo.origin.y,
+            hitPoint.z + surfaceInfo.origin.z
+          );
+        }
         const rotated = rotatedHitBatch?.[k];
         if (rotated) {
-          return add(rotated, surfaceInfo.origin);
+          return rotatedHitIsGlobal ? rotated : add(rotated, surfaceInfo.origin);
         }
         return transformPointToGlobal(hitPoint, surfaceInfo);
       })();
@@ -4265,12 +4713,13 @@ function __traceRayHitPointBatch_lockstep(opticalSystemRows, rays, n0, targetSur
       }
       s.pos = globalHitPoint;
 
-      pendingNormalRows.push({ ridx, normal, localRay });
+      pendingNormalRows.push({ ridx, normal, localRay, hitPoint });
       pendingNormalFlat.push(normal.x, normal.y, normal.z);
     }
 
     const globalNormalBatch = (() => {
       if (!pendingNormalRows.length) return null;
+      if (isIdentityRotation) return null;
       if (useRustWasm) {
         const rustOut = __batchMat3MulVec3TryRust(surfaceInfo.rotationMatrix, pendingNormalFlat, pendingNormalRows.length);
         if (rustOut) return rustOut;
@@ -4281,14 +4730,16 @@ function __traceRayHitPointBatch_lockstep(opticalSystemRows, rays, n0, targetSur
     const isMirror = String(row?.material ?? '').trim().toUpperCase() === 'MIRROR';
     let rustRefractOut = null;
     let rustRefractN2 = null;
-    if (!isMirror && !rowIsStopSurface && useRustWasm && pendingNormalRows.length) {
+    if (!isIdealThinLens && !isMirror && !rowIsStopSurface && !rowIsImageSurface && useRustWasm && pendingNormalRows.length) {
       const buffers = __ensureRustRefractBuffers(pendingNormalRows.length);
       if (buffers) {
         for (let p = 0; p < pendingNormalRows.length; p++) {
           const item = pendingNormalRows[p];
           const ridx = item.ridx;
           const s = rayState[ridx];
-          const globalNormal = globalNormalBatch?.[p] || applyMatrixToVector(surfaceInfo.rotationMatrix, item.normal);
+          const globalNormal = norm(isIdentityRotation
+            ? item.normal
+            : (globalNormalBatch?.[p] || applyMatrixToVector(surfaceInfo.rotationMatrix, item.normal)));
           const j = p * 3;
           buffers.dirs[j] = s.dir.x;
           buffers.dirs[j + 1] = s.dir.y;
@@ -4321,7 +4772,9 @@ function __traceRayHitPointBatch_lockstep(opticalSystemRows, rays, n0, targetSur
           if (!alive[ridx]) continue;
           const dotProduct = dot(item.localRay.dir, item.normal);
           if (dotProduct < 0) {
-            const globalNormal = globalNormalBatch?.[p] || applyMatrixToVector(surfaceInfo.rotationMatrix, item.normal);
+            const globalNormal = norm(isIdentityRotation
+              ? item.normal
+              : (globalNormalBatch?.[p] || applyMatrixToVector(surfaceInfo.rotationMatrix, item.normal)));
             const s = rayState[ridx];
             const j = mirrorCount * 3;
             buffers.dirs[j] = s.dir.x;
@@ -4351,9 +4804,14 @@ function __traceRayHitPointBatch_lockstep(opticalSystemRows, rays, n0, targetSur
       const s = rayState[ridx];
       const localRay = item.localRay;
       const normal = item.normal;
-      const globalNormal = globalNormalBatch?.[p] || applyMatrixToVector(surfaceInfo.rotationMatrix, normal);
+      const globalNormal = norm(isIdentityRotation
+        ? normal
+        : (globalNormalBatch?.[p] || applyMatrixToVector(surfaceInfo.rotationMatrix, normal)));
 
-      if (isMirror) {
+      if (isIdealThinLens) {
+        const localOutDir = __rtApplyIdealThinLens(localRay, item.hitPoint, row);
+        s.dir = norm(applyMatrixToVector(surfaceInfo.rotationMatrix, localOutDir));
+      } else if (isMirror) {
         // Mirror parity with scalar path:
         // - Front-side incidence (dot<0): reflect
         // - Back-side incidence (dot>=0): transmit (keep direction)
@@ -4374,8 +4832,8 @@ function __traceRayHitPointBatch_lockstep(opticalSystemRows, rays, n0, targetSur
             s.dir = reflectRay(s.dir, globalNormal);
           }
         }
-      } else if (rowIsStopSurface) {
-        // Stop面は開口制限のみ。屈折計算も媒質更新も行わない。
+      } else if (rowIsStopSurface || rowIsImageSurface) {
+        // Stop/Image面は開口制限のみ。屈折計算も媒質更新も行わない。
       } else {
         if (rustRefractOut) {
           const j = p * 3;
@@ -4572,6 +5030,7 @@ export function solveRayOriginsToStopPointsWithRustMeta(
 
 function __traceRayEvalBatch_wasmFull(opticalSystemRows, rays, n0, targetSurfaceIndex, options) {
   try {
+    if (__rtRowsContainQcon(opticalSystemRows)) return null;
     const list = Array.isArray(rays) ? rays : [];
     if (!list.length) return null;
 
@@ -4991,6 +5450,7 @@ function __traceRayEvalBatch_wasmFull(opticalSystemRows, rays, n0, targetSurface
 /// Reduces JS-Wasm round-trips by passing system data as JSON to Rust
 function __traceRayEvalBatch_rustJsonMeta(opticalSystemRows, rays, n0, targetSurfaceIndex, options) {
   try {
+    if (__rtRowsContainQcon(opticalSystemRows)) return null;
     const list = Array.isArray(rays) ? rays : [];
     if (!list.length) return null;
 
@@ -5075,8 +5535,10 @@ function __traceSingleRayHitPoint_rustMeta(opticalSystemRows, ray0, n0, targetSu
 
       const surfType = String(row?.surfType ?? row?.type ?? '').trim().toLowerCase();
       const radius = Number(row?.radius);
-      const isPlaneSurface = !Number.isFinite(radius) || radius === 0;
-      const isToricSurface = surfType === 'toric';
+      const isIdealThinLens = __rtIsThinLensRow(row);
+      const isIdealThinLensBack = __rtIsThinLensBackRow(row);
+      const isPlaneSurface = isIdealThinLens || !Number.isFinite(radius) || radius === 0;
+      const isToricSurface = !isIdealThinLens && surfType === 'toric';
       const isOddAsphere = !isToricSurface && surfType.includes('odd');
       const isMirror = String(row?.material ?? '').trim().toUpperCase() === 'MIRROR';
       const imageTypeRaw = row['object type'] ?? row.object ?? row.Object ?? row.type ?? '';
@@ -5125,6 +5587,8 @@ function __traceSingleRayHitPoint_rustMeta(opticalSystemRows, ray0, n0, targetSu
       if (isImageSurface) flags |= 8;
       if (Number.isFinite(rectHalfW) && Number.isFinite(rectHalfH)) flags |= 16;
       if (isOddAsphere) flags |= 32;
+      if (isIdealThinLens) flags |= 128;
+      if (isIdealThinLensBack) flags |= 256;
 
       let n2 = 0;
       if (kind === 0) {
@@ -5176,8 +5640,9 @@ function __traceSingleRayHitPoint_rustMeta(opticalSystemRows, ray0, n0, targetSu
       rowParams[p + 10] = Number(row?.coef9) || 0;
       rowParams[p + 11] = Number(row?.coef10) || 0;
       rowParams[p + 12] = semiDia;
-      rowParams[p + 13] = Number(row?.radiusX);
-      rowParams[p + 14] = Number(row?.radiusY);
+      const idealFocal = __rtGetThinLensFocalPair(row);
+      rowParams[p + 13] = isIdealThinLens ? idealFocal.fx : Number(row?.radiusX);
+      rowParams[p + 14] = isIdealThinLens ? idealFocal.fy : Number(row?.radiusY);
       rowParams[p + 15] = Number(row?.axis) || 0;
       rowParams[p + 16] = Number(row?.thickness) || 0;
       rowParams[p + 17] = apertureLimit;
@@ -5269,6 +5734,8 @@ function __traceSingleRayHitPoint_rustMeta(opticalSystemRows, ray0, n0, targetSu
 
 function __traceRayEvalBatch_rustMeta(opticalSystemRows, rays, n0, targetSurfaceIndex, options) {
   try {
+    const spotMetricReference = options?.__spotMetricReference;
+    if (__rtRowsContainQcon(opticalSystemRows)) return null;
     const list = Array.isArray(rays) ? rays : [];
     if (!list.length) return null;
     if (!Number.isInteger(targetSurfaceIndex) || targetSurfaceIndex < 0) return null;
@@ -5289,15 +5756,23 @@ function __traceRayEvalBatch_rustMeta(opticalSystemRows, rays, n0, targetSurface
     const rayCount = list.length;
     if (!(rowCount > 0) || targetSurfaceIndex >= rowCount) return null;
 
-    const rowMeta = new Int32Array(rowCount * 4);
-    const rowParams = new Float64Array(rowCount * 24);
-    const rowOrigins = new Float64Array(rowCount * 3);
-    const rowRots = new Float64Array(rowCount * 9);
-    const rowInvRots = new Float64Array(rowCount * 9);
-
     const wavelengthRef = Number(list[0]?.wavelength) || 0.55;
+    const systemHash = __computeWasmTraceBatchSystemHash(effectiveSystemRows, surfaceData, wavelengthRef);
+    const metadataCacheKey = `${rowCount}:${systemHash}`;
+    const cachedMetadataCandidate = __rustTraceMetadataCache.get(metadataCacheKey) || null;
+    const cachedMetadata = (
+      cachedMetadataCandidate
+      && cachedMetadataCandidate.rust === rust
+      && cachedMetadataCandidate.systemHash === systemHash
+      && cachedMetadataCandidate.rowCount === rowCount
+    ) ? cachedMetadataCandidate : null;
+    const rowMeta = cachedMetadata?.rowMeta || new Int32Array(rowCount * 4);
+    const rowParams = cachedMetadata?.rowParams || new Float64Array(rowCount * 24);
+    const rowOrigins = cachedMetadata?.rowOrigins || new Float64Array(rowCount * 3);
+    const rowRots = cachedMetadata?.rowRots || new Float64Array(rowCount * 9);
+    const rowInvRots = cachedMetadata?.rowInvRots || new Float64Array(rowCount * 9);
 
-    for (let i = 0; i < rowCount; i++) {
+    if (!cachedMetadata) for (let i = 0; i < rowCount; i++) {
       const row = effectiveSystemRows[i] || {};
       const sInfo = surfaceData[i] || {};
 
@@ -5308,8 +5783,10 @@ function __traceRayEvalBatch_rustMeta(opticalSystemRows, rays, n0, targetSurface
 
       const surfType = String(row?.surfType ?? row?.type ?? '').trim().toLowerCase();
       const radius = Number(row?.radius);
-      const isPlaneSurface = !Number.isFinite(radius) || radius === 0;
-      const isToricSurface = surfType === 'toric';
+      const isIdealThinLens = __rtIsThinLensRow(row);
+      const isIdealThinLensBack = __rtIsThinLensBackRow(row);
+      const isPlaneSurface = isIdealThinLens || !Number.isFinite(radius) || radius === 0;
+      const isToricSurface = !isIdealThinLens && surfType === 'toric';
       const isOddAsphere = !isToricSurface && surfType.includes('odd');
       if (isToricSurface) {
         return null;
@@ -5361,6 +5838,8 @@ function __traceRayEvalBatch_rustMeta(opticalSystemRows, rays, n0, targetSurface
       if (isImageSurface) flags |= 8;
       if (Number.isFinite(rectHalfW) && Number.isFinite(rectHalfH)) flags |= 16;
       if (isOddAsphere) flags |= 32;
+      if (isIdealThinLens) flags |= 128;
+      if (isIdealThinLensBack) flags |= 256;
 
       let n2 = 0;
       if (kind === 0) {
@@ -5412,8 +5891,9 @@ function __traceRayEvalBatch_rustMeta(opticalSystemRows, rays, n0, targetSurface
       rowParams[p + 10] = Number(row?.coef9) || 0;
       rowParams[p + 11] = Number(row?.coef10) || 0;
       rowParams[p + 12] = semiDia;
-      rowParams[p + 13] = Number(row?.radiusX);
-      rowParams[p + 14] = Number(row?.radiusY);
+      const idealFocal = __rtGetThinLensFocalPair(row);
+      rowParams[p + 13] = isIdealThinLens ? idealFocal.fx : Number(row?.radiusX);
+      rowParams[p + 14] = isIdealThinLens ? idealFocal.fy : Number(row?.radiusY);
       rowParams[p + 15] = Number(row?.axis) || 0;
       rowParams[p + 16] = Number(row?.thickness) || 0;
       rowParams[p + 17] = apertureLimit;
@@ -5451,6 +5931,36 @@ function __traceRayEvalBatch_rustMeta(opticalSystemRows, rays, n0, targetSurface
       rowInvRots[r + 8] = Number(invRot?.[2]?.[2]) || 0;
     }
 
+    let metadataHandle = Number(cachedMetadata?.handle) || 0;
+    if (!cachedMetadata && typeof rust.register_trace_system_metadata === 'function') {
+      metadataHandle = Number(rust.register_trace_system_metadata(
+        rowMeta,
+        rowParams,
+        rowOrigins,
+        rowInvRots,
+        rowRots,
+        rowCount
+      )) || 0;
+      if (metadataHandle > 0) {
+        __rustTraceMetadataCache.set(metadataCacheKey, {
+          rust,
+          systemHash,
+          rowCount,
+          handle: metadataHandle,
+          rowMeta,
+          rowParams,
+          rowOrigins,
+          rowInvRots,
+          rowRots
+        });
+        while (__rustTraceMetadataCache.size > __RUST_TRACE_METADATA_CACHE_LIMIT) {
+          const oldestKey = __rustTraceMetadataCache.keys().next().value;
+          if (oldestKey === undefined) break;
+          __rustTraceMetadataCache.delete(oldestKey);
+        }
+      }
+    }
+
     const raysFlat = new Float64Array(rayCount * 6);
     for (let i = 0; i < rayCount; i++) {
       const ray = list[i] || {};
@@ -5464,18 +5974,70 @@ function __traceRayEvalBatch_rustMeta(opticalSystemRows, rays, n0, targetSurface
     }
 
     const nStart = Number.isFinite(Number(n0)) && Number(n0) > 0 ? Number(n0) : 1.0;
-    const raw = fn(
-      raysFlat,
-      rayCount,
-      targetSurfaceIndex,
-      nStart,
-      rowMeta,
-      rowParams,
-      rowOrigins,
-      rowInvRots,
-      rowRots,
-      rowCount
-    );
+    const spotMetricFn = rust?.trace_ray_batch_spot_metrics_with_meta;
+    if (
+      spotMetricReference
+      && typeof spotMetricFn === 'function'
+      && Number.isFinite(Number(spotMetricReference.x))
+      && Number.isFinite(Number(spotMetricReference.y))
+    ) {
+      const cachedSpotMetricFn = rust?.trace_ray_batch_spot_metrics_cached;
+      const metricRaw = metadataHandle > 0 && typeof cachedSpotMetricFn === 'function'
+        ? cachedSpotMetricFn(
+            raysFlat,
+            rayCount,
+            targetSurfaceIndex,
+            nStart,
+            Number(spotMetricReference.x),
+            Number(spotMetricReference.y),
+            metadataHandle
+          )
+        : spotMetricFn(
+            raysFlat,
+            rayCount,
+            targetSurfaceIndex,
+            nStart,
+            Number(spotMetricReference.x),
+            Number(spotMetricReference.y),
+            rowMeta,
+            rowParams,
+            rowOrigins,
+            rowInvRots,
+            rowRots,
+            rowCount
+          );
+      if (!metricRaw || typeof (metricRaw as any).length !== 'number' || (metricRaw as any).length < 8) return null;
+      const validCount = Number((metricRaw as any)[0]);
+      if (!(validCount > 0)) return null;
+      return {
+        validCount,
+        centroidX: Number((metricRaw as any)[1]),
+        centroidY: Number((metricRaw as any)[2]),
+        rmsX: Number((metricRaw as any)[3]),
+        rmsY: Number((metricRaw as any)[4]),
+        rmsTotal: Number((metricRaw as any)[5]),
+        diameter: Number((metricRaw as any)[6]),
+        backend: metadataHandle > 0 ? 'rust-wasm-cached-metadata' : 'rust-wasm-packed'
+      };
+    }
+    const cachedHitPointFn = rust?.trace_ray_batch_hit_point_cached;
+    let raw = metadataHandle > 0 && typeof cachedHitPointFn === 'function'
+      ? cachedHitPointFn(raysFlat, rayCount, targetSurfaceIndex, nStart, metadataHandle)
+      : null;
+    if (!raw || typeof (raw as any).length !== 'number' || (raw as any).length < rayCount * 6) {
+      raw = fn(
+        raysFlat,
+        rayCount,
+        targetSurfaceIndex,
+        nStart,
+        rowMeta,
+        rowParams,
+        rowOrigins,
+        rowInvRots,
+        rowRots,
+        rowCount
+      );
+    }
 
     if (!raw || typeof (raw as any).length !== 'number' || (raw as any).length < rayCount * 6) return null;
 
@@ -5552,6 +6114,7 @@ function __traceRayEvalBatch_lockstep(opticalSystemRows, rays, n0, targetSurface
       dir,
       n: nStart,
       wavelength: Number(ray0?.wavelength) || 0.55,
+      oplAnchor: { ...pos },
       oplMicrons: 0.0,
       status: 'active'
     };
@@ -5596,13 +6159,6 @@ function __traceRayEvalBatch_lockstep(opticalSystemRows, rays, n0, targetSurface
     ? new Float64Array(effectiveSystemRows.length)
     : null;
   if (rowRefractiveIndexCache) rowRefractiveIndexCache.fill(NaN);
-
-  const addThicknessOpl = (state, thicknessMm) => {
-    if (!state || !Number.isFinite(thicknessMm) || thicknessMm === 0) return;
-    const nCur = Number(state.n);
-    if (!Number.isFinite(nCur) || !(nCur > 0)) return;
-    state.oplMicrons += Math.abs(thicknessMm) * 1000 * nCur;
-  };
 
   for (let i = 0; i < effectiveSystemRows.length; i++) {
     const row = effectiveSystemRows[i] || {};
@@ -5670,10 +6226,31 @@ function __traceRayEvalBatch_lockstep(opticalSystemRows, rays, n0, targetSurface
         for (let r = 0; r < list.length; r++) {
           if (!alive[r] || done[r]) continue;
           const s = rayState[r];
-          addThicknessOpl(s, thickness);
           if (!advanced) {
             s.pos = add(s.pos, scale(s.dir, thickness));
           }
+        }
+      }
+      continue;
+    }
+
+    if (__rtIsThinLensBackRow(row)) {
+      const thickness = parseFloat(row.thickness) || 0;
+      for (let r = 0; r < list.length; r++) {
+        if (!alive[r] || done[r]) continue;
+        const s = rayState[r];
+        if (i === targetSurfaceIndex) {
+          done[r] = 1;
+          alive[r] = 0;
+          s.status = 'ok';
+          out[r] = {
+            success: true,
+            status: 'ok',
+            hitPoint: { ...s.pos },
+            oplMicrons: s.oplMicrons
+          };
+        } else if (thickness !== 0 && Number.isFinite(thickness)) {
+          s.pos = add(s.pos, scale(s.dir, thickness));
         }
       }
       continue;
@@ -5690,12 +6267,13 @@ function __traceRayEvalBatch_lockstep(opticalSystemRows, rays, n0, targetSurface
     }
 
     const radius = Number(row.radius);
-    const isPlaneSurface = !Number.isFinite(radius) || radius === 0;
-    const rowObjectTypeNorm = String(row?.['object type'] ?? row?.object ?? row?.Object ?? '').trim().toLowerCase();
-    const rowIsStopSurface = rowObjectTypeNorm === 'stop' || rowObjectTypeNorm === 'sto';
+    const isIdealThinLens = __rtIsThinLensRow(row);
+    const isPlaneSurface = isIdealThinLens || !Number.isFinite(radius) || radius === 0;
+    const rowIsStopSurface = __rtIsStopSurfaceRow(row);
+    const rowIsImageSurface = __rtIsImageSurfaceRow(row);
     const surfType = String(row.surfType ?? row.type ?? '').trim().toLowerCase();
-    const isToricSurface = surfType === 'toric';
-    const asphereMode = surfType.includes('odd') ? 'odd' : 'even';
+    const isToricSurface = !isIdealThinLens && surfType === 'toric';
+    const asphereMode = __rtAsphereModeFromSurfType(surfType);
     const n2Uniform = (() => {
       if (!rowRefractiveIndexCache) return NaN;
       let cached = rowRefractiveIndexCache[i];
@@ -5709,6 +6287,7 @@ function __traceRayEvalBatch_lockstep(opticalSystemRows, rays, n0, targetSurface
     const surfaceParams = {
       radius: row.radius,
       conic: Number(row.conic) || 0,
+      qconOffset: Number(row.qconOffset ?? row.qcon_offset) || 0,
       coef1: Number(row.coef1) || 0,
       coef2: Number(row.coef2) || 0,
       coef3: Number(row.coef3) || 0,
@@ -5719,6 +6298,10 @@ function __traceRayEvalBatch_lockstep(opticalSystemRows, rays, n0, targetSurface
       coef8: Number(row.coef8) || 0,
       coef9: Number(row.coef9) || 0,
       coef10: Number(row.coef10) || 0,
+      qconNrad: __rtQconNrad(row),
+      qconNRadius: row.qconNRadius,
+      nrad: row.nrad,
+      NRAD: row.NRAD,
       semidia: (() => {
         const semiDiaValue = row.__cooptActualSemidia ?? row.semidia;
         const semiDiaNum = Number(semiDiaValue);
@@ -5934,7 +6517,7 @@ function __traceRayEvalBatch_lockstep(opticalSystemRows, rays, n0, targetSurface
     })();
 
     const rustNormalsFlat = (() => {
-      if (!useRustWasm || isPlaneSurface || isToricSurface) return null;
+      if (!useRustWasm || isPlaneSurface || isToricSurface || asphereMode === 'qcon') return null;
       const rust = getRustRayTracingWasmSync();
       if (!rust || typeof rust.surface_normal_aspheric_rt10_batch !== 'function') return null;
       if (!__rustBatchPointBuffer || __rustBatchPointCapacity < localHits.length) {
@@ -5976,10 +6559,11 @@ function __traceRayEvalBatch_lockstep(opticalSystemRows, rays, n0, targetSurface
         return transformPointToGlobal(hitPoint, surfaceInfo);
       })();
 
+      const oplAnchor = s.oplAnchor ?? s.pos;
       const segDistMm = Math.hypot(
-        Number(globalHitPoint.x) - Number(s.pos.x),
-        Number(globalHitPoint.y) - Number(s.pos.y),
-        Number(globalHitPoint.z) - Number(s.pos.z)
+        Number(globalHitPoint.x) - Number(oplAnchor.x),
+        Number(globalHitPoint.y) - Number(oplAnchor.y),
+        Number(globalHitPoint.z) - Number(oplAnchor.z)
       );
       if (!Number.isFinite(segDistMm) || segDistMm < 0) {
         alive[ridx] = 0;
@@ -6048,6 +6632,11 @@ function __traceRayEvalBatch_lockstep(opticalSystemRows, rays, n0, targetSurface
         }
       }
 
+      if (isIdealThinLens) {
+        s.oplMicrons += __rtIdealThinLensOpdMicrons(hitPoint, row);
+      }
+
+      s.oplAnchor = globalHitPoint;
       s.pos = globalHitPoint;
 
       if (i === targetSurfaceIndex) {
@@ -6078,7 +6667,7 @@ function __traceRayEvalBatch_lockstep(opticalSystemRows, rays, n0, targetSurface
       const dotProduct = dot(localRay.dir, normal);
       if (dotProduct > 0) normal = scale(normal, -1);
 
-      pendingNormalRows.push({ ridx, normal, localRay });
+      pendingNormalRows.push({ ridx, normal, localRay, hitPoint });
       pendingNormalFlat.push(normal.x, normal.y, normal.z);
     }
 
@@ -6094,14 +6683,14 @@ function __traceRayEvalBatch_lockstep(opticalSystemRows, rays, n0, targetSurface
     const isMirror = String(row?.material ?? '').trim().toUpperCase() === 'MIRROR';
     let rustRefractOut = null;
     let rustRefractN2 = null;
-    if (!isMirror && !rowIsStopSurface && useRustWasm && pendingNormalRows.length) {
+    if (!isIdealThinLens && !isMirror && !rowIsStopSurface && !rowIsImageSurface && useRustWasm && pendingNormalRows.length) {
       const buffers = __ensureRustRefractBuffers(pendingNormalRows.length);
       if (buffers) {
         for (let p = 0; p < pendingNormalRows.length; p++) {
           const item = pendingNormalRows[p];
           const ridx = item.ridx;
           const s = rayState[ridx];
-          const globalNormal = globalNormalBatch?.[p] || applyMatrixToVector(surfaceInfo.rotationMatrix, item.normal);
+          const globalNormal = norm(globalNormalBatch?.[p] || applyMatrixToVector(surfaceInfo.rotationMatrix, item.normal));
           const j = p * 3;
           buffers.dirs[j] = s.dir.x;
           buffers.dirs[j + 1] = s.dir.y;
@@ -6134,7 +6723,7 @@ function __traceRayEvalBatch_lockstep(opticalSystemRows, rays, n0, targetSurface
           if (!alive[ridx] || done[ridx]) continue;
           const dotProduct = dot(item.localRay.dir, item.normal);
           if (dotProduct < 0) {
-            const globalNormal = globalNormalBatch?.[p] || applyMatrixToVector(surfaceInfo.rotationMatrix, item.normal);
+            const globalNormal = norm(globalNormalBatch?.[p] || applyMatrixToVector(surfaceInfo.rotationMatrix, item.normal));
             const s = rayState[ridx];
             const j = mirrorCount * 3;
             buffers.dirs[j] = s.dir.x;
@@ -6164,9 +6753,12 @@ function __traceRayEvalBatch_lockstep(opticalSystemRows, rays, n0, targetSurface
       const s = rayState[ridx];
       const localRay = item.localRay;
       const normal = item.normal;
-      const globalNormal = globalNormalBatch?.[p] || applyMatrixToVector(surfaceInfo.rotationMatrix, normal);
+      const globalNormal = norm(globalNormalBatch?.[p] || applyMatrixToVector(surfaceInfo.rotationMatrix, normal));
 
-      if (isMirror) {
+      if (isIdealThinLens) {
+        const localOutDir = __rtApplyIdealThinLens(localRay, item.hitPoint, row);
+        s.dir = norm(applyMatrixToVector(surfaceInfo.rotationMatrix, localOutDir));
+      } else if (isMirror) {
         const dotProduct = dot(localRay.dir, normal);
         if (dotProduct < 0) {
           const reflectIdx = mirrorReflectMap ? mirrorReflectMap[p] : -1;
@@ -6184,8 +6776,8 @@ function __traceRayEvalBatch_lockstep(opticalSystemRows, rays, n0, targetSurface
             s.dir = reflectRay(s.dir, globalNormal);
           }
         }
-      } else if (rowIsStopSurface) {
-        // Stop面は開口制限のみ。屈折計算も媒質更新も行わない。
+      } else if (rowIsStopSurface || rowIsImageSurface) {
+        // Stop/Image面は開口制限のみ。屈折計算も媒質更新も行わない。
       } else {
         if (rustRefractOut) {
           const j = p * 3;
@@ -6256,7 +6848,6 @@ function __traceRayEvalBatch_lockstep(opticalSystemRows, rays, n0, targetSurface
         const ridx = item.ridx;
         if (!alive[ridx] || done[ridx]) continue;
         const s = rayState[ridx];
-        addThicknessOpl(s, thickness);
         if (!advanced) {
           s.pos = add(s.pos, scale(s.dir, thickness));
         }
@@ -6519,6 +7110,9 @@ function __traceRay_impl(opticalSystemRows, ray0, n0 = 1.0, debugLog = null, max
   for (let i = 0; i < effectiveSystemRows.length; ++i) {
     lastProcessedSurfaceIndex = i; // 現在処理中の面を記録
     const row = effectiveSystemRows[i];
+    let tracedAsphereMode = 'even';
+    let isQconSurface = false;
+    let qconSurfaceParams = null as any;
 
     // 評価面判定: maxSurfaceIndexが指定されていて、現在の面がそれと一致する場合は評価面
     // CT/Mirror変換後の座標系では aperture 判定が正しく機能しないため、評価面では aperture チェックをスキップ
@@ -6530,8 +7124,8 @@ function __traceRay_impl(opticalSystemRows, ray0, n0 = 1.0, debugLog = null, max
 
     // マテリアルタイプの判定（通常面では純粋にマテリアル判定のみ、CB面では座標変換パラメータとして使用）
     const materialType = (typeof row.material === 'string' && row.material === "MIRROR") ? "MIRROR" : "REFRACTIVE";
-    const rowObjectTypeNorm = String(row?.['object type'] ?? row?.object ?? row?.Object ?? '').trim().toLowerCase();
-    const rowIsStopSurface = rowObjectTypeNorm === 'stop' || rowObjectTypeNorm === 'sto';
+    const rowIsStopSurface = __rtIsStopSurfaceRow(row);
+    const rowIsImageSurface = __rtIsImageSurfaceRow(row);
     const isThinLensSurface = __rtIsThinLensRow(row);
     const isThinLensBackSurface = __rtIsThinLensBackRow(row);
     const isIdealThinLensFront = isThinLensSurface && !isThinLensBackSurface;
@@ -6912,6 +7506,7 @@ function __traceRay_impl(opticalSystemRows, ray0, n0 = 1.0, debugLog = null, max
       const surfaceParams = {
         radius: row.radius,
         conic: Number(row.conic) || 0,
+        qconOffset: Number(row.qconOffset ?? row.qcon_offset) || 0,
         coef1: Number(row.coef1) || 0,
         coef2: Number(row.coef2) || 0,
         coef3: Number(row.coef3) || 0,
@@ -6922,6 +7517,10 @@ function __traceRay_impl(opticalSystemRows, ray0, n0 = 1.0, debugLog = null, max
         coef8: Number(row.coef8) || 0,
         coef9: Number(row.coef9) || 0,
         coef10: Number(row.coef10) || 0,
+        qconNrad: __rtQconNrad(row),
+        qconNRadius: row.qconNRadius,
+        nrad: row.nrad,
+        NRAD: row.NRAD,
         // NOTE: semidia 未指定時に thickness を代用すると、物理的に存在しない開口制限を
         //       誤って導入してしまい、軸外で大量に光線がブロックされる。
         // CB rows propagate the prior surface's semidia in __cooptActualSemidia
@@ -6941,9 +7540,12 @@ function __traceRay_impl(opticalSystemRows, ray0, n0 = 1.0, debugLog = null, max
         debugLog.push(`Non-zero aspherical coefficients: ${hasAsphericCoefs ? 'YES' : 'NO'}`);
       }
       
-      // Determine asphere mode (even/odd) for non-toric surfaces
+      // Determine asphere mode (even/odd/qcon) for non-toric surfaces
       const surfType = String(row.surfType ?? row.type ?? '').trim().toLowerCase();
-      const asphereMode = surfType.includes('odd') ? 'odd' : 'even';
+      const asphereMode = __rtAsphereModeFromSurfType(surfType);
+      tracedAsphereMode = asphereMode;
+      isQconSurface = asphereMode === 'qcon';
+      qconSurfaceParams = surfaceParams;
       
       // Toric surface intersection
       const surfTypeStr = String(row.surfType ?? row.type ?? '').trim();
@@ -7105,6 +7707,32 @@ function __traceRay_impl(opticalSystemRows, ray0, n0 = 1.0, debugLog = null, max
           },
           intersectionInput: intersectionParamsForDiagnostics
         });
+        if (isQconSurface) {
+          __emitQconTrace({
+            at: new Date().toISOString(),
+            status: 'no_intersection',
+            surfaceIndex: i,
+            surfaceType: row?.surfType ?? row?.type ?? '',
+            mode: tracedAsphereMode,
+            useRustWasm,
+            requireRustWasm,
+            rayStart: {
+              x: Number(ray0?.pos?.x),
+              y: Number(ray0?.pos?.y),
+              z: Number(ray0?.pos?.z),
+            },
+            localRay: {
+              pos: { x: Number(localRay?.pos?.x), y: Number(localRay?.pos?.y), z: Number(localRay?.pos?.z) },
+              dir: { x: Number(localRay?.dir?.x), y: Number(localRay?.dir?.y), z: Number(localRay?.dir?.z) },
+            },
+            qcon: qconSurfaceParams ? {
+              radius: Number(qconSurfaceParams.radius),
+              conic: Number(qconSurfaceParams.conic),
+              semidia: Number(qconSurfaceParams.semidia),
+              nrad: Number(qconSurfaceParams.qconNrad ?? qconSurfaceParams.qconNRadius ?? qconSurfaceParams.nrad ?? qconSurfaceParams.NRAD),
+            } : null,
+          });
+        }
         break;
       }
       
@@ -7310,7 +7938,7 @@ function __traceRay_impl(opticalSystemRows, ray0, n0 = 1.0, debugLog = null, max
       
       if (dotProduct < 0) {
         // 表面からの入射：反射処理
-        const globalNormal = applyMatrixToVector(surfaceInfo.rotationMatrix, normal);
+        const globalNormal = norm(applyMatrixToVector(surfaceInfo.rotationMatrix, normal));
         const oldDir = { ...safeRay0.dir };
         safeRay0.dir = reflectRay(safeRay0.dir, globalNormal);
         if (isDetailedDebug) {
@@ -7323,10 +7951,10 @@ function __traceRay_impl(opticalSystemRows, ray0, n0 = 1.0, debugLog = null, max
         }
         // 光線方向はそのまま維持（透過）
       }
-    } else if (rowIsStopSurface) {
-      // Stop面は開口制限のみ。媒質は変化させない。
+    } else if (rowIsStopSurface || rowIsImageSurface || isEvaluationSurface) {
+      // Stop/Image/評価面は開口制限・評価のみ。媒質は変化させない。
       if (isDetailedDebug) {
-        debugLog.push(`Stop surface: keep refractive index n=${n.toFixed(6)} (no medium transition)`);
+        debugLog.push(`Stop/Image/Eval surface: keep refractive index n=${n.toFixed(6)} (no medium transition)`);
       }
     } else {
       const oldN = n;
@@ -7337,8 +7965,13 @@ function __traceRay_impl(opticalSystemRows, ray0, n0 = 1.0, debugLog = null, max
         debugLog.push(`🔧 [RefractiveIndex] Surface ${i + 1}: material="${row.material}", rindex="${row.rindex || row['Ref Index']}", wavelength=${safeRay0.wavelength.toFixed(4)}μm, calculated n=${n.toFixed(6)}`);
       }
       
-      const globalNormal = applyMatrixToVector(surfaceInfo.rotationMatrix, normal);
+      const globalNormal = norm(applyMatrixToVector(surfaceInfo.rotationMatrix, normal));
       const oldDir = { ...safeRay0.dir };
+      const qconHitRadius = Math.hypot(Number(hitPoint?.x) || 0, Number(hitPoint?.y) || 0);
+      const qconSag = isQconSurface ? asphericSurfaceZ(qconHitRadius, qconSurfaceParams || {}, tracedAsphereMode) : NaN;
+      const qconSagResidual = isQconSurface
+        ? (Number(hitPoint?.z) - Number(qconSag))
+        : NaN;
       
       if (isDetailedDebug) {
         debugLog.push(`🔍 REFRACTION DETAILS:`);
@@ -7363,9 +7996,58 @@ function __traceRay_impl(opticalSystemRows, ray0, n0 = 1.0, debugLog = null, max
           n1: oldN,
           n2: n
         });
+        if (isQconSurface) {
+          __emitQconTrace({
+            at: new Date().toISOString(),
+            status: 'tir',
+            surfaceIndex: i,
+            surfaceType: row?.surfType ?? row?.type ?? '',
+            mode: tracedAsphereMode,
+            useRustWasm,
+            requireRustWasm,
+            n1: Number(oldN),
+            n2: Number(n),
+            localHit: { x: Number(hitPoint?.x), y: Number(hitPoint?.y), z: Number(hitPoint?.z) },
+            globalHit: { x: Number(globalHitPoint?.x), y: Number(globalHitPoint?.y), z: Number(globalHitPoint?.z) },
+            localNormal: { x: Number(normal?.x), y: Number(normal?.y), z: Number(normal?.z) },
+            globalNormal: { x: Number(globalNormal?.x), y: Number(globalNormal?.y), z: Number(globalNormal?.z) },
+            oldDir: { x: Number(oldDir?.x), y: Number(oldDir?.y), z: Number(oldDir?.z) },
+            sagAtHit: Number(qconSag),
+            sagResidual: Number(qconSagResidual),
+            hitRadius: Number(qconHitRadius),
+          });
+        }
         break;
       }
       safeRay0.dir = refractedDir;
+      if (isQconSurface) {
+        __emitQconTrace({
+          at: new Date().toISOString(),
+          status: 'ok',
+          surfaceIndex: i,
+          surfaceType: row?.surfType ?? row?.type ?? '',
+          mode: tracedAsphereMode,
+          useRustWasm,
+          requireRustWasm,
+          n1: Number(oldN),
+          n2: Number(n),
+          localHit: { x: Number(hitPoint?.x), y: Number(hitPoint?.y), z: Number(hitPoint?.z) },
+          globalHit: { x: Number(globalHitPoint?.x), y: Number(globalHitPoint?.y), z: Number(globalHitPoint?.z) },
+          localNormal: { x: Number(normal?.x), y: Number(normal?.y), z: Number(normal?.z) },
+          globalNormal: { x: Number(globalNormal?.x), y: Number(globalNormal?.y), z: Number(globalNormal?.z) },
+          oldDir: { x: Number(oldDir?.x), y: Number(oldDir?.y), z: Number(oldDir?.z) },
+          newDir: { x: Number(refractedDir?.x), y: Number(refractedDir?.y), z: Number(refractedDir?.z) },
+          sagAtHit: Number(qconSag),
+          sagResidual: Number(qconSagResidual),
+          hitRadius: Number(qconHitRadius),
+          qcon: qconSurfaceParams ? {
+            radius: Number(qconSurfaceParams.radius),
+            conic: Number(qconSurfaceParams.conic),
+            semidia: Number(qconSurfaceParams.semidia),
+            nrad: Number(qconSurfaceParams.qconNrad ?? qconSurfaceParams.qconNRadius ?? qconSurfaceParams.nrad ?? qconSurfaceParams.NRAD),
+          } : null,
+        });
+      }
       if (isDetailedDebug) {
         debugLog.push(`Refraction: n1=${oldN.toFixed(4)} → n2=${n.toFixed(4)}, oldDir=(${oldDir.x.toFixed(6)}, ${oldDir.y.toFixed(6)}, ${oldDir.z.toFixed(6)}) → newDir=(${safeRay0.dir.x.toFixed(6)}, ${safeRay0.dir.y.toFixed(6)}, ${safeRay0.dir.z.toFixed(6)})`);
       }

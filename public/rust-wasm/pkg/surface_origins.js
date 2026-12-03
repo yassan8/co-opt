@@ -180,6 +180,10 @@ export function cholesky_factorization(a_flat, n) {
     return v2;
 }
 
+export function clear_trace_system_metadata_cache() {
+    wasm.clear_trace_system_metadata_cache();
+}
+
 /**
  * @param {Float64Array} field_values
  * @param {Float64Array} wavelengths
@@ -369,6 +373,43 @@ export function intersect_aspheric_rt10_batch(rays, ray_count, params, mode_odd,
 }
 
 /**
+ * @param {Float64Array} ray
+ * @param {Float64Array} params
+ * @param {number} _mode_odd
+ * @param {number} max_iter
+ * @param {number} tol
+ * @returns {number}
+ */
+export function intersect_qcon_surface(ray, params, _mode_odd, max_iter, tol) {
+    const ptr0 = passArrayF64ToWasm0(ray, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArrayF64ToWasm0(params, wasm.__wbindgen_malloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ret = wasm.intersect_qcon_surface(ptr0, len0, ptr1, len1, _mode_odd, max_iter, tol);
+    return ret;
+}
+
+/**
+ * @param {Float64Array} rays
+ * @param {number} ray_count
+ * @param {Float64Array} params
+ * @param {number} _mode_odd
+ * @param {number} max_iter
+ * @param {number} tol
+ * @returns {Float64Array}
+ */
+export function intersect_qcon_surface_batch(rays, ray_count, params, _mode_odd, max_iter, tol) {
+    const ptr0 = passArrayF64ToWasm0(rays, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArrayF64ToWasm0(params, wasm.__wbindgen_malloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ret = wasm.intersect_qcon_surface_batch(ptr0, len0, ray_count, ptr1, len1, _mode_odd, max_iter, tol);
+    var v3 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v3;
+}
+
+/**
  * @param {number} size
  * @returns {number}
  */
@@ -521,6 +562,60 @@ export function refract_ray_batch(dirs, normals, n1, n2, count) {
 }
 
 /**
+ * @param {Int32Array} row_meta
+ * @param {Float64Array} row_params
+ * @param {Float64Array} row_origins
+ * @param {Float64Array} row_inv_rots
+ * @param {Float64Array} row_rots
+ * @param {number} row_count
+ * @returns {number}
+ */
+export function register_trace_system_metadata(row_meta, row_params, row_origins, row_inv_rots, row_rots, row_count) {
+    const ptr0 = passArray32ToWasm0(row_meta, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArrayF64ToWasm0(row_params, wasm.__wbindgen_malloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ptr2 = passArrayF64ToWasm0(row_origins, wasm.__wbindgen_malloc);
+    const len2 = WASM_VECTOR_LEN;
+    const ptr3 = passArrayF64ToWasm0(row_inv_rots, wasm.__wbindgen_malloc);
+    const len3 = WASM_VECTOR_LEN;
+    const ptr4 = passArrayF64ToWasm0(row_rots, wasm.__wbindgen_malloc);
+    const len4 = WASM_VECTOR_LEN;
+    const ret = wasm.register_trace_system_metadata(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, row_count);
+    return ret >>> 0;
+}
+
+/**
+ * @param {string} optical_rows_json
+ * @param {number} wavelength_um
+ * @param {number} target_surface_index
+ * @returns {number}
+ */
+export function register_trace_system_metadata_with_rows_json(optical_rows_json, wavelength_um, target_surface_index) {
+    const ptr0 = passStringToWasm0(optical_rows_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.register_trace_system_metadata_with_rows_json(ptr0, len0, wavelength_um, target_surface_index);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return ret[0] >>> 0;
+}
+
+/**
+ * @param {string} req_json
+ * @returns {any}
+ */
+export function run_native_chief_ray_angle_wasm_json(req_json) {
+    const ptr0 = passStringToWasm0(req_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.run_native_chief_ray_angle_wasm_json(ptr0, len0);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
  * @param {string} req_json
  * @returns {any}
  */
@@ -535,27 +630,6 @@ export function run_native_distortion_wasm_json(req_json) {
 }
 
 /**
- * Compute sagittal & tangential MTF from a (fft-shifted) PSF grid.
- * Matches the Tauri-native `run_native_mtf_map` logic.
- *
- * Input JSON:
- * ```json
- * {
- *   "psfData":             number[][],
- *   "pixelSizeUm":         number,
- *   "maxFrequencyLpmm":    number,    // optional; default = Nyquist
- *   "targetFrequencyLpmm": number,    // optional; if given, interpolated values are included
- *   "points":              number     // default 121
- * }
- * ```
- * Output JSON:
- * ```json
- * {
- *   "frequencyAxis": number[], "mtfTangential": number[], "mtfSagittal": number[],
- *   "nyquistLpmm": number,
- *   "targetMtfTangential": number|null, "targetMtfSagittal": number|null
- * }
- * ```
  * @param {string} req_json
  * @returns {any}
  */
@@ -563,6 +637,22 @@ export function run_native_mtf_from_psf_wasm_json(req_json) {
     const ptr0 = passStringToWasm0(req_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
     const len0 = WASM_VECTOR_LEN;
     const ret = wasm.run_native_mtf_from_psf_wasm_json(ptr0, len0);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * Compute MTF with Malacara/Hopkins-style pupil autocorrelation directly from OPD grid.
+ * This is intended for strict Rust/WASM-only MTF in web runtime (no JS fallback).
+ * @param {string} req_json
+ * @returns {any}
+ */
+export function run_native_mtf_malacara_from_opd_wasm_json(req_json) {
+    const ptr0 = passStringToWasm0(req_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.run_native_mtf_malacara_from_opd_wasm_json(ptr0, len0);
     if (ret[2]) {
         throw takeFromExternrefTable0(ret[1]);
     }
@@ -584,6 +674,42 @@ export function run_native_opd_map_wasm_json(req_json) {
 }
 
 /**
+ * Batch multiple OPD+PSF+MTF jobs in a single JS→WASM call.
+ *
+ * Input JSON:
+ * ```json
+ * {
+ *   "jobs": [ { ... run_native_opd_psf_mtf_wasm_json request ... } ]
+ * }
+ * ```
+ * @param {string} req_json
+ * @returns {any}
+ */
+export function run_native_opd_psf_mtf_batch_wasm_json(req_json) {
+    const ptr0 = passStringToWasm0(req_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.run_native_opd_psf_mtf_batch_wasm_json(ptr0, len0);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * @param {string} req_json
+ * @returns {any}
+ */
+export function run_native_opd_psf_mtf_wasm_json(req_json) {
+    const ptr0 = passStringToWasm0(req_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.run_native_opd_psf_mtf_wasm_json(ptr0, len0);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
  * @param {string} req_json
  * @returns {any}
  */
@@ -598,21 +724,20 @@ export function run_native_opd_rms_waves_wasm_json(req_json) {
 }
 
 /**
- * Compute PSF from an OPD map grid (grids are in *waves*, nulls = outside pupil).
- * Matches the Tauri-native `run_native_psf_map` logic.
- *
- * Input JSON:
- * ```json
- * {
- *   "rawOpdGrid":     (number|null)[][],  // OPD in waves; null = outside pupil
- *   "displayOpdGrid": (number|null)[][],  // preferred display OPD (same units)
- *   "wavelengthUm":   number,
- *   "pixelSizeUm":    number,
- *   "zeroPadTo":      number,             // 0 = use grid size
- *   "removeTilt":     bool               // default false
- * }
- * ```
- * Output JSON: `{ backend, gridSize, fftSize, psfData: number[][], message }`
+ * @param {string} req_json
+ * @returns {any}
+ */
+export function run_native_paraxial_metrics_wasm_json(req_json) {
+    const ptr0 = passStringToWasm0(req_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.run_native_paraxial_metrics_wasm_json(ptr0, len0);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
  * @param {string} req_json
  * @returns {any}
  */
@@ -620,6 +745,34 @@ export function run_native_psf_from_opd_wasm_json(req_json) {
     const ptr0 = passStringToWasm0(req_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
     const len0 = WASM_VECTOR_LEN;
     const ret = wasm.run_native_psf_from_opd_wasm_json(ptr0, len0);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * @param {string} req_json
+ * @returns {any}
+ */
+export function run_native_seidel_wasm_json(req_json) {
+    const ptr0 = passStringToWasm0(req_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.run_native_seidel_wasm_json(ptr0, len0);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * @param {string} request_json
+ * @returns {any}
+ */
+export function run_nonsequential_trace_wasm_json(request_json) {
+    const ptr0 = passStringToWasm0(request_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.run_nonsequential_trace_wasm_json(ptr0, len0);
     if (ret[2]) {
         throw takeFromExternrefTable0(ret[1]);
     }
@@ -857,6 +1010,41 @@ export function surface_normal_aspheric_rt10_batch(points, count, params, mode_o
 }
 
 /**
+ * @param {Float64Array} pt
+ * @param {Float64Array} params
+ * @param {number} _mode_odd
+ * @returns {Float64Array}
+ */
+export function surface_normal_qcon_surface(pt, params, _mode_odd) {
+    const ptr0 = passArrayF64ToWasm0(pt, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArrayF64ToWasm0(params, wasm.__wbindgen_malloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ret = wasm.surface_normal_qcon_surface(ptr0, len0, ptr1, len1, _mode_odd);
+    var v3 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v3;
+}
+
+/**
+ * @param {Float64Array} points
+ * @param {number} count
+ * @param {Float64Array} params
+ * @param {number} _mode_odd
+ * @returns {Float64Array}
+ */
+export function surface_normal_qcon_surface_batch(points, count, params, _mode_odd) {
+    const ptr0 = passArrayF64ToWasm0(points, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArrayF64ToWasm0(params, wasm.__wbindgen_malloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ret = wasm.surface_normal_qcon_surface_batch(ptr0, len0, count, ptr1, len1, _mode_odd);
+    var v3 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v3;
+}
+
+/**
  * @param {any} optical_system_rows
  * @param {number} image_surface_index
  * @param {number} wavelength_um
@@ -921,6 +1109,23 @@ export function trace_image_height_infinite_chief_ray_exact_with_rows(optical_sy
  * @param {number} ray_count
  * @param {number} target_surface_index
  * @param {number} n_start
+ * @param {number} metadata_handle
+ * @returns {Float64Array}
+ */
+export function trace_ray_batch_hit_point_cached(rays, ray_count, target_surface_index, n_start, metadata_handle) {
+    const ptr0 = passArrayF64ToWasm0(rays, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.trace_ray_batch_hit_point_cached(ptr0, len0, ray_count, target_surface_index, n_start, metadata_handle);
+    var v2 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v2;
+}
+
+/**
+ * @param {Float64Array} rays
+ * @param {number} ray_count
+ * @param {number} target_surface_index
+ * @param {number} n_start
  * @param {Int32Array} row_meta
  * @param {Float64Array} row_params
  * @param {Float64Array} row_origins
@@ -949,6 +1154,82 @@ export function trace_ray_batch_hit_point_with_meta(rays, ray_count, target_surf
 }
 
 /**
+ * @param {string} optical_rows_json
+ * @param {Float64Array} rays
+ * @param {number} ray_count
+ * @param {number} target_surface_index
+ * @param {number} wavelength_um
+ * @param {number} n_start
+ * @returns {Float64Array}
+ */
+export function trace_ray_batch_hit_point_with_rows_json(optical_rows_json, rays, ray_count, target_surface_index, wavelength_um, n_start) {
+    const ptr0 = passStringToWasm0(optical_rows_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArrayF64ToWasm0(rays, wasm.__wbindgen_malloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ret = wasm.trace_ray_batch_hit_point_with_rows_json(ptr0, len0, ptr1, len1, ray_count, target_surface_index, wavelength_um, n_start);
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    var v3 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v3;
+}
+
+/**
+ * @param {Float64Array} rays
+ * @param {number} ray_count
+ * @param {number} target_surface_index
+ * @param {number} n_start
+ * @param {number} reference_x
+ * @param {number} reference_y
+ * @param {number} metadata_handle
+ * @returns {Float64Array}
+ */
+export function trace_ray_batch_spot_metrics_cached(rays, ray_count, target_surface_index, n_start, reference_x, reference_y, metadata_handle) {
+    const ptr0 = passArrayF64ToWasm0(rays, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.trace_ray_batch_spot_metrics_cached(ptr0, len0, ray_count, target_surface_index, n_start, reference_x, reference_y, metadata_handle);
+    var v2 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v2;
+}
+
+/**
+ * @param {Float64Array} rays
+ * @param {number} ray_count
+ * @param {number} target_surface_index
+ * @param {number} n_start
+ * @param {number} reference_x
+ * @param {number} reference_y
+ * @param {Int32Array} row_meta
+ * @param {Float64Array} row_params
+ * @param {Float64Array} row_origins
+ * @param {Float64Array} row_inv_rots
+ * @param {Float64Array} row_rots
+ * @param {number} row_count
+ * @returns {Float64Array}
+ */
+export function trace_ray_batch_spot_metrics_with_meta(rays, ray_count, target_surface_index, n_start, reference_x, reference_y, row_meta, row_params, row_origins, row_inv_rots, row_rots, row_count) {
+    const ptr0 = passArrayF64ToWasm0(rays, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArray32ToWasm0(row_meta, wasm.__wbindgen_malloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ptr2 = passArrayF64ToWasm0(row_params, wasm.__wbindgen_malloc);
+    const len2 = WASM_VECTOR_LEN;
+    const ptr3 = passArrayF64ToWasm0(row_origins, wasm.__wbindgen_malloc);
+    const len3 = WASM_VECTOR_LEN;
+    const ptr4 = passArrayF64ToWasm0(row_inv_rots, wasm.__wbindgen_malloc);
+    const len4 = WASM_VECTOR_LEN;
+    const ptr5 = passArrayF64ToWasm0(row_rots, wasm.__wbindgen_malloc);
+    const len5 = WASM_VECTOR_LEN;
+    const ret = wasm.trace_ray_batch_spot_metrics_with_meta(ptr0, len0, ray_count, target_surface_index, n_start, reference_x, reference_y, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5, row_count);
+    var v7 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v7;
+}
+
+/**
  * Phase 3: High-performance batch tracing with system metadata embedded in JSON
  * Full ray-tracing loop implemented in Rust with direct WASM memory access
  * Input: rayArrayPtr (pointer to rays in WASM heap), systemMetaJSON (metadata as JSON), rowCount, nStart
@@ -967,6 +1248,66 @@ export function trace_ray_batch_with_system_json(ray_array_ptr, system_meta_json
         throw takeFromExternrefTable0(ret[1]);
     }
     return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * Surface-by-surface companion for Render. Results are stored in traversal
+ * order as `[status, opl_um, x, y, z, dx, dy, dz]` for every ray and every
+ * saved row. The tracing physics is exactly the same as the final-state API.
+ * @param {string} optical_rows_json
+ * @param {Float64Array} rays
+ * @param {number} ray_count
+ * @param {number} wavelength_um
+ * @param {number} n_start
+ * @param {string} entry_port
+ * @param {number} front_medium_index
+ * @returns {Float64Array}
+ */
+export function trace_sequential_group_path_with_rows_json(optical_rows_json, rays, ray_count, wavelength_um, n_start, entry_port, front_medium_index) {
+    const ptr0 = passStringToWasm0(optical_rows_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArrayF64ToWasm0(rays, wasm.__wbindgen_malloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ptr2 = passStringToWasm0(entry_port, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len2 = WASM_VECTOR_LEN;
+    const ret = wasm.trace_sequential_group_path_with_rows_json(ptr0, len0, ptr1, len1, ray_count, wavelength_um, n_start, ptr2, len2, front_medium_index);
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    var v4 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v4;
+}
+
+/**
+ * Exact Sequential Group tracing for the Hybrid Port router.
+ *
+ * `entry_port` is `front` or `back`.  Back entry traverses the same packed
+ * physical surfaces in descending order; radii, conics and polynomial/Qcon/
+ * Toric coefficients are never sign-rewritten.
+ * @param {string} optical_rows_json
+ * @param {Float64Array} rays
+ * @param {number} ray_count
+ * @param {number} wavelength_um
+ * @param {number} n_start
+ * @param {string} entry_port
+ * @param {number} front_medium_index
+ * @returns {Float64Array}
+ */
+export function trace_sequential_group_with_rows_json(optical_rows_json, rays, ray_count, wavelength_um, n_start, entry_port, front_medium_index) {
+    const ptr0 = passStringToWasm0(optical_rows_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArrayF64ToWasm0(rays, wasm.__wbindgen_malloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ptr2 = passStringToWasm0(entry_port, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len2 = WASM_VECTOR_LEN;
+    const ret = wasm.trace_sequential_group_with_rows_json(ptr0, len0, ptr1, len1, ray_count, wavelength_um, n_start, ptr2, len2, front_medium_index);
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    var v4 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v4;
 }
 
 /**
@@ -998,6 +1339,41 @@ export function trace_single_ray_hit_point_with_meta(ray, target_surface_index, 
     var v7 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
     wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
     return v7;
+}
+
+/**
+ * @param {Float64Array} rays
+ * @param {Uint32Array} ray_offsets
+ * @param {Uint32Array} ray_counts
+ * @param {Uint32Array} target_surface_indices
+ * @param {Float64Array} n_starts
+ * @param {Float64Array} reference_xs
+ * @param {Float64Array} reference_ys
+ * @param {Uint32Array} metadata_handles
+ * @param {number} job_count
+ * @returns {Float64Array}
+ */
+export function trace_spot_metric_jobs_cached(rays, ray_offsets, ray_counts, target_surface_indices, n_starts, reference_xs, reference_ys, metadata_handles, job_count) {
+    const ptr0 = passArrayF64ToWasm0(rays, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArray32ToWasm0(ray_offsets, wasm.__wbindgen_malloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ptr2 = passArray32ToWasm0(ray_counts, wasm.__wbindgen_malloc);
+    const len2 = WASM_VECTOR_LEN;
+    const ptr3 = passArray32ToWasm0(target_surface_indices, wasm.__wbindgen_malloc);
+    const len3 = WASM_VECTOR_LEN;
+    const ptr4 = passArrayF64ToWasm0(n_starts, wasm.__wbindgen_malloc);
+    const len4 = WASM_VECTOR_LEN;
+    const ptr5 = passArrayF64ToWasm0(reference_xs, wasm.__wbindgen_malloc);
+    const len5 = WASM_VECTOR_LEN;
+    const ptr6 = passArrayF64ToWasm0(reference_ys, wasm.__wbindgen_malloc);
+    const len6 = WASM_VECTOR_LEN;
+    const ptr7 = passArray32ToWasm0(metadata_handles, wasm.__wbindgen_malloc);
+    const len7 = WASM_VECTOR_LEN;
+    const ret = wasm.trace_spot_metric_jobs_cached(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5, ptr6, len6, ptr7, len7, job_count);
+    var v9 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v9;
 }
 
 /**

@@ -5,7 +5,6 @@ declare global {
   }
 }
 const w: Record<string, any> = window;
-
 /**
  * Optical Analysis Module
  * Handles PSF, spot diagram, and aberration analysis functions
@@ -27,8 +26,75 @@ const console = globalThis.console as Console;
 
 let spotDiagramRequestCounter = 0;
 let pendingSpotDiagramRequest: { requestId: number; options: any; requestedAt: number } | null = null;
+let activeSpotDiagramRequest: { requestId: number; startedAt: number } | null = null;
 let analysisRustTraceOptionsCache: { options: any; at: number; forceKey: string } | null = null;
 let analysisRustTraceOptionsPromise: Promise<any | null> | null = null;
+let transverseModulePreloadPromise: Promise<{
+    getPrimaryWavelengthForAberration: any;
+    plotTransverseAberration: any;
+    runNativeTransverseAberration: any;
+    normalizeTransverseObjectRowsForImageHeight: any;
+}> | null = null;
+let transverseNormalizationWarmKey: string | null = null;
+let transverseNormalizationWarmPromise: Promise<any[] | null> | null = null;
+
+function buildTransverseNormalizationWarmKey(opticalSystemRows: any[], sourceRows: any[], objectRows: any[], wavelength: number): string | null {
+    try {
+        return JSON.stringify({
+            opticalSystemRows,
+            sourceRows,
+            objectRows,
+            wavelength: Number.isFinite(Number(wavelength)) ? Number(wavelength) : 0.5876,
+        });
+    } catch (_) {
+        return null;
+    }
+}
+
+export function preloadTransverseAberrationModules() {
+    if (!transverseModulePreloadPromise) {
+        transverseModulePreloadPromise = Promise.all([
+            import('../evaluation/aberrations/transverse-aberration.js'),
+            import('../evaluation/aberrations/transverse-aberration-plot.js'),
+            import('../src/desktop/ipc/client.ts'),
+        ]).then(([aberrationModule, plotModule, clientModule]) => ({
+            getPrimaryWavelengthForAberration: aberrationModule.getPrimaryWavelengthForAberration,
+            plotTransverseAberration: plotModule.plotTransverseAberration,
+            runNativeTransverseAberration: clientModule.runNativeTransverseAberration,
+            normalizeTransverseObjectRowsForImageHeight: clientModule.normalizeTransverseObjectRowsForImageHeight,
+        }));
+    }
+    return transverseModulePreloadPromise;
+}
+
+export function prewarmTransverseAberrationNormalization() {
+    const tableOpticalSystem = getTableOpticalSystem();
+    const opticalSystemRows = getOpticalSystemRows(tableOpticalSystem);
+    const tableSource = getTableSource();
+    const tableObject = getTableObject();
+    const sourceRows = getSourceRows(tableSource);
+    const objectRows = getObjectRows(tableObject);
+    if (!Array.isArray(opticalSystemRows) || opticalSystemRows.length === 0) return Promise.resolve(null);
+
+    return preloadTransverseAberrationModules().then(async ({ getPrimaryWavelengthForAberration, normalizeTransverseObjectRowsForImageHeight }) => {
+        const normalizationWavelength = Number(getPrimaryWavelengthForAberration()) || 0.5876;
+        const key = buildTransverseNormalizationWarmKey(opticalSystemRows, sourceRows, objectRows, normalizationWavelength);
+        if (key && transverseNormalizationWarmKey === key && transverseNormalizationWarmPromise) {
+            return transverseNormalizationWarmPromise;
+        }
+        const promise = Promise.resolve(
+            normalizeTransverseObjectRowsForImageHeight(
+                opticalSystemRows,
+                Array.isArray(sourceRows) ? sourceRows : [],
+                Array.isArray(objectRows) ? objectRows : [],
+                normalizationWavelength,
+            )
+        ).then((rows: any[]) => rows).catch(() => null);
+        transverseNormalizationWarmKey = key;
+        transverseNormalizationWarmPromise = promise;
+        return promise;
+    });
+}
 
 function isSpotDiagramDebugEnabled(): boolean {
     try {
@@ -87,7 +153,7 @@ function normalizeAstigmatismObjectRowsForImageHeight(objectRows: any[], optical
                     return {
                         ...normalizedRow,
                         ...effective,
-                        position: effective?.__cooptEffectivePosition ?? effective?.position ?? normalizedRow.position,
+                        position: normalizedRow.position,
                         __cooptOriginalPosition: normalizedRow.position,
                     };
                 }
@@ -123,15 +189,11 @@ function deriveDisplayDistortionFieldValues(originalObjectRows: any[], fallbackF
         return Array.isArray(fallbackFieldValues) ? fallbackFieldValues : [];
     }
 
-    let minHeight = Math.min(...heights);
-    let maxHeight = Math.max(...heights);
-    if (minHeight <= 0) {
-        minHeight = 0.001;
-        if (maxHeight < minHeight) maxHeight = minHeight;
-    }
+    const minHeight = 0;
+    const maxHeight = Math.max(0, ...heights.map((value) => Math.abs(value)));
 
     if (sampleCount === 1 || minHeight === maxHeight) {
-        return [parseFloat(maxHeight.toFixed(6))];
+        return [parseFloat(minHeight.toFixed(6))];
     }
 
     return Array.from({ length: sampleCount }, (_, index) => {
@@ -140,12 +202,14 @@ function deriveDisplayDistortionFieldValues(originalObjectRows: any[], fallbackF
     });
 }
 
-function deriveIntegratedDistortionFieldValues(objectRows: any[]): { fieldValues: number[]; heightMode: boolean } {
+function deriveIntegratedDistortionFieldValues(objectRows: any[]): { fieldValues: number[]; heightMode: boolean; imageHeightMode: boolean } {
     const rows = Array.isArray(objectRows) ? objectRows : [];
     const tags = rows
-        .map((row) => String(row?.position ?? row?.fieldType ?? row?.field_type ?? row?.field ?? row?.type ?? '').toLowerCase())
+        .map((row) => String(row?.__cooptOriginalPosition ?? row?.position ?? row?.fieldType ?? row?.field_type ?? row?.field ?? row?.type ?? '').toLowerCase())
         .filter(Boolean);
+    const imageHeightMode = tags.some((tag) => tag.includes('imageheight'));
     const mode = (() => {
+        if (imageHeightMode) return 'height';
         if (tags.some((tag) => tag.includes('rect') || tag.includes('rectangle') || tag.includes('height'))) return 'height';
         if (tags.some((tag) => tag.includes('angle'))) return 'angle';
         const hasNumericHeight = rows.some((row) => {
@@ -156,24 +220,26 @@ function deriveIntegratedDistortionFieldValues(objectRows: any[]): { fieldValues
     })();
     if (mode === 'height') {
         const heights = rows
-            .map((row: any) => parseFloat(row?.yHeight ?? row?.y ?? row?.height ?? row?.y_height ?? Number.NaN))
+            .map((row: any) => {
+                if (imageHeightMode) {
+                    const targetY = Number(row?.__cooptImageHeightTarget?.y ?? row?.__cooptImageHeightTargetY);
+                    if (Number.isFinite(targetY)) return targetY;
+                }
+                return parseFloat(row?.yHeight ?? row?.y ?? row?.height ?? row?.y_height ?? Number.NaN);
+            })
             .filter((value) => Number.isFinite(value));
-        if (!heights.length) return { fieldValues: [0.001], heightMode: true };
+        if (!heights.length) return { fieldValues: [0], heightMode: true, imageHeightMode };
 
-        let minHeight = Math.min(...heights);
-        let maxHeight = Math.max(...heights);
-        if (minHeight <= 0) {
-            minHeight = 0.001;
-            if (maxHeight < minHeight) maxHeight = minHeight;
-        }
-        if (minHeight === maxHeight) return { fieldValues: [minHeight], heightMode: true };
+        const minHeight = 0;
+        const maxHeight = Math.max(...heights.map((v) => Math.abs(v)));
+        if (maxHeight <= 0) return { fieldValues: [0], heightMode: true, imageHeightMode };
 
-        const pointCount = 10;
+        const pointCount = 21;
         const fieldValues = Array.from({ length: pointCount }, (_, index) => {
             const t = index / (pointCount - 1);
             return parseFloat((minHeight + (maxHeight - minHeight) * t).toFixed(6));
         });
-        return { fieldValues, heightMode: true };
+        return { fieldValues, heightMode: true, imageHeightMode };
     }
 
     let maxAngle = 0;
@@ -199,7 +265,7 @@ function deriveIntegratedDistortionFieldValues(objectRows: any[]): { fieldValues
         fieldValues.push(parseFloat(angle.toFixed(6)));
     }
     if (fieldValues[fieldValues.length - 1] !== maxAngle) fieldValues.push(maxAngle);
-    return { fieldValues, heightMode: false };
+    return { fieldValues, heightMode: false, imageHeightMode: false };
 }
 
 function sanitizeIntegratedDistortionSeries(seriesList: Array<{ wavelength: number; data: any }>): Array<{ wavelength: number; data: any }> {
@@ -208,15 +274,14 @@ function sanitizeIntegratedDistortionSeries(seriesList: Array<{ wavelength: numb
         const xs = Array.isArray(data?.distortionPercent) ? data.distortionPercent : [];
         const ys = Array.isArray(data?.fieldValues) ? data.fieldValues : [];
         const n = Math.min(xs.length, ys.length);
-        const outX: number[] = [];
-        const outY: number[] = [];
+        const outX: Array<number | null> = [];
+        const outY: Array<number | null> = [];
 
         for (let i = 0; i < n; i += 1) {
-            const xRaw = xs[i];
-            const x = (typeof xRaw === 'number' && Number.isFinite(xRaw) && Math.abs(xRaw) <= 50) ? xRaw : null;
             const y = Number(ys[i]);
             if (!Number.isFinite(y)) continue;
-            if (x === null) continue;
+            const xRaw = xs[i];
+            const x = (typeof xRaw === 'number' && Number.isFinite(xRaw)) ? xRaw : null;
             outX.push(x);
             outY.push(y);
         }
@@ -231,27 +296,34 @@ function sanitizeIntegratedDistortionSeries(seriesList: Array<{ wavelength: numb
         };
     }).filter((series) => {
         const xs = Array.isArray(series?.data?.distortionPercent) ? series.data.distortionPercent : [];
-        return xs.some((value: any) => typeof value === 'number' && Number.isFinite(value));
+        const ys = Array.isArray(series?.data?.fieldValues) ? series.data.fieldValues : [];
+        return xs.length > 0 && ys.length > 0 && xs.some((v: any) => typeof v === 'number' && Number.isFinite(v));
     });
 }
 
-function deriveIntegratedLcaFieldValues(objectRows: any[], pointCount = 21): { fieldValues: number[]; heightMode: boolean } {
+function deriveIntegratedLcaFieldValues(objectRows: any[], pointCount = 21): { fieldValues: number[]; heightMode: boolean; imageHeightMode: boolean } {
     const rows = Array.isArray(objectRows) ? objectRows : [];
     const pickTag = (row: any) => {
-        const raw = row?.position ?? row?.fieldType ?? row?.field_type ?? row?.field ?? row?.type;
+        const raw = row?.__cooptOriginalPosition ?? row?.position ?? row?.fieldType ?? row?.field_type ?? row?.field ?? row?.type;
         return (raw ?? '').toString().toLowerCase();
     };
     const tags = rows.map(pickTag).filter(Boolean);
     const hasRect = tags.some((tag) => tag.includes('rect') || tag.includes('rectangle'));
+    const hasImageHeight = tags.some((tag) => tag.includes('imageheight'));
     const hasHeight = tags.some((tag) => tag.includes('height'));
-    const heightMode = hasRect || hasHeight || (!tags.some((tag) => tag.includes('angle')) && rows.some((row) => {
+    const heightMode = hasImageHeight || hasRect || hasHeight || (!tags.some((tag) => tag.includes('angle')) && rows.some((row) => {
         const height = parseFloat(row?.yHeight ?? row?.y ?? Number.NaN);
         return Number.isFinite(height);
     }));
+    const imageHeightMode = hasImageHeight;
 
     const rawFieldValues = rows
         .map((row: any) => {
             if (heightMode) {
+                if (imageHeightMode) {
+                    const targetY = Number(row?.__cooptImageHeightTarget?.y ?? row?.__cooptImageHeightTargetY);
+                    if (Number.isFinite(targetY)) return targetY;
+                }
                 return parseFloat(row?.yHeight ?? row?.y ?? row?.yHeightAngle ?? Number.NaN);
             }
             return parseFloat(row?.yHeightAngle ?? row?.yFieldAngle ?? row?.yAngle ?? row?.fieldAngle ?? row?.y ?? Number.NaN);
@@ -260,23 +332,23 @@ function deriveIntegratedLcaFieldValues(objectRows: any[], pointCount = 21): { f
         .map((value) => Math.abs(value));
 
     if (rawFieldValues.length === 0) {
-        return { fieldValues: [], heightMode };
+        return { fieldValues: [], heightMode, imageHeightMode };
     }
 
     const maxFieldValue = Math.max(...rawFieldValues.map((value) => Number(value)));
     if (!Number.isFinite(maxFieldValue) || maxFieldValue <= 0) {
-        return { fieldValues: [], heightMode };
+        return { fieldValues: [], heightMode, imageHeightMode };
     }
 
     if (pointCount <= 1) {
-        return { fieldValues: [maxFieldValue], heightMode };
+        return { fieldValues: [maxFieldValue], heightMode, imageHeightMode };
     }
 
     const fieldValues = Array.from({ length: pointCount }, (_, index) => {
         const value = (maxFieldValue * index) / (pointCount - 1);
         return Number(value.toFixed(6));
     });
-    return { fieldValues, heightMode };
+    return { fieldValues, heightMode, imageHeightMode };
 }
 
 function inferAstigmatismObjectFieldMode(objectRows: any[]): 'angle' | 'height' {
@@ -380,11 +452,12 @@ async function resolveAnalysisRustTraceOptions(options: { forceRustWasm?: boolea
             analysisRustTraceOptionsCache = { options: null, at: Date.now(), forceKey };
             return null;
         } catch (error: any) {
-            if (requireRustWasm) {
+            const detail = String(error?.message || error || 'Rust WASM init failed');
+            const browserUnsupported = /browser import is unsupported|use the JS fallback in browser runtimes/i.test(detail);
+            if (requireRustWasm && !browserUnsupported) {
                 throw error;
             }
             try {
-                const detail = String(error?.message || error || 'Rust WASM init failed');
                 (window as any).__COOPT_LAST_ANALYSIS_BACKEND = {
                     kind: 'js',
                     detail,
@@ -518,6 +591,12 @@ export async function showSpotDiagram(options: any = {}): Promise<void> {
         const requireRustWasmTrace = (options && typeof options === 'object')
             ? options.requireRustWasmTrace === true
             : false;
+        const generationTimeoutMs = (options && typeof options === 'object' && Number.isFinite(Number(options.generationTimeoutMs)))
+            ? Math.max(5000, Number(options.generationTimeoutMs))
+            : 180000;
+        const staleLockTimeoutMs = (options && typeof options === 'object' && Number.isFinite(Number(options.staleLockTimeoutMs)))
+            ? Math.max(10000, Number(options.staleLockTimeoutMs))
+            : Math.max(generationTimeoutMs + 10000, 190000);
 
     console.log('🎯 Starting spot diagram generation...');
 
@@ -598,6 +677,18 @@ export async function showSpotDiagram(options: any = {}): Promise<void> {
     // IMPORTANT: When switching configurations quickly, we must not drop the latest request.
     // If we just `return`, the UI can keep showing spot data computed from the previous config.
     if (getIsGeneratingSpotDiagram()) {
+        const lockAgeMs = activeSpotDiagramRequest
+            ? Math.max(0, Date.now() - Number(activeSpotDiagramRequest.startedAt || 0))
+            : Number.POSITIVE_INFINITY;
+        const lockIsStale = !Number.isFinite(lockAgeMs) || lockAgeMs > staleLockTimeoutMs;
+        if (lockIsStale) {
+            console.error(`⚠️ Spot diagram lock appears stale (age=${Number.isFinite(lockAgeMs) ? lockAgeMs : -1}ms). Forcing unlock.`);
+            setIsGeneratingSpotDiagram(false);
+            activeSpotDiagramRequest = null;
+        }
+    }
+
+    if (getIsGeneratingSpotDiagram()) {
         pendingSpotDiagramRequest = { requestId, options, requestedAt: Date.now() };
         console.warn(`⚠️ Spot diagram generation already in progress; queued request ${requestId}`);
         return;
@@ -605,6 +696,48 @@ export async function showSpotDiagram(options: any = {}): Promise<void> {
     
     try {
         setIsGeneratingSpotDiagram(true);
+        activeSpotDiagramRequest = { requestId, startedAt: Date.now() };
+
+        const runSpotGenerationWithTimeout = async (
+            generateSpotDiagramAsyncFn: (...args: any[]) => Promise<any>,
+            opticalRows: any[],
+            sourceRows: any[],
+            objects: any[],
+            targetSurfaceNumber: number,
+            rayCountValue: number,
+            ringCountValue: number,
+            generationOptions: any
+        ) => {
+            const generationPromise = generateSpotDiagramAsyncFn(
+                opticalRows,
+                sourceRows,
+                objects,
+                targetSurfaceNumber,
+                rayCountValue,
+                ringCountValue,
+                generationOptions
+            );
+
+            if (!Number.isFinite(generationTimeoutMs) || generationTimeoutMs <= 0) {
+                return generationPromise;
+            }
+
+            return await new Promise<any>((resolve, reject) => {
+                const timeoutHandle = setTimeout(() => {
+                    reject(new Error(`Spot diagram generation timed out after ${Math.round(generationTimeoutMs)} ms`));
+                }, generationTimeoutMs);
+
+                generationPromise
+                    .then((value) => {
+                        clearTimeout(timeoutHandle);
+                        resolve(value);
+                    })
+                    .catch((error) => {
+                        clearTimeout(timeoutHandle);
+                        reject(error);
+                    });
+            });
+        };
 
         try { onProgress?.({ percent: 0, message: 'Preparing spot diagram...' }); } catch (_) {}
         
@@ -647,7 +780,7 @@ export async function showSpotDiagram(options: any = {}): Promise<void> {
         // NOTE: Spot Diagram UI uses a CB-invariant "surface id" (Object=0, first physical surface=1, ...).
         // We resolve that id to an actual row index after loading opticalSystemRows.
         let surfaceIndex = 0;  // temporarily treated as surfaceId
-        let rayCount = 501;    // Default ray count
+        let rayCount = 101;    // Default ray count
         let wavelength = 550;  // Default wavelength (nm)
         let ringCount = 3;     // Default annular ring count
         
@@ -671,12 +804,20 @@ export async function showSpotDiagram(options: any = {}): Promise<void> {
             }
         }
         
+        const clampSpotRayCount = (value: number): number => {
+            // Keep spot tracing bounded to avoid runaway retries in high-angle systems.
+            return Math.max(1, Math.min(1001, Math.floor(Number(value) || 1)));
+        };
+        const clampSpotRingCount = (value: number): number => {
+            return Math.max(1, Math.min(32, Math.floor(Number(value) || 1)));
+        };
+
         if (providedRayCount !== null && providedRayCount > 0) {
-            rayCount = providedRayCount;
+            rayCount = clampSpotRayCount(providedRayCount);
         } else if (rayCountInput && rayCountInput.value !== '') {
-            rayCount = parseInt(rayCountInput.value) || 501;
+            rayCount = clampSpotRayCount(parseInt(rayCountInput.value, 10) || 128);
         } else {
-            console.warn('⚠️ Ray count input not found, using default (501)');
+            console.warn('⚠️ Ray count input not found, using default (128)');
         }
         
         const isPrimarySourceRow = (raw: any): boolean => {
@@ -719,10 +860,10 @@ export async function showSpotDiagram(options: any = {}): Promise<void> {
         }
 
         if (providedRingCount !== null && providedRingCount > 0) {
-            ringCount = providedRingCount;
+            ringCount = clampSpotRingCount(providedRingCount);
         } else if (ringCountSelect && ringCountSelect.value !== '') {
             const parsedRingCount = parseInt(ringCountSelect.value, 10);
-            ringCount = Number.isInteger(parsedRingCount) && parsedRingCount > 0 ? parsedRingCount : 3;
+            ringCount = clampSpotRingCount(Number.isInteger(parsedRingCount) && parsedRingCount > 0 ? parsedRingCount : 3);
         } else {
             console.warn('⚠️ Ring count select not found, using default (3)');
         }
@@ -1580,7 +1721,8 @@ export async function showSpotDiagram(options: any = {}): Promise<void> {
             // Import functions and use default object data
             const { generateSpotDiagramAsync, drawSpotDiagram } = await import('../evaluation/spot-diagram.js');
             const generateStartMs = nowMs();
-            const spotDiagramData = await generateSpotDiagramAsync(
+            const spotDiagramData = await runSpotGenerationWithTimeout(
+                generateSpotDiagramAsync,
                 opticalSystemRows,
                 effectiveSourceRowsForSpot,
                 defaultObjectRows,
@@ -1629,7 +1771,8 @@ export async function showSpotDiagram(options: any = {}): Promise<void> {
             // Generate spot diagram with existing object data
             const { generateSpotDiagramAsync, drawSpotDiagram } = await import('../evaluation/spot-diagram.js');
             const generateStartMs = nowMs();
-            const spotDiagramData = await generateSpotDiagramAsync(
+            const spotDiagramData = await runSpotGenerationWithTimeout(
+                generateSpotDiagramAsync,
                 opticalSystemRows,
                 effectiveSourceRowsForSpot,
                 objectRows,
@@ -1754,6 +1897,7 @@ export async function showSpotDiagram(options: any = {}): Promise<void> {
         alert(`Spot diagram error:\n${(error as any).message}`);
     } finally {
         setIsGeneratingSpotDiagram(false);
+        activeSpotDiagramRequest = null;
 
         // If a newer request arrived while we were generating, run it now (last request wins).
         try {
@@ -2304,7 +2448,28 @@ export async function showThroughFocusSpotDiagram(options: any = {}): Promise<vo
         }
 
         reportProgress(98, 'Rendering plot...');
+        const minimumPlotHeight = Number(layout.height);
+        containerEl.style.flexShrink = '0';
+        containerEl.style.minHeight = `${minimumPlotHeight}px`;
         await plotly.newPlot(containerEl, traces, layout, { responsive: true, displaylogo: false });
+        try { (containerEl as any).__cooptTfSpotResizeObserver?.disconnect?.(); } catch (_) {}
+        const contentEl = containerEl.parentElement;
+        let resizeFrame = 0;
+        const resizePlot = () => {
+            if (resizeFrame) targetWindow.cancelAnimationFrame(resizeFrame);
+            resizeFrame = targetWindow.requestAnimationFrame(() => {
+                const availableHeight = Math.floor(contentEl?.clientHeight || 0);
+                const targetHeight = Math.max(minimumPlotHeight, availableHeight);
+                containerEl.style.height = `${targetHeight}px`;
+                try { plotly.relayout(containerEl, { height: targetHeight }); } catch (_) {}
+            });
+        };
+        if (contentEl && typeof targetWindow.ResizeObserver === 'function') {
+            const resizeObserver = new targetWindow.ResizeObserver(resizePlot);
+            resizeObserver.observe(contentEl);
+            (containerEl as any).__cooptTfSpotResizeObserver = resizeObserver;
+        }
+        resizePlot();
         reportProgress(100, 'Done');
     } catch (error: any) {
         const container = typeof containerTarget === 'string'
@@ -2551,7 +2716,7 @@ export async function runSpotParityDiagnostics(options: any = {}): Promise<any> 
         : Math.max(0, opticalSystemRows.length - 1);
     const surfaceNumber = surfaceIndex + 1;
 
-    const rayCount = clamp(parseIntOr(options?.rayCount, 501), 9, 20001);
+    const rayCount = clamp(parseIntOr(options?.rayCount, 101), 9, 20001);
     const ringCount = clamp(parseIntOr(options?.ringCount, 10), 1, 64);
     const pattern = String(options?.pattern || getSpotDiagramPattern() || 'annular').toLowerCase() === 'grid'
         ? 'grid'
@@ -2766,10 +2931,20 @@ export async function runSpotParityDiagnostics(options: any = {}): Promise<any> 
  */
 export async function showTransverseAberrationDiagram(options: any = {}): Promise<any> {
     console.log('📊 Starting transverse aberration calculation...');
+    const nowMs = () => ((typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now());
+    const totalStartMs = nowMs();
+    let calcMs = 0;
+    let mergeMs = 0;
+    let plotMs = 0;
+    let normalizeMs = 0;
 
     const onProgress = (options && typeof options === 'object' && typeof options.onProgress === 'function')
         ? options.onProgress
         : null;
+    const profileTransverse = !!(
+        (options && typeof options === 'object' && options.profileTransverse === true) ||
+        (typeof globalThis !== 'undefined' && (globalThis as any).__COOPT_PROFILE_TRANSVERSE === true)
+    );
 
     // Default target container is the in-page one
     let containerTarget: any = 'transverse-aberration-container';
@@ -2793,7 +2968,7 @@ export async function showTransverseAberrationDiagram(options: any = {}): Promis
         try { onProgress?.({ percent: 0, message: 'Preparing transverse aberration...' }); } catch (_) {}
 
         const transverseRayCountInput = document.getElementById('transverse-ray-count-input') as HTMLInputElement | null;
-        let rayCount = 51;
+        let rayCount = 21;
         const providedRayCount = Number.isInteger(options?.rayCount) ? options.rayCount : null;
         if (providedRayCount !== null && providedRayCount > 0) {
             rayCount = providedRayCount;
@@ -2858,39 +3033,115 @@ export async function showTransverseAberrationDiagram(options: any = {}): Promis
         console.log(`📊 評価面: Surface ${targetSurfaceIndex + 1}`);
         console.log(`📊 光線本数: ${rayCount}本`);
 
-        const { getPrimaryWavelengthForAberration } = await import('../evaluation/aberrations/transverse-aberration.js');
-        const { plotTransverseAberrationDiagram } = await import('../evaluation/aberrations/transverse-aberration-plot.js');
-        const { runNativeTransverseAberration } = await import('../src/desktop/ipc/client.ts');
-
-        const wavelength = getPrimaryWavelengthForAberration(); // μm
-        console.log(`📊 Wavelength: ${wavelength} μm`);
+        const {
+            getPrimaryWavelengthForAberration,
+            plotTransverseAberration,
+            runNativeTransverseAberration,
+            normalizeTransverseObjectRowsForImageHeight,
+        } = await preloadTransverseAberrationModules();
 
         const tableSource = getTableSource();
         const tableObject = getTableObject();
         const sourceRows = getSourceRows(tableSource);
         const objectRows = getObjectRows(tableObject);
 
-        try { onProgress?.({ percent: 10, message: 'Computing transverse aberration (Rust API)...' }); } catch (_) {}
-        const aberrationData: any = await runNativeTransverseAberration({
-            opticalSystemRows,
-            sourceRows: Array.isArray(sourceRows) ? sourceRows : [],
-            objectRows: Array.isArray(objectRows) ? objectRows : [],
-            surfaceIndex: targetSurfaceIndex,
-            rayCount,
-            pattern: 'cross',
-            wavelengthMode: 'primary',
-            wavelength,
-        });
+        const wavelengths = (() => {
+            const valid = (Array.isArray(sourceRows) ? sourceRows : [])
+                .map((row: any) => Number(row?.wavelength))
+                .filter((value: number) => Number.isFinite(value) && value > 0);
+            if (valid.length > 0) {
+                return [...new Set(valid)];
+            }
+            return [getPrimaryWavelengthForAberration()];
+        })();
 
-        if (!aberrationData) {
+        const normalizationWavelength = Number(getPrimaryWavelengthForAberration()) || Number(wavelengths[0]) || 0.5876;
+        const normalizeStartMs = nowMs();
+        const normalizedObjectRows = await normalizeTransverseObjectRowsForImageHeight(
+            opticalSystemRows,
+            Array.isArray(sourceRows) ? sourceRows : [],
+            Array.isArray(objectRows) ? objectRows : [],
+            normalizationWavelength,
+            { preferParaxialImageHeight: true },
+        );
+        normalizeMs = nowMs() - normalizeStartMs;
+
+        console.log(`📊 Wavelengths: ${wavelengths.map((wl: number) => `${wl} μm`).join(', ')}`);
+
+        let mergedAberrationData: any = null;
+        for (let wavelengthIndex = 0; wavelengthIndex < wavelengths.length; wavelengthIndex++) {
+            const wavelength = wavelengths[wavelengthIndex];
+            try { onProgress?.({ percent: 10 + Math.round((70 * wavelengthIndex) / Math.max(1, wavelengths.length)), message: `Computing transverse aberration λ=${wavelength.toFixed(4)} μm...` }); } catch (_) {}
+            const calcStartMs = nowMs();
+            const aberrationData: any = await runNativeTransverseAberration({
+                opticalSystemRows,
+                sourceRows: Array.isArray(sourceRows) ? sourceRows : [],
+                objectRows: Array.isArray(normalizedObjectRows) ? normalizedObjectRows : [],
+                surfaceIndex: targetSurfaceIndex,
+                rayCount,
+                pattern: 'cross',
+                wavelengthMode: 'primary',
+                wavelength,
+                profileTransverse,
+            });
+
+            if (!aberrationData) {
+                throw new Error(`Failed to calculate transverse aberration data for λ=${wavelength.toFixed(4)} μm`);
+            }
+            const calcElapsedMs = nowMs() - calcStartMs;
+            calcMs += calcElapsedMs;
+
+            const wavelengthLabel = `${wavelength.toFixed(5)} μm`;
+            const annotateSeries = (seriesList: any[] = []) => seriesList.map((series: any, fieldIndex: number) => ({
+                ...series,
+                wavelengthUm: wavelength,
+                wavelengthLabel,
+                fieldIndex,
+                fieldSetting: {
+                    ...(series?.fieldSetting || {}),
+                    wavelengthUm: wavelength,
+                    wavelengthLabel,
+                    fieldIndex,
+                },
+            }));
+
+            if (!mergedAberrationData) {
+                const mergeStartMs = nowMs();
+                mergedAberrationData = {
+                    ...aberrationData,
+                    wavelength: wavelength,
+                    wavelengthsUm: [...wavelengths],
+                    fieldSettings: Array.isArray(aberrationData?.fieldSettings) ? aberrationData.fieldSettings : [],
+                    meridionalData: annotateSeries(Array.isArray(aberrationData?.meridionalData) ? aberrationData.meridionalData : []),
+                    sagittalData: annotateSeries(Array.isArray(aberrationData?.sagittalData) ? aberrationData.sagittalData : []),
+                    metadata: {
+                        ...(aberrationData?.metadata || {}),
+                        wavelengthsUm: [...wavelengths],
+                    },
+                };
+                mergeMs += nowMs() - mergeStartMs;
+            } else {
+                const mergeStartMs = nowMs();
+                mergedAberrationData.meridionalData.push(...annotateSeries(Array.isArray(aberrationData?.meridionalData) ? aberrationData.meridionalData : []));
+                mergedAberrationData.sagittalData.push(...annotateSeries(Array.isArray(aberrationData?.sagittalData) ? aberrationData.sagittalData : []));
+                mergeMs += nowMs() - mergeStartMs;
+            }
+        }
+
+        if (!mergedAberrationData) {
             throw new Error('Failed to calculate transverse aberration data');
         }
 
         try { onProgress?.({ percent: 95, message: 'Rendering...' }); } catch (_) {}
-        plotTransverseAberrationDiagram(aberrationData, containerTarget, typeof containerTarget === 'string' ? document : containerTarget.ownerDocument);
+        const plotStartMs = nowMs();
+        plotTransverseAberration(containerTarget, mergedAberrationData, {
+            title: 'TRANSVERSE RAY ABERRATIONS',
+            fixedScaleMm: 0.05,
+        });
+        plotMs = nowMs() - plotStartMs;
         try { onProgress?.({ percent: 100, message: 'Done' }); } catch (_) {}
         console.log('✅ Transverse aberration diagram generated successfully');
-        return aberrationData;
+        return mergedAberrationData;
     } catch (error) {
         console.error('❌ Transverse aberration diagram error:', error);
         const container = typeof containerTarget === 'string'
@@ -2908,6 +3159,167 @@ export async function showTransverseAberrationDiagram(options: any = {}): Promis
     } finally {
         setIsGeneratingTransverseAberration(false);
     }
+}
+
+/**
+ * Show optical path difference fan referred to the normalized entrance pupil.
+ */
+export async function showOpticalPathDifferenceFan(options: any = {}): Promise<any> {
+    const containerTarget = options?.containerElement || options?.containerId || 'opd-fan-container';
+    const onProgress = typeof options?.onProgress === 'function' ? options.onProgress : null;
+    const gridSizeInput = Math.floor(Number(options?.gridSize));
+    const gridSize = Number.isFinite(gridSizeInput) ? Math.max(17, Math.min(513, gridSizeInput | 1)) : 129;
+    const aberrationScaleWaves = Math.abs(Number(options?.aberrationScaleWaves));
+    if (!Number.isFinite(aberrationScaleWaves) || aberrationScaleWaves <= 0) {
+        throw new Error('Aberration scale must be greater than zero.');
+    }
+
+    const opticalSystemRows = getOpticalSystemRows(getTableOpticalSystem());
+    const sourceRows = getSourceRows(getTableSource());
+    const objectRows = getObjectRows(getTableObject());
+    if (!Array.isArray(opticalSystemRows) || opticalSystemRows.length === 0) throw new Error('光学系データが見つかりません');
+    if (!Array.isArray(objectRows) || objectRows.length === 0) throw new Error('Object data was not found.');
+
+    const wavelengths = [...new Set((Array.isArray(sourceRows) ? sourceRows : [])
+        .map((row: any) => Number(row?.wavelength))
+        .filter((wavelength: number) => Number.isFinite(wavelength) && wavelength > 0))];
+    if (wavelengths.length === 0) throw new Error('Valid wavelength data was not found.');
+
+    const [{ runNativeOpdMap, readConfiguredOpdReferenceMode, readConfiguredOpdChiefRayMode, readConfiguredOpdPupilNormalizationMode, readConfiguredOpdExitPupilReferencePointMode, readConfiguredOpdReferenceSphereOptions }, { extractOpdFanSections, plotOpdFan }] = await Promise.all([
+        import('../src/desktop/ipc/client.ts'),
+        import('../evaluation/wavefront/opd-fan-plot.ts'),
+    ]);
+    const { calculateEntrancePupilDiameter, calculateExitPupilDiameter, calculatePupilsByNewSpec } = await import('../raytracing/core/ray-paraxial.ts');
+    const referenceMode = readConfiguredOpdReferenceMode();
+    const chiefRayMode = readConfiguredOpdChiefRayMode();
+    const pupilNormalizationMode = readConfiguredOpdPupilNormalizationMode();
+    const exitPupilReferencePointMode = readConfiguredOpdExitPupilReferencePointMode();
+    const referenceSphereOptions = readConfiguredOpdReferenceSphereOptions();
+    const livePrimaryWavelengthUm = Number((w as any)?.getPrimaryWavelength?.());
+    const primaryWavelengthUm = Number.isFinite(livePrimaryWavelengthUm) && livePrimaryWavelengthUm > 0
+        ? livePrimaryWavelengthUm
+        : getPrimaryWavelengthFromSourceRows(sourceRows);
+    const primaryEntrancePupilDiameterMm = Number(calculateEntrancePupilDiameter(opticalSystemRows, primaryWavelengthUm));
+    const primaryEntrancePupilRadiusMm = Number.isFinite(primaryEntrancePupilDiameterMm) && primaryEntrancePupilDiameterMm > 0
+        ? primaryEntrancePupilDiameterMm / 2
+        : undefined;
+    const primaryEntrancePupilPositionFromFirstSurfaceMm = Number(
+        calculatePupilsByNewSpec(opticalSystemRows, primaryWavelengthUm)?.entrancePupil?.position,
+    );
+    const primaryExitPupilPositionFromLastSurfaceMm = Number(calculateExitPupilDiameter(opticalSystemRows, primaryWavelengthUm)?.position);
+    const total = objectRows.length * wavelengths.length;
+    const series: any[] = [];
+    const skippedSeries: Array<{ objectIndex: number; wavelengthUm: number; reason: string }> = [];
+    const opdMapCache = new Map<string, any>();
+    let backend = '';
+    let completed = 0;
+
+    const runOpdMapFor = async (requestedObjectIndex: number, requestedWavelengthUm: number, referenceSphereGeometry?: any) => {
+        const cacheKey = `${requestedObjectIndex}|${requestedWavelengthUm}|${referenceSphereGeometry ? JSON.stringify(referenceSphereGeometry) : ''}`;
+        const cachedResult = opdMapCache.get(cacheKey);
+        if (cachedResult) return cachedResult;
+        const result = await runNativeOpdMap({
+            opticalSystemRows,
+            sourceRows: Array.isArray(sourceRows) ? sourceRows : [],
+            objectRows,
+            objectIndex: requestedObjectIndex,
+            gridSize,
+            wavelengthUm: requestedWavelengthUm,
+            opdReferenceWavelengthUm: primaryWavelengthUm,
+            opdWaveNormalization: 'trace',
+            pupilRadiusMm: primaryEntrancePupilRadiusMm,
+            entrancePupilPositionFromFirstSurfaceMm: Number.isFinite(primaryEntrancePupilPositionFromFirstSurfaceMm)
+                ? primaryEntrancePupilPositionFromFirstSurfaceMm
+                : undefined,
+            exitPupilPositionFromLastSurfaceMm: Number.isFinite(primaryExitPupilPositionFromLastSurfaceMm)
+                ? primaryExitPupilPositionFromLastSurfaceMm
+                : undefined,
+            pupilSamplingMode: 'entrance',
+            chiefRayMode,
+            pupilNormalizationMode,
+            exitPupilReferencePointMode,
+            referenceSphereOptions,
+            referenceMode,
+            referenceSphereGeometry,
+            opdDisplayMode: referenceSphereOptions.opdDisplayMode || 'raw',
+        });
+        opdMapCache.set(cacheKey, result);
+        return result;
+    };
+
+    for (let objectIndex = 0; objectIndex < objectRows.length; objectIndex++) {
+        const objectRow: any = objectRows[objectIndex] || {};
+        const position = String(objectRow?.position ?? objectRow?.Position ?? '').toLowerCase();
+        const isAngle = position.includes('angle') || position === 'point';
+        const x = Number(objectRow?.xHeightAngle ?? objectRow?.x ?? 0) || 0;
+        const y = Number(objectRow?.yHeightAngle ?? objectRow?.y ?? 0) || 0;
+        const unit = isAngle ? 'deg' : 'mm';
+        const fieldLabel = `Object ${objectIndex + 1} (${isAngle ? 'Angle' : 'Height'}: X=${x.toFixed(3)} ${unit}, Y=${y.toFixed(3)} ${unit})`;
+
+        for (const wavelengthUm of wavelengths) {
+            onProgress?.({ percent: Math.round((completed / total) * 90), message: `Computing Object ${objectIndex + 1}, λ=${wavelengthUm.toFixed(5)} μm...` });
+            try {
+                const primaryResult = wavelengthUm === primaryWavelengthUm
+                    ? await runOpdMapFor(objectIndex, primaryWavelengthUm)
+                    : await runOpdMapFor(objectIndex, primaryWavelengthUm);
+                const primaryReferenceSphereGeometry = primaryResult?.referenceSphereCenter
+                    && Number.isFinite(Number(primaryResult?.referenceSphereRadiusMm))
+                    && primaryResult?.referenceSphereDirection
+                    ? {
+                        center: primaryResult.referenceSphereCenter,
+                        radiusMm: Number(primaryResult.referenceSphereRadiusMm),
+                        direction: primaryResult.referenceSphereDirection,
+                    }
+                    : undefined;
+                const referenceSphereGeometryForWavelength = referenceSphereOptions.referenceSphereWavelengthMode === 'per-wavelength'
+                    ? undefined
+                    : primaryReferenceSphereGeometry;
+                const result = wavelengthUm === primaryWavelengthUm
+                    ? primaryResult
+                    : await runOpdMapFor(objectIndex, wavelengthUm, referenceSphereGeometryForWavelength);
+                const displayOpdGrid = Array.isArray(result?.displayOpdGrid) ? result.displayOpdGrid : result?.rawOpdGrid;
+                const sections = extractOpdFanSections(
+                    displayOpdGrid,
+                    result?.entrancePupilCoordinateXGrid,
+                    result?.entrancePupilCoordinateYGrid,
+                    Number(result?.usedObjectX),
+                    Number(result?.usedObjectY),
+                );
+                backend ||= String(result?.backend || '');
+                series.push({
+                    fieldIndex: objectIndex,
+                    fieldLabel,
+                    wavelengthUm,
+                    opdReferenceWavelengthUm: Number(result?.opdReferenceWavelengthUm),
+                    wavelengthLabel: `${wavelengthUm.toFixed(5)} μm`,
+                    ...sections,
+                });
+            } catch (error) {
+                skippedSeries.push({ objectIndex, wavelengthUm, reason: String((error as any)?.message || error) });
+                console.warn(`[OPD Fan] Skipped Object ${objectIndex + 1}, λ=${wavelengthUm.toFixed(5)} μm:`, error);
+            } finally {
+                completed += 1;
+            }
+        }
+    }
+
+    if (series.length === 0) {
+        const reason = skippedSeries[0]?.reason || 'No finite central entrance-pupil sections were returned.';
+        throw new Error(`No OPD Fan series could be calculated. ${reason}`);
+    }
+
+    const data = {
+        backend,
+        referenceMode,
+        primaryWavelengthUm,
+        opdDisplayMode: 'raw',
+        series,
+        skippedSeries,
+    };
+    onProgress?.({ percent: 95, message: 'Rendering OPD Fan...' });
+    plotOpdFan(containerTarget, data, { aberrationScaleWaves });
+    onProgress?.({ percent: 100, message: 'Done' });
+    return data;
 }
 
 /**
@@ -2935,18 +3347,16 @@ export async function showMagnificationChromaticAberrationDiagram(options: any =
     try {
         try { onProgress?.({ percent: 0, message: 'Preparing lateral chromatic aberration...' }); } catch (_) {}
 
-        const xMinInput = document.getElementById('mca-xmin-input') as HTMLInputElement | null;
-        const xMaxInput = document.getElementById('mca-xmax-input') as HTMLInputElement | null;
+        const xRangeInput = document.getElementById('mca-xrange-input') as HTMLInputElement | null;
+        const optXRange = (options && typeof options === 'object') ? Number((options as any).xRange) : NaN;
         const optXMin = (options && typeof options === 'object') ? Number((options as any).xMin) : NaN;
         const optXMax = (options && typeof options === 'object') ? Number((options as any).xMax) : NaN;
-        let xMin = Number.isFinite(optXMin) ? optXMin : Number(xMinInput?.value);
-        let xMax = Number.isFinite(optXMax) ? optXMax : Number(xMaxInput?.value);
-        if (!Number.isFinite(xMin)) xMin = -0.05;
-        if (!Number.isFinite(xMax)) xMax = 0.05;
-        if (xMin >= xMax) {
-            xMin = -0.05;
-            xMax = 0.05;
-        }
+        let xRange = Number.isFinite(optXRange)
+            ? Math.abs(optXRange)
+            : (Number.isFinite(optXMin) && Number.isFinite(optXMax)
+                ? Math.max(Math.abs(optXMin), Math.abs(optXMax))
+                : Number(xRangeInput?.value));
+        if (!Number.isFinite(xRange) || xRange <= 0) xRange = 0.04;
 
         const tableOpticalSystem = getTableOpticalSystem();
         const tableObject = getTableObject();
@@ -3007,15 +3417,22 @@ export async function showMagnificationChromaticAberrationDiagram(options: any =
         const pointCountInput = document.getElementById('mca-point-count-input') as HTMLInputElement | null;
         const rayCountInput = document.getElementById('mca-ray-count-input') as HTMLInputElement | null;
         const ringCountInput = document.getElementById('mca-ring-count-input') as HTMLInputElement | null;
+        const smoothingAdjacentPointsInput = document.getElementById('mca-smoothing-adjacent-points-input') as HTMLInputElement | null;
         const optPointCount = (options && typeof options === 'object') ? Number((options as any).pointCount) : NaN;
         const optRayCount = (options && typeof options === 'object') ? Number((options as any).rayCount) : NaN;
         const optRingCount = (options && typeof options === 'object') ? Number((options as any).ringCount) : NaN;
+        const optSmoothingAdjacentPoints = (options && typeof options === 'object') ? Number((options as any).smoothingAdjacentPoints) : NaN;
         let pointCount = Number.isFinite(optPointCount) ? Math.round(optPointCount) : Number(pointCountInput?.value);
         let rayCount = Number.isFinite(optRayCount) ? Math.round(optRayCount) : Number(rayCountInput?.value);
         let ringCount = Number.isFinite(optRingCount) ? Math.round(optRingCount) : Number(ringCountInput?.value);
-        if (!Number.isFinite(pointCount) || pointCount < 2) pointCount = 11;
+        let smoothingAdjacentPoints = Number.isFinite(optSmoothingAdjacentPoints)
+            ? Math.round(optSmoothingAdjacentPoints)
+            : Number(smoothingAdjacentPointsInput?.value);
+        if (!Number.isFinite(pointCount) || pointCount < 2) pointCount = 41;
         if (!Number.isFinite(rayCount) || rayCount < 1) rayCount = 101;
-        if (!Number.isFinite(ringCount) || ringCount < 1) ringCount = 3;
+        if (!Number.isFinite(ringCount) || ringCount < 1) ringCount = 30;
+        if (!Number.isFinite(smoothingAdjacentPoints) || smoothingAdjacentPoints < 0) smoothingAdjacentPoints = 0;
+        if (smoothingAdjacentPoints > 50) smoothingAdjacentPoints = 50;
 
         const fieldValues: number[] = [];
         if (pointCount <= 1) {
@@ -3045,7 +3462,23 @@ export async function showMagnificationChromaticAberrationDiagram(options: any =
             return unique.length > 0 ? unique : fallbackWavelengths.slice();
         })();
 
-        const referenceWavelength = 0.5876;
+        const referenceWavelength = (() => {
+            const rows = Array.isArray(sourceRows) ? sourceRows : [];
+            let firstValid: number | null = null;
+            for (const row of rows) {
+                const wl = normalizeUm(row?.wavelength ?? row?.Wavelength);
+                if (wl === null) continue;
+                if (firstValid === null) firstValid = wl;
+                const primaryFlag = row?.primary ?? row?.Primary ?? row?.isPrimary ?? row?.['Primary Wavelength'];
+                const isPrimary = typeof primaryFlag === 'boolean'
+                    ? primaryFlag
+                    : String(primaryFlag ?? '').trim().toLowerCase();
+                if (isPrimary === true || isPrimary === 'true' || isPrimary === '1' || isPrimary === 'yes' || (typeof isPrimary === 'string' && isPrimary.includes('primary'))) {
+                    return wl;
+                }
+            }
+            return firstValid ?? 0.5876;
+        })();
         if (!wavelengths.some(w => Math.abs(w - referenceWavelength) < 1e-6)) {
             wavelengths.push(referenceWavelength);
             wavelengths.sort((a, b) => a - b);
@@ -3068,6 +3501,12 @@ export async function showMagnificationChromaticAberrationDiagram(options: any =
         } as any);
         try {
             console.log('📊 [LCA] backend:', (data as any)?.backend || (data as any)?.meta?.backend || 'unknown');
+            if ((data as any)?.meta?.absoluteHeightStats) {
+                console.log('📊 [LCA] absoluteHeightStats:', (data as any).meta.absoluteHeightStats);
+            }
+            if ((data as any)?.meta?.absoluteShiftVsReferenceMean) {
+                console.log('📊 [LCA] absoluteShiftVsReferenceMean:', (data as any).meta.absoluteShiftVsReferenceMean);
+            }
         } catch (_) {}
 
         if (!data) {
@@ -3079,7 +3518,7 @@ export async function showMagnificationChromaticAberrationDiagram(options: any =
         const plotted = plotMagnificationChromaticAberration(
             data,
             containerTarget,
-            { xMin, xMax }
+            { xRange, smoothingAdjacentPoints }
         );
         if (!plotted) {
             throw new Error('倍率色収差: 描画可能な有効データがありません');
@@ -3284,14 +3723,39 @@ export async function showAstigmatismDiagram(options: any = {}): Promise<void> {
             throw new Error('光学系データが見つかりません');
         }
 
+        const pointCountInput = document.getElementById('astigmatism-point-count-input') as HTMLInputElement | null;
+        const rayCountInput = document.getElementById('astigmatism-ray-count-input') as HTMLInputElement | null;
+        const ringCountInput = document.getElementById('astigmatism-ring-count-input') as HTMLInputElement | null;
+        const focusRangeInput = document.getElementById('astigmatism-focus-range-input') as HTMLInputElement | null;
+
+        const pointCountFromOption = Number(options?.pointCount);
+        const pointCountFromInput = Number(pointCountInput?.value);
+        const pointCount = Number.isFinite(pointCountFromOption)
+            ? Math.max(2, Math.min(201, Math.round(pointCountFromOption)))
+            : (Number.isFinite(pointCountFromInput)
+                ? Math.max(2, Math.min(201, Math.round(pointCountFromInput)))
+                : 21);
+
         const rayCountFromOption = Number(options?.rayCount);
+        const rayCountFromInput = Number(rayCountInput?.value);
         const rayCount = Number.isFinite(rayCountFromOption)
             ? Math.max(9, Math.min(2001, Math.round(rayCountFromOption)))
-            : 30;
+            : (Number.isFinite(rayCountFromInput)
+                ? Math.max(9, Math.min(2001, Math.round(rayCountFromInput)))
+                : 101);
         const ringCountFromOption = Number(options?.ringCount);
+        const ringCountFromInput = Number(ringCountInput?.value);
         const ringCount = Number.isFinite(ringCountFromOption)
-            ? Math.max(1, Math.min(64, Math.round(ringCountFromOption)))
-            : 32;
+            ? Math.max(1, Math.min(1024, Math.round(ringCountFromOption)))
+            : (Number.isFinite(ringCountFromInput)
+                ? Math.max(1, Math.min(1024, Math.round(ringCountFromInput)))
+                : 256);
+        const focusRangeFromOption = Number(options?.focusRange);
+        const focusRangeFromInput = Number(focusRangeInput?.value);
+        const focusRange = Number.isFinite(focusRangeFromOption)
+            ? Math.abs(focusRangeFromOption)
+            : (Number.isFinite(focusRangeFromInput) ? Math.abs(focusRangeFromInput) : 0.4);
+        const effectiveFocusRange = (Number.isFinite(focusRange) && focusRange > 0) ? focusRange : 0.4;
         const patternFromOption = String(options?.pattern || '').trim().toLowerCase();
         const pattern: 'grid' | 'cross' | 'annular' = (
             patternFromOption === 'grid' || patternFromOption === 'cross' || patternFromOption === 'annular'
@@ -3333,13 +3797,19 @@ export async function showAstigmatismDiagram(options: any = {}): Promise<void> {
         let processedObjectRows = normalizeAstigmatismObjectRowsForImageHeight(objectRows, opticalSystemRows, sourceRows);
         const objectFieldMode = inferAstigmatismObjectFieldMode(objectRows);
         const hasHeightRect = objectFieldMode === 'height';
+        const interpolationSubdivisionsFromOption = Number(options?.interpolationSubdivisions);
+        const interpolationSubdivisions = Number.isFinite(interpolationSubdivisionsFromOption)
+            ? Math.max(4, Math.min(100, Math.round(interpolationSubdivisionsFromOption)))
+            : Math.max(4, Math.min(100, pointCount - 1));
 
         if (fieldMode === 'interpolate' && (processedObjectRows || []).length > 0 && !hasHeightRect) {
             // Y方向の最大角度を取得
             const maxYAngle = Math.max(...processedObjectRows.map((obj: any) => Math.abs(parseFloat(obj.yHeightAngle || 0))));
 
-            // 0°から最大値まで100等分（101点）
-            const subdivisions = 50;
+            // Web astigmatism already uses Rust/WASM tracing, but TS-side field interpolation
+            // dominates runtime if we oversample the field axis. Keep a moderate default and
+            // allow callers to opt back into denser interpolation when needed.
+            const subdivisions = interpolationSubdivisions;
             const interpolationProgressStart = 16;
             const interpolationProgressEnd = 60;
             processedObjectRows = [];
@@ -3379,11 +3849,14 @@ export async function showAstigmatismDiagram(options: any = {}): Promise<void> {
             sourceRows: sourceRows || [],
             objectRows: processedObjectRows || [],
             surfaceIndex: targetSurfaceIndex,
+            pointCount,
             rayCount,
             ringCount,
             pattern,
             chiefRayMode,
             wavelengthMode: 'all',
+            requireRustWasm: true,
+            forceWasmInTauri: true,
         });
         const astigBackend = String((fieldCurvesData as any)?.backend || 'tauri-native').trim();
         console.log(`[ASTIG_BACKEND] ${astigBackend}`);
@@ -3425,7 +3898,9 @@ export async function showAstigmatismDiagram(options: any = {}): Promise<void> {
         } else {
             try { onProgress?.({ percent: 95, message: 'Rendering...' }); } catch (_) {}
             try {
-                plotAstigmaticFieldCurves(containerTarget, fieldCurvesData);
+                plotAstigmaticFieldCurves(containerTarget, fieldCurvesData, {
+                    xRange: [-effectiveFocusRange, effectiveFocusRange],
+                });
                 try { onProgress?.({ percent: 100, message: '' }); } catch (_) {}
             } catch (plotError) {
                 throw plotError;
@@ -4029,9 +4504,9 @@ export async function showIntegratedAberrationDiagram(options: any = {}): Promis
         
         // Decide field sweep (object angles vs object heights) based on Object table setting
         const normalizedDistortionObjectRows = normalizeDistortionObjectRowsForImageHeight(objectRows, opticalSystemRows, sourceRows);
-        const { fieldValues, heightMode } = deriveIntegratedDistortionFieldValues(normalizedDistortionObjectRows);
+        const { fieldValues, heightMode, imageHeightMode: distortionImageHeightMode } = deriveIntegratedDistortionFieldValues(normalizedDistortionObjectRows);
         
-        // 各波長で歪曲収差を計算
+        // 各波長で歪曲収差を計算（chief-ray モード - standalone Distortion と同一）
         const distortionDataByWavelengthRaw = [];
         for (let wlIndex = 0; wlIndex < wavelengths.length; wlIndex++) {
             const wavelength = wavelengths[wlIndex];
@@ -4041,6 +4516,7 @@ export async function showIntegratedAberrationDiagram(options: any = {}): Promis
                 objectRows: normalizedDistortionObjectRows,
                 fieldSamples: fieldValues,
                 heightMode,
+                distortionMetric: 'chief-ray',
                 wavelength,
             } as any);
             if (distData) {
@@ -4050,11 +4526,124 @@ export async function showIntegratedAberrationDiagram(options: any = {}): Promis
                     data: {
                         ...distData,
                         fieldValues: deriveDisplayDistortionFieldValues(objectRows, responseFieldValues),
+                        meta: { ...(distData?.meta || {}), wavelength },
                     }
                 });
+                console.log(`[Distortion Raw] Wave ${wlIndex}: has distortionPercent=${!!distData.distortionPercent}, length=${Array.isArray(distData.distortionPercent) ? distData.distortionPercent.length : 'N/A'}`);
             }
         }
-        const distortionDataByWavelength = sanitizeIntegratedDistortionSeries(distortionDataByWavelengthRaw);
+        void distortionImageHeightMode;
+
+        // applyDistortionHorizontalOffset: DistortionAnalysisPage.tsx の正確なロジックをコピー
+        const applyIntegratedDistortionOffset = (seriesList: any[]) => {
+            return (Array.isArray(seriesList) ? seriesList : []).map((series) => {
+                const data = series?.data || {};
+                const xs = Array.isArray(data?.distortionPercent) ? data.distortionPercent : [];
+                const ys = Array.isArray(data?.fieldValues) ? data.fieldValues : [];
+                const n = Math.min(xs.length, ys.length);
+                if (n <= 0) return series;
+
+                // Offset basis: smallest positive IH point with finite distortion.
+                const finitePairs: Array<{ y: number; x: number }> = [];
+                for (let i = 0; i < n; i++) {
+                    const y = Number(ys[i]);
+                    const x = Number(xs[i]);
+                    if (!Number.isFinite(y) || !Number.isFinite(x)) continue;
+                    finitePairs.push({ y, x });
+                }
+                if (finitePairs.length === 0) {
+                    return series;
+                }
+
+                finitePairs.sort((a, b) => a.y - b.y);
+
+                const positivePairs = finitePairs.filter((p) => p.y > 1e-12);
+                const p1 = positivePairs.length > 0 ? positivePairs[0] : null;
+                const p2 = positivePairs.length > 1 ? positivePairs[1] : null;
+
+                let offset: number | null = null;
+                if (p1 && p2) {
+                    const dy = p2.y - p1.y;
+                    if (Math.abs(dy) > 1e-15) {
+                        offset = p1.x + ((0 - p1.y) * (p2.x - p1.x)) / dy;
+                    } else {
+                        offset = p1.x;
+                    }
+                } else if (p1) {
+                    offset = p1.x;
+                }
+
+                if (!(typeof offset === 'number' && Number.isFinite(offset))) {
+                    return series;
+                }
+
+                const shiftedX = xs.map((x: any) => {
+                    const value = Number(x);
+                    return Number.isFinite(value) ? (value - offset) : null;
+                });
+
+                // Remove tiny floating residuals so the extrapolated y=0 intersection is exactly x=0.
+                let residualIntercept = 0;
+                {
+                    const shiftedPairs: Array<{ y: number; x: number }> = [];
+                    for (let i = 0; i < n; i++) {
+                        const y = Number(ys[i]);
+                        const x = Number(shiftedX[i]);
+                        if (!Number.isFinite(y) || !Number.isFinite(x)) continue;
+                        if (y <= 1e-12) continue;
+                        shiftedPairs.push({ y, x });
+                    }
+                    shiftedPairs.sort((a, b) => a.y - b.y);
+                    const s1 = shiftedPairs[0] || null;
+                    const s2 = shiftedPairs[1] || null;
+                    if (s1 && s2) {
+                        const dy = s2.y - s1.y;
+                        residualIntercept = Math.abs(dy) > 1e-15
+                            ? s1.x + ((0 - s1.y) * (s2.x - s1.x)) / dy
+                            : s1.x;
+                    } else if (s1) {
+                        residualIntercept = s1.x;
+                    }
+                    if (!Number.isFinite(residualIntercept)) residualIntercept = 0;
+                }
+
+                const correctedX = shiftedX.map((x: any) => {
+                    const xv = Number(x);
+                    return Number.isFinite(xv) ? (xv - residualIntercept) : null;
+                });
+
+                const shiftedWithZeroAtIH0 = correctedX.map((x: any, i: number) => {
+                    const y = Number(ys[i]);
+                    if (Number.isFinite(y) && Math.abs(y) <= 1e-12) return 0;
+                    const xv = Number(x);
+                    return Number.isFinite(xv) ? xv : null;
+                });
+
+                return {
+                    ...series,
+                    data: {
+                        ...data,
+                        distortionPercent: shiftedWithZeroAtIH0,
+                        fieldValues: ys,
+                        meta: {
+                            ...(data?.meta || {}),
+                            distortionHorizontalOffsetPercent: offset,
+                            distortionHorizontalOffsetResidualPercent: residualIntercept,
+                            distortionOffsetBasis: 'line-through-two-smallest-positive-ih-to-ih0',
+                            distortionOffsetPoint1IH: p1 ? p1.y : null,
+                            distortionOffsetPoint1DistPercent: p1 ? p1.x : null,
+                            distortionOffsetPoint2IH: p2 ? p2.y : null,
+                            distortionOffsetPoint2DistPercent: p2 ? p2.x : null,
+                            ih0ForcedZeroAfterOffset: true,
+                        },
+                    },
+                };
+            });
+        };
+
+        const distortionDataByWavelength = sanitizeIntegratedDistortionSeries(
+            applyIntegratedDistortionOffset(distortionDataByWavelengthRaw)
+        );
         
         if (distortionDataByWavelength.length === 0) {
             throw new Error('Failed to calculate distortion for any wavelength');
@@ -4062,7 +4651,21 @@ export async function showIntegratedAberrationDiagram(options: any = {}): Promis
 
         // 4. Lateral Chromatic Aberration (LCA) データを計算
         console.log('📊 Calculating lateral chromatic aberration...');
-        const { fieldValues: lcaFieldValues, heightMode: lcaHeightMode } = deriveIntegratedLcaFieldValues(objectRows, 21);
+        const lcaNormalized = normalizeDistortionObjectRowsForImageHeight(objectRows, opticalSystemRows, sourceRows);
+        const { fieldValues: lcaFieldValues, heightMode: lcaHeightMode, imageHeightMode: lcaImageHeightMode } = deriveIntegratedLcaFieldValues(lcaNormalized, 21);
+
+        // Primary wavelength from Source table (not hardcoded)
+        const lcaReferenceWavelength = (() => {
+            const normalizeUm = (raw: any) => { const n = Number(raw); return (Number.isFinite(n) && n > 0) ? (n > 10 ? n / 1000 : n) : null; };
+            for (const row of Array.isArray(sourceRows) ? sourceRows : []) {
+                const wl = normalizeUm(row?.wavelength ?? row?.Wavelength);
+                if (wl === null) continue;
+                const flag = row?.primary ?? row?.Primary ?? row?.isPrimary ?? row?.['Primary Wavelength'];
+                const isPrimary = typeof flag === 'boolean' ? flag : String(flag ?? '').trim().toLowerCase();
+                if (isPrimary === true || isPrimary === 'true' || isPrimary === '1' || isPrimary === 'yes' || (typeof isPrimary === 'string' && isPrimary.includes('primary'))) return wl;
+            }
+            return wavelengths[0] ?? 0.5876;
+        })();
 
         const lcaData = lcaFieldValues.length > 0
             ? await runNativeMagnificationChromaticAberration({
@@ -4070,8 +4673,9 @@ export async function showIntegratedAberrationDiagram(options: any = {}): Promis
                 sourceRows,
                 fieldSamples: lcaFieldValues,
                 wavelengths,
-                referenceWavelength: 0.5876,
+                referenceWavelength: lcaReferenceWavelength,
                 heightMode: lcaHeightMode,
+                imageHeightMode: lcaImageHeightMode,
             } as any)
             : null;
         

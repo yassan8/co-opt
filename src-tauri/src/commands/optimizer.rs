@@ -1,34 +1,24 @@
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use rayon::prelude::*;
-use std::collections::{HashMap, HashSet};
-use std::sync::{LazyLock, Mutex};
+use std::collections::hash_map::DefaultHasher;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{LazyLock, Mutex};
 use std::time::Instant;
 use tauri::AppHandle;
 
 use crate::commands::analysis::{
-    run_native_seidel,
-    NativeSeidelRequest,
-    compute_paraxial_metrics,
+    compute_paraxial_metrics, run_native_seidel, NativeSeidelRequest, ParaxialMetrics,
 };
 use crate::commands::optics::{
-    compute_native_transverse_rms_batch,
-    compute_native_chief_ray_angle_deg,
-    compute_finite_opd_grid_rms_waves,
-    reduce_native_transverse_rms_stats,
-    run_native_opd_map,
-    run_native_spherical_aberration,
-    NativeOpdMapRequest,
-    run_native_spot_raytrace,
-    run_native_transverse_rms_um,
-    NativeSphericalAberrationPoint,
-    NativeSphericalAberrationRequest,
-    NativeSphericalAberrationSeries,
-    NativeTransverseAberrationSeries,
-    NativeTransverseRmsRequest,
-    NativeSpotRaytraceRequest,
-    aspheric_sag,
+    aspheric_sag, compute_finite_opd_grid_rms_waves, compute_native_chief_ray_angle_deg,
+    compute_native_transverse_rms_batch, reduce_native_transverse_rms_stats, run_native_opd_map,
+    run_native_spherical_aberration, run_native_spot_raytrace, run_native_transverse_rms_um,
+    NativeOpdMapRequest, NativeSphericalAberrationPoint, NativeSphericalAberrationRequest,
+    NativeSphericalAberrationSeries, NativeSpotRaytraceRequest, NativeSpotSeries,
+    NativeTransverseAberrationSeries, NativeTransverseRmsRequest,
 };
 
 const STEP_FRACTION: f64 = 0.02;
@@ -53,12 +43,23 @@ const KKT_PENALTY_INCREASE_FACTOR: f64 = 1.5;
 static OPTIMIZER_STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
 static OPTIMIZER_SESSIONS: LazyLock<Mutex<HashMap<String, OptimizerSessionState>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
+static CANDIDATE_EVALUATOR_SESSIONS: LazyLock<Mutex<HashMap<String, CandidateEvaluatorSession>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 static OPTIMIZER_PROFILE: LazyLock<Mutex<Option<OptimizerProfileAccumulator>>> =
     LazyLock::new(|| Mutex::new(None));
 static OPTIMIZER_APP_HANDLE: LazyLock<Mutex<Option<AppHandle>>> =
     LazyLock::new(|| Mutex::new(None));
-static OPTIMIZER_SYSTEM_CONFIG: LazyLock<Mutex<Option<Value>>> =
-    LazyLock::new(|| Mutex::new(None));
+static OPTIMIZER_SYSTEM_CONFIG: LazyLock<Mutex<Option<Value>>> = LazyLock::new(|| Mutex::new(None));
+const OPTIMIZER_SPOT_REQUIREMENT_CACHE_CAP: usize = 4096;
+
+#[derive(Default)]
+struct OptimizerSpotRequirementCache {
+    map: HashMap<String, Option<f64>>,
+    order: VecDeque<String>,
+}
+
+static OPTIMIZER_SPOT_REQUIREMENT_CACHE: LazyLock<Mutex<OptimizerSpotRequirementCache>> =
+    LazyLock::new(|| Mutex::new(OptimizerSpotRequirementCache::default()));
 
 struct OptimizerAppHandleGuard;
 struct OptimizerSystemConfigGuard;
@@ -98,11 +99,17 @@ impl Drop for OptimizerSystemConfigGuard {
 }
 
 fn with_optimizer_app_handle<R>(f: impl FnOnce(&AppHandle) -> R) -> Option<R> {
-    OPTIMIZER_APP_HANDLE.lock().ok().and_then(|slot| slot.as_ref().map(f))
+    OPTIMIZER_APP_HANDLE
+        .lock()
+        .ok()
+        .and_then(|slot| slot.as_ref().map(f))
 }
 
 fn with_optimizer_system_config<R>(f: impl FnOnce(&Value) -> R) -> Option<R> {
-    OPTIMIZER_SYSTEM_CONFIG.lock().ok().and_then(|slot| slot.as_ref().map(f))
+    OPTIMIZER_SYSTEM_CONFIG
+        .lock()
+        .ok()
+        .and_then(|slot| slot.as_ref().map(f))
 }
 
 #[derive(Clone, Default)]
@@ -146,6 +153,9 @@ pub fn optimizer_drop_session(req: OptimizerDropSessionRequest) -> bool {
     if let Ok(mut m) = OPTIMIZER_SESSIONS.lock() {
         m.remove(session_id.trim());
     }
+    if let Ok(mut m) = CANDIDATE_EVALUATOR_SESSIONS.lock() {
+        m.remove(session_id.trim());
+    }
     true
 }
 
@@ -153,6 +163,451 @@ pub fn optimizer_drop_session(req: OptimizerDropSessionRequest) -> bool {
 #[serde(rename_all = "camelCase")]
 pub struct OptimizerDropSessionRequest {
     pub session_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EvaluateOptimizerCandidatesRequest {
+    #[serde(default)]
+    pub candidates: Vec<HashMap<String, Vec<Value>>>,
+    #[serde(default)]
+    pub candidate_deltas: Vec<Vec<CandidateCellUpdate>>,
+    #[serde(default)]
+    pub candidate_vectors: Vec<Vec<f64>>,
+    pub variable_bindings: Option<Vec<CandidateVariableBinding>>,
+    pub session_id: Option<String>,
+    #[serde(default)]
+    pub reset_session: bool,
+    pub base_rows_by_config: Option<HashMap<String, Vec<Value>>>,
+    #[serde(default)]
+    pub source_rows: Vec<Value>,
+    #[serde(default)]
+    pub object_rows: Vec<Value>,
+    #[serde(default)]
+    pub system_requirements_rows: Vec<Value>,
+    pub active_config_id: Option<Value>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EvaluateOptimizerCandidatesScenarioBatchRequest {
+    #[serde(default)]
+    pub source_rows: Vec<Value>,
+    #[serde(default)]
+    pub object_rows: Vec<Value>,
+    #[serde(default)]
+    pub system_requirements_rows: Vec<Value>,
+    pub active_config_id: Option<Value>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EvaluateOptimizerCandidatesMultiScenarioRequest {
+    #[serde(default)]
+    pub candidates: Vec<HashMap<String, Vec<Value>>>,
+    #[serde(default)]
+    pub candidate_deltas: Vec<Vec<CandidateCellUpdate>>,
+    #[serde(default)]
+    pub candidate_vectors: Vec<Vec<f64>>,
+    pub variable_bindings: Option<Vec<CandidateVariableBinding>>,
+    pub base_rows_by_config: Option<HashMap<String, Vec<Value>>>,
+    #[serde(default)]
+    pub scenario_batches: Vec<EvaluateOptimizerCandidatesScenarioBatchRequest>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CandidateCellUpdate {
+    pub config_id: String,
+    pub row_index: usize,
+    pub field_key: String,
+    #[serde(default)]
+    pub remove: bool,
+    pub value: Value,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CandidateVariableBinding {
+    pub variable_index: usize,
+    pub config_id: String,
+    pub row_index: usize,
+    pub field_key: String,
+    pub input_baseline: f64,
+    pub output_baseline: f64,
+    pub slope: f64,
+}
+
+#[derive(Clone)]
+struct CandidateEvaluatorSession {
+    base_rows_by_config: HashMap<String, Vec<Value>>,
+    source_rows: Vec<Value>,
+    object_rows: Vec<Value>,
+    requirements: Vec<RequirementSpec>,
+    requirements_by_config: Vec<(String, Vec<usize>, Vec<RequirementSpec>)>,
+    variable_bindings: Vec<CandidateVariableBinding>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EvaluateOptimizerCandidatesResponse {
+    pub currents_per_candidate: Vec<Vec<Option<f64>>>,
+    pub candidate_count: usize,
+    pub requirement_count: usize,
+    pub session_reused: bool,
+    pub applied_update_count: usize,
+    pub elapsed_ms: f64,
+}
+
+#[tauri::command]
+pub fn evaluate_optimizer_candidates(
+    req: EvaluateOptimizerCandidatesRequest,
+) -> Result<EvaluateOptimizerCandidatesResponse, String> {
+    if req.candidates.is_empty()
+        && req.candidate_deltas.is_empty()
+        && req.candidate_vectors.is_empty()
+    {
+        return Err("evaluate_optimizer_candidates: candidates is empty".to_string());
+    }
+    let session_id = req
+        .session_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let uses_session = !req.candidate_deltas.is_empty() || !req.candidate_vectors.is_empty();
+    let session_reused = uses_session && req.base_rows_by_config.is_none();
+    let evaluator_session = if !uses_session {
+        build_candidate_evaluator_session(
+            HashMap::new(),
+            req.source_rows.clone(),
+            req.object_rows.clone(),
+            &req.system_requirements_rows,
+            Vec::new(),
+        )?
+    } else {
+        let mut sessions = CANDIDATE_EVALUATOR_SESSIONS
+            .lock()
+            .map_err(|_| "evaluate_optimizer_candidates: session lock failed".to_string())?;
+        if req.reset_session {
+            if let Some(id) = session_id {
+                sessions.remove(id);
+            }
+        }
+        if let Some(base_rows_by_config) = req.base_rows_by_config.clone() {
+            let session = build_candidate_evaluator_session(
+                base_rows_by_config,
+                req.source_rows.clone(),
+                req.object_rows.clone(),
+                &req.system_requirements_rows,
+                req.variable_bindings.clone().unwrap_or_default(),
+            )?;
+            if let Some(id) = session_id {
+                sessions.insert(id.to_string(), session.clone());
+                if sessions.len() > 64 {
+                    if let Some(oldest_id) = sessions.keys().next().cloned() {
+                        sessions.remove(&oldest_id);
+                    }
+                }
+            }
+            session
+        } else {
+            let id = session_id.ok_or_else(|| {
+                "evaluate_optimizer_candidates: delta request needs sessionId".to_string()
+            })?;
+            sessions.get(id).cloned().ok_or_else(|| {
+                "evaluate_optimizer_candidates: candidate session not found".to_string()
+            })?
+        }
+    };
+
+    let applied_update_count = if !req.candidate_vectors.is_empty() {
+        req.candidate_vectors.len() * evaluator_session.variable_bindings.len()
+    } else {
+        req.candidate_deltas.iter().map(Vec::len).sum()
+    };
+    let candidates = if !req.candidate_vectors.is_empty() {
+        req.candidate_vectors
+            .iter()
+            .map(|values| apply_candidate_vector(&evaluator_session, values))
+            .collect::<Result<Vec<_>, _>>()?
+    } else if req.candidate_deltas.is_empty() {
+        req.candidates
+    } else {
+        req.candidate_deltas
+            .iter()
+            .map(|updates| apply_candidate_updates(&evaluator_session.base_rows_by_config, updates))
+            .collect::<Result<Vec<_>, _>>()?
+    };
+
+    let started_at = Instant::now();
+    let currents_per_candidate = candidates
+        .par_iter()
+        .map(|rows_by_config| {
+            let mut currents = vec![None; evaluator_session.requirements.len()];
+            for (config_id, indexes, scoped_requirements) in
+                &evaluator_session.requirements_by_config
+            {
+                let Some(rows) = rows_by_config.get(config_id) else {
+                    continue;
+                };
+                let scoped_currents = evaluate_requirement_currents(
+                    rows,
+                    &evaluator_session.source_rows,
+                    &evaluator_session.object_rows,
+                    scoped_requirements,
+                );
+                for (position, index) in indexes.iter().enumerate() {
+                    currents[*index] = scoped_currents.get(position).copied().flatten();
+                }
+            }
+            currents
+        })
+        .collect::<Vec<_>>();
+
+    Ok(EvaluateOptimizerCandidatesResponse {
+        candidate_count: currents_per_candidate.len(),
+        requirement_count: evaluator_session.requirements.len(),
+        session_reused,
+        applied_update_count,
+        currents_per_candidate,
+        elapsed_ms: started_at.elapsed().as_secs_f64() * 1000.0,
+    })
+}
+
+#[tauri::command]
+pub fn evaluate_optimizer_candidates_multi_scenario(
+    req: EvaluateOptimizerCandidatesMultiScenarioRequest,
+) -> Result<EvaluateOptimizerCandidatesResponse, String> {
+    if req.candidates.is_empty()
+        && req.candidate_deltas.is_empty()
+        && req.candidate_vectors.is_empty()
+    {
+        return Err(
+            "evaluate_optimizer_candidates_multi_scenario: candidates is empty".to_string(),
+        );
+    }
+    if req.scenario_batches.is_empty() {
+        return Err(
+            "evaluate_optimizer_candidates_multi_scenario: scenarioBatches is empty".to_string(),
+        );
+    }
+
+    let applied_update_count = if !req.candidate_vectors.is_empty() {
+        req.candidate_vectors.len() * req.variable_bindings.as_ref().map_or(0, Vec::len)
+    } else {
+        req.candidate_deltas.iter().map(Vec::len).sum()
+    };
+
+    let candidates = if !req.candidate_vectors.is_empty() {
+        let base_rows_by_config = req.base_rows_by_config.clone().ok_or_else(|| {
+            "evaluate_optimizer_candidates_multi_scenario: candidateVectors needs baseRowsByConfig"
+                .to_string()
+        })?;
+        let variable_bindings = req.variable_bindings.clone().ok_or_else(|| {
+            "evaluate_optimizer_candidates_multi_scenario: candidateVectors needs variableBindings"
+                .to_string()
+        })?;
+        let vector_session = CandidateEvaluatorSession {
+            base_rows_by_config,
+            source_rows: Vec::new(),
+            object_rows: Vec::new(),
+            requirements: Vec::new(),
+            requirements_by_config: Vec::new(),
+            variable_bindings,
+        };
+        req.candidate_vectors
+            .iter()
+            .map(|values| apply_candidate_vector(&vector_session, values))
+            .collect::<Result<Vec<_>, _>>()?
+    } else if req.candidate_deltas.is_empty() {
+        req.candidates
+    } else {
+        let base_rows_by_config = req.base_rows_by_config.clone().ok_or_else(|| {
+            "evaluate_optimizer_candidates_multi_scenario: candidateDeltas needs baseRowsByConfig"
+                .to_string()
+        })?;
+        req.candidate_deltas
+            .iter()
+            .map(|updates| apply_candidate_updates(&base_rows_by_config, updates))
+            .collect::<Result<Vec<_>, _>>()?
+    };
+
+    let mut scenario_sessions = Vec::with_capacity(req.scenario_batches.len());
+    let mut requirement_count = 0usize;
+    for batch in &req.scenario_batches {
+        let session = build_candidate_evaluator_session(
+            HashMap::new(),
+            batch.source_rows.clone(),
+            batch.object_rows.clone(),
+            &batch.system_requirements_rows,
+            Vec::new(),
+        )?;
+        requirement_count += session.requirements.len();
+        scenario_sessions.push(session);
+    }
+
+    let started_at = Instant::now();
+    let currents_per_candidate = candidates
+        .par_iter()
+        .map(|rows_by_config| {
+            let mut merged = Vec::with_capacity(requirement_count);
+            for evaluator_session in &scenario_sessions {
+                let mut currents = vec![None; evaluator_session.requirements.len()];
+                for (config_id, indexes, scoped_requirements) in
+                    &evaluator_session.requirements_by_config
+                {
+                    let Some(rows) = rows_by_config.get(config_id) else {
+                        continue;
+                    };
+                    let scoped_currents = evaluate_requirement_currents(
+                        rows,
+                        &evaluator_session.source_rows,
+                        &evaluator_session.object_rows,
+                        scoped_requirements,
+                    );
+                    for (position, index) in indexes.iter().enumerate() {
+                        currents[*index] = scoped_currents.get(position).copied().flatten();
+                    }
+                }
+                merged.extend(currents);
+            }
+            merged
+        })
+        .collect::<Vec<_>>();
+
+    Ok(EvaluateOptimizerCandidatesResponse {
+        candidate_count: currents_per_candidate.len(),
+        requirement_count,
+        session_reused: false,
+        applied_update_count,
+        currents_per_candidate,
+        elapsed_ms: started_at.elapsed().as_secs_f64() * 1000.0,
+    })
+}
+
+fn build_candidate_evaluator_session(
+    base_rows_by_config: HashMap<String, Vec<Value>>,
+    source_rows: Vec<Value>,
+    object_rows: Vec<Value>,
+    requirement_rows: &[Value],
+    variable_bindings: Vec<CandidateVariableBinding>,
+) -> Result<CandidateEvaluatorSession, String> {
+    let requirements = collect_requirements(requirement_rows, "");
+    if requirements.len() != requirement_rows.len() {
+        return Err(
+            "evaluate_optimizer_candidates: requirement filtering changed the requested order"
+                .to_string(),
+        );
+    }
+    let mut indexes_by_config: HashMap<String, Vec<usize>> = HashMap::new();
+    for (index, requirement) in requirements.iter().enumerate() {
+        indexes_by_config
+            .entry(requirement.config_id.clone())
+            .or_default()
+            .push(index);
+    }
+    let requirements_by_config = indexes_by_config
+        .into_iter()
+        .map(|(config_id, indexes)| {
+            let scoped_requirements = indexes
+                .iter()
+                .map(|index| requirements[*index].clone())
+                .collect::<Vec<_>>();
+            (config_id, indexes, scoped_requirements)
+        })
+        .collect();
+    Ok(CandidateEvaluatorSession {
+        base_rows_by_config,
+        source_rows,
+        object_rows,
+        requirements,
+        requirements_by_config,
+        variable_bindings,
+    })
+}
+
+fn apply_candidate_vector(
+    session: &CandidateEvaluatorSession,
+    values: &[f64],
+) -> Result<HashMap<String, Vec<Value>>, String> {
+    let mut rows_by_config = session.base_rows_by_config.clone();
+    for binding in &session.variable_bindings {
+        let input = values.get(binding.variable_index).copied().ok_or_else(|| {
+            format!(
+                "evaluate_optimizer_candidates: variable {} is missing",
+                binding.variable_index
+            )
+        })?;
+        let output = binding.output_baseline + binding.slope * (input - binding.input_baseline);
+        if !input.is_finite() || !output.is_finite() {
+            return Err("evaluate_optimizer_candidates: non-finite vector value".to_string());
+        }
+        let rows = rows_by_config.get_mut(&binding.config_id).ok_or_else(|| {
+            format!(
+                "evaluate_optimizer_candidates: unknown config {}",
+                binding.config_id
+            )
+        })?;
+        let row = rows.get_mut(binding.row_index).ok_or_else(|| {
+            format!(
+                "evaluate_optimizer_candidates: row {} is out of range for config {}",
+                binding.row_index, binding.config_id
+            )
+        })?;
+        let object = row.as_object_mut().ok_or_else(|| {
+            format!(
+                "evaluate_optimizer_candidates: row {} in config {} is not an object",
+                binding.row_index, binding.config_id
+            )
+        })?;
+        let store_as_string = object
+            .get(&binding.field_key)
+            .map(Value::is_string)
+            .unwrap_or(false);
+        let value = if store_as_string {
+            Value::String(format_float_for_cell(output))
+        } else {
+            Value::from(output)
+        };
+        object.insert(binding.field_key.clone(), value);
+    }
+    Ok(rows_by_config)
+}
+
+fn apply_candidate_updates(
+    base_rows_by_config: &HashMap<String, Vec<Value>>,
+    updates: &[CandidateCellUpdate],
+) -> Result<HashMap<String, Vec<Value>>, String> {
+    let mut rows_by_config = base_rows_by_config.clone();
+    for update in updates {
+        let rows = rows_by_config.get_mut(&update.config_id).ok_or_else(|| {
+            format!(
+                "evaluate_optimizer_candidates: unknown config {}",
+                update.config_id
+            )
+        })?;
+        let row = rows.get_mut(update.row_index).ok_or_else(|| {
+            format!(
+                "evaluate_optimizer_candidates: row {} is out of range for config {}",
+                update.row_index, update.config_id
+            )
+        })?;
+        let object = row.as_object_mut().ok_or_else(|| {
+            format!(
+                "evaluate_optimizer_candidates: row {} in config {} is not an object",
+                update.row_index, update.config_id
+            )
+        })?;
+        if update.field_key.is_empty() {
+            return Err("evaluate_optimizer_candidates: fieldKey is empty".to_string());
+        }
+        if update.remove {
+            object.remove(&update.field_key);
+        } else {
+            object.insert(update.field_key.clone(), update.value.clone());
+        }
+    }
+    Ok(rows_by_config)
 }
 
 #[derive(Debug, Deserialize)]
@@ -199,6 +654,9 @@ pub struct OptimizeProgressEvent {
     pub variable_id: Option<String>,
     pub method: Option<String>,
     pub violation_score: Option<f64>,
+    pub equal_violation: Option<f64>,
+    pub inequal_violation: Option<f64>,
+    pub damping_factor: Option<f64>,
     pub soft_penalty: Option<f64>,
     pub requirement_count: Option<usize>,
     pub residual_count: Option<usize>,
@@ -263,24 +721,28 @@ struct OptimizerProfileAccumulator {
 
 impl OptimizerProfileAccumulator {
     fn into_report(self) -> OptimizeProfileReport {
-        let mut operand_entries = self.operand_entries.into_iter().map(|(key, entry)| {
-            let total_ms = entry.total_nanos as f64 / 1_000_000.0;
-            let avg_ms = if entry.count > 0 {
-                total_ms / entry.count as f64
-            } else {
-                0.0
-            };
-            OptimizeOperandProfileEntry {
-                key,
-                operand: entry.operand,
-                count: entry.count,
-                cache_hits: entry.cache_hits,
-                cache_misses: entry.cache_misses,
-                total_ms,
-                avg_ms,
-                max_ms: entry.max_nanos as f64 / 1_000_000.0,
-            }
-        }).collect::<Vec<_>>();
+        let mut operand_entries = self
+            .operand_entries
+            .into_iter()
+            .map(|(key, entry)| {
+                let total_ms = entry.total_nanos as f64 / 1_000_000.0;
+                let avg_ms = if entry.count > 0 {
+                    total_ms / entry.count as f64
+                } else {
+                    0.0
+                };
+                OptimizeOperandProfileEntry {
+                    key,
+                    operand: entry.operand,
+                    count: entry.count,
+                    cache_hits: entry.cache_hits,
+                    cache_misses: entry.cache_misses,
+                    total_ms,
+                    avg_ms,
+                    max_ms: entry.max_nanos as f64 / 1_000_000.0,
+                }
+            })
+            .collect::<Vec<_>>();
         operand_entries.sort_by(|a, b| {
             b.total_ms
                 .partial_cmp(&a.total_ms)
@@ -330,7 +792,10 @@ fn optimizer_profile_record_requirement_pass() {
 fn optimizer_profile_record_cache_hit(cache_key: &str, operand: &str) {
     if let Ok(mut slot) = OPTIMIZER_PROFILE.lock() {
         if let Some(accum) = slot.as_mut() {
-            let entry = accum.operand_entries.entry(cache_key.to_string()).or_default();
+            let entry = accum
+                .operand_entries
+                .entry(cache_key.to_string())
+                .or_default();
             if entry.operand.is_empty() {
                 entry.operand = operand.to_string();
             }
@@ -342,7 +807,10 @@ fn optimizer_profile_record_cache_hit(cache_key: &str, operand: &str) {
 fn optimizer_profile_record_operand_eval(cache_key: &str, operand: &str, elapsed_nanos: u128) {
     if let Ok(mut slot) = OPTIMIZER_PROFILE.lock() {
         if let Some(accum) = slot.as_mut() {
-            let entry = accum.operand_entries.entry(cache_key.to_string()).or_default();
+            let entry = accum
+                .operand_entries
+                .entry(cache_key.to_string())
+                .or_default();
             if entry.operand.is_empty() {
                 entry.operand = operand.to_string();
             }
@@ -387,13 +855,20 @@ struct EvalState {
     geometry_merit: f64,
     requirement_score: f64,
     violation_score: f64,
+    squared_violation_score: f64,
+    equal_violation: f64,
+    inequal_violation: f64,
     score: f64,
 }
 
 #[tauri::command]
-pub fn run_optimizer_step(app: AppHandle, req: OptimizeStepRequest) -> Result<OptimizeStepResponse, String> {
+pub fn run_optimizer_step(
+    app: AppHandle,
+    req: OptimizeStepRequest,
+) -> Result<OptimizeStepResponse, String> {
     let _app_guard = OptimizerAppHandleGuard::install(app);
-    let _system_config_guard = OptimizerSystemConfigGuard::install(req.system_config_snapshot.clone());
+    let _system_config_guard =
+        OptimizerSystemConfigGuard::install(req.system_config_snapshot.clone());
     let enable_profile = req.profile.unwrap_or(false);
     optimizer_profile_begin(enable_profile);
 
@@ -441,24 +916,24 @@ pub fn run_optimizer_step(app: AppHandle, req: OptimizeStepRequest) -> Result<Op
     let active_config_id = value_to_string(req.active_config_id.as_ref());
     let mut vars = collect_optimizable_variables(&rows);
     let variable_count = vars.len();
-        if let Some(sid) = session_id.as_ref() {
-            if reset_session {
-                if let Ok(mut map) = OPTIMIZER_SESSIONS.lock() {
-                    map.remove(sid);
-                }
+    if let Some(sid) = session_id.as_ref() {
+        if reset_session {
+            if let Ok(mut map) = OPTIMIZER_SESSIONS.lock() {
+                map.remove(sid);
             }
-            if let Ok(map) = OPTIMIZER_SESSIONS.lock() {
-                if let Some(sess) = map.get(sid) {
-                    for v in &mut vars {
-                        if let Some(step) = sess.step_by_var_id.get(&v.id) {
-                            if step.is_finite() {
-                                v.step = step.abs().max(MIN_STEP);
-                            }
+        }
+        if let Ok(map) = OPTIMIZER_SESSIONS.lock() {
+            if let Some(sess) = map.get(sid) {
+                for v in &mut vars {
+                    if let Some(step) = sess.step_by_var_id.get(&v.id) {
+                        if step.is_finite() {
+                            v.step = step.abs().max(MIN_STEP);
                         }
                     }
                 }
             }
         }
+    }
 
     let requirements = collect_requirements(
         req.system_requirements_rows.as_deref().unwrap_or(&[]),
@@ -469,7 +944,8 @@ pub fn run_optimizer_step(app: AppHandle, req: OptimizeStepRequest) -> Result<Op
         return Err("No active System Requirements (check enabled/weight/operand).".to_string());
     }
 
-    let invalid_requirements = collect_invalid_requirements(&rows, &source_rows, &object_rows, &requirements);
+    let invalid_requirements =
+        collect_invalid_requirements(&rows, &source_rows, &object_rows, &requirements);
     if invalid_requirements.len() == requirements.len() {
         let ops = invalid_requirements
             .iter()
@@ -496,11 +972,16 @@ pub fn run_optimizer_step(app: AppHandle, req: OptimizeStepRequest) -> Result<Op
             variable_id: None,
             method: Some(method.clone()),
             violation_score: Some(before_eval.violation_score),
+            equal_violation: Some(before_eval.equal_violation),
+            inequal_violation: Some(before_eval.inequal_violation),
+            damping_factor: Some(1.0),
             soft_penalty: Some(0.0),
             requirement_count: Some(requirements.len()),
             residual_count: Some(requirements.len()),
             rho: None,
-            feasible: Some(before_eval.violation_score.is_finite() && before_eval.violation_score <= 1e-9),
+            feasible: Some(
+                before_eval.violation_score.is_finite() && before_eval.violation_score <= 1e-9,
+            ),
         });
     }
 
@@ -516,11 +997,16 @@ pub fn run_optimizer_step(app: AppHandle, req: OptimizeStepRequest) -> Result<Op
                 variable_id: None,
                 method: Some(method.clone()),
                 violation_score: Some(before_eval.violation_score),
+                equal_violation: Some(before_eval.equal_violation),
+                inequal_violation: Some(before_eval.inequal_violation),
+                damping_factor: Some(1.0),
                 soft_penalty: Some(0.0),
                 requirement_count: Some(requirements.len()),
                 residual_count: Some(requirements.len()),
                 rho: None,
-                feasible: Some(before_eval.violation_score.is_finite() && before_eval.violation_score <= 1e-9),
+                feasible: Some(
+                    before_eval.violation_score.is_finite() && before_eval.violation_score <= 1e-9,
+                ),
             });
         }
         return Ok(OptimizeStepResponse {
@@ -608,6 +1094,21 @@ pub fn run_optimizer_step(app: AppHandle, req: OptimizeStepRequest) -> Result<Op
             emit_progress,
             &mut events,
         ),
+        "kkt-sqp" => {
+            let (_, iter, eval, state) = run_kkt(
+                &mut rows,
+                &source_rows,
+                &object_rows,
+                &mut vars,
+                &requirements,
+                next_kkt_state,
+                kkt_tuning,
+                iterations_max,
+                emit_progress,
+                &mut events,
+            );
+            ("kkt-sqp".to_string(), iter, eval, state)
+        }
         _ => run_cd(
             &mut rows,
             &source_rows,
@@ -631,8 +1132,7 @@ pub fn run_optimizer_step(app: AppHandle, req: OptimizeStepRequest) -> Result<Op
             }
             let mut st = map.get(sid).cloned().unwrap_or_default();
             if let Some(previous_best_eval) = st.best_eval {
-                if is_better_eval(previous_best_eval, overall_best_eval)
-                    && !st.best_rows.is_empty()
+                if is_better_eval(previous_best_eval, overall_best_eval) && !st.best_rows.is_empty()
                 {
                     overall_best_eval = previous_best_eval;
                     overall_best_rows = st.best_rows.clone();
@@ -664,11 +1164,17 @@ pub fn run_optimizer_step(app: AppHandle, req: OptimizeStepRequest) -> Result<Op
             variable_id: None,
             method: Some(mode_used.clone()),
             violation_score: Some(overall_best_eval.violation_score),
+            equal_violation: Some(overall_best_eval.equal_violation),
+            inequal_violation: Some(overall_best_eval.inequal_violation),
+            damping_factor: None,
             soft_penalty: Some(0.0),
             requirement_count: Some(requirements.len()),
             residual_count: Some(requirements.len()),
             rho: None,
-            feasible: Some(overall_best_eval.violation_score.is_finite() && overall_best_eval.violation_score <= 1e-9),
+            feasible: Some(
+                overall_best_eval.violation_score.is_finite()
+                    && overall_best_eval.violation_score <= 1e-9,
+            ),
         });
     }
 
@@ -709,7 +1215,9 @@ pub fn run_optimizer_step(app: AppHandle, req: OptimizeStepRequest) -> Result<Op
 
 fn normalize_method(raw: Option<&str>) -> String {
     let m = raw.unwrap_or("kkt").trim().to_lowercase();
-    if m == "cd" || m == "lm" || m == "kkt" {
+    if m == "sqp" || m == "sqp-kkt" {
+        "kkt-sqp".to_string()
+    } else if m == "cd" || m == "lm" || m == "kkt" || m == "kkt-sqp" {
         m
     } else {
         "kkt".to_string()
@@ -788,11 +1296,17 @@ fn run_cd(
                         variable_id: Some(variable_id),
                         method: Some("cd".to_string()),
                         violation_score: Some(best_eval.violation_score),
+                        equal_violation: Some(best_eval.equal_violation),
+                        inequal_violation: Some(best_eval.inequal_violation),
+                        damping_factor: None,
                         soft_penalty: Some(0.0),
                         requirement_count: Some(requirements.len()),
                         residual_count: Some(requirements.len()),
                         rho: None,
-                        feasible: Some(best_eval.violation_score.is_finite() && best_eval.violation_score <= 1e-9),
+                        feasible: Some(
+                            best_eval.violation_score.is_finite()
+                                && best_eval.violation_score <= 1e-9,
+                        ),
                     });
                 }
             } else {
@@ -809,11 +1323,17 @@ fn run_cd(
                         variable_id: Some(variable_id),
                         method: Some("cd".to_string()),
                         violation_score: Some(best_eval.violation_score),
+                        equal_violation: Some(best_eval.equal_violation),
+                        inequal_violation: Some(best_eval.inequal_violation),
+                        damping_factor: None,
                         soft_penalty: Some(0.0),
                         requirement_count: Some(requirements.len()),
                         residual_count: Some(requirements.len()),
                         rho: None,
-                        feasible: Some(best_eval.violation_score.is_finite() && best_eval.violation_score <= 1e-9),
+                        feasible: Some(
+                            best_eval.violation_score.is_finite()
+                                && best_eval.violation_score <= 1e-9,
+                        ),
                     });
                 }
             }
@@ -846,6 +1366,7 @@ fn run_lm(
     let mut completed_iterations = 0;
     let mut lambda = 1e-2;
     let mut stall_count = 0_u32;
+    let mut damping_factor = 1.0;
 
     if vars.is_empty() {
         return ("lm".to_string(), 0, best_eval, None);
@@ -871,6 +1392,7 @@ fn run_lm(
             if is_better_eval(e, best_eval) {
                 trial_eval = e;
                 accepted = true;
+                damping_factor = alpha / (1.0 + lambda);
                 break;
             }
         }
@@ -890,11 +1412,16 @@ fn run_lm(
                     variable_id: None,
                     method: Some("lm".to_string()),
                     violation_score: Some(best_eval.violation_score),
+                    equal_violation: Some(best_eval.equal_violation),
+                    inequal_violation: Some(best_eval.inequal_violation),
+                    damping_factor: Some(damping_factor),
                     soft_penalty: Some(0.0),
                     requirement_count: Some(requirements.len()),
                     residual_count: Some(requirements.len()),
                     rho: None,
-                    feasible: Some(best_eval.violation_score.is_finite() && best_eval.violation_score <= 1e-9),
+                    feasible: Some(
+                        best_eval.violation_score.is_finite() && best_eval.violation_score <= 1e-9,
+                    ),
                 });
             }
         } else {
@@ -912,11 +1439,16 @@ fn run_lm(
                     variable_id: None,
                     method: Some("lm".to_string()),
                     violation_score: Some(best_eval.violation_score),
+                    equal_violation: Some(best_eval.equal_violation),
+                    inequal_violation: Some(best_eval.inequal_violation),
+                    damping_factor: None,
                     soft_penalty: Some(0.0),
                     requirement_count: Some(requirements.len()),
                     residual_count: Some(requirements.len()),
                     rho: None,
-                    feasible: Some(best_eval.violation_score.is_finite() && best_eval.violation_score <= 1e-9),
+                    feasible: Some(
+                        best_eval.violation_score.is_finite() && best_eval.violation_score <= 1e-9,
+                    ),
                 });
             }
             if stall_count >= STALL_LIMIT {
@@ -942,10 +1474,22 @@ fn run_kkt(
 ) -> (String, u32, EvalState, Option<KktRuntimeState>) {
     let mut best_eval = evaluate_state(rows, source_rows, object_rows, vars, requirements);
     let mut completed_iterations = 0;
-    let mut rho = if state.rho.is_finite() && state.rho > 0.0 { state.rho } else { tuning.penalty_parameter };
+    let mut rho = if state.rho.is_finite() && state.rho > 0.0 {
+        state.rho
+    } else {
+        tuning.penalty_parameter
+    };
     let mut stall_count = state.stall_count;
-    let mut mu_total = if state.mu_total.is_finite() && state.mu_total >= 0.0 { state.mu_total } else { 0.0 };
-    let mut penalty = if state.penalty.is_finite() && state.penalty > 0.0 { state.penalty } else { rho };
+    let mut mu_total = if state.mu_total.is_finite() && state.mu_total >= 0.0 {
+        state.mu_total
+    } else {
+        0.0
+    };
+    let mut penalty = if state.penalty.is_finite() && state.penalty > 0.0 {
+        state.penalty
+    } else {
+        rho
+    };
     let mut hdiag = state.hdiag;
     let mut prev_x = state.prev_x;
     let mut prev_grad = state.prev_grad;
@@ -955,7 +1499,15 @@ fn run_kkt(
             "kkt".to_string(),
             0,
             best_eval,
-            Some(KktRuntimeState { rho, stall_count, mu_total, penalty, hdiag, prev_x, prev_grad }),
+            Some(KktRuntimeState {
+                rho,
+                stall_count,
+                mu_total,
+                penalty,
+                hdiag,
+                prev_x,
+                prev_grad,
+            }),
         );
     }
 
@@ -973,7 +1525,14 @@ fn run_kkt(
         }
         completed_iterations = iter;
         let base_values = current_values(rows, vars);
-        let grad = approximate_augmented_gradient(rows, source_rows, object_rows, vars, requirements, penalty);
+        let grad = approximate_augmented_gradient(
+            rows,
+            source_rows,
+            object_rows,
+            vars,
+            requirements,
+            penalty,
+        );
         if hdiag.len() != vars.len() {
             hdiag = initial_hdiag_from_grad(&grad, penalty, vars.len());
         }
@@ -989,10 +1548,21 @@ fn run_kkt(
             penalty,
             &hdiag,
         );
-        let (mut direction, mut direction_reason, mut used_sqp_direction, mut predicted_reduction) = match sqp_direction {
-            Ok(d) => (d.direction, "sqp-ok".to_string(), true, d.predicted_reduction),
-            Err(reason) => (grad.iter().map(|g| -g).collect(), reason.to_string(), false, f64::NAN),
-        };
+        let (mut direction, mut direction_reason, mut used_sqp_direction, mut predicted_reduction) =
+            match sqp_direction {
+                Ok(d) => (
+                    d.direction,
+                    "sqp-ok".to_string(),
+                    true,
+                    d.predicted_reduction,
+                ),
+                Err(reason) => (
+                    grad.iter().map(|g| -g).collect(),
+                    reason.to_string(),
+                    false,
+                    f64::NAN,
+                ),
+            };
         let grad_dot_dir = grad
             .iter()
             .zip(direction.iter())
@@ -1026,13 +1596,12 @@ fn run_kkt(
             direction_reason = "sqp-non-descent".to_string();
             predicted_reduction = f64::NAN;
         }
-        let aug_base = best_eval.score
-            + mu_total * best_eval.violation_score
-            + 0.5 * penalty * best_eval.violation_score * best_eval.violation_score;
+        let aug_base = augmented_cost(best_eval, mu_total, penalty);
         let filter_c = KKT_FILTER_ACCEPTANCE_C;
 
         let mut accepted = false;
         let mut best_trial = best_eval;
+        let mut damping_factor = f64::NAN;
 
         let ls_reason: String;
         match armijo_line_search_kkt(
@@ -1052,10 +1621,14 @@ fn run_kkt(
             tuning,
             filter_c,
         ) {
-            LineSearchResult::Accepted { eval: trial_eval, alpha } => {
+            LineSearchResult::Accepted {
+                eval: trial_eval,
+                alpha,
+            } => {
                 ls_reason = format!("armijo-alpha={:.3e}", alpha);
                 best_trial = trial_eval;
                 accepted = true;
+                damping_factor = alpha;
             }
             LineSearchResult::Rejected(reason) => {
                 ls_reason = reason.to_string();
@@ -1071,14 +1644,20 @@ fn run_kkt(
             }
             stall_count = 0;
             // ALM-style multiplier and penalty updates.
-            mu_total = (mu_total + penalty * best_eval.violation_score).max(0.0).min(1e12);
+            mu_total = (mu_total + penalty * best_eval.violation_score)
+                .max(0.0)
+                .min(1e12);
             if best_eval.violation_score > (0.9 * prev_violation) {
                 penalty = (penalty * tuning.penalty_increase_factor).min(1e6);
             } else if best_eval.violation_score < (0.5 * prev_violation) {
                 penalty = (penalty * 0.9).max(1e-6);
             }
             rho = penalty;
-            let penalty_tag = if rho >= 999_999.0 { " [penalty-capped]" } else { "" };
+            let penalty_tag = if rho >= 999_999.0 {
+                " [penalty-capped]"
+            } else {
+                ""
+            };
             prev_x = base_values;
             prev_grad = grad;
             if emit_progress {
@@ -1089,18 +1668,29 @@ fn run_kkt(
                     best: best_eval.score,
                     accepted: true,
                     message: Some(if used_sqp_direction {
-                        format!("kkt sqp-armijo accepted ({}, {}){}", direction_reason, ls_reason, penalty_tag)
+                        format!(
+                            "kkt sqp-armijo accepted ({}, {}){}",
+                            direction_reason, ls_reason, penalty_tag
+                        )
                     } else {
-                        format!("kkt grad-armijo accepted ({}, {}){}", direction_reason, ls_reason, penalty_tag)
+                        format!(
+                            "kkt grad-armijo accepted ({}, {}){}",
+                            direction_reason, ls_reason, penalty_tag
+                        )
                     }),
                     variable_id: None,
                     method: Some("kkt".to_string()),
                     violation_score: Some(best_eval.violation_score),
+                    equal_violation: Some(best_eval.equal_violation),
+                    inequal_violation: Some(best_eval.inequal_violation),
+                    damping_factor: Some(damping_factor),
                     soft_penalty: Some(0.0),
                     requirement_count: Some(requirements.len()),
                     residual_count: Some(requirements.len()),
                     rho: Some(rho),
-                    feasible: Some(best_eval.violation_score.is_finite() && best_eval.violation_score <= 1e-9),
+                    feasible: Some(
+                        best_eval.violation_score.is_finite() && best_eval.violation_score <= 1e-9,
+                    ),
                 });
             }
         } else {
@@ -1120,7 +1710,11 @@ fn run_kkt(
                     best_score_values = current_values(rows, vars);
                 }
                 stall_count = 0;
-                let penalty_tag = if rho >= 999_999.0 { " [penalty-capped]" } else { "" };
+                let penalty_tag = if rho >= 999_999.0 {
+                    " [penalty-capped]"
+                } else {
+                    ""
+                };
                 prev_x = base_values;
                 prev_grad = grad;
                 if emit_progress {
@@ -1130,22 +1724,35 @@ fn run_kkt(
                         current: best_eval.score,
                         best: best_eval.score,
                         accepted: true,
-                        message: Some(format!("kkt fallback-cd accepted ({}, {}){}", direction_reason, ls_reason, penalty_tag)),
+                        message: Some(format!(
+                            "kkt fallback-cd accepted ({}, {}){}",
+                            direction_reason, ls_reason, penalty_tag
+                        )),
                         variable_id: None,
                         method: Some("kkt".to_string()),
                         violation_score: Some(best_eval.violation_score),
+                        equal_violation: Some(best_eval.equal_violation),
+                        inequal_violation: Some(best_eval.inequal_violation),
+                        damping_factor: Some(1.0),
                         soft_penalty: Some(0.0),
                         requirement_count: Some(requirements.len()),
                         residual_count: Some(requirements.len()),
                         rho: Some(rho),
-                        feasible: Some(best_eval.violation_score.is_finite() && best_eval.violation_score <= 1e-9),
+                        feasible: Some(
+                            best_eval.violation_score.is_finite()
+                                && best_eval.violation_score <= 1e-9,
+                        ),
                     });
                 }
             } else {
                 stall_count += 1;
                 penalty = (penalty * tuning.penalty_increase_factor).min(1e6);
                 rho = penalty;
-                let penalty_tag = if rho >= 999_999.0 { " [penalty-capped]" } else { "" };
+                let penalty_tag = if rho >= 999_999.0 {
+                    " [penalty-capped]"
+                } else {
+                    ""
+                };
                 if emit_progress {
                     events.push(OptimizeProgressEvent {
                         phase: "reject".to_string(),
@@ -1153,15 +1760,24 @@ fn run_kkt(
                         current: best_eval.score,
                         best: best_eval.score,
                         accepted: false,
-                        message: Some(format!("kkt step rejected ({}, {}){}", direction_reason, ls_reason, penalty_tag)),
+                        message: Some(format!(
+                            "kkt step rejected ({}, {}){}",
+                            direction_reason, ls_reason, penalty_tag
+                        )),
                         variable_id: None,
                         method: Some("kkt".to_string()),
                         violation_score: Some(best_eval.violation_score),
+                        equal_violation: Some(best_eval.equal_violation),
+                        inequal_violation: Some(best_eval.inequal_violation),
+                        damping_factor: None,
                         soft_penalty: Some(0.0),
                         requirement_count: Some(requirements.len()),
                         residual_count: Some(requirements.len()),
                         rho: Some(rho),
-                        feasible: Some(best_eval.violation_score.is_finite() && best_eval.violation_score <= 1e-9),
+                        feasible: Some(
+                            best_eval.violation_score.is_finite()
+                                && best_eval.violation_score <= 1e-9,
+                        ),
                     });
                 }
                 if stall_count >= STALL_LIMIT {
@@ -1178,7 +1794,15 @@ fn run_kkt(
         "kkt".to_string(),
         completed_iterations,
         best_score_eval,
-        Some(KktRuntimeState { rho, stall_count, mu_total, penalty, hdiag, prev_x, prev_grad }),
+        Some(KktRuntimeState {
+            rho,
+            stall_count,
+            mu_total,
+            penalty,
+            hdiag,
+            prev_x,
+            prev_grad,
+        }),
     )
 }
 
@@ -1242,7 +1866,11 @@ fn try_coordinate_nudge(
         }
     }
 
-    if accepted { Some(best_eval) } else { None }
+    if accepted {
+        Some(best_eval)
+    } else {
+        None
+    }
 }
 
 fn current_values(rows: &[Value], vars: &[VariableSpec]) -> Vec<f64> {
@@ -1259,7 +1887,13 @@ fn restore_values(rows: &mut [Value], vars: &[VariableSpec], values: &[f64]) {
     }
 }
 
-fn apply_direction_step(rows: &mut [Value], vars: &[VariableSpec], base_values: &[f64], direction: &[f64], alpha: f64) {
+fn apply_direction_step(
+    rows: &mut [Value],
+    vars: &[VariableSpec],
+    base_values: &[f64],
+    direction: &[f64],
+    alpha: f64,
+) {
     for i in 0..vars.len() {
         let x0 = *base_values.get(i).unwrap_or(&vars[i].baseline);
         let d = *direction.get(i).unwrap_or(&0.0);
@@ -1269,7 +1903,9 @@ fn apply_direction_step(rows: &mut [Value], vars: &[VariableSpec], base_values: 
 }
 
 fn augmented_cost(eval: EvalState, mu_total: f64, penalty: f64) -> f64 {
-    eval.score + mu_total * eval.violation_score + 0.5 * penalty * eval.violation_score * eval.violation_score
+    eval.score
+        + mu_total * eval.squared_violation_score.sqrt()
+        + 0.5 * penalty * eval.squared_violation_score
 }
 
 enum LineSearchResult {
@@ -1330,7 +1966,13 @@ fn armijo_line_search_kkt(
     LineSearchResult::Rejected("armijo-max-backtrack")
 }
 
-fn apply_trial_step(rows: &mut [Value], vars: &[VariableSpec], base_values: &[f64], grad: &[f64], alpha: f64) {
+fn apply_trial_step(
+    rows: &mut [Value],
+    vars: &[VariableSpec],
+    base_values: &[f64],
+    grad: &[f64],
+    alpha: f64,
+) {
     for i in 0..vars.len() {
         let x0 = *base_values.get(i).unwrap_or(&vars[i].baseline);
         let g = *grad.get(i).unwrap_or(&0.0);
@@ -1410,7 +2052,8 @@ fn compute_sqp_like_direction(
 
     restore_values(rows, vars, base_values);
     let residuals = evaluate_constraint_residuals(rows, source_rows, object_rows, requirements);
-    let active = select_active_constraint_indices(requirements, &residuals, MAX_SQP_ACTIVE_CONSTRAINTS);
+    let active =
+        select_active_constraint_indices(requirements, &residuals, MAX_SQP_ACTIVE_CONSTRAINTS);
     if active.is_empty() {
         return Err("sqp-active-set-empty");
     }
@@ -1435,7 +2078,7 @@ fn compute_sqp_like_direction(
         .collect::<Vec<_>>();
 
     let columns = (0..n)
-        .into_par_iter()
+        .into_iter()
         .map(|vi| {
             if is_stop_requested() {
                 return vec![0.0_f64; m];
@@ -1458,7 +2101,11 @@ fn compute_sqp_like_direction(
                 .map(|(ri, &r1)| {
                     let r0 = active_residuals.get(ri).copied().unwrap_or(f64::MAX / 8.0);
                     let dr = (r1 - r0) / h;
-                    if dr.is_finite() { dr } else { 0.0 }
+                    if dr.is_finite() {
+                        dr
+                    } else {
+                        0.0
+                    }
                 })
                 .collect::<Vec<_>>()
         })
@@ -1546,7 +2193,12 @@ fn evaluate_constraint_residuals(
 ) -> Vec<f64> {
     let mut out = Vec::with_capacity(requirements.len());
     for req in requirements {
-        out.push(evaluate_constraint_residual_for_requirement(rows, source_rows, object_rows, req));
+        out.push(evaluate_constraint_residual_for_requirement(
+            rows,
+            source_rows,
+            object_rows,
+            req,
+        ));
     }
     out
 }
@@ -1563,7 +2215,14 @@ fn evaluate_active_constraint_residuals(
         .map(|&idx| {
             requirements
                 .get(idx)
-                .map(|req| evaluate_constraint_residual_for_requirement(rows, source_rows, object_rows, req))
+                .map(|req| {
+                    evaluate_constraint_residual_for_requirement(
+                        rows,
+                        source_rows,
+                        object_rows,
+                        req,
+                    )
+                })
                 .unwrap_or(f64::MAX / 8.0)
         })
         .collect()
@@ -1707,28 +2366,32 @@ fn approximate_gradient(
     vars: &[VariableSpec],
     requirements: &[RequirementSpec],
 ) -> Vec<f64> {
-    let mut grad = vec![0.0; vars.len()];
     let f0 = evaluate_state(rows, source_rows, object_rows, vars, requirements).score;
-    for i in 0..vars.len() {
-        if is_stop_requested() {
-            break;
-        }
-        let v = &vars[i];
-        let x0 = get_numeric_field(rows, v.row_index, &v.field_key).unwrap_or(v.baseline);
-        let h = (v.scale * 1e-3).max(MIN_STEP);
-
-        set_numeric_field(rows, v.row_index, &v.field_key, x0 + h);
-        let f1 = evaluate_state(rows, source_rows, object_rows, vars, requirements).score;
-        set_numeric_field(rows, v.row_index, &v.field_key, x0);
-
-        let g = if f1.is_finite() && f0.is_finite() {
-            (f1 - f0) / h
-        } else {
-            0.0
-        };
-        grad[i] = if g.is_finite() { g } else { 0.0 };
-    }
-    grad
+    let base_values = current_values(rows, vars);
+    vars.par_iter()
+        .enumerate()
+        .map(|(i, v)| {
+            if is_stop_requested() {
+                return 0.0;
+            }
+            let x0 = base_values.get(i).copied().unwrap_or(v.baseline);
+            let h = (v.scale * 1e-3).max(MIN_STEP);
+            let mut trial_rows = rows.to_vec();
+            set_numeric_field(&mut trial_rows, v.row_index, &v.field_key, x0 + h);
+            let f1 =
+                evaluate_state(&trial_rows, source_rows, object_rows, vars, requirements).score;
+            let g = if f1.is_finite() && f0.is_finite() {
+                (f1 - f0) / h
+            } else {
+                0.0
+            };
+            if g.is_finite() {
+                g
+            } else {
+                0.0
+            }
+        })
+        .collect()
 }
 
 fn approximate_augmented_gradient(
@@ -1740,7 +2403,7 @@ fn approximate_augmented_gradient(
     rho: f64,
 ) -> Vec<f64> {
     let e0 = evaluate_state(rows, source_rows, object_rows, vars, requirements);
-    let f0 = e0.score + rho * e0.violation_score * e0.violation_score;
+    let f0 = e0.score + rho * e0.squared_violation_score;
     let base_values = current_values(rows, vars);
 
     vars.par_iter()
@@ -1754,13 +2417,17 @@ fn approximate_augmented_gradient(
             let mut trial_rows = rows.to_vec();
             set_numeric_field(&mut trial_rows, v.row_index, &v.field_key, x0 + h);
             let e1 = evaluate_state(&trial_rows, source_rows, object_rows, vars, requirements);
-            let f1 = e1.score + rho * e1.violation_score * e1.violation_score;
+            let f1 = e1.score + rho * e1.squared_violation_score;
             let g = if f1.is_finite() && f0.is_finite() {
                 (f1 - f0) / h
             } else {
                 0.0
             };
-            if g.is_finite() { g } else { 0.0 }
+            if g.is_finite() {
+                g
+            } else {
+                0.0
+            }
         })
         .collect()
 }
@@ -1774,12 +2441,14 @@ fn collect_optimizable_variables(rows: &[Value]) -> Vec<VariableSpec> {
         };
         for (key, value) in obj {
             let key_norm = key.trim();
-            if !(key_norm.starts_with("optimize") || key_norm.starts_with("__cooptGapOptimize")) || !is_variable_flag(value) {
+            if !(key_norm.starts_with("optimize") || key_norm.starts_with("__cooptGapOptimize"))
+                || !is_variable_flag(value)
+            {
                 continue;
             }
 
             let target = optimize_key_to_target_field(key_norm);
-            let baseline = match get_numeric_field(rows, row_index, &target) {
+            let baseline = match optimizer_variable_baseline(rows, row_index, &target) {
                 Some(x) if x.is_finite() => x,
                 _ => continue,
             };
@@ -1806,6 +2475,51 @@ fn collect_optimizable_variables(rows: &[Value]) -> Vec<VariableSpec> {
     }
 
     out
+}
+
+/// Match the blocks-based optimizer's treatment of blank QCON coefficients.
+///
+/// A blank coefficient represents the optical default (zero) in the ray tracer.
+/// It is common for a newly enabled QCON coefficient to be saved as an empty
+/// string together with an `optimizeCoefN: "V"` flag.  Treating that empty
+/// string as non-numeric here silently removes the variable from the native
+/// optimizer, although the same design is accepted by the web optimizer.
+fn optimizer_variable_baseline(rows: &[Value], row_index: usize, field_key: &str) -> Option<f64> {
+    if let Some(value) = get_numeric_field(rows, row_index, field_key) {
+        return Some(value);
+    }
+
+    let row = rows.get(row_index)?.as_object()?;
+    let is_qcon = row
+        .get("surfType")
+        .or_else(|| row.get("type"))
+        .map(|value| value_to_string(Some(value)))
+        .map(|value| {
+            matches!(
+                value
+                    .trim()
+                    .to_ascii_lowercase()
+                    .replace([' ', '_', '-'], "")
+                    .as_str(),
+                "qcon" | "qconic" | "qtype"
+            )
+        })
+        .unwrap_or(false);
+    let is_coefficient = field_key
+        .strip_prefix("coef")
+        .is_some_and(|suffix| !suffix.is_empty() && suffix.chars().all(|c| c.is_ascii_digit()));
+
+    if is_qcon && is_coefficient {
+        let is_blank = row
+            .get(field_key)
+            .map(|value| value_to_string(Some(value)).trim().is_empty())
+            .unwrap_or(true);
+        if is_blank {
+            return Some(0.0);
+        }
+    }
+
+    None
 }
 
 fn collect_requirements(rows: &[Value], active_config_id: &str) -> Vec<RequirementSpec> {
@@ -1839,7 +2553,9 @@ fn collect_requirements(rows: &[Value], active_config_id: &str) -> Vec<Requireme
                 id: value_to_string(r.get("id")),
                 config_id: req_config_id,
                 enabled,
-                cache_key: build_requirement_cache_key(&operand, &param1, &param2, &param3, &param4, &param5, &op),
+                cache_key: build_requirement_cache_key(
+                    &operand, &param1, &param2, &param3, &param4, &param5, &op,
+                ),
                 operand,
                 op,
                 target: to_finite_number(r.get("target"), 0.0),
@@ -1864,7 +2580,10 @@ fn build_requirement_cache_key(
     param5: &str,
     op: &str,
 ) -> String {
-    format!("{}|{}|{}|{}|{}|{}|{}", operand, param1, param2, param3, param4, param5, op)
+    format!(
+        "{}|{}|{}|{}|{}|{}|{}",
+        operand, param1, param2, param3, param4, param5, op
+    )
 }
 
 fn normalize_operand(raw: String) -> String {
@@ -1903,17 +2622,29 @@ fn evaluate_state(
             geometry_merit,
             requirement_score: 0.0,
             violation_score: 0.0,
+            squared_violation_score: 0.0,
+            equal_violation: 0.0,
+            inequal_violation: 0.0,
             score: geometry_merit,
         };
     }
 
     // TS parity: optimize requirement score first (violation + soft; soft is currently 0 here).
-    let (requirement_score, violation_score) = evaluate_requirements(rows, source_rows, object_rows, requirements);
+    let (
+        requirement_score,
+        violation_score,
+        squared_violation_score,
+        equal_violation,
+        inequal_violation,
+    ) = evaluate_requirements(rows, source_rows, object_rows, requirements);
     let score = requirement_score;
     EvalState {
         geometry_merit,
         requirement_score,
         violation_score,
+        squared_violation_score,
+        equal_violation,
+        inequal_violation,
         score,
     }
 }
@@ -1989,35 +2720,27 @@ fn estimate_geometry_merit(rows: &[Value], vars: &[VariableSpec]) -> f64 {
     merit
 }
 
-fn evaluate_requirements(rows: &[Value], source_rows: &[Value], object_rows: &[Value], requirements: &[RequirementSpec]) -> (f64, f64) {
+fn evaluate_requirements(
+    rows: &[Value],
+    source_rows: &[Value],
+    object_rows: &[Value],
+    requirements: &[RequirementSpec],
+) -> (f64, f64, f64, f64, f64) {
     optimizer_profile_record_requirement_pass();
     let mut score = 0.0_f64;
     let mut violation_score = 0.0_f64;
-    let mut operand_cache: HashMap<&str, Option<f64>> = HashMap::with_capacity(requirements.len());
-    let mut prefetched_cache_keys = prefill_batched_transverse_rms_cache(rows, source_rows, object_rows, requirements, &mut operand_cache);
-    prefetched_cache_keys.extend(prefill_parallel_opd_rms_cache(rows, source_rows, object_rows, requirements, &mut operand_cache));
+    let mut squared_violation_score = 0.0_f64;
+    let mut equal_violation = 0.0_f64;
+    let mut inequal_violation = 0.0_f64;
+    let currents = evaluate_requirement_currents(rows, source_rows, object_rows, requirements);
 
-    for req in requirements {
+    for (req, raw_current) in requirements.iter().zip(currents.into_iter()) {
         if is_stop_requested() {
             break;
         }
         if !req.enabled {
             continue;
         }
-
-        let cache_key = req.cache_key.as_str();
-        let raw_current = if let Some(v) = operand_cache.get(cache_key) {
-            if !prefetched_cache_keys.contains(cache_key) {
-                optimizer_profile_record_cache_hit(cache_key, &req.operand);
-            }
-            *v
-        } else {
-            let t0 = Instant::now();
-            let v = evaluate_operand_value(rows, source_rows, object_rows, req);
-            optimizer_profile_record_operand_eval(cache_key, &req.operand, t0.elapsed().as_nanos());
-            operand_cache.insert(cache_key, v);
-            v
-        };
         let (ok, current) = sanitize_operand_current(raw_current);
         let amount = if ok {
             compute_violation_amount(&req.op, current, req.target, req.tol)
@@ -2031,45 +2754,212 @@ fn evaluate_requirements(rows: &[Value], source_rows: &[Value], object_rows: &[V
         }
         if weighted > 0.0 && weighted.is_finite() {
             violation_score += weighted;
+            squared_violation_score += req.weight.max(0.0) * amount * amount;
+            if req.op == "=" {
+                equal_violation += weighted;
+            } else {
+                inequal_violation += weighted;
+            }
         }
     }
 
-    if !score.is_finite() {
-        return (f64::MAX / 4.0, f64::MAX / 4.0);
+    if !score.is_finite() || !squared_violation_score.is_finite() {
+        return (
+            f64::MAX / 4.0,
+            f64::MAX / 4.0,
+            f64::MAX / 4.0,
+            f64::MAX / 4.0,
+            f64::MAX / 4.0,
+        );
     }
 
-    (score, violation_score)
+    (
+        score,
+        violation_score,
+        squared_violation_score,
+        equal_violation,
+        inequal_violation,
+    )
 }
 
-fn evaluate_operand_value(rows: &[Value], source_rows: &[Value], object_rows: &[Value], req: &RequirementSpec) -> Option<f64> {
+fn evaluate_requirement_currents(
+    rows: &[Value],
+    source_rows: &[Value],
+    object_rows: &[Value],
+    requirements: &[RequirementSpec],
+) -> Vec<Option<f64>> {
+    let mut operand_cache: HashMap<&str, Option<f64>> = HashMap::with_capacity(requirements.len());
+    let mut prefetched_cache_keys = prefill_paraxial_metrics_cache(
+        rows,
+        source_rows,
+        object_rows,
+        requirements,
+        &mut operand_cache,
+    );
+    prefetched_cache_keys.extend(prefill_parallel_spot_cache(
+        rows,
+        source_rows,
+        object_rows,
+        requirements,
+        &mut operand_cache,
+    ));
+    prefetched_cache_keys.extend(prefill_batched_transverse_rms_cache(
+        rows,
+        source_rows,
+        object_rows,
+        requirements,
+        &mut operand_cache,
+    ));
+    prefetched_cache_keys.extend(prefill_parallel_opd_rms_cache(
+        rows,
+        source_rows,
+        object_rows,
+        requirements,
+        &mut operand_cache,
+    ));
+
+    requirements
+        .iter()
+        .map(|req| {
+            if is_stop_requested() {
+                return None;
+            }
+            if !req.enabled {
+                return None;
+            }
+
+            let cache_key = req.cache_key.as_str();
+            if let Some(v) = operand_cache.get(cache_key) {
+                if !prefetched_cache_keys.contains(cache_key) {
+                    optimizer_profile_record_cache_hit(cache_key, &req.operand);
+                }
+                *v
+            } else {
+                let t0 = Instant::now();
+                let v = evaluate_operand_value(rows, source_rows, object_rows, req);
+                optimizer_profile_record_operand_eval(
+                    cache_key,
+                    &req.operand,
+                    t0.elapsed().as_nanos(),
+                );
+                operand_cache.insert(cache_key, v);
+                v
+            }
+        })
+        .collect()
+}
+
+fn paraxial_metric_value(metrics: &ParaxialMetrics, operand: &str) -> Option<f64> {
+    Some(match operand {
+        "FL" => metrics.fl,
+        "EFL" => metrics.efl,
+        "BFL" => metrics.bfl,
+        "IMD" => metrics.imd,
+        "BEXP" => metrics.bexp,
+        "EXPD" => metrics.expd,
+        "EXPP" => metrics.expp,
+        "ENPD" => metrics.enpd,
+        "ENPP" => metrics.enpp,
+        "ENPM" => metrics.enpm,
+        "PMAG" => metrics.pmag,
+        "FNO_OBJ" => metrics.fno_obj,
+        "FNO_IMG" => metrics.fno_img,
+        "FNO_WRK" => metrics.fno_wrk,
+        "NA_OBJ" => metrics.na_obj,
+        "NA_IMG" => metrics.na_img,
+        _ => return None,
+    })
+}
+
+fn is_shared_paraxial_metric_operand(operand: &str) -> bool {
+    matches!(
+        operand,
+        "FL" | "EFL"
+            | "BFL"
+            | "IMD"
+            | "BEXP"
+            | "EXPD"
+            | "EXPP"
+            | "ENPD"
+            | "ENPP"
+            | "ENPM"
+            | "PMAG"
+            | "FNO_OBJ"
+            | "FNO_IMG"
+            | "FNO_WRK"
+            | "NA_OBJ"
+            | "NA_IMG"
+    )
+}
+
+fn prefill_paraxial_metrics_cache<'a>(
+    rows: &[Value],
+    source_rows: &[Value],
+    object_rows: &[Value],
+    requirements: &'a [RequirementSpec],
+    operand_cache: &mut HashMap<&'a str, Option<f64>>,
+) -> HashSet<&'a str> {
+    let mut seen_cache_keys = HashSet::new();
+    let paraxial_requirements = requirements
+        .iter()
+        .filter(|req| {
+            req.enabled
+                && is_shared_paraxial_metric_operand(&req.operand)
+                && seen_cache_keys.insert(req.cache_key.as_str())
+        })
+        .collect::<Vec<_>>();
+    if paraxial_requirements.len() < 2 {
+        return HashSet::new();
+    }
+
+    let started_at = Instant::now();
+    let metrics = compute_paraxial_metrics(rows, source_rows, object_rows);
+    let share_nanos = started_at.elapsed().as_nanos() / paraxial_requirements.len() as u128;
+    let mut prefetched = HashSet::with_capacity(paraxial_requirements.len());
+    for req in paraxial_requirements {
+        let cache_key = req.cache_key.as_str();
+        let value = paraxial_metric_value(&metrics, &req.operand);
+        operand_cache.insert(cache_key, value);
+        prefetched.insert(cache_key);
+        optimizer_profile_record_operand_eval(cache_key, &req.operand, share_nanos);
+    }
+    prefetched
+}
+
+fn evaluate_operand_value(
+    rows: &[Value],
+    source_rows: &[Value],
+    object_rows: &[Value],
+    req: &RequirementSpec,
+) -> Option<f64> {
     match req.operand.as_str() {
         "OBJD" => first_row_value(rows, "thickness"),
         "TSL" => Some(sum_finite_thickness(rows)),
         "CTCT" => resolve_surface_row_by_param1(rows, &req.param1)
             .and_then(|(_, obj)| obj.get("thickness").and_then(parse_number)),
+        "SDIST" => evaluate_surface_distance(rows, &req.param1, &req.param2),
 
         // ── Paraxial metrics (proper ray tracing via analysis.rs) ──
-        "FL" | "EFL" | "BFL" | "IMD"
-        | "BEXP" | "EXPD" | "EXPP" | "ENPD" | "ENPP" | "ENPM"
+        "FL" | "EFL" | "BFL" | "IMD" | "BEXP" | "EXPD" | "EXPP" | "ENPD" | "ENPP" | "ENPM"
         | "PMAG" | "FNO_OBJ" | "FNO_IMG" | "FNO_WRK" | "NA_OBJ" | "NA_IMG" => {
             let m = compute_paraxial_metrics(rows, source_rows, object_rows);
             let v = match req.operand.as_str() {
-                "FL"      => m.fl,
-                "EFL"     => m.efl,
-                "BFL"     => m.bfl,
-                "IMD"     => m.imd,
-                "BEXP"    => m.bexp,
-                "EXPD"    => m.expd,
-                "EXPP"    => m.expp,
-                "ENPD"    => m.enpd,
-                "ENPP"    => m.enpp,
-                "ENPM"    => m.enpm,
-                "PMAG"    => m.pmag,
+                "FL" => m.fl,
+                "EFL" => m.efl,
+                "BFL" => m.bfl,
+                "IMD" => m.imd,
+                "BEXP" => m.bexp,
+                "EXPD" => m.expd,
+                "EXPP" => m.expp,
+                "ENPD" => m.enpd,
+                "ENPP" => m.enpp,
+                "ENPM" => m.enpm,
+                "PMAG" => m.pmag,
                 "FNO_OBJ" => m.fno_obj,
                 "FNO_IMG" => m.fno_img,
                 "FNO_WRK" => m.fno_wrk,
-                "NA_OBJ"  => m.na_obj,
-                "NA_IMG"  => m.na_img,
+                "NA_OBJ" => m.na_obj,
+                "NA_IMG" => m.na_img,
                 _ => 0.0,
             };
             Some(v)
@@ -2122,7 +3012,8 @@ fn evaluate_edge_thickness(rows: &[Value], req: &RequirementSpec) -> Option<f64>
     // Height: param2 or fallback to semidia
     let mut height = parse_number_from_str(&req.param2).unwrap_or(0.0);
     if !height.is_finite() || height <= 0.0 {
-        height = obj.get("semidia")
+        height = obj
+            .get("semidia")
             .and_then(parse_number)
             .filter(|v| v.is_finite() && *v > 0.0)
             .unwrap_or(10.0);
@@ -2135,8 +3026,12 @@ fn evaluate_edge_thickness(rows: &[Value], req: &RequirementSpec) -> Option<f64>
     let next_idx = surf_idx + 1;
     if next_idx < rows.len() {
         if let Some(next_obj) = rows[next_idx].as_object() {
-            let next_material = next_obj.get("material")
-                .and_then(|v| match v { Value::String(s) => Some(s.as_str()), _ => None })
+            let next_material = next_obj
+                .get("material")
+                .and_then(|v| match v {
+                    Value::String(s) => Some(s.as_str()),
+                    _ => None,
+                })
                 .unwrap_or("")
                 .trim()
                 .to_lowercase();
@@ -2147,14 +3042,140 @@ fn evaluate_edge_thickness(rows: &[Value], req: &RequirementSpec) -> Option<f64>
     }
 
     let edge = thickness - sag_front + sag_back;
-    if edge.is_finite() { Some(edge) } else { None }
+    if edge.is_finite() {
+        Some(edge)
+    } else {
+        None
+    }
+}
+
+fn evaluate_surface_distance(
+    rows: &[Value],
+    start_selection: &str,
+    end_selection: &str,
+) -> Option<f64> {
+    let start_index = resolve_row_index_by_id_or_position(rows, start_selection)?;
+    let end_index = resolve_row_index_by_id_or_position(rows, end_selection)?;
+    if start_index == end_index {
+        return Some(0.0);
+    }
+    let first_index = start_index.min(end_index);
+    let last_index = start_index.max(end_index);
+
+    let mut total = 0.0;
+    let mut saw_finite = false;
+    for index in first_index..last_index {
+        let Some(obj) = rows.get(index).and_then(Value::as_object) else {
+            continue;
+        };
+        let object_type = value_to_string(
+            obj.get("object type")
+                .or_else(|| obj.get("object"))
+                .or_else(|| obj.get("objectType"))
+                .or_else(|| obj.get("type")),
+        )
+        .trim()
+        .to_ascii_lowercase();
+        if object_type == "object"
+            || object_type == "image"
+            || object_type == "ct"
+            || object_type.contains("coordinate")
+            || object_type.contains("coordtrans")
+        {
+            continue;
+        }
+
+        let Some(thickness) = read_requirement_gap_thickness(rows, index) else {
+            continue;
+        };
+        total += thickness;
+        saw_finite = true;
+    }
+
+    saw_finite.then_some(total)
+}
+
+fn resolve_row_index_by_id_or_position(rows: &[Value], selection: &str) -> Option<usize> {
+    let selection = selection.trim();
+    if selection.is_empty() {
+        return None;
+    }
+
+    if let Some(index) = rows.iter().position(|row| {
+        row.as_object()
+            .map(|obj| value_to_string(obj.get("id")).trim() == selection)
+            .unwrap_or(false)
+    }) {
+        return Some(index);
+    }
+
+    let normalized_position = selection
+        .strip_prefix("Surface ")
+        .or_else(|| selection.strip_prefix("surface "))
+        .or_else(|| selection.strip_prefix("Surf "))
+        .or_else(|| selection.strip_prefix("surf "))
+        .unwrap_or(selection)
+        .split(':')
+        .next()
+        .unwrap_or("")
+        .trim();
+    if let Some(index) = rows.iter().position(|row| {
+        row.as_object()
+            .map(|obj| value_to_string(obj.get("id")).trim() == normalized_position)
+            .unwrap_or(false)
+    }) {
+        return Some(index);
+    }
+    let position = parse_usize_str(normalized_position)?;
+    position.checked_sub(1).filter(|index| *index < rows.len())
+}
+
+fn read_requirement_gap_thickness(rows: &[Value], row_index: usize) -> Option<f64> {
+    let obj = rows.get(row_index)?.as_object()?;
+    if let Some(thickness) = obj
+        .get("__cooptGapThickness")
+        .and_then(parse_number)
+        .filter(|value| value.is_finite())
+    {
+        return Some(thickness);
+    }
+
+    let direct_thickness = obj.get("thickness").and_then(parse_number);
+    if direct_thickness.is_some_and(|value| value.is_finite() && value.abs() > 1e-12) {
+        return direct_thickness;
+    }
+
+    let block_id = value_to_string(obj.get("_blockId"));
+    if !block_id.trim().is_empty() {
+        for related_row in rows {
+            let Some(related_obj) = related_row.as_object() else {
+                continue;
+            };
+            if value_to_string(related_obj.get("_blockId")).trim() != block_id.trim() {
+                continue;
+            }
+            if let Some(thickness) = related_obj
+                .get("__cooptGapThickness")
+                .and_then(parse_number)
+                .filter(|value| value.is_finite())
+            {
+                return Some(thickness);
+            }
+        }
+    }
+
+    direct_thickness.filter(|value| value.is_finite())
 }
 
 /// Compute aspheric sag at given height for a surface row.
 fn compute_surface_sag(obj: &serde_json::Map<String, Value>, height: f64, direction: &str) -> f64 {
-    let surf_type = obj.get("surfType")
+    let surf_type = obj
+        .get("surfType")
         .or_else(|| obj.get("type"))
-        .and_then(|v| match v { Value::String(s) => Some(s.as_str()), _ => None })
+        .and_then(|v| match v {
+            Value::String(s) => Some(s.as_str()),
+            _ => None,
+        })
         .unwrap_or("")
         .trim()
         .to_lowercase();
@@ -2162,7 +3183,8 @@ fn compute_surface_sag(obj: &serde_json::Map<String, Value>, height: f64, direct
     // TS parity for EDGE on toric surfaces: respect param3 (x/y/radial)
     if surf_type == "toric" {
         let radius_x = parse_radius_allow_inf(obj.get("radiusX"));
-        let radius_y = parse_radius_allow_inf(obj.get("radiusY")).or_else(|| parse_radius_allow_inf(obj.get("radius")));
+        let radius_y = parse_radius_allow_inf(obj.get("radiusY"))
+            .or_else(|| parse_radius_allow_inf(obj.get("radius")));
         let conic = obj.get("conic").and_then(parse_number).unwrap_or(0.0);
         let axis_deg = obj.get("axis").and_then(parse_number).unwrap_or(0.0);
 
@@ -2207,7 +3229,11 @@ fn compute_surface_sag(obj: &serde_json::Map<String, Value>, height: f64, direct
     let mode_odd = surf_type.contains("odd");
 
     let sag = aspheric_sag(height, radius, conic, &coefs, mode_odd);
-    if sag.is_finite() { sag } else { 0.0 }
+    if sag.is_finite() {
+        sag
+    } else {
+        0.0
+    }
 }
 
 fn native_seidel_operand(
@@ -2292,6 +3318,18 @@ fn native_spot_size_um(
     let ray_count = parse_spot_ray_count(&req_spec.param4);
     let source_rows_effective = source_rows_for_wavelength_param(source_rows, &req_spec.param1);
     let object_rows_effective = select_object_rows_for_requirement(object_rows, &req_spec.param2);
+    let memo_key = build_spot_requirement_memo_key(
+        rows,
+        &source_rows_effective,
+        &object_rows_effective,
+        req_spec,
+        pattern,
+        ray_count,
+        surface_index,
+    );
+    if let Some(cached) = optimizer_spot_requirement_cache_get(&memo_key) {
+        return cached;
+    }
     let req = NativeSpotRaytraceRequest {
         optical_system_rows: rows.to_vec(),
         source_rows: source_rows_effective,
@@ -2301,10 +3339,17 @@ fn native_spot_size_um(
         ring_count: Some(10),
         pattern: Some(pattern.to_string()),
         wavelength_mode: Some("primary".to_string()),
+        independent_object_origins: true,
         ray_series: Vec::new(),
     };
 
-    let resp = run_native_spot_raytrace(req).ok()?;
+    let resp = match run_native_spot_raytrace(req) {
+        Ok(v) => v,
+        Err(_) => {
+            optimizer_spot_requirement_cache_put(memo_key, None);
+            return None;
+        }
+    };
     let mut sum_sq = 0.0_f64;
     let mut max_r2 = 0.0_f64;
     let mut count = 0usize;
@@ -2323,12 +3368,222 @@ fn native_spot_size_um(
         }
     }
     if count == 0 {
+        optimizer_spot_requirement_cache_put(memo_key, None);
         return None;
     }
-    if metric == "diameter" || metric == "dia" {
-        return Some(2.0 * max_r2.sqrt());
+    let value = if metric == "diameter" || metric == "dia" {
+        Some(2.0 * max_r2.sqrt())
+    } else {
+        Some((sum_sq / count as f64).sqrt())
+    };
+    optimizer_spot_requirement_cache_put(memo_key, value);
+    value
+}
+
+fn spot_metric_from_series(series: &NativeSpotSeries, metric: &str) -> Option<f64> {
+    let metric_norm = metric.trim().to_lowercase();
+    if matches!(metric_norm.as_str(), "diameter" | "dia") {
+        if let Some(v) = series.diameter_um {
+            if v.is_finite() {
+                return Some(v);
+            }
+        }
+    } else if let Some(v) = series.rms_um {
+        if v.is_finite() {
+            return Some(v);
+        }
     }
-    Some((sum_sq / count as f64).sqrt())
+
+    let chief = series.chief_point_um.as_ref();
+    let mut sum_sq = 0.0_f64;
+    let mut max_r2 = 0.0_f64;
+    let mut count = 0usize;
+    for point in &series.points {
+        let x = if let Some(ch) = chief {
+            point.x_um - ch.x_um
+        } else {
+            point.x_um
+        };
+        let y = if let Some(ch) = chief {
+            point.y_um - ch.y_um
+        } else {
+            point.y_um
+        };
+        if x.is_finite() && y.is_finite() {
+            let radius_squared = x * x + y * y;
+            sum_sq += radius_squared;
+            max_r2 = max_r2.max(radius_squared);
+            count += 1;
+        }
+    }
+    if count == 0 {
+        return None;
+    }
+    if matches!(metric_norm.as_str(), "diameter" | "dia") {
+        Some(2.0 * max_r2.sqrt())
+    } else {
+        Some((sum_sq / count as f64).sqrt())
+    }
+}
+
+struct SpotRequirementEvalResult<'a> {
+    requirement: &'a RequirementSpec,
+    value: Option<f64>,
+    from_memo: bool,
+}
+
+fn evaluate_batched_spot_requirements<'a>(
+    rows: &[Value],
+    source_rows: &[Value],
+    object_rows: &[Value],
+    requirements: &[&'a RequirementSpec],
+) -> Option<Vec<SpotRequirementEvalResult<'a>>> {
+    let first = *requirements.first()?;
+    let pattern = if first.operand == "SPOT_SIZE_RECT" {
+        "grid"
+    } else {
+        "annular"
+    };
+    let surface_index = image_surface_index(rows);
+    let ray_count = parse_spot_ray_count(&first.param4);
+    let source_rows_effective = source_rows_for_wavelength_param(source_rows, &first.param1);
+
+    let mut output = Vec::with_capacity(requirements.len());
+    let mut missing = Vec::new();
+    let mut missing_memo_keys = Vec::new();
+    let mut missing_objects = Vec::new();
+
+    for requirement in requirements.iter().copied() {
+        let selected = select_object_rows_for_requirement(object_rows, &requirement.param2);
+        if selected.len() != 1 {
+            return None;
+        }
+        let memo_key = build_spot_requirement_memo_key(
+            rows,
+            &source_rows_effective,
+            &selected,
+            requirement,
+            pattern,
+            ray_count,
+            surface_index,
+        );
+        if let Some(cached) = optimizer_spot_requirement_cache_get(&memo_key) {
+            output.push(SpotRequirementEvalResult {
+                requirement,
+                value: cached,
+                from_memo: true,
+            });
+        } else {
+            missing.push(requirement);
+            missing_memo_keys.push(memo_key);
+            missing_objects.push(selected[0].clone());
+        }
+    }
+
+    if missing.is_empty() {
+        return Some(output);
+    }
+
+    let response = run_native_spot_raytrace(NativeSpotRaytraceRequest {
+        optical_system_rows: rows.to_vec(),
+        source_rows: source_rows_effective,
+        object_rows: missing_objects,
+        surface_index: Some(surface_index),
+        ray_count: Some(ray_count),
+        ring_count: Some(10),
+        pattern: Some(pattern.to_string()),
+        wavelength_mode: Some("primary".to_string()),
+        independent_object_origins: true,
+        ray_series: Vec::new(),
+    })
+    .ok()?;
+    if response.series.len() != missing.len() {
+        return None;
+    }
+
+    for ((requirement, memo_key), series) in missing
+        .into_iter()
+        .zip(missing_memo_keys.into_iter())
+        .zip(response.series.iter())
+    {
+        let value = spot_metric_from_series(series, &requirement.param3);
+        optimizer_spot_requirement_cache_put(memo_key, value);
+        output.push(SpotRequirementEvalResult {
+            requirement,
+            value,
+            from_memo: false,
+        });
+    }
+
+    Some(output)
+}
+
+fn prefill_parallel_spot_cache<'a>(
+    rows: &[Value],
+    source_rows: &[Value],
+    object_rows: &[Value],
+    requirements: &'a [RequirementSpec],
+    operand_cache: &mut HashMap<&'a str, Option<f64>>,
+) -> HashSet<&'a str> {
+    let mut seen_cache_keys = HashSet::new();
+    let mut groups: HashMap<String, Vec<&RequirementSpec>> = HashMap::new();
+    for requirement in requirements {
+        if !requirement.enabled
+            || !matches!(
+                requirement.operand.as_str(),
+                "SPOT_SIZE_ANNULAR" | "SPOT_SIZE_RECT" | "SPOT_SIZE_CURRENT"
+            )
+            || !seen_cache_keys.insert(requirement.cache_key.as_str())
+        {
+            continue;
+        }
+        let pattern = if requirement.operand == "SPOT_SIZE_RECT" {
+            "grid"
+        } else {
+            "annular"
+        };
+        let group_key = format!(
+            "{}|{}|{}|{}",
+            pattern, requirement.param1, requirement.param4, requirement.param5
+        );
+        groups.entry(group_key).or_default().push(requirement);
+    }
+
+    let results = groups
+        .into_values()
+        .filter(|group| !group.is_empty())
+        .collect::<Vec<_>>()
+        .into_par_iter()
+        .filter_map(|group| {
+            let t0 = Instant::now();
+            let values =
+                evaluate_batched_spot_requirements(rows, source_rows, object_rows, &group)?;
+            let computed_count = values
+                .iter()
+                .filter(|entry| !entry.from_memo)
+                .count()
+                .max(1);
+            let share_nanos = t0.elapsed().as_nanos() / computed_count as u128;
+            Some((values, share_nanos))
+        })
+        .collect::<Vec<_>>();
+
+    let mut prefetched = HashSet::new();
+    for (values, share_nanos) in results {
+        for entry in values {
+            let requirement = entry.requirement;
+            let value = entry.value;
+            let cache_key = requirement.cache_key.as_str();
+            operand_cache.insert(cache_key, value);
+            prefetched.insert(cache_key);
+            if entry.from_memo {
+                optimizer_profile_record_cache_hit(cache_key, &requirement.operand);
+            } else {
+                optimizer_profile_record_operand_eval(cache_key, &requirement.operand, share_nanos);
+            }
+        }
+    }
+    prefetched
 }
 
 fn native_transverse_rms_um(
@@ -2346,7 +3601,10 @@ fn native_transverse_rms_um(
         ring_count: Some(10),
         pattern: Some("cross".to_string()),
         wavelength_mode: Some("primary".to_string()),
-        wavelength: Some(resolve_requirement_wavelength_um(source_rows, &req_spec.param1)),
+        wavelength: Some(resolve_requirement_wavelength_um(
+            source_rows,
+            &req_spec.param1,
+        )),
         component: Some(normalize_ta_component(&req_spec.param3).to_string()),
     };
 
@@ -2416,7 +3674,10 @@ fn evaluate_batched_transverse_rms<'a>(
         ring_count: Some(10),
         pattern: Some("cross".to_string()),
         wavelength_mode: Some("primary".to_string()),
-        wavelength: Some(resolve_requirement_wavelength_um(source_rows, &first.param1)),
+        wavelength: Some(resolve_requirement_wavelength_um(
+            source_rows,
+            &first.param1,
+        )),
         component: Some("total".to_string()),
     };
 
@@ -2467,7 +3728,8 @@ fn prefill_batched_transverse_rms_cache<'a>(
             continue;
         }
         let t0 = Instant::now();
-        let Some(results) = evaluate_batched_transverse_rms(rows, source_rows, object_rows, &group) else {
+        let Some(results) = evaluate_batched_transverse_rms(rows, source_rows, object_rows, &group)
+        else {
             continue;
         };
         let elapsed_nanos = t0.elapsed().as_nanos();
@@ -2507,7 +3769,7 @@ fn prefill_parallel_opd_rms_cache<'a>(
             continue;
         }
         let results: Vec<(&RequirementSpec, Option<f64>, u128)> = group
-            .par_iter()
+            .iter()
             .map(|req| {
                 let t0 = Instant::now();
                 let value = native_opd_rms_waves(rows, source_rows, object_rows, req);
@@ -2533,7 +3795,8 @@ fn native_spherical_aberration_um(
     req_spec: &RequirementSpec,
 ) -> Option<f64> {
     let wavelength = resolve_requirement_wavelength_um(source_rows, &req_spec.param1);
-    let series = run_native_spherical_aberration_for_requirement(rows, source_rows, object_rows, req_spec)?;
+    let series =
+        run_native_spherical_aberration_for_requirement(rows, source_rows, object_rows, req_spec)?;
     let points = series_points_for_wavelength(&series, wavelength)?;
     let paraxial = points.first()?.longitudinal_aberration;
     let marginal = points.last()?.longitudinal_aberration;
@@ -2547,7 +3810,8 @@ fn native_longitudinal_aberration_rms_um(
     req_spec: &RequirementSpec,
 ) -> Option<f64> {
     let wavelength = resolve_requirement_wavelength_um(source_rows, &req_spec.param1);
-    let series = run_native_spherical_aberration_for_requirement(rows, source_rows, object_rows, req_spec)?;
+    let series =
+        run_native_spherical_aberration_for_requirement(rows, source_rows, object_rows, req_spec)?;
     let points = series_points_for_wavelength(&series, wavelength)?;
     if points.len() < 2 {
         return None;
@@ -2649,7 +3913,11 @@ fn native_zernike_coeff(
             if j < 4 {
                 continue;
             }
-            let value = if unit == "um" { coeff * wavelength_um } else { *coeff };
+            let value = if unit == "um" {
+                coeff * wavelength_um
+            } else {
+                *coeff
+            };
             sum_sq += value * value;
         }
         return Some(sum_sq.sqrt());
@@ -2658,7 +3926,11 @@ fn native_zernike_coeff(
     let (n, m) = noll_to_nm(noll_index)?;
     let osa_index = osa_index_from_nm(n, m)?;
     let coeff = *coeffs_waves.get(osa_index).unwrap_or(&0.0);
-    Some(if unit == "um" { coeff * wavelength_um } else { coeff })
+    Some(if unit == "um" {
+        coeff * wavelength_um
+    } else {
+        coeff
+    })
 }
 
 fn zernike_points_from_opd_grid(grid: &[Vec<Option<f64>>]) -> Option<Vec<(f64, f64, f64)>> {
@@ -2680,7 +3952,11 @@ fn zernike_points_from_opd_grid(grid: &[Vec<Option<f64>>]) -> Option<Vec<(f64, f
             points.push((nx, ny, opd));
         }
     }
-    if points.is_empty() { None } else { Some(points) }
+    if points.is_empty() {
+        None
+    } else {
+        Some(points)
+    }
 }
 
 fn fit_zernike_weighted(points: &[(f64, f64, f64)], max_order: usize) -> Option<Vec<f64>> {
@@ -2696,7 +3972,8 @@ fn fit_zernike_weighted(points: &[(f64, f64, f64)], max_order: usize) -> Option<
         return None;
     }
 
-    let opd_mean = valid_points.iter().map(|(_, _, opd)| *opd).sum::<f64>() / valid_points.len() as f64;
+    let opd_mean =
+        valid_points.iter().map(|(_, _, opd)| *opd).sum::<f64>() / valid_points.len() as f64;
     for (_, _, opd) in &mut valid_points {
         *opd -= opd_mean;
     }
@@ -2803,7 +4080,10 @@ fn maybe_remove_zernike_outliers(points: Vec<(f64, f64, f64)>) -> Vec<(f64, f64,
     let Some(median) = median_finite(&mut values) else {
         return points;
     };
-    let mut abs_dev = values.iter().map(|v| (v - median).abs()).collect::<Vec<_>>();
+    let mut abs_dev = values
+        .iter()
+        .map(|v| (v - median).abs())
+        .collect::<Vec<_>>();
     let Some(mad) = median_finite(&mut abs_dev) else {
         return points;
     };
@@ -2944,7 +4224,9 @@ fn zernike_radial(n: usize, m_abs: usize, rho: f64) -> f64 {
     for k in 0..=k_max {
         let sign = if k % 2 == 0 { 1.0 } else { -1.0 };
         let coeff = sign * (factorial((n - k) as u64) as f64)
-            / ((factorial(k as u64) * factorial(((n + m_abs) / 2 - k) as u64) * factorial(((n - m_abs) / 2 - k) as u64)) as f64);
+            / ((factorial(k as u64)
+                * factorial(((n + m_abs) / 2 - k) as u64)
+                * factorial(((n - m_abs) / 2 - k) as u64)) as f64);
         radial += coeff * rho.powi((n - 2 * k) as i32);
     }
     radial
@@ -2992,7 +4274,11 @@ fn noll_to_nm(noll: usize) -> Option<(usize, isize)> {
 
 fn osa_index_from_nm(n: usize, m: isize) -> Option<usize> {
     let value = (n as isize) * ((n + 2) as isize) / 2 + m;
-    if value < 0 { None } else { Some(value as usize) }
+    if value < 0 {
+        None
+    } else {
+        Some(value as usize)
+    }
 }
 
 fn parse_zernike_unit(raw: &str) -> &'static str {
@@ -3032,7 +4318,12 @@ fn native_principal_point_for_range(
         .take(subsystem.len().saturating_sub(2))
         .filter(|row| !is_gap_optical_row(row) && !is_coord_trans_optical_row(row))
         .collect::<Vec<_>>();
-    if effective_surfaces.len() == 1 && effective_surfaces.first().map(|row| is_thin_lens_surface_row(row)).unwrap_or(false) {
+    if effective_surfaces.len() == 1
+        && effective_surfaces
+            .first()
+            .map(|row| is_thin_lens_surface_row(row))
+            .unwrap_or(false)
+    {
         return Some(0.0);
     }
 
@@ -3046,7 +4337,11 @@ fn native_principal_point_for_range(
     Some(reverse_metrics.bfl - reverse_metrics.efl)
 }
 
-fn resolve_subsystem_surface_range(rows: &[Value], req_spec: &RequirementSpec, allow_zoom_group: bool) -> Option<(usize, usize)> {
+fn resolve_subsystem_surface_range(
+    rows: &[Value],
+    req_spec: &RequirementSpec,
+    allow_zoom_group: bool,
+) -> Option<(usize, usize)> {
     let param2_raw = req_spec.param2.trim();
     let param3_raw = req_spec.param3.trim();
     let mode_raw = req_spec.param4.trim().to_ascii_uppercase();
@@ -3080,10 +4375,17 @@ fn resolve_subsystem_surface_range(rows: &[Value], req_spec: &RequirementSpec, a
 }
 
 fn min_max_surface_ids(surface_ids: &[usize]) -> Option<(usize, usize)> {
-    Some((surface_ids.iter().copied().min()?, surface_ids.iter().copied().max()?))
+    Some((
+        surface_ids.iter().copied().min()?,
+        surface_ids.iter().copied().max()?,
+    ))
 }
 
-fn block_scope_surface_ids(rows: &[Value], req_spec: &RequirementSpec, raw_scope: &str) -> Option<Vec<usize>> {
+fn block_scope_surface_ids(
+    rows: &[Value],
+    req_spec: &RequirementSpec,
+    raw_scope: &str,
+) -> Option<Vec<usize>> {
     let tokens = raw_scope
         .split(',')
         .map(str::trim)
@@ -3109,7 +4411,11 @@ fn block_scope_surface_ids(rows: &[Value], req_spec: &RequirementSpec, raw_scope
     collect_surface_ids_for_block_ids(rows, &matched_block_ids)
 }
 
-fn zoom_group_surface_ids(rows: &[Value], req_spec: &RequirementSpec, zoom_label: &str) -> Option<Vec<usize>> {
+fn zoom_group_surface_ids(
+    rows: &[Value],
+    req_spec: &RequirementSpec,
+    zoom_label: &str,
+) -> Option<Vec<usize>> {
     let target = zoom_label.trim().to_ascii_uppercase();
     if target.is_empty() {
         return None;
@@ -3128,7 +4434,11 @@ fn zoom_group_surface_ids(rows: &[Value], req_spec: &RequirementSpec, zoom_label
                 let zoom_group = block
                     .get("parameters")
                     .and_then(Value::as_object)
-                    .map(|params| value_to_string(params.get("zoomGroup")).trim().to_ascii_uppercase())
+                    .map(|params| {
+                        value_to_string(params.get("zoomGroup"))
+                            .trim()
+                            .to_ascii_uppercase()
+                    })
                     .unwrap_or_default();
                 if zoom_group == target && surface_count_from_block_type(&block_type) > 0 {
                     Some(block_id)
@@ -3137,7 +4447,8 @@ fn zoom_group_surface_ids(rows: &[Value], req_spec: &RequirementSpec, zoom_label
                 }
             })
             .collect::<Vec<_>>()
-    }).unwrap_or_default();
+    })
+    .unwrap_or_default();
 
     collect_surface_ids_for_block_ids(rows, &block_ids)
 }
@@ -3157,17 +4468,24 @@ fn block_ids_for_scope_token(req_spec: &RequirementSpec, token: &str) -> Vec<Str
                 if block_id.is_empty() {
                     return None;
                 }
-                let name = value_to_string(block.get("name")).trim().to_ascii_uppercase();
-                let block_type = value_to_string(block.get("type").or_else(|| block.get("blockType"))).trim().to_ascii_uppercase();
+                let name = value_to_string(block.get("name"))
+                    .trim()
+                    .to_ascii_uppercase();
+                let block_type =
+                    value_to_string(block.get("type").or_else(|| block.get("blockType")))
+                        .trim()
+                        .to_ascii_uppercase();
                 let candidate = format!("{}-{}", block_type, block_id.to_ascii_uppercase());
-                if block_id.to_ascii_uppercase() == target || name == target || candidate == target {
+                if block_id.to_ascii_uppercase() == target || name == target || candidate == target
+                {
                     Some(block_id)
                 } else {
                     None
                 }
             })
             .collect::<Vec<_>>()
-    }).unwrap_or_default()
+    })
+    .unwrap_or_default()
 }
 
 fn blocks_for_requirement_config<'a>(cfg: &'a Value, req_spec: &RequirementSpec) -> Vec<&'a Value> {
@@ -3181,7 +4499,11 @@ fn blocks_for_requirement_config<'a>(cfg: &'a Value, req_spec: &RequirementSpec)
     let config = configs
         .iter()
         .find(|entry| value_to_string(entry.get("id")).trim() == req_config_id)
-        .or_else(|| configs.iter().find(|entry| value_to_string(entry.get("id")).trim() == active_id.trim()))
+        .or_else(|| {
+            configs
+                .iter()
+                .find(|entry| value_to_string(entry.get("id")).trim() == active_id.trim())
+        })
         .or_else(|| configs.first());
 
     config
@@ -3204,7 +4526,9 @@ fn collect_surface_ids_for_block_ids(rows: &[Value], block_ids: &[String]) -> Op
         let Some(obj) = row.as_object() else {
             continue;
         };
-        let object_type = value_to_string(obj.get("object type").or_else(|| obj.get("object"))).trim().to_ascii_lowercase();
+        let object_type = value_to_string(obj.get("object type").or_else(|| obj.get("object")))
+            .trim()
+            .to_ascii_lowercase();
         if object_type == "object" || object_type == "image" {
             continue;
         }
@@ -3212,8 +4536,13 @@ fn collect_surface_ids_for_block_ids(rows: &[Value], block_ids: &[String]) -> Op
         if block_id.is_empty() || !block_ids.iter().any(|id| id == &block_id) {
             continue;
         }
-        let block_type = value_to_string(obj.get("_blockType").or_else(|| obj.get("blockType"))).trim().to_ascii_lowercase();
-        let surface_role = value_to_string(obj.get("_surfaceRole").or_else(|| obj.get("surfaceRole"))).trim().to_ascii_lowercase();
+        let block_type = value_to_string(obj.get("_blockType").or_else(|| obj.get("blockType")))
+            .trim()
+            .to_ascii_lowercase();
+        let surface_role =
+            value_to_string(obj.get("_surfaceRole").or_else(|| obj.get("surfaceRole")))
+                .trim()
+                .to_ascii_lowercase();
         if (block_type == "paraxial" || block_type == "thinlens") && surface_role == "back" {
             continue;
         }
@@ -3234,19 +4563,28 @@ fn collect_surface_ids_for_block_ids(rows: &[Value], block_ids: &[String]) -> Op
 fn surface_count_from_block_type(block_type_raw: &str) -> usize {
     match block_type_raw.trim().to_ascii_lowercase().as_str() {
         "gap" | "coordbreak" | "coordtrans" | "coordtransform" => 0,
-        "objectsurface" | "objectplane" | "stop" | "imagesurface" | "planarmirror" | "surface" | "paraxial" | "thinlens" => 1,
+        "objectsurface" | "objectplane" | "stop" | "imagesurface" | "planarmirror" | "surface"
+        | "paraxial" | "thinlens" => 1,
         "lens" | "toriclens" | "cementedlens" => 2,
         "doublet" | "triplet" | "prismgroup" | "group3" => 3,
         _ => 1,
     }
 }
 
-fn build_isolated_surface_range_system(rows: &[Value], start_surf: usize, end_surf: usize) -> Option<Vec<Value>> {
+fn build_isolated_surface_range_system(
+    rows: &[Value],
+    start_surf: usize,
+    end_surf: usize,
+) -> Option<Vec<Value>> {
     let (start_surf, end_surf) = expand_principal_point_surface_range(rows, start_surf, end_surf)?;
     build_subsystem_by_surface_ids(rows, start_surf, end_surf)
 }
 
-fn expand_principal_point_surface_range(rows: &[Value], start_surf: usize, end_surf: usize) -> Option<(usize, usize)> {
+fn expand_principal_point_surface_range(
+    rows: &[Value],
+    start_surf: usize,
+    end_surf: usize,
+) -> Option<(usize, usize)> {
     if rows.is_empty() || end_surf < start_surf {
         return None;
     }
@@ -3254,11 +4592,21 @@ fn expand_principal_point_surface_range(rows: &[Value], start_surf: usize, end_s
     let end_row = rows.iter().find_map(|row| {
         let obj = row.as_object()?;
         let id = obj.get("id").and_then(parse_usize_value)?;
-        if id == end_surf { Some(obj) } else { None }
+        if id == end_surf {
+            Some(obj)
+        } else {
+            None
+        }
     });
-    let end_block_id = end_row.map(|obj| value_to_string(obj.get("_blockId"))).unwrap_or_default();
+    let end_block_id = end_row
+        .map(|obj| value_to_string(obj.get("_blockId")))
+        .unwrap_or_default();
     let end_block_type = end_row
-        .map(|obj| value_to_string(obj.get("_blockType").or_else(|| obj.get("blockType"))).trim().to_ascii_lowercase())
+        .map(|obj| {
+            value_to_string(obj.get("_blockType").or_else(|| obj.get("blockType")))
+                .trim()
+                .to_ascii_lowercase()
+        })
         .unwrap_or_default();
 
     if (end_block_type == "paraxial" || end_block_type == "thinlens") && !end_block_id.is_empty() {
@@ -3272,8 +4620,14 @@ fn expand_principal_point_surface_range(rows: &[Value], start_surf: usize, end_s
             if value_to_string(obj.get("_blockId")).trim() != end_block_id {
                 continue;
             }
-            let block_type = value_to_string(obj.get("_blockType").or_else(|| obj.get("blockType"))).trim().to_ascii_lowercase();
-            let surface_role = value_to_string(obj.get("_surfaceRole").or_else(|| obj.get("surfaceRole"))).trim().to_ascii_lowercase();
+            let block_type =
+                value_to_string(obj.get("_blockType").or_else(|| obj.get("blockType")))
+                    .trim()
+                    .to_ascii_lowercase();
+            let surface_role =
+                value_to_string(obj.get("_surfaceRole").or_else(|| obj.get("surfaceRole")))
+                    .trim()
+                    .to_ascii_lowercase();
             if (block_type == "paraxial" || block_type == "thinlens") && surface_role == "back" {
                 if let Some(back_surface_id) = obj.get("id").and_then(parse_usize_value) {
                     normalized_end = normalized_end.max(back_surface_id);
@@ -3285,7 +4639,11 @@ fn expand_principal_point_surface_range(rows: &[Value], start_surf: usize, end_s
     Some((start_surf, normalized_end))
 }
 
-fn build_subsystem_by_surface_ids(rows: &[Value], start_surf: usize, end_surf: usize) -> Option<Vec<Value>> {
+fn build_subsystem_by_surface_ids(
+    rows: &[Value],
+    start_surf: usize,
+    end_surf: usize,
+) -> Option<Vec<Value>> {
     if rows.is_empty() || end_surf < start_surf {
         return None;
     }
@@ -3358,7 +4716,10 @@ fn create_reversed_isolated_optical_system(rows: &[Value]) -> Option<Vec<Value>>
         let mut reversed = obj.clone();
         let combined_power = obj.get("__cooptCombinedPower").and_then(parse_number);
         if combined_power.map(|v| v.is_finite()).unwrap_or(false) {
-            reversed.insert("__cooptCombinedPower".to_string(), Value::from(combined_power.unwrap_or(0.0)));
+            reversed.insert(
+                "__cooptCombinedPower".to_string(),
+                Value::from(combined_power.unwrap_or(0.0)),
+            );
             reversed.insert("radius".to_string(), Value::String("Infinity".to_string()));
         } else if let Some(radius) = obj.get("radius").and_then(parse_number) {
             if radius.is_finite() {
@@ -3368,12 +4729,30 @@ fn create_reversed_isolated_optical_system(rows: &[Value]) -> Option<Vec<Value>>
 
         if i > 1 {
             if let Some(prev_obj) = rows[i - 1].as_object() {
-                reversed.insert("thickness".to_string(), prev_obj.get("thickness").cloned().unwrap_or(Value::from(0.0)));
-                reversed.insert("material".to_string(), prev_obj.get("material").cloned().unwrap_or(Value::String(String::new())));
+                reversed.insert(
+                    "thickness".to_string(),
+                    prev_obj
+                        .get("thickness")
+                        .cloned()
+                        .unwrap_or(Value::from(0.0)),
+                );
+                reversed.insert(
+                    "material".to_string(),
+                    prev_obj
+                        .get("material")
+                        .cloned()
+                        .unwrap_or(Value::String(String::new())),
+                );
                 if let Some(rindex) = prev_obj.get("rindex").cloned() {
                     reversed.insert("rindex".to_string(), rindex);
                 }
-                if let Some(abbe) = prev_obj.get("abbe").or_else(|| prev_obj.get("Abbe")).or_else(|| prev_obj.get("vd")).or_else(|| prev_obj.get("Vd")).cloned() {
+                if let Some(abbe) = prev_obj
+                    .get("abbe")
+                    .or_else(|| prev_obj.get("Abbe"))
+                    .or_else(|| prev_obj.get("vd"))
+                    .or_else(|| prev_obj.get("Vd"))
+                    .cloned()
+                {
                     reversed.insert("abbe".to_string(), abbe);
                 }
             }
@@ -3429,8 +4808,13 @@ fn is_coord_trans_optical_row(row: &Value) -> bool {
     ];
     fields.into_iter().flatten().any(|value| {
         let s = value_to_string(Some(value)).trim().to_ascii_lowercase();
-        s == "ct" || s == "coordtrans" || s == "coordinatebreak" || s == "coord trans" || s == "coordinate break"
-            || s.contains("coord trans") || s.contains("coordinate break")
+        s == "ct"
+            || s == "coordtrans"
+            || s == "coordinatebreak"
+            || s == "coord trans"
+            || s == "coordinate break"
+            || s.contains("coord trans")
+            || s.contains("coordinate break")
     })
 }
 
@@ -3455,7 +4839,10 @@ fn is_gap_optical_row(row: &Value) -> bool {
         obj.get("Comment"),
     ];
     fields.into_iter().flatten().any(|value| {
-        let s = value_to_string(Some(value)).trim().to_ascii_lowercase().replace([' ', '_', '-'], "");
+        let s = value_to_string(Some(value))
+            .trim()
+            .to_ascii_lowercase()
+            .replace([' ', '_', '-'], "");
         s == "gap" || s == "airgap"
     })
 }
@@ -3464,9 +4851,14 @@ fn is_thin_lens_surface_row(row: &Value) -> bool {
     let Some(obj) = row.as_object() else {
         return false;
     };
-    let block_type = value_to_string(obj.get("_blockType").or_else(|| obj.get("blockType")).or_else(|| obj.get("block_type")).or_else(|| obj.get("blockTypeName")))
-        .trim()
-        .to_ascii_lowercase();
+    let block_type = value_to_string(
+        obj.get("_blockType")
+            .or_else(|| obj.get("blockType"))
+            .or_else(|| obj.get("block_type"))
+            .or_else(|| obj.get("blockTypeName")),
+    )
+    .trim()
+    .to_ascii_lowercase();
     block_type == "thinlens" || block_type == "paraxial"
 }
 
@@ -3501,9 +4893,15 @@ fn series_points_for_wavelength<'a>(
     let mut points = series
         .points
         .iter()
-        .filter(|point| point.pupil_coordinate.is_finite() && point.longitudinal_aberration.is_finite())
+        .filter(|point| {
+            point.pupil_coordinate.is_finite() && point.longitudinal_aberration.is_finite()
+        })
         .collect::<Vec<_>>();
-    points.sort_by(|a, b| a.pupil_coordinate.partial_cmp(&b.pupil_coordinate).unwrap_or(std::cmp::Ordering::Equal));
+    points.sort_by(|a, b| {
+        a.pupil_coordinate
+            .partial_cmp(&b.pupil_coordinate)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     Some(points)
 }
 
@@ -3538,7 +4936,10 @@ fn normalize_ta_component(raw: &str) -> &'static str {
     "total"
 }
 
-fn resolve_surface_row_by_param1<'a>(rows: &'a [Value], param1: &str) -> Option<(usize, &'a serde_json::Map<String, Value>)> {
+fn resolve_surface_row_by_param1<'a>(
+    rows: &'a [Value],
+    param1: &str,
+) -> Option<(usize, &'a serde_json::Map<String, Value>)> {
     let n = parse_usize_str(param1)?;
 
     // Prefer stable surface id match.
@@ -3584,7 +4985,14 @@ fn parse_radius_allow_inf(v: Option<&Value>) -> Option<f64> {
     None
 }
 
-fn toric_surface_sag(x: f64, y: f64, radius_x: f64, radius_y: f64, conic: f64, axis_deg: f64) -> f64 {
+fn toric_surface_sag(
+    x: f64,
+    y: f64,
+    radius_x: f64,
+    radius_y: f64,
+    conic: f64,
+    axis_deg: f64,
+) -> f64 {
     let axis = axis_deg.to_radians();
     let cos_a = axis.cos();
     let sin_a = axis.sin();
@@ -3611,7 +5019,11 @@ fn toric_surface_sag(x: f64, y: f64, radius_x: f64, radius_y: f64, conic: f64, a
     let sx = sag_axis(x_rot, radius_x).unwrap_or(0.0);
     let sy = sag_axis(y_rot, radius_y).unwrap_or(0.0);
     let s = sx + sy;
-    if s.is_finite() { s } else { 0.0 }
+    if s.is_finite() {
+        s
+    } else {
+        0.0
+    }
 }
 
 fn collect_ta_stats(series_list: &[NativeTransverseAberrationSeries]) -> (f64, usize) {
@@ -3634,7 +5046,9 @@ fn image_surface_index(rows: &[Value]) -> usize {
         let Some(obj) = row.as_object() else {
             continue;
         };
-        let object_type = value_to_string(obj.get("object type")).trim().to_lowercase();
+        let object_type = value_to_string(obj.get("object type"))
+            .trim()
+            .to_lowercase();
         if object_type == "image" {
             return i;
         }
@@ -3795,9 +5209,7 @@ fn primary_flag_truthy(v: &Value) -> bool {
         Value::Bool(b) => *b,
         Value::Number(n) => n.as_i64().map(|x| x == 1).unwrap_or(false),
         _ => {
-            let s = value_to_string(Some(v))
-                .trim()
-                .to_ascii_lowercase();
+            let s = value_to_string(Some(v)).trim().to_ascii_lowercase();
             s == "1"
                 || s == "true"
                 || s == "yes"
@@ -3816,8 +5228,9 @@ fn parse_spot_ray_count(param4: &str) -> u32 {
     if ray_count < 1 {
         ray_count = 501;
     }
-    if ray_count > 5000 {
-        ray_count = 5000;
+    const MAX_OPTIMIZER_SPOT_RAYS: i64 = 1024 * 1024;
+    if ray_count > MAX_OPTIMIZER_SPOT_RAYS {
+        ray_count = MAX_OPTIMIZER_SPOT_RAYS;
     }
     ray_count as u32
 }
@@ -3861,6 +5274,97 @@ fn select_object_rows_for_requirement(object_rows: &[Value], param2: &str) -> Ve
         return vec![object_rows[i0].clone()];
     }
     object_rows.to_vec()
+}
+
+fn hash_json_value_stable(value: &Value, hasher: &mut DefaultHasher) {
+    match value {
+        Value::Null => {
+            0u8.hash(hasher);
+        }
+        Value::Bool(v) => {
+            1u8.hash(hasher);
+            v.hash(hasher);
+        }
+        Value::Number(v) => {
+            2u8.hash(hasher);
+            v.to_string().hash(hasher);
+        }
+        Value::String(v) => {
+            3u8.hash(hasher);
+            v.hash(hasher);
+        }
+        Value::Array(values) => {
+            4u8.hash(hasher);
+            values.len().hash(hasher);
+            for item in values {
+                hash_json_value_stable(item, hasher);
+            }
+        }
+        Value::Object(map) => {
+            5u8.hash(hasher);
+            let mut keys = map.keys().collect::<Vec<_>>();
+            keys.sort();
+            keys.len().hash(hasher);
+            for key in keys {
+                key.hash(hasher);
+                if let Some(v) = map.get(key) {
+                    hash_json_value_stable(v, hasher);
+                }
+            }
+        }
+    }
+}
+
+fn hash_json_slice_stable(slice: &[Value], hasher: &mut DefaultHasher) {
+    slice.len().hash(hasher);
+    for value in slice {
+        hash_json_value_stable(value, hasher);
+    }
+}
+
+fn build_spot_requirement_memo_key(
+    rows: &[Value],
+    source_rows_effective: &[Value],
+    object_rows_effective: &[Value],
+    req_spec: &RequirementSpec,
+    pattern: &str,
+    ray_count: u32,
+    surface_index: usize,
+) -> String {
+    let mut hasher = DefaultHasher::new();
+    hash_json_slice_stable(rows, &mut hasher);
+    hash_json_slice_stable(source_rows_effective, &mut hasher);
+    hash_json_slice_stable(object_rows_effective, &mut hasher);
+    req_spec.cache_key.hash(&mut hasher);
+    pattern.hash(&mut hasher);
+    ray_count.hash(&mut hasher);
+    surface_index.hash(&mut hasher);
+    let digest = hasher.finish();
+    format!("spot|{}|{:016x}", req_spec.cache_key, digest)
+}
+
+fn optimizer_spot_requirement_cache_get(key: &str) -> Option<Option<f64>> {
+    let Ok(cache) = OPTIMIZER_SPOT_REQUIREMENT_CACHE.lock() else {
+        return None;
+    };
+    cache.map.get(key).copied()
+}
+
+fn optimizer_spot_requirement_cache_put(key: String, value: Option<f64>) {
+    let Ok(mut cache) = OPTIMIZER_SPOT_REQUIREMENT_CACHE.lock() else {
+        return;
+    };
+    if !cache.map.contains_key(&key) {
+        cache.order.push_back(key.clone());
+    }
+    cache.map.insert(key, value);
+    while cache.order.len() > OPTIMIZER_SPOT_REQUIREMENT_CACHE_CAP {
+        if let Some(evict_key) = cache.order.pop_front() {
+            cache.map.remove(&evict_key);
+        } else {
+            break;
+        }
+    }
 }
 
 fn collect_invalid_requirements(
@@ -3942,9 +5446,7 @@ fn is_variable_flag(v: &Value) -> bool {
     match v {
         Value::String(s) => {
             let t = s.trim();
-            t.eq_ignore_ascii_case("v")
-                || t.eq_ignore_ascii_case("true")
-                || t == "1"
+            t.eq_ignore_ascii_case("v") || t.eq_ignore_ascii_case("true") || t == "1"
         }
         Value::Bool(b) => *b,
         Value::Number(n) => n.as_i64().unwrap_or_default() != 0,
@@ -4021,7 +5523,10 @@ fn set_numeric_field(rows: &mut [Value], row_index: usize, field_key: &str, valu
         .unwrap_or(false);
 
     if should_store_as_string {
-        obj.insert(field_key.to_string(), Value::String(format_float_for_cell(value)));
+        obj.insert(
+            field_key.to_string(),
+            Value::String(format_float_for_cell(value)),
+        );
     } else {
         obj.insert(field_key.to_string(), Value::from(value));
     }
@@ -4080,6 +5585,349 @@ fn parse_number_from_str(s: &str) -> Option<f64> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn batched_spot_fields_match_individual_evaluations() {
+        OPTIMIZER_STOP_REQUESTED.store(false, Ordering::SeqCst);
+        let rows = vec![
+            serde_json::json!({
+                "id": 0, "object type": "Object", "surfType": "Spherical",
+                "radius": "INF", "thickness": 10.0, "material": "AIR", "semidia": 10.0
+            }),
+            serde_json::json!({
+                "id": 1, "object type": "Stop", "surfType": "Spherical",
+                "radius": "INF", "thickness": 20.0, "material": "AIR", "semidia": 5.0
+            }),
+            serde_json::json!({
+                "id": 2, "object type": "Image", "surfType": "Spherical",
+                "radius": "INF", "thickness": 0.0, "material": "AIR", "semidia": 10.0
+            }),
+        ];
+        let source_rows = vec![serde_json::json!({
+            "id": 1, "wavelength": 0.5875618, "weight": 1,
+            "primary": "Primary Wavelength"
+        })];
+        let object_rows = vec![
+            serde_json::json!({
+                "id": 1, "name": "Field-0", "position": "Rectangle",
+                "xHeight": 0.0, "yHeight": 0.0
+            }),
+            serde_json::json!({
+                "id": 2, "name": "Field-1", "position": "Rectangle",
+                "xHeight": 0.0, "yHeight": 4.0
+            }),
+        ];
+        let requirement_rows = vec![
+            serde_json::json!({
+                "id": "spot-field-1", "enabled": true, "operand": "SPOT_SIZE_ANNULAR",
+                "op": "<=", "target": 0.0, "weight": 1.0,
+                "param1": "1", "param2": "1", "param3": "rms", "param4": "16"
+            }),
+            serde_json::json!({
+                "id": "spot-field-2", "enabled": true, "operand": "SPOT_SIZE_ANNULAR",
+                "op": "<=", "target": 0.0, "weight": 1.0,
+                "param1": "1", "param2": "2", "param3": "rms", "param4": "16"
+            }),
+        ];
+        let requirements = collect_requirements(&requirement_rows, "");
+        let individual = requirements
+            .iter()
+            .map(|requirement| {
+                native_spot_size_um(&rows, &source_rows, &object_rows, requirement, "annular")
+                    .expect("individual Spot evaluation should succeed")
+            })
+            .collect::<Vec<_>>();
+        let requirement_refs = requirements.iter().collect::<Vec<_>>();
+        let batched = evaluate_batched_spot_requirements(
+            &rows,
+            &source_rows,
+            &object_rows,
+            &requirement_refs,
+        )
+        .expect("batched Spot evaluation should succeed");
+
+        assert_eq!(batched.len(), individual.len());
+        for (index, entry) in batched.iter().enumerate() {
+            let actual = entry.value.expect("batched Spot metric should be finite");
+            let expected = individual[index];
+            let tolerance = 1e-10 * expected.abs().max(1.0);
+            assert!((actual - expected).abs() <= tolerance);
+        }
+    }
+
+    #[test]
+    fn candidate_batch_preserves_order_and_configuration_scope() {
+        OPTIMIZER_STOP_REQUESTED.store(false, Ordering::SeqCst);
+        let requirement_rows = vec![
+            serde_json::json!({
+                "id": "wide-objd", "configId": "wide", "enabled": true,
+                "operand": "OBJD", "op": "=", "target": 0.0, "weight": 1.0
+            }),
+            serde_json::json!({
+                "id": "tele-objd", "configId": "tele", "enabled": true,
+                "operand": "OBJD", "op": "=", "target": 0.0, "weight": 1.0
+            }),
+        ];
+        let candidates = vec![
+            HashMap::from([
+                (
+                    "wide".to_string(),
+                    vec![serde_json::json!({ "thickness": 5.0 })],
+                ),
+                (
+                    "tele".to_string(),
+                    vec![serde_json::json!({ "thickness": 50.0 })],
+                ),
+            ]),
+            HashMap::from([
+                (
+                    "wide".to_string(),
+                    vec![serde_json::json!({ "thickness": 7.0 })],
+                ),
+                (
+                    "tele".to_string(),
+                    vec![serde_json::json!({ "thickness": 70.0 })],
+                ),
+            ]),
+        ];
+
+        let response = evaluate_optimizer_candidates(EvaluateOptimizerCandidatesRequest {
+            candidates,
+            candidate_deltas: Vec::new(),
+            candidate_vectors: Vec::new(),
+            variable_bindings: None,
+            session_id: None,
+            reset_session: false,
+            base_rows_by_config: None,
+            source_rows: Vec::new(),
+            object_rows: Vec::new(),
+            system_requirements_rows: requirement_rows,
+            active_config_id: Some(Value::String("wide".to_string())),
+        })
+        .expect("candidate batch should evaluate");
+
+        assert_eq!(response.currents_per_candidate.len(), 2);
+        assert_eq!(
+            response.currents_per_candidate[0],
+            vec![Some(5.0), Some(50.0)]
+        );
+        assert_eq!(
+            response.currents_per_candidate[1],
+            vec![Some(7.0), Some(70.0)]
+        );
+    }
+
+    #[test]
+    fn candidate_delta_session_matches_full_row_batch() {
+        OPTIMIZER_STOP_REQUESTED.store(false, Ordering::SeqCst);
+        let requirement_rows = vec![serde_json::json!({
+            "id": "wide-objd", "configId": "wide", "enabled": true,
+            "operand": "OBJD", "op": "=", "target": 0.0, "weight": 1.0
+        })];
+        let base_rows_by_config = HashMap::from([(
+            "wide".to_string(),
+            vec![serde_json::json!({ "thickness": 5.0, "radius": 40.0 })],
+        )]);
+        let full = evaluate_optimizer_candidates(EvaluateOptimizerCandidatesRequest {
+            candidates: vec![HashMap::from([(
+                "wide".to_string(),
+                vec![serde_json::json!({ "thickness": 7.0, "radius": 40.0 })],
+            )])],
+            candidate_deltas: Vec::new(),
+            candidate_vectors: Vec::new(),
+            variable_bindings: None,
+            session_id: None,
+            reset_session: false,
+            base_rows_by_config: None,
+            source_rows: Vec::new(),
+            object_rows: Vec::new(),
+            system_requirements_rows: requirement_rows.clone(),
+            active_config_id: Some(Value::String("wide".to_string())),
+        })
+        .expect("full-row batch should evaluate");
+        let delta = evaluate_optimizer_candidates(EvaluateOptimizerCandidatesRequest {
+            candidates: Vec::new(),
+            candidate_deltas: vec![vec![CandidateCellUpdate {
+                config_id: "wide".to_string(),
+                row_index: 0,
+                field_key: "thickness".to_string(),
+                remove: false,
+                value: serde_json::json!(7.0),
+            }]],
+            candidate_vectors: Vec::new(),
+            variable_bindings: None,
+            session_id: Some("candidate-delta-parity".to_string()),
+            reset_session: true,
+            base_rows_by_config: Some(base_rows_by_config),
+            source_rows: Vec::new(),
+            object_rows: Vec::new(),
+            system_requirements_rows: requirement_rows,
+            active_config_id: Some(Value::String("wide".to_string())),
+        })
+        .expect("delta batch should evaluate");
+
+        assert_eq!(delta.currents_per_candidate, full.currents_per_candidate);
+        assert!(!delta.session_reused);
+        assert_eq!(delta.applied_update_count, 1);
+
+        let reused = evaluate_optimizer_candidates(EvaluateOptimizerCandidatesRequest {
+            candidates: Vec::new(),
+            candidate_deltas: vec![vec![CandidateCellUpdate {
+                config_id: "wide".to_string(),
+                row_index: 0,
+                field_key: "thickness".to_string(),
+                remove: false,
+                value: serde_json::json!(9.0),
+            }]],
+            candidate_vectors: Vec::new(),
+            variable_bindings: None,
+            session_id: Some("candidate-delta-parity".to_string()),
+            reset_session: false,
+            base_rows_by_config: None,
+            source_rows: Vec::new(),
+            object_rows: Vec::new(),
+            system_requirements_rows: Vec::new(),
+            active_config_id: None,
+        })
+        .expect("stored delta session should evaluate without repeated metadata");
+        assert_eq!(reused.currents_per_candidate, vec![vec![Some(9.0)]]);
+        assert!(reused.session_reused);
+        assert_eq!(reused.applied_update_count, 1);
+        optimizer_drop_session(OptimizerDropSessionRequest {
+            session_id: "candidate-delta-parity".to_string(),
+        });
+    }
+
+    #[test]
+    fn candidate_vector_session_matches_full_row_batch() {
+        OPTIMIZER_STOP_REQUESTED.store(false, Ordering::SeqCst);
+        let requirement_rows = vec![serde_json::json!({
+            "id": "wide-objd", "configId": "wide", "enabled": true,
+            "operand": "OBJD", "op": "=", "target": 0.0, "weight": 1.0
+        })];
+        let response = evaluate_optimizer_candidates(EvaluateOptimizerCandidatesRequest {
+            candidates: Vec::new(),
+            candidate_deltas: Vec::new(),
+            candidate_vectors: vec![vec![7.0], vec![9.0]],
+            variable_bindings: Some(vec![CandidateVariableBinding {
+                variable_index: 0,
+                config_id: "wide".to_string(),
+                row_index: 0,
+                field_key: "thickness".to_string(),
+                input_baseline: 5.0,
+                output_baseline: 5.0,
+                slope: 1.0,
+            }]),
+            session_id: Some("candidate-vector-parity".to_string()),
+            reset_session: true,
+            base_rows_by_config: Some(HashMap::from([(
+                "wide".to_string(),
+                vec![serde_json::json!({ "thickness": 5.0 })],
+            )])),
+            source_rows: Vec::new(),
+            object_rows: Vec::new(),
+            system_requirements_rows: requirement_rows,
+            active_config_id: Some(Value::String("wide".to_string())),
+        })
+        .expect("vector batch should evaluate");
+
+        assert_eq!(
+            response.currents_per_candidate,
+            vec![vec![Some(7.0)], vec![Some(9.0)]]
+        );
+        assert_eq!(response.applied_update_count, 2);
+        optimizer_drop_session(OptimizerDropSessionRequest {
+            session_id: "candidate-vector-parity".to_string(),
+        });
+    }
+
+    #[test]
+    fn parallel_augmented_gradient_matches_serial_finite_difference() {
+        OPTIMIZER_STOP_REQUESTED.store(false, Ordering::SeqCst);
+        let mut rows = vec![
+            serde_json::json!({ "thickness": 5.0, "radius": 40.0 }),
+            serde_json::json!({ "thickness": 2.0, "radius": -35.0 }),
+        ];
+        let vars = vec![
+            VariableSpec {
+                row_index: 0,
+                field_key: "thickness".to_string(),
+                id: "v0".to_string(),
+                baseline: 4.5,
+                scale: 1.0,
+                step: 0.1,
+            },
+            VariableSpec {
+                row_index: 1,
+                field_key: "radius".to_string(),
+                id: "v1".to_string(),
+                baseline: -30.0,
+                scale: 10.0,
+                step: 0.1,
+            },
+        ];
+        let requirements = Vec::new();
+        let e0 = evaluate_state(&rows, &[], &[], &vars, &requirements);
+        let f0 = e0.score + 2.0 * e0.squared_violation_score;
+        let serial = vars
+            .iter()
+            .map(|variable| {
+                let x0 = get_numeric_field(&rows, variable.row_index, &variable.field_key)
+                    .unwrap_or(variable.baseline);
+                let h = (variable.scale * 1e-3).max(MIN_STEP);
+                let mut trial_rows = rows.clone();
+                set_numeric_field(
+                    &mut trial_rows,
+                    variable.row_index,
+                    &variable.field_key,
+                    x0 + h,
+                );
+                let e1 = evaluate_state(&trial_rows, &[], &[], &vars, &requirements);
+                (e1.score + 2.0 * e1.squared_violation_score - f0) / h
+            })
+            .collect::<Vec<_>>();
+
+        let parallel =
+            approximate_augmented_gradient(&mut rows, &[], &[], &vars, &requirements, 2.0);
+
+        assert_eq!(parallel, serial);
+    }
+
+    #[test]
+    fn kkt_augmented_cost_uses_independent_squared_violations() {
+        let rows = vec![serde_json::json!({ "thickness": 7.0 })];
+        let mut first = make_requirement("", "", "");
+        first.operand = "OBJD".to_string();
+        first.op = "<=".to_string();
+        first.target = 4.0;
+        first.cache_key = build_requirement_cache_key(
+            &first.operand,
+            &first.param1,
+            &first.param2,
+            &first.param3,
+            &first.param4,
+            &first.param5,
+            &first.op,
+        );
+        let mut second = first.clone();
+        second.target = 3.0;
+        let (score, violation, squared_violation, equal_violation, inequal_violation) =
+            evaluate_requirements(&rows, &[], &[], &[first, second]);
+
+        let eval = EvalState {
+            geometry_merit: 0.0,
+            requirement_score: score,
+            violation_score: violation,
+            squared_violation_score: squared_violation,
+            equal_violation,
+            inequal_violation,
+            score,
+        };
+
+        assert_eq!(score, 7.0);
+        assert_eq!(squared_violation, 25.0);
+        assert_eq!(augmented_cost(eval, 2.0, 4.0), 67.0);
+    }
+
     fn make_requirement(param2: &str, param3: &str, param4: &str) -> RequirementSpec {
         let operand = "PP1".to_string();
         let op = "=".to_string();
@@ -4092,7 +5940,15 @@ mod tests {
             id: "req-1".to_string(),
             config_id: "cfg-1".to_string(),
             enabled: true,
-            cache_key: build_requirement_cache_key(&operand, &param1, &param2_string, &param3_string, &param4_string, &param5, &op),
+            cache_key: build_requirement_cache_key(
+                &operand,
+                &param1,
+                &param2_string,
+                &param3_string,
+                &param4_string,
+                &param5,
+                &op,
+            ),
             operand,
             op,
             target: 0.0,
@@ -4135,6 +5991,63 @@ mod tests {
     }
 
     #[test]
+    fn evaluates_surface_distance_by_string_ids_and_skips_coordinate_rows() {
+        let rows = vec![
+            serde_json::json!({ "id": "object", "object type": "Object", "thickness": "Infinity" }),
+            serde_json::json!({ "id": "surface-a", "thickness": 2.5 }),
+            serde_json::json!({ "id": "coordinate", "object type": "Coordinate Break", "thickness": 100.0 }),
+            serde_json::json!({ "id": "gap", "__cooptGapThickness": 1.25 }),
+            serde_json::json!({ "id": "surface-b", "thickness": 4.0 }),
+        ];
+
+        assert_eq!(
+            evaluate_surface_distance(&rows, "surface-a", "surface-b"),
+            Some(3.75)
+        );
+        assert_eq!(
+            evaluate_surface_distance(&rows, "surface-b", "surface-a"),
+            Some(3.75)
+        );
+    }
+
+    #[test]
+    fn evaluates_surface_distance_by_one_based_row_position() {
+        let rows = vec![
+            serde_json::json!({ "id": "object", "object type": "Object", "thickness": "Infinity" }),
+            serde_json::json!({ "id": "first", "thickness": 3.0 }),
+            serde_json::json!({ "id": "second", "thickness": 2.0 }),
+            serde_json::json!({ "id": "third", "thickness": 1.0 }),
+        ];
+
+        assert_eq!(evaluate_surface_distance(&rows, "2", "4"), Some(5.0));
+        assert_eq!(
+            evaluate_surface_distance(&rows, "Surface 2", "4: third"),
+            Some(5.0)
+        );
+        assert_eq!(
+            evaluate_surface_distance(&rows, "Surf 2", "Surface 2"),
+            Some(0.0)
+        );
+        assert_eq!(evaluate_surface_distance(&rows, "missing", "4"), None);
+    }
+
+    #[test]
+    fn resolves_labeled_surface_numbers_as_ids_before_row_positions() {
+        let rows = vec![
+            serde_json::json!({ "id": 0, "object type": "Object", "thickness": "Infinity" }),
+            serde_json::json!({ "id": 1, "thickness": 3.0 }),
+            serde_json::json!({ "id": 2, "thickness": 2.0 }),
+            serde_json::json!({ "id": 3, "thickness": 1.0 }),
+        ];
+
+        assert_eq!(evaluate_surface_distance(&rows, "1", "3"), Some(5.0));
+        assert_eq!(
+            evaluate_surface_distance(&rows, "Surface 1", "Surf 3"),
+            Some(5.0)
+        );
+    }
+
+    #[test]
     fn resolves_zoom_group_scope_to_surface_range() {
         let rows = sample_rows();
         let req = make_requirement("A", "", "ZG");
@@ -4154,6 +6067,34 @@ mod tests {
         let range = resolve_subsystem_surface_range(&rows, &req, false);
 
         assert_eq!(range, Some((4, 5)));
+    }
+
+    #[test]
+    fn includes_blank_qcon_coefficients_marked_for_optimization() {
+        let rows = vec![
+            serde_json::json!({
+                "id": 12,
+                "surfType": "Qcon",
+                "coef1": "",
+                "optimizeCoef1": "V",
+                "coef2": "0.25",
+                "optimizeCoef2": "V",
+            }),
+            serde_json::json!({
+                "id": 13,
+                "surfType": "Spherical",
+                "coef1": "",
+                "optimizeCoef1": "V",
+            }),
+        ];
+
+        let vars = collect_optimizable_variables(&rows);
+
+        assert_eq!(vars.len(), 2);
+        assert_eq!(vars[0].id, "12:coef1");
+        assert_eq!(vars[0].baseline, 0.0);
+        assert_eq!(vars[1].id, "12:coef2");
+        assert_eq!(vars[1].baseline, 0.25);
     }
 }
 
@@ -4202,5 +6143,9 @@ fn to_finite_number(v: Option<&Value>, default: f64) -> f64 {
     let Some(x) = v.and_then(parse_number) else {
         return default;
     };
-    if x.is_finite() { x } else { default }
+    if x.is_finite() {
+        x
+    } else {
+        default
+    }
 }

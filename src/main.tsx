@@ -1,7 +1,9 @@
+import { uiText } from './shared/ui-language';
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./app/App";
 import "./app.css";
+import { installAppearance } from "./shared/appearance";
 import "../core/undo-history.ts";
 
 function initializeGA(measurementId: string): void {
@@ -71,7 +73,7 @@ function installVersionUpdatePrompt(): void {
       if (!latestKey || latestKey === currentKey) return;
 
       (window as any).__cooptVersionPromptDone = true;
-      const reloadNow = window.confirm('新しいバージョンがあります。再読み込みしますか？\nA new version is available. Reload now?');
+      const reloadNow = window.confirm(uiText('A new version is available. Reload now?'));
       if (reloadNow) {
         window.location.reload();
       }
@@ -129,6 +131,7 @@ const bootReactApp = () => {
   window.dispatchEvent(new CustomEvent('coopt:react-mounted'));
 };
 
+installAppearance();
 bootReactApp();
 
 // Load the legacy main module after first paint so startup UI is not blocked.

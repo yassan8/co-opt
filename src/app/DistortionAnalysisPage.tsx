@@ -1,8 +1,14 @@
+import { uiText } from '../shared/ui-language';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import Plotly from 'plotly.js-dist-min';
+import { detectConjugateType } from '../../utils/conjugate-detection.ts';
 import { plotDistortionPercent, plotGridDistortion } from '../../evaluation/aberrations/distortion-plot.ts';
-import { calculateDistortionData, calculateGridDistortion } from '../../evaluation/aberrations/distortion.ts';
+import { applyDistortionHorizontalOffset as applySharedDistortionHorizontalOffset } from '../../evaluation/aberrations/distortion-display.ts';
+import { normalizeDistortionSeriesLinearReference } from '../../evaluation/aberrations/distortion-normalization.ts';
 import { runNativeDistortion, runNativeGridDistortion } from '../../src/desktop/ipc/client.ts';
 import { isTauriRuntime } from '../../src/desktop/runtime.ts';
+import { hasAnamorphicIdealThinLens } from '../../utils/ideal-thin-lens.ts';
+import { AnalysisGridSamplingField } from './AnalysisGridSamplingField';
 
 export type DistortionAnalysisType = 'distortion' | 'distortion-grid';
 
@@ -11,30 +17,19 @@ function safeCall<T>(fn: () => T, fallback: T): T {
 }
 
 function formatRuntimeInfo(runtimeLabel: 'tauri' | 'web', backendLabel?: string): string {
+  const backend = String(backendLabel || '').toLowerCase();
+  const effectiveRuntime = backend.includes('rust-wasm')
+    ? 'rust/wasm'
+    : runtimeLabel;
   const base = backendLabel
-    ? `runtime=${runtimeLabel}, backend=${backendLabel}`
-    : `runtime=${runtimeLabel}`;
-  if (runtimeLabel === 'web') {
-    return `${base} (native backend unavailable in browser mode)`;
-  }
+    ? `runtime=${effectiveRuntime}, backend=${backendLabel}`
+    : `runtime=${effectiveRuntime}`;
   return base;
 }
 
-let plotlyLoadPromise: Promise<void> | null = null;
 function loadPlotly(): Promise<void> {
-  if ((window as any).Plotly) return Promise.resolve();
-  if (plotlyLoadPromise) return plotlyLoadPromise;
-  plotlyLoadPromise = new Promise<void>((resolve, reject) => {
-    const s = document.createElement('script');
-    s.src = 'https://cdn.plot.ly/plotly-2.32.0.min.js';
-    s.onload = () => resolve();
-    s.onerror = () => {
-      plotlyLoadPromise = null;
-      reject(new Error('Failed to load Plotly from CDN'));
-    };
-    document.head.appendChild(s);
-  });
-  return plotlyLoadPromise;
+  if (!(window as any).Plotly) (window as any).Plotly = Plotly;
+  return Promise.resolve();
 }
 
 function getPrimaryWavelength(): number {
@@ -49,7 +44,7 @@ function getPrimaryWavelength(): number {
   return 0.5876;
 }
 
-function normalizeDistortionObjectRows(objectRows: any[], opticalSystemRows: any[], sourceRows: any[]): any[] {
+export function normalizeDistortionObjectRows(objectRows: any[], opticalSystemRows: any[], sourceRows: any[]): any[] {
   const rows = Array.isArray(objectRows) ? objectRows : [];
   const wavelength = (() => {
     const source = Array.isArray(sourceRows) ? sourceRows : [];
@@ -68,8 +63,7 @@ function normalizeDistortionObjectRows(objectRows: any[], opticalSystemRows: any
     }
     return fallback;
   })();
-  const thickness = Number(opticalSystemRows?.[0]?.thickness);
-  const conjugateType = Number.isFinite(thickness) && thickness < 1e9 ? 'finite' : 'infinite';
+  const conjugateType = detectConjugateType(opticalSystemRows);
 
   return rows.map((row) => {
     if (!row || typeof row !== 'object') return row;
@@ -88,7 +82,7 @@ function normalizeDistortionObjectRows(objectRows: any[], opticalSystemRows: any
             return {
               ...normalized,
               ...effective,
-              position: effective?.__cooptEffectivePosition ?? effective?.position ?? normalized.position,
+              position: normalized.position,
               __cooptOriginalPosition: normalized.position,
             };
           }
@@ -141,25 +135,32 @@ function inferObjectFieldMode(objects: any[]): 'angle' | 'height' {
   return hasNumericHeight ? 'height' : 'angle';
 }
 
-function deriveFieldValues(objectRows: any[]): { fieldValues: number[]; heightMode: boolean } {
+function deriveFieldValues(objectRows: any[], requestedSamplePoints?: number): { fieldValues: number[]; heightMode: boolean } {
   const mode = inferObjectFieldMode(objectRows);
+  const parsedPoints = Number.isFinite(Number(requestedSamplePoints))
+    ? Math.floor(Number(requestedSamplePoints))
+    : 101;
+  const samplePoints = Math.max(3, Math.min(1001, parsedPoints));
   if (mode === 'height') {
     const heights = objectRows
-      .map((o) => parseFloat(o?.yHeight ?? o?.y ?? o?.height ?? o?.y_height ?? Number.NaN))
+      .map((o) => {
+        const pos = String(o?.__cooptOriginalPosition ?? o?.position ?? '').toLowerCase();
+        if (pos.includes('imageheight')) {
+          const targetY = Number(o?.__cooptImageHeightTarget?.y);
+          if (Number.isFinite(targetY)) return targetY;
+        }
+        return parseFloat(o?.yHeight ?? o?.y ?? o?.height ?? o?.y_height ?? Number.NaN);
+      })
       .filter((v) => Number.isFinite(v));
-    if (!heights.length) return { fieldValues: [0.001], heightMode: true };
-    let minH = Math.min(...heights);
-    let maxH = Math.max(...heights);
-    if (minH <= 0) {
-      minH = 0.001;
-      if (maxH < minH) maxH = minH;
-    }
+    if (!heights.length) return { fieldValues: [0], heightMode: true };
+    const minH = 0;
+    const maxH = Math.max(0, ...heights.map((v) => Math.abs(v)));
     if (minH === maxH) return { fieldValues: [minH], heightMode: true };
-    const pts = 10;
-    const fieldValues = Array.from({ length: pts }, (_, i) => {
-      const t = i / (pts - 1);
+    const fieldValues = Array.from({ length: samplePoints }, (_, i) => {
+      const t = i / (samplePoints - 1);
       return parseFloat((minH + (maxH - minH) * t).toFixed(6));
     });
+
     return { fieldValues, heightMode: true };
   }
 
@@ -193,18 +194,15 @@ function deriveDisplayFieldValues(originalObjectRows: any[], fallbackFieldValues
   if (!tags.some((tag) => tag.includes('imageheight'))) return fallbackFieldValues;
 
   const sampleCount = Math.max(1, Array.isArray(fallbackFieldValues) ? fallbackFieldValues.length : 0);
+  if (sampleCount <= 1) return fallbackFieldValues;
   const heights = rows
     .map((o) => parseFloat(o?.yHeightAngle ?? o?.y ?? o?.height ?? o?.yHeight ?? o?.y_height ?? Number.NaN))
     .filter((v) => Number.isFinite(v));
   if (!heights.length) return fallbackFieldValues;
 
-  let minH = Math.min(...heights);
-  let maxH = Math.max(...heights);
-  if (minH <= 0) {
-    minH = 0.001;
-    if (maxH < minH) maxH = minH;
-  }
-  if (sampleCount === 1 || minH === maxH) return [parseFloat(maxH.toFixed(6))];
+  const minH = 0;
+  const maxH = Math.max(0, ...heights.map((v) => Math.abs(v)));
+  if (minH === maxH) return fallbackFieldValues;
 
   return Array.from({ length: sampleCount }, (_, i) => {
     const t = i / (sampleCount - 1);
@@ -244,14 +242,10 @@ function sanitizeDistortionData(dataList: any[]): any[] {
     for (let i = 0; i < n; i++) {
       const y = Number(ys[i]);
       const xRaw = xs[i];
-      const x = (typeof xRaw === 'number' && Number.isFinite(xRaw) && Math.abs(xRaw) <= 50)
+      let x = (typeof xRaw === 'number' && Number.isFinite(xRaw))
         ? xRaw
         : null;
       if (!Number.isFinite(y)) continue;
-      // Skip fields where distortion could not be computed (null chief ray).
-      // These create visual gaps/breaks in the Plotly line; genuine missing
-      // hardware data is better omitted than shown as a disconnected segment.
-      if (x === null) continue;
       outX.push(x);
       outY.push(y);
     }
@@ -266,6 +260,103 @@ function sanitizeDistortionData(dataList: any[]): any[] {
     const xs = Array.isArray(d?.distortionPercent) ? d.distortionPercent : [];
     if (ys.length === 0 || xs.length === 0) return false;
     return xs.some((v: any) => typeof v === 'number' && Number.isFinite(v));
+  });
+}
+
+function applyDistortionHorizontalOffset(dataList: any[]): any[] {
+  return (Array.isArray(dataList) ? dataList : []).map((data) => {
+    const xs = Array.isArray(data?.distortionPercent) ? data.distortionPercent : [];
+    const ys = Array.isArray(data?.fieldValues) ? data.fieldValues : [];
+    const n = Math.min(xs.length, ys.length);
+    if (n <= 0) return data;
+
+    // Offset basis: smallest positive IH point with finite distortion.
+    const finitePairs: Array<{ y: number; x: number }> = [];
+    for (let i = 0; i < n; i++) {
+      const y = Number(ys[i]);
+      const x = Number(xs[i]);
+      if (!Number.isFinite(y) || !Number.isFinite(x)) continue;
+      finitePairs.push({ y, x });
+    }
+    if (finitePairs.length === 0) return data;
+
+    finitePairs.sort((a, b) => a.y - b.y);
+
+    const positivePairs = finitePairs.filter((p) => p.y > 1e-12);
+    const p1 = positivePairs.length > 0 ? positivePairs[0] : null;
+    const p2 = positivePairs.length > 1 ? positivePairs[1] : null;
+
+    let offset: number | null = null;
+    if (p1 && p2) {
+      const dy = p2.y - p1.y;
+      if (Math.abs(dy) > 1e-15) {
+        offset = p1.x + ((0 - p1.y) * (p2.x - p1.x)) / dy;
+      } else {
+        offset = p1.x;
+      }
+    } else if (p1) {
+      offset = p1.x;
+    }
+    if (!(typeof offset === 'number' && Number.isFinite(offset))) return data;
+
+    const shiftedX = xs.map((x: any) => {
+      const value = Number(x);
+      return Number.isFinite(value) ? (value - offset) : null;
+    });
+
+    // Remove tiny floating residuals so the extrapolated y=0 intersection is exactly x=0.
+    let residualIntercept = 0;
+    {
+      const shiftedPairs: Array<{ y: number; x: number }> = [];
+      for (let i = 0; i < n; i++) {
+        const y = Number(ys[i]);
+        const x = Number(shiftedX[i]);
+        if (!Number.isFinite(y) || !Number.isFinite(x)) continue;
+        if (y <= 1e-12) continue;
+        shiftedPairs.push({ y, x });
+      }
+      shiftedPairs.sort((a, b) => a.y - b.y);
+      const s1 = shiftedPairs[0] || null;
+      const s2 = shiftedPairs[1] || null;
+      if (s1 && s2) {
+        const dy = s2.y - s1.y;
+        residualIntercept = Math.abs(dy) > 1e-15
+          ? s1.x + ((0 - s1.y) * (s2.x - s1.x)) / dy
+          : s1.x;
+      } else if (s1) {
+        residualIntercept = s1.x;
+      }
+      if (!Number.isFinite(residualIntercept)) residualIntercept = 0;
+    }
+
+    const correctedX = shiftedX.map((x: any) => {
+      const xv = Number(x);
+      return Number.isFinite(xv) ? (xv - residualIntercept) : null;
+    });
+
+    const shiftedWithZeroAtIH0 = correctedX.map((x: any, i: number) => {
+      const y = Number(ys[i]);
+      if (Number.isFinite(y) && Math.abs(y) <= 1e-12) return 0;
+      const xv = Number(x);
+      return Number.isFinite(xv) ? xv : null;
+    });
+
+    return {
+      ...data,
+      distortionPercent: shiftedWithZeroAtIH0,
+      fieldValues: ys,
+      meta: {
+        ...(data?.meta || {}),
+        distortionHorizontalOffsetPercent: offset,
+        distortionHorizontalOffsetResidualPercent: residualIntercept,
+        distortionOffsetBasis: 'line-through-two-smallest-positive-ih-to-ih0',
+        distortionOffsetPoint1IH: p1 ? p1.y : null,
+        distortionOffsetPoint1DistPercent: p1 ? p1.x : null,
+        distortionOffsetPoint2IH: p2 ? p2.y : null,
+        distortionOffsetPoint2DistPercent: p2 ? p2.x : null,
+        ih0ForcedZeroAfterOffset: true,
+      },
+    };
   });
 }
 
@@ -292,74 +383,13 @@ function countFiniteGridPoints(data: any): number {
   const n = Math.min(rx.length, ry.length);
   let count = 0;
   for (let i = 0; i < n; i++) {
-    if (Number.isFinite(Number(rx[i])) && Number.isFinite(Number(ry[i]))) count += 1;
+    const x = rx[i];
+    const y = ry[i];
+    if (typeof x === 'number' && typeof y === 'number'
+      && Number.isFinite(x) && Number.isFinite(y)) count += 1;
   }
   return count;
 }
-
-const CSS = `
-.dist-analysis-page {
-  display: flex;
-  flex-direction: column;
-  height: 100vh;
-  background: #f4f4f4;
-  font-family: Arial, sans-serif;
-  margin: 0;
-}
-.dist-controls {
-  padding: 10px 12px;
-  background: #f8f8f8;
-  border-bottom: 1px solid #ddd;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 10px;
-  align-items: center;
-  flex-shrink: 0;
-}
-.dist-controls label { font-size: 12px; color: #333; white-space: nowrap; }
-.dist-controls select {
-  padding: 5px 8px;
-  font-size: 12px;
-  border: 1px solid #bbb;
-  border-radius: 4px;
-  background: white;
-}
-.dist-controls button {
-  padding: 6px 10px;
-  border: 1px solid #bbb;
-  background: #f8f8f8;
-  cursor: pointer;
-  border-radius: 4px;
-  font-size: 12px;
-  color: #333;
-}
-.dist-controls button:hover { background: #e9e9e9; }
-.dist-backend {
-  font-size: 12px;
-  color: #444;
-  margin-left: 8px;
-}
-.dist-progress {
-  padding: 8px 12px;
-  font-size: 12px;
-  color: #333;
-  border-bottom: 1px solid #eee;
-  background: #fff;
-}
-.dist-progress progress {
-  display: block;
-  width: 100%;
-  margin-top: 6px;
-}
-.dist-content {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: hidden;
-  background: white;
-}
-.dist-chart { width: 100%; height: 100%; }
-.dist-error { padding: 20px; color: red; font-size: 13px; }
-`;
 
 export function DistortionAnalysisPage({ type }: { type: DistortionAnalysisType }) {
   const chartRef = useRef<HTMLDivElement>(null);
@@ -368,7 +398,12 @@ export function DistortionAnalysisPage({ type }: { type: DistortionAnalysisType 
   const [progressValue, setProgressValue] = useState(0);
   const [progressText, setProgressText] = useState(type === 'distortion' ? 'Calculating distortion...' : 'Calculating grid distortion...');
   const [errorMsg, setErrorMsg] = useState('');
-  const [gridSize, setGridSize] = useState('20');
+  const [gridSize, setGridSize] = useState('10');
+  const [samplingPointsInput, setSamplingPointsInput] = useState('21');
+  const [enlargementFactorInput, setEnlargementFactorInput] = useState('1');
+  const [sensorWidthInput, setSensorWidthInput] = useState('');
+  const [sensorHeightInput, setSensorHeightInput] = useState('');
+  const [distRangeAbsInput, setDistRangeAbsInput] = useState('5');
   const [backendInfo, setBackendInfo] = useState('');
 
   useEffect(() => {
@@ -395,7 +430,13 @@ export function DistortionAnalysisPage({ type }: { type: DistortionAnalysisType 
       if (!plotlyReady) throw new Error('Plotly is not loaded yet');
       const { opticalSystemRows, sourceRows, objectRows } = getRows();
       const normalizedObjectRows = normalizeDistortionObjectRows(objectRows, opticalSystemRows, sourceRows);
-      const { fieldValues, heightMode } = deriveFieldValues(normalizedObjectRows);
+      const requestedSamplingPoints = (() => {
+        const parsed = Math.floor(Number(samplingPointsInput));
+        if (!Number.isFinite(parsed)) return 21;
+        return Math.max(3, Math.min(21, parsed));
+      })();
+      const distortionMetric: 'chief-ray' = 'chief-ray';
+      const { fieldValues, heightMode } = deriveFieldValues(normalizedObjectRows, requestedSamplingPoints);
       const wavelengths = deriveDistortionWavelengths(sourceRows);
       const runtimeLabel = isTauriRuntime() ? 'tauri' : 'web';
       setBackendInfo(formatRuntimeInfo(runtimeLabel));
@@ -404,54 +445,33 @@ export function DistortionAnalysisPage({ type }: { type: DistortionAnalysisType 
         const wl = wavelengths[i];
         const base = (i / Math.max(1, wavelengths.length)) * 100;
         const span = 100 / Math.max(1, wavelengths.length);
-        if (!isTauriRuntime()) {
-          const resp = await calculateDistortionData(
-            opticalSystemRows,
-            fieldValues,
-            wl,
-            {
-              heightMode,
-              requireRustWasm: true,
-              onProgress: (evt: any) => {
-                try {
-                  const p = Number(evt?.percent);
-                  const msg = String(evt?.message || 'Distortion running...');
-                  const mapped = Number.isFinite(p) ? (base + (span * p) / 100) : base;
-                  setProgress(Math.max(0, Math.min(100, mapped)), msg);
-                } catch (_) {}
-              },
-            },
-          );
-          if (!resp) {
-            throw new Error(`Distortion returned no data for λ=${wl.toFixed(4)} um`);
-          }
-          const backendLabel = String(resp?.meta?.backend || 'web-rust-wasm');
-          setBackendInfo(formatRuntimeInfo(runtimeLabel, backendLabel));
-          allData.push({
-            fieldValues: deriveDisplayFieldValues(objectRows, Array.isArray(resp?.fieldValues) ? resp.fieldValues : fieldValues),
-            idealHeights: Array.isArray(resp?.idealHeights) ? resp.idealHeights : [],
-            realHeights: Array.isArray(resp?.realHeights) ? resp.realHeights : [],
-            distortion: Array.isArray(resp?.distortion) ? resp.distortion : [],
-            distortionPercent: Array.isArray(resp?.distortionPercent) ? resp.distortionPercent : [],
-            meta: { ...(resp?.meta || {}), wavelength: wl, heightMode },
-          });
-          setProgress(base + span, `Distortion (λ=${wl.toFixed(4)} um, backend=${backendLabel})`);
-          continue;
-        }
-
+        setProgress(base, `Distortion (λ=${wl.toFixed(4)} um): tracing`);
         const resp = await runNativeDistortion({
           opticalSystemRows,
           sourceRows,
           objectRows: normalizedObjectRows,
           fieldSamples: fieldValues,
           heightMode,
+          distortionMetric,
           wavelength: wl,
+          onProgress: (evt: { percent?: number; message?: string }) => {
+            const p = Number(evt?.percent);
+            const msg = String(evt?.message || `Distortion (λ=${wl.toFixed(4)} um): tracing`);
+            if (Number.isFinite(p)) {
+              setProgress(base + (Math.max(0, Math.min(100, p)) * span) / 100, msg);
+            } else {
+              setProgress(base, msg);
+            }
+          },
         });
         const backendLabel = String(resp?.backend || "unknown");
         setBackendInfo(formatRuntimeInfo(runtimeLabel, backendLabel));
         const responseFieldValues = Array.isArray(resp?.fieldValues) ? resp.fieldValues : fieldValues;
+        const displayFieldValues = heightMode
+          ? responseFieldValues
+          : deriveDisplayFieldValues(objectRows, responseFieldValues);
         allData.push({
-          fieldValues: deriveDisplayFieldValues(objectRows, responseFieldValues),
+          fieldValues: displayFieldValues,
           idealHeights: Array.isArray(resp?.idealHeights) ? resp.idealHeights : [],
           realHeights: Array.isArray(resp?.realHeights) ? resp.realHeights : [],
           distortion: Array.isArray(resp?.distortion) ? resp.distortion : [],
@@ -460,17 +480,35 @@ export function DistortionAnalysisPage({ type }: { type: DistortionAnalysisType 
         });
         setProgress(base + span, `Distortion (λ=${wl.toFixed(4)} um, backend=${backendLabel})`);
       }
-      const bestData = sanitizeDistortionData(allData);
+      const referencedData = hasAnamorphicIdealThinLens(opticalSystemRows)
+        ? allData.map((data) => normalizeDistortionSeriesLinearReference(data))
+        : allData;
+      const enableDisplayOffset = true;
+      const distortionData = enableDisplayOffset ? applySharedDistortionHorizontalOffset(referencedData) : referencedData;
+      const bestData = sanitizeDistortionData(distortionData);
       if (!bestData.length) {
         throw new Error('Distortion returned no plottable points (all chief rays failed).');
       }
-      await plotDistortionPercent(bestData, chartRef.current as any, { objectRows });
+      const distortionRangeAbs = (() => {
+        const parsed = Number(distRangeAbsInput);
+        if (!Number.isFinite(parsed) || parsed <= 0) return undefined;
+        return parsed;
+      })();
+      const enlargementFactor = (() => {
+        const parsed = Number(enlargementFactorInput);
+        return Number.isFinite(parsed) ? parsed : 1;
+      })();
+      await plotDistortionPercent(bestData, chartRef.current as any, {
+        objectRows,
+        distortionRangeAbs,
+        enlargementFactor,
+      });
       hideProgress();
     } catch (err: any) {
       setProgress(100, 'Failed');
       setErrorMsg(String(err?.message ?? err ?? 'Unknown error'));
     }
-  }, [plotlyReady, setProgress, hideProgress]);
+  }, [plotlyReady, setProgress, hideProgress, samplingPointsInput, enlargementFactorInput, distRangeAbsInput]);
 
   const handleRenderGrid = useCallback(async () => {
     if (!chartRef.current) return;
@@ -479,179 +517,223 @@ export function DistortionAnalysisPage({ type }: { type: DistortionAnalysisType 
     try {
       if (!plotlyReady) throw new Error('Plotly is not loaded yet');
       const { opticalSystemRows, sourceRows, objectRows } = getRows();
+      const normalizedObjectRows = normalizeDistortionObjectRows(objectRows, opticalSystemRows, sourceRows);
       const wavelength = getPrimaryWavelength();
       const runtimeLabel = isTauriRuntime() ? 'tauri' : 'web';
-      setBackendInfo(formatRuntimeInfo(runtimeLabel));
-      setProgress(5, `Grid distortion (${runtimeLabel}): preparing`);
-
-      if (!isTauriRuntime()) {
-        const data = await calculateGridDistortion(
-          opticalSystemRows,
-          Number(gridSize) || 20,
-          wavelength,
-          {
-            requireRustWasm: true,
-            onProgress: (evt: any) => {
-              const p = Number(evt?.percent);
-              const msg = String(evt?.message || 'Grid distortion running...');
-              setProgress(Number.isFinite(p) ? Math.max(5, Math.min(95, p)) : 50, msg);
-            },
-          },
-        );
-        if (!data) {
-          throw new Error('Grid distortion returned no data');
+      const isWebRuntime = runtimeLabel === 'web';
+      const preBackendLabel = runtimeLabel === 'web' ? 'web-rust-wasm' : undefined;
+      const requestedGridSize = (() => {
+        const parsed = Math.floor(Number(gridSize));
+        if (!Number.isFinite(parsed)) return 10;
+        return Math.max(2, parsed);
+      })();
+      const traceGridSize = requestedGridSize + 1;
+      const parseSensorDimension = (raw: string, label: string): number | undefined => {
+        if (!raw.trim()) return undefined;
+        const value = Number(raw);
+        if (!(Number.isFinite(value) && value > 0)) {
+          throw new Error(label + ' must be greater than zero.');
         }
-        setBackendInfo(formatRuntimeInfo(runtimeLabel, String(data?.meta?.backend || 'web-rust-wasm')));
-        setProgress(40, `Grid distortion ${data.gridSize}×${data.gridSize}`);
-        await plotGridDistortion(data, chartRef.current as any, (evt: any) => {
-          const p = Number(evt?.percent);
-          const msg = String(evt?.message || 'Grid distortion plotting...');
-          setProgress(Number.isFinite(p) ? Math.max(40, Math.min(100, 40 + p * 0.6)) : 60, msg);
-        });
-        hideProgress();
-        return;
+        return value;
+      };
+      const sensorWidthMm = parseSensorDimension(sensorWidthInput, 'Sensor width');
+      const sensorHeightMm = parseSensorDimension(sensorHeightInput, 'Sensor height');
+      if ((sensorWidthMm === undefined) !== (sensorHeightMm === undefined)) {
+        throw new Error('Sensor width and height must be specified together.');
       }
+      const sensorLabel = sensorWidthMm !== undefined && sensorHeightMm !== undefined ? `, sensor=${sensorWidthMm}×${sensorHeightMm} mm` : '';
+      setBackendInfo(formatRuntimeInfo(runtimeLabel, preBackendLabel) + sensorLabel);
+      setProgress(5, 'Grid distortion (Rust/WASM): preparing');
 
-      const scales = [1.0, 0.7, 0.5, 0.35, 0.2];
-      let data: any = null;
-      let bestValid = -1;
-      let lastScaleError: string | null = null;
-      const expectedGridPoints = (Number(gridSize) || 20) * (Number(gridSize) || 20);
-      for (let si = 0; si < scales.length; si++) {
-        const scale = scales[si];
-        const scaledObjects = scaleObjectRowsForGrid(objectRows, scale);
-        let pulseTimer: number | null = null;
-        let nativeUnlisten: null | (() => void) = null;
-        let receivedNativeProgress = false;
-        try {
-          const stageBase = 8 + Math.floor((si / Math.max(1, scales.length)) * 30);
-          const stageCap = Math.min(38, stageBase + 10);
-          let pulseValue = stageBase;
-          setProgress(pulseValue, `Grid distortion calculating... scale=${scale.toFixed(2)} (${runtimeLabel})`);
-          pulseTimer = window.setInterval(() => {
-            if (receivedNativeProgress) return;
-            pulseValue = Math.min(stageCap, pulseValue + 1);
-            setProgress(pulseValue, `Grid distortion calculating... scale=${scale.toFixed(2)} (${runtimeLabel})`);
-          }, 350);
+      let pulseTimer: number | null = null;
+      let nativeUnlisten: null | (() => void) = null;
+      let receivedNativeProgress = false;
+      const stageBase = 8;
+      const stageCap = 38;
+      let pulseValue = stageBase;
+      setProgress(pulseValue, `Grid distortion calculating... (${runtimeLabel})`);
+      let resp: any = null;
+      try {
+        pulseTimer = window.setInterval(() => {
+          if (receivedNativeProgress) return;
+          pulseValue = Math.min(stageCap, pulseValue + 1);
+          setProgress(pulseValue, `Grid distortion calculating... (${runtimeLabel})`);
+        }, 350);
 
-          const jobId = `native-grid-distortion-${Date.now()}-${si}-${Math.random().toString(36).slice(2, 8)}`;
-          if (isTauriRuntime()) {
-            try {
-              const mod = await import('@tauri-apps/api/event');
-              if (mod && typeof (mod as any).listen === 'function') {
-                nativeUnlisten = await (mod as any).listen('analysis-progress', (event: any) => {
-                  try {
-                    const data = event?.payload || {};
-                    if (String(data?.jobId || '') !== jobId) return;
-                    receivedNativeProgress = true;
-                    const percentRaw = Number(data?.percent);
-                    const percent = Number.isFinite(percentRaw)
-                      ? Math.max(stageBase, Math.min(39, Math.round(percentRaw * 0.39)))
-                      : null;
-                    setProgress(percent ?? pulseValue, String(data?.message || 'Grid distortion running...'));
-                  } catch (_) {}
-                });
-              }
-            } catch (_) {
-              nativeUnlisten = null;
+        const jobId = `native-grid-distortion-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        if (isTauriRuntime()) {
+          try {
+            const mod = await import('@tauri-apps/api/event');
+            if (mod && typeof (mod as any).listen === 'function') {
+              nativeUnlisten = await (mod as any).listen('analysis-progress', (event: any) => {
+                try {
+                  const data = event?.payload || {};
+                  if (String(data?.jobId || '') !== jobId) return;
+                  receivedNativeProgress = true;
+                  const percentRaw = Number(data?.percent);
+                  const percent = Number.isFinite(percentRaw)
+                    ? Math.max(stageBase, Math.min(39, Math.round(percentRaw * 0.39)))
+                    : null;
+                  setProgress(percent ?? pulseValue, String(data?.message || 'Grid distortion running...'));
+                } catch (_) {}
+              });
             }
-          }
-
-          const resp = await runNativeGridDistortion({
-            jobId,
-            opticalSystemRows,
-            sourceRows,
-            objectRows: scaledObjects,
-            gridSize: Number(gridSize) || 20,
-            wavelength,
-          });
-          const candidate = {
-            idealGrid: {
-              x: Array.isArray(resp?.idealX) ? resp.idealX : [],
-              y: Array.isArray(resp?.idealY) ? resp.idealY : [],
-            },
-            realGrid: {
-              x: Array.isArray(resp?.realX) ? resp.realX : [],
-              y: Array.isArray(resp?.realY) ? resp.realY : [],
-            },
-            gridSize: Number.isFinite(Number(resp?.gridSize)) ? Number(resp.gridSize) : (Number(gridSize) || 20),
-            maxFieldAngle: Number.isFinite(Number(resp?.maxFieldAngle)) ? Number(resp.maxFieldAngle) : 0,
-            meta: { ...(resp?.meta || {}), wavelength },
-          };
-          const backendLabel = String(resp?.backend || 'unknown');
-          setBackendInfo(formatRuntimeInfo(runtimeLabel, backendLabel));
-          const valid = countFiniteGridPoints(candidate);
-          if (valid > bestValid) {
-            bestValid = valid;
-            data = candidate;
-          }
-          setProgress(20 + Math.floor((si / Math.max(1, scales.length)) * 20), `Grid distortion scale=${scale.toFixed(2)} (valid=${valid}, backend=${backendLabel})`);
-          if (valid >= expectedGridPoints) break;
-        } catch (err: any) {
-          lastScaleError = String(err?.message ?? err ?? 'Unknown grid distortion error');
-          setProgress(20 + Math.floor((si / Math.max(1, scales.length)) * 20), `Grid distortion retry scale=${scale.toFixed(2)} failed`);
-          continue;
-        } finally {
-          if (typeof nativeUnlisten === 'function') {
-            try { nativeUnlisten(); } catch (_) {}
-          }
-          if (pulseTimer !== null) {
-            window.clearInterval(pulseTimer);
+          } catch (_) {
+            nativeUnlisten = null;
           }
         }
+
+        resp = await runNativeGridDistortion({
+          jobId,
+          opticalSystemRows,
+          sourceRows,
+          objectRows: normalizedObjectRows,
+          gridSize: traceGridSize,
+          wavelength,
+          sensorWidthMm,
+          sensorHeightMm,
+          // Per-point re-tracing is very expensive on web (N separate calls).
+          // Prefer fast full-grid tracing; UI still receives stage updates.
+          detailProgress: false,
+          onProgress: isWebRuntime
+            ? (evt: { percent?: number; message?: string }) => {
+                try {
+                  const p = Number(evt?.percent);
+                  const msg = String(evt?.message || 'Grid distortion tracing...');
+                  if (Number.isFinite(p)) {
+                    const mapped = Math.max(stageBase, Math.min(95, p));
+                    setProgress(mapped, msg);
+                  } else {
+                    setProgress(pulseValue, msg);
+                  }
+                  receivedNativeProgress = true;
+                } catch (_) {}
+              }
+            : undefined,
+        });
+      } finally {
+        if (typeof nativeUnlisten === 'function') {
+          try { nativeUnlisten(); } catch (_) {}
+        }
+        if (pulseTimer !== null) {
+          window.clearInterval(pulseTimer);
+        }
       }
-      if (!data) {
-        throw new Error(lastScaleError || 'Grid distortion returned no data');
+
+      if (!resp) {
+        throw new Error('Grid distortion returned no response');
       }
-      setProgress(40, `Grid distortion ${data.gridSize}×${data.gridSize}`);
+
+      const data = {
+        idealGrid: {
+          x: Array.isArray(resp?.idealX) ? resp.idealX : [],
+          y: Array.isArray(resp?.idealY) ? resp.idealY : [],
+        },
+        realGrid: {
+          x: Array.isArray(resp?.realX) ? resp.realX : [],
+          y: Array.isArray(resp?.realY) ? resp.realY : [],
+        },
+        gridSize: Number.isFinite(Number(resp?.gridSize)) ? Number(resp.gridSize) : traceGridSize,
+        maxFieldAngle: Number.isFinite(Number(resp?.maxFieldAngle)) ? Number(resp.maxFieldAngle) : 0,
+        meta: { ...(resp?.meta || {}), wavelength, requestedGridSize },
+      };
+      const backendLabel = String(resp?.backend || 'unknown');
+      const valid = countFiniteGridPoints(data);
+      const total = Math.min(data.realGrid.x.length, data.realGrid.y.length);
+      const unreached = Math.max(0, total - valid);
+      const reachabilityLabel = unreached > 0 ? `, unreached=${unreached}/${total}` : ', all fields reached';
+      setBackendInfo(formatRuntimeInfo(runtimeLabel, backendLabel) + sensorLabel + reachabilityLabel);
+      if (valid <= 0) {
+        throw new Error('Grid distortion returned no valid points');
+      }
+
+      setProgress(40, `Grid distortion ${requestedGridSize}×${requestedGridSize} (valid=${valid})`);
+      const enlargementFactor = (() => {
+        const parsed = Number(enlargementFactorInput);
+        return Number.isFinite(parsed) ? parsed : 1;
+      })();
       await plotGridDistortion(data, chartRef.current as any, (evt: any) => {
         const p = Number(evt?.percent);
         const msg = String(evt?.message || 'Grid distortion plotting...');
         setProgress(Number.isFinite(p) ? Math.max(40, Math.min(100, 40 + p * 0.6)) : 60, msg);
-      });
+      }, { enlargementFactor });
       hideProgress();
     } catch (err: any) {
       setProgress(100, 'Failed');
       setErrorMsg(String(err?.message ?? err ?? 'Unknown error'));
     }
-  }, [gridSize, plotlyReady, setProgress, hideProgress]);
+  }, [gridSize, plotlyReady, setProgress, hideProgress, enlargementFactorInput, sensorWidthInput, sensorHeightInput]);
 
   useEffect(() => {
-    if (type === 'distortion') {
-      handleRenderDistortion();
-    } else {
-      hideProgress();
+    hideProgress();
+    setErrorMsg('');
+    setBackendInfo('');
+    if (chartRef.current) {
+      chartRef.current.innerHTML = '';
     }
-  }, [type, handleRenderDistortion, hideProgress]);
+  }, [type, hideProgress]);
 
   return (
-    <div className="dist-analysis-page">
-      <style>{CSS}</style>
-      <div className="dist-controls">
+    <div className="analysis-window-page" data-analysis-kind={type}>
+      <div className="analysis-window-commandbar">
         {type === 'distortion-grid' ? (
-          <>
-            <label>Grid Size:</label>
-            <select value={gridSize} onChange={(e) => setGridSize(e.target.value)}>
-              {['10', '15', '20', '25', '30', '35', '40', '45', '50'].map((v) => (
-                <option key={v} value={v}>{v}×{v}</option>
-              ))}
-            </select>
-          </>
+          <AnalysisGridSamplingField
+            label={uiText("Field grid")}
+            value={gridSize}
+            options={['10', '15', '20', '25', '30', '35', '40', '45', '50']}
+            onValueChange={setGridSize}
+          />
         ) : null}
-        <button type="button" onClick={type === 'distortion' ? handleRenderDistortion : handleRenderGrid}>
-          {type === 'distortion' ? 'Show distortion diagram' : 'Show distortion grid'}
+        {type === 'distortion' ? (
+          <label className="analysis-window-field"><span>{uiText("Field samples")}</span>
+            <input
+              type="text"
+              value={samplingPointsInput}
+              onChange={(e) => setSamplingPointsInput(e.target.value)}
+              inputMode="numeric"
+              placeholder="21"
+              style={{ width: 72 }}
+            />
+          </label>
+        ) : null}
+        <details className="analysis-window-options">
+          <summary>{uiText("Options")}</summary>
+          <div className="analysis-window-options__panel">
+            <label className="analysis-window-field"><span>{uiText("Enlargement factor")}</span>
+              <input
+                id={type === 'distortion-grid' ? 'grid-enlargement-factor-input' : undefined}
+                type="text"
+                value={enlargementFactorInput}
+                onChange={(e) => setEnlargementFactorInput(e.target.value)}
+                inputMode="decimal"
+                placeholder="1"
+              />
+            </label>
+            {type === 'distortion-grid' ? <>
+              <label className="analysis-window-field"><span>{uiText("Sensor width (mm)")}</span><input id="grid-sensor-width-input" type="number" min="0.001" step="0.1" value={sensorWidthInput} onChange={(event) => setSensorWidthInput(event.target.value)} placeholder={uiText("Auto")} /></label>
+              <label className="analysis-window-field"><span>{uiText("Sensor height (mm)")}</span><input id="grid-sensor-height-input" type="number" min="0.001" step="0.1" value={sensorHeightInput} onChange={(event) => setSensorHeightInput(event.target.value)} placeholder={uiText("Auto")} /></label>
+            </> : null}
+            {type === 'distortion' && (
+              <label className="analysis-window-field"><span>{uiText("Distortion range ±%")}</span>
+                <input type="text" value={distRangeAbsInput} onChange={(e) => setDistRangeAbsInput(e.target.value)} inputMode="decimal" placeholder={uiText("auto")} />
+              </label>
+            )}
+          </div>
+        </details>
+        <button className="analysis-window-primary-action" type="button" onClick={type === 'distortion' ? handleRenderDistortion : handleRenderGrid} disabled={progressVisible}>
+          {progressVisible ? uiText("Calculating…") : uiText("Show")}
         </button>
-        {backendInfo ? <span className="dist-backend">{backendInfo}</span> : null}
+        {backendInfo ? <span className="analysis-window-status">{backendInfo}</span> : null}
       </div>
       {progressVisible ? (
-        <div className="dist-progress">
-          <div>{progressText}</div>
-          <progress max={100} value={progressValue} />
+        <div className="analysis-window-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progressValue)}>
+          <div className="analysis-window-progress__label"><span>{Math.round(progressValue)}%</span><span>{progressText}</span></div>
+          <div className="analysis-window-progress__track"><div className="analysis-window-progress__value" style={{ width: `${progressValue}%` }} /></div>
         </div>
       ) : null}
-      <div className="dist-content">
-        {errorMsg ? <div className="dist-error">{errorMsg}</div> : null}
-        <div className="dist-chart" ref={chartRef} />
+      <div className="analysis-window-result">
+        {errorMsg ? <div className="analysis-window-error">{errorMsg}</div> : null}
+        <div className="analysis-window-chart" ref={chartRef} />
       </div>
     </div>
   );

@@ -14,6 +14,7 @@ const w: Record<string, any> = window;
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { APP_CONFIG, type AppConfig } from './app-config.ts';
+import { readDarkMode, subscribeAppearance } from '../src/shared/appearance.ts';
 
 // =============================================================================
 // TYPE DEFINITIONS
@@ -82,6 +83,26 @@ export function initializeThreeJS(): SceneComponents {
     
     // Create scene
     const scene = new THREE.Scene();
+    // Neutral outlines must stay legible against the canvas. Never recolour
+    // optical rays, spectral images or user-selected lens surface colours.
+    const outlineTypes = new Set(['surfaceProfile', 'apertureStopChevron', 'semidiaRing', 'connectionCornerRing', 'thinLensArrow']);
+    const originalOutline = new WeakMap<THREE.Material, number>();
+    const paintOutline = (object: THREE.Object3D, dark: boolean) => {
+        if (!outlineTypes.has(object.userData.type)) return;
+        const material = (object as THREE.Line).material as THREE.LineBasicMaterial;
+        if (!material?.color) return;
+        const original = originalOutline.get(material);
+        if (dark && original === undefined && material.color.getHex() === 0) {
+            originalOutline.set(material, 0);
+            material.color.setHex(0xb9c6d5);
+        } else if (!dark && original !== undefined) {
+            material.color.setHex(original);
+            originalOutline.delete(material);
+        }
+    };
+    scene.addEventListener('childadded', ({ child }) => {
+        if (document.documentElement.classList.contains('dark-mode')) child.traverse(o => paintOutline(o, true));
+    });
     scene.userData = scene.userData || {};
     scene.userData.renderContext = {
         three: THREE,
@@ -111,6 +132,14 @@ export function initializeThreeJS(): SceneComponents {
     
     renderer.setSize(width, height, false);
     renderer.setClearColor(0x000000, 0); // Set transparent background
+    const unsubscribeAppearance = subscribeAppearance(() => {
+        const dark = readDarkMode();
+        scene.traverse(o => paintOutline(o, dark));
+        renderer.render(scene, camera);
+    });
+    window.addEventListener('pagehide', event => {
+        if (!event.persisted) unsubscribeAppearance();
+    });
     renderer.sortObjects = false; // Disable sorting for better performance
     renderer.shadowMap.enabled = false; // Disable shadows for better performance
 

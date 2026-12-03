@@ -119,6 +119,7 @@ import { calculateAdaptiveMarginalRay, calculateAllMarginalRays } from './raytra
 // Analysis modules
 import { derivePupilAndFocalLengthMmFromParaxial, generateSpotDiagram, drawSpotDiagram, generateSurfaceOptions } from './evaluation/spot-diagram.ts';
 import { calculateTransverseAberration, getFieldAnglesFromSource, getPrimaryWavelengthForAberration, validateAberrationData, calculateChiefRayNewton, getEstimatedEntrancePupilDiameter } from './evaluation/aberrations/transverse-aberration.ts';
+import { buildAstigmatismLikeDrawCrossRays } from './evaluation/aberrations/astigmatism.ts';
 import { plotTransverseAberrationDiagram, showTransverseAberrationInNewWindow } from './evaluation/aberrations/transverse-aberration-plot.ts';
 import { showWavefrontDiagram } from './evaluation/wavefront/wavefront-plot.ts';
 import { OpticalPathDifferenceCalculator, WavefrontAberrationAnalyzer, createOPDCalculator, createWavefrontAnalyzer } from './evaluation/wavefront/wavefront.ts';
@@ -148,7 +149,7 @@ import { parseZMXTextToOpticalSystemRows, parseZMXArrayBufferToOpticalSystemRows
 import { setRayEmissionPattern, setRayColorMode, getRayEmissionPattern, getRayColorMode, optimizeObjectPositionForStop, optimizeAngleObjectPosition, generateRayStartPointsForObject, drawRayWithSegmentColors, convertImageHeightToEffectiveObject, clearRayRendererCaches } from './optical/ray-renderer.ts';
 
 // UI modules
-import { setupRayPatternButtons, setupRayColorButtons, setupViewButtons, setupOpticalSystemChangeListeners, setupSimpleViewButtons, setupTransformationControls, updateTransformSurfaceSelect, setupAnalysisWindows } from './ui/event-handlers.ts';
+import { setupRayPatternButtons, setupRayColorButtons, setupViewButtons, setupOpticalSystemChangeListeners, setupTransformationControls, updateTransformSurfaceSelect, setupAnalysisWindows } from './ui/event-handlers.ts';
 import { updateSurfaceNumberSelect, updateAllUIElements, initializeUIEventListeners } from './ui/ui-updates.ts';
 import { loadFromCompressedDataHashIfPresent, setupDOMEventHandlers, loadSystemConfigurations, saveSystemConfigurations, loadActiveConfigurationToTables, refreshBlockInspector } from './ui/dom-event-handlers.ts';
 import { getToolbarCollapsed, setToolbarCollapsed } from './ui/toolbar-collapsed-storage.ts';
@@ -160,9 +161,7 @@ import { exposeWindowValue, installCooptWindowFacadeMarker, requestRefreshBlockI
 import { setRenderingContext } from './core/rendering-context.ts';
 import { setRayTracingWasmStrict, setPsfWasmStrict } from './core/wasm-service.ts';
 import { preloadRustRayTracingWasm, getRustRayTracingWasmInitError } from './rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
-import { loadBrowserDefaultProjectJson } from './utils/default-project-loader.ts';
-import { isTauriRuntime } from './src/desktop/runtime.ts';
-import { getDefaultProject } from './src/desktop/ipc/client.ts';
+import { loadBundledExampleProjectJson } from './utils/default-project-loader.ts';
 
 // Editor modules (must be imported to initialize)
 import './ui/editors/system-requirements-editor.ts';
@@ -177,14 +176,14 @@ import './optimization/suggest-design-intent.ts';
 import './tools/benchmark-tfmtf.ts';
 
 // Analysis modules
-import { clearAllDrawing, showSpotDiagram, showThroughFocusSpotDiagram, showTransverseAberrationDiagram, showLongitudinalAberrationDiagram, showAstigmatismDiagram, showIntegratedAberrationDiagram, showMagnificationChromaticAberrationDiagram, outputChiefRayConvergenceData, calculateSceneBounds, fitCameraToScene, runSpotParityDiagnostics } from './analysis/optical-analysis.ts';
+import { clearAllDrawing, showSpotDiagram, showThroughFocusSpotDiagram, showTransverseAberrationDiagram, showOpticalPathDifferenceFan, showLongitudinalAberrationDiagram, showAstigmatismDiagram, showIntegratedAberrationDiagram, showMagnificationChromaticAberrationDiagram, outputChiefRayConvergenceData, calculateSceneBounds, fitCameraToScene, runSpotParityDiagnostics, preloadTransverseAberrationModules } from './analysis/optical-analysis.ts';
 
 // Performance monitoring (削除されたファイルなのでコメントアウト)
 // import { performanceMonitor } from './performance-monitor.ts';
 
 // THREE.js and OrbitControls imports
 import * as THREE from 'three';
-import { OrbitControls } from 'OrbitControls';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 
 // Type definitions for camera options
 interface CameraOptions {
@@ -200,6 +199,8 @@ interface CameraOptions {
   storeDrawCrossBounds?: boolean;
   cameraDistance?: number;
   cameraBoundsOverride?: { minY: number; maxY: number };
+  centerVerticalOnOpticalAxis?: boolean;
+  fitOpticalSystemOnly?: boolean;
 }
 
 // Export THREE and OrbitControls to global scope for popup windows
@@ -315,14 +316,7 @@ async function loadDefaultProjectForPhaseCAutorun(): Promise<void> {
         50
     );
 
-    if (isTauriRuntime()) {
-        const { project } = await getDefaultProject();
-        await loadIntoApp(project, { filename: 'default-load.json' });
-        await waitForPhaseCAutorunLoadSettled();
-        return;
-    }
-
-    const project = await loadBrowserDefaultProjectJson();
+    const project = await loadBundledExampleProjectJson('default-load.json');
     await loadIntoApp(project, { filename: 'default-load.json' });
     await waitForPhaseCAutorunLoadSettled();
 }
@@ -442,7 +436,7 @@ async function initializeApplication() {
                 const rustApi = await preloadRustRayTracingWasm();
                 if (!rustApi) {
                     const initError = getRustRayTracingWasmInitError?.();
-                    if (initError) {
+                    if (initError && typeof window === 'undefined') {
                         console.warn('⚠️ [Init] Rust-WASM preload failed:', initError);
                     }
                     return;
@@ -533,12 +527,6 @@ async function initializeApplication() {
         }
         
         try {
-            // View buttons setup - using simple version
-            setupSimpleViewButtons();
-        } catch (error) {
-        }
-        
-        try {
             initializeUIEventListeners();
 
         } catch (error) {
@@ -597,7 +585,7 @@ async function initializeApplication() {
             window['rebindEventHandlers'] = () => {
                 console.log('🔄 [Rebind] rebindEventHandlers called');
                 const mainToolbarBtns = [
-                    'new-file-btn', 'save-all-btn', 'load-all-btn', 'load-default-btn',
+                    'new-file-btn', 'save-all-btn', 'load-all-btn', 'load-example-select',
                     'import-zemax-btn', 'export-zemax-btn', 'optimize-design-intent-btn'
                 ];
                 console.log('🔄 [Rebind] Checking button existence:');
@@ -649,6 +637,7 @@ async function initializeApplication() {
         window['clearAllDrawing'] = clearAllDrawing;
         window['showSpotDiagram'] = showSpotDiagram;
         window['showTransverseAberrationDiagram'] = showTransverseAberrationDiagram;
+        window['showOpticalPathDifferenceFan'] = showOpticalPathDifferenceFan;
         window['showTransverseAberration'] = async () => {
             const transverseRayCountInput = document.getElementById('transverse-ray-count-input') as HTMLInputElement | null;
             let rayCount = 51;
@@ -661,6 +650,16 @@ async function initializeApplication() {
             rayCount = Math.max(9, Math.min(10001, Math.round(rayCount)));
             await showTransverseAberrationDiagram({ rayCount });
         };
+        window.setTimeout(() => {
+            try {
+                preloadTransverseAberrationModules();
+            } catch (_) {}
+        }, 0);
+        window.setTimeout(() => {
+            try {
+                // Intentionally disabled: this warm-up can block first TA run via shared promise.
+            } catch (_) {}
+        }, 0);
         window['showLongitudinalAberrationDiagram'] = showLongitudinalAberrationDiagram;
         window['showMagnificationChromaticAberrationDiagram'] = showMagnificationChromaticAberrationDiagram;
         window['showAstigmatismDiagram'] = showAstigmatismDiagram;
@@ -1411,7 +1410,7 @@ async function initializeApplication() {
                     wavelengthMicrons: options.wavelengthMicrons ?? 'all',
                     objectIndex: Number.isFinite(Number(options.objectIndex)) ? Number(options.objectIndex) : 0,
                     maxFrequencyLpmm: Number.isFinite(Number(options.maxFrequencyLpmm)) ? Number(options.maxFrequencyLpmm) : 100,
-                    samplingSize: Number.isFinite(Number(options.samplingSize)) ? Number(options.samplingSize) : 256,
+                    samplingSize: Number.isFinite(Number(options.samplingSize)) ? Number(options.samplingSize) : 32,
                     samplingPoints: Number.isFinite(Number(options.samplingPoints)) ? Number(options.samplingPoints) : 64,
                     opdDisplayMode: options.opdDisplayMode ?? 'pistonTiltRemoved',
                     containerElement: container,
@@ -1429,7 +1428,7 @@ async function initializeApplication() {
                 const traceCallsPerMs = elapsedMs > 0 ? (traceCalls / elapsedMs) : 0;
                 const result = {
                     elapsedMs,
-                    samplingSize: Number.isFinite(Number(options.samplingSize)) ? Number(options.samplingSize) : 256,
+                    samplingSize: Number.isFinite(Number(options.samplingSize)) ? Number(options.samplingSize) : 32,
                     samplingPoints: Number.isFinite(Number(options.samplingPoints)) ? Number(options.samplingPoints) : 64,
                     wavelengthMicrons: options.wavelengthMicrons ?? 'all',
                     maxFrequencyLpmm: Number.isFinite(Number(options.maxFrequencyLpmm)) ? Number(options.maxFrequencyLpmm) : 100,
@@ -1557,7 +1556,7 @@ async function initializeApplication() {
                 ? 'all'
                 : (Number.isFinite(Number(options?.wavelengthMicrons)) ? Number(options.wavelengthMicrons) : 0.5876);
             const objIndex = Number.isFinite(Number(options?.objectIndex)) ? Number(options.objectIndex) : 0;
-            const samplingSize = Number.isFinite(Number(options?.samplingSize)) ? Number(options.samplingSize) : 256;
+            const samplingSize = Number.isFinite(Number(options?.samplingSize)) ? Number(options.samplingSize) : 32;
             const zeroPadTo = Number.isFinite(Number(options?.zeroPadTo)) ? Number(options.zeroPadTo) : 0;
             const opdDisplayMode = String(options?.opdDisplayMode || 'pistonTiltRemoved');
 
@@ -1669,7 +1668,7 @@ async function initializeApplication() {
             const wl = (options?.wavelengthMicrons === 'all')
                 ? 'all'
                 : (Number.isFinite(Number(options?.wavelengthMicrons)) ? Number(options.wavelengthMicrons) : 0.5876);
-            const samplingSize = Number.isFinite(Number(options?.samplingSize)) ? Number(options.samplingSize) : 256;
+            const samplingSize = Number.isFinite(Number(options?.samplingSize)) ? Number(options.samplingSize) : 32;
             const zeroPadTo = Number.isFinite(Number(options?.zeroPadTo)) ? Number(options.zeroPadTo) : 0;
             const fieldMin = Number.isFinite(Number(options?.fieldMin)) ? Number(options.fieldMin) : 0;
             const fieldMax = Number.isFinite(Number(options?.fieldMax)) ? Number(options.fieldMax) : 10;
@@ -2089,17 +2088,23 @@ function drawOptimizedRaysFromObjects(opticalSystemRows) {
                 rayCount,
                 null,
                 {
+                    // Render should use grid-based cross sampling, not annular ring shrink.
+                    pattern: 'grid',
                     // For Angle objects, aim the chief ray through stop center by solving origin.
                     aimThroughStop: !!isAngle,
-                    // In Open Render, keep the chief-ray origin solve but sample peripheral rays
-                    // on the normal emission plane. Solving every peripheral origin to stop offsets
-                    // makes off-axis Angle objects fragile and can drop surrounding rays.
-                    preserveChiefNormalEmissionPlane: !!isAngle,
+                    // In Render, solve peripheral origins through stop offsets so cross rays can
+                    // reach stop cardinal points (top/bottom/left/right) when physically possible.
+                    preserveChiefNormalEmissionPlane: false,
                     useChiefRayAnalysis: true,
                     allowStopBasedOriginSolve: true,
+                    originSolveTraceBackend: 'rust',
                     skipImageHeightTsValidation: true,
-                    // Keep this consistent with analysis/spot behavior.
-                    disableCrossExtent: true,
+                    // Bound Render rays by the successfully traced Draw Cross extent.
+                    disableCrossExtent: false,
+                    // Ensure peripheral rays include the pupil cardinal boundaries (up/down/left/right).
+                    crossType: 'both',
+                    exactCrossBeamSampling: true,
+                    pupilScale: 1,
                 }
             );
 
@@ -2160,7 +2165,6 @@ function drawOptimizedRaysFromObjects(opticalSystemRows) {
             let successfulRayCount = 0;
             for (const rayStart of orderedRayStartPoints) {
                 if (!rayStart || !rayStart.startP || !rayStart.dir) continue;
-                if (successfulRayCount >= rayCount) break;
 
                 try {
                     const ray = {
@@ -2249,16 +2253,39 @@ function fitCameraToOpticalSystem() {
         const cameraDistance = Math.max(systemSize * 1.5, 600); // 光学系のサイズの1.5倍またはmin 600
         
         
-        // Position camera to view the system from a good angle
-        camera.position.set(cameraDistance * 0.7, cameraDistance * 0.5, systemCenterZ);
-        camera.lookAt(0, 0, systemCenterZ);
+        // Look from the object side so the aperture is visible and +Z still projects to the right.
+        const azimuth = THREE.MathUtils.degToRad(25); // from -X towards -Z
+        const elevation = THREE.MathUtils.degToRad(15); // above the X-Z plane
+        const horizontalDistance = cameraDistance * Math.cos(elevation);
+        camera.position.set(
+            -horizontalDistance * Math.cos(azimuth),
+            cameraDistance * Math.sin(elevation),
+            systemCenterZ - horizontalDistance * Math.sin(azimuth),
+        );
         camera.up.set(0, 1, 0);
+        camera.lookAt(0, 0, systemCenterZ);
         
         // Set controls target to center of optical system
         controls.target.set(0, 0, systemCenterZ);
         controls.update();
         
-        // Force camera projection matrix update
+        // Orthographic framing depends on the frustum, not camera distance.
+        const bounds = __coopt_calculateOpticalElementsBounds(scene, true);
+        if (camera.isOrthographicCamera && renderer && bounds) {
+            camera.updateMatrixWorld(true);
+            const projected = bounds.clone().applyMatrix4(camera.matrixWorldInverse);
+            const size = projected.getSize(new THREE.Vector3());
+            const viewport = renderer.getSize(new THREE.Vector2());
+            const aspect = Math.max(1, viewport.x) / Math.max(1, viewport.y);
+            const height = Math.max(size.y, size.x / aspect, 1e-6) * 1.12;
+            const width = height * aspect;
+            const center = projected.getCenter(new THREE.Vector3());
+            camera.left = center.x - width / 2;
+            camera.right = center.x + width / 2;
+            camera.top = center.y + height / 2;
+            camera.bottom = center.y - height / 2;
+            camera.zoom = 1;
+        }
         camera.updateProjectionMatrix();
         
         // Force render
@@ -2905,13 +2932,13 @@ function updateCameraViewBounds() {
 // グローバルに公開
 window['updateCameraViewBounds'] = updateCameraViewBounds;
 
-function __coopt_calculateOpticalElementsBounds(scene) {
+function __coopt_calculateOpticalElementsBounds(scene, physicalOnly = false) {
     try {
         if (!scene) return null;
         const box = new THREE.Box3();
         let has = false;
 
-        scene.traverse((child) => {
+        scene.traverseVisible((child) => {
             if (!child || child.visible === false) return;
             if (!(child.isMesh || child.isLine || child.isGroup)) return;
 
@@ -2920,6 +2947,7 @@ function __coopt_calculateOpticalElementsBounds(scene) {
 
             const name = String(child.name || '');
             const ud = child.userData || {};
+            if (physicalOnly && (child.isGroup || ud.isRayLine || ud.type === 'ray' || ud.type === 'nonSequentialRay')) return;
             const isOptical = !!(
                 ud.isOpticalElement ||
                 ud.isLensSurface ||
@@ -2991,13 +3019,30 @@ function setCameraForYZCrossSection(options: CameraOptions = {}) {
 
         const { minZ, maxZ, centerZ, totalLength, maxY: systemMaxY } = calculateOpticalSystemZRange();
         const includeRayStartMargin = options.includeRayStartMargin !== false;
-        const rayStartMargin = includeRayStartMargin ? 25 : 0;
-        const effectiveMinZ = Math.min(minZ, -rayStartMargin);
-        const effectiveMaxZ = maxZ;
-        const effectiveTotalLength = effectiveMaxZ - effectiveMinZ;
-        const effectiveCenterZ = (effectiveMinZ + effectiveMaxZ) / 2;
 
-        const sceneBounds = __coopt_calculateOpticalElementsBounds(scene);
+        let effectiveMinZ = minZ;
+        let effectiveMaxZ = maxZ;
+        // Render view switching must not change the lens scale or position based
+        // on which rays/labels happen to exist in the current scene.
+        const sceneBounds = options.fitOpticalSystemOnly === true
+            ? null
+            : __coopt_calculateOpticalElementsBounds(scene);
+        if (Number.isFinite(Number(sceneBounds?.min?.z))) {
+            effectiveMinZ = Math.min(effectiveMinZ, Number(sceneBounds.min.z));
+        }
+        if (Number.isFinite(Number(sceneBounds?.max?.z))) {
+            effectiveMaxZ = Math.max(effectiveMaxZ, Number(sceneBounds.max.z));
+        }
+
+        if (includeRayStartMargin) {
+            const span = Math.max(1e-6, effectiveMaxZ - effectiveMinZ);
+            const symmetricMargin = Math.min(25, Math.max(0.5, span * 0.06));
+            effectiveMinZ -= symmetricMargin;
+            effectiveMaxZ += symmetricMargin;
+        }
+
+        const effectiveTotalLength = Math.max(1e-6, effectiveMaxZ - effectiveMinZ);
+        const effectiveCenterZ = (effectiveMinZ + effectiveMaxZ) / 2;
 
         // Use actual Y bounds so the system stays vertically centered.
         let minY = Number.isFinite(sceneBounds?.min?.y) && Number.isFinite(sceneBounds?.max?.y)
@@ -3007,7 +3052,7 @@ function setCameraForYZCrossSection(options: CameraOptions = {}) {
             ? Math.max(Number(sceneBounds.max.y), systemMaxY)
             : systemMaxY;
         let targetCenterY = 0;
-        if (options.cameraBoundsOverride) {
+        if (options.fitOpticalSystemOnly !== true && options.cameraBoundsOverride) {
             const cbo = options.cameraBoundsOverride as any;
             if (Number.isFinite(cbo.minY) && Number.isFinite(cbo.maxY)) {
                 minY = Math.min(minY, cbo.minY);
@@ -3026,6 +3071,12 @@ function setCameraForYZCrossSection(options: CameraOptions = {}) {
             const swap = minY;
             minY = maxY;
             maxY = swap;
+        }
+        if (options.centerVerticalOnOpticalAxis === true) {
+            const verticalExtent = Math.max(Math.abs(minY), Math.abs(maxY), Math.abs(systemMaxY), 1e-6);
+            minY = -verticalExtent;
+            maxY = verticalExtent;
+            targetCenterY = 0;
         }
 
         const savedBounds = camera?.userData?.__drawCrossOrthoBounds;
@@ -3126,13 +3177,28 @@ function setCameraForXZCrossSection(options: CameraOptions = {}) {
 
         const { minZ, maxZ, maxY } = rangeData;
         const includeRayStartMargin = options.includeRayStartMargin !== false;
-        const rayStartMargin = includeRayStartMargin ? 25 : 0;
-        const effectiveMinZ = Math.min(minZ, -rayStartMargin);
-        const effectiveMaxZ = maxZ;
-        const effectiveTotalLength = effectiveMaxZ - effectiveMinZ;
-        const effectiveCenterZ = (effectiveMinZ + effectiveMaxZ) / 2;
 
-        const sceneBounds = __coopt_calculateOpticalElementsBounds(scene);
+        let effectiveMinZ = minZ;
+        let effectiveMaxZ = maxZ;
+        const sceneBounds = options.fitOpticalSystemOnly === true
+            ? null
+            : __coopt_calculateOpticalElementsBounds(scene);
+        if (Number.isFinite(Number(sceneBounds?.min?.z))) {
+            effectiveMinZ = Math.min(effectiveMinZ, Number(sceneBounds.min.z));
+        }
+        if (Number.isFinite(Number(sceneBounds?.max?.z))) {
+            effectiveMaxZ = Math.max(effectiveMaxZ, Number(sceneBounds.max.z));
+        }
+
+        if (includeRayStartMargin) {
+            const span = Math.max(1e-6, effectiveMaxZ - effectiveMinZ);
+            const symmetricMargin = Math.min(25, Math.max(0.5, span * 0.06));
+            effectiveMinZ -= symmetricMargin;
+            effectiveMaxZ += symmetricMargin;
+        }
+
+        const effectiveTotalLength = Math.max(1e-6, effectiveMaxZ - effectiveMinZ);
+        const effectiveCenterZ = (effectiveMinZ + effectiveMaxZ) / 2;
         let minX = Number.isFinite(sceneBounds?.min?.x) && Number.isFinite(sceneBounds?.max?.x)
             ? Math.min(Number(sceneBounds.min.x), -maxY)
             : -maxY;
@@ -3140,7 +3206,7 @@ function setCameraForXZCrossSection(options: CameraOptions = {}) {
             ? Math.max(Number(sceneBounds.max.x), maxY)
             : maxY;
         let targetCenterX = 0;
-        if (options.cameraBoundsOverride) {
+        if (options.fitOpticalSystemOnly !== true && options.cameraBoundsOverride) {
             const cbo = options.cameraBoundsOverride as any;
             if (Number.isFinite(cbo.minY) && Number.isFinite(cbo.maxY)) {
                 minX = Math.min(minX, cbo.minY);
@@ -3157,6 +3223,12 @@ function setCameraForXZCrossSection(options: CameraOptions = {}) {
             const swap = minX;
             minX = maxX;
             maxX = swap;
+        }
+        if (options.centerVerticalOnOpticalAxis === true) {
+            const verticalExtent = Math.max(Math.abs(minX), Math.abs(maxX), Math.abs(maxY), 1e-6);
+            minX = -verticalExtent;
+            maxX = verticalExtent;
+            targetCenterX = 0;
         }
 
         const savedBounds = camera?.userData?.__drawCrossOrthoBounds;
@@ -3698,6 +3770,36 @@ const startApplicationOnce = (() => {
                         });
                         allRays = allRays.concat(exactImageHeightRays);
                     }
+
+                    if (isInfiniteSystem) {
+                        const highFieldObjectIndices = new Set(
+                            objectRows
+                                .map((row: any, index: number) => {
+                                    const pos = String(row?.position ?? '').trim().toLowerCase();
+                                    if (pos !== 'angle') return null;
+                                    const x = Number(row?.xHeightAngle ?? row?.xFieldAngle ?? row?.xAngle ?? row?.x ?? 0);
+                                    const y = Number(row?.yHeightAngle ?? row?.yFieldAngle ?? row?.fieldAngle ?? row?.yAngle ?? row?.y ?? 0);
+                                    return Math.hypot(Number.isFinite(x) ? x : 0, Number.isFinite(y) ? y : 0) >= 15 ? index : null;
+                                })
+                                .filter((index: number | null): index is number => index !== null)
+                        );
+                        if (highFieldObjectIndices.size > 0) {
+                            const highFieldRays = buildAstigmatismLikeDrawCrossRays(
+                                opticalSystemRows,
+                                objectRows,
+                                primaryWavelength,
+                                targetSurfaceIndex,
+                                rayCount
+                            );
+                            if (highFieldRays.length > 0) {
+                                allRays = allRays.filter((ray: any) => {
+                                    const objectIndex = Number(ray?.objectIndex ?? ray?.originalRay?.objectIndex ?? Number.NaN);
+                                    return !Number.isFinite(objectIndex) || !highFieldObjectIndices.has(objectIndex);
+                                });
+                                allRays = allRays.concat(highFieldRays);
+                            }
+                        }
+                    }
                     
                     const scene = getScene?.();
 
@@ -3738,16 +3840,27 @@ const startApplicationOnce = (() => {
                                 return 'unknown';
                             })(),
                             rayPath: ray.rayPath,
+                            startPoint: ray.startPoint
+                                ?? ray.originalRay?.startPoint
+                                ?? ray.originalRay?.startP
+                                ?? ray.rayPath?.[0]
+                                ?? null,
                             objectIndex: ray.objectIndex ?? ray.originalRay?.objectIndex ?? 0,
                             crossParameter: ray.originalRay?.crossParameter ?? ray.crossParameter ?? null,
                             description: ray.description || ray.originalRay?.description || '',
                             source: ray
                         })));
+                        (window as any).__cooptRenderSnapshotAllRays = allRays;
+                        (window as any).__cooptRenderSnapshotRayCount = rayCount;
                         console.log('Stored draw-cross rays for overlay:', window.currentDrawCrossRays.length);
                         
                         drawCrossBeamRays(allRays, scene);
                     } else {
                         setCurrentDrawCrossRays([]);
+                        try {
+                            delete (window as any).__cooptRenderSnapshotAllRays;
+                            delete (window as any).__cooptRenderSnapshotRayCount;
+                        } catch (_) {}
                     }
                     
                     // 結果をグローバルに保存
@@ -3929,7 +4042,9 @@ function drawCrossBeamRays(tracedRays, targetScene) {
     };
     const filteredRays = tracedRays.filter(r => {
         const t = String(r?.originalRay?.type || r?.type || '').trim().toLowerCase();
-        const hasUsableTrace = !!(r && r.success === true);
+        const path = Array.isArray(r?.rayPath) ? r.rayPath : (Array.isArray(r?.rayPathToTarget) ? r.rayPathToTarget : []);
+        const hasPhysicalBlockPath = r?.success !== true && r?.fallback !== true && path.length >= 2;
+        const hasUsableTrace = !!(r && (r.success === true || hasPhysicalBlockPath));
         if (!(hasUsableTrace && t && allowedTypes.has(t))) {
             return false;
         }
@@ -3937,8 +4052,6 @@ function drawCrossBeamRays(tracedRays, targetScene) {
             return false;
         }
         // 安全にパス取得
-        const path = Array.isArray(r.rayPath) ? r.rayPath : (Array.isArray(r.rayPathToTarget) ? r.rayPathToTarget : []);
-        
         // path配列は{x, y, z}の座標配列形式（surfaceIndexプロパティなし）
         // 有効な座標を持つ要素をフィルタリング
         const validHits = path.filter(p => 
@@ -3978,6 +4091,68 @@ function drawCrossBeamRays(tracedRays, targetScene) {
     if (!scene) {
         return;
     }
+
+    const rows = getOpticalSystemRows?.() || [];
+    const stopSurfaceIndex = rows.findIndex((row: any) => {
+        const objectType = String(row?.['object type'] ?? row?.object ?? '').trim().toLowerCase();
+        const surfaceType = String(row?.surfType ?? row?.type ?? '').trim().toLowerCase();
+        return objectType === 'stop' || objectType === 'sto' || surfaceType === 'stop' || surfaceType === 'sto';
+    });
+    if (stopSurfaceIndex >= 0) {
+        const origins = calculateSurfaceOrigins(rows);
+        const stopCenter = origins?.[stopSurfaceIndex]?.origin;
+        const stopHitsByObject = new Map<number, any[]>();
+        tracedRays.forEach((rayData) => {
+                const path = Array.isArray(rayData?.rayPath) ? rayData.rayPath : rayData?.rayPathToTarget;
+                const point = __cooptGetRayPointAtSurfaceIndex(path, rows, stopSurfaceIndex);
+                if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y) || !Number.isFinite(point.z)) return;
+                const rawObjectIndex = Number(rayData?.objectIndex ?? rayData?.originalRay?.objectIndex ?? 0);
+                const objectIndex = Number.isFinite(rawObjectIndex) ? rawObjectIndex : 0;
+                if (!stopHitsByObject.has(objectIndex)) stopHitsByObject.set(objectIndex, []);
+                stopHitsByObject.get(objectIndex)!.push(point);
+            });
+        const referenceObjectIndex = stopHitsByObject.has(0)
+            ? 0
+            : Math.min(...stopHitsByObject.keys());
+        const stopHits = stopHitsByObject.get(referenceObjectIndex) || [];
+
+        if (stopCenter && stopHits.length > 0) {
+            scene.traverse((object: any) => {
+                if (object?.userData?.type !== 'apertureStopChevron' || object?.userData?.surfaceIndex !== stopSurfaceIndex + 1) return;
+                const position = object.geometry?.attributes?.position;
+                if (!position || position.count !== 3) return;
+                const tip = { x: position.getX(1), y: position.getY(1), z: position.getZ(1) };
+                const tipDelta = { x: tip.x - stopCenter.x, y: tip.y - stopCenter.y, z: tip.z - stopCenter.z };
+                const tipRadius = Math.hypot(tipDelta.x, tipDelta.y, tipDelta.z);
+                if (!(tipRadius > 1e-12)) return;
+                const axis = { x: tipDelta.x / tipRadius, y: tipDelta.y / tipRadius, z: tipDelta.z / tipRadius };
+                const projections = stopHits.map((point) =>
+                    (point.x - stopCenter.x) * axis.x + (point.y - stopCenter.y) * axis.y + (point.z - stopCenter.z) * axis.z
+                );
+                const desiredTip = Math.max(...projections.filter(value => value > 0));
+                if (!Number.isFinite(desiredTip) || desiredTip <= 0) return;
+                const scale = desiredTip / tipRadius;
+
+                for (let index = 0; index < position.count; index++) {
+                    const delta = {
+                        x: position.getX(index) - stopCenter.x,
+                        y: position.getY(index) - stopCenter.y,
+                        z: position.getZ(index) - stopCenter.z
+                    };
+                    const along = delta.x * axis.x + delta.y * axis.y + delta.z * axis.z;
+                    const scaledAlong = along * scale;
+                    position.setXYZ(
+                        index,
+                        stopCenter.x + delta.x + (scaledAlong - along) * axis.x,
+                        stopCenter.y + delta.y + (scaledAlong - along) * axis.y,
+                        stopCenter.z + delta.z + (scaledAlong - along) * axis.z
+                    );
+                }
+                position.needsUpdate = true;
+                object.geometry.computeBoundingSphere();
+            });
+        }
+    }
     
     // Clear existing crossBeam rays from scene before drawing new ones
     const toRemoveBeforeNewDraw: any[] = [];
@@ -4016,10 +4191,6 @@ function drawCrossBeamRays(tracedRays, targetScene) {
             rawObjectIndices.every((value) => value >= 1);
 
         tracedRays.forEach((rayData, index) => {
-            if (!rayData.success) {
-                return;
-            }
-            
             const rayPath = Array.isArray(rayData.rayPath)
                 ? rayData.rayPath
                 : (Array.isArray(rayData.rayPathToTarget) ? rayData.rayPathToTarget : []);
@@ -4136,6 +4307,7 @@ function drawCrossBeamRays(tracedRays, targetScene) {
 
 // drawCrossBeamRays関数をグローバルに公開
 window['drawCrossBeamRays'] = drawCrossBeamRays;
+window['drawSectionPlaneRays'] = drawCrossBeamRays;
 
 // generateInfiniteSystemCrossBeam関数をグローバルに公開
 window['generateInfiniteSystemCrossBeam'] = generateInfiniteSystemCrossBeam;

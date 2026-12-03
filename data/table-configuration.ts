@@ -9,11 +9,13 @@ const w: Record<string, any> = window;
 // System Configuration管理モジュール
 // 複数のConfigurationを保存・切り替え可能にする
 
-import { BLOCK_SCHEMA_VERSION, DEFAULT_STOP_SEMI_DIAMETER, configurationHasBlocks, validateBlocksConfiguration, expandBlocksToOpticalSystemRows } from './block-schema.ts';
+import { BLOCK_SCHEMA_VERSION, DEFAULT_STOP_SEMI_DIAMETER, configurationHasBlocks, validateBlocksConfiguration, expandBlocksToOpticalSystemRows, isPhysicalBlockType, type DesignConnection, type PortRoute, type PortRouteSet, type LoadIssue } from './block-schema.ts';
 import { storageGetItem, storageSetItem, storageRemoveItem } from '../utils/local-storage-gateway.ts';
 import { calculateParaxialData, getRefractiveIndex } from '../raytracing/core/ray-paraxial.ts';
 import { getGlassDataWithSellmeier, getPrimaryWavelength } from './glass.ts';
 import { tryLoadPersistedTableData as tryLoadPersistedSystemRequirementsTableData } from './table-system-requirements.ts';
+import { normalizeCoherentAssemblyDesign, type CoherentAssemblyDesign } from '../analysis/coherent-assembly.ts';
+import { migrateLegacyCoherentDesign } from '../analysis/hybrid-design.ts';
 
 // Block interface (for type safety with block-schema)
 interface Block {
@@ -24,6 +26,10 @@ interface Block {
   parameters?: Record<string, any>;
   variables?: Record<string, any>;
   metadata?: Record<string, any>;
+}
+
+interface SaveConfigurationOptions {
+  syncExpandedRowsToBlocks?: boolean;
 }
 
 const STORAGE_KEY = "systemConfigurations";
@@ -40,6 +46,60 @@ function idsEqual(a: any, b: any): boolean {
   return String(a ?? '') === String(b ?? '');
 }
 
+export function shouldPreferImportedOpticalRows(cfg: any): boolean {
+  try {
+    if (!cfg || typeof cfg !== 'object') return false;
+    const metadata = cfg.metadata && typeof cfg.metadata === 'object' ? cfg.metadata : null;
+    const hasExplicitRows = Array.isArray(cfg.opticalSystem) && cfg.opticalSystem.length > 0;
+    if (!hasExplicitRows) return false;
+    return !!(metadata?.importRowsPreferred || metadata?.importAnalyzeMode);
+  } catch (_) {
+    return false;
+  }
+}
+
+function isPlaceholderThreeBlockConfig(cfg: any): boolean {
+  try {
+    if (!cfg || typeof cfg !== 'object') return false;
+    const blocks = Array.isArray(cfg.blocks) ? cfg.blocks : [];
+    if (blocks.length !== 3) return false;
+    const blockTypes = blocks.map((b: any) => String(b?.blockType ?? '').trim()).sort();
+    const expected = ['ImageSurface', 'ObjectSurface', 'Stop'];
+    for (let i = 0; i < expected.length; i++) {
+      if (blockTypes[i] !== expected[i]) return false;
+    }
+    const opticalLen = Array.isArray(cfg.opticalSystem) ? cfg.opticalSystem.length : 0;
+    return opticalLen <= 3;
+  } catch (_) {
+    return false;
+  }
+}
+
+function isPlaceholderThreeBlockSystemConfig(systemConfig: any): boolean {
+  try {
+    const cfgs = Array.isArray(systemConfig?.configurations) ? systemConfig.configurations : [];
+    if (cfgs.length !== 1) return false;
+    const active = cfgs.find((c: any) => idsEqual(c?.id, systemConfig?.activeConfigId)) || cfgs[0];
+    return isPlaceholderThreeBlockConfig(active);
+  } catch (_) {
+    return false;
+  }
+}
+
+function hasRicherThanPlaceholderContent(systemConfig: any): boolean {
+  try {
+    const cfgs = Array.isArray(systemConfig?.configurations) ? systemConfig.configurations : [];
+    if (cfgs.length > 1) return true;
+    const active = cfgs.find((c: any) => idsEqual(c?.id, systemConfig?.activeConfigId)) || cfgs[0];
+    if (!active || typeof active !== 'object') return false;
+    if (!isPlaceholderThreeBlockConfig(active)) return true;
+    const opticalLen = Array.isArray(active.opticalSystem) ? active.opticalSystem.length : 0;
+    return opticalLen > 3;
+  } catch (_) {
+    return false;
+  }
+}
+
 function cloneSystemConfiguration<T>(value: T): T | null {
   try {
     return JSON.parse(JSON.stringify(value));
@@ -50,6 +110,27 @@ function cloneSystemConfiguration<T>(value: T): T | null {
 
 function isPlainObjectRecord(value: any): value is Record<string, any> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function normalizeFixedStopBlocksForConfiguration(config: any): void {
+  const blocks = Array.isArray(config?.blocks) ? config.blocks : [];
+  for (const block of blocks) {
+    if (String(block?.blockType ?? '').trim() !== 'Stop') continue;
+
+    if (!isPlainObjectRecord(block.parameters)) block.parameters = {};
+    const legacySemiDiameter = isPlainObjectRecord(block.variables?.semiDiameter)
+      ? block.variables.semiDiameter.value
+      : undefined;
+    if (
+      !Object.prototype.hasOwnProperty.call(block.parameters, 'semiDiameter')
+      && legacySemiDiameter !== undefined
+    ) {
+      block.parameters.semiDiameter = legacySemiDiameter;
+    }
+
+    // The stop defines the fixed aperture reference. It is never a design variable.
+    block.variables = {};
+  }
 }
 
 function mergeVariableEntriesFromBaseline(currentVars: any, baselineVars: any, currentParams?: any): Record<string, any> {
@@ -69,7 +150,7 @@ function mergeVariableEntriesFromBaseline(currentVars: any, baselineVars: any, c
         ...(isPlainObjectRecord(currentEntry.optimize) ? currentEntry.optimize : {}),
       };
     }
-    if (!Object.prototype.hasOwnProperty.call(mergedEntry, 'value') && Object.prototype.hasOwnProperty.call(params, key)) {
+    if (Object.prototype.hasOwnProperty.call(params, key)) {
       mergedEntry.value = params[key];
     }
     merged[key] = mergedEntry;
@@ -94,6 +175,10 @@ function mergeBlockVariablesFromBaselineConfig(targetConfig: any, baselineConfig
     const blockId = String(block?.blockId ?? '').trim();
     if (!blockId) continue;
     const baselineBlock = baselineBlocksById.get(blockId);
+    if (String(block?.blockType ?? '').trim() === 'Stop') {
+      normalizeFixedStopBlocksForConfiguration(targetConfig);
+      continue;
+    }
     if (!baselineBlock || !isPlainObjectRecord(baselineBlock.variables)) continue;
     block.variables = mergeVariableEntriesFromBaseline(block.variables, baselineBlock.variables, block.parameters);
   }
@@ -134,6 +219,7 @@ export function loadPersistedSystemConfigurations(): SystemConfiguration | null 
 function normalizeLoadedSystemConfiguration(systemConfig: SystemConfiguration | null | undefined): SystemConfiguration | null {
   if (!systemConfig || typeof systemConfig !== 'object') return null;
   if (!Array.isArray(systemConfig.configurations)) return null;
+  if (!Array.isArray(systemConfig.toleranceStudies)) systemConfig.toleranceStudies = [];
 
   for (const cfg of systemConfig.configurations) {
     if (!cfg || typeof cfg !== 'object') continue;
@@ -147,9 +233,20 @@ function normalizeLoadedSystemConfiguration(systemConfig: SystemConfiguration | 
     if (cfg.name === undefined || cfg.name === null) {
       cfg.name = `Config ${String(cfg.id ?? '') || ''}`.trim() || 'Config';
     }
+    if (cfg.coherentDesign && Array.isArray(cfg.blocks) && !cfg.blocks.some((block: any) => isPhysicalBlockType(block?.blockType))) {
+      const migrated = migrateLegacyCoherentDesign(normalizeCoherentAssemblyDesign(cfg.coherentDesign), cfg.blocks as any);
+      cfg.blocks = migrated.blocks as any;
+      cfg.designConnections = migrated.designConnections;
+      delete cfg.coherentDesign;
+      cfg.schemaVersion = BLOCK_SCHEMA_VERSION;
+      cfg.metadata.coherentDesignMigrated = true;
+      cfg.metadata.modified = new Date().toISOString();
+    }
     normalizeImageSurfaceBlocksForConfiguration(cfg);
+    normalizeFixedStopBlocksForConfiguration(cfg);
     backfillMissingGlassPropertiesForConfiguration(cfg);
     interpolateExplicitApertureSemidiaForConfiguration(cfg);
+    normalizeLensSectionAnalysisInputs(cfg);
   }
 
   return systemConfig;
@@ -299,11 +396,192 @@ interface ConfigurationMetadata {
   modified: string;
   optimizationTarget?: any;
   locked: boolean;
+  coherentDesignMigrated?: boolean;
   designer?: {
     type: "human" | "ai" | "imported";
     name: string;
     confidence: number | null;
   };
+}
+
+export type LensSectionInputMode = 'route' | 'local' | 'disabled';
+export type LensSectionPort = 'Front' | 'Back';
+
+export interface AnalysisSourceSet {
+  id: string;
+  label: string;
+  rows: any[];
+}
+
+export interface AnalysisFieldSet {
+  id: string;
+  label: string;
+  rows: any[];
+}
+
+export interface LensSectionInputBinding {
+  sectionId: string;
+  port: LensSectionPort;
+  mode: LensSectionInputMode;
+  sourceSetId: string;
+  fieldSetId: string;
+}
+
+export const DEFAULT_SOURCE_SET_ID = 'source-default';
+export const DEFAULT_FIELD_SET_ID = 'field-default';
+const ACTIVE_SOURCE_SET_STORAGE_PREFIX = 'coopt.analysisInput.activeSourceSet.';
+const ACTIVE_FIELD_SET_STORAGE_PREFIX = 'coopt.analysisInput.activeFieldSet.';
+
+function cloneRowsForAnalysisSet(rows: any): any[] {
+  if (!Array.isArray(rows)) return [];
+  try {
+    return JSON.parse(JSON.stringify(rows));
+  } catch (_) {
+    return rows.map((row: any) => row && typeof row === 'object' ? { ...row } : row);
+  }
+}
+
+function readGlobalSourceRowsForAnalysisSet(): any[] {
+  try {
+    const parsed = JSON.parse(storageGetItem('sourceTableData') || 'null');
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+/** Add named analysis inputs to legacy configurations without changing legacy analysis results. */
+export function normalizeLensSectionAnalysisInputs(cfg: Configuration): Configuration {
+  if (!cfg || typeof cfg !== 'object') return cfg;
+  const globalSourceRows = readGlobalSourceRowsForAnalysisSet();
+  const legacySourceRows = globalSourceRows.length > 0 ? globalSourceRows : cloneRowsForAnalysisSet(cfg.source);
+  const legacyFieldRows = cloneRowsForAnalysisSet(cfg.object);
+
+  if (!Array.isArray(cfg.sourceSets) || cfg.sourceSets.length === 0) {
+    cfg.sourceSets = [{ id: DEFAULT_SOURCE_SET_ID, label: 'Default source', rows: cloneRowsForAnalysisSet(legacySourceRows) }];
+  } else {
+    cfg.sourceSets = cfg.sourceSets
+      .filter((set: any) => set && typeof set === 'object')
+      .map((set: any, index: number) => ({
+        id: String(set.id ?? '').trim() || `source-set-${index + 1}`,
+        label: String(set.label ?? '').trim() || `Source set ${index + 1}`,
+        rows: cloneRowsForAnalysisSet(set.rows)
+      }));
+  }
+  if (!cfg.sourceSets.some((set) => set.id === DEFAULT_SOURCE_SET_ID)) {
+    cfg.sourceSets.unshift({ id: DEFAULT_SOURCE_SET_ID, label: 'Default source', rows: cloneRowsForAnalysisSet(legacySourceRows) });
+  }
+
+  if (!Array.isArray(cfg.fieldSets) || cfg.fieldSets.length === 0) {
+    cfg.fieldSets = [{ id: DEFAULT_FIELD_SET_ID, label: 'Default field', rows: cloneRowsForAnalysisSet(legacyFieldRows) }];
+  } else {
+    cfg.fieldSets = cfg.fieldSets
+      .filter((set: any) => set && typeof set === 'object')
+      .map((set: any, index: number) => ({
+        id: String(set.id ?? '').trim() || `field-set-${index + 1}`,
+        label: String(set.label ?? '').trim() || `Field set ${index + 1}`,
+        rows: cloneRowsForAnalysisSet(set.rows)
+      }));
+  }
+  if (!cfg.fieldSets.some((set) => set.id === DEFAULT_FIELD_SET_ID)) {
+    cfg.fieldSets.unshift({ id: DEFAULT_FIELD_SET_ID, label: 'Default field', rows: cloneRowsForAnalysisSet(legacyFieldRows) });
+  }
+
+  const sourceIds = new Set(cfg.sourceSets.map((set) => set.id));
+  const fieldIds = new Set(cfg.fieldSets.map((set) => set.id));
+  cfg.lensSectionInputs = (Array.isArray(cfg.lensSectionInputs) ? cfg.lensSectionInputs : [])
+    .filter((binding: any) => binding && typeof binding === 'object')
+    .map((binding: any) => ({
+      sectionId: String(binding.sectionId ?? '').trim() || 'main',
+      port: String(binding.port ?? '').toLowerCase() === 'back' ? 'Back' : 'Front',
+      mode: ['route', 'local', 'disabled'].includes(String(binding.mode ?? ''))
+        ? binding.mode as LensSectionInputMode
+        : 'route',
+      sourceSetId: sourceIds.has(String(binding.sourceSetId ?? '')) ? String(binding.sourceSetId) : DEFAULT_SOURCE_SET_ID,
+      fieldSetId: fieldIds.has(String(binding.fieldSetId ?? '')) ? String(binding.fieldSetId) : DEFAULT_FIELD_SET_ID
+    }));
+  return cfg;
+}
+
+export function getLensSectionInputBinding(
+  cfg: Configuration,
+  sectionId: string,
+  port: LensSectionPort
+): LensSectionInputBinding {
+  normalizeLensSectionAnalysisInputs(cfg);
+  const normalizedSectionId = String(sectionId ?? '').trim() || 'main';
+  const existing = cfg.lensSectionInputs?.find((binding) => (
+    binding.sectionId === normalizedSectionId && binding.port === port
+  ));
+  if (existing) return { ...existing };
+  return {
+    sectionId: normalizedSectionId,
+    port,
+    mode: normalizedSectionId === 'main' && port === 'Front' ? 'local' : 'route',
+    sourceSetId: DEFAULT_SOURCE_SET_ID,
+    fieldSetId: DEFAULT_FIELD_SET_ID
+  };
+}
+
+export function setLensSectionInputBinding(cfg: Configuration, next: LensSectionInputBinding): void {
+  normalizeLensSectionAnalysisInputs(cfg);
+  const normalized: LensSectionInputBinding = {
+    ...getLensSectionInputBinding(cfg, next.sectionId, next.port),
+    ...next,
+    sectionId: String(next.sectionId ?? '').trim() || 'main',
+    port: next.port === 'Back' ? 'Back' : 'Front'
+  };
+  cfg.lensSectionInputs = (cfg.lensSectionInputs ?? []).filter((binding) => !(
+    binding.sectionId === normalized.sectionId && binding.port === normalized.port
+  ));
+  cfg.lensSectionInputs.push(normalized);
+}
+
+export function resolveLensSectionAnalysisInput(
+  cfg: Configuration,
+  sectionId: string,
+  port: LensSectionPort
+): LensSectionInputBinding & { sourceRows: any[]; fieldRows: any[] } {
+  normalizeLensSectionAnalysisInputs(cfg);
+  const binding = getLensSectionInputBinding(cfg, sectionId, port);
+  const sourceSet = cfg.sourceSets?.find((set) => set.id === binding.sourceSetId) ?? cfg.sourceSets?.[0];
+  const fieldSet = cfg.fieldSets?.find((set) => set.id === binding.fieldSetId) ?? cfg.fieldSets?.[0];
+  return {
+    ...binding,
+    sourceRows: cloneRowsForAnalysisSet(sourceSet?.rows),
+    fieldRows: cloneRowsForAnalysisSet(fieldSet?.rows)
+  };
+}
+
+export function getActiveAnalysisSetId(kind: 'source' | 'field', cfg: Configuration): string {
+  normalizeLensSectionAnalysisInputs(cfg);
+  const prefix = kind === 'source' ? ACTIVE_SOURCE_SET_STORAGE_PREFIX : ACTIVE_FIELD_SET_STORAGE_PREFIX;
+  const fallback = kind === 'source' ? DEFAULT_SOURCE_SET_ID : DEFAULT_FIELD_SET_ID;
+  const sets = kind === 'source' ? cfg.sourceSets! : cfg.fieldSets!;
+  const stored = String(storageGetItem(`${prefix}${String(cfg.id)}`) ?? '').trim();
+  return sets.some((set) => set.id === stored) ? stored : fallback;
+}
+
+export function setActiveAnalysisSetId(kind: 'source' | 'field', cfg: Configuration, setId: string): void {
+  const prefix = kind === 'source' ? ACTIVE_SOURCE_SET_STORAGE_PREFIX : ACTIVE_FIELD_SET_STORAGE_PREFIX;
+  storageSetItem(`${prefix}${String(cfg.id)}`, String(setId));
+}
+
+export function persistRowsToActiveAnalysisSet(kind: 'source' | 'field', rows: any[]): void {
+  try {
+    const systemConfig = loadSystemConfigurations();
+    const cfg = systemConfig.configurations.find((entry) => idsEqual(entry?.id, systemConfig.activeConfigId));
+    if (!cfg) return;
+    normalizeLensSectionAnalysisInputs(cfg);
+    const activeSetId = getActiveAnalysisSetId(kind, cfg);
+    const sets = kind === 'source' ? cfg.sourceSets! : cfg.fieldSets!;
+    const target = sets.find((set) => set.id === activeSetId) ?? sets[0];
+    if (target) target.rows = cloneRowsForAnalysisSet(rows);
+    if (kind === 'source') cfg.source = cloneRowsForAnalysisSet(rows);
+    else cfg.object = cloneRowsForAnalysisSet(rows);
+    cfg.metadata.modified = new Date().toISOString();
+    saveSystemConfigurations(systemConfig);
+  } catch (_) {}
 }
 
 export interface Configuration {
@@ -319,13 +597,46 @@ export interface Configuration {
   meritFunction?: any[];
   scenarios?: any[];
   activeScenarioId?: string | number;
+  /** Normal UI uses scene-derived routing; saved Port paths remain an advanced compatibility mode. */
+  assemblyRoutingMode?: 'automatic-scene' | 'engineered-paths';
+  /** Port graph for physical assembly blocks stored in blocks[]. */
+  designConnections?: DesignConnection[];
+  /** Saved, deterministic connection traversal order for Hybrid analyses. */
+  portRoutes?: PortRoute[];
+  /** Measurement/reference routes grouped by receiving detector. */
+  routeSets?: PortRouteSet[];
+  /** Named exact sequential sections addressable from the Hybrid port graph. */
+  sequentialGroups?: Array<{
+    id: string;
+    label: string;
+    blockIds: string[];
+    pathLabel?: string;
+    rootTransform?: {
+      positionMm: { x: number; y: number; z: number };
+      rotationDeg: { x: number; y: number; z: number };
+    };
+    rootTransformVariables?: Partial<Record<
+      'positionX' | 'positionY' | 'positionZ' | 'rotationX' | 'rotationY' | 'rotationZ',
+      { value?: number; optimize?: { mode?: 'F' | 'V'; min?: number; max?: number; scale?: number } }
+    >>;
+  }>;
+  /** Named wavelength tables selectable by Lens design launch profiles. */
+  sourceSets?: AnalysisSourceSet[];
+  /** Named object/field tables selectable by Lens design launch profiles. */
+  fieldSets?: AnalysisFieldSet[];
+  /** Front/Back launch behavior for standalone and port-routed section analysis. */
+  lensSectionInputs?: LensSectionInputBinding[];
+  /** Legacy 0.1 assembly snapshot; migrated into blocks[] on load. */
+  coherentDesign?: CoherentAssemblyDesign;
 }
 
-interface SystemConfiguration {
+export interface SystemConfiguration {
   configurations: Configuration[];
   activeConfigId: number | string;
   meritFunction: any[];
   systemRequirements: any[];
+  /** Saved sensitivity/tolerance studies; Requirements remain the pass/fail specification. */
+  toleranceStudies?: any[];
   optimizationRules: Record<string, any>;
 }
 
@@ -336,6 +647,7 @@ interface ConfigurationListItem {
   created: string;
   modified: string;
   locked: boolean;
+  coherentDesignMigrated?: boolean;
 }
 
 interface LoadConfigurationOptions {
@@ -386,6 +698,7 @@ function createDefaultConfiguration(id: number, name: string): Configuration {
     // Block schema (canonical for AI designs; optional during transition)
     schemaVersion: BLOCK_SCHEMA_VERSION,
     blocks: defaultBlocks,
+    assemblyRoutingMode: 'automatic-scene',
     source: [
       { id: 1, wavelength: 0.4358343, weight: 1, primary: '', angle: 0 },
       { id: 2, wavelength: 0.5875618, weight: 1, primary: 'Primary Wavelength', angle: 0 },
@@ -422,6 +735,7 @@ const defaultSystemConfig: SystemConfiguration = {
   activeConfigId: 1,
   meritFunction: [],  // グローバルなMerit Function（全configで共有、各行にconfigId指定）
   systemRequirements: [], // グローバルなSystem Requirements（全configで共有、各行にconfigId指定）
+  toleranceStudies: [],
   optimizationRules: {}  // フェーズ4用（空で準備）
 };
 
@@ -460,6 +774,9 @@ export function loadSystemConfigurations(): SystemConfiguration {
 export function saveSystemConfigurations(systemConfig: SystemConfiguration): void {
   cfgLog('🔵 [Configuration] Saving system configurations...');
   if (systemConfig && systemConfig.configurations) {
+    let configToSave: SystemConfiguration = systemConfig;
+    let persistedConfigForGuard: SystemConfiguration | null = null;
+
     try {
       const runtimeConfig = loadRuntimeSystemConfigurations();
       if (runtimeConfig) mergeBlockVariablesFromBaselineSystemConfig(systemConfig, runtimeConfig);
@@ -468,23 +785,38 @@ export function saveSystemConfigurations(systemConfig: SystemConfiguration): voi
     }
     try {
       const persistedConfig = loadPersistedSystemConfigurationsFromStorage();
+      persistedConfigForGuard = persistedConfig;
       if (persistedConfig) mergeBlockVariablesFromBaselineSystemConfig(systemConfig, persistedConfig);
     } catch (_) {
       // ignore
     }
     try {
-      for (const cfg of systemConfig.configurations) {
+      if (
+        persistedConfigForGuard
+        && isPlaceholderThreeBlockSystemConfig(systemConfig)
+        && hasRicherThanPlaceholderContent(persistedConfigForGuard)
+      ) {
+        cfgWarn('⚠️ [Configuration] Prevented placeholder overwrite of richer persisted configuration.');
+        configToSave = persistedConfigForGuard;
+      }
+    } catch (_) {
+      // ignore guard errors
+    }
+    try {
+      for (const cfg of configToSave.configurations) {
         normalizeImageSurfaceBlocksForConfiguration(cfg);
+        normalizeFixedStopBlocksForConfiguration(cfg);
         interpolateExplicitApertureSemidiaForConfiguration(cfg);
+        normalizeLensSectionAnalysisInputs(cfg);
       }
     } catch (_) {}
     try {
-      w.__cooptSystemConfig = cloneSystemConfiguration(systemConfig) ?? systemConfig;
+      w.__cooptSystemConfig = cloneSystemConfiguration(configToSave) ?? configToSave;
     } catch (_) {
       // ignore
     }
-    storageSetItem(STORAGE_KEY, JSON.stringify(systemConfig));
-    cfgLog(`💾 [Configuration] Saved ${systemConfig.configurations.length} configurations`);
+    storageSetItem(STORAGE_KEY, JSON.stringify(configToSave));
+    cfgLog(`💾 [Configuration] Saved ${configToSave.configurations.length} configurations`);
   } else {
     console.error('❌ [Configuration] Invalid system config, not saving:', systemConfig);
   }
@@ -548,6 +880,8 @@ export function clearAllPersistedState(): void {
       'lastPsfError',
       'lastSpotDiagramSettings',
       'lastSpotSettings',
+      'coopt.renderSyncRequest',
+      'coopt.autoRecoverDefaultLensData.v1',
       'coopt.forceInfinitePupilMode',
       'coopt.glassMap.defaultManufacturers',
       'coopt.darkMode'
@@ -618,7 +952,7 @@ export function setActiveConfiguration(configId: number | string): boolean {
 }
 
 // 現在のテーブルデータをアクティブなConfigurationに保存
-export function saveCurrentToActiveConfiguration(): void {
+export function saveCurrentToActiveConfiguration(options: SaveConfigurationOptions = {}): void {
   cfgLog('🔵 [Configuration] Saving current table data to active configuration...');
   
   let systemConfig = loadSystemConfigurations();
@@ -630,11 +964,14 @@ export function saveCurrentToActiveConfiguration(): void {
   }
   
   // 各テーブルからデータを取得
-  // Source is global (shared across configurations).
-  // Persist it to the shared storage key, but do not store it per-config.
+  // Source/Field tables edit the currently selected named sets in this config.
+  normalizeLensSectionAnalysisInputs(activeConfig);
   try {
     const globalSource = w.tableSource ? w.tableSource.getData() : [];
     storageSetItem('sourceTableData', JSON.stringify(globalSource));
+    const activeSourceSet = activeConfig.sourceSets?.find((set) => set.id === getActiveAnalysisSetId('source', activeConfig));
+    if (activeSourceSet && Array.isArray(globalSource)) activeSourceSet.rows = cloneRowsForAnalysisSet(globalSource);
+    if (Array.isArray(globalSource)) activeConfig.source = cloneRowsForAnalysisSet(globalSource);
   } catch (_) {}
   
   // Do not wipe object rows when this window does not host the Object table
@@ -644,6 +981,8 @@ export function saveCurrentToActiveConfiguration(): void {
     : null;
   if (Array.isArray(objectDataFromTable)) {
     activeConfig.object = objectDataFromTable;
+    const activeFieldSet = activeConfig.fieldSets?.find((set) => set.id === getActiveAnalysisSetId('field', activeConfig));
+    if (activeFieldSet) activeFieldSet.rows = cloneRowsForAnalysisSet(objectDataFromTable);
   }
 
   // Expanded Optical System is derived from Blocks.
@@ -663,11 +1002,11 @@ export function saveCurrentToActiveConfiguration(): void {
     } catch (_) {}
     return [];
   })();
-  if (!configurationHasBlocks(activeConfig)) {
+  if (!configurationHasBlocks(activeConfig) || shouldPreferImportedOpticalRows(activeConfig)) {
     activeConfig.opticalSystem = opticalRowsFromTable;
   } else {
     try {
-      if (Array.isArray(opticalRowsFromTable) && opticalRowsFromTable.length > 0 && typeof w.__cooptSyncRowsBackToActiveBlocks === 'function') {
+      if (options.syncExpandedRowsToBlocks !== false && Array.isArray(opticalRowsFromTable) && opticalRowsFromTable.length > 0 && typeof w.__cooptSyncRowsBackToActiveBlocks === 'function') {
         const clonedRows = cloneSystemConfiguration<any[]>(opticalRowsFromTable) ?? opticalRowsFromTable;
         const clonedObjectRows = Array.isArray(objectDataFromTable)
           ? (cloneSystemConfiguration<any[]>(objectDataFromTable) ?? objectDataFromTable)
@@ -721,6 +1060,29 @@ export function saveCurrentToActiveConfiguration(): void {
 
 // アクティブなConfigurationのデータをlocalStorageに展開（各テーブル用）
 export async function loadActiveConfigurationToTables(options: LoadConfigurationOptions = {}): Promise<void> {
+  // Persist any pending debounced surface-edit -> blocks sync BEFORE we read and
+  // re-expand the blocks below. Blocks are canonical, so if a recent edit (e.g. a
+  // Qcon->Spherical surfType change) is still sitting in the 120ms debounce, the
+  // re-expansion here would regenerate the surface rows from the stale block and
+  // the pending timer would then write that reverted value back, discarding the
+  // edit. Flushing first guarantees the edit reaches the block before re-expand.
+  try {
+    const flushWindows: any[] = [];
+    const currentWin: any = (typeof window !== 'undefined') ? window : (typeof globalThis !== 'undefined' ? globalThis : null);
+    if (currentWin) flushWindows.push(currentWin);
+    try {
+      const openerWin = currentWin?.opener;
+      if (openerWin && !openerWin.closed && !flushWindows.includes(openerWin)) flushWindows.push(openerWin);
+    } catch (_) {}
+    for (const flushWin of flushWindows) {
+      try {
+        if (flushWin && typeof flushWin.__cooptFlushPendingRowsToBlocks === 'function') {
+          flushWin.__cooptFlushPendingRowsToBlocks();
+        }
+      } catch (_) {}
+    }
+  } catch (_) {}
+
   const systemConfig = loadSystemConfigurations();
   // IMPORTANT: Use the active config object from this `systemConfig` instance.
   // Calling getActiveConfiguration() would reload from localStorage and return a different object,
@@ -746,8 +1108,16 @@ export async function loadActiveConfigurationToTables(options: LoadConfiguration
   } catch (_) {}
 
   // If the active config uses blocks, deterministically expand to legacy surface rows for UI/evaluation.
+  const preferImportedOpticalRows = shouldPreferImportedOpticalRows(activeConfig);
+  normalizeLensSectionAnalysisInputs(activeConfig);
+  const activeSourceSet = activeConfig.sourceSets?.find((set) => set.id === getActiveAnalysisSetId('source', activeConfig))
+    ?? activeConfig.sourceSets?.[0];
+  const activeFieldSet = activeConfig.fieldSets?.find((set) => set.id === getActiveAnalysisSetId('field', activeConfig))
+    ?? activeConfig.fieldSets?.[0];
+  const activeSourceRows = cloneRowsForAnalysisSet(activeSourceSet?.rows ?? activeConfig.source);
+  const activeFieldRows = cloneRowsForAnalysisSet(activeFieldSet?.rows ?? activeConfig.object);
   let effectiveOpticalSystem = activeConfig.opticalSystem;
-  if (configurationHasBlocks(activeConfig)) {
+  if (configurationHasBlocks(activeConfig) && !preferImportedOpticalRows) {
     const normalizeIdsInPlace = (rows: any[]): void => {
       if (!Array.isArray(rows)) return;
       for (let i = 0; i < rows.length; i++) {
@@ -893,20 +1263,14 @@ export async function loadActiveConfigurationToTables(options: LoadConfiguration
   }
   
   // 各テーブルのlocalStorageに書き込み
-  // Source is global. Do not override it on configuration switches.
-  // Back-compat: if global source is missing but this config has legacy source, seed it once.
+  // Project the currently edited named sets into the legacy Source/Field tables.
+  // Old configurations have one synthesized default set, so their behavior is unchanged.
   try {
-    const hasGlobal = !!storageGetItem('sourceTableData');
-    const legacy = Array.isArray(activeConfig.source) ? activeConfig.source : null;
-    if (!hasGlobal && legacy && legacy.length > 0) {
-      storageSetItem('sourceTableData', JSON.stringify(legacy));
-    }
+    storageSetItem('sourceTableData', JSON.stringify(activeSourceRows));
   } catch (_) {}
-  if (activeConfig.object) {
-    storageSetItem('objectTableData', JSON.stringify(activeConfig.object));
-  }
+  storageSetItem('objectTableData', JSON.stringify(activeFieldRows));
   if (effectiveOpticalSystem) {
-    if (configurationHasBlocks(activeConfig)) {
+    if (configurationHasBlocks(activeConfig) && !preferImportedOpticalRows) {
       // Blocks-only evaluation path should not persist Expanded Optical System rows.
       // This avoids drift between Design Intent and any stale surface-table snapshots.
       try { storageRemoveItem('OpticalSystemTableData'); } catch (_) {}
@@ -989,16 +1353,8 @@ export async function loadActiveConfigurationToTables(options: LoadConfiguration
     };
 
     // Update tabulator tables if present
-    // Source is global; do not swap per config.
-    let globalSourceRows: any[] = [];
-    try {
-      const json = storageGetItem('sourceTableData');
-      const parsed = json ? JSON.parse(json) : null;
-      globalSourceRows = Array.isArray(parsed) ? parsed : [];
-    } catch (_) {}
-    
-    await applyTableData(w.tableSource, globalSourceRows);
-    await applyTableData(w.tableObject, activeConfig.object || []);
+    await applyTableData(w.tableSource, activeSourceRows);
+    await applyTableData(w.tableObject, activeFieldRows);
     await applyTableData(w.tableOpticalSystem, effectiveOpticalSystem || []);
 
     // Update system data input (reference focal length)
@@ -1026,8 +1382,21 @@ export function addConfiguration(name: string): number {
   // 現在のアクティブなConfigurationのデータをコピー
   const activeConfig = getActiveConfiguration();
   if (activeConfig) {
-    newConfig.object = JSON.parse(JSON.stringify(activeConfig.object));
-    newConfig.opticalSystem = JSON.parse(JSON.stringify(activeConfig.opticalSystem));
+    newConfig.blocks = JSON.parse(JSON.stringify(activeConfig.blocks ?? []));
+    newConfig.source = JSON.parse(JSON.stringify(activeConfig.source ?? []));
+    newConfig.object = JSON.parse(JSON.stringify(activeConfig.object ?? []));
+    newConfig.opticalSystem = JSON.parse(JSON.stringify(activeConfig.opticalSystem ?? []));
+    newConfig.systemData = JSON.parse(JSON.stringify(activeConfig.systemData ?? { referenceFocalLength: '' }));
+    newConfig.designConnections = JSON.parse(JSON.stringify(activeConfig.designConnections ?? []));
+    newConfig.sequentialGroups = JSON.parse(JSON.stringify(activeConfig.sequentialGroups ?? []));
+    newConfig.sourceSets = JSON.parse(JSON.stringify(activeConfig.sourceSets ?? []));
+    newConfig.fieldSets = JSON.parse(JSON.stringify(activeConfig.fieldSets ?? []));
+    newConfig.lensSectionInputs = JSON.parse(JSON.stringify(activeConfig.lensSectionInputs ?? []));
+    newConfig.portRoutes = JSON.parse(JSON.stringify(activeConfig.portRoutes ?? []));
+    newConfig.routeSets = JSON.parse(JSON.stringify(activeConfig.routeSets ?? []));
+    if (activeConfig.coherentDesign) {
+      newConfig.coherentDesign = JSON.parse(JSON.stringify(activeConfig.coherentDesign));
+    }
     if (activeConfig.meritFunction) {
       newConfig.meritFunction = JSON.parse(JSON.stringify(activeConfig.meritFunction));
     }

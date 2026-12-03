@@ -1,9 +1,22 @@
-import { miscellaneousDB, oharaGlassDB, schottGlassDB, calculateRefractiveIndex, getGlassDataWithSellmeier, getAllGlassDatabases, getPrimaryWavelength } from './glass.ts';
+import { setUiLabel } from '../src/shared/ui-language.ts';
+import { miscellaneousDB, oharaGlassDB, schottGlassDB, calculateRefractiveIndex, calculateRefractiveIndexHikari, getGlassDataWithSellmeier, getAllGlassDatabases, getPrimaryWavelength } from './glass.ts';
 import { loadSystemConfigurations, saveSystemConfigurations, loadActiveConfigurationToTables, getActiveConfiguration } from './table-configuration.ts';
 import { configurationHasBlocks, validateBlocksConfiguration, expandBlocksToOpticalSystemRows, deriveBlocksFromLegacyOpticalSystemRows } from './block-schema.ts';
 import { requestUpdateSurfaceNumberSelect } from '../core/window-facade.ts';
 
 let __cooptPersistEditedRowsToBlocksTimer: ReturnType<typeof setTimeout> | null = null;
+
+function __cooptRunPersistEditedOpticalRowsToBlocks(): void {
+  try {
+    const rows = (tableOpticalSystem && typeof tableOpticalSystem.getData === 'function')
+      ? tableOpticalSystem.getData()
+      : [];
+    if (!Array.isArray(rows) || rows.length === 0) return;
+    if (typeof window.__cooptSyncRowsBackToActiveBlocks === 'function') {
+      window.__cooptSyncRowsBackToActiveBlocks(rows);
+    }
+  } catch (_) {}
+}
 
 function schedulePersistEditedOpticalRowsToBlocks(): void {
   try {
@@ -21,17 +34,29 @@ function schedulePersistEditedOpticalRowsToBlocks(): void {
 
   __cooptPersistEditedRowsToBlocksTimer = setTimeout(() => {
     __cooptPersistEditedRowsToBlocksTimer = null;
-    try {
-      const rows = (tableOpticalSystem && typeof tableOpticalSystem.getData === 'function')
-        ? tableOpticalSystem.getData()
-        : [];
-      if (!Array.isArray(rows) || rows.length === 0) return;
-      if (typeof window.__cooptSyncRowsBackToActiveBlocks === 'function') {
-        window.__cooptSyncRowsBackToActiveBlocks(rows);
-      }
-    } catch (_) {}
+    __cooptRunPersistEditedOpticalRowsToBlocks();
   }, 120);
 }
+
+// Flush a pending debounced rows->blocks sync immediately.
+// Safe no-op when nothing is pending. This must run before any block
+// re-expansion / table reload so that a just-made surface edit (e.g. a
+// Qcon->Spherical surfType change) is persisted to the canonical block
+// BEFORE the blocks are re-expanded. Otherwise the reload regenerates the
+// row from the stale (still-Qcon) block and the pending timer then writes
+// that reverted value back, silently discarding the user's edit.
+function flushPendingEditedOpticalRowsToBlocks(): void {
+  if (__cooptPersistEditedRowsToBlocksTimer === null) return;
+  clearTimeout(__cooptPersistEditedRowsToBlocksTimer);
+  __cooptPersistEditedRowsToBlocksTimer = null;
+  __cooptRunPersistEditedOpticalRowsToBlocks();
+}
+
+try {
+  if (typeof window !== 'undefined') {
+    (window as any).__cooptFlushPendingRowsToBlocks = flushPendingEditedOpticalRowsToBlocks;
+  }
+} catch (_) {}
 
 function shouldDisableExpandedOpticalSystemUI() {
   try {
@@ -498,6 +523,56 @@ const COORDTRANS_COLUMN_TITLES = Object.freeze({
   coef1: 'Order',
 });
 
+function __cooptNormalizeAsphereProfileKey(surfTypeRaw) {
+  const st = String(surfTypeRaw ?? '').trim().toLowerCase();
+  if (st === 'qcon') return 'qcon';
+  if (st === 'aspheric even') return 'even';
+  if (st === 'aspheric odd') return 'odd';
+  return null;
+}
+
+function __cooptCloneAsphereProfiles(store) {
+  if (!store || typeof store !== 'object') return {};
+  return {
+    qcon: store.qcon && typeof store.qcon === 'object' ? { ...store.qcon } : undefined,
+    even: store.even && typeof store.even === 'object' ? { ...store.even } : undefined,
+    odd: store.odd && typeof store.odd === 'object' ? { ...store.odd } : undefined,
+  };
+}
+
+function __cooptCaptureAsphereProfile(rowData, surfTypeRaw) {
+  const key = __cooptNormalizeAsphereProfileKey(surfTypeRaw);
+  if (!key || !rowData || typeof rowData !== 'object') return null;
+  const profile = {
+    conic: rowData.conic ?? '',
+    qconNrad: key === 'qcon' ? (rowData.qconNrad ?? '') : '',
+  };
+  for (let i = 1; i <= 10; i++) {
+    profile[`coef${i}`] = rowData[`coef${i}`] ?? '';
+  }
+  return { key, profile };
+}
+
+function __cooptBuildAsphereProfileRestorePatch(store, surfTypeRaw, currentConic) {
+  const key = __cooptNormalizeAsphereProfileKey(surfTypeRaw);
+  if (!key) return null;
+  const profile = (store && typeof store === 'object' && store[key] && typeof store[key] === 'object')
+    ? store[key]
+    : null;
+  const patch = {
+    conic: profile && Object.prototype.hasOwnProperty.call(profile, 'conic') ? profile.conic : (currentConic ?? ''),
+    qconNrad: key === 'qcon'
+      ? (profile && Object.prototype.hasOwnProperty.call(profile, 'qconNrad') ? profile.qconNrad : '')
+      : ''
+  };
+  for (let i = 1; i <= 10; i++) {
+    patch[`coef${i}`] = profile && Object.prototype.hasOwnProperty.call(profile, `coef${i}`)
+      ? profile[`coef${i}`]
+      : '';
+  }
+  return patch;
+}
+
 function setTabulatorColumnTitle(field, title) {
   try {
     const f = String(field || '').trim();
@@ -654,6 +729,7 @@ let tabulatorOptions = {
               {value: "Spherical", label: "Spherical"},
               {value: "Aspheric even", label: "Aspheric even"},
               {value: "Aspheric odd", label: "Aspheric odd"},
+              {value: "Qcon", label: "Qcon"},
               {value: "Toric", label: "Toric"},
               {value: "Coord Break", label: "Coord Break"}
             ]
@@ -1160,6 +1236,9 @@ let tabulatorOptions = {
         } else if (st === 'Aspheric odd') {
           updateTitlesForCoordTrans(false);
           updateCoefTitles('odd');
+        } else if (st === 'Qcon') {
+          updateTitlesForCoordTrans(false);
+          updateCoefTitles();
         } else {
           updateTitlesForCoordTrans(false);
           updateCoefTitles();
@@ -1534,7 +1613,9 @@ export function updateOpticalPropertiesFromMaterial(rowIndex, materialName) {
         // 4. 主波長に対する屈折率をセルマイヤ式で算出する
         let calculatedRI = glassData.nd; // デフォルトはd線の屈折率
         
-        if (glassData.sellmeier) {
+        if (glassData.dispersion) {
+          calculatedRI = calculateRefractiveIndexHikari(glassData.dispersion, primaryWavelength);
+        } else if (glassData.sellmeier) {
             calculatedRI = calculateRefractiveIndex(glassData.sellmeier, primaryWavelength);
         }
         
@@ -1778,6 +1859,8 @@ tableOpticalSystem.on("cellEdited", function(cell){
 
         const isOldCB = oldSurfType === 'Coord Break';
         const isNewCB = newSurfType === 'Coord Break';
+        const oldAsphereKey = __cooptNormalizeAsphereProfileKey(oldSurfType);
+        const newAsphereKey = __cooptNormalizeAsphereProfileKey(newSurfType);
 
         // Fields to preserve/restore when toggling CB on/off.
         const LENS_FIELDS = [
@@ -1840,6 +1923,35 @@ tableOpticalSystem.on("cellEdited", function(cell){
             }
           }
         }
+
+        if (!isOldCB && !isNewCB && (oldAsphereKey || newAsphereKey)) {
+          const profiles = __cooptCloneAsphereProfiles(rowData.__cooptAsphereProfiles);
+          const captured = __cooptCaptureAsphereProfile(rowData, oldSurfType);
+          if (captured) {
+            profiles[captured.key] = captured.profile;
+          }
+
+          const patch = {
+            __cooptAsphereProfiles: profiles,
+          };
+
+          const restorePatch = __cooptBuildAsphereProfileRestorePatch(profiles, newSurfType, rowData.conic);
+          if (restorePatch) {
+            Object.assign(patch, restorePatch);
+          } else if (newSurfType === 'Spherical' || newSurfType === 'Toric') {
+            patch.qconNrad = '';
+            for (let i = 1; i <= 10; i++) {
+              patch[`coef${i}`] = '';
+            }
+          }
+
+          try {
+            const rid = (typeof rowData.id === 'number') ? rowData.id : Number(rowData.id);
+            if (Number.isFinite(rid)) tableOpticalSystem.updateRow(rid, patch);
+          } catch (e) {
+            console.warn('⚠️ Failed to switch dedicated asphere coefficient set:', e);
+          }
+        }
       }
     } catch (_) {}
 
@@ -1890,6 +2002,9 @@ tableOpticalSystem.on("cellEdited", function(cell){
         } else if (st === 'Aspheric odd') {
           updateTitlesForCoordTrans(false);
           updateCoefTitles('odd');
+        } else if (st === 'Qcon') {
+          updateTitlesForCoordTrans(false);
+          updateCoefTitles();
         } else {
           updateTitlesForCoordTrans(false);
           updateCoefTitles();
@@ -2073,7 +2188,9 @@ function autoSetGlassByProperties(rowIndex, field, value) {
                 const glassDataWithSellmeier = getGlassDataWithSellmeier(closestGlass.name);
                 let calculatedRI = closestGlass.nd; // デフォルトはd線の屈折率
                 
-                if (glassDataWithSellmeier && glassDataWithSellmeier.sellmeier) {
+                if (glassDataWithSellmeier && glassDataWithSellmeier.dispersion) {
+                  calculatedRI = calculateRefractiveIndexHikari(glassDataWithSellmeier.dispersion, primaryWavelength);
+                } else if (glassDataWithSellmeier && glassDataWithSellmeier.sellmeier) {
                     calculatedRI = calculateRefractiveIndex(glassDataWithSellmeier.sellmeier, primaryWavelength);
                     console.log(`✅ Calculated RI for ${primaryWavelength}μm: ${calculatedRI.toFixed(6)}`);
                 }
@@ -2325,12 +2442,12 @@ function showGlassSearchDialog(rowData, rowIndex) {
     
     const selectBtn = document.createElement('button');
     selectBtn.className = 'btn-select';
-    selectBtn.textContent = '選択したガラスに置き換え';
+    setUiLabel(selectBtn, "Replace with the selected glass");
     selectBtn.disabled = true;
     
     const cancelBtn = document.createElement('button');
     cancelBtn.className = 'btn-cancel';
-    cancelBtn.textContent = 'キャンセル';
+    setUiLabel(cancelBtn, "Cancel");
     
     footer.appendChild(selectBtn);
     footer.appendChild(cancelBtn);
@@ -3143,7 +3260,9 @@ function autoSetGlassByProperties(rowIndex, field, value) {
                 const glassDataWithSellmeier = getGlassDataWithSellmeier(closestGlass.name);
                 let calculatedRI = closestGlass.nd; // デフォルトはd線の屈折率
                 
-                if (glassDataWithSellmeier && glassDataWithSellmeier.sellmeier) {
+                if (glassDataWithSellmeier && glassDataWithSellmeier.dispersion) {
+                  calculatedRI = calculateRefractiveIndexHikari(glassDataWithSellmeier.dispersion, primaryWavelength);
+                } else if (glassDataWithSellmeier && glassDataWithSellmeier.sellmeier) {
                     calculatedRI = calculateRefractiveIndex(glassDataWithSellmeier.sellmeier, primaryWavelength);
                     console.log(`✅ Calculated RI for ${primaryWavelength}μm: ${calculatedRI.toFixed(6)}`);
                 }
@@ -3195,15 +3314,59 @@ function autoSetGlassByProperties(rowIndex, field, value) {
 // Mount function for table initialization
 export function mountTableOpticalSystemIfReady(): boolean {
   try {
-    const container = document.getElementById('optical-system-table');
+    const container = document.getElementById('table-optical-system')
+      || document.getElementById('optical-system-table');
     if (!container) return false;
-    
-    if (shouldDisableExpandedOpticalSystemUI()) {
-      tableOpticalSystem = createNoopOpticalSystemTable();
+
+    const activeContainer = (() => {
+      try {
+        if (tableOpticalSystem && typeof tableOpticalSystem.getElement === 'function') {
+          return tableOpticalSystem.getElement();
+        }
+      } catch (_) {}
+      return null;
+    })();
+
+    if (activeContainer === container && (container as any).tabulator) {
       return true;
     }
     
-    // Table mounting logic would go here
+    if (shouldDisableExpandedOpticalSystemUI()) {
+      tableOpticalSystem = createNoopOpticalSystemTable();
+      try {
+        if (typeof window !== 'undefined') {
+          (window as any).tableOpticalSystem = tableOpticalSystem;
+        }
+      } catch (_) {}
+      return true;
+    }
+
+    const prevRows = (() => {
+      try {
+        if (tableOpticalSystem && typeof tableOpticalSystem.getData === 'function') {
+          const rows = tableOpticalSystem.getData();
+          return Array.isArray(rows) ? rows : [];
+        }
+      } catch (_) {}
+      return [];
+    })();
+
+    try {
+      tableOpticalSystem = new Tabulator(`#${container.id}`, tabulatorOptions as any);
+      try { (container as any).tabulator = tableOpticalSystem; } catch (_) {}
+      try {
+        if (typeof window !== 'undefined') {
+          (window as any).tableOpticalSystem = tableOpticalSystem;
+        }
+      } catch (_) {}
+      if (prevRows.length > 0 && typeof tableOpticalSystem.setData === 'function') {
+        tableOpticalSystem.setData(prevRows);
+      }
+    } catch (mountError) {
+      console.warn('Failed to re-mount optical system table. Falling back to existing instance.', mountError);
+      return false;
+    }
+
     return true;
   } catch (e) {
     console.error('Failed to mount optical system table:', e);

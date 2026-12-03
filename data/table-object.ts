@@ -1,3 +1,4 @@
+import { setUiLabel, setUiTitle } from '../src/shared/ui-language.ts';
 // Typed window reference to avoid TypeScript 'as any' syntax in compiled output
 declare global {
   interface Window {
@@ -5,6 +6,7 @@ declare global {
   }
 }
 const w: Record<string, any> = window;
+import { persistRowsToActiveAnalysisSet } from './table-configuration.ts';
 
 // データの保存・復元用キー
 const STORAGE_KEY = "objectTableData";
@@ -117,9 +119,39 @@ export function saveTableData(data: ObjectRow[]): void {
   }
   if (data && Array.isArray(data)) {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    persistRowsToActiveAnalysisSet('field', data);
   } else {
     console.warn('⚠️ [TableObject] Invalid data, not saving:', data);
   }
+}
+
+function cloneJsonSafe<T>(value: T): T {
+  try {
+    return JSON.parse(JSON.stringify(value));
+  } catch (_) {
+    return Array.isArray(value) ? (value.slice() as T) : value;
+  }
+}
+
+function persistObjectRowsToActiveConfiguration(rows: ObjectRow[]): void {
+  if (!hasWindow || !Array.isArray(rows)) return;
+  try {
+    const cfg = typeof w.loadSystemConfigurationsFromTableConfig === 'function'
+      ? w.loadSystemConfigurationsFromTableConfig()
+      : (typeof w.loadSystemConfigurations === 'function' ? w.loadSystemConfigurations() : null);
+    if (!cfg || !Array.isArray(cfg.configurations)) return;
+    const activeId = cfg.activeConfigId;
+    const active = cfg.configurations.find((c: any) => String(c?.id) === String(activeId));
+    if (!active) return;
+    active.object = cloneJsonSafe(rows);
+    if (!active.metadata || typeof active.metadata !== 'object') active.metadata = {};
+    active.metadata.modified = new Date().toISOString();
+    if (typeof w.saveSystemConfigurationsFromTableConfig === 'function') {
+      w.saveSystemConfigurationsFromTableConfig(cfg);
+    } else if (typeof w.saveSystemConfigurations === 'function') {
+      w.saveSystemConfigurations(cfg);
+    }
+  } catch (_) {}
 }
 
 // 行追加
@@ -146,6 +178,7 @@ const initialData = loadTableData();
 const hasDocument = (typeof document !== 'undefined') && document && typeof document.getElementById === 'function';
 const hasWindow = (typeof window !== 'undefined') && window;
 let tableContainer = hasDocument ? document.getElementById('table-object') : null;
+let objectRowsRenderSyncTimer: ReturnType<typeof setTimeout> | null = null;
 let derivedEvaluationRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 
 // 表の構成
@@ -187,10 +220,115 @@ const createCellEvent = (field: string, value: any, rowData: ObjectRow): CellEve
   };
 };
 
+function scheduleRenderObjectRowsSync(): void {
+  if (!hasWindow) return;
+  if (objectRowsRenderSyncTimer !== null) {
+    clearTimeout(objectRowsRenderSyncTimer);
+  }
+  objectRowsRenderSyncTimer = setTimeout(() => {
+    objectRowsRenderSyncTimer = null;
+    try {
+      const objectRows = tableObject && typeof tableObject.getData === 'function' ? tableObject.getData() : [];
+      const opticalRows = typeof w.getOpticalSystemRows === 'function'
+        ? w.getOpticalSystemRows(w.tableOpticalSystem)
+        : [];
+      if (!Array.isArray(opticalRows) || opticalRows.length === 0) return;
+      const token = `${Date.now()}-object-rows-sync`;
+      const systemConfig = (() => {
+        try {
+          const cfg = typeof w.loadSystemConfigurationsFromTableConfig === 'function'
+            ? w.loadSystemConfigurationsFromTableConfig()
+            : (typeof w.loadSystemConfigurations === 'function' ? w.loadSystemConfigurations() : null);
+          return cfg && typeof cfg === 'object' ? cloneJsonSafe(cfg) : undefined;
+        } catch (_) {
+          return undefined;
+        }
+      })();
+      try {
+        if (systemConfig && typeof systemConfig === 'object') {
+          w.__cooptPendingRenderSystemConfig = systemConfig;
+        }
+        if (typeof w.__cooptRenderWindowRedraw === 'function') {
+          void Promise.resolve(w.__cooptRenderWindowRedraw(opticalRows, token, objectRows));
+        }
+      } catch (_) {}
+      try {
+        const popup = w.popup3DWindow;
+        if (popup && !popup.closed && typeof popup.__cooptRenderWindowRedraw === 'function') {
+          if (systemConfig && typeof systemConfig === 'object') {
+            try {
+              popup.__cooptPendingRenderSystemConfig = systemConfig;
+              popup.__cooptSystemConfig = systemConfig;
+              popup.__cooptPreferRuntimeSystemConfig = true;
+            } catch (_) {}
+          }
+          void Promise.resolve(popup.__cooptRenderWindowRedraw(opticalRows, token, objectRows));
+        }
+      } catch (_) {}
+      try {
+        localStorage.setItem('coopt.renderSyncRequest', JSON.stringify({
+          action: 'request-redraw',
+          rows: opticalRows,
+          objectRows,
+          systemConfig,
+          ts: token,
+          token,
+        }));
+      } catch (_) {}
+    } catch (_) {}
+  }, 0);
+}
+
 const normalizeNumberLike = (v: any): number | string => {
   if (v === '' || v == null) return '';
   const n = Number(v);
   return Number.isFinite(n) ? n : v;
+};
+
+const IMAGE_HEIGHT_INTERNAL_FIELDS = [
+  '__cooptImageHeightTarget',
+  '__cooptImageHeightSolve',
+  '__cooptOriginalPosition',
+  '__cooptEffectivePosition',
+  '__cooptOriginalImageHeightTarget',
+  '__cooptRenderApproxImageHeight',
+  '__cooptRenderApproxDebug',
+  '__cooptRenderImageHeightSplit',
+  '__cooptRenderImageHeightDisplayDistance',
+  '__cooptImageHeightExactRender',
+  '__cooptImageHeightTargetX',
+  '__cooptImageHeightTargetY',
+];
+
+const normalizePositionValue = (value: any): 'Angle' | 'Rectangle' | 'ImageHeight' => {
+  const compact = String(value ?? '').trim().toLowerCase().replace(/[\s_-]+/g, '');
+  if (compact === 'point' || compact === 'angle' || compact === 'fieldangle') return 'Angle';
+  if (compact === 'rectangle' || compact === 'heightrect' || compact === 'rect' || compact === 'height') return 'Rectangle';
+  if (compact === 'imageheight' || compact === 'imageheigth') return 'ImageHeight';
+  return 'Angle';
+};
+
+const clearImageHeightInternalState = (row: any): void => {
+  if (!row || typeof row !== 'object') return;
+  IMAGE_HEIGHT_INTERNAL_FIELDS.forEach((field) => {
+    try { delete row[field]; } catch (_) { row[field] = undefined; }
+  });
+};
+
+const inferColumnTitlesFromRows = (rows: ObjectRow[]): { x: string; y: string } => {
+  const positions = Array.isArray(rows) ? rows.map(row => normalizePositionValue(row?.position)) : [];
+  if (positions.length > 0 && positions.every(position => position === 'ImageHeight')) {
+    return { x: 'X image height (mm)', y: 'Y image height (mm)' };
+  }
+  if (positions.length > 0 && positions.every(position => position === 'Angle')) {
+    return { x: 'X angle (deg)', y: 'Y angle (deg)' };
+  }
+  if (positions.length > 0 && positions.every(position => position === 'Rectangle')) {
+    return { x: 'X height rect (mm)', y: 'Y height rect (mm)' };
+  }
+  if (positions.includes('ImageHeight')) return { x: 'X image height (mm)', y: 'Y image height (mm)' };
+  if (positions.includes('Rectangle')) return { x: 'X height rect (mm)', y: 'Y height rect (mm)' };
+  return { x: 'X angle (deg)', y: 'Y angle (deg)' };
 };
 
 const normalizeRow = (row: Partial<ObjectRow>, fallbackId: number): ObjectRow => {
@@ -199,11 +337,9 @@ const normalizeRow = (row: Partial<ObjectRow>, fallbackId: number): ObjectRow =>
   if (Number.isNaN(normalized.id)) normalized.id = fallbackId;
   normalized.xHeightAngle = normalizeNumberLike(normalized.xHeightAngle);
   normalized.yHeightAngle = normalizeNumberLike(normalized.yHeightAngle);
-  if (typeof normalized.position !== 'string') normalized.position = normalized.position ? String(normalized.position) : 'Angle';
-  if (!normalized.position) normalized.position = 'Angle';
-  // Spec: Position should be Angle, Rectangle, or ImageHeight. Migrate legacy Point -> Angle.
-  if (normalized.position === 'Point') normalized.position = 'Angle';
-  if (!['Angle', 'Rectangle', 'ImageHeight'].includes(normalized.position)) normalized.position = 'Angle';
+  // Spec: Position should be Angle, Rectangle, or ImageHeight. Accept UI/import label variants.
+  normalized.position = normalizePositionValue(normalized.position);
+  if (normalized.position !== 'ImageHeight') clearImageHeightInternalState(normalized);
   if (!('angle' in normalized)) normalized.angle = 0;
   normalized.enabled = (normalized.enabled !== false);
   return normalized as ObjectRow;
@@ -270,6 +406,7 @@ const createDOMTableObject = (container: HTMLElement | null, initialRows: Object
       if (positionValue === 'Angle') {
         r.angle = (r.yHeightAngle === '' || r.yHeightAngle == null) ? '' : r.yHeightAngle;
       }
+      if (normalizePositionValue(positionValue) !== 'ImageHeight') clearImageHeightInternalState(r);
     });
     replaceData(rows);
   };
@@ -328,10 +465,10 @@ const createDOMTableObject = (container: HTMLElement | null, initialRows: Object
 
     const thead = document.createElement('thead');
     const headerRow = document.createElement('tr');
-    const headers = ['Object', 'On', xTitle, yTitle, 'Position'];
+    const headers = ['Field', 'On', xTitle, yTitle, 'Position'];
     headers.forEach(text => {
       const th = document.createElement('th');
-      th.textContent = text;
+      setUiLabel(th, text);
       headerRow.appendChild(th);
     });
     thead.appendChild(headerRow);
@@ -427,7 +564,7 @@ const createDOMTableObject = (container: HTMLElement | null, initialRows: Object
 
       const dragHandle = document.createElement('span');
       dragHandle.textContent = '⠿';
-      dragHandle.title = 'Drag to reorder';
+      setUiTitle(dragHandle, "Drag to reorder");
       dragHandle.className = 'glass-search-drag-handle';
       dragHandle.draggable = data.length > 1;
 
@@ -444,7 +581,7 @@ const createDOMTableObject = (container: HTMLElement | null, initialRows: Object
       const inputEnabled = document.createElement('input');
       inputEnabled.type = 'checkbox';
       inputEnabled.checked = rowData.enabled !== false;
-      inputEnabled.title = 'Enable object for chief-ray related calculations';
+      setUiTitle(inputEnabled, "Enable field for chief-ray related calculations");
       inputEnabled.addEventListener('change', () => {
         const oldValue = rowData.enabled !== false;
         rowData.enabled = inputEnabled.checked;
@@ -566,7 +703,7 @@ const createDOMTableObject = (container: HTMLElement | null, initialRows: Object
       [['Angle', 'Angle'], ['Rectangle', 'Height Rect'], ['ImageHeight', 'Image Height']].forEach(([v, label]) => {
         const opt = document.createElement('option');
         opt.value = v;
-        opt.textContent = label;
+        setUiLabel(opt, label);
         selectPos.appendChild(opt);
       });
       selectPos.value = rowData.position;
@@ -577,6 +714,7 @@ const createDOMTableObject = (container: HTMLElement | null, initialRows: Object
         if (rowData.position === 'Angle') {
           rowData.angle = rowData.yHeightAngle;
         }
+        if (normalizePositionValue(rowData.position) !== 'ImageHeight') clearImageHeightInternalState(rowData);
         
         // Record undo command
         if (w.undoHistory && !w.undoHistory.isExecuting && oldValue !== rowData.position) {
@@ -610,6 +748,9 @@ const createDOMTableObject = (container: HTMLElement | null, initialRows: Object
   const replaceData = (rows: ObjectRow[]): Promise<void> => {
     data = safeCloneRows(rows).map((r, idx) => normalizeRow(r, idx + 1));
     renumberIds(data);
+    const titles = inferColumnTitlesFromRows(data);
+    xTitle = titles.x;
+    yTitle = titles.y;
     rerender();
     saveTableData(getData());
     emit('dataChanged');
@@ -640,6 +781,10 @@ const createDOMTableObject = (container: HTMLElement | null, initialRows: Object
     return Promise.resolve();
   };
 
+  const initialTitles = inferColumnTitlesFromRows(data.map((row, index) => normalizeRow(row, index + 1)));
+  xTitle = initialTitles.x;
+  yTitle = initialTitles.y;
+
   // Initial render
   rerender();
 
@@ -659,7 +804,7 @@ const createDOMTableObject = (container: HTMLElement | null, initialRows: Object
 };
 
 const createNoopObjectTable = (initialRows: ObjectRow[]): TableObjectAPI => {
-  let data = safeCloneRows(initialRows);
+  let data = safeCloneRows(initialRows).map((row, index) => normalizeRow(row, index + 1));
   const listeners = new Map<string, Array<(...args: any[]) => void>>();
   const on = (eventName: string, handler: (...args: any[]) => void): void => {
     if (!eventName || typeof handler !== 'function') return;
@@ -672,7 +817,7 @@ const createNoopObjectTable = (initialRows: ObjectRow[]): TableObjectAPI => {
     handlers.forEach(fn => { try { fn(...args); } catch (_) {} });
   };
   const getData = (): ObjectRow[] => safeCloneRows(data);
-  const replaceData = (rows: ObjectRow[]): Promise<void> => { data = safeCloneRows(rows); emit('dataChanged'); return Promise.resolve(); };
+  const replaceData = (rows: ObjectRow[]): Promise<void> => { data = safeCloneRows(rows).map((row, index) => normalizeRow(row, index + 1)); emit('dataChanged'); return Promise.resolve(); };
   return {
     on,
     getData,
@@ -714,6 +859,7 @@ const attachObjectTableListeners = (): void => {
     updatePSFObjectSelectIfAvailable();
     updateWavefrontObjectOptionsIfAvailable();
     scheduleDerivedEvaluationRefresh();
+    scheduleRenderObjectRowsSync();
   });
 
   tableObject.on("rowAdded", function() {
@@ -791,11 +937,35 @@ const bindObjectControls = (): void => {
     (objectImageHeightBtn as any).dataset.cooptBound = '1';
     objectImageHeightBtn.addEventListener("click", setImageHeightTitles);
   }
+
+  try {
+    const firstRow = (typeof tableObject?.getData === 'function' ? tableObject.getData() : [])?.[0];
+    const position = String(firstRow?.position ?? '').toLowerCase();
+    updateObjectModeButtons(position.includes('imageheight') ? 'image-height' : position.includes('rect') ? 'height-rect' : 'angle');
+  } catch (_) {
+    updateObjectModeButtons('angle');
+  }
 };
 
 // タイトル変更用関数
+function updateObjectModeButtons(mode: 'angle' | 'height-rect' | 'image-height'): void {
+  const entries: Array<[string, typeof mode]> = [
+    ['object-angle-btn', 'angle'],
+    ['object-height-rect-btn', 'height-rect'],
+    ['object-image-height-btn', 'image-height'],
+  ];
+  entries.forEach(([id, value]) => {
+    const button = document.getElementById(id);
+    if (!button) return;
+    const active = value === mode;
+    button.classList.toggle('is-active', active);
+    button.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+}
+
 function setAngleTitles(): void {
   if (!tableObject) return;
+  updateObjectModeButtons('angle');
   try {
     if (typeof tableObject._setColumnTitles === 'function') {
       tableObject._setColumnTitles('X angle (deg)', 'Y angle (deg)');
@@ -808,6 +978,7 @@ function setAngleTitles(): void {
 
 function setHeightRectTitles(): void {
   if (!tableObject) return;
+  updateObjectModeButtons('height-rect');
   try {
     if (typeof tableObject._setColumnTitles === 'function') {
       tableObject._setColumnTitles('X height rect (mm)', 'Y height rect (mm)');
@@ -820,6 +991,7 @@ function setHeightRectTitles(): void {
 
 function setImageHeightTitles(): void {
   if (!tableObject) return;
+  updateObjectModeButtons('image-height');
   try {
     if (typeof tableObject._setColumnTitles === 'function') {
       tableObject._setColumnTitles('X image height (mm)', 'Y image height (mm)');

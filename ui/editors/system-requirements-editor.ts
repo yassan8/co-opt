@@ -13,6 +13,7 @@ import { loadTableData as loadSystemRequirementsTableData, saveTableData as save
 import { loadSpotDiagramSettingsByConfigId, saveSpotDiagramSettingsByConfigId } from '../spot-diagram-settings-storage.ts';
 import { generateSurfaceOptions } from '../../evaluation/spot-diagram.ts';
 import { calculateChiefRayNewton } from '../../evaluation/aberrations/transverse-aberration.ts';
+import { computeRequirementViolation } from '../../analysis/tolerance-study.ts';
 
 // Extend Window interface for global properties
 declare global {
@@ -386,7 +387,6 @@ class SystemRequirementsEditor {
         EDGE_AIR: 'Edge Air Gap',
         ALL_EDGE_AIR: 'All Edge Air Gap',
         CTCT: 'Center Thickness',
-        DBLT_K: 'Doublet Bending K',
         CRA_DEG: 'Chief@Image (deg)',
         GAP: 'Gap Thickness',
         THIC: 'All Thickness',
@@ -586,7 +586,7 @@ class SystemRequirementsEditor {
           const zoomGroup = String(block?.parameters?.zoomGroup ?? '').trim().toUpperCase();
           if (zoomGroup && !seenZoomGroups.has(zoomGroup)) {
             seenZoomGroups.add(zoomGroup);
-            options.push({ value: `ZG:${zoomGroup}`, label: `ZG:${zoomGroup} (Zoom Group)` });
+            options.push({ value: `ZG:${zoomGroup}`, label: `${zoomGroup} (Zoom Group)` });
           }
         }
       } catch (_) {}
@@ -615,6 +615,26 @@ class SystemRequirementsEditor {
     const container = document.getElementById('table-system-requirements');
     if (!container) {
       console.warn('[Requirements] Table container not found');
+      return;
+    }
+    if (container.dataset.reactManaged === 'true') {
+      this._tableRoot = null;
+      this._tbody = null;
+      this._renderBody = () => this._notifyReactTable();
+      this.table = {
+        getData: () => this.getData(),
+        setData: (rows: any[]) => this.setData(rows),
+        updateData: (updates: any[]) => {
+          if (!Array.isArray(updates)) return;
+          for (const update of updates) {
+            const row = this.requirements.find((entry: any) => String(entry?.id) === String(update?.id));
+            if (row) Object.assign(row, update);
+          }
+          this.saveToStorage();
+          this._notifyReactTable();
+        }
+      };
+      this._notifyReactTable();
       return;
     }
     
@@ -773,10 +793,12 @@ class SystemRequirementsEditor {
       this.scheduleEvaluateAndUpdate();
     };
 
-    const formatCurrentCell = (v: any): string => {
+    const formatCurrentCell = (v: any, operand?: any): string => {
       if (v === null || v === undefined) return '';
       const n = Number(v);
-      return Number.isFinite(n) ? n.toFixed(6) : String(v);
+      if (!Number.isFinite(n)) return String(v);
+      const formatted = n.toFixed(6);
+      return String(operand ?? '').trim().toUpperCase() === 'DIST' ? `${formatted}%` : formatted;
     };
 
     const formatScoreCell = (v: any): string => {
@@ -1047,7 +1069,13 @@ class SystemRequirementsEditor {
         row.operand = operandSel.value;
 
         // Initialize default params for specific operands
-        if (row.operand === 'TA_RMS_UM') {
+        if (['MTFT', 'MTFS', 'MTFA'].includes(row.operand)) {
+          row.param1 = '';      // Source: Primary wavelength
+          row.param2 = '1';     // Field: first row
+          row.param3 = '';
+          row.param4 = '10';    // Frequency: 10 lp/mm
+          row.param5 = '32';    // Analysis MTF default sampling
+        } else if (row.operand === 'TA_RMS_UM') {
           row.param1 = '';   // Source: Primary wavelength
           row.param2 = '1';  // Object: first row
           row.param3 = '';   // Component: total
@@ -1066,6 +1094,26 @@ class SystemRequirementsEditor {
         } else if (row.operand === 'CRA_DEG') {
           row.param1 = '1';  // Object: first row
           row.param2 = '';   // Source: Primary wavelength
+          row.param3 = '';
+          row.param4 = '';
+          row.param5 = '';
+        } else if (row.operand === 'SDIST') {
+          const surfaceIds: string[] = [];
+          try {
+            const opticalRows = (getOpticalSystemRows as any)(null);
+            if (Array.isArray(opticalRows)) {
+              for (let i = 0; i < opticalRows.length; i++) {
+                const surface = opticalRows[i];
+                if (!surface) continue;
+                const type = String(surface['object type'] || surface.object || surface.surfType || '').trim().toLowerCase();
+                if (type === 'object' || type === 'gap' || type === 'ct'
+                  || type.includes('coordinate') || type.includes('coordtrans')) continue;
+                surfaceIds.push(String(surface.id ?? i + 1));
+              }
+            }
+          } catch (_) {}
+          row.param1 = surfaceIds[0] ?? '';
+          row.param2 = surfaceIds[1] ?? surfaceIds[0] ?? '';
           row.param3 = '';
           row.param4 = '';
           row.param5 = '';
@@ -1106,7 +1154,7 @@ class SystemRequirementsEditor {
 
       const tdCur = mkTd(widths.current, leftPx);
       tdCur.style.textAlign = 'center';
-      tdCur.textContent = formatCurrentCell(row.current);
+      tdCur.textContent = formatCurrentCell(row.current, row.operand);
       tdCur.dataset.role = 'current';
       tr.appendChild(tdCur);
       leftPx += widths.current;
@@ -1138,6 +1186,38 @@ class SystemRequirementsEditor {
         cfgSel.appendChild(opt);
       }
       cfgSel.value = (row.configId === undefined || row.configId === null) ? '' : String(row.configId);
+      const makeScopeSelect = (
+        field: 'fieldScope' | 'wavelengthScope',
+        allLabel: string,
+        itemOptions: Array<{ value: string; label: string }>
+      ): HTMLSelectElement => {
+        const select = document.createElement('select');
+        select.style.width = '100%';
+        select.style.fontSize = '12px';
+        const options = [
+          { value: 'DEFAULT', label: 'Operand default' },
+          { value: 'ALL', label: allLabel },
+          ...itemOptions.filter((option) => String(option.value ?? '').trim() !== '')
+        ];
+        for (const option of options) {
+          const element = document.createElement('option');
+          element.value = option.value;
+          element.textContent = option.label;
+          select.appendChild(element);
+        }
+        select.value = String(row?.[field] ?? '').trim().toUpperCase() || 'DEFAULT';
+        select.addEventListener('focus', onCellFocus);
+        select.addEventListener('blur', onCellBlur);
+        select.addEventListener('change', () => {
+          row[field] = select.value;
+          this.saveToStorage();
+          updateSummary();
+          this.scheduleEvaluateAndUpdate();
+        });
+        return select;
+      };
+      const fieldScopeSelect = makeScopeSelect('fieldScope', 'All fields', getCachedObjectOptions(row?.configId));
+      const wavelengthScopeSelect = makeScopeSelect('wavelengthScope', 'All wavelengths', this._getWavelengthOptions());
       const populateObjectSelect = (selectEl: HTMLSelectElement | null, cfgId: string): void => {
         if (!selectEl) return;
         const prev = selectEl.value;
@@ -1167,6 +1247,7 @@ class SystemRequirementsEditor {
         const isWavelengthParam = paramLabel.includes('λ') || paramDesc.toLowerCase().includes('source row');
         const isObjectParam = paramLabel.includes('Field idx') || paramLabel.includes('Object idx');
         const isMetricParam = paramLabel === 'Metric';
+        const isMtfTypeParam = paramLabel === 'MTF Type';
         const isComponentParam = paramLabel === 'Component';
         const isRaynumParam = paramLabel === 'Raynum';
         const isUnitParam = paramLabel === 'Unit';
@@ -1357,33 +1438,6 @@ class SystemRequirementsEditor {
           }
           
           control.value = String(row[field] || semidia);
-        } else if (field === 'param1' && String(row?.operand ?? '').trim() === 'DBLT_K') {
-          control = document.createElement('select');
-          control.style.width = '100%';
-          control.style.fontSize = '12px';
-          control.style.height = '24px';
-          control.style.lineHeight = '24px';
-          control.style.padding = '2px 4px';
-          control.style.boxSizing = 'border-box';
-
-          try {
-            const blocks = getCachedBlocksForConfigHint(row?.configId);
-            const displayLabelById = getEflDisplayLabelByBlockId(blocks || []);
-            for (const block of blocks || []) {
-              if (!block || typeof block !== 'object') continue;
-              if (String(block?.blockType ?? '').trim() !== 'Doublet') continue;
-              const blockId = String(block?.blockId ?? '').trim();
-              if (!blockId) continue;
-              const opt = document.createElement('option');
-              opt.value = blockId;
-              opt.textContent = displayLabelById.get(blockId) || blockId;
-              control.appendChild(opt);
-            }
-          } catch (err) {
-            console.warn('Failed to populate DBLT_K param1 dropdown:', err);
-          }
-
-          control.value = String(row[field] || '');
         } else if ((field === 'param1' || field === 'param3') && String(row?.operand ?? '').trim() === 'REQMATH') {
           control = document.createElement('select');
           control.style.width = '100%';
@@ -1487,6 +1541,13 @@ class SystemRequirementsEditor {
           control.style.padding = '2px 4px';
           control.style.boxSizing = 'border-box';
 
+          if (String(row?.operand ?? '').trim() === 'SDIST') {
+            const emptyOption = document.createElement('option');
+            emptyOption.value = '';
+            emptyOption.textContent = '(select surface)';
+            control.appendChild(emptyOption);
+          }
+
           try {
             const opticalRows = (getOpticalSystemRows as any)(null);
             if (Array.isArray(opticalRows)) {
@@ -1499,10 +1560,11 @@ class SystemRequirementsEditor {
                 const isImage = objType === 'Image';
                 const isCT = objType === 'CT' || objType.includes('Coordinate') || objType.includes('CoordTrans');
                 const isGap = objType === 'GAP' || objType.toLowerCase() === 'gap';
-                if (isObject || isImage || isCT || isGap) continue;
+                const isSurfaceDistance = String(row?.operand ?? '').trim() === 'SDIST';
+                if (isObject || (!isSurfaceDistance && isImage) || isCT || isGap) continue;
 
                 const surfId = surfRow.id !== undefined && surfRow.id !== null ? String(surfRow.id) : String(i + 1);
-                const surfLabel = surfRow.comment || surfRow.label || `Surface ${surfId}`;
+                const surfLabel = surfRow.comment || surfRow.label || (isImage ? 'Image' : `Surface ${surfId}`);
                 const opt = document.createElement('option');
                 opt.value = surfId;
                 opt.textContent = `${surfId}: ${surfLabel}`;
@@ -1862,12 +1924,15 @@ class SystemRequirementsEditor {
           control.style.padding = '2px 4px';
           control.style.boxSizing = 'border-box';
           const options = [
-            { value: '', label: '(default 32)' },
+            { value: '16', label: '16×16' },
             { value: '32', label: '32×32' },
             { value: '64', label: '64×64' },
             { value: '128', label: '128×128' },
             { value: '256', label: '256×256' },
-            { value: '512', label: '512×512' }
+            { value: '512', label: '512×512' },
+            { value: '1024', label: '1024×1024' },
+            { value: '2048', label: '2048×2048' },
+            { value: '4096', label: '4096×4096' }
           ];
           for (const opt of options) {
             const el = document.createElement('option');
@@ -1915,6 +1980,21 @@ class SystemRequirementsEditor {
             control.appendChild(el);
           }
           control.value = String(row[field] || '0');
+        } else if (isMtfTypeParam) {
+          control = document.createElement('select');
+          control.style.width = '100%';
+          control.style.fontSize = '12px';
+          control.style.height = '24px';
+          control.style.lineHeight = '24px';
+          control.style.padding = '2px 4px';
+          control.style.boxSizing = 'border-box';
+          for (const value of ['MTFT', 'MTFS', 'MTFA']) {
+            const el = document.createElement('option');
+            el.value = value;
+            el.textContent = value;
+            control.appendChild(el);
+          }
+          control.value = String(row[field] || 'MTFA').trim().toUpperCase();
         } else if (isMetricParam) {
           // Metric dropdown: rms or dia
           control = document.createElement('select');
@@ -2225,10 +2305,6 @@ class SystemRequirementsEditor {
               displayVal = String(val || '+').trim() || '+';
             } else if ((operandName === 'GAP' || operandName === 'THIC' || operandName === 'ALL_EDGE_AIR' || operandName === 'ALL_EDGE_ELEMENT') && i === 1) {
               displayVal = String(val).trim().toUpperCase() === 'MAX' ? 'Max' : 'Min';
-            } else if (operandName === 'DBLT_K' && i === 1) {
-              const blocks = getCachedBlocksForConfigHint(row?.configId);
-              const displayLabelById = getEflDisplayLabelByBlockId(blocks || []);
-              displayVal = displayLabelById.get(String(val).trim()) || String(val);
             } else if (label === 'Scope') {
               displayVal = getRequirementScopeLabel(row?.configId, val);
             } else if (label.includes('Field idx') || label.includes('Object idx')) {
@@ -2251,6 +2327,10 @@ class SystemRequirementsEditor {
         const opSummary = String(row?.op || '=').trim() || '=';
         const pieces = [];
         if (configLabel) pieces.push(configLabel);
+        const fieldScope = String(row?.fieldScope ?? '').trim().toUpperCase();
+        const wavelengthScope = String(row?.wavelengthScope ?? '').trim().toUpperCase();
+        if (fieldScope && fieldScope !== 'DEFAULT') pieces.push(`Field=${fieldScope}`);
+        if (wavelengthScope && wavelengthScope !== 'DEFAULT') pieces.push(`Wave=${wavelengthScope}`);
         if (values.length > 0) pieces.push(values.join(', '));
         if (targetSummary) pieces.push(`${opSummary} ${targetSummary}`);
         if (weightSummary) pieces.push(`w=${weightSummary}`);
@@ -2494,6 +2574,8 @@ class SystemRequirementsEditor {
         editorTitle.textContent = 'Details';
         editorWrap.appendChild(editorTitle);
         editorWrap.appendChild(makeEditorField('Config', cfgSel));
+        editorWrap.appendChild(makeEditorField('Field', fieldScopeSelect));
+        editorWrap.appendChild(makeEditorField('Wavelength', wavelengthScopeSelect));
         editorWrap.appendChild(makeEditorField('Parameters', paramsExpanded, true));
 
         const constraintsGrid = document.createElement('div');
@@ -2726,6 +2808,75 @@ class SystemRequirementsEditor {
     }
   }
 
+  _getOperandScopeParamKey(operand: any, scope: 'field' | 'wavelength'): string | null {
+    const definition = OPERAND_DEFINITIONS[String(operand ?? '').trim()];
+    const parameters = Array.isArray(definition?.parameters) ? definition.parameters : [];
+    for (const parameter of parameters) {
+      const label = String(parameter?.label ?? '').toLowerCase();
+      const description = String(parameter?.description ?? '').toLowerCase();
+      const matches = scope === 'field'
+        ? label.includes('field idx') || label.includes('object idx') || description.includes('object row')
+        : label.includes('λ') || description.includes('source row');
+      if (matches) return String(parameter?.key ?? '').trim() || null;
+    }
+    return null;
+  }
+
+  _normalizeRequirementWavelengthScope(row: any): any {
+    if (!row || typeof row !== 'object' || row.rowType === 'memo') return row;
+    if (String(row.operand ?? '').trim().toUpperCase() === 'MTF') {
+      const legacyType = String(row.param3 ?? '').trim().toUpperCase();
+      row.operand = legacyType === 'MTFT' || legacyType === 'MTFS' ? legacyType : 'MTFA';
+      row.param3 = '';
+    }
+    const wavelengthKey = this._getOperandScopeParamKey(row.operand, 'wavelength');
+    if (!wavelengthKey) return row;
+    const scope = String(row.wavelengthScope ?? '').trim();
+    if (!scope || scope.toUpperCase() === 'DEFAULT') {
+      const legacyValue = String(row[wavelengthKey] ?? '').trim();
+      row.wavelengthScope = legacyValue && legacyValue !== '0' ? legacyValue : 'PRIMARY';
+    }
+    row[wavelengthKey] = '';
+    return row;
+  }
+
+  _buildScopedOperandObjects(row: any, baseOperand: any): any[] {
+    const fieldKey = this._getOperandScopeParamKey(row?.operand, 'field');
+    const wavelengthKey = this._getOperandScopeParamKey(row?.operand, 'wavelength');
+    const usesWeightedAllWavelengths = [
+      'FL', 'EFL', 'EFFL', 'PP1', 'PP2', 'BFL',
+      'IMD', 'BEXP', 'EXPD', 'EXPP', 'ENPD', 'ENPP', 'ENPM',
+      'PMAG', 'FNO_OBJ', 'FNO_IMG', 'FNO_WRK', 'NA_OBJ', 'NA_IMG',
+      'MTFT', 'MTFS', 'MTFA',
+    ].includes(
+      String(row?.operand ?? '').trim().toUpperCase()
+    )
+      && String(row?.wavelengthScope ?? '').trim().toUpperCase() === 'ALL';
+    const getValues = (scopeValue: any, options: Array<{ value: string }>, supported: boolean): Array<string | null> => {
+      if (!supported) return [null];
+      const scope = String(scopeValue ?? '').trim().toUpperCase();
+      if (!scope || scope === 'DEFAULT') return [null];
+      if (scope === 'PRIMARY') return [''];
+      if (scope !== 'ALL') return [String(scopeValue)];
+      const values = options.map((option) => String(option.value ?? '').trim()).filter(Boolean);
+      return values.length > 0 ? values : [null];
+    };
+    const fieldValues = getValues(row?.fieldScope, this._getObjectOptions(row?.configId), !!fieldKey);
+    const wavelengthValues = usesWeightedAllWavelengths
+      ? ['ALL_WEIGHTED']
+      : getValues(row?.wavelengthScope, this._getWavelengthOptions(), !!wavelengthKey);
+    const operands: any[] = [];
+    for (const fieldValue of fieldValues) {
+      for (const wavelengthValue of wavelengthValues) {
+        const scoped = { ...baseOperand };
+        if (fieldKey && fieldValue !== null) scoped[fieldKey] = fieldValue;
+        if (wavelengthKey && wavelengthValue !== null) scoped[wavelengthKey] = wavelengthValue;
+        operands.push(scoped);
+      }
+    }
+    return operands.length > 0 ? operands : [baseOperand];
+  }
+
   _getObjectOptions(configId: any = null): Array<{ value: string; label: string }> {
     try {
       // Try to get from active config first
@@ -2789,6 +2940,15 @@ class SystemRequirementsEditor {
     if (typeof this._renderBody === 'function') {
       this._renderBody(() => '', () => '', () => null);
     }
+    this._notifyReactTable();
+  }
+
+  _notifyReactTable(): void {
+    try {
+      window.dispatchEvent(new CustomEvent('coopt:requirements-data-changed', {
+        detail: { rows: this._cloneLiveRequirementsRows(), at: Date.now() }
+      }));
+    } catch (_) {}
   }
 
   async _yieldToUI(): Promise<void> {
@@ -3125,7 +3285,7 @@ class SystemRequirementsEditor {
                 existing = {
                   surfaceIndex: activeCfgSettings.surfaceIndex,
                   surfaceId: activeImageSurfaceId,
-                  rayCount: activeCfgSettings.rayCount || 501,
+                  rayCount: activeCfgSettings.rayCount || 128,
                   ringCount: activeCfgSettings.ringCount || 3,
                   pattern: activeCfgSettings.pattern || null,
                   primaryWavelengthUm: activeCfgSettings.primaryWavelengthUm || 0.5876,
@@ -3186,6 +3346,8 @@ class SystemRequirementsEditor {
       param3: '',
       param4: '',
       param5: '',
+      fieldScope: 'ALL',
+      wavelengthScope: 'ALL',
       op: '=',
       tol: 0,
       target: 0,
@@ -3524,13 +3686,8 @@ class SystemRequirementsEditor {
   computeViolationAmount(op: string, current: any, target: number, tol: number): number {
     if (current === null || current === undefined) return NaN;
     if (typeof current === 'string' && current.trim() === '') return NaN;
-    const c = Number(current);
-    const t = Number(target);
-    const z = Math.max(0, Number(tol));
-    if (!Number.isFinite(c) || !Number.isFinite(t)) return NaN;
-    if (op === '<=') return Math.max(0, c - (t + z));
-    if (op === '>=') return Math.max(0, (t - z) - c);
-    return Math.max(0, Math.abs(c - t) - z);
+    const amount = computeRequirementViolation(op, current, target, tol);
+    return Number.isFinite(amount) ? amount : NaN;
   }
 
   _sanitizeCurrentForUI(rawCurrent: any): { current: any; ok: boolean } {
@@ -3616,7 +3773,11 @@ class SystemRequirementsEditor {
           if (curEl) {
             const v = u.current;
             const n = Number(v);
-            curEl.textContent = (v === null || v === undefined) ? '' : (Number.isFinite(n) ? n.toFixed(6) : String(v));
+            const row = this.requirements.find((entry: any) => entry && String(entry.id) === String(u.id));
+            const formatted = Number.isFinite(n) ? n.toFixed(6) : String(v);
+            curEl.textContent = (v === null || v === undefined)
+              ? ''
+              : (String(row?.operand ?? '').trim().toUpperCase() === 'DIST' ? `${formatted}%` : formatted);
           }
           if (stEl) stEl.textContent = String(u.status ?? '').trim();
           if (scoreEl) {
@@ -3814,10 +3975,20 @@ class SystemRequirementsEditor {
 
       let current: any = null;
       try {
-        if (editor && typeof editor.calculateOperandValueAsync === 'function') {
-          current = await editor.calculateOperandValueAsync(opObj);
-        } else {
-          current = editor.calculateOperandValue(opObj);
+        const scopedOperands = this._buildScopedOperandObjects(row, opObj);
+        let worstAmount = Number.NEGATIVE_INFINITY;
+        for (const scopedOperand of scopedOperands) {
+          const candidate = editor && typeof editor.calculateOperandValueAsync === 'function'
+            ? await editor.calculateOperandValueAsync(scopedOperand)
+            : editor.calculateOperandValue(scopedOperand);
+          const sanitizedCandidate = this._sanitizeCurrentForUI(candidate);
+          const candidateAmount = sanitizedCandidate.ok
+            ? this.computeViolationAmount(op, sanitizedCandidate.current, target, tol)
+            : Number.POSITIVE_INFINITY;
+          if (current === null || candidateAmount > worstAmount) {
+            current = candidate;
+            worstAmount = candidateAmount;
+          }
         }
 
         // If this is a Spot Size operand, capture its debug snapshot keyed by requirement row id.
@@ -3919,7 +4090,11 @@ class SystemRequirementsEditor {
             if (curEl) {
               const v = u.current;
               const n = Number(v);
-              curEl.textContent = (v === null || v === undefined) ? '' : (Number.isFinite(n) ? n.toFixed(6) : String(v));
+              const row = this.requirements.find((entry: any) => entry && String(entry.id) === String(u.id));
+              const formatted = Number.isFinite(n) ? n.toFixed(6) : String(v);
+              curEl.textContent = (v === null || v === undefined)
+                ? ''
+                : (String(row?.operand ?? '').trim().toUpperCase() === 'DIST' ? `${formatted}%` : formatted);
             }
             if (stEl) stEl.textContent = String(u.status ?? '').trim();
             if (scoreEl) {
@@ -4131,12 +4306,14 @@ class SystemRequirementsEditor {
         param3,
         param4,
         param5,
+        fieldScope,
+        wavelengthScope,
         op,
         tol,
         target,
         weight
       } = r;
-      return { id, enabled, operand, rationale, rationaleHeight, configId, param1, param2, param3, param4, param5, op, tol, target, weight };
+      return { id, enabled, operand, rationale, rationaleHeight, configId, param1, param2, param3, param4, param5, fieldScope, wavelengthScope, op, tol, target, weight };
     });
   }
 
@@ -4211,10 +4388,11 @@ class SystemRequirementsEditor {
       // Normalize to a real id so merit evaluation can load the intended config.
       r.configId = this._normalizeConfigId(r.configId, systemConfig, activeConfigId);
 
-      return r;
+      return this._normalizeRequirementWavelengthScope(r);
     });
     this.updateRowNumbers();
     if (typeof this._renderBody === 'function') this._renderBody(() => '', () => '', () => null);
+    this._notifyReactTable();
   }
 
   loadFromStorage(): void {
@@ -4267,7 +4445,7 @@ class SystemRequirementsEditor {
         } else {
           r.configId = String(r.configId);
         }
-        return r;
+        return this._normalizeRequirementWavelengthScope(r);
       });
 
       this.updateRowNumbers();

@@ -311,7 +311,7 @@ export class PSFCalculator {
 
     constructor() {
         this.lastCalculationData = null;
-                this.supportedSamplings = [32, 64, 128, 256, 512, 1024, 2048, 4096];
+                this.supportedSamplings = [16, 32, 64, 128, 256, 512, 1024, 2048, 4096];
         this.wasmCalculator = null;
         this.useWasm = true; // WASM使用フラグ
         this.performanceMode = 'auto'; // 'auto', 'wasm', 'javascript'
@@ -462,13 +462,14 @@ export class PSFCalculator {
                     console.error('❌ [PSF] NativeRust failed (force mode):', error);
                     throw error;
                 }
+                emitProgress(12, 'psf-fallback', 'Native PSF failed, using JavaScript fallback...');
                 console.warn('⚠️ [PSF] Native PSF failed, falling back to JavaScript:', error);
             }
         }
 
         // 可能なら先にWASM初期化を待ってから実装方法を決定する。
         // ここで待たないと、初回計算が常にJSへ落ちてしまう。
-        const wantsWasm = false;
+        const wantsWasm = this.shouldUseWasm(samplingSize, forceImplementation);
 
         if (wantsWasm) {
             if (!this._wasmInitPromise) {
@@ -583,6 +584,7 @@ export class PSFCalculator {
                 return result;
                 
             } catch (error) {
+                emitProgress(70, 'psf-fallback', 'WASM PSF failed, using JavaScript fallback...');
                 // console.warn('⚠️ [PSF] WASM calculation failed, falling back to JavaScript:', error);
                 // JavaScript版にフォールバック
             }
@@ -629,10 +631,9 @@ export class PSFCalculator {
             ? !!removeTilt
             : !!recenterIfWrapped;
 
-        const minRecommendedSize = 512;
         const autoZeroPad = (!zeroPadTo || zeroPadTo === 0);
         const targetSize = autoZeroPad
-            ? Math.max(samplingSize, minRecommendedSize)
+            ? Math.min(4096, Math.max(samplingSize, samplingSize * 4))
             : ((zeroPadTo > samplingSize && this.supportedSamplings.includes(zeroPadTo)) ? zeroPadTo : samplingSize);
 
         const usedPixelSize = pixelSize || this.calculatePixelSize(
@@ -712,7 +713,16 @@ export class PSFCalculator {
      * @returns {boolean} WASM使用するかどうか
      */
     shouldUseWasm(samplingSize, forceImplementation) {
-        return false;
+        if (forceImplementation === 'javascript' || forceImplementation === 'native') {
+            return false;
+        }
+        if (forceImplementation === 'wasm') {
+            return true;
+        }
+        if (typeof globalThis !== 'undefined' && (globalThis as any).__PSF_FORCE_WASM === true) {
+            return true;
+        }
+        return Number.isFinite(Number(samplingSize)) && Number(samplingSize) >= 64;
     }
 
     /**
@@ -858,12 +868,11 @@ export class PSFCalculator {
         emitProgress(35, 'psf-amplitude', 'Complex amplitude ready');
         
         // 2.5. Zero-padding for higher PSF resolution (optional)
-        // Auto zero-pad to minimum 512x512 for better resolution, unless disabled
-        const minRecommendedSize = 512;
+        // Auto zero-pad to OPD grid x4, unless disabled
         // If zeroPadTo is 0 or undefined, enable auto zero-padding
         const autoZeroPad = (!zeroPadTo || zeroPadTo === 0);
         let targetSize = autoZeroPad
-            ? Math.max(samplingSize, minRecommendedSize)
+            ? Math.min(4096, Math.max(samplingSize, samplingSize * 4))
             : ((zeroPadTo > samplingSize && this.supportedSamplings.includes(zeroPadTo)) ? zeroPadTo : samplingSize);
         
         if (targetSize > samplingSize) {

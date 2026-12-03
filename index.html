@@ -23,6 +23,15 @@
   </script>
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-6256283356932127"
      crossorigin="anonymous"></script>
+  <!-- Google tag (gtag.js) -->
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-JCN7K04XZY"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+
+    gtag('config', 'G-JCN7K04XZY');
+  </script>
   <title>co-opt</title>
   <!-- SVG favicon for modern browsers -->
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
@@ -30,13 +39,11 @@
   <!-- Fallback for Safari and older browsers -->
   <link rel="icon" type="image/png" sizes="32x32" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%231a4d8f' rx='4'/><text x='16' y='22' font-family='Arial, sans-serif' font-size='18' font-weight='bold' fill='%23ffffff' text-anchor='middle'>CO</text></svg>">
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="/themes/dark.css" id="coopt-theme">
   <!-- TabulatorのCSSとJSを追加 -->
   <link href="https://unpkg.com/tabulator-tables@6.2.5/dist/css/tabulator.min.css" rel="stylesheet">
   <script src="https://unpkg.com/tabulator-tables@6.2.5/dist/js/tabulator.min.js"></script>
   
-  <!-- Plotly.js最新版を追加 -->
-  <script src="https://cdn.plot.ly/plotly-2.32.0.min.js"></script>
-
   <!-- URL Share compression (global LZString) -->
   <script src="https://cdn.jsdelivr.net/npm/lz-string@1.5.0/libs/lz-string.min.js"></script>
 
@@ -54,6 +61,46 @@
       }
     }
   </script>
+
+  <script>
+    // Hint Canvas2D contexts for frequent readback (e.g. Plotly getImageData paths).
+    (() => {
+      if (globalThis.__cooptCanvasReadbackHintInstalled) return;
+      globalThis.__cooptCanvasReadbackHintInstalled = true;
+
+      try {
+        const originalGetContext = HTMLCanvasElement.prototype.getContext;
+        if (typeof originalGetContext !== 'function') return;
+
+        HTMLCanvasElement.prototype.getContext = function (type, options) {
+          if (type === '2d') {
+            const nextOptions =
+              options && typeof options === 'object'
+                ? { ...options }
+                : {};
+            if (nextOptions.willReadFrequently === undefined) {
+              nextOptions.willReadFrequently = true;
+            }
+            return originalGetContext.call(this, type, nextOptions);
+          }
+
+          return originalGetContext.call(this, type, options);
+        };
+      } catch (_) {
+        console.warn('⚠️ [Startup] Canvas readback hint patch skipped:', _);
+      }
+    })();
+  </script>
+
+  <!-- Plotly.js (local bundled module to avoid COEP/CORS CDN blocking) -->
+  <script type="module">
+    import Plotly from 'plotly.js-dist-min';
+    if (!window.Plotly || typeof window.Plotly.newPlot !== 'function') {
+      window.Plotly = Plotly;
+    }
+  </script>
+
+  <script type="module" src="rust-wasm/ts/surface-origins-loader.ts"></script>
 
   <!-- Early WASM service globals (getWASMSystem/_setWASMSystem) -->
   <script type="module" src="core/wasm-service.ts"></script>

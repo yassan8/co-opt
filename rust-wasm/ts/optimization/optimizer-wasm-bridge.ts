@@ -318,13 +318,15 @@ async function browserPathExists(path: string): Promise<boolean> {
 
 async function resolveBrowserModulePath(): Promise<string> {
   const baseUrl = normalizeBaseUrl();
-  const candidates = Array.from(new Set([
-    `${baseUrl}rust-wasm/pkg/surface_origins.js`
-  ]));
-  for (const candidate of candidates) {
-    if (await browserPathExists(candidate)) return candidate;
-  }
-  throw new Error(`surface_origins module not found in candidates: ${candidates.join(', ')}`);
+  const g = (typeof globalThis !== 'undefined') ? (globalThis as any) : null;
+  if (await g?.__cooptSurfaceOriginsModulePromise) return '';
+  if (g?.__cooptSurfaceOriginsModule) return '';
+  const loader = await import('../surface-origins-loader.ts');
+  const ensured = await loader.ensureSurfaceOriginsModuleLoaded?.();
+  if (ensured) return '';
+  if (await g?.__cooptSurfaceOriginsModulePromise) return '';
+  if (g?.__cooptSurfaceOriginsModule) return '';
+  throw new Error(`surface_origins module not available at base URL ${baseUrl}`);
 }
 
 async function preloadOptimizerDirectWasmModule(): Promise<OptimizerWasmApi | null> {
@@ -332,8 +334,12 @@ async function preloadOptimizerDirectWasmModule(): Promise<OptimizerWasmApi | nu
   if (!optimizerDirectInitPromise) {
     optimizerDirectInitPromise = (async () => {
       try {
-        const modulePath = await resolveBrowserModulePath();
-        const mod: any = await import(/* @vite-ignore */ modulePath);
+        await resolveBrowserModulePath();
+        const g = (typeof globalThis !== 'undefined') ? (globalThis as any) : null;
+        const mod: any = (await g?.__cooptSurfaceOriginsModulePromise) || g?.__cooptSurfaceOriginsModule;
+        if (!mod) {
+          throw new Error('surface_origins browser module is not preloaded');
+        }
 
         if (typeof mod?.default === 'function') {
           await mod.default();
@@ -449,15 +455,15 @@ export async function preloadOptimizerWasmBridge(): Promise<boolean> {
   }
 
   let api = getOptimizerApiSync();
-  const sharedInitError = getRustRayTracingWasmInitError();
-  const sharedImportFailed = typeof sharedInitError === 'string'
-    && sharedInitError.includes('surface_origins module import failed');
-  if (!api && !sharedImportFailed) {
+  if (!api) {
     await preloadOptimizerDirectWasmModule();
     api = getOptimizerApiSync();
   }
-  if (!api && sharedImportFailed) {
-    optimizerWasmBridgeDebugState.initError = sharedInitError;
+  if (!api) {
+    const sharedInitError = getRustRayTracingWasmInitError();
+    if (typeof sharedInitError === 'string' && sharedInitError.trim().length > 0) {
+      optimizerWasmBridgeDebugState.initError = sharedInitError;
+    }
   }
 
   optimizerWasmBridgeDebugState.hasSolveSpd = !!(api && typeof api.solve_spd_linear_system === 'function');

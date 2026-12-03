@@ -112,14 +112,6 @@ export const OPERAND_DEFINITIONS: Record<string, any> = {
     ],
     notes: "Optical System表のthicknessを合計した全長(mm)を返します。INF/Infinityは合計に含めません。"
   },
-  "DBLT_K": {
-    name: "Doublet Bending K",
-    description: "Common curvature offset K added to C1/C2/C3 of a Doublet",
-    parameters: [
-      { key: "param1", label: "Doublet", description: "Doublet blockId or display label" }
-    ],
-    notes: "For a Doublet, K is defined by C1' = C1 + K, C2' = C2 + K, C3' = C3 + K. This preserves Φ1=(N1-1)(C1-C2) and Φ2=(N2-1)(C2-C3), so thin-lens power split and achromat condition stay unchanged while shape bends." 
-  },
   "BEXP": {
     name: "Exit Pupil Magnification (βexp)",
     description: "Exit pupil magnification (System Data)",
@@ -224,10 +216,10 @@ export const OPERAND_DEFINITIONS: Record<string, any> = {
     parameters: [
       { key: "param1", label: "λ idx", description: "Source row" },
       { key: "param2", label: "Mode", description: "0=Imaging, 1=Afocal" },
-      { key: "param3", label: "Scope", description: "blank/0/ALL=Total, or surface id, blockId, ZG:A" },
+      { key: "param3", label: "Scope", description: "blank/0/ALL=Total, or surface id, blockId, A" },
       { key: "param4", label: "Ref FL", description: "Reference Focal Length (0=Auto)" }
     ],
-    notes: "Signed coefficient value.\n\nλ: Source row.\nMode: 0=Imaging, 1=Afocal.\nScope: EFL の Blocks と同じく自由入力で指定します。blank / 0 / ALL は全系、surface id はその面、blockId はそのブロック、ZG:A のように書くと Zoom Group を評価します。\nReference Focal Length: Normalization scale used for coefficient calculations (0=Auto)."
+    notes: "Signed coefficient value.\n\nλ: Source row.\nMode: 0=Imaging, 1=Afocal.\nScope: EFL の Blocks と同じく自由入力で指定します。blank / 0 / ALL は全系、surface id はその面、blockId はそのブロック、A のように書くと Zoom Group を評価します。\nReference Focal Length: Normalization scale used for coefficient calculations (0=Auto)."
   },
   "TOT3_COMA": {
     name: "3rd Order Coma",
@@ -235,10 +227,10 @@ export const OPERAND_DEFINITIONS: Record<string, any> = {
     parameters: [
       { key: "param1", label: "λ idx", description: "Source row" },
       { key: "param2", label: "Mode", description: "0=Imaging, 1=Afocal" },
-      { key: "param3", label: "Scope", description: "blank/0/ALL=Total, or surface id, blockId, ZG:A" },
+      { key: "param3", label: "Scope", description: "blank/0/ALL=Total, or surface id, blockId, A" },
       { key: "param4", label: "Ref FL", description: "Reference Focal Length (0=Auto)" }
     ],
-    notes: "Signed coefficient value.\n\nλ: Source row.\nMode: 0=Imaging, 1=Afocal.\nScope: EFL の Blocks と同じく自由入力で指定します。blank / 0 / ALL は全系、surface id はその面、blockId はそのブロック、ZG:A のように書くと Zoom Group を評価します。\nReference Focal Length: Normalization scale used for coefficient calculations (0=Auto)."
+    notes: "Signed coefficient value.\n\nλ: Source row.\nMode: 0=Imaging, 1=Afocal.\nScope: EFL の Blocks と同じく自由入力で指定します。blank / 0 / ALL は全系、surface id はその面、blockId はそのブロック、A のように書くと Zoom Group を評価します。\nReference Focal Length: Normalization scale used for coefficient calculations (0=Auto)."
   },
   "TOT3_ASTI": {
     name: "3rd Order Astigmatism",
@@ -246,10 +238,10 @@ export const OPERAND_DEFINITIONS: Record<string, any> = {
     parameters: [
       { key: "param1", label: "λ idx", description: "Source row" },
       { key: "param2", label: "Mode", description: "0=Imaging, 1=Afocal" },
-      { key: "param3", label: "Scope", description: "blank/0/ALL=Total, or surface id, blockId, ZG:A" },
+      { key: "param3", label: "Scope", description: "blank/0/ALL=Total, or surface id, blockId, A" },
       { key: "param4", label: "Ref FL", description: "Reference Focal Length (0=Auto)" }
     ],
-    notes: "Signed coefficient value.\n\nλ: Source row.\nMode: 0=Imaging, 1=Afocal.\nScope: EFL の Blocks と同じく自由入力で指定します。blank / 0 / ALL は全系、surface id はその面、blockId はそのブロック、ZG:A のように書くと Zoom Group を評価します。\nReference Focal Length: Normalization scale used for coefficient calculations (0=Auto)."
+    notes: "Signed coefficient value.\n\nλ: Source row.\nMode: 0=Imaging, 1=Afocal.\nScope: EFL の Blocks と同じく自由入力で指定します。blank / 0 / ALL は全系、surface id はその面、blockId はそのブロック、A のように書くと Zoom Group を評価します。\nReference Focal Length: Normalization scale used for coefficient calculations (0=Auto)."
   },
   "TOT3_FCUR": {
     name: "3rd Order Field Curvature",
@@ -257,10 +249,10 @@ export const OPERAND_DEFINITIONS: Record<string, any> = {
     parameters: [
       { key: "param1", label: "λ idx", description: "Source row" },
       { key: "param2", label: "Mode", description: "0=Imaging, 1=Afocal" },
-      { key: "param3", label: "Scope", description: "blank/0/ALL=Total, or surface id, blockId, ZG:A" },
+      { key: "param3", label: "Scope", description: "blank/0/ALL=Total, or surface id, blockId, A" },
       { key: "param4", label: "Ref FL", description: "Reference Focal Length (0=Auto)" }
     ],
-    notes: "Signed coefficient value.\n\nλ: Source row.\nMode: 0=Imaging, 1=Afocal.\nScope: EFL の Blocks と同じく自由入力で指定します。blank / 0 / ALL は全系、surface id はその面、blockId はそのブロック、ZG:A のように書くと Zoom Group を評価します。\nReference Focal Length: Normalization scale used for coefficient calculations (0=Auto)."
+    notes: "Signed coefficient value.\n\nλ: Source row.\nMode: 0=Imaging, 1=Afocal.\nScope: EFL の Blocks と同じく自由入力で指定します。blank / 0 / ALL は全系、surface id はその面、blockId はそのブロック、A のように書くと Zoom Group を評価します。\nReference Focal Length: Normalization scale used for coefficient calculations (0=Auto)."
   },
   "TOT3_DIST": {
     name: "3rd Order Distortion",
@@ -268,10 +260,10 @@ export const OPERAND_DEFINITIONS: Record<string, any> = {
     parameters: [
       { key: "param1", label: "λ idx", description: "Source row" },
       { key: "param2", label: "Mode", description: "0=Imaging, 1=Afocal" },
-      { key: "param3", label: "Scope", description: "blank/0/ALL=Total, or surface id, blockId, ZG:A" },
+      { key: "param3", label: "Scope", description: "blank/0/ALL=Total, or surface id, blockId, A" },
       { key: "param4", label: "Ref FL", description: "Reference Focal Length (0=Auto)" }
     ],
-    notes: "Signed coefficient value.\n\nλ: Source row.\nMode: 0=Imaging, 1=Afocal.\nScope: EFL の Blocks と同じく自由入力で指定します。blank / 0 / ALL は全系、surface id はその面、blockId はそのブロック、ZG:A のように書くと Zoom Group を評価します。\nReference Focal Length: Normalization scale used for coefficient calculations (0=Auto)."
+    notes: "Signed coefficient value.\n\nλ: Source row.\nMode: 0=Imaging, 1=Afocal.\nScope: EFL の Blocks と同じく自由入力で指定します。blank / 0 / ALL は全系、surface id はその面、blockId はそのブロック、A のように書くと Zoom Group を評価します。\nReference Focal Length: Normalization scale used for coefficient calculations (0=Auto)."
   },
   "TOT3_PETZ": {
     name: "Petzval Sum",
@@ -279,30 +271,30 @@ export const OPERAND_DEFINITIONS: Record<string, any> = {
     parameters: [
       { key: "param1", label: "λ idx", description: "Source row" },
       { key: "param2", label: "Mode", description: "0=Imaging, 1=Afocal" },
-      { key: "param3", label: "Scope", description: "blank/0/ALL=Total, or surface id, blockId, ZG:A" },
+      { key: "param3", label: "Scope", description: "blank/0/ALL=Total, or surface id, blockId, A" },
       { key: "param4", label: "Ref FL", description: "Reference Focal Length (0=Auto)" }
     ],
-    notes: "Petzval sum P = Σ(φ/n) across all surfaces in the optical system.\n\nMode: 0=Imaging, 1=Afocal.\nScope: EFL の Blocks と同じく自由入力で指定します。blank / 0 / ALL は全系、surface id はその面、blockId はそのブロック、ZG:A のように書くと Zoom Group を評価します。\nReference Focal Length: Used for afocal normalization (0=Auto).\n\nUnit: diopters (1/mm)."
+    notes: "Petzval sum P = Σ(φ/n) across all surfaces in the optical system.\n\nMode: 0=Imaging, 1=Afocal.\nScope: EFL の Blocks と同じく自由入力で指定します。blank / 0 / ALL は全系、surface id はその面、blockId はそのブロック、A のように書くと Zoom Group を評価します。\nReference Focal Length: Used for afocal normalization (0=Auto).\n\nUnit: diopters (1/mm)."
   },
   "TOT_LCA": {
     name: "Longitudinal Chromatic",
     description: "Longitudinal chromatic aberration",
     parameters: [
       { key: "param2", label: "Mode", description: "0=Imaging, 1=Afocal" },
-      { key: "param3", label: "Scope", description: "blank/0/ALL=Total, or surface id, blockId, ZG:A" },
+      { key: "param3", label: "Scope", description: "blank/0/ALL=Total, or surface id, blockId, A" },
       { key: "param4", label: "Ref FL", description: "Reference Focal Length (0=Auto)" }
     ],
-    notes: "Signed coefficient value.\n\nUses System Data wavelength settings (no λ parameter).\nMode: 0=Imaging, 1=Afocal.\nScope: EFL の Blocks と同じく自由入力で指定します。blank / 0 / ALL は全系、surface id はその面、blockId はそのブロック、ZG:A のように書くと Zoom Group を評価します。\nReference Focal Length: Normalization scale used for coefficient calculations (0=Auto).\n\nNote: これは 3rd-order の longitudinal chromatic coefficient です。値がほぼ 0 でも、オフ軸の lateral/magnification chromatic は残り得ます。倍率色収差を抑えたい場合は TOT_TCA か Lateral Chromatic Aberration 解析を併用してください。"
+    notes: "Signed coefficient value.\n\nUses System Data wavelength settings (no λ parameter).\nMode: 0=Imaging, 1=Afocal.\nScope: EFL の Blocks と同じく自由入力で指定します。blank / 0 / ALL は全系、surface id はその面、blockId はそのブロック、A のように書くと Zoom Group を評価します。\nReference Focal Length: Normalization scale used for coefficient calculations (0=Auto).\n\nNote: これは 3rd-order の longitudinal chromatic coefficient です。値がほぼ 0 でも、オフ軸の lateral/magnification chromatic は残り得ます。倍率色収差を抑えたい場合は TOT_TCA か Lateral Chromatic Aberration 解析を併用してください。"
   },
   "TOT_TCA": {
     name: "Transverse Chromatic",
     description: "Transverse chromatic aberration",
     parameters: [
       { key: "param2", label: "Mode", description: "0=Imaging, 1=Afocal" },
-      { key: "param3", label: "Scope", description: "blank/0/ALL=Total, or surface id, blockId, ZG:A" },
+      { key: "param3", label: "Scope", description: "blank/0/ALL=Total, or surface id, blockId, A" },
       { key: "param4", label: "Ref FL", description: "Reference Focal Length (0=Auto)" }
     ],
-    notes: "Signed coefficient value.\n\nUses System Data wavelength settings (no λ parameter).\nMode: 0=Imaging, 1=Afocal.\nScope: EFL の Blocks と同じく自由入力で指定します。blank / 0 / ALL は全系、surface id はその面、blockId はそのブロック、ZG:A のように書くと Zoom Group を評価します。\nReference Focal Length: Normalization scale used for coefficient calculations (0=Auto).\n\nNote: オフ軸の lateral / magnification chromatic を merit で直接抑えるなら、TOT_LCA よりこちらの方が対応づけやすいです。"
+    notes: "Signed coefficient value.\n\nUses System Data wavelength settings (no λ parameter).\nMode: 0=Imaging, 1=Afocal.\nScope: EFL の Blocks と同じく自由入力で指定します。blank / 0 / ALL は全系、surface id はその面、blockId はそのブロック、A のように書くと Zoom Group を評価します。\nReference Focal Length: Normalization scale used for coefficient calculations (0=Auto).\n\nNote: オフ軸の lateral / magnification chromatic を merit で直接抑えるなら、TOT_LCA よりこちらの方が対応づけやすいです。"
   },
   
   // ===== Analysis (解析関連) =====
@@ -432,15 +424,12 @@ export const OPERAND_DEFINITIONS: Record<string, any> = {
     notes: "Calculates transverse ray aberration at image surface. Essential for aberration correction."
   },
   "DIST": {
-    name: "DIST",
-    description: "Distortion",
+    name: "Distortion (%)",
+    description: "Distortion at the maximum field (%)",
     parameters: [
-      { key: "param1", label: "Field" },
-      { key: "param2", label: "Type (0=%, 1=abs)" },
-      { key: "param3", label: "Reserved" },
-      { key: "param4", label: "Reserved" }
+      { key: "param1", label: "λ idx", description: "Source row (blank=Primary)" }
     ],
-    notes: "Controls optical distortion at specified field point. Target 0 for no distortion."
+    notes: "Returns the signed distortion percentage at the maximum absolute field defined in the Object table. The Requirement wavelength selector chooses the Source row; Primary uses the primary wavelength and All evaluates every configured wavelength. Target 0 for no distortion."
   },
   "COMA": {
     name: "COMA",
@@ -508,27 +497,130 @@ export const OPERAND_DEFINITIONS: Record<string, any> = {
     ],
     notes: "Ensures surface curvature stays below maximum value. Prevents flat surfaces."
   },
-  "MTFS": {
-    name: "MTFS",
-    description: "MTF Sagittal",
-    parameters: [
-      { key: "param1", label: "Frequency (lp/mm)" },
-      { key: "param2", label: "Field" },
-      { key: "param3", label: "Reserved" },
-      { key: "param4", label: "Reserved" }
-    ],
-    notes: "Measures sagittal MTF at specified frequency. Target 1.0 for diffraction limit."
-  },
   "MTFT": {
     name: "MTFT",
     description: "MTF Meridional",
     parameters: [
-      { key: "param1", label: "Frequency (lp/mm)" },
-      { key: "param2", label: "Field" },
-      { key: "param3", label: "Reserved" },
-      { key: "param4", label: "Reserved" }
+      { key: "param1", label: "λ idx", description: "Source row (blank=Primary)" },
+      { key: "param2", label: "Field idx", description: "Object row (1-based)" },
+      { key: "param4", label: "Freq (lp/mm)", description: "Spatial frequency" },
+      { key: "param5", label: "Sampling", description: "Analysis MTF sampling grid" }
     ],
-    notes: "Measures meridional MTF at specified frequency. Target 1.0 for diffraction limit."
+    notes: "Evaluates tangential/meridional Analysis MTF at the selected wavelength, field, frequency, and sampling."
+  },
+  "MTFS": {
+    name: "MTFS",
+    description: "MTF Sagittal",
+    parameters: [
+      { key: "param1", label: "λ idx", description: "Source row (blank=Primary)" },
+      { key: "param2", label: "Field idx", description: "Object row (1-based)" },
+      { key: "param4", label: "Freq (lp/mm)", description: "Spatial frequency" },
+      { key: "param5", label: "Sampling", description: "Analysis MTF sampling grid" }
+    ],
+    notes: "Evaluates sagittal Analysis MTF at the selected wavelength, field, frequency, and sampling."
+  },
+  "MTFA": {
+    name: "MTFA",
+    description: "MTF Average",
+    parameters: [
+      { key: "param1", label: "λ idx", description: "Source row (blank=Primary)" },
+      { key: "param2", label: "Field idx", description: "Object row (1-based)" },
+      { key: "param4", label: "Freq (lp/mm)", description: "Spatial frequency" },
+      { key: "param5", label: "Sampling", description: "Analysis MTF sampling grid" }
+    ],
+    notes: "Evaluates the tangential/sagittal average Analysis MTF at the selected wavelength, field, frequency, and sampling."
+  },
+  "MTF": {
+    name: "MTF",
+    description: "Modulation Transfer Function",
+    parameters: [
+      { key: "param1", label: "λ idx", description: "Source row (blank=Primary)" },
+      { key: "param2", label: "Field idx", description: "Object row (1-based)" },
+      { key: "param3", label: "MTF Type", description: "MTFT, MTFS, or MTFA" },
+      { key: "param4", label: "Freq (lp/mm)", description: "Spatial frequency" },
+      { key: "param5", label: "Sampling", description: "Analysis MTF sampling grid" }
+    ],
+    notes: "Evaluates Analysis MTF at the selected wavelength, field, frequency, and sampling. MTFT is tangential/meridional, MTFS is sagittal, and MTFA is their average."
+  },
+  "ROUTE_OPL": {
+    name: "Route OPL",
+    description: "Optical path length of a saved Port route",
+    parameters: [
+      { key: "param1", label: "Route" },
+      { key: "param4", label: "Rays", description: "Spatial ray count (blank=25)" },
+      { key: "param5", label: "Spectrum", description: "Spectral samples (blank=1)" }
+    ],
+    notes: "Traces the saved connection order, including every Exact Sequential Group in Front or Back direction. Unit: mm."
+  },
+  "ROUTE_OPD": {
+    name: "Route OPD",
+    description: "Signed measurement minus reference optical path",
+    parameters: [
+      { key: "param1", label: "Route Set" },
+      { key: "param4", label: "Rays", description: "Spatial ray count (blank=25)" },
+      { key: "param5", label: "Spectrum", description: "Spectral samples (blank=1)" }
+    ],
+    notes: "Uses the Measurement and Reference routes saved in the selected Route Set. Unit: mm."
+  },
+  "ROUTE_CX": {
+    name: "Detector centroid X",
+    description: "X centroid of a saved route on its Detector",
+    parameters: [{ key: "param1", label: "Route" }, { key: "param4", label: "Rays" }, { key: "param5", label: "Spectrum" }],
+    notes: "Unit: mm in the Detector local coordinate system. Invalid or missed routes return FAIL."
+  },
+  "ROUTE_CY": {
+    name: "Detector centroid Y",
+    description: "Y centroid of a saved route on its Detector",
+    parameters: [{ key: "param1", label: "Route" }, { key: "param4", label: "Rays" }, { key: "param5", label: "Spectrum" }],
+    notes: "Unit: mm in the Detector local coordinate system. Invalid or missed routes return FAIL."
+  },
+  "ROUTE_POWER": {
+    name: "Detector received power",
+    description: "Power received from a saved Port route",
+    parameters: [{ key: "param1", label: "Route" }, { key: "param4", label: "Rays" }, { key: "param5", label: "Spectrum" }],
+    notes: "Unit: W. Beam Splitter, ND Filter and explicit path loss are included."
+  },
+  "ROUTE_SPOT": {
+    name: "Route spot RMS",
+    description: "RMS radius of route intersections on its Detector",
+    parameters: [{ key: "param1", label: "Route" }, { key: "param4", label: "Rays" }, { key: "param5", label: "Spectrum" }],
+    notes: "Unit: mm. This is traced from the exact physical surface sequences, not a nearest-group PSF approximation."
+  },
+  "ROUTE_PSF_RMS": {
+    name: "Route PSF RMS",
+    description: "Detector-plane RMS radius for a saved Port route",
+    parameters: [{ key: "param1", label: "Route" }, { key: "param4", label: "Rays" }, { key: "param5", label: "Spectrum" }],
+    notes: "Unit: µm. Uses the exact Port-routed detector intersections; invalid or missed routes return FAIL."
+  },
+  "ROUTE_WFE": {
+    name: "Route wavefront RMS",
+    description: "Piston/tilt-removed optical path RMS",
+    parameters: [{ key: "param1", label: "Route" }, { key: "param4", label: "Rays" }, { key: "param5", label: "Spectrum" }],
+    notes: "Unit: µm. Piston and source-pupil tilt are fitted independently for each wavelength before incoherent spectral weighting."
+  },
+  "ROUTE_STREHL": {
+    name: "Route Strehl",
+    description: "Maréchal Strehl estimate from the routed wavefront",
+    parameters: [{ key: "param1", label: "Route" }, { key: "param4", label: "Rays" }, { key: "param5", label: "Spectrum" }],
+    notes: "Dimensionless 0–1 estimate computed from the exact-route wavefront RMS at each sampled wavelength."
+  },
+  "ROUTE_MTF": {
+    name: "Route MTF",
+    description: "Detector-plane MTF at a specified spatial frequency",
+    parameters: [
+      { key: "param1", label: "Route" },
+      { key: "param2", label: "Freq (lp/mm)" },
+      { key: "param3", label: "Axis", description: "T, S, or A (average)" },
+      { key: "param4", label: "Rays" },
+      { key: "param5", label: "Spectrum" }
+    ],
+    notes: "Power-weighted ray-distribution MTF. Spectral lines are combined incoherently; T uses Detector X and S uses Detector Y."
+  },
+  "ROUTE_VIS": {
+    name: "Interference visibility",
+    description: "Ideal visibility from measurement/reference received powers",
+    parameters: [{ key: "param1", label: "Route Set" }, { key: "param4", label: "Rays" }, { key: "param5", label: "Spectrum" }],
+    notes: "Returns 2 sqrt(Pm Pr) / (Pm + Pr). Routes must share one Detector and a coherent source group."
   },
   "EDGE": {
     name: "EDGE",
@@ -665,9 +757,11 @@ const VISIBLE_OPERANDS_IN_UI = new Set([
   'TOT3_SPH', 'TOT3_COMA', 'TOT3_ASTI', 'TOT3_FCUR', 'TOT3_DIST', 'TOT3_PETZ',
   'TOT_LCA', 'TOT_TCA',
   'SPOT_SIZE_ANNULAR', 'SPOT_SIZE_RECT',
-  'LA_RMS_UM', 'SA', 'TA_RMS_UM', 'LCA_RMS_UM', 'CRA_DEG', 'OPD_RMS_WAVES',
+  'MTFT', 'MTFS', 'MTFA',
+  'ROUTE_OPL', 'ROUTE_OPD', 'ROUTE_CX', 'ROUTE_CY', 'ROUTE_POWER', 'ROUTE_SPOT', 'ROUTE_PSF_RMS', 'ROUTE_WFE', 'ROUTE_STREHL', 'ROUTE_MTF', 'ROUTE_VIS',
+  'LA_RMS_UM', 'SA', 'TA_RMS_UM', 'LCA_RMS_UM', 'CRA_DEG', 'DIST', 'OPD_RMS_WAVES',
   'ZERN_COEFF',
-  'EDGE', 'ALL_EDGE_ELEMENT', 'EDGE_AIR', 'ALL_EDGE_AIR', 'CTCT', 'DBLT_K', 'RADI', 'RADI_ALL', 'SDIST', 'GAP', 'THIC', 'REQMATH'
+  'EDGE', 'ALL_EDGE_ELEMENT', 'EDGE_AIR', 'ALL_EDGE_AIR', 'CTCT', 'RADI', 'RADI_ALL', 'SDIST', 'GAP', 'THIC', 'REQMATH'
 ]);
 
 /**
@@ -769,6 +863,106 @@ export class InspectorManager {
     try {
       this._installPrincipalPointZoomGroupPickerIfNeeded(data);
     } catch (_) {}
+    try {
+      this._installPortRoutePickerIfNeeded(data);
+    } catch (_) {}
+  }
+
+  _installPortRoutePickerIfNeeded(data: any): void {
+    const operandType = String(data?.operand ?? '').trim().toUpperCase();
+    const routeOperands = new Set(['ROUTE_OPL', 'ROUTE_CX', 'ROUTE_CY', 'ROUTE_POWER', 'ROUTE_SPOT', 'ROUTE_PSF_RMS', 'ROUTE_WFE', 'ROUTE_STREHL', 'ROUTE_MTF']);
+    const routeSetOperands = new Set(['ROUTE_OPD', 'ROUTE_VIS']);
+    if (!routeOperands.has(operandType) && !routeSetOperands.has(operandType)) return;
+    const rowId = data?.id;
+    if (rowId === undefined || rowId === null) return;
+    const system = tryLoadSystemConfigurations();
+    const configurations = Array.isArray(system?.configurations) ? system.configurations : [];
+    const hint = String(data?.configId ?? system?.activeConfigId ?? '').trim();
+    const config = configurations.find((entry: any) => String(entry?.id) === hint)
+      ?? configurations.find((entry: any) => String(entry?.name ?? '').trim() === hint)
+      ?? configurations.find((entry: any) => String(entry?.id) === String(system?.activeConfigId ?? ''))
+      ?? configurations[0];
+    if (!config) return;
+    const entries = routeOperands.has(operandType)
+      ? (Array.isArray(config.portRoutes) ? config.portRoutes : []).map((route: any) => ({
+          id: String(route?.id ?? ''),
+          label: `${String(route?.label ?? route?.id ?? 'Route')} → ${String(route?.detectorBlockId ?? 'Detector')}`,
+        }))
+      : (Array.isArray(config.routeSets) ? config.routeSets : []).map((set: any) => ({
+          id: String(set?.id ?? ''),
+          label: `${String(set?.label ?? set?.id ?? 'Route Set')} · ${String(set?.measurementRouteId ?? '—')} / ${String(set?.referenceRouteId ?? '—')}`,
+        }));
+    const validEntries = entries.filter((entry: any) => entry.id);
+    if (validEntries.length === 0) {
+      this._appendInspectorHtml(`<div class="inspector-row"><strong>${routeOperands.has(operandType) ? 'Route' : 'Route Set'}:</strong> (create one in Design Intents → Optical routes)</div>`);
+      return;
+    }
+    const wrapper = document.createElement('div');
+    wrapper.className = 'inspector-row';
+    const label = document.createElement('strong');
+    label.textContent = `${routeOperands.has(operandType) ? 'Route' : 'Route Set'}: `;
+    const select = document.createElement('select');
+    select.style.cssText = 'min-width:220px;padding:4px 6px;margin-left:6px;';
+    for (const entry of validEntries) {
+      const option = document.createElement('option');
+      option.value = entry.id;
+      option.textContent = entry.label;
+      option.selected = entry.id === String(data?.param1 ?? '');
+      select.appendChild(option);
+    }
+    wrapper.append(label, select);
+    this.contentElement?.appendChild(wrapper);
+
+    const appendSelect = (labelText: string, value: string, options: Array<{ value: string; label: string }>, key: string) => {
+      const row = document.createElement('div');
+      row.className = 'inspector-row';
+      const rowLabel = document.createElement('strong');
+      rowLabel.textContent = `${labelText}: `;
+      const control = document.createElement('select');
+      control.style.cssText = 'min-width:220px;padding:4px 6px;margin-left:6px;';
+      for (const entry of options) {
+        const option = document.createElement('option');
+        option.value = entry.value;
+        option.textContent = entry.label;
+        option.selected = entry.value === value;
+        control.appendChild(option);
+      }
+      row.append(rowLabel, control);
+      this.contentElement?.appendChild(row);
+      control.addEventListener('change', () => {
+        try {
+          const editor = w.systemRequirementsEditor;
+          editor?.table?.updateData?.([{ id: rowId, [key]: control.value }]);
+          editor?.saveToStorage?.();
+          editor?.scheduleEvaluateAndUpdate?.();
+        } catch (_) {}
+      });
+    };
+    const objectRows = Array.isArray(config.object) ? config.object : [];
+    if (objectRows.length > 0) {
+      appendSelect('Field', String(data?.routeFieldIndex ?? '0'), objectRows.map((field: any, index: number) => ({
+        value: String(index),
+        label: `${index + 1}: X ${Number(field?.xHeightAngle ?? field?.xFieldAngle ?? field?.xAngle ?? field?.x ?? 0) || 0}, Y ${Number(field?.yHeightAngle ?? field?.yFieldAngle ?? field?.yAngle ?? field?.fieldAngle ?? field?.y ?? 0) || 0}`,
+      })), 'routeFieldIndex');
+    }
+    const sourceBlock = (Array.isArray(config.blocks) ? config.blocks : []).find((block: any) => block?.blockType === 'FrequencyCombSource' || block?.blockType === 'BroadbandSource');
+    const sourceParameters = sourceBlock?.parameters ?? {};
+    const sourceCount = Math.max(1, Math.min(129, Math.round(Number(sourceParameters.lineCount ?? sourceParameters.spectralSamples ?? 1) || 1)));
+    appendSelect('Spectrum', String(data?.routeSpectrumIndex ?? ''), [
+      { value: '', label: 'All sampled wavelengths / comb lines' },
+      ...Array.from({ length: sourceCount }, (_, index) => ({ value: String(index), label: `${sourceBlock?.blockType === 'FrequencyCombSource' ? 'Comb line' : 'Wavelength'} ${index + 1}` })),
+    ], 'routeSpectrumIndex');
+    if (!String(data?.param1 ?? '') && select.value) {
+      try { w.systemRequirementsEditor?.table?.updateData?.([{ id: rowId, param1: select.value }]); } catch (_) {}
+    }
+    select.addEventListener('change', () => {
+      try {
+        const editor = w.systemRequirementsEditor;
+        editor?.table?.updateData?.([{ id: rowId, param1: select.value }]);
+        editor?.saveToStorage?.();
+        editor?.scheduleEvaluateAndUpdate?.();
+      } catch (_) {}
+    });
   }
 
   _installEflBlockPickerIfNeeded(data: any): void {

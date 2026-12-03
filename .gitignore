@@ -7,9 +7,14 @@ co-opt_1.9.6.code-workspace.json
 
 # Tauri / Rust build output
 src-tauri/target/
+rust-wasm/target/
 
 # Node
 node_modules/
+
+# Local browser test output
+diagnostics/playwright-results/
+.codex-web-benchmark-profile/
 
 # Python
 .venv/
@@ -22,6 +27,9 @@ glass data/
 glass data/
 *.xls
 *.xlsx
+
+# Private local designs and examples
+/private/
 
 # Backup files
 *.bak*

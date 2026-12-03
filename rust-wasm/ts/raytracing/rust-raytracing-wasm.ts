@@ -6,8 +6,12 @@ import {
 export type RustRayTracingWasm = {
   intersect_aspheric_rt10: (ray: Float64Array, params: Float64Array, modeOdd: number, maxIter: number, tol: number) => number;
   intersect_aspheric_rt10_batch: (rays: Float64Array, rayCount: number, params: Float64Array, modeOdd: number, maxIter: number, tol: number) => Float64Array;
+  intersect_qcon_surface?: (ray: Float64Array, params: Float64Array, modeOdd: number, maxIter: number, tol: number) => number;
+  intersect_qcon_surface_batch?: (rays: Float64Array, rayCount: number, params: Float64Array, modeOdd: number, maxIter: number, tol: number) => Float64Array;
   surface_normal_aspheric_rt10: (pt: Float64Array, params: Float64Array, modeOdd: number) => Float64Array;
   surface_normal_aspheric_rt10_batch: (points: Float64Array, count: number, params: Float64Array, modeOdd: number) => Float64Array;
+  surface_normal_qcon_surface?: (pt: Float64Array, params: Float64Array, modeOdd: number) => Float64Array;
+  surface_normal_qcon_surface_batch?: (points: Float64Array, count: number, params: Float64Array, modeOdd: number) => Float64Array;
   batch_mat3_mul_vec3: (mat: Float64Array, vecs: Float64Array, count: number) => Float64Array;
   transform_ray_to_local_batch: (pos: Float64Array, dir: Float64Array, origin: Float64Array, invMat: Float64Array, count: number) => Float64Array;
   transform_point_to_global_batch: (points: Float64Array, origin: Float64Array, rotMat: Float64Array, count: number) => Float64Array;
@@ -29,6 +33,7 @@ export type RustRayTracingWasm = {
   run_native_paraxial_metrics_wasm_json?: (reqJson: string) => any;
   run_native_seidel_wasm_json?: (reqJson: string) => any;
   run_native_opd_map_wasm_json?: (reqJson: string) => any;
+  run_nonsequential_trace_wasm_json?: (reqJson: string) => any;
   run_native_opd_rms_waves_wasm_json?: (reqJson: string) => any;
   compute_native_opd_grid_rms_waves_wasm_json?: (reqJson: string) => any;
   trace_single_ray_hit_point_with_meta?: (
@@ -53,6 +58,87 @@ export type RustRayTracingWasm = {
     rowInvRots: Float64Array,
     rowRots: Float64Array,
     rowCount: number
+  ) => Float64Array | number[];
+  trace_ray_batch_hit_point_cached?: (
+    rays: Float64Array,
+    rayCount: number,
+    targetSurfaceIndex: number,
+    nStart: number,
+    metadataHandle: number
+  ) => Float64Array | number[];
+  trace_ray_batch_hit_point_with_rows_json?: (
+    opticalRowsJson: string,
+    rays: Float64Array,
+    rayCount: number,
+    targetSurfaceIndex: number,
+    wavelengthUm: number,
+    nStart: number
+  ) => Float64Array | number[];
+  trace_sequential_group_with_rows_json?: (
+    opticalRowsJson: string,
+    rays: Float64Array,
+    rayCount: number,
+    wavelengthUm: number,
+    nStart: number,
+    entryPort: 'front' | 'back',
+    frontMediumIndex: number,
+  ) => Float64Array | number[];
+  trace_sequential_group_path_with_rows_json?: (
+    opticalRowsJson: string,
+    rays: Float64Array,
+    rayCount: number,
+    wavelengthUm: number,
+    nStart: number,
+    entryPort: 'front' | 'back',
+    frontMediumIndex: number,
+  ) => Float64Array | number[];
+  trace_ray_batch_spot_metrics_with_meta?: (
+    rays: Float64Array,
+    rayCount: number,
+    targetSurfaceIndex: number,
+    nStart: number,
+    referenceX: number,
+    referenceY: number,
+    rowMeta: Int32Array,
+    rowParams: Float64Array,
+    rowOrigins: Float64Array,
+    rowInvRots: Float64Array,
+    rowRots: Float64Array,
+    rowCount: number
+  ) => Float64Array | number[];
+  register_trace_system_metadata?: (
+    rowMeta: Int32Array,
+    rowParams: Float64Array,
+    rowOrigins: Float64Array,
+    rowInvRots: Float64Array,
+    rowRots: Float64Array,
+    rowCount: number
+  ) => number;
+  register_trace_system_metadata_with_rows_json?: (
+    opticalRowsJson: string,
+    wavelengthUm: number,
+    targetSurfaceIndex: number
+  ) => number;
+  clear_trace_system_metadata_cache?: () => void;
+  trace_ray_batch_spot_metrics_cached?: (
+    rays: Float64Array,
+    rayCount: number,
+    targetSurfaceIndex: number,
+    nStart: number,
+    referenceX: number,
+    referenceY: number,
+    metadataHandle: number
+  ) => Float64Array | number[];
+  trace_spot_metric_jobs_cached?: (
+    rays: Float64Array,
+    rayOffsets: Uint32Array,
+    rayCounts: Uint32Array,
+    targetSurfaceIndices: Uint32Array,
+    nStarts: Float64Array,
+    referenceXs: Float64Array,
+    referenceYs: Float64Array,
+    metadataHandles: Uint32Array,
+    jobCount: number
   ) => Float64Array | number[];
   solve_ray_origins_to_stop_points_with_meta_batch?: (
     initialOrigins: Float64Array,
@@ -196,7 +282,13 @@ export type RustRayTracingWasm = {
     referenceWavelength: number,
     imageHeightsFlat: Float64Array | number[]
   ) => any;
+  run_native_psf_from_opd_wasm_json?: (reqJson: string) => any;
+  run_native_mtf_from_psf_wasm_json?: (reqJson: string) => any;
+  run_native_opd_psf_mtf_wasm_json?: (reqJson: string) => any;
+  run_native_opd_psf_mtf_batch_wasm_json?: (reqJson: string) => any;
   run_native_distortion_wasm_json?: (reqJson: string) => any;
+  run_native_mtf_malacara_from_opd_wasm_json?: (reqJson: string) => any;
+  initThreadPool?: (numThreads: number) => Promise<void>;
   malloc?: (size: number) => number;
   free?: (ptr: number) => void;
   memory?: { buffer: ArrayBuffer };
@@ -206,8 +298,23 @@ let rustWasmApi: RustRayTracingWasm | null = null;
 let rustWasmInitPromise: Promise<RustRayTracingWasm | null> | null = null;
 let rustWasmInitError: string | null = null;
 let rustWasmLastInitAttemptMs = 0;
+let rustWasmThreadPoolPromise: Promise<boolean> | null = null;
+let rustWasmThreadPoolInitialized = false;
+let rustWasmThreadPoolInitError: string | null = null;
 const RUST_WASM_RETRY_COOLDOWN_MS = 1000;
-const isNodeRuntime = typeof process !== 'undefined' && !!(process as any)?.versions?.node;
+const RUST_WASM_THREAD_POOL_INIT_TIMEOUT_MS = 3000;
+const isNodeRuntime = (() => {
+  const hasProcessNode = (typeof process !== 'undefined') && !!(process as any)?.versions?.node;
+  // Diagnostics install a lightweight `window = globalThis` shim before importing
+  // the browser-compatible tracing modules. A window symbol alone therefore does
+  // not prove that this is a browser; require a real DOM or worker importScripts.
+  const hasBrowserGlobals = (
+    typeof document !== 'undefined'
+    || (typeof self !== 'undefined' && typeof (self as any)?.importScripts === 'function')
+  );
+  const isElectronRenderer = (typeof process !== 'undefined') && String((process as any)?.type || '').toLowerCase() === 'renderer';
+  return hasProcessNode && !hasBrowserGlobals && !isElectronRenderer;
+})();
 
 export function getMissingRequiredRustRayTracingWasmFunctions(api: unknown): RequiredRustRayTracingWasmFunction[] {
   return REQUIRED_RUST_RAYTRACING_WASM_FUNCTIONS.filter((name) => {
@@ -239,53 +346,33 @@ function normalizeBaseUrl(): string {
   }
 }
 
-function buildBrowserModuleCandidates(): string[] {
-  const baseUrl = normalizeBaseUrl();
-  const candidates = [
-    `${baseUrl}rust-wasm/pkg/surface_origins.js`
-  ];
-  return Array.from(new Set(candidates));
-}
-
-async function browserPathExists(path: string): Promise<boolean> {
-  try {
-    const head = await fetch(path, { method: 'HEAD', cache: 'no-store' });
-    if (head.ok) return true;
-    if (head.status !== 405) return false;
-  } catch {
-    return false;
-  }
-
-  try {
-    const getRes = await fetch(path, { method: 'GET', cache: 'no-store' });
-    return getRes.ok;
-  } catch {
-    return false;
-  }
-}
-
-async function resolveBrowserModulePath(): Promise<string> {
-  const candidates = buildBrowserModuleCandidates();
-  for (const candidate of candidates) {
-    if (await browserPathExists(candidate)) return candidate;
-  }
-  throw new Error(`surface_origins module not found in candidates: ${candidates.join(', ')}`);
-}
-
 async function importSurfaceOriginsModule(): Promise<any> {
   try {
     if (isNodeRuntime) {
+      try {
+        if (typeof (globalThis as any).self === 'undefined') {
+          (globalThis as any).self = globalThis;
+        }
+      } catch {}
       const moduleUrl = new URL('../../pkg/surface_origins.js', import.meta.url).href;
       const mod = await import(/* @vite-ignore */ moduleUrl);
       return mod;
     }
-
-    const modulePath = await resolveBrowserModulePath();
-    const mod = await import(/* @vite-ignore */ modulePath);
-    try {
-      console.log(`✅ [Rust-WASM] Loaded module from: ${modulePath}`);
-    } catch (_) {}
-    return mod;
+    const baseUrl = normalizeBaseUrl();
+    const g = (typeof globalThis !== 'undefined') ? (globalThis as any) : null;
+    const mod = await g?.__cooptSurfaceOriginsModulePromise;
+    if (mod) return mod;
+    if (g?.__cooptSurfaceOriginsModule) return g.__cooptSurfaceOriginsModule;
+    const loader = await import('../surface-origins-loader.ts');
+    const ensured = await loader.ensureSurfaceOriginsModuleLoaded?.();
+    if (ensured) return ensured;
+    const retried = await g?.__cooptSurfaceOriginsModulePromise;
+    if (retried) return retried;
+    if (g?.__cooptSurfaceOriginsModule) return g.__cooptSurfaceOriginsModule;
+    const tried = Array.isArray(g?.__cooptSurfaceOriginsModuleUrlTried)
+      ? ` tried=${JSON.stringify(g.__cooptSurfaceOriginsModuleUrlTried)}`
+      : '';
+    throw new Error(`surface_origins browser module is not available at base URL ${baseUrl}${tried}`);
   } catch (e) {
     throw new Error(`surface_origins module import failed (${String((e as any)?.message || e || 'failed')})`);
   }
@@ -294,7 +381,9 @@ async function importSurfaceOriginsModule(): Promise<any> {
 async function initRustRayTracingModule(mod: any): Promise<any> {
   if (typeof mod?.default !== 'function') return null;
   if (!isNodeRuntime) {
-    const exportsObj = await mod.default();
+    const reloadWasmUrl = (globalThis as any).__cooptSurfaceOriginsReloadWasmUrl;
+    const exportsObj = await mod.default(reloadWasmUrl || undefined);
+    delete (globalThis as any).__cooptSurfaceOriginsReloadWasmUrl;
     return exportsObj || null;
   }
 
@@ -322,6 +411,73 @@ export function getRustRayTracingWasmInitError(): string | null {
   return rustWasmInitError;
 }
 
+export async function reloadRustRayTracingWasm(): Promise<RustRayTracingWasm | null> {
+  if (isNodeRuntime) return preloadRustRayTracingWasm();
+  rustWasmApi = null;
+  rustWasmInitPromise = null;
+  rustWasmInitError = null;
+  rustWasmThreadPoolPromise = null;
+  rustWasmThreadPoolInitialized = false;
+  rustWasmThreadPoolInitError = null;
+  try {
+    const loader = await import('../surface-origins-loader.ts');
+    const mod = await loader.reloadSurfaceOriginsModule?.();
+    if (!mod) throw new Error('surface_origins reload did not return a module');
+    (globalThis as any).__cooptSurfaceOriginsReloadWasmUrl = `${normalizeBaseUrl()}rust-wasm/pkg/surface_origins_bg.wasm?v=${Date.now()}`;
+    const api = await preloadRustRayTracingWasm();
+    return api;
+  } catch (error) {
+    rustWasmInitError = String((error as any)?.message || error || 'Rust WASM reload failed');
+    return null;
+  }
+}
+
+export function getRustRayTracingWasmThreadPoolInitError(): string | null {
+  return rustWasmThreadPoolInitError;
+}
+
+export async function ensureRustRayTracingWasmThreadPool(
+  api: RustRayTracingWasm,
+): Promise<boolean> {
+  if (rustWasmThreadPoolInitialized) return true;
+  if (typeof api.initThreadPool !== 'function') return false;
+  if (isNodeRuntime) return false;
+
+  const isolated = (globalThis as any).crossOriginIsolated === true;
+  const hasSharedArrayBuffer = typeof (globalThis as any).SharedArrayBuffer === 'function';
+  if (!isolated || !hasSharedArrayBuffer) {
+    rustWasmThreadPoolInitError = !isolated
+      ? 'crossOriginIsolated is false; WASM threads are disabled.'
+      : 'SharedArrayBuffer is unavailable; WASM threads are disabled.';
+    return false;
+  }
+
+  if (!rustWasmThreadPoolPromise) {
+    const hardwareConcurrency = Number((globalThis as any).navigator?.hardwareConcurrency || 1);
+    const threadCount = Math.max(1, Math.min(4, Math.floor(hardwareConcurrency)));
+    const timeoutPromise = new Promise<boolean>((resolve) => {
+      setTimeout(() => {
+        rustWasmThreadPoolInitError = `WASM thread pool initialization timed out after ${RUST_WASM_THREAD_POOL_INIT_TIMEOUT_MS} ms`;
+        resolve(false);
+      }, RUST_WASM_THREAD_POOL_INIT_TIMEOUT_MS);
+    });
+    rustWasmThreadPoolPromise = Promise.race([
+      api.initThreadPool(threadCount).then(() => true),
+      timeoutPromise,
+    ])
+      .then(() => {
+        if (rustWasmThreadPoolInitError) return false;
+        rustWasmThreadPoolInitialized = true;
+        return true;
+      })
+      .catch((error) => {
+        rustWasmThreadPoolInitError = String((error as any)?.message || error || 'WASM thread pool init failed');
+        return false;
+      });
+  }
+  return rustWasmThreadPoolPromise;
+}
+
 export async function preloadRustRayTracingWasm(): Promise<RustRayTracingWasm | null> {
   if (rustWasmApi) return rustWasmApi;
   const now = Date.now();
@@ -340,8 +496,12 @@ export async function preloadRustRayTracingWasm(): Promise<RustRayTracingWasm | 
         const api: RustRayTracingWasm = {
           intersect_aspheric_rt10: mod.intersect_aspheric_rt10,
           intersect_aspheric_rt10_batch: mod.intersect_aspheric_rt10_batch,
+          intersect_qcon_surface: mod.intersect_qcon_surface,
+          intersect_qcon_surface_batch: mod.intersect_qcon_surface_batch,
           surface_normal_aspheric_rt10: mod.surface_normal_aspheric_rt10,
           surface_normal_aspheric_rt10_batch: mod.surface_normal_aspheric_rt10_batch,
+          surface_normal_qcon_surface: mod.surface_normal_qcon_surface,
+          surface_normal_qcon_surface_batch: mod.surface_normal_qcon_surface_batch,
           batch_mat3_mul_vec3: mod.batch_mat3_mul_vec3,
           transform_ray_to_local_batch: mod.transform_ray_to_local_batch,
           transform_point_to_global_batch: mod.transform_point_to_global_batch,
@@ -352,15 +512,26 @@ export async function preloadRustRayTracingWasm(): Promise<RustRayTracingWasm | 
           generate_annular_offsets_flat: mod.generate_annular_offsets_flat,
           generate_centered_grid_offsets_flat: mod.generate_centered_grid_offsets_flat,
           generate_parallel_start_points_flat: mod.generate_parallel_start_points_flat,
+          register_trace_system_metadata: mod.register_trace_system_metadata,
+          register_trace_system_metadata_with_rows_json: mod.register_trace_system_metadata_with_rows_json,
+          clear_trace_system_metadata_cache: mod.clear_trace_system_metadata_cache,
+          trace_ray_batch_spot_metrics_cached: mod.trace_ray_batch_spot_metrics_cached,
+          trace_spot_metric_jobs_cached: mod.trace_spot_metric_jobs_cached,
           trace_ray_batch_with_system_json: mod.trace_ray_batch_with_system_json,
           run_native_chief_ray_angle_wasm_json: mod.run_native_chief_ray_angle_wasm_json,
           run_native_paraxial_metrics_wasm_json: mod.run_native_paraxial_metrics_wasm_json,
           run_native_seidel_wasm_json: mod.run_native_seidel_wasm_json,
           run_native_opd_map_wasm_json: mod.run_native_opd_map_wasm_json,
           run_native_opd_rms_waves_wasm_json: mod.run_native_opd_rms_waves_wasm_json,
+          run_nonsequential_trace_wasm_json: mod.run_nonsequential_trace_wasm_json,
           compute_native_opd_grid_rms_waves_wasm_json: mod.compute_native_opd_grid_rms_waves_wasm_json,
           trace_single_ray_hit_point_with_meta: mod.trace_single_ray_hit_point_with_meta,
           trace_ray_batch_hit_point_with_meta: mod.trace_ray_batch_hit_point_with_meta,
+          trace_ray_batch_hit_point_cached: mod.trace_ray_batch_hit_point_cached,
+          trace_ray_batch_hit_point_with_rows_json: mod.trace_ray_batch_hit_point_with_rows_json,
+          trace_sequential_group_with_rows_json: mod.trace_sequential_group_with_rows_json,
+          trace_sequential_group_path_with_rows_json: mod.trace_sequential_group_path_with_rows_json,
+          trace_ray_batch_spot_metrics_with_meta: mod.trace_ray_batch_spot_metrics_with_meta,
           solve_ray_origins_to_stop_points_with_meta_batch: mod.solve_ray_origins_to_stop_points_with_meta_batch,
           solve_image_height_component_with_rows: mod.solve_image_height_component_with_rows,
           solve_image_height_pair_with_rows: mod.solve_image_height_pair_with_rows,
@@ -393,7 +564,13 @@ export async function preloadRustRayTracingWasm(): Promise<RustRayTracingWasm | 
           backtracking_line_search_armijo: mod.backtracking_line_search_armijo,
           update_trust_region_radius: mod.update_trust_region_radius,
           compute_lca_series_from_image_heights: mod.compute_lca_series_from_image_heights,
+          run_native_psf_from_opd_wasm_json: mod.run_native_psf_from_opd_wasm_json,
+          run_native_mtf_from_psf_wasm_json: mod.run_native_mtf_from_psf_wasm_json,
+          run_native_opd_psf_mtf_wasm_json: mod.run_native_opd_psf_mtf_wasm_json,
+          run_native_opd_psf_mtf_batch_wasm_json: mod.run_native_opd_psf_mtf_batch_wasm_json,
           run_native_distortion_wasm_json: mod.run_native_distortion_wasm_json,
+          run_native_mtf_malacara_from_opd_wasm_json: mod.run_native_mtf_malacara_from_opd_wasm_json,
+          initThreadPool: mod.initThreadPool,
           malloc: mod.malloc,
           free: mod.free,
           memory: mod.memory || initExports?.memory

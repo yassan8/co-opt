@@ -11,6 +11,9 @@
  * 作成日: 2025/12/18
  */
 
+import plotlyScriptUrl from 'plotly.js-dist-min/plotly.min.js?url';
+import { installAppearance } from '../../src/shared/appearance.ts';
+
 /**
  * 波長から色を取得（6段階スペクトル）
  */
@@ -146,7 +149,7 @@ export function plotIntegratedAberrationDiagram(longitudinalData, astigmatismDat
         <head>
             <meta charset="UTF-8">
             <title>Integrated Aberration Diagram</title>
-            <script src="https://cdn.plot.ly/plotly-2.26.0.min.js"></script>
+            <script src="${plotlyScriptUrl}"></script>
             <style>
                 body {
                     font-family: Arial, sans-serif;
@@ -185,6 +188,7 @@ export function plotIntegratedAberrationDiagram(longitudinalData, astigmatismDat
         </html>
     `);
     newWindow.document.close();
+    installAppearance(newWindow);
 
     const checkPlotly = setInterval(() => {
         if (newWindow.Plotly) {
@@ -398,7 +402,7 @@ function createIntegratedPlot(target, longitudinalData, astigmatismData, distort
                 for (let i = 0; i < pairCount; i += 1) {
                     const x = data.distortionPercent[i];
                     const y = Number(data.fieldValues[i]);
-                    if (!(typeof x === 'number' && Number.isFinite(x) && Math.abs(x) <= 50)) continue;
+                    if (!(typeof x === 'number' && Number.isFinite(x))) continue;
                     if (!Number.isFinite(y)) continue;
                     xValues.push(x);
                     yValues.push(y);
