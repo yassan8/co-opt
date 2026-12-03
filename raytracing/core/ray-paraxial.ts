@@ -16,6 +16,13 @@ import {
 // デバッグレベル設定（0: エラーのみ、1: 警告+エラー、2: 情報+警告+エラー、3: すべて）
 const DEBUG_LEVEL = 1;
 
+export function hasStopMedium(surface) {
+  const material = String(surface?.material ?? '').trim().toUpperCase();
+  const index = Number(surface?.rindex ?? surface?.refIndex ?? surface?.['ref index'] ?? surface?.['Ref Index']);
+  return (Number.isFinite(index) && index > 0 && index !== 1)
+    || !['', '0', 'AIR', 'VACUUM', 'STOP', 'STO', 'APERTURESTOP'].includes(material);
+}
+
 function debugLog(level, ...args) {
   if (level <= DEBUG_LEVEL) {
     console.log(...args);
@@ -518,7 +525,7 @@ export function calculateFullSystemParaxialTrace(opticalSystemRows, wavelength =
         // 屈折力: φ = (n' - n) / R = (-n - n) / R = -2n/R
         nextN = -prevN;
         // ミラー通過後のαを記録（屈折計算後に更新される）
-      } else if (isStopSurface) {
+      } else if (isStopSurface && !hasStopMedium(surface)) {
         // Stop面は開口制限のみを行う面。媒質は変化させない。
         nextN = prevN;
       } else {
@@ -1777,7 +1784,7 @@ function resolveNextMediumIndex(surface, prevN, wavelength, meridian = 'average'
   } else if (isMirror) {
     // Keep consistent with traceParaxialBasisRay behavior.
     nextN = prevN;
-  } else if (isStopSurface) {
+  } else if (isStopSurface && !hasStopMedium(surface)) {
     nextN = prevN;
   } else {
     const hasManualRefIndex = surface?.rindex || surface?.['ref index'] || surface?.refIndex || surface?.['Ref Index'];
@@ -2442,7 +2449,7 @@ function traceParaxialBasisRay(opticalSystemRows, initialHeight = 1.0, initialAl
     } else if (isMirror) {
       // Mirror面: ZEMAXスタイル - 屈折率は変えずに反射を処理
       nextN = prevN;
-    } else if (isStopSurface) {
+    } else if (isStopSurface && !hasStopMedium(surface)) {
       // Stop面は開口制限のみ。媒質は変えない。
       nextN = prevN;
     } else {

@@ -5,7 +5,7 @@
 // - Glass material must exist in glass.js DB; numeric refractive index is disallowed.
 
 import { getAllGlassDatabases, getGlassDataWithSellmeier } from './glass.ts';
-import { calculateFullSystemParaxialTrace, calculateParaxialData } from '../raytracing/core/ray-paraxial.ts';
+import { calculateFullSystemParaxialTrace, calculateParaxialData, hasStopMedium } from '../raytracing/core/ray-paraxial.ts';
 
 export const BLOCK_SCHEMA_VERSION = '0.2';
 export const DEFAULT_SEMIDIA = '10';
@@ -4492,6 +4492,10 @@ export function deriveBlocksFromLegacyOpticalSystemRows(rows: any[]): { blocks: 
   };
   const normalizeMaterialName = (m) => String(m ?? '').trim();
   const isAirName = (m) => normalizeMaterialName(m).toUpperCase() === 'AIR';
+  if (legacyRows.some(row => isStopRow(row) && hasStopMedium(row))) {
+    issues.push({ severity: 'fatal', phase: 'validate', message: 'A stop on a refracting surface must be retained as an explicit surface row.' });
+    return { blocks, issues };
+  }
   const isEmptyMaterial = (m) => normalizeMaterialName(m) === '';
   const normalizeGapMaterialName = (m, rindexValue) => {
     const raw = normalizeMaterialName(m);

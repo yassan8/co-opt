@@ -3529,7 +3529,7 @@ function setupImportZemaxButton(): void {
     const importHandler = () => {
         const input = document.createElement('input');
         input.type = 'file';
-        input.accept = '.zmx';
+        input.accept = '.zmx,.otx';
         input.addEventListener('change', async (e: Event) => {
             const target = e.target as HTMLInputElement;
             const file = target?.files?.[0];

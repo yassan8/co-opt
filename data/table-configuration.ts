@@ -387,6 +387,7 @@ function backfillMissingGlassPropertiesForConfiguration(cfg: any): void {
 
 interface SystemData {
   referenceFocalLength?: string | number;
+  optalixReferenceSphereRadiusMm?: number;
   entrancePupilDiameterMm?: number | null;
   paraxialWorkingFNumber?: number | null;
 }

@@ -1334,7 +1334,7 @@ export function handleImportZemax(): void {
     (async () => {
       try {
         const picked = await openTextFromNativeDialog({
-          filters: [{ name: 'Zemax', extensions: ['zmx'] }],
+          filters: [{ name: 'Zemax / OpTaliX', extensions: ['zmx', 'otx'] }],
         });
         if (!picked) return;
 
@@ -1424,7 +1424,7 @@ export function handleImportZemax(): void {
             object: objectRows,
             opticalSystem: rows,
             meritFunction: [],
-            systemData: { referenceFocalLength: '' },
+            systemData: { referenceFocalLength: '', entrancePupilDiameterMm: parsed.entrancePupilDiameterMm },
             metadata: {
               created: now,
               modified: now,
@@ -1515,7 +1515,7 @@ export function handleImportZemax(): void {
 
   const input = document.createElement('input');
   input.type = 'file';
-  input.accept = '.zmx';
+  input.accept = '.zmx,.otx';
   
   input.onchange = async (e: Event) => {
     const target = e.target as HTMLInputElement;
@@ -1596,7 +1596,7 @@ export function handleImportZemax(): void {
           object: objectRows,
           opticalSystem: rows,
           meritFunction: [],
-          systemData: { referenceFocalLength: '' },
+          systemData: { referenceFocalLength: '', entrancePupilDiameterMm: parsed.entrancePupilDiameterMm },
           metadata: {
             created: now,
             modified: now,
