@@ -15715,21 +15715,9 @@ const collectLegacyCrossRays = async (
               aria-label={navigatorCollapsed ? uiText("Open navigator") : uiText("Collapse navigator")}
               title={navigatorCollapsed ? uiText("Open Navigator") : uiText("Collapse Navigator")}
             >
-              <span aria-hidden="true">{navigatorCollapsed ? '›' : '‹'}</span>
+              <span aria-hidden="true">{navigatorCollapsed ? '→' : '←'}</span>
             </button>
           </div>
-
-          {navigatorCollapsed && (
-            <button
-              type="button"
-              className="win-tree-rail-label"
-              onClick={toggleNavigatorCollapsed}
-              aria-label={uiText("Open navigator")}
-              title={uiText("Open Navigator")}
-            >
-              {uiText("Navigator")}
-            </button>
-          )}
 
           {!navigatorCollapsed && <div className="win-tree-content">
 
