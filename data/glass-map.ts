@@ -2,6 +2,7 @@
 // ES module entry point.
 
 import { getAllGlassDatabases } from './glass.ts';
+import { installAppearance } from '../src/shared/appearance.ts';
 import plotlyScriptUrl from 'plotly.js-dist-min/plotly.min.js?url';
 
 interface GlassPoint {
@@ -523,6 +524,7 @@ export function openGlassMapWindow(
     w.document.open();
     w.document.write(html);
     w.document.close();
+    installAppearance(w);
   } catch (err) {
     console.error('Failed to initialize popup window', err);
     try { w.close(); } catch (_) {}

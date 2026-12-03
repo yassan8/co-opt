@@ -3,6 +3,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./app/App";
 import "./app.css";
+import { installAppearance } from "./shared/appearance";
 import "../core/undo-history.ts";
 
 function initializeGA(measurementId: string): void {
@@ -130,6 +131,7 @@ const bootReactApp = () => {
   window.dispatchEvent(new CustomEvent('coopt:react-mounted'));
 };
 
+installAppearance();
 bootReactApp();
 
 // Load the legacy main module after first paint so startup UI is not blocked.

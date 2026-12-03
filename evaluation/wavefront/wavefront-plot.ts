@@ -1,3 +1,4 @@
+import { drawThemeAwarePlot } from '../../src/shared/appearance.ts';
 /**
  * このファイルは `eva-wavefront.js` に定義された光学計算（OPDやWλ）を利用して、
  * Plotly.js を使った 3D可視化（サーフェスプロットやヒートマップ）を行う責務を持つ。
@@ -1500,7 +1501,7 @@ export class WavefrontPlotter {
 
                 emitProgress(96, 'Rendering OPD surface...');
                 layout.autosize = true;
-                await plotly.newPlot(container, [surfaceData], layout, this.plotly3dConfig);
+                await drawThemeAwarePlot(plotly, container, [surfaceData], layout, this.plotly3dConfig);
                 emitProgress(100, 'Completed');
                 console.log('✅ OPD 3Dサーフェス描画完了');
             } catch (error) {
@@ -1517,7 +1518,7 @@ export class WavefrontPlotter {
                 const plotly = this.resolvePlotly(container);
                 if (container && plotly) {
                     layout.autosize = true;
-                    await plotly.newPlot(container, [fallbackData], layout, this.plotly3dConfig);
+                    await drawThemeAwarePlot(plotly, container, [fallbackData], layout, this.plotly3dConfig);
                 }
                 console.log('⚠️ フォールバックデータで描画しました');
             }
@@ -1693,7 +1694,7 @@ export class WavefrontPlotter {
 
                 layout.autosize = true;
                 if (profileEnabled) console.time('⏱️ plotWavefrontSurface.Plotly.newPlot');
-                await plotly.newPlot(container, [surfaceData], layout, this.plotly3dConfig);
+                await drawThemeAwarePlot(plotly, container, [surfaceData], layout, this.plotly3dConfig);
                 if (profileEnabled) console.timeEnd('⏱️ plotWavefrontSurface.Plotly.newPlot');
                 console.log('✅ 波面収差 3Dサーフェス描画完了');
             } catch (error) {
@@ -1710,7 +1711,7 @@ export class WavefrontPlotter {
                 const plotly = this.resolvePlotly(container);
                 if (container && plotly) {
                     layout.autosize = true;
-                    await plotly.newPlot(container, [fallbackData], layout, this.plotly3dConfig);
+                    await drawThemeAwarePlot(plotly, container, [fallbackData], layout, this.plotly3dConfig);
                 }
                 console.log('⚠️ フォールバックデータで描画しました');
             }
@@ -1833,7 +1834,7 @@ export class WavefrontPlotter {
             delete layout.width;
             delete layout.height;
             emitProgress(96, 'Rendering OPD heatmap...');
-            await plotly.newPlot(container, [heatmapData], layout, this.plotlyConfig);
+            await drawThemeAwarePlot(plotly, container, [heatmapData], layout, this.plotlyConfig);
             emitProgress(100, 'Completed');
             console.log('✅ OPD ヒートマップ生成完了');
             return wavefrontMap;
@@ -1904,7 +1905,7 @@ export class WavefrontPlotter {
             layout.autosize = true;
             delete layout.width;
             delete layout.height;
-            await plotly.newPlot(container, [heatmapData], layout, this.plotlyConfig);
+            await drawThemeAwarePlot(plotly, container, [heatmapData], layout, this.plotlyConfig);
 
             this.displayStatistics(wavefrontMap.statistics.wavefront, 'Wavefront', 'λ');
             console.log('✅ 波面収差（Wλ）ヒートマップ生成完了');
@@ -1978,7 +1979,7 @@ export class WavefrontPlotter {
                 throw new Error('Plotly.jsライブラリが読み込まれていません');
             }
             layout.autosize = true;
-            await plotly.newPlot(container, traces, layout, this.plotlyConfig);
+            await drawThemeAwarePlot(plotly, container, traces, layout, this.plotlyConfig);
             
             console.log('✅ マルチフィールド比較プロット生成完了');
             
@@ -2034,7 +2035,7 @@ export class WavefrontPlotter {
                 throw new Error('Plotly.jsライブラリが読み込まれていません');
             }
             layout.autosize = true;
-            await plotly.newPlot(container, traces, layout, this.plotlyConfig);
+            await drawThemeAwarePlot(plotly, container, traces, layout, this.plotlyConfig);
 
             console.log('✅ マルチフィールド OPD 比較プロット生成完了 (Rust)');
         } catch (error) {

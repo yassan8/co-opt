@@ -1,5 +1,6 @@
 import { uiText, useUiLanguage, setUiLanguage, updateDocumentLanguage } from '../shared/ui-language';
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { readDarkMode, setDarkMode, subscribeAppearance } from '../shared/appearance';
 import Plotly from 'plotly.js-dist-min';
 import * as THREE from 'three';
 import { BasicAnalysisPage, type BasicAnalysisType } from './BasicAnalysisPage';
@@ -4027,6 +4028,7 @@ function buildRenderLensColorTargets(opticalSystemRows: any[]): RenderLensColorT
 }
 
 function RenderUcsIcon() {
+  const dark = useSyncExternalStore(subscribeAppearance, readDarkMode);
   const hostRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -4106,7 +4108,7 @@ function RenderUcsIcon() {
 
     group.add(
       makeAxis(new THREE.Vector3(1, 0, 0), 0xD32F2F, 'X', '#D32F2F'),
-      makeAxis(new THREE.Vector3(0, 1, 0), 0x111111, 'Y', '#111111'),
+      makeAxis(new THREE.Vector3(0, 1, 0), dark ? 0xe0e8f2 : 0x111111, 'Y', dark ? '#e0e8f2' : '#111111'),
       makeAxis(new THREE.Vector3(0, 0, 1), 0x16A34A, 'Z', '#16A34A'),
       new THREE.Mesh(new THREE.SphereGeometry(0.05, 16, 16), new THREE.MeshBasicMaterial({ color: 0x4B5563 })),
     );
@@ -4138,7 +4140,7 @@ function RenderUcsIcon() {
       try { renderer.dispose(); } catch (_) {}
       try { host.replaceChildren(); } catch (_) {}
     };
-  }, []);
+  }, [dark]);
 
   return (
     <div
@@ -4167,7 +4169,6 @@ const OPD_PUPIL_NORMALIZATION_MODE_KEY = 'coopt.opd.pupilNormalizationMode';
 const OPD_EXIT_PUPIL_REFERENCE_POINT_MODE_KEY = 'coopt.opd.exitPupilReferencePointMode';
 const OPD_REFERENCE_SPHERE_OPTIONS_KEY = 'coopt.opd.referenceSphereOptions';
 const GLASS_MAP_MFR_KEY = 'coopt.glassMap.defaultManufacturers';
-const DARK_MODE_KEY = 'coopt.darkMode';
 const ALLOWED_MFR = ['SCHOTT', 'HOYA', 'HIKARI', 'OHARA', 'Sumita', 'CDGM', 'Special'] as const;
 
 function sanitizeForceModeValue(v: any): 'stop' | 'entrance' | '' {
@@ -4347,9 +4348,7 @@ function DesktopSettingsPage() {
   const [mfrs, setMfrs] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem(GLASS_MAP_MFR_KEY) || '[]'); } catch (_) { return []; }
   });
-  const [darkMode, setDarkMode] = useState<boolean>(() => {
-    try { return localStorage.getItem(DARK_MODE_KEY) === 'true'; } catch (_) { return false; }
-  });
+  const darkMode = useSyncExternalStore(subscribeAppearance, readDarkMode);
   const [optimizeRayGridSize, setOptimizeRayGridSize] = useState<OptimizeRayGridSize>(loadOptimizeRayGridSize);
   const [loaded, setLoaded] = useState(false);
 
@@ -4458,13 +4457,6 @@ function DesktopSettingsPage() {
     try { if (next.length) localStorage.setItem(GLASS_MAP_MFR_KEY, JSON.stringify(next)); else localStorage.removeItem(GLASS_MAP_MFR_KEY); } catch (_) {}
   };
 
-  const handleDarkModeChange = (enabled: boolean) => {
-    setDarkMode(enabled);
-    try { localStorage.setItem(DARK_MODE_KEY, enabled ? 'true' : 'false'); } catch (_) {}
-    try { document.body.classList.toggle('dark-mode', enabled); } catch (_) {}
-    const o = (window as any).opener;
-    try { if (o && typeof o.__cooptSetDarkMode === 'function') o.__cooptSetDarkMode(enabled); } catch (_) {}
-  };
 
   const handleOptimizeRayGridSizeChange = (value: string) => {
     const next = saveOptimizeRayGridSize(value);
@@ -4501,7 +4493,7 @@ function DesktopSettingsPage() {
         <div className="settings-section-title">{uiText("Appearance")}</div>
         <div className="settings-section-help">{uiText("Use a dark workspace palette throughout Co-opt.")}</div>
         <label className="settings-toggle-row">
-          <input type="checkbox" checked={darkMode} onChange={e => handleDarkModeChange(e.target.checked)} />{' '}{uiText("Enable Dark Mode")}
+          <input type="checkbox" checked={darkMode} onChange={e => setDarkMode(e.target.checked)} />{' '}{uiText("Enable Dark Mode")}
         </label>
 
         <div className="settings-section-title">{uiText("Optimization")}</div>
@@ -13120,7 +13112,7 @@ const collectLegacyCrossRays = async (
             <span className="render-window-status" title={renderWindowStatus}>{renderWindowStatus}</span>
           </div>
           <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
-            <div style={{ flex: 1, minHeight: 0, position: 'relative', background: '#fff', overflow: 'hidden' }}>
+            <div style={{ flex: 1, minHeight: 0, position: 'relative', background: 'var(--ray-background, #fff)', overflow: 'hidden' }}>
               <div
                 id="threejs-canvas-container"
                 aria-label={uiText("Optical system 3D canvas")}
@@ -13210,7 +13202,7 @@ const collectLegacyCrossRays = async (
                 }}
               >
                 <div style={{ position: 'relative', width: `${renderScaleBarWidthPx}px`, height: 14 }}>
-                  <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, borderTop: '2px solid #111827' }} />
+                  <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, borderTop: '2px solid var(--ray-rule, #111827)' }} />
                   {Array.from({ length: 11 }).map((_, idx) => {
                     const isMajor = idx === 0 || idx === 10;
                     const isMid = idx === 5;
@@ -13223,14 +13215,14 @@ const collectLegacyCrossRays = async (
                           bottom: 0,
                           width: 0,
                           height: isMajor ? 12 : (isMid ? 9 : 6),
-                          borderLeft: '2px solid #111827',
+                          borderLeft: '2px solid var(--ray-rule, #111827)',
                           transform: idx === 10 ? 'translateX(-2px)' : 'none',
                         }}
                       />
                     );
                   })}
                 </div>
-                <span style={{ width: `${renderScaleBarWidthPx}px`, fontSize: 11, lineHeight: 1, color: '#111827', fontWeight: 600, textShadow: '0 0 2px rgba(255,255,255,0.95)', textAlign: 'right' }}>{renderScaleLabel}</span>
+                <span style={{ width: `${renderScaleBarWidthPx}px`, fontSize: 11, lineHeight: 1, color: 'var(--ray-rule, #111827)', fontWeight: 600, textShadow: '0 0 2px var(--ray-background, white)', textAlign: 'right' }}>{renderScaleLabel}</span>
               </div>
               {!renderSurfaceColorsCollapsed && (
                 <div className="render-surface-colors-panel">
@@ -15704,7 +15696,7 @@ const collectLegacyCrossRays = async (
         <div className={`app-shell__menu${openMenu === 'help' ? ' is-open' : ''}`} onMouseEnter={() => handleMenuMouseEnter('help')}>
           <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'help'} onClick={toggleWorkspaceMenu('help')}>{uiText("Help")}</button>
           <div className="app-shell__menuPanel" role="menu">
-            <a className="app-shell__menuAction" href={`${import.meta.env.BASE_URL}manual/co-opt_Manual_rev04.pdf`} target="_blank" rel="noopener noreferrer" onClick={closeWorkspaceMenus}>{uiText("Manual (PDF)")}</a>
+            <a className="app-shell__menuAction" href={`${import.meta.env.BASE_URL}manual/co-opt_Manual_rev05.pdf`} target="_blank" rel="noopener noreferrer" onClick={closeWorkspaceMenus}>{uiText("Manual (PDF)")}</a>
           </div>
         </div>
       </div>

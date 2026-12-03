@@ -1,3 +1,4 @@
+import { installAppearance } from '../src/shared/appearance.ts';
 // Typed window reference to avoid TypeScript 'as any' syntax in compiled output
 declare global {
   interface Window {
@@ -5836,7 +5837,9 @@ export function setupOpticalSystemChangeListeners(scene: any): void {
             const renderer = new THREE.WebGLRenderer(rendererOptions);
             renderer.setPixelRatio(window.devicePixelRatio || 1);
             renderer.setSize(initialSize.width, initialSize.height, false);
-            renderer.setClearColor(0xffffff, 1);
+            function syncBackground() { renderer.setClearColor(document.body.classList.contains('dark-mode') ? 0x192331 : 0xffffff, 1); }
+            syncBackground();
+            window.addEventListener('coopt:appearance-changed', syncBackground);
             renderer.sortObjects = false;
             renderer.shadowMap.enabled = false;
             container.appendChild(renderer.domElement);
@@ -6478,6 +6481,7 @@ export function setupOpticalSystemChangeListeners(scene: any): void {
 </html>
             `);
             popup.document.close();
+            installAppearance(popup);
             
             w.popup3DWindow = popup;
     };
@@ -6539,10 +6543,7 @@ export function setupAnalysisWindows() {
                 if (!doc?.head || !doc.body) return;
 
                 doc.body.classList.add('coopt-analysis-window');
-                try {
-                    const hostBody = popup.opener?.document?.body;
-                    doc.body.classList.toggle('dark-mode', !!hostBody?.classList.contains('dark-mode'));
-                } catch (_) {}
+                installAppearance(popup);
                 let style = doc.getElementById('coopt-analysis-window-style') as HTMLStyleElement | null;
                 if (!style) {
                     style = doc.createElement('style');
@@ -7325,7 +7326,7 @@ export function setupAnalysisWindows() {
 </html>
                         `);
 
-                        try { popup.document.close(); } catch (_) {}
+                        try { popup.document.close(); installAppearance(popup); } catch (_) {}
                 });
                 }
         }
@@ -8687,7 +8688,7 @@ export function setupAnalysisWindows() {
 </html>
                         `);
 
-                        try { popup.document.close(); } catch (_) {}
+                        try { popup.document.close(); installAppearance(popup); } catch (_) {}
                 });
         }
 
@@ -8945,7 +8946,7 @@ export function setupAnalysisWindows() {
 </html>
                         `);
 
-                        try { popup.document.close(); } catch (_) {}
+                        try { popup.document.close(); installAppearance(popup); } catch (_) {}
                 });
         }
 
@@ -9207,7 +9208,7 @@ export function setupAnalysisWindows() {
 </html>
                         `);
 
-                        try { popup.document.close(); } catch (_) {}
+                        try { popup.document.close(); installAppearance(popup); } catch (_) {}
                 });
         }
 
@@ -9452,7 +9453,7 @@ export function setupAnalysisWindows() {
 </html>
                         `);
 
-                        try { popup.document.close(); } catch (_) {}
+                        try { popup.document.close(); installAppearance(popup); } catch (_) {}
                 });
         }
 
@@ -9918,7 +9919,7 @@ export function setupAnalysisWindows() {
 </html>
                         `);
 
-                        try { popup.document.close(); } catch (_) {}
+                        try { popup.document.close(); installAppearance(popup); } catch (_) {}
                 });
         }
 
@@ -10149,7 +10150,7 @@ export function setupAnalysisWindows() {
 </html>
                         `);
 
-                        try { popup.document.close(); } catch (_) {}
+                        try { popup.document.close(); installAppearance(popup); } catch (_) {}
                 });
         }
 
@@ -10282,7 +10283,7 @@ export function setupAnalysisWindows() {
 </html>
                         `);
 
-                        try { popup.document.close(); } catch (_) {}
+                        try { popup.document.close(); installAppearance(popup); } catch (_) {}
                 });
         }
 
@@ -11231,7 +11232,7 @@ export function setupAnalysisWindows() {
 </html>
                         `);
 
-                        try { popup.document.close(); } catch (_) {}
+                        try { popup.document.close(); installAppearance(popup); } catch (_) {}
                 });
         }
 
@@ -13652,7 +13653,7 @@ export function setupAnalysisWindows() {
 </html>
                         `);
 
-                        try { popup.document.close(); } catch (_) {}
+                        try { popup.document.close(); installAppearance(popup); } catch (_) {}
                 });
 
                 w.runPsfParityCapture = async (options: any = {}) => {
@@ -14656,7 +14657,7 @@ export function setupAnalysisWindows() {
 </html>
                         `);
 
-                        try { popup.document.close(); } catch (_) {}
+                        try { popup.document.close(); installAppearance(popup); } catch (_) {}
                 });
         }
 
@@ -15359,7 +15360,7 @@ export function setupAnalysisWindows() {
 </html>
                         `);
 
-                        try { popup.document.close(); } catch (_) {}
+                        try { popup.document.close(); installAppearance(popup); } catch (_) {}
                 });
         }
 
@@ -15903,7 +15904,7 @@ export function setupAnalysisWindows() {
 </html>
                         `);
 
-                        try { popup.document.close(); } catch (_) {}
+                        try { popup.document.close(); installAppearance(popup); } catch (_) {}
                 });
         }
 
@@ -16600,7 +16601,7 @@ export function setupAnalysisWindows() {
 </html>
                         `);
 
-                        try { popup.document.close(); } catch (_) {}
+                        try { popup.document.close(); installAppearance(popup); } catch (_) {}
                 });
         }
 
@@ -16817,7 +16818,7 @@ export function setupAnalysisWindows() {
 </html>
                         `);
 
-                        try { popup.document.close(); } catch (_) {}
+                        try { popup.document.close(); installAppearance(popup); } catch (_) {}
                 });
         }
 
@@ -16944,7 +16945,7 @@ export function setupAnalysisWindows() {
 </body>
 </html>
                         `);
-                        try { popup.document.close(); } catch (_) {}
+                        try { popup.document.close(); installAppearance(popup); } catch (_) {}
                 });
         }
 
@@ -17357,16 +17358,7 @@ export function setupAnalysisWindows() {
         }
 
         function applyDarkMode(enabled) {
-            const o = getOpener();
-            try {
-                if (o && typeof o.__cooptSetDarkMode === 'function') {
-                    o.__cooptSetDarkMode(enabled);
-                }
-            } catch (_) {}
-            
-            try {
-                localStorage.setItem(DARK_MODE_KEY, enabled ? 'true' : 'false');
-            } catch (_) {}
+            window.__cooptSetDarkMode(enabled);
         }
 
         document.querySelectorAll('input[name="force-mode"]').forEach(r => {
@@ -17394,6 +17386,7 @@ export function setupAnalysisWindows() {
             });
         }
 
+        window.addEventListener('coopt:appearance-changed', syncUI);
         window.addEventListener('focus', syncUI);
         syncUI();
         hydrateFromDesktopStore();
@@ -17407,7 +17400,7 @@ export function setupAnalysisWindows() {
 </html>
                         `);
 
-                        try { popup.document.close(); } catch (_) {}
+                        try { popup.document.close(); installAppearance(popup); } catch (_) {}
                 };
 
         if (openSettingsBtn && !isTauriRuntime()) {
@@ -17432,35 +17425,7 @@ export function setupAnalysisWindows() {
             (w as any).__cooptSettingsButtonDelegatedBound = true;
         }
 
-        // Dark Mode initialization
-        (() => {
-                const DARK_MODE_KEY = 'coopt.darkMode';
-                
-                function applyDarkModeClass(enabled) {
-                        if (enabled) {
-                                document.body.classList.add('dark-mode');
-                        } else {
-                                document.body.classList.remove('dark-mode');
-                        }
-                }
-                
-                function loadDarkMode() {
-                        try {
-                                const stored = localStorage.getItem(DARK_MODE_KEY);
-                                return stored === 'true';
-                        } catch (_) {
-                                return false;
-                        }
-                }
-                
-                // Expose to Settings popup
-                w.__cooptSetDarkMode = (enabled) => {
-                        applyDarkModeClass(enabled);
-                };
-                
-                // Apply on load
-                applyDarkModeClass(loadDarkMode());
-        })();
+        installAppearance();
 }
 
 // ============================================================================

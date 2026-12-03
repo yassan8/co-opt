@@ -1,5 +1,6 @@
+import { readDarkMode, subscribeAppearance } from '../shared/appearance';
 import { uiText } from '../shared/ui-language';
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import {
   buildDetectorDisplayRaster,
   calculateImagingDetectorSignal,
@@ -391,6 +392,7 @@ function CoherenceEnvelopeCanvas({ result }: { result: CoherentSurfaceSimulation
 
 function HeightProfileCanvas({ result }: { result: Pick<CoherentSurfaceSimulationResult, 'xMm' | 'targetHeightUm' | 'recoveredHeightUm'> }) {
   const ref = useRef<HTMLCanvasElement | null>(null);
+  const dark = useSyncExternalStore(subscribeAppearance, readDarkMode);
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
@@ -401,8 +403,12 @@ function HeightProfileCanvas({ result }: { result: Pick<CoherentSurfaceSimulatio
     canvas.height = height;
     const context = canvas.getContext('2d');
     if (!context) return;
+    const label = dark ? '#bbc8d7' : '#66758a';
+    const originLabel = dark ? '#dbe6f1' : '#35465d';
+    const grid = dark ? '#344256' : '#e1e7ef';
+    const originGrid = dark ? '#586a80' : '#b8c3d2';
     context.clearRect(0, 0, width, height);
-    context.fillStyle = '#ffffff';
+    context.fillStyle = dark ? '#192331' : '#ffffff';
     context.fillRect(0, 0, width, height);
     const xMinimum = Math.min(...result.xMm);
     const xMaximum = Math.max(...result.xMm);
@@ -417,23 +423,23 @@ function HeightProfileCanvas({ result }: { result: Pick<CoherentSurfaceSimulatio
     const px = (value: number) => inset.left + (value - xMinimum) / Math.max(1e-12, xMaximum - xMinimum) * plotWidth;
     const py = (value: number) => inset.top + (zMaximum - value) / Math.max(1e-12, zMaximum - zMinimum) * plotHeight;
     context.lineWidth = 1;
-    context.fillStyle = '#66758a';
+    context.fillStyle = label;
     context.font = '12px system-ui, sans-serif';
     context.textAlign = 'right';
     for (const tick of buildAxisTicks(zMinimum, zMaximum)) {
       const y = py(tick.value);
-      context.strokeStyle = tick.value === 0 ? '#b8c3d2' : '#e1e7ef';
+      context.strokeStyle = tick.value === 0 ? originGrid : grid;
       context.beginPath(); context.moveTo(inset.left, y); context.lineTo(width - inset.right, y); context.stroke();
-      context.fillStyle = tick.value === 0 ? '#35465d' : '#66758a';
+      context.fillStyle = tick.value === 0 ? originLabel : label;
       context.font = tick.value === 0 ? '600 12px system-ui, sans-serif' : '12px system-ui, sans-serif';
       context.fillText(tick.label, inset.left - 8, y + 4);
     }
     context.textAlign = 'center';
     for (const tick of buildAxisTicks(xMinimum, xMaximum)) {
       const x = px(tick.value);
-      context.strokeStyle = tick.value === 0 ? '#b8c3d2' : '#e1e7ef';
+      context.strokeStyle = tick.value === 0 ? originGrid : grid;
       context.beginPath(); context.moveTo(x, inset.top); context.lineTo(x, height - inset.bottom); context.stroke();
-      context.fillStyle = tick.value === 0 ? '#35465d' : '#66758a';
+      context.fillStyle = tick.value === 0 ? originLabel : label;
       context.font = tick.value === 0 ? '600 12px system-ui, sans-serif' : '12px system-ui, sans-serif';
       context.fillText(tick.label, x, height - inset.bottom + 17);
     }
@@ -452,16 +458,16 @@ function HeightProfileCanvas({ result }: { result: Pick<CoherentSurfaceSimulatio
       });
       context.stroke();
     };
-    draw(result.targetHeightUm, '#66758a', 3);
+    draw(result.targetHeightUm, label, 3);
     draw(result.recoveredHeightUm, '#e07a16', 2);
-    context.fillStyle = '#66758a';
+    context.fillStyle = label;
     context.fillText('X on Target (mm)', width / 2 - 45, height - 10);
     context.save();
     context.translate(15, height / 2 + 34);
     context.rotate(-Math.PI / 2);
     context.fillText('Height (µm)', 0, 0);
     context.restore();
-  }, [result]);
+  }, [result, dark]);
   return <canvas ref={ref} className="coherent-signal-profile-plot" aria-label={uiText("Input and reconstructed Target height profile")} />;
 }
 

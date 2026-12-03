@@ -1,3 +1,4 @@
+import { drawThemeAwarePlot } from '../../src/shared/appearance.ts';
 /**
  * PSF Plot Visualization Module
  * PSFプロット可視化システム
@@ -432,7 +433,7 @@ export class PSFPlotter {
             }
 
             try {
-                await plotly.newPlot(plotContainer, [trace], layout, this.plotlyConfig);
+                await drawThemeAwarePlot(plotly, plotContainer, [trace], layout, this.plotlyConfig);
             } catch (e) {
                 const msg = String(e?.message || e);
                 // Plotly 2.x の既知の落ち方: scaleanchor が絡む axis scaling エラー。
@@ -448,7 +449,7 @@ export class PSFPlotter {
                     };
                     delete fallbackLayout.xaxis.scaleanchor;
                     delete fallbackLayout.xaxis.scaleratio;
-                    await plotly.newPlot(plotContainer, [trace], fallbackLayout, this.plotlyConfig);
+                    await drawThemeAwarePlot(plotly, plotContainer, [trace], fallbackLayout, this.plotlyConfig);
                 } else {
                     throw e;
                 }
@@ -551,7 +552,7 @@ export class PSFPlotter {
             if (!plotly) {
                 throw new Error('Plotly.jsライブラリが読み込まれていません');
             }
-            await plotly.newPlot(plotContainer, [trace], layout, this.plotlyConfig);
+            await drawThemeAwarePlot(plotly, plotContainer, [trace], layout, this.plotlyConfig);
             
             this.lastPlotData = { psfResult, options, type: '3D' };
             // console.log('✅ [PSFPlot] 3D PSFプロット生成完了');
@@ -622,7 +623,7 @@ export class PSFPlotter {
             if (!plotly) {
                 throw new Error('Plotly.jsライブラリが読み込まれていません');
             }
-            await plotly.newPlot(plotContainer, [trace], layout, this.plotlyConfig);
+            await drawThemeAwarePlot(plotly, plotContainer, [trace], layout, this.plotlyConfig);
             
             // console.log('✅ [PSFPlot] エンサークルドエネルギープロット生成完了');
         } catch (error) {
