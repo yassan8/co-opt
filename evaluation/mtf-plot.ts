@@ -261,7 +261,7 @@ async function showMTFDiagram({ wavelengthMicrons, objectIndex, objectOverride, 
                 containerEl.style.bottom = '16px';
                 containerEl.style.width = '760px';
                 containerEl.style.height = '520px';
-                containerEl.style.background = '#ffffff';
+                containerEl.style.background = 'var(--ui-panel, #ffffff)';
                 containerEl.style.border = '1px solid #d0d0d0';
                 containerEl.style.boxShadow = '0 4px 16px rgba(0,0,0,0.15)';
                 containerEl.style.zIndex = '99999';
@@ -3038,7 +3038,7 @@ async function showMTFComparisonDiagram({
                 containerEl.style.bottom = '16px';
                 containerEl.style.width = '760px';
                 containerEl.style.height = '520px';
-                containerEl.style.background = '#ffffff';
+                containerEl.style.background = 'var(--ui-panel, #ffffff)';
                 containerEl.style.border = '1px solid #d0d0d0';
                 containerEl.style.boxShadow = '0 4px 16px rgba(0,0,0,0.15)';
                 containerEl.style.zIndex = '99999';

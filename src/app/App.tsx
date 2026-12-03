@@ -12640,7 +12640,7 @@ const collectLegacyCrossRays = async (
   if (analysisWindowMode.enabled) {
     return (
       <>
-        <div style={{ height: '100vh', width: '100vw', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#f4f4f4', color: '#444', fontSize: 13 }}>
+        <div style={{ height: '100vh', width: '100vw', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--ui-bg, #f4f4f4)', color: 'var(--ui-fg, #444)', fontSize: 13 }}>
           {uiText("Launching analysis window...")}
         </div>
         <div style={{ display: 'none' }}>

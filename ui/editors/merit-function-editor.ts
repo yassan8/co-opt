@@ -1264,7 +1264,7 @@ class MeritFunctionEditor {
                             const dropdown = document.createElement('div');
                             dropdown.style.position = 'fixed';
                             dropdown.style.zIndex = '10000';
-                            dropdown.style.background = '#fff';
+                            dropdown.style.background = 'var(--ui-panel, #fff)';
                             dropdown.style.border = '1px solid #ccc';
                             dropdown.style.boxShadow = '0 4px 12px rgba(0, 0, 0, 0.15)';
                             dropdown.style.maxHeight = '240px';
@@ -1284,7 +1284,7 @@ class MeritFunctionEditor {
                                     const empty = document.createElement('div');
                                     empty.textContent = 'No Scope Options';
                                     empty.style.padding = '8px 10px';
-                                    empty.style.color = '#666';
+                                    empty.style.color = 'var(--ui-dim, #666)';
                                     dropdown.appendChild(empty);
                                     return;
                                 }
@@ -1295,7 +1295,7 @@ class MeritFunctionEditor {
                                     item.style.padding = '8px 10px';
                                     item.style.cursor = 'pointer';
                                     item.addEventListener('mouseenter', () => {
-                                        item.style.background = '#f2f4f7';
+                                        item.style.background = 'var(--ui-hover, #f2f4f7)';
                                     });
                                     item.addEventListener('mouseleave', () => {
                                         item.style.background = 'transparent';
