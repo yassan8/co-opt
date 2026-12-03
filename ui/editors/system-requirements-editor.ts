@@ -664,7 +664,7 @@ class SystemRequirementsEditor {
       th.textContent = text;
       th.style.padding = '4px 6px';
       th.style.borderBottom = '1px solid #ddd';
-      th.style.background = '#f9f9f9';
+      th.style.background = 'var(--ui-raised, #f9f9f9)';
       th.style.fontSize = '12px';
       th.style.fontWeight = '600';
       th.style.position = 'sticky';
@@ -983,11 +983,11 @@ class SystemRequirementsEditor {
 
       // ── MEMO ROW ─────────────────────────────────────────────────────────────
       if (row.rowType === 'memo') {
-        tr.style.background = '#fffbeb';
+        tr.style.background = 'var(--ui-warning-bg, #fffbeb)';
         const tdMemo = document.createElement('td');
         tdMemo.colSpan = 100;
         tdMemo.style.padding = '2px 8px';
-        tdMemo.style.background = '#fffbeb';
+        tdMemo.style.background = 'var(--ui-warning-bg, #fffbeb)';
         tdMemo.style.borderBottom = '1px solid #f0e7c0';
         const memoInput = document.createElement('input');
         memoInput.type = 'text';
