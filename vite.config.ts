@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { readFileSync } from 'fs';
@@ -37,6 +38,9 @@ export default defineConfig({
       transformIndexHtml: {
         order: 'post',
         handler(html, ctx) {
+          const theme = readFileSync(resolve(__dirname, 'public/themes/dark.css'));
+          const themeHash = createHash('sha256').update(theme).digest('hex').slice(0, 16);
+          html = html.replace('__COOPT_THEME_HASH__', themeHash);
           // In production: Remove the dev mode main.ts script tag and add bundled version
           // In development: Keep the /main.ts script tag as-is
           if (ctx.bundle) {

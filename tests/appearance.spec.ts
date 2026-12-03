@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 
 test.use({ locale: 'en-US' });
 
@@ -65,6 +66,9 @@ test('Settings changes the workspace and open analyses and persists across reloa
   const settings = page.frameLocator('iframe[src*="coopt_settings_window"]');
   const toggle = settings.getByRole('checkbox', { name: 'Enable Dark Mode' });
   const menu = page.locator('.win-menubar');
+  const stylesheet = readFileSync(join(process.cwd(), 'public', 'themes', 'dark.css'));
+  const revision = createHash('sha256').update(stylesheet).digest('hex').slice(0, 16);
+  await expect(page.locator('link#coopt-theme')).toHaveAttribute('href', new RegExp('dark[.]css[?]v=' + revision + '$'));
   const light = await menu.evaluate(element => getComputedStyle(element).backgroundColor);
 
   const psf = await context.newPage();
