@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 test.use({ locale: 'en-US' });
 
-test('Help serves the current revision of the manual', async ({ page }) => {
+test('Help opens the current revision of the manual in another tab', async ({ page, context }) => {
   const directory = join(process.cwd(), 'public', 'manual');
   const revisions = readdirSync(directory).filter(name => /^co-opt_Manual_rev\d+\.pdf$/.test(name));
   const latest = revisions.sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).at(-1)!;
@@ -13,7 +13,14 @@ test('Help serves the current revision of the manual', async ({ page }) => {
   const link = page.getByRole('link', { name: 'Manual (PDF)' });
   const href = await link.getAttribute('href');
   expect(href?.split('/').pop()).toBe(latest);
-  const pdf = await page.request.get(new URL(href!, page.url()).href);
+  const destination = new URL(href!, page.url()).href;
+  const [navigation] = await Promise.all([
+    context.waitForEvent('response', res => res.url() === destination && res.request().isNavigationRequest()),
+    context.waitForEvent('page'),
+    link.click(),
+  ]);
+  expect(navigation.status()).toBe(200);
+  const pdf = await page.request.get(destination);
   expect(pdf.ok()).toBeTruthy();
   expect((await pdf.body()).equals(readFileSync(join(directory, latest)))).toBeTruthy();
 });
