@@ -1,4 +1,5 @@
 .tolerance-page {
+  --tol-control-height: 32px;
   --tol-border: #d5deeb;
   --tol-soft: #f5f8fc;
   --tol-text-soft: #5c6f8d;
@@ -20,6 +21,26 @@
 .tolerance-commandbar .analysis-window-field { min-width: 132px; }
 .tolerance-commandbar .analysis-window-field select { min-width: 132px; }
 .tolerance-commandbar .analysis-window-primary-action { white-space: nowrap; }
+
+.tolerance-commandbar > button,
+.tolerance-add-controls > :is(select, button),
+.tolerance-table :is(input[type="number"], select, button),
+.tolerance-compensator-row :is(input[type="number"], button) {
+  box-sizing: border-box;
+  height: var(--tol-control-height);
+  margin: 0;
+  padding-block: 0;
+}
+
+.tolerance-commandbar > button:hover,
+.tolerance-setup button:hover,
+.tolerance-metrics > button:hover {
+  transform: none;
+}
+
+.tolerance-table :is(input, select, button) {
+  display: block;
+}
 
 .tolerance-options { min-width: 360px; max-height: min(70vh, 640px); overflow: auto; }
 .tolerance-requirements { display: grid; gap: 6px; padding-top: 8px; border-top: 1px solid var(--tol-border); }
@@ -73,8 +94,9 @@
 .tolerance-compensators > summary span { color: var(--tol-text-soft); font-size: 12px; }
 .tolerance-compensators > div { display: grid; gap: 8px; padding: 0 12px 12px; }
 .tolerance-compensator-row { display: grid; grid-template-columns: minmax(230px, 1fr) 150px 150px auto; align-items: end; gap: 8px; }
-.tolerance-compensator-row label { display: grid; gap: 3px; font-size: 11px; color: var(--tol-text-soft); }
-.tolerance-compensator-row label:first-child { display: flex; align-items: center; color: inherit; font-size: 12px; }
+.tolerance-compensator-row input[type="number"] { width: 100%; }
+.tolerance-compensator-row label { min-width: 0; display: grid; gap: 3px; font-size: 11px; color: var(--tol-text-soft); }
+.tolerance-compensator-row label:first-child { min-height: var(--tol-control-height); display: flex; align-items: center; color: inherit; font-size: 12px; }
 
 .tolerance-results {
   display: flex;
@@ -110,6 +132,7 @@
   background-clip: padding-box;
 }
 .tolerance-metrics { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px; border-bottom: 1px solid var(--tol-border); }
+.tolerance-metrics > button { align-self: center; height: var(--tol-control-height); margin: 0; }
 .tolerance-metric { min-width: 135px; display: grid; gap: 2px; padding: 8px 10px; border: 1px solid var(--tol-border); border-radius: 7px; background: #fbfcfe; }
 .tolerance-metric span,
 .tolerance-metric small { color: var(--tol-text-soft); font-size: 10px; }
@@ -139,7 +162,7 @@
 @media (max-width: 900px) {
   .tolerance-section-heading { align-items: stretch; flex-direction: column; }
   .tolerance-add-controls { flex-wrap: wrap; }
-  .tolerance-add-controls select { width: 100%; }
+  .tolerance-add-controls select { flex: 1 1 200px; width: auto; min-width: 0; }
   .tolerance-compensator-row { grid-template-columns: 1fr 1fr; }
   .tolerance-sensitivity-row { grid-template-columns: 1fr; }
 }
