@@ -11,6 +11,9 @@ html.dark-mode {
   --ui-fg: #e0e8f2;
   --ui-dim: #b2c1d2;
   --ui-link: #99caff;
+  --ui-warning-bg: #362c1d;
+  --ui-error-bg: #39242b;
+  --ui-error-fg: #ffb5b7;
   --ray-background: #192331;
   --ray-rule: #dce5f2;
   background: var(--ui-bg);
@@ -184,4 +187,11 @@ html.dark-mode .literature-import-panel :is(p,small,.literature-import-panel__hi
 html.dark-mode .coopt-legacy-window .metric-label { color: var(--ui-dim); }
 html.dark-mode .literature-import-panel :is(input:not([type="file"]),textarea,select) {
   background: var(--ui-bg); color: var(--ui-fg); border-color: var(--ui-line);
+}
+/* Progress and settings markup in detached windows comes with inline light styles. */
+html.dark-mode .coopt-legacy-window :is([id$="-progress-wrapper"],#popup-opd-fan-progress,#opt-sparkline-wrap) {
+  background: var(--ui-raised) !important; color: var(--ui-fg) !important; border-color: var(--ui-line) !important;
+}
+html.dark-mode .coopt-legacy-window .controls :is(select,input:not([type="color"],[type="checkbox"],[type="radio"])) {
+  background: var(--ui-bg) !important; color: var(--ui-fg) !important; border-color: var(--ui-line) !important;
 }

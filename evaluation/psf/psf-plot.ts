@@ -1182,13 +1182,13 @@ export async function displayPSFResult(psfResult, containerId = 'psf-container',
         const container = document.getElementById(containerId);
         if (container) {
             container.innerHTML = `
-                <div style="padding: 20px; text-align: center; color: #d32f2f; border: 1px solid #f44336; border-radius: 5px; background-color: #ffebee;">
+                <div style="padding: 20px; text-align: center; color: var(--ui-error-fg, #d32f2f); border: 1px solid #f44336; border-radius: 5px; background-color: var(--ui-error-bg, #ffebee);">
                     <h3>PSF表示エラー</h3>
                     <p>PSFプロットの生成に失敗しました</p>
                     <p>エラー: ${error.message}</p>
                     <details style="margin-top: 10px; text-align: left;">
                         <summary>計算結果データ</summary>
-                        <pre style="background: #f5f5f5; padding: 10px; border-radius: 3px; overflow: auto;">
+                        <pre style="background: var(--ui-raised, #f5f5f5); padding: 10px; border-radius: 3px; overflow: auto;">
 ${JSON.stringify(psfResult, null, 2)}
                         </pre>
                     </details>

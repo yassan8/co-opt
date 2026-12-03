@@ -10072,8 +10072,8 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
             banner.style.padding = '8px 10px';
             banner.style.margin = '6px 0 10px 0';
             banner.style.border = '1px solid #f2c2c2';
-            banner.style.background = '#fff5f5';
-            banner.style.color = '#8a1f1f';
+            banner.style.background = 'var(--ui-error-bg, #fff5f5)';
+            banner.style.color = 'var(--ui-error-fg, #8a1f1f)';
             banner.style.borderRadius = '6px';
             banner.style.fontSize = '12px';
             banner.textContent = `ERROR: Cannot apply "Shared (all configs)" because this Block is missing in some configurations: ${String(e0?.blockId ?? '')}.${String(e0?.key ?? '')} / missing in ${miss.length} config(s): ${names.join(', ')}${miss.length > names.length ? ', ...' : ''}`;
