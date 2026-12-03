@@ -4963,9 +4963,11 @@ h4 {
     border-radius: 7px;
     background: transparent;
     color: #475569;
-    font-size: 22px;
-    line-height: 1;
     cursor: pointer;
+}
+
+.win-tree-collapse-button[aria-expanded="true"] svg {
+    transform: scaleX(-1);
 }
 
 .win-tree-collapse-button:hover {
