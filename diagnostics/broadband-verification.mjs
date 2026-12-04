@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { sourceSpectrum, parseSourceSpectrum, withSourceSpectrum, spectralTransferAt, validateSpectralTransfer, transformLimitedHeightFwhmUm } from '../analysis/broadband-spectrum.ts';
 import { broadbandSamplingReport, compareBroadbandRuns } from '../analysis/broadband-sampling.ts';
-import { buildHybridAssemblyFromConfiguration, createDefaultPhysicalBlock } from '../analysis/hybrid-design.ts';
+import { buildHybridAssemblyFromConfiguration, createPhysicalSurface } from '../analysis/hybrid-design.ts';
 import { runPortRoutedTrace } from '../analysis/port-routed-trace.ts';
 import { quantumEfficiency, synthesizeDetectorLinearOpdCameraRaster, convolveDetectorFieldsWithCoherentPsf } from '../analysis/detector-signal.ts';
 import { createGenericCoherentAssemblyDesign, reconstructSurfaceFromDetectorSignal } from '../analysis/coherent-assembly.ts';
@@ -13,10 +13,11 @@ const { applyHybridDesignToConfiguration } = await import('../data/coherent-conf
 const close = (a, b, tolerance = 1e-10) => assert.ok(Math.abs(a - b) < tolerance, `${a} ≠ ${b} (tolerance ${tolerance})`);
 const source = { kind: 'supercontinuum', centerWavelengthNm: 600, minWavelengthNm: 450, maxWavelengthNm: 1000, bandwidthFwhmNm: 200, spectralSamples: 65, totalPowerW: 1 };
 // Preserve the old Gaussian/equal-point calculation exactly for existing configurations.
-const legacy = sourceSpectrum(source);
-const oldWeights = legacy.map(p => Math.exp(-4 * Math.log(2) * ((p.wavelengthNm - 600) / 200) ** 2));
-legacy.forEach((p, i) => close(p.powerFraction, oldWeights[i] / oldWeights.reduce((a, b) => a + b), 1e-15));
-close(sourceSpectrum({ ...source, spectralSamples: 999 }).length, 129, 0.1);
+const points = sourceSpectrum(source);
+const weights = points.map((p,i) => Math.exp(-4 * Math.log(2) * ((p.wavelengthNm - 600) / 200) ** 2) * (i === 0 || i === points.length - 1 ? 0.5 : 1));
+const total = weights.reduce((a,b)=>a+b,0);
+points.forEach((p,i)=>close(p.powerFraction, weights[i]/total, 1e-15));
+assert.equal(sourceSpectrum({ ...source, spectralSamples: 999 }).length, 999);
 const measuredSource = withSourceSpectrum({ ...source, numericalAperture: 0.1 }, parseSourceSpectrum('wavelength_nm,density\n640,1\n460,0.5'));
 assert.equal(measuredSource.minWavelengthNm, 460); assert.equal(measuredSource.maxWavelengthNm, 640);
 assert.equal(measuredSource.totalPowerW, 1); assert.equal(measuredSource.numericalAperture, 0.1);
@@ -41,22 +42,22 @@ assert.equal(spectralTransferAt(transfer, 400).power, 0);
 close(spectralTransferAt(transfer, 600).phaseRad, Math.PI / 2);
 assert.throws(() => validateSpectralTransfer({ points: [{ wavelengthNm: 500, efficiency: 1.1, phaseDeg: 0 }, { wavelengthNm: 600, efficiency: 1, phaseDeg: 0 }] }), /between 0 and 1/);
 
-function physical(type, id, parameters) { const b = createDefaultPhysicalBlock(type, id); Object.assign(b.parameters, parameters); return b; }
+function physical(type, id, parameters) { const b = createPhysicalSurface(type, id); Object.assign(b.parameters, parameters); return b; }
 function fixture(type = 'NDFilter') {
   const reflect = type === 'ReflectionGrating';
-  const blocks = [physical('BroadbandSource', 'source', { ...tableSource, positionZmm: -21, depthMm: 2, beamDiameterMm: 0.01, divergenceDeg: 0, spectralSamples: 9 }),
+  const opticalSurfaces = [physical('BroadbandSource', 'source', { ...tableSource, positionZmm: -21, depthMm: 2, beamDiameterMm: 0.01, divergenceDeg: 0, spectralSamples: 9 }),
     physical(type, 'part', { positionZmm: 20, widthMm: 10, heightMm: 10, depthMm: 1, substrateMaterial: 'AIR', transmission: 1, efficiency: 1, order: 0, allowedOrders: [0], grooveDensityLinesPerMm: 600, delayModel: 'diffractive-phase' }),
     physical('AreaDetector', 'camera', { positionZmm: reflect ? -100 : 100, frontOnly: false, pixelCountX: 16, pixelCountY: 16, pixelPitchUm: 1000, quantumEfficiencyCurve: [{ wavelengthNm: 450, value: 0.2 }, { wavelengthNm: 1000, value: 0.4 }], quantumEfficiencyOutside: 'zero' })];
-  const connections = [{ id: 'a', from: { blockId: 'source', portId: 'emit' }, to: { blockId: 'part', portId: reflect ? 'incident' : 'in' }, autoPlace: false }, { id: 'b', from: { blockId: 'part', portId: reflect ? 'order0' : 'out' }, to: { blockId: 'camera', portId: 'detect' }, autoPlace: false }];
-  return { id: 1, name: 'Broadband numeric verification', assemblyRoutingMode: 'engineered-paths', blocks, sequentialGroups: [], designConnections: connections,
-    portRoutes: [{ id: 'route', label: 'test', sourceBlockId: 'source', detectorBlockId: 'camera', steps: connections.map(c => ({ connectionId: c.id, direction: 'forward' })) }], routeSets: [{ id: 'set', detectorBlockId: 'camera', routeIds: ['route'] }] };
+  const connections = [{ id: 'a', from: { surfaceId: 'source', portId: 'emit' }, to: { surfaceId: 'part', portId: reflect ? 'incident' : 'in' }, autoPlace: false }, { id: 'b', from: { surfaceId: 'part', portId: reflect ? 'order0' : 'out' }, to: { surfaceId: 'camera', portId: 'detect' }, autoPlace: false }];
+  return { id: 1, name: 'Broadband numeric verification', assemblyRoutingMode: 'engineered-paths', opticalSurfaces, opticalSubsystems: [], designConnections: connections,
+    portRoutes: [{ id: 'route', label: 'test', sourceId: 'source', detectorId: 'camera', steps: connections.map(c => ({ connectionId: c.id, direction: 'forward' })) }], routeSets: [{ id: 'set', detectorId: 'camera', routeIds: ['route'] }] };
 }
 const runOptions = { spatialSamples: 1, spectralFieldsOnly: true, renderRayLimit: 0 };
 for (const type of ['NDFilter', 'ReflectionGrating']) {
   const config = fixture(type);
   const plain = await runPortRoutedTrace(config, runOptions);
   assert.equal(plain.routeMetrics[0].valid, true, plain.routeMetrics[0].failureReason);
-  config.blocks[1].parameters.spectralTransfer = transfer;
+  config.opticalSurfaces[1].parameters.spectralTransfer = transfer;
   const changed = await runPortRoutedTrace(config, runOptions);
   const a = plain.detectors[0].spectralFields, b = changed.detectors[0].spectralFields;
   assert.equal(a.length, 9); assert.equal(b.length, 9);
@@ -77,7 +78,7 @@ for (const type of ['NDFilter', 'ReflectionGrating']) {
     const gratingReloaded = buildHybridAssemblyFromConfiguration(roundTrip);
     assert.equal(gratingReloaded.grating.grooveDensityLinesPerMm, 300);
     assert.equal(gratingReloaded.components.find(c => c.id === 'part').metadata.gratingModelName, 'Configurable test grating');
-    config.blocks[1].parameters.spectralTransfer = { ...transfer, diffractionOrder: 1 };
+    config.opticalSurfaces[1].parameters.spectralTransfer = { ...transfer, diffractionOrder: 1 };
     await assert.rejects(runPortRoutedTrace(config, runOptions), /path uses diffraction order 0.*table is for order 1/);
   }
   const detectorSignal = convolveDetectorFieldsWithCoherentPsf({ spectralFields: b, width: 16, height: 16, detector: design.detector, spectralPsf: [], inputPlane: 'detector' });
@@ -85,7 +86,7 @@ for (const type of ['NDFilter', 'ReflectionGrating']) {
 }
 // A known 0.25 power efficiency gives a 0.5 field/cross-term, not 0.25.
 close(Math.sqrt(1 * spectralTransferAt(transfer, 600).power), 0.5);
-const overloaded = fixture(); overloaded.blocks[0].parameters.spectralSamples = 4097;
+const overloaded = fixture(); overloaded.opticalSurfaces[0].parameters.spectralSamples = 4097;
 await assert.rejects(runPortRoutedTrace(overloaded, { spatialSamples: 4096 }), /limit 1,000,000/);
 
 const camera = { pixelCountX: 1246, pixelCountY: 1024, pixelPitchUm: 10, bitDepth: 8, responsivity: 1, quantumEfficiency: [{ wavelengthNm: 550, value: 0.42 }], measurementHeightRangeMm: 1, targetHeightResolutionUm: 6 };

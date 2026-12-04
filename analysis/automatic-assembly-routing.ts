@@ -2,7 +2,7 @@ import type {
   DesignConnection,
   PortRoute,
   PortRouteSet,
-} from '../data/block-schema.ts';
+} from '../data/surface-schema.ts';
 import type { Configuration } from '../data/table-configuration.ts';
 import {
   resolveComponentTransform,
@@ -23,7 +23,7 @@ export interface AutomaticAssemblyRoutingResult {
   routes: PortRoute[];
   routeSets: PortRouteSet[];
   warnings: string[];
-  routeSource: 'physical-scene' | 'saved-paths' | 'legacy-fallback';
+  routeSource: 'physical-scene' | 'saved-paths';
 }
 
 interface TraversalLink {
@@ -287,11 +287,11 @@ export function discoverAutomaticAssemblyRoutes(
 function bakeResolvedPoses(config: Configuration, design: CoherentAssemblyDesign): Configuration {
   const baked = clone(config);
   const componentByBlock = new Map(design.components.map((component) => [
-    String(component.metadata?.blockId ?? component.id),
+    String(component.id),
     component,
   ]));
-  for (const block of baked.blocks ?? []) {
-    const component = componentByBlock.get(String(block.blockId ?? ''));
+  for (const block of baked.opticalSurfaces ?? []) {
+    const component = componentByBlock.get(String(block.id ?? ''));
     if (!component || component.kind === 'sequential-group') continue;
     const transform = resolveComponentTransform(component);
     const parameters = block.parameters ?? (block.parameters = {});
@@ -302,59 +302,57 @@ function bakeResolvedPoses(config: Configuration, design: CoherentAssemblyDesign
     parameters.rotationYdeg = transform.rotationDeg.y;
     parameters.rotationZdeg = transform.rotationDeg.z;
   }
-  const sequenceByKey = new Map(design.blockSequences.map((sequence) => [
+  const sequenceByKey = new Map(design.surfaceSequences.map((sequence) => [
     String(sequence.id).replace(/^sequential:/, ''),
     sequence,
   ]));
-  baked.sequentialGroups = (baked.sequentialGroups ?? []).map((group) => {
-    const sequence = sequenceByKey.get(String(group.id).replace(/^sequential-group:/, '').replace(/^sequential:/, ''));
-    return sequence ? { ...group, rootTransform: clone(sequence.rootTransform) } : group;
-  });
+  for (const group of baked.opticalSubsystems ?? []) {
+    const sequence = sequenceByKey.get(group.id);
+    if (group.source !== 'rows' || !sequence) continue;
+    const { positionMm: p, rotationDeg: r } = sequence.rootTransform;
+    group.positionMm = [p.x, p.y, p.z];
+    group.rotationDeg = [r.x, r.y, r.z];
+  }
+  baked.subsystemConnections = baked.subsystemConnections?.map(edge => ({ ...edge, align: false }));
   return baked;
 }
 
 export function compileAutomaticAssemblyRouting(config: Configuration): AutomaticAssemblyRoutingResult {
   const design = buildHybridAssemblyFromConfiguration(config);
   const discovered = discoverAutomaticAssemblyRoutes(design);
-  // Existing assemblies already contain the user's intended measurement,
-  // reference and return-pass topology. Treat that topology as a one-time
-  // migration hint, not as editable runtime plumbing. New assemblies with no
-  // saved routes are discovered solely from physical scene intersections.
-  // Preserve the existing migration of cached Source/Detector IDs and the
-  // legacy Front/Back aliases; the connection steps are authoritative.
   const authoredRoutes = (config.portRoutes?.length
     ? normalizePortRouteConfiguration(config).routes : []).filter((route) => route.enabled !== false);
   const authoredWarnings: string[] = [];
   const componentById = new Map(design.components.map((component) => [component.id, component]));
-  const migratedRoutes = authoredRoutes.flatMap((route) => {
+  const authoredTraversals = authoredRoutes.flatMap((route) => {
     // Do not silently omit a removed link or dereference a deleted component.
     // Reject the complete saved traversal; the preflight surfaces these errors.
     const resolved = resolvePortRoute(config, route);
     if (!resolved.valid) {
       authoredWarnings.push(...resolved.issues.map((issue) => (
-        `Saved path ${route.label || route.id}: ${issue.message}${issue.port ? ` (${issue.port.blockId}:${issue.port.portId})` : ''}`
+        `Saved path ${route.label || route.id}: ${issue.message}${issue.port ? ` (${issue.port.surfaceId}:${issue.port.portId})` : ''}`
       )));
       return [];
     }
     for (const step of resolved.steps) {
       for (const endpoint of [step.departure, step.arrival]) {
-        const component = componentById.get(endpoint.blockId);
+        const component = componentById.get(endpoint.surfaceId);
         if (!component || !component.ports.some((port) => port.id === endpoint.portId)) {
-          authoredWarnings.push(`Saved path ${route.label || route.id}: component or port is missing (${endpoint.blockId}:${endpoint.portId}).`);
+          authoredWarnings.push(`Saved path ${route.label || route.id}: component or port is missing (${endpoint.surfaceId}:${endpoint.portId}).`);
           return [];
         }
       }
     }
     const links: TraversalLink[] = resolved.steps.map((step) => ({
-      fromComponentId: step.departure.blockId,
+      fromComponentId: step.departure.surfaceId,
       fromPortId: step.departure.portId,
-      toComponentId: step.arrival.blockId,
+      toComponentId: step.arrival.surfaceId,
       toPortId: step.arrival.portId,
     }));
     return [{
       links,
-      sourceId: String(route.sourceBlockId ?? links[0]?.fromComponentId ?? ''),
-      detectorId: String(route.detectorBlockId ?? links[links.length - 1]?.toComponentId ?? ''),
+      sourceId: String(route.sourceId ?? links[0]?.fromComponentId ?? ''),
+      detectorId: String(route.detectorId ?? links[links.length - 1]?.toComponentId ?? ''),
       routeId: route.id,
       authoredLabel: route.label,
     }];
@@ -365,7 +363,7 @@ export function compileAutomaticAssemblyRouting(config: Configuration): Automati
   // An invalid saved topology must not be replaced with a different discovered
   // path: that could display a plausible signal for the wrong optical system.
   const useSavedPaths = authoredRoutes.length > 0;
-  const traversals = useSavedPaths ? migratedRoutes : discovered.routes;
+  const traversals = useSavedPaths ? authoredTraversals : discovered.routes;
   const routeSource: AutomaticAssemblyRoutingResult['routeSource'] = useSavedPaths
     ? 'saved-paths'
     : 'physical-scene';
@@ -383,8 +381,8 @@ export function compileAutomaticAssemblyRouting(config: Configuration): Automati
     const horizontal = Math.hypot(delta.x, delta.z);
     const connection: DesignConnection = {
       id: `scene-link-${connectionBySignature.size + 1}`,
-      from: { blockId: link.fromComponentId, portId: link.fromPortId },
-      to: { blockId: link.toComponentId, portId: link.toPortId },
+      from: { surfaceId: link.fromComponentId, portId: link.fromPortId },
+      to: { surfaceId: link.toComponentId, portId: link.toPortId },
       distanceMm,
       azimuthDeg: Math.atan2(delta.z, delta.x) * 180 / Math.PI,
       elevationDeg: Math.atan2(delta.y, horizontal) * 180 / Math.PI,
@@ -400,25 +398,25 @@ export function compileAutomaticAssemblyRouting(config: Configuration): Automati
     id: 'routeId' in route ? String(route.routeId) : `scene-route-${index + 1}`,
     label: 'authoredLabel' in route ? String(route.authoredLabel ?? '') : routeLabel(design, route.links, index),
     enabled: true,
-    sourceBlockId: route.sourceId,
-    detectorBlockId: route.detectorId,
+    sourceId: route.sourceId,
+    detectorId: route.detectorId,
     steps: route.links.map((link) => ({ connectionId: connectionFor(link).id, direction: 'forward' as const })),
   }));
   const byId = new Map(design.components.map((component) => [component.id, component]));
   const routeSets: PortRouteSet[] = [];
-  for (const detectorId of Array.from(new Set(routes.map((route) => String(route.detectorBlockId ?? '')).filter(Boolean)))) {
-    const detectorRoutes = routes.filter((route) => route.detectorBlockId === detectorId);
+  for (const detectorId of Array.from(new Set(routes.map((route) => String(route.detectorId ?? '')).filter(Boolean)))) {
+    const detectorRoutes = routes.filter((route) => route.detectorId === detectorId);
     const containsKind = (route: PortRoute, kind: CoherentPhysicalComponent['kind']) => route.steps.some((step) => {
       const connection = Array.from(connectionBySignature.values()).find((entry) => entry.id === step.connectionId);
-      return byId.get(String(connection?.from.blockId))?.kind === kind || byId.get(String(connection?.to.blockId))?.kind === kind;
+      return byId.get(String(connection?.from.surfaceId))?.kind === kind || byId.get(String(connection?.to.surfaceId))?.kind === kind;
     });
     const measurement = detectorRoutes.find((route) => containsKind(route, 'target'));
     const reference = detectorRoutes.find((route) => route.id !== measurement?.id && containsKind(route, 'reflection-grating'));
-    const prior = (config.routeSets ?? []).find((set) => String(set.detectorBlockId) === detectorId);
+    const prior = (config.routeSets ?? []).find((set) => String(set.detectorId) === detectorId);
     routeSets.push({
       id: prior?.id ?? `scene-route-set-${routeSets.length + 1}`,
       label: `${byId.get(detectorId)?.label ?? detectorId} signal`,
-      detectorBlockId: detectorId,
+      detectorId: detectorId,
       routeIds: detectorRoutes.map((route) => route.id),
       measurementRouteId: measurement?.id ?? detectorRoutes[0]?.id,
       referenceRouteId: reference?.id ?? detectorRoutes.find((route) => route.id !== measurement?.id)?.id,

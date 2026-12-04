@@ -347,7 +347,7 @@ function launchRays(component: CoherentPhysicalComponent, source: any, options: 
         amplitudeRe: Math.sqrt(powerW), amplitudeIm: 0,
         coherenceGroupId: String(source.coherenceGroupId ?? component.id), history: [component.id],
         powerW, phaseRad: initialPhaseRad,
-        broadbandQuadrature: source.spectralIntegration && source.spectralIntegration !== 'legacy',
+        broadbandQuadrature: true,
         pupilXmm: sample.gx * radius,
         pupilYmm: sample.gy * radius,
         frequencyHz: spectral.frequencyHz,
@@ -830,7 +830,8 @@ async function applyComponentInteraction(
       ? 'detector-linear-opd'
       : 'diffractive-phase';
     const delayModel = String(parameters.delayModel ?? inferredDelayModel).toLowerCase();
-    if (delayModel === 'detector-linear-opd' || delayModel === 'blazed-echelon-opd') {
+    if (!['detector-linear-opd', 'diffractive-phase'].includes(delayModel)) throw new Error('Unknown grating delay model: ' + delayModel);
+    if (delayModel === 'detector-linear-opd') {
       // The grating and its relay encode reference-arm delay on Detector Y.
       // Keep this as an OPL slope instead of adding a wavelength-independent
       // groove phase: the latter steers the diffracted ray but cannot move the
@@ -844,14 +845,6 @@ async function applyComponentInteraction(
       if (Math.abs(diffractionSine) <= 1) {
         detectorDelaySlopeMmPerMm = diffractionSine
           / Math.max(1e-12, Math.abs(finite(parameters.detectorMagnification, finite(design.grating?.detectorMagnification, 1))));
-      }
-      if (delayModel === 'blazed-echelon-opd') {
-        // Backward-compatible migration for Config revisions created before
-        // Detector-linear OPD was introduced. Those revisions calibrated out
-        // this legacy scalar echelon path term, so retain it until the Config
-        // is next saved with the new delay model.
-        const blazeRad = finite(parameters.blazeAngleDeg, finite(design.grating.blazeAngleDeg)) * Math.PI / 180;
-        componentOplMm += order * 2 * Math.tan(blazeRad) * grooveCoordinateMm;
       }
     }
   } else if (component.kind === 'target') {
@@ -887,7 +880,6 @@ async function applyComponentInteraction(
     if (dot(ray.direction, normal) <= 0) throw new Error(`${component.label}: RCWA film must be illuminated from its front (local -Z) side.`);
     const order = gratingOrderFromPort(exitPortId, finite(parameters.order, 1));
     if (Math.abs(order) > component.rcwaGrating.halfOrders) throw new Error(`${component.label}: increase RCWA half-orders to include optical path order ${order}.`);
-    if (String(parameters.delayModel ?? 'diffractive-phase') === 'blazed-echelon-opd') throw new Error(`${component.label}: RCWA already solves the groove phase. Remove the legacy blazed-echelon OPD model.`);
     const response = await rcwaInWorker({grating: component.rcwaGrating, wavelengthNm: ray.wavelengthNm, densityLinesPerMm: finite(parameters.grooveDensityLinesPerMm,600), incidenceDeg: Math.asin(Math.max(-1, Math.min(1, dot(ray.direction, normalize(cross(groove, normal))))))*180/Math.PI, incidentIndex: finite(ray.refractiveIndex,1)});
     if (!response.converged) throw new Error(`${component.label}: RCWA not converged at ${ray.wavelengthNm.toFixed(3)} nm (complex-amplitude change ${response.convergenceError?.toPrecision(3)} > ${component.rcwaGrating.tolerance}). Increase half-orders / profile slices and verify again.`);
     const diffracted = response.orders.find(o => o.order === order)!;
@@ -1052,13 +1044,13 @@ export async function runPortRoutedTrace(config: Configuration, options: PortRou
     if (referenceRouteId && calibrationMm !== 0) referenceCalibrationByRoute.set(referenceRouteId, calibrationMm);
   }
   const components = new Map(design.components.map((component) => [component.id, component]));
-  const sequences = new Map(design.blockSequences.map((sequence) => [sequence.id.replace(/^sequential:/, 'sequential-group:'), sequence]));
+  const sequences = new Map(design.surfaceSequences.map((sequence) => [sequence.id.replace(/^sequential:/, 'sequential-group:'), sequence]));
   const sourceSpecs = (design.sources?.length ? design.sources : [design.source]).filter(Boolean);
   const rcwaParts = design.components.filter(c => c.rcwaGrating);
   if (rcwaParts.length > 1) {
     const first = rcwaParts[0];
     const grooveAxis = (c:CoherentPhysicalComponent) => {
-      const p = (traceConfig.blocks ?? []).find(b => String(b.blockId) === c.id)?.parameters ?? {};
+      const p = (traceConfig.opticalSurfaces ?? []).find(b => String(b.id) === c.id)?.parameters ?? {};
       return transformLocalDirection(c, normalize({x:finite(p.grooveDirectionX), y:finite(p.grooveDirectionY,1), z:finite(p.grooveDirectionZ)}));
     };
     for (const c of rcwaParts.slice(1)) if (c.rcwaGrating!.polarization !== first.rcwaGrating!.polarization || Math.abs(dot(grooveAxis(c),grooveAxis(first))) < 1-1e-8) throw new Error('RCWA gratings must share one pure TE/TM polarization and parallel groove axes. A full vector/Jones route solver is required for mixed bases.');
@@ -1080,8 +1072,8 @@ export async function runPortRoutedTrace(config: Configuration, options: PortRou
   }
   // New high-resolution spectral quadrature must not silently clamp N or exhaust the browser.
   const plannedRays = resolvedRoutes.reduce((sum, route) => {
-    const source = sourceSpecs.find(s => String(s.componentId ?? s.id) === String(route.route.sourceBlockId));
-    if (!source || !source.spectralIntegration || source.spectralIntegration === 'legacy') return sum;
+    const source = sourceSpecs.find(s => String(s.componentId ?? s.id) === String(route.route.sourceId));
+    if (!source) return sum;
     const spectralCount = options.spectralLineIndex === undefined ? sourceSpectrum(source, options.spectralSamples).length : 1;
     const spatialCount = Math.min(4096, options.spatialSamples ?? (options.samplePurpose === 'render' ? source.renderSpatialSamples : source.detectorSpatialSamples) ?? source.spatialSamples ?? 25);
     return sum + spectralCount * spatialCount;
@@ -1096,14 +1088,7 @@ export async function runPortRoutedTrace(config: Configuration, options: PortRou
   for (const detector of detectorSpecs) {
     for (const alias of [detector.componentId, detector.id].map((value) => String(value ?? '').trim()).filter(Boolean)) detectors.set(alias, detector);
   }
-  // Legacy coherent data sometimes omitted componentId even though the
-  // physical Source/Detector component was present. A unique matching
-  // component is unambiguous and keeps those files usable after migration.
-  const sourceComponents = design.components.filter((component) => component.kind === 'source');
-  const detectorComponents = design.components.filter((component) => component.kind === 'detector' || component.kind === 'time-detector');
-  if (sourceComponents.length === 1 && sourceSpecs.length === 1) sources.set(sourceComponents[0].id, sourceSpecs[0]);
-  if (detectorComponents.length === 1 && detectorSpecs.length === 1) detectors.set(detectorComponents[0].id, detectorSpecs[0]);
-  const parametersByComponent = new Map((traceConfig.blocks ?? []).map((block) => [String(block.blockId ?? ''), block.parameters ?? {}]));
+  const parametersByComponent = new Map((traceConfig.opticalSurfaces ?? []).map((block) => [String(block.id ?? ''), block.parameters ?? {}]));
   const detectorResults = new Map<string, PortRoutedDetectorResult>();
   const complexByDetectorMode = new Map<string, Map<string, CoherentDetectorMode>>();
   const segments: PortRoutedSegment[] = [];
@@ -1116,11 +1101,11 @@ export async function runPortRoutedTrace(config: Configuration, options: PortRou
     if (component.gratingProfile) warnings.push(`${component.label}: reflective thin-phase-screen approximation (not RCWA). Groove efficiency and phase use each ray's wavelength and incidence. Polarization, facet shadowing and material dispersion of the coating are not solved; verify against matched measured data for quantitative instrument predictions.`);
     if (component.rcwaGrating) warnings.push(`${component.label}: converged 1-D ${component.rcwaGrating.polarization} RCWA, etched finite film, dispersive complex n/k. Other optical components retain scalar R/T (not a full-system Jones model). Material presets are bulk fits, not measured coatings; roughness/protection layers and conical incidence are not included.`);
   }
-  for (const block of traceConfig.blocks ?? []) {
-    if (block?.blockType !== 'Target') continue;
+  for (const block of traceConfig.opticalSurfaces ?? []) {
+    if (block?.type !== 'Target') continue;
     const profile = String(block.parameters?.profile ?? 'flat').toLowerCase();
     if (profile !== 'flat' && Math.abs(finite(block.parameters?.amplitudeUm)) < 1e-15) {
-      warnings.push(`${String(block.blockId ?? 'Target')}: ${profile} profile has 0 µm amplitude, so it is optically identical to Flat.`);
+      warnings.push(`${String(block.id ?? 'Target')}: ${profile} profile has 0 µm amplitude, so it is optically identical to Flat.`);
     }
   }
   let launchedPowerW = 0;
@@ -1151,8 +1136,8 @@ export async function runPortRoutedTrace(config: Configuration, options: PortRou
     reportProgress(completedRouteSteps / totalRouteSteps * 92, `Launching ${resolved.route.label}`, resolved);
     const first = resolved.steps[0];
     const last = resolved.steps[resolved.steps.length - 1];
-    const sourceId = String(resolved.route.sourceBlockId ?? first?.departure.blockId ?? '');
-    const detectorId = String(resolved.route.detectorBlockId ?? last?.arrival.blockId ?? '');
+    const sourceId = String(resolved.route.sourceId ?? first?.departure.surfaceId ?? '');
+    const detectorId = String(resolved.route.detectorId ?? last?.arrival.surfaceId ?? '');
     const sourceComponent = components.get(sourceId);
     const source = sources.get(sourceId);
     const detectorComponent = components.get(detectorId);
@@ -1215,8 +1200,8 @@ export async function runPortRoutedTrace(config: Configuration, options: PortRou
         resolved,
       );
       await yieldToHost();
-      const arrivalComponent = components.get(step.arrival.blockId);
-      if (!arrivalComponent) { failureReason = `Missing component ${step.arrival.blockId}.`; activeRays = []; break; }
+      const arrivalComponent = components.get(step.arrival.surfaceId);
+      if (!arrivalComponent) { failureReason = `Missing component ${step.arrival.surfaceId}.`; activeRays = []; break; }
       const arrivalParameters = parametersByComponent.get(arrivalComponent.id) ?? {};
       const arrived: RoutedRay[] = [];
       for (let rayIndex = 0; rayIndex < activeRays.length; rayIndex += 1) {
@@ -1227,7 +1212,7 @@ export async function runPortRoutedTrace(config: Configuration, options: PortRou
           : arrivalComponent.kind === 'target'
             ? intersectTargetSurface(ray, arrivalComponent, step.arrival.portId, arrivalParameters, design.target)
             : intersectPortPlane(ray, arrivalComponent, step.arrival.portId, 'to');
-        if (!hit) { failureReason = `Ray did not reach ${step.arrival.blockId}:${step.arrival.portId}.`; continue; }
+        if (!hit) { failureReason = `Ray did not reach ${step.arrival.surfaceId}:${step.arrival.portId}.`; continue; }
         const from = { ...ray.positionMm };
         ray.positionMm = hit.point;
         const propagationOplMm = hit.distanceMm * finite(ray.refractiveIndex, 1);
@@ -1295,7 +1280,7 @@ export async function runPortRoutedTrace(config: Configuration, options: PortRou
       }
 
       const next = resolved.steps[stepIndex + 1];
-      if (next.departure.blockId !== arrivalComponent.id) { failureReason = 'Route steps are discontinuous.'; activeRays = []; break; }
+      if (next.departure.surfaceId !== arrivalComponent.id) { failureReason = 'Route steps are discontinuous.'; activeRays = []; break; }
       if (arrivalComponent.kind === 'sequential-group') {
         const sequence = sequences.get(arrivalComponent.id);
         if (!sequence) { failureReason = 'Exact Sequential Group data is missing.'; activeRays = []; break; }

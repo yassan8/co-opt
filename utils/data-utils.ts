@@ -1,3 +1,4 @@
+import { primaryTraceRows } from '../data/optical-subsystems';
 /**
  * Data Utilities Module
  * JS_lensDraw v3 - Data Retrieval and Management Functions
@@ -12,7 +13,6 @@ import { getPrimaryWavelength as getPrimaryWavelengthFallback } from '../data/gl
 import { tryLoadPersistedTableData as tryLoadPersistedSourceTableData } from '../data/table-source.ts';
 import { calculateSeidelCoefficients, formatSeidelCoefficients } from '../evaluation/aberrations/seidel-coefficients.ts';
 import { getActiveConfiguration, shouldPreferImportedOpticalRows } from '../data/table-configuration.ts';
-import { configurationHasBlocks, expandBlocksToOpticalSystemRows } from '../data/block-schema.ts';
 import { tryLoadPersistedTableData as tryLoadPersistedOpticalSystemTableData } from '../data/table-optical-system.ts';
 
 const DATA_UTILS_DEBUG = !!(typeof globalThis !== 'undefined' && globalThis.__DATA_UTILS_DEBUG);
@@ -88,244 +88,6 @@ function resolvePrimaryWavelength(): number {
   return 0.5876;
 }
 
-function __du_isPlainObject(v) {
-  return !!v && typeof v === 'object' && !Array.isArray(v);
-}
-
-function __du_cloneJson(v) {
-  try {
-    return JSON.parse(JSON.stringify(v));
-  } catch {
-    return null;
-  }
-}
-
-function __du_parseOverrideKey(variableId) {
-  const s = String(variableId ?? '');
-  const dot = s.indexOf('.');
-  if (dot <= 0) return null;
-  const blockId = s.slice(0, dot);
-  const key = s.slice(dot + 1);
-  if (!blockId || !key) return null;
-  return { blockId, key };
-}
-
-function __du_applyOverridesToBlocks(blocks, overrides) {
-  const cloned = __du_cloneJson(blocks);
-  if (!Array.isArray(cloned)) return Array.isArray(blocks) ? blocks : [];
-  if (!__du_isPlainObject(overrides)) return cloned;
-
-  const byId = new Map();
-  for (const b of cloned) {
-    const id = __du_isPlainObject(b) ? String(b.blockId ?? '') : '';
-    if (id) byId.set(id, b);
-  }
-
-  for (const [varId, rawVal] of Object.entries(overrides)) {
-    const parsed = __du_parseOverrideKey(varId);
-    if (!parsed) continue;
-    const blk = byId.get(String(parsed.blockId));
-    if (!blk) continue;
-
-    // Allow overrides to target per-surface semidia stored in block.aperture[role]
-    // via keys like: "BlockId.aperture.front" / "BlockId.aperture.s1".
-    try {
-      const k = String(parsed.key ?? '');
-      const m = /^aperture\.(.+)$/.exec(k);
-      if (m) {
-        const role = String(m[1] ?? '').trim();
-        if (role) {
-          if (!__du_isPlainObject(blk.aperture)) blk.aperture = {};
-          const n = Number(rawVal);
-          blk.aperture[role] = Number.isFinite(n) ? n : rawVal;
-          continue;
-        }
-      }
-    } catch (_) {}
-
-    if (!__du_isPlainObject(blk.parameters)) continue;
-    const n = Number(rawVal);
-    blk.parameters[parsed.key] = Number.isFinite(n) ? n : rawVal;
-  }
-
-  return cloned;
-}
-
-function __du_pickLegacyRowsForSemidia(activeCfg) {
-  try {
-    const legacy = Array.isArray(activeCfg?.opticalSystem) ? activeCfg.opticalSystem : null;
-    if (legacy && legacy.length > 0) return legacy;
-  } catch (_) {}
-
-  try {
-    const rows = tryLoadPersistedOpticalSystemTableData();
-    return Array.isArray(rows) ? rows : null;
-  } catch (_) {
-    return null;
-  }
-}
-
-function __du_preserveLegacySemidiaIntoExpandedRows(expandedRows, legacyRows, blocksForExplicitAperture) {
-  if (!Array.isArray(expandedRows) || !Array.isArray(legacyRows)) return;
-  const hasValue = (v) => {
-    if (v === null || v === undefined) return false;
-    const s = String(v).trim();
-    return s !== '';
-  };
-  const getLegacySemidia = (row) => {
-    if (!row || typeof row !== 'object') return null;
-    return row.semidia ?? row['Semi Diameter'] ?? row['semi diameter'] ?? row.semiDiameter ?? row.semiDia;
-  };
-
-  const rowType = (row) => String(row?.['object type'] ?? row?.object ?? '').trim().toLowerCase();
-  const isSkippableRow = (row) => {
-    const t = rowType(row);
-    return t === 'stop' || t === 'sto' || t === 'image' || t === 'object'
-      || t === 'coordtrans' || t === 'coord trans' || t === 'ct';
-  };
-  const keyFor = (row) => {
-    if (!row || typeof row !== 'object') return '';
-    const bid = String(row._blockId ?? '').trim();
-    const role = String(row._surfaceRole ?? '').trim();
-    return (bid && role) ? `${bid}|${role}` : '';
-  };
-
-  // Build a quick lookup so explicit Design Intent aperture overrides win.
-  const explicit = new Map();
-  try {
-    if (Array.isArray(blocksForExplicitAperture)) {
-      for (const b of blocksForExplicitAperture) {
-        const id = b && typeof b === 'object' ? String(b.blockId ?? '').trim() : '';
-        if (!id) continue;
-        const ap = (b && typeof b === 'object' && b.aperture && typeof b.aperture === 'object') ? b.aperture : null;
-        if (ap) {
-          for (const [role, v] of Object.entries(ap)) {
-            if (!hasValue(v)) continue;
-            explicit.set(`p:${id}|${String(role)}`, v);
-          }
-        }
-
-        // Mirror uses parameters.semidia (not block.aperture). Treat it as explicit.
-        try {
-          const bt = String(b?.blockType ?? '').trim();
-          if (bt === 'Mirror') {
-            const v = b?.parameters?.semidia;
-            if (hasValue(v)) {
-              explicit.set(`p:${id}|mirror`, v);
-            }
-          }
-        } catch (_) {}
-      }
-    }
-  } catch (_) {}
-
-  // Prefer provenance-based mapping when available, otherwise do a stable two-pointer
-  // walk that skips non-physical rows (Object/Image/Stop/CoordTrans).
-  const legacyByKey = new Map();
-  try {
-    for (const l of legacyRows) {
-      if (!l || typeof l !== 'object') continue;
-      if (isSkippableRow(l)) continue;
-      const k = keyFor(l);
-      if (k) legacyByKey.set(k, l);
-    }
-  } catch (_) {}
-
-  let li = 0;
-  for (let ei = 0; ei < expandedRows.length; ei++) {
-    const e = expandedRows[ei];
-    if (!e || typeof e !== 'object') continue;
-    if (isSkippableRow(e)) continue;
-
-    let l = null;
-    try {
-      const k = keyFor(e);
-      if (k && legacyByKey.has(k)) l = legacyByKey.get(k);
-    } catch (_) {
-      l = null;
-    }
-
-    if (!l) {
-      while (li < legacyRows.length && isSkippableRow(legacyRows[li])) li++;
-      l = (li < legacyRows.length) ? legacyRows[li] : null;
-      li++;
-    }
-
-    if (!l || typeof l !== 'object') continue;
-
-    // If Design Intent explicitly specified this surface semidia, never override it.
-    try {
-      const bid = String(e?._blockId ?? '').trim();
-      const role = String(e?._surfaceRole ?? '').trim();
-      if (bid && role) {
-        const pk = `p:${bid}|${role}`;
-        if (explicit.has(pk)) continue;
-      }
-    } catch (_) {}
-
-    const lsRaw = getLegacySemidia(l);
-    if (hasValue(lsRaw)) e.semidia = lsRaw;
-  }
-}
-
-function __du_expandActiveBlocksToRows() {
-  try {
-    if (typeof getActiveConfiguration !== 'function') return null;
-    const activeCfg = getActiveConfiguration();
-    if (shouldPreferImportedOpticalRows(activeCfg)) return null;
-    if (!configurationHasBlocks(activeCfg)) return null;
-
-    const scenarios = Array.isArray(activeCfg?.scenarios) ? activeCfg.scenarios : null;
-    const scenarioId = activeCfg?.activeScenarioId ? String(activeCfg.activeScenarioId) : '';
-    const scn = (scenarioId && scenarios)
-      ? scenarios.find(s => s && String(s.id) === String(scenarioId))
-      : null;
-    const overrides = scn && __du_isPlainObject(scn.overrides) ? scn.overrides : null;
-    const blocksToExpand = overrides
-      ? __du_applyOverridesToBlocks(activeCfg.blocks, overrides)
-      : activeCfg.blocks;
-
-    const expanded = expandBlocksToOpticalSystemRows(blocksToExpand);
-    const rows = expanded && Array.isArray(expanded.rows) ? expanded.rows : null;
-    if (!rows || rows.length === 0) return null;
-
-    // Legacy semidia merge is now opt-in only.
-    try {
-      const allowLegacySemidia = !!(typeof globalThis !== 'undefined' && globalThis.__cooptEnableLegacySemidiaMerge === true);
-      if (allowLegacySemidia) {
-        const legacyRows = __du_pickLegacyRowsForSemidia(activeCfg);
-        if (legacyRows) __du_preserveLegacySemidiaIntoExpandedRows(rows, legacyRows, blocksToExpand);
-      }
-    } catch (_) {}
-
-    const __du_blocksHaveObjectSurface = (blocks) => {
-      try {
-        return Array.isArray(blocks) && blocks.some(b => {
-          const bt = String(b?.blockType ?? '').trim();
-          return bt === 'ObjectSurface' || bt === 'ObjectPlane';
-        });
-      } catch (_) {
-        return false;
-      }
-    };
-
-    // Preserve object thickness if present in config.opticalSystem.
-    // BUT: when ObjectSurface exists, blocks are canonical for object distance.
-    try {
-      if (!__du_blocksHaveObjectSurface(blocksToExpand)) {
-        const preferredThickness = activeCfg?.opticalSystem?.[0]?.thickness;
-        if (preferredThickness !== undefined && preferredThickness !== null && String(preferredThickness).trim() !== '') {
-          rows[0] = { ...rows[0], thickness: preferredThickness };
-        }
-      }
-    } catch (_) {}
-
-    return rows;
-  } catch {
-    return null;
-  }
-}
-
 function tryGetLocalStorageArray(key) {
   try {
     if (typeof localStorage === 'undefined') return null;
@@ -356,28 +118,13 @@ export function getOpticalSystemRows(tableOpticalSystem?) {
 
     try {
       const activeCfg = (typeof getActiveConfiguration === 'function') ? getActiveConfiguration() : null;
+      const prescribed = primaryTraceRows(activeCfg);
+      if (prescribed) return prescribed;
       if (shouldPreferImportedOpticalRows(activeCfg)) {
         const explicitRows = Array.isArray(activeCfg?.opticalSystem) ? activeCfg.opticalSystem : [];
         if (explicitRows.length > 0) return explicitRows;
       }
     } catch (_) {}
-
-    // Blocks-first mode: if Design Intent (blocks) exists, it is the source of truth.
-    // This intentionally bypasses the Expanded Optical System (Tabulator/localStorage) to
-    // prevent drift between Requirements/Optimize/Evaluation.
-    //
-    // IMPORTANT: This can surprise users when they manually tweak the Optical System table
-    // (e.g. moving image plane by ±1–2mm) and evaluations (OPD/PSF/etc) don't change.
-    // For debugging / manual sweeps, you can force using the table via:
-    //   globalThis.__cooptPreferTableOpticalSystemRows = true
-    const preferTable = !!(typeof globalThis !== 'undefined' && globalThis.__cooptPreferTableOpticalSystemRows === true);
-    if (!preferTable) {
-      const blockRows = __du_expandActiveBlocksToRows();
-      if (Array.isArray(blockRows) && blockRows.length > 0) {
-        warnedUsingBlocksOpticalSystemData = true;
-        return blockRows;
-      }
-    }
 
     // First try with provided table instance
     if (tableOpticalSystem && typeof tableOpticalSystem.getData === 'function') {

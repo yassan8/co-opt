@@ -248,7 +248,7 @@ function surfaceFor(design: CoherentAssemblyDesign, item: CoherentPhysicalCompon
   // substitute them with a plane/thin-lens in the physical-port tracer.
   if (item.kind === 'sequential-group') return [];
   if ((item.kind === 'lens' || item.kind === 'cylindrical-lens') && (
-    item.metadata?.source === 'design-intent' || item.metadata?.source === 'blocks-reference'
+    item.metadata?.source === 'design-intent' || item.metadata?.source === 'surface-prescription'
   )) return [];
   if (item.kind === 'stl-object') {
     const triangles = Array.isArray(item.metadata?.triangles) ? item.metadata?.triangles as Array<Record<string, unknown>> : [];
@@ -288,7 +288,7 @@ function surfaceFor(design: CoherentAssemblyDesign, item: CoherentPhysicalCompon
 export function buildNonSequentialTraceRequest(input: CoherentAssemblyDesign, quality: TraceQuality = 'full'): NonSequentialTraceRequest {
   const design = normalizeCoherentAssemblyDesign(input);
   const sources = design.sources?.length ? design.sources : [design.source];
-  if (sources.some(source => (source.spectralIntegration && source.spectralIntegration !== 'legacy') || source.spectralShape === 'csv')
+  if (sources.some(source => (source.spectralIntegration !== undefined) || source.spectralShape === 'csv')
     || design.components.some(component => component.spectralTransfer || component.gratingProfile || component.rcwaGrating)) {
     throw new Error('Broadband quadrature, spectral tables and groove profiles require compiled Optical System routes. The legacy non-sequential fallback cannot apply them; no approximate result was substituted.');
   }

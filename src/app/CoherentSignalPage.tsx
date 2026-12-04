@@ -26,7 +26,6 @@ import {
   getHybridDetectorPlaneOffset,
   getHybridDetectorSequentialGroups,
 } from '../../analysis/hybrid-detector-plane.ts';
-import { expandBlocksToOpticalSystemRows } from '../../data/block-schema.ts';
 import {
   runNonSequentialTrace,
   type NonSequentialDetectorResult,
@@ -672,10 +671,7 @@ export function CoherentSignalPage() {
       const fallbackOpticalRows = getRows(host, 'optical');
       const objectRows = getRows(host, 'object');
       const sourceRows = getRows(host, 'source');
-      const sequenceRows = new Map(design.blockSequences.map((sequence) => {
-        const expanded = expandBlocksToOpticalSystemRows(sequence.blocks as any[]);
-        return [sequence.id, expanded.rows] as const;
-      }));
+      const sequenceRows = new Map(design.surfaceSequences.map(sequence => [sequence.id, sequence.rows]));
       if (!fallbackOpticalRows.length && !Array.from(sequenceRows.values()).some((rows) => rows.length > 0)) {
         throw new Error('No exact sequential optical surfaces are available.');
       }
@@ -731,8 +727,8 @@ export function CoherentSignalPage() {
       for (const entry of areaEntries) {
         const plane = detectorPlaneOffsets.get(entry.id);
         const defocusMm = plane?.supported ? plane.defocusMm : 0;
-        const sequenceId = String(plane?.sequenceId ?? design.blockSequences[0]?.id ?? '');
-        const sequence = design.blockSequences.find((candidate) => candidate.id === sequenceId);
+        const sequenceId = String(plane?.sequenceId ?? design.surfaceSequences[0]?.id ?? '');
+        const sequence = design.surfaceSequences.find((candidate) => candidate.id === sequenceId);
         const opticalRows = sequenceRows.get(sequenceId) ?? fallbackOpticalRows;
         const key = `${sequenceId || 'active'}|${defocusMm.toFixed(9)}`;
         const existing = jobs.get(key);
@@ -748,9 +744,9 @@ export function CoherentSignalPage() {
       if (!jobs.size) jobs.set('active|0.000000000', {
         defocusMm: 0,
         detectorIds: [],
-        sequenceId: design.blockSequences[0]?.id ?? '',
-        opticalRows: sequenceRows.get(design.blockSequences[0]?.id ?? '') ?? fallbackOpticalRows,
-        sequenceLabel: design.blockSequences[0]?.label ?? 'Active exact optics',
+        sequenceId: design.surfaceSequences[0]?.id ?? '',
+        opticalRows: sequenceRows.get(design.surfaceSequences[0]?.id ?? '') ?? fallbackOpticalRows,
+        sequenceLabel: design.surfaceSequences[0]?.label ?? 'Active exact optics',
       });
 
       const nextPsfByDetector: Record<string, FieldPsfComputeResult> = {};
@@ -842,7 +838,7 @@ export function CoherentSignalPage() {
           const routeOplValues = detectorRoutes.map((route) => route.oplMm).filter(Number.isFinite);
           const physicalOpdMm = routeOplValues.length > 1 ? Math.max(...routeOplValues) - Math.min(...routeOplValues) : 0;
           const detectorRouteSet = (traceConfiguration?.routeSets ?? design.routeSets)?.find((set: any) => (
-            set.detectorBlockId === detectorResult.detectorId
+            set.detectorId === detectorResult.detectorId
           ));
           const measurementRoute = detectorRoutes.find((route) => route.routeId === detectorRouteSet?.measurementRouteId);
           const referenceRoute = detectorRoutes.find((route) => route.routeId === detectorRouteSet?.referenceRouteId);
@@ -1007,11 +1003,11 @@ export function CoherentSignalPage() {
         let flatReferenceRoutedResult: PortRoutedTraceResult | null = null;
         if (traceConfiguration) {
           const flatReferenceConfiguration = structuredClone(traceConfiguration);
-          const targetBlock = (flatReferenceConfiguration.blocks ?? []).find((block: any) => block.blockType === 'Target');
-          if (targetBlock?.parameters) {
-            targetBlock.parameters.profile = 'flat';
-            targetBlock.parameters.offsetUm = 0;
-            targetBlock.parameters.amplitudeUm = 0;
+          const targetSurface = (flatReferenceConfiguration.opticalSurfaces ?? []).find((block: any) => block.type === 'Target');
+          if (targetSurface?.parameters) {
+            targetSurface.parameters.profile = 'flat';
+            targetSurface.parameters.offsetUm = 0;
+            targetSurface.parameters.amplitudeUm = 0;
             setProgress({ percent: 98, message: 'Acquiring flat Camera reference', running: true, visible: true });
             flatReferenceRoutedResult = await runPortRoutedTrace(flatReferenceConfiguration, {
               isCancelled: () => tokenId !== runToken.current || cancel.aborted,
@@ -1028,7 +1024,7 @@ export function CoherentSignalPage() {
         for (const detectorEntry of areaEntries) {
           const detectorComponentId = detectorEntry.detector.componentId ?? detectorEntry.id;
           const routeSet = persistedRouteSets.find((set: any) => (
-            set.detectorBlockId === detectorEntry.id || set.detectorBlockId === detectorComponentId
+            set.detectorId === detectorEntry.id || set.detectorId === detectorComponentId
           ));
           if (!routeSet?.measurementRouteId || !routeSet.referenceRouteId) continue;
           const measurement = routedResult.routeMetrics.find((route) => (
@@ -1195,11 +1191,11 @@ export function CoherentSignalPage() {
         ));
         if (traceConfiguration) {
           const flatReferenceConfiguration = structuredClone(traceConfiguration);
-          const targetBlock = (flatReferenceConfiguration.blocks ?? []).find((block: any) => block.blockType === 'Target');
-          if (targetBlock?.parameters) {
-            targetBlock.parameters.profile = 'flat';
-            targetBlock.parameters.offsetUm = 0;
-            targetBlock.parameters.amplitudeUm = 0;
+          const targetSurface = (flatReferenceConfiguration.opticalSurfaces ?? []).find((block: any) => block.type === 'Target');
+          if (targetSurface?.parameters) {
+            targetSurface.parameters.profile = 'flat';
+            targetSurface.parameters.offsetUm = 0;
+            targetSurface.parameters.amplitudeUm = 0;
             const calibrationMeasurementRouteId = (flatReferenceConfiguration.routeSets ?? [])
               .find((set: any) => set?.measurementRouteId)?.measurementRouteId;
             setProgress({ percent: 96, message: 'Acquiring flat Camera reference', running: true, visible: true });
@@ -1216,11 +1212,11 @@ export function CoherentSignalPage() {
             for (let calibrationIndex = 0; calibrationIndex < heightCalibrationOffsetsUm.length; calibrationIndex += 1) {
               const offsetUm = heightCalibrationOffsetsUm[calibrationIndex];
               const heightReferenceConfiguration = structuredClone(flatReferenceConfiguration);
-              const heightTargetBlock = (heightReferenceConfiguration.blocks ?? []).find((block: any) => block.blockType === 'Target');
-              if (!heightTargetBlock?.parameters) continue;
-              heightTargetBlock.parameters.profile = 'flat';
-              heightTargetBlock.parameters.offsetUm = offsetUm;
-              heightTargetBlock.parameters.amplitudeUm = 0;
+              const heightTargetSurface = (heightReferenceConfiguration.opticalSurfaces ?? []).find((block: any) => block.type === 'Target');
+              if (!heightTargetSurface?.parameters) continue;
+              heightTargetSurface.parameters.profile = 'flat';
+              heightTargetSurface.parameters.offsetUm = offsetUm;
+              heightTargetSurface.parameters.amplitudeUm = 0;
               setProgress({
                 percent: 96 + (calibrationIndex + 1) / heightCalibrationOffsetsUm.length,
                 message: `Acquiring height calibration ${calibrationIndex + 1}/${heightCalibrationOffsetsUm.length}`,
@@ -1234,12 +1230,12 @@ export function CoherentSignalPage() {
             for (let calibrationIndex = 0; calibrationIndex < slopeCalibrationCases.length; calibrationIndex += 1) {
               const { gradient, offsetUm } = slopeCalibrationCases[calibrationIndex];
               const slopeReferenceConfiguration = structuredClone(flatReferenceConfiguration);
-              const slopeTargetBlock = (slopeReferenceConfiguration.blocks ?? []).find((block: any) => block.blockType === 'Target');
-              if (!slopeTargetBlock?.parameters) continue;
-              slopeTargetBlock.parameters.profile = 'tilt';
-              slopeTargetBlock.parameters.offsetUm = offsetUm;
-              slopeTargetBlock.parameters.amplitudeUm = gradient
-                * Math.max(1e-9, finite(slopeTargetBlock.parameters.widthMm, design.target.spanMm)) * 0.5 * 1000;
+              const slopeTargetSurface = (slopeReferenceConfiguration.opticalSurfaces ?? []).find((block: any) => block.type === 'Target');
+              if (!slopeTargetSurface?.parameters) continue;
+              slopeTargetSurface.parameters.profile = 'tilt';
+              slopeTargetSurface.parameters.offsetUm = offsetUm;
+              slopeTargetSurface.parameters.amplitudeUm = gradient
+                * Math.max(1e-9, finite(slopeTargetSurface.parameters.widthMm, design.target.spanMm)) * 0.5 * 1000;
               setProgress({
                 percent: 97 + (calibrationIndex + 1) / slopeCalibrationCases.length * 2,
                 message: `Acquiring surface calibration ${calibrationIndex + 1}/${slopeCalibrationCases.length}`,
@@ -1268,7 +1264,7 @@ export function CoherentSignalPage() {
         for (const detectorEntry of areaEntries) {
           const detectorComponentId = detectorEntry.detector.componentId ?? detectorEntry.id;
           const routeSet = persistedRouteSets.find((set: any) => (
-            set.detectorBlockId === detectorEntry.id || set.detectorBlockId === detectorComponentId
+            set.detectorId === detectorEntry.id || set.detectorId === detectorComponentId
           ));
           if (!routeSet?.measurementRouteId || !routeSet.referenceRouteId) continue;
           const cameraDetectorTrace = routedResult.detectors.find((entry) => entry.detectorId === detectorEntry.id);
@@ -1286,7 +1282,7 @@ export function CoherentSignalPage() {
             && route.id !== routeSet.referenceRouteId
             && (
               /(^|[^a-z])(lo|local[\s-]*oscillator)([^a-z]|$)/i.test(`${route.id} ${route.label ?? ''}`)
-              || (route.sourceBlockId && measurementRoute?.sourceBlockId && route.sourceBlockId !== measurementRoute.sourceBlockId)
+              || (route.sourceId && measurementRoute?.sourceId && route.sourceId !== measurementRoute.sourceId)
               || cameraDetectorTrace.spectralFields.some((sample) => (
                 sample.routeId === route.id
                 && sample.sourceId
@@ -1334,7 +1330,7 @@ export function CoherentSignalPage() {
         }
       }
 
-      if (quality === 'full' && (design.sources ?? [design.source]).some(s => s.spectralIntegration && s.spectralIntegration !== 'legacy')) {
+      if (quality === 'full' && (design.sources ?? [design.source]).some(s => (s.spectralSamples ?? 1) > 1)) {
         const comparisons: Record<string, ReturnType<typeof compareBroadbandRuns>> = {};
         // Only spectral sample counts may change between the two runs. All optics, Target,
         // Field, detector, spectrum and spatial samples must be identical.
@@ -1410,7 +1406,7 @@ export function CoherentSignalPage() {
     ?? selectedSequentialGroups[0]?.metadata?.sequenceId
     ?? '',
   );
-  const selectedSequenceLabel = design.blockSequences.find((sequence) => sequence.id === selectedSequenceId)?.label
+  const selectedSequenceLabel = design.surfaceSequences.find((sequence) => sequence.id === selectedSequenceId)?.label
     ?? selectedSequentialGroups[0]?.label
     ?? 'Active exact optics';
   const physicalDetectorConnected = selectedEntry
@@ -1437,8 +1433,8 @@ export function CoherentSignalPage() {
     : (readActiveConfiguration()?.routeSets ?? []);
   const selectedRouteSet = selectedEntry
     ? persistedRouteSets.find((set: any) => (
-      set.detectorBlockId === selectedEntry.id
-      || set.detectorBlockId === (selectedEntry.detector.componentId ?? selectedEntry.id)
+      set.detectorId === selectedEntry.id
+      || set.detectorId === (selectedEntry.detector.componentId ?? selectedEntry.id)
     ))
     : undefined;
   const selectedMeasurementRoute = selectedRouteMetrics.find((route) => route.routeId === selectedRouteSet?.measurementRouteId);

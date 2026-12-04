@@ -4,7 +4,7 @@ import {
   generateCombLines,
   type BeamSplitterSpec,
 } from './coherent-interferometer.ts';
-import type { PortRoute, PortRouteSet } from '../data/block-schema.ts';
+import type { PortRoute, PortRouteSet } from '../data/surface-schema.ts';
 import { substrateRefractiveIndex } from './material-dispersion.ts';
 import type { SpectralIntegration, SpectralTransfer } from './broadband-spectrum.ts';
 import type { ReflectiveGratingProfile } from './grating-response.ts';
@@ -114,11 +114,11 @@ export interface CoherentPathDefinition {
   throughput: number;
 }
 
-export interface CoherentBlockSequence {
+export interface SurfaceSequence {
   id: string;
   label: string;
   pathId: CoherentPathDefinition['id'];
-  blocks: unknown[];
+  rows: import('../data/table-configuration').Configuration['opticalSystem'];
   /** User-authored pose relative to the port-routed auto placement. */
   manualOffset?: ComponentTransform;
   /** Resolved world pose used by tracing and Render. */
@@ -261,7 +261,7 @@ export interface CoherentAssemblyDesign {
   paths: CoherentPathDefinition[];
   portRoutes?: PortRoute[];
   routeSets?: PortRouteSet[];
-  blockSequences: CoherentBlockSequence[];
+  surfaceSequences: SurfaceSequence[];
   clearance: {
     radialMm: number;
     axialMm: number;
@@ -774,7 +774,7 @@ export function createGenericCoherentAssemblyDesign(): CoherentAssemblyDesign {
     components: [],
     connections: [],
     paths: [],
-    blockSequences: [],
+    surfaceSequences: [],
     clearance: { radialMm: 0, axialMm: 0 },
     source,
     sources: [source],
@@ -837,7 +837,7 @@ export function normalizeCoherentAssemblyDesign(value: unknown): CoherentAssembl
     paths: Array.isArray(source.paths) ? source.paths : clone.paths,
     portRoutes: Array.isArray(source.portRoutes) ? source.portRoutes : [],
     routeSets: Array.isArray(source.routeSets) ? source.routeSets : [],
-    blockSequences: Array.isArray(source.blockSequences) ? source.blockSequences : clone.blockSequences,
+    surfaceSequences: Array.isArray(source.surfaceSequences) ? source.surfaceSequences : clone.surfaceSequences,
     clearance: { ...clone.clearance, ...(source.clearance ?? {}) },
     source: normalizedSources[0],
     sources: normalizedSources,

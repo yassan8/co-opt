@@ -73,7 +73,6 @@ import type {
 } from "../../shared/contracts/io-ai";
 import type {
   DefaultProjectResponse,
-  NewProjectTemplateResponse,
 } from "../../shared/contracts/project";
 import type {
   EvaluateOptimizerCandidatesRequest,
@@ -8619,10 +8618,6 @@ export async function runSystemDataReport(
 ): Promise<RunSystemDataReportResponse> {
   validateSystemDataReportRequest(payload);
   return invokeCommand<RunSystemDataReportRequest, RunSystemDataReportResponse>("run_system_data_report", payload);
-}
-
-export async function getNewProjectTemplate(): Promise<NewProjectTemplateResponse> {
-  return invokeCommand<NewProjectTemplateResponse>("new_project_template");
 }
 
 export async function getDefaultProject(): Promise<DefaultProjectResponse> {

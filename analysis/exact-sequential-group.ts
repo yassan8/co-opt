@@ -1,6 +1,6 @@
+import { getGlassDataWithSellmeier } from '../data/glass';
 import { preloadRustRayTracingWasm } from '../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
-import type { CoherentBlockSequence, ComponentTransform, Vec3Mm } from './coherent-assembly.ts';
-import { expandSequentialGroupRows } from './sequential-group-rows.ts';
+import type { SurfaceSequence, ComponentTransform, Vec3Mm } from './coherent-assembly.ts';
 
 export type SequentialGroupEntryPort = 'Front' | 'Back';
 
@@ -114,14 +114,21 @@ function statusReason(status: number): string {
   return 'Invalid Exact Sequential Group input.';
 }
 
-function prepareSequentialGroup(group: CoherentBlockSequence): PreparedSequentialGroupTrace | null {
-  const blocks = Array.isArray(group.blocks) ? group.blocks as any[] : [];
-  const geometryKey = JSON.stringify(blocks);
+function prepareSequentialGroup(group: SurfaceSequence): PreparedSequentialGroupTrace | null {
+  const rows = group.rows;
+  if (!rows.length) return null;
+  const geometryKey = JSON.stringify(rows);
   let geometry = sequentialGeometryCache.get(geometryKey);
   if (!geometry) {
-    const rows = expandSequentialGroupRows(blocks);
-    if (!Array.isArray(rows) || rows.length === 0) return null;
-    geometry = { rowsJson: JSON.stringify(rows), rowCount: rows.length };
+    const traceRows = rows.map(row => {
+      const material = String(row.material ?? '').trim();
+      if (!material || /^air$/i.test(material) || Number.isFinite(Number(material))) return row;
+      const glass = getGlassDataWithSellmeier(material);
+      if (!glass) return row;
+      return {...row, rindex:row.rindex || glass.nd, abbe:row.abbe || glass.vd,
+        sellmeier:row.sellmeier ?? glass.sellmeier, schott:row.schott ?? glass.schott};
+    });
+    geometry = { rowsJson: JSON.stringify(traceRows), rowCount: rows.length };
     sequentialGeometryCache.set(geometryKey, geometry);
     if (sequentialGeometryCache.size > MAX_SEQUENTIAL_GEOMETRY_CACHE) {
       sequentialGeometryCache.delete(sequentialGeometryCache.keys().next().value as string);
@@ -162,7 +169,7 @@ function failedResult(
  * ray during Detector and optimization evaluation.
  */
 export async function traceSequentialGroupBatch(
-  group: CoherentBlockSequence,
+  group: SurfaceSequence,
   entryPort: SequentialGroupEntryPort,
   rayStates: SequentialGroupRayState[],
   options: { includeSegments?: boolean } = {},
@@ -285,7 +292,7 @@ export async function traceSequentialGroupBatch(
  * kernel.  It never rewrites R, K or any asphere/Qcon/Toric coefficient.
  */
 export async function traceSequentialGroup(
-  group: CoherentBlockSequence,
+  group: SurfaceSequence,
   entryPort: SequentialGroupEntryPort,
   rayState: SequentialGroupRayState,
 ): Promise<SequentialGroupTraceResult> {

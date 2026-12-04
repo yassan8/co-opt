@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createDefaultPhysicalBlock, buildHybridAssemblyFromConfiguration } from '../analysis/hybrid-design.ts';
+import { createPhysicalSurface, buildHybridAssemblyFromConfiguration } from '../analysis/hybrid-design.ts';
 import { substrateRefractiveIndex, sourceSpectralPhaseRad } from '../analysis/material-dispersion.ts';
 import { runPortRoutedTrace } from '../analysis/port-routed-trace.ts';
 import { traceSequentialGroup } from '../analysis/exact-sequential-group.ts';
@@ -22,7 +22,7 @@ close(substrateRefractiveIndex({}, 450), bk7(450), 1e-12, 'unspecified substrate
 assert.throws(() => substrateRefractiveIndex({ substrateMaterial: 'missing-glass' }, 550), /Unknown substrate glass/);
 
 function physical(type, id, parameters) {
-  const block = createDefaultPhysicalBlock(type, id);
+  const block = createPhysicalSurface(type, id);
   Object.assign(block.parameters, parameters);
   return block;
 }
@@ -31,12 +31,12 @@ function fixture(type = 'NDFilter', model = 'cube', reflected = false, angle = 0
   const medium = physical(type, 'medium', { positionZmm: 20, widthMm: 10, heightMm: 10, depthMm: 10, rotationYdeg: angle, beamSplitterModel: model, substrateThicknessMm: 10, substrateMaterial: 'N-BK7', transmission: 1, reflectance: 0.5, transmittance: 0.5, reflectedPhaseDeg: 0, transmittedPhaseDeg: 0 });
   const detector = physical('AreaDetector', 'camera', { positionZmm: reflected ? 20 : 100, positionXmm: reflected ? 100 : 0, rotationYdeg: reflected ? 90 : 0, depthMm: 10, pixelCountX: 64, pixelCountY: 64, pixelPitchUm: 1000, frontOnly: false });
   const connections = [
-    { id: 'a', from: { blockId: 'source', portId: 'emit' }, to: { blockId: 'medium', portId: type === 'NDFilter' ? 'in' : 'common' }, autoPlace: false },
-    { id: 'b', from: { blockId: 'medium', portId: type === 'NDFilter' ? 'out' : reflected ? 'reflect' : 'transmit' }, to: { blockId: 'camera', portId: 'detect' }, autoPlace: false },
+    { id: 'a', from: { surfaceId: 'source', portId: 'emit' }, to: { surfaceId: 'medium', portId: type === 'NDFilter' ? 'in' : 'common' }, autoPlace: false },
+    { id: 'b', from: { surfaceId: 'medium', portId: type === 'NDFilter' ? 'out' : reflected ? 'reflect' : 'transmit' }, to: { surfaceId: 'camera', portId: 'detect' }, autoPlace: false },
   ];
-  return { id: 1, name: 'Dispersion regression', assemblyRoutingMode: 'engineered-paths', blocks: [source, medium, detector], sequentialGroups: [], designConnections: connections,
-    portRoutes: [{ id: 'route', label: 'test', sourceBlockId: 'source', detectorBlockId: 'camera', steps: connections.map((c) => ({ connectionId: c.id, direction: 'forward' })) }],
-    routeSets: [{ id: 'set', detectorBlockId: 'camera', routeIds: ['route'] }] };
+  return { id: 1, name: 'Dispersion regression', assemblyRoutingMode: 'engineered-paths', opticalSurfaces: [source, medium, detector], opticalSubsystems: [], designConnections: connections,
+    portRoutes: [{ id: 'route', label: 'test', sourceId: 'source', detectorId: 'camera', steps: connections.map((c) => ({ connectionId: c.id, direction: 'forward' })) }],
+    routeSets: [{ id: 'set', detectorId: 'camera', routeIds: ['route'] }] };
 }
 const options = { spatialSamples: 1, spectralSamples: 5, renderRayLimit: 100, spectralFieldsOnly: true };
 const reports = [];
@@ -68,7 +68,7 @@ for (const [type, model, reflected, angle] of [['NDFilter', 'cube', false, 0], [
 }
 
 // The real-lens Rust/WASM path must agree with the same glass model, in both directions.
-const group = { id: 'slab', blocks: [{ blockId: 'lens', blockType: 'Lens', parameters: { frontRadius: 0, backRadius: 0, centerThickness: 10, material: 'N-BK7', semiDiameter: 10 }, variables: {} }], rootTransform: { positionMm: { x: 0, y: 0, z: 0 }, rotationDeg: { x: 0, y: 0, z: 0 } } };
+const group = { id: 'slab', rows: [{id:1,surfType:'Spherical',radius:'INF',material:'N-BK7',thickness:10,semidia:10},{id:2,surfType:'Spherical',radius:'INF',material:'AIR',thickness:0,semidia:10}], rootTransform: { positionMm: { x: 0, y: 0, z: 0 }, rotationDeg: { x: 0, y: 0, z: 0 } } };
 for (const wavelengthNm of [450, 650, 1550]) {
   const forward = await traceSequentialGroup(group, 'Front', { positionMm: { x: 0, y: 0, z: -1 }, direction: { x: 0, y: 0, z: 1 }, wavelengthNm });
   assert.equal(forward.ok, true, forward.failureReason);
@@ -81,7 +81,7 @@ for (const wavelengthNm of [450, 650, 1550]) {
 // GDD and delay must survive the Block -> Source -> Camera chain.
 const plain = fixture();
 const chirped = structuredClone(plain);
-Object.assign(chirped.blocks[0].parameters, { initialPhaseRad: 0.2, relativePhaseRad: 0.1, relativeDelayFs: 5, groupDelayDispersionFs2: 100 });
+Object.assign(chirped.opticalSurfaces[0].parameters, { initialPhaseRad: 0.2, relativePhaseRad: 0.1, relativeDelayFs: 5, groupDelayDispersionFs2: 100 });
 const source = buildHybridAssemblyFromConfiguration(chirped).source;
 assert.equal(source.groupDelayDispersionFs2, 100);
 const baseSamples = (await runPortRoutedTrace(plain, options)).detectors[0].spectralFields;
@@ -98,10 +98,10 @@ for (let i = 0; i < baseSamples.length; i++) {
 // Equal dispersive arms cancel. Changing only the other arm's glass leaves
 // wavelength-dependent phase, including curvature after scalar delay removal.
 const other = structuredClone(plain);
-other.blocks[1].parameters.substrateMaterial = 'AIR';
+other.opticalSurfaces[1].parameters.substrateMaterial = 'AIR';
 const otherSamples = (await runPortRoutedTrace(other, options)).detectors[0].spectralFields;
 const chirpedOther = structuredClone(other);
-Object.assign(chirpedOther.blocks[0].parameters, chirped.blocks[0].parameters);
+Object.assign(chirpedOther.opticalSurfaces[0].parameters, chirped.opticalSurfaces[0].parameters);
 const chirpedOtherSamples = (await runPortRoutedTrace(chirpedOther, options)).detectors[0].spectralFields;
 const crossPhase = (a, b) => Math.atan2(a.fieldIm * b.fieldRe - a.fieldRe * b.fieldIm, a.fieldRe * b.fieldRe + a.fieldIm * b.fieldIm);
 for (let i = 0; i < baseSamples.length; i++) {

@@ -63,7 +63,6 @@ pub fn run() {
             commands::io::write_text_file,
             commands::io::export_free_cad_document,
             commands::ai::ai_chat_stub,
-            commands::project::new_project_template,
             commands::project::load_default_project,
             commands::settings::read_desktop_setting,
             commands::settings::write_desktop_setting,

@@ -118,7 +118,7 @@ export function SubsystemLensDataEditor({config,group,changeRows,changePrescript
     columns.push(['order','Transform order']);
   }
   const insert=(before:number)=>changeRows(draft=>{
-    const added=lensSurface(before);
+    const added={...lensSurface(before),configurationSurfaceId:crypto.randomUUID()};
     const numbers=draft.map(s=>s.surfaceNumber).filter(Number.isFinite);
     draft.splice(before,0,numbers.length?{...added,surfaceNumber:Math.max(...numbers)+1}:added);
     draft.forEach((s,j)=>{s.id=j;});

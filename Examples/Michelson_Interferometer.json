@@ -450,12 +450,161 @@
           "locked": false,
           "description": "Collimated 4 mm beam; two nominally equal 100 mm BS-center-to-mirror-face arms. M1 tilt gives spatial fringes. A 1:1 ideal camera relay images the BS output plane. Run Coherent Signal to calculate; the broadband config integrates independent wavelengths. For delay scans move M1 along Z; reflected OPD changes by twice the displacement. No target-shape reconstruction is implied."
         },
-        "blocks": [
+        "designConnections": [
           {
-            "blockId": "source",
-            "blockType": "BroadbandSource",
-            "role": null,
-            "constraints": {},
+            "id": "source-bs",
+            "from": {
+              "portId": "emit",
+              "surfaceId": "source"
+            },
+            "to": {
+              "portId": "common",
+              "surfaceId": "bs"
+            },
+            "enabled": true,
+            "allowReverse": false,
+            "autoPlace": false
+          },
+          {
+            "id": "bs-m1",
+            "from": {
+              "portId": "transmit",
+              "surfaceId": "bs"
+            },
+            "to": {
+              "portId": "in",
+              "surfaceId": "measurement-mirror"
+            },
+            "enabled": true,
+            "allowReverse": true,
+            "autoPlace": false
+          },
+          {
+            "id": "bs-m2",
+            "from": {
+              "portId": "reflect",
+              "surfaceId": "bs"
+            },
+            "to": {
+              "portId": "in",
+              "surfaceId": "reference-mirror"
+            },
+            "enabled": true,
+            "allowReverse": true,
+            "autoPlace": false
+          },
+          {
+            "id": "bs-relay",
+            "from": {
+              "portId": "recombine",
+              "surfaceId": "bs"
+            },
+            "to": {
+              "portId": "front",
+              "surfaceId": "sequential-group:camera-relay"
+            },
+            "enabled": true,
+            "allowReverse": false,
+            "autoPlace": false
+          },
+          {
+            "id": "relay-camera",
+            "from": {
+              "portId": "back",
+              "surfaceId": "sequential-group:camera-relay"
+            },
+            "to": {
+              "portId": "detect",
+              "surfaceId": "camera"
+            },
+            "enabled": true,
+            "allowReverse": false,
+            "autoPlace": false
+          }
+        ],
+        "portRoutes": [
+          {
+            "id": "measurement",
+            "label": "Measurement · BS → M1 → BS → Camera",
+            "enabled": true,
+            "steps": [
+              {
+                "connectionId": "source-bs",
+                "direction": "forward"
+              },
+              {
+                "connectionId": "bs-m1",
+                "direction": "forward"
+              },
+              {
+                "connectionId": "bs-m1",
+                "direction": "reverse",
+                "departurePortId": "out"
+              },
+              {
+                "connectionId": "bs-relay",
+                "direction": "forward"
+              },
+              {
+                "connectionId": "relay-camera",
+                "direction": "forward"
+              }
+            ],
+            "sourceId": "source",
+            "detectorId": "camera"
+          },
+          {
+            "id": "reference",
+            "label": "Reference · BS → M2 → BS → Camera",
+            "enabled": true,
+            "steps": [
+              {
+                "connectionId": "source-bs",
+                "direction": "forward"
+              },
+              {
+                "connectionId": "bs-m2",
+                "direction": "forward"
+              },
+              {
+                "connectionId": "bs-m2",
+                "direction": "reverse",
+                "departurePortId": "out"
+              },
+              {
+                "connectionId": "bs-relay",
+                "direction": "forward"
+              },
+              {
+                "connectionId": "relay-camera",
+                "direction": "forward"
+              }
+            ],
+            "sourceId": "source",
+            "detectorId": "camera"
+          }
+        ],
+        "routeSets": [
+          {
+            "id": "michelson-camera",
+            "label": "Michelson interference",
+            "enabled": true,
+            "routeIds": [
+              "measurement",
+              "reference"
+            ],
+            "measurementRouteId": "measurement",
+            "referenceRouteId": "reference",
+            "opdCalibrationMm": 0,
+            "detectorId": "camera"
+          }
+        ],
+        "assemblyRoutingMode": "engineered-paths",
+        "opticalSurfaces": [
+          {
+            "id": "source",
+            "type": "BroadbandSource",
+            "label": "Monochromatic · 632.8 nm",
             "parameters": {
               "centerWavelengthNm": 632.8,
               "minWavelengthNm": 632.8,
@@ -479,19 +628,12 @@
               "widthMm": 12,
               "heightMm": 12,
               "bandwidthFwhmNm": 0.01
-            },
-            "variables": {},
-            "metadata": {
-              "source": "design-intent",
-              "collapsed": true,
-              "label": "Monochromatic · 632.8 nm"
             }
           },
           {
-            "blockId": "bs",
-            "blockType": "BeamSplitter",
-            "role": null,
-            "constraints": {},
+            "id": "bs",
+            "type": "BeamSplitter",
+            "label": "50:50 cube BS · 20 mm",
             "parameters": {
               "widthMm": 20,
               "heightMm": 20,
@@ -514,19 +656,12 @@
               "rotationXdeg": 0,
               "rotationYdeg": 0,
               "rotationZdeg": 0
-            },
-            "variables": {},
-            "metadata": {
-              "source": "design-intent",
-              "collapsed": true,
-              "label": "50:50 cube BS · 20 mm"
             }
           },
           {
-            "blockId": "measurement-mirror",
-            "blockType": "FoldMirror",
-            "role": null,
-            "constraints": {},
+            "id": "measurement-mirror",
+            "type": "FoldMirror",
+            "label": "M1 · measurement · tilt 0.05 deg",
             "parameters": {
               "widthMm": 15,
               "heightMm": 15,
@@ -538,19 +673,12 @@
               "rotationXdeg": 0.05,
               "rotationYdeg": 0,
               "rotationZdeg": 0
-            },
-            "variables": {},
-            "metadata": {
-              "source": "design-intent",
-              "collapsed": true,
-              "label": "M1 · measurement · tilt 0.05 deg"
             }
           },
           {
-            "blockId": "reference-mirror",
-            "blockType": "FoldMirror",
-            "role": null,
-            "constraints": {},
+            "id": "reference-mirror",
+            "type": "FoldMirror",
+            "label": "M2 · reference",
             "parameters": {
               "widthMm": 15,
               "heightMm": 15,
@@ -562,87 +690,12 @@
               "rotationXdeg": 0,
               "rotationYdeg": 90,
               "rotationZdeg": 0
-            },
-            "variables": {},
-            "metadata": {
-              "source": "design-intent",
-              "collapsed": true,
-              "label": "M2 · reference"
             }
           },
           {
-            "blockId": "relay-object",
-            "blockType": "ObjectSurface",
-            "role": null,
-            "parameters": {
-              "objectDistanceMode": "Finite",
-              "objectDistance": 100,
-              "semiDiameter": 3
-            },
-            "variables": {},
-            "constraints": {},
-            "metadata": {
-              "label": "BS output plane",
-              "source": "design-intent",
-              "collapsed": false
-            }
-          },
-          {
-            "blockId": "relay-lens",
-            "blockType": "Paraxial",
-            "role": null,
-            "parameters": {
-              "focalLength": 50,
-              "focalLengthX": 50,
-              "focalLengthY": 50,
-              "centerThickness": 0,
-              "semiDiameter": 8,
-              "material": "AIR"
-            },
-            "variables": {},
-            "constraints": {},
-            "metadata": {
-              "label": "1:1 Camera relay · ideal f=50 mm",
-              "source": "design-intent",
-              "collapsed": false
-            }
-          },
-          {
-            "blockId": "relay-gap",
-            "blockType": "Gap",
-            "role": null,
-            "parameters": {
-              "thickness": 100,
-              "material": "AIR"
-            },
-            "variables": {},
-            "constraints": {},
-            "metadata": {
-              "label": "Image distance · 100 mm",
-              "source": "design-intent",
-              "collapsed": false
-            }
-          },
-          {
-            "blockId": "relay-image",
-            "blockType": "ImageSurface",
-            "role": null,
-            "parameters": {
-              "semiDiameter": 3
-            },
-            "variables": {},
-            "constraints": {},
-            "metadata": {
-              "label": "Camera image plane",
-              "source": "design-intent",
-              "collapsed": false
-            }
-          },
-          {
-            "blockId": "camera",
-            "blockType": "AreaDetector",
-            "role": null,
-            "constraints": {},
+            "id": "camera",
+            "type": "AreaDetector",
+            "label": "Michelson Camera",
             "parameters": {
               "pixelCountX": 128,
               "pixelCountY": 128,
@@ -662,189 +715,229 @@
               "rotationYdeg": -90,
               "rotationZdeg": 0,
               "depthMm": 10
-            },
-            "variables": {},
-            "metadata": {
-              "source": "design-intent",
-              "collapsed": true,
-              "label": "Michelson Camera"
             }
           }
         ],
-        "sequentialGroups": [
+        "opticalSubsystems": [
           {
             "id": "camera-relay",
-            "label": "Camera relay · 1:1",
-            "blockIds": [
-              "relay-object",
-              "relay-lens",
-              "relay-gap",
-              "relay-image"
+            "source": "rows",
+            "name": "Camera relay · 1:1",
+            "visible": true,
+            "pathId": "camera-relay",
+            "positionMm": [
+              -20,
+              0,
+              0
             ],
-            "rootTransform": {
-              "positionMm": {
-                "x": -20,
-                "y": 0,
-                "z": 0
-              },
-              "rotationDeg": {
-                "x": 0,
-                "y": -90,
-                "z": 0
-              }
-            }
-          }
-        ],
-        "designConnections": [
-          {
-            "id": "source-bs",
-            "from": {
-              "blockId": "source",
-              "portId": "emit"
-            },
-            "to": {
-              "blockId": "bs",
-              "portId": "common"
-            },
-            "enabled": true,
-            "allowReverse": false,
-            "autoPlace": false
-          },
-          {
-            "id": "bs-m1",
-            "from": {
-              "blockId": "bs",
-              "portId": "transmit"
-            },
-            "to": {
-              "blockId": "measurement-mirror",
-              "portId": "in"
-            },
-            "enabled": true,
-            "allowReverse": true,
-            "autoPlace": false
-          },
-          {
-            "id": "bs-m2",
-            "from": {
-              "blockId": "bs",
-              "portId": "reflect"
-            },
-            "to": {
-              "blockId": "reference-mirror",
-              "portId": "in"
-            },
-            "enabled": true,
-            "allowReverse": true,
-            "autoPlace": false
-          },
-          {
-            "id": "bs-relay",
-            "from": {
-              "blockId": "bs",
-              "portId": "recombine"
-            },
-            "to": {
-              "blockId": "sequential-group:camera-relay",
-              "portId": "Front"
-            },
-            "enabled": true,
-            "allowReverse": false,
-            "autoPlace": false
-          },
-          {
-            "id": "relay-camera",
-            "from": {
-              "blockId": "sequential-group:camera-relay",
-              "portId": "Back"
-            },
-            "to": {
-              "blockId": "camera",
-              "portId": "detect"
-            },
-            "enabled": true,
-            "allowReverse": false,
-            "autoPlace": false
-          }
-        ],
-        "portRoutes": [
-          {
-            "id": "measurement",
-            "label": "Measurement · BS → M1 → BS → Camera",
-            "enabled": true,
-            "sourceBlockId": "source",
-            "detectorBlockId": "camera",
-            "steps": [
+            "rotationDeg": [
+              0,
+              -90,
+              0
+            ],
+            "rootTransformVariables": {},
+            "rows": [
               {
-                "connectionId": "source-bs",
-                "direction": "forward"
+                "id": 0,
+                "object type": "Object",
+                "surfType": "Spherical",
+                "comment": "",
+                "radius": "INF",
+                "optimizeR": "",
+                "thickness": 100,
+                "optimizeT": "",
+                "semidia": "",
+                "optimizeSemiDia": "",
+                "material": "AIR",
+                "optimizeMaterial": "",
+                "rindex": "",
+                "optimizeRI": "",
+                "abbe": "",
+                "optimizeAbbe": "",
+                "conic": "",
+                "optimizeConic": "",
+                "coef1": "",
+                "optimizeCoef1": "",
+                "coef2": "",
+                "optimizeCoef2": "",
+                "coef3": "",
+                "optimizeCoef3": "",
+                "coef4": "",
+                "optimizeCoef4": "",
+                "coef5": "",
+                "optimizeCoef5": "",
+                "coef6": "",
+                "optimizeCoef6": "",
+                "coef7": "",
+                "optimizeCoef7": "",
+                "coef8": "",
+                "optimizeCoef8": "",
+                "coef9": "",
+                "optimizeCoef9": "",
+                "coef10": "",
+                "optimizeCoef10": "",
+                "_blockType": "Object",
+                "_blockId": null,
+                "configurationSurfaceId": "camera-relay-s0"
               },
               {
-                "connectionId": "bs-m1",
-                "direction": "forward"
+                "id": 1,
+                "object type": "",
+                "surfType": "Toric",
+                "comment": "",
+                "radius": "51.68",
+                "optimizeR": "",
+                "thickness": 0,
+                "optimizeT": "",
+                "semidia": "",
+                "optimizeSemiDia": "",
+                "material": "AIR",
+                "optimizeMaterial": "",
+                "rindex": "",
+                "optimizeRI": "",
+                "abbe": "",
+                "optimizeAbbe": "",
+                "conic": "",
+                "optimizeConic": "",
+                "coef1": "",
+                "optimizeCoef1": "",
+                "coef2": "",
+                "optimizeCoef2": "",
+                "coef3": "",
+                "optimizeCoef3": "",
+                "coef4": "",
+                "optimizeCoef4": "",
+                "coef5": "",
+                "optimizeCoef5": "",
+                "coef6": "",
+                "optimizeCoef6": "",
+                "coef7": "",
+                "optimizeCoef7": "",
+                "coef8": "",
+                "optimizeCoef8": "",
+                "coef9": "",
+                "optimizeCoef9": "",
+                "coef10": "",
+                "optimizeCoef10": "",
+                "_blockType": "Paraxial",
+                "_blockId": "relay-lens",
+                "_surfaceRole": "front",
+                "_idealThinLens": true,
+                "_thinLensFocalLengthX": 50,
+                "_thinLensFocalLengthY": 50,
+                "radiusX": "51.68",
+                "radiusY": "51.68",
+                "axis": "0",
+                "qconNrad": "",
+                "configurationSurfaceId": "camera-relay-s1"
               },
               {
-                "connectionId": "bs-m1",
-                "direction": "reverse",
-                "departurePortId": "out"
+                "id": 2,
+                "object type": "",
+                "surfType": "Toric",
+                "comment": "",
+                "radius": "-51.68",
+                "optimizeR": "",
+                "thickness": 100,
+                "optimizeT": "",
+                "semidia": "",
+                "optimizeSemiDia": "",
+                "material": "AIR",
+                "optimizeMaterial": "",
+                "rindex": "",
+                "optimizeRI": "",
+                "abbe": "",
+                "optimizeAbbe": "",
+                "conic": "",
+                "optimizeConic": "",
+                "coef1": "",
+                "optimizeCoef1": "",
+                "coef2": "",
+                "optimizeCoef2": "",
+                "coef3": "",
+                "optimizeCoef3": "",
+                "coef4": "",
+                "optimizeCoef4": "",
+                "coef5": "",
+                "optimizeCoef5": "",
+                "coef6": "",
+                "optimizeCoef6": "",
+                "coef7": "",
+                "optimizeCoef7": "",
+                "coef8": "",
+                "optimizeCoef8": "",
+                "coef9": "",
+                "optimizeCoef9": "",
+                "coef10": "",
+                "optimizeCoef10": "",
+                "_blockType": "Paraxial",
+                "_blockId": "relay-lens",
+                "_surfaceRole": "back",
+                "_idealThinLens": true,
+                "_thinLensFocalLengthX": 50,
+                "_thinLensFocalLengthY": 50,
+                "radiusX": "-51.68",
+                "radiusY": "-51.68",
+                "axis": "0",
+                "qconNrad": "",
+                "__cooptGapBlockType": "Gap",
+                "__cooptGapThickness": 100,
+                "__cooptGapMaterial": "AIR",
+                "__cooptGapApplied": true,
+                "configurationSurfaceId": "camera-relay-s2"
               },
               {
-                "connectionId": "bs-relay",
-                "direction": "forward"
-              },
-              {
-                "connectionId": "relay-camera",
-                "direction": "forward"
+                "id": 3,
+                "object type": "Image",
+                "surfType": "Spherical",
+                "comment": "",
+                "radius": "INF",
+                "radiusX": "",
+                "radiusY": "",
+                "axis": "",
+                "optimizeR": "",
+                "thickness": "",
+                "optimizeT": "",
+                "semidia": "",
+                "optimizeSemiDia": "",
+                "apertureShape": "Circular",
+                "apertureWidth": "",
+                "apertureHeight": "",
+                "material": "",
+                "optimizeMaterial": "",
+                "rindex": "",
+                "optimizeRI": "",
+                "abbe": "",
+                "optimizeAbbe": "",
+                "conic": "",
+                "optimizeConic": "",
+                "coef1": "",
+                "optimizeCoef1": "",
+                "coef2": "",
+                "optimizeCoef2": "",
+                "coef3": "",
+                "optimizeCoef3": "",
+                "coef4": "",
+                "optimizeCoef4": "",
+                "coef5": "",
+                "optimizeCoef5": "",
+                "coef6": "",
+                "optimizeCoef6": "",
+                "coef7": "",
+                "optimizeCoef7": "",
+                "coef8": "",
+                "optimizeCoef8": "",
+                "coef9": "",
+                "optimizeCoef9": "",
+                "coef10": "",
+                "optimizeCoef10": "",
+                "_blockType": "ImageSurface",
+                "_blockId": "relay-image",
+                "configurationSurfaceId": "camera-relay-s3"
               }
             ]
-          },
-          {
-            "id": "reference",
-            "label": "Reference · BS → M2 → BS → Camera",
-            "enabled": true,
-            "sourceBlockId": "source",
-            "detectorBlockId": "camera",
-            "steps": [
-              {
-                "connectionId": "source-bs",
-                "direction": "forward"
-              },
-              {
-                "connectionId": "bs-m2",
-                "direction": "forward"
-              },
-              {
-                "connectionId": "bs-m2",
-                "direction": "reverse",
-                "departurePortId": "out"
-              },
-              {
-                "connectionId": "bs-relay",
-                "direction": "forward"
-              },
-              {
-                "connectionId": "relay-camera",
-                "direction": "forward"
-              }
-            ]
           }
-        ],
-        "routeSets": [
-          {
-            "id": "michelson-camera",
-            "label": "Michelson interference",
-            "enabled": true,
-            "detectorBlockId": "camera",
-            "routeIds": [
-              "measurement",
-              "reference"
-            ],
-            "measurementRouteId": "measurement",
-            "referenceRouteId": "reference",
-            "opdCalibrationMm": 0
-          }
-        ],
-        "assemblyRoutingMode": "engineered-paths"
+        ]
       },
       {
         "id": 2,
@@ -1090,12 +1183,161 @@
           "locked": false,
           "description": "Collimated 4 mm beam; two nominally equal 100 mm BS-center-to-mirror-face arms. M1 tilt gives spatial fringes. A 1:1 ideal camera relay images the BS output plane. Run Coherent Signal to calculate; the broadband config integrates independent wavelengths. For delay scans move M1 along Z; reflected OPD changes by twice the displacement. No target-shape reconstruction is implied."
         },
-        "blocks": [
+        "designConnections": [
           {
-            "blockId": "source",
-            "blockType": "BroadbandSource",
-            "role": null,
-            "constraints": {},
+            "id": "source-bs",
+            "from": {
+              "portId": "emit",
+              "surfaceId": "source"
+            },
+            "to": {
+              "portId": "common",
+              "surfaceId": "bs"
+            },
+            "enabled": true,
+            "allowReverse": false,
+            "autoPlace": false
+          },
+          {
+            "id": "bs-m1",
+            "from": {
+              "portId": "transmit",
+              "surfaceId": "bs"
+            },
+            "to": {
+              "portId": "in",
+              "surfaceId": "measurement-mirror"
+            },
+            "enabled": true,
+            "allowReverse": true,
+            "autoPlace": false
+          },
+          {
+            "id": "bs-m2",
+            "from": {
+              "portId": "reflect",
+              "surfaceId": "bs"
+            },
+            "to": {
+              "portId": "in",
+              "surfaceId": "reference-mirror"
+            },
+            "enabled": true,
+            "allowReverse": true,
+            "autoPlace": false
+          },
+          {
+            "id": "bs-relay",
+            "from": {
+              "portId": "recombine",
+              "surfaceId": "bs"
+            },
+            "to": {
+              "portId": "front",
+              "surfaceId": "sequential-group:camera-relay"
+            },
+            "enabled": true,
+            "allowReverse": false,
+            "autoPlace": false
+          },
+          {
+            "id": "relay-camera",
+            "from": {
+              "portId": "back",
+              "surfaceId": "sequential-group:camera-relay"
+            },
+            "to": {
+              "portId": "detect",
+              "surfaceId": "camera"
+            },
+            "enabled": true,
+            "allowReverse": false,
+            "autoPlace": false
+          }
+        ],
+        "portRoutes": [
+          {
+            "id": "measurement",
+            "label": "Measurement · BS → M1 → BS → Camera",
+            "enabled": true,
+            "steps": [
+              {
+                "connectionId": "source-bs",
+                "direction": "forward"
+              },
+              {
+                "connectionId": "bs-m1",
+                "direction": "forward"
+              },
+              {
+                "connectionId": "bs-m1",
+                "direction": "reverse",
+                "departurePortId": "out"
+              },
+              {
+                "connectionId": "bs-relay",
+                "direction": "forward"
+              },
+              {
+                "connectionId": "relay-camera",
+                "direction": "forward"
+              }
+            ],
+            "sourceId": "source",
+            "detectorId": "camera"
+          },
+          {
+            "id": "reference",
+            "label": "Reference · BS → M2 → BS → Camera",
+            "enabled": true,
+            "steps": [
+              {
+                "connectionId": "source-bs",
+                "direction": "forward"
+              },
+              {
+                "connectionId": "bs-m2",
+                "direction": "forward"
+              },
+              {
+                "connectionId": "bs-m2",
+                "direction": "reverse",
+                "departurePortId": "out"
+              },
+              {
+                "connectionId": "bs-relay",
+                "direction": "forward"
+              },
+              {
+                "connectionId": "relay-camera",
+                "direction": "forward"
+              }
+            ],
+            "sourceId": "source",
+            "detectorId": "camera"
+          }
+        ],
+        "routeSets": [
+          {
+            "id": "michelson-camera",
+            "label": "Michelson interference",
+            "enabled": true,
+            "routeIds": [
+              "measurement",
+              "reference"
+            ],
+            "measurementRouteId": "measurement",
+            "referenceRouteId": "reference",
+            "opdCalibrationMm": 0,
+            "detectorId": "camera"
+          }
+        ],
+        "assemblyRoutingMode": "engineered-paths",
+        "opticalSurfaces": [
+          {
+            "id": "source",
+            "type": "BroadbandSource",
+            "label": "Supercontinuum · 600–700 nm",
             "parameters": {
               "centerWavelengthNm": 650,
               "minWavelengthNm": 600,
@@ -1119,19 +1361,12 @@
               "widthMm": 12,
               "heightMm": 12,
               "bandwidthFwhmNm": 60
-            },
-            "variables": {},
-            "metadata": {
-              "source": "design-intent",
-              "collapsed": true,
-              "label": "Supercontinuum · 600–700 nm"
             }
           },
           {
-            "blockId": "bs",
-            "blockType": "BeamSplitter",
-            "role": null,
-            "constraints": {},
+            "id": "bs",
+            "type": "BeamSplitter",
+            "label": "50:50 cube BS · 20 mm",
             "parameters": {
               "widthMm": 20,
               "heightMm": 20,
@@ -1154,19 +1389,12 @@
               "rotationXdeg": 0,
               "rotationYdeg": 0,
               "rotationZdeg": 0
-            },
-            "variables": {},
-            "metadata": {
-              "source": "design-intent",
-              "collapsed": true,
-              "label": "50:50 cube BS · 20 mm"
             }
           },
           {
-            "blockId": "measurement-mirror",
-            "blockType": "FoldMirror",
-            "role": null,
-            "constraints": {},
+            "id": "measurement-mirror",
+            "type": "FoldMirror",
+            "label": "M1 · measurement · tilt 0.05 deg",
             "parameters": {
               "widthMm": 15,
               "heightMm": 15,
@@ -1178,19 +1406,12 @@
               "rotationXdeg": 0.05,
               "rotationYdeg": 0,
               "rotationZdeg": 0
-            },
-            "variables": {},
-            "metadata": {
-              "source": "design-intent",
-              "collapsed": true,
-              "label": "M1 · measurement · tilt 0.05 deg"
             }
           },
           {
-            "blockId": "reference-mirror",
-            "blockType": "FoldMirror",
-            "role": null,
-            "constraints": {},
+            "id": "reference-mirror",
+            "type": "FoldMirror",
+            "label": "M2 · reference",
             "parameters": {
               "widthMm": 15,
               "heightMm": 15,
@@ -1202,87 +1423,12 @@
               "rotationXdeg": 0,
               "rotationYdeg": 90,
               "rotationZdeg": 0
-            },
-            "variables": {},
-            "metadata": {
-              "source": "design-intent",
-              "collapsed": true,
-              "label": "M2 · reference"
             }
           },
           {
-            "blockId": "relay-object",
-            "blockType": "ObjectSurface",
-            "role": null,
-            "parameters": {
-              "objectDistanceMode": "Finite",
-              "objectDistance": 100,
-              "semiDiameter": 3
-            },
-            "variables": {},
-            "constraints": {},
-            "metadata": {
-              "label": "BS output plane",
-              "source": "design-intent",
-              "collapsed": false
-            }
-          },
-          {
-            "blockId": "relay-lens",
-            "blockType": "Paraxial",
-            "role": null,
-            "parameters": {
-              "focalLength": 50,
-              "focalLengthX": 50,
-              "focalLengthY": 50,
-              "centerThickness": 0,
-              "semiDiameter": 8,
-              "material": "AIR"
-            },
-            "variables": {},
-            "constraints": {},
-            "metadata": {
-              "label": "1:1 Camera relay · ideal f=50 mm",
-              "source": "design-intent",
-              "collapsed": false
-            }
-          },
-          {
-            "blockId": "relay-gap",
-            "blockType": "Gap",
-            "role": null,
-            "parameters": {
-              "thickness": 100,
-              "material": "AIR"
-            },
-            "variables": {},
-            "constraints": {},
-            "metadata": {
-              "label": "Image distance · 100 mm",
-              "source": "design-intent",
-              "collapsed": false
-            }
-          },
-          {
-            "blockId": "relay-image",
-            "blockType": "ImageSurface",
-            "role": null,
-            "parameters": {
-              "semiDiameter": 3
-            },
-            "variables": {},
-            "constraints": {},
-            "metadata": {
-              "label": "Camera image plane",
-              "source": "design-intent",
-              "collapsed": false
-            }
-          },
-          {
-            "blockId": "camera",
-            "blockType": "AreaDetector",
-            "role": null,
-            "constraints": {},
+            "id": "camera",
+            "type": "AreaDetector",
+            "label": "Michelson Camera",
             "parameters": {
               "pixelCountX": 128,
               "pixelCountY": 128,
@@ -1302,189 +1448,229 @@
               "rotationYdeg": -90,
               "rotationZdeg": 0,
               "depthMm": 10
-            },
-            "variables": {},
-            "metadata": {
-              "source": "design-intent",
-              "collapsed": true,
-              "label": "Michelson Camera"
             }
           }
         ],
-        "sequentialGroups": [
+        "opticalSubsystems": [
           {
             "id": "camera-relay",
-            "label": "Camera relay · 1:1",
-            "blockIds": [
-              "relay-object",
-              "relay-lens",
-              "relay-gap",
-              "relay-image"
+            "source": "rows",
+            "name": "Camera relay · 1:1",
+            "visible": true,
+            "pathId": "camera-relay",
+            "positionMm": [
+              -20,
+              0,
+              0
             ],
-            "rootTransform": {
-              "positionMm": {
-                "x": -20,
-                "y": 0,
-                "z": 0
-              },
-              "rotationDeg": {
-                "x": 0,
-                "y": -90,
-                "z": 0
-              }
-            }
-          }
-        ],
-        "designConnections": [
-          {
-            "id": "source-bs",
-            "from": {
-              "blockId": "source",
-              "portId": "emit"
-            },
-            "to": {
-              "blockId": "bs",
-              "portId": "common"
-            },
-            "enabled": true,
-            "allowReverse": false,
-            "autoPlace": false
-          },
-          {
-            "id": "bs-m1",
-            "from": {
-              "blockId": "bs",
-              "portId": "transmit"
-            },
-            "to": {
-              "blockId": "measurement-mirror",
-              "portId": "in"
-            },
-            "enabled": true,
-            "allowReverse": true,
-            "autoPlace": false
-          },
-          {
-            "id": "bs-m2",
-            "from": {
-              "blockId": "bs",
-              "portId": "reflect"
-            },
-            "to": {
-              "blockId": "reference-mirror",
-              "portId": "in"
-            },
-            "enabled": true,
-            "allowReverse": true,
-            "autoPlace": false
-          },
-          {
-            "id": "bs-relay",
-            "from": {
-              "blockId": "bs",
-              "portId": "recombine"
-            },
-            "to": {
-              "blockId": "sequential-group:camera-relay",
-              "portId": "Front"
-            },
-            "enabled": true,
-            "allowReverse": false,
-            "autoPlace": false
-          },
-          {
-            "id": "relay-camera",
-            "from": {
-              "blockId": "sequential-group:camera-relay",
-              "portId": "Back"
-            },
-            "to": {
-              "blockId": "camera",
-              "portId": "detect"
-            },
-            "enabled": true,
-            "allowReverse": false,
-            "autoPlace": false
-          }
-        ],
-        "portRoutes": [
-          {
-            "id": "measurement",
-            "label": "Measurement · BS → M1 → BS → Camera",
-            "enabled": true,
-            "sourceBlockId": "source",
-            "detectorBlockId": "camera",
-            "steps": [
+            "rotationDeg": [
+              0,
+              -90,
+              0
+            ],
+            "rootTransformVariables": {},
+            "rows": [
               {
-                "connectionId": "source-bs",
-                "direction": "forward"
+                "id": 0,
+                "object type": "Object",
+                "surfType": "Spherical",
+                "comment": "",
+                "radius": "INF",
+                "optimizeR": "",
+                "thickness": 100,
+                "optimizeT": "",
+                "semidia": "",
+                "optimizeSemiDia": "",
+                "material": "AIR",
+                "optimizeMaterial": "",
+                "rindex": "",
+                "optimizeRI": "",
+                "abbe": "",
+                "optimizeAbbe": "",
+                "conic": "",
+                "optimizeConic": "",
+                "coef1": "",
+                "optimizeCoef1": "",
+                "coef2": "",
+                "optimizeCoef2": "",
+                "coef3": "",
+                "optimizeCoef3": "",
+                "coef4": "",
+                "optimizeCoef4": "",
+                "coef5": "",
+                "optimizeCoef5": "",
+                "coef6": "",
+                "optimizeCoef6": "",
+                "coef7": "",
+                "optimizeCoef7": "",
+                "coef8": "",
+                "optimizeCoef8": "",
+                "coef9": "",
+                "optimizeCoef9": "",
+                "coef10": "",
+                "optimizeCoef10": "",
+                "_blockType": "Object",
+                "_blockId": null,
+                "configurationSurfaceId": "camera-relay-s0"
               },
               {
-                "connectionId": "bs-m1",
-                "direction": "forward"
+                "id": 1,
+                "object type": "",
+                "surfType": "Toric",
+                "comment": "",
+                "radius": "51.68",
+                "optimizeR": "",
+                "thickness": 0,
+                "optimizeT": "",
+                "semidia": "",
+                "optimizeSemiDia": "",
+                "material": "AIR",
+                "optimizeMaterial": "",
+                "rindex": "",
+                "optimizeRI": "",
+                "abbe": "",
+                "optimizeAbbe": "",
+                "conic": "",
+                "optimizeConic": "",
+                "coef1": "",
+                "optimizeCoef1": "",
+                "coef2": "",
+                "optimizeCoef2": "",
+                "coef3": "",
+                "optimizeCoef3": "",
+                "coef4": "",
+                "optimizeCoef4": "",
+                "coef5": "",
+                "optimizeCoef5": "",
+                "coef6": "",
+                "optimizeCoef6": "",
+                "coef7": "",
+                "optimizeCoef7": "",
+                "coef8": "",
+                "optimizeCoef8": "",
+                "coef9": "",
+                "optimizeCoef9": "",
+                "coef10": "",
+                "optimizeCoef10": "",
+                "_blockType": "Paraxial",
+                "_blockId": "relay-lens",
+                "_surfaceRole": "front",
+                "_idealThinLens": true,
+                "_thinLensFocalLengthX": 50,
+                "_thinLensFocalLengthY": 50,
+                "radiusX": "51.68",
+                "radiusY": "51.68",
+                "axis": "0",
+                "qconNrad": "",
+                "configurationSurfaceId": "camera-relay-s1"
               },
               {
-                "connectionId": "bs-m1",
-                "direction": "reverse",
-                "departurePortId": "out"
+                "id": 2,
+                "object type": "",
+                "surfType": "Toric",
+                "comment": "",
+                "radius": "-51.68",
+                "optimizeR": "",
+                "thickness": 100,
+                "optimizeT": "",
+                "semidia": "",
+                "optimizeSemiDia": "",
+                "material": "AIR",
+                "optimizeMaterial": "",
+                "rindex": "",
+                "optimizeRI": "",
+                "abbe": "",
+                "optimizeAbbe": "",
+                "conic": "",
+                "optimizeConic": "",
+                "coef1": "",
+                "optimizeCoef1": "",
+                "coef2": "",
+                "optimizeCoef2": "",
+                "coef3": "",
+                "optimizeCoef3": "",
+                "coef4": "",
+                "optimizeCoef4": "",
+                "coef5": "",
+                "optimizeCoef5": "",
+                "coef6": "",
+                "optimizeCoef6": "",
+                "coef7": "",
+                "optimizeCoef7": "",
+                "coef8": "",
+                "optimizeCoef8": "",
+                "coef9": "",
+                "optimizeCoef9": "",
+                "coef10": "",
+                "optimizeCoef10": "",
+                "_blockType": "Paraxial",
+                "_blockId": "relay-lens",
+                "_surfaceRole": "back",
+                "_idealThinLens": true,
+                "_thinLensFocalLengthX": 50,
+                "_thinLensFocalLengthY": 50,
+                "radiusX": "-51.68",
+                "radiusY": "-51.68",
+                "axis": "0",
+                "qconNrad": "",
+                "__cooptGapBlockType": "Gap",
+                "__cooptGapThickness": 100,
+                "__cooptGapMaterial": "AIR",
+                "__cooptGapApplied": true,
+                "configurationSurfaceId": "camera-relay-s2"
               },
               {
-                "connectionId": "bs-relay",
-                "direction": "forward"
-              },
-              {
-                "connectionId": "relay-camera",
-                "direction": "forward"
+                "id": 3,
+                "object type": "Image",
+                "surfType": "Spherical",
+                "comment": "",
+                "radius": "INF",
+                "radiusX": "",
+                "radiusY": "",
+                "axis": "",
+                "optimizeR": "",
+                "thickness": "",
+                "optimizeT": "",
+                "semidia": "",
+                "optimizeSemiDia": "",
+                "apertureShape": "Circular",
+                "apertureWidth": "",
+                "apertureHeight": "",
+                "material": "",
+                "optimizeMaterial": "",
+                "rindex": "",
+                "optimizeRI": "",
+                "abbe": "",
+                "optimizeAbbe": "",
+                "conic": "",
+                "optimizeConic": "",
+                "coef1": "",
+                "optimizeCoef1": "",
+                "coef2": "",
+                "optimizeCoef2": "",
+                "coef3": "",
+                "optimizeCoef3": "",
+                "coef4": "",
+                "optimizeCoef4": "",
+                "coef5": "",
+                "optimizeCoef5": "",
+                "coef6": "",
+                "optimizeCoef6": "",
+                "coef7": "",
+                "optimizeCoef7": "",
+                "coef8": "",
+                "optimizeCoef8": "",
+                "coef9": "",
+                "optimizeCoef9": "",
+                "coef10": "",
+                "optimizeCoef10": "",
+                "_blockType": "ImageSurface",
+                "_blockId": "relay-image",
+                "configurationSurfaceId": "camera-relay-s3"
               }
             ]
-          },
-          {
-            "id": "reference",
-            "label": "Reference · BS → M2 → BS → Camera",
-            "enabled": true,
-            "sourceBlockId": "source",
-            "detectorBlockId": "camera",
-            "steps": [
-              {
-                "connectionId": "source-bs",
-                "direction": "forward"
-              },
-              {
-                "connectionId": "bs-m2",
-                "direction": "forward"
-              },
-              {
-                "connectionId": "bs-m2",
-                "direction": "reverse",
-                "departurePortId": "out"
-              },
-              {
-                "connectionId": "bs-relay",
-                "direction": "forward"
-              },
-              {
-                "connectionId": "relay-camera",
-                "direction": "forward"
-              }
-            ]
           }
-        ],
-        "routeSets": [
-          {
-            "id": "michelson-camera",
-            "label": "Michelson interference",
-            "enabled": true,
-            "detectorBlockId": "camera",
-            "routeIds": [
-              "measurement",
-              "reference"
-            ],
-            "measurementRouteId": "measurement",
-            "referenceRouteId": "reference",
-            "opdCalibrationMm": 0
-          }
-        ],
-        "assemblyRoutingMode": "engineered-paths"
+        ]
       }
     ],
     "activeConfigId": 1,

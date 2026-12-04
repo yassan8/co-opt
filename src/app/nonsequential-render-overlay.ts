@@ -6,7 +6,6 @@ import { buildCoherentRenderConnectionOverlay } from '../../analysis/coherent-re
 import { NONSEQUENTIAL_TRACE_CHANNEL, runNonSequentialTrace, type NonSequentialTraceResult } from '../../analysis/nonsequential-trace.ts';
 import { runPortRoutedTrace, type PortRoutedTraceResult, type RayLaunchPattern } from '../../analysis/port-routed-trace.ts';
 import { readActiveConfiguration, readActiveCoherentDesign, subscribeActiveCoherentDesign, type ActiveCoherentDesignSnapshot } from '../../data/coherent-config-store.ts';
-import { expandSequentialGroupRows } from '../../analysis/sequential-group-rows.ts';
 import { drawOpticalSystemSurfaces } from '../../optical/system-renderer.ts';
 
 const GROUP_NAME = 'coopt-non-sequential-assembly';
@@ -183,7 +182,7 @@ function addSourceHousing(
 
   const sourceSpec = (design.sources ?? [design.source]).find((source) => (source.componentId ?? source.id) === item.id);
   const isFrequencyComb = sourceSpec?.kind === 'frequency-comb'
-    || String(item.metadata?.blockType ?? '').toLowerCase().includes('frequencycomb');
+    || String(item.metadata?.surfaceType ?? '').toLowerCase().includes('frequencycomb');
   if (isFrequencyComb) {
     // Spectral rings distinguish a comb source without changing its physical
     // envelope or suggesting a fictitious optical surface.
@@ -417,11 +416,11 @@ function addComponent(group: THREE.Group, design: CoherentAssemblyDesign, compon
 }
 
 function addExactSequentialGroups(group: THREE.Group, design: CoherentAssemblyDesign): void {
-  for (const sequence of design.blockSequences ?? []) {
+  for (const sequence of design.surfaceSequences ?? []) {
     // Use the same boundary-row filtering as the exact tracer. The full block
     // expander adds synthetic Object/Image rows; drawing those rows placed the
     // visible lens at a different local Z than the surface where rays bent.
-    const rows = expandSequentialGroupRows(Array.isArray(sequence.blocks) ? sequence.blocks as any[] : []);
+    const rows = sequence.rows;
     if (!rows.length) continue;
     const temporaryScene = new THREE.Scene();
     try {
@@ -815,7 +814,7 @@ export function hasRenderableNonSequentialContent(design: CoherentAssemblyDesign
   const hasTraceableSurface = components.some((item) => {
     if (item.kind === 'source' || item.kind === 'sequential-group') return false;
     if ((item.kind === 'lens' || item.kind === 'cylindrical-lens') && (
-      item.metadata?.source === 'design-intent' || item.metadata?.source === 'blocks-reference'
+      item.metadata?.source === 'design-intent' || item.metadata?.source === 'surface-prescription'
     )) return false;
     return true;
   });

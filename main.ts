@@ -151,13 +151,12 @@ import { setRayEmissionPattern, setRayColorMode, getRayEmissionPattern, getRayCo
 // UI modules
 import { setupRayPatternButtons, setupRayColorButtons, setupViewButtons, setupOpticalSystemChangeListeners, setupTransformationControls, updateTransformSurfaceSelect, setupAnalysisWindows } from './ui/event-handlers.ts';
 import { updateSurfaceNumberSelect, updateAllUIElements, initializeUIEventListeners } from './ui/ui-updates.ts';
-import { loadFromCompressedDataHashIfPresent, setupDOMEventHandlers, loadSystemConfigurations, saveSystemConfigurations, loadActiveConfigurationToTables, refreshBlockInspector } from './ui/dom-event-handlers.ts';
+import { loadFromCompressedDataHashIfPresent, setupDOMEventHandlers, loadSystemConfigurations, saveSystemConfigurations, loadActiveConfigurationToTables } from './ui/dom-event-handlers.ts';
 import { getToolbarCollapsed, setToolbarCollapsed } from './ui/toolbar-collapsed-storage.ts';
 import { updateWavefrontObjectSelect, initializeWavefrontObjectUI, initializePSFObjectUI, debugResetObjectTable } from './ui/wavefront-object-select.ts';
 import { initializeConfigurationUI } from './ui/configuration-handlers.ts';
 import { getActiveConfiguration } from './data/table-configuration.ts';
-import { expandBlocksToOpticalSystemRows } from './data/block-schema.ts';
-import { exposeWindowValue, installCooptWindowFacadeMarker, requestRefreshBlockInspector, requestUpdateSurfaceNumberSelect } from './core/window-facade.ts';
+import { exposeWindowValue, installCooptWindowFacadeMarker, requestUpdateSurfaceNumberSelect } from './core/window-facade.ts';
 import { setRenderingContext } from './core/rendering-context.ts';
 import { setRayTracingWasmStrict, setPsfWasmStrict } from './core/wasm-service.ts';
 import { preloadRustRayTracingWasm, getRustRayTracingWasmInitError } from './rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
@@ -169,8 +168,6 @@ import './ui/editors/merit-function-editor.ts';
 
 
 
-// Suggest (Design Intent) implementation (adds window.SuggestDesignIntent)
-import './optimization/suggest-design-intent.ts';
 
 // Benchmark tools (must be imported to initialize)
 import './tools/benchmark-tfmtf.ts';
@@ -570,7 +567,6 @@ async function initializeApplication() {
                 try { mountTableObjectIfReady(); } catch (_) {}
                 try { mountTableOpticalSystemIfReady(); } catch (_) {}
                 try { updateAllUIElements(); } catch (_) {}
-                try { requestRefreshBlockInspector(); } catch (_) {}
                 try { requestUpdateSurfaceNumberSelect(); } catch (_) {}
             };
         } catch (_) {}
@@ -630,7 +626,6 @@ async function initializeApplication() {
         // debugSceneContents global export removed (debug-utils.ts deleted)
         // legacy debug camera helper export removed (debug-utils.ts deleted)
         // showSceneBoundingBox global export removed (debug-utils.ts deleted)
-        window['refreshBlockInspector'] = refreshBlockInspector;
         window['loadSystemConfigurations'] = loadSystemConfigurations;
         window['saveSystemConfigurations'] = saveSystemConfigurations;
         window['fitCameraToScene'] = fitCameraToScene;
@@ -1852,8 +1847,6 @@ async function initializeApplication() {
         window['saveSystemConfigurations'] = saveSystemConfigurations;
         window['loadActiveConfigurationToTables'] = loadActiveConfigurationToTables;
         installCooptWindowFacadeMarker();
-        exposeWindowValue('refreshBlockInspector', refreshBlockInspector, { overwrite: true });
-        window['expandBlocksToOpticalSystemRows'] = expandBlocksToOpticalSystemRows;
         window['getActiveConfiguration'] = getActiveConfiguration;
         window['loadSourceTableData'] = loadSourceTableData;
         window['saveSourceTableData'] = saveSourceTableData;

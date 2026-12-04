@@ -1,4 +1,4 @@
-import type { DesignConnection, PortRoute, PortRouteSet } from '../data/block-schema.ts';
+import type { DesignConnection, PortRoute, PortRouteSet } from '../data/surface-schema.ts';
 import type { Configuration } from '../data/table-configuration.ts';
 import type {
   CoherentAssemblyDesign,
@@ -63,7 +63,7 @@ export interface CompiledOpticalSystem {
   status: OpticalSystemStatus;
   canRun: boolean;
   estimatedWorkingBytes: number;
-  sourceOfTruth: 'blocks';
+  sourceOfTruth: 'surfaces-and-connections';
 }
 
 const finite = (value: unknown, fallback = 0): number => {
@@ -80,8 +80,8 @@ function routeComponentIds(route: PortRoute, connections: DesignConnection[]): s
     const connection = connectionById.get(step.connectionId);
     if (!connection) continue;
     const reverse = step.direction === 'reverse';
-    const departure = reverse ? connection.to.blockId : connection.from.blockId;
-    const arrival = reverse ? connection.from.blockId : connection.to.blockId;
+    const departure = reverse ? connection.to.surfaceId : connection.from.surfaceId;
+    const arrival = reverse ? connection.from.surfaceId : connection.to.surfaceId;
     if (ids[ids.length - 1] !== departure) ids.push(departure);
     if (ids[ids.length - 1] !== arrival) ids.push(arrival);
   }
@@ -143,7 +143,7 @@ function addIssue(
 }
 
 /**
- * Compiles the Blocks-based optical system into the exact lens trains and
+ * Compiles the surface prescription into the exact lens trains and
  * physical Source-to-Detector paths shared by Render, Signal and Optimize.
  * Connections and Port routes are derived outputs in automatic mode.
  */
@@ -159,7 +159,7 @@ export function compileOpticalSystem(
   for (const component of design.components) {
     if (componentById.has(component.id)) {
       addIssue(issues, {
-        severity: 'error', code: 'duplicate-component-id', title: 'Duplicate Block ID',
+        severity: 'error', code: 'duplicate-component-id', title: 'Duplicate surface ID',
         message: `${component.label || component.id} shares an ID with another component.`, componentId: component.id,
       });
     }
@@ -173,21 +173,21 @@ export function compileOpticalSystem(
   if (!sourceComponents.length) {
     addIssue(issues, {
       severity: 'error', code: 'missing-source', title: 'Source is missing',
-      message: 'Add a Broadband or Frequency Comb Source Block.',
+      message: 'Add a Broadband or Frequency Comb Source.',
     });
   }
   if (!detectorComponents.length) {
     addIssue(issues, {
       severity: 'error', code: 'missing-detector', title: 'Detector is missing',
-      message: 'Add an Area Detector or Time Detector Block.',
+      message: 'Add an Area Detector or Time Detector.',
     });
   }
 
   for (const warning of compiledRouting.warnings) {
     addIssue(issues, {
-      severity: routeSource === 'legacy-fallback' ? 'warning' : 'error',
-      code: routeSource === 'legacy-fallback' ? 'legacy-route-fallback' : 'route-discovery-failed',
-      title: routeSource === 'legacy-fallback' ? 'Saved-path fallback' : 'Detector path not found',
+      severity: 'error',
+      code: 'route-discovery-failed',
+      title: 'Detector path not found',
       message: warning,
     });
   }
@@ -198,8 +198,8 @@ export function compileOpticalSystem(
     return {
       id: route.id,
       label: route.label || route.id,
-      sourceId: String(route.sourceBlockId ?? componentIds[0] ?? ''),
-      detectorId: String(route.detectorBlockId ?? componentIds[componentIds.length - 1] ?? ''),
+      sourceId: String(route.sourceId ?? componentIds[0] ?? ''),
+      detectorId: String(route.detectorId ?? componentIds[componentIds.length - 1] ?? ''),
       componentIds,
       hasTarget: components.some((component) => component.kind === 'target'),
       hasGrating: components.some((component) => component.kind === 'reflection-grating'),
@@ -230,11 +230,11 @@ export function compileOpticalSystem(
     }
   }
 
-  for (const sequence of design.blockSequences) {
-    if (sequence.blocks.length === 0) {
+  for (const sequence of design.surfaceSequences) {
+    if (sequence.rows.length === 0) {
       addIssue(issues, {
         severity: 'warning', code: 'empty-lens-train', title: 'Empty lens train',
-        message: `${sequence.label} contains no exact optical Blocks.`,
+        message: `${sequence.label} contains no prescription surfaces.`,
         componentId: sequence.id.replace(/^sequential:/, 'sequential-group:'),
       });
     }
@@ -324,7 +324,7 @@ export function compileOpticalSystem(
   for (const detector of detectorPlans) {
     const detectorPaths = paths.filter((path) => detector.routeIds.includes(path.id));
     const routeSet = routeSets.find((set) => (
-      String(set.detectorBlockId) === detector.id || String(set.detectorBlockId) === detector.componentId
+      String(set.detectorId) === detector.id || String(set.detectorId) === detector.componentId
     ));
     if ((hasSplitter || detectorPaths.some((path) => path.hasGrating)) && detectorPaths.length < 2) {
       addIssue(issues, {
@@ -368,6 +368,6 @@ export function compileOpticalSystem(
     status,
     canRun: errorCount === 0,
     estimatedWorkingBytes: detectorPlans.reduce((sum, detector) => sum + detector.estimatedWorkingBytes, 0),
-    sourceOfTruth: 'blocks',
+    sourceOfTruth: 'surfaces-and-connections',
   };
 }

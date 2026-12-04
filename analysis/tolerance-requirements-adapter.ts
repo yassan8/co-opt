@@ -31,21 +31,21 @@ function normalizeConfigId(row: any, candidate: any): string {
   return String(candidate?.activeConfigId ?? configurations[0]?.id ?? '');
 }
 
-function buildOverrides(candidate: any): { blocks: Record<string, any[]>; assembly: Record<string, any> } {
-  const blocks: Record<string, any[]> = {};
+function buildOverrides(candidate: any): { prescriptions: Record<string, any[]>; assembly: Record<string, any> } {
+  const prescriptions: Record<string, any[]> = {};
   const assembly: Record<string, any> = {};
   for (const config of (Array.isArray(candidate?.configurations) ? candidate.configurations : [])) {
     const configId = String(config?.id ?? '');
     if (!configId) continue;
-    blocks[configId] = clone(Array.isArray(config?.blocks) ? config.blocks : []);
+    prescriptions[configId] = clone(Array.isArray(config?.opticalSubsystems) ? config.opticalSubsystems : []);
     assembly[configId] = clone({
       designConnections: config?.designConnections ?? [],
-      sequentialGroups: config?.sequentialGroups ?? [],
+      opticalSurfaces: config?.opticalSurfaces ?? [],
       portRoutes: config?.portRoutes ?? [],
       routeSets: config?.routeSets ?? [],
     });
   }
-  return { blocks, assembly };
+  return { prescriptions, assembly };
 }
 
 function enqueueEvaluation<T>(task: () => Promise<T>): Promise<T> {
@@ -58,7 +58,7 @@ async function withCandidateOverrides<T>(host: any, candidateSystemConfig: any, 
   const meritEditor = host?.meritFunctionEditor;
   const overrides = buildOverrides(candidateSystemConfig);
   const previous = {
-    blocks: host.__cooptBlocksOverride,
+    prescriptions: host.__cooptPrescriptionOverride,
     assembly: host.__cooptAssemblyOverride,
     systemConfig: host.__cooptSystemConfig,
     preferRuntime: host.__cooptPreferRuntimeSystemConfig,
@@ -67,7 +67,7 @@ async function withCandidateOverrides<T>(host: any, candidateSystemConfig: any, 
     runtimeCache: meritEditor?._runtimeCache,
   };
   const owned = {
-    blocks: Object.prototype.hasOwnProperty.call(host, '__cooptBlocksOverride'),
+    prescriptions: Object.prototype.hasOwnProperty.call(host, '__cooptPrescriptionOverride'),
     assembly: Object.prototype.hasOwnProperty.call(host, '__cooptAssemblyOverride'),
     systemConfig: Object.prototype.hasOwnProperty.call(host, '__cooptSystemConfig'),
     preferRuntime: Object.prototype.hasOwnProperty.call(host, '__cooptPreferRuntimeSystemConfig'),
@@ -75,7 +75,7 @@ async function withCandidateOverrides<T>(host: any, candidateSystemConfig: any, 
     evaluating: Object.prototype.hasOwnProperty.call(host, '__COOPT_EVALUATING_REQUIREMENTS'),
   };
   try {
-    host.__cooptBlocksOverride = overrides.blocks;
+    host.__cooptPrescriptionOverride = overrides.prescriptions;
     host.__cooptAssemblyOverride = overrides.assembly;
     host.__cooptSystemConfig = clone(candidateSystemConfig);
     host.__cooptPreferRuntimeSystemConfig = true;
@@ -93,7 +93,7 @@ async function withCandidateOverrides<T>(host: any, candidateSystemConfig: any, 
         try { delete host[key]; } catch (_) { host[key] = undefined; }
       }
     };
-    restore('__cooptBlocksOverride', owned.blocks, previous.blocks);
+    restore('__cooptPrescriptionOverride', owned.prescriptions, previous.prescriptions);
     restore('__cooptAssemblyOverride', owned.assembly, previous.assembly);
     restore('__cooptSystemConfig', owned.systemConfig, previous.systemConfig);
     restore('__cooptPreferRuntimeSystemConfig', owned.preferRuntime, previous.preferRuntime);
@@ -485,7 +485,7 @@ async function tryWasmMtfCandidateBatch(
   } else if (!verifyParity) {
     // The established Worker calculation is used directly during interactive
     // studies. Re-running the same nominal MTF on the main WASM instance here
-    // blocks painting and leaves the UI apparently frozen at 0%.
+    // prescriptions painting and leaves the UI apparently frozen at 0%.
     nativeParity.set(signature, true);
   }
   return results;

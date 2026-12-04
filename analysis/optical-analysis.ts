@@ -12,7 +12,7 @@ const w: Record<string, any> = window;
 
 import * as THREE from 'three';
 import { getOpticalSystemRows, getObjectRows, getSourceRows } from '../utils/data-utils.ts';
-import { expandBlocksToOpticalSystemRows } from '../data/block-schema.ts';
+import { primaryTraceRows } from '../data/optical-subsystems';
 import { loadSystemConfigurations } from '../data/table-configuration.ts';
 import { loadTableData as loadSourceTableData } from '../data/table-source.ts';
 import { detectConjugateType } from '../utils/conjugate-detection.ts';
@@ -942,8 +942,6 @@ export async function showSpotDiagram(options: any = {}): Promise<void> {
                 const cfg = Array.isArray(sys?.configurations) ? sys.configurations.find((c: any) => String(c?.id) === String(selectedConfigId)) : null;
                 if (cfg) {
                     console.log(`🔍 [Config Content] Config "${selectedConfigId}":`, {
-                        hasBlocks: Array.isArray(cfg.blocks) && cfg.blocks.length > 0,
-                        blockCount: cfg.blocks?.length || 0,
                         hasOpticalSystem: Array.isArray(cfg.opticalSystem) && cfg.opticalSystem.length > 0,
                         opticalSystemLength: cfg.opticalSystem?.length || 0,
                         hasObject: Array.isArray(cfg.object) && cfg.object.length > 0,
@@ -979,29 +977,6 @@ export async function showSpotDiagram(options: any = {}): Promise<void> {
                     return out;
                 });
             };
-            const applyOverridesToBlocks = (blocks: any, overrides: any) => {
-                const cloned = cloneJson(blocks);
-                if (!Array.isArray(cloned)) return Array.isArray(blocks) ? blocks : [];
-                if (!isPlainObject(overrides)) return cloned;
-
-                const byId = new Map();
-                for (const b of cloned) {
-                    const id = isPlainObject(b) ? String(b.blockId ?? '') : '';
-                    if (id) byId.set(id, b);
-                }
-
-                for (const [varId, rawVal] of Object.entries(overrides)) {
-                    const parsed = parseOverrideKey(varId);
-                    if (!parsed) continue;
-                    const blk = byId.get(String(parsed.blockId));
-                    if (!blk || !isPlainObject(blk.parameters)) continue;
-                    const n = Number(rawVal);
-                    blk.parameters[parsed.key] = Number.isFinite(n) ? n : rawVal;
-                }
-
-                return cloned;
-            };
-
             try {
                 const sys = (typeof localStorage === 'undefined') ? null : loadSystemConfigurations();
 
@@ -1110,193 +1085,8 @@ export async function showSpotDiagram(options: any = {}): Promise<void> {
                     }
                 } catch (_) {}
 
-                console.log(`🔍 [Block Expansion] Config "${selectedConfigId}": Expanding blocks to optical system`);
-                const expandedOptical = (() => {
-                    try {
-                        if (!cfg || !Array.isArray(cfg.blocks) || cfg.blocks.length === 0) {
-                            console.log(`⚠️ [Block Expansion] Config "${selectedConfigId}": No blocks found (cfg=${!!cfg}, blocks=${cfg?.blocks?.length})`);
-                            return null;
-                        }
-                        const scenarios = Array.isArray(cfg.scenarios) ? cfg.scenarios : null;
-                        const scenarioId = cfg.activeScenarioId ? String(cfg.activeScenarioId) : '';
-                        const scn = (scenarioId && scenarios)
-                            ? scenarios.find((s: any) => s && String(s.id) === String(scenarioId))
-                            : null;
-                        const overrides = scn && isPlainObject(scn.overrides) ? scn.overrides : null;
-                        const blocksToExpand = overrides ? applyOverridesToBlocks(cfg.blocks, overrides) : cfg.blocks;
-                        const exp = expandBlocksToOpticalSystemRows(blocksToExpand);
-                        console.log(`🔍 [Block Expansion] Config "${selectedConfigId}": exp=${!!exp}, exp.rows=${exp?.rows?.length}`);
-                        if (!exp || !Array.isArray(exp.rows)) {
-                            console.log(`⚠️ [Block Expansion] Config "${selectedConfigId}": Block expansion failed`);
-                            return null;
-                        }
-                        // Preserve semidia (aperture) from persisted opticalSystem when available.
-                        // Blocks expansion uses schema defaults (e.g., DEFAULT_SEMIDIA / DEFAULT_STOP_SEMI_DIAMETER),
-                        // which can vignette rays unexpectedly compared to the saved table.
-                        // For Spot Diagram, keep per-config semidias so other configs don't change when switching active config.
-                        try {
-                            const DISABLE_LEGACY_SEMIDIA_FOR_SPOT_DIAGRAM = false;
-                            
-                            if (!DISABLE_LEGACY_SEMIDIA_FOR_SPOT_DIAGRAM) {
-                                const legacyRows = Array.isArray(cfg?.opticalSystem) ? cfg.opticalSystem : null;
-                                const rows = exp.rows;
-
-                                const normType = (r: any) => String(r?.['object type'] ?? r?.object ?? '').trim().toLowerCase();
-                                const findBlockById = (blockId: any) => {
-                                    if (!blockId) return null;
-                                    const bid = String(blockId);
-                                    return Array.isArray(blocksToExpand)
-                                        ? blocksToExpand.find((b: any) => b && String(b.blockId) === bid)
-                                        : null;
-                                };
-                                const getExplicitStopSemiDiameter = (blockId: any) => {
-                                    const b = findBlockById(blockId);
-                                    const v = b?.parameters?.semiDiameter;
-                                    const n = Number(v);
-                                    return Number.isFinite(n) && n > 0 ? n : null;
-                                };
-
-                                if (legacyRows && rows.length > 0) {
-                                    // Object row semidia can differ even when row counts differ.
-                                    const legacyObj = legacyRows[0];
-                                    const lo = String(legacyObj?.semidia ?? '').trim();
-                                    if (lo !== '') rows[0] = { ...rows[0], semidia: legacyObj.semidia };
-
-                                    const n = Math.min(legacyRows.length, rows.length);
-                                    for (let i = 0; i < n; i++) {
-                                        const legacy = legacyRows[i];
-                                        const row = rows[i];
-                                        if (!legacy || typeof legacy !== 'object' || !row || typeof row !== 'object') continue;
-
-                                        const lsRaw = legacy.semidia;
-                                        const ls = String(lsRaw ?? '').trim();
-                                        if (ls === '') continue;
-
-                                        const t = normType(row);
-                                        // Skip Image surface - always use current table value for Spot Diagram
-                                        if (t === 'image') continue;
-                                        
-                                        if (t === 'stop') {
-                                            // If Stop block has an explicit semiDiameter (possibly via scenario override), keep it.
-                                            const explicit = getExplicitStopSemiDiameter(row._blockId);
-                                            if (explicit !== null) continue;
-                                        }
-                                        row.semidia = lsRaw;
-                                    }
-                                }
-                            }
-                        } catch (_) {}
-                        // Historically we overrode semidias from the current UI table to avoid vignetting.
-                        // That caused cross-config coupling, so keep it disabled by default.
-                        if (USE_CURRENT_TABLE_SEMIDIA_FOR_OTHER_CONFIGS) {
-                            try {
-                                const rows = exp.rows;
-                                const tableOpticalSystem = getTableOpticalSystem();
-                                const currentOpticalRows = getOpticalSystemRows(tableOpticalSystem);
-                                if (currentOpticalRows && rows && rows.length > 0) {
-                                    const n = Math.min(rows.length, currentOpticalRows.length);
-                                    for (let i = 0; i < n; i++) {
-                                        const currentSemidia = currentOpticalRows[i]?.semidia;
-                                        if (currentSemidia !== undefined && currentSemidia !== null && String(currentSemidia).trim() !== '') {
-                                            rows[i] = { ...rows[i], semidia: currentSemidia };
-                                        }
-                                    }
-                                }
-                            } catch (err) {
-                                console.error(`❌ [ALL SEMIDIA OVERRIDE Error] Config "${cfg?.name || cfg?.id || selectedConfigId}":`, err);
-                            }
-                        }
-                        // Preserve Object row from persisted config (critical for finite object distance).
-                        // Do NOT override with current table when evaluating non-active configs.
-                        try {
-                            const rows = exp.rows;
-                            const hasObjectSurface = Array.isArray(cfg?.blocks) && cfg.blocks.some((b: any) => String(b?.blockType ?? '').trim() === 'ObjectSurface');
-                            if (!hasObjectSurface) {
-                                const legacyObjectRow = Array.isArray(cfg?.opticalSystem) ? cfg.opticalSystem[0] : null;
-                                if (rows.length > 0 && legacyObjectRow) {
-                                    console.log(`🔧 [Object Row Restore] Config "${cfg?.name || cfg?.id}": Using saved Object row`);
-                                    console.log(`  Old Object: thickness=${rows[0]?.thickness}, fieldX=${rows[0]?.fieldX}, fieldY=${rows[0]?.fieldY}`);
-                                    console.log(`  New Object: thickness=${legacyObjectRow?.thickness}, fieldX=${legacyObjectRow?.fieldX}, fieldY=${legacyObjectRow?.fieldY}`);
-                                    rows[0] = { ...rows[0], ...legacyObjectRow };
-                                } else {
-                                    console.log(`⚠️ [Object Row Restore] Config "${cfg?.name || cfg?.id}": No saved Object row to restore (hasRows=${rows.length > 0}, hasLegacyObject=${!!legacyObjectRow})`);
-                                }
-                            }
-                        } catch (err) {
-                            console.error(`❌ [Object Row Restore Error]:`, err);
-                        }
-                        // Override Image surface semidia from current table to prevent vignetting off-axis objects.
-                        // Saved configs may have outdated/smaller apertures that block angle objects (e.g., Object2).
-                        try {
-                            const rows = exp.rows;
-                            console.log(`🔍 [Image Semidia Override Check] Config "${cfg?.name || cfg?.id}", rows.length=${rows.length}`);
-                            if (rows.length > 0) {
-                                const tableOpticalSystem = getTableOpticalSystem();
-                                const currentOpticalRows = getOpticalSystemRows(tableOpticalSystem);
-                                console.log(`🔍 [Image Semidia Override] currentOpticalRows.length=${currentOpticalRows?.length}`);
-                                
-                                // Find Image surface in both current and config rows
-                                const normType = (r: any) => String(r?.['object type'] ?? r?.object ?? '').trim().toLowerCase();
-                                const currentImageIdx = currentOpticalRows?.findIndex((r: any) => normType(r) === 'image');
-                                const configImageIdx = rows.findIndex((r: any) => normType(r) === 'image');
-                                
-                                console.log(`🔍 [Image Semidia Override] currentImageIdx=${currentImageIdx}, configImageIdx=${configImageIdx}`);
-                                
-                                if (currentImageIdx >= 0 && configImageIdx >= 0) {
-                                    const currentImageSemidia = currentOpticalRows[currentImageIdx]?.semidia;
-                                    const configImageSemidia = rows[configImageIdx]?.semidia;
-                                    
-                                    console.log(`🔍 [Image Semidia Override] current=${currentImageSemidia}, config=${configImageSemidia}`);
-                                    
-                                    // Always use current table's semidia for Spot Diagram evaluation
-                                    if (currentImageSemidia !== undefined && currentImageSemidia !== null && String(currentImageSemidia).trim() !== '') {
-                                        const currentVal = Number(currentImageSemidia);
-                                        console.log(`🔍 [Image Semidia Override] currentVal=${currentVal}, isFinite=${Number.isFinite(currentVal)}, gt0=${currentVal > 0}`);
-                                        if (Number.isFinite(currentVal) && currentVal > 0) {
-                                            console.log(`🔧 [Image Semidia Override] Config "${cfg?.name || cfg?.id}", surface ${configImageIdx}: ${configImageSemidia} → ${currentImageSemidia} (FORCED)`);
-                                            rows[configImageIdx] = { ...rows[configImageIdx], semidia: currentImageSemidia };
-                                        }
-                                    }
-                                }
-                            }
-                        } catch (err) {
-                            console.error(`❌ [Image Semidia Override Error]`, err);
-                        }
-                        
-                        // DEBUG: Compare all semidias between config and current table
-                        try {
-                            const rows = exp.rows;
-                            const tableOpticalSystem = getTableOpticalSystem();
-                            const currentOpticalRows = getOpticalSystemRows(tableOpticalSystem);
-                            
-                            console.log(`📊 [SEMIDIA COMPARISON] Config "${cfg?.name || cfg?.id}"`);
-                            const maxLen = Math.max(rows?.length || 0, currentOpticalRows?.length || 0);
-                            for (let i = 0; i < maxLen; i++) {
-                                const configRow = rows?.[i];
-                                const currentRow = currentOpticalRows?.[i];
-                                const configSemidia = configRow?.semidia;
-                                const currentSemidia = currentRow?.semidia;
-                                const configType = configRow?.surfType || configRow?.['object type'] || configRow?.object;
-                                const currentType = currentRow?.surfType || currentRow?.['object type'] || currentRow?.object;
-                                
-                                if (configSemidia !== currentSemidia) {
-                                    console.log(`  ⚠️ Surface ${i} (${configType}): config=${configSemidia}, current=${currentSemidia}`);
-                                } else {
-                                    console.log(`  ✅ Surface ${i} (${configType}): ${configSemidia}`);
-                                }
-                            }
-                        } catch (err) {
-                            console.error(`❌ [SEMIDIA COMPARISON Error]`, err);
-                        }
-                        
-                        return exp.rows;
-                    } catch (_) {
-                        return null;
-                    }
-                })();
-
                 const result = {
-                    opticalSystemRows: Array.isArray(expandedOptical) ? expandedOptical : (Array.isArray(cfg?.opticalSystem) ? cfg.opticalSystem : []),
+                    opticalSystemRows: primaryTraceRows(cfg) ?? cfg?.opticalSystem ?? [],
                     objectRows: normalizeObjectRows(Array.isArray(cfg?.object) ? cfg.object : []),
                     // Source is global (shared across configurations).
                     sourceRows: (() => {
@@ -1313,7 +1103,6 @@ export async function showSpotDiagram(options: any = {}): Promise<void> {
                 // Do not globally override semidias from the current UI table.
                 // If needed, enable USE_CURRENT_TABLE_SEMIDIA_FOR_OTHER_CONFIGS (kept false by default).
                 
-                console.log(`🔍 [Load Result] Config "${selectedConfigId}": opticalSystem=${result.opticalSystemRows?.length} (from ${Array.isArray(expandedOptical) ? 'BLOCK EXPANSION' : 'DIRECT cfg.opticalSystem'}), objects=${result.objectRows?.length}`);
                 
                 return result;
             } catch (e) {
@@ -1597,8 +1386,6 @@ export async function showSpotDiagram(options: any = {}): Promise<void> {
                 if (cfgKey) {
                     const map = loadSpotDiagramSettingsByConfigId();
                     map[cfgKey] = {
-                        // Backward compat: surfaceIndex was historically a row index.
-                        surfaceIndex,
                         surfaceId,
                         surfaceRowIndex: surfaceIndex,
                         rayCount,
@@ -2000,12 +1787,7 @@ export async function showThroughFocusSpotDiagram(options: any = {}): Promise<vo
                     ? activeConfig.opticalSystem.map((row: any) => (row && typeof row === 'object') ? { ...row } : row)
                     : [];
 
-                if (Array.isArray(activeConfig?.blocks) && activeConfig.blocks.length > 0) {
-                    const expanded = expandBlocksToOpticalSystemRows(activeConfig.blocks);
-                    if (Array.isArray(expanded?.rows) && expanded.rows.length > 0) {
-                        snapshotOpticalRows = expanded.rows.map((row: any) => (row && typeof row === 'object') ? { ...row } : row);
-                    }
-                }
+                snapshotOpticalRows = primaryTraceRows(activeConfig) ?? snapshotOpticalRows;
 
                 const snapshotObjectRows = Array.isArray(activeConfig?.object)
                     ? activeConfig.object.map((row: any) => (row && typeof row === 'object') ? { ...row } : row)

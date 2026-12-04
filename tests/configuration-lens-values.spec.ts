@@ -43,7 +43,7 @@ test('only requirements whose effective configuration changed become pending',()
   system.activeConfigId=2;
   system.systemRequirements=[
     {id:'wide',configId:1,operand:'EFL',current:42,status:'OK'},
-    {id:'tele',configId:'望遠端',operand:'EFL',current:84,status:'OK'},
+    {id:'tele',configId:'2',operand:'EFL',current:84,status:'OK'},
     {id:'active',configId:'',operand:'EFL',current:84,status:'OK'},
     {id:'disabled',configId:2,operand:'EFL',enabled:false,current:84,status:'OFF'},
   ];

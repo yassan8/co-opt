@@ -1,4 +1,4 @@
-import { opticalSubsystems, subsystemColors } from '../../data/optical-subsystems';
+import { opticalSubsystems, primaryTraceRows, subsystemColors } from '../../data/optical-subsystems';
 import { uiText, useUiLanguage, setUiLanguage, updateDocumentLanguage } from '../shared/ui-language';
 import { decimalPlaces, setEditorDecimalPlaces, useEditorDecimalPlaces } from '../shared/editor-number-display';
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -58,10 +58,10 @@ import {
   handleShareUrl,
 } from "../../ui/toolbar-handlers";
 import { OPTIMIZER_POLICY_ID, runOptimizationMVP } from "../../optimization/optimizer-mvp.ts";
-import { listDesignVariablesFromBlocks } from "../../optimization/design-variables.ts";
+import { listDesignVariables } from "../../optimization/design-variables.ts";
 import { clearOptimizerStop, exportFreeCadDocument, readDesktopSetting, releaseWebOptimizerWorkerResources, runNativeChiefRayAngle, startPreventDisplaySleep, stopPreventDisplaySleep, writeDesktopSetting } from "../../src/desktop/ipc/client.ts";
 import { isTauriRuntime } from "../../src/desktop/runtime.ts";
-import { getOrCreateCooptWindowSyncSenderId, requestRefreshBlockInspector } from "../../core/window-facade.ts";
+import { getOrCreateCooptWindowSyncSenderId } from "../../core/window-facade.ts";
 import { calculateSurfaceOrigins, transformPointToGlobal, transformPointToLocal, traceRay, traceRayHitPoint } from "../../raytracing/core/ray-tracing.ts";
 import { calculateParaxialData } from "../../raytracing/core/ray-paraxial.ts";
 import { calculateChiefRayNewton } from "../../evaluation/aberrations/transverse-aberration.ts";
@@ -248,7 +248,6 @@ const BLOCK_PERF_KEYS = [
   'ray.infiniteCrossBeam.entrance',
   'ray.infiniteCrossBeam.trace',
   'ray.infiniteCrossBeam.total',
-  'blocks.expandBlocksToOpticalSystemRows',
   'blocks.applyZoomMotionToBlocks',
   'blocks.resolveAutomaticZoomLawConstants',
   'blocks.estimateZoomGroupParaxialPower',
@@ -272,7 +271,6 @@ const BLOCK_PERF_LABELS: Record<string, string> = {
   'ray.infiniteCrossBeam.entrance': 'entrance',
   'ray.infiniteCrossBeam.trace': 'traceCross',
   'ray.infiniteCrossBeam.total': 'crossTotal',
-  'blocks.expandBlocksToOpticalSystemRows': 'expand',
   'blocks.applyZoomMotionToBlocks': 'zoom',
   'blocks.resolveAutomaticZoomLawConstants': 'autoPhi',
   'blocks.estimateZoomGroupParaxialPower': 'groupPhi',
@@ -3863,65 +3861,6 @@ function applyRenderImageHeightDisplaySpacing(
   return nextRows;
 }
 
-function getObjectSurfaceRenderDistanceFromConfig(targetWindow: any): number | null {
-  try {
-    const cfgRoot = getSystemConfigFromWindow(targetWindow);
-    const configs = Array.isArray(cfgRoot?.configurations) ? cfgRoot.configurations : [];
-    const activeId = cfgRoot?.activeConfigId;
-    const activeConfig = configs.find((cfg: any) => String(cfg?.id) === String(activeId)) || configs[0] || null;
-    const blocks = Array.isArray(activeConfig?.blocks) ? activeConfig.blocks : [];
-    const objectBlock = blocks.find((block: any) => {
-      const type = String(block?.blockType ?? '').trim();
-      return type === 'ObjectSurface' || type === 'ObjectPlane';
-    });
-    if (!objectBlock) return null;
-    const params = objectBlock.parameters && typeof objectBlock.parameters === 'object' ? objectBlock.parameters : {};
-    const vars = objectBlock.variables && typeof objectBlock.variables === 'object' ? objectBlock.variables : {};
-    const readValue = (key: string) => {
-      if (Object.prototype.hasOwnProperty.call(params, key)) return params[key];
-      const variableValue = vars[key];
-      if (variableValue && typeof variableValue === 'object' && Object.prototype.hasOwnProperty.call(variableValue, 'value')) {
-        return variableValue.value;
-      }
-      return undefined;
-    };
-    const mode = String(readValue('objectDistanceMode') ?? '').trim().replace(/\s+/g, '').toUpperCase();
-    if (mode !== 'INF' && mode !== 'INFINITY') return null;
-    const distance = Number(readValue('objectDistance'));
-    return Number.isFinite(distance) && distance > 0 ? distance : null;
-  } catch (_) {
-    return null;
-  }
-}
-
-function syncRenderObjectDistanceFromConfig(opticalSystemRows: any[], targetWindow: any): any[] {
-  if (!Array.isArray(opticalSystemRows) || opticalSystemRows.length === 0) return opticalSystemRows;
-  const objectSurface = opticalSystemRows[0] || {};
-  const thicknessRaw = objectSurface?.thickness;
-  const thicknessStr = String(thicknessRaw ?? '').trim().toUpperCase();
-  const thicknessVal = Number(thicknessRaw);
-  const isInfiniteSystem = (
-    thicknessRaw === Infinity ||
-    thicknessStr === 'INF' ||
-    thicknessStr === 'INFINITY' ||
-    thicknessStr === '∞' ||
-    (Number.isFinite(thicknessVal) && Math.abs(thicknessVal) > 1e6)
-  );
-  if (!isInfiniteSystem) return opticalSystemRows;
-  const configuredDistance = getObjectSurfaceRenderDistanceFromConfig(targetWindow);
-  if (!(Number.isFinite(configuredDistance) && configuredDistance > 0)) return opticalSystemRows;
-  const currentDistance = Number(objectSurface?.objectRenderDistance);
-  if (Number.isFinite(currentDistance) && Math.abs(currentDistance - configuredDistance) <= 1e-9) return opticalSystemRows;
-  const nextRows = opticalSystemRows.slice();
-  nextRows[0] = {
-    ...objectSurface,
-    objectRenderDistance: configuredDistance,
-    __cooptRenderImageHeightDisplayDistance: configuredDistance,
-    __cooptRenderObjectDistanceFromBlocks: configuredDistance,
-  };
-  return nextRows;
-}
-
 function isCoordBreakSurface(surface: any): boolean {
   const surfType = String(surface?.surfType || surface?.type || '').trim().toLowerCase();
   const objType = String(surface?.['object type'] || '').trim().toLowerCase();
@@ -5197,17 +5136,6 @@ export default function App() {
     return null;
   };
 
-  const shouldPreferImportedOpticalRowsInConfig = (cfg: any): boolean => {
-    try {
-      if (!cfg || typeof cfg !== 'object') return false;
-      if (!Array.isArray(cfg.opticalSystem) || cfg.opticalSystem.length === 0) return false;
-      const metadata = cfg.metadata && typeof cfg.metadata === 'object' ? cfg.metadata : null;
-      return !!(metadata?.importRowsPreferred || metadata?.importAnalyzeMode);
-    } catch (_) {
-      return false;
-    }
-  };
-
   function approxEqualNumber(left: any, right: any, epsilon = 1e-9): boolean {
     const l = Number(left);
     const r = Number(right);
@@ -5341,7 +5269,7 @@ export default function App() {
       const systemConfig = getSystemConfigFromWindow(targetWindow);
       const activeCfg = getActiveConfigFromSystemConfig(systemConfig);
       const hasConfig = !!(systemConfig && Array.isArray(systemConfig.configurations) && activeCfg);
-      const allVars = listDesignVariablesFromBlocks(activeCfg || {});
+      const allVars = listDesignVariables(activeCfg || {});
       return {
         count: Array.isArray(allVars) ? allVars.length : 0,
         hasConfig,
@@ -5351,7 +5279,7 @@ export default function App() {
     }
   };
 
-  const countBlockOptimizeVariables = (targetWindow: any): number => {
+  const countPrescriptionVariables = (targetWindow: any): number => {
     try {
       const primary = readOptimizeVariableCountFromWindow(targetWindow);
       if (primary.hasConfig) return primary.count;
@@ -5380,7 +5308,7 @@ export default function App() {
   const countOptimizeVariablesFromSystemConfig = (systemConfig: any): number => {
     try {
       const activeCfg = getActiveConfigFromSystemConfig(systemConfig);
-      const allVars = listDesignVariablesFromBlocks(activeCfg || {});
+      const allVars = listDesignVariables(activeCfg || {});
       return Array.isArray(allVars) ? allVars.length : 0;
     } catch (_) {
       return 0;
@@ -5389,30 +5317,7 @@ export default function App() {
 
   const getConfigRowsForRender = (targetWindow: any, cfg: any, systemConfig?: any): any[] => {
     if (!cfg || typeof cfg !== 'object') return [];
-    if (shouldPreferImportedOpticalRowsInConfig(cfg)) {
-      return Array.isArray(cfg.opticalSystem) ? cfg.opticalSystem : [];
-    }
-    try {
-      const activeId = systemConfig?.activeConfigId;
-      const isActive = activeId !== undefined && activeId !== null && String(cfg.id) === String(activeId);
-      if (isActive && typeof targetWindow?.getOpticalSystemRows === 'function') {
-        const tableRows = targetWindow.getOpticalSystemRows(targetWindow.tableOpticalSystem);
-        if (Array.isArray(tableRows) && tableRows.length > 0) {
-          return tableRows;
-        }
-      }
-    } catch (_) {}
-
-    try {
-      if (Array.isArray(cfg.blocks) && cfg.blocks.length > 0 && typeof targetWindow?.expandBlocksToOpticalSystemRows === 'function') {
-        const expanded = targetWindow.expandBlocksToOpticalSystemRows(cfg.blocks);
-        if (expanded && Array.isArray(expanded.rows) && expanded.rows.length > 0) {
-          return expanded.rows;
-        }
-      }
-    } catch (_) {}
-
-    return Array.isArray(cfg.opticalSystem) ? cfg.opticalSystem : [];
+    return primaryTraceRows(cfg) ?? cfg.opticalSystem ?? [];
   };
 
   const filterEnabledObjectRowsForRender = (rows: any[]): any[] => {
@@ -5707,143 +5612,6 @@ export default function App() {
     return Array.isArray(sourceRows) ? sourceRows : [];
   };
 
-  const parseZoomLawGroupNames = (rawValue: any): string[] => {
-    const raw = String(rawValue ?? '').trim();
-    if (!raw) return [];
-    const groupNames: string[] = [];
-    for (const line of raw.split(/\r?\n|;/)) {
-      const trimmed = String(line ?? '').trim();
-      if (!trimmed) continue;
-      const eqIndex = trimmed.indexOf('=');
-      if (eqIndex <= 0) continue;
-      const name = String(trimmed.slice(0, eqIndex)).trim();
-      if (/^(?:const\s+|\$)[A-Za-z_][A-Za-z0-9_]*$/i.test(name)) continue;
-      if (name && !groupNames.includes(name)) groupNames.push(name);
-    }
-    return groupNames;
-  };
-
-  const getRenderZoomUiState = (): RenderZoomUiState => {
-    try {
-      const hostWindow = getRenderHostWindow();
-      const systemConfig = getSystemConfigFromWindow(hostWindow);
-      const activeCfg = getActiveConfigFromSystemConfig(systemConfig);
-      const blocks = Array.isArray(activeCfg?.blocks) ? activeCfg.blocks : [];
-      if (blocks.length === 0) {
-        return { available: false, blockId: '', zoomPosition: 0, groupNames: [], lawGroups: [], configName: '' };
-      }
-
-      const controller = blocks.find((block: any) => {
-        const blockType = String(block?.blockType ?? '').trim();
-        return blockType === 'ObjectSurface' || blockType === 'ObjectPlane';
-      });
-      if (!controller) {
-        return { available: false, blockId: '', zoomPosition: 0, groupNames: [], lawGroups: [], configName: String(activeCfg?.name ?? '').trim() };
-      }
-
-      const params = (controller.parameters && typeof controller.parameters === 'object') ? controller.parameters : {};
-      const rawZoomPosition = Number(params.zoomPosition);
-      const zoomPosition = Number.isFinite(rawZoomPosition) ? Math.max(0, Math.min(1, rawZoomPosition)) : 0;
-      const lawGroups = parseZoomLawGroupNames(params.zoomGroupProfiles);
-      const groupNames: string[] = [];
-      for (const block of blocks) {
-        const blockType = String(block?.blockType ?? '').trim();
-        if (!blockType || blockType === 'Gap' || blockType === 'AirGap' || blockType === 'ImageSurface' || blockType === 'ObjectSurface' || blockType === 'ObjectPlane') {
-          continue;
-        }
-        const blockParams = (block?.parameters && typeof block.parameters === 'object') ? block.parameters : {};
-        const groupName = String(blockParams.zoomGroup ?? '').trim();
-        if (groupName && !groupNames.includes(groupName)) groupNames.push(groupName);
-      }
-
-      return {
-        available: true,
-        blockId: String(controller.blockId ?? '').trim(),
-        zoomPosition,
-        groupNames,
-        lawGroups,
-        configName: String(activeCfg?.name ?? '').trim(),
-      };
-    } catch (_) {
-      return { available: false, blockId: '', zoomPosition: 0, groupNames: [], lawGroups: [], configName: '' };
-    }
-  };
-
-  const applyRenderZoomPosition = async (nextZoomPosition: number): Promise<boolean> => {
-    const safeZoomPosition = Math.max(0, Math.min(1, Number(nextZoomPosition) || 0));
-    try {
-      const hostWindow = getRenderHostWindow();
-      const systemConfig = getSystemConfigFromWindow(hostWindow);
-      const activeCfg = getActiveConfigFromSystemConfig(systemConfig);
-      const blocks = Array.isArray(activeCfg?.blocks) ? activeCfg.blocks : [];
-      if (!activeCfg || blocks.length === 0) return false;
-
-      const controller = blocks.find((block: any) => {
-        const blockType = String(block?.blockType ?? '').trim();
-        return blockType === 'ObjectSurface' || blockType === 'ObjectPlane';
-      });
-      if (!controller) return false;
-
-      if (!controller.parameters || typeof controller.parameters !== 'object') controller.parameters = {};
-      controller.parameters.zoomPosition = safeZoomPosition;
-      if (!activeCfg.metadata || typeof activeCfg.metadata !== 'object') activeCfg.metadata = {};
-      activeCfg.metadata.modified = new Date().toISOString();
-
-      let renderRows: any[] = [];
-      try {
-        const expander = hostWindow?.expandBlocksToOpticalSystemRows || (window as any)?.expandBlocksToOpticalSystemRows;
-        if (Array.isArray(activeCfg.blocks) && activeCfg.blocks.length > 0 && typeof expander === 'function') {
-          const expanded = expander(activeCfg.blocks);
-          if (expanded && Array.isArray(expanded.rows) && expanded.rows.length > 0) {
-            renderRows = expanded.rows;
-            activeCfg.opticalSystem = expanded.rows;
-          }
-        }
-      } catch (_) {}
-      if (renderRows.length === 0 && Array.isArray(activeCfg.opticalSystem) && activeCfg.opticalSystem.length > 0) {
-        renderRows = activeCfg.opticalSystem;
-      }
-
-      if (typeof hostWindow.saveSystemConfigurationsFromTableConfig === 'function') {
-        hostWindow.saveSystemConfigurationsFromTableConfig(systemConfig);
-      } else if (typeof hostWindow.saveSystemConfigurations === 'function') {
-        hostWindow.saveSystemConfigurations(systemConfig);
-      }
-
-      if (typeof hostWindow.loadActiveConfigurationToTables === 'function') {
-        await Promise.resolve(hostWindow.loadActiveConfigurationToTables({ applyToUI: true }));
-      }
-      try { requestRefreshBlockInspector(hostWindow); } catch (_) {}
-      try {
-        hostWindow.dispatchEvent(new CustomEvent('coopt:system-configurations-updated'));
-      } catch (_) {}
-
-      if (hostWindow !== window) {
-        try {
-          if (typeof (window as any).loadActiveConfigurationToTables === 'function') {
-            await Promise.resolve((window as any).loadActiveConfigurationToTables({ applyToUI: true }));
-          }
-        } catch (_) {}
-      }
-
-      if (renderRows.length > 0) {
-        try {
-          const renderWindow = window as any;
-          if (typeof renderWindow.__cooptRenderWindowRedraw === 'function') {
-            await Promise.resolve(renderWindow.__cooptRenderWindowRedraw(renderRows));
-            return true;
-          }
-        } catch (_) {}
-      }
-
-      await redrawCurrentRenderView();
-      return true;
-    } catch (err) {
-      console.error('[RenderWindow] Failed to apply zoom position:', err);
-      return false;
-    }
-  };
-
   const collectCrossSectionCameraBoundsOverride = (sceneForDraw: any, axis: 'XZ' | 'YZ') => {
     const verticalIndex = axis === 'XZ' ? 0 : 1;
     const bounds = { minY: Infinity, maxY: -Infinity };
@@ -6060,16 +5828,7 @@ export default function App() {
             const activeCfg = Array.isArray(cfg?.configurations)
               ? (cfg.configurations.find((c: any) => c && String(c.id) === String(activeId)) || cfg.configurations[0])
               : null;
-            if (Array.isArray(activeCfg?.opticalSystem) && activeCfg.opticalSystem.length > 0) {
-              return activeCfg.opticalSystem;
-            }
-            if (activeCfg && Array.isArray(activeCfg.blocks) && activeCfg.blocks.length > 0 && typeof (hostWin.expandBlocksToOpticalSystemRows || w.expandBlocksToOpticalSystemRows) === 'function') {
-              const expander = hostWin.expandBlocksToOpticalSystemRows || w.expandBlocksToOpticalSystemRows;
-              const expanded = expander(activeCfg.blocks);
-              if (expanded && Array.isArray(expanded.rows) && expanded.rows.length > 0) {
-                return expanded.rows;
-              }
-            }
+            return primaryTraceRows(activeCfg) ?? activeCfg?.opticalSystem ?? [];
           } catch (_) {}
           return [];
         })();
@@ -6179,7 +5938,7 @@ export default function App() {
           }
           if (finiteCount > 0 && Number.isFinite(score)) safeScore = score;
         }
-        variableCount = countBlockOptimizeVariables(hostWin);
+        variableCount = countPrescriptionVariables(hostWin);
 
         if (!cancelled) {
           setOptimizeState((prev: any) => ({
@@ -6455,292 +6214,7 @@ export default function App() {
       }
     };
 
-    const parseMaybeNumber = (v: any): any => {
-      if (typeof v === 'number') return Number.isFinite(v) ? v : v;
-      const s = String(v ?? '').trim();
-      if (!s) return '';
-      if (/^[-+]?((\d+\.\d*)|(\d*\.\d+)|(\d+))(e[-+]?\d+)?$/i.test(s)) return Number(s);
-      return v;
-    };
-
-    const setParam = (block: any, key: string, value: any) => {
-      if (!block || typeof block !== 'object' || !key) return;
-      if (value === undefined) return;
-      if (!block.parameters || typeof block.parameters !== 'object') block.parameters = {};
-      block.parameters[key] = parseMaybeNumber(value);
-    };
-
-    const setParamAndLegacyVar = (block: any, key: string, value: any) => {
-      setParam(block, key, value);
-      if (!block || typeof block !== 'object' || !block.variables || typeof block.variables !== 'object') return;
-      const entry = block.variables[key];
-      if (!entry || typeof entry !== 'object') return;
-      if (Object.prototype.hasOwnProperty.call(entry, 'value')) {
-        entry.value = parseMaybeNumber(value);
-      }
-    };
-
-    const shouldMarkV = (entry: any) => {
-      const mode = String(entry?.optimize?.mode ?? '').trim().toUpperCase();
-      return mode === 'V' || mode === 'TRUE';
-    };
-
-    const sanitizeExclusiveGlassVarFamily = (block: any, suffix = '') => {
-      if (!block || typeof block !== 'object' || !block.variables || typeof block.variables !== 'object') return;
-      const materialKey = `material${suffix}`;
-      const familyKeys = [materialKey, `rindex${suffix}`, `abbe${suffix}`, `vd${suffix}`, `nd${suffix}`];
-      const enabledKeys = familyKeys.filter((key) => shouldMarkV(block.variables?.[key]));
-      if (enabledKeys.length <= 1) return;
-
-      // Do not force-disable other glass-family optimize flags during row-back sync.
-      // Forced exclusivity here made Abbe/Vd checkboxes appear to "fall off" after UI refresh.
-      return;
-    };
-
-    const mergeBlockVariablesFromSnapshot = (block: any, snapshotVars: any) => {
-      if (!block || typeof block !== 'object' || !snapshotVars || typeof snapshotVars !== 'object') return;
-      if (!block.variables || typeof block.variables !== 'object') {
-        block.variables = cloneJson(snapshotVars) || snapshotVars;
-        return;
-      }
-
-      const currentParams = (block.parameters && typeof block.parameters === 'object') ? block.parameters : {};
-      for (const [key, snapshotEntry] of Object.entries(snapshotVars)) {
-        if (!snapshotEntry || typeof snapshotEntry !== 'object') continue;
-        const currentEntry = (block.variables && typeof block.variables[key] === 'object') ? block.variables[key] : {};
-        const mergedEntry: any = {
-          ...snapshotEntry,
-          ...currentEntry,
-        };
-        const snapshotOptimize = (snapshotEntry as any).optimize;
-        const currentOptimize = currentEntry.optimize;
-        if ((snapshotOptimize && typeof snapshotOptimize === 'object') || (currentOptimize && typeof currentOptimize === 'object')) {
-          mergedEntry.optimize = {
-            ...(snapshotOptimize && typeof snapshotOptimize === 'object' ? snapshotOptimize : {}),
-            ...(currentOptimize && typeof currentOptimize === 'object' ? currentOptimize : {}),
-          };
-        }
-        if (Object.prototype.hasOwnProperty.call(currentParams, key) && /^(?:material|rindex|abbe|vd|nd)\d*$/i.test(String(key ?? '').trim())) {
-          mergedEntry.value = currentParams[key];
-        } else if (!Object.prototype.hasOwnProperty.call(mergedEntry, 'value') && Object.prototype.hasOwnProperty.call(currentParams, key)) {
-          mergedEntry.value = currentParams[key];
-        }
-        block.variables[key] = mergedEntry;
-      }
-    };
-
-    const syncCoefSeries = (block: any, targetPrefix: string, row: any) => {
-      let sawCoefKey = false;
-      for (let i = 1; i <= 10; i++) {
-        const sourceKey = `coef${i}`;
-        const targetKey = `${targetPrefix}${i}`;
-        if (Object.prototype.hasOwnProperty.call(row, sourceKey)) {
-          setParam(block, targetKey, (row as any)[sourceKey]);
-          sawCoefKey = true;
-        }
-      }
-      if (!sawCoefKey) {
-        for (let i = 1; i <= 10; i++) {
-          setParam(block, `${targetPrefix}${i}`, '');
-        }
-      }
-    };
-
-    const pickRowValue = (row: any, keys: string[]): any => {
-      if (!row || typeof row !== 'object') return undefined;
-      for (const key of keys) {
-        if (!Object.prototype.hasOwnProperty.call(row, key)) continue;
-        const value = row[key];
-        if (value !== undefined) return value;
-      }
-      return undefined;
-    };
-
-    const updateBlockByRole = (block: any, role: string, row: any) => {
-      const blockType = String(block?.blockType ?? '');
-      const r = String(role || '').trim();
-      const radius = pickRowValue(row, ['radius', 'radius of curvature', 'Radius', 'R']);
-      const thickness = pickRowValue(row, ['thickness', 'distance', 'Thickness']);
-      const material = pickRowValue(row, ['material', 'glass', 'Material']);
-      const conic = pickRowValue(row, ['conic', 'Conic']);
-      const surfType = String(pickRowValue(row, ['surfType', 'surfaceType', 'surf type']) ?? '').trim();
-
-      if (blockType === 'Lens') {
-        if (r === 'front') {
-          setParamAndLegacyVar(block, 'frontRadius', radius);
-          setParamAndLegacyVar(block, 'centerThickness', thickness);
-          setParamAndLegacyVar(block, 'material', material);
-          if (row?.rindex !== undefined) setParamAndLegacyVar(block, 'rindex', row.rindex);
-          if (row?.abbe !== undefined) setParamAndLegacyVar(block, 'abbe', row.abbe);
-          setParamAndLegacyVar(block, 'frontConic', conic);
-          if (surfType) setParamAndLegacyVar(block, 'frontSurfType', surfType);
-          if (row?.radiusX !== undefined && row?.radiusX !== '') setParamAndLegacyVar(block, 'frontRadiusX', row.radiusX);
-          if (row?.axis !== undefined && row?.axis !== '') setParamAndLegacyVar(block, 'frontAxis', row.axis);
-          syncCoefSeries(block, 'frontCoef', row);
-          sanitizeExclusiveGlassVarFamily(block);
-        } else if (r === 'back') {
-          setParamAndLegacyVar(block, 'backRadius', radius);
-          setParamAndLegacyVar(block, 'backConic', conic);
-          if (surfType) setParamAndLegacyVar(block, 'backSurfType', surfType);
-          if (row?.radiusX !== undefined && row?.radiusX !== '') setParamAndLegacyVar(block, 'backRadiusX', row.radiusX);
-          if (row?.axis !== undefined && row?.axis !== '') setParamAndLegacyVar(block, 'backAxis', row.axis);
-          syncCoefSeries(block, 'backCoef', row);
-        }
-      } else if (blockType === 'SingleSurface') {
-        setParamAndLegacyVar(block, 'radius', radius);
-        setParamAndLegacyVar(block, 'thickness', thickness);
-        setParamAndLegacyVar(block, 'material', material);
-        if (row?.rindex !== undefined) setParamAndLegacyVar(block, 'rindex', row.rindex);
-        if (row?.abbe !== undefined) setParamAndLegacyVar(block, 'abbe', row.abbe);
-        setParamAndLegacyVar(block, 'conic', conic);
-        if (surfType) setParamAndLegacyVar(block, 'surfType', surfType);
-        if (row?.radiusX !== undefined && row?.radiusX !== '') setParamAndLegacyVar(block, 'radiusX', row.radiusX);
-        if (row?.radiusY !== undefined && row?.radiusY !== '') setParamAndLegacyVar(block, 'radiusY', row.radiusY);
-        if (row?.axis !== undefined && row?.axis !== '') setParamAndLegacyVar(block, 'axis', row.axis);
-        syncCoefSeries(block, 'coef', row);
-        sanitizeExclusiveGlassVarFamily(block);
-      } else if (blockType === 'Mirror') {
-        setParamAndLegacyVar(block, 'radius', radius);
-        setParamAndLegacyVar(block, 'thickness', thickness);
-        setParamAndLegacyVar(block, 'conic', conic);
-        if (surfType) setParamAndLegacyVar(block, 'surfType', surfType);
-        syncCoefSeries(block, 'coef', row);
-      } else if (blockType === 'Doublet') {
-        const idx = r === 's1' ? '1' : (r === 's2' ? '2' : (r === 's3' ? '3' : ''));
-        if (!idx) return;
-        setParamAndLegacyVar(block, `radius${idx}`, radius);
-        setParamAndLegacyVar(block, `surf${idx}Conic`, conic);
-        if (surfType) setParamAndLegacyVar(block, `surf${idx}SurfType`, surfType);
-        if (idx === '1') {
-          setParamAndLegacyVar(block, 'thickness1', thickness);
-          setParamAndLegacyVar(block, 'material1', material);
-          if (row?.rindex !== undefined) setParamAndLegacyVar(block, 'rindex1', row.rindex);
-          if (row?.abbe !== undefined) setParamAndLegacyVar(block, 'abbe1', row.abbe);
-          sanitizeExclusiveGlassVarFamily(block, '1');
-        }
-        if (idx === '2') {
-          setParamAndLegacyVar(block, 'thickness2', thickness);
-          setParamAndLegacyVar(block, 'material2', material);
-          if (row?.rindex !== undefined) setParamAndLegacyVar(block, 'rindex2', row.rindex);
-          if (row?.abbe !== undefined) setParamAndLegacyVar(block, 'abbe2', row.abbe);
-          sanitizeExclusiveGlassVarFamily(block, '2');
-        }
-        syncCoefSeries(block, `surf${idx}Coef`, row);
-      } else if (blockType === 'Triplet') {
-        const idx = r === 's1' ? '1' : (r === 's2' ? '2' : (r === 's3' ? '3' : (r === 's4' ? '4' : '')));
-        if (!idx) return;
-        setParamAndLegacyVar(block, `radius${idx}`, radius);
-        setParamAndLegacyVar(block, `surf${idx}Conic`, conic);
-        if (surfType) setParamAndLegacyVar(block, `surf${idx}SurfType`, surfType);
-        if (idx === '1') {
-          setParamAndLegacyVar(block, 'thickness1', thickness);
-          setParamAndLegacyVar(block, 'material1', material);
-          if (row?.rindex !== undefined) setParamAndLegacyVar(block, 'rindex1', row.rindex);
-          if (row?.abbe !== undefined) setParamAndLegacyVar(block, 'abbe1', row.abbe);
-          sanitizeExclusiveGlassVarFamily(block, '1');
-        }
-        if (idx === '2') {
-          setParamAndLegacyVar(block, 'thickness2', thickness);
-          setParamAndLegacyVar(block, 'material2', material);
-          if (row?.rindex !== undefined) setParamAndLegacyVar(block, 'rindex2', row.rindex);
-          if (row?.abbe !== undefined) setParamAndLegacyVar(block, 'abbe2', row.abbe);
-          sanitizeExclusiveGlassVarFamily(block, '2');
-        }
-        if (idx === '3') {
-          setParamAndLegacyVar(block, 'thickness3', thickness);
-          setParamAndLegacyVar(block, 'material3', material);
-          if (row?.rindex !== undefined) setParamAndLegacyVar(block, 'rindex3', row.rindex);
-          if (row?.abbe !== undefined) setParamAndLegacyVar(block, 'abbe3', row.abbe);
-          sanitizeExclusiveGlassVarFamily(block, '3');
-        }
-        syncCoefSeries(block, `surf${idx}Coef`, row);
-      } else if (blockType === 'Stop' && (r === 'stop' || r === 'single')) {
-        setParamAndLegacyVar(block, 'semiDiameter', row?.semidia);
-      }
-
-      if (row?.semidia !== undefined && row?.semidia !== '' && r) {
-        if (!block.aperture || typeof block.aperture !== 'object') block.aperture = {};
-        block.aperture[r] = row.semidia;
-      }
-    };
-
-    const syncGapBlocksFromRows = (rows: any[], blocks: any[]) => {
-      if (!Array.isArray(rows) || !Array.isArray(blocks)) return 0;
-
-      const normalizeType = (t: any) => String(t ?? '').trim().toLowerCase();
-      const resolveGapMaterialFromRow = (row: any): any => {
-        if (!row || typeof row !== 'object') return row?.material;
-        const explicitGapMaterial = row.__cooptGapMaterial;
-        if (explicitGapMaterial !== undefined) return explicitGapMaterial;
-        const rowBlockType = String(row?._blockType ?? row?.blockType ?? '').trim();
-        if (rowBlockType === 'CoordTrans') return undefined;
-        return row?.material;
-      };
-      const resolveGapRindexFromRow = (row: any): any => {
-        if (!row || typeof row !== 'object') return row?.rindex;
-        if (row.__cooptGapRindex !== undefined) return row.__cooptGapRindex;
-        const rowBlockType = String(row?._blockType ?? row?.blockType ?? '').trim();
-        if (rowBlockType === 'CoordTrans') return undefined;
-        return row?.rindex;
-      };
-      const resolveGapAbbeFromRow = (row: any): any => {
-        if (!row || typeof row !== 'object') return row?.abbe;
-        if (row.__cooptGapAbbe !== undefined) return row.__cooptGapAbbe;
-        const rowBlockType = String(row?._blockType ?? row?.blockType ?? '').trim();
-        if (rowBlockType === 'CoordTrans') return undefined;
-        return row?.abbe;
-      };
-      const gapBlocks = blocks.filter((b: any) => {
-        const t = normalizeType(b?.blockType);
-        return t === 'gap' || t === 'airgap';
-      });
-      if (gapBlocks.length === 0) return 0;
-
-      const usedRows = new Set<number>();
-      const pickRowForGap = (gapBlockId: string): any => {
-        if (gapBlockId) {
-          for (let i = 0; i < rows.length; i++) {
-            if (usedRows.has(i)) continue;
-            const r = rows[i];
-            if (!r || typeof r !== 'object') continue;
-            if (String(r?._blockId ?? '').trim() === gapBlockId) {
-              usedRows.add(i);
-              return r;
-            }
-          }
-        }
-
-        for (let i = 0; i < rows.length; i++) {
-          if (usedRows.has(i)) continue;
-          const r = rows[i];
-          if (!r || typeof r !== 'object') continue;
-          if (r?.__cooptGapApplied === true || normalizeType(r?._blockType) === 'gap') {
-            usedRows.add(i);
-            return r;
-          }
-        }
-        return null;
-      };
-
-      let touched = 0;
-      for (const gb of gapBlocks) {
-        const gapId = String(gb?.blockId ?? '').trim();
-        const row = pickRowForGap(gapId);
-        if (!row) continue;
-        setParamAndLegacyVar(gb, 'thickness', row?.__cooptGapThickness ?? row?.thickness);
-        const gapMaterial = resolveGapMaterialFromRow(row);
-        const gapRindex = resolveGapRindexFromRow(row);
-        const gapAbbe = resolveGapAbbeFromRow(row);
-        if (gapMaterial !== undefined) setParamAndLegacyVar(gb, 'material', gapMaterial);
-        if (gapRindex !== undefined) setParamAndLegacyVar(gb, 'rindex', gapRindex);
-        if (gapAbbe !== undefined && gapAbbe !== '') setParamAndLegacyVar(gb, 'abbe', gapAbbe);
-        sanitizeExclusiveGlassVarFamily(gb);
-        touched += 1;
-      }
-      return touched;
-    };
-
-    const syncRowsBackToActiveBlocks = (rows: any[], objectRows?: any[]) => {
+    const syncRowsToPrescription = (rows: any[], objectRows?: any[]) => {
       if (!Array.isArray(rows) || rows.length === 0) return;
       const w = getOptimizeSyncTargetWindow();
       try {
@@ -6754,9 +6228,6 @@ export default function App() {
           return;
         }
 
-        // Blocks are canonical, so optimized rows must be written back into the
-        // active block graph instead of stopping at the expanded table rows.
-
         const cloneValue = (value: any) => {
           try {
             return JSON.parse(JSON.stringify(value));
@@ -6765,73 +6236,25 @@ export default function App() {
           }
         };
 
+        if (active.opticalSubsystems?.some((group: any) => group.id === 'sequential')) return;
         if (Array.isArray(objectRows)) {
           active.object = cloneValue(objectRows);
         }
 
-        if (shouldPreferImportedOpticalRowsInConfig(active) || !Array.isArray(active.blocks) || active.blocks.length === 0) {
-          active.opticalSystem = cloneValue(rows);
-          if (!active.metadata || typeof active.metadata !== 'object') active.metadata = {};
-          active.metadata.modified = new Date().toISOString();
-          if (typeof w.saveSystemConfigurationsFromTableConfig === 'function') {
-            w.saveSystemConfigurationsFromTableConfig(cfg);
-          } else if (typeof w.saveSystemConfigurations === 'function') {
-            w.saveSystemConfigurations(cfg);
-          }
-          return;
-        }
-
-        const blockById = new Map<string, any>();
-        const blockVariableSnapshots = new Map<string, any>();
-        for (const b of active.blocks) {
-          const id = String(b?.blockId ?? '').trim();
-          if (id) {
-            blockById.set(id, b);
-            if (b?.variables && typeof b.variables === 'object') {
-              blockVariableSnapshots.set(id, cloneJson(b.variables) || b.variables);
+        const group = active.opticalSubsystems?.find((g: any) => g.source === 'rows' && g.id === 'sequential');
+        if (group) {
+          const byId = new Map(rows.filter(r => r.configurationSurfaceId).map(r => [r.configurationSurfaceId, r]));
+          for (const [index, surface] of group.rows.entries()) {
+            const updated = byId.get(surface.configurationSurfaceId) ?? (rows.length === group.rows.length ? rows[index] : undefined);
+            if (updated) {
+              for (const key of ['radius','radiusX','radiusY','thickness','material','conic','semidia',...Array.from({length:10},(_,i)=>'coef'+(i+1))]) {
+                if (updated[key] !== undefined) surface[key] = updated[key];
+              }
             }
           }
         }
-
-        let touched = 0;
-        for (const row of rows) {
-          const blockId = String(row?._blockId ?? '').trim();
-          const role = String(row?._surfaceRole ?? '').trim();
-          if (!blockId || !role) continue;
-          const block = blockById.get(blockId);
-          if (!block) continue;
-          updateBlockByRole(block, role, row);
-          touched += 1;
-        }
-
-        touched += syncGapBlocksFromRows(rows, active.blocks);
-
-        for (const block of active.blocks) {
-          const blockId = String(block?.blockId ?? '').trim();
-          if (!blockId) continue;
-          if (String(block?.blockType ?? '').trim() === 'Stop') {
-            block.variables = {};
-            continue;
-          }
-          mergeBlockVariablesFromSnapshot(block, blockVariableSnapshots.get(blockId));
-        }
-
-        if (touched > 0) {
-          if (typeof w.expandBlocksIntoConfiguration === 'function') {
-            w.expandBlocksIntoConfiguration(active);
-          } else if (typeof w.expandBlocksToOpticalSystemRows === 'function') {
-            const expanded = w.expandBlocksToOpticalSystemRows(active.blocks);
-            if (expanded && Array.isArray(expanded.rows)) {
-              active.opticalSystem = expanded.rows;
-            }
-          }
-        } else {
-          active.opticalSystem = cloneValue(rows);
-        }
-
-        if (!active.metadata || typeof active.metadata !== 'object') active.metadata = {};
-        active.metadata.modified = new Date().toISOString();
-
+        active.opticalSystem = primaryTraceRows(active) ?? cloneValue(rows);
+        active.metadata = {...active.metadata, modified:new Date().toISOString()};
         if (typeof w.saveSystemConfigurationsFromTableConfig === 'function') {
           w.saveSystemConfigurationsFromTableConfig(cfg);
         } else if (typeof w.saveSystemConfigurations === 'function') {
@@ -6840,8 +6263,8 @@ export default function App() {
       } catch (_) {}
     };
 
-    (window as any).__cooptSyncRowsBackToActiveBlocks = (rows: any[], objectRows?: any[]) => {
-      syncRowsBackToActiveBlocks(rows, objectRows);
+    (window as any).__cooptSyncRowsToPrescription = (rows: any[], objectRows?: any[]) => {
+      syncRowsToPrescription(rows, objectRows);
     };
 
     const cloneJson = (v: any) => {
@@ -6890,7 +6313,6 @@ export default function App() {
         if (typeof w.loadActiveConfigurationToTables === 'function') {
           w.loadActiveConfigurationToTables();
         }
-        requestRefreshBlockInspector(w);
         if (typeof w.refreshAllUI === 'function') {
           w.refreshAllUI();
         }
@@ -6922,19 +6344,11 @@ export default function App() {
       const rows = Array.isArray(active?.opticalSystem)
         ? active.opticalSystem
         : (Array.isArray(active?.opticalSystemRows) ? active.opticalSystemRows : []);
-      const firstBlock = Array.isArray(active?.blocks) ? active.blocks[0] : null;
       return {
         activeId,
         configCount: Array.isArray(cfg?.configurations) ? cfg.configurations.length : null,
         optical: getDiagRowsFingerprint(rows),
-        firstBlockId: firstBlock?.blockId ?? null,
-        firstBlockType: firstBlock?.type ?? firstBlock?.blockType ?? null,
-        firstBlockParams: firstBlock?.parameters ? {
-          radius: firstBlock.parameters.radius ?? firstBlock.parameters.frontRadius ?? null,
-          backRadius: firstBlock.parameters.backRadius ?? null,
-          thickness: firstBlock.parameters.thickness ?? null,
-          material: firstBlock.parameters.material ?? null,
-        } : null,
+
       };
     };
 
@@ -6994,7 +6408,7 @@ export default function App() {
         } else if (table && typeof table.setData === 'function') {
           table.setData(rows);
         }
-        syncRowsBackToActiveBlocks(rows);
+        syncRowsToPrescription(rows);
         if (typeof w.loadActiveConfigurationToTables === 'function') {
           w.loadActiveConfigurationToTables();
         }
@@ -7119,7 +6533,7 @@ export default function App() {
           await table.setData(rows);
         }
         if (shouldSyncBlocks) {
-          syncRowsBackToActiveBlocks(rows);
+          syncRowsToPrescription(rows);
         }
         logOptimizeSyncDiag('applyOptimizedRows:after-table-and-blocks', {
           token: applyToken,
@@ -7133,7 +6547,6 @@ export default function App() {
           lastOptimizeApplyToken = applyToken;
         }
 
-        requestRefreshBlockInspector(w);
         if (typeof w.refreshAllUI === 'function') {
           w.refreshAllUI();
         }
@@ -7173,7 +6586,7 @@ export default function App() {
       if (!Array.isArray(rows) || rows.length === 0) return Number.NaN;
       const startedAt = Date.now();
       if (options?.syncBlocks !== false) {
-        syncRowsBackToActiveBlocks(rows);
+        syncRowsToPrescription(rows);
       }
       await requestRequirementReeval(reason, true);
       await waitRequirementEvalDone(startedAt);
@@ -8502,7 +7915,7 @@ const collectLegacyCrossRays = async (
       const renderObjectRows = !compareEnabled ? getRenderObjectRows(hostWindow, rows) : [];
       const renderSourceRows = !compareEnabled ? getRenderSourceRows(hostWindow) : [];
       const imageSemidiaWarning = !compareEnabled ? getRenderImageSemidiaWarning(rows, renderObjectRows) : null;
-      const rowsWithObjectDistance = !compareEnabled ? syncRenderObjectDistanceFromConfig(rows, hostWindow) : rows;
+      const rowsWithObjectDistance = rows;
       const rowsWithDisplaySpacing = !compareEnabled ? applyRenderImageHeightDisplaySpacing(rowsWithObjectDistance, renderObjectRows) : rowsWithObjectDistance;
       const rowsForRender = !compareEnabled ? applyRenderImageSemidiaWarning(rowsWithDisplaySpacing, imageSemidiaWarning) : rowsWithObjectDistance;
       renderImageSemidiaWarningRef.current = imageSemidiaWarning;
@@ -8806,7 +8219,7 @@ const collectLegacyCrossRays = async (
 
       const renderObjectRows = getRenderObjectRows(hostWindow, rows);
       const imageSemidiaWarning = getRenderImageSemidiaWarning(rows, renderObjectRows);
-      const rowsWithObjectDistance = syncRenderObjectDistanceFromConfig(rows, hostWindow);
+      const rowsWithObjectDistance = rows;
       const rowsWithDisplaySpacing = applyRenderImageHeightDisplaySpacing(rowsWithObjectDistance, renderObjectRows);
       const rowsForRender = applyRenderImageSemidiaWarning(rowsWithDisplaySpacing, imageSemidiaWarning);
       renderImageSemidiaWarningRef.current = imageSemidiaWarning;
@@ -10050,7 +9463,6 @@ const collectLegacyCrossRays = async (
           (window as any).initializeAllTables();
         }
 
-        requestRefreshBlockInspector();
 
         if (typeof (window as any).setupAnalysisWindows === 'function') {
           (window as any).setupAnalysisWindows();
@@ -10160,13 +9572,8 @@ const collectLegacyCrossRays = async (
             const cfgs = Array.isArray(sc?.configurations) ? sc.configurations : [];
             const aId = sc?.activeConfigId;
             const ac = cfgs.find((c: any) => c && String(c.id) === String(aId)) || cfgs[0];
-            const blks = Array.isArray(ac?.blocks) ? ac.blocks : [];
-            for (const b of blks) {
-              const p = b?.parameters;
-              if (p && (p.radius1 !== undefined || p.radius !== undefined)) {
-                return { blockId: b?.blockId, radius1: p.radius1, radius: p.radius, thickness: p.thickness };
-              }
-            }
+            const first = primaryTraceRows(ac)?.find(r => r.radius !== undefined && Number.isFinite(Number(r.radius)));
+            if (first) return {surfaceId:first.configurationSurfaceId, radius:first.radius, thickness:first.thickness};
           } catch (_) {}
           return null;
         };
@@ -10196,12 +9603,7 @@ const collectLegacyCrossRays = async (
         const activeCfg = Array.isArray(cfg?.configurations)
           ? (cfg.configurations.find((c: any) => c && String(c.id) === String(activeId)) || cfg.configurations[0])
           : null;
-        if (activeCfg && !shouldPreferImportedOpticalRowsInConfig(activeCfg) && Array.isArray(activeCfg.blocks) && activeCfg.blocks.length > 0 && typeof sourceWindow.expandBlocksToOpticalSystemRows === 'function') {
-          const expanded = sourceWindow.expandBlocksToOpticalSystemRows(activeCfg.blocks);
-          if (expanded && Array.isArray(expanded.rows) && expanded.rows.length > 0) {
-            rows = expanded.rows;
-          }
-        }
+        rows = primaryTraceRows(activeCfg) ?? rows;
         if (Array.isArray(cfg?.systemRequirements)) {
           reqRows = cfg.systemRequirements;
         }
@@ -10214,7 +9616,7 @@ const collectLegacyCrossRays = async (
       if ((!Array.isArray(reqRows) || reqRows.length === 0) && Array.isArray(sourceSystemConfig?.systemRequirements)) {
         reqRows = sourceSystemConfig.systemRequirements;
       }
-      const variableCount = countBlockOptimizeVariables(sourceWindow);
+      const variableCount = countPrescriptionVariables(sourceWindow);
       setOptimizeState((prev: any) => ({
         ...prev,
         variableCount,
@@ -10604,7 +10006,7 @@ const collectLegacyCrossRays = async (
 
       const metrics = getRequirementMetricsFromTargetWindow(targetWindow);
       const effectiveScore = Number.isFinite(refreshedScore) ? refreshedScore : metrics.score;
-      const variableCount = countBlockOptimizeVariables(targetWindow);
+      const variableCount = countPrescriptionVariables(targetWindow);
 
       setOptimizeState((prev: any) => {
         const next: any = {
@@ -10819,12 +10221,7 @@ const collectLegacyCrossRays = async (
         const activeCfg = Array.isArray(cfg?.configurations)
           ? (cfg.configurations.find((c: any) => c && String(c.id) === String(activeId)) || cfg.configurations[0])
           : null;
-        if (activeCfg && !shouldPreferImportedOpticalRowsInConfig(activeCfg) && Array.isArray(activeCfg.blocks) && activeCfg.blocks.length > 0 && typeof hostWindow.expandBlocksToOpticalSystemRows === 'function') {
-          const expanded = hostWindow.expandBlocksToOpticalSystemRows(activeCfg.blocks);
-          if (expanded && Array.isArray(expanded.rows) && expanded.rows.length > 0) {
-            rows = expanded.rows;
-          }
-        }
+        rows = primaryTraceRows(activeCfg) ?? rows;
       } catch (_) {}
       if (!Array.isArray(rows) || rows.length === 0) {
         setOptimizeState((prev: any) => ({ ...prev, status: 'error', issue: 'No optical system data', phase: 'error' }));
@@ -10927,7 +10324,7 @@ const collectLegacyCrossRays = async (
       }
 
       const optimizeVarCount = Math.max(
-        countBlockOptimizeVariables(hostWindow),
+        countPrescriptionVariables(hostWindow),
         countOptimizeVariablesFromSystemConfig(frozenHostConfigForRun),
         countOptimizeVariablesFromSystemConfig(clickSnapshot?.config),
       );
@@ -11403,19 +10800,11 @@ const collectLegacyCrossRays = async (
           const rows = Array.isArray(active?.opticalSystem)
             ? active.opticalSystem
             : (Array.isArray(active?.opticalSystemRows) ? active.opticalSystemRows : []);
-          const firstBlock = Array.isArray(active?.blocks) ? active.blocks[0] : null;
           return {
             activeId,
             configCount: Array.isArray(cfg?.configurations) ? cfg.configurations.length : null,
             optical: getDiagRowsFingerprintLocal(rows),
-            firstBlockId: firstBlock?.blockId ?? null,
-            firstBlockType: firstBlock?.type ?? firstBlock?.blockType ?? null,
-            firstBlockParams: firstBlock?.parameters ? {
-              radius: firstBlock.parameters.radius ?? firstBlock.parameters.frontRadius ?? null,
-              backRadius: firstBlock.parameters.backRadius ?? null,
-              thickness: firstBlock.parameters.thickness ?? null,
-              material: firstBlock.parameters.material ?? null,
-            } : null,
+
           };
         };
 
@@ -11763,8 +11152,8 @@ const collectLegacyCrossRays = async (
                   } else if (table && typeof table.setData === 'function') {
                     await Promise.resolve(table.setData(rows));
                   }
-                  if (typeof target.__cooptSyncRowsBackToActiveBlocks === 'function') {
-                    target.__cooptSyncRowsBackToActiveBlocks(rows);
+                  if (typeof target.__cooptSyncRowsToPrescription === 'function') {
+                    target.__cooptSyncRowsToPrescription(rows);
                   }
                 } finally {
                   try {
@@ -11777,7 +11166,6 @@ const collectLegacyCrossRays = async (
                     target.__suppressOpticalSystemDataChanged = previousDepth > 0;
                   }
                 }
-                try { requestRefreshBlockInspector(target); } catch (_) {}
                 try { if (typeof target.refreshAllUI === 'function') target.refreshAllUI(); } catch (_) {}
                 try { if (typeof target.drawOpticalSystem === 'function') target.drawOpticalSystem(); } catch (_) {}
               } else {
@@ -11808,8 +11196,7 @@ const collectLegacyCrossRays = async (
         clearOptimizeRuntimeConfigOverride();
 
         const extractRowsFromConfigSnapshot = (cfg: any, directRows: any[] = []): any[] => {
-          const expander = hostWindow?.expandBlocksToOpticalSystemRows || w?.expandBlocksToOpticalSystemRows;
-          return selectCanonicalOptimizedRows(cfg, directRows, expander);
+          return selectCanonicalOptimizedRows(cfg, directRows);
         };
 
         const resultConfigSnapshot = tsResult?.systemConfigSnapshot && typeof tsResult.systemConfigSnapshot === 'object'
@@ -11882,8 +11269,8 @@ const collectLegacyCrossRays = async (
                 } else if (table && typeof table.setData === 'function') {
                   await Promise.resolve(table.setData(rows));
                 }
-                if (typeof hostWindow.__cooptSyncRowsBackToActiveBlocks === 'function') {
-                  hostWindow.__cooptSyncRowsBackToActiveBlocks(rows);
+                if (typeof hostWindow.__cooptSyncRowsToPrescription === 'function') {
+                  hostWindow.__cooptSyncRowsToPrescription(rows);
                 }
               } finally {
                 try {
@@ -11901,7 +11288,6 @@ const collectLegacyCrossRays = async (
               });
             }
           } catch (_) {}
-          try { requestRefreshBlockInspector(hostWindow); } catch (_) {}
           try { if (typeof hostWindow.refreshAllUI === 'function') hostWindow.refreshAllUI(); } catch (_) {}
           try { if (typeof hostWindow.drawOpticalSystem === 'function') hostWindow.drawOpticalSystem(); } catch (_) {}
         };
@@ -12541,7 +11927,6 @@ const collectLegacyCrossRays = async (
           <MainToolbar />
           <ConfigurationSection />
           <SourceObjectSection />
-          <DesignIntentSection hideTable />
           <RequirementsSection />
         </div>
       </>
@@ -12725,7 +12110,6 @@ const collectLegacyCrossRays = async (
           <MainToolbar />
           <ConfigurationSection />
           <SourceObjectSection />
-          <DesignIntentSection hideTable />
         </div>
       </>
     );
@@ -13479,7 +12863,7 @@ const collectLegacyCrossRays = async (
 
   const variableCountSummary = (() => {
     try {
-      return countBlockOptimizeVariables(window);
+      return countPrescriptionVariables(window);
     } catch (_) {
       return 0;
     }
@@ -15243,8 +14627,6 @@ const collectLegacyCrossRays = async (
           await Promise.resolve((window as any).loadActiveConfigurationToTables({ applyToUI: true }));
         }
       } catch (_) {}
-      try { requestRefreshBlockInspector(window); } catch (_) {}
-      try { if (typeof (window as any).refreshBlockInspector === 'function') (window as any).refreshBlockInspector(); } catch (_) {}
       try { if (typeof (window as any).refreshAllUI === 'function') (window as any).refreshAllUI(); } catch (_) {}
     };
 

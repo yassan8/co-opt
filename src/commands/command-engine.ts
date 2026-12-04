@@ -88,7 +88,7 @@ export const COMPATIBILITY_NOTES = [
   '解析名は co-opt の既存解析を開きます。計算法・既定値・数値結果の一致を保証するものではありません。',
   '式・変数・ループ・条件分岐・外部ファイル実行・ズーム指定・ピックアップ・独自ガラス定義は未対応です。',
   '対応外の命令・余分な引数はエラー。複数行は全件を検証してから一括反映し、エラー時は変更しません。',
-  '座標変換行は SUR で表示できます。偏心・傾き・変換順序は Design Intent のブロック設定で編集します。',
+  '座標変換行は SUR で表示できます。偏心・傾き・変換順序は 拡張データエディタで編集します。',
   'LEN NEW は新しい構成を作成。既存ブロック系の構造変更には DUP で面編集用コピーを作成してください。',
   'PIM は近軸像位置の自動合焦。反射後の間隔は符号付きで明示。単位変更 DDM は M（mm）のみ。',
 ];
@@ -204,11 +204,10 @@ export function surfaceLabel(index: number, count: number): string {
 
 export function coordinateTransformSummary(row: CommandRow, text = (label: string) => label): string | undefined {
   if (!isCoordTransSurface(row)) return;
-  const explicit = ['decenterX', 'decenterY', 'decenterZ', 'tiltX', 'tiltY', 'tiltZ'].some(key => row[key] != null || row.parameters?.[key] != null);
-  const axis = (key: string, legacy?: string) => displayValue(row[key] ?? row.parameters?.[key] ?? (!explicit && legacy ? Number(row[legacy]) || 0 : 0));
-  const decenter = [axis('decenterX', 'semidia'), axis('decenterY', 'material'), axis('decenterZ')];
-  const tilt = [axis('tiltX', 'rindex'), axis('tiltY', 'abbe'), axis('tiltZ', 'conic')];
-  const order = row.order ?? row.parameters?.order ?? row.coef1;
+  const axis = (key: string) => displayValue(row[key] ?? row.parameters?.[key] ?? 0);
+  const decenter = [axis('decenterX'), axis('decenterY'), axis('decenterZ')];
+  const tilt = [axis('tiltX'), axis('tiltY'), axis('tiltZ')];
+  const order = row.order ?? row.parameters?.order;
   const coordReturn = row.coordReturn ?? row.parameters?.coordReturn;
   const details = [
     `${text('偏心')} XYZ (${decenter.join(', ')}) mm`, `${text('傾き')} XYZ (${tilt.join(', ')}) °`,
@@ -219,7 +218,7 @@ export function coordinateTransformSummary(row: CommandRow, text = (label: strin
 }
 
 function requireOpticalSurface(row: CommandRow) {
-  if (isCoordTransSurface(row)) throw new Error('座標変換の編集は Design Intent のブロック設定を使用してください。');
+  if (isCoordTransSurface(row)) throw new Error('座標変換の編集は 拡張データエディタを使用してください。');
 }
 export function lensListing(document: LensDocument, indices?: number[], text = (label: string) => label): string[] {
   return [

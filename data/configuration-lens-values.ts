@@ -18,7 +18,7 @@ export const lensFieldLabels: Partial<Record<LensField,string>> = {
 type StoredValue = { common: LensValue; override?: LensValue };
 type LensRow = RowSubsystem['rows'][number];
 export function surfaceIdentity(row: LensRow): string {
-  return row.configurationSurfaceId ?? 'legacy:'+JSON.stringify([row.surfaceNumber ?? row.id,row['object type']??'',row.comment??'']);
+  return row.configurationSurfaceId ?? 'surface-'+String(row.surfaceNumber ?? row.id);
 }
 
 export function resolveLensTarget(config: Configuration | undefined, target: LensTarget | null) {
@@ -111,11 +111,9 @@ export function lensFieldByName(name: string): LensField | undefined {
 
 export function invalidateLensRequirements(project: SystemConfiguration, affectedIds: ReadonlySet<string>) {
   const changed = new Set<string>();
-  const configurations = project.configurations;
   project.systemRequirements = (project.systemRequirements??[]).map(row=>{
     const hint=String(row.configId??'').trim();
-    const configId=hint ? configurations.find(config=>String(config.id)===hint)?.id
-      ?? configurations.find(config=>config.name===hint)?.id : project.activeConfigId;
+    const configId=hint || project.activeConfigId;
     if(!affectedIds.has(String(configId))||row.rowType==='memo'||row.enabled===false||!row.operand||Number(row.weight??1)<=0)return row;
     changed.add(String(row.id));
     return {...row,current:null,status:'Pending',_lensEvaluationRevision:crypto.randomUUID(),_violation:null,_contribution:null,score:null};

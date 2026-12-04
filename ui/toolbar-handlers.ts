@@ -1,20 +1,23 @@
+import { createDefaultConfiguration } from '../data/table-configuration';
+import { isCurrentProject, serializePrescriptionProject } from '../data/project-format';
+import { createSequentialPrescription, primaryTraceRows } from '../data/optical-subsystems';
 /**
  * Toolbar button handlers
  * Extracted from dom-event-handlers.ts for use in React components
  */
 
-import { BLOCK_SCHEMA_VERSION, deriveBlocksFromLegacyOpticalSystemRows } from '../data/block-schema.ts';
+import { PRESCRIPTION_VERSION } from '../data/surface-schema.ts';
 import { loadSystemConfigurations, loadPersistedSystemConfigurations, saveSystemConfigurations, clearAllPersistedState, shouldPreferImportedOpticalRows } from '../data/table-configuration.ts';
 import { parseZMXArrayBufferToOpticalSystemRows } from '../import-export/zemax-import.ts';
 import { readOptalixInterferometer } from '../import-export/optalix-interferometer.ts';
 import { getLoadedFileName, setLoadedFileName } from './loaded-file-storage.ts';
 import { openJsonFromNativeDialog, openTextFromNativeDialog, saveJsonFromNativeDialog, saveTextFromNativeDialog } from '../src/desktop/adapters/file.ts';
 import { basenameFromPath, isTauriRuntime } from '../src/desktop/runtime.ts';
-import { generateZmxText, getNewProjectTemplate, parseZmxText, writeTextFile, readDesktopSetting, recommendWavefrontGrid, runAnalysisPreview, writeDesktopSetting } from '../src/desktop/ipc/client.ts';
+import { generateZmxText, parseZmxText, writeTextFile, readDesktopSetting, recommendWavefrontGrid, runAnalysisPreview, writeDesktopSetting } from '../src/desktop/ipc/client.ts';
 import { getOrCreateCooptWindowSyncSenderId } from '../core/window-facade.ts';
 import { loadBundledExampleProjectJson } from '../utils/default-project-loader.ts';
 import { buildShareUrlFromCompressedString, encodeAllDataToCompressedString } from '../utils/url-share.ts';
-import { listDesignVariablesFromBlocks } from '../optimization/design-variables.ts';
+import { listDesignVariables } from '../optimization/design-variables.ts';
 import { createOptimizationActivityGuard } from '../utils/optimization-activity-guard.ts';
 
 declare global {
@@ -111,73 +114,6 @@ function syncRenderAfterZemaxImport(fallbackRows: any[], fallbackObjectRows: any
   setTimeout(send, 250);
 }
 
-function unwrapSnapshotLikePayload(input: any): any {
-  const raw = input && typeof input === 'object' ? input : null;
-  if (!raw) return input;
-
-  // Guard: archive metadata itself is not a design file.
-  if (String(raw?.format || '').trim() === 'coopt-escape-snapshots-archive-v1' && !Array.isArray(raw?.configurations)) {
-    const e = new Error('This file is archive metadata, not a design snapshot. Please load a file under snapshots/*.json.');
-    (e as any).__cooptLoadGuard = 'archive-metadata';
-    throw e;
-  }
-
-  let wrapped = raw.systemConfigSnapshot
-    || (raw.payload && typeof raw.payload === 'object' ? raw.payload.systemConfigSnapshot : null);
-
-  if (!wrapped && typeof raw.systemConfigSnapshot === 'string') {
-    try { wrapped = JSON.parse(raw.systemConfigSnapshot); } catch (_) {}
-  }
-  if (!wrapped && typeof raw?.payload?.systemConfigSnapshot === 'string') {
-    try { wrapped = JSON.parse(raw.payload.systemConfigSnapshot); } catch (_) {}
-  }
-
-  if (!wrapped || typeof wrapped !== 'object' || !Array.isArray(wrapped.configurations)) {
-    return input;
-  }
-
-  let out: any = wrapped;
-  try { out = JSON.parse(JSON.stringify(wrapped)); } catch (_) { out = wrapped; }
-
-  const rowsSnapshot = Array.isArray(raw.opticalSystemRowsSnapshot)
-    ? raw.opticalSystemRowsSnapshot
-    : (Array.isArray(raw?.payload?.opticalSystemRowsSnapshot) ? raw.payload.opticalSystemRowsSnapshot : null);
-  const cfgs = Array.isArray(out?.configurations) ? out.configurations : [];
-  const activeId = String(out?.activeConfigId ?? '').trim();
-  const activeCfg = cfgs.find((c: any) => String(c?.id ?? '').trim() === activeId) || cfgs[0];
-  if (activeCfg && rowsSnapshot && rowsSnapshot.length > 0 && (!Array.isArray(activeCfg.opticalSystem) || activeCfg.opticalSystem.length === 0)) {
-    activeCfg.opticalSystem = rowsSnapshot;
-  }
-
-  if (!Array.isArray(out?.source)) {
-    if (Array.isArray(raw?.source)) out.source = raw.source;
-    else if (Array.isArray(raw?.payload?.source)) out.source = raw.payload.source;
-  }
-  if (!Array.isArray(out?.object)) {
-    if (Array.isArray(raw?.object)) out.object = raw.object;
-    else if (Array.isArray(raw?.payload?.object)) out.object = raw.payload.object;
-  }
-  if (!Array.isArray(out?.meritFunction)) {
-    if (Array.isArray(raw?.meritFunction)) out.meritFunction = raw.meritFunction;
-    else if (Array.isArray(raw?.payload?.meritFunction)) out.meritFunction = raw.payload.meritFunction;
-  }
-  if (!Array.isArray(out?.systemRequirements)) {
-    if (Array.isArray(raw?.systemRequirements)) out.systemRequirements = raw.systemRequirements;
-    else if (Array.isArray(raw?.payload?.systemRequirements)) out.systemRequirements = raw.payload.systemRequirements;
-  }
-
-  return out;
-}
-
-function isDesignPayloadLike(data: any): boolean {
-  if (!data || typeof data !== 'object') return false;
-  if (Array.isArray((data as any).configurations)) return true;
-  if (data.systemConfigurations && Array.isArray(data.systemConfigurations.configurations)) return true;
-  if (data.configurations && Array.isArray(data.configurations.configurations)) return true;
-  if (Array.isArray(data.opticalSystem) || Array.isArray(data.blocks)) return true;
-  return false;
-}
-
 function cloneRuntimeSystemConfig(): any {
   try {
     const runtimeSystemConfig = typeof w.loadSystemConfigurations === 'function'
@@ -269,14 +205,7 @@ function buildLiveRenderSyncPayload(reason = 'render-open') {
       rows = activeConfig.opticalSystem.slice();
     }
 
-    const activeBlocks = Array.isArray(activeConfig?.blocks) ? activeConfig.blocks : [];
-    if (rows.length === 0 && activeBlocks.length > 0 && typeof w.expandBlocksToOpticalSystemRows === 'function') {
-      const expanded = w.expandBlocksToOpticalSystemRows(activeBlocks);
-      const expandedRows = expanded && Array.isArray(expanded.rows) ? expanded.rows : [];
-      if (expandedRows.length > 0) {
-        rows = expandedRows.slice();
-      }
-    }
+    if (!rows.length) rows = primaryTraceRows(activeConfig) ?? [];
 
     if (rows.length === 0 && Array.isArray(activeConfig?.opticalSystem) && activeConfig.opticalSystem.length > 0) {
       rows = activeConfig.opticalSystem.slice();
@@ -508,85 +437,11 @@ export function handleNewFile(): void {
   if (!isTauriRuntime() && !confirm('Create new file? Current data will be cleared.')) return;
   
   try {
-    if (isTauriRuntime()) {
-      (async () => {
-        try {
-          const { project } = await getNewProjectTemplate();
-          if (typeof (window as any).__loadAllDataObjectIntoApp === 'function') {
-            await (window as any).__loadAllDataObjectIntoApp(project, { filename: 'new-project-template.json' });
-          }
-          projectSaveTarget = undefined;
-          setLoadedFileName('new-project-template.json');
-          try {
-            window.dispatchEvent(new CustomEvent('coopt:loaded-file-updated'));
-          } catch (_) {}
-          console.log('✅ [New File] Loaded Rust template project.');
-        } catch (desktopErr) {
-          console.error('❌ [New File] Rust template load failed:', desktopErr);
-          alert(`New file failed: ${(desktopErr as Error)?.message || String(desktopErr)}`);
-        }
-      })();
-      return;
-    }
-
-    console.log('🔵 [New File] Clearing localStorage and creating default configuration...');
     projectSaveTarget = undefined;
     clearAllPersistedState();
     
-    const defaultConfig = {
-      id: 1,
-      name: 'Config 1',
-      schemaVersion: BLOCK_SCHEMA_VERSION,
-      blocks: [
-        {
-          blockId: 'ObjectSurface-1',
-          blockType: 'ObjectSurface',
-          role: null,
-          constraints: {},
-          parameters: { objectDistanceMode: 'INF', objectDistance: 10 },
-          variables: {},
-          metadata: { source: 'default' }
-        },
-        {
-          blockId: 'Stop-1',
-          blockType: 'Stop',
-          role: null,
-          constraints: {},
-          parameters: { semiDiameter: 10 },
-          variables: {},
-          metadata: { source: 'default' }
-        },
-        {
-          blockId: 'ImageSurface-1',
-          blockType: 'ImageSurface',
-          role: null,
-          constraints: {},
-          parameters: { semidiaMode: 'Manual' },
-          variables: {},
-          metadata: { source: 'default' }
-        }
-      ],
-      source: [
-        { id: 1, wavelength: 0.4358343, weight: 1, primary: '', angle: 0 },
-        { id: 2, wavelength: 0.5875618, weight: 1, primary: 'Primary Wavelength', angle: 0 },
-        { id: 3, wavelength: 0.6562725, weight: 1, primary: '', angle: 0 }
-      ],
-      object: [
-        { id: 1, xHeightAngle: 0, yHeightAngle: 0, position: 'Angle', angle: 0 },
-        { id: 2, xHeightAngle: 0, yHeightAngle: 17.05, position: 'Angle', angle: 0 }
-      ],
-      opticalSystem: [],
-      systemData: { referenceFocalLength: '' },
-      metadata: {
-        created: new Date().toISOString(),
-        modified: new Date().toISOString(),
-        locked: false
-      },
-      meritFunction: []
-    };
-    
     const systemConfig = {
-      configurations: [defaultConfig],
+      configurations: [createDefaultConfiguration(1, 'Config 1')],
       activeConfigId: 1,
       meritFunction: [],
       systemRequirements: [],
@@ -630,7 +485,7 @@ function getSanitizedConfigurationsForExport(): any {
       if (activeCfg && typeof activeCfg === 'object') {
         activeCfg.source = liveSource;
         activeCfg.object = liveObject;
-        activeCfg.opticalSystem = liveOpticalSystem;
+        activeCfg.opticalSystem = primaryTraceRows(activeCfg) ?? liveOpticalSystem;
         activeCfg.systemData = {
           ...(activeCfg.systemData && typeof activeCfg.systemData === 'object' ? activeCfg.systemData : {}),
           referenceFocalLength: refFLInput ? refFLInput.value : ''
@@ -671,23 +526,10 @@ function buildAllDataForExport(): any {
       ? (systemConfig.configurations.find((c: any) => String(c?.id) === String(activeId)) || systemConfig.configurations[0])
       : null;
     
-    const configurationHasBlocks = (cfg: any) => {
-      try {
-        return cfg && Array.isArray(cfg.blocks) && cfg.blocks.length > 0;
-      } catch (_) { return false; }
-    };
-    
-    if (activeCfg && configurationHasBlocks(activeCfg)) {
-      if (typeof w.expandBlocksToOpticalSystemRows === 'function') {
-        const expanded = w.expandBlocksToOpticalSystemRows(activeCfg.blocks);
-        if (expanded && Array.isArray(expanded.rows)) {
-          opticalSystemData = expanded.rows;
-        }
-      }
-    }
+    opticalSystemData = primaryTraceRows(activeCfg) ?? opticalSystemData;
   } catch (_) {}
 
-  return {
+  return serializePrescriptionProject({
     source: w.tableSource ? w.tableSource.getData() : [],
     object: w.tableObject ? w.tableObject.getData() : [],
     opticalSystem: opticalSystemData,
@@ -697,7 +539,7 @@ function buildAllDataForExport(): any {
       referenceFocalLength: referenceFocalLength
     },
     configurations: getSanitizedConfigurationsForExport()
-  };
+  });
 }
 
 function __compactSharePayloadValue(value: any): any {
@@ -735,7 +577,7 @@ function buildAllDataForShareExport(): any {
     if (Array.isArray(shareConfigurations.configurations)) {
       for (const cfg of shareConfigurations.configurations) {
         if (!cfg || typeof cfg !== 'object') continue;
-        if (Array.isArray(cfg.blocks) && cfg.blocks.length > 0) {
+        if (cfg.opticalSubsystems?.some((g: any) => g.id === 'sequential' && g.source === 'rows')) {
           delete cfg.opticalSystem;
         }
         if (cfg.metadata && typeof cfg.metadata === 'object') {
@@ -950,10 +792,9 @@ export function handleLoad(): void {
       try {
         const picked = await openJsonFromNativeDialog();
         if (!picked) return;
-        clearSystemDataCache();
-        const data = unwrapSnapshotLikePayload(JSON.parse(picked.content));
-        if (!isDesignPayloadLike(data)) {
-          throw new Error('Selected JSON is not a loadable design format. Choose a design file or snapshots/*.json.');
+        const data = JSON.parse(picked.content);
+        if (!isCurrentProject(data)) {
+          throw new Error('Selected JSON is not a loadable design format. Choose a current co-opt project.');
         }
         const loadedFilename = basenameFromPath(picked.path);
         if (typeof (window as any).__loadAllDataObjectIntoApp === 'function') {
@@ -1028,11 +869,10 @@ export function handleLoad(): void {
     }
     
     try {
-      clearSystemDataCache();
       const text = await file.text();
-      const data = unwrapSnapshotLikePayload(JSON.parse(text));
-      if (!isDesignPayloadLike(data)) {
-        throw new Error('Selected JSON is not a loadable design format. Choose a design file or snapshots/*.json.');
+      const data = JSON.parse(text);
+      if (!isCurrentProject(data)) {
+        throw new Error('Selected JSON is not a loadable design format. Choose a current co-opt project.');
       }
       
       if (typeof (window as any).__loadAllDataObjectIntoApp === 'function') {
@@ -1114,214 +954,6 @@ export async function handleShareUrl(): Promise<void> {
   } catch (err) {
     alert(`Share failed: ${(err as Error)?.message || String(err)}`);
   }
-}
-
-function __coopt_isInfLike(value: any): boolean {
-  if (value === Infinity) return true;
-  const s = String(value ?? '').trim().toUpperCase();
-  return s === 'INF' || s === 'INFINITY' || s === '∞';
-}
-
-const __COOPT_DEFAULT_INF_OBJECT_DISTANCE_MM = 10;
-
-function __coopt_buildFallbackBlocksFromRows(rows: any[]): any[] {
-  const safeRows = Array.isArray(rows) ? rows : [];
-  const blocks: any[] = [];
-
-  const inferImageSemidia = (): number | null => {
-    for (let idx = safeRows.length - 1; idx >= 0; idx--) {
-      const row = safeRows[idx] || {};
-      const raw = row?.semidia ?? row?.semiDiameter ?? row?.semiDia ?? row?.['semi diameter'] ?? row?.['Semi Diameter'];
-      const n = Number(raw);
-      if (Number.isFinite(n) && n > 0) return n;
-    }
-    return null;
-  };
-
-  const first = safeRows[0] || {};
-  const objectDistanceMode = __coopt_isInfLike(first?.thickness) ? 'INF' : 'Finite';
-  const objectDistanceVal = Number(first?.thickness);
-  const objectRenderDistanceVal = Number(first?.objectRenderDistance);
-  const objectParameters = objectDistanceMode === 'INF'
-    ? { objectDistanceMode: 'INF' }
-    : { objectDistanceMode: 'Finite' };
-  if (objectDistanceMode === 'INF') {
-    if (Number.isFinite(objectRenderDistanceVal) && objectRenderDistanceVal > 0) objectParameters.objectDistance = objectRenderDistanceVal;
-    else objectParameters.objectDistance = __COOPT_DEFAULT_INF_OBJECT_DISTANCE_MM;
-  } else if (Number.isFinite(objectDistanceVal) && objectDistanceVal > 0) {
-    objectParameters.objectDistance = objectDistanceVal;
-  }
-  blocks.push({
-    blockId: 'ObjectSurface-1',
-    blockType: 'ObjectSurface',
-    role: null,
-    constraints: {},
-    parameters: objectParameters,
-    variables: {},
-    metadata: { source: 'zemax-fallback' }
-  });
-
-  let stopCount = 0;
-  let singleCount = 0;
-  let gapCount = 0;
-
-  const end = Math.max(1, safeRows.length - 1);
-  for (let i = 1; i < end; i++) {
-    const row = safeRows[i] || {};
-    const objType = String(row?.['object type'] ?? row?.object ?? '').trim().toLowerCase();
-    const isStop = objType === 'stop' || objType === 'sto';
-
-    if (isStop) {
-      stopCount++;
-      const stopSemidiaRaw = row?.semidia ?? row?.semiDiameter ?? row?.semiDia ?? row?.['semi diameter'] ?? row?.['Semi Diameter'];
-      const sdNum = Number(stopSemidiaRaw);
-      blocks.push({
-        blockId: `Stop-${stopCount}`,
-        blockType: 'Stop',
-        role: null,
-        constraints: {},
-        parameters: Number.isFinite(sdNum) && sdNum > 0 ? { semiDiameter: sdNum } : {},
-        variables: {},
-        metadata: { source: 'zemax-fallback' }
-      });
-
-      const tRaw = row?.thickness;
-      const tNum = Number(tRaw);
-      const hasGap = __coopt_isInfLike(tRaw) || (Number.isFinite(tNum) && Math.abs(tNum) > 1e-12);
-      if (hasGap) {
-        gapCount++;
-        blocks.push({
-          blockId: `Gap-${gapCount}`,
-          blockType: 'Gap',
-          role: null,
-          constraints: {},
-          parameters: { thickness: __coopt_isInfLike(tRaw) ? 'INF' : tNum, material: 'AIR' },
-          variables: {},
-          metadata: { source: 'zemax-fallback', from: 'stop-thickness' }
-        });
-      }
-      continue;
-    }
-
-    singleCount++;
-    const surfTypeRaw = String(row?.surfType ?? '').trim();
-    const surfType = surfTypeRaw || 'Spherical';
-    const radius = __coopt_isInfLike(row?.radius) ? 'INF' : (String(row?.radius ?? '').trim() === '' ? 'INF' : row.radius);
-    const tRaw = row?.thickness;
-    const tNum = Number(tRaw);
-    const thickness = __coopt_isInfLike(tRaw) ? 'INF' : (Number.isFinite(tNum) ? tNum : 0);
-    const material = String(row?.material ?? '').trim();
-    const conicNum = Number(row?.conic);
-
-    const params: any = {
-      radius,
-      thickness,
-      material,
-      surfType,
-      conic: Number.isFinite(conicNum) ? conicNum : 0,
-      semidia: row?.semidia ?? ''
-    };
-
-    const qconNradNum = Number(row?.qconNrad);
-    if (surfType === 'Qcon' && Number.isFinite(qconNradNum)) {
-      params.qconNrad = qconNradNum;
-    }
-
-    if (surfType === 'Toric') {
-      params.radiusX = __coopt_isInfLike(row?.radiusX) ? 'INF' : (String(row?.radiusX ?? '').trim() === '' ? 'INF' : row.radiusX);
-      params.radiusY = __coopt_isInfLike(row?.radiusY) ? 'INF' : (String(row?.radiusY ?? '').trim() === '' ? 'INF' : row.radiusY);
-      const axisNum = Number(row?.axis);
-      params.axis = Number.isFinite(axisNum) ? axisNum : 0;
-    }
-
-    for (let k = 1; k <= 10; k++) {
-      const n = Number(row?.[`coef${k}`]);
-      params[`coef${k}`] = Number.isFinite(n) ? n : 0;
-    }
-
-    blocks.push({
-      blockId: `SingleSurface-${singleCount}`,
-      blockType: 'SingleSurface',
-      role: null,
-      constraints: {},
-      parameters: params,
-      variables: {},
-      metadata: { source: 'zemax-fallback', rowIndex: i }
-    });
-  }
-
-  const imageSemidia = inferImageSemidia();
-  blocks.push({
-    blockId: 'ImageSurface-1',
-    blockType: 'ImageSurface',
-    role: null,
-    constraints: {},
-    parameters: Number.isFinite(imageSemidia as any) && (imageSemidia as number) > 0
-      ? { semidia: imageSemidia, semidiaMode: 'Auto', optimizeSemiDia: 'A' }
-      : { semidiaMode: 'Auto', optimizeSemiDia: 'A' },
-    variables: {},
-    metadata: { source: 'zemax-fallback' }
-  });
-
-  return blocks;
-}
-
-function __coopt_shouldAcceptDerivedBlocks(blocks: any[], rows: any[]): boolean {
-  if (!Array.isArray(blocks) || blocks.length === 0) return false;
-
-  const physicalBlocks = blocks.filter((block: any) => {
-    const blockType = String(block?.blockType ?? '').trim();
-    return blockType !== 'ObjectSurface' && blockType !== 'ObjectPlane' && blockType !== 'ImageSurface';
-  });
-
-  if (physicalBlocks.length === 0) return false;
-
-  const physicalRowCount = Math.max(0, (Array.isArray(rows) ? rows.length : 0) - 2);
-  if (physicalRowCount >= 4 && physicalBlocks.length <= 1) return false;
-
-  return true;
-}
-
-function __coopt_normalizeObjectDistanceInBlocks(blocks: any[]): any[] {
-  if (!Array.isArray(blocks)) return [];
-
-  let hasObjectSurface = false;
-  for (const block of blocks) {
-    if (!block || block.blockType !== 'ObjectSurface') continue;
-    hasObjectSurface = true;
-    const params = (block.parameters && typeof block.parameters === 'object')
-      ? block.parameters
-      : (block.parameters = {});
-
-    const modeRaw = String(params.objectDistanceMode ?? '').trim();
-    const infMode = __coopt_isInfLike(modeRaw);
-    if (infMode) {
-      params.objectDistanceMode = 'INF';
-      const dInf = Number(params.objectDistance);
-      if (Number.isFinite(dInf) && dInf > 0) params.objectDistance = dInf;
-      else params.objectDistance = __COOPT_DEFAULT_INF_OBJECT_DISTANCE_MM;
-      continue;
-    }
-
-    params.objectDistanceMode = 'Finite';
-    const d = Number(params.objectDistance);
-    if (Number.isFinite(d) && d > 0) params.objectDistance = d;
-    else delete params.objectDistance;
-  }
-
-  if (!hasObjectSurface) {
-    blocks.unshift({
-      blockId: 'ObjectSurface-1',
-      blockType: 'ObjectSurface',
-      role: null,
-      constraints: {},
-      parameters: { objectDistanceMode: 'Finite' },
-      variables: {},
-      metadata: { source: 'zemax-fallback', inserted: true }
-    });
-  }
-
-  return blocks;
 }
 
 function __cooptIsSemidiaMissing(row: any): boolean {
@@ -1419,33 +1051,12 @@ export function handleImportZemax(): void {
         const shouldRunSemidiaAutoFill = hasMissingSemidia || stopSemidiaWasMissing;
         const shouldRunImageSemidiaAutoFill = __cooptIsImageSemidiaMissing(rows);
 
-        let blocks: any[] = [];
-        try {
-          const derived = deriveBlocksFromLegacyOpticalSystemRows(rows);
-          const fatals = Array.isArray(derived?.issues)
-            ? derived.issues.filter((it: any) => it?.severity === 'fatal')
-            : [];
-          if (Array.isArray(derived?.blocks) && derived.blocks.length > 0 && fatals.length === 0 && __coopt_shouldAcceptDerivedBlocks(derived.blocks, rows)) {
-            blocks = __coopt_normalizeObjectDistanceInBlocks(derived.blocks);
-          } else {
-            blocks = [];
-            if (fatals.length > 0) {
-              console.warn('⚠️ [Zemax Import] deriveBlocks had fatals; using explicit rows only:', fatals);
-            } else if (Array.isArray(derived?.blocks) && derived.blocks.length > 0) {
-              console.warn('⚠️ [Zemax Import] derived blocks were too lossy; using explicit rows only.');
-            }
-          }
-        } catch (e) {
-          console.warn('⚠️ [Zemax Import] deriveBlocks failed; using explicit rows only:', e);
-          blocks = [];
-        }
-
         const payload = {
           configurations: [{
             id: 1,
             name: 'Config 1',
-            schemaVersion: BLOCK_SCHEMA_VERSION,
-            blocks,
+            schemaVersion: PRESCRIPTION_VERSION,
+            opticalSubsystems: /^\s*INT2P\s/m.test(picked.content) ? undefined : [createSequentialPrescription(rows)],
             source: sourceRows,
             object: objectRows,
             opticalSystem: rows,
@@ -1458,7 +1069,7 @@ export function handleImportZemax(): void {
               modified: now,
               locked: false,
               importedFrom: 'zemax',
-              importAnalyzeMode: blocks.length === 0,
+              importAnalyzeMode: true,
               importRowsPreferred: true
             }
           }],
@@ -1471,7 +1082,7 @@ export function handleImportZemax(): void {
         if (typeof (window as any).__loadAllDataObjectIntoApp !== 'function') {
           throw new Error('App loader is not ready. Please reload and try again.');
         }
-        const loaded = await (window as any).__loadAllDataObjectIntoApp(payload, { filename: syntheticFile.name });
+        const loaded = await (window as any).__loadAllDataObjectIntoApp({ configurations: payload }, { filename: syntheticFile.name });
         if (loaded) projectSaveTarget = undefined;
         if (!loaded) {
           throw new Error('Zemax import parsed, but app load step returned false.');
@@ -1495,11 +1106,6 @@ export function handleImportZemax(): void {
                   Promise.resolve((window as any).calculateImageSemiDiaFromChiefRays())
                     .then((ok: any) => {
                       if (ok === true) {
-                        try {
-                          if (typeof (window as any).refreshBlockInspector === 'function') {
-                            (window as any).refreshBlockInspector();
-                          }
-                        } catch (_) {}
                         try {
                           if (typeof (window as any).refreshAllUI === 'function') {
                             (window as any).refreshAllUI();
@@ -1595,33 +1201,12 @@ export function handleImportZemax(): void {
       const shouldRunSemidiaAutoFill = hasMissingSemidia || stopSemidiaWasMissing;
       const shouldRunImageSemidiaAutoFill = __cooptIsImageSemidiaMissing(rows);
 
-      let blocks: any[] = [];
-      try {
-        const derived = deriveBlocksFromLegacyOpticalSystemRows(rows);
-        const fatals = Array.isArray(derived?.issues)
-          ? derived.issues.filter((it: any) => it?.severity === 'fatal')
-          : [];
-        if (Array.isArray(derived?.blocks) && derived.blocks.length > 0 && fatals.length === 0 && __coopt_shouldAcceptDerivedBlocks(derived.blocks, rows)) {
-          blocks = __coopt_normalizeObjectDistanceInBlocks(derived.blocks);
-        } else {
-          blocks = [];
-          if (fatals.length > 0) {
-            console.warn('⚠️ [Zemax Import] deriveBlocks had fatals; using explicit rows only:', fatals);
-          } else if (Array.isArray(derived?.blocks) && derived.blocks.length > 0) {
-            console.warn('⚠️ [Zemax Import] derived blocks were too lossy; using explicit rows only.');
-          }
-        }
-      } catch (e) {
-        console.warn('⚠️ [Zemax Import] deriveBlocks failed; using explicit rows only:', e);
-        blocks = [];
-      }
-
       const payload = {
         configurations: [{
           id: 1,
           name: 'Config 1',
-          schemaVersion: BLOCK_SCHEMA_VERSION,
-          blocks,
+          schemaVersion: PRESCRIPTION_VERSION,
+          opticalSubsystems: /^\s*INT2P\s/m.test(otx) ? undefined : [createSequentialPrescription(rows)],
           source: sourceRows,
           object: objectRows,
           opticalSystem: rows,
@@ -1634,7 +1219,7 @@ export function handleImportZemax(): void {
             modified: now,
             locked: false,
             importedFrom: 'zemax',
-            importAnalyzeMode: blocks.length === 0,
+            importAnalyzeMode: true,
             importRowsPreferred: true
           }
         }],
@@ -1647,7 +1232,7 @@ export function handleImportZemax(): void {
       if (typeof (window as any).__loadAllDataObjectIntoApp !== 'function') {
         throw new Error('App loader is not ready. Please reload and try again.');
       }
-      const loaded = await (window as any).__loadAllDataObjectIntoApp(payload, { filename: file.name });
+      const loaded = await (window as any).__loadAllDataObjectIntoApp({ configurations: payload }, { filename: file.name });
       if (loaded) projectSaveTarget = undefined;
       if (!loaded) {
         throw new Error('Zemax import parsed, but app load step returned false.');
@@ -1671,11 +1256,6 @@ export function handleImportZemax(): void {
                 Promise.resolve((window as any).calculateImageSemiDiaFromChiefRays())
                   .then((ok: any) => {
                     if (ok === true) {
-                      try {
-                        if (typeof (window as any).refreshBlockInspector === 'function') {
-                          (window as any).refreshBlockInspector();
-                        }
-                      } catch (_) {}
                       try {
                         if (typeof (window as any).refreshAllUI === 'function') {
                           (window as any).refreshAllUI();
@@ -1988,7 +1568,7 @@ export function handleOptimize(): void {
         : null;
       const preRunVariableCount = (() => {
         try {
-          const vars = listDesignVariablesFromBlocks(activeConfig || {});
+          const vars = listDesignVariables(activeConfig || {});
           return Array.isArray(vars) ? vars.length : 0;
         } catch (_) {
           return 0;
@@ -2005,13 +1585,8 @@ export function handleOptimize(): void {
 
       const opticalSystemRows = (() => {
         try {
-          const blocks = Array.isArray(activeConfig?.blocks) ? activeConfig.blocks : [];
-          if (blocks.length > 0 && typeof (window as any).expandBlocksToOpticalSystemRows === 'function') {
-            const expanded = (window as any).expandBlocksToOpticalSystemRows(blocks);
-            if (expanded && Array.isArray(expanded.rows) && expanded.rows.length > 0) {
-              return expanded.rows;
-            }
-          }
+          const rows = primaryTraceRows(activeConfig);
+          if (rows?.length) return rows;
         } catch (_) {}
         return (window as any).getOpticalSystemRows
           ? (window as any).getOpticalSystemRows((window as any).tableOpticalSystem)
@@ -2406,7 +1981,7 @@ export function handleRender3D(): void {
           try {
             const cm = (window as any).ConfigurationManager;
             if (cm && typeof cm.saveCurrentToActiveConfiguration === 'function') {
-              cm.saveCurrentToActiveConfiguration({ syncExpandedRowsToBlocks: false });
+              cm.saveCurrentToActiveConfiguration();
             }
           } catch (_) {}
 
@@ -2428,7 +2003,7 @@ export function handleRender3D(): void {
         try {
           const cm = (window as any).ConfigurationManager;
           if (cm && typeof cm.saveCurrentToActiveConfiguration === 'function') {
-            cm.saveCurrentToActiveConfiguration({ syncExpandedRowsToBlocks: false });
+            cm.saveCurrentToActiveConfiguration();
           }
         } catch (_) {}
         try { w.popup3DWindow.close(); } catch (_) {}
@@ -2438,7 +2013,7 @@ export function handleRender3D(): void {
       try {
         const cm = (window as any).ConfigurationManager;
         if (cm && typeof cm.saveCurrentToActiveConfiguration === 'function') {
-          cm.saveCurrentToActiveConfiguration({ syncExpandedRowsToBlocks: false });
+          cm.saveCurrentToActiveConfiguration();
         }
       } catch (_) {}
 

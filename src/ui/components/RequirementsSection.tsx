@@ -81,16 +81,15 @@ const getSurfaceOptions = (row: RequirementRow, includeTotal = false, includeIma
   return options;
 };
 
-const getBlocks = (configId: any): any[] => {
+const getSubsystems = (configId: any): any[] => {
   try {
-    const blocks = (window as any).systemRequirementsEditor?._getBlocksForConfigHint?.(configId);
+    const blocks = (window as any).systemRequirementsEditor?._getSubsystemsForConfigHint?.(configId);
     return Array.isArray(blocks) ? blocks : [];
   } catch (_) { return []; }
 };
 
-const getBlockLabel = (block: any, index: number): string => {
-  const type = String(block?.blockType ?? '').trim();
-  return type ? `${type === 'PositiveLens' ? 'Lens' : type}-${index + 1}` : String(block?.blockId ?? index + 1);
+const getSystemLabel = (block: any, index: number): string => {
+  return String(block?.name ?? block?.id ?? index + 1);
 };
 
 const getElementAndGapOptions = (row: RequirementRow, kind: 'elements' | 'gaps' | 'both'): SelectOption[] => {
@@ -475,16 +474,16 @@ function RequirementDetails({ row, rows, patch, configurationOptions, wavelength
     }
     if (label === 'Scope') {
       const options = getSurfaceOptions(row, true);
-      getBlocks(row.configId).forEach((block, index) => {
-        const blockId = String(block?.blockId ?? '').trim();
-        if (blockId) options.push({ value: blockId, label: `${getBlockLabel(block, index)} (Block)` });
+      getSubsystems(row.configId).forEach((block, index) => {
+        const blockId = String(block?.id ?? '').trim();
+        if (blockId) options.push({ value: blockId, label: `${getSystemLabel(block, index)}` });
         const zoomGroup = String(block?.parameters?.zoomGroup ?? '').trim();
         if (zoomGroup && !options.some((option) => option.value === `ZG:${zoomGroup}`)) options.push({ value: `ZG:${zoomGroup}`, label: `${zoomGroup} (Zoom Group)` });
       });
       return options;
     }
     if (((label === 'S1' || label === 'S2' || description.includes('Surface')) && !(operand === 'PP1' || operand === 'PP2')) || ((operand === 'PP1' || operand === 'PP2') && row.param4 !== 'ZG' && (key === 'param2' || key === 'param3'))) return getSurfaceOptions(row, label === 'S1');
-    if ((operand === 'PP1' || operand === 'PP2') && row.param4 === 'ZG' && key === 'param2') return [{ value: '', label: '(select zoom group)' }, ...Array.from(new Set(getBlocks(row.configId).map((block) => String(block?.parameters?.zoomGroup ?? '').trim()).filter(Boolean))).map((value) => ({ value, label: value }))];
+    if ((operand === 'PP1' || operand === 'PP2') && row.param4 === 'ZG' && key === 'param2') return [{ value: '', label: '(select zoom group)' }, ...Array.from(new Set(getSubsystems(row.configId).map((block) => String(block?.parameters?.zoomGroup ?? '').trim()).filter(Boolean))).map((value) => ({ value, label: value }))];
     if (operand === 'REQMATH' && (key === 'param1' || key === 'param3')) return [{ value: '', label: '(select requirement)' }, ...rows.filter((entry) => entry.rowType !== 'memo').map((entry) => ({ value: String(entry.id), label: `${entry.id}: ${operandLabel(String(entry.operand || 'Requirement'))}${String(entry.id) === String(row.id) ? ' (self)' : ''}` }))];
     if (operand === 'REQMATH' && key === 'param2') return ['+', '-', '*', '/'].map((value) => ({ value, label: value }));
     if (key === 'param1' && operand === 'EDGE') return getElementAndGapOptions(row, 'elements');
@@ -504,11 +503,11 @@ function RequirementDetails({ row, rows, patch, configurationOptions, wavelength
     const label = String(parameter?.label || `P${index + 1}`).replace(/Object/g, 'Field');
     if ((row.operand === 'PP1' || row.operand === 'PP2') && row.param4 === 'ZG' && key === 'param3') return null;
     if (row.operand === 'EFL' && key === 'param2') {
-      const blocks = getBlocks(row.configId);
+      const blocks = getSubsystems(row.configId);
       const options: SelectOption[] = [{ value: 'ALL', label: 'All blocks' }];
       blocks.forEach((block, blockIndex) => {
-        const blockId = String(block?.blockId ?? '').trim();
-        if (blockId) options.push({ value: blockId, label: getBlockLabel(block, blockIndex) });
+        const blockId = String(block?.id ?? '').trim();
+        if (blockId) options.push({ value: blockId, label: getSystemLabel(block, blockIndex) });
         const zoomGroup = String(block?.parameters?.zoomGroup ?? '').trim();
         if (zoomGroup && !options.some((option) => option.value === zoomGroup)) options.push({ value: zoomGroup, label: `${zoomGroup} (Zoom Group)` });
       });

@@ -1,73 +1,7 @@
 import { setUiLabel } from '../src/shared/ui-language.ts';
 import { miscellaneousDB, oharaGlassDB, schottGlassDB, calculateRefractiveIndex, calculateRefractiveIndexHikari, getGlassDataWithSellmeier, getAllGlassDatabases, getPrimaryWavelength } from './glass.ts';
 import { loadSystemConfigurations, saveSystemConfigurations, loadActiveConfigurationToTables, getActiveConfiguration } from './table-configuration.ts';
-import { configurationHasBlocks, validateBlocksConfiguration, expandBlocksToOpticalSystemRows, deriveBlocksFromLegacyOpticalSystemRows } from './block-schema.ts';
 import { requestUpdateSurfaceNumberSelect } from '../core/window-facade.ts';
-
-let __cooptPersistEditedRowsToBlocksTimer: ReturnType<typeof setTimeout> | null = null;
-
-function __cooptRunPersistEditedOpticalRowsToBlocks(): void {
-  try {
-    const rows = (tableOpticalSystem && typeof tableOpticalSystem.getData === 'function')
-      ? tableOpticalSystem.getData()
-      : [];
-    if (!Array.isArray(rows) || rows.length === 0) return;
-    if (typeof window.__cooptSyncRowsBackToActiveBlocks === 'function') {
-      window.__cooptSyncRowsBackToActiveBlocks(rows);
-    }
-  } catch (_) {}
-}
-
-function schedulePersistEditedOpticalRowsToBlocks(): void {
-  try {
-    const activeConfig = (typeof getActiveConfiguration === 'function') ? getActiveConfiguration() : null;
-    if (!activeConfig || !configurationHasBlocks(activeConfig)) {
-      return;
-    }
-  } catch (_) {
-    return;
-  }
-
-  if (__cooptPersistEditedRowsToBlocksTimer !== null) {
-    clearTimeout(__cooptPersistEditedRowsToBlocksTimer);
-  }
-
-  __cooptPersistEditedRowsToBlocksTimer = setTimeout(() => {
-    __cooptPersistEditedRowsToBlocksTimer = null;
-    __cooptRunPersistEditedOpticalRowsToBlocks();
-  }, 120);
-}
-
-// Flush a pending debounced rows->blocks sync immediately.
-// Safe no-op when nothing is pending. This must run before any block
-// re-expansion / table reload so that a just-made surface edit (e.g. a
-// Qcon->Spherical surfType change) is persisted to the canonical block
-// BEFORE the blocks are re-expanded. Otherwise the reload regenerates the
-// row from the stale (still-Qcon) block and the pending timer then writes
-// that reverted value back, silently discarding the user's edit.
-function flushPendingEditedOpticalRowsToBlocks(): void {
-  if (__cooptPersistEditedRowsToBlocksTimer === null) return;
-  clearTimeout(__cooptPersistEditedRowsToBlocksTimer);
-  __cooptPersistEditedRowsToBlocksTimer = null;
-  __cooptRunPersistEditedOpticalRowsToBlocks();
-}
-
-try {
-  if (typeof window !== 'undefined') {
-    (window as any).__cooptFlushPendingRowsToBlocks = flushPendingEditedOpticalRowsToBlocks;
-  }
-} catch (_) {}
-
-function shouldDisableExpandedOpticalSystemUI() {
-  try {
-    // Blocks are canonical. When present, do not generate Expanded Optical System UI.
-    // This prevents surface-table drift and enforces the Design Intent workflow.
-    const cfg = (typeof getActiveConfiguration === 'function') ? getActiveConfiguration() : null;
-    return !!cfg && configurationHasBlocks(cfg);
-  } catch {
-    return false;
-  }
-}
 
 function createNoopOpticalSystemTable() {
   let _data = [];
@@ -476,14 +410,6 @@ updateObjectTypes(initialData);
 
 // 表の構成
 export let tableOpticalSystem;
-
-const __DISABLE_EXPANDED_OPTICAL_SYSTEM_UI = shouldDisableExpandedOpticalSystemUI();
-
-if (__DISABLE_EXPANDED_OPTICAL_SYSTEM_UI) {
-  try {
-
-  } catch (_) {}
-}
 
 // --- Dynamic column header support (surfType-dependent) ---
 // Some UI paths (row/cell selection, surfType edit) call updateCoefTitles()/updateTitlesForCoordTrans().
@@ -1169,41 +1095,12 @@ let tabulatorOptions = {
     ]
   }; // ←columns配列の直後はオプションオブジェクトの終端
 
-  // Tabulatorインスタンスを作成 (disabled when Blocks exist)
-  if (__DISABLE_EXPANDED_OPTICAL_SYSTEM_UI) {
+  try {
+    const element = typeof document !== 'undefined' && document.getElementById('table-optical-system');
+    tableOpticalSystem = element ? new Tabulator(element, tabulatorOptions) : createNoopOpticalSystemTable();
+  } catch (error) {
+    console.warn('Table initialization failed.', error);
     tableOpticalSystem = createNoopOpticalSystemTable();
-  } else {
-    try {
-      tableOpticalSystem = new Tabulator('#table-optical-system', tabulatorOptions);
-    } catch (error) {
-      console.warn('Tabulator initialization failed. Falling back to noop table.', error);
-      tableOpticalSystem = createNoopOpticalSystemTable();
-    }
-  }
-
-  // In Blocks-only mode, the optical system table is a no-op UI, but downstream
-  // evaluation (chief ray / PSF) still expects tableOpticalSystem.getData() to
-  // return the expanded surface rows. Seed it here so it is never empty.
-  if (__DISABLE_EXPANDED_OPTICAL_SYSTEM_UI) {
-    try {
-      let rows = Array.isArray(initialData) ? initialData : [];
-      const cfg = (typeof getActiveConfiguration === 'function') ? getActiveConfiguration() : null;
-      if (cfg && configurationHasBlocks(cfg) && Array.isArray(cfg.blocks)) {
-        const expanded = expandBlocksToOpticalSystemRows(cfg.blocks);
-        const fatals = Array.isArray(expanded?.issues) ? expanded.issues.filter(i => i && i.severity === 'fatal') : [];
-        if (Array.isArray(expanded?.rows) && fatals.length === 0) {
-          rows = expanded.rows;
-        }
-      }
-      // Ensure ids exist for updateRow().
-      try { renumberIds(rows); } catch (_) {}
-      try { updateObjectTypes(rows); } catch (_) {}
-      if (typeof tableOpticalSystem.setData === 'function') {
-        tableOpticalSystem.setData(rows);
-      }
-    } catch (_) {
-      // ignore
-    }
   }
 
   try {
@@ -1214,14 +1111,14 @@ let tabulatorOptions = {
   // console.log(tableOpticalSystem); // Tabulatorインスタンスが出力されるか確認
 
   // Tabulatorエラーハンドリング
-  if (!__DISABLE_EXPANDED_OPTICAL_SYSTEM_UI) {
+  {
     tableOpticalSystem.on("error", function(error) {
       console.warn("Tabulator error:", error);
     });
   }
 
   // 初期化完了後にイベントリスナーを設定
-  if (!__DISABLE_EXPANDED_OPTICAL_SYSTEM_UI) tableOpticalSystem.on("tableBuilt", function(){
+  tableOpticalSystem.on("tableBuilt", function(){
     // console.log("Optical System Tabulator initialized successfully");
 
     const updateDynamicHeadersForSurfType = (surfTypeValue) => {
@@ -1446,21 +1343,6 @@ function hasAutoImageSemiDiaEnabled(): boolean {
       if (rowOpt === 'a' || rowOpt === 'auto') return true;
     }
   } catch (_) {}
-
-  try {
-    if (typeof loadSystemConfigurations === 'function') {
-      const systemConfig = loadSystemConfigurations();
-      const activeId = systemConfig?.activeConfigId;
-      const cfg = Array.isArray(systemConfig?.configurations)
-        ? systemConfig.configurations.find((c) => c && c.id === activeId)
-        : null;
-      const blocks = Array.isArray(cfg?.blocks) ? cfg.blocks : null;
-      const imgBlock = blocks ? [...blocks].reverse().find((b) => b && String(b.blockType ?? '') === 'ImageSurface') : null;
-      const blkOpt = String(imgBlock?.parameters?.optimizeSemiDia ?? '').trim().toLowerCase();
-      return blkOpt === 'a' || blkOpt === 'auto';
-    }
-  } catch (_) {}
-
   return false;
 }
 
@@ -1846,7 +1728,7 @@ tableOpticalSystem.on("cellEdited", function(cell){
     const rowData = row.getData();
     const value = cell.getValue();
 
-    schedulePersistEditedOpticalRowsToBlocks();
+
 
     // If a user switches an existing surface to Coord Break, the row often already has
     // semidia/material/etc from a refractive surface. Because Coord Break reuses these
@@ -2721,30 +2603,6 @@ async function calculateImageSemiDiaFromChiefRays() {
         let shouldAuto = (rowOpt === 'A' || rowOpt === 'a');
 
         if (!shouldAuto) {
-          try {
-            if (typeof loadSystemConfigurations === 'function') {
-              const systemConfig = loadSystemConfigurations();
-              const activeId = systemConfig?.activeConfigId;
-              const cfg = Array.isArray(systemConfig?.configurations)
-                ? systemConfig.configurations.find(c => c && c.id === activeId)
-                : null;
-              const blocks = Array.isArray(cfg?.blocks) ? cfg.blocks : null;
-              const imgBlock = blocks ? [...blocks].reverse().find(b => b && String(b.blockType ?? '') === 'ImageSurface') : null;
-              const blkOptRaw = imgBlock?.parameters?.optimizeSemiDia;
-              const blkOpt = String(blkOptRaw ?? '').trim();
-              if (blkOpt === 'A' || blkOpt === 'a' || blkOpt.toUpperCase() === 'AUTO') {
-                shouldAuto = true;
-                // Best-effort: keep table row consistent for later checks.
-                const imageId = imageSurface?.id;
-                if (imageId !== null && imageId !== undefined) {
-                  try { tableOpticalSystem.updateRow(imageId, { optimizeSemiDia: 'A' }); } catch (_) {}
-                }
-              }
-            }
-          } catch (_) {}
-        }
-
-        if (!shouldAuto) {
           return false;
         }
 
@@ -2753,31 +2611,13 @@ async function calculateImageSemiDiaFromChiefRays() {
           const currentSemidia = Number(imageSurface?.semidia);
           const sameAsCurrent = Number.isFinite(currentSemidia) && Math.abs(currentSemidia - Number(maxHeight)) < 1e-9;
 
-          // Also persist into Blocks (Design Intent canonical) when available.
-          try {
-            if (typeof loadSystemConfigurations === 'function') {
-              const systemConfig = loadSystemConfigurations();
-              const activeId = systemConfig?.activeConfigId;
-              const cfgIdx = Array.isArray(systemConfig?.configurations)
-                ? systemConfig.configurations.findIndex(c => c && c.id === activeId)
-                : -1;
-              const activeCfg = cfgIdx >= 0 ? systemConfig.configurations[cfgIdx] : null;
-              if (activeCfg && Array.isArray(activeCfg.blocks)) {
-                const imgBlock = [...activeCfg.blocks].reverse().find(b => b && String(b.blockType ?? '') === 'ImageSurface');
-                if (imgBlock) {
-                  const prev = Number(imgBlock?.parameters?.semidia);
-                  if (!Number.isFinite(prev) || Math.abs(prev - Number(maxHeight)) > 1e-9) {
-                    if (!imgBlock.parameters || typeof imgBlock.parameters !== 'object') imgBlock.parameters = {};
-                    imgBlock.parameters.semidia = maxHeight;
-                    if (!activeCfg.metadata || typeof activeCfg.metadata !== 'object') activeCfg.metadata = {};
-                    activeCfg.metadata.modified = new Date().toISOString();
-                    saveSystemConfigurations(systemConfig);
-                  }
-                }
-              }
-            }
-          } catch (e) {
-            console.warn('⚠️ Failed to persist auto semidia into blocks:', e);
+          const project = loadSystemConfigurations();
+          const config = project.configurations.find(c => String(c.id) === String(project.activeConfigId));
+          const group = config?.opticalSubsystems?.find(g => g.id === 'sequential');
+          const image = group?.source === 'rows' ? group.rows.find(r => r['object type'] === 'Image') : undefined;
+          if (image && Number(image.semidia) !== maxHeight) {
+            image.semidia = maxHeight;
+            saveSystemConfigurations(project);
           }
 
           // isUpdatingFromCellEditフラグをオフにして更新
@@ -3331,15 +3171,6 @@ export function mountTableOpticalSystemIfReady(): boolean {
       return true;
     }
     
-    if (shouldDisableExpandedOpticalSystemUI()) {
-      tableOpticalSystem = createNoopOpticalSystemTable();
-      try {
-        if (typeof window !== 'undefined') {
-          (window as any).tableOpticalSystem = tableOpticalSystem;
-        }
-      } catch (_) {}
-      return true;
-    }
 
     const prevRows = (() => {
       try {
@@ -3352,16 +3183,13 @@ export function mountTableOpticalSystemIfReady(): boolean {
     })();
 
     try {
-      tableOpticalSystem = new Tabulator(`#${container.id}`, tabulatorOptions as any);
+      tableOpticalSystem = new Tabulator(container, prevRows.length ? {...tabulatorOptions, data:prevRows} : tabulatorOptions);
       try { (container as any).tabulator = tableOpticalSystem; } catch (_) {}
       try {
         if (typeof window !== 'undefined') {
           (window as any).tableOpticalSystem = tableOpticalSystem;
         }
       } catch (_) {}
-      if (prevRows.length > 0 && typeof tableOpticalSystem.setData === 'function') {
-        tableOpticalSystem.setData(prevRows);
-      }
     } catch (mountError) {
       console.warn('Failed to re-mount optical system table. Falling back to existing instance.', mountError);
       return false;

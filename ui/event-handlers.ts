@@ -1,3 +1,4 @@
+import { primaryTraceRows } from '../data/optical-subsystems';
 import { installAppearance } from '../src/shared/appearance.ts';
 // Typed window reference to avoid TypeScript 'as any' syntax in compiled output
 declare global {
@@ -47,7 +48,7 @@ import { PSFPlotter } from '../evaluation/psf/psf-plot.ts';
 import { createOPDCalculator, createWavefrontAnalyzer, WavefrontAberrationAnalyzer } from '../evaluation/wavefront/wavefront.ts';
 import { PSFCalculator } from '../evaluation/psf/psf-calculator.ts';
 import { calculateFocalLength, calculateParaxialData, findStopSurfaceIndex, calculateImageSpaceDiffractionParams } from '../raytracing/core/ray-paraxial.ts';
-import { DEFAULT_STOP_SEMI_DIAMETER } from '../data/block-schema.ts';
+import { DEFAULT_STOP_SEMI_DIAMETER } from '../data/surface-schema.ts';
 import { loadSystemConfigurations, shouldPreferImportedOpticalRows } from '../data/table-configuration.ts';
 import { requestUpdateSurfaceNumberSelect } from '../core/window-facade.ts';
 import { showThroughFocusMTFDiagram } from '../evaluation/mtf-plot.ts';
@@ -121,14 +122,7 @@ function collectPopupRowsFromMainWindow(): {
             let snapshotOpticalRows: any[] = Array.isArray(activeConfig?.opticalSystem)
                 ? activeConfig.opticalSystem.map((row: any) => (row && typeof row === 'object') ? { ...row } : row)
                 : [];
-            if (!shouldPreferImportedOpticalRows(activeConfig) && Array.isArray(activeConfig?.blocks) && activeConfig.blocks.length > 0) {
-                const expanded = w.expandBlocksToOpticalSystemRows
-                    ? w.expandBlocksToOpticalSystemRows(activeConfig.blocks)
-                    : null;
-                if (Array.isArray(expanded?.rows) && expanded.rows.length > 0) {
-                    snapshotOpticalRows = expanded.rows.map((row: any) => (row && typeof row === 'object') ? { ...row } : row);
-                }
-            }
+            snapshotOpticalRows = primaryTraceRows(activeConfig) ?? snapshotOpticalRows;
             const snapshotObjectRows: any[] = Array.isArray(activeConfig?.object)
                 ? activeConfig.object.map((row: any) => (row && typeof row === 'object') ? { ...row } : row)
                 : [];

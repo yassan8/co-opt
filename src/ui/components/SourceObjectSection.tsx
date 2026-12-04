@@ -29,7 +29,6 @@ function getActiveConfigurationSnapshot(): Configuration | null {
 function notifyAnalysisInputSetsChanged(): void {
   window.dispatchEvent(new CustomEvent('coopt:analysis-input-sets-updated'));
   window.dispatchEvent(new CustomEvent('coopt:system-configurations-updated'));
-  try { (window as any).refreshBlockInspector?.(); } catch (_) {}
 }
 
 function AnalysisSetToolbar({ kind }: { kind: AnalysisSetKind }) {

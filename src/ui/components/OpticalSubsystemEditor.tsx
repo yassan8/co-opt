@@ -1,18 +1,16 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { isCurrentProject } from '../../../data/project-format';
+import { useEffect, useState } from 'react';
 import { getActiveConfiguration, loadSystemConfigurations, type Configuration } from '../../../data/table-configuration';
 import { canConnectSubsystems, connectedSubsystems, createRowSubsystem, editPrescriptionSurface, lensSurface, opticalSubsystems, prescriptionConnections, prescriptionValue, type OpticalSubsystem, type SubsystemConnection } from '../../../data/optical-subsystems';
 import { asphereFamily, editConfigurationLensValue, lensFields, lensValue, lensValueState, supportsLensField, surfaceIdentity } from '../../../data/configuration-lens-values';
 import { commitSubsystemChange, currentLensTarget, firstLensTarget, openLensConfiguration, selectLensTarget, useLensEditScope, useLensTarget } from '../../app/configuration-lens-session';
-import { expandBlocksToOpticalSystemRows } from '../../../data/block-schema';
 import { uiText } from '../../shared/ui-language';
 import { SubsystemLensDataEditor } from './SubsystemLensDataEditor';
 import { ConfigurationLensValues } from './ConfigurationLensValues';
 import { LensOptimizeAction } from './LensOptimizeAction';
-import {designFaces,SurfaceList} from './DesignSurfaceList';
-import { LensSheet } from './LensSheet';
-import { DESIGN_CONNECTION_SELECTED_EVENT } from '../../app/nonsequential-render-overlay';
+import {designFaces} from './DesignSurfaceList';
 
-type IntentTab='lens'|'connections'|'components'|'configurations';
+type IntentTab='lens'|'connections'|'configurations';
 type EditorProps = {
   active: IntentTab;
   panelId: string;
@@ -20,10 +18,9 @@ type EditorProps = {
   openExtended?: () => void;
   openTab:(tab:IntentTab)=>void;
   manageConfigurations?:()=>void;
-  blockTools:ReactNode;
 };
 
-export function OpticalSubsystemEditor({active, panelId, openLens, openExtended,openTab,manageConfigurations,blockTools}: EditorProps) {
+export function OpticalSubsystemEditor({active, panelId, openLens, openExtended,openTab,manageConfigurations}: EditorProps) {
   const [config, setConfig] = useState(getActiveConfiguration);
   const [error, setError] = useState('');
   const [selectedId, setSelectedId] = useState('');
@@ -31,50 +28,35 @@ export function OpticalSubsystemEditor({active, panelId, openLens, openExtended,
   const target = useLensTarget();
   const [newName, setNewName] = useState('');
   const [adding, setAdding] = useState(false);
+  const [importOptions, setImportOptions] = useState<Array<{name:string;rows:Configuration['opticalSystem']}>>([]);
+  const [importIndex, setImportIndex] = useState(0);
   const [fromId, setFromId] = useState('');
   const [toId, setToId] = useState('');
   const [connecting, setConnecting] = useState(false);
   const [align, setAlign] = useState(true);
   const [relatedOnly,setRelatedOnly]=useState(false);
-  const [blockSurface,setBlockSurface]=useState<{configId:Configuration['id'];blockId:string}|null>(null);
-  const [derivedIndex,setDerivedIndex]=useState(0);
-  const [blocksOpen,setBlocksOpen]=useState(false);
   useEffect(() => {
     const refresh = () => setConfig(getActiveConfiguration());
     window.addEventListener('coopt:system-configurations-updated', refresh);
     window.addEventListener('storage', refresh);
-    const projectLoaded=()=>{setSelectedId('');setAdding(false);setConnecting(false);setRelatedOnly(false);setBlockSurface(null);setBlocksOpen(false);setNewName('');refresh();};
-    const revealBlocks=()=>setBlocksOpen(true);
-    window.addEventListener(DESIGN_CONNECTION_SELECTED_EVENT,revealBlocks);
+    const projectLoaded=()=>{setSelectedId('');setAdding(false);setConnecting(false);setRelatedOnly(false);setNewName('');setImportOptions([]);refresh();};
     window.addEventListener('coopt:project-replaced',projectLoaded);
     return () => {
       window.removeEventListener('coopt:system-configurations-updated', refresh);
       window.removeEventListener('storage', refresh);
       window.removeEventListener('coopt:project-replaced',projectLoaded);
-      window.removeEventListener(DESIGN_CONNECTION_SELECTED_EVENT,revealBlocks);
     };
   }, []);
-  useEffect(()=>{if(active!=='lens') setBlockSurface(null);},[active]);
   useEffect(()=>{
     if(config && !currentLensTarget()){
       const first=opticalSubsystems(config)[0];
       if(first) selectLensTarget(firstLensTarget(config,first.id));
     }
   },[config]);
-  useEffect(()=>{
-    const open=(e:Event)=>{
-      const blockId=(e as CustomEvent<string>).detail;
-      const current=getActiveConfiguration();
-      if(!current?.blocks?.some(b=>b.blockId===blockId)) return;
-      setBlockSurface({configId:current.id,blockId});setDerivedIndex(0);openLens();
-    };
-    window.addEventListener('coopt:open-block-prescription',open);
-    return ()=>window.removeEventListener('coopt:open-block-prescription',open);
-  },[openLens]);
   if (!config) return null;
   const groups = opticalSubsystems(config);
   const selected = groups.find(g => g.id === (target?.groupId || selectedId)) ?? (target ? undefined : groups[0]);
-  const faces=active==='components'||active==='configurations'?designFaces(config,selected):[];
+  const faces=active==='configurations'?designFaces(config,selected):[];
   const face=faces.find(f=>f.id===target?.surfaceId);
   const selectGroup = (id: string) => {
     selectLensTarget(firstLensTarget(getActiveConfiguration(),id));setSelectedId(id);
@@ -103,13 +85,17 @@ export function OpticalSubsystemEditor({active, panelId, openLens, openExtended,
   };
   const addFile = async (file?: File) => {
     if (!file) return;
+    setImportOptions([]);
     try {
       const project = JSON.parse(await file.text());
+      if (!isCurrentProject(project)) throw Error(uiText('No surface prescription found'));
       const system = project.configurations;
-      const cfg = system?.configurations?.find((c: any) => String(c.id) === String(system.activeConfigId)) ?? system?.configurations?.[0] ?? project;
-      const rows = cfg.opticalSystem?.length ? cfg.opticalSystem : cfg.blocks?.length ? expandBlocksToOpticalSystemRows(cfg.blocks).rows : null;
-      if (!Array.isArray(rows) || !rows.length || rows.some(row => !row || typeof row !== 'object')) throw new Error(uiText('No surface prescription found'));
-      add(cfg.name || file.name, rows);
+      const cfg = system?.configurations?.find((c: any) => String(c.id) === String(system.activeConfigId));
+      const options = (cfg.opticalSubsystems ?? []).filter((group: OpticalSubsystem) => group.source === 'rows');
+      const prescriptions = options;
+      if (!prescriptions.length || prescriptions.some((item: {rows:unknown[]}) => !Array.isArray(item.rows) || !item.rows.length || item.rows.some(row => !row || typeof row !== 'object'))) throw Error(uiText('No surface prescription found'));
+      if (prescriptions.length === 1) add(prescriptions[0].name, prescriptions[0].rows);
+      else { setImportIndex(0); setImportOptions(prescriptions); }
     } catch (cause) { setError(String(cause)); }
   };
   const prescribed = prescriptionConnections(groups);
@@ -133,21 +119,7 @@ export function OpticalSubsystemEditor({active, panelId, openLens, openExtended,
     {!face && <option value="">{uiText('Select a surface')}</option>}
     {faces.map(f=><option value={f.id} key={f.id}>S{f.number}{f.label?' · '+f.label:''}</option>)}</select></label>;
   const openLinks=()=>{setRelatedOnly(true);if(selected) setFromId(selected.id);openTab('connections');};
-  const blockId=blockSurface?.configId===config.id?blockSurface.blockId:undefined;
-  const showDerived=active==='lens' && !!config.blocks?.length && (!!blockId || !groups.length);
-  const derived=showDerived ? expandBlocksToOpticalSystemRows(config.blocks).rows.map((row,i)=>({row,i}))
-    .filter(({row})=>!blockId || row._blockId===blockId) : [];
-  const blockRow=derived[Math.min(derivedIndex,derived.length-1)];
-  const openBlock=(id:string)=>{
-    setBlocksOpen(true);openTab('components');
-    requestAnimationFrame(()=>{
-      const row=Array.from(document.querySelectorAll<HTMLElement>('#block-inspector .block-inspector-row')).find(el=>el.dataset.blockId===id);
-      if(!row) return;
-      if(!row.classList.contains('selected')) row.click();
-      document.querySelector<HTMLElement>('#block-inspector .block-inspector-row.selected')?.scrollIntoView({block:'nearest'});
-    });
-  };
-  const showAdd = adding || !groups.length && !config.blocks?.length;
+  const showAdd = adding || !groups.length;
   const showConnect = groups.length >= 2 && (connecting || !edges.length);
   const endpointButton = (group: OpticalSubsystem, exit: boolean) => {
     const index = group.source === 'rows' && exit ? group.rows.length-1 : 0;
@@ -159,17 +131,18 @@ export function OpticalSubsystemEditor({active, panelId, openLens, openExtended,
         openLens();
       }}>{uiText(group.name)} · S{number}</button>;
   };
-  return <section className="optical-subsystems" data-has-blocks={!!config.blocks?.length} data-manages-layout={groups.length > 0 && !config.blocks?.length} data-has-routes={groups.some(g => g.source === 'route')} aria-label={uiText('Subsystem design')}>
+  return <section className="optical-subsystems" data-has-routes={groups.some(g => g.source === 'route')} aria-label={uiText('Subsystem design')}>
     <div id={panelId+'-lens'} role="tabpanel" aria-labelledby={panelId+'-tab-lens'} hidden={active!=='lens'}>
     <section className="subsystem-editor-section" aria-label={uiText('Lens data editor')}>
       <div className="di-context-strip">
       {configPicker}
       {groupPicker}
+      {selected && <button type="button" onClick={openLinks}>{uiText('Connections of this system')}</button>}
         {selected?.source==='rows' && <label>{uiText('Edit scope')} <select aria-label={uiText('LDE value edit scope')} value={editScope} onChange={e=>setEditScope(e.target.value as typeof editScope)}>
           <option value="auto">{uiText('Use the current field scope')}</option>
           <option value="override">{uiText('Override in this configuration')}</option><option value="common">{uiText('Edit common value')}</option>
         </select></label>}
-        {(!!groups.length || !!config.blocks?.length) && <button className="di-add-system" type="button" aria-expanded={showAdd} aria-controls={panelId+'-add'} onClick={()=>setAdding(!adding)}>{uiText('Add optical system')}</button>}
+        {(groups.length > 0) && <button className="di-add-system" type="button" aria-expanded={showAdd} aria-controls={panelId+'-add'} onClick={()=>setAdding(!adding)}>{uiText('Add optical system')}</button>}
       </div>
       {showAdd && <div className="di-create-system" id={panelId+'-add'}>
         <form onSubmit={e => {
@@ -179,18 +152,10 @@ export function OpticalSubsystemEditor({active, panelId, openLens, openExtended,
         }}><label>{uiText('New system name')} <input value={newName} onChange={e => setNewName(e.target.value)} /></label>
           <button type="submit">{uiText('Create optical system')}</button></form>
         <label>{uiText('Add subsystem from a co-opt file')} <input type="file" accept=".json" onChange={e => { void addFile(e.target.files?.[0]); e.target.value = ''; }} /></label>
+        {importOptions.length > 0 && <div className="di-context-strip"><label>{uiText('Optical system')} <select value={importIndex} onChange={e=>setImportIndex(Number(e.target.value))}>{importOptions.map((item,index)=><option key={index} value={index}>{item.name}</option>)}</select></label>
+          <button type="button" onClick={()=>{const item=importOptions[importIndex];add(item.name,item.rows);setImportOptions([]);}}>{uiText('Add')}</button></div>}
       </div>}
-      {showDerived && <div className="subsystem-editor-section">
-        {derived.length>0 && <LensSheet caption={uiText('Surfaces generated by blocks')} headings={['Block','Surface type','Radius (mm)','Thickness (mm)','Material']}
-          ids={derived.map(({i})=>i)} cells={derived.map(({row})=>[row._blockId,row.surfType,row.radius,row.thickness,row.material].map((v,c)=>({
-            value:String(v??''),numeric:c===2||c===3,readOnly:true})))}
-          selectedRow={Math.min(derivedIndex,derived.length-1)} onSelectRow={setDerivedIndex} apply={()=>{}}/>}
-        <div className="di-context-strip">
-          {blockRow?.row._blockId && <button type="button" onClick={()=>openBlock(blockRow.row._blockId)}>{uiText('Edit source block')}</button>}
-          {blockId && <button type="button" onClick={()=>{setBlockSurface(null);setDerivedIndex(0);}}>{uiText('Return to system prescription')}</button>}
-        </div>
-      </div>}
-      {selected && !showDerived && <>
+      {selected && <>
         <SubsystemLensDataEditor key={String(config.id)+':'+selected.id} config={config} group={selected} openExtended={openExtended}
           changeRows={fn => run(project=>{
             const active=checkedActive(project);
@@ -294,22 +259,6 @@ export function OpticalSubsystemEditor({active, panelId, openLens, openExtended,
       </details>;
     })}</details>}
     </section>
-    </div>
-    <div id={panelId+'-components'} role="tabpanel" aria-labelledby={panelId+'-tab-components'} hidden={active!=='components'}>
-      {groups.length>0 && active==='components' && <section className="subsystem-editor-section">
-        <div className="di-context-strip">{configPicker}{groupPicker}</div>
-        {selected && <SurfaceList id={panelId+'-parts'} faces={faces} selectedId={target?.surfaceId} showBlock
-          onSelect={surfaceId=>selectLensTarget({groupId:selected.id,surfaceId})}/>}
-        <div className="di-context-strip">
-          <button type="button" disabled={!face} onClick={openLens}>{uiText('Open in lens data editor')}</button>
-          {openExtended && <button type="button" disabled={!face} onClick={openExtended}>{uiText('Extended data editor')}</button>}
-          <button type="button" disabled={!selected} onClick={openLinks}>{uiText('Connections of this system')}</button>
-        </div>
-      </section>}
-      <div hidden={!!groups.length && !config.blocks?.length}>
-        {!!groups.length && <button type="button" aria-expanded={blocksOpen} onClick={()=>setBlocksOpen(!blocksOpen)}>{uiText('Block design')}</button>}
-        <div hidden={!!groups.length && !blocksOpen}>{blockTools}</div>
-      </div>
     </div>
     <div id={panelId+'-configurations'} role="tabpanel" aria-labelledby={panelId+'-tab-configurations'} hidden={active!=='configurations'}>
       {active==='configurations' && <section className="subsystem-editor-section">

@@ -1,3 +1,4 @@
+import { primaryTraceRows } from '../../data/optical-subsystems';
 // Typed window reference to avoid TypeScript 'as any' syntax in compiled output
 declare global {
   interface Window {
@@ -30,7 +31,6 @@ import { calculateSeidelCoefficients } from '../../evaluation/aberrations/seidel
 import { calculateAfocalSeidelCoefficientsIntegrated } from '../../evaluation/aberrations/seidel-coefficients-afocal.ts';
 import { generateSpotDiagram, generateSpotDiagramAsync, generateSurfaceOptions } from '../../evaluation/spot-diagram.ts';
 import { createOPDCalculator, WavefrontAberrationAnalyzer } from '../../evaluation/wavefront/wavefront.ts';
-import { expandBlocksToOpticalSystemRows } from '../../data/block-schema.ts';
 import { generateRayStartPointsForObject, setRayEmissionPattern, getRayEmissionPattern, convertImageHeightToEffectiveObject } from '../../optical/ray-renderer.ts';
 import { detectConjugateType } from '../../utils/conjugate-detection.ts';
 import { isTauriRuntime } from '../../src/desktop/runtime.ts';
@@ -998,48 +998,6 @@ function setTaFastCrossEvalCache(key: string, value: any): void {
         __taFastCrossEvalCache.delete(oldest.value);
     }
     __taFastCrossEvalCache.set(key, value);
-}
-
-function parseOverrideKey(variableId: any): { blockId: string | null; key: string | null } {
-    if (typeof variableId !== 'string') return { blockId: null, key: null };
-    const parts = variableId.split('.');
-    if (parts.length < 2) return { blockId: null, key: null };
-    const blockId = parts[0];
-    const key = parts.slice(1).join('.');
-    return { blockId, key };
-}
-
-function applyOverridesToBlocks(blocks: any[], overrides: any): any[] {
-    if (!Array.isArray(blocks)) return [];
-    if (!overrides || typeof overrides !== 'object') return blocks;
-
-    const cloned = cloneJson(blocks);
-    if (!Array.isArray(cloned)) return blocks;
-
-    for (const [variableId, value] of Object.entries(overrides)) {
-        const { blockId, key } = parseOverrideKey(variableId);
-        if (!blockId || !key) continue;
-
-        const block = cloned.find((b: any) => b && String(b.blockId ?? b.id ?? '') === String(blockId));
-        if (!block || typeof block !== 'object') continue;
-
-        const keys = key.split('.');
-        let target: any = block;
-        for (let i = 0; i < keys.length - 1; i++) {
-            const k = keys[i];
-            if (target[k] === undefined || target[k] === null) {
-                target[k] = {};
-            }
-            target = target[k];
-            if (typeof target !== 'object') break;
-        }
-
-        if (typeof target === 'object') {
-            target[keys[keys.length - 1]] = value;
-        }
-    }
-
-    return cloned;
 }
 
 class MeritFunctionEditor {
@@ -2825,12 +2783,12 @@ class MeritFunctionEditor {
         if (!source) return null;
         const config = cloneJson(source) as Configuration;
         const key = String(config.id);
-        const blocksOverride = (typeof window !== 'undefined' ? (window as any).__cooptBlocksOverride : null)?.[key];
-        if (Array.isArray(blocksOverride)) config.blocks = cloneJson(blocksOverride);
+        const blocksOverride = (typeof window !== 'undefined' ? (window as any).__cooptPrescriptionOverride : null)?.[key];
+        if (Array.isArray(blocksOverride)) config.opticalSubsystems = cloneJson(blocksOverride);
         const assemblyOverride = (typeof window !== 'undefined' ? (window as any).__cooptAssemblyOverride : null)?.[key];
         if (assemblyOverride && typeof assemblyOverride === 'object') {
             config.designConnections = cloneJson(assemblyOverride.designConnections ?? config.designConnections ?? []);
-            config.sequentialGroups = cloneJson(assemblyOverride.sequentialGroups ?? config.sequentialGroups ?? []);
+            config.opticalSurfaces = cloneJson(assemblyOverride.opticalSurfaces ?? config.opticalSurfaces ?? []);
             config.portRoutes = cloneJson(assemblyOverride.portRoutes ?? config.portRoutes ?? []);
             config.routeSets = cloneJson(assemblyOverride.routeSets ?? config.routeSets ?? []);
         }
@@ -5585,11 +5543,7 @@ class MeritFunctionEditor {
             const totals = (response as any)?.totals;
             const coeffs = Array.isArray((response as any)?.surfaceCoefficients) ? (response as any).surfaceCoefficients : [];
             const scope = this.resolveMeritScopeSelection(operand?.param3, opticalSystemData, operand?.configId);
-            const selectedSurfaceIds = scope.kind === 'block'
-                ? this._getBlockSurfaceIdSet(opticalSystemData, scope.value, operand?.configId)
-                : scope.kind === 'zoom'
-                    ? this._getZoomGroupSurfaceIdSet(opticalSystemData, scope.value, operand?.configId)
-                    : null;
+            const selectedSurfaceIds = scope.kind === 'subsystem' ? scope.ids : null;
 
             const fieldKey = normalizedKey === 'TOT3_SPH' ? 'I'
                 : normalizedKey === 'TOT3_COMA' ? 'II'
@@ -5612,7 +5566,7 @@ class MeritFunctionEditor {
                     return surfaceId === selectedSurface || surfaceIndex === selectedSurface;
                 });
                 value = coeff ? Number(coeff[fieldKey]) : NaN;
-            } else if ((scope.kind === 'block' || scope.kind === 'zoom') && selectedSurfaceIds && selectedSurfaceIds.size > 0) {
+            } else if ((scope.kind === 'subsystem') && selectedSurfaceIds && selectedSurfaceIds.size > 0) {
                 let sum = 0;
                 let matched = false;
                 for (const coeff of coeffs) {
@@ -5989,9 +5943,6 @@ class MeritFunctionEditor {
                         return hit.rowIndex;
                     }
 
-                    // Backward-compatible fallback: older data may store row-based 1-origin numbers.
-                    const idx = sid - 1;
-                    if (idx >= 0 && idx < rows.length) return idx;
                 } catch (_) {}
                 return null;
             };
@@ -6007,7 +5958,7 @@ class MeritFunctionEditor {
                 // Otherwise, use UI settings only if useUiDefaults is true
                 if (!useUiDefaults) return null;
                 
-                const idx = Number(lastSpotSettings.surfaceIndex);
+                const idx = Number(lastSpotSettings.surfaceRowIndex);
                 if (Number.isFinite(idx) && idx >= 0) return idx;
                 const sel = document.getElementById('surface-number-select') as HTMLSelectElement | null;
                 if (sel && sel.value) {
@@ -6782,7 +6733,7 @@ class MeritFunctionEditor {
                 return String(operand?.param2 ?? '').trim();
             })();
             const scope = this.resolveMeritScopeSelection(rawScope, opticalSystemData, operand?.configId);
-            if (scope.kind === 'block' || scope.kind === 'zoom') {
+            if (scope.kind === 'subsystem') {
                 const { source: sourceRows } = this.getConfigTablesByConfigId(operand?.configId);
                 const wavelength = this.getSystemWavelengthFromOperandOrPrimary(operand, sourceRows);
                 const axis = this.getParaxialAxisSelectionForOperand(operand, key);
@@ -6809,307 +6760,14 @@ class MeritFunctionEditor {
         return this.safeFiniteNumberOrZero(metrics ? metrics[key] : 0);
     }
 
-    calculateEFLForBlock(operand: any, opticalSystemData: any[], blockLabel: string): number {
-        console.log(`[EFL Block] Calculating EFL for block "${blockLabel}"`);
-        
-        const blockInfo = this._getBlockSurfaceRange(blockLabel, operand.configId);
-        if (!blockInfo) {
-            console.warn(`[EFL Block] Could not find block "${blockLabel}"`);
-            return 0;
-        }
-        
-        console.log(`[EFL Block] Block "${blockLabel}" → surfaces ${blockInfo.startSurf} to ${blockInfo.endSurf}`);
-        
-        // Use EFFL-style calculation: extract surfaces and calculate EFL
-        const { source: sourceRows } = this.getConfigTablesByConfigId(operand?.configId);
-        const wavelength = this.getSystemWavelengthFromOperandOrPrimary(operand, sourceRows);
-        
-        return this._calculateEFLForSurfaceRange(
-            opticalSystemData,
-            blockInfo.startSurf,
-            blockInfo.endSurf,
-            wavelength
-        );
-    }
-
-    _getSurfaceCountFromBlockType(block: any): number {
-        const blockType = String(block?.blockType || '').trim();
-        switch (blockType) {
-            case 'ObjectPlane':
-            case 'ObjectSurface':
-                return 1;
-            case 'Lens':
-            case 'PositiveLens':
-                return 2;
-            case 'Paraxial':
-                return 1;
-            case 'Doublet':
-                return 3;
-            case 'Gap':
-            case 'AirGap':
-            case 'CoordTrans':
-                return 0;
-            case 'Stop':
-                return 1;
-            case 'SingleSurface':
-            case 'ImageSurface':
-                return 1;
-            default:
-                if (Array.isArray(block?.surfaces)) {
-                    return block.surfaces.length;
-                }
-                console.warn(`[Merit Debug] Unknown blockType: ${blockType}, assuming 1 surface`);
-                return 1;
-        }
-    }
-
-    _getBlockSurfaceRange(blockLabel: string, configId: any): { startSurf: number; endSurf: number } | null {
-        try {
-            const sys = tryLoadSystemConfigurations();
-            const configs = Array.isArray(sys?.configurations) ? sys.configurations : [];
-            
-            let cfg = null;
-            if (configId !== undefined && configId !== null) {
-                const hint = String(configId).trim();
-                cfg = configs.find((c: any) => c && String(c.id) === hint) || null;
-            }
-            if (!cfg) {
-                const activeId = (sys?.activeConfigId !== undefined && sys?.activeConfigId !== null) ? String(sys.activeConfigId) : '';
-                cfg = configs.find((c: any) => c && String(c.id) === activeId) || configs[0] || null;
-            }
-            
-            const blocks = cfg && Array.isArray(cfg.blocks) ? cfg.blocks : [];
-            
-            // Find the block
-            const labelUpper = blockLabel.toUpperCase();
-            let targetBlock = null;
-            for (const block of blocks) {
-                const blockId = String(block?.blockId || '').trim();
-                const name = String(block?.name || '').trim();
-                const type = String(block?.type || '').trim();
-                const blockType = String(block?.blockType || '').trim();
-                
-                if (blockId.toUpperCase() === labelUpper ||
-                    name.toUpperCase() === labelUpper ||
-                    `${type}-${blockId}`.toUpperCase() === labelUpper) {
-                    targetBlock = block;
-                    break;
-                }
-            }
-            
-            if (!targetBlock) {
-                return null;
-            }
-            
-            // Calculate surface range by counting surfaces in blocks before this one
-            let currentSurf = 0; // Start at 0 (Object surface is at index 0)
-            for (const block of blocks) {
-                const surfCount = this._getSurfaceCountFromBlockType(block);
-                if (block === targetBlock) {
-                    // Found it! Return the range
-                    const startSurf = currentSurf;
-                    const endSurf = currentSurf + surfCount - 1;
-                    return { startSurf, endSurf };
-                }
-                currentSurf += surfCount;
-            }
-            
-            return null;
-        } catch (err) {
-            console.error('[EFL] Error getting block surface range:', err);
-            return null;
-        }
-    }
-
-    _getZoomGroupSurfaceRange(opticalSystemData: any[], zoomGroupLabel: string, configId: any): { startSurf: number; endSurf: number } | null {
-        try {
-            if (!Array.isArray(opticalSystemData) || opticalSystemData.length === 0) return null;
-
-            const sys = tryLoadSystemConfigurations();
-            const configs = Array.isArray(sys?.configurations) ? sys.configurations : [];
-
-            let cfg = null;
-            if (configId !== undefined && configId !== null) {
-                const hint = String(configId).trim();
-                cfg = configs.find((c: any) => c && String(c.id) === hint) || null;
-            }
-            if (!cfg) {
-                const activeId = (sys?.activeConfigId !== undefined && sys?.activeConfigId !== null) ? String(sys.activeConfigId) : '';
-                cfg = configs.find((c: any) => c && String(c.id) === activeId) || configs[0] || null;
-            }
-
-            const target = String(zoomGroupLabel ?? '').trim().toUpperCase();
-            if (!target) return null;
-
-            const blocks = cfg && Array.isArray(cfg.blocks) ? cfg.blocks : [];
-            if (!Array.isArray(blocks) || blocks.length === 0) return null;
-
-            const zoomGroupBlockIds = new Set<string>();
-            for (const block of blocks) {
-                const blockParams = (block?.parameters && typeof block.parameters === 'object') ? block.parameters : null;
-                const zoomGroup = String(blockParams?.zoomGroup ?? '').trim().toUpperCase();
-                const blockId = String(block?.blockId ?? '').trim();
-                if (!blockId || !zoomGroup || zoomGroup !== target) continue;
-                if (this._getSurfaceCountFromBlockType(block) <= 0) continue;
-                zoomGroupBlockIds.add(blockId);
-            }
-
-            if (zoomGroupBlockIds.size === 0) return null;
-
-            let startSurf = Number.POSITIVE_INFINITY;
-            let endSurf = Number.NEGATIVE_INFINITY;
-
-            for (const row of opticalSystemData) {
-                if (!row || isGapOpticalRow(row) || isCoordTransOpticalRow(row)) continue;
-
-                const objectType = String(row['object type'] ?? row.object ?? '').trim().toLowerCase();
-                if (objectType === 'object' || objectType === 'image') continue;
-
-                const blockId = String(row._blockId ?? '').trim();
-                if (!blockId || !zoomGroupBlockIds.has(blockId)) continue;
-
-                const blockType = String(row._blockType ?? row.blockType ?? '').trim().toLowerCase();
-                const surfaceRole = String(row._surfaceRole ?? row.surfaceRole ?? '').trim().toLowerCase();
-                if ((blockType === 'paraxial' || blockType === 'thinlens') && surfaceRole === 'back') continue;
-
-                const surfaceId = Number(row.id);
-                if (!Number.isFinite(surfaceId)) continue;
-
-                startSurf = Math.min(startSurf, surfaceId);
-                endSurf = Math.max(endSurf, surfaceId);
-            }
-
-            if (!Number.isFinite(startSurf) || !Number.isFinite(endSurf)) return null;
-            return { startSurf, endSurf };
-        } catch (err) {
-            console.error('[PP] Error getting zoom-group surface range:', err);
-            return null;
-        }
-    }
-
-    _getBlockSurfaceIdSet(opticalSystemData: any[], blockLabel: string, configId: any): Set<number> | null {
-        try {
-            if (!Array.isArray(opticalSystemData) || opticalSystemData.length === 0) return null;
-
-            const sys = tryLoadSystemConfigurations();
-            const configs = Array.isArray(sys?.configurations) ? sys.configurations : [];
-
-            let cfg = null;
-            if (configId !== undefined && configId !== null) {
-                const hint = String(configId).trim();
-                cfg = configs.find((c: any) => c && String(c.id) === hint) || null;
-            }
-            if (!cfg) {
-                const activeId = (sys?.activeConfigId !== undefined && sys?.activeConfigId !== null) ? String(sys.activeConfigId) : '';
-                cfg = configs.find((c: any) => c && String(c.id) === activeId) || configs[0] || null;
-            }
-
-            const blocks = cfg && Array.isArray(cfg.blocks) ? cfg.blocks : [];
-            const targetLabel = String(blockLabel ?? '').trim().toUpperCase();
-            if (!targetLabel || !Array.isArray(blocks) || blocks.length === 0) return null;
-
-            const matchingBlockIds = new Set<string>();
-            for (const block of blocks) {
-                const blockId = String(block?.blockId ?? '').trim();
-                const name = String(block?.name ?? '').trim();
-                const type = String(block?.type ?? '').trim();
-                if (!blockId || this._getSurfaceCountFromBlockType(block) <= 0) continue;
-                if (
-                    blockId.toUpperCase() === targetLabel
-                    || name.toUpperCase() === targetLabel
-                    || `${type}-${blockId}`.toUpperCase() === targetLabel
-                ) {
-                    matchingBlockIds.add(blockId);
-                }
-            }
-
-            if (matchingBlockIds.size === 0) return null;
-
-            const surfaceIds = new Set<number>();
-            for (const row of opticalSystemData) {
-                if (!row || isGapOpticalRow(row) || isCoordTransOpticalRow(row)) continue;
-
-                const objectType = String(row['object type'] ?? row.object ?? '').trim().toLowerCase();
-                if (objectType === 'object' || objectType === 'image') continue;
-
-                const blockId = String(row._blockId ?? '').trim();
-                if (!blockId || !matchingBlockIds.has(blockId)) continue;
-
-                const blockType = String(row._blockType ?? row.blockType ?? '').trim().toLowerCase();
-                const surfaceRole = String(row._surfaceRole ?? row.surfaceRole ?? '').trim().toLowerCase();
-                if ((blockType === 'paraxial' || blockType === 'thinlens') && surfaceRole === 'back') continue;
-
-                const surfaceId = Number(row.id);
-                if (!Number.isFinite(surfaceId)) continue;
-                surfaceIds.add(surfaceId);
-            }
-
-            return surfaceIds.size > 0 ? surfaceIds : null;
-        } catch (err) {
-            console.error('[Merit Scope] Error getting block surface ids:', err);
-            return null;
-        }
-    }
-
-    _getZoomGroupSurfaceIdSet(opticalSystemData: any[], zoomGroupLabel: string, configId: any): Set<number> | null {
-        try {
-            if (!Array.isArray(opticalSystemData) || opticalSystemData.length === 0) return null;
-
-            const sys = tryLoadSystemConfigurations();
-            const configs = Array.isArray(sys?.configurations) ? sys.configurations : [];
-
-            let cfg = null;
-            if (configId !== undefined && configId !== null) {
-                const hint = String(configId).trim();
-                cfg = configs.find((c: any) => c && String(c.id) === hint) || null;
-            }
-            if (!cfg) {
-                const activeId = (sys?.activeConfigId !== undefined && sys?.activeConfigId !== null) ? String(sys.activeConfigId) : '';
-                cfg = configs.find((c: any) => c && String(c.id) === activeId) || configs[0] || null;
-            }
-
-            const target = String(zoomGroupLabel ?? '').trim().toUpperCase();
-            if (!target) return null;
-
-            const blocks = cfg && Array.isArray(cfg.blocks) ? cfg.blocks : [];
-            if (!Array.isArray(blocks) || blocks.length === 0) return null;
-
-            const zoomGroupBlockIds = new Set<string>();
-            for (const block of blocks) {
-                const blockParams = (block?.parameters && typeof block.parameters === 'object') ? block.parameters : null;
-                const zoomGroup = String(blockParams?.zoomGroup ?? '').trim().toUpperCase();
-                const blockId = String(block?.blockId ?? '').trim();
-                if (!blockId || !zoomGroup || zoomGroup !== target) continue;
-                if (this._getSurfaceCountFromBlockType(block) <= 0) continue;
-                zoomGroupBlockIds.add(blockId);
-            }
-
-            if (zoomGroupBlockIds.size === 0) return null;
-
-            const surfaceIds = new Set<number>();
-            for (const row of opticalSystemData) {
-                if (!row || isGapOpticalRow(row) || isCoordTransOpticalRow(row)) continue;
-
-                const objectType = String(row['object type'] ?? row.object ?? '').trim().toLowerCase();
-                if (objectType === 'object' || objectType === 'image') continue;
-
-                const blockId = String(row._blockId ?? '').trim();
-                if (!blockId || !zoomGroupBlockIds.has(blockId)) continue;
-
-                const blockType = String(row._blockType ?? row.blockType ?? '').trim().toLowerCase();
-                const surfaceRole = String(row._surfaceRole ?? row.surfaceRole ?? '').trim().toLowerCase();
-                if ((blockType === 'paraxial' || blockType === 'thinlens') && surfaceRole === 'back') continue;
-
-                const surfaceId = Number(row.id);
-                if (!Number.isFinite(surfaceId)) continue;
-                surfaceIds.add(surfaceId);
-            }
-
-            return surfaceIds.size > 0 ? surfaceIds : null;
-        } catch (err) {
-            console.error('[Merit Scope] Error getting zoom-group surface ids:', err);
-            return null;
-        }
+    subsystemSelection(rows: any[], groupId: string, configId: any) {
+        const project = w.__cooptSystemConfig ?? tryLoadSystemConfigurations();
+        const config = project?.configurations?.find((c: any) => String(c.id) === String(configId || project.activeConfigId));
+        const group = config?.opticalSubsystems?.find((g: any) => g.id === groupId && g.source === 'rows');
+        if (!group) return null;
+        const members = new Set(group.rows.map((r: any) => r.configurationSurfaceId).filter(Boolean));
+        const ids = rows.flatMap((r, i) => members.has(r.configurationSurfaceId) && i > 0 && i < rows.length - 1 ? [i] : []);
+        return ids.length ? {kind:'subsystem', value:groupId, startSurf:ids[0], endSurf:ids[ids.length-1], ids:new Set(ids)} : null;
     }
 
     _calculateEFLForSurfaceRange(opticalSystemData: any[], startSurf: number, endSurf: number, wavelength: number, axis: '' | 'X' | 'Y' = ''): number {
@@ -7271,7 +6929,7 @@ class MeritFunctionEditor {
 
             const wantsZoomGroup = modeRaw === 'ZG' || (!!param2Raw && !Number.isFinite(Number(param2Raw)));
             if (wantsZoomGroup) {
-                const range = this._getZoomGroupSurfaceRange(opticalSystemData, param2Raw, operand?.configId);
+                const range = this.subsystemSelection(opticalSystemData, param2Raw.replace(/^SYS:/,''), operand?.configId);
                 if (!range) {
                     console.warn(`[PP] Could not find zoom group "${param2Raw}"`);
                     return 0;
@@ -7299,127 +6957,6 @@ class MeritFunctionEditor {
         }
     }
 
-    _convertLabelToBlockId(label: string, configId: any): string {
-        try {
-            // Get blocks from config
-            const sys = tryLoadSystemConfigurations();
-            
-            const configs = Array.isArray(sys?.configurations) ? sys.configurations : [];
-            const activeId = (sys?.activeConfigId !== undefined && sys?.activeConfigId !== null) ? String(sys.activeConfigId) : '';
-            
-            const hint = (configId === undefined || configId === null) ? '' : String(configId).trim();
-            let cfg = null;
-            if (hint) {
-                cfg = configs.find((c: any) => c && String(c.id) === hint) || null;
-            }
-            if (!cfg && activeId) {
-                cfg = configs.find((c: any) => c && String(c.id) === activeId) || null;
-            }
-            if (!cfg) cfg = configs[0] || null;
-            
-            const blocks = cfg && Array.isArray(cfg.blocks) ? cfg.blocks : [];
-            
-            // Try to find block by label
-            const labelUpper = label.toUpperCase();
-            for (const block of blocks) {
-                const blockId = String(block?.blockId || '').trim();
-                const name = String(block?.name || '').trim();
-                const type = String(block?.type || '').trim();
-                
-                // Check various possible label formats
-                if (blockId.toUpperCase() === labelUpper) return blockId;
-                if (name.toUpperCase() === labelUpper) return blockId;
-                if (`${type}-${blockId}`.toUpperCase() === labelUpper) return blockId;
-            }
-            
-            // If not found, return the original label (might already be a blockId)
-            console.warn(`[EFL] Could not find blockId for label "${label}"`);
-            return label;
-        } catch (err) {
-            console.error('[EFL] Error converting label to blockId:', err);
-            return label;
-        }
-    }
-
-    _filterOpticalDataByBlockIds(opticalSystemData: any[], param2Raw: string): any[] {
-        console.log('[EFL Filter] ========================================');
-        console.log('[EFL Filter] _filterOpticalDataByBlockIds called!');
-        console.log('[EFL Filter] param2Raw:', param2Raw);
-        console.log('[EFL Filter] opticalSystemData.length:', opticalSystemData?.length);
-        console.log('[EFL Filter] ========================================');
-        
-        try {
-            // First, log the structure of first few surfaces to understand the data
-            console.log('[EFL Filter] ========== Optical System Structure ==========');
-            for (let i = 0; i < Math.min(3, opticalSystemData.length); i++) {
-                const row = opticalSystemData[i];
-                const keys = Object.keys(row || {});
-                console.log(`[EFL Filter] Surface ${i} - All keys:`, keys);
-                console.log(`[EFL Filter] Surface ${i} - Sample values:`, {
-                    type: row?.type,
-                    surfaceType: row?.surfaceType,
-                    blockId: row?.blockId,
-                    block: row?.block,
-                    comment: row?.comment,
-                    radius: row?.radius
-                });
-            }
-            console.log('[EFL Filter] ===================================================');
-            
-            // Parse comma-separated block IDs (case-insensitive)
-            const blockIds = param2Raw.split(',')
-                .map(s => s.trim().toUpperCase())
-                .filter(s => s.length > 0);
-            
-            if (blockIds.length === 0) return opticalSystemData;
-
-            console.log(`[EFL Filter] Looking for blocks: ${blockIds.join(', ')}`);
-
-            // Find all surfaces that belong to the specified blocks
-            const filtered: any[] = [];
-            
-            // Always include Object surface (first surface)
-            if (opticalSystemData.length > 0) {
-                filtered.push({ ...opticalSystemData[0] });
-            }
-
-            for (let i = 1; i < opticalSystemData.length; i++) {
-                const row = opticalSystemData[i];
-                const blockId = row?.blockId ? String(row.blockId).trim().toUpperCase() : '';
-                
-                // Log every surface
-                if (i <= 10) {  // Log first 10 surfaces in detail
-                    console.log(`[EFL Filter] Surface ${i}: type=${row?.type}, blockId="${blockId}"`);
-                }
-
-                // Include surfaces that belong to specified blocks
-                if (blockId && blockIds.includes(blockId)) {
-                    filtered.push({ ...row });
-                    console.log(`[EFL Filter] ✅ Included surface ${i} (blockId=${blockId})`);
-                }
-                // Also include Image surface
-                else if (row?.type === 'Image' || i === opticalSystemData.length - 1) {
-                    filtered.push({ ...row });
-                    console.log(`[EFL Filter] ✅ Included Image surface ${i}`);
-                }
-            }
-
-            console.log(`[EFL Filter] Result: ${filtered.length} surfaces from ${opticalSystemData.length} total`);
-            console.log(`[EFL Filter] Filtered surfaces:`, filtered.map((r, i) => `${i}:${r?.type || 'unknown'}`).join(', '));
-            
-            // Need at least Object and Image surfaces
-            if (filtered.length < 2) {
-                console.warn(`[EFL Filter] Too few surfaces (${filtered.length}), using full system`);
-                return opticalSystemData;
-            }
-
-            return filtered;
-        } catch (err) {
-            console.error('[EFL Filter] Error filtering optical data:', err);
-            return opticalSystemData;
-        }
-    }
-
     calculateSeidelTotal(operand: any, opticalSystemData: any[], totalKey: string): number {
         if (!opticalSystemData || opticalSystemData.length < 2) return 0;
 
@@ -7436,11 +6973,7 @@ class MeritFunctionEditor {
     _calculateSeidelTotalSingleMode(operand: any, opticalSystemData: any[], totalKey: string, sourceRows: any[], objectRows: any[], isAfocal: boolean): number {
         const scope = this.resolveMeritScopeSelection(operand?.param3, opticalSystemData, operand?.configId);
         const s1 = scope.kind === 'surface' ? scope.surface : 0;
-        const selectedSurfaceIds = scope.kind === 'block'
-            ? this._getBlockSurfaceIdSet(opticalSystemData, scope.value, operand?.configId)
-            : scope.kind === 'zoom'
-                ? this._getZoomGroupSurfaceIdSet(opticalSystemData, scope.value, operand?.configId)
-                : null;
+        const selectedSurfaceIds = scope.kind === 'subsystem' ? scope.ids : null;
 
         const refFLRaw = (operand && operand.param4 !== undefined && operand.param4 !== null) ? String(operand.param4).trim() : '';
         const refFLNum = (refFLRaw === '') ? 0 : Number(refFLRaw);
@@ -7509,7 +7042,7 @@ class MeritFunctionEditor {
                         )
                         : null;
                     v = c ? Number(c[totalKey]) : NaN;
-                } else if ((scope.kind === 'block' || scope.kind === 'zoom') && Array.isArray(coeffs) && selectedSurfaceIds && selectedSurfaceIds.size > 0) {
+                } else if ((scope.kind === 'subsystem') && Array.isArray(coeffs) && selectedSurfaceIds && selectedSurfaceIds.size > 0) {
                     let sum = 0;
                     let matched = false;
                     for (const coeff of coeffs) {
@@ -7540,225 +7073,15 @@ class MeritFunctionEditor {
     }
 
     getOpticalSystemDataByConfigId(configId: any): any[] {
-        try {
-            // Prefer cache for NON-active configs when it's valid.
-            // This aligns Requirements (spot size, etc) with the same expanded rows used by Analysis.
-            // We still avoid cache for the active config during switching to prevent mid-update reads.
-            // IMPORTANT: During optimization, always bypass cache so every config reflects the current
-            // block state mutated by the optimizer (non-active configs otherwise return stale rows).
-            const useCache = (() => {
-                try {
-                    if (typeof globalThis === 'undefined') return true;
-                    const isOptimizerRunning = !!w.__cooptOptimizerIsRunning;
-                    if (isOptimizerRunning) {
-                        return false;
-                    }
-                    const isEvaluatingRequirements = !!w.__COOPT_EVALUATING_REQUIREMENTS;
-                    if (isEvaluatingRequirements) {
-                        return false;
-                    }
-                } catch (_) {}
-                return true;
-            })();
-            
-            if (useCache) {
-                try {
-                    if (typeof window !== 'undefined' && w.__cooptOpticalSystemByConfigId) {
-                        const cfgId = (configId !== undefined && configId !== null) ? String(configId).trim() : '';
-                        if (cfgId) {
-                            const cached = w.__cooptOpticalSystemByConfigId[cfgId];
-                            // Validate cache: must have reasonable surface count and a usable object thickness.
-                            if (Array.isArray(cached) && cached.length >= 5) {
-                                const t0 = cached[0]?.thickness;
-                                const ts = (t0 === undefined || t0 === null) ? '' : String(t0).trim().toUpperCase();
-                                // Accept finite thickness or explicit INF (both are meaningful).
-                                if (t0 === Infinity || ts === 'INF' || ts === 'INFINITY' || ts !== '') {
-                                    return cached;
-                                }
-                            }
-                        }
-                    }
-                } catch (_) {}
-            }
-
-            let systemConfig: any = null;
-            let memSystemConfig: any = null;
-            let lsSystemConfig: any = null;
-            try {
-                if (typeof window !== 'undefined' && w.__cooptSystemConfig) {
-                    memSystemConfig = w.__cooptSystemConfig;
-                }
-            } catch (_) {}
-            try {
-                lsSystemConfig = tryLoadSystemConfigurations();
-            } catch (_) {}
-
-            if (memSystemConfig && lsSystemConfig) {
-                const memActive = (memSystemConfig.activeConfigId !== undefined && memSystemConfig.activeConfigId !== null)
-                    ? String(memSystemConfig.activeConfigId)
-                    : '';
-                const lsActive = (lsSystemConfig.activeConfigId !== undefined && lsSystemConfig.activeConfigId !== null)
-                    ? String(lsSystemConfig.activeConfigId)
-                    : '';
-                systemConfig = (memActive && lsActive && memActive !== lsActive) ? lsSystemConfig : memSystemConfig;
-            } else {
-                systemConfig = memSystemConfig || lsSystemConfig;
-            }
-
-            const activeConfigId = (systemConfig?.activeConfigId !== undefined && systemConfig?.activeConfigId !== null)
-                ? String(systemConfig.activeConfigId)
-                : '';
-
-            const wantsCurrent = (configId === undefined || configId === null || String(configId).trim() === '');
-            const targetConfigId = wantsCurrent ? activeConfigId : configId;
-
-            const targetIdStr = (targetConfigId !== undefined && targetConfigId !== null) ? String(targetConfigId) : '';
-            const runtimeCacheKey = `optical-system-data:${targetIdStr || activeConfigId || 'active'}`;
-
-            if (this._runtimeCache && this._runtimeCache.has(runtimeCacheKey)) {
-                const cachedRows = this._runtimeCache.get(runtimeCacheKey);
-                if (Array.isArray(cachedRows)) {
-                    return cachedRows;
-                }
-            }
-
-            const config = systemConfig?.configurations?.find((c: any) => String(c.id) === String(targetIdStr));
-
-            const isActiveConfig = activeConfigId && targetIdStr && targetIdStr === activeConfigId;
-
-            const isConfigSwitching = (() => {
-                try {
-                    return typeof window !== 'undefined' && (w as any).__configurationSwitching === true;
-                } catch {
-                    return false;
-                }
-            })();
-
-            if ((isActiveConfig || wantsCurrent) && !isConfigSwitching) {
-                const hasBlocksForActive = Array.isArray(config?.blocks);
-                if (!hasBlocksForActive) {
-                    const rows = getOpticalSystemRows({});
-                    if (this._runtimeCache && Array.isArray(rows)) this._runtimeCache.set(runtimeCacheKey, rows);
-                    return rows;
-                }
-            }
-
-            // If we are switching configs, avoid reading the UI tables even for the active config.
-            // Use the persisted config rows (or blocks expansion) for a consistent snapshot.
-            if ((isActiveConfig || wantsCurrent) && isConfigSwitching && config) {
-                const hasBlocksForActive = Array.isArray(config?.blocks) && config.blocks.length > 0;
-                if (!hasBlocksForActive) {
-                    const persisted = Array.isArray(config.opticalSystem) ? config.opticalSystem : null;
-                    if (persisted && persisted.length > 0) {
-                        if (this._runtimeCache) this._runtimeCache.set(runtimeCacheKey, persisted);
-                        return persisted;
-                    }
-                }
-            }
-
-            if (!config) {
-                console.warn(`Config ID ${targetIdStr} が見つかりません。現在のテーブルデータを使用します。`);
-                const rows = getOpticalSystemRows({});
-                if (this._runtimeCache && Array.isArray(rows)) this._runtimeCache.set(runtimeCacheKey, rows);
-                return rows;
-            }
-
-            let overrideBlocks: any = null;
-            try {
-                const ov = (typeof window !== 'undefined') ? w.__cooptBlocksOverride : null;
-                if (ov && typeof ov === 'object') {
-                    const key = String(targetConfigId);
-                    const b = ov[key];
-                    if (Array.isArray(b)) overrideBlocks = b;
-                }
-            } catch (_) {}
-
-            const hasBlocks = Array.isArray(overrideBlocks || config.blocks);
-            const scenarios = Array.isArray(config.scenarios) ? config.scenarios : null;
-
-            let scenarioId: any = null;
-            try {
-                const ov = (typeof window !== 'undefined') ? w.__cooptScenarioOverride : null;
-                if (ov && typeof ov === 'object') {
-                    const key = String(targetConfigId);
-                    if (ov[key]) scenarioId = String(ov[key]);
-                }
-            } catch (_) {}
-
-            if (!scenarioId && config.activeScenarioId) {
-                scenarioId = String(config.activeScenarioId);
-            }
-
-            if (hasBlocks) {
-                let blocksToExpand = overrideBlocks || config.blocks;
-
-                if (scenarioId && scenarios) {
-                    const scn = scenarios.find((s: any) => s && String(s.id) === String(scenarioId));
-                    const overrides = scn && isPlainObject(scn.overrides) ? scn.overrides : null;
-                    blocksToExpand = applyOverridesToBlocks(blocksToExpand, overrides);
-                }
-
-                const expanded = expandBlocksToOpticalSystemRows(blocksToExpand);
-                if (expanded && Array.isArray(expanded.rows)) {
-                    try {
-                        const rows = expanded.rows;
-                        if (rows.length > 0) {
-                            const hasObjectSurface = Array.isArray(config?.blocks) && config.blocks.some((b: any) => {
-                                const bt = String(b?.blockType ?? '').trim();
-                                return bt === 'ObjectSurface' || bt === 'ObjectPlane';
-                            });
-                            if (hasObjectSurface) {
-                                return expanded.rows;
-                            }
-
-                            let preferredThickness: any = undefined;
-
-                            const persistedThickness = config?.opticalSystem?.[0]?.thickness;
-                            if (persistedThickness !== undefined && persistedThickness !== null && String(persistedThickness).trim() !== '') {
-                                preferredThickness = persistedThickness;
-                            } else if (systemConfig && String(systemConfig.activeConfigId) === String(targetConfigId)) {
-                                const tableRows = (() => {
-                                    try {
-                                        const rows = tryLoadPersistedOpticalSystemTableData();
-                                        return Array.isArray(rows) ? rows : null;
-                                    } catch {
-                                        return null;
-                                    }
-                                })();
-                                const tableThickness = tableRows?.[0]?.thickness;
-                                if (tableThickness !== undefined && tableThickness !== null && String(tableThickness).trim() !== '') {
-                                    preferredThickness = tableThickness;
-                                }
-                            }
-
-                            if (preferredThickness !== undefined) {
-                                rows[0] = { ...rows[0], thickness: preferredThickness };
-                            }
-                        }
-                    } catch (e) {
-                        console.warn('⚠️ Failed to preserve Object thickness for merit evaluation:', e);
-                    }
-
-                    try {
-                        const RAYTRACE_DEBUG = !!(typeof globalThis !== 'undefined' && w.__RAYTRACE_DEBUG);
-                        if (RAYTRACE_DEBUG) {
-                            console.log(`📊 Config "${config.name}" (ID: ${targetIdStr}) blocks expanded${scenarioId ? ` (scenario: ${scenarioId})` : ''}`);
-                        }
-                    } catch (_) {}
-                    if (this._runtimeCache) this._runtimeCache.set(runtimeCacheKey, expanded.rows);
-                    return expanded.rows;
-                }
-            }
-
-            console.log(`📊 Config "${config.name}" (ID: ${targetIdStr}) の光学系データを使用`);
-            const rows = config.opticalSystem || [];
-            if (this._runtimeCache && Array.isArray(rows)) this._runtimeCache.set(runtimeCacheKey, rows);
-            return rows;
-
-        } catch (error) {
-            console.error('光学系データ取得エラー:', error);
-            return getOpticalSystemRows({});
+        const system = w.__cooptSystemConfig ?? tryLoadSystemConfigurations();
+        const id = String(configId ?? '').trim() || String(system?.activeConfigId ?? '');
+        const config = system?.configurations?.find((c: any) => String(c.id) === id || c.name === id);
+        const trial = w.__cooptPrescriptionOverride?.[String(config?.id ?? id)];
+        if (Array.isArray(trial)) {
+            const rows = primaryTraceRows({opticalSubsystems:trial});
+            if (rows) return rows;
         }
+        return primaryTraceRows(config) ?? config?.opticalSystem ?? getOpticalSystemRows({});
     }
 
     calculateEFFL(operand: any, opticalSystemData: any[]): number {
@@ -7938,51 +7261,6 @@ class MeritFunctionEditor {
         }
     }
 
-    getBlockAndZoomGroupOptions(configId: any): Record<string, string> {
-        try {
-            const systemConfig = tryLoadSystemConfigurations();
-            const configs = Array.isArray(systemConfig?.configurations) ? systemConfig.configurations : [];
-
-            let config = null;
-            if (configId !== undefined && configId !== null && String(configId).trim() !== '') {
-                const configIdStr = String(configId).trim();
-                config = configs.find((item: any) => item && String(item.id) === configIdStr) || null;
-            }
-            if (!config) {
-                const activeConfigId = (systemConfig?.activeConfigId !== undefined && systemConfig?.activeConfigId !== null)
-                    ? String(systemConfig.activeConfigId)
-                    : '';
-                config = configs.find((item: any) => item && String(item.id) === activeConfigId) || configs[0] || null;
-            }
-
-            const blocks = Array.isArray(config?.blocks) ? config.blocks : [];
-            const options: Record<string, string> = {};
-            const zoomGroups = new Set<string>();
-
-            for (const block of blocks) {
-                if (this._getSurfaceCountFromBlockType(block) <= 0) continue;
-
-                const blockId = String(block?.blockId ?? '').trim();
-                const blockName = String(block?.name ?? '').trim();
-                if (blockId) {
-                    options[`BLK:${blockId}`] = blockName ? `${blockId} (${blockName})` : `${blockId} (Block)`;
-                }
-
-                const zoomGroup = String(block?.parameters?.zoomGroup ?? '').trim().toUpperCase();
-                if (zoomGroup) zoomGroups.add(zoomGroup);
-            }
-
-            for (const zoomGroup of zoomGroups) {
-                options[`ZG:${zoomGroup}`] = `${zoomGroup} (Zoom Group)`;
-            }
-
-            return options;
-        } catch (error) {
-            console.warn('[Merit Scope] Failed to build block/zoom options:', error);
-            return {};
-        }
-    }
-
     getMeritScopeOptions(rowData: any): Record<string, string> {
         const options: Record<string, string> = { '0': '0 (Total)' };
 
@@ -8004,7 +7282,12 @@ class MeritFunctionEditor {
             console.warn('[Merit Scope] Failed to build surface options:', error);
         }
 
-        Object.assign(options, this.getBlockAndZoomGroupOptions(rowData?.configId));
+        const project = w.__cooptSystemConfig ?? tryLoadSystemConfigurations();
+        const config = project?.configurations?.find((c:any) => String(c.id) === String(rowData?.configId || project.activeConfigId));
+        const rows = this.getOpticalSystemDataByConfigId(config?.id);
+        for (const group of config?.opticalSubsystems ?? []) {
+            if (this.subsystemSelection(rows, group.id, config.id)) options['SYS:'+group.id] = group.name;
+        }
         return options;
     }
 
@@ -8024,28 +7307,8 @@ class MeritFunctionEditor {
             return { kind: 'surface', value, surface: Math.max(0, Math.floor(Number(value))) };
         }
 
-        if (value.toUpperCase().startsWith('BLK:')) {
-            const blockValue = value.slice(4).trim();
-            const range = this._getBlockSurfaceRange(blockValue, configId);
-            if (range) return { kind: 'block', value: blockValue, ...range };
-        }
-
-        if (value.toUpperCase().startsWith('ZG:')) {
-            const zoomValue = value.slice(3).trim().toUpperCase();
-            const range = this._getZoomGroupSurfaceRange(opticalSystemData, zoomValue, configId);
-            if (range) return { kind: 'zoom', value: zoomValue, ...range };
-        }
-
-        const blockRange = this._getBlockSurfaceRange(value, configId);
-        if (blockRange) {
-            return { kind: 'block', value, ...blockRange };
-        }
-
-        const zoomRange = this._getZoomGroupSurfaceRange(opticalSystemData, value, configId);
-        if (zoomRange) {
-            return { kind: 'zoom', value: value.toUpperCase(), ...zoomRange };
-        }
-
+        const selected = this.subsystemSelection(opticalSystemData, value.replace(/^SYS:/,''), configId);
+        if (selected) return selected;
         return { kind: 'total', value: '0' };
     }
 
