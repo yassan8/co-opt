@@ -2782,8 +2782,8 @@ export async function showTransverseAberrationDiagram(options: any = {}): Promis
             const compact = (v: any) => norm(v).replace(/[\s_-]+/g, '');
             const surfType = norm(row?.surfType ?? row?.['surf type'] ?? row?.type ?? row?.surface_type ?? '');
             const surfTypeCompact = compact(row?.surfType ?? row?.['surf type'] ?? row?.type ?? row?.surface_type ?? '');
-            const blockType = norm(row?._blockType ?? row?.blockType ?? '');
-            const blockTypeCompact = compact(row?._blockType ?? row?.blockType ?? '');
+            const blockType = norm(row?.elementKind ?? '');
+            const blockTypeCompact = compact(row?.elementKind ?? '');
             return (
                 surfType === 'gap' || surfType === 'air gap' || surfTypeCompact === 'gap' || surfTypeCompact === 'airgap' ||
                 blockType === 'gap' || blockType === 'air gap' || blockTypeCompact === 'gap' || blockTypeCompact === 'airgap'

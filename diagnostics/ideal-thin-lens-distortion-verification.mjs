@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { primaryTraceRows } from '../data/optical-subsystems.ts';
 
 globalThis.self = new EventTarget();
 globalThis.addEventListener = globalThis.self.addEventListener.bind(globalThis.self);
@@ -27,8 +28,11 @@ const input = JSON.parse(fs.readFileSync(
   new URL('../Examples/20260823_bug_02.json', import.meta.url),
   'utf8',
 ));
+const system = input.configurations;
+const opticalRows = primaryTraceRows(system.configurations.find(config => config.id === system.activeConfigId));
+assert.ok(opticalRows?.length, 'the active prescription must contain traceable surfaces');
 const result = await runNativeGridDistortion({
-  opticalSystemRows: input.opticalSystem,
+  opticalSystemRows: opticalRows,
   sourceRows: input.source,
   objectRows: input.object,
   gridSize: 5,
@@ -37,10 +41,10 @@ const result = await runNativeGridDistortion({
   sensorHeightMm: 24,
 });
 const radial = await runNativeDistortion({
-  opticalSystemRows: input.opticalSystem,
+  opticalSystemRows: opticalRows,
   sourceRows: input.source,
   objectRows: input.object,
-  surfaceIndex: input.opticalSystem.length - 1,
+  surfaceIndex: opticalRows.length - 1,
   fieldSamples: [0, 5, 10, 15, 20],
   heightMode: true,
   distortionMetric: 'chief-ray',

@@ -1493,8 +1493,8 @@ function buildGeminiTools() {
                         all: { type: 'boolean', description: 'true の場合、全Surface対象（色=Default/None で全解除）' },
                         surf: { type: 'integer', description: '0-based surface index（Surface Colors の # と同じ）' },
                         surfaceId: { type: 'integer', description: 'surface row の id（存在する場合）。指定すると id:NN で更新します。' },
-                        blockId: { type: 'string', description: 'provenance 用 blockId（_blockId）。surfaceRole と組で指定すると p:blockId|surfaceRole を更新します。' },
-                        surfaceRole: { type: 'string', description: 'provenance 用 surfaceRole（_surfaceRole）。blockId と組で指定します。' },
+                        blockId: { type: 'string', description: '光学素子の識別子。surfaceRole と組で面を指定します。' },
+                        surfaceRole: { type: 'string', description: '面の役割。elementId と組で指定します。' },
                         color: { type: 'string', description: '色。#RRGGBB / 0xRRGGBB / "Light Pink" 等。"Default"/"None" で解除。' }
                     },
                     required: ['color']
@@ -1719,8 +1719,8 @@ function buildOpenAITools() {
                         all: { type: 'boolean', description: 'true の場合、全Surface対象（色=Default/None で全解除）' },
                         surf: { type: 'integer', description: '0-based surface index（Surface Colors の # と同じ）' },
                         surfaceId: { type: 'integer', description: 'surface row の id（存在する場合）。指定すると id:NN で更新します。' },
-                        blockId: { type: 'string', description: 'provenance 用 blockId（_blockId）。surfaceRole と組で指定すると p:blockId|surfaceRole を更新します。' },
-                        surfaceRole: { type: 'string', description: 'provenance 用 surfaceRole（_surfaceRole）。blockId と組で指定します。' },
+                        blockId: { type: 'string', description: '光学素子の識別子。surfaceRole と組で面を指定します。' },
+                        surfaceRole: { type: 'string', description: '面の役割。elementId と組で指定します。' },
                         color: { type: 'string', description: '色。#RRGGBB / 0xRRGGBB / "Light Pink" 等。"Default"/"None" で解除。' }
                     },
                     required: ['color'],
@@ -1890,8 +1890,8 @@ function normalizeSurfaceColorInput(color) {
 
 function surfaceColorKeyFromRowOrArgs({ row, surf, surfaceId, blockId, surfaceRole }) {
     try {
-        const bid = String(row?._blockId ?? blockId ?? '').trim();
-        const role = String(row?._surfaceRole ?? surfaceRole ?? '').trim();
+        const bid = String(row?.elementId ?? blockId ?? '').trim();
+        const role = String(row?.surfaceRole ?? surfaceRole ?? '').trim();
         if (bid && role) return 'p:' + bid + '|' + role;
     } catch (_) {}
 

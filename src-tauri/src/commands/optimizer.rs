@@ -3138,13 +3138,13 @@ fn read_requirement_gap_thickness(rows: &[Value], row_index: usize) -> Option<f6
         return direct_thickness;
     }
 
-    let block_id = value_to_string(obj.get("_blockId"));
+    let block_id = value_to_string(obj.get("elementId"));
     if !block_id.trim().is_empty() {
         for related_row in rows {
             let Some(related_obj) = related_row.as_object() else {
                 continue;
             };
-            if value_to_string(related_obj.get("_blockId")).trim() != block_id.trim() {
+            if value_to_string(related_obj.get("elementId")).trim() != block_id.trim() {
                 continue;
             }
             if let Some(thickness) = related_obj
@@ -4399,11 +4399,11 @@ fn expand_principal_point_surface_range(
         }
     });
     let end_block_id = end_row
-        .map(|obj| value_to_string(obj.get("_blockId")))
+        .map(|obj| value_to_string(obj.get("elementId")))
         .unwrap_or_default();
     let end_block_type = end_row
         .map(|obj| {
-            value_to_string(obj.get("_blockType").or_else(|| obj.get("blockType")))
+            value_to_string(obj.get("elementKind"))
                 .trim()
                 .to_ascii_lowercase()
         })
@@ -4417,15 +4417,15 @@ fn expand_principal_point_surface_range(
             let Some(obj) = row.as_object() else {
                 continue;
             };
-            if value_to_string(obj.get("_blockId")).trim() != end_block_id {
+            if value_to_string(obj.get("elementId")).trim() != end_block_id {
                 continue;
             }
             let block_type =
-                value_to_string(obj.get("_blockType").or_else(|| obj.get("blockType")))
+                value_to_string(obj.get("elementKind"))
                     .trim()
                     .to_ascii_lowercase();
             let surface_role =
-                value_to_string(obj.get("_surfaceRole").or_else(|| obj.get("surfaceRole")))
+                value_to_string(obj.get("surfaceRole"))
                     .trim()
                     .to_ascii_lowercase();
             if (block_type == "paraxial" || block_type == "thinlens") && surface_role == "back" {
@@ -4602,9 +4602,7 @@ fn is_coord_trans_optical_row(row: &Value) -> bool {
         obj.get("Object"),
         obj.get("comment"),
         obj.get("Comment"),
-        obj.get("blockType"),
-        obj.get("block_type"),
-        obj.get("blockTypeName"),
+        obj.get("elementKind"),
     ];
     fields.into_iter().flatten().any(|value| {
         let s = value_to_string(Some(value)).trim().to_ascii_lowercase();
@@ -4623,10 +4621,7 @@ fn is_gap_optical_row(row: &Value) -> bool {
         return false;
     };
     let fields = [
-        obj.get("_blockType"),
-        obj.get("blockType"),
-        obj.get("block_type"),
-        obj.get("blockTypeName"),
+        obj.get("elementKind"),
         obj.get("surfType"),
         obj.get("type"),
         obj.get("surfaceType"),
@@ -4634,7 +4629,7 @@ fn is_gap_optical_row(row: &Value) -> bool {
         obj.get("object type"),
         obj.get("object"),
         obj.get("Object"),
-        obj.get("_surfaceRole"),
+        obj.get("surfaceRole"),
         obj.get("comment"),
         obj.get("Comment"),
     ];
@@ -4652,10 +4647,7 @@ fn is_thin_lens_surface_row(row: &Value) -> bool {
         return false;
     };
     let block_type = value_to_string(
-        obj.get("_blockType")
-            .or_else(|| obj.get("blockType"))
-            .or_else(|| obj.get("block_type"))
-            .or_else(|| obj.get("blockTypeName")),
+        obj.get("elementKind"),
     )
     .trim()
     .to_ascii_lowercase();

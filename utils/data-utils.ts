@@ -321,15 +321,15 @@ export function displayCoordinateTransformMatrix(tableOpticalSystem) {
     };
     const isGapRow = (row) => {
       const st = String(row?.surfType ?? row?.['surf type'] ?? row?.type ?? '').trim().toLowerCase();
-      const bt = String(row?._blockType ?? row?.blockType ?? '').trim().toLowerCase();
-      const sr = String(row?._surfaceRole ?? row?.surfaceRole ?? '').trim().toLowerCase();
+      const bt = String(row?.elementKind ?? '').trim().toLowerCase();
+      const sr = String(row?.surfaceRole ?? '').trim().toLowerCase();
       const sc = compact(st);
       const bc = compact(bt);
       return st === 'gap' || st === 'air gap' || sc === 'gap' || sc === 'airgap' || bt === 'gap' || bt === 'air gap' || bc === 'gap' || bc === 'airgap' || sr === 'gap';
     };
     const isHiddenParaxialBack = (row) => {
-      const bt = String(row?._blockType ?? row?.blockType ?? '').trim().toLowerCase();
-      const sr = String(row?._surfaceRole ?? row?.surfaceRole ?? '').trim().toLowerCase();
+      const bt = String(row?.elementKind ?? '').trim().toLowerCase();
+      const sr = String(row?.surfaceRole ?? '').trim().toLowerCase();
       return (bt === 'paraxial' || bt === 'thinlens') && sr === 'back';
     };
     const shouldDisplayRow = (row) => {
@@ -343,7 +343,7 @@ export function displayCoordinateTransformMatrix(tableOpticalSystem) {
     const getLabel = (row) => {
       const objType = String(row?.['object type'] ?? row?.object ?? '').trim();
       const surfType = String(row?.surfType ?? row?.['surf type'] ?? row?.type ?? '').trim();
-      const blockType = String(row?._blockType ?? row?.blockType ?? '').trim().toLowerCase();
+      const blockType = String(row?.elementKind ?? '').trim().toLowerCase();
       if (objType) {
         if (objType.toLowerCase() === 'image') return 'Image';
         if (objType.toLowerCase() === 'stop') return 'Stop';
@@ -884,9 +884,9 @@ function aggregateBlockContributionFromSeidel(seidelData, opticalSystemRows) {
     if (!Number.isFinite(surfaceIndex) || surfaceIndex < 0 || surfaceIndex >= rows.length) continue;
 
     const row = rows[surfaceIndex];
-    const blockId = row?._blockId;
-    const blockType = row?._blockType;
-    const role = row?._surfaceRole ?? '(none)';
+    const blockId = row?.elementId;
+    const blockType = row?.elementKind;
+    const role = row?.surfaceRole ?? '(none)';
     if (!blockId) continue;
     if (blockType === 'ImageSurface' || blockType === 'Image') continue;
 
@@ -974,9 +974,9 @@ function formatBlockContributionSummary(seidelData, opticalSystemRows) {
     if (!Number.isFinite(surfaceIndex) || surfaceIndex < 0 || surfaceIndex >= rows.length) continue;
 
     const row = rows[surfaceIndex];
-    const blockId = row?._blockId;
-    const blockType = row?._blockType;
-    const role = row?._surfaceRole ?? '(none)';
+    const blockId = row?.elementId;
+    const blockType = row?.elementKind;
+    const role = row?.surfaceRole ?? '(none)';
     if (!blockId) continue;
     if (blockType === 'ImageSurface' || blockType === 'Image') continue;
 
@@ -1016,7 +1016,7 @@ function formatBlockContributionSummary(seidelData, opticalSystemRows) {
 
   let out = '';
   out += '=== Block Contribution Summary (LCA/TCA) ===\n';
-  out += 'Aggregated from Seidel surfaceCoefficients using expanded-row provenance (_blockId/_blockType).\n\n';
+  out += 'Aggregated from Seidel surfaceCoefficients using expanded-row provenance (elementId/elementKind).\n\n';
 
   const header = [
     padRight('BlockId', 22),

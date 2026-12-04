@@ -75,7 +75,7 @@ function sequentialOnly(cfg: any): void {
     throw new Error('この構成は組立系です。LEN NEW で順次系を作成するか、対象のレンズ区間をGUIから編集してください。組立接続は変更していません。');
   }
   for (const row of expandedRows(cfg)) {
-    if (!['spherical', 'aspheric even', 'aspheric odd', 'toric', ''].includes(String(row.surfType || '').toLowerCase()) || ['Paraxial', 'ThinLens'].includes(String(row._blockType)) || row._thinLensFocalLengthY !== undefined || row._thinLensFocalLengthX !== undefined || row._thinLensFocalLength !== undefined || row.__cooptCombinedPower !== undefined) {
+    if (!['spherical', 'aspheric even', 'aspheric odd', 'toric', ''].includes(String(row.surfType || '').toLowerCase()) || ['Paraxial', 'ThinLens'].includes(String(row.elementKind)) || row._thinLensFocalLengthY !== undefined || row._thinLensFocalLengthX !== undefined || row._thinLensFocalLength !== undefined || row.__cooptCombinedPower !== undefined) {
       throw new Error('特殊面・座標変換・理想レンズを含む構成は面コピーに変換できません。元のGUIで編集してください。');
     }
   }

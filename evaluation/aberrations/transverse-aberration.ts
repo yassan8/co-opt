@@ -65,7 +65,7 @@ function isMirrorRow(row) {
     if (!row) return false;
     if (row.material === 'MIRROR') return true;
     if (row.type === 'Mirror') return true;
-    if (row._blockType === 'Mirror') return true;
+    if (row.elementKind === 'Mirror') return true;
     const surfType = String(row.surfType ?? row.type ?? row.surfaceType ?? '').trim().toLowerCase();
     return surfType === 'mirror';
 }
@@ -1489,7 +1489,7 @@ function isCoordTransRow(row) {
 
 function isObjectRow(row) {
     const t = String(row?.['object type'] ?? row?.object ?? row?.Object ?? row?.surface_type ?? '').trim().toLowerCase();
-    const blockType = String(row?._blockType ?? row?.blockType ?? '').trim().toLowerCase();
+    const blockType = String(row?.elementKind ?? '').trim().toLowerCase();
     return t === 'object' || blockType === 'object' || blockType === 'objectsurface' || blockType === 'objectplane';
 }
 
@@ -1499,11 +1499,11 @@ function isGapRow(row) {
     const compact = (v) => norm(v).replace(/[\s_-]+/g, '');
     const surfType = norm(row?.surfType ?? row?.['surf type'] ?? row?.type ?? row?.surface_type ?? '');
     const surfTypeCompact = compact(row?.surfType ?? row?.['surf type'] ?? row?.type ?? row?.surface_type ?? '');
-    const blockType = norm(row?._blockType ?? row?.blockType ?? '');
-    const blockTypeCompact = compact(row?._blockType ?? row?.blockType ?? '');
+    const blockType = norm(row?.elementKind ?? '');
+    const blockTypeCompact = compact(row?.elementKind ?? '');
     const kind = norm(row?.kind ?? '');
     const kindCompact = compact(row?.kind ?? '');
-    const blockRole = norm(row?._surfaceRole ?? row?.surfaceRole ?? '');
+    const blockRole = norm(row?.surfaceRole ?? '');
     const title = norm(row?.title ?? row?.name ?? '');
     return (
         surfType === 'gap' || surfType === 'air gap' || surfTypeCompact === 'gap' || surfTypeCompact === 'airgap' ||
@@ -1518,9 +1518,9 @@ function isSkippableRayPathRow(row) {
     if (!row || typeof row !== 'object') return true;
     if (isObjectRow(row) || isCoordTransRow(row) || isGapRow(row)) return true;
 
-    const blockType = String(row?._blockType ?? row?.blockType ?? '').trim().toLowerCase();
+    const blockType = String(row?.elementKind ?? '').trim().toLowerCase();
     if (blockType === 'paraxial' || blockType === 'thinlens') {
-        const surfaceRole = String(row?._surfaceRole ?? row?.surfaceRole ?? '').trim().toLowerCase();
+        const surfaceRole = String(row?.surfaceRole ?? '').trim().toLowerCase();
         // Ideal Paraxial/ThinLens blocks bend on the front face only; the back face does not create a rayPath hit point.
         if (surfaceRole === 'back') return true;
     }

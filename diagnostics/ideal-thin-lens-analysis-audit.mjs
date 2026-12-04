@@ -46,7 +46,7 @@ const objectRows = input.object.filter((row) => row.enabled !== false);
 const targetSurface = opticalSystemRows.length - 1;
 const wavelengthUm = Number(sourceRows.find((row) => String(row.primary).toLowerCase().includes('primary'))?.wavelength) || 0.5875618;
 const symmetricIdealRows = opticalSystemRows.map((row) => (
-  row?._blockId === 'Paraxial-2'
+  row?.elementId === 'Paraxial-2'
     ? { ...row, _thinLensFocalLengthY: 100 }
     : { ...row }
 ));
@@ -160,11 +160,11 @@ results.push(await run('opd-scalar-wavefront', async () => {
     recordedSurfaceIndices: calculator._recordedSurfaceIndices,
     thinLensRows: opticalSystemRows.map((row, index) => ({
       index,
-      blockType: row?._blockType,
-      surfaceRole: row?._surfaceRole,
+      blockType: row?.elementKind,
+      surfaceRole: row?.surfaceRole,
       fx: row?._thinLensFocalLengthX,
       fy: row?._thinLensFocalLengthY,
-    })).filter((row) => row.blockType === 'Paraxial' || row.blockType === 'ThinLens'),
+    })).filter((row) => row.elementKind === 'Paraxial' || row.elementKind === 'ThinLens'),
   };
 }, (value) => ({
   error: value.map?.error,

@@ -23,7 +23,7 @@ function isMirrorRow(row) {
     if (!row) return false;
     if (row.material === 'MIRROR') return true;
     if (row.type === 'Mirror') return true;
-    if (row._blockType === 'Mirror') return true;
+    if (row.elementKind === 'Mirror') return true;
     const surfType = String(row.surfType ?? row.type ?? row.surfaceType ?? '').trim().toLowerCase();
     return surfType === 'mirror';
 }
@@ -34,8 +34,8 @@ function __wavefrontIsGapRow(row) {
     const compact = (v) => norm(v).replace(/[\s_-]+/g, '');
     const surfType = norm(row?.surfType ?? row?.['surf type'] ?? row?.type ?? row?.surface_type ?? '');
     const surfTypeCompact = compact(row?.surfType ?? row?.['surf type'] ?? row?.type ?? row?.surface_type ?? '');
-    const blockType = norm(row?._blockType ?? row?.blockType ?? '');
-    const blockTypeCompact = compact(row?._blockType ?? row?.blockType ?? '');
+    const blockType = norm(row?.elementKind ?? '');
+    const blockTypeCompact = compact(row?.elementKind ?? '');
     const kind = norm(row?.kind ?? '');
     const kindCompact = compact(row?.kind ?? '');
     return (
@@ -1721,16 +1721,13 @@ export class OpticalPathDifferenceCalculator {
     }
 
     isThinLensRow(row) {
-        const fields = [row?._blockType, row?.blockType, row?.block_type, row?.blockTypeName];
-        return fields.some((v) => {
-            const s = String(v ?? '').trim().toLowerCase();
-            return s === 'thinlens' || s === 'paraxial';
-        });
+        const kind = String(row?.elementKind ?? '').trim().toLowerCase();
+        return kind === 'thinlens' || kind === 'paraxial';
     }
 
     isThinLensBackRow(row) {
         if (!this.isThinLensRow(row)) return false;
-        return String(row?._surfaceRole ?? row?.surfaceRole ?? '').trim().toLowerCase() === 'back';
+        return String(row?.surfaceRole ?? '').trim().toLowerCase() === 'back';
     }
 
     getFiniteObjectPosition(fieldSetting) {

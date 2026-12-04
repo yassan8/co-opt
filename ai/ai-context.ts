@@ -68,7 +68,7 @@ export async function getSystemContext() {
             row?.type ??
             row?.['object type'] ??
             row?.object ??
-            row?._blockType ??
+            row?.elementKind ??
             row?.surfType
         );
 

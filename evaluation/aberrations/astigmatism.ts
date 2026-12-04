@@ -87,8 +87,8 @@ function isGapRow(row) {
     const compact = (v) => norm(v).replace(/[\s_-]+/g, '');
     const surfType = norm(row?.surfType ?? row?.['surf type'] ?? row?.type ?? row?.surface_type ?? '');
     const surfTypeCompact = compact(row?.surfType ?? row?.['surf type'] ?? row?.type ?? row?.surface_type ?? '');
-    const blockType = norm(row?._blockType ?? row?.blockType ?? '');
-    const blockTypeCompact = compact(row?._blockType ?? row?.blockType ?? '');
+    const blockType = norm(row?.elementKind ?? '');
+    const blockTypeCompact = compact(row?.elementKind ?? '');
     const kind = norm(row?.kind ?? '');
     const kindCompact = compact(row?.kind ?? '');
     return (
@@ -3102,7 +3102,7 @@ export async function calculateAstigmatismDataNativeLike(
             if (!row) return false;
             if (row.material === 'MIRROR') return true;
             if (row.type === 'Mirror') return true;
-            if (row._blockType === 'Mirror') return true;
+            if (row.elementKind === 'Mirror') return true;
             const surfType = String(row.surfType ?? row.type ?? row.surfaceType ?? '').trim().toLowerCase();
             return surfType === 'mirror';
         }).length
@@ -3471,7 +3471,7 @@ export async function calculateAstigmatismData(
         if (!row) return false;
         if (row.material === 'MIRROR') return true;
         if (row.type === 'Mirror') return true;
-        if (row._blockType === 'Mirror') return true;
+        if (row.elementKind === 'Mirror') return true;
         const surfType = String(row.surfType ?? row.type ?? row.surfaceType ?? '').trim().toLowerCase();
         return surfType === 'mirror';
     };

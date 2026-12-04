@@ -2568,7 +2568,7 @@ export default function LegacyPanels() {
         <div id="block-contribution-section" className="block-contribution-section" style={{ display: "none" }}>
           <h3>{uiText("Block Contribution Summary")}</h3>
           <div className="merit-function-help">
-            <strong>{uiText("Note:")}</strong> {uiText("Updated when running “Aberration Coefficients”. Aggregated by expanded-row provenance (_blockId).")}
+            <strong>{uiText("Note:")}</strong> {uiText("Updated when running “Aberration Coefficients”. Aggregated by expanded-row provenance (elementId).")}
           </div>
           <textarea
             id="block-contribution-summary"

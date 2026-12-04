@@ -133,8 +133,7 @@ function isStopRow(row) {
         row.Object,
         row.objectType,
         row.material,
-        row._blockType,
-        row.blockType,
+        row.elementKind,
     ];
     return candidates.some((value) => {
         const t = String(value ?? '').trim().toLowerCase().replace(/[\s_-]+/g, '');
@@ -144,7 +143,7 @@ function isStopRow(row) {
 
 function isThinLensRow(row) {
     if (!row || typeof row !== 'object') return false;
-    const fields = [row._blockType, row.blockType, row.block_type, row.blockTypeName];
+    const fields = [row.elementKind];
     return fields.some((value) => {
         const key = String(value ?? '').trim().toLowerCase();
         return key === 'thinlens' || key === 'paraxial';
@@ -153,7 +152,7 @@ function isThinLensRow(row) {
 
 function isThinLensBackRow(row) {
     if (!isThinLensRow(row)) return false;
-    return String(row?._surfaceRole ?? row?.surfaceRole ?? '').trim().toLowerCase() === 'back';
+    return String(row?.surfaceRole ?? '').trim().toLowerCase() === 'back';
 }
 
 // traceRay の rayPath は Object 行 / Coord Trans 行と、Paraxial/ThinLens の

@@ -317,7 +317,7 @@ function __zmxGetRayPathPointIndexForSurfaceIndex(rows: any[], surfaceIndex0: nu
     const row = rows[sIdx];
     const surfType = String(row?.surfType ?? row?.['surf type'] ?? '').trim().toLowerCase().replace(/\s+/g, '');
     const objectType = String(row?.['object type'] ?? row?.object ?? row?.Object ?? '').trim().toLowerCase();
-    const blockType = String(row?._blockType ?? row?.blockType ?? '').trim().toLowerCase();
+    const blockType = String(row?.elementKind ?? '').trim().toLowerCase();
     const isSkippedRow = objectType === 'object'
         || surfType === 'coordtrans'
         || surfType === 'coordinatebreak'
@@ -331,7 +331,7 @@ function __zmxGetRayPathPointIndexForSurfaceIndex(rows: any[], surfaceIndex0: nu
         const r = rows[i];
         const st = String(r?.surfType ?? r?.['surf type'] ?? '').trim().toLowerCase().replace(/\s+/g, '');
         const ot = String(r?.['object type'] ?? r?.object ?? r?.Object ?? '').trim().toLowerCase();
-        const bt = String(r?._blockType ?? r?.blockType ?? '').trim().toLowerCase();
+        const bt = String(r?.elementKind ?? '').trim().toLowerCase();
         if (ot === 'object') continue;
         if (st === 'coordtrans' || st === 'coordinatebreak' || st === 'ct') continue;
         if (bt === 'gap' || bt === 'airgap') continue;
@@ -1291,8 +1291,8 @@ function autoCalculateMissingSemidia(sourceRows: any[], objectRows: any[], optio
                 surf: r?.surf,
                 type: r?.type,
                 semidia: r?.semidia,
-                _blockId: r?._blockId,
-                _surfaceRole: r?._surfaceRole
+                elementId: r?.elementId,
+                surfaceRole: r?.surfaceRole
             })));
 
         try {

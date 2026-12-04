@@ -78,8 +78,8 @@ function __coopt_parseColorToInt(value) {
 
 function __coopt_surfaceColorKey(surface, index0) {
     try {
-        const bid = String(surface?._blockId ?? '').trim();
-        const role = String(surface?._surfaceRole ?? '').trim();
+        const bid = String(surface?.elementId ?? '').trim();
+        const role = String(surface?.surfaceRole ?? '').trim();
         if (bid && role) return `p:${bid}|${role}`;
     } catch (_) {}
 
@@ -192,13 +192,13 @@ function __coopt_getCrosshairHalfExtents(surface, fallbackSemidia) {
 function __coopt_isGapSurface(surface) {
     if (!surface || typeof surface !== 'object') return false;
 
-    const blockType = String(surface._blockType ?? surface.blockType ?? '').trim().toLowerCase();
+    const blockType = String(surface.elementKind ?? '').trim().toLowerCase();
     if (blockType === 'gap' || blockType === 'airgap') return true;
 
     const objType = String(surface['object type'] ?? surface.object ?? surface.objectType ?? surface.type ?? '').trim().toLowerCase();
     if (objType === 'gap' || objType === 'airgap' || objType === 'air gap') return true;
 
-    const role = String(surface._surfaceRole ?? '').trim().toLowerCase();
+    const role = String(surface.surfaceRole ?? '').trim().toLowerCase();
     if (role === 'gap' || role === 'airgap') return true;
 
     return false;
@@ -211,7 +211,7 @@ function __coopt_isCoordTransSurface(surface) {
         surface.surfType, surface.type, surface.surfaceType, surface.surface_type,
         surface['object type'], surface.object, surface.Object,
         surface.comment, surface.Comment,
-        surface._blockType, surface.blockType, surface.block_type, surface.blockTypeName,
+        surface.elementKind,
     ];
 
     return values.some((value) => {
@@ -229,13 +229,13 @@ function __coopt_isCoordTransSurface(surface) {
 
 function __coopt_isThinLensSurface(surface) {
     if (!surface || typeof surface !== 'object') return false;
-    const blockType = String(surface._blockType ?? surface.blockType ?? '').trim().toLowerCase();
+    const blockType = String(surface.elementKind ?? '').trim().toLowerCase();
     return blockType === 'thinlens' || blockType === 'paraxial';
 }
 
 function __coopt_isThinLensBackSurface(surface) {
     return __coopt_isThinLensSurface(surface)
-        && String(surface._surfaceRole ?? '').trim().toLowerCase() === 'back';
+        && String(surface.surfaceRole ?? '').trim().toLowerCase() === 'back';
 }
 
 function __coopt_makeFlatThinLensSurface(surface) {
@@ -296,8 +296,7 @@ function __coopt_isStopSurfaceLike(surface) {
         surface.Object,
         surface.objectType,
         surface.material,
-        surface._blockType,
-        surface.blockType,
+        surface.elementKind,
     ];
     return candidates.some((value) => {
         const normalized = __coopt_normalizeStopSurfaceKey(value);
@@ -311,7 +310,7 @@ function __coopt_isObjectSurface(surface) {
         .trim()
         .toLowerCase()
     .replace(/[\s_-]+/g, '');
-    const blockType = String(surface._blockType ?? surface.blockType ?? '')
+    const blockType = String(surface.elementKind ?? '')
         .trim()
         .toLowerCase()
         .replace(/[\s_-]+/g, '');
@@ -328,7 +327,7 @@ function __coopt_isImageSurface(surface) {
         .trim()
         .toLowerCase()
         .replace(/[\s_-]+/g, '');
-    const blockType = String(surface._blockType ?? surface.blockType ?? '')
+    const blockType = String(surface.elementKind ?? '')
         .trim()
         .toLowerCase()
         .replace(/[\s_-]+/g, '');
@@ -862,11 +861,11 @@ function __coopt_buildSurfRangeByBlockId(opticalSystemData) {
     if (!Array.isArray(opticalSystemData)) return surfRangeByBlockId;
     for (let i = 0; i < opticalSystemData.length; i += 1) {
         const row = opticalSystemData[i];
-        const blockId = String(row?._blockId ?? '').trim();
+        const blockId = String(row?.elementId ?? '').trim();
         if (!blockId) continue;
 
-        const blockType = String(row?._blockType ?? row?.blockType ?? '').trim().toLowerCase();
-        const surfaceRole = String(row?._surfaceRole ?? row?.surfaceRole ?? '').trim().toLowerCase();
+        const blockType = String(row?.elementKind ?? '').trim().toLowerCase();
+        const surfaceRole = String(row?.surfaceRole ?? '').trim().toLowerCase();
         if ((blockType === 'paraxial' || blockType === 'thinlens') && surfaceRole === 'back') continue;
 
         const prev = surfRangeByBlockId.get(blockId);
@@ -1498,15 +1497,15 @@ function __coopt_expandPrincipalPointRangeForThinLensBack(opticalSystemData, ran
     const startIdx = Math.max(0, Math.min(opticalSystemData.length - 1, Number(range.startIdx) || 0));
     let endIdx = Math.max(startIdx, Math.min(opticalSystemData.length - 1, Number(range.endIdx) || startIdx));
     const endRow = opticalSystemData[endIdx];
-    const endBlockId = String(endRow?._blockId ?? '').trim();
-    const endBlockType = String(endRow?._blockType ?? endRow?.blockType ?? '').trim().toLowerCase();
+    const endBlockId = String(endRow?.elementId ?? '').trim();
+    const endBlockType = String(endRow?.elementKind ?? '').trim().toLowerCase();
 
     if ((endBlockType === 'paraxial' || endBlockType === 'thinlens') && endBlockId) {
         for (let i = endIdx + 1; i < opticalSystemData.length; i += 1) {
             const row = opticalSystemData[i];
-            const rowBlockId = String(row?._blockId ?? '').trim();
-            const rowBlockType = String(row?._blockType ?? row?.blockType ?? '').trim().toLowerCase();
-            const rowSurfaceRole = String(row?._surfaceRole ?? row?.surfaceRole ?? '').trim().toLowerCase();
+            const rowBlockId = String(row?.elementId ?? '').trim();
+            const rowBlockType = String(row?.elementKind ?? '').trim().toLowerCase();
+            const rowSurfaceRole = String(row?.surfaceRole ?? '').trim().toLowerCase();
 
             if (rowBlockId !== endBlockId) break;
             if ((rowBlockType === 'paraxial' || rowBlockType === 'thinlens') && rowSurfaceRole === 'back') {
@@ -1549,7 +1548,7 @@ function __coopt_buildZoomGroupPrincipalPointDescriptors(opticalSystemData, surf
         for (let i = 0; i < fallbackEntries.length; i += 1) {
             const entry = fallbackEntries[i];
             const row = opticalSystemData?.[entry.range.min] || null;
-            const blockType = __coopt_normalizeBlockDisplayType(row?._blockType ?? row?.blockType ?? '');
+            const blockType = __coopt_normalizeBlockDisplayType(row?.elementKind ?? '');
             if (!__coopt_isPrincipalPointGroupBlockType(blockType)) continue;
 
             const zoomGroupLabel = blockType === 'Paraxial'
@@ -2128,7 +2127,7 @@ export function drawOpticalSystemSurfaces(options: any = {}) {
                 const cbParams = surfaceOrigins[i]?.cbParams;
                 cbRows.push({
                     i,
-                    blockId: row._blockId || null,
+                    blockId: row.elementId || null,
                     raw: {
                         semidia: row.semidia,
                         material: row.material,
@@ -2190,7 +2189,7 @@ export function drawOpticalSystemSurfaces(options: any = {}) {
         const isImageLikeSurface = (row) => {
             const surfType = String(row?.surfType ?? row?.type ?? '').trim().toLowerCase().replace(/[\s_-]+/g, '');
             const objType = String(row?.['object type'] ?? row?.object ?? row?.objectType ?? '').trim().toLowerCase().replace(/[\s_-]+/g, '');
-            const blockType = String(row?._blockType ?? row?.blockType ?? '').trim().toLowerCase().replace(/[\s_-]+/g, '');
+            const blockType = String(row?.elementKind ?? '').trim().toLowerCase().replace(/[\s_-]+/g, '');
             return surfType === 'imagesurface' || objType === 'image' || objType === 'imagesurface' || blockType === 'imagesurface';
         };
         const lastImageSurfaceIndex = (() => {

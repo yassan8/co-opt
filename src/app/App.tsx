@@ -807,11 +807,11 @@ function getRenderRayPathPointIndexForSurfaceIndex(opticalSystemRows: any[], sur
     return st === 'coord trans' || st === 'coordinate break' || st === 'coordtrans' || st === 'coordinatebreak' || st === 'ct';
   };
   const isObjectRow = (systemRow: any) => String(systemRow?.['object type'] ?? systemRow?.object ?? systemRow?.Object ?? '').trim().toLowerCase() === 'object';
-  const isGapRow = (systemRow: any) => String(systemRow?._blockType ?? '').trim() === 'Gap';
+  const isGapRow = (systemRow: any) => String(systemRow?.elementKind ?? '').trim() === 'Gap';
   const isThinLensBackRow = (systemRow: any) => {
-    const blockType = String(systemRow?._blockType ?? systemRow?.blockType ?? systemRow?.block_type ?? systemRow?.blockTypeName ?? '').trim().toLowerCase();
+    const blockType = String(systemRow?.elementKind ?? '').trim().toLowerCase();
     if (blockType !== 'thinlens' && blockType !== 'paraxial') return false;
-    return String(systemRow?._surfaceRole ?? systemRow?.surfaceRole ?? '').trim().toLowerCase() === 'back';
+    return String(systemRow?.surfaceRole ?? '').trim().toLowerCase() === 'back';
   };
   let count = 0;
   for (let index = 0; index <= sIdx; index += 1) {
@@ -3069,11 +3069,11 @@ function summarizeRenderSectionRayAngles(
     const raw = row?.['object type'] ?? row?.object ?? row?.Object ?? '';
     return String(raw ?? '').trim().toLowerCase() === 'object';
   };
-  const isGapRow = (row: any) => String(row?._blockType ?? '').trim() === 'Gap';
+  const isGapRow = (row: any) => String(row?.elementKind ?? '').trim() === 'Gap';
   const isThinLensBackRow = (row: any) => {
-    const blockType = String(row?._blockType ?? row?.blockType ?? row?.block_type ?? row?.blockTypeName ?? '').trim().toLowerCase();
+    const blockType = String(row?.elementKind ?? '').trim().toLowerCase();
     if (blockType !== 'thinlens' && blockType !== 'paraxial') return false;
-    return String(row?._surfaceRole ?? row?.surfaceRole ?? '').trim().toLowerCase() === 'back';
+    return String(row?.surfaceRole ?? '').trim().toLowerCase() === 'back';
   };
 
   const imageSurfaceIndex = Array.isArray(opticalSystemRows)
@@ -3699,8 +3699,8 @@ function colorIntToHexString(value: number | null, fallback = '#00CCFF'): string
 
 function surfaceColorKeyStable(surface: any, index0: number): string {
   try {
-    const bid = String(surface?._blockId ?? '').trim();
-    const role = String(surface?._surfaceRole ?? '').trim();
+    const bid = String(surface?.elementId ?? '').trim();
+    const role = String(surface?.surfaceRole ?? '').trim();
     if (bid && role) return `p:${bid}|${role}`;
   } catch (_) {}
   try {
@@ -3713,8 +3713,8 @@ function surfaceColorKeyStable(surface: any, index0: number): string {
 function surfaceColorKeysAll(surface: any, index0: number): string[] {
   const keys: string[] = [];
   try {
-    const bid = String(surface?._blockId ?? '').trim();
-    const role = String(surface?._surfaceRole ?? '').trim();
+    const bid = String(surface?.elementId ?? '').trim();
+    const role = String(surface?.surfaceRole ?? '').trim();
     if (bid && role) keys.push(`p:${bid}|${role}`);
   } catch (_) {}
   try {
@@ -3876,11 +3876,11 @@ function isCoordBreakSurface(surface: any): boolean {
 }
 
 function isGapSurface(surface: any): boolean {
-  const blockType = String(surface?._blockType ?? surface?.blockType ?? '').trim().toLowerCase();
+  const blockType = String(surface?.elementKind ?? '').trim().toLowerCase();
   if (blockType === 'gap' || blockType === 'airgap') return true;
   const objType = String(surface?.['object type'] ?? surface?.type ?? '').trim().toLowerCase();
   if (objType === 'gap' || objType === 'air gap' || objType === 'airgap') return true;
-  const role = String(surface?._surfaceRole ?? '').trim().toLowerCase();
+  const role = String(surface?.surfaceRole ?? '').trim().toLowerCase();
   if (role === 'gap' || role === 'airgap') return true;
   return false;
 }
@@ -3892,19 +3892,19 @@ function isObjectSurface(surface: any): boolean {
 
 function isImageSurface(surface: any): boolean {
   const objectType = String(surface?.['object type'] ?? surface?.type ?? '').trim().toLowerCase();
-  const blockType = String(surface?._blockType ?? surface?.blockType ?? '').trim().toLowerCase();
+  const blockType = String(surface?.elementKind ?? '').trim().toLowerCase();
   return objectType === 'image' || blockType === 'imagesurface';
 }
 
 function isStopSurface(surface: any): boolean {
   const objectType = String(surface?.['object type'] ?? surface?.type ?? '').trim().toLowerCase();
-  const blockType = String(surface?._blockType ?? surface?.blockType ?? '').trim().toLowerCase();
+  const blockType = String(surface?.elementKind ?? '').trim().toLowerCase();
   return objectType === 'stop' || objectType === 'sto' || blockType === 'stop';
 }
 
 function hasLensTag(surface: any): boolean {
-  const blockType = String(surface?._blockType ?? surface?.blockType ?? '').trim().toLowerCase();
-  const surfaceRole = String(surface?._surfaceRole ?? surface?.surfaceRole ?? '').trim().toLowerCase();
+  const blockType = String(surface?.elementKind ?? '').trim().toLowerCase();
+  const surfaceRole = String(surface?.surfaceRole ?? '').trim().toLowerCase();
   if (blockType === 'lens' || blockType === 'glass' || blockType === 'element') return true;
   if (surfaceRole === 'lens' || surfaceRole === 'front' || surfaceRole === 'back') return true;
   if (/^s\d+$/.test(surfaceRole)) return true;
@@ -3934,8 +3934,8 @@ function isLensFrontSurface(front: any): boolean {
 function isLensInterval(front: any, back: any): boolean {
   if (!front || !back) return false;
   if (!isRenderableLensCandidateSurface(front) || !isRenderableLensCandidateSurface(back)) return false;
-  const frontBlockId = String(front?._blockId ?? front?.blockId ?? '').trim();
-  const backBlockId = String(back?._blockId ?? back?.blockId ?? '').trim();
+  const frontBlockId = String(front?.elementId ?? '').trim();
+  const backBlockId = String(back?.elementId ?? '').trim();
   const frontIsLens = isLensFrontSurface(front);
   const backIsLens = isGlassMaterial(back?.material) || hasLensTag(back);
   if (frontBlockId || backBlockId) {
@@ -5145,8 +5145,8 @@ export default function App() {
   }
 
   function surfaceIdentityKey(surface: any, index0: number): string {
-    const blockId = String(surface?._blockId ?? '').trim();
-    const role = String(surface?._surfaceRole ?? '').trim();
+    const blockId = String(surface?.elementId ?? '').trim();
+    const role = String(surface?.surfaceRole ?? '').trim();
     const id = String(surface?.id ?? '').trim();
     const surfType = String(surface?.surfType ?? surface?.type ?? '').trim();
     const objectType = String(surface?.['object type'] ?? '').trim();
@@ -5721,7 +5721,7 @@ export default function App() {
       const row = rows[index];
       const objectType = String(row?.['object type'] ?? row?.object ?? row?.Object ?? row?.type ?? '').trim().toLowerCase().replace(/[\s_-]+/g, '');
       const surfaceType = String(row?.surfType ?? row?.surfaceType ?? row?.type ?? '').trim().toLowerCase().replace(/[\s_-]+/g, '');
-      const blockType = String(row?._blockType ?? row?.blockType ?? '').trim().toLowerCase().replace(/[\s_-]+/g, '');
+      const blockType = String(row?.elementKind ?? '').trim().toLowerCase().replace(/[\s_-]+/g, '');
       if (objectType === 'image' || objectType === 'imagesurface' || surfaceType === 'imagesurface' || blockType === 'imagesurface') {
         return index;
       }
@@ -6328,8 +6328,8 @@ export default function App() {
       return {
         rowCount: rows.length,
         firstId: firstLens?.id ?? firstLens?._id ?? null,
-        firstBlockId: firstLens?._blockId ?? null,
-        firstRole: firstLens?._surfaceRole ?? null,
+        firstBlockId: firstLens?.elementId ?? null,
+        firstRole: firstLens?.surfaceRole ?? null,
         firstRadius: firstLens?.['radius of curvature'] ?? firstLens?.radius ?? firstLens?.R ?? null,
         firstThickness: firstLens?.thickness ?? firstLens?.distance ?? null,
         firstMaterial: firstLens?.material ?? firstLens?.glass ?? null,
@@ -7495,8 +7495,8 @@ const collectLegacyCrossRays = async (
 
       // Skip thin-lens (Paraxial) intervals: front/back share the same z, which would
       // produce a degenerate fill mesh that visually covers the profile line.
-      const frontIsThin = !!(front?._idealThinLens) || String(front?._blockType || '').toLowerCase() === 'paraxial' || String(front?._blockType || '').toLowerCase() === 'thinlens';
-      const backIsThin = !!(back?._idealThinLens) || String(back?._blockType || '').toLowerCase() === 'paraxial' || String(back?._blockType || '').toLowerCase() === 'thinlens';
+      const frontIsThin = !!(front?._idealThinLens) || String(front?.elementKind || '').toLowerCase() === 'paraxial' || String(front?.elementKind || '').toLowerCase() === 'thinlens';
+      const backIsThin = !!(back?._idealThinLens) || String(back?.elementKind || '').toLowerCase() === 'paraxial' || String(back?.elementKind || '').toLowerCase() === 'thinlens';
       if (frontIsThin || backIsThin) continue;
 
       const frontIndex = i + 1;
@@ -10470,11 +10470,11 @@ const collectLegacyCrossRays = async (
               const raw = row?.['object type'] ?? row?.object ?? row?.Object ?? '';
               return String(raw ?? '').trim().toLowerCase() === 'object';
             };
-            const isGapRow = (row: any) => String(row?._blockType ?? '').trim() === 'Gap';
+            const isGapRow = (row: any) => String(row?.elementKind ?? '').trim() === 'Gap';
             const isThinLensBackRow = (row: any) => {
-              const blockType = String(row?._blockType ?? row?.blockType ?? row?.block_type ?? row?.blockTypeName ?? '').trim().toLowerCase();
+              const blockType = String(row?.elementKind ?? '').trim().toLowerCase();
               if (blockType !== 'thinlens' && blockType !== 'paraxial') return false;
-              return String(row?._surfaceRole ?? row?.surfaceRole ?? '').trim().toLowerCase() === 'back';
+              return String(row?.surfaceRole ?? '').trim().toLowerCase() === 'back';
             };
             const getRayPathPointIndexForSurfaceIndex = (surfaceIndex: number) => {
               let count = 0;
@@ -10784,8 +10784,8 @@ const collectLegacyCrossRays = async (
           return {
             rowCount: rows.length,
             firstId: firstLens?.id ?? firstLens?._id ?? null,
-            firstBlockId: firstLens?._blockId ?? null,
-            firstRole: firstLens?._surfaceRole ?? null,
+            firstBlockId: firstLens?.elementId ?? null,
+            firstRole: firstLens?.surfaceRole ?? null,
             firstRadius: firstLens?.['radius of curvature'] ?? firstLens?.radius ?? firstLens?.R ?? null,
             firstThickness: firstLens?.thickness ?? firstLens?.distance ?? null,
             firstMaterial: firstLens?.material ?? firstLens?.glass ?? null,

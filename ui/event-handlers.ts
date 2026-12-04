@@ -3356,8 +3356,8 @@ function __coopt_parseColorToInt(value: any): number | null {
 
 function __coopt_surfaceColorKey(surface: any, index0: number): string {
     try {
-        const bid = String(surface?._blockId ?? '').trim();
-        const role = String(surface?._surfaceRole ?? '').trim();
+        const bid = String(surface?.elementId ?? '').trim();
+        const role = String(surface?.surfaceRole ?? '').trim();
         if (bid && role) return `p:${bid}|${role}`;
     } catch (_) {}
 
@@ -3384,7 +3384,7 @@ function __coopt_isCoordBreakSurface(surface: any): boolean {
 }
 
 function __coopt_isGapSurface(surface: any): boolean {
-    const blockType = String(surface?._blockType ?? surface?.blockType ?? '').trim().toLowerCase();
+    const blockType = String(surface?.elementKind ?? '').trim().toLowerCase();
     if (blockType === 'gap' || blockType === 'airgap') return true;
 
     const objType = String(surface?.['object type'] ?? surface?.type ?? '').trim().toLowerCase();
@@ -3396,7 +3396,7 @@ function __coopt_isGapSurface(surface: any): boolean {
         return true;
     }
 
-    const role = String(surface?._surfaceRole ?? '').trim().toLowerCase();
+    const role = String(surface?.surfaceRole ?? '').trim().toLowerCase();
     if (role === 'gap' || role === 'airgap') return true;
 
     return false;
@@ -3410,8 +3410,8 @@ function __coopt_isGlassMaterial(materialValue: any): boolean {
 }
 
 function __coopt_hasLensTag(surface: any): boolean {
-    const blockType = String(surface?._blockType ?? surface?.blockType ?? '').trim().toLowerCase();
-    const surfaceRole = String(surface?._surfaceRole ?? surface?.surfaceRole ?? '').trim().toLowerCase();
+    const blockType = String(surface?.elementKind ?? '').trim().toLowerCase();
+    const surfaceRole = String(surface?.surfaceRole ?? '').trim().toLowerCase();
     if (blockType === 'lens' || blockType === 'glass' || blockType === 'element') return true;
     if (surfaceRole === 'lens' || surfaceRole === 'front' || surfaceRole === 'back') return true;
     return false;
@@ -3423,8 +3423,8 @@ function __coopt_isLensInterval(frontSurface: any, backSurface: any): boolean {
     if (__coopt_isGapSurface(frontSurface) || __coopt_isGapSurface(backSurface)) return false;
     if (__coopt_isCoordBreakSurface(frontSurface) || __coopt_isCoordBreakSurface(backSurface)) return false;
 
-    const frontBlockId = String(frontSurface?._blockId ?? frontSurface?.blockId ?? '').trim();
-    const backBlockId = String(backSurface?._blockId ?? backSurface?.blockId ?? '').trim();
+    const frontBlockId = String(frontSurface?.elementId ?? '').trim();
+    const backBlockId = String(backSurface?.elementId ?? '').trim();
     if (!frontBlockId || !backBlockId || frontBlockId !== backBlockId) return false;
 
     const frontIsGlass = __coopt_isGlassMaterial(frontSurface.material);
@@ -3464,13 +3464,13 @@ function __coopt_isObjectSurface(surface: any): boolean {
 
 function __coopt_isImageSurface(surface: any): boolean {
     const objectType = String(surface?.['object type'] ?? surface?.type ?? '').trim().toLowerCase();
-    const blockType = String(surface?._blockType ?? surface?.blockType ?? '').trim().toLowerCase();
+    const blockType = String(surface?.elementKind ?? '').trim().toLowerCase();
     return objectType === 'image' || blockType === 'imagesurface';
 }
 
 function __coopt_isStopSurface(surface: any): boolean {
     const objectType = String(surface?.['object type'] ?? surface?.type ?? '').trim().toLowerCase();
-    const blockType = String(surface?._blockType ?? surface?.blockType ?? '').trim().toLowerCase();
+    const blockType = String(surface?.elementKind ?? '').trim().toLowerCase();
     return objectType === 'stop' || objectType === 'sto' || blockType === 'stop';
 }
 
@@ -4329,8 +4329,8 @@ function ensurePopupMessageHandler(): void {
                             index0: idx,
                             id: (s && typeof s === 'object') ? (s.id ?? null) : null,
                             type: (s && typeof s === 'object') ? (s.type ?? s['object type'] ?? '') : '',
-                            _blockId: (s && typeof s === 'object') ? (s._blockId ?? '') : '',
-                            _surfaceRole: (s && typeof s === 'object') ? (s._surfaceRole ?? '') : ''
+                            elementId: (s && typeof s === 'object') ? (s.elementId ?? '') : '',
+                            surfaceRole: (s && typeof s === 'object') ? (s.surfaceRole ?? '') : ''
                         }))
                         : [];
                     w.popup3DWindow?.postMessage({ action: 'surface-list', surfaces }, '*');
@@ -6144,8 +6144,8 @@ export function setupOpticalSystemChangeListeners(scene: any): void {
             ];
             
             function surfaceColorKey(surf) {
-                if (surf._blockId && surf._surfaceRole) {
-                    return 'p:' + surf._blockId + '|' + surf._surfaceRole;
+                if (surf.elementId && surf.surfaceRole) {
+                    return 'p:' + surf.elementId + '|' + surf.surfaceRole;
                 }
                 if (surf.id !== undefined && surf.id !== null) {
                     return 'id:' + surf.id;
@@ -7710,8 +7710,8 @@ export function setupAnalysisWindows() {
                         const objTypeRaw = row && (row['object type'] ?? row.objectType ?? row.object ?? '');
                         const surfTypeRaw = row && (row.surfType ?? row['surf type'] ?? row.type ?? '');
                         const surfaceType = objTypeRaw || surfTypeRaw || 'Standard';
-                        const blockType = String(row && (row._blockType ?? row.blockType ?? '')).trim().toLowerCase();
-                        const blockRole = String(row && (row._surfaceRole ?? row.surfaceRole ?? '')).trim().toLowerCase();
+                        const blockType = String(row && (row.elementKind ?? '')).trim().toLowerCase();
+                        const blockRole = String(row && (row.surfaceRole ?? '')).trim().toLowerCase();
                         const isParaxialBack = (blockType === 'paraxial' || blockType === 'thinlens') && blockRole === 'back';
                         return (
                             isObjectType(objTypeRaw) || isObjectType(surfTypeRaw) || isObjectType(surfaceType) || isObjectType(blockType) ||
@@ -7734,7 +7734,7 @@ export function setupAnalysisWindows() {
                         const objTypeRaw = row && (row['object type'] ?? row.objectType ?? row.object ?? '');
                         const surfTypeRaw = row && (row.surfType ?? row['surf type'] ?? row.type ?? '');
                         const surfaceType = objTypeRaw || surfTypeRaw || 'Standard';
-                        const blockType = String(row && (row._blockType ?? row.blockType ?? '')).trim();
+                        const blockType = String(row && (row.elementKind ?? '')).trim();
                         const isParaxialLike = /^(paraxial|thinlens)$/i.test(blockType);
 
                         if (isSkippableRow(row)) continue;
@@ -7950,8 +7950,8 @@ export function setupAnalysisWindows() {
                     const objTypeRaw = row && (row['object type'] ?? row.objectType ?? row.object ?? '');
                     const surfTypeRaw = row && (row.surfType ?? row['surf type'] ?? row.type ?? '');
                     const surfaceType = objTypeRaw || surfTypeRaw || 'Standard';
-                    const blockType = String(row && (row._blockType ?? row.blockType ?? '')).trim().toLowerCase();
-                    const blockRole = String(row && (row._surfaceRole ?? row.surfaceRole ?? '')).trim().toLowerCase();
+                    const blockType = String(row && (row.elementKind ?? '')).trim().toLowerCase();
+                    const blockRole = String(row && (row.surfaceRole ?? '')).trim().toLowerCase();
                     const isParaxialBack = (blockType === 'paraxial' || blockType === 'thinlens') && blockRole === 'back';
                     return (
                         isObjectType(objTypeRaw) || isObjectType(surfTypeRaw) || isObjectType(surfaceType) || isObjectType(blockType) ||
@@ -10555,7 +10555,7 @@ export function setupAnalysisWindows() {
 
                     const objectType = compact(row['object type'] ?? row.objectType ?? row.object ?? '');
                     const surfType = compact(row.surfType ?? row['surf type'] ?? row.type ?? row.surfaceType ?? '');
-                    const blockType = compact(row._blockType ?? row.blockType ?? '');
+                    const blockType = compact(row.elementKind ?? '');
                     const kind = compact(row.kind ?? '');
 
                     const isIdealParaxial = (
@@ -14182,7 +14182,7 @@ export function setupAnalysisWindows() {
                             if (!row || typeof row !== 'object') continue;
                             const objectType = String(row?.['object type'] ?? row?.object ?? row?.Object ?? '').trim().toLowerCase();
                             const surfType = String(row?.surfType ?? row?.type ?? row?.surfaceType ?? '').trim().toLowerCase();
-                            const blockType = String(row?._blockType ?? row?.blockType ?? '').trim().toLowerCase();
+                            const blockType = String(row?.elementKind ?? '').trim().toLowerCase();
                             const isIdeal = (
                                 blockType === 'paraxial' || blockType === 'thinlens' || surfType === 'thinlens'
                                 || Number.isFinite(Number(row?._thinLensFocalLengthX))

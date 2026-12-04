@@ -1506,7 +1506,7 @@ if (typeof window !== 'undefined') {
 function __spot_isSkippableRayPathRow(row) {
     if (!row || typeof row !== 'object') return true;
     const ot = String(row['object type'] ?? row.object ?? '').trim().toLowerCase();
-    const blockType = String(row._blockType ?? row.blockType ?? '').trim().toLowerCase();
+    const blockType = String(row.elementKind ?? '').trim().toLowerCase();
     if (ot === 'object' || blockType === 'object' || blockType === 'objectsurface' || blockType === 'objectplane') return true;
     // Coord Break rows are transforms only; traceRay() does not record hit points for them.
     const st = String(row.surfType ?? row['surf type'] ?? row.type ?? '').trim().toLowerCase();
@@ -1517,10 +1517,10 @@ function __spot_isSkippableRayPathRow(row) {
     // Paraxial/ThinLens back surface: traceRay() applies ideal refraction on the front face and
     // skips the back face with `continue` — no rayPath point is recorded for it.
     if ((blockType === 'paraxial' || blockType === 'thinlens')) {
-        const surfaceRole = String(row._surfaceRole ?? row.surfaceRole ?? '').trim().toLowerCase();
+        const surfaceRole = String(row.surfaceRole ?? '').trim().toLowerCase();
         if (surfaceRole === 'back') return true;
     }
-    const blockRole = String(row._surfaceRole ?? row.surfaceRole ?? '').trim().toLowerCase();
+    const blockRole = String(row.surfaceRole ?? '').trim().toLowerCase();
     if (blockRole === 'gap' || blockRole === 'air gap' || blockRole === 'airgap') return true;
     const kind = String(row.kind ?? '').trim().toLowerCase();
     if (kind === 'gap' || kind === 'air gap' || kind === 'airgap') return true;
@@ -4235,8 +4235,8 @@ export function generateSurfaceOptions(opticalSystemRows) {
         const objTypeRaw = surfaceData?.['object type'] ?? surfaceData?.objectType ?? surfaceData?.object ?? '';
         const surfTypeRaw = surfaceData?.surfType ?? surfaceData?.['surf type'] ?? surfaceData?.type ?? '';
         const surfaceType = (objTypeRaw || surfTypeRaw || 'Standard');
-        const blockType = String(surfaceData?._blockType ?? surfaceData?.blockType ?? '').trim();
-        const surfaceRole = String(surfaceData?._surfaceRole ?? surfaceData?.surfaceRole ?? '').trim().toLowerCase();
+        const blockType = String(surfaceData?.elementKind ?? surfaceData?.blockType ?? '').trim();
+        const surfaceRole = String(surfaceData?.surfaceRole ?? '').trim().toLowerCase();
         const isParaxialLike = /^(paraxial|thinlens)$/i.test(blockType);
         const radius = surfaceData.radius || 'INF';
 

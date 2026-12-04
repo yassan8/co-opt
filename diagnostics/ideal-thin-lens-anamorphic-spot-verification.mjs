@@ -23,7 +23,7 @@ const stop = findStopSurface(opticalSystem, surfaceOrigins);
 
 assert.equal(stop?.index, 1, 'The explicit Stop surface was not selected');
 assert.equal(Number(stop?.radius), 10, 'The Stop semi-diameter was not preserved');
-const secondParaxialFront = opticalSystem.find((row) => row?._blockId === 'Paraxial-2' && row?._surfaceRole === 'front');
+const secondParaxialFront = opticalSystem.find((row) => row?.elementId === 'Paraxial-2' && row?.surfaceRole === 'front');
 assert.equal(Number(secondParaxialFront?._thinLensFocalLengthX), 100, 'Paraxial-2 X focal length was lost during block expansion');
 assert.equal(Number(secondParaxialFront?._thinLensFocalLengthY), 0, 'Paraxial-2 unpowered Y axis was lost during block expansion');
 

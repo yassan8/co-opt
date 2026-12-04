@@ -152,13 +152,13 @@ function parseZernikeUnit(raw: any): string {
 function isGapOpticalRow(row: any): boolean {
     if (!row || typeof row !== 'object') return false;
 
-    const blockType = String(row._blockType ?? row.blockType ?? '').trim().toLowerCase();
+    const blockType = String(row.elementKind ?? '').trim().toLowerCase();
     if (blockType === 'gap' || blockType === 'airgap') return true;
 
     const objectType = String(row['object type'] ?? row.object ?? row.objectType ?? row.type ?? '').trim().toLowerCase();
     if (objectType === 'gap' || objectType === 'airgap' || objectType === 'air gap') return true;
 
-    const surfaceRole = String(row._surfaceRole ?? row.surfaceRole ?? '').trim().toLowerCase();
+    const surfaceRole = String(row.surfaceRole ?? '').trim().toLowerCase();
     return surfaceRole === 'gap' || surfaceRole === 'airgap';
 }
 
@@ -169,7 +169,7 @@ function isCoordTransOpticalRow(row: any): boolean {
         row.surfType, row.type, row.surfaceType, row.surface_type,
         row['object type'], row.object, row.Object,
         row.comment, row.Comment,
-        row._blockType, row.blockType, row.block_type, row.blockTypeName,
+        row.elementKind,
     ];
 
     return values.some((value) => {
@@ -222,11 +222,11 @@ function readRequirementGapThickness(row: any, rows: any[]): number {
         return directThickness;
     }
 
-    const blockId = String(row._blockId ?? '').trim();
+    const blockId = String(row.elementId ?? '').trim();
     if (blockId && Array.isArray(rows)) {
         const relatedGapRow = rows.find((candidate: any) => {
             if (!candidate || typeof candidate !== 'object') return false;
-            if (String(candidate._blockId ?? '').trim() !== blockId) return false;
+            if (String(candidate.elementId ?? '').trim() !== blockId) return false;
             const candidateGapRaw = candidate.__cooptGapThickness;
             return candidateGapRaw !== undefined && candidateGapRaw !== null && String(candidateGapRaw).trim() !== '';
         });
@@ -4784,11 +4784,11 @@ class MeritFunctionEditor {
             const raw = row?.['object type'] ?? row?.object ?? row?.Object ?? '';
             return String(raw ?? '').trim().toLowerCase() === 'object';
         };
-        const isGapRow = (row: any) => String(row?._blockType ?? '').trim() === 'Gap';
+        const isGapRow = (row: any) => String(row?.elementKind ?? '').trim() === 'Gap';
         const isThinLensBackRow = (row: any) => {
-            const blockType = String(row?._blockType ?? row?.blockType ?? row?.block_type ?? row?.blockTypeName ?? '').trim().toLowerCase();
+            const blockType = String(row?.elementKind ?? '').trim().toLowerCase();
             if (blockType !== 'thinlens' && blockType !== 'paraxial') return false;
-            return String(row?._surfaceRole ?? row?.surfaceRole ?? '').trim().toLowerCase() === 'back';
+            return String(row?.surfaceRole ?? '').trim().toLowerCase() === 'back';
         };
         const imagePathPointIndex = (() => {
             if (imageSurfaceIndex < 0) return null;
@@ -5064,11 +5064,11 @@ class MeritFunctionEditor {
                 const raw = row?.['object type'] ?? row?.object ?? row?.Object ?? '';
                 return String(raw ?? '').trim().toLowerCase() === 'object';
             };
-            const isGapRow = (row: any) => String(row?._blockType ?? '').trim() === 'Gap';
+            const isGapRow = (row: any) => String(row?.elementKind ?? '').trim() === 'Gap';
             const isThinLensBackRow = (row: any) => {
-                const blockType = String(row?._blockType ?? row?.blockType ?? row?.block_type ?? row?.blockTypeName ?? '').trim().toLowerCase();
+                const blockType = String(row?.elementKind ?? '').trim().toLowerCase();
                 if (blockType !== 'thinlens' && blockType !== 'paraxial') return false;
-                return String(row?._surfaceRole ?? row?.surfaceRole ?? '').trim().toLowerCase() === 'back';
+                return String(row?.surfaceRole ?? '').trim().toLowerCase() === 'back';
             };
             const imagePathPointIndex = (() => {
                 if (imageSurfaceIndex < 0) return null;
@@ -6845,18 +6845,18 @@ class MeritFunctionEditor {
         if (normalizedEnd < normalizedStart) return null;
 
         const endRow = opticalSystemData.find((row) => Number(row?.id) === normalizedEnd);
-        const endBlockId = String(endRow?._blockId ?? '').trim();
-        const endBlockType = String(endRow?._blockType ?? endRow?.blockType ?? '').trim().toLowerCase();
+        const endBlockId = String(endRow?.elementId ?? '').trim();
+        const endBlockType = String(endRow?.elementKind ?? '').trim().toLowerCase();
 
         if ((endBlockType === 'paraxial' || endBlockType === 'thinlens') && endBlockId) {
             for (const row of opticalSystemData) {
                 if (!row || isGapOpticalRow(row) || isCoordTransOpticalRow(row)) continue;
 
-                const blockId = String(row._blockId ?? '').trim();
+                const blockId = String(row.elementId ?? '').trim();
                 if (blockId !== endBlockId) continue;
 
-                const blockType = String(row._blockType ?? row.blockType ?? '').trim().toLowerCase();
-                const surfaceRole = String(row._surfaceRole ?? row.surfaceRole ?? '').trim().toLowerCase();
+                const blockType = String(row.elementKind ?? '').trim().toLowerCase();
+                const surfaceRole = String(row.surfaceRole ?? '').trim().toLowerCase();
                 if ((blockType === 'paraxial' || blockType === 'thinlens') && surfaceRole === 'back') {
                     const backSurfaceId = Number(row.id);
                     if (Number.isFinite(backSurfaceId)) {

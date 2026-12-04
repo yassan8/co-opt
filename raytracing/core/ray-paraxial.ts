@@ -2280,7 +2280,7 @@ export function isCoordTransSurface(surface) {
     surface.surfType, surface.type, surface.surfaceType, surface.surface_type, surface.surfTypeName,
     surface['object type'], surface.object, surface.Object,
     surface.comment, surface.Comment,
-    surface.blockType, surface.block_type, surface.blockTypeName
+    surface.elementKind
   ];
   const isCb = (v) => {
     const s = String(v ?? '').trim().toLowerCase();
@@ -2295,10 +2295,10 @@ function isGapSurface(surface) {
   if (!surface) return false;
 
   const fields = [
-    surface._blockType, surface.blockType, surface.block_type, surface.blockTypeName,
+    surface.elementKind,
     surface.surfType, surface.type, surface.surfaceType, surface.surface_type,
     surface['object type'], surface.object, surface.Object,
-    surface._surfaceRole,
+    surface.surfaceRole,
     surface.comment, surface.Comment,
   ];
 
@@ -2314,7 +2314,7 @@ function isThinLensSurface(surface) {
   if (!surface) return false;
 
   const blockType = String(
-    surface._blockType ?? surface.blockType ?? surface.block_type ?? surface.blockTypeName ?? ''
+    surface.elementKind ?? ''
   ).trim().toLowerCase();
 
   return blockType === 'thinlens' || blockType === 'paraxial';
@@ -2324,7 +2324,7 @@ function isThinLensBackSurface(surface) {
   if (!isThinLensSurface(surface)) return false;
 
   const surfaceRole = String(
-    surface._surfaceRole ?? surface.surfaceRole ?? ''
+    surface.surfaceRole ?? ''
   ).trim().toLowerCase();
 
   return surfaceRole === 'back';
@@ -2350,7 +2350,7 @@ function buildPrincipalPointTraceSystem(opticalSystemRows, wavelength = 0.587561
     }
 
     if (isThinLensSurface(surface)) {
-      const blockId = String(surface._blockId ?? '').trim();
+      const blockId = String(surface.elementId ?? '').trim();
       const frontSurface = { ...surface };
       const explicitIdealPower = getIdealThinLensPower(surface, meridian);
       let combinedPower = Number.isFinite(explicitIdealPower) ? explicitIdealPower : 0;
@@ -2370,7 +2370,7 @@ function buildPrincipalPointTraceSystem(opticalSystemRows, wavelength = 0.587561
             continue;
           }
 
-          const nextBlockId = String(nextSurface._blockId ?? '').trim();
+          const nextBlockId = String(nextSurface.elementId ?? '').trim();
           if (nextBlockId !== blockId) {
             break;
           }

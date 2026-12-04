@@ -1505,9 +1505,9 @@ function isSkippableRayPathRowNativeLike(row: any): boolean {
   if (objectType === "gap" || objectType.includes("gap")) return true;
   if (objectType === "ct" || objectType.includes("coordinate") || objectType.includes("coordtrans")) return true;
 
-  const blockType = String(row?._blockType ?? row?.blockType ?? "").trim().toLowerCase();
+  const blockType = String(row?.elementKind ?? "").trim().toLowerCase();
   if (blockType === "paraxial" || blockType === "thinlens") {
-    const surfaceRole = String(row?._surfaceRole ?? row?.surfaceRole ?? "").trim().toLowerCase();
+    const surfaceRole = String(row?.surfaceRole ?? "").trim().toLowerCase();
     if (surfaceRole === "back") return true;
   }
 

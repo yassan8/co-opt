@@ -13,7 +13,7 @@ export function parseIdealThinLensFocalLength(value: unknown): number {
 
 export function isIdealThinLensRow(row: any): boolean {
   if (!row || typeof row !== 'object') return false;
-  const blockType = compactIdealLensToken(row?._blockType ?? row?.blockType ?? row?.block_type ?? row?.blockTypeName);
+  const blockType = compactIdealLensToken(row?.elementKind);
   const surfaceType = compactIdealLensToken(row?.surfType ?? row?.['surf type'] ?? row?.surfaceType);
   return row?._idealThinLens === true
     || blockType === 'paraxial'
@@ -25,7 +25,7 @@ export function isIdealThinLensRow(row: any): boolean {
 
 export function isIdealThinLensBackRow(row: any): boolean {
   if (!isIdealThinLensRow(row)) return false;
-  return compactIdealLensToken(row?._surfaceRole ?? row?.surfaceRole) === 'back';
+  return compactIdealLensToken(row?.surfaceRole) === 'back';
 }
 
 export function getIdealThinLensFocalPair(row: any): { fx: number; fy: number } {
@@ -80,7 +80,7 @@ export function isIdealThinLensOnlySystem(opticalSystemRows: any[] = []): boolea
 
     const objectType = compactIdealLensToken(row?.['object type'] ?? row?.objectType ?? row?.object ?? row?.Object);
     const surfaceType = compactIdealLensToken(row?.surfType ?? row?.['surf type'] ?? row?.surfaceType ?? row?.type);
-    const blockType = compactIdealLensToken(row?._blockType ?? row?.blockType);
+    const blockType = compactIdealLensToken(row?.elementKind);
     const kind = compactIdealLensToken(row?.kind);
     const isPassive = objectType === 'object'
       || objectType === 'image'

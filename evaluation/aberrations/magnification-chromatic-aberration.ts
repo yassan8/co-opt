@@ -17,8 +17,8 @@ function isGapRowForLca(row: any): boolean {
     const compact = (v: any) => norm(v).replace(/[\s_-]+/g, '');
     const surfType = norm(row?.surfType ?? row?.['surf type'] ?? row?.type ?? row?.surface_type ?? '');
     const surfTypeCompact = compact(row?.surfType ?? row?.['surf type'] ?? row?.type ?? row?.surface_type ?? '');
-    const blockType = norm(row?._blockType ?? row?.blockType ?? '');
-    const blockTypeCompact = compact(row?._blockType ?? row?.blockType ?? '');
+    const blockType = norm(row?.elementKind ?? '');
+    const blockTypeCompact = compact(row?.elementKind ?? '');
     const kind = norm(row?.kind ?? '');
     const kindCompact = compact(row?.kind ?? '');
     return (
@@ -354,7 +354,7 @@ export async function calculateMagnificationChromaticAberrationData(
         const isMirrorRow = (row: any) => {
             const mat = String(row?.material ?? '').trim().toLowerCase();
             const rowType = String(row?.type ?? row?.rowType ?? '').trim().toLowerCase();
-            const blockType = String(row?._blockType ?? row?.blockType ?? '').trim().toLowerCase();
+            const blockType = String(row?.elementKind ?? '').trim().toLowerCase();
             const surfType = String(row?.surfType ?? row?.surfaceType ?? row?.type ?? '').trim().toLowerCase();
             return mat === 'mirror' || rowType === 'mirror' || blockType === 'mirror' || surfType === 'mirror';
         };
