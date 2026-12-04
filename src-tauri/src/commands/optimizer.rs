@@ -2439,16 +2439,15 @@ fn collect_optimizable_variables(rows: &[Value]) -> Vec<VariableSpec> {
             Some(o) => o,
             None => continue,
         };
-        for (key, value) in obj {
-            let key_norm = key.trim();
-            if !(key_norm.starts_with("optimize") || key_norm.starts_with("__cooptGapOptimize"))
-                || !is_variable_flag(value)
-            {
+        let Some(controls) = obj.get("lensCellControls").and_then(Value::as_object) else {
+            continue;
+        };
+        for (key, control) in controls {
+            if control.get("mode").and_then(Value::as_str) != Some("V") {
                 continue;
             }
-
-            let target = optimize_key_to_target_field(key_norm);
-            let baseline = match optimizer_variable_baseline(rows, row_index, &target) {
+            let target = key.rsplit(':').next().unwrap_or(key);
+            let baseline = match optimizer_variable_baseline(rows, row_index, target) {
                 Some(x) if x.is_finite() => x,
                 _ => continue,
             };
@@ -2465,7 +2464,7 @@ fn collect_optimizable_variables(rows: &[Value]) -> Vec<VariableSpec> {
 
             out.push(VariableSpec {
                 row_index,
-                field_key: target.clone(),
+                field_key: target.to_owned(),
                 id: format!("{}:{}", row_id, target),
                 baseline,
                 scale,
@@ -2477,13 +2476,7 @@ fn collect_optimizable_variables(rows: &[Value]) -> Vec<VariableSpec> {
     out
 }
 
-/// Match the blocks-based optimizer's treatment of blank QCON coefficients.
-///
-/// A blank coefficient represents the optical default (zero) in the ray tracer.
-/// It is common for a newly enabled QCON coefficient to be saved as an empty
-/// string together with an `optimizeCoefN: "V"` flag.  Treating that empty
-/// string as non-numeric here silently removes the variable from the native
-/// optimizer, although the same design is accepted by the web optimizer.
+/// A blank active Qcon coefficient has zero sag contribution at the starting point.
 fn optimizer_variable_baseline(rows: &[Value], row_index: usize, field_key: &str) -> Option<f64> {
     if let Some(value) = get_numeric_field(rows, row_index, field_key) {
         return Some(value);
@@ -4296,7 +4289,7 @@ fn native_effective_focal_length_for_range(
     object_rows: &[Value],
     req_spec: &RequirementSpec,
 ) -> Option<f64> {
-    let (start_surf, end_surf) = resolve_subsystem_surface_range(rows, req_spec, false)?;
+    let (start_surf, end_surf) = resolve_subsystem_surface_range(rows, req_spec)?;
     let subsystem = build_isolated_surface_range_system(rows, start_surf, end_surf)?;
     let metrics = compute_paraxial_metrics(&subsystem, source_rows, object_rows);
     Some(metrics.efl)
@@ -4309,7 +4302,7 @@ fn native_principal_point_for_range(
     req_spec: &RequirementSpec,
     which: &str,
 ) -> Option<f64> {
-    let (start_surf, end_surf) = resolve_subsystem_surface_range(rows, req_spec, true)?;
+    let (start_surf, end_surf) = resolve_subsystem_surface_range(rows, req_spec)?;
     let subsystem = build_isolated_surface_range_system(rows, start_surf, end_surf)?;
 
     let effective_surfaces = subsystem
@@ -4340,235 +4333,42 @@ fn native_principal_point_for_range(
 fn resolve_subsystem_surface_range(
     rows: &[Value],
     req_spec: &RequirementSpec,
-    allow_zoom_group: bool,
 ) -> Option<(usize, usize)> {
-    let param2_raw = req_spec.param2.trim();
-    let param3_raw = req_spec.param3.trim();
-    let mode_raw = req_spec.param4.trim().to_ascii_uppercase();
-
-    if param2_raw.is_empty() || param2_raw.eq_ignore_ascii_case("ALL") || param2_raw == "0" {
-        return Some((1, rows.len().saturating_sub(2)));
+    let scope = req_spec.param2.trim();
+    let last = rows.len().checked_sub(2)?;
+    if last == 0 { return None; }
+    if scope.is_empty() || scope.eq_ignore_ascii_case("ALL") || scope == "0" {
+        return Some((1, last));
+    }
+    if let Some(start) = parse_usize_str(scope) {
+        let end = parse_usize_str(req_spec.param3.trim()).unwrap_or(last);
+        return Some((start, end));
     }
 
-    let wants_zoom_group = allow_zoom_group
-        && (mode_raw == "ZG"
-            || param2_raw.to_ascii_uppercase().starts_with("ZG:")
-            || (parse_usize_str(param2_raw).is_none() && param3_raw.is_empty()));
-    if wants_zoom_group {
-        let zoom_label = param2_raw
-            .strip_prefix("ZG:")
-            .or_else(|| param2_raw.strip_prefix("zg:"))
-            .unwrap_or(param2_raw)
-            .trim();
-        if let Some(surface_ids) = zoom_group_surface_ids(rows, req_spec, zoom_label) {
-            return min_max_surface_ids(&surface_ids);
-        }
-    }
-
-    if let Some(start_surf) = parse_usize_str(param2_raw) {
-        let end_surf = parse_usize_str(param3_raw).unwrap_or(rows.len().saturating_sub(2));
-        return Some((start_surf, end_surf));
-    }
-
-    let surface_ids = block_scope_surface_ids(rows, req_spec, param2_raw)?;
-    min_max_surface_ids(&surface_ids)
-}
-
-fn min_max_surface_ids(surface_ids: &[usize]) -> Option<(usize, usize)> {
-    Some((
-        surface_ids.iter().copied().min()?,
-        surface_ids.iter().copied().max()?,
-    ))
-}
-
-fn block_scope_surface_ids(
-    rows: &[Value],
-    req_spec: &RequirementSpec,
-    raw_scope: &str,
-) -> Option<Vec<usize>> {
-    let tokens = raw_scope
-        .split(',')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .collect::<Vec<_>>();
-    if tokens.is_empty() {
-        return None;
-    }
-
-    let mut matched_block_ids = Vec::<String>::new();
-    for token in tokens {
-        let mut ids = block_ids_for_scope_token(req_spec, token);
-        if ids.is_empty() {
-            ids.push(token.to_string());
-        }
-        for id in ids {
-            if !matched_block_ids.iter().any(|existing| existing == &id) {
-                matched_block_ids.push(id);
-            }
-        }
-    }
-
-    collect_surface_ids_for_block_ids(rows, &matched_block_ids)
-}
-
-fn zoom_group_surface_ids(
-    rows: &[Value],
-    req_spec: &RequirementSpec,
-    zoom_label: &str,
-) -> Option<Vec<usize>> {
-    let target = zoom_label.trim().to_ascii_uppercase();
-    if target.is_empty() {
-        return None;
-    }
-
-    let block_ids = with_optimizer_system_config(|cfg| {
-        blocks_for_requirement_config(cfg, req_spec)
-            .into_iter()
-            .filter_map(Value::as_object)
-            .filter_map(|block| {
-                let block_id = value_to_string(block.get("blockId")).trim().to_string();
-                if block_id.is_empty() {
-                    return None;
+    let group_id = scope.strip_prefix("SYS:").unwrap_or(scope);
+    with_optimizer_system_config(|project| {
+        let active = value_to_string(project.get("activeConfigId"));
+        let config_id = if req_spec.config_id.trim().is_empty() { active.trim() } else { req_spec.config_id.trim() };
+        let config = project.get("configurations")?.as_array()?.iter()
+            .find(|c| value_to_string(c.get("id")) == config_id)?;
+        let group = config.get("opticalSubsystems")?.as_array()?.iter()
+            .find(|g| g["source"] == "rows" && g["id"] == group_id)?;
+        let members: HashSet<_> = group.get("rows")?.as_array()?.iter()
+            .filter_map(|r| {
+                if let Some(id) = r.get("configurationSurfaceId").and_then(Value::as_str) {
+                    return Some(id.to_owned());
                 }
-                let block_type = value_to_string(block.get("blockType"));
-                let zoom_group = block
-                    .get("parameters")
-                    .and_then(Value::as_object)
-                    .map(|params| {
-                        value_to_string(params.get("zoomGroup"))
-                            .trim()
-                            .to_ascii_uppercase()
-                    })
-                    .unwrap_or_default();
-                if zoom_group == target && surface_count_from_block_type(&block_type) > 0 {
-                    Some(block_id)
-                } else {
-                    None
-                }
+                let number = r.get("surfaceNumber").filter(|v| !v.is_null()).or_else(|| r.get("id"))?;
+                Some(format!("surface-{}", value_to_string(Some(number))))
             })
-            .collect::<Vec<_>>()
-    })
-    .unwrap_or_default();
-
-    collect_surface_ids_for_block_ids(rows, &block_ids)
-}
-
-fn block_ids_for_scope_token(req_spec: &RequirementSpec, token: &str) -> Vec<String> {
-    let target = token.trim().to_ascii_uppercase();
-    if target.is_empty() {
-        return Vec::new();
-    }
-
-    with_optimizer_system_config(|cfg| {
-        blocks_for_requirement_config(cfg, req_spec)
-            .into_iter()
-            .filter_map(Value::as_object)
-            .filter_map(|block| {
-                let block_id = value_to_string(block.get("blockId")).trim().to_string();
-                if block_id.is_empty() {
-                    return None;
-                }
-                let name = value_to_string(block.get("name"))
-                    .trim()
-                    .to_ascii_uppercase();
-                let block_type =
-                    value_to_string(block.get("type").or_else(|| block.get("blockType")))
-                        .trim()
-                        .to_ascii_uppercase();
-                let candidate = format!("{}-{}", block_type, block_id.to_ascii_uppercase());
-                if block_id.to_ascii_uppercase() == target || name == target || candidate == target
-                {
-                    Some(block_id)
-                } else {
-                    None
-                }
-            })
-            .collect::<Vec<_>>()
-    })
-    .unwrap_or_default()
-}
-
-fn blocks_for_requirement_config<'a>(cfg: &'a Value, req_spec: &RequirementSpec) -> Vec<&'a Value> {
-    let configs = cfg.get("configurations").and_then(Value::as_array);
-    let Some(configs) = configs else {
-        return Vec::new();
-    };
-
-    let req_config_id = req_spec.config_id.trim();
-    let active_id = value_to_string(cfg.get("activeConfigId"));
-    let config = configs
-        .iter()
-        .find(|entry| value_to_string(entry.get("id")).trim() == req_config_id)
-        .or_else(|| {
-            configs
-                .iter()
-                .find(|entry| value_to_string(entry.get("id")).trim() == active_id.trim())
-        })
-        .or_else(|| configs.first());
-
-    config
-        .and_then(|entry| entry.get("blocks"))
-        .and_then(Value::as_array)
-        .map(|blocks| blocks.iter().collect::<Vec<_>>())
-        .unwrap_or_default()
-}
-
-fn collect_surface_ids_for_block_ids(rows: &[Value], block_ids: &[String]) -> Option<Vec<usize>> {
-    if block_ids.is_empty() {
-        return None;
-    }
-
-    let mut surface_ids = Vec::<usize>::new();
-    for row in rows {
-        if is_gap_optical_row(row) || is_coord_trans_optical_row(row) {
-            continue;
-        }
-        let Some(obj) = row.as_object() else {
-            continue;
-        };
-        let object_type = value_to_string(obj.get("object type").or_else(|| obj.get("object")))
-            .trim()
-            .to_ascii_lowercase();
-        if object_type == "object" || object_type == "image" {
-            continue;
-        }
-        let block_id = value_to_string(obj.get("_blockId")).trim().to_string();
-        if block_id.is_empty() || !block_ids.iter().any(|id| id == &block_id) {
-            continue;
-        }
-        let block_type = value_to_string(obj.get("_blockType").or_else(|| obj.get("blockType")))
-            .trim()
-            .to_ascii_lowercase();
-        let surface_role =
-            value_to_string(obj.get("_surfaceRole").or_else(|| obj.get("surfaceRole")))
-                .trim()
-                .to_ascii_lowercase();
-        if (block_type == "paraxial" || block_type == "thinlens") && surface_role == "back" {
-            continue;
-        }
-        let surface_id = obj.get("id").and_then(parse_usize_value)?;
-        if !surface_ids.iter().any(|id| id == &surface_id) {
-            surface_ids.push(surface_id);
-        }
-    }
-
-    if surface_ids.is_empty() {
-        None
-    } else {
-        surface_ids.sort_unstable();
-        Some(surface_ids)
-    }
-}
-
-fn surface_count_from_block_type(block_type_raw: &str) -> usize {
-    match block_type_raw.trim().to_ascii_lowercase().as_str() {
-        "gap" | "coordbreak" | "coordtrans" | "coordtransform" => 0,
-        "objectsurface" | "objectplane" | "stop" | "imagesurface" | "planarmirror" | "surface"
-        | "paraxial" | "thinlens" => 1,
-        "lens" | "toriclens" | "cementedlens" => 2,
-        "doublet" | "triplet" | "prismgroup" | "group3" => 3,
-        _ => 1,
-    }
+            .collect();
+        let mut indices = (1..=last).filter(|&i| {
+            rows[i].get("configurationSurfaceId").and_then(Value::as_str)
+                .is_some_and(|id| members.contains(id))
+        });
+        let first = indices.next()?;
+        Some((first, indices.next_back().unwrap_or(first)))
+    }).flatten()
 }
 
 fn build_isolated_surface_range_system(
@@ -5442,64 +5242,6 @@ impl SaturatingSub for f64 {
     }
 }
 
-fn is_variable_flag(v: &Value) -> bool {
-    match v {
-        Value::String(s) => {
-            let t = s.trim();
-            t.eq_ignore_ascii_case("v") || t.eq_ignore_ascii_case("true") || t == "1"
-        }
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_i64().unwrap_or_default() != 0,
-        _ => false,
-    }
-}
-
-fn optimize_key_to_target_field(key: &str) -> String {
-    let key_norm = key.trim();
-    let suffix = key_norm
-        .strip_prefix("optimize")
-        .or_else(|| key_norm.strip_prefix("__cooptGapOptimize"))
-        .unwrap_or("")
-        .trim();
-
-    if suffix.is_empty() {
-        return "".to_string();
-    }
-
-    let upper = suffix.to_ascii_uppercase();
-    if upper == "R" || upper == "RADIUS" {
-        return "radius".to_string();
-    }
-    if upper == "T" || upper == "THICKNESS" {
-        return "thickness".to_string();
-    }
-    if upper == "RI" || upper == "RINDEX" || upper == "ND" {
-        return "rindex".to_string();
-    }
-    if upper == "ABBE" || upper == "VD" {
-        return "abbe".to_string();
-    }
-    if upper == "CONIC" {
-        return "conic".to_string();
-    }
-    if upper == "SEMIDIA" {
-        return "semidia".to_string();
-    }
-    if upper.starts_with("COEF") {
-        let idx = upper.trim_start_matches("COEF");
-        if !idx.is_empty() && idx.chars().all(|c| c.is_ascii_digit()) {
-            return format!("coef{}", idx);
-        }
-    }
-
-    let mut chars = suffix.chars();
-    let first = chars.next().unwrap_or_default().to_ascii_lowercase();
-    let mut target = String::new();
-    target.push(first);
-    target.push_str(chars.as_str());
-    target
-}
-
 fn get_numeric_field(rows: &[Value], row_index: usize, field_key: &str) -> Option<f64> {
     let row = rows.get(row_index)?;
     let obj = row.as_object()?;
@@ -5962,34 +5704,6 @@ mod tests {
         }
     }
 
-    fn sample_rows() -> Vec<Value> {
-        vec![
-            serde_json::json!({ "id": 0, "object": "object" }),
-            serde_json::json!({ "id": 1, "_blockId": "L1", "_blockType": "lens", "_surfaceRole": "front" }),
-            serde_json::json!({ "id": 2, "_blockId": "L1", "_blockType": "lens", "_surfaceRole": "back" }),
-            serde_json::json!({ "id": 3, "object": "gap", "_blockId": "G1", "_blockType": "gap" }),
-            serde_json::json!({ "id": 4, "_blockId": "L2", "_blockType": "lens", "_surfaceRole": "front" }),
-            serde_json::json!({ "id": 5, "_blockId": "L2", "_blockType": "lens", "_surfaceRole": "back" }),
-            serde_json::json!({ "id": 6, "object": "image" }),
-        ]
-    }
-
-    fn sample_system_config() -> Value {
-        serde_json::json!({
-            "activeConfigId": "cfg-1",
-            "configurations": [
-                {
-                    "id": "cfg-1",
-                    "blocks": [
-                        { "blockId": "L1", "name": "Lens Alpha", "type": "lens", "blockType": "lens", "parameters": { "zoomGroup": "A" } },
-                        { "blockId": "G1", "name": "Gap 1", "type": "gap", "blockType": "gap", "parameters": {} },
-                        { "blockId": "L2", "name": "Lens Beta", "type": "lens", "blockType": "lens", "parameters": { "zoomGroup": "B" } }
-                    ]
-                }
-            ]
-        })
-    }
-
     #[test]
     fn evaluates_surface_distance_by_string_ids_and_skips_coordinate_rows() {
         let rows = vec![
@@ -6048,25 +5762,33 @@ mod tests {
     }
 
     #[test]
-    fn resolves_zoom_group_scope_to_surface_range() {
-        let rows = sample_rows();
-        let req = make_requirement("A", "", "ZG");
-        let _guard = OptimizerSystemConfigGuard::install(Some(sample_system_config()));
-
-        let range = resolve_subsystem_surface_range(&rows, &req, true);
-
-        assert_eq!(range, Some((1, 2)));
-    }
-
-    #[test]
-    fn resolves_block_label_scope_to_surface_range() {
-        let rows = sample_rows();
-        let req = make_requirement("Lens Beta", "", "");
-        let _guard = OptimizerSystemConfigGuard::install(Some(sample_system_config()));
-
-        let range = resolve_subsystem_surface_range(&rows, &req, false);
-
-        assert_eq!(range, Some((4, 5)));
+    fn resolves_subsystem_scope_by_config_and_stable_surface_ids() {
+        let rows = vec![
+            serde_json::json!({"id": 0, "object": "Object"}),
+            serde_json::json!({"id": 1, "configurationSurfaceId": "alpha-front"}),
+            serde_json::json!({"id": 2, "object": "Stop"}),
+            serde_json::json!({"id": 3, "configurationSurfaceId": "alpha-back"}),
+            serde_json::json!({"id": 4, "configurationSurfaceId": "beta"}),
+            serde_json::json!({"id": 5, "object": "Image"}),
+        ];
+        let project = serde_json::json!({
+            "activeConfigId": "cfg-2",
+            "configurations": [
+                {"id":"cfg-1", "opticalSubsystems":[{"id":"arm","source":"rows","rows":[
+                    {"configurationSurfaceId":"alpha-front"}, {"configurationSurfaceId":"alpha-back"}
+                ]}]},
+                {"id":"cfg-2", "opticalSubsystems":[{"id":"arm","source":"rows","rows":[
+                    {"configurationSurfaceId":"beta"}
+                ]}]}
+            ]
+        });
+        let _guard = OptimizerSystemConfigGuard::install(Some(project));
+        let mut req = make_requirement("SYS:arm", "", "");
+        assert_eq!(resolve_subsystem_surface_range(&rows, &req), Some((1, 3)));
+        req.config_id.clear();
+        assert_eq!(resolve_subsystem_surface_range(&rows, &req), Some((4, 4)));
+        req.param2 = "SYS:missing".into();
+        assert_eq!(resolve_subsystem_surface_range(&rows, &req), None);
     }
 
     #[test]
@@ -6076,15 +5798,14 @@ mod tests {
                 "id": 12,
                 "surfType": "Qcon",
                 "coef1": "",
-                "optimizeCoef1": "V",
                 "coef2": "0.25",
-                "optimizeCoef2": "V",
+                "lensCellControls": {"qcon:coef1":{"mode":"V"}, "qcon:coef2":{"mode":"V"}, "radius":{"mode":"S"}},
             }),
             serde_json::json!({
                 "id": 13,
                 "surfType": "Spherical",
                 "coef1": "",
-                "optimizeCoef1": "V",
+                "lensCellControls": {},
             }),
         ];
 
