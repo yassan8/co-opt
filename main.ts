@@ -2358,7 +2358,7 @@ function __cooptGetRayPathPointIndexForSurfaceIndex(rows, surfaceIndex) {
     };
     const isGapRow = (row) => {
         const fields = [
-            row?.blockType, row?._blockType, row?.block_type, row?.blockTypeName,
+            row?.elementKind,
             row?.['object type'], row?.object, row?.Object,
             row?.type, row?.Type,
             row?.comment, row?.Comment,
@@ -2369,9 +2369,9 @@ function __cooptGetRayPathPointIndexForSurfaceIndex(rows, surfaceIndex) {
         });
     };
     const isThinLensBackRow = (row) => {
-        const blockType = String(row?._blockType ?? row?.blockType ?? row?.block_type ?? row?.blockTypeName ?? '').trim().toLowerCase();
+        const blockType = String(row?.elementKind ?? '').trim().toLowerCase();
         if (blockType !== 'thinlens' && blockType !== 'paraxial') return false;
-        return String(row?._surfaceRole ?? row?.surfaceRole ?? '').trim().toLowerCase() === 'back';
+        return String(row?.surfaceRole ?? '').trim().toLowerCase() === 'back';
     };
 
     const sIdx = Math.max(0, Math.min(surfaceIndex, rows.length - 1));
@@ -2719,7 +2719,7 @@ function updateImageSemiDiaFromChiefRays(rays, opticalSystemRows) {
 
         const isGapRow = (row) => {
             const fields = [
-                row?.blockType, row?._blockType, row?.block_type, row?.blockTypeName,
+                row?.elementKind,
                 row?.['object type'], row?.object, row?.Object,
                 row?.type, row?.Type,
                 row?.comment, row?.Comment,
@@ -2731,9 +2731,9 @@ function updateImageSemiDiaFromChiefRays(rays, opticalSystemRows) {
         };
 
         const isThinLensBackRow = (row) => {
-            const blockType = String(row?._blockType ?? row?.blockType ?? row?.block_type ?? row?.blockTypeName ?? '').trim().toLowerCase();
+            const blockType = String(row?.elementKind ?? '').trim().toLowerCase();
             if (blockType !== 'thinlens' && blockType !== 'paraxial') return false;
-            return String(row?._surfaceRole ?? row?.surfaceRole ?? '').trim().toLowerCase() === 'back';
+            return String(row?.surfaceRole ?? '').trim().toLowerCase() === 'back';
         };
 
         const getRayPathPointIndexForSurfaceIndex = (rows, surfaceIndex) => {

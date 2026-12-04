@@ -57,8 +57,8 @@
       "optimizeCoef9": "",
       "coef10": "",
       "optimizeCoef10": "",
-      "_blockType": "Object",
-      "_blockId": null
+      "elementKind": "Object",
+      "elementId": null
     },
     {
       "id": 1,
@@ -105,8 +105,8 @@
       "optimizeCoef9": "",
       "coef10": "",
       "optimizeCoef10": "",
-      "_blockType": "Image",
-      "_blockId": null
+      "elementKind": "Image",
+      "elementId": null
     }
   ],
   "systemData": {},
@@ -158,8 +158,8 @@
             "optimizeCoef9": "",
             "coef10": "",
             "optimizeCoef10": "",
-            "_blockType": "Object",
-            "_blockId": null
+            "elementKind": "Object",
+            "elementId": null
           },
           {
             "id": 1,
@@ -206,8 +206,8 @@
             "optimizeCoef9": "",
             "coef10": "",
             "optimizeCoef10": "",
-            "_blockType": "Image",
-            "_blockId": null
+            "elementKind": "Image",
+            "elementId": null
           }
         ],
         "source": [
@@ -482,8 +482,8 @@
             "optimizeCoef9": "",
             "coef10": "",
             "optimizeCoef10": "",
-            "_blockType": "Object",
-            "_blockId": null
+            "elementKind": "Object",
+            "elementId": null
           },
           {
             "id": 1,
@@ -530,8 +530,8 @@
             "optimizeCoef9": "",
             "coef10": "",
             "optimizeCoef10": "",
-            "_blockType": "Image",
-            "_blockId": null
+            "elementKind": "Image",
+            "elementId": null
           }
         ],
         "source": [
@@ -806,8 +806,8 @@
             "optimizeCoef9": "",
             "coef10": "",
             "optimizeCoef10": "",
-            "_blockType": "Object",
-            "_blockId": null
+            "elementKind": "Object",
+            "elementId": null
           },
           {
             "id": 1,
@@ -854,8 +854,8 @@
             "optimizeCoef9": "",
             "coef10": "",
             "optimizeCoef10": "",
-            "_blockType": "Image",
-            "_blockId": null
+            "elementKind": "Image",
+            "elementId": null
           }
         ],
         "source": [
@@ -1170,8 +1170,8 @@
             "optimizeCoef9": "",
             "coef10": "",
             "optimizeCoef10": "",
-            "_blockType": "Object",
-            "_blockId": null
+            "elementKind": "Object",
+            "elementId": null
           },
           {
             "id": 1,
@@ -1218,8 +1218,8 @@
             "optimizeCoef9": "",
             "coef10": "",
             "optimizeCoef10": "",
-            "_blockType": "Image",
-            "_blockId": null
+            "elementKind": "Image",
+            "elementId": null
           }
         ],
         "source": [

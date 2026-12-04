@@ -1645,15 +1645,15 @@ function applyMatrixToVector(matrix, vector) {
 function __coopt_isThinLensProfileSurface(surf) {
   if (!surf || typeof surf !== 'object') return false;
   const raw = String(
-    surf._blockType ?? surf.blockType ?? surf.block_type ??
-    surf.params?._blockType ?? surf.params?.blockType ?? surf.params?.block_type ?? ''
+    surf.elementKind ??
+    surf.params?.elementKind ?? surf.params?.blockType ?? surf.params?.block_type ?? ''
   ).trim().toLowerCase();
   return raw === 'thinlens' || raw === 'paraxial';
 }
 
 function __coopt_isThinLensProfileBackSurface(surf) {
   if (!__coopt_isThinLensProfileSurface(surf)) return false;
-  const raw = String(surf._surfaceRole ?? surf.surfaceRole ?? surf.params?._surfaceRole ?? '').trim().toLowerCase();
+  const raw = String(surf.surfaceRole ?? surf.params?.surfaceRole ?? '').trim().toLowerCase();
   return raw === 'back';
 }
 
@@ -1794,8 +1794,8 @@ export function drawLensCrossSection(scene, surfaces, coordinateTransforms = [],
     }
     
     // Gap面の処理
-    const blockType = String(s._blockType || s.blockType || '').trim().toLowerCase();
-    const surfRole = String(s._surfaceRole || '').trim().toLowerCase();
+    const blockType = String(s.elementKind || '').trim().toLowerCase();
+    const surfRole = String(s.surfaceRole || '').trim().toLowerCase();
     const isGap = (
       blockType === 'gap' || blockType === 'airgap' ||
       surfRole === 'gap' || surfRole === 'airgap'
@@ -2338,22 +2338,22 @@ export function drawLensCrossSectionWithSurfaceOrigins(scene, rows, surfaceOrigi
     const __coopt_isImageSurface = (surf) => {
       const surfType = String(surf?.surfType ?? surf?.type ?? '').trim().toLowerCase().replace(/[\s_-]+/g, '');
       const objType = String(surf?.['object type'] ?? surf?.object ?? surf?.objectType ?? '').trim().toLowerCase().replace(/[\s_-]+/g, '');
-      const blockType = String(surf?._blockType ?? surf?.blockType ?? '').trim().toLowerCase().replace(/[\s_-]+/g, '');
+      const blockType = String(surf?.elementKind ?? '').trim().toLowerCase().replace(/[\s_-]+/g, '');
       return surfType === 'imagesurface' || objType === 'image' || objType === 'imagesurface' || blockType === 'imagesurface';
     };
 
     const __coopt_isGapSurface = (surf) => {
-      const blockType = String(surf?._blockType ?? surf?.blockType ?? '').trim().toLowerCase();
+      const blockType = String(surf?.elementKind ?? '').trim().toLowerCase();
       if (blockType === 'gap' || blockType === 'airgap') return true;
       const objType = String(surf?.['object type'] ?? surf?.type ?? '').trim().toLowerCase();
       if (objType === 'gap' || objType === 'air gap' || objType === 'airgap') return true;
-      const role = String(surf?._surfaceRole ?? '').trim().toLowerCase();
+      const role = String(surf?.surfaceRole ?? '').trim().toLowerCase();
       return role === 'gap' || role === 'airgap';
     };
 
     const __coopt_hasLensTag = (surf) => {
-      const blockType = String(surf?._blockType ?? surf?.blockType ?? '').trim().toLowerCase();
-      const surfaceRole = String(surf?._surfaceRole ?? surf?.surfaceRole ?? '').trim().toLowerCase();
+      const blockType = String(surf?.elementKind ?? '').trim().toLowerCase();
+      const surfaceRole = String(surf?.surfaceRole ?? '').trim().toLowerCase();
       if (blockType === 'lens' || blockType === 'glass' || blockType === 'element') return true;
       if (surfaceRole === 'lens' || surfaceRole === 'front' || surfaceRole === 'back') return true;
       return /^s\d+$/.test(surfaceRole);
@@ -2484,8 +2484,8 @@ export function drawLensCrossSectionWithSurfaceOrigins(scene, rows, surfaceOrigi
             continue;
         }
         
-        const currentBlockId = String(currentSurf?._blockId ?? currentSurf?.blockId ?? '').trim();
-        const nextBlockId = String(nextSurf?._blockId ?? nextSurf?.blockId ?? '').trim();
+        const currentBlockId = String(currentSurf?.elementId ?? currentSurf?.blockId ?? '').trim();
+        const nextBlockId = String(nextSurf?.elementId ?? nextSurf?.blockId ?? '').trim();
         const isGlassMaterial = (materialValue) => {
           const material = String(materialValue ?? '').trim().toUpperCase();
           return !!material && material !== 'AIR' && material !== '0' && material !== 'MIRROR';

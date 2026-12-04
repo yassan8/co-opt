@@ -426,7 +426,7 @@ function surfaceIndexToRayPathPointIndex(rows, surfaceIndex) {
             compact(nObj) === 'coordtrans' || compact(nObj) === 'coordinatebreak' ||
             nSurf === 'coord break' || nSurf === 'coordinate break' || nSurf === 'cb' ||
             compact(nSurf) === 'coordtrans' || compact(nSurf) === 'coordinatebreak';
-        const blockTypeRaw = r?._blockType ?? r?.blockType ?? '';
+        const blockTypeRaw = r?.elementKind ?? '';
         const kindRaw = r?.kind ?? '';
         const nBlock = String(blockTypeRaw ?? '').trim().toLowerCase();
         const nKind = String(kindRaw ?? '').trim().toLowerCase();
@@ -783,7 +783,7 @@ export function calculateLongitudinalAberration(
         if (!row) return false;
         if (row.material === 'MIRROR') return true;
         if (row.type === 'Mirror') return true;
-        if (row._blockType === 'Mirror') return true;
+        if (row.elementKind === 'Mirror') return true;
         const surfType = String(row.surfType ?? row.type ?? row.surfaceType ?? '').trim().toLowerCase();
         return surfType === 'mirror';
     };

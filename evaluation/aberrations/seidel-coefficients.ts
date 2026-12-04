@@ -467,7 +467,7 @@ export function calculateSeidelCoefficients(opticalSystemRows, wavelength = 0.58
         const normalizedSurface = normalizedOpticalSystem[j];
         
         // 各面の基本情報をログ出力
-        console.log(`\n📌 面${j}: surfType='${surface['surf type'] || surface.surfType}', material='${surface.material}', rindex='${surface.rindex}', blockType='${surface._blockType || surface.blockType}'`);
+        console.log(`\n📌 面${j}: surfType='${surface['surf type'] || surface.surfType}', material='${surface.material}', rindex='${surface.rindex}', blockType='${surface.elementKind}'`);
         
         // Mirror面の検出（Mirror面は収差に寄与するため、CoordTransチェック前に判定）
         const isMirror = (
@@ -490,7 +490,7 @@ export function calculateSeidelCoefficients(opticalSystemRows, wavelength = 0.58
             console.log(`   ⏭️ CoordTrans面 - スキップ`);
             continue;
         }
-        const isGap = surface._blockType === 'Gap' || surface.blockType === 'Gap';
+        const isGap = surface.elementKind === 'Gap';
         console.log(`   isGap判定結果: ${isGap}`);
         if (!isMirror && isGap) {
             console.log(`   ⏭️ Gap面 - スキップ`);
@@ -1441,7 +1441,7 @@ function performParaxialTrace(opticalSystemRows, wavelength, entrancePupilRadius
         const prevSurface = opticalSystemRows[i - 1];
         
         // CoordTrans面・Gap面をスキップ（近軸光線追跡では座標変換のみで光学的影響なし）
-        const isCurrentCoordTrans = isCoordTransSurface(surface) || surface._blockType === 'Gap' || surface.blockType === 'Gap';
+        const isCurrentCoordTrans = isCoordTransSurface(surface) || surface.elementKind === 'Gap';
         if (isCurrentCoordTrans) {
             // CoordTrans面/Gap面: 光学的変化なし、前の値をそのまま記録
             traceData.push({
@@ -1461,7 +1461,7 @@ function performParaxialTrace(opticalSystemRows, wavelength, entrancePupilRadius
         // 前の面からの転送（transfer）: h[j] = h[j-1] - d[j-1] * α[j-1] / n[j-1]
         // 注意: αは換算傾角（N*u）なので、移行時に屈折率で割って傾きを取得する
         // CoordTrans面の後は、埋め込まれたGap情報を考慮
-        const isPrevCoordTrans = isCoordTransSurface(prevSurface) || prevSurface._blockType === 'Gap' || prevSurface.blockType === 'Gap';
+        const isPrevCoordTrans = isCoordTransSurface(prevSurface) || prevSurface.elementKind === 'Gap' || prevSurface.blockType === 'Gap';
         if (!isPrevCoordTrans) {
             const thickness = getSafeThickness(prevSurface);
             if (isFinite(thickness) && thickness !== 0) {
@@ -1699,7 +1699,7 @@ function performChiefRayTrace(opticalSystemRows, wavelength, NFL = 1.0, maxField
         const prevSurface = opticalSystemRows[i - 1];
         
         // CoordTrans面・Gap面をスキップ（近軸光線追跡では座標変換のみで光学的影響なし）
-        const isCurrentCoordTrans = isCoordTransSurface(surface) || surface._blockType === 'Gap' || surface.blockType === 'Gap';
+        const isCurrentCoordTrans = isCoordTransSurface(surface) || surface.elementKind === 'Gap';
         if (isCurrentCoordTrans) {
             // CoordTrans面/Gap面: 光学的変化なし、前の値をそのまま記録
             traceData.push({
@@ -1716,7 +1716,7 @@ function performChiefRayTrace(opticalSystemRows, wavelength, NFL = 1.0, maxField
 
         // 前の面からの転送（transfer）: h[j] = h[j-1] - d[j-1] * α[j-1] / n[j-1]
         // CoordTrans面の後は、埋め込まれたGap情報を考慮
-        const isPrevCoordTrans = isCoordTransSurface(prevSurface) || prevSurface._blockType === 'Gap' || prevSurface.blockType === 'Gap';
+        const isPrevCoordTrans = isCoordTransSurface(prevSurface) || prevSurface.elementKind === 'Gap' || prevSurface.blockType === 'Gap';
         if (!isPrevCoordTrans) {
             const thickness = getSafeThickness(prevSurface);
             if (isFinite(thickness) && thickness !== 0) {
@@ -1809,7 +1809,7 @@ function performChiefRayTraceWithColorAtSurface(opticalSystemRows, targetSurface
         const prevSurface = opticalSystemRows[i - 1];
         
         // CoordTrans面・Gap面をスキップ（近軸光線追跡では座標変換のみで光学的影響なし）
-        const isCurrentCoordTrans = isCoordTransSurface(surface) || surface._blockType === 'Gap' || surface.blockType === 'Gap';
+        const isCurrentCoordTrans = isCoordTransSurface(surface) || surface.elementKind === 'Gap';
         if (isCurrentCoordTrans) {
             // CoordTrans面/Gap面: 光学的変化なし、前の値をそのまま記録
             traceData.push({
@@ -1825,7 +1825,7 @@ function performChiefRayTraceWithColorAtSurface(opticalSystemRows, targetSurface
         
         // 転送: h[j] = h[j-1] - d[j-1] * α[j-1] / n[j-1]
         // CoordTrans面の後は、埋め込まれたGap情報を考慮
-        const isPrevCoordTrans = isCoordTransSurface(prevSurface) || prevSurface._blockType === 'Gap' || prevSurface.blockType === 'Gap';
+        const isPrevCoordTrans = isCoordTransSurface(prevSurface) || prevSurface.elementKind === 'Gap' || prevSurface.blockType === 'Gap';
         if (!isPrevCoordTrans) {
             const thickness = getSafeThickness(prevSurface);
             if (isFinite(thickness) && thickness !== 0) {
@@ -2036,7 +2036,7 @@ export function formatSeidelCoefficients(seidelData) {
             // 対応する面のデータを取得してCoordTrans/Gap面をスキップ
             const surface = seidelData.opticalSystemRows[surfaceIndex];
             if (surface) {
-                const isCoordTrans = isCoordTransSurface(surface) || surface._blockType === 'Gap' || surface.blockType === 'Gap';
+                const isCoordTrans = isCoordTransSurface(surface) || surface.elementKind === 'Gap';
                 if (isCoordTrans) {
                     continue; // CoordTrans/Gap面は表示しない
                 }
@@ -2101,7 +2101,7 @@ export function formatSeidelCoefficients(seidelData) {
             if (isCoordTransSurface(surface)) {
                 continue;
             }
-            if (surface._blockType === 'Gap' || surface.blockType === 'Gap') {
+            if (surface.elementKind === 'Gap') {
                 continue;
             }
             
@@ -2197,7 +2197,7 @@ export function formatSeidelCoefficients(seidelData) {
                 // 対応する面のデータを取得してCoordTrans/Gap面をスキップ
                 const surface = seidelData.opticalSystemRows[surfaceIndex];
                 if (surface) {
-                    const isCoordTrans = isCoordTransSurface(surface) || surface._blockType === 'Gap' || surface.blockType === 'Gap';
+                    const isCoordTrans = isCoordTransSurface(surface) || surface.elementKind === 'Gap';
                     if (isCoordTrans) {
                         continue; // CoordTrans/Gap面は表示しない
                     }
@@ -2297,7 +2297,7 @@ export function formatSeidelCoefficients(seidelData) {
             if (isCoordTransSurface(originalSurface)) {
                 continue;
             }
-            if (originalSurface._blockType === 'Gap' || originalSurface.blockType === 'Gap') {
+            if (originalSurface.elementKind === 'Gap' || originalSurface.blockType === 'Gap') {
                 continue;
             }
             
@@ -2390,7 +2390,7 @@ export function formatSeidelCoefficients(seidelData) {
             
             // 対応する面のデータを取得してCoordTrans/Gap面をスキップ
             if (originalSurface) {
-                const isCoordTrans = isCoordTransSurface(originalSurface) || originalSurface._blockType === 'Gap' || originalSurface.blockType === 'Gap';
+                const isCoordTrans = isCoordTransSurface(originalSurface) || originalSurface.elementKind === 'Gap' || originalSurface.blockType === 'Gap';
                 if (isCoordTrans) {
                     continue; // CoordTrans/Gap面は表示しない
                 }

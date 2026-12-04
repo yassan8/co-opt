@@ -57,8 +57,8 @@
       "optimizeCoef9": "",
       "coef10": "",
       "optimizeCoef10": "",
-      "_blockType": "Object",
-      "_blockId": null
+      "elementKind": "Object",
+      "elementId": null
     },
     {
       "id": 1,
@@ -99,9 +99,9 @@
       "optimizeCoef9": "",
       "coef10": "",
       "optimizeCoef10": "",
-      "_blockType": "Paraxial",
-      "_blockId": "relay-lens",
-      "_surfaceRole": "front",
+      "elementKind": "Paraxial",
+      "elementId": "relay-lens",
+      "surfaceRole": "front",
       "_idealThinLens": true,
       "_thinLensFocalLengthX": 50,
       "_thinLensFocalLengthY": 50,
@@ -149,9 +149,9 @@
       "optimizeCoef9": "",
       "coef10": "",
       "optimizeCoef10": "",
-      "_blockType": "Paraxial",
-      "_blockId": "relay-lens",
-      "_surfaceRole": "back",
+      "elementKind": "Paraxial",
+      "elementId": "relay-lens",
+      "surfaceRole": "back",
       "_idealThinLens": true,
       "_thinLensFocalLengthX": 50,
       "_thinLensFocalLengthY": 50,
@@ -159,7 +159,6 @@
       "radiusY": "-51.68",
       "axis": "0",
       "qconNrad": "",
-      "__cooptGapBlockType": "Gap",
       "__cooptGapThickness": 100,
       "__cooptGapMaterial": "AIR",
       "__cooptGapApplied": true
@@ -209,8 +208,8 @@
       "optimizeCoef9": "",
       "coef10": "",
       "optimizeCoef10": "",
-      "_blockType": "ImageSurface",
-      "_blockId": "relay-image"
+      "elementKind": "ImageSurface",
+      "elementId": "relay-image"
     }
   ],
   "meritFunction": [],
@@ -282,8 +281,8 @@
             "optimizeCoef9": "",
             "coef10": "",
             "optimizeCoef10": "",
-            "_blockType": "Object",
-            "_blockId": null
+            "elementKind": "Object",
+            "elementId": null
           },
           {
             "id": 1,
@@ -324,9 +323,9 @@
             "optimizeCoef9": "",
             "coef10": "",
             "optimizeCoef10": "",
-            "_blockType": "Paraxial",
-            "_blockId": "relay-lens",
-            "_surfaceRole": "front",
+            "elementKind": "Paraxial",
+            "elementId": "relay-lens",
+            "surfaceRole": "front",
             "_idealThinLens": true,
             "_thinLensFocalLengthX": 50,
             "_thinLensFocalLengthY": 50,
@@ -374,9 +373,9 @@
             "optimizeCoef9": "",
             "coef10": "",
             "optimizeCoef10": "",
-            "_blockType": "Paraxial",
-            "_blockId": "relay-lens",
-            "_surfaceRole": "back",
+            "elementKind": "Paraxial",
+            "elementId": "relay-lens",
+            "surfaceRole": "back",
             "_idealThinLens": true,
             "_thinLensFocalLengthX": 50,
             "_thinLensFocalLengthY": 50,
@@ -384,7 +383,6 @@
             "radiusY": "-51.68",
             "axis": "0",
             "qconNrad": "",
-            "__cooptGapBlockType": "Gap",
             "__cooptGapThickness": 100,
             "__cooptGapMaterial": "AIR",
             "__cooptGapApplied": true
@@ -434,8 +432,8 @@
             "optimizeCoef9": "",
             "coef10": "",
             "optimizeCoef10": "",
-            "_blockType": "ImageSurface",
-            "_blockId": "relay-image"
+            "elementKind": "ImageSurface",
+            "elementId": "relay-image"
           }
         ],
         "meritFunction": [],
@@ -795,8 +793,8 @@
                 "optimizeCoef9": "",
                 "coef10": "",
                 "optimizeCoef10": "",
-                "_blockType": "Object",
-                "_blockId": null,
+                "elementKind": "Object",
+                "elementId": null,
                 "configurationSurfaceId": "camera-relay-s0"
               },
               {
@@ -838,9 +836,9 @@
                 "optimizeCoef9": "",
                 "coef10": "",
                 "optimizeCoef10": "",
-                "_blockType": "Paraxial",
-                "_blockId": "relay-lens",
-                "_surfaceRole": "front",
+                "elementKind": "Paraxial",
+                "elementId": "relay-lens",
+                "surfaceRole": "front",
                 "_idealThinLens": true,
                 "_thinLensFocalLengthX": 50,
                 "_thinLensFocalLengthY": 50,
@@ -889,9 +887,9 @@
                 "optimizeCoef9": "",
                 "coef10": "",
                 "optimizeCoef10": "",
-                "_blockType": "Paraxial",
-                "_blockId": "relay-lens",
-                "_surfaceRole": "back",
+                "elementKind": "Paraxial",
+                "elementId": "relay-lens",
+                "surfaceRole": "back",
                 "_idealThinLens": true,
                 "_thinLensFocalLengthX": 50,
                 "_thinLensFocalLengthY": 50,
@@ -899,7 +897,6 @@
                 "radiusY": "-51.68",
                 "axis": "0",
                 "qconNrad": "",
-                "__cooptGapBlockType": "Gap",
                 "__cooptGapThickness": 100,
                 "__cooptGapMaterial": "AIR",
                 "__cooptGapApplied": true,
@@ -950,8 +947,8 @@
                 "optimizeCoef9": "",
                 "coef10": "",
                 "optimizeCoef10": "",
-                "_blockType": "ImageSurface",
-                "_blockId": "relay-image",
+                "elementKind": "ImageSurface",
+                "elementId": "relay-image",
                 "configurationSurfaceId": "camera-relay-s3"
               }
             ]
@@ -1020,8 +1017,8 @@
             "optimizeCoef9": "",
             "coef10": "",
             "optimizeCoef10": "",
-            "_blockType": "Object",
-            "_blockId": null
+            "elementKind": "Object",
+            "elementId": null
           },
           {
             "id": 1,
@@ -1062,9 +1059,9 @@
             "optimizeCoef9": "",
             "coef10": "",
             "optimizeCoef10": "",
-            "_blockType": "Paraxial",
-            "_blockId": "relay-lens",
-            "_surfaceRole": "front",
+            "elementKind": "Paraxial",
+            "elementId": "relay-lens",
+            "surfaceRole": "front",
             "_idealThinLens": true,
             "_thinLensFocalLengthX": 50,
             "_thinLensFocalLengthY": 50,
@@ -1112,9 +1109,9 @@
             "optimizeCoef9": "",
             "coef10": "",
             "optimizeCoef10": "",
-            "_blockType": "Paraxial",
-            "_blockId": "relay-lens",
-            "_surfaceRole": "back",
+            "elementKind": "Paraxial",
+            "elementId": "relay-lens",
+            "surfaceRole": "back",
             "_idealThinLens": true,
             "_thinLensFocalLengthX": 50,
             "_thinLensFocalLengthY": 50,
@@ -1122,7 +1119,6 @@
             "radiusY": "-51.68",
             "axis": "0",
             "qconNrad": "",
-            "__cooptGapBlockType": "Gap",
             "__cooptGapThickness": 100,
             "__cooptGapMaterial": "AIR",
             "__cooptGapApplied": true
@@ -1172,8 +1168,8 @@
             "optimizeCoef9": "",
             "coef10": "",
             "optimizeCoef10": "",
-            "_blockType": "ImageSurface",
-            "_blockId": "relay-image"
+            "elementKind": "ImageSurface",
+            "elementId": "relay-image"
           }
         ],
         "meritFunction": [],
@@ -1533,8 +1529,8 @@
                 "optimizeCoef9": "",
                 "coef10": "",
                 "optimizeCoef10": "",
-                "_blockType": "Object",
-                "_blockId": null,
+                "elementKind": "Object",
+                "elementId": null,
                 "configurationSurfaceId": "camera-relay-s0"
               },
               {
@@ -1576,9 +1572,9 @@
                 "optimizeCoef9": "",
                 "coef10": "",
                 "optimizeCoef10": "",
-                "_blockType": "Paraxial",
-                "_blockId": "relay-lens",
-                "_surfaceRole": "front",
+                "elementKind": "Paraxial",
+                "elementId": "relay-lens",
+                "surfaceRole": "front",
                 "_idealThinLens": true,
                 "_thinLensFocalLengthX": 50,
                 "_thinLensFocalLengthY": 50,
@@ -1627,9 +1623,9 @@
                 "optimizeCoef9": "",
                 "coef10": "",
                 "optimizeCoef10": "",
-                "_blockType": "Paraxial",
-                "_blockId": "relay-lens",
-                "_surfaceRole": "back",
+                "elementKind": "Paraxial",
+                "elementId": "relay-lens",
+                "surfaceRole": "back",
                 "_idealThinLens": true,
                 "_thinLensFocalLengthX": 50,
                 "_thinLensFocalLengthY": 50,
@@ -1637,7 +1633,6 @@
                 "radiusY": "-51.68",
                 "axis": "0",
                 "qconNrad": "",
-                "__cooptGapBlockType": "Gap",
                 "__cooptGapThickness": 100,
                 "__cooptGapMaterial": "AIR",
                 "__cooptGapApplied": true,
@@ -1688,8 +1683,8 @@
                 "optimizeCoef9": "",
                 "coef10": "",
                 "optimizeCoef10": "",
-                "_blockType": "ImageSurface",
-                "_blockId": "relay-image",
+                "elementKind": "ImageSurface",
+                "elementId": "relay-image",
                 "configurationSurfaceId": "camera-relay-s3"
               }
             ]

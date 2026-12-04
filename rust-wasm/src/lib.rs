@@ -1444,7 +1444,7 @@ fn compute_seidel_surface_coefficients_json(
         }
 
         let is_gap = row
-            .and_then(|o| o.get("_blockType").or_else(|| o.get("blockType")))
+            .and_then(|o| o.get("elementKind"))
             .map(value_to_lower_json)
             .map(|s| s == "gap")
             .unwrap_or(false);
@@ -1890,9 +1890,7 @@ fn is_coord_trans_row(row: &Value) -> bool {
         "Object",
         "comment",
         "Comment",
-        "blockType",
-        "block_type",
-        "blockTypeName",
+        "elementKind",
     ];
     for key in keys.iter() {
         if let Some(v) = get_field(row, key) {
@@ -1946,8 +1944,8 @@ fn is_object_row(row: &Value) -> bool {
 fn is_gap_row(row: &Value) -> bool {
     let candidates = [
         norm_string(row, &["surfType", "type", "surfaceType", "object type"]),
-        norm_string(row, &["blockType", "block_type", "_blockType"]),
-        norm_string(row, &["surfaceRole", "_surfaceRole"]),
+        norm_string(row, &["elementKind"]),
+        norm_string(row, &["surfaceRole"]),
     ];
     candidates.iter().any(|s| {
         let c = compact(s);
@@ -1966,20 +1964,12 @@ fn is_ideal_thin_lens_row(row: &Value) -> bool {
         return true;
     }
 
-    ["_blockType", "blockType", "block_type", "blockTypeName"]
-        .iter()
-        .filter_map(|key| get_field(row, key).and_then(value_to_string))
-        .map(|value| compact(&value))
-        .any(|value| value == "thinlens" || value == "paraxial")
+    matches!(compact(&norm_string(row, &["elementKind"])).as_str(), "thinlens" | "paraxial")
 }
 
 fn is_ideal_thin_lens_back_row(row: &Value) -> bool {
     is_ideal_thin_lens_row(row)
-        && ["_surfaceRole", "surfaceRole"]
-            .iter()
-            .filter_map(|key| get_field(row, key).and_then(value_to_string))
-            .map(|value| compact(&value))
-            .any(|value| value == "back")
+        && norm_string(row, &["surfaceRole"]).trim().eq_ignore_ascii_case("back")
 }
 
 fn parse_ideal_thin_lens_focal(value: Option<&Value>) -> f64 {
@@ -6443,8 +6433,7 @@ fn distortion_is_mirror_row(row: &Value) -> bool {
         .and_then(value_to_string)
         .unwrap_or_default()
         .to_lowercase();
-    let block_type = get_field(row, "_blockType")
-        .or_else(|| get_field(row, "blockType"))
+    let block_type = get_field(row, "elementKind")
         .and_then(value_to_string)
         .unwrap_or_default()
         .to_lowercase();
@@ -18803,8 +18792,8 @@ mod tests {
     fn ideal_thin_lens_keeps_unpowered_axis_and_focuses_powered_axis() {
         let rows = vec![
             serde_json::json!({
-                "_blockType": "Paraxial",
-                "_surfaceRole": "front",
+                "elementKind": "Paraxial",
+                "surfaceRole": "front",
                 "_idealThinLens": true,
                 "_thinLensFocalLengthX": 100.0,
                 "_thinLensFocalLengthY": 0.0,
@@ -18847,8 +18836,8 @@ mod tests {
     fn ideal_thin_lens_phase_flattens_paraxial_focus_and_reverse_trace_is_reciprocal() {
         let rows = vec![
             serde_json::json!({
-                "_blockType": "ThinLens",
-                "_surfaceRole": "front",
+                "elementKind": "ThinLens",
+                "surfaceRole": "front",
                 "_idealThinLens": true,
                 "_thinLensFocalLengthX": 100.0,
                 "_thinLensFocalLengthY": 0.0,

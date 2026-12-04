@@ -1261,7 +1261,7 @@ export const uiMessages: Record<string, string> = {
   "Requirements Score:": "設計要件のスコア：",
   "Evaluation Detail / Inspector": "評価の詳細",
   "Block Contribution Summary": "ブロック別の寄与",
-  "Updated when running “Aberration Coefficients”. Aggregated by expanded-row provenance (_blockId).": "収差係数を計算すると、展開行の元ブロック（_blockId）ごとに集計されます。",
+  "Updated when running “Aberration Coefficients”. Aggregated by expanded-row provenance (elementId).": "収差係数を計算すると、面が属する光学素子（elementId）ごとに集計されます。",
   "Surface number:": "面番号：",
   "Select surface...": "面を選択…",
   "Ray number:": "光線数：",

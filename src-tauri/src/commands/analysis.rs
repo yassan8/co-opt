@@ -2540,7 +2540,7 @@ fn compute_seidel_surface_coefficients(
         }
 
         let is_gap = row
-            .and_then(|o| o.get("_blockType").or_else(|| o.get("blockType")))
+            .and_then(|o| o.get("elementKind"))
             .map(value_to_lower)
             .map(|s| s == "gap")
             .unwrap_or(false);

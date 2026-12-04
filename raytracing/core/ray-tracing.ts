@@ -42,8 +42,7 @@ function __rtIsStopSurfaceRow(row) {
     row.Object,
     row.objectType,
     row.material,
-    row._blockType,
-    row.blockType,
+    row.elementKind,
   ];
   return candidates.some((value) => {
     const normalized = __rtNormalizeStopSurfaceKey(value);
@@ -62,8 +61,7 @@ function __rtIsImageSurfaceRow(row) {
     row.surfaceType,
     row.surfType,
     row['surf type'],
-    row._blockType,
-    row.blockType,
+    row.elementKind,
   ];
   return candidates.some((value) => {
     const normalized = __rtNormalizeStopSurfaceKey(value);
@@ -202,8 +200,8 @@ function __computeWasmTraceBatchSystemHash(effectiveSystemRows, surfaceData, wav
       mixString(row?.thickness);
       mixString(row?.type);
       mixString(row?.surfType);
-      mixString(row?._blockType ?? row?.blockType ?? row?.block_type);
-      mixString(row?._surfaceRole ?? row?.surfaceRole);
+      mixString(row?.elementKind);
+      mixString(row?.surfaceRole);
       mixString(row?.['object type'] ?? row?.object ?? row?.Object);
       mixString(row?.apertureShape ?? row?._apertureShape ?? row?.ApertureShape);
       mixString(row?.sto);
@@ -2715,7 +2713,7 @@ function __rtIsCoordTransRow(row) {
     row.surfType, row.type, row.surfaceType, row.surface_type, row.surfTypeName,
     row['object type'], row.object, row.Object,
     row.comment, row.Comment,
-    row.blockType, row.block_type, row.blockTypeName
+    row.elementKind
   ];
   const isCb = (v) => {
     const s = String(v ?? '').trim().toLowerCase();
@@ -2729,7 +2727,7 @@ function __rtIsCoordTransRow(row) {
 function __rtIsGapRow(row) {
   if (!row || typeof row !== 'object') return false;
   const fields = [
-    row.blockType, row._blockType, row.block_type, row.blockTypeName,
+    row.elementKind,
     row['object type'], row.object, row.Object,
     row.type, row.Type,
     row.comment, row.Comment
@@ -2745,13 +2743,13 @@ function __rtIsGapRow(row) {
 
 function __rtIsThinLensRow(row) {
   if (!row || typeof row !== 'object') return false;
-  const fields = [row._blockType, row.blockType, row.block_type, row.blockTypeName];
-  return fields.some((v) => { const s = String(v ?? '').trim().toLowerCase(); return s === 'thinlens' || s === 'paraxial'; });
+  const kind = String(row.elementKind ?? '').trim().toLowerCase();
+  return kind === 'thinlens' || kind === 'paraxial';
 }
 
 function __rtIsThinLensBackRow(row) {
   if (!__rtIsThinLensRow(row)) return false;
-  return String(row?._surfaceRole ?? row?.surfaceRole ?? '').trim().toLowerCase() === 'back';
+  return String(row?.surfaceRole ?? '').trim().toLowerCase() === 'back';
 }
 
 function __rtGetPhysicalCircularSemidia(row) {
@@ -8693,7 +8691,7 @@ export async function calculateAllSurfacesLocalCoordinates(opticalSystemRows, ta
     for (let idx = 0; idx < maxSurfaces; idx++) {
       try {
         const row = opticalSystemRows[idx];
-        const blockId = row._blockId || row.blockId || '?';
+        const blockId = row.elementId || '?';
         const type = row.type || '?';
         const thickness = Number(row.thickness) || 0;
         console.log(`  Surf ${idx}: ${type} (${blockId}), thickness=${thickness.toFixed(4)}`);
@@ -8724,7 +8722,7 @@ export async function calculateAllSurfacesLocalCoordinates(opticalSystemRows, ta
   if (ignoreCoordTransBlockId) {
     console.log(`[CoordTrans] Ignoring CoordTrans block: ${ignoreCoordTransBlockId}`);
     modifiedRows = opticalSystemRows.map(row => {
-      const blockId = String(row._blockId ?? row.blockId ?? '');
+      const blockId = String(row.elementId ?? '');
       if (blockId === String(ignoreCoordTransBlockId) && isCoordTransSurface(row)) {
         // Create a copy with zeroed parameters
         return {
@@ -8904,7 +8902,7 @@ export async function calculateAllSurfacesLocalCoordinates(opticalSystemRows, ta
                 const origRow = rowsForOriginal[origIdx];
                 const modRow = modifiedRows[modifiedIdx];
                 // Check if this original row was ignored (not in modified)
-                if (modRow && (origRow.id === modRow.id || origRow._blockId === modRow._blockId || origRow.blockId === modRow.blockId)) {
+                if (modRow && (origRow.id === modRow.id || (origRow.elementId != null && origRow.elementId === modRow.elementId))) {
                   // This row exists in both - advance modified index
                   modifiedIdx++;
                 } else {

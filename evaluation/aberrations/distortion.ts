@@ -51,7 +51,7 @@ function isMirrorRow(row) {
   if (!row) return false;
   if (row.material === 'MIRROR') return true;
   if (row.type === 'Mirror') return true;
-  if (row._blockType === 'Mirror') return true;
+  if (row.elementKind === 'Mirror') return true;
   const surfType = String(row.surfType ?? row.type ?? row.surfaceType ?? '').trim().toLowerCase();
   return surfType === 'mirror';
 }
@@ -136,9 +136,9 @@ function isSkippableRayPathRowLocal(row) {
   if (objectType === 'gap' || objectType.includes('gap')) return true;
   if (objectType === 'ct' || objectType.includes('coordinate') || objectType.includes('coordtrans')) return true;
 
-  const blockType = String(row?._blockType ?? row?.blockType ?? '').trim().toLowerCase();
+  const blockType = String(row?.elementKind ?? '').trim().toLowerCase();
   if (blockType === 'paraxial' || blockType === 'thinlens') {
-    const surfaceRole = String(row?._surfaceRole ?? row?.surfaceRole ?? '').trim().toLowerCase();
+    const surfaceRole = String(row?.surfaceRole ?? '').trim().toLowerCase();
     if (surfaceRole === 'back') return true;
   }
 

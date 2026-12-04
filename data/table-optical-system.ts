@@ -1358,7 +1358,7 @@ function buildAutoSemiDiaTraceCacheKey(opticalSystemRows, objectRows, imageSurfa
     ? opticalSystemRows.map((r) => ({
         st: String(r?.surfType ?? ''),
         ot: String(r?.['object type'] ?? r?.object ?? ''),
-        bt: String(r?._blockType ?? ''),
+        bt: String(r?.elementKind ?? ''),
         ra: numOrToken(r?.radius),
         th: numOrToken(r?.thickness ?? r?.__cooptGapThickness),
         sd: numOrToken(r?.semidia),
@@ -2776,7 +2776,7 @@ async function calculateImageSemiDiaFromChiefRays() {
               return t === 'object';
             };
             const __isGapRow = (row) => {
-              const blockType = String(row?._blockType ?? '').trim();
+              const blockType = String(row?.elementKind ?? '').trim();
               return blockType === 'Gap';
             };
             const __rayPathPointIndexForSurfaceIndex = (rows, surfaceIndex0) => {

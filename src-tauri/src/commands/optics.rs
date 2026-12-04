@@ -9544,8 +9544,7 @@ fn distortion_is_mirror_row(row: &Value) -> bool {
         .unwrap_or_default()
         .to_lowercase();
     let block_type = obj
-        .get("_blockType")
-        .or_else(|| obj.get("blockType"))
+        .get("elementKind")
         .and_then(value_to_string)
         .unwrap_or_default()
         .to_lowercase();
@@ -12602,8 +12601,7 @@ fn is_coord_trans_row(row: &Value) -> bool {
             "object type",
             "object",
             "Object",
-            "blockType",
-            "block_type",
+            "elementKind",
             "comment",
         ],
     );
@@ -12624,8 +12622,8 @@ fn is_object_row(row: &Value) -> bool {
 fn is_gap_row(row: &Value) -> bool {
     let candidates = [
         norm_string(row, &["surfType", "type", "surfaceType", "object type"]),
-        norm_string(row, &["blockType", "block_type", "_blockType"]),
-        norm_string(row, &["surfaceRole", "_surfaceRole"]),
+        norm_string(row, &["elementKind"]),
+        norm_string(row, &["surfaceRole"]),
     ];
     candidates.iter().any(|s| {
         let c = compact(s);
@@ -12644,20 +12642,12 @@ fn is_ideal_thin_lens_row(row: &Value) -> bool {
         return true;
     }
 
-    ["_blockType", "blockType", "block_type", "blockTypeName"]
-        .iter()
-        .filter_map(|key| get_field(row, key).and_then(value_to_string))
-        .map(|value| compact(&value))
-        .any(|value| value == "thinlens" || value == "paraxial")
+    matches!(compact(&norm_string(row, &["elementKind"])).as_str(), "thinlens" | "paraxial")
 }
 
 fn is_ideal_thin_lens_back_row(row: &Value) -> bool {
     is_ideal_thin_lens_row(row)
-        && ["_surfaceRole", "surfaceRole"]
-            .iter()
-            .filter_map(|key| get_field(row, key).and_then(value_to_string))
-            .map(|value| compact(&value))
-            .any(|value| value == "back")
+        && norm_string(row, &["surfaceRole"]).trim().eq_ignore_ascii_case("back")
 }
 
 fn parse_ideal_thin_lens_focal(value: Option<&Value>) -> f64 {

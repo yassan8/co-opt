@@ -500,7 +500,7 @@ export function performAfocalParaxialTrace(opticalSystemRows, wavelength, stopIn
         // 元のopticalSystemRowsから各種判定
         const origSurf = opticalSystemRows[i];
         const isCoordTrans = isCoordTransSurface(origSurf);
-        const isGap = origSurf._blockType === 'Gap' || origSurf.blockType === 'Gap';
+        const isGap = origSurf.elementKind === 'Gap';
         const isMirror = (
             origSurf.material === 'MIRROR' || 
             origSurf.material === 'Mirror' || 
@@ -621,7 +621,7 @@ export function performAfocalParaxialTrace(opticalSystemRows, wavelength, stopIn
         // 元のopticalSystemRowsから各種判定
         const origSurf = opticalSystemRows[i];
         const isCoordTrans = isCoordTransSurface(origSurf);
-        const isGap = origSurf._blockType === 'Gap' || origSurf.blockType === 'Gap';
+        const isGap = origSurf.elementKind === 'Gap';
         const isMirror = (
             origSurf.material === 'MIRROR' || 
             origSurf.material === 'Mirror' || 
@@ -752,7 +752,7 @@ export function calculateAfocalSeidelCoefficientsIntegrated(opticalSystemRows, w
             console.log(`面${i}: CoordTrans面 - Afocal収差係数計算からスキップ`);
             continue;
         }
-        if (!isMirror && (origSurf._blockType === 'Gap' || origSurf.blockType === 'Gap')) {
+        if (!isMirror && (origSurf.elementKind === 'Gap')) {
             console.log(`面${i}: Gap面 - Afocal収差係数計算からスキップ`);
             continue;
         }
