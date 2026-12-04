@@ -24,7 +24,9 @@ function tryLoadSystemConfigurations(): any {
 
 // Operand definitions in JSON format
 // Order: 1. Paraxial (近軸) → 2. 3rd Order Aberrations → 3. Analysis
+import { connectedOperandDefinitions } from '../../data/connected-operand-definitions';
 export const OPERAND_DEFINITIONS: Record<string, any> = {
+  ...connectedOperandDefinitions,
   // ===== Paraxial (近軸関連) =====
   "FL": {
     name: "Focal Length (FL)",
@@ -747,6 +749,7 @@ export const OPERAND_DEFINITIONS: Record<string, any> = {
 // Only expose operands that are implemented and intended for the UI.
 // Keep other definitions for backward compatibility / future work, but hide them from dropdowns.
 const VISIBLE_OPERANDS_IN_UI = new Set([
+  ...Object.keys(connectedOperandDefinitions),
   'FL', 'EFL', 'PP1', 'PP2', 'BFL', 'IMD', 'OBJD', 'TSL',
   'BEXP', 'EXPD', 'EXPP',
   'ENPD', 'ENPP', 'ENPM',

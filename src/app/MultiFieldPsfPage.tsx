@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as R
 import { PSFPlotter } from '../../evaluation/psf/psf-plot.ts';
 import {
   ANALYSIS_PUPIL_SAMPLING_OPTIONS,
+  usePupilSampling,
   AnalysisGridSamplingField,
 } from './AnalysisGridSamplingField';
 import {
@@ -552,7 +553,7 @@ export function MultiFieldPsfPage() {
   const [maxX, setMaxX] = useState(1);
   const [maxY, setMaxY] = useState(1);
   const [shape, setShape] = useState<MultiFieldPsfShape>('rectangle');
-  const [samplingSize, setSamplingSize] = useState(32);
+  const [samplingSize, setSamplingSize] = usePupilSampling(32);
   const [zeroPad, setZeroPad] = useState<ZeroPadMode>('none');
   const [colorMode, setColorMode] = useState<ColorMode>('true');
   const [opdMode, setOpdMode] = useState<OpdMode>('raw');

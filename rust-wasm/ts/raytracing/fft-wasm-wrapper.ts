@@ -176,7 +176,7 @@ export async function ensureFFTWasmReady(): Promise<{ success: boolean; error?: 
 export async function fft2D_WASM(
     real: number[][],
     imag: number[][],
-    options: { fallbackToJS?: boolean } = {}
+    options: { fallbackToJS?: boolean; quiet?: boolean } = {}
 ): Promise<{
     real: number[][];
     imag: number[][];
@@ -290,7 +290,7 @@ export async function fft2D_WASM(
         freeFn(realOutPtr, realFlat.length * 8, 8);
         freeFn(imagOutPtr, imagFlat.length * 8, 8);
 
-        console.log(`✅ [FFT-WASM] FFT ${rows}x${cols} computed in ${timeMs.toFixed(2)}ms`);
+        if (!options.quiet) console.log(`✅ [FFT-WASM] FFT ${rows}x${cols} computed in ${timeMs.toFixed(2)}ms`);
 
         return {
             real: resultReal,
@@ -317,7 +317,7 @@ export async function fft2D_WASM(
 export async function ifft2D_WASM(
     real: number[][],
     imag: number[][],
-    options: { fallbackToJS?: boolean } = {}
+    options: { fallbackToJS?: boolean; quiet?: boolean } = {}
 ): Promise<{
     real: number[][];
     imag: number[][];
@@ -433,7 +433,7 @@ export async function ifft2D_WASM(
         freeFn(realOutPtr, realFlat.length * 8, 8);
         freeFn(imagOutPtr, imagFlat.length * 8, 8);
 
-        console.log(`✅ [IFFT-WASM] IFFT ${rows}x${cols} computed in ${timeMs.toFixed(2)}ms`);
+        if (!options.quiet) console.log(`✅ [IFFT-WASM] IFFT ${rows}x${cols} computed in ${timeMs.toFixed(2)}ms`);
 
         return {
             real: resultReal,

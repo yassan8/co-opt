@@ -639,13 +639,14 @@ fn calculate_paraxial_trace_core_json(rows: &[Value], initial_alpha: f64) -> Opt
         let thickness = get_safe_thickness_json(row);
         let is_stop = is_stop_surface_json(row);
         let is_mirror = is_mirror_surface_json(row);
+        let row_n = get_refractive_index_json(row);
 
         let next_n = if is_mirror {
             -prev_n
-        } else if is_stop {
+        } else if is_stop && row_n == 1.0 {
             prev_n
         } else {
-            get_refractive_index_json(row)
+            row_n
         };
 
         let phi = if radius.is_finite() && radius.abs() > 1e-12 {
@@ -998,13 +999,14 @@ fn trace_ray_surface_states_with_wavelength_json(
         let thickness = get_safe_thickness_json(row);
         let is_stop = is_stop_surface_json(row);
         let is_mirror = is_mirror_surface_json(row);
+        let row_n = get_refractive_index_for_wavelength_json(row, wavelength_um);
 
         let next_n = if is_mirror {
             -prev_n
-        } else if is_stop {
+        } else if is_stop && row_n == 1.0 {
             prev_n
         } else {
-            get_refractive_index_for_wavelength_json(row, wavelength_um)
+            row_n
         };
 
         let phi = if radius.is_finite() && radius.abs() > 1e-12 {
@@ -1619,7 +1621,7 @@ fn solve_augmented_3x3(mut a: [[f64; 4]; 3]) -> Option<(f64, f64, f64)> {
     }
 }
 
-fn compute_finite_opd_grid_rms_waves(grid: &[Vec<Option<f64>>]) -> Option<f64> {
+fn compute_finite_opd_grid_rms_waves(grid: &[Vec<Option<f64>>], remove_piston: bool) -> Option<f64> {
     let height = grid.len();
     if height == 0 {
         return None;
@@ -1629,6 +1631,7 @@ fn compute_finite_opd_grid_rms_waves(grid: &[Vec<Option<f64>>]) -> Option<f64> {
         return None;
     }
     let mut count = 0usize;
+    let mut sum = 0.0_f64;
     let mut sum_sq = 0.0_f64;
     for row in grid.iter() {
         for value in row.iter() {
@@ -1639,13 +1642,15 @@ fn compute_finite_opd_grid_rms_waves(grid: &[Vec<Option<f64>>]) -> Option<f64> {
                 continue;
             }
             count += 1;
+            sum += v;
             sum_sq += v * v;
         }
     }
     if count == 0 {
         return None;
     }
-    Some((sum_sq / count as f64).sqrt())
+    let mean = if remove_piston { sum / count as f64 } else { 0.0 };
+    Some((sum_sq / count as f64 - mean * mean).max(0.0).sqrt())
 }
 
 fn distance3(a: [f64; 3], b: [f64; 3]) -> f64 {
@@ -1705,13 +1710,15 @@ fn optical_path_to_reference_sphere(
     }
     let root = discriminant.sqrt();
     let mut selected_t = f64::NAN;
-    let mut selected_score = if sphere_intersection == "opposite-side" {
+    let opposite_side = sphere_intersection.starts_with("opposite-side");
+    let allow_backward = sphere_intersection.ends_with("-signed");
+    let mut selected_score = if opposite_side {
         f64::INFINITY
     } else {
         f64::NEG_INFINITY
     };
     for t in [-projection - root, -projection + root] {
-        if !t.is_finite() || t < -1.0e-9 {
+        if !t.is_finite() || (!allow_backward && t < -1.0e-9) {
             continue;
         }
         let radial = [
@@ -1722,7 +1729,7 @@ fn optical_path_to_reference_sphere(
         let score = radial[0] * object_side_direction[0]
             + radial[1] * object_side_direction[1]
             + radial[2] * object_side_direction[2];
-        let is_better = if sphere_intersection == "opposite-side" {
+        let is_better = if opposite_side {
             score < selected_score
         } else {
             score > selected_score
@@ -1744,10 +1751,35 @@ fn optical_path_to_reference_sphere(
     optical_path_um.is_finite().then_some(optical_path_um)
 }
 
+#[cfg(test)]
+mod wavefront_reference_tests {
+    use super::{compute_finite_opd_grid_rms_waves, optical_path_to_reference_sphere};
+
+    #[test]
+    fn signed_exit_pupil_intersection_subtracts_backward_path() {
+        let ray = [1.0, 100_000.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+        let evaluate = |side| {
+            optical_path_to_reference_sphere(
+                &ray, [0.0; 3], 20.0, [0.0, 0.0, -1.0], 1.0, side, "positive",
+            )
+        };
+        assert_eq!(evaluate("exit-pupil-side"), Some(120_000.0));
+        assert_eq!(evaluate("exit-pupil-side-signed"), Some(80_000.0));
+    }
+
+    #[test]
+    fn piston_free_rms_preserves_the_raw_grid() {
+        let grid = vec![vec![Some(2.0), None, Some(4.0)]];
+        assert_eq!(compute_finite_opd_grid_rms_waves(&grid, false), Some(10.0_f64.sqrt()));
+        assert_eq!(compute_finite_opd_grid_rms_waves(&grid, true), Some(1.0));
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct NativeOpdMapWasmResponseForScalar {
     backend: String,
+    reference_mode: String,
     #[serde(default)]
     chief_reference_mode: Option<String>,
     #[serde(default)]
@@ -9665,8 +9697,19 @@ fn run_native_opd_map_value_with_rows(
     };
     let mut primary_reference_geometry_applied = false;
     let chief_image_point_mode = reference_option("chiefImagePoint", "chief-ray-image-point");
-    let reference_sphere_evaluation_surface = reference_option("evaluationSurface", "pre-target");
-    let sphere_intersection = reference_option("sphereIntersection", "exit-pupil-side");
+    let optalix_reference = reference_mode == "optalix-direct";
+    let reference_sphere_evaluation_surface = reference_option(
+        "evaluationSurface", if optalix_reference { "target" } else { "pre-target" },
+    );
+    let requested_sphere_intersection = reference_option("sphereIntersection", "exit-pupil-side");
+    // OpTaliX uses the hemisphere on the exit-pupil side, which can be behind
+    // both the image hit and the last refracting surface.
+    let sphere_intersection = if optalix_reference {
+        format!("{requested_sphere_intersection}-signed")
+    } else {
+        requested_sphere_intersection
+    };
+    let reference_opd_sign = if optalix_reference { -1.0 } else { 1.0 };
     let optical_path_sign = reference_option("opticalPathSign", "positive");
     let exit_pupil_direction_mode = reference_option("exitPupilDirection", "image-to-exit-pupil");
     let reference_sphere_radius_scale = reference_option("referenceSphereRadiusScale", "1")
@@ -12052,10 +12095,11 @@ fn run_native_opd_map_value_with_rows(
             }
             _ => None,
         };
-    let alternate_sphere_intersection = if sphere_intersection == "opposite-side" {
-        "exit-pupil-side"
-    } else {
-        "opposite-side"
+    let alternate_sphere_intersection = match (sphere_intersection.starts_with("opposite-side"), optalix_reference) {
+        (true, true) => "exit-pupil-side-signed",
+        (false, true) => "opposite-side-signed",
+        (true, false) => "exit-pupil-side",
+        (false, false) => "opposite-side",
     };
     let chief_alternate_reference_sphere_opl =
         match (chief_reference_state, selected_reference_geometry.as_ref()) {
@@ -12560,12 +12604,12 @@ fn run_native_opd_map_value_with_rows(
                 }
             }
             if has_reference_sphere_opd {
-                let reference_opd_waves = (opd_first - opd_second) / opd_wave_denominator;
+                let reference_opd_waves = reference_opd_sign * (opd_first - opd_second) / opd_wave_denominator;
                 if reference_opd_waves.is_finite() {
                     reference_sphere_grid[y][x] = Some(reference_opd_waves);
                 }
             }
-            let opd_waves = (opd_first - opd_second) / opd_wave_denominator;
+            let opd_waves = reference_opd_sign * (opd_first - opd_second) / opd_wave_denominator;
             if !opd_waves.is_finite() {
                 continue;
             }
@@ -13211,7 +13255,9 @@ pub fn run_native_opd_rms_waves_wasm_json(req_json: String) -> Result<JsValue, J
             ))
         })?;
     let rms_waves =
-        compute_finite_opd_grid_rms_waves(&map_response.display_opd_grid).ok_or_else(|| {
+        compute_finite_opd_grid_rms_waves(
+            &map_response.display_opd_grid, map_response.reference_mode == "optalix-direct",
+        ).ok_or_else(|| {
             JsValue::from_str("run_native_opd_rms_waves_wasm_json: no finite OPD samples")
         })?;
 
@@ -13484,7 +13530,7 @@ pub fn compute_native_opd_grid_rms_waves_wasm_json(req_json: String) -> Result<J
             e
         ))
     })?;
-    let rms_waves = compute_finite_opd_grid_rms_waves(&req.display_opd_grid).ok_or_else(|| {
+    let rms_waves = compute_finite_opd_grid_rms_waves(&req.display_opd_grid, false).ok_or_else(|| {
         JsValue::from_str("compute_native_opd_grid_rms_waves_wasm_json: no finite OPD samples")
     })?;
 

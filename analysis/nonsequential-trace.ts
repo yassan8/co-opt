@@ -288,6 +288,10 @@ function surfaceFor(design: CoherentAssemblyDesign, item: CoherentPhysicalCompon
 export function buildNonSequentialTraceRequest(input: CoherentAssemblyDesign, quality: TraceQuality = 'full'): NonSequentialTraceRequest {
   const design = normalizeCoherentAssemblyDesign(input);
   const sources = design.sources?.length ? design.sources : [design.source];
+  if (sources.some(source => (source.spectralIntegration && source.spectralIntegration !== 'legacy') || source.spectralShape === 'csv')
+    || design.components.some(component => component.spectralTransfer || component.gratingProfile || component.rcwaGrating)) {
+    throw new Error('Broadband quadrature, spectral tables and groove profiles require compiled Optical System routes. The legacy non-sequential fallback cannot apply them; no approximate result was substituted.');
+  }
   const detectors = design.detectors?.length ? design.detectors : [design.detector];
   const trace = design.traceSettings!;
   return {

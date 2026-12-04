@@ -2,6 +2,8 @@ import { uiText } from '../../shared/ui-language';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import type { DragEvent } from 'react';
 import { InspectorManager, OPERAND_DEFINITIONS } from '../../../ui/editors/merit-function-inspector';
+import { connectedRequirementOptions } from '../../../ui/editors/connected-requirement-options';
+import { isConnectedOperand } from '../../../data/connected-operand-definitions';
 
 type RequirementRow = Record<string, any>;
 type SelectOption = { value: string; label: string };
@@ -411,13 +413,17 @@ export default function RequirementsSection() {
                   </tr>
                 );
                 const isExpanded = expandedId === id;
-                const summary = [`Wave=${String(row.wavelengthScope || 'DEFAULT').toUpperCase()}`, `Field=${String(row.fieldScope || 'DEFAULT').toUpperCase()}`, `w=${row.weight ?? 1}`].join(' • ');
+                const settings=isConnectedOperand(row.operand)
+                  ? [row.operand==='CONNECTED_EFL'?(row.param2?row.param2+' nm':'主波長'):
+                    row.operand==='CONNECTED_LENGTH'?'最長経路':(row.param2?'谷幅 '+row.param2+' µm':'谷幅を選択')]
+                  : [`Wave=${String(row.wavelengthScope || 'DEFAULT').toUpperCase()}`, `Field=${String(row.fieldScope || 'DEFAULT').toUpperCase()}`];
+                const summary = [...settings, `w=${row.weight ?? 1}`].join(' • ');
                 return <Fragment key={id}>
                   <tr className={dragClass} onClick={() => setSelectedId(id)} {...rowDragProps(id)}>
                     {moveCell(id, index)}
                     <td><input type="checkbox" checked={row.enabled !== false} onChange={(event) => patchRow(id, { enabled: event.target.checked })} /></td>
                     <td><select value={String(row.operand || '')} onChange={(event) => patchRow(id, { operand: event.target.value, ...getOperandDefaults(event.target.value, row) })}>{REQUIREMENT_OPERAND_KEYS.map((key) => <option key={key} value={key}>{operandLabel(key)}</option>)}</select></td>
-                    <td>{`${row.op || '='} ${row.target ?? 0}`}</td><td>{formatValue(row.current, row.operand)}</td><td>{row.status || ''}</td>
+                    <td>{`${row.op || '='} ${row.target ?? 0}`}</td><td>{formatValue(row.current, row.operand)}</td><td>{row.status==='Pending'?uiText('Recalculation pending'):row.status||''}</td>
                     <td><button type="button" className="requirements-react-detailsButton" onClick={(event) => { event.stopPropagation(); setSelectedId(id); setExpandedId(isExpanded ? null : id); }}>{summary}</button></td>
                     <td>{formatValue(row._contribution)}</td>
                   </tr>
@@ -451,6 +457,8 @@ function RequirementDetails({ row, rows, patch, configurationOptions, wavelength
     const key = String(parameter?.key ?? '').trim();
     const label = String(parameter?.label ?? '').trim();
     const description = String(parameter?.description ?? '');
+    const connected=connectedRequirementOptions(row,key);
+    if(connected) return connected;
     if ((label === 'Field idx' || label === 'Object idx') && fieldOptions.length > 0) return fieldOptions;
     if (label === 'Axis') return [{ value: '', label: '(Default)' }, { value: 'X', label: 'X' }, { value: 'Y', label: 'Y' }];
     if (label === 'MTF Type') return ['MTFT', 'MTFS', 'MTFA'].map((value) => ({ value, label: value }));
@@ -512,8 +520,7 @@ function RequirementDetails({ row, rows, patch, configurationOptions, wavelength
   return <div className="sr-inline-editor requirements-react-details">
     <div className="sr-inline-editor-title">{uiText("Details")}</div>
     {select('Config', 'configId', configurationOptions)}
-    {select('Wavelength', 'wavelengthScope', wavelengthOptions)}
-    {select('Field', 'fieldScope', fieldOptions)}
+    {!isConnectedOperand(row.operand) && <>{select('Wavelength', 'wavelengthScope', wavelengthOptions)}{select('Field', 'fieldScope', fieldOptions)}</>}
     <div className="requirements-react-parameters">
       {parameters.filter((parameter: any) => ![wavelengthParamKey, fieldParamKey].includes(String(parameter?.key ?? ''))).map((parameter: any, index: number) => <Fragment key={String(parameter?.key || `param${index + 1}`)}>{parameterControl(parameter, index)}</Fragment>)}
     </div>

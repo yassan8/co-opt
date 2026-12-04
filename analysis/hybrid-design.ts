@@ -21,6 +21,8 @@ import { calculateSurfaceOrigins } from '../raytracing/core/ray-tracing.ts';
 import { resolveComponentTransform } from './coherent-assembly.ts';
 import { canonicalPortId, normalizePortRouteConfiguration } from './port-routes.ts';
 import { expandSequentialGroupRows } from './sequential-group-rows.ts';
+import { gratingProfileFromParameters } from './grating-response.ts';
+import { defaultRcwaGrating } from './rcwa-grating.ts';
 
 const PHYSICAL_SET = new Set<string>(PHYSICAL_BLOCK_TYPES);
 const finite = (value: unknown, fallback = 0): number => {
@@ -201,7 +203,7 @@ const defaultParameters: Record<PhysicalBlockType, Record<string, unknown>> = {
   },
   FoldMirror: { widthMm: 25, heightMm: 25, depthMm: 3, reflectance: 0.98 },
   NDFilter: { widthMm: 25, heightMm: 25, depthMm: 3, transmission: 0.5, substrateMaterial: 'N-BK7', substrateIndexNd: 1.5168, substrateAbbeNumber: 64.17 },
-  ReflectionGrating: { widthMm: 30, heightMm: 30, depthMm: 6, grooveDensityLinesPerMm: 600, order: 1, allowedOrders: [1], efficiency: 0.75, blazeAngleDeg: 0, blazeWavelengthNm: 550, delayModel: 'diffractive-phase', detectorMagnification: 1, grooveDirectionX: 0, grooveDirectionY: 1, grooveDirectionZ: 0 },
+  ReflectionGrating: { widthMm: 30, heightMm: 30, depthMm: 6, grooveDensityLinesPerMm: 600, order: 1, allowedOrders: [1], efficiency: 0.75, blazeAngleDeg: 0, blazeWavelengthNm: 550, delayModel: 'diffractive-phase', detectorMagnification: 1, grooveDirectionX: 0, grooveDirectionY: 1, grooveDirectionZ: 0, gratingResponseModel: 'legacy', grooveProfile: 'rectangular', grooveDutyCycle: 0.5, grooveDepthUm: 0.1375, substrateReflectivity: 1 },
   Target: { widthMm: 50, heightMm: 50, depthMm: 5, profile: 'flat', interaction: 'specular', surfaceResponse: 'specular-normal', reflectance: 0.7, amplitudeUm: 0, periodMm: 2, stepPositionMm: 0, scatterSamples: 16, scatterA: 1, scatterB: 0.01, scatterG: 2, scatterSigmaDeg: 5, bsdfSamples: [] },
   AreaDetector: { pixelCountX: 1024, pixelCountY: 1024, pixelPitchUm: 5, quantumEfficiency: 0.8, fillFactor: 1, exposureTimeS: 0.01, saturationElectrons: 30000, bitDepth: 16, frontOnly: true, calibrationMinUm: -80, calibrationMaxUm: 80 },
   TimeDetector: { samplingRateHz: 1e9, sampleCount: 4096, detectionBandwidthHz: 500e6, integrationTimeS: 1e-3, responsivity: 0.8 },
@@ -261,6 +263,9 @@ function physicalComponent(block: Block): CoherentPhysicalComponent {
       y: localDirection.y / directionLength,
       z: localDirection.z / directionLength,
     };
+    if (type === 'ReflectionGrating' && p.coplanarGratingPorts === true) {
+      return { ...port, localDirection, localPositionMm: { x: 0, y: 0, z: -depth / 2 } };
+    }
     if (type === 'BeamSplitter' && beamSplitterModel !== 'cube') {
       // Ideal, plate and pellicle split at their optical surface. A cube has
       // real entrance/exit faces, while a flat splitter keeps all ports on the
@@ -302,6 +307,9 @@ function physicalComponent(block: Block): CoherentPhysicalComponent {
     radialClearanceMm: finite(p.radialClearanceMm, 5),
     axialClearanceMm: finite(p.axialClearanceMm, 3),
     powerEfficiency: finite(p.efficiency ?? p.reflectance ?? p.transmission, 1),
+    spectralTransfer: p.spectralTransfer ? clone(p.spectralTransfer) : undefined,
+    gratingProfile: type === 'ReflectionGrating' ? gratingProfileFromParameters(p) : undefined,
+    rcwaGrating: type === 'ReflectionGrating' && p.gratingResponseModel === 'rcwa' ? structuredClone(p.rcwaGrating ?? defaultRcwaGrating()) : undefined,
     pathIds: [String(block.metadata?.pathId ?? 'main')],
     ports,
     metadata: {
@@ -316,6 +324,8 @@ function physicalComponent(block: Block): CoherentPhysicalComponent {
         wedgeDeg: finite(p.wedgeDeg, 0),
       } : {}),
       ...(type === 'ReflectionGrating' ? {
+        gratingModelName: String(p.gratingModelName ?? ''),
+        order: Math.round(finite(p.order, 1)),
         grooveDirectionX: finite(p.grooveDirectionX, 0),
         grooveDirectionY: finite(p.grooveDirectionY, 1),
         grooveDirectionZ: finite(p.grooveDirectionZ, 0),
@@ -402,6 +412,10 @@ function sourceFromBlock(block: Block | undefined, config: Configuration): Coher
     maxWavelengthNm: positive(p.maxWavelengthNm, max),
     bandwidthFwhmNm: positive(p.bandwidthFwhmNm, Math.max(1, max - min)),
     spectralSamples: Math.max(1, Math.round(positive(p.spectralSamples, wavelengthsNm.length || 3))),
+    spectralShape: p.spectralShape,
+    spectrumCsv: Array.isArray(p.spectrumCsv) ? clone(p.spectrumCsv) : undefined,
+    spectralIntegration: p.spectralIntegration,
+    spectrumProvenance: p.spectrumProvenance,
     totalPowerW: positive(p.totalPowerW, 0.001),
     beamDiameterMm: positive(p.beamDiameterMm, 5),
     numericalAperture: Number.isFinite(finite(p.numericalAperture, NaN))
@@ -443,11 +457,19 @@ function detectorFromBlock(block: Block | undefined): CoherentDetectorSpec {
     frontOnly: p.frontOnly !== false,
     calibrationMinUm: finite(p.calibrationMinUm, -80),
     calibrationMaxUm: finite(p.calibrationMaxUm, 80),
+    measurementHeightRangeMm: p.measurementHeightRangeMm,
+    targetHeightResolutionUm: p.targetHeightResolutionUm,
+    detectorModel: p.detectorModel,
     samplingRateHz: time ? positive(p.samplingRateHz, 1e9) : undefined,
     detectionBandwidthHz: time ? positive(p.detectionBandwidthHz, 500e6) : undefined,
     integrationTimeS: time ? positive(p.integrationTimeS, 1e-3) : undefined,
     sampleCount: time ? Math.max(1, Math.round(positive(p.sampleCount, 4096))) : undefined,
     quantumEfficiency: [{ wavelengthNm: positive(p.centerWavelengthNm, 587.5618), value: Math.min(1, Math.max(0, finite(p.quantumEfficiency, 0.8))) }],
+    ...(Array.isArray(p.quantumEfficiencyCurve) && p.quantumEfficiencyCurve.length ? {
+      quantumEfficiency: clone(p.quantumEfficiencyCurve),
+      quantumEfficiencyOutside: p.quantumEfficiencyOutside ?? 'zero',
+      quantumEfficiencyProvenance: p.quantumEfficiencyProvenance,
+    } : {}),
   };
 }
 
@@ -573,6 +595,11 @@ export function buildHybridAssemblyFromConfiguration(config: Configuration): Coh
   const sources = sourceBlocks.length > 0
     ? sourceBlocks.map((block) => sourceFromBlock(block, config))
     : [sourceFromBlock(undefined, config)];
+  const spectrumSource = sources.findIndex(source => source.kind !== 'frequency-comb');
+  const targetSource = sourceBlocks.length ? spectrumSource : 0;
+  if (config.importedSourceSpectrum?.length && targetSource >= 0 && !sources[targetSource].spectrumCsv?.length) {
+    sources[targetSource] = withSourceSpectrum(sources[targetSource], config.importedSourceSpectrum);
+  }
   const detectors = detectorBlocks.length > 0
     ? detectorBlocks.map(detectorFromBlock)
     : [detectorFromBlock(undefined)];
@@ -732,3 +759,4 @@ export function migrateLegacyCoherentDesign(
   });
   return { blocks: [...existingBlocks, ...migrated], designConnections };
 }
+import { withSourceSpectrum } from './broadband-spectrum';

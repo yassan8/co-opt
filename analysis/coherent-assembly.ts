@@ -6,6 +6,9 @@ import {
 } from './coherent-interferometer.ts';
 import type { PortRoute, PortRouteSet } from '../data/block-schema.ts';
 import { substrateRefractiveIndex } from './material-dispersion.ts';
+import type { SpectralIntegration, SpectralTransfer } from './broadband-spectrum.ts';
+import type { ReflectiveGratingProfile } from './grating-response.ts';
+import type { RcwaGrating } from './rcwa-grating.ts';
 
 const TWO_PI = Math.PI * 2;
 
@@ -74,6 +77,9 @@ export interface CoherentPhysicalComponent {
   radialClearanceMm?: number;
   axialClearanceMm?: number;
   powerEfficiency?: number;
+  spectralTransfer?: SpectralTransfer;
+  gratingProfile?: ReflectiveGratingProfile;
+  rcwaGrating?: RcwaGrating;
   refractiveIndexNd?: number;
   abbeNumber?: number;
   material?: string;
@@ -153,6 +159,9 @@ export interface CoherentSourceSpec {
   maxWavelengthNm?: number;
   spectralShape?: 'gaussian' | 'flat' | 'csv';
   spectrumCsv?: Array<{ wavelengthNm: number; powerWPerNm: number }>;
+  /** Omitted preserves legacy equal-point Gaussian synthesis. CSV is relative density per nm, normalized to totalPowerW. */
+  spectralIntegration?: SpectralIntegration;
+  spectrumProvenance?: string;
   beamDiameterMm?: number;
   exitApertureDiameterMm?: number;
   /** Air-side or immersion-side numerical aperture at a fiber/source facet. */
@@ -203,6 +212,11 @@ export interface CoherentDetectorSpec {
   sampleCount?: number;
   impulseResponse?: number[];
   quantumEfficiency?: Array<{ wavelengthNm: number; value: number }>;
+  quantumEfficiencyOutside?: 'zero' | 'hold';
+  quantumEfficiencyProvenance?: string;
+  measurementHeightRangeMm?: number;
+  targetHeightResolutionUm?: number;
+  detectorModel?: string;
   calibrationMinUm?: number;
   calibrationMaxUm?: number;
 }
@@ -380,6 +394,8 @@ export interface CoherentDetectorReconstructionOptions {
   grating: CoherentGratingSpec;
   sourceCenterWavelengthNm: number;
   sourceBandwidthFwhmNm?: number;
+  /** Full spectral calculation, on the reflected-height axis; overrides the legacy Gaussian approximation. */
+  spectralEnvelopeFwhmUm?: number;
   baseOpdMm: number;
   targetSpanMm: number;
   calibrationMinUm: number;
@@ -1936,9 +1952,9 @@ export function reconstructSurfaceFromDetectorSignal(
   const signalCoverageFraction = coveredColumns / Math.max(1, width);
   const meanRidgeConfidence = ridge.confidence.reduce((sum, value) => sum + value, 0) / Math.max(1, ridge.confidence.length);
   const bandwidthFwhmNm = Math.abs(finite(options.sourceBandwidthFwhmNm));
-  const coherenceEnvelopeFwhmUm = bandwidthFwhmNm > 1e-12
+  const coherenceEnvelopeFwhmUm = options.spectralEnvelopeFwhmUm ?? (bandwidthFwhmNm > 1e-12
     ? 0.0002205 * Math.pow(Math.max(1e-6, finite(options.sourceCenterWavelengthNm, 600)), 2) / bandwidthFwhmNm
-    : Number.NaN;
+    : Number.NaN);
   const envelopeSamplesPerFwhm = Number.isFinite(coherenceEnvelopeFwhmUm)
     ? coherenceEnvelopeFwhmUm / Math.max(1e-12, detectorHeightStepUm)
     : Number.NaN;

@@ -1,0 +1,166 @@
+import { useEffect, useRef, useState } from 'react';
+import { uiText } from '../../shared/ui-language';
+import { displayEditorNumber, useEditorDecimalPlaces } from '../../shared/editor-number-display';
+import { cellControl } from '../../../data/lens-cell-controls';
+import { LensCellProperties, type CellAddress } from './LensCellProperties';
+
+export type SheetCell = { value: string; display?: string; numeric?: boolean; coordinates?: number[]; scopeLabel?: string; address?:CellAddress; readOnly?: boolean; choices?: string[]; choiceLabel?: (value: string) => string; normalize?: (s: string) => string };
+type Point = { r: number; c: number };
+export type SheetEdit = Point & { value: string };
+export function numberValue(v:string, infinity=false, positive=false, nonzero=false) {
+  if(infinity && /^(inf(?:inity)?|∞)$/i.test(v.trim())) return 'INF';
+  if(!v.trim() || !Number.isFinite(Number(v)) || (positive && Number(v)<=0) || (nonzero && Number(v)===0))
+    throw Error(uiText('Enter a valid value for this surface.'));
+  return String(Number(v));
+}
+type Props = { caption: string; headings: string[]; ids?: number[]; rowLabels?: string[]; rowHeading?: string; cells: SheetCell[][]; apply: (changes: SheetEdit[]) => void;
+  onValidityChange?: (valid:boolean)=>void;
+  selectedRow: number; onSelectRow: (row: number) => void };
+
+export function LensSheet({ caption, headings, ids, rowLabels, rowHeading='Surface', cells, apply, selectedRow, onSelectRow, onValidityChange }: Props) {
+  const table = useRef<HTMLTableElement>(null);
+  const digits=useEditorDecimalPlaces();
+  const [properties,setProperties]=useState<{point:Point;address:CellAddress;label:string}|null>(null);
+  const [column,setColumn] = useState(0);
+  const active = { r:selectedRow, c:Math.min(column,headings.length-1) };
+  const [rangeStart,setAnchor] = useState(active);
+  const lastSheetRow = useRef(selectedRow);
+  const anchor = selectedRow === lastSheetRow.current ? rangeStart : active;
+  const setActive = (point:Point) => { lastSheetRow.current=point.r; onSelectRow(point.r); setColumn(point.c); };
+  const [draft,setDraft] = useState<string | null>(null), [error,setError] = useState('');
+  const dragging = useRef(false);
+  const clickAfterEdit = useRef(false);
+  useEffect(()=>{
+    const row=table.current?.tBodies[0]?.rows[selectedRow];
+    const scroller=table.current?.parentElement;
+    if(!row || !scroller) return;
+    const bounds=scroller.getBoundingClientRect();
+    const top=bounds.top+(table.current?.tHead?.offsetHeight??0);
+    const rect=row.getBoundingClientRect();
+    if(rect.top<top) scroller.scrollTop+=rect.top-top;
+    else if(rect.bottom>bounds.bottom) scroller.scrollTop+=rect.bottom-bounds.bottom;
+  },[selectedRow]);
+  const pos = (p:Point) => ({r:Math.max(0,Math.min(cells.length-1,p.r)),c:Math.max(0,Math.min(headings.length-1,p.c))});
+  function nextTab(r:number,c:number,step:number):Point|undefined {
+    if(c+step>=0 && c+step<headings.length) return {r,c:c+step};
+    if(r+step>=0 && r+step<cells.length) return {r:r+step,c:step>0?0:headings.length-1};
+  }
+  const focus = (p:Point) => table.current?.querySelector<HTMLElement>('[data-pos="'+p.r+','+p.c+'"]')?.focus();
+  function select(p:Point,extend=false) {
+    const next=pos(p); setActive(next); if (!extend) setAnchor(next); focus(next);
+  }
+  function write(changes:SheetEdit[]) {
+    try {
+      const edits=changes.map(({r,c,value})=>{
+        const cell=cells[r]?.[c];
+        if (!cell || cell.readOnly && value !== cell.value) throw Error(uiText('Selection includes a read-only cell or exceeds the sheet.'));
+        if(value===cell.value) return {r,c,value};
+        let parsed=cell.normalize ? cell.normalize(value) : value;
+        if (cell.choices) {
+          const choice=cell.choices.find(option=>option===parsed || (cell.choiceLabel?.(option) ?? uiText(option))===parsed);
+          if (choice===undefined) throw Error(uiText('Choose a value from the list.'));
+          parsed=choice;
+        }
+        return {r,c,value:parsed};
+      }).filter(x=>cells[x.r][x.c].value!==x.value);
+      if (edits.length) apply(edits);
+      setError(''); onValidityChange?.(true); return true;
+    } catch(e) { setError(e instanceof Error ? e.message : String(e)); onValidityChange?.(false); return false; }
+  }
+  const editing = useRef(false);
+  const draftRow=useRef(-1);
+  useEffect(()=>{
+    if(editing.current && selectedRow!==draftRow.current) {
+      editing.current=false; setDraft(null); setError(''); onValidityChange?.(true);
+    }
+  },[selectedRow,onValidityChange]);
+  function finish(p:Point,value:string,next?:Point) {
+    if (!editing.current || !write([{...p,value}])) return;
+    editing.current=false; setDraft(null); if(next) select(next);
+  }
+  function begin(p:Point,initial?:string) {
+    if (cells[p.r][p.c].readOnly) return;
+    setActive(p); setAnchor(p); setError(''); draftRow.current=p.r; editing.current=true; setDraft(initial ?? cells[p.r][p.c].value);
+  }
+  const inRange=(r:number,c:number)=>r>=Math.min(active.r,anchor.r)&&r<=Math.max(active.r,anchor.r)
+    &&c>=Math.min(active.c,anchor.c)&&c<=Math.max(active.c,anchor.c);
+  return <div className="command-prescription subsystem-lens-scroll lens-sheet">
+    <table role="grid" aria-label={caption} ref={table} onCopy={e=>{
+      if(editing.current) return;
+      const text=cells.map((row,r)=>row.filter((_,c)=>inRange(r,c)).map(v=>v.value)).filter(row=>row.length).map(row=>row.join('\t')).join('\n');
+      e.clipboardData.setData('text/plain',text);e.preventDefault();
+    }} onPaste={e=>{
+      const text=e.clipboardData.getData('text/plain').replace(/\r\n?/g,'\n');
+      if(editing.current && !/[\t\n]/.test(text)) return;
+      e.preventDefault();
+      const lines=text.replace(/\n$/,'').split('\n');
+      const changes=lines.flatMap((line,i)=>line.split('\t').map((value,j)=>({r:active.r+i,c:active.c+j,value})));
+      if(write(changes)){editing.current=false;setDraft(null);setAnchor(active);setActive(pos(changes[changes.length-1]));focus(pos(changes[changes.length-1]));}
+    }}>
+      <caption>{caption}</caption><thead><tr><th scope="col">{uiText(rowHeading)}</th>{headings.map(h=><th key={h} scope="col">{uiText(h)}</th>)}</tr></thead>
+      <tbody onMouseUp={()=>{dragging.current=false;}}>{cells.map((row,r)=><tr key={r} data-subsystem-surface={ids?.[r]} className={r===active.r?'is-selected':''}>
+        <th scope="row" onClick={()=>select({r,c:0})}>{rowLabels?.[r]??'S'+ids?.[r]}</th>{row.map((cell,c)=>{
+          const p={r,c}, selected=r===active.r&&c===active.c, edit=selected&&draft!==null&&draftRow.current===r;
+          const label=(rowLabels?.[r]??'S'+ids?.[r])+' '+uiText(headings[c]);
+          const address=cell.address;
+          const rule=address && cellControl(address.row,address.field);
+          const mode=rule?.mode;
+          const original=cell.display??cell.value;
+          const displayed=cell.coordinates && digits!==null
+            ? cell.coordinates.map(v=>displayEditorNumber(String(v),digits)).join(', ')
+            : cell.numeric ? displayEditorNumber(original,digits) : original;
+          const hint=address && !address.config.metadata?.locked
+            ? uiText(cell.readOnly?'Cell properties':'Double-click for cell properties (Shift+F2); F2 to edit the value')
+            : headings[c]==='Comment' && !edit ? cell.value : undefined;
+          const raw=cell.coordinates ? cell.value : original;
+          const openProperties=()=>{
+            if(address && !address.config.metadata?.locked){
+              setActive(p);
+              const number=address.row.surfaceNumber??address.group.rows.indexOf(address.row);
+              setProperties({point:p,address,label:'S'+number+' · '+(rowLabels?.[r]??uiText(headings[c]))});
+            }else begin(p);
+          };
+          return <td key={headings[c]} role="gridcell" tabIndex={selected?0:-1} data-pos={r+','+c} aria-label={label} data-control={mode}
+            data-column={headings[c]} title={[displayed!==raw?raw:undefined,hint].filter(Boolean).join('\n')||undefined}
+            aria-selected={inRange(r,c)} aria-readonly={!!cell.readOnly} aria-description={[cell.scopeLabel,rule && uiText(rule.mode==='V'?'Optimization variable':rule.kind==='focus'?'Paraxial focus solve':'Pickup solve')].filter(Boolean).join(' ') || undefined}
+            data-value-scope={edit?undefined:cell.scopeLabel} className={selected?'is-active':''}
+            onMouseDown={e=>{
+              if(e.button!==0||edit)return;
+              clickAfterEdit.current=editing.current;
+              if(!editing.current){e.preventDefault();dragging.current=true;select(p,e.shiftKey);}
+            }}
+            onMouseEnter={e=>{if(dragging.current && e.buttons===1&&!editing.current)select(p,true);}}
+            onClick={e=>{
+              if(!edit&&!editing.current && (e.detail===0||clickAfterEdit.current))select(p,e.shiftKey);
+              clickAfterEdit.current=false;
+            }}
+            onDoubleClick={openProperties}
+            onKeyDown={e=>{
+              const delta=e.shiftKey?-1:1;
+              if(!edit && e.shiftKey && e.key==='F2' && address){e.preventDefault();openProperties();return;}
+              if(edit){
+                if(e.key==='Escape'){e.preventDefault();e.stopPropagation();editing.current=false;setDraft(null);setError('');onValidityChange?.(true);focus(p);}
+                if(e.key==='Tab'||e.key==='Enter'){e.preventDefault();finish(p,draft!,e.key==='Tab'?(nextTab(r,c,delta)??p):{r:r+delta,c});}
+                return;
+              }
+              if(e.ctrlKey||e.metaKey||e.altKey)return;
+              if(e.key==='Tab') {
+                const next=nextTab(r,c,delta);
+                if(next){e.preventDefault();select(next);}return;
+              }
+              const moves:Record<string,Point>={ArrowLeft:{r,c:c-1},ArrowRight:{r,c:c+1},ArrowUp:{r:r-1,c},ArrowDown:{r:r+1,c},Home:{r,c:0},End:{r,c:headings.length-1}};
+              if(e.key in moves){e.preventDefault();select(moves[e.key],e.shiftKey);}
+              else if(e.key==='F2'||e.key==='Enter'){e.preventDefault();if(address && cell.readOnly) openProperties();else begin(p);}
+              else if(e.key.length===1&&!cell.readOnly){e.preventDefault();begin(p,e.key);}
+            }}>
+            {edit ? cell.choices ? <select autoFocus aria-label={label} value={draft!} onChange={e=>finish(p,e.target.value,p)}
+              onBlur={e=>finish(p,e.target.value)}>{cell.choices.map(v=><option key={v} value={v}>{cell.choiceLabel?.(v) ?? uiText(v)}</option>)}</select>
+              : <input autoFocus aria-label={label} value={draft!} onFocus={e=>{if(draft===cell.value)e.target.select();}}
+                onChange={e=>setDraft(e.target.value)} onBlur={e=>finish(p,e.target.value)} /> : displayed}
+          </td>;
+        })}</tr>)}</tbody>
+    </table>{error&&<p role="alert">{error}</p>}
+    {properties && <LensCellProperties address={properties.address} label={properties.label}
+      close={()=>{setProperties(null);focus(properties.point);}}/>}
+  </div>;
+}

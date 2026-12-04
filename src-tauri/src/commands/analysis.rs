@@ -1827,13 +1827,14 @@ fn calculate_paraxial_trace_core(rows: &[Value], initial_alpha: f64) -> Option<(
         let thickness = get_safe_thickness(row);
         let is_stop = is_stop_surface(row);
         let is_mirror = is_mirror_surface(row);
+        let row_n = get_refractive_index(row);
 
         let next_n = if is_mirror {
             -prev_n
-        } else if is_stop {
+        } else if is_stop && row_n == 1.0 {
             prev_n
         } else {
-            get_refractive_index(row)
+            row_n
         };
 
         let phi = if radius.is_finite() && radius.abs() > 1e-12 {
@@ -2449,13 +2450,14 @@ fn trace_ray_surface_states_with_wavelength(
         let thickness = get_safe_thickness(row);
         let is_stop = is_stop_surface(row);
         let is_mirror = is_mirror_surface(row);
+        let row_n = get_refractive_index_for_wavelength(row, wavelength_um);
 
         let next_n = if is_mirror {
             -prev_n
-        } else if is_stop {
+        } else if is_stop && row_n == 1.0 {
             prev_n
         } else {
-            get_refractive_index_for_wavelength(row, wavelength_um)
+            row_n
         };
 
         let phi = if radius.is_finite() && radius.abs() > 1e-12 {

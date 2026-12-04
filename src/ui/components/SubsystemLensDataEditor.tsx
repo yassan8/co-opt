@@ -1,0 +1,187 @@
+import { useState } from 'react';
+import { lensSurface, opticalSubsystems, prescriptionPoseFields, prescriptionValue, subsystemSurfaces, type OpticalSubsystem, type PrescriptionField } from '../../../data/optical-subsystems';
+import { subsystemGeometry } from '../../../data/subsystem-geometry';
+import type { Configuration } from '../../../data/table-configuration';
+import { uiText } from '../../shared/ui-language';
+import { LensSheet, numberValue, type SheetCell } from './LensSheet';
+import { coefficientName, type AsphereMode } from './AsphereEditor';
+import { lensFields, lensValue, lensValueState, surfaceIdentity, type LensField } from '../../../data/configuration-lens-values';
+import { selectLensTarget, useLensTarget } from '../../app/configuration-lens-session';
+import { canControl, cellControl } from '../../../data/lens-cell-controls';
+
+type Props = {
+  config: Configuration; group: OpticalSubsystem;
+  openExtended?: () => void;
+  changeRows: (fn: (rows: Configuration['opticalSystem']) => void) => boolean;
+  changePrescription: (changes: {id:number; field:PrescriptionField; value:string}[]) => void;
+};
+const nativeTypes = ['Spherical','Toric','Aspheric even','Aspheric odd','Qcon','Coord Break'];
+const routeTypes: Record<string,string> = {
+  S: 'Spherical', SD: 'Spherical', SM: 'Spherical mirror', SDM: 'Spherical mirror',
+  A: 'Toric', AD: 'Toric', AM: 'Toric mirror', ADM: 'Toric mirror',
+  SMGD: 'Reflective diffraction grating',
+};
+const coefficientFamily = (type: string) => /qcon/i.test(type) ? 'qcon' : /aspheric.*odd/i.test(type) ? 'odd' : /aspheric/i.test(type) ? 'even' : '';
+const poseTitles = ['Decenter X (mm)', 'Decenter Y (mm)', 'Decenter Z (mm)', 'Tilt X (deg)', 'Tilt Y (deg)', 'Tilt Z (deg)'];
+const xyz = (values: number[]): SheetCell => ({value:values.join(', '),display:values.map(v=>v.toFixed(3)).join(', '),coordinates:values,readOnly:true});
+const referenceLabel = (value: string) => value === 'AUTO' ? uiText('Previous surface (automatic)') : value === '1' ? uiText('World origin') : 'S'+value;
+const routeTypeLabel = (value: string) => routeTypes[value] ? uiText(routeTypes[value]) : value;
+const routeShapeLabel = (value: string) => value==='even'||value==='odd'
+  ? uiText(value==='even'?'Aspheric even':'Aspheric odd') : routeTypeLabel(value);
+const valueScopeLabel = (row: Configuration['opticalSystem'][number], field: LensField) => {
+  const state=lensValueState(row,field);
+  return state ? uiText(state.override===undefined?'Common value':'Configuration override') : undefined;
+};
+const routeColumns: [PrescriptionField,string][] = [['COM','Comment'],['SUT','Surface type'],['CUY','Y radius (mm)'],['CUX','X radius (mm)'],
+  ['SREF','Reference surface'],['THR','Reference distance (mm)'],['GLA','Material'],['REX','X semi-aperture (mm)'],['REY','Y semi-aperture (mm)']];
+
+export function SubsystemLensDataEditor({config,group,changeRows,changePrescription,openExtended}:Props) {
+  const [advanced, setAdvanced] = useState(false);
+  const target = useLensTarget();
+  const selectedIndex = (ids: string[]) => target?.groupId===group.id ? ids.indexOf(target.surfaceId) : 0;
+  const selectRow = (ids: string[], index: number) => {
+    if (ids[index]) selectLensTarget({groupId:group.id,surfaceId:ids[index]});
+  };
+  const shapeToolbar = (faces:{id:number; label:string}[], rowIndex:number) => <div className="asphere-toolbar">
+    <label>{uiText('Selected surface')} <select aria-label={uiText('Selected surface')} value={faces[rowIndex]?.id??''} onChange={e=>{
+      const i=faces.findIndex(face=>String(face.id)===e.currentTarget.value);
+      selectRow(group.source==='rows'?group.rows.map(surfaceIdentity):faces.map(face=>'route:'+face.id),i);
+    }}>
+      {rowIndex<0 && <option value="">{uiText('Unused in this configuration')}</option>}
+      {faces.map(({id,label},i)=><option key={i} value={id}>S{id}{label ? ' · '+label : ''}</option>)}
+    </select></label>
+    {openExtended && <button type="button" disabled={rowIndex<0 || !faces.length} onClick={()=>{
+      selectRow(group.source==='rows'?group.rows.map(surfaceIdentity):faces.map(face=>'route:'+face.id),rowIndex);
+      openExtended();
+    }}>{uiText('Extended data editor')}</button>}
+    <label className="di-detail-columns" title={uiText('Surface shape and coordinate details')}><input type="checkbox" checked={advanced} onChange={e=>setAdvanced(e.target.checked)}/>{uiText('Shape and coordinate columns')}</label>
+  </div>;
+  if(group.source==='route'){
+    const route=config.interferometerPrescription?.design.routes.find(r=>r.setting===group.setting);
+    const surfaces=route?.surfaces.filter(s=>s.id>=group.first&&s.id<=group.last)??[];
+    const identities=surfaces.map(s=>'route:'+s.id);
+    const index = selectedIndex(identities);
+    const positions=subsystemSurfaces(config,group);
+    const columns: [PrescriptionField,string][] = routeColumns.filter(([key]) => advanced || key !== 'SREF');
+    if (advanced) columns.push(...prescriptionPoseFields.map((key,i): [PrescriptionField,string] => [key,poseTitles[i]]));
+    const cells=surfaces.map((s,i)=>{
+      const row:SheetCell[]=columns.map(([k])=>{
+        const value=prescriptionValue(s,k);
+        if(k==='SREF')return {value,display:referenceLabel(value),choiceLabel:referenceLabel,
+          readOnly:!!s.worldFrame, choices:[...new Set(['AUTO','1',...(route?.surfaces??[]).slice(0,route?.surfaces.indexOf(s)).filter(p=>p.id>1).map(p=>String(p.id)),value])],
+          normalize:text=>text===uiText('World origin')?'1':text.trim().replace(/^S(?=\d)/i,'')};
+        if(k==='SUT'){
+          const shape=s.asphere && s.asphere.mode!=='none'?s.asphere.mode:value;
+          const choices=[value,...['SD','AD','SDM','ADM','SMGD'].filter(type=>routeTypes[type]!==routeTypes[value])];
+          if(/^(S|SD|SM|SDM)$/.test(value) || shape!==value) choices.push('even','odd');
+          return {value:shape,display:routeShapeLabel(shape),choiceLabel:routeShapeLabel,choices};
+        }
+        if(k==='THR'||prescriptionPoseFields.some(key=>key===k))return {value,numeric:true,readOnly:!!s.worldFrame,normalize:v=>numberValue(v)};
+        if(k==='CUX'&&!prescriptionValue(s,'SUT').includes('A'))return {value:prescriptionValue(s,'CUY'),numeric:true,readOnly:true};
+        if(k==='CUY'||k==='CUX')return {value,numeric:true,normalize:(v:string)=>numberValue(v,true,false,true)};
+        if(k==='REX'||k==='REY')return {value,numeric:true,normalize:(v:string)=>numberValue(v,false,true)};
+        return {value,normalize:(v:string)=>{if(!v.trim()&&k!=='COM')throw Error(uiText('Enter a valid value for this surface.'));return v.trim();}};
+      });
+      row.push(xyz(positions[i].position.toArray()));return row;
+    });
+    return <>{shapeToolbar(surfaces,index)}
+      {advanced && <p>{uiText('Existing reference surfaces are preserved. Select Previous surface (automatic) to use the preceding surface on this path.')}</p>}<LensSheet caption={uiText(group.name)+' · Z'+group.setting} ids={surfaces.map(s=>s.id)}
+      selectedRow={index} onSelectRow={i=>selectRow(identities,i)}
+      headings={[...columns.map(([,title])=>title),uiText('Calculated XYZ (mm)')]} cells={cells}
+      apply={edits=>changePrescription(edits.flatMap(({r,c,value})=>{
+        const surface=surfaces[r], id=surface.id, field=columns[c][0];
+        if(field!=='SUT') return [{id,field,value}];
+        if(value==='even'||value==='odd') return [{id,field:'ASPHERE_MODE',value}];
+        const changes:{id:number;field:PrescriptionField;value:string}[]=[];
+        if(surface.asphere && surface.asphere.mode!=='none') changes.push({id,field:'ASPHERE_MODE',value:'none'});
+        changes.push({id,field,value});
+        return changes;
+      }))}/>
+    </>;
+  }
+  const rows=group.rows;
+  const identities=rows.map(surfaceIdentity);
+  const index = selectedIndex(identities);
+  const faces = rows.map((r,i)=>({id:r.surfaceNumber??i,label:r.comment||''}));
+  const columns:[string,string][]=[['object type','Object'],['surfType','Surface type'],['comment','Comment'],['radius','Radius (mm)'],
+    ['thickness','Thickness (mm)'],['material','Material'],['semidia','Semi-aperture (mm)'],
+    ['interaction','Surface interaction'],['opticalRole','Optical role'],['apertureShape','Aperture shape'],['semiX','X semi-aperture (mm)'],['semiY','Y semi-aperture (mm)'],
+    ['groovesPerMm','Grooves/mm'],['diffractionOrder','Diffraction order']];
+  if(rows.some(r=>r.surfType==='Toric'))columns.push(['radiusX','X radius (mm)'],['radiusY','Y radius (mm)']);
+  if(advanced){
+    columns.push(['conic','Conic']);
+    const families = new Set(rows.map(row => coefficientFamily(row.surfType)).filter(Boolean));
+    for (const family of families) {
+      for (let i=1;i<=10;i++) columns.push([family+':coef'+i, coefficientName(family as AsphereMode,i-1)]);
+    }
+    ['decenterX','decenterY','decenterZ','tiltX','tiltY','tiltZ'].forEach((key,i)=>columns.push([key,poseTitles[i]]));
+    columns.push(['order','Transform order']);
+  }
+  const insert=(before:number)=>changeRows(draft=>{
+    const added=lensSurface(before);
+    const numbers=draft.map(s=>s.surfaceNumber).filter(Number.isFinite);
+    draft.splice(before,0,numbers.length?{...added,surfaceNumber:Math.max(...numbers)+1}:added);
+    draft.forEach((s,j)=>{s.id=j;});
+  });
+  const geometry = subsystemGeometry(config,opticalSubsystems(config));
+  const pose = geometry.resolveFrames(group)?.pose;
+  const origins = geometry.rowOrigins.get(group.id);
+  const cells=rows.map((r,i)=>[...columns.map(([k]):SheetCell=>{
+    if (k.includes(':coef')) {
+      const [family, field] = k.split(':');
+      return family === coefficientFamily(r.surfType)
+        ? {value:String(r[field]??r.parameters?.[field]??0),normalize:v=>numberValue(v)}
+        : {value:'',readOnly:true};
+    }
+    const isBreak = /coord/i.test(r.surfType);
+    const isLegacyBreak = /^coord[ -]?break$/i.test(r.surfType);
+    const value=String(k==='thickness' && isBreak
+      ? r.__cooptGapThickness??(isLegacyBreak?r.thickness:0)??0
+      : r[k]??r.parameters?.[k]??'');
+    if(k==='object type')return {value,display:uiText(value),choices:[...new Set(['','Stop',value])],readOnly:i===0||i===rows.length-1};
+    if(k==='surfType')return {value:value||'Spherical',display:uiText(value||'Spherical'),choices:[...new Set([...nativeTypes,value||'Spherical'])]};
+    const options:Record<string,string[]>={interaction:['transmit','reflect'],opticalRole:['surface','slit','sample'],apertureShape:['circular','rectangular']};
+    if(options[k]){const v=value||options[k][0];return {value:v,display:uiText(v),choices:options[k]};}
+    if(k==='semiX'||k==='semiY')return {value,display:value||String(r.semidia??''),normalize:v=>v.trim()?numberValue(v,false,true):''};
+    if(k==='groovesPerMm'||k==='diffractionOrder')return {value:value||'0',normalize:v=>numberValue(v)};
+    if(k==='order')return {value:String(lensValue(r,'order')),choices:['0','1'],readOnly:!/coord/i.test(r.surfType)};
+    if(k==='radiusX'||k==='radiusY')return {value:value||String(r.radius??'INF'),readOnly:r.surfType!=='Toric',normalize:v=>numberValue(v,true)};
+    if(k==='comment'||k==='material')return {value};
+    if(k==='conic')return {value:value||'0',readOnly:!coefficientFamily(r.surfType),normalize:v=>numberValue(v)};
+    return {value,normalize:v=>numberValue(v,k.startsWith('radius')||k==='thickness',k==='semidia')};
+  }).map((entry,c)=>{
+    const column=columns[c][0];
+    const cell={...entry,numeric:!!entry.normalize && column!=='diffractionOrder'};
+    const field=column==='radius' && r.surfType==='Toric' ? 'radiusY' : column.slice(column.lastIndexOf(':')+1) as LensField;
+    if (!lensFields.includes(field) || cell.readOnly) return cell;
+    return {...cell,scopeLabel:valueScopeLabel(r,field),address:canControl(r,field)?{config,group,row:r,field}:undefined,
+      readOnly:!!config.metadata?.locked || cellControl(r,field)?.mode==='S'};
+  }), xyz(pose && origins?.[i] ? geometry.rowFrame(origins[i]).premultiply(pose).elements.slice(12,15) : [])]);
+  return <>{shapeToolbar(faces,index)}
+    {advanced && <>
+    <p>{uiText('Use a coordinate break to change the frame for subsequent surfaces. For a mirror, enter the tilt on its reflecting surface. XYZ is calculated from the surface spacing and subsystem placement.')}</p>
+    <p>{uiText('The connected broadband scan supports spherical and toric surfaces. Aspheric coefficients are saved in the lens prescription.')}</p>
+  </>}<LensSheet caption={uiText(group.name)} ids={faces.map(s=>s.id)} headings={[...columns.map(([,t])=>t),'Calculated XYZ (mm)']} cells={cells}
+    selectedRow={index} onSelectRow={i=>selectRow(identities,i)}
+    apply={edits=>changeRows(draft=>{for(const {r,c,value} of edits){
+      const column=columns[c][0];
+      const k=column.slice(column.lastIndexOf(':')+1), row=draft[r];
+      if(k==='thickness' && /coord/i.test(row.surfType)){
+        row.__cooptGapThickness=value==='INF'?value:Number(value);
+        continue;
+      }
+      if(k==='object type'&&value==='Stop')for(const other of draft)if(other['object type']==='Stop')other['object type']='';
+      row[k]=['object type','surfType','material','comment','interaction','apertureShape','opticalRole'].includes(k)||value==='INF'||value===''?value:Number(value);
+      if(k==='surfType'&&value==='Coord Break')row.decenterX??=row.parameters?.decenterX??0;
+      if(row.surfType==='Toric'&&(k==='radius'||k==='radiusY'))row.radius=row.radiusY=row[k];
+    }})}/>
+    <div className="di-row-tools" role="group" aria-label={uiText('Surface operations')}>
+      <button type="button" onClick={()=>insert(Math.max(0,rows.length-1))}>{uiText('Add surface')}</button>
+      <button type="button" disabled={index<=0} onClick={()=>insert(index)}>{uiText('Insert surface before')}</button>
+      <button type="button" disabled={index<=0 || index>=rows.length-1} onClick={()=>{
+        const nextSurface = identities[index+1];
+        const removed = changeRows(draft=>{draft.splice(index,1);draft.forEach((s,j)=>{s.id=j;});});
+        if (removed && nextSurface) selectLensTarget({groupId:group.id,surfaceId:nextSurface});
+      }}>{uiText('Remove surface')}</button>
+    </div></>;
+}

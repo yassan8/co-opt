@@ -13,6 +13,10 @@ import {
 import { worldPortDirection, worldPortPosition } from './coherent-port-layout.ts';
 import type { CoherentDetectorFieldSample } from './detector-signal.ts';
 import { sourceSpectralPhaseRad, substrateRefractiveIndex } from './material-dispersion.ts';
+import { sourceSpectrum, spectralTransferAt, validateSpectralTransfer } from './broadband-spectrum.ts';
+import { reflectiveGratingResponse, validateGratingProfile } from './grating-response.ts';
+import { validateRcwa } from './rcwa-grating.ts';
+import { rcwaInWorker } from './rcwa-client.ts';
 
 const TWO_PI = Math.PI * 2;
 const COOPERATIVE_RAY_CHUNK = 8192;
@@ -42,6 +46,8 @@ export interface PortRoutedTraceOptions {
   /** Selects the per-Source ray count when spatialSamples is not overridden. */
   samplePurpose?: 'render' | 'detector' | 'analysis';
   spatialSamples?: number;
+  /** View-only pupil layout used by the Optical System Render trace. */
+  launchPattern?: RayLaunchPattern;
   spectralSamples?: number;
   /** Selected Object/Field row. Angle rows steer the physical source beam. */
   fieldObjectRow?: Record<string, unknown>;
@@ -55,7 +61,11 @@ export interface PortRoutedTraceOptions {
   /** Omit dense real/imaginary images when only intensity and hit fields are consumed. */
   denseComplexFields?: boolean;
   onProgress?: (progress: PortRoutedTraceProgress) => void;
+  /** Cooperative cancellation, including between expensive RCWA evaluations. */
+  isCancelled?: () => boolean;
 }
+
+export type RayLaunchPattern = 'random' | 'circle' | 'grid';
 
 export interface PortRoutedTraceProgress {
   percent: number;
@@ -138,9 +148,12 @@ interface RoutedRay extends SequentialGroupRayState {
   targetXmm?: number;
   /** Equivalent grating/relay OPL gradient evaluated on Detector local Y. */
   detectorDelaySlopeMmPerMm?: number;
+  coatingPhaseRad?: number;
+  broadbandQuadrature?: boolean;
 }
 
 interface SpectrumSample { wavelengthNm: number; powerFraction: number; frequencyHz: number; lineIndex: number }
+interface SpatialLaunchSample { gx: number; gy: number }
 interface SparseComplexPixel { real: number; imag: number }
 interface CoherentDetectorMode {
   /** Only pixels reached by this spectral mode are stored. */
@@ -180,36 +193,81 @@ function componentAxes(component: CoherentPhysicalComponent): { x: Vec3Mm; y: Ve
 }
 
 function spectrumForSource(source: any, requestedSamples?: number): SpectrumSample[] {
-  const configuredSamples = source.kind === 'frequency-comb'
-    ? source.lineCount ?? source.spectralSamples
-    : source.spectralSamples ?? source.lineCount;
-  const count = Math.max(1, Math.min(129, Math.round(finite(requestedSamples, configuredSamples ?? 1))));
-  if (source.kind === 'frequency-comb') {
-    const c = 299_792_458;
-    const centerFrequency = c / (Math.max(1, finite(source.centerWavelengthNm, 1550)) * 1e-9);
-    const repetition = Math.max(1, finite(source.repetitionRateHz, 100e6));
-    const ceo = finite(source.ceoFrequencyHz, 0);
-    const centerMode = Math.round((centerFrequency - ceo) / repetition);
-    const half = Math.floor(count / 2);
-    const lines: SpectrumSample[] = [];
-    for (let index = -half; index <= half && lines.length < count; index += 1) {
-      const frequencyHz = ceo + (centerMode + index) * repetition;
-      lines.push({ wavelengthNm: c / frequencyHz * 1e9, frequencyHz, powerFraction: 1 / count, lineIndex: lines.length });
-    }
-    return lines;
+  return sourceSpectrum(source, requestedSamples);
+}
+
+function stableSeed(value: string): number {
+  let hash = 2166136261;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
   }
-  const min = finite(source.minWavelengthNm, finite(source.centerWavelengthNm, 587.5618));
-  const max = finite(source.maxWavelengthNm, finite(source.centerWavelengthNm, 587.5618));
-  const center = finite(source.centerWavelengthNm, (min + max) / 2);
-  const fwhm = Math.max(1e-9, finite(source.bandwidthFwhmNm, max - min || 1));
-  const raw = Array.from({ length: count }, (_, index) => {
-    const t = count === 1 ? 0.5 : index / (count - 1);
-    const wavelengthNm = min + (max - min) * t;
-    const weight = Math.exp(-4 * Math.log(2) * Math.pow((wavelengthNm - center) / fwhm, 2));
-    return { wavelengthNm, frequencyHz: 299_792_458 / (wavelengthNm * 1e-9), powerFraction: weight, lineIndex: index };
-  });
-  const sum = raw.reduce((total, sample) => total + sample.powerFraction, 0) || 1;
-  return raw.map((sample) => ({ ...sample, powerFraction: sample.powerFraction / sum }));
+  return hash >>> 0;
+}
+
+/**
+ * Produces an exact number of normalized pupil coordinates for Render.
+ * Random is deterministically seeded so changing an unrelated display option
+ * does not make the optical rays jump to a different Monte-Carlo realization.
+ */
+export function generateRayLaunchCoordinates(
+  requestedCount: number,
+  pattern: RayLaunchPattern = 'circle',
+  seedKey = '',
+): SpatialLaunchSample[] {
+  const count = Math.max(1, Math.min(4096, Math.round(finite(requestedCount, 1))));
+  if (count === 1) return [{ gx: 0, gy: 0 }];
+
+  if (pattern === 'random') {
+    let state = stableSeed(`${seedKey}:${count}`) || 0x9e3779b9;
+    const random = () => {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      return state / 0x100000000;
+    };
+    const samples: SpatialLaunchSample[] = [{ gx: 0, gy: 0 }];
+    while (samples.length < count) {
+      const radius = Math.sqrt(random());
+      const angle = TWO_PI * random();
+      samples.push({ gx: radius * Math.cos(angle), gy: radius * Math.sin(angle) });
+    }
+    return samples;
+  }
+
+  if (pattern === 'grid') {
+    let side = 3;
+    let candidates: SpatialLaunchSample[] = [];
+    while (candidates.length < count - 1 && side <= 129) {
+      candidates = [];
+      for (let row = 0; row < side; row += 1) {
+        const gy = row / (side - 1) * 2 - 1;
+        for (let column = 0; column < side; column += 1) {
+          const gx = column / (side - 1) * 2 - 1;
+          if (gx * gx + gy * gy > 1.000001 || (Math.abs(gx) < 1e-12 && Math.abs(gy) < 1e-12)) continue;
+          candidates.push({ gx, gy });
+        }
+      }
+      side += 2;
+    }
+    const samples: SpatialLaunchSample[] = [{ gx: 0, gy: 0 }];
+    const remaining = count - 1;
+    for (let index = 0; index < remaining; index += 1) {
+      const candidateIndex = remaining === 1
+        ? Math.floor(candidates.length / 2)
+        : Math.round(index * (candidates.length - 1) / (remaining - 1));
+      samples.push(candidates[candidateIndex]);
+    }
+    return samples;
+  }
+
+  const samples: SpatialLaunchSample[] = [{ gx: 0, gy: 0 }];
+  const offAxisCount = count - 1;
+  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+  for (let index = 0; index < offAxisCount; index += 1) {
+    const radius = Math.sqrt((index + 0.5) / offAxisCount);
+    const angle = index * goldenAngle;
+    samples.push({ gx: radius * Math.cos(angle), gy: radius * Math.sin(angle) });
+  }
+  return samples;
 }
 
 function launchRays(component: CoherentPhysicalComponent, source: any, options: PortRoutedTraceOptions): RoutedRay[] {
@@ -251,17 +309,11 @@ function launchRays(component: CoherentPhysicalComponent, source: any, options: 
   const radius = Math.max(0, finite(source.beamDiameterMm, 1)) * 0.5;
   const totalPower = Math.max(0, finite(source.totalPowerW, 0.001));
   const spatialSamples: Array<{ gx: number; gy: number; weight: number }> = [];
-  const useExactSourceCount = options.spatialSamples === undefined
-    && (options.samplePurpose === 'render' || options.samplePurpose === 'detector');
+  const useExactSourceCount = options.samplePurpose === 'render'
+    || (options.spatialSamples === undefined && options.samplePurpose === 'detector');
   if (useExactSourceCount) {
-    spatialSamples.push({ gx: 0, gy: 0, weight: 1 });
-    const offAxisCount = spatialCount - 1;
-    const goldenAngle = Math.PI * (3 - Math.sqrt(5));
-    for (let spatial = 0; spatial < offAxisCount; spatial += 1) {
-      const radius = Math.sqrt((spatial + 0.5) / Math.max(1, offAxisCount));
-      const angle = spatial * goldenAngle;
-      const gx = radius * Math.cos(angle);
-      const gy = radius * Math.sin(angle);
+    const pattern = options.samplePurpose === 'render' ? options.launchPattern ?? 'circle' : 'circle';
+    for (const { gx, gy } of generateRayLaunchCoordinates(spatialCount, pattern, String(source.id ?? component.id))) {
       const radiusSquared = gx * gx + gy * gy;
       const weight = source.spatialProfile === 'top-hat' ? 1 : Math.exp(-2 * radiusSquared);
       spatialSamples.push({ gx, gy, weight });
@@ -295,6 +347,7 @@ function launchRays(component: CoherentPhysicalComponent, source: any, options: 
         amplitudeRe: Math.sqrt(powerW), amplitudeIm: 0,
         coherenceGroupId: String(source.coherenceGroupId ?? component.id), history: [component.id],
         powerW, phaseRad: initialPhaseRad,
+        broadbandQuadrature: source.spectralIntegration && source.spectralIntegration !== 'legacy',
         pupilXmm: sample.gx * radius,
         pupilYmm: sample.gy * radius,
         frequencyHz: spectral.frequencyHz,
@@ -662,7 +715,7 @@ function diffractedDirection(ray: RoutedRay, component: CoherentPhysicalComponen
   const dispersion = normalize(cross(groove, normal));
   const incidentNormal = dot(ray.direction, normal);
   const incidentTangent = subtract(ray.direction, scale(normal, incidentNormal));
-  const wavelengthMm = ray.wavelengthNm * 1e-6;
+  const wavelengthMm = ray.wavelengthNm * 1e-6 / (component.gratingProfile || component.rcwaGrating ? Math.max(1e-9, finite(ray.refractiveIndex, 1)) : 1);
   const gratingShift = order * wavelengthMm * Math.max(0, finite(parameters.grooveDensityLinesPerMm, 600));
   const outgoingTangent = add(incidentTangent, scale(dispersion, gratingShift));
   const tangentSquared = dot(outgoingTangent, outgoingTangent);
@@ -711,14 +764,14 @@ function parallelSlabPropagation(
   };
 }
 
-function applyComponentInteraction(
+async function applyComponentInteraction(
   ray: RoutedRay,
   component: CoherentPhysicalComponent,
   entryPortId: string,
   exitPortId: string,
   design: any,
   parameters: any,
-): ComponentInteractionResult | null {
+): Promise<ComponentInteractionResult | null> {
   let powerFactor = Math.max(0, finite(component.powerEfficiency, 1));
   let phase = 0;
   let direction = ray.direction;
@@ -756,6 +809,9 @@ function applyComponentInteraction(
     // wrong relative phase: Render still looks diffracted while the Detector
     // carrier collapses or turns into a sampling lattice.
     const order = gratingOrderFromPort(exitPortId, finite(parameters.order, 1));
+    if (component.spectralTransfer?.diffractionOrder !== undefined && component.spectralTransfer.diffractionOrder !== order) {
+      throw new Error(`${component.label}: optical path uses diffraction order ${order}, but its spectral table is for order ${component.spectralTransfer.diffractionOrder}. Select the correct path exit port or supply a matching table.`);
+    }
     const normal = componentAxes(component).z;
     const grooveLocal = normalize({
       x: finite(parameters.grooveDirectionX, 0),
@@ -823,6 +879,37 @@ function applyComponentInteraction(
   } else {
     direction = normalize(ray.direction);
   }
+  let coatingPhaseRad = finite(ray.coatingPhaseRad);
+  if (component.rcwaGrating) {
+    const normal = componentAxes(component).z;
+    const groove = transformLocalDirection(component, normalize({ x: finite(parameters.grooveDirectionX), y: finite(parameters.grooveDirectionY, 1), z: finite(parameters.grooveDirectionZ) }));
+    if (Math.abs(dot(groove, normal)) > 1e-8 || Math.abs(dot(ray.direction, groove)) > 1e-8) throw new Error(`${component.label}: 1-D TE/TM RCWA requires in-plane incidence (no ray component along grooves). Conical/vector RCWA is not implemented; no scalar fallback was substituted.`);
+    if (dot(ray.direction, normal) <= 0) throw new Error(`${component.label}: RCWA film must be illuminated from its front (local -Z) side.`);
+    const order = gratingOrderFromPort(exitPortId, finite(parameters.order, 1));
+    if (Math.abs(order) > component.rcwaGrating.halfOrders) throw new Error(`${component.label}: increase RCWA half-orders to include optical path order ${order}.`);
+    if (String(parameters.delayModel ?? 'diffractive-phase') === 'blazed-echelon-opd') throw new Error(`${component.label}: RCWA already solves the groove phase. Remove the legacy blazed-echelon OPD model.`);
+    const response = await rcwaInWorker({grating: component.rcwaGrating, wavelengthNm: ray.wavelengthNm, densityLinesPerMm: finite(parameters.grooveDensityLinesPerMm,600), incidenceDeg: Math.asin(Math.max(-1, Math.min(1, dot(ray.direction, normalize(cross(groove, normal))))))*180/Math.PI, incidentIndex: finite(ray.refractiveIndex,1)});
+    if (!response.converged) throw new Error(`${component.label}: RCWA not converged at ${ray.wavelengthNm.toFixed(3)} nm (complex-amplitude change ${response.convergenceError?.toPrecision(3)} > ${component.rcwaGrating.tolerance}). Increase half-orders / profile slices and verify again.`);
+    const diffracted = response.orders.find(o => o.order === order)!;
+    powerFactor = diffracted.efficiency;
+    const rcwaPhase = Math.atan2(diffracted.amplitudeIm, diffracted.amplitudeRe);
+    phase += rcwaPhase; coatingPhaseRad += rcwaPhase;
+  }
+  if (component.gratingProfile) {
+    const response = reflectiveGratingResponse(component.gratingProfile, ray.wavelengthNm,
+      gratingOrderFromPort(exitPortId, finite(parameters.order, 1)),
+      finite(parameters.grooveDensityLinesPerMm, 600), dot(ray.direction, componentAxes(component).z), finite(ray.refractiveIndex, 1));
+    powerFactor = response.power;
+    phase += response.phaseRad;
+    coatingPhaseRad += response.phaseRad;
+  }
+  if (component.spectralTransfer) {
+    const transfer = spectralTransferAt(component.spectralTransfer, ray.wavelengthNm);
+    // The curve replaces the scalar efficiency, not an additional loss factor.
+    powerFactor = transfer.power;
+    phase += transfer.phaseRad;
+    coatingPhaseRad += transfer.phaseRad;
+  }
   const amplitudeFactor = Math.sqrt(Math.max(0, powerFactor));
   return {
     ray: {
@@ -836,6 +923,8 @@ function applyComponentInteraction(
       phaseRad: ray.phaseRad + phase + TWO_PI * componentOplMm * 1e6 / ray.wavelengthNm,
       targetXmm,
       detectorDelaySlopeMmPerMm,
+      coatingPhaseRad,
+      broadbandQuadrature: ray.broadbandQuadrature || Boolean(component.spectralTransfer || component.gratingProfile || component.rcwaGrating),
       history: [...(ray.history ?? []), `${component.id}:${exitPortId}`],
     },
     pathMm,
@@ -965,6 +1054,39 @@ export async function runPortRoutedTrace(config: Configuration, options: PortRou
   const components = new Map(design.components.map((component) => [component.id, component]));
   const sequences = new Map(design.blockSequences.map((sequence) => [sequence.id.replace(/^sequential:/, 'sequential-group:'), sequence]));
   const sourceSpecs = (design.sources?.length ? design.sources : [design.source]).filter(Boolean);
+  const rcwaParts = design.components.filter(c => c.rcwaGrating);
+  if (rcwaParts.length > 1) {
+    const first = rcwaParts[0];
+    const grooveAxis = (c:CoherentPhysicalComponent) => {
+      const p = (traceConfig.blocks ?? []).find(b => String(b.blockId) === c.id)?.parameters ?? {};
+      return transformLocalDirection(c, normalize({x:finite(p.grooveDirectionX), y:finite(p.grooveDirectionY,1), z:finite(p.grooveDirectionZ)}));
+    };
+    for (const c of rcwaParts.slice(1)) if (c.rcwaGrating!.polarization !== first.rcwaGrating!.polarization || Math.abs(dot(grooveAxis(c),grooveAxis(first))) < 1-1e-8) throw new Error('RCWA gratings must share one pure TE/TM polarization and parallel groove axes. A full vector/Jones route solver is required for mixed bases.');
+  }
+  for (const component of design.components) {
+    if (component.rcwaGrating) {
+      validateRcwa(component.rcwaGrating);
+      if (component.gratingProfile || component.spectralTransfer) throw new Error(`${component.label}: RCWA, scalar profile and efficiency table are mutually exclusive.`);
+    }
+    if (component.gratingProfile) {
+      validateGratingProfile(component.gratingProfile);
+      if (component.spectralTransfer) throw new Error(`${component.label}: select either a groove profile or a spectral table, not both.`);
+    }
+    if (!component.spectralTransfer) continue;
+    if (!['reflection-grating', 'mirror', 'attenuator'].includes(component.kind)) {
+      throw new Error(`${component.label}: spectral transfer is supported for Grating, Mirror and ND Filter; Beam Splitter requires separate R/T data.`);
+    }
+    component.spectralTransfer.points = validateSpectralTransfer(component.spectralTransfer);
+  }
+  // New high-resolution spectral quadrature must not silently clamp N or exhaust the browser.
+  const plannedRays = resolvedRoutes.reduce((sum, route) => {
+    const source = sourceSpecs.find(s => String(s.componentId ?? s.id) === String(route.route.sourceBlockId));
+    if (!source || !source.spectralIntegration || source.spectralIntegration === 'legacy') return sum;
+    const spectralCount = options.spectralLineIndex === undefined ? sourceSpectrum(source, options.spectralSamples).length : 1;
+    const spatialCount = Math.min(4096, options.spatialSamples ?? (options.samplePurpose === 'render' ? source.renderSpatialSamples : source.detectorSpatialSamples) ?? source.spatialSamples ?? 25);
+    return sum + spectralCount * spatialCount;
+  }, 0);
+  if (plannedRays > 1_000_000) throw new Error(`Broadband run requests ${plannedRays.toLocaleString()} routed rays (limit 1,000,000). Reduce Detector rays per wavelength or the source band; no samples were silently dropped.`);
   const detectorSpecs = (design.detectors?.length ? design.detectors : [design.detector]).filter(Boolean);
   const sources = new Map<string, (typeof sourceSpecs)[number]>();
   const detectors = new Map<string, (typeof detectorSpecs)[number]>();
@@ -990,6 +1112,10 @@ export async function runPortRoutedTrace(config: Configuration, options: PortRou
     ...(automatic?.warnings ?? []),
     ...normalized.issues.map((issue) => `${issue.routeId}: ${issue.message}`),
   ];
+  for (const component of design.components) {
+    if (component.gratingProfile) warnings.push(`${component.label}: reflective thin-phase-screen approximation (not RCWA). Groove efficiency and phase use each ray's wavelength and incidence. Polarization, facet shadowing and material dispersion of the coating are not solved; verify against matched measured data for quantitative instrument predictions.`);
+    if (component.rcwaGrating) warnings.push(`${component.label}: converged 1-D ${component.rcwaGrating.polarization} RCWA, etched finite film, dispersive complex n/k. Other optical components retain scalar R/T (not a full-system Jones model). Material presets are bulk fits, not measured coatings; roughness/protection layers and conical incidence are not included.`);
+  }
   for (const block of traceConfig.blocks ?? []) {
     if (block?.blockType !== 'Target') continue;
     const profile = String(block.parameters?.profile ?? 'flat').toLowerCase();
@@ -1081,6 +1207,7 @@ export async function runPortRoutedTrace(config: Configuration, options: PortRou
     let failureReason = '';
     let activeRays = rays.map((ray) => ({ ...ray }));
     for (let stepIndex = 0; stepIndex < resolved.steps.length && activeRays.length > 0; stepIndex += 1) {
+      if (options.isCancelled?.()) throw new Error('Optical route trace cancelled.');
       const step = resolved.steps[stepIndex];
       reportProgress(
         (completedRouteSteps + stepIndex) / totalRouteSteps * 92,
@@ -1113,6 +1240,7 @@ export async function runPortRoutedTrace(config: Configuration, options: PortRou
       if (stepIndex === resolved.steps.length - 1) {
         if (arrivalComponent.id !== detectorId) { failureReason = 'Route ended before its detector.'; activeRays = []; break; }
         for (let rayIndex = 0; rayIndex < arrived.length; rayIndex += 1) {
+          if (options.isCancelled?.()) throw new Error('Optical route trace cancelled.');
           if (rayIndex > 0 && rayIndex % COOPERATIVE_RAY_CHUNK === 0) await yieldToHost();
           const ray = arrived[rayIndex];
           const timeFrontAccepted = detector.frontOnly === false || dot(ray.direction, worldPortDirection(arrivalComponent, 'detect', 'to')) < -1e-10;
@@ -1146,6 +1274,8 @@ export async function runPortRoutedTrace(config: Configuration, options: PortRou
             pupilYmm: ray.pupilYmm,
             opticalPathLengthMm: ray.opticalPathLengthMm,
             detectorDelaySlopeMmPerMm: ray.detectorDelaySlopeMmPerMm,
+            coatingPhaseRad: ray.coatingPhaseRad,
+            broadbandQuadrature: ray.broadbandQuadrature,
             pixelX: pixel.pixelX,
             pixelY: pixel.pixelY,
             coherenceGroupId: String(ray.coherenceGroupId ?? ''),
@@ -1198,10 +1328,12 @@ export async function runPortRoutedTrace(config: Configuration, options: PortRou
       } else {
         const interactedRays: RoutedRay[] = [];
         for (let rayIndex = 0; rayIndex < arrived.length; rayIndex += 1) {
+          if (options.isCancelled?.()) throw new Error('Optical route trace cancelled.');
           if (rayIndex > 0 && rayIndex % COOPERATIVE_RAY_CHUNK === 0) await yieldToHost();
+          if (arrivalComponent.rcwaGrating && rayIndex % 64 === 0) reportProgress(92 * (completedRouteSteps + stepIndex + rayIndex / Math.max(1,arrived.length)) / totalRouteSteps, `RCWA · ${arrivalComponent.label} · ray ${rayIndex+1}/${arrived.length}`, resolved);
           const ray = arrived[rayIndex];
           const interactionStart = { ...ray.positionMm };
-          const interaction = applyComponentInteraction(ray, arrivalComponent, step.arrival.portId, next.departure.portId, design, arrivalParameters);
+          const interaction = await applyComponentInteraction(ray, arrivalComponent, step.arrival.portId, next.departure.portId, design, arrivalParameters);
           const interacted = interaction?.ray;
           if (!interacted) { failureReason = `${arrivalComponent.label} interaction/order is unavailable for this ray.`; continue; }
           let previousPoint = interactionStart;

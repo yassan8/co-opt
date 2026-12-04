@@ -235,6 +235,9 @@ export function parseZMXTextToOpticalSystemRows(zmxText, options = {}) {
   let entrancePupilDiameterMm = null;
   /** @type {null|number} */
   let otxPrimaryWavelengthIndex = null;
+  let otxImageSurfaceIndex = null;
+  const otxXCurvatures = new Map();
+  const otxNonzeroAspheres = new Set();
   /** @type {null|'XFLN'|'YFLN'|'WWGT'|'FWGT'} */
   let lastSystemListKey = null;
 
@@ -329,7 +332,7 @@ export function parseZMXTextToOpticalSystemRows(zmxText, options = {}) {
       continue;
     }
 
-    if (key === 'ENPD') {
+    if (key === 'ENPD' || key === 'EPD') {
       const v = parseNumberOrNull(tokens[1]);
       if (v !== null && Number.isFinite(v) && v > 0) entrancePupilDiameterMm = v;
       continue;
@@ -444,6 +447,13 @@ export function parseZMXTextToOpticalSystemRows(zmxText, options = {}) {
       continue;
     }
 
+    if (key === 'IMG' && currentSurf === null) {
+      const index = parseNumberOrNull(tokens[1]);
+      if (Number.isInteger(index) && index > 1) otxImageSurfaceIndex = index;
+      else addIssue('warning', 'Invalid OpTaliX IMG surface number.');
+      continue;
+    }
+
     if (key === 'SURF' || key === 'SUR') {
       const idx = parseNumberOrNull(tokens[1]);
       if (idx === null || !Number.isFinite(idx) || idx < 0) {
@@ -458,7 +468,7 @@ export function parseZMXTextToOpticalSystemRows(zmxText, options = {}) {
 
     // Most records apply to a surface, but some are global (UNIT/NAME/NOTE/etc).
     // If we see a surface record without a SURF header, we treat it as a warning.
-    const needsSurf = new Set(['STOP', 'STO', 'CURV', 'CUY', 'DISZ', 'THI', 'GLAS', 'GLA', 'DIAM', 'APE', 'CLAP', 'TYPE', 'SUT', 'CONI', 'PARM', 'XDAT', 'SPS', 'COMM']);
+    const needsSurf = new Set(['STOP', 'STO', 'CURV', 'CUY', 'CUX', 'ASP', 'DISZ', 'THI', 'GLAS', 'GLA', 'DIAM', 'APE', 'CLAP', 'TYPE', 'SUT', 'CONI', 'PARM', 'XDAT', 'SPS', 'COMM']);
     if (needsSurf.has(key) && (currentSurf === null || currentSurf === undefined)) {
       addIssue('warning', `Record without SURF context at line ${lineNo + 1}: ${line}`);
       continue;
@@ -489,6 +499,19 @@ export function parseZMXTextToOpticalSystemRows(zmxText, options = {}) {
       const curv = parseNumberOrNull(tokens[1]);
       if (curv === null) continue;
       row.radius = invertCurvatureToRadius(curv);
+      continue;
+    }
+
+    if (key === 'CUX') {
+      const curvature = parseNumberOrNull(tokens[1]);
+      if (Number.isFinite(curvature)) otxXCurvatures.set(currentSurf, curvature);
+      continue;
+    }
+
+    if (key === 'ASP') {
+      if (tokens.slice(1).some(token => parseNumberOrNull(token) !== 0)) {
+        otxNonzeroAspheres.add(currentSurf);
+      }
       continue;
     }
 
@@ -587,7 +610,7 @@ export function parseZMXTextToOpticalSystemRows(zmxText, options = {}) {
         Number.isFinite(sy) ? Math.abs(Number(sy)) : 0,
       );
       if (semidia > 0) row.semidia = semidia;
-      if (Number.isFinite(sx) && Number.isFinite(sy) && Math.abs(Number(sx) - Number(sy)) > 1e-9) {
+      if (Number.isFinite(sx) && Number.isFinite(sy) && (tokens[7] === '2' || Math.abs(sx - sy) > 1e-9)) {
         row._apertureShape = 'Rectangular';
         row._apertureWidth = Math.abs(Number(sx)) * 2;
         row._apertureHeight = Math.abs(Number(sy)) * 2;
@@ -807,9 +830,21 @@ export function parseZMXTextToOpticalSystemRows(zmxText, options = {}) {
     }
   }
 
-  if (Array.isArray(rows)) {
-    markDefaultsForObjectAndImage(rows);
+  if (otxImageSurfaceIndex !== null) {
+    const image = rows[otxImageSurfaceIndex];
+    const stopIndex = rows.findIndex(row => row?.['object type'] === 'Stop');
+    if (!image || otxImageSurfaceIndex <= stopIndex) {
+      addIssue('warning', `OpTaliX IMG ${otxImageSurfaceIndex} does not select an image surface after the stop.`);
+    } else {
+      if (rows.length > otxImageSurfaceIndex + 1) {
+        addIssue('warning', `Surfaces after OpTaliX IMG ${otxImageSurfaceIndex} are inactive and were not imported.`);
+        rows.length = otxImageSurfaceIndex + 1;
+      }
+      image['object type'] = 'Image';
+      image.thickness = 0;
+    }
   }
+  markDefaultsForObjectAndImage(rows);
 
   // If no stop surface is defined in the import, place a Stop right after Object (Surf 1).
   if (Array.isArray(rows) && rows.length > 0) {
@@ -913,6 +948,19 @@ export function parseZMXTextToOpticalSystemRows(zmxText, options = {}) {
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
     if (!row || typeof row !== 'object') continue;
+
+    if (otxXCurvatures.has(i)) {
+      const curvatureX = otxXCurvatures.get(i);
+      if (row.surfType === 'Aspheric even' && Math.abs(curvatureX) <= 1e-10
+          && !otxNonzeroAspheres.has(i) && !Number(row.conic)) {
+        // A flat X meridian with no aspheric terms is a cylindrical surface.
+        row.surfType = 'Toric';
+        row.radiusX = invertCurvatureToRadius(curvatureX);
+        row.radiusY = row.radius;
+      } else {
+        addIssue('warning', `Surface ${i}: OpTaliX CUX geometry is not fully supported.`);
+      }
+    }
     
     // Skip if already marked as aspheric or non-standard type
     const currentSurfType = String(row.surfType ?? '').trim();

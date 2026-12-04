@@ -1,0 +1,339 @@
+import { commandMessage } from '../shared/command-message-language';
+import { uiText, getUiLanguage } from '../shared/ui-language';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { readPupilSampling, writePupilSampling } from './pupil-sampling.ts';
+import {
+  COMMANDS, COMPATIBILITY_NOTES, CommandError, commandUsage, getCommandCompletions,
+  coordinateTransformSummary, planCommands, singletExample, surfaceLabel, type CommandSession,
+} from './command-engine.ts';
+import {
+  browserCommandServices, setMeasurementMirrorOffset, commitCommandPlan, readCommandDocument, runCommandUndo,
+} from './browser-command-host.ts';
+import { refreshCommandSnapshot as refresh, useCommandSnapshot } from './command-surface-model.ts';
+import { commitCellControl, commitLensValue, currentLensTarget, firstLensTarget, selectLensTarget, useLensTarget } from '../app/configuration-lens-session';
+import { cellControl } from '../../data/lens-cell-controls';
+import { getActiveConfiguration } from '../../data/table-configuration';
+import { asphereFamily, lensFieldByName, lensFields, lensValue, lensValueState, parseLensValue, resolveLensTarget, supportsLensField, surfaceIdentity, type LensField } from '../../data/configuration-lens-values';
+import { opticalSubsystems, prescriptionValue, subsystemSurfaces } from '../../data/optical-subsystems';
+import './CommandWorkspace.css';
+
+const HISTORY_KEY = 'coopt.commands.history.v1';
+export const FOCUS_SYSTEM_CONSOLE_EVENT = 'coopt:focus-system-console';
+export interface SystemConsoleMessage { id: number; text: string }
+type TranscriptLine = { text: string; tone: 'command' | 'result' | 'error' | 'notice' };
+type HistoryEntry = { command: string; time: number };
+type Tab = 'console' | 'reference' | 'history';
+function stored<T>(key: string, fallback: T): T { try { return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback; } catch { return fallback; } }
+const welcome: TranscriptLine[] = [
+  { tone: 'notice', text: 'co-opt  /  SYSTEM CONSOLE' },
+  { tone: 'result', text: 'コマンドで設計し、画面で確かめる。' },
+  { tone: 'notice', text: 'HELP で構文、COMPAT で互換範囲。まずは「単レンズの例」から。' },
+];
+export interface SystemConsoleProps {
+  onAnalysis: (value: string) => void;
+  onLegacyCommand: (value: string) => void | Promise<void>;
+  diagnosticLines: SystemConsoleMessage[];
+  onClearDiagnostics: () => void;
+  onRequestOpen: () => void;
+}
+export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticLines, onClearDiagnostics, onRequestOpen }: SystemConsoleProps) {
+  const [session, setSession] = useState<CommandSession>({ surface: 1, radiusMode: true });
+  const sessionRef = useRef(session);
+  const snapshot = useCommandSnapshot();
+  const lensTarget = useLensTarget();
+  const config = getActiveConfiguration();
+  const targetGroup = opticalSubsystems(config).find(group=>group.id===lensTarget?.groupId);
+  const targetRow = resolveLensTarget(config,lensTarget);
+  const routeFace = targetGroup?.source==='route' && lensTarget?.surfaceId.startsWith('route:')
+    ? subsystemSurfaces(config,targetGroup).find(surface=>'route:'+surface.id===lensTarget.surfaceId) : undefined;
+  const targetSurface = targetRow ? targetRow.row.surfaceNumber??targetRow.index : routeFace?.id;
+  const [input, setInput] = useState('');
+  const [transcript, setTranscript] = useState<TranscriptLine[]>(welcome);
+  const [history, setHistory] = useState<HistoryEntry[]>(() => {
+    const value = stored<HistoryEntry[]>(HISTORY_KEY, []);
+    return Array.isArray(value) ? value.filter(entry => typeof entry?.command === 'string').map(entry => ({ command: entry.command, time: entry.time })).slice(0, 100) : [];
+  });
+  const [tab, setTab] = useState<Tab>('console');
+  const [filter, setFilter] = useState('');
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const [completionIndex, setCompletionIndex] = useState(-1);
+  const [completionHidden, setCompletionHidden] = useState(false);
+  const [allCompletions, setAllCompletions] = useState(false);
+  const [notice, setNotice] = useState('');
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const logRef = useRef<HTMLDivElement>(null);
+  const autoScroll = useRef(true);
+  const diagnosticCursor = useRef(0);
+  const historyPosition = useRef(-1);
+  const historyDraft = useRef('');
+  const scriptInputRef = useRef<HTMLInputElement>(null);
+  const latestProps = useRef({ onAnalysis, onLegacyCommand, onRequestOpen }); latestProps.current = { onAnalysis, onLegacyCommand, onRequestOpen };
+  const append = (lines: TranscriptLine[]) => setTranscript(previous => [...previous, ...lines].slice(-1600));
+  const focus = () => { requestAnimationFrame(() => inputRef.current?.focus()); };
+  const setDraft = (value: string) => { setInput(value); setCompletionHidden(true); setCompletionIndex(-1); historyPosition.current = -1; focus(); };
+  const clear = () => { setTranscript([]); onClearDiagnostics(); diagnosticCursor.current = 0; };
+  useEffect(() => {
+    const focusInput = () => { setTab('console'); focus(); };
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (!event.isComposing && (event.ctrlKey || event.metaKey) && event.code === 'Backquote') { event.preventDefault(); latestProps.current.onRequestOpen(); }
+    };
+    window.addEventListener(FOCUS_SYSTEM_CONSOLE_EVENT, focusInput);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener(FOCUS_SYSTEM_CONSOLE_EVENT, focusInput);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, []);
+  useEffect(() => { sessionRef.current = session; }, [session]);
+  useEffect(() => {
+    const last = snapshot.surfaceCount - 1;
+    if (last >= 0 && sessionRef.current.surface > last) {
+      const next = { ...sessionRef.current, surface: last };
+      sessionRef.current = next;
+      setSession(next);
+    }
+  }, [snapshot.configId, snapshot.surfaceCount]);
+  useEffect(() => { try { localStorage.setItem(HISTORY_KEY, JSON.stringify(history)); } catch { /* Storage unavailable. */ } }, [history]);
+  useEffect(() => {
+    const added = diagnosticLines.filter(message => message.id > diagnosticCursor.current);
+    if (!added.length) return;
+    diagnosticCursor.current = added[added.length - 1].id;
+    append(added.map(({ text }) => ({ tone: /failed|error|失敗/i.test(text) ? 'error' : 'result', text })));
+  }, [diagnosticLines]);
+  useEffect(() => {
+    if (autoScroll.current && logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
+  }, [transcript, tab]);
+  const execute = async (raw = input) => {
+    if (!raw.trim() || busyRef.current) return;
+    busyRef.current = true; setBusy(true); setTab('console'); setCompletionHidden(true); setNotice('');
+    autoScroll.current = true;
+    append([{ tone: 'command', text: `› ${raw.trim()}` }]);
+    setHistory(old => [{ command: raw.trim(), time: Date.now() }, ...old.filter(entry => entry.command !== raw.trim())].slice(0, 100));
+    let designCommitted = false;
+    let analysisOpened = false;
+    try {
+      window.__cooptFlushPendingRowsToBlocks?.();
+      const scoped = /^LDE(?:\s|$)/i.test(raw.trim());
+      if (scoped) {
+        const parts = raw.trim().split(/\s+/);
+        const [,action='',field='',value='',...extra]=parts;
+        const operation = action.toUpperCase();
+        const active = getActiveConfiguration();
+        const connectedFit=operation==='OPTIMIZE' && parts.length===3 && field.toUpperCase()==='CONNECTED';
+        if(operation==='OPTIMIZE' && (parts.length===2 || connectedFit)) {
+          const target=currentLensTarget();
+          if(!target) throw Error('LDE で光学系を選択してください。');
+          const { optimizeLensSubsystem,optimizeConnectedLenses }=await import('../../optimization/lens-subsystem-optimizer');
+          append([{tone:'result',text:connectedFit?await optimizeConnectedLenses(target.groupId):await optimizeLensSubsystem(target.groupId)}]);setInput('');refresh();return;
+        }
+        if (operation==='SHOW' && parts.length===2) {
+          const selected=currentLensTarget();
+          const row=resolveLensTarget(active,selected);
+          const group=opticalSubsystems(active).find(item=>item.id===selected?.groupId);
+          const route=group?.source==='route' && active.interferometerPrescription?.design.routes.find(item=>item.setting===group.setting);
+          const surface=route ? route.surfaces.find(item=>'route:'+item.id===selected?.surfaceId) : undefined;
+          if(!row && !surface) throw Error(uiText('Unused in this configuration'));
+          const name=group && uiText(group.name);
+          const number=row ? row.row.surfaceNumber??row.index : surface?.id;
+          const lines=[{tone:'result' as const,text:`${active.name} · ${name} · S${number}`}];
+          if(row) for(const key of lensFields.filter(key=>supportsLensField(row.row,key))) {
+            const state=lensValueState(row.row,key);
+            const family=asphereFamily(row.row);
+            const ordinal=key.startsWith('coef')?Number(key.slice(4))-1:-1;
+            const fieldName=ordinal>=0 ? family==='qcon'?'Qcon '+(ordinal+1):'A'+(2*ordinal+(family==='odd'?3:4))
+              : key==='conic'?'K':key.toUpperCase();
+            const scope=uiText(state ? state.override===undefined?'Common value':'Configuration override' : 'Original value');
+            const mark=cellControl(row.row,key);
+            const pickup=mark?.mode==='S' && mark.kind!=='focus' ? mark : undefined;
+            const source=pickup && row.group.rows.find(item=>surfaceIdentity(item)===pickup.sourceId);
+            const detail=pickup && source ? ' · S ← S'+(source.surfaceNumber??row.group.rows.indexOf(source))+' × '+pickup.scale+' + '+pickup.offset
+              : mark?.mode==='S' && mark.kind==='focus' ? ' · S FOCUS' : mark ? ' · '+mark.mode : '';
+            lines.push({tone:'result',text:`${fieldName} = ${lensValue(row.row,key)} · ${scope}${detail}`});
+          } else if(surface) {
+            for(const [key,label] of [['CUY','RADIUS Y'],['CUX','RADIUS X'],['THR','REFERENCE DISTANCE'],['GLA','MATERIAL']] as const) {
+              lines.push({tone:'result',text:`${label} = ${prescriptionValue(surface,key)} · ${uiText('Imported optical path')}`});
+            }
+            const shape=surface.asphere;
+            if(shape && shape.mode!=='none') {
+              lines.push({tone:'result',text:`K = ${shape.conic}`});
+              shape.coefficients.forEach((value,i)=>lines.push({tone:'result',text:`A${2*i+(shape.mode==='even'?4:3)} = ${value}`}));
+            }
+          }
+          append(lines);setInput('');return;
+        } else if (operation==='SYSTEM' && parts.length>=3) {
+          const name=parts.slice(2).join(' ');
+          const matches=opticalSubsystems(active).filter(g=>g.id===name || g.name===name || uiText(g.name)===name);
+          if(matches.length!==1) throw Error('光学系の名前またはIDを確認してください。');
+          selectLensTarget(firstLensTarget(active,matches[0].id));
+        } else if (operation==='CLEAR' && parts.length===2) selectLensTarget(null);
+        else if (operation==='SURFACE' && parts.length===3) {
+          const group=opticalSubsystems(active).find(item=>item.id===currentLensTarget()?.groupId);
+          if (!group || !/^S?\d+$/i.test(field)) throw Error('Select the optical subsystem in LDE, then use LDE SURFACE S<number>.');
+          const id=Number(field.replace(/^S/i,''));
+          const candidates=group.source==='rows'
+            ? group.rows.filter((row,i)=>(row.surfaceNumber??i)===id).map(surfaceIdentity)
+            : subsystemSurfaces(active,group).filter(surface=>surface.id===id).map(surface=>'route:'+surface.id);
+          if (candidates.length!==1) throw Error('The surface number is absent or ambiguous in this configuration.');
+          selectLensTarget({groupId:group.id,surfaceId:candidates[0]});
+        } else {
+          const resolved=resolveLensTarget(active,currentLensTarget());
+          const family=resolved && asphereFamily(resolved.row);
+          const power=/^A(\d+)$/i.exec(field);
+          const index=power && (family==='even'||family==='odd') ? (Number(power[1])-(family==='even'?4:3))/2+1 : 0;
+          const qcon=family==='qcon' && /^Q(?:CON)?(10|[1-9])$/i.exec(field);
+          const key=lensFieldByName(field) ?? (qcon?`coef${qcon[1]}` as LensField:Number.isInteger(index)&&index>=1&&index<=10?`coef${index}` as LensField:undefined);
+          if(['V','S','FIX'].includes(operation)) {
+            const target=currentLensTarget();
+            if(!target || !resolved || !key) throw Error('LDE で対応する面と数値項目を選択してください。');
+            if(operation==='S' && value.toUpperCase()==='FOCUS' && parts.length===4){
+              commitCellControl(active.id,target,key,{mode:'S',kind:'focus'});
+            }else if(operation==='S'){
+              if(!/^S\d+$/i.test(value) || parts.length>6) throw Error('LDE S <field> S<number> [scale [offset]]');
+              const sources=resolved.group.rows.filter((row,i)=>String(row.surfaceNumber??i)===String(Number(value.slice(1))));
+              if(sources.length!==1) throw Error('参照面の番号を確認してください。');
+              commitCellControl(active.id,target,key,{mode:'S',sourceId:surfaceIdentity(sources[0]),scale:Number(extra[0]??1),offset:Number(extra[1]??0)});
+            }else{
+              if(parts.length!==3) throw Error('LDE V|FIX <field>');
+              commitCellControl(active.id,target,key,operation==='V'?{mode:'V'}:undefined);
+            }
+          }else{
+            const scope=operation==='COMMON'?'common':operation==='OVERRIDE'?'override':operation==='RESET'?'reset':undefined;
+            if (!scope || !key || extra.length || parts.length!==(scope==='reset'?3:4)) throw Error('HELP LDE');
+            commitLensValue(active.id,key,scope,scope==='reset'?undefined:parseLensValue(key,value));
+          }
+        }
+        append([{tone:'result',text:uiText('LDE operation applied')}]); setInput(''); refresh(); return;
+      }
+      const current = readCommandDocument();
+      if (/^OFFSET\s/i.test(raw.trim())) {
+        if (currentLensTarget()) throw Error('Use LDE CLEAR before editing the main prescription.');
+        const match = /^OFFSET\s+M1\s+([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)$/i.exec(raw.trim());
+        if (!match) throw Error('入力例：OFFSET M1 0.1 （µm）');
+        await setMeasurementMirrorOffset(current.configId, Number(match[1]));
+        append([{tone:'result',text:'測定鏡の変位を反映しました。'}]); setInput(''); refresh(); return;
+      }
+      const plan = planCommands(raw, current.document, sessionRef.current, { ...browserCommandServices, text: commandMessage });
+      if (currentLensTarget() && plan.changed) throw Error('Use an LDE command for the selected subsystem surface, or LDE CLEAR to edit the main prescription.');
+      await commitCommandPlan(plan, current.configId);
+      designCommitted = plan.changed;
+      sessionRef.current = plan.session; setSession(plan.session);
+      if(currentLensTarget() && plan.messages.length) append([{text:uiText('Main prescription output'),tone:'notice'}]);
+      append(plan.messages.map(text => ({ text, tone: 'result' })));
+      for (const action of plan.actions) {
+        if (action.kind === 'pupilSampling') {
+          if (action.value !== undefined) writePupilSampling(action.value);
+          append([{ tone: 'result', text: `OPTION PUPIL = ${readPupilSampling() ?? 'AUTO'}` }]);
+        } else if (action.kind === 'clear') clear();
+        else if (action.kind === 'undo' || action.kind === 'redo') {
+          const changed = await runCommandUndo(action.kind === 'redo');
+          append([{ tone: 'notice', text: changed ? (action.kind === 'undo' ? '変更を取り消しました。' : '変更をやり直しました。') : '対象の変更がありません。' }]);
+        } else if (action.kind === 'legacy') await latestProps.current.onLegacyCommand(action.value!);
+        else { latestProps.current.onAnalysis(action.value!); analysisOpened = true; append([{ tone: 'notice', text: `${uiText("Analysis")}: ${action.value}` }]); }
+      }
+      if (plan.changed) append([{ tone: 'notice', text: getUiLanguage() === 'ja' ? `✓ ${plan.commands.length}コマンドを反映 · UNDO で一括取り消し` : `✓ Applied ${plan.commands.length} commands · UNDO reverses the group` }]);
+      setInput(old => old === raw ? '' : old); historyPosition.current = -1;
+      refresh();
+    } catch (error) {
+      const at = error instanceof CommandError ? (getUiLanguage() === 'ja' ? `${error.line}行目: ` : `Line ${error.line}: `) : '';
+      const message = error instanceof Error ? error.message : String(error);
+      append([{ tone: 'error', text: `${at}${commandMessage(message)}` }, { tone: 'notice', text: designCommitted ? '設計変更は反映済みです。解析画面の状態を確認してください。' : '入力を確認してください。この入力による設計変更は反映していません。' }]);
+      if (error instanceof CommandError && inputRef.current) {
+        const offset = raw.split('\n').slice(0, error.line - 1).reduce((sum, line) => sum + line.length + 1, 0);
+        requestAnimationFrame(() => inputRef.current?.setSelectionRange(offset, offset + (raw.split('\n')[error.line - 1]?.length || 0)));
+      }
+    } finally { busyRef.current = false; setBusy(false); if (!analysisOpened) requestAnimationFrame(() => inputRef.current?.focus()); }
+  };
+  const inputLines = input.split(/[;\n]/);
+  const activeLine = inputLines[inputLines.length - 1] ?? '';
+  const completions = completionHidden ? [] : allCompletions && !activeLine.trim() ? COMMANDS.slice(0, 9) : getCommandCompletions(activeLine);
+  const completionName = (command: typeof COMMANDS[number]) =>
+    [command.name, ...(command.aliases ?? [])].find(name => name.startsWith(activeLine.trim().toUpperCase())) ?? command.name;
+  const activeSpec = useMemo(() => {
+    const name = activeLine.trim().split(/\s+/)[0]?.toUpperCase();
+    if (/^S(?:\d+|O|I)$/.test(name)) return COMMANDS.find(c => c.name === 'S');
+    return COMMANDS.find(c => c.name === name || c.aliases?.includes(name));
+  }, [activeLine]);
+  const complete = (name: string) => {
+    const boundary = Math.max(input.lastIndexOf('\n'), input.lastIndexOf(';')) + 1;
+    setInput(input.slice(0, boundary) + name + ' '); setCompletionIndex(-1); setCompletionHidden(true); setAllCompletions(false); focus();
+  };
+  const recallHistory = (direction: number) => {
+    const entries = history;
+    if (historyPosition.current === -1) historyDraft.current = input;
+    const position = Math.min(entries.length - 1, Math.max(-1, historyPosition.current + direction));
+    historyPosition.current = position; setInput(position < 0 ? historyDraft.current : entries[position]?.command || input); setCompletionHidden(true);
+  };
+  const onEditorKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'l') { event.preventDefault(); clear(); return; }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'r') { event.preventDefault(); setTab('history'); setFilter(''); return; }
+    if (event.ctrlKey && event.code === 'Space') { event.preventDefault(); setAllCompletions(true); setCompletionHidden(false); return; }
+    if (event.key === 'Escape') { setCompletionHidden(true); setCompletionIndex(-1); return; }
+    if (event.key === 'Tab' && completions.length) { event.preventDefault(); complete(completionName(completions[Math.max(0, completionIndex)])); return; }
+    if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && completions.length) {
+      event.preventDefault(); setCompletionIndex(old => (old + (event.key === 'ArrowDown' ? 1 : completions.length - 1) + completions.length) % completions.length); return;
+    }
+    if (event.key === 'ArrowUp' && !input.includes('\n')) { event.preventDefault(); recallHistory(1); return; }
+    if (event.key === 'ArrowDown' && !input.includes('\n') && historyPosition.current >= 0) { event.preventDefault(); recallHistory(-1); return; }
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      if (completionIndex >= 0 && completions[completionIndex]) complete(completionName(completions[completionIndex])); else void execute();
+    }
+  };
+  const filteredCommands = COMMANDS.filter(command => `${command.name} ${command.usage} ${uiText(command.description)}`.toLowerCase().includes(filter.toLowerCase()));
+  const filteredHistory = history.filter(entry => entry.command.toLowerCase().includes(filter.toLowerCase()));
+  const lens = snapshot.document;
+  const rows = lens.rows.slice(0, snapshot.surfaceCount);
+  const selectedLabel = surfaceLabel(session.surface, rows.length);
+  const selectedTransform = !!rows[session.surface] && !!coordinateTransformSummary(rows[session.surface]);
+  const openScript = async (file?: File) => {
+    if (!file) return;
+    if (file.size > 512 * 1024) { setNotice('スクリプトは512 KB以下にしてください。'); return; }
+    try { setDraft(await file.text()); setTab('console'); setNotice(getUiLanguage() === 'ja' ? file.name + ' を読み込みました。内容を確認して実行してください。' : 'Loaded ' + file.name + '. Review the script before running it.'); }
+    catch { setNotice('スクリプトを読み込めませんでした。'); }
+  };
+  const copyTranscript = async () => {
+    try { await navigator.clipboard.writeText(transcript.map(line => line.text).join('\n')); setNotice('ログをコピーしました'); } catch { setNotice('コピーできませんでした。ログを選択してコピーできます。'); }
+  };
+  const output = (
+    <div className="command-console__transcript">
+      <div className="command-workspace__logTools"><span>{uiText(notice || 'SYSTEM OUTPUT')}</span><button onClick={() => void copyTranscript()}>{uiText("Copy")}</button><button onClick={clear} disabled={busy}>{uiText("Clear")}</button></div>
+      <div className="command-workspace__log" ref={logRef} role="log" aria-label={uiText("Command output")} aria-live="polite" aria-relevant="additions" onScroll={event => { const el = event.currentTarget; autoScroll.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
+        {transcript.map((line, i) => <div key={i} className={`command-workspace__line is-${line.tone}`}>{line.tone === 'command' ? line.text : commandMessage(line.text)}</div>)}
+        {!transcript.length && <div className="command-workspace__empty">{uiText("Previous commands are in History. Enter your next command below.")}</div>}
+      </div>
+    </div>
+  );
+  return (
+    <section className="command-workspace" aria-label={uiText("System Console")}>
+      <header className="command-workspace__header">
+        <div className="command-workspace__tabs" role="tablist" aria-label={uiText("Command workspace")}>
+          {([['console', '実行ログ'], ['reference', 'リファレンス'], ['history', '履歴']] as const).map(([value, label]) => <button key={value} role="tab" id={`command-tab-${value}`} aria-controls={`command-panel-${value}`} aria-selected={tab === value} onClick={() => { setTab(value); setFilter(''); }}>{uiText(label)}{value === 'history' && history.length ? <span className="command-workspace__count">{history.length}</span> : null}</button>)}
+        </div>
+      </header>
+      <>
+        <div className="command-workspace__context"><span className={`command-workspace__status${busy ? ' is-busy' : ''}`} /> <strong title={lens.title}>{lens.title}</strong>
+          {lensTarget && <span role="status" aria-label={uiText('LDE target')}>{config?.name} · {targetGroup ? uiText(targetGroup.name) : lensTarget.groupId} · {targetSurface===undefined?uiText('Unused in this configuration'):'S'+targetSurface}</span>}
+          <span>{uiText("surfaces")} {Math.max(0, snapshot.surfaceCount - 2)}</span><span>mm · deg</span><span className="command-workspace__partial">{uiText("Partial compatibility")}</span><span className="command-workspace__contextSpacer" />{busy ? <span role="status">{uiText("Running…")}</span> : <><button onClick={() => scriptInputRef.current?.click()}>{uiText("Open script…")}</button><button onClick={() => setDraft(singletExample())}>{uiText("Singlet example ↗")}</button></>}<input ref={scriptInputRef} type="file" accept=".seq,.mac,.txt,text/plain" hidden aria-label={uiText("Select a command script")} onChange={event => { void openScript(event.target.files?.[0]); event.target.value = ''; }} /></div>
+        <div className="command-workspace__content" role="tabpanel" id={`command-panel-${tab}`} aria-labelledby={`command-tab-${tab}`}>
+          {tab === 'console' && output}
+
+          {tab === 'reference' && <div className="command-reference"><div className="command-reference__heading"><input aria-label={uiText("Search commands")} placeholder={uiText("Search by command or purpose…")} value={filter} onChange={event => setFilter(event.target.value)} /><button onClick={() => setDraft('COMPAT')}>{uiText("Check compatibility")}</button></div>
+            <div className="command-reference__warning">{uiText("Specify wavelengths in nm or µm. Without units, values below 10 mean µm and values of 100 or more mean nm. Dimensions are in mm.")}</div>
+            <div className="command-reference__list">{filteredCommands.map(command => <button key={command.name} onClick={() => setDraft(commandUsage(command).split(' / ')[0])}><code>{commandUsage(command)}</code><span>{uiText(command.description)}</span><small>{uiText(command.compatibility)}</small></button>)}{!filteredCommands.length && <p>{uiText("No matching commands.")}</p>}</div>
+            <details><summary>{uiText("Compatibility and limitations")}</summary>{COMPATIBILITY_NOTES.map(note => <p key={note}>{uiText(note)}</p>)}</details>
+          </div>}
+          {tab === 'history' && <div className="command-history"><div className="command-reference__heading"><input aria-label={uiText("Search history")} placeholder={uiText("Search command history…")} value={filter} onChange={event => setFilter(event.target.value)} /><span>{uiText("Select to edit again")}</span></div>{filteredHistory.map((entry, i) => <button key={`${entry.time}-${i}`} onClick={() => { setDraft(entry.command); setTab('console'); }}><span>{new Date(entry.time).toLocaleTimeString(getUiLanguage(), { hour: '2-digit', minute: '2-digit' })}</span><code>{entry.command}</code><small>{uiText("Reuse ↗")}</small></button>)}{!filteredHistory.length && <div className="command-workspace__empty">{uiText("Executed commands appear here.")}</div>}</div>}
+        </div>
+        <form className="command-editor" onSubmit={event => { event.preventDefault(); void execute(); }}>
+          {!!completions.length && <div className="command-completion" role="listbox" id="command-completions" aria-label={uiText("Command suggestions")}>{completions.map((command, i) => <button key={command.name} id={`command-completion-${i}`} type="button" role="option" aria-selected={completionIndex === i} className={completionIndex === i ? 'is-selected' : ''} onMouseDown={event => event.preventDefault()} onClick={() => complete(completionName(command))}><code>{completionName(command)}</code><span>{uiText(command.description)}</span><kbd>Tab</kbd></button>)}</div>}
+          <label htmlFor="system-text-window-command" className="command-editor__prompt" title={`${uiText('Current surface')} S${session.surface}`}><span>›</span></label>
+          <textarea ref={inputRef} id="system-text-window-command" aria-label={uiText("Optical command input")} aria-describedby="command-input-hint" aria-controls={completions.length ? 'command-completions' : undefined} aria-expanded={!!completions.length} aria-autocomplete="list" aria-activedescendant={completionIndex >= 0 && completions.length ? `command-completion-${completionIndex}` : undefined} rows={Math.min(5, Math.max(1, input.split('\n').length))} value={input} readOnly={busy} placeholder={selectedTransform ? `SUR ${selectedLabel}` : `RADIUS ${selectedLabel} 50 ${uiText('or')} RDY 50`} spellCheck={false} autoComplete="off" onChange={event => { setInput(event.target.value); setCompletionHidden(false); setCompletionIndex(-1); setAllCompletions(false); historyPosition.current = -1; }} onKeyDown={onEditorKeyDown} />
+          <button type="submit" className="command-editor__run" disabled={busy || !input.trim()}>{uiText(busy ? 'Running' : 'Run')}<kbd>↵</kbd></button>
+        </form>
+        <footer className="command-workspace__footer" id="command-input-hint"><span>{uiText(activeSpec ? activeSpec.description : 'Enter 実行 · Shift+Enter 改行 · Tab 補完 · ↑↓ 履歴 · Ctrl+R 履歴検索')}</span><span>{rows.length ? selectedLabel : uiText('No surface')} · mm / deg</span></footer>
+      </>
+    </section>
+  );
+}

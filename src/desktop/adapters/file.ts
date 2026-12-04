@@ -22,10 +22,12 @@ export async function saveTextFromNativeDialog(
   content: string,
   options?: {
     filters?: Array<{ name: string; extensions: string[] }>;
+    defaultPath?: string;
   },
 ): Promise<string | null> {
   const target = await save({
     filters: options?.filters,
+    defaultPath: options?.defaultPath,
   });
 
   if (!target) {
@@ -42,8 +44,9 @@ export async function openJsonFromNativeDialog(): Promise<{ path: string; conten
   });
 }
 
-export async function saveJsonFromNativeDialog(content: string): Promise<string | null> {
+export async function saveJsonFromNativeDialog(content: string, defaultPath?: string): Promise<string | null> {
   return saveTextFromNativeDialog(content, {
     filters: [{ name: "JSON", extensions: ["json"] }],
+    defaultPath,
   });
 }

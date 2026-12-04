@@ -1,0 +1,449 @@
+import { isCoordTransSurface } from '../../raytracing/core/ray-paraxial.ts';
+import { parsePupilSampling } from './pupil-sampling.ts';
+
+export type CommandRow = Record<string, any>;
+export interface LensDocument {
+  title: string;
+  rows: CommandRow[];
+  source: CommandRow[];
+  fields: CommandRow[];
+  systemData: Record<string, any>;
+}
+export interface CommandSession {
+  surface: number;
+  radiusMode: boolean;
+  pendingAnalysis?: string;
+}
+export interface CommandSpec {
+  name: string;
+  aliases?: string[];
+  usage: string;
+  description: string;
+  group: 'レンズ' | '面編集' | '条件' | '解析' | '操作';
+  compatibility: '共通' | 'OpTaliX' | 'CODE V' | 'co-opt';
+}
+const spec = (name: string, usage: string, description: string, group: CommandSpec['group'], compatibility: CommandSpec['compatibility'] = '共通', aliases?: string[]): CommandSpec => ({ name, usage, description, group, compatibility, aliases });
+export const COMMANDS: CommandSpec[] = [
+  spec('LEN', 'LEN NEW / LEN', '新しいレンズを別の構成として作成。以前の構成も保持。', 'レンズ'),
+  spec('TIT', "TIT 'Lens title'", 'レンズ名を設定。引用符の中の空白や ; ! も保持。', 'レンズ', '共通', ['TITLE']),
+  spec('S', 'S1 50 5 N-BK7 / S1 / S 50 5 N-BK7', 'Sn は面を選択・上書き。S は現在位置に面を挿入。', '面編集'),
+  spec('LDE', 'LDE SYSTEM <name> / LDE SURFACE S1 / LDE SHOW / LDE V RADIUS / LDE S RADIUS S1 -1 0 / LDE S THICKNESS FOCUS / LDE FIX RADIUS / LDE OPTIMIZE / LDE OPTIMIZE CONNECTED / LDE COMMON A4 0.0001 / LDE OVERRIDE THICKNESS 25 / LDE RESET THICKNESS / LDE CLEAR',
+    '光学系・面を選び、数値の編集、固定・可変・ソルブの設定、設計要件に対する最適化を行います。', '面編集', 'co-opt'),
+  spec('INS', 'INS S2 / INS S2..4', '指定面の直前に平面を挿入。', '面編集'),
+  spec('DEL', 'DEL S2 / DEL S2..4', '指定した面を削除。物面と像面は保護。', '面編集'),
+  spec('RDY', 'RADIUS S1 50 / RDY S1 50 / RDY S1..3 50', 'Y曲率半径 [mm]。0・INF・1e11以上は平面。', '面編集', '共通', ['RADIUS']),
+  spec('CUY', 'CUY S1 0.02', 'Y曲率 [1/mm]。0 は平面。', '面編集'),
+  spec('THI', 'THICKNESS S1 5 / THI S1 5', '面の後の間隔 [mm]。THI SO INF で無限遠物体。', '面編集', '共通', ['THICKNESS']),
+  spec('TIN', 'TIN S1 0.5', '面間隔を指定量だけ加算 [mm]。', '面編集', 'OpTaliX'),
+  spec('GLA', 'GLASS S1 N-BK7 / GLA S1 N-BK7 / GLA S2 AIR', '面の後の媒質。空の値は AIR。ガラス名を照合。', '面編集', '共通', ['GL1', 'GLASS']),
+  spec('STO', 'STO S1', '開口絞りの面を指定。曲面と同一位置の絞りも可。', '面編集'),
+  spec('CIR', 'APERTURE_RADIUS S1 10 / CIR S1 10', '円形開口の半径 [mm]。', '面編集', 'CODE V', ['APERTURE_RADIUS']),
+  spec('K', 'K S1 -1', '円錐定数。偶数次非球面に設定。', '面編集'),
+  spec('ASP', 'ASP S1..2', '偶数次非球面に設定。', '面編集'),
+  spec('CON', 'CON S1', '円錐面に設定（偶数次非球面として保持）。', '面編集'),
+  spec('SPH', 'SPH S1', '球面に変更。円錐定数・非球面係数をクリア。', '面編集'),
+  ...['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'J'].map((name, i) => spec(name, `${name} S1 1e-8`, `${4 + i * 2}次の偶数次非球面係数。`, '面編集', name === 'J' ? 'CODE V' : '共通')),
+  spec('RMD', 'RMD S1 REFL / RMD S1 REFR', '反射／屈折を設定。後続間隔の符号は入力値を使用。', '面編集'),
+  spec('REFL', 'REFL S1', '反射面に変更。', '面編集', 'OpTaliX'),
+  spec('REFR', 'REFR S1', '屈折面に変更。', '面編集', 'OpTaliX'),
+  spec('RDM', 'RDM / RDM YES / RDM NO', '面の省略入力を半径／曲率モードに切替。', '面編集'),
+  spec('SLB', "SLB S1 'Front surface'", '面のコメントを設定。', '面編集', 'CODE V'),
+  spec('WL', 'WL 486.1327nm 587.5618nm 656.2725nm', '波長は nm / µm を明示可。単位なしは10未満をµm、100以上をnmとして共通解釈。', '条件'),
+  spec('WTW', 'WTW 1 2 1', '波長の相対重み。波長数と同じ個数を指定。', '条件'),
+  spec('REF', 'REF 2', '基準波長の番号（1から）。', '条件'),
+  spec('YAN', 'YAN 0 5 10', 'Y方向の物体側画角 [deg]。', '条件'),
+  spec('XAN', 'XAN 0 0 0', 'X方向の物体側画角 [deg]。', '条件'),
+  spec('YOB', 'YOB 0 2 4', 'Y方向の物高 [mm]。', '条件'),
+  spec('XOB', 'XOB 0 0 0', 'X方向の物高 [mm]。', '条件'),
+  spec('YIM', 'YIM 0 2 4', 'Y方向の近軸像高 [mm]。', '条件'),
+  spec('XIM', 'XIM 0 0 0', 'X方向の近軸像高 [mm]。', '条件'),
+  spec('EPD', 'EPD 20', '入射瞳径 [mm]。近軸瞳倍率に合わせて絞り径を設定。', '条件'),
+  spec('FNO', 'FNO 4', '無限遠結像で EFL / FNO から入射瞳径を設定。', '条件'),
+  spec('PIM', 'PIM / PIM YES / PIM NO / THI S2 HMY 0', '近軸像位置に自動合焦。最後の間隔を数値指定すると解除。', '解析'),
+  spec('FIR', 'FIR', '一次光学量（焦点距離・像距離・瞳径）を表示。', '解析'),
+  spec('LIS', 'LIS / LIS ALL / LIS COM', 'レンズの条件・面データを表示。', '解析', '共通', ['LIST']),
+  spec('SUR', 'SUR / SUR S1..3', '面データを表示。物面は SO / S0、像面は SI。', '解析', 'CODE V'),
+  spec('VIE', 'VIE; GO', '既存のレンズ描画画面を開く。', '解析'),
+  spec('SPO', 'SPO; GO', '既存のスポット解析を開く。', '解析', 'OpTaliX', ['SPOT']),
+  spec('MTF', 'MTF; GO', '既存のMTF解析を開く。', '解析'),
+  spec('PSF', 'PSF; GO', '既存のPSF解析を開く。', '解析'),
+  spec('FAN', 'FAN; GO', '既存の横収差解析を開く。', '解析', 'OpTaliX'),
+  spec('GO', 'GO', '直前の解析を再表示。VIE などの解析名だけでも実行可。', '解析'),
+  spec('OPTION', 'OPTION PUPIL / OPTION PUPIL 64 / OPTION PUPIL AUTO', '波面・PSF・MTF・像シミュレーションの共通瞳サンプリングを確認・設定。AUTO で解析別の初期値に戻す。', '解析', 'co-opt'),
+  spec('DUP', 'DUP', '順次系を面単位で編集できる構成に複製。元の構成を保持。', '操作', 'co-opt'),
+  spec('UNDO', 'UNDO', '直前の変更一組を取り消し。', '操作', 'co-opt'),
+  spec('REDO', 'REDO', '取り消した変更をやり直し。', '操作', 'co-opt'),
+  spec('CLS', 'CLS', '表示ログだけをクリア。', '操作', 'co-opt', ['CLEAR']),
+  spec('HELP', 'HELP / HELP RDY', '対応構文と入力例を表示。', '操作', 'co-opt', ['?']),
+  spec('COMPAT', 'COMPAT', '互換範囲と制限を表示。', '操作', 'co-opt'),
+  spec('WAV', 'WAV 65', '従来の波面診断。追加引数は HELP WAV を参照。', '解析', 'co-opt'),
+  spec('OPD', 'OPD', '従来のOPD診断。追加引数は HELP OPD を参照。', '解析', 'co-opt'),
+];
+export function commandUsage(command: CommandSpec): string { return command.usage; }
+export const COMPATIBILITY_NOTES = [
+  'CODE V / OpTaliX の基本的な順次系入力の部分互換です。完全なマクロ実行環境ではありません。',
+  '入力方式は共通です。WL の単位なし値は 0<λ<10 を µm、λ>=100 を nm と解釈。10〜100未満は単位を明示してください。',
+  '寸法は mm、角度は deg。物面 S0/SO、像面 SI、面範囲 S1..3。大小文字は不問。',
+  'RADIUS / THICKNESS / GLASS / APERTURE_RADIUS は co-opt の長い別名です。短縮形は RDY / THI / GLA / CIR。',
+  '解析名は co-opt の既存解析を開きます。計算法・既定値・数値結果の一致を保証するものではありません。',
+  '式・変数・ループ・条件分岐・外部ファイル実行・ズーム指定・ピックアップ・独自ガラス定義は未対応です。',
+  '対応外の命令・余分な引数はエラー。複数行は全件を検証してから一括反映し、エラー時は変更しません。',
+  '座標変換行は SUR で表示できます。偏心・傾き・変換順序は Design Intent のブロック設定で編集します。',
+  'LEN NEW は新しい構成を作成。既存ブロック系の構造変更には DUP で面編集用コピーを作成してください。',
+  'PIM は近軸像位置の自動合焦。反射後の間隔は符号付きで明示。単位変更 DDM は M（mm）のみ。',
+];
+export interface ParsedCommand { text: string; tokens: string[]; line: number; column: number }
+export class CommandError extends Error {
+  line: number;
+  column: number;
+  command: string;
+  constructor(message: string, item?: Partial<ParsedCommand>) {
+    super(message); this.name = 'CommandError'; this.line = item?.line ?? 1;
+    this.column = item?.column ?? 1; this.command = item?.text ?? '';
+  }
+}
+/** Quotes and comments are scanned once; semicolons inside strings never execute. */
+export function parseCommands(input: string): ParsedCommand[] {
+  const commands: ParsedCommand[] = [];
+  let tokens: string[] = [], token = '', tokenStarted = false, text = '', quote = '', comment = false;
+  let line = 1, column = 1, startLine = 1, startColumn = 1;
+  const flushToken = () => { if (tokenStarted) tokens.push(token); token = ''; tokenStarted = false; };
+  const flushCommand = () => { flushToken(); if (tokens.length) commands.push({ tokens, text: text.trim(), line: startLine, column: startColumn }); tokens = []; text = ''; };
+  const source = input.replace(/\r\n?/g, '\n');
+  for (let i = 0; i < source.length; i++) {
+    const c = source[i];
+    if (c === '\n') {
+      if (quote) throw new CommandError('引用符を閉じてください。', { line: startLine, column: startColumn, text });
+      flushCommand(); comment = false; line++; column = 1; startLine = line; startColumn = 1; continue;
+    }
+    if (comment) { column++; continue; }
+    if (quote) {
+      text += c;
+      if (c === quote) {
+        if (source[i + 1] === quote) { token += c; text += c; i++; column++; } else quote = '';
+      } else token += c;
+    } else if (c === '!' || (c === '#' && !tokenStarted)) {
+      flushToken(); comment = true;
+    } else if (c === ';') {
+      flushCommand(); startLine = line; startColumn = column + 1;
+    } else if (/\s/.test(c)) {
+      text += c; flushToken();
+    } else {
+      if (!text.trim()) { startLine = line; startColumn = column; }
+      text += c; tokenStarted = true;
+      if (c === "'" || c === '"') quote = c; else token += c;
+    }
+    column++;
+  }
+  if (quote) throw new CommandError('引用符を閉じてください。', { line: startLine, column: startColumn, text });
+  flushCommand();
+  return commands;
+}
+export function readNumber(raw: string, allowInfinity = false): number | 'INF' {
+  const value = String(raw ?? '').trim().replace(/[−–]/g, '-');
+  if (allowInfinity && /^[+]?inf(?:inity)?$/i.test(value)) return 'INF';
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eEdD][+-]?\d+)?$/.test(value)) throw new Error(`数値が必要です: ${raw || '(空欄)'}。式は未対応です。`);
+  const n = Number(value.replace(/[dD]/, 'e'));
+  if (!Number.isFinite(n)) throw new Error(`有限の数値を指定してください: ${raw}`);
+  return allowInfinity && Math.abs(n) > 1e10 ? 'INF' : n;
+}
+/** Accept the common nm and micrometre forms without a software mode switch. */
+export function readWavelength(raw: string): number {
+  const match = raw.trim().match(/^(.*?)(nm|um|µm|μm)?$/i)!;
+  const n = readNumber(match[1]) as number;
+  let unit = match[2]?.toLowerCase();
+  if (!unit) {
+    if (n > 0 && n < 10) unit = 'um';
+    else if (n >= 100) unit = 'nm';
+    else throw new Error('波長 ' + raw + ' は単位が曖昧です。例: 50nm / 50um のように明示してください。');
+  }
+  const value = unit === 'nm' ? n / 1000 : n;
+  if (!(value > 0 && value < 1000)) throw new Error('波長が範囲外です: ' + raw + '。正の波長を nm / µm で指定してください。');
+  // Keep equivalent nm and micrometre inputs identical after unit conversion.
+  return Number(value.toPrecision(15));
+}
+export function blankSurface(): CommandRow {
+  return { 'object type': '', surfType: 'Spherical', radius: 'INF', thickness: 0, material: 'AIR', semidia: 10, conic: 0, comment: '' };
+}
+export function newLensDocument(): LensDocument {
+  return {
+    title: 'Untitled lens',
+    rows: [{ ...blankSurface(), 'object type': 'Object', thickness: 'INF', semidia: '' }, { ...blankSurface(), __commandStop: true, semidia: 5 }, { ...blankSurface(), 'object type': 'Image', thickness: 0, material: '' }],
+    source: [{ id: 1, wavelength: 0.5875618, weight: 1, primary: 'Primary Wavelength' }],
+    fields: [{ id: 1, enabled: true, xHeightAngle: 0, yHeightAngle: 0, position: 'Angle', angle: 0 }],
+    systemData: { entrancePupilDiameterMm: 10 },
+  };
+}
+export function surfaceIndices(selector: string, document: LensDocument, current = 1, allowInsert = false): number[] {
+  const s = String(selector ?? '').toUpperCase();
+  if (!s) return [Math.min(Math.max(0, current), document.rows.length - 1)];
+  const last = document.rows.length - 1;
+  const single = (v: string) => {
+    const text = v.replace(/^S/, '');
+    if (text === 'O') return 0;
+    if (text === 'I') return last;
+    if (text === 'L') return last - 1;
+    if (!/^\d+$/.test(text)) throw new Error(`面指定が不正です: ${selector}。例: S1、S1..3、SO、SI。`);
+    return Number(text);
+  };
+  const parts = s.split('..');
+  if (parts.length > 2) throw new Error(`面範囲が不正です: ${selector}`);
+  const start = single(parts[0]), end = parts.length === 2 ? single(parts[1]) : start;
+  if (start > end || start < 0 || (!allowInsert && end > last) || (allowInsert && (start > last || end > last + 499))) throw new Error(`面が範囲外です: ${selector}。現在は S0〜S${last}（SI）。`);
+  return Array.from({ length: end - start + 1 }, (_, i) => start + i);
+}
+const isSelector = (s: string) => /^S(?:\d+|O|I|L)(?:\.\.(?:S)?(?:\d+|O|I|L))?$/i.test(s ?? '');
+export function displayValue(value: unknown): string {
+  if (value === undefined || value === null || value === '') return '—';
+  if (value === Infinity || /^inf(?:inity)?$/i.test(String(value))) return 'INF';
+  return typeof value === 'number' ? Number(value.toPrecision(9)).toString() : String(value);
+}
+export function surfaceLabel(index: number, count: number): string {
+  return index === 0 ? 'SO' : index === count - 1 ? 'SI' : `S${index}`;
+}
+
+export function coordinateTransformSummary(row: CommandRow, text = (label: string) => label): string | undefined {
+  if (!isCoordTransSurface(row)) return;
+  const explicit = ['decenterX', 'decenterY', 'decenterZ', 'tiltX', 'tiltY', 'tiltZ'].some(key => row[key] != null || row.parameters?.[key] != null);
+  const axis = (key: string, legacy?: string) => displayValue(row[key] ?? row.parameters?.[key] ?? (!explicit && legacy ? Number(row[legacy]) || 0 : 0));
+  const decenter = [axis('decenterX', 'semidia'), axis('decenterY', 'material'), axis('decenterZ')];
+  const tilt = [axis('tiltX', 'rindex'), axis('tiltY', 'abbe'), axis('tiltZ', 'conic')];
+  const order = row.order ?? row.parameters?.order ?? row.coef1;
+  const coordReturn = row.coordReturn ?? row.parameters?.coordReturn;
+  const details = [
+    `${text('偏心')} XYZ (${decenter.join(', ')}) mm`, `${text('傾き')} XYZ (${tilt.join(', ')}) °`,
+    order == null || order === '' ? '' : `${text('順序')} ${order}`,
+    coordReturn && coordReturn !== 'none' ? `${text('復帰')} ${coordReturn} (${text('参照面')} ${row.toSurf ?? row.parameters?.toSurf ?? 0})` : '',
+  ];
+  return details.filter(Boolean).join(' · ');
+}
+
+function requireOpticalSurface(row: CommandRow) {
+  if (isCoordTransSurface(row)) throw new Error('座標変換の編集は Design Intent のブロック設定を使用してください。');
+}
+export function lensListing(document: LensDocument, indices?: number[], text = (label: string) => label): string[] {
+  return [
+    `${document.title}   |   ${document.rows.length - 2} surfaces   |   mm`,
+    'SUR    RADIUS           THICKNESS        MEDIUM          SEMI-DIA     TYPE',
+    ...(indices ?? document.rows.map((_, i) => i)).map(i => {
+      const row = document.rows[i];
+      const label = surfaceLabel(i, document.rows.length);
+      const transform = coordinateTransformSummary(row, text);
+      if (transform) return `${label.padEnd(7)}${text('座標変換')} · ${transform}`;
+      return `${(label + (row.__commandStop || row['object type'] === 'Stop' ? '*' : '')).padEnd(7)}${displayValue(row.radius).padEnd(17)}${displayValue(row.thickness).padEnd(17)}${String(row.material || 'AIR').padEnd(16)}${displayValue(row.semidia).padEnd(13)}${row.surfType || 'Spherical'}`;
+    }),
+    '* aperture stop',
+  ];
+}
+export interface ParaxialResult { focalLength: number; imageDistance: number; backFocalLength: number; entrancePupilDiameter: number; exitPupilDiameter: number }
+export interface CommandServices {
+  text?: (label: string) => string;
+  resolveGlass: (name: string) => string;
+  paraxial: (document: LensDocument) => ParaxialResult | null;
+}
+export interface CommandAction { kind: 'analysis' | 'legacy' | 'undo' | 'redo' | 'clear' | 'pupilSampling'; value?: string }
+export interface CommandPlan {
+  document: LensDocument;
+  session: CommandSession;
+  messages: string[];
+  actions: CommandAction[];
+  changed: boolean;
+  newLens: boolean;
+  duplicate: boolean;
+  commands: ParsedCommand[];
+}
+const clone = <T>(value: T): T => structuredClone(value);
+const analysisNames: Record<string, string> = { VIE: 'render', SPO: 'spot-diagram', SPOT: 'spot-diagram', MTF: 'mtf', PSF: 'psf', FAN: 'transverse-aberration' };
+export function planCommands(input: string, original: LensDocument, previousSession: CommandSession, services: CommandServices): CommandPlan {
+  const commands = parseCommands(input);
+  let document = clone(original);
+  const session: CommandSession = { surface: previousSession.surface, radiusMode: previousSession.radiusMode, pendingAnalysis: previousSession.pendingAnalysis };
+  const plan: CommandPlan = { document, session, messages: [], actions: [], changed: false, newLens: false, duplicate: false, commands };
+  const text = services.text ?? ((label: string) => label);
+  const message = (s: string) => plan.messages.push(text(s));
+  const mutate = () => { plan.changed = true; };
+  const argsCount = (args: string[], min: number, max = min) => { if (args.length < min || args.length > max) throw new Error(`引数の数が違います。${min === max ? min : `${min}〜${max}`}個指定してください。HELP で構文を確認できます。`); };
+  const numeric = (s: string) => readNumber(s) as number;
+  const primary = () => document.source.find(row => !!row.primary)?.wavelength ?? document.source[0]?.wavelength;
+  const focus = () => {
+    requireOpticalSurface(document.rows[document.rows.length - 2]);
+    const result = services.paraxial(document);
+    if (!result || !Number.isFinite(result.imageDistance)) throw new Error('近軸像位置を求められません。半径・媒質・物体距離を確認してください。');
+    const row = document.rows[document.rows.length - 2];
+    row.thickness = result.imageDistance;
+  };
+  const calibratePupil = () => {
+    const epd = Number(document.systemData.entrancePupilDiameterMm);
+    if (!(epd > 0)) return;
+    const stop = document.rows.find(row => row.__commandStop || row['object type'] === 'Stop');
+    if (!stop) throw new Error('絞り面がありません。STO S1 などで指定してください。');
+    const result = services.paraxial(document);
+    const actual = Number(result?.entrancePupilDiameter);
+    if (!(actual > 0) || !Number.isFinite(actual)) throw new Error('入射瞳倍率を求められません。絞り位置・レンズの条件を確認してください。');
+    const previousRadius = Number(stop.__commandStopSemidia ?? stop.semidia) || 5;
+    const nextRadius = previousRadius * epd / actual;
+    if (Math.abs(Number(stop.semidia) - previousRadius) < 1e-9) stop.semidia = nextRadius;
+    stop.__commandStopSemidia = nextRadius;
+  };
+  for (const item of commands) {
+    try {
+      const [rawName, ...args] = item.tokens;
+      let name = rawName.toUpperCase();
+      const definition = COMMANDS.find(c => c.name === name || c.aliases?.includes(name));
+      if (definition) name = definition.name;
+      if (commands.length > 1 && ['UNDO', 'REDO', 'CLS'].includes(name)) throw new Error(`${name} は単独で実行してください。`);
+      if (name === 'HELP') {
+        argsCount(args, 0, 1);
+        const match = args[0] ? COMMANDS.find(c => c.name === args[0].toUpperCase() || c.aliases?.includes(args[0].toUpperCase())) : null;
+        if (args[0] && !match) throw new Error(`ヘルプが見つかりません: ${args[0]}。COMPAT で対応範囲を確認できます。`);
+        if (match) { message(`${commandUsage(match)}\n${text(match.description)}  [${text(match.compatibility)}]`); if (match.name === 'WAV' || match.name === 'OPD') message('従来診断のオプション: detail=1 / chief=stop|entrance|transmitted / point=chief|paraxial|target。WAV: grid、mode=raw|piston|piston-tilt、wl=µm,...、wt=weight,...。'); }
+        else message(COMMANDS.map(c => `${c.name.padEnd(6)} ${text(c.description)}`).join('\n'));
+      } else if (name === 'COMPAT') { argsCount(args, 0); plan.messages.push(...COMPATIBILITY_NOTES.map(text)); }
+      else if (name === 'MODE') {
+        throw new Error('入力方式は統一されています。MODE 行を削除し、波長には nm / µm を明示できます。');
+      } else if (name === 'LEN') {
+        argsCount(args, 0, 1); if (args.length && args[0].toUpperCase() !== 'NEW') throw new Error('対応構文は LEN NEW または LEN です。');
+        document = newLensDocument(); plan.document = document; session.surface = 1; session.radiusMode = true; session.pendingAnalysis = undefined;
+        plan.newLens = true; mutate(); message('新しいレンズを作成。以前の構成は保持します。');
+      } else if (name === 'DUP') {
+        argsCount(args, 0); plan.duplicate = true; mutate(); document.title += ' · surface copy'; message('面編集用の構成に複製。元の構成は保持します。');
+      } else if (name === 'TIT') {
+        argsCount(args, 1); if (!args[0].trim()) throw new Error('レンズ名は空にできません。'); document.title = args[0]; mutate(); message(`TIT = ${document.title}`);
+      } else if (name === 'RDM') {
+        argsCount(args, 0, 1); if (args[0] && !/^(YES|NO)$/i.test(args[0])) throw new Error('RDM YES / RDM NO を使用してください。');
+        session.radiusMode = args[0]?.toUpperCase() !== 'NO'; message(`省略入力: ${session.radiusMode ? '半径 [mm]' : '曲率 [1/mm]'}`);
+      } else if (name === 'DDM') {
+        argsCount(args, 1); if (args[0].toUpperCase() !== 'M') throw new Error('現在の寸法単位は mm のみです。DDM M を使用してください。'); message('寸法単位: mm');
+      } else if (name === 'INS' || name === 'DEL') {
+        argsCount(args, 1); const indices = surfaceIndices(args[0], document, session.surface, name === 'INS');
+        if (indices.some(i => i === 0 || (name === 'DEL' && i === document.rows.length - 1))) throw new Error('物面・像面は削除できず、物面の前への挿入もできません。');
+        if (name === 'INS') { document.rows.splice(indices[0], 0, ...indices.map(() => blankSurface())); session.surface = indices[0]; }
+        else { if (document.rows.length - indices.length < 3) throw new Error('最低1つの面を残してください。'); document.rows.splice(indices[0], indices.length); session.surface = Math.min(indices[0], document.rows.length - 2); }
+        mutate(); message(`${name} ${args[0].toUpperCase()} · ${indices.length}面`);
+      } else if (name === 'S' || /^S(?:\d+|O|I|L)$/.test(name)) {
+        let indices: number[];
+        if (name === 'S') {
+          if (!args.length) { session.surface = Math.min(session.surface + 1, document.rows.length - 2); message(`現在面: S${session.surface}`); continue; }
+          argsCount(args, 2, 3); const at = Math.max(1, Math.min(session.surface, document.rows.length - 1)); document.rows.splice(at, 0, blankSurface()); indices = [at]; session.surface = at + 1;
+        } else { indices = surfaceIndices(name, document); argsCount(args, 0, 3); session.surface = indices[0]; if (!args.length) { message(`現在面: ${name}`); continue; } if (args.length < 2) throw new Error('面の省略入力は 半径 間隔 [媒質] を指定してください。'); }
+        const row = document.rows[indices[0]];
+        requireOpticalSurface(row);
+        const value = readNumber(args[0], true); row.radius = value === 'INF' || value === 0 ? 'INF' : session.radiusMode ? value : 1 / value;
+        row.thickness = readNumber(args[1], true);
+        if (indices[0] !== 0 && row.thickness === 'INF') throw new Error('無限の間隔は物面にのみ指定できます。');
+        if (args.length === 3) row.material = services.resolveGlass(args[2]);
+        if (indices[0] === document.rows.length - 2) delete row.__commandParaxialFocus;
+        mutate(); message(`${name}: R=${displayValue(row.radius)} T=${displayValue(row.thickness)} ${row.material || 'AIR'}`);
+      } else if (['RDY', 'CUY', 'THI', 'TIN', 'GLA', 'CIR', 'K', 'ASP', 'CON', 'SPH', 'SLB', 'RMD', 'REFL', 'REFR', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'J'].includes(name)) {
+        const remaining = [...args]; const selector = isSelector(remaining[0]) ? remaining.shift()! : '';
+        const indices = surfaceIndices(selector, document, session.surface);
+        indices.forEach(index => requireOpticalSurface(document.rows[index]));
+        const typed = ['ASP', 'CON', 'SPH', 'REFL', 'REFR'].includes(name);
+        if (typed) argsCount(remaining, 0); else if (name === 'THI' && remaining[0]?.toUpperCase() === 'HMY') { argsCount(remaining, 2); if (numeric(remaining[1]) !== 0 || indices.length !== 1 || indices[0] !== document.rows.length - 2) throw new Error('THI Sn HMY 0 は像面直前の面にのみ対応します。'); document.rows[indices[0]].__commandParaxialFocus = true; focus(); mutate(); message('近軸自動合焦を設定。'); continue; }
+        else argsCount(remaining, name === 'GLA' ? 0 : 1, 1);
+        for (const index of indices) {
+          const row = document.rows[index];
+          if (row['object type'] === 'Stop' && ['RDY', 'CUY', 'GLA', 'K', 'ASP', 'CON', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'J'].includes(name)) {
+            row['object type'] = ''; row.__commandStop = true;
+            const before = document.rows.slice(0, index).filter(r => r['object type'] !== 'Stop' && !isCoordTransSurface(r) && !/^mirror$/i.test(String(r.material))).pop();
+            row.material = before?.material || 'AIR'; row.rindex = before?.rindex || ''; row.abbe = before?.abbe || '';
+          }
+          if (!typed && !remaining.length && name !== 'GLA') { message(`${name} S${index} = ${displayValue(row[name === 'THI' ? 'thickness' : 'radius'])}`); continue; }
+          if (name === 'RDY' || name === 'CUY') { const n = readNumber(remaining[0], true); row.radius = n === 'INF' || n === 0 ? 'INF' : name === 'CUY' ? 1 / n : n; }
+          else if (name === 'THI' || name === 'TIN') {
+            const n = readNumber(remaining[0], name === 'THI');
+            if (index !== 0 && n === 'INF') throw new Error('無限の間隔は物面にのみ指定できます。');
+            if (name === 'TIN' && !Number.isFinite(Number(row.thickness))) throw new Error('無限の間隔には加算できません。');
+            row.thickness = name === 'TIN' ? Number(row.thickness) + Number(n) : n; delete row.__commandParaxialFocus;
+          } else if (name === 'GLA') { if (index === document.rows.length - 1) throw new Error('像面の後の媒質は設定できません。'); row.material = services.resolveGlass(remaining[0] || 'AIR'); row.rindex = ''; row.abbe = ''; }
+          else if (name === 'CIR') { const n = numeric(remaining[0]); if (!(n > 0)) throw new Error('開口半径は正の値にしてください。'); row.semidia = n; delete row.__commandStopSemidia; if (row.__commandStop || row['object type'] === 'Stop') delete document.systemData.entrancePupilDiameterMm; }
+          else if (name === 'SLB') row.comment = remaining[0];
+          else if (name === 'RMD' || name === 'REFL' || name === 'REFR') {
+            const value = name === 'RMD' ? remaining[0].toUpperCase() : name;
+            if (!['REFL', 'REFR'].includes(value)) throw new Error('対応する反射モードは REFL / REFR です。');
+            if (index === 0 || index === document.rows.length - 1) throw new Error('反射モードは内部の面に指定してください。');
+            if (value === 'REFL') { row.__commandPreviousMaterial = row.material; row.material = 'MIRROR'; } else { row.material = row.__commandPreviousMaterial || 'AIR'; delete row.__commandPreviousMaterial; }
+          } else if (name === 'SPH') { row.surfType = 'Spherical'; row.conic = 0; for (let i = 1; i <= 10; i++) row[`coef${i}`] = 0; }
+          else { row.surfType = 'Aspheric even'; if (name === 'K') row.conic = numeric(remaining[0]); else if (!typed) row[`coef${['A','B','C','D','E','F','G','H','J'].indexOf(name) + 1}`] = numeric(remaining[0]); }
+        }
+        mutate(); message(`${name} ${selector || `S${session.surface}`} ${remaining.join(' ')}`.trim());
+      } else if (name === 'STO') {
+        argsCount(args, 1); const indices = surfaceIndices(/^\d+$/.test(args[0]) ? `S${args[0]}` : args[0], document);
+        if (indices.length !== 1 || indices[0] === 0 || indices[0] === document.rows.length - 1) throw new Error('絞りは内部の1面に指定してください。');
+        requireOpticalSurface(document.rows[indices[0]]);
+        let medium: CommandRow = { material: 'AIR' };
+        for (const row of document.rows) {
+          delete row.__commandStop; delete row.__commandStopSemidia;
+          if (row['object type'] === 'Stop') { row['object type'] = ''; row.material = medium.material || 'AIR'; row.rindex = medium.rindex || ''; row.abbe = medium.abbe || ''; }
+          else if (!isCoordTransSurface(row) && !/^mirror$/i.test(String(row.material))) medium = row;
+        }
+        const row = document.rows[indices[0]]; row.__commandStop = true; if (!(Number(row.semidia) > 0)) row.semidia = 5;
+        mutate(); message(`絞り: S${indices[0]}`);
+      } else if (name === 'WL') {
+        argsCount(args, 1, 100); const values = args.map(readWavelength);
+        document.source = values.map((wavelength, i) => ({ id: i + 1, wavelength, weight: 1, primary: i === 0 ? 'Primary Wavelength' : '' })); mutate(); message(`波長 [µm]: ${values.join(', ')}`);
+      } else if (name === 'WTW') {
+        argsCount(args, document.source.length); const weights = args.map(numeric); if (weights.some(n => n < 0) || !weights.some(n => n > 0)) throw new Error('波長重みは0以上で、少なくとも1つを正の値にしてください。');
+        document.source.forEach((row, i) => row.weight = weights[i]); mutate(); message(`波長重み: ${weights.join(', ')}`);
+      } else if (name === 'REF') {
+        argsCount(args, 1); const n = numeric(args[0]); if (!Number.isInteger(n) || n < 1 || n > document.source.length) throw new Error(`基準波長は 1〜${document.source.length} の整数です。`);
+        document.source.forEach((row, i) => row.primary = i === n - 1 ? 'Primary Wavelength' : ''); mutate(); message(`基準波長: W${n} = ${primary()} µm`);
+      } else if (['YAN', 'XAN', 'YOB', 'XOB', 'YIM', 'XIM'].includes(name)) {
+        argsCount(args, 1, 100); const values = args.map(numeric); const position = name.endsWith('AN') ? 'Angle' : name.endsWith('IM') ? 'ImageHeight' : 'Rectangle';
+        const key = name[0] === 'X' ? 'xHeightAngle' : 'yHeightAngle';
+        document.fields = values.map((value, i) => ({ id: i + 1, enabled: true, xHeightAngle: document.fields[i]?.position === position ? document.fields[i].xHeightAngle : 0, yHeightAngle: document.fields[i]?.position === position ? document.fields[i].yHeightAngle : 0, position, [key]: value, angle: key === 'yHeightAngle' ? value : document.fields[i]?.yHeightAngle || 0 }));
+        mutate(); message(`${name}: ${values.join(', ')} ${position === 'Angle' ? 'deg' : 'mm'}`);
+      } else if (name === 'EPD' || name === 'FNO') {
+        argsCount(args, 1); const value = numeric(args[0]); if (!(value > 0)) throw new Error(`${name} は正の値にしてください。`);
+        if (name === 'FNO') { if (document.rows[0].thickness !== 'INF') throw new Error('FNO は無限遠物体に対応します。有限共役は EPD で指定してください。'); const f = services.paraxial(document)?.focalLength; if (!Number.isFinite(f) || f === 0) throw new Error('FNO の設定に必要な焦点距離を求められません。'); document.systemData.entrancePupilDiameterMm = Math.abs(f!) / value; }
+        else document.systemData.entrancePupilDiameterMm = value;
+        calibratePupil(); mutate(); message(`${name} = ${value} · EPD = ${displayValue(document.systemData.entrancePupilDiameterMm)} mm`);
+      } else if (name === 'PIM') {
+        argsCount(args, 0, 1);
+        if (args[0] && !/^(YES|NO|Y|N)$/i.test(args[0])) throw new Error('PIM / PIM YES / PIM NO を使用してください。');
+        if (/^(NO|N)$/i.test(args[0] || '')) { delete document.rows[document.rows.length - 2].__commandParaxialFocus; mutate(); message('近軸自動合焦を解除。現在の像距離を保持。'); continue; }
+        document.rows[document.rows.length - 2].__commandParaxialFocus = true; focus(); mutate(); message(`近軸自動合焦: THI S${document.rows.length - 2} = ${displayValue(document.rows[document.rows.length - 2].thickness)} mm`);
+      } else if (name === 'FIR') {
+        argsCount(args, 0); if (document.rows[document.rows.length - 2].__commandParaxialFocus) focus(); const result = services.paraxial(document);
+        if (!result) throw new Error('一次光学量を計算できません。');
+        message(`FIRST ORDER · λ = ${primary()} µm\nEFL          ${displayValue(result.focalLength)} mm\nBFL          ${displayValue(result.backFocalLength)} mm\nImage dist.  ${displayValue(result.imageDistance)} mm\nEntrance Ø   ${displayValue(result.entrancePupilDiameter)} mm\nExit Ø       ${displayValue(result.exitPupilDiameter)} mm`);
+      } else if (name === 'LIS' || name === 'SUR') {
+        argsCount(args, 0, 1);
+        if (name === 'LIS' && args[0] && !['ALL', 'COM'].includes(args[0].toUpperCase())) throw new Error('対応構文: LIS / LIS ALL / LIS COM');
+        if (name === 'LIS' && args[0]?.toUpperCase() === 'COM') message(document.rows.map((row, i) => `S${i}: ${row.comment || ''}`).join('\n'));
+        else { plan.messages.push(...lensListing(document, name === 'SUR' && args[0] ? surfaceIndices(args[0], document) : undefined, text)); if (name === 'LIS') { message(`WL [µm]: ${document.source.map(row => row.wavelength).join(', ')}\nFields: ${document.fields.map(row => `(${row.xHeightAngle}, ${row.yHeightAngle}) ${row.position}`).join('; ')}`); } }
+      } else if (name === 'OPTION') {
+        argsCount(args, 1, 2);
+        if (args[0].toUpperCase() !== 'PUPIL') throw new Error('HELP OPTION で対応する設定を確認してください。');
+        if (args[1] !== undefined) parsePupilSampling(args[1]);
+        plan.actions.push({ kind: 'pupilSampling', value: args[1] });
+      } else if (analysisNames[name]) {
+        argsCount(args, 0); session.pendingAnalysis = analysisNames[name];
+        plan.actions.push({ kind: 'analysis', value: session.pendingAnalysis });
+      } else if (name === 'GO') {
+        argsCount(args, 0); plan.actions.push({ kind: 'analysis', value: session.pendingAnalysis || 'render' });
+      } else if (name === 'WAV' || name === 'OPD' || (name === 'WASM' && args.join(' ').toLowerCase() === 'reload')) {
+        plan.actions.push({ kind: 'legacy', value: item.text });
+      } else if (['UNDO', 'REDO', 'CLS'].includes(name)) {
+        argsCount(args, 0); plan.actions.push({ kind: name === 'CLS' ? 'clear' : name.toLowerCase() as 'undo' | 'redo' });
+      } else {
+        const suggestions = COMMANDS.filter(c => c.name.startsWith(name.slice(0, 2)) || c.name.slice(0, 2) === name.slice(0, 2)).slice(0, 3).map(c => c.name);
+        throw new Error(`未対応のコマンド: ${rawName}${suggestions.length ? `。候補: ${suggestions.join(', ')}` : '。HELP / COMPAT で対応範囲を確認できます。'}`);
+      }
+    } catch (error) { if (error instanceof CommandError) throw error; throw new CommandError(error instanceof Error ? error.message : String(error), item); }
+  }
+  try {
+    if (plan.changed && document.rows[document.rows.length - 2].__commandParaxialFocus) focus();
+    if (plan.changed && Number(document.systemData.entrancePupilDiameterMm) > 0) calibratePupil();
+  } catch (error) { throw new CommandError(error instanceof Error ? error.message : String(error), commands[commands.length - 1]); }
+  plan.actions = plan.actions.filter((action, i, all) => action.kind !== 'analysis' || all.findIndex(other => other.kind === action.kind && other.value === action.value) === i);
+  return plan;
+}
+export function getCommandCompletions(value: string): CommandSpec[] {
+  const token = value.trim().toUpperCase();
+  if (!token || /\s/.test(token)) return [];
+  return COMMANDS.filter(c => c.name.startsWith(token) || c.aliases?.some(a => a.startsWith(token))).slice(0, 9);
+}
+export function singletExample(): string {
+  return `! Singlet · mm / deg\nLEN NEW\nTIT 'BK7 singlet'\nINS S2\nRDY S1 50\nTHI S1 5\nGLA S1 N-BK7\nRDY S2 -50\nGLA S2 AIR\nSTO S1\nEPD 20\nWL 486.1327nm 587.5618nm 656.2725nm\nREF 2\nYAN 0 5 10\nPIM\nFIR\nVIE; GO`;
+}

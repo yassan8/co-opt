@@ -1,0 +1,30 @@
+.broadband-settings { margin: 12px 16px; border: 1px solid #d6deed; border-radius: 8px; padding: 10px 12px; color: #26334e; font: inherit; }
+.broadband-settings summary { cursor: pointer; font-weight: 600; }
+.broadband-settings summary small { margin-left: 12px; color: #65738e; font-weight: 400; }
+.broadband-settings fieldset { border: 0; margin: 12px 0 0; padding: 0; min-width: 0; }
+.broadband-settings__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 18px; }
+.broadband-settings section { min-width: 0; }
+.broadband-settings h3 { font-size: 13px; margin: 0 0 10px; }
+.broadband-settings label { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; font-size: 12px; }
+.broadband-settings input, .broadband-settings select, .broadband-settings textarea { box-sizing: border-box; min-width: 0; width: 100%; font: inherit; padding: 6px 8px; border: 1px solid #cbd5e5; border-radius: 5px; color: inherit; background: white; }
+.broadband-settings textarea { resize: vertical; }
+.broadband-settings button { font: inherit; padding: 6px 10px; width: auto; cursor: pointer; }
+.broadband-settings__pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: end; }
+.broadband-settings__pair button { margin-bottom: 8px; }
+.broadband-settings p { font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.broadband-settings__checks { border-top: 1px solid #d6deed; margin: 12px 0; }
+.broadband-settings [role="alert"] { color: #a22121; }
+.grating-profile-editor { border-left: 2px solid #cbd5e5; padding-left: 10px; }
+.grating-profile-editor details { margin: 12px 0; }
+.rcwa-editor { border-top: 1px solid #d6deed; margin-top: 14px; padding-top: 14px; }
+.rcwa-editor__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 20px; }
+.rcwa-editor h4 { margin: 6px 0 10px; font-size: 12px; }
+.rcwa-editor legend { font-size: 12px; font-weight: 600; }
+.rcwa-editor__results { overflow-x: auto; }
+.rcwa-editor__results table { min-width: 740px; }
+.rcwa-editor__results td { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.grating-profile-preview { width: 100%; border-collapse: collapse; font-size: 12px; margin: 8px 0; }
+.grating-profile-preview th, .grating-profile-preview td { padding: 5px; text-align: right; border-bottom: 1px solid #d6deed; }
+.coherent-spectral-comparison { display: block; margin: 0 16px 12px; padding: 12px; }
+.coherent-spectral-comparison h3 { margin: 0 0 8px; font-size: 14px; }
+.coherent-spectral-comparison p { margin: 6px 0; font-size: 12px; line-height: 1.5; }

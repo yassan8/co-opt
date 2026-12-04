@@ -6,10 +6,11 @@
 import { BLOCK_SCHEMA_VERSION, deriveBlocksFromLegacyOpticalSystemRows } from '../data/block-schema.ts';
 import { loadSystemConfigurations, loadPersistedSystemConfigurations, saveSystemConfigurations, clearAllPersistedState, shouldPreferImportedOpticalRows } from '../data/table-configuration.ts';
 import { parseZMXArrayBufferToOpticalSystemRows } from '../import-export/zemax-import.ts';
+import { readOptalixInterferometer } from '../import-export/optalix-interferometer.ts';
 import { getLoadedFileName, setLoadedFileName } from './loaded-file-storage.ts';
 import { openJsonFromNativeDialog, openTextFromNativeDialog, saveJsonFromNativeDialog, saveTextFromNativeDialog } from '../src/desktop/adapters/file.ts';
 import { basenameFromPath, isTauriRuntime } from '../src/desktop/runtime.ts';
-import { generateZmxText, getNewProjectTemplate, parseZmxText, readDesktopSetting, recommendWavefrontGrid, runAnalysisPreview, writeDesktopSetting } from '../src/desktop/ipc/client.ts';
+import { generateZmxText, getNewProjectTemplate, parseZmxText, writeTextFile, readDesktopSetting, recommendWavefrontGrid, runAnalysisPreview, writeDesktopSetting } from '../src/desktop/ipc/client.ts';
 import { getOrCreateCooptWindowSyncSenderId } from '../core/window-facade.ts';
 import { loadBundledExampleProjectJson } from '../utils/default-project-loader.ts';
 import { buildShareUrlFromCompressedString, encodeAllDataToCompressedString } from '../utils/url-share.ts';
@@ -514,6 +515,7 @@ export function handleNewFile(): void {
           if (typeof (window as any).__loadAllDataObjectIntoApp === 'function') {
             await (window as any).__loadAllDataObjectIntoApp(project, { filename: 'new-project-template.json' });
           }
+          projectSaveTarget = undefined;
           setLoadedFileName('new-project-template.json');
           try {
             window.dispatchEvent(new CustomEvent('coopt:loaded-file-updated'));
@@ -528,6 +530,7 @@ export function handleNewFile(): void {
     }
 
     console.log('🔵 [New File] Clearing localStorage and creating default configuration...');
+    projectSaveTarget = undefined;
     clearAllPersistedState();
     
     const defaultConfig = {
@@ -842,55 +845,75 @@ function announceShareUrlLength(urlLength: number): void {
   } catch (_) {}
 }
 
+interface ProjectFileHandle {
+  name: string;
+  createWritable(): Promise<{ write(content: string): Promise<void>; close(): Promise<void>; abort(): Promise<void> }>;
+}
+let projectSaveTarget: { name: string; path?: string; handle?: ProjectFileHandle } | undefined;
+let projectSaveInProgress = false;
+
 export function handleSave(): void {
+  void saveProject(false);
+}
+
+export function handleSaveAs(): void {
+  void saveProject(true);
+}
+
+async function saveProject(saveAs: boolean): Promise<void> {
+  if (projectSaveInProgress) return;
+  projectSaveInProgress = true;
   try {
-    if (document.activeElement) (document.activeElement as HTMLElement).blur();
-
-    const allData = buildAllDataForExport();
-    const serialized = JSON.stringify(allData, null, 2);
-
+    (document.activeElement as HTMLElement | null)?.blur();
+    const serialized = JSON.stringify(buildAllDataForExport(), null, 2);
+    const loadedName = getLoadedFileName();
+    const existing = !saveAs && projectSaveTarget?.name === loadedName ? projectSaveTarget : undefined;
+    let filename = (loadedName || 'optical_system_data.json').replace(/\.(otx|zmx)$/i, '');
+    if (!/\.json$/i.test(filename)) filename += '.json';
     if (isTauriRuntime()) {
-      (async () => {
-        try {
-          const savedPath = await saveJsonFromNativeDialog(serialized);
-          if (!savedPath) return;
-          const filename = basenameFromPath(savedPath);
-          setLoadedFileName(filename);
-          try {
-            window.dispatchEvent(new CustomEvent('coopt:loaded-file-updated'));
-          } catch (_) {}
-          console.log('✅ データが保存されました:', savedPath);
-        } catch (nativeErr) {
-          console.error('❌ Native save failed:', nativeErr);
-          alert(`Native save failed: ${(nativeErr as Error)?.message || String(nativeErr)}`);
-        }
-      })();
-      return;
+      const path = existing?.path
+        ? (await writeTextFile({ path: existing.path, content: serialized })).path
+        : await saveJsonFromNativeDialog(serialized, filename);
+      if (!path) return;
+      filename = basenameFromPath(path);
+      projectSaveTarget = { name: filename, path };
+    } else if (existing?.handle || typeof w.showSaveFilePicker === 'function') {
+      const handle: ProjectFileHandle = existing?.handle ?? await w.showSaveFilePicker({
+        suggestedName: filename,
+        types: [{ description: 'JSON', accept: { 'application/json': ['.json'] } }],
+      });
+      const writer = await handle.createWritable();
+      try {
+        await writer.write(serialized);
+        await writer.close();
+      } catch (error) {
+        await writer.abort().catch(() => undefined);
+        throw error;
+      }
+      filename = handle.name;
+      projectSaveTarget = { name: filename, handle };
+    } else {
+      if (saveAs) {
+        const entered = window.prompt('JSON filename', filename)?.trim();
+        if (!entered) return;
+        filename = /\.json$/i.test(entered) ? entered : `${entered}.json`;
+      }
+      const url = URL.createObjectURL(new Blob([serialized], { type: 'application/json' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      projectSaveTarget = undefined;
     }
-
-    const loadedFileName = getLoadedFileName();
-    let filename = 'optical_system_data.json';
-    if (loadedFileName) {
-      filename = loadedFileName;
-    }
-    if (!filename.endsWith('.json')) filename += '.json';
-
-    const blob = new Blob([serialized], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    a.click();
-    URL.revokeObjectURL(url);
-    
     setLoadedFileName(filename);
-    try {
-      window.dispatchEvent(new CustomEvent('coopt:loaded-file-updated'));
-    } catch (_) {}
-    console.log('✅ データが保存されました:', filename);
-  } catch (err) {
-    console.error('❌ Failed to save:', err);
-    alert(`Save failed: ${(err as Error)?.message || String(err)}`);
+    window.dispatchEvent(new CustomEvent('coopt:loaded-file-updated'));
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') return;
+    console.error('Failed to save:', error);
+    alert(`Save failed: ${(error as Error)?.message || String(error)}`);
+  } finally {
+    projectSaveInProgress = false;
   }
 }
 
@@ -906,6 +929,7 @@ export async function handleLoadExample(fileName: string): Promise<void> {
       const ok = await (window as any).__loadAllDataObjectIntoApp(data, { filename: normalizedFileName });
       if (!ok) throw new Error(`Example project load returned false (${normalizedFileName}).`);
     }
+    projectSaveTarget = undefined;
     setLoadedFileName(normalizedFileName);
     try {
       window.dispatchEvent(new CustomEvent('coopt:loaded-file-updated'));
@@ -940,6 +964,7 @@ export function handleLoad(): void {
           }
         }
         setLoadedFileName(loadedFilename);
+        projectSaveTarget = { name: loadedFilename, path: picked.path };
         try {
           window.dispatchEvent(new CustomEvent('coopt:loaded-file-updated'));
         } catch (_) {}
@@ -1017,6 +1042,7 @@ export function handleLoad(): void {
           throw new Error(reason ? `App loader returned false (${reason}).` : 'App loader returned false (reason unavailable; reload app and retry).');
         }
       }
+      projectSaveTarget = undefined;
       setLoadedFileName(file.name);
       try {
         window.dispatchEvent(new CustomEvent('coopt:loaded-file-updated'));
@@ -1334,7 +1360,7 @@ export function handleImportZemax(): void {
     (async () => {
       try {
         const picked = await openTextFromNativeDialog({
-          filters: [{ name: 'Zemax', extensions: ['zmx'] }],
+          filters: [{ name: 'Zemax / OpTaliX', extensions: ['zmx', 'otx'] }],
         });
         if (!picked) return;
 
@@ -1423,8 +1449,10 @@ export function handleImportZemax(): void {
             source: sourceRows,
             object: objectRows,
             opticalSystem: rows,
+            interferometerPrescription: /^\s*INT2P\s/m.test(picked.content)
+              ? { name: syntheticFile.name, design: readOptalixInterferometer(picked.content) } : undefined,
             meritFunction: [],
-            systemData: { referenceFocalLength: '' },
+            systemData: { referenceFocalLength: '', entrancePupilDiameterMm: parsed.entrancePupilDiameterMm },
             metadata: {
               created: now,
               modified: now,
@@ -1444,6 +1472,7 @@ export function handleImportZemax(): void {
           throw new Error('App loader is not ready. Please reload and try again.');
         }
         const loaded = await (window as any).__loadAllDataObjectIntoApp(payload, { filename: syntheticFile.name });
+        if (loaded) projectSaveTarget = undefined;
         if (!loaded) {
           throw new Error('Zemax import parsed, but app load step returned false.');
         }
@@ -1515,7 +1544,7 @@ export function handleImportZemax(): void {
 
   const input = document.createElement('input');
   input.type = 'file';
-  input.accept = '.zmx';
+  input.accept = '.zmx,.otx';
   
   input.onchange = async (e: Event) => {
     const target = e.target as HTMLInputElement;
@@ -1530,6 +1559,7 @@ export function handleImportZemax(): void {
     try {
       console.log('📥 [Zemax Import] Selected file:', file.name, `(${file.size} bytes)`);
       const arrayBuffer = await file.arrayBuffer();
+      const otx = /\.otx$/i.test(file.name) ? new TextDecoder().decode(arrayBuffer) : '';
       const now = new Date().toISOString();
       const parsed: any = parseZMXArrayBufferToOpticalSystemRows(arrayBuffer);
 
@@ -1595,8 +1625,10 @@ export function handleImportZemax(): void {
           source: sourceRows,
           object: objectRows,
           opticalSystem: rows,
+          interferometerPrescription: /^\s*INT2P\s/m.test(otx)
+            ? { name: file.name, design: readOptalixInterferometer(otx) } : undefined,
           meritFunction: [],
-          systemData: { referenceFocalLength: '' },
+          systemData: { referenceFocalLength: '', entrancePupilDiameterMm: parsed.entrancePupilDiameterMm },
           metadata: {
             created: now,
             modified: now,
@@ -1616,6 +1648,7 @@ export function handleImportZemax(): void {
         throw new Error('App loader is not ready. Please reload and try again.');
       }
       const loaded = await (window as any).__loadAllDataObjectIntoApp(payload, { filename: file.name });
+      if (loaded) projectSaveTarget = undefined;
       if (!loaded) {
         throw new Error('Zemax import parsed, but app load step returned false.');
       }

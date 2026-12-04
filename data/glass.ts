@@ -734,6 +734,27 @@ const priceIndexNormalization = {
 
 export const miscellaneousDB = [
   {
+    name: 'SILICA',
+    nd: 1.45846,
+    vd: 67.8,
+    manufacturer: 'Special',
+    sellmeier: { A1: 0.473115591, A2: 0.631038719, A3: 0.906404498, B1: 0.0129957170, B2: 0.00412809220, B3: 98.7685322 },
+  },
+  {
+    name: 'SF5',
+    nd: 1.6727,
+    vd: 32.2,
+    manufacturer: 'Schott',
+    sellmeier: { A1: 1.46141885, A2: 0.247713019, A3: 0.949995832, B1: 0.0111826126, B2: 0.0508594669, B3: 112.041888 },
+  },
+  {
+    name: 'SF10',
+    nd: 1.72825,
+    vd: 28.41,
+    manufacturer: 'Schott',
+    sellmeier: { A1: 1.61625977, A2: 0.259229334, A3: 1.07762317, B1: 0.0127534559, B2: 0.0581983954, B3: 116.607680 },
+  },
+  {
     "name": "null",
     "nd": 1,
     "vd": 1e10,

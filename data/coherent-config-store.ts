@@ -100,7 +100,7 @@ function announce(detail: CoherentUpdateDetail): void {
   }
 }
 
-function applyHybridDesignToConfiguration(active: any, design: CoherentAssemblyDesign): void {
+export function applyHybridDesignToConfiguration(active: any, design: CoherentAssemblyDesign): void {
   const blocks = Array.isArray(active?.blocks) ? active.blocks : [];
   active.assemblyRoutingMode = design.routingMode === 'automatic-scene' ? 'automatic-scene' : 'engineered-paths';
   const byId = new Map<string, any>(blocks.map((block: any) => [String(block?.blockId ?? ''), block]));
@@ -120,6 +120,18 @@ function applyHybridDesignToConfiguration(active: any, design: CoherentAssemblyD
     parameters.depthMm = component.dimensions?.depthMm;
     if (component.dimensions?.apertureDiameterMm !== undefined) parameters.apertureDiameterMm = component.dimensions.apertureDiameterMm;
     parameters.dimensionConfidence = component.dimensionConfidence;
+    parameters.spectralTransfer = component.spectralTransfer ? clone(component.spectralTransfer) : undefined;
+    if (component.kind === 'reflection-grating') {
+      parameters.gratingResponseModel = component.rcwaGrating ? 'rcwa' : component.gratingProfile ? 'scalar-profile' : 'legacy';
+      parameters.rcwaGrating = component.rcwaGrating ? clone(component.rcwaGrating) : undefined;
+      if (component.gratingProfile) Object.assign(parameters, {
+        grooveProfile: component.gratingProfile.kind, grooveDutyCycle: component.gratingProfile.dutyCycle,
+        grooveDepthUm: component.gratingProfile.depthUm, blazeAngleDeg: component.gratingProfile.blazeAngleDeg,
+        substrateReflectivity: component.gratingProfile.reflectivity,
+      });
+      parameters.gratingModelName = component.metadata?.gratingModelName;
+      if (Number(component.metadata?.grooveDensityLinesPerMm) > 0) parameters.grooveDensityLinesPerMm = Number(component.metadata.grooveDensityLinesPerMm);
+    }
   }
 
   for (const source of design.sources?.length ? design.sources : [design.source]) {
@@ -129,6 +141,8 @@ function applyHybridDesignToConfiguration(active: any, design: CoherentAssemblyD
       centerWavelengthNm: source.centerWavelengthNm, minWavelengthNm: source.minWavelengthNm,
       maxWavelengthNm: source.maxWavelengthNm, bandwidthFwhmNm: source.bandwidthFwhmNm,
       spectralSamples: source.spectralSamples, totalPowerW: source.totalPowerW,
+      spectralShape: source.spectralShape, spectrumCsv: source.spectrumCsv,
+      spectralIntegration: source.spectralIntegration, spectrumProvenance: source.spectrumProvenance,
       beamDiameterMm: source.beamDiameterMm, divergenceDeg: source.divergenceDeg,
       spatialProfile: source.spatialProfile, coherenceGroupId: source.coherenceGroupId,
       repetitionRateHz: source.repetitionRateHz, ceoFrequencyHz: source.ceoFrequencyHz,
@@ -146,6 +160,12 @@ function applyHybridDesignToConfiguration(active: any, design: CoherentAssemblyD
       saturationElectrons: detector.saturationElectrons, bitDepth: detector.bitDepth, frontOnly: detector.frontOnly,
       samplingRateHz: detector.samplingRateHz, detectionBandwidthHz: detector.detectionBandwidthHz,
       integrationTimeS: detector.integrationTimeS, sampleCount: detector.sampleCount,
+      quantumEfficiencyCurve: detector.quantumEfficiency && detector.quantumEfficiency.length > 1 ? clone(detector.quantumEfficiency) : undefined,
+      quantumEfficiencyOutside: detector.quantumEfficiencyOutside,
+      quantumEfficiencyProvenance: detector.quantumEfficiencyProvenance,
+      measurementHeightRangeMm: detector.measurementHeightRangeMm,
+      targetHeightResolutionUm: detector.targetHeightResolutionUm,
+      detectorModel: detector.detectorModel,
     });
   }
   const gratingBlock = byId.get(String(design.grating?.componentId ?? ''));
@@ -153,7 +173,7 @@ function applyHybridDesignToConfiguration(active: any, design: CoherentAssemblyD
     grooveDensityLinesPerMm: design.grating.grooveDensityLinesPerMm,
     incidenceAngleDeg: design.grating.incidenceAngleDeg, order: design.grating.order,
     allowedOrders: design.grating.allowedOrders, efficiency: design.grating.efficiency,
-    blazeAngleDeg: design.grating.blazeAngleDeg, blazeWavelengthNm: design.grating.blazeWavelengthNm,
+    blazeAngleDeg: design.components.find(c => c.id === design.grating.componentId)?.gratingProfile?.blazeAngleDeg ?? design.grating.blazeAngleDeg, blazeWavelengthNm: design.grating.blazeWavelengthNm,
     detectorMagnification: design.grating.detectorMagnification,
   });
   const splitter = blocks.find((block: any) => block?.blockType === 'BeamSplitter');
