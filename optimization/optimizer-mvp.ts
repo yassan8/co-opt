@@ -12,7 +12,7 @@
  * No UI is added; the entrypoint is exposed as window.OptimizationMVP.
  */
 
-import { primaryTraceRows } from '../data/optical-subsystems';
+import { primaryTraceRows, surfaceIdentity } from '../data/optical-subsystems';
 import { resolvePickups } from '../data/lens-cell-controls';
 import {
   getAssemblyDesignVariableValue,
@@ -495,6 +495,17 @@ async function runOptimizationMvpnative(options = {}) {
   };
 
   const nativeFailure = !!errorMessage;
+  if (!nativeFailure && resp.optimizedRows?.length && systemConfigSnapshot) {
+    const config = getActiveConfigRef(systemConfigSnapshot);
+    const traced = new Map(resp.optimizedRows.filter(r => r.configurationSurfaceId)
+      .map(r => [r.configurationSurfaceId, r]));
+    for (const variable of listDesignVariables(config)) {
+      const parameter = findPrescriptionParameter(config, variable.id);
+      const result = parameter?.row && traced.get(surfaceIdentity(parameter.row));
+      if (result) setDesignVariableValue(config, variable.id, result[parameter.field]);
+    }
+    saveSystemConfigurationsRaw(systemConfigSnapshot);
+  }
 
   try {
     if (Array.isArray(resp.optimizedRows) && resp.optimizedRows.length > 0) {
@@ -507,6 +518,8 @@ async function runOptimizationMvpnative(options = {}) {
 
   return {
     ok: !nativeFailure,
+    systemConfigSnapshot: nativeFailure ? undefined : systemConfigSnapshot,
+    opticalSystemRowsSnapshot: resp.optimizedRows,
     aborted,
     before: Number(resp?.meritBefore) || 0,
     best: Number(resp?.meritAfter) || 0,
@@ -5913,7 +5926,16 @@ export async function runOptimizationMVP(options = {}) {
   // report apparent progress without ever optimizing (for example) MTFT/MTFS.
   // Keep the native fast path for fully supported sets, and use the Web/WASM
   // optimizer whenever the complete merit function cannot be evaluated here.
-  const shouldPreferNativeRoute = canAttemptNativeRoute
+  // The desktop step optimizes one sequential row table. Coupled solves and
+  // placements use the shared evaluator so each trial updates the whole model.
+  const groups = activeCfgForRoute?.opticalSubsystems ?? [];
+  const primary = groups.find(g => g.id === 'sequential' && g.source === 'rows');
+  const supportsNativePrescription = canAttemptNativeRoute && primary && groups.length === 1
+    && systemConfigForRoute.configurations.length === 1 && !activeCfgForRoute.scenarios?.length
+    && !activeCfgForRoute.opticalSurfaces?.length && !listAssemblyDesignVariables(activeCfgForRoute).length
+    && !primary.rows.some(r => Object.values(r.lensCellControls ?? {}).some(c => c.mode === 'S'))
+    && numericRouteVars.every(v => /^(radius|thickness|conic|coef[0-9]+)$/.test(v.key));
+  const shouldPreferNativeRoute = supportsNativePrescription
     && unsupportedNativeOperands.length === 0
     && categoricalMaterialVarsForRoute.length === 0
     && (effectiveOpts.forceNative === true || effectiveOpts.preferNative === true);
@@ -5937,7 +5959,11 @@ export async function runOptimizationMVP(options = {}) {
   // Native route is available on Tauri. `forceNative` keeps strict behavior for
   // benchmarking, while `preferNative` falls back to TS when native startup fails.
   if (shouldPreferNativeRoute) {
-    const nativeResult = await runOptimizationMvpnative(effectiveOpts);
+    const nativeResult = await runOptimizationMvpnative({
+      ...effectiveOpts,
+      opticalSystemRows: primaryTraceRows(activeCfgForRoute),
+      systemConfigSnapshot: systemConfigForRoute,
+    });
     if (effectiveOpts.forceNative === true || nativeResult?.ok !== false || nativeResult?.aborted) {
       return nativeResult;
     }

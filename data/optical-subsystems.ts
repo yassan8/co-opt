@@ -111,6 +111,10 @@ export function createRowSubsystem(name: string, rows: RowSubsystem['rows']): Ro
     rows:rows.map(row=>({...row,configurationSurfaceId:crypto.randomUUID()})), positionMm: [0, 0, 0], rotationDeg: [0, 0, 0] };
 }
 
+export function surfaceIdentity(row: RowSubsystem['rows'][number]): string {
+  return row.configurationSurfaceId ?? 'surface-' + String(row.surfaceNumber ?? row.id);
+}
+
 export function createSequentialPrescription(rows: RowSubsystem['rows']): RowSubsystem {
   return { id: 'sequential', name: 'Optical system', source: 'rows', rows, visible: true,
     positionMm: [0, 0, 0], rotationDeg: [0, 0, 0] };
@@ -119,7 +123,7 @@ export function createSequentialPrescription(rows: RowSubsystem['rows']): RowSub
 /** Render and trace a stop on a powered surface at the same vertex as its refraction. */
 export function sequentialTraceRows(rows: Configuration['opticalSystem']): Configuration['opticalSystem'] {
   return rows.flatMap((surface, index) => {
-    const row = { ...surface };
+    const row = { ...surface, configurationSurfaceId: surfaceIdentity(surface) };
     delete row.__commandStop;
     if (!surface.__commandStop || row['object type'] === 'Stop' || index === 0 || index === rows.length - 1) return [row];
     const stop = {...lensSurface(index, 'Stop'), semidia: surface.__commandStopSemidia ?? surface.semidia};

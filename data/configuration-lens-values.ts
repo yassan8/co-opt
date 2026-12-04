@@ -1,4 +1,4 @@
-import { opticalSubsystems, type RowSubsystem } from './optical-subsystems';
+import { opticalSubsystems, surfaceIdentity, type RowSubsystem } from './optical-subsystems';
 import type { Configuration, SystemConfiguration } from './table-configuration';
 
 export type LensTarget = { groupId: string; surfaceId: string };
@@ -17,9 +17,7 @@ export const lensFieldLabels: Partial<Record<LensField,string>> = {
 
 type StoredValue = { common: LensValue; override?: LensValue };
 type LensRow = RowSubsystem['rows'][number];
-export function surfaceIdentity(row: LensRow): string {
-  return row.configurationSurfaceId ?? 'surface-'+String(row.surfaceNumber ?? row.id);
-}
+export { surfaceIdentity };
 
 export function resolveLensTarget(config: Configuration | undefined, target: LensTarget | null) {
   if (!config || !target) return;

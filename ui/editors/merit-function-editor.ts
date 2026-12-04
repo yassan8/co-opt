@@ -1,4 +1,4 @@
-import { primaryTraceRows } from '../../data/optical-subsystems';
+import { primaryTraceRows, surfaceIdentity } from '../../data/optical-subsystems';
 // Typed window reference to avoid TypeScript 'as any' syntax in compiled output
 declare global {
   interface Window {
@@ -6765,7 +6765,7 @@ class MeritFunctionEditor {
         const config = project?.configurations?.find((c: any) => String(c.id) === String(configId || project.activeConfigId));
         const group = config?.opticalSubsystems?.find((g: any) => g.id === groupId && g.source === 'rows');
         if (!group) return null;
-        const members = new Set(group.rows.map((r: any) => r.configurationSurfaceId).filter(Boolean));
+        const members = new Set(group.rows.map(surfaceIdentity));
         const ids = rows.flatMap((r, i) => members.has(r.configurationSurfaceId) && i > 0 && i < rows.length - 1 ? [i] : []);
         return ids.length ? {kind:'subsystem', value:groupId, startSurf:ids[0], endSurf:ids[ids.length-1], ids:new Set(ids)} : null;
     }
