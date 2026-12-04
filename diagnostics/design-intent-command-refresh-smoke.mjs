@@ -37,6 +37,7 @@ let systemConfig = {
           metadata: {},
         },
       ],
+      opticalSystem: [{ id: 1, radius: 10 }],
       metadata: {},
     },
   ],
@@ -59,6 +60,7 @@ globalThis.undoHistory = { isExecuting: false };
 
 const {
   SetBlockParameterCommand,
+  SetSurfaceFieldCommand,
   AddBlockCommand,
   DeleteBlockCommand,
   SetDesignIntentOptimizeBulkCommand,
@@ -74,12 +76,20 @@ const checks = {
   noLegacyFullReload: counters.loadActiveConfigurationToTables === 0 && counters.refreshAllUI === 0,
   variablePathStayedSelective: counters.helperCalls[0]?.changedPath === 'variables.frontRadius.value'
     && counters.helperCalls[0]?.forceExpandedRows !== true,
+  parameterUndoRefreshesInspector: counters.helperCalls[0]?.refreshBlockInspector === true,
   structuralOpsForceExpandedRows: counters.helperCalls.slice(1).every((entry) => entry?.forceExpandedRows === true),
 };
 
+const surfaceCommand = new SetSurfaceFieldCommand('cfg1', 1, 'radius', 10, 20);
+surfaceCommand.execute();
+const radiusAfterExecute = systemConfig.configurations[0].opticalSystem[0].radius;
+surfaceCommand.undo();
+const radiusAfterUndo = systemConfig.configurations[0].opticalSystem[0].radius;
+checks.surfaceHistoryPersistsConfiguration = radiusAfterExecute === 20 && radiusAfterUndo === 10;
+
 console.log('DI_COMMAND_REFRESH_REPORT', JSON.stringify({ counters, checks }, null, 2));
 
-if (!(checks.helperCallCount === 4 && checks.noLegacyFullReload && checks.variablePathStayedSelective && checks.structuralOpsForceExpandedRows)) {
+if (!(checks.helperCallCount === 4 && checks.noLegacyFullReload && checks.variablePathStayedSelective && checks.parameterUndoRefreshesInspector && checks.structuralOpsForceExpandedRows)) {
   console.error('DI_COMMAND_REFRESH_FAIL', JSON.stringify({ counters, checks }, null, 2));
   process.exit(1);
 }

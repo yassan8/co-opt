@@ -1,0 +1,124 @@
+import { opticalSubsystems, type RowSubsystem } from './optical-subsystems';
+import type { Configuration, SystemConfiguration } from './table-configuration';
+
+export type LensTarget = { groupId: string; surfaceId: string };
+export const poseLensFields = ['decenterX','decenterY','decenterZ','tiltX','tiltY','tiltZ'] as const;
+export type LensField = 'thickness' | 'radius' | 'radiusX' | 'radiusY' | 'material' | 'conic' | 'order' | typeof poseLensFields[number] | `coef${number}`;
+export type LensValue = number | string;
+export type LensScope = 'common' | 'override' | 'reset';
+export const lensFields: LensField[] = ['thickness','radius','radiusX','radiusY','material','conic',
+  ...Array.from({length:10},(_,i): LensField=>`coef${i+1}`), ...poseLensFields, 'order'];
+
+export const lensFieldLabels: Partial<Record<LensField,string>> = {
+  thickness:'Thickness (mm)',radius:'Radius (mm)',radiusX:'X radius (mm)',radiusY:'Y radius (mm)',material:'Material',conic:'Conic',
+  decenterX:'Decenter X (mm)',decenterY:'Decenter Y (mm)',decenterZ:'Decenter Z (mm)',
+  tiltX:'Tilt X (deg)',tiltY:'Tilt Y (deg)',tiltZ:'Tilt Z (deg)',order:'Transform order',
+};
+
+type StoredValue = { common: LensValue; override?: LensValue };
+type LensRow = RowSubsystem['rows'][number];
+export function surfaceIdentity(row: LensRow): string {
+  return row.configurationSurfaceId ?? 'legacy:'+JSON.stringify([row.surfaceNumber ?? row.id,row['object type']??'',row.comment??'']);
+}
+
+export function resolveLensTarget(config: Configuration | undefined, target: LensTarget | null) {
+  if (!config || !target) return;
+  const group = opticalSubsystems(config).find(group=>group.id===target.groupId);
+  if (group?.source !== 'rows') return;
+  const rows = group.rows.filter(row=>surfaceIdentity(row)===target.surfaceId);
+  if (rows.length===1) return {group,row:rows[0],index:group.rows.indexOf(rows[0])};
+}
+
+export function lensValue(row: LensRow, field: LensField): LensValue {
+  if (field==='order') {
+    const order=Number(row.order ?? row.coef1 ?? 0);
+    return order===0 ? 0 : 1;
+  }
+  const raw = row[field] ?? row.parameters?.[field] ?? (field==='radiusX'||field==='radiusY'?row.radius:undefined);
+  if(field==='material') return String(raw??'AIR');
+  return /^(inf(?:inity)?|∞)$/i.test(String(raw)) ? 'INF' : Number(raw??0);
+}
+
+export function asphereFamily(row: LensRow) {
+  const type=String(row.surfType??'');
+  return /qcon/i.test(type)?'qcon':/aspher.*odd/i.test(type)?'odd':/aspher/i.test(type)?'even':'';
+}
+export function supportsLensField(row: LensRow, field: LensField) {
+  if (poseLensFields.some(key=>key===field)) return true;
+  if (field==='order') return /coord/i.test(row.surfType);
+  if(field==='conic'||field.startsWith('coef')) return !!asphereFamily(row);
+  if(field==='radiusX'||field==='radiusY') return row.surfType==='Toric';
+  if(field==='radius' && row.surfType==='Toric') return false;
+  return !/coord/i.test(row.surfType);
+}
+
+const fieldFamily=(row:LensRow,field:LensField)=>field==='conic'||field.startsWith('coef')?asphereFamily(row):'';
+export function lensValueState(row: LensRow, field: LensField): StoredValue | undefined {
+  return row.configurationLensValues?.[fieldFamily(row,field)+':'+field];
+}
+
+export function editConfigurationLensValue(project: SystemConfiguration, target: LensTarget, field: LensField, scope: LensScope, value?: LensValue, configId=project.activeConfigId) {
+  if (!lensFields.includes(field)) throw Error('Unsupported lens field.');
+  if (scope!=='reset' && field==='order' && value!==0 && value!==1) throw Error('Transform order must be 0 or 1.');
+  const acceptsInfinity = field==='thickness'||field.startsWith('radius');
+  if (scope!=='reset' && !(field==='material' ? typeof value==='string' && !!value.trim()
+    : typeof value==='number' && Number.isFinite(value) || acceptsInfinity && value==='INF')) {
+    throw Error('Enter a valid value for this surface.');
+  }
+  const source = resolveLensTarget(project.configurations.find(c=>String(c.id)===String(configId)),target);
+  const family = source && fieldFamily(source.row,field);
+  const members = project.configurations.flatMap(config=>{
+    const resolved = resolveLensTarget(config,target);
+    return resolved && supportsLensField(resolved.row,field) && fieldFamily(resolved.row,field)===family ? [{config,row:resolved.row}] : [];
+  });
+  const active = members.find(({config})=>String(config.id)===String(configId));
+  if (!active) throw Error('The selected surface or field is unused in this configuration.');
+  const controlKey=(fieldFamily(active.row,field) ? fieldFamily(active.row,field)+':' : '')+field;
+  if(active.row.lensCellControls?.[controlKey]?.mode==='S') throw Error('S の値は参照面から計算します。値を入力するには固定に戻してください。');
+  const common = members.map(({row})=>lensValueState(row,field)?.common).find(v=>v!==undefined) ?? lensValue(active.row,field);
+  const nextCommon = scope==='common' ? value! : common;
+  for (const member of members) {
+    const {row,config} = member;
+    if(row.lensCellControls?.[controlKey]?.mode==='S') continue;
+    const previous = lensValue(row,field);
+    const saved = lensValueState(row,field);
+    // Existing unequal prescriptions start as overrides without changing their effective values.
+    let override = saved ? saved.override : previous===common ? undefined : previous;
+    if (member===active && scope==='override') override = value;
+    if (member===active && scope==='reset') override = undefined;
+    const next = override ?? nextCommon;
+    if ((next!==previous || !saved && member===active) && config.metadata?.locked) throw Error('An affected configuration is locked.');
+    row.configurationSurfaceId = target.surfaceId;
+    row.configurationLensValues = {...row.configurationLensValues,[family+':'+field]:{common:nextCommon,...(override!==undefined?{override}:{})}};
+    if (next!==previous) {
+      row[field] = next;
+      if(field==='radiusY' && row.surfType==='Toric') row.radius=next;
+    }
+  }
+}
+
+export function parseLensValue(field: LensField, raw: string): LensValue {
+  const value=raw.trim();
+  if(!value) throw Error('Enter a value.');
+  if(field==='material') return value;
+  return /^(inf(?:inity)?|∞)$/i.test(value)?'INF':Number(value);
+}
+
+export function lensFieldByName(name: string): LensField | undefined {
+  const aliases: Record<string,LensField> = {K:'conic',RADIUS:'radius',RADIUSX:'radiusX',RADIUSY:'radiusY',MATERIAL:'material',THICKNESS:'thickness'};
+  return aliases[name.toUpperCase()] ?? [...poseLensFields,'order' as const].find(key=>key.toUpperCase()===name.toUpperCase());
+}
+
+export function invalidateLensRequirements(project: SystemConfiguration, affectedIds: ReadonlySet<string>) {
+  const changed = new Set<string>();
+  const configurations = project.configurations;
+  project.systemRequirements = (project.systemRequirements??[]).map(row=>{
+    const hint=String(row.configId??'').trim();
+    const configId=hint ? configurations.find(config=>String(config.id)===hint)?.id
+      ?? configurations.find(config=>config.name===hint)?.id : project.activeConfigId;
+    if(!affectedIds.has(String(configId))||row.rowType==='memo'||row.enabled===false||!row.operand||Number(row.weight??1)<=0)return row;
+    changed.add(String(row.id));
+    return {...row,current:null,status:'Pending',_lensEvaluationRevision:crypto.randomUUID(),_violation:null,_contribution:null,score:null};
+  });
+  return changed;
+}

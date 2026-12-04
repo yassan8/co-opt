@@ -1806,7 +1806,7 @@ tableOpticalSystem.on("cellEdited", function(cell){
       try {
         if (window.undoHistory && window.SetSurfaceFieldCommand && !window.undoHistory.isExecuting) {
           const sysConfig = window.loadSystemConfigurations();
-          const activeConfigId = sysConfig.activeConfiguration;
+          const activeConfigId = sysConfig.activeConfigId;
           const command = new window.SetSurfaceFieldCommand(
             activeConfigId,
             rowData.id,

@@ -1,4 +1,6 @@
 import { uiText } from '../../shared/ui-language';
+import { parseSourceSpectrum, withSourceSpectrum } from '../../../analysis/broadband-spectrum';
+import { applyHybridDesignToConfiguration, readActiveCoherentDesign } from '../../../data/coherent-config-store';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   DEFAULT_FIELD_SET_ID,
@@ -156,13 +158,48 @@ function AnalysisSetToolbar({ kind }: { kind: AnalysisSetKind }) {
 }
 
 export function SourceSection() {
+  const [status, setStatus] = useState('');
+  const [error, setError] = useState('');
+  const current = getActiveConfigurationSnapshot()?.importedSourceSpectrum;
   return (
     <section className="source-section source-field-section ide-section-card" aria-label={uiText("Source")}>
       <AnalysisSetToolbar kind="source" />
       <div className="source-object-toolbar ide-toolbar window-commandbar" role="toolbar" aria-label={uiText("Source controls")}>
         <button id="add-source-btn" className="window-primary-action" type="button">{uiText("Add source")}</button>
         <button id="delete-source-btn" className="window-quiet-action" type="button">{uiText("Delete selected")}</button>
+        <label>{uiText('Import spectrum (CSV / TSV)')} <input type="file" accept=".csv,.tsv,.txt" onChange={async event => {
+          const file = event.currentTarget.files?.[0];
+          event.currentTarget.value = '';
+          if (!file) return;
+          try {
+            const table = parseSourceSpectrum(await file.text());
+            const system = loadSystemConfigurations();
+            const config = system.configurations.find(item => String(item.id) === String(system.activeConfigId));
+            if (!config) throw new Error('No active optical configuration.');
+            const { design } = readActiveCoherentDesign();
+            const broadband = design.sources?.find(source => source.kind !== 'frequency-comb');
+            if (broadband?.componentId) {
+              const next = withSourceSpectrum(broadband, table);
+              design.sources = design.sources?.map(source => source.componentId === broadband.componentId ? next : source);
+              if (design.source.componentId === broadband.componentId) design.source = next;
+              applyHybridDesignToConfiguration(config, design);
+            }
+            config.importedSourceSpectrum = table;
+            delete config.meridionalScan;
+            delete config.meridionalScanComparison;
+            delete config.cameraScanStudy;
+            saveSystemConfigurations(system);
+            setError('');
+            setStatus(`${table[0].wavelengthNm}–${table[table.length - 1].wavelengthNm} nm · ${table.length}`);
+            window.dispatchEvent(new CustomEvent('coopt:system-configurations-updated'));
+          } catch (cause) {
+            setStatus('');
+            setError(cause instanceof Error ? cause.message : String(cause));
+          }
+        }} /></label>
       </div>
+      {error && <p role="alert">{error}</p>}
+      {(status || current?.length) && <p role="status">{status || `${current![0].wavelengthNm}–${current![current!.length - 1].wavelengthNm} nm · ${current!.length}`}</p>}
       <div id="table-source" className="ide-table-container"></div>
     </section>
   );

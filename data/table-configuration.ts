@@ -16,6 +16,8 @@ import { getGlassDataWithSellmeier, getPrimaryWavelength } from './glass.ts';
 import { tryLoadPersistedTableData as tryLoadPersistedSystemRequirementsTableData } from './table-system-requirements.ts';
 import { normalizeCoherentAssemblyDesign, type CoherentAssemblyDesign } from '../analysis/coherent-assembly.ts';
 import { migrateLegacyCoherentDesign } from '../analysis/hybrid-design.ts';
+import { resolvePickups } from './lens-cell-controls';
+import { invalidateLensRequirements } from './configuration-lens-values';
 
 // Block interface (for type safety with block-schema)
 interface Block {
@@ -61,6 +63,7 @@ export function shouldPreferImportedOpticalRows(cfg: any): boolean {
 function isPlaceholderThreeBlockConfig(cfg: any): boolean {
   try {
     if (!cfg || typeof cfg !== 'object') return false;
+    if (cfg.opticalSubsystems?.length || cfg.interferometerPrescription) return false;
     const blocks = Array.isArray(cfg.blocks) ? cfg.blocks : [];
     if (blocks.length !== 3) return false;
     const blockTypes = blocks.map((b: any) => String(b?.blockType ?? '').trim()).sort();
@@ -75,7 +78,7 @@ function isPlaceholderThreeBlockConfig(cfg: any): boolean {
   }
 }
 
-function isPlaceholderThreeBlockSystemConfig(systemConfig: any): boolean {
+export function isPlaceholderThreeBlockSystemConfig(systemConfig: any): boolean {
   try {
     const cfgs = Array.isArray(systemConfig?.configurations) ? systemConfig.configurations : [];
     if (cfgs.length !== 1) return false;
@@ -387,6 +390,7 @@ function backfillMissingGlassPropertiesForConfiguration(cfg: any): void {
 
 interface SystemData {
   referenceFocalLength?: string | number;
+  optalixReferenceSphereRadiusMm?: number;
   entrancePupilDiameterMm?: number | null;
   paraxialWorkingFNumber?: number | null;
 }
@@ -585,6 +589,24 @@ export function persistRowsToActiveAnalysisSet(kind: 'source' | 'field', rows: a
 }
 
 export interface Configuration {
+  opticalSubsystems?: import('./optical-subsystems').OpticalSubsystem[];
+  subsystemConnections?: import('./optical-subsystems').SubsystemConnection[];
+  subsystemRouting?: 'explicit';
+  scanAirIndex?: import('../analysis/interferometer-prescription-trace').AirIndexTable;
+  interferometerPrescription?: {
+    name: string;
+    design: import('../import-export/optalix-interferometer').OptalixInterferometerPrescription;
+    airIndex?: import('../analysis/interferometer-prescription-trace').AirIndexTable;
+  };
+  importedSourceSpectrum?: import('../analysis/broadband-spectrum').SourceSpectrumTable;
+  meridionalScanSettings?: Omit<import('../analysis/meridional-camera-scan').MeridionalScanRequest, 'design' | 'airIndex' | 'source' | 'model'>;
+  meridionalScan?: import('../analysis/calibrated-camera-scan').CameraScanBundle | import('../analysis/calibrated-camera-scan').PackedCameraScan;
+  cameraScanStudy?: import('../analysis/calibrated-camera-scan').CameraScanStudy;
+  meridionalScanComparison?: import('../analysis/calibrated-camera-scan').CameraScanComparison[];
+  connectedScanComparison?: {
+    referenceFile: string; calibrationMismatches: number;
+    rows: {gapUm:number; pixels:number; unequalPixels:number; maxSignalDn:number; signalRmsDn:number; positions:number; maxHeightUm:number; heightRmsUm:number}[];
+  };
   id: number | string;
   name: string;
   schemaVersion: string;
@@ -810,6 +832,16 @@ export function saveSystemConfigurations(systemConfig: SystemConfiguration): voi
         normalizeLensSectionAnalysisInputs(cfg);
       }
     } catch (_) {}
+    // Source-table edits and project imports also pass here, outside the LDE undo transaction.
+    const solvedConfigs=new Set<string>();
+    for(const cfg of configToSave.configurations) if(resolvePickups(cfg)) {
+      solvedConfigs.add(String(cfg.id));
+      delete cfg.meridionalScan;
+      delete cfg.meridionalScanComparison;
+      delete cfg.connectedScanComparison;
+      delete cfg.cameraScanStudy;
+    }
+    if(solvedConfigs.size) invalidateLensRequirements(configToSave,solvedConfigs);
     try {
       w.__cooptSystemConfig = cloneSystemConfiguration(configToSave) ?? configToSave;
     } catch (_) {
@@ -1385,6 +1417,12 @@ export function addConfiguration(name: string): number {
   const activeConfig = getActiveConfiguration();
   if (activeConfig) {
     newConfig.blocks = JSON.parse(JSON.stringify(activeConfig.blocks ?? []));
+    if (activeConfig.opticalSubsystems) newConfig.opticalSubsystems = structuredClone(activeConfig.opticalSubsystems);
+    if (activeConfig.interferometerPrescription) {
+      newConfig.interferometerPrescription = structuredClone(activeConfig.interferometerPrescription);
+    }
+    if (activeConfig.importedSourceSpectrum) newConfig.importedSourceSpectrum = structuredClone(activeConfig.importedSourceSpectrum);
+    if (activeConfig.meridionalScanSettings) newConfig.meridionalScanSettings = structuredClone(activeConfig.meridionalScanSettings);
     newConfig.source = JSON.parse(JSON.stringify(activeConfig.source ?? []));
     newConfig.object = JSON.parse(JSON.stringify(activeConfig.object ?? []));
     newConfig.opticalSystem = JSON.parse(JSON.stringify(activeConfig.opticalSystem ?? []));

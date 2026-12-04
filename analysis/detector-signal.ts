@@ -1,5 +1,6 @@
 import type { CoherentDetectorSpec } from './coherent-assembly.ts';
 import { reconstructCoherentRayField } from './coherent-ray-field.ts';
+import { interpolateSpectrum, validateSpectralTable, transformLimitedHeightFwhmUm } from './broadband-spectrum.ts';
 
 const PLANCK_J_S = 6.62607015e-34;
 const LIGHT_M_S = 299792458;
@@ -39,6 +40,9 @@ export interface CoherentDetectorFieldSample {
   opticalPathLengthMm?: number;
   /** Reference-arm OPL gradient encoded on final Detector local Y. */
   detectorDelaySlopeMmPerMm?: number;
+  /** Additional coating/diffraction-efficiency phase, excluding geometric grating phase and OPL. */
+  coatingPhaseRad?: number;
+  broadbandQuadrature?: boolean;
   pixelX: number;
   pixelY: number;
   coherenceGroupId: string;
@@ -63,6 +67,8 @@ export interface CoherentFieldDetectorSignal {
 }
 
 export interface DetectorLinearOpdCameraRaster {
+  electronsPerPixel?: Float64Array;
+  transformLimitedHeightFwhmUm?: number;
   width: number;
   height: number;
   powerWPerPixel: Float64Array;
@@ -120,6 +126,8 @@ export function synthesizeDetectorLinearOpdCameraRaster(options: {
   cameraXMax: number;
   maximumWidth?: number;
   maximumHeight?: number;
+  /** New broadband mode: phase-preserving pupil sum, pixel-area integration and QE-weighted electrons. */
+  integratePixelResponse?: boolean;
 }): DetectorLinearOpdCameraRaster | null {
   const detectorWidth = Math.max(1, Math.round(finite(options.detector.pixelCountX, 1)));
   const detectorHeight = Math.max(1, Math.round(finite(options.detector.pixelCountY, 1)));
@@ -153,6 +161,8 @@ export function synthesizeDetectorLinearOpdCameraRaster(options: {
     interferenceAmplitude: number;
     weightedOpdMm: number;
     weightedSlope: number;
+    crossRe: number;
+    crossIm: number;
   };
   type Mode = { wavelengthNm: number; columns: Map<number, Column> };
   const modes = new Map<string, Mode>();
@@ -163,6 +173,7 @@ export function synthesizeDetectorLinearOpdCameraRaster(options: {
       || !Number.isFinite(measurement.opticalPathLengthMm)) continue;
     const reference = references.get(pupilKey(measurement));
     if (!reference || Math.abs(reference.frequencyHz - measurement.frequencyHz) > Math.max(1e-3, measurement.frequencyHz * 1e-12)) continue;
+    if (options.integratePixelResponse && reference.coherenceGroupId !== measurement.coherenceGroupId) continue;
     const normalizedX = (measurement.pixelX - cameraXMin) / Math.max(1, cameraXMax - cameraXMin + 1);
     const x = clamp(Math.floor(normalizedX * width), 0, width - 1);
     const measurementPower = measurement.fieldRe ** 2 + measurement.fieldIm ** 2;
@@ -177,6 +188,7 @@ export function synthesizeDetectorLinearOpdCameraRaster(options: {
       interferenceAmplitude: 0,
       weightedOpdMm: 0,
       weightedSlope: 0,
+      crossRe: 0, crossIm: 0,
     };
     const opdMm = finite(measurement.opticalPathLengthMm)
       - finite(reference.opticalPathLengthMm)
@@ -186,18 +198,24 @@ export function synthesizeDetectorLinearOpdCameraRaster(options: {
     column.interferenceAmplitude += interferenceAmplitude;
     column.weightedOpdMm += opdMm * interferenceAmplitude;
     column.weightedSlope += finite(reference.detectorDelaySlopeMmPerMm) * interferenceAmplitude;
+    const crossPhase = TWO_PI * opdMm * 1e6 / measurement.wavelengthNm
+      + finite(measurement.coatingPhaseRad) - finite(reference.coatingPhaseRad);
+    column.crossRe += interferenceAmplitude * Math.cos(crossPhase);
+    column.crossIm += interferenceAmplitude * Math.sin(crossPhase);
     mode.columns.set(x, column);
     modes.set(modeKey, mode);
     pairedSampleCount += 1;
   }
   if (!modes.size || pairedSampleCount === 0) return null;
 
-  type ResolvedColumn = { dcPower: number; interferenceAmplitude: number; opdMm: number; slope: number };
+  type ResolvedColumn = { dcPower: number; interferenceAmplitude: number; opdMm: number; slope: number; crossRe: number; crossIm: number };
   const resolve = (column: Column): ResolvedColumn => ({
     dcPower: column.dcPower / Math.max(1, column.count),
     interferenceAmplitude: column.interferenceAmplitude / Math.max(1, column.count),
     opdMm: column.weightedOpdMm / Math.max(1e-30, column.interferenceAmplitude),
     slope: column.weightedSlope / Math.max(1e-30, column.interferenceAmplitude),
+    crossRe: column.crossRe / Math.max(1, column.count),
+    crossIm: column.crossIm / Math.max(1, column.count),
   });
   const interpolateColumns = (columns: Map<number, Column>): Array<ResolvedColumn | null> => {
     const known = Array.from(columns.entries())
@@ -225,15 +243,20 @@ export function synthesizeDetectorLinearOpdCameraRaster(options: {
           + (right.value.interferenceAmplitude - left.value.interferenceAmplitude) * fraction,
         opdMm: left.value.opdMm + (right.value.opdMm - left.value.opdMm) * fraction,
         slope: left.value.slope + (right.value.slope - left.value.slope) * fraction,
+        crossRe: left.value.crossRe + (right.value.crossRe - left.value.crossRe) * fraction,
+        crossIm: left.value.crossIm + (right.value.crossIm - left.value.crossIm) * fraction,
       };
     }
     return result;
   };
 
   const powerWPerPixel = new Float64Array(width * height);
+  const electronsPerPixel = options.integratePixelResponse ? new Float64Array(width * height) : undefined;
   const detectorPitchMm = Math.max(1e-12, finite(options.detector.pixelPitchUm, 5) * 1e-3);
   const detectorYScale = detectorHeight / height;
   for (const mode of modes.values()) {
+    const electronsPerWatt = quantumEfficiency(options.detector, mode.wavelengthNm)
+      * Math.max(0, finite(options.detector.exposureTimeS, 0.01)) * mode.wavelengthNm * 1e-9 / (PLANCK_J_S * LIGHT_M_S);
     const columns = interpolateColumns(mode.columns);
     for (let x = 0; x < width; x += 1) {
       const column = columns[x];
@@ -241,17 +264,23 @@ export function synthesizeDetectorLinearOpdCameraRaster(options: {
       const wavelengthMm = Math.max(1e-12, mode.wavelengthNm * 1e-6);
       const y0Mm = ((0.5 * detectorYScale) - detectorHeight / 2) * detectorPitchMm;
       const yStepMm = detectorYScale * detectorPitchMm;
-      let phase = TWO_PI * (column.opdMm - column.slope * y0Mm) / wavelengthMm;
+      const resolvedPhase = options.integratePixelResponse ? Math.atan2(column.crossIm, column.crossRe) : TWO_PI * column.opdMm / wavelengthMm;
+      let phase = resolvedPhase - TWO_PI * column.slope * y0Mm / wavelengthMm;
       const phaseStep = -TWO_PI * column.slope * yStepMm / wavelengthMm;
       const incrementRe = Math.cos(phaseStep);
       const incrementIm = Math.sin(phaseStep);
       let phaseRe = Math.cos(phase);
       let phaseIm = Math.sin(phase);
+      const halfPixelPhase = Math.PI * column.slope * yStepMm / wavelengthMm;
+      const pixelVisibility = options.integratePixelResponse && Math.abs(halfPixelPhase) > 1e-12 ? Math.sin(halfPixelPhase) / halfPixelPhase : 1;
+      const crossAmplitude = options.integratePixelResponse ? Math.hypot(column.crossRe, column.crossIm) : column.interferenceAmplitude;
       for (let y = 0; y < height; y += 1) {
-        powerWPerPixel[y * width + x] += Math.max(
+        const power = Math.max(
           0,
-          column.dcPower + 2 * column.interferenceAmplitude * phaseRe,
+          column.dcPower + 2 * crossAmplitude * pixelVisibility * phaseRe,
         );
+        powerWPerPixel[y * width + x] += power;
+        if (electronsPerPixel) electronsPerPixel[y * width + x] += power * electronsPerWatt;
         const nextRe = phaseRe * incrementRe - phaseIm * incrementIm;
         phaseIm = phaseRe * incrementIm + phaseIm * incrementRe;
         phaseRe = nextRe;
@@ -263,7 +292,12 @@ export function synthesizeDetectorLinearOpdCameraRaster(options: {
       }
     }
   }
-  return { width, height, powerWPerPixel, pairedSampleCount, spectralModeCount: modes.size };
+  const spectralEnvelope = options.integratePixelResponse ? transformLimitedHeightFwhmUm(Array.from(modes.values()).map(mode => ({
+    wavelengthNm: mode.wavelengthNm,
+    weight: Array.from(mode.columns.values()).reduce((sum, column) => sum + column.interferenceAmplitude / Math.max(1, column.count), 0)
+      / Math.max(1, mode.columns.size) * quantumEfficiency(options.detector, mode.wavelengthNm) * mode.wavelengthNm,
+  }))) : undefined;
+  return { width, height, powerWPerPixel, electronsPerPixel, transformLimitedHeightFwhmUm: spectralEnvelope, pairedSampleCount, spectralModeCount: modes.size };
 }
 
 export interface DetectorDisplayRaster {
@@ -316,11 +350,16 @@ export function buildDetectorDisplayRaster(
   };
 }
 
-function quantumEfficiency(detector: CoherentDetectorSpec, wavelengthNm: number): number {
+export function quantumEfficiency(detector: CoherentDetectorSpec, wavelengthNm: number): number {
   const samples = Array.isArray(detector.quantumEfficiency)
     ? detector.quantumEfficiency.filter((sample) => Number.isFinite(sample?.wavelengthNm) && Number.isFinite(sample?.value)).sort((a, b) => a.wavelengthNm - b.wavelengthNm)
     : [];
   if (!samples.length) return clamp(finite((detector as any).quantumEfficiencyValue, finite(detector.responsivity, 1)), 0, 1);
+  if (samples.length > 1 && detector.quantumEfficiencyOutside === 'zero') {
+    const validated = validateSpectralTable(samples, point => [point.value]);
+    if (validated.some(point => point.value < 0 || point.value > 1)) throw new Error('Camera QE must be between 0 and 1.');
+    return interpolateSpectrum(validated, wavelengthNm, point => point.value);
+  }
   if (wavelengthNm <= samples[0].wavelengthNm) return clamp(samples[0].value, 0, 1);
   if (wavelengthNm >= samples[samples.length - 1].wavelengthNm) return clamp(samples[samples.length - 1].value, 0, 1);
   for (let index = 1; index < samples.length; index += 1) {

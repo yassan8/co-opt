@@ -8,6 +8,7 @@ const w: Record<string, any> = window;
 
 // merit-function-editor.ts
 import { OPERAND_DEFINITIONS, InspectorManager } from './merit-function-inspector.ts';
+import { isConnectedOperand } from '../../data/connected-operand-definitions';
 import {
     calculateFullSystemParaxialTrace,
     calculatePrincipalPointPositions,
@@ -1764,6 +1765,7 @@ class MeritFunctionEditor {
 
     calculateOperandValue(operand: any): number {
         if (!operand || !operand.operand) return 0;
+        if (isConnectedOperand(operand.operand)) return NaN; // These analyses use the async Requirements evaluator.
 
         const opticalSystemData = this.getOpticalSystemDataByConfigId(operand.configId);
         const operandType = String(operand.operand).trim().toUpperCase();
@@ -2560,6 +2562,20 @@ class MeritFunctionEditor {
 
     async calculateOperandValueAsync(operand: any): Promise<number> {
         if (!operand || !operand.operand) return 0;
+        if (isConnectedOperand(operand.operand)) {
+            const system = loadSystemConfigurations();
+            const config = system.configurations.find(c=>String(c.id)===String(operand.configId || system.activeConfigId));
+            if(!config) throw Error('設計要件の構成を確認してください。');
+            const { connectedEvaluation, connectedInputSignature } = await import('../../analysis/connected-requirements');
+            const { scanInWorker } = await import('../../src/app/connected-scan-evaluator');
+            const key = 'connected:' + connectedInputSignature(config);
+            let evaluate = this._runtimeCache?.get(key);
+            if(!evaluate) {
+                evaluate = connectedEvaluation(config,scanInWorker());
+                this._runtimeCache?.set(key,evaluate);
+            }
+            return evaluate(operand);
+        }
 
         const opticalSystemData = this.getOpticalSystemDataByConfigId(operand.configId);
         const disableRequirementRustFirst = (() => {
@@ -5838,7 +5854,7 @@ class MeritFunctionEditor {
             const uiTableRows = getUiTableRowsForSpot();
 
             const uiObjectSourceFallback = (() => {
-                if (!uiTableRows && !useUiDefaults && (isOperandActiveConfig || isCurrentOperand)) {
+                if (!options.forceOpticalSystemData && !uiTableRows && !useUiDefaults && (isOperandActiveConfig || isCurrentOperand)) {
                     try {
                         const objTbl = getTableObject();
                         const srcTbl = getTableSource();
@@ -5858,7 +5874,7 @@ class MeritFunctionEditor {
             })();
 
             const uiOpticalFallback = (() => {
-                if (!uiTableRows && !useUiDefaults && (isOperandActiveConfig || isCurrentOperand)) {
+                if (!options.forceOpticalSystemData && !uiTableRows && !useUiDefaults && (isOperandActiveConfig || isCurrentOperand)) {
                     try {
                         const tbl = getTableOpticalSystem();
                         if (tbl && typeof tbl.getData === 'function') {
@@ -5873,7 +5889,7 @@ class MeritFunctionEditor {
 
             const overrideOpticalRows = (() => {
                 try {
-                    if (!forceOpticalSystemData) return null;
+                    if (!forceOpticalSystemData || options.forceOpticalSystemData) return null;
                     if (typeof globalThis === 'undefined') return null;
                     const g = globalThis as any;
                     return Array.isArray(g.__cooptOpticalSystemRowsOverride) ? g.__cooptOpticalSystemRowsOverride : null;

@@ -5,7 +5,7 @@
 // - Glass material must exist in glass.js DB; numeric refractive index is disallowed.
 
 import { getAllGlassDatabases, getGlassDataWithSellmeier } from './glass.ts';
-import { calculateFullSystemParaxialTrace, calculateParaxialData } from '../raytracing/core/ray-paraxial.ts';
+import { calculateFullSystemParaxialTrace, calculateParaxialData, hasStopMedium } from '../raytracing/core/ray-paraxial.ts';
 
 export const BLOCK_SCHEMA_VERSION = '0.2';
 export const DEFAULT_SEMIDIA = '10';
@@ -4439,6 +4439,12 @@ export function expandBlocksToOpticalSystemRows(blocks: Block[], options?: { dis
   }
   rows.push(imageRow);
 
+  const commentByBlockId = new Map(blocks.map(block => [block.blockId, block.parameters?.comment]));
+  for (const row of rows) {
+    const comment = commentByBlockId.get(row._blockId);
+    if (comment !== undefined) row.comment = String(comment);
+  }
+
   // Fix ids to match final indices
   for (let i = 0; i < rows.length; i++) {
     rows[i].id = i;
@@ -4486,6 +4492,10 @@ export function deriveBlocksFromLegacyOpticalSystemRows(rows: any[]): { blocks: 
     const t = String(r?.['object type'] ?? r?.object ?? '').trim().toLowerCase();
     return t === 'stop';
   };
+  if (legacyRows.some(row => isStopRow(row) && hasStopMedium(row))) {
+    issues.push({ severity: 'fatal', phase: 'validate', message: 'A stop on a refracting surface must be retained as an explicit surface row.' });
+    return { blocks, issues };
+  }
   const isImageRow = (r) => {
     const t = String(r?.['object type'] ?? r?.object ?? '').trim().toLowerCase();
     return t === 'image';

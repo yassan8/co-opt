@@ -1,4 +1,5 @@
 import { readDarkMode, subscribeAppearance } from '../shared/appearance';
+import { CalibratedCameraScanPanel } from './CalibratedCameraScanPanel';
 import { uiText } from '../shared/ui-language';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import {
@@ -42,6 +43,8 @@ import { compileOpticalSystem } from '../../analysis/optical-system-compiler.ts'
 import { computeFieldPsf, type FieldPsfComputeResult } from './MultiFieldPsfPage.tsx';
 import { createCancelToken, getBestHost, getRows, type CancelToken } from './PsfAnalysisPage.tsx';
 import './CoherentSignalPage.css';
+import { BroadbandSettingsPanel } from './BroadbandSettingsPanel.tsx';
+import { compareBroadbandRuns, type BroadbandRunFingerprint } from '../../analysis/broadband-sampling.ts';
 
 const finite = (value: unknown, fallback = 0): number => Number.isFinite(Number(value)) ? Number(value) : fallback;
 const format = (value: unknown, digits = 3): string => Number.isFinite(Number(value)) ? Number(value).toFixed(digits) : '—';
@@ -57,6 +60,7 @@ type AreaResult = {
 };
 
 type SurfaceReconstruction = {
+  measurementQuantity?: 'electrons' | 'power';
   result: CoherentSurfaceSimulationResult;
   baseOpdMm: number;
   calibrationMinUm: number;
@@ -565,6 +569,8 @@ export function CoherentSignalPage() {
   const [error, setError] = useState('');
   const runToken = useRef(0);
   const cancelRef = useRef<CancelToken | null>(null);
+  const previousBroadbandRuns = useRef<Record<string, BroadbandRunFingerprint>>({});
+  const [broadbandComparisons, setBroadbandComparisons] = useState<Record<string, ReturnType<typeof compareBroadbandRuns>>>({});
   const design = snapshot.design;
   const automaticSceneRouting = design.routingMode === 'automatic-scene';
   const compiledSystem = useMemo(() => {
@@ -625,6 +631,7 @@ export function CoherentSignalPage() {
     setAreaResults({});
     setSurfaceReconstructions({});
     setDualCombReconstructions({});
+    setBroadbandComparisons({});
   }, []);
 
   useEffect(() => subscribeActiveCoherentDesign((next) => {
@@ -647,6 +654,7 @@ export function CoherentSignalPage() {
     cancelRef.current = cancel;
     setError('');
     setStatus(quality === 'preview' ? 'Previewing exact lens…' : 'Tracing assembly and exact lens…');
+    setBroadbandComparisons({});
     setProgress({ percent: 1, message: 'Preparing Detector calculation', running: true, visible: true });
     try {
       const activeConfiguration = readActiveConfiguration();
@@ -682,6 +690,7 @@ export function CoherentSignalPage() {
         const automaticScene = traceConfiguration?.assemblyRoutingMode === 'automatic-scene';
         if (traceConfiguration && (automaticScene || savedRoutes.some((route) => route.enabled !== false))) {
           routedResult = await runPortRoutedTrace(traceConfiguration, {
+            isCancelled: () => tokenId !== runToken.current || cancel.aborted,
             samplePurpose: quality === 'preview' ? 'render' : 'detector',
             spectralSamples: quality === 'preview' ? 3 : undefined,
             fieldObjectRow: { ...objectRows[activeObjectIndex] },
@@ -980,6 +989,9 @@ export function CoherentSignalPage() {
 
       const nextSurfaceReconstructions: Record<string, SurfaceReconstruction> = {};
       const supportsSurfaceReconstruction = Boolean(routedResult)
+        // A passive grating layout has no sample surface to reconstruct.
+        // The generic fallback Target specification is not a physical Target.
+        && design.components.some((component) => component.kind === 'target')
         && design.source.kind !== 'frequency-comb'
         && design.target.interaction !== 'lambertian'
         && design.target.interaction !== 'abg'
@@ -1002,6 +1014,7 @@ export function CoherentSignalPage() {
             targetBlock.parameters.amplitudeUm = 0;
             setProgress({ percent: 98, message: 'Acquiring flat Camera reference', running: true, visible: true });
             flatReferenceRoutedResult = await runPortRoutedTrace(flatReferenceConfiguration, {
+              isCancelled: () => tokenId !== runToken.current || cancel.aborted,
               samplePurpose: quality === 'preview' ? 'render' : 'detector',
               spectralSamples: quality === 'preview' ? 3 : undefined,
               fieldObjectRow: { ...objectRows[activeObjectIndex] },
@@ -1073,6 +1086,7 @@ export function CoherentSignalPage() {
               cameraXMax,
               maximumWidth: 512,
               maximumHeight: 2048,
+              integratePixelResponse: cameraDetectorTrace.spectralFields.some(sample => sample.broadbandQuadrature) || (detectorEntry.detector.quantumEfficiency?.length ?? 0) > 1,
             })
             : null;
           const flatRoutedMetrologyCamera = flatReferenceDetectorTrace
@@ -1086,6 +1100,7 @@ export function CoherentSignalPage() {
               cameraXMax,
               maximumWidth: 512,
               maximumHeight: 2048,
+              integratePixelResponse: flatReferenceDetectorTrace.spectralFields.some(sample => sample.broadbandQuadrature) || (detectorEntry.detector.quantumEfficiency?.length ?? 0) > 1,
             })
             : null;
           const calibration = detectorCalibrationRange(detectorEntry.detector);
@@ -1100,14 +1115,15 @@ export function CoherentSignalPage() {
             detectors: [{ ...detectorEntry.detector }],
           };
           const reconstructionResult = reconstructSurfaceFromDetectorSignal({
-              powerWPerPixel: routedMetrologyCamera?.powerWPerPixel ?? cameraSignal.signal.powerWPerPixel,
-              flatReferencePowerWPerPixel: flatRoutedMetrologyCamera?.powerWPerPixel ?? flatReferenceSignal?.powerWPerPixel,
+              powerWPerPixel: routedMetrologyCamera?.electronsPerPixel ?? routedMetrologyCamera?.powerWPerPixel ?? cameraSignal.signal.powerWPerPixel,
+              flatReferencePowerWPerPixel: flatRoutedMetrologyCamera?.electronsPerPixel ?? flatRoutedMetrologyCamera?.powerWPerPixel ?? flatReferenceSignal?.powerWPerPixel,
               width: routedMetrologyCamera?.width ?? cameraSignal.signal.width,
               height: routedMetrologyCamera?.height ?? cameraSignal.signal.height,
               detector: simulationDesign.detector,
               grating: simulationDesign.grating,
               sourceCenterWavelengthNm: simulationDesign.source.centerWavelengthNm,
-              sourceBandwidthFwhmNm: simulationDesign.source.bandwidthFwhmNm,
+              sourceBandwidthFwhmNm: routedMetrologyCamera?.electronsPerPixel ? undefined : simulationDesign.source.bandwidthFwhmNm,
+              spectralEnvelopeFwhmUm: routedMetrologyCamera?.transformLimitedHeightFwhmUm,
               baseOpdMm,
               targetSpanMm: simulationDesign.target.spanMm,
               maximumDetectorPixelsX: 512,
@@ -1146,6 +1162,7 @@ export function CoherentSignalPage() {
             blockingReasons.push(`Only ${cameraSignal.interferingModeCount} of ${cameraSignal.spectralModeCount} spectral modes overlap coherently on the Camera; at least half of the propagated bandwidth is required.`);
           }
           nextSurfaceReconstructions[detectorEntry.id] = {
+            measurementQuantity: routedMetrologyCamera?.electronsPerPixel ? 'electrons' : 'power',
             result: reconstructionResult,
             baseOpdMm,
             calibrationMinUm: calibration.minimumUm,
@@ -1187,6 +1204,7 @@ export function CoherentSignalPage() {
               .find((set: any) => set?.measurementRouteId)?.measurementRouteId;
             setProgress({ percent: 96, message: 'Acquiring flat Camera reference', running: true, visible: true });
             const referenceTraceOptions: Parameters<typeof runPortRoutedTrace>[1] = {
+              isCancelled: () => tokenId !== runToken.current || cancel.aborted,
               samplePurpose: quality === 'preview' ? 'render' : 'detector',
               spectralSamples: quality === 'preview' ? 3 : undefined,
               fieldObjectRow: { ...objectRows[activeObjectIndex] },
@@ -1316,6 +1334,26 @@ export function CoherentSignalPage() {
         }
       }
 
+      if (quality === 'full' && (design.sources ?? [design.source]).some(s => s.spectralIntegration && s.spectralIntegration !== 'legacy')) {
+        const comparisons: Record<string, ReturnType<typeof compareBroadbandRuns>> = {};
+        // Only spectral sample counts may change between the two runs. All optics, Target,
+        // Field, detector, spectrum and spatial samples must be identical.
+        const key = JSON.stringify(JSON.parse(calculationInputKey), (name, value) => name === 'spectralSamples' ? undefined : value);
+        for (const entry of detectorEntries) {
+          const area = nextAreaResults[entry.id];
+          if (!area || area.propagation === 'intensity-fallback') continue;
+          const { signal } = area;
+          const columns = [0.25, 0.5, 0.75].map(f => Math.min(signal.width - 1, Math.floor(signal.width * f)));
+          const waveform = columns.flatMap(x => Array.from({ length: signal.height }, (_, y) => signal.electronsPerPixel[y * signal.width + x]));
+          const surface = nextSurfaceReconstructions[entry.id];
+          const current: BroadbandRunFingerprint = { key, samples: (design.sources ?? [design.source]).map(s => s.spectralSamples), waveform,
+            xMm: surface?.usable ? surface.result.xMm : [], heightUm: surface?.usable ? surface.result.recoveredHeightUm : [] };
+          const previous = previousBroadbandRuns.current[entry.id];
+          comparisons[entry.id] = previous ? compareBroadbandRuns(previous, current) : null;
+          previousBroadbandRuns.current[entry.id] = current;
+        }
+        setBroadbandComparisons(comparisons);
+      }
       setPsfByDetector(nextPsfByDetector);
       setReferenceSignals(nextReferenceSignals);
       setAreaResults(nextAreaResults);
@@ -1331,6 +1369,15 @@ export function CoherentSignalPage() {
     } catch (caught: any) {
       if (cancel.aborted || caught?.code === 'CANCELLED') return;
       if (tokenId !== runToken.current) return;
+      // A failed/unconverged optical model must not leave a previous Camera
+      // image or height profile looking like the result of this run.
+      setBranchResult(null);
+      setRouteMetrics([]);
+      setAreaResults({});
+      setSurfaceReconstructions({});
+      setDualCombReconstructions({});
+      setPsfByDetector({});
+      setReferenceSignals({});
       setError(caught instanceof Error ? caught.message : String(caught));
       setStatus('Calculation failed');
       setProgress({ percent: 0, message: 'Calculation failed', running: false, visible: true });
@@ -1344,6 +1391,7 @@ export function CoherentSignalPage() {
   const selectedEntry = detectorEntries.find((entry) => entry.id === selectedDetectorId) ?? detectorEntries[0];
   const selectedRawResult = branchResult?.detectors.find((entry) => entry.detectorId === selectedEntry?.id);
   const selectedAreaResult = selectedEntry ? areaResults[selectedEntry.id] : undefined;
+  const broadbandComparison = selectedEntry ? broadbandComparisons[selectedEntry.id] : null;
   const selectedSurfaceReconstruction = selectedEntry ? surfaceReconstructions[selectedEntry.id] : undefined;
   const selectedUsableSurfaceReconstruction = selectedSurfaceReconstruction?.usable
     ? selectedSurfaceReconstruction
@@ -1479,6 +1527,13 @@ export function CoherentSignalPage() {
       </div>
     </header>
 
+    <BroadbandSettingsPanel design={design} disabled={progress.running} />
+    {broadbandComparison ? <section className="coherent-signal-result-card coherent-spectral-comparison" aria-label={uiText("Spectral refinement comparison")}>
+      <h3>{uiText("Spectral refinement ·")} {broadbandComparison.previousSamples.join('/')} → {broadbandComparison.currentSamples.join('/')} {uiText("samples")}</h3>
+      <p>{uiText("Camera electron waveform change (columns at 25%, 50%, 75% X):")} {broadbandComparison.waveformRelativeRms === null ? 'Unavailable — dark columns' : `${(100 * broadbandComparison.waveformRelativeRms).toFixed(3)}% relative RMS`}.</p>
+      <p>{uiText("Valid recovered-height change:")} {broadbandComparison.heightRmsUm === null ? 'Unavailable — both runs need a valid reconstruction' : `RMS ${broadbandComparison.heightRmsUm.toFixed(4)} µm · maximum ${broadbandComparison.heightMaxUm?.toFixed(4)} µm · ${broadbandComparison.comparedHeightPoints} overlapping points`}.</p>
+      <p>{uiText("Only spectral sample count changed. This checks numerical sensitivity, not experimental accuracy or every Camera column. No Target heights were used in this comparison.")}</p>
+    </section> : null}
     <section className="coherent-signal-overview" aria-label={uiText("Current signal model")}>
       <div><span>{uiText("Selected detector")}</span><strong>{selectedEntry?.label ?? 'None'}</strong></div>
       <div><span>{uiText("Detector type")}</span><strong>{selectedEntry?.detector.kind === 'time' ? 'Time signal' : `${selectedEntry?.detector.pixelCountX ?? 0} × ${selectedEntry?.detector.pixelCountY ?? 0} · ${format(selectedEntry?.detector.pixelPitchUm, 3)} µm`}</strong></div>
@@ -1516,6 +1571,7 @@ export function CoherentSignalPage() {
     </section> : null}
 
     {error ? <div className="analysis-window-error coherent-signal-error">{error}</div> : null}
+    <CalibratedCameraScanPanel key={snapshot.configId} configId={snapshot.configId} />
     {physicalDetectorCount === 0 ? <div className="coherent-signal-warning coherent-signal-page-warning">{uiText("Add an Area Detector or Time Detector in Design Intents, then connect it to the assembly.")}</div> : null}
     {selectedEntry && !physicalDetectorConnected ? <div className="coherent-signal-warning coherent-signal-page-warning">{selectedEntry.label} {uiText("is not connected, so it cannot receive assembly rays.")}</div> : null}
     {!automaticSceneRouting && selectedSequentialGroups.length > 1 && routeMetrics.length === 0 ? <div className="coherent-signal-warning coherent-signal-page-warning">{selectedEntry?.label} {uiText("has")} {selectedSequentialGroups.length} {uiText("Exact Sequential Groups upstream. Save an Optical Route to trace them in explicit Port order.")}</div> : null}
@@ -1598,11 +1654,11 @@ export function CoherentSignalPage() {
         </section> : null}
 
         {selectedUsableSurfaceReconstruction ? <section className="coherent-signal-result-card coherent-signal-result-card--wide coherent-signal-reconstruction-card">
-          <header><div><h2>{uiText("Surface reconstruction · area-detector signal")}</h2><p>The detector W/pixel raster is the only shape-measurement input. The configured profile maps to Detector X; each column is differentially correlated with a flat-reference capture to measure the white-light delay shift along Detector Y.</p></div></header>
+          <header><div><h2>{uiText("Surface reconstruction · area-detector signal")}</h2><p>{uiText("The detector")} {selectedUsableSurfaceReconstruction.measurementQuantity === 'electrons' ? 'QE-weighted electron' : 'W/pixel'} {uiText("raster is the shape-measurement input. The configured profile maps to Detector X; each column is differentially correlated with a flat-reference capture to measure the white-light delay shift along Detector Y. A linear-delay relay model is used when configured; this is not a full vector diffraction calculation.")}</p></div></header>
           <div className="coherent-signal-reconstruction-grid">
             <figure className="coherent-signal-figure">
               <CoherenceEnvelopeCanvas result={selectedUsableSurfaceReconstruction.result} />
-              <figcaption>Detector W/pixel → DC removal → flat-referenced correlation · cyan: detected y<sub>{uiText("peak")}</sub>(x)</figcaption>
+              <figcaption>{uiText("Detector")} {selectedUsableSurfaceReconstruction.measurementQuantity === 'electrons' ? 'electrons/pixel' : 'W/pixel'} {uiText("→ DC removal → flat-referenced correlation · cyan: detected y")}<sub>{uiText("peak")}</sub>(x)</figcaption>
             </figure>
             <figure className="coherent-signal-figure">
               <HeightProfileCanvas result={selectedUsableSurfaceReconstruction.result} />
@@ -1624,7 +1680,7 @@ export function CoherentSignalPage() {
             <span>{uiText("Camera X coverage")}<strong>{format(selectedUsableSurfaceReconstruction.result.signalCoverageFraction * 100, 1)}%</strong></span>
             <span>{uiText("System calibration")}<strong>{selectedUsableSurfaceReconstruction.result.flatReferenceApplied ? 'Flat Camera interferogram applied' : 'Routed OPD + grating axis'}</strong></span>
             <span>{uiText("Ridge confidence")}<strong>{format(selectedUsableSurfaceReconstruction.result.meanRidgeConfidence * 100, 1)}%</strong></span>
-            <span>Envelope width<strong>{format(selectedUsableSurfaceReconstruction.result.coherenceEnvelopeFwhmUm, 4)} µm FWHM</strong></span>
+            <span>{selectedUsableSurfaceReconstruction.measurementQuantity === 'electrons' ? 'Transform-limited envelope (spectrum)' : 'Envelope width (Gaussian estimate)'}<strong>{format(selectedUsableSurfaceReconstruction.result.coherenceEnvelopeFwhmUm, 4)} µm FWHM</strong></span>
             <span>{uiText("Envelope sampling")}<strong>{format(selectedUsableSurfaceReconstruction.result.envelopeSamplesPerFwhm, 2)} {uiText("pixels / FWHM")}</strong></span>
             <span>{uiText("Route OPD metadata")}<strong>{format(selectedUsableSurfaceReconstruction.baseOpdMm * 1000, 3)} µm</strong></span>
             <span>{uiText("Depth zero")}<strong>{selectedUsableSurfaceReconstruction.result.flatReferenceApplied ? 'Flat Target Camera ridge = 0 µm' : 'Routed zero-OPD plane'}</strong></span>

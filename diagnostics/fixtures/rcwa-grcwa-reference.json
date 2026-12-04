@@ -1,0 +1,235 @@
+{
+  "oracle": "grcwa 0.1.2 (eigenmode / FFT, independent implementation)",
+  "geometry": "period 1.6666666667 um, depth .15 um, film .5 um, epsFilm -40+12i, epsSub 2.25, theta -11.2 deg, TE",
+  "spatialGrid": 32768,
+  "cases": [
+    {
+      "profile": "rectangular",
+      "wavelengthNm": 450.0,
+      "halfOrders": 19,
+      "slices": 1,
+      "reflectance": 0.912488373333954,
+      "transmittance": 1.356599375681096e-28,
+      "orders": [
+        {
+          "order": 0,
+          "efficiency": 0.07881228369724345
+        },
+        {
+          "order": -1,
+          "efficiency": 0.31711845639888186
+        },
+        {
+          "order": 1,
+          "efficiency": 0.3267212828712354
+        },
+        {
+          "order": -2,
+          "efficiency": 0.04841119694148118
+        },
+        {
+          "order": 2,
+          "efficiency": 0.0327018843185464
+        },
+        {
+          "order": -3,
+          "efficiency": -1.8166074381906826e-19
+        },
+        {
+          "order": 3,
+          "efficiency": 0.07598957025958186
+        }
+      ]
+    },
+    {
+      "profile": "rectangular",
+      "wavelengthNm": 650.0,
+      "halfOrders": 19,
+      "slices": 1,
+      "reflectance": 0.9127354759711225,
+      "transmittance": 2.890481447878333e-20,
+      "orders": [
+        {
+          "order": 0,
+          "efficiency": 0.10327682035720921
+        },
+        {
+          "order": -1,
+          "efficiency": 0.3930902996995489
+        },
+        {
+          "order": 1,
+          "efficiency": 0.354119846675693
+        },
+        {
+          "order": -2,
+          "efficiency": 0.013608494344413084
+        },
+        {
+          "order": 2,
+          "efficiency": 0.03734277524757232
+        },
+        {
+          "order": -3,
+          "efficiency": -2.970538360644684e-19
+        },
+        {
+          "order": 3,
+          "efficiency": 0.011297239646685935
+        }
+      ]
+    },
+    {
+      "profile": "rectangular",
+      "wavelengthNm": 1550.0,
+      "halfOrders": 19,
+      "slices": 1,
+      "reflectance": 0.9089293931046241,
+      "transmittance": 1.7070302265244843e-09,
+      "orders": [
+        {
+          "order": 0,
+          "efficiency": 0.8301954730157937
+        },
+        {
+          "order": -1,
+          "efficiency": -1.3033184075374547e-18
+        },
+        {
+          "order": 1,
+          "efficiency": 0.07873392008883044
+        },
+        {
+          "order": -2,
+          "efficiency": 7.565683263448865e-21
+        },
+        {
+          "order": 2,
+          "efficiency": 1.1110613075317575e-19
+        },
+        {
+          "order": -3,
+          "efficiency": -3.324192859471206e-20
+        },
+        {
+          "order": 3,
+          "efficiency": -1.3556036180575188e-21
+        }
+      ]
+    },
+    {
+      "profile": "blazed",
+      "wavelengthNm": 450.0,
+      "halfOrders": 19,
+      "slices": 16,
+      "reflectance": 0.9133320016678557,
+      "transmittance": 2.286976655400184e-30,
+      "orders": [
+        {
+          "order": 0,
+          "efficiency": 0.25802779495922035
+        },
+        {
+          "order": -1,
+          "efficiency": 0.07860680389273088
+        },
+        {
+          "order": 1,
+          "efficiency": 0.5027862960957765
+        },
+        {
+          "order": -2,
+          "efficiency": 0.05263244645672392
+        },
+        {
+          "order": 2,
+          "efficiency": 0.01734674253705711
+        },
+        {
+          "order": -3,
+          "efficiency": -1.2983153277258086e-19
+        },
+        {
+          "order": 3,
+          "efficiency": 0.003161618101113112
+        }
+      ]
+    },
+    {
+      "profile": "blazed",
+      "wavelengthNm": 650.0,
+      "halfOrders": 19,
+      "slices": 16,
+      "reflectance": 0.9136268242755591,
+      "transmittance": 1.0145289934127407e-21,
+      "orders": [
+        {
+          "order": 0,
+          "efficiency": 0.5687119069471207
+        },
+        {
+          "order": -1,
+          "efficiency": 0.08623763263338965
+        },
+        {
+          "order": 1,
+          "efficiency": 0.23058619141902678
+        },
+        {
+          "order": -2,
+          "efficiency": 0.01170181931094822
+        },
+        {
+          "order": 2,
+          "efficiency": 0.015025896926569924
+        },
+        {
+          "order": -3,
+          "efficiency": 2.4128430071196026e-20
+        },
+        {
+          "order": 3,
+          "efficiency": 0.001363377038503851
+        }
+      ]
+    },
+    {
+      "profile": "blazed",
+      "wavelengthNm": 1550.0,
+      "halfOrders": 19,
+      "slices": 16,
+      "reflectance": 0.9135338313610365,
+      "transmittance": 3.3480736676042527e-10,
+      "orders": [
+        {
+          "order": 0,
+          "efficiency": 0.889977364519795
+        },
+        {
+          "order": -1,
+          "efficiency": -5.218609145238245e-20
+        },
+        {
+          "order": 1,
+          "efficiency": 0.02355646684124141
+        },
+        {
+          "order": -2,
+          "efficiency": 8.549676597039326e-22
+        },
+        {
+          "order": 2,
+          "efficiency": -8.131483136438353e-20
+        },
+        {
+          "order": -3,
+          "efficiency": 2.4544319734741562e-21
+        },
+        {
+          "order": 3,
+          "efficiency": -3.470448388796373e-21
+        }
+      ]
+    }
+  ]
+}

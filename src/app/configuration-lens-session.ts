@@ -1,0 +1,138 @@
+import { useSyncExternalStore } from 'react';
+import { Command } from '../../core/undo-history';
+import { editConfigurationLensValue, invalidateLensRequirements, lensValue, resolveLensTarget, surfaceIdentity, type LensField, type LensScope, type LensTarget, type LensValue } from '../../data/configuration-lens-values';
+import { cellControl, resolvePickups, setCellControl, type CellControl } from '../../data/lens-cell-controls';
+import { opticalSubsystems, scanInputSignature } from '../../data/optical-subsystems';
+import { loadSystemConfigurations, saveSystemConfigurations, type Configuration, type SystemConfiguration } from '../../data/table-configuration';
+import { activateConfiguration } from '../../ui/configuration-handlers';
+import { saveTableData as saveRequirements } from '../../data/table-system-requirements';
+
+let target: LensTarget | null = null;
+const listeners = new Set<()=>void>();
+type EditScope = 'auto'|'common'|'override';
+let editScope: EditScope = 'auto';
+const subscribe = (listener:()=>void) => {listeners.add(listener); return ()=>{listeners.delete(listener);};};
+function setLensEditScope(scope: EditScope) {
+  editScope=scope;
+  for (const listener of listeners) listener();
+}
+export function useLensEditScope() {
+  return [useSyncExternalStore(subscribe,()=>editScope),setLensEditScope] as const;
+}
+export function firstLensTarget(config: Configuration, groupId: string): LensTarget|null {
+  const group=opticalSubsystems(config).find(g=>g.id===groupId);
+  if (!group) return null;
+  if (group.source==='rows') return group.rows.length ? {groupId,surfaceId:surfaceIdentity(group.rows[0])} : null;
+  const surface=config.interferometerPrescription?.design.routes.find(r=>r.setting===group.setting)?.surfaces.find(s=>s.id>=group.first && s.id<=group.last);
+  return surface ? {groupId,surfaceId:'route:'+surface.id} : null;
+}
+export function selectLensTarget(next: LensTarget | null) {
+  if (target?.groupId===next?.groupId && target?.surfaceId===next?.surfaceId) return;
+  target=next;
+  for (const listener of listeners) listener();
+}
+export const currentLensTarget = () => target;
+let projectRevision=0;
+export const lensProjectRevision=()=>projectRevision;
+window.addEventListener('coopt:project-replaced',()=>{projectRevision++;selectLensTarget(null);setLensEditScope('auto');});
+export function useLensTarget() {
+  return useSyncExternalStore(listener=>{listeners.add(listener);return ()=>{listeners.delete(listener);};},currentLensTarget,currentLensTarget);
+}
+
+function publish(project: SystemConfiguration, requirementsChanged=false) {
+  saveSystemConfigurations(project);
+  if(requirementsChanged) {
+    saveRequirements(project.systemRequirements);
+    window.systemRequirementsEditor?.setData?.(project.systemRequirements);
+    window.dispatchEvent(new Event('coopt:requirements-data-changed'));
+  }
+  window.dispatchEvent(new Event('coopt:system-configurations-updated'));
+}
+
+export function commitSubsystemChange(edit: (project: SystemConfiguration)=>void, description='Edit lens data') {
+  const revision=projectRevision;
+  const before = structuredClone(loadSystemConfigurations());
+  const liveRequirements = window.systemRequirementsEditor?.getData?.();
+  if(Array.isArray(liveRequirements)) before.systemRequirements=structuredClone(liveRequirements);
+  const after = structuredClone(before);
+  edit(after);
+  for(const config of after.configurations) {
+    if(JSON.stringify(config.opticalSubsystems)!==JSON.stringify(before.configurations.find(c=>c.id===config.id)?.opticalSubsystems)) resolvePickups(config);
+  }
+  const affected = after.configurations.filter((config,i)=>JSON.stringify(config)!==JSON.stringify(before.configurations[i]));
+  if (!affected.length) return;
+  const dirty = new Set<string>();
+  for (const config of affected) {
+    const old = before.configurations.find(c=>c.id===config.id)!;
+    if (scanInputSignature(old)!==scanInputSignature(config)) {
+      dirty.add(String(config.id));
+      delete config.meridionalScan;
+      delete config.meridionalScanComparison;
+      delete config.connectedScanComparison;
+      delete config.cameraScanStudy;
+    }
+  }
+  const staleRequirements = invalidateLensRequirements(after,dirty);
+  const apply = (snapshot: SystemConfiguration) => {
+    if(revision!==projectRevision) throw Error('This lens edit belongs to a previously opened project.');
+    const live = loadSystemConfigurations();
+    live.configurations = live.configurations.map(config=>{
+      const old=before.configurations.find(item=>item.id===config.id);
+      const next=affected.find(item=>item.id===config.id);
+      const saved=snapshot.configurations.find(item=>item.id===config.id);
+      if(!old||!next||!saved)return config;
+      const restored = {...config};
+      const fields=new Set([...Object.keys(old),...Object.keys(next)]) as Set<keyof typeof config>;
+      for(const field of fields) if(JSON.stringify(old[field])!==JSON.stringify(next[field])) {
+        if(Object.prototype.hasOwnProperty.call(saved,field)) Reflect.set(restored,field,structuredClone(saved[field]));
+        else Reflect.deleteProperty(restored,field);
+      }
+      return restored;
+    });
+    if(staleRequirements.size) {
+      const rows=window.systemRequirementsEditor?.getData?.()??live.systemRequirements;
+      live.systemRequirements=rows.map((row: any)=>{
+        const saved=snapshot.systemRequirements?.find(item=>String(item.id)===String(row.id));
+        return saved&&staleRequirements.has(String(row.id)) ? {...row,current:saved.current,status:saved.status,_lensEvaluationRevision:crypto.randomUUID(),
+          _violation:saved._violation,_contribution:saved._contribution,score:saved.score} : row;
+      });
+    }
+    publish(live,!!staleRequirements.size);
+  };
+  publish(after,!!staleRequirements.size);
+  const command = new Command(description);
+  command.undo = ()=>apply(before);
+  command.execute = ()=>apply(after);
+  window.undoHistory?.record(command);
+}
+
+export function commitLensValue(configId: ConfigurationId, field: LensField, scope: LensScope, value?: LensValue) {
+  const selected = currentLensTarget();
+  if (!selected) throw Error('Select a subsystem surface in the Lens data editor.');
+  commitSubsystemChange(project=>{
+    if(String(project.activeConfigId)!==String(configId)) throw Error('The configuration changed. Select the surface again.');
+    editConfigurationLensValue(project,selected,field,scope,value);
+  },'Edit configuration lens value');
+}
+type ConfigurationId = SystemConfiguration['activeConfigId'];
+
+export function commitCellControl(configId:ConfigurationId,target:LensTarget,field:LensField,control?:CellControl,edit?:{scope:LensScope;value:LensValue},
+  original?:{revision:number;value:LensValue;rule?:CellControl;surfaceType:string}) {
+  commitSubsystemChange(project=>{
+    const active=project.configurations.find(c=>String(c.id)===String(project.activeConfigId));
+    const match=resolveLensTarget(active,target);
+    if(!active || String(active.id)!==String(configId) || !match || active.metadata?.locked) throw Error('構成または面を確認してください。');
+    if(original && (original.revision!==projectRevision || original.value!==lensValue(match.row,field) || original.surfaceType!==match.row.surfType
+      || JSON.stringify(original.rule)!==JSON.stringify(cellControl(match.row,field)))) throw Error('セルが変更されました。設定を開き直してください。');
+    if(edit && control?.mode!=='S'){
+      setCellControl(match.group,match.row,field,undefined);
+      editConfigurationLensValue(project,target,field,edit.scope,edit.value);
+    }
+    setCellControl(match.group,match.row,field,control);
+  },'Set lens cell control');
+}
+
+export async function openLensConfiguration(id: ConfigurationId) {
+  window.__cooptFlushPendingRowsToBlocks?.();
+  await activateConfiguration(String(id));
+}

@@ -7,6 +7,7 @@ import { calculateImageSpaceDiffractionParams, findStopSurfaceIndex } from '../.
 import { calculatePsfImagePixelSizeUm } from './psf-scale-model';
 import {
   ANALYSIS_PUPIL_SAMPLING_OPTIONS,
+  usePupilSampling,
   AnalysisGridSamplingField,
 } from './AnalysisGridSamplingField';
 
@@ -319,7 +320,7 @@ export function PsfAnalysisPage() {
   const [objectIndex, setObjectIndex] = useState('0');
   const [wavelength, setWavelength] = useState('all');
   const [zeroPad, setZeroPad] = useState<'auto' | 'none' | '512' | '1024' | '2048' | '4096'>('auto');
-  const [samplingSize, setSamplingSize] = useState(32);
+  const [samplingSize, setSamplingSize] = usePupilSampling(32);
   const [logScale, setLogScale] = useState(false);
   const [colorMode, setColorMode] = useState<'pseudo' | 'true' | 'false'>('true');
   const [opdMode, setOpdMode] = useState<'raw' | 'pistonTiltRemoved' | 'pistonTiltDefocusRemoved'>('raw');

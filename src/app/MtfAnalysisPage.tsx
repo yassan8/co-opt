@@ -6,6 +6,7 @@ import { isTauriRuntime } from '../../src/desktop/runtime.ts';
 import { isRotationallySymmetricIdealThinLensOnlySystem } from '../../utils/ideal-thin-lens.ts';
 import {
   ANALYSIS_PUPIL_SAMPLING_OPTIONS,
+  usePupilSampling,
   AnalysisGridSamplingField,
 } from './AnalysisGridSamplingField';
 
@@ -490,7 +491,7 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
   const [objectIdx, setObjectIdx] = useState<string>('0');
 
   // ── Shared computation params ──
-  const [sampling, setSampling] = useState(() => type === 'through-focus-mtf' ? '64' : '32');
+  const [sampling, setSampling] = usePupilSampling(type === 'through-focus-mtf' ? 64 : 32);
   const [removePtd, setRemovePtd] = useState(false);
 
   // ── MTF-specific ──
@@ -1643,7 +1644,7 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
     <AnalysisGridSamplingField
       value={sampling}
       options={ANALYSIS_PUPIL_SAMPLING_OPTIONS}
-      onValueChange={setSampling}
+      onValueChange={value => setSampling(Number(value))}
     />
   );
   const removePtdChk = (

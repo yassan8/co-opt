@@ -25,7 +25,7 @@ import {
 import { saveTableData as saveSourceTableData, tryLoadPersistedTableData as tryLoadPersistedSourceTableData } from '../data/table-source.ts';
 import { tryLoadPersistedTableData as tryLoadPersistedOpticalSystemTableData } from '../data/table-optical-system.ts';
 import { tryLoadPersistedTableData as tryLoadPersistedMeritFunctionTableData } from '../data/table-merit-function.ts';
-import { tryLoadPersistedTableData as tryLoadPersistedSystemRequirementsTableData } from '../data/table-system-requirements.ts';
+import { saveTableData as saveSystemRequirementsTableData, tryLoadPersistedTableData as tryLoadPersistedSystemRequirementsTableData } from '../data/table-system-requirements.ts';
 import { saveTableData as saveObjectTableData, tryLoadPersistedTableData as tryLoadPersistedObjectTableData } from '../data/table-object.ts';
 import { requestRefreshBlockInspector, requestUpdateSurfaceNumberSelect } from '../core/window-facade.ts';
 
@@ -386,7 +386,7 @@ function handleConfigurationReorder(targetConfigId: string, position: 'before' |
   updateConfigInfo();
 }
 
-async function activateConfiguration(newConfigId: string, currentAlreadySaved = false): Promise<void> {
+export async function activateConfiguration(newConfigId: string, currentAlreadySaved = false): Promise<void> {
   const normalizedConfigId = String(newConfigId ?? '').trim();
   const currentConfigId = getActiveConfigId();
 
@@ -446,6 +446,7 @@ async function activateConfiguration(newConfigId: string, currentAlreadySaved = 
     });
 
     await loadActiveConfigurationToTables({ applyToUI: true });
+    window.dispatchEvent(new Event('coopt:system-configurations-updated'));
     console.log(`✅ [Configuration] Configuration ${normalizedConfigId} loaded to tables`);
 
     try {

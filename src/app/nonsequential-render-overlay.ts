@@ -1,8 +1,10 @@
+import { buildSubsystemLayout } from './optical-subsystem-layout';
+import { opticalSubsystems } from '../../data/optical-subsystems';
 import * as THREE from 'three';
 import { resolveComponentTransform, type CoherentAssemblyDesign } from '../../analysis/coherent-assembly.ts';
 import { buildCoherentRenderConnectionOverlay } from '../../analysis/coherent-render-connections.ts';
 import { NONSEQUENTIAL_TRACE_CHANNEL, runNonSequentialTrace, type NonSequentialTraceResult } from '../../analysis/nonsequential-trace.ts';
-import { runPortRoutedTrace, type PortRoutedTraceResult } from '../../analysis/port-routed-trace.ts';
+import { runPortRoutedTrace, type PortRoutedTraceResult, type RayLaunchPattern } from '../../analysis/port-routed-trace.ts';
 import { readActiveConfiguration, readActiveCoherentDesign, subscribeActiveCoherentDesign, type ActiveCoherentDesignSnapshot } from '../../data/coherent-config-store.ts';
 import { expandSequentialGroupRows } from '../../analysis/sequential-group-rows.ts';
 import { drawOpticalSystemSurfaces } from '../../optical/system-renderer.ts';
@@ -15,6 +17,15 @@ export const DESIGN_CONNECTION_SELECTED_EVENT = 'coopt:design-connection-selecte
 export const OPTICAL_ROUTE_SELECTED_EVENT = 'coopt:optical-route-selected';
 export const RENDER_SELECTED_ROUTE_STORAGE_KEY = 'coopt.render.selectedOpticalRoute';
 export const PORT_ROUTED_RENDER_STATUS_EVENT = 'coopt:port-routed-render-status';
+export const RENDER_OPTICAL_RAY_COUNT_STORAGE_KEY = 'coopt.render.opticalSystemRayCount';
+export const RENDER_RAY_LAUNCH_PATTERN_STORAGE_KEY = 'coopt.render.rayLaunchPattern';
+export const RENDER_RAY_SAMPLING_EVENT = 'coopt:render-ray-sampling';
+export type RenderRayLaunchPattern = RayLaunchPattern;
+
+export interface RenderRaySamplingDetail {
+  rayCount?: number;
+  launchPattern?: RenderRayLaunchPattern;
+}
 
 export interface PortRoutedRenderStatusDetail {
   active: boolean;
@@ -22,6 +33,15 @@ export interface PortRoutedRenderStatusDetail {
   rayCount: number;
   routeCount: number;
   message?: string;
+}
+
+function normalizeRenderRayCount(value: unknown): number {
+  const count = Math.round(Number(value));
+  return Number.isFinite(count) ? Math.max(1, Math.min(512, count)) : 9;
+}
+
+function normalizeRenderRayLaunchPattern(value: unknown): RenderRayLaunchPattern {
+  return value === 'random' || value === 'grid' ? value : 'circle';
 }
 
 interface OverlayPayload {
@@ -433,6 +453,7 @@ function addExactSequentialGroups(group: THREE.Group, design: CoherentAssemblyDe
 function setBaseSequentialVisibility(scene: THREE.Scene, visible: boolean): void {
   scene.traverse((child: any) => {
     if (child?.parent?.name === GROUP_NAME || child?.name === GROUP_NAME) return;
+    for (let parent = child; parent; parent = parent.parent) if (parent.name === 'coopt-optical-subsystems') return;
     const optical = child?.userData?.isOpticalElement
       || child?.userData?.isLensSurface
       || child?.userData?.surfaceType === '3DSurface'
@@ -689,7 +710,7 @@ function fitCameraToAssembly(group: THREE.Group): void {
   const renderer = (window as any).renderer ?? (typeof (window as any).getRenderer === 'function' ? (window as any).getRenderer() : null);
   if (!camera || !controls || !renderer) return;
   const parts = group.children.filter((child) =>
-    child.userData.type === 'nonSequentialComponent' || child.userData.type === 'portRoutedExactGroup');
+    child.userData.type === 'nonSequentialComponent' || child.userData.type === 'portRoutedExactGroup' || child.userData.type === 'opticalSubsystem');
   const fitObjects = parts.length > 0 ? parts : group.children.filter((child) =>
     child.userData.type === 'nonSequentialRay');
   group.updateWorldMatrix(true, true);
@@ -844,7 +865,14 @@ export function installNonSequentialRenderOverlay(): () => void {
   let selectedRouteId: string | null = (() => {
     try { return localStorage.getItem(RENDER_SELECTED_ROUTE_STORAGE_KEY); } catch (_) { return null; }
   })();
+  let opticalRenderRayCount = (() => {
+    try { return normalizeRenderRayCount(localStorage.getItem(RENDER_OPTICAL_RAY_COUNT_STORAGE_KEY)); } catch (_) { return 9; }
+  })();
+  let renderRayLaunchPattern: RenderRayLaunchPattern = (() => {
+    try { return normalizeRenderRayLaunchPattern(localStorage.getItem(RENDER_RAY_LAUNCH_PATTERN_STORAGE_KEY)); } catch (_) { return 'circle'; }
+  })();
   let hoveredConnectionId: string | null = null;
+  let subsystemSignature = '';
   let lastAssemblyFitKey: string | null = null;
   let boundCanvas: HTMLCanvasElement | null = null;
   let tooltip: HTMLDivElement | null = null;
@@ -976,12 +1004,39 @@ export function installNonSequentialRenderOverlay(): () => void {
     if (drawTimer !== null) window.clearTimeout(drawTimer);
     drawTimer = window.setTimeout(() => {
       drawTimer = null;
-      if (!latestPayload) { clearNonSequentialOverlay(); return; }
+
       const scene = activeScene();
       if (!scene) {
         if (attempt < 80) scheduleDraw(attempt + 1);
         return;
       }
+      const config = readActiveConfiguration();
+      const groups = opticalSubsystems(config);
+      const ownsLayout = config?.subsystemRouting === 'explicit' || groups.some(g=>g.source==='route');
+      const previous = scene.getObjectByName('coopt-optical-subsystems');
+      const signature = JSON.stringify([config?.id, groups, config?.subsystemConnections, config?.interferometerPrescription?.design, showConnections]);
+      if (previous && (signature !== subsystemSignature || !groups.length)) {
+        scene.remove(previous);
+        disposeObject(previous);
+      }
+      const layout = groups.length ? (scene.getObjectByName('coopt-optical-subsystems') ?? buildSubsystemLayout(config, groups, showConnections)) as THREE.Group : null;
+      if (!latestPayload) clearNonSequentialOverlay();
+      if (layout) {
+        if (!layout.parent) scene.add(layout);
+        if (!lastAssemblyFitKey || subsystemSignature !== signature) fitCameraToAssembly(layout);
+        subsystemSignature = signature;
+        lastAssemblyFitKey = signature;
+        if (ownsLayout) {
+          setBaseSequentialVisibility(scene, false);
+          // Imported routes already contain the original sequential prescription.
+          // Keep the assigned world poses as the only visible copy.
+          for (const child of scene.children) {
+            if (child.userData.type === 'renderWindowDirectFill') child.visible = false;
+          }
+        }
+        renderScene();
+      }
+      if (!latestPayload) return;
       // Port-routed Render hides the legacy sequential chain, so its first
       // completed trace owns framing for the whole physical assembly.
       const fitKey = latestPayload.result
@@ -999,9 +1054,12 @@ export function installNonSequentialRenderOverlay(): () => void {
         })(),
         selectedConnectionId,
         selectedRouteId,
-        fitAssembly: !!fitKey && fitKey !== lastAssemblyFitKey,
+        fitAssembly: !layout && !!fitKey && fitKey !== lastAssemblyFitKey,
       });
-      if (fitKey) lastAssemblyFitKey = fitKey;
+      if (layout && ownsLayout) {
+        setBaseSequentialVisibility(scene, false);
+        renderScene();
+      } else if (fitKey) lastAssemblyFitKey = fitKey;
       const enabledRoutes = (latestPayload.design.portRoutes ?? []).filter((route) => route.enabled !== false);
       const drawableRayCount = latestPayload.result
         ? new Set(latestPayload.result.segments.map((segment) => segment.rayId)).size
@@ -1061,11 +1119,17 @@ export function installNonSequentialRenderOverlay(): () => void {
       const activeConfiguration = readActiveConfiguration();
       const savedRoutes = activeConfiguration?.portRoutes ?? snapshot.design.portRoutes ?? [];
       const automaticScene = activeConfiguration?.assemblyRoutingMode === 'automatic-scene';
+      const renderSegmentLimit = Math.min(250000, Math.max(
+        snapshot.design.traceSettings?.renderSegmentLimit ?? 12000,
+        opticalRenderRayCount * 3 * Math.max(1, enabledRouteCount) * 24,
+      ));
       const tracePromise = activeConfiguration && (automaticScene || savedRoutes.some((route) => route.enabled !== false))
         ? runPortRoutedTrace(activeConfiguration, {
           samplePurpose: 'render',
+          spatialSamples: opticalRenderRayCount,
+          launchPattern: renderRayLaunchPattern,
           spectralSamples: 3,
-          renderRayLimit: snapshot.design.traceSettings?.renderSegmentLimit ?? 12000,
+          renderRayLimit: renderSegmentLimit,
         }).then(adaptPortRoutedRenderResult)
         : runNonSequentialTrace(snapshot.design, 'preview');
       void tracePromise.then((result) => {
@@ -1111,10 +1175,27 @@ export function installNonSequentialRenderOverlay(): () => void {
     selectedConnectionId = null;
     scheduleDraw();
   };
+  const raySamplingListener = (event: Event) => {
+    const detail = (event as CustomEvent<RenderRaySamplingDetail>).detail ?? {};
+    const nextRayCount = normalizeRenderRayCount(detail.rayCount ?? opticalRenderRayCount);
+    const nextPattern = normalizeRenderRayLaunchPattern(detail.launchPattern ?? renderRayLaunchPattern);
+    if (nextRayCount === opticalRenderRayCount && nextPattern === renderRayLaunchPattern) return;
+    opticalRenderRayCount = nextRayCount;
+    renderRayLaunchPattern = nextPattern;
+    try {
+      localStorage.setItem(RENDER_OPTICAL_RAY_COUNT_STORAGE_KEY, String(opticalRenderRayCount));
+      localStorage.setItem(RENDER_RAY_LAUNCH_PATTERN_STORAGE_KEY, renderRayLaunchPattern);
+    } catch (_) {}
+    scheduleTrace(readActiveCoherentDesign(), 0);
+  };
   window.addEventListener('coopt:nonsequential-trace-updated', domListener);
+  const layoutStorageListener = (event: StorageEvent) => { if (!event.key || event.key === 'systemConfigurations') scheduleDraw(); };
+  window.addEventListener('storage', layoutStorageListener);
+  window.addEventListener('coopt:system-configurations-updated', redrawListener);
   window.addEventListener('coopt:render-redraw-complete', redrawListener);
   window.addEventListener(RENDER_CONNECTIONS_VISIBILITY_EVENT, visibilityListener);
   window.addEventListener(OPTICAL_ROUTE_SELECTED_EVENT, routeSelectionListener);
+  window.addEventListener(RENDER_RAY_SAMPLING_EVENT, raySamplingListener);
   const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(NONSEQUENTIAL_TRACE_CHANNEL) : null;
   if (channel) channel.onmessage = (event) => deliver(event.data as OverlayPayload);
   const unsubscribeDesign = subscribeActiveCoherentDesign((snapshot) => scheduleTrace(snapshot));
@@ -1126,9 +1207,12 @@ export function installNonSequentialRenderOverlay(): () => void {
     if (drawTimer !== null) window.clearTimeout(drawTimer);
     if (traceTimer !== null) window.clearTimeout(traceTimer);
     window.removeEventListener('coopt:nonsequential-trace-updated', domListener);
+    window.removeEventListener('storage', layoutStorageListener);
+    window.removeEventListener('coopt:system-configurations-updated', redrawListener);
     window.removeEventListener('coopt:render-redraw-complete', redrawListener);
     window.removeEventListener(RENDER_CONNECTIONS_VISIBILITY_EVENT, visibilityListener);
     window.removeEventListener(OPTICAL_ROUTE_SELECTED_EVENT, routeSelectionListener);
+    window.removeEventListener(RENDER_RAY_SAMPLING_EVENT, raySamplingListener);
     if (boundCanvas) {
       boundCanvas.removeEventListener('pointermove', handlePointerMove);
       boundCanvas.removeEventListener('pointerleave', handlePointerLeave);

@@ -3913,7 +3913,8 @@ export async function runNativeOpdRmsWaves(
       message: `${mapResponse.message} (RMS)`,
     } as NativeOpdRmsWavesResponse;
   }
-  if (!isTauriRuntime()) {
+  if (!isTauriRuntime() || normalizedPayload.referenceMode === "optalix-direct") {
+    const opticalSystemRows = Array.isArray(payload?.opticalSystemRows) ? payload.opticalSystemRows : [];
     const sourceRows = Array.isArray(payload?.sourceRows) ? payload.sourceRows : [];
     const inputObjectRows = Array.isArray(payload?.objectRows) ? payload.objectRows : [];
     const objectRows = await normalizeTransverseObjectRowsForImageHeight(

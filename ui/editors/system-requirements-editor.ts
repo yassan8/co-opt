@@ -14,6 +14,7 @@ import { loadSpotDiagramSettingsByConfigId, saveSpotDiagramSettingsByConfigId } 
 import { generateSurfaceOptions } from '../../evaluation/spot-diagram.ts';
 import { calculateChiefRayNewton } from '../../evaluation/aberrations/transverse-aberration.ts';
 import { computeRequirementViolation } from '../../analysis/tolerance-study.ts';
+import { connectedRequirementOptions } from './connected-requirement-options';
 
 // Extend Window interface for global properties
 declare global {
@@ -1283,7 +1284,13 @@ class SystemRequirementsEditor {
           || String(row?.operand ?? '').trim() === 'EDGE_AIR'
         );
         
-        if (isSpotSizeSurfaceParam) {
+        const connectedOptions=connectedRequirementOptions(row,field);
+        if (connectedOptions) {
+          control=document.createElement('select');
+          control.style.width='100%';
+          for(const option of connectedOptions) control.add(new Option(option.label,option.value));
+          control.value=String(row[field]??'');
+        } else if (isSpotSizeSurfaceParam) {
           // SPOT_SIZE param5: Surface selection dropdown (1-based surface numbers, empty=image)
           control = document.createElement('select');
           control.style.width = '100%';
@@ -3917,6 +3924,7 @@ class SystemRequirementsEditor {
 
     const updates: any[] = [];
     const reqCurrentById = new Map<string, number>();
+    const lensRevisions = new Map(live.map(row=>[String(row?.id),row?._lensEvaluationRevision]));
     try {
     for (let i = 0; i < live.length; i++) {
       const row = live[i];
@@ -4068,8 +4076,12 @@ class SystemRequirementsEditor {
     }
 
     try {
-      if (Array.isArray(updates) && updates.length > 0) {
-        for (const u of updates) {
+      const currentUpdates = updates.filter(update=>{
+        const row=this.requirements.find(entry=>String(entry?.id)===String(update.id));
+        return row && row._lensEvaluationRevision===lensRevisions.get(String(update.id));
+      });
+      if (currentUpdates.length > 0) {
+        for (const u of currentUpdates) {
           const r = this.requirements.find((x: any) => x && String(x.id) === String(u.id));
           if (r) {
             r.current = u.current;
@@ -4081,7 +4093,7 @@ class SystemRequirementsEditor {
 
         // Patch DOM for Current/Status/Score only to preserve focus.
         if (this._tbody) {
-          for (const u of updates) {
+          for (const u of currentUpdates) {
             const tr = this._tbody.querySelector(`tr[data-id="${String(u.id)}"]`);
             if (!tr) continue;
             const curEl = tr.querySelector('td[data-role="current"]');
@@ -4313,7 +4325,8 @@ class SystemRequirementsEditor {
         target,
         weight
       } = r;
-      return { id, enabled, operand, rationale, rationaleHeight, configId, param1, param2, param3, param4, param5, fieldScope, wavelengthScope, op, tol, target, weight };
+      return { id, enabled, operand, rationale, rationaleHeight, configId, param1, param2, param3, param4, param5, fieldScope, wavelengthScope, op, tol, target, weight,
+        ...(r.status==='Pending'?{status:'Pending',current:null}:{}) };
     });
   }
 

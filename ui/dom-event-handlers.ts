@@ -1,5 +1,5 @@
 import { installAppearance } from '../src/shared/appearance.ts';
-import { setUiLabel, setUiTitle } from '../src/shared/ui-language.ts';
+import { setUiLabel, setUiTitle, uiText } from '../src/shared/ui-language.ts';
 // ui/dom-event-handlers.ts
 // DOM event handlers orchestration: comprehensive UI management for the entire application
 
@@ -138,6 +138,7 @@ import { calculateParaxialData, getRefractiveIndex } from '../raytracing/core/ra
 import {
     loadSystemConfigurations as loadSystemConfigurationsFromTableConfig,
     loadPersistedSystemConfigurations as loadPersistedSystemConfigurationsFromTableConfig,
+    isPlaceholderThreeBlockSystemConfig,
     saveSystemConfigurations as saveSystemConfigurationsFromTableConfig,
     saveCurrentToActiveConfiguration as saveCurrentToActiveConfigurationFromTableConfig,
     loadActiveConfigurationToTables as loadActiveConfigurationToTablesFromTableConfig,
@@ -3149,6 +3150,7 @@ async function __loadAllDataObjectIntoApp(allData: any, options: { filename?: st
     try {
         if (!isStaleLoadSession()) {
             __cooptRequestRenderRedrawWithRows(Array.isArray(effectiveOpticalSystem) ? effectiveOpticalSystem : null);
+            window.dispatchEvent(new Event('coopt:project-replaced'));
         }
     } catch (_) {}
 
@@ -3529,7 +3531,7 @@ function setupImportZemaxButton(): void {
     const importHandler = () => {
         const input = document.createElement('input');
         input.type = 'file';
-        input.accept = '.zmx';
+        input.accept = '.zmx,.otx';
         input.addEventListener('change', async (e: Event) => {
             const target = e.target as HTMLInputElement;
             const file = target?.files?.[0];
@@ -6015,34 +6017,6 @@ function setupLoadDefaultButton(): void {
     newBtn.addEventListener('click', defaultHandler);
 }
 
-function isThreeBlockPlaceholderConfiguration(systemConfig: any): boolean {
-    try {
-        const cfgs = Array.isArray(systemConfig?.configurations) ? systemConfig.configurations : [];
-        if (cfgs.length !== 1) return false;
-
-        const activeId = systemConfig?.activeConfigId;
-        const activeCfg = cfgs.find((c: any) => String(c?.id ?? '') === String(activeId ?? '')) || cfgs[0];
-        if (!activeCfg || typeof activeCfg !== 'object') return false;
-
-        const blocks = Array.isArray(activeCfg.blocks) ? activeCfg.blocks : [];
-        if (blocks.length !== 3) return false;
-
-        const blockTypes = blocks.map((b: any) => String(b?.blockType ?? '').trim()).sort();
-        const expected = ['ImageSurface', 'ObjectSurface', 'Stop'];
-        if (blockTypes.length !== expected.length) return false;
-        for (let i = 0; i < expected.length; i++) {
-            if (blockTypes[i] !== expected[i]) return false;
-        }
-
-        const opticalLen = Array.isArray(activeCfg.opticalSystem) ? activeCfg.opticalSystem.length : 0;
-        if (opticalLen > 3) return false;
-
-        return true;
-    } catch (_) {
-        return false;
-    }
-}
-
 async function maybeAutoRecoverDefaultLensData(): Promise<void> {
     try {
         if ((window as any).__cooptAutoRecoverDefaultLensDataStarted) return;
@@ -6062,7 +6036,7 @@ async function maybeAutoRecoverDefaultLensData(): Promise<void> {
         const markerDone = (() => {
             try { return localStorage.getItem(markerKey) === 'done'; } catch (_) { return false; }
         })();
-        const isPlaceholder = isThreeBlockPlaceholderConfiguration(systemConfig);
+        const isPlaceholder = isPlaceholderThreeBlockSystemConfig(systemConfig);
         if (markerDone && !isPlaceholder) return;
         if (!isPlaceholder) return;
 
@@ -6076,6 +6050,7 @@ async function maybeAutoRecoverDefaultLensData(): Promise<void> {
         if (loadedFileName && !looksDefaultLabel) return;
 
         const defaultData = await loadBundledExampleProjectJson('default-load.json');
+        if (!isPlaceholderThreeBlockSystemConfig(loadSystemConfigurations()) || (window as any).__cooptFileLoadInProgress) return;
         const loaded = await __loadAllDataObjectIntoApp(defaultData, { filename: 'default-load.json' });
         if (loaded) {
             try { localStorage.setItem(markerKey, 'done'); } catch (_) {}
@@ -8497,6 +8472,23 @@ function __cooptRequestRenderRedrawWithRows(rowsSnapshot: any[] | null): void {
             return;
         }
 
+        // A queued edit may belong to the design that was active before a
+        // command created/switched a configuration. Never replay that old geometry.
+        const latestSystem = loadPersistedSystemConfigurationsFromTableConfig();
+        const latestActive = latestSystem?.configurations?.find((cfg: any) => String(cfg.id) === String(latestSystem.activeConfigId));
+        if ((latestActive?.metadata as any)?.commandWorkspace) {
+            const blockIds = new Set((latestActive.blocks || []).map((block: any) => block.blockId));
+            const pendingActive = pending.systemConfig?.configurations?.find((cfg: any) => String(cfg.id) === String(pending.systemConfig.activeConfigId));
+            const sameDesign = String(pending.systemConfig?.activeConfigId) === String(latestSystem.activeConfigId)
+                && pendingActive?.metadata?.modified === latestActive.metadata?.modified
+                && pending.rows.every((row: any) => blockIds.has(row._blockId));
+            if (!sameDesign) {
+                pending.rows = expandBlocksToOpticalSystemRows(latestActive.blocks as any).rows;
+                pending.objectRows = latestActive.object || [];
+                pending.systemConfig = latestSystem;
+            }
+        }
+
         const renderRowsPayload = cooptCloneJsonValue(pending.rows) || [];
         const renderObjectRowsPayload = Array.isArray(pending.objectRows) ? (cooptCloneJsonValue(pending.objectRows) || []) : [];
         const systemConfig = (pending.systemConfig && typeof pending.systemConfig === 'object')
@@ -9900,6 +9892,12 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
                 backSurfaceReflectance: { label: 'Rear-surface reflectance', help: 'Residual power reflectance of the substrate rear face.' },
             },
             ReflectionGrating: {
+                gratingResponseModel: { label: 'Grating response', help: 'Edit RCWA film, polarization and convergence in Coherent Signal → Broadband model & sampling. RCWA replaces fixed efficiency.', choices: [{ value: 'legacy', label: 'Fixed / supplied table' }, { value: 'scalar-profile', label: 'Groove profile · scalar approximation' }, {value:'rcwa',label:'RCWA · TE/TM · metal dispersion'}] },
+                grooveProfile: { label: 'Groove shape', help: 'Height profile for the reflective scalar phase screen; ignored by fixed/table efficiency.', choices: [{ value: 'rectangular', label: 'Rectangular relief' }, { value: 'blazed', label: 'Blazed sawtooth' }] },
+                grooveDutyCycle: { label: 'Recess duty cycle (0–1)', help: '0.5 gives equal recess and ridge widths. Used only by rectangular scalar profile.' },
+                grooveDepthUm: { label: 'Recess depth (µm)', help: 'Positive recess into the substrate. Used only by rectangular scalar profile.' },
+                substrateReflectivity: { label: 'Substrate power reflectivity', help: '0–1, scalar profile only. Assumed constant; no metal dispersion or polarization model.' },
+                coplanarGratingPorts: { label: 'Single optical grating plane', help: 'All diffraction ports lie on the front grating plane. Enabled in new layout templates; old files retain their original ports.' },
                 grooveDensityLinesPerMm: { label: 'Groove density (lines/mm)', compactLabel: 'Grooves (lines/mm)', help: 'Number of grating grooves per millimetre used by the vector grating equation.' },
                 detectorMagnification: { label: 'Detector depth magnification', compactLabel: 'Depth mag.', help: 'Effective relay magnification from grating angle to the Camera depth axis. It must match the physical relay lens ratio; increase it to reduce spectral-carrier cycles per Camera pixel.' },
                 delayModel: {
@@ -9912,8 +9910,8 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
                 },
                 order: { label: 'Primary diffraction order', compactLabel: 'Order', help: 'Diffraction order emphasized for the main connected output.' },
                 allowedOrders: { label: 'Allowed orders', help: 'List of diffraction orders that may generate outgoing rays.' },
-                efficiency: { label: 'Diffraction efficiency', compactLabel: 'Efficiency', help: 'Fraction of incident power assigned to the selected diffraction order.' },
-                blazeAngleDeg: { label: 'Blaze angle (deg)', help: 'Facet blaze angle used for the grating efficiency model.' },
+                efficiency: { label: 'Fixed diffraction efficiency', compactLabel: 'Efficiency', help: 'Fraction of incident power assigned to the selected diffraction order. Ignored when a groove-profile response or spectral table is selected.' },
+                blazeAngleDeg: { label: 'Blaze angle (deg)', help: 'Signed sawtooth angle, used by scalar-profile response only. Fixed/table efficiency does not infer efficiency from this angle.' },
                 blazeWavelengthNm: { label: 'Blaze wavelength (nm)', help: 'Wavelength at which the configured order is centered on the blaze condition.' },
                 grooveDirectionX: { label: 'Groove direction X', help: 'X component of the local groove-direction vector.' },
                 grooveDirectionY: { label: 'Groove direction Y', help: 'Y component of the local groove-direction vector.' },
@@ -10519,7 +10517,7 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
         assemblyIcon.textContent = '◇';
         const assemblyTitle = document.createElement('div');
         assemblyTitle.className = 'block-inspector-section-title-wrap';
-        assemblyTitle.innerHTML = '<span>PHYSICAL ASSEMBLY</span><strong>Sources, routing parts, targets, and detectors</strong>';
+        assemblyTitle.innerHTML = '<span>PHYSICAL ASSEMBLY</span><strong>Sources · routing optics · targets · detectors</strong>';
         const assemblyCount = document.createElement('span');
         assemblyCount.className = 'block-inspector-section-count';
         assemblyCount.textContent = `${physicalBlockIds.length} parts`;
@@ -11006,9 +11004,13 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
         root.style.setProperty('--quick-cols', '6');
         stopRowToggle(root);
 
-        const createQuickRow = (): HTMLDivElement => {
+        const createQuickRow = (groupLabel = ''): HTMLDivElement => {
             const row = document.createElement('div');
             row.className = 'block-inspector-quick-editor-row';
+            if (groupLabel) {
+                row.dataset.fieldGroup = groupLabel;
+                row.setAttribute('aria-label', groupLabel);
+            }
             stopRowToggle(row);
             return row;
         };
@@ -11336,7 +11338,7 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
 
         if (isPhysicalBlockType(blockType)) {
             root.classList.add('block-inspector-quick-editor-physical');
-            const specRow = createQuickRow();
+            const specRow = createQuickRow('Optical settings');
             if (blockType === 'BroadbandSource') {
                 appendTextField('λ min', 'parameters.minWavelengthNm', params.minWavelengthNm, 74, specRow);
                 appendTextField('λ max', 'parameters.maxWavelengthNm', params.maxWavelengthNm, 74, specRow);
@@ -11357,7 +11359,16 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
                 appendGrooveAxisField(specRow);
                 appendTextField('Depth mag.', 'parameters.detectorMagnification', params.detectorMagnification ?? 1, 72, specRow);
                 appendTextField('Order', 'parameters.order', params.order, 58, specRow);
-                appendTextField('Efficiency', 'parameters.efficiency', params.efficiency, 68, specRow);
+                if (params.gratingResponseModel === 'rcwa' || params.gratingResponseModel === 'scalar-profile' || params.spectralTransfer) {
+                    const responseLabel = document.createElement('span');
+                    responseLabel.textContent = params.gratingResponseModel === 'rcwa' ? `Efficiency: RCWA · ${params.rcwaGrating?.polarization ?? 'TE'} · dispersive film` : params.gratingResponseModel === 'scalar-profile'
+                        ? `Efficiency: ${params.grooveProfile ?? 'rectangular'} · scalar approximation`
+                        : 'Efficiency: spectral table';
+                    setUiTitle(responseLabel, "Edit the selected model in Coherent Signal → Broadband model & sampling. Fixed efficiency is not applied again.");
+                    specRow.appendChild(responseLabel);
+                } else {
+                    appendTextField('Efficiency', 'parameters.efficiency', params.efficiency, 68, specRow);
+                }
             } else if (blockType === 'Target') {
                 appendSelectField('Profile', 'parameters.profile', params.profile, ['flat', 'step', 'tilt', 'sine', 'csv', 'stl'], 82, specRow);
                 appendSelectField('Interaction', 'parameters.interaction', params.interaction, ['specular', 'lambertian', 'abg', 'harvey-shack', 'bsdf-csv'], 108, specRow);
@@ -11379,14 +11390,14 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
             }
             if (specRow.childElementCount > 0) root.appendChild(specRow);
             if (blockType === 'BroadbandSource' || blockType === 'FrequencyCombSource') {
-                const rayRow = createQuickRow();
+                const rayRow = createQuickRow('Ray sampling');
                 appendTextField('Render rays', 'parameters.renderSpatialSamples', params.renderSpatialSamples ?? Math.min(9, Number(params.spatialSamples) || 9), 78, rayRow);
                 appendTextField('Signal rays', 'parameters.detectorSpatialSamples', params.detectorSpatialSamples ?? params.spatialSamples ?? 81, 78, rayRow);
                 root.appendChild(rayRow);
             }
             if (blockType === 'Target') {
                 const profile = String(params.profile ?? 'flat').toLowerCase();
-                const shapeRow = createQuickRow();
+                const shapeRow = createQuickRow('Target shape');
                 if (profile === 'step' || profile === 'tilt' || profile === 'sine') {
                     appendTextField('Height µm', 'parameters.amplitudeUm', params.amplitudeUm ?? 0, 72, shapeRow);
                 }
@@ -11397,7 +11408,7 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
 
             // Placement and envelope are common to every assembly part. Keep
             // them compact instead of repeating ten full-width parameter rows.
-            const placementRow = createQuickRow();
+            const placementRow = createQuickRow('Position and orientation');
             appendTextField('X mm', 'parameters.positionXmm', params.positionXmm ?? 0, 66, placementRow);
             appendTextField('Y mm', 'parameters.positionYmm', params.positionYmm ?? 0, 66, placementRow);
             appendTextField('Z mm', 'parameters.positionZmm', params.positionZmm ?? 0, 66, placementRow);
@@ -11406,7 +11417,7 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
             appendTextField('Rot Z', 'parameters.rotationZdeg', params.rotationZdeg ?? 0, 62, placementRow);
             root.appendChild(placementRow);
 
-            const envelopeRow = createQuickRow();
+            const envelopeRow = createQuickRow('Mechanical envelope');
             appendTextField('Width', 'parameters.widthMm', params.widthMm, 66, envelopeRow);
             appendTextField('Height', 'parameters.heightMm', params.heightMm, 66, envelopeRow);
             appendTextField('Depth', 'parameters.depthMm', params.depthMm, 66, envelopeRow);
@@ -11717,7 +11728,17 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
             };
             colCount.append(portLabel, editButton, removeButton);
         } else {
-            colCount.textContent = '→ ' + String(Number.isFinite(n) ? n : 0) + ' surfaces';
+            if (n > 0 && blockId && document.querySelector('#design-intent-container[data-workspace]')) {
+                const show = document.createElement('button');
+                show.type = 'button';
+                show.textContent = String(n) + ' ' + uiText('prescribed surfaces');
+                show.title = uiText('Open in lens data editor');
+                show.onclick = event => {
+                    event.stopPropagation();
+                    window.dispatchEvent(new CustomEvent('coopt:open-block-prescription', {detail:blockId}));
+                };
+                colCount.appendChild(show);
+            } else colCount.textContent = '→ ' + String(Number.isFinite(n) ? n : 0) + ' surfaces';
         }
 
         // Drag handle
@@ -11809,6 +11830,7 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
             panel.setAttribute('data-block-id', String(blockId));
 
             const storedParams = (expandedBlock.parameters && typeof expandedBlock.parameters === 'object') ? expandedBlock.parameters : {};
+            const blockType = String(expandedBlock.blockType || expandedBlock.type || 'unknown');
             // Show dispersion controls on older files without mutating them just by opening the inspector.
             const params = blockType === 'NDFilter' || blockType === 'BeamSplitter'
                 ? { ...resolveSubstrateDispersion(storedParams), ...storedParams }
@@ -12005,7 +12027,6 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
                 });
             };
             
-            const blockType = String(expandedBlock.blockType || expandedBlock.type || 'unknown');
             const shouldHideExpandedField = (rawKey: string): boolean => {
                 const key = String(rawKey ?? '').trim().toLowerCase();
                 if (!key) return false;
@@ -12082,6 +12103,8 @@ function renderBlockInspector(summary: any[], groups: any, blockById: Map<string
             const allParamKeys = Object.keys(params || {}).filter(k => {
                 // chiefRayShiftX/Y/Z は廃止フィールド。表示しない
                 const kl = k.toLowerCase();
+                // Structured RCWA/material data has its typed editor in Coherent Signal.
+                if (kl === 'rcwagrating') return false;
                 if (shouldHideExpandedField(kl)) return false;
                 if (kl === 'chiefrayshiftx' || kl === 'chiefrayshifty' || kl === 'chiefrayshiftz') return false;
                 if (kl === 'zoomgroupaprofile' || kl === 'zoomgroupbprofile') return false;
@@ -14203,12 +14226,6 @@ export function refreshBlockInspector(): void {
     }
     __cooptBlockInspectorLastRunAtMs = now;
 
-    const banner = document.getElementById('import-analyze-mode-banner');
-    const setBannerVisible = (isVisible: boolean) => {
-        if (!banner) return;
-        banner.style.display = isVisible ? '' : 'none';
-    };
-
     try {
         const systemConfig = (() => {
             try {
@@ -14282,11 +14299,6 @@ export function refreshBlockInspector(): void {
         const apertureAutoConditionSummary = __zmxFormatLargestObjectConditionSummary(
             Array.isArray(activeCfg?.object) ? activeCfg.object : []
         );
-
-        try {
-            const isImportAnalyze = !blocks || blocks.length === 0;
-            setBannerVisible(!!isImportAnalyze);
-        } catch (_) {}
 
         if (blocks && blocks.length > 0) {
             const countById = new Map<string, number>();

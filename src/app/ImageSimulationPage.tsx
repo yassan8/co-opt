@@ -7,6 +7,7 @@ import { detectConjugateType } from '../../utils/conjugate-detection.ts';
 import { runNativeGridDistortion } from '../desktop/ipc/client.ts';
 import {
   ANALYSIS_PUPIL_SAMPLING_OPTIONS,
+  usePupilSampling,
   AnalysisGridSamplingField,
 } from './AnalysisGridSamplingField';
 import { normalizeDistortionObjectRows } from './DistortionAnalysisPage';
@@ -263,7 +264,7 @@ export function ImageSimulationPage() {
   const [comparisonMode, setComparisonMode] = useState<ComparisonMode>('wipe');
   const [outputSize, setOutputSize] = useState(1536);
   const [fieldGridSize, setFieldGridSize] = useState(5);
-  const [samplingSize, setSamplingSize] = useState(32);
+  const [samplingSize, setSamplingSize] = usePupilSampling(32);
   const [zeroPad, setZeroPad] = useState<ZeroPadMode>('none');
   const [kernelSize, setKernelSize] = useState(21);
   const [scaleMode, setScaleMode] = useState<ImageSimulationScaleMode>('field-fit');

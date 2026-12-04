@@ -1,6 +1,10 @@
+import { opticalSubsystems, subsystemColors } from '../../data/optical-subsystems';
 import { uiText, useUiLanguage, setUiLanguage, updateDocumentLanguage } from '../shared/ui-language';
+import { decimalPlaces, setEditorDecimalPlaces, useEditorDecimalPlaces } from '../shared/editor-number-display';
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { readDarkMode, setDarkMode, subscribeAppearance } from '../shared/appearance';
+import SystemConsole, { FOCUS_SYSTEM_CONSOLE_EVENT, type SystemConsoleMessage } from "../commands/CommandWorkspace";
+import { syncCommandFrame } from "../commands/browser-command-host";
 import Plotly from 'plotly.js-dist-min';
 import * as THREE from 'three';
 import { BasicAnalysisPage, type BasicAnalysisType } from './BasicAnalysisPage';
@@ -16,7 +20,11 @@ import {
   PORT_ROUTED_RENDER_STATUS_EVENT,
   RENDER_CONNECTIONS_STORAGE_KEY,
   RENDER_CONNECTIONS_VISIBILITY_EVENT,
+  RENDER_OPTICAL_RAY_COUNT_STORAGE_KEY,
+  RENDER_RAY_LAUNCH_PATTERN_STORAGE_KEY,
+  RENDER_RAY_SAMPLING_EVENT,
   type PortRoutedRenderStatusDetail,
+  type RenderRayLaunchPattern,
 } from './nonsequential-render-overlay';
 import { CoherentInterferometerPage } from './CoherentInterferometerEntry';
 import { cloneOptimizeConfigWithLiveObjectRows } from './optimize-run-config';
@@ -29,9 +37,12 @@ import {
 } from './optimized-result-sync.ts';
 import { MdiTitlebar } from './MdiTitlebar';
 import MainToolbar from "../ui/components/MainToolbar";
+import { getActiveConfiguration, loadSystemConfigurations } from '../../data/table-configuration';
 import ConfigurationSection from "../ui/components/ConfigurationSection";
 import SourceObjectSection, { FieldSection, SourceSection } from "../ui/components/SourceObjectSection";
-import DesignIntentSection from "../ui/components/DesignIntentSection";
+import DesignIntentSection, { OPEN_LENS_WORKSPACE } from "../ui/components/DesignIntentSection";
+import { ExtendedDataEditor } from "../ui/components/ExtendedDataEditor";
+import { LensOptimizeAction } from "../ui/components/LensOptimizeAction";
 import RequirementsSection from "../ui/components/RequirementsSection";
 import LegacyPanels from "../ui/components/LegacyPanels";
 import { LiteratureImportPanel, SystemDataPanel } from "../ui/components/LegacyPanels";
@@ -43,6 +54,7 @@ import {
   handleLoadExample,
   handleNewFile,
   handleSave,
+  handleSaveAs,
   handleShareUrl,
 } from "../../ui/toolbar-handlers";
 import { OPTIMIZER_POLICY_ID, runOptimizationMVP } from "../../optimization/optimizer-mvp.ts";
@@ -142,7 +154,7 @@ type RenderZoomUiState = {
   configName: string;
 };
 
-const WORKSPACE_KEYS = ['configuration', 'source', 'field', 'intent', 'literature', 'requirements'] as const;
+const WORKSPACE_KEYS = ['configuration', 'source', 'field', 'intent', 'extended', 'literature', 'requirements'] as const;
 type WorkspaceFocus = typeof WORKSPACE_KEYS[number];
 
 type MdiAuxWindowState = {
@@ -4325,6 +4337,7 @@ function readCurrentForceMode(): 'stop' | 'entrance' | '' {
 }
 
 function DesktopSettingsPage() {
+  const editorDigits=useEditorDecimalPlaces();
   const language = useUiLanguage();
   const [forceMode, setForceMode] = useState<'stop' | 'entrance' | ''>(readForceModeFromUrl);
   const [opdReferenceMode, setOpdReferenceMode] = useState<OpdReferenceModeSetting>(() => {
@@ -4478,6 +4491,15 @@ function DesktopSettingsPage() {
             <option value="en" lang="en">English</option>
           </select>
         </label>
+        <div className="settings-section-title">{uiText('Editor number format')}</div>
+        <label className="settings-field-row">
+          <span>{uiText('Decimal places')}</span>
+          <select value={editorDigits??'auto'} onChange={e=>setEditorDecimalPlaces(e.target.value==='auto'?null:Number(e.target.value))}>
+            <option value="auto">{uiText('Auto (default)')}</option>
+            {decimalPlaces.map(n=><option key={n} value={n}>{n}</option>)}
+          </select>
+        </label>
+        <div className="settings-section-help">{uiText('Editing and copying use the full value.')}</div>
         <div className="settings-section-title">{uiText("Glass Map: Default Manufacturers")}</div>
         <div className="settings-section-help">
           {uiText("Choose which manufacturers are enabled by default when opening Glass Map.")}<br />
@@ -4701,6 +4723,26 @@ function DesktopSettingsPage() {
   );
 }
 
+function OpticalLayoutStatus({ status, ready }: { status: string; ready: boolean }) {
+  const currentGroups = () => opticalSubsystems(getActiveConfiguration());
+  const [groups, setGroups] = useState(currentGroups);
+  useEffect(() => {
+    const refresh = () => setGroups(currentGroups());
+    const onStorage = (e: StorageEvent) => { if (!e.key || e.key === 'systemConfigurations') refresh(); };
+    window.addEventListener('storage', onStorage);
+    window.addEventListener('coopt:system-configurations-updated', refresh);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('coopt:system-configurations-updated', refresh);
+    };
+  }, []);
+  if (!ready || !groups.length) return <span className="render-window-status" title={status}>{status}</span>;
+  return <div className="render-window-status" aria-label={uiText('Optical subsystems')}>
+    {groups.map((g, i) => g.visible && <span key={g.id} className="subsystem-legend">
+      <i style={{ background: subsystemColors[i % subsystemColors.length] }} />{uiText(g.name)}</span>)}
+  </div>;
+}
+
 export default function App() {
   const language = useUiLanguage();
   useEffect(() => { updateDocumentLanguage(language); }, [language]);
@@ -4711,9 +4753,11 @@ export default function App() {
 
   const [renderWindowStatus, setRenderWindowStatus] = useState("Initializing...");
   const portRoutedRenderActiveRef = useRef(false);
+  const [renderUsesOpticalSystem, setRenderUsesOpticalSystem] = useState(false);
   useEffect(() => {
     const handlePortRoutedStatus = (event: Event) => {
       const detail = (event as CustomEvent<PortRoutedRenderStatusDetail>).detail;
+      setRenderUsesOpticalSystem(detail?.active === true);
       const previouslyOwnedRays = portRoutedRenderActiveRef.current;
       // Keep the legacy rays available while a Port-routed trace is still
       // running, failed, or returned no drawable rays.  The routed overlay
@@ -4786,6 +4830,22 @@ export default function App() {
   const [renderCompareOffsetStepMm, setRenderCompareOffsetStepMm] = useState(20);
   const [renderCompareAlignReference, setRenderCompareAlignReference] = useState<RenderCompareAlignReference>('object');
   const [renderRayCount, setRenderRayCount] = useState(6);
+  const [renderOpticalRayCount, setRenderOpticalRayCount] = useState<number>(() => {
+    try {
+      const stored = Math.round(Number(localStorage.getItem(RENDER_OPTICAL_RAY_COUNT_STORAGE_KEY)));
+      return Number.isFinite(stored) ? Math.max(1, Math.min(512, stored)) : 9;
+    } catch (_) {
+      return 9;
+    }
+  });
+  const [renderRayLaunchPattern, setRenderRayLaunchPattern] = useState<RenderRayLaunchPattern>(() => {
+    try {
+      const stored = localStorage.getItem(RENDER_RAY_LAUNCH_PATTERN_STORAGE_KEY);
+      return stored === 'random' || stored === 'grid' ? stored : 'circle';
+    } catch (_) {
+      return 'circle';
+    }
+  });
   const [renderOptionsOpen, setRenderOptionsOpen] = useState(false);
   const [renderSurfaceColorsCollapsed, setRenderSurfaceColorsCollapsed] = useState(true);
   const [renderLensColorTargets, setRenderLensColorTargets] = useState<RenderLensColorTarget[]>([]);
@@ -4835,29 +4895,30 @@ export default function App() {
     source:        { open: false, minimized: false, maximized: false, restoreBounds: null, x: 36,  y: 36,  width: 920, height: 580, zIndex: 5 },
     field:         { open: false, minimized: false, maximized: false, restoreBounds: null, x: 48,  y: 48,  width: 920, height: 580, zIndex: 4 },
     intent:        { open: false, minimized: false, maximized: false, restoreBounds: null, x: 60,  y: 60,  width: 980, height: 640, zIndex: 3 },
+    extended:      { open: false, minimized: false, maximized: false, restoreBounds: null, x: 90, y: 72, width: 630, height: 550, zIndex: 1 },
     requirements:  { open: false, minimized: false, maximized: false, restoreBounds: null, x: 84,  y: 84,  width: 860, height: 560, zIndex: 2 },
     literature:    { open: false, minimized: false, maximized: false, restoreBounds: null, x: 108, y: 108, width: 840, height: 540, zIndex: 1 },
   });
   const [mdiAuxWindows, setMdiAuxWindows] = useState<Record<string, MdiAuxWindowState>>(() => ({
     [SYSTEM_TEXT_WINDOW_ID]: {
-      id: SYSTEM_TEXT_WINDOW_ID,
-      title: SYSTEM_TEXT_WINDOW_TITLE,
-      url: '',
-      open: true,
-      minimized: false,
-      maximized: false,
-      restoreBounds: null,
-      x: 160,
-      y: 110,
-      width: 760,
-      height: 360,
-      zIndex: 7,
+      id: SYSTEM_TEXT_WINDOW_ID, title: SYSTEM_TEXT_WINDOW_TITLE, url: '', open: true,
+      minimized: false, maximized: false, restoreBounds: null,
+      x: Math.min(72, Math.max(12, (window.innerWidth - 1000) / 2)), y: 48,
+      width: Math.min(1000, Math.max(420, window.innerWidth - 110)),
+      height: Math.min(520, Math.max(280, window.innerHeight - 160)), zIndex: 7,
     },
   }));
-  const [systemTextLines, setSystemTextLines] = useState<string[]>([]);
-  const [systemTextCommand, setSystemTextCommand] = useState('');
-  const [systemTextHistory, setSystemTextHistory] = useState<string[]>([]);
-  const systemTextLogRef = useRef<HTMLDivElement | null>(null);
+  const [systemTextLines, setSystemTextLines] = useState<SystemConsoleMessage[]>([]);
+  const systemTextSequenceRef = useRef(0);
+  useEffect(() => {
+    setMdiAuxWindows((previous) => {
+      const legacy = previous['command-workspace'];
+      if (!legacy) return previous;
+      const { ['command-workspace']: _legacy, ...windows } = previous;
+      const consoleWindow = previous[SYSTEM_TEXT_WINDOW_ID] || legacy;
+      return { ...windows, [SYSTEM_TEXT_WINDOW_ID]: { ...consoleWindow, id: SYSTEM_TEXT_WINDOW_ID, title: SYSTEM_TEXT_WINDOW_TITLE, url: '', open: consoleWindow.open || legacy.open } };
+    });
+  }, []);
   const lastOptimizeLogSignatureRef = useRef('');
   const optimizeConsoleHeaderWrittenRef = useRef(false);
   const optimizeConsolePrevMinRef = useRef<number>(Number.NaN);
@@ -5441,8 +5502,9 @@ export default function App() {
   const appendSystemTextLine = (lineRaw: any) => {
     const line = String(lineRaw ?? '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
     if (!line) return;
+    const messages = line.split('\n').map(text => ({ id: ++systemTextSequenceRef.current, text }));
     setSystemTextLines((prev) => {
-      const next = [...prev, ...line.split('\n')];
+      const next = [...prev, ...messages];
       if (next.length > 3000) {
         return next.slice(next.length - 3000);
       }
@@ -9407,6 +9469,20 @@ const collectLegacyCrossRays = async (
   }, [renderRayCount]);
 
   useEffect(() => {
+    if (!isRenderWindowMode) return;
+    try {
+      localStorage.setItem(RENDER_OPTICAL_RAY_COUNT_STORAGE_KEY, String(renderOpticalRayCount));
+      localStorage.setItem(RENDER_RAY_LAUNCH_PATTERN_STORAGE_KEY, renderRayLaunchPattern);
+    } catch (_) {}
+    window.dispatchEvent(new CustomEvent(RENDER_RAY_SAMPLING_EVENT, {
+      detail: {
+        rayCount: renderOpticalRayCount,
+        launchPattern: renderRayLaunchPattern,
+      },
+    }));
+  }, [isRenderWindowMode, renderOpticalRayCount, renderRayLaunchPattern]);
+
+  useEffect(() => {
     return () => {
       if (renderRayCountDebounceRef.current !== null) {
         clearTimeout(renderRayCountDebounceRef.current);
@@ -11211,7 +11287,7 @@ const collectLegacyCrossRays = async (
             }
           } catch (_) {}
           try {
-            const renderIframe = hostWindow?.document?.querySelector?.('iframe[title="Render"]') as HTMLIFrameElement | null;
+            const renderIframe = hostWindow?.document?.querySelector?.('iframe[data-coopt-window="render"]') as HTMLIFrameElement | null;
             const embeddedRenderWindow = renderIframe?.contentWindow as any;
             if (embeddedRenderWindow && typeof embeddedRenderWindow.__cooptRenderWindowRedraw === 'function') {
               if (systemConfig) {
@@ -12204,7 +12280,7 @@ const collectLegacyCrossRays = async (
           const cleanupTargets = new Set<any>([w, window, hostWindow]);
           try { cleanupTargets.add(hostWindow?.popup3DWindow); } catch (_) {}
           try {
-            cleanupTargets.add(hostWindow?.document?.querySelector?.('iframe[title="Render"]')?.contentWindow);
+            cleanupTargets.add(hostWindow?.document?.querySelector?.('iframe[data-coopt-window="render"]')?.contentWindow);
           } catch (_) {}
           for (const target of cleanupTargets) {
             if (!target || target.closed) continue;
@@ -12334,6 +12410,7 @@ const collectLegacyCrossRays = async (
           </div>
           <button type="button" className="optimize-progress-button" disabled={optRunning} onClick={() => { void exportEscapeSnapshots(); }}>{uiText("Export Snapshots")}</button>
         </div>
+        <LensOptimizeAction disabled={optRunning}/>
 
         <section className="optimize-progress-card" aria-labelledby="optimize-run-settings-title">
           <div className="optimize-progress-card-header">
@@ -12655,7 +12732,6 @@ const collectLegacyCrossRays = async (
   }
 
   if (isRenderWindowMode) {
-
     const handleRenderDraw = async () => {
       try {
         const w = window as any;
@@ -12964,9 +13040,9 @@ const collectLegacyCrossRays = async (
         <div className="render-window-page">
           <div className="render-window-commandbar window-commandbar">
             <div className="window-segmented-control" role="group" aria-label={uiText("Render view")}>
-              <button type="button" aria-pressed={renderViewMode === '3D'} onClick={handleRenderDraw}>3D</button>
-              <button type="button" aria-pressed={renderViewMode === 'XZ'} onClick={handleViewXZ}>X-Z</button>
-              <button type="button" aria-pressed={renderViewMode === 'YZ'} onClick={handleViewYZ}>Y-Z</button>
+              <button type="button" aria-pressed={renderViewMode === '3D'} onClick={() => { void handleRenderDraw(); }}>3D</button>
+              <button type="button" aria-pressed={renderViewMode === 'XZ'} onClick={() => { void handleViewXZ(); }}>X-Z</button>
+              <button type="button" aria-pressed={renderViewMode === 'YZ'} onClick={() => { void handleViewYZ(); }}>Y-Z</button>
             </div>
             <button
               type="button"
@@ -13053,20 +13129,46 @@ const collectLegacyCrossRays = async (
             >
               {uiText("Export")}
             </button>
-            <label htmlFor="render-ray-count" style={{ marginLeft: 4, fontSize: 11, fontWeight: 500 }}>{uiText("Rays")}</label>
+            <label
+              htmlFor="render-ray-count"
+              title={renderUsesOpticalSystem ? 'Rays emitted by each Source for each displayed wavelength' : 'Sequential rays per Object/Field'}
+              style={{ marginLeft: 4, fontSize: 11, fontWeight: 500 }}
+            >
+              {renderUsesOpticalSystem ? 'Rays / λ' : uiText("Rays")}
+            </label>
             <input
               id="render-ray-count"
               type="number"
-              min={6}
+              min={renderUsesOpticalSystem ? 1 : 6}
+              max={renderUsesOpticalSystem ? 512 : undefined}
               step={1}
-              value={renderRayCount}
+              value={renderUsesOpticalSystem ? renderOpticalRayCount : renderRayCount}
               onChange={(e) => {
                 const parsed = Number.parseInt(e.target.value, 10);
                 if (!Number.isFinite(parsed)) return;
-                setRenderRayCount(Math.max(6, parsed));
+                if (renderUsesOpticalSystem) {
+                  setRenderOpticalRayCount(Math.max(1, Math.min(512, parsed)));
+                } else {
+                  setRenderRayCount(Math.max(6, parsed));
+                }
               }}
               style={{ width: 54, height: 27, fontSize: 12 }}
             />
+            {renderUsesOpticalSystem && (
+              <>
+                <label htmlFor="render-ray-launch-pattern" title={uiText("Pupil layout at each Source exit aperture")}>{uiText("Launch")}</label>
+                <select
+                  id="render-ray-launch-pattern"
+                  value={renderRayLaunchPattern}
+                  onChange={(event) => setRenderRayLaunchPattern(event.target.value as RenderRayLaunchPattern)}
+                  title={uiText("Source exit-ray layout used only by Render")}
+                >
+                  <option value="random">{uiText("Random")}</option>
+                  <option value="circle">{uiText("Circle")}</option>
+                  <option value="grid">{uiText("Grid")}</option>
+                </select>
+              </>
+            )}
                 <span className="render-options-divider" />
                 <label htmlFor="render-compare-scope">{uiText("Configs")}</label>
                 <select id="render-compare-scope" value={renderCompareScope} onChange={(e) => handleRenderCompareScopeChange(e.target.value === 'all' ? 'all' : 'active')}>
@@ -13110,7 +13212,7 @@ const collectLegacyCrossRays = async (
             >
               {uiText("Colors")}
             </button>
-            <span className="render-window-status" title={renderWindowStatus}>{renderWindowStatus}</span>
+            <OpticalLayoutStatus status={renderWindowStatus} ready={renderViewportVisible} />
           </div>
           <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
             <div style={{ flex: 1, minHeight: 0, position: 'relative', background: 'var(--ray-background, #fff)', overflow: 'hidden' }}>
@@ -13370,6 +13472,7 @@ const collectLegacyCrossRays = async (
     { key: 'source', label: 'Source', icon: 'λ' },
     { key: 'field', label: 'Field', icon: '◎' },
     { key: 'intent', label: 'Design Intent', icon: '🧩' },
+    { key: 'extended', label: 'Extended data editor', icon: '▤' },
     { key: 'requirements', label: 'Requirements', icon: '📏' },
     { key: 'literature', label: 'Patent Data Import (Beta)', icon: '📚' },
   ];
@@ -13667,7 +13770,6 @@ const collectLegacyCrossRays = async (
   };
 
   const closeMdiAuxWindow = (id: string) => {
-    if (id === SYSTEM_TEXT_WINDOW_ID) return;
     setMdiAuxWindows((prev) => prev[id] ? ({ ...prev, [id]: { ...prev[id], open: false } }) : prev);
   };
 
@@ -13703,20 +13805,8 @@ const collectLegacyCrossRays = async (
   };
 
   const focusSystemConsoleWindow = () => {
-    const nextZ = getNextMdiZIndex();
-    setMdiAuxWindows((prev) => {
-      const current = prev[SYSTEM_TEXT_WINDOW_ID];
-      if (!current) return prev;
-      return {
-        ...prev,
-        [SYSTEM_TEXT_WINDOW_ID]: {
-          ...current,
-          open: true,
-          minimized: false,
-          zIndex: nextZ,
-        },
-      };
-    });
+    openMdiAuxWindow(SYSTEM_TEXT_WINDOW_ID, SYSTEM_TEXT_WINDOW_TITLE, '', { width: 1000, height: 520, x: 72, y: 48 });
+    window.requestAnimationFrame(() => window.dispatchEvent(new Event(FOCUS_SYSTEM_CONSOLE_EVENT)));
   };
 
   const deriveWavefrontPupilRadiusMm = (opticalSystemRows: any[], objectRows: any[]) => {
@@ -14894,28 +14984,20 @@ const collectLegacyCrossRays = async (
     }
   };
 
-  const runSystemTextCommand = (rawCommand: string) => {
+  const runSystemTextCommand = async (rawCommand: string): Promise<void> => {
     const command = String(rawCommand ?? '').trim();
     if (!command) return;
-    setSystemTextHistory((prev) => {
-      const next = [command, ...prev.filter((entry) => entry !== command)];
-      return next.slice(0, 30);
-    });
     const lower = command.toLowerCase();
-    if (lower === 'wav') {
-      setSystemTextLines([]);
-    }
     if (lower === 'cls') {
       setSystemTextLines([]);
       return;
     }
-    appendSystemTextLine(`> ${command}`);
     if (lower === 'help') {
       appendSystemTextLine('Commands: cls, help, wasm reload, opd [chief=stop|entrance|transmitted] [point=chief|paraxial|target] [exit=chief|center] [ray=x,y] [sampling=entrance|stop] [pupil=effective|nominal|per-wavelength-nominal] [sphere=field|global] [basis=sphere|chief] [direct=1] [rsi=0..1] [imgchief=1|runtime] [fit=1] [detail=1], wav [grid] [pupil=radius] [sphere=primary|per-wavelength] [point=chief|paraxial|target|per-wavelength-best-focus|paraxial-fixed-sphere|per-wavelength-best-focus-fixed-sphere] [exit=chief|center] [mode=raw|piston|piston-tilt|reference-sphere-tilt|piston-defocus|piston-tilt-defocus] [defocus=0..1] [norm=fixed|effective] [detail=1] [wl=w1,w2,...] [wt=w1,w2,...]');
       return;
     }
     if (lower === 'wasm reload') {
-      void (async () => {
+      await (async () => {
         try {
           const { reloadRustRayTracingWasm, getRustRayTracingWasmInitError } = await import('../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts');
           const api = await reloadRustRayTracingWasm();
@@ -14994,7 +15076,7 @@ const collectLegacyCrossRays = async (
       const requestedPreserveImageHeightChiefRay = imageHeightChiefArgument
         ? requestedResolveImageHeightChiefRayInRuntime || ['1', 'true', 'yes', 'on'].includes(String(imageHeightChiefValue))
         : false;
-      void runChiefRayOpdConsoleCommand(requestedDetailedDiagnostics, requestedChiefRayMode, requestedChiefImagePoint, requestedExitPupilReferencePointMode, requestedComparisonRay, requestedPupilSamplingMode, requestedPupilFit, requestedGlobalReferenceSphere, requestedOpdBasis, requestedPupilRadiusMode, requestedDirectOpd, Number.isFinite(requestedRsiPrimaryLaunchBlend) ? requestedRsiPrimaryLaunchBlend : 0, requestedPreserveImageHeightChiefRay, requestedResolveImageHeightChiefRayInRuntime);
+      await runChiefRayOpdConsoleCommand(requestedDetailedDiagnostics, requestedChiefRayMode, requestedChiefImagePoint, requestedExitPupilReferencePointMode, requestedComparisonRay, requestedPupilSamplingMode, requestedPupilFit, requestedGlobalReferenceSphere, requestedOpdBasis, requestedPupilRadiusMode, requestedDirectOpd, Number.isFinite(requestedRsiPrimaryLaunchBlend) ? requestedRsiPrimaryLaunchBlend : 0, requestedPreserveImageHeightChiefRay, requestedResolveImageHeightChiefRayInRuntime);
       return;
     }
     if (lower === 'wav' || lower.startsWith('wav ')) {
@@ -15093,27 +15175,11 @@ const collectLegacyCrossRays = async (
       const gridSize = Number.isFinite(gridArgument)
         ? Math.max(17, Math.min(257, Math.floor(gridArgument)))
         : 129;
-      void runWavefrontRmsConsoleCommand(gridSize, requestedPupilRadiusMm, requestedWavelengthsUm, requestedRelativeWeights, requestedSphereWavelengthMode, requestedChiefImagePoint, requestedDisplayMode, requestedPupilNormalizationMode, requestedDefocusScale, fixedReferenceSphereGeometry, requestedExitPupilReferencePointMode, requestedFieldMode, requestedChiefRayMode, requestedReferenceRayPupilCoordinate, requestedDetailedDiagnostics, requestedOpdTermDiagnostics);
+      await runWavefrontRmsConsoleCommand(gridSize, requestedPupilRadiusMm, requestedWavelengthsUm, requestedRelativeWeights, requestedSphereWavelengthMode, requestedChiefImagePoint, requestedDisplayMode, requestedPupilNormalizationMode, requestedDefocusScale, fixedReferenceSphereGeometry, requestedExitPupilReferencePointMode, requestedFieldMode, requestedChiefRayMode, requestedReferenceRayPupilCoordinate, requestedDetailedDiagnostics, requestedOpdTermDiagnostics);
       return;
     }
     appendSystemTextLine(`Command not identified : ${command}`);
   };
-
-  useEffect(() => {
-    setSystemTextLines((prev) => {
-      if (prev.length > 0) return prev;
-      return [
-        'co-opt System Console',
-        'Type "help" for commands. Type "cls" to clear window.',
-      ];
-    });
-  }, []);
-
-  useEffect(() => {
-    const el = systemTextLogRef.current;
-    if (!el) return;
-    el.scrollTop = el.scrollHeight;
-  }, [systemTextLines]);
 
   useEffect(() => {
     const wAny = window as any;
@@ -15631,6 +15697,7 @@ const collectLegacyCrossRays = async (
             <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleNewFile)}>{uiText("New")}</button>
             <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleLoad)}>{uiText("Open…")}</button>
             <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleSave)}>{uiText("Save")}</button>
+            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleSaveAs)}>{uiText("Save As…")}</button>
             <hr role="separator" />
             <button
               type="button"
@@ -15669,6 +15736,7 @@ const collectLegacyCrossRays = async (
           <div className="app-shell__menuPanel" role="menu">
             <button type="button" className="app-shell__menuAction" onClick={runMenuAction(openRenderMdiWindow)}>{uiText("Render")}</button>
             <button type="button" className="app-shell__menuAction" onClick={runMenuAction(openSystemDataMdiWindow)}>{uiText("System Data")}</button>
+            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(focusSystemConsoleWindow)}>{uiText(SYSTEM_TEXT_WINDOW_TITLE)}</button>
           </div>
         </div>
         <div className={`app-shell__menu${openMenu === 'window' ? ' is-open' : ''}`} onMouseEnter={() => handleMenuMouseEnter('window')}>
@@ -15717,7 +15785,7 @@ const collectLegacyCrossRays = async (
               className="win-tree-collapse-button"
               onClick={toggleNavigatorCollapsed}
               aria-expanded={!navigatorCollapsed}
-              aria-label={navigatorCollapsed ? uiText("Open navigator") : uiText("Collapse navigator")}
+              aria-label={uiText(navigatorCollapsed ? 'Open navigator' : 'Collapse navigator')}
               title={navigatorCollapsed ? uiText("Open Navigator") : uiText("Collapse Navigator")}
             >
               <svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 18 18"
@@ -15848,27 +15916,29 @@ const collectLegacyCrossRays = async (
                   {s.key === 'configuration' && <ConfigurationSection />}
                   {s.key === 'source'        && <SourceSection />}
                   {s.key === 'field'         && <FieldSection />}
-                  {s.key === 'intent'        && <DesignIntentSection />}
+                  {s.key === 'intent'        && <DesignIntentSection openExtended={() => openMdiWindow('extended')} manageConfigurations={()=>openMdiWindow('configuration')} />}
+                  {s.key === 'extended'      && <ExtendedDataEditor openLde={() => { openMdiWindow('intent'); window.dispatchEvent(new Event(OPEN_LENS_WORKSPACE)); }} />}
                   {s.key === 'literature'    && <LiteratureImportPanel />}
                   {s.key === 'requirements'  && <RequirementsSection />}
                 </div>
                 <button
                   type="button"
                   className="win-mdi-resizeHandle"
-                  aria-label={uiText("Resize window")}
+                  aria-label={uiText('Resize window')}
                   onPointerDown={(e) => handleWinResizePointerDown(e, s.key, ws)}
                 />
               </div>
             );
           })}
           {Object.values(mdiAuxWindows).map((aux) => {
-            if (!aux.open) return null;
-            const isSystemTextWindow = aux.id === SYSTEM_TEXT_WINDOW_ID;
+            const isSystemConsoleWindow = aux.id === SYSTEM_TEXT_WINDOW_ID;
+            if (!aux.open && !isSystemConsoleWindow) return null;
             return (
               <div
                 key={aux.id}
-                className={`win-mdi-window${aux.minimized ? ' is-minimized' : ''}${aux.maximized ? ' is-maximized' : ''}`}
-                style={{ left: aux.x, top: aux.y, width: aux.width, height: aux.minimized ? 'auto' : aux.height, zIndex: aux.zIndex }}
+                className={`win-mdi-window${isSystemConsoleWindow ? ' win-mdi-window--system-console' : ''}${aux.minimized ? ' is-minimized' : ''}${aux.maximized ? ' is-maximized' : ''}`}
+                data-mdi-window-id={aux.id}
+                style={{ left: aux.x, top: aux.y, width: aux.width, height: aux.minimized ? 'auto' : aux.height, zIndex: aux.zIndex, display: aux.open ? undefined : 'none' }}
                 onPointerDownCapture={() => bringMdiAuxToFront(aux.id)}
                 onFocusCapture={() => bringMdiAuxToFront(aux.id)}
                 onPointerUp={(e) => syncAuxWindowGeometry(aux.id, e.currentTarget as HTMLElement)}
@@ -15883,55 +15953,20 @@ const collectLegacyCrossRays = async (
                   onDragStart={e => handleWinTitlePointerDown(e, aux.id, aux)}
                   onToggleCollapse={() => minimizeMdiAuxWindow(aux.id)}
                   onToggleMaximize={() => toggleMdiAuxWindowMaximize(aux.id)}
-                  onClose={isSystemTextWindow ? undefined : () => closeMdiAuxWindow(aux.id)}
+                  onClose={isSystemConsoleWindow ? undefined : () => closeMdiAuxWindow(aux.id)}
                 />
-                <div id={`mdi-aux-${aux.id}`} className="win-mdi-content" hidden={aux.minimized} style={isSystemTextWindow ? undefined : { padding: 0 }}>
-                  {isSystemTextWindow ? (
-                    <div className="system-text-window">
-                      <div className="system-text-window__log" ref={systemTextLogRef}>
-                        {systemTextLines.map((line, index) => (
-                          <div key={`line-${index}`} className="system-text-window__line">{uiText(line)}</div>
-                        ))}
-                      </div>
-                      <form
-                        className="system-text-window__commandRow"
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          const cmd = systemTextCommand;
-                          setSystemTextCommand('');
-                          runSystemTextCommand(cmd);
-                        }}
-                      >
-                        <label className="system-text-window__label" htmlFor="system-text-window-command">{uiText("Command")}</label>
-                        <input
-                          id="system-text-window-command"
-                          className="system-text-window__input"
-                          list="system-text-window-history"
-                          value={systemTextCommand}
-                          onChange={(e) => setSystemTextCommand(e.target.value)}
-                          autoComplete="off"
-                          spellCheck={false}
-                        />
-                        <datalist id="system-text-window-history">
-                          {systemTextHistory.map((entry, index) => (
-                            <option key={`history-${index}`} value={entry} />
-                          ))}
-                        </datalist>
-                      </form>
-                    </div>
+                <div id={`mdi-aux-${aux.id}`} className="win-mdi-content" hidden={aux.minimized} style={{ padding: 0 }}>
+                  {isSystemConsoleWindow ? (
+                    <SystemConsole diagnosticLines={systemTextLines} onClearDiagnostics={() => setSystemTextLines([])} onLegacyCommand={runSystemTextCommand} onAnalysis={(value) => value === "render" ? openRenderMdiWindow() : openAnalysisMdiWindow(value)} onRequestOpen={focusSystemConsoleWindow} />
                   ) : (
-                    <iframe
-                      title={uiText(aux.title)}
-                      src={aux.url}
-                      onFocus={() => bringMdiAuxToFront(aux.id)}
-                      style={{ width: '100%', height: '100%', border: 'none', background: 'var(--ui-bg, #ffffff)' }}
+                    <iframe data-coopt-window={aux.id} title={uiText(aux.title)} src={aux.url} onLoad={(event) => syncCommandFrame(event.currentTarget)} onFocus={() => bringMdiAuxToFront(aux.id)} style={{ width: "100%", height: "100%", border: "none", background: "var(--ui-bg, #ffffff)" }}
                     />
                   )}
                 </div>
                 <button
                   type="button"
                   className="win-mdi-resizeHandle"
-                  aria-label={uiText("Resize window")}
+                  aria-label={uiText('Resize window')}
                   onPointerDown={(e) => handleWinResizePointerDown(e, aux.id, aux)}
                 />
               </div>

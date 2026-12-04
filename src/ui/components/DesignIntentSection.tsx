@@ -1,9 +1,11 @@
 import { uiText } from '../../shared/ui-language';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { detectActivePortRoutes, readActiveCoherentDesign, readActiveConfiguration, subscribeActiveCoherentDesign, updateActiveCoherentDesign, type ActiveCoherentDesignSnapshot } from '../../../data/coherent-config-store.ts';
 import { getConnectionLayoutParameters } from '../../../analysis/coherent-port-layout.ts';
 import { compileOpticalSystem } from '../../../analysis/optical-system-compiler.ts';
 import { DESIGN_CONNECTION_SELECTED_EVENT, OPTICAL_ROUTE_SELECTED_EVENT, RENDER_SELECTED_ROUTE_STORAGE_KEY } from '../../app/nonsequential-render-overlay.ts';
+import { OpticalSubsystemEditor } from './OpticalSubsystemEditor';
+import { EditorTabs } from './EditorTabs';
 
 const lensDesignLabel = (value: unknown, fallback = '') => {
   const label = String(value ?? '').trim() || fallback;
@@ -199,6 +201,35 @@ function HybridAssemblySummary() {
       ? `${(compiledSystem.estimatedWorkingBytes / 1024 ** 3).toFixed(2)} GiB`
       : `${Math.max(1, Math.round(compiledSystem.estimatedWorkingBytes / 1024 ** 2))} MiB`
     : '—';
+  const detectorOpdCalibration = detectors.length > 0 ? <div className="di-opd-calibration" aria-label={uiText("Detector OPD calibration")}>
+    <div className="di-opd-calibration__heading">
+      <strong>{uiText("Detector OPD calibration")}</strong>
+      <small>{uiText("Equivalent delay added to Measurement OPL − Reference OPL.")}</small>
+    </div>
+    <div className="di-opd-calibration__controls">
+      {detectors.map((detector) => {
+        const set = design.routeSets?.find((entry) => entry.detectorBlockId === detector.id);
+        return <label key={detector.id}>
+          <span>{detector.label}</span>
+          <input
+            type="number"
+            step="0.000001"
+            disabled={!set}
+            aria-label={`${detector.label} OPD calibration (mm)`}
+            value={Number(set?.opdCalibrationMm ?? 0)}
+            onChange={(event) => {
+              const value = Number(event.target.value) || 0;
+              commit((draft) => {
+                const target = draft.routeSets?.find((entry) => entry.detectorBlockId === detector.id);
+                if (target) target.opdCalibrationMm = value;
+              }, 'route-set-opd-calibration');
+            }}
+          />
+          <em>mm</em>
+        </label>;
+      })}
+    </div>
+  </div> : null;
 
   return <div className="di-hybrid-summary di-unified-system" aria-label={uiText("Optical System")}>
     <div className="di-system-header">
@@ -212,6 +243,8 @@ function HybridAssemblySummary() {
         <span><b>{detectors.length}</b> {uiText("Detectors")}</span>
       </div>
     </div>
+
+    {detectorOpdCalibration}
 
     {isLegacyRouted ? <div className="di-system-legacy-note">
       <span><strong>{uiText("Saved path compatibility")}</strong>{uiText("This imported design still follows its authored Port routes.")}</span>
@@ -240,7 +273,7 @@ function HybridAssemblySummary() {
                 >
                   <span>{SYSTEM_KIND_LABELS[component.kind] || component.kind}</span>
                   <strong>{displayLabel(componentId)}</strong>
-                  {sequence ? <small>{sequence.blocks.length} {uiText("exact")} {sequence.blocks.length === 1 ? uiText("Block") : uiText("Blocks")}</small> : null}
+                  {sequence ? <small>{sequence.blocks.length} {uiText("exact")} {sequence.blocks.length === 1 ? 'Block' : uiText("Blocks")}</small> : null}
                 </button>
                 {index < lane.ids.length - 1 ? <i aria-hidden="true">→</i> : null}
               </span>;
@@ -299,7 +332,7 @@ function HybridAssemblySummary() {
             const pose = sequence.manualOffset ?? sequence.rootTransform;
             return <details className="di-system-lens" key={sequence.id}>
               <summary>
-                <span><strong>{lensDesignLabel(sequence.label, `Lens train ${index + 1}`).replace(/^Lens\s+design\b/i, 'Lens train')}</strong><small>{sequence.blocks.length} {uiText("exact")} {sequence.blocks.length === 1 ? uiText("Block") : uiText("Blocks")} {uiText("· Front ↔ Back")}</small></span>
+                <span><strong>{lensDesignLabel(sequence.label, `Lens train ${index + 1}`).replace(/^Lens\s+design\b/i, 'Lens train')}</strong><small>{sequence.blocks.length} {uiText("exact")} {sequence.blocks.length === 1 ? 'Block' : uiText("Blocks")} {uiText("· Front ↔ Back")}</small></span>
                 <em>XYZ {Number(pose?.positionMm?.x ?? 0).toFixed(1)}, {Number(pose?.positionMm?.y ?? 0).toFixed(1)}, {Number(pose?.positionMm?.z ?? 0).toFixed(1)} mm</em>
               </summary>
               <div className="di-system-lens__body">
@@ -663,7 +696,7 @@ function LegacyHybridAssemblySummary() {
           return <details className="di-lens-design-summary" key={sequence.id}>
             <summary>
               <span className="di-sequential-group-index">{index + 1}</span>
-              <span className="di-lens-design-summary__identity"><strong>{lensDesignLabel(sequence.label, `Lens design ${index + 1}`)}</strong><small>{sequence.blocks.length} {sequence.blocks.length === 1 ? uiText("Block") : uiText("Blocks")} {uiText("· Front ↔ Back")}</small></span>
+              <span className="di-lens-design-summary__identity"><strong>{lensDesignLabel(sequence.label, `Lens design ${index + 1}`)}</strong><small>{sequence.blocks.length} {sequence.blocks.length === 1 ? 'Block' : uiText("Blocks")} {uiText("· Front ↔ Back")}</small></span>
               <span className={`di-lens-placement-blocks${sequence.blocks.length === 0 ? ' is-empty' : ''}`} aria-label={`${sequence.label} Blocks`}>
                 {sequence.blocks.length === 0 ? 'No Blocks yet' : sequence.blocks.map((block, blockIndex) => {
                   const label = sequenceBlockLabel(block, blockIndex);
@@ -740,7 +773,7 @@ function LegacyHybridAssemblySummary() {
           return <details className="di-lens-design-summary" key={sequence.id}>
             <summary>
               <span className="di-sequential-group-index">{index + 1}</span>
-              <span className="di-lens-design-summary__identity"><strong>{lensDesignLabel(sequence.label, `Lens design ${index + 1}`)}</strong><small>{sequence.blocks.length} {sequence.blocks.length === 1 ? uiText("Block") : uiText("Blocks")} {uiText("· Front → Back")}</small></span>
+              <span className="di-lens-design-summary__identity"><strong>{lensDesignLabel(sequence.label, `Lens design ${index + 1}`)}</strong><small>{sequence.blocks.length} {sequence.blocks.length === 1 ? 'Block' : uiText("Blocks")} {uiText("· Front → Back")}</small></span>
               <span className={`di-lens-placement-blocks${sequence.blocks.length === 0 ? ' is-empty' : ''}`} aria-label={`${sequence.label} Blocks`}>
                 {sequence.blocks.length === 0 ? 'No Blocks yet' : sequence.blocks.map((block, blockIndex) => {
                   const label = sequenceBlockLabel(block, blockIndex);
@@ -1035,7 +1068,6 @@ function LegacyHybridAssemblySummary() {
               <div className="di-signal-advanced__body">
               <div className="di-signal-card__header">
                 <label className="di-control-field"><span>{uiText("Signal name")}</span><input aria-label={uiText("Detector signal name")} value={set.label} onChange={(event) => commit((draft) => { if (draft.routeSets?.[setIndex]) draft.routeSets[setIndex].label = event.target.value || `Detector signal ${setIndex + 1}`; }, 'route-set-label')} /></label>
-                <label className="di-control-field"><span>OPD calibration (mm)</span><input type="number" step="0.000001" value={Number(set.opdCalibrationMm ?? 0)} onChange={(event) => commit((draft) => { if (draft.routeSets?.[setIndex]) draft.routeSets[setIndex].opdCalibrationMm = Number(event.target.value) || 0; }, 'route-set-opd-calibration')} /></label>
                 <button type="button" className="di-connection-remove is-danger" onClick={() => commit((draft) => { draft.routeSets?.splice(setIndex, 1); }, 'route-set-delete')}>{uiText("Remove signal")}</button>
               </div>
             <fieldset className="di-signal-path-group">
@@ -1070,9 +1102,33 @@ function LegacyHybridAssemblySummary() {
   </div>;
 }
 
-function LegacyDesignIntentSection({ hideTable }: { hideTable?: boolean } = {}) {
-  return (
-    <section className="optical-system-section ide-section-card" id="design-intent-container" aria-label={uiText("Design Intent")}>
+interface DesignIntentProps { hideTable?: boolean; openExtended?: () => void; manageConfigurations?:()=>void }
+const intentTabs = [
+  ['lens', 'Lens data editor'],
+  ['connections', 'Subsystem connections'],
+  ['components', 'Optical components'],
+  ['configurations', 'Configuration'],
+] as const;
+export const OPEN_LENS_WORKSPACE = 'coopt:open-lens-workspace';
+export default function DesignIntentSection({ hideTable, openExtended, manageConfigurations }: DesignIntentProps = {}) {
+  const [active, setActive] = useState<typeof intentTabs[number][0]>('lens');
+  const id = useId();
+  const showLens = () => {
+    setActive('lens');
+    requestAnimationFrame(() => document.getElementById(id+'-tab-lens')?.focus({preventScroll:true}));
+  };
+  useEffect(() => {
+    if (hideTable) return;
+    const openLens = () => setActive('lens');
+    const openComponents = () => setActive('components');
+    window.addEventListener(OPEN_LENS_WORKSPACE, openLens);
+    window.addEventListener(DESIGN_CONNECTION_SELECTED_EVENT, openComponents);
+    return () => {
+      window.removeEventListener(OPEN_LENS_WORKSPACE, openLens);
+      window.removeEventListener(DESIGN_CONNECTION_SELECTED_EVENT, openComponents);
+    };
+  }, [hideTable]);
+  const blockTools=<>
       <div id="design-intent-toolbar" className="optical-system-buttons-container ide-toolbar" role="toolbar" aria-label={uiText("Design Intent controls")}>
         <div className="di-add-control">
           <label htmlFor="design-intent-add-block-type">{uiText("Add physical Block")}</label>
@@ -1108,19 +1164,17 @@ function LegacyDesignIntentSection({ hideTable }: { hideTable?: boolean } = {}) 
         </details>
       </div>
 
-      <div id="import-analyze-mode-banner" className="merit-function-help" style={{ display: 'none' }}>
-        <strong>{uiText("Import / Analyze Mode")}</strong><br />
-        {uiText("Imported optical systems can be analyzed as exact surfaces. Design Intent is partial when an imported element cannot be represented as a block.")}
-      </div>
-
       {!hideTable && <div className="block-inspector-panel"><div id="block-inspector" className="block-inspector" role="listbox" aria-label={uiText("Design blocks")}></div></div>}
-      {!hideTable && <div id="table-optical-system" className="di-derived-surface-host" aria-hidden="true"></div>}
-
-      <HybridAssemblySummary />
+      <div className="di-hybrid-assembly"><HybridAssemblySummary /></div>
+  </>;
+  return (
+    <section className="optical-system-section ide-section-card" id="design-intent-container" data-workspace={hideTable ? undefined : active} aria-label={uiText("Design Intent")}>
+      {!hideTable && <>
+        <EditorTabs<typeof active> id={id} label="Design Intent" tabs={intentTabs} active={active} select={setActive}/>
+        <OpticalSubsystemEditor active={active} panelId={id} openLens={showLens} openExtended={openExtended} openTab={setActive} manageConfigurations={manageConfigurations} blockTools={blockTools} />
+      </>}
+      {hideTable && blockTools}
+      {!hideTable && <div hidden={active!=='lens'} className="di-derived-scroll"><div id="table-optical-system" className="di-derived-surface-host"></div></div>}
     </section>
   );
-}
-
-export default function DesignIntentSection({ hideTable }: { hideTable?: boolean } = {}) {
-  return <LegacyDesignIntentSection hideTable={hideTable} />;
 }
