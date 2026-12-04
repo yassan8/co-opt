@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { Command } from '../../core/undo-history';
 import { editConfigurationLensValue, invalidateLensRequirements, lensValue, resolveLensTarget, surfaceIdentity, type LensField, type LensScope, type LensTarget, type LensValue } from '../../data/configuration-lens-values';
 import { cellControl, resolvePickups, setCellControl, type CellControl } from '../../data/lens-cell-controls';
-import { opticalSubsystems, scanInputSignature } from '../../data/optical-subsystems';
+import { opticalSubsystems, primaryTraceRows, scanInputSignature } from '../../data/optical-subsystems';
 import { loadSystemConfigurations, saveSystemConfigurations, type Configuration, type SystemConfiguration } from '../../data/table-configuration';
 import { activateConfiguration } from '../../ui/configuration-handlers';
 import { saveTableData as saveRequirements } from '../../data/table-system-requirements';
@@ -41,6 +41,11 @@ export function useLensTarget() {
 
 function publish(project: SystemConfiguration, requirementsChanged=false) {
   saveSystemConfigurations(project);
+  const active = project.configurations.find(config => String(config.id) === String(project.activeConfigId));
+  const rows = primaryTraceRows(active);
+  if (rows) {
+    window.tableOpticalSystem?.replaceData?.(rows);
+  }
   if(requirementsChanged) {
     saveRequirements(project.systemRequirements);
     window.systemRequirementsEditor?.setData?.(project.systemRequirements);

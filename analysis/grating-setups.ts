@@ -1,5 +1,5 @@
-import { createDefaultPhysicalBlock } from './hybrid-design.ts';
-import { expandBlocksToOpticalSystemRows, type PhysicalBlockType, type DesignConnection, type PortRouteStep } from '../data/block-schema.ts';
+import { createPhysicalSurface } from './hybrid-design.ts';
+import { type PhysicalSurfaceType, type DesignConnection, type PortRouteStep } from '../data/surface-schema.ts';
 import type { Configuration } from '../data/table-configuration.ts';
 import { reflectionGratingAngles, validateGratingProfile, type ReflectionGratingLayout, type ReflectiveGratingProfile } from './grating-response.ts';
 
@@ -26,14 +26,14 @@ export function createReflectionGratingSetup(options: GratingSetupOptions): Conf
   const min = options.minWavelengthNm ?? wavelengthNm;
   const max = options.maxWavelengthNm ?? wavelengthNm;
   if (!(Number.isFinite(min + max) && min > 0 && min <= wavelengthNm && wavelengthNm <= max)) throw new Error('Template band must contain its positive design wavelength.');
-  const physical = (type: PhysicalBlockType, id: string, label: string, parameters: Record<string, unknown>) => {
-    const block = createDefaultPhysicalBlock(type, id);
-    Object.assign(block.parameters, parameters);
-    block.metadata = { ...block.metadata, label };
-    return block;
+  const physical = (type: PhysicalSurfaceType, id: string, label: string, parameters: Record<string, unknown>) => {
+    const surface = createPhysicalSurface(type, id);
+    Object.assign(surface.parameters, parameters);
+    surface.label = label;
+    return surface;
   };
   const gratingPort = order > 0 ? 'order+1' : 'order-1';
-  const blocks = [
+  const opticalSurfaces = [
     physical('BroadbandSource', 'source', 'Collimated source · select measured spectrum', {
       positionZmm: -101, depthMm: 2, centerWavelengthNm: wavelengthNm, minWavelengthNm: min, maxWavelengthNm: max,
       spectralSamples: min === max ? 1 : 33, spectralShape: 'flat', spectralIntegration: 'wavelength',
@@ -59,7 +59,7 @@ export function createReflectionGratingSetup(options: GratingSetupOptions): Conf
       exposureTimeS: 1e-8, quantumEfficiency: 0.8, frontOnly: true,
     }),
   ];
-  const endpoint = (blockId: string, portId: string) => ({ blockId, portId });
+  const endpoint = (surfaceId: string, portId: string) => ({ surfaceId, portId });
   const connections: DesignConnection[] = [
     { id: 'source-bs', from: endpoint('source', 'emit'), to: endpoint('bs', 'common'), autoPlace: false, distanceMm: 100 },
     { id: 'bs-grating', from: endpoint('bs', 'transmit'), to: endpoint('grating', 'incident'), autoPlace: false, distanceMm: 100, allowReverse: true },
@@ -70,7 +70,7 @@ export function createReflectionGratingSetup(options: GratingSetupOptions): Conf
   ];
   if (layout === 'littman') {
     const dx = Math.sin(beta - alpha), dz = -Math.cos(beta - alpha);
-    blocks.push(physical('FoldMirror', 'return-mirror', 'Littman return mirror · fixed design wavelength', {
+    opticalSurfaces.push(physical('FoldMirror', 'return-mirror', 'Littman return mirror · fixed design wavelength', {
       positionXmm: 51 * dx, positionZmm: 100 + 51 * dz, rotationYdeg: Math.atan2(dx, dz) * 180 / Math.PI,
       widthMm: 40, heightMm: 40, depthMm: 2, reflectance: 1,
     }));
@@ -78,18 +78,15 @@ export function createReflectionGratingSetup(options: GratingSetupOptions): Conf
     steps.push({ connectionId: 'grating-mirror', direction: 'forward' }, { connectionId: 'grating-mirror', direction: 'reverse', departurePortId: 'out' });
   }
   steps.push({ connectionId: 'bs-grating', direction: 'reverse', departurePortId: gratingPort }, { connectionId: 'bs-camera', direction: 'forward' });
-  const expanded = expandBlocksToOpticalSystemRows(blocks);
-  const fatal = expanded.issues.filter(issue => issue.severity === 'fatal');
-  if (fatal.length) throw new Error(fatal.map(issue => issue.message).join('\n'));
   return {
     id: 1, name: `${layout === 'littrow' ? 'Littrow' : 'Littman–Metcalf'} · ${profile.kind} · reflection`,
-    schemaVersion: '0.2', blocks, opticalSystem: expanded.rows,
+    schemaVersion: '0.2', opticalSurfaces, opticalSystem: [],
     source: [{ id: 1, wavelength: wavelengthNm * 1e-3, weight: 1, primary: 'Primary Wavelength', angle: 0 }],
     object: [{ id: 1, xHeightAngle: 0, yHeightAngle: 0, position: 'Rectangle', angle: 0 }],
     systemData: {}, metadata: { created: '2026-10-22T00:00:00.000Z', modified: '2026-10-22T00:00:00.000Z', locked: false },
-    meritFunction: [], sequentialGroups: [], assemblyRoutingMode: 'engineered-paths', designConnections: connections,
-    portRoutes: [{ id: 'grating-return', label: 'Source → grating return → Camera', enabled: true, sourceBlockId: 'source', detectorBlockId: 'camera', steps }],
-    routeSets: [{ id: 'return-signal', label: 'Passive grating return · no reference arm', detectorBlockId: 'camera', routeIds: ['grating-return'] }],
+    meritFunction: [], opticalSubsystems: [], assemblyRoutingMode: 'engineered-paths', designConnections: connections,
+    portRoutes: [{ id: 'grating-return', label: 'Source → grating return → Camera', enabled: true, sourceId: 'source', detectorId: 'camera', steps }],
+    routeSets: [{ id: 'return-signal', label: 'Passive grating return · no reference arm', detectorId: 'camera', routeIds: ['grating-return'] }],
   };
 }
 

@@ -1,3 +1,4 @@
+import { createSequentialPrescription } from '../../../data/optical-subsystems';
 import { uiText } from '../../shared/ui-language';
 import { useEffect, useRef, useState } from 'react';
 import { loadOptimizeRayGridSize, OPTIMIZE_RAY_GRID_SIZES } from '../../../ui/optimization-settings-storage.ts';
@@ -698,510 +699,12 @@ function applyPatentAsphereTerms(row: Record<string, any>, terms: PatentAsphereT
   }
 }
 
-function buildFallbackBlocksFromRows(rows: Array<Record<string, any>>, preserveSurfaces = false): any[] {
-  const safeRows = Array.isArray(rows) ? rows : [];
-  const blocks: any[] = [];
-
-  const inferImageSemidia = (): number | null => {
-    for (let index = safeRows.length - 1; index >= 0; index -= 1) {
-      const row = safeRows[index] || {};
-      const raw = row?.semidia ?? row?.semiDiameter ?? row?.semiDia ?? row?.['semi diameter'] ?? row?.['Semi Diameter'];
-      const numeric = Number(raw);
-      if (Number.isFinite(numeric) && numeric > 0) return numeric;
-    }
-    return null;
-  };
-
-  const firstRow = safeRows[0] || {};
-  const objectDistanceMode = isInfLikePatentImport(firstRow?.thickness) ? 'INF' : 'Finite';
-  const objectDistance = Number(firstRow?.thickness);
-  const objectRenderDistance = Number(firstRow?.objectRenderDistance);
-  const objectParameters: Record<string, any> = objectDistanceMode === 'INF'
-    ? { objectDistanceMode: 'INF' }
-    : { objectDistanceMode: 'Finite' };
-  if (objectDistanceMode === 'INF') {
-    if (Number.isFinite(objectRenderDistance) && objectRenderDistance > 0) objectParameters.objectDistance = objectRenderDistance;
-  } else if (Number.isFinite(objectDistance) && objectDistance > 0) {
-    objectParameters.objectDistance = objectDistance;
-  }
-  blocks.push({
-    blockId: 'ObjectSurface-1',
-    blockType: 'ObjectSurface',
-    role: null,
-    constraints: {},
-    parameters: objectParameters,
-    variables: {},
-    metadata: { source: 'patent-import-fallback' },
-  });
-
-  let stopCount = 0;
-  let lensCount = 0;
-  let doubletCount = 0;
-  let tripletCount = 0;
-  let gapCount = 0;
-  const end = Math.max(1, safeRows.length - 1);
-
-  const rowObjectType = (row: Record<string, any>): string => String(row?.['object type'] ?? row?.object ?? '').trim().toLowerCase();
-  const isStopRow = (row: Record<string, any>): boolean => {
-    const objectType = rowObjectType(row);
-    return objectType === 'stop' || objectType === 'sto';
-  };
-  const isFallbackGapRow = (row: Record<string, any>): boolean => {
-    if (!row || typeof row !== 'object') return false;
-    if (row._patentImportKind === 'surface') return false;
-    return isPatentGapRow(row);
-  };
-  const getSemidia = (row: Record<string, any>): any => row?.semidia ?? row?.semiDiameter ?? row?.semiDia ?? row?.['semi diameter'] ?? row?.['Semi Diameter'] ?? '';
-  const normalizeBlockRadius = (value: any): any => isInfLikePatentImport(value) ? 'INF' : (String(value ?? '').trim() === '' ? 'INF' : value);
-  const normalizeBlockThickness = (value: any): string | number => {
-    if (isInfLikePatentImport(value)) return 'INF';
-    if (isVariableLikePatentImport(value)) return 0;
-    const text = String(value ?? '').trim();
-    const numeric = Number(value);
-    return Number.isFinite(numeric) ? numeric : (text || 0);
-  };
-  const getMediumMaterial = (row: Record<string, any>): string => {
-    const material = String(row?.material ?? '').trim();
-    if (material && material.toUpperCase() !== 'AIR') return material;
-    const rindex = String(row?.rindex ?? '').trim();
-    return rindex || '';
-  };
-  const materialKey = (value: string): string => String(value ?? '').replace(/\s+/g, '').toUpperCase();
-  const hasPostGap = (row: Record<string, any>): boolean => {
-    const thickness = normalizeBlockThickness(row?.thickness);
-    return thickness === 'INF'
-      || isVariableLikePatentImport(row?.thickness)
-      || (typeof thickness === 'number' && Number.isFinite(thickness) && Math.abs(thickness) > 1e-12);
-  };
-  const isStandaloneGapLikeRow = (row: Record<string, any>): boolean => {
-    if (!row || typeof row !== 'object') return false;
-    if (row._patentImportKind === 'gap') return true;
-    if (row._patentImportKind === 'surface') return false;
-    const material = String(row?.material ?? '').trim().toUpperCase();
-    const rindex = String(row?.rindex ?? '').trim();
-    const abbe = String(row?.abbe ?? '').trim();
-    if (material !== 'AIR') return false;
-    if (rindex || abbe) return false;
-    return hasPostGap(row);
-  };
-  const appendGapAfterSurface = (row: Record<string, any>, rowIndex: number, from: string, groupMaterials: string[] = []) => {
-    if (!hasPostGap(row)) return;
-    gapCount += 1;
-    const rawMaterial = String(row?.material ?? '').trim();
-    const rawMaterialKey = materialKey(rawMaterial);
-    const groupMaterialKeys = new Set(groupMaterials.map((material) => materialKey(material)).filter(Boolean));
-    const gapMaterial = rawMaterial && rawMaterialKey !== 'AIR' && !groupMaterialKeys.has(rawMaterialKey) ? rawMaterial : 'AIR';
-    blocks.push({
-      blockId: `Gap-${gapCount}`,
-      blockType: 'Gap',
-      role: null,
-      constraints: {},
-      parameters: { thickness: normalizeBlockThickness(row?.thickness), material: gapMaterial },
-      variables: {},
-      metadata: { source: 'patent-import-fallback', from, rowIndex },
-    });
-  };
-  const copySurfaceShapeParams = (row: Record<string, any>, prefix: string): Record<string, any> => {
-    const params: Record<string, any> = {};
-    const surfType = String(row?.surfType ?? '').trim() || 'Spherical';
-    params[`${prefix}SurfType`] = surfType;
-    const conicText = String(row?.conic ?? '').trim();
-    if (conicText) {
-      const conicNumeric = Number(conicText);
-      params[`${prefix}Conic`] = Number.isFinite(conicNumeric) ? conicNumeric : conicText;
-    }
-    for (let coefIndex = 1; coefIndex <= 10; coefIndex += 1) {
-      const coefText = String(row?.[`coef${coefIndex}`] ?? '').trim();
-      if (!coefText) continue;
-      const coefNumeric = Number(coefText);
-      params[`${prefix}Coef${coefIndex}`] = Number.isFinite(coefNumeric) ? coefNumeric : coefText;
-    }
-    if (surfType === 'Toric') {
-      const radiusXText = String(row?.radiusX ?? '').trim();
-      if (radiusXText) params[`${prefix}RadiusX`] = normalizeBlockRadius(row.radiusX);
-      const axisNumeric = Number(row?.axis);
-      if (Number.isFinite(axisNumeric)) params[`${prefix}Axis`] = axisNumeric;
-    }
-    return params;
-  };
-  const makeSingleSurfaceParams = (row: Record<string, any>): Record<string, any> => {
-    const surfType = String(row?.surfType ?? '').trim() || 'Spherical';
-    const params: Record<string, any> = {
-      radius: normalizeBlockRadius(row?.radius),
-      thickness: normalizeBlockThickness(row?.thickness),
-      material: String(row?.material ?? '').trim(),
-      rindex: String(row?.rindex ?? '').trim(),
-      abbe: String(row?.abbe ?? '').trim(),
-      surfType,
-      semidia: getSemidia(row),
-    };
-    const conicText = String(row?.conic ?? '').trim();
-    if (conicText) {
-      const conicNumeric = Number(conicText);
-      params.conic = Number.isFinite(conicNumeric) ? conicNumeric : conicText;
-    }
-    if (surfType === 'Toric') {
-      params.radiusX = normalizeBlockRadius(row?.radiusX);
-      params.radiusY = normalizeBlockRadius(row?.radiusY);
-      const axisNumeric = Number(row?.axis);
-      params.axis = Number.isFinite(axisNumeric) ? axisNumeric : 0;
-    }
-    for (let coefIndex = 1; coefIndex <= 10; coefIndex += 1) {
-      const coefText = String(row?.[`coef${coefIndex}`] ?? '').trim();
-      if (!coefText) continue;
-      const coefNumeric = Number(coefText);
-      params[`coef${coefIndex}`] = Number.isFinite(coefNumeric) ? coefNumeric : coefText;
-    }
-    return params;
-  };
-  const makeLensParamsFromSingleSurface = (row: Record<string, any>): Record<string, any> => {
-    const material = String(row?.material ?? '').trim();
-    const rindex = String(row?.rindex ?? '').trim();
-    const abbe = String(row?.abbe ?? '').trim();
-    const params: Record<string, any> = {
-      frontRadius: normalizeBlockRadius(row?.radius),
-      backRadius: 'INF',
-      centerThickness: normalizeBlockThickness(row?.thickness),
-      material: material || (rindex ? rindex : 'N-BK7'),
-      ...copySurfaceShapeParams(row, 'front'),
-      backSurfType: 'Spherical',
-      backConic: 0,
-    };
-    if (rindex) params.rindex = rindex;
-    if (abbe) params.abbe = abbe;
-    return params;
-  };
-  const scanElementGroup = (startIndex: number): { rows: Array<{ row: Record<string, any>; rowIndex: number }>; elementCount: number; materials: string[] } | null => {
-    const groupRows: Array<{ row: Record<string, any>; rowIndex: number }> = [];
-    const materials: string[] = [];
-    for (let scanIndex = startIndex; scanIndex < end; scanIndex += 1) {
-      const candidateRow = safeRows[scanIndex] || {};
-      if (isStopRow(candidateRow) || isFallbackGapRow(candidateRow) || isStandaloneGapLikeRow(candidateRow)) break;
-      const mediumMaterial = getMediumMaterial(candidateRow);
-      groupRows.push({ row: candidateRow, rowIndex: scanIndex });
-      if (mediumMaterial) {
-        materials.push(mediumMaterial);
-        if (materials.length > 3) return null;
-        continue;
-      }
-      if (materials.length > 0 && groupRows.length === materials.length + 1) {
-        return { rows: groupRows, elementCount: materials.length, materials };
-      }
-      return null;
-    }
-    return null;
-  };
-
-  for (let index = 1; index < end; index += 1) {
-    const row = safeRows[index] || {};
-    if (isStopRow(row)) {
-      stopCount += 1;
-      const stopSemidiaRaw = getSemidia(row);
-      const stopSemidia = Number(stopSemidiaRaw);
-      blocks.push({
-        blockId: `Stop-${stopCount}`,
-        blockType: 'Stop',
-        role: null,
-        constraints: {},
-        parameters: Number.isFinite(stopSemidia) && stopSemidia > 0 ? { semiDiameter: stopSemidia } : {},
-        variables: {},
-        metadata: { source: 'patent-import-fallback' },
-      });
-
-      const thicknessRaw = row?.thickness;
-      const thicknessNumeric = Number(thicknessRaw);
-      const hasGap = isInfLikePatentImport(thicknessRaw)
-        || isVariableLikePatentImport(thicknessRaw)
-        || (Number.isFinite(thicknessNumeric) && Math.abs(thicknessNumeric) > 1e-12);
-      if (hasGap) {
-        gapCount += 1;
-        blocks.push({
-          blockId: `Gap-${gapCount}`,
-          blockType: 'Gap',
-          role: null,
-          constraints: {},
-          parameters: { thickness: isInfLikePatentImport(thicknessRaw) ? 'INF' : thicknessNumeric, material: 'AIR' },
-          variables: {},
-          metadata: { source: 'patent-import-fallback', from: 'stop-thickness' },
-        });
-      }
-      continue;
-    }
-
-    if (isFallbackGapRow(row)) {
-      const thicknessRaw = row?.thickness;
-      const thicknessNumeric = Number(thicknessRaw);
-      const hasGap = isInfLikePatentImport(thicknessRaw)
-        || isVariableLikePatentImport(thicknessRaw)
-        || (Number.isFinite(thicknessNumeric) && Math.abs(thicknessNumeric) > 1e-12);
-      if (hasGap) {
-        gapCount += 1;
-        blocks.push({
-          blockId: `Gap-${gapCount}`,
-          blockType: 'Gap',
-          role: null,
-          constraints: {},
-          parameters: {
-            thickness: isInfLikePatentImport(thicknessRaw) ? 'INF' : thicknessNumeric,
-            material: 'AIR',
-          },
-          variables: {},
-          metadata: { source: 'patent-import-fallback', from: 'gap-row', rowIndex: index },
-        });
-      }
-      continue;
-    }
-
-    if (preserveSurfaces) {
-      if (isStandaloneGapLikeRow(row)) {
-        gapCount += 1;
-        blocks.push({
-          blockId: `Gap-${gapCount}`,
-          blockType: 'Gap',
-          role: null,
-          constraints: {},
-          parameters: { thickness: normalizeBlockThickness(row?.thickness), material: 'AIR' },
-          variables: {},
-          metadata: { source: 'patent-import-fallback', rowIndex: index, preserveSurface: true, gapLikeFallback: true },
-        });
-        continue;
-      }
-      lensCount += 1;
-      blocks.push({
-        blockId: `Lens-${lensCount}`,
-        blockType: 'Lens',
-        role: null,
-        constraints: {},
-        parameters: makeLensParamsFromSingleSurface(row),
-        aperture: { front: getSemidia(row), back: getSemidia(row) },
-        variables: {},
-        metadata: { source: 'patent-import-fallback', rowIndex: index, preserveSurface: true, singleSurfaceFallback: true },
-      });
-      continue;
-    }
-
-    const elementGroup = scanElementGroup(index);
-    if (elementGroup && elementGroup.elementCount === 1 && elementGroup.rows.length >= 2) {
-      lensCount += 1;
-      const frontSurface = elementGroup.rows[0];
-      const backSurface = elementGroup.rows[1];
-      const material = elementGroup.materials[0] || 'N-BK7';
-      const params: Record<string, any> = {
-        frontRadius: normalizeBlockRadius(frontSurface.row.radius),
-        backRadius: normalizeBlockRadius(backSurface.row.radius),
-        centerThickness: normalizeBlockThickness(frontSurface.row.thickness),
-        material,
-        ...copySurfaceShapeParams(frontSurface.row, 'front'),
-        ...copySurfaceShapeParams(backSurface.row, 'back'),
-      };
-      const rindex = String(frontSurface.row?.rindex ?? '').trim();
-      const abbe = String(frontSurface.row?.abbe ?? '').trim();
-      if (rindex) params.rindex = rindex;
-      if (abbe) params.abbe = abbe;
-      blocks.push({
-        blockId: `Lens-${lensCount}`,
-        blockType: 'Lens',
-        role: null,
-        constraints: {},
-        parameters: params,
-        aperture: { front: getSemidia(frontSurface.row), back: getSemidia(backSurface.row) },
-        variables: {},
-        metadata: { source: 'patent-import-fallback', rowRange: [frontSurface.rowIndex, backSurface.rowIndex] },
-      });
-      appendGapAfterSurface(backSurface.row, backSurface.rowIndex, 'lens-exit-thickness', elementGroup.materials);
-      index += elementGroup.rows.length - 1;
-      continue;
-    }
-
-    if (elementGroup && elementGroup.elementCount === 2 && elementGroup.rows.length >= 3) {
-      doubletCount += 1;
-      const firstSurface = elementGroup.rows[0];
-      const secondSurface = elementGroup.rows[1];
-      const thirdSurface = elementGroup.rows[2];
-      const params: Record<string, any> = {
-        radius1: normalizeBlockRadius(firstSurface.row.radius),
-        radius2: normalizeBlockRadius(secondSurface.row.radius),
-        radius3: normalizeBlockRadius(thirdSurface.row.radius),
-        thickness1: normalizeBlockThickness(firstSurface.row.thickness),
-        thickness2: normalizeBlockThickness(secondSurface.row.thickness),
-        material1: elementGroup.materials[0] || 'N-BK7',
-        material2: elementGroup.materials[1] || 'N-SF5',
-        ...copySurfaceShapeParams(firstSurface.row, 'surf1'),
-        ...copySurfaceShapeParams(secondSurface.row, 'surf2'),
-        ...copySurfaceShapeParams(thirdSurface.row, 'surf3'),
-      };
-      const abbe1 = String(firstSurface.row?.abbe ?? '').trim();
-      const abbe2 = String(secondSurface.row?.abbe ?? '').trim();
-      if (abbe1) params.abbe1 = abbe1;
-      if (abbe2) params.abbe2 = abbe2;
-      blocks.push({
-        blockId: `Doublet-${doubletCount}`,
-        blockType: 'Doublet',
-        role: null,
-        constraints: {},
-        parameters: params,
-        aperture: { s1: getSemidia(firstSurface.row), s2: getSemidia(secondSurface.row), s3: getSemidia(thirdSurface.row) },
-        variables: {},
-        metadata: { source: 'patent-import-fallback', rowRange: [firstSurface.rowIndex, thirdSurface.rowIndex] },
-      });
-      appendGapAfterSurface(thirdSurface.row, thirdSurface.rowIndex, 'doublet-exit-thickness', elementGroup.materials);
-      index += elementGroup.rows.length - 1;
-      continue;
-    }
-
-    if (elementGroup && elementGroup.elementCount === 3 && elementGroup.rows.length >= 4) {
-      tripletCount += 1;
-      const firstSurface = elementGroup.rows[0];
-      const secondSurface = elementGroup.rows[1];
-      const thirdSurface = elementGroup.rows[2];
-      const fourthSurface = elementGroup.rows[3];
-      const params: Record<string, any> = {
-        radius1: normalizeBlockRadius(firstSurface.row.radius),
-        radius2: normalizeBlockRadius(secondSurface.row.radius),
-        radius3: normalizeBlockRadius(thirdSurface.row.radius),
-        radius4: normalizeBlockRadius(fourthSurface.row.radius),
-        thickness1: normalizeBlockThickness(firstSurface.row.thickness),
-        thickness2: normalizeBlockThickness(secondSurface.row.thickness),
-        thickness3: normalizeBlockThickness(thirdSurface.row.thickness),
-        material1: elementGroup.materials[0] || 'N-BK7',
-        material2: elementGroup.materials[1] || 'N-SF5',
-        material3: elementGroup.materials[2] || 'N-BK7',
-        ...copySurfaceShapeParams(firstSurface.row, 'surf1'),
-        ...copySurfaceShapeParams(secondSurface.row, 'surf2'),
-        ...copySurfaceShapeParams(thirdSurface.row, 'surf3'),
-        ...copySurfaceShapeParams(fourthSurface.row, 'surf4'),
-      };
-      const abbe1 = String(firstSurface.row?.abbe ?? '').trim();
-      const abbe2 = String(secondSurface.row?.abbe ?? '').trim();
-      const rindex3 = String(thirdSurface.row?.rindex ?? '').trim();
-      const abbe3 = String(thirdSurface.row?.abbe ?? '').trim();
-      if (abbe1) params.abbe1 = abbe1;
-      if (abbe2) params.abbe2 = abbe2;
-      if (rindex3) params.rindex3 = rindex3;
-      if (abbe3) params.abbe3 = abbe3;
-      blocks.push({
-        blockId: `Triplet-${tripletCount}`,
-        blockType: 'Triplet',
-        role: null,
-        constraints: {},
-        parameters: params,
-        aperture: { s1: getSemidia(firstSurface.row), s2: getSemidia(secondSurface.row), s3: getSemidia(thirdSurface.row), s4: getSemidia(fourthSurface.row) },
-        variables: {},
-        metadata: { source: 'patent-import-fallback', rowRange: [firstSurface.rowIndex, fourthSurface.rowIndex] },
-      });
-      appendGapAfterSurface(fourthSurface.row, fourthSurface.rowIndex, 'triplet-exit-thickness', elementGroup.materials);
-      index += elementGroup.rows.length - 1;
-      continue;
-    }
-
-    if (isStandaloneGapLikeRow(row)) {
-      gapCount += 1;
-      blocks.push({
-        blockId: `Gap-${gapCount}`,
-        blockType: 'Gap',
-        role: null,
-        constraints: {},
-        parameters: { thickness: normalizeBlockThickness(row?.thickness), material: 'AIR' },
-        variables: {},
-        metadata: { source: 'patent-import-fallback', rowIndex: index, gapLikeFallback: true },
-      });
-      continue;
-    }
-
-    lensCount += 1;
-    blocks.push({
-      blockId: `Lens-${lensCount}`,
-      blockType: 'Lens',
-      role: null,
-      constraints: {},
-      parameters: makeLensParamsFromSingleSurface(row),
-      aperture: { front: getSemidia(row), back: getSemidia(row) },
-      variables: {},
-      metadata: { source: 'patent-import-fallback', rowIndex: index, singleSurfaceFallback: true },
-    });
-  }
-
-  const imageSemidia = inferImageSemidia();
-  blocks.push({
-    blockId: 'ImageSurface-1',
-    blockType: 'ImageSurface',
-    role: null,
-    constraints: {},
-    parameters: Number.isFinite(imageSemidia as any) && (imageSemidia as number) > 0
-      ? { semidia: imageSemidia, semidiaMode: 'Auto', optimizeSemiDia: 'A' }
-      : { semidiaMode: 'Auto', optimizeSemiDia: 'A' },
-    variables: {},
-    metadata: { source: 'patent-import-fallback' },
-  });
-
-  return blocks;
-}
-
-function normalizeObjectDistanceInBlocks(blocks: any[]): any[] {
-  if (!Array.isArray(blocks)) return [];
-
-  let hasObjectSurface = false;
-  for (const block of blocks) {
-    if (!block || block.blockType !== 'ObjectSurface') continue;
-    hasObjectSurface = true;
-    const params = (block.parameters && typeof block.parameters === 'object')
-      ? block.parameters
-      : (block.parameters = {});
-
-    const modeRaw = String(params.objectDistanceMode ?? '').trim();
-    if (isInfLikePatentImport(modeRaw)) {
-      params.objectDistanceMode = 'INF';
-      const distanceInf = Number(params.objectDistance);
-      if (Number.isFinite(distanceInf) && distanceInf > 0) params.objectDistance = distanceInf;
-      else delete params.objectDistance;
-      continue;
-    }
-
-    params.objectDistanceMode = 'Finite';
-    const distance = Number(params.objectDistance);
-    if (Number.isFinite(distance) && distance > 0) params.objectDistance = distance;
-    else delete params.objectDistance;
-  }
-
-  if (!hasObjectSurface) {
-    blocks.unshift({
-      blockId: 'ObjectSurface-1',
-      blockType: 'ObjectSurface',
-      role: null,
-      constraints: {},
-      parameters: { objectDistanceMode: 'Finite' },
-      variables: {},
-      metadata: { source: 'patent-import-fallback', inserted: true },
-    });
-  }
-
-  return blocks;
-}
-
-function attachPatentImportMetadataToBlocks(blocks: any[], summaryText: string, appliedAt: string): any[] {
-  if (!Array.isArray(blocks)) return [];
-  const summary = String(summaryText ?? '').trim();
-  return blocks.map((block) => {
-    if (!block || typeof block !== 'object') return block;
-    return {
-      ...block,
-      metadata: {
-        ...(block.metadata && typeof block.metadata === 'object' ? block.metadata : {}),
-        importSource: 'patent-import',
-        importAppliedAt: appliedAt,
-        literatureImportSummary: summary,
-      },
-    };
-  });
-}
-
 async function persistLiteratureSummaryToActiveConfig(summaryText: string): Promise<void> {
   const summary = String(summaryText ?? '').trim();
   if (!summary) return;
 
-  const [{ loadSystemConfigurations, saveSystemConfigurations }, { requestRefreshBlockInspector }] = await Promise.all([
+  const [{ loadSystemConfigurations, saveSystemConfigurations }] = await Promise.all([
     import('../../../data/table-configuration.ts'),
-    import('../../../core/window-facade.ts'),
   ]);
 
   const systemConfig = loadSystemConfigurations();
@@ -1220,14 +723,8 @@ async function persistLiteratureSummaryToActiveConfig(summaryText: string): Prom
     modified: nowIso,
     literatureImportSummary: summary,
   };
-  if (Array.isArray(activeConfig.blocks)) {
-    activeConfig.blocks = attachPatentImportMetadataToBlocks(activeConfig.blocks, summary, nowIso);
-  }
   saveSystemConfigurations(systemConfig);
 
-  try {
-    requestRefreshBlockInspector(window);
-  } catch (_) {}
 }
 
 function makeOption(key: string, label: string, zoomIndex: number | null = null): LiteratureOption {
@@ -2205,15 +1702,13 @@ function countPatentDraftSurfaceRows(rows: Array<Record<string, any>>): number {
   }, 0);
 }
 
-async function applyDraftToWorkspace(rows: Array<Record<string, any>>, systemDataText: string, mode: 'replace' | 'new' = 'replace'): Promise<{ saved: boolean; blockCount: number }> {
-  const [{ loadSystemConfigurations, saveSystemConfigurations, loadActiveConfigurationToTables }, { saveTableData }, { requestRefreshBlockInspector }] = await Promise.all([
+async function applyDraftToWorkspace(rows: Array<Record<string, any>>, systemDataText: string, mode: 'replace' | 'new' = 'replace'): Promise<{ saved: boolean }> {
+  const [{ loadSystemConfigurations, saveSystemConfigurations, loadActiveConfigurationToTables }, { saveTableData }] = await Promise.all([
     import('../../../data/table-configuration.ts'),
     import('../../../data/table-optical-system.ts'),
-    import('../../../core/window-facade.ts'),
   ]);
 
   let saved = false;
-  let blockCount = 0;
   try {
     const systemConfig = loadSystemConfigurations();
     const activeConfig = Array.isArray(systemConfig?.configurations)
@@ -2245,15 +1740,12 @@ async function applyDraftToWorkspace(rows: Array<Record<string, any>>, systemDat
         return activeConfig;
       })();
 
-      let derivedBlocks = normalizeObjectDistanceInBlocks(buildFallbackBlocksFromRows(rows, false));
-      let importAnalyzeMode = false;
-      derivedBlocks = attachPatentImportMetadataToBlocks(derivedBlocks, systemDataText, nowIso);
-      blockCount = derivedBlocks.length;
-
-      // Imported draft rows become the persisted surface representation.
-      // When block derivation succeeds, keep blocks in sync so Design Intent can open.
-      // Otherwise fall back to surface-only import/analyze mode.
-      targetConfig.blocks = derivedBlocks;
+      targetConfig.opticalSubsystems = [createSequentialPrescription(rows)];
+      targetConfig.opticalSurfaces = [];
+      targetConfig.subsystemConnections = [];
+      targetConfig.designConnections = [];
+      targetConfig.portRoutes = [];
+      targetConfig.routeSets = [];
       targetConfig.opticalSystem = rows;
       targetConfig.systemData = {
         ...(targetConfig.systemData || {}),
@@ -2262,7 +1754,6 @@ async function applyDraftToWorkspace(rows: Array<Record<string, any>>, systemDat
       targetConfig.metadata = {
         ...(targetConfig.metadata && typeof targetConfig.metadata === 'object' ? targetConfig.metadata : {}),
         modified: nowIso,
-        importAnalyzeMode,
         literatureImportSummary: systemDataText,
       };
       saveSystemConfigurations(systemConfig);
@@ -2295,17 +1786,7 @@ async function applyDraftToWorkspace(rows: Array<Record<string, any>>, systemDat
     }
   } catch (_) {}
 
-  try {
-    if (typeof requestRefreshBlockInspector === 'function') {
-      requestRefreshBlockInspector(window);
-    }
-  } catch (_) {}
 
-  try {
-    if (typeof w.refreshBlockInspector === 'function') {
-      w.refreshBlockInspector();
-    }
-  } catch (_) {}
 
   try {
     if (w.ConfigurationManager && typeof w.ConfigurationManager.renderBlocksUI === 'function') {
@@ -2323,7 +1804,7 @@ async function applyDraftToWorkspace(rows: Array<Record<string, any>>, systemDat
     }
   } catch (_) {}
 
-  return { saved, blockCount };
+  return { saved };
 }
 
 export function LiteratureImportPanel() {
@@ -2602,7 +2083,7 @@ export function LiteratureImportPanel() {
     const applied = await applyDraftToWorkspace(draft.rows, draft.summaryText, 'new');
     setStatus(
       applied.saved
-        ? `Optical prescription rows applied as a new Design Intent configuration (${draft.surfaceCount} surface row(s), ${applied.blockCount} block(s)).`
+        ? `Optical prescription rows applied as a new Design Intent configuration (${draft.surfaceCount} surface row(s)).`
         : 'Optical prescription rows were parsed, but the new Design Intent configuration could not be saved.'
     );
   };

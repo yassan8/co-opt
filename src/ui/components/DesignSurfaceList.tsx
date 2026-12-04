@@ -27,7 +27,7 @@ export function designFaces(config:Configuration, group?:OpticalSubsystem):Face[
   });
 }
 
-export function SurfaceList({id,faces,selectedId,onSelect,showBlock=false}:{id:string;faces:Face[];selectedId?:string;onSelect:(id:string)=>void;showBlock?:boolean}) {
+export function SurfaceList({id,faces,selectedId,onSelect}:{id:string;faces:Face[];selectedId?:string;onSelect:(id:string)=>void}) {
   const list=useRef<HTMLDivElement>(null);
   useEffect(()=>{
     const viewport=list.current;
@@ -46,7 +46,7 @@ export function SurfaceList({id,faces,selectedId,onSelect,showBlock=false}:{id:s
         const shape=uiText(face.type);
         const role=face.row?.['object type'];
         const name=face.label || (role==='Stop'?uiText('Aperture stop'):uiText(role||'')) || shape;
-        const subtitle=[showBlock && face.row?._blockId,name!==shape?shape:''].filter(Boolean).join(' · ');
+        const subtitle=name !== shape ? shape : '';
         return <button type="button" role="option" key={face.id} aria-selected={selected}
           title={['S'+face.number,name,subtitle].filter(Boolean).join(' · ')}
           tabIndex={selected || !hasSelection && i===0?0:-1} onClick={()=>onSelect(face.id)}

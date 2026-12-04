@@ -179,7 +179,7 @@ const interval = wilsonConfidence95(50, 100);
 assert(interval.low < 0.5 && interval.high > 0.5, 'Wilson interval must enclose the observed yield.');
 
 const routeHost = {
-  __cooptBlocksOverride: { sentinel: true },
+  __cooptPrescriptionOverride: { sentinel: true },
   __cooptAssemblyOverride: { sentinel: true },
   __cooptSystemConfig: { sentinel: true },
   __cooptPreferRuntimeSystemConfig: false,

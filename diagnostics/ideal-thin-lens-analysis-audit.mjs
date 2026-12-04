@@ -10,7 +10,7 @@ if (typeof globalThis.localStorage === 'undefined') {
   globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {}, clear: () => {} };
 }
 
-const { expandBlocksToOpticalSystemRows } = await import('../data/block-schema.ts');
+const { primaryTraceRows } = await import('../data/optical-subsystems.ts');
 const {
   runNativeSphericalAberration,
   runNativeSpotRaytrace,
@@ -40,8 +40,7 @@ const input = JSON.parse(fs.readFileSync(
   'utf8',
 ));
 const activeConfig = input?.configurations?.configurations?.[0];
-const expanded = expandBlocksToOpticalSystemRows(activeConfig?.blocks || []);
-const opticalSystemRows = expanded.rows;
+const opticalSystemRows = primaryTraceRows(activeConfig);
 const sourceRows = input.source.filter((row) => row.enabled !== false);
 const objectRows = input.object.filter((row) => row.enabled !== false);
 const targetSurface = opticalSystemRows.length - 1;

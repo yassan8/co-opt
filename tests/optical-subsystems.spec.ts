@@ -5,27 +5,25 @@ import { lensSurface } from '../data/optical-subsystems';
 
 test.use({ locale: 'ja-JP' });
 
-test('block prescription opens the generating part from its derived lens surfaces',async({page})=>{
-  const block=(blockId:string,blockType:string,parameters:object)=>({blockId,blockType,parameters,variables:{},metadata:{}});
-  const blocks=[block('object','ObjectSurface',{objectDistanceMode:'INF'}),
-    block('element','Lens',{frontRadius:50,backRadius:-50,centerThickness:4,material:'N-BK7'}),block('image','ImageSurface',{})];
+test('design exposes the LDE, connections and configurations and rejects block snapshots', async ({page}) => {
   await page.goto('./');
-  await page.waitForFunction(()=>typeof (window as any).__loadAllDataObjectIntoApp==='function');
-  await page.evaluate(async blocks=>{await (window as any).__loadAllDataObjectIntoApp({configurations:{activeConfigId:1,systemRequirements:[],
-    configurations:[{id:1,name:'Block assembly',schemaVersion:'1',metadata:{},blocks,source:[],object:[],opticalSystem:[],systemData:{}}]}},{filename:'blocks.json'});},blocks);
+  await page.waitForFunction(() => typeof (window as any).__loadAllDataObjectIntoApp === 'function');
   const nav=page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
   if(await nav.count()) await nav.first().click();
   await page.locator('.win-tree-leaf').filter({hasText:/^設計意図$/}).click();
-  await page.getByRole('tab',{name:'光学部品'}).click();
-  const part=page.locator('#block-inspector .block-inspector-row[data-block-id="element"]');
-  await part.getByTitle('レンズデータエディタでこの面を開く').click();
-  const derived=page.getByRole('grid',{name:'ブロックから生成した面'});
-  await expect(derived.locator('tbody tr')).toHaveCount(2);
-  await expect(derived.getByRole('gridcell',{name:'S1 曲率半径 (mm)'})).toHaveText('50');
-  await expect(derived.getByRole('gridcell',{name:'S2 曲率半径 (mm)'})).toHaveText('-50');
-  await page.getByRole('button',{name:'元の部品を編集'}).click();
-  await expect(part).toHaveClass(/selected/);
-  await expect(page.getByRole('tab',{name:'光学部品'})).toHaveAttribute('aria-selected','true');
+  const tabs = page.getByRole('tablist', {name:'設計意図'});
+  await expect(tabs.getByRole('tab')).toHaveCount(3);
+  await expect(tabs.getByRole('tab', {name:'光学部品'})).toHaveCount(0);
+  await expect(page.locator('#block-inspector')).toHaveCount(0);
+  const rejected = await page.evaluate(async () => {
+    const before = localStorage.getItem('systemConfigurations');
+    const cfg = { id: 1, blocks: [{blockId:'lens',blockType:'Lens'}] };
+    const load = (window as any).__loadAllDataObjectIntoApp;
+    for (const payload of [[cfg], {systemConfigSnapshot:{configurations:[cfg]}}, {configurations:{activeConfigId:1,configurations:[cfg]}}]) {
+      if (await load(payload) || localStorage.getItem('systemConfigurations') !== before) return false;
+    } return true;
+  });
+  expect(rejected).toBe(true);
 });
 
 test('extended data window follows the LDE and round-trips asphere, toric and coordinate break data',async ({page},info)=>{
@@ -197,15 +195,10 @@ test('connected project displays both arms and edits the actual even asphere coe
   await expect(lens.getByLabel('形状・座標列')).not.toBeChecked();
   const surface = lens.getByRole('gridcell',{name:'S36 面形状',exact:true});
   await surface.click();
-  await win.getByRole('tab',{name:'光学部品'}).click();
-  await expect(win.locator('#design-intent-toolbar')).toBeHidden();
-  const parts=win.getByRole('tabpanel',{name:'光学部品'});
-  await expect(parts.getByRole('option',{selected:true}).filter({hasText:/S36/})).toBeVisible();
-  await parts.getByRole('button',{name:'この光学系の接続'}).click();
+  await lens.getByRole('button',{name:'この光学系の接続'}).click();
   await expect(connections.getByLabel('選択中の光学系のみ')).toBeChecked();
   await expect(connections.locator('tbody tr')).toHaveCount(2);
-  await win.getByRole('tab',{name:'光学部品'}).click();
-  await parts.getByRole('button',{name:'レンズデータエディタでこの面を開く'}).click();
+  await lensTab.click();
   await expect(lens.getByLabel('選択面')).toHaveValue('36');
   await win.screenshot({path:testInfo.outputPath('lens-editor.png')});
   await expect(lens.getByRole('button',{name:'非球面を編集',exact:true})).toHaveCount(0);
@@ -373,7 +366,7 @@ test('lens data entered on screen drives an attached subsystem through save and 
   await expect(connections.locator('tbody tr')).toContainText(['First · S2Second · S0']);
   await connections.getByRole('button',{name:'新しい接続'}).click();
   await connections.getByLabel('接続元（出射面）').selectOption({label:'Second'});
-  await expect(connections.getByRole('button',{name:'接続を追加'})).toBeDisabled();
+  await expect(connections.getByLabel('接続先（入射面）').locator('option').filter({hasText:'First'})).toHaveCount(0);
   if (!(await leaf('光学配置').count())) await page.locator('.win-tree-subgroup-label').filter({hasText:'光学系'}).click();
   await leaf('光学配置').click();
   const placement = async () => {
@@ -412,12 +405,12 @@ test('independently authored prescriptions share the normal optical layout', asy
   for (const name of ['Branch A','Branch B']) {
     if (!await upload.isVisible()) await editor.getByRole('button',{name:'光学系を追加'}).click();
     await upload.setInputFiles({name:name+'.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({
-      name, opticalSystem:[
+      configurations:{activeConfigId:1,configurations:[{id:1,name, opticalSubsystems:[{id:'sequential',source:'rows',name,visible:true,positionMm:[0,0,0],rotationDeg:[0,0,0],rows:[
         {id:0,'object type':'Object',surfType:'Spherical',radius:'INF',thickness:0},
         {id:1,surfType:'Spherical',radius:50,thickness:4,material:'N-BK7',semidia:5},
         {id:2,surfType:'Spherical',radius:-50,thickness:40,material:'AIR',semidia:5},
         {id:3,'object type':'Image',surfType:'Spherical',radius:'INF',thickness:0,semidia:5},
-      ],
+      ]}]}]},
     }))});
     await expect(editor.locator('summary').filter({hasText:name})).toHaveCount(1);
   }
@@ -440,9 +433,9 @@ test('independently authored prescriptions share the normal optical layout', asy
       return group?.children.map((o: any)=>[o.name,o.position.z,o.children.length>0]);
     });
   };
-  await expect.poll(objectPoses).toEqual([['Branch A',0,true],['Branch B',75,true]]);
+  await expect.poll(objectPoses).toEqual([['Optical system',0,true],['Branch A',0,true],['Branch B',75,true]]);
   await frame.getByRole('button',{name:'Y-Z',exact:true}).click();
-  await expect.poll(objectPoses).toEqual([['Branch A',0,true],['Branch B',75,true]]);
+  await expect.poll(objectPoses).toEqual([['Optical system',0,true],['Branch A',0,true],['Branch B',75,true]]);
   await page.reload();
   if (await navigator.count()) await navigator.first().click();
   await leaf('設計意図').click();

@@ -29,7 +29,7 @@ for (const configuration of configurations) {
 }
 
 const baseline = structuredClone(configurations[0]);
-baseline.blocks = (baseline.blocks ?? []).filter((block) => block.blockType !== 'AreaDetector' && block.blockType !== 'TimeDetector');
+baseline.opticalSurfaces = (baseline.opticalSurfaces ?? []).filter((block) => block.type !== 'AreaDetector' && block.type !== 'TimeDetector');
 baseline.designConnections = [];
 baseline.portRoutes = [];
 baseline.routeSets = [];
@@ -40,7 +40,7 @@ if (missingDetector.canRun || !missingDetector.issues.some((issue) => issue.code
 }
 
 const oversized = structuredClone(configurations[0]);
-const detectorBlock = (oversized.blocks ?? []).find((block) => block.blockType === 'AreaDetector');
+const detectorBlock = (oversized.opticalSurfaces ?? []).find((block) => block.type === 'AreaDetector');
 if (detectorBlock) {
   detectorBlock.parameters ??= {};
   detectorBlock.parameters.pixelCountX = 16384;

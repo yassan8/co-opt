@@ -27,7 +27,7 @@ import { tryLoadPersistedTableData as tryLoadPersistedOpticalSystemTableData } f
 import { tryLoadPersistedTableData as tryLoadPersistedMeritFunctionTableData } from '../data/table-merit-function.ts';
 import { saveTableData as saveSystemRequirementsTableData, tryLoadPersistedTableData as tryLoadPersistedSystemRequirementsTableData } from '../data/table-system-requirements.ts';
 import { saveTableData as saveObjectTableData, tryLoadPersistedTableData as tryLoadPersistedObjectTableData } from '../data/table-object.ts';
-import { requestRefreshBlockInspector, requestUpdateSurfaceNumberSelect } from '../core/window-facade.ts';
+import { requestUpdateSurfaceNumberSelect } from '../core/window-facade.ts';
 
 let autoSaveIntervalId: number | null = null;
 let isConfigurationSwitching = false;
@@ -297,38 +297,6 @@ function initializeConfigurationSystem(): void {
     );
   }
 
-  // Migration: ensure block-based configs preserve legacy Object row thickness for conjugate detection.
-  try {
-    let changed = false;
-    for (const cfg of systemConfig.configurations || []) {
-      if (!cfg || typeof cfg !== 'object') continue;
-      const hasBlocks = Array.isArray((cfg as any).blocks) && (cfg as any).blocks.length > 0;
-      if (!hasBlocks) continue;
-
-      const t = (cfg as any).opticalSystem?.[0]?.thickness;
-      const tStr = (t === undefined || t === null) ? '' : String(t).trim().toUpperCase();
-      const hasThickness = (t === Infinity) || (tStr !== '' && tStr !== 'UNDEFINED');
-      if (hasThickness) continue;
-
-      // If the config has a legacy opticalSystem snapshot, use its first-row thickness.
-      const legacy0 = Array.isArray((cfg as any).opticalSystem) ? (cfg as any).opticalSystem[0] : null;
-      if (legacy0 && typeof legacy0 === 'object' && legacy0.thickness !== undefined && legacy0.thickness !== null) {
-        continue;
-      }
-
-      // As a fallback, if cfg.opticalSystem exists with rows, keep it; otherwise leave as-is.
-      // The updated saveCurrentToActiveConfiguration will populate this going forward.
-      if (!Array.isArray((cfg as any).opticalSystem)) {
-        (cfg as any).opticalSystem = [];
-        changed = true;
-      }
-    }
-
-    if (changed) {
-      saveSystemConfigurations(systemConfig);
-    }
-  } catch (_) {}
-  
   // CRITICAL: Validate all configurations on startup
   // Ensure localStorage contains fresh data for all configs
   let configsRefreshed = false;
@@ -420,14 +388,14 @@ export async function activateConfiguration(newConfigId: string, currentAlreadyS
 
     const hasValidObject = Array.isArray(targetConfig.object) && targetConfig.object.length > 0;
     const hasValidOptical = Array.isArray(targetConfig.opticalSystem) && targetConfig.opticalSystem.length > 0;
-    const hasValidBlocks = Array.isArray(targetConfig.blocks) && targetConfig.blocks.length > 0;
+    const hasSurfaces = !!(targetConfig.opticalSubsystems?.length || targetConfig.opticalSurfaces?.length);
 
     if (!hasValidObject) {
       console.warn(`⚠️ [Configuration] Target config ${targetConfig.name} has no Object data`);
     }
 
-    if (!hasValidOptical && !hasValidBlocks) {
-      console.warn(`⚠️ [Configuration] Target config ${targetConfig.name} has no Optical System or Blocks data`);
+    if (!hasValidOptical && !hasSurfaces) {
+      console.warn(`⚠️ [Configuration] Target config ${targetConfig.name} has no optical surfaces`);
     }
 
     console.log(`🔄 [Configuration] Loading configuration ${normalizedConfigId} "${targetConfig.name}" to tables...`);
@@ -436,8 +404,7 @@ export async function activateConfiguration(newConfigId: string, currentAlreadyS
       objectCount: targetConfig.object?.length || 0,
       hasOptical: hasValidOptical,
       opticalCount: targetConfig.opticalSystem?.length || 0,
-      hasBlocks: hasValidBlocks,
-      blocksCount: targetConfig.blocks?.length || 0
+      hasSurfaces
     });
     console.log('🔍 [Configuration] Tables available:', {
       source: !!w.tableSource,
@@ -485,7 +452,6 @@ export async function activateConfiguration(newConfigId: string, currentAlreadyS
     } catch (_) {}
 
     try {
-      requestRefreshBlockInspector();
     } catch (e) {
       console.warn('⚠️ [Configuration] Failed to refresh Design Intent (Blocks):', e);
     }
@@ -741,7 +707,6 @@ function handleDeleteConfiguration(): void {
       updateConfigInfo();
 
       try {
-        requestRefreshBlockInspector();
       } catch (e) {
         console.warn('⚠️ [Configuration] Failed to refresh Design Intent (Blocks):', e);
       }

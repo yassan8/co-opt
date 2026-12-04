@@ -889,7 +889,7 @@ export class InspectorManager {
     const entries = routeOperands.has(operandType)
       ? (Array.isArray(config.portRoutes) ? config.portRoutes : []).map((route: any) => ({
           id: String(route?.id ?? ''),
-          label: `${String(route?.label ?? route?.id ?? 'Route')} → ${String(route?.detectorBlockId ?? 'Detector')}`,
+          label: `${String(route?.label ?? route?.id ?? 'Route')} → ${String(route?.detectorId ?? 'Detector')}`,
         }))
       : (Array.isArray(config.routeSets) ? config.routeSets : []).map((set: any) => ({
           id: String(set?.id ?? ''),
@@ -948,12 +948,12 @@ export class InspectorManager {
         label: `${index + 1}: X ${Number(field?.xHeightAngle ?? field?.xFieldAngle ?? field?.xAngle ?? field?.x ?? 0) || 0}, Y ${Number(field?.yHeightAngle ?? field?.yFieldAngle ?? field?.yAngle ?? field?.fieldAngle ?? field?.y ?? 0) || 0}`,
       })), 'routeFieldIndex');
     }
-    const sourceBlock = (Array.isArray(config.blocks) ? config.blocks : []).find((block: any) => block?.blockType === 'FrequencyCombSource' || block?.blockType === 'BroadbandSource');
+    const sourceBlock = (Array.isArray(config.opticalSurfaces) ? config.opticalSurfaces : []).find((block: any) => block?.type === 'FrequencyCombSource' || block?.type === 'BroadbandSource');
     const sourceParameters = sourceBlock?.parameters ?? {};
     const sourceCount = Math.max(1, Math.min(129, Math.round(Number(sourceParameters.lineCount ?? sourceParameters.spectralSamples ?? 1) || 1)));
     appendSelect('Spectrum', String(data?.routeSpectrumIndex ?? ''), [
       { value: '', label: 'All sampled wavelengths / comb lines' },
-      ...Array.from({ length: sourceCount }, (_, index) => ({ value: String(index), label: `${sourceBlock?.blockType === 'FrequencyCombSource' ? 'Comb line' : 'Wavelength'} ${index + 1}` })),
+      ...Array.from({ length: sourceCount }, (_, index) => ({ value: String(index), label: `${sourceBlock?.type === 'FrequencyCombSource' ? 'Comb line' : 'Wavelength'} ${index + 1}` })),
     ], 'routeSpectrumIndex');
     if (!String(data?.param1 ?? '') && select.value) {
       try { w.systemRequirementsEditor?.table?.updateData?.([{ id: rowId, param1: select.value }]); } catch (_) {}
@@ -991,9 +991,9 @@ export class InspectorManager {
         const counts = new Map();
         for (const b of blocks || []) {
           if (!b || typeof b !== 'object') continue;
-          const id = String(b.blockId ?? '').trim();
+          const id = String(b.id ?? '').trim();
           if (!id) continue;
-          const tRaw = String(b.blockType ?? '').trim();
+          const tRaw = String(b.name ?? '').trim();
           if (!tRaw) continue;
           if (tRaw === 'ObjectSurface' || tRaw === 'ImageSurface') {
             labelById.set(id, tRaw);
@@ -1012,7 +1012,7 @@ export class InspectorManager {
     const explicitAll = (!selRaw || /^all$/i.test(selRaw) || /^full$/i.test(selRaw));
     const selectedIds = new Set(
       explicitAll
-        ? blocks.map((b: any) => String(b?.blockId ?? '').trim()).filter(Boolean)
+        ? blocks.map((b: any) => String(b?.id ?? '').trim()).filter(Boolean)
         : selRaw.split(/[,\s]+/).map(s => String(s).trim()).filter(Boolean)
     );
 
@@ -1021,9 +1021,9 @@ export class InspectorManager {
 
     const blockItems = blocks
       .map((b: any, idx: number) => {
-        const bid = String(b?.blockId ?? '').trim();
+        const bid = String(b?.id ?? '').trim();
         if (!bid) return '';
-        const btype = String(b?.blockType ?? '').trim();
+        const btype = String(b?.name ?? '').trim();
         const checked = selectedIds.has(bid) ? 'checked' : '';
         const cid = `${listId}-b-${idx}`;
         const disp = displayLabelById.get(bid) || bid;
@@ -1038,7 +1038,7 @@ export class InspectorManager {
       .filter(Boolean)
       .join('');
 
-    const allChecked = selectedIds.size >= blocks.filter((b: any) => String(b?.blockId ?? '').trim()).length;
+    const allChecked = selectedIds.size >= blocks.filter((b: any) => String(b?.id ?? '').trim()).length;
 
     this._appendInspectorHtml(`
       <div class="inspector-row">
@@ -1078,7 +1078,7 @@ export class InspectorManager {
       // If none selected, treat as ALL (full system) to avoid empty/ambiguous state.
       if (checked.length === 0) return 'ALL';
 
-      const allIds = blocks.map((b: any) => String(b?.blockId ?? '').trim()).filter(Boolean);
+      const allIds = blocks.map((b: any) => String(b?.id ?? '').trim()).filter(Boolean);
       const allSelected = checked.length >= allIds.length;
       return allSelected ? 'ALL' : checked.join(',');
     };
@@ -1206,7 +1206,7 @@ export class InspectorManager {
       }
       if (!cfg) cfg = configs[0] || null;
 
-      const blocks = cfg && Array.isArray(cfg.blocks) ? cfg.blocks : null;
+      const blocks = cfg?.opticalSubsystems;
       return Array.isArray(blocks) ? blocks : [];
     } catch (_) {
       return [];

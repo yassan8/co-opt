@@ -145,7 +145,7 @@ class SystemRequirementsEditor {
     this.scheduleEvaluateAndUpdate();
   }
 
-  _getBlocksForConfigHint(configIdValue: any): any[] {
+  _getSubsystemsForConfigHint(configIdValue: any): any[] {
     try {
       let sys = null;
       try {
@@ -175,7 +175,6 @@ class SystemRequirementsEditor {
       let cfg: any = null;
       if (hint) {
         cfg = configs.find((c: any) => c && String(c.id).trim() === hint)
-          || configs.find((c: any) => c && String(c.name).trim() === hint)
           || null;
       }
       if (!cfg && activeId) {
@@ -185,7 +184,7 @@ class SystemRequirementsEditor {
         cfg = configs[0] || null;
       }
 
-      return (cfg && Array.isArray(cfg.blocks)) ? cfg.blocks : [];
+      return cfg?.opticalSubsystems ?? [];
     } catch (_) {
       return [];
     }
@@ -199,10 +198,6 @@ class SystemRequirementsEditor {
     // Already a valid id?
     const byId = configs.find((c: any) => c && String(c.id) === raw);
     if (byId) return String(byId.id);
-
-    // Backward compatibility: allow specifying config by name (e.g. "Wide")
-    const byName = configs.find((c: any) => c && String(c.name).trim() === raw);
-    if (byName) return String(byName.id);
 
     return raw;
   }
@@ -258,7 +253,7 @@ class SystemRequirementsEditor {
 
   initializeTable(): void {
     let cachedConfigurationList: Record<string, string> | null = null;
-    const cachedBlocksByConfig = new Map<string, any[]>();
+    const cachedSystemsByConfig = new Map<string, any[]>();
     const cachedObjectOptionsByConfig = new Map<string, Array<{ value: string; label: string }>>();
     const cachedScopeOptionsByConfig = new Map<string, Array<{ value: string; label: string }>>();
 
@@ -269,19 +264,19 @@ class SystemRequirementsEditor {
 
     const resetRenderCaches = (): void => {
       cachedConfigurationList = null;
-      cachedBlocksByConfig.clear();
+      cachedSystemsByConfig.clear();
       cachedObjectOptionsByConfig.clear();
       cachedScopeOptionsByConfig.clear();
     };
 
-    const getCachedBlocksForConfigHint = (configIdValue: any): any[] => {
+    const getCachedSystemsForConfigHint = (configIdValue: any): any[] => {
       const cacheKey = getCacheKeyForConfig(configIdValue);
-      if (cachedBlocksByConfig.has(cacheKey)) {
-        return cachedBlocksByConfig.get(cacheKey) || [];
+      if (cachedSystemsByConfig.has(cacheKey)) {
+        return cachedSystemsByConfig.get(cacheKey) || [];
       }
-      const blocks = this._getBlocksForConfigHint(configIdValue);
+      const blocks = this._getSubsystemsForConfigHint(configIdValue);
       const normalized = Array.isArray(blocks) ? blocks : [];
-      cachedBlocksByConfig.set(cacheKey, normalized);
+      cachedSystemsByConfig.set(cacheKey, normalized);
       return normalized;
     };
 
@@ -454,9 +449,9 @@ class SystemRequirementsEditor {
         const counts = new Map<string, number>();
         for (const b of blocks || []) {
           if (!b || typeof b !== 'object') continue;
-          const id = String(b.blockId ?? '').trim();
+          const id = String(b.id ?? '').trim();
           if (!id) continue;
-          const tRaw = String(b.blockType ?? '').trim();
+          const tRaw = String(b.name ?? '').trim();
           if (!tRaw) continue;
           if (tRaw === 'ObjectSurface' || tRaw === 'ImageSurface') {
             labelById.set(id, tRaw);
@@ -497,7 +492,7 @@ class SystemRequirementsEditor {
           addOpt(group);
         }
         for (const b of blocks || []) {
-          const bid = String(b?.blockId ?? '').trim();
+          const bid = String(b?.id ?? '').trim();
           if (!bid) continue;
           const label = displayLabelById.get(bid) || bid;
           addOpt(label);
@@ -575,14 +570,14 @@ class SystemRequirementsEditor {
       } catch (_) {}
 
       try {
-        const blocks = getCachedBlocksForConfigHint(configIdValue);
+        const blocks = getCachedSystemsForConfigHint(configIdValue);
         const displayLabelById = getEflDisplayLabelByBlockId(blocks || []);
         const seenZoomGroups = new Set<string>();
         for (const block of blocks || []) {
-          const blockId = String(block?.blockId ?? '').trim();
+          const blockId = String(block?.id ?? '').trim();
           if (!blockId) continue;
           const label = displayLabelById.get(blockId) || blockId;
-          options.push({ value: blockId, label: `${label} (Block)` });
+          options.push({ value: blockId, label: `${label}` });
 
           const zoomGroup = String(block?.parameters?.zoomGroup ?? '').trim().toUpperCase();
           if (zoomGroup && !seenZoomGroups.has(zoomGroup)) {
@@ -1818,7 +1813,7 @@ class SystemRequirementsEditor {
           emptyOpt.textContent = '(select zoom group)';
           control.appendChild(emptyOpt);
           try {
-            const blocks = getCachedBlocksForConfigHint(row?.configId);
+            const blocks = getCachedSystemsForConfigHint(row?.configId);
             const zoomGroups = getPrincipalPointZoomGroups(blocks);
             for (const group of zoomGroups) {
               const opt = document.createElement('option');
@@ -2148,11 +2143,11 @@ class SystemRequirementsEditor {
           control.addEventListener('focus', () => {
             try {
               if (String(row?.operand ?? '').trim() === 'EFL' && control.tagName === 'INPUT') {
-                const blocks = getCachedBlocksForConfigHint(row?.configId);
+                const blocks = getCachedSystemsForConfigHint(row?.configId);
                 const dlId = ensureEflBlocksDatalist(blocks);
                 if (dlId) (control as HTMLInputElement).setAttribute('list', dlId);
               } else if (isPrincipalPointZoomGroupParam && control.tagName === 'INPUT') {
-                const blocks = getCachedBlocksForConfigHint(row?.configId);
+                const blocks = getCachedSystemsForConfigHint(row?.configId);
                 const dlId = ensurePrincipalPointZoomGroupsDatalist(blocks);
                 if (dlId) (control as HTMLInputElement).setAttribute('list', dlId);
               }
@@ -2217,7 +2212,7 @@ class SystemRequirementsEditor {
             let nextVal = control.value;
             try {
               if (field === 'param2' && String(row?.operand ?? '').trim() === 'EFL') {
-                const blocks = getCachedBlocksForConfigHint(row?.configId);
+                const blocks = getCachedSystemsForConfigHint(row?.configId);
                 const displayLabelById = getEflDisplayLabelByBlockId(blocks);
                 const labelToId = new Map<string, string>();
                 for (const [id, label] of displayLabelById.entries()) {
@@ -2377,7 +2372,7 @@ class SystemRequirementsEditor {
 
         try {
           if (String(row?.operand ?? '').trim() === 'EFL') {
-            const blocks = getCachedBlocksForConfigHint(row?.configId);
+            const blocks = getCachedSystemsForConfigHint(row?.configId);
             const dlId = ensureEflBlocksDatalist(blocks);
             const detailScope = editorTr || tr.parentElement || tr;
             const p2Input = detailScope.querySelector('input[data-role="param2"]') as HTMLInputElement | null;
@@ -2445,7 +2440,7 @@ class SystemRequirementsEditor {
         if (operand === 'EFL' && i === 2 && control.tagName === 'INPUT') {
           try {
             const configIdHint = row?.configId;
-            const blocks = getCachedBlocksForConfigHint(configIdHint);
+            const blocks = getCachedSystemsForConfigHint(configIdHint);
             const dlId = ensureEflBlocksDatalist(blocks);
             if (dlId) (control as HTMLInputElement).setAttribute('list', dlId);
             (control as HTMLInputElement).placeholder = 'ALL or blockId (comma separated allowed)';
@@ -2454,7 +2449,7 @@ class SystemRequirementsEditor {
           try {
             if (String(row?.param4 ?? '').trim().toUpperCase() === 'ZG') {
               const configIdHint = row?.configId;
-              const blocks = getCachedBlocksForConfigHint(configIdHint);
+              const blocks = getCachedSystemsForConfigHint(configIdHint);
               const dlId = ensurePrincipalPointZoomGroupsDatalist(blocks);
               if (dlId) (control as HTMLInputElement).setAttribute('list', dlId);
               (control as HTMLInputElement).placeholder = 'Zoom Group (A-Z)';
@@ -4379,26 +4374,7 @@ class SystemRequirementsEditor {
         return r;
       }
 
-      // Migration: Type (severity) removed.
-      try { delete r.severity; } catch (_) {}
 
-      // Migration: SPOT_SIZE was replaced by explicit sampling variants.
-      if (typeof r.operand === 'string' && r.operand.trim() === 'SPOT_SIZE') {
-        r.operand = 'SPOT_SIZE_ANNULAR';
-      }
-
-      // Migration: SPOT_SIZE_CURRENT was removed; map to Annular for compatibility.
-      if (typeof r.operand === 'string' && r.operand.trim() === 'SPOT_SIZE_CURRENT') {
-        r.operand = 'SPOT_SIZE_ANNULAR';
-      }
-
-      // Migration: OPD RMS operand was renamed to explicit wavelength unit id.
-      if (typeof r.operand === 'string' && r.operand.trim() === 'OPD_RMS_UM') {
-        r.operand = 'OPD_RMS_WAVES';
-      }
-
-      // Migration: configId may have been saved as a config name (e.g. "Wide").
-      // Normalize to a real id so merit evaluation can load the intended config.
       r.configId = this._normalizeConfigId(r.configId, systemConfig, activeConfigId);
 
       return this._normalizeRequirementWavelengthScope(r);
@@ -4426,27 +4402,11 @@ class SystemRequirementsEditor {
           return r;
         }
 
-        // Migration: Type (severity) removed.
-        try { delete r.severity; } catch (_) {}
 
-        // Migration: SPOT_SIZE was replaced by explicit sampling variants.
-        if (typeof r.operand === 'string' && r.operand.trim() === 'SPOT_SIZE') {
-          r.operand = 'SPOT_SIZE_ANNULAR';
-        }
-
-        // Migration: SPOT_SIZE_CURRENT was removed; map to Annular for compatibility.
-        if (typeof r.operand === 'string' && r.operand.trim() === 'SPOT_SIZE_CURRENT') {
-          r.operand = 'SPOT_SIZE_ANNULAR';
-        }
-
-        // Migration: OPD RMS operand was renamed to explicit wavelength unit id.
-        if (typeof r.operand === 'string' && r.operand.trim() === 'OPD_RMS_UM') {
-          r.operand = 'OPD_RMS_WAVES';
-        }
 
         r.configId = this._normalizeConfigId(r.configId, systemConfig, activeConfigId);
 
-        // Defaults for new fields (backward compatible)
+        // Defaults for optional fields
         if (r.enabled === undefined || r.enabled === null) r.enabled = true;
         if (!r.op) r.op = '=';
         if (r.tol === undefined || r.tol === null || String(r.tol).trim() === '') r.tol = 0;

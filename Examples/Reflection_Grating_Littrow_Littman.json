@@ -1,0 +1,1499 @@
+{
+  "source": [
+    {
+      "id": 1,
+      "wavelength": 0.65,
+      "weight": 1,
+      "primary": "Primary Wavelength",
+      "angle": 0
+    }
+  ],
+  "object": [
+    {
+      "id": 1,
+      "xHeightAngle": 0,
+      "yHeightAngle": 0,
+      "position": "Rectangle",
+      "angle": 0
+    }
+  ],
+  "opticalSystem": [
+    {
+      "id": 0,
+      "object type": "Object",
+      "surfType": "Spherical",
+      "comment": "",
+      "radius": "INF",
+      "optimizeR": "",
+      "thickness": 100,
+      "optimizeT": "",
+      "semidia": "",
+      "optimizeSemiDia": "",
+      "material": "AIR",
+      "optimizeMaterial": "",
+      "rindex": "",
+      "optimizeRI": "",
+      "abbe": "",
+      "optimizeAbbe": "",
+      "conic": "",
+      "optimizeConic": "",
+      "coef1": "",
+      "optimizeCoef1": "",
+      "coef2": "",
+      "optimizeCoef2": "",
+      "coef3": "",
+      "optimizeCoef3": "",
+      "coef4": "",
+      "optimizeCoef4": "",
+      "coef5": "",
+      "optimizeCoef5": "",
+      "coef6": "",
+      "optimizeCoef6": "",
+      "coef7": "",
+      "optimizeCoef7": "",
+      "coef8": "",
+      "optimizeCoef8": "",
+      "coef9": "",
+      "optimizeCoef9": "",
+      "coef10": "",
+      "optimizeCoef10": "",
+      "_blockType": "Object",
+      "_blockId": null
+    },
+    {
+      "id": 1,
+      "object type": "Image",
+      "surfType": "Spherical",
+      "comment": "",
+      "radius": "INF",
+      "radiusX": "",
+      "radiusY": "",
+      "axis": "",
+      "optimizeR": "",
+      "thickness": "",
+      "optimizeT": "",
+      "semidia": "",
+      "optimizeSemiDia": "",
+      "apertureShape": "Circular",
+      "apertureWidth": "",
+      "apertureHeight": "",
+      "material": "",
+      "optimizeMaterial": "",
+      "rindex": "",
+      "optimizeRI": "",
+      "abbe": "",
+      "optimizeAbbe": "",
+      "conic": "",
+      "optimizeConic": "",
+      "coef1": "",
+      "optimizeCoef1": "",
+      "coef2": "",
+      "optimizeCoef2": "",
+      "coef3": "",
+      "optimizeCoef3": "",
+      "coef4": "",
+      "optimizeCoef4": "",
+      "coef5": "",
+      "optimizeCoef5": "",
+      "coef6": "",
+      "optimizeCoef6": "",
+      "coef7": "",
+      "optimizeCoef7": "",
+      "coef8": "",
+      "optimizeCoef8": "",
+      "coef9": "",
+      "optimizeCoef9": "",
+      "coef10": "",
+      "optimizeCoef10": "",
+      "_blockType": "Image",
+      "_blockId": null
+    }
+  ],
+  "systemData": {},
+  "meritFunction": [],
+  "systemRequirements": [],
+  "configurations": {
+    "configurations": [
+      {
+        "id": 1,
+        "name": "Littrow · rectangular · reflection",
+        "schemaVersion": "0.2",
+        "opticalSystem": [
+          {
+            "id": 0,
+            "object type": "Object",
+            "surfType": "Spherical",
+            "comment": "",
+            "radius": "INF",
+            "optimizeR": "",
+            "thickness": 100,
+            "optimizeT": "",
+            "semidia": "",
+            "optimizeSemiDia": "",
+            "material": "AIR",
+            "optimizeMaterial": "",
+            "rindex": "",
+            "optimizeRI": "",
+            "abbe": "",
+            "optimizeAbbe": "",
+            "conic": "",
+            "optimizeConic": "",
+            "coef1": "",
+            "optimizeCoef1": "",
+            "coef2": "",
+            "optimizeCoef2": "",
+            "coef3": "",
+            "optimizeCoef3": "",
+            "coef4": "",
+            "optimizeCoef4": "",
+            "coef5": "",
+            "optimizeCoef5": "",
+            "coef6": "",
+            "optimizeCoef6": "",
+            "coef7": "",
+            "optimizeCoef7": "",
+            "coef8": "",
+            "optimizeCoef8": "",
+            "coef9": "",
+            "optimizeCoef9": "",
+            "coef10": "",
+            "optimizeCoef10": "",
+            "_blockType": "Object",
+            "_blockId": null
+          },
+          {
+            "id": 1,
+            "object type": "Image",
+            "surfType": "Spherical",
+            "comment": "",
+            "radius": "INF",
+            "radiusX": "",
+            "radiusY": "",
+            "axis": "",
+            "optimizeR": "",
+            "thickness": "",
+            "optimizeT": "",
+            "semidia": "",
+            "optimizeSemiDia": "",
+            "apertureShape": "Circular",
+            "apertureWidth": "",
+            "apertureHeight": "",
+            "material": "",
+            "optimizeMaterial": "",
+            "rindex": "",
+            "optimizeRI": "",
+            "abbe": "",
+            "optimizeAbbe": "",
+            "conic": "",
+            "optimizeConic": "",
+            "coef1": "",
+            "optimizeCoef1": "",
+            "coef2": "",
+            "optimizeCoef2": "",
+            "coef3": "",
+            "optimizeCoef3": "",
+            "coef4": "",
+            "optimizeCoef4": "",
+            "coef5": "",
+            "optimizeCoef5": "",
+            "coef6": "",
+            "optimizeCoef6": "",
+            "coef7": "",
+            "optimizeCoef7": "",
+            "coef8": "",
+            "optimizeCoef8": "",
+            "coef9": "",
+            "optimizeCoef9": "",
+            "coef10": "",
+            "optimizeCoef10": "",
+            "_blockType": "Image",
+            "_blockId": null
+          }
+        ],
+        "source": [
+          {
+            "id": 1,
+            "wavelength": 0.65,
+            "weight": 1,
+            "primary": "Primary Wavelength",
+            "angle": 0
+          }
+        ],
+        "object": [
+          {
+            "id": 1,
+            "xHeightAngle": 0,
+            "yHeightAngle": 0,
+            "position": "Rectangle",
+            "angle": 0
+          }
+        ],
+        "systemData": {},
+        "metadata": {
+          "created": "2026-10-22T00:00:00.000Z",
+          "modified": "2026-10-22T00:00:00.000Z",
+          "locked": false
+        },
+        "meritFunction": [],
+        "assemblyRoutingMode": "engineered-paths",
+        "designConnections": [
+          {
+            "id": "source-bs",
+            "from": {
+              "portId": "emit",
+              "surfaceId": "source"
+            },
+            "to": {
+              "portId": "common",
+              "surfaceId": "bs"
+            },
+            "autoPlace": false,
+            "distanceMm": 100
+          },
+          {
+            "id": "bs-grating",
+            "from": {
+              "portId": "transmit",
+              "surfaceId": "bs"
+            },
+            "to": {
+              "portId": "incident",
+              "surfaceId": "grating"
+            },
+            "autoPlace": false,
+            "distanceMm": 100,
+            "allowReverse": true
+          },
+          {
+            "id": "bs-camera",
+            "from": {
+              "portId": "recombine",
+              "surfaceId": "bs"
+            },
+            "to": {
+              "portId": "detect",
+              "surfaceId": "camera"
+            },
+            "autoPlace": false,
+            "distanceMm": 100
+          }
+        ],
+        "portRoutes": [
+          {
+            "id": "grating-return",
+            "label": "Source → grating return → Camera",
+            "enabled": true,
+            "steps": [
+              {
+                "connectionId": "source-bs",
+                "direction": "forward"
+              },
+              {
+                "connectionId": "bs-grating",
+                "direction": "forward"
+              },
+              {
+                "connectionId": "bs-grating",
+                "direction": "reverse",
+                "departurePortId": "order+1"
+              },
+              {
+                "connectionId": "bs-camera",
+                "direction": "forward"
+              }
+            ],
+            "sourceId": "source",
+            "detectorId": "camera"
+          }
+        ],
+        "routeSets": [
+          {
+            "id": "return-signal",
+            "label": "Passive grating return · no reference arm",
+            "routeIds": [
+              "grating-return"
+            ],
+            "detectorId": "camera"
+          }
+        ],
+        "opticalSurfaces": [
+          {
+            "id": "source",
+            "type": "BroadbandSource",
+            "label": "Collimated source · select measured spectrum",
+            "parameters": {
+              "centerWavelengthNm": 650,
+              "minWavelengthNm": 640,
+              "maxWavelengthNm": 660,
+              "spectralSamples": 33,
+              "totalPowerW": 0.001,
+              "beamDiameterMm": 1,
+              "divergenceDeg": 0,
+              "spatialProfile": "uniform",
+              "renderSpatialSamples": 25,
+              "detectorSpatialSamples": 121,
+              "spatialSamples": 121,
+              "coherenceGroupId": "source-1",
+              "positionXmm": 0,
+              "positionYmm": 0,
+              "positionZmm": -101,
+              "rotationXdeg": 0,
+              "rotationYdeg": 0,
+              "rotationZdeg": 0,
+              "depthMm": 2,
+              "spectralShape": "flat",
+              "spectralIntegration": "wavelength",
+              "spectrumProvenance": "ASSUMED flat spectrum; passive grating layout demonstration, not a calibrated SuperK source."
+            }
+          },
+          {
+            "id": "bs",
+            "type": "BeamSplitter",
+            "label": "Ideal 50:50 return pickoff",
+            "parameters": {
+              "widthMm": 20,
+              "heightMm": 20,
+              "depthMm": 2,
+              "beamSplitterModel": "ideal",
+              "reflectionPort": "reflect",
+              "reflectance": 0.5,
+              "transmittance": 0.5,
+              "reflectedPhaseDeg": 90,
+              "transmittedPhaseDeg": 0,
+              "substrateMaterial": "N-BK7",
+              "substrateIndexNd": 1.5168,
+              "substrateAbbeNumber": 64.17,
+              "substrateThicknessMm": 3,
+              "wedgeDeg": 0,
+              "backSurfaceReflectance": 0,
+              "positionXmm": 0,
+              "positionYmm": 0,
+              "positionZmm": 0,
+              "rotationXdeg": 0,
+              "rotationYdeg": 0,
+              "rotationZdeg": 0
+            }
+          },
+          {
+            "id": "grating",
+            "type": "ReflectionGrating",
+            "label": "Littrow · rectangular · scalar",
+            "parameters": {
+              "widthMm": 60,
+              "heightMm": 40,
+              "depthMm": 2,
+              "grooveDensityLinesPerMm": 600,
+              "order": 1,
+              "allowedOrders": [
+                1
+              ],
+              "efficiency": 0.75,
+              "blazeAngleDeg": 11.244723592376431,
+              "blazeWavelengthNm": 650,
+              "delayModel": "diffractive-phase",
+              "detectorMagnification": 1,
+              "grooveDirectionX": 0,
+              "grooveDirectionY": 1,
+              "grooveDirectionZ": 0,
+              "gratingResponseModel": "scalar-profile",
+              "grooveProfile": "rectangular",
+              "grooveDutyCycle": 0.5,
+              "grooveDepthUm": 0.1625,
+              "substrateReflectivity": 1,
+              "positionXmm": 0.19499999999999998,
+              "positionYmm": 0,
+              "positionZmm": 100.98080324224587,
+              "rotationXdeg": 0,
+              "rotationYdeg": 11.244723592376431,
+              "rotationZdeg": 0,
+              "coplanarGratingPorts": true,
+              "incidenceAngleDeg": 11.244723592376431
+            }
+          },
+          {
+            "id": "camera",
+            "type": "AreaDetector",
+            "label": "Grating return Camera · power / dispersion",
+            "parameters": {
+              "pixelCountX": 128,
+              "pixelCountY": 128,
+              "pixelPitchUm": 100,
+              "quantumEfficiency": 0.8,
+              "fillFactor": 1,
+              "exposureTimeS": 1e-8,
+              "saturationElectrons": 30000,
+              "bitDepth": 16,
+              "frontOnly": true,
+              "calibrationMinUm": -80,
+              "calibrationMaxUm": 80,
+              "positionXmm": -101,
+              "positionYmm": 0,
+              "positionZmm": 0,
+              "rotationXdeg": 0,
+              "rotationYdeg": -90,
+              "rotationZdeg": 0,
+              "depthMm": 2
+            }
+          }
+        ],
+        "opticalSubsystems": []
+      },
+      {
+        "id": 2,
+        "name": "Littrow · blazed · reflection",
+        "schemaVersion": "0.2",
+        "opticalSystem": [
+          {
+            "id": 0,
+            "object type": "Object",
+            "surfType": "Spherical",
+            "comment": "",
+            "radius": "INF",
+            "optimizeR": "",
+            "thickness": 100,
+            "optimizeT": "",
+            "semidia": "",
+            "optimizeSemiDia": "",
+            "material": "AIR",
+            "optimizeMaterial": "",
+            "rindex": "",
+            "optimizeRI": "",
+            "abbe": "",
+            "optimizeAbbe": "",
+            "conic": "",
+            "optimizeConic": "",
+            "coef1": "",
+            "optimizeCoef1": "",
+            "coef2": "",
+            "optimizeCoef2": "",
+            "coef3": "",
+            "optimizeCoef3": "",
+            "coef4": "",
+            "optimizeCoef4": "",
+            "coef5": "",
+            "optimizeCoef5": "",
+            "coef6": "",
+            "optimizeCoef6": "",
+            "coef7": "",
+            "optimizeCoef7": "",
+            "coef8": "",
+            "optimizeCoef8": "",
+            "coef9": "",
+            "optimizeCoef9": "",
+            "coef10": "",
+            "optimizeCoef10": "",
+            "_blockType": "Object",
+            "_blockId": null
+          },
+          {
+            "id": 1,
+            "object type": "Image",
+            "surfType": "Spherical",
+            "comment": "",
+            "radius": "INF",
+            "radiusX": "",
+            "radiusY": "",
+            "axis": "",
+            "optimizeR": "",
+            "thickness": "",
+            "optimizeT": "",
+            "semidia": "",
+            "optimizeSemiDia": "",
+            "apertureShape": "Circular",
+            "apertureWidth": "",
+            "apertureHeight": "",
+            "material": "",
+            "optimizeMaterial": "",
+            "rindex": "",
+            "optimizeRI": "",
+            "abbe": "",
+            "optimizeAbbe": "",
+            "conic": "",
+            "optimizeConic": "",
+            "coef1": "",
+            "optimizeCoef1": "",
+            "coef2": "",
+            "optimizeCoef2": "",
+            "coef3": "",
+            "optimizeCoef3": "",
+            "coef4": "",
+            "optimizeCoef4": "",
+            "coef5": "",
+            "optimizeCoef5": "",
+            "coef6": "",
+            "optimizeCoef6": "",
+            "coef7": "",
+            "optimizeCoef7": "",
+            "coef8": "",
+            "optimizeCoef8": "",
+            "coef9": "",
+            "optimizeCoef9": "",
+            "coef10": "",
+            "optimizeCoef10": "",
+            "_blockType": "Image",
+            "_blockId": null
+          }
+        ],
+        "source": [
+          {
+            "id": 1,
+            "wavelength": 0.65,
+            "weight": 1,
+            "primary": "Primary Wavelength",
+            "angle": 0
+          }
+        ],
+        "object": [
+          {
+            "id": 1,
+            "xHeightAngle": 0,
+            "yHeightAngle": 0,
+            "position": "Rectangle",
+            "angle": 0
+          }
+        ],
+        "systemData": {},
+        "metadata": {
+          "created": "2026-10-22T00:00:00.000Z",
+          "modified": "2026-10-22T00:00:00.000Z",
+          "locked": false
+        },
+        "meritFunction": [],
+        "assemblyRoutingMode": "engineered-paths",
+        "designConnections": [
+          {
+            "id": "source-bs",
+            "from": {
+              "portId": "emit",
+              "surfaceId": "source"
+            },
+            "to": {
+              "portId": "common",
+              "surfaceId": "bs"
+            },
+            "autoPlace": false,
+            "distanceMm": 100
+          },
+          {
+            "id": "bs-grating",
+            "from": {
+              "portId": "transmit",
+              "surfaceId": "bs"
+            },
+            "to": {
+              "portId": "incident",
+              "surfaceId": "grating"
+            },
+            "autoPlace": false,
+            "distanceMm": 100,
+            "allowReverse": true
+          },
+          {
+            "id": "bs-camera",
+            "from": {
+              "portId": "recombine",
+              "surfaceId": "bs"
+            },
+            "to": {
+              "portId": "detect",
+              "surfaceId": "camera"
+            },
+            "autoPlace": false,
+            "distanceMm": 100
+          }
+        ],
+        "portRoutes": [
+          {
+            "id": "grating-return",
+            "label": "Source → grating return → Camera",
+            "enabled": true,
+            "steps": [
+              {
+                "connectionId": "source-bs",
+                "direction": "forward"
+              },
+              {
+                "connectionId": "bs-grating",
+                "direction": "forward"
+              },
+              {
+                "connectionId": "bs-grating",
+                "direction": "reverse",
+                "departurePortId": "order+1"
+              },
+              {
+                "connectionId": "bs-camera",
+                "direction": "forward"
+              }
+            ],
+            "sourceId": "source",
+            "detectorId": "camera"
+          }
+        ],
+        "routeSets": [
+          {
+            "id": "return-signal",
+            "label": "Passive grating return · no reference arm",
+            "routeIds": [
+              "grating-return"
+            ],
+            "detectorId": "camera"
+          }
+        ],
+        "opticalSurfaces": [
+          {
+            "id": "source",
+            "type": "BroadbandSource",
+            "label": "Collimated source · select measured spectrum",
+            "parameters": {
+              "centerWavelengthNm": 650,
+              "minWavelengthNm": 640,
+              "maxWavelengthNm": 660,
+              "spectralSamples": 33,
+              "totalPowerW": 0.001,
+              "beamDiameterMm": 1,
+              "divergenceDeg": 0,
+              "spatialProfile": "uniform",
+              "renderSpatialSamples": 25,
+              "detectorSpatialSamples": 121,
+              "spatialSamples": 121,
+              "coherenceGroupId": "source-1",
+              "positionXmm": 0,
+              "positionYmm": 0,
+              "positionZmm": -101,
+              "rotationXdeg": 0,
+              "rotationYdeg": 0,
+              "rotationZdeg": 0,
+              "depthMm": 2,
+              "spectralShape": "flat",
+              "spectralIntegration": "wavelength",
+              "spectrumProvenance": "ASSUMED flat spectrum; passive grating layout demonstration, not a calibrated SuperK source."
+            }
+          },
+          {
+            "id": "bs",
+            "type": "BeamSplitter",
+            "label": "Ideal 50:50 return pickoff",
+            "parameters": {
+              "widthMm": 20,
+              "heightMm": 20,
+              "depthMm": 2,
+              "beamSplitterModel": "ideal",
+              "reflectionPort": "reflect",
+              "reflectance": 0.5,
+              "transmittance": 0.5,
+              "reflectedPhaseDeg": 90,
+              "transmittedPhaseDeg": 0,
+              "substrateMaterial": "N-BK7",
+              "substrateIndexNd": 1.5168,
+              "substrateAbbeNumber": 64.17,
+              "substrateThicknessMm": 3,
+              "wedgeDeg": 0,
+              "backSurfaceReflectance": 0,
+              "positionXmm": 0,
+              "positionYmm": 0,
+              "positionZmm": 0,
+              "rotationXdeg": 0,
+              "rotationYdeg": 0,
+              "rotationZdeg": 0
+            }
+          },
+          {
+            "id": "grating",
+            "type": "ReflectionGrating",
+            "label": "Littrow · blazed · scalar",
+            "parameters": {
+              "widthMm": 60,
+              "heightMm": 40,
+              "depthMm": 2,
+              "grooveDensityLinesPerMm": 600,
+              "order": 1,
+              "allowedOrders": [
+                1
+              ],
+              "efficiency": 0.75,
+              "blazeAngleDeg": 11.244723592376431,
+              "blazeWavelengthNm": 650,
+              "delayModel": "diffractive-phase",
+              "detectorMagnification": 1,
+              "grooveDirectionX": 0,
+              "grooveDirectionY": 1,
+              "grooveDirectionZ": 0,
+              "gratingResponseModel": "scalar-profile",
+              "grooveProfile": "blazed",
+              "grooveDutyCycle": 0.5,
+              "grooveDepthUm": 0.1625,
+              "substrateReflectivity": 1,
+              "positionXmm": 0.19499999999999998,
+              "positionYmm": 0,
+              "positionZmm": 100.98080324224587,
+              "rotationXdeg": 0,
+              "rotationYdeg": 11.244723592376431,
+              "rotationZdeg": 0,
+              "coplanarGratingPorts": true,
+              "incidenceAngleDeg": 11.244723592376431
+            }
+          },
+          {
+            "id": "camera",
+            "type": "AreaDetector",
+            "label": "Grating return Camera · power / dispersion",
+            "parameters": {
+              "pixelCountX": 128,
+              "pixelCountY": 128,
+              "pixelPitchUm": 100,
+              "quantumEfficiency": 0.8,
+              "fillFactor": 1,
+              "exposureTimeS": 1e-8,
+              "saturationElectrons": 30000,
+              "bitDepth": 16,
+              "frontOnly": true,
+              "calibrationMinUm": -80,
+              "calibrationMaxUm": 80,
+              "positionXmm": -101,
+              "positionYmm": 0,
+              "positionZmm": 0,
+              "rotationXdeg": 0,
+              "rotationYdeg": -90,
+              "rotationZdeg": 0,
+              "depthMm": 2
+            }
+          }
+        ],
+        "opticalSubsystems": []
+      },
+      {
+        "id": 3,
+        "name": "Littman–Metcalf · rectangular · reflection",
+        "schemaVersion": "0.2",
+        "opticalSystem": [
+          {
+            "id": 0,
+            "object type": "Object",
+            "surfType": "Spherical",
+            "comment": "",
+            "radius": "INF",
+            "optimizeR": "",
+            "thickness": 100,
+            "optimizeT": "",
+            "semidia": "",
+            "optimizeSemiDia": "",
+            "material": "AIR",
+            "optimizeMaterial": "",
+            "rindex": "",
+            "optimizeRI": "",
+            "abbe": "",
+            "optimizeAbbe": "",
+            "conic": "",
+            "optimizeConic": "",
+            "coef1": "",
+            "optimizeCoef1": "",
+            "coef2": "",
+            "optimizeCoef2": "",
+            "coef3": "",
+            "optimizeCoef3": "",
+            "coef4": "",
+            "optimizeCoef4": "",
+            "coef5": "",
+            "optimizeCoef5": "",
+            "coef6": "",
+            "optimizeCoef6": "",
+            "coef7": "",
+            "optimizeCoef7": "",
+            "coef8": "",
+            "optimizeCoef8": "",
+            "coef9": "",
+            "optimizeCoef9": "",
+            "coef10": "",
+            "optimizeCoef10": "",
+            "_blockType": "Object",
+            "_blockId": null
+          },
+          {
+            "id": 1,
+            "object type": "Image",
+            "surfType": "Spherical",
+            "comment": "",
+            "radius": "INF",
+            "radiusX": "",
+            "radiusY": "",
+            "axis": "",
+            "optimizeR": "",
+            "thickness": "",
+            "optimizeT": "",
+            "semidia": "",
+            "optimizeSemiDia": "",
+            "apertureShape": "Circular",
+            "apertureWidth": "",
+            "apertureHeight": "",
+            "material": "",
+            "optimizeMaterial": "",
+            "rindex": "",
+            "optimizeRI": "",
+            "abbe": "",
+            "optimizeAbbe": "",
+            "conic": "",
+            "optimizeConic": "",
+            "coef1": "",
+            "optimizeCoef1": "",
+            "coef2": "",
+            "optimizeCoef2": "",
+            "coef3": "",
+            "optimizeCoef3": "",
+            "coef4": "",
+            "optimizeCoef4": "",
+            "coef5": "",
+            "optimizeCoef5": "",
+            "coef6": "",
+            "optimizeCoef6": "",
+            "coef7": "",
+            "optimizeCoef7": "",
+            "coef8": "",
+            "optimizeCoef8": "",
+            "coef9": "",
+            "optimizeCoef9": "",
+            "coef10": "",
+            "optimizeCoef10": "",
+            "_blockType": "Image",
+            "_blockId": null
+          }
+        ],
+        "source": [
+          {
+            "id": 1,
+            "wavelength": 0.65,
+            "weight": 1,
+            "primary": "Primary Wavelength",
+            "angle": 0
+          }
+        ],
+        "object": [
+          {
+            "id": 1,
+            "xHeightAngle": 0,
+            "yHeightAngle": 0,
+            "position": "Rectangle",
+            "angle": 0
+          }
+        ],
+        "systemData": {},
+        "metadata": {
+          "created": "2026-10-22T00:00:00.000Z",
+          "modified": "2026-10-22T00:00:00.000Z",
+          "locked": false
+        },
+        "meritFunction": [],
+        "assemblyRoutingMode": "engineered-paths",
+        "designConnections": [
+          {
+            "id": "source-bs",
+            "from": {
+              "portId": "emit",
+              "surfaceId": "source"
+            },
+            "to": {
+              "portId": "common",
+              "surfaceId": "bs"
+            },
+            "autoPlace": false,
+            "distanceMm": 100
+          },
+          {
+            "id": "bs-grating",
+            "from": {
+              "portId": "transmit",
+              "surfaceId": "bs"
+            },
+            "to": {
+              "portId": "incident",
+              "surfaceId": "grating"
+            },
+            "autoPlace": false,
+            "distanceMm": 100,
+            "allowReverse": true
+          },
+          {
+            "id": "bs-camera",
+            "from": {
+              "portId": "recombine",
+              "surfaceId": "bs"
+            },
+            "to": {
+              "portId": "detect",
+              "surfaceId": "camera"
+            },
+            "autoPlace": false,
+            "distanceMm": 100
+          },
+          {
+            "id": "grating-mirror",
+            "from": {
+              "portId": "order+1",
+              "surfaceId": "grating"
+            },
+            "to": {
+              "portId": "in",
+              "surfaceId": "return-mirror"
+            },
+            "autoPlace": false,
+            "distanceMm": 50,
+            "allowReverse": true
+          }
+        ],
+        "portRoutes": [
+          {
+            "id": "grating-return",
+            "label": "Source → grating return → Camera",
+            "enabled": true,
+            "steps": [
+              {
+                "connectionId": "source-bs",
+                "direction": "forward"
+              },
+              {
+                "connectionId": "bs-grating",
+                "direction": "forward"
+              },
+              {
+                "connectionId": "grating-mirror",
+                "direction": "forward"
+              },
+              {
+                "connectionId": "grating-mirror",
+                "direction": "reverse",
+                "departurePortId": "out"
+              },
+              {
+                "connectionId": "bs-grating",
+                "direction": "reverse",
+                "departurePortId": "order+1"
+              },
+              {
+                "connectionId": "bs-camera",
+                "direction": "forward"
+              }
+            ],
+            "sourceId": "source",
+            "detectorId": "camera"
+          }
+        ],
+        "routeSets": [
+          {
+            "id": "return-signal",
+            "label": "Passive grating return · no reference arm",
+            "routeIds": [
+              "grating-return"
+            ],
+            "detectorId": "camera"
+          }
+        ],
+        "opticalSurfaces": [
+          {
+            "id": "source",
+            "type": "BroadbandSource",
+            "label": "Collimated source · select measured spectrum",
+            "parameters": {
+              "centerWavelengthNm": 650,
+              "minWavelengthNm": 640,
+              "maxWavelengthNm": 660,
+              "spectralSamples": 33,
+              "totalPowerW": 0.001,
+              "beamDiameterMm": 1,
+              "divergenceDeg": 0,
+              "spatialProfile": "uniform",
+              "renderSpatialSamples": 25,
+              "detectorSpatialSamples": 121,
+              "spatialSamples": 121,
+              "coherenceGroupId": "source-1",
+              "positionXmm": 0,
+              "positionYmm": 0,
+              "positionZmm": -101,
+              "rotationXdeg": 0,
+              "rotationYdeg": 0,
+              "rotationZdeg": 0,
+              "depthMm": 2,
+              "spectralShape": "flat",
+              "spectralIntegration": "wavelength",
+              "spectrumProvenance": "ASSUMED flat spectrum; passive grating layout demonstration, not a calibrated SuperK source."
+            }
+          },
+          {
+            "id": "bs",
+            "type": "BeamSplitter",
+            "label": "Ideal 50:50 return pickoff",
+            "parameters": {
+              "widthMm": 20,
+              "heightMm": 20,
+              "depthMm": 2,
+              "beamSplitterModel": "ideal",
+              "reflectionPort": "reflect",
+              "reflectance": 0.5,
+              "transmittance": 0.5,
+              "reflectedPhaseDeg": 90,
+              "transmittedPhaseDeg": 0,
+              "substrateMaterial": "N-BK7",
+              "substrateIndexNd": 1.5168,
+              "substrateAbbeNumber": 64.17,
+              "substrateThicknessMm": 3,
+              "wedgeDeg": 0,
+              "backSurfaceReflectance": 0,
+              "positionXmm": 0,
+              "positionYmm": 0,
+              "positionZmm": 0,
+              "rotationXdeg": 0,
+              "rotationYdeg": 0,
+              "rotationZdeg": 0
+            }
+          },
+          {
+            "id": "grating",
+            "type": "ReflectionGrating",
+            "label": "Littman–Metcalf · rectangular · scalar",
+            "parameters": {
+              "widthMm": 60,
+              "heightMm": 40,
+              "depthMm": 2,
+              "grooveDensityLinesPerMm": 600,
+              "order": 1,
+              "allowedOrders": [
+                1
+              ],
+              "efficiency": 0.75,
+              "blazeAngleDeg": 11.244723592376431,
+              "blazeWavelengthNm": 650,
+              "delayModel": "diffractive-phase",
+              "detectorMagnification": 1,
+              "grooveDirectionX": 0,
+              "grooveDirectionY": 1,
+              "grooveDirectionZ": 0,
+              "gratingResponseModel": "scalar-profile",
+              "grooveProfile": "rectangular",
+              "grooveDutyCycle": 0.5,
+              "grooveDepthUm": 0.1625,
+              "substrateReflectivity": 1,
+              "positionXmm": 0.49999999999999994,
+              "positionYmm": 0,
+              "positionZmm": 100.86602540378443,
+              "rotationXdeg": 0,
+              "rotationYdeg": 29.999999999999996,
+              "rotationZdeg": 0,
+              "coplanarGratingPorts": true,
+              "incidenceAngleDeg": 29.999999999999996
+            }
+          },
+          {
+            "id": "camera",
+            "type": "AreaDetector",
+            "label": "Grating return Camera · power / dispersion",
+            "parameters": {
+              "pixelCountX": 128,
+              "pixelCountY": 128,
+              "pixelPitchUm": 100,
+              "quantumEfficiency": 0.8,
+              "fillFactor": 1,
+              "exposureTimeS": 1e-8,
+              "saturationElectrons": 30000,
+              "bitDepth": 16,
+              "frontOnly": true,
+              "calibrationMinUm": -80,
+              "calibrationMaxUm": 80,
+              "positionXmm": -101,
+              "positionYmm": 0,
+              "positionZmm": 0,
+              "rotationXdeg": 0,
+              "rotationYdeg": -90,
+              "rotationZdeg": 0,
+              "depthMm": 2
+            }
+          },
+          {
+            "id": "return-mirror",
+            "type": "FoldMirror",
+            "label": "Littman return mirror · fixed design wavelength",
+            "parameters": {
+              "widthMm": 40,
+              "heightMm": 40,
+              "depthMm": 2,
+              "reflectance": 1,
+              "positionXmm": -30.203657988395694,
+              "positionYmm": 0,
+              "positionZmm": 58.90572978966507,
+              "rotationXdeg": 0,
+              "rotationYdeg": -143.68468443064262,
+              "rotationZdeg": 0
+            }
+          }
+        ],
+        "opticalSubsystems": []
+      },
+      {
+        "id": 4,
+        "name": "Littman–Metcalf · blazed · reflection",
+        "schemaVersion": "0.2",
+        "opticalSystem": [
+          {
+            "id": 0,
+            "object type": "Object",
+            "surfType": "Spherical",
+            "comment": "",
+            "radius": "INF",
+            "optimizeR": "",
+            "thickness": 100,
+            "optimizeT": "",
+            "semidia": "",
+            "optimizeSemiDia": "",
+            "material": "AIR",
+            "optimizeMaterial": "",
+            "rindex": "",
+            "optimizeRI": "",
+            "abbe": "",
+            "optimizeAbbe": "",
+            "conic": "",
+            "optimizeConic": "",
+            "coef1": "",
+            "optimizeCoef1": "",
+            "coef2": "",
+            "optimizeCoef2": "",
+            "coef3": "",
+            "optimizeCoef3": "",
+            "coef4": "",
+            "optimizeCoef4": "",
+            "coef5": "",
+            "optimizeCoef5": "",
+            "coef6": "",
+            "optimizeCoef6": "",
+            "coef7": "",
+            "optimizeCoef7": "",
+            "coef8": "",
+            "optimizeCoef8": "",
+            "coef9": "",
+            "optimizeCoef9": "",
+            "coef10": "",
+            "optimizeCoef10": "",
+            "_blockType": "Object",
+            "_blockId": null
+          },
+          {
+            "id": 1,
+            "object type": "Image",
+            "surfType": "Spherical",
+            "comment": "",
+            "radius": "INF",
+            "radiusX": "",
+            "radiusY": "",
+            "axis": "",
+            "optimizeR": "",
+            "thickness": "",
+            "optimizeT": "",
+            "semidia": "",
+            "optimizeSemiDia": "",
+            "apertureShape": "Circular",
+            "apertureWidth": "",
+            "apertureHeight": "",
+            "material": "",
+            "optimizeMaterial": "",
+            "rindex": "",
+            "optimizeRI": "",
+            "abbe": "",
+            "optimizeAbbe": "",
+            "conic": "",
+            "optimizeConic": "",
+            "coef1": "",
+            "optimizeCoef1": "",
+            "coef2": "",
+            "optimizeCoef2": "",
+            "coef3": "",
+            "optimizeCoef3": "",
+            "coef4": "",
+            "optimizeCoef4": "",
+            "coef5": "",
+            "optimizeCoef5": "",
+            "coef6": "",
+            "optimizeCoef6": "",
+            "coef7": "",
+            "optimizeCoef7": "",
+            "coef8": "",
+            "optimizeCoef8": "",
+            "coef9": "",
+            "optimizeCoef9": "",
+            "coef10": "",
+            "optimizeCoef10": "",
+            "_blockType": "Image",
+            "_blockId": null
+          }
+        ],
+        "source": [
+          {
+            "id": 1,
+            "wavelength": 0.65,
+            "weight": 1,
+            "primary": "Primary Wavelength",
+            "angle": 0
+          }
+        ],
+        "object": [
+          {
+            "id": 1,
+            "xHeightAngle": 0,
+            "yHeightAngle": 0,
+            "position": "Rectangle",
+            "angle": 0
+          }
+        ],
+        "systemData": {},
+        "metadata": {
+          "created": "2026-10-22T00:00:00.000Z",
+          "modified": "2026-10-22T00:00:00.000Z",
+          "locked": false
+        },
+        "meritFunction": [],
+        "assemblyRoutingMode": "engineered-paths",
+        "designConnections": [
+          {
+            "id": "source-bs",
+            "from": {
+              "portId": "emit",
+              "surfaceId": "source"
+            },
+            "to": {
+              "portId": "common",
+              "surfaceId": "bs"
+            },
+            "autoPlace": false,
+            "distanceMm": 100
+          },
+          {
+            "id": "bs-grating",
+            "from": {
+              "portId": "transmit",
+              "surfaceId": "bs"
+            },
+            "to": {
+              "portId": "incident",
+              "surfaceId": "grating"
+            },
+            "autoPlace": false,
+            "distanceMm": 100,
+            "allowReverse": true
+          },
+          {
+            "id": "bs-camera",
+            "from": {
+              "portId": "recombine",
+              "surfaceId": "bs"
+            },
+            "to": {
+              "portId": "detect",
+              "surfaceId": "camera"
+            },
+            "autoPlace": false,
+            "distanceMm": 100
+          },
+          {
+            "id": "grating-mirror",
+            "from": {
+              "portId": "order+1",
+              "surfaceId": "grating"
+            },
+            "to": {
+              "portId": "in",
+              "surfaceId": "return-mirror"
+            },
+            "autoPlace": false,
+            "distanceMm": 50,
+            "allowReverse": true
+          }
+        ],
+        "portRoutes": [
+          {
+            "id": "grating-return",
+            "label": "Source → grating return → Camera",
+            "enabled": true,
+            "steps": [
+              {
+                "connectionId": "source-bs",
+                "direction": "forward"
+              },
+              {
+                "connectionId": "bs-grating",
+                "direction": "forward"
+              },
+              {
+                "connectionId": "grating-mirror",
+                "direction": "forward"
+              },
+              {
+                "connectionId": "grating-mirror",
+                "direction": "reverse",
+                "departurePortId": "out"
+              },
+              {
+                "connectionId": "bs-grating",
+                "direction": "reverse",
+                "departurePortId": "order+1"
+              },
+              {
+                "connectionId": "bs-camera",
+                "direction": "forward"
+              }
+            ],
+            "sourceId": "source",
+            "detectorId": "camera"
+          }
+        ],
+        "routeSets": [
+          {
+            "id": "return-signal",
+            "label": "Passive grating return · no reference arm",
+            "routeIds": [
+              "grating-return"
+            ],
+            "detectorId": "camera"
+          }
+        ],
+        "opticalSurfaces": [
+          {
+            "id": "source",
+            "type": "BroadbandSource",
+            "label": "Collimated source · select measured spectrum",
+            "parameters": {
+              "centerWavelengthNm": 650,
+              "minWavelengthNm": 640,
+              "maxWavelengthNm": 660,
+              "spectralSamples": 33,
+              "totalPowerW": 0.001,
+              "beamDiameterMm": 1,
+              "divergenceDeg": 0,
+              "spatialProfile": "uniform",
+              "renderSpatialSamples": 25,
+              "detectorSpatialSamples": 121,
+              "spatialSamples": 121,
+              "coherenceGroupId": "source-1",
+              "positionXmm": 0,
+              "positionYmm": 0,
+              "positionZmm": -101,
+              "rotationXdeg": 0,
+              "rotationYdeg": 0,
+              "rotationZdeg": 0,
+              "depthMm": 2,
+              "spectralShape": "flat",
+              "spectralIntegration": "wavelength",
+              "spectrumProvenance": "ASSUMED flat spectrum; passive grating layout demonstration, not a calibrated SuperK source."
+            }
+          },
+          {
+            "id": "bs",
+            "type": "BeamSplitter",
+            "label": "Ideal 50:50 return pickoff",
+            "parameters": {
+              "widthMm": 20,
+              "heightMm": 20,
+              "depthMm": 2,
+              "beamSplitterModel": "ideal",
+              "reflectionPort": "reflect",
+              "reflectance": 0.5,
+              "transmittance": 0.5,
+              "reflectedPhaseDeg": 90,
+              "transmittedPhaseDeg": 0,
+              "substrateMaterial": "N-BK7",
+              "substrateIndexNd": 1.5168,
+              "substrateAbbeNumber": 64.17,
+              "substrateThicknessMm": 3,
+              "wedgeDeg": 0,
+              "backSurfaceReflectance": 0,
+              "positionXmm": 0,
+              "positionYmm": 0,
+              "positionZmm": 0,
+              "rotationXdeg": 0,
+              "rotationYdeg": 0,
+              "rotationZdeg": 0
+            }
+          },
+          {
+            "id": "grating",
+            "type": "ReflectionGrating",
+            "label": "Littman–Metcalf · blazed · scalar",
+            "parameters": {
+              "widthMm": 60,
+              "heightMm": 40,
+              "depthMm": 2,
+              "grooveDensityLinesPerMm": 600,
+              "order": 1,
+              "allowedOrders": [
+                1
+              ],
+              "efficiency": 0.75,
+              "blazeAngleDeg": 11.244723592376431,
+              "blazeWavelengthNm": 650,
+              "delayModel": "diffractive-phase",
+              "detectorMagnification": 1,
+              "grooveDirectionX": 0,
+              "grooveDirectionY": 1,
+              "grooveDirectionZ": 0,
+              "gratingResponseModel": "scalar-profile",
+              "grooveProfile": "blazed",
+              "grooveDutyCycle": 0.5,
+              "grooveDepthUm": 0.1625,
+              "substrateReflectivity": 1,
+              "positionXmm": 0.49999999999999994,
+              "positionYmm": 0,
+              "positionZmm": 100.86602540378443,
+              "rotationXdeg": 0,
+              "rotationYdeg": 29.999999999999996,
+              "rotationZdeg": 0,
+              "coplanarGratingPorts": true,
+              "incidenceAngleDeg": 29.999999999999996
+            }
+          },
+          {
+            "id": "camera",
+            "type": "AreaDetector",
+            "label": "Grating return Camera · power / dispersion",
+            "parameters": {
+              "pixelCountX": 128,
+              "pixelCountY": 128,
+              "pixelPitchUm": 100,
+              "quantumEfficiency": 0.8,
+              "fillFactor": 1,
+              "exposureTimeS": 1e-8,
+              "saturationElectrons": 30000,
+              "bitDepth": 16,
+              "frontOnly": true,
+              "calibrationMinUm": -80,
+              "calibrationMaxUm": 80,
+              "positionXmm": -101,
+              "positionYmm": 0,
+              "positionZmm": 0,
+              "rotationXdeg": 0,
+              "rotationYdeg": -90,
+              "rotationZdeg": 0,
+              "depthMm": 2
+            }
+          },
+          {
+            "id": "return-mirror",
+            "type": "FoldMirror",
+            "label": "Littman return mirror · fixed design wavelength",
+            "parameters": {
+              "widthMm": 40,
+              "heightMm": 40,
+              "depthMm": 2,
+              "reflectance": 1,
+              "positionXmm": -30.203657988395694,
+              "positionYmm": 0,
+              "positionZmm": 58.90572978966507,
+              "rotationXdeg": 0,
+              "rotationYdeg": -143.68468443064262,
+              "rotationZdeg": 0
+            }
+          }
+        ],
+        "opticalSubsystems": []
+      }
+    ],
+    "activeConfigId": 1,
+    "meritFunction": [],
+    "systemRequirements": [],
+    "optimizationRules": {}
+  }
+}

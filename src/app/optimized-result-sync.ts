@@ -1,3 +1,4 @@
+import { primaryTraceRows } from '../../data/optical-subsystems';
 function cloneJson<T>(value: T): T {
   try {
     return JSON.parse(JSON.stringify(value));
@@ -17,22 +18,9 @@ function getActiveConfig(systemConfig: any): any {
 export function selectCanonicalOptimizedRows(
   systemConfigSnapshot: any,
   directRowsSnapshot: any,
-  expandBlocks: ((blocks: any[]) => any) | null | undefined,
 ): any[] {
   const activeConfig = getActiveConfig(systemConfigSnapshot);
-  const blocks = Array.isArray(activeConfig?.blocks) ? activeConfig.blocks : [];
-  if (blocks.length > 0 && typeof expandBlocks === 'function') {
-    try {
-      const expanded = expandBlocks(blocks);
-      if (expanded && Array.isArray(expanded.rows) && expanded.rows.length > 0) {
-        return cloneJson(expanded.rows);
-      }
-    } catch (_) {}
-  }
-
-  const configuredRows = Array.isArray(activeConfig?.opticalSystem)
-    ? activeConfig.opticalSystem
-    : (Array.isArray(activeConfig?.opticalSystemRows) ? activeConfig.opticalSystemRows : []);
+  const configuredRows = primaryTraceRows(activeConfig) ?? activeConfig?.opticalSystem ?? [];
   if (configuredRows.length > 0) return cloneJson(configuredRows);
   return Array.isArray(directRowsSnapshot) ? cloneJson(directRowsSnapshot) : [];
 }

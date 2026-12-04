@@ -1,9 +1,6 @@
 // @ts-nocheck
 /**
- * MVP optimizer (coordinate descent) for Blocks-based design variables.
- *
- * - Variables are defined in Blocks: variables[*].optimize.mode === 'V'
- * - Values are applied to blocks.parameters[*] (canonical)
+ * Optimize prescription fields, placements, and connections against optical requirements.
  * - Objective is derived from System Requirements (hard/soft, all-scenarios)
  *
  * Supports constrained and unconstrained optimization methods:
@@ -15,12 +12,13 @@
  * No UI is added; the entrypoint is exposed as window.OptimizationMVP.
  */
 
-import { expandBlocksIntoConfiguration, expandBlocksToOpticalSystemRows } from '../data/block-schema.ts';
+import { primaryTraceRows } from '../data/optical-subsystems';
+import { resolvePickups } from '../data/lens-cell-controls';
 import {
   getAssemblyDesignVariableValue,
   getAssemblyVariableEntry,
   listAssemblyDesignVariables,
-  listDesignVariablesFromBlocks,
+  listDesignVariables, designVariableOptions, getDesignVariableValue, findPrescriptionParameter,
   setAssemblyDesignVariableValue,
   setDesignVariableValue,
 } from './design-variables.ts';
@@ -28,7 +26,6 @@ import { findSimilarGlassesByNdVd, getGlassDataWithSellmeier } from '../data/gla
 import { loadSystemConfigurations, saveSystemConfigurations } from '../data/table-configuration.ts';
 import { tryLoadPersistedTableData as tryLoadPersistedOpticalSystemTableData } from '../data/table-optical-system.ts';
 import { loadTableData as loadSystemRequirementsTableData } from '../data/table-system-requirements.ts';
-import { requestRefreshBlockInspector } from '../core/window-facade.ts';
 import { getWindowDebugBagValue, setWindowDebugBagValue } from '../utils/window-debug-bag.ts';
 import { runKKTOptimization } from './kkt-optimizer.ts';
 import { calculateParaxialData, calculateImageSpaceDiffractionParams } from '../raytracing/core/ray-paraxial.ts';
@@ -938,14 +935,14 @@ async function prefetchOptimizerAsyncRequirementGroups(editor, items, operandVal
   if (prefetchFailures > 0) bumpOptimizerProfileCount('kktAsyncPrefetchFailures', prefetchFailures);
 }
 
-function setBlocksOverrideGlobal(value) {
+function setPrescriptionOverrideGlobal(value) {
   try {
     if (typeof window === 'undefined') return;
     if (value !== undefined) {
-      (window as any)['__cooptBlocksOverride'] = value;
+      (window as any)['__cooptPrescriptionOverride'] = value;
       return;
     }
-    try { delete (window as any).__cooptBlocksOverride; } catch (_) {}
+    try { delete (window as any).__cooptPrescriptionOverride; } catch (_) {}
   } catch (_) {
     // ignore
   }
@@ -3201,190 +3198,16 @@ function getPrimaryWavelengthForOptimization() {
   return 0.5875618;
 }
 
-function resolveParaxialScalar(value) {
-  if (typeof value === 'number' && Number.isFinite(value)) return value;
-  if (value && typeof value === 'object') {
-    const t = Number(value.tangential);
-    if (Number.isFinite(t)) return t;
-    const s = Number(value.sagittal);
-    if (Number.isFinite(s)) return s;
-  }
-  const n = Number(value);
-  return Number.isFinite(n) ? n : NaN;
-}
-
-function normalizeGapThicknessMode(raw) {
-  const mode = String(raw ?? '').trim().replace(/\s+/g, '').toUpperCase();
-  if (mode === 'IMD' || mode === 'BFL') return mode;
-  return '';
-}
-
-function applyGapThicknessModesToBlocks(blocks) {
-  if (!Array.isArray(blocks) || blocks.length === 0) return;
-  const primaryWavelength = getPrimaryWavelengthForOptimization();
-  if (!(Number.isFinite(primaryWavelength) && primaryWavelength > 0)) return;
-
-  for (let i = 0; i < blocks.length; i++) {
-    const block = blocks[i];
-    if (!block || typeof block !== 'object') continue;
-
-    const blockType = String(block.blockType ?? '').trim();
-    if (blockType !== 'Gap' && blockType !== 'AirGap') continue;
-
-    const params = (block.parameters && typeof block.parameters === 'object') ? block.parameters : null;
-    if (!params) continue;
-
-    const mode = normalizeGapThicknessMode(params.thicknessMode);
-    if (!mode) continue;
-
-    let target = NaN;
-    try {
-      const expanded = expandBlocksToOpticalSystemRows(blocks);
-      const rows = (expanded && Array.isArray(expanded.rows)) ? expanded.rows : null;
-      if (!rows || rows.length === 0) continue;
-      const paraxial = calculateParaxialData(rows, primaryWavelength);
-      target = resolveParaxialScalar(mode === 'IMD' ? paraxial?.imageDistance : paraxial?.backFocalLength);
-    } catch (_) {
-      target = NaN;
-    }
-
-    if (!Number.isFinite(target)) continue;
-    params.thickness = target;
-    try {
-      if (block.variables && typeof block.variables === 'object' && block.variables.thickness && typeof block.variables.thickness === 'object') {
-        block.variables.thickness.value = target;
-      }
-    } catch (_) {}
-  }
-}
-
-function expandBlocksForOptimization(blocks) {
-  if (!Array.isArray(blocks)) return null;
-  let workingBlocks = blocks;
-  try {
-    workingBlocks = JSON.parse(JSON.stringify(blocks));
-  } catch (_) {
-    workingBlocks = Array.isArray(blocks) ? blocks.slice() : blocks;
-  }
-
-  // Gap.thicknessMode is a derived evaluation convenience. Keep it off the
-  // canonical Design Intent blocks so non-V gaps do not persist as optimizer edits.
-  applyGapThicknessModesToBlocks(workingBlocks);
-  return expandBlocksToOpticalSystemRows(workingBlocks);
-}
-
-function materializeGapThicknessModesForPersistence(blocks) {
-  if (!Array.isArray(blocks)) return null;
-  let persistedBlocks = blocks;
-  try {
-    persistedBlocks = JSON.parse(JSON.stringify(blocks));
-  } catch (_) {
-    persistedBlocks = Array.isArray(blocks) ? blocks.slice() : blocks;
-  }
-
-  applyGapThicknessModesToBlocks(persistedBlocks);
-  return persistedBlocks;
-}
-
-function materializeBlockVariableValuesFromParameters(blocks) {
-  if (!Array.isArray(blocks)) return blocks;
-  for (const block of blocks) {
-    if (!block || typeof block !== 'object') continue;
-    const params = isPlainObject(block.parameters) ? block.parameters : null;
-    const vars = isPlainObject(block.variables) ? block.variables : null;
-    if (!params || !vars) continue;
-    for (const [key, entry] of Object.entries(vars)) {
-      if (!isPlainObject(entry)) continue;
-      if (!Object.prototype.hasOwnProperty.call(params, key)) continue;
-      entry.value = params[key];
-    }
-  }
-  return blocks;
+function projectedPrescription(groups) {
+  const config = { opticalSubsystems: groups };
+  resolvePickups(config);
+  return { rows: primaryTraceRows(config) ?? [], issues: [] };
 }
 
 function updateExpandedOpticalSystemInConfig(config) {
-  if (!config || !Array.isArray(config.blocks)) return;
-
-  const disablePersistedTableFallback = (() => {
-    try {
-      return !!(typeof globalThis !== 'undefined' && (globalThis as any).__cooptDisablePersistedTableFallback);
-    } catch (_) {
-      return false;
-    }
-  })();
-
-  const blocksHaveObjectSurface = (() => {
-    try { return config.blocks.some(b => String(b?.blockType ?? '').trim() === 'ObjectSurface'); } catch (_) { return false; }
-  })();
-
-  const pickPreservedObjectThickness = () => {
-    // ObjectSurface is canonical for object distance in Blocks-only mode.
-    if (blocksHaveObjectSurface) return null;
-
-    // Prefer the current config.opticalSystem (may include user edits not represented in Blocks)
-    try {
-      const v = config?.opticalSystem?.[0]?.thickness;
-      if (typeof v === 'number' && Number.isFinite(v)) return v;
-      const s = String(v ?? '').trim();
-      if (s && /^inf(inity)?$/i.test(s)) return 'INF';
-      if (s && /^-?\d+(\.\d+)?(e[+-]?\d+)?$/i.test(s)) {
-        const n = Number(s);
-        if (Number.isFinite(n)) return n;
-      }
-    } catch (_) {}
-
-    if (disablePersistedTableFallback) return null;
-
-    // Fallback: preserve from the currently displayed table data (localStorage)
-    try {
-      const rows = tryLoadPersistedOpticalSystemTableData();
-      if (!rows) return null;
-      const v = rows?.[0]?.thickness;
-      if (typeof v === 'number' && Number.isFinite(v)) return v;
-      const s = String(v ?? '').trim();
-      if (s && /^inf(inity)?$/i.test(s)) return 'INF';
-      if (s && /^-?\d+(\.\d+)?(e[+-]?\d+)?$/i.test(s)) {
-        const n = Number(s);
-        if (Number.isFinite(n)) return n;
-      }
-    } catch (_) {}
-
-    return null;
-  };
-
-  const preservedObjectThickness = pickPreservedObjectThickness();
-  const legacyRows = (() => {
-    try {
-      if (Array.isArray(config?.opticalSystem) && config.opticalSystem.length > 0) {
-        return config.opticalSystem;
-      }
-    } catch (_) {}
-
-    if (disablePersistedTableFallback) return null;
-
-    try {
-      const rows = tryLoadPersistedOpticalSystemTableData();
-      return Array.isArray(rows) ? rows : null;
-    } catch (_) {
-      return null;
-    }
-  })();
-
-  if (Array.isArray(legacyRows) && legacyRows.length > 0) {
-    try {
-      config.opticalSystem = JSON.parse(JSON.stringify(legacyRows));
-    } catch (_) {
-      config.opticalSystem = legacyRows;
-    }
-  }
-
-  const expanded = expandBlocksIntoConfiguration(config);
-  const rows = (expanded && Array.isArray(expanded.expandedOpticalSystem))
-    ? expanded.expandedOpticalSystem
-    : (Array.isArray(config.opticalSystem) ? config.opticalSystem : null);
-  if (Array.isArray(rows) && preservedObjectThickness !== null && rows[0] && typeof rows[0] === 'object') {
-    rows[0].thickness = preservedObjectThickness;
-  }
+  resolvePickups(config);
+  const rows = primaryTraceRows(config);
+  if (rows) config.opticalSystem = rows;
 }
 
 function coerceInfiniteRadiusVariableValue(key, rawValue) {
@@ -3400,7 +3223,7 @@ function coerceInfiniteRadiusVariableValue(key, rawValue) {
 
 function getNumericVariables(activeCfg) {
   const all = [
-    ...listDesignVariablesFromBlocks(activeCfg),
+    ...listDesignVariables(activeCfg),
     ...listAssemblyDesignVariables(activeCfg),
   ];
   const coerceBlankToZero = (v) => {
@@ -3464,9 +3287,9 @@ function parseJointVariableId(variableId) {
   return { configId: null, baseId: s };
 }
 
-function snapshotBlocksByConfigId(blocksByConfigId) {
+function snapshotGroupsByConfigId(groupsByConfigId) {
   const out = {};
-  for (const [k, v] of Object.entries(blocksByConfigId || {})) {
+  for (const [k, v] of Object.entries(groupsByConfigId || {})) {
     try {
       out[String(k)] = JSON.parse(JSON.stringify(v));
     } catch {
@@ -3514,12 +3337,12 @@ function restoreAssemblyByConfigId(assemblyByConfigId, snapshot) {
   }
 }
 
-function restoreBlocksByConfigId(blocksByConfigId, snapshot) {
-  if (!blocksByConfigId || typeof blocksByConfigId !== 'object' || !snapshot || typeof snapshot !== 'object') return false;
+function restoreGroupsByConfigId(groupsByConfigId, snapshot) {
+  if (!groupsByConfigId || typeof groupsByConfigId !== 'object' || !snapshot || typeof snapshot !== 'object') return false;
   try {
     for (const [k, v] of Object.entries(snapshot)) {
-      if (!Object.prototype.hasOwnProperty.call(blocksByConfigId, k)) continue;
-      blocksByConfigId[k] = Array.isArray(v) ? JSON.parse(JSON.stringify(v)) : blocksByConfigId[k];
+      if (!Object.prototype.hasOwnProperty.call(groupsByConfigId, k)) continue;
+      groupsByConfigId[k] = Array.isArray(v) ? JSON.parse(JSON.stringify(v)) : groupsByConfigId[k];
     }
     return true;
   } catch {
@@ -3527,82 +3350,18 @@ function restoreBlocksByConfigId(blocksByConfigId, snapshot) {
   }
 }
 
-function preserveBlockVariableMetadata(originalBlocks, nextBlocks) {
-  if (!Array.isArray(originalBlocks) || !Array.isArray(nextBlocks)) return nextBlocks;
-
-  const nextByBlockId = new Map();
-  for (const block of nextBlocks) {
-    const blockId = String(block?.blockId ?? '').trim();
-    if (blockId) nextByBlockId.set(blockId, block);
-  }
-
-  for (const originalBlock of originalBlocks) {
-    const blockId = String(originalBlock?.blockId ?? '').trim();
-    if (!blockId) continue;
-    const nextBlock = nextByBlockId.get(blockId);
-    if (!nextBlock) continue;
-
-    const originalVars = isPlainObject(originalBlock?.variables) ? originalBlock.variables : null;
-    if (!originalVars) continue;
-
-    if (!isPlainObject(nextBlock.variables)) nextBlock.variables = {};
-    const nextVars = nextBlock.variables;
-    const nextParams = isPlainObject(nextBlock.parameters) ? nextBlock.parameters : null;
-
-    for (const [key, originalEntry] of Object.entries(originalVars)) {
-      if (!isPlainObject(originalEntry)) continue;
-
-      const nextEntry = isPlainObject(nextVars[key]) ? nextVars[key] : {};
-      const mergedEntry = { ...originalEntry, ...nextEntry };
-
-      const originalOptimize = isPlainObject(originalEntry.optimize) ? originalEntry.optimize : null;
-      const nextOptimize = isPlainObject(nextEntry.optimize) ? nextEntry.optimize : null;
-      if (originalOptimize || nextOptimize) {
-        mergedEntry.optimize = {
-          ...(originalOptimize || {}),
-          ...(nextOptimize || {}),
-        };
-      }
-
-      if (!Object.prototype.hasOwnProperty.call(mergedEntry, 'value')) {
-        if (nextParams && Object.prototype.hasOwnProperty.call(nextParams, key)) {
-          mergedEntry.value = nextParams[key];
-        } else if (Object.prototype.hasOwnProperty.call(originalEntry, 'value')) {
-          mergedEntry.value = originalEntry.value;
-        }
-      }
-
-      nextVars[key] = mergedEntry;
-    }
-  }
-
-  return nextBlocks;
-}
-
-function persistBlocksByConfigIdToSystemConfig({ systemConfig, configsById, targetConfigIds, blocksByConfigId, assemblyByConfigId }) {
+function persistGroupsByConfigIdToSystemConfig({ systemConfig, configsById, targetConfigIds, groupsByConfigId, assemblyByConfigId }) {
   try {
     const ids = Array.isArray(targetConfigIds) ? targetConfigIds.map(id => String(id)) : [];
     for (const cid of ids) {
       const cfg = configsById ? configsById[String(cid)] : null;
-      const blocks = blocksByConfigId ? blocksByConfigId[String(cid)] : null;
+      const blocks = groupsByConfigId ? groupsByConfigId[String(cid)] : null;
       if (!cfg || !Array.isArray(blocks)) continue;
-      const baselineBlocks = (() => {
-        const fromState = arguments[0]?.baselineBlocksByConfigId;
-        const baseline = fromState && typeof fromState === 'object' ? fromState[String(cid)] : null;
-        return Array.isArray(baseline) ? baseline : (Array.isArray(cfg.blocks) ? cfg.blocks : []);
-      })();
-      const persistedBlocks = preserveBlockVariableMetadata(
-        baselineBlocks,
-        materializeGapThicknessModesForPersistence(blocks),
-      );
-      materializeBlockVariableValuesFromParameters(persistedBlocks);
-      cfg.blocks = Array.isArray(persistedBlocks)
-        ? persistedBlocks
-        : JSON.parse(JSON.stringify(blocks));
+      cfg.opticalSubsystems = structuredClone(blocks);
       const assembly = assemblyByConfigId ? assemblyByConfigId[String(cid)] : null;
       if (assembly && typeof assembly === 'object') {
         cfg.designConnections = JSON.parse(JSON.stringify(assembly.designConnections ?? []));
-        cfg.sequentialGroups = JSON.parse(JSON.stringify(assembly.sequentialGroups ?? []));
+        cfg.opticalSurfaces = structuredClone(assembly.opticalSurfaces ?? []);
         cfg.portRoutes = JSON.parse(JSON.stringify(assembly.portRoutes ?? []));
         cfg.routeSets = JSON.parse(JSON.stringify(assembly.routeSets ?? []));
       }
@@ -3656,8 +3415,8 @@ function restoreBestSnapshotAndPersist({
 }) {
   try {
     if (!finalEval || !finalEval.blocksSnapshot) return false;
-    const restoredBlocksByConfigId = snapshotBlocksByConfigId(finalEval.blocksSnapshot);
-    const okRestore = restoreBlocksByConfigId(jointState?.blocksByConfigId, restoredBlocksByConfigId);
+    const restoredGroupsByConfigId = snapshotGroupsByConfigId(finalEval.blocksSnapshot);
+    const okRestore = restoreGroupsByConfigId(jointState?.groupsByConfigId, restoredGroupsByConfigId);
     if (!okRestore) return false;
     if (finalEval.assemblySnapshot) {
       restoreAssemblyByConfigId(jointState?.assemblyByConfigId, finalEval.assemblySnapshot);
@@ -3667,57 +3426,30 @@ function restoreBestSnapshotAndPersist({
     try {
       const activeId = String(jointState?.activeConfigId ?? '').trim();
       if (activeId) {
-        const ab = restoredBlocksByConfigId ? restoredBlocksByConfigId[activeId] : null;
-        if (Array.isArray(ab)) updateActiveOpticalSystemOverrideFromBlocks(ab);
+        const ab = restoredGroupsByConfigId ? restoredGroupsByConfigId[activeId] : null;
+        if (Array.isArray(ab)) updateActivePrescriptionOverride(ab);
       }
     } catch (_) {}
 
-    return persistBlocksByConfigIdToSystemConfig({
+    return persistGroupsByConfigIdToSystemConfig({
       systemConfig,
       configsById,
       targetConfigIds,
-      blocksByConfigId: restoredBlocksByConfigId,
+      groupsByConfigId: restoredGroupsByConfigId,
       assemblyByConfigId: jointState?.assemblyByConfigId,
-      baselineBlocksByConfigId: jointState?.baselineBlocksByConfigId
+      baselineGroupsByConfigId: jointState?.baselineGroupsByConfigId
     });
   } catch {
     return false;
   }
 }
 
-function getFatalExpandIssuesForBlocks(blocks) {
-  try {
-    if (!Array.isArray(blocks) || blocks.length === 0) return [];
-    const expanded = expandBlocksToOpticalSystemRows(blocks);
-    const issues = Array.isArray(expanded?.issues) ? expanded.issues : [];
-    return issues.filter(issue => issue && issue.severity === 'fatal');
-  } catch (error) {
-    return [{
-      severity: 'fatal',
-      phase: 'expand',
-      message: (error && error.message) ? String(error.message) : 'Block expansion failed.'
-    }];
-  }
-}
-
 function formatFatalExpandIssues(configs) {
-  const messages = [];
-  for (const cfg of Array.isArray(configs) ? configs : []) {
-    if (!cfg || !Array.isArray(cfg.blocks)) continue;
-    const fatals = getFatalExpandIssuesForBlocks(cfg.blocks);
-    if (fatals.length === 0) continue;
-
-    const cfgLabel = cfg?.name
-      ? `${String(cfg.name)}(${String(cfg?.id ?? '')})`
-      : String(cfg?.id ?? '');
-    const samples = fatals.slice(0, 3).map(issue => {
-      const blockId = String(issue?.blockId ?? '').trim();
-      const msg = String(issue?.message ?? 'Invalid block layout.').trim();
-      return blockId ? `${blockId}: ${msg}` : msg;
-    });
-    messages.push(`${cfgLabel}: ${samples.join(' | ')}${fatals.length > 3 ? ' | ...' : ''}`);
+  const issues = [];
+  for (const cfg of configs) {
+    try { resolvePickups(cfg); } catch (error) { issues.push(cfg.name + ' · ' + error.message); }
   }
-  return messages;
+  return issues;
 }
 
 function getScopeFromVariableEntry(entry) {
@@ -3729,167 +3461,18 @@ function getScopeFromVariableEntry(entry) {
   return 'perConfig';
 }
 
-function getVariableEntryById(config, variableId) {
-  if (/^(connection|group):/.test(String(variableId ?? '').trim())) {
-    return getAssemblyVariableEntry(config, variableId);
-  }
-  if (!config || !Array.isArray(config.blocks)) return null;
-  const id = String(variableId ?? '').trim();
-  const dot = id.indexOf('.');
-  if (dot <= 0) return null;
-  const blockId = id.slice(0, dot);
-  const key = id.slice(dot + 1);
-  if (!blockId || !key) return null;
-
-  const block = config.blocks.find(b => isPlainObject(b) && String(b.blockId) === blockId);
-  if (!block) return null;
-  const vars = isPlainObject(block.variables) ? block.variables : null;
-  if (!vars) return null;
-  return Object.prototype.hasOwnProperty.call(vars, key) ? vars[key] : null;
+function getVariableEntryById(config, id) {
+  return /^(connection|group):/.test(id) ? getAssemblyVariableEntry(config,id) : designVariableOptions(config,id);
 }
-
-function getVariableEntryFromBlocks(blocks, baseId) {
-  if (!Array.isArray(blocks)) return null;
-  const id = String(baseId ?? '').trim();
-  const dot = id.indexOf('.');
-  if (dot <= 0) return null;
-  const blockId = id.slice(0, dot);
-  const key = id.slice(dot + 1);
-  if (!blockId || !key) return null;
-
-  const block = blocks.find(b => isPlainObject(b) && String(b.blockId) === blockId);
-  if (!block) return null;
-  const vars = isPlainObject(block.variables) ? block.variables : null;
-  if (!vars) return null;
-  return Object.prototype.hasOwnProperty.call(vars, key) ? vars[key] : null;
+function groupVariableOptions(groups, id) {
+  return designVariableOptions({opticalSubsystems:groups},id);
 }
-
-function parseFiniteRadiusForOptimizer(value) {
-  const s = String(value ?? '').trim();
-  if (!s || /^inf(inity)?$/i.test(s)) return null;
-  const n = Number(s);
-  if (!Number.isFinite(n) || Math.abs(n) < 1e-12) return null;
-  return n;
+function getCurrentDesignValueByVariableId(config,id) {
+  return /^(connection|group):/.test(id) ? getAssemblyDesignVariableValue(config,id) : getDesignVariableValue(config,id);
 }
-
-function parseRadiusCurvatureForOptimizer(value) {
-  const s = String(value ?? '').trim();
-  if (!s) return null;
-  if (/^inf(inity)?$/i.test(s)) return 0;
-  const n = Number(s);
-  if (!Number.isFinite(n) || Math.abs(n) < 1e-12) return null;
-  return 1 / n;
-}
-
-function getBendingConfigForOptimizer(block) {
-  const blockType = String(block?.blockType ?? '').trim();
-  if (blockType === 'Lens' || blockType === 'PositiveLens') {
-    return { radiusAKey: 'frontRadius', radiusBKey: 'backRadius' };
-  }
-  return null;
-}
-
-function getOptimizerBlockValue(block, key) {
-  if (!isPlainObject(block)) return undefined;
-  const params = isPlainObject(block.parameters) ? block.parameters : null;
-  if (params && Object.prototype.hasOwnProperty.call(params, key)) {
-    const value = params[key];
-    if (value !== undefined && value !== null && !(typeof value === 'string' && value.trim() === '')) {
-      return value;
-    }
-  }
-  const vars = isPlainObject(block.variables) ? block.variables : null;
-  if (vars && isPlainObject(vars[key]) && Object.prototype.hasOwnProperty.call(vars[key], 'value')) {
-    return vars[key].value;
-  }
-  return undefined;
-}
-
-function computeLensBendingValueForOptimizer(block) {
-  if (!isPlainObject(block)) return '';
-  const config = getBendingConfigForOptimizer(block);
-  if (!config) return '';
-
-  const c1 = parseRadiusCurvatureForOptimizer(getOptimizerBlockValue(block, config.radiusAKey));
-  const c2 = parseRadiusCurvatureForOptimizer(getOptimizerBlockValue(block, config.radiusBKey));
-  if (c1 === null || c2 === null) return '';
-
-  const curvatureDiff = c1 - c2;
-  if (!Number.isFinite(curvatureDiff) || Math.abs(curvatureDiff) < 1e-12) return '';
-
-  const bending = (c1 + c2) / curvatureDiff;
-  return Number.isFinite(bending) ? bending : '';
-}
-
-function getCurrentDesignValueFromBlocks(blocks, baseId) {
-  if (!Array.isArray(blocks)) return '';
-  const id = String(baseId ?? '').trim();
-  const dot = id.indexOf('.');
-  if (dot <= 0) return '';
-  const blockId = id.slice(0, dot);
-  const key = id.slice(dot + 1);
-  if (!blockId || !key) return '';
-
-  const block = blocks.find(b => isPlainObject(b) && String(b.blockId) === blockId);
-  if (!block) return '';
-  if (String(key ?? '').trim().toLowerCase() === 'bending') {
-    return computeLensBendingValueForOptimizer(block);
-  }
-  const params = isPlainObject(block.parameters) ? block.parameters : null;
-  if (params && Object.prototype.hasOwnProperty.call(params, key)) {
-    const v = params[key];
-    if (v !== undefined && v !== null && !(typeof v === 'string' && v.trim() === '')) {
-      return v;
-    }
-  }
-  const vars = isPlainObject(block.variables) ? block.variables : null;
-  if (vars && isPlainObject(vars[key]) && Object.prototype.hasOwnProperty.call(vars[key], 'value')) {
-    return vars[key].value;
-  }
-  return '';
-}
-
-function getCurrentDesignValueByVariableId(config, variableId) {
-  if (/^(connection|group):/.test(String(variableId ?? '').trim())) {
-    return getAssemblyDesignVariableValue(config, variableId);
-  }
-  if (!config || !Array.isArray(config.blocks)) return '';
-  const id = String(variableId ?? '').trim();
-  const dot = id.indexOf('.');
-  if (dot <= 0) return '';
-  const blockId = id.slice(0, dot);
-  const key = id.slice(dot + 1);
-  if (!blockId || !key) return '';
-  const block = config.blocks.find(b => isPlainObject(b) && String(b.blockId) === blockId);
-  if (!block) return '';
-  if (String(key ?? '').trim().toLowerCase() === 'bending') {
-    return computeLensBendingValueForOptimizer(block);
-  }
-  const params = isPlainObject(block.parameters) ? block.parameters : null;
-  if (params && Object.prototype.hasOwnProperty.call(params, key)) {
-    const v = params[key];
-    if (v !== undefined && v !== null && !(typeof v === 'string' && v.trim() === '')) {
-      return v;
-    }
-  }
-  const vars = isPlainObject(block.variables) ? block.variables : null;
-  if (vars && isPlainObject(vars[key]) && Object.prototype.hasOwnProperty.call(vars[key], 'value')) {
-    return vars[key].value;
-  }
-  return '';
-}
-
-function getMaterialIssueForBlock(activeCfg, blockId) {
-  try {
-    const expanded = expandBlocksForOptimization(activeCfg?.blocks);
-    const issues = Array.isArray(expanded?.issues) ? expanded.issues : [];
-    const bid = String(blockId ?? '').trim();
-    if (!bid) return null;
-    const hit = issues.find(it => String(it?.blockId ?? '') === bid && typeof it?.message === 'string' && it.message.includes('Lens.material'));
-    return hit ? String(hit.message) : null;
-  } catch {
-    return null;
-  }
+function getMaterialIssueForSurface(config,owner) {
+  const material = getDesignVariableValue(config,owner+'.material');
+  return material && !isAirMaterialName(material) && !glassExists(material) ? 'Unknown glass '+material : null;
 }
 
 function normalizeStringList(list) {
@@ -3965,7 +3548,7 @@ function defaultMaterialCandidatesFromConfig(activeCfg) {
   // plus a small list of common glasses (only if found in DB).
   const fromDesign = [];
   try {
-    for (const b of (Array.isArray(activeCfg?.blocks) ? activeCfg.blocks : [])) {
+    for (const b of (Array.isArray(activeCfg?.opticalSubsystems) ? activeCfg.opticalSubsystems : [])) {
       const params = b?.parameters;
       if (params && typeof params === 'object') {
         for (const k of Object.keys(params)) {
@@ -3991,7 +3574,7 @@ function defaultMaterialCandidatesFromConfig(activeCfg) {
 }
 
 function getCategoricalMaterialVariables(activeCfg) {
-  const all = listDesignVariablesFromBlocks(activeCfg);
+  const all = listDesignVariables(activeCfg);
   return all.filter(v => {
     if (!v || !isMaterialKey(v.key)) return false;
     const s = String(v.value ?? '').trim();
@@ -4008,7 +3591,7 @@ function coerceBlankAsphereToZero(v) {
   const s = String(raw ?? '').trim();
 
   if (s === '') {
-    // Lens blocks: support both coef notation and standard optical notation (a4, a6, ...)
+    // Lens opticalSubsystems: support both coef notation and standard optical notation (a4, a6, ...)
     if (/^(front|back)coef\d+$/i.test(key) || /^coef\d+$/i.test(key) || 
         /^(front|back)?a\d+$/i.test(key)) return { ...v, value: 0 };
     if (/^(front|back)conic$/i.test(key) || /^conic$/i.test(key)) return { ...v, value: 0 };
@@ -4031,7 +3614,7 @@ function coerceBlankAsphereToZero(v) {
 
 function enumerateJointVariables({
   targetConfigIds,
-  blocksByConfigId,
+  groupsByConfigId,
   assemblyByConfigId,
   activeConfigId
 }) {
@@ -4049,13 +3632,13 @@ function enumerateJointVariables({
   const errors = [];
 
   for (const cfgId of ids) {
-    const blocks = blocksByConfigId ? blocksByConfigId[cfgId] : null;
+    const blocks = groupsByConfigId ? groupsByConfigId[cfgId] : null;
     if (!Array.isArray(blocks)) {
       errors.push(`Config ${cfgId} has no blocks.`);
       continue;
     }
-    const cfgView = { ...(assemblyByConfigId?.[cfgId] ?? {}), blocks };
-    const all = [...listDesignVariablesFromBlocks(cfgView), ...listAssemblyDesignVariables(cfgView)];
+    const cfgView = { ...(assemblyByConfigId?.[cfgId] ?? {}), opticalSubsystems: blocks };
+    const all = [...listDesignVariables(cfgView), ...listAssemblyDesignVariables(cfgView)];
     for (const v0 of all) {
       const entry = getVariableEntryById(cfgView, v0.id);
       const scope = getScopeFromVariableEntry(entry);
@@ -4112,9 +3695,9 @@ function enumerateJointVariables({
   return { numeric, categoricalMaterial, errors };
 }
 
-function updateActiveOpticalSystemOverrideFromBlocks(activeBlocks) {
+function updateActivePrescriptionOverride(activeBlocks) {
   try {
-    const expanded = expandBlocksForOptimization(activeBlocks);
+    const expanded = projectedPrescription(activeBlocks);
     const rows = (expanded && Array.isArray(expanded.rows)) ? expanded.rows : null;
     if (typeof globalThis !== 'undefined') {
       globalThis.__cooptOpticalSystemRowsOverride = rows;
@@ -4125,7 +3708,7 @@ function updateActiveOpticalSystemOverrideFromBlocks(activeBlocks) {
     } catch (_) {}
   }
 }
-function setJointDesignVariableValue({ blocksByConfigId, assemblyByConfigId, targetConfigIds, activeConfigId }, jointVariableId, newValue) {
+function setJointDesignVariableValue({ groupsByConfigId, assemblyByConfigId, targetConfigIds, activeConfigId }, jointVariableId, newValue) {
   const { configId, baseId } = parseJointVariableId(jointVariableId);
   const activeId = String(activeConfigId ?? '').trim();
   const ids = Array.isArray(targetConfigIds) ? targetConfigIds.map(id => String(id)) : [];
@@ -4135,7 +3718,7 @@ function setJointDesignVariableValue({ blocksByConfigId, assemblyByConfigId, tar
       const n = (typeof rawValue === 'number') ? rawValue : Number(rawValue);
       if (!Number.isFinite(n)) return rawValue;
 
-      const entry = getVariableEntryFromBlocks(blocks, baseId);
+      const entry = groupVariableOptions(blocks, baseId);
       const opt = (entry && typeof entry === 'object') ? entry.optimize : null;
 
       // Respect explicit bounds if present.
@@ -4162,12 +3745,12 @@ function setJointDesignVariableValue({ blocksByConfigId, assemblyByConfigId, tar
   const applyTo = configId ? [String(configId)] : ids;
   let okAny = false;
   for (const cid of applyTo) {
-    const blocks = blocksByConfigId ? blocksByConfigId[cid] : null;
+    const blocks = groupsByConfigId ? groupsByConfigId[cid] : null;
     if (!Array.isArray(blocks)) continue;
-    const cfgView = { ...(assemblyByConfigId?.[cid] ?? {}), blocks };
+    const cfgView = { ...(assemblyByConfigId?.[cid] ?? {}), opticalSubsystems: blocks };
     const entry = /^(connection|group):/.test(baseId)
       ? getAssemblyVariableEntry(cfgView, baseId)
-      : getVariableEntryFromBlocks(blocks, baseId);
+      : designVariableOptions(cfgView, baseId);
     const v2 = (() => {
       const n = (typeof newValue === 'number') ? newValue : Number(newValue);
       if (!Number.isFinite(n)) return newValue;
@@ -4182,30 +3765,30 @@ function setJointDesignVariableValue({ blocksByConfigId, assemblyByConfigId, tar
 
     if (ok) okAny = true;
     if (cid === activeId) {
-      updateActiveOpticalSystemOverrideFromBlocks(blocks);
+      updateActivePrescriptionOverride(blocks);
     }
   }
   return okAny;
 }
 
-function getJointCurrentValue({ blocksByConfigId, assemblyByConfigId, activeConfigId }, jointVariableId) {
+function getJointCurrentValue({ groupsByConfigId, assemblyByConfigId, activeConfigId }, jointVariableId) {
   const { configId, baseId } = parseJointVariableId(jointVariableId);
   const activeId = String(activeConfigId ?? '').trim();
   const cid = configId ? String(configId) : activeId;
-  const blocks = blocksByConfigId ? blocksByConfigId[cid] : null;
+  const blocks = groupsByConfigId ? groupsByConfigId[cid] : null;
   return /^(connection|group):/.test(baseId)
-    ? getAssemblyDesignVariableValue({ ...(assemblyByConfigId?.[cid] ?? {}), blocks }, baseId)
-    : getCurrentDesignValueFromBlocks(blocks, baseId);
+    ? getAssemblyDesignVariableValue({ ...(assemblyByConfigId?.[cid] ?? {}), opticalSubsystems: blocks }, baseId)
+    : getDesignVariableValue({ ...(assemblyByConfigId?.[cid] ?? {}), opticalSubsystems: blocks },baseId);
 }
 
-function getJointVariableEntry({ blocksByConfigId, assemblyByConfigId, activeConfigId }, jointVariableId) {
+function getJointVariableEntry({ groupsByConfigId, assemblyByConfigId, activeConfigId }, jointVariableId) {
   const { configId, baseId } = parseJointVariableId(jointVariableId);
   const activeId = String(activeConfigId ?? '').trim();
   const cid = configId ? String(configId) : activeId;
-  const blocks = blocksByConfigId ? blocksByConfigId[cid] : null;
+  const blocks = groupsByConfigId ? groupsByConfigId[cid] : null;
   return /^(connection|group):/.test(baseId)
-    ? getAssemblyVariableEntry({ ...(assemblyByConfigId?.[cid] ?? {}), blocks }, baseId)
-    : getVariableEntryFromBlocks(blocks, baseId);
+    ? getAssemblyVariableEntry({ ...(assemblyByConfigId?.[cid] ?? {}), opticalSubsystems: blocks }, baseId)
+    : designVariableOptions({ ...(assemblyByConfigId?.[cid] ?? {}), opticalSubsystems: blocks },baseId);
 }
 
 function getMaterialCandidatesForVar(activeCfg, variableId, currentValue) {
@@ -4225,11 +3808,10 @@ function getMaterialCandidatesForVar(activeCfg, variableId, currentValue) {
   try {
     const id = String(variableId ?? '').trim();
     const dot = id.indexOf('.');
-    if (dot > 0 && activeCfg && Array.isArray(activeCfg.blocks)) {
+    if (dot > 0 && activeCfg && Array.isArray(activeCfg.opticalSubsystems)) {
       const blockId = id.slice(0, dot);
       const key = id.slice(dot + 1);
-      const block = activeCfg.blocks.find(b => isPlainObject(b) && String(b.blockId) === blockId);
-      const params = isPlainObject(block?.parameters) ? block.parameters : null;
+      const params = findPrescriptionParameter(activeCfg, id)?.row;
       const materialText = String(currentValue ?? '').trim();
       const numericMaterial = Number(materialText);
       const glass = materialText ? getGlassDataWithSellmeier(materialText) : null;
@@ -4288,25 +3870,9 @@ function toFiniteNumber(value, fallback = 0) {
 
 function normalizeRequirementRow(raw, systemConfig, activeConfigId) {
   const r = (raw && typeof raw === 'object') ? raw : {};
-  const cfg0 = String(r.configId ?? '').trim();
+  const configIdRaw = String(r.configId ?? '').trim();
   // NOTE: blank configId means "apply to all configs" in multi-config optimization.
   // (The Requirements UI may still treat blank as "current"; optimizer expands it.)
-  let configIdRaw = cfg0;
-
-  // Backward compatibility: allow specifying config by name (e.g. "Wide").
-  // Optimizer must resolve to actual configuration id; otherwise evaluation can silently fall
-  // back to the active config and make Score look wrong vs the Requirements table.
-  if (configIdRaw) {
-    try {
-      const configs = Array.isArray(systemConfig?.configurations) ? systemConfig.configurations : [];
-      const byId = configs.find(c => c && String(c.id) === configIdRaw);
-      if (!byId) {
-        const byName = configs.find(c => c && String(c.name).trim() === configIdRaw);
-        if (byName) configIdRaw = String(byName.id);
-      }
-    } catch (_) {}
-  }
-
   let enabled = true;
   if (r.enabled !== undefined && r.enabled !== null) {
     if (typeof r.enabled === 'string') {
@@ -4327,8 +3893,7 @@ function normalizeRequirementRow(raw, systemConfig, activeConfigId) {
 
   // Migration: SPOT_SIZE was replaced by explicit sampling variants.
   // Default to Annular to preserve a deterministic behavior.
-  const operandRaw = String(r.operand || '').trim();
-  const operand = (operandRaw === 'SPOT_SIZE') ? 'SPOT_SIZE_ANNULAR' : operandRaw;
+  const operand = String(r.operand || '').trim();
 
   return {
     id: r.id,
@@ -4557,7 +4122,7 @@ function isEvalTie(a, b) {
 
 function snapshotBlocks(activeCfg) {
   try {
-    return JSON.parse(JSON.stringify(activeCfg.blocks));
+    return JSON.parse(JSON.stringify(activeCfg.opticalSubsystems));
   } catch {
     return null;
   }
@@ -4566,7 +4131,7 @@ function snapshotBlocks(activeCfg) {
 function restoreBlocks(activeCfg, blocksSnapshot) {
   if (!activeCfg || !Array.isArray(blocksSnapshot)) return false;
   try {
-    activeCfg.blocks = JSON.parse(JSON.stringify(blocksSnapshot));
+    activeCfg.opticalSubsystems = JSON.parse(JSON.stringify(blocksSnapshot));
     return true;
   } catch {
     return false;
@@ -4883,10 +4448,10 @@ async function sanitizeAirMaterialsInDesignIntent({
     const baseValue = String(v.value ?? '').trim();
     if (!isAirMaterialName(baseValue)) continue;
 
-    const js = jointState || { blocksByConfigId: null, targetConfigIds: null, activeConfigId: activeCfg?.id };
+    const js = jointState || { groupsByConfigId: null, targetConfigIds: null, activeConfigId: activeCfg?.id };
     const { configId, baseId } = parseJointVariableId(v.id);
     const cidForCandidates = configId ? String(configId) : String(js.activeConfigId ?? '');
-    const cfgViewForCandidates = { blocks: (js.blocksByConfigId && js.blocksByConfigId[cidForCandidates]) || activeCfg?.blocks };
+    const cfgViewForCandidates = { opticalSubsystems: (js.groupsByConfigId && js.groupsByConfigId[cidForCandidates]) || activeCfg?.opticalSubsystems };
     const candidates = getMaterialCandidatesForVar(cfgViewForCandidates, baseId, baseValue)
       .filter(m => !isAirMaterialName(m));
     if (candidates.length === 0) continue;
@@ -4909,9 +4474,9 @@ async function sanitizeAirMaterialsInDesignIntent({
       try {
         const cidForIssue = configId ? String(configId) : String(js.activeConfigId ?? '');
         const cfgViewForIssue = jointState
-          ? { blocks: js.blocksByConfigId ? js.blocksByConfigId[cidForIssue] : null }
+          ? { opticalSubsystems: js.groupsByConfigId ? js.groupsByConfigId[cidForIssue] : null }
           : activeCfg;
-        materialIssue = getMaterialIssueForBlock(cfgViewForIssue, v.blockId);
+        materialIssue = getMaterialIssueForSurface(cfgViewForIssue, v.blockId);
       } catch (_) {}
 
       if (onProgress) {
@@ -4957,13 +4522,13 @@ async function sanitizeAirMaterialsInDesignIntent({
           effectiveValue: jointState ? getJointCurrentValue(jointState, v.id) : getCurrentDesignValueByVariableId(activeCfg, v.id),
           materialIssue: (() => {
             try {
-              const js2 = jointState || { blocksByConfigId: null, targetConfigIds: null, activeConfigId: activeCfg?.id };
+              const js2 = jointState || { groupsByConfigId: null, targetConfigIds: null, activeConfigId: activeCfg?.id };
               const { configId: c2 } = parseJointVariableId(v.id);
               const cidForIssue = c2 ? String(c2) : String(js2.activeConfigId ?? '');
               const cfgViewForIssue = jointState
-                ? { blocks: js2.blocksByConfigId ? js2.blocksByConfigId[cidForIssue] : null }
+                ? { opticalSubsystems: js2.groupsByConfigId ? js2.groupsByConfigId[cidForIssue] : null }
                 : activeCfg;
-              return getMaterialIssueForBlock(cfgViewForIssue, v.blockId);
+              return getMaterialIssueForSurface(cfgViewForIssue, v.blockId);
             } catch (_) {
               return null;
             }
@@ -5003,9 +4568,9 @@ async function runCategoricalMaterialSweep({
   let changed = false;
   const snapshotCurrentSweepBlocks = () => {
     try {
-      if (jointState?.blocksByConfigId) return snapshotBlocksByConfigId(jointState.blocksByConfigId);
+      if (jointState?.groupsByConfigId) return snapshotGroupsByConfigId(jointState.groupsByConfigId);
       const cid = String(jointState?.activeConfigId ?? activeCfg?.id ?? 'active').trim() || 'active';
-      return { [cid]: JSON.parse(JSON.stringify(activeCfg?.blocks || [])) };
+      return { [cid]: JSON.parse(JSON.stringify(activeCfg?.opticalSubsystems || [])) };
     } catch (_) {
       return null;
     }
@@ -5021,10 +4586,10 @@ async function runCategoricalMaterialSweep({
 
     const baseValue = String(v.value ?? '').trim();
     const forceReplaceNonGlassBase = baseValue !== '' && !isAirMaterialName(baseValue) && !glassExists(baseValue);
-  const js = jointState || { blocksByConfigId: null, targetConfigIds: null, activeConfigId: activeCfg?.id };
+  const js = jointState || { groupsByConfigId: null, targetConfigIds: null, activeConfigId: activeCfg?.id };
   const { configId, baseId } = parseJointVariableId(v.id);
   const cidForCandidates = configId ? String(configId) : String(js.activeConfigId ?? '');
-  const cfgViewForCandidates = { blocks: (js.blocksByConfigId && js.blocksByConfigId[cidForCandidates]) || activeCfg?.blocks };
+  const cfgViewForCandidates = { opticalSubsystems: (js.groupsByConfigId && js.groupsByConfigId[cidForCandidates]) || activeCfg?.opticalSubsystems };
   const candidates = getMaterialCandidatesForVar(cfgViewForCandidates, baseId, baseValue);
     const replacementCandidates = candidates.filter(c => {
       const materialName = String(c ?? '').trim();
@@ -5049,9 +4614,9 @@ async function runCategoricalMaterialSweep({
       try {
         const cidForIssue = configId ? String(configId) : String(js.activeConfigId ?? '');
         const cfgViewForIssue = jointState
-          ? { blocks: js.blocksByConfigId ? js.blocksByConfigId[cidForIssue] : null }
+          ? { opticalSubsystems: js.groupsByConfigId ? js.groupsByConfigId[cidForIssue] : null }
           : activeCfg;
-        materialIssue = getMaterialIssueForBlock(cfgViewForIssue, v.blockId);
+        materialIssue = getMaterialIssueForSurface(cfgViewForIssue, v.blockId);
       } catch (_) {}
 
       if (onProgress) {
@@ -5101,9 +4666,9 @@ async function runCategoricalMaterialSweep({
               try {
                 const cidForIssue = configId ? String(configId) : String(js.activeConfigId ?? '');
                 const cfgViewForIssue = jointState
-                  ? { blocks: js.blocksByConfigId ? js.blocksByConfigId[cidForIssue] : null }
+                  ? { opticalSubsystems: js.groupsByConfigId ? js.groupsByConfigId[cidForIssue] : null }
                   : activeCfg;
-                return getMaterialIssueForBlock(cfgViewForIssue, v.blockId);
+                return getMaterialIssueForSurface(cfgViewForIssue, v.blockId);
               } catch (_) {
                 return null;
               }
@@ -5136,9 +4701,9 @@ async function runCategoricalMaterialSweep({
               try {
                 const cidForIssue = configId ? String(configId) : String(js.activeConfigId ?? '');
                 const cfgViewForIssue = jointState
-                  ? { blocks: js.blocksByConfigId ? js.blocksByConfigId[cidForIssue] : null }
+                  ? { opticalSubsystems: js.groupsByConfigId ? js.groupsByConfigId[cidForIssue] : null }
                   : activeCfg;
-                return getMaterialIssueForBlock(cfgViewForIssue, v.blockId);
+                return getMaterialIssueForSurface(cfgViewForIssue, v.blockId);
               } catch (_) {
                 return null;
               }
@@ -5161,7 +4726,7 @@ async function runCategoricalMaterialSweep({
 
 function formatNoVariableReason(activeCfg) {
   try {
-    const allMarked = listDesignVariablesFromBlocks(activeCfg);
+    const allMarked = listDesignVariables(activeCfg);
     if (!Array.isArray(allMarked) || allMarked.length === 0) {
       return 'No design variables are marked as variable (V). Open a Block in “Design Intent” and check “Optimize” for numeric parameters (e.g. frontRadius/backRadius/centerThickness or Gap.thickness).';
     }
@@ -5233,7 +4798,7 @@ function getSurfaceTypeKeyForCoefficient(key) {
 function isQconCoefficientVariable(block, key) {
   const surfaceTypeKey = getSurfaceTypeKeyForCoefficient(key);
   if (!surfaceTypeKey || !isPlainObject(block)) return false;
-  const surfaceType = String(getOptimizerBlockValue(block, surfaceTypeKey) ?? '')
+  const surfaceType = String(block?.[surfaceTypeKey] ?? '')
     .trim()
     .replace(/[\s_-]+/g, '')
     .toLowerCase();
@@ -5286,7 +4851,7 @@ function defaultScaleForKey(key) {
   return 1;
 }
 
-function defaultScaleForBlockVariable(block, key) {
+function defaultScaleForSurfaceField(block, key) {
   // Qcon coefficients multiply normalized Jacobi terms directly and are
   // commonly order 1. They do not use even-asphere coefficient scaling.
   if (isQconCoefficientVariable(block, key)) return 1;
@@ -5337,7 +4902,7 @@ function resetAsphericCoefficientsToZero({ configsById, targetConfigIds }) {
   
   for (const [configId, cfg] of Object.entries(configsById || {})) {
     if (targetIds.length > 0 && !targetIds.includes(Number(configId))) continue;
-    const blocks = cfg?.blocks || [];
+    const blocks = cfg?.opticalSubsystems || [];
     
     for (const blk of blocks) {
       // Reset aspheric coefficients in block parameters
@@ -5477,16 +5042,14 @@ async function readCurrentRequirementScoreForEscapeSearch() {
 }
 
 function captureEscapeVariableState(activeCfg) {
-  const allMarked = listDesignVariablesFromBlocks(activeCfg || {});
+  const allMarked = listDesignVariables(activeCfg || {});
   const numericVars = Array.isArray(allMarked)
     ? allMarked.filter((entry) => Number.isFinite(Number(entry?.value)))
     : [];
   return numericVars.map((entry) => {
     const value = Number(entry.value);
-    const block = Array.isArray(activeCfg?.blocks)
-      ? activeCfg.blocks.find(candidate => String(candidate?.blockId ?? '') === String(entry?.blockId ?? ''))
-      : null;
-    const baseScale = defaultScaleForBlockVariable(block, entry?.key);
+    const block = findPrescriptionParameter(activeCfg,entry.id)?.row;
+    const baseScale = defaultScaleForSurfaceField(block, entry?.key);
     return {
       id: String(entry.id),
       key: String(entry.key ?? ''),
@@ -6207,12 +5770,10 @@ export async function runOptimizationMVP(options = {}) {
   const activeRequirementRows = getActiveRequirementRowsForOptimizer(optsWithSpeedPreset);
   const coupledQconMultiStartDepth = Math.max(0, Math.floor(Number(optsWithSpeedPreset.__coupledQconMultiStartDepth) || 0));
   const numericRouteVars = activeCfgForRoute
-    ? listDesignVariablesFromBlocks(activeCfgForRoute).filter(entry => Number.isFinite(Number(entry?.value)))
+    ? listDesignVariables(activeCfgForRoute).filter(entry => Number.isFinite(Number(entry?.value)))
     : [];
   const qconRouteVars = numericRouteVars.filter(entry => {
-    const block = Array.isArray(activeCfgForRoute?.blocks)
-      ? activeCfgForRoute.blocks.find(candidate => String(candidate?.blockId ?? '') === String(entry?.blockId ?? ''))
-      : null;
+    const block = findPrescriptionParameter(activeCfgForRoute,entry.id)?.row;
     return isQconCoefficientVariable(block, entry?.key);
   });
   const hasSpotAnnularAllRequirement = activeRequirementRows.some(row => {
@@ -6275,10 +5836,8 @@ export async function runOptimizationMVP(options = {}) {
       if (direction.length === qconRouteVars.length) {
         for (let index = 0; index < qconRouteVars.length; index++) {
           const variable = qconRouteVars[index];
-          const block = Array.isArray(candidateActiveConfig?.blocks)
-            ? candidateActiveConfig.blocks.find(entry => String(entry?.blockId ?? '') === String(variable?.blockId ?? ''))
-            : null;
-          const amplitude = defaultScaleForBlockVariable(block, variable?.key);
+          const block = findPrescriptionParameter(candidateActiveConfig,variable.id)?.row;
+          const amplitude = defaultScaleForSurfaceField(block, variable?.key);
           setDesignVariableValue(candidateActiveConfig, variable.id, Number(variable.value) + direction[index] * amplitude);
         }
       }
@@ -6900,7 +6459,7 @@ export async function runOptimizationMVP(options = {}) {
   try {
     if (typeof window !== 'undefined') {
       // Clear blocks override (will be set fresh during this run)
-      setBlocksOverrideGlobal(undefined);
+      setPrescriptionOverrideGlobal(undefined);
       // Clear scenario override (will be managed within this run)
       setScenarioOverrideGlobal(null);
     }
@@ -7291,13 +6850,13 @@ export async function runOptimizationMVP(options = {}) {
 
   // Validate that every targeted config has Blocks (Design Intent).
   const noBlocks = targetConfigs
-    .filter(c => !c || !Array.isArray(c.blocks) || c.blocks.length === 0)
+    .filter(c => !c || !(c.opticalSubsystems?.length || c.opticalSurfaces?.length))
     .map(c => c?.name ? `${String(c.name)}(${String(c?.id ?? '')})` : String(c?.id ?? ''));
   if (noBlocks.length > 0) {
     try {
       if (__prevCalcOperandValue) editor.calculateOperandValue = __prevCalcOperandValue;
     } catch (_) {}
-    const res = { ok: false, reason: `Some configurations have no Design Intent (blocks): ${noBlocks.join(', ')}` };
+    const res = { ok: false, reason: `Some configurations have no optical prescription: ${noBlocks.join(', ')}` };
     __emitProfileSummary(res);
     return res;
   }
@@ -7309,7 +6868,7 @@ export async function runOptimizationMVP(options = {}) {
     } catch (_) {}
     const res = {
       ok: false,
-      reason: `Optimize aborted because Design Intent blocks are not expandable: ${fatalExpandMessages.join(' || ')}`
+      reason: `Optimize aborted because Invalid surface prescription: ${fatalExpandMessages.join(' || ')}`
     };
     __emitProfileSummary(res);
     return res;
@@ -7317,21 +6876,21 @@ export async function runOptimizationMVP(options = {}) {
 
   // Non-persistent override map so Merit evaluation can see in-flight block edits.
   /** @type {Record<string, any[]>} */
-  const blocksByConfigId = {};
+  const groupsByConfigId = {};
   /** Full non-block layout state used by Port-routed variables and operands. */
   const assemblyByConfigId = {};
   for (const cid of targetConfigIds) {
     const cfg = configsById[cid];
-    blocksByConfigId[cid] = JSON.parse(JSON.stringify(cfg.blocks || []));
+    groupsByConfigId[cid] = JSON.parse(JSON.stringify(cfg.opticalSubsystems || []));
     assemblyByConfigId[cid] = JSON.parse(JSON.stringify({
       designConnections: cfg.designConnections ?? [],
-      sequentialGroups: cfg.sequentialGroups ?? [],
+      opticalSurfaces: cfg.opticalSurfaces ?? [],
       portRoutes: cfg.portRoutes ?? [],
       routeSets: cfg.routeSets ?? [],
     }));
   }
 
-  let __prevBlocksOverride;
+  let __prevPrescriptionOverride;
   let __prevAssemblyOverride;
   let __prevOpticalRowsOverride;
   let __prevScenarioOverride;
@@ -7341,7 +6900,7 @@ export async function runOptimizationMVP(options = {}) {
   let __prevDisablePersistedTableFallback;
   let __prevTaEvalRunId;
   let __persistedOptimizerResultForUi = false;
-  try { __prevBlocksOverride = (typeof window !== 'undefined') ? window.__cooptBlocksOverride : undefined; } catch (_) { __prevBlocksOverride = undefined; }
+  try { __prevPrescriptionOverride = (typeof window !== 'undefined') ? window.__cooptPrescriptionOverride : undefined; } catch (_) { __prevPrescriptionOverride = undefined; }
   try { __prevAssemblyOverride = (typeof window !== 'undefined') ? window.__cooptAssemblyOverride : undefined; } catch (_) { __prevAssemblyOverride = undefined; }
   try { __prevOpticalRowsOverride = (typeof globalThis !== 'undefined') ? globalThis.__cooptOpticalSystemRowsOverride : undefined; } catch (_) { __prevOpticalRowsOverride = undefined; }
   try { __prevScenarioOverride = (typeof window !== 'undefined') ? window.__cooptScenarioOverride : undefined; } catch (_) { __prevScenarioOverride = undefined; }
@@ -7353,7 +6912,7 @@ export async function runOptimizationMVP(options = {}) {
 
   const restorePreOptimizationGlobalsForUiSync = () => {
     try {
-      setBlocksOverrideGlobal(__persistedOptimizerResultForUi ? undefined : __prevBlocksOverride);
+      setPrescriptionOverrideGlobal(__persistedOptimizerResultForUi ? undefined : __prevPrescriptionOverride);
     } catch (_) {}
     try {
       setAssemblyOverrideGlobal(__persistedOptimizerResultForUi ? undefined : __prevAssemblyOverride);
@@ -7492,7 +7051,7 @@ export async function runOptimizationMVP(options = {}) {
   };
 
   try {
-    setBlocksOverrideGlobal(blocksByConfigId);
+    setPrescriptionOverrideGlobal(groupsByConfigId);
   } catch (_) {}
   try {
     // Keep a live reference: finite-difference updates mutate these objects in
@@ -7573,8 +7132,8 @@ export async function runOptimizationMVP(options = {}) {
   // Ensure the active-config evaluator sees Blocks, not stale live UI tables.
   try {
     if (activeConfigId !== null && activeConfigId !== undefined) {
-      const ab = blocksByConfigId[String(activeConfigId)];
-      if (Array.isArray(ab)) updateActiveOpticalSystemOverrideFromBlocks(ab);
+      const ab = groupsByConfigId[String(activeConfigId)];
+      if (Array.isArray(ab)) updateActivePrescriptionOverride(ab);
     }
   } catch (_) {}
 
@@ -7615,9 +7174,9 @@ export async function runOptimizationMVP(options = {}) {
   }
 
   const jointState = {
-    blocksByConfigId,
+    groupsByConfigId,
     assemblyByConfigId,
-    baselineBlocksByConfigId: snapshotBlocksByConfigId(blocksByConfigId),
+    baselineGroupsByConfigId: snapshotGroupsByConfigId(groupsByConfigId),
     baselineAssemblyByConfigId: snapshotAssemblyByConfigId(assemblyByConfigId),
     targetConfigIds,
     activeConfigId
@@ -7639,29 +7198,18 @@ export async function runOptimizationMVP(options = {}) {
         const snapshotConfigs = Array.isArray(systemConfigSnapshot.configurations) ? systemConfigSnapshot.configurations : [];
         for (const cfg of snapshotConfigs) {
           const cid = String(cfg?.id ?? '').trim();
-          const blocks = cid && blocksByConfigId ? blocksByConfigId[cid] : null;
+          const blocks = cid && groupsByConfigId ? groupsByConfigId[cid] : null;
           if (!cfg || !Array.isArray(blocks)) continue;
           const clonedBlocks = cloneForOptimizerResult(blocks) || blocks;
-          materializeBlockVariableValuesFromParameters(clonedBlocks);
-          cfg.blocks = clonedBlocks;
+          cfg.opticalSubsystems = clonedBlocks;
           const assembly = assemblyByConfigId?.[cid];
           if (assembly) {
             cfg.designConnections = cloneForOptimizerResult(assembly.designConnections ?? []);
-            cfg.sequentialGroups = cloneForOptimizerResult(assembly.sequentialGroups ?? []);
+            cfg.opticalSurfaces = cloneForOptimizerResult(assembly.opticalSurfaces ?? []);
             cfg.portRoutes = cloneForOptimizerResult(assembly.portRoutes ?? []);
             cfg.routeSets = cloneForOptimizerResult(assembly.routeSets ?? []);
           }
-          try {
-            const expanded = expandBlocksIntoConfiguration(cfg);
-            if (expanded && Array.isArray(expanded.expandedOpticalSystem)) {
-              cfg.opticalSystem = expanded.expandedOpticalSystem;
-            }
-          } catch (_) {
-            try {
-              const expandedRows = expandBlocksToOpticalSystemRows(clonedBlocks);
-              if (expandedRows && Array.isArray(expandedRows.rows)) cfg.opticalSystem = expandedRows.rows;
-            } catch (_) {}
-          }
+          updateExpandedOpticalSystemInConfig(cfg);
         }
       } catch (_) {}
       const activeId = String(systemConfigSnapshot.activeConfigId ?? jointState?.activeConfigId ?? '').trim();
@@ -7689,8 +7237,8 @@ export async function runOptimizationMVP(options = {}) {
   const recordEval = (e) => {
     if (!e) return;
     const snap = (e.blocksSnapshot && typeof e.blocksSnapshot === 'object')
-      ? snapshotBlocksByConfigId(e.blocksSnapshot)
-      : snapshotBlocksByConfigId(blocksByConfigId);
+      ? snapshotGroupsByConfigId(e.blocksSnapshot)
+      : snapshotGroupsByConfigId(groupsByConfigId);
     const assemblySnap = (e.assemblySnapshot && typeof e.assemblySnapshot === 'object')
       ? snapshotAssemblyByConfigId(e.assemblySnapshot)
       : snapshotAssemblyByConfigId(assemblyByConfigId);
@@ -7787,7 +7335,7 @@ export async function runOptimizationMVP(options = {}) {
     }
     : evalCompositeFromRequirements;
 
-  const jointVars = enumerateJointVariables({ targetConfigIds, blocksByConfigId, assemblyByConfigId, activeConfigId });
+  const jointVars = enumerateJointVariables({ targetConfigIds, groupsByConfigId, assemblyByConfigId, activeConfigId });
   if (Array.isArray(jointVars.errors) && jointVars.errors.length > 0) {
     return { ok: false, reason: `Design variables are inconsistent across configs: ${jointVars.errors.slice(0, 6).join(' | ')}${jointVars.errors.length > 6 ? ' | ...' : ''}` };
   }
@@ -7797,7 +7345,7 @@ export async function runOptimizationMVP(options = {}) {
     .filter(v => v && typeof v.value === 'number' && Number.isFinite(v.value));
   const catVars = Array.isArray(jointVars.categoricalMaterial) ? jointVars.categoricalMaterial : [];
   const hasInfiniteRadiusSeedVars = targetConfigs.some((cfg) => {
-    const all = listDesignVariablesFromBlocks(cfg || {});
+    const all = listDesignVariables(cfg || {});
     return Array.isArray(all) && all.some((v) => {
       const key = String(v?.key ?? '').trim();
       const raw = String(v?.value ?? '').trim();
@@ -7816,19 +7364,17 @@ export async function runOptimizationMVP(options = {}) {
     try {
       const parsed = parseJointVariableId(v.id);
       const cfgId = parsed.configId ? String(parsed.configId) : String(activeConfigId ?? '');
-      const blocks = ((jointState && jointState.blocksByConfigId && cfgId)
-        ? jointState.blocksByConfigId[cfgId]
-        : null) ?? activeCfg?.blocks;
-      const entry = getVariableEntryFromBlocks(blocks, parsed.baseId);
+      const blocks = ((jointState && jointState.groupsByConfigId && cfgId)
+        ? jointState.groupsByConfigId[cfgId]
+        : null) ?? activeCfg?.opticalSubsystems;
+      const entry = groupVariableOptions(blocks, parsed.baseId);
       const scaleFromEntry = entry?.optimize && Number.isFinite(Number(entry.optimize.scale)) ? Number(entry.optimize.scale) : null;
       const blockId = String(parsed.baseId ?? '').split('.')[0];
-      const block = Array.isArray(blocks)
-        ? blocks.find(candidate => String(candidate?.blockId ?? '') === blockId)
-        : null;
+      const block = findPrescriptionParameter({opticalSubsystems:blocks}, parsed.baseId)?.row;
       const qconVariable = isQconCoefficientVariable(block, v.key);
       const base = qconVariable
-        ? defaultScaleForBlockVariable(block, v.key)
-        : (scaleFromEntry !== null ? Math.max(1e-30, scaleFromEntry) : defaultScaleForBlockVariable(block, v.key));
+        ? defaultScaleForSurfaceField(block, v.key)
+        : (scaleFromEntry !== null ? Math.max(1e-30, scaleFromEntry) : defaultScaleForSurfaceField(block, v.key));
       if (qconVariable) return base;
       const mag = Math.abs(Number(v.value));
       const s = Math.max(base, Number.isFinite(mag) ? mag : 0);
@@ -7849,13 +7395,11 @@ export async function runOptimizationMVP(options = {}) {
       try {
         const parsed = parseJointVariableId(v.id);
         const cfgId = parsed.configId ? String(parsed.configId) : String(activeConfigId ?? '');
-        const blocks = ((jointState && jointState.blocksByConfigId && cfgId)
-          ? jointState.blocksByConfigId[cfgId]
-          : null) ?? activeCfg?.blocks;
+        const blocks = ((jointState && jointState.groupsByConfigId && cfgId)
+          ? jointState.groupsByConfigId[cfgId]
+          : null) ?? activeCfg?.opticalSubsystems;
         const blockId = String(parsed.baseId ?? '').split('.')[0];
-        const block = Array.isArray(blocks)
-          ? blocks.find(candidate => String(candidate?.blockId ?? '') === blockId)
-          : null;
+        const block = findPrescriptionParameter({opticalSubsystems:blocks}, parsed.baseId)?.row;
         return isQconCoefficientVariable(block, v.key);
       } catch (_) {
         return false;
@@ -8319,10 +7863,10 @@ export async function runOptimizationMVP(options = {}) {
             if (__rowsByCfg.has(cfgId)) {
               if (typeof globalThis !== 'undefined') globalThis.__cooptOpticalSystemRowsOverride = __rowsByCfg.get(cfgId);
             } else {
-              const blocks = (blocksByConfigId && cfgId) ? blocksByConfigId[cfgId] : null;
+              const blocks = (groupsByConfigId && cfgId) ? groupsByConfigId[cfgId] : null;
               let rows = null;
               if (Array.isArray(blocks)) {
-                const expanded = expandBlocksForOptimization(blocks);
+                const expanded = projectedPrescription(blocks);
                 rows = (expanded && Array.isArray(expanded.rows)) ? expanded.rows : null;
               }
               __rowsByCfg.set(cfgId, rows);
@@ -8558,7 +8102,7 @@ export async function runOptimizationMVP(options = {}) {
     };
 
     const maybeSave = (_why) => {
-      // No-op in multi-config mode: evaluator reads from window.__cooptBlocksOverride.
+      // No-op in multi-config mode: evaluator reads from window.__cooptPrescriptionOverride.
     };
 
 
@@ -8589,8 +8133,8 @@ export async function runOptimizationMVP(options = {}) {
     });
 
     try {
-      const ab = blocksByConfigId[String(activeConfigId)];
-      if (Array.isArray(ab)) updateActiveOpticalSystemOverrideFromBlocks(ab);
+      const ab = groupsByConfigId[String(activeConfigId)];
+      if (Array.isArray(ab)) updateActivePrescriptionOverride(ab);
     } catch (_) {}
     const initial = await evalResidualsNowProfiled();
     const initialEval = (initial && initial.composite) ? initial.composite : evalCompositeFromRequirementsProfiled();
@@ -8736,9 +8280,6 @@ export async function runOptimizationMVP(options = {}) {
             suppressOpticalSystemDataChanged: true,
           });
         }
-      } catch (_) {}
-      try {
-        requestRefreshBlockInspector();
       } catch (_) {}
       try {
         if (window.meritFunctionEditor && typeof window.meritFunctionEditor.calculateMerit === 'function') {
@@ -9592,9 +9133,6 @@ export async function runOptimizationMVP(options = {}) {
       }
     } catch (_) {}
     try {
-      requestRefreshBlockInspector();
-    } catch (_) {}
-    try {
       if (window.meritFunctionEditor && typeof window.meritFunctionEditor.calculateMerit === 'function') {
         recalculateMeritIfSurfaceRangesValid();
       }
@@ -9786,9 +9324,6 @@ export async function runOptimizationMVP(options = {}) {
         }
       } catch (_) {}
 
-      try {
-        requestRefreshBlockInspector();
-      } catch (_) {}
 
       try {
         if (window.meritFunctionEditor && typeof window.meritFunctionEditor.calculateMerit === 'function') {
@@ -9900,10 +9435,10 @@ export async function runOptimizationMVP(options = {}) {
         try {
           const parsed = parseJointVariableId(varId);
           const cfgId = parsed.configId ? String(parsed.configId) : String(activeConfigId ?? '');
-          const blocks = (jointState && jointState.blocksByConfigId && cfgId)
-            ? jointState.blocksByConfigId[cfgId]
-            : activeCfg?.blocks;
-          const entry = getVariableEntryFromBlocks(blocks, parsed.baseId);
+          const blocks = (jointState && jointState.groupsByConfigId && cfgId)
+            ? jointState.groupsByConfigId[cfgId]
+            : activeCfg?.opticalSubsystems;
+          const entry = groupVariableOptions(blocks, parsed.baseId);
           const opt = (entry && typeof entry === 'object') ? entry.optimize : null;
           let minV = Number.isFinite(Number(opt?.min)) ? Number(opt.min) : null;
           let maxV = Number.isFinite(Number(opt?.max)) ? Number(opt.max) : null;
@@ -9930,20 +9465,18 @@ export async function runOptimizationMVP(options = {}) {
         try {
           const parsed = parseJointVariableId(varId);
           const cfgId = parsed.configId ? String(parsed.configId) : String(activeConfigId ?? '');
-          const blocks = (jointState && jointState.blocksByConfigId && cfgId)
-            ? jointState.blocksByConfigId[cfgId]
-            : activeCfg?.blocks;
-          const entry = getVariableEntryFromBlocks(blocks, parsed.baseId);
+          const blocks = (jointState && jointState.groupsByConfigId && cfgId)
+            ? jointState.groupsByConfigId[cfgId]
+            : activeCfg?.opticalSubsystems;
+          const entry = groupVariableOptions(blocks, parsed.baseId);
           const opt = (entry && typeof entry === 'object') ? entry.optimize : null;
           const key = String((entry && typeof entry === 'object' && entry.key) ? entry.key : (fallbackKey ?? '')).trim();
           const blockId = String(parsed.baseId ?? '').split('.')[0];
-          const block = Array.isArray(blocks)
-            ? blocks.find(candidate => String(candidate?.blockId ?? '') === blockId)
-            : null;
+          const block = findPrescriptionParameter({opticalSubsystems:blocks}, parsed.baseId)?.row;
           const scaleRaw = Number(opt?.scale ?? opt?.stepScale ?? opt?.stepScaleAbs ?? opt?.stepScaleRel);
           if (!isQconCoefficientVariable(block, key) && Number.isFinite(scaleRaw) && scaleRaw > 0) return scaleRaw;
 
-          const keyScale = defaultScaleForBlockVariable(block, key);
+          const keyScale = defaultScaleForSurfaceField(block, key);
           const scale = Number.isFinite(keyScale) && keyScale > 0 ? keyScale : 1;
           return scale;
         } catch (_) {
@@ -9957,13 +9490,11 @@ export async function runOptimizationMVP(options = {}) {
         try {
           const parsed = parseJointVariableId(id);
           const cfgId = parsed.configId ? String(parsed.configId) : String(activeConfigId ?? '');
-          const blocks = ((jointState && jointState.blocksByConfigId && cfgId)
-            ? jointState.blocksByConfigId[cfgId]
-            : null) ?? activeCfg?.blocks;
+          const blocks = ((jointState && jointState.groupsByConfigId && cfgId)
+            ? jointState.groupsByConfigId[cfgId]
+            : null) ?? activeCfg?.opticalSubsystems;
           const blockId = String(parsed.baseId ?? '').split('.')[0];
-          const block = Array.isArray(blocks)
-            ? blocks.find(candidate => String(candidate?.blockId ?? '') === blockId)
-            : null;
+          const block = findPrescriptionParameter({opticalSubsystems:blocks}, parsed.baseId)?.row;
           return isQconCoefficientVariable(block, vars[i]?.key);
         } catch (_) {
           return false;
@@ -10213,9 +9744,9 @@ export async function runOptimizationMVP(options = {}) {
       // leaves the initial MTF prefetch in the temporal dead zone.
       const buildNativeCandidateRows = (candidateX: number[]): Record<string, any[]> | null => {
         try {
-          const candidateBlocksByConfigId = snapshotBlocksByConfigId(blocksByConfigId);
+          const candidateGroupsByConfigId = snapshotGroupsByConfigId(groupsByConfigId);
           const candidateState = {
-            blocksByConfigId: candidateBlocksByConfigId,
+            groupsByConfigId: candidateGroupsByConfigId,
             assemblyByConfigId: snapshotAssemblyByConfigId(assemblyByConfigId),
             targetConfigIds,
             activeConfigId,
@@ -10225,8 +9756,8 @@ export async function runOptimizationMVP(options = {}) {
           }
           const rowsByConfig: Record<string, any[]> = {};
           for (const configId of targetConfigIds) {
-            const configBlocks = candidateBlocksByConfigId[String(configId)];
-            const expanded = expandBlocksForOptimization(configBlocks);
+            const configBlocks = candidateGroupsByConfigId[String(configId)];
+            const expanded = projectedPrescription(configBlocks);
             if (!Array.isArray(expanded?.rows)) return null;
             rowsByConfig[String(configId)] = expanded.rows;
           }
@@ -12424,8 +11955,8 @@ export async function runOptimizationMVP(options = {}) {
           }
           try {
             const activeId = String(jointState?.activeConfigId ?? activeConfigId ?? '').trim();
-            const activeBlocks = activeId && jointState?.blocksByConfigId ? jointState.blocksByConfigId[activeId] : null;
-            if (Array.isArray(activeBlocks)) updateActiveOpticalSystemOverrideFromBlocks(activeBlocks);
+            const activeBlocks = activeId && jointState?.groupsByConfigId ? jointState.groupsByConfigId[activeId] : null;
+            if (Array.isArray(activeBlocks)) updateActivePrescriptionOverride(activeBlocks);
           } catch (_) {}
           return true;
         } catch (_) {
@@ -12440,7 +11971,7 @@ export async function runOptimizationMVP(options = {}) {
           if (!applyXToDesignState(x)) return evalResult;
           return {
             ...evalResult,
-            blocksSnapshot: snapshotBlocksByConfigId(blocksByConfigId),
+            blocksSnapshot: snapshotGroupsByConfigId(groupsByConfigId),
             assemblySnapshot: snapshotAssemblyByConfigId(assemblyByConfigId),
           };
         } catch (_) {
@@ -12462,13 +11993,13 @@ export async function runOptimizationMVP(options = {}) {
             restoreAssemblyByConfigId(assemblyByConfigId, sourceEval.assemblySnapshot);
           }
           if (preferredBlocksSnapshot && typeof preferredBlocksSnapshot === 'object') {
-            const snapshot = snapshotBlocksByConfigId(preferredBlocksSnapshot);
-            const restored = restoreBlocksByConfigId(blocksByConfigId, snapshot);
+            const snapshot = snapshotGroupsByConfigId(preferredBlocksSnapshot);
+            const restored = restoreGroupsByConfigId(groupsByConfigId, snapshot);
             if (restored) {
               try {
                 const activeId = String(jointState?.activeConfigId ?? activeConfigId ?? '').trim();
-                const activeBlocks = activeId && blocksByConfigId ? blocksByConfigId[activeId] : null;
-                if (Array.isArray(activeBlocks)) updateActiveOpticalSystemOverrideFromBlocks(activeBlocks);
+                const activeBlocks = activeId && groupsByConfigId ? groupsByConfigId[activeId] : null;
+                if (Array.isArray(activeBlocks)) updateActivePrescriptionOverride(activeBlocks);
               } catch (_) {}
             } else if (!applyXToDesignState(bestX)) {
               return sourceEval || null;
@@ -12533,7 +12064,7 @@ export async function runOptimizationMVP(options = {}) {
             ...scoreEval,
             restoredBestScore: Number.isFinite(Number(restoredEval?.score)) ? Number(restoredEval.score) : undefined,
             sourceBestScore: Number.isFinite(Number(sourceEval?.score)) ? Number(sourceEval.score) : undefined,
-            blocksSnapshot: snapshotBlocksByConfigId(blocksByConfigId)
+            blocksSnapshot: snapshotGroupsByConfigId(groupsByConfigId)
           };
           const persisted = restoreBestSnapshotAndPersist({ finalEval, jointState, systemConfig, configsById, targetConfigIds });
           if (persisted) {
@@ -15120,9 +14651,6 @@ export async function runOptimizationMVP(options = {}) {
         }
       } catch (_) {}
 
-      try {
-        requestRefreshBlockInspector();
-      } catch (_) {}
 
       try {
         if (window.meritFunctionEditor && typeof window.meritFunctionEditor.calculateMerit === 'function') {
@@ -15377,9 +14905,6 @@ export async function runOptimizationMVP(options = {}) {
       }
     } catch (_) {}
 
-    try {
-      requestRefreshBlockInspector();
-    } catch (_) {}
 
     try {
       if (window.meritFunctionEditor && typeof window.meritFunctionEditor.calculateMerit === 'function') {
@@ -15479,7 +15004,7 @@ export async function runOptimizationMVP(options = {}) {
     }
 
     // Refresh variable list each outer iter (in case user toggled flags mid-run)
-    const curJointVars = enumerateJointVariables({ targetConfigIds, blocksByConfigId, assemblyByConfigId, activeConfigId });
+    const curJointVars = enumerateJointVariables({ targetConfigIds, groupsByConfigId, assemblyByConfigId, activeConfigId });
     const curVars = (Array.isArray(curJointVars.numeric) ? curJointVars.numeric : [])
       .map(coerceBlankAsphereToZero)
       .filter(v => v && typeof v.value === 'number' && Number.isFinite(v.value));
@@ -15642,9 +15167,6 @@ export async function runOptimizationMVP(options = {}) {
     }
   } catch (_) {}
 
-  try {
-    requestRefreshBlockInspector();
-  } catch (_) {}
 
   try {
     // Update UI once at the end
@@ -15706,7 +15228,7 @@ export async function runOptimizationMVP(options = {}) {
   } finally {
     // Always restore global overrides, even on early return/errors.
     try {
-      setBlocksOverrideGlobal(__persistedOptimizerResultForUi ? undefined : __prevBlocksOverride);
+      setPrescriptionOverrideGlobal(__persistedOptimizerResultForUi ? undefined : __prevPrescriptionOverride);
     } catch (_) {}
     try {
       setAssemblyOverrideGlobal(__persistedOptimizerResultForUi ? undefined : __prevAssemblyOverride);

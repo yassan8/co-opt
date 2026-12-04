@@ -69,11 +69,6 @@ function activeConfig(system: any): any {
   return configurations.find((entry: any) => String(entry?.id) === String(system?.activeConfigId)) ?? configurations[0] ?? null;
 }
 
-export function readActiveSequentialBlocks(): unknown[] {
-  const active = activeConfig(readSystemConfig());
-  return Array.isArray(active?.blocks) ? clone(active.blocks) : [];
-}
-
 export function readActiveCoherentDesign(): ActiveCoherentDesignSnapshot {
   const system = readSystemConfig();
   const active = activeConfig(system);
@@ -101,11 +96,11 @@ function announce(detail: CoherentUpdateDetail): void {
 }
 
 export function applyHybridDesignToConfiguration(active: any, design: CoherentAssemblyDesign): void {
-  const blocks = Array.isArray(active?.blocks) ? active.blocks : [];
+  const blocks = active.opticalSurfaces ?? [];
   active.assemblyRoutingMode = design.routingMode === 'automatic-scene' ? 'automatic-scene' : 'engineered-paths';
-  const byId = new Map<string, any>(blocks.map((block: any) => [String(block?.blockId ?? ''), block]));
+  const byId = new Map<string, any>(blocks.map((block: any) => [String(block?.id ?? ''), block]));
   for (const component of design.components ?? []) {
-    const blockId = String(component.metadata?.blockId ?? component.id ?? '');
+    const blockId = String(component.id ?? '');
     const block = byId.get(blockId);
     if (!block) continue;
     const parameters = block.parameters && typeof block.parameters === 'object' ? block.parameters : (block.parameters = {});
@@ -176,7 +171,7 @@ export function applyHybridDesignToConfiguration(active: any, design: CoherentAs
     blazeAngleDeg: design.components.find(c => c.id === design.grating.componentId)?.gratingProfile?.blazeAngleDeg ?? design.grating.blazeAngleDeg, blazeWavelengthNm: design.grating.blazeWavelengthNm,
     detectorMagnification: design.grating.detectorMagnification,
   });
-  const splitter = blocks.find((block: any) => block?.blockType === 'BeamSplitter');
+  const splitter = blocks.find((block: any) => block?.type === 'BeamSplitter');
   if (splitter) Object.assign(splitter.parameters ?? (splitter.parameters = {}), {
     beamSplitterModel: design.beamSplitter.model,
     reflectionPort: design.beamSplitter.reflectionPort ?? 'reflect',
@@ -191,7 +186,7 @@ export function applyHybridDesignToConfiguration(active: any, design: CoherentAs
     wedgeDeg: design.beamSplitter.wedgeDeg,
     backSurfaceReflectance: design.beamSplitter.backSurfaceReflectance,
   });
-  const target = blocks.find((block: any) => block?.blockType === 'Target');
+  const target = blocks.find((block: any) => block?.type === 'Target');
   if (target) Object.assign(target.parameters ?? (target.parameters = {}), {
     profile: design.target.kind, widthMm: design.target.spanMm, offsetUm: design.target.offsetUm,
     amplitudeUm: design.target.amplitudeUm, periodMm: design.target.periodMm,
@@ -202,31 +197,26 @@ export function applyHybridDesignToConfiguration(active: any, design: CoherentAs
     reflectance: design.targetReflectance,
   });
   const componentIds = new Set((design.components ?? []).map((component) => String(component.id)));
-  active.sequentialGroups = (design.blockSequences ?? []).map((sequence) => ({
-    id: String(sequence.id ?? '').replace(/^sequential-group:/, '').replace(/^sequential:/, '') || 'main',
-    label: String(sequence.label ?? '').trim() || 'Exact sequential optics',
-    blockIds: (Array.isArray(sequence.blocks) ? sequence.blocks : [])
-      .map((block: any) => String(block?.blockId ?? ''))
-      .filter(Boolean),
-    pathLabel: String(sequence.pathId ?? '').trim() || 'main',
-    // Persist only the authored offset. rootTransform is the resolved world
-    // pose after port auto-placement and must not be reapplied on the next load.
-    rootTransform: clone(sequence.manualOffset ?? sequence.rootTransform),
-    rootTransformVariables: clone(sequence.rootTransformVariables ?? {}),
-  }));
+  for (const group of active.opticalSubsystems ?? []) {
+    if (group.source !== 'rows' || active.subsystemConnections?.some((edge: any) => edge.to === group.id && edge.align)) continue;
+    const sequence = design.surfaceSequences.find(item => item.id === 'sequential:' + group.id);
+    if (!sequence) continue;
+    const {positionMm: p, rotationDeg: r} = sequence.manualOffset ?? sequence.rootTransform;
+    group.positionMm = [p.x, p.y, p.z];
+    group.rotationDeg = [r.x, r.y, r.z];
+  }
   active.designConnections = (design.connections ?? [])
     .filter((connection) => componentIds.has(String(connection.fromComponentId)) && componentIds.has(String(connection.toComponentId)))
     .map((connection) => ({
       id: connection.id,
-      from: { blockId: connection.fromComponentId, portId: connection.fromPortId ?? 'out' },
-      to: { blockId: connection.toComponentId, portId: connection.toPortId ?? 'in' },
+      from: { surfaceId: connection.fromComponentId, portId: connection.fromPortId ?? 'out' },
+      to: { surfaceId: connection.toComponentId, portId: connection.toPortId ?? 'in' },
       distanceMm: Number(connection.distanceMm ?? 0), azimuthDeg: Number.isFinite(Number(connection.azimuthDeg)) ? Number(connection.azimuthDeg) : undefined, elevationDeg: Number.isFinite(Number(connection.elevationDeg)) ? Number(connection.elevationDeg) : undefined, autoPlace: connection.autoPlace !== false, placementOverride: connection.placementOverride === true, pathLabel: connection.pathId,
       allowReverse: connection.allowReverse === true,
       variables: clone(connection.variables ?? {}),
     }));
   active.portRoutes = clone(design.portRoutes ?? active.portRoutes ?? []);
   active.routeSets = clone(design.routeSets ?? active.routeSets ?? []);
-  delete active.coherentDesign;
 }
 
 export function readActiveConfiguration(): any {

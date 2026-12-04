@@ -6,25 +6,10 @@ declare global {
 }
 const w: Record<string, any> = window;
 
-/**
- * Multi-State / Scenarios support (console-driven).
- *
- * Design intent remains canonical in `config.blocks`.
- * A scenario is a set of parameter overrides applied on top of blocks.
- *
- * Storage location (per configuration):
- *   config.scenarios: Array<{ id, name, weight, overrides: Record<string, any> }>
- *   config.activeScenarioId: string
- *
- * Override key format:
- *   "<blockId>.<paramKey>" (same as design-variables variableId)
- */
-
-import { expandBlocksToOpticalSystemRows } from '../data/block-schema.ts';
 import { loadSystemConfigurations, saveSystemConfigurations } from '../data/table-configuration.ts';
-import { tryLoadPersistedTableData as tryLoadPersistedOpticalSystemTableData } from '../data/table-optical-system.ts';
-import { requestRefreshBlockInspector } from './window-facade.ts';
-import type { Block, Configuration } from '../types/index.ts';
+import { primaryTraceRows } from '../data/optical-subsystems';
+import { getDesignVariableValue } from '../optimization/design-variables';
+import type { Configuration } from '../data/table-configuration';
 
 interface Scenario {
   id: string;
@@ -106,103 +91,6 @@ function findScenario(activeCfg: Configuration, scenarioId: string): Scenario | 
   return activeCfg.scenarios.find(s => s && String(s.id) === id) || null;
 }
 
-interface ParsedOverrideKey {
-  blockId: string;
-  key: string;
-}
-
-function parseOverrideKey(variableId: string): ParsedOverrideKey | null {
-  const s = String(variableId ?? '');
-  const dot = s.indexOf('.');
-  if (dot <= 0) return null;
-  const blockId = s.slice(0, dot);
-  const key = s.slice(dot + 1);
-  if (!blockId || !key) return null;
-  return { blockId, key };
-}
-
-function applyOverridesToBlocks(blocks: Block[], overrides: Record<string, any>): Block[] {
-  const cloned = cloneJson(blocks);
-  if (!Array.isArray(cloned)) return Array.isArray(blocks) ? blocks : [];
-  if (!isPlainObject(overrides)) return cloned;
-
-  const byId = new Map<string, Block>();
-  for (const b of cloned) {
-    const id = isPlainObject(b) ? String(b.blockId ?? '') : '';
-    if (id) byId.set(id, b);
-  }
-
-  for (const [varId, rawVal] of Object.entries(overrides)) {
-    const parsed = parseOverrideKey(varId);
-    if (!parsed) continue;
-    const blk = byId.get(String(parsed.blockId));
-    if (!blk || !isPlainObject((blk as any).parameters)) continue;
-
-    // Prefer numeric when possible.
-    const n = Number(rawVal);
-    (blk as any).parameters[parsed.key] = Number.isFinite(n) ? n : rawVal;
-  }
-
-  return cloned;
-}
-
-function preserveLegacySemidiaIntoExpandedRows(expandedRows: any[], legacyRows: any[]): void {
-  if (!Array.isArray(expandedRows) || !Array.isArray(legacyRows)) return;
-  const n = Math.min(expandedRows.length, legacyRows.length);
-  const hasValue = (v: any): boolean => {
-    if (v === null || v === undefined) return false;
-    const s = String(v).trim();
-    return s !== '';
-  };
-  const getLegacySemidia = (row: any): any => {
-    if (!row || typeof row !== 'object') return null;
-    return row.semidia ?? row['Semi Diameter'] ?? row['semi diameter'] ?? row.semiDiameter ?? row.semiDia;
-  };
-
-  for (let i = 0; i < n; i++) {
-    const e = expandedRows[i];
-    const l = legacyRows[i];
-    if (!e || typeof e !== 'object' || !l || typeof l !== 'object') continue;
-    const t = String(e['object type'] ?? e.object ?? '').trim().toLowerCase();
-    if (t === 'stop' || t === 'image') continue;
-    const lsRaw = getLegacySemidia(l);
-    if (hasValue(lsRaw)) e.semidia = lsRaw;
-  }
-}
-
-function pickLegacyRowsForSemidia(activeCfg: Configuration): any[] | null {
-  try {
-    const legacy = Array.isArray(activeCfg?.opticalSystem) ? activeCfg.opticalSystem : null;
-    if (legacy && legacy.length > 0) return legacy;
-  } catch (_) {}
-
-  // Fallback: current UI table snapshot (active config only).
-  try {
-    const rows = tryLoadPersistedOpticalSystemTableData();
-    return Array.isArray(rows) ? rows : null;
-  } catch (_) {
-    return null;
-  }
-}
-
-function expandActiveConfigWithScenario(activeCfg: Configuration, scenarioId?: string): ExpandResult {
-  if (!activeCfg || !Array.isArray(activeCfg.blocks)) return { rows: [], issues: [{ severity: 'fatal', phase: 'expand', message: 'Active config has no blocks.' }] };
-
-  ensureScenarioContainer(activeCfg);
-  const scn = findScenario(activeCfg, scenarioId || activeCfg.activeScenarioId || 'base');
-  const overrides = scn && isPlainObject(scn.overrides) ? scn.overrides : {};
-
-  const blocksToExpand = applyOverridesToBlocks(activeCfg.blocks, overrides);
-  const legacyRows = pickLegacyRowsForSemidia(activeCfg);
-  const expanded = expandBlocksToOpticalSystemRows(blocksToExpand);
-  try {
-    if (legacyRows && Array.isArray(expanded?.rows)) {
-      preserveLegacySemidiaIntoExpandedRows(expanded.rows, legacyRows);
-    }
-  } catch (_) {}
-  return expanded as ExpandResult;
-}
-
 function refreshUI(): void {
   try {
     if (w.ConfigurationManager && typeof w.ConfigurationManager.loadActiveConfigurationToTables === 'function') {
@@ -210,9 +98,6 @@ function refreshUI(): void {
     }
   } catch (_) {}
 
-  try {
-    requestRefreshBlockInspector(w);
-  } catch (_) {}
 
   try {
     if (w.meritFunctionEditor && typeof w.meritFunctionEditor.calculateMerit === 'function') {
@@ -259,7 +144,7 @@ export function setActiveScenario(scenarioId: string): ScenarioResult {
   activeCfg.activeScenarioId = String(scn.id);
 
   // Sync opticalSystem to the now-active scenario.
-  const expanded = expandActiveConfigWithScenario(activeCfg, scn.id);
+  const expanded = {rows: primaryTraceRows(activeCfg)};
   if (expanded && Array.isArray(expanded.rows)) {
     activeCfg.opticalSystem = expanded.rows;
   }
@@ -280,11 +165,12 @@ export function setOverride(scenarioId: string, variableId: string, value: any):
   if (!scn) return { ok: false, reason: `Scenario not found: ${scenarioId}` };
 
   if (!isPlainObject(scn.overrides)) scn.overrides = {};
+  if (getDesignVariableValue(activeCfg, variableId) === '') return {ok:false,reason:'Unknown prescription field'};
   scn.overrides[String(variableId)] = value;
 
   // Keep active scenario in sync if we changed it.
   if (String(activeCfg.activeScenarioId) === String(scn.id)) {
-    const expanded = expandActiveConfigWithScenario(activeCfg, scn.id);
+    const expanded = {rows: primaryTraceRows(activeCfg)};
     if (expanded && Array.isArray(expanded.rows)) {
       activeCfg.opticalSystem = expanded.rows;
     }
@@ -310,7 +196,7 @@ export function clearOverride(scenarioId: string, variableId: string): ScenarioR
   }
 
   if (String(activeCfg.activeScenarioId) === String(scn.id)) {
-    const expanded = expandActiveConfigWithScenario(activeCfg, scn.id);
+    const expanded = {rows: primaryTraceRows(activeCfg)};
     if (expanded && Array.isArray(expanded.rows)) {
       activeCfg.opticalSystem = expanded.rows;
     }
@@ -328,14 +214,14 @@ export function rebuildOpticalSystemFromActiveScenario(): ScenarioResult {
   if (!activeCfg) return { ok: false, reason: 'Active configuration not found.' };
 
   ensureScenarioContainer(activeCfg);
-  const expanded = expandActiveConfigWithScenario(activeCfg, activeCfg.activeScenarioId);
+  const expanded = {rows: primaryTraceRows(activeCfg)};
   if (expanded && Array.isArray(expanded.rows)) {
     activeCfg.opticalSystem = expanded.rows;
   }
 
   saveSystemConfigurationsRaw(systemConfig);
   refreshUI();
-  return { ok: true, issues: expanded.issues || [] };
+  return { ok: true };
 }
 
 // Global entrypoint

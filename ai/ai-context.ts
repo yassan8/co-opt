@@ -537,21 +537,9 @@ export async function getSystemContext() {
             } : null
         },
         system: systemDef,
-        // Design Intent summary (do not send full blocks verbatim; keep token-light)
-        designIntent: (activeCfg && Array.isArray(activeCfg.blocks)) ? {
-            blockCount: activeCfg.blocks.length,
-            blocks: activeCfg.blocks.slice(0, 80).map(b => ({
-                blockId: b?.blockId ?? null,
-                blockType: b?.blockType ?? null,
-                // Common parameters only
-                parameters: {
-                    glass: toStringOrNull(b?.parameters?.glass ?? b?.parameters?.material) ?? null,
-                    radius: toNumberOrNull(b?.parameters?.radius),
-                    thickness: toNumberOrNull(b?.parameters?.thickness),
-                    semiDiameter: toNumberOrNull(b?.parameters?.semiDiameter)
-                },
-                variables: b?.variables ? Object.keys(b.variables).slice(0, 30) : []
-            }))
+        designIntent: activeCfg ? {
+            systems: (activeCfg.opticalSubsystems ?? []).map(g => ({id:g.id, name:g.name, surfaces:g.rows?.length})),
+            connections: (activeCfg.subsystemConnections ?? []).map(link => ({from:link.from,to:link.to})),
         } : null,
         sources: sourceRows.map(s => ({
             id: toNumberOrNull(s?.id),

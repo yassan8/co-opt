@@ -1,3 +1,4 @@
+import { primaryTraceRows } from '../../data/optical-subsystems';
 import { uiText } from '../shared/ui-language';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Plotly from 'plotly.js-dist-min';
@@ -103,12 +104,7 @@ function getOpticalRowsFromHost(host: any): any[] {
       let snapshotRows = Array.isArray(activeConfig?.opticalSystem)
         ? activeConfig.opticalSystem.map((row: any) => row && typeof row === 'object' ? { ...row } : row)
         : [];
-      const metadata = activeConfig?.metadata && typeof activeConfig.metadata === 'object' ? activeConfig.metadata : null;
-      const preferImportedRows = snapshotRows.length > 0 && !!(metadata?.importRowsPreferred || metadata?.importAnalyzeMode);
-      if (!preferImportedRows && Array.isArray(activeConfig?.blocks) && activeConfig.blocks.length > 0 && typeof host.expandBlocksToOpticalSystemRows === 'function') {
-        const expanded = safeCall(() => host.expandBlocksToOpticalSystemRows(activeConfig.blocks), null as any);
-        if (Array.isArray(expanded?.rows) && expanded.rows.length > 0) snapshotRows = expanded.rows;
-      }
+      snapshotRows = primaryTraceRows(activeConfig) ?? snapshotRows;
       if (snapshotRows.length > 0) rows = snapshotRows;
     }
   } catch (_) {}

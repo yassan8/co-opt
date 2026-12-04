@@ -834,30 +834,6 @@ function __coopt_normalizeBlockDisplayType(blockType) {
     return raw;
 }
 
-function __coopt_isRenderableDesignIntentBlockType(blockType) {
-    const t = __coopt_normalizeBlockDisplayType(blockType).toLowerCase();
-    if (!t) return false;
-    return !(t === 'coordtrans' || t === 'coord trans' || t === 'coordinate transform' || t === 'coordinatebreak' || t === 'coordinate break');
-}
-
-function __coopt_getActiveDesignIntentBlocks() {
-    try {
-        const w = (typeof window !== 'undefined') ? window : null;
-        if (!w) return [];
-        const systemConfig = (typeof w.loadSystemConfigurationsFromTableConfig === 'function')
-            ? w.loadSystemConfigurationsFromTableConfig()
-            : ((typeof w.loadSystemConfigurations === 'function') ? w.loadSystemConfigurations() : null);
-        const activeId = systemConfig?.activeConfigId;
-        const activeCfg = Array.isArray(systemConfig?.configurations)
-            ? (systemConfig.configurations.find((cfg) => cfg && String(cfg.id) === String(activeId)) || systemConfig.configurations[0])
-            : null;
-        const blocks = Array.isArray(activeCfg?.blocks) ? activeCfg.blocks : [];
-        return blocks.filter((block) => block && __coopt_isRenderableDesignIntentBlockType(block.blockType));
-    } catch (_) {
-        return [];
-    }
-}
-
 function __coopt_vectorFromOriginEntry(entry) {
     const origin = entry?.origin || entry || {};
     return new THREE.Vector3(
@@ -972,93 +948,15 @@ function __coopt_getDesignIntentLabelStyle(blockType, blockId) {
     };
 }
 
-function __coopt_buildDesignIntentLabelDescriptors(opticalSystemData, surfaceOrigins) {
-    const descriptors = [];
-    const blocks = __coopt_getActiveDesignIntentBlocks();
-    const surfRangeByBlockId = __coopt_buildSurfRangeByBlockId(opticalSystemData);
-    const seenIds = new Set();
-    const displayCounts = new Map();
-
-    const objectAnchor = Array.isArray(surfaceOrigins) && surfaceOrigins.length > 0 ? __coopt_vectorFromOriginEntry(surfaceOrigins[0]) : null;
-    const imageAnchor = Array.isArray(surfaceOrigins) && surfaceOrigins.length > 0 ? __coopt_vectorFromOriginEntry(surfaceOrigins[surfaceOrigins.length - 1]) : null;
-
-    const pushDescriptor = (id, text, anchor, style = null, metadata = null) => {
-        const safeId = String(id ?? '').trim();
-        if (!safeId || !text || !anchor || !Number.isFinite(anchor.x) || !Number.isFinite(anchor.y) || !Number.isFinite(anchor.z)) return;
-        if (seenIds.has(safeId)) return;
-        seenIds.add(safeId);
-        descriptors.push({
-            id: safeId,
-            text: String(text),
-            anchor,
-            style: style || __coopt_getDesignIntentLabelStyle('', safeId),
-            blockType: String(metadata?.blockType ?? '').trim(),
-            isGap: metadata?.isGap === true,
-        });
-    };
-
-    if (blocks.length > 0) {
-        const findNeighborAnchor = (startIndex, direction) => {
-            for (let i = startIndex + direction; i >= 0 && i < blocks.length; i += direction) {
-                const block = blocks[i];
-                const blockType = __coopt_normalizeBlockDisplayType(block?.blockType);
-                const blockId = String(block?.blockId ?? '').trim();
-                if (blockType === 'ObjectSurface' && objectAnchor) return objectAnchor.clone();
-                if (blockType === 'ImageSurface' && imageAnchor) return imageAnchor.clone();
-                const range = blockId ? surfRangeByBlockId.get(blockId) : null;
-                if (range) {
-                    const idx = direction < 0 ? range.max : range.min;
-                    return __coopt_vectorFromOriginEntry(surfaceOrigins[idx]);
-                }
-            }
-            return null;
-        };
-
-        for (let i = 0; i < blocks.length; i += 1) {
-            const block = blocks[i];
-            const blockType = __coopt_normalizeBlockDisplayType(block?.blockType);
-            const blockId = String(block?.blockId ?? '').trim() || blockType || `Block-${i + 1}`;
-            let anchor = null;
-
-            if (blockType === 'ObjectSurface') {
-                continue;
-            } else if (blockType === 'ImageSurface') {
-                anchor = imageAnchor ? imageAnchor.clone() : null;
-            } else {
-                const range = surfRangeByBlockId.get(blockId);
-                if (range) {
-                    anchor = __coopt_averageOriginForRange(surfaceOrigins, range.min, range.max);
-                } else if (blockType === 'Gap' || blockType === 'AirGap') {
-                    const prevAnchor = findNeighborAnchor(i, -1);
-                    const nextAnchor = findNeighborAnchor(i, 1);
-                    if (prevAnchor && nextAnchor) anchor = prevAnchor.clone().lerp(nextAnchor, 0.5);
-                    else anchor = prevAnchor || nextAnchor;
-                }
-            }
-
-            const displayText = __coopt_makeSequentialDesignIntentLabel(displayCounts, blockType, blockId);
-            const labelStyle = __coopt_getDesignIntentLabelStyle(blockType, blockId);
-            pushDescriptor(blockId, displayText, anchor, labelStyle, {
-                blockType,
-                isGap: blockType === 'Gap' || blockType === 'AirGap',
-            });
-        }
-    }
-
-    if (descriptors.length > 0) return descriptors;
-
-    for (const [blockId, range] of surfRangeByBlockId.entries()) {
-        const anchor = __coopt_averageOriginForRange(surfaceOrigins, range.min, range.max);
-        if (/^Object(Surface|Plane)?/i.test(String(blockId))) continue;
-        const displayText = __coopt_makeSequentialDesignIntentLabel(displayCounts, '', blockId);
-        const displayBase = __coopt_getDesignIntentDisplayBase('', blockId);
-        pushDescriptor(blockId, displayText, anchor, __coopt_getDesignIntentLabelStyle('', blockId), {
-            blockType: displayBase,
-            isGap: displayBase === 'Gap',
-        });
-    }
-
-    return descriptors;
+function __coopt_buildDesignIntentLabelDescriptors(rows, origins) {
+    if (!Array.isArray(rows) || !Array.isArray(origins)) return [];
+    return rows.flatMap((row, index) => {
+        if (!origins[index]) return [];
+        const id = String(row.configurationSurfaceId ?? row.id ?? index);
+        const text = String(row.comment || row['object type'] || 'S' + (row.surfaceNumber ?? index));
+        return [{id, text, anchor:__coopt_vectorFromOriginEntry(origins[index]),
+            style:__coopt_getDesignIntentLabelStyle(row.surfType,id), blockType:row.surfType, isGap:false}];
+    });
 }
 
 function __coopt_addDesignIntentLabelPolyline(scene, points, color = 0x475569) {
@@ -1622,7 +1520,6 @@ function __coopt_expandPrincipalPointRangeForThinLensBack(opticalSystemData, ran
 }
 
 function __coopt_buildZoomGroupPrincipalPointDescriptors(opticalSystemData, surfaceOrigins, wavelengthUm = 0.5876, axis = 'YZ') {
-    const blocks = __coopt_getActiveDesignIntentBlocks();
     const surfRangeByBlockId = __coopt_buildSurfRangeByBlockId(opticalSystemData);
     const groups = new Map();
     const standaloneDisplayCounts = new Map();
@@ -1640,26 +1537,9 @@ function __coopt_buildZoomGroupPrincipalPointDescriptors(opticalSystemData, surf
         groups.set(groupKey, existing);
     };
 
-    for (let i = 0; i < blocks.length; i += 1) {
-        const block = blocks[i];
-        const blockType = String(block?.blockType ?? '').trim();
-        if (!__coopt_isPrincipalPointGroupBlockType(blockType)) continue;
-
-        const normalizedBlockType = __coopt_normalizeBlockDisplayType(blockType);
-        const zoomGroup = __coopt_getZoomGroupName(block);
-        const standaloneParaxialLabel = (!zoomGroup && normalizedBlockType === 'Paraxial')
-            ? __coopt_makeStandaloneParaxialPrincipalLabel(standaloneDisplayCounts)
-            : '';
-        if (!zoomGroup && !standaloneParaxialLabel) continue;
-
-        const blockId = String(block?.blockId ?? '').trim();
-        if (!blockId) continue;
-        const range = surfRangeByBlockId.get(blockId);
-        if (!range) continue;
-
-        const groupKey = zoomGroup || `__standalone_paraxial__:${blockId}`;
-        registerGroup(groupKey, zoomGroup || standaloneParaxialLabel, range, i);
-    }
+    opticalSystemData.forEach((surface, index) => {
+        if (surface.zoomGroup) registerGroup(surface.zoomGroup,surface.zoomGroup,{min:index,max:index},index);
+    });
 
     if (groups.size === 0) {
         const fallbackEntries = Array.from(surfRangeByBlockId.entries())

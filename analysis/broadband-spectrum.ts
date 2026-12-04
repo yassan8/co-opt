@@ -1,6 +1,6 @@
 import type { CoherentSourceSpec } from './coherent-assembly.ts';
 
-export type SpectralIntegration = 'legacy' | 'wavelength' | 'wavenumber';
+export type SpectralIntegration = 'wavelength' | 'wavenumber';
 export interface SpectralSample { wavelengthNm: number; frequencyHz: number; powerFraction: number; lineIndex: number }
 export interface SpectralTransferPoint { wavelengthNm: number; efficiency: number; phaseDeg: number }
 export interface SpectralTransfer {
@@ -52,11 +52,10 @@ export function spectralTransferAt(table: SpectralTransfer, wavelengthNm: number
 }
 
 export function sourceSpectrum(source: CoherentSourceSpec, requestedSamples?: number): SpectralSample[] {
-  const legacy = !source.spectralIntegration || source.spectralIntegration === 'legacy';
   const requested = requestedSamples ?? (source.kind === 'frequency-comb' ? source.lineCount : undefined) ?? source.spectralSamples ?? 1;
   if (!Number.isFinite(requested) || requested < 1) throw new Error('Spectral samples must be a positive number.');
-  if (!legacy && requested > 4097) throw new Error('Broadband quadrature supports at most 4097 samples per run.');
-  const count = Math.max(1, Math.min(legacy ? 129 : 4097, Math.round(requested)));
+  if (requested > 4097) throw new Error('Broadband quadrature supports at most 4097 samples per run.');
+  const count = Math.max(1, Math.round(requested));
   const c = 299_792_458;
   if (source.kind === 'frequency-comb') {
     const repetition = Math.max(1, source.repetitionRateHz ?? 100e6);
@@ -87,7 +86,7 @@ export function sourceSpectrum(source: CoherentSourceSpec, requestedSamples?: nu
       : Math.exp(-4 * Math.log(2) * ((wavelengthNm - source.centerWavelengthNm) / Math.max(1e-9, source.bandwidthFwhmNm)) ** 2);
     // Input density is per nm, even on a uniform 1/lambda grid: d lambda / d(1/lambda) = lambda².
     const jacobian = reciprocal ? wavelengthNm ** 2 : 1;
-    const endpoint = !legacy && count > 1 && (lineIndex === 0 || lineIndex === count - 1) ? 0.5 : 1;
+    const endpoint = count > 1 && (lineIndex === 0 || lineIndex === count - 1) ? 0.5 : 1;
     return { wavelengthNm, frequencyHz: c / (wavelengthNm * 1e-9), powerFraction: density * jacobian * endpoint, lineIndex };
   });
   const sum = raw.reduce((total, point) => total + point.powerFraction, 0);

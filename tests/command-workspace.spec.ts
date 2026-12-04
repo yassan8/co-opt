@@ -124,33 +124,17 @@ test('native MDI controls preserve command draft and transcript when collapsed a
   await command.getByTitle('元のサイズに戻す',{exact:true}).click();await expect(command).not.toHaveClass(/is-maximized/);
 });
 
-test('existing Lens blocks keep their identity; structural edits use a preserved copy', async ({page}) => {
+test('sequential surface commands update the same LDE prescription in place', async ({page}) => {
   await ready(page);
-  await page.evaluate(async () => {
-    const c=await import(String('/co-opt/data/table-configuration.ts'));
-    const s:any=c.loadSystemConfigurations();const cfg:any=s.configurations[0];
-    cfg.name='Existing block lens'; cfg.metadata={created:'',modified:'',locked:false}; cfg.systemData={};
-    cfg.blocks=[
-      {blockId:'obj',blockType:'ObjectSurface',parameters:{objectDistanceMode:'INF'},variables:{},metadata:{}},
-      {blockId:'stop',blockType:'Stop',parameters:{semiDiameter:5},variables:{},metadata:{}},
-      {blockId:'glass',blockType:'Lens',parameters:{frontRadius:50,backRadius:-50,centerThickness:5,material:'N-BK7'},variables:{},metadata:{}},
-      {blockId:'gap',blockType:'Gap',parameters:{thickness:45,material:'AIR'},variables:{},metadata:{}},
-      {blockId:'image',blockType:'ImageSurface',parameters:{},variables:{},metadata:{}},
-    ];
-    s.activeConfigId=cfg.id;c.saveSystemConfigurations(s);await c.loadActiveConfigurationToTables({applyToUI:true});
-    window.dispatchEvent(new CustomEvent('coopt:system-configurations-updated'));
-  });
-  await run(page,'RDY S2 80');
-  await expect(page.locator('.command-workspace__line.is-error')).toHaveCount(0);
-  let saved=await read(page);
-  expect(saved.system.configurations[0].blocks.find((b:any)=>b.blockId==='glass')?.parameters.frontRadius).toBe(80);
-  await run(page,'INS S3'); await expect(page.locator('.command-workspace__line.is-error').last()).toContainText('DUP');
-  const count=saved.system.configurations.length;
-  await run(page,'DUP; INS S3; RDY S3 100'); saved=await read(page);
-  await expect(page.locator('.command-workspace__line.is-error').last()).toContainText('DUP');
-  expect(saved.system.configurations).toHaveLength(count+1);
-  expect(Number(saved.document.rows[3].radius)).toBe(100);
-  expect(saved.system.configurations[0].blocks.find((b:any)=>b.blockId==='glass')?.parameters.frontRadius).toBe(80);
+  await run(page, 'LEN NEW; INS S1; RDY S1 80');
+  let saved = await read(page);
+  const count = saved.system.configurations.length;
+  await run(page,'INS S2; RDY S2 100');
+  saved = await read(page);
+  const cfg=saved.system.configurations.find((c:any)=>String(c.id)===String(saved.system.activeConfigId));
+  expect(saved.system.configurations).toHaveLength(count);
+  expect(cfg).not.toHaveProperty('blocks');
+  expect(cfg.opticalSubsystems[0].rows.map((r:any)=>Number(r.radius)).slice(1,3)).toEqual([80,100]);
 });
 
 test('MDI command window drags and resizes with the shared design in a compact workspace', async ({page}) => {
@@ -225,22 +209,18 @@ test('readable surface commands update the prescription from the console', async
   expect(Number((await read(page)).document.rows[1].radius)).toBe(48);
 });
 
-test('Design Intent owns surface data and commands preserve coordinate breaks and multi-face blocks', async ({page}) => {
+test('Design Intent owns surface data and commands preserve coordinate breaks and both lens surfaces', async ({page}) => {
   await ready(page);
   await page.evaluate(async () => {
     const c = await import(String('/co-opt/data/table-configuration.ts'));
     const system = c.loadSystemConfigurations();
     const cfg = system.configurations[0];
-    const block = (blockId: string, blockType: string, parameters: object) => ({ blockId, blockType, parameters, variables: {}, metadata: {} });
-    cfg.metadata = { locked: false };
-    cfg.systemData = {};
-    cfg.blocks = [
-      block('object', 'ObjectSurface', { objectDistanceMode: 'INF' }),
-      ...Array.from({length: 20}, (_, i) => block('flat-' + i, 'SingleSurface', { radius: 'INF', thickness: 0, material: 'AIR' })),
-      block('ct', 'CoordTrans', { decenterX: 2, decenterY: -3, decenterZ: 1, tiltX: 0, tiltY: 5, tiltZ: 0, order: 0, coordReturn: 'none', toSurf: 0 }),
-      block('glass', 'Lens', { frontRadius: 50, backRadius: -50, centerThickness: 4, material: 'N-BK7' }),
-      block('image', 'ImageSurface', {}),
-    ];
+    const surface=(id:number, extra:object={})=>({id, 'object type':'', surfType:'Spherical',radius:'INF',thickness:0,semidia:5,material:'AIR',...extra});
+    cfg.metadata = { locked:false }; cfg.blocks = [];
+    cfg.opticalSystem = [surface(0,{'object type':'Object',thickness:'INF'}),...Array.from({length:20},(_,i)=>surface(i+1)),
+      surface(21,{surfType:'CoordTrans',decenterX:2,decenterY:-3,decenterZ:1,tiltX:0,tiltY:5,tiltZ:0,order:0,coordReturn:'none',toSurf:0}),
+      surface(22,{radius:50,thickness:4,material:'N-BK7'}),surface(23,{radius:-50}),surface(24,{'object type':'Image'})];
+    cfg.opticalSubsystems=[{id:'sequential',name:'Test lens',source:'rows',rows:cfg.opticalSystem,visible:true,rotationDeg:[0,0,0],positionMm:[0,0,0]}];
     system.activeConfigId = cfg.id;
     c.saveSystemConfigurations(system);
     await c.loadActiveConfigurationToTables({applyToUI: true});
@@ -254,8 +234,7 @@ test('Design Intent owns surface data and commands preserve coordinate breaks an
   const navigator = page.getByRole('button', { name:'ナビゲーターを開く',exact:true });
   if (await navigator.count()) await navigator.first().click();
   await page.locator('.win-tree-leaf').filter({hasText:/^設計意図$/}).click();
-  await page.getByRole('tab',{name:'光学部品'}).click();
-  await expect(page.locator('#block-inspector')).toBeVisible();
+  await expect(page.getByRole('grid',{name:'Test lens'})).toBeVisible();
   await expect(consoleWindow.getByRole('table')).toHaveCount(0);
   await openCommands(page);
   await expect(editor).toHaveValue('SUR');
@@ -265,7 +244,7 @@ test('Design Intent owns surface data and commands preserve coordinate breaks an
   await expect.poll(async () => Number((await read(page)).document.rows[23].radius)).toBe(-65);
   const state = await read(page);
   expect(state.document.rows[21].decenterX).toBe(2);
-  expect(state.document.rows[23]._blockId).toBe('glass');
+  expect(state.document.rows[22].material).toBe('N-BK7');
   const pose = await page.evaluate(async () => {
     const trace = await import(String('/co-opt/raytracing/core/ray-tracing.ts'));
     const render = JSON.parse(localStorage.getItem('coopt.renderSyncRequest')!);
@@ -284,7 +263,7 @@ test('Design Intent owns surface data and commands preserve coordinate breaks an
     const render = window as any;
     const draw = render.drawOpticalSystemSurfaces;
     render.drawOpticalSystemSurfaces = (options: any) => {
-      const ct = options.opticalSystemData.find((row: any) => row._blockId === 'ct');
+      const ct = options.opticalSystemData.find((row: any) => row.surfType === 'CoordTrans');
       render.__drawnTransform = ct && [ct.decenterX, ct.decenterY, ct.decenterZ, ct.tiltY, ct.order];
       return draw(options);
     };

@@ -1,16 +1,27 @@
+import { setDesignVariableValue } from '../optimization/design-variables';
 import { resolveOptalixLayout, type OptalixInterferometerPrescription } from '../import-export/optalix-interferometer';
 import type { Configuration } from './table-configuration';
 
 export const subsystemColors = ['#64748b', '#1680bb', '#b65112', '#15805b'];
 
 export type Coordinates = [number, number, number];
+/** Interaction surface in a spatial scene. Exact lens prescriptions are stored in LDE rows. */
+export interface PhysicalSurface {
+  id: string;
+  type: import('./surface-schema').PhysicalSurfaceType;
+  label?: string;
+  pathId?: string;
+  parameters: Record<string, any>;
+  metadata?: Record<string, unknown>;
+  variables?: Record<string, any>;
+}
 export type OpticalSubsystem = {
   id: string;
   name: string;
   visible: boolean;
 } & (
     | { source: 'route'; setting: number; first: number; last: number }
-    | { source: 'rows'; rows: Configuration['opticalSystem']; positionMm: Coordinates; rotationDeg: Coordinates }
+    | { source: 'rows'; rows: Configuration['opticalSystem']; positionMm: Coordinates; rotationDeg: Coordinates; pathId?: string; rootTransformVariables?: Record<string, unknown> }
   );
 
 /** Common entrance and exit sections have one owner. Branch paths share their boundary vertices. */
@@ -98,6 +109,35 @@ export function lensSurface(id: number, role = '') {
 export function createRowSubsystem(name: string, rows: RowSubsystem['rows']): RowSubsystem {
   return { id: crypto.randomUUID(), source: 'rows', name, visible: true,
     rows:rows.map(row=>({...row,configurationSurfaceId:crypto.randomUUID()})), positionMm: [0, 0, 0], rotationDeg: [0, 0, 0] };
+}
+
+export function createSequentialPrescription(rows: RowSubsystem['rows']): RowSubsystem {
+  return { id: 'sequential', name: 'Optical system', source: 'rows', rows, visible: true,
+    positionMm: [0, 0, 0], rotationDeg: [0, 0, 0] };
+}
+
+/** Render and trace a stop on a powered surface at the same vertex as its refraction. */
+export function sequentialTraceRows(rows: Configuration['opticalSystem']): Configuration['opticalSystem'] {
+  return rows.flatMap((surface, index) => {
+    const row = { ...surface };
+    delete row.__commandStop;
+    if (!surface.__commandStop || row['object type'] === 'Stop' || index === 0 || index === rows.length - 1) return [row];
+    const stop = {...lensSurface(index, 'Stop'), semidia: surface.__commandStopSemidia ?? surface.semidia};
+    return [stop, row];
+  }).map((row, id) => ({...row, id}));
+}
+
+export function primaryTraceRows(config?: Pick<Configuration, 'opticalSubsystems' | 'scenarios' | 'activeScenarioId'> | null) {
+  const scenario = config?.scenarios?.find(s => String(s.id) === String(config.activeScenarioId));
+  let groups = config?.opticalSubsystems;
+  if (groups && scenario?.overrides && Object.keys(scenario.overrides).length) {
+    groups = structuredClone(groups);
+    for (const [field, value] of Object.entries(scenario.overrides)) {
+      setDesignVariableValue({opticalSubsystems:groups}, field, value);
+    }
+  }
+  const primary = groups?.find(group => group.id === 'sequential');
+  return primary?.source === 'rows' ? sequentialTraceRows(primary.rows) : undefined;
 }
 
 type NativeSurface = OptalixInterferometerPrescription['routes'][number]['surfaces'][number];

@@ -214,7 +214,7 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
         append([{tone:'result',text:'測定鏡の変位を反映しました。'}]); setInput(''); refresh(); return;
       }
       const plan = planCommands(raw, current.document, sessionRef.current, { ...browserCommandServices, text: commandMessage });
-      if (currentLensTarget() && plan.changed) throw Error('Use an LDE command for the selected subsystem surface, or LDE CLEAR to edit the main prescription.');
+      if (currentLensTarget() && currentLensTarget()?.groupId !== 'sequential' && plan.changed) throw Error('Use an LDE command for the selected subsystem surface, or LDE CLEAR to edit the main prescription.');
       await commitCommandPlan(plan, current.configId);
       designCommitted = plan.changed;
       sessionRef.current = plan.session; setSession(plan.session);

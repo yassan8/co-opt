@@ -1,3 +1,6 @@
+import { lensFields, lensValueState } from '../data/configuration-lens-values';
+import { cellControl } from '../data/lens-cell-controls';
+import { createSequentialPrescription } from '../data/optical-subsystems';
 
 /**
  * AI Assistant Module
@@ -6,8 +9,6 @@
 
 import { getSystemContext } from './ai-context.ts';
 import { installAppearance } from '../src/shared/appearance.ts';
-import { requestRefreshBlockInspector } from '../core/window-facade.ts';
-import { BLOCK_SCHEMA_VERSION, expandBlocksToOpticalSystemRows, deriveBlocksFromLegacyOpticalSystemRows } from '../data/block-schema.ts';
 import {
     loadSystemConfigurations as loadSystemConfigurationsFromTableConfig,
     saveSystemConfigurations as saveSystemConfigurationsFromTableConfig
@@ -127,20 +128,14 @@ const SYSTEM_INSTRUCTIONS_JA = `あなたは「co-opt」（ブラウザで動作
         - もし diagnostics.steps がすべて ok=true なのにユーザーが「計算が失敗する」と言っている場合、原因は paraxial/seidel 以外（例: Wavefront/OPD/PSF/Spot/最適化）にある可能性が高いです。
             その場合は context.runtimeDiagnostics（wavefront/opdLastRay/psfError など）があれば必ず引用し、どの機能が失敗しているかを切り分けてください。
 - context.system[].material が "AIR" の行は「空気（材料指定なし）」として正常です。ガラス未指定と断定しないでください。
-- Design Intent（blocks）上の material 系キーはガラス名の文字列です（例: Lens.material, Doublet.material1/material2, Triplet.material1/material2/material3）。
-    - これらは数値ではなく離散(categorical)変数として Optimize(V) 対象にできます。"non-numeric" だからといって最適化不可とは限りません。
-    - ただし Lens/Doublet/Triplet の material* に "AIR" を提案・設定しないでください（空気はレンズ材として不正）。
-    - 材料変更は set_block_param で parameters 側（key=material/material1/material2/material3）を更新してください。
 - object は height ではなく xHeightAngle / yHeightAngle（フィールド定義）を主に使います。
 - 口径は context.system[].semidia（光学系テーブルの semidia 列）です。
 - 半径は context.system[].radius が数値、数値でない場合は context.system[].radiusRaw（例: "INF"）になります。null=欠落と決めつけないでください。
 
 設計変更について:
-- Design Intent（blocks）を最優先に維持してください。基本はブロックパラメータ更新→展開（Expanded Optical System）です。
+- LDEの対象面は set_surface_field で編集してください。
 - ユーザーが「〜を〜に変更」「set_*」「Surf/面番号指定」「semidia/semiDiameter/radius/thickness/material 等の値変更」を求めた場合は、必ずツール関数を呼んで“実際に反映”してください。文章だけで「変更します」と宣言して終わらないでください。
-- blockId が不明でも、Surf（0-index）が指定されていれば set_block_param の surf を使って対象ブロックを解決できます。
-- blocks が存在する場合は set_block_param を必ず優先し、set_surface_field は「blocks が無い場合のみ」のフォールバックとして使ってください。
-- 「全てのconfig / all configurations」に同じ変更を適用したい場合は、set_block_param に applyToAllConfigs=true を指定してください（blockId が config 間で一致しない場合があるので、surf 指定が安全です）。
+- 全構成に同じ変更を適用する場合は applyToAllConfigs を指定してください。
 - 変更できない/失敗した場合は、理由を1行で述べ、次に必要な情報を最大1つだけ質問してください。
 - 変更しない場合は、適用可能な具体値を含む提案（または ACTION_PLAN_JSON）を返してください。
 
@@ -185,7 +180,6 @@ async function refreshUIInWindow(targetWin) {
             });
         }
     } catch (_) {}
-    try { requestRefreshBlockInspector(w); } catch (_) {}
     try {
         if (w.meritFunctionEditor && typeof w.meritFunctionEditor.calculateMerit === 'function') {
             w.meritFunctionEditor.calculateMerit();
@@ -210,100 +204,6 @@ function shouldForceToolCallForRequest(userText) {
     return patterns.some(r => r.test(t));
 }
 
-function findNthLensBlockId(cfg, lensIndex1Based) {
-    const n = Number(lensIndex1Based);
-    if (!Number.isInteger(n) || n <= 0) return null;
-    const blocks = cfg?.blocks;
-    if (!Array.isArray(blocks) || blocks.length === 0) return null;
-    const lensBlocks = blocks.filter(b => b && (b.blockType === 'Lens' || b.blockType === 'PositiveLens' || b.blockType === 'Paraxial'));
-    const b = lensBlocks[n - 1];
-    const id = typeof b?.blockId === 'string' ? b.blockId.trim() : '';
-    return id || null;
-}
-
-async function maybeApplyLensAsphereRequest(userText) {
-    const t = String(userText || '');
-    // Must explicitly be an asphere request to avoid surprising edits.
-    if (!/(非球面|aspher(e|ic))/i.test(t)) return null;
-
-    const wantsAllConfigs = /(全(て)?|全部|すべて|all)\s*(system\s*)?config/i.test(t);
-
-    // Examples:
-    // - "Lens-3 R1を非球面化"
-    // - "Lens 3 R2 を aspheric"
-    // - "レンズ3 R1 非球面"
-    const m = t.match(/(?:\bLens\b|レンズ)\s*[-#]?\s*(\d+)\s*(?:の)?\s*R\s*([12])\b/i);
-    if (!m) return null;
-
-    const lensIndex = Number(m[1]);
-    const rNum = Number(m[2]);
-    if (!Number.isInteger(lensIndex) || lensIndex <= 0) return null;
-    if (!(rNum === 1 || rNum === 2)) return null;
-
-    const systemConfig = loadSystemConfigurations();
-    const cfg = getActiveConfig(systemConfig);
-    if (!systemConfig || !cfg) return null;
-    if (!Array.isArray(cfg.blocks) || cfg.blocks.length === 0) return null;
-
-    const prefix = (rNum === 1) ? 'front' : 'back';
-    const applyToOneConfigInPlace = (oneCfg) => {
-        try {
-            const blockId = findNthLensBlockId(oneCfg, lensIndex);
-            if (!blockId) return { ok: false, configId: oneCfg?.id, error: `Lens-${lensIndex} not found in blocks` };
-
-            const blocks = deepClone(oneCfg.blocks);
-            const b = Array.isArray(blocks) ? blocks.find(x => x && String(x.blockId) === String(blockId)) : null;
-            if (!b) return { ok: false, configId: oneCfg?.id, error: `blockId not found: ${blockId}` };
-
-            if (!isPlainObject(b.parameters)) b.parameters = {};
-            b.parameters[`${prefix}SurfType`] = 'Aspheric even';
-            b.parameters[`${prefix}Conic`] = 0;
-
-            oneCfg.blocks = blocks;
-
-            // Re-expand for legacy/UI views.
-            const preservedThickness = pickPreservedObjectThickness(oneCfg, systemConfig);
-            const legacyRows = Array.isArray(oneCfg?.opticalSystem) ? oneCfg.opticalSystem : null;
-            const exp = expandBlocksToOpticalSystemRows(oneCfg.blocks);
-            if (exp && Array.isArray(exp.rows)) {
-                if (legacyRows && legacyRows.length > 0) {
-                    preserveLegacySemidiaIntoExpandedRows(exp.rows, legacyRows);
-                }
-                if (preservedThickness !== undefined && exp.rows[0] && typeof exp.rows[0] === 'object') {
-                    exp.rows[0].thickness = preservedThickness;
-                }
-                oneCfg.opticalSystem = exp.rows;
-            }
-
-            return { ok: true, configId: oneCfg?.id, blockId };
-        } catch (e) {
-            return { ok: false, configId: oneCfg?.id, error: String(e?.message || e) };
-        }
-    };
-
-    if (wantsAllConfigs) {
-        const results = [];
-        for (const c of systemConfig.configurations || []) {
-            results.push(applyToOneConfigInPlace(c));
-        }
-        await saveAndRefreshUI(systemConfig);
-        const okCount = results.filter(r => r.ok).length;
-        const ngCount = results.length - okCount;
-        if (okCount > 0 && ngCount === 0) {
-            return `全configの Lens-${lensIndex} の R${rNum}（${prefix}）を非球面（Aspheric even）に設定しました。`;
-        }
-        return `全configへ適用: ok=${okCount}, ng=${ngCount}。Lens-${lensIndex} が存在しないconfigがある可能性があります。`;
-    }
-
-    const single = applyToOneConfigInPlace(cfg);
-    if (!single.ok) return `⚠️ Lens-${lensIndex} を blocks から特定できませんでした。`;
-    await saveAndRefreshUI(systemConfig);
-    return `Lens-${lensIndex} の R${rNum}（${prefix}）を非球面（Aspheric even）に設定しました。`;
-}
-
-/**
- * Initialize the AI Assistant
- */
 export function initAIAssistant() {
     if (__aiAssistantInitialized) return;
     __aiAssistantInitialized = true;
@@ -893,11 +793,7 @@ function attachEventListeners() {
         }
 
         // Deterministic Lens-Rx aspherize (avoids ambiguous surface index mapping).
-        const localAsphereApplied = await maybeApplyLensAsphereRequest(text);
-        if (localAsphereApplied) {
-            updateMessage(thinkingMsgId, { content: localAsphereApplied });
-            return;
-        }
+
 
         const contextJson = JSON.stringify(context);
 
@@ -1199,12 +1095,7 @@ function buildOpticalSystemOverview(context) {
     }
     lines.push(`- Media: AIR rows=${airCount}, glass kinds=${glassSet.size}${glassSet.size ? ` (${Array.from(glassSet).slice(0, 6).join(', ')}${glassSet.size > 6 ? ', …' : ''})` : ''}`);
 
-    if (di && typeof di === 'object') {
-        const bc = (typeof di.blockCount === 'number') ? di.blockCount : null;
-        lines.push(`- Design Intent (blocks): ${bc !== null ? bc : 'n/a'} block(s)`);
-    } else {
-        lines.push('- Design Intent (blocks): not available (surface-only / import mode の可能性)');
-    }
+    if (di) lines.push('- Optical systems: '+(di.systems?.length ?? 0)+', connections: '+(di.connections?.length ?? 0));
 
     // Source / Object
     if (sources.length) {
@@ -1290,87 +1181,8 @@ async function maybeApplyStopSemiDiameterAllConfigs(userText) {
     const value = Number(mVal[1]);
     if (!Number.isFinite(value) || value <= 0) return null;
 
-    const systemConfig = loadSystemConfigurations();
-    const cfgActive = getActiveConfig(systemConfig);
-    if (!systemConfig || !cfgActive) return '❌ Error: systemConfigurations / active configuration not found';
-
-    const results = [];
-    for (const c of systemConfig.configurations || []) {
-        try {
-            if (!Array.isArray(c.blocks) || c.blocks.length === 0) {
-                results.push({ ok: false, configId: c?.id, error: 'no blocks' });
-                continue;
-            }
-            const exp = expandBlocksToOpticalSystemRows(c.blocks);
-            const row = exp?.rows?.[surf];
-            const blockId = row?._blockId;
-            const blockType = row?._blockType;
-            if (!blockId) {
-                results.push({ ok: false, configId: c?.id, error: `surf=${surf} has no _blockId` });
-                continue;
-            }
-            if (blockType !== 'Stop') {
-                results.push({ ok: false, configId: c?.id, error: `surf=${surf} is not Stop (blockType=${String(blockType)})` });
-                continue;
-            }
-
-            const blocks = deepClone(c.blocks);
-            const b = blocks.find(x => x && String(x.blockId) === String(blockId));
-            if (!b) {
-                results.push({ ok: false, configId: c?.id, error: `blockId not found: ${String(blockId)}` });
-                continue;
-            }
-            if (String(b.blockType || '').trim() !== 'Stop') {
-                results.push({ ok: false, configId: c?.id, error: `blockId=${String(blockId)} is not Stop` });
-                continue;
-            }
-
-            if (!isPlainObject(b.parameters)) b.parameters = {};
-            b.parameters.semiDiameter = value;
-
-            // Best-effort keep variables in sync for legacy tooling.
-            if (!isPlainObject(b.variables)) b.variables = {};
-            const existing = b.variables.semiDiameter;
-            if (isPlainObject(existing)) existing.value = value;
-            else b.variables.semiDiameter = { value };
-
-            c.blocks = blocks;
-
-            // Re-expand derived table.
-            const preservedThickness = pickPreservedObjectThickness(c, systemConfig);
-            const legacyRows = Array.isArray(c?.opticalSystem) ? c.opticalSystem : null;
-            const exp2 = expandBlocksToOpticalSystemRows(c.blocks);
-            if (exp2 && Array.isArray(exp2.rows)) {
-                if (legacyRows && legacyRows.length > 0) {
-                    preserveLegacySemidiaIntoExpandedRows(exp2.rows, legacyRows);
-                }
-                if (preservedThickness !== undefined && exp2.rows[0] && typeof exp2.rows[0] === 'object') {
-                    exp2.rows[0].thickness = preservedThickness;
-                }
-                c.opticalSystem = exp2.rows;
-            }
-
-            results.push({ ok: true, configId: c?.id, blockId: String(blockId) });
-        } catch (e) {
-            results.push({ ok: false, configId: c?.id, error: e?.message || String(e) });
-        }
-    }
-
-    await saveAndRefreshUI(systemConfig);
-
-    const okCount = results.filter(r => r.ok).length;
-    const total = results.length;
-    const fail = results.filter(r => !r.ok);
-    const failPreview = fail.slice(0, 3).map(r => `- ${String(r.configId)}: ${r.error}`);
-
-    return [
-        `Surf ${surf}（Stop）のsemiDiameterを${value}に変更しました（全config）。`,
-        '',
-        '---',
-        '(適用ログ)',
-        `- set_block_param(all configs): ok=${okCount}/${total}${fail.length ? ` fail=${fail.length}` : ''}`,
-        ...(failPreview.length ? failPreview : [])
-    ].join('\n');
+    await tool_set_surface_field({ surf, key: 'semidia', value, applyToAllConfigs: true, stopOnly: true });
+    return `全構成の指定絞り面の半径を ${value} mm に設定しました。`;
 }
 
 function isPsfLastResultSummaryRequest(text) {
@@ -1658,32 +1470,15 @@ function buildGeminiTools() {
     return [{
         functionDeclarations: [
             {
-                name: 'set_block_param',
-                description: 'Design Intent (blocks) の特定ブロックのパラメータ/変数を更新し、blocks→expanded optical system に再展開してUIへ反映します。',
-                parameters: {
-                    type: 'object',
-                    properties: {
-                        blockId: { type: 'string', description: '対象ブロックの blockId（不明な場合は surf を指定可）' },
-                        surf: { type: 'integer', description: '0-based surface index（expanded optical system の行）。blockId が不明な場合に使用' },
-                        applyToAllConfigs: { type: 'boolean', description: 'true の場合、全ての configuration に同じ変更を適用します（surf 指定推奨）' },
-                        section: { type: 'string', enum: ['parameters', 'variables'], description: '更新先: parameters または variables' },
-                        key: { type: 'string', description: '更新キー（blockTypeに依存。例: Lens=frontRadius/backRadius/centerThickness/material、asphere=frontSurfType/frontConic/frontCoef1..10、Doublet=radius1..3/material1..2、Triplet=radius1..4/material1..3、Stop=semiDiameter、AirGap=thickness）' },
-                        value: { description: '新しい値（数値または文字列）' }
-                    },
-                    // Note: Gemini functionDeclarations schema does not support JSON Schema anyOf.
-                    // We enforce "blockId or surf" in tool_set_block_param.
-                    required: ['section', 'key', 'value']
-                }
-            },
-            {
                 name: 'set_surface_field',
-                description: 'フォールバック: Expanded Optical System の表（active config opticalSystem）上の特定面のフィールドを更新します（blocks が無い場合など）。',
+                description: '指定したLDEの面を編集します。',
                 parameters: {
                     type: 'object',
                     properties: {
+                        groupId: {type: 'string', description: 'LDE optical system ID'},
                         surf: { type: 'integer', description: '0-based surface index' },
                         key: { type: 'string', description: '更新キー（例: radius, thickness, material, semidia, conic）' },
-                        applyToAllConfigs: { type: 'boolean', description: 'true の場合、全ての configuration に同じ変更を適用します（blocks がある場合は可能な限り blocks に同期）' },
+                        applyToAllConfigs: { type: 'boolean', description: 'true の場合、全ての configuration に同じ変更を適用します' },
                         value: { description: '新しい値（数値または文字列）' }
                     },
                     required: ['surf', 'key', 'value']
@@ -1707,11 +1502,11 @@ function buildGeminiTools() {
             },
             {
                 name: 'apply_optical_system_rows',
-                description: 'Optical System（surface rows）を active configuration に取り込み、可能なら Design Intent（blocks）へ自動変換してUIへ反映します。文献の処方表を行配列に整形した後に適用する用途。',
+                description: '光学処方の面データを指定した光学系のLDEに適用します。',
                 parameters: {
                     type: 'object',
                     properties: {
-                        applyToAllConfigs: { type: 'boolean', description: 'true の場合、全ての configuration の opticalSystem を同じ rows に置換します（blocksの自動変換も試みます）' },
+                        applyToAllConfigs: { type: 'boolean', description: 'true の場合、全ての configuration の opticalSystem を同じ rows に置換します' },
                         rows: {
                             type: 'array',
                             description: 'Optical system rows (Surf 0..N-1). Each row may include: object type, radius, thickness, semidia, material, surfType, conic, coef1..coef10, comment',
@@ -1822,9 +1617,7 @@ async function runGeminiConversationWithTools({ systemInstruction, contents, api
         for (const c of calls) {
             let result = null;
             try {
-                if (c.name === 'set_block_param') {
-                    result = await tool_set_block_param(c.args);
-                } else if (c.name === 'set_surface_field') {
+                if (c.name === 'set_surface_field') {
                     result = await tool_set_surface_field(c.args);
                 } else if (c.name === 'set_surface_color') {
                     result = await tool_set_surface_color(c.args);
@@ -1898,39 +1691,16 @@ function buildOpenAITools() {
         {
             type: 'function',
             function: {
-                name: 'set_block_param',
-                description: 'Design Intent (blocks) の特定ブロックのパラメータ/変数を更新し、blocks→expanded optical system に再展開してUIへ反映します。',
-                parameters: {
-                    type: 'object',
-                    additionalProperties: false,
-                    properties: {
-                        blockId: { type: 'string', description: '対象ブロックの blockId（不明な場合は surf を指定可）' },
-                        surf: { type: 'integer', description: '0-based surface index（expanded optical system の行）。blockId が不明な場合に使用' },
-                        applyToAllConfigs: { type: 'boolean', description: 'true の場合、全ての configuration に同じ変更を適用します（surf 指定推奨）' },
-                        section: { type: 'string', enum: ['parameters', 'variables'], description: '更新先: parameters または variables' },
-                        key: { type: 'string', description: '更新キー（blockTypeに依存。例: Lens=frontRadius/backRadius/centerThickness/material、asphere=frontSurfType/frontConic/frontCoef1..10、Doublet=radius1..3/material1..2、Triplet=radius1..4/material1..3、Stop=semiDiameter、AirGap=thickness）' },
-                        value: { description: '新しい値（数値または文字列）' }
-                    },
-                    required: ['section', 'key', 'value'],
-                    anyOf: [
-                        { required: ['blockId'] },
-                        { required: ['surf'] }
-                    ]
-                }
-            }
-        },
-        {
-            type: 'function',
-            function: {
                 name: 'set_surface_field',
-                description: 'フォールバック: Expanded Optical System の表（active config opticalSystem）上の特定面のフィールドを更新します（blocks が無い場合など）。',
+                description: '指定したLDEの面を編集します。',
                 parameters: {
                     type: 'object',
                     additionalProperties: false,
                     properties: {
+                        groupId: {type: 'string', description: 'LDE optical system ID'},
                         surf: { type: 'integer', description: '0-based surface index' },
                         key: { type: 'string', description: '更新キー（例: radius, thickness, material, semidia, conic）' },
-                        applyToAllConfigs: { type: 'boolean', description: 'true の場合、全ての configuration に同じ変更を適用します（blocks がある場合は可能な限り blocks に同期）' },
+                        applyToAllConfigs: { type: 'boolean', description: 'true の場合、全ての configuration に同じ変更を適用します' },
                         value: { description: '新しい値（数値または文字列）' }
                     },
                     required: ['surf', 'key', 'value']
@@ -1967,12 +1737,13 @@ function buildOpenAITools() {
             type: 'function',
             function: {
                 name: 'apply_optical_system_rows',
-                description: 'Optical System（surface rows）を active configuration に取り込み、可能なら Design Intent（blocks）へ自動変換してUIへ反映します。文献の処方表を行配列に整形した後に適用する用途。',
+                description: 'Optical System（surface rows）を active configuration に取り込み、LDEへ反映します。文献の処方表を行配列に整形した後に適用する用途。',
                 parameters: {
                     type: 'object',
                     additionalProperties: false,
                     properties: {
                         applyToAllConfigs: { type: 'boolean', description: 'true の場合、全ての configuration の opticalSystem を同じ rows に置換します（blocksの自動変換も試みます）' },
+                        groupId: {type:'string',description:'複数の光学系がある場合に編集する光学系のID'},
                         rows: { type: 'array', items: { type: 'object' }, description: 'Optical system rows (Surf 0..N-1). Each row may include: object type, radius, thickness, semidia, material, surfType, conic, coef1..coef10, comment' }
                     },
                     required: ['rows']
@@ -2011,51 +1782,21 @@ async function tool_apply_optical_system_rows(args) {
     const rowsNorm = normalizeImportedOpticalRows(rowsIn);
     if (!Array.isArray(rowsNorm) || rowsNorm.length === 0) throw new Error('rows must be a non-empty array');
 
-    const targets = applyToAllConfigs ? (systemConfig.configurations || []) : [cfg];
-    const perCfg = [];
-
-    for (const c of targets) {
-        try {
-            const legacyRows = normalizeImportedOpticalRows(rowsNorm);
-            c.opticalSystem = legacyRows;
-
-            // Best-effort: derive Blocks (Design Intent) from legacy rows.
-            const derived = deriveBlocksFromLegacyOpticalSystemRows(legacyRows);
-            const issues = Array.isArray(derived?.issues) ? derived.issues : [];
-            const hasFatal = issues.some(i => i && i.severity === 'fatal');
-
-            if (!hasFatal && Array.isArray(derived?.blocks) && derived.blocks.length > 0) {
-                c.schemaVersion = c.schemaVersion || BLOCK_SCHEMA_VERSION;
-                c.blocks = derived.blocks;
-
-                // Re-expand from blocks so provenance is consistent.
-                const exp = expandBlocksToOpticalSystemRows(c.blocks);
-                if (exp && Array.isArray(exp.rows)) {
-                    try { preserveLegacySemidiaIntoExpandedRows(exp.rows, legacyRows); } catch (_) {}
-                    try {
-                        const objT = legacyRows?.[0]?.thickness;
-                        const s = String(objT ?? '').trim();
-                        if (s !== '' && exp.rows[0] && typeof exp.rows[0] === 'object') exp.rows[0].thickness = objT;
-                    } catch (_) {}
-                    c.opticalSystem = exp.rows;
-                }
-
-                if (!c.metadata || typeof c.metadata !== 'object') c.metadata = {};
-                c.metadata.importAnalyzeMode = false;
-            } else {
-                // Keep legacy surface workflow; mark that blocks were not derived.
-                if (!c.metadata || typeof c.metadata !== 'object') c.metadata = {};
-                c.metadata.importAnalyzeMode = true;
-            }
-
-            perCfg.push({ ok: true, configId: c?.id, blocksDerived: !hasFatal && Array.isArray(derived?.blocks) && derived.blocks.length > 0, issues });
-        } catch (e) {
-            perCfg.push({ ok: false, configId: c?.id, error: e?.message || String(e) });
+    const { commitSubsystemChange } = await import('../src/app/configuration-lens-session');
+    const appliedToConfigs: Array<{ok:boolean;configId:unknown}> = [];
+    commitSubsystemChange(project => {
+        const configs = applyToAllConfigs ? project.configurations : project.configurations.filter(config => String(config.id) === String(cfg.id));
+        for (const config of configs) {
+            if (config.metadata?.locked) throw new Error('The configuration is locked.');
+            const groups = config.opticalSubsystems ?? [];
+            const group = args.groupId ? groups.find(item => item.id === args.groupId) : groups.length === 1 ? groups[0] : undefined;
+            if (group?.source === 'rows') group.rows = structuredClone(rowsNorm);
+            else if (!args.groupId && !groups.length && !config.interferometerPrescription) config.opticalSubsystems = [createSequentialPrescription(structuredClone(rowsNorm))];
+            else throw new Error('Select a row-based optical system using groupId.');
+            appliedToConfigs.push({ok:true, configId:config.id});
         }
-    }
-
-    await saveAndRefreshUI(systemConfig);
-    return { ok: perCfg.some(r => r.ok), applyToAllConfigs, appliedToConfigs: perCfg };
+    }, 'Apply surface prescription');
+    return {ok:true,applyToAllConfigs,appliedToConfigs};
 }
 
 // Debug-only export: allows deterministic smoke tests without calling external LLM APIs.
@@ -2089,172 +1830,6 @@ function getActiveConfig(systemConfig) {
         || null;
 }
  
-function pickPreservedObjectThickness(cfg, systemConfig) {
-    try {
-        const hasObjectSurface = Array.isArray(cfg?.blocks) && cfg.blocks.some(b => String(b?.blockType ?? '').trim() === 'ObjectSurface');
-        if (hasObjectSurface) return undefined;
-    } catch (_) {}
-
-    // Prefer persisted config.opticalSystem[0].thickness.
-    try {
-        const v = cfg?.opticalSystem?.[0]?.thickness;
-        const s = String(v ?? '').trim();
-        if (s !== '') return v;
-    } catch (_) {}
-
-    // If this is the active config, fall back to current UI table snapshot.
-    try {
-        if (systemConfig && String(systemConfig.activeConfigId) === String(cfg?.id)) {
-            const rows = tryLoadPersistedOpticalSystemTableData();
-            if (rows) {
-                const v = rows?.[0]?.thickness;
-                const s = String(v ?? '').trim();
-                if (s !== '') return v;
-            }
-        }
-    } catch (_) {}
-
-    return undefined;
-}
-
-function pickLegacyRowsForSemidia(cfg, systemConfig) {
-    try {
-        if (Array.isArray(cfg?.opticalSystem) && cfg.opticalSystem.length) return cfg.opticalSystem;
-    } catch (_) {}
-
-    // If this is the active config, fall back to current UI table snapshot.
-    try {
-        if (systemConfig && String(systemConfig.activeConfigId) === String(cfg?.id)) {
-            const rows = tryLoadPersistedOpticalSystemTableData();
-            if (Array.isArray(rows) && rows.length) return rows;
-        }
-    } catch (_) {}
-
-    return null;
-}
-
-function preserveLegacySemidiaIntoExpandedRows(expandedRows, legacyRows) {
-    if (!Array.isArray(expandedRows) || !Array.isArray(legacyRows)) return;
-    const n = Math.min(expandedRows.length, legacyRows.length);
-    const hasValue = (v) => {
-        if (v === null || v === undefined) return false;
-        const s = String(v).trim();
-        return s !== '';
-    };
-    const getLegacySemidia = (row) => {
-        if (!row || typeof row !== 'object') return null;
-        return row.semidia ?? row['Semi Diameter'] ?? row['semi diameter'] ?? row.semiDiameter ?? row.semiDia;
-    };
-
-    for (let i = 0; i < n; i++) {
-        const e = expandedRows[i];
-        const l = legacyRows[i];
-        if (!e || typeof e !== 'object' || !l || typeof l !== 'object') continue;
-        const t = String(e['object type'] ?? e.object ?? '').trim().toLowerCase();
-        if (t === 'stop' || t === 'image') continue;
-        const lsRaw = getLegacySemidia(l);
-        if (hasValue(lsRaw)) e.semidia = lsRaw;
-    }
-}
-
-async function saveAndRefreshUI(systemConfig) {
-    try {
-        if (typeof localStorage !== 'undefined') {
-            saveSystemConfigurationsFromTableConfig(systemConfig);
-        }
-    } catch (_) {}
-
-    const pickUIWindow = () => {
-        try {
-            // Prefer current window if it owns the UI.
-            if (window.ConfigurationManager || window.tableOpticalSystem) return window;
-        } catch (_) {}
-        try {
-            // In popup mode, the actual UI tables live in the opener.
-            if (window.opener && !window.opener.closed) return window.opener;
-        } catch (_) {}
-        return window;
-    };
-
-    const uiWin = pickUIWindow();
-
-    // If we're running in a popup, ask the opener to refresh itself as well.
-    try {
-        if (window.opener && !window.opener.closed) {
-            const origin = (typeof window.location?.origin === 'string' && window.location.origin && window.location.origin !== 'null')
-                ? window.location.origin
-                : '*';
-            window.opener.postMessage({ type: COOPT_AI_REFRESH_MESSAGE_TYPE }, origin);
-        }
-    } catch (_) {}
-
-    await refreshUIInWindow(uiWin);
-}
-
-const buildRangeKeys = (prefix, start, end) => {
-    const out = [];
-    for (let i = start; i <= end; i++) out.push(`${prefix}${i}`);
-    return out;
-};
-
-const LENS_KEYS = new Set([
-    'frontRadius',
-    'backRadius',
-    'centerThickness',
-    'material',
-    'frontSurfType',
-    'backSurfType',
-    'frontConic',
-    'backConic',
-    ...buildRangeKeys('frontCoef', 1, 10),
-    ...buildRangeKeys('backCoef', 1, 10),
-]);
-
-const THIN_LENS_KEYS = new Set([
-    'surfType',
-    'focalLengthX',
-    'focalLengthY',
-    'focalLength',
-]);
-
-const DOUBLET_KEYS = new Set([
-    'radius1', 'radius2', 'radius3',
-    'thickness1', 'thickness2',
-    'material1', 'material2',
-    'surf1SurfType', 'surf2SurfType', 'surf3SurfType',
-    'surf1Conic', 'surf2Conic', 'surf3Conic',
-    ...buildRangeKeys('surf1Coef', 1, 10),
-    ...buildRangeKeys('surf2Coef', 1, 10),
-    ...buildRangeKeys('surf3Coef', 1, 10),
-]);
-
-const TRIPLET_KEYS = new Set([
-    'radius1', 'radius2', 'radius3', 'radius4',
-    'thickness1', 'thickness2', 'thickness3',
-    'material1', 'material2', 'material3',
-    'surf1SurfType', 'surf2SurfType', 'surf3SurfType', 'surf4SurfType',
-    'surf1Conic', 'surf2Conic', 'surf3Conic', 'surf4Conic',
-    ...buildRangeKeys('surf1Coef', 1, 10),
-    ...buildRangeKeys('surf2Coef', 1, 10),
-    ...buildRangeKeys('surf3Coef', 1, 10),
-    ...buildRangeKeys('surf4Coef', 1, 10),
-]);
-
-const AIRGAP_KEYS = new Set(['thickness']);
-const STOP_KEYS = new Set(['semiDiameter']);
-
-function getAllowedKeysForBlockType(blockType) {
-    const t = String(blockType || '').trim();
-    if (t === 'Paraxial') return THIN_LENS_KEYS;
-    if (t === 'Lens' || t === 'PositiveLens') return LENS_KEYS;
-    if (t === 'Doublet') return DOUBLET_KEYS;
-    if (t === 'Triplet') return TRIPLET_KEYS;
-    if (t === 'AirGap') return AIRGAP_KEYS;
-    if (t === 'Stop') return STOP_KEYS;
-    // ImageSurface has no editable params.
-    return null;
-}
-
 const ALLOWED_SURFACE_KEYS = new Set(['radius', 'radiusRaw', 'thickness', 'material', 'glass', 'semidia', 'conic', 'type']);
 
 const SURFACE_COLOR_OVERRIDES_STORAGE_KEY = 'coopt.surfaceColorOverrides';
@@ -2375,25 +1950,9 @@ async function tool_set_surface_color(args) {
 
     const surf = hasSurf ? Number(args.surf) : null;
 
-    let row = null;
-    try {
-        if (hasSurf) {
-            if (Array.isArray(cfg?.blocks) && cfg.blocks.length > 0) {
-                const exp = expandBlocksToOpticalSystemRows(cfg.blocks);
-                row = exp?.rows?.[surf] ?? null;
-            } else if (Array.isArray(cfg?.opticalSystem)) {
-                row = cfg.opticalSystem?.[surf] ?? null;
-            }
-        } else if (hasSurfaceId) {
-            const sid = Math.floor(Number(args.surfaceId));
-            const rows = (Array.isArray(cfg?.blocks) && cfg.blocks.length > 0)
-                ? (expandBlocksToOpticalSystemRows(cfg.blocks)?.rows || [])
-                : (Array.isArray(cfg?.opticalSystem) ? cfg.opticalSystem : []);
-            row = Array.isArray(rows) ? (rows.find(r => Number(r?.id) === sid) || null) : null;
-        }
-    } catch (_) {
-        row = null;
-    }
+    const groups = (cfg.opticalSubsystems ?? []).filter(g => g.source === 'rows');
+    const group = args.groupId ? groups.find(g => g.id === args.groupId) : groups.length === 1 ? groups[0] : undefined;
+    const row = hasSurf ? group?.rows[Number(args.surf)] : group?.rows.find(r => Number(r.id) === Number(args.surfaceId));
 
     const key = surfaceColorKeyFromRowOrArgs({
         row,
@@ -2416,318 +1975,6 @@ async function tool_set_surface_color(args) {
     return { ok: true, applied: { key, color: colorHex ?? 'Default' } };
 }
 
-async function tool_set_block_param(args) {
-    const systemConfig = loadSystemConfigurations();
-    const cfg = getActiveConfig(systemConfig);
-    if (!systemConfig || !cfg) throw new Error('systemConfigurations / active configuration not found');
-
-    if (!Array.isArray(cfg.blocks) || cfg.blocks.length === 0) {
-        throw new Error('Active configuration has no blocks (Design Intent).');
-    }
-
-    const applyToAllConfigs = !!args?.applyToAllConfigs;
-    const surf = args?.surf;
-    let blockId = String(args?.blockId || '').trim();
-    const section = String(args?.section || '').trim();
-    let key = String(args?.key || '').trim();
-    let value = args?.value;
-
-    const resolveBlockIdForConfig = (oneCfg) => {
-        const direct = blockId ? String(blockId) : '';
-        if (direct) {
-            const exists = Array.isArray(oneCfg?.blocks) && oneCfg.blocks.some(b => b && String(b.blockId) === direct);
-            if (exists) return direct;
-        }
-        const si = Number(surf);
-        if (!Number.isInteger(si) || si < 0) return null;
-        const exp = expandBlocksToOpticalSystemRows(oneCfg.blocks);
-        const row = exp?.rows?.[si];
-        const resolved = row?._blockId;
-        return resolved ? String(resolved) : null;
-    };
-
-    const applyToOneConfig = (oneCfg) => {
-        if (!Array.isArray(oneCfg?.blocks) || oneCfg.blocks.length === 0) {
-            return { ok: false, configId: oneCfg?.id, error: 'no blocks' };
-        }
-
-        const resolvedBlockId = resolveBlockIdForConfig(oneCfg);
-        if (!resolvedBlockId) {
-            return { ok: false, configId: oneCfg?.id, error: 'blockId or surf (0-based) required / could not resolve blockId' };
-        }
-
-        const blocks = deepClone(oneCfg.blocks);
-        const b = blocks.find(x => x && String(x.blockId) === resolvedBlockId);
-        if (!b) return { ok: false, configId: oneCfg?.id, error: `blockId not found: ${resolvedBlockId}` };
-
-        const blockType = String(b.blockType || '').trim();
-        if (blockType === 'ImageSurface') {
-            return { ok: false, configId: oneCfg?.id, error: 'ImageSurface is not editable' };
-        }
-
-        // Some block types have a single authoritative storage location.
-        let sectionEffective = section;
-        let k = key;
-        let v = value;
-
-        // Key aliasing (user/model may say glass instead of material).
-        if (k === 'glass') k = 'material';
-        if (k === 'glass1') k = 'material1';
-        if (k === 'glass2') k = 'material2';
-        if (k === 'glass3') k = 'material3';
-        if (blockType === 'Stop' && k === 'semiDiameter') sectionEffective = 'parameters';
-
-        const allowed = getAllowedKeysForBlockType(blockType);
-        if (!allowed || !allowed.has(k)) {
-            return { ok: false, configId: oneCfg?.id, error: `Unsupported key for blockType=${blockType}: ${k}` };
-        }
-
-        const numeric = (vv) => {
-            if (typeof vv === 'number') return Number.isFinite(vv) ? vv : NaN;
-            if (typeof vv === 'string') {
-                const s = vv.trim();
-                if (s === '') return NaN;
-                if (/^inf(inity)?$/i.test(s)) return Infinity;
-                const n = Number(s);
-                return Number.isFinite(n) ? n : NaN;
-            }
-            return NaN;
-        };
-
-        if (k.toLowerCase().includes('thickness')) {
-            const n = numeric(v);
-            if (Number.isFinite(n) && n < 0) return { ok: false, configId: oneCfg?.id, error: `Negative thickness is not allowed: ${n}` };
-            if (blockType === 'AirGap' && Number.isFinite(n) && n < 0) return { ok: false, configId: oneCfg?.id, error: `Negative AirGap thickness is not allowed: ${n}` };
-        }
-        if (k === 'semiDiameter') {
-            const n = numeric(v);
-            if (!Number.isFinite(n) || n <= 0) return { ok: false, configId: oneCfg?.id, error: `Stop.semiDiameter must be positive: ${String(v)}` };
-            v = n;
-        }
-
-        const updateParameters = () => {
-            // Record undo command before modifying
-            try {
-                if (window.undoHistory && window.SetBlockParameterCommand && !window.undoHistory.isExecuting) {
-                    const oldValue = isPlainObject(b.parameters) ? b.parameters[k] : undefined;
-                    if (oldValue !== v) {
-                        const command = new window.SetBlockParameterCommand(
-                            oneCfg.id,
-                            resolvedBlockId,
-                            `parameters.${k}`,
-                            oldValue,
-                            v
-                        );
-                        window.undoHistory.record(command);
-                    }
-                }
-            } catch (undoError) {
-            }
-            
-            if (!isPlainObject(b.parameters)) b.parameters = {};
-            b.parameters[k] = v;
-        };
-        const updateVariables = () => {
-            // Record undo command before modifying
-            try {
-                if (window.undoHistory && window.SetBlockParameterCommand && !window.undoHistory.isExecuting) {
-                    const oldValue = isPlainObject(b.variables) && isPlainObject(b.variables[k]) 
-                        ? b.variables[k].value 
-                        : undefined;
-                    if (oldValue !== v) {
-                        const command = new window.SetBlockParameterCommand(
-                            oneCfg.id,
-                            resolvedBlockId,
-                            `variables.${k}.value`,
-                            oldValue,
-                            v
-                        );
-                        window.undoHistory.record(command);
-                    }
-                }
-            } catch (undoError) {
-            }
-            
-            if (!isPlainObject(b.variables)) b.variables = {};
-            const existing = b.variables[k];
-            if (isPlainObject(existing)) existing.value = v;
-            else b.variables[k] = { value: v };
-        };
-
-        // IMPORTANT:
-        // Expansion prefers parameters over variables (getParamOrVarValue).
-        // If a key already exists in parameters, writing only to variables would appear to "apply"
-        // but have no visible effect. Therefore, update the authoritative location:
-        // - If key exists in parameters: update parameters.
-        // - If key exists in variables: update variables.
-        // - If key exists in both: update both (avoid drift).
-        // - If key exists in neither: honor requested section.
-        const hasParamKey = isPlainObject(b.parameters) && Object.prototype.hasOwnProperty.call(b.parameters, k);
-        const hasVarKey = isPlainObject(b.variables) && Object.prototype.hasOwnProperty.call(b.variables, k);
-        if (hasParamKey) updateParameters();
-        if (hasVarKey) updateVariables();
-        if (!hasParamKey && !hasVarKey) {
-            if (sectionEffective === 'parameters') updateParameters();
-            else updateVariables();
-        }
-
-        // Keep legacy stop variables in sync (best-effort), even though expand uses parameters.
-        if (blockType === 'Stop' && k === 'semiDiameter') {
-            if (!isPlainObject(b.variables)) b.variables = {};
-            const existing = b.variables[k];
-            if (isPlainObject(existing)) existing.value = v;
-            else b.variables[k] = { value: v };
-        }
-
-        oneCfg.blocks = blocks;
-
-        // Update expanded optical system (derived)
-        const preservedThickness = pickPreservedObjectThickness(oneCfg, systemConfig);
-        const legacyRows = Array.isArray(oneCfg?.opticalSystem) ? oneCfg.opticalSystem : null;
-        const exp2 = expandBlocksToOpticalSystemRows(oneCfg.blocks);
-        if (exp2 && Array.isArray(exp2.rows)) {
-            if (legacyRows && legacyRows.length > 0) {
-                preserveLegacySemidiaIntoExpandedRows(exp2.rows, legacyRows);
-            }
-            if (preservedThickness !== undefined && exp2.rows[0] && typeof exp2.rows[0] === 'object') {
-                exp2.rows[0].thickness = preservedThickness;
-            }
-            oneCfg.opticalSystem = exp2.rows;
-        }
-
-        const appliedSection = (hasParamKey || (!hasParamKey && !hasVarKey && sectionEffective === 'parameters')) ? 'parameters' : 'variables';
-        return { ok: true, configId: oneCfg?.id, applied: { blockId: resolvedBlockId, section: appliedSection, key: k, value: v } };
-    };
-
-    // Validate required fields
-    if (!(section === 'parameters' || section === 'variables')) throw new Error('section must be parameters|variables');
-    if (!key) throw new Error('key is required');
-
-    if (applyToAllConfigs) {
-        const results = [];
-        for (const c of systemConfig.configurations || []) {
-            results.push(applyToOneConfig(c));
-        }
-        await saveAndRefreshUI(systemConfig);
-        return { ok: results.some(r => r.ok), applyToAllConfigs: true, appliedToConfigs: results };
-    }
-
-    // Single-config default: active config
-    const singleResult = applyToOneConfig(cfg);
-    if (!singleResult.ok) throw new Error(singleResult.error || 'failed');
-    await saveAndRefreshUI(systemConfig);
-    return { ok: true, applyToAllConfigs: false, applied: singleResult.applied };
-    if (!(section === 'parameters' || section === 'variables')) throw new Error('section must be parameters|variables');
-    if (!key) throw new Error('key is required');
-
-    const blocks = deepClone(cfg.blocks);
-    const b = blocks.find(x => x && String(x.blockId) === blockId);
-    if (!b) throw new Error(`blockId not found: ${blockId}`);
-
-    const blockType = String(b.blockType || '').trim();
-    if (blockType === 'ImageSurface') {
-        throw new Error('ImageSurface is not editable (marker block).');
-    }
-
-    // Some block types have a single authoritative storage location.
-    // Stop.semiDiameter is defined as parameters.semiDiameter in block-schema.
-    let sectionEffective = section;
-
-    // Key aliasing (user/model may say glass instead of material).
-    if (key === 'glass') key = 'material';
-    if (key === 'glass1') key = 'material1';
-    if (key === 'glass2') key = 'material2';
-    if (key === 'glass3') key = 'material3';
-
-    if (blockType === 'Stop' && key === 'semiDiameter') {
-        sectionEffective = 'parameters';
-    }
-
-    const allowed = getAllowedKeysForBlockType(blockType);
-    if (!allowed || !allowed.has(key)) {
-        throw new Error(`Unsupported key for blockType=${blockType}: ${key}`);
-    }
-
-    // Basic safety validation for common physical constraints.
-    const numeric = (v) => {
-        if (typeof v === 'number') return Number.isFinite(v) ? v : NaN;
-        if (typeof v === 'string') {
-            const s = v.trim();
-            if (s === '') return NaN;
-            if (/^inf(inity)?$/i.test(s)) return Infinity;
-            const n = Number(s);
-            return Number.isFinite(n) ? n : NaN;
-        }
-        return NaN;
-    };
-
-    if (key.toLowerCase().includes('thickness')) {
-        const n = numeric(value);
-        // Allow INF for Lens centerThickness in some legacy cases, but disallow negative.
-        if (Number.isFinite(n) && n < 0) {
-            throw new Error(`Negative thickness is not allowed: ${n}`);
-        }
-        if (blockType === 'AirGap' && Number.isFinite(n) && n < 0) {
-            throw new Error(`Negative AirGap thickness is not allowed: ${n}`);
-        }
-    }
-
-    if (key === 'semiDiameter') {
-        const n = numeric(value);
-        if (!Number.isFinite(n) || n <= 0) {
-            throw new Error(`Stop.semiDiameter must be a positive number: ${String(value)}`);
-        }
-        // Keep numeric for stop.
-        value = n;
-    }
-
-    if (sectionEffective === 'parameters') {
-        if (!isPlainObject(b.parameters)) b.parameters = {};
-        b.parameters[key] = value;
-    } else {
-        if (!isPlainObject(b.variables)) b.variables = {};
-        const existing = b.variables[key];
-        if (isPlainObject(existing)) {
-            existing.value = value;
-        } else {
-            b.variables[key] = { value };
-        }
-    }
-
-    // Keep legacy stop variables in sync (best-effort), even though expand uses parameters.
-    if (blockType === 'Stop' && key === 'semiDiameter') {
-        if (!isPlainObject(b.variables)) b.variables = {};
-        const existing = b.variables[key];
-        if (isPlainObject(existing)) existing.value = value;
-        else b.variables[key] = { value };
-    }
-
-    // Apply blocks
-    cfg.blocks = blocks;
-
-    // Update expanded optical system (derived)
-    const preservedThickness = pickPreservedObjectThickness(cfg, systemConfig);
-    const legacyRowsForSemidia = pickLegacyRowsForSemidia(cfg, systemConfig);
-    try {
-        const exp = expandBlocksToOpticalSystemRows(cfg.blocks);
-        if (exp && Array.isArray(exp.rows)) {
-            if (legacyRowsForSemidia && legacyRowsForSemidia.length > 0) {
-                preserveLegacySemidiaIntoExpandedRows(exp.rows, legacyRowsForSemidia);
-            }
-            if (preservedThickness !== undefined && exp.rows[0] && typeof exp.rows[0] === 'object') {
-                exp.rows[0].thickness = preservedThickness;
-            }
-            cfg.opticalSystem = exp.rows;
-        }
-    } catch (e) {
-        throw new Error(`Block expansion failed: ${e?.message || e}`);
-    }
-
-    await saveAndRefreshUI(systemConfig);
-
-    return { ok: true, applied: { blockId, section, key, value } };
-}
-
 async function tool_set_surface_field(args) {
     const systemConfig = loadSystemConfigurations();
     const cfg = getActiveConfig(systemConfig);
@@ -2746,35 +1993,26 @@ async function tool_set_surface_field(args) {
     if (key === 'radiusRaw') key = 'radius';
     if (!ALLOWED_SURFACE_KEYS.has(key)) throw new Error(`Unsupported surface key: ${key}`);
 
-    // If blocks exist, try to keep Design Intent (blocks) as source of truth.
-    // Prefer translating Stop semidia edits into Stop.parameters.semiDiameter via set_block_param.
-    if (key === 'semidia') {
-        try {
-            const n = typeof value === 'number' ? value : Number(String(value).trim());
-            if (!Number.isFinite(n) || n <= 0) throw new Error(`semidia must be positive number: ${String(value)}`);
-            const r = await tool_set_block_param({ surf, applyToAllConfigs, section: 'parameters', key: 'semiDiameter', value: n });
-            return { ok: true, applyToAllConfigs, applied: { surf, key, value, translatedTo: 'set_block_param' }, result: r };
-        } catch (_) {
-            // Fall back to direct surface edit below.
+    if(key === 'glass') key = 'material';
+    if(key === 'type') key = 'surfType';
+    if(key === 'semidia' && !(Number(value) > 0)) throw Error('semidia must be positive');
+    const { commitSubsystemChange } = await import('../src/app/configuration-lens-session');
+    commitSubsystemChange(project => {
+        const targets = applyToAllConfigs ? project.configurations : project.configurations.filter(c => String(c.id) === String(cfg.id));
+        for (const c of targets) {
+            if (c.metadata?.locked) throw Error('The configuration is locked.');
+            const groups = (c.opticalSubsystems ?? []).filter(g => g.source === 'rows');
+            const group = args.groupId ? groups.find(g => g.id === args.groupId) : groups.length === 1 ? groups[0] : undefined;
+            const row = group?.rows[surf];
+            if (!row || (args.stopOnly && row['object type'] !== 'Stop')) throw Error('Select an editable surface within its optical system.');
+            const field = lensFields.find(f => f === key);
+            if (field && cellControl(row,field)?.mode === 'S') throw Error('The surface field is controlled by a solve.');
+            const stored = field && lensValueState(row,field);
+            if (stored) stored.override = value;
+            row[key] = value;
         }
-    }
-
-    const targets = applyToAllConfigs ? (systemConfig.configurations || []) : [cfg];
-    const perCfg = [];
-    for (const c of targets) {
-        try {
-            const rows = Array.isArray(c.opticalSystem) ? deepClone(c.opticalSystem) : [];
-            if (!rows[surf]) throw new Error(`surface out of range: ${surf}`);
-            rows[surf][key] = value;
-            c.opticalSystem = rows;
-            perCfg.push({ ok: true, configId: c?.id });
-        } catch (e) {
-            perCfg.push({ ok: false, configId: c?.id, error: e?.message || String(e) });
-        }
-    }
-
-    await saveAndRefreshUI(systemConfig);
-    return { ok: perCfg.some(r => r.ok), applyToAllConfigs, applied: { surf, key, value }, appliedToConfigs: perCfg };
+    }, 'Edit surface field');
+    return {ok:true, applyToAllConfigs, applied:{surf,key,value}};
 }
 
 async function applyActionPlan(actions) {
@@ -2785,11 +2023,7 @@ async function applyActionPlan(actions) {
 
     for (const a of actions) {
         const type = String(a?.type || '').trim();
-        if (type === 'set_block_param') {
-            const r = await tool_set_block_param(a);
-            appliedCount++;
-            logs.push(`set_block_param ${r.applied.blockId} ${r.applied.section}.${r.applied.key}=${JSON.stringify(r.applied.value)}`);
-        } else if (type === 'set_surface_field') {
+        if (type === 'set_surface_field') {
             const r = await tool_set_surface_field(a);
             appliedCount++;
             logs.push(`set_surface_field surf=${r.applied.surf} ${r.applied.key}=${JSON.stringify(r.applied.value)}`);
@@ -2918,7 +2152,7 @@ async function runOpenAIConversationWithTools({ messages, apiKey, model, thinkin
     while (iter++ < TOOL_MAX_ITERS) {
         const shouldForceThisTurn = !!forceToolCall && toolLogs.length === 0;
         const toolChoice = shouldForceThisTurn
-            ? { type: 'function', function: { name: 'set_block_param' } }
+            ? { type: 'function', function: { name: 'set_surface_field' } }
             : 'auto';
 
         const data = await callOpenAINonStream({
@@ -2972,9 +2206,7 @@ async function runOpenAIConversationWithTools({ messages, apiKey, model, thinkin
 
             let result = null;
             try {
-                if (name === 'set_block_param') {
-                    result = await tool_set_block_param(args);
-                } else if (name === 'set_surface_field') {
+                if (name === 'set_surface_field') {
                     result = await tool_set_surface_field(args);
                 } else if (name === 'set_surface_color') {
                     result = await tool_set_surface_color(args);
