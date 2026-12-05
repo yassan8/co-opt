@@ -7,7 +7,7 @@ const run = (text, doc = newLensDocument(), state = session()) => planCommands(t
 
 test('coordinate breaks keep their own units and reject optical edits in an atomic batch', () => {
   const doc = newLensDocument();
-  doc.rows.splice(1, 0, {surfType: 'Coordinate Break', semidia: 1, material: -2, rindex: 5, abbe: 0, conic: 0, coef1: 0});
+  doc.rows.splice(1, 0, {surfType: 'Coordinate Break', decenterX: 1, decenterY: -2, tiltX: 5, order: 0});
   const listing = run('S1; SUR S1', doc).messages.join('\n');
   assert.match(listing, /偏心 XYZ \(1, -2, 0\) mm/);
   assert.match(listing, /傾き XYZ \(5, 0, 0\) °/);
@@ -106,8 +106,8 @@ test('real singlet EFL matches the thick lens equation and a curved stop retains
   assert.equal(physical.filter(row => row['object type'] === 'Stop').length, 1);
   assert.equal(physical[2].radius, 50);
 });
-test('new command design persists blocks, wavelengths and comments, preserving old configurations', async () => {
-  const before = { configurations: [{ id: 1, name: 'Original', schemaVersion:'0.2', blocks: [], opticalSystem: newLensDocument().rows, source:newLensDocument().source, object:newLensDocument().fields, systemData:{}, metadata:{ created:'', modified:'', locked:false } }], activeConfigId:1, meritFunction:[], systemRequirements:[], optimizationRules:{} };
+test('new command design persists surfaces, wavelengths and comments alongside existing configurations', async () => {
+  const before = { configurations: [{ id: 1, name: 'Original', schemaVersion:'0.2', opticalSubsystems:[{id:"sequential",source:"rows",rows:newLensDocument().rows}], source:newLensDocument().source, object:newLensDocument().fields, systemData:{}, metadata:{ created:'', modified:'', locked:false } }], activeConfigId:1, meritFunction:[], systemRequirements:[], optimizationRules:{} };
   saveSystemConfigurations(before);
   let undoCommand;
   globalThis.undoHistory = { isExecuting:false, record: command => { undoCommand=command; } };
@@ -133,10 +133,11 @@ test('LEN aliases and PIM yes/no share a single command syntax', () => {
   assert.equal(released.document.rows[2].thickness,48);
 });
 
-test('a GUI-edited physical stop survives a later command without changing clear aperture', async () => {
+test('an explicitly sized physical stop survives a later command without changing clear aperture', async () => {
   const system=loadSystemConfigurations();
   const cfg=system.configurations.find(c=>String(c.id)===String(system.activeConfigId));
-  cfg.blocks.find(block=>block.metadata.commandStopProxy).parameters.semiDiameter=12;
+  delete cfg.systemData.entrancePupilDiameterMm;
+  cfg.opticalSubsystems.find(g=>g.id==='sequential').rows.find(row=>row.__commandStop).__commandStopSemidia=12;
   saveSystemConfigurations(system);
   const before=readCommandDocument();
   assert.equal(before.document.rows[1].__commandStopSemidia,12);

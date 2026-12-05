@@ -20,7 +20,7 @@ try {
     const trace = await runPortRoutedTrace(config, traceOptions);
     assert.ok(trace.routeMetrics.every(r => r.valid && r.launchedRays === r.reachedRays), JSON.stringify(trace.routeMetrics));
     const detector = trace.detectors[0];
-    const spec = config.blocks.find(b => b.blockType === 'AreaDetector').parameters;
+    const spec = config.opticalSurfaces.find(b => b.type === 'AreaDetector').parameters;
     const convert = spectralFields => convolveDetectorFieldsWithCoherentPsf({ spectralFields, detector: spec, width: detector.width, height: detector.height, spectralPsf: [], inputPlane: 'detector' });
     const combined = convert(detector.spectralFields);
     assert.equal(combined.interferingModeCount, 1);
@@ -40,7 +40,7 @@ try {
     }
     let fringeRms = null, pistonComplementError = null;
     if (config.id === 1) {
-      const theta = config.blocks.find(b => b.blockId === 'measurement-mirror').parameters.rotationXdeg * Math.PI / 180;
+      const theta = config.opticalSurfaces.find(b => b.id === 'measurement-mirror').parameters.rotationXdeg * Math.PI / 180;
       const carrier = 2 * Math.PI * Math.sin(2 * theta) / 0.0006328 * spec.pixelPitchUm * 1e-3;
       let cc = 0, ss = 0, cs = 0, vc = 0, vs = 0;
       for (const p of contrast) {
@@ -55,7 +55,7 @@ try {
     } else {
       assert.ok(Math.max(...contrast.map(p => p.value)) - Math.min(...contrast.map(p => p.value)) < 1e-5, 'Parallel collimated flats must not create rings');
       const phaseStepped = structuredClone(config);
-      phaseStepped.blocks.find(b => b.blockId === 'measurement-mirror').parameters.positionZmm += 0.0001582;
+      phaseStepped.opticalSurfaces.find(b => b.id === 'measurement-mirror').parameters.positionZmm += 0.0001582;
       const steppedTrace = await runPortRoutedTrace(phaseStepped, traceOptions);
       const stepped = convert(steppedTrace.detectors[0].spectralFields).signal;
       let error = 0, dcPower = 0;
@@ -68,7 +68,7 @@ try {
       assert.ok(pistonComplementError < 1e-5, 'A lambda/4 test displacement must reverse the measured interference term');
     }
     const flat = structuredClone(config);
-    const test = flat.blocks.find(b => b.blockId === 'measurement-mirror');
+    const test = flat.opticalSurfaces.find(b => b.id === 'measurement-mirror');
     test.parameters.rotationXdeg = 0;
     const chiefOptions = { ...traceOptions, spatialSamples: 1 };
     const nominal = await runPortRoutedTrace(flat, chiefOptions);
@@ -78,9 +78,9 @@ try {
     const shifted = await runPortRoutedTrace(flat, chiefOptions);
     assert.ok(Math.abs(opd(shifted) - opd(nominal) - 0.002) < 1e-8, '1 um test displacement must give 2 um OPD');
     const sharedGlass = structuredClone(config);
-    sharedGlass.blocks.find(b => b.blockId === 'measurement-mirror').parameters.rotationXdeg = 0;
+    sharedGlass.opticalSurfaces.find(b => b.id === 'measurement-mirror').parameters.rotationXdeg = 0;
     // Use an explicit custom index to avoid relying on a catalog spelling.
-    Object.assign(sharedGlass.blocks.find(b => b.blockId === 'reference-flat').parameters, { substrateMaterial: '', substrateIndexNd: 1.8, substrateAbbeNumber: 0 });
+    Object.assign(sharedGlass.opticalSurfaces.find(b => b.id === 'reference-flat').parameters, { substrateMaterial: '', substrateIndexNd: 1.8, substrateAbbeNumber: 0 });
     const otherGlass = await runPortRoutedTrace(sharedGlass, chiefOptions);
     assert.ok(Math.abs(opd(otherGlass) - opd(nominal)) < 1e-8, 'Shared reference-plate OPL must cancel');
     report.push({ config: config.name, routes: trace.routeMetrics.map(r => ({ id: r.routeId, launched: r.launchedRays, reached: r.reachedRays })), powerW: combined.signal.integratedPowerW, singleArmPowerW: arms.map(a => a.integratedPowerW), interiorPixels: contrast.length, fringeRms, pistonComplementError, nominalOpdMm: opd(nominal), deltaOpdUm: (opd(shifted) - opd(nominal))*1000, saturatedPixels: combined.signal.saturatedPixelCount });

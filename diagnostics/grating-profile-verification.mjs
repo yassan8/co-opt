@@ -60,7 +60,7 @@ for (const layout of ['littrow', 'littman']) for (const kind of ['rectangular', 
   close(metric.receivedPowerW, expectedPower, 1e-12);
   close(result.detectors[0].spectralFields[0].coatingPhaseRad, first.phaseRad + (layout === 'littman' ? second.phaseRad : 0));
   if (kind === 'blazed' && layout === 'littrow') close(first.power, 1);
-  // Save/reload through the actual component-to-block adapter, not just JSON cloning.
+  // Save/reload through the actual component-to-surface adapter, not just JSON cloning.
   const design = buildHybridAssemblyFromConfiguration(config);
   assert.throws(() => buildNonSequentialTraceRequest(design), /compiled Optical System routes/);
   applyHybridDesignToConfiguration(config, design);
@@ -74,7 +74,7 @@ for (const layout of ['littrow', 'littman']) for (const kind of ['rectangular', 
   assert.equal(new Set(broad.detectors[0].spectralFields.map(f => f.wavelengthNm)).size, 33);
   assert.ok(new Set(broad.detectors[0].spectralFields.map(f => f.pixelX.toFixed(5))).size > 9, 'broadband angular dispersion must not be realigned away');
   const invalid = structuredClone(config);
-  invalid.blocks.find(b => b.blockId === 'grating').parameters.spectralTransfer = { diffractionOrder: 1, points: [{ wavelengthNm: 600, efficiency: 0.8, phaseDeg: 0 }, { wavelengthNm: 700, efficiency: 0.8, phaseDeg: 0 }] };
+  invalid.opticalSurfaces.find(b => b.id === 'grating').parameters.spectralTransfer = { diffractionOrder: 1, points: [{ wavelengthNm: 600, efficiency: 0.8, phaseDeg: 0 }, { wavelengthNm: 700, efficiency: 0.8, phaseDeg: 0 }] };
   await assert.rejects(runPortRoutedTrace(invalid, traceOptions), /not both/);
   broadband.id = examples.length + 1; examples.push(broadband);
 }
@@ -82,4 +82,4 @@ for (const layout of ['littrow', 'littman']) for (const kind of ['rectangular', 
 const negative = createReflectionGratingSetup({ ...options, layout: 'littrow', order: -1, profile: { ...rect, kind: 'blazed', blazeAngleDeg: -reflectionGratingAngles('littrow', 600, 650, 1).incidenceAngleDeg } });
 close((await runPortRoutedTrace(negative, traceOptions)).routeMetrics[0].receivedPowerW, 0.00025);
 if (process.argv.includes('--write-examples')) writeFileSync('Examples/Reflection_Grating_Littrow_Littman.json', JSON.stringify(gratingSetupDocument(examples), null, 2) + '\n');
-console.log(JSON.stringify({ ok: true, tests: 'scalar Fourier coefficients, energy, phase, fixed-pose broadband, Littrow single pass, Littman double pass, JSON/adapter round trip, invalid input, legacy fallback guard', examples: examples.length }));
+console.log(JSON.stringify({ ok: true, tests: 'scalar Fourier coefficients, energy, phase, fixed-pose broadband, Littrow single pass, Littman double pass, JSON/adapter round trip, invalid input, invalid routing mode', examples: examples.length }));

@@ -216,7 +216,7 @@ test('Design Intent owns surface data and commands preserve coordinate breaks an
     const system = c.loadSystemConfigurations();
     const cfg = system.configurations[0];
     const surface=(id:number, extra:object={})=>({id, 'object type':'', surfType:'Spherical',radius:'INF',thickness:0,semidia:5,material:'AIR',...extra});
-    cfg.metadata = { locked:false }; cfg.blocks = [];
+    cfg.metadata = { locked:false };
     cfg.opticalSystem = [surface(0,{'object type':'Object',thickness:'INF'}),...Array.from({length:20},(_,i)=>surface(i+1)),
       surface(21,{surfType:'CoordTrans',decenterX:2,decenterY:-3,decenterZ:1,tiltX:0,tiltY:5,tiltZ:0,order:0,coordReturn:'none',toSurf:0}),
       surface(22,{radius:50,thickness:4,material:'N-BK7'}),surface(23,{radius:-50}),surface(24,{'object type':'Image'})];

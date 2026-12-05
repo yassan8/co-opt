@@ -1686,12 +1686,12 @@ tableOpticalSystem.on("cellEdited", function(cell){
 
       // Record undo command for this surface edit
       try {
-        if (window.undoHistory && window.SetSurfaceFieldCommand && !window.undoHistory.isExecuting) {
+        if (rowData.configurationSurfaceId && window.undoHistory && window.SetSurfaceFieldCommand && !window.undoHistory.isExecuting) {
           const sysConfig = window.loadSystemConfigurations();
           const activeConfigId = sysConfig.activeConfigId;
           const command = new window.SetSurfaceFieldCommand(
             activeConfigId,
-            rowData.id,
+            rowData.configurationSurfaceId,
             field,
             oldValue,
             newValue

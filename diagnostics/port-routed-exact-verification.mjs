@@ -8,23 +8,14 @@ import { readOptionalExampleFixtureOrExit } from './optional-example-fixture.mjs
 const fixture = await readOptionalExampleFixtureOrExit('20260823_bug_03.json');
 const config = structuredClone(fixture.configurations.configurations[0]);
 const normalized = normalizePortRouteConfiguration(config);
-assert.equal(normalized.routes.length, 1, 'legacy pathLabel migrates to one deterministic route');
+assert.equal(normalized.routes.length, 1, 'the fixture has one authored route');
 assert.equal(normalized.resolvedRoutes[0].valid, true, normalized.resolvedRoutes[0].issues.map((issue) => issue.message).join('; '));
 
 config.portRoutes = normalized.routes;
 config.routeSets = normalized.routeSets;
-config.sequentialGroups = [{
-  id: 'main',
-  label: 'Exact sequential optics',
-  blockIds: config.blocks
-    .filter((block) => !['FrequencyCombSource', 'AreaDetector', 'TimeDetector', 'BeamSplitter', 'FoldMirror', 'NDFilter', 'ReflectionGrating', 'Target', 'STLObject'].includes(block.blockType))
-    .map((block) => block.blockId),
-  pathLabel: 'main',
-  rootTransform: { positionMm: { x: 0, y: 0, z: 0 }, rotationDeg: { x: 0, y: 0, z: 0 } },
-  rootTransformVariables: {
-    positionY: { value: 0, optimize: { mode: 'V', min: -5, max: 5 } },
-  },
-}];
+const main = config.opticalSubsystems.find(group => group.source === 'rows' && group.id === 'main');
+assert.ok(main, 'use the saved surface-prescription version of the optional fixture');
+main.rootTransformVariables = {positionY: {value:0, optimize:{mode:'V', min:-5, max:5}}};
 config.designConnections = config.designConnections.map((connection, index) => ({
   ...connection,
   allowReverse: true,
@@ -34,8 +25,8 @@ const reverseRoute = {
   ...normalized.routes[0],
   id: 'round-trip-fragment',
   label: 'Repeated reverse fragment',
-  sourceBlockId: undefined,
-  detectorBlockId: undefined,
+  sourceId: undefined,
+  detectorId: undefined,
   steps: [
     { connectionId: config.designConnections[1].id, direction: 'forward' },
     { connectionId: config.designConnections[1].id, direction: 'reverse' },
@@ -43,7 +34,7 @@ const reverseRoute = {
 };
 const repeated = resolvePortRoute(config, reverseRoute);
 assert.equal(repeated.valid, true, repeated.issues.map((issue) => issue.message).join('; '));
-assert.equal(repeated.steps[1].departure.blockId, repeated.steps[0].arrival.blockId, 'same connection can be traversed in reverse');
+assert.equal(repeated.steps[1].departure.surfaceId, repeated.steps[0].arrival.surfaceId, 'same connection can be traversed in reverse');
 
 const variableId = `connection:${config.designConnections[0].id}.distanceMm`;
 assert.ok(listAssemblyDesignVariables(config).some((entry) => entry.id === variableId), 'connection F/V variable is enumerated');
@@ -55,12 +46,12 @@ assert.equal(getAssemblyDesignVariableValue(config, variableId), 12.5);
 assert.equal(setAssemblyDesignVariableValue(config, groupVariableId, 0.25), true);
 assert.equal(getAssemblyDesignVariableValue(config, groupVariableId), 0.25);
 const firstAssembly = buildHybridAssemblyFromConfiguration(config);
-const firstSequence = firstAssembly.blockSequences.find((sequence) => sequence.id === 'sequential:main');
+const firstSequence = firstAssembly.surfaceSequences.find((sequence) => sequence.id === 'sequential:main');
 assert.equal(firstSequence.manualOffset.positionMm.y, 0.25, 'authored Group pose is kept separately from the resolved world pose');
 const persistedAssemblyConfig = structuredClone(config);
-persistedAssemblyConfig.sequentialGroups[0].rootTransform = structuredClone(firstSequence.manualOffset);
+
 const secondAssembly = buildHybridAssemblyFromConfiguration(persistedAssemblyConfig);
-const secondSequence = secondAssembly.blockSequences.find((sequence) => sequence.id === 'sequential:main');
+const secondSequence = secondAssembly.surfaceSequences.find((sequence) => sequence.id === 'sequential:main');
 assert.deepEqual(secondSequence.rootTransform, firstSequence.rootTransform, 'save/reload does not add the auto placement twice');
 
 const traced = await runPortRoutedTrace(config, { spatialSamples: 9, spectralSamples: 1, renderRayLimit: 50 });
@@ -96,24 +87,18 @@ singleGroupConfig.portRoutes = singleRoutes.routes;
 singleGroupConfig.routeSets = singleRoutes.routeSets;
 const singleGroupTrace = await runPortRoutedTrace(singleGroupConfig, { spatialSamples: 9, spectralSamples: 1, renderRayLimit: 0 });
 const splitGroupConfig = structuredClone(singleGroupConfig);
-splitGroupConfig.sequentialGroups = [
-  {
-    id: 'main', label: 'Front exact group', pathLabel: 'main',
-    blockIds: ['ObjectSurface-1', 'Stop-1', 'Paraxial-1', 'Gap-1'],
-    rootTransform: { positionMm: { x: 0, y: 0, z: 0 }, rotationDeg: { x: 0, y: 0, z: 0 } },
-  },
-  {
-    id: 'rear', label: 'Rear exact group', pathLabel: 'main',
-    blockIds: ['Paraxial-2', 'Gap-2', 'ImageSurface-1'],
-    rootTransform: { positionMm: { x: 0, y: 0, z: 0 }, rotationDeg: { x: 0, y: 0, z: 0 } },
-  },
-];
+const combined = splitGroupConfig.opticalSubsystems.find(group => group.id === 'main');
+const boundary = combined.rows.findIndex(row => row.elementId === 'Paraxial-2');
+assert.ok(boundary > 0, 'the rear group must start at the second lens');
+const rear = {...combined, id:'rear', name:'Rear exact group', rows:combined.rows.slice(boundary)};
+combined.rows = combined.rows.slice(0,boundary);
+splitGroupConfig.opticalSubsystems.push(rear);
 const firstConnection = structuredClone(splitGroupConfig.designConnections[0]);
-firstConnection.to = { blockId: 'sequential-group:main', portId: 'front' };
+firstConnection.to = { surfaceId: 'sequential-group:main', portId: 'front' };
 const betweenConnection = {
   id: 'connection-between-exact-groups',
-  from: { blockId: 'sequential-group:main', portId: 'back' },
-  to: { blockId: 'sequential-group:rear', portId: 'front' },
+  from: { surfaceId: 'sequential-group:main', portId: 'back' },
+  to: { surfaceId: 'sequential-group:rear', portId: 'front' },
   distanceMm: 50,
   azimuthDeg: 90,
   elevationDeg: 0,
@@ -122,15 +107,15 @@ const betweenConnection = {
   pathLabel: 'main',
 };
 const finalConnection = structuredClone(splitGroupConfig.designConnections[1]);
-finalConnection.from = { blockId: 'sequential-group:rear', portId: 'back' };
+finalConnection.from = { surfaceId: 'sequential-group:rear', portId: 'back' };
 splitGroupConfig.designConnections = [firstConnection, betweenConnection, finalConnection];
 splitGroupConfig.portRoutes = [{
   id: 'route-split-exact', label: 'Split exact groups', enabled: true,
-  sourceBlockId: 'FrequencyCombSource-1', detectorBlockId: 'AreaDetector-1',
+  sourceId: 'FrequencyCombSource-1', detectorId: 'AreaDetector-1',
   steps: splitGroupConfig.designConnections.map((connection) => ({ connectionId: connection.id, direction: 'forward' })),
 }];
 splitGroupConfig.routeSets = [{
-  id: 'route-set-split', label: 'Split exact detector', detectorBlockId: 'AreaDetector-1',
+  id: 'route-set-split', label: 'Split exact detector', detectorId: 'AreaDetector-1',
   routeIds: ['route-split-exact'], measurementRouteId: 'route-split-exact',
 }];
 const splitGroupTrace = await runPortRoutedTrace(splitGroupConfig, { spatialSamples: 9, spectralSamples: 1, renderRayLimit: 0 });
@@ -140,7 +125,7 @@ assert.ok(fractionalDifference(splitGroupTrace.routeMetrics[0].oplMm, singleGrou
 assert.ok(fractionalDifference(splitGroupTrace.routeMetrics[0].spotRmsMm, singleGroupTrace.routeMetrics[0].spotRmsMm) <= 0.005, `split-group spot ${splitGroupTrace.routeMetrics[0].spotRmsMm} vs ${singleGroupTrace.routeMetrics[0].spotRmsMm}`);
 
 const shiftedDetectorConfig = structuredClone(config);
-const areaDetector = shiftedDetectorConfig.blocks.find((block) => block.blockType === 'AreaDetector');
+const areaDetector = shiftedDetectorConfig.opticalSurfaces.find((block) => block.type === 'AreaDetector');
 areaDetector.parameters.positionZmm = Number(areaDetector.parameters.positionZmm ?? 0) + 1;
 const shiftedDetectorTrace = await runPortRoutedTrace(shiftedDetectorConfig, { spatialSamples: 9, spectralSamples: 1, renderRayLimit: 0 });
 assert.notEqual(
@@ -150,22 +135,22 @@ assert.notEqual(
 );
 
 const multiDetectorConfig = structuredClone(config);
-const firstDetectorBlock = multiDetectorConfig.blocks.find((block) => block.blockType === 'AreaDetector');
+const firstDetectorBlock = multiDetectorConfig.opticalSurfaces.find((block) => block.type === 'AreaDetector');
 const secondDetectorBlock = structuredClone(firstDetectorBlock);
-secondDetectorBlock.blockId = 'AreaDetector-2';
+secondDetectorBlock.id = 'AreaDetector-2';
 secondDetectorBlock.parameters.pixelCountX = 256;
 secondDetectorBlock.parameters.pixelCountY = 128;
 secondDetectorBlock.parameters.pixelPitchUm = 7.5;
-multiDetectorConfig.blocks.push(secondDetectorBlock);
+multiDetectorConfig.opticalSurfaces.push(secondDetectorBlock);
 const lastConnection = multiDetectorConfig.designConnections[multiDetectorConfig.designConnections.length - 1];
 const secondDetectorConnection = structuredClone(lastConnection);
 secondDetectorConnection.id = 'connection-second-detector';
-secondDetectorConnection.to = { blockId: secondDetectorBlock.blockId, portId: 'detect' };
+secondDetectorConnection.to = { surfaceId: secondDetectorBlock.id, portId: 'detect' };
 multiDetectorConfig.designConnections.push(secondDetectorConnection);
 const secondRoute = structuredClone(multiDetectorConfig.portRoutes[0]);
 secondRoute.id = 'route-second-detector';
 secondRoute.label = 'Second detector';
-secondRoute.detectorBlockId = secondDetectorBlock.blockId;
+secondRoute.detectorId = secondDetectorBlock.id;
 secondRoute.steps[secondRoute.steps.length - 1] = { connectionId: secondDetectorConnection.id, direction: 'forward' };
 multiDetectorConfig.portRoutes.push(secondRoute);
 const multiDetectorTrace = await runPortRoutedTrace(multiDetectorConfig, { spatialSamples: 9, spectralSamples: 1, renderRayLimit: 0 });
@@ -177,8 +162,8 @@ assert.deepEqual(
 );
 
 const timeDetectorConfig = structuredClone(config);
-const timeDetectorBlock = timeDetectorConfig.blocks.find((block) => block.blockType === 'AreaDetector');
-timeDetectorBlock.blockType = 'TimeDetector';
+const timeDetectorBlock = timeDetectorConfig.opticalSurfaces.find((block) => block.type === 'AreaDetector');
+timeDetectorBlock.type = 'TimeDetector';
 Object.assign(timeDetectorBlock.parameters, { samplingRateHz: 1e9, detectionBandwidthHz: 450e6, sampleCount: 256, frontOnly: true });
 const timeTrace = await runPortRoutedTrace(timeDetectorConfig, { spatialSamples: 9, spectralSamples: 5, renderRayLimit: 0 });
 assert.equal(timeTrace.detectors[0].timeSignalW.length, 256, 'Time Detector returns the configured sampled waveform');
