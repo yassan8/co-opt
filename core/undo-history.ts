@@ -11,6 +11,7 @@ const w: Record<string, any> = window;
  * Implements Command Pattern for system-wide undo functionality
  */
 
+import { surfaceIdentity } from '../data/optical-subsystems';
 import type { Configuration } from '../data/table-configuration';
 import { loadPersistedSystemConfigurations } from '../data/table-configuration.ts';
 import { loadTableData as loadSourceTableData, saveTableData as saveSourceTableData } from '../data/table-source.ts';
@@ -98,7 +99,7 @@ function loadCanonicalDesignIntentSystemConfig(): any {
 // ============================================================================
 
 /**
- * Command for setting a block parameter in Design Intent
+ * Undo a field edit on the authored sequential surface.
  */
 export class SetSurfaceFieldCommand extends Command {
   configId: string;
@@ -116,34 +117,19 @@ export class SetSurfaceFieldCommand extends Command {
     this.newValue = newValue;
   }
   
-  execute(): void {
-    const sysConfig = w.loadSystemConfigurations();
-    const cfg = sysConfig.configurations.find((c: Configuration) => c.name === this.configId || String(c.id) === String(this.configId));
-    if (!cfg) return;
-    const rows = Array.isArray(cfg.opticalSystemRows)
-      ? cfg.opticalSystemRows
-      : (Array.isArray((cfg as any).opticalSystem) ? (cfg as any).opticalSystem : []);
-    const surface = rows.find((s: any) => String(s.id) === String(this.surfaceId));
-    if (surface) {
-      (surface as any)[this.field] = this.newValue;
-      this.saveAndRefresh(sysConfig);
-    }
+  execute(): void { this.apply(this.newValue); }
+  undo(): void { this.apply(this.oldValue); }
+
+  private apply(value: any): void {
+    const project = w.loadSystemConfigurations();
+    const config = project.configurations.find((c: Configuration) => String(c.id) === String(this.configId));
+    const group = config?.opticalSubsystems?.find((g: any) => g.source === 'rows' && g.id === 'sequential');
+    const row = group?.rows.find((r: any) => surfaceIdentity(r) === this.surfaceId);
+    if (!row) return;
+    row[this.field] = value;
+    this.saveAndRefresh(project);
   }
-  
-  undo(): void {
-    const sysConfig = w.loadSystemConfigurations();
-    const cfg = sysConfig.configurations.find((c: Configuration) => c.name === this.configId || String(c.id) === String(this.configId));
-    if (!cfg) return;
-    const rows = Array.isArray(cfg.opticalSystemRows)
-      ? cfg.opticalSystemRows
-      : (Array.isArray((cfg as any).opticalSystem) ? (cfg as any).opticalSystem : []);
-    const surface = rows.find((s: any) => String(s.id) === String(this.surfaceId));
-    if (surface) {
-      (surface as any)[this.field] = this.oldValue;
-      this.saveAndRefresh(sysConfig);
-    }
-  }
-  
+
   saveAndRefresh(sysConfig: SystemConfigurations): void {
     if (w.saveSystemConfigurations) {
       w.saveSystemConfigurations(sysConfig);

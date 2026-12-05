@@ -66,7 +66,7 @@ try {
     const result = await runPortRoutedTrace(config, traceOptions);
     assert.ok(result.routeMetrics.every(r => r.valid && r.reachedRays === r.launchedRays), JSON.stringify(result.routeMetrics));
     const d = result.detectors[0];
-    const detector = config.blocks.find(b => b.blockType === 'AreaDetector').parameters;
+    const detector = config.opticalSurfaces.find(b => b.type === 'AreaDetector').parameters;
     const convert = (fields) => convolveDetectorFieldsWithCoherentPsf({ spectralFields: fields, width: d.width, height: d.height, detector, spectralPsf: [], inputPlane: 'detector' });
     const coherent = convert(d.spectralFields);
     if (process.env.MICHELSON_IMAGE_DATA) {
@@ -110,7 +110,7 @@ try {
       // An ideal unit-magnification Michelson relay with mirror tilt theta
       // produces a planar relative carrier 2*pi*sin(2*theta)/lambda.
       // Remove each arm's measured envelope, then fit only the global phase.
-      const theta = config.blocks.find(b => b.blockId === 'measurement-mirror').parameters.rotationXdeg * Math.PI / 180;
+      const theta = config.opticalSurfaces.find(b => b.id === 'measurement-mirror').parameters.rotationXdeg * Math.PI / 180;
       const carrier = 2 * Math.PI * Math.sin(2 * theta) / (config.source[0].wavelength * 1e-3) * detector.pixelPitchUm * 1e-3;
       const fit = [];
       let cc = 0, ss = 0, cs = 0, vc = 0, vs = 0;
@@ -134,7 +134,7 @@ try {
       assert.ok(rayCountImageDifference < 0.1, 'Doubling rays must not generate a different interference pattern');
       const phaseStepped = structuredClone(config);
       const wavelengthMm = config.source[0].wavelength * 1e-3;
-      phaseStepped.blocks.find(b => b.blockId === 'measurement-mirror').parameters.positionZmm += wavelengthMm / 4;
+      phaseStepped.opticalSurfaces.find(b => b.id === 'measurement-mirror').parameters.positionZmm += wavelengthMm / 4;
       const shiftedTrace = await runPortRoutedTrace(phaseStepped, traceOptions);
       const shiftedPower = convert(shiftedTrace.detectors[0].spectralFields).signal.powerWPerPixel;
       phaseStepImageChange = power.reduce((s, p, i) => s + Math.abs(p - shiftedPower[i]), 0) / energy;
@@ -142,7 +142,7 @@ try {
     }
     // Untilting equal arms should cancel OPL; move M1 by 1 um -> OPD +2 um.
     const flat = structuredClone(config);
-    const mirror = flat.blocks.find(b => b.blockId === 'measurement-mirror');
+    const mirror = flat.opticalSurfaces.find(b => b.id === 'measurement-mirror');
     mirror.parameters.rotationXdeg = 0;
     const chiefOptions = { spatialSamples: 1, spectralSamples: 1, spectralFieldsOnly: true, renderRayLimit: 0 };
     const a = await runPortRoutedTrace(flat, chiefOptions);

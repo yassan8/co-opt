@@ -54,7 +54,7 @@ assert.throws(()=>solveRcwa(input({...base,filmThicknessUm:.01})),/thickness/);
 let routeChecks=0;
 for(const layout of ['littrow','littman']){
   const config=createReflectionGratingSetup({layout,wavelengthNm:650,densityLinesPerMm:600,order:1,incidenceAngleDeg:30,profile:{kind:'rectangular',dutyCycle:.5,depthUm:.15,blazeAngleDeg:0,reflectivity:1}});
-  const block=config.blocks.find(b=>b.blockType==='ReflectionGrating');block.parameters.gratingResponseModel='rcwa';block.parameters.rcwaGrating={...base,halfOrders:21};
+  const block=config.opticalSurfaces.find(b=>b.type==='ReflectionGrating');block.parameters.gratingResponseModel='rcwa';block.parameters.rcwaGrating={...base,halfOrders:21};
   const design=buildHybridAssemblyFromConfiguration(config),roundtrip=structuredClone(config);applyHybridDesignToConfiguration(roundtrip,design);
   assert.deepEqual(buildHybridAssemblyFromConfiguration(roundtrip).components.find(c=>c.kind==='reflection-grating').rcwaGrating,block.parameters.rcwaGrating);
   const progress=[];
@@ -74,7 +74,7 @@ for(const layout of ['littrow','littman']){
   await assert.rejects(runPortRoutedTrace(config,{isCancelled:()=>true}),/cancelled/);
   let cancelled=false;
   await assert.rejects(runPortRoutedTrace(config,{spatialSamples:1,spectralSamples:1,onProgress:p=>{if(p.message.startsWith('RCWA'))cancelled=true;},isCancelled:()=>cancelled}),/cancelled/);
-  const conical=structuredClone(config);conical.blocks.find(b=>b.blockType==='ReflectionGrating').parameters.grooveDirectionX=.1;
+  const conical=structuredClone(config);conical.opticalSurfaces.find(b=>b.type==='ReflectionGrating').parameters.grooveDirectionX=.1;
   await assert.rejects(runPortRoutedTrace(conical,{spatialSamples:1,spectralSamples:1}),/in-plane/);
   block.parameters.rcwaGrating.halfOrders=1;block.parameters.rcwaGrating.tolerance=1e-5;
   await assert.rejects(runPortRoutedTrace(config,{spatialSamples:1,spectralSamples:1}),/not converged/);
@@ -84,7 +84,7 @@ if(process.argv.includes('--write-example')){
   for(const polarization of ['TE','TM']){
     const config=createReflectionGratingSetup({layout:'littrow',wavelengthNm:650,minWavelengthNm:640,maxWavelengthNm:660,densityLinesPerMm:600,order:1,profile:{kind:'rectangular',dutyCycle:.5,depthUm:.15,blazeAngleDeg:0,reflectivity:1}});
     config.id=configs.length+1;config.name=`RCWA · Al etched rectangle · ${polarization} · 640–660 nm`;
-    const grating=config.blocks.find(b=>b.blockType==='ReflectionGrating');grating.name=grating.label=`RCWA Al grating · ${polarization}`;grating.parameters.gratingResponseModel='rcwa';grating.parameters.rcwaGrating={...base,polarization};
+    const grating=config.opticalSurfaces.find(b=>b.type==='ReflectionGrating');grating.label=`RCWA Al grating · ${polarization}`;grating.parameters.gratingResponseModel='rcwa';grating.parameters.rcwaGrating={...base,polarization};
     const result=await runPortRoutedTrace(config,{spatialSamples:1,renderRayLimit:100});
     assert.equal(result.routeMetrics[0].reachedRays,33);assert.ok(result.routeMetrics[0].receivedPowerW>0);
     configs.push(config);
