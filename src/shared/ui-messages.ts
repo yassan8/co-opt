@@ -1,5 +1,14 @@
 // English source labels and their Japanese interface equivalents.
 export const uiMessages: Record<string, string> = {
+  "Configuration comparison": "構成比較",
+  "Differences only": "差分のみ",
+  "No differences in this optical system.": "この光学系の構成間に差分はありません。",
+  "This configuration only": "この構成のみ",
+  "Lens data": "レンズ処方",
+  "Frame affected": "姿勢の適用先",
+  "This surface only": "この面のみ",
+  "Subsequent surfaces": "後続面の基準座標",
+  "Source surface number": "取込元の面番号",
   "Command": "コマンド",
   "co-opt System Console": "co-opt システムコンソール",
   "Type \"help\" for commands. Type \"cls\" to clear window.": "help でコマンド一覧を表示し、cls でログを消去します。",

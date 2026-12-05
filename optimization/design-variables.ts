@@ -1,3 +1,4 @@
+import { displaySurfaceNumber } from '../data/optical-subsystems';
 import { cellControl, resolvePickups, setEffectiveNumber } from '../data/lens-cell-controls';
 import { lensFields, lensValue, lensValueState, supportsLensField, surfaceIdentity } from '../data/configuration-lens-values';
 
@@ -158,7 +159,7 @@ export function listToleranceVariablesFromConfig(config): ToleranceVariableDescr
     if (p.key === 'order' || p.key === 'material' || !Number.isFinite(Number(p.value))) continue;
     const category = toleranceCategory(p.key);
     out.push({id:p.id, blockId:p.blockId, blockType:p.blockType, key:p.key, value:Number(p.value), category,
-      label:p.group.name+' · '+(p.row.comment || 'S'+(p.row.surfaceNumber ?? p.row.id))+' · '+readableToleranceKey(p.key),
+      label:p.group.name+' · '+(p.row.comment || 'S'+displaySurfaceNumber(p.group,p.group.rows.indexOf(p.row)))+' · '+readableToleranceKey(p.key),
       unit:toleranceUnit(p.key,category), suggestedCompensator:p.key==='thickness' && p.group.rows.at(-2)===p.row});
   }
   for (const surface of config?.opticalSurfaces ?? []) {

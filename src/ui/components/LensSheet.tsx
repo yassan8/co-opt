@@ -1,10 +1,11 @@
+import { displaySurfaceNumber } from '../../../data/optical-subsystems';
 import { useEffect, useRef, useState } from 'react';
 import { uiText } from '../../shared/ui-language';
 import { displayEditorNumber, useEditorDecimalPlaces } from '../../shared/editor-number-display';
 import { cellControl } from '../../../data/lens-cell-controls';
 import { LensCellProperties, type CellAddress } from './LensCellProperties';
 
-export type SheetCell = { value: string; display?: string; numeric?: boolean; coordinates?: number[]; scopeLabel?: string; address?:CellAddress; readOnly?: boolean; choices?: string[]; choiceLabel?: (value: string) => string; normalize?: (s: string) => string };
+export type SheetCell = { value: string; display?: string; numeric?: boolean; different?: boolean; coordinates?: number[]; scopeLabel?: string; address?:CellAddress; readOnly?: boolean; choices?: string[]; choiceLabel?: (value: string) => string; normalize?: (s: string) => string };
 type Point = { r: number; c: number };
 export type SheetEdit = Point & { value: string };
 export function numberValue(v:string, infinity=false, positive=false, nonzero=false) {
@@ -13,11 +14,12 @@ export function numberValue(v:string, infinity=false, positive=false, nonzero=fa
     throw Error(uiText('Enter a valid value for this surface.'));
   return String(Number(v));
 }
-type Props = { caption: string; headings: string[]; ids?: number[]; rowLabels?: string[]; rowHeading?: string; cells: SheetCell[][]; apply: (changes: SheetEdit[]) => void;
+type Props = { caption: string; headings: string[]; ids?: number[]; rowLabels?: string[]; rowHeading?: string; literalHeadings?:boolean; cells: SheetCell[][]; apply: (changes: SheetEdit[]) => void;
   onValidityChange?: (valid:boolean)=>void;
   selectedRow: number; onSelectRow: (row: number) => void };
 
-export function LensSheet({ caption, headings, ids, rowLabels, rowHeading='Surface', cells, apply, selectedRow, onSelectRow, onValidityChange }: Props) {
+export function LensSheet({ caption, headings, ids, rowLabels, rowHeading='Surface', literalHeadings=false, cells, apply, selectedRow, onSelectRow, onValidityChange }: Props) {
+  const headingText=(text:string)=>literalHeadings?text:uiText(text);
   const table = useRef<HTMLTableElement>(null);
   const digits=useEditorDecimalPlaces();
   const [properties,setProperties]=useState<{point:Point;address:CellAddress;label:string}|null>(null);
@@ -97,11 +99,11 @@ export function LensSheet({ caption, headings, ids, rowLabels, rowHeading='Surfa
       const changes=lines.flatMap((line,i)=>line.split('\t').map((value,j)=>({r:active.r+i,c:active.c+j,value})));
       if(write(changes)){editing.current=false;setDraft(null);setAnchor(active);setActive(pos(changes[changes.length-1]));focus(pos(changes[changes.length-1]));}
     }}>
-      <caption>{caption}</caption><thead><tr><th scope="col">{uiText(rowHeading)}</th>{headings.map(h=><th key={h} scope="col">{uiText(h)}</th>)}</tr></thead>
+      <caption>{caption}</caption><thead><tr><th scope="col">{uiText(rowHeading)}</th>{headings.map(h=><th key={h} scope="col">{headingText(h)}</th>)}</tr></thead>
       <tbody onMouseUp={()=>{dragging.current=false;}}>{cells.map((row,r)=><tr key={r} data-subsystem-surface={ids?.[r]} className={r===active.r?'is-selected':''}>
         <th scope="row" onClick={()=>select({r,c:0})}>{rowLabels?.[r]??'S'+ids?.[r]}</th>{row.map((cell,c)=>{
           const p={r,c}, selected=r===active.r&&c===active.c, edit=selected&&draft!==null&&draftRow.current===r;
-          const label=(rowLabels?.[r]??'S'+ids?.[r])+' '+uiText(headings[c]);
+          const label=(rowLabels?.[r]??'S'+ids?.[r])+' '+headingText(headings[c]);
           const address=cell.address;
           const rule=address && cellControl(address.row,address.field);
           const mode=rule?.mode;
@@ -116,11 +118,11 @@ export function LensSheet({ caption, headings, ids, rowLabels, rowHeading='Surfa
           const openProperties=()=>{
             if(address && !address.config.metadata?.locked){
               setActive(p);
-              const number=address.row.surfaceNumber??address.group.rows.indexOf(address.row);
-              setProperties({point:p,address,label:'S'+number+' · '+(rowLabels?.[r]??uiText(headings[c]))});
+              const number=displaySurfaceNumber(address.group,address.group.rows.indexOf(address.row));
+              setProperties({point:p,address,label:'S'+number+' · '+(literalHeadings?rowLabels?.[r]?.replace(/^S\d+ · /,''):rowLabels?.[r]??uiText(headings[c]))+(literalHeadings?' · '+headings[c]:'')});
             }else begin(p);
           };
-          return <td key={headings[c]} role="gridcell" tabIndex={selected?0:-1} data-pos={r+','+c} aria-label={label} data-control={mode}
+          return <td key={headings[c]} role="gridcell" tabIndex={selected?0:-1} data-pos={r+','+c} aria-label={label} data-control={mode} data-different={cell.different || undefined}
             data-column={headings[c]} title={[displayed!==raw?raw:undefined,hint].filter(Boolean).join('\n')||undefined}
             aria-selected={inRange(r,c)} aria-readonly={!!cell.readOnly} aria-description={[cell.scopeLabel,rule && uiText(rule.mode==='V'?'Optimization variable':rule.kind==='focus'?'Paraxial focus solve':'Pickup solve')].filter(Boolean).join(' ') || undefined}
             data-value-scope={edit?undefined:cell.scopeLabel} className={selected?'is-active':''}

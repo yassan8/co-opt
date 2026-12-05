@@ -3,24 +3,8 @@ import type { Configuration } from './table-configuration';
 import { type OpticalSubsystem, subsystemSurfaces } from './optical-subsystems';
 import { calculateSurfaceOrigins } from '../raytracing/core/ray-tracing';
 
-/** An inline vertex transform uses the standard sequential coordinate-break convention. */
 export function subsystemOrigins(rows: Configuration['opticalSystem']) {
-  const expanded: Configuration['opticalSystem'] = [], indices:number[]=[];
-  for(const r of rows){
-    if (/^coord[ -]?break$/i.test(r.surfType)) {
-      indices.push(expanded.length);
-      expanded.push({...r, surfType:'Coord Trans', decenterX:r.decenterX??r.parameters?.decenterX??0,
-        __cooptGapThickness:r.__cooptGapThickness??r.thickness??0});
-      continue;
-    }
-    const poseFields = ['decenterX','decenterY','decenterZ','tiltX','tiltY','tiltZ'];
-    if (!/coord/i.test(r.surfType) && poseFields.some(k=>Number(r[k]??r.parameters?.[k]))) {
-      expanded.push({surfType:'Coord Trans',decenterX:0,decenterY:0,tiltX:0,tiltY:0,tiltZ:0,
-        ...Object.fromEntries(poseFields.map(k=>[k,Number(r[k]??r.parameters?.[k]??0)])),order:0});
-    }
-    indices.push(expanded.length);expanded.push(r);
-  }
-  const all=calculateSurfaceOrigins(expanded);return indices.map(i=>all[i]);
+  return calculateSurfaceOrigins(rows);
 }
 
 export function subsystemGeometry(config: Configuration, groups: OpticalSubsystem[]) {

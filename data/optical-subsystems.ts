@@ -108,15 +108,24 @@ export function lensSurface(id: number, role = '') {
 
 export function createRowSubsystem(name: string, rows: RowSubsystem['rows']): RowSubsystem {
   return { id: crypto.randomUUID(), source: 'rows', name, visible: true,
-    rows:rows.map(row=>({...row,configurationSurfaceId:crypto.randomUUID()})), positionMm: [0, 0, 0], rotationDeg: [0, 0, 0] };
+    rows:identifiedRows(rows), positionMm: [0, 0, 0], rotationDeg: [0, 0, 0] };
+}
+
+/** The first imported face anchors the displayed sequence. Source numbers remain provenance. */
+export function displaySurfaceNumber(group: RowSubsystem, index: number): number {
+  return Number(group.rows[0]?.surfaceNumber ?? 0) + index;
 }
 
 export function surfaceIdentity(row: RowSubsystem['rows'][number]): string {
   return row.configurationSurfaceId ?? 'surface-' + String(row.surfaceNumber ?? row.id);
 }
 
+function identifiedRows(rows: RowSubsystem['rows']): RowSubsystem['rows'] {
+  return rows.map((row,index)=>({...row, configurationSurfaceId:surfaceIdentity({...row,id:row.id??index})}));
+}
+
 export function createSequentialPrescription(rows: RowSubsystem['rows']): RowSubsystem {
-  return { id: 'sequential', name: 'Optical system', source: 'rows', rows, visible: true,
+  return { id: 'sequential', name: 'Optical system', source: 'rows', rows: identifiedRows(rows), visible: true,
     positionMm: [0, 0, 0], rotationDeg: [0, 0, 0] };
 }
 

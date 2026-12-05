@@ -1,3 +1,4 @@
+import { displaySurfaceNumber } from '../../data/optical-subsystems';
 import { commandMessage } from '../shared/command-message-language';
 import { uiText, getUiLanguage } from '../shared/ui-language';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
@@ -46,7 +47,7 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
   const targetRow = resolveLensTarget(config,lensTarget);
   const routeFace = targetGroup?.source==='route' && lensTarget?.surfaceId.startsWith('route:')
     ? subsystemSurfaces(config,targetGroup).find(surface=>'route:'+surface.id===lensTarget.surfaceId) : undefined;
-  const targetSurface = targetRow ? targetRow.row.surfaceNumber??targetRow.index : routeFace?.id;
+  const targetSurface = targetRow ? displaySurfaceNumber(targetRow.group,targetRow.index) : routeFace?.id;
   const [input, setInput] = useState('');
   const [transcript, setTranscript] = useState<TranscriptLine[]>(welcome);
   const [history, setHistory] = useState<HistoryEntry[]>(() => {
@@ -135,7 +136,7 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
           const surface=route ? route.surfaces.find(item=>'route:'+item.id===selected?.surfaceId) : undefined;
           if(!row && !surface) throw Error(uiText('Unused in this configuration'));
           const name=group && uiText(group.name);
-          const number=row ? row.row.surfaceNumber??row.index : surface?.id;
+          const number=row ? displaySurfaceNumber(row.group,row.index) : surface?.id;
           const lines=[{tone:'result' as const,text:`${active.name} · ${name} · S${number}`}];
           if(row) for(const key of lensFields.filter(key=>supportsLensField(row.row,key))) {
             const state=lensValueState(row.row,key);
@@ -147,7 +148,7 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
             const mark=cellControl(row.row,key);
             const pickup=mark?.mode==='S' && mark.kind!=='focus' ? mark : undefined;
             const source=pickup && row.group.rows.find(item=>surfaceIdentity(item)===pickup.sourceId);
-            const detail=pickup && source ? ' · S ← S'+(source.surfaceNumber??row.group.rows.indexOf(source))+' × '+pickup.scale+' + '+pickup.offset
+            const detail=pickup && source ? ' · S ← S'+(displaySurfaceNumber(row.group,row.group.rows.indexOf(source)))+' × '+pickup.scale+' + '+pickup.offset
               : mark?.mode==='S' && mark.kind==='focus' ? ' · S FOCUS' : mark ? ' · '+mark.mode : '';
             lines.push({tone:'result',text:`${fieldName} = ${lensValue(row.row,key)} · ${scope}${detail}`});
           } else if(surface) {
@@ -172,7 +173,7 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
           if (!group || !/^S?\d+$/i.test(field)) throw Error('Select the optical subsystem in LDE, then use LDE SURFACE S<number>.');
           const id=Number(field.replace(/^S/i,''));
           const candidates=group.source==='rows'
-            ? group.rows.filter((row,i)=>(row.surfaceNumber??i)===id).map(surfaceIdentity)
+            ? group.rows.filter((row,i)=>displaySurfaceNumber(group,i)===id).map(surfaceIdentity)
             : subsystemSurfaces(active,group).filter(surface=>surface.id===id).map(surface=>'route:'+surface.id);
           if (candidates.length!==1) throw Error('The surface number is absent or ambiguous in this configuration.');
           selectLensTarget({groupId:group.id,surfaceId:candidates[0]});
@@ -190,7 +191,7 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
               commitCellControl(active.id,target,key,{mode:'S',kind:'focus'});
             }else if(operation==='S'){
               if(!/^S\d+$/i.test(value) || parts.length>6) throw Error('LDE S <field> S<number> [scale [offset]]');
-              const sources=resolved.group.rows.filter((row,i)=>String(row.surfaceNumber??i)===String(Number(value.slice(1))));
+              const sources=resolved.group.rows.filter((row,i)=>String(displaySurfaceNumber(resolved.group,i))===String(Number(value.slice(1))));
               if(sources.length!==1) throw Error('参照面の番号を確認してください。');
               commitCellControl(active.id,target,key,{mode:'S',sourceId:surfaceIdentity(sources[0]),scale:Number(extra[0]??1),offset:Number(extra[1]??0)});
             }else{

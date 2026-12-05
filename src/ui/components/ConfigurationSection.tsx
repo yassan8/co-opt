@@ -1,11 +1,35 @@
 import { uiText } from '../../shared/ui-language';
-import { useState, useRef } from 'react';
-import { createWorkspaceConfiguration } from '../../../ui/configuration-handlers';
-import { getConfigurationList } from '../../../data/table-configuration';
-export default function ConfigurationSection() {
+import { useEffect, useState, useRef } from 'react';
+import { refreshConfigurationList, createWorkspaceConfiguration } from '../../../ui/configuration-handlers';
+import { openLensConfiguration } from '../../app/configuration-lens-session';
+import { ConfigurationLensValues } from './ConfigurationLensValues';
+import { getConfigurationList, loadSystemConfigurations } from '../../../data/table-configuration';
+function useConfigurationProject() {
+  const [project,setProject]=useState(loadSystemConfigurations);
+  useEffect(()=>{
+    const refresh=()=>setProject(loadSystemConfigurations());
+    const events=['coopt:system-configurations-updated','coopt:project-replaced','storage'];
+    events.forEach(event=>window.addEventListener(event,refresh));
+    return ()=>events.forEach(event=>window.removeEventListener(event,refresh));
+  },[]);
+  return project;
+}
+
+export function ActiveConfigurationPicker(){
+  const project=useConfigurationProject();
+  const [error,setError]=useState('');
+  return <div className="workspace-config-picker"><label>{uiText('Active configuration')}
+    <select aria-label={uiText('Active configuration')} value={project.activeConfigId} onChange={e=>{setError('');void openLensConfiguration(e.target.value).catch(e=>setError(String(e)));}}>
+    {project.configurations.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+    {error && <span role="alert">{error}</span>}</div>;
+}
+
+export default function ConfigurationSection({compare=false}: {compare?:boolean} = {}) {
+  const project=useConfigurationProject();
   const [name, setName] = useState<string | null>(null);
   const [error, setError] = useState('');
   const pending = useRef(false);
+  useEffect(refreshConfigurationList,[project]);
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!name?.trim() || pending.current) return;
@@ -44,9 +68,7 @@ export default function ConfigurationSection() {
       </form>}
       <div id="config-order-list" className="config-order-list" aria-label={uiText("Configuration order")}></div>
       <div id="config-info" className="config-info"></div>
-      <div className="configuration-note">
-        {uiText("Use configurations to compare design states, such as Wide and Tele. Add copies the current design and selects the new state. Requirements are shared.")}
-      </div>
+      {compare && <ConfigurationLensValues project={project}/>}
     </section>
   );
 }

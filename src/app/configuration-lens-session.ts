@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { Command } from '../../core/undo-history';
-import { editConfigurationLensValue, invalidateLensRequirements, lensValue, resolveLensTarget, surfaceIdentity, type LensField, type LensScope, type LensTarget, type LensValue } from '../../data/configuration-lens-values';
-import { cellControl, resolvePickups, setCellControl, type CellControl } from '../../data/lens-cell-controls';
+import { editConfigurationLensValue, invalidateLensRequirements, lensValue, lensValueState, resolveLensTarget, surfaceIdentity, type LensField, type LensScope, type LensTarget, type LensValue } from '../../data/configuration-lens-values';
+import { canControl, cellControl, resolvePickups, setCellControl, type CellControl } from '../../data/lens-cell-controls';
 import { opticalSubsystems, primaryTraceRows, scanInputSignature } from '../../data/optical-subsystems';
 import { loadSystemConfigurations, saveSystemConfigurations, type Configuration, type SystemConfiguration } from '../../data/table-configuration';
 import { activateConfiguration } from '../../ui/configuration-handlers';
@@ -9,16 +9,6 @@ import { saveTableData as saveRequirements } from '../../data/table-system-requi
 
 let target: LensTarget | null = null;
 const listeners = new Set<()=>void>();
-type EditScope = 'auto'|'common'|'override';
-let editScope: EditScope = 'auto';
-const subscribe = (listener:()=>void) => {listeners.add(listener); return ()=>{listeners.delete(listener);};};
-function setLensEditScope(scope: EditScope) {
-  editScope=scope;
-  for (const listener of listeners) listener();
-}
-export function useLensEditScope() {
-  return [useSyncExternalStore(subscribe,()=>editScope),setLensEditScope] as const;
-}
 export function firstLensTarget(config: Configuration, groupId: string): LensTarget|null {
   const group=opticalSubsystems(config).find(g=>g.id===groupId);
   if (!group) return null;
@@ -34,7 +24,7 @@ export function selectLensTarget(next: LensTarget | null) {
 export const currentLensTarget = () => target;
 let projectRevision=0;
 export const lensProjectRevision=()=>projectRevision;
-window.addEventListener('coopt:project-replaced',()=>{projectRevision++;selectLensTarget(null);setLensEditScope('auto');});
+window.addEventListener('coopt:project-replaced',()=>{projectRevision++;selectLensTarget(null);});
 export function useLensTarget() {
   return useSyncExternalStore(listener=>{listeners.add(listener);return ()=>{listeners.delete(listener);};},currentLensTarget,currentLensTarget);
 }
@@ -121,19 +111,20 @@ export function commitLensValue(configId: ConfigurationId, field: LensField, sco
 }
 type ConfigurationId = SystemConfiguration['activeConfigId'];
 
-export function commitCellControl(configId:ConfigurationId,target:LensTarget,field:LensField,control?:CellControl,edit?:{scope:LensScope;value:LensValue},
-  original?:{revision:number;value:LensValue;rule?:CellControl;surfaceType:string}) {
+export function commitCellControl(configId:ConfigurationId,target:LensTarget,field:LensField,control?:CellControl,edit?:{scope:LensScope;value:LensValue;inherit?:boolean},
+  original?:{revision:number;value:LensValue;rule?:CellControl;surfaceType:string;scopeState?:string;activeId?:ConfigurationId}) {
   commitSubsystemChange(project=>{
-    const active=project.configurations.find(c=>String(c.id)===String(project.activeConfigId));
+    const active=project.configurations.find(c=>String(c.id)===String(configId));
     const match=resolveLensTarget(active,target);
     if(!active || String(active.id)!==String(configId) || !match || active.metadata?.locked) throw Error('構成または面を確認してください。');
-    if(original && (original.revision!==projectRevision || original.value!==lensValue(match.row,field) || original.surfaceType!==match.row.surfType
+    if(original && (original.revision!==projectRevision || (original.activeId!==undefined && String(original.activeId)!==String(project.activeConfigId)) || original.scopeState!==JSON.stringify(lensValueState(match.row,field)) || original.value!==lensValue(match.row,field) || original.surfaceType!==match.row.surfType
       || JSON.stringify(original.rule)!==JSON.stringify(cellControl(match.row,field)))) throw Error('セルが変更されました。設定を開き直してください。');
     if(edit && control?.mode!=='S'){
-      setCellControl(match.group,match.row,field,undefined);
-      editConfigurationLensValue(project,target,field,edit.scope,edit.value);
+      if(canControl(match.row,field)) setCellControl(match.group,match.row,field,undefined);
+      if(edit.inherit) editConfigurationLensValue(project,target,field,'reset',undefined,configId);
+      editConfigurationLensValue(project,target,field,edit.scope,edit.value,configId);
     }
-    setCellControl(match.group,match.row,field,control);
+    if(control || canControl(match.row,field)) setCellControl(match.group,match.row,field,control);
   },'Set lens cell control');
 }
 

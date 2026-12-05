@@ -8,7 +8,6 @@ interface DesignIntentProps { openExtended?: () => void; manageConfigurations?:(
 const intentTabs = [
   ['lens', 'Lens data editor'],
   ['connections', 'Subsystem connections'],
-  ['configurations', 'Configuration'],
 ] as const;
 export const OPEN_LENS_WORKSPACE = 'coopt:open-lens-workspace';
 export default function DesignIntentSection({ openExtended, manageConfigurations }: DesignIntentProps = {}) {
@@ -30,8 +29,10 @@ export default function DesignIntentSection({ openExtended, manageConfigurations
   }, []);
   return (
     <section className="optical-system-section ide-section-card" id="design-intent-container" data-workspace={active} aria-label={uiText("Design Intent")}>
-      <EditorTabs<typeof active> id={id} label="Design Intent" tabs={intentTabs} active={active} select={setActive}/>
-      <OpticalSubsystemEditor active={active} panelId={id} openLens={showLens} openExtended={openExtended} openTab={setActive} manageConfigurations={manageConfigurations} />
+      <div className="design-editor-tools"><EditorTabs<typeof active> id={id} label="Design Intent" tabs={intentTabs} active={active} select={setActive}/>
+        {manageConfigurations && <button type="button" onClick={manageConfigurations}>{uiText('Configuration comparison')}</button>}
+      </div>
+      <OpticalSubsystemEditor active={active} panelId={id} openLens={showLens} openExtended={openExtended} openTab={setActive} />
       <div id="table-optical-system" className="di-derived-surface-host" aria-hidden="true" />
     </section>
   );

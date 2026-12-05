@@ -153,7 +153,7 @@ test('MDI command window drags and resizes with the shared design in a compact w
   await expect(page.getByLabel('光学コマンド入力')).toBeVisible();
   const overflow=await page.getByRole('region',{name:'システムコンソール'}).evaluate(el=>el.scrollWidth>el.clientWidth);expect(overflow).toBe(false);
   const background=await command.locator('.win-mdi-titlebar').evaluate(el=>getComputedStyle(el).backgroundColor);
-  expect(background).toBe(await page.locator('.win-mdi-window--configuration .win-mdi-titlebar').evaluate(el=>getComputedStyle(el).backgroundColor));
+  expect(background).toBe(await page.locator('.win-mdi-window--intent .win-mdi-titlebar').evaluate(el=>getComputedStyle(el).backgroundColor));
   await page.screenshot({path:test.info().outputPath('compact.png')});
 });
 

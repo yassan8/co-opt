@@ -334,6 +334,11 @@ function updateConfigurationSelect(): void {
   renderConfigurationOrderList();
 }
 
+export function refreshConfigurationList(): void {
+  renderConfigurationOrderList();
+  updateConfigInfo();
+}
+
 function clearConfigDropIndicator(row: HTMLElement | null): void {
   if (!row) return;
   row.classList.remove('drag-over-before');

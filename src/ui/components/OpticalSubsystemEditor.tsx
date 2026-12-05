@@ -1,30 +1,26 @@
 import { isCurrentProject } from '../../../data/project-format';
 import { useEffect, useState } from 'react';
 import { getActiveConfiguration, loadSystemConfigurations, type Configuration } from '../../../data/table-configuration';
-import { canConnectSubsystems, connectedSubsystems, createRowSubsystem, editPrescriptionSurface, lensSurface, opticalSubsystems, prescriptionConnections, prescriptionValue, type OpticalSubsystem, type SubsystemConnection } from '../../../data/optical-subsystems';
-import { asphereFamily, editConfigurationLensValue, lensFields, lensValue, lensValueState, supportsLensField, surfaceIdentity } from '../../../data/configuration-lens-values';
-import { commitSubsystemChange, currentLensTarget, firstLensTarget, openLensConfiguration, selectLensTarget, useLensEditScope, useLensTarget } from '../../app/configuration-lens-session';
+import { displaySurfaceNumber, canConnectSubsystems, connectedSubsystems, createRowSubsystem, editPrescriptionSurface, lensSurface, opticalSubsystems, prescriptionConnections, prescriptionValue, type OpticalSubsystem, type SubsystemConnection } from '../../../data/optical-subsystems';
+import { asphereFamily, editConfigurationLensValue, lensFields, lensValue, lensValueScope, supportsLensField, surfaceIdentity } from '../../../data/configuration-lens-values';
+import { commitSubsystemChange, currentLensTarget, firstLensTarget, openLensConfiguration, selectLensTarget, useLensTarget } from '../../app/configuration-lens-session';
 import { uiText } from '../../shared/ui-language';
 import { SubsystemLensDataEditor } from './SubsystemLensDataEditor';
-import { ConfigurationLensValues } from './ConfigurationLensValues';
 import { LensOptimizeAction } from './LensOptimizeAction';
-import {designFaces} from './DesignSurfaceList';
 
-type IntentTab='lens'|'connections'|'configurations';
+type IntentTab='lens'|'connections';
 type EditorProps = {
   active: IntentTab;
   panelId: string;
   openLens: () => void;
   openExtended?: () => void;
   openTab:(tab:IntentTab)=>void;
-  manageConfigurations?:()=>void;
 };
 
-export function OpticalSubsystemEditor({active, panelId, openLens, openExtended,openTab,manageConfigurations}: EditorProps) {
+export function OpticalSubsystemEditor({active, panelId, openLens, openExtended,openTab}: EditorProps) {
   const [config, setConfig] = useState(getActiveConfiguration);
   const [error, setError] = useState('');
   const [selectedId, setSelectedId] = useState('');
-  const [editScope, setEditScope] = useLensEditScope();
   const target = useLensTarget();
   const [newName, setNewName] = useState('');
   const [adding, setAdding] = useState(false);
@@ -56,8 +52,6 @@ export function OpticalSubsystemEditor({active, panelId, openLens, openExtended,
   if (!config) return null;
   const groups = opticalSubsystems(config);
   const selected = groups.find(g => g.id === (target?.groupId || selectedId)) ?? (target ? undefined : groups[0]);
-  const faces=active==='configurations'?designFaces(config,selected):[];
-  const face=faces.find(f=>f.id===target?.surfaceId);
   const selectGroup = (id: string) => {
     selectLensTarget(firstLensTarget(getActiveConfiguration(),id));setSelectedId(id);
     if(relatedOnly) setFromId(id);
@@ -115,16 +109,13 @@ export function OpticalSubsystemEditor({active, panelId, openLens, openExtended,
   const groupPicker=(groups.length>0 || target) && <label>{uiText('Optical system')} <select aria-label={uiText('System to edit')} value={selected?.id??''} onChange={e=>selectGroup(e.target.value)}>
     {!selected && <option value="">{uiText('Unused in this configuration')}</option>}
     {groups.map(g=><option key={g.id} value={g.id}>{uiText(g.name)}</option>)}</select></label>;
-  const facePicker=selected && <label>{uiText('Selected surface')} <select value={face?.id??''} onChange={e=>selectLensTarget({groupId:selected.id,surfaceId:e.target.value})}>
-    {!face && <option value="">{uiText('Select a surface')}</option>}
-    {faces.map(f=><option value={f.id} key={f.id}>S{f.number}{f.label?' · '+f.label:''}</option>)}</select></label>;
   const openLinks=()=>{setRelatedOnly(true);if(selected) setFromId(selected.id);openTab('connections');};
   const showAdd = adding || !groups.length;
   const showConnect = groups.length >= 2 && (connecting || !edges.length);
   const endpointButton = (group: OpticalSubsystem, exit: boolean) => {
     const index = group.source === 'rows' && exit ? group.rows.length-1 : 0;
     const row = group.source === 'rows' ? group.rows[index] : undefined;
-    const number = group.source === 'route' ? (exit ? group.last : group.first) : row?.surfaceNumber ?? index;
+    const number = group.source === 'route' ? (exit ? group.last : group.first) : displaySurfaceNumber(group,index);
     return <button className="di-endpoint" type="button" title={uiText('Open in lens data editor')}
       disabled={group.source==='rows' && !row} onClick={()=>{
         selectLensTarget({groupId:group.id, surfaceId:row ? surfaceIdentity(row) : 'route:'+number});
@@ -138,10 +129,6 @@ export function OpticalSubsystemEditor({active, panelId, openLens, openExtended,
       {configPicker}
       {groupPicker}
       {selected && <button type="button" onClick={openLinks}>{uiText('Connections of this system')}</button>}
-        {selected?.source==='rows' && <label>{uiText('Edit scope')} <select aria-label={uiText('LDE value edit scope')} value={editScope} onChange={e=>setEditScope(e.target.value as typeof editScope)}>
-          <option value="auto">{uiText('Use the current field scope')}</option>
-          <option value="override">{uiText('Override in this configuration')}</option><option value="common">{uiText('Edit common value')}</option>
-        </select></label>}
         {(groups.length > 0) && <button className="di-add-system" type="button" aria-expanded={showAdd} aria-controls={panelId+'-add'} onClick={()=>setAdding(!adding)}>{uiText('Add optical system')}</button>}
       </div>
       {showAdd && <div className="di-create-system" id={panelId+'-add'}>
@@ -173,9 +160,7 @@ export function OpticalSubsystemEditor({active, panelId, openLens, openExtended,
                 const value=lensValue(row,field);
                 if(Object.prototype.hasOwnProperty.call(old,field)) row[field]=old[field]; else delete row[field];
                 if(field==='radiusY' && row.surfType==='Toric') row.radius=old.radius;
-                const saved=lensValueState(old,field);
-                const scope=editScope==='auto' ? saved && saved.override===undefined?'common':'override' : editScope;
-                editConfigurationLensValue(project,{groupId:group.id,surfaceId:surfaceIdentity(row)},field,scope,value);
+                editConfigurationLensValue(project,{groupId:group.id,surfaceId:surfaceIdentity(row)},field,lensValueScope(old,field),value);
               }
             }
           })}
@@ -183,7 +168,6 @@ export function OpticalSubsystemEditor({active, panelId, openLens, openExtended,
             if (selected.source === 'route') for (const {id,field,value} of changes) editPrescriptionSurface(active, selected, id, field, value);
           })} /></>}
       {selected?.source==='rows' && <LensOptimizeAction key={String(config.id)+selected.id} group={selected}/>}
-      {selected && <button type="button" onClick={()=>openTab('configurations')}>{uiText('Configuration lens values')}</button>}
     </section>
     </div>
     <div id={panelId+'-connections'} role="tabpanel" aria-labelledby={panelId+'-tab-connections'} hidden={active!=='connections'}>
@@ -259,15 +243,6 @@ export function OpticalSubsystemEditor({active, panelId, openLens, openExtended,
       </details>;
     })}</details>}
     </section>
-    </div>
-    <div id={panelId+'-configurations'} role="tabpanel" aria-labelledby={panelId+'-tab-configurations'} hidden={active!=='configurations'}>
-      {active==='configurations' && <section className="subsystem-editor-section">
-        <div className="di-context-strip">{configPicker}{groupPicker}{facePicker}
-          {manageConfigurations && <button type="button" onClick={manageConfigurations}>{uiText('Manage configurations')}</button>}
-        </div>
-        {target ? <ConfigurationLensValues key={target.groupId+':'+target.surfaceId} config={config}/> : <p>{uiText('Select a subsystem surface to compare its parameters.')}</p>}
-        {face && <button type="button" onClick={openLens}>{uiText('Open in lens data editor')}</button>}
-      </section>}
     </div>
     {error && <p role="alert">{error}</p>}
   </section>;

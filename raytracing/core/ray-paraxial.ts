@@ -394,6 +394,10 @@ export function getSafeThickness(surface) {
   // When a dedicated gap thickness is present, allow spacing; otherwise treat as 0.
   try {
     const st = String(surface.surfType ?? '').trim().toLowerCase();
+    if (/^coord[ -]?break$/.test(st)) {
+      const spacing=Number(surface.__cooptGapThickness??surface.thickness??0);
+      return Number.isNaN(spacing)?0:spacing;
+    }
     if (st === 'coord trans' || st === 'coordinate break' || st === 'ct') {
       const gapRaw = surface.__cooptGapThickness;
       if (gapRaw !== undefined && gapRaw !== null && String(gapRaw).trim() !== '') {
@@ -2285,7 +2289,7 @@ export function isCoordTransSurface(surface) {
   const isCb = (v) => {
     const s = String(v ?? '').trim().toLowerCase();
     if (!s) return false;
-    if (s === 'ct' || s === 'coordtrans' || s === 'coordinatebreak' || s === 'coord trans' || s === 'coordinate break') return true;
+    if (s === 'ct' || s === 'coordtrans' || s === 'coordinatebreak' || s === 'coord break' || s === 'coord-break' || s === 'coord trans' || s === 'coordinate break') return true;
     return s.includes('coord trans') || s.includes('coordinate break');
   };
   return fields.some(isCb);
