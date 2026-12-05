@@ -1,3 +1,4 @@
+import { buildSubsystemRays, layoutRayInputs } from './subsystem-layout-rays';
 import { buildSubsystemLayout } from './optical-subsystem-layout';
 import { opticalSubsystems } from '../../data/optical-subsystems';
 import * as THREE from 'three';
@@ -16,6 +17,7 @@ export const DESIGN_CONNECTION_SELECTED_EVENT = 'coopt:design-connection-selecte
 export const OPTICAL_ROUTE_SELECTED_EVENT = 'coopt:optical-route-selected';
 export const RENDER_SELECTED_ROUTE_STORAGE_KEY = 'coopt.render.selectedOpticalRoute';
 export const PORT_ROUTED_RENDER_STATUS_EVENT = 'coopt:port-routed-render-status';
+export const SUBSYSTEM_RAY_STATUS_EVENT='coopt:subsystem-ray-status';
 export const RENDER_OPTICAL_RAY_COUNT_STORAGE_KEY = 'coopt.render.opticalSystemRayCount';
 export const RENDER_RAY_LAUNCH_PATTERN_STORAGE_KEY = 'coopt.render.rayLaunchPattern';
 export const RENDER_RAY_SAMPLING_EVENT = 'coopt:render-ray-sampling';
@@ -35,7 +37,7 @@ export interface PortRoutedRenderStatusDetail {
 }
 
 function normalizeRenderRayCount(value: unknown): number {
-  const count = Math.round(Number(value));
+  const count = Math.round(Number(value ?? 9));
   return Number.isFinite(count) ? Math.max(1, Math.min(512, count)) : 9;
 }
 
@@ -872,6 +874,7 @@ export function installNonSequentialRenderOverlay(): () => void {
   })();
   let hoveredConnectionId: string | null = null;
   let subsystemSignature = '';
+  let raySignature = '';
   let lastAssemblyFitKey: string | null = null;
   let boundCanvas: HTMLCanvasElement | null = null;
   let tooltip: HTMLDivElement | null = null;
@@ -1011,7 +1014,7 @@ export function installNonSequentialRenderOverlay(): () => void {
       }
       const config = readActiveConfiguration();
       const groups = opticalSubsystems(config);
-      const ownsLayout = config?.subsystemRouting === 'explicit' || groups.some(g=>g.source==='route');
+      const ownsLayout = config?.subsystemRouting === 'explicit' || groups.some(g=>g.source==='route' || g.id!=='sequential');
       const previous = scene.getObjectByName('coopt-optical-subsystems');
       const signature = JSON.stringify([config?.id, groups, config?.subsystemConnections, config?.interferometerPrescription?.design, showConnections]);
       if (previous && (signature !== subsystemSignature || !groups.length)) {
@@ -1019,6 +1022,21 @@ export function installNonSequentialRenderOverlay(): () => void {
         disposeObject(previous);
       }
       const layout = groups.length ? (scene.getObjectByName('coopt-optical-subsystems') ?? buildSubsystemLayout(config, groups, showConnections)) as THREE.Group : null;
+      const connectedRays=layout && ownsLayout && !(latestPayload && hasRenderableNonSequentialContent(latestPayload.design));
+      const nextRays=connectedRays ? JSON.stringify([signature,layoutRayInputs(config),opticalRenderRayCount,renderRayLaunchPattern]) : '';
+      if(nextRays!==raySignature || connectedRays && previous!==layout){
+        raySignature=nextRays;
+        const old=layout?.getObjectByName('coopt-subsystem-rays');
+        if(old){old.removeFromParent();disposeObject(old);}
+        let status=null;
+        if(connectedRays){
+          try{
+            const rays=buildSubsystemRays(config,groups,{count:opticalRenderRayCount,pattern:renderRayLaunchPattern});
+            layout.add(rays);status={wavelengthNm:rays.userData.wavelengthNm};
+          }catch(error){status={error:error instanceof Error?error.message:String(error)};}
+        }
+        window.dispatchEvent(new CustomEvent(SUBSYSTEM_RAY_STATUS_EVENT,{detail:status}));
+      }
       if (!latestPayload) clearNonSequentialOverlay();
       if (layout) {
         if (!layout.parent) scene.add(layout);

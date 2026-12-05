@@ -80,7 +80,7 @@ export function buildInterferometerTrace(route: Prescription, wavelengthNm: numb
   return {
     surfaces,
     trace(from: number, to: number, start: Vector3, incident: Vector3, waveMasks: ReadonlySet<number> = new Set(),
-      allowNonForward = false) {
+      allowNonForward = false, onHit?: (surfaceIndex:number, point:Vector3, clipped:boolean)=>void) {
       const first = positions.get(from), last = positions.get(to);
       if (first === undefined || last === undefined || first >= last) throw new Error('Invalid interferometer surface interval.');
       const point = start.clone(), direction = incident.clone().normalize();
@@ -96,7 +96,9 @@ export function buildInterferometerTrace(route: Prescription, wavelengthNm: numb
         }
         ({ x, y } = hit);
         const ax = Math.abs(x) / surface.semix, ay = Math.abs(y) / surface.semiy;
-        if (!waveMasks.has(surface.id) && (surface.rectangular ? Math.max(ax, ay) : ax * ax + ay * ay) > 1 + 1e-9) return null;
+        const clipped = !waveMasks.has(surface.id) && (surface.rectangular ? Math.max(ax, ay) : ax * ax + ay * ay) > 1 + 1e-9;
+        if (onHit) onHit(i,point.clone().addScaledVector(direction,hit.distance),clipped);
+        if (clipped) return null;
         const nBefore = surfaces[i - 1].index;
         oplMm += nBefore * hit.distance;
         point.addScaledVector(direction, hit.distance);

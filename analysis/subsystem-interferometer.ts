@@ -7,24 +7,25 @@ import type { MeridionalScanRequest } from './meridional-camera-scan';
 type Design = OptalixInterferometerPrescription;
 type Face = Design['routes'][number]['surfaces'][number];
 
-function connectedPaths(groups: OpticalSubsystem[], edges: SubsystemConnection[]) {
+function connectedPaths(groups: OpticalSubsystem[], edges: SubsystemConnection[], twoArms: boolean) {
   const byId = new Map(groups.map(g => [g.id,g]));
   if (byId.size !== groups.length || edges.some(e => !byId.has(e.from) || !byId.has(e.to))) throw Error('A subsystem connection has an invalid endpoint.');
   const pairs = edges.map(edge => JSON.stringify([edge.from, edge.to]));
   if (new Set(pairs).size !== pairs.length) throw Error('Duplicate subsystem connection.');
   const roots = groups.filter(g => !edges.some(e => e.to === g.id));
   const sinks = groups.filter(g => !edges.some(e => e.from === g.id));
-  if (roots.length !== 1 || sinks.length !== 1) throw Error('Connect one common entrance and one camera exit through both arms.');
+  if (twoArms && (roots.length !== 1 || sinks.length !== 1)) throw Error('Connect one common entrance and one camera exit through both arms.');
   const paths: OpticalSubsystem[][] = [];
   function visit(g: OpticalSubsystem, prefix: OpticalSubsystem[]) {
-    if (prefix.includes(g) || paths.length > 2) throw Error('The scan needs two finite paths from the entrance to the camera.');
+    if (prefix.includes(g)) throw Error('A subsystem connection contains a cycle.');
+    if (twoArms && paths.length > 2) throw Error('The scan needs two finite paths from the entrance to the camera.');
     const path = [...prefix,g];
     const next = edges.filter(edge => edge.from === g.id);
     if (!next.length) paths.push(path);
     for (const edge of next) visit(byId.get(edge.to)!,path);
   }
-  visit(roots[0],[]);
-  if (paths.length !== 2 || groups.some(g => !paths.some(p => p.includes(g)))) throw Error('Connect both interferometer arms to the same camera. Every subsystem must belong to a path.');
+  roots.forEach(root=>visit(root,[]));
+  if (twoArms && paths.length !== 2 || groups.some(g => !paths.some(p => p.includes(g)))) throw Error('Connect both interferometer arms to the same camera. Every subsystem must belong to a path.');
   return paths;
 }
 
@@ -51,9 +52,9 @@ function sequentialFace(row: Configuration['opticalSystem'][number], worldFrame:
 }
 
 /** Walk the edited graph. The same surface frames drive the 3D layout and detector tracing. */
-export function compileSubsystemInterferometer(config: Configuration): Design {
+export function compileSubsystemPaths(config: Configuration, twoArms=false) {
   const groups=opticalSubsystems(config), edges=connectedSubsystems(config);
-  const paths=connectedPaths(groups,edges);
+  const paths=connectedPaths(groups,edges,twoArms);
   const geometry=subsystemGeometry(config,groups);
   for (const e of edges.filter(e=>e.sharedSurface)) {
     const a=geometry.resolveFrames(groups.find(g=>g.id===e.from)!)!.exit.elements;
@@ -62,25 +63,27 @@ export function compileSubsystemInterferometer(config: Configuration): Design {
   }
   const original=config.interferometerPrescription?.design;
   const layouts=new Map(groups.some(g=>g.source==='route') ? original?.routes.map(r=>[r.setting,resolveOptalixLayout(r)]) : []);
-  const routes=paths.map((path,ordinal)=>{
-    const branch=path.find(g=>g.source==='route' && !paths[1-ordinal].includes(g));
+  return paths.map((path,ordinal)=>{
+    const shared=(g:OpticalSubsystem)=>paths.some(other=>other!==path && other.includes(g));
+    const branch=path.find(g=>g.source==='route' && !shared(g));
     const setting=branch?.source==='route'?branch.setting:undefined;
     const surfaces:Face[]=[];
+    const segmentOwners:string[]=[];
     for (const [i,g] of path.entries()) {
       const prev=path[i-1], next=path[i+1];
       const incoming=prev && edges.find(e=>e.from===prev.id&&e.to===g.id);
       const outgoing=next && edges.find(e=>e.from===g.id&&e.to===next.id);
       let faces: Face[];
       if(g.source==='route'){
-        const shared=paths[1-ordinal].includes(g);
-        const route=original?.routes.find(r=>r.setting===(shared?setting??g.setting:g.setting));
+        const common=shared(g);
+        const route=original?.routes.find(r=>r.setting===(common?setting??g.setting:g.setting));
         if(!route)throw Error('A linked prescription section is missing.');
         const layout=layouts.get(route.setting)!;
         faces=route.surfaces.flatMap((s,j)=>s.id<g.first||s.id>g.last?[]:[{...s,worldFrame:layout[j].frame.toArray()}]);
         // The arm owns the reflection/transmission and the frame at both shared junctions.
-        if(shared && prev?.source==='route' && prev.last===g.first) faces.shift();
-        if(shared && next?.source==='route' && next.first===g.last) faces.pop();
-        if(!shared && prev?.source==='route' && !paths[1-ordinal].includes(prev) && prev.last===g.first) faces.shift();
+        if(common && prev?.source==='route' && prev.last===g.first) faces.shift();
+        if(common && next?.source==='route' && next.first===g.last) faces.pop();
+        if(!common && prev?.source==='route' && !shared(prev) && prev.last===g.first) faces.shift();
       }else{
         const origins=geometry.rowOrigins.get(g.id)!;
         const pose=geometry.resolveFrames(g)!.pose;
@@ -101,11 +104,21 @@ export function compileSubsystemInterferometer(config: Configuration): Design {
           return [face];
         });
       }
-      for(const face of faces)surfaces.push({...face,id:surfaces.length+1});
+      // A shared splitter is traced on the outgoing branch. Its incident segment belongs to the common input.
+      const incidentOwner=incoming?.sharedSurface && edges.filter(e=>e.to===g.id).length===1 ||
+        prev?.source==='route' && g.source==='route' && shared(prev) && prev.last===g.first;
+      for(const [j,face] of faces.entries()){
+        surfaces.push({...face,id:surfaces.length+1});
+        segmentOwners.push(j===0 && incidentOwner && prev ? prev.id : g.id);
+      }
     }
-    if(surfaces.length<3)throw Error('The connected path has too few optical surfaces.');
-    return {setting:ordinal+1,surfaces};
+    if(twoArms && surfaces.length<3)throw Error('The connected path has too few optical surfaces.');
+    return {route:{setting:ordinal+1,surfaces},segmentOwners,groupIds:path.map(g=>g.id)};
   });
+}
+
+export function compileSubsystemInterferometer(config:Configuration): Design {
+  const routes=compileSubsystemPaths(config,true).map(path=>path.route);
   const detectorSurface=Math.max(...routes.map(r=>r.surfaces.length));
   for(const r of routes)r.surfaces[r.surfaces.length-1].id=detectorSurface;
   return {detectorSurface,routes};

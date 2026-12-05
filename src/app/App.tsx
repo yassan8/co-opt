@@ -17,6 +17,7 @@ import ToleranceAnalysisPage from './ToleranceAnalysisPage';
 import {
   DESIGN_CONNECTION_SELECTED_EVENT,
   installNonSequentialRenderOverlay,
+  SUBSYSTEM_RAY_STATUS_EVENT,
   PORT_ROUTED_RENDER_STATUS_EVENT,
   RENDER_CONNECTIONS_STORAGE_KEY,
   RENDER_CONNECTIONS_VISIBILITY_EVENT,
@@ -4692,7 +4693,14 @@ export default function App() {
 
   const [renderWindowStatus, setRenderWindowStatus] = useState("Initializing...");
   const portRoutedRenderActiveRef = useRef(false);
-  const [renderUsesOpticalSystem, setRenderUsesOpticalSystem] = useState(false);
+  const [portRoutedInputs,setRenderUsesOpticalSystem]=useState(false);
+  const [layoutRayStatus,setLayoutRayStatus]=useState<{wavelengthNm?:number;error?:string}|null>(null);
+  useEffect(()=>{
+    const update=(e:Event)=>setLayoutRayStatus((e as CustomEvent).detail);
+    window.addEventListener(SUBSYSTEM_RAY_STATUS_EVENT,update);
+    return ()=>window.removeEventListener(SUBSYSTEM_RAY_STATUS_EVENT,update);
+  },[]);
+  const renderUsesOpticalSystem=portRoutedInputs || !!layoutRayStatus;
   useEffect(() => {
     const handlePortRoutedStatus = (event: Event) => {
       const detail = (event as CustomEvent<PortRoutedRenderStatusDetail>).detail;
@@ -4771,7 +4779,7 @@ export default function App() {
   const [renderRayCount, setRenderRayCount] = useState(6);
   const [renderOpticalRayCount, setRenderOpticalRayCount] = useState<number>(() => {
     try {
-      const stored = Math.round(Number(localStorage.getItem(RENDER_OPTICAL_RAY_COUNT_STORAGE_KEY)));
+      const stored = Math.round(Number(localStorage.getItem(RENDER_OPTICAL_RAY_COUNT_STORAGE_KEY) ?? 9));
       return Number.isFinite(stored) ? Math.max(1, Math.min(512, stored)) : 9;
     } catch (_) {
       return 9;
@@ -12596,6 +12604,7 @@ const collectLegacyCrossRays = async (
             >
               {uiText("Colors")}
             </button>
+            {layoutRayStatus && <span className="render-window-status" role="status">{layoutRayStatus.error || (uiText('Primary wavelength')+' '+Number(layoutRayStatus.wavelengthNm?.toFixed(3))+' nm')}</span>}
             <OpticalLayoutStatus status={renderWindowStatus} ready={renderViewportVisible} />
           </div>
           <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
