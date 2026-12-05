@@ -1,3 +1,4 @@
+import { displaySurfaceNumber } from '../../../data/optical-subsystems';
 import {useEffect,useRef} from 'react';
 import type {Configuration} from '../../../data/table-configuration';
 import {prescriptionValue,type OpticalSubsystem,type RowSubsystem} from '../../../data/optical-subsystems';
@@ -15,7 +16,7 @@ export function designFaces(config:Configuration, group?:OpticalSubsystem):Face[
   const route=group?.source==='route' ? config.interferometerPrescription?.design.routes.find(r=>r.setting===group.setting) : undefined;
   const routeRows=group?.source==='route' ? route?.surfaces.filter(s=>s.id>=group.first && s.id<=group.last)??[] : [];
   return group?.source==='rows' ? group.rows.map((row,index)=>({
-    id:surfaceIdentity(row),number:row.surfaceNumber??index,label:row.comment||'',type:row.surfType||'Spherical',
+    id:surfaceIdentity(row),number:displaySurfaceNumber(group,index),label:row.comment||'',type:row.surfType||'Spherical',
     family:asphereFamily(row)||'none',toric:row.surfType==='Toric',coordinateBreak:/coord/i.test(row.surfType),fixedPose:false,row,
   })) : routeRows.map(imported=>{
     const sut=prescriptionValue(imported,'SUT');

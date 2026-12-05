@@ -2718,7 +2718,7 @@ function __rtIsCoordTransRow(row) {
   const isCb = (v) => {
     const s = String(v ?? '').trim().toLowerCase();
     if (!s) return false;
-    if (s === 'ct' || s === 'coordtrans' || s === 'coordinatebreak' || s === 'coord trans' || s === 'coordinate break') return true;
+    if (s === 'ct' || s === 'coordtrans' || s === 'coord break' || s === 'coord-break' || s === 'coordinatebreak' || s === 'coord trans' || s === 'coordinate break') return true;
     return s.includes('coord trans') || s.includes('coordinate break');
   };
   return fields.some(isCb);
@@ -2849,6 +2849,9 @@ function normalizeCoordTransRows(rows) {
   return rows.map((row) => {
     if (!__rtIsCoordTransRow(row) || !row || typeof row !== 'object') return row;
 
+    if (/^coord[ -]?break$/i.test(row.surfType)) return {...row,surfType:'Coord Trans',
+      decenterX:row.decenterX??row.parameters?.decenterX??0, order:row.order??0,
+      __cooptGapThickness:row.__cooptGapThickness??row.thickness??0};
     // Check if parameters are defined in row itself or in row.parameters
     const hasExplicit = ['decenterX', 'decenterY', 'tiltX', 'tiltY', 'tiltZ'].some(
       (k) => Object.prototype.hasOwnProperty.call(row, k) || 
@@ -2941,20 +2944,33 @@ function computeChiefRayDirectionToStop(rows, wavelength = 0.55, maxIter = 8) {
 }
 
 // --- 座標変換1.5.md仕様: 各面の原点O(s)と回転行列R(s)の算出 ---
+const poseKeys = ['decenterX','decenterY','decenterZ','tiltX','tiltY','tiltZ'] as const;
+
+function applyLocalPose(frame, row) {
+  if (__rtIsCoordTransRow(row)) return frame;
+  const values = poseKeys.map(key => Number(row[key] ?? row.parameters?.[key] ?? 0));
+  if (!values.some(Boolean)) return frame;
+  const [dx,dy,dz,rx,ry,rz] = values;
+  const rotation = multiplyMatrices(frame.rotationMatrix, createRotationMatrix(rx,ry,rz,0));
+  return {...frame, origin:add(frame.origin,applyMatrixToVector(frame.rotationMatrix,vec3(dx,dy,dz))),
+    rotationMatrix:rotation, inverseRotationMatrix:rotation.map((_,i)=>rotation.map(r=>r[i]))};
+}
+
 export function calculateSurfaceOrigins(opticalSystemRows) {
+  const normalizedRows = normalizeCoordTransRows(opticalSystemRows);
   try {
     const g = (typeof globalThis !== 'undefined') ? globalThis : null;
     const useRust = !!(g && g.__COOPT_USE_RUST_SURFACE_ORIGINS);
     if (useRust) {
       const rust = getRustRayTracingWasmSync();
       if (rust && typeof rust.calculate_surface_origins === 'function') {
-        const out = rust.calculate_surface_origins(opticalSystemRows);
+        const out = rust.calculate_surface_origins(normalizedRows);
         if (Array.isArray(out)) {
           const isValid = out.every((row) => {
             const origin = row?.origin;
             return origin && Number.isFinite(origin.x) && Number.isFinite(origin.y) && Number.isFinite(origin.z);
           });
-          if (isValid) return out;
+          if (isValid && out.length===normalizedRows.length) return out.map((frame,i)=>applyLocalPose(frame,normalizedRows[i]));
         }
       }
     }
@@ -2962,7 +2978,6 @@ export function calculateSurfaceOrigins(opticalSystemRows) {
     // ignore and fall back to JS implementation
   }
 
-  const normalizedRows = normalizeCoordTransRows(opticalSystemRows);
   const surfaceData = [];
   
   // 初期値: 面0の原点は{0,0,0}、回転行列は単位行列
@@ -3077,7 +3092,7 @@ export function calculateSurfaceOrigins(opticalSystemRows) {
       debugInfo.thickness = previousSurface ? previousSurface.thickness : 0;
     }
     
-    surfaceData.push(debugInfo);
+    surfaceData.push(applyLocalPose(debugInfo,surface));
     
     // 次面の準備
     currentOrigin = surfaceOrigin;
@@ -3383,8 +3398,7 @@ function __computeSurfaceOriginsSignature(opticalSystemRows) {
       mix(isCB ? 1 : 0);
 
       // thickness used by calculateSurfaceOrigins comes from previous surface
-      let tPrev = prev ? getSafeThickness(prev) : 0;
-      if (prev && __rtIsCoordTransRow(prev)) tPrev = 0;
+      const tPrev = prev ? getSafeThickness(prev) : 0;
       mix(q(tPrev, 1e6));
 
       if (isCB) {
@@ -3396,6 +3410,8 @@ function __computeSurfaceOriginsSignature(opticalSystemRows) {
         mix(q(cbParams.tiltY, 1e6));
         mix(q(cbParams.tiltZ, 1e6));
         mix(q(cbParams.transformOrder, 1));
+      } else {
+        for (const key of poseKeys) mix(q(surface[key]??surface.parameters?.[key]));
       }
     }
   } catch (_) {

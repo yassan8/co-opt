@@ -163,7 +163,7 @@ export function readWavelength(raw: string): number {
   return Number(value.toPrecision(15));
 }
 export function blankSurface(): CommandRow {
-  return { 'object type': '', surfType: 'Spherical', radius: 'INF', thickness: 0, material: 'AIR', semidia: 10, conic: 0, comment: '' };
+  return { configurationSurfaceId: crypto.randomUUID(), 'object type': '', surfType: 'Spherical', radius: 'INF', thickness: 0, material: 'AIR', semidia: 10, conic: 0, comment: '' };
 }
 export function newLensDocument(): LensDocument {
   return {

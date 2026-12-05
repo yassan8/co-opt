@@ -70,7 +70,8 @@ test('creates and selects a named configuration, then opens Optimize directly', 
   if (await rail.isVisible()) await rail.click();
   const group = page.locator('.win-tree-group-label', { hasText: 'Workspace' });
   if ((await group.innerText()).includes('▸')) await group.click();
-  await page.locator('.win-tree-leaf').filter({ hasText: /^Config$/ }).click();
+  await page.locator('.win-tree-leaf').filter({ hasText: /^Design Intent$/ }).click();
+  await page.getByRole('button',{name:'Configuration comparison',exact:true}).click();
   const panel = page.locator('.win-mdi-window--configuration');
   const rows = panel.locator('.config-order-row');
   const count = await rows.count();
@@ -146,6 +147,7 @@ test('dark mode paints the contents of the workspace editors', async ({ page }) 
   await open('Field');
   await expect(page.locator('.win-mdi-content #table-object thead').first()).toHaveCSS('background-color', 'rgb(34, 48, 67)');
   await open('Requirements');
+  await page.getByRole('button',{name:'Add requirement',exact:true}).click();
   const table = page.locator('.win-mdi-content #table-system-requirements');
   await expect(table.locator('th').first()).toHaveCSS('background-color', 'rgb(34, 48, 67)');
   await expect(table.locator('select').first()).toHaveCSS('background-color', 'rgb(16, 24, 34)');

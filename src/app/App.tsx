@@ -38,7 +38,7 @@ import {
 import { MdiTitlebar } from './MdiTitlebar';
 import MainToolbar from "../ui/components/MainToolbar";
 import { getActiveConfiguration, loadSystemConfigurations } from '../../data/table-configuration';
-import ConfigurationSection from "../ui/components/ConfigurationSection";
+import ConfigurationSection, { ActiveConfigurationPicker } from "../ui/components/ConfigurationSection";
 import SourceObjectSection, { FieldSection, SourceSection } from "../ui/components/SourceObjectSection";
 import DesignIntentSection, { OPEN_LENS_WORKSPACE } from "../ui/components/DesignIntentSection";
 import { ExtendedDataEditor } from "../ui/components/ExtendedDataEditor";
@@ -4792,7 +4792,7 @@ export default function App() {
   const [renderScaleLabel, setRenderScaleLabel] = useState('Scale unavailable');
   const [renderScaleBarWidthPx, setRenderScaleBarWidthPx] = useState(RENDER_SCALE_BAR_TARGET_WIDTH_PX);
   const [renderZoomUiRevision, setRenderZoomUiRevision] = useState(0);
-  const [workspaceFocus, setWorkspaceFocus] = useState<WorkspaceFocus>('configuration');
+  const [workspaceFocus, setWorkspaceFocus] = useState<WorkspaceFocus>('intent');
   const mdiDesktopRef = useRef<HTMLDivElement>(null);
   const mdiDragRef = useRef<{
     key: string;
@@ -4830,10 +4830,10 @@ export default function App() {
     height: number;
     zIndex: number;
   }>>({
-    configuration: { open: true,  minimized: false, maximized: false, restoreBounds: null, x: 12,  y: 12,  width: 940, height: 620, zIndex: 6 },
+    configuration: { open: false,  minimized: false, maximized: false, restoreBounds: null, x: 12,  y: 12,  width: 940, height: 620, zIndex: 6 },
     source:        { open: false, minimized: false, maximized: false, restoreBounds: null, x: 36,  y: 36,  width: 920, height: 580, zIndex: 5 },
     field:         { open: false, minimized: false, maximized: false, restoreBounds: null, x: 48,  y: 48,  width: 920, height: 580, zIndex: 4 },
-    intent:        { open: false, minimized: false, maximized: false, restoreBounds: null, x: 60,  y: 60,  width: 980, height: 640, zIndex: 3 },
+    intent:        { open: true, minimized: false, maximized: false, restoreBounds: null, x: 60,  y: 60,  width: 980, height: 640, zIndex: 3 },
     extended:      { open: false, minimized: false, maximized: false, restoreBounds: null, x: 90, y: 72, width: 630, height: 550, zIndex: 1 },
     requirements:  { open: false, minimized: false, maximized: false, restoreBounds: null, x: 84,  y: 84,  width: 860, height: 560, zIndex: 2 },
     literature:    { open: false, minimized: false, maximized: false, restoreBounds: null, x: 108, y: 108, width: 840, height: 540, zIndex: 1 },
@@ -12852,7 +12852,7 @@ const collectLegacyCrossRays = async (
     label: string;
     icon: string;
   }> = [
-    { key: 'configuration', label: 'Config', icon: '🧭' },
+    { key: 'configuration', label: 'Configuration comparison', icon: '🧭' },
     { key: 'source', label: 'Source', icon: 'λ' },
     { key: 'field', label: 'Field', icon: '◎' },
     { key: 'intent', label: 'Design Intent', icon: '🧩' },
@@ -12985,7 +12985,7 @@ const collectLegacyCrossRays = async (
     return (
       <>
         <div className={`app-shell__tabBody${workspaceFocus === 'configuration' ? '' : ' is-hidden'}`}>
-          <ConfigurationSection />
+          <ConfigurationSection compare />
         </div>
         <div className={`app-shell__tabBody${workspaceFocus === 'source' ? '' : ' is-hidden'}`}>
           <SourceSection />
@@ -12994,7 +12994,7 @@ const collectLegacyCrossRays = async (
           <FieldSection />
         </div>
         <div className={`app-shell__tabBody${workspaceFocus === 'intent' ? '' : ' is-hidden'}`}>
-          <DesignIntentSection />
+          <DesignIntentSection manageConfigurations={()=>selectWorkspaceTab('configuration')} />
         </div>
         <div className={`app-shell__tabBody${workspaceFocus === 'literature' ? '' : ' is-hidden'}`}>
           <LiteratureImportPanel />
@@ -15189,7 +15189,8 @@ const collectLegacyCrossRays = async (
             </div>
             {treeOpenGroups.has('panels') && (
               <div className="win-tree-children">
-                {workspaceSections.map(s => (
+                <ActiveConfigurationPicker/>
+                {workspaceSections.filter(s=>s.key!=='configuration').map(s => (
                   <div
                     key={s.key}
                     className={`win-tree-leaf${mdiWindowStates[s.key].open ? ' is-open' : ''}${workspaceFocus === s.key ? ' is-active' : ''}`}
@@ -15295,7 +15296,7 @@ const collectLegacyCrossRays = async (
                   onClose={() => closeMdiWindow(s.key)}
                 />
                 <div id={`mdi-workspace-${s.key}`} className="win-mdi-content" hidden={ws.minimized}>
-                  {s.key === 'configuration' && <ConfigurationSection />}
+                  {s.key === 'configuration' && <ConfigurationSection compare />}
                   {s.key === 'source'        && <SourceSection />}
                   {s.key === 'field'         && <FieldSection />}
                   {s.key === 'intent'        && <DesignIntentSection openExtended={() => openMdiWindow('extended')} manageConfigurations={()=>openMdiWindow('configuration')} />}

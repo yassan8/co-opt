@@ -71,7 +71,8 @@ for (const locale of ['en-US', 'ja-JP']) {
       if (!(await group.evaluate(el => el.classList.contains('is-open')))) await group.click();
       const leaf = (name: string) => page.locator('.win-tree-leaf').getByText(name, { exact: true })
         .or(page.locator('.win-tree-leaf').filter({ hasText: new RegExp('^' + name + '$') })).first();
-      await leaf(ja ? '構成' : 'Config').click();
+      await leaf(ja ? '設計意図' : 'Design Intent').click();
+      await page.getByRole('button',{name:ja?'構成比較':'Configuration comparison',exact:true}).click();
       const editor = page.locator('.win-mdi-window--configuration');
       await verifyTitlebar(editor.locator('.win-mdi-titlebar'), names);
       await editor.getByRole('button', { name: collapse, exact: true }).click();

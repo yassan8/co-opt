@@ -29,7 +29,7 @@ export function resolveLensTarget(config: Configuration | undefined, target: Len
 
 export function lensValue(row: LensRow, field: LensField): LensValue {
   if (field==='order') {
-    const order=Number(row.order ?? row.coef1 ?? 0);
+    const order=Number(row.order ?? (/^coord[ -]?break$/i.test(row.surfType)?0:row.coef1) ?? 0);
     return order===0 ? 0 : 1;
   }
   const raw = row[field] ?? row.parameters?.[field] ?? (field==='radiusX'||field==='radiusY'?row.radius:undefined);
@@ -53,6 +53,11 @@ export function supportsLensField(row: LensRow, field: LensField) {
 const fieldFamily=(row:LensRow,field:LensField)=>field==='conic'||field.startsWith('coef')?asphereFamily(row):'';
 export function lensValueState(row: LensRow, field: LensField): StoredValue | undefined {
   return row.configurationLensValues?.[fieldFamily(row,field)+':'+field];
+}
+
+export function lensValueScope(row: LensRow, field: LensField): 'override'|'common' {
+  const state=lensValueState(row,field);
+  return state && state.override===undefined ? 'common' : 'override';
 }
 
 export function editConfigurationLensValue(project: SystemConfiguration, target: LensTarget, field: LensField, scope: LensScope, value?: LensValue, configId=project.activeConfigId) {
