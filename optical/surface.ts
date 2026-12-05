@@ -42,7 +42,8 @@ function __coopt_isStopSurfaceLike(params) {
   if (!params || typeof params !== 'object') return false;
   const surfType = String(params.surfType ?? params.type ?? params.surfaceType ?? '').trim().toLowerCase().replace(/[\s_-]+/g, '');
   const objType = String(params['object type'] ?? params.object ?? params.objectType ?? '').trim().toLowerCase().replace(/[\s_-]+/g, '');
-  return surfType === 'stop' || surfType === 'sto' || surfType === 'aperturestop' ||
+  return ['slit', 'iris', 'stop'].includes(String(params.opticalRole ?? '').toLowerCase()) ||
+    surfType === 'stop' || surfType === 'sto' || surfType === 'aperturestop' ||
     objType === 'stop' || objType === 'sto' || objType === 'aperturestop';
 }
 
@@ -66,6 +67,8 @@ function __coopt_getSemidiaMm(params) {
     params.semiDia,
     params.semiDiameter,
     params.semidiameter,
+    params.semiX,
+    params.semiY,
     params['semi_diameter'],
     params['semi-diameter'],
   ];
@@ -95,7 +98,16 @@ function __coopt_getSemidiaMm(params) {
   return null;
 }
 
-function __coopt_getApertureShape(params) {
+export function hasOpticalInterface(row, previous) {
+  const medium = (surface) => String(surface?.material || 'AIR').trim().toUpperCase();
+  return medium(row) !== medium(previous) || medium(row) === 'MIRROR' ||
+    String(row.type ?? '').toLowerCase() === 'mirror' || Number(row.diffractionOrder || 0) !== 0;
+}
+
+export const apertureOutlineColor = 0x8755a4;
+
+export function renderApertureShape(params) {
+  if (params?.opticalRole === 'slit') return 'Rectangular';
   const raw = params?._apertureShape ?? params?.apertureShape ?? params?.ApertureShape;
   const s = String(raw ?? '').trim();
   if (!s) return 'Circular';
@@ -106,17 +118,18 @@ function __coopt_getApertureShape(params) {
   return 'Circular';
 }
 
-function __coopt_getApertureDims(params) {
+export function renderApertureDimensions(params) {
   const wRaw = params?._apertureWidth ?? params?.apertureWidth ?? params?.apertureX ?? params?.apertureWidthMm;
   const hRaw = params?._apertureHeight ?? params?.apertureHeight ?? params?.apertureY ?? params?.apertureHeightMm;
   const w = __coopt_parseNumberOrNull(wRaw);
   const h = __coopt_parseNumberOrNull(hRaw);
-  return { width: w, height: h };
+  return { width: Number(params?.semiX) > 0 ? Number(params.semiX) * 2 : w,
+    height: Number(params?.semiY) > 0 ? Number(params.semiY) * 2 : h };
 }
 
-function __coopt_getProfileHalfExtents(params, fallbackSemidia) {
-  const shape = __coopt_getApertureShape(params);
-  const { width, height } = __coopt_getApertureDims(params);
+export function renderApertureHalfExtents(params, fallbackSemidia) {
+  const shape = renderApertureShape(params);
+  const { width, height } = renderApertureDimensions(params);
   const fallback = (Number.isFinite(fallbackSemidia) && fallbackSemidia > 0) ? fallbackSemidia : 0;
 
   if (shape === 'Square') {
@@ -131,7 +144,7 @@ function __coopt_getProfileHalfExtents(params, fallbackSemidia) {
     return { halfX: w > 0 ? w / 2 : fallback, halfY: h > 0 ? h / 2 : fallback };
   }
 
-  return { halfX: fallback, halfY: fallback };
+  return { halfX: Number(params?.semiX) > 0 ? Number(params.semiX) : fallback, halfY: Number(params?.semiY) > 0 ? Number(params.semiY) : fallback };
 }
 
 const GLOBAL_FALLBACK = typeof window !== 'undefined' ? window : globalThis;
@@ -810,9 +823,10 @@ export function drawLensSurfaceWithOrigin(scene, params, origin = {x: 0, y: 0, z
   const semidia = __coopt_getSemidiaMm(params);
   if (semidia === null) return;
 
-  const apertureShape = __coopt_getApertureShape(params);
-  const { width: apertureWidth, height: apertureHeight } = __coopt_getApertureDims(params);
+  const apertureShape = renderApertureShape(params);
+  const { width: apertureWidth, height: apertureHeight } = renderApertureDimensions(params);
 
+  const { halfX, halfY } = renderApertureHalfExtents(params, semidia);
   const positions = [];
   const indices = [];
 
@@ -900,9 +914,9 @@ export function drawLensSurfaceWithOrigin(scene, params, origin = {x: 0, y: 0, z
     for (let i = 0; i <= segments; i++) {
       const theta = (i / segments) * 2 * Math.PI;
       for (let j = 0; j <= segments; j++) {
-        const r = (semidia * j) / segments;
-        const x = r * Math.cos(theta);
-        const y = r * Math.sin(theta);
+        const x = halfX * j / segments * Math.cos(theta);
+        const y = halfY * j / segments * Math.sin(theta);
+        const r = Math.hypot(x, y);
         let z = isIdealThinLens ? 0 : asphericSurfaceZ(r, paramsForZ, resolvedMode);
         if (!isFinite(z)) z = 0;
         
@@ -1025,8 +1039,8 @@ export function drawToricSurfaceWithOrigin(scene, params, origin = {x: 0, y: 0, 
   
   const positions = [];
   const indices = [];
-  const apertureShape = __coopt_getApertureShape(params);
-  const apertureDims = __coopt_getApertureDims(params);
+  const apertureShape = renderApertureShape(params);
+  const apertureDims = renderApertureDimensions(params);
   const shouldUseRect = apertureShape === 'Square' || apertureShape === 'Rectangular';
   let rectWidth = apertureDims.width;
   let rectHeight = apertureDims.height;
@@ -1041,8 +1055,9 @@ export function drawToricSurfaceWithOrigin(scene, params, origin = {x: 0, y: 0, 
   const useRectMesh = shouldUseRect
     && Number.isFinite(Number(rectWidth)) && Number(rectWidth) > 0
     && Number.isFinite(Number(rectHeight)) && Number(rectHeight) > 0;
-  const halfWidth = useRectMesh ? Number(rectWidth) / 2 : semidia;
-  const halfHeight = useRectMesh ? Number(rectHeight) / 2 : semidia;
+  const { halfX, halfY } = renderApertureHalfExtents(params, semidia);
+  const halfWidth = useRectMesh ? Number(rectWidth) / 2 : halfX;
+  const halfHeight = useRectMesh ? Number(rectHeight) / 2 : halfY;
 
   const addVertex = (x, y) => {
     let z = 0;
@@ -1080,8 +1095,8 @@ export function drawToricSurfaceWithOrigin(scene, params, origin = {x: 0, y: 0, 
     for (let ia = 0; ia <= segments; ia++) {
       const theta = (ia / segments) * Math.PI * 2;
       for (let ir = 0; ir <= segments; ir++) {
-        const r = semidia * (ir / segments);
-        addVertex(r * Math.cos(theta), r * Math.sin(theta));
+        const fraction = ir / segments;
+        addVertex(halfWidth * fraction * Math.cos(theta), halfHeight * fraction * Math.sin(theta));
       }
     }
   }
@@ -1218,12 +1233,13 @@ export function drawSemidiaRingWithOriginAndSurface(scene, semidia = 20, segment
   }
 
   // Create ring geometry
+  const { halfX, halfY } = renderApertureHalfExtents(surf, semidia);
   const positions = [];
   
   for (let i = 0; i <= segments; i++) {
     const theta = (i / segments) * 2 * Math.PI;
-    const x = semidia * Math.cos(theta);
-    const y = semidia * Math.sin(theta);
+    const x = halfX * Math.cos(theta);
+    const y = halfY * Math.sin(theta);
     
     // 各点でsagを計算
     let sagZ = 0;
@@ -2326,14 +2342,7 @@ export function drawLensCrossSectionWithSurfaceOrigins(scene, rows, surfaceOrigi
     // レンズ区間接続線描画
     let connectionLineCount = 0;
     
-    const __coopt_isStopSurface = (surf) => {
-      const surfType = String(surf?.surfType ?? surf?.type ?? '').trim().toLowerCase().replace(/[\s_-]+/g, '');
-      const objType = String(surf?.['object type'] ?? surf?.object ?? surf?.objectType ?? '').trim().toLowerCase().replace(/[\s_-]+/g, '');
-      return (
-        surfType === 'stop' || surfType === 'sto' || surfType === 'aperturestop' ||
-        objType === 'stop' || objType === 'sto' || objType === 'aperturestop'
-      );
-    };
+    const __coopt_isStopSurface = __coopt_isStopSurfaceLike;
 
     const __coopt_isImageSurface = (surf) => {
       const surfType = String(surf?.surfType ?? surf?.type ?? '').trim().toLowerCase().replace(/[\s_-]+/g, '');
@@ -2758,7 +2767,7 @@ export function drawLensCrossSectionWithSurfaceOrigins(scene, rows, surfaceOrigi
           continue;
         }
 
-        const { halfX: profileHalfX, halfY: profileHalfY } = __coopt_getProfileHalfExtents(surf, semidia);
+        const { halfX: profileHalfX, halfY: profileHalfY } = renderApertureHalfExtents(surf, semidia);
 
         if (__coopt_isStopSurface(surf)) {
           const transformStopPoint = (localPoint) => {

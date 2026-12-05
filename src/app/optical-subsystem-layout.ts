@@ -2,11 +2,13 @@ import * as THREE from 'three';
 import type { Configuration } from '../../data/table-configuration';
 import { type OpticalSubsystem, subsystemColors } from '../../data/optical-subsystems';
 import { drawOpticalSystemSurfaces } from '../../optical/system-renderer';
+import { apertureOutlineColor } from '../../optical/surface';
 import { subsystemGeometry } from '../../data/subsystem-geometry';
 
 export function buildSubsystemLayout(config: Configuration, groups: OpticalSubsystem[], links: boolean) {
   const assembly = new THREE.Group();
   assembly.name = 'coopt-optical-subsystems';
+  assembly.userData.independentOpticalLayout = true;
   const { connections, routeFaces, rowOrigins, resolveFrames } = subsystemGeometry(config,groups);
   groups.forEach((group, index) => {
     if (!group.visible) return;
@@ -15,14 +17,29 @@ export function buildSubsystemLayout(config: Configuration, groups: OpticalSubsy
     part.userData.type = 'opticalSubsystem';
     if (group.source === 'rows') {
       const scene = new THREE.Scene();
-      drawOpticalSystemSurfaces({ scene, opticalSystemData: group.rows, surfaceOrigins: rowOrigins.get(group.id), showSemidiaRing: true, showSurfaceOrigins: false });
-      part.add(...[...scene.children]);
+      drawOpticalSystemSurfaces({ scene, opticalSystemData: group.rows, surfaceOrigins: rowOrigins.get(group.id), prescribedLayout: true, showSemidiaRing: true, showSurfaceOrigins: false });
+      for (const child of [...scene.children]) {
+        const type = child.userData.type;
+        const material = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
+        if (type === 'apertureStopChevron') material.color.setHex(apertureOutlineColor);
+        if (type === 'lensSurface') material.opacity = 0.24;
+        if (type === 'surfaceProfile' || type === 'connectionLine' || type === 'connectionCornerRing') {
+          material.color.setHex(0x558398);
+          material.transparent = true;
+          material.opacity = type === 'surfaceProfile' ? 0.55 : 0.24;
+          material.depthWrite = false;
+        }
+        part.add(child);
+      }
       part.applyMatrix4(resolveFrames(group)!.pose);
     } else {
       const surfaces = routeFaces.get(group.id)!;
+      const faceMaterial = new THREE.MeshBasicMaterial({ color: 0x00ccff, transparent: true, opacity: 0.24, side: THREE.DoubleSide, depthWrite: false });
+      const outline = new THREE.LineBasicMaterial({ color: apertureOutlineColor });
+      const profile = new THREE.LineBasicMaterial({ color: 0x558398, transparent: true, opacity: 0.55 });
       const edge = new THREE.LineBasicMaterial({ color: subsystemColors[index % subsystemColors.length] });
       if (links && surfaces.length) part.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(surfaces.map(s => s.position)), edge));
-      for (const surface of surfaces) {
+      for (const [i, surface] of surfaces.entries()) {
         const f = surface.fields, ape = f.get('APE');
         const rx = Number(f.get('REX')?.[0] ?? f.get('CIR')?.[0] ?? ape?.[1]);
         const ry = Number(f.get('REY')?.[0] ?? f.get('CIR')?.[0] ?? ape?.[2]);
@@ -37,15 +54,45 @@ export function buildSubsystemLayout(config: Configuration, groups: OpticalSubsy
           return asphere.coefficients.reduce((value,coefficient,i)=>value+coefficient*r**(2*i+(asphere.mode==='even'?4:3)),base);
         };
         const point = (x: number, y: number) => new THREE.Vector3(x, y, sag(x, y)).applyMatrix4(surface.frame);
-        const rim = rect ? [[-rx, -ry], [rx, -ry], [rx, ry], [-rx, ry]].map(([x, y]) => point(x, y))
-          : Array.from({ length: 64 }, (_, i) => point(rx * Math.cos(i * Math.PI / 32), ry * Math.sin(i * Math.PI / 32)));
-        if (rim.every(p=>Number.isFinite(p.x+p.y+p.z))) {
-          const ring = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(rim), edge);
-          ring.name = surface.label; part.add(ring);
+        // Use the same aperture samples for the filled sag surface and its independent outline.
+        const boundary = Array.from({ length: 64 }, (_, i) => {
+          const angle = i * Math.PI / 32, x = Math.cos(angle), y = Math.sin(angle);
+          const scale = rect ? Math.max(Math.abs(x), Math.abs(y)) : 1;
+          return [rx * x / scale, ry * y / scale];
+        });
+        const rim = boundary.map(([x, y]) => point(x, y));
+        if (!rim.every(p => Number.isFinite(p.x + p.y + p.z))) continue;
+        const ring = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(rim), outline);
+        ring.name = surface.label;
+        ring.userData.layoutFeature = 'apertures';
+        part.add(ring);
+        const role = f.get('ROLE')?.[0];
+        const glass = (fields?: typeof f) => fields?.get('GLA')?.[0] || 'AIR';
+        if (['slit', 'iris', 'stop'].includes(role ?? '') && glass(f) === glass(surfaces[i - 1]?.fields) &&
+            !f.get('SUT')?.[0]?.includes('M') && !Number(f.get('HOR')?.[0])) continue;
+        const vertices = [point(0, 0)];
+        const indices: number[] = [];
+        for (let band = 1; band <= 12; band++) {
+          const start = vertices.length;
+          for (const [x, y] of boundary) vertices.push(point(x * band / 12, y * band / 12));
+          for (let i = 0; i < boundary.length; i++) {
+            const a = start + i, b = start + (i + 1) % boundary.length;
+            if (band === 1) indices.push(0, a, b);
+            else indices.push(a - boundary.length, a, b, a - boundary.length, b, b - boundary.length);
+          }
         }
+        const geometry = new THREE.BufferGeometry().setFromPoints(vertices);
+        geometry.setIndex(indices);
+        const face = new THREE.Mesh(geometry, faceMaterial);
+        face.userData.layoutFeature = 'surfaces';
+        part.add(face);
         for (const [x, y] of [[rx, 0], [0, ry]]) {
           const curve = Array.from({ length: 25 }, (_, i) => point(x * (i / 12 - 1), y * (i / 12 - 1)));
-          if (curve.every(p=>Number.isFinite(p.x+p.y+p.z))) part.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(curve), edge));
+          if (curve.every(p => Number.isFinite(p.x + p.y + p.z))) {
+            const section = new THREE.Line(new THREE.BufferGeometry().setFromPoints(curve), profile);
+            section.userData.layoutFeature = 'surfaces';
+            part.add(section);
+          }
         }
       }
     }

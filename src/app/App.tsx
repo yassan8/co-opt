@@ -1,3 +1,5 @@
+import { traversePrescription } from '../../optical/traverse-prescription';
+import { layoutVisibilityEvent, layoutVisibilityKey, readLayoutVisibility, type LayoutFeature } from './optical-layout-visibility';
 import { opticalSubsystems, primaryTraceRows, subsystemColors } from '../../data/optical-subsystems';
 import { uiText, useUiLanguage, setUiLanguage, updateDocumentLanguage } from '../shared/ui-language';
 import { decimalPlaces, setEditorDecimalPlaces, useEditorDecimalPlaces } from '../shared/editor-number-display';
@@ -4793,6 +4795,18 @@ export default function App() {
       return 'circle';
     }
   });
+  const [layoutVisibility, setLayoutVisibility] = useState(readLayoutVisibility);
+  useEffect(() => {
+    const sync = (e: StorageEvent) => { if (!e.key || e.key === layoutVisibilityKey) setLayoutVisibility(readLayoutVisibility()); };
+    window.addEventListener('storage', sync);
+    return () => window.removeEventListener('storage', sync);
+  }, []);
+  const toggleLayoutFeature = (feature: LayoutFeature, checked: boolean) => {
+    const next = { ...layoutVisibility, [feature]: checked };
+    localStorage.setItem(layoutVisibilityKey, JSON.stringify(next));
+    setLayoutVisibility(next);
+    window.dispatchEvent(new Event(layoutVisibilityEvent));
+  };
   const [renderOptionsOpen, setRenderOptionsOpen] = useState(false);
   const [renderSurfaceColorsCollapsed, setRenderSurfaceColorsCollapsed] = useState(true);
   const [renderLensColorTargets, setRenderLensColorTargets] = useState<RenderLensColorTarget[]>([]);
@@ -5249,7 +5263,7 @@ export default function App() {
 
     if (surfaceDeltaByIndex.size === 0) return true;
 
-    scene.traverse((child: any) => {
+    traversePrescription(scene, (child: any) => {
       const type = child?.userData?.type;
       if (type === 'optical-ray' || child?.userData?.isRayLine || child?.userData?.rayType === 'crossBeam') {
         return;
@@ -5625,7 +5639,7 @@ export default function App() {
     const bounds = { minY: Infinity, maxY: -Infinity };
     try {
       if (sceneForDraw) {
-        sceneForDraw.traverse((child: any) => {
+        traversePrescription(sceneForDraw, (child: any) => {
           if (child?.userData?.rayType === 'crossBeam' && child.geometry) {
             const positions = child.geometry.attributes?.position;
             const posArray = positions?.array as ArrayLike<number> | undefined;
@@ -7381,7 +7395,7 @@ const collectLegacyCrossRays = async (
     if (!scene || !THREE || !Array.isArray(opticalSystemRows) || opticalSystemRows.length < 2) return 0;
 
     const toRemove: any[] = [];
-    scene.traverse((child: any) => {
+    traversePrescription(scene, (child: any) => {
       if (child?.userData?.type === 'renderWindowDirectFill') {
         toRemove.push(child);
       }
@@ -7479,7 +7493,7 @@ const collectLegacyCrossRays = async (
 
     const profileMap = new Map<number, any>();
     const connectionMap = new Map<number, any[]>();
-    scene.traverse((child: any) => {
+    traversePrescription(scene, (child: any) => {
       const ud = child?.userData || {};
       if (ud.type === 'surfaceProfile' && ud.profileType === axis) {
         const surfaceIndex = Number(ud.surfaceIndex);
@@ -7937,7 +7951,7 @@ const collectLegacyCrossRays = async (
         try {
           const compareGroupsToRemove: any[] = [];
           const raysToRemove: any[] = [];
-          sceneForDraw.traverse((child: any) => {
+          traversePrescription(sceneForDraw, (child: any) => {
             if (child?.userData?.type === 'renderCompareGroup') {
               compareGroupsToRemove.push(child);
               return;
@@ -8038,7 +8052,7 @@ const collectLegacyCrossRays = async (
 
       if (sceneForDraw) {
         try {
-          sceneForDraw.traverse((child: any) => {
+          traversePrescription(sceneForDraw, (child: any) => {
             const ud = child?.userData || {};
             if (ud.type === 'surfaceProfile' && (ud.profileType === 'YZ' || ud.profileType === 'XZ')) {
               child.visible = ud.profileType === axis;
@@ -8329,7 +8343,7 @@ const collectLegacyCrossRays = async (
 
       try {
         const objectsToRemove: any[] = [];
-        sceneForDraw.traverse((child: any) => {
+        traversePrescription(sceneForDraw, (child: any) => {
           if (child?.userData?.type === 'renderCompareGroup' || isRenderWindowOpticalArtifact(child)) {
             objectsToRemove.push(child);
           }
@@ -8377,7 +8391,7 @@ const collectLegacyCrossRays = async (
         if (solidScene.solidCount > 0) {
           // Retain the source surfaces at low opacity so exports can still find
           // them while the closed display meshes provide the visible volume.
-          sceneForDraw.traverse((child: any) => {
+          traversePrescription(sceneForDraw, (child: any) => {
             const artifactType = String(child?.userData?.type || '');
             const isSourceSurface = child?.userData?.isLensSurface === true;
             const isSourceOutline = artifactType === 'semidiaRing'
@@ -8502,7 +8516,7 @@ const collectLegacyCrossRays = async (
           w.drawCrossBeamRays(legacyCrossRays, sceneForDraw);
           try {
             let sceneRayObjectCount = 0;
-            sceneForDraw.traverse((child: any) => {
+            traversePrescription(sceneForDraw, (child: any) => {
               if (child?.userData?.rayType === 'crossBeam') sceneRayObjectCount += 1;
             });
             const summary = (window as any).__COOPT_LAST_RENDER_3D_RAY_SUMMARY;
@@ -12287,7 +12301,7 @@ const collectLegacyCrossRays = async (
         });
       }
       applyRenderWindowDirectCrossFill(scene, axis, rows);
-      scene.traverse((child: any) => {
+      traversePrescription(scene, (child: any) => {
         const userData = child?.userData || {};
         if (userData.type === 'surfaceProfile' && (userData.profileType === 'YZ' || userData.profileType === 'XZ')) {
           child.visible = userData.profileType === axis;
@@ -12449,6 +12463,9 @@ const collectLegacyCrossRays = async (
             </button>
             {renderOptionsOpen && (
               <div className="render-options-panel render-options-panel--unified">
+                <label className="render-option-toggle"><input type="checkbox" checked={layoutVisibility.surfaces} onChange={e => toggleLayoutFeature('surfaces', e.target.checked)} />{uiText("Optical surfaces")}</label>
+                <label className="render-option-toggle"><input type="checkbox" checked={layoutVisibility.apertures} onChange={e => toggleLayoutFeature('apertures', e.target.checked)} />{uiText("Aperture outlines")}</label>
+                <span className="render-options-divider" />
             <label
               title={uiText("Display closed lens volumes in the 3D view")}
               style={{ display: 'flex', alignItems: 'center', gap: 3, height: 27, padding: '0 3px', fontSize: 11, fontWeight: 500, opacity: renderViewMode === '3D' ? 1 : 0.5, whiteSpace: 'nowrap' }}

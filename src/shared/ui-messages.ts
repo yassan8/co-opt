@@ -368,6 +368,8 @@ export const uiMessages: Record<string, string> = {
   "Connections": "接続",
   "Labels": "ラベル",
   "Paraxial": "近軸",
+  "Optical surfaces": "光学面",
+  "Aperture outlines": "アパーチャ輪郭",
   "Surface No.": "面番号",
   "Intent Sync": "設計意図と同期",
   "Colors": "配色",

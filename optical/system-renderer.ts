@@ -1,3 +1,4 @@
+import { traversePrescription } from './traverse-prescription';
 /**
  * Optical system renderer for 3D visualization
  */
@@ -5,7 +6,7 @@
 import { drawAsphericProfile, drawPlaneProfile, drawLensSurface, drawLensSurfaceWithOrigin, drawToricSurfaceWithOrigin,
          drawLensCrossSection, drawLensCrossSectionWithSurfaceOrigins, 
          drawSemidiaRingWithOriginAndSurface, drawRectApertureWithOriginAndSurface, asphericSurfaceZ, toricSurfaceZ, addMirrorBackText,
-         drawConnectionCornerRings3D } from './surface.ts';
+         drawConnectionCornerRings3D, hasOpticalInterface, apertureOutlineColor, renderApertureShape, renderApertureHalfExtents } from './surface.ts';
 import { calculateSurfaceOrigins } from '../raytracing/core/ray-tracing.ts';
 import { calculatePrincipalPointPositions } from '../raytracing/core/ray-paraxial.ts';
 
@@ -120,6 +121,8 @@ function __coopt_getRenderSemidiaMm(surface) {
         surface.semiDia,
         surface.semiDiameter,
         surface.semidiameter,
+        surface.semiX,
+        surface.semiY,
         surface['semi_diameter'],
         surface['semi-diameter'],
     ];
@@ -148,45 +151,6 @@ function __coopt_getRenderSemidiaMm(surface) {
     } catch (_) {}
 
     return null;
-}
-
-function __coopt_getRenderApertureShape(surface) {
-    const raw = surface?._apertureShape ?? surface?.apertureShape ?? surface?.ApertureShape;
-    const s = String(raw ?? '').trim();
-    if (!s) return 'Circular';
-    const key = s.replace(/\s+/g, '').replace(/[_-]+/g, '').toLowerCase();
-    if (key === 'circle' || key === 'circular') return 'Circular';
-    if (key === 'square' || key === 'sq') return 'Square';
-    if (key === 'rect' || key === 'rectangle' || key === 'rectangular') return 'Rectangular';
-    return 'Circular';
-}
-
-function __coopt_getRenderApertureDims(surface) {
-    const wRaw = surface?._apertureWidth ?? surface?.apertureWidth ?? surface?.apertureX ?? surface?.apertureWidthMm;
-    const hRaw = surface?._apertureHeight ?? surface?.apertureHeight ?? surface?.apertureY ?? surface?.apertureHeightMm;
-    const w = __coopt_parseNumberOrNull(wRaw);
-    const h = __coopt_parseNumberOrNull(hRaw);
-    return { width: w, height: h };
-}
-
-function __coopt_getCrosshairHalfExtents(surface, fallbackSemidia) {
-    const shape = __coopt_getRenderApertureShape(surface);
-    const { width, height } = __coopt_getRenderApertureDims(surface);
-    const fallback = (Number.isFinite(fallbackSemidia) && fallbackSemidia > 0) ? fallbackSemidia : 0;
-
-    if (shape === 'Square') {
-        const side = (width !== null && width > 0) ? width : ((height !== null && height > 0) ? height : (fallback > 0 ? fallback * 2 : 0));
-        const half = side > 0 ? side / 2 : fallback;
-        return { halfX: half, halfY: half };
-    }
-
-    if (shape === 'Rectangular') {
-        const w = (width !== null && width > 0) ? width : ((height !== null && height > 0) ? height : (fallback > 0 ? fallback * 2 : 0));
-        const h = (height !== null && height > 0) ? height : ((width !== null && width > 0) ? width : (fallback > 0 ? fallback * 2 : 0));
-        return { halfX: w > 0 ? w / 2 : fallback, halfY: h > 0 ? h / 2 : fallback };
-    }
-
-    return { halfX: fallback, halfY: fallback };
 }
 
 function __coopt_isGapSurface(surface) {
@@ -262,6 +226,7 @@ function __coopt_isStopSurface(surface) {
         surface['object type'],
         surface.object,
         surface.objectType,
+        surface.opticalRole,
     ];
 
     for (const value of candidates) {
@@ -269,7 +234,7 @@ function __coopt_isStopSurface(surface) {
             .trim()
             .toLowerCase()
             .replace(/[\s_-]+/g, '');
-        if (normalized === 'stop' || normalized === 'sto' || normalized === 'aperturestop') {
+        if (normalized === 'stop' || normalized === 'sto' || normalized === 'aperturestop' || normalized === 'slit' || normalized === 'iris') {
             return true;
         }
     }
@@ -335,22 +300,12 @@ function __coopt_isImageSurface(surface) {
 }
 
 function __coopt_drawApertureOutline(scene, surface, semidia, origin, rotationMatrix, color) {
-    const shape = __coopt_getRenderApertureShape(surface);
-    const { width, height } = __coopt_getRenderApertureDims(surface);
-
-    if (shape === 'Square') {
-        const side = (width !== null) ? width : height;
-        if (side !== null && side > 0) {
-            drawRectApertureWithOriginAndSurface(scene, side, side, 128, color, origin, rotationMatrix, surface);
-            return;
-        }
-    }
-
-    if (shape === 'Rectangular') {
-        if (width !== null && width > 0 && height !== null && height > 0) {
-            drawRectApertureWithOriginAndSurface(scene, width, height, 128, color, origin, rotationMatrix, surface);
-            return;
-        }
+    if ([0x000000, 0x404040, 0x808080].includes(color)) color = apertureOutlineColor;
+    const shape = renderApertureShape(surface);
+    if (shape === 'Square' || shape === 'Rectangular') {
+        const { halfX, halfY } = renderApertureHalfExtents(surface, semidia);
+        drawRectApertureWithOriginAndSurface(scene, halfX * 2, halfY * 2, 128, color, origin, rotationMatrix, surface);
+        return;
     }
 
     drawSemidiaRingWithOriginAndSurface(scene, semidia, 100, color, origin, rotationMatrix, surface);
@@ -456,7 +411,7 @@ function __coopt_dedupeImageSurfaceArtifacts(scene, imageSurfaceIndex0, expected
     const crossY = [];
     const crossX = [];
 
-    scene.traverse((child) => {
+    traversePrescription(scene, (child: any) => {
         const ud = child?.userData;
         if (!ud || typeof ud !== 'object') return;
         if (ud.type === 'semidiaRing' && Number(ud.surfaceIndex0) === imageSurfaceIndex0) {
@@ -504,7 +459,7 @@ function __coopt_pruneNearbyNonImageRings(scene, imageSurfaceIndex0, expectedOri
     };
 
     const nearby = [];
-    scene.traverse((child) => {
+    traversePrescription(scene, (child: any) => {
         const ud = child?.userData;
         if (!ud || ud.type !== 'semidiaRing') return;
         const ringSurfaceIndex0 = Number(ud.surfaceIndex0);
@@ -573,7 +528,7 @@ function __coopt_pruneNearbyNonImageRings(scene, imageSurfaceIndex0, expectedOri
 function __coopt_removeUnindexedSemidiaRings(scene) {
     if (!scene) return;
     const toRemove = [];
-    scene.traverse((child) => {
+    traversePrescription(scene, (child: any) => {
         const ud = child?.userData;
         if (!ud || ud.type !== 'semidiaRing') return;
         const idx = Number(ud.surfaceIndex0);
@@ -606,7 +561,7 @@ function __coopt_pruneNearbyConnectionCornerRings(scene, expectedOrigin, toleran
     };
 
     const toRemove = [];
-    scene.traverse((child) => {
+    traversePrescription(scene, (child: any) => {
         const ud = child?.userData;
         if (!ud || ud.type !== 'connectionCornerRing') return;
         const center = __coopt_computeRenderableCenter(child);
@@ -655,7 +610,7 @@ function __coopt_translateRenderableGeometry(object3d, dx, dy, dz) {
 function __coopt_snapImageSurfaceArtifactsToOrigin(scene, imageSurfaceIndex0, expectedOrigin) {
     if (!scene || !Number.isInteger(imageSurfaceIndex0) || !expectedOrigin) return;
     const targets = [];
-    scene.traverse((child) => {
+    traversePrescription(scene, (child: any) => {
         const ud = child?.userData;
         if (!ud || typeof ud !== 'object') return;
         if (ud.type === 'semidiaRing' && Number(ud.surfaceIndex0) === imageSurfaceIndex0) {
@@ -697,7 +652,7 @@ function __coopt_logImageRingDiagnostics(scene, imageSurfaceIndex0, expectedOrig
         return Math.sqrt(dx * dx + dy * dy + dz * dz);
     };
 
-    scene.traverse((child) => {
+    traversePrescription(scene, (child: any) => {
         const ud = child?.userData;
         if (!ud || typeof ud !== 'object') return;
 
@@ -1218,7 +1173,7 @@ function __coopt_addDesignIntentLabelsToScene(scene, opticalSystemData, surfaceO
         if (!surface || __coopt_isGapSurface(surface)) continue;
         const originVec = __coopt_vectorFromOriginEntry(surfaceOrigins[i]);
         const semidia = __coopt_getRenderSemidiaMm(surface);
-        const cross = __coopt_getCrosshairHalfExtents(surface, semidia ?? 0);
+        const cross = renderApertureHalfExtents(surface, semidia ?? 0);
         const halfExtent = axis === 'XZ'
             ? Math.max(Number(cross?.halfX) || 0, Number(semidia) || 0)
             : Math.max(Number(cross?.halfY) || 0, Number(semidia) || 0);
@@ -1274,7 +1229,7 @@ function __coopt_shouldLabelSurfaceNumber(surface) {
 function __coopt_getSurfaceUpperEdgePoint(surface, originEntry, axis) {
     const origin = __coopt_vectorFromOriginEntry(originEntry);
     const semidia = __coopt_getRenderSemidiaMm(surface);
-    const cross = __coopt_getCrosshairHalfExtents(surface, semidia ?? 0);
+    const cross = renderApertureHalfExtents(surface, semidia ?? 0);
     const normalizedAxis = String(axis).trim().toUpperCase() === 'XZ' ? 'XZ' : 'YZ';
     const localX = normalizedAxis === 'XZ' ? Math.max(Number(cross?.halfX) || 0, Number(semidia) || 0) : 0;
     const localY = normalizedAxis === 'YZ' ? Math.max(Number(cross?.halfY) || 0, Number(semidia) || 0) : 0;
@@ -1624,7 +1579,7 @@ function __coopt_getSurfaceRangeVerticalBounds(opticalSystemData, surfaceOrigins
         if (!surface || __coopt_isGapSurface(surface)) continue;
         const originVec = __coopt_vectorFromOriginEntry(surfaceOrigins[i]);
         const semidia = __coopt_getRenderSemidiaMm(surface);
-        const cross = __coopt_getCrosshairHalfExtents(surface, semidia ?? 0);
+        const cross = renderApertureHalfExtents(surface, semidia ?? 0);
         const halfExtent = normalizedAxis === 'XZ'
             ? Math.max(Number(cross?.halfX) || 0, Number(semidia) || 0)
             : Math.max(Number(cross?.halfY) || 0, Number(semidia) || 0);
@@ -1881,7 +1836,7 @@ function __coopt_addZoomGroupPrincipalPointLabelsToScene(scene, opticalSystemDat
         if (!surface || __coopt_isGapSurface(surface)) continue;
         const originVec = __coopt_vectorFromOriginEntry(surfaceOrigins[i]);
         const semidia = __coopt_getRenderSemidiaMm(surface);
-        const cross = __coopt_getCrosshairHalfExtents(surface, semidia ?? 0);
+        const cross = renderApertureHalfExtents(surface, semidia ?? 0);
         const halfExtent = axis === 'XZ'
             ? Math.max(Number(cross?.halfX) || 0, Number(semidia) || 0)
             : Math.max(Number(cross?.halfY) || 0, Number(semidia) || 0);
@@ -2072,6 +2027,7 @@ export function drawOpticalSystemSurfaces(options: any = {}) {
         crossSectionOnly = false,
         scene,
         showSurfaceOrigins = false,
+        prescribedLayout = false,
         showSemidiaRing = false,
         showMirrorBackText = false,
         showDesignIntentLabels = false,
@@ -2215,7 +2171,8 @@ export function drawOpticalSystemSurfaces(options: any = {}) {
             if (isImageSurfaceCurrent && lastImageSurfaceIndex >= 0 && i !== lastImageSurfaceIndex) {
                 continue;
             }
-            if (objectType === "Object") {
+            // A finite subsystem endpoint is also a physical surface in its prescribed frame.
+            if (objectType === "Object" && (!prescribedLayout || !Number.isFinite(Number(surface.thickness)))) {
                 const objectThickness = surface.thickness;
                 const isInfiniteThickness = objectThickness === 'INF' || objectThickness === 'Infinity' || objectThickness === Infinity;
                 
@@ -2320,7 +2277,7 @@ export function drawOpticalSystemSurfaces(options: any = {}) {
                         // リング描画
                         __coopt_drawApertureOutline(
                             scene,
-                            surface,
+                            renderSurfaceMeta,
                             planeSemidia,
                             objOrigin,
                             objRotMat,
@@ -2329,7 +2286,7 @@ export function drawOpticalSystemSurfaces(options: any = {}) {
                         
                         // 十字線描画
                         
-                        const { halfX: crossHalfX, halfY: crossHalfY } = __coopt_getCrosshairHalfExtents(surface, planeSemidia);
+                        const { halfX: crossHalfX, halfY: crossHalfY } = renderApertureHalfExtents(surface, planeSemidia);
 
                         // Toric面の場合のパラメータ準備
                         let toricParams = null;
@@ -2455,7 +2412,7 @@ export function drawOpticalSystemSurfaces(options: any = {}) {
             }
 
             // Image面のスキップ判定（無限系のみスキップ、有限系では描画）
-            if (isImageSurfaceCurrent) {
+            if (isImageSurfaceCurrent && !prescribedLayout) {
                 // 有限系かどうかを判定するため、Object面のthicknessを確認
                 const firstSurface = opticalSystemData[0];
                 const objectThickness = firstSurface?.thickness;
@@ -2588,7 +2545,7 @@ export function drawOpticalSystemSurfaces(options: any = {}) {
                             imageRingColor
                         );
                         
-                        const { halfX: crossHalfX, halfY: crossHalfY } = __coopt_getCrosshairHalfExtents(surface, planeSemidia);
+                        const { halfX: crossHalfX, halfY: crossHalfY } = renderApertureHalfExtents(surface, planeSemidia);
 
                         // 十字線描画
                         
@@ -2761,7 +2718,7 @@ export function drawOpticalSystemSurfaces(options: any = {}) {
                             } else {
                             __coopt_drawApertureOutline(
                                 scene,
-                                surface,
+                                renderSurfaceMeta,
                                 ringSemidia,
                                 surfaceOrigins[i]?.origin || {x: 0, y: 0, z: 0},
                                 surfaceOrigins[i]?.rotationMatrix || null,
@@ -2772,8 +2729,9 @@ export function drawOpticalSystemSurfaces(options: any = {}) {
                             console.error(`❌ Error drawing Stop ring for surface ${i}:`, stopRingError);
                         }
                     }
-                    continue; // Stop面の処理終了、十字線描画をスキップ
-                } else if (surface.type === 'Mirror' || surface.material === 'MIRROR') {
+                    if (!hasOpticalInterface(surface, opticalSystemData[i - 1])) continue;
+                }
+                if (surface.type === 'Mirror' || surface.material === 'MIRROR') {
                     // Mirror面の処理
                     const mirrorDefaultColor = 0xc0c0c0;
                     const mirrorKey = __coopt_surfaceColorKey(surface, i);
@@ -2881,7 +2839,7 @@ export function drawOpticalSystemSurfaces(options: any = {}) {
         drawConnectionCornerRings3D(scene, opticalSystemData, surfaceOrigins);
 
         // Hard guard: keep only one ImageSurface ring/crosshair set in 3D Render.
-        if (lastImageSurfaceIndex >= 0) {
+        if (lastImageSurfaceIndex >= 0 && !prescribedLayout) {
             const expectedImageOrigin = __coopt_getExpectedImageOriginFromPreviousRow(
                 opticalSystemData,
                 surfaceOrigins,
@@ -3140,7 +3098,7 @@ export function clearAllOpticalElements(scene) {
     
     const objectsToRemove = [];
     
-    scene.traverse((child) => {
+    traversePrescription(scene, (child: any) => {
         // Keep popup cross-section debug/fill overlays alive unless explicitly cleared by popup-specific logic.
         if (child?.userData?.type === 'popupLensFill' || child?.userData?.isUltraDebugOverlay === true) {
             return;
@@ -3224,7 +3182,7 @@ export function clearAllOpticalElements(scene) {
 function clearExistingOpticalElements(scene) {
     const elementsToRemove = [];
     
-    scene.traverse((child) => {
+    traversePrescription(scene, (child: any) => {
         if (child?.userData?.type === 'popupLensFill' || child?.userData?.isUltraDebugOverlay === true) {
             return;
         }

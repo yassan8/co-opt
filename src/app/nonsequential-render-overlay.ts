@@ -1,3 +1,4 @@
+import { applyLayoutVisibility, layoutFeature, layoutVisibilityEvent, layoutVisibilityKey, readLayoutVisibility } from './optical-layout-visibility';
 import { buildSubsystemRays, layoutRayInputs } from './subsystem-layout-rays';
 import { buildSubsystemLayout } from './optical-subsystem-layout';
 import { opticalSubsystems } from '../../data/optical-subsystems';
@@ -173,12 +174,14 @@ function addSourceHousing(
     new THREE.MeshBasicMaterial({ color: 0x07111f, side: THREE.DoubleSide }),
   );
   // The visible aperture and the traced source share the physical Emit plane.
+  aperture.userData.layoutFeature = 'apertures';
   aperture.position.z = depth / 2;
   housing.add(aperture);
   const apertureRing = new THREE.Mesh(
     new THREE.TorusGeometry(apertureRadius * 1.16, Math.max(0.035, apertureRadius * 0.11), 10, 36),
     new THREE.MeshBasicMaterial({ color: 0x67e8f9 }),
   );
+  apertureRing.userData.layoutFeature = 'apertures';
   apertureRing.position.z = depth / 2 + 0.01;
   housing.add(apertureRing);
 
@@ -269,6 +272,7 @@ function addBeamSplitterHousing(
   );
   // The diagonal follows reflectionPort; routed rays intersect this same plane
   // before either crossing it or reflecting by 90 degrees.
+  splitterPlane.userData.layoutFeature = 'surfaces';
   splitterPlane.rotation.y = diagonalAngle;
   housing.add(splitterPlane);
   group.add(housing);
@@ -453,9 +457,10 @@ function addExactSequentialGroups(group: THREE.Group, design: CoherentAssemblyDe
 
 function setBaseSequentialVisibility(scene: THREE.Scene, visible: boolean): void {
   scene.traverse((child: any) => {
-    if (child?.parent?.name === GROUP_NAME || child?.name === GROUP_NAME) return;
-    for (let parent = child; parent; parent = parent.parent) if (parent.name === 'coopt-optical-subsystems') return;
-    const optical = child?.userData?.isOpticalElement
+    for (let parent = child; parent; parent = parent.parent) {
+      if (parent.name === GROUP_NAME || parent.name === 'coopt-optical-subsystems') return;
+    }
+    const optical = layoutFeature(child) || child?.userData?.isOpticalElement
       || child?.userData?.isLensSurface
       || child?.userData?.surfaceType === '3DSurface'
       || child?.userData?.isRayLine
@@ -775,7 +780,7 @@ export function drawNonSequentialOverlay(scene: THREE.Scene, payload: OverlayPay
   if (previous) { scene.remove(previous); disposeObject(previous); }
   const group = new THREE.Group();
   group.name = GROUP_NAME;
-  group.userData = { type: 'nonSequentialAssembly', revision: payload.revision };
+  group.userData = { type: 'nonSequentialAssembly', revision: payload.revision, independentOpticalLayout: true };
   const enabledRoutes = (payload.design.portRoutes ?? []).filter((route) => route.enabled !== false);
   const effectiveSelectedRouteId = enabledRoutes.some((route) => route.id === options.selectedRouteId)
     ? options.selectedRouteId
@@ -859,6 +864,7 @@ export function installNonSequentialRenderOverlay(): () => void {
   let drawTimer: number | null = null;
   let traceTimer: number | null = null;
   let traceToken = 0;
+  let visibility = readLayoutVisibility();
   let showConnections = (() => {
     try { return localStorage.getItem(RENDER_CONNECTIONS_STORAGE_KEY) === 'true'; } catch (_) { return false; }
   })();
@@ -1051,8 +1057,9 @@ export function installNonSequentialRenderOverlay(): () => void {
             if (child.userData.type === 'renderWindowDirectFill') child.visible = false;
           }
         }
-        renderScene();
       }
+      applyLayoutVisibility(scene, visibility);
+      if (layout || !latestPayload) renderScene();
       if (!latestPayload) return;
       // Port-routed Render hides the legacy sequential chain, so its first
       // completed trace owns framing for the whole physical assembly.
@@ -1073,10 +1080,10 @@ export function installNonSequentialRenderOverlay(): () => void {
         selectedRouteId,
         fitAssembly: !layout && !!fitKey && fitKey !== lastAssemblyFitKey,
       });
-      if (layout && ownsLayout) {
-        setBaseSequentialVisibility(scene, false);
-        renderScene();
-      } else if (fitKey) lastAssemblyFitKey = fitKey;
+      if (layout && ownsLayout) setBaseSequentialVisibility(scene, false);
+      else if (fitKey) lastAssemblyFitKey = fitKey;
+      applyLayoutVisibility(scene, visibility);
+      renderScene();
       const enabledRoutes = (latestPayload.design.portRoutes ?? []).filter((route) => route.enabled !== false);
       const drawableRayCount = latestPayload.result
         ? new Set(latestPayload.result.segments.map((segment) => segment.rayId)).size
@@ -1206,7 +1213,16 @@ export function installNonSequentialRenderOverlay(): () => void {
     scheduleTrace(readActiveCoherentDesign(), 0);
   };
   window.addEventListener('coopt:nonsequential-trace-updated', domListener);
-  const layoutStorageListener = (event: StorageEvent) => { if (!event.key || event.key === 'systemConfigurations') scheduleDraw(); };
+  const updateLayers = () => {
+    visibility = readLayoutVisibility();
+    const scene = activeScene();
+    if (scene) { applyLayoutVisibility(scene, visibility); renderScene(); }
+  };
+  window.addEventListener(layoutVisibilityEvent, updateLayers);
+  const layoutStorageListener = (event: StorageEvent) => {
+    if (!event.key || event.key === layoutVisibilityKey) updateLayers();
+    if (!event.key || event.key === 'systemConfigurations') scheduleDraw();
+  };
   window.addEventListener('storage', layoutStorageListener);
   window.addEventListener('coopt:system-configurations-updated', redrawListener);
   window.addEventListener('coopt:render-redraw-complete', redrawListener);
@@ -1224,6 +1240,7 @@ export function installNonSequentialRenderOverlay(): () => void {
     if (drawTimer !== null) window.clearTimeout(drawTimer);
     if (traceTimer !== null) window.clearTimeout(traceTimer);
     window.removeEventListener('coopt:nonsequential-trace-updated', domListener);
+    window.removeEventListener(layoutVisibilityEvent, updateLayers);
     window.removeEventListener('storage', layoutStorageListener);
     window.removeEventListener('coopt:system-configurations-updated', redrawListener);
     window.removeEventListener('coopt:render-redraw-complete', redrawListener);
