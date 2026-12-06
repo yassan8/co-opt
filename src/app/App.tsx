@@ -9,6 +9,7 @@ import SystemConsole, { FOCUS_SYSTEM_CONSOLE_EVENT, type SystemConsoleMessage } 
 import { syncCommandFrame } from "../commands/browser-command-host";
 import Plotly from 'plotly.js-dist-min';
 import * as THREE from 'three';
+import { isInSection, isSectionRay } from '../../optical/section-plane';
 import { BasicAnalysisPage, type BasicAnalysisType } from './BasicAnalysisPage';
 import { DistortionAnalysisPage } from './DistortionAnalysisPage';
 import { MtfAnalysisPage } from './MtfAnalysisPage';
@@ -7409,26 +7410,6 @@ const collectLegacyCrossRays = async (
       }
     });
 
-    const getSemidia = (surface: any): number | null => {
-      const candidates: Array<{ value: any; isDiameter: boolean }> = [
-        { value: surface?.semidia, isDiameter: false },
-        { value: surface?.semiDiameter, isDiameter: false },
-        { value: surface?.['semi-diameter'], isDiameter: false },
-        { value: surface?.semi_diameter, isDiameter: false },
-        { value: surface?.clearAperture, isDiameter: false },
-        { value: surface?.Clear_Aperture, isDiameter: false },
-        { value: surface?.diameter, isDiameter: true }
-      ];
-      for (const candidate of candidates) {
-        const n = Number(candidate.value);
-        const parsed = Number.isFinite(n) ? n : parseFloat(String(candidate.value ?? ''));
-        if (Number.isFinite(parsed) && parsed > 0) {
-          return candidate.isDiameter ? parsed * 0.5 : parsed;
-        }
-      }
-      return null;
-    };
-
     const readWorldPolylinePoints = (lineObj: any): any[] => {
       if (!lineObj?.geometry?.attributes?.position) return [];
       const attr = lineObj.geometry.attributes.position;
@@ -7444,7 +7425,7 @@ const collectLegacyCrossRays = async (
         if (scene && typeof scene.worldToLocal === 'function') {
           scene.worldToLocal(p);
         }
-        if (Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z)) {
+        if (isInSection(p,axis)) {
           points.push(p);
         }
       }
@@ -7469,16 +7450,6 @@ const collectLegacyCrossRays = async (
       }
       return sampled;
     };
-
-    const surfaceOriginsZ: number[] = [];
-    let zAccum = 0;
-    for (let i = 0; i < opticalSystemRows.length; i++) {
-      surfaceOriginsZ.push(zAccum);
-      const tRaw = opticalSystemRows[i]?.thickness;
-      const tNum = Number(tRaw);
-      const tParsed = Number.isFinite(tNum) ? tNum : parseFloat(String(tRaw ?? ''));
-      if (Number.isFinite(tParsed)) zAccum += tParsed;
-    }
 
     const fillColor = 0x00ccff;
     const isWhiteLike = (value: number | null): boolean => {
@@ -7593,49 +7564,7 @@ const collectLegacyCrossRays = async (
         }
       }
 
-      if (!geometry) {
-        const sd1 = getSemidia(front);
-        const sd2 = getSemidia(back);
-        if (!Number.isFinite(sd1) || !Number.isFinite(sd2) || (sd1 as number) <= 0 || (sd2 as number) <= 0) continue;
-
-        const z1 = surfaceOriginsZ[i] ?? 0;
-        const z2 = surfaceOriginsZ[i + 1] ?? z1;
-
-        const positions = new Float32Array(12);
-        if (axis === 'YZ') {
-          positions.set([
-            0, -(sd1 as number), z1,
-            0, (sd1 as number), z1,
-            0, -(sd2 as number), z2,
-            0, (sd2 as number), z2
-          ]);
-        } else {
-          positions.set([
-            -(sd1 as number), 0, z1,
-            (sd1 as number), 0, z1,
-            -(sd2 as number), 0, z2,
-            (sd2 as number), 0, z2
-          ]);
-        }
-
-        const indices = new Uint16Array([0, 1, 2, 1, 3, 2]);
-        geometry = new THREE.BufferGeometry();
-        geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-        geometry.setIndex(new THREE.BufferAttribute(indices, 1));
-        geometry.computeVertexNormals();
-
-        if (axis === 'YZ') {
-          frontNeg = new THREE.Vector3(0, -(sd1 as number), z1);
-          frontPos = new THREE.Vector3(0, (sd1 as number), z1);
-          backNeg = new THREE.Vector3(0, -(sd2 as number), z2);
-          backPos = new THREE.Vector3(0, (sd2 as number), z2);
-        } else {
-          frontNeg = new THREE.Vector3(-(sd1 as number), 0, z1);
-          frontPos = new THREE.Vector3((sd1 as number), 0, z1);
-          backNeg = new THREE.Vector3(-(sd2 as number), 0, z2);
-          backPos = new THREE.Vector3((sd2 as number), 0, z2);
-        }
-      }
+      if (!geometry) continue;
 
       const overrideKeys = surfaceColorKeysAll(front, i);
       let colorOverride: number | null = null;
@@ -7934,6 +7863,7 @@ const collectLegacyCrossRays = async (
     try {
       const scenePrepStartMs = performance.now();
       const sceneForDraw = w.scene || (typeof w.getScene === 'function' ? w.getScene() : null);
+      if (sceneForDraw) sceneForDraw.userData.renderSectionAxis = axis;
       const renderObjectRows = !compareEnabled ? getRenderObjectRows(hostWindow, rows) : [];
       const renderSourceRows = !compareEnabled ? getRenderSourceRows(hostWindow) : [];
       const imageSemidiaWarning = !compareEnabled ? getRenderImageSemidiaWarning(rows, renderObjectRows) : null;
@@ -8028,7 +7958,7 @@ const collectLegacyCrossRays = async (
             rayCollectMs += performance.now() - collectStartMs;
             if (compareRays.length > 0 && typeof w.drawSectionPlaneRays === 'function') {
               const drawStartMs = performance.now();
-              w.drawSectionPlaneRays(compareRays, group);
+              w.drawSectionPlaneRays(compareRays.filter(ray=>isSectionRay(ray,axis)), group);
               rayDrawMs += performance.now() - drawStartMs;
             }
           }
@@ -8095,7 +8025,8 @@ const collectLegacyCrossRays = async (
           : requestedSectionRayCount;
         const sectionRays = Array.from(groupedSectionRays.entries())
           .sort((a, b) => a[0] - b[0])
-          .flatMap(([, group]) => selectCrossRaysForAxis(group, sectionAxisRayCount, axis));
+          .flatMap(([, group]) => selectCrossRaysForAxis(group, sectionAxisRayCount, axis))
+          .filter(ray=>isSectionRay(ray,axis));
         rayCollectMs += performance.now() - collectStartMs;
         if (!isLatestRenderDrawRequest(requestId)) {
           return false;
@@ -8292,6 +8223,7 @@ const collectLegacyCrossRays = async (
         console.log(`[RenderWindow] Scene ready after ${Math.round(sceneWaitMs)}ms`);
       }
 
+      sceneForDraw.userData.renderSectionAxis = undefined;
       const g = (typeof globalThis !== 'undefined') ? (globalThis as any) : null;
       const isZoomPreviewActive = !!g?.__cooptZoomPreviewActive;
       const allowFastZoomPreview = false;
@@ -12284,6 +12216,14 @@ const collectLegacyCrossRays = async (
         ? w.getOpticalSystemRows(w.tableOpticalSystem)
         : [];
       if (!scene || !Array.isArray(rows) || rows.length === 0) return;
+      if(scene.userData.renderSectionAxis!==axis) {
+        for(const child of scene.children) if(child.userData.independentOpticalLayout) child.visible=false;
+      }
+      scene.userData.renderSectionAxis = axis;
+      // Never show the already drawn 3D paths through the new section camera.
+      traversePrescription(scene,(object: any)=>{
+        if (object.userData?.isRayLine || object.userData?.type === 'ray') object.visible=false;
+      });
 
       if (typeof w.drawOpticalSystemSurfaces === 'function') {
         w.drawOpticalSystemSurfaces({

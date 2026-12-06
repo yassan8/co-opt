@@ -34,6 +34,7 @@ function readRenderShowDesignIntentLabelsEnabled(): boolean {
 
 import { clearAllOpticalElements } from '../optical/system-renderer.ts';
 import * as THREE_NS from 'three';
+import { isInSection, isSectionRay } from '../optical/section-plane';
 import { generateRayStartPointsForObject, setRayEmissionPattern, setRayColorMode } from '../optical/ray-renderer.ts';
 import { calculateSurfaceOrigins } from '../raytracing/core/ray-tracing.ts';
 import { calculateOpticalSystemOffset } from '../utils/math.ts';
@@ -3681,9 +3682,8 @@ function __coopt_applyPopupCrossSectionLensFill(options: {
                 return;
             }
 
-            // Always show both YZ and XZ profiles (crosshair lines)
-            child.visible = true;
             const isActive = ud.profileType === viewAxis;
+            child.visible = isActive;
             if (isActive) {
                 if (Number.isFinite(si)) {
                     activeProfileMap.set(si, child);
@@ -3700,9 +3700,8 @@ function __coopt_applyPopupCrossSectionLensFill(options: {
                 return;
             }
 
-            // Always show both YZ and XZ connection lines
-            child.visible = true;
             const isActive = ud.direction === viewAxis;
+            child.visible = isActive;
             if (isActive) {
                 if (Number.isFinite(si)) {
                     if (!activeConnectionMap.has(si)) activeConnectionMap.set(si, []);
@@ -3728,15 +3727,6 @@ function __coopt_applyPopupCrossSectionLensFill(options: {
     });
 
     const overrides = __coopt_loadSurfaceColorOverridesSafe();
-    const surfaceOrigins = (() => {
-        try {
-            const exact = calculateSurfaceOrigins(opticalSystemRows);
-            if (Array.isArray(exact) && exact.length > 0) return exact;
-            return __coopt_buildApproxSurfaceOrigins(opticalSystemRows);
-        } catch (_) {
-            return __coopt_buildApproxSurfaceOrigins(opticalSystemRows);
-        }
-    })();
     const axisCoord = (p: any) => (viewAxis === 'YZ' ? p.y : p.x);
 
     const strictIntervalIndices: number[] = [];
@@ -3780,37 +3770,11 @@ function __coopt_applyPopupCrossSectionLensFill(options: {
         const backLine = activeProfileMap.get(backSurfaceIndex);
         const sideLines = activeConnectionMap.get(frontSurfaceIndex) || [];
 
-        let frontPoints = frontLine ? __coopt_readWorldPolylinePoints(frontLine, THREE) : [];
-        let backPoints = backLine ? __coopt_readWorldPolylinePoints(backLine, THREE) : [];
+        const frontPoints = frontLine ? __coopt_readWorldPolylinePoints(frontLine, THREE) : [];
+        const backPoints = backLine ? __coopt_readWorldPolylinePoints(backLine, THREE) : [];
 
-        if (frontPoints.length < 2 || backPoints.length < 2) {
-            const o1 = surfaceOrigins?.[i]?.origin;
-            const o2 = surfaceOrigins?.[i + 1]?.origin;
-            const sd1 = __coopt_getSurfaceSemidiaMm(frontSurface);
-            const sd2 = __coopt_getSurfaceSemidiaMm(backSurface);
-            if (o1 && o2 && Number.isFinite(sd1) && Number.isFinite(sd2) && sd1! > 0 && sd2! > 0) {
-                if (viewAxis === 'YZ') {
-                    frontPoints = [
-                        new THREE.Vector3(Number(o1.x) || 0, -sd1!, Number(o1.z) || 0),
-                        new THREE.Vector3(Number(o1.x) || 0, sd1!, Number(o1.z) || 0)
-                    ];
-                    backPoints = [
-                        new THREE.Vector3(Number(o2.x) || 0, -sd2!, Number(o2.z) || 0),
-                        new THREE.Vector3(Number(o2.x) || 0, sd2!, Number(o2.z) || 0)
-                    ];
-                } else {
-                    frontPoints = [
-                        new THREE.Vector3(-sd1!, Number(o1.y) || 0, Number(o1.z) || 0),
-                        new THREE.Vector3(sd1!, Number(o1.y) || 0, Number(o1.z) || 0)
-                    ];
-                    backPoints = [
-                        new THREE.Vector3(-sd2!, Number(o2.y) || 0, Number(o2.z) || 0),
-                        new THREE.Vector3(sd2!, Number(o2.y) || 0, Number(o2.z) || 0)
-                    ];
-                }
-            }
-        }
-        if (frontPoints.length < 2 || backPoints.length < 2) continue;
+        if (frontPoints.length < 2 || backPoints.length < 2 ||
+            ![...frontPoints,...backPoints].every(point=>isInSection(point,viewAxis))) continue;
 
         const boundary3D: any[] = [];
         const sideCandidates = sideLines
@@ -4367,12 +4331,14 @@ function ensurePopupMessageHandler(): void {
                     clearAllOpticalElements(popupScene);
                 }
                 if (typeof drawOpticalSystemSurfaces === 'function') {
+                    popupScene.userData.renderSectionAxis=viewAxis;
                     drawOpticalSystemSurfaces({
                         opticalSystemData: opticalSystemRows,
                         scene: popupScene,
-                        showSemidiaRing: true,
+                        showSemidiaRing: false,
                         showSurfaceOrigins: false,
-                        crossSectionOnly: false,
+                        crossSectionOnly: true,
+                        crossSectionDirection: viewAxis,
                         showDesignIntentLabels: readRenderShowDesignIntentLabelsEnabled()
                     });
                 }
@@ -4501,7 +4467,7 @@ function ensurePopupMessageHandler(): void {
                         rayCount,
                         debugMode: false,
                         wavelength: primaryWavelength,
-                        crossType: 'both',
+                        crossType: viewAxis==='XZ'?'horizontal':'vertical',
                         targetSurfaceIndex,
                         logEntrancePupilConfig: false,
                         angleUnit: 'deg',
@@ -4524,7 +4490,7 @@ function ensurePopupMessageHandler(): void {
                         rayCount,
                         debugMode: false,
                         wavelength: primaryWavelength,
-                        crossType: 'both'
+                        crossType: viewAxis==='XZ'?'horizontal':'vertical'
                     });
                 }
 
@@ -4545,6 +4511,7 @@ function ensurePopupMessageHandler(): void {
                     }
 
                     if (allRays && allRays.length > 0) {
+                        allRays=allRays.filter(ray=>isSectionRay(ray,viewAxis));
                         drawCrossBeamRays(allRays, popupScene);
                         try {
                             (popupWindow as any).__lastCrossRays = allRays;
@@ -4685,6 +4652,7 @@ function ensurePopupMessageHandler(): void {
 
                 const canSwitchCameraOnly =
                     popupScene &&
+                    popupScene.userData.renderSectionAxis===viewAxis &&
                     popupCamera &&
                     popupControls &&
                     popupRenderer &&
@@ -5024,7 +4992,7 @@ async function executeCrossSectionView(options: {
                     rayCount,
                     debugMode: false,
                     wavelength: primaryWavelength,
-                    crossType: 'both',
+                    crossType: viewAxis==='XZ'?'horizontal':'vertical',
                     targetSurfaceIndex: coordinateReportSurfaceIndex,
                     angleUnit: 'deg',
                     chiefZ: -20
@@ -5048,7 +5016,7 @@ async function executeCrossSectionView(options: {
                     rayCount,
                     debugMode: false,
                     wavelength: primaryWavelength,
-                    crossType: 'both'
+                    crossType: viewAxis==='XZ'?'horizontal':'vertical'
                 });
             }
         }
@@ -5088,6 +5056,8 @@ async function executeCrossSectionView(options: {
         const cameraRef = targetCamera || w.camera;
         const controlsRef = targetControls || w.controls;
         const rendererRef = targetRenderer || w.renderer;
+        const sectionAxis = viewAxis==='XZ'?'XZ':'YZ';
+        if(sceneRef)sceneRef.userData.renderSectionAxis=sectionAxis;
         
         if (sceneRef && typeof clearAllOpticalElements === 'function') {
             clearAllOpticalElements(sceneRef);
@@ -5281,7 +5251,7 @@ async function executeCrossSectionView(options: {
         }
         
         if (rays && rays.length > 0 && sceneRef && typeof drawCrossBeamRays === 'function') {
-            drawCrossBeamRays(rays, sceneRef);
+            drawCrossBeamRays(rays.filter(ray=>isSectionRay(ray,sectionAxis)), sceneRef);
         }
 
         try {
