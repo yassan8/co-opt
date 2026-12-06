@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'OrbitControls';
 import { getLegacyWasmAsphericSagFn } from '../core/wasm-service.ts';
 import { toricSurfaceZ, toricSagDerivatives } from './surface-math.ts';
+import { isInSection, sampleSurfaceSection } from './section-plane.ts';
 import { evaluateConicBaseSagDerivative, evaluateQconSagDerivative, evaluateQconSagDeviation } from './qcon-basis.ts';
 
 // Debug control: Set to true to enable all 🔸 debug logs
@@ -1683,7 +1684,7 @@ function __coopt_isIdealThinLensSurface(surf) {
  * Negative focal length (-Dptr): inward-pointing arrows (diverging lens symbol)
  * axis: 'YZ' draws arrows along Y axis (top/bottom), 'XZ' draws along X axis (left/right)
  */
-function __coopt_drawThinLensArrows(scene, surf, semidia, originData, axis = 'YZ') {
+function __coopt_drawThinLensArrows(scene, surf, semidia, originData, axis = 'YZ', sectionOnly = false) {
     if (!__coopt_isThinLensProfileSurface(surf)) return;
 
     const focalLengthX = Number(
@@ -1722,6 +1723,7 @@ function __coopt_drawThinLensArrows(scene, surf, semidia, originData, axis = 'YZ
         const p2 = applyTransform(lx2, ly2, lz2);
         const p3 = applyTransform(lx3, ly3, lz3);
         if (!isFinite(p1.x) || !isFinite(p1.y) || !isFinite(p1.z)) return;
+        if(sectionOnly && ![p1,p2,p3].every(p=>isInSection(p,axis==='XZ'?'XZ':'YZ')))return;
         const vertices = new Float32Array([
             p1.x, p1.y, p1.z, p2.x, p2.y, p2.z, p3.x, p3.y, p3.z
         ]);
@@ -2306,7 +2308,7 @@ export function addMirrorBackText(scene, origin, rotationMatrix) {
 }
 
 // 新規追加: O(s)/R(s) での断面描画関数
-export function drawLensCrossSectionWithSurfaceOrigins(scene, rows, surfaceOrigins) {
+export function drawLensCrossSectionWithSurfaceOrigins(scene, rows, surfaceOrigins, sectionAxis?: 'XZ' | 'YZ') {
     // console.log('🔸 drawLensCrossSectionWithSurfaceOrigins 開始');
     
     // sceneの型チェック
@@ -2575,19 +2577,22 @@ export function drawLensCrossSectionWithSurfaceOrigins(scene, rows, surfaceOrigi
                     
                     // 接続線を描画する関数（4本の線: +Y, -Y, +X, -X）
                     const drawConnectionLine = (direction, sign, color) => {
+                        if (sectionAxis && sectionAxis !== direction) return;
+                        const startExtent = renderApertureHalfExtents(currentSurf, startSemidia);
+                        const endExtent = renderApertureHalfExtents(nextSurf, endSemidia);
                         let startX = 0, startY = 0, endX = 0, endY = 0;
                         
                         if (direction === 'YZ') {
                             // Y軸方向（上下）
                             startX = 0;
-                            startY = sign * startSemidia;
+                            startY = sign * (sectionAxis ? startExtent.halfY : startSemidia);
                             endX = 0;
-                            endY = sign * endSemidia;
+                            endY = sign * (sectionAxis ? endExtent.halfY : endSemidia);
                         } else {
                             // X軸方向（左右）
-                            startX = sign * startSemidia;
+                            startX = sign * (sectionAxis ? startExtent.halfX : startSemidia);
                             startY = 0;
-                            endX = sign * endSemidia;
+                            endX = sign * (sectionAxis ? endExtent.halfX : endSemidia);
                             endY = 0;
                         }
                         
@@ -2693,6 +2698,7 @@ export function drawLensCrossSectionWithSurfaceOrigins(scene, rows, surfaceOrigi
 
                         // 折れ線を描画（平行線 + 垂直線）
                         const points = [largerGlobal, elbowGlobal, smallerGlobal];
+                        if (sectionAxis && !points.every(point => isInSection(point,sectionAxis))) return;
                         const geometry = new THREE.BufferGeometry().setFromPoints(points);
                         const material = new THREE.LineBasicMaterial({ 
                             color: color,
@@ -2787,7 +2793,10 @@ export function drawLensCrossSectionWithSurfaceOrigins(scene, rows, surfaceOrigi
             );
           };
           const addStopChevron = (points, color, profileType) => {
-            const geometry = new THREE.BufferGeometry().setFromPoints(points.map(transformStopPoint));
+            if (sectionAxis && sectionAxis !== profileType) return;
+            const transformed = points.map(transformStopPoint);
+            if (sectionAxis && !transformed.every(point=>isInSection(point,sectionAxis))) return;
+            const geometry = new THREE.BufferGeometry().setFromPoints(transformed);
             const material = new THREE.LineBasicMaterial({
               color,
               linewidth: 3,
@@ -2871,7 +2880,7 @@ export function drawLensCrossSectionWithSurfaceOrigins(scene, rows, surfaceOrigi
             }
         }
         
-        if (yzPoints.length > 1) {
+        if (sectionAxis !== 'XZ' && yzPoints.length > 1 && (!sectionAxis || yzPoints.every(point=>isInSection(point,sectionAxis)))) {
             // console.log(`🔸 Surface ${i}: YZプロファイル描画、points=${yzPoints.length}`);
             const yzGeometry = new THREE.BufferGeometry();
             yzGeometry.setFromPoints(yzPoints);
@@ -2891,7 +2900,7 @@ export function drawLensCrossSectionWithSurfaceOrigins(scene, rows, surfaceOrigi
 
             // Draw positive/negative lens power arrows for thin lens elements
             if (__coopt_isThinLensProfileSurface(surf)) {
-                __coopt_drawThinLensArrows(scene, surf, semidia, origin);
+                __coopt_drawThinLensArrows(scene, surf, sectionAxis ? profileHalfY : semidia, origin, 'YZ', !!sectionAxis);
             }
         } else {
         }
@@ -2936,7 +2945,7 @@ export function drawLensCrossSectionWithSurfaceOrigins(scene, rows, surfaceOrigi
             }
         }
         
-        if (xzPoints.length > 1) {
+        if (sectionAxis !== 'YZ' && xzPoints.length > 1 && (!sectionAxis || xzPoints.every(point=>isInSection(point,sectionAxis)))) {
             // console.log(`🔸 Surface ${i}: XZプロファイル描画、points=${xzPoints.length}`);
             const xzGeometry = new THREE.BufferGeometry();
             xzGeometry.setFromPoints(xzPoints);
@@ -2956,9 +2965,23 @@ export function drawLensCrossSectionWithSurfaceOrigins(scene, rows, surfaceOrigi
 
             // Draw XZ-plane positive/negative lens power arrows for thin lens elements
             if (__coopt_isThinLensProfileSurface(surf)) {
-                __coopt_drawThinLensArrows(scene, surf, semidia, origin, 'XZ');
+                __coopt_drawThinLensArrows(scene, surf, sectionAxis ? profileHalfX : semidia, origin, 'XZ', !!sectionAxis);
             }
         } else {
+        }
+        const meridian=sectionAxis==='XZ'?xzPoints:yzPoints;
+        if(sectionAxis && (meridian.length<2 || !meridian.every(point=>isInSection(point,sectionAxis)))){
+            const r=origin.rotationMatrix??[[1,0,0],[0,1,0],[0,0,1]];
+            const p=origin.origin;
+            const transform=new THREE.Matrix4().set(r[0][0],r[0][1],r[0][2],p.x,r[1][0],r[1][1],r[1][2],p.y,r[2][0],r[2][1],r[2][2],p.z,0,0,0,1);
+            const cut=sampleSurfaceSection(profileHalfX,profileHalfY,renderApertureShape(surf)!=='Circular',
+                (x,y)=>__coopt_calculateSurfaceSag(surf,x,y),transform,sectionAxis);
+            if(cut.length){
+                const line=new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(cut),
+                    new THREE.LineBasicMaterial({color:sectionAxis==='YZ'?0x000000:0xff0000,depthTest:false}));
+                line.userData={type:'sectionSurfaceCut',surfaceIndex:i+1,isOpticalElement:true};
+                scene.add(line);
+            }
         }
     }
     

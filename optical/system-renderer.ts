@@ -2859,18 +2859,9 @@ export function drawOpticalSystemSurfaces(options: any = {}) {
 
     // Draw cross-sections
     const crossSectionStartMs = performance.now();
-    if (actualCrossSectionDirection === 'YZ') {
-        drawLensCrossSectionWithSurfaceOrigins(
-            scene, 
-            opticalSystemData, 
-            surfaceOrigins
-        );
-    } else if (actualCrossSectionDirection === 'XZ') {
-        drawLensCrossSectionWithSurfaceOrigins(
-            scene, 
-            opticalSystemData, 
-            surfaceOrigins
-        );
+    if (actualCrossSectionDirection === 'YZ' || actualCrossSectionDirection === 'XZ') {
+        drawLensCrossSectionWithSurfaceOrigins(scene, opticalSystemData, surfaceOrigins,
+            crossSectionOnly ? actualCrossSectionDirection : undefined);
     }
     recordCooptPerfSample('surfaceRenderer.crossSection', performance.now() - crossSectionStartMs);
 

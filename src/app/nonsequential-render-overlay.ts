@@ -9,6 +9,7 @@ import { NONSEQUENTIAL_TRACE_CHANNEL, runNonSequentialTrace, type NonSequentialT
 import { runPortRoutedTrace, type PortRoutedTraceResult, type RayLaunchPattern } from '../../analysis/port-routed-trace.ts';
 import { readActiveConfiguration, readActiveCoherentDesign, subscribeActiveCoherentDesign, type ActiveCoherentDesignSnapshot } from '../../data/coherent-config-store.ts';
 import { drawOpticalSystemSurfaces } from '../../optical/system-renderer.ts';
+import { restrictOpticalGroupToSection, type SectionAxis } from '../../optical/section-plane';
 
 const GROUP_NAME = 'coopt-non-sequential-assembly';
 const CONNECTION_GROUP_NAME = 'coopt-design-connections';
@@ -803,6 +804,8 @@ export function drawNonSequentialOverlay(scene: THREE.Scene, payload: OverlayPay
   }
   for (const item of payload.design.components) addComponent(group, payload.design, item.id);
   if (options.showConnections === true) addConnectionOverlay(group, payload.design, options.selectedConnectionId, effectiveSelectedRouteId, options.showLabels === true);
+  const sectionAxis=scene.userData.renderSectionAxis as SectionAxis|undefined;
+  if(sectionAxis) restrictOpticalGroupToSection(group,sectionAxis);
   scene.add(group);
   const renderer = (window as any).renderer ?? (typeof (window as any).getRenderer === 'function' ? (window as any).getRenderer() : null);
   const camera = (window as any).camera ?? (typeof (window as any).getCamera === 'function' ? (window as any).getCamera() : null);
@@ -1022,7 +1025,8 @@ export function installNonSequentialRenderOverlay(): () => void {
       const groups = opticalSubsystems(config);
       const ownsLayout = config?.subsystemRouting === 'explicit' || groups.some(g=>g.source==='route' || g.id!=='sequential');
       const previous = scene.getObjectByName('coopt-optical-subsystems');
-      const signature = JSON.stringify([config?.id, groups, config?.subsystemConnections, config?.interferometerPrescription?.design, showConnections]);
+      const sectionAxis=scene.userData.renderSectionAxis as SectionAxis|undefined;
+      const signature = JSON.stringify([config?.id, groups, config?.subsystemConnections, config?.interferometerPrescription?.design, showConnections,sectionAxis]);
       if (previous && (signature !== subsystemSignature || !groups.length)) {
         scene.remove(previous);
         disposeObject(previous);
@@ -1045,8 +1049,25 @@ export function installNonSequentialRenderOverlay(): () => void {
       }
       if (!latestPayload) clearNonSequentialOverlay();
       if (layout) {
+        if(sectionAxis && (previous!==layout || nextRays!==layout.userData.sectionRaySignature)){
+          restrictOpticalGroupToSection(layout,sectionAxis);
+          layout.userData.sectionRaySignature=nextRays;
+        }
+        layout.userData.sectionAxis=sectionAxis;
+        layout.visible=true;
         if (!layout.parent) scene.add(layout);
-        if (!lastAssemblyFitKey || subsystemSignature !== signature) fitCameraToAssembly(layout);
+        if(sectionAxis && !ownsLayout) {
+          // Keep the base section fill and traced rays. Prefer the saved
+          // subsystem's stop over the table projection of the same stop.
+          const stops=new Set<number>();
+          layout.traverseVisible(object=>{
+            if(object.userData.type==='apertureStopChevron') stops.add(object.userData.surfaceIndex);
+            else if((object as THREE.Mesh).geometry) object.visible=false;
+          });
+          for(const child of scene.children){
+            if(child.userData.type==='apertureStopChevron' && stops.has(child.userData.surfaceIndex)) child.visible=false;
+          }
+        } else if (!lastAssemblyFitKey || subsystemSignature !== signature) fitCameraToAssembly(layout);
         subsystemSignature = signature;
         lastAssemblyFitKey = signature;
         if (ownsLayout) {
@@ -1064,7 +1085,7 @@ export function installNonSequentialRenderOverlay(): () => void {
       // Port-routed Render hides the legacy sequential chain, so its first
       // completed trace owns framing for the whole physical assembly.
       const fitKey = latestPayload.result
-        ? `${latestPayload.revision}|${latestPayload.design.components.map((component) => {
+        ? `${sectionAxis??'3D'}|${latestPayload.revision}|${latestPayload.design.components.map((component) => {
             const transform = resolveComponentTransform(component);
             return `${component.id}:${transform.positionMm.x},${transform.positionMm.y},${transform.positionMm.z}:${transform.rotationDeg.x},${transform.rotationDeg.y},${transform.rotationDeg.z}`;
           }).join('|')}`
