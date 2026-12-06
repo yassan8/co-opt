@@ -2,14 +2,21 @@
   "source": [
     {
       "id": 1,
-      "wavelength": 0.5876,
-      "primary": "Primary Wavelength",
+      "wavelength": 0.4861327,
+      "primary": "",
       "weight": 1,
       "angle": 0
     },
     {
       "id": 2,
-      "wavelength": 0.4358,
+      "wavelength": 0.5875618,
+      "primary": "Primary Wavelength",
+      "weight": 1,
+      "angle": 0
+    },
+    {
+      "id": 3,
+      "wavelength": 0.6562725,
       "primary": "",
       "weight": 1,
       "angle": 0
@@ -50,14 +57,21 @@
         "source": [
           {
             "id": 1,
-            "wavelength": 0.5876,
-            "primary": "Primary Wavelength",
+            "wavelength": 0.4861327,
+            "primary": "",
             "weight": 1,
             "angle": 0
           },
           {
             "id": 2,
-            "wavelength": 0.4358,
+            "wavelength": 0.5875618,
+            "primary": "Primary Wavelength",
+            "weight": 1,
+            "angle": 0
+          },
+          {
+            "id": 3,
+            "wavelength": 0.6562725,
             "primary": "",
             "weight": 1,
             "angle": 0
@@ -1264,14 +1278,21 @@
         "source": [
           {
             "id": 1,
-            "wavelength": 0.5876,
-            "primary": "Primary Wavelength",
+            "wavelength": 0.4861327,
+            "primary": "",
             "weight": 1,
             "angle": 0
           },
           {
             "id": 2,
-            "wavelength": 0.4358,
+            "wavelength": 0.5875618,
+            "primary": "Primary Wavelength",
+            "weight": 1,
+            "angle": 0
+          },
+          {
+            "id": 3,
+            "wavelength": 0.6562725,
             "primary": "",
             "weight": 1,
             "angle": 0
@@ -2478,14 +2499,21 @@
         "source": [
           {
             "id": 1,
-            "wavelength": 0.5876,
-            "primary": "Primary Wavelength",
+            "wavelength": 0.4861327,
+            "primary": "",
             "weight": 1,
             "angle": 0
           },
           {
             "id": 2,
-            "wavelength": 0.4358,
+            "wavelength": 0.5875618,
+            "primary": "Primary Wavelength",
+            "weight": 1,
+            "angle": 0
+          },
+          {
+            "id": 3,
+            "wavelength": 0.6562725,
             "primary": "",
             "weight": 1,
             "angle": 0
@@ -4028,137 +4056,7 @@
         8.24
       ]
     },
-    "modelNotes": "F-number inferred stop. Non-stop semi-diameters are generous estimated clear apertures from paraxial full-field ray envelopes. Glass names are catalog proxies based on nd/Vd; filter J-BK7A Vd=64.14 replaces 63.88. Patent conic K=1 maps to co-opt k=0. Image distances are those at infinity in Table 3.",
-    "analysis": {
-      "title": "Example 1 – estimated NIKKOR Z 28-400mm f/4-8 VR model association",
-      "wavelengthsNm": {
-        "d": 587.6,
-        "g": 435.8
-      },
-      "fieldDefinition": "On axis and same object angle at both wavelengths, set to a 14.131 mm d-line image height (Nikon Z70 DX corner).",
-      "fieldAngleDeg": 2.083859207491348,
-      "fieldHeightsMm": [
-        14.130994303354733,
-        14.114496245872408
-      ],
-      "focus": "Table 3 infinity image plane for both wavelengths; no refocusing. Surface 38 to image = 1.008 mm at tele.",
-      "spectralWeighting": "Separate monochromatic MTF for each line. No polychromatic MTF or detector response. Equal source-row weights are UI defaults only.",
-      "dispersion": "Catalog dispersion based on matches to patent nd and Vd, not identified production glass types; g-line results are particularly sensitive to this choice.",
-      "calculation": "co-opt Rust/WASM reference-sphere wavefront, piston and tilt removed; OPD converted from waves to micrometres before pupil autocorrelation. Non-stop apertures estimated; uniform pupil amplitude. Same physical stop for both wavelengths; monochromatic paraxial scales used.",
-      "pupilGrid": 257,
-      "checkGrid": 129,
-      "maxGridDifference": 0.0036233543004320357,
-      "maxGridDifferenceAt167": 0.0008296923279238894,
-      "pupilGridMargin": 1.15,
-      "paraxial": [
-        {
-          "efl": 387.8698458391616,
-          "pupil": 23.537683362957416,
-          "fno": 8.239337743186194,
-          "enPos": 429.98060417107627,
-          "paraxialFocusShiftMm": -0.0067605241241899495,
-          "cutoff": 206.55033669802157
-        },
-        {
-          "efl": 387.44321581130197,
-          "pupil": 23.43258739736479,
-          "fno": 8.267188109471716,
-          "enPos": 428.5923530588546,
-          "paraxialFocusShiftMm": -0.04215455196924796,
-          "cutoff": 277.5587701760603
-        }
-      ],
-      "columns": [
-        "frequency_lp_mm",
-        "d_axis",
-        "d_DX_S",
-        "d_DX_T",
-        "d_diffraction_limit",
-        "g_axis",
-        "g_DX_S",
-        "g_DX_T",
-        "g_diffraction_limit"
-      ],
-      "referenceSamples": [
-        [
-          0,
-          1,
-          1,
-          1,
-          1,
-          1,
-          1,
-          1,
-          1
-        ],
-        [
-          10,
-          0.9313230323639238,
-          0.9203995568790508,
-          0.8937057876676132,
-          0.9383810266981532,
-          0.9126987970831394,
-          0.8989079090788036,
-          0.773961802065018,
-          0.9541371351246158
-        ],
-        [
-          30,
-          0.7876673724388034,
-          0.6804435655046035,
-          0.5665834411510355,
-          0.8157230805945258,
-          0.6494248632481223,
-          0.6292139950171359,
-          0.45865022972474073,
-          0.8626500510698872
-        ],
-        [
-          83,
-          0.4504083417462516,
-          0.22923890037887518,
-          0.07933297666356132,
-          0.5024863993971108,
-          0.18694168656702695,
-          0.2901203975989185,
-          0.23162350897494946,
-          0.6250090002724303
-        ],
-        [
-          100,
-          0.361084229662719,
-          0.20040649916257133,
-          0.0844490251881087,
-          0.40857764890113313,
-          0.12297094108996556,
-          0.23504601391554789,
-          0.1901826929192212,
-          0.551399055248504
-        ],
-        [
-          150,
-          0.14412167607143792,
-          0.14434544378432992,
-          0.07303424351485534,
-          0.16472319297469637,
-          0.04281973518265578,
-          0.1377107302546115,
-          0.09718326571282086,
-          0.3470488001167653
-        ],
-        [
-          167,
-          0.08458382990751728,
-          0.09309955198504037,
-          0.03615968423593081,
-          0.09764175494631712,
-          0.037340182606412205,
-          0.11829887253769028,
-          0.06905745299634879,
-          0.2830528144605143
-        ]
-      ]
-    }
+    "modelNotes": "F-number inferred stop. Non-stop semi-diameters are generous estimated clear apertures from paraxial full-field ray envelopes. Glass names are catalog proxies based on nd/Vd; filter J-BK7A Vd=64.14 replaces 63.88. Patent conic K=1 maps to co-opt k=0. Image distances are those at infinity in Table 3. Three equally weighted lines F (486.1327 nm), d (587.5618 nm, primary) and C (656.2725 nm) are an assumed spectrum for comparing lens optics; detector response is not included."
   },
   "opticalSystem": [
     {
