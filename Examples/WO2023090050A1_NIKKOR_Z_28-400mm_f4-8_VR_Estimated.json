@@ -160,7 +160,7 @@
                 "material": "J-FKH1",
                 "conic": 0,
                 "thickness": 8,
-                "semidia": 38,
+                "semidia": 33.09,
                 "comment": "Patent S2",
                 "rindex": 1.49782,
                 "abbe": 82.57
@@ -235,7 +235,7 @@
                 "material": "AIR",
                 "conic": 0,
                 "thickness": 7.328,
-                "semidia": 24,
+                "semidia": 12.7,
                 "comment": "Patent S7",
                 "rindex": "",
                 "abbe": ""
@@ -249,7 +249,7 @@
                 "material": "J-LASF015",
                 "conic": 0,
                 "thickness": 1.1,
-                "semidia": 21,
+                "semidia": 12.7,
                 "comment": "Patent S8",
                 "rindex": 1.804,
                 "abbe": 46.6
@@ -277,7 +277,7 @@
                 "material": "J-SFH1",
                 "conic": 0,
                 "thickness": 4.739,
-                "semidia": 21,
+                "semidia": 14.77,
                 "comment": "Patent S10",
                 "rindex": 1.80809,
                 "abbe": 22.74
@@ -291,7 +291,7 @@
                 "material": "AIR",
                 "conic": 0,
                 "thickness": 2.041,
-                "semidia": 20,
+                "semidia": 11.64,
                 "comment": "Patent S11",
                 "rindex": "",
                 "abbe": ""
@@ -305,7 +305,7 @@
                 "material": "J-PSK02",
                 "conic": 0,
                 "thickness": 1.175,
-                "semidia": 19,
+                "semidia": 11.64,
                 "comment": "Patent S12",
                 "rindex": 1.618,
                 "abbe": 63.34
@@ -422,7 +422,7 @@
                 "material": "J-LF7",
                 "conic": 0,
                 "thickness": 5.071,
-                "semidia": 13,
+                "semidia": 9.99,
                 "comment": "Patent S20",
                 "rindex": 1.57501,
                 "abbe": 41.51
@@ -436,7 +436,7 @@
                 "material": "AIR",
                 "conic": 0,
                 "thickness": 0.1,
-                "semidia": 14,
+                "semidia": 9.99,
                 "comment": "Patent S21",
                 "rindex": "",
                 "abbe": ""
@@ -478,7 +478,7 @@
                 "material": "J-LF6",
                 "conic": 0,
                 "thickness": 4.518,
-                "semidia": 15,
+                "semidia": 11.38,
                 "comment": "Patent S24",
                 "rindex": 1.56732,
                 "abbe": 42.58
@@ -492,7 +492,7 @@
                 "material": "S-TIH57",
                 "conic": 0,
                 "thickness": 1,
-                "semidia": 16,
+                "semidia": 11.38,
                 "comment": "Patent S25",
                 "rindex": 1.963,
                 "abbe": 24.11
@@ -534,7 +534,7 @@
                 "material": "J-F1",
                 "conic": 0,
                 "thickness": 3.303,
-                "semidia": 16,
+                "semidia": 12.27,
                 "comment": "Patent S28",
                 "rindex": 1.62588,
                 "abbe": 35.72
@@ -548,7 +548,7 @@
                 "material": "AIR",
                 "conic": 0,
                 "thickness": 1.5,
-                "semidia": 17,
+                "semidia": 12.27,
                 "comment": "Patent S29",
                 "rindex": "",
                 "abbe": ""
@@ -604,7 +604,7 @@
                 "material": "J-SF8",
                 "conic": 0,
                 "thickness": 4.43,
-                "semidia": 22,
+                "semidia": 19.04,
                 "comment": "Patent S33",
                 "rindex": 1.68893,
                 "abbe": 31.16
@@ -618,7 +618,7 @@
                 "material": "AIR",
                 "conic": 0,
                 "thickness": 3.27,
-                "semidia": 22,
+                "semidia": 15.01,
                 "comment": "Patent S34",
                 "rindex": "",
                 "abbe": ""
@@ -632,7 +632,7 @@
                 "material": "Q-LAFPH1S",
                 "conic": 0,
                 "thickness": 1.529,
-                "semidia": 22,
+                "semidia": 15.01,
                 "comment": "Patent S35",
                 "rindex": 1.7431,
                 "abbe": 49.44
@@ -734,7 +734,7 @@
             "material": "J-FKH1",
             "conic": 0,
             "thickness": 8,
-            "semidia": 38,
+            "semidia": 33.09,
             "comment": "Patent S2",
             "rindex": 1.49782,
             "abbe": 82.57
@@ -809,7 +809,7 @@
             "material": "AIR",
             "conic": 0,
             "thickness": 7.328,
-            "semidia": 24,
+            "semidia": 12.7,
             "comment": "Patent S7",
             "rindex": "",
             "abbe": ""
@@ -823,7 +823,7 @@
             "material": "J-LASF015",
             "conic": 0,
             "thickness": 1.1,
-            "semidia": 21,
+            "semidia": 12.7,
             "comment": "Patent S8",
             "rindex": 1.804,
             "abbe": 46.6
@@ -851,7 +851,7 @@
             "material": "J-SFH1",
             "conic": 0,
             "thickness": 4.739,
-            "semidia": 21,
+            "semidia": 14.77,
             "comment": "Patent S10",
             "rindex": 1.80809,
             "abbe": 22.74
@@ -865,7 +865,7 @@
             "material": "AIR",
             "conic": 0,
             "thickness": 2.041,
-            "semidia": 20,
+            "semidia": 11.64,
             "comment": "Patent S11",
             "rindex": "",
             "abbe": ""
@@ -879,7 +879,7 @@
             "material": "J-PSK02",
             "conic": 0,
             "thickness": 1.175,
-            "semidia": 19,
+            "semidia": 11.64,
             "comment": "Patent S12",
             "rindex": 1.618,
             "abbe": 63.34
@@ -996,7 +996,7 @@
             "material": "J-LF7",
             "conic": 0,
             "thickness": 5.071,
-            "semidia": 13,
+            "semidia": 9.99,
             "comment": "Patent S20",
             "rindex": 1.57501,
             "abbe": 41.51
@@ -1010,7 +1010,7 @@
             "material": "AIR",
             "conic": 0,
             "thickness": 0.1,
-            "semidia": 14,
+            "semidia": 9.99,
             "comment": "Patent S21",
             "rindex": "",
             "abbe": ""
@@ -1052,7 +1052,7 @@
             "material": "J-LF6",
             "conic": 0,
             "thickness": 4.518,
-            "semidia": 15,
+            "semidia": 11.38,
             "comment": "Patent S24",
             "rindex": 1.56732,
             "abbe": 42.58
@@ -1066,7 +1066,7 @@
             "material": "S-TIH57",
             "conic": 0,
             "thickness": 1,
-            "semidia": 16,
+            "semidia": 11.38,
             "comment": "Patent S25",
             "rindex": 1.963,
             "abbe": 24.11
@@ -1108,7 +1108,7 @@
             "material": "J-F1",
             "conic": 0,
             "thickness": 3.303,
-            "semidia": 16,
+            "semidia": 12.27,
             "comment": "Patent S28",
             "rindex": 1.62588,
             "abbe": 35.72
@@ -1122,7 +1122,7 @@
             "material": "AIR",
             "conic": 0,
             "thickness": 1.5,
-            "semidia": 17,
+            "semidia": 12.27,
             "comment": "Patent S29",
             "rindex": "",
             "abbe": ""
@@ -1178,7 +1178,7 @@
             "material": "J-SF8",
             "conic": 0,
             "thickness": 4.43,
-            "semidia": 22,
+            "semidia": 19.04,
             "comment": "Patent S33",
             "rindex": 1.68893,
             "abbe": 31.16
@@ -1192,7 +1192,7 @@
             "material": "AIR",
             "conic": 0,
             "thickness": 3.27,
-            "semidia": 22,
+            "semidia": 15.01,
             "comment": "Patent S34",
             "rindex": "",
             "abbe": ""
@@ -1206,7 +1206,7 @@
             "material": "Q-LAFPH1S",
             "conic": 0,
             "thickness": 1.529,
-            "semidia": 22,
+            "semidia": 15.01,
             "comment": "Patent S35",
             "rindex": 1.7431,
             "abbe": 49.44
@@ -1381,7 +1381,7 @@
                 "material": "J-FKH1",
                 "conic": 0,
                 "thickness": 8,
-                "semidia": 42,
+                "semidia": 33.09,
                 "comment": "Patent S2",
                 "rindex": 1.49782,
                 "abbe": 82.57
@@ -1395,7 +1395,7 @@
                 "material": "AIR",
                 "conic": 0,
                 "thickness": 0.1,
-                "semidia": 41,
+                "semidia": 33.09,
                 "comment": "Patent S3",
                 "rindex": "",
                 "abbe": ""
@@ -1409,7 +1409,7 @@
                 "material": "J-FKH1",
                 "conic": 0,
                 "thickness": 6.454,
-                "semidia": 41,
+                "semidia": 33.72,
                 "comment": "Patent S4",
                 "rindex": 1.49782,
                 "abbe": 82.57
@@ -1423,7 +1423,7 @@
                 "material": "AIR",
                 "conic": 0,
                 "thickness": 47.465,
-                "semidia": 38,
+                "semidia": 33.72,
                 "comment": "Patent S5",
                 "rindex": "",
                 "abbe": ""
@@ -1456,7 +1456,7 @@
                 "material": "AIR",
                 "conic": 0,
                 "thickness": 7.328,
-                "semidia": 13,
+                "semidia": 12.7,
                 "comment": "Patent S7",
                 "rindex": "",
                 "abbe": ""
@@ -1643,7 +1643,7 @@
                 "material": "J-LF7",
                 "conic": 0,
                 "thickness": 5.071,
-                "semidia": 11,
+                "semidia": 9.99,
                 "comment": "Patent S20",
                 "rindex": 1.57501,
                 "abbe": 41.51
@@ -1657,7 +1657,7 @@
                 "material": "AIR",
                 "conic": 0,
                 "thickness": 0.1,
-                "semidia": 12,
+                "semidia": 9.99,
                 "comment": "Patent S21",
                 "rindex": "",
                 "abbe": ""
@@ -1699,7 +1699,7 @@
                 "material": "J-LF6",
                 "conic": 0,
                 "thickness": 4.518,
-                "semidia": 13,
+                "semidia": 11.38,
                 "comment": "Patent S24",
                 "rindex": 1.56732,
                 "abbe": 42.58
@@ -1713,7 +1713,7 @@
                 "material": "S-TIH57",
                 "conic": 0,
                 "thickness": 1,
-                "semidia": 13,
+                "semidia": 11.38,
                 "comment": "Patent S25",
                 "rindex": 1.963,
                 "abbe": 24.11
@@ -1755,7 +1755,7 @@
                 "material": "J-F1",
                 "conic": 0,
                 "thickness": 3.303,
-                "semidia": 14,
+                "semidia": 12.27,
                 "comment": "Patent S28",
                 "rindex": 1.62588,
                 "abbe": 35.72
@@ -1769,7 +1769,7 @@
                 "material": "AIR",
                 "conic": 0,
                 "thickness": 12.906,
-                "semidia": 14,
+                "semidia": 12.27,
                 "comment": "Patent S29",
                 "rindex": "",
                 "abbe": ""
@@ -1839,7 +1839,7 @@
                 "material": "AIR",
                 "conic": 0,
                 "thickness": 3.27,
-                "semidia": 16,
+                "semidia": 15.01,
                 "comment": "Patent S34",
                 "rindex": "",
                 "abbe": ""
@@ -1853,7 +1853,7 @@
                 "material": "Q-LAFPH1S",
                 "conic": 0,
                 "thickness": 1.529,
-                "semidia": 16,
+                "semidia": 15.01,
                 "comment": "Patent S35",
                 "rindex": 1.7431,
                 "abbe": 49.44
@@ -1955,7 +1955,7 @@
             "material": "J-FKH1",
             "conic": 0,
             "thickness": 8,
-            "semidia": 42,
+            "semidia": 33.09,
             "comment": "Patent S2",
             "rindex": 1.49782,
             "abbe": 82.57
@@ -1969,7 +1969,7 @@
             "material": "AIR",
             "conic": 0,
             "thickness": 0.1,
-            "semidia": 41,
+            "semidia": 33.09,
             "comment": "Patent S3",
             "rindex": "",
             "abbe": ""
@@ -1983,7 +1983,7 @@
             "material": "J-FKH1",
             "conic": 0,
             "thickness": 6.454,
-            "semidia": 41,
+            "semidia": 33.72,
             "comment": "Patent S4",
             "rindex": 1.49782,
             "abbe": 82.57
@@ -1997,7 +1997,7 @@
             "material": "AIR",
             "conic": 0,
             "thickness": 47.465,
-            "semidia": 38,
+            "semidia": 33.72,
             "comment": "Patent S5",
             "rindex": "",
             "abbe": ""
@@ -2030,7 +2030,7 @@
             "material": "AIR",
             "conic": 0,
             "thickness": 7.328,
-            "semidia": 13,
+            "semidia": 12.7,
             "comment": "Patent S7",
             "rindex": "",
             "abbe": ""
@@ -2217,7 +2217,7 @@
             "material": "J-LF7",
             "conic": 0,
             "thickness": 5.071,
-            "semidia": 11,
+            "semidia": 9.99,
             "comment": "Patent S20",
             "rindex": 1.57501,
             "abbe": 41.51
@@ -2231,7 +2231,7 @@
             "material": "AIR",
             "conic": 0,
             "thickness": 0.1,
-            "semidia": 12,
+            "semidia": 9.99,
             "comment": "Patent S21",
             "rindex": "",
             "abbe": ""
@@ -2273,7 +2273,7 @@
             "material": "J-LF6",
             "conic": 0,
             "thickness": 4.518,
-            "semidia": 13,
+            "semidia": 11.38,
             "comment": "Patent S24",
             "rindex": 1.56732,
             "abbe": 42.58
@@ -2287,7 +2287,7 @@
             "material": "S-TIH57",
             "conic": 0,
             "thickness": 1,
-            "semidia": 13,
+            "semidia": 11.38,
             "comment": "Patent S25",
             "rindex": 1.963,
             "abbe": 24.11
@@ -2329,7 +2329,7 @@
             "material": "J-F1",
             "conic": 0,
             "thickness": 3.303,
-            "semidia": 14,
+            "semidia": 12.27,
             "comment": "Patent S28",
             "rindex": 1.62588,
             "abbe": 35.72
@@ -2343,7 +2343,7 @@
             "material": "AIR",
             "conic": 0,
             "thickness": 12.906,
-            "semidia": 14,
+            "semidia": 12.27,
             "comment": "Patent S29",
             "rindex": "",
             "abbe": ""
@@ -2413,7 +2413,7 @@
             "material": "AIR",
             "conic": 0,
             "thickness": 3.27,
-            "semidia": 16,
+            "semidia": 15.01,
             "comment": "Patent S34",
             "rindex": "",
             "abbe": ""
@@ -2427,7 +2427,7 @@
             "material": "Q-LAFPH1S",
             "conic": 0,
             "thickness": 1.529,
-            "semidia": 16,
+            "semidia": 15.01,
             "comment": "Patent S35",
             "rindex": 1.7431,
             "abbe": 49.44
@@ -2602,7 +2602,7 @@
                 "material": "J-FKH1",
                 "conic": 0,
                 "thickness": 8,
-                "semidia": 56,
+                "semidia": 33.09,
                 "comment": "Patent S2",
                 "rindex": 1.49782,
                 "abbe": 82.57
@@ -2616,7 +2616,7 @@
                 "material": "AIR",
                 "conic": 0,
                 "thickness": 0.1,
-                "semidia": 55,
+                "semidia": 33.09,
                 "comment": "Patent S3",
                 "rindex": "",
                 "abbe": ""
@@ -2630,7 +2630,7 @@
                 "material": "J-FKH1",
                 "conic": 0,
                 "thickness": 6.454,
-                "semidia": 55,
+                "semidia": 33.72,
                 "comment": "Patent S4",
                 "rindex": 1.49782,
                 "abbe": 82.57
@@ -2644,7 +2644,7 @@
                 "material": "AIR",
                 "conic": 0,
                 "thickness": 85,
-                "semidia": 52,
+                "semidia": 33.72,
                 "comment": "Patent S5",
                 "rindex": "",
                 "abbe": ""
@@ -2677,7 +2677,7 @@
                 "material": "AIR",
                 "conic": 0,
                 "thickness": 7.328,
-                "semidia": 13,
+                "semidia": 12.7,
                 "comment": "Patent S7",
                 "rindex": "",
                 "abbe": ""
@@ -2733,7 +2733,7 @@
                 "material": "AIR",
                 "conic": 0,
                 "thickness": 2.041,
-                "semidia": 12,
+                "semidia": 11.64,
                 "comment": "Patent S11",
                 "rindex": "",
                 "abbe": ""
@@ -2747,7 +2747,7 @@
                 "material": "J-PSK02",
                 "conic": 0,
                 "thickness": 1.175,
-                "semidia": 12,
+                "semidia": 11.64,
                 "comment": "Patent S12",
                 "rindex": 1.618,
                 "abbe": 63.34
@@ -2864,7 +2864,7 @@
                 "material": "J-LF7",
                 "conic": 0,
                 "thickness": 5.071,
-                "semidia": 12,
+                "semidia": 9.99,
                 "comment": "Patent S20",
                 "rindex": 1.57501,
                 "abbe": 41.51
@@ -2878,7 +2878,7 @@
                 "material": "AIR",
                 "conic": 0,
                 "thickness": 0.1,
-                "semidia": 12,
+                "semidia": 9.99,
                 "comment": "Patent S21",
                 "rindex": "",
                 "abbe": ""
@@ -2920,7 +2920,7 @@
                 "material": "J-LF6",
                 "conic": 0,
                 "thickness": 4.518,
-                "semidia": 13,
+                "semidia": 11.38,
                 "comment": "Patent S24",
                 "rindex": 1.56732,
                 "abbe": 42.58
@@ -2934,7 +2934,7 @@
                 "material": "S-TIH57",
                 "conic": 0,
                 "thickness": 1,
-                "semidia": 13,
+                "semidia": 11.38,
                 "comment": "Patent S25",
                 "rindex": 1.963,
                 "abbe": 24.11
@@ -2976,7 +2976,7 @@
                 "material": "J-F1",
                 "conic": 0,
                 "thickness": 3.303,
-                "semidia": 13,
+                "semidia": 12.27,
                 "comment": "Patent S28",
                 "rindex": 1.62588,
                 "abbe": 35.72
@@ -2990,7 +2990,7 @@
                 "material": "AIR",
                 "conic": 0,
                 "thickness": 1.5,
-                "semidia": 13,
+                "semidia": 12.27,
                 "comment": "Patent S29",
                 "rindex": "",
                 "abbe": ""
@@ -3176,7 +3176,7 @@
             "material": "J-FKH1",
             "conic": 0,
             "thickness": 8,
-            "semidia": 56,
+            "semidia": 33.09,
             "comment": "Patent S2",
             "rindex": 1.49782,
             "abbe": 82.57
@@ -3190,7 +3190,7 @@
             "material": "AIR",
             "conic": 0,
             "thickness": 0.1,
-            "semidia": 55,
+            "semidia": 33.09,
             "comment": "Patent S3",
             "rindex": "",
             "abbe": ""
@@ -3204,7 +3204,7 @@
             "material": "J-FKH1",
             "conic": 0,
             "thickness": 6.454,
-            "semidia": 55,
+            "semidia": 33.72,
             "comment": "Patent S4",
             "rindex": 1.49782,
             "abbe": 82.57
@@ -3218,7 +3218,7 @@
             "material": "AIR",
             "conic": 0,
             "thickness": 85,
-            "semidia": 52,
+            "semidia": 33.72,
             "comment": "Patent S5",
             "rindex": "",
             "abbe": ""
@@ -3251,7 +3251,7 @@
             "material": "AIR",
             "conic": 0,
             "thickness": 7.328,
-            "semidia": 13,
+            "semidia": 12.7,
             "comment": "Patent S7",
             "rindex": "",
             "abbe": ""
@@ -3307,7 +3307,7 @@
             "material": "AIR",
             "conic": 0,
             "thickness": 2.041,
-            "semidia": 12,
+            "semidia": 11.64,
             "comment": "Patent S11",
             "rindex": "",
             "abbe": ""
@@ -3321,7 +3321,7 @@
             "material": "J-PSK02",
             "conic": 0,
             "thickness": 1.175,
-            "semidia": 12,
+            "semidia": 11.64,
             "comment": "Patent S12",
             "rindex": 1.618,
             "abbe": 63.34
@@ -3438,7 +3438,7 @@
             "material": "J-LF7",
             "conic": 0,
             "thickness": 5.071,
-            "semidia": 12,
+            "semidia": 9.99,
             "comment": "Patent S20",
             "rindex": 1.57501,
             "abbe": 41.51
@@ -3452,7 +3452,7 @@
             "material": "AIR",
             "conic": 0,
             "thickness": 0.1,
-            "semidia": 12,
+            "semidia": 9.99,
             "comment": "Patent S21",
             "rindex": "",
             "abbe": ""
@@ -3494,7 +3494,7 @@
             "material": "J-LF6",
             "conic": 0,
             "thickness": 4.518,
-            "semidia": 13,
+            "semidia": 11.38,
             "comment": "Patent S24",
             "rindex": 1.56732,
             "abbe": 42.58
@@ -3508,7 +3508,7 @@
             "material": "S-TIH57",
             "conic": 0,
             "thickness": 1,
-            "semidia": 13,
+            "semidia": 11.38,
             "comment": "Patent S25",
             "rindex": 1.963,
             "abbe": 24.11
@@ -3550,7 +3550,7 @@
             "material": "J-F1",
             "conic": 0,
             "thickness": 3.303,
-            "semidia": 13,
+            "semidia": 12.27,
             "comment": "Patent S28",
             "rindex": 1.62588,
             "abbe": 35.72
@@ -3564,7 +3564,7 @@
             "material": "AIR",
             "conic": 0,
             "thickness": 1.5,
-            "semidia": 13,
+            "semidia": 12.27,
             "comment": "Patent S29",
             "rindex": "",
             "abbe": ""
@@ -4056,7 +4056,7 @@
         8.24
       ]
     },
-    "modelNotes": "F-number inferred stop. Non-stop semi-diameters are generous estimated clear apertures from paraxial full-field ray envelopes. Glass names are catalog proxies based on nd/Vd; filter J-BK7A Vd=64.14 replaces 63.88. Patent conic K=1 maps to co-opt k=0. Image distances are those at infinity in Table 3. Three equally weighted lines F (486.1327 nm), d (587.5618 nm, primary) and C (656.2725 nm) are an assumed spectrum for comparing lens optics; detector response is not included."
+    "modelNotes": "F-number inferred stop. Non-stop clear semi-diameters are estimated from ray envelopes. Where adjacent surfaces intersect, both are capped at 97% of the first radial intersection, rounded down to 0.01 mm and shared as an upper bound across zoom positions. Stop radii are unchanged. Glass names are catalog proxies based on nd/Vd; filter J-BK7A Vd=64.14 replaces 63.88. Patent conic K=1 maps to co-opt k=0. Image distances are those at infinity in Table 3. Three equally weighted lines F (486.1327 nm), d (587.5618 nm, primary) and C (656.2725 nm) are an assumed spectrum for comparing lens optics; detector response is not included."
   },
   "opticalSystem": [
     {
@@ -4094,7 +4094,7 @@
       "material": "J-FKH1",
       "conic": 0,
       "thickness": 8,
-      "semidia": 56,
+      "semidia": 33.09,
       "comment": "Patent S2",
       "rindex": 1.49782,
       "abbe": 82.57
@@ -4108,7 +4108,7 @@
       "material": "AIR",
       "conic": 0,
       "thickness": 0.1,
-      "semidia": 55,
+      "semidia": 33.09,
       "comment": "Patent S3",
       "rindex": "",
       "abbe": ""
@@ -4122,7 +4122,7 @@
       "material": "J-FKH1",
       "conic": 0,
       "thickness": 6.454,
-      "semidia": 55,
+      "semidia": 33.72,
       "comment": "Patent S4",
       "rindex": 1.49782,
       "abbe": 82.57
@@ -4136,7 +4136,7 @@
       "material": "AIR",
       "conic": 0,
       "thickness": 85,
-      "semidia": 52,
+      "semidia": 33.72,
       "comment": "Patent S5",
       "rindex": "",
       "abbe": ""
@@ -4169,7 +4169,7 @@
       "material": "AIR",
       "conic": 0,
       "thickness": 7.328,
-      "semidia": 13,
+      "semidia": 12.7,
       "comment": "Patent S7",
       "rindex": "",
       "abbe": ""
@@ -4225,7 +4225,7 @@
       "material": "AIR",
       "conic": 0,
       "thickness": 2.041,
-      "semidia": 12,
+      "semidia": 11.64,
       "comment": "Patent S11",
       "rindex": "",
       "abbe": ""
@@ -4239,7 +4239,7 @@
       "material": "J-PSK02",
       "conic": 0,
       "thickness": 1.175,
-      "semidia": 12,
+      "semidia": 11.64,
       "comment": "Patent S12",
       "rindex": 1.618,
       "abbe": 63.34
@@ -4356,7 +4356,7 @@
       "material": "J-LF7",
       "conic": 0,
       "thickness": 5.071,
-      "semidia": 12,
+      "semidia": 9.99,
       "comment": "Patent S20",
       "rindex": 1.57501,
       "abbe": 41.51
@@ -4370,7 +4370,7 @@
       "material": "AIR",
       "conic": 0,
       "thickness": 0.1,
-      "semidia": 12,
+      "semidia": 9.99,
       "comment": "Patent S21",
       "rindex": "",
       "abbe": ""
@@ -4412,7 +4412,7 @@
       "material": "J-LF6",
       "conic": 0,
       "thickness": 4.518,
-      "semidia": 13,
+      "semidia": 11.38,
       "comment": "Patent S24",
       "rindex": 1.56732,
       "abbe": 42.58
@@ -4426,7 +4426,7 @@
       "material": "S-TIH57",
       "conic": 0,
       "thickness": 1,
-      "semidia": 13,
+      "semidia": 11.38,
       "comment": "Patent S25",
       "rindex": 1.963,
       "abbe": 24.11
@@ -4468,7 +4468,7 @@
       "material": "J-F1",
       "conic": 0,
       "thickness": 3.303,
-      "semidia": 13,
+      "semidia": 12.27,
       "comment": "Patent S28",
       "rindex": 1.62588,
       "abbe": 35.72
@@ -4482,7 +4482,7 @@
       "material": "AIR",
       "conic": 0,
       "thickness": 1.5,
-      "semidia": 13,
+      "semidia": 12.27,
       "comment": "Patent S29",
       "rindex": "",
       "abbe": ""
