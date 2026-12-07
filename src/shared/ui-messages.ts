@@ -1,10 +1,13 @@
 // English source labels and their Japanese interface equivalents.
 export const uiMessages: Record<string, string> = {
+  "Enter an optical command or a JSON request below.": "下の入力欄に光学コマンドまたはJSONを入力してください。",
+  "JSON command list": "JSONのコマンド一覧",
   "Field points": "像高の計算点",
   "Completed": "完了",
   "Cancelled": "キャンセル済み",
   "Failed": "失敗",
   "Command list": "コマンド一覧",
+  "Copied": "コピー済み",
   "Save JSON": "JSONを保存",
   "Run JSON": "JSONを実行",
   "JSON result": "JSON結果",

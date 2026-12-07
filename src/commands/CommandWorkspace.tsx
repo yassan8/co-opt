@@ -1,4 +1,4 @@
-import JsonCommandPanel from './JsonCommandPanel';
+import JsonCommandResult, { useJsonCommand } from './JsonCommandPanel';
 import { sanitizeRequirementCurrent } from '../../data/table-system-requirements.ts';
 import { displaySurfaceNumber } from '../../data/optical-subsystems';
 import { commandMessage } from '../shared/command-message-language';
@@ -25,13 +25,9 @@ export const FOCUS_SYSTEM_CONSOLE_EVENT = 'coopt:focus-system-console';
 export interface SystemConsoleMessage { id: number; text: string }
 type TranscriptLine = { text: string; tone: 'command' | 'result' | 'error' | 'notice' };
 type HistoryEntry = { command: string; time: number };
-type Tab = 'console' | 'reference' | 'history' | 'json';
+type Tab = 'console' | 'reference' | 'history';
 function stored<T>(key: string, fallback: T): T { try { return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback; } catch { return fallback; } }
-const welcome: TranscriptLine[] = [
-  { tone: 'notice', text: 'co-opt  /  SYSTEM CONSOLE' },
-  { tone: 'result', text: 'コマンドで設計し、画面で確かめる。' },
-  { tone: 'notice', text: 'HELP で構文、COMPAT で互換範囲。まずは「単レンズの例」から。' },
-];
+const catalogExample = '{ "op": "catalog" }';
 export interface SystemConsoleProps {
   onAnalysis: (value: string) => void;
   onLegacyCommand: (value: string) => void | Promise<void>;
@@ -50,13 +46,17 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
   const routeFace = targetGroup?.source==='route' && lensTarget?.surfaceId.startsWith('route:')
     ? subsystemSurfaces(config,targetGroup).find(surface=>'route:'+surface.id===lensTarget.surfaceId) : undefined;
   const targetSurface = targetRow ? displaySurfaceNumber(targetRow.group,targetRow.index) : routeFace?.id;
-  const [input, setInput] = useState('');
-  const [transcript, setTranscript] = useState<TranscriptLine[]>(welcome);
+  const [input, setInput] = useState(() => new URLSearchParams(location.search).has('commands') ? catalogExample : '');
+  const json = useJsonCommand();
+  const [showJson, setShowJson] = useState(false);
+  const firstCharacter = input.trimStart()[0];
+  const jsonInput = firstCharacter === '{' || firstCharacter === '[';
+  const [transcript, setTranscript] = useState<TranscriptLine[]>([]);
   const [history, setHistory] = useState<HistoryEntry[]>(() => {
     const value = stored<HistoryEntry[]>(HISTORY_KEY, []);
     return Array.isArray(value) ? value.filter(entry => typeof entry?.command === 'string').map(entry => ({ command: entry.command, time: entry.time })).slice(0, 100) : [];
   });
-  const [tab, setTab] = useState<Tab>(() => new URLSearchParams(location.search).has('commands') ? 'json' : 'console');
+  const [tab, setTab] = useState<Tab>('console');
   const [filter, setFilter] = useState('');
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
@@ -74,7 +74,7 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
   const latestProps = useRef({ onAnalysis, onLegacyCommand, onRequestOpen }); latestProps.current = { onAnalysis, onLegacyCommand, onRequestOpen };
   const append = (lines: TranscriptLine[]) => setTranscript(previous => [...previous, ...lines].slice(-1600));
   const focus = () => { requestAnimationFrame(() => inputRef.current?.focus()); };
-  const setDraft = (value: string) => { setInput(value); setCompletionHidden(true); setCompletionIndex(-1); historyPosition.current = -1; focus(); };
+  const setDraft = (value: string) => { setTab('console'); setInput(value); setCompletionHidden(true); setCompletionIndex(-1); historyPosition.current = -1; focus(); };
   const clear = () => { setTranscript([]); onClearDiagnostics(); diagnosticCursor.current = 0; };
   useEffect(() => {
     const focusInput = () => { setTab('console'); focus(); };
@@ -107,14 +107,22 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
   useEffect(() => {
     if (autoScroll.current && logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
   }, [transcript, tab]);
+  const remember = (raw: string) => {
+    const command = raw.trim();
+    setHistory(old => [{ command, time: Date.now() }, ...old.filter(entry => entry.command !== command)].slice(0, 100));
+  };
   const appendToConsole = append;
   const execute = async (raw = input, output?: TranscriptLine[]) => {
-    const append = (lines: TranscriptLine[]) => { output?.push(...lines); appendToConsole(lines); };
+    const nested = output && json.running.current;
+    const append = (lines: TranscriptLine[]) => {
+      output?.push(...lines);
+      if (!nested) appendToConsole(lines);
+    };
     if (!raw.trim() || busyRef.current) return;
     busyRef.current = true; setBusy(true); if (!output) setTab('console'); setCompletionHidden(true); setNotice('');
     autoScroll.current = true;
     append([{ tone: 'command', text: `› ${raw.trim()}` }]);
-    setHistory(old => [{ command: raw.trim(), time: Date.now() }, ...old.filter(entry => entry.command !== raw.trim())].slice(0, 100));
+    if (!nested) remember(raw);
     let designCommitted = false;
     let analysisOpened = false;
     try {
@@ -130,7 +138,10 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
           const target=currentLensTarget();
           if(!target) throw Error('LDE で光学系を選択してください。');
           const { optimizeLensSubsystem,optimizeConnectedLenses }=await import('../../optimization/lens-subsystem-optimizer');
-          append([{tone:'result',text:connectedFit?await optimizeConnectedLenses(target.groupId):await optimizeLensSubsystem(target.groupId)}]);setInput('');refresh();return;
+          append([{tone:'result',text:connectedFit?await optimizeConnectedLenses(target.groupId):await optimizeLensSubsystem(target.groupId)}]);
+          if (!output) setInput('');
+          refresh();
+          return;
         }
         if (operation==='SHOW' && parts.length===2) {
           const selected=currentLensTarget();
@@ -165,7 +176,9 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
               shape.coefficients.forEach((value,i)=>lines.push({tone:'result',text:`A${2*i+(shape.mode==='even'?4:3)} = ${value}`}));
             }
           }
-          append(lines);setInput('');return;
+          append(lines);
+          if (!output) setInput('');
+          return;
         } else if (operation==='SYSTEM' && parts.length>=3) {
           const name=parts.slice(2).join(' ');
           const matches=opticalSubsystems(active).filter(g=>g.id===name || g.name===name || uiText(g.name)===name);
@@ -208,7 +221,10 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
             commitLensValue(active.id,key,scope,scope==='reset'?undefined:parseLensValue(key,value));
           }
         }
-        append([{tone:'result',text:uiText('LDE operation applied')}]); setInput(''); refresh(); return;
+        append([{tone:'result',text:uiText('LDE operation applied')}]);
+        if (!output) setInput('');
+        refresh();
+        return;
       }
       const current = readCommandDocument();
       if (/^OFFSET\s/i.test(raw.trim())) {
@@ -216,7 +232,10 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
         const match = /^OFFSET\s+M1\s+([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)$/i.exec(raw.trim());
         if (!match) throw Error('入力例：OFFSET M1 0.1 （µm）');
         await setMeasurementMirrorOffset(current.configId, Number(match[1]));
-        append([{tone:'result',text:'測定鏡の変位を反映しました。'}]); setInput(''); refresh(); return;
+        append([{tone:'result',text:'測定鏡の変位を反映しました。'}]);
+        if (!output) setInput('');
+        refresh();
+        return;
       }
       const plan = planCommands(raw, current.document, sessionRef.current, { ...browserCommandServices, text: commandMessage });
       if (currentLensTarget() && currentLensTarget()?.groupId !== 'sequential' && plan.changed) throw Error('Use an LDE command for the selected subsystem surface, or LDE CLEAR to edit the main prescription.');
@@ -246,13 +265,13 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
         else { latestProps.current.onAnalysis(action.value!); analysisOpened = true; append([{ tone: 'notice', text: `${uiText("Analysis")}: ${action.value}` }]); }
       }
       if (plan.changed) append([{ tone: 'notice', text: getUiLanguage() === 'ja' ? `✓ ${plan.commands.length}コマンドを反映 · UNDO で一括取り消し` : `✓ Applied ${plan.commands.length} commands · UNDO reverses the group` }]);
-      setInput(old => old === raw ? '' : old); historyPosition.current = -1;
+      if (!output) { setInput(old => old === raw ? '' : old); historyPosition.current = -1; }
       refresh();
     } catch (error) {
       const at = error instanceof CommandError ? (getUiLanguage() === 'ja' ? `${error.line}行目: ` : `Line ${error.line}: `) : '';
       const message = error instanceof Error ? error.message : String(error);
       append([{ tone: 'error', text: `${at}${commandMessage(message)}` }, { tone: 'notice', text: designCommitted ? '設計変更は反映済みです。解析画面の状態を確認してください。' : '入力を確認してください。この入力による設計変更は反映していません。' }]);
-      if (error instanceof CommandError && inputRef.current) {
+      if (!output && error instanceof CommandError && inputRef.current) {
         const offset = raw.split('\n').slice(0, error.line - 1).reduce((sum, line) => sum + line.length + 1, 0);
         requestAnimationFrame(() => inputRef.current?.setSelectionRange(offset, offset + (raw.split('\n')[error.line - 1]?.length || 0)));
       }
@@ -268,9 +287,21 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
     };
     return () => { delete host.__cooptConsoleCommand; };
   });
+  const submit = () => {
+    if (!input.trim() || busyRef.current || json.running.current) return;
+    setTab('console');
+    setShowJson(jsonInput);
+    if (jsonInput) {
+      remember(input);
+      historyPosition.current = -1;
+      void json.submit(input);
+    } else {
+      void execute();
+    }
+  };
   const inputLines = input.split(/[;\n]/);
   const activeLine = inputLines[inputLines.length - 1] ?? '';
-  const completions = completionHidden ? [] : allCompletions && !activeLine.trim() ? COMMANDS.slice(0, 9) : getCommandCompletions(activeLine);
+  const completions = jsonInput || completionHidden ? [] : allCompletions && !activeLine.trim() ? COMMANDS.slice(0, 9) : getCommandCompletions(activeLine);
   const completionName = (command: typeof COMMANDS[number]) =>
     [command.name, ...(command.aliases ?? [])].find(name => name.startsWith(activeLine.trim().toUpperCase())) ?? command.name;
   const activeSpec = useMemo(() => {
@@ -290,19 +321,19 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
   };
   const onEditorKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'l') { event.preventDefault(); clear(); return; }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'l') { event.preventDefault(); if (!json.running.current) { clear(); setShowJson(false); } return; }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'r') { event.preventDefault(); setTab('history'); setFilter(''); return; }
-    if (event.ctrlKey && event.code === 'Space') { event.preventDefault(); setAllCompletions(true); setCompletionHidden(false); return; }
+    if (!jsonInput && event.ctrlKey && event.code === 'Space') { event.preventDefault(); setAllCompletions(true); setCompletionHidden(false); return; }
     if (event.key === 'Escape') { setCompletionHidden(true); setCompletionIndex(-1); return; }
     if (event.key === 'Tab' && completions.length) { event.preventDefault(); complete(completionName(completions[Math.max(0, completionIndex)])); return; }
     if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && completions.length) {
       event.preventDefault(); setCompletionIndex(old => (old + (event.key === 'ArrowDown' ? 1 : completions.length - 1) + completions.length) % completions.length); return;
     }
-    if (event.key === 'ArrowUp' && !input.includes('\n')) { event.preventDefault(); recallHistory(1); return; }
+    if (event.key === 'ArrowUp' && (!jsonInput || historyPosition.current >= 0) && !input.includes('\n')) { event.preventDefault(); recallHistory(1); return; }
     if (event.key === 'ArrowDown' && !input.includes('\n') && historyPosition.current >= 0) { event.preventDefault(); recallHistory(-1); return; }
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
-      if (completionIndex >= 0 && completions[completionIndex]) complete(completionName(completions[completionIndex])); else void execute();
+      if (completionIndex >= 0 && completions[completionIndex]) complete(completionName(completions[completionIndex])); else submit();
     }
   };
   const filteredCommands = COMMANDS.filter(command => `${command.name} ${command.usage} ${uiText(command.description)}`.toLowerCase().includes(filter.toLowerCase()));
@@ -314,7 +345,7 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
   const openScript = async (file?: File) => {
     if (!file) return;
     if (file.size > 512 * 1024) { setNotice('スクリプトは512 KB以下にしてください。'); return; }
-    try { setDraft(await file.text()); setTab('console'); setNotice(getUiLanguage() === 'ja' ? file.name + ' を読み込みました。内容を確認して実行してください。' : 'Loaded ' + file.name + '. Review the script before running it.'); }
+    try { setDraft(await file.text()); setNotice(getUiLanguage() === 'ja' ? file.name + ' を読み込みました。内容を確認して実行してください。' : 'Loaded ' + file.name + '. Review the script before running it.'); }
     catch { setNotice('スクリプトを読み込めませんでした。'); }
   };
   const copyTranscript = async () => {
@@ -322,10 +353,10 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
   };
   const output = (
     <div className="command-console__transcript">
-      <div className="command-workspace__logTools"><span>{uiText(notice || 'SYSTEM OUTPUT')}</span><button onClick={() => void copyTranscript()}>{uiText("Copy")}</button><button onClick={clear} disabled={busy}>{uiText("Clear")}</button></div>
+      {(notice || transcript.length > 0) && <div className="command-workspace__logTools"><span>{uiText(notice || 'SYSTEM OUTPUT')}</span><button onClick={() => void copyTranscript()}>{uiText("Copy")}</button><button onClick={clear} disabled={busy}>{uiText("Clear")}</button></div>}
       <div className="command-workspace__log" ref={logRef} role="log" aria-label={uiText("Command output")} aria-live="polite" aria-relevant="additions" onScroll={event => { const el = event.currentTarget; autoScroll.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
         {transcript.map((line, i) => <div key={i} className={`command-workspace__line is-${line.tone}`}>{line.tone === 'command' ? line.text : commandMessage(line.text)}</div>)}
-        {!transcript.length && <div className="command-workspace__empty">{uiText("Previous commands are in History. Enter your next command below.")}</div>}
+        {!transcript.length && <div className="command-workspace__empty">{uiText("Enter an optical command or a JSON request below.")}</div>}
       </div>
     </div>
   );
@@ -333,31 +364,34 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
     <section className="command-workspace" aria-label={uiText("System Console")}>
       <header className="command-workspace__header">
         <div className="command-workspace__tabs" role="tablist" aria-label={uiText("Command workspace")}>
-          {([['console', '実行ログ'], ['reference', 'リファレンス'], ['history', '履歴'], ['json', 'JSON']] as const).map(([value, label]) => <button key={value} role="tab" id={`command-tab-${value}`} aria-controls={`command-panel-${value}`} aria-selected={tab === value} onClick={() => { setTab(value); setFilter(''); }}>{uiText(label)}{value === 'history' && history.length ? <span className="command-workspace__count">{history.length}</span> : null}</button>)}
+          {([['console', 'Command'], ['history', 'History'], ['reference', 'Reference']] as const).map(([value, label]) => <button key={value} role="tab" id={`command-tab-${value}`} aria-controls={`command-panel-${value}`} aria-selected={tab === value} onClick={() => { setTab(value); setFilter(''); }}>{uiText(label)}{value === 'history' && history.length ? <span className="command-workspace__count">{history.length}</span> : null}</button>)}
         </div>
       </header>
       <>
-        {tab !== 'json' && <div className="command-workspace__context"><span className={`command-workspace__status${busy ? ' is-busy' : ''}`} /> <strong title={lens.title}>{lens.title}</strong>
+        {tab === 'console' && <div className="command-workspace__context"><span className={`command-workspace__status${busy || json.busy ? ' is-busy' : ''}`} /> <strong title={lens.title}>{lens.title}</strong>
           {lensTarget && <span role="status" aria-label={uiText('LDE target')}>{config?.name} · {targetGroup ? uiText(targetGroup.name) : lensTarget.groupId} · {targetSurface===undefined?uiText('Unused in this configuration'):'S'+targetSurface}</span>}
-          <span>{uiText("surfaces")} {Math.max(0, snapshot.surfaceCount - 2)}</span><span>mm · deg</span><span className="command-workspace__partial">{uiText("Partial compatibility")}</span><span className="command-workspace__contextSpacer" />{busy ? <span role="status">{uiText("Running…")}</span> : <><button onClick={() => scriptInputRef.current?.click()}>{uiText("Open script…")}</button><button onClick={() => setDraft(singletExample())}>{uiText("Singlet example ↗")}</button></>}<input ref={scriptInputRef} type="file" accept=".seq,.mac,.txt,text/plain" hidden aria-label={uiText("Select a command script")} onChange={event => { void openScript(event.target.files?.[0]); event.target.value = ''; }} /></div>}
+          <span>{uiText("surfaces")} {Math.max(0, snapshot.surfaceCount - 2)}</span><span className="command-workspace__contextSpacer" /><button disabled={busy || json.busy} onClick={() => scriptInputRef.current?.click()}>{uiText("Open script…")}</button><input ref={scriptInputRef} type="file" accept=".seq,.mac,.txt,text/plain" hidden aria-label={uiText("Select a command script")} onChange={event => { void openScript(event.target.files?.[0]); event.target.value = ''; }} /></div>}
         <div className="command-workspace__content" role="tabpanel" id={`command-panel-${tab}`} aria-labelledby={`command-tab-${tab}`}>
-          <div hidden={tab !== 'json'}><JsonCommandPanel /></div>
-          {tab === 'console' && output}
+          {tab === 'console' && (showJson ? <JsonCommandResult job={json} /> : output)}
 
           {tab === 'reference' && <div className="command-reference"><div className="command-reference__heading"><input aria-label={uiText("Search commands")} placeholder={uiText("Search by command or purpose…")} value={filter} onChange={event => setFilter(event.target.value)} /><button onClick={() => setDraft('COMPAT')}>{uiText("Check compatibility")}</button></div>
+            <div className="command-reference__examples"><button onClick={() => setDraft(singletExample())}>{uiText("Singlet example ↗")}</button><button onClick={() => setDraft(catalogExample)}>{uiText("JSON command list")}</button></div>
             <div className="command-reference__warning">{uiText("Specify wavelengths in nm or µm. Without units, values below 10 mean µm and values of 100 or more mean nm. Dimensions are in mm.")}</div>
             <div className="command-reference__list">{filteredCommands.map(command => <button key={command.name} onClick={() => setDraft(commandUsage(command).split(' / ')[0])}><code>{commandUsage(command)}</code><span>{uiText(command.description)}</span><small>{uiText(command.compatibility)}</small></button>)}{!filteredCommands.length && <p>{uiText("No matching commands.")}</p>}</div>
             <details><summary>{uiText("Compatibility and limitations")}</summary>{COMPATIBILITY_NOTES.map(note => <p key={note}>{uiText(note)}</p>)}</details>
           </div>}
-          {tab === 'history' && <div className="command-history"><div className="command-reference__heading"><input aria-label={uiText("Search history")} placeholder={uiText("Search command history…")} value={filter} onChange={event => setFilter(event.target.value)} /><span>{uiText("Select to edit again")}</span></div>{filteredHistory.map((entry, i) => <button key={`${entry.time}-${i}`} onClick={() => { setDraft(entry.command); setTab('console'); }}><span>{new Date(entry.time).toLocaleTimeString(getUiLanguage(), { hour: '2-digit', minute: '2-digit' })}</span><code>{entry.command}</code><small>{uiText("Reuse ↗")}</small></button>)}{!filteredHistory.length && <div className="command-workspace__empty">{uiText("Executed commands appear here.")}</div>}</div>}
+          {tab === 'history' && <div className="command-history"><div className="command-reference__heading"><input aria-label={uiText("Search history")} placeholder={uiText("Search command history…")} value={filter} onChange={event => setFilter(event.target.value)} /><span>{uiText("Select to edit again")}</span></div>{filteredHistory.map((entry, i) => <button key={`${entry.time}-${i}`} onClick={() => {
+              setShowJson(json.busy || entry.command === json.lastRequest);
+              setDraft(entry.command);
+            }}><span>{new Date(entry.time).toLocaleTimeString(getUiLanguage(), { hour: '2-digit', minute: '2-digit' })}</span><code>{entry.command}</code><small>{uiText("Reuse ↗")}</small></button>)}{!filteredHistory.length && <div className="command-workspace__empty">{uiText("Executed commands appear here.")}</div>}</div>}
         </div>
-        {tab !== 'json' && <form className="command-editor" onSubmit={event => { event.preventDefault(); void execute(); }}>
+        {tab === 'console' && <form className="command-editor" onSubmit={event => { event.preventDefault(); submit(); }}>
           {!!completions.length && <div className="command-completion" role="listbox" id="command-completions" aria-label={uiText("Command suggestions")}>{completions.map((command, i) => <button key={command.name} id={`command-completion-${i}`} type="button" role="option" aria-selected={completionIndex === i} className={completionIndex === i ? 'is-selected' : ''} onMouseDown={event => event.preventDefault()} onClick={() => complete(completionName(command))}><code>{completionName(command)}</code><span>{uiText(command.description)}</span><kbd>Tab</kbd></button>)}</div>}
-          <label htmlFor="system-text-window-command" className="command-editor__prompt" title={`${uiText('Current surface')} S${session.surface}`}><span>›</span></label>
-          <textarea ref={inputRef} id="system-text-window-command" aria-label={uiText("Optical command input")} aria-describedby="command-input-hint" aria-controls={completions.length ? 'command-completions' : undefined} aria-expanded={!!completions.length} aria-autocomplete="list" aria-activedescendant={completionIndex >= 0 && completions.length ? `command-completion-${completionIndex}` : undefined} rows={Math.min(5, Math.max(1, input.split('\n').length))} value={input} readOnly={busy} placeholder={selectedTransform ? `SUR ${selectedLabel}` : `RADIUS ${selectedLabel} 50 ${uiText('or')} RDY 50`} spellCheck={false} autoComplete="off" onChange={event => { setInput(event.target.value); setCompletionHidden(false); setCompletionIndex(-1); setAllCompletions(false); historyPosition.current = -1; }} onKeyDown={onEditorKeyDown} />
-          <button type="submit" className="command-editor__run" disabled={busy || !input.trim()}>{uiText(busy ? 'Running' : 'Run')}<kbd>↵</kbd></button>
+          <label htmlFor="coopt-json-request" className="command-editor__prompt" title={`${uiText('Current surface')} S${session.surface}`}><span>›</span></label>
+          <textarea ref={inputRef} id="coopt-json-request" aria-label={uiText("Optical command input")} aria-describedby="command-input-hint" aria-controls={completions.length ? 'command-completions' : undefined} aria-expanded={!!completions.length} aria-autocomplete="list" aria-activedescendant={completionIndex >= 0 && completions.length ? `command-completion-${completionIndex}` : undefined} rows={Math.min(5, Math.max(1, input.split('\n').length))} value={input} readOnly={busy || json.busy} placeholder={selectedTransform ? `SUR ${selectedLabel}` : 'LIS  /  { "op": "catalog" }'} spellCheck={false} autoComplete="off" onChange={event => { setInput(event.target.value); setCompletionHidden(false); setCompletionIndex(-1); setAllCompletions(false); historyPosition.current = -1; }} onKeyDown={onEditorKeyDown} />
+          <button type="submit" id="coopt-json-run" className="command-editor__run" disabled={busy || json.busy || !input.trim()}>{uiText(busy || json.busy ? 'Running' : 'Run')}<kbd>↵</kbd></button>
         </form>}
-        {tab !== 'json' && <footer className="command-workspace__footer" id="command-input-hint"><span>{uiText(activeSpec ? activeSpec.description : 'Enter 実行 · Shift+Enter 改行 · Tab 補完 · ↑↓ 履歴 · Ctrl+R 履歴検索')}</span><span>{rows.length ? selectedLabel : uiText('No surface')} · mm / deg</span></footer>}
+        {tab === 'console' && <footer className="command-workspace__footer" id="command-input-hint"><span>{uiText(activeSpec ? activeSpec.description : 'Enter 実行 · Shift+Enter 改行 · Tab 補完 · ↑↓ 履歴 · Ctrl+R 履歴検索')}</span><span>{rows.length ? selectedLabel : uiText('No surface')} · mm / deg</span></footer>}
       </>
     </section>
   );
