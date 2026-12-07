@@ -1,5 +1,10 @@
 <h1>検出器信号と高さ復元</h1>
 <!-- analysis/coherent-assembly.ts, analysis/detector-signal.ts -->
+<h2 id="command-example">コマンドで試す</h2>
+<!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
+<p>［ファイル］の［サンプル］から <code>Michelson_Interferometer.json</code> を開き、［表示］→［システムコンソール］で実行します。</p>
+<pre><code>ANALYSIS coherent-interferometer</code></pre>
+<p>検出器の画素サイズと受光範囲を確認して［Run］を押します。出力単位を電子数またはADUに切り替え、飽和している画素を確認します。</p>
 <h2 id="s4-8">Targetと高さ復元の確認</h2>
 <h3>測定に必要な条件</h3>
 <p>Targetのspan、形状、表面応答、測定経路と参照経路、Detectorの画素ピッチを整合させます。対応する瞳サンプルがCameraで重なり、白色光遅延ピークが深さ方向に分解できる必要があります。設定上の高さ範囲だけを広げても、物理的な視野やサンプリングは広がりません。</p>

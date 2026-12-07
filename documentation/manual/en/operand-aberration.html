@@ -1,5 +1,13 @@
 <h1>Aberration, spot and MTF operands</h1>
 <!-- ui/editors/merit-function-editor.ts, ui/editors/merit-function-inspector.ts -->
+<h2 id="command-example">Command example</h2>
+<!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
+<p>Run the <a href="commands.html#singlet">singlet example</a>, then enter these lines in View → System Console.</p>
+<pre><code>EVAL SPOT_SIZE_ANNULAR param1=1 param2=1 param3=rms param4=101
+EVAL SPOT_SIZE_ANNULAR param1=1 param2=2 param3=rms param4=101
+EVAL MTFT param1=1 param2=2 param4=20 param5=32
+EVAL MTFS param1=1 param2=2 param4=20 param5=32</code></pre>
+<p>The first pair holds wavelength and ray count fixed and changes the field from 0° to 5°. The RMS spot radii at the image are about 36.02 and 34.80 µm. The second pair evaluates tangential and sagittal MTF at the 5° field, at 20 lp/mm with pupil sampling 32. The MTF values are dimensionless.</p>
 <h2 id="s7-10">Operands: NA_OBJ and NA_IMG</h2>
 <p>The operand evaluates the selected configuration. A parameter number can have a different meaning for each operand. The definition below gives the units of Current.</p>
 <h3>NA_OBJ Object Space NA</h3>

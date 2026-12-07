@@ -1,5 +1,11 @@
 <h1>波面マップとゼルニケ係数</h1>
 <!-- src/app/WavefrontAnalysisPage.tsx -->
+<h2 id="command-example">コマンドで試す</h2>
+<!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
+<p><a href="commands.html#singlet">単レンズの入力例</a>を実行してから、［表示］→［システムコンソール］に次の行を入力します。</p>
+<pre><code>EVAL OPD_RMS_WAVES param1=1 param2=1 param3=32
+ANALYSIS opd</code></pre>
+<p>最初に軸上の波面RMSを波数単位で求めます。次に波面マップで同じ波長と軸上視野、瞳サンプリング32を選び、瞳のどこに誤差が集中するかを確認します。</p>
 <h2 id="s2-19">波面の面分布の設定と操作</h2>
 <figure>
 <img src="../images/381f2bccb612.png" alt="図35 波面の面分布の設定画面" loading="lazy">

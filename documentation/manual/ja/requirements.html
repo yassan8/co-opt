@@ -1,5 +1,10 @@
 <h1>設計要件と評価条件</h1>
 <!-- data/table-system-requirements.ts, ui/editors/merit-function-inspector.ts -->
+<h2 id="command-example">コマンドで試す</h2>
+<!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
+<p><a href="commands.html#singlet">単レンズの入力例</a>を実行してから、［表示］→［システムコンソール］に次の行を入力します。</p>
+<pre><code>EVAL EFL param1=1</code></pre>
+<p>波長表の1行目で、有効焦点距離をmm単位で求めます。この単レンズでは約49.213 mmです。設計要件の行を EFL、波長1、目標50 mm、許容差1 mm、等号に設定すると、目標との差は約0.787 mmで許容範囲内です。EVALは値を表示します。目標や許容差を保存するときは設計要件に行を追加します。</p>
 <h2 id="s1-17">Requirementを作成する</h2>
 <figure>
 <img src="../images/b2a58fdf5052.png" alt="図13 Requirementを作成します" loading="lazy">

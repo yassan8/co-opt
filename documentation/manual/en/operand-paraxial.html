@@ -1,5 +1,13 @@
 <h1>Focal, pupil and magnification operands</h1>
 <!-- ui/editors/merit-function-editor.ts, ui/editors/merit-function-inspector.ts -->
+<h2 id="command-example">Command example</h2>
+<!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
+<p>Run the <a href="commands.html#singlet">singlet example</a>, then enter these lines in View → System Console.</p>
+<pre><code>EVAL EFL param1=1
+EVAL BFL param1=1
+EVAL ENPD param1=1
+FIR</code></pre>
+<p>At wavelength row 1 (587.5618 nm), EFL is about 49.213 mm, the back focal length is about 47.536 mm and the entrance pupil diameter is 10 mm. Compare these values with EFL, BFL and Entrance Ø in the FIR report.</p>
 <h2 id="s7-1">Operands: FL and EFL</h2>
 <p>The operand evaluates the selected configuration. A parameter number can have a different meaning for each operand. The definition below gives the units of Current.</p>
 <h3>FL Focal Length (FL)</h3>

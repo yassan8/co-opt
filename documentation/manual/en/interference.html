@@ -1,5 +1,11 @@
 <h1>Coherent signal and Michelson interferometry</h1>
 <!-- analysis/port-routed-trace.ts, src/app/CoherentSignalPage.tsx -->
+<h2 id="command-example">Command example</h2>
+<!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
+<p>Open <code>Michelson_Interferometer.json</code> from File → Examples, then run this in View → System Console.</p>
+<pre><code>EVAL ROUTE_OPD param1=michelson-camera param4=25 param5=1
+ANALYSIS coherent-interferometer</code></pre>
+<p>Check that the signed OPD is about +0.561 µm. Select the same route set in the analysis window, press Run and inspect the interference fringes on the detector.</p>
 <h2 id="s4-2">Running Coherent Signal</h2>
 <figure>
 <img src="../images/024bcd4582ad.png" alt="Figure 57. Coherent Signal before calculation" loading="lazy">

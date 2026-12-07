@@ -41,3 +41,21 @@ export function tryLoadPersistedTableData(): AnyRow[] | null {
     return null;
   }
 }
+
+export function sanitizeRequirementCurrent(rawCurrent: any): { current: any; ok: boolean } {
+  // Preserve non-empty string diagnostics (e.g. explicit failure labels)
+  // rather than collapsing them to an empty cell.
+  if (typeof rawCurrent === 'string' && rawCurrent.trim() !== '') {
+    const asNum = Number(rawCurrent);
+    if (!Number.isFinite(asNum)) return { current: rawCurrent.trim(), ok: false };
+  }
+
+  const v = Number(rawCurrent);
+  if (!Number.isFinite(v)) return { current: 'FAIL', ok: false };
+
+  // Many operands historically returned ~1e9 on ray-trace failure.
+  // Hiding it entirely is confusing in System Requirements, so show a marker.
+  if (Math.abs(v) >= 1e8) return { current: 'FAIL', ok: false };
+
+  return { current: v, ok: true };
+}

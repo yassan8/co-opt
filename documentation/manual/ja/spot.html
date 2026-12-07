@@ -1,5 +1,11 @@
 <h1>スポットダイアグラム</h1>
 <!-- evaluation/spot-diagram.ts -->
+<h2 id="command-example">コマンドで試す</h2>
+<!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
+<p><a href="commands.html#singlet">単レンズの入力例</a>を実行してから、［表示］→［システムコンソール］に次の行を入力します。</p>
+<pre><code>EVAL SPOT_SIZE_ANNULAR param1=1 param2=2 param3=rms param4=101
+SPO</code></pre>
+<p>先に視野2（5°）のRMSスポット半径をµm単位で読みます。SPOで開いた図では、対象面に像面、瞳配置にAnnularを選び、同じ視野・波長を表示します。点群が中心からどの方向に広がるかを確認してください。</p>
 <h2 id="s2-1">スポットダイアグラムの設定と操作</h2>
 <figure>
 <img src="../images/a66715be4596.png" alt="図17 スポットダイアグラムの設定画面" loading="lazy">

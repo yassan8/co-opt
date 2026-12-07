@@ -1,5 +1,13 @@
 <h1>焦点・瞳・倍率の評価項目</h1>
 <!-- ui/editors/merit-function-editor.ts, ui/editors/merit-function-inspector.ts -->
+<h2 id="command-example">コマンドで試す</h2>
+<!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
+<p><a href="commands.html#singlet">単レンズの入力例</a>を実行してから、［表示］→［システムコンソール］に次の行を入力します。</p>
+<pre><code>EVAL EFL param1=1
+EVAL BFL param1=1
+EVAL ENPD param1=1
+FIR</code></pre>
+<p>波長1（587.5618 nm）では、EFLは約49.213 mm、後側焦点距離BFLは約47.536 mm、入射瞳径ENPDは10 mmです。FIRの EFL、BFL、Entrance Ø の各行と照合できます。</p>
 <h2 id="s7-1">評価項目 FL と EFL</h2>
 <p>各評価項目は、指定した構成の設計値を使います。param1などの入力内容とCurrentの単位は、項目ごとの表で確認します。</p>
 <h3>FL Focal Length (FL)</h3>

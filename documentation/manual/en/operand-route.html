@@ -1,5 +1,12 @@
 <h1>Optical-path operands</h1>
 <!-- ui/editors/merit-function-editor.ts, ui/editors/merit-function-inspector.ts -->
+<h2 id="command-example">Command example</h2>
+<!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
+<p>Open <code>Michelson_Interferometer.json</code> from File → Examples, then run this in View → System Console.</p>
+<pre><code>EVAL ROUTE_OPL param1=measurement param4=25 param5=1
+EVAL ROUTE_OPL param1=reference param4=25 param5=1
+EVAL ROUTE_OPD param1=michelson-camera param4=25 param5=1</code></pre>
+<p>With 25 spatial rays and one spectral sample, the measurement path is about 540.617976 mm and the reference path is about 540.617415 mm. The third command takes the route-set ID. The resulting measurement-minus-reference OPD is about +0.000561 mm (+0.561 µm). Use your own saved route and route-set IDs for other designs.</p>
 <h2 id="s7-18">Operands: ROUTE_OPL and ROUTE_OPD</h2>
 <p>The operand evaluates the selected configuration. A parameter number can have a different meaning for each operand. The definition below gives the units of Current.</p>
 <h3>ROUTE_OPL Route OPL</h3>

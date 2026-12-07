@@ -1,5 +1,12 @@
 <h1>光線・波面の評価項目</h1>
 <!-- ui/editors/merit-function-editor.ts, ui/editors/merit-function-inspector.ts -->
+<h2 id="command-example">コマンドで試す</h2>
+<!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
+<p><a href="commands.html#singlet">単レンズの入力例</a>を実行してから、［表示］→［システムコンソール］に次の行を入力します。</p>
+<pre><code>EVAL SA param1=1
+EVAL OPD_RMS_WAVES param1=1 param2=1 param3=32
+EVAL ZERN_COEFF param1=1 param2=1 param3=waves param4=32 param5=4</code></pre>
+<p>SAは波長1の近軸光線と周辺光線の焦点位置の差で、約792.64 µmです。2行目は軸上視野の瞳を32点幅の格子で評価した波面RMSで、約1.035波です。3行目は同じ視野・格子のNoll番号4（デフォーカス）の係数を波数単位で取り出します。</p>
 <h2 id="s7-24">評価項目 SA と TA_RMS_UM</h2>
 <h3>SA Spherical Aberration (LSA, µm)</h3>
 <p>メリジオナル光線を実際に追跡して縦球面収差を求めます。三次のザイデル球面収差とは計算方法が異なります。</p>

@@ -1,5 +1,12 @@
 <h1>Lateral chromatic aberration</h1>
 <!-- evaluation/aberrations/magnification-chromatic-aberration.ts -->
+<h2 id="command-example">Command example</h2>
+<!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
+<p>Run the <a href="commands.html#singlet">singlet example</a>, then enter these lines in View → System Console.</p>
+<pre><code>WL 486.1327nm 587.5618nm 656.2725nm
+REF 2
+ANALYSIS magnification-chromatic-aberration</code></pre>
+<p>Replace the singlet wavelength table with the F, d and C lines and make row 2 (d) primary. Display the curves and compare the blue and red off-axis image-height shifts relative to the reference.</p>
 <h2 id="s2-7">Lateral chromatic aberration — setup and procedure</h2>
 <figure>
 <img src="../images/f3d9db4770cd.png" alt="Figure 23. Lateral chromatic aberration settings" loading="lazy">

@@ -1,5 +1,12 @@
 <h1>Ray and wavefront operands</h1>
 <!-- ui/editors/merit-function-editor.ts, ui/editors/merit-function-inspector.ts -->
+<h2 id="command-example">Command example</h2>
+<!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
+<p>Run the <a href="commands.html#singlet">singlet example</a>, then enter these lines in View → System Console.</p>
+<pre><code>EVAL SA param1=1
+EVAL OPD_RMS_WAVES param1=1 param2=1 param3=32
+EVAL ZERN_COEFF param1=1 param2=1 param3=waves param4=32 param5=4</code></pre>
+<p>SA measures the longitudinal separation of the paraxial and marginal foci at wavelength row 1, about 792.64 µm. The second line evaluates the on-axis RMS wavefront error on a 32-sample-wide pupil grid, about 1.035 waves. The third isolates Noll coefficient 4 (defocus) on the same grid, in waves.</p>
 <h2 id="s7-24">Operands: SA and TA_RMS_UM</h2>
 <p>The operand evaluates the selected configuration. A parameter number can have a different meaning for each operand. The definition below gives the units of Current.</p>
 <h3>SA Spherical Aberration (LSA, µm)</h3>

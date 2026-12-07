@@ -1,5 +1,12 @@
 <h1>Dimension and spacing operands</h1>
 <!-- ui/editors/merit-function-editor.ts, ui/editors/merit-function-inspector.ts -->
+<h2 id="command-example">Command example</h2>
+<!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
+<p>Run the <a href="commands.html#singlet">singlet example</a>, then enter these lines in View → System Console.</p>
+<pre><code>SUR S1..2
+EVAL RADI param1=2
+EVAL SDIST param1=2 param2=3</code></pre>
+<p>In this singlet, console surfaces S1 and S2 correspond to Requirements surface IDs 2 and 3. RADI returns the absolute front radius, 50 mm. SDIST returns the axial separation between the front and rear surfaces, 5 mm. Check the surface selector in Requirements for other designs. Evaluate REQMATH in the Requirements table alongside the rows whose Current values it references.</p>
 <h2 id="s7-28">Operands: ALL_EDGE_ELEMENT and EDGE_AIR</h2>
 <p>The operand evaluates the selected configuration. A parameter number can have a different meaning for each operand. The definition below gives the units of Current.</p>
 <h3>ALL_EDGE_ELEMENT All Edge Element</h3>

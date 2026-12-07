@@ -1,5 +1,11 @@
 <h1>Wavefront map and Zernike coefficients</h1>
 <!-- src/app/WavefrontAnalysisPage.tsx -->
+<h2 id="command-example">Command example</h2>
+<!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
+<p>Run the <a href="commands.html#singlet">singlet example</a>, then enter these lines in View → System Console.</p>
+<pre><code>EVAL OPD_RMS_WAVES param1=1 param2=1 param3=32
+ANALYSIS opd</code></pre>
+<p>Read the on-axis RMS wavefront error in waves. In the wavefront map, select the same wavelength, on-axis field and pupil sampling of 32. Display the map to locate the error across the pupil.</p>
 <h2 id="s2-19">Wavefront map — setup and procedure</h2>
 <figure>
 <img src="../images/f772b52ed710.png" alt="Figure 35. Wavefront map settings" loading="lazy">

@@ -1,5 +1,10 @@
 <h1>Requirements and evaluation conditions</h1>
 <!-- data/table-system-requirements.ts, ui/editors/merit-function-inspector.ts -->
+<h2 id="command-example">Command example</h2>
+<!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
+<p>Run the <a href="commands.html#singlet">singlet example</a>, then enter these lines in View → System Console.</p>
+<pre><code>EVAL EFL param1=1</code></pre>
+<p>Evaluate the effective focal length in mm at wavelength row 1. The singlet gives about 49.213 mm. In Requirements, add an EFL row with the same wavelength, equality, a 50 mm target and a 1 mm tolerance. The difference of about 0.787 mm is within tolerance. EVAL prints the value. The saved row holds the target and tolerance.</p>
 <h2 id="s1-17">Create a Requirement.</h2>
 <figure>
 <img src="../images/7ccbd45f9f5c.png" alt="Figure 13. A focal-length requirement" loading="lazy">

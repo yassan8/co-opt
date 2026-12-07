@@ -1,3 +1,4 @@
+import { sanitizeRequirementCurrent } from '../../data/table-system-requirements.ts';
 import { displaySurfaceNumber } from '../../data/optical-subsystems';
 import { commandMessage } from '../shared/command-message-language';
 import { uiText, getUiLanguage } from '../shared/ui-language';
@@ -225,6 +226,15 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
         if (action.kind === 'pupilSampling') {
           if (action.value !== undefined) writePupilSampling(action.value);
           append([{ tone: 'result', text: `OPTION PUPIL = ${readPupilSampling() ?? 'AUTO'}` }]);
+        } else if (action.kind === 'evaluate') {
+          if (!window.meritFunctionEditor) window.__cooptInitMeritFunctionEditor?.();
+          const editor = window.meritFunctionEditor;
+          if (!editor) throw new Error(uiText('The operand evaluator is unavailable.'));
+          const result = await editor.calculateOperandValueAsync({
+            operand: action.operand, configId: getActiveConfiguration().id, ...action.parameters,
+          });
+          const { current, ok } = sanitizeRequirementCurrent(result);
+          append([{ tone: ok ? 'result' : 'error', text: action.operand + ' = ' + current }]);
         } else if (action.kind === 'clear') clear();
         else if (action.kind === 'undo' || action.kind === 'redo') {
           const changed = await runCommandUndo(action.kind === 'redo');

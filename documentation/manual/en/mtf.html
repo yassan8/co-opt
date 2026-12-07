@@ -1,5 +1,12 @@
 <h1>Modulation transfer function (MTF)</h1>
 <!-- evaluation/mtf-plot.ts, src/app/MtfAnalysisPage.tsx -->
+<h2 id="command-example">Command example</h2>
+<!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
+<p>Run the <a href="commands.html#singlet">singlet example</a>, then enter these lines in View → System Console.</p>
+<pre><code>EVAL MTFT param1=1 param2=2 param4=20 param5=32
+EVAL MTFS param1=1 param2=2 param4=20 param5=32
+MTF</code></pre>
+<p>The first two lines evaluate tangential and sagittal MTF at 5° and 20 lp/mm. For a graphical comparison, match wavelength, field and pupil sampling (32), then read both curves at 20 lp/mm on the frequency axis.</p>
 <h2 id="methods">Select and compare calculation methods</h2>
 <p>In Options → Method, choose Hopkins-TCC or Legacy OTF Axis and recompute with the same wavelengths, field and pupil sampling. Read spatial frequency in lp/mm on the horizontal axis and normalized modulation on the vertical axis. Use <a href="field-mtf.html">MTF versus field</a> to vary field position or <a href="focus-mtf.html">through-focus MTF</a> to vary defocus.</p>
 <h2 id="s2-23">Modulation transfer function — setup and procedure</h2>

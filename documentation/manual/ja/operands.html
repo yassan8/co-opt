@@ -1,4 +1,10 @@
 <h1>評価項目の選び方</h1>
+<h2 id="command-example">コマンドで試す</h2>
+<!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
+<p><a href="commands.html#singlet">単レンズの入力例</a>を実行してから、［表示］→［システムコンソール］に次の行を入力します。</p>
+<pre><code>EVAL EFL param1=1
+EVAL SPOT_SIZE_ANNULAR param1=1 param2=2 param3=rms param4=101</code></pre>
+<p>同じ波長で、焦点距離と軸外の結像性能を調べます。1行目は約49.213 mm、2行目は視野2（5°）の像面で約34.80 µmです。param番号の意味と結果の単位は項目によって異なります。各項目の表で確認してください。</p>
 <h2 id="s5-13">主要operandの早見表</h2>
 <div class="table-wrap"><table>
 

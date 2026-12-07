@@ -9,7 +9,7 @@ import { getOpticalSystemRows } from '../../utils/data-utils.ts';
 import { loadSystemConfigurations, saveSystemConfigurations } from '../../data/table-configuration.ts';
 import { loadTableData as loadSourceTableData } from '../../data/table-source.ts';
 import { loadTableData as loadObjectTableData } from '../../data/table-object.ts';
-import { loadTableData as loadSystemRequirementsTableData, saveTableData as saveSystemRequirementsTableData } from '../../data/table-system-requirements.ts';
+import { sanitizeRequirementCurrent, loadTableData as loadSystemRequirementsTableData, saveTableData as saveSystemRequirementsTableData } from '../../data/table-system-requirements.ts';
 import { loadSpotDiagramSettingsByConfigId, saveSpotDiagramSettingsByConfigId } from '../spot-diagram-settings-storage.ts';
 import { generateSurfaceOptions } from '../../evaluation/spot-diagram.ts';
 import { calculateChiefRayNewton } from '../../evaluation/aberrations/transverse-aberration.ts';
@@ -3692,23 +3692,6 @@ class SystemRequirementsEditor {
     return Number.isFinite(amount) ? amount : NaN;
   }
 
-  _sanitizeCurrentForUI(rawCurrent: any): { current: any; ok: boolean } {
-    // Preserve non-empty string diagnostics (e.g. explicit failure labels)
-    // rather than collapsing them to an empty cell.
-    if (typeof rawCurrent === 'string' && rawCurrent.trim() !== '') {
-      const asNum = Number(rawCurrent);
-      if (!Number.isFinite(asNum)) return { current: rawCurrent.trim(), ok: false };
-    }
-
-    const v = Number(rawCurrent);
-    if (!Number.isFinite(v)) return { current: 'FAIL', ok: false };
-
-    // Many operands historically returned ~1e9 on ray-trace failure.
-    // Hiding it entirely is confusing in System Requirements, so show a marker.
-    if (Math.abs(v) >= 1e8) return { current: 'FAIL', ok: false };
-
-    return { current: v, ok: true };
-  }
 
   applyOptimizerRequirementSnapshot(snapshotRows: any[]): boolean {
     const live = this._getLiveRequirementsData();
@@ -3729,7 +3712,7 @@ class SystemRequirementsEditor {
       const snap = byId.get(String(row.id));
       if (!snap) continue;
 
-      const sanitized = this._sanitizeCurrentForUI(snap.current);
+      const sanitized = sanitizeRequirementCurrent(snap.current);
       const amountRaw = Number(snap.amount);
       const amount = Number.isFinite(amountRaw) ? Math.max(0, amountRaw) : Number.POSITIVE_INFINITY;
       const weight = Math.max(0, Number.isFinite(Number(row?.weight)) ? Number(row.weight) : 1);
@@ -3984,7 +3967,7 @@ class SystemRequirementsEditor {
           const candidate = editor && typeof editor.calculateOperandValueAsync === 'function'
             ? await editor.calculateOperandValueAsync(scopedOperand)
             : editor.calculateOperandValue(scopedOperand);
-          const sanitizedCandidate = this._sanitizeCurrentForUI(candidate);
+          const sanitizedCandidate = sanitizeRequirementCurrent(candidate);
           const candidateAmount = sanitizedCandidate.ok
             ? this.computeViolationAmount(op, sanitizedCandidate.current, target, tol)
             : Number.POSITIVE_INFINITY;
@@ -4022,7 +4005,7 @@ class SystemRequirementsEditor {
         current = null;
       }
 
-      const sanitized = this._sanitizeCurrentForUI(current);
+      const sanitized = sanitizeRequirementCurrent(current);
       current = sanitized.current;
 
       if (sanitized.ok) {

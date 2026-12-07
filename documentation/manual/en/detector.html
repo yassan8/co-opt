@@ -1,5 +1,10 @@
 <h1>Detector signal and height reconstruction</h1>
 <!-- analysis/coherent-assembly.ts, analysis/detector-signal.ts -->
+<h2 id="command-example">Command example</h2>
+<!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
+<p>Open <code>Michelson_Interferometer.json</code> from File → Examples, then run this in View → System Console.</p>
+<pre><code>ANALYSIS coherent-interferometer</code></pre>
+<p>Check the detector pixel size and coverage, then press Run. Select electrons or ADU and inspect the pixels for saturation.</p>
 <h2 id="s4-8">Confirming target and height restoration</h2>
 <h3>Conditions necessary for measurement</h3>
 <p>Align the span, shape, surface response, measurement path, and reference path of the Target, as well as the pixel pitch of the Detector. The corresponding pupil samples must overlap in Camera, and the white light delay peak must be resolvable in depth direction. Even expanding the height range set in the parameters does not expand the physical field of view or sampling.</p>
