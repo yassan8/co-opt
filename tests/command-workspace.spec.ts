@@ -68,8 +68,44 @@ test('command-only singlet: real optics, rendering, persistent data, batch undo 
   await page.getByLabel('光学コマンド入力').waitFor();
   expect(Number((await read(page)).document.rows[1].radius)).toBe(70);
   await expect(page.getByRole('tab',{name:'面データ',exact:true})).toHaveCount(0);
-  await expect(page.getByRole('tab',{name:'実行ログ',exact:true})).toBeVisible();
+  await expect(page.getByRole('tab',{name:'コマンド',exact:true})).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test('text and JSON share the editor, result area and history', async ({page}) => {
+  await ready(page);
+  const console = page.locator('.command-workspace');
+  await expect(console.getByRole('tab', {name:'JSON',exact:true})).toHaveCount(0);
+  const input = console.locator('#coopt-json-request');
+  const run = console.locator('#coopt-json-run');
+  const result = console.locator('#coopt-json-result');
+  const request = '{"op":"command","text":"HELP RDY"}';
+  await input.fill(request);
+  await input.press('Enter');
+  await expect(result).toHaveValue(/"ok":true/);
+  expect(JSON.parse(await result.inputValue()).results[0].data).toEqual(expect.arrayContaining([
+    expect.objectContaining({tone:'result',text:expect.stringContaining('RDY')})
+  ]));
+  await expect(input).toHaveValue(request);
+  await expect(console.getByRole('log')).toHaveCount(0);
+  await console.getByRole('tab',{name:/^履歴/}).click();
+  await console.getByRole('button',{name:new RegExp('op.*HELP RDY')}).click();
+  await expect(input).toBeFocused();
+  await expect(result).toHaveValue(/"ok":true/);
+  await input.fill('HELP RDY');
+  await run.click();
+  await expect(console.getByRole('log')).toContainText('RDY S1 50');
+  await console.getByRole('tab',{name:/^履歴/}).click();
+  await console.getByRole('button',{name:new RegExp('op.*HELP RDY')}).click();
+  await expect(result).toHaveValue(/"ok":true/);
+  await input.fill('{bad}');
+  await run.click();
+  await expect(result).toHaveValue(/"ok":false/);
+  await input.fill('HELP RDY');
+  await input.press('Enter');
+  await expect(result).toHaveCount(0);
+  await expect(console.getByRole('log')).toContainText('RDY S1 50');
+  await expect(input).toHaveValue('');
 });
 
 test('invalid pasted script rolls back the whole batch and points to the line', async ({page}) => {
@@ -101,7 +137,7 @@ test('unified input, completion, history and reference need no software selectio
   await page.getByRole('tab',{name:'リファレンス',exact:true}).click();
   await page.getByLabel('コマンドを検索').fill('THI');
   await expect(page.locator('.command-reference__list')).toContainText('THI');
-  await page.getByRole('tab',{name:'実行ログ',exact:true}).click();
+  await page.getByRole('tab',{name:'コマンド',exact:true}).click();
   await editor.press('Control+r'); await expect(page.getByLabel('履歴を検索')).toBeVisible();
 });
 
