@@ -9,7 +9,7 @@ function list(values, name, valid, key = value => value) {
   return values;
 }
 
-function prepare(project, conditions) {
+export function prepareFieldMtf(project, conditions) {
   const configs = project?.configurations?.configurations;
   if (!Array.isArray(configs)) throw new Error('Expected configurations in saved co-opt project');
   const positive = n => Number.isFinite(n) && n > 0;
@@ -37,44 +37,28 @@ function prepare(project, conditions) {
   });
 }
 
-function calculate(configs, conditions, trace) {
+export function calculateFieldMtf(config, conditions, grid, imageHeightMm, trace) {
   const records = [];
-  for (const config of configs) {
-    for (const { grid, imageHeightsMm } of conditions.sampling) {
-      for (const h of imageHeightsMm) {
-        const angle = Math.atan(h / config.focalLengthMm) * 180 / Math.PI;
-        const field = { position: 'Angle', angle, xHeightAngle: 0, yHeightAngle: angle };
-        for (const method of conditions.methods) {
-          for (const { choice, lines } of config.spectra) {
-            try {
-              const result = evaluateTransferWithTracer({
-                rows: config.rows, source: config.source, field, spectrum: lines, model: method,
-                sampling: grid, frequencies: conditions.frequenciesLpMm,
-              }, trace);
-              conditions.frequenciesLpMm.forEach((frequencyLpMm, index) => {
-                const sagittal = result.sagittal.mtf[index], tangential = result.tangential.mtf[index];
-                if (!Number.isFinite(sagittal) || !Number.isFinite(tangential)) throw new Error('Non-finite MTF');
-                records.push({ configurationId: config.id, imageHeightMm: h, fieldAngleDeg: angle, method,
-                  spectrum: choice, pupilGrid: grid, frequencyLpMm, sagittal, tangential });
-              });
-            } catch (error) {
-              throw new Error(['Configuration ' + config.id, h + ' mm', method, choice, 'grid ' + grid].join(', ') +
-                ': ' + (error?.message ?? error));
-            }
-          }
-        }
+  const angle = Math.atan(imageHeightMm / config.focalLengthMm) * 180 / Math.PI;
+  const field = { position: 'Angle', angle, xHeightAngle: 0, yHeightAngle: angle };
+  for (const method of conditions.methods) {
+    for (const { choice, lines } of config.spectra) {
+      try {
+        const result = evaluateTransferWithTracer({
+          rows: config.rows, source: config.source, field, spectrum: lines, model: method,
+          sampling: grid, frequencies: conditions.frequenciesLpMm,
+        }, trace);
+        conditions.frequenciesLpMm.forEach((frequencyLpMm, index) => {
+          const sagittal = result.sagittal.mtf[index], tangential = result.tangential.mtf[index];
+          if (!Number.isFinite(sagittal) || !Number.isFinite(tangential)) throw new Error('Non-finite MTF');
+          records.push({ configurationId: config.id, imageHeightMm, fieldAngleDeg: angle, method,
+            spectrum: choice, pupilGrid: grid, frequencyLpMm, sagittal, tangential });
+        });
+      } catch (error) {
+        throw new Error(['Configuration ' + config.id, imageHeightMm + ' mm', method, choice, 'grid ' + grid].join(', ') +
+          ': ' + (error?.message ?? error));
       }
     }
   }
   return records;
-}
-
-export function fieldMtfBatch(project, conditions, trace) {
-  const configs = prepare(project, conditions);
-  const records = calculate(configs, conditions, trace);
-  return {
-    schemaVersion: 1, fieldConvention: 'rectilinear image height, y field, atan(h/f)',
-    wavelengthUnit: 'um (spectral lines), nm (choice)', conditions,
-    resolvedSpectra: configs.map(c => ({configurationId: c.id, spectra: c.spectra})), records,
-  };
 }

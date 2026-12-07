@@ -26,21 +26,8 @@ export function catalog() {
     operations, calculators:Object.keys(calculators), views:['main','settings','render','optimize','system-data']});
 }
 
-export async function mtfInputs(step, activeModel) {
-  if (step.example === undefined) return {model:step.model ?? activeModel(), conditions:step.conditions};
-  if (step.example !== 'z28-400' || step.model || step.conditions) throw Error('Expected z28-400 example or explicit model and conditions');
-  const read = async name => {
-    const url = import.meta.env.BASE_URL + 'examples/mtf-comparison/' + name + '.json';
-    const response = await fetch(url);
-    if (!response.ok) throw Error('Failed to load ' + name + ': ' + response.status);
-    return response.json();
-  };
-  const [model, conditions] = await Promise.all([read('model'),read('conditions')]);
-  return {model,conditions};
-}
-
 let queue = Promise.resolve();
-export function run(request) {
+export function run(request, options = {}) {
   let job;
   try {
     if (typeof request === 'string') request = {op:'command',text:request};
@@ -53,7 +40,7 @@ export function run(request) {
   const execute = async () => {
     try {
       const {runWorkflow} = await import('./workflow.mjs');
-      return {version:1,ok:true,...await runWorkflow(job)};
+      return {version:1,ok:true,...await runWorkflow(job, options)};
     } catch (error) { return {version:1,ok:false,error:String(error?.message ?? error)}; }
   };
   queue = queue.then(execute,execute);
