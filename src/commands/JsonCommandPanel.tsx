@@ -61,6 +61,6 @@ export default function JsonCommandPanel() {
       <button type="button" disabled={!result} onClick={copy}>{uiText(copied?'Copied':'Copy')}</button>
       <button type="button" disabled={!result} onClick={download}>{uiText('Save JSON')}</button>
     </div>
-    <textarea id="coopt-json-result" readOnly spellCheck={false} wrap="off" value={result}/>
+    <textarea id="coopt-json-result" readOnly spellCheck={false} wrap="soft" value={result}/>
   </div>;
 }
