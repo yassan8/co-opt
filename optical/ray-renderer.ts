@@ -3210,6 +3210,27 @@ export function convertImageHeightToEffectiveObject(
                     solvedAngleYDeg,
                 );
                 acceptedRustPair = validatePairResult(rustPairResult);
+                const image = opticalSystemRows[imageSurfaceIndex];
+                const shape = String(image?._apertureShape || image?.apertureShape || '').toLowerCase();
+                const boundedImage = ['rectangular', 'rectangle', 'rect'].includes(shape) || Number(image?.semidia) > 0 && Number.isFinite(Number(image?.semidia));
+                if (!acceptedRustPair && boundedImage) {
+                    // Trial chief rays may fall just outside the detector while finding the field angle.
+                    // Extend only the search plane, then require a hit on the unmodified system.
+                    const searchRows = opticalSystemRows.slice();
+                    const radius = 2 * Math.max(Math.hypot(targetX, targetY), Number(image.semidia) || 0, 1);
+                    searchRows[imageSurfaceIndex] = { ...image, apertureShape: 'Circular', _apertureShape: 'Circular', semidia: radius };
+                    const candidate = solveImageHeightPairExactWithRust(
+                        searchRows, imageSurfaceIndex, wavelengthUm, conjugateType,
+                        targetX, targetY, solvedAngleXDeg, solvedAngleYDeg,
+                    );
+                    if (candidate) {
+                        const ray = traceImageHeightInfiniteChiefRayExactWithRust(
+                            opticalSystemRows, imageSurfaceIndex, wavelengthUm, candidate.x, candidate.y,
+                        );
+                        if (ray) acceptedRustPair = validatePairResult({ ...candidate, hit: ray.localHit });
+                        if (acceptedRustPair) acceptedPairSolver = 'rust-pair-detector-edge';
+                    }
+                }
             }
             if (acceptedRustPair) {
                 solvedAngleXDeg = acceptedRustPair.x;

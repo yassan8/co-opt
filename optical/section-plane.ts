@@ -57,7 +57,7 @@ export function sampleSurfaceSection(halfX:number, halfY:number, rectangular:boo
 }
 
 /** The source group is freshly built for this view. Hide projections and add section cuts. */
-export function restrictOpticalGroupToSection(group: THREE.Group, axis: SectionAxis) {
+export function restrictOpticalGroupToSection(group: THREE.Group, axis: SectionAxis, projectRays = false) {
   group.updateWorldMatrix(true,true);
   const inverse=group.matrixWorld.clone().invert();
   const cuts: Array<{parent:THREE.Object3D;line:THREE.LineSegments}>=[];
@@ -77,6 +77,22 @@ export function restrictOpticalGroupToSection(group: THREE.Group, axis: SectionA
       if(!isInSection(point,axis)){coplanar=false;break;}
     }
     if(coplanar)return;
+    if (projectRays && (object.userData.type === 'subsystemRays' || object.userData.type === 'nonSequentialRay')) {
+      // These ray geometries are created for this layout. Project in section coordinates,
+      // then restore the object's local frame so nested group transforms still apply once.
+      const toLocal = transform.clone().invert();
+      const normal = axis === 'XZ' ? 'y' : 'x';
+      for (let i = 0; i < position.count; i++) {
+        point.fromBufferAttribute(position, i).applyMatrix4(transform);
+        point[normal] = 0;
+        point.applyMatrix4(toLocal);
+        position.setXYZ(i, point.x, point.y, point.z);
+      }
+      position.needsUpdate = true;
+      drawable.geometry.computeBoundingSphere();
+      drawable.geometry.computeBoundingBox();
+      return;
+    }
     object.visible=false;
     if(!object.parent)return;
     const points=(drawable as THREE.Mesh).isMesh ? sectionMesh(drawable.geometry,transform,axis) : [];

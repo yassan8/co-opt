@@ -146,6 +146,7 @@ import { generateZMXText, downloadZMX } from './import-export/zemax-export.ts';
 import { parseZMXTextToOpticalSystemRows, parseZMXArrayBufferToOpticalSystemRows } from './import-export/zemax-import.ts';
 
 // Ray rendering modules
+import { isSectionRay, type SectionAxis } from './optical/section-plane';
 import { setRayEmissionPattern, setRayColorMode, getRayEmissionPattern, getRayColorMode, optimizeObjectPositionForStop, optimizeAngleObjectPosition, generateRayStartPointsForObject, drawRayWithSegmentColors, convertImageHeightToEffectiveObject, clearRayRendererCaches } from './optical/ray-renderer.ts';
 
 // UI modules
@@ -3986,7 +3987,7 @@ export {
 /**
  * Draw cross beam rays in the 3D scene (複数Object対応)
  */
-function drawCrossBeamRays(tracedRays, targetScene) {
+function drawCrossBeamRays(tracedRays, targetScene, sectionAxis?: SectionAxis, projectSectionRays = false) {
     // Prefer explicit scene; fall back to app-config getter
     const scene = targetScene || getScene?.();
     
@@ -4034,6 +4035,7 @@ function drawCrossBeamRays(tracedRays, targetScene) {
         return 7;
     };
     const filteredRays = tracedRays.filter(r => {
+        if (sectionAxis && !projectSectionRays && !isSectionRay(r, sectionAxis)) return false;
         const t = String(r?.originalRay?.type || r?.type || '').trim().toLowerCase();
         const path = Array.isArray(r?.rayPath) ? r.rayPath : (Array.isArray(r?.rayPathToTarget) ? r.rayPathToTarget : []);
         const hasPhysicalBlockPath = r?.success !== true && r?.fallback !== true && path.length >= 2;
@@ -4287,7 +4289,12 @@ function drawCrossBeamRays(tracedRays, targetScene) {
             const objectId = `${objectIdBase}-ray${index}`;
             
             // 光線パスを描画（正しいパラメータで呼び出し）
-            drawRayWithSegmentColors(rayPath, objectId, index, scene);
+            // Only the display coordinates are projected. Stop hits and trace reports use the physical path.
+            const hiddenCoordinate = sectionAxis === 'XZ' ? 'y' : 'x';
+            const displayPath = sectionAxis && projectSectionRays
+                ? rayPath.map(point => ({ ...point, [hiddenCoordinate]: 0 }))
+                : rayPath;
+            drawRayWithSegmentColors(displayPath, objectId, index, scene);
         });
 
     } catch (error) {
