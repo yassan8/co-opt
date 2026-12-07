@@ -118,15 +118,15 @@ function manualPages(root) {
         `<!doctype html>
 <html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${title} · co-opt Manual</title><link rel="alternate" hreflang="${other}" href="../${other}/${slug}.html">
-<link rel="stylesheet" href="../manual.css"><script src="../manual.js" defer></script></head><body>
-<a class="skip" href="#main">${ui.skip}</a><header><a class="brand" href="index.html">co-opt <span>Manual</span></a><nav class="languages" aria-label="Language">${languages}</nav><a class="app" href="../../">${ui.open} ↗</a></header>
+<link rel="icon" type="image/svg+xml" href="../co-opt-logo.svg"><link rel="stylesheet" href="../manual.css"><script src="../manual.js" defer></script></head><body>
+<a class="skip" href="#main">${ui.skip}</a><header><a class="brand" href="index.html"><img class="manual-logo" src="../co-opt-logo.svg" width="40" height="40" alt=""><span>co-opt <span class="manual-word">Manual</span></span></a><nav class="languages" aria-label="Language">${languages}</nav><a class="app" href="../../">${ui.open} ↗</a></header>
 <div class="layout${topic ? "" : " home"}">${topic ? `<aside><nav aria-label="${ui.contents}"><a class="toc" href="index.html">${ui.contents}</a>${side}</nav></aside>` : ""}<main id="main">${article}</main></div></body></html>`,
       );
     }
   }
   pages.set(
     "manual/index.html",
-    '<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>co-opt Manual</title><link rel="stylesheet" href="manual.css"><main><h1>co-opt Manual</h1><nav class="languages"><a lang="ja" href="ja/index.html">日本語</a><a lang="en" href="en/index.html">English</a></nav></main></html>',
+    '<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>co-opt Manual</title><link rel="icon" type="image/svg+xml" href="co-opt-logo.svg"><link rel="stylesheet" href="manual.css"><script src="manual.js" defer></script><main><h1 class="manual-heading"><img class="manual-logo" src="co-opt-logo.svg" width="40" height="40" alt="">co-opt Manual</h1><nav class="languages"><a lang="ja" href="ja/index.html">日本語</a><a lang="en" href="en/index.html">English</a></nav></main></html>',
   );
   return pages;
 }
