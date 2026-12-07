@@ -1025,6 +1025,14 @@ export function installNonSequentialRenderOverlay(): () => void {
       const groups = opticalSubsystems(config);
       const ownsLayout = config?.subsystemRouting === 'explicit' || groups.some(g=>g.source==='route' || g.id!=='sequential');
       const previous = scene.getObjectByName('coopt-optical-subsystems');
+      if (scene.userData.renderCompareActive) {
+        if (previous) { previous.removeFromParent(); disposeObject(previous); }
+        clearNonSequentialOverlay();
+        lastAssemblyFitKey = null;
+        applyLayoutVisibility(scene, visibility);
+        renderScene();
+        return;
+      }
       const sectionAxis=scene.userData.renderSectionAxis as SectionAxis|undefined;
       const signature = JSON.stringify([config?.id, groups, config?.subsystemConnections, config?.interferometerPrescription?.design, showConnections,sectionAxis]);
       if (previous && (signature !== subsystemSignature || !groups.length)) {

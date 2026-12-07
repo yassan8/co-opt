@@ -5815,8 +5815,7 @@ export function setupOpticalSystemChangeListeners(scene: any): void {
             scene.add(directionalLight);
             
             const controls = new OrbitControls(camera, renderer.domElement);
-            controls.enableDamping = true;
-            controls.dampingFactor = 0.05;
+            controls.enableDamping = false;
             controls.enableRotate = true;
             controls.enablePan = true;
             controls.enableZoom = true;

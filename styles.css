@@ -8335,6 +8335,22 @@ body.dark-mode .analysis-window-field select {
     font-family: var(--coopt-ui-font);
 }
 
+.render-mouse-guide {
+    position: absolute;
+    top: 10px;
+    right: 12px;
+    display: grid;
+    gap: 2px;
+    padding: 4px 7px;
+    border-radius: 4px;
+    background: var(--ray-background, white);
+    color: var(--ray-rule, #334155);
+    font-size: 11px;
+    line-height: 1.4;
+    pointer-events: none;
+    user-select: none;
+}
+
 .render-window-commandbar {
     flex: 0 0 auto;
     flex-wrap: nowrap;
