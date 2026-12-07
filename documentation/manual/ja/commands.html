@@ -1,0 +1,24 @@
+<h1>システムコンソールとコマンド</h1>
+<!-- src/commands/command-engine.ts, src/commands/CommandWorkspace.tsx -->
+<h2 id="s1-5">構文を調べて実行する</h2>
+<p>［表示］→［システムコンソール］を開きます。入力欄に <code>HELP RDY</code> と入力して実行すると、曲率半径コマンドの引数と入力例がログに表示されます。コマンド名と単位は画面の言語にかかわらず共通です。</p>
+<figure><img src="../images/ja-commands.png" loading="lazy" alt="システムコンソールでHELP RDYを実行した例。"><figcaption>システムコンソールでHELP RDYを実行した例。</figcaption></figure>
+<h2 id="singlet">単レンズを入力する例</h2>
+<p>下の例を入力欄に貼り付けて実行します。新しい構成に、曲率半径が +50 mm と −50 mm、中心厚が5 mmのN-BK7単レンズを作ります。開口絞りを第1面に置き、像面を近軸焦点に合わせます。最後のFIRで一次光学量を読み取ります。</p>
+<pre><code>LEN NEW
+TIT 'BK7 singlet'
+INS S2
+RDY S1 50
+THI S1 5
+GLA S1 N-BK7
+RDY S2 -50
+GLA S2 AIR
+STO S1
+EPD 10
+WL 587.5618nm
+YAN 0 5
+PIM
+FIR</code></pre>
+<p><a href="../examples/bk7-singlet.json" download="bk7-singlet.json">実際に開ける単レンズのJSON</a></p>
+<h2 id="s1-20">計算条件と入力の確認</h2>
+<ul><li><code>SUR S1..2</code> で面列、<code>LIS</code> でレンズの条件を表示します。<code>RDY S1 50</code> は第1面の曲率半径を50 mmに設定します。</li><li><code>OPTION PUPIL 64</code> で対応する波面・PSF・MTF・像シミュレーションの瞳サンプル数を64にそろえます。<code>OPTION PUPIL</code> で設定を確認し、<code>OPTION PUPIL AUTO</code> で解析別の既定値に戻します。</li><li>複数行は全行を検証してから反映します。エラーの行番号と引数を確認し、修正して再実行します。コマンド一覧は <code>HELP</code>、互換範囲は <code>COMPAT</code> で確認できます。</li></ul>

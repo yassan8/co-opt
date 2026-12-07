@@ -1,0 +1,282 @@
+<h1>光線・波面の評価項目</h1>
+<!-- ui/editors/merit-function-editor.ts, ui/editors/merit-function-inspector.ts -->
+<h2 id="s7-24">評価項目 SA と TA_RMS_UM</h2>
+<h3>SA Spherical Aberration (LSA, µm)</h3>
+<p>メリジオナル光線を実際に追跡して縦球面収差を求めます。三次のザイデル球面収差とは計算方法が異なります。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Sourceの行番号（1から開始）または波長（µm）。空欄は主波長</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>実光線ベースの縦球面収差（LSA）を返します。<br>
+<br>
+定義:<br>
+- 球面収差図（meridional）の縦収差データを使用<br>
+- paraxial 側（最小 pupil coordinate）と marginal 側（最大 pupil coordinate）の差分 |L_marginal - L_paraxial|<br>
+- 単位は µm（mm × 1000）<br>
+<br>
+これは Seidel 3次係数（TOT3_SPH）とは別の評価量です。</p>
+<h3>TA_RMS_UM Transevers Aberration RMS (µm)</h3>
+<p>横収差のRMS値です。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Sourceの行番号（1から開始、空欄は主波長）</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Object idx</td>
+<td>Objectの行番号（1から開始、既定値は1）</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Component</td>
+<td>total、meridional、sagittal（既定値はtotal）</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Raynum</td>
+<td>光線数（既定値は51、奇数を推奨）</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>横収差図（Transverse Aberration）を内部計算し、指定 Source/Object の評価で RMS を返します。<br>
+<br>
+定義:<br>
+- 評価面: Image面</p>
+<p>Component=total では、メリジオナルとサジタルの横収差 T のサンプルをまとめて RMS を求めます。</p>
+<p><span class="math display">\[\text{RMS} = \sqrt{\text{mean}\left( T^{2} \right)}\]</span></p>
+<p>- Component=meridional: メリジオナルのみで RMS<br>
+- Component=sagittal: サジタルのみで RMS<br>
+- 単位: µm（計算値 mm を ×1000）</p>
+<h2 id="s7-25">評価項目 LCA_RMS_UM と CRA_DEG</h2>
+<h3>LCA_RMS_UM Lateral chromatic RMS</h3>
+<p>倍率色収差の曲線から、d線を除いた波長についてRMS値を求めます。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Samples</td>
+<td>視野0から最大視野までのサンプル数（既定値は21）</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Lateral Chromatic Aberration 解析と同じ計算経路（runNativeMagnificationChromaticAberration）で得た displacement(mm) を RMS 化して返します。<br>
+<br>
+定義:<br>
+- 対象波長: d-line(0.5876µm)を除く全波長<br>
+- 重み: 一様重み</p>
+<p><span class="math display">\[\text{RMS} = \sqrt{\text{mean}\left( \text{displacement}^{2} \right)}\]</span></p>
+<p>- 単位: µm（mm × 1000）<br>
+<br>
+param1: フィールドサンプル数（2以上、既定21）</p>
+<h3>CRA_DEG Chief@Image (deg)</h3>
+<p>像面における主光線と光学系のZ軸との角度を絶対値で返します。物体側の視野角とは基準が異なります。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Object idx/id</td>
+<td>対象視野のObject行番号（空欄は先頭行）</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>λ idx</td>
+<td>Sourceの行番号（1から開始）または波長（µm）。空欄は主波長</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>実光線追跡で、絞り中心を通る主光線を求めて像面まで追跡します。<br>
+<br>
+返り値:<br>
+- 像面到達時の主光線方向と光軸 Z のなす角の絶対値（Chief@Image）<br>
+- Object の Field角とは別の量<br>
+- 単位: deg<br>
+<br>
+param1 は評価対象の Object 行です。数値 index に加えて object id 文字列も受け付けます。<br>
+param2 は任意の波長指定です。空欄なら Primary wavelength を使います。</p>
+<h2 id="s7-26">評価項目 DIST と OPD_RMS_WAVES</h2>
+<h3>DIST Distortion (%)</h3>
+<p>最大視野の歪曲率（%）を求めます。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Sourceの行番号（空欄は主波長）</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Object表の視野の絶対値が最大になる位置で、符号付きの歪曲率を返します。要件の波長欄でSourceの行を指定します。Primaryは主波長、Allは設定したすべての波長を評価します。歪曲率をゼロにするには目標値を0にします。</p>
+<h3>OPD_RMS_WAVES Wavefront RMS OPD (waves)</h3>
+<p>光路差から波面収差のRMS値を求めます。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Sourceの行番号（1から開始、空欄は主波長）</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Object idx</td>
+<td>Objectの行番号（1から開始、既定値は1）</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Sampling</td>
+<td>光路差のサンプリング格子（既定値は32）</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Rust/WASM OPDマップ（runNativeOpdMap）を優先して使用し、波面収差のRMSを返します。<br>
+<br>
+定義:<br>
+- OPDサンプル: 瞳内の有限値のみ</p>
+<p>瞳内の平均 OPD を引いてから RMS を求めます。</p>
+<p><span class="math display">\[\text{RMS}_{\text{OPD}} = \sqrt{\text{mean}\left( \left( \text{OPD} - \text{mean}\left( \text{OPD} \right) \right)^{2} \right)}\]</span></p>
+<p>- 単位: waves（波長単位）<br>
+<br>
+SamplingはOPDサンプリングのグリッドサイズ（32, 64, 128, 256, 512）。</p>
+<h2 id="s7-27">評価項目 ZERN_COEFF と EDGE</h2>
+<h3>ZERN_COEFF Zernike Coefficient (Noll)</h3>
+<p>現在の光学系について、Nollの番号nに対応するゼルニケ係数を求めます。n=0では、対象となる係数の二乗和の平方根を返します。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Sourceの行番号（1から開始、空欄は主波長）</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Object idx</td>
+<td>Objectの行番号（1から開始、既定値は1）</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Unit</td>
+<td>wavesまたはum（既定値はwaves）</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Sampling</td>
+<td>光路差のサンプリング格子（既定値は32）</td>
+</tr>
+<tr>
+<td>param5</td>
+<td>n (Noll)</td>
+<td>0はRMS、1～37は係数番号</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>現在の光学系に対してOPDをサンプリングし、Zernikeフィットで係数を推定します。<br>
+<br>
+- Unit=waves: coefficientsWaves を使用<br>
+- Unit=um: coefficientsMicrons を使用<br>
+- Sampling: OPDサンプリングのグリッドサイズ（2の倍数: 32, 64, 128, 256, 512）</p>
+<p>param5=0 では、ピストン（n=1）とチルト（n=2, 3）を除いた係数について、二乗和の平方根を返します。</p>
+<p><span class="math display">\[\text{RMS} = \sqrt{\sum_{n}^{}{c_{n}}^{2}}\]</span></p>
+<p>注: この実装のNoll順では defocus は n=5 です（n=4 は m=-2 成分）。<br>
+注: 重い評価です（最適化やRequirements更新で頻繁に呼ばれます）。</p>
+<p>実装上の注意 UIの説明はdefocus=5だが、Native側にはdefocus=4の順序があります。係数比較は番号だけでなく(n,m)、正規化、sin/cosと符号を照合します。</p>
+<h3>EDGE EDGE</h3>
+<p>指定位置のレンズの縁厚を求めます。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Element</td>
+<td>Lens等の要素を選びます</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Height</td>
+<td>評価する高さ mm</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Direction</td>
+<td>X方向、Y方向、または空欄（半径方向）</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Lens、Doublet、Tripletから対象を選び、指定した高さで縁厚を求めます。トーリック面はXまたはY方向を指定します。球面と非球面はDirectionを空欄にして半径方向で計算します。単位はmmです。</p>

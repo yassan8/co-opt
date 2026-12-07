@@ -1,0 +1,32 @@
+<h1>Requirements and evaluation conditions</h1>
+<!-- data/table-system-requirements.ts, ui/editors/merit-function-inspector.ts -->
+<h2 id="s1-17">Create a Requirement.</h2>
+<figure>
+<img src="../images/7ccbd45f9f5c.png" alt="Figure 13. A focal-length requirement" loading="lazy">
+<figcaption>
+<p>Figure 13. A focal-length requirement</p>
+</figcaption>
+</figure>
+<ol><li>In Requirements, press “Add requirement” and select the evaluation criteria.</li>
+<li>In “Details”, specify the Config, Wavelength, Field, target surface, and axis.</li>
+<li>Set the equal sign or upper/lower limits, Target, Tolerance, and Weight.</li>
+<li>Read the Current and Status, and check if the conditions are met.</li>
+</ol>
+<p>In the example, the effective focal length target is 50 mm with a tolerance of 1 mm. The paraxial value is about 49.21 mm, approximately 0.79 mm from the target.</p>
+<p>Lines where Weight is set to 0 or lower are considered invalid. Mixing items with different units with the same weight value can lead to unintended prioritization. First, determine the specification values and allowable tolerances, then adjust the weights according to the design objectives.</p>
+<h2 id="s5-12">Define Requirements</h2>
+<h3>Register evaluation conditions as operands</h3>
+<p>In Requirements, set the operand that indicates what needs to be calculated, the applicable configuration, the range of field and wavelength, and additional parameters from param1 to param5. Also set comparison operators, target, tolerance, and weight. Current represents the calculation results, Status represents the evaluation, and Score represents the weighted contribution.</p>
+<ol><li>Add requirements, select operands, and clarify the target configuration and evaluation range.</li>
+<li>Confirm the meaning of the arguments in Details. Items such as Source line, Object line, and surface number are often defined starting from 1.</li>
+<li>Re-evaluate with target, tol, and weight, and verify that Current and Status are as intended.</li>
+</ol>
+<p>Check the conditions that are met by the baseline design and those that are violated, then proceed to Optimize.</p>
+<h3>Allowable differences and violation amounts</h3>
+<p><span class="math display">\[\text{Equality   }v = \text{max}\left( 0,\ \left| \text{current} - \text{target} \right| - \text{tol} \right)\]</span></p>
+<p><span class="math display">\[\text{Upper bound   }v = \text{max}\left( 0,\ \text{current} - \text{target} - \text{tol} \right)\]</span></p>
+<p><span class="math display">\[\text{Lower bound   }v = \text{max}\left( 0,\ \text{target} - \text{tol} - \text{current} \right)\]</span></p>
+<p>The common function computeRequirementViolation for tolerance evaluation calculates the violation amount using the above formula. In the usual representation of Requirements, there is a path that aggregates weight × violation amount. This displayed contribution is linear in the violation. A squared-residual merit function uses a different weighting of errors. The internal optimization solver performs additional processing on constraints and residuals.</p>
+<h3>Small numerical examples</h3>
+<p>If EFL is set to 100 mm and tol to 1 mm, the violation amount will be 0 for 100.6 mm, and 1.5 mm for 102.5 mm. If weight is set to 2, the usual representation of contribution would be 3. When mixing units with different priorities, the weight determines the design priority.</p>
+<p>Rows with weight less than 0 are excluded from optimization. Do not confuse calculation failures or unrated results with a status where the numerical value has reached 0. The actual status display includes OK, NG, OFF, etc.</p>

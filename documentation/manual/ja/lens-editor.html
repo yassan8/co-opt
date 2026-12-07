@@ -1,0 +1,9 @@
+<h1>レンズデータエディタと光学系の接続</h1>
+<!-- src/ui/components/OpticalSubsystemEditor.tsx, data/optical-subsystems.ts -->
+<p>レンズデータエディタは、光が通過する順に各面の処方を編集する画面です。［作業領域］→［設計意図］を開き、［レンズデータエディタ］を選びます。</p>
+<figure><img src="../images/ja-lens-editor.png" loading="lazy" alt="選択した光学系の面一覧。編集前に上部の構成と光学系を確認します。"><figcaption>選択した光学系の面一覧。編集前に上部の構成と光学系を確認します。</figcaption></figure>
+<h2 id="edit">面の処方を入力する</h2>
+<ol><li>［構成］と［光学系］で対象を選びます。複数の光学系を設計するときは［光学系を追加］で別の面列を用意します。</li><li>面番号を選び、曲率半径、次の面までの間隔、面の後方の媒質を入力します。曲率半径と間隔の単位はmmです。負号は曲率や進行方向に関係するので保持します。</li><li>非球面では面の種類を確認してから<a href="extended-editor.html">拡張データエディタ</a>で係数を入力します。可変にしたパラメーターは<a href="optimization.html">最適化</a>で使用します。</li><li><a href="render.html">光線図</a>を開き、絞りで光線が切れる位置と像面を確認します。</li></ol>
+<h2 id="connections">光学系を接続する</h2>
+<figure><img src="../images/ja-connections.png" loading="lazy" alt="設計意図の光学系接続タブ。接続元と接続先の面を確認します。"><figcaption>設計意図の光学系接続タブ。接続元と接続先の面を確認します。</figcaption></figure>
+<p>［光学系の接続］で接続元の出射面と接続先の入射面を選びます。分岐系では、評価する光路が目的の検出器に達するかを<a href="routes.html">分岐光路の説明</a>と照合してください。構成間の設定を比較するときは［構成比較］を開きます。</p>

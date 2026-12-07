@@ -1,0 +1,104 @@
+<h1>波面マップとゼルニケ係数</h1>
+<!-- src/app/WavefrontAnalysisPage.tsx -->
+<h2 id="s2-19">波面の面分布の設定と操作</h2>
+<figure>
+<img src="../images/381f2bccb612.png" alt="図35 波面の面分布の設定画面" loading="lazy">
+<figcaption>
+<p>図35　波面の面分布の設定画面</p>
+</figcaption>
+</figure>
+<p>瞳全面のOPDを3D SurfaceまたはHeatmapで表示します。Objectを選び、基準と除去モードを確認します。</p>
+<ol><li>［解析］メニューまたはナビゲーターから［OPD］を開きます。</li>
+<li>使用する構成、光源、視野を確認します。［オプション］を開き、物体、グラフ形式、瞳サンプリング、波面を設定します。</li>
+<li>表示ボタンをクリックして、計算結果を確認します。</li>
+</ol>
+<h2 id="s2-20">波面の面分布の結果の読み方</h2>
+<figure>
+<img src="../images/76c48d5e4300.png" alt="図36 波面の面分布の解析結果" loading="lazy">
+<figcaption>
+<p>図36　波面の面分布の解析結果</p>
+</figcaption>
+</figure>
+<p>ピークだけでなく、瞳の有効領域と欠損領域を見ます。Heatmapのカラースケールを固定すると構成間の比較がしやすくなります。</p>
+<p>Remove P/T/Dは、表示する波面からピストン、傾き、デフォーカスを取り除きます。表示上のRMSが小さくなっても、光学系の形状や実際の像の位置は変わりません。</p>
+<h2 id="s5-7">OPDと波面収差</h2>
+<h3>基準波面に対する光路差</h3>
+<p>OPDは単なる光路長のばらつきではなく、定めた基準波面との光路差です。co-optには光路長差、基準球面、出口瞳に関する経路があり、OPD表示やPSFには基準と瞳の定義が影響します。像面への焦点位置が変わると、同じレンズでもデフォーカス成分が変わります。</p>
+<figure>
+<img src="../images/f9ae0335e325.png" alt="図63 波面からPSFとMTFを求める概念" loading="lazy">
+<figcaption>
+<p>図63　波面からPSFとMTFを求める概念</p>
+</figcaption>
+</figure>
+<p><span class="math display">\[W_{i}\text{ (waves)} = \frac{\text{OPD}_{i}\text{ (µm)}}{\lambda\text{ (µm)}}\]</span></p>
+<p><span class="math display">\[\text{RMS}_{W} = \sqrt{\text{mean}\left( \left( W - \text{mean}(W) \right)^{2} \right)}\]</span></p>
+<p><span class="math display">\[\text{PV} = \text{max}(W) - \text{min}(W)\]</span></p>
+<p>OPD_RMS_WAVESは瞳内の有限なOPDサンプルを使い、平均を除いたRMSを返します。平均を除くことはピストン除去に対応するが、それだけでチルトやデフォーカスまで除いたことにはなりません。画面の除去設定とoperandの定義を合わせます。</p>
+<h3>OPD FanとOPD Map</h3>
+<p>OPD Fanは瞳の断面、OPD Mapは瞳全体を評価します。断面が良好でも、断面外に大きな収差が残る場合があります。Mapは最初に粗いグリッドで確認し、次数の高い収差や開口端の変化を確認する段階で密度を上げます。</p>
+<p>失敗した光線、瞳外の点、遮蔽点は有効な波面サンプルと区別します。ゼロで埋めた値と物理的なOPDが0の点は同じではありません。主光線や基準光線が追跡できない場合は、基準球面が適切に定義できているかを先に調べます。</p>
+<h2 id="s5-8">ゼルニケ係数の読み方</h2>
+<h3>波面を基底関数の和で表す</h3>
+<p><span class="math display">\[W(\rho,\theta) \approx \sum_{j}^{}{c_{j}Z_{j}(\rho,\theta)}\]</span></p>
+<p>正規化半径ρと方位角θ上の関数で波面を近似し、ピストン、チルト、デフォーカス、非点、コマなどの成分を分離します。係数は単位、基底の正規化、瞳の領域、除去する項、採用次数によって変わります。</p>
+<p>重み付き最小二乗の考え方は、サンプル値と再構成波面との差の二乗和を最小化することです。円形の完全な瞳で直交していても、遮蔽・欠けのある瞳では係数間の独立性が変わります。係数から求めるRMSと、サンプル上の残差RMSを分けて読みます。</p>
+<h3>現行コードでの番号体系の注意</h3>
+<p>JavaScriptのjToNMは0から開始でmを−nから+nへ2ずつ並べます。旧nollToNM_deprecatedはこの並びの1から開始であり、デフォーカス(n=2,m=0)は5番になります。Requirementsの説明欄も5番と記載します。一方、ネイティブのnoll_to_nmは|m|の小さい順に並べるため、デフォーカスは4番になります。表示名のNollだけで同じ項だと断定しません。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>(n,m)と成分</strong></th>
+<th><strong>JS 0から開始</strong></th>
+<th><strong>旧JS 1から開始</strong></th>
+<th><strong>ネイティブ</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>(0,0) ピストン</td>
+<td>0</td>
+<td>1</td>
+<td>1</td>
+</tr>
+<tr>
+<td>(1,−1) Yチルト</td>
+<td>1</td>
+<td>2</td>
+<td>2</td>
+</tr>
+<tr>
+<td>(1,+1) Xチルト</td>
+<td>2</td>
+<td>3</td>
+<td>3</td>
+</tr>
+<tr>
+<td>(2,−2) 非点</td>
+<td>3</td>
+<td>4</td>
+<td>5</td>
+</tr>
+<tr>
+<td>(2,0) デフォーカス</td>
+<td>4</td>
+<td>5</td>
+<td>4</td>
+</tr>
+<tr>
+<td>(2,+2) 非点</td>
+<td>5</td>
+<td>6</td>
+<td>6</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>ZERN_COEFFではUnit、Sampling、係数番号を記録します。番号0はピストンとチルトを除く係数から集約した量であり、個別の係数0ではありません。OpTaliXやZemaxへの対応付けは番号だけで行わず、(n,m)、多項式、正規化、符号を照合します。</p>
+<h3>波面からPSFとMTFを求める</h3>
+<p>瞳の振幅を A、波面誤差を波長単位で W と表すと、複素瞳関数 P は次式になります。</p>
+<p><span class="math display">\[P = A\exp(i2\pi W)\]</span></p>
+<p>インコヒーレント結像の点像強度は、複素瞳関数のフーリエ変換の絶対値を二乗して求めます。</p>
+<p><span class="math display">\[\mathrm{PSF} \propto \left|\mathrm{FFT}(P)\right|^2\]</span></p>
+<p>PSFのフーリエ変換をゼロ周波数で正規化したものがOTFです。MTFはその絶対値です。具体的な設定は<a href="psf.html">PSF</a>と<a href="mtf.html">MTF</a>の各ページで確認できます。</p>
+<p><span class="math display">\[\mathrm{MTF} = \left|\mathrm{OTF}\right|\]</span></p>

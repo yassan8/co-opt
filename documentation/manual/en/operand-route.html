@@ -1,0 +1,394 @@
+<h1>Optical-path operands</h1>
+<!-- ui/editors/merit-function-editor.ts, ui/editors/merit-function-inspector.ts -->
+<h2 id="s7-18">Operands: ROUTE_OPL and ROUTE_OPD</h2>
+<p>The operand evaluates the selected configuration. A parameter number can have a different meaning for each operand. The definition below gives the units of Current.</p>
+<h3>ROUTE_OPL Route OPL</h3>
+<p>Optical path length of a saved Port route</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Route</td>
+<td>Identifier of the saved PortRoute</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Rays</td>
+<td>Spatial ray count (blank=25)</td>
+</tr>
+<tr>
+<td>param5</td>
+<td>Spectrum</td>
+<td>Spectral samples (blank=1)</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Traces the saved connection order, including every Exact Sequential Group in Front or Back direction. Unit: mm.</p>
+<h3>ROUTE_OPD Route OPD</h3>
+<p>Signed measurement minus reference optical path</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Route Set</td>
+<td>RouteSet identifier for the measured light and reference light</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Rays</td>
+<td>Spatial ray count (blank=25)</td>
+</tr>
+<tr>
+<td>param5</td>
+<td>Spectrum</td>
+<td>Spectral samples (blank=1)</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Uses the Measurement and Reference routes saved in the selected Route Set. Unit: mm.</p>
+<h2 id="s7-19">Operands: ROUTE_CX and ROUTE_CY</h2>
+<h3>ROUTE_CX Detector centroid X</h3>
+<p>X centroid of a saved route on its Detector</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Route</td>
+<td>Identifier of the saved PortRoute</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Rays</td>
+<td>Number of samples for spatial rays</td>
+</tr>
+<tr>
+<td>param5</td>
+<td>Spectrum</td>
+<td>Number of spectral samples</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Unit: mm in the Detector local coordinate system. Invalid or missed routes return FAIL.</p>
+<h3>ROUTE_CY Detector centroid Y</h3>
+<p>Y centroid of a saved route on its Detector</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Route</td>
+<td>Identifier of the saved PortRoute</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Rays</td>
+<td>Number of samples for spatial rays</td>
+</tr>
+<tr>
+<td>param5</td>
+<td>Spectrum</td>
+<td>Number of spectral samples</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s7-20">Operands: ROUTE_POWER and ROUTE_SPOT</h2>
+<h3>ROUTE_POWER Detector received power</h3>
+<p>Power received from a saved Port route</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Route</td>
+<td>Identifier of the saved PortRoute</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Rays</td>
+<td>Number of samples for spatial rays</td>
+</tr>
+<tr>
+<td>param5</td>
+<td>Spectrum</td>
+<td>Number of spectral samples</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Unit: W. Beam Splitter, ND Filter and explicit path loss are included.</p>
+<h3>ROUTE_SPOT Route spot RMS</h3>
+<p>RMS radius of route intersections on its Detector</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Route</td>
+<td>Identifier of the saved PortRoute</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Rays</td>
+<td>Number of samples for spatial rays</td>
+</tr>
+<tr>
+<td>param5</td>
+<td>Spectrum</td>
+<td>Number of spectral samples</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Unit: mm. This is traced from the exact physical surface sequences, not a nearest-group PSF approximation.</p>
+<h2 id="s7-21">Operands: ROUTE_PSF_RMS and ROUTE_WFE</h2>
+<h3>ROUTE_PSF_RMS Route PSF RMS</h3>
+<p>Detector-plane RMS radius for a saved Port route</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Route</td>
+<td>Identifier of the saved PortRoute</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Rays</td>
+<td>Number of samples for spatial rays</td>
+</tr>
+<tr>
+<td>param5</td>
+<td>Spectrum</td>
+<td>Number of spectral samples</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Unit: µm. Uses the exact Port-routed detector intersections; invalid or missed routes return FAIL.</p>
+<p>Practical note: The name includes PSF, but currently it returns the RMS deviation of the light ray intersection points on the detector surface in µm. Not the intensity quadratic moment of the diffraction PSF.</p>
+<h3>ROUTE_WFE Route wavefront RMS</h3>
+<p>Piston/tilt-removed optical path RMS</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Route</td>
+<td>Identifier of the saved PortRoute</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Rays</td>
+<td>Number of samples for spatial rays</td>
+</tr>
+<tr>
+<td>param5</td>
+<td>Spectrum</td>
+<td>Number of spectral samples</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Unit: µm. Piston and source-pupil tilt are fitted independently for each wavelength before incoherent spectral weighting.</p>
+<h2 id="s7-22">Operands: ROUTE_STREHL and ROUTE_MTF</h2>
+<h3>ROUTE_STREHL Route Strehl</h3>
+<p>Maréchal Strehl estimate from the routed wavefront</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Route</td>
+<td>Identifier of the saved PortRoute</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Rays</td>
+<td>Number of samples for spatial rays</td>
+</tr>
+<tr>
+<td>param5</td>
+<td>Spectrum</td>
+<td>Number of spectral samples</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Dimensionless 0–1 estimate computed from the exact-route wavefront RMS at each sampled wavelength.</p>
+<h3>ROUTE_MTF Route MTF</h3>
+<p>Detector-plane MTF at a specified spatial frequency</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Route</td>
+<td>Identifier of the saved PortRoute</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Freq (lp/mm)</td>
+<td>Evaluation frequency on the image side, in lp/mm</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Axis</td>
+<td>T, S, or A (average)</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Rays</td>
+<td>Number of samples for spatial rays</td>
+</tr>
+<tr>
+<td>param5</td>
+<td>Spectrum</td>
+<td>Number of spectral samples</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Power-weighted ray-distribution MTF. Spectral lines are combined incoherently; T uses Detector X and S uses Detector Y.</p>
+<h2 id="s7-23">Operands: ROUTE_VIS and LA_RMS_UM</h2>
+<h3>ROUTE_VIS Interference visibility</h3>
+<p>Ideal visibility from measurement/reference received powers</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Route Set</td>
+<td>RouteSet identifier for the measured light and reference light</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Rays</td>
+<td>Number of samples for spatial rays</td>
+</tr>
+<tr>
+<td>param5</td>
+<td>Spectrum</td>
+<td>Number of spectral samples</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Compute ideal fringe visibility V from the measurement and reference powers at the detector.</p>
+<p><span class="math display">\[V = \frac{2\sqrt{P_{m}P_{r}}}{P_{m} + P_{r}}\]</span></p>
+<p>Both routes must share a Detector and a coherent source group.</p>
+<h3>LA_RMS_UM Spherical Aberration RMS (µm)</h3>
+<p>RMS of longitudinal aberration across pupil (µm), computed from the Spherical Aberration Diagram (meridional only).</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row (1-based) or wavelength in µm (blank=Primary)</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>This function retrieves the RMS vertical aberration from the meridional light path data of the spherical aberration diagram.<br>
+<br>
+Definitions (Option B):<br>
+- The vertical aberration L(r) corresponds to the distance from the focal point to the final surface along the X-axis, in mm.<br>
+- The pupil coordinate r ranges from 0 to 1.</p>
+<p>Compute the mean longitudinal aberration using the area weight 2r dr. Calculate the RMS of the deviations from that mean.</p>
+<p><span class="math display">\[\text{RMS} = \sqrt{\text{E}\left\lbrack \left( L - \overline{L} \right)^{2} \right\rbrack}\]</span></p>
+<p>- The output value is expressed in µm (mm * 1000).<br>
+<br>
+Parameters: Only λ idx (row number of the source table, starting from 1). Empty/0 indicates the primary wavelength.<br>
+<br>
+Note: Currently, only the meridional side is evaluated.</p>

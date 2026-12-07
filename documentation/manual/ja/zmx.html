@@ -1,0 +1,106 @@
+<h1>Zemax ZMXの入出力</h1>
+<!-- import-export/zemax-export.ts, import-export/zemax-import.ts -->
+<h2 id="s6-15">ZMXを読み込む</h2>
+<p>Import ZemaxはZMXのうち実装されている逐次光学系のキーワードを読み込みます。バイナリのZOSや、全種類のOpticStudioデータを一般的に読み込む機能ではありません。UTF-16LE/BEのBOM、UTF-8、BOMのないNULパターンを判別する経路があります。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>分類</strong></th>
+<th><strong>認識する主な語</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>波長</td>
+<td>WAVM、WAVL/WL、WWGT/WTW、PWAV、REF</td>
+</tr>
+<tr>
+<td>視野</td>
+<td>FTYP、XFLN、YFLN、FLD、FWGN、FWGT</td>
+</tr>
+<tr>
+<td>面開始</td>
+<td>SURFまたはSUR。0はObject。</td>
+</tr>
+<tr>
+<td>開口</td>
+<td>STOP/STO、DIAM、APE、CLAP</td>
+</tr>
+<tr>
+<td>面の形状</td>
+<td>CURV/CUY、TYPE/SUT、CONI、PARM、XDAT、SPS</td>
+</tr>
+<tr>
+<td>間隔と材料</td>
+<td>DISZ/THI、GLAS/GLA</td>
+</tr>
+<tr>
+<td>面種</td>
+<td>STANDARD、EVENASPH、QCON系、TORICS、COORDBRK系</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>CURVには曲率半径Rの逆数を、DISZで無限遠を表すときはINFを指定します。FTYPは0が角度、2が像高です。互換形式の4を角度として読み込む場合もあります。FTYPを省略すると物体距離などから推定するため、読み込み後に視野を確認します。</p>
+<p>未知の面種や未対応パラメーターは完全には移行しません。警告を読み、面数、材料名、開口、反射、座標変換を確認します。Aspheric oddは明示的に未対応エラーとなります。</p>
+<h2 id="s6-16">ZMXの係数と座標変換</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>TYPE</strong></th>
+<th><strong>PARMの対応</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>EVENASPH</td>
+<td>PARM 1は通常未使用。PARM 2→coef1=A4、3→A6、…、11→A22。</td>
+</tr>
+<tr>
+<td>TORICS</td>
+<td>PARM 1はX曲率、2はY曲率、3は軸の回転deg。</td>
+</tr>
+<tr>
+<td>COORDBRK</td>
+<td>1偏心X、2偏心Y、3傾きX、4傾きY、5傾きZ。</td>
+</tr>
+<tr>
+<td>COORDBRK 6</td>
+<td>順序指定。0または1へ正規化します。</td>
+</tr>
+<tr>
+<td>COORDBRK 7</td>
+<td>coordinate returnのモード。</td>
+</tr>
+<tr>
+<td>COORDBRK 8</td>
+<td>戻り先の面番号。</td>
+</tr>
+</tbody>
+</table>
+</div>
+<pre><code>SURF 2
+TYPE EVENASPH
+CURV 0.02
+DISZ 5
+GLAS N-BK7
+DIAM 6
+CONI -1
+PARM 1 0
+PARM 2 1.0e-6
+PARM 3 -2.0e-9</code></pre>
+<p>この例はR=50 mm、A4=1×10⁻⁶、A6=−2×10⁻⁹です。PARM 1をA2としてco-optのcoef1へ入れると面が変わります。Qcon係数は正規化と基底が異なるため、通常の偶数非球面係数として転記しません。</p>
+<p>座標変換は偏心と回転の順序を含めて比較します。変換後のグローバル面原点と法線を確認し、同じ数値を入力しただけで同じ配置になると仮定しません。</p>
+<h2 id="s6-17">ZMXを書き出し照合する</h2>
+<p>Export Zemaxは文字列生成後、UTF-16LEのBOM付きファイルとして出力します。内部のgenerateZMXTextはテキストを返し、実際のダウンロード処理で符号化します。テキストエディターで文字化けした場合はUTF-16LEとして開きます。</p>
+<ol><li>co-optのJSONを先に保存します。</li>
+<li>Export ZemaxでZMXを出力します。</li>
+<li>相手ソフトで開き、波長、Primary、Field、Stop、面数、曲率、厚さ、材料、開口を照合します。</li>
+<li>EFL、BFL、軸上と軸外の主光線、スポット、基準を揃えたOPDを比較します。</li>
+</ol>
+<h3>失われる情報</h3>
+<p>物理Blocksの接続、PortRoutes、RouteSets、広帯域光源、検出器、Requirements、公差Study等は逐次ZMXの交換対象ではありません。JSONの代わりにZMXだけを保存すると、co-optのプロジェクトを完全には再開できません。</p>
+<h3>実装上の制約</h3>
+<p>ZMXの書き出しではFTYPを角度指定に固定する場合があり、像高で定義した視野を完全には保存できません。ENPDは書き出し時に渡す値を使います。奇数次非球面の書き出しには対応していません。変換後のZMXを読み直し、元の設計と比べます。</p>

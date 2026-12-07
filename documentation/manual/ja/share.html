@@ -1,0 +1,15 @@
+<h1>スナップショットと共有URL</h1>
+<!-- ui/toolbar-handlers.ts -->
+<h2 id="s6-19">スナップショットとShare URL</h2>
+<h3>最適化スナップショット</h3>
+<p>通常のJSONのほか、systemConfigSnapshotまたはpayload.systemConfigSnapshotを含むスナップショットも読み込めます。面の並びが欠けている場合は、opticalSystemRowsSnapshotがあれば復元に使います。source、object、systemRequirementsの有無も確認します。</p>
+<p>coopt-escape-snapshots-archive-v1はアーカイブの説明であり、そのメタデータJSONだけを通常プロジェクトとして読み込めません。アーカイブ内のsnapshots/*.jsonを選びます。zipファイルのmanifestだけをLoadしません。</p>
+<h3>Share URL</h3>
+<p>共有URLは設計を小さくするため、null、undefined、空配列、空オブジェクト、更新時刻等を省略し、Blocksがある構成の面列を除く圧縮処理を行います。SaveのJSONとバイト単位で同じ形式ではありません。</p>
+<p>URLの長さにはブラウザーや転送手段の制約があります。長いデータはJSONで渡します。URLを受け取った側でもSource、Field、Configと面列を確認してから計算します。保存されたパス情報やコメントが含まれる場合は、共有範囲を内容に合わせて選びます。</p>
+<h3>読込失敗の確認順序</h3>
+<ol><li>JSONの構文と文字コードを確認します。</li>
+<li>通常プロジェクト、スナップショット、アーカイブmanifestのどれかを確認します。</li>
+<li>configurationsの階層とActive idを確認します。</li>
+<li>Blocks検証のfatalとwarningを読み、該当するblockIdを修正します。</li>
+</ol>

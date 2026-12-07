@@ -1,0 +1,300 @@
+<h1>Spectral and RCWA fields</h1>
+<!-- analysis/broadband-spectrum.ts, analysis/material-dispersion.ts, analysis/rcwa-grating.ts -->
+<h2 id="s8-50">SpectralSample, SpectralTransferPoint, SpectralTransfer</h2>
+<p>Field names are case-sensitive. A question mark marks an optional field. Preserve array order and the identifiers used by references.</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SpectralSample<br>
+wavelengthNm</td>
+<td>number</td>
+<td>Wavelength in nm</td>
+</tr>
+<tr>
+<td>frequencyHz</td>
+<td>number</td>
+<td>Optical frequency in Hz</td>
+</tr>
+<tr>
+<td>powerFraction</td>
+<td>number</td>
+<td>Percentage of normalized power</td>
+</tr>
+<tr>
+<td>lineIndex</td>
+<td>number</td>
+<td>Com line number</td>
+</tr>
+<tr>
+<td>SpectralTransferPoint<br>
+wavelengthNm</td>
+<td>number</td>
+<td>Wavelength in nm</td>
+</tr>
+<tr>
+<td>efficiency</td>
+<td>number</td>
+<td>Power Efficiency: 0 to 1</td>
+</tr>
+<tr>
+<td>phaseDeg</td>
+<td>number</td>
+<td>Additional phase in deg</td>
+</tr>
+<tr>
+<td>SpectralTransfer<br>
+points</td>
+<td>SpectralTransferPoint[]</td>
+<td>Point list of transfer function</td>
+</tr>
+<tr>
+<td>diffractionOrder ?</td>
+<td>number</td>
+<td>Number of refractions. Do not reuse this transfer table if the number of orders in the saved optical path differs.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in SpectralSample, SpectralTransferPoint, SpectralTransfer. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-51">SpectralTransfer, RcwaGrating</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SpectralTransfer<br>
+provenance ?</td>
+<td>string</td>
+<td>Source and assumptions of data.</td>
+</tr>
+<tr>
+<td>RcwaGrating<br>
+profile</td>
+<td>'rectangular'|'blazed'</td>
+<td>Cross-section of a rectangle or prism.</td>
+</tr>
+<tr>
+<td>dutyCycle</td>
+<td>number</td>
+<td>Ratio to one period of the concave part.</td>
+</tr>
+<tr>
+<td>depthUm</td>
+<td>number</td>
+<td>Groove depth in µm.</td>
+</tr>
+<tr>
+<td>blazeDirection</td>
+<td>1|-1</td>
+<td>Direction of the prism: +1 or −1.</td>
+</tr>
+<tr>
+<td>film</td>
+<td>OpticalMaterial</td>
+<td>Complex refractive index model of the film used for grooving.</td>
+</tr>
+<tr>
+<td>filmThicknessUm</td>
+<td>number</td>
+<td>Film thickness from the vertex to the substrate in µm.</td>
+</tr>
+<tr>
+<td>substrate</td>
+<td>OpticalMaterial</td>
+<td>Complex refractive index model of the semi-infinite substrate.</td>
+</tr>
+<tr>
+<td>polarization</td>
+<td>'TE'|'TM'</td>
+<td>TE or TM.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in SpectralTransfer, RcwaGrating. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-52">RcwaGrating, RcwaInput, RcwaOrder</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RcwaGrating<br>
+halfOrders</td>
+<td>number</td>
+<td>Fourier order on one side: N</td>
+</tr>
+<tr>
+<td>slices</td>
+<td>number</td>
+<td>Number of layer divisions for the Bezier shape</td>
+</tr>
+<tr>
+<td>tolerance</td>
+<td>number</td>
+<td>Allowable values for convergence or evaluation</td>
+</tr>
+<tr>
+<td>RcwaInput<br>
+grating</td>
+<td>RcwaGrating</td>
+<td>Response settings for reflection grids</td>
+</tr>
+<tr>
+<td>wavelengthNm</td>
+<td>number</td>
+<td>Wavelength in nm</td>
+</tr>
+<tr>
+<td>densityLinesPerMm</td>
+<td>number</td>
+<td>Grid line density in lines/mm</td>
+</tr>
+<tr>
+<td>incidenceDeg</td>
+<td>number</td>
+<td>Signaled incident angle: deg</td>
+</tr>
+<tr>
+<td>incidentIndex ?</td>
+<td>number</td>
+<td>Refractive index on the incident side</td>
+</tr>
+<tr>
+<td>RcwaOrder<br>
+order</td>
+<td>number</td>
+<td>Number of reflections, integer</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in RcwaGrating, RcwaInput, RcwaOrder. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-53">RcwaOrder, RcwaResult</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RcwaOrder<br>
+amplitudeRe</td>
+<td>number</td>
+<td>Real part of the complex amplitude</td>
+</tr>
+<tr>
+<td>amplitudeIm</td>
+<td>number</td>
+<td>Imaginary part of the complex amplitude</td>
+</tr>
+<tr>
+<td>efficiency</td>
+<td>number</td>
+<td>Power Efficiency: 0 to 1</td>
+</tr>
+<tr>
+<td>transmitted</td>
+<td>number</td>
+<td>Transmission power ratio for this diffraction order</td>
+</tr>
+<tr>
+<td>RcwaResult<br>
+orders</td>
+<td>RcwaOrder[]</td>
+<td>Complex response at different orders</td>
+</tr>
+<tr>
+<td>reflectance</td>
+<td>number</td>
+<td>Power sum of total reflection orders</td>
+</tr>
+<tr>
+<td>transmittance</td>
+<td>number</td>
+<td>Power sum of total transmission orders</td>
+</tr>
+<tr>
+<td>absorptance</td>
+<td>number</td>
+<td>Absorption residual due to 1−R−T</td>
+</tr>
+<tr>
+<td>halfOrders</td>
+<td>number</td>
+<td>Fourier order on one side: N</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in RcwaOrder, RcwaResult. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-54">RcwaResult, SubstrateDispersionSpec</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RcwaResult<br>
+slices</td>
+<td>number</td>
+<td>Number of layer divisions for the Bezier shape</td>
+</tr>
+<tr>
+<td>convergenceError ?</td>
+<td>number</td>
+<td>Difference compared to high-resolution calculations</td>
+</tr>
+<tr>
+<td>converged ?</td>
+<td>boolean</td>
+<td>Results of numerical convergence determination</td>
+</tr>
+<tr>
+<td>SubstrateDispersionSpec<br>
+substrateMaterial ?</td>
+<td>unknown</td>
+<td>Material name of the substrate</td>
+</tr>
+<tr>
+<td>substrateIndexNd ?</td>
+<td>unknown</td>
+<td>d-line refractive index of the substrate</td>
+</tr>
+<tr>
+<td>substrateAbbeNumber ?</td>
+<td>unknown</td>
+<td>Abbe number of the substrate</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in RcwaResult, SubstrateDispersionSpec. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>

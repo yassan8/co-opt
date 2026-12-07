@@ -1,0 +1,15 @@
+<h1>Sources and wavelengths</h1>
+<!-- data/glass.ts -->
+<h2 id="s1-11">Set the wavelength and Primary parameters.</h2>
+<figure>
+<img src="../images/976f711b7f07.png" alt="Figure 8. Source wavelengths and the primary wavelength" loading="lazy">
+<figcaption>
+<p>Figure 8. Source wavelengths and the primary wavelength</p>
+</figcaption>
+</figure>
+<ol><li>Open “Source” and enter the wavelength in micrometers. In practice, we will use 0.4861327, 0.5875618, and 0.6562725.</li>
+<li>Set the row with 0.5875618 as the Primary Wavelength. The Primary is referred to by the near-axis length or the default wavelength.</li>
+<li>Check the Weight value. Perform separate analyses for those with a single wavelength and those with All as the wavelength.</li>
+</ol>
+<p>In the interface, the wavelength is displayed in nanometers, but the saved value in the Source row is in micrometers. 0.5875618 µm is equivalent to 587.5618 nm. The physical BroadbandSource uses nanometers in its settings, so we should not copy the same value directly.</p>
+<p>Weight is a relative weight used in the synthesis of the analysis; it does not always represent the value W. Check the method of applying weights for each analysis. Results may differ between evaluations that include all wavelengths and System Data that only includes the Primary wavelength.</p>

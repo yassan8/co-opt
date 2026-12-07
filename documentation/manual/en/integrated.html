@@ -1,0 +1,27 @@
+<h1>Integrated aberration plots</h1>
+<!-- analysis/optical-analysis.ts, evaluation/aberrations/integrated-aberration-plot.ts, src/app/BasicAnalysisPage.tsx -->
+<h2 id="s2-11">Combined aberration plots — calculation progress</h2>
+<figure>
+<img src="../images/d369eb800dc4.png" alt="Figure 27. Combined aberration calculation in progress" loading="lazy">
+<figcaption>
+<p>Figure 27. Combined aberration calculation in progress</p>
+</figcaption>
+</figure>
+<p>Calculate multiple aberrations continuously, and view spherical aberration, astigmatism, chromatic aberration, etc., for the same design in aggregate.</p>
+<ol><li>Open Integrated Aberration from the Analysis menu or Navigator.</li>
+<li>Use the selected configuration’s Source and Field to start continuous calculations for spherical aberration, astigmatism, distortion, and chromatic aberration.</li>
+<li>Wait until the progress bar disappears and four graphs are displayed. There is no Show button on the integrated screen. If the conditions change, reopen the screen.</li>
+</ol>
+<p>The figure shows results for a single lens, 3 wavelengths, and 2 fields of view. The items are arranged in the order of Spherical, Astigmatic, Distortion, and Lateral Chromatic from left to right. Check the axes and units of each curve. Make detailed changes to the conditions or verify numerical values on individual analysis screens.</p>
+<p>Even among the simultaneously displayed figures, the vertical, horizontal, and reference focal points may differ. Write the conditions for each figure in the comparison table. Do not assume that the same numerical scale applies across figures.</p>
+<h2 id="s2-12">Combined aberration plots — interpreting the results</h2>
+<figure>
+<img src="../images/f3cce906f9f6.png" alt="Figure 28. The four combined aberration plots" loading="lazy">
+<figcaption>
+<p>Figure 28. The four combined aberration plots</p>
+</figcaption>
+</figure>
+<p>The completion of each calculation is displayed in the progress bar. Do not treat intermediate percentages like 35% as complete results; wait for the entire process to be completed.</p>
+<h3>Try different calculation conditions to verify the results.</h3>
+<p>Save the initial results, and next, change only one condition. Limit the wavelength to Primary, change the field from within the axis to outside the axis, or increase the sampling level. Confirm that changes in results correspond to changes in input parameters before modifying the design.</p>
+<p>Since past diagrams may remain after completion, rerun the process after making changes to the input. If the calculation fails, the light ray cannot be tracked, the aperture clips the ray, or there is no reference point, then the numerical value 0 does not have the same meaning. Record the status and any missing values.</p>

@@ -1,0 +1,62 @@
+<h1>Physical components and branching paths</h1>
+<!-- analysis/hybrid-design.ts, src/ui/components/DesignIntentSection.tsx -->
+<h2 id="s4-1">Design interface with physical components included</h2>
+<figure>
+<img src="../images/8727a5ccddaa.png" alt="Figure 56. Physical components in Design Intent" loading="lazy">
+<figcaption>
+<p>Figure 56. Physical components in Design Intent</p>
+</figcaption>
+</figure>
+<p>The example of a Michelson interferometer includes a light source, BeamSplitter, two reflection paths, Camera, and necessary Lens trains. The usual Lens train and physical components are placed in the same block arrangement. The surfaces of successive lenses are used for precise surface intersection tracking; physical components branch off based on ports and configurations.</p>
+<ol><li>Load Michelson_Interferometer.json from the Examples folder.</li>
+<li>Verify components and connections in Design Intent. Ensure that the return light in Render is directed towards the Camera.</li>
+<li>Read the paths and receivers in System Check; ensure that both arms reach the same Detector.</li>
+</ol>
+<p>Just having connections drawn does not guarantee interference. It is necessary for the signal to reach the same detection position, and the handling of frequency, coherence group, phase, and polarization must be consistent. The example problem where only one arm reaches the target is used for evaluating light reception power. To produce fringes, a reference light path is required.</p>
+<h2 id="s5-15">Branchable integrated optical systems</h2>
+<h3>Define the configuration and optical path</h3>
+<p>In Hybrid Assembly, combine the physical arrangement of components with the order in which light travels. The lens group uses existing surface sequences as an Exact Sequential Group, connecting them with physical blocks such as light sources, BeamSplitters, Mirrors, NDFilters, ReflectionGratings, Targets, and Detectors.</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Elements</strong></th>
+<th><strong>Roles</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Block</td>
+<td>Types of components and optical/shape parameters</td>
+</tr>
+<tr>
+<td>Port</td>
+<td>Incident, exit, and branching endpoints of components</td>
+</tr>
+<tr>
+<td>Design Connection</td>
+<td>Distance, direction, and configuration relationships between ports</td>
+</tr>
+<tr>
+<td>Optical Route</td>
+<td>Order of Connection paths and directions of light travel</td>
+</tr>
+<tr>
+<td>Route Set</td>
+<td>Measurement and reference paths that converge at the detector</td>
+</tr>
+<tr>
+<td>Exact Sequential Group</td>
+<td>Actual lens group including surface shape and coordinate transformation</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>Setup procedure</h3>
+<ol><li>Register components and the lens group according to the Design Intent.</li>
+<li>Set the connection points, distances, and directions, and view the arrangement in the Render mode. Check the port directions even after automatic arrangement.</li>
+<li>In Route, confirm the starting light source, detectors, and passing order. Distinguish between forward and reverse connections for reciprocating connections.</li>
+<li>Organize the interference paths in the Route Set, and specify Measurement and Reference.</li>
+<li>Verify light path arrival, light reception power, OPL, and light path overlap before proceeding to Coherent Signal.</li>
+</ol>
+<p>Port-routed trace is a tracking along the saved route. Non-sequential trace is a separate route that handles surface intersections, branches, and repetitions. It differs from solving the entire electromagnetic field of arbitrary shapes. The collision and clearance display also includes estimates of dimensions and information about missing elements. Mechanical design should not be determined solely based on apparent non-interference.</p>

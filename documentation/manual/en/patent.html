@@ -1,0 +1,31 @@
+<h1>Patent data import (Beta)</h1>
+<!-- src/app/App.tsx, src/ui/components/LegacyPanels.tsx -->
+<h2 id="s1-21">Patent Data Import (Beta)</h2>
+<figure>
+<img src="../images/46b437e11d5c.png" alt="Figure 16. Patent Data Import (Beta). Select the source, extract and review the prescription, then import it." loading="lazy">
+<figcaption>
+<p>Figure 16. Patent Data Import (Beta). Select the source, extract and review the prescription, then import it.</p>
+</figcaption>
+</figure>
+<ol><li>Open Patent Data Import (Beta) in the navigator and choose Select source PDF. For a scanned patent, use Run OCR to recognize the prescription table.</li>
+<li>To supply text directly, expand Use a document URL or pasted text. Paste the surface numbers, radii and thicknesses together with their column headings.</li>
+<li>Click Extract prescription. Check each row against the patent, including the sign of radius r, the units of thickness d, refractive index N, Abbe number v and any aspheric coefficients. Correct recognition errors in the preview.</li>
+<li>Choose Import as new configuration. In Config, select the imported state. Use System Data and Render to verify the surface order, spacings and optical path before saving.</li>
+</ol>
+<p>The symbols for radius, infinity, aperture, material, and units of aspherical coefficients are prone to misinterpretation. Do not use OCR or extraction results without verification before optimizing them. After importing, a new configuration will be created. Therefore, distinguish it from the current optical system by checking System Data and Render.</p>
+<p>In PDF pages, there may be separations between tables and notes. Verify the correspondence between the number of surfaces and materials from the original document. Do not assume missing values as zero. Features that use online documents or external AI depend on the connection status and settings.</p>
+<h2 id="s1-22">Reviewing a pasted patent prescription</h2>
+<p>This example uses a two-surface prescription with radii of +50 mm and −50 mm. The first row gives a glass thickness of 5 mm, a refractive index of 1.51680 and an Abbe number of 64.17.</p>
+<figure>
+<img src="../images/63766373e592.png" loading="lazy" alt="Figure 16a. Paste the column headings and surface rows into the text box. The interface is shown in dark mode.">
+<figcaption>
+<p>Figure 16a. Paste the column headings and surface rows into the text box. The interface is shown in dark mode.</p>
+</figcaption>
+</figure>
+<figure>
+<img src="../images/b41ea3153192.png" loading="lazy" alt="Figure 16b. The preview reports two detected surfaces. Compare each row with the source before importing.">
+<figcaption>
+<p>Figure 16b. The preview reports two detected surfaces. Compare each row with the source before importing.</p>
+</figcaption>
+</figure>
+<p>This example supplies no glass trade name. Compare the imported material with the glass designation or dispersion formula in the original patent when one is available.</p>

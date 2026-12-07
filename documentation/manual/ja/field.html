@@ -1,0 +1,15 @@
+<h1>視野</h1>
+<!-- data/table-object.ts -->
+<h2 id="s1-12">視野を設定する</h2>
+<figure>
+<img src="../images/b5b9f5f37b3e.png" alt="図9 視野を設定します" loading="lazy">
+<figcaption>
+<p>図9　視野を設定します</p>
+</figcaption>
+</figure>
+<ol><li>Fieldで視野の種類を選びます。AngleではX、Yを角度degで指定します。</li>
+<li>実習では軸上のX=0、Y=0と、軸外のX=0、Y=5を設定します。</li>
+<li>視野を追加または変更したら、Spot、歪曲、MTFの対象Objectを確認しShowを押します。</li>
+</ol>
+<p>Angleは物体側の方向を、Height系は物体または像の高さを指定します。数値が同じでも異なる光線束になります。無限遠のObjectSurfaceと有限距離のObjectSurfaceで、視野の意味が整合しているか確認します。</p>
+<p>Fieldの番号は解析画面のObject番号と対応します。保存データにはposition、xHeightAngle、yHeightAngle、weightなどが入ります。旧データにはRectangleなどの名称もあります。文字列の置換だけで変換せず、読み込み後の位置指定と主光線を確認します。</p>

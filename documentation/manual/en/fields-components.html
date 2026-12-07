@@ -1,0 +1,485 @@
+<h1>Component and layout fields</h1>
+<!-- analysis/coherent-assembly.ts, data/table-configuration.ts -->
+<h2 id="s8-14">Vec3Mm, EulerDeg, ComponentTransform, ComponentDimensions</h2>
+<p>Field names are case-sensitive. A question mark marks an optional field. Preserve array order and the identifiers used by references.</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Vec3Mm<br>
+x</td>
+<td>number</td>
+<td>X-component.</td>
+</tr>
+<tr>
+<td>y</td>
+<td>number</td>
+<td>Y-component.</td>
+</tr>
+<tr>
+<td>z</td>
+<td>number</td>
+<td>Z-component.</td>
+</tr>
+<tr>
+<td>EulerDeg<br>
+x</td>
+<td>number</td>
+<td>X-component.</td>
+</tr>
+<tr>
+<td>y</td>
+<td>number</td>
+<td>Y-component.</td>
+</tr>
+<tr>
+<td>z</td>
+<td>number</td>
+<td>Z-component.</td>
+</tr>
+<tr>
+<td>ComponentTransform<br>
+positionMm</td>
+<td>Vec3Mm</td>
+<td>Position in X, Y, Z mm.</td>
+</tr>
+<tr>
+<td>rotationDeg</td>
+<td>EulerDeg</td>
+<td>Rotation in X, Y, Z degrees.</td>
+</tr>
+<tr>
+<td>ComponentDimensions<br>
+widthMm</td>
+<td>number</td>
+<td>Width in mm.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in Vec3Mm, EulerDeg, ComponentTransform, ComponentDimensions. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-15">ComponentDimensions, OpticalPort</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ComponentDimensions<br>
+heightMm</td>
+<td>number</td>
+<td>Height in mm.</td>
+</tr>
+<tr>
+<td>depthMm</td>
+<td>number</td>
+<td>Depth in mm.</td>
+</tr>
+<tr>
+<td>apertureDiameterMm ?</td>
+<td>number</td>
+<td>Diameter of effective aperture in mm.</td>
+</tr>
+<tr>
+<td>frontRadiusMm ?</td>
+<td>number | null</td>
+<td>Front curvature radius mm</td>
+</tr>
+<tr>
+<td>backRadiusMm ?</td>
+<td>number | null</td>
+<td>Rear curvature radius mm</td>
+</tr>
+<tr>
+<td>centerThicknessMm ?</td>
+<td>number</td>
+<td>Center thickness mm</td>
+</tr>
+<tr>
+<td>OpticalPort<br>
+id</td>
+<td>string</td>
+<td>Identifiers</td>
+</tr>
+<tr>
+<td>label</td>
+<td>string</td>
+<td>Name on the screen</td>
+</tr>
+<tr>
+<td>localPositionMm</td>
+<td>Vec3Mm</td>
+<td>Local port position of component mm</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in ComponentDimensions, OpticalPort. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-16">OpticalPort, CoherentPhysicalComponent</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>OpticalPort<br>
+localDirection</td>
+<td>Vec3Mm</td>
+<td>Local direction vector of component</td>
+</tr>
+<tr>
+<td>CoherentPhysicalComponent<br>
+id</td>
+<td>string</td>
+<td>Identifiers</td>
+</tr>
+<tr>
+<td>label</td>
+<td>string</td>
+<td>Name on the screen</td>
+</tr>
+<tr>
+<td>reference ?</td>
+<td>string</td>
+<td>Reference strings for components or designs</td>
+</tr>
+<tr>
+<td>kind</td>
+<td>CoherentComponentKind</td>
+<td>List of target types</td>
+</tr>
+<tr>
+<td>shape</td>
+<td>ComponentShape</td>
+<td>Drawn shape of component</td>
+</tr>
+<tr>
+<td>autoTransform</td>
+<td>ComponentTransform</td>
+<td>Automatically resolved configuration</td>
+</tr>
+<tr>
+<td>manualOffset</td>
+<td>ComponentTransform</td>
+<td>Manual position and rotation relative to automatic configuration</td>
+</tr>
+<tr>
+<td>dimensions</td>
+<td>ComponentDimensions</td>
+<td>Component dimensions</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in OpticalPort, CoherentPhysicalComponent. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-17">CoherentPhysicalComponent</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoherentPhysicalComponent<br>
+dimensionConfidence</td>
+<td>DimensionConfidence</td>
+<td>Attributes Representing the Accuracy of Dimensions</td>
+</tr>
+<tr>
+<td>radialClearanceMm ?</td>
+<td>number</td>
+<td>Radial Configuration Margin in mm</td>
+</tr>
+<tr>
+<td>axialClearanceMm ?</td>
+<td>number</td>
+<td>Axial Configuration Margin in mm</td>
+</tr>
+<tr>
+<td>powerEfficiency ?</td>
+<td>number</td>
+<td>Power Efficiency: 0 to 1</td>
+</tr>
+<tr>
+<td>spectralTransfer ?</td>
+<td>SpectralTransfer</td>
+<td>Efficiency and Additional Phases by Wavelength</td>
+</tr>
+<tr>
+<td>gratingProfile ?</td>
+<td>ReflectiveGratingProfile</td>
+<td>Cross-section of the Scalar Grating</td>
+</tr>
+<tr>
+<td>rcwaGrating ?</td>
+<td>RcwaGrating</td>
+<td>Grating Shape and Properties According to RCWA</td>
+</tr>
+<tr>
+<td>refractiveIndexNd ?</td>
+<td>number</td>
+<td>Refractive Index of Line d</td>
+</tr>
+<tr>
+<td>abbeNumber ?</td>
+<td>number</td>
+<td>Abbe Number</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in CoherentPhysicalComponent. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-18">CoherentPhysicalComponent, CoherentConnection</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoherentPhysicalComponent<br>
+material ?</td>
+<td>string</td>
+<td>Material Catalog Identifier</td>
+</tr>
+<tr>
+<td>pathIds</td>
+<td>string[]</td>
+<td>Identifier of the old optical path it belongs to</td>
+</tr>
+<tr>
+<td>ports</td>
+<td>OpticalPort[]</td>
+<td>Input/Output Ports of the component</td>
+</tr>
+<tr>
+<td>metadata ?</td>
+<td>Record&lt;string, unknown&gt;</td>
+<td>Creation history and compatibility information.</td>
+</tr>
+<tr>
+<td>CoherentConnection<br>
+id</td>
+<td>string</td>
+<td>Identifiers</td>
+</tr>
+<tr>
+<td>fromComponentId</td>
+<td>string</td>
+<td>Identifier of the component at the connection end</td>
+</tr>
+<tr>
+<td>toComponentId</td>
+<td>string</td>
+<td>Identifier of the component at the connection destination</td>
+</tr>
+<tr>
+<td>pathId</td>
+<td>string</td>
+<td>Identifier of the old optical path it belongs to</td>
+</tr>
+<tr>
+<td>roundTrip ?</td>
+<td>boolean</td>
+<td>Designation to treat as a round-trip optical path</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in CoherentPhysicalComponent, CoherentConnection. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-19">CoherentConnection</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoherentConnection<br>
+fromPortId ?</td>
+<td>string</td>
+<td>Identifier of the port at the connection end</td>
+</tr>
+<tr>
+<td>toPortId ?</td>
+<td>string</td>
+<td>Identifier of the port at the connection destination</td>
+</tr>
+<tr>
+<td>distanceMm ?</td>
+<td>number</td>
+<td>Distance between Ports in mm</td>
+</tr>
+<tr>
+<td>azimuthDeg ?</td>
+<td>number</td>
+<td>Configured azimuth degree</td>
+</tr>
+<tr>
+<td>elevationDeg ?</td>
+<td>number</td>
+<td>Configured elevation degree</td>
+</tr>
+<tr>
+<td>allowReverse ?</td>
+<td>boolean</td>
+<td>Allows passage of reverse paths</td>
+</tr>
+<tr>
+<td>autoPlace ?</td>
+<td>boolean</td>
+<td>Specifies automatic configuration from the connection</td>
+</tr>
+<tr>
+<td>placementOverride ?</td>
+<td>boolean</td>
+<td>Specifies intentional configuration override</td>
+</tr>
+<tr>
+<td>variables ?</td>
+<td>Record&lt;string, unknown&gt;</td>
+<td>Fixed Parameters – Variables and Exploration Range</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in CoherentConnection. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-20">CoherentPathDefinition, CoherentBlockSequence</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoherentPathDefinition<br>
+id</td>
+<td>string</td>
+<td>Identifiers</td>
+</tr>
+<tr>
+<td>label</td>
+<td>string</td>
+<td>Name on the screen</td>
+</tr>
+<tr>
+<td>componentIds</td>
+<td>string[]</td>
+<td>Identifier for components passing through</td>
+</tr>
+<tr>
+<td>roundTrip</td>
+<td>boolean</td>
+<td>Designation to treat as a round-trip optical path</td>
+</tr>
+<tr>
+<td>throughput</td>
+<td>number</td>
+<td>Power transmission ratio</td>
+</tr>
+<tr>
+<td>CoherentBlockSequence<br>
+id</td>
+<td>string</td>
+<td>Identifiers</td>
+</tr>
+<tr>
+<td>label</td>
+<td>string</td>
+<td>Name on the screen</td>
+</tr>
+<tr>
+<td>pathId</td>
+<td>CoherentPathDefinition['id']</td>
+<td>Identifier of the old optical path it belongs to</td>
+</tr>
+<tr>
+<td>blocks</td>
+<td>unknown[]</td>
+<td>Array of design Blocks that serves as the original reference</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in CoherentPathDefinition, CoherentBlockSequence. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-21">CoherentBlockSequence</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoherentBlockSequence<br>
+manualOffset ?</td>
+<td>ComponentTransform</td>
+<td>Manual position and rotation relative to automatic configuration</td>
+</tr>
+<tr>
+<td>rootTransform</td>
+<td>ComponentTransform</td>
+<td>Actual tracking and standard configuration used for rendering</td>
+</tr>
+<tr>
+<td>rootTransformVariables ?</td>
+<td>Record&lt;string, unknown&gt;</td>
+<td>Variable items in partial system configuration</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in CoherentBlockSequence. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-61">Composite Type Configuration SequentialGroups</h2>
+<p>The next item is the complete TypeScript type for this field. When writing JSON values, do not include type notations such as type names, ?, or Record.</p>
+<pre><code>Array&lt;{
+id: string;
+label: string;
+blockIds: string[];
+pathLabel?: string;
+rootTransform?: {
+positionMm: { x: number; y: number; z: number };
+rotationDeg: { x: number; y: number; z: number };
+};
+rootTransformVariables?: Partial&lt;Record&lt;
+'positionX' | 'positionY' | 'positionZ' | 'rotationX' | 'rotationY' | 'rotationZ',
+{ value?: number; optimize?: { mode?: 'F' | 'V'; min?: number; max?: number; scale?: number } }
+&gt;&gt;;
+}&gt;</code></pre>
+<p>Ensure that the id of each reference exists; positionMm should be in mm, rotationDeg should be in deg, and the mode of optimize should be F or V. If the identifier is changed, update the references accordingly.</p>

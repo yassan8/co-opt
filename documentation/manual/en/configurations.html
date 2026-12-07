@@ -1,0 +1,26 @@
+<h1>Create and compare configurations</h1>
+<!-- data/table-configuration.ts, src/ui/components/ConfigurationSection.tsx, ui/configuration-handlers.ts -->
+<p>Use Active configuration in the navigator to switch the design state. Open Design Intent → Configuration comparison to create a configuration and compare values.</p>
+<h2 id="s1-9">Adding a configuration to compare design states</h2>
+<figure>
+<img src="../images/en-config-create.png" loading="lazy" alt="Enter a configuration name and choose Create.">
+<figcaption>Enter a configuration name and choose Create.</figcaption>
+</figure>
+<p>A configuration stores one design state within a project. Use separate configurations for a zoom lens at wide and telephoto settings, or for a design before and after an adjustment. Both can be evaluated against the same requirements.</p>
+<ol><li>Open Config, select the state you want to copy and click Add configuration. The new state inherits the source, field and optical design blocks from the selected state.</li>
+<li>Enter a name such as “Tele comparison” and choose Create. The new row becomes active. Choose Cancel or press Esc to dismiss the form.</li>
+<li>Change a parameter such as a lens spacing in the new state. Select the original row to compare the two designs. Requirements are shared across the project. Check which configuration each requirement evaluates.</li>
+<li>Choose File → Save to export both configurations. Reopen the JSON and check that the names and spacings match each state.</li>
+</ol>
+<h2 id="s1-10">Use the configuration management menu.</h2>
+<figure>
+<img src="../images/en-config-list.png" loading="lazy" alt="Configuration comparison with a row for each parameter of the selected optical system.">
+<figcaption>Configuration comparison with a row for each parameter of the selected optical system.</figcaption>
+</figure>
+<p>The "More" section refers to the management operations for the selected configuration. The copied configuration can be easily compared by limiting the differences to only the original design. For example, only the Gap to the image plane can be changed, while the Source and Field remain the same.</p>
+<ol><li>Select a comparison basis to copy the configuration.</li>
+<li>Rename the copied configuration and record the Block and parameters that have been changed.</li>
+<li>Change the design values and re-run the same analysis. If the previous plot is still present, press “Show” again.</li>
+<li>Save both configurations. After reloading, confirm that the configurations have been switched.</li>
+</ol>
+<p>The creation and update times are saved in the metadata. Just the time does not provide enough information to explain the changes made to the design. The reasons for the changes should be managed together with the design name and any notes. “Locked” indicates the protected state of the configuration, but it does not mean that the entire file is encrypted or protected from tampering.</p>

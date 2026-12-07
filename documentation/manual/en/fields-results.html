@@ -1,0 +1,352 @@
+<h1>Path and reconstruction result fields</h1>
+<!-- analysis/coherent-assembly.ts, analysis/port-routed-trace.ts -->
+<h2 id="s8-55">PortRouteMetrics</h2>
+<p>This table contains calculated results. Recalculate them from the design inputs when you reopen a project.</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PortRouteMetrics<br>
+routeId</td>
+<td>string</td>
+<td>Identifiers of the evaluated paths.</td>
+</tr>
+<tr>
+<td>routeLabel</td>
+<td>string</td>
+<td>Names of the evaluated paths.</td>
+</tr>
+<tr>
+<td>detectorId</td>
+<td>string</td>
+<td>Identifiers of the light receiving detectors.</td>
+</tr>
+<tr>
+<td>valid</td>
+<td>boolean</td>
+<td>Whether the calculation results are valid</td>
+</tr>
+<tr>
+<td>reachedRays</td>
+<td>number</td>
+<td>Number of rays reaching the detector.</td>
+</tr>
+<tr>
+<td>launchedRays</td>
+<td>number</td>
+<td>Number of rays emitted.</td>
+</tr>
+<tr>
+<td>oplMm</td>
+<td>number</td>
+<td>Representative optical path length in mm.</td>
+</tr>
+<tr>
+<td>centroidXmm</td>
+<td>number</td>
+<td>X-axis coordinate of the light receiving center in mm.</td>
+</tr>
+<tr>
+<td>centroidYmm</td>
+<td>number</td>
+<td>Y-axis coordinate of the light receiving center in mm.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in PortRouteMetrics. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-56">PortRouteMetrics, CoherentSurfaceSimulationResult</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PortRouteMetrics<br>
+spotRmsMm</td>
+<td>number</td>
+<td>RMS radius of the light receiving points in mm.</td>
+</tr>
+<tr>
+<td>wavefrontRmsUm</td>
+<td>number</td>
+<td>Wavefront RMS µm</td>
+</tr>
+<tr>
+<td>strehl</td>
+<td>number</td>
+<td>Strain evaluation using Maréchal approximation</td>
+</tr>
+<tr>
+<td>mtf</td>
+<td>number</td>
+<td>MTF under specified conditions</td>
+</tr>
+<tr>
+<td>receivedPowerW</td>
+<td>number</td>
+<td>Photometric power W</td>
+</tr>
+<tr>
+<td>failureReason ?</td>
+<td>string</td>
+<td>Reason for invalidation</td>
+</tr>
+<tr>
+<td>CoherentSurfaceSimulationResult<br>
+width</td>
+<td>number</td>
+<td>Number of samples in the X-direction of the result</td>
+</tr>
+<tr>
+<td>height</td>
+<td>number</td>
+<td>Number of samples in the Y-direction of the result</td>
+</tr>
+<tr>
+<td>xMm</td>
+<td>number[]</td>
+<td>Horizontal position mm</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in PortRouteMetrics, CoherentSurfaceSimulationResult. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-57">CoherentSurfaceSimulationResult</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoherentSurfaceSimulationResult<br>
+yMm</td>
+<td>number[]</td>
+<td>Vertical position mm</td>
+</tr>
+<tr>
+<td>targetHeightUm</td>
+<td>number[]</td>
+<td>Input Target height µm for comparison</td>
+</tr>
+<tr>
+<td>recoveredHeightUm</td>
+<td>number[]</td>
+<td>Restored height µm</td>
+</tr>
+<tr>
+<td>detectedRidgeY</td>
+<td>number[]</td>
+<td>Y-position of the detected delay peak</td>
+</tr>
+<tr>
+<td>ridgeBreakBefore</td>
+<td>boolean[]</td>
+<td>Discontinuity position of the ridge</td>
+</tr>
+<tr>
+<td>ridgeConfidence</td>
+<td>number[]</td>
+<td>Reliability of peaks in each column</td>
+</tr>
+<tr>
+<td>meanRidgeConfidence</td>
+<td>number</td>
+<td>Average reliability of ridges</td>
+</tr>
+<tr>
+<td>spectralSampleCount</td>
+<td>number</td>
+<td>Actual number of spectral samples</td>
+</tr>
+<tr>
+<td>xSampleIntervalMm</td>
+<td>number</td>
+<td>Lateral stepping of the target in mm</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in CoherentSurfaceSimulationResult. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-58">CoherentSurfaceSimulationResult</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoherentSurfaceSimulationResult<br>
+samplesPerTargetPeriod</td>
+<td>number | null</td>
+<td>Number of samples per target cycle</td>
+</tr>
+<tr>
+<td>detectorHeightStepUm</td>
+<td>number</td>
+<td>Pixel stepping of the depth axis in µm</td>
+</tr>
+<tr>
+<td>signalCoverageFraction</td>
+<td>number</td>
+<td>Ratio of Camera columns with signals</td>
+</tr>
+<tr>
+<td>cameraReferenceColumn</td>
+<td>number | null</td>
+<td>Camera column used as reference</td>
+</tr>
+<tr>
+<td>cameraReferenceXmm</td>
+<td>number | null</td>
+<td>Physical X-position of the reference column in mm</td>
+</tr>
+<tr>
+<td>carrierCyclesPerPixel</td>
+<td>number</td>
+<td>Number of carrier cycles per pixel</td>
+</tr>
+<tr>
+<td>carrierAliased</td>
+<td>boolean</td>
+<td>Characteristic ray return determination</td>
+</tr>
+<tr>
+<td>coherenceEnvelopeFwhmUm ?</td>
+<td>number</td>
+<td>Half-width of the envelope line in µm</td>
+</tr>
+<tr>
+<td>envelopeSamplesPerFwhm ?</td>
+<td>number</td>
+<td>Number of pixels per half-width of the envelope line</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-59">CoherentSurfaceSimulationResult</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoherentSurfaceSimulationResult<br>
+flatReferenceApplied ?</td>
+<td>boolean</td>
+<td>State where the flat reference is applied</td>
+</tr>
+<tr>
+<td>measurementSampleCount</td>
+<td>number | null</td>
+<td>Number of light receiving samples used for measurement</td>
+</tr>
+<tr>
+<td>samplingLimited</td>
+<td>boolean</td>
+<td>Determination with sampling limitations</td>
+</tr>
+<tr>
+<td>intensityWPerPixel</td>
+<td>Float64Array</td>
+<td>Power per pixel in W</td>
+</tr>
+<tr>
+<td>normalizedIntensity</td>
+<td>Float64Array</td>
+<td>Normalized intensity</td>
+</tr>
+<tr>
+<td>coherenceEnvelope</td>
+<td>Float64Array</td>
+<td>Coherence envelope line</td>
+</tr>
+<tr>
+<td>maxIntensityWPerPixel</td>
+<td>number</td>
+<td>Maximum value of pixel power in W</td>
+</tr>
+<tr>
+<td>integratedPowerW</td>
+<td>number</td>
+<td>Integrated power in W</td>
+</tr>
+<tr>
+<td>rmsHeightErrorUm</td>
+<td>number</td>
+<td>RMS height error in µm</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-60">CoherentSurfaceSimulationResult</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoherentSurfaceSimulationResult<br>
+maxAbsHeightErrorUm</td>
+<td>number</td>
+<td>Maximum absolute height error in µm</td>
+</tr>
+<tr>
+<td>propagatingFraction</td>
+<td>number</td>
+<td>Proportion of the transmitted spectrum</td>
+</tr>
+<tr>
+<td>objectOpticalPathMm</td>
+<td>number</td>
+<td>Optical path length on the measuring side in mm</td>
+</tr>
+<tr>
+<td>referenceOpticalPathMm</td>
+<td>number</td>
+<td>Optical path length on the reference side in mm</td>
+</tr>
+<tr>
+<td>opticalPathDifferenceMm</td>
+<td>number</td>
+<td>Optical path difference in mm</td>
+</tr>
+<tr>
+<td>warningMessages</td>
+<td>string[]</td>
+<td>List of computational warnings</td>
+</tr>
+</tbody>
+</table>
+</div>

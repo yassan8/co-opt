@@ -1,0 +1,114 @@
+<h1>Wavefront map and Zernike coefficients</h1>
+<!-- src/app/WavefrontAnalysisPage.tsx -->
+<h2 id="s2-19">Wavefront map — setup and procedure</h2>
+<figure>
+<img src="../images/f772b52ed710.png" alt="Figure 35. Wavefront map settings" loading="lazy">
+<figcaption>
+<p>Figure 35. Wavefront map settings</p>
+</figcaption>
+</figure>
+<p>Display the OPD of the entire pupil area using 3D Surface or Heatmap. Select an object, and confirm the reference and removal mode.</p>
+<ol><li>Open OPD from the Analysis menu or Navigator.</li>
+<li>Check the Active Configuration, Source, and Field settings. Open Options, and set Object, Plot type, Pupil sampling, and Wavefront.</li>
+<li>Press “Show”. Wait for the calculation to complete.</li>
+</ol>
+<p>The screenshots show the settings for this singlet: front and rear radii +50 and −50 mm, center thickness 5 mm, N-BK7 glass, stop diameter 10 mm, and a 47.54 mm gap to the image plane. The field angles are 0° and 5°. Most diffraction examples use a 32 × 32 pupil grid to demonstrate the controls.</p>
+<p>Removing piston, tilt, and defocus does not change the optical system; it changes the evaluation criteria. Do not interpret the wavefronts that are easily removed as an improvement in the actual image position.</p>
+<h2 id="s2-20">Wavefront map — interpreting the results</h2>
+<figure>
+<img src="../images/a63e382d340b.png" alt="Figure 36. Wavefront map results" loading="lazy">
+<figcaption>
+<p>Figure 36. Wavefront map results</p>
+</figcaption>
+</figure>
+<p>Not only look at the peaks, but also the effective and defective areas of the pupil. Fixing the color scale of the Heatmap makes it easier to compare configurations.</p>
+<h3>Try different calculation conditions to verify the results.</h3>
+<p>Save the initial results, and next, change only one condition. Limit the wavelength to Primary, change the field from within the axis to outside the axis, or increase the sampling level. Confirm that changes in results correspond to changes in input parameters before modifying the design.</p>
+<p>Since past diagrams may remain after completion, rerun the process after making changes to the input. If the calculation fails, the light ray cannot be tracked, the aperture clips the ray, or there is no reference point, then the numerical value 0 does not have the same meaning. Record the status and any missing values.</p>
+<h2 id="s5-7">OPD and Wavefront Aberration</h2>
+<h3>Optical Path Difference Relative to the Reference Wavefront</h3>
+<p>OPD is not merely a variation in optical path length, but rather the optical path difference relative to a specified reference wavefront. co-opt includes paths related to the optical path length difference, the reference spherical surface, and the exit pupil. The definition of the reference and pupil affects OPD representation and PSF. When the focal position on the image plane changes, the defocus component of the same lens also changes.</p>
+<div class="table-wrap"><table>
+<caption>
+<p>Figure 63. From wavefront error to PSF and MTF</p>
+</caption>
+
+<thead>
+<tr>
+<th><p><strong>Complex pupil</strong></p>
+<p><span class="math display">\[P = A\text{exp}(i2\pi W)\]</span></p></th>
+<th><p><strong>Point spread function</strong></p>
+<p><span class="math display">\[\text{PSF} \propto \left| \text{FFT}(P) \right|^{2}\]</span></p></th>
+<th><p><strong>Modulation transfer</strong></p>
+<p><span class="math display">\[\text{MTF} = \left| \text{OTF} \right|\]</span></p></th>
+</tr>
+</thead>
+<tbody>
+</tbody>
+</table>
+</div>
+<p><span class="math display">\[W_{i}\text{ (waves)} = \frac{\text{OPD}_{i}\text{ (µm)}}{\lambda\text{ (µm)}}\]</span></p>
+<p><span class="math display">\[\text{RMS}_{W} = \sqrt{\text{mean}\left( \left( W - \text{mean}(W) \right)^{2} \right)}\]</span></p>
+<p><span class="math display">\[\text{PV} = \text{max}(W) - \text{min}(W)\]</span></p>
+<p>OPD_RMS_WAVES uses finite OPD samples within the pupil to return the root mean square value after removing the average. Removing the average corresponds to removing piston effects, but it does not necessarily mean removing tilt and defocus effects as well. Align the removal settings on the screen with the definition of the operand.</p>
+<h3>OPD Fan and OPD Map</h3>
+<p>OPD Fan evaluates the cross-section of the pupil, while OPD Map evaluates the entire pupil. Even if the cross-section is good, significant aberrations may still remain outside the cross-section. The Map starts with a coarse grid for initial inspection, and the density is increased during the stage where higher-order aberrations and changes at the apertures are identified.</p>
+<p>Failed rays, points outside the pupil, and occluded points must be distinguished from valid wavefront samples. The values set to zero and the points where the physical OPD is 0 are not the same. If the principal ray or reference ray cannot be tracked, first check whether the reference sphere is properly defined.</p>
+<h2 id="s5-8">Interpreting Zernike coefficients</h2>
+<h3>Represent the wavefront as the sum of base functions</h3>
+<p><span class="math display">\[W(\rho,\theta) \approx \sum_{j}^{}{c_{j}Z_{j}(\rho,\theta)}\]</span></p>
+<p>Approximate the wavefront using a function on the normalized radius ρ and azimuth angle θ, and separate components such as piston, tilt, defocus, non-point, coma, etc. The coefficients vary depending on the unit, normalization of the base, pupil region, terms to be removed, and adopted degree.</p>
+<p>The concept of weighted least squares is to minimize the sum of squared differences between the sample values and the reconstructed wavefront. Even if the pupil is orthogonal with a circular perfect pupil, the independence between coefficients changes in a pupil with occlusion or aberration. Read the RMS from the coefficients separately from the RMS of the residuals on the sample.</p>
+<h3>Notes on the numbering system in the current code</h3>
+<p>JavaScript’s jToNM starts at 0, and m is arranged from -n to +n in steps of 2. The old nollToNM_deprecated starts at 1 in this arrangement; defocus (n=2, m=0) would be numbered 5. The description section for Requirements should also be numbered 5. However, Native’s noll_to_nm sorts the values in ascending order of |m|, so the defocus will be ranked as 4th. Do not assume that the terms with the same name, such as “Noll”, refer to the same concept.</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Components of (n,m)</strong></th>
+<th><strong>JS starts with 0</strong></th>
+<th><strong>Old JS starts with 1</strong></th>
+<th><strong>Native</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>(0,0) Piston</td>
+<td>0</td>
+<td>1</td>
+<td>1</td>
+</tr>
+<tr>
+<td>(1,−1) Y-Tilt</td>
+<td>1</td>
+<td>2</td>
+<td>2</td>
+</tr>
+<tr>
+<td>(1,+1) X-Tilt</td>
+<td>2</td>
+<td>3</td>
+<td>3</td>
+</tr>
+<tr>
+<td>(2,−2) Non-point</td>
+<td>3</td>
+<td>4</td>
+<td>5</td>
+</tr>
+<tr>
+<td>(2,0) Defocus</td>
+<td>4</td>
+<td>5</td>
+<td>4</td>
+</tr>
+<tr>
+<td>(2,+2) Non-point</td>
+<td>5</td>
+<td>6</td>
+<td>6</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>In ZERN_COEFF, the Unit, Sampling, and coefficient numbers are recorded. Number 0 represents the combined value of the coefficients excluding the piston and tilt terms; it is not a separate coefficient number 0. The correspondence to OpTaliX and Zemax is done solely by numbers; it also involves matching (n,m), polynomials, normalization, and symbols.</p>

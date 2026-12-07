@@ -1,0 +1,40 @@
+<h1>変調伝達関数（MTF）</h1>
+<!-- evaluation/mtf-plot.ts, src/app/MtfAnalysisPage.tsx -->
+<h2 id="methods">計算法を選んで比較する</h2>
+<p>［オプション］の［Method］で Hopkins-TCC または Legacy OTF Axis を選び、同じ波長・視野・瞳サンプリングで再計算します。横軸は空間周波数（lp/mm）、縦軸は正規化した変調度です。視野による変化は<a href="field-mtf.html">視野別MTF</a>、デフォーカスに対する変化は<a href="focus-mtf.html">スルーフォーカスMTF</a>で調べます。</p>
+<h2 id="s2-23">空間周波数伝達の設定と操作</h2>
+<figure>
+<img src="../images/311878c59206.png" alt="図39 空間周波数伝達の設定画面" loading="lazy">
+<figcaption>
+<p>図39　空間周波数伝達の設定画面</p>
+</figcaption>
+</figure>
+<p>縞のコントラストをどの空間周波数まで伝えるか調べます。lp/mmは像側の線対数/mmです。</p>
+<ol><li>［解析］メニューまたはナビゲーターから［MTF］を開きます。</li>
+<li>使用する構成、光源、視野を確認します。［オプション］を開き、Max frequency、瞳サンプリング、計算法、波面を設定します。</li>
+<li>表示ボタンをクリックして、計算結果を確認します。</li>
+</ol>
+<h2 id="s2-24">空間周波数伝達の結果の読み方</h2>
+<figure>
+<img src="../images/79c5564bff45.png" alt="図40 空間周波数伝達の解析結果" loading="lazy">
+<figcaption>
+<p>図40　空間周波数伝達の解析結果</p>
+</figcaption>
+</figure>
+<p>周波数0付近の正規化と、Meridional/Sagittal曲線を読みます。1点の最大値だけでなく、要求する周波数での値を比較します。</p>
+<p>Hopkins系の瞳自己相関とLegacy OTF Axisでは計算の経路が異なります。瞳、除去モード、合成重みを合わせて比較します。</p>
+<h2 id="s5-10">MTFを評価する</h2>
+<h3>MTFと方向</h3>
+<p>MTFは像に伝わるコントラストを空間周波数ごとに示します。0周波数を1に規格化し、周波数が高くなるにつれて細部のコントラストが低下します。MTFTはタンジェンシャル、MTFSはサジタル、MTFAは両者の平均を評価します。非対称な系ではグラフの方向定義を確認します。</p>
+<p><span class="math display">\[\text{OTF} = \frac{\text{FFT}\left( \text{PSF} \right)}{\text{FFT}\left( \text{PSF} \right)(0)}\]</span></p>
+<p><span class="math display">\[\text{MTF} = \left| \text{OTF} \right|\]</span></p>
+<h3>現行の計算経路</h3>
+<p>MTFは、PSFをフーリエ変換して求める方法と、複素瞳をずらして自己相関を求める方法（Malacara/Hopkins型）で計算できます。通常は瞳の自己相関を優先します。計算オプションや実行環境によって離散化の方法が異なります。</p>
+<p><span class="math display">\[\text{OTF}(s) \propto \iint_{}^{}{P(u,v)P^{*}\left( u + s_{x},v + s_{y} \right)\text{ d}u\text{ d}v}\]</span></p>
+<p>瞳をずらす距離は周波数に対応し、重なり領域が小さくなると高周波の計算がサンプリングに敏感になります。折れ曲がりや細かな振動が出たときはグリッドと周波数点数を増やし、同じ形が残るか確認します。</p>
+<h3>回折限界と検出器</h3>
+<p><span class="math display">\[f_{c} = \frac{1}{\lambda\text{ F\#}}\]</span></p>
+<p><span class="math display">\[f_{\text{Nyquist}} = \frac{1}{2p}\]</span></p>
+<p>f꜀は円形瞳の近軸的な非干渉結像の目安で、λをmmにするとlp/mmになります。fNyquistのpは画素ピッチmmです。光学MTFだけでセンサーや画像処理まで含めた性能を表したことにはなりません。</p>
+<h3>比較手順</h3>
+<p>視野、波長と重み、Fナンバー、焦点位置、瞳のサンプル、方向、評価周波数をそろえます。ZemaxにはFFT、Huygens、幾何学的手法などがあるため、解析名MTFだけで比較しません。[R03]</p>

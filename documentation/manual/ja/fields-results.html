@@ -1,0 +1,349 @@
+<h1>光路計算・復元結果の保存項目</h1>
+<!-- analysis/coherent-assembly.ts, analysis/port-routed-trace.ts -->
+<h2 id="s8-55">PortRouteMetrics</h2>
+<p>この表には計算結果が入ります。結果を再現するときは、元の設計条件で再計算します。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PortRouteMetrics<br>
+routeId</td>
+<td>string</td>
+<td>評価した経路識別子</td>
+</tr>
+<tr>
+<td>routeLabel</td>
+<td>string</td>
+<td>評価した経路名</td>
+</tr>
+<tr>
+<td>detectorId</td>
+<td>string</td>
+<td>受光Detector識別子</td>
+</tr>
+<tr>
+<td>valid</td>
+<td>boolean</td>
+<td>計算結果が有効か</td>
+</tr>
+<tr>
+<td>reachedRays</td>
+<td>number</td>
+<td>Detector到達光線数</td>
+</tr>
+<tr>
+<td>launchedRays</td>
+<td>number</td>
+<td>放出した光線数</td>
+</tr>
+<tr>
+<td>oplMm</td>
+<td>number</td>
+<td>代表光路長 mm</td>
+</tr>
+<tr>
+<td>centroidXmm</td>
+<td>number</td>
+<td>受光重心X mm</td>
+</tr>
+<tr>
+<td>centroidYmm</td>
+<td>number</td>
+<td>受光重心Y mm</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-56">PortRouteMetrics CoherentSurfaceSimulationResult</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PortRouteMetrics<br>
+spotRmsMm</td>
+<td>number</td>
+<td>受光点群のRMS半径 mm</td>
+</tr>
+<tr>
+<td>wavefrontRmsUm</td>
+<td>number</td>
+<td>波面RMS µm</td>
+</tr>
+<tr>
+<td>strehl</td>
+<td>number</td>
+<td>Maréchal近似等のストレール評価</td>
+</tr>
+<tr>
+<td>mtf</td>
+<td>number</td>
+<td>指定条件のMTF</td>
+</tr>
+<tr>
+<td>receivedPowerW</td>
+<td>number</td>
+<td>受光パワー W</td>
+</tr>
+<tr>
+<td>failureReason ?</td>
+<td>string</td>
+<td>無効になった理由</td>
+</tr>
+<tr>
+<td>CoherentSurfaceSimulationResult<br>
+width</td>
+<td>number</td>
+<td>結果のX方向サンプル数</td>
+</tr>
+<tr>
+<td>height</td>
+<td>number</td>
+<td>結果のY方向サンプル数</td>
+</tr>
+<tr>
+<td>xMm</td>
+<td>number[]</td>
+<td>横位置 mm</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-57">CoherentSurfaceSimulationResult</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoherentSurfaceSimulationResult<br>
+yMm</td>
+<td>number[]</td>
+<td>縦位置 mm</td>
+</tr>
+<tr>
+<td>targetHeightUm</td>
+<td>number[]</td>
+<td>比較用の入力Target高さ µm</td>
+</tr>
+<tr>
+<td>recoveredHeightUm</td>
+<td>number[]</td>
+<td>復元した高さ µm</td>
+</tr>
+<tr>
+<td>detectedRidgeY</td>
+<td>number[]</td>
+<td>検出した遅延ピークのY位置</td>
+</tr>
+<tr>
+<td>ridgeBreakBefore</td>
+<td>boolean[]</td>
+<td>リッジの不連続位置</td>
+</tr>
+<tr>
+<td>ridgeConfidence</td>
+<td>number[]</td>
+<td>各列のピーク信頼度</td>
+</tr>
+<tr>
+<td>meanRidgeConfidence</td>
+<td>number</td>
+<td>平均のリッジ信頼度</td>
+</tr>
+<tr>
+<td>spectralSampleCount</td>
+<td>number</td>
+<td>実際の分光サンプル数</td>
+</tr>
+<tr>
+<td>xSampleIntervalMm</td>
+<td>number</td>
+<td>Targetの横方向刻み mm</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-58">CoherentSurfaceSimulationResult</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoherentSurfaceSimulationResult<br>
+samplesPerTargetPeriod</td>
+<td>number | null</td>
+<td>Target周期当たりのサンプル数</td>
+</tr>
+<tr>
+<td>detectorHeightStepUm</td>
+<td>number</td>
+<td>深さ軸の画素刻み µm</td>
+</tr>
+<tr>
+<td>signalCoverageFraction</td>
+<td>number</td>
+<td>信号のあるCamera列の割合</td>
+</tr>
+<tr>
+<td>cameraReferenceColumn</td>
+<td>number | null</td>
+<td>基準としたCamera列</td>
+</tr>
+<tr>
+<td>cameraReferenceXmm</td>
+<td>number | null</td>
+<td>基準列の物理X位置 mm</td>
+</tr>
+<tr>
+<td>carrierCyclesPerPixel</td>
+<td>number</td>
+<td>1画素当たりのキャリア周期数</td>
+</tr>
+<tr>
+<td>carrierAliased</td>
+<td>boolean</td>
+<td>キャリアの折返し判定</td>
+</tr>
+<tr>
+<td>coherenceEnvelopeFwhmUm ?</td>
+<td>number</td>
+<td>包絡線の半値全幅 µm</td>
+</tr>
+<tr>
+<td>envelopeSamplesPerFwhm ?</td>
+<td>number</td>
+<td>包絡線半値全幅当たりの画素数</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-59">CoherentSurfaceSimulationResult</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoherentSurfaceSimulationResult<br>
+flatReferenceApplied ?</td>
+<td>boolean</td>
+<td>フラット参照を適用した状態</td>
+</tr>
+<tr>
+<td>measurementSampleCount</td>
+<td>number | null</td>
+<td>測定を構成した受光サンプル数</td>
+</tr>
+<tr>
+<td>samplingLimited</td>
+<td>boolean</td>
+<td>サンプリングに制限された判定</td>
+</tr>
+<tr>
+<td>intensityWPerPixel</td>
+<td>Float64Array</td>
+<td>画素当たりパワー W</td>
+</tr>
+<tr>
+<td>normalizedIntensity</td>
+<td>Float64Array</td>
+<td>正規化強度</td>
+</tr>
+<tr>
+<td>coherenceEnvelope</td>
+<td>Float64Array</td>
+<td>コヒーレンス包絡線</td>
+</tr>
+<tr>
+<td>maxIntensityWPerPixel</td>
+<td>number</td>
+<td>画素パワーの最大値 W</td>
+</tr>
+<tr>
+<td>integratedPowerW</td>
+<td>number</td>
+<td>積分パワー W</td>
+</tr>
+<tr>
+<td>rmsHeightErrorUm</td>
+<td>number</td>
+<td>高さ誤差のRMS µm</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-60">CoherentSurfaceSimulationResult</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoherentSurfaceSimulationResult<br>
+maxAbsHeightErrorUm</td>
+<td>number</td>
+<td>高さ絶対誤差の最大値 µm</td>
+</tr>
+<tr>
+<td>propagatingFraction</td>
+<td>number</td>
+<td>伝搬するスペクトルの割合</td>
+</tr>
+<tr>
+<td>objectOpticalPathMm</td>
+<td>number</td>
+<td>測定側の光路長 mm</td>
+</tr>
+<tr>
+<td>referenceOpticalPathMm</td>
+<td>number</td>
+<td>参照側の光路長 mm</td>
+</tr>
+<tr>
+<td>opticalPathDifferenceMm</td>
+<td>number</td>
+<td>光路差 mm</td>
+</tr>
+<tr>
+<td>warningMessages</td>
+<td>string[]</td>
+<td>計算上の警告一覧</td>
+</tr>
+</tbody>
+</table>
+</div>

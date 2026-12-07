@@ -1,0 +1,476 @@
+<h1>部品と配置の保存項目</h1>
+<!-- analysis/coherent-assembly.ts, data/table-configuration.ts -->
+<h2 id="s8-14">Vec3Mm EulerDeg ComponentTransform ComponentDimensions</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Vec3Mm<br>
+x</td>
+<td>number</td>
+<td>X成分</td>
+</tr>
+<tr>
+<td>y</td>
+<td>number</td>
+<td>Y成分</td>
+</tr>
+<tr>
+<td>z</td>
+<td>number</td>
+<td>Z成分</td>
+</tr>
+<tr>
+<td>EulerDeg<br>
+x</td>
+<td>number</td>
+<td>X成分</td>
+</tr>
+<tr>
+<td>y</td>
+<td>number</td>
+<td>Y成分</td>
+</tr>
+<tr>
+<td>z</td>
+<td>number</td>
+<td>Z成分</td>
+</tr>
+<tr>
+<td>ComponentTransform<br>
+positionMm</td>
+<td>Vec3Mm</td>
+<td>位置のX Y Z mm</td>
+</tr>
+<tr>
+<td>rotationDeg</td>
+<td>EulerDeg</td>
+<td>回転のX Y Z deg</td>
+</tr>
+<tr>
+<td>ComponentDimensions<br>
+widthMm</td>
+<td>number</td>
+<td>幅 mm</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-15">ComponentDimensions OpticalPort</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ComponentDimensions<br>
+heightMm</td>
+<td>number</td>
+<td>高さ mm</td>
+</tr>
+<tr>
+<td>depthMm</td>
+<td>number</td>
+<td>奥行き mm</td>
+</tr>
+<tr>
+<td>apertureDiameterMm ?</td>
+<td>number</td>
+<td>有効開口の直径 mm</td>
+</tr>
+<tr>
+<td>frontRadiusMm ?</td>
+<td>number | null</td>
+<td>前面曲率半径 mm</td>
+</tr>
+<tr>
+<td>backRadiusMm ?</td>
+<td>number | null</td>
+<td>後面曲率半径 mm</td>
+</tr>
+<tr>
+<td>centerThicknessMm ?</td>
+<td>number</td>
+<td>中心厚 mm</td>
+</tr>
+<tr>
+<td>OpticalPort<br>
+id</td>
+<td>string</td>
+<td>識別子</td>
+</tr>
+<tr>
+<td>label</td>
+<td>string</td>
+<td>画面上の名称</td>
+</tr>
+<tr>
+<td>localPositionMm</td>
+<td>Vec3Mm</td>
+<td>部品の局所ポート位置 mm</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-16">OpticalPort CoherentPhysicalComponent</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>OpticalPort<br>
+localDirection</td>
+<td>Vec3Mm</td>
+<td>部品の局所方向ベクトル</td>
+</tr>
+<tr>
+<td>CoherentPhysicalComponent<br>
+id</td>
+<td>string</td>
+<td>識別子</td>
+</tr>
+<tr>
+<td>label</td>
+<td>string</td>
+<td>画面上の名称</td>
+</tr>
+<tr>
+<td>reference ?</td>
+<td>string</td>
+<td>部品や設計の参照文字列</td>
+</tr>
+<tr>
+<td>kind</td>
+<td>CoherentComponentKind</td>
+<td>対象の種類を選ぶ列挙値</td>
+</tr>
+<tr>
+<td>shape</td>
+<td>ComponentShape</td>
+<td>部品の描画形状</td>
+</tr>
+<tr>
+<td>autoTransform</td>
+<td>ComponentTransform</td>
+<td>自動的に解決された配置</td>
+</tr>
+<tr>
+<td>manualOffset</td>
+<td>ComponentTransform</td>
+<td>自動配置に対する手動の位置と回転</td>
+</tr>
+<tr>
+<td>dimensions</td>
+<td>ComponentDimensions</td>
+<td>部品寸法</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-17">CoherentPhysicalComponent</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoherentPhysicalComponent<br>
+dimensionConfidence</td>
+<td>DimensionConfidence</td>
+<td>寸法の確かさを表す属性</td>
+</tr>
+<tr>
+<td>radialClearanceMm ?</td>
+<td>number</td>
+<td>半径方向の配置余裕 mm</td>
+</tr>
+<tr>
+<td>axialClearanceMm ?</td>
+<td>number</td>
+<td>軸方向の配置余裕 mm</td>
+</tr>
+<tr>
+<td>powerEfficiency ?</td>
+<td>number</td>
+<td>パワー効率 0から1</td>
+</tr>
+<tr>
+<td>spectralTransfer ?</td>
+<td>SpectralTransfer</td>
+<td>波長別の効率と追加位相</td>
+</tr>
+<tr>
+<td>gratingProfile ?</td>
+<td>ReflectiveGratingProfile</td>
+<td>スカラー格子の溝断面</td>
+</tr>
+<tr>
+<td>rcwaGrating ?</td>
+<td>RcwaGrating</td>
+<td>RCWAの格子形状と物性</td>
+</tr>
+<tr>
+<td>refractiveIndexNd ?</td>
+<td>number</td>
+<td>d線の屈折率</td>
+</tr>
+<tr>
+<td>abbeNumber ?</td>
+<td>number</td>
+<td>アッベ数</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-18">CoherentPhysicalComponent CoherentConnection</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoherentPhysicalComponent<br>
+material ?</td>
+<td>string</td>
+<td>材料カタログの識別名</td>
+</tr>
+<tr>
+<td>pathIds</td>
+<td>string[]</td>
+<td>所属する旧光路の識別子</td>
+</tr>
+<tr>
+<td>ports</td>
+<td>OpticalPort[]</td>
+<td>部品の入出力ポート</td>
+</tr>
+<tr>
+<td>metadata ?</td>
+<td>Record&lt;string, unknown&gt;</td>
+<td>作成履歴や互換情報</td>
+</tr>
+<tr>
+<td>CoherentConnection<br>
+id</td>
+<td>string</td>
+<td>識別子</td>
+</tr>
+<tr>
+<td>fromComponentId</td>
+<td>string</td>
+<td>接続元の部品識別子</td>
+</tr>
+<tr>
+<td>toComponentId</td>
+<td>string</td>
+<td>接続先の部品識別子</td>
+</tr>
+<tr>
+<td>pathId</td>
+<td>string</td>
+<td>所属する旧光路の識別子</td>
+</tr>
+<tr>
+<td>roundTrip ?</td>
+<td>boolean</td>
+<td>往復光路として扱う指定</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-19">CoherentConnection</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoherentConnection<br>
+fromPortId ?</td>
+<td>string</td>
+<td>接続元ポートの識別子</td>
+</tr>
+<tr>
+<td>toPortId ?</td>
+<td>string</td>
+<td>接続先ポートの識別子</td>
+</tr>
+<tr>
+<td>distanceMm ?</td>
+<td>number</td>
+<td>ポート間の距離 mm</td>
+</tr>
+<tr>
+<td>azimuthDeg ?</td>
+<td>number</td>
+<td>配置方位角 deg</td>
+</tr>
+<tr>
+<td>elevationDeg ?</td>
+<td>number</td>
+<td>配置仰角 deg</td>
+</tr>
+<tr>
+<td>allowReverse ?</td>
+<td>boolean</td>
+<td>逆方向の経路通過を許します</td>
+</tr>
+<tr>
+<td>autoPlace ?</td>
+<td>boolean</td>
+<td>接続から自動配置する指定</td>
+</tr>
+<tr>
+<td>placementOverride ?</td>
+<td>boolean</td>
+<td>意図的な配置上書きの指定</td>
+</tr>
+<tr>
+<td>variables ?</td>
+<td>Record&lt;string, unknown&gt;</td>
+<td>パラメーターの固定 可変と探索範囲</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-20">CoherentPathDefinition CoherentBlockSequence</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoherentPathDefinition<br>
+id</td>
+<td>string</td>
+<td>識別子</td>
+</tr>
+<tr>
+<td>label</td>
+<td>string</td>
+<td>画面上の名称</td>
+</tr>
+<tr>
+<td>componentIds</td>
+<td>string[]</td>
+<td>通過する部品の識別子</td>
+</tr>
+<tr>
+<td>roundTrip</td>
+<td>boolean</td>
+<td>往復光路として扱う指定</td>
+</tr>
+<tr>
+<td>throughput</td>
+<td>number</td>
+<td>パワー通過率</td>
+</tr>
+<tr>
+<td>CoherentBlockSequence<br>
+id</td>
+<td>string</td>
+<td>識別子</td>
+</tr>
+<tr>
+<td>label</td>
+<td>string</td>
+<td>画面上の名称</td>
+</tr>
+<tr>
+<td>pathId</td>
+<td>CoherentPathDefinition['id']</td>
+<td>所属する旧光路の識別子</td>
+</tr>
+<tr>
+<td>blocks</td>
+<td>unknown[]</td>
+<td>正本となる設計Blockの配列</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-21">CoherentBlockSequence</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoherentBlockSequence<br>
+manualOffset ?</td>
+<td>ComponentTransform</td>
+<td>自動配置に対する手動の位置と回転</td>
+</tr>
+<tr>
+<td>rootTransform</td>
+<td>ComponentTransform</td>
+<td>実際の追跡とRenderに使う基準配置</td>
+</tr>
+<tr>
+<td>rootTransformVariables ?</td>
+<td>Record&lt;string, unknown&gt;</td>
+<td>部分系配置の可変項目</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-61">複合型 Configuration sequentialGroups</h2>
+<p>次はこのフィールドの完全なTypeScript型です。JSONの値を書く場合は、型名や?、Record等の型記法を含めません。</p>
+<pre><code>Array&lt;{
+id: string;
+label: string;
+blockIds: string[];
+pathLabel?: string;
+rootTransform?: {
+positionMm: { x: number; y: number; z: number };
+rotationDeg: { x: number; y: number; z: number };
+};
+rootTransformVariables?: Partial&lt;Record&lt;
+'positionX' | 'positionY' | 'positionZ' | 'rotationX' | 'rotationY' | 'rotationZ',
+{ value?: number; optimize?: { mode?: 'F' | 'V'; min?: number; max?: number; scale?: number } }
+&gt;&gt;;
+}&gt;</code></pre>
+<p>各参照先のidが存在すること、positionMmはmm、rotationDegはdeg、optimizeのmodeはFまたはVであることを確認します。識別子を変更した場合は参照先も合わせて更新します。</p>

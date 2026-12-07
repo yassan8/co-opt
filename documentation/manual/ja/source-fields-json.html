@@ -1,0 +1,18 @@
+<h1>光源・視野のJSON</h1>
+<!-- data/table-object.ts, data/table-source.ts -->
+<h2 id="s6-3">Source行とField行の形式</h2>
+<pre><code>"source": [
+{ "id": 1, "wavelength": 0.4861327, "weight": 1,
+"primary": "", "angle": 0 },
+{ "id": 2, "wavelength": 0.5875618, "weight": 1,
+"primary": "Primary Wavelength", "angle": 0 }
+],
+"object": [
+{ "id": 1, "position": "Angle",
+"xHeightAngle": 0, "yHeightAngle": 0, "angle": 0 },
+{ "id": 2, "position": "Angle",
+"xHeightAngle": 0, "yHeightAngle": 5, "angle": 5 }
+]</code></pre>
+<p>Sourceのwavelengthはµm、weightは相対重み、primaryは文字列です。true/falseを代入する形式ではありません。Primary行は一つに揃え、解析の既定波長として使用します。idと画面行番号は用途が異なり、operandのλ idxは1から開始の行指定です。</p>
+<p>Fieldのpositionで座標の意味が決まります。AngleならxHeightAngleとyHeightAngleはdeg、Height系なら対応する高さの単位を使います。angleは旧データとの互換や表示のため残る場合があります。positionを変えずに高さを角度として入力しません。</p>
+<p>ConfigurationにはsourceSetsとfieldSetsを持たせられます。現在のセット選択は構成別のブラウザー保存キーでも管理され、activeSourceSetId等をJSONへ追加する仕様ではありません。セットのrowsが各表の行配列です。lensSectionInputsは特定のLens trainのFront/Back解析に別の入力セットを割り当てるための指定です。</p>

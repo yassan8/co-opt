@@ -1,29 +1,29 @@
 import { expect, test } from '@playwright/test';
-import { readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+
+
 import { createHash } from 'node:crypto';
 
 test.use({ locale: 'en-US' });
 
-for (const [edition, label] of [['JA', 'Manual (日本語)'], ['EN', 'Manual (ENG)']]) {
-  test('Help opens the current ' + edition + ' manual in another tab', async ({ page, context }) => {
-    const directory = join(process.cwd(), 'public', 'manual');
-    const revisions = readdirSync(directory).filter(name => new RegExp('^co-opt_Manual_' + edition + '_rev[0-9]+[.]pdf$').test(name));
-    const latest = revisions.sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).at(-1)!;
+for (const [lang, label] of [['ja', 'Manual (日本語)'], ['en', 'Manual (ENG)']]) {
+  test('Help opens the ' + lang + ' HTML manual and switches the same topic', async ({ page, context }) => {
     await page.goto('./', { waitUntil: 'domcontentloaded' });
     await page.locator('.win-menubar').getByRole('button', { name: 'Help', exact: true }).click();
-    const link = page.getByRole('link', { name: label, exact: true });
-    const href = await link.getAttribute('href');
-    expect(href?.split('/').pop()).toBe(latest);
-    const destination = new URL(href!, page.url()).href;
-    const [response] = await Promise.all([
-      context.waitForEvent('response', res => res.url() === destination && res.request().isNavigationRequest()),
+    const [manual] = await Promise.all([
       context.waitForEvent('page'),
-      link.click(),
+      page.getByRole('link', { name: label, exact: true }).click()
     ]);
-    expect(response.status()).toBe(200);
-    const pdf = await page.request.get(destination);
-    expect((await pdf.body()).equals(readFileSync(join(directory, latest)))).toBeTruthy();
+    await expect(manual.locator('html')).toHaveAttribute('lang', lang);
+    await manual.locator('#filter').fill('MTF');
+    await manual.locator('.catalog a[href="mtf.html"]').click();
+    await expect(manual.locator('math annotation[encoding="application/x-tex"]').first()).toBeAttached();
+    await expect(manual.locator('main figure img').first()).toBeVisible();
+    await manual.locator('.sections a[href="#methods"]').click();
+    const other = lang === 'ja' ? 'en' : 'ja';
+    await manual.locator('[data-language-link]').click();
+    await expect(manual).toHaveURL(new RegExp('/manual/' + other + '/mtf[.]html#methods$'));
+    await expect(manual.locator('html')).toHaveAttribute('lang', other);
+    await expect(manual.locator('#methods')).toBeInViewport();
   });
 }
 

@@ -1,0 +1,43 @@
+<h1>Coherent signal and Michelson interferometry</h1>
+<!-- analysis/port-routed-trace.ts, src/app/CoherentSignalPage.tsx -->
+<h2 id="s4-2">Running Coherent Signal</h2>
+<figure>
+<img src="../images/024bcd4582ad.png" alt="Figure 57. Coherent Signal before calculation" loading="lazy">
+<figcaption>
+<p>Figure 57. Coherent Signal before calculation</p>
+</figcaption>
+</figure>
+<ol><li>Open Coherent Signal from Analysis. Select Field and Detector.</li>
+<li>In Display, choose ADU, Electrons, and W/pixel. Scale can be Linear or Log.</li>
+<li>Press Run and wait until Detector signal ready. The status should not include figures that are still being calculated as final results.</li>
+</ol>
+<p>PSF pupil sampling is used for individual successive PSFs. In physically routed signals, the invalid column should be ignored; instead, adjust the detectorSpatialSamples of the Source. Do not attempt to change the invalid column; instead, adjust the detectorSpatialSamples of the Source.</p>
+<p>After running, check the number of received photons, number of launches, hit rate, and OPL for each path. In the path that aggregates the complex electric field passing through the ports to the Camera, do not multiply the independent Lens PSFs again. The Right-side Single-group PSF reference is for diagnostic purposes.</p>
+<h2 id="s4-3">Reading Michelson interference fringes</h2>
+<figure>
+<img src="../images/85fb77f51609.png" alt="Figure 58. Michelson interference fringes" loading="lazy">
+<figcaption>
+<p>Figure 58. Michelson interference fringes</p>
+</figcaption>
+</figure>
+<p>The Michelson example produces bright and dark fringes on the detector. Select W/pixel to read the peak pixel power. Record it separately from the total detected power in watts.</p>
+<p>Read the optical path length for each arm in its OPL field. Physical OPD is the physical path difference. Calibrated OPD includes the route calibration. Record the reference used for a comparison.</p>
+<p>The stripes of light are interference patterns caused by electric field interactions. The number of stripes, curvature, and brightness depend on the power, QE, and exposure conditions. Ray-based wavefront reconstruction retains the tracked OPLs, but it doesn’t include all vectors and discontinuities, nor does it account for aberrations like aperture diffraction.</p>
+<h2 id="s5-16">Calculation of Coherent Signals</h2>
+<h3>Convert the optical path difference into phase.</h3>
+<p><span class="math display">\[\varphi(\lambda) = \frac{2\pi\text{OPL}}{\lambda} + \varphi_{\text{source}} + \varphi_{\text{component}}\]</span></p>
+<p><span class="math display">\[I = \left| E_{\text{measurement}} + E_{\text{reference}} \right|^{2}\]</span></p>
+<p>Calculate the amplitude and phase from the optical path length of each optical path and the complex responses of the components. Add the electric fields of the same interference mode to convert them into intensity. The sum of the intensities of the measured light and the reference light does not produce interference fringes. It is necessary to align the sign of the phase, λ, and the unit of OPL.</p>
+<p>In the calculation, distinguish between the light source, frequency components, and coherence group. By matching the same spatial sample with the light source mode, we can prevent the interference of unrelated light rays. Do not confuse the components of broadband light or the frequency components of the coherence group with static interference at a single wavelength.</p>
+<h3>Operations</h3>
+<ol><li>Prepare the necessary physical blocks, connections, Routes, and Route Sets for the active configuration.</li>
+<li>Open the Coherent Signal in Analysis, and confirm the light path combinations of the light source, detector, and analyzer.</li>
+<li>Set the number of spatial rays and the spectral sample, and execute the process.</li>
+<li>Check the reachability, light reception distribution, W/pixel, phase/optical path difference, time signals, and warnings.</li>
+</ol>
+<h3>Visibility</h3>
+<p><span class="math display">\[V = \frac{I_{\text{max}} - I_{\text{min}}}{I_{\text{max}} + I_{\text{min}}}\]</span></p>
+<p>Even with ideal two-beam illumination, visibility decreases if the power is unevenly distributed. The overlap of image planes, wavelength bands, the integral of detectors, and the dispersion of phase also have an impact. It is necessary to distinguish between the evaluation conditions of ROUTE_VIS and the standard for displaying camera images.</p>
+<p>The source spectral phase includes the initial and relative phase, the relative delay and the group delay dispersion (GDD).</p>
+<p><span class="math display">\[\varphi_{\text{source}} = \varphi_{0} + \tau\Delta\omega + \frac{\text{GDD}}{2}(\Delta\omega)^{2}\]</span></p>
+<p>Δω is the angular-frequency offset from the reference and τ is the relative delay. For the calculation, delay in fs and GDD in fs² are converted to s and s², respectively.</p>

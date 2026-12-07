@@ -1,0 +1,294 @@
+<h1>分光データ・RCWAの保存項目</h1>
+<!-- analysis/broadband-spectrum.ts, analysis/material-dispersion.ts, analysis/rcwa-grating.ts -->
+<h2 id="s8-50">SpectralSample SpectralTransferPoint SpectralTransfer</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SpectralSample<br>
+wavelengthNm</td>
+<td>number</td>
+<td>波長 nm</td>
+</tr>
+<tr>
+<td>frequencyHz</td>
+<td>number</td>
+<td>光周波数 Hz</td>
+</tr>
+<tr>
+<td>powerFraction</td>
+<td>number</td>
+<td>正規化したパワーの割合</td>
+</tr>
+<tr>
+<td>lineIndex</td>
+<td>number</td>
+<td>コムのライン番号</td>
+</tr>
+<tr>
+<td>SpectralTransferPoint<br>
+wavelengthNm</td>
+<td>number</td>
+<td>波長 nm</td>
+</tr>
+<tr>
+<td>efficiency</td>
+<td>number</td>
+<td>パワー効率 0から1</td>
+</tr>
+<tr>
+<td>phaseDeg</td>
+<td>number</td>
+<td>追加位相 deg</td>
+</tr>
+<tr>
+<td>SpectralTransfer<br>
+points</td>
+<td>SpectralTransferPoint[]</td>
+<td>伝達関数の点列</td>
+</tr>
+<tr>
+<td>diffractionOrder ?</td>
+<td>number</td>
+<td>回折次数。保存光路の次数が異なる場合は、この伝達表を再利用しません</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-51">SpectralTransfer RcwaGrating</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SpectralTransfer<br>
+provenance ?</td>
+<td>string</td>
+<td>データの出典と仮定</td>
+</tr>
+<tr>
+<td>RcwaGrating<br>
+profile</td>
+<td>'rectangular'|'blazed'</td>
+<td>矩形またはブレーズの断面</td>
+</tr>
+<tr>
+<td>dutyCycle</td>
+<td>number</td>
+<td>凹部の1周期に対する比率</td>
+</tr>
+<tr>
+<td>depthUm</td>
+<td>number</td>
+<td>溝深さ µm</td>
+</tr>
+<tr>
+<td>blazeDirection</td>
+<td>1|-1</td>
+<td>ブレーズの向き +1または−1</td>
+</tr>
+<tr>
+<td>film</td>
+<td>OpticalMaterial</td>
+<td>溝を掘る膜の複素屈折率モデル</td>
+</tr>
+<tr>
+<td>filmThicknessUm</td>
+<td>number</td>
+<td>山頂から基板までの膜厚 µm</td>
+</tr>
+<tr>
+<td>substrate</td>
+<td>OpticalMaterial</td>
+<td>半無限基板の複素屈折率モデル</td>
+</tr>
+<tr>
+<td>polarization</td>
+<td>'TE'|'TM'</td>
+<td>TE またはTM</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-52">RcwaGrating RcwaInput RcwaOrder</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RcwaGrating<br>
+halfOrders</td>
+<td>number</td>
+<td>片側のフーリエ次数 N</td>
+</tr>
+<tr>
+<td>slices</td>
+<td>number</td>
+<td>ブレーズ形状の層分割数</td>
+</tr>
+<tr>
+<td>tolerance</td>
+<td>number</td>
+<td>収束または評価の許容値</td>
+</tr>
+<tr>
+<td>RcwaInput<br>
+grating</td>
+<td>RcwaGrating</td>
+<td>反射格子の応答設定</td>
+</tr>
+<tr>
+<td>wavelengthNm</td>
+<td>number</td>
+<td>波長 nm</td>
+</tr>
+<tr>
+<td>densityLinesPerMm</td>
+<td>number</td>
+<td>格子線密度 lines/mm</td>
+</tr>
+<tr>
+<td>incidenceDeg</td>
+<td>number</td>
+<td>符号付き入射角 deg</td>
+</tr>
+<tr>
+<td>incidentIndex ?</td>
+<td>number</td>
+<td>入射側の屈折率</td>
+</tr>
+<tr>
+<td>RcwaOrder<br>
+order</td>
+<td>number</td>
+<td>回折次数 整数</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-53">RcwaOrder RcwaResult</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RcwaOrder<br>
+amplitudeRe</td>
+<td>number</td>
+<td>複素振幅の実部</td>
+</tr>
+<tr>
+<td>amplitudeIm</td>
+<td>number</td>
+<td>複素振幅の虚部</td>
+</tr>
+<tr>
+<td>efficiency</td>
+<td>number</td>
+<td>パワー効率 0から1</td>
+</tr>
+<tr>
+<td>transmitted</td>
+<td>number</td>
+<td>この回折次数の透過パワー比</td>
+</tr>
+<tr>
+<td>RcwaResult<br>
+orders</td>
+<td>RcwaOrder[]</td>
+<td>次数ごとの複素応答</td>
+</tr>
+<tr>
+<td>reflectance</td>
+<td>number</td>
+<td>全反射次数のパワー和</td>
+</tr>
+<tr>
+<td>transmittance</td>
+<td>number</td>
+<td>全透過次数のパワー和</td>
+</tr>
+<tr>
+<td>absorptance</td>
+<td>number</td>
+<td>1−R−Tによる吸収残差</td>
+</tr>
+<tr>
+<td>halfOrders</td>
+<td>number</td>
+<td>片側のフーリエ次数 N</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-54">RcwaResult SubstrateDispersionSpec</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RcwaResult<br>
+slices</td>
+<td>number</td>
+<td>ブレーズ形状の層分割数</td>
+</tr>
+<tr>
+<td>convergenceError ?</td>
+<td>number</td>
+<td>高分解能計算との差</td>
+</tr>
+<tr>
+<td>converged ?</td>
+<td>boolean</td>
+<td>数値収束判定の結果</td>
+</tr>
+<tr>
+<td>SubstrateDispersionSpec<br>
+substrateMaterial ?</td>
+<td>unknown</td>
+<td>基板の材料名</td>
+</tr>
+<tr>
+<td>substrateIndexNd ?</td>
+<td>unknown</td>
+<td>基板のd線屈折率</td>
+</tr>
+<tr>
+<td>substrateAbbeNumber ?</td>
+<td>unknown</td>
+<td>基板のアッベ数</td>
+</tr>
+</tbody>
+</table>
+</div>

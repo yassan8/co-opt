@@ -1,0 +1,56 @@
+<h1>Enter and verify a singlet</h1>
+<!-- raytracing/core/ray-paraxial.ts, src/ui/components/DesignIntentSection.tsx -->
+<h2 id="s1-13">Enter a single lens using Blocks.</h2>
+<figure>
+<img src="../images/2a4b58b837d1.png" alt="Figure 10. A singlet defined using design blocks" loading="lazy">
+<figcaption>
+<p>Figure 10. A singlet defined using design blocks</p>
+</figcaption>
+</figure>
+<ol><li>In Design Intent’s Lens train, arrange Object Surface, Stop, Lens, Gap, and Image Surface in the correct order.</li>
+<li>Enter R1=50, R2=-50, CT=5, and Glass=N-BK7 for the lens. Set the SD of the Stop to 5, and the SDs of the Lenses to 6 for SD1 and SD2 to 6.</li>
+<li>Set the Gap to 47.54, and the radius of the image plane to 8. Assume the ObjectSurface is at infinity.</li>
+</ol>
+<p>R represents the radius of curvature, CT represents the central thickness, and SD represents the radius, not the diameter. The two Lens surfaces are arranged as Surf 2 and Surf 3, and the Image becomes Surf 4. The Gap is reflected from the distance between the previous surface and the next surface, rather than being added to the surface itself.</p>
+<p>The System Check at the bottom of the screen may indicate a shortage of physical Sources/Detectors. In conventional sequential lens analysis, Sources and Fields are used. If calculating physical interference signals, add Detectors such as BroadbandSources. It is necessary to distinguish between the inputs required for each type of analysis.</p>
+<h2 id="s1-14">Align the numerical values with those from single-lens experiments.</h2>
+<figure>
+<img src="../images/7007b8d5cb01.png" alt="Figure 11. Paraxial data for the singlet" loading="lazy">
+<figcaption>
+<p>Figure 11. Paraxial data for the singlet</p>
+</figcaption>
+</figure>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Item</strong></th>
+<th><strong>Results of the exercises in this book.</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>EFL</td>
+<td>49.212996 mm</td>
+</tr>
+<tr>
+<td>BFL</td>
+<td>47.536224 mm</td>
+</tr>
+<tr>
+<td>Entrance pupil diameter</td>
+<td>10 mm</td>
+</tr>
+<tr>
+<td>F number</td>
+<td>4.9213</td>
+</tr>
+<tr>
+<td>Object distance</td>
+<td>Infinity</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>System Data serves as a way to verify the near-axis length at the standard wavelength. The input image plane distance of 47.54 mm is close to the BFL calculated here. Since the best focal point of actual rays is affected by spherical aberration, the minimum position of the near-axis BFL and spot may not always coincide perfectly.</p>
+<p>An example where the default FL is displayed as 49.117998 in Requirements may occur when the evaluation range, such as Wave=ALL, differs from the System Data. When making comparisons, ensure that the same wavelength, axis, target surface, and configuration are used. Before assuming a difference in numerical digits as a calculation error, confirm the conditions.</p>

@@ -1,0 +1,18 @@
+<h1>Source and field JSON</h1>
+<!-- data/table-object.ts, data/table-source.ts -->
+<h2 id="s6-3">Formats of Source Lines and Field Lines</h2>
+<pre><code>"source": [
+{ "id": 1, "wavelength": 0.4861327, "weight": 1,
+"primary": "", "angle": 0 },
+{ "id": 2, "wavelength": 0.5875618, "weight": 1,
+"primary": "Primary Wavelength", "angle": 0 }
+],
+"object": [
+{ "id": 1, "position": "Angle",
+"xHeightAngle": 0, "yHeightAngle": 0, "angle": 0 },
+{ "id": 2, "position": "Angle",
+"xHeightAngle": 0, "yHeightAngle": 5, "angle": 5 }
+]</code></pre>
+<p>The wavelength of the source is in µm, weight is a relative weight, and primary is a string. It is not a form where true/false is assigned. The primary row should be aligned and used as the default wavelength for analysis. id and screen row numbers have different purposes; operand's λ idx is a row number starting from 1.</p>
+<p>The meaning of coordinates is determined by the position of the field. For angles, xHeightAngle and yHeightAngle are in deg; for height-related values, the corresponding unit of height should be used. The angle may remain for compatibility with old data or for display purposes. Do not input height as an angle without changing the position.</p>
+<p>Configuration can have sourceSets and fieldSets. The current set selection is also managed by the configuration-based browser save key, and there is no specification to add values like activeSourceSetId to the JSON file. The rows of the set represent the row arrays of each table. lensSectionInputs is a specification used to assign different input sets to the Front/Back analysis of a specific Lens train.</p>

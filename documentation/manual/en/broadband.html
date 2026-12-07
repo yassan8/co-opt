@@ -1,0 +1,24 @@
+<h1>Broadband sources and sampling</h1>
+<!-- src/app/BroadbandSettingsPanel.tsx -->
+<h2 id="s4-4">Setting up the broadband model (development version)</h2>
+<figure>
+<img src="../images/953ef44556b6.png" alt="Figure 59. Broadband settings in the development version." loading="lazy">
+<figcaption>
+<p>Figure 59. Broadband settings in the development version.</p>
+</figcaption>
+</figure>
+<p>Open the Broadband model &amp; sampling settings. Set the Source spectrum, Spectral transfer, Camera &amp; measurement goals in order. After the changes, press Apply Broadband Settings, then run the program again. “Stale” indicates that the current results are under the conditions before the changes.</p>
+<p>In the “Source” field, specify the minimum and maximum nm of the band, the reference wavelength, the power W within the band, the density shape, the integration method, and the number of samples. “Gaussian” and “Flat” are assumptions; these settings do not automatically obtain the actual measured spectrum.</p>
+<p>The spectral efficiency and phase of components, as well as the absolute QE of the Camera, are stored in separate CSV files. Presets assist with known shapes and limits, but they do not automatically guarantee the actual measured spectrum, QE, full well, noise, etc. The meaning of the columns and row definitions can be found in the file format description.</p>
+<h2 id="s5-17">Broadband light sources and sampling</h2>
+<h3>Spectral integral</h3>
+<p>BroadbandSource discretizes a Gaussian, flat or CSV spectrum and normalizes the relative power of the samples.</p>
+<p>CSV is provided so that it covers the entire selected band. It corrects negative densities, duplicate wavelengths, and incorrect values. The spectral efficiency of components is specified as a power efficiency ranging from 0 to 1, and the phase is specified in deg. The phase is not estimated from the efficiency.</p>
+<h3>Conditions required for wide-bandwidth height measurement</h3>
+<p><span class="math display">\[H_{\text{alias}} = \frac{1}{2{\Delta k}_{\text{max}}}\]</span></p>
+<p><span class="math display">\[k = \frac{1}{\lambda}\]</span></p>
+<p><span class="math display">\[\text{Height pitch per pixel} = \frac{|a|p}{2}\]</span></p>
+<p>Halias is an upper limit indicator for the normal incident reflection/zero-centered height width of this implementation. a is the OPD gradient in the detector direction, p is the pixel pitch. At the same time, it is necessary to check conditions such as the height range to be encoded, sampling of at least 2 pixels per target resolution, and a carrier frequency of less than 0.5 cycles/pixel. Passing these conditions does not guarantee restoration accuracy.</p>
+<h3>Example confirmed by implementation functions</h3>
+<p>For a range of 450–850 nm, with a uniform wave number of 129 points, a pixel pitch of 10 µm, 1024 vertical pixels, an OPD gradient of 0.05, a measured height width of 1 mm, and a target of 6 µm, Halias is 0.0612 mm. The required number of uniform wave number points is 2093, the encoded width is 0.256 mm, and the carrier frequency is 1.1111 cycles/pixel. Even with a pixel pitch of 0.25 µm for height measurement, the discretization of the band, measurement range, and carrier frequency conditions are not met.</p>
+<p>The device preset also includes published ranges and assumed values. Do not use actual measured spectra, output values, QE, full well, or gain calibration values.</p>

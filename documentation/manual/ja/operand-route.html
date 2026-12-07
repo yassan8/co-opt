@@ -1,0 +1,393 @@
+<h1>分岐光路の評価項目</h1>
+<!-- ui/editors/merit-function-editor.ts, ui/editors/merit-function-inspector.ts -->
+<h2 id="s7-18">評価項目 ROUTE_OPL と ROUTE_OPD</h2>
+<h3>ROUTE_OPL Route OPL</h3>
+<p>保存したポート間の光路に沿って光路長を求めます。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Route</td>
+<td>保存したPortRouteの識別子</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Rays</td>
+<td>空間方向の光線数（空欄は25）</td>
+</tr>
+<tr>
+<td>param5</td>
+<td>Spectrum</td>
+<td>スペクトルのサンプル数（空欄は1）</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>保存した接続順に光線を追跡します。Exact Sequential Groupは、指定された向き（FrontまたはBack）にたどります。光路長の単位はmmです。</p>
+<h3>ROUTE_OPD Route OPD</h3>
+<p>測定光路の光路長から参照光路の光路長を引き、符号付きの光路差を求めます。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Route Set</td>
+<td>測定光と参照光のRouteSet識別子</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Rays</td>
+<td>空間方向の光線数（空欄は25）</td>
+</tr>
+<tr>
+<td>param5</td>
+<td>Spectrum</td>
+<td>スペクトルのサンプル数（空欄は1）</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>選択したRoute Setに保存されているMeasurementとReferenceの光路を使います。単位はmmです。</p>
+<h2 id="s7-19">評価項目 ROUTE_CX と ROUTE_CY</h2>
+<h3>ROUTE_CX Detector centroid X</h3>
+<p>指定した光路の光線が検出器に当たる位置の重心を求め、X座標を返します。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Route</td>
+<td>保存したPortRouteの識別子</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Rays</td>
+<td>空間光線のサンプル数</td>
+</tr>
+<tr>
+<td>param5</td>
+<td>Spectrum</td>
+<td>分光サンプル数</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>検出器の局所座標で表します。単位はmmです。光路が無効な場合や光線が検出器に届かない場合はFAILを返します。</p>
+<h3>ROUTE_CY Detector centroid Y</h3>
+<p>指定した光路の光線が検出器に当たる位置の重心を求め、Y座標を返します。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Route</td>
+<td>保存したPortRouteの識別子</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Rays</td>
+<td>空間光線のサンプル数</td>
+</tr>
+<tr>
+<td>param5</td>
+<td>Spectrum</td>
+<td>分光サンプル数</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s7-20">評価項目 ROUTE_POWER と ROUTE_SPOT</h2>
+<h3>ROUTE_POWER Detector received power</h3>
+<p>指定した光路を通って検出器に届いた光のパワーを求めます。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Route</td>
+<td>保存したPortRouteの識別子</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Rays</td>
+<td>空間光線のサンプル数</td>
+</tr>
+<tr>
+<td>param5</td>
+<td>Spectrum</td>
+<td>分光サンプル数</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>ビームスプリッター、NDフィルター、光路に指定した損失を考慮します。単位はWです。</p>
+<h3>ROUTE_SPOT Route spot RMS</h3>
+<p>検出面上の光線交点からRMS半径を求めます。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Route</td>
+<td>保存したPortRouteの識別子</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Rays</td>
+<td>空間光線のサンプル数</td>
+</tr>
+<tr>
+<td>param5</td>
+<td>Spectrum</td>
+<td>分光サンプル数</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>保存した光路の各光学面で光線を追跡し、検出器との交点を使います。単位はmmです。</p>
+<h2 id="s7-21">評価項目 ROUTE_PSF_RMS と ROUTE_WFE</h2>
+<h3>ROUTE_PSF_RMS Route PSF RMS</h3>
+<p>保存したポート間の光路について、検出面上のRMS半径を求めます。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Route</td>
+<td>保存したPortRouteの識別子</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Rays</td>
+<td>空間光線のサンプル数</td>
+</tr>
+<tr>
+<td>param5</td>
+<td>Spectrum</td>
+<td>分光サンプル数</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>各光学面を順に追跡して得た検出面上の交点から計算します。単位はµmです。光路が無効な場合や検出器に届かない場合はFAILを返します。</p>
+<p>実装上の注意 名称にPSFを含むが、現行はDetector面の光線交点RMSをµmで返します。回折PSFの強度二次モーメントではありません。</p>
+<h3>ROUTE_WFE Route wavefront RMS</h3>
+<p>ピストンと傾きを除いた光路長のRMS値を求めます。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Route</td>
+<td>保存したPortRouteの識別子</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Rays</td>
+<td>空間光線のサンプル数</td>
+</tr>
+<tr>
+<td>param5</td>
+<td>Spectrum</td>
+<td>分光サンプル数</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>波長ごとにピストンと光源瞳での傾きを当てはめて取り除き、スペクトルの重みを使って非干渉で合成します。単位はµmです。</p>
+<h2 id="s7-22">評価項目 ROUTE_STREHL と ROUTE_MTF</h2>
+<h3>ROUTE_STREHL Route Strehl</h3>
+<p>指定した光路の波面からマレシャル近似でストレール比を推定します。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Route</td>
+<td>保存したPortRouteの識別子</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Rays</td>
+<td>空間光線のサンプル数</td>
+</tr>
+<tr>
+<td>param5</td>
+<td>Spectrum</td>
+<td>分光サンプル数</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>波長ごとに光路を追跡して求めた波面RMSを使います。推定値は無次元で、範囲は0から1です。</p>
+<h3>ROUTE_MTF Route MTF</h3>
+<p>指定した空間周波数で検出面上のMTFを求めます。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Route</td>
+<td>保存したPortRouteの識別子</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Freq (lp/mm)</td>
+<td>像側の評価周波数 lp/mm</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Axis</td>
+<td>T、S、またはA（平均）</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Rays</td>
+<td>空間光線のサンプル数</td>
+</tr>
+<tr>
+<td>param5</td>
+<td>Spectrum</td>
+<td>分光サンプル数</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>光量で重み付けした光線分布を使い、各スペクトル線の寄与を非干渉で合成します。Tは検出器のX方向、SはY方向です。</p>
+<h2 id="s7-23">評価項目 ROUTE_VIS と LA_RMS_UM</h2>
+<h3>ROUTE_VIS Interference visibility</h3>
+<p>測定光と参照光の受光パワーから、理想的な干渉縞の可視度を求めます。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Route Set</td>
+<td>測定光と参照光のRouteSet識別子</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Rays</td>
+<td>空間光線のサンプル数</td>
+</tr>
+<tr>
+<td>param5</td>
+<td>Spectrum</td>
+<td>分光サンプル数</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>同じ検出器に到達する測定光と参照光のパワーから、理想的な干渉縞の可視度 V を求めます。</p>
+<p><span class="math display">\[V = \frac{2\sqrt{P_{m}P_{r}}}{P_{m} + P_{r}}\]</span></p>
+<p>二つの経路で、同じ Detector とコヒーレント光源グループを使用します。</p>
+<h3>LA_RMS_UM Spherical Aberration RMS (µm)</h3>
+<p>球面収差図のメリジオナル光線を使い、瞳全体での縦収差のRMS値をµm単位で求めます。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Sourceの行番号（1から開始）または波長（µm）。空欄は主波長</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>球面収差図（Spherical Aberration Diagram）のメリジオナル光線データから縦収差を集約してRMSを返します。<br>
+<br>
+定義（Option B）:<br>
+- 縦収差 L(r) は図のX軸と同じ（最終面からの焦点位置までの距離, mm）<br>
+- pupil coordinate r は正規化瞳座標（0..1）</p>
+<p>面積重み 2r dr で縦収差の平均を求め、その平均からの偏差を用いて RMS を計算します。</p>
+<p><span class="math display">\[\text{RMS} = \sqrt{\text{E}\left\lbrack \left( L - \overline{L} \right)^{2} \right\rbrack}\]</span></p>
+<p>- 返り値は µm（= mm * 1000）<br>
+<br>
+パラメータ: λ idx のみ（Sourceテーブル行番号, 1から開始）。空欄または0の場合は主波長を使います。<br>
+<br>
+注: 現状は meridional のみ（片側）で評価します。</p>

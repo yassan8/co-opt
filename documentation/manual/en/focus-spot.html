@@ -1,0 +1,27 @@
+<h1>Through-focus spot</h1>
+<!-- src/app/BasicAnalysisPage.tsx -->
+<h2 id="s2-27">Through-focus spot diagram — setup and procedure</h2>
+<figure>
+<img src="../images/b7acd72df600.png" alt="Figure 43. Through-focus spot diagram settings" loading="lazy">
+<figcaption>
+<p>Figure 43. Through-focus spot diagram settings</p>
+</figcaption>
+</figure>
+<p>Compare the changes in the spot when the image plane is moved along the optical axis. Determine the range and number of divisions centered on the current image plane.</p>
+<ol><li>Open the Through-Focus Spot from the Analysis menu or Navigator.</li>
+<li>Check the Active Configuration, Source, and Field settings. Open Options and set Wavelength, Defocus, and Steps.</li>
+<li>Press “Show”. Wait for the calculation to complete.</li>
+</ol>
+<p>The screenshots show the settings for this singlet: front and rear radii +50 and −50 mm, center thickness 5 mm, N-BK7 glass, stop diameter 10 mm, and a 47.54 mm gap to the image plane. The field angles are 0° and 5°. Most diffraction examples use a 32 × 32 pupil grid to demonstrate the controls.</p>
+<p>Expand the range if the minimum value is at the edge of the sweep range. Adjust the range before increasing the Steps. The near-axis focal point, RMS minimum focal point, and MTF maximum focal point may not align.</p>
+<h2 id="s2-28">Through-focus spot diagram — interpreting the results</h2>
+<figure>
+<img src="../images/f516c2d2309f.png" alt="Figure 44. Through-focus spot diagram results" loading="lazy">
+<figcaption>
+<p>Figure 44. Through-focus spot diagram results</p>
+</figcaption>
+</figure>
+<p>Read the position of the minimum value, the width of the curve, and the focal difference between fields. Switch between Wavelength All and Primary, and also check the differences in optimal focal points due to color.</p>
+<h3>Try different calculation conditions to verify the results.</h3>
+<p>Save the initial results, and next, change only one condition. Limit the wavelength to Primary, change the field from within the axis to outside the axis, or increase the sampling level. Confirm that changes in results correspond to changes in input parameters before modifying the design.</p>
+<p>Since past diagrams may remain after completion, rerun the process after making changes to the input. If the calculation fails, the light ray cannot be tracked, the aperture clips the ray, or there is no reference point, then the numerical value 0 does not have the same meaning. Record the status and any missing values.</p>

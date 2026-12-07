@@ -1,0 +1,27 @@
+<h1>Multi-field PSF</h1>
+<!-- src/app/PsfAnalysisPage.tsx -->
+<h2 id="s2-31">PSF across the field — setup and procedure</h2>
+<figure>
+<img src="../images/452d45d174e6.png" alt="Figure 47. Multi-field PSF settings" loading="lazy">
+<figcaption>
+<p>Figure 47. Multi-field PSF settings</p>
+</figcaption>
+</figure>
+<p>Place the PSFs for the two-dimensional field at the global image position. In practice, we used a 2×2 coarse grid for verification.</p>
+<ol><li>Open Multi-Field PSF from the Analysis menu or Navigator.</li>
+<li>Check the Active Configuration, Source, and Field settings. Open Options, and set Field Grid, Field shape, Half width/height, and Color.</li>
+<li>Press “Show”. Wait for the calculation to complete.</li>
+</ol>
+<p>The screenshots show the settings for this singlet: front and rear radii +50 and −50 mm, center thickness 5 mm, N-BK7 glass, stop diameter 10 mm, and a 47.54 mm gap to the image plane. The field angles are 0° and 5°. Most diffraction examples use a 32 × 32 pupil grid to demonstrate the controls.</p>
+<p>The number of calculations is equal to the product of the number of fields and the number of wavelengths. With a 5×5 grid and 3 wavelengths, the PSF is 75. Initially, use a coarse grid for verification, and then refine the area as needed.</p>
+<h2 id="s2-32">PSF across the field — interpreting the results</h2>
+<figure>
+<img src="../images/983c54a22350.png" alt="Figure 48. Multi-field PSF results" loading="lazy">
+<figcaption>
+<p>Figure 48. Multi-field PSF results</p>
+</figcaption>
+</figure>
+<p>Check the +X and +Y directions of the Global Image, as well as the field position. Not only observe the shape of the point image, but also the deviation in image position and any missing areas at the edges.</p>
+<h3>Try different calculation conditions to verify the results.</h3>
+<p>Save the initial results, and next, change only one condition. Limit the wavelength to Primary, change the field from within the axis to outside the axis, or increase the sampling level. Confirm that changes in results correspond to changes in input parameters before modifying the design.</p>
+<p>Since past diagrams may remain after completion, rerun the process after making changes to the input. If the calculation fails, the light ray cannot be tracked, the aperture clips the ray, or there is no reference point, then the numerical value 0 does not have the same meaning. Record the status and any missing values.</p>

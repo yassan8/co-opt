@@ -1,0 +1,43 @@
+<h1>干渉信号とマイケルソン干渉計</h1>
+<!-- analysis/port-routed-trace.ts, src/app/CoherentSignalPage.tsx -->
+<h2 id="s4-2">Coherent Signalを実行する</h2>
+<figure>
+<img src="../images/cdb71aaaa87a.png" alt="図57 Coherent Signalを実行します" loading="lazy">
+<figcaption>
+<p>図57　Coherent Signalを実行します</p>
+</figcaption>
+</figure>
+<ol><li>AnalysisからCoherent Signalを開きます。FieldとDetectorを選びます。</li>
+<li>DisplayでADU、Electrons、W/pixelのいずれかを選びます。Scaleでは線形表示（Linear）と対数表示（Log）を切り替えます。</li>
+<li>Runを押してDetector signal readyまで待ちます。Statusが計算中の図を最終結果としません。</li>
+</ol>
+<p>PSF pupil samplingは単独の逐次PSF用です。Port-routedの物理信号では無効表示となり、物理Sourceに設定した空間サンプル数を用います。無効な欄を変更しようとするのではなく、SourceのdetectorSpatialSamples等を調整します。</p>
+<p>Run後は受光数、launch数、hit rateと各経路のOPLを確認します。ポートを通った複素電場をCameraへ集計する経路では、独立したLens PSFをもう一度掛けません。右側のSingle-group PSF referenceは診断用です。</p>
+<h2 id="s4-3">Michelsonの干渉縞を読む</h2>
+<figure>
+<img src="../images/2263cde26cc4.png" alt="図58 Michelsonの干渉縞を読みます" loading="lazy">
+<figcaption>
+<p>図58　Michelsonの干渉縞を読みます</p>
+</figcaption>
+</figure>
+<p>例題ではミケルソン干渉計の検出器上に明暗の縞が現れます。表示単位を W/pixel にして最大値を読み、総受光パワーの W と区別して記録します。</p>
+<p>各腕の光路長は経路別の OPL 欄に表示されます。Physical OPD は物理光路差、Calibrated OPD は経路の校正を反映した値です。使った基準を比較結果に添えます。</p>
+<p>明暗の縞は電場の干渉です。縞の本数は傾きや光路差分布、明るさはパワーとQE・露光等に依存します。ray-basedの波面再構成は追跡OPLを保持するが、未分解の不連続や開口回折まで含む全ベクトル波動解ではありません。</p>
+<h2 id="s5-16">Coherent Signalの計算</h2>
+<h3>光路差を位相に変える</h3>
+<p><span class="math display">\[\varphi(\lambda) = \frac{2\pi\text{OPL}}{\lambda} + \varphi_{\text{source}} + \varphi_{\text{component}}\]</span></p>
+<p><span class="math display">\[I = \left| E_{\text{measurement}} + E_{\text{reference}} \right|^{2}\]</span></p>
+<p>各光路の光路長と部品の複素応答から振幅と位相を求め、同じ干渉モードの電場を加算して強度に変えます。測定光と参照光の強度を単に足した値には干渉縞は現れません。位相の符号、λとOPLの単位をそろえる必要があります。</p>
+<p>計算では光源、周波数成分、coherence groupを区別します。同一の空間サンプルと光源モードを対応させることで、無関係な光線同士を干渉させることを防ぎます。広帯域光の成分や周波数コムの拍周波数を、単一波長の静的な干渉と混同しません。</p>
+<h3>操作</h3>
+<ol><li>active configに必要な物理ブロック、接続、Route、Route Setを用意します。</li>
+<li>AnalysisのCoherent Signalを開き、光源・検出器と解析する光路組を確認します。</li>
+<li>空間光線数と分光サンプルを設定して実行します。</li>
+<li>到達率、受光分布、W/pixel、位相・光路差、時間信号と警告を確認します。</li>
+</ol>
+<h3>可視度</h3>
+<p><span class="math display">\[V = \frac{I_{\text{max}} - I_{\text{min}}}{I_{\text{max}} + I_{\text{min}}}\]</span></p>
+<p>測定光と参照光のパワーに差があると、理想的な2光束でも干渉縞の可視度が下がります。像面での重なり、波長帯域、検出器での積分、位相の分散も影響します。ROUTE_VISの値とカメラ画像を比べるときは、画像表示の正規化を確認します。</p>
+<p>光源のスペクトル位相には、初期位相、相対位相、相対遅延、群遅延分散（GDD）が寄与します。</p>
+<p><span class="math display">\[\varphi_{\text{source}} = \varphi_{0} + \tau\Delta\omega + \frac{\text{GDD}}{2}(\Delta\omega)^{2}\]</span></p>
+<p>Δω は基準角周波数からのずれ、τ は相対遅延です。計算では、遅延の fs と GDD の fs² をそれぞれ s と s² に換算します。</p>

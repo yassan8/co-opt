@@ -1,0 +1,38 @@
+<h1>Tolerance studies and results JSON</h1>
+<!-- analysis/tolerance-study.ts, data/table-configuration.ts -->
+<h2 id="s6-18">Saving tolerance studies and calculation results</h2>
+<p>ToleranceStudy is saved in SystemConfiguration’s toleranceStudies. A Study has identifiers, names, schemaVersion, configScope, requirementIds, parameters, compensators, and runSettings. Do not consider the summary of results and all trials as data of the same size.</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Parts</strong></th>
+<th><strong>Content</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>parameters</td>
+<td>variableRef, configId, minusTolerance, plusTolerance, distribution, sigmaMode, etc.</td>
+</tr>
+<tr>
+<td>compensators</td>
+<td>Adjustable variables, minimum, maximum, enabled, etc.</td>
+</tr>
+<tr>
+<td>runSettings</td>
+<td>trials、seed、compensate、sensitivityStepFraction。</td>
+</tr>
+<tr>
+<td>configScope</td>
+<td>requirements、active、all。</td>
+</tr>
+<tr>
+<td>Results</td>
+<td>Number of valid trials, number of qualified trials, efficiency, confidence intervals, statistics by requirement, worst trials, actual data, etc.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The one-sigma and three-sigma values for Normal have the same numerical limits, but their distribution widths differ. Uniform treats the interval as a uniform value. Saving only the seed value does not guarantee reproducibility if the order of candidates, requirements, or source version changes. Save the design JSON and Study as a single file.</p>
+<p>The Config created from the worst trial is just one trial for consideration. The tolerance distribution itself or the overall efficiency is not represented. Record the amount of compensation applied as well.</p>

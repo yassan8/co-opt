@@ -1,0 +1,42 @@
+<h1>Point spread function (PSF)</h1>
+<!-- evaluation/psf/psf-calculator.ts, src/app/PsfAnalysisPage.tsx -->
+<h2 id="s2-21">Point spread function — setup and procedure</h2>
+<figure>
+<img src="../images/7a8df1ea8c62.png" alt="Figure 37. Point spread function settings" loading="lazy">
+<figcaption>
+<p>Figure 37. Point spread function settings</p>
+</figcaption>
+</figure>
+<p>Calculate the intensity distribution of images from point objects. Determine the pupil sampling first, then adjust the resolution using Zero Pad.</p>
+<ol><li>Open the PSF from the Analysis menu or Navigator.</li>
+<li>Check the Active Configuration, Source, and Field settings. Open Options and set Wavelength, Object, Pupil Sampling, Zero Pad, and Wavefront.</li>
+<li>Press “Show”. Wait for the calculation to complete.</li>
+</ol>
+<p>The screenshots show the settings for this singlet: front and rear radii +50 and −50 mm, center thickness 5 mm, N-BK7 glass, stop diameter 10 mm, and a 47.54 mm gap to the image plane. The field angles are 0° and 5°. Most diffraction examples use a 32 × 32 pupil grid to demonstrate the controls.</p>
+<p>Zero padding does not increase the actual number of wavefronts samples. For strong aberrations or coarse pupils, Strehl and the fringe structure become unstable. Increase the value to 32 to 64 or more to see convergence.</p>
+<h2 id="s2-22">Point spread function — interpreting the results</h2>
+<figure>
+<img src="../images/33cf397d7545.png" alt="Figure 38. Point spread function results" loading="lazy">
+<figcaption>
+<p>Figure 38. Point spread function results</p>
+</figcaption>
+</figure>
+<p>Read the FWHM, peak values, Strehl, and energy values. In the actual screen, depending on the conditions, the path of the Hybrid Geometric + Diffraction PSF is displayed. The calculated path displayed on the screen should also be recorded.</p>
+<h3>Try different calculation conditions to verify the results.</h3>
+<p>Save the initial results, and next, change only one condition. Limit the wavelength to Primary, change the field from within the axis to outside the axis, or increase the sampling level. Confirm that changes in results correspond to changes in input parameters before modifying the design.</p>
+<p>Since past diagrams may remain after completion, rerun the process after making changes to the input. If the calculation fails, the light ray cannot be tracked, the aperture clips the ray, or there is no reference point, then the numerical value 0 does not have the same meaning. Record the status and any missing values.</p>
+<h2 id="s5-9">PSF and Strehl ratio</h2>
+<h3>Operations with PSF</h3>
+<ol><li>Open the PSF, select its configuration, field of view, wavelength, and sampling for OPD.</li>
+<li>Verify the image plane position and the state of tilt removal, then proceed with the calculation.</li>
+<li>Check the dimensions, peaks, side lobes, and energy distribution of the image. Increase the number of samples to see if the main features stabilize.</li>
+</ol>
+<h3>Flow of the calculation</h3>
+<p><span class="math display">\[P(u,v) = A(u,v)\text{exp}\left( i2\pi W(u,v) \right)\]</span></p>
+<p><span class="math display">\[\text{PSF}(x,y) \propto \left| \text{FFT}\left( P(u,v) \right) \right|^{2}\]</span></p>
+<p>Convert the amplitude A of the effective pupil and the phase of OPD into a complex pupil, and then calculate the point image intensity from the squared magnitude of the Fourier transform of the complex pupil. The aperture mask contributes to the shape of the image. This is a calculation separate from the geometric density of the point group.</p>
+<p>Zero padding increases the sampling density at the image plane, but it does not compensate for insufficient sampling of the pupil. The image plane pitch reflects the ratio of the pupil grid to the FFT size. Do not confuse the pitch of the PSF on the screen with the physical detector pixel pitch.</p>
+<h3>Strehl ratio</h3>
+<p>Compare the peak of the PSF with the peak of the ideal PSF under the same effective pupil and normalization conditions. Comparison cannot be made using images where the peaks are normalized to 1 each. Since the Strehl evaluation in Route uses the Maréchal approximation, the results may not be exactly the same as those from comparing PSF peaks.</p>
+<p><span class="math display">\[\text{S} \approx \text{exp}\left( - (2\pi\sigma)^{2} \right)\text{   (σ is RMS wavefront error in waves)}\]</span></p>
+<p>The above formula serves as a guideline for using approximations for small aberrations. For large aberrations, strong occlusion, pupil defects, or asymmetric wavefronts, the PSF itself should be examined. When combining images from multiple wavelengths, ensure that the intensity and coordinate scales are consistent. Interference from phase-locked light sources should be handled using Coherent Signal.</p>

@@ -1,0 +1,16 @@
+<h1>Ray tracing, refraction and reflection</h1>
+<h2 id="s5-2">What does the actual ray calculate?</h2>
+<h3>Processing of a single ray</h3>
+<p>A ray has a position and a unit direction vector. Move it to the local coordinates of the surface, find its intersection point with the surface, and determine whether it is within the aperture. Calculate the normal from the slope of the surface, and determine the next direction using Snell’s law or reflection law. Add the product of refractive index and propagation distance for each segment to obtain the optical path length OPL.</p>
+<p><span class="math display">\[\text{OPL} = \sum_{i}^{}{n_{i}(\lambda)\mathcal{l}_{i}}\]</span></p>
+<p>Here, lᵢ is the actual segment length of the ray, and nᵢ is the refractive index of the medium in that segment. The sum of OPL and the geometric distance does not match when including glass or oblique light paths.</p>
+<h3>Aspherical sag</h3>
+<p><span class="math display">\[z(r) = \frac{cr^{2}}{1 + \sqrt{1 - (1 + k)c^{2}r^{2}}} + A_{4}r^{4} + A_{6}r^{6} + \cdots + A_{22}r^{22}\]</span></p>
+<p>The curvature c is the reciprocal of the radius of curvature R.</p>
+<p><span class="math display">\[c = \frac{1}{R}\]</span></p>
+<p>The parameter k is the conic constant, r is the distance from the axis. The ten aspheric coefficients are applied in ascending order. In the current even mode, coef1 to coef10 correspond to r⁴, r⁶, …, r²² respectively. In the odd mode, they correspond to r³, r⁵, …, r²¹ respectively. Qcon is the coefficient of the Q basis on the normalized radius. It is not directly exchanged with the power series coefficients.</p>
+<h3>Intersections and Refractions</h3>
+<p>For aspheric intersections, the intersection point is iteratively determined for the light ray parameter t, ensuring that the difference between Z and the sag in the light ray is zero. The normal is calculated from the derivative of the sag. In refraction calculations, the direction is determined by Snell’s law.</p>
+<p><span class="math display">\[n_{1}\text{sin}\left( \theta_{1} \right) = n_{2}\text{sin}\left( \theta_{2} \right)\]</span></p>
+<p>If this equation has no real solution for the transmitted angle, the ray undergoes total internal reflection.</p>
+<p>No intersection points, open aperture, total reflection, and numerical non-convergence represent different states. Before increasing the number of light rays, confirm the reason for failure. Due to the presence of JavaScript, Rust/WASM, and desktop paths, the results also include the execution environment.</p>

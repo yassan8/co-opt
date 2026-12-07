@@ -1,0 +1,47 @@
+<h1>System data and paraxial quantities</h1>
+<h2 id="s5-3">Material dispersion and paraxial properties</h2>
+<h3>Calculate refractive indices for each wavelength</h3>
+<p>Glass data contains Sellmeier, Schott, and manufacturer-specific dispersion equations. calculateGlassRefractiveIndex selects an available data format to calculate refractive indices. If there is no dispersion coefficient, nd is used. Using different material names or dispersion data can result in different chromatic aberrations even with the same nd value.</p>
+<p><span class="math display">\[n^{2}(\lambda) = 1 + \sum_{i}^{}\frac{B_{i}\lambda^{2}}{\lambda^{2} - C_{i}}\]</span></p>
+<p>The above formula is a representative representation of the Sellmeier type. The names of coefficients follow the notation in the catalog; for wavelengths, µm is used in this path. In assembled substrates, catalog materials are preferred. If material names are not specified and nd and Vd are given, the 2-term Cauchy approximation is used. AIR and VACUUM are treated as having a refractive index of 1.</p>
+<h3>Near-axis calculations for System Data</h3>
+<p>This method tracks light rays at small angles near the optical axis, and calculates focal length, backfocus, image position, magnification, pupil position, etc. When a toric surface is included, the focal length varies depending on the direction. Near-axis quantity provides an overall understanding of the design, but it does not represent peripheral field or large-aperture real-ray aberrations.</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Quantity</strong></th>
+<th><strong>Meaning</strong></th>
+<th><strong>Points that can be easily confused</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>EFL</td>
+<td>Equivalent focal lengths</td>
+<td>It does not refer to the distance from the final surface</td>
+</tr>
+<tr>
+<td>BFL</td>
+<td>From the final surface to the posterior focal point</td>
+<td>It is affected by the position of the principal point</td>
+</tr>
+<tr>
+<td>PMAG</td>
+<td>Near-axis magnification of finite conjugates</td>
+<td>To distinguish from the angular magnification at infinity</td>
+</tr>
+<tr>
+<td>Entrance Pupil and Exit Pupil</td>
+<td>Images viewed from both the front and back of the stop</td>
+<td>Differ from the actual position of the stop</td>
+</tr>
+<tr>
+<td>F-number and NA</td>
+<td>A measure of the size of the aperture</td>
+<td>Distinguish between the object side, image side, and operating conditions</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>In an afocal system where the focal distance or pupil size becomes infinite, do not apply the equations of a finite imaging system directly. Combine the evaluation modes of System Data and Requirements.</p>

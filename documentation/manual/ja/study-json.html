@@ -1,0 +1,38 @@
+<h1>公差スタディと計算結果のJSON</h1>
+<!-- analysis/tolerance-study.ts, data/table-configuration.ts -->
+<h2 id="s6-18">公差Studyと計算結果の保存</h2>
+<p>ToleranceStudyはSystemConfigurationのtoleranceStudiesに保存されます。Studyには識別子、名前、schemaVersion、configScope、requirementIds、parameters、compensators、runSettingsがあります。結果要約と全試行を同一の大きさのデータと考えません。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>部分</strong></th>
+<th><strong>内容</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>parameters</td>
+<td>variableRef、configId、minusTolerance、plusTolerance、distribution、sigmaMode等。</td>
+</tr>
+<tr>
+<td>compensators</td>
+<td>調整変数、minimum、maximum、enabled等。</td>
+</tr>
+<tr>
+<td>runSettings</td>
+<td>trials、seed、compensate、sensitivityStepFraction。</td>
+</tr>
+<tr>
+<td>configScope</td>
+<td>requirements、active、all。</td>
+</tr>
+<tr>
+<td>結果</td>
+<td>有効試行数、合格数、歩留り、信頼区間、要件別統計、最悪試行、実行情報等。</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Normalのone-sigmaとthree-sigmaは同じ数値の限界でも分布幅が異なります。Uniformは区間を一様に扱います。seedだけを保存しても、候補の順序や要件、ソース版が変われば再現性は保証されません。設計JSONとStudyを一組で保存します。</p>
+<p>worst trialから作成するConfigは検討用の一つの試行です。公差分布そのものや全体の歩留りを表しません。適用した補償量も含めて記録します。</p>

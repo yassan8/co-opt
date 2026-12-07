@@ -1,0 +1,41 @@
+<h1>Tolerance analysis</h1>
+<!-- analysis/tolerance-study.ts, src/app/ToleranceAnalysisPage.tsx -->
+<h2 id="s3-5">Distribution of tolerance analysis and number of trials</h2>
+<figure>
+<img src="../images/b61f7a2b0def.png" alt="Figure 54. Tolerance parameters and distributions" loading="lazy">
+<figcaption>
+<p>Figure 54. Tolerance parameters and distributions</p>
+</figcaption>
+</figure>
+<ol><li>Select the study of interest in Tolerance Analysis. Specify the Parameter and −Tol/+Tol.</li>
+<li>Select Distribution. Normal interprets the limit as 1σ or 3σ, while Uniform represents a uniform distribution within the specified interval.</li>
+<li>Choose Trials from Draft 100, Standard 500, or Final 2000. Record the seed.</li>
+<li>If necessary, open Compensation and specify the adjustable items and ranges. Press Run Tolerance.</li>
+</ol>
+<p>Since the Normal is not a cut-off distribution, trials may occur even outside the specified 3σ range. Do not confuse the guaranteed limit values on-site with statistical standard deviations. Verify whether the assumption of independent occurrence of each error is reasonable.</p>
+<p>The example uses 500 trials. The result reports 0/500 valid trials and no yield. Check the selected configuration, the requirement evaluation and the tolerance inputs, then rerun the study.</p>
+<h2 id="s3-6">Efficiency of tolerance analysis and worst-case trial</h2>
+<figure>
+<img src="../images/59d72a4ac700.png" alt="Figure 55. The tolerance run returned zero valid trials. Yield is unavailable for these settings." loading="lazy">
+<figcaption>
+<p>Figure 55. The tolerance run returned zero valid trials. Yield is unavailable for these settings.</p>
+</figcaption>
+</figure>
+<p>Overall yield is the percentage of valid trials that pass the criteria. Always include Valid Trials in the records. Trials that fail due to tracking failures do not count as valid trials and are excluded from the denominator of valid trials. By also checking the ratio of successful trials to total trials, we can better understand the impact of failures.</p>
+<p>95% CI is a Wilson interval based on the number of valid trials. Mean, Std Dev, P05, Median, P95 are used to observe the distribution of required values. An Automatic MTF monitor that does not set requirements is a distribution monitoring tool; it does not define acceptance criteria or efficiency.</p>
+<p>“Create Config from worst trial” creates a configuration for evaluation purposes. If compensation is used, record the amount of compensation and the adjustment range. Monte Carlo calculations evaluate temporary design copies; they do not permanently change the nominal Config to the values of each trial.</p>
+<h2 id="s5-22">Monte Carlo Tolerance Analysis</h2>
+<h3>Setup and Execution</h3>
+<ol><li>In Tolerance Analysis, select the same Study as in sensitivity analysis.</li>
+<li>Replace the positive and negative tolerances for each parameter with the values provided by the manufacturer. The default values are estimated values.</li>
+<li>Choose a distribution type, either normal or uniform. For normal distribution, select the width from 1σ, 3σ, etc.</li>
+<li>If necessary, set the compensator and search range for the focal point of the image plane and the detector position.</li>
+<li>Execute with the specified number of trials and seeds. Check the number of valid trials, failures, efficiency, and confidence interval.</li>
+<li>Use Create Config from worst trial to open the worst-case candidates as separate configurations. Check for light transmission and compliance violations.</li>
+</ol>
+<h3>Error Occurrence and Compensation</h3>
+<p>For uniform distribution, select values uniformly from the specified negative and positive ranges. For normal distribution, multiply the standard normal random number by both positive and negative σ values. If 3σ is specified, divide the input width by 3. Since this is not a truncation process for the normal distribution, candidates may still exist outside the 3σ range. Duplicate the candidates for each trial, and perform compensation within the specified range using grid search.</p>
+<h3>Denominator of efficiency</h3>
+<p><span class="math display">\[\text{Yield} = \frac{\text{Number of valid trials that pass}}{\text{Number of valid trials}}\]</span></p>
+<p>In the current implementation, invalidations such as unreachable targets, total reflection, and failures in variable application are ignored, and these are excluded from the denominator of the display yield. Although invalid candidates are not considered valid, this differs from the practical success rate calculated based on the total number of trials. If 80% are valid and 90% are acceptable, then the display yield would be 88.9%, and the success rate per trial would be 80.0%. The 95% confidence interval is the Wilson interval for valid trials. The statistics for each requirement also involve aggregating samples with finite values. If only conditions for monitoring are considered, it does not define a manufacturing decision. Saving the same seed as the input allows for the reproduction of the same random sequence. Practical procedures for comparative evaluation. The mechanism of calculation | Refer to [S12 S18 S21 S23 S37 S38]. Transferring designs from OpTaliX to Zemax. Importing Zemax involves loading the corresponding parts of the.zmx file. It also handles standard surfaces, even aspheres, Coord Break, etc., and includes pathways for interpreting Qcon-related types. Odd aspheres are considered explicit errors. Just by being able to load the data, it is not assumed that all surface types, coatings, solutions, macros, and multi-component information have been transferred. Inactive candidates are not considered valid; however, the practical success rate is different from the rate calculated based on all trials. If 80% are valid and 90% are effective, and 100% trials are conducted, the displayed yield would be 88.9%, and the success rate per trial would be 80.0%.</p>
+<p>A 95% confidence interval is the Wilson interval for valid trials. The statistics for each requirement also aggregate samples with finite values. If only conditions for monitoring are considered, it does not define a manufacturing decision. Saving the same seed as the input allows for the reproduction of the same random series of values.</p>

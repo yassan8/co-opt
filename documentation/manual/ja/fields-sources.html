@@ -1,0 +1,833 @@
+<h1>物理光源・検出器の保存項目</h1>
+<!-- analysis/coherent-assembly.ts -->
+<h2 id="s8-22">TargetProfileSpec</h2>
+<p>物理ブロックから生成する計算用のデータです。波長はSource表ではµm、物理光源ではnmで表します。形状の寸法はmm、高さをµmで指定する項目には個別に単位を示します。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>TargetProfileSpec<br>
+kind</td>
+<td>TargetProfileKind</td>
+<td>対象の種類を選ぶ列挙値</td>
+</tr>
+<tr>
+<td>spanMm</td>
+<td>number</td>
+<td>横方向の対象範囲 mm</td>
+</tr>
+<tr>
+<td>offsetUm</td>
+<td>number</td>
+<td>高さのオフセット µm</td>
+</tr>
+<tr>
+<td>amplitudeUm</td>
+<td>number</td>
+<td>高さ振幅 µm</td>
+</tr>
+<tr>
+<td>periodMm</td>
+<td>number</td>
+<td>形状の横周期 mm</td>
+</tr>
+<tr>
+<td>stepPositionMm</td>
+<td>number</td>
+<td>段差の横位置 mm</td>
+</tr>
+<tr>
+<td>csvPoints ?</td>
+<td>Array&lt;{ xMm: number; zUm: number }&gt;</td>
+<td>横位置mm 高さµmの点列</td>
+</tr>
+<tr>
+<td>surfaceResponse ?</td>
+<td>'specular-normal' | 'telecentric-phase'</td>
+<td>法線で偏向するか往復位相だけ変えるか</td>
+</tr>
+<tr>
+<td>interaction ?</td>
+<td>'specular' | 'lambertian' | 'abg' | 'harvey-shack' | 'bsdf-csv'</td>
+<td>鏡面 散乱モデルなどの相互作用</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-23">TargetProfileSpec CoherentSourceSpec</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>TargetProfileSpec<br>
+scatterSamples ?</td>
+<td>number</td>
+<td>散乱方向のサンプル数</td>
+</tr>
+<tr>
+<td>scatterA ?</td>
+<td>number</td>
+<td>散乱モデルのA係数</td>
+</tr>
+<tr>
+<td>scatterB ?</td>
+<td>number</td>
+<td>散乱モデルのB係数</td>
+</tr>
+<tr>
+<td>scatterG ?</td>
+<td>number</td>
+<td>散乱モデルのG係数</td>
+</tr>
+<tr>
+<td>scatterSigmaDeg ?</td>
+<td>number</td>
+<td>散乱角分布の幅 deg</td>
+</tr>
+<tr>
+<td>bsdfSamples ?</td>
+<td>Array&lt;{ angleDeg: number; value: number }&gt;</td>
+<td>角度degと散乱値の表</td>
+</tr>
+<tr>
+<td>CoherentSourceSpec<br>
+id ?</td>
+<td>string</td>
+<td>識別子</td>
+</tr>
+<tr>
+<td>componentId ?</td>
+<td>string</td>
+<td>対応する物理部品の識別子</td>
+</tr>
+<tr>
+<td>kind</td>
+<td>'gaussian-broadband' | 'supercontinuum' | 'frequency-comb'</td>
+<td>対象の種類を選ぶ列挙値</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-24">CoherentSourceSpec</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoherentSourceSpec<br>
+centerWavelengthNm</td>
+<td>number</td>
+<td>中心または基準波長 nm</td>
+</tr>
+<tr>
+<td>bandwidthFwhmNm</td>
+<td>number</td>
+<td>スペクトルの半値全幅 nm</td>
+</tr>
+<tr>
+<td>spectralSamples</td>
+<td>number</td>
+<td>波長または周波数のサンプル数</td>
+</tr>
+<tr>
+<td>totalPowerW</td>
+<td>number</td>
+<td>設定帯域の全パワー W</td>
+</tr>
+<tr>
+<td>minWavelengthNm ?</td>
+<td>number</td>
+<td>波長帯の下限 nm</td>
+</tr>
+<tr>
+<td>maxWavelengthNm ?</td>
+<td>number</td>
+<td>波長帯の上限 nm</td>
+</tr>
+<tr>
+<td>spectralShape ?</td>
+<td>'gaussian' | 'flat' | 'csv'</td>
+<td>Gaussian Flat CSVなどの密度形状</td>
+</tr>
+<tr>
+<td>spectrumCsv ?</td>
+<td>Array&lt;{ wavelengthNm: number; powerWPerNm: number }&gt;</td>
+<td>波長nmとper nm密度の点列</td>
+</tr>
+<tr>
+<td>spectralIntegration ?</td>
+<td>SpectralIntegration</td>
+<td>波長または逆波長の積分方法</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-25">CoherentSourceSpec</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoherentSourceSpec<br>
+spectrumProvenance ?</td>
+<td>string</td>
+<td>スペクトルの出典と仮定</td>
+</tr>
+<tr>
+<td>beamDiameterMm ?</td>
+<td>number</td>
+<td>ビーム直径 mm</td>
+</tr>
+<tr>
+<td>exitApertureDiameterMm ?</td>
+<td>number</td>
+<td>光源出口の開口直径 mm</td>
+</tr>
+<tr>
+<td>numericalAperture ?</td>
+<td>number</td>
+<td>光源側NA 無次元</td>
+</tr>
+<tr>
+<td>ambientRefractiveIndex ?</td>
+<td>number</td>
+<td>発光側媒質の屈折率</td>
+</tr>
+<tr>
+<td>divergenceDeg ?</td>
+<td>number</td>
+<td>発散角 deg</td>
+</tr>
+<tr>
+<td>spatialProfile ?</td>
+<td>'gaussian' | 'top-hat'</td>
+<td>空間強度分布</td>
+</tr>
+<tr>
+<td>renderSpatialSamples ?</td>
+<td>number</td>
+<td>Render用の波長当たり空間サンプル数</td>
+</tr>
+<tr>
+<td>detectorSpatialSamples ?</td>
+<td>number</td>
+<td>Detector用の波長当たり空間サンプル数</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-26">CoherentSourceSpec</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoherentSourceSpec<br>
+spatialSamples ?</td>
+<td>number</td>
+<td>旧形式の共通空間サンプル数</td>
+</tr>
+<tr>
+<td>coherenceGroupId ?</td>
+<td>string</td>
+<td>干渉可能なモードのグループ識別子</td>
+</tr>
+<tr>
+<td>repetitionRateHz ?</td>
+<td>number</td>
+<td>コム繰返し周波数 Hz</td>
+</tr>
+<tr>
+<td>ceoFrequencyHz ?</td>
+<td>number</td>
+<td>コムのCEO周波数 Hz</td>
+</tr>
+<tr>
+<td>repetitionRateGHz ?</td>
+<td>number</td>
+<td>繰返し周波数のGHz表現</td>
+</tr>
+<tr>
+<td>offsetFrequencyMHz ?</td>
+<td>number</td>
+<td>オフセット周波数 MHz</td>
+</tr>
+<tr>
+<td>lineCount ?</td>
+<td>number</td>
+<td>コムのライン数</td>
+</tr>
+<tr>
+<td>opticalBandwidthHz ?</td>
+<td>number</td>
+<td>光周波数帯域 Hz</td>
+</tr>
+<tr>
+<td>lineWidthHz ?</td>
+<td>number</td>
+<td>各ラインの線幅 Hz</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-27">CoherentSourceSpec CoherentDetectorSpec</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoherentSourceSpec<br>
+initialPhaseRad ?</td>
+<td>number</td>
+<td>初期位相 rad</td>
+</tr>
+<tr>
+<td>groupDelayDispersionFs2 ?</td>
+<td>number</td>
+<td>群遅延分散 fs²</td>
+</tr>
+<tr>
+<td>relativeDelayFs ?</td>
+<td>number</td>
+<td>相対遅延 fs</td>
+</tr>
+<tr>
+<td>relativePhaseRad ?</td>
+<td>number</td>
+<td>相対位相 rad</td>
+</tr>
+<tr>
+<td>CoherentDetectorSpec<br>
+id ?</td>
+<td>string</td>
+<td>識別子</td>
+</tr>
+<tr>
+<td>componentId ?</td>
+<td>string</td>
+<td>対応する物理部品の識別子</td>
+</tr>
+<tr>
+<td>kind ?</td>
+<td>'area' | 'time'</td>
+<td>対象の種類を選ぶ列挙値</td>
+</tr>
+<tr>
+<td>pixelCountX</td>
+<td>number</td>
+<td>X方向の画素数</td>
+</tr>
+<tr>
+<td>pixelCountY</td>
+<td>number</td>
+<td>Y方向の画素数</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-28">CoherentDetectorSpec</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoherentDetectorSpec<br>
+pixelPitchUm</td>
+<td>number</td>
+<td>画素ピッチ µm</td>
+</tr>
+<tr>
+<td>responsivity</td>
+<td>number</td>
+<td>検出器の感度係数</td>
+</tr>
+<tr>
+<td>activeWidthMm ?</td>
+<td>number</td>
+<td>有効な検出幅 mm</td>
+</tr>
+<tr>
+<td>activeHeightMm ?</td>
+<td>number</td>
+<td>有効な検出高さ mm</td>
+</tr>
+<tr>
+<td>fillFactor ?</td>
+<td>number</td>
+<td>画素の充填率</td>
+</tr>
+<tr>
+<td>exposureTimeS ?</td>
+<td>number</td>
+<td>露光時間 s</td>
+</tr>
+<tr>
+<td>saturationElectrons ?</td>
+<td>number</td>
+<td>画素の飽和電子数</td>
+</tr>
+<tr>
+<td>maximumSignalW ?</td>
+<td>number</td>
+<td>検出信号の上限 W</td>
+</tr>
+<tr>
+<td>bitDepth ?</td>
+<td>number</td>
+<td>量子化ビット数</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-29">CoherentDetectorSpec</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoherentDetectorSpec<br>
+frontOnly ?</td>
+<td>boolean</td>
+<td>検出面の前側だけを受光します</td>
+</tr>
+<tr>
+<td>samplingRateHz ?</td>
+<td>number</td>
+<td>時間信号のサンプリング周波数 Hz</td>
+</tr>
+<tr>
+<td>detectionBandwidthHz ?</td>
+<td>number</td>
+<td>検出帯域 Hz</td>
+</tr>
+<tr>
+<td>integrationTimeS ?</td>
+<td>number</td>
+<td>時間積分の長さ s</td>
+</tr>
+<tr>
+<td>sampleCount ?</td>
+<td>number</td>
+<td>時間等のサンプル数</td>
+</tr>
+<tr>
+<td>impulseResponse ?</td>
+<td>number[]</td>
+<td>検出器のインパルス応答列</td>
+</tr>
+<tr>
+<td>quantumEfficiency ?</td>
+<td>Array&lt;{ wavelengthNm: number; value: number }&gt;</td>
+<td>波長nmと絶対QEの表</td>
+</tr>
+<tr>
+<td>quantumEfficiencyOutside ?</td>
+<td>'zero' | 'hold'</td>
+<td>QE表の範囲外をzero またはhold</td>
+</tr>
+<tr>
+<td>quantumEfficiencyProvenance ?</td>
+<td>string</td>
+<td>QEの出典と仮定</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-30">CoherentDetectorSpec CoherentGratingSpec</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoherentDetectorSpec<br>
+measurementHeightRangeMm ?</td>
+<td>number</td>
+<td>目標とする全高さ範囲 mm</td>
+</tr>
+<tr>
+<td>targetHeightResolutionUm ?</td>
+<td>number</td>
+<td>目標とする高さ分解能 µm</td>
+</tr>
+<tr>
+<td>detectorModel ?</td>
+<td>string</td>
+<td>Camera等のモデル名</td>
+</tr>
+<tr>
+<td>calibrationMinUm ?</td>
+<td>number</td>
+<td>高さ校正範囲の下限 µm</td>
+</tr>
+<tr>
+<td>calibrationMaxUm ?</td>
+<td>number</td>
+<td>高さ校正範囲の上限 µm</td>
+</tr>
+<tr>
+<td>CoherentGratingSpec<br>
+componentId ?</td>
+<td>string</td>
+<td>対応する物理部品の識別子</td>
+</tr>
+<tr>
+<td>grooveDensityLinesPerMm</td>
+<td>number</td>
+<td>格子線密度 lines/mm</td>
+</tr>
+<tr>
+<td>incidenceAngleDeg</td>
+<td>number</td>
+<td>基準入射角 deg</td>
+</tr>
+<tr>
+<td>order</td>
+<td>number</td>
+<td>回折次数 整数</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-31">CoherentGratingSpec</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoherentGratingSpec<br>
+allowedOrders ?</td>
+<td>number[]</td>
+<td>通過を許す回折次数</td>
+</tr>
+<tr>
+<td>efficiency</td>
+<td>number</td>
+<td>パワー効率 0から1</td>
+</tr>
+<tr>
+<td>complexEfficiency ?</td>
+<td>Array&lt;{ wavelengthNm: number; order: number; amplitude: number; phaseDeg: number }&gt;</td>
+<td>波長 次数 振幅 位相degの表</td>
+</tr>
+<tr>
+<td>grooveDirection ?</td>
+<td>Vec3Mm</td>
+<td>溝の方向ベクトル</td>
+</tr>
+<tr>
+<td>blazeAngleDeg ?</td>
+<td>number</td>
+<td>ブレーズ角 deg</td>
+</tr>
+<tr>
+<td>blazeWavelengthNm ?</td>
+<td>number</td>
+<td>ブレーズの基準波長 nm</td>
+</tr>
+<tr>
+<td>substrateReflectivity ?</td>
+<td>number</td>
+<td>基板のパワー反射率</td>
+</tr>
+<tr>
+<td>nondiffractedReflectivity ?</td>
+<td>number</td>
+<td>非回折成分の反射率</td>
+</tr>
+<tr>
+<td>incidentSide ?</td>
+<td>'front' | 'back'</td>
+<td>格子の入射側 front またはback</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-32">CoherentGratingSpec CoherentTraceSettings CoherentAssemblyDesign</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoherentGratingSpec<br>
+detectorMagnification</td>
+<td>number</td>
+<td>格子からDetectorへの倍率</td>
+</tr>
+<tr>
+<td>CoherentTraceSettings<br>
+maxInteractions</td>
+<td>number</td>
+<td>光線当たりの最大相互作用回数</td>
+</tr>
+<tr>
+<td>minRelativePower</td>
+<td>number</td>
+<td>追跡する相対パワーの下限</td>
+</tr>
+<tr>
+<td>maxGeneratedRays</td>
+<td>number</td>
+<td>生成光線数の上限</td>
+</tr>
+<tr>
+<td>rayEpsilonMm</td>
+<td>number</td>
+<td>自己交点を避ける微小距離 mm</td>
+</tr>
+<tr>
+<td>renderSegmentLimit</td>
+<td>number</td>
+<td>表示する光線区間数の上限</td>
+</tr>
+<tr>
+<td>previewSpatialSamples</td>
+<td>number</td>
+<td>プレビューの空間サンプル数</td>
+</tr>
+<tr>
+<td>previewSpectralSamples</td>
+<td>number</td>
+<td>プレビューの波長サンプル数</td>
+</tr>
+<tr>
+<td>CoherentAssemblyDesign<br>
+schemaVersion</td>
+<td>'0.1' | '1.0'</td>
+<td>スキーマの版</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-33">CoherentAssemblyDesign</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoherentAssemblyDesign<br>
+mode</td>
+<td>OpticalTraceMode</td>
+<td>処理または入力のモード</td>
+</tr>
+<tr>
+<td>preset</td>
+<td>'custom-hybrid'</td>
+<td>例題またはモードの名称</td>
+</tr>
+<tr>
+<td>revision ?</td>
+<td>number</td>
+<td>設計変更のリビジョン番号</td>
+</tr>
+<tr>
+<td>name</td>
+<td>string</td>
+<td>名称</td>
+</tr>
+<tr>
+<td>routingMode ?</td>
+<td>'automatic-scene' | 'engineered-paths'</td>
+<td>自動シーンか明示経路の追跡指定</td>
+</tr>
+<tr>
+<td>components</td>
+<td>CoherentPhysicalComponent[]</td>
+<td>正規化された物理部品の配列</td>
+</tr>
+<tr>
+<td>connections</td>
+<td>CoherentConnection[]</td>
+<td>正規化された接続の配列</td>
+</tr>
+<tr>
+<td>paths</td>
+<td>CoherentPathDefinition[]</td>
+<td>旧形式の光路定義</td>
+</tr>
+<tr>
+<td>portRoutes ?</td>
+<td>PortRoute[]</td>
+<td>接続を通過する順序の配列</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-34">CoherentAssemblyDesign</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoherentAssemblyDesign<br>
+routeSets ?</td>
+<td>PortRouteSet[]</td>
+<td>Detectorの測定光と参照光の組</td>
+</tr>
+<tr>
+<td>blockSequences</td>
+<td>CoherentBlockSequence[]</td>
+<td>逐次Block列と配置</td>
+</tr>
+<tr>
+<td>clearance</td>
+<td>{ radialMm: number; axialMm: number; }</td>
+<td>半径 軸方向の配置余裕</td>
+</tr>
+<tr>
+<td>source</td>
+<td>CoherentSourceSpec</td>
+<td>光源または旧Source行 型の文脈で区別</td>
+</tr>
+<tr>
+<td>sources ?</td>
+<td>CoherentSourceSpec[]</td>
+<td>複数の物理光源</td>
+</tr>
+<tr>
+<td>beamSplitter</td>
+<td>BeamSplitterSpec</td>
+<td>分岐の反射 透過と位相の設定</td>
+</tr>
+<tr>
+<td>grating</td>
+<td>CoherentGratingSpec</td>
+<td>反射格子の応答設定</td>
+</tr>
+<tr>
+<td>target</td>
+<td>TargetProfileSpec</td>
+<td>Target形状または要件の目標値</td>
+</tr>
+<tr>
+<td>detector</td>
+<td>CoherentDetectorSpec</td>
+<td>既定のDetector仕様</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-35">CoherentAssemblyDesign</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoherentAssemblyDesign<br>
+detectors ?</td>
+<td>CoherentDetectorSpec[]</td>
+<td>複数のDetector仕様</td>
+</tr>
+<tr>
+<td>traceSettings ?</td>
+<td>CoherentTraceSettings</td>
+<td>追跡制限とプレビュー条件</td>
+</tr>
+<tr>
+<td>attenuatorTransmission</td>
+<td>number</td>
+<td>減衰器の透過率</td>
+</tr>
+<tr>
+<td>targetReflectance</td>
+<td>number</td>
+<td>Targetの反射率</td>
+</tr>
+<tr>
+<td>visibility</td>
+<td>number</td>
+<td>干渉の可視度</td>
+</tr>
+<tr>
+<td>calibrationOffsetMm</td>
+<td>number</td>
+<td>光路差の校正オフセット mm</td>
+</tr>
+</tbody>
+</table>
+</div>

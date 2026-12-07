@@ -1,0 +1,27 @@
+<h1>Lateral chromatic aberration</h1>
+<!-- evaluation/aberrations/magnification-chromatic-aberration.ts -->
+<h2 id="s2-7">Lateral chromatic aberration — setup and procedure</h2>
+<figure>
+<img src="../images/f3d9db4770cd.png" alt="Figure 23. Lateral chromatic aberration settings" loading="lazy">
+<figcaption>
+<p>Figure 23. Lateral chromatic aberration settings</p>
+</figcaption>
+</figure>
+<p>Compare the difference in image height for each wavelength with that of the primary lens. Set the display range of Lateral displacement to match the results.</p>
+<ol><li>Open Lateral Chromatic Aberration from the Analysis menu or Navigator.</li>
+<li>Check the Active Configuration, Source, and Field settings. Open Options and set values for Lateral displacement and Field samples.</li>
+<li>Press “Show”. Wait for the calculation to complete.</li>
+</ol>
+<p>The screenshots show the settings for this singlet: front and rear radii +50 and −50 mm, center thickness 5 mm, N-BK7 glass, stop diameter 10 mm, and a 47.54 mm gap to the image plane. The field angles are 0° and 5°. Most diffraction examples use a 32 × 32 pupil grid to demonstrate the controls.</p>
+<p>Confirm whether the horizontal displacement display is in millimeters or micrometers. Since LCA_RMS_UM involves different selection and aggregation methods for wavelengths, the maximum value shown in the figure may not directly correspond to the results.</p>
+<h2 id="s2-8">Lateral chromatic aberration — interpreting the results</h2>
+<figure>
+<img src="../images/227b1aa2cda4.png" alt="Figure 24. Lateral chromatic aberration results" loading="lazy">
+<figcaption>
+<p>Figure 24. Lateral chromatic aberration results</p>
+</figcaption>
+</figure>
+<p>Determine the image plane position differences of the principal or reference rays of different wavelengths. The position difference can be small on the axis, but may become large at the edge of the field of view. In single-lens systems, blue and red rays deviate from their primary positions on the opposite side.</p>
+<h3>Try different calculation conditions to verify the results.</h3>
+<p>Save the initial results, and next, change only one condition. Limit the wavelength to Primary, change the field from within the axis to outside the axis, or increase the sampling level. Confirm that changes in results correspond to changes in input parameters before modifying the design.</p>
+<p>Since past diagrams may remain after completion, rerun the process after making changes to the input. If the calculation fails, the light ray cannot be tracked, the aperture clips the ray, or there is no reference point, then the numerical value 0 does not have the same meaning. Record the status and any missing values.</p>

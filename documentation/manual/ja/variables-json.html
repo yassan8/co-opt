@@ -1,0 +1,35 @@
+<h1>最適化変数と設計要件のJSON</h1>
+<!-- ui/editors/system-requirements-editor.ts -->
+<h2 id="s6-8">最適化変数の形式</h2>
+<pre><code>"variables": {
+"frontRadius": {
+"value": 50,
+"optimize": {
+"mode": "V",
+"min": 20,
+"max": 100,
+"scale": 10
+}
+}
+}</code></pre>
+<p>parametersは設計値、variablesはその項目の最適化指定と値を持ちます。modeのFは固定、Vは可変を表します。minとmaxは探索範囲、scaleは変数のスケール指定であり、製造公差を意味しません。valueとparametersが矛盾する形式を手で作らず、画面で編集して同期させます。</p>
+<p>公差解析では、minusToleranceとplusToleranceで製造公差の幅を指定します。最適化の探索範囲とは個別に設定します。Stopの半径は固定値として扱われ、正規化するとvariablesは空になります。</p>
+<h3>参照と単位</h3>
+<p>variableRefはBlockや接続の特定パラメーターを識別します。接続はconnection:、グループはgroup:で始まる経路もあります。表示名を変更しても識別子を勝手に書き換えません。角度はdeg、長さはmm、屈折率は無次元など、対象パラメーターの単位でmin/maxと公差を指定します。</p>
+<h2 id="s6-9">Requirements行のJSON</h2>
+<pre><code>{
+"id": 1, "enabled": true,
+"operand": "EFFL",
+"configId": "1",
+"param1": "", "param2": "", "param3": "",
+"param4": "", "param5": "",
+"fieldScope": "ALL",
+"wavelengthScope": "ALL",
+"op": "=", "tol": 1,
+"target": 50, "weight": 1,
+"rationale": "焦点距離の仕様",
+"rationaleHeight": 0
+}</code></pre>
+<p>operandは評価項目の識別子で、画面の長い名称とは異なります。param1からparam5の意味はoperandごとに変わります。本書の評価項目リファレンスのKeyと説明を照合します。面番号、波長番号、視野番号は同じ整数でも用途が異なります。</p>
+<p>opには =、&lt;=、&gt;= のいずれかを指定します。tolは非負の許容差、targetは目標値、weightは重みです。CurrentとStatusは現在の設計で再計算します。configIdが示す構成が存在しない場合は、評価対象を復元できません。</p>
+<p>rowType=memoの行は説明用であり、光学評価ではありません。rationaleは要件の理由、rationaleHeightは表示調整用であり、物理計算に入る値ではありません。</p>

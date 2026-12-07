@@ -1,0 +1,9 @@
+<h1>Lens data editor and subsystem connections</h1>
+<!-- src/ui/components/OpticalSubsystemEditor.tsx, data/optical-subsystems.ts -->
+<p>The lens data editor lists surfaces in propagation order. Open Workspace → Design Intent and select Lens data editor.</p>
+<figure><img src="../images/en-lens-editor.png" loading="lazy" alt="The surface prescription for the selected optical system and configuration."><figcaption>The surface prescription for the selected optical system and configuration.</figcaption></figure>
+<h2 id="edit">Enter a surface prescription</h2>
+<ol><li>Select Configuration and the optical system to edit. Use Add optical system when a second system needs its own set of surfaces.</li><li>Select a surface number. Enter its radius, the spacing to the next surface and the medium following the surface. Radii and spacings are in mm. Preserve their signs when working with a folded path.</li><li>For an asphere, set the surface type before entering coefficients in the <a href="extended-editor.html">extended data editor</a>. Mark the parameters that may vary before <a href="optimization.html">optimization</a>.</li><li>Open the <a href="render.html">ray layout</a> to check stop clipping, propagation order and image location.</li></ol>
+<h2 id="connections">Connect optical systems</h2>
+<figure><img src="../images/en-connections.png" loading="lazy" alt="The subsystem connections tab identifies the outgoing and incoming surfaces."><figcaption>The subsystem connections tab identifies the outgoing and incoming surfaces.</figcaption></figure>
+<p>In Subsystem connections, select the exit surface of the upstream system and the entrance surface of the downstream system. When paths branch, verify which route reaches the intended detector as described under <a href="routes.html">branching paths</a>. Open Configuration comparison to compare settings between configurations.</p>

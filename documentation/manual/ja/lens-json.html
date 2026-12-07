@@ -1,0 +1,150 @@
+<h1>レンズ・間隔・面係数のJSON</h1>
+<h2 id="s6-4">単レンズJSONの構成部分</h2>
+<pre><code>{
+"id": 1,
+"name": "Manual Singlet",
+"schemaVersion": "0.2",
+"blocks": [
+{
+"blockId": "ObjectSurface-1",
+"blockType": "ObjectSurface",
+"parameters": {
+"objectDistanceMode": "INF",
+"objectDistance": 100
+},
+"variables": {}
+},
+{
+"blockId": "Stop-1", "blockType": "Stop",
+"parameters": { "semiDiameter": 5 },
+"variables": {}
+},
+{
+"blockId": "Lens-1", "blockType": "Lens",
+"parameters": {
+"frontRadius": 50, "backRadius": -50,
+"centerThickness": 5, "material": "N-BK7",
+"frontSurfType": "Spherical",
+"backSurfType": "Spherical"
+},
+"aperture": { "front": 6, "back": 6 },
+"variables": {}
+}
+]
+}</code></pre>
+<p>この断片にGapとImageSurfaceを続け、前節のラッパーの構成配列に入れます。blockIdは構成内で識別可能な値にします。同じidを再利用すると接続や変数参照が曖昧になります。半径と厚さはmmです。</p>
+<h2 id="s6-5">像面と空気間隔のJSON</h2>
+<pre><code>{
+"blockId": "Gap-1",
+"blockType": "Gap",
+"parameters": { "thickness": 47.54 },
+"variables": {}
+},
+{
+"blockId": "ImageSurface-1",
+"blockType": "ImageSurface",
+"parameters": {
+"semidiaMode": "Manual",
+"semiDiameter": 8
+},
+"variables": {}
+}</code></pre>
+<p>GapとAirGapは間隔を表します。像面自身の中心厚として与える値ではありません。無限遠物体のObjectSurfaceではobjectDistanceModeがINFであり、objectDistanceに残っている有限値は現在の無限遠指定を上書きしません。</p>
+<h3>面番号との関係</h3>
+<p>ObjectはSurf 0、StopはSurf 1、Lens前面はSurf 2、後面はSurf 3、ImageはSurf 4になります。Gapは0面の展開だが、光学的には次の面までの距離を決めます。Block番号をSurface番号としてoperandへ入力しません。</p>
+<h3>開口の意味</h3>
+<p>StopのsemiDiameterは固定の開口基準であり、設計変数として扱わない正規化があります。レンズのaperture.front/backはそれぞれの半径です。Auto aperturesを使う場合は、反映された開口とケラレを再確認します。</p>
+<h2 id="s6-6">レンズ系Blockのパラメーター</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Block</strong></th>
+<th><strong>主要なparametersと役割</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Lens</td>
+<td>frontRadius、backRadius、centerThickness、material。前後面と内部厚。</td>
+</tr>
+<tr>
+<td>Paraxial</td>
+<td>focalLength、必要に応じfocalLengthX/Y等。薄肉近軸要素。ThinLensは互換名。</td>
+</tr>
+<tr>
+<td>SingleSurface</td>
+<td>単一面の曲率、面種、材料および次面までの指定。</td>
+</tr>
+<tr>
+<td>Doublet</td>
+<td>複数面、各部材の厚さと材料を持つ接合要素。</td>
+</tr>
+<tr>
+<td>Triplet</td>
+<td>3部材を含む面と材料の集合。</td>
+</tr>
+<tr>
+<td>Mirror</td>
+<td>反射面。屈折材料の厚肉Lensと異なります。</td>
+</tr>
+<tr>
+<td>CoordTrans</td>
+<td>偏心と傾き。面列の座標系を変更します。</td>
+</tr>
+<tr>
+<td>Stop</td>
+<td>semiDiameter。固定の開口基準。</td>
+</tr>
+<tr>
+<td>ObjectSurface</td>
+<td>有限距離またはINFの物体面。</td>
+</tr>
+<tr>
+<td>ImageSurface</td>
+<td>像面の半径と自動またはManualの指定。</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>parametersはBlockごとに異なる辞書であり、任意のキーを入れても光学計算に使用されるとは限りません。実際のBlockを画面で作成して保存し、その出力をひな型にします。古い名前は正規化される場合があります。</p>
+<p>材料はガラスデータベースに存在する名前を用います。rindexやabbeを残した互換形式と材料名で分散計算する形式を混同しません。物理部品の基板分散には別のSubstrateDispersionSpecがあります。</p>
+<h2 id="s6-7">面種と非球面係数の保存</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>面種</strong></th>
+<th><strong>保存と計算</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Spherical</td>
+<td>曲率半径とconicを確認します。明示Sphericalと空欄の推定動作は同一とは限りません。</td>
+</tr>
+<tr>
+<td>Aspheric even</td>
+<td>coef1=A4、coef2=A6、…、coef10=A22。半径rの4乗から始まります。</td>
+</tr>
+<tr>
+<td>Aspheric odd</td>
+<td>A3、A5、…、A21の奇数次数項。ZMX交換では未対応。</td>
+</tr>
+<tr>
+<td>Qcon</td>
+<td>正規化半径とQ基底の係数。通常のrのべき係数と交換しません。</td>
+</tr>
+<tr>
+<td>Toric</td>
+<td>XとYの曲率半径とaxis。回転対称面として扱いません。</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p><span class="math display">\[z(r) = \frac{cr^{2}}{1 + \sqrt{1 - (1 + k)c^{2}r^{2}}} + A_{4}r^{4} + A_{6}r^{6} + \cdots\]</span></p>
+<p>曲率 c は曲率半径 R の逆数です。</p>
+<p><span class="math display">\[c = \frac{1}{R}\]</span></p>
+<p>kはconicです。mmを使うとA4の次元はmm⁻³、A6はmm⁻⁵となります。単位系を変える場合は係数も変換が必要で、半径と厚さだけを倍率変更してはいけません。</p>
+<p>Lensの前後面にはfrontSurfType、backSurfType、frontConic、backConic、frontCoef1等の系列を用います。Qconの正規化半径は開口半径と同一とは限りません。係数が0でも面種の明示指定を保存することに意味があります。</p>
+<p>読み込み時は面種の綴りを正規化する経路があるが、未知の面種の全物理パラメーターを再現できるわけではありません。変換後のサグを数点で比較します。</p>

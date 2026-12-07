@@ -1,0 +1,27 @@
+<h1>MTF versus field</h1>
+<!-- src/app/MtfAnalysisPage.tsx -->
+<h2 id="s2-25">MTF versus field — setup and procedure</h2>
+<figure>
+<img src="../images/f097bae5ab7e.png" alt="Figure 41. Field MTF settings" loading="lazy">
+<figcaption>
+<p>Figure 41. Field MTF settings</p>
+</figcaption>
+</figure>
+<p>Calculate the MTF for the entire field of view at three specified frequencies. Determine whether there is a deficiency at the edge of the design or across the entire field of view.</p>
+<ol><li>Open the Field MTF from the Analysis menu or Navigator.</li>
+<li>Check the Active Configuration, Source, and Field settings. Open the Options menu and set Frequency 1, 2, 3, and Pupil Sampling.</li>
+<li>Press “Show”. Wait for the calculation to complete.</li>
+</ol>
+<p>The screenshots show the settings for this singlet: front and rear radii +50 and −50 mm, center thickness 5 mm, N-BK7 glass, stop diameter 10 mm, and a 47.54 mm gap to the image plane. The field angles are 0° and 5°. Most diffraction examples use a 32 × 32 pupil grid to demonstrate the controls.</p>
+<p>If the required frequency exceeds the diffraction limit or the detector Nyquist limit, the low MTF is not solely due to aberrations. Also check the F number, wavelength, and pixel size.</p>
+<h2 id="s2-26">MTF versus field — interpreting the results</h2>
+<figure>
+<img src="../images/97e97e63d944.png" alt="Figure 42. Field MTF results" loading="lazy">
+<figcaption>
+<p>Figure 42. Field MTF results</p>
+</figcaption>
+</figure>
+<p>Match the frequency and M/S values in the legend. Check the field of view on the horizontal axis and investigate any abrupt changes or deficiencies in the periphery.</p>
+<h3>Try different calculation conditions to verify the results.</h3>
+<p>Save the initial results, and next, change only one condition. Limit the wavelength to Primary, change the field from within the axis to outside the axis, or increase the sampling level. Confirm that changes in results correspond to changes in input parameters before modifying the design.</p>
+<p>Since past diagrams may remain after completion, rerun the process after making changes to the input. If the calculation fails, the light ray cannot be tracked, the aperture clips the ray, or there is no reference point, then the numerical value 0 does not have the same meaning. Record the status and any missing values.</p>
