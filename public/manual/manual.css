@@ -25,10 +25,7 @@ body {
   margin: 0;
   color: var(--ink);
   background: var(--paper);
-  font:
-    10.5pt/1.75 "MS Gothic",
-    "Meiryo",
-    sans-serif;
+  font: 10.5pt/1.75 "Segoe UI", Meiryo, "Hiragino Sans", "Noto Sans JP", sans-serif;
 }
 html[lang="en"] body {
   font-family: "Segoe UI", Arial, sans-serif;
@@ -87,7 +84,6 @@ header {
 .layout {
   display: grid;
   grid-template-columns: minmax(14rem, 19rem) minmax(0, 1fr);
-  max-width: 84rem;
   margin: auto;
 }
 .layout.home {
@@ -129,12 +125,13 @@ aside a[aria-current] {
 }
 main {
   min-width: 0;
-  max-width: 77rem;
   padding: clamp(1rem, 4vw, 3.4rem);
   overflow-wrap: anywhere;
 }
+main > ol {
+  padding-inline-start: 2.1em;
+}
 main > p,
-main > ol,
 main > ul {
   max-width: var(--measure);
 }
