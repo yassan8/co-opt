@@ -20,5 +20,15 @@ YAN 0 5
 PIM
 FIR</code></pre>
 <p><a href="../examples/bk7-singlet.json" download="bk7-singlet.json">実際に開ける単レンズのJSON</a></p>
+<h2 id="evaluation-examples">評価値を読む・解析図を開く</h2>
+<p>上の単レンズを作成したら、次の3行をまとめて実行します。単独の行も実行できます。</p>
+<pre><code>EVAL EFL param1=1
+EVAL SPOT_SIZE_ANNULAR param1=1 param2=2 param3=rms param4=101
+ANALYSIS spot-diagram</code></pre>
+<p>1行目は波長表の1行目で有効焦点距離を求め、約49.213 mmを返します。2行目は同じ波長、視野表の2行目（5°）、同心円状の101本の光線でRMSスポット半径を求めます。結果は約34.80 µmです。3行目でスポット図を開きます。条件を選んで［表示］を押し、数値と光線の分布を見比べてください。</p>
+<p><code>EVAL</code> は選択中の構成で1項目を計算します。引数は各評価項目の表にある <code>param1</code>～<code>param5</code> を名前で指定し、省略した引数にはその項目の既定値を使います。設計要件に登録されている目標・許容差と照合するときは、構成、波長、視野、対象面、サンプリングをそろえます。結果が <code>FAIL</code> のときは、対象面・光路IDと光線が像面に届く条件を確認してください。</p>
+<p>処方を編集する行と <code>EVAL</code> をまとめて実行すると、<code>EVAL</code> はその入力で確定した処方を使います。変更前後を比べる場合は、最初に <code>EVAL</code> を単独で実行し、処方を変更してからもう一度実行してください。</p>
+<p><code>HELP ANALYSIS</code> で解析名を一覧表示できます。<code>ANALYSIS</code> は解析画面を開く命令です。各画面での条件設定、計算開始、グラフの読み方はそれぞれの機能ページにあります。</p>
+<ul><li><a href="requirements.html#command-example">焦点距離を仕様値と照合する</a></li><li><a href="operand-aberration.html#command-example">視野別のスポットとMTFを比較する</a></li><li><a href="operand-wavefront.html#command-example">波面RMSとデフォーカスを調べる</a></li><li><a href="operand-dimensions.html#command-example">面の半径と間隔を確認する</a></li><li><a href="operand-route.html#command-example">測定光路と参照光路の差を求める</a></li></ul>
 <h2 id="s1-20">計算条件と入力の確認</h2>
 <ul><li><code>SUR S1..2</code> で面列、<code>LIS</code> でレンズの条件を表示します。<code>RDY S1 50</code> は第1面の曲率半径を50 mmに設定します。</li><li><code>OPTION PUPIL 64</code> で対応する波面・PSF・MTF・像シミュレーションの瞳サンプル数を64にそろえます。<code>OPTION PUPIL</code> で設定を確認し、<code>OPTION PUPIL AUTO</code> で解析別の既定値に戻します。</li><li>複数行は全行を検証してから反映します。エラーの行番号と引数を確認し、修正して再実行します。コマンド一覧は <code>HELP</code>、互換範囲は <code>COMPAT</code> で確認できます。</li></ul>

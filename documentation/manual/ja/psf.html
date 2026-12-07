@@ -1,5 +1,11 @@
 <h1>点像分布関数（PSF）</h1>
 <!-- evaluation/psf/psf-calculator.ts, src/app/PsfAnalysisPage.tsx -->
+<h2 id="command-example">コマンドで試す</h2>
+<!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
+<p><a href="commands.html#singlet">単レンズの入力例</a>を実行してから、［表示］→［システムコンソール］に次の行を入力します。</p>
+<pre><code>OPTION PUPIL 64
+PSF</code></pre>
+<p>共通の瞳サンプリングを64に設定してPSFを開きます。軸上と5°の視野を順に表示し、強度ピークと裾の広がりを比較します。作業後は <code>OPTION PUPIL AUTO</code> で解析ごとの初期設定に戻せます。</p>
 <h2 id="s2-21">点像分布の設定と操作</h2>
 <figure>
 <img src="../images/9ef35886d423.png" alt="図37 点像分布の設定画面" loading="lazy">

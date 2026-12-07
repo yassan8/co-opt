@@ -1,5 +1,11 @@
 <h1>干渉信号とマイケルソン干渉計</h1>
 <!-- analysis/port-routed-trace.ts, src/app/CoherentSignalPage.tsx -->
+<h2 id="command-example">コマンドで試す</h2>
+<!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
+<p>［ファイル］の［サンプル］から <code>Michelson_Interferometer.json</code> を開き、［表示］→［システムコンソール］で実行します。</p>
+<pre><code>EVAL ROUTE_OPD param1=michelson-camera param4=25 param5=1
+ANALYSIS coherent-interferometer</code></pre>
+<p>光路差が約+0.561 µmであることを確認します。開いた画面で同じ光路の組を選んで［Run］を押し、検出器に表示される干渉縞を確認します。</p>
 <h2 id="s4-2">Coherent Signalを実行する</h2>
 <figure>
 <img src="../images/cdb71aaaa87a.png" alt="図57 Coherent Signalを実行します" loading="lazy">

@@ -1,5 +1,12 @@
 <h1>分岐光路の評価項目</h1>
 <!-- ui/editors/merit-function-editor.ts, ui/editors/merit-function-inspector.ts -->
+<h2 id="command-example">コマンドで試す</h2>
+<!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
+<p>［ファイル］の［サンプル］から <code>Michelson_Interferometer.json</code> を開き、［表示］→［システムコンソール］で実行します。</p>
+<pre><code>EVAL ROUTE_OPL param1=measurement param4=25 param5=1
+EVAL ROUTE_OPL param1=reference param4=25 param5=1
+EVAL ROUTE_OPD param1=michelson-camera param4=25 param5=1</code></pre>
+<p>空間光線数25、スペクトルのサンプル数1で、測定光路は約540.617976 mm、参照光路は約540.617415 mmです。3行目の引数は光路の組を表すIDです。測定光路から参照光路を引いた光路差は約+0.000561 mm（+0.561 µm）になります。ほかのモデルでは保存した光路と光路の組のIDに置き換えます。</p>
 <h2 id="s7-18">評価項目 ROUTE_OPL と ROUTE_OPD</h2>
 <h3>ROUTE_OPL Route OPL</h3>
 <p>保存したポート間の光路に沿って光路長を求めます。</p>

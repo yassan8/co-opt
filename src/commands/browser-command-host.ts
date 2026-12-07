@@ -1,3 +1,4 @@
+import { InspectorManager } from '../../ui/editors/merit-function-inspector.ts';
 import { createSequentialPrescription, sequentialTraceRows, primaryTraceRows } from '../../data/optical-subsystems';
 import {
   getActiveAnalysisSetId, loadActiveConfigurationToTables, loadSystemConfigurations,
@@ -64,6 +65,10 @@ export function resolveCommandGlass(raw: string): string {
   return name;
 }
 export const browserCommandServices: CommandServices = {
+  operandParameters(operand) {
+    if (!InspectorManager.getAvailableOperands().includes(operand)) return undefined;
+    return InspectorManager.getOperandDefinition(operand).parameters.map((p: { key: string }) => p.key);
+  },
   resolveGlass: resolveCommandGlass,
   paraxial(document) {
     const primary = document.source.find(row => row.primary)?.wavelength ?? document.source[0]?.wavelength ?? 0.5875618;

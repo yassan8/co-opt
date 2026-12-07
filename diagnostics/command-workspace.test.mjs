@@ -133,6 +133,27 @@ test('LEN aliases and PIM yes/no share a single command syntax', () => {
   assert.equal(released.document.rows[2].thickness,48);
 });
 
+test('EVAL validates an operand before committing edits and preserves named arguments', () => {
+  const doc = newLensDocument();
+  const plan = input => planCommands(input, doc, session(), browserCommandServices);
+  const evaluated = plan('eval efl PARAM3=Y param1=1');
+  assert.equal(evaluated.changed, false);
+  assert.deepEqual(evaluated.actions, [{ kind: 'evaluate', operand: 'EFL', parameters: { param3: 'Y', param1: '1' } }]);
+  for (const invalid of ['EVAL missing', 'EVAL EFL param4=X', 'EVAL EFL param1=1 param1=2', 'EVAL REQMATH']) {
+    assert.throws(() => plan('RDY S1 20\n' + invalid), error => error instanceof CommandError && error.line === 2);
+  }
+});
+
+test('ANALYSIS and GO open the same menu entry and validate its identifier', () => {
+  const start = run('analysis through-focus-mtf');
+  assert.equal(start.changed, false);
+  assert.deepEqual(start.actions, [{ kind: 'analysis', value: 'through-focus-mtf' }]);
+  assert.deepEqual(run('GO', start.document, start.session).actions, start.actions);
+  assert.match(run('HELP ANALYSIS').messages.join(' '), /through-focus-mtf/);
+  assert.throws(() => run('ANALYSIS typo'), CommandError);
+  assert.throws(() => run('ANALYSIS mtf typo'), CommandError);
+});
+
 test('an explicitly sized physical stop survives a later command without changing clear aperture', async () => {
   const system=loadSystemConfigurations();
   const cfg=system.configurations.find(c=>String(c.id)===String(system.activeConfigId));

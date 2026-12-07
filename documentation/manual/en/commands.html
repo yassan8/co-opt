@@ -20,5 +20,15 @@ YAN 0 5
 PIM
 FIR</code></pre>
 <p><a href="../examples/bk7-singlet.json" download="bk7-singlet.json">Download a working singlet JSON</a></p>
+<h2 id="evaluation-examples">Read an operand and open its plot</h2>
+<p>After creating the singlet above, run the following three lines together or one at a time.</p>
+<pre><code>EVAL EFL param1=1
+EVAL SPOT_SIZE_ANNULAR param1=1 param2=2 param3=rms param4=101
+ANALYSIS spot-diagram</code></pre>
+<p>The first line returns the effective focal length at wavelength row 1, about 49.213 mm. The second calculates the RMS spot radius at field row 2 (5°) with 101 annular rays at the same wavelength, about 34.80 µm. The third opens the spot diagram. Select matching settings and press Show to compare the numerical result with the ray distribution.</p>
+<p><code>EVAL</code> calculates one operand for the active configuration. Supply arguments by name using the <code>param1</code> through <code>param5</code> keys in its operand table. Omitted arguments use the operand defaults. To compare against a saved Requirement, match the configuration, wavelength, field, surface and sampling. If the value is <code>FAIL</code>, check the surface or route ID and whether the rays reach the image.</p>
+<p>When a submission edits the prescription and includes <code>EVAL</code>, each <code>EVAL</code> reads the prescription committed by that submission. To compare before and after, evaluate first, submit the edit, then evaluate again.</p>
+<p><code>HELP ANALYSIS</code> lists the available analysis IDs. <code>ANALYSIS</code> opens the corresponding window. Each feature page explains how to set its inputs, run the calculation and read the plot.</p>
+<ul><li><a href="requirements.html#command-example">Check focal length against a specification</a></li><li><a href="operand-aberration.html#command-example">Compare spot size and MTF by field</a></li><li><a href="operand-wavefront.html#command-example">Measure wavefront RMS and defocus</a></li><li><a href="operand-dimensions.html#command-example">Check surface radius and spacing</a></li><li><a href="operand-route.html#command-example">Find the difference between measurement and reference paths</a></li></ul>
 <h2 id="s1-20">Check inputs and sampling</h2>
 <ul><li><code>SUR S1..2</code> lists the first two surfaces and <code>LIS</code> lists the lens conditions. <code>RDY S1 50</code> sets the first surface radius to 50 mm.</li><li><code>OPTION PUPIL 64</code> sets shared pupil sampling for supported wavefront, PSF, MTF and image simulations. Query it with <code>OPTION PUPIL</code>. Use <code>OPTION PUPIL AUTO</code> to restore the individual defaults.</li><li>A multiline batch is validated before changes are applied. Correct the reported line and rerun it. Use <code>HELP</code> for the command list and <code>COMPAT</code> for supported syntax.</li></ul>

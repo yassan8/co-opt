@@ -1,5 +1,13 @@
 <h1>収差・スポット・MTFの評価項目</h1>
 <!-- ui/editors/merit-function-editor.ts, ui/editors/merit-function-inspector.ts -->
+<h2 id="command-example">コマンドで試す</h2>
+<!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
+<p><a href="commands.html#singlet">単レンズの入力例</a>を実行してから、［表示］→［システムコンソール］に次の行を入力します。</p>
+<pre><code>EVAL SPOT_SIZE_ANNULAR param1=1 param2=1 param3=rms param4=101
+EVAL SPOT_SIZE_ANNULAR param1=1 param2=2 param3=rms param4=101
+EVAL MTFT param1=1 param2=2 param4=20 param5=32
+EVAL MTFS param1=1 param2=2 param4=20 param5=32</code></pre>
+<p>はじめの2行は、波長と光線数をそろえて視野0°と5°のRMSスポット半径を比較します。像面では順に約36.02 µmと34.80 µmです。後の2行は5°の視野で、20 lp/mm、瞳サンプリング32のタンジェンシャルMTFとサジタルMTFを求めます。MTFの値は無次元です。</p>
 <h2 id="s7-10">評価項目 NA_OBJ と NA_IMG</h2>
 <h3>NA_OBJ Object Space NA</h3>
 <p>物体側の開口数を求めます。</p>

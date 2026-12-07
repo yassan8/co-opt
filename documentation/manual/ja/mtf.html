@@ -1,5 +1,12 @@
 <h1>変調伝達関数（MTF）</h1>
 <!-- evaluation/mtf-plot.ts, src/app/MtfAnalysisPage.tsx -->
+<h2 id="command-example">コマンドで試す</h2>
+<!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
+<p><a href="commands.html#singlet">単レンズの入力例</a>を実行してから、［表示］→［システムコンソール］に次の行を入力します。</p>
+<pre><code>EVAL MTFT param1=1 param2=2 param4=20 param5=32
+EVAL MTFS param1=1 param2=2 param4=20 param5=32
+MTF</code></pre>
+<p>最初の2行で、5°の視野、20 lp/mmにおけるタンジェンシャル・サジタル方向のMTFを求めます。図で照合するときは、波長、視野、瞳サンプリング32を合わせ、周波数軸の20 lp/mmで両曲線を読みます。</p>
 <h2 id="methods">計算法を選んで比較する</h2>
 <p>［オプション］の［Method］で Hopkins-TCC または Legacy OTF Axis を選び、同じ波長・視野・瞳サンプリングで再計算します。横軸は空間周波数（lp/mm）、縦軸は正規化した変調度です。視野による変化は<a href="field-mtf.html">視野別MTF</a>、デフォーカスに対する変化は<a href="focus-mtf.html">スルーフォーカスMTF</a>で調べます。</p>
 <h2 id="s2-23">空間周波数伝達の設定と操作</h2>

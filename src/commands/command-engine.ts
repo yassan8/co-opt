@@ -1,4 +1,5 @@
 import { isCoordTransSurface } from '../../raytracing/core/ray-paraxial.ts';
+import { WIN_ANALYSIS_ITEMS } from '../app/analysis-menu.ts';
 import { parsePupilSampling } from './pupil-sampling.ts';
 
 export type CommandRow = Record<string, any>;
@@ -60,6 +61,8 @@ export const COMMANDS: CommandSpec[] = [
   spec('EPD', 'EPD 20', '入射瞳径 [mm]。近軸瞳倍率に合わせて絞り径を設定。', '条件'),
   spec('FNO', 'FNO 4', '無限遠結像で EFL / FNO から入射瞳径を設定。', '条件'),
   spec('PIM', 'PIM / PIM YES / PIM NO / THI S2 HMY 0', '近軸像位置に自動合焦。最後の間隔を数値指定すると解除。', '解析'),
+  spec('EVAL', 'EVAL EFL param1=1 / EVAL SPOT_SIZE_ANNULAR param1=1 param2=1 param3=rms', '選択中の構成で評価項目を計算し、値を表示します。', '解析', 'co-opt'),
+  spec('ANALYSIS', 'ANALYSIS <id> / ANALYSIS opd-fan', '解析画面を開きます。HELP ANALYSIS で識別子を確認できます。', '解析', 'co-opt'),
   spec('FIR', 'FIR', '一次光学量（焦点距離・像距離・瞳径）を表示。', '解析'),
   spec('LIS', 'LIS / LIS ALL / LIS COM', 'レンズの条件・面データを表示。', '解析', '共通', ['LIST']),
   spec('SUR', 'SUR / SUR S1..3', '面データを表示。物面は SO / S0、像面は SI。', '解析', 'CODE V'),
@@ -237,10 +240,11 @@ export function lensListing(document: LensDocument, indices?: number[], text = (
 export interface ParaxialResult { focalLength: number; imageDistance: number; backFocalLength: number; entrancePupilDiameter: number; exitPupilDiameter: number }
 export interface CommandServices {
   text?: (label: string) => string;
+  operandParameters?: (operand: string) => string[] | undefined;
   resolveGlass: (name: string) => string;
   paraxial: (document: LensDocument) => ParaxialResult | null;
 }
-export interface CommandAction { kind: 'analysis' | 'legacy' | 'undo' | 'redo' | 'clear' | 'pupilSampling'; value?: string }
+export type CommandAction = { kind: 'evaluate'; operand: string; parameters: Record<string, string> } | { kind: 'analysis' | 'legacy' | 'undo' | 'redo' | 'clear' | 'pupilSampling'; value?: string }
 export interface CommandPlan {
   document: LensDocument;
   session: CommandSession;
@@ -295,8 +299,11 @@ export function planCommands(input: string, original: LensDocument, previousSess
         argsCount(args, 0, 1);
         const match = args[0] ? COMMANDS.find(c => c.name === args[0].toUpperCase() || c.aliases?.includes(args[0].toUpperCase())) : null;
         if (args[0] && !match) throw new Error(`ヘルプが見つかりません: ${args[0]}。COMPAT で対応範囲を確認できます。`);
-        if (match) { message(`${commandUsage(match)}\n${text(match.description)}  [${text(match.compatibility)}]`); if (match.name === 'WAV' || match.name === 'OPD') message('従来診断のオプション: detail=1 / chief=stop|entrance|transmitted / point=chief|paraxial|target。WAV: grid、mode=raw|piston|piston-tilt、wl=µm,...、wt=weight,...。'); }
-        else message(COMMANDS.map(c => `${c.name.padEnd(6)} ${text(c.description)}`).join('\n'));
+        if (match) {
+          message(`${commandUsage(match)}\n${text(match.description)}  [${text(match.compatibility)}]`);
+          if (match.name === 'ANALYSIS') message(WIN_ANALYSIS_ITEMS.map(item => item.value).join(', '));
+          if (match.name === 'WAV' || match.name === 'OPD') message('従来診断のオプション: detail=1 / chief=stop|entrance|transmitted / point=chief|paraxial|target。WAV: grid、mode=raw|piston|piston-tilt、wl=µm,...、wt=weight,...。');
+        } else message(COMMANDS.map(c => `${c.name.padEnd(6)} ${text(c.description)}`).join('\n'));
       } else if (name === 'COMPAT') { argsCount(args, 0); plan.messages.push(...COMPATIBILITY_NOTES.map(text)); }
       else if (name === 'MODE') {
         throw new Error('入力方式は統一されています。MODE 行を削除し、波長には nm / µm を明示できます。');
@@ -416,6 +423,28 @@ export function planCommands(input: string, original: LensDocument, previousSess
         if (args[0].toUpperCase() !== 'PUPIL') throw new Error('HELP OPTION で対応する設定を確認してください。');
         if (args[1] !== undefined) parsePupilSampling(args[1]);
         plan.actions.push({ kind: 'pupilSampling', value: args[1] });
+      } else if (name === 'EVAL') {
+        argsCount(args, 1, 6);
+        const operand = args[0].toUpperCase();
+        if (operand === 'REQMATH') throw new Error(text('Evaluate REQMATH in the Requirements table with its referenced rows.'));
+        const keys = services.operandParameters?.(operand);
+        if (!keys) throw new Error(text('Unknown operand') + ': ' + operand);
+        const parameters: Record<string, string> = {};
+        for (const argument of args.slice(1)) {
+          const pair = /^(param[1-5])=(.+)$/i.exec(argument);
+          const key = pair?.[1].toLowerCase();
+          if (!pair || !key || !keys.includes(key) || key in parameters) {
+            throw new Error(text('Invalid or repeated parameter') + ': ' + argument + ' (' + operand + ': ' + keys.join(', ') + ')');
+          }
+          parameters[key] = pair[2];
+        }
+        plan.actions.push({ kind: 'evaluate', operand, parameters });
+      } else if (name === 'ANALYSIS') {
+        argsCount(args, 1);
+        const id = args[0].toLowerCase();
+        if (!WIN_ANALYSIS_ITEMS.some(item => item.value === id)) throw new Error(text('Unknown analysis. Use HELP ANALYSIS.') + ' ' + id);
+        session.pendingAnalysis = id;
+        plan.actions.push({ kind: 'analysis', value: id });
       } else if (analysisNames[name]) {
         argsCount(args, 0); session.pendingAnalysis = analysisNames[name];
         plan.actions.push({ kind: 'analysis', value: session.pendingAnalysis });
@@ -435,7 +464,7 @@ export function planCommands(input: string, original: LensDocument, previousSess
     if (plan.changed && document.rows[document.rows.length - 2].__commandParaxialFocus) focus();
     if (plan.changed && Number(document.systemData.entrancePupilDiameterMm) > 0) calibratePupil();
   } catch (error) { throw new CommandError(error instanceof Error ? error.message : String(error), commands[commands.length - 1]); }
-  plan.actions = plan.actions.filter((action, i, all) => action.kind !== 'analysis' || all.findIndex(other => other.kind === action.kind && other.value === action.value) === i);
+  plan.actions = plan.actions.filter((action, i, all) => action.kind !== 'analysis' || all.findIndex(other => other.kind === 'analysis' && other.value === action.value) === i);
   return plan;
 }
 export function getCommandCompletions(value: string): CommandSpec[] {

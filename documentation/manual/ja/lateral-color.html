@@ -1,5 +1,12 @@
 <h1>倍率色収差</h1>
 <!-- evaluation/aberrations/magnification-chromatic-aberration.ts -->
+<h2 id="command-example">コマンドで試す</h2>
+<!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
+<p><a href="commands.html#singlet">単レンズの入力例</a>を実行してから、［表示］→［システムコンソール］に次の行を入力します。</p>
+<pre><code>WL 486.1327nm 587.5618nm 656.2725nm
+REF 2
+ANALYSIS magnification-chromatic-aberration</code></pre>
+<p>単レンズの波長表をF・d・C線に置き換え、2行目のd線を基準にします。図を表示し、軸外で基準像高からのずれが青側と赤側でどう違うかを読みます。</p>
 <h2 id="s2-7">倍率色収差の設定と操作</h2>
 <figure>
 <img src="../images/4ce2373a916a.png" alt="図23 倍率色収差の設定画面" loading="lazy">

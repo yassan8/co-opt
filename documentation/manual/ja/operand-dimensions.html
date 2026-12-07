@@ -1,5 +1,12 @@
 <h1>寸法・間隔の評価項目</h1>
 <!-- ui/editors/merit-function-editor.ts, ui/editors/merit-function-inspector.ts -->
+<h2 id="command-example">コマンドで試す</h2>
+<!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
+<p><a href="commands.html#singlet">単レンズの入力例</a>を実行してから、［表示］→［システムコンソール］に次の行を入力します。</p>
+<pre><code>SUR S1..2
+EVAL RADI param1=2
+EVAL SDIST param1=2 param2=3</code></pre>
+<p>この単レンズでは、コンソールの S1、S2 が設計要件の面ID 2、3 に対応します。RADIは前面の半径の絶対値50 mm、SDISTは前面から後面までの軸上距離5 mmを返します。別の設計では設計要件の面選択欄でIDを確認してください。ほかの要件行のCurrentを参照するREQMATHは、参照先と一緒に設計要件の表で評価します。</p>
 <h2 id="s7-28">評価項目 ALL_EDGE_ELEMENT と EDGE_AIR</h2>
 <h3>ALL_EDGE_ELEMENT All Edge Element</h3>
 <p>すべてのレンズの縁厚を評価します。</p>
