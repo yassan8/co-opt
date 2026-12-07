@@ -265,8 +265,7 @@ export function initializeThreeJS(): SceneComponents {
     
     // Create orbit controls
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.05;
+    controls.enableDamping = false;
     controls.screenSpacePanning = true;
     controls.enableZoom = true;
     controls.maxDistance = 5000;  // Maximum zoom out distance

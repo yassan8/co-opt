@@ -87,6 +87,51 @@ for(const anisotropic of [false,true]) {
       expect(sections[1].stopTips).toEqual([expect.closeTo(4),expect.closeTo(4)]);
       expect(sections[0].edge).toBeGreaterThan(sections[1].edge*2);
     }
+    if(!anisotropic){
+      await renderUi.getByRole('button',{name:'オプション',exact:true}).click();
+      await renderUi.locator('#render-compare-scope').selectOption('all');
+      const compared=async()=>{
+        const frame=await (await host.elementHandle())?.contentFrame();
+        return frame?.evaluate(()=>{
+          const scene=window.scene??window.getScene?.();
+          const camera=window.camera??window.getCamera?.();
+          if(!scene||!camera) return null;
+          return scene.children.filter(group=>group.userData.type==='renderCompareGroup' && group.visible)
+            .filter(group=>group.children.some(child=>child.visible && child.userData.type==='surfaceProfile'))
+            .map(group=>({
+              id:group.userData.configId,
+              y:group.getWorldPosition(new window.THREE.Vector3()).project(camera).y,
+              axis:group.userData.compareAxis,
+              offset:group.userData.compareOffsetMm,
+            }))
+            .sort((a,b)=>b.y-a.y);
+        });
+      };
+      const expectScreenOrder=async(axis:string,anchor:'centered'|'positive'|'negative'='centered')=>{
+        await expect.poll(async()=>{
+          const rows=await compared();
+          if(rows?.length!==3 || rows.some(row=>row.axis!==axis)) return [];
+          if(!(rows[0].y>rows[1].y && rows[1].y>rows[2].y)) return [];
+          const onAxis=anchor==='positive'?2:anchor==='negative'?0:1;
+          if(rows[onAxis].offset!==0) return [];
+          return rows.map(row=>row.id);
+        },{timeout:45000}).toEqual(['1','2','3']);
+      };
+      const options=renderUi.getByRole('button',{name:'オプション',exact:true});
+      await options.click();
+      await expectScreenOrder('YZ');
+      await page.screenshot({path:test.info().outputPath('all-YZ.png')});
+      await renderUi.getByRole('button',{name:'X-Z',exact:true}).click();
+      await expectScreenOrder('XZ');
+      await page.screenshot({path:test.info().outputPath('all-XZ.png')});
+      await options.click();
+      for(const placement of ['positive','negative'] as const){
+        await renderUi.locator('#render-compare-direction').selectOption(placement);
+        await expectScreenOrder('XZ',placement);
+      }
+      await renderUi.locator('#render-compare-scope').selectOption('active');
+      await expect.poll(compared,{timeout:45000}).toEqual([]);
+    }
     await renderUi.getByRole('button',{name:'3D',exact:true}).click();
     await expect.poll(async()=>((await read('XZ'))?.solid??0)>0,{timeout:45_000}).toBe(true);
     await expect.poll(async()=>((await read('XZ'))?.offPlane??0)>0).toBe(true);

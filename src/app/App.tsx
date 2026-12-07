@@ -4777,7 +4777,7 @@ export default function App() {
   });
   const [renderCompareScope, setRenderCompareScope] = useState<RenderCompareScope>('active');
   const [renderCompareOffsetDirection, setRenderCompareOffsetDirection] = useState<RenderCompareOffsetDirection>('centered');
-  const [renderCompareOffsetStepMm, setRenderCompareOffsetStepMm] = useState(20);
+  const [renderCompareOffsetStepMm, setRenderCompareOffsetStepMm] = useState<number | null>(null);
   const [renderCompareAlignReference, setRenderCompareAlignReference] = useState<RenderCompareAlignReference>('object');
   const [renderRayCount, setRenderRayCount] = useState(6);
   const [renderOpticalRayCount, setRenderOpticalRayCount] = useState<number>(() => {
@@ -5377,10 +5377,7 @@ export default function App() {
         objectRows: getConfigObjectRowsForRender(targetWindow, cfg, systemConfig),
         isActive: activeId !== undefined && activeId !== null && String(cfg?.id) === String(activeId),
       })).filter((entry: RenderCompareEntry) => Array.isArray(entry.rows) && entry.rows.length > 0);
-      if (mapped.length <= 1) return mapped;
-      const activeEntry = mapped.find((entry) => entry.isActive) || mapped[0];
-      const rest = mapped.filter((entry) => entry !== activeEntry);
-      return [activeEntry, ...rest];
+      return mapped;
     } catch (_) {
       return [];
     }
@@ -5712,20 +5709,27 @@ export default function App() {
     });
   };
 
-  const buildRenderCompareOffsets = (count: number): number[] => {
-    const step = Math.max(0, Number(renderCompareOffsetStepMm) || 0);
-    if (count <= 0 || step <= 0) return Array.from({ length: Math.max(0, count) }, () => 0);
-    if (renderCompareOffsetDirection === 'positive') {
-      return Array.from({ length: count }, (_, index) => index * step);
+  const getRenderCompareStep = (entries: RenderCompareEntry[]): number => {
+    if (renderCompareOffsetStepMm !== null) return renderCompareOffsetStepMm;
+    let maxRadius = 0;
+    for (const entry of entries) {
+      for (const row of entry.rows) {
+        maxRadius = Math.max(maxRadius, readRenderSurfaceSemidiaMm(row) ?? 0);
+        for (const halfWidth of [Number(row?.semiX), Number(row?.semiY)]) {
+          if (Number.isFinite(halfWidth)) maxRadius = Math.max(maxRadius, halfWidth);
+        }
+      }
     }
-    if (renderCompareOffsetDirection === 'negative') {
-      return Array.from({ length: count }, (_, index) => -index * step);
-    }
-    return Array.from({ length: count }, (_, index) => {
-      if (index === 0) return 0;
-      const ring = Math.ceil(index / 2);
-      return (index % 2 === 1 ? 1 : -1) * ring * step;
-    });
+    // Leave a gap between the largest lens outlines in the stack.
+    return Math.max(20, Math.ceil(2.2 * maxRadius));
+  };
+
+  const buildRenderCompareOffsets = (count: number, step: number): number[] => {
+    // Both section cameras point their positive transverse axis up on screen.
+    let top = (count - 1) / 2;
+    if (renderCompareOffsetDirection === 'positive') top = count - 1;
+    if (renderCompareOffsetDirection === 'negative') top = 0;
+    return Array.from({ length: count }, (_, index) => (top - index) * step);
   };
 
   const applyRenderCompareOffset = (group: THREE.Group, axis: 'YZ' | 'XZ', offsetMm: number): void => {
@@ -7838,8 +7842,8 @@ const collectLegacyCrossRays = async (
 
     const rowsStartMs = performance.now();
     const hostWindow = getRenderHostWindow();
-    const compareEntries = overrideRows.length === 0 && renderCompareScope === 'all' ? getRenderCompareEntries(hostWindow) : [];
-    const compareEnabled = overrideRows.length === 0 && compareEntries.length > 1;
+    const compareEntries = renderCompareScope === 'all' ? getRenderCompareEntries(hostWindow) : [];
+    const compareEnabled = compareEntries.length > 1;
     const activeCompareEntry = compareEntries.find((entry) => entry.isActive) || compareEntries[0] || null;
 
     let rows: any[] = overrideRows || activeCompareEntry?.rows || [];
@@ -7864,6 +7868,7 @@ const collectLegacyCrossRays = async (
       const scenePrepStartMs = performance.now();
       const sceneForDraw = w.scene || (typeof w.getScene === 'function' ? w.getScene() : null);
       if (sceneForDraw) sceneForDraw.userData.renderSectionAxis = axis;
+      if (sceneForDraw) sceneForDraw.userData.renderCompareActive = compareEnabled;
       const renderObjectRows = !compareEnabled ? getRenderObjectRows(hostWindow, rows) : [];
       const renderSourceRows = !compareEnabled ? getRenderSourceRows(hostWindow) : [];
       const imageSemidiaWarning = !compareEnabled ? getRenderImageSemidiaWarning(rows, renderObjectRows) : null;
@@ -7910,7 +7915,7 @@ const collectLegacyCrossRays = async (
       if (typeof w.drawOpticalSystemSurfaces === 'function' && sceneForDraw) {
         const surfacesStartMs = performance.now();
         if (compareEnabled) {
-          const offsets = buildRenderCompareOffsets(compareEntries.length);
+          const offsets = buildRenderCompareOffsets(compareEntries.length, getRenderCompareStep(compareEntries));
           const compareReferenceImageZ = resolveRenderCompareReferenceZ(compareEntries);
           for (let index = 0; index < compareEntries.length; index += 1) {
             const entry = compareEntries[index];
@@ -8059,19 +8064,31 @@ const collectLegacyCrossRays = async (
       if (rayDrawMs > 0) timingStages.push({ label: 'rayDraw', ms: rayDrawMs });
 
       const cameraStartMs = performance.now();
+      const compareBounds = new THREE.Box3();
+      if (compareEnabled) {
+        for (const group of sceneForDraw?.children ?? []) {
+          if (group.userData.type === 'renderCompareGroup') compareBounds.expandByObject(group);
+          else if (group.userData.independentOpticalLayout) group.visible = false;
+        }
+      }
+      const vertical = axis === 'XZ' ? 'x' : 'y';
+      const cameraBoundsOverride = compareBounds.isEmpty() ? undefined
+        : {minY:compareBounds.min[vertical],maxY:compareBounds.max[vertical]};
       if (axis === 'XZ' && typeof w.setCameraForXZCrossSection === 'function') {
         w.setCameraForXZCrossSection({
           includeRayStartMargin: true,
           storeDrawCrossBounds: true,
           centerVerticalOnOpticalAxis: true,
-          fitOpticalSystemOnly: true,
+          fitOpticalSystemOnly: !compareEnabled,
+          cameraBoundsOverride,
         });
       } else if (axis === 'YZ' && typeof w.setCameraForYZCrossSection === 'function') {
         w.setCameraForYZCrossSection({
           includeRayStartMargin: true,
           storeDrawCrossBounds: true,
           centerVerticalOnOpticalAxis: true,
-          fitOpticalSystemOnly: true,
+          fitOpticalSystemOnly: !compareEnabled,
+          cameraBoundsOverride,
         });
       }
       timingStages.push({ label: 'camera', ms: performance.now() - cameraStartMs });
@@ -8224,6 +8241,7 @@ const collectLegacyCrossRays = async (
       }
 
       sceneForDraw.userData.renderSectionAxis = undefined;
+      sceneForDraw.userData.renderCompareActive = false;
       const g = (typeof globalThis !== 'undefined') ? (globalThis as any) : null;
       const isZoomPreviewActive = !!g?.__cooptZoomPreviewActive;
       const allowFastZoomPreview = false;
@@ -12375,11 +12393,11 @@ const collectLegacyCrossRays = async (
     };
 
     const comparePreviewEntries = renderCompareScope === 'all' ? getRenderCompareEntries(window as any) : [];
-    const comparePreviewOffsets = buildRenderCompareOffsets(comparePreviewEntries.length);
+    const comparePreviewStep = getRenderCompareStep(comparePreviewEntries);
+    const comparePreviewOffsets = buildRenderCompareOffsets(comparePreviewEntries.length, comparePreviewStep);
     const comparePreviewReferenceImageZ = resolveRenderCompareReferenceZ(comparePreviewEntries);
-    const compareDirectionLabel = renderViewMode === 'YZ'
-      ? (renderCompareOffsetDirection === 'positive' ? 'Up' : renderCompareOffsetDirection === 'negative' ? 'Down' : 'Centered')
-      : (renderCompareOffsetDirection === 'positive' ? 'Right' : renderCompareOffsetDirection === 'negative' ? 'Left' : 'Centered');
+    const compareDirectionLabel = uiText(renderCompareOffsetDirection === 'positive' ? 'Above axis'
+      : renderCompareOffsetDirection === 'negative' ? 'Below axis' : 'Centered');
     const compareAlignLabel = renderCompareAlignReference === 'image' ? 'Image' : 'Object';
     return (
       <>
@@ -12527,11 +12545,11 @@ const collectLegacyCrossRays = async (
                 <label htmlFor="render-compare-direction" style={{ opacity: renderCompareScope === 'all' ? 1 : 0.5 }}>{renderViewMode === 'YZ' ? 'Offset Y' : 'Offset X'}</label>
                 <select id="render-compare-direction" value={renderCompareOffsetDirection} onChange={(e) => setRenderCompareOffsetDirection((e.target.value as RenderCompareOffsetDirection) || 'centered')} disabled={renderCompareScope !== 'all'}>
                   <option value="centered">{uiText("Centered")}</option>
-                  <option value="positive">{renderViewMode === 'YZ' ? 'Up' : 'Right'}</option>
-                  <option value="negative">{renderViewMode === 'YZ' ? 'Down' : 'Left'}</option>
+                  <option value="positive">{uiText("Above axis")}</option>
+                  <option value="negative">{uiText("Below axis")}</option>
                 </select>
                 <label htmlFor="render-compare-step" style={{ opacity: renderCompareScope === 'all' ? 1 : 0.5 }}>{uiText("Step mm")}</label>
-                <input id="render-compare-step" type="number" min={0} step={1} value={renderCompareOffsetStepMm} onChange={(e) => { const parsed = Number.parseFloat(e.target.value); setRenderCompareOffsetStepMm(Number.isFinite(parsed) && parsed >= 0 ? parsed : 0); }} disabled={renderCompareScope !== 'all'} />
+                <input id="render-compare-step" type="number" min={0} step={1} value={renderCompareOffsetStepMm ?? ''} placeholder={String(comparePreviewStep)} onChange={(e) => { const parsed = e.target.valueAsNumber; setRenderCompareOffsetStepMm(Number.isFinite(parsed) ? Math.max(0, parsed) : null); }} disabled={renderCompareScope !== 'all'} />
                 <label htmlFor="render-compare-align" style={{ opacity: renderCompareScope === 'all' && renderViewMode !== '3D' ? 1 : 0.5 }}>{uiText("Align")}</label>
                 <select id="render-compare-align" value={renderCompareAlignReference} onChange={(e) => setRenderCompareAlignReference(e.target.value === 'image' ? 'image' : 'object')} disabled={renderCompareScope !== 'all' || renderViewMode === '3D'}>
                   <option value="object">{uiText("Object")}</option>
@@ -12543,7 +12561,7 @@ const collectLegacyCrossRays = async (
                 <label className="render-option-toggle"><input type="checkbox" checked={renderShowPrincipalPointLabels} onChange={(e) => handleToggleRenderPrincipalPoints(e.target.checked)} />{uiText("Paraxial")}</label>
                 <label className="render-option-toggle"><input type="checkbox" checked={renderShowSurfaceNumberLabels} onChange={(e) => handleToggleRenderSurfaceNumbers(e.target.checked)} />{uiText("Surface No.")}</label>
                 <label className="render-option-toggle" title={uiText("Reflect Design Intent numeric edits in an open Render window")}><input type="checkbox" checked={renderDesignIntentLiveSync} onChange={(e) => handleToggleRenderDesignIntentLiveSync(e.target.checked)} />{uiText("Intent Sync")}</label>
-                {renderCompareScope === 'all' && <span className="render-options-note">{renderViewMode === '3D' ? 'Compare offset applies to X-Z / Y-Z views.' : `${comparePreviewEntries.length || 0} configs, ${compareDirectionLabel}, step ${Math.max(0, Number(renderCompareOffsetStepMm) || 0)} mm, align ${compareAlignLabel}`}</span>}
+                {renderCompareScope === 'all' && <span className="render-options-note">{renderViewMode === '3D' ? 'Compare offset applies to X-Z / Y-Z views.' : `${comparePreviewEntries.length || 0} configs, ${compareDirectionLabel}, step ${comparePreviewStep} mm, align ${compareAlignLabel}`}</span>}
               </div>
             )}
             <button
@@ -12639,6 +12657,10 @@ const collectLegacyCrossRays = async (
                   })}
                 </div>
               )}
+              <div className="render-mouse-guide">
+                <span>{uiText(renderViewMode === '3D' ? "Left drag to rotate" : "Switch to 3D to rotate")}</span>
+                <span>{uiText("Right drag to pan")}</span>
+              </div>
               <RenderUcsIcon />
               <div
                 aria-hidden="true"

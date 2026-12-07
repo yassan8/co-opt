@@ -173,8 +173,7 @@ export class SceneManager {
     setupControls(): void {
         if (this.camera && this.renderer) {
             this.controls = new OrbitControls(this.camera, this.renderer.domElement as HTMLElement);
-            this.controls.enableDamping = true;
-            this.controls.dampingFactor = 0.05;
+            this.controls.enableDamping = false;
             this.controls.target.set(0, 0, 100);
             this.controls.update();
         }
