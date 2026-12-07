@@ -1,3 +1,5 @@
+import { trackAnalysisRun } from '../shared/analysis-result';
+import { recordAnalysisResult } from '../shared/analysis-result';
 import { uiText, analysisChoice } from '../shared/ui-language';
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { PSFPlotter } from '../../evaluation/psf/psf-plot.ts';
@@ -655,6 +657,7 @@ export function MultiFieldPsfPage() {
           });
           const fieldAzimuthDeg = getMultiFieldPsfFieldAzimuthDeg(point, fieldDefinition.mode);
           const imageRotationDeg = getMultiFieldPsfLocalToGlobalRotationDeg(point, fieldDefinition.mode);
+          recordAnalysisResult('field-psf', { point, metrics:result.metrics, psf:result.psfData, pixelSizeUm:result.pixelSizeUm, fieldAzimuthDeg, imageRotationDeg, backend:result.backend });
           updateTile(point.key, {
             status: 'done',
             ...result,
@@ -665,6 +668,7 @@ export function MultiFieldPsfPage() {
         } catch (caught: any) {
           if (token.aborted || caught?.code === 'CANCELLED') throw caught;
           failures += 1;
+          recordAnalysisResult('field-psf-error', {point,error:String(caught?.message || caught)});
           updateTile(point.key, { status: 'error', error: String(caught?.message || caught || 'PSF failed') });
         }
         setProgress(((index + 1) / activePoints.length) * 100);
@@ -709,7 +713,7 @@ export function MultiFieldPsfPage() {
           <label className="analysis-window-field"><span>{uiText("Wavefront")}</span><select value={opdMode} onChange={(event) => setOpdMode(event.target.value as OpdMode)}><option value="raw">{uiText("Preserve P/T (Raw)")}</option><option value="pistonTiltRemoved">{uiText("Remove P/T")}</option><option value="pistonTiltDefocusRemoved">{uiText("Remove P/T/D")}</option></select></label>
           <label className="analysis-window-toggle"><input type="checkbox" checked={logScale} onChange={(event) => setLogScale(event.target.checked)} />{uiText("Log scale")}</label>
         </div></details>
-        <button className="analysis-window-primary-action" type="button" title={uiText("Calculate the PSF at every field-grid point")} onClick={() => void run()} disabled={busy || activePointCount <= 0}>{busy ? uiText("Calculating…") : uiText("Show")}</button>
+        <button className="analysis-window-primary-action" type="button" title={uiText("Calculate the PSF at every field-grid point")} data-coopt-action="calculate" onClick={() => trackAnalysisRun(run())} disabled={busy || activePointCount <= 0}>{busy ? uiText("Calculating…") : uiText("Show")}</button>
       </div>
       <div className="multi-field-psf-summary">
         <span><strong>{rows}×{columns}</strong> {uiText("grid")}</span>

@@ -511,7 +511,7 @@ function getSanitizedConfigurationsForExport(): any {
   return sanitizedConfig;
 }
 
-function buildAllDataForExport(): any {
+export function buildAllDataForExport(): any {
   const refFLInput = document.getElementById('reference-focal-length') as HTMLInputElement;
   const referenceFocalLength = refFLInput ? refFLInput.value : '';
 
@@ -895,7 +895,7 @@ export function handleLoad(): void {
       cleanup();
     }
   };
-  
+
   document.body.appendChild(input);
   window.addEventListener('focus', onWindowFocusAfterPicker, true);
   input.click();
@@ -1163,141 +1163,146 @@ export function handleImportZemax(): void {
     if (!file) return;
 
     try {
-      console.log('📥 [Zemax Import] Selected file:', file.name, `(${file.size} bytes)`);
-      const arrayBuffer = await file.arrayBuffer();
-      const otx = /\.otx$/i.test(file.name) ? new TextDecoder().decode(arrayBuffer) : '';
-      const now = new Date().toISOString();
-      const parsed: any = parseZMXArrayBufferToOpticalSystemRows(arrayBuffer);
-
-      if (!parsed || typeof parsed !== 'object') {
-        throw new Error('Invalid Zemax parse result.');
-      }
-
-      console.log('📥 [Zemax Import] Parsed:', {
-        rows: Array.isArray(parsed?.rows) ? parsed.rows.length : 0,
-        sourceRows: Array.isArray(parsed?.sourceRows) ? parsed.sourceRows.length : 0,
-        objectRows: Array.isArray(parsed?.objectRows) ? parsed.objectRows.length : 0,
-        issues: Array.isArray(parsed?.issues) ? parsed.issues.length : 0
-      });
-
-      const rows = Array.isArray(parsed?.rows) ? parsed.rows : [];
-      const sourceRows = Array.isArray(parsed?.sourceRows) ? parsed.sourceRows : [];
-      const objectRows = Array.isArray(parsed?.objectRows) ? parsed.objectRows : [];
-      const parsedStopIndex = rows.findIndex((r: any) => {
-        const ot = String(r?.['object type'] ?? r?.object ?? '').trim().toLowerCase();
-        return ot === 'stop';
-      });
-      const stopSemidiaWasMissing = (() => {
-        if (parsedStopIndex < 0) return false;
-        const stopRow = rows[parsedStopIndex] || {};
-        const raw = stopRow?.semidia ?? stopRow?.semiDiameter ?? stopRow?.semiDia ?? stopRow?.['semi diameter'] ?? stopRow?.['Semi Diameter'];
-        if (raw === null || raw === undefined) return true;
-        const s = String(raw).trim();
-        if (s === '') return true;
-        const n = Number(s);
-        return !(Number.isFinite(n) && n > 0);
-      })();
-      const hasMissingSemidia = __cooptHasAnyMissingSemidia(rows);
-      const shouldRunSemidiaAutoFill = hasMissingSemidia || stopSemidiaWasMissing;
-      const shouldRunImageSemidiaAutoFill = __cooptIsImageSemidiaMissing(rows);
-
-      const payload = {
-        configurations: [{
-          id: 1,
-          name: 'Config 1',
-          schemaVersion: PRESCRIPTION_VERSION,
-          opticalSubsystems: /^\s*INT2P\s/m.test(otx) ? undefined : [createSequentialPrescription(rows)],
-          source: sourceRows,
-          object: objectRows,
-          opticalSystem: rows,
-          interferometerPrescription: /^\s*INT2P\s/m.test(otx)
-            ? { name: file.name, design: readOptalixInterferometer(otx) } : undefined,
-          meritFunction: [],
-          systemData: { referenceFocalLength: '', entrancePupilDiameterMm: parsed.entrancePupilDiameterMm },
-          metadata: {
-            created: now,
-            modified: now,
-            locked: false,
-            importedFrom: 'zemax',
-            importAnalyzeMode: true,
-            importRowsPreferred: true
-          }
-        }],
-        activeConfigId: 1,
-        meritFunction: [],
-        systemRequirements: [],
-        optimizationRules: {}
-      };
-
-      if (typeof (window as any).__loadAllDataObjectIntoApp !== 'function') {
-        throw new Error('App loader is not ready. Please reload and try again.');
-      }
-      const loaded = await (window as any).__loadAllDataObjectIntoApp({ configurations: payload }, { filename: file.name });
-      if (loaded) projectSaveTarget = undefined;
-      if (!loaded) {
-        throw new Error('Zemax import parsed, but app load step returned false.');
-      }
-      syncRenderAfterZemaxImport(rows, objectRows, payload);
-
-      try {
-        if (shouldRunSemidiaAutoFill && typeof (window as any).autoCalculateMissingSemidia === 'function') {
-          (window as any).autoCalculateMissingSemidia(sourceRows, objectRows, {
-            entrancePupilDiameterMm: Number(parsed?.entrancePupilDiameterMm),
-            stopSemidiaWasMissing
-          });
-        }
-      } catch (_) {}
-
-      try {
-        if (shouldRunImageSemidiaAutoFill && typeof (window as any).calculateImageSemiDiaFromChiefRays === 'function') {
-          const tryAutoImageSemidia = (triesLeft: number) => {
-            setTimeout(() => {
-              try {
-                Promise.resolve((window as any).calculateImageSemiDiaFromChiefRays())
-                  .then((ok: any) => {
-                    if (ok === true) {
-                      try {
-                        if (typeof (window as any).refreshAllUI === 'function') {
-                          (window as any).refreshAllUI();
-                        }
-                      } catch (_) {}
-                      return;
-                    }
-                    if (triesLeft > 0) {
-                      tryAutoImageSemidia(triesLeft - 1);
-                    }
-                  })
-                  .catch(() => {
-                    if (triesLeft > 0) {
-                      tryAutoImageSemidia(triesLeft - 1);
-                    }
-                  });
-              } catch (_) {
-                if (triesLeft > 0) {
-                  tryAutoImageSemidia(triesLeft - 1);
-                }
-              }
-            }, 200);
-          };
-          tryAutoImageSemidia(4);
-        }
-      } catch (_) {}
-
-      if (Array.isArray(parsed?.issues)) {
-        const fatal = parsed.issues.filter((it: any) => it?.severity === 'fatal');
-        if (fatal.length > 0) {
-          console.warn('⚠️ Zemax import issues:', fatal);
-        }
-      }
-      console.log('✅ Zemax file imported:', file.name);
+      await importWebPrescription(file);
     } catch (err) {
       console.error('❌ Zemax import failed:', err);
       alert(`Import failed: ${(err as Error)?.message || String(err)}`);
     }
   };
-  
+
   document.body.appendChild(input);
   input.click();
+}
+
+export async function importWebPrescription(file: File) {
+  console.log('📥 [Zemax Import] Selected file:', file.name, `(${file.size} bytes)`);
+  const arrayBuffer = await file.arrayBuffer();
+  const otx = /\.otx$/i.test(file.name) ? new TextDecoder().decode(arrayBuffer) : '';
+  const now = new Date().toISOString();
+  const parsed: any = parseZMXArrayBufferToOpticalSystemRows(arrayBuffer);
+
+  if (!parsed || typeof parsed !== 'object') {
+    throw new Error('Invalid Zemax parse result.');
+  }
+
+  console.log('📥 [Zemax Import] Parsed:', {
+    rows: Array.isArray(parsed?.rows) ? parsed.rows.length : 0,
+    sourceRows: Array.isArray(parsed?.sourceRows) ? parsed.sourceRows.length : 0,
+    objectRows: Array.isArray(parsed?.objectRows) ? parsed.objectRows.length : 0,
+    issues: Array.isArray(parsed?.issues) ? parsed.issues.length : 0
+  });
+
+  const rows = Array.isArray(parsed?.rows) ? parsed.rows : [];
+  const sourceRows = Array.isArray(parsed?.sourceRows) ? parsed.sourceRows : [];
+  const objectRows = Array.isArray(parsed?.objectRows) ? parsed.objectRows : [];
+  const parsedStopIndex = rows.findIndex((r: any) => {
+    const ot = String(r?.['object type'] ?? r?.object ?? '').trim().toLowerCase();
+    return ot === 'stop';
+  });
+  const stopSemidiaWasMissing = (() => {
+    if (parsedStopIndex < 0) return false;
+    const stopRow = rows[parsedStopIndex] || {};
+    const raw = stopRow?.semidia ?? stopRow?.semiDiameter ?? stopRow?.semiDia ?? stopRow?.['semi diameter'] ?? stopRow?.['Semi Diameter'];
+    if (raw === null || raw === undefined) return true;
+    const s = String(raw).trim();
+    if (s === '') return true;
+    const n = Number(s);
+    return !(Number.isFinite(n) && n > 0);
+  })();
+  const hasMissingSemidia = __cooptHasAnyMissingSemidia(rows);
+  const shouldRunSemidiaAutoFill = hasMissingSemidia || stopSemidiaWasMissing;
+  const shouldRunImageSemidiaAutoFill = __cooptIsImageSemidiaMissing(rows);
+
+  const payload = {
+    configurations: [{
+      id: 1,
+      name: 'Config 1',
+      schemaVersion: PRESCRIPTION_VERSION,
+      opticalSubsystems: /^\s*INT2P\s/m.test(otx) ? undefined : [createSequentialPrescription(rows)],
+      source: sourceRows,
+      object: objectRows,
+      opticalSystem: rows,
+      interferometerPrescription: /^\s*INT2P\s/m.test(otx)
+        ? { name: file.name, design: readOptalixInterferometer(otx) } : undefined,
+      meritFunction: [],
+      systemData: { referenceFocalLength: '', entrancePupilDiameterMm: parsed.entrancePupilDiameterMm },
+      metadata: {
+        created: now,
+        modified: now,
+        locked: false,
+        importedFrom: 'zemax',
+        importAnalyzeMode: true,
+        importRowsPreferred: true
+      }
+    }],
+    activeConfigId: 1,
+    meritFunction: [],
+    systemRequirements: [],
+    optimizationRules: {}
+  };
+
+  if (typeof (window as any).__loadAllDataObjectIntoApp !== 'function') {
+    throw new Error('App loader is not ready. Please reload and try again.');
+  }
+  const loaded = await (window as any).__loadAllDataObjectIntoApp({ configurations: payload }, { filename: file.name });
+  if (loaded) projectSaveTarget = undefined;
+  if (!loaded) {
+    throw new Error('Zemax import parsed, but app load step returned false.');
+  }
+  syncRenderAfterZemaxImport(rows, objectRows, payload);
+
+  try {
+    if (shouldRunSemidiaAutoFill && typeof (window as any).autoCalculateMissingSemidia === 'function') {
+      (window as any).autoCalculateMissingSemidia(sourceRows, objectRows, {
+        entrancePupilDiameterMm: Number(parsed?.entrancePupilDiameterMm),
+        stopSemidiaWasMissing
+      });
+    }
+  } catch (_) {}
+
+  try {
+    if (shouldRunImageSemidiaAutoFill && typeof (window as any).calculateImageSemiDiaFromChiefRays === 'function') {
+      const tryAutoImageSemidia = (triesLeft: number) => {
+        setTimeout(() => {
+          try {
+            Promise.resolve((window as any).calculateImageSemiDiaFromChiefRays())
+              .then((ok: any) => {
+                if (ok === true) {
+                  try {
+                    if (typeof (window as any).refreshAllUI === 'function') {
+                      (window as any).refreshAllUI();
+                    }
+                  } catch (_) {}
+                  return;
+                }
+                if (triesLeft > 0) {
+                  tryAutoImageSemidia(triesLeft - 1);
+                }
+              })
+              .catch(() => {
+                if (triesLeft > 0) {
+                  tryAutoImageSemidia(triesLeft - 1);
+                }
+              });
+          } catch (_) {
+            if (triesLeft > 0) {
+              tryAutoImageSemidia(triesLeft - 1);
+            }
+          }
+        }, 200);
+      };
+      tryAutoImageSemidia(4);
+    }
+  } catch (_) {}
+
+  if (Array.isArray(parsed?.issues)) {
+    const fatal = parsed.issues.filter((it: any) => it?.severity === 'fatal');
+    if (fatal.length > 0) {
+      console.warn('⚠️ Zemax import issues:', fatal);
+    }
+  }
+  console.log('✅ Zemax file imported:', file.name);
+  return {issues:parsed.issues ?? [],surfaces:rows.length};
 }
 
 export function handleExportZemax(): void {

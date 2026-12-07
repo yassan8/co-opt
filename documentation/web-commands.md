@@ -1,0 +1,52 @@
+# ブラウザーで使う co-opt コマンド
+
+Web版のシステムコンソールで **JSON** を選びます。JSONリクエスト欄にジョブを入力して「JSONを実行」を押すと、結果欄からJSONをコピー・保存できます。通常のWebページのURLに `?commands` を付けてもこのタブが開きます。計算中はそのタブを開いたままにしてください。
+
+## 最初のMTF比較
+
+```json
+{"op":"mtf","example":"z28-400"}
+```
+
+CLIと同じ WO 2023/090050 A1 実施例1の保存処方（Git `44d463c3`、半開口修正前）と条件を使います。編集中の設計を切り替えずに、ブラウザーのWeb Workerが全点を再計算します。`results[0].data.records` の各行は構成ID、像高（mm）、画角（度）、計算法、スペクトル、瞳分割、周波数（lp/mm）、sagittal・tangential の無次元MTFです。任意の処方では `example` の代わりに `model` と `conditions` をこのステップに指定します。`model` を省略するとアクティブな設計を使います。波長条件は nm、解決後の個別スペクトル線は µm です。
+
+## Codex・Claudeなどから使う
+
+ブラウザーを操作できるエージェントでは、同じJSON欄と「JSONを実行」ボタンが使えます。リクエストは `#coopt-json-request`、実行は `#coopt-json-run`、結果は読み取り専用の `#coopt-json-result` の value です。フィールドを書き換えるときは通常のフォーム入力操作を使います。結果欄は計算開始時にクリアされます。実行ボタンが再び有効になったら、結果またはダウンロードを取得します。
+
+ページのJavaScriptを呼べるブラウザークライアントでは、同じページで次のAPIが使えます。
+
+```js
+const capabilities = window.coopt.catalog();
+const report = await window.coopt.run({
+  steps: [
+    {op:'command', text:'LIS'},
+    {op:'compute', name:'opd-rms',
+      parameters:{wavelengthUm:0.55, objectIndex:0, gridSize:33}, pick:'/rmsWaves'}
+  ]
+});
+```
+
+時間のかかる計算では、ブラウザー操作の待ち時間をまたいで受け取れます。
+
+```js
+const {id} = window.coopt.submit({op:'mtf',example:'z28-400'});
+window.coopt.status(id);  // pending / complete / failed
+const response = window.coopt.take(id);  // 完了後に一度取得
+```
+
+結果の受け取りまで同じタブを使います。同時に送信したジョブは受け付けた順に実行します。完了した未取得の結果は直近4件を保持します。通常の `run` は呼び出し元に直接結果を返します。
+
+## ジョブの書式
+
+`{"op":"catalog"}` で、現行版の操作例、コンソールのコマンド構文、解析ID、計算器ID、ビュー名を取得できます。単一の操作と `{"steps":[…]}` の両方を受け付けます。ジョブの先頭に `model` を渡すと画面にもその設計を読み込みます。編集と構成切り替えは開いている設計に反映されます。
+
+| 操作 | 入力と結果 |
+| --- | --- |
+| command / configure / operand | `text` でシステムコンソールを実行、`id` で構成切り替え、`name` と `parameters` でオペランドの値を取得 |
+| edit / save | `patch` にJSON Pointerの add・replace・remove・test を指定。save は保存可能な統合プロジェクトJSONを返す |
+| compute / analyze / optimize | compute は計算器IDとパラメータから数値を返す。analyze は解析IDの通常画面で計算し、数値系列・表・計算応答を返す。optimize はV／Sを含む現行設計で実行し、続けてsaveで結果を取得 |
+| view / controls / set / click / key / pointer / wait / read | 同一ジョブ内でビューを開き、操作できる項目を調べて操作。read は表・系列、`images:true` で画像も取得 |
+| import / export / file | import は `name` と `text` または `base64` でJSON・ZMX・OTXを取り込み。export の `format` は json、zmx、solid-stl、surface-stl、fcstd。file は画面の入力へ `inputs` 内の名前付きファイル（name、base64、任意のtype）を渡す |
+
+ターゲットはCSSセレクターまたは `{"label":"表示名","index":0}`。解析・最適化の `options` は `[{"target":…,"value":…}]`。ステップの `pick` にJSON Pointerを指定すると必要な結果だけを返します。`output` を指定すると戻り値の `files` 内の同名キーに入ります。大きな数値配列はdtype・shape・base64付きです。成功は `ok:true`、失敗は `ok:false` と `error` で判定します。複数ステップの途中で失敗した場合、先に完了した編集は反映済みです。

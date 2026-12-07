@@ -1,5 +1,7 @@
 #![recursion_limit = "512"]
 
+mod pupil_transfer;
+
 use js_sys::{Float64Array, Function};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -10586,6 +10588,13 @@ fn run_native_opd_map_value_with_rows(
         }
     }
 
+    if req_obj.contains_key("pupilTransfer") && use_infinite_mode && !has_image_height_chief_override {
+        if let Some((origin,_,_))=trace_image_height_infinite_chief_ray_exact_native(
+            rows,&packed_stop,&packed_target,object_space_n,wavelength_um,stop_surface_index,
+            target_surface_index,stop_center_for_sampling,used_object_x,used_object_y) {
+            effective_emission_origin=origin;
+        }
+    }
     let mut chief_start_dir = build_marginal_ray(
         reference_ray_pupil_coordinate[0],
         reference_ray_pupil_coordinate[1],
@@ -12236,6 +12245,33 @@ fn run_native_opd_map_value_with_rows(
     let mut unreferenced_grid = vec![vec![None::<f64>; grid_size]; grid_size];
     let mut reference_sphere_grid = vec![vec![None::<f64>; grid_size]; grid_size];
     let mut pupil_mask_grid = vec![vec![None::<bool>; grid_size]; grid_size];
+    let transfer_options=req_obj.get("pupilTransfer");
+    let mut transfer_samples=transfer_options.map(|_| vec![None; grid_size*grid_size]);
+    // Use the transmitted entrance pupil for collimated illumination. A disk
+    // centered on the paraxial stop can miss an off-axis pupil entirely.
+    let transfer_box = if transfer_options.is_some() && use_infinite_mode {
+        let origin = [chief_start_dir[0],chief_start_dir[1],chief_start_dir[2]];
+        let trace_at = |x:f64,y:f64| {
+            let mut ray=chief_start_dir;
+            for k in 0..3 {ray[k]=origin[k]+infinite_u_axis[k]*x+infinite_v_axis[k]*y;}
+            ray
+        };
+        let reach = |phi:f64| {
+            let (sy,cx)=phi.sin_cos();
+            let valid=|r:f64| trace_single_ray_hit_point_with_meta_core(
+                &trace_at(r*cx,r*sy),target_surface_index,object_space_n,
+                &packed_target.row_meta,&packed_target.row_params,&packed_target.row_origins,
+                &packed_target.row_inv_rots,&packed_target.row_rots,packed_target.row_count)[0]==1.;
+            let mut hi=entrance_radius.max(stop_radius).max(0.01);
+            for _ in 0..12 {if !valid(hi){break;} hi*=2.;}
+            let mut lo=0.;for _ in 0..18 {let mid=(lo+hi)*0.5;if valid(mid){lo=mid;}else{hi=mid;}}
+            [cx*lo,sy*lo]
+        };
+        let mut lo=[0.0_f64;2];let mut hi=[0.0_f64;2];
+        for i in 0..32 {let p=reach(i as f64*std::f64::consts::TAU/32.);
+            for k in 0..2 {lo[k]=lo[k].min(p[k]);hi[k]=hi[k].max(p[k]);}}
+        Some(([0.5*(hi[0]+lo[0]),0.5*(hi[1]+lo[1])],[0.52*(hi[0]-lo[0]),0.52*(hi[1]-lo[1])]))
+    } else {None};
     let mut target_hit_x_grid_mm = vec![vec![None::<f64>; grid_size]; grid_size];
     let mut target_hit_y_grid_mm = vec![vec![None::<f64>; grid_size]; grid_size];
     let grid_index_for_pupil_coordinate = |coordinate: f64| -> usize {
@@ -12325,19 +12361,17 @@ fn run_native_opd_map_value_with_rows(
                 0.0
             };
             let r2 = u * u + v * v;
-            if !r2.is_finite() || r2 > 1.0 + 1e-9 {
-                continue;
-            }
-            sample_count += 1;
-            pupil_mask_grid[y][x] = Some(false);
-
-            let Some(ray) = build_marginal_ray(
-                u,
-                v,
-                effective_sampling_radius,
-                sample_ray_launch_origin.unwrap_or(effective_emission_origin),
-            ) else {
-                continue;
+            if !r2.is_finite() || (transfer_box.is_none() && r2>1.0+1e-9) { continue; }
+            sample_count+=1;
+            pupil_mask_grid[y][x]=Some(false);
+            let ray = if let Some((offset,radii))=transfer_box {
+                let mut ray=chief_start_dir;
+                for k in 0..3 {ray[k]+=infinite_u_axis[k]*(offset[0]+u*radii[0])+infinite_v_axis[k]*(offset[1]+v*radii[1]);}
+                ray
+            }else{
+                let Some(ray)=build_marginal_ray(u,v,effective_sampling_radius,
+                    sample_ray_launch_origin.unwrap_or(effective_emission_origin)) else {continue;};
+                ray
             };
             if let Some((center, axis_u, axis_v, axis_w)) = entrance_pupil_geometry.as_ref() {
                 let denominator = ray[3] * axis_w[0] + ray[4] * axis_w[1] + ray[5] * axis_w[2];
@@ -12421,8 +12455,35 @@ fn run_native_opd_map_value_with_rows(
                 if local_point[0].is_finite() && local_point[1].is_finite() {
                     target_hit_x_grid_mm[y][x] = Some(local_point[0]);
                     target_hit_y_grid_mm[y][x] = Some(local_point[1]);
+                    if let (Some(samples), Some(state), Some(chief)) =
+                        (&mut transfer_samples, trace_checkpoints.previous_state, chief_image_local_point)
+                    {
+                        let local_direction = mul_mat3_vec3(
+                            &[inv[0],inv[1],inv[2],inv[3],inv[4],inv[5],inv[6],inv[7],inv[8]],
+                            [state[5],state[6],state[7]],
+                        );
+                        let displacement = [ray[0]-chief_start_dir[0],ray[1]-chief_start_dir[1],ray[2]-chief_start_dir[2]];
+                        let projection = |a: [f64;3], b:[f64;3]| a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+                        let incident_phase_um = if use_infinite_mode {
+                            1000.0 * object_space_n * projection(displacement,infinite_direction)
+                        } else { 0.0 };
+                        let entrance = if use_infinite_mode {
+                            [projection(displacement,infinite_u_axis),projection(displacement,infinite_v_axis)]
+                        } else {
+                            [ray[3],ray[4]]
+                        };
+                        let local_path_mm = (0..3).map(|k| local_direction[k]*(local_point[k]-chief[k])).sum::<f64>();
+                        samples[y*grid_size+x]=Some(pupil_transfer::Sample{
+                            entrance,
+                            angular:[image_space_n*local_direction[0],image_space_n*local_direction[1]],
+                            hit:[local_point[0],local_point[1]],
+                            phase:(incident_phase_um+ray_opl-chief_opl-1000.0*image_space_n*local_path_mm)/wavelength_um,
+                        });
+                    }
+
                 }
             }
+            if transfer_samples.is_some() {continue;}
             if let Some(chief_first_opl) = chief_first_surface_opl {
                 let marginal_first_state = trace_checkpoints.first_state;
                 if let Some(marginal_first_state) = marginal_first_state {
@@ -12925,6 +12986,13 @@ fn run_native_opd_map_value_with_rows(
         }
     }
 
+    if let (Some(samples),Some(options))=(transfer_samples,transfer_options) {
+        let chief=chief_image_local_point.ok_or_else(|| JsValue::from_str("No chief image point for MTF"))?;
+        let mut response=pupil_transfer::evaluate(&samples,grid_size,[chief[0],chief[1]],wavelength_um,options)
+            .map_err(|message| JsValue::from_str(&message))?;
+        response["solvedAngle"]=serde_json::json!([chief_start_dir[3],chief_start_dir[4],chief_start_dir[5]]);
+        return Ok(response);
+    }
     let hit_rate = if sample_count > 0 {
         hit_count as f64 / sample_count as f64
     } else {
@@ -17777,8 +17845,15 @@ fn run_native_opd_psf_mtf_value_with_rows(
         .unwrap_or_default()
         .to_ascii_lowercase();
     if method == "malacara-wasm-required" {
+        // OPD maps contain waves; the standalone pupil-correlation API accepts micrometres.
+        let unit = if opd_req.get("opdWaveNormalization").and_then(Value::as_str)==Some("trace"){
+            wavelength_um
+        } else {opd_json.get("opdReferenceWavelengthUm").and_then(Value::as_f64).unwrap_or(wavelength_um)};
+        let display_um:Vec<Vec<Option<f64>>> = serde_json::from_value(opd_json["displayOpdGrid"].clone())
+            .map_err(|_| JsValue::from_str("Missing wavefront in batch MTF"))?;
+        let display_um:Vec<Vec<Option<f64>>> = display_um.into_iter().map(|row|row.into_iter().map(|v|v.map(|x|x*unit)).collect()).collect();
         let mtf_req = serde_json::json!({
-            "displayOpdGrid": opd_json.get("displayOpdGrid"),
+            "displayOpdGrid": display_um,
             "rawOpdGrid": opd_json.get("rawOpdGrid"),
             "amplitudeGrid": req.get("amplitudeGrid"),
             "wavelengthUm": wavelength_um,

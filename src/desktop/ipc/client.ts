@@ -2620,7 +2620,7 @@ export async function runNativeParaxialMetrics(
     }
 
     const wasmOutRaw = runNativeWasm(JSON.stringify({
-      opticalSystemRows,
+      opticalSystemRows: enrichRowsWithResolvedRindexForWasm(opticalSystemRows, getPrimaryWavelengthUm(sourceRows, 0.5876)),
       sourceRows,
       objectRows,
     }));

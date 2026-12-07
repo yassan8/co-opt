@@ -1,3 +1,4 @@
+import { trackAnalysisRun } from '../shared/analysis-result';
 import { primaryTraceRows } from '../../data/optical-subsystems';
 import { uiText } from '../shared/ui-language';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -30,6 +31,7 @@ type SurfaceOption = {
   rowIndex?: number;
 };
 
+const commandView = new URLSearchParams(location.search).has('coopt_command_view');
 const RING_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 16, 20, 24, 32];
 
 function safeCall<T>(fn: () => T, fallback: T): T {
@@ -848,7 +850,7 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
   ]);
 
   useEffect(() => {
-    if (autoRunDoneRef.current || type === 'through-focus-spot') return;
+    if (commandView || autoRunDoneRef.current || type === 'through-focus-spot') return;
     if (type === 'spot-diagram' && !surfaceId) return;
     autoRunDoneRef.current = true;
     const timer = window.setTimeout(() => { void runAnalysis(); }, 0);
@@ -888,6 +890,7 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
 
   return (
     <div className="analysis-window-page" data-analysis-kind={type}>
+      {commandView && !showCommandbar && <button hidden type="button" data-coopt-action="calculate" disabled={busy} onClick={() => trackAnalysisRun(runAnalysis())} />}
       {showCommandbar ? (
         <div className="analysis-window-commandbar">
           {type === 'spot-diagram' ? (
@@ -962,7 +965,7 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
             </>
           ) : null}
 
-          <button className="analysis-window-primary-action" type="button" title={actionTitle} onClick={() => void runAnalysis()} disabled={busy || (type === 'spot-diagram' && !selectedSurface)}>{actionLabel}</button>
+          <button className="analysis-window-primary-action" type="button" title={actionTitle} data-coopt-action="calculate" onClick={() => trackAnalysisRun(runAnalysis())} disabled={busy || (type === 'spot-diagram' && !selectedSurface)}>{actionLabel}</button>
         </div>
       ) : null}
 

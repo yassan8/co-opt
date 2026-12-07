@@ -1,3 +1,4 @@
+import { trackAnalysisRun } from '../shared/analysis-result';
 import { primaryTraceRows } from '../../data/optical-subsystems';
 import { uiText, analysisChoice } from '../shared/ui-language';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -1701,7 +1702,7 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
             )}
           </div>
         </details>
-        <button className="analysis-window-primary-action" type="button" onClick={handleCompute} disabled={progressVisible}>
+        <button className="analysis-window-primary-action" type="button" data-coopt-action="calculate" onClick={() => trackAnalysisRun(handleCompute())} disabled={progressVisible}>
           {progressVisible ? uiText("Calculating…") : uiText("Show")}
         </button>
       </div>

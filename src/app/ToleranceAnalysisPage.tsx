@@ -1,3 +1,5 @@
+import { trackAnalysisRun } from '../shared/analysis-result';
+import { recordAnalysisResult } from '../shared/analysis-result';
 import { uiText } from '../shared/ui-language';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -340,6 +342,7 @@ export default function ToleranceAnalysisPage({ mode }: { mode: EngineeringAnaly
         signal: controller.signal,
       };
       const next = runMethod === 'sensitivity' ? await runSensitivityAnalysis(context) : await runMonteCarloTolerance(context);
+      recordAnalysisResult(mode, next);
       setResult(next);
       const nextStudies = studies.map((entry) => entry.id === study.id ? { ...entry, lastResultSummary: resultSummary(next) } : entry);
       persistStudies(nextStudies);
@@ -403,7 +406,7 @@ export default function ToleranceAnalysisPage({ mode }: { mode: EngineeringAnaly
           patchStudy({ requirementIds: next.length === requirements.length ? [] : next });
         }} />{row.operand} {uiText("· Config")} {row.configId || systemConfig.activeConfigId}</label>)}</div>
       </div></details>
-      <button className="analysis-window-primary-action" type="button" disabled={busy} onClick={() => void run()}>{mode === 'sensitivity' ? 'Run Sensitivity' : 'Run Tolerance'}</button>
+      <button className="analysis-window-primary-action" type="button" disabled={busy} data-coopt-action="calculate" onClick={() => trackAnalysisRun(run())}>{mode === 'sensitivity' ? 'Run Sensitivity' : 'Run Tolerance'}</button>
       {busy ? <button type="button" onClick={() => abortRef.current?.abort('Stopped')}>{uiText("Stop")}</button> : null}
     </div>
 
