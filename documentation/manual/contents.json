@@ -1,0 +1,128 @@
+[
+  {
+    "ja": "はじめに・基本操作",
+    "en": "Getting started",
+    "topics": [
+      "start",
+      "workspace",
+      "settings",
+      "files",
+      "commands"
+    ]
+  },
+  {
+    "ja": "光学系を作成する",
+    "en": "Design an optical system",
+    "topics": [
+      "configurations",
+      "lens-editor",
+      "extended-editor",
+      "source",
+      "field",
+      "singlet",
+      "render",
+      "requirements",
+      "patent",
+      "system-data"
+    ]
+  },
+  {
+    "ja": "光学性能を解析する",
+    "en": "Analyze optical performance",
+    "topics": [
+      "spot",
+      "spherical",
+      "astigmatism",
+      "lateral-color",
+      "transverse",
+      "integrated",
+      "distortion",
+      "grid-distortion",
+      "opd-fan",
+      "wavefront",
+      "psf",
+      "mtf",
+      "field-mtf",
+      "focus-spot",
+      "focus-mtf",
+      "field-psf",
+      "image-simulation"
+    ]
+  },
+  {
+    "ja": "最適化と設計評価",
+    "en": "Optimization and tolerancing",
+    "topics": [
+      "optimization",
+      "sensitivity",
+      "tolerance"
+    ]
+  },
+  {
+    "ja": "干渉・分岐光路・回折格子",
+    "en": "Interference, branching paths and gratings",
+    "topics": [
+      "routes",
+      "interference",
+      "broadband",
+      "gratings",
+      "detector"
+    ]
+  },
+  {
+    "ja": "計算の基礎",
+    "en": "Calculation fundamentals",
+    "topics": [
+      "units",
+      "ray-trace",
+      "comparison"
+    ]
+  },
+  {
+    "ja": "ファイル形式",
+    "en": "File formats",
+    "topics": [
+      "project-json",
+      "source-fields-json",
+      "lens-json",
+      "variables-json",
+      "paths-json",
+      "spectral-csv",
+      "zmx",
+      "study-json",
+      "share",
+      "nk",
+      "grating-files",
+      "stl"
+    ]
+  },
+  {
+    "ja": "評価項目と保存フィールド",
+    "en": "Operands and stored fields",
+    "topics": [
+      "operands",
+      "operand-paraxial",
+      "operand-aberration",
+      "operand-route",
+      "operand-wavefront",
+      "operand-dimensions",
+      "fields-project",
+      "fields-paths",
+      "fields-components",
+      "fields-sources",
+      "fields-studies",
+      "fields-spectra",
+      "fields-results"
+    ]
+  },
+  {
+    "ja": "検証・参考資料",
+    "en": "Verification and reference",
+    "topics": [
+      "troubleshooting",
+      "references",
+      "glossary",
+      "revisions"
+    ]
+  }
+]

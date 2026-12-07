@@ -1,0 +1,100 @@
+<h1>設計JSONの構造と読み込み順</h1>
+<!-- data/table-configuration.ts, ui/toolbar-handlers.ts -->
+<h2 id="example">実際に開ける単レンズのJSON</h2>
+<p>このファイルはコマンド例を実行して保存した設計です。［ファイル］→［開く…］で読み込むと「BK7 singlet」（構成ID 2）が選択されます。source の波長は0.5875618 µm、object のY画角は0°と5°です。ファイルの値と画面を見比べられます。</p>
+<p><a href="../examples/bk7-singlet.json" download="bk7-singlet.json">実際に開ける単レンズのJSON</a></p>
+<h2 id="s6-1">JSONファイルの全体構造</h2>
+<p>FileのSaveで書き出すJSONは、現在表示中の表と、複数構成を管理するオブジェクトをまとめたラッパーです。トップレベルのconfigurationsは配列ではなくオブジェクトであり、その中のconfigurationsが構成配列です。二重の名称を取り違えません。</p>
+<p>［ファイル］→［保存］で書き出したJSONをテキストエディタで開きます。まず configurations.activeConfigId を読み、configurations.configurations の中で id が一致する構成を探します。その構成の blocks が光学部品を定義します。下の例はキーの位置と型を示す抜粋です。実際に読み込む設計では構成と面データを残してください。</p>
+<pre><code>{
+"source": [],
+"object": [],
+"opticalSystem": [],
+"meritFunction": [],
+"systemRequirements": [],
+"systemData": { "referenceFocalLength": "" },
+"configurations": {
+"configurations": [],
+"activeConfigId": 1,
+"systemRequirements": [],
+"toleranceStudies": []
+}
+}</code></pre>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>キー</strong></th>
+<th><strong>型と意味</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>source</td>
+<td>SourceRow[]。表示中の波長表。波長はµm。</td>
+</tr>
+<tr>
+<td>object</td>
+<td>ObjectRow[]。表示中の視野表。</td>
+</tr>
+<tr>
+<td>opticalSystem</td>
+<td>展開済み面列。Blocksから再生成される場合があります。</td>
+</tr>
+<tr>
+<td>meritFunction</td>
+<td>旧評価表との互換用。Requirementsと同一とは限りません。</td>
+</tr>
+<tr>
+<td>systemRequirements</td>
+<td>共有する要件行の配列。</td>
+</tr>
+<tr>
+<td>systemData</td>
+<td>基準焦点距離等の設定。計算結果全文ではありません。</td>
+</tr>
+<tr>
+<td>configurations</td>
+<td>SystemConfigurationオブジェクト。複数構成とActive等を含みます。</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>保存処理は重複したmeritFunctionやsystemRequirements、各構成の旧sourceなどを整理します。上は階層説明用の模式例であり、空配列だけではレンズは作成されません。実データの保存を基本にします。</p>
+<h2 id="s6-2">保存時の正本と読込時の優先関係</h2>
+<h3>正本となるBlocks</h3>
+<p>通常の構成はblocks配列が設計の正本です。opticalSystemはBlocksの順序とパラメーターから展開します。ブロック情報と面列を別々に手で変更すると不整合になるため、Design Intentで編集してSaveします。importRowsPreferredやimportAnalyzeModeが指定されたインポート構成では、明示的な面列を優先する互換経路もあります。</p>
+<h3>保存時の同期</h3>
+<p>書き出し前にActive構成のSource、Field、面列、systemDataが同期されます。その後、重複する旧フィールドを整理してトップレベルの表とSystemConfigurationをまとめます。ソース内のConfiguration型で省略可能になっていても、任意の省略がどの解析でも有効とは限りません。必要な値は読み込み時の正規化と検証に従います。</p>
+<h3>バージョン</h3>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>対象</strong></th>
+<th><strong>識別</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Block構成</td>
+<td>schemaVersionは0.2。</td>
+</tr>
+<tr>
+<td>旧coherentDesign</td>
+<td>旧0.1や1.0を正規化し、物理Blocksへ移行する経路があります。</td>
+</tr>
+<tr>
+<td>ToleranceStudy</td>
+<td>独立した1.0のスキーマ。</td>
+</tr>
+<tr>
+<td>スナップショットアーカイブ</td>
+<td>coopt-escape-snapshots-archive-v1。通常プロジェクトとは別。</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>欠損値</h3>
+<p>JSONはNaN、Infinity、関数、undefinedを表現できません。JSON.stringifyは数値Infinityをnullにするため、無限遠や平面は実装が受け取るINF等の表現を使います。空文字、null、0、キー欠落は同義ではありません。日付はISO文字列を用います。JSONにはコメントや末尾カンマを入れません。</p>
+<p>具体例は<a href="lens-json.html">単レンズのJSON</a>、外部データの列と単位は<a href="spectral-csv.html">分光CSV</a>、他ソフトとの受け渡しは<a href="zmx.html">ZMX</a>をご覧ください。</p>

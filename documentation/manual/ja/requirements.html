@@ -1,0 +1,32 @@
+<h1>設計要件と評価条件</h1>
+<!-- data/table-system-requirements.ts, ui/editors/merit-function-inspector.ts -->
+<h2 id="s1-17">Requirementを作成する</h2>
+<figure>
+<img src="../images/b2a58fdf5052.png" alt="図13 Requirementを作成します" loading="lazy">
+<figcaption>
+<p>図13　Requirementを作成します</p>
+</figcaption>
+</figure>
+<ol><li>RequirementsでAdd requirementを押し、評価項目を選びます。</li>
+<li>DetailsでConfig、Wavelength、Field、対象面、軸を指定します。</li>
+<li>等号または上限・下限、Target、Tolerance、Weightを設定します。</li>
+<li>CurrentとStatusを読み、条件を満たすか確認します。</li>
+</ol>
+<p>図の例では、有効焦点距離の目標を50 mm、許容差を1 mmに設定しています。近軸計算値は約49.21 mmで、目標との差は約0.79 mmです。</p>
+<p>Weightを0以下にした行は無効として扱われます。単位の異なる項目を同じ数値の重みで混ぜると意図しない優先順位になり得ます。先に仕様値と許容差を確定し、その後に設計目的に応じて重みを調整します。</p>
+<h2 id="s5-12">Requirementsを定義する</h2>
+<h3>評価条件を行として登録する</h3>
+<p>Requirementには、何を計算するかを示すoperand、適用config、視野と波長の範囲、追加引数param1からparam5、比較演算子、target、tol、weightを設定します。Currentが計算結果、Statusが判定、Scoreが重み付き寄与です。</p>
+<ol><li>要件を追加してoperandを選び、対象configと評価範囲を明示します。</li>
+<li>Detailsで引数を確認します。多くの評価項目では、Source行、Object行、面番号を1から数えます。</li>
+<li>target、tol、weightを入れて再評価し、CurrentとStatusが意図どおりかを確認します。</li>
+<li>基準設計で満たしている条件と違反している条件を確認してからOptimizeに進みます。</li>
+</ol>
+<h3>許容差と違反量</h3>
+<p><span class="math display">\[\text{等値条件　}v = \text{max}\left( 0,\ \left| \text{current} - \text{target} \right| - \text{tol} \right)\]</span></p>
+<p><span class="math display">\[\text{上限条件　}v = \text{max}\left( 0,\ \text{current} - \text{target} - \text{tol} \right)\]</span></p>
+<p><span class="math display">\[\text{下限条件　}v = \text{max}\left( 0,\ \text{target} - \text{tol} - \text{current} \right)\]</span></p>
+<p>公差解析では、上の式で各要件の違反量を求めます。要件の画面では、重みと違反量を掛けた値を集計する場合があります。最適化ソルバーでは、残差と制約を別途処理します。表示上の寄与と二乗誤差のメリット関数は、値の定義が異なります。</p>
+<h3>小さな数値例</h3>
+<p>EFLを100 mm、tolを1 mmの等値条件にした場合は、100.6 mmの違反量は0、102.5 mmでは1.5 mmとなります。weightを2とすると通常の表示寄与は3となります。単位の異なる要件を混ぜるときは重みが設計上の優先順位を左右します。</p>
+<p>weightが0以下の行は最適化対象から外れます。計算失敗や未評価を、数値が0で達成済みの状態と混同しません。実際のStatus表示にはOK、NG、OFFなどがあります。</p>

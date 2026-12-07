@@ -15005,8 +15005,8 @@ const collectLegacyCrossRays = async (
         <div className={`app-shell__menu${openMenu === 'help' ? ' is-open' : ''}`} onMouseEnter={() => handleMenuMouseEnter('help')}>
           <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'help'} onClick={toggleWorkspaceMenu('help')}>{uiText("Help")}</button>
           <div className="app-shell__menuPanel" role="menu">
-            <a className="app-shell__menuAction" href={`${import.meta.env.BASE_URL}manual/co-opt_Manual_JA_rev08.pdf`} lang="ja" hrefLang="ja" target="_blank" rel="noopener noreferrer" onClick={closeWorkspaceMenus}>Manual (日本語)</a>
-            <a className="app-shell__menuAction" href={`${import.meta.env.BASE_URL}manual/co-opt_Manual_EN_rev07.pdf`} lang="en" hrefLang="en" target="_blank" rel="noopener noreferrer" onClick={closeWorkspaceMenus}>Manual (ENG)</a>
+            <a className="app-shell__menuAction" href={`${import.meta.env.BASE_URL}manual/ja/index.html`} lang="ja" hrefLang="ja" target="_blank" rel="noopener noreferrer" onClick={closeWorkspaceMenus}>Manual (日本語)</a>
+            <a className="app-shell__menuAction" href={`${import.meta.env.BASE_URL}manual/en/index.html`} lang="en" hrefLang="en" target="_blank" rel="noopener noreferrer" onClick={closeWorkspaceMenus}>Manual (ENG)</a>
           </div>
         </div>
       </div>

@@ -1,0 +1,80 @@
+<h1>ファイルを開く・保存する</h1>
+<!-- data/table-configuration.ts, src/app/App.tsx, ui/toolbar-handlers.ts -->
+<h2 id="s1-7">ファイルメニューを使う</h2>
+<figure>
+<img src="../images/ja-file-menu.png" loading="lazy" alt="図4 ［ファイル］メニュー。［開く…］でJSONを読み、［保存］で現在の設計を書き出します。">
+<figcaption>
+<p>図4　［ファイル］メニュー。［開く…］でJSONを読み、［保存］で現在の設計を書き出します。</p>
+</figcaption>
+</figure>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>項目</strong></th>
+<th><strong>操作と用途</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>New</td>
+<td>新しい設計を開始します。作業中の設計は先にSaveします。</td>
+</tr>
+<tr>
+<td>Open…</td>
+<td>co-optのJSONを読み込みます。保存したプロジェクトを再開します。</td>
+</tr>
+<tr>
+<td>Save</td>
+<td>再編集用のJSONをダウンロードまたは保存します。</td>
+</tr>
+<tr>
+<td>Examples</td>
+<td>同梱例題を読み込みます。現在の設計と置き換わります。</td>
+</tr>
+<tr>
+<td>Import Zemax</td>
+<td>対応するZMXを読み込みます。変換後の面と材料を確認します。</td>
+</tr>
+<tr>
+<td>Export Zemax</td>
+<td>対応範囲の逐次面列をZMXとして書き出します。</td>
+</tr>
+<tr>
+<td>Share URL</td>
+<td>圧縮した設計情報を含むURLを作ります。</td>
+</tr>
+<tr>
+<td>Clear Cache</td>
+<td>ブラウザー内の保存情報を消去します。保存済みJSONを用意してから使います。</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>メニューバー左端の［ファイル］を開きます。保存したJSONは［開く…］、同梱の設計は［サンプル］から選びます。ZemaxのZMXファイルはインポート機能で読み込みます。</p>
+<h2 id="s1-8">例題を読み込んで保存する</h2>
+<figure>
+<img src="../images/7527e9441267.png" loading="lazy" alt="図5 ［ファイル］→［サンプル］。設計の名前を選択して開きます。">
+<figcaption>
+<p>図5　［ファイル］→［サンプル］。設計の名前を選択して開きます。</p>
+</figcaption>
+</figure>
+<ol><li>現在の設計をSaveします。ファイル名に設計名と日付を付け、保存先を確認します。</li>
+<li>FileからExamplesを展開し、逐次レンズ、Michelson、Fizeau、反射格子など目的に合う例題を選びます。</li>
+<li>Configの名前とDesign Intentを確認します。例題ごとにSource、Field、物理Sourceの役割が異なります。</li>
+<li>自分の条件に変更する前に別名でSaveします。例題の元データと変更した実習結果を区別します。</li>
+</ol>
+<p>JSONを読み込むと、旧形式の面列やcoherentDesignが現在のBlocksへ変換されることがあります。読込後にSaveしたファイルは元ファイルと完全に同じ構造とは限りません。変換前のファイルを保管し、System DataとRenderで光学系を照合します。</p>
+<p>例題名は同梱状態に依存します。名称に空白や全角記号を含むファイルもあるため、名称を推測して打ち直さず一覧から選びます。</p>
+<h2 id="s1-18">編集した設計を再現できる形で残す</h2>
+<h3>保存前の確認</h3>
+<p>Configの名前、Primary波長、視野数、Blocksの順序、材料、絞りと半径、最適化変数、Requirementsの有効状態を確認します。最良値だけを記録せず、評価に使った条件を含めて保存します。最適化後は最良状態を適用したか、手動変更が残っていないかも確認します。</p>
+<ol><li>FileのSaveでJSONを保存します。</li>
+<li>別の構成または新規画面からLoadし、Config数とActiveを確認します。</li>
+<li>Source、Field、面数、System Dataを照合します。</li>
+<li>同じSpotまたはMTFを実行し、主要値と完了状態を照合します。</li>
+</ol>
+<h3>計算記録</h3>
+<p>計算日、ソース版、Config、Source/Fieldセット、解析種類、波長、視野、サンプリング、基準と除去モードを記録します。画像出力には軸の単位と凡例を残します。数値CSVやJSONを併せて残すと、図を拡大しなくても比較できます。</p>
+<h3>保存形式の選択</h3>
+<p>設計を再編集するにはJSONで保存します。逐次光学系の受け渡しにはZMX、スペクトルなどの表にはCSV、結果の画像にはPNGを使います。共有URLの長さにはブラウザーごとに制限があるため、設計はJSONでも保存します。ブラウザーのキャッシュを消す前に、保存したJSONを開けることを確認します。</p>

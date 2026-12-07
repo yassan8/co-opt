@@ -1,0 +1,40 @@
+<h1>Spot diagram</h1>
+<!-- evaluation/spot-diagram.ts -->
+<h2 id="s2-1">Spot diagram — setup and procedure</h2>
+<figure>
+<img src="../images/0f4d4ae2f272.png" alt="Figure 17. Spot diagram settings" loading="lazy">
+<figcaption>
+<p>Figure 17. Spot diagram settings</p>
+</figcaption>
+</figure>
+<p>Compare the spread of light rays at the specified surfaces. Surf aligns with the image plane. Annular refers to a ring-shaped pupil configuration, while Rectangle refers to a grid-like pupil arrangement. Even with the same number of rays, the weighting of the pupils may not be consistent.</p>
+<ol><li>Open Spot Diagram from the Analysis menu or Navigator.</li>
+<li>Check the Active Configuration, Source, and Field settings. Open the Options menu and set Surf, Rays, Rings, and Pupil Pattern.</li>
+<li>Press “Show”. Wait for the calculation to complete.</li>
+</ol>
+<p>The screenshots show the settings for this singlet: front and rear radii +50 and −50 mm, center thickness 5 mm, N-BK7 glass, stop diameter 10 mm, and a 47.54 mm gap to the image plane. The field angles are 0° and 5°. Most diffraction examples use a 32 × 32 pupil grid to demonstrate the controls.</p>
+<p>The RMS radius is the square root of the mean squared radial distance to the chosen reference. Check whether the reference is the chief ray or the centroid, and how many rays reached the surface.</p>
+<h2 id="s2-2">Spot diagram — interpreting the results</h2>
+<figure>
+<img src="../images/498a7b2b1e7f.png" alt="Figure 18. Spot diagram results" loading="lazy">
+<figcaption>
+<p>Figure 18. Spot diagram results</p>
+</figcaption>
+</figure>
+<p>The horizontal and vertical axes represent the difference in the horizontal direction at the intersection points. Read the wavelength color and Object number, and compare the areas inside and outside the axes. The single lens in the practice example extends significantly outside the axis, and color differences are also visible.</p>
+<h3>Try different calculation conditions to verify the results.</h3>
+<p>Save the initial results, and next, change only one condition. Limit the wavelength to Primary, change the field from within the axis to outside the axis, or increase the sampling level. Confirm that changes in results correspond to changes in input parameters before modifying the design.</p>
+<p>Since past diagrams may remain after completion, rerun the process after making changes to the input. If the calculation fails, the light ray cannot be tracked, the aperture clips the ray, or there is no reference point, then the numerical value 0 does not have the same meaning. Record the status and any missing values.</p>
+<h2 id="s5-4">Spot diagram</h2>
+<h3>Operations and meanings</h3>
+<ol><li>Open the Spot Diagram in Analysis. Select the surface, field of view, wavelength, and pattern and number of light rays to evaluate.</li>
+<li>First, check the entire field of view in the image plane. If necessary, select intermediate surfaces to examine any aberrations caused by the aperture.</li>
+<li>Read RMS, shape of the point cloud, principal rays and centroid position, success rate, and Pupil scale used together. During comparison, recalculate under the same conditions.</li>
+</ol>
+<p>The spot diagram plots intersections of geometrical rays with the evaluation surface. The PSF also includes diffraction. A small geometrical spot can therefore coexist with a broad diffraction pattern at a small aperture.</p>
+<p><span class="math display">\[\text{RMS} = \sqrt{\frac{1}{N}\sum_{i = 1}^{N}\left\lbrack \left( x_{i} - x_{0} \right)^{2} + \left( y_{i} - y_{0} \right)^{2} \right\rbrack}\]</span></p>
+<p>x₀ and y₀ are the reference points for evaluation. The values change between the principal ray reference and the centroid reference. SPOT_SIZE_RECT and SPOT_SIZE_ANNULAR in Requirements are evaluated using the principal ray reference. Since the screen side also serves as a path for moving point groups and adjusting patterns, the displayed RMS should not be directly equated with the centroid RMS.</p>
+<h3>Radius and diameter</h3>
+<p>RMS represents the expansion measured by the square root of the mean squared differences, while dia represents twice the maximum radius from the reference point. Dia does not represent the maximum distance between point groups. Both depend on the pattern, the number of rays, and the reference points.</p>
+<h3>Do not overlook shading and retrying.</h3>
+<p>When the surrounding rays that cannot be tracked are removed, the RMS of the remaining point groups appears smaller. In some cases, the pupil scale may shrink during automatic retries. Record the success rate, the actual pupil scale used, and the state of the Aim-through-stop. There is a path that uses a point close to the center of gravity in case the main ray fails. Therefore, confirm the information and warnings related to the main ray.</p>

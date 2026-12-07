@@ -1,0 +1,35 @@
+<h1>Variables and requirements JSON</h1>
+<!-- ui/editors/system-requirements-editor.ts -->
+<h2 id="s6-8">Format of optimization variables</h2>
+<pre><code>"variables": {
+"frontRadius": {
+"value": 50,
+"optimize": {
+"mode": "V",
+"min": 20,
+"max": 100,
+"scale": 10
+}
+}
+}</code></pre>
+<p>“parameters” refers to design values, while “variables” refers to the optimization settings and values for that item. “mode” with “F” indicates a fixed value, while “V” indicates a variable value. “min” and “max” represent the range of exploration, and “scale” specifies the scale of the variables; it does not mean manufacturing tolerances. Do not manually create a form where “value” and “parameters” conflict; instead, edit them on the screen to synchronize them.</p>
+<p>“minusTolerance” and “plusTolerance” for tolerance analysis are separate settings. Do not treat the exploration range for optimization as a manufacturing distribution. The radius of “Stop” is normalized as a fixed value, and “variables” are cleared to empty.</p>
+<h3>References and units</h3>
+<p>“variableRef” identifies specific parameters for Blocks or connections. There are also paths that start with “connection:” for connections, and “group:” for groups. Even if the display name is changed, do not arbitrarily rewrite the identifier. Angles are specified in units such as “deg”, lengths in “mm”, and refractive indices in dimensionless units; specify min/max and tolerances for the target parameters.</p>
+<h2 id="s6-9">JSON for requirements row</h2>
+<pre><code>{
+"id": 1, "enabled": true,
+"operand": "EFFL",
+"configId": "1",
+"param1": "", "param2": "", "param3": "",
+"param4": "", "param5": "",
+"fieldScope": "ALL",
+"wavelengthScope": "ALL",
+"op": "=", "tol": 1,
+"target": 50, "weight": 1,
+"rationale": "Specifies the focal length requirements."
+"rationaleHeight": 0
+}</code></pre>
+<p>The operand is an identifier for the evaluation item, which is different from the long names displayed on the screen. The meanings of param1 to param5 vary depending on the operand. Compare the Key and description of the evaluation items in this manual with the reference. The surface number, wavelength number, and field number can be the same integer, but their uses are different.</p>
+<p>op means =, &lt;=, &gt;=. tol is a non-negative tolerance, target is the target value, and weight is the contribution weight. Current and Status are evaluation results. Instead of relying on saved values, recalculations are performed. If configId does not exist, the evaluation target cannot be restored.</p>
+<p>Rows with rowType=memo are for explanation purposes only; they are not part of the optical evaluation. The rationale field explains the reasons for the requirements, while rationaleHeight is for display adjustment purposes and is not a value used in physical calculations.</p>

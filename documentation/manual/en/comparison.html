@@ -1,0 +1,96 @@
+<h1>Compare calculations</h1>
+<h2 id="s5-23">Practical procedures for comparative evaluation.</h2>
+<h3>Transferring designs from OpTaliX to Zemax.</h3>
+<p>Importing Zemax reads in the corresponding parts of the .zmx file. Handling standard surfaces, even aspheres, Coord Break, etc., and interpreting Qcon-related types of surfaces is also possible. Odd aspheres are considered explicit errors. Just by being able to load the data, it is not guaranteed that all surface types, coatings, solve results, macros, and multi-component information have been transferred.</p>
+<p>Export Zemax is also a conversion within the scope of this tool, and there are limitations for odd aspheres and similar objects. Keep the JSON file as the original source, and ZMX will be used for transfer purposes. The operation of directly loading OpTaliX’s native project is not considered a feature of this manual.</p>
+<h3>Order the elements to be aligned under the same conditions.</h3>
+<ol><li>Match the object distance, definition of the field of view, number of surfaces, radius of curvature, thickness, glass type, and dispersion formula.</li>
+<li>Align the stop position, aperture, entrance pupil diameter, coordinate transformation, and reflection direction.</li>
+<li>Compare EFL and BFL, and the image position of the principal ray to confirm the correspondence of shapes and coordinates.</li>
+<li>Compare spot transverse aberration using the same pupil sample and reference point. Distinguish between RMS radius and diameter.</li>
+<li>Align the OPD reference sphere, remove piston tilt and defocus, and match the wavelength.</li>
+<li>Zernike coefficients should be normalized using (n,m) instead of numbers.</li>
+<li>Align the methods for PSF and MTF, focal point, wavelength weights, sampling, and display scale.</li>
+</ol>
+<h3>Keep the minimum items for comparison records.</h3>
+<p>Save the design file, the commit and local changes of co-opt, the version to be compared, config, Source/Field set, wavelength and weights, evaluation surface, reference points for principal rays and centers of gravity, number of rays and pupil patterns, OPD reference, removal items, FFT and grid, evaluation frequency, and execution environment.</p>
+<p>The terminology used in OpTaliX and the Zemax analysis system have been used as a reference for the layout of this manual. The computational definitions prioritize the implementation of co-opt; it is not assumed that the results from each product will be identical. [R01 R02 R03]</p>
+<h2 id="s5-25">Notes for Verification and Implementation</h2>
+<h3>Verify the numerical examples in this book.</h3>
+<p>The Littrow angle of the diffraction grating, the complex amplitude and power per order of the rectangular grooves, and the normalization of the wide-bandwidth spectrum were confirmed by directly calling the public functions of the source material. The sum of the 129 spectral weights was within the floating-point error of 1. These are confirmations of limited functions; they do not guarantee the performance of the entire analysis or the entire optical system.</p>
+<h3>Verify the calculation results on the screen.</h3>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Range</strong></th>
+<th>Confirm using a browser.</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>General instructions.</td>
+<td>Select Config, and record the focal length and F-number in System Data.</td>
+</tr>
+<tr>
+<td>By analysis stage.</td>
+<td>Verify light transmission in Render, then check the light intensity in Spot.</td>
+</tr>
+<tr>
+<td>OPD in JS and Rust.</td>
+<td>Align the units and standards of OPD for the same wavelength, field of view, and pupil aperture.</td>
+</tr>
+<tr>
+<td>Interference and assembly.</td>
+<td>Read the number of photons reaching each optical path and the light intensity using Coherent Signal.</td>
+</tr>
+<tr>
+<td>Tolerance analysis.</td>
+<td>Record the seed for tolerance analysis and the number of valid trials.</td>
+</tr>
+<tr>
+<td>Wideband and diffraction grating.</td>
+<td>Verify TE/TM, diffraction orders, and convergence criteria of RCWA.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>When comparing values, record the configuration, wavelength, field of view, and sampling conditions.</p>
+<h3>Particularly prone to misinterpretation in implementation.</h3>
+<p>The first coefficient of an aspheric even is r⁴. Do not input the notation starting with r² as it appears in the old specification text. The difference in numerical order between the auxiliary function and the native function exists in Zernike coefficients. TA_RMS refers to cross-sectional evaluation, and the spot diameter is twice the maximum radius from the reference point.</p>
+<p>The gradient of Sensitivity is the slope of the tangent line at positive and negative points. The yield of Tolerance is calculated based on the number of valid trials, while invalid candidates are evaluated separately. In RCWA, A represents the residual of 1−R−T, and the convergence determination is based on the difference between two types of discretization. Do not automatically match these definitions with the same names in external software.</p>
+<h2 id="s9-1">Numerical Examples for Reproduction Confirmation</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Items to be confirmed</strong></th>
+<th><strong>Conditions and values</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Single-lens near-axis</td>
+<td>N-BK7、R=±50 mm、CT=5 mm. The EFL of Primary is 49.212996 mm, and the BFL is 47.536224 mm.</td>
+</tr>
+<tr>
+<td>Sensitivity Analysis</td>
+<td>The nominal focal length of R1 is 50 mm, with a step of 0.05 mm on both sides. The impact on the focal length requirement is 2.84%, contribution is 100%, and asymmetry is 0.0%.</td>
+</tr>
+<tr>
+<td>Tolerance analysis.</td>
+<td>The standard deviation of R1±0.05 mm is 3σ, with 500 trials and a seed value of 24681357. 500 valid results, 500 passing results, with a 95% confidence interval of 99.2 to 100.0%.</td>
+</tr>
+<tr>
+<td>Littrow angle</td>
+<td>λ=600 nm, 600 lines/mm, first order. 10.369759805 degrees.</td>
+</tr>
+<tr>
+<td>Scalar rectangular groove</td>
+<td>λ=600 nm, vertical incidence, duty=0.5, depth=0.15 µm, R=1. The ±1st-order powers are each 0.4052847346; the 0th-order power is within numerical error.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The two examples of the above grid represent different conditions. Do not directly overlay the Littrow angle settings with the numerical examples of the phase screen for vertical incidence. 100% of the tolerances is the result of this relaxed focal length requirement and one-variable distribution; it does not guarantee other requirements or actual manufacturing yields.</p>
+<p>Distinguish between numerical verification of functions and confirmation of operations in the browser. This does not mean that all optical conditions of the entire software have been verified. In the final application, it is necessary to confirm convergence and standards for the target conditions.</p>

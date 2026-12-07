@@ -1,0 +1,40 @@
+<h1>Image simulation</h1>
+<!-- src/app/ImageSimulationPage.tsx, src/app/image-simulation-model.ts -->
+<h2 id="s2-33">Test chart image simulation — setup and procedure</h2>
+<figure>
+<img src="../images/d0704c4f4793.png" alt="Figure 49. Image simulation settings" loading="lazy">
+<figcaption>
+<p>Figure 49. Image simulation settings</p>
+</figcaption>
+</figure>
+<p>Apply distortion images and field-specific PSFs to the default chart or uploaded image. First, use “Distortion only”, then “PSF only”, and finally “Full” to separate the contributions.</p>
+<ol><li>Open “Image Simulation” from the “Analysis” menu or Navigator.</li>
+<li>Check the Active Configuration, Source, and Field settings. Open “Options” and set “Source”, “Simulation”, “Compare”, “Raster output”, and “Image scale”.</li>
+<li>Press “Simulate”. Wait for the calculation to complete.</li>
+</ol>
+<p>The screenshots show the settings for this singlet: front and rear radii +50 and −50 mm, center thickness 5 mm, N-BK7 glass, stop diameter 10 mm, and a 47.54 mm gap to the image plane. The field angles are 0° and 5°. Most diffraction examples use a 32 × 32 pupil grid to demonstrate the controls.</p>
+<p>The image resolution is separate from the physical sensor dimensions. The result of the 1536-pixel practice shows a preview sampling warning. Do not conclude on the performance limits without considering the warning message.</p>
+<h2 id="s2-34">Test chart image simulation — interpreting the results</h2>
+<figure>
+<img src="../images/326611fbd2b4.png" alt="Figure 50. Image simulation results" loading="lazy">
+<figcaption>
+<p>Figure 50. Image simulation results</p>
+</figcaption>
+</figure>
+<p>Use the “Wipe slider” to overlay the input and results, and use “Difference” to check the differences. Also read the Image pitch, Nyquist, Field, PSF count, and Elapsed.</p>
+<h3>Try different calculation conditions to verify the results.</h3>
+<p>Save the initial results, and next, change only one condition. Limit the wavelength to Primary, change the field from within the axis to outside the axis, or increase the sampling level. Confirm that changes in results correspond to changes in input parameters before modifying the design.</p>
+<p>Since past diagrams may remain after completion, rerun the process after making changes to the input. If the calculation fails, the light ray cannot be tracked, the aperture clips the ray, or there is no reference point, then the numerical value 0 does not have the same meaning. Record the status and any missing values.</p>
+<h2 id="s5-11">Focus Sweep and Image Simulation</h2>
+<h3>Sweep the focal position</h3>
+<p>The Through-Focus Spot moves near the image plane to find the position where the geometric spread is minimized. The Through-Focus MTF evaluates the MTF at the selected spatial frequency for each focal position. The Field MTF shows the change in MTF across the field of view.</p>
+<p>The focal point with the lowest RMS value and the focal point with the highest MTF at a certain frequency do not necessarily coincide. Do not determine the image plane solely based on the axial focal point of the main wavelength. Instead, consider the peripheral field of view, multiple wavelengths, and balance across the operating frequency range. Expand the sweep width to observe trends, then refine the intervals.</p>
+<h3>Image Simulation</h3>
+<ol><li>Open Image Simulation and select the physical scale of the target and image.</li>
+<li>Verify the field distribution, wavelength, PSF, and distortion evaluation conditions.</li>
+<li>Compare the original image, simulated image, and differences to identify distortions and color variations due to the field of view.</li>
+</ol>
+<p>Implementation involves combining coordinate transformations caused by distortion with the convolution of PSF kernels that change with the field of view. Resample the PSF to the image pitch and synthesize information for each wavelength. This does not replace the entire optical system with just a Gaussian blur.</p>
+<p>If the image size, pixel pitch, and magnification ratio between the object and image are inconsistent, the same PSF may result in different apparent blurriness. Record on which scale the field-fit, sensor-width, and pixel-pitch values are displayed. In finite conjugation, both the magnification ratio and the object-side scale need to be considered.</p>
+<h3>Range of readings</h3>
+<p>This function is used to understand the impact of the optical model on the image. It does not account for noise from unselected detectors, demosaicing, or sharp processing. Features marked with Beta on the screen are used to check evaluation conditions and sampling dependencies.</p>

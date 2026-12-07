@@ -1,0 +1,41 @@
+<h1>Sensitivity analysis</h1>
+<!-- analysis/tolerance-study.ts, src/app/ToleranceAnalysisPage.tsx -->
+<h2 id="s3-3">Specifying Parameters for Sensitivity Analysis</h2>
+<figure>
+<img src="../images/03eaccd76853.png" alt="Figure 52. Specifying a sensitivity parameter" loading="lazy">
+<figcaption>
+<p>Figure 52. Specifying a sensitivity parameter</p>
+</figcaption>
+</figure>
+<ol><li>Open the Sensitivity Analysis from Analysis. Select the targets for Study and Config.</li>
+<li>From Select Parameter, choose parameters such as the Front Radius of Lens-1 and click Add.</li>
+<li>Enter the −Step and +Step values in the units of the target parameters. Use the Difference step option to select the actual perturbation ratio.</li>
+<li>Select the Requirements to be evaluated, then click Run Sensitivity.</li>
+</ol>
+<p>The example in this manual evaluates the Front Radius of a single lens and the requirements for the focal length. The values in Add lens defaults are proposed and not the actual manufacturing tolerances. Replace them with the values obtained from client specifications or experiments.</p>
+<p>Specify the −Step and +Step values with non-negative ranges. Change the values from the nominal values to either negative or positive values. Do not arrange parameters with different units under the same step value; instead, align them with manufacturing considerations.</p>
+<h2 id="s3-4">Reading the results of sensitivity analysis</h2>
+<figure>
+<img src="../images/b36ce92a919b.png" alt="Figure 53. Sensitivity results for the front radius" loading="lazy">
+<figcaption>
+<p>Figure 53. Sensitivity results for the front radius</p>
+</figcaption>
+</figure>
+<p>Nominal refers to the nominal design criteria, while Parameters represents the number of evaluated items. The effects of each row indicate the changes relative to the requirements. When the asymmetry is large, the responses on the positive and negative sides may be asymmetric, indicating that linear approximation may not be sufficient.</p>
+<p>Contribution is the composition ratio based on the RSS of the quadratic effect. Excluding a certain item will also change the proportion relative to the whole. Disabling contribution &lt; 1% is an operation that invalidates the setting of small contributions. This does not mean that there are no manufacturing errors.</p>
+<p>The implementation slope is the derivative line that divides the difference between the positive and negative sides by the sum of the disturbance amplitudes on both sides. Do not assume that the general quadratic derivative of the asymmetric Step is the same as that of the symmetric case. Halve the Step to confirm the stability of the order and value.</p>
+<h2 id="s5-21">Sensitivity Analysis</h2>
+<h3>Purpose of Sensitivity Analysis</h3>
+<p>By slightly changing the design variables, we can determine how much the requirements change, and prioritize the parameters with the greatest impact. Parameters can be selected independently of the V flag in Optimize. Share Tolerance Analysis with Engineering Study.</p>
+<ol><li>Create conditions to evaluate in Requirements. First, obtain a finite Current in the nominal state.</li>
+<li>Open Sensitivity Analysis from Engineering in Analysis, and create or select the Study.</li>
+<li>Set the parameters and allowable tolerances, and specify the step fraction to be used in sensitivity calculations.</li>
+<li>Execute the sensitivity calculation and examine the positive and negative changes, derivatives, normalized impacts, and asymmetry of each requirement.</li>
+<li>Organize the terms with minor impacts and verify trends using multiple step widths for important terms.</li>
+</ol>
+<h3>Differential equation of the current code</h3>
+<p><span class="math display">\[\text{Sensitivity} \approx \frac{f\left( x + h_{+} \right) - f\left( x - h_{-} \right)}{h_{+} + h_{-}}\]</span></p>
+<p>h₊ and h₋ are values obtained by multiplying the step fraction by the allowable tolerance; when the width on one side is 0, an alternative width is used. This represents the slope of the tangent line connecting the values on both sides. When the width is asymmetric, the differential formula for quadratic precision on x differs from the common 3-point asymmetric difference formula.</p>
+<p>Normalized impact is a metric that divides the larger side of the change from the nominal value by the margin of the requirement. When the margin of the requirement is small, the impact may seem significant. For conditions involving only monitoring, use a different scale. Do not interpret the rankings directly as physical sensitivity per µm.</p>
+<h3>Scope of interpretation</h3>
+<p>Sensitivity is an evaluation near the nominal design, and it does not directly reflect the manufacturing yield where multiple errors occur simultaneously. If the positive and negative changes differ significantly, if tracking fails, or if the ranking changes with steps, suspect non-linearity or effects at the aperture edge, and verify this through tolerance analysis.</p>

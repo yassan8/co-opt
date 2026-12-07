@@ -1,0 +1,60 @@
+<h1>単位と座標系</h1>
+<h2 id="s5-1">単位と座標の規約</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>量</strong></th>
+<th><strong>主な単位</strong></th>
+<th><strong>読み方</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>長さと配置</td>
+<td>mm</td>
+<td>半径、厚さ、OPL、偏心、組立位置</td>
+</tr>
+<tr>
+<td>Sources波長</td>
+<td>µm</td>
+<td>0.5875618 µm = 587.5618 nm</td>
+</tr>
+<tr>
+<td>組立光源の波長</td>
+<td>nm</td>
+<td>物理光源の中心波長や分光表</td>
+</tr>
+<tr>
+<td>角度</td>
+<td>deg</td>
+<td>入力欄の傾斜、視野、回折角</td>
+</tr>
+<tr>
+<td>幾何収差の表示</td>
+<td>µmまたはmm</td>
+<td>解析とoperandごとの単位を確認</td>
+</tr>
+<tr>
+<td>OPDと波面係数</td>
+<td>µmまたはwaves</td>
+<td>1 waveは評価波長1個分</td>
+</tr>
+<tr>
+<td>空間周波数</td>
+<td>lp/mm</td>
+<td>cycles/mmと同じ周期数の単位</td>
+</tr>
+<tr>
+<td>検出器信号</td>
+<td>W/pixel、電子数、ADU</td>
+<td>光学量と電子回路の出力を区別</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>局所座標と全体座標</h3>
+<p>面との交点は各面の局所座標へ変換して計算し、次の面へ進む際に座標を変換します。CoordTransの偏心、回転の順序、座標の戻し方が面の位置と方向を決めます。傾いた検出器や折り返し系では、局所X・Yと全体X・Yが一致しません。</p>
+<p>組立モデルでは部品の世界座標姿勢とポートを用います。Connectionの距離や方向は配置を作る条件であり、実際に追跡したOPLそのものとは限りません。Renderでの見かけの近さだけで接続の正しさを判断しません。</p>
+<h3>符号を照合する</h3>
+<p>半径の符号、面間距離の方向、反射後の進行方向、OPDの差を取る順序を統一します。co-optのRoute Setでは測定光路OPLから参照光路OPLを引き、必要な校正オフセットを加えます。高さとOPDの換算では、反射角、屈折率、往復回数も確認します。</p>

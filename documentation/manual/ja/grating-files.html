@@ -1,0 +1,51 @@
+<h1>回折格子の応答データ</h1>
+<!-- analysis/grating-response.ts, analysis/hybrid-design.ts -->
+<h2 id="s6-21">格子応答の保存キー</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>parametersのキー</strong></th>
+<th><strong>意味</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>gratingResponseModel</td>
+<td>scalar-profile等の応答モデル指定。</td>
+</tr>
+<tr>
+<td>grooveProfile</td>
+<td>rectangularまたはblazed。</td>
+</tr>
+<tr>
+<td>grooveDutyCycle</td>
+<td>矩形溝の占有比率。0より大きく1より小さくなります。</td>
+</tr>
+<tr>
+<td>grooveDepthUm</td>
+<td>矩形溝の深さ µm。0以上。</td>
+</tr>
+<tr>
+<td>blazeAngleDeg</td>
+<td>ブレーズ角 deg。符号で有利な次数が変わります。</td>
+</tr>
+<tr>
+<td>substrateReflectivity</td>
+<td>0から1の基板パワー反射率。</td>
+</tr>
+<tr>
+<td>rcwaGrating</td>
+<td>膜、基板、溝形状、偏光、次数と収束判定の組。</td>
+</tr>
+</tbody>
+</table>
+</div>
+<pre><code>{
+"gratingResponseModel": "scalar-profile",
+"grooveProfile": "rectangular",
+"grooveDutyCycle": 0.5,
+"grooveDepthUm": 0.15,
+"substrateReflectivity": 1
+}</code></pre>
+<p>この断片はReflectionGratingのparametersの一部です。線密度、配置、次数を含む完全な部品定義ではありません。scalar-profileは偏光や多重反射、シャドーイングを含みません。応答モデルが別の場合は、この溝パラメーターを入力するだけではモデルは切り替わりません。</p>

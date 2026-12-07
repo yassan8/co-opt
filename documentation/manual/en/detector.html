@@ -1,0 +1,27 @@
+<h1>Detector signal and height reconstruction</h1>
+<!-- analysis/coherent-assembly.ts, analysis/detector-signal.ts -->
+<h2 id="s4-8">Confirming target and height restoration</h2>
+<h3>Conditions necessary for measurement</h3>
+<p>Align the span, shape, surface response, measurement path, and reference path of the Target, as well as the pixel pitch of the Detector. The corresponding pupil samples must overlap in Camera, and the white light delay peak must be resolvable in depth direction. Even expanding the height range set in the parameters does not expand the physical field of view or sampling.</p>
+<h3>Flat reference and calibration</h3>
+<p>Use flat references obtained with the same optical system and Detector. Determine the delay position using differential correlation after removing DC. The true height of the Target is used for comparison curves and errors. It is not used as the answer for ridge extraction. Check the correction range, illumination range, and corresponding Camera sequences.</p>
+<h3>When no results are obtained.</h3>
+<p>Quantitative results will be retained if coverage is insufficient, there is no correspondence with references, the peak is outside the range, or the envelope cannot be decomposed into pixels. Do not adopt the diagnostic values as the official restored shape. Improvements should be attributed to optical configuration, illumination, spatial samples, wavelength samples, and pixel pitch in order.</p>
+<h3>Height and OPD</h3>
+<p><span class="math display">\[\text{ΔOPD} \approx 2nh\text{cos}(\theta)\]</span></p>
+<p>It refers to the relationship when local height h changes the optical path difference in both directions due to reflection. θ is the corresponding angle of incidence. Deflections due to slopes, multiple media, and actual corrections should be considered separately. It is not a general rule that all differences in OPD are directly converted into half of the height.</p>
+<h2 id="s5-20">Detector signal and height restoration</h2>
+<h3>From Optical Power to Electron Count</h3>
+<p><span class="math display">\[N_{e} = \sum_{\lambda}^{}\frac{P_{\lambda}t_{\text{exp}}\text{QE}(\lambda)\lambda}{hc}\]</span></p>
+<p>Pλ represents the power of the wavelength component entering each pixel, while texp represents the exposure time. Use the implementation’s exposureTimeS, and convert λ to m. Integrate the intensity over the pixel domain, and calculate ADU and saturation based on settings such as quantum efficiency, gain, bit depth, and full well. W/pixel, electron count, and normalized intensity are different quantities.</p>
+<h3>Steps for interference image generation and restoration</h3>
+<ol><li>Set the dimensions of the detector, number of pixels, pixel pitch, exposure time, QE, and values of the electronic circuit.</li>
+<li>Verify the Route for Measurement and Reference, and match the same light source mode and exit pupil sample.</li>
+<li>Prepare plane reference and calibration information. Verify the conditions for obtaining height and slope corrections required by the restoration mode.</li>
+<li>Execute Coherent Signal, and examine the sampling range, saturation, carriers, effective columns, and reliability of the restoration.</li>
+<li>Verify the restored relative height and calibration range, and evaluate the error compared to the known shape of the target.</li>
+</ol>
+<h3>Conditions for converting to height</h3>
+<p><span class="math display">\[\text{ΔOPD} \approx 2nh\text{cos}(\theta)\]</span></p>
+<p>This is a representative formula for small displacements in plane reflection. There are several methods for processing: the path using the phase difference of light rays, the path determined from changes in camera position and inclination, and the path using wide-bandwidth linear OPD. In devices that involve refraction, round-trip travel, and inclination, simple 2x rule alone is not sufficient for calibration.</p>
+<p>Restoration involves checking aspects such as plane reference, optical path coating, detector sampling, and the reliability of ridges. If conditions are insufficient, the results should be reserved. The target setting shape is used for comparison and error reference after restoration, but it is not directly used to determine the desired height. Do not assume that restoration is successful just based on the appearance of the comparison curve.</p>

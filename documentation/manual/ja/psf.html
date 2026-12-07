@@ -1,0 +1,38 @@
+<h1>点像分布関数（PSF）</h1>
+<!-- evaluation/psf/psf-calculator.ts, src/app/PsfAnalysisPage.tsx -->
+<h2 id="s2-21">点像分布の設定と操作</h2>
+<figure>
+<img src="../images/9ef35886d423.png" alt="図37 点像分布の設定画面" loading="lazy">
+<figcaption>
+<p>図37　点像分布の設定画面</p>
+</figcaption>
+</figure>
+<p>点物体からの像強度分布を計算します。Pupil samplingを先に決め、その後にZero padで表示の刻みを調整します。</p>
+<ol><li>［解析］メニューまたはナビゲーターから［PSF］を開きます。</li>
+<li>使用する構成、光源、視野を確認します。［オプション］を開き、波長、物体、瞳サンプリング、ゼロ埋め、波面を設定します。</li>
+<li>表示ボタンをクリックして、計算結果を確認します。</li>
+</ol>
+<h2 id="s2-22">点像分布の結果の読み方</h2>
+<figure>
+<img src="../images/79c44686cbbc.png" alt="図38 点像分布の解析結果" loading="lazy">
+<figcaption>
+<p>図38　点像分布の解析結果</p>
+</figcaption>
+</figure>
+<p>FWHM、ピーク、Strehl、エネルギーの表示を読みます。実画面では条件によりHybrid geometric + diffraction PSFの経路が示されます。表示された計算経路も記録します。</p>
+<p>ゼロ埋めは波面の実サンプル数を増やしません。強い収差や粗い瞳ではStrehlや裾が不安定になるため、32から64以上へ増やして収束を確認します。</p>
+<h2 id="s5-9">PSFとストレール比</h2>
+<h3>PSFの操作</h3>
+<ol><li>PSFを開き、構成、視野、波長、OPDのサンプリングを選びます。</li>
+<li>像面位置とチルト除去の状態を確認し、計算します。</li>
+<li>像の寸法、ピーク、サイドローブ、エネルギー分布を確認します。サンプリングを増やし、主な特徴が安定するか調べます。</li>
+</ol>
+<h3>計算の流れ</h3>
+<p><span class="math display">\[P(u,v) = A(u,v)\text{exp}\left( i2\pi W(u,v) \right)\]</span></p>
+<p><span class="math display">\[\text{PSF}(x,y) \propto \left| \text{FFT}\left( P(u,v) \right) \right|^{2}\]</span></p>
+<p>有効瞳の振幅AとOPDの位相を複素瞳にし、そのフーリエ変換の絶対値二乗から点像強度を求めます。開口マスクが像の形状に寄与します。点群の幾何学的な密度とは別の計算です。</p>
+<p>ゼロパディングは像面の表示サンプリングを細かくするが、瞳のサンプル不足を補うものではありません。像面ピッチには瞳グリッドとFFTサイズの比が反映されます。画面のPSFピッチを物理的な検出器画素ピッチと混同しません。</p>
+<h3>ストレール比</h3>
+<p>PSFのピークを、同じ有効瞳と規格化条件の理想PSFのピークと比較します。ピークをそれぞれ1に規格化した画像だけでは比較できません。Routeのストレール評価はMaréchal近似を使うため、PSFのピーク比較と同一の数値になるとは限りません。</p>
+<p><span class="math display">\[\text{S} \approx \text{exp}\left( - (2\pi\sigma)^{2} \right)\text{　（σ は波面RMS、単位は波長）}\]</span></p>
+<p>上式は小収差で使う近似の目安です。大きな収差、強い遮蔽、瞳の欠け、非対称な波面ではPSFそのものを確認します。画像を多波長で合成するときは強度と座標スケールをそろえます。位相を持つ光源の干渉はCoherent Signalで扱います。</p>

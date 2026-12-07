@@ -1,0 +1,75 @@
+<h1>言語・テーマ・基準設定</h1>
+<!-- src/app/App.tsx, src/shared/appearance.ts, src/shared/ui-language.ts -->
+<h2 id="s1-2">表示言語を切り替える</h2>
+<p>上端の［設定］を開き、最上段の［表示言語］を確認します。英語表示で起動した場合は、Settings の Display language で「日本語」を選びます。</p>
+<figure>
+<img src="../images/3e25e2ada582.png" loading="lazy" alt="図2a ［設定］を開いた状態。表示言語の指定欄は最上段にあります。">
+<figcaption>
+<p>図2a　［設定］を開いた状態。表示言語の指定欄は最上段にあります。</p>
+</figcaption>
+</figure>
+<p>［言語］を変更すると、メニューと開いているウィンドウに反映されます。設計名、ガラス名、JSONのキー、コマンドは入力した表記を保ちます。</p>
+<figure>
+<img src="../images/996f6f0e0422.png" loading="lazy" alt="図2b ［表示言語］欄の拡大。選択中の言語をここで確認します。">
+<figcaption>
+<p>図2b　［表示言語］欄の拡大。選択中の言語をここで確認します。</p>
+</figcaption>
+</figure>
+<p>初回はブラウザーの優先言語が日本語なら日本語、それ以外なら英語で開きます。選んだ言語は同じブラウザーの同じサイトに保存され、再読み込みした後も使われます。</p>
+<h2 id="s1-4">ダークモードを切り替える</h2>
+<p>メニューバーの［設定］を開き、［外観］の［ダークモードを使う］にチェックを入れます。英語表示では Settings → Appearance → Enable Dark Mode です。チェックを外すとライト表示に戻ります。</p>
+<figure>
+<img src="../images/d0a43215a1ac.png" alt="図2e ［外観］でダークモードを選んだ状態。背後の面データ表にも同時に反映されます。" loading="lazy">
+<figcaption>
+<p>図2e　［外観］でダークモードを選んだ状態。背後の面データ表にも同時に反映されます。</p>
+</figcaption>
+</figure>
+<h3>解析を開いたまま配色を変える</h3>
+<p>スポット図やPSFなどの解析を開いたまま設定を切り替えると、操作欄とグラフの背景・目盛も切り替わります。別タブで開いている同じサイトの画面にも反映されます。波長を示す光線の色や、強度を表すカラーマップは、引き続き凡例に従って読み取れます。</p>
+<h3>設定の保存先と本書の書体</h3>
+<p>配色は使用中のブラウザーに保存されます。同じサイトを開き直すと前回の設定が使われます。本書の英数字には Segoe UI、日本語にはメイリオを使用しています。どちらも Windows 版 Microsoft Edge のメニューで確認した書体です。</p>
+<h2 id="s1-19">環境設定と波面基準</h2>
+<figure>
+<img src="../images/3e25e2ada582.png" alt="図14 環境設定と波面基準" loading="lazy">
+<figcaption>
+<p>図14　環境設定と波面基準</p>
+</figcaption>
+</figure>
+<p>Settingsではガラスメーカーの既定表示、Dark Mode、最適化のRay grid、波面関連の基準を指定します。変更は次の計算に適用されるため、既存の図を見たまま条件が変わったと判断せず、Showをもう一度クリックします。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>設定</strong></th>
+<th><strong>意味</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Ray grid</td>
+<td>最適化で使うSpot等の瞳密度。製品の物理画素数ではありません。</td>
+</tr>
+<tr>
+<td>Infinite pupil mode</td>
+<td>無限遠視野のサンプリングをStopまたはEntrance基準へ固定します。</td>
+</tr>
+<tr>
+<td>OPD Reference</td>
+<td>Exit PupilまたはImage Planeの評価基準。</td>
+</tr>
+<tr>
+<td>OPD Chief Ray</td>
+<td>Stop中心、Entrance中心、Transmitted pupil中心等の主光線基準。</td>
+</tr>
+<tr>
+<td>Pupil Normalization</td>
+<td>固定の近軸瞳か、有効な透過瞳の包絡を用いるか。</td>
+</tr>
+<tr>
+<td>Exit Pupil Reference Point</td>
+<td>基準球を定める出射瞳上の点。</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>他のソフトで計算した波面RMSと比べるときは、OPDの基準をそろえます。結果が異なる場合は、設定を一つずつ変えて差の原因を調べます。</p>

@@ -1,0 +1,44 @@
+<h1>Modulation transfer function (MTF)</h1>
+<!-- evaluation/mtf-plot.ts, src/app/MtfAnalysisPage.tsx -->
+<h2 id="methods">Select and compare calculation methods</h2>
+<p>In Options → Method, choose Hopkins-TCC or Legacy OTF Axis and recompute with the same wavelengths, field and pupil sampling. Read spatial frequency in lp/mm on the horizontal axis and normalized modulation on the vertical axis. Use <a href="field-mtf.html">MTF versus field</a> to vary field position or <a href="focus-mtf.html">through-focus MTF</a> to vary defocus.</p>
+<h2 id="s2-23">Modulation transfer function — setup and procedure</h2>
+<figure>
+<img src="../images/aab60f74046d.png" alt="Figure 39. Modulation transfer function settings" loading="lazy">
+<figcaption>
+<p>Figure 39. Modulation transfer function settings</p>
+</figcaption>
+</figure>
+<p>It is necessary to determine up to what spatial frequency the contrast of the lines can be transmitted. lp/mm refers to the logarithmic scale on the image side.</p>
+<ol><li>Open the MTF from the Analysis menu or Navigator.</li>
+<li>Check the Active Configuration, Source, and Field settings. Open the Options menu and set the Max frequency, Pupil sampling, Method, and Wavefront.</li>
+<li>Press “Show”. Wait for the calculation to complete.</li>
+</ol>
+<p>The screenshots show the settings for this singlet: front and rear radii +50 and −50 mm, center thickness 5 mm, N-BK7 glass, stop diameter 10 mm, and a 47.54 mm gap to the image plane. The field angles are 0° and 5°. Most diffraction examples use a 32 × 32 pupil grid to demonstrate the controls.</p>
+<p>The calculation paths differ between the Hopkins system’s Pupil Self-Correlation and the Legacy OTF Axis. Compare the Pupil, Removal Mode, and Composite Weight settings.</p>
+<h2 id="s2-24">Modulation transfer function — interpreting the results</h2>
+<figure>
+<img src="../images/1e8a1c1eed5f.png" alt="Figure 40. Modulation transfer function results" loading="lazy">
+<figcaption>
+<p>Figure 40. Modulation transfer function results</p>
+</figcaption>
+</figure>
+<p>Read the normalization near frequency 0, as well as the Meridional/Sagittal curves. Compare not only the maximum value at one point, but also the values at the desired frequency.</p>
+<h3>Try different calculation conditions to verify the results.</h3>
+<p>Save the initial results, and next, change only one condition. Limit the wavelength to Primary, change the field from within the axis to outside the axis, or increase the sampling level. Confirm that changes in results correspond to changes in input parameters before modifying the design.</p>
+<p>Since past diagrams may remain after completion, rerun the process after making changes to the input. If the calculation fails, the light ray cannot be tracked, the aperture clips the ray, or there is no reference point, then the numerical value 0 does not have the same meaning. Record the status and any missing values.</p>
+<h2 id="s5-10">Evaluating MTF</h2>
+<h3>MTF and direction</h3>
+<p>MTF shows the contrast transmitted through the image at different spatial frequencies. Normalize 0 frequency to 1, and as the frequency increases, the detail contrast decreases. MTFT evaluates tangential MTF, MTFS evaluates sagittal MTF, and MTFA evaluates the average of both. In asymmetric systems, it is necessary to confirm the direction definition of the graph.</p>
+<p><span class="math display">\[\text{OTF} = \frac{\text{FFT}\left( \text{PSF} \right)}{\text{FFT}\left( \text{PSF} \right)(0)}\]</span></p>
+<p><span class="math display">\[\text{MTF} = \left| \text{OTF} \right|\]</span></p>
+<h3>Current calculation path</h3>
+<p>For implementing MTF, there is a path that calculates OTF from PSF, as well as a Malacara/Hopkins-type pupil self-correlation path that involves shifting and superimposing complex pupils. The current standard path prioritizes the latter approach. Depending on the calculation options and execution environment, the same theoretical quantity can be evaluated using different discretization methods.</p>
+<p><span class="math display">\[\text{OTF}(s) \propto \iint_{}^{}{P(u,v)P^{*}\left( u + s_{x},v + s_{y} \right)\text{ d}u\text{ d}v}\]</span></p>
+<p>The distance at which the pupils are shifted corresponds to the frequency; as the overlapping region becomes smaller, high-frequency calculations become more sensitive to sampling. When bending or minor vibrations occur, increase the number of grid points and frequency points to ensure the same shape remains.</p>
+<h3>Diffraction limit and detector sampling</h3>
+<p><span class="math display">\[f_{c} = \frac{1}{\lambda\text{ F\#}}\]</span></p>
+<p><span class="math display">\[f_{\text{Nyquist}} = \frac{1}{2p}\]</span></p>
+<p>For a circular pupil in the paraxial approximation, the cutoff frequency refers to incoherent imaging. Use wavelength and pixel pitch in mm to obtain both frequencies in line pairs per mm. The optical MTF describes the optics alone. The sensor and image processing also affect the final image.</p>
+<h3>Comparison procedure</h3>
+<p>Align the field of view, wavelength and weights, F-number, focal position, pupil samples, direction, and evaluation frequency. Since Zemax includes FFT, Huygens, and geometric methods, do not compare solely based on the analytical MTF. [R03]</p>

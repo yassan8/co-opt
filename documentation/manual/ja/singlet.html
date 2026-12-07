@@ -1,0 +1,56 @@
+<h1>単レンズの入力と確認</h1>
+<!-- raytracing/core/ray-paraxial.ts, src/ui/components/DesignIntentSection.tsx -->
+<h2 id="s1-13">単レンズをBlocksで入力する</h2>
+<figure>
+<img src="../images/d9bd939279b8.png" alt="図10 単レンズをBlocksで入力します" loading="lazy">
+<figcaption>
+<p>図10　単レンズをBlocksで入力します</p>
+</figcaption>
+</figure>
+<ol><li>Design IntentのLens trainでObject Surface、Stop、Lens、Gap、Image Surfaceの順を作ります。</li>
+<li>LensのR1=50、R2=-50、CT=5、Glass=N-BK7を入力します。StopのSD=5、LensのSD1とSD2=6とします。</li>
+<li>Gapを47.54、像面の半径を8にします。ObjectSurfaceは無限遠とします。</li>
+</ol>
+<p>Rは曲率半径、CTは中心厚、SDは半径であり直径ではありません。二つのLens面がSurf 2とSurf 3に展開され、ImageはSurf 4になります。Gapは面そのものを追加せず、直前の面から次の面への距離に反映されます。</p>
+<p>画面下のSystem Checkが物理Source/Detector不足を示すことがあります。通常の逐次レンズ解析ではSourceとFieldを用います。物理的な干渉信号を計算する場合はBroadbandSource等とDetectorを追加します。どちらの解析で必要な入力かを区別します。</p>
+<h2 id="s1-14">単レンズ実習の数値を照合する</h2>
+<figure>
+<img src="../images/b3e59e676684.png" alt="図11 単レンズ実習の数値を照合します" loading="lazy">
+<figcaption>
+<p>図11　単レンズ実習の数値を照合します</p>
+</figcaption>
+</figure>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>項目</strong></th>
+<th><strong>本書の実習結果</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>EFL</td>
+<td>49.212996 mm</td>
+</tr>
+<tr>
+<td>BFL</td>
+<td>47.536224 mm</td>
+</tr>
+<tr>
+<td>Entrance pupil diameter</td>
+<td>10 mm</td>
+</tr>
+<tr>
+<td>F number</td>
+<td>4.9213</td>
+</tr>
+<tr>
+<td>Object distance</td>
+<td>Infinity</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>System Dataは基準波長での近軸量を確認する入口です。入力した像面距離47.54 mmは、ここで求めたBFLに近い値です。実光線の最良焦点は球面収差の影響を受けるため、近軸BFLとスポットの最小位置が完全に一致するとは限りません。</p>
+<p>Requirementsで既定のFLが49.117998と表示される例は、Wave=ALLなどの評価範囲がSystem Dataと異なります。比較の際は同じ波長、軸、対象面、Configに揃えます。桁数の違いを計算誤差と判断する前に条件を確認します。</p>

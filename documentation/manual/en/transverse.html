@@ -1,0 +1,39 @@
+<h1>Transverse ray aberration</h1>
+<!-- evaluation/aberrations/transverse-aberration.ts -->
+<h2 id="s2-9">Transverse ray aberration fan — setup and procedure</h2>
+<figure>
+<img src="../images/e1c715ed76fb.png" alt="Figure 25. Transverse ray fan settings" loading="lazy">
+<figcaption>
+<p>Figure 25. Transverse ray fan settings</p>
+</figcaption>
+</figure>
+<p>Trace the rays along the normalized entrance pupil cross-section, and draw the difference from the ideal position at the image plane.</p>
+<ol><li>Open Transverse Aberration from the Analysis menu or Navigator.</li>
+<li>Check the Active Configuration, Source, and Field settings. Open Options, and set the number of rays above the pupil.</li>
+<li>Press “Show”. Wait for the calculation to complete.</li>
+</ol>
+<p>The screenshots show the settings for this singlet: front and rear radii +50 and −50 mm, center thickness 5 mm, N-BK7 glass, stop diameter 10 mm, and a 47.54 mm gap to the image plane. The field angles are 0° and 5°. Most diffraction examples use a 32 × 32 pupil grid to demonstrate the controls.</p>
+<p>The cross-sectional fan is not a spot where the area of the entire pupil is integrated. TA_RMS_UM and spot RMS may differ even though they are both in µm.</p>
+<h2 id="s2-10">Transverse ray aberration fan — interpreting the results</h2>
+<figure>
+<img src="../images/0c3973efe52e.png" alt="Figure 26. Transverse ray fan results" loading="lazy">
+<figcaption>
+<p>Figure 26. Transverse ray fan results</p>
+</figcaption>
+</figure>
+<p>Read tangential and sagittal values for each part of the field of view. The horizontal axis represents Normalized Entrance Pupil, and the vertical axis represents transverse aberration. Analyze the trends of aberrations based on the shape of odd-symmetric and even-symmetric curves.</p>
+<h3>Try different calculation conditions to verify the results.</h3>
+<p>Save the initial results, and next, change only one condition. Limit the wavelength to Primary, change the field from within the axis to outside the axis, or increase the sampling level. Confirm that changes in results correspond to changes in input parameters before modifying the design.</p>
+<p>Since past diagrams may remain after completion, rerun the process after making changes to the input. If the calculation fails, the light ray cannot be tracked, the aperture clips the ray, or there is no reference point, then the numerical value 0 does not have the same meaning. Record the status and any missing values.</p>
+<h2 id="s5-6">Transverse aberration, chromatic aberration, distortion aberration</h2>
+<h3>Transverse aberration and lateral chromatic aberration</h3>
+<p>Transverse aberration scans the meridional sagittal section of the pupil and displays the displacement from the reference principal ray at the image plane. From the shape of the curve, one can determine the contributions of spherical aberration, coma, and non-linear aberration. TA_RMS_UM squares the displacement of the selected section and aggregates the results of both sections in total. This is different from the spot RMS value obtained by integrating the area of the entire pupil.</p>
+<p><span class="math display">\[\text{RMS}_{\text{TA}}\text{ (µm)} = 1000\sqrt{\text{mean}\left( T^{2} \right)}\text{   (T in mm)}\]</span></p>
+<p>Double chromatic aberration measures the deviation of image positions when the wavelength changes within the same field of view. To distinguish it from vertical chromatic aberration, which is a axial focal deviation. In the definition of LCA_RMS_UM, the displacement of wavelengths excluding the d-line is RMS-normalized with uniform weights. Do not assume that the weights from Sources are used as they are.</p>
+<h3>Distortion and Grid Distortion</h3>
+<p><span class="math display">\[\text{D (\%)} = 100\frac{y_{\text{real}} - y_{\text{ideal}}}{y_{\text{ideal}}}\]</span></p>
+<p>Here <span class="math inline">\(y_{\text{real}}\)</span> is the actual image height and <span class="math inline">\(y_{\text{ideal}}\)</span> is the ideal image height for the selected reference model. Use the same length unit for both.</p>
+<p>The ideal image height is determined by the definition of the field of view and the reference model. Do not mix angular field of view, finite conjugation, and image height specification. In the axial plane where the ideal image height becomes 0, the formula for the rate cannot be simply divided. Grid Distortion indicates the deformation of the image as a whole; it allows for the detection of asymmetries that cannot be seen with a single distortion curve.</p>
+<p>The current code includes processing to apply affine references near the center of the grid, correcting primary components such as translation, scaling, and shear. The deviation between the corrected distortion and the raw image position has different meanings. Compare the ways in which references are taken.</p>
+<h3>Integrated Aberration</h3>
+<p>Used to display multiple aberrations together, allowing for an overview of the design proposal. The units, standards, wavelengths, and field of view of each curve should be determined through individual analysis. Do not read a single overall performance value solely from the integrated display.</p>

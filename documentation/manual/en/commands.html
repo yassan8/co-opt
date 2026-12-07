@@ -1,0 +1,24 @@
+<h1>System console and commands</h1>
+<!-- src/commands/command-engine.ts, src/commands/CommandWorkspace.tsx -->
+<h2 id="s1-5">Look up and execute a command</h2>
+<p>Open View → System Console. Enter <code>HELP RDY</code> and run it to display the radius command syntax and an example. Command spelling and units are shared by both language modes.</p>
+<figure><img src="../images/en-commands.png" loading="lazy" alt="The system console after running HELP RDY."><figcaption>The system console after running HELP RDY.</figcaption></figure>
+<h2 id="singlet">Enter a singlet prescription</h2>
+<p>Paste the following lines into the input and run them. They create a new configuration with an N-BK7 singlet, radii of +50 and −50 mm, and a 5 mm center thickness. The first surface is the stop. PIM places the image at paraxial focus and FIR reports the first-order properties.</p>
+<pre><code>LEN NEW
+TIT 'BK7 singlet'
+INS S2
+RDY S1 50
+THI S1 5
+GLA S1 N-BK7
+RDY S2 -50
+GLA S2 AIR
+STO S1
+EPD 10
+WL 587.5618nm
+YAN 0 5
+PIM
+FIR</code></pre>
+<p><a href="../examples/bk7-singlet.json" download="bk7-singlet.json">Download a working singlet JSON</a></p>
+<h2 id="s1-20">Check inputs and sampling</h2>
+<ul><li><code>SUR S1..2</code> lists the first two surfaces and <code>LIS</code> lists the lens conditions. <code>RDY S1 50</code> sets the first surface radius to 50 mm.</li><li><code>OPTION PUPIL 64</code> sets shared pupil sampling for supported wavefront, PSF, MTF and image simulations. Query it with <code>OPTION PUPIL</code>. Use <code>OPTION PUPIL AUTO</code> to restore the individual defaults.</li><li>A multiline batch is validated before changes are applied. Correct the reported line and rerun it. Use <code>HELP</code> for the command list and <code>COMPAT</code> for supported syntax.</li></ul>

@@ -1,0 +1,14 @@
+<h1>Object fields</h1>
+<h2 id="s1-12">Set the field of view.</h2>
+<figure>
+<img src="../images/cf6b67c53e5e.png" alt="Figure 9. Field coordinates and weights" loading="lazy">
+<figcaption>
+<p>Figure 9. Field coordinates and weights</p>
+</figcaption>
+</figure>
+<ol><li>Select the type of field of view using Field. In Angle, X and Y are specified in degrees.</li>
+<li>In practice, set X=0, Y=0 on the axis, and X=0, Y=5 outside the axis.</li>
+<li>After adding or changing the field of view, check the Object for Spot, distortion, and MTF, then click “Show”.</li>
+</ol>
+<p>Angle specifies the direction of the object, while the Height system specifies the height of the object or image. Even if the values are the same, they represent different light fluxes. Ensure that the meaning of the field of view is consistent between the ObjectSurface at infinity and the ObjectSurface at finite distance.</p>
+<p>The numbers in Field correspond to the Object numbers on the analysis screen. Saved data includes position, xHeightAngle, yHeightAngle, weight, etc. Old data also includes names like Rectangle. Instead of simply replacing strings, confirm the position and main light rays after loading the data.</p>

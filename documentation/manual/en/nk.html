@@ -1,0 +1,16 @@
+<h1>Complex index nk tables</h1>
+<!-- analysis/metal-optical-constants.ts -->
+<h2 id="s6-20">Complex refractive indices and nk table format</h2>
+<p>Choose one of three formats for RCWA’s OpticalMaterial. constant refers to a fixed value for n and k; the nk-table is a table of empirical data for different wavelengths. Al-LD/Au-LD/Ag-LD represent dispersion models. The time convention is exp(−iωt). Use nonnegative extinction coefficient k for a passive medium.</p>
+<pre><code>{ "model": "constant", "n": 1.5, "k": 0 }
+{ "model": "Al-LD" }
+{
+"model": "nk-table",
+"points": [
+{ "wavelengthNm": 640, "n": 1.0, "k": 6.0 },
+{ "wavelengthNm": 660, "n": 1.1, "k": 6.2 }
+],
+"provenance": "Illustrative values for this example"
+}</code></pre>
+<p>The n/k values mentioned above are hypothetical assumptions for the format description; they are not recommended values for specific films. The nk-table requires at least two points with positive ascending wavelengths, n&gt;0, k≥0, finite values, and a non-empty source. Values outside the table’s range should be treated as errors. When inserting the table into the UI, use three numerical values: wavelength in nm, n, and k.</p>
+<p>LD preset values can be used in the range of 0.2 to 5 eV, approximately 248 to 6199 nm. It does not automatically represent actual oxide films, roughness, protective layers, or deposition conditions. Even within the range, if necessary, replace with empirical n/k values.</p>

@@ -1,0 +1,283 @@
+<h1>Ray and wavefront operands</h1>
+<!-- ui/editors/merit-function-editor.ts, ui/editors/merit-function-inspector.ts -->
+<h2 id="s7-24">Operands: SA and TA_RMS_UM</h2>
+<p>The operand evaluates the selected configuration. A parameter number can have a different meaning for each operand. The definition below gives the units of Current.</p>
+<h3>SA Spherical Aberration (LSA, µm)</h3>
+<p>Longitudinal spherical aberration from real rays (meridional), independent from 3rd-order Seidel SA.</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row (1-based) or wavelength in µm (blank=Primary)</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Returns the vertical spherical aberration based on the actual light path.<br>
+<br>
+Definitions:<br>
+- Uses the vertical aberration data from the meridional spherical aberration diagram.<br>
+- Difference between the paraxial side (minimum pupil coordinate) and the marginal side (maximum pupil coordinate): |L_marginal - L_paraxial|.<br>
+- The unit is µm (mm × 1000)<br>
+<br>
+This is a different evaluation metric from Seidel’s third-order coefficient (TOT3_SPH).</p>
+<h3>TA_RMS_UM Transevers Aberration RMS (µm)</h3>
+<p>Transevers Aberration RMS</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row (1-based, blank=Primary)</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Object idx</td>
+<td>Object row (1-based, default 1)</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Component</td>
+<td>total | meridional | sagittal (default total)</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Raynum</td>
+<td>Ray count (default 51, odd recommended)</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The transverse aberration is calculated internally, and the RMS value is returned for the specified Source/Object.<br>
+<br>
+Definitions:<br>
+- Evaluation surface: Image surface</p>
+<p>For Component=total, combine the meridional and sagittal transverse-aberration samples T and calculate their RMS.</p>
+<p><span class="math display">\[\text{RMS} = \sqrt{\text{mean}\left( T^{2} \right)}\]</span></p>
+<p>- Component=meridional: RMS value calculated only for meridional components.<br>
+- Component=sagittal: RMS value calculated only for sagittal components.<br>
+- Unit: µm (calculated value in mm multiplied by 1000).</p>
+<h2 id="s7-25">Operands: LCA_RMS_UM and CRA_DEG</h2>
+<h3>LCA_RMS_UM Lateral chromatic RMS</h3>
+<p>RMS of lateral chromatic aberration from the LCA analysis curve (d-line excluded).</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Samples</td>
+<td>Field sample count for 0..max field (default 21)</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The displacement (in mm) obtained from the same calculation path as Lateral Chromatic Aberration (runNativeMagnificationChromaticAberration) is squared and then RMS-normalized.<br>
+<br>
+Definitions:<br>
+- Target wavelength: All wavelengths except d-line (0.5876µm).<br>
+- Weighting: Uniform weighting.</p>
+<p><span class="math display">\[\text{RMS} = \sqrt{\text{mean}\left( \text{displacement}^{2} \right)}\]</span></p>
+<p>- Unit: µm (mm × 1000).<br>
+<br>
+param1: Number of field samples (2 or more, default 21).</p>
+<h3>CRA_DEG Chief@Image (deg)</h3>
+<p>Absolute chief ray angle at the image surface relative to the global optical axis (Z), not the object field angle.</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Object idx/id</td>
+<td>Object row selector for the target field (blank=1st object)</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>λ idx</td>
+<td>Source row (1-based) or wavelength in µm (blank=Primary)</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>In real-ray tracing, the principal ray passing through the focal point is traced to the image plane.<br>
+<br>
+Return Value:<br>
+– Absolute value of the angle between the chief ray direction and the optical axis Z when the image reaches the retina (Chief@Image)<br>
+– A quantity separate from the Field angle of the Object<br>
+– Unit: deg<br>
+<br>
+param1 refers to the Object row that is being evaluated. In addition to the numerical index, the object id string can also be received.<br>
+param2 is an arbitrary wavelength specification. If empty, the Primary wavelength will be used.</p>
+<h2 id="s7-26">Operands: DIST and OPD_RMS_WAVES</h2>
+<h3>DIST Distortion (%)</h3>
+<p>Distortion at the maximum field (%)</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row (blank=Primary)</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Returns the signed distortion percentage at the maximum absolute field defined in the Object table. The Requirement wavelength selector chooses the Source row; Primary uses the primary wavelength and All evaluates every configured wavelength. Target 0 for no distortion.</p>
+<h3>OPD_RMS_WAVES Wavefront RMS OPD (waves)</h3>
+<p>RMS wavefront aberration based on OPD</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row (1-based, blank=Primary)</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Object idx</td>
+<td>Object row (1-based, default 1)</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Sampling</td>
+<td>OPD sampling grid (default 32)</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Prioritize the Rust/WASM OPD map (runNativeOpdMap) to return the RMS wavefront aberration.<br>
+<br>
+Definitions:<br>
+– OPD sample: Only finite values within the pupil.</p>
+<p>Subtract the mean OPD across the pupil before calculating the RMS.</p>
+<p><span class="math display">\[\text{RMS}_{\text{OPD}} = \sqrt{\text{mean}\left( \left( \text{OPD} - \text{mean}\left( \text{OPD} \right) \right)^{2} \right)}\]</span></p>
+<p>– Unit: waves (unit of wavelength)<br>
+<br>
+Sampling refers to the grid size of OPD sampling (32, 64, 128, 256, 512).</p>
+<h2 id="s7-27">Operands: ZERN_COEFF and EDGE</h2>
+<h3>ZERN_COEFF Zernike Coefficient (Noll)</h3>
+<p>Nth Zernike coefficient (Noll index) for the current system (live). n=0 returns RMS over coefficients.</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row (1-based, blank=Primary)</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Object idx</td>
+<td>Object row (1-based, default 1)</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Unit</td>
+<td>waves | um (default waves)</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Sampling</td>
+<td>OPD sampling grid (default 32)</td>
+</tr>
+<tr>
+<td>param5</td>
+<td>n (Noll)</td>
+<td>0 = RMS, 1-37 = coefficient index</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Sample the current optical system for OPD (optical path difference) and estimate the coefficients using Zernike fitting.<br>
+<br>
+- Unit=waves: Use coefficientsWaves<br>
+- Unit=um: Use coefficientsMicrons<br>
+- Sampling: Grid size for OPD sampling (multiples of 2: 32, 64, 128, 256, 512)</p>
+<p>With param5=0, the operand excludes piston (n=1) and tilt (n=2, 3) and returns the square root of the sum of the remaining squared coefficients.</p>
+<p><span class="math display">\[\text{RMS} = \sqrt{\sum_{n}^{}{c_{n}}^{2}}\]</span></p>
+<p>Note: In this implementation, defocus corresponds to n=5 (n=4 corresponds to m=-2 components).<br>
+Note: This is a computationally intensive operation (often called during optimization or Requirements updates).</p>
+<p>Implementation note: The UI indicates defocus=5, but the Native side uses defocus=4. Coefficient comparison is not only based on numbers (n,m), but also normalized, and matches the signs of sin/cos.</p>
+<h3>EDGE EDGE</h3>
+<p>Edge Thickness</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Element</td>
+<td>Select elements such as lenses.</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Height</td>
+<td>Height in mm for evaluation.</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Direction</td>
+<td>X/Y/blank=Radial</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Controls edge thickness at specified height. Select lens element (Lens, Doublet, Triplet). Supports toric surfaces with X/Y direction. For spherical/aspheric, leave Direction blank for radial calculation. Unit: mm.</p>

@@ -1,0 +1,34 @@
+<h1>部品・接続・光路のJSON</h1>
+<!-- analysis/coherent-assembly.ts -->
+<h2 id="s6-10">接続と経路のJSON</h2>
+<pre><code>"designConnections": [
+{
+"id": "link-1",
+"from": { "blockId": "src", "portId": "out" },
+"to": { "blockId": "bs", "portId": "in" },
+"distanceMm": 100,
+"autoPlace": true,
+"allowReverse": true
+}
+],
+"portRoutes": [
+{
+"id": "measurement", "label": "測定光路",
+"sourceBlockId": "src", "detectorBlockId": "cam",
+"steps": [
+{ "connectionId": "link-1", "direction": "forward" }
+]
+}
+]</code></pre>
+<p>上は形式を示す断片で、Detectorに到達する完全な光路ではありません。接続は部品の配置関係、PortRouteは接続を通過する順序です。反射して戻る経路では同じconnectionIdを複数回参照できます。departurePortIdとarrivalPortIdは経路固有の通過ポートを指定します。</p>
+<p>RouteSetは同じDetectorへ届くrouteIdsの集合とmeasurementRouteId、referenceRouteIdを結びます。opdCalibrationMmは測定OPL−参照OPLへ加える校正値です。経路の順序だけでは実際に光が到達することは保証されないため、Renderと受光数を確認します。</p>
+<h2 id="s6-11">物理光源と検出器の形式</h2>
+<h3>逐次Sourceとの違い</h3>
+<p>BroadbandSourceとFrequencyCombSourceは物理Blockであり、パワー、スペクトル、位相、NA、空間分布、coherence groupなどを持ちます。通常のSource表の相対weightを物理パワーとして解釈しません。光源の波長はnm、光学寸法はmm、時間位相の遅延はfsなど、項目ごとに単位が異なります。</p>
+<h3>検出器</h3>
+<p>AreaDetectorは二次元画素へ信号を集計します。幅と高さの画素数、pixel pitch、露光時間、QE、ゲイン、ビット数、飽和と雑音の設定を確認します。TimeDetectorは時間信号とRFビートを扱い、時間間隔とサンプル数を持ちます。Areaの画像をTimeの波形データとして扱いません。</p>
+<h3>型の詳細</h3>
+<p>CoherentSourceSpecとCoherentDetectorSpecの全フィールドは保存データと計算結果の項目表に示します。すべての入力を一つの波長帯で常に使用するわけではありません。Source kindやDetector kindで有効な項目が変わります。設定した値が出力に反映されたか、Run後の結果と状態表示で照合します。</p>
+<h3>強度と位相</h3>
+<p><span class="math display">\[E = \sqrt{P}\text{exp}\left( \text{i}\left( \frac{2\pi\text{OPL}}{\lambda} + \varphi \right) \right)\]</span></p>
+<p>同じ周波数とcoherence groupの電場を加算し、強度へ変換します。異なる非干渉モードは強度を加算します。全Sourceを無条件に一つの複素振幅へ足し合わせる仕様ではありません。</p>

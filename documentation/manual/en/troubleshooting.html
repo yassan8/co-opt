@@ -1,0 +1,115 @@
+<h1>Troubleshoot calculations and files</h1>
+<!-- ui/toolbar-handlers.ts -->
+<h2 id="s5-24">Common issues and their order of verification</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Phenomena</strong></th>
+<th><strong>Things to verify first</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The optical system does not display</td>
+<td>Active config, unfolded surfaces, viewpoints and display range of Render</td>
+</tr>
+<tr>
+<td>Light rays do not reach the image plane</td>
+<td>Order of surfaces, reflection direction, apertures, object distance, total reflection</td>
+</tr>
+<tr>
+<td>RMS suddenly becomes very small</td>
+<td>Success rate, reduction in pupil scale, missing light rays, reference points</td>
+</tr>
+<tr>
+<td>OPD is extremely large</td>
+<td>µm/nm/mm, reference light rays, image plane, reference sphere, pupil definition</td>
+</tr>
+<tr>
+<td>MTF breaks unexpectedly.</td>
+<td>Pupil grid, number of frequency points, cut-off, stability of discretization.</td>
+</tr>
+<tr>
+<td>Coefficients differ from other software.</td>
+<td>Zernike’s (n,m), normalization, symbols, elimination terms.</td>
+</tr>
+<tr>
+<td>Optimization does not improve the results.</td>
+<td>V and upper/lower limits, target range of requirements, weights, candidates that cannot be tracked.</td>
+</tr>
+<tr>
+<td>No interference appears.</td>
+<td>Route Set, same mode, power ratio, overlap of light-absorbing surfaces.</td>
+</tr>
+<tr>
+<td>Height restoration is retained.</td>
+<td>Plane reference, calibration, coverage, carrier, ridge reliability.</td>
+</tr>
+<tr>
+<td>Efficiency is too high.</td>
+<td>Number of invalid trials, denominator, conditions for monitoring, actual tolerance range.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>Adjustment of computational density.</h3>
+<p>Number of rays, OPD grid, size of FFT, number of wavelengths, number of Monte Carlo trials—each controls different error factors. It’s difficult to isolate the causes when trying to increase everything at once. Select one item at a time to change, and record the main indicators and calculation time.</p>
+<h3>Beta representation and execution environment</h3>
+<p>The current list of analyses includes Beta representation for OPD, PSF, MTF, Through-Focus MTF, Image Simulation, Coherent Signal, sensitivity/tolerance analysis, etc. Confirm the reproducibility and density dependence under representative conditions before using it for judgment.</p>
+<p>Whether WASM or desktop calculation paths are used, as well as the presence of fallbacks, can affect the results and speed. Do not treat intermediate results or previous displays as completed results for the current input.</p>
+<h2 id="s9-2">When the calculated values do not match.</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Phenomena</strong></th>
+<th><strong>Order of confirmation.</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The display of EFL differs.</td>
+<td>Compare Config, Primary with ALL, X/Y, target system, and material dispersion.</td>
+</tr>
+<tr>
+<td>Spot RMS values differ.</td>
+<td>Compare chief or centroid, pupil configuration, sample weights, aberrations, and excluded rays.</td>
+</tr>
+<tr>
+<td>Only OPD differs significantly.</td>
+<td>Align Reference, chief, sphere, piston tilt defocus removal, and pupil normalization.</td>
+</tr>
+<tr>
+<td>MTF varies.</td>
+<td>Compare method, wavelength weights, pupil density, focal point, and frequency units.</td>
+</tr>
+<tr>
+<td>The appearance of PSFs differs.</td>
+<td>Match normalization, focal plane pitch, Zero pad, and the calculation path for wavefront removal.</td>
+</tr>
+<tr>
+<td>No interference fringes.</td>
+<td>Check the overlap of the two arms, frequency and coherence group, as well as the optical path difference and bandwidth.</td>
+</tr>
+<tr>
+<td>The light reception is 0.</td>
+<td>Check the orientation of the detector, frontOnly, wavelength range, efficiency and QE, and the aperture.</td>
+</tr>
+<tr>
+<td>The RCWA stops.</td>
+<td>Check the shape, film thickness, n/k range, polarization and incident surface, Rayleigh boundary, and convergence.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Do not change multiple settings simultaneously while identifying the cause. Initially, create conditions where it works with a single wavelength along the axis, a small area, and sufficient aperture. Then, adjust the field of view, wavelength, and branches one by one.</p>
+<h2 id="s9-3">Troubleshooting for Saving and Loading Data</h2>
+<h3>Unable to read JSON.</h3>
+<p>Check the syntax, character encoding, file type, dual hierarchy of configurations, Active id, and required parameters of Blocks. Ensure that there are no mixed units in the numerical fields, and that the INF is not set as an infinite value. Narrow down the target based on the blockId and surfaceIndex of the read-in warnings.</p>
+<h3>The loaded surface sequence changes.</h3>
+<p>In the configuration where Blocks becomes the original, the surface sequence is re-expanded. Data is also organized when old files are normalized to the current type. Keep the original file, and compare the number of surfaces, materials, curvature, thickness, and apertures. If the display looks different from before, choose Config again for recalculation, and also check the content of the saved data.</p>
+<h3>Information is missing in ZMX.</h3>
+<p>ZMX is intended for replacement of corresponding sequential optical systems. The entire project, including physical connections and requirements, cannot be transferred. Check the limitations of output due to unknown surface types, non-compatible coefficients, and ImageHeight’s field of view. Normal design saves are done in JSON format.</p>
+<h3>The values are different after recalculation.</h3>
+<p>Sets for Source/Field, options on the analysis screen, standards for Settings, and sampling for optimization are managed separately. Not only the design itself but also the calculation conditions are recorded in JSON. Make sure to save and reload before clearing browser settings and caches.</p>

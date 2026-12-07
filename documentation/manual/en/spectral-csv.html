@@ -1,0 +1,73 @@
+<h1>Spectrum, efficiency and QE CSV</h1>
+<!-- analysis/broadband-spectrum.ts, analysis/coherent-assembly.ts, src/app/BroadbandSettingsPanel.tsx -->
+<h2 id="s6-12">Spectroscopic spectrum CSV</h2>
+<pre><code># wavelength_nm, density_per_nm
+450, 0.20
+500, 0.80
+550, 1.00
+650, 0.75
+750, 0.30
+850, 0.10</code></pre>
+<p>The second column represents the wavelength in nm and the relative density per wavelength. Since the table is normalized to the total power of the input band, do not interpret the second column as just W. The origin and measurement conditions of the source are recorded in Source data / assumptions.</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Rules</strong></th>
+<th><strong>Content</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Division</td>
+<td>Numbers corresponding to commas, semicolons, and spaces.</td>
+</tr>
+<tr>
+<td>Comments</td>
+<td>Lines starting with #. Add # if you want to keep the column names.</td>
+</tr>
+<tr>
+<td>Numbers</td>
+<td>Use finite values. Do not include NaN or strings with units.</td>
+</tr>
+<tr>
+<td>Order</td>
+<td>Arrange wavelengths in ascending order without repetition, covering the set bandwidth.</td>
+</tr>
+<tr>
+<td>Density</td>
+<td>Non-negative density. Do not input negative intensities.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>For Uniform λ, integrate over the interval of λ; for Uniform 1/λ, integrate over the frequency interval. The density remains per nm; in a 1/λ grid, Jacobian and integral weights are required. Do not arbitrarily change the second column to density per wave number.</p>
+<h2 id="s6-13">Efficiency and phase CSV</h2>
+<pre><code># wavelength_nm, power_efficiency, phase_deg
+450, 0.85, 10
+550, 0.90, 18
+650, 0.88, 27
+750, 0.82, 40
+850, 0.75, 58</code></pre>
+<p>The third column contains the wavelength in nm, power efficiency from 0 to 1, and additional phase in degrees. 85% is 0.85, not 85. For amplitude, use the square root of the efficiency, and add the complex coefficients to the phase. The phase is separate from the phase caused by geometric optical paths.</p>
+<p>Enter the phase as a non-rampmed continuous value. When linear interpolating a table that is folded from 179 degrees to -179 degrees, it may result in a 2-degree change being treated as a 358-degree change. Record the measured incident angle, order, polarization, coating, and measurement reference in the source section.</p>
+<p>Empty spaces use existing scalar efficiencies. Tables are replaced when inserted, and values outside the range are considered zero transmission. It is not a specification where fixed values, tables, and groove shape models are multiplied together to double the loss. The R/T of the BeamSplitter uses the set scalar value.</p>
+<h3>Verify before inputting.</h3>
+<p>Ensure that both ends have the necessary wavelengths, the efficiency ranges from 0 to 1, and the units of phase are not mixed with rad. If the signal decreases abruptly at wavelengths outside the table range, first check this range.</p>
+<h2 id="s6-14">QE and target cross-section CSV</h2>
+<h3>QE Table</h3>
+<pre><code># wavelength_nm, absolute_QE
+450, 0.45
+550, 0.60
+650, 0.55
+850, 0.20</code></pre>
+<p>QE is an absolute quantum efficiency ranging from 0 to 1; it differs from relative sensitivity curves and percentages. When using the table in the Broadband settings section, values outside the range will result in zero QE. For low-level spectral transmission types, there is an option to specify handling for values outside the range. Therefore, confirm the type of input source. Empty fields maintain the assumption of scalar QE.</p>
+<h3>Target Section</h3>
+<pre><code># x_mm, z_um
+-0.5, 0
+-0.1, 0
+0.0, 2
+0.1, 2
+0.5, 2</code></pre>
+<p>The Target has a horizontal position of xMm and a height of zUm. Do not reuse the nm values from the wavelength CSV file. Arrange the sample positions in ascending order and cover the area that needs to be reconstructed. Since the intermediate values change between samples, specify the position and number of points clearly.</p>
+<p>The Target input is used as surface conditions for optical simulations. The error display compares with the true value for comparison purposes. However, the actual height is not directly passed as the result of the reconstruction process.</p>

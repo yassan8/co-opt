@@ -1,0 +1,106 @@
+<h1>Import and export Zemax ZMX</h1>
+<!-- import-export/zemax-export.ts, import-export/zemax-import.ts -->
+<h2 id="s6-15">Loading ZMX</h2>
+<p>Import Zemax reads in the keywords of sequential optical systems implemented within ZMX. It does not support reading binary ZOS files or all types of OpticStudio data. There is a mechanism to distinguish between UTF-16LE/BE BOMs and NUL patterns without BOMs.</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Classification</strong></th>
+<th><strong>Main terms recognized</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Wavelength</td>
+<td>WAVM、WAVL/WL、WWGT/WTW、PWAV、REF</td>
+</tr>
+<tr>
+<td>Field</td>
+<td>FTYP、XFLN、YFLN、FLD、FWGN、FWGT</td>
+</tr>
+<tr>
+<td>Surface start</td>
+<td>SURF or SUR 0 represents Object.</td>
+</tr>
+<tr>
+<td>Aperture</td>
+<td>STOP/STO、DIAM、APE、CLAP</td>
+</tr>
+<tr>
+<td>Surface shape</td>
+<td>CURV/CUY、TYPE/SUT、CONI、PARM、XDAT、SPS</td>
+</tr>
+<tr>
+<td>Spacing and materials</td>
+<td>DISZ/THI、GLAS/GLA</td>
+</tr>
+<tr>
+<td>Surface type.</td>
+<td>STANDARD, EVENASPH, QCON series, TORICS, COORDBRK series</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>CURV represents curvature 1/R; it is not a direct way to write the radius of curvature. The INF of DISZ represents infinity. When FTYP=0, the system recognizes angles; when FTYP=2, it recognizes image height; FTYP=4 also recognizes compatible angles. When FTYP is omitted, it is estimated from the Object distance, etc. Therefore, always check the Field after loading.</p>
+<p>Unknown surface types or unmatched parameters will not be fully transferred. Read the warnings, and confirm the number of surfaces, material names, apertures, reflections, and coordinate transformations. Aspheric odd is explicitly marked as an unmatched error.</p>
+<h2 id="s6-16">ZMX coefficients and coordinate transformation</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>TYPE</strong></th>
+<th><strong>Corresponding PARM values.</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>EVENASPH</td>
+<td>PARM 1 is usually not used. PARM 2→coef1=A4、3→A6、…、11→A22。</td>
+</tr>
+<tr>
+<td>TORICS</td>
+<td>PARM 1 represents X curvature, PARM 2 represents Y curvature, and PARM 3 represents the degree of axis rotation.</td>
+</tr>
+<tr>
+<td>COORDBRK</td>
+<td>1 represents X eccentricity, 2 represents Y eccentricity, 3 represents X inclination, 4 represents Y inclination, 5 represents Z inclination.</td>
+</tr>
+<tr>
+<td>COORDBRK 6</td>
+<td>Ordering is specified. Normalize to 0 or 1.</td>
+</tr>
+<tr>
+<td>COORDBRK 7</td>
+<td>Mode of coordinate return.</td>
+</tr>
+<tr>
+<td>COORDBRK 8</td>
+<td>Number of the surface to return to.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<pre><code>SURF 2
+TYPE EVENASPH
+CURV 0.02
+DISZ 5
+GLAS N-BK7
+DIAM 6
+CONI -1
+PARM 1 0
+PARM 2 1.0e-6
+PARM 3 -2.0e-9</code></pre>
+<p>In this example, R=50 mm, A4=1×10⁻⁶, A6=−2×10⁻⁹. When PARM 1 is set as A2 and entered into co-opt's coef1, the surface changes. Since the Qcon coefficient differs in normalization and basis, it is not recorded as a regular odd-aspect aspheric coefficient.</p>
+<p>Coordinate transformation includes comparing with the order of eccentricity and rotation. Assume that the global surface origin and normal after transformation remain the same, even if the same values are entered.</p>
+<h2 id="s6-17">Writing out and comparing ZMX</h2>
+<p>Export Zemax generates a file with UTF-16LE BOM after text generation. The internal generateZMXText function returns text, which is then encoded during the actual download process. If the text editor shows corruption, open it in UTF-16LE mode.</p>
+<ol><li>Save the co-opt JSON first.</li>
+<li>Export Zemax to output ZMX.</li>
+<li>Open it in the target software, and match the wavelength, Primary, Field, Stop, number of surfaces, curvature, thickness, material, and aperture.</li>
+<li>Compare OPDs with EFL, BFL, principal rays on and off the axis, spots, and reference points aligned.</li>
+</ol>
+<h3>Information that will be lost</h3>
+<p>The connection of physical blocks, PortRoutes, RouteSets, wide-bandwidth light sources, detectors, Requirements, and toleranceStudies are not subject to exchange in ZMX. Saving only ZMX instead of JSON prevents the co-opt project from being fully resumed.</p>
+<h3>Practical implementation constraints</h3>
+<p>The current output FTYP has paths that are fixed by angle specification, and it does not fully maintain the input ImageHeight. ENPD also depends on values from the calling side. Aspheric odd is not supported. The surface type that can be read from the input does not necessarily allow the same amount of information to be output. Check the output text and compare it with the input.</p>

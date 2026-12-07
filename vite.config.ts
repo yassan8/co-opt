@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { defineConfig } from "vite";
+import { manualSite } from './scripts/manual-site.mjs';
 import react from "@vitejs/plugin-react";
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
@@ -16,6 +17,7 @@ export default defineConfig({
   },
   plugins: [
     react(),
+    manualSite(),
     {
       name: 'coopt-wasm-thread-headers',
       configureServer(server) {

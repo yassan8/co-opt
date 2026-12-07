@@ -1,0 +1,47 @@
+<h1>光学系データと近軸量</h1>
+<h2 id="s5-3">材料分散と近軸量</h2>
+<h3>波長ごとに屈折率を求める</h3>
+<p>ガラスデータにはSellmeier、Schott、メーカー固有の分散式などが格納されます。calculateGlassRefractiveIndexは利用可能なデータ形式を選んで屈折率を求め、分散係数がない場合はndを使います。異なる材料名や異なる分散データを使えば、同じndに見えても色収差は変わります。</p>
+<p><span class="math display">\[n^{2}(\lambda) = 1 + \sum_{i}^{}\frac{B_{i}\lambda^{2}}{\lambda^{2} - C_{i}}\]</span></p>
+<p>上式はSellmeier型の代表表記です。係数名はカタログ内の表記に従い、波長はこの経路ではµmを使います。組立基板ではカタログ材料を優先し、材料名を指定せずndとVdを与えた場合は2項Cauchy近似を使います。AIRとVACUUMは屈折率1として扱います。</p>
+<h3>System Dataの近軸計算</h3>
+<p>光軸近くの小角度の光線を追跡して、焦点距離、バックフォーカス、像位置、倍率、瞳位置などを計算します。トーリック面を含む場合は方向によって焦点距離が異なります。近軸量は設計の全体像をつかむ量であり、周辺視野や大開口の実光線収差を表しません。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>量</strong></th>
+<th><strong>意味</strong></th>
+<th><strong>取り違えやすい点</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>EFL</td>
+<td>等価な焦点距離</td>
+<td>最終面からの距離ではありません</td>
+</tr>
+<tr>
+<td>BFL</td>
+<td>最終面から後側焦点まで</td>
+<td>主点位置の影響を受けます</td>
+</tr>
+<tr>
+<td>PMAG</td>
+<td>有限共役の近軸倍率</td>
+<td>無限遠の角度倍率と区別</td>
+</tr>
+<tr>
+<td>入口瞳と出口瞳</td>
+<td>Stopを前後から見た像</td>
+<td>Stopの実位置とは異なります</td>
+</tr>
+<tr>
+<td>FナンバーとNA</td>
+<td>開口の大きさを表す指標</td>
+<td>物体側、像側、作動条件を区別</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>焦点距離や瞳が無限大になるアフォーカル系では、有限結像系の式をそのまま適用しません。System DataとRequirementsの評価モードを合わせます。</p>

@@ -1,0 +1,75 @@
+<h1>Language, theme and references</h1>
+<!-- src/app/App.tsx, src/shared/appearance.ts, src/shared/ui-language.ts -->
+<h2 id="s1-2">Switch the display language</h2>
+<p>Open Settings on the menu bar. Under Display language, choose English. If the interface starts in Japanese, open 設定 and select English under 表示言語.</p>
+<figure>
+<img src="../images/3cc3cf852138.png" loading="lazy" alt="Figure 2a. Display language is the first group in Settings.">
+<figcaption>
+<p>Figure 2a. Display language is the first group in Settings.</p>
+</figcaption>
+</figure>
+<p>Changing Language updates the menus and open windows. Design names, glass designations, JSON keys and commands retain their original spelling.</p>
+<figure>
+<img src="../images/c30efae1fa76.png" loading="lazy" alt="Figure 2b. Detail of the language selector showing the current setting.">
+<figcaption>
+<p>Figure 2b. Detail of the language selector showing the current setting.</p>
+</figcaption>
+</figure>
+<p>The first time, if the browser's preferred language is Japanese, the application will open in Japanese; otherwise, it will open in English. The selected language will be saved to the same site in the same browser and will continue to be used even after reloading.</p>
+<h2 id="s1-4">Switch to Dark Mode</h2>
+<p>Open the [Settings] menu, and check [Enable Dark Mode] in [Appearance]. In English, it’s Settings → Appearance → Enable Dark Mode. Unchecking this will revert to the light-colored display.</p>
+<figure>
+<img src="../images/22cedfc454cf.png" alt="Figure 2e: The dark mode is selected in [Appearance]. This change is also reflected in the background data table." loading="lazy">
+<figcaption>
+<p>Figure 2e: The dark mode is selected in [Appearance]. This change is also reflected in the background data table.</p>
+</figcaption>
+</figure>
+<h3>Changing the color while the analysis is open.</h3>
+<p>If you switch settings while analyzing spot diagrams or PSFs, the background and scale of the operation panel and graphs will also change. This will also be reflected in the screen of the same website that is open in a separate tab. The color of the light rays indicating the wavelength, as well as the color map representing intensity, can still be read according to the legend.</p>
+<h3>The location where the settings are saved and the font used in this manual</h3>
+<p>The color scheme is saved in the browser being used. If you reopen the same website, the previous settings will be used. In this manual, Segoe UI is used for all English numbers and characters, while Japanese text uses Meio. Both are the font settings confirmed in the menu of the Windows version of Microsoft Edge.</p>
+<h2 id="s1-19">Environmental Settings and Wavefront Reference</h2>
+<figure>
+<img src="../images/3cc3cf852138.png" alt="Figure 14. Settings and wavefront references" loading="lazy">
+<figcaption>
+<p>Figure 14. Settings and wavefront references</p>
+</figcaption>
+</figure>
+<p>In Settings, specify the default display settings of the glass manufacturer, Dark Mode, the Ray grid for optimization, and the standards related to wavefronts. Since changes will be applied to subsequent calculations, do not assume that conditions have changed just because the Show option is re-selected, without reviewing the existing diagrams.</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Settings.</strong></th>
+<th><strong>Meaning</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Ray grid</td>
+<td>The pupil density used in optimization, such as Spot. This is not the physical pixel count of the product.</td>
+</tr>
+<tr>
+<td>Infinite pupil mode</td>
+<td>Fix the sampling at infinity to a fixed Stop or Entrance value.</td>
+</tr>
+<tr>
+<td>OPD Reference</td>
+<td>A criterion for evaluating the Exit Pupil or Image Plane.</td>
+</tr>
+<tr>
+<td>OPD Chief Ray</td>
+<td>Main ray standards, such as the center of Stop, Entrance, or Transmitted Pupil.</td>
+</tr>
+<tr>
+<td>Pupil Normalization</td>
+<td>Whether to use a fixed near-pupil or an envelope of an effective transmitted pupil.</td>
+</tr>
+<tr>
+<td>Exit Pupil Reference Point</td>
+<td>The point on the exit pupil that defines the reference sphere.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>When comparing with other software, check the results one by one every time the reference is changed. Do not extract only the RMS values from the OPD diagrams of different references to find consistency.</p>

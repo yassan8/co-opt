@@ -1,0 +1,95 @@
+<h1>Reflection gratings and RCWA</h1>
+<!-- analysis/grating-response.ts, analysis/rcwa-grating.ts, src/app/BroadbandSettingsPanel.tsx -->
+<h2 id="s4-5">Choosing a reflection grating model (development version)</h2>
+<figure>
+<img src="../images/f63afb2cec62.png" alt="Figure 60. Design Intent showing the optical path with a reflection grating in the development version." loading="lazy">
+<figcaption>
+<p>Figure 60. Design Intent showing the optical path with a reflection grating in the development version.</p>
+</figcaption>
+</figure>
+<p>For gratings, separate the geometric parameters that determine the diffraction direction from the response models that determine the efficiency and phase for different orders. Check the line density, order, incident direction, and the configuration of the Camera where the reflection occurs. Ensure that the units are consistent, matching lines/mm with nm or µm.</p>
+<p>Fixed efficiency is based on simple assumptions; the spectral table is a response measured or calculated under specific conditions; scalar-profile represents the phase screen of the groove shape; RCWA is the electromagnetic field calculation for periodic structures. Changing the model changes the meaning of the results.</p>
+<p>The example of Reflection_Grating_RCWA is used to verify the incident power and dispersion. Due to a single path, the System Check will display “Only one arm reaches the Detector”. This indicates that there are no conditions for obtaining interference signals from two beams. It does not mean that the calculation of reflection and refraction is invalid.</p>
+<h2 id="s4-6">Specifying RCWA geometry and polarization (development version)</h2>
+<figure>
+<img src="../images/e5f2a74439a7.png" alt="Figure 61. Reflection grating controls in the development version." loading="lazy">
+<figcaption>
+<p>Figure 61. Reflection grating controls in the development version.</p>
+</figcaption>
+</figure>
+<p>In Profile, choose a rectangle or wedge shape, and specify the groove depth, film thickness, and duty. Distinguish between Grooved film and Semi-infinite substrate in terms of their complex refractive indices. The figure shows a rectangular shape with grooves; this differs from a film with a uniform surface.</p>
+<p>TE refers to an electric field parallel to the groove, while TM refers to the corresponding orthogonal polarization. This is a hypothesis related to the local polarization basis of the grating, not the Jones calculation for the entire optical system. Do not force conical incidence or substrate imperfections to be replaced by a single TE/TM.</p>
+<p>For Half-orders N, use 2N+1 Fourier frequencies. In convergence checks, compare values with N+2 for wedges, and double the number of slices for wedges. Tolerance is the allowable difference in complex amplitudes. It does not guarantee the experimental error in product efficiency.</p>
+<h2 id="s4-7">Checking RCWA convergence (development version)</h2>
+<figure>
+<img src="../images/ce0f42e10cc7.png" alt="Figure 62. Inspecting polarization-dependent efficiency and convergence in the development version." loading="lazy">
+<figcaption>
+<p>Figure 62. Inspecting polarization-dependent efficiency and convergence in the development version.</p>
+</figcaption>
+</figure>
+<p>Check TE/TM efficiency and convergence. Verify the reflection, transmission, absorption residuals, and efficiency/phase for each polarization. Ensure that increasing N stabilizes the complex amplitude. Especially in interferometers, if the power is consistent but the phase is unstable, it should not be used.</p>
+<p><span class="math inline">\(A = 1 - R - T\)</span> is defined from the residual, and it is not the value obtained by independently integrating the loss within the metal. Distinguish between the propagation order and the evanescent order, as well as the boundary of Rayleigh. There are paths in Camera propagation that do not use non-convergent results.</p>
+<p>The low-density shooting in this book was performed with 17 wavelengths and 9 spatial samples reduced. This is for confirmation purposes. In the final evaluation, the number of wavelengths and spatial samples will be increased, and the convergence of light reception power, phase, and pixel distribution will be checked separately.</p>
+<h2 id="s5-18">Approximate reflection grating model</h2>
+<h3>Refraction direction and response model</h3>
+<p><span class="math display">\[\frac{m\lambda}{d} = \text{sin}(\alpha) + \text{sin}(\beta)\]</span></p>
+<p>This is the reflection-grating equation for the signed angles used by the design tool in air. d represents the grating period, m represents the order, α represents the incident angle, and β represents the diffraction angle. When the number of grooves is given in lines/mm, d is the reciprocal of that number in mm. In Littrow, α and β are equal. It’s necessary to match the sign of the order with the local direction of the components.</p>
+<p>The response of a reflective grating can be selected from traditional settings, spectral efficiency/phase tables, scalar-profile, and RCWA. The geometry for determining the direction and the response calculation for distributing complex amplitudes to each order should be considered separately.</p>
+<h3>What scalar-profile calculates is…</h3>
+<p><span class="math display">\[c_{m} = \int_{0}^{1}{\text{exp}\left( \text{i}\frac{4\pi nz(u)\text{cos}(\alpha)}{\lambda} \right)\text{exp}\left( - \text{i}2\pi mu \right)\text{ d}u}\]</span></p>
+<p><span class="math display">\[\eta_{m} = R\left| c_{m} \right|^{2}\]</span></p>
+<p>Rectangular or blazed grooves are treated as thin reflective phase screens, and the Fourier coefficients of the phase within one period are determined. R represents the power reflectance of the substrate. The return values include power, complex amplitude, and phase, which are used in the calculation of interference signals.</p>
+<p>This model does not account for polarization, surface shadows, evanescent interactions, or the phase of actual metal films. ηₘ is the power convention for this approximation; it should not be equated with the exact reflection efficiency. For fine metal gratings, RCWA or empirical tables should be considered.</p>
+<h3>Example confirmed by implementation functions</h3>
+<p>At 600 nm, 600 lines/mm, the Littrow angle for the +1st order is 10.36976°. As another example, for a rectangular phase grating with a wavelength of 600 nm, normal incidence, duty ratio of 0.5, depth of 0.15 µm, and reflectivity of 1, the zeroth-order power is approximately 0, while the ±first-order powers are 0.405285 each. These are independent examples with different configuration conditions.</p>
+<h2 id="s5-19">Evaluating Gratings Using RCWA</h2>
+<h3>Problems to be solved and model shapes</h3>
+<p>RCWA expands the electromagnetic field in the periodic direction using Fourier series, and calculates the complex amplitudes of reflection and transmission from the connection of the fields at each layer. The current implementation uses a one-dimensional grating with an incident plane, and either TE or TM modes are selected. It deals with grooves etched into a finite metal film and flat substrates, and the shape of the film along the irregularities is different from that of the film uniformly coated along the irregularities.</p>
+<p>In the calculation, the scattering matrix is concatenated, and for TM modes, the inverse dielectric matrix factorization is used. The material has a complex dielectric constant. The kx direction in the grating direction is obtained by adding the wave number corresponding to the order of the incident component, and the propagation and non-propagation of each order, as well as the power flux, are evaluated.</p>
+<h3>Setting items</h3>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Item</strong></th>
+<th><strong>Current input range and meanings</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Profile</td>
+<td>Rectangular or blazed</td>
+</tr>
+<tr>
+<td>Duty cycle</td>
+<td>Greater than 0 and less than 1</td>
+</tr>
+<tr>
+<td>Depth / film thickness</td>
+<td>0 ≤ Depth ≤ Film Thickness ≤ 20 µm</td>
+</tr>
+<tr>
+<td>Polarization</td>
+<td>TE or TM</td>
+</tr>
+<tr>
+<td>Half orders</td>
+<td>Expand both orders for input values ranging from 1 to 25</td>
+</tr>
+<tr>
+<td>Slices</td>
+<td>Divide the bezier shape in the depth direction into 1 to 64 segments</td>
+</tr>
+<tr>
+<td>Tolerance</td>
+<td>Judgment values ranging from 0.00001 to 0.05, such as for complex amplitude differences</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>Convergence and energy</h3>
+<p><span class="math display">\[R = \sum_{}^{}\eta_{\text{reflected}}\]</span></p>
+<p><span class="math display">\[T = \sum_{}^{}\eta_{\text{transmitted}}\]</span></p>
+<p><span class="math display">\[A = 1 - R - T\]</span></p>
+<p>A is defined as the absorption rate as a residual; it is not the value obtained by integrating the volumetric loss separately. solveRcwaVerified compares the result with one that increases the half orders by 2 and doubles the slices in the bezier. To verify not only the power but also the complex amplitude difference, the convergence of the phase is important in an interferometer.</p>
+<p>A strict upper limit on the error cannot be determined with just one difference judgment. Increase the order and number of segments step by step to verify stability. The calculation stops when it exactly matches the Rayleigh cut-off; therefore, slightly change the wavelength or angle to verify the convergence on both sides.</p>

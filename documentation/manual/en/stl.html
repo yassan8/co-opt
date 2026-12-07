@@ -1,0 +1,43 @@
+<h1>STL and triangle meshes</h1>
+<!-- analysis/nonsequential-trace.ts, import-export/stl-export.ts -->
+<h2 id="s6-22">Handling STL and triangle data</h2>
+<h3>STL output.</h3>
+<p>Implementation to create triangular meshes from the optical surface of Render and export them to STL. Default is binary; if binary=false, it will be converted to ASCII. The optical design formula, material, wavelength, and Requirements are not included in the STL file. The resolution of the mesh does not automatically ensure the desired surface accuracy for manufacturing.</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Binary STL format.</strong></th>
+<th><strong>Structure.</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>First 80 bytes.</td>
+<td>Header.</td>
+</tr>
+<tr>
+<td>Next 4 bytes.</td>
+<td>32-bit little-endian integer representing the number of triangles.</td>
+</tr>
+<tr>
+<td>Each triangle occupies 50 bytes.</td>
+<td>3 components of normal vector, 3 vertices × 3 components of float32, and 2 bytes of attributes.</td>
+</tr>
+<tr>
+<td>Unit</td>
+<td>There is no standard unit specification for the STL file itself. Convert to the mm system used by co-opt.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>Triangles for tracking.</h3>
+<p>The STLObject without sequential tracking has a path to read triangles with vertices a, b, and c in each element of metadata.triangles. Even if only the string stlPath is specified, its content may not be automatically loaded into the tracked mesh. Verify the existence of the current input path and the triangle array.</p>
+<pre><code>"metadata": {
+"triangles": [
+{ "a": {"x":0,"y":0,"z":0},
+"b": {"x":1,"y":0,"z":0},
+"c": {"x":0,"y":1,"z":0} }
+]
+}</code></pre>
+<p>The vertices are located at local coordinates of the component, and are positioned through the component’s transform. Check the normal and vertex order, any missing faces, and whether there is absorbing interaction. Do not use STL as a substitute for the project JSON.</p>

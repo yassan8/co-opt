@@ -1,0 +1,23 @@
+<h1>スルーフォーカスMTF</h1>
+<!-- src/app/MtfAnalysisPage.tsx -->
+<h2 id="s2-29">焦点掃引MTFの設定と操作</h2>
+<figure>
+<img src="../images/53ae6d034479.png" alt="図45 焦点掃引MTFの設定画面" loading="lazy">
+<figcaption>
+<p>図45　焦点掃引MTFの設定画面</p>
+</figcaption>
+</figure>
+<p>指定した空間周波数について像面位置に対するMTFを計算します。</p>
+<ol><li>［解析］メニューまたはナビゲーターから［焦点移動MTF］を開きます。</li>
+<li>使用する構成、光源、視野を確認します。［オプション］を開き、Frequency、Defocus min、max、ステップ数、計算法を設定します。</li>
+<li>表示ボタンをクリックして、計算結果を確認します。</li>
+</ol>
+<h2 id="s2-30">焦点掃引MTFの結果の読み方</h2>
+<figure>
+<img src="../images/5b7af52c2e70.png" alt="図46 焦点掃引MTFの解析結果" loading="lazy">
+<figcaption>
+<p>図46　焦点掃引MTFの解析結果</p>
+</figcaption>
+</figure>
+<p>MeridionalとSagittalのピーク位置を読み、両者が同時に高くなる妥協点を調べます。複数視野では許容できる焦点位置の共通範囲を見ます。</p>
+<p>最良焦点は評価周波数に依存します。異なるFrequencyのピークを混同せず、実際の仕様周波数で最適化します。</p>

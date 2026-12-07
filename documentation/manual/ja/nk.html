@@ -1,0 +1,16 @@
+<h1>複素屈折率のnkテーブル</h1>
+<!-- analysis/metal-optical-constants.ts -->
+<h2 id="s6-20">複素屈折率とn k表の形式</h2>
+<p>RCWAのOpticalMaterialは三つの形式から選びます。constantは一定のnとk、nk-tableは波長別の実測等の表、Al-LD/Au-LD/Ag-LDは分散モデルです。kは非負とし、時間依存exp(−iωt)の受動媒質として扱います。</p>
+<pre><code>{ "model": "constant", "n": 1.5, "k": 0 }
+{ "model": "Al-LD" }
+{
+"model": "nk-table",
+"points": [
+{ "wavelengthNm": 640, "n": 1.0, "k": 6.0 },
+{ "wavelengthNm": 660, "n": 1.1, "k": 6.2 }
+],
+"provenance": "説明用の仮定値"
+}</code></pre>
+<p>上のn/k値は形式説明の仮定であり、特定の膜の推奨値ではありません。nk-tableには2点以上、正の昇順波長、n&gt;0、k&gt;=0、有限値、空でない出典が必要です。表の範囲外は外挿せずエラーにします。UIへ表を貼る場合は波長nm、n、kの3数値列を使います。</p>
+<p>LDプリセットは0.2から5 eV、約248から6199 nmの範囲で使用します。実際の酸化膜、粗さ、保護層、成膜条件を自動的に表しません。範囲内でも必要なら実測n/kへ置き換えます。</p>

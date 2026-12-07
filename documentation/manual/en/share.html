@@ -1,0 +1,15 @@
+<h1>Snapshots and share URLs</h1>
+<!-- ui/toolbar-handlers.ts -->
+<h2 id="s6-19">Snapshots and Share URL</h2>
+<h3>Optimization snapshot</h3>
+<p>There is a way to include snapshots of systemConfigSnapshot or payload.systemConfigSnapshot in addition to the regular JSON. If opticalSystemRowsSnapshot is available, it can be used to restore missing surface rows. The presence or absence of source, object, and systemRequirements also affects the loading process.</p>
+<p>coopt-escape-snapshots-archive-v1 is an explanation of the archive; only its metadata JSON cannot be loaded as part of the regular project. Select the snapshots/*.json files within the archive. Do not load only the manifest of the zip file.</p>
+<h3>Share URL</h3>
+<p>To simplify the design, omit values such as null, undefined, empty arrays, empty objects, update time, etc. Perform compression processing only on configurations with Blocks. The saved JSON files do not have the same format in bytes.</p>
+<p>Browser and transmission limitations affect the length of URLs. Longer data should be passed in JSON format. Even when receiving the URL, confirm the Source, Field, Config, and surface details before performing calculations. If the saved path information or comments are included, select the appropriate sharing scope based on the content.</p>
+<h3>Order of checking for read failure:</h3>
+<ol><li>Verify the syntax and character encoding of the JSON.</li>
+<li>Check whether it’s a regular project, snapshot, or archive manifest.</li>
+<li>Verify the hierarchy of configurations and their Active IDs.</li>
+<li>Read the fatal and warning messages from Block validation, and modify the corresponding blockId.</li>
+</ol>

@@ -1,0 +1,15 @@
+<h1>光源と波長</h1>
+<!-- data/glass.ts, data/table-source.ts -->
+<h2 id="s1-11">波長とPrimaryを設定する</h2>
+<figure>
+<img src="../images/8be3b5604e23.png" alt="図8 波長とPrimaryを設定します" loading="lazy">
+<figcaption>
+<p>図8　波長とPrimaryを設定します</p>
+</figcaption>
+</figure>
+<ol><li>Sourceを開き、波長をµmで入力します。実習では0.4861327、0.5875618、0.6562725を使います。</li>
+<li>0.5875618の行をPrimary Wavelengthにします。Primaryは近軸量や既定波長で参照されます。</li>
+<li>Weightを確認します。単波長を指定した解析とAllを指定した解析を分けて実行します。</li>
+</ol>
+<p>Source表の波長はµm単位で保存します。解析画面でnm表示にすると、0.5875618 µmは587.5618 nmです。広帯域光源（BroadbandSource）に値を転記するときは、nmに換算します。</p>
+<p>Weightは解析の合成に使われる相対重みであり、常にWを表す値ではありません。解析ごとに重みの適用方法を確認します。すべての波長を含む評価とPrimaryだけのSystem Dataでは結果が異なり得ます。</p>

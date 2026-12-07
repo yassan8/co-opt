@@ -1,0 +1,229 @@
+<h1>Connection and optical path fields</h1>
+<h2 id="s8-10">DesignConnectionEndpoint, DesignConnection</h2>
+<p>Field names are case-sensitive. A question mark marks an optional field. Preserve array order and the identifiers used by references.</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>DesignConnectionEndpoint<br>
+blockId</td>
+<td>string</td>
+<td>Identifier of the Block to be referenced</td>
+</tr>
+<tr>
+<td>portId</td>
+<td>string</td>
+<td>Port Identifier on Components</td>
+</tr>
+<tr>
+<td>DesignConnection<br>
+id</td>
+<td>string</td>
+<td>Identifiers</td>
+</tr>
+<tr>
+<td>from</td>
+<td>DesignConnectionEndpoint</td>
+<td>Block and Port of the Source Connection</td>
+</tr>
+<tr>
+<td>to</td>
+<td>DesignConnectionEndpoint</td>
+<td>Block and Port of the Destination Connection</td>
+</tr>
+<tr>
+<td>distanceMm</td>
+<td>number</td>
+<td>Distance between Ports in mm</td>
+</tr>
+<tr>
+<td>azimuthDeg ?</td>
+<td>number</td>
+<td>Configured azimuth degree</td>
+</tr>
+<tr>
+<td>elevationDeg ?</td>
+<td>number</td>
+<td>Configured elevation degree</td>
+</tr>
+<tr>
+<td>allowReverse ?</td>
+<td>boolean</td>
+<td>Allows passage of reverse paths</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in DesignConnectionEndpoint, DesignConnection. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-11">DesignConnection, PortRouteStep</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>DesignConnection<br>
+autoPlace</td>
+<td>boolean</td>
+<td>Specifies automatic configuration from the connection</td>
+</tr>
+<tr>
+<td>placementOverride ?</td>
+<td>boolean</td>
+<td>Specifies intentional configuration override</td>
+</tr>
+<tr>
+<td>pathLabel ?</td>
+<td>string</td>
+<td>Labels of the old optical path</td>
+</tr>
+<tr>
+<td>variables ?</td>
+<td>Partial&lt;Record&lt;'distanceMm' | 'azimuthDeg' | 'elevationDeg', { value?: number; optimize?: { mode?: 'F' | 'V'; min?: number; max?: number; scale?: number }; }&gt;&gt;</td>
+<td>Fixed Parameters – Variables and Exploration Range</td>
+</tr>
+<tr>
+<td>manualOffset ?</td>
+<td>{ positionMm: { x: number; y: number; z: number }; rotationDeg: { x: number; y: number; z: number }; }</td>
+<td>Manual position and rotation relative to automatic configuration</td>
+</tr>
+<tr>
+<td>PortRouteStep<br>
+connectionId</td>
+<td>string</td>
+<td>Identifier of connections that pass through</td>
+</tr>
+<tr>
+<td>direction</td>
+<td>PortRouteTraversalDirection</td>
+<td>Direction specification such as forward or reverse</td>
+</tr>
+<tr>
+<td>departurePortId ?</td>
+<td>string</td>
+<td>Path-specific starting port</td>
+</tr>
+<tr>
+<td>arrivalPortId ?</td>
+<td>string</td>
+<td>Path-specific ending port</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in DesignConnection, PortRouteStep. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-12">PortRoute, PortRouteSet</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PortRoute<br>
+id</td>
+<td>string</td>
+<td>Identifiers</td>
+</tr>
+<tr>
+<td>label</td>
+<td>string</td>
+<td>Name on the screen</td>
+</tr>
+<tr>
+<td>enabled ?</td>
+<td>boolean</td>
+<td>Specifies whether it is active or inactive</td>
+</tr>
+<tr>
+<td>sourceBlockId ?</td>
+<td>string</td>
+<td>Block identifier of the departing physical Source</td>
+</tr>
+<tr>
+<td>detectorBlockId ?</td>
+<td>string</td>
+<td>Block identifier of the arriving Detector</td>
+</tr>
+<tr>
+<td>steps</td>
+<td>PortRouteStep[]</td>
+<td>Sequentially ordered path steps</td>
+</tr>
+<tr>
+<td>migratedFromPathLabel ?</td>
+<td>boolean</td>
+<td>State of the path after transitioning from the old label</td>
+</tr>
+<tr>
+<td>PortRouteSet<br>
+id</td>
+<td>string</td>
+<td>Identifiers</td>
+</tr>
+<tr>
+<td>label</td>
+<td>string</td>
+<td>Name on the screen</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in PortRoute, PortRouteSet. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-13">PortRouteSet</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PortRouteSet<br>
+detectorBlockId</td>
+<td>string</td>
+<td>Block identifier of the arriving Detector</td>
+</tr>
+<tr>
+<td>routeIds</td>
+<td>string[]</td>
+<td>Path identifiers included in this set</td>
+</tr>
+<tr>
+<td>measurementRouteId ?</td>
+<td>string</td>
+<td>Identifier of the measuring light path</td>
+</tr>
+<tr>
+<td>referenceRouteId ?</td>
+<td>string</td>
+<td>Identifier of the reference light path</td>
+</tr>
+<tr>
+<td>opdCalibrationMm ?</td>
+<td>number</td>
+<td>Correction value to be added to the difference between measuring OPL and reference OPL, in mm</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in PortRouteSet. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>

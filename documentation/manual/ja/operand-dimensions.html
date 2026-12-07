@@ -1,0 +1,252 @@
+<h1>寸法・間隔の評価項目</h1>
+<!-- ui/editors/merit-function-editor.ts, ui/editors/merit-function-inspector.ts -->
+<h2 id="s7-28">評価項目 ALL_EDGE_ELEMENT と EDGE_AIR</h2>
+<h3>ALL_EDGE_ELEMENT All Edge Element</h3>
+<p>すべてのレンズの縁厚を評価します。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Mode</td>
+<td>MIN or MAX</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Height</td>
+<td>評価する高さ mm</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Direction</td>
+<td>X方向、Y方向、または空欄（半径方向）</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>MINは有限な縁厚の最小値、MAXは最大値を返します。全レンズに下限を設けるにはMINと「&gt;= target」、上限にはMAXと「&lt;= target」を使います。トーリック面はXまたはY方向を指定し、球面と非球面はDirectionを空欄にします。単位はmmです。</p>
+<h3>EDGE_AIR EDGE_AIR</h3>
+<p>レンズの縁での空気間隔を求めます。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Gap</td>
+<td>対象とする間隔を選びます</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Height</td>
+<td>評価する高さ mm</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Direction</td>
+<td>X方向、Y方向、または空欄（半径方向）</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>選択した間隔の前後のレンズ面について、指定した高さで空気間隔を求めます。トーリック面はXまたはY方向を指定します。球面と非球面はDirectionを空欄にして半径方向で計算します。単位はmmです。</p>
+<h2 id="s7-29">評価項目 ALL_EDGE_AIR と CTCT</h2>
+<h3>ALL_EDGE_AIR All Edge Air Gap</h3>
+<p>すべての空気間隔を縁の位置で評価します。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Mode</td>
+<td>MIN or MAX</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>MINは有限な縁の空気間隔の最小値、MAXは最大値です。すべての間隔に下限を設けるにはMINと「&gt;= target」、上限にはMAXと「&lt;= target」を使います。</p>
+<h3>CTCT CTCT</h3>
+<p>中心厚を求めます。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Element/Gap</td>
+<td>Lens等またはGapを選びます</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Lens、Doublet、Triplet、Gapから選んだレンズまたは間隔の中心厚を求めます。単位はmmです。</p>
+<h2 id="s7-30">評価項目 RADI と RADI_ALL</h2>
+<h3>RADI Radius</h3>
+<p>指定した面の曲率半径を評価します。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Surface</td>
+<td>実光学面を選びます</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>選択した面の曲率半径の絶対値をmm単位で返します。要件の比較演算子と目標値で下限または上限を設定します。曲率半径がINFの面や平面はFAILになります。</p>
+<h3>RADI_ALL All Radius</h3>
+<p>すべての光学面の曲率半径を評価します。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Mode</td>
+<td>MIN or MAX</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>MINは有限な曲率半径の絶対値のうち最小のもの、MAXは最大のものを返します。全光学面に下限を設けるにはMINと「&gt;= target」、上限にはMAXと「&lt;= target」を使います。平面や曲率半径がINFの面があると、MAXの結果はFAILになります。</p>
+<h2 id="s7-31">評価項目 SDIST と GAP</h2>
+<h3>SDIST SDIST</h3>
+<p>二つの面の間の軸上距離を求めます。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Surface A</td>
+<td>開始する実光学面</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Surface B</td>
+<td>終了する実光学面</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Surface AからSurface Bの直前の行までの有限の厚さを合計し、符号付きの軸上距離をmm単位で返します。物体面、像面、座標変換の行は除きます。AとBには実在する光学面を指定し、AをBより前の面にします。条件を満たさない場合はFAILを返します。</p>
+<h3>GAP GAP</h3>
+<p>すべての空気間隔の厚さを評価します。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Mode</td>
+<td>MIN or MAX</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>GapとAirGapの有限の厚さを対象に、MINは最小値、MAXは最大値を返します。すべての間隔に下限を設けるにはMINと「&gt;= target」、上限にはMAXと「&lt;= target」を使います。</p>
+<h2 id="s7-32">評価項目 THIC と REQMATH</h2>
+<h3>THIC THIC</h3>
+<p>光学面に設定した厚さをまとめて評価します。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Mode</td>
+<td>MIN or MAX</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>物体面、Gap、AirGapを除いた有限の厚さを評価します。MINは最小値、MAXは最大値です。下限には「&gt;= target」、上限には「&lt;= target」を使います。INFとInfinityは計算から除きます。</p>
+<h3>REQMATH REQMATH</h3>
+<p>評価済みの要件の値を使って四則演算します。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Left Req</td>
+<td>参照する要件の行ID</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Op</td>
+<td>+ - * /</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Right Req</td>
+<td>参照する要件の行ID</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>REQMATHでは、二つの要件の現在値を行IDで参照します。同じ評価で先に計算した行だけを使用できます。自身の行や後続の行を指定した場合、参照先が見つからない場合、または0で割った場合はFAILになります。</p>

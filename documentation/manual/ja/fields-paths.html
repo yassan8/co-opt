@@ -1,0 +1,224 @@
+<h1>接続・光路の保存項目</h1>
+<h2 id="s8-10">DesignConnectionEndpoint DesignConnection</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>DesignConnectionEndpoint<br>
+blockId</td>
+<td>string</td>
+<td>参照するBlockの識別子</td>
+</tr>
+<tr>
+<td>portId</td>
+<td>string</td>
+<td>部品上のポート識別子</td>
+</tr>
+<tr>
+<td>DesignConnection<br>
+id</td>
+<td>string</td>
+<td>識別子</td>
+</tr>
+<tr>
+<td>from</td>
+<td>DesignConnectionEndpoint</td>
+<td>接続元のBlockとポート</td>
+</tr>
+<tr>
+<td>to</td>
+<td>DesignConnectionEndpoint</td>
+<td>接続先のBlockとポート</td>
+</tr>
+<tr>
+<td>distanceMm</td>
+<td>number</td>
+<td>ポート間の距離 mm</td>
+</tr>
+<tr>
+<td>azimuthDeg ?</td>
+<td>number</td>
+<td>配置方位角 deg</td>
+</tr>
+<tr>
+<td>elevationDeg ?</td>
+<td>number</td>
+<td>配置仰角 deg</td>
+</tr>
+<tr>
+<td>allowReverse ?</td>
+<td>boolean</td>
+<td>逆方向の経路通過を許します</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-11">DesignConnection PortRouteStep</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>DesignConnection<br>
+autoPlace</td>
+<td>boolean</td>
+<td>接続から自動配置する指定</td>
+</tr>
+<tr>
+<td>placementOverride ?</td>
+<td>boolean</td>
+<td>意図的な配置上書きの指定</td>
+</tr>
+<tr>
+<td>pathLabel ?</td>
+<td>string</td>
+<td>旧光路のラベル</td>
+</tr>
+<tr>
+<td>variables ?</td>
+<td>Partial&lt;Record&lt;'distanceMm' | 'azimuthDeg' | 'elevationDeg', { value?: number; optimize?: { mode?: 'F' | 'V'; min?: number; max?: number; scale?: number }; }&gt;&gt;</td>
+<td>パラメーターの固定 可変と探索範囲</td>
+</tr>
+<tr>
+<td>manualOffset ?</td>
+<td>{ positionMm: { x: number; y: number; z: number }; rotationDeg: { x: number; y: number; z: number }; }</td>
+<td>自動配置に対する手動の位置と回転</td>
+</tr>
+<tr>
+<td>PortRouteStep<br>
+connectionId</td>
+<td>string</td>
+<td>通過する接続の識別子</td>
+</tr>
+<tr>
+<td>direction</td>
+<td>PortRouteTraversalDirection</td>
+<td>forward またはreverseなどの方向指定</td>
+</tr>
+<tr>
+<td>departurePortId ?</td>
+<td>string</td>
+<td>経路固有の出発ポート</td>
+</tr>
+<tr>
+<td>arrivalPortId ?</td>
+<td>string</td>
+<td>経路固有の到着ポート</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-12">PortRoute PortRouteSet</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PortRoute<br>
+id</td>
+<td>string</td>
+<td>識別子</td>
+</tr>
+<tr>
+<td>label</td>
+<td>string</td>
+<td>画面上の名称</td>
+</tr>
+<tr>
+<td>enabled ?</td>
+<td>boolean</td>
+<td>有効 無効の指定</td>
+</tr>
+<tr>
+<td>sourceBlockId ?</td>
+<td>string</td>
+<td>出発する物理SourceのBlock識別子</td>
+</tr>
+<tr>
+<td>detectorBlockId ?</td>
+<td>string</td>
+<td>到着するDetectorのBlock識別子</td>
+</tr>
+<tr>
+<td>steps</td>
+<td>PortRouteStep[]</td>
+<td>順序を持つ経路ステップ</td>
+</tr>
+<tr>
+<td>migratedFromPathLabel ?</td>
+<td>boolean</td>
+<td>旧ラベルから経路を移行した状態</td>
+</tr>
+<tr>
+<td>PortRouteSet<br>
+id</td>
+<td>string</td>
+<td>識別子</td>
+</tr>
+<tr>
+<td>label</td>
+<td>string</td>
+<td>画面上の名称</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-13">PortRouteSet</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PortRouteSet<br>
+detectorBlockId</td>
+<td>string</td>
+<td>到着するDetectorのBlock識別子</td>
+</tr>
+<tr>
+<td>routeIds</td>
+<td>string[]</td>
+<td>この集合に含む経路識別子</td>
+</tr>
+<tr>
+<td>measurementRouteId ?</td>
+<td>string</td>
+<td>測定光の経路識別子</td>
+</tr>
+<tr>
+<td>referenceRouteId ?</td>
+<td>string</td>
+<td>参照光の経路識別子</td>
+</tr>
+<tr>
+<td>opdCalibrationMm ?</td>
+<td>number</td>
+<td>測定OPL 参照OPL差に加える校正値 mm</td>
+</tr>
+</tbody>
+</table>
+</div>

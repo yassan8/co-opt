@@ -1,0 +1,8 @@
+<h1>Extended data editor</h1>
+<!-- src/ui/components/ExtendedDataEditor.tsx, src/ui/components/AsphereEditor.tsx -->
+<p>The extended editor exposes the conic constant, aspheric coefficients and toric X/Y parameters applicable to each surface family.</p>
+<figure><img src="../images/en-extended.png" loading="lazy" alt="Compare surfaces view. Rows represent surfaces and columns represent applicable parameters."><figcaption>Compare surfaces view. Rows represent surfaces and columns represent applicable parameters.</figcaption></figure>
+<h2 id="surface">Edit the selected surface</h2>
+<ol><li>Open Workspace → Extended data editor and select the configuration and optical system.</li><li>Choose By surface and select the target in the surface list. A spherical surface has no aspheric coefficients. Use Open lens data editor to inspect or change its surface type.</li><li>Enter the conic constant K and the coefficients for that surface family. Even, odd and Q-con coefficients have different definitions. Check the coefficient names and normalization before transferring values.</li></ol>
+<h2 id="compare">Compare surfaces</h2>
+<p>Compare surfaces places the surfaces of one optical system on separate rows. An em dash marks an inapplicable cell. In By surface, V/S only filters supported rows to variable or solved parameters. Select the surface again after editing and check the value in the intended configuration.</p>

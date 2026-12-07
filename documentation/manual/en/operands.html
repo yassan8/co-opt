@@ -1,0 +1,147 @@
+<h1>Choosing operands</h1>
+<h2 id="s5-13">Overview of Main Operands</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>operand</strong></th>
+<th><strong>Evaluation metrics and units</strong></th>
+<th><strong>Main arguments and notes</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>EFL / BFL / IMD</td>
+<td>Focal length, posterior focal point, image position in mm</td>
+<td>Check the wavelength and target blocks/systems</td>
+</tr>
+<tr>
+<td>ENPD / ENPP</td>
+<td>Entrance pupil diameter and position in mm</td>
+<td>Distinguish between the diameter and position of the stop itself</td>
+</tr>
+<tr>
+<td>EXPD / EXPP</td>
+<td>Exit pupil diameter and position in mm</td>
+<td>Evaluate the pupil on the image side</td>
+</tr>
+<tr>
+<td>FNO_IMG / NA_IMG</td>
+<td>Image-side F-number and NA</td>
+<td>Distinguish between operating F-number and others</td>
+</tr>
+<tr>
+<td>SPOT_SIZE_RECT</td>
+<td>Spot size of the grid pupil in µm</td>
+<td>λ, Object, rms/dia, Rays, Surface</td>
+</tr>
+<tr>
+<td>SPOT_SIZE_ANNULAR</td>
+<td>Spot of circular pupil, µm</td>
+<td>Principal ray reference, check definition of ring number</td>
+</tr>
+<tr>
+<td>SA / LA_RMS_UM</td>
+<td>Vertical aberration of actual rays, µm</td>
+<td>SA is endpoint difference, LA is area-weighted rms</td>
+</tr>
+<tr>
+<td>TA_RMS_UM</td>
+<td>Horizontal aberration of cross-section, rms µm</td>
+<td>λ, Object, component, Raynum</td>
+</tr>
+<tr>
+<td>LCA_RMS_UM</td>
+<td>Magnified chromatic aberration, rms µm</td>
+<td>Displacement other than d-line, uniform weighting</td>
+</tr>
+<tr>
+<td>OPD_RMS_WAVES</td>
+<td>Average removal of finite OPD, rms waves</td>
+<td>λ、Object、Sampling</td>
+</tr>
+<tr>
+<td>ZERN_COEFF</td>
+<td>Coefficient or aggregate quantity, waves/µm</td>
+<td>Pay attention to numbering system, related sections</td>
+</tr>
+<tr>
+<td>MTFT / MTFS / MTFA</td>
+<td>MTF is a dimensionless quantity</td>
+<td>Wavelength, field of view, frequency, sampling</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>Shape and Third-order Aberrations</h3>
+<p>Terms such as RADI, THIC, GAP, EDGE, EDGE_AIR, ALL_EDGE_ELEMENT, and ALL_EDGE_AIR are used to describe conditions related to curvature, thickness, air gaps, and edge thickness. SDIST is used for evaluating the distance between surfaces. Terms like TOT3_SPH, TOT3_COMA, TOT3_ASTI, TOT3_FCUR, TOT3_DIST, and TOT3_PETZ refer to quantities related to third-order aberrations and Petzval effects. These terms are combined with modes and normalization.</p>
+<p>This table represents representative items. The meaning of param numbers varies depending on the operand. After copying arguments for different operands, check the Details section. Definitions and items that are not displayed in the UI, as well as items for future use, are not considered available functions.</p>
+<h2 id="s5-26">Definition of Route operand.</h2>
+<p>The Route system refers to the saved Optical Route or Route Set. Candidates that have no valid optical path or detector should be distinguished from valid values. Parameters like param1 specify the target, param4 specifies the number of spatial rays, and param5 specifies the number of spectral samples.</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>operand</strong></th>
+<th><strong>Amount to be Calculated</strong></th>
+<th><strong>Units and Notes</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ROUTE_OPL</td>
+<td>Optical Path Length of the Selected Optical Path</td>
+<td>mm Including the Forward and Backward Directions of the Actual Surface</td>
+</tr>
+<tr>
+<td>ROUTE_OPD</td>
+<td>Difference in Optical Path Length for Measurement and Reference</td>
+<td>mm Confirm the Order of Differences in the Route Set</td>
+</tr>
+<tr>
+<td>ROUTE_CX / ROUTE_CY</td>
+<td>Center of Gravity of Light Lines on the Detector</td>
+<td>mm Local Coordinates of the Detector</td>
+</tr>
+<tr>
+<td>ROUTE_POWER</td>
+<td>Photometric Power of the Selected Optical Path</td>
+<td>W Reflects the Loss in the Split ND Optical Path</td>
+</tr>
+<tr>
+<td>ROUTE_SPOT</td>
+<td>RMS Radius of the Intersection Point of the Detectors</td>
+<td>mm Actual Intersection Point Tracked</td>
+</tr>
+<tr>
+<td>ROUTE_PSF_RMS</td>
+<td>Detector-plane RMS</td>
+<td>µm The Current Definition is the RMS of Light Intersection Points</td>
+</tr>
+<tr>
+<td>ROUTE_WFE</td>
+<td>RMS Optical Path After Removing Piston and Tilt</td>
+<td>Remove and spectral consolidate by wavelength</td>
+</tr>
+<tr>
+<td>ROUTE_STREHL</td>
+<td>Maréchal estimation based on RMS wavefront</td>
+<td>Direct comparison and distinction between dimensionless PSF peaks</td>
+</tr>
+<tr>
+<td>ROUTE_MTF</td>
+<td>Route MTF at specified frequency</td>
+<td>Check dimensionless direction-frequency samples</td>
+</tr>
+<tr>
+<td>ROUTE_VIS</td>
+<td>Interference visibility of optical path combination</td>
+<td>Specify dimensionless Route Set</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>Do not substitute physical quantities based solely on names</h3>
+<p>ROUTE_PSF_RMS contains “PSF” in its name, but the current operand definition refers to a quantity obtained from the actual intersection point of rays. Do not interpret it as automatically representing the second moment of the intensity distribution of the diffraction PSF. Since ROUTE_SPOT has a different unit, align the corresponding calculation conditions.</p>
+<p>The tilt removal in ROUTE_WFE is performed on the exit pupil samples for each wavelength. Do not compare RMS values obtained from the OPD Map with those based on the standard spherical surface without confirming that they are equivalent.</p>
+<p>When editing saved files, first use File → Save to copy the exported JSON file. Please find the location of the editing target in the "JSON File Structure" section, and confirm the spelling, type, and units of the keys in the table.</p>

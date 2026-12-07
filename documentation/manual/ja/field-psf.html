@@ -1,0 +1,23 @@
+<h1>視野別PSF</h1>
+<!-- src/app/PsfAnalysisPage.tsx -->
+<h2 id="s2-31">複数視野のPSFを配置するの設定と操作</h2>
+<figure>
+<img src="../images/c98d70f9a756.png" alt="図47 複数視野のPSFを配置するの設定画面" loading="lazy">
+<figcaption>
+<p>図47　複数視野のPSFを配置するの設定画面</p>
+</figcaption>
+</figure>
+<p>二次元の視野に対するPSFをグローバルな像位置に並べます。実習では2×2の粗い格子で確認しました。</p>
+<ol><li>［解析］メニューまたはナビゲーターから［多視野PSF］を開きます。</li>
+<li>使用する構成、光源、視野を確認します。［オプション］を開き、視野格子、視野の形状、Half width/height、色を設定します。</li>
+<li>表示ボタンをクリックして、計算結果を確認します。</li>
+</ol>
+<h2 id="s2-32">複数視野のPSFを配置するの結果の読み方</h2>
+<figure>
+<img src="../images/fe7c5bb3c1a6.png" alt="図48 複数視野のPSFを配置するの解析結果" loading="lazy">
+<figcaption>
+<p>図48　複数視野のPSFを配置するの解析結果</p>
+</figcaption>
+</figure>
+<p>Global imageの+X、+Y方向と視野位置を確認します。点像形状だけでなく、像位置のずれと端での欠損も見ます。</p>
+<p>計算数は視野数と波長数の積になります。5×5で3波長なら75のPSFです。最初は粗い格子で確認し、必要な領域だけ細かくします。</p>

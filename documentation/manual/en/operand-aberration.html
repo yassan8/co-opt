@@ -1,0 +1,599 @@
+<h1>Aberration, spot and MTF operands</h1>
+<!-- ui/editors/merit-function-editor.ts, ui/editors/merit-function-inspector.ts -->
+<h2 id="s7-10">Operands: NA_OBJ and NA_IMG</h2>
+<p>The operand evaluates the selected configuration. A parameter number can have a different meaning for each operand. The definition below gives the units of Current.</p>
+<h3>NA_OBJ Object Space NA</h3>
+<p>Object space numerical aperture (System Data)</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row (blank=Primary)</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Returns the Object Space NA displayed in System Data.</p>
+<h3>NA_IMG Image Space NA</h3>
+<p>Image space numerical aperture (System Data)</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row (blank=Primary)</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Returns the Image Space NA displayed in System Data.</p>
+<h2 id="s7-11">Operands: EFFL and TOT3_SPH</h2>
+<h3>EFFL Effective Focal Length (S1–S2)</h3>
+<p>Effective focal length for a surface range (S1–S2)</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>S1</td>
+<td>Start Surface</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>S2</td>
+<td>End Surface</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Axis</td>
+<td>blank=Default, X=sagittal/XZ, Y=tangential/YZ</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Calculates the effective focal length from the starting surface to the ending surface. The specified surface is identified using the Surface number (id value) from the Optical System table.<br>
+<br>
+Specifies the wavelength using the row number of the Source table (starting at 1). Example: When λ=1, use the wavelength from the first source; when λ=2, use the wavelength from the second source.<br>
+<br>
+S1 (starting surface): Specified by the surface number. If S1=0 (object surface), use the actual thickness value of the object surface (for finite or infinite systems). If S1&gt;0 (starting from an intermediate surface), create a virtual object surface with thickness=Infinity and calculate using its infinite conjugate.<br>
+<br>
+S2 (ending surface): Specified by the surface number. If omitted, the surface immediately preceding the final surface will be used.</p>
+<h3>TOT3_SPH 3rd Order Spherical</h3>
+<p>3rd-order spherical aberration</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Mode</td>
+<td>0=Imaging, 1=Afocal</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Scope</td>
+<td>blank/0/ALL=Total, or surface id, blockId, A</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Ref FL</td>
+<td>Reference Focal Length (0=Auto)</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Signed coefficient value.<br>
+<br>
+λ: Source row.<br>
+Mode: 0=Imaging, 1=Afocal.<br>
+Scope: Specified using free input, similar to Blocks in EFL. blank / 0 / ALL: Represents the entire system; surface id: The surface number; blockId: The block number. If written as A, it evaluates Zoom Group.<br>
+Reference Focal Length: Normalization scale used for coefficient calculations (0=Auto).</p>
+<h2 id="s7-12">Operands: TOT3_COMA and TOT3_ASTI</h2>
+<h3>TOT3_COMA 3rd Order Coma</h3>
+<p>3rd-order coma aberration</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Mode</td>
+<td>0=Imaging, 1=Afocal</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Scope</td>
+<td>blank/0/ALL=Total, or surface id, blockId, A</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Ref FL</td>
+<td>Reference Focal Length (0=Auto)</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>TOT3_ASTI 3rd Order Astigmatism</h3>
+<p>3rd-order astigmatism</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Mode</td>
+<td>0=Imaging, 1=Afocal</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Scope</td>
+<td>blank/0/ALL=Total, or surface id, blockId, A</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Ref FL</td>
+<td>Reference Focal Length (0=Auto)</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s7-13">Operands: TOT3_FCUR and TOT3_DIST</h2>
+<h3>TOT3_FCUR 3rd Order Field Curvature</h3>
+<p>3rd-order field curvature</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Mode</td>
+<td>0=Imaging, 1=Afocal</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Scope</td>
+<td>blank/0/ALL=Total, or surface id, blockId, A</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Ref FL</td>
+<td>Reference Focal Length (0=Auto)</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>TOT3_DIST 3rd Order Distortion</h3>
+<p>3rd-order distortion</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Mode</td>
+<td>0=Imaging, 1=Afocal</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Scope</td>
+<td>blank/0/ALL=Total, or surface id, blockId, A</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Ref FL</td>
+<td>Reference Focal Length (0=Auto)</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s7-14">Operands: TOT3_PETZ and TOT_LCA</h2>
+<h3>TOT3_PETZ Petzval Sum</h3>
+<p>Petzval radius (image surface curvature)</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Mode</td>
+<td>0=Imaging, 1=Afocal</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Scope</td>
+<td>blank/0/ALL=Total, or surface id, blockId, A</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Ref FL</td>
+<td>Reference Focal Length (0=Auto)</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The Petzval sum combines the surface contributions across the optical system.</p>
+<p><span class="math display">\[P = \sum_{i}^{}\frac{\varphi_{i}}{n_{i}}\]</span></p>
+<p>Mode: 0=Imaging, 1=Afocal.<br>
+Scope: Specified using free input, similar to Blocks in EFL. blank / 0 / ALL: Represents the entire system; surface id: The surface number; blockId: The block number. If written as A, it evaluates Zoom Group.<br>
+Reference Focal Length: Used for afocal normalization (0=Auto).<br>
+<br>
+Unit: diopters (1/mm).</p>
+<h3>TOT_LCA Longitudinal Chromatic</h3>
+<p>Longitudinal chromatic aberration</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param2</td>
+<td>Mode</td>
+<td>0=Imaging, 1=Afocal</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Scope</td>
+<td>blank/0/ALL=Total, or surface id, blockId, A</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Ref FL</td>
+<td>Reference Focal Length (0=Auto)</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Signed coefficient value.<br>
+<br>
+Uses System Data wavelength settings (no λ parameter).<br>
+Mode: 0=Imaging, 1=Afocal.<br>
+Scope: Specified using free input, similar to Blocks in EFL. blank / 0 / ALL: Represents the entire system; surface id: The surface number; blockId: The block number. If written as A, it evaluates Zoom Group.<br>
+Reference Focal Length: Normalization scale used for coefficient calculations (0=Auto).<br>
+<br>
+Note: This is the 3rd-order longitudinal chromatic coefficient. Even if the value is close to 0, lateral/magnification chromatic aberration may still remain. If you want to minimize magnification chromatic aberration, please use TOT_TCA or analyze Lateral Chromatic Aberration.</p>
+<h2 id="s7-15">Operands: TOT_TCA and SPOT_SIZE_ANNULAR</h2>
+<h3>TOT_TCA Transverse Chromatic</h3>
+<p>Transverse chromatic aberration</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param2</td>
+<td>Mode</td>
+<td>0=Imaging, 1=Afocal</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Scope</td>
+<td>blank/0/ALL=Total, or surface id, blockId, A</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Ref FL</td>
+<td>Reference Focal Length (0=Auto)</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Signed coefficient value.<br>
+<br>
+Uses System Data wavelength settings (no λ parameter).<br>
+Mode: 0=Imaging, 1=Afocal.<br>
+Scope: Specified using free input, similar to Blocks in EFL. blank / 0 / ALL: Represents the entire system; surface id: The surface number; blockId: The block number. If written as A, it evaluates Zoom Group.<br>
+Reference Focal Length: Normalization scale used for coefficient calculations (0=Auto).<br>
+<br>
+Note: If you want to directly control the lateral/magnification chromatic aberration off-axis with merit, it’s easier to match this method with TOT_LCA.</p>
+<h3>SPOT_SIZE_ANNULAR Spot Size Annular (µm)</h3>
+<p>Spot size (µm) using Spot Diagram-equivalent sampling, forced to Annular.</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row (1-based, blank=Primary)</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Object idx</td>
+<td>Object row (1-based, default 1)</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Metric</td>
+<td>'rms' or 'dia' (default 'rms')</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Rays</td>
+<td>Ray count (default 101)</td>
+</tr>
+<tr>
+<td>param5</td>
+<td>Surface</td>
+<td>Target surface (1-based, blank=Image)</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Use the same generation path as Spot Diagram (eva-spot-diagram.generateSpotDiagram) to generate spot point groups, and calculate the RMS/diameter based on the chief ray.<br>
+<br>
+The Ray pattern is fixed to Annular. The number of Annular rings is fixed at 10.<br>
+<br>
+Metric: ‘rms’ or ‘dia’ (input fluctuation tolerance: RMS/RMSTotal/R, Dia/Diam/D, Diameter).</p>
+<p>The diameter (dia) and root-mean-square radius (rms) use spot coordinates relative to the chief ray. Both results are in µm.</p>
+<p><span class="math display">\[\text{dia} = 2\text{max}\left( \text{radius} \right)\]</span></p>
+<p><span class="math display">\[\text{rms} = \sqrt{\text{mean}\left( x^{2} \right) + \text{mean}\left( y^{2} \right)}\]</span></p>
+<p>param5: Specifies the Surface number (1-based), and calculates the Spot Size for that Surface. If empty, uses the Image surface.</p>
+<p>The reference is the chief ray. The diameter is 2×the maximum radius, which is different from the maximum distance between two points in the point group. Compare including aberrations and sample exclusion.</p>
+<h2 id="s7-16">Operands: SPOT_SIZE_RECT and MTFT</h2>
+<h3>SPOT_SIZE_RECT Spot Size Rectangle (µm)</h3>
+<p>Spot size (µm) using Spot Diagram-equivalent sampling, forced to Rectangle/Grid.</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row (1-based, blank=Primary)</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Object idx</td>
+<td>Object row (1-based, default 1)</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Metric</td>
+<td>'rms' or 'dia' (default 'rms')</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Rays</td>
+<td>Ray count (default 501)</td>
+</tr>
+<tr>
+<td>param5</td>
+<td>Surface</td>
+<td>Target surface (1-based, blank=Image)</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Use the same generation path as Spot Diagram (eva-spot-diagram.generateSpotDiagram) to generate spot point groups, and calculate the RMS/diameter based on the chief ray.<br>
+<br>
+The ray pattern is fixed to a Rectangle(Grid).<br>
+<br>
+Metric: ‘rms’ or ‘dia’ (input fluctuation tolerance: RMS/RMSTotal/R, Dia/Diam/D, Diameter).</p>
+<p><span class="math display">\[\text{dia} = 2\text{max}\left( \text{radius} \right)\]</span></p>
+<p><span class="math display">\[\text{rms} = \sqrt{\text{mean}\left( x^{2} \right) + \text{mean}\left( y^{2} \right)}\]</span></p>
+<h3>MTFT MTFT</h3>
+<p>MTF Meridional</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row (blank=Primary)</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Field idx</td>
+<td>Object row (1-based)</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Freq (lp/mm)</td>
+<td>Spatial frequency</td>
+</tr>
+<tr>
+<td>param5</td>
+<td>Sampling</td>
+<td>Analysis MTF sampling grid</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Evaluates tangential/meridional Analysis MTF at the selected wavelength, field, frequency, and sampling.</p>
+<h2 id="s7-17">Operands: MTFS and MTFA</h2>
+<h3>MTFS MTFS</h3>
+<p>MTF Sagittal</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row (blank=Primary)</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Field idx</td>
+<td>Object row (1-based)</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Freq (lp/mm)</td>
+<td>Spatial frequency</td>
+</tr>
+<tr>
+<td>param5</td>
+<td>Sampling</td>
+<td>Analysis MTF sampling grid</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Evaluates sagittal Analysis MTF at the selected wavelength, field, frequency, and sampling.</p>
+<h3>MTFA MTFA</h3>
+<p>MTF Average</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row (blank=Primary)</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Field idx</td>
+<td>Object row (1-based)</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Freq (lp/mm)</td>
+<td>Spatial frequency</td>
+</tr>
+<tr>
+<td>param5</td>
+<td>Sampling</td>
+<td>Analysis MTF sampling grid</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Evaluates the tangential/sagittal average Analysis MTF at the selected wavelength, field, frequency, and sampling.</p>

@@ -1,0 +1,65 @@
+<h1>球面収差</h1>
+<!-- evaluation/aberrations/longitudinal-aberration.ts -->
+<h2 id="s2-3">球面収差の設定と操作</h2>
+<figure>
+<img src="../images/e33f8fd987fa.png" alt="図19 球面収差の設定画面" loading="lazy">
+<figcaption>
+<p>図19　球面収差の設定画面</p>
+</figcaption>
+</figure>
+<p>正規化瞳座標に対する光軸方向の焦点位置を調べます。Reference focusでPrimary paraxial、Current paraxial、Chief rayのどれを基準にするか選びます。</p>
+<ol><li>［解析］メニューまたはナビゲーターから［球面収差］を開きます。</li>
+<li>使用する構成、光源、視野を確認します。［オプション］を開き、光線数、基準焦点を設定します。</li>
+<li>表示ボタンをクリックして、計算結果を確認します。</li>
+</ol>
+<h2 id="s2-4">球面収差の結果の読み方</h2>
+<figure>
+<img src="../images/a370f88ab77f.png" alt="図20 球面収差の解析結果" loading="lazy">
+<figcaption>
+<p>図20　球面収差の解析結果</p>
+</figcaption>
+</figure>
+<p>縦軸は瞳座標、横軸はLongitudinal Aberrationのmmです。曲線の傾きと周辺での曲がりを見ます。波長間の横方向のずれには縦色収差も含まれます。</p>
+<p>基準焦点を変えると曲線全体の横位置が変わります。横収差やスポットのRMSと単位だけで比較しません。SAとLA_RMS_UMの集計定義も異なります。</p>
+<h2 id="s5-5">球面収差と非点収差</h2>
+<h3>Spherical Aberration</h3>
+<p>瞳の半径方向を変えて実光線を追跡し、光軸付近での焦点位置の変化を表示します。縦収差図の横軸は実装が返す焦点距離方向の量、縦軸は正規化瞳座標です。像面からの差か最終面からの距離かを図のラベルで確認します。横収差のµm値と直接比較しません。</p>
+<p>SA operandは、メリジオナル曲線の近軸側と周辺側の縦収差差の絶対値をµmに換算します。LA_RMS_UMは同じ曲線に対して瞳の面積重み2r drを使い、平均を除いたRMSを求めます。同じ球面収差でも別の集約量なので、両者の数値は一致しません。</p>
+<p><span class="math display">\[\text{RMS}_{\text{LA}} = \sqrt{\text{E}\left\lbrack \left( L - \text{E}\lbrack L\rbrack \right)^{2} \right\rbrack}\text{　面積重み　}2r\text{ d}r\]</span></p>
+<h3>Astigmatism</h3>
+<p>視野を変え、主光線の周囲のメリジオナル方向とサジタル方向の焦点位置を求めます。2本の焦点曲線の分離が非点収差、両者の共通の曲がりが像面湾曲の目安となります。傾いた像面や非対称な系では、方向と基準面を合わせて解釈します。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>見え方</strong></th>
+<th><strong>考えられる意味</strong></th>
+<th><strong>次の確認</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>TとSが離れます</td>
+<td>非点収差が大きくなります</td>
+<td>周辺視野のSpotとMTF</td>
+</tr>
+<tr>
+<td>TとSが同時に曲がります</td>
+<td>最良焦点が平面からずれます</td>
+<td>像面湾曲と焦点掃引</td>
+</tr>
+<tr>
+<td>波長ごとにずれます</td>
+<td>焦点の色依存</td>
+<td>主波長と材料分散</td>
+</tr>
+<tr>
+<td>曲線が欠けます</td>
+<td>光線不達や追跡失敗</td>
+<td>開口、主光線、像面位置</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>三次収差係数との関係</h3>
+<p>System DataのSeidel係数は低次の近似によって収差の発生要因を捉える量です。実光線のSAや非点曲線そのものではありません。大開口、広視野、アフォーカル系では、実光線解析と正規化条件を併用します。</p>

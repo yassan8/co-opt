@@ -1,0 +1,70 @@
+<h1>Optimization</h1>
+<!-- src/app/App.tsx -->
+<h2 id="s3-1">Preparation for Optimization</h2>
+<figure>
+<img src="../images/920423b5cacd.png" alt="Figure 51. The optimization window" loading="lazy">
+<figcaption>
+<p>Figure 51. The optimization window</p>
+</figcaption>
+</figure>
+<p>Click Optimize on the menu bar to open the optimization window. If the variable count is zero, mark the parameters to vary with V in Design Intent. Check the requirements, bounds and method, then click Run inside the window.</p>
+<ol><li>Work with the copied Config. Save the original design.</li>
+<li>Only set the parameters that are necessary, such as curvature, thickness, Gap, etc., to V. Make the minimum and maximum values within a meaningful physical range.</li>
+<li>Ensure that the evaluation of Current is complete, and there are no uncalculated or unknown requirements.</li>
+<li>Choose the Method and Max iterations, then press Run. Read Iteration, Score, Best, Accept/Reject, and Issue.</li>
+</ol>
+<p>Just having the initial Score displayed does not mean the optimization is complete. Apply the best values to recheck the optical system and Requirements. Increasing the number of design variables does not always improve the solution; local minima or failure to find a solution may occur.</p>
+<h2 id="s3-2">Methods of Optimization and Verification After Completion</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Method</strong></th>
+<th><strong>Usage and precautions.</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>KKT-SQP</td>
+<td>Local design updates with constraints. Dependent on finite difference methods and search range settings.</td>
+</tr>
+<tr>
+<td>AL + Gauss-Newton</td>
+<td>Extended Lagrange and approximate updates. Check weights and scale.</td>
+</tr>
+<tr>
+<td>Levenberg-Marquardt</td>
+<td>Updates to minimize residuals. Dependent on initial values and variable terms.</td>
+</tr>
+<tr>
+<td>Coordinate Descent</td>
+<td>Search for variables in different directions. Can be used as a comparison criterion, but becomes slow for large-scale problems.</td>
+</tr>
+<tr>
+<td>Global system and Escape Function.</td>
+<td>Add escape attempts. Not a proof of global optimization.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>Acceptance of Stop and Results</h3>
+<p>“Stop” refers to a request to halt, and it may take some time for the current calculation to be reflected after it is completed. After stopping, check which value, Best or current value, was applied. Do not manually edit the values in the table during optimization. “Auto-render accepted steps” refers to the update displayed on the screen, not the actual convergence determination.</p>
+<h3>Re-calculation before acceptance</h3>
+<p>Re-calculate Spot and MTF using conditions one step more detailed than those used in optimization. Not only check the values reduced during optimization, but also check the peripheral field, different wavelengths, apertures, edges, and air gaps. Clearly define conditions to avoid irregular surface shapes and negative thicknesses.</p>
+<h3>Snapshots</h3>
+<p>With “Export Snapshots”, you can keep intermediate candidates. When comparing candidates, not only consider “Iteration”, but also ensure consistency in Config, requirements, Source/Field, and source versions. The difference between the archived manifest and the JSON of each candidate can be found in the file format section.</p>
+<h2 id="s5-14">Perform optimization.</h2>
+<h3>From preparation to implementation</h3>
+<ol><li>Copy and save the configuration before starting. Ensure that light passes through the entire field of view, and that all required requirements are finite values.</li>
+<li>Set the parameters to be changed in Design Intent to V, and determine the necessary upper and lower limits and scale. Start with a small number of curvatures and gaps.</li>
+<li>In addition to the requirements for image quality, register focal length, total length, marginal thickness, air gap, etc. should be recorded.</li>
+<li>Click Optimize on the menu bar, then Run in the optimization window. Check the score, constraint violations, run status and termination reason.</li>
+<li>After termination, recalculate Spot, OPD, MTF, and Render. Verify and save the results for the entire field of view and all wavelengths.</li>
+</ol>
+<h3>What the solver does</h3>
+<p>Evaluate the impact of variables on the solution using finite difference methods, and update the conditions to improve them. The KKT solver considers equality and inequality constraints, as well as upper and lower limits. It adjusts the update amount using SQP-type subproblems, damping, extended Lagrangian, and line search methods. Avoid dangerous updates and candidates that cannot be tracked, and use the good states that have been retained.</p>
+<p><span class="math display">\[L(x) = F(x) + \mu^{\text{T}}c(x) + \frac{\rho}{2}\left\| c(x) \right\|^{2}\]</span></p>
+<p>This is the conceptual formula for the extended Lagrangian method. F represents the objective function derived from the residuals, c represents the constraints, μ represents the multiplier, and ρ represents the penalty. Do not replace the internal score of the implementation with the display contribution of the Requirements.</p>
+<h3>Conditions for adopting results</h3>
+<p>Local search does not guarantee a globally optimal solution. Results such as variables getting stuck at upper or lower limits, the image plane shifting excessively, or the lens being too thin can indicate insufficient requirements or issues with the initial shape. Results of exploration with fewer rays are re-evaluated at the usual density before adoption.</p>
+<p>Changing the focal position significantly affects the wavefronts and MTF. Compare which parameters change and which requirements improve between different configurations.</p>

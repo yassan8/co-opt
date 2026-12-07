@@ -1,0 +1,150 @@
+<h1>Lens, spacing and surface JSON</h1>
+<h2 id="s6-4">Components of Single-Lens JSON</h2>
+<pre><code>{
+"id": 1,
+"name": "Manual Singlet",
+"schemaVersion": "0.2",
+"blocks": [
+{
+"blockId": "ObjectSurface-1",
+"blockType": "ObjectSurface",
+"parameters": {
+"objectDistanceMode": "INF",
+"objectDistance": 100
+},
+"variables": {}
+},
+{
+"blockId": "Stop-1", "blockType": "Stop",
+"parameters": { "semiDiameter": 5 },
+"variables": {}
+},
+{
+"blockId": "Lens-1", "blockType": "Lens",
+"parameters": {
+"frontRadius": 50, "backRadius": -50,
+"centerThickness": 5, "material": "N-BK7",
+"frontSurfType": "Spherical",
+"backSurfType": "Spherical"
+},
+"aperture": { "front": 6, "back": 6 },
+"variables": {}
+}
+]
+}</code></pre>
+<p>Continue with Gap and ImageSurface in this fragment, and insert them into the configuration array of the project wrapper. blockId should be a value that can be uniquely identified within the configuration. Reusing the same id can lead to ambiguous connections and variable references. The radius and thickness are measured in mm.</p>
+<h2 id="s6-5">JSON Representation of Focal Length and Air Gap</h2>
+<pre><code>{
+"blockId": "Gap-1",
+"blockType": "Gap",
+"parameters": { "thickness": 47.54 },
+"variables": {}
+},
+{
+"blockId": "ImageSurface-1",
+"blockType": "ImageSurface",
+"parameters": {
+"semidiaMode": "Manual",
+"semiDiameter": 8
+},
+"variables": {}
+}</code></pre>
+<p>Gap and AirGap represent the distance between elements. It does not represent the central thickness of the image plane itself. In the case of an ObjectSurface at infinity, objectDistanceMode is INF, and any finite value remaining in objectDistance will not overwrite the current infinity designation.</p>
+<h3>Relationship with the surface number</h3>
+<p>Object becomes Surf 0, Stop becomes Surf 1, Lens front becomes Surf 2, rear becomes Surf 3, and Image becomes Surf 4. Gap represents the expansion of surface 0, but optically, it determines the distance up to the next surface. Do not input the block number as a operand; instead, use the surface number.</p>
+<h3>Meaning of apertures</h3>
+<p>The semi-diameter of the stop is a fixed aperture reference and is not treated as a design variable; there is a normalization involved. The aperture.front/back of the lens represent its respective radii. When using auto apertures, it is necessary to recheck the reflected apertures and aberrations.</p>
+<h2 id="s6-6">Parameters of the lens system block</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Block</strong></th>
+<th><strong>Main parameters and their roles</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Lens</td>
+<td>frontRadius、backRadius、centerThickness、material. Front and back surfaces, as well as internal thickness.</td>
+</tr>
+<tr>
+<td>Paraxial</td>
+<td>Focal length, and if necessary, focalLengthX/Y, etc. Thin-walled inner elements. ThinLens is a compatible name.</td>
+</tr>
+<tr>
+<td>SingleSurface</td>
+<td>Curvature of a single surface, surface type, material, and specifications up to the next surface.</td>
+</tr>
+<tr>
+<td>Doublet</td>
+<td>Composite elements with multiple surfaces, varying thicknesses, and materials.</td>
+</tr>
+<tr>
+<td>Triplet</td>
+<td>Collection of surfaces and materials including three components.</td>
+</tr>
+<tr>
+<td>Mirror</td>
+<td>Reflective surfaces. Different from thick-walled Lenses made of refractive materials.</td>
+</tr>
+<tr>
+<td>CoordTrans</td>
+<td>Eccentricity and inclination. Change the coordinate system of the surface array.</td>
+</tr>
+<tr>
+<td>Stop</td>
+<td>semiDiameter. Fixed aperture basis.</td>
+</tr>
+<tr>
+<td>ObjectSurface</td>
+<td>Object surface at finite distance or INF.</td>
+</tr>
+<tr>
+<td>ImageSurface</td>
+<td>Radius of the image plane and automatic or manual specification.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Parameters are different for each block; not all keys used in the optical calculation will be used. Create and save the actual block on the screen, and use its output as a template. Old names may be normalized.</p>
+<p>Use names from the glass database as materials. Do not confuse the form that retains rindex and abbe with the form that calculates dispersion using material names. There is a separate SubstrateDispersionSpec for the substrate dispersion of physical components.</p>
+<h2 id="s6-7">Saving of surface types and aspherical coefficients</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Surface type.</strong></th>
+<th><strong>Saving and calculation.</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Spherical</td>
+<td>Check the radius of curvature and conic. The assumed behavior of Explicit Spherical and empty spaces may not be the same.</td>
+</tr>
+<tr>
+<td>Aspheric even</td>
+<td>coef1=A4、coef2=A6、…、coef10=A22. It starts with the fourth power of the radius r.</td>
+</tr>
+<tr>
+<td>Aspheric odd</td>
+<td>Odd-order terms for A3, A5, …, A21. Not supported in ZMX exchange.</td>
+</tr>
+<tr>
+<td>Qcon</td>
+<td>Normalized radius and coefficients of the Q basis. Does not exchange with the normal power of r.</td>
+</tr>
+<tr>
+<td>Toric</td>
+<td>Curvature radii of X and Y, and axes. Not treated as rotational symmetry.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p><span class="math display">\[z(r) = \frac{cr^{2}}{1 + \sqrt{1 - (1 + k)c^{2}r^{2}}} + A_{4}r^{4} + A_{6}r^{6} + \cdots\]</span></p>
+<p>The curvature c is the reciprocal of the radius of curvature R.</p>
+<p><span class="math display">\[c = \frac{1}{R}\]</span></p>
+<p>The parameter k is the conic constant. Using mm, the dimension of A4 is mm⁻³, and A6 is mm⁻⁵. When changing length units, convert each aspheric coefficient according to its power of length, along with radius and thickness.</p>
+<p>For the front and back surfaces of the lens, use series such as frontSurfType, backSurfType, frontConic, backConic, frontCoef1, etc. The normalized radius of Qcon may not be the same as the aperture radius. It makes sense to save the explicit specification of the surface type even when the coefficient is 0.</p>
+<p>There is a process for normalizing the spelling of surface types during loading, but it is not possible to reproduce all the physical parameters for unknown surface types. The converted sag is compared among several points.</p>

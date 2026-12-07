@@ -1,0 +1,27 @@
+<h1>Grid distortion</h1>
+<!-- src/app/DistortionAnalysisPage.tsx -->
+<h2 id="s2-15">Grid distortion — setup and procedure</h2>
+<figure>
+<img src="../images/feda05f31294.png" alt="Figure 31. Grid distortion settings" loading="lazy">
+<figcaption>
+<p>Figure 31. Grid distortion settings</p>
+</figcaption>
+</figure>
+<p>Project the 2D field grid onto the image plane and display the shape changes from the ideal grid. In the practical shooting, the Field grid was set to 10.</p>
+<ol><li>Open Grid Distortion from the Analysis menu or Navigator.</li>
+<li>Check the Active Configuration, Source, and Field settings. Open Options and set the Field grid and Options.</li>
+<li>Press “Show”. Wait for the calculation to complete.</li>
+</ol>
+<p>The screenshots show the settings for this singlet: front and rear radii +50 and −50 mm, center thickness 5 mm, N-BK7 glass, stop diameter 10 mm, and a 47.54 mm gap to the image plane. The field angles are 0° and 5°. Most diffraction examples use a 32 × 32 pupil grid to demonstrate the controls.</p>
+<p>Increasing the grid density increases the number of primary ray tracings. For verifying the shape, use a coarse grid; for numerical comparison, use a grid that has converged.</p>
+<h2 id="s2-16">Grid distortion — interpreting the results</h2>
+<figure>
+<img src="../images/d29edcc86c42.png" alt="Figure 32. Grid distortion results" loading="lazy">
+<figcaption>
+<p>Figure 32. Grid distortion results</p>
+</figcaption>
+</figure>
+<p>Check for bulges in the grid lines and deviations from the center. If the surrounding lines are missing, investigate not only distortion but also tracking failures and field deviation.</p>
+<h3>Try different calculation conditions to verify the results.</h3>
+<p>Save the initial results, and next, change only one condition. Limit the wavelength to Primary, change the field from within the axis to outside the axis, or increase the sampling level. Confirm that changes in results correspond to changes in input parameters before modifying the design.</p>
+<p>Since past diagrams may remain after completion, rerun the process after making changes to the input. If the calculation fails, the light ray cannot be tracked, the aperture clips the ray, or there is no reference point, then the numerical value 0 does not have the same meaning. Record the status and any missing values.</p>

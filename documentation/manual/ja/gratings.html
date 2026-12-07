@@ -1,0 +1,95 @@
+<h1>反射型回折格子とRCWA</h1>
+<!-- analysis/grating-response.ts, analysis/rcwa-grating.ts, src/app/BroadbandSettingsPanel.tsx -->
+<h2 id="s4-5">反射格子の設計とモデルを選ぶ（開発版）</h2>
+<figure>
+<img src="../images/c13b4d742316.png" alt="図60 開発版の設計意図で反射格子を含む光路を確認した例。" loading="lazy">
+<figcaption>
+<p>図60　開発版の設計意図で反射格子を含む光路を確認した例。</p>
+</figcaption>
+</figure>
+<p>格子では、回折方向を決める幾何学と、次数別の効率・位相を決める応答モデルを分けて設定します。線密度、次数、入射方向、反射先Cameraの配置を確認します。単位はlines/mmとnmまたはµmの対応を揃えます。</p>
+<p>固定効率は簡単な仮定、分光表は特定条件で測定または計算した応答、scalar-profileは溝形状の位相スクリーン、RCWAは周期構造の電磁場計算です。モデルを変えると結果の意味も変わります。</p>
+<p>Reflection_Grating_RCWAの例題は受光パワーと分散を確認するものです。単一経路のためSystem Checkに「Only one arm reaches the Detector」が出ます。これは二光束の干渉信号を得る条件がないことを示し、反射回折の計算自体が無効という意味ではありません。</p>
+<h2 id="s4-6">RCWAの形状と偏光を入力する（開発版）</h2>
+<figure>
+<img src="../images/f524a2ef32f2.png" alt="図61 開発版の反射格子設定を表示した例。" loading="lazy">
+<figcaption>
+<p>図61　開発版の反射格子設定を表示した例。</p>
+</figcaption>
+</figure>
+<p>Profileで矩形またはブレーズを選び、溝深さ、膜厚、dutyを指定します。Grooved filmとSemi-infinite substrateの複素屈折率を区別します。図はAl膜を掘った矩形であり、凹凸表面を一様に覆った膜とは異なります。</p>
+<p>TEは電場が溝に平行、TMは対応する直交偏光です。全光学系のJones計算ではなく、格子の局所的な偏光基底に関する仮定です。conical incidenceや基底の不整合を無理に単一のTE/TMへ置き換えません。</p>
+<p>Half-orders Nは2N+1のフーリエ次数を使います。収束検査ではN+2、ブレーズではslice数を2倍にした値も比較します。Toleranceは複素振幅差の許容値であり、製品効率の実験誤差を保証する値ではありません。</p>
+<h2 id="s4-7">RCWAの収束を確認する（開発版）</h2>
+<figure>
+<img src="../images/6a62737f9799.png" alt="図62 開発版で偏光別の効率と収束を調べます。" loading="lazy">
+<figcaption>
+<p>図62　開発版で偏光別の効率と収束を調べます。</p>
+</figcaption>
+</figure>
+<p>Check TE / TM efficiency &amp; convergenceを押し、偏光別の反射、透過、吸収残差と対象次数の効率・位相を確認します。Nを増やして複素振幅が安定することを確かめます。特に干渉計ではパワーだけが一致しても位相が不安定なら採用しません。</p>
+<p><span class="math inline">\(A = 1 - R - T\)</span>は残差から定義した吸収であり、金属内部の損失を独立に体積積分した値ではありません。伝搬次数とエバネッセント次数、Rayleighの境界を区別します。未収束の結果はCamera伝搬に使用しない経路があります。</p>
+<p>この例では17の波長と9点の空間サンプルを使っています。最終評価では波長数と空間サンプル数を増やし、受光パワー、位相、画素上の分布がそれぞれ収束することを確認します。</p>
+<h2 id="s5-18">反射回折格子の近似モデル</h2>
+<h3>回折方向と応答モデル</h3>
+<p><span class="math display">\[\frac{m\lambda}{d} = \text{sin}(\alpha) + \text{sin}(\beta)\]</span></p>
+<p>空気中の反射格子について、符号付きの角度を使います。dは格子周期、mは回折次数、αは入射角、βは回折角です。溝密度をlines/mmで表すと、その逆数がmm単位の格子周期になります。リトロー配置ではαとβが等しくなります。次数の符号は格子の局所座標に合わせます。</p>
+<p>反射格子の応答は、従来の設定、分光効率・位相テーブル、scalar-profile、RCWAから選ぶ経路があります。方向を求める幾何学と、各次数へ配分する複素振幅を求める応答計算を分けて考えます。</p>
+<h3>scalar-profileが計算すること</h3>
+<p><span class="math display">\[c_{m} = \int_{0}^{1}{\text{exp}\left( \text{i}\frac{4\pi nz(u)\text{cos}(\alpha)}{\lambda} \right)\text{exp}\left( - \text{i}2\pi mu \right)\text{ d}u}\]</span></p>
+<p><span class="math display">\[\eta_{m} = R\left| c_{m} \right|^{2}\]</span></p>
+<p>矩形溝またはブレーズ溝を薄い反射位相スクリーンとして扱い、1周期内の位相のフーリエ係数を求めます。Rは基板のパワー反射率です。戻り値にはパワーと複素振幅、位相が含まれ、干渉信号の計算に使用します。</p>
+<p>このモデルは偏光、面の影、エバネッセントな結合、実際の金属膜の位相を解きません。ηₘはこの近似のパワー規約であり、厳密な回折効率と同一視しません。微細な金属格子ではRCWAや実測表を検討します。</p>
+<h3>実装関数で確認した例</h3>
+<p>600 nm、600 lines/mm、+1次のLittrow角は10.36976°です。別の例として、600 nm、正入射、duty 0.5、深さ0.15 µm、反射率1の矩形位相格子では、0次のパワーはほぼ0、±1次はそれぞれ0.405285となります。両者は配置条件の異なる独立した例です。</p>
+<h2 id="s5-19">RCWAで格子を評価する</h2>
+<h3>解く問題とモデルの形状</h3>
+<p>RCWAは周期方向の電磁場をフーリエ級数で展開し、層ごとの場の接続から反射・透過の複素振幅を求めます。現行実装は1次元・入射面内の格子で、TEまたはTMを選びます。有限金属膜を掘り込んだ溝と平らな基板を扱い、凹凸に沿って一様に被覆した膜とは形状が異なります。</p>
+<p>計算では散乱行列を連結し、TMには逆誘電率の因子分解を用います。材料は複素誘電率を持ちます。格子方向のkxは入射成分に次数分の波数を加え、各次数の伝搬・非伝搬とパワーフラックスを評価します。</p>
+<h3>設定項目</h3>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>項目</strong></th>
+<th><strong>現行の入力範囲や意味</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Profile</td>
+<td>rectangularまたはblazed</td>
+</tr>
+<tr>
+<td>Duty cycle</td>
+<td>0より大きく1より小さくなります</td>
+</tr>
+<tr>
+<td>Depth / film thickness</td>
+<td>0 ≤ 深さ ≤ 膜厚 ≤ 20 µm</td>
+</tr>
+<tr>
+<td>Polarization</td>
+<td>TEまたはTM</td>
+</tr>
+<tr>
+<td>Half orders</td>
+<td>1〜25 入力値に対して両側次数を展開</td>
+</tr>
+<tr>
+<td>Slices</td>
+<td>1〜64 ブレーズ形状を深さ方向に分割</td>
+</tr>
+<tr>
+<td>Tolerance</td>
+<td>0.00001〜0.05 複素振幅差などの判定値</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>収束とエネルギー</h3>
+<p><span class="math display">\[R = \sum_{}^{}\eta_{\text{reflected}}\]</span></p>
+<p><span class="math display">\[T = \sum_{}^{}\eta_{\text{transmitted}}\]</span></p>
+<p><span class="math display">\[A = 1 - R - T\]</span></p>
+<p>Aは残差として定義した吸収率であり、体積損失を別に積分した値ではありません。solveRcwaVerifiedはhalf ordersを2増やし、ブレーズではsliceを2倍にした結果と比較します。パワーだけでなく複素振幅差も確認するため、位相の収束が干渉計では重要となります。</p>
+<p>1回の差分判定だけで厳密な誤差上限は決まりません。次数と分割数を段階的に増やして安定性を確認します。Rayleighカットオフに正確に一致する条件では計算が停止するため、波長や角度をわずかに変え、両側の収束を確認します。</p>

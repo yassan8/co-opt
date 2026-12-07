@@ -1,0 +1,51 @@
+<h1>Grating response data</h1>
+<!-- analysis/grating-response.ts, analysis/hybrid-design.ts -->
+<h2 id="s6-21">Key for saving lattice response data</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Keys for parameters.</strong></th>
+<th><strong>Meaning</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>gratingResponseModel</td>
+<td>Specify response models such as scalar-profile.</td>
+</tr>
+<tr>
+<td>grooveProfile</td>
+<td>Rectangular or blazed.</td>
+</tr>
+<tr>
+<td>grooveDutyCycle</td>
+<td>Percentage of the trench area occupied by a rectangular groove. Greater than 0 and less than 1.</td>
+</tr>
+<tr>
+<td>grooveDepthUm</td>
+<td>Depth of the rectangular groove in µm. Greater than 0.</td>
+</tr>
+<tr>
+<td>blazeAngleDeg</td>
+<td>Braze angle in deg. The advantageous order changes with symbols.</td>
+</tr>
+<tr>
+<td>substrateReflectivity</td>
+<td>Substrate reflectivity from 0 to 1.</td>
+</tr>
+<tr>
+<td>rcwaGrating</td>
+<td>Combination of film, substrate, groove shape, polarization, order, and convergence determination.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<pre><code>{
+"gratingResponseModel": "scalar-profile",
+"grooveProfile": "rectangular",
+"grooveDutyCycle": 0.5,
+"grooveDepthUm": 0.15,
+"substrateReflectivity": 1
+}</code></pre>
+<p>This fragment is part of the ReflectionGrating parameters. Not a complete part definition including line density, configuration, and order. scalar-profile does not include polarization, multiple reflections, or shadowing. If the response model is different, entering this groove parameter alone will not switch the model.</p>

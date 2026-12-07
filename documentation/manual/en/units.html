@@ -1,0 +1,60 @@
+<h1>Units and coordinates</h1>
+<h2 id="s5-1">Rules for units and coordinates</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Quantity</strong></th>
+<th><strong>Main units</strong></th>
+<th><strong>How to read</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Length and configuration</td>
+<td>mm</td>
+<td>Radius, thickness, OPL, eccentricity, mounting position</td>
+</tr>
+<tr>
+<td>Source wavelength</td>
+<td>µm</td>
+<td>0.5875618 µm = 587.5618 nm</td>
+</tr>
+<tr>
+<td>Wavelength of the mounted light source</td>
+<td>nm</td>
+<td>Central wavelength or spectral distribution of the physical light source</td>
+</tr>
+<tr>
+<td>Angle</td>
+<td>deg</td>
+<td>Slope of the input field, field of view, reflection angle</td>
+</tr>
+<tr>
+<td>Representation of geometric aberrations</td>
+<td>µm or mm</td>
+<td>Confirm units for analysis and operands</td>
+</tr>
+<tr>
+<td>OPD and wavefront coefficients</td>
+<td>µm or waves</td>
+<td>1 wave represents one evaluated wavelength</td>
+</tr>
+<tr>
+<td>Spatial frequency</td>
+<td>lp/mm</td>
+<td>Units equivalent to cycles/mm</td>
+</tr>
+<tr>
+<td>Detector Signal</td>
+<td>W/pixel, Number of Elephants, ADU</td>
+<td>Distinguish between optical quantities and electronic circuit outputs</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>Local and global coordinates</h3>
+<p>The intersection points with surfaces are converted to local coordinates of each surface before proceeding to the next surface. The order of eccentricity, rotation, and coordinate reversal determines the position and orientation of surfaces. The sequence of eccentricity, rotation, and coordinate reversal in CoordTrans determines the position and orientation of surfaces. In tilted detectors or folding systems, local X/Y and global X/Y do not match.</p>
+<p>In assembly models, the world coordinate orientation and ports of components are used. The distance and direction of connections are conditions for creating configurations; they may not necessarily correspond to the actual OPL tracked. Do not judge the correctness of connections solely based on apparent proximity in rendering.</p>
+<h3>Match symbols.</h3>
+<p>Standardize the order of taking the radius symbol, the direction of the surface-to-surface distance, the reflected path direction, and the difference in OPD. In co-opt’s Route Set, subtract the reference optical path OPL from the measured optical path OPL, and add the necessary correction offsets. When converting height to OPD, also check the reflection angle, refractive index, and number of round trips.</p>
