@@ -1,3 +1,4 @@
+import { setEdgeFlatWidth } from '../data/lens-edge-flat';
 import { editCell, exportProject } from './lens-sheet-helpers';
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
@@ -252,4 +253,15 @@ test('flat width edits preserve the mechanical diameter and survive project relo
   await expect(flat).toContainText('1.5');
   await editCell(flat,'0');
   await expect(clear).toContainText('16.5');
+});
+
+test('machining a Q-con flat preserves its normalization radius', ()=>{
+  const row={surfType:'Qcon',semidia:12,qconNrad:undefined as number|undefined};
+  expect(setEdgeFlatWidth(row,2)).toBe(true);
+  expect(row).toMatchObject({semidia:10,edgeFlatWidthMm:2,qconNrad:12});
+  expect(setEdgeFlatWidth(row,12)).toBe(false);
+  expect(row.semidia).toBe(10);
+  expect(setEdgeFlatWidth(row,0)).toBe(true);
+  expect(row.semidia).toBe(12);
+  expect(row).not.toHaveProperty('edgeFlatWidthMm');
 });

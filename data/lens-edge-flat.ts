@@ -18,6 +18,13 @@ export function edgeFlatWidth(face?: Face) {
 export function setEdgeFlatWidth(face: Face, width: number) {
   const outer = Number(face.semidia) + edgeFlatWidth(face);
   if (!supportsEdgeFlat(face) || !Number.isFinite(width) || width < 0 || width >= outer) return false;
+  if (width === edgeFlatWidth(face)) return true;
+  if (String(face.surfType).toLowerCase() === 'qcon') {
+    // Q-con uses the clear radius as its implicit polynomial normalization.
+    // Preserve the original sag when removing material outside the new aperture.
+    const normalization = Number(face.qconNrad ?? face.qconNRadius ?? face.nrad ?? face.NRAD);
+    if (!(Number.isFinite(normalization) && normalization > 0)) face.qconNrad = Number(face.semidia);
+  }
   face.semidia = outer - width;
   if (width === 0) delete face.edgeFlatWidthMm;
   else face.edgeFlatWidthMm = width;
