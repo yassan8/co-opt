@@ -1,3 +1,4 @@
+import { trackAnalysisRun } from '../shared/analysis-result';
 import { primaryTraceRows } from '../../data/optical-subsystems';
 import { uiText, analysisChoice } from '../shared/ui-language';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -663,7 +664,7 @@ export function PsfAnalysisPage() {
           <label className="analysis-window-field"><span>{uiText("Wavefront")}</span><select value={opdMode} onChange={(event) => setOpdMode(event.target.value as any)} title={uiText("Raw preserves wavefront tilt and wavelength-dependent image displacement.")}><option value="raw">{uiText("Preserve P/T (Raw)")}</option><option value="pistonTiltRemoved">{uiText("Remove P/T")}</option><option value="pistonTiltDefocusRemoved">{uiText("Remove P/T/D")}</option></select></label>
           {pipelineBadge ? <span className={`analysis-window-status${pipelineBadge === 'Error' ? ' is-error' : ''}`}>{pipelineBadge}</span> : null}
         </div></details>
-        <button className="analysis-window-primary-action" type="button" title={uiText("Show PSF")} onClick={() => void run()} disabled={busy}>{busy ? uiText("Calculating…") : uiText("Show")}</button>
+        <button className="analysis-window-primary-action" type="button" title={uiText("Show PSF")} data-coopt-action="calculate" onClick={() => trackAnalysisRun(run())} disabled={busy}>{busy ? uiText("Calculating…") : uiText("Show")}</button>
       </div>
       {(busy || !!progressText) ? <ProgressBar value={progress} text={progressText || 'Working...'} /> : null}
       {error ? <div className="analysis-window-error">{error}</div> : null}

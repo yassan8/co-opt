@@ -1,3 +1,5 @@
+import { trackAnalysisRun } from '../shared/analysis-result';
+import { recordAnalysisResult } from '../shared/analysis-result';
 import { uiText, analysisChoice } from '../shared/ui-language';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { PSFPlotter } from '../../evaluation/psf/psf-plot.ts';
@@ -651,6 +653,7 @@ export function ImageSimulationPage() {
       const difference = createImageSimulationDifference(sourceImage, workingImage, 3);
       const differencePercent = calculateImageSimulationDifferencePercent(sourceImage, workingImage);
       const appliedDistortionMaps = simulationMode === 'psf' ? [] : distortionLayers.map((layer) => layer.map);
+      recordAnalysisResult('simulated-image', workingImage);
       setSimulatedImage(workingImage);
       const distortionReachability = summarizeDistortionReachability(appliedDistortionMaps);
       setDifferenceImage(difference);
@@ -817,7 +820,7 @@ export function ImageSimulationPage() {
           <label className="analysis-window-field"><span>{uiText("Kernel support")}</span><select value={kernelSize} onChange={(event) => setKernelSize(Number(event.target.value))}><option value={15}>15×15</option><option value={21}>21×21</option><option value={31}>31×31</option><option value={41}>41×41</option></select></label>
           <p className="image-simulation-options__note">{uiText("Field fit maps the source across the full traced field. Sensor size and Pixel pitch define a centered physical sensor area, and the same width and height are used for distortion coordinates, field-PSF placement, and convolution. USAF 1951 Radial Grid is a 240 × 240 mm native SVG: a central Group −2/−1 pair is surrounded by eight radial and sixteen orthogonal Group 0/1 pairs. Each pair follows the classic imaginary-square layout: the horizontal bars of primary Elements 2–6 share its left edge, the secondary elements share its right edge, and primary Element 1 closes the lower-right corner with its bottom aligned to Element 6. Four binary radial charts sample the field corners; an sRGB color bar and an eleven-step grayscale bar span the upper and lower edges. Frequencies follow 2^(group + (element−1)/6); every tri-bar occupies a 5w × 5w square, with equal bar and space widths. Within each pair, both group headings are 3.75× the coarser Element 1 bar width; primary and secondary element numbers are 2.70× and 1.65×. The calibrated chart remains available for eSFR, USAF and Siemens-star evaluation. Every Source wavelength uses its own distortion map and monochromatic Remove P/T PSF.")}</p>
         </div></details>
-        <button className="analysis-window-primary-action" type="button" disabled={busy || !sourceImage} onClick={() => void run()}>{busy ? 'Simulating…' : 'Simulate'}</button>
+        <button className="analysis-window-primary-action" type="button" disabled={busy || !sourceImage} data-coopt-action="calculate" onClick={() => trackAnalysisRun(run())}>{busy ? 'Simulating…' : 'Simulate'}</button>
         <button className="analysis-window-primary-action" type="button" title={uiText("Save the latest simulated image as PNG")} disabled={busy || !simulatedImage} onClick={() => void downloadSimulatedPng()}>{uiText("Save PNG")}</button>
       </div>
       {(busy || progressText) && (

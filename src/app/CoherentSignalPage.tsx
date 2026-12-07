@@ -1,3 +1,5 @@
+import { trackAnalysisRun } from '../shared/analysis-result';
+import { recordAnalysisResult } from '../shared/analysis-result';
 import { readDarkMode, subscribeAppearance } from '../shared/appearance';
 import { CalibratedCameraScanPanel } from './CalibratedCameraScanPanel';
 import { uiText } from '../shared/ui-language';
@@ -1350,6 +1352,7 @@ export function CoherentSignalPage() {
         }
         setBroadbandComparisons(comparisons);
       }
+      recordAnalysisResult('coherent-signal', { detectorAreas:nextAreaResults, referenceSignals:nextReferenceSignals, surfaceReconstructions:nextSurfaceReconstructions, dualCombReconstructions:nextDualCombReconstructions, routeMetrics:routedResult?.routeMetrics });
       setPsfByDetector(nextPsfByDetector);
       setReferenceSignals(nextReferenceSignals);
       setAreaResults(nextAreaResults);
@@ -1516,7 +1519,7 @@ export function CoherentSignalPage() {
         <button
           className="analysis-window-primary-action"
           type="button"
-          onClick={() => void run('full')}
+          data-coopt-action="calculate" onClick={() => trackAnalysisRun(run('full'))}
           disabled={!compiledSystem?.canRun || progress.running}
           title={!compiledSystem?.canRun ? 'Resolve the System Check errors before running.' : undefined}
         >{uiText("Run")}</button>

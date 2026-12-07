@@ -1,3 +1,4 @@
+import { trackAnalysisRun } from '../shared/analysis-result';
 import { primaryTraceRows } from '../../data/optical-subsystems';
 import { uiText, analysisChoice } from '../shared/ui-language';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -410,7 +411,7 @@ export function WavefrontAnalysisPage() {
           <label className="analysis-window-toggle"><input type="checkbox" checked={zernikeFit} onChange={(event) => setZernikeFit(event.target.checked)} />{uiText("Zernike (calc)")}</label>
           <label className="analysis-window-toggle"><input type="checkbox" checked={removePtd} onChange={(event) => setRemovePtd(event.target.checked)} />{uiText("Remove P/T/D")}</label>
         </div></details>
-        <button className="analysis-window-primary-action" type="button" title={uiText("Show wavefront diagram")} onClick={() => void run()} disabled={busy}>{busy ? uiText("Calculating…") : uiText("Show")}</button>
+        <button className="analysis-window-primary-action" type="button" title={uiText("Show wavefront diagram")} data-coopt-action="calculate" onClick={() => trackAnalysisRun(run())} disabled={busy}>{busy ? uiText("Calculating…") : uiText("Show")}</button>
         <label className="analysis-window-field"><span>{uiText('OpTaliX reference sphere radius (mm)')}</span><input type="number" min="0" step="any" value={optalixRadius} onChange={event => { setOptalixRadius(event.target.value); setOptalixRms(null); }} /></label>
         <button type="button" onClick={() => void runOptalixRms()} disabled={busy || !optalixRadius}>{uiText('Calculate OpTaliX RMS')}</button>
       </div>

@@ -1,0 +1,87 @@
+import { COMMANDS } from './command-engine.ts';
+import { WIN_ANALYSIS_GROUPS } from '../app/analysis-menu.ts';
+
+const operations = {
+  catalog: {}, import: {name:'design.zmx',text:'…'}, export: {format:'zmx'}, command: {text:'LIS'}, configure: {id:1}, save: {},
+  edit: {patch:[{op:'test',path:'/configurations/activeConfigId',value:1}]},
+  operand: {name:'EFL',parameters:{param3:'Y'}}, compute: {name:'opd-rms',parameters:{objectIndex:0,wavelengthUm:0.55,gridSize:33}},
+  analyze: {name:'spot-diagram',options:[]}, optimize: {options:[]},
+  mtf: {example:'z28-400'}, view: {name:'main'}, controls: {}, read: {},
+  set: {target:{label:'…'},value:1}, click: {target:'#…'}, key: {target:'#…',key:'Enter'},
+  pointer: {target:'canvas',event:'pointerdown',properties:{clientX:0,clientY:0}},
+  file: {target:'input[type=file]',input:'design'}, wait: {target:'#…',enabled:true},
+};
+export const calculators = {
+  'spot':'runNativeSpotRaytrace', 'spherical-aberration':'runNativeSphericalAberration',
+  'chief-ray-angle':'runNativeChiefRayAngle', 'paraxial':'runNativeParaxialMetrics', 'seidel':'runNativeSeidel',
+  'astigmatism':'runNativeAstigmatism', 'transverse':'runNativeTransverseAberration',
+  'opd-map':'runNativeOpdMap', 'opd-rms':'runNativeOpdRmsWaves', 'psf':'runNativePsfMap',
+  'mtf':'runNativeMtfMap', 'field-mtf':'runNativeFieldMtfMap','through-focus-mtf':'runNativeThroughFocusMtfMap',
+  'distortion':'runNativeDistortion', 'grid-distortion':'runNativeGridDistortion',
+  'lateral-color':'runNativeMagnificationChromaticAberration',
+};
+
+export function catalog() {
+  return structuredClone({version:1, console:COMMANDS, analyses:WIN_ANALYSIS_GROUPS,
+    operations, calculators:Object.keys(calculators), views:['main','settings','render','optimize','system-data']});
+}
+
+export async function mtfInputs(step, activeModel) {
+  if (step.example === undefined) return {model:step.model ?? activeModel(), conditions:step.conditions};
+  if (step.example !== 'z28-400' || step.model || step.conditions) throw Error('Expected z28-400 example or explicit model and conditions');
+  const read = async name => {
+    const url = import.meta.env.BASE_URL + 'examples/mtf-comparison/' + name + '.json';
+    const response = await fetch(url);
+    if (!response.ok) throw Error('Failed to load ' + name + ': ' + response.status);
+    return response.json();
+  };
+  const [model, conditions] = await Promise.all([read('model'),read('conditions')]);
+  return {model,conditions};
+}
+
+let queue = Promise.resolve();
+export function run(request) {
+  let job;
+  try {
+    if (typeof request === 'string') request = {op:'command',text:request};
+    job = structuredClone(request?.op ? {steps:[request]} : request);
+    if (!Array.isArray(job?.steps) || !job.steps.length) throw Error('Expected a nonempty steps array');
+    for (const step of job.steps) {
+      if (!step || !Object.hasOwn(operations,step.op)) throw Error('Unknown Web operation: ' + step?.op);
+    }
+  } catch (error) { return Promise.resolve({version:1,ok:false,error:String(error?.message ?? error)}); }
+  const execute = async () => {
+    try {
+      const {runWorkflow} = await import('./workflow.mjs');
+      return {version:1,ok:true,...await runWorkflow(job)};
+    } catch (error) { return {version:1,ok:false,error:String(error?.message ?? error)}; }
+  };
+  queue = queue.then(execute,execute);
+  return queue;
+}
+
+const submissions = new Map();
+let nextId = 1;
+function submit(request) {
+  const id = String(nextId++);
+  const entry = {state:'pending'};
+  submissions.set(id,entry);
+  run(request).then(response => {
+    entry.state = response.ok ? 'complete' : 'failed';
+    entry.response = response;
+    const completed = [...submissions].filter(([,item]) => item.state !== 'pending');
+    for (const [oldId] of completed.slice(0,-4)) submissions.delete(oldId);
+  });
+  return {id};
+}
+function status(id) {
+  return {id,state:submissions.get(id)?.state ?? 'unknown'};
+}
+function take(id) {
+  const entry = submissions.get(id);
+  if (!entry?.response) return status(id);
+  submissions.delete(id);
+  return entry.response;
+}
+
+export const webCommands = Object.freeze({version:1,catalog,run,submit,status,take});

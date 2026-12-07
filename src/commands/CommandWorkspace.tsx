@@ -1,3 +1,4 @@
+import JsonCommandPanel from './JsonCommandPanel';
 import { sanitizeRequirementCurrent } from '../../data/table-system-requirements.ts';
 import { displaySurfaceNumber } from '../../data/optical-subsystems';
 import { commandMessage } from '../shared/command-message-language';
@@ -24,7 +25,7 @@ export const FOCUS_SYSTEM_CONSOLE_EVENT = 'coopt:focus-system-console';
 export interface SystemConsoleMessage { id: number; text: string }
 type TranscriptLine = { text: string; tone: 'command' | 'result' | 'error' | 'notice' };
 type HistoryEntry = { command: string; time: number };
-type Tab = 'console' | 'reference' | 'history';
+type Tab = 'console' | 'reference' | 'history' | 'json';
 function stored<T>(key: string, fallback: T): T { try { return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback; } catch { return fallback; } }
 const welcome: TranscriptLine[] = [
   { tone: 'notice', text: 'co-opt  /  SYSTEM CONSOLE' },
@@ -55,7 +56,7 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
     const value = stored<HistoryEntry[]>(HISTORY_KEY, []);
     return Array.isArray(value) ? value.filter(entry => typeof entry?.command === 'string').map(entry => ({ command: entry.command, time: entry.time })).slice(0, 100) : [];
   });
-  const [tab, setTab] = useState<Tab>('console');
+  const [tab, setTab] = useState<Tab>(() => new URLSearchParams(location.search).has('commands') ? 'json' : 'console');
   const [filter, setFilter] = useState('');
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
@@ -106,9 +107,11 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
   useEffect(() => {
     if (autoScroll.current && logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
   }, [transcript, tab]);
-  const execute = async (raw = input) => {
+  const appendToConsole = append;
+  const execute = async (raw = input, output?: TranscriptLine[]) => {
+    const append = (lines: TranscriptLine[]) => { output?.push(...lines); appendToConsole(lines); };
     if (!raw.trim() || busyRef.current) return;
-    busyRef.current = true; setBusy(true); setTab('console'); setCompletionHidden(true); setNotice('');
+    busyRef.current = true; setBusy(true); if (!output) setTab('console'); setCompletionHidden(true); setNotice('');
     autoScroll.current = true;
     append([{ tone: 'command', text: `› ${raw.trim()}` }]);
     setHistory(old => [{ command: raw.trim(), time: Date.now() }, ...old.filter(entry => entry.command !== raw.trim())].slice(0, 100));
@@ -253,8 +256,18 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
         const offset = raw.split('\n').slice(0, error.line - 1).reduce((sum, line) => sum + line.length + 1, 0);
         requestAnimationFrame(() => inputRef.current?.setSelectionRange(offset, offset + (raw.split('\n')[error.line - 1]?.length || 0)));
       }
-    } finally { busyRef.current = false; setBusy(false); if (!analysisOpened) requestAnimationFrame(() => inputRef.current?.focus()); }
+    } finally { busyRef.current = false; setBusy(false); if (!analysisOpened && !output) requestAnimationFrame(() => inputRef.current?.focus()); }
   };
+  useEffect(() => {
+    const host = window as Window & { __cooptConsoleCommand?: (text: string) => Promise<TranscriptLine[]> };
+    host.__cooptConsoleCommand = async text => {
+      if (busyRef.current) throw new Error('Console busy');
+      const output: TranscriptLine[] = [];
+      await execute(text, output);
+      return output;
+    };
+    return () => { delete host.__cooptConsoleCommand; };
+  });
   const inputLines = input.split(/[;\n]/);
   const activeLine = inputLines[inputLines.length - 1] ?? '';
   const completions = completionHidden ? [] : allCompletions && !activeLine.trim() ? COMMANDS.slice(0, 9) : getCommandCompletions(activeLine);
@@ -320,14 +333,15 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
     <section className="command-workspace" aria-label={uiText("System Console")}>
       <header className="command-workspace__header">
         <div className="command-workspace__tabs" role="tablist" aria-label={uiText("Command workspace")}>
-          {([['console', '実行ログ'], ['reference', 'リファレンス'], ['history', '履歴']] as const).map(([value, label]) => <button key={value} role="tab" id={`command-tab-${value}`} aria-controls={`command-panel-${value}`} aria-selected={tab === value} onClick={() => { setTab(value); setFilter(''); }}>{uiText(label)}{value === 'history' && history.length ? <span className="command-workspace__count">{history.length}</span> : null}</button>)}
+          {([['console', '実行ログ'], ['reference', 'リファレンス'], ['history', '履歴'], ['json', 'JSON']] as const).map(([value, label]) => <button key={value} role="tab" id={`command-tab-${value}`} aria-controls={`command-panel-${value}`} aria-selected={tab === value} onClick={() => { setTab(value); setFilter(''); }}>{uiText(label)}{value === 'history' && history.length ? <span className="command-workspace__count">{history.length}</span> : null}</button>)}
         </div>
       </header>
       <>
-        <div className="command-workspace__context"><span className={`command-workspace__status${busy ? ' is-busy' : ''}`} /> <strong title={lens.title}>{lens.title}</strong>
+        {tab !== 'json' && <div className="command-workspace__context"><span className={`command-workspace__status${busy ? ' is-busy' : ''}`} /> <strong title={lens.title}>{lens.title}</strong>
           {lensTarget && <span role="status" aria-label={uiText('LDE target')}>{config?.name} · {targetGroup ? uiText(targetGroup.name) : lensTarget.groupId} · {targetSurface===undefined?uiText('Unused in this configuration'):'S'+targetSurface}</span>}
-          <span>{uiText("surfaces")} {Math.max(0, snapshot.surfaceCount - 2)}</span><span>mm · deg</span><span className="command-workspace__partial">{uiText("Partial compatibility")}</span><span className="command-workspace__contextSpacer" />{busy ? <span role="status">{uiText("Running…")}</span> : <><button onClick={() => scriptInputRef.current?.click()}>{uiText("Open script…")}</button><button onClick={() => setDraft(singletExample())}>{uiText("Singlet example ↗")}</button></>}<input ref={scriptInputRef} type="file" accept=".seq,.mac,.txt,text/plain" hidden aria-label={uiText("Select a command script")} onChange={event => { void openScript(event.target.files?.[0]); event.target.value = ''; }} /></div>
+          <span>{uiText("surfaces")} {Math.max(0, snapshot.surfaceCount - 2)}</span><span>mm · deg</span><span className="command-workspace__partial">{uiText("Partial compatibility")}</span><span className="command-workspace__contextSpacer" />{busy ? <span role="status">{uiText("Running…")}</span> : <><button onClick={() => scriptInputRef.current?.click()}>{uiText("Open script…")}</button><button onClick={() => setDraft(singletExample())}>{uiText("Singlet example ↗")}</button></>}<input ref={scriptInputRef} type="file" accept=".seq,.mac,.txt,text/plain" hidden aria-label={uiText("Select a command script")} onChange={event => { void openScript(event.target.files?.[0]); event.target.value = ''; }} /></div>}
         <div className="command-workspace__content" role="tabpanel" id={`command-panel-${tab}`} aria-labelledby={`command-tab-${tab}`}>
+          <div hidden={tab !== 'json'}><JsonCommandPanel /></div>
           {tab === 'console' && output}
 
           {tab === 'reference' && <div className="command-reference"><div className="command-reference__heading"><input aria-label={uiText("Search commands")} placeholder={uiText("Search by command or purpose…")} value={filter} onChange={event => setFilter(event.target.value)} /><button onClick={() => setDraft('COMPAT')}>{uiText("Check compatibility")}</button></div>
@@ -337,13 +351,13 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
           </div>}
           {tab === 'history' && <div className="command-history"><div className="command-reference__heading"><input aria-label={uiText("Search history")} placeholder={uiText("Search command history…")} value={filter} onChange={event => setFilter(event.target.value)} /><span>{uiText("Select to edit again")}</span></div>{filteredHistory.map((entry, i) => <button key={`${entry.time}-${i}`} onClick={() => { setDraft(entry.command); setTab('console'); }}><span>{new Date(entry.time).toLocaleTimeString(getUiLanguage(), { hour: '2-digit', minute: '2-digit' })}</span><code>{entry.command}</code><small>{uiText("Reuse ↗")}</small></button>)}{!filteredHistory.length && <div className="command-workspace__empty">{uiText("Executed commands appear here.")}</div>}</div>}
         </div>
-        <form className="command-editor" onSubmit={event => { event.preventDefault(); void execute(); }}>
+        {tab !== 'json' && <form className="command-editor" onSubmit={event => { event.preventDefault(); void execute(); }}>
           {!!completions.length && <div className="command-completion" role="listbox" id="command-completions" aria-label={uiText("Command suggestions")}>{completions.map((command, i) => <button key={command.name} id={`command-completion-${i}`} type="button" role="option" aria-selected={completionIndex === i} className={completionIndex === i ? 'is-selected' : ''} onMouseDown={event => event.preventDefault()} onClick={() => complete(completionName(command))}><code>{completionName(command)}</code><span>{uiText(command.description)}</span><kbd>Tab</kbd></button>)}</div>}
           <label htmlFor="system-text-window-command" className="command-editor__prompt" title={`${uiText('Current surface')} S${session.surface}`}><span>›</span></label>
           <textarea ref={inputRef} id="system-text-window-command" aria-label={uiText("Optical command input")} aria-describedby="command-input-hint" aria-controls={completions.length ? 'command-completions' : undefined} aria-expanded={!!completions.length} aria-autocomplete="list" aria-activedescendant={completionIndex >= 0 && completions.length ? `command-completion-${completionIndex}` : undefined} rows={Math.min(5, Math.max(1, input.split('\n').length))} value={input} readOnly={busy} placeholder={selectedTransform ? `SUR ${selectedLabel}` : `RADIUS ${selectedLabel} 50 ${uiText('or')} RDY 50`} spellCheck={false} autoComplete="off" onChange={event => { setInput(event.target.value); setCompletionHidden(false); setCompletionIndex(-1); setAllCompletions(false); historyPosition.current = -1; }} onKeyDown={onEditorKeyDown} />
           <button type="submit" className="command-editor__run" disabled={busy || !input.trim()}>{uiText(busy ? 'Running' : 'Run')}<kbd>↵</kbd></button>
-        </form>
-        <footer className="command-workspace__footer" id="command-input-hint"><span>{uiText(activeSpec ? activeSpec.description : 'Enter 実行 · Shift+Enter 改行 · Tab 補完 · ↑↓ 履歴 · Ctrl+R 履歴検索')}</span><span>{rows.length ? selectedLabel : uiText('No surface')} · mm / deg</span></footer>
+        </form>}
+        {tab !== 'json' && <footer className="command-workspace__footer" id="command-input-hint"><span>{uiText(activeSpec ? activeSpec.description : 'Enter 実行 · Shift+Enter 改行 · Tab 補完 · ↑↓ 履歴 · Ctrl+R 履歴検索')}</span><span>{rows.length ? selectedLabel : uiText('No surface')} · mm / deg</span></footer>}
       </>
     </section>
   );

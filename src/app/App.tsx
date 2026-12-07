@@ -1,3 +1,4 @@
+import { trackAnalysisRun } from '../shared/analysis-result';
 import { WIN_ANALYSIS_GROUPS, WIN_ANALYSIS_ITEMS } from './analysis-menu';
 import { traversePrescription } from '../../optical/traverse-prescription';
 import { layoutVisibilityEvent, layoutVisibilityKey, readLayoutVisibility, type LayoutFeature } from './optical-layout-visibility';
@@ -11630,7 +11631,7 @@ const collectLegacyCrossRays = async (
 
         <div className="optimize-progress-actions">
           <div className="optimize-progress-action-group">
-            <button type="button" className="optimize-progress-button is-primary" disabled={optRunning} onClick={() => { void runOptimize(); }}>{uiText("Run")}</button>
+            <button type="button" className="optimize-progress-button is-primary" disabled={optRunning} data-coopt-action="calculate" onClick={() => trackAnalysisRun(runOptimize())}>{uiText("Run")}</button>
             <button type="button" className="optimize-progress-button is-danger" disabled={!optRunning} onClick={requestOptimizeStop}>{uiText("Stop")}</button>
           </div>
           <button type="button" className="optimize-progress-button" disabled={optRunning} onClick={() => { void exportEscapeSnapshots(); }}>{uiText("Export Snapshots")}</button>
@@ -11911,7 +11912,7 @@ const collectLegacyCrossRays = async (
           <button
             type="button"
             className="analysis-window-primary-action"
-            onClick={rerenderAstigmatism}
+            data-coopt-action="calculate" onClick={() => trackAnalysisRun(rerenderAstigmatism())}
             disabled={astigBusy}
           >
             {astigBusy ? 'Rendering...' : uiText("Show")}
@@ -12271,7 +12272,7 @@ const collectLegacyCrossRays = async (
         <div className="render-window-page">
           <div className="render-window-commandbar window-commandbar">
             <div className="window-segmented-control" role="group" aria-label={uiText("Render view")}>
-              <button type="button" aria-pressed={renderViewMode === '3D'} onClick={() => { void handleRenderDraw(); }}>3D</button>
+              <button type="button" aria-pressed={renderViewMode === '3D'} data-coopt-action="render-3d" onClick={() => trackAnalysisRun(handleRenderDraw())}>3D</button>
               <button type="button" aria-pressed={renderViewMode === 'XZ'} onClick={() => { void handleViewXZ(); }}>X-Z</button>
               <button type="button" aria-pressed={renderViewMode === 'YZ'} onClick={() => { void handleViewYZ(); }}>Y-Z</button>
             </div>

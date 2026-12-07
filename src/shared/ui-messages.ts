@@ -1,5 +1,10 @@
 // English source labels and their Japanese interface equivalents.
 export const uiMessages: Record<string, string> = {
+  "Command list": "コマンド一覧",
+  "Save JSON": "JSONを保存",
+  "Run JSON": "JSONを実行",
+  "JSON result": "JSON結果",
+  "JSON request": "JSONリクエスト",
   "Configuration comparison": "構成比較",
   "Differences only": "差分のみ",
   "No differences in this optical system.": "この光学系の構成間に差分はありません。",

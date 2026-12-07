@@ -1,3 +1,4 @@
+import { webCommands } from './commands/web-api.mjs';
 import { uiText } from './shared/ui-language';
 import React from "react";
 import ReactDOM from "react-dom/client";
@@ -135,6 +136,7 @@ const bootReactApp = () => {
   window.dispatchEvent(new CustomEvent('coopt:react-mounted'));
 };
 
+if (window === window.top) Object.defineProperty(window, 'coopt', {value:webCommands, configurable:true});
 installAppearance();
 bootReactApp();
 

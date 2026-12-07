@@ -1,3 +1,4 @@
+import { trackAnalysisRun } from '../shared/analysis-result';
 import { uiText } from '../shared/ui-language';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Plotly from 'plotly.js-dist-min';
@@ -720,7 +721,7 @@ export function DistortionAnalysisPage({ type }: { type: DistortionAnalysisType 
             )}
           </div>
         </details>
-        <button className="analysis-window-primary-action" type="button" onClick={type === 'distortion' ? handleRenderDistortion : handleRenderGrid} disabled={progressVisible}>
+        <button className="analysis-window-primary-action" type="button" data-coopt-action="calculate" onClick={() => trackAnalysisRun(type === 'distortion' ? handleRenderDistortion() : handleRenderGrid())} disabled={progressVisible}>
           {progressVisible ? uiText("Calculating…") : uiText("Show")}
         </button>
         {backendInfo ? <span className="analysis-window-status">{backendInfo}</span> : null}

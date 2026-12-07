@@ -95,3 +95,11 @@
  .command-history > button { grid-template-columns: 50px minmax(0, 1fr); }
  .command-history > button small { display: none; }
 }
+
+.command-json { display: grid; gap: 6px; padding: 10px; }
+.command-json__tools { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+.command-json__tools label { margin-right:auto; font-weight:600; }
+.command-json textarea { width:100%; min-height:5em; padding:6px; border:1px solid var(--cw-border); background:var(--cw-bg); color:var(--cw-text); font:12px/1.5 Consolas, monospace; resize:vertical; }
+.command-json #coopt-json-result { min-height:8em; }
+.command-json__tools button { border-color:var(--cw-border); }
+.command-json__tools .command-json__run { background:var(--cw-accent); color:white; }
