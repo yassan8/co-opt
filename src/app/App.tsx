@@ -7832,7 +7832,7 @@ const collectLegacyCrossRays = async (
             rayCollectMs += performance.now() - collectStartMs;
             if (compareRays.length > 0 && typeof w.drawSectionPlaneRays === 'function') {
               const drawStartMs = performance.now();
-              w.drawSectionPlaneRays(compareRays, group, axis, projectSectionRays);
+              w.drawSectionPlaneRays(compareRays, group, axis, projectSectionRays, entry.rows);
               rayDrawMs += performance.now() - drawStartMs;
             }
           }
@@ -7924,7 +7924,7 @@ const collectLegacyCrossRays = async (
         } catch (_) {}
         if (sectionRays.length > 0 && typeof w.drawSectionPlaneRays === 'function') {
           const drawStartMs = performance.now();
-          w.drawSectionPlaneRays(sectionRays, sceneForDraw, axis, projectSectionRays);
+          w.drawSectionPlaneRays(sectionRays, sceneForDraw, axis, projectSectionRays, rowsForRender);
           rayDrawMs += performance.now() - drawStartMs;
         }
       }
@@ -8331,7 +8331,7 @@ const collectLegacyCrossRays = async (
         }
         if (legacyCrossRays.length > 0 && typeof w.drawCrossBeamRays === 'function') {
           const rayDrawStartMs = performance.now();
-          w.drawCrossBeamRays(legacyCrossRays, sceneForDraw);
+          w.drawCrossBeamRays(legacyCrossRays, sceneForDraw, undefined, false, rowsForRender);
           try {
             let sceneRayObjectCount = 0;
             traversePrescription(sceneForDraw, (child: any) => {

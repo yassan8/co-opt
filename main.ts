@@ -130,7 +130,8 @@ import { showMTFDiagram, showThroughFocusMTFDiagram, showFieldMTFDiagram, showMT
 import { fitZernikeWeighted, reconstructOPD, getZernikeName } from './evaluation/wavefront/zernike-fitting.ts';
 import { calculateOPDWithZernike, displayZernikeAnalysis, exportZernikeAnalysisJSON } from './evaluation/wavefront/opd-zernike-analysis.ts';
 import { generateCrossBeam, generateFiniteSystemCrossBeam, RayColorSystem, clearFiniteCrossBeamCaches } from './raytracing/generation/gen-ray-cross-finite.ts';
-import { generateInfiniteSystemCrossBeam, RayColorSystem as InfiniteRayColorSystem, clearInfiniteCrossBeamCaches } from './raytracing/generation/gen-ray-cross-infinite.ts';
+import { detectConjugateType } from './utils/conjugate-detection.ts';
+import { resolveInfiniteObjectInitialZ, generateInfiniteSystemCrossBeam, RayColorSystem as InfiniteRayColorSystem, clearInfiniteCrossBeamCaches } from './raytracing/generation/gen-ray-cross-infinite.ts';
 // Distortion analysis
 import { calculateDistortionData } from './evaluation/aberrations/distortion.ts';
 import { plotDistortionPercent, generateDistortionPlots, plotGridDistortion, generateGridDistortionPlot } from './evaluation/aberrations/distortion-plot.ts';
@@ -3848,7 +3849,7 @@ const startApplicationOnce = (() => {
                         (window as any).__cooptRenderSnapshotRayCount = rayCount;
                         console.log('Stored draw-cross rays for overlay:', window.currentDrawCrossRays.length);
                         
-                        drawCrossBeamRays(allRays, scene);
+                        drawCrossBeamRays(allRays, scene, undefined, false, opticalSystemRows);
                     } else {
                         setCurrentDrawCrossRays([]);
                         try {
@@ -3984,10 +3985,25 @@ export {
     getWASMSystem
 };
 
+// Infinite-object trace origins depend on the aiming method and pupil sample.
+function layoutPathFromEntrancePlane<T extends { x: number; y: number; z: number }>(path: T[], planeZ: number | null): T[] {
+    if (planeZ === null || path.length < 2) return path;
+    const [start, hit] = path;
+    if (!start || !hit) return path;
+    const dz = hit.z - start.z;
+    if (start.z === planeZ || Math.abs(dz) < 1e-12) return path;
+    const distanceRatio = (planeZ - hit.z) / dz;
+    if (!Number.isFinite(distanceRatio) || distanceRatio >= 0) return path;
+    // Slide the display endpoint along the incident ray. Keep every surface hit.
+    const x = hit.x + distanceRatio * (hit.x - start.x);
+    const y = hit.y + distanceRatio * (hit.y - start.y);
+    return [{ ...start, x, y, z: planeZ }, ...path.slice(1)];
+}
+
 /**
  * Draw cross beam rays in the 3D scene (複数Object対応)
  */
-function drawCrossBeamRays(tracedRays, targetScene, sectionAxis?: SectionAxis, projectSectionRays = false) {
+function drawCrossBeamRays(tracedRays, targetScene, sectionAxis?: SectionAxis, projectSectionRays = false, opticalSystemRows?: any[]) {
     // Prefer explicit scene; fall back to app-config getter
     const scene = targetScene || getScene?.();
     
@@ -4087,15 +4103,17 @@ function drawCrossBeamRays(tracedRays, targetScene, sectionAxis?: SectionAxis, p
         return;
     }
 
-    const rows = getOpticalSystemRows?.() || [];
+    const rows = opticalSystemRows ?? getOpticalSystemRows?.() ?? [];
     const stopSurfaceIndex = rows.findIndex((row: any) => {
         const objectType = String(row?.['object type'] ?? row?.object ?? '').trim().toLowerCase();
         const surfaceType = String(row?.surfType ?? row?.type ?? '').trim().toLowerCase();
         return objectType === 'stop' || objectType === 'sto' || surfaceType === 'stop' || surfaceType === 'sto';
     });
+    const stopCenter = stopSurfaceIndex >= 0 ? calculateSurfaceOrigins(rows)?.[stopSurfaceIndex]?.origin : null;
+    const entranceZ = detectConjugateType(rows) === 'infinite'
+        ? resolveInfiniteObjectInitialZ(rows, Number(rows[0].objectRenderDistance), stopCenter)
+        : null;
     if (stopSurfaceIndex >= 0) {
-        const origins = calculateSurfaceOrigins(rows);
-        const stopCenter = origins?.[stopSurfaceIndex]?.origin;
         const stopHitsByObject = new Map<number, any[]>();
         tracedRays.forEach((rayData) => {
                 const path = Array.isArray(rayData?.rayPath) ? rayData.rayPath : rayData?.rayPathToTarget;
@@ -4291,9 +4309,10 @@ function drawCrossBeamRays(tracedRays, targetScene, sectionAxis?: SectionAxis, p
             // 光線パスを描画（正しいパラメータで呼び出し）
             // Only the display coordinates are projected. Stop hits and trace reports use the physical path.
             const hiddenCoordinate = sectionAxis === 'XZ' ? 'y' : 'x';
+            const layoutPath = layoutPathFromEntrancePlane(rayPath, entranceZ);
             const displayPath = sectionAxis && projectSectionRays
-                ? rayPath.map(point => ({ ...point, [hiddenCoordinate]: 0 }))
-                : rayPath;
+                ? layoutPath.map(point => ({ ...point, [hiddenCoordinate]: 0 }))
+                : layoutPath;
             drawRayWithSegmentColors(displayPath, objectId, index, scene);
         });
 

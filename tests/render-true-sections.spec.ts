@@ -65,7 +65,7 @@ for(const anisotropic of [false,true]) {
         const scene=window.scene??window.getScene?.();
         if(!scene)return null;
         const report={mode:scene.userData.renderSectionAxis??'3D',layoutAxis:scene.getObjectByName('coopt-optical-subsystems')?.userData.sectionAxis,
-          edge7:[] as number[],meshFlat:false,fieldChief:null as number|null,rays:0,profiles:0,solid:0,offPlane:0,wrongAxis:0,stop:0,edge:0,profile:0,sag:0,stopTips:[] as number[]};
+          entranceZ:[] as number[],edge7:[] as number[],meshFlat:false,fieldChief:null as number|null,rays:0,profiles:0,solid:0,offPlane:0,wrongAxis:0,stop:0,edge:0,profile:0,sag:0,stopTips:[] as number[]};
         scene.traverseVisible(object=>{
           if(!object.layers.test((window.camera??window.getCamera?.()).layers))return;
           const {type,profileType,direction,isRayLine,layoutFeature,surfaceIndex}=object.userData;
@@ -74,6 +74,9 @@ for(const anisotropic of [false,true]) {
           const attributes=object.geometry?.getAttribute?.('position');
           if(!artifact||!attributes)return;
           if(ray)report.rays++;
+          if (isRayLine && /-obj\d+-ray/.test(String(object.userData.objectId))) {
+            report.entranceZ.push(attributes.getZ(0));
+          }
           if(type==='surfaceProfile' && surfaceIndex===8 && profileType===axis) {
             const get=axis==='XZ'?'getX':'getY';
             report.edge7=[Math.abs(attributes[get](0)),Math.abs(attributes[get](1)),Math.abs(attributes.getZ(0)-attributes.getZ(1))];
@@ -123,7 +126,10 @@ for(const anisotropic of [false,true]) {
           .toBeCloseTo(axis === 'XZ' ? 0 : 21.6, 4);
         expect((await read(axis))?.edge7).toEqual([16.5,14,0]);
       }
-      sections.push((await read(axis))!);
+      const section = (await read(axis))!;
+      expect(section.entranceZ.length).toBeGreaterThan(1);
+      expect(new Set(section.entranceZ).size).toBe(1);
+      sections.push(section);
       await page.screenshot({path:test.info().outputPath(label+'.png')});
     }
     if(anisotropic){
@@ -201,6 +207,9 @@ for(const anisotropic of [false,true]) {
       await expect.poll(async()=>(await read('YZ'))?.fieldChief).toBeCloseTo(21.6,4);
       await expect.poll(async()=>(await read('YZ'))?.meshFlat).toBe(true);
     }
+    const starts3D = (await read('YZ'))!.entranceZ;
+    expect(starts3D.length).toBeGreaterThan(1);
+    expect([...new Set(starts3D)]).toEqual([sections[0].entranceZ[0]]);
     await page.screenshot({path:test.info().outputPath('3D.png')});
   });
 }
