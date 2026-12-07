@@ -456,7 +456,7 @@ function cooptNormalizeOpticalSystemRows(rows: any[]): any[] {
     });
 }
 
-function cooptResolveInfiniteObjectInitialZ(opticalSystemRows, renderDist, stopCenter) {
+export function resolveInfiniteObjectInitialZ(opticalSystemRows, renderDist, stopCenter) {
     if (typeof renderDist === 'number' && Number.isFinite(renderDist) && renderDist > 0) {
         return -Math.abs(renderDist);
     }
@@ -1996,7 +1996,7 @@ export function generateInfiniteSystemCrossBeam(opticalSystemRows, objectAngles,
             try {
                 const objectRow = opticalSystemRows && opticalSystemRows[0];
                 const renderDist = (objectRow && typeof objectRow.objectRenderDistance === 'number') ? objectRow.objectRenderDistance : 0;
-                const initialZ = cooptResolveInfiniteObjectInitialZ(opticalSystemRows, renderDist, stopSurfaceInfo?.center);
+                const initialZ = resolveInfiniteObjectInitialZ(opticalSystemRows, renderDist, stopSurfaceInfo?.center);
                 const dzToStop = (stopSurfaceInfo?.center?.z ?? 0) - initialZ;
                 const dx = direction?.i ?? 0;
                 const dy = direction?.j ?? 0;
@@ -2543,7 +2543,7 @@ export function findInfiniteSystemChiefRayOrigin(direction, stopCenter, stopSurf
     // Use objectRenderDistance from Object row for INF objects (positive value converted to negative Z)
     const objectRow = opticalSystemRows && opticalSystemRows[0];
     const renderDist = (objectRow && typeof objectRow.objectRenderDistance === 'number') ? objectRow.objectRenderDistance : 0;
-    const initialZ = cooptResolveInfiniteObjectInitialZ(opticalSystemRows, renderDist, stopCenter);
+    const initialZ = resolveInfiniteObjectInitialZ(opticalSystemRows, renderDist, stopCenter);
 
     const stopX = Number.isFinite(stopCenter?.x) ? stopCenter.x : 0;
     const stopY = Number.isFinite(stopCenter?.y) ? stopCenter.y : 0;
