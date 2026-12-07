@@ -4,7 +4,7 @@ import { activateConfiguration } from '../../ui/configuration-handlers';
 import { primaryTraceRows } from '../../data/optical-subsystems';
 import { isCurrentProject } from '../../data/project-format';
 import { controls, locate, renderFrame, runView, setControl, snapshot, until } from './workflow-view.mjs';
-import {catalog, calculators, mtfInputs} from './web-api.mjs';
+import {catalog, calculators} from './web-api.mjs';
 import {runFieldMtf} from './field-mtf-job.mjs';
 import {captureValue} from './workflow-capture.mjs';
 
@@ -50,10 +50,12 @@ function edit(project, patch) {
   }
 }
 
-export async function runWorkflow(job) {
+export async function runWorkflow(job, options) {
   const timeout = job.timeoutMs ?? timeoutDefault;
   if (!Number.isFinite(timeout) || timeout <= 0) throw new Error('Invalid timeoutMs');
-  await until(()=>window.__loadAllDataObjectIntoApp && window.loadSystemConfigurations && window.__cooptConsoleCommand, 'co-opt application', timeout);
+  if (job.model || job.steps.some(step => step.op !== 'mtf' || (!step.model && !step.example))) {
+    await until(()=>window.__loadAllDataObjectIntoApp && window.loadSystemConfigurations && window.__cooptConsoleCommand, 'co-opt application', timeout);
+  }
   if (job.model) await load(job.model);
   const frame = document.createElement('iframe');
   frame.setAttribute('aria-hidden','true');
@@ -83,8 +85,7 @@ export async function runWorkflow(job) {
           break;
         }
         case 'mtf': {
-          const {model,conditions}=await mtfInputs(step,buildAllDataForExport);
-          data=await runFieldMtf(model,conditions,job.timeoutMs ?? 3600000);
+          data=await runFieldMtf(step,buildAllDataForExport,job.timeoutMs ?? 3600000,options);
           break;
         }
         case 'import': {

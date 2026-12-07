@@ -1,5 +1,9 @@
 // English source labels and their Japanese interface equivalents.
 export const uiMessages: Record<string, string> = {
+  "Field points": "像高の計算点",
+  "Completed": "完了",
+  "Cancelled": "キャンセル済み",
+  "Failed": "失敗",
   "Command list": "コマンド一覧",
   "Save JSON": "JSONを保存",
   "Run JSON": "JSONを実行",
