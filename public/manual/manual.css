@@ -52,7 +52,23 @@ header {
   background: var(--paper);
   border-bottom: 1px solid var(--line);
 }
+.brand,
+.manual-heading {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+.manual-logo {
+  width: 2.5rem;
+  height: 2.5rem;
+  flex: none;
+}
+:root[data-theme="dark"] .manual-logo {
+  background: #fff;
+  border-radius: 0.25rem;
+}
 .brand {
+  white-space: nowrap;
   font:
     700 1.1rem/1.2 "Segoe UI",
     sans-serif;
@@ -60,7 +76,7 @@ header {
   color: var(--ink);
   text-decoration: none;
 }
-.brand span {
+.brand .manual-word {
   font-weight: 400;
 }
 .languages {
@@ -311,6 +327,13 @@ math[display="block"] {
   }
   .app {
     font-size: 0.75rem;
+  }
+  .brand {
+    gap: 0.25rem;
+  }
+  .brand .manual-logo {
+    width: 1.9rem;
+    height: 1.9rem;
   }
   header {
     gap: 0.35rem;
