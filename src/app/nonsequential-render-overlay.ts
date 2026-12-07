@@ -805,7 +805,7 @@ export function drawNonSequentialOverlay(scene: THREE.Scene, payload: OverlayPay
   for (const item of payload.design.components) addComponent(group, payload.design, item.id);
   if (options.showConnections === true) addConnectionOverlay(group, payload.design, options.selectedConnectionId, effectiveSelectedRouteId, options.showLabels === true);
   const sectionAxis=scene.userData.renderSectionAxis as SectionAxis|undefined;
-  if(sectionAxis) restrictOpticalGroupToSection(group,sectionAxis);
+  if(sectionAxis) restrictOpticalGroupToSection(group,sectionAxis,scene.userData.projectSectionRays !== false);
   scene.add(group);
   const renderer = (window as any).renderer ?? (typeof (window as any).getRenderer === 'function' ? (window as any).getRenderer() : null);
   const camera = (window as any).camera ?? (typeof (window as any).getCamera === 'function' ? (window as any).getCamera() : null);
@@ -1034,7 +1034,8 @@ export function installNonSequentialRenderOverlay(): () => void {
         return;
       }
       const sectionAxis=scene.userData.renderSectionAxis as SectionAxis|undefined;
-      const signature = JSON.stringify([config?.id, groups, config?.subsystemConnections, config?.interferometerPrescription?.design, showConnections,sectionAxis]);
+      const projectRays = !!sectionAxis && scene.userData.projectSectionRays !== false;
+      const signature = JSON.stringify([projectRays, config?.id, groups, config?.subsystemConnections, config?.interferometerPrescription?.design, showConnections,sectionAxis]);
       if (previous && (signature !== subsystemSignature || !groups.length)) {
         scene.remove(previous);
         disposeObject(previous);
@@ -1058,7 +1059,7 @@ export function installNonSequentialRenderOverlay(): () => void {
       if (!latestPayload) clearNonSequentialOverlay();
       if (layout) {
         if(sectionAxis && (previous!==layout || nextRays!==layout.userData.sectionRaySignature)){
-          restrictOpticalGroupToSection(layout,sectionAxis);
+          restrictOpticalGroupToSection(layout,sectionAxis,projectRays);
           layout.userData.sectionRaySignature=nextRays;
         }
         layout.userData.sectionAxis=sectionAxis;

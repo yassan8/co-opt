@@ -1,3 +1,4 @@
+import { edgeFlatWidth } from '../data/lens-edge-flat';
 import * as THREE from 'three';
 import { STLExporter } from 'three/examples/jsm/exporters/STLExporter.js';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -273,7 +274,7 @@ function prepareSurfaceMesh(object: THREE.Mesh, outline?: THREE.Vector3[]): Surf
   const cleanedOutline = cleanClosedLoop(Array.isArray(outline) ? outline : []);
   // A concave boundary is authoritative: replacing it with a generic circular
   // or rectangular guide would fill an L-shaped notch or another real cutout.
-  const rimExtendsBoundary = !loopHasConcaveTurn(meshBoundary)
+  const rimExtendsBoundary = !object.userData.edgeFlatWidthMm && !loopHasConcaveTurn(meshBoundary)
     && outlineAddsGeometry(meshBoundary, cleanedOutline);
   const rim = rimExtendsBoundary ? cleanedOutline : meshBoundary;
   return { surfaceIndex0, geometry, positions, triangles, boundary, rim, rimExtendsBoundary, center, color };
@@ -394,7 +395,7 @@ function readNominalSemiDiameter(row: any): number | null {
   const values = [row?.semidia, row?.semiDia, row?._semidia, row?.semiDiameter, row?.apertureRadius];
   for (const value of values) {
     const parsed = Number(value);
-    if (Number.isFinite(parsed) && parsed > 0) return Math.abs(parsed);
+    if (Number.isFinite(parsed) && parsed > 0) return Math.abs(parsed) + edgeFlatWidth(row);
   }
   return null;
 }

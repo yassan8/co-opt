@@ -1,3 +1,4 @@
+import { edgeFlatWidth } from '../data/lens-edge-flat';
 import * as THREE from 'three';
 import { OrbitControls } from 'OrbitControls';
 import { getLegacyWasmAsphericSagFn } from '../core/wasm-service.ts';
@@ -828,6 +829,7 @@ export function drawLensSurfaceWithOrigin(scene, params, origin = {x: 0, y: 0, z
   const { width: apertureWidth, height: apertureHeight } = renderApertureDimensions(params);
 
   const { halfX, halfY } = renderApertureHalfExtents(params, semidia);
+  const flat = edgeFlatWidth(params);
   const positions = [];
   const indices = [];
 
@@ -915,9 +917,11 @@ export function drawLensSurfaceWithOrigin(scene, params, origin = {x: 0, y: 0, z
     for (let i = 0; i <= segments; i++) {
       const theta = (i / segments) * 2 * Math.PI;
       for (let j = 0; j <= segments; j++) {
-        const x = halfX * j / segments * Math.cos(theta);
-        const y = halfY * j / segments * Math.sin(theta);
-        const r = Math.hypot(x, y);
+        const radialFraction = flat && j === segments ? (semidia + flat) / semidia
+          : j / (flat ? segments - 1 : segments);
+        const x = halfX * radialFraction * Math.cos(theta);
+        const y = halfY * radialFraction * Math.sin(theta);
+        const r = flat ? Math.min(semidia, Math.hypot(x, y)) : Math.hypot(x, y);
         let z = isIdealThinLens ? 0 : asphericSurfaceZ(r, paramsForZ, resolvedMode);
         if (!isFinite(z)) z = 0;
         
@@ -1012,6 +1016,7 @@ export function drawLensSurfaceWithOrigin(scene, params, origin = {x: 0, y: 0, z
     type: 'lensSurface',
     isLensSurface: true,
     surfaceType: '3DSurface',
+    edgeFlatWidthMm: flat,
     surfaceIndex0: Number.isInteger(Number(params?.__cooptSurfaceIndex0)) ? Number(params.__cooptSurfaceIndex0) : undefined,
   };
   scene.add(mesh);
@@ -2437,7 +2442,7 @@ export function drawLensCrossSectionWithSurfaceOrigins(scene, rows, surfaceOrigi
         else if (surfTypeNorm.includes('odd')) mode = 'odd';
       } catch (_) {}
 
-      const r = Math.sqrt(x * x + y * y);
+      const r = edgeFlatWidth(surf) ? Math.min(Number(surf.semidia), Math.hypot(x, y)) : Math.hypot(x, y);
       const z = asphericSurfaceZ(r, asphericParams, mode);
       return Number.isFinite(z) ? z : 0;
     };
@@ -2518,8 +2523,8 @@ export function drawLensCrossSectionWithSurfaceOrigins(scene, rows, surfaceOrigi
             const endOrigin = surfaceOrigins[nextSurfaceIndex];
             
             if (startOrigin && endOrigin && startOrigin.origin && endOrigin.origin) {
-              const startSemidia = __coopt_getSemidiaMm(currentSurf) ?? 0;
-              const endSemidia = __coopt_getSemidiaMm(nextSurf) ?? 0;
+              const startSemidia = (__coopt_getSemidiaMm(currentSurf) ?? 0) + edgeFlatWidth(currentSurf);
+              const endSemidia = (__coopt_getSemidiaMm(nextSurf) ?? 0) + edgeFlatWidth(nextSurf);
                 
                 if (startSemidia > 0 && endSemidia > 0) {
                     // sag計算関数（非球面・Toric対応）
@@ -2571,7 +2576,7 @@ export function drawLensCrossSectionWithSurfaceOrigins(scene, rows, surfaceOrigi
                           const surfTypeNorm = String(surf?.surfType ?? surf?.type ?? '').trim().toLowerCase();
                           const mode = surfTypeNorm.includes('qcon') ? 'qcon' : (surfTypeNorm.includes('odd') ? 'odd' : 'even');
                         
-                        const r = Math.sqrt(x * x + y * y);
+                        const r = edgeFlatWidth(surf) ? Math.min(Number(surf.semidia), Math.hypot(x, y)) : Math.hypot(x, y);
                           return asphericSurfaceZ(r, asphericParams, mode) || 0;
                     };
                     
@@ -2774,6 +2779,7 @@ export function drawLensCrossSectionWithSurfaceOrigins(scene, rows, surfaceOrigi
         }
 
         const { halfX: profileHalfX, halfY: profileHalfY } = renderApertureHalfExtents(surf, semidia);
+        const flat = edgeFlatWidth(surf);
 
         if (__coopt_isStopSurface(surf)) {
           const transformStopPoint = (localPoint) => {
@@ -2844,8 +2850,9 @@ export function drawLensCrossSectionWithSurfaceOrigins(scene, rows, surfaceOrigi
         const yzPoints = [];
         const yzSteps = 40; // より細かい分割
         
-        for (let i = 0; i <= yzSteps; i++) {
-          const y = -profileHalfY + (2 * profileHalfY * i / yzSteps); // 均等分割
+        for (let i = flat ? -1 : 0; i <= yzSteps + (flat ? 1 : 0); i++) {
+          const y = i < 0 ? -profileHalfY - flat : i > yzSteps ? profileHalfY + flat
+            : -profileHalfY + 2 * profileHalfY * i / yzSteps;
           const z = __coopt_calculateSurfaceSag(surf, 0, y);
             
             // Local座標
@@ -2909,8 +2916,9 @@ export function drawLensCrossSectionWithSurfaceOrigins(scene, rows, surfaceOrigi
         const xzPoints = [];
         const xzSteps = 40; // より細かい分割
         
-        for (let i = 0; i <= xzSteps; i++) {
-          const x = -profileHalfX + (2 * profileHalfX * i / xzSteps); // 均等分割
+        for (let i = flat ? -1 : 0; i <= xzSteps + (flat ? 1 : 0); i++) {
+          const x = i < 0 ? -profileHalfX - flat : i > xzSteps ? profileHalfX + flat
+            : -profileHalfX + 2 * profileHalfX * i / xzSteps;
           const z = __coopt_calculateSurfaceSag(surf, x, 0);
             
             // Local座標
@@ -2974,7 +2982,7 @@ export function drawLensCrossSectionWithSurfaceOrigins(scene, rows, surfaceOrigi
             const r=origin.rotationMatrix??[[1,0,0],[0,1,0],[0,0,1]];
             const p=origin.origin;
             const transform=new THREE.Matrix4().set(r[0][0],r[0][1],r[0][2],p.x,r[1][0],r[1][1],r[1][2],p.y,r[2][0],r[2][1],r[2][2],p.z,0,0,0,1);
-            const cut=sampleSurfaceSection(profileHalfX,profileHalfY,renderApertureShape(surf)!=='Circular',
+            const cut=sampleSurfaceSection(profileHalfX + flat,profileHalfY + flat,renderApertureShape(surf)!=='Circular',
                 (x,y)=>__coopt_calculateSurfaceSag(surf,x,y),transform,sectionAxis);
             if(cut.length){
                 const line=new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(cut),
@@ -3038,7 +3046,7 @@ export function drawConnectionCornerRings3D(scene, rows, surfaceOrigins) {
       qconTermCount: Number(surf.qconTermCount)
     };
 
-    const r = Math.sqrt(x * x + y * y);
+    const r = edgeFlatWidth(surf) ? Math.min(Number(surf.semidia), Math.hypot(x, y)) : Math.hypot(x, y);
     const surfTypeNorm = String(surf?.surfType ?? surf?.type ?? '').trim().toLowerCase();
     const mode = surfTypeNorm.includes('qcon') ? 'qcon' : (surfTypeNorm.includes('odd') ? 'odd' : 'even');
     return asphericSurfaceZ(r, asphericParams, mode) || 0;
@@ -3090,8 +3098,8 @@ export function drawConnectionCornerRings3D(scene, rows, surfaceOrigins) {
     const endOrigin = surfaceOrigins[i + 1];
     if (!startOrigin?.origin || !endOrigin?.origin) continue;
 
-    const startSemidia = __coopt_getSemidiaMm(currentSurf) ?? 0;
-    const endSemidia = __coopt_getSemidiaMm(nextSurf) ?? 0;
+    const startSemidia = (__coopt_getSemidiaMm(currentSurf) ?? 0) + edgeFlatWidth(currentSurf);
+    const endSemidia = (__coopt_getSemidiaMm(nextSurf) ?? 0) + edgeFlatWidth(nextSurf);
     if (!(startSemidia > 0 && endSemidia > 0)) continue;
 
     const drawCornerRing = (direction, sign) => {

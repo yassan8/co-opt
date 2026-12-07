@@ -9,7 +9,7 @@ import SystemConsole, { FOCUS_SYSTEM_CONSOLE_EVENT, type SystemConsoleMessage } 
 import { syncCommandFrame } from "../commands/browser-command-host";
 import Plotly from 'plotly.js-dist-min';
 import * as THREE from 'three';
-import { isInSection, isSectionRay } from '../../optical/section-plane';
+import { isInSection } from '../../optical/section-plane';
 import { BasicAnalysisPage, type BasicAnalysisType } from './BasicAnalysisPage';
 import { DistortionAnalysisPage } from './DistortionAnalysisPage';
 import { MtfAnalysisPage } from './MtfAnalysisPage';
@@ -1238,22 +1238,20 @@ function buildExactRenderRaysForImageHeightObjects(
 
   const rays: any[] = [];
   const objectDebug: any[] = [];
-  const overlappingImageHeightSolveEntries: Array<{ objectIndex: number; targetX: number; targetY: number; solvedX: number; solvedY: number }> = [];
   const imageHeightRenderRayCount = Number.isFinite(Number(rayCount)) && Number(rayCount) <= 5
     ? 1
     : Math.max(1, Math.floor(Number(rayCount) || 1));
   objectRows.forEach((row: any, objectIndex: number) => {
     if (!isRenderImageHeightObjectRow(row)) return;
     try {
-      const scopedRow = buildAxisScopedRenderImageHeightRow(row, axis);
       const resolvedObjectIndex = Number.isFinite(Number(row?.objectIndex))
         ? Number(row.objectIndex)
         : objectIndex;
-      const imageHeightTarget = getRenderImageHeightTargetForAxis(row, axis);
+      const imageHeightTarget = getRenderImageHeightTarget(row);
       const exactPattern = 'grid';
       const crossType = axis === 'YZ' ? 'vertical' : (axis === 'XZ' ? 'horizontal' : 'both');
       const resolvedRow = convertImageHeightToEffectiveObject(
-        scopedRow,
+        row,
         opticalSystemRows,
         wavelengthUm,
         conjugateType,
@@ -1263,13 +1261,6 @@ function buildExactRenderRaysForImageHeightObjects(
           disableSolveCache: true,
           disableWarmStartCache: true,
         }
-      );
-      const separatedResolvedRow = separateOverlappingRenderImageHeightSolvedField(
-        resolvedRow,
-        row,
-        axis,
-        resolvedObjectIndex,
-        overlappingImageHeightSolveEntries,
       );
       const objectDiag = {
         objectIndex: resolvedObjectIndex,
@@ -1281,12 +1272,12 @@ function buildExactRenderRaysForImageHeightObjects(
         droppedMissingStart: 0,
         droppedShortPath: 0,
         droppedNoTarget: 0,
-        effectivePosition: String(separatedResolvedRow?.__cooptEffectivePosition ?? separatedResolvedRow?.position ?? ''),
-        solveMode: String(separatedResolvedRow?.__cooptImageHeightSolve?.mode ?? ''),
+        effectivePosition: String(resolvedRow?.__cooptEffectivePosition ?? resolvedRow?.position ?? ''),
+        solveMode: String(resolvedRow?.__cooptImageHeightSolve?.mode ?? ''),
         chiefResidualMm: null as number | null,
       };
       const chiefOnlyRayStarts = generateRayStartPointsForObject(
-        separatedResolvedRow,
+        resolvedRow,
         opticalSystemRows,
         1,
         null,
@@ -1309,7 +1300,7 @@ function buildExactRenderRaysForImageHeightObjects(
         }
       );
       const rayStarts = generateRayStartPointsForObject(
-        separatedResolvedRow,
+        resolvedRow,
         opticalSystemRows,
         imageHeightRenderRayCount,
         null,
@@ -1378,7 +1369,7 @@ function buildExactRenderRaysForImageHeightObjects(
         ? chiefOnlyRayStarts[0]
         : (renderRayStarts[chiefIndex] || renderRayStarts[0]);
       const rawChiefStart = getExactImageHeightChiefStart(
-        separatedResolvedRow,
+        resolvedRow,
         chiefStartCandidate,
         'Chief render ray (exact ImageHeight solver)'
       );
@@ -1392,7 +1383,7 @@ function buildExactRenderRaysForImageHeightObjects(
       const canUseExactChiefEmissionPlane = !!(
         chiefStart?.startP
         && chiefStart?.dir
-        && separatedResolvedRow?.__cooptImageHeightSolve?.chiefRay
+        && resolvedRow?.__cooptImageHeightSolve?.chiefRay
       );
       const tracedRayStarts = renderRayStarts.map((candidate: any, candidateIndex: number) => {
         if (candidateIndex === chiefIndex && chiefStart?.startP && chiefStart?.dir) {
@@ -1413,7 +1404,7 @@ function buildExactRenderRaysForImageHeightObjects(
       const chiefStartP = chiefStart?.startP || { x: 0, y: 0, z: 0 };
       const chiefPlaneU = Number(chiefStartCandidate?.planeCoords?.u ?? chiefStart?.planeCoords?.u);
       const chiefPlaneV = Number(chiefStartCandidate?.planeCoords?.v ?? chiefStart?.planeCoords?.v);
-      const solvedChiefLocalHit = separatedResolvedRow?.__cooptImageHeightSolve?.hit || null;
+      const solvedChiefLocalHit = resolvedRow?.__cooptImageHeightSolve?.hit || null;
 
       tracedRayStarts.forEach((rayStart: any, rayIndex: number) => {
         if (!rayStart?.startP || !rayStart?.dir) {
@@ -1493,7 +1484,7 @@ function buildExactRenderRaysForImageHeightObjects(
                 z: Number(targetLocalPoint.z),
               } : null,
               residualMm: rustResidual,
-              solve: separatedResolvedRow?.__cooptImageHeightSolve ?? row?.__cooptImageHeightSolve ?? null,
+              solve: resolvedRow?.__cooptImageHeightSolve ?? row?.__cooptImageHeightSolve ?? null,
             };
           } catch (_) {}
           if (Number.isFinite(rustResidual) && rustResidual > 1e-4) {
@@ -1658,14 +1649,13 @@ function buildExactLowCountRenderRaysForObjects(
   };
 
   const rays: any[] = [];
-  const overlappingImageHeightSolveEntries: Array<{ objectIndex: number; targetX: number; targetY: number; solvedX: number; solvedY: number }> = [];
   let onAxisSectionStopInterval: { min: number; max: number } | null = null;
-  objectRows.forEach((row: any, objectIndex: number) => {
+  objectRows.forEach((row: any, index: number) => {
+    const objectIndex = row.objectIndex ?? index;
     try {
-      const scopedRow = buildAxisScopedRenderObjectRow(row, axis);
       const resolvedRow = isRenderImageHeightObjectRow(row)
         ? convertImageHeightToEffectiveObject(
-            scopedRow,
+            row,
             opticalSystemRows,
             wavelengthUm,
             conjugateType,
@@ -1676,21 +1666,14 @@ function buildExactLowCountRenderRaysForObjects(
               disableWarmStartCache: true,
             }
           )
-        : scopedRow;
-      const separatedResolvedRow = separateOverlappingRenderImageHeightSolvedField(
-        resolvedRow,
-        row,
-        axis,
-        objectIndex,
-        overlappingImageHeightSolveEntries,
-      );
+        : row;
       const isImageHeight = isRenderImageHeightObjectRow(row);
       const candidateGenerationRayCount = (!isImageHeight && conjugateType === 'infinite')
         ? Math.max(generationRayCount, 100)
         : generationRayCount;
       const chiefOnlyRayStarts = isRenderImageHeightObjectRow(row)
         ? generateRayStartPointsForObject(
-            separatedResolvedRow,
+            resolvedRow,
             opticalSystemRows,
             1,
             null,
@@ -1714,7 +1697,7 @@ function buildExactLowCountRenderRaysForObjects(
           )
         : null;
       const rayStarts = generateRayStartPointsForObject(
-        separatedResolvedRow,
+        resolvedRow,
         opticalSystemRows,
         candidateGenerationRayCount,
         null,
@@ -1738,7 +1721,7 @@ function buildExactLowCountRenderRaysForObjects(
       );
       const renderRayStarts = Array.isArray(rayStarts) ? rayStarts : [];
       if (renderRayStarts.length === 0) return;
-      const imageHeightTarget = isImageHeight ? getRenderImageHeightTargetForAxis(row, axis) : null;
+      const imageHeightTarget = isImageHeight ? getRenderImageHeightTarget(row) : null;
       const expectedChiefOrigin = rayStarts?.expectedChiefOrigin;
       const explicitCenterIndex = renderRayStarts.findIndex((candidate: any) => {
         if (candidate?.isChief === true || candidate?.originalRay?.isChief === true) return true;
@@ -1758,7 +1741,7 @@ function buildExactLowCountRenderRaysForObjects(
         : (renderRayStarts[chiefIndex] || renderRayStarts[0]);
       const rawChiefStart = isImageHeight
         ? getExactImageHeightChiefStart(
-            separatedResolvedRow,
+            resolvedRow,
             chiefStartCandidate,
             'Chief render ray (exact ImageHeight solver)'
           )
@@ -1786,8 +1769,8 @@ function buildExactLowCountRenderRaysForObjects(
       const chiefRayPath = traceExactRayForRender(chiefStart.startP, chiefStart.dir, isRenderImageHeightObjectRow(row));
       if (!chiefRayPath) return;
       const objectPosition = {
-        x: Number(scopedRow?.xHeightAngle ?? scopedRow?.x ?? 0) || 0,
-        y: Number(scopedRow?.yHeightAngle ?? scopedRow?.y ?? 0) || 0,
+        x: Number(row?.xHeightAngle ?? row?.x ?? 0) || 0,
+        y: Number(row?.yHeightAngle ?? row?.y ?? 0) || 0,
         z: 0,
       };
 
@@ -2341,7 +2324,7 @@ function buildExactLowCountRenderRaysForObjects(
           : candidateGenerationRayCount;
         if (oddFallbackGenerationRayCount !== candidateGenerationRayCount) {
           const fallbackRayStarts = generateRayStartPointsForObject(
-            separatedResolvedRow,
+            resolvedRow,
             opticalSystemRows,
             oddFallbackGenerationRayCount,
             null,
@@ -2601,7 +2584,6 @@ function replaceImageHeightChiefRaysWithExactRenderTrace(
     requireRustWasm: false,
     disableWasmRayTracing: false,
   };
-  const overlappingImageHeightSolveEntries: Array<{ objectIndex: number; targetX: number; targetY: number; solvedX: number; solvedY: number }> = [];
 
   const replacedRays = rays.map((ray: any) => {
     const type = String(ray?.originalRay?.type ?? ray?.type ?? '').trim().toLowerCase();
@@ -2644,15 +2626,8 @@ function replaceImageHeightChiefRaysWithExactRenderTrace(
             }
           )
         : objectRow;
-      const separatedResolvedObjectRow = separateOverlappingRenderImageHeightSolvedField(
-        resolvedObjectRow,
-        objectRow,
-        'BOTH',
-        objectIndex,
-        overlappingImageHeightSolveEntries,
-      );
       const rayStarts = generateRayStartPointsForObject(
-          separatedResolvedObjectRow,
+          resolvedObjectRow,
         opticalSystemRows,
         1,
         null,
@@ -2670,7 +2645,7 @@ function replaceImageHeightChiefRaysWithExactRenderTrace(
         }
       );
       const chiefStart = getExactImageHeightChiefStart(
-        separatedResolvedObjectRow,
+        resolvedObjectRow,
         Array.isArray(rayStarts) ? rayStarts[0] : null,
         'Chief render ray (exact ImageHeight solver)'
       );
@@ -2751,17 +2726,6 @@ function getRenderImageHeightTarget(row: any): { x: number; y: number } | null {
   return null;
 }
 
-function getRenderImageHeightTargetForAxis(
-  row: any,
-  axis: 'YZ' | 'XZ' | 'BOTH',
-): { x: number; y: number } | null {
-  const target = getRenderImageHeightTarget(row);
-  if (!target) return null;
-  if (axis === 'XZ') return { x: target.x, y: 0 };
-  if (axis === 'YZ') return { x: 0, y: target.y };
-  return target;
-}
-
 function getExactImageHeightChiefStart(resolvedRow: any, fallbackRayStart: any, label: string): any {
   const chiefOrigin = resolvedRow?.__cooptImageHeightSolve?.chiefRay?.origin;
   const chiefDir = resolvedRow?.__cooptImageHeightSolve?.chiefRay?.dir;
@@ -2788,108 +2752,6 @@ function getExactImageHeightChiefStart(resolvedRow: any, fallbackRayStart: any, 
     isChief: true,
     planeCoords: fallbackRayStart?.planeCoords ?? { u: 0, v: 0 },
     description: fallbackRayStart?.description || label,
-  };
-}
-
-function separateOverlappingRenderImageHeightSolvedField(
-  resolvedRow: any,
-  sourceRow: any,
-  axis: 'YZ' | 'XZ' | 'BOTH',
-  objectIndex: number,
-  seenEntries: Array<{ objectIndex: number; targetX: number; targetY: number; solvedX: number; solvedY: number }>,
-): any {
-  if (!resolvedRow || typeof resolvedRow !== 'object') return resolvedRow;
-  if (!isRenderImageHeightObjectRow(sourceRow)) return resolvedRow;
-
-  const target = getRenderImageHeightTarget(sourceRow);
-  if (!target) return resolvedRow;
-
-  const solvedX = Number(resolvedRow?.xHeightAngle ?? resolvedRow?.xHeight ?? resolvedRow?.x);
-  const solvedY = Number(resolvedRow?.yHeightAngle ?? resolvedRow?.yHeight ?? resolvedRow?.y);
-  if (!Number.isFinite(solvedX) || !Number.isFinite(solvedY)) return resolvedRow;
-
-  const overlappingEntries = seenEntries.filter((entry) => (
-    Math.abs(entry.solvedX - solvedX) <= 1e-9
-    && Math.abs(entry.solvedY - solvedY) <= 1e-9
-    && (Math.abs(entry.targetX - target.x) > 1e-6 || Math.abs(entry.targetY - target.y) > 1e-6)
-  ));
-
-  let adjustedRow = resolvedRow;
-  if (overlappingEntries.length > 0) {
-    const firstOverlap = overlappingEntries[0];
-    const deltaTargetX = target.x - firstOverlap.targetX;
-    const deltaTargetY = target.y - firstOverlap.targetY;
-    const splitOrdinal = overlappingEntries.length;
-    const baseMagnitude = Math.max(Math.abs(deltaTargetX), Math.abs(deltaTargetY), 1);
-    const splitStep = Math.min(5e-3, Math.max(1e-4, baseMagnitude * 1e-4));
-    const fallbackSign = (objectIndex - firstOverlap.objectIndex) >= 0 ? 1 : -1;
-
-    let offsetX = 0;
-    let offsetY = 0;
-    if (axis === 'YZ') {
-      offsetY = splitStep * splitOrdinal * (Math.sign(deltaTargetY) || Math.sign(deltaTargetX) || fallbackSign);
-    } else if (axis === 'XZ') {
-      offsetX = splitStep * splitOrdinal * (Math.sign(deltaTargetX) || Math.sign(deltaTargetY) || fallbackSign);
-    } else if (Math.abs(deltaTargetX) >= Math.abs(deltaTargetY)) {
-      offsetX = splitStep * splitOrdinal * (Math.sign(deltaTargetX) || fallbackSign);
-      offsetY = splitStep * 0.35 * splitOrdinal * (Math.sign(deltaTargetY) || Math.sign(deltaTargetX) || fallbackSign);
-    } else {
-      offsetY = splitStep * splitOrdinal * (Math.sign(deltaTargetY) || fallbackSign);
-      offsetX = splitStep * 0.35 * splitOrdinal * (Math.sign(deltaTargetX) || Math.sign(deltaTargetY) || fallbackSign);
-    }
-
-    adjustedRow = {
-      ...resolvedRow,
-      xHeightAngle: solvedX + offsetX,
-      yHeightAngle: solvedY + offsetY,
-      x: Number.isFinite(Number(resolvedRow?.x)) ? Number(resolvedRow.x) + offsetX : solvedX + offsetX,
-      y: Number.isFinite(Number(resolvedRow?.y)) ? Number(resolvedRow.y) + offsetY : solvedY + offsetY,
-      __cooptRenderImageHeightSplit: {
-        objectIndex,
-        splitOrdinal,
-        offsetX,
-        offsetY,
-        baseSolved: { x: solvedX, y: solvedY },
-        target: { x: target.x, y: target.y },
-      },
-    };
-  }
-
-  seenEntries.push({
-    objectIndex,
-    targetX: target.x,
-    targetY: target.y,
-    solvedX,
-    solvedY,
-  });
-  return adjustedRow;
-}
-
-function buildAxisScopedRenderImageHeightRow(
-  row: any,
-  axis: 'YZ' | 'XZ' | 'BOTH',
-): any {
-  const fullTarget = getRenderImageHeightTarget(row);
-  if (!fullTarget) return row;
-  return {
-    ...row,
-    __cooptCrossSectionAxis: axis,
-    __cooptOriginalImageHeightTarget: row?.__cooptOriginalImageHeightTarget ?? fullTarget,
-  };
-}
-
-function buildAxisScopedRenderObjectRow(
-  row: any,
-  axis: 'YZ' | 'XZ' | 'BOTH',
-): any {
-  const scopedRow = buildAxisScopedRenderImageHeightRow(row, axis);
-  if (axis === 'BOTH') return scopedRow;
-  return {
-    ...scopedRow,
-    __cooptCrossSectionAxis: axis,
-    ...(axis === 'XZ'
-      ? { yHeightAngle: 0, yAngle: 0, objectAngleY: 0, y: 0, angle: 0, angleY: 0 }
-      : { xHeightAngle: 0, xAngle: 0, objectAngleX: 0, x: 0, angleX: 0 }),
   };
 }
 
@@ -4775,6 +4637,7 @@ export default function App() {
       return 90;
     }
   });
+  const [projectSectionRays, setProjectSectionRays] = useState(true);
   const [renderCompareScope, setRenderCompareScope] = useState<RenderCompareScope>('active');
   const [renderCompareOffsetDirection, setRenderCompareOffsetDirection] = useState<RenderCompareOffsetDirection>('centered');
   const [renderCompareOffsetStepMm, setRenderCompareOffsetStepMm] = useState<number | null>(null);
@@ -7071,8 +6934,9 @@ const collectLegacyCrossRays = async (
       } catch (_) {}
 
       // Always use exact rays for render window
-      const exactImageHeightRows = normalizedObjectRows.filter((row: any) => isRenderImageHeightObjectRow(row));
-      const exactNonImageHeightRows = normalizedObjectRows.filter((row: any) => !isRenderImageHeightObjectRow(row));
+      const indexedFields = normalizedObjectRows.map((row, objectIndex) => ({ ...row, objectIndex }));
+      const exactImageHeightRows = indexedFields.filter((row: any) => isRenderImageHeightObjectRow(row));
+      const exactNonImageHeightRows = indexedFields.filter((row: any) => !isRenderImageHeightObjectRow(row));
       const exactImageHeightRays = buildExactRenderRaysForImageHeightObjects(
         exactImageHeightRows,
         opticalSystemRows,
@@ -7867,7 +7731,10 @@ const collectLegacyCrossRays = async (
     try {
       const scenePrepStartMs = performance.now();
       const sceneForDraw = w.scene || (typeof w.getScene === 'function' ? w.getScene() : null);
-      if (sceneForDraw) sceneForDraw.userData.renderSectionAxis = axis;
+      if (sceneForDraw) {
+        sceneForDraw.userData.renderSectionAxis = axis;
+        sceneForDraw.userData.projectSectionRays = projectSectionRays;
+      }
       if (sceneForDraw) sceneForDraw.userData.renderCompareActive = compareEnabled;
       const renderObjectRows = !compareEnabled ? getRenderObjectRows(hostWindow, rows) : [];
       const renderSourceRows = !compareEnabled ? getRenderSourceRows(hostWindow) : [];
@@ -7963,7 +7830,7 @@ const collectLegacyCrossRays = async (
             rayCollectMs += performance.now() - collectStartMs;
             if (compareRays.length > 0 && typeof w.drawSectionPlaneRays === 'function') {
               const drawStartMs = performance.now();
-              w.drawSectionPlaneRays(compareRays.filter(ray=>isSectionRay(ray,axis)), group);
+              w.drawSectionPlaneRays(compareRays, group, axis, projectSectionRays);
               rayDrawMs += performance.now() - drawStartMs;
             }
           }
@@ -8030,8 +7897,7 @@ const collectLegacyCrossRays = async (
           : requestedSectionRayCount;
         const sectionRays = Array.from(groupedSectionRays.entries())
           .sort((a, b) => a[0] - b[0])
-          .flatMap(([, group]) => selectCrossRaysForAxis(group, sectionAxisRayCount, axis))
-          .filter(ray=>isSectionRay(ray,axis));
+          .flatMap(([, group]) => selectCrossRaysForAxis(group, sectionAxisRayCount, axis));
         rayCollectMs += performance.now() - collectStartMs;
         if (!isLatestRenderDrawRequest(requestId)) {
           return false;
@@ -8056,7 +7922,7 @@ const collectLegacyCrossRays = async (
         } catch (_) {}
         if (sectionRays.length > 0 && typeof w.drawSectionPlaneRays === 'function') {
           const drawStartMs = performance.now();
-          w.drawSectionPlaneRays(sectionRays, sceneForDraw);
+          w.drawSectionPlaneRays(sectionRays, sceneForDraw, axis, projectSectionRays);
           rayDrawMs += performance.now() - drawStartMs;
         }
       }
@@ -8824,7 +8690,7 @@ const collectLegacyCrossRays = async (
     scheduleRenderRedraw().catch(() => {
       setRenderWindowStatus('Draw failed');
     });
-  }, [isRenderWindowMode, renderCompareScope, renderCompareOffsetDirection, renderCompareOffsetStepMm, renderCompareAlignReference]);
+  }, [isRenderWindowMode, projectSectionRays, renderCompareScope, renderCompareOffsetDirection, renderCompareOffsetStepMm, renderCompareAlignReference]);
 
   useEffect(() => {
     if (!isRenderWindowMode) return;
@@ -12537,6 +12403,13 @@ const collectLegacyCrossRays = async (
               </>
             )}
                 <span className="render-options-divider" />
+                {renderViewMode !== '3D' && (
+                  <label>
+                    <input id="render-project-section-rays" type="checkbox" checked={projectSectionRays}
+                      onChange={event => setProjectSectionRays(event.target.checked)} />
+                    {uiText("Project out-of-plane rays")}
+                  </label>
+                )}
                 <label htmlFor="render-compare-scope">{uiText("Configs")}</label>
                 <select id="render-compare-scope" value={renderCompareScope} onChange={(e) => handleRenderCompareScopeChange(e.target.value === 'all' ? 'all' : 'active')}>
                   <option value="active">{uiText("Active only")}</option>

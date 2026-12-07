@@ -1,3 +1,4 @@
+import { edgeFlatWidth, setEdgeFlatWidth, supportsEdgeFlat } from '../../../data/lens-edge-flat';
 import { useState } from 'react';
 import { displaySurfaceNumber, lensSurface, opticalSubsystems, prescriptionPoseFields, prescriptionValue, subsystemSurfaces, type OpticalSubsystem, type PrescriptionField } from '../../../data/optical-subsystems';
 import { subsystemGeometry } from '../../../data/subsystem-geometry';
@@ -103,7 +104,7 @@ export function SubsystemLensDataEditor({config,group,changeRows,changePrescript
   const index = selectedIndex(identities);
   const faces = rows.map((r,i)=>({id:displaySurfaceNumber(group,i),label:r.comment||''}));
   const columns:[string,string][]=[['object type','Object'],['surfType','Surface type'],['comment','Comment'],['radius','Radius (mm)'],
-    ['thickness','Thickness (mm)'],['material','Material'],['semidia','Semi-aperture (mm)'],
+    ['thickness','Thickness (mm)'],['material','Material'],['semidia','Semi-aperture (mm)'],['edgeFlatWidthMm','Edge flat width (mm)'],
     ['interaction','Surface interaction'],['opticalRole','Optical role'],['apertureShape','Aperture shape'],['semiX','X semi-aperture (mm)'],['semiY','Y semi-aperture (mm)'],
     ['groovesPerMm','Grooves/mm'],['diffractionOrder','Diffraction order']];
   if(advanced){
@@ -132,6 +133,15 @@ export function SubsystemLensDataEditor({config,group,changeRows,changePrescript
     if(k==='surfType')return {value:value||'Spherical',display:uiText(value||'Spherical'),choices:[...new Set([...nativeTypes,value||'Spherical'])]};
     const options:Record<string,string[]>={interaction:['transmit','reflect'],opticalRole:['surface','slit','sample'],apertureShape:['circular','rectangular']};
     if(options[k]){const v=value||options[k][0];return {value:v,display:uiText(v),choices:options[k]};}
+    if (k === 'edgeFlatWidthMm') {
+      if (!supportsEdgeFlat(r)) return {value:'',display:'—',readOnly:true};
+      const outer = Number(r.semidia) + edgeFlatWidth(r);
+      return {value:String(edgeFlatWidth(r)),normalize:text=>{
+        const width = Number(text.trim());
+        if (!Number.isFinite(width) || width < 0 || width >= outer) throw Error(uiText('Flat width must be smaller than the lens radius.'));
+        return String(width);
+      }};
+    }
     if(k==='semiX'||k==='semiY')return {value,display:value||String(r.semidia??''),normalize:v=>v.trim()?numberValue(v,false,true):''};
     if(k==='groovesPerMm'||k==='diffractionOrder')return {value:value||'0',normalize:v=>numberValue(v)};
     if(k==='order')return {value:String(lensValue(r,'order')),choices:['0','1'],choiceLabel:v=>uiText(v==='0'?'Decenter then tilt':'Tilt then decenter'),display:/coord/i.test(r.surfType)?uiText(lensValue(r,'order')===0?'Decenter then tilt':'Tilt then decenter'):'—',readOnly:!/coord/i.test(r.surfType)};
@@ -153,6 +163,10 @@ export function SubsystemLensDataEditor({config,group,changeRows,changePrescript
     apply={edits=>changeRows(draft=>{for(const {r,c,value} of edits){
       const column=columns[c][0];
       const k=column, row=draft[r];
+      if (k === 'edgeFlatWidthMm') {
+        if (!setEdgeFlatWidth(row, Number(value))) throw Error(uiText('Flat width must be smaller than the lens radius.'));
+        continue;
+      }
       if(k==='thickness' && /coord/i.test(row.surfType)){
         row.__cooptGapThickness=value==='INF'?value:Number(value);
         continue;
