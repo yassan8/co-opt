@@ -1,0 +1,88 @@
+import { expect, test, type Page, type Locator } from '@playwright/test';
+import { exportProject } from './lens-sheet-helpers';
+
+test.use({locale:'ja-JP'});
+
+async function openEditor(page:Page, name:string) {
+  const nav=page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
+  if(await nav.isVisible()) await nav.click();
+  await page.locator('.win-tree-leaf').filter({hasText:new RegExp('^'+name+'$')}).click();
+  return page.locator('.win-mdi-content').getByRole('grid',{name,exact:true});
+}
+
+async function edit(cell:Locator,value:string) {
+  await cell.dblclick();
+  const input=cell.getByRole('textbox');
+  await input.fill(value);
+  await input.press('Enter');
+}
+
+test('source and field sheets edit, drag and move complete records and save them in order',async({page})=>{
+  await page.goto('./');
+  const source=await openEditor(page,'光源');
+  await edit(source.getByRole('gridcell',{name:'1 波長（µm）',exact:true}),'0.555123456');
+  await source.getByRole('radio',{name:'1 基準波長',exact:true}).check();
+  await source.getByRole('button',{name:'行を移動 1',exact:true}).dragTo(source.getByRole('row').nth(3),{targetPosition:{x:30,y:23}});
+  await expect(source.getByRole('gridcell',{name:'3 波長（µm）',exact:true})).toHaveText('0.555123456');
+  await expect(source.getByRole('radio',{name:'3 基準波長',exact:true})).toBeChecked();
+  const field=await openEditor(page,'視野');
+  const x=field.getByRole('gridcell',{name:/^1 X/});
+  await x.click();await x.press('F2');await x.getByRole('textbox').fill('2.375');await x.getByRole('textbox').press('Tab');
+  const enabled=field.getByRole('checkbox',{name:'1 有効',exact:true});
+  await enabled.uncheck();
+  await field.getByRole('button',{name:'行を移動 1',exact:true}).press('ArrowDown');
+  await expect(field.getByRole('gridcell',{name:/^2 X/})).toHaveText('2.375');
+  await expect(field.getByRole('checkbox',{name:'2 有効',exact:true})).not.toBeChecked();
+  const saved=await exportProject(page);
+  await page.reload();
+  await page.waitForFunction(()=>typeof (window as any).__loadAllDataObjectIntoApp==='function');
+  await page.evaluate(data=>(window as any).__loadAllDataObjectIntoApp(data),saved);
+  const restored=await openEditor(page,'光源');
+  await expect(restored.getByRole('gridcell',{name:'3 波長（µm）',exact:true})).toHaveText('0.555123456');
+  await expect(restored.getByRole('radio',{name:'3 基準波長',exact:true})).toBeChecked();
+  const restoredField=await openEditor(page,'視野');
+  await expect(restoredField.getByRole('gridcell',{name:/^2 X/})).toHaveText('2.375');
+  await expect(restoredField.getByRole('checkbox',{name:'2 有効',exact:true})).not.toBeChecked();
+  const oldCell=restoredField.getByRole('gridcell',{name:/^2 X/});
+  await oldCell.dblclick();
+  await oldCell.getByRole('textbox').fill('999');
+  await page.evaluate(async()=>{
+    const table=(window as any).tableObject;
+    await table.replaceData(table.getData());
+  });
+  await expect(oldCell.getByRole('textbox')).toHaveValue('999');
+  await page.evaluate(async()=>{
+    const table=(window as any).tableObject;
+    const next=table.getData();
+    next[1].xHeightAngle=42;
+    await table.replaceData(next);
+  });
+  await expect(oldCell.getByRole('textbox')).toHaveCount(0);
+  await expect(oldCell).toHaveText('42');
+});
+
+test('moving requirement and memo rows keeps arithmetic references attached to the original operands',async({page})=>{
+  await page.goto('./');
+  const grid=await openEditor(page,'設計要件');
+  await page.waitForFunction(()=>typeof (window as any).systemRequirementsEditor?.setData==='function');
+  await page.evaluate(()=>{
+    const editor=(window as any).systemRequirementsEditor;
+    const base=editor.createDefaultRequirementRow();
+    editor.setData([{...base,id:1,target:10},{...base,id:2,target:20},{...base,id:3,operand:'REQMATH',param1:'1',param2:'-',param3:'2'},{id:4,rowType:'memo',memo:'Review'}]);
+    editor.saveToStorage();
+  });
+  await edit(grid.getByRole('gridcell',{name:'2 目標',exact:true}),'25.25');
+  await grid.getByRole('button',{name:'行を移動 2',exact:true}).press('ArrowUp');
+  await expect(grid.getByRole('gridcell',{name:'1 目標',exact:true})).toHaveText('25.25');
+  await grid.getByRole('button',{name:'行を移動 4',exact:true}).dragTo(grid.getByRole('row').nth(1),{targetPosition:{x:20,y:2}});
+  await expect(grid.getByRole('gridcell',{name:'1 要件',exact:true})).toHaveText('Review');
+  const saved=await exportProject(page);
+  await page.reload();
+  await page.waitForFunction(()=>typeof (window as any).__loadAllDataObjectIntoApp==='function');
+  await page.evaluate(data=>(window as any).__loadAllDataObjectIntoApp(data),saved);
+  await expect((await openEditor(page,'設計要件')).getByRole('gridcell',{name:'1 要件',exact:true})).toHaveText('Review');
+  const rows=await page.evaluate(()=>(window as any).systemRequirementsEditor.getData());
+  expect(rows.map((r:any)=>r.id)).toEqual([1,2,3,4]);
+  expect(rows[3]).toMatchObject({operand:'REQMATH',param1:'3',param3:'2'});
+  expect(Number(rows[1].target)).toBe(25.25);
+});

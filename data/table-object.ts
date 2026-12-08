@@ -1,4 +1,6 @@
-import { setUiLabel, setUiTitle } from '../src/shared/ui-language.ts';
+import { uiText } from '../src/shared/ui-language.ts';
+import { publishInputSheet } from './analysis-input-sheet';
+import type { SheetEdit } from '../src/ui/components/LensSheet';
 // Typed window reference to avoid TypeScript 'as any' syntax in compiled output
 declare global {
   interface Window {
@@ -347,8 +349,8 @@ const normalizeRow = (row: Partial<ObjectRow>, fallbackId: number): ObjectRow =>
 
 const createDOMTableObject = (container: HTMLElement | null, initialRows: ObjectRow[]): TableObjectAPI => {
   let data = safeCloneRows(initialRows);
+  let dataRevision = 0;
   let selectedRowId: number | null = null;
-  let draggedObjectRowId: string | null = null;
   let rowWrappers: RowWrapper[] = [];
   const listeners = new Map<string, Array<(...args: any[]) => void>>();
 
@@ -377,15 +379,12 @@ const createDOMTableObject = (container: HTMLElement | null, initialRows: Object
   const getDataCount = (): number => data.length;
   const getRows = (): RowWrapper[] => rowWrappers.slice();
 
-  const deselectRow = (): void => {
-    selectedRowId = null;
-    rowWrappers.forEach(w => w._setSelected(false));
-  };
-
-  const selectRowById = (rowId: number): void => {
+  const selectRowById = (rowId: number | null): void => {
+    if (selectedRowId === rowId) return;
     selectedRowId = rowId;
-    rowWrappers.forEach(w => w._setSelected(Number(w.getData().id) === Number(rowId)));
+    rerender();
   };
+  const deselectRow = () => selectRowById(null);
 
   const getSelectedRows = (): RowWrapper[] => {
     if (selectedRowId == null) return [];
@@ -411,33 +410,11 @@ const createDOMTableObject = (container: HTMLElement | null, initialRows: Object
     replaceData(rows);
   };
 
-  const clearDropIndicator = (rowEl: HTMLTableRowElement | null): void => {
-    if (!rowEl) return;
-    rowEl.style.boxShadow = '';
-  };
-
-  const moveObjectRow = (fromId: string, toId: string, position: 'before' | 'after'): void => {
+  const moveObjectRow = (from: number, to: number): void => {
     const beforeRows = getData();
-    if (!Array.isArray(beforeRows) || beforeRows.length < 2) return;
-
-    const fromIndex = beforeRows.findIndex(row => String(row?.id) === String(fromId));
-    const toIndex = beforeRows.findIndex(row => String(row?.id) === String(toId));
-    if (fromIndex < 0 || toIndex < 0 || fromIndex === toIndex) return;
-
-    const afterRows = beforeRows.slice();
-    const [movedRow] = afterRows.splice(fromIndex, 1);
-    if (!movedRow) return;
-
-    let insertIndex = toIndex;
-    if (position === 'after') insertIndex += 1;
-    if (fromIndex < insertIndex) insertIndex -= 1;
-    insertIndex = Math.max(0, Math.min(afterRows.length, insertIndex));
-    afterRows.splice(insertIndex, 0, movedRow);
-
-    const selectedRow = selectedRowId == null
-      ? null
-      : afterRows.find(row => String(row?.id) === String(selectedRowId)) || null;
-
+    const afterRows = safeCloneRows(beforeRows);
+    const [moved] = afterRows.splice(from,1);
+    afterRows.splice(to,0,moved);
     afterRows.forEach((row, index) => {
       if (row && typeof row === 'object') row.id = index + 1;
     });
@@ -450,304 +427,92 @@ const createDOMTableObject = (container: HTMLElement | null, initialRows: Object
     } catch (_) {}
 
     data = safeCloneRows(afterRows).map((row, index) => normalizeRow(row, index + 1));
-    selectedRowId = selectedRow ? Number(selectedRow.id) : null;
+    selectedRowId = afterRows[to].id;
     rerender();
     saveTableData(getData());
     emit('dataChanged');
   };
 
+  const applyEdits = (edits: SheetEdit[]) => {
+    const changed: CellEvent[] = [];
+    for (const {r,c,value} of edits) {
+      const row = data[r];
+      const field = (['enabled','xHeightAngle','yHeightAngle','position'] as const)[c];
+      const oldValue = row[field];
+      if (field === 'enabled') row.enabled = value === '1';
+      else if (field === 'position') {
+        row.position = value;
+        if (value !== 'ImageHeight') clearImageHeightInternalState(row);
+      } else row[field] = normalizeNumberLike(value);
+      if (row.position === 'Angle' && (field === 'position' || field === 'yHeightAngle')) row.angle = row.yHeightAngle;
+      if (oldValue === row[field]) continue;
+      const cfg = w.getActiveConfiguration?.();
+      if (cfg && w.SetObjectFieldCommand && w.undoHistory && !w.undoHistory.isExecuting)
+        w.undoHistory.record(new w.SetObjectFieldCommand(cfg.id,row.id,field,oldValue,row[field]));
+      changed.push(createCellEvent(field,row[field],row));
+    }
+    saveTableData(getData());
+    rerender();
+    for (const event of changed) emit('cellEdited',event);
+    emit('dataChanged');
+  };
+  const positionLabel = (value: string) => uiText(value === 'Rectangle' ? 'Height Rect' : value === 'ImageHeight' ? 'Image Height' : value);
+
   const rerender = (): void => {
     if (!container) return;
-    container.innerHTML = '';
+    data = data.map((row,i)=>normalizeRow(row,i+1));
+    rowWrappers = data.map(rowData=>({
+      getData: () => ({...rowData}),
+      delete: () => {
+        const index = data.findIndex(r => Number(r.id) === Number(rowData.id));
+        if (index !== -1) {
+          const deletedRow = JSON.parse(JSON.stringify(rowData));
+          data.splice(index, 1);
+          renumberIds(data);
+          if (Number(selectedRowId) === Number(rowData.id)) selectedRowId = null;
+          rerender();
+          saveTableData(getData());
 
-    const table = document.createElement('table');
-    table.className = 'glass-search-table';
-
-    const thead = document.createElement('thead');
-    const headerRow = document.createElement('tr');
-    const headers = ['Field', 'On', xTitle, yTitle, 'Position'];
-    headers.forEach(text => {
-      const th = document.createElement('th');
-      setUiLabel(th, text);
-      headerRow.appendChild(th);
-    });
-    thead.appendChild(headerRow);
-    table.appendChild(thead);
-
-    const tbody = document.createElement('tbody');
-    rowWrappers = [];
-
-    data.forEach((rawRow, idx) => {
-      const rowData = normalizeRow(rawRow, idx + 1);
-      data[idx] = rowData;
-
-      const tr = document.createElement('tr');
-      if (Number(rowData.id) === Number(selectedRowId)) tr.classList.add('selected');
-
-      const wrapper: RowWrapper = {
-        getData: () => ({ ...rowData }),
-        delete: () => {
-          const index = data.findIndex(r => Number(r.id) === Number(rowData.id));
-          if (index !== -1) {
-            const deletedRow = JSON.parse(JSON.stringify(rowData));
-            data.splice(index, 1);
-            renumberIds(data);
-            if (Number(selectedRowId) === Number(rowData.id)) selectedRowId = null;
-            rerender();
-            saveTableData(getData());
-            
-            // Record undo
-            try {
-              if (w.undoHistory && w.DeleteRowCommand && !w.undoHistory.isExecuting) {
-                const cmd = new w.DeleteRowCommand('object', deletedRow, index);
-                w.undoHistory.record(cmd);
-              }
-            } catch (e) {
+          // Record undo
+          try {
+            if (w.undoHistory && w.DeleteRowCommand && !w.undoHistory.isExecuting) {
+              const cmd = new w.DeleteRowCommand('object', deletedRow, index);
+              w.undoHistory.record(cmd);
             }
-            
-            emit('rowDeleted');
-            emit('dataChanged');
+          } catch (e) {
           }
-        },
-        select: () => {
-          deselectRow();
-          selectRowById(rowData.id);
-        },
-        _setSelected: (selected: boolean) => {
-          if (selected) tr.classList.add('selected');
-          else tr.classList.remove('selected');
-        },
-      };
-      rowWrappers.push(wrapper);
 
-      tr.addEventListener('click', (e) => {
-        deselectRow();
-        selectRowById(rowData.id);
-        emit('rowClick', e, wrapper);
-      });
-
-      if (data.length > 1) {
-        tr.addEventListener('dragover', (e: DragEvent) => {
-          if (!draggedObjectRowId || draggedObjectRowId === String(rowData.id)) return;
-          e.preventDefault();
-          if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
-          const rect = tr.getBoundingClientRect();
-          const isBefore = e.clientY < rect.top + rect.height / 2;
-          tr.style.boxShadow = isBefore
-            ? 'inset 0 2px 0 #2563eb'
-            : 'inset 0 -2px 0 #2563eb';
-        });
-
-        tr.addEventListener('dragleave', (e: DragEvent) => {
-          const related = e.relatedTarget as Node | null;
-          if (related && tr.contains(related)) return;
-          clearDropIndicator(tr);
-        });
-
-        tr.addEventListener('drop', (e: DragEvent) => {
-          if (!draggedObjectRowId || draggedObjectRowId === String(rowData.id)) return;
-          e.preventDefault();
-          e.stopPropagation();
-          const rect = tr.getBoundingClientRect();
-          const position: 'before' | 'after' = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
-          clearDropIndicator(tr);
-          moveObjectRow(draggedObjectRowId, String(rowData.id), position);
-        });
-      }
-
-      // id
-      const tdId = document.createElement('td');
-      const idWrap = document.createElement('div');
-      idWrap.style.display = 'flex';
-      idWrap.style.alignItems = 'center';
-      idWrap.style.gap = '6px';
-
-      const dragHandle = document.createElement('span');
-      dragHandle.textContent = '⠿';
-      setUiTitle(dragHandle, "Drag to reorder");
-      dragHandle.className = 'glass-search-drag-handle';
-      dragHandle.draggable = data.length > 1;
-
-      const idLabel = document.createElement('span');
-      idLabel.textContent = String(rowData.id ?? '');
-
-      idWrap.appendChild(dragHandle);
-      idWrap.appendChild(idLabel);
-      tdId.appendChild(idWrap);
-      tr.appendChild(tdId);
-
-      // enabled (On/Off)
-      const tdEnabled = document.createElement('td');
-      const inputEnabled = document.createElement('input');
-      inputEnabled.type = 'checkbox';
-      inputEnabled.checked = rowData.enabled !== false;
-      setUiTitle(inputEnabled, "Enable field for chief-ray related calculations");
-      inputEnabled.addEventListener('change', () => {
-        const oldValue = rowData.enabled !== false;
-        rowData.enabled = inputEnabled.checked;
-
-        if (w.undoHistory && !w.undoHistory.isExecuting && oldValue !== rowData.enabled) {
-          const cfg = w.getActiveConfiguration?.();
-          if (cfg) {
-            const cmd = new w.SetObjectFieldCommand(
-              cfg.id,
-              rowData.id,
-              'enabled',
-              oldValue,
-              rowData.enabled
-            );
-            w.undoHistory.record(cmd);
-          }
+          emit('rowDeleted');
+          emit('dataChanged');
         }
-
-        saveTableData(getData());
-        emit('cellEdited', createCellEvent('enabled', rowData.enabled, rowData));
-        emit('dataChanged');
-      });
-      tdEnabled.appendChild(inputEnabled);
-      tr.appendChild(tdEnabled);
-
-      if (data.length > 1) {
-        dragHandle.addEventListener('click', (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-        });
-
-        dragHandle.addEventListener('dragstart', (e: DragEvent) => {
-          draggedObjectRowId = String(rowData.id);
-          tr.classList.add('dragging');
-          if (e.dataTransfer) {
-            e.dataTransfer.effectAllowed = 'move';
-            e.dataTransfer.setData('text/plain', String(rowData.id));
-          }
-          e.stopPropagation();
-        });
-
-        dragHandle.addEventListener('dragend', () => {
-          draggedObjectRowId = null;
-          tr.classList.remove('dragging');
-          clearDropIndicator(tr);
-        });
-      }
-
-      // xHeightAngle
-      const tdX = document.createElement('td');
-      const inputX = document.createElement('input');
-      inputX.type = 'text';
-      inputX.value = (rowData.xHeightAngle ?? '') === 0 ? '0' : (rowData.xHeightAngle ?? '').toString();
-      inputX.style.width = '100%';
-      inputX.addEventListener('change', () => {
-        const oldValue = rowData.xHeightAngle;
-        rowData.xHeightAngle = normalizeNumberLike(inputX.value);
-        
-        // Record undo command
-        if (w.undoHistory && !w.undoHistory.isExecuting && oldValue !== rowData.xHeightAngle) {
-          const cfg = w.getActiveConfiguration?.();
-          if (cfg) {
-            const cmd = new w.SetObjectFieldCommand(
-              cfg.id,
-              rowData.id,
-              'xHeightAngle',
-              oldValue,
-              rowData.xHeightAngle
-            );
-            w.undoHistory.record(cmd);
-          }
-        }
-        
-        saveTableData(getData());
-        emit('cellEdited', createCellEvent('xHeightAngle', rowData.xHeightAngle, rowData));
-        emit('dataChanged');
-      });
-      tdX.appendChild(inputX);
-      tr.appendChild(tdX);
-
-      // yHeightAngle
-      const tdY = document.createElement('td');
-      const inputY = document.createElement('input');
-      inputY.type = 'text';
-      inputY.value = (rowData.yHeightAngle ?? '') === 0 ? '0' : (rowData.yHeightAngle ?? '').toString();
-      inputY.style.width = '100%';
-      inputY.addEventListener('change', () => {
-        const oldValue = rowData.yHeightAngle;
-        rowData.yHeightAngle = normalizeNumberLike(inputY.value);
-        if (rowData.position === 'Angle') {
-          rowData.angle = rowData.yHeightAngle;
-        }
-        
-        // Record undo command
-        if (w.undoHistory && !w.undoHistory.isExecuting && oldValue !== rowData.yHeightAngle) {
-          const cfg = w.getActiveConfiguration?.();
-          if (cfg) {
-            const cmd = new w.SetObjectFieldCommand(
-              cfg.id,
-              rowData.id,
-              'yHeightAngle',
-              oldValue,
-              rowData.yHeightAngle
-            );
-            w.undoHistory.record(cmd);
-          }
-        }
-        
-        saveTableData(getData());
-        emit('cellEdited', createCellEvent('yHeightAngle', rowData.yHeightAngle, rowData));
-        emit('dataChanged');
-      });
-      tdY.appendChild(inputY);
-      tr.appendChild(tdY);
-
-      // position
-      const tdPos = document.createElement('td');
-      const selectPos = document.createElement('select');
-      [['Angle', 'Angle'], ['Rectangle', 'Height Rect'], ['ImageHeight', 'Image Height']].forEach(([v, label]) => {
-        const opt = document.createElement('option');
-        opt.value = v;
-        setUiLabel(opt, label);
-        selectPos.appendChild(opt);
-      });
-      selectPos.value = rowData.position;
-      selectPos.style.width = '100%';
-      selectPos.addEventListener('change', () => {
-        const oldValue = rowData.position;
-        rowData.position = selectPos.value;
-        if (rowData.position === 'Angle') {
-          rowData.angle = rowData.yHeightAngle;
-        }
-        if (normalizePositionValue(rowData.position) !== 'ImageHeight') clearImageHeightInternalState(rowData);
-        
-        // Record undo command
-        if (w.undoHistory && !w.undoHistory.isExecuting && oldValue !== rowData.position) {
-          const cfg = w.getActiveConfiguration?.();
-          if (cfg) {
-            const cmd = new w.SetObjectFieldCommand(
-              cfg.id,
-              rowData.id,
-              'position',
-              oldValue,
-              rowData.position
-            );
-            w.undoHistory.record(cmd);
-          }
-        }
-        
-        saveTableData(getData());
-        emit('cellEdited', createCellEvent('position', rowData.position, rowData));
-        emit('dataChanged');
-      });
-      tdPos.appendChild(selectPos);
-      tr.appendChild(tdPos);
-
-      tbody.appendChild(tr);
+      },
+      select: () => selectRowById(rowData.id),
+      _setSelected: (selected:boolean) => {
+        if (selected) selectRowById(rowData.id);
+        else if (selectedRowId === rowData.id) deselectRow();
+      },
+    }));
+    publishInputSheet(container,{
+      dataRevision,
+      caption:uiText('Field'), headings:['On',xTitle,yTitle,'Position'], rowHeading:'Field',
+      cells:data.map(row=>[
+        {value:row.enabled===false?'0':'1',toggle:'checkbox',choices:['0','1']},
+        {value:String(row.xHeightAngle ?? ''),numeric:true},
+        {value:String(row.yHeightAngle ?? ''),numeric:true},
+        {value:row.position,display:positionLabel(row.position),choices:['Angle','Rectangle','ImageHeight'],choiceLabel:positionLabel},
+      ]),
+      rowLabels:data.map(row=>String(row.id)), selectedRow:data.findIndex(row=>row.id===selectedRowId),
+      onSelectRow:index=>{selectRowById(data[index].id);emit('rowClick',new Event('rowClick'),rowWrappers[index]);},
+      apply:applyEdits, onMoveRow:moveObjectRow,
     });
-
-    table.appendChild(tbody);
-    container.appendChild(table);
   };
 
   const replaceData = (rows: ObjectRow[]): Promise<void> => {
-    data = safeCloneRows(rows).map((r, idx) => normalizeRow(r, idx + 1));
-    renumberIds(data);
+    const next = safeCloneRows(rows).map((row,i)=>normalizeRow(row,i+1));
+    renumberIds(next);
+    const fields = (['id', 'xHeightAngle', 'yHeightAngle', 'position', 'enabled'] as const);
+    if (next.length!==data.length || next.some((row,i)=>fields.some(key=>row[key]!==data[i][key]))) dataRevision++;
+    data = next;
     const titles = inferColumnTitlesFromRows(data);
     xTitle = titles.x;
     yTitle = titles.y;

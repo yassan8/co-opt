@@ -1,4 +1,6 @@
-import { setUiLabel, setUiTitle } from '../src/shared/ui-language.ts';
+import { uiText } from '../src/shared/ui-language.ts';
+import { publishInputSheet } from './analysis-input-sheet';
+import type { SheetEdit } from '../src/ui/components/LensSheet';
 // Typed window reference to avoid TypeScript 'as any' syntax in compiled output
 declare global {
   interface Window {
@@ -169,8 +171,8 @@ const createCellEvent = (field: string, value: any, rowData: SourceRow): CellEve
 
 const createDOMTableSource = (container: HTMLElement | null, initialRows: SourceRow[]): TableSourceAPI => {
   let data = safeCloneRows(initialRows);
+  let dataRevision = 0;
   let selectedRowId: number | null = null;
-  let draggedSourceRowId: string | null = null;
   let rowWrappers: RowWrapper[] = [];
   const listeners = new Map<string, Array<(...args: any[]) => void>>();
 
@@ -192,6 +194,18 @@ const createDOMTableSource = (container: HTMLElement | null, initialRows: Source
     });
   };
 
+  // Preview the primary wavelength while typing; Escape restores the committed wavelength.
+  let previewTimer: number | undefined;
+  const previewWavelength = (event: Event) => {
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement) || !target.closest('td[data-column="Wavelength (μm)"]') ||
+        !target.closest('tr')?.querySelector('input[type="radio"]:checked')) return;
+    window.clearTimeout(previewTimer);
+    previewTimer = window.setTimeout(()=>{if(container?.isConnected) notifyPrimaryWavelengthChanged();},80);
+  };
+  container?.addEventListener('input',previewWavelength);
+  container?.addEventListener('keydown',event=>{if(event.key==='Escape') previewWavelength(event);},true);
+
   const normalizePrimarySelection = (): void => {
     const primaryIndices = data
       .map((row, index) => ({ row, index }))
@@ -207,58 +221,18 @@ const createDOMTableSource = (container: HTMLElement | null, initialRows: Source
     });
   };
 
-  const syncDataFromDom = (): void => {
-    if (!container) return;
-    const bodyRows = Array.from(container.querySelectorAll('tbody tr')) as HTMLTableRowElement[];
-    if (bodyRows.length === 0) return;
-
-    bodyRows.forEach((tr, index) => {
-      const rowData = data[index];
-      if (!rowData) return;
-
-      const cells = tr.querySelectorAll('td');
-      const wavelengthInput = cells[1]?.querySelector('input') as HTMLInputElement | null;
-      const weightInput = cells[2]?.querySelector('input') as HTMLInputElement | null;
-      const primaryRadio = cells[3]?.querySelector('input[type="radio"]') as HTMLInputElement | null;
-
-      if (wavelengthInput) {
-        const raw = wavelengthInput.value;
-        rowData.wavelength = raw === '' ? '' : Number(raw);
-        if (raw !== '' && Number.isNaN(rowData.wavelength as number)) rowData.wavelength = raw;
-      }
-
-      if (weightInput) {
-        const raw = weightInput.value;
-        rowData.weight = raw === '' ? '' : Number(raw);
-        if (raw !== '' && Number.isNaN(rowData.weight as number)) rowData.weight = raw;
-      }
-
-      if (primaryRadio) {
-        rowData.primary = primaryRadio.checked ? 'Primary Wavelength' : '';
-      }
-    });
-
-    normalizePrimarySelection();
-  };
-
-  const getData = (): SourceRow[] => {
-    syncDataFromDom();
-    return safeCloneRows(data);
-  };
+  const getData = (): SourceRow[] => safeCloneRows(data);
 
   const getDataCount = (): number => data.length;
 
   const getRows = (): RowWrapper[] => rowWrappers.slice();
 
-  const deselectRow = (): void => {
-    selectedRowId = null;
-    rowWrappers.forEach(w => w._setSelected(false));
-  };
-
-  const selectRowById = (rowId: number): void => {
+  const selectRowById = (rowId: number | null): void => {
+    if (selectedRowId === rowId) return;
     selectedRowId = rowId;
-    rowWrappers.forEach(w => w._setSelected(w.getData().id === rowId));
+    rerender();
   };
+  const deselectRow = () => selectRowById(null);
 
   const getSelectedRows = (): RowWrapper[] => {
     if (selectedRowId == null) return [];
@@ -266,33 +240,11 @@ const createDOMTableSource = (container: HTMLElement | null, initialRows: Source
     return w ? [w] : [];
   };
 
-  const clearDropIndicator = (rowEl: HTMLTableRowElement | null): void => {
-    if (!rowEl) return;
-    rowEl.style.boxShadow = '';
-  };
-
-  const moveSourceRow = (fromId: string, toId: string, position: 'before' | 'after'): void => {
+  const moveSourceRow = (from: number, to: number): void => {
     const beforeRows = getData();
-    if (!Array.isArray(beforeRows) || beforeRows.length < 2) return;
-
-    const fromIndex = beforeRows.findIndex(row => String(row?.id) === String(fromId));
-    const toIndex = beforeRows.findIndex(row => String(row?.id) === String(toId));
-    if (fromIndex < 0 || toIndex < 0 || fromIndex === toIndex) return;
-
-    const afterRows = beforeRows.slice();
-    const [movedRow] = afterRows.splice(fromIndex, 1);
-    if (!movedRow) return;
-
-    let insertIndex = toIndex;
-    if (position === 'after') insertIndex += 1;
-    if (fromIndex < insertIndex) insertIndex -= 1;
-    insertIndex = Math.max(0, Math.min(afterRows.length, insertIndex));
-    afterRows.splice(insertIndex, 0, movedRow);
-
-    const selectedRow = selectedRowId == null
-      ? null
-      : afterRows.find(row => String(row?.id) === String(selectedRowId)) || null;
-
+    const afterRows = safeCloneRows(beforeRows);
+    const [moved] = afterRows.splice(from,1);
+    afterRows.splice(to,0,moved);
     afterRows.forEach((row, index) => {
       if (row && typeof row === 'object') row.id = index + 1;
     });
@@ -305,7 +257,7 @@ const createDOMTableSource = (container: HTMLElement | null, initialRows: Source
     } catch (_) {}
 
     data = safeCloneRows(afterRows);
-    selectedRowId = selectedRow ? Number(selectedRow.id) : null;
+    selectedRowId = afterRows[to].id;
     rerender();
     saveTableData(getData());
   };
@@ -323,286 +275,84 @@ const createDOMTableSource = (container: HTMLElement | null, initialRows: Source
     return normalized as SourceRow;
   };
 
+  const applyEdits = (edits: SheetEdit[]) => {
+    const changed: CellEvent[] = [];
+    let primaryChanged = false;
+    for (const {r,c,value} of edits) {
+      const row = data[r];
+      const field = (['wavelength','weight','primary'] as const)[c];
+      const oldValue = row[field];
+      if (field === 'primary') {
+        if (value !== '1') continue;
+        for (const entry of data) entry.primary = entry === row ? 'Primary Wavelength' : '';
+        primaryChanged = true;
+      } else {
+        row[field] = value.trim() === '' || !Number.isFinite(Number(value)) ? value : Number(value);
+        if (field === 'wavelength' && row.primary === 'Primary Wavelength') primaryChanged = true;
+      }
+      if (oldValue === row[field]) continue;
+      const cfg = w.getActiveConfiguration?.();
+      if (cfg && w.SetSourceFieldCommand && w.undoHistory && !w.undoHistory.isExecuting)
+        w.undoHistory.record(new w.SetSourceFieldCommand(cfg.id,row.id,field,oldValue,row[field]));
+      changed.push(createCellEvent(field,row[field],row));
+    }
+    saveTableData(getData());
+    rerender();
+    for (const event of changed) emit('cellEdited',event);
+    if (primaryChanged) notifyPrimaryWavelengthChanged();
+  };
+
   const rerender = (): void => {
     if (!container) return;
+    data = data.map((row,i)=>normalizeRow(row,i+1));
     normalizePrimarySelection();
-    container.innerHTML = '';
+    rowWrappers = data.map(rowData=>({
+      getData: () => ({...rowData}),
+      delete: () => {
+        const index = data.findIndex(r => Number(r.id) === Number(rowData.id));
+        if (index !== -1) {
+          const deletedRow = JSON.parse(JSON.stringify(rowData));
+          data.splice(index, 1);
+          renumberIds(data);
+          if (selectedRowId === rowData.id) selectedRowId = null;
+          rerender();
+          saveTableData(getData());
 
-    const table = document.createElement('table');
-    table.className = 'glass-search-table';
-
-    const thead = document.createElement('thead');
-    const headerRow = document.createElement('tr');
-    const headers = ['Source', 'Wavelength (μm)', 'Weight', 'Primary Wavelength'];
-    headers.forEach(text => {
-      const th = document.createElement('th');
-      setUiLabel(th, text);
-      headerRow.appendChild(th);
-    });
-    thead.appendChild(headerRow);
-    table.appendChild(thead);
-
-    const tbody = document.createElement('tbody');
-    rowWrappers = [];
-
-    data.forEach((rawRow, idx) => {
-      const rowData = normalizeRow(rawRow, idx + 1);
-      data[idx] = rowData;
-
-      const tr = document.createElement('tr');
-      if (rowData.id === selectedRowId) tr.classList.add('selected');
-
-      const wrapper: RowWrapper = {
-        getData: () => ({ ...rowData }),
-        delete: () => {
-          const index = data.findIndex(r => Number(r.id) === Number(rowData.id));
-          if (index !== -1) {
-            const deletedRow = JSON.parse(JSON.stringify(rowData));
-            data.splice(index, 1);
-            renumberIds(data);
-            if (selectedRowId === rowData.id) selectedRowId = null;
-            rerender();
-            saveTableData(getData());
-            
-            // Record undo
-            try {
-              if (w.undoHistory && w.DeleteRowCommand && !w.undoHistory.isExecuting) {
-                const cmd = new w.DeleteRowCommand('source', deletedRow, index);
-                w.undoHistory.record(cmd);
-              }
-            } catch (e) {
+          // Record undo
+          try {
+            if (w.undoHistory && w.DeleteRowCommand && !w.undoHistory.isExecuting) {
+              const cmd = new w.DeleteRowCommand('source', deletedRow, index);
+              w.undoHistory.record(cmd);
             }
-          }
-        },
-        select: () => {
-          deselectRow();
-          selectRowById(rowData.id);
-        },
-        _setSelected: (selected: boolean) => {
-          if (selected) tr.classList.add('selected');
-          else tr.classList.remove('selected');
-        },
-      };
-      rowWrappers.push(wrapper);
-
-      tr.addEventListener('click', (e) => {
-        deselectRow();
-        selectRowById(rowData.id);
-        emit('rowClick', e, wrapper);
-      });
-
-      if (data.length > 1) {
-        tr.addEventListener('dragover', (e: DragEvent) => {
-          if (!draggedSourceRowId || draggedSourceRowId === String(rowData.id)) return;
-          e.preventDefault();
-          if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
-          const rect = tr.getBoundingClientRect();
-          const isBefore = e.clientY < rect.top + rect.height / 2;
-          tr.style.boxShadow = isBefore
-            ? 'inset 0 2px 0 #2563eb'
-            : 'inset 0 -2px 0 #2563eb';
-        });
-
-        tr.addEventListener('dragleave', (e: DragEvent) => {
-          const related = e.relatedTarget as Node | null;
-          if (related && tr.contains(related)) return;
-          clearDropIndicator(tr);
-        });
-
-        tr.addEventListener('drop', (e: DragEvent) => {
-          if (!draggedSourceRowId || draggedSourceRowId === String(rowData.id)) return;
-          e.preventDefault();
-          e.stopPropagation();
-          const rect = tr.getBoundingClientRect();
-          const position: 'before' | 'after' = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
-          clearDropIndicator(tr);
-          moveSourceRow(draggedSourceRowId, String(rowData.id), position);
-        });
-      }
-
-      // id
-      const tdId = document.createElement('td');
-      const idWrap = document.createElement('div');
-      idWrap.style.display = 'flex';
-      idWrap.style.alignItems = 'center';
-      idWrap.style.gap = '6px';
-
-      const dragHandle = document.createElement('span');
-      dragHandle.textContent = '⠿';
-      setUiTitle(dragHandle, "Drag to reorder");
-      dragHandle.className = 'glass-search-drag-handle';
-      dragHandle.draggable = data.length > 1;
-
-      const idLabel = document.createElement('span');
-      idLabel.textContent = String(rowData.id ?? '');
-
-      idWrap.appendChild(dragHandle);
-      idWrap.appendChild(idLabel);
-      tdId.appendChild(idWrap);
-      tr.appendChild(tdId);
-
-      if (data.length > 1) {
-        dragHandle.addEventListener('click', (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-        });
-
-        dragHandle.addEventListener('dragstart', (e: DragEvent) => {
-          draggedSourceRowId = String(rowData.id);
-          tr.classList.add('dragging');
-          if (e.dataTransfer) {
-            e.dataTransfer.effectAllowed = 'move';
-            e.dataTransfer.setData('text/plain', String(rowData.id));
-          }
-          e.stopPropagation();
-        });
-
-        dragHandle.addEventListener('dragend', () => {
-          draggedSourceRowId = null;
-          tr.classList.remove('dragging');
-          clearDropIndicator(tr);
-        });
-      }
-
-      // wavelength
-      const tdWl = document.createElement('td');
-      const inputWl = document.createElement('input');
-      inputWl.type = 'text';
-      inputWl.value = (rowData.wavelength ?? '') === 0 ? '0' : (rowData.wavelength ?? '').toString();
-      inputWl.style.width = '100%';
-      let lastCommittedWavelength = rowData.wavelength;
-      let primaryWavelengthPreviewTimer: number | null = null;
-      const syncEditingWavelengthValue = (): void => {
-        const raw = inputWl.value;
-        rowData.wavelength = raw === '' ? '' : Number(raw);
-        if (raw !== '' && Number.isNaN(rowData.wavelength as number)) rowData.wavelength = raw;
-      };
-      const commitWavelengthChange = () => {
-        const oldValue = lastCommittedWavelength;
-        syncEditingWavelengthValue();
-
-        // Record undo command
-        if (w.undoHistory && !w.undoHistory.isExecuting && oldValue !== rowData.wavelength) {
-          const cfg = w.getActiveConfiguration?.();
-          if (cfg) {
-            const cmd = new w.SetSourceFieldCommand(
-              cfg.id,
-              rowData.id,
-              'wavelength',
-              oldValue,
-              rowData.wavelength
-            );
-            w.undoHistory.record(cmd);
+          } catch (e) {
           }
         }
-
-        saveTableData(getData());
-        emit('cellEdited', createCellEvent('wavelength', rowData.wavelength, rowData));
-        lastCommittedWavelength = rowData.wavelength;
-
-        if (rowData.primary === 'Primary Wavelength') {
-          notifyPrimaryWavelengthChanged();
-        }
-      };
-      inputWl.addEventListener('input', () => {
-        syncEditingWavelengthValue();
-        if (rowData.primary !== 'Primary Wavelength') return;
-        if (primaryWavelengthPreviewTimer !== null) {
-          window.clearTimeout(primaryWavelengthPreviewTimer);
-        }
-        primaryWavelengthPreviewTimer = window.setTimeout(() => {
-          primaryWavelengthPreviewTimer = null;
-          notifyPrimaryWavelengthChanged();
-        }, 80);
-      });
-      inputWl.addEventListener('change', commitWavelengthChange);
-      inputWl.addEventListener('keydown', (e: KeyboardEvent) => {
-        if (e.key !== 'Enter') return;
-        e.preventDefault();
-        inputWl.blur();
-      });
-      tdWl.appendChild(inputWl);
-      tr.appendChild(tdWl);
-
-      // weight
-      const tdWeight = document.createElement('td');
-      const inputWeight = document.createElement('input');
-      inputWeight.type = 'text';
-      inputWeight.value = (rowData.weight ?? '') === 0 ? '0' : (rowData.weight ?? '').toString();
-      inputWeight.style.width = '100%';
-      inputWeight.addEventListener('change', () => {
-        const oldValue = rowData.weight;
-        const raw = inputWeight.value;
-        rowData.weight = raw === '' ? '' : Number(raw);
-        if (raw !== '' && Number.isNaN(rowData.weight as number)) rowData.weight = raw;
-
-        // Record undo command
-        if (w.undoHistory && !w.undoHistory.isExecuting && oldValue !== rowData.weight) {
-          const cfg = w.getActiveConfiguration?.();
-          if (cfg) {
-            const cmd = new w.SetSourceFieldCommand(
-              cfg.id,
-              rowData.id,
-              'weight',
-              oldValue,
-              rowData.weight
-            );
-            w.undoHistory.record(cmd);
-          }
-        }
-
-        saveTableData(getData());
-        emit('cellEdited', createCellEvent('weight', rowData.weight, rowData));
-      });
-      tdWeight.appendChild(inputWeight);
-      tr.appendChild(tdWeight);
-
-      // primary
-      const tdPrimary = document.createElement('td');
-      const radio = document.createElement('input');
-      radio.type = 'radio';
-      radio.name = 'source-primary-wavelength';
-      radio.checked = rowData.primary === 'Primary Wavelength';
-      radio.addEventListener('change', () => {
-        if (!radio.checked) return;
-        const oldValue = rowData.primary;
-        data.forEach(r => {
-          if (Number(r.id) === Number(rowData.id)) r.primary = 'Primary Wavelength';
-          else r.primary = '';
-        });
-        notifyPrimaryWavelengthChanged();
-
-        // Record undo command
-        if (w.undoHistory && !w.undoHistory.isExecuting && oldValue !== rowData.primary) {
-          const cfg = w.getActiveConfiguration?.();
-          if (cfg) {
-            const cmd = new w.SetSourceFieldCommand(
-              cfg.id,
-              rowData.id,
-              'primary',
-              oldValue,
-              rowData.primary
-            );
-            w.undoHistory.record(cmd);
-          }
-        }
-
-        saveTableData(getData());
-        rerender();
-        emit('cellEdited', createCellEvent('primary', rowData.primary, rowData));
-      });
-      tdPrimary.appendChild(radio);
-      tr.appendChild(tdPrimary);
-
-      tbody.appendChild(tr);
+      },
+      select: () => selectRowById(rowData.id),
+      _setSelected: (selected:boolean) => {
+        if (selected) selectRowById(rowData.id);
+        else if (selectedRowId === rowData.id) deselectRow();
+      },
+    }));
+    publishInputSheet(container,{
+      dataRevision,
+      caption:uiText('Source'), headings:['Wavelength (μm)','Weight','Primary Wavelength'], rowHeading:'Source',
+      cells:data.map(row=>[
+        {value:String(row.wavelength ?? ''),numeric:true},
+        {value:String(row.weight ?? ''),numeric:true},
+        {value:row.primary==='Primary Wavelength'?'1':'0',toggle:'radio',choices:['0','1']},
+      ]),
+      rowLabels:data.map(row=>String(row.id)), selectedRow:data.findIndex(row=>row.id===selectedRowId),
+      onSelectRow:index=>{selectRowById(data[index].id);emit('rowClick',new Event('rowClick'),rowWrappers[index]);},
+      apply:applyEdits, onMoveRow:moveSourceRow,
     });
-
-    table.appendChild(tbody);
-    container.appendChild(table);
   };
 
   const replaceData = async (rows: SourceRow[]): Promise<void> => {
-    data = safeCloneRows(rows);
+    const next = safeCloneRows(rows).map((row,i)=>normalizeRow(row,i+1));
+    const fields = (['id', 'wavelength', 'weight', 'primary'] as const);
+    if (next.length!==data.length || next.some((row,i)=>fields.some(key=>row[key]!==data[i][key]))) dataRevision++;
+    data = next;
     // Keep ids as-is; callers may intentionally preserve them.
     rerender();
     return Promise.resolve();
@@ -837,19 +587,9 @@ function getPrimaryWavelength(): number {
       }
     }
 
-    const activeContainer = tableContainer || (hasDocument ? document.getElementById('table-source') : null);
-    if (activeContainer) {
-      const checkedRadio = activeContainer.querySelector('tbody input[type="radio"][name="source-primary-wavelength"]:checked') as HTMLInputElement | null;
-      const checkedRow = checkedRadio?.closest('tr') as HTMLTableRowElement | null;
-      const wavelengthInput = checkedRow?.querySelectorAll('td')[1]?.querySelector('input') as HTMLInputElement | null;
-      const rawCheckedValue = wavelengthInput?.value?.trim() ?? '';
-      if (rawCheckedValue !== '') {
-        const checkedWavelength = Number(rawCheckedValue);
-        if (Number.isFinite(checkedWavelength) && checkedWavelength > 0) {
-          return checkedWavelength;
-        }
-      }
-    }
+    const editing = tableContainer?.querySelector<HTMLInputElement>('tr:has(input[type="radio"]:checked) td[data-column="Wavelength (μm)"] input');
+    const preview = Number(editing?.value);
+    if (Number.isFinite(preview) && preview > 0) return preview;
 
     if (tableSource && typeof tableSource.getData === 'function') {
       const sourceData = tableSource.getData();

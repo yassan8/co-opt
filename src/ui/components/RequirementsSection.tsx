@@ -1,6 +1,6 @@
 import { uiText } from '../../shared/ui-language';
-import { Fragment, useEffect, useRef, useState } from 'react';
-import type { DragEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { LensSheet, type SheetCell, type SheetEdit } from './LensSheet';
 import { InspectorManager, OPERAND_DEFINITIONS } from '../../../ui/editors/merit-function-inspector';
 import { connectedRequirementOptions } from '../../../ui/editors/connected-requirement-options';
 import { isConnectedOperand } from '../../../data/connected-operand-definitions';
@@ -174,12 +174,19 @@ const getOperandDefaults = (operand: string, row: RequirementRow): RequirementRo
   return { param1: '', param2: '', param3: '', param4: '', param5: '' };
 };
 
+function optionCell(raw:unknown, options:SelectOption[], allowText=false):SheetCell {
+  const value=String(raw??'');
+  const labels=new Map(options.map(option=>[option.value,uiText(option.label)]));
+  const choices=labels.has(value)?[...labels.keys()]:[value,...labels.keys()];
+  const choiceLabel=(id:string)=>labels.get(id)??id;
+  return {value,display:choiceLabel(value),choiceLabel,...(allowText?{suggestions:choices}:{choices})};
+}
+
 export default function RequirementsSection() {
   const [rows, setRows] = useState<RequirementRow[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [draggedId, setDraggedId] = useState<string | null>(null);
-  const [dropTarget, setDropTarget] = useState<{ id: string; after: boolean } | null>(null);
+  const section = useRef<HTMLElement>(null);
   const copiedRowRef = useRef<RequirementRow | null>(null);
 
   const getEditor = () => (window as any).systemRequirementsEditor;
@@ -202,12 +209,23 @@ export default function RequirementsSection() {
     };
   }, []);
 
-  const commitRows = (nextRows: RequirementRow[], evaluate = true) => {
+  const commitRows = (nextRows: RequirementRow[], evaluate = true, structural = false) => {
     const editor = getEditor();
-    const normalized = nextRows.map((row, index) => ({ ...row, id: index + 1 }));
+    const positions = new Map(structural ? nextRows.map((row,i)=>[row,i+1] as const) : []);
+    const references = new Map(structural ? rows.map(row=>[String(row.id),positions.get(row)] as const) : []);
+    const normalized = nextRows.map((row,index)=>{
+      const next:RequirementRow = {...row,id:index+1};
+      if (structural && row.operand === 'REQMATH') {
+        for (const key of ['param1','param3']) {
+          const ref = String(row[key] ?? '');
+          if (references.has(ref)) next[key] = String(references.get(ref) ?? '');
+        }
+      }
+      return next;
+    });
     editor?.setData?.(normalized);
     editor?.saveToStorage?.();
-    setRows(cloneRows(normalized));
+    setRows(cloneRows(editor?.getData?.() ?? normalized));
     if (evaluate) editor?.scheduleEvaluateAndUpdate?.();
   };
 
@@ -224,7 +242,7 @@ export default function RequirementsSection() {
     const index = selectedId ? Math.max(0, rows.findIndex((entry) => String(entry.id) === selectedId) + 1) : rows.length;
     const next = [...rows];
     next.splice(index, 0, row);
-    commitRows(next);
+    commitRows(next,true,true);
     setSelectedId(String(index + 1));
     setExpandedId(String(index + 1));
   };
@@ -233,13 +251,13 @@ export default function RequirementsSection() {
     const index = selectedId ? Math.max(0, rows.findIndex((entry) => String(entry.id) === selectedId) + 1) : rows.length;
     const next = [...rows];
     next.splice(index, 0, { rowType: 'memo', memo: '' });
-    commitRows(next, false);
+    commitRows(next,true,true);
     setSelectedId(String(index + 1));
   };
 
   const deleteSelected = () => {
     if (!selectedId) return;
-    commitRows(rows.filter((row) => String(row.id) !== selectedId));
+    commitRows(rows.filter((row) => String(row.id) !== selectedId),true,true);
     setSelectedId(null);
     setExpandedId(null);
   };
@@ -248,6 +266,7 @@ export default function RequirementsSection() {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!selectedId) return;
       const target = event.target as HTMLElement | null;
+      if (!target || !section.current?.contains(target)) return;
       if (target?.closest('input, select, textarea, [contenteditable="true"]')) return;
 
       const isModifier = event.ctrlKey || event.metaKey;
@@ -258,6 +277,7 @@ export default function RequirementsSection() {
         deleteSelected();
         return;
       }
+      if (!target.closest('.sheet-row-grip')) return;
       if (isModifier && key === 'c') {
         const selectedRow = rows.find((row) => String(row.id) === selectedId);
         if (!selectedRow) return;
@@ -273,7 +293,7 @@ export default function RequirementsSection() {
         nextRows.splice(insertIndex, 0, cloneRows([copiedRowRef.current])[0]);
         event.preventDefault();
         event.stopPropagation();
-        commitRows(nextRows);
+        commitRows(nextRows,true,true);
         setSelectedId(String(insertIndex + 1));
         setExpandedId(null);
       }
@@ -283,77 +303,14 @@ export default function RequirementsSection() {
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [rows, selectedId]);
 
-  const reorderRow = (sourceId: string, targetId: string, after: boolean) => {
-    if (sourceId === targetId) return;
-    const sourceIndex = rows.findIndex((row) => String(row.id) === sourceId);
-    if (sourceIndex < 0) return;
+  const moveRow = (from:number,to:number) => {
     const next = [...rows];
-    const [sourceRow] = next.splice(sourceIndex, 1);
-    const targetIndex = next.findIndex((row) => String(row.id) === targetId);
-    if (targetIndex < 0) return;
-    next.splice(targetIndex + (after ? 1 : 0), 0, sourceRow);
-
-    const selectedIndex = selectedId === null ? -1 : next.findIndex((row) => String(row.id) === selectedId);
-    const expandedIndex = expandedId === null ? -1 : next.findIndex((row) => String(row.id) === expandedId);
-    commitRows(next);
-    setSelectedId(selectedIndex >= 0 ? String(selectedIndex + 1) : null);
-    setExpandedId(expandedIndex >= 0 ? String(expandedIndex + 1) : null);
+    const [row] = next.splice(from,1);
+    next.splice(to,0,row);
+    commitRows(next,true,true);
+    setSelectedId(String(to+1));
+    setExpandedId(expandedId===null ? null : String(next.findIndex(item=>String(item.id)===expandedId)+1));
   };
-
-  const moveRow = (id: string, offset: -1 | 1) => {
-    const sourceIndex = rows.findIndex((row) => String(row.id) === id);
-    const target = rows[sourceIndex + offset];
-    if (sourceIndex < 0 || !target) return;
-    reorderRow(id, String(target.id), offset > 0);
-  };
-
-  const rowDragProps = (id: string) => ({
-    onDragOver: (event: DragEvent<HTMLTableRowElement>) => {
-      if (!draggedId || draggedId === id) return;
-      event.preventDefault();
-      event.dataTransfer.dropEffect = 'move';
-      const bounds = event.currentTarget.getBoundingClientRect();
-      setDropTarget({ id, after: event.clientY >= bounds.top + bounds.height / 2 });
-    },
-    onDragLeave: (event: DragEvent<HTMLTableRowElement>) => {
-      if (!event.currentTarget.contains(event.relatedTarget as Node)) setDropTarget(null);
-    },
-    onDrop: (event: DragEvent<HTMLTableRowElement>) => {
-      event.preventDefault();
-      const sourceId = draggedId || event.dataTransfer.getData('text/plain');
-      const bounds = event.currentTarget.getBoundingClientRect();
-      const after = event.clientY >= bounds.top + bounds.height / 2;
-      if (sourceId) reorderRow(sourceId, id, after);
-      setDraggedId(null);
-      setDropTarget(null);
-    }
-  });
-
-  const moveCell = (id: string, index: number) => <td className="requirements-react-moveCell">
-    <span
-      role="button"
-      tabIndex={0}
-      className="requirements-react-dragHandle"
-      draggable
-      title={uiText("Drag to reorder")}
-      aria-label={`Move requirement ${index + 1}`}
-      onClick={(event) => event.stopPropagation()}
-      onKeyDown={(event) => {
-        if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
-        event.preventDefault();
-        event.stopPropagation();
-        moveRow(id, event.key === 'ArrowUp' ? -1 : 1);
-      }}
-      onDragStart={(event) => {
-        event.stopPropagation();
-        event.dataTransfer.effectAllowed = 'move';
-        event.dataTransfer.setData('text/plain', id);
-        setDraggedId(id);
-      }}
-      onDragEnd={() => { setDraggedId(null); setDropTarget(null); }}
-    >⋮⋮</span>
-    <span className="requirements-react-rowNumber">{index + 1}</span>
-  </td>;
 
   const configurationOptions = (): SelectOption[] => {
     const values = getEditor()?.getConfigurationList?.() || {};
@@ -373,10 +330,50 @@ export default function RequirementsSection() {
   const updateAllEnabled = (enabled: boolean) => commitRows(rows.map((row) => row.rowType === 'memo' ? row : { ...row, enabled }));
   const updateAllWeights = () => commitRows(rows.map((row) => row.rowType === 'memo' ? row : { ...row, weight: 1 }));
 
+  const selectedIndex = rows.findIndex(row=>String(row.id)===selectedId);
+  const selected = rows[selectedIndex];
+  const detailed = rows.find(row=>String(row.id)===expandedId && row.rowType!=='memo');
+  const keys = ['enabled','operand','op','target','tol','weight','current','status','_contribution','configId','wavelengthScope','fieldScope'];
+  const headings = ['On','Requirement','Comparison','Target','Tolerance','Weight','Current','Status','Score','Config','Wavelength','Field'];
+  const cells:SheetCell[][] = rows.map(row=>{
+    if (row.rowType==='memo') return keys.map(key=>key==='operand'
+      ? {value:String(row.memo??'')} : {value:'',readOnly:true});
+    const numeric = (key:string):SheetCell=>({value:String(row[key]??''),numeric:true,normalize:value=>{
+      if(value.trim() && !Number.isFinite(Number(value))) throw Error(uiText('Enter a number.'));
+      return value.trim();
+    }});
+    return [
+      {value:row.enabled===false?'0':'1',toggle:'checkbox',choices:['0','1']},
+      {value:String(row.operand??''),display:operandLabel(row.operand),choices:REQUIREMENT_OPERAND_KEYS,choiceLabel:operandLabel},
+      {value:row.op||'=',choices:['=','<=','>=']},numeric('target'),numeric('tol'),numeric('weight'),
+      {value:String(row.current??''),display:formatValue(row.current,row.operand),readOnly:true},
+      {value:row.status==='Pending'?uiText('Recalculation pending'):String(row.status??''),readOnly:true},
+      {value:String(row._contribution??''),display:formatValue(row._contribution),readOnly:true},
+      optionCell(row.configId,configurationOptions()),
+      ...(['wavelength','field'] as const).map(kind=>isConnectedOperand(row.operand)?{value:'',display:'—',readOnly:true}:
+        optionCell(row[kind==='field'?'fieldScope':'wavelengthScope']??'DEFAULT',scopeOptions(kind,row))),
+
+    ];
+  });
+  const applyEdits = (edits:SheetEdit[]) => {
+    const next = rows.map(row=>({...row}));
+    for (const {r,c,value} of edits) {
+      const row=next[r], key=keys[c];
+      if (row.rowType==='memo') row.memo=value;
+      else if(key==='operand') Object.assign(row,{operand:value},getOperandDefaults(value,row));
+      else row[key]=key==='enabled' ? value==='1' : value;
+    }
+    commitRows(next);
+  };
   return (
-    <section className="merit-function-section requirements-section ide-section-card" id="requirements-container" aria-label={uiText("Requirements")}>
+    <section ref={section} className="merit-function-section requirements-section ide-section-card" id="requirements-container" aria-label={uiText("Requirements")}>
       <div className="merit-function-buttons-container ide-toolbar window-commandbar" role="toolbar" aria-label={uiText("Requirements controls")}>
         <button className="window-primary-action" type="button" onClick={addRequirement}>{uiText("Add requirement")}</button>
+        <button type="button" className="requirements-react-detailsButton" disabled={!rows.some(row=>row.rowType!=='memo') || selected?.rowType==='memo'}
+          aria-expanded={!!detailed} onClick={()=>{
+            const row=selected??rows.find(item=>item.rowType!=='memo');
+            if(row){setSelectedId(String(row.id));setExpandedId(detailed?.id===row.id?null:String(row.id));}
+          }}>{uiText('Details')}</button>
         <details className="window-action-menu">
           <summary aria-label={uiText("More requirement actions")}>{uiText("More")}</summary>
           <div className="window-action-menu__panel window-action-menu__panel--wide" role="group" aria-label={uiText("Requirement actions")} onClick={(event) => { const menu = event.currentTarget.closest('details'); if (menu) menu.open = false; }}>
@@ -394,44 +391,16 @@ export default function RequirementsSection() {
       </div>
 
       <div className="requirements-layout">
-        <div id="table-system-requirements" className="ide-table-container requirements-react-table" data-react-managed="true">
-          <table className="sr-table">
-            <thead><tr><th>{uiText("Num")}</th><th>{uiText("On")}</th><th>{uiText("Requirement")}</th><th>{uiText("Spec")}</th><th>{uiText("Current")}</th><th>{uiText("Status")}</th><th>{uiText("Details")}</th><th>{uiText("Score")}</th></tr></thead>
-            <tbody>
-              {rows.length === 0 && <tr><td colSpan={8} className="requirements-react-empty">{uiText("No requirements defined. Click Add Requirement to create one.")}</td></tr>}
-              {rows.map((row, index) => {
-                const id = String(row.id);
-                const dragClass = [
-                  selectedId === id ? 'sr-selected' : '',
-                  draggedId === id ? 'sr-dragging' : '',
-                  dropTarget?.id === id ? (dropTarget.after ? 'sr-drop-after' : 'sr-drop-before') : ''
-                ].filter(Boolean).join(' ');
-                if (row.rowType === 'memo') return (
-                  <tr key={id} className={dragClass} onClick={() => setSelectedId(id)} {...rowDragProps(id)}>
-                    {moveCell(id, index)}<td colSpan={7}><input className="requirements-react-memo" value={String(row.memo || '')} placeholder={uiText("Memo / Note")} onChange={(event) => patchRow(id, { memo: event.target.value }, false)} /></td>
-                  </tr>
-                );
-                const isExpanded = expandedId === id;
-                const settings=isConnectedOperand(row.operand)
-                  ? [row.operand==='CONNECTED_EFL'?(row.param2?row.param2+' nm':'主波長'):
-                    row.operand==='CONNECTED_LENGTH'?'最長経路':(row.param2?'谷幅 '+row.param2+' µm':'谷幅を選択')]
-                  : [`Wave=${String(row.wavelengthScope || 'DEFAULT').toUpperCase()}`, `Field=${String(row.fieldScope || 'DEFAULT').toUpperCase()}`];
-                const summary = [...settings, `w=${row.weight ?? 1}`].join(' • ');
-                return <Fragment key={id}>
-                  <tr className={dragClass} onClick={() => setSelectedId(id)} {...rowDragProps(id)}>
-                    {moveCell(id, index)}
-                    <td><input type="checkbox" checked={row.enabled !== false} onChange={(event) => patchRow(id, { enabled: event.target.checked })} /></td>
-                    <td><select value={String(row.operand || '')} onChange={(event) => patchRow(id, { operand: event.target.value, ...getOperandDefaults(event.target.value, row) })}>{REQUIREMENT_OPERAND_KEYS.map((key) => <option key={key} value={key}>{operandLabel(key)}</option>)}</select></td>
-                    <td>{`${row.op || '='} ${row.target ?? 0}`}</td><td>{formatValue(row.current, row.operand)}</td><td>{row.status==='Pending'?uiText('Recalculation pending'):row.status||''}</td>
-                    <td><button type="button" className="requirements-react-detailsButton" onClick={(event) => { event.stopPropagation(); setSelectedId(id); setExpandedId(isExpanded ? null : id); }}>{summary}</button></td>
-                    <td>{formatValue(row._contribution)}</td>
-                  </tr>
-                  {isExpanded && <tr className="sr-inline-editor-row"><td colSpan={8}><RequirementDetails row={row} rows={rows} patch={(patch, evaluate) => patchRow(id, patch, evaluate)} configurationOptions={configurationOptions()} wavelengthOptions={scopeOptions('wavelength', row)} fieldOptions={scopeOptions('field', row)} /></td></tr>}
-                </Fragment>;
-              })}
-            </tbody>
-          </table>
+        <div id="table-system-requirements" className="ide-table-container requirements-react-table record-sheet" data-react-managed="true">
+          <LensSheet caption={uiText('Requirements')} headings={headings} rowHeading="Num" cells={cells}
+            rowLabels={rows.map(row=>String(row.id))} selectedRow={selectedIndex} onSelectRow={i=>{
+              const row=rows[i];setSelectedId(String(row.id));
+              if(expandedId!==null) setExpandedId(row.rowType==='memo'?null:String(row.id));
+            }} apply={applyEdits} onMoveRow={moveRow}/>
+          {!rows.length && <p className="requirements-react-empty">{uiText('No requirements defined. Click Add Requirement to create one.')}</p>}
         </div>
+        {detailed && <RequirementDetails key={String(detailed.id)+detailed.operand} row={detailed} rows={rows} patch={(patch,evaluate)=>patchRow(detailed.id,patch,evaluate)}
+          configurationOptions={configurationOptions()} wavelengthOptions={scopeOptions('wavelength',detailed)} fieldOptions={scopeOptions('field',detailed)}/>}
         <div id="requirement-inspector" className="operand-inspector requirement-inspector" style={{ display: 'none' }}><div id="requirement-inspector-content" /></div>
       </div>
     </section>
@@ -445,12 +414,10 @@ function RequirementDetails({ row, rows, patch, configurationOptions, wavelength
   const parameters = Array.isArray(OPERAND_DEFINITIONS[String(row.operand)]?.parameters) ? OPERAND_DEFINITIONS[String(row.operand)].parameters : [];
   const wavelengthParamKey = getScopeParamKey(row.operand, 'wavelength');
   const fieldParamKey = getScopeParamKey(row.operand, 'field');
-  const input = (label: string, key: string, type: 'text' | 'number' = 'text') => <label className="requirements-react-field"><span>{label}</span><input type={type} value={row[key] ?? ''} onChange={(event) => patch({ [key]: event.target.value }, false)} onBlur={() => (window as any).systemRequirementsEditor?.scheduleEvaluateAndUpdate?.()} /></label>;
-  const inputWithList = (label: string, key: string, options: SelectOption[]) => {
-    const listId = `requirement-${row.id}-${key}-options`;
-    return <label className="requirements-react-field"><span>{label}</span><input list={listId} value={row[key] ?? ''} onChange={(event) => patch({ [key]: event.target.value }, false)} onBlur={() => (window as any).systemRequirementsEditor?.scheduleEvaluateAndUpdate?.()} /><datalist id={listId}>{options.map((option) => <option key={`${key}-${option.value}`} value={option.value}>{option.label}</option>)}</datalist></label>;
-  };
-  const select = (label: string, key: string, options: SelectOption[]) => <label className="requirements-react-field"><span>{label}</span><select value={String(row[key] ?? '')} onChange={(event) => patch({ [key]: event.target.value })}>{options.map((option) => <option key={`${key}-${option.value}`} value={option.value}>{option.label}</option>)}</select></label>;
+  const [selectedParam,setSelectedParam]=useState(0);
+  const field = (label:string,key:string,options?:SelectOption[],allowText=false)=>({
+    label:uiText(label),key,cell:options?optionCell(row[key],options,allowText):{value:String(row[key]??'')}
+  });
   const parameterOptions = (parameter: any): SelectOption[] | null => {
     const operand = String(row.operand ?? '').trim();
     const key = String(parameter?.key ?? '').trim();
@@ -500,7 +467,8 @@ function RequirementDetails({ row, rows, patch, configurationOptions, wavelength
   };
   const parameterControl = (parameter: any, index: number) => {
     const key = String(parameter?.key || `param${index + 1}`);
-    const label = String(parameter?.label || `P${index + 1}`).replace(/Object/g, 'Field');
+    const label = isConnectedOperand(row.operand) && parameter?.label==='Component' ? 'Connected system'
+      : String(parameter?.label || `P${index + 1}`).replace(/Object/g, 'Field');
     if ((row.operand === 'PP1' || row.operand === 'PP2') && row.param4 === 'ZG' && key === 'param3') return null;
     if (row.operand === 'EFL' && key === 'param2') {
       const blocks = getSubsystems(row.configId);
@@ -511,22 +479,23 @@ function RequirementDetails({ row, rows, patch, configurationOptions, wavelength
         const zoomGroup = String(block?.parameters?.zoomGroup ?? '').trim();
         if (zoomGroup && !options.some((option) => option.value === zoomGroup)) options.push({ value: zoomGroup, label: `${zoomGroup} (Zoom Group)` });
       });
-      return inputWithList(label, key, options);
+      return field(label,key,options,true);
     }
     const options = parameterOptions(parameter);
-    return options ? select(label, key, options) : input(label, key);
+    return field(label,key,options??undefined);
   };
-  return <div className="sr-inline-editor requirements-react-details">
-    <div className="sr-inline-editor-title">{uiText("Details")}</div>
-    {select('Config', 'configId', configurationOptions)}
-    {!isConnectedOperand(row.operand) && <>{select('Wavelength', 'wavelengthScope', wavelengthOptions)}{select('Field', 'fieldScope', fieldOptions)}</>}
-    <div className="requirements-react-parameters">
-      {parameters.filter((parameter: any) => ![wavelengthParamKey, fieldParamKey].includes(String(parameter?.key ?? ''))).map((parameter: any, index: number) => <Fragment key={String(parameter?.key || `param${index + 1}`)}>{parameterControl(parameter, index)}</Fragment>)}
-    </div>
-    <div className="requirements-react-constraints">
-      {select('Operand', 'op', ['=', '<=', '>='].map((value) => ({ value, label: value })))}
-      {input('Tolerance', 'tol', 'number')}{input('Target', 'target', 'number')}{input('Weight', 'weight', 'number')}
-    </div>
-    <label className="requirements-react-field requirements-react-field--wide"><span>{uiText("Rationale")}</span><textarea value={String(row.rationale || '')} onChange={(event) => patch({ rationale: event.target.value }, false)} /></label>
+  const fields = [
+    field('Config','configId',configurationOptions),
+    ...(!isConnectedOperand(row.operand)?[field('Wavelength','wavelengthScope',wavelengthOptions),field('Field','fieldScope',fieldOptions)]:[]),
+    ...parameters.filter((parameter:any)=>![wavelengthParamKey,fieldParamKey].includes(String(parameter?.key??'')))
+      .map(parameterControl).filter((item:ReturnType<typeof parameterControl>)=>item!==null)
+  ];
+  return <div className="requirement-detail-sheet record-sheet">
+    <LensSheet caption={uiText('Details')+' · '+row.id+' · '+operandLabel(row.operand)} rowHeading="Parameter"
+      headings={['Value']} rowLabels={fields.map(item=>item.label)} cells={fields.map(item=>[item.cell])}
+      selectedRow={Math.min(selectedParam,fields.length-1)} onSelectRow={setSelectedParam}
+      apply={edits=>patch(Object.fromEntries(edits.map(edit=>[fields[edit.r].key,edit.value])))}/>
+    <label className="requirement-rationale">{uiText('Rationale')}<textarea value={String(row.rationale??'')}
+      onChange={event=>patch({rationale:event.target.value},false)}/></label>
   </div>;
 }

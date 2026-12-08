@@ -150,6 +150,7 @@ test('dark mode paints the contents of the workspace editors', async ({ page }) 
   await page.getByRole('button',{name:'Add requirement',exact:true}).click();
   const table = page.locator('.win-mdi-content #table-system-requirements');
   await expect(table.locator('th').first()).toHaveCSS('background-color', 'rgb(34, 48, 67)');
+  await table.getByRole('gridcell',{name:'1 Requirement',exact:true}).dblclick();
   await expect(table.locator('select').first()).toHaveCSS('background-color', 'rgb(16, 24, 34)');
   await open('Patent Data Import (Beta)');
   await expect(page.locator('.win-mdi-content .literature-import-panel__step').first()).toHaveCSS('background-color', 'rgb(25, 35, 49)');
