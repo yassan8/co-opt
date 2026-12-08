@@ -78,6 +78,11 @@ export async function runWorkflow(job, options) {
         let data;
         switch(step.op) {
         case 'catalog': data=catalog(); break;
+        case 'design-intent': {
+          const {optimizeDesignBrief} = await import('./design-brief-optimization.mjs');
+          data = await optimizeDesignBrief(step.text, options.signal);
+          break;
+        }
         case 'compute': {
           if (!Object.hasOwn(calculators,step.name)) throw Error('Unknown calculator: '+step.name);
           const client=await import('../desktop/ipc/client.ts');

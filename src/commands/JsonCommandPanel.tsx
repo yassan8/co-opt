@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { uiText } from '../shared/ui-language';
+import { looksLikeDesignBrief } from './design-brief.mjs';
 import { run } from './web-api.mjs';
 
 type MtfProgress = { completed: number; total: number };
@@ -22,7 +23,7 @@ export function useJsonCommand() {
     setProgress(null);
     setOutcome('');
     try {
-      const response = await run(JSON.parse(request), { signal: active.signal, onMtfProgress: setProgress });
+      const response = await run(looksLikeDesignBrief(request) ? request : JSON.parse(request), { signal: active.signal, onMtfProgress: setProgress });
       setResult(JSON.stringify(response));
       setOutcome(response.ok ? 'Completed' : 'Failed');
     } catch (error) {
