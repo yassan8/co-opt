@@ -1,5 +1,5 @@
 import { edgeFlatWidth, setEdgeFlatWidth, supportsEdgeFlat } from '../../../data/lens-edge-flat';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { displaySurfaceNumber, lensSurface, opticalSubsystems, prescriptionPoseFields, prescriptionValue, subsystemSurfaces, type OpticalSubsystem, type PrescriptionField } from '../../../data/optical-subsystems';
 import { subsystemGeometry } from '../../../data/subsystem-geometry';
 import type { Configuration } from '../../../data/table-configuration';
@@ -38,12 +38,13 @@ export function SubsystemLensDataEditor({config,group,changeRows,changePrescript
   const [selection,setSelection] = useState<[number,number] | null>(null);
   const [flip,setFlip] = useState<[number,number] | null>(null);
   const [flipError,setFlipError] = useState('');
+  const flipId = useId();
   const target = useLensTarget();
   const selectedIndex = (ids: string[]) => target?.groupId===group.id ? ids.indexOf(target.surfaceId) : 0;
   const selectRow = (ids: string[], index: number) => {
     if (ids[index]) selectLensTarget({groupId:group.id,surfaceId:ids[index]});
   };
-  const shapeToolbar = (faces:{id:number; label:string}[], rowIndex:number) => <div className="asphere-toolbar">
+  const shapeToolbar = (faces:{id:number; label:string}[], rowIndex:number, flipReason:string, openFlip?:()=>void) => <div className="asphere-toolbar">
     <label>{uiText('Selected surface')} <select aria-label={uiText('Selected surface')} value={faces[rowIndex]?.id??''} onChange={e=>{
       const i=faces.findIndex(face=>String(face.id)===e.currentTarget.value);
       selectRow(group.source==='rows'?group.rows.map(surfaceIdentity):faces.map(face=>'route:'+face.id),i);
@@ -51,6 +52,10 @@ export function SubsystemLensDataEditor({config,group,changeRows,changePrescript
       {rowIndex<0 && <option value="">{uiText('Unused in this configuration')}</option>}
       {faces.map(({id,label},i)=><option key={i} value={id}>S{id}{label ? ' · '+label : ''}</option>)}
     </select></label>
+    <button type="button" disabled={!!flipReason} aria-describedby={flipReason ? flipId+'-reason' : undefined}
+      aria-expanded={!flipReason && !!flip} aria-controls={!flipReason && flip ? flipId : undefined}
+      onClick={flip ? ()=>setFlip(null) : openFlip}>{uiText('Flip lens…')}</button>
+    {flipReason && <span id={flipId+'-reason'}>{uiText(flipReason)}</span>}
     {openExtended && <button type="button" disabled={rowIndex<0 || !faces.length} onClick={()=>{
       selectRow(group.source==='rows'?group.rows.map(surfaceIdentity):faces.map(face=>'route:'+face.id),rowIndex);
       openExtended();
@@ -87,7 +92,7 @@ export function SubsystemLensDataEditor({config,group,changeRows,changePrescript
       });
       row.push(xyz(positions[i].position.toArray()));return row;
     });
-    return <>{shapeToolbar(surfaces,index)}
+    return <>{shapeToolbar(surfaces,index,'Lens flip is unavailable for paths with referenced surfaces.')}
       {advanced && <p>{uiText('Existing reference surfaces are preserved. Select Previous surface (automatic) to use the preceding surface on this path.')}</p>}<LensSheet caption={uiText(group.name)+' · Z'+group.setting} ids={surfaces.map(s=>s.id)}
       selectedRow={index} onSelectRow={i=>selectRow(identities,i)}
       headings={[...columns.map(([,title])=>title),uiText('Calculated XYZ (mm)')]} cells={cells}
@@ -168,7 +173,24 @@ export function SubsystemLensDataEditor({config,group,changeRows,changePrescript
     return {...cell,scopeLabel:valueScopeLabel(r,field),address:{config,group,row:r,field},
       readOnly:!!config.metadata?.locked || cellControl(r,field)?.mode==='S'};
   }), xyz(pose && origins?.[i] ? geometry.rowFrame(origins[i]).premultiply(pose).elements.slice(12,15) : [])]);
-  return <>{shapeToolbar(faces,index)}
+  const flipReason = config.metadata?.locked ? 'This configuration is locked.'
+    : selectable.length < 2 ? 'Lens flip requires two or more surfaces between object and image.' : '';
+  return <>{shapeToolbar(faces,index,flipReason,openFlip)}
+    {flip && !flipReason && <form id={flipId} className="di-row-tools" aria-label={uiText('Flip lens')} onSubmit={event=>{
+      event.preventDefault();
+      try {
+        commitLensFlip(config.id,group.id,flip[0],flip[1]);
+        setFlip(null); setSelection(null); setFlipError('');
+      } catch(error) { setFlipError(uiText(error instanceof Error ? error.message : String(error))); }
+    }}>
+      {(['First surface','Last surface'] as const).map((label,k)=><label key={label}>{uiText(label)} <select value={flip[k]} onChange={event=>{
+        const id=Number(event.currentTarget.value);
+        setFlip(k===0?[id,flip[1]]:[flip[0],id]); setFlipError('');
+      }}>{selectable.map(face=><option key={face.id} value={face.id}>S{face.id}{face.label?' · '+face.label:''}</option>)}</select></label>)}
+      <button type="submit" disabled={flip[0]>=flip[1] || !!config.metadata?.locked}>{uiText('Flip lens')}</button>
+      <button type="button" onClick={()=>setFlip(null)}>{uiText('Cancel')}</button>
+      {flipError && <span role="alert">{flipError}</span>}
+    </form>}
     {advanced && <p>{uiText('Use a coordinate break to change the frame for subsequent surfaces. For a mirror, enter the tilt on its reflecting surface. XYZ is calculated from the surface spacing and subsystem placement.')}</p>}
     <LensSheet caption={uiText(group.name)} ids={faces.map(s=>s.id)} headings={[...columns.map(([,t])=>t),'Calculated XYZ (mm)']} cells={cells}
     selectedRow={index} onSelectRow={i=>selectRow(identities,i)} onSelectRows={(first,last)=>setSelection([first,last])}
@@ -200,21 +222,5 @@ export function SubsystemLensDataEditor({config,group,changeRows,changePrescript
         const removed = changeRows(draft=>{draft.splice(index,1);draft.forEach((s,j)=>{s.id=j;});});
         if (removed && nextSurface) selectLensTarget({groupId:group.id,surfaceId:nextSurface});
       }}>{uiText('Remove surface')}</button>
-      <button type="button" disabled={!!config.metadata?.locked || selectable.length<2} onClick={openFlip}>{uiText('Flip lens…')}</button>
-    </div>
-    {flip && <form className="di-row-tools" aria-label={uiText('Flip lens')} onSubmit={event=>{
-      event.preventDefault();
-      try {
-        commitLensFlip(config.id,group.id,flip[0],flip[1]);
-        setFlip(null); setSelection(null); setFlipError('');
-      } catch(error) { setFlipError(uiText(error instanceof Error ? error.message : String(error))); }
-    }}>
-      {(['First surface','Last surface'] as const).map((label,k)=><label key={label}>{uiText(label)} <select value={flip[k]} onChange={event=>{
-        const id=Number(event.currentTarget.value);
-        setFlip(k===0?[id,flip[1]]:[flip[0],id]); setFlipError('');
-      }}>{selectable.map(face=><option key={face.id} value={face.id}>S{face.id}{face.label?' · '+face.label:''}</option>)}</select></label>)}
-      <button type="submit" disabled={flip[0]>=flip[1] || !!config.metadata?.locked}>{uiText('Flip lens')}</button>
-      <button type="button" onClick={()=>setFlip(null)}>{uiText('Cancel')}</button>
-      {flipError && <span role="alert">{flipError}</span>}
-    </form>}</>;
+    </div></>;
 }

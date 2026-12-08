@@ -2,6 +2,8 @@
 export const uiMessages: Record<string, string> = {
   "Enter an optical command or a JSON request below.": "下の入力欄に光学コマンドまたはJSONを入力してください。",
   "JSON command list": "JSONのコマンド一覧",
+  "Lens flip is unavailable for paths with referenced surfaces.": "参照面で位置を指定する光路は反転できません。順次面データの光学系を選んでください。",
+  "Lens flip requires two or more surfaces between object and image.": "反転には、物面・像面を除いて2面以上が必要です。",
   "Flip lens…": "レンズフリップ…",
   "Flip lens": "レンズを反転",
   "First surface": "開始面",
