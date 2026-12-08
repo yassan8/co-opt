@@ -81,29 +81,45 @@ async function openLde(page: Page, project: unknown) {
   return page.getByRole('region',{name:'レンズデータエディタ',exact:true});
 }
 
-test('the flip button and range are above a long prescription and reachable without scrolling',async({page})=>{
-  await page.setViewportSize({width:1000,height:650});
+test('all four surface actions fit below a long prescription as the LDE is resized',async({page})=>{
+  await page.setViewportSize({width:1440,height:900});
   const sample=new URL('../Examples/WO2023090050A1_NIKKOR_Z_28-400mm_f4-8_VR_Estimated.json',import.meta.url);
   const lens=await openLde(page,JSON.parse(readFileSync(sample,'utf8')));
   await expect(lens.locator('tr[data-subsystem-surface]')).toHaveCount(40);
-  const button=lens.getByRole('button',{name:'レンズフリップ…'});
-  const table=lens.getByRole('grid');
-  const isAboveTable=async (control: Locator)=>{
+  await lens.getByLabel('選択面').selectOption('1');
+  const actions=lens.getByRole('group',{name:'面操作',exact:true});
+  const labels=['面を追加','手前に面を挿入','面を削除','レンズフリップ…'];
+  await expect(actions.getByRole('button')).toHaveText(labels);
+  const window=page.locator('.win-mdi-window--intent');
+  const sheet=lens.locator('.lens-sheet');
+  async function expectUnclipped(control: Locator) {
     await expect(control).toBeInViewport({ratio:1});
-    const bounds=(await control.boundingBox())!;
-    expect(bounds.y+bounds.height).toBeLessThanOrEqual((await table.boundingBox())!.y);
-    expect(await control.evaluate(el=>{
-      const rect=el.getBoundingClientRect();
-      return el.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2));
-    })).toBe(true);
-  };
-  await isAboveTable(button);
-  await button.click();
-  const range=lens.getByRole('form',{name:'レンズを反転'});
-  await isAboveTable(range.getByLabel('開始面'));
-  await isAboveTable(range.getByLabel('終了面'));
-  await range.getByRole('button',{name:'キャンセル'}).click();
-  await expect(range).toHaveCount(0);
+    const fullyExposed=await control.evaluate(el=>{
+      const r=el.getBoundingClientRect();
+      return [r.left+2,r.right-2].every(x=>[r.top+2,r.bottom-2].every(y=>el.contains(document.elementFromPoint(x,y))));
+    });
+    expect(fullyExposed).toBe(true);
+  }
+  for (const [width,height] of [[960,600],[635,400],[405,360],[320,390]]) {
+    await window.evaluate((el,[w,h])=>{el.style.width=w+'px';el.style.height=h+'px';},[width,height]);
+    for (const label of labels) await expectUnclipped(actions.getByRole('button',{name:label,exact:true}));
+    const buttons=await actions.getByRole('button').evaluateAll(elements=>elements.map(el=>el.getBoundingClientRect().top));
+    if (width>=405) expect(new Set(buttons).size).toBe(1);
+    else expect(buttons[3]).toBeGreaterThan(buttons[0]);
+    if (width===960) {
+      const bounds=(await sheet.boundingBox())!;
+      const toolbar=(await actions.boundingBox())!;
+      expect(bounds.y+bounds.height).toBeLessThanOrEqual(toolbar.y+1);
+      await sheet.evaluate(el=>el.scrollTo(el.scrollWidth,el.scrollHeight));
+      expect(await sheet.evaluate(el=>el.scrollLeft>0 && el.scrollTop>0)).toBe(true);
+      expect((await actions.boundingBox())!.y).toBe(toolbar.y);
+    }
+    await actions.getByRole('button',{name:'レンズフリップ…'}).click();
+    const range=lens.getByRole('form',{name:'レンズを反転'});
+    for (const label of ['開始面','終了面']) await expectUnclipped(range.getByLabel(label));
+    await expectUnclipped(range.getByRole('button',{name:'キャンセル'}));
+    await range.getByRole('button',{name:'キャンセル'}).click();
+  }
 });
 
 test('the LDE shows why flip is unavailable for a short system or a referenced path',async({page})=>{
