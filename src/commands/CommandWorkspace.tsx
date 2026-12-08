@@ -1,3 +1,4 @@
+import { operandNamesJa } from '../shared/operand-names-ja';
 import JsonCommandResult, { useJsonCommand } from './JsonCommandPanel';
 import { sanitizeRequirementCurrent } from '../../data/table-system-requirements.ts';
 import { displaySurfaceNumber } from '../../data/optical-subsystems';
@@ -6,7 +7,7 @@ import { uiText, getUiLanguage } from '../shared/ui-language';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { readPupilSampling, writePupilSampling } from './pupil-sampling.ts';
 import {
-  COMMANDS, COMPATIBILITY_NOTES, CommandError, commandUsage, getCommandCompletions,
+  COMMANDS, COMPATIBILITY_NOTES, CommandError, parseCommands, commandUsage, getCommandCompletions,
   coordinateTransformSummary, planCommands, singletExample, surfaceLabel, type CommandSession,
 } from './command-engine.ts';
 import {
@@ -127,10 +128,9 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
     let analysisOpened = false;
     try {
       window.__cooptFlushPendingRowsToBlocks?.();
-      const commandText = raw.trim().replace(/^LDE\s+(?=FLIP(?:\s|$))/i,'');
-      const scoped = /^LDE(?:\s|$)/i.test(commandText);
-      if (scoped) {
-        const parts = raw.trim().split(/\s+/);
+      const parsed = parseCommands(raw);
+      const parts = parsed.length===1 ? parsed[0].tokens : [];
+      if (parts[0]?.toUpperCase()==='LDE') {
         const [,action='',field='',value='',...extra]=parts;
         const operation = action.toUpperCase();
         const active = getActiveConfiguration();
@@ -228,9 +228,9 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
         return;
       }
       const current = readCommandDocument();
-      if (/^OFFSET\s/i.test(raw.trim())) {
+      if (parts[0]?.toUpperCase()==='OFFSET') {
         if (currentLensTarget()) throw Error('Use LDE CLEAR before editing the main prescription.');
-        const match = /^OFFSET\s+M1\s+([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)$/i.exec(raw.trim());
+        const match = /^OFFSET\s+M1\s+([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)$/i.exec(parts.join(' '));
         if (!match) throw Error('入力例：OFFSET M1 0.1 （µm）');
         await setMeasurementMirrorOffset(current.configId, Number(match[1]));
         append([{tone:'result',text:'測定鏡の変位を反映しました。'}]);
@@ -238,7 +238,7 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
         refresh();
         return;
       }
-      const plan = planCommands(commandText, current.document, sessionRef.current, { ...browserCommandServices, text: commandMessage });
+      const plan = planCommands(parsed, current.document, sessionRef.current, { ...browserCommandServices, text: commandMessage });
       if (currentLensTarget() && currentLensTarget()?.groupId !== 'sequential' && plan.changed) throw Error('Use an LDE command for the selected subsystem surface, or LDE CLEAR to edit the main prescription.');
       await commitCommandPlan(plan, current.configId);
       designCommitted = plan.changed;
@@ -260,7 +260,7 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
             operand: action.operand, configId: getActiveConfiguration().id, ...action.parameters,
           });
           const { current, ok } = sanitizeRequirementCurrent(result);
-          append([{ tone: ok ? 'result' : 'error', text: action.operand + ' = ' + current }]);
+          append([{ tone: ok ? 'result' : 'error', text: (getUiLanguage()==='ja' ? operandNamesJa[action.operand]+' · ' : '') + action.operand + ' = ' + current }]);
         } else if (action.kind === 'clear') clear();
         else if (action.kind === 'undo' || action.kind === 'redo') {
           const changed = await runCommandUndo(action.kind === 'redo');
@@ -307,7 +307,7 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
   const activeLine = inputLines[inputLines.length - 1] ?? '';
   const completions = jsonInput || completionHidden ? [] : allCompletions && !activeLine.trim() ? COMMANDS.slice(0, 9) : getCommandCompletions(activeLine);
   const completionName = (command: typeof COMMANDS[number]) =>
-    [command.name, ...(command.aliases ?? [])].find(name => name.startsWith(activeLine.trim().toUpperCase())) ?? command.name;
+    !activeLine.trim() && getUiLanguage()==='ja' ? command.aliases!.at(-1)! : [command.name, ...(command.aliases ?? [])].find(name => name.startsWith(activeLine.trim().toUpperCase())) ?? command.name;
   const activeSpec = useMemo(() => {
     const name = activeLine.trim().split(/\s+/)[0]?.toUpperCase();
     if (/^S(?:\d+|O|I)$/.test(name)) return COMMANDS.find(c => c.name === 'S');
@@ -340,7 +340,7 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
       if (completionIndex >= 0 && completions[completionIndex]) complete(completionName(completions[completionIndex])); else submit();
     }
   };
-  const filteredCommands = COMMANDS.filter(command => `${command.name} ${command.usage} ${uiText(command.description)}`.toLowerCase().includes(filter.toLowerCase()));
+  const filteredCommands = COMMANDS.filter(command => `${command.name} ${commandUsage(command,true)} ${command.usage} ${uiText(command.description)}`.toLowerCase().includes(filter.toLowerCase()));
   const filteredHistory = history.filter(entry => entry.command.toLowerCase().includes(filter.toLowerCase()));
   const lens = snapshot.document;
   const rows = lens.rows.slice(0, snapshot.surfaceCount);
@@ -378,10 +378,10 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
         <div className="command-workspace__content" role="tabpanel" id={`command-panel-${tab}`} aria-labelledby={`command-tab-${tab}`}>
           {tab === 'console' && (showJson ? <JsonCommandResult job={json} /> : output)}
 
-          {tab === 'reference' && <div className="command-reference"><div className="command-reference__heading"><input aria-label={uiText("Search commands")} placeholder={uiText("Search by command or purpose…")} value={filter} onChange={event => setFilter(event.target.value)} /><button onClick={() => setDraft('COMPAT')}>{uiText("Check compatibility")}</button></div>
+          {tab === 'reference' && <div className="command-reference"><div className="command-reference__heading"><input aria-label={uiText("Search commands")} placeholder={uiText("Search by command or purpose…")} value={filter} onChange={event => setFilter(event.target.value)} /><button onClick={() => setDraft(getUiLanguage()==='ja'?'互換範囲':'COMPAT')}>{uiText("Check compatibility")}</button></div>
             <div className="command-reference__examples"><button onClick={() => setDraft(singletExample())}>{uiText("Singlet example ↗")}</button><button onClick={() => setDraft(catalogExample)}>{uiText("JSON command list")}</button></div>
             <div className="command-reference__warning">{uiText("Specify wavelengths in nm or µm. Without units, values below 10 mean µm and values of 100 or more mean nm. Dimensions are in mm.")}</div>
-            <div className="command-reference__list">{filteredCommands.map(command => <button key={command.name} onClick={() => setDraft(commandUsage(command).split(' / ')[0])}><code>{commandUsage(command)}</code><span>{uiText(command.description)}</span><small>{uiText(command.compatibility)}</small></button>)}{!filteredCommands.length && <p>{uiText("No matching commands.")}</p>}</div>
+            <div className="command-reference__list">{filteredCommands.map(command => <button key={command.name} onClick={() => setDraft(commandUsage(command,getUiLanguage()==='ja').split(' / ')[0])}><code>{commandUsage(command,getUiLanguage()==='ja')}</code>{getUiLanguage()==='ja' && <small>{command.usage}</small>}<span>{uiText(command.description)}</span><small>{uiText(command.compatibility)}</small></button>)}{!filteredCommands.length && <p>{uiText("No matching commands.")}</p>}</div>
             <details><summary>{uiText("Compatibility and limitations")}</summary>{COMPATIBILITY_NOTES.map(note => <p key={note}>{uiText(note)}</p>)}</details>
           </div>}
           {tab === 'history' && <div className="command-history"><div className="command-reference__heading"><input aria-label={uiText("Search history")} placeholder={uiText("Search command history…")} value={filter} onChange={event => setFilter(event.target.value)} /><span>{uiText("Select to edit again")}</span></div>{filteredHistory.map((entry, i) => <button key={`${entry.time}-${i}`} onClick={() => {

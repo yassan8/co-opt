@@ -151,7 +151,7 @@ export function OpticalSubsystemEditor({active, panelId, openLens, openExtended,
             if(group?.source!=='rows') return;
             const previous=new Map(group.rows.map(row=>[surfaceIdentity(row),structuredClone(row)]));
             for(const row of group.rows) row.configurationSurfaceId=surfaceIdentity(row);
-            fn(group.rows);
+            fn(group.rows,group);
             for(const row of group.rows){
               row.configurationSurfaceId??=crypto.randomUUID();
               const old=previous.get(surfaceIdentity(row));

@@ -16,11 +16,12 @@ export function numberValue(v:string, infinity=false, positive=false, nonzero=fa
 }
 export type SheetProps = { caption: string; headings: string[]; ids?: number[]; rowLabels?: string[]; rowHeading?: string; literalHeadings?:boolean; cells: SheetCell[][]; apply: (changes: SheetEdit[]) => void;
   onMoveRow?: (from:number,to:number)=>void;
+  rowMovable?: (index:number)=>boolean;
   onSelectRows?: (first:number,last:number)=>void;
   onValidityChange?: (valid:boolean)=>void;
   selectedRow: number; onSelectRow: (row: number) => void };
 
-export function LensSheet({ caption, headings, ids, rowLabels, rowHeading='Surface', literalHeadings=false, cells, apply, selectedRow, onSelectRow, onSelectRows, onValidityChange, onMoveRow }: SheetProps) {
+export function LensSheet({ caption, headings, ids, rowLabels, rowHeading='Surface', literalHeadings=false, cells, apply, selectedRow, onSelectRow, onSelectRows, onValidityChange, onMoveRow, rowMovable }: SheetProps) {
   const headingText=(text:string)=>literalHeadings?text:uiText(text);
   const table = useRef<HTMLTableElement>(null);
   const listId = useId();
@@ -36,8 +37,12 @@ export function LensSheet({ caption, headings, ids, rowLabels, rowHeading='Surfa
   const dragging = useRef(false);
   const draggedRow = useRef<number|null>(null);
   const [drop,setDrop] = useState<{row:number;after:boolean}|null>(null);
+  function canMove(from:number,to:number) {
+    return !!onMoveRow && to>=0 && to<cells.length && from!==to
+      && (!rowMovable || cells.slice(Math.min(from,to),Math.max(from,to)+1).every((_,i)=>rowMovable(Math.min(from,to)+i)));
+  }
   function moveRow(from:number,to:number) {
-    if(!onMoveRow || to<0 || to>=cells.length || from===to) return;
+    if(!onMoveRow || !canMove(from,to)) return;
     onMoveRow(from,to);
     requestAnimationFrame(()=>table.current?.tBodies[0]?.rows[to]?.querySelector<HTMLButtonElement>('.sheet-row-grip')?.focus());
   }
@@ -58,11 +63,11 @@ export function LensSheet({ caption, headings, ids, rowLabels, rowHeading='Surfa
     if(r+step>=0 && r+step<cells.length) return {r:r+step,c:step>0?0:headings.length-1};
   }
   const focus = (p:Point) => table.current?.querySelector<HTMLElement>('[data-pos="'+p.r+','+p.c+'"]')?.focus();
-  function select(p:Point,extend=false) {
+  function select(p:Point,extend=false,focusCell=true) {
     const next=pos(p); setActive(next); if (!extend) setAnchor(next);
     const first = extend ? anchor.r : next.r;
     onSelectRows?.(Math.min(first,next.r),Math.max(first,next.r));
-    focus(next);
+    if(focusCell) focus(next);
   }
   function write(changes:SheetEdit[]) {
     try {
@@ -117,9 +122,12 @@ export function LensSheet({ caption, headings, ids, rowLabels, rowHeading='Surfa
         data-drop={drop?.row===r ? (drop.after?'after':'before') : undefined}
         onDragOver={e=>{
           if(draggedRow.current===null) return;
-          e.preventDefault();e.dataTransfer.dropEffect='move';
           const rect=e.currentTarget.getBoundingClientRect();
-          setDrop({row:r,after:e.clientY>=rect.top+rect.height/2});
+          const after=e.clientY>=rect.top+rect.height/2;
+          const insertion=r+Number(after);
+          if(!canMove(draggedRow.current,insertion-Number(draggedRow.current<insertion))) {setDrop(null);return;}
+          e.preventDefault();e.dataTransfer.dropEffect='move';
+          setDrop({row:r,after});
         }}
         onDrop={e=>{
           const from=draggedRow.current;
@@ -129,9 +137,10 @@ export function LensSheet({ caption, headings, ids, rowLabels, rowHeading='Surfa
           const insertion=r+Number(e.clientY>=rect.top+rect.height/2);
           moveRow(from,insertion-Number(from<insertion));
         }}>
-        <th scope="row" onClick={e=>select({r,c:0},e.shiftKey)}>{onMoveRow && <button type="button" className="sheet-row-grip"
+        <th scope="row" onClick={e=>select({r,c:0},e.shiftKey)}>{onMoveRow && (!rowMovable || rowMovable(r)) && <button type="button" className="sheet-row-grip"
           draggable={cells.length>1} title={uiText('Drag to reorder, or use the up and down arrow keys')}
-          aria-label={uiText('Move row')+' '+(r+1)} onFocus={()=>onSelectRow(r)} onClick={e=>{e.stopPropagation();onSelectRow(r);}}
+          aria-label={uiText('Move row')+' '+(ids ? 'S'+ids[r] : r+1)} onFocus={()=>onSelectRow(r)} onMouseDown={e=>{if(e.shiftKey)e.preventDefault();}}
+          onClick={e=>{e.stopPropagation();select({r,c:0},e.shiftKey,false);}}
           onKeyDown={e=>{if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();moveRow(r,r+(e.key==='ArrowUp'?-1:1));}}}
           onDragStart={e=>{draggedRow.current=r;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',String(r+1));}}
           onDragEnd={()=>{draggedRow.current=null;setDrop(null);}}>⠿</button>}{rowLabels?.[r]??'S'+ids?.[r]}</th>{row.map((cell,c)=>{

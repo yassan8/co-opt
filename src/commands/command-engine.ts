@@ -1,3 +1,6 @@
+import { operandNamesJa } from '../shared/operand-names-ja.ts';
+import { uiMessages } from '../shared/ui-messages.ts';
+import { alternateCommandNames, commandNamesJa, commandTokens, japaneseUsage } from './japanese-commands.ts';
 import { isCoordTransSurface } from '../../raytracing/core/ray-paraxial.ts';
 import { WIN_ANALYSIS_ITEMS } from '../app/analysis-menu.ts';
 import { parsePupilSampling } from './pupil-sampling.ts';
@@ -23,7 +26,7 @@ export interface CommandSpec {
   group: 'レンズ' | '面編集' | '条件' | '解析' | '操作';
   compatibility: '共通' | 'OpTaliX' | 'CODE V' | 'co-opt';
 }
-const spec = (name: string, usage: string, description: string, group: CommandSpec['group'], compatibility: CommandSpec['compatibility'] = '共通', aliases?: string[]): CommandSpec => ({ name, usage, description, group, compatibility, aliases });
+const spec = (name: string, usage: string, description: string, group: CommandSpec['group'], compatibility: CommandSpec['compatibility'] = '共通', aliases?: string[]): CommandSpec => ({ name, usage, description, group, compatibility, aliases: [...(aliases ?? []),...(alternateCommandNames[name] ?? []),commandNamesJa[name]] });
 export const COMMANDS: CommandSpec[] = [
   spec('LEN', 'LEN NEW / LEN', '新しいレンズを別の構成として作成。以前の構成も保持。', 'レンズ'),
   spec('TIT', "TIT 'Lens title'", 'レンズ名を設定。引用符の中の空白や ; ! も保持。', 'レンズ', '共通', ['TITLE']),
@@ -80,10 +83,13 @@ export const COMMANDS: CommandSpec[] = [
   spec('CLS', 'CLS', '表示ログだけをクリア。', '操作', 'co-opt', ['CLEAR']),
   spec('HELP', 'HELP / HELP RDY', '対応構文と入力例を表示。', '操作', 'co-opt', ['?']),
   spec('COMPAT', 'COMPAT', '互換範囲と制限を表示。', '操作', 'co-opt'),
+  spec('DDM', 'DDM M', '寸法単位をミリメートルに設定。', '条件'),
+  spec('WASM', 'WASM reload', '光学計算エンジンを再読み込み。', '操作', 'co-opt'),
+  spec('OFFSET', 'OFFSET M1 0.1', '測定鏡の変位を µm で指定。', '面編集', 'co-opt'),
   spec('WAV', 'WAV 65', '従来の波面診断。追加引数は HELP WAV を参照。', '解析', 'co-opt'),
   spec('OPD', 'OPD', '従来のOPD診断。追加引数は HELP OPD を参照。', '解析', 'co-opt'),
 ];
-export function commandUsage(command: CommandSpec): string { return command.usage; }
+export function commandUsage(command: CommandSpec, japanese=false): string { return japanese ? japaneseUsage(command.name,command.usage) : command.usage; }
 export const COMPATIBILITY_NOTES = [
   'CODE V / OpTaliX の基本的な順次系入力の部分互換です。完全なマクロ実行環境ではありません。',
   '入力方式は共通です。WL の単位なし値は 0<λ<10 を µm、λ>=100 を nm と解釈。10〜100未満は単位を明示してください。',
@@ -112,7 +118,7 @@ export function parseCommands(input: string): ParsedCommand[] {
   let tokens: string[] = [], token = '', tokenStarted = false, text = '', quote = '', comment = false;
   let line = 1, column = 1, startLine = 1, startColumn = 1;
   const flushToken = () => { if (tokenStarted) tokens.push(token); token = ''; tokenStarted = false; };
-  const flushCommand = () => { flushToken(); if (tokens.length) commands.push({ tokens, text: text.trim(), line: startLine, column: startColumn }); tokens = []; text = ''; };
+  const flushCommand = () => { flushToken(); if (tokens.length) commands.push({ tokens:commandTokens(tokens), text: text.trim(), line: startLine, column: startColumn }); tokens = []; text = ''; };
   const source = input.replace(/\r\n?/g, '\n');
   for (let i = 0; i < source.length; i++) {
     const c = source[i];
@@ -226,16 +232,16 @@ function requireOpticalSurface(row: CommandRow) {
 }
 export function lensListing(document: LensDocument, indices?: number[], text = (label: string) => label): string[] {
   return [
-    `${document.title}   |   ${document.rows.length - 2} surfaces   |   mm`,
-    'SUR    RADIUS           THICKNESS        MEDIUM          SEMI-DIA     TYPE',
+    `${document.title}   |   ${document.rows.length - 2} ${text('surfaces')}   |   mm`,
+    text('SUR    RADIUS           THICKNESS        MEDIUM          SEMI-DIA     TYPE'),
     ...(indices ?? document.rows.map((_, i) => i)).map(i => {
       const row = document.rows[i];
       const label = surfaceLabel(i, document.rows.length);
       const transform = coordinateTransformSummary(row, text);
       if (transform) return `${label.padEnd(7)}${text('座標変換')} · ${transform}`;
-      return `${(label + (row.__commandStop || row['object type'] === 'Stop' ? '*' : '')).padEnd(7)}${displayValue(row.radius).padEnd(17)}${displayValue(row.thickness).padEnd(17)}${String(row.material || 'AIR').padEnd(16)}${displayValue(row.semidia).padEnd(13)}${row.surfType || 'Spherical'}`;
+      return `${(label + (row.__commandStop || row['object type'] === 'Stop' ? '*' : '')).padEnd(7)}${displayValue(row.radius).padEnd(17)}${displayValue(row.thickness).padEnd(17)}${String(row.material || 'AIR').padEnd(16)}${displayValue(row.semidia).padEnd(13)}${text(row.surfType || 'Spherical')}`;
     }),
-    '* aperture stop',
+    text('* aperture stop'),
   ];
 }
 export interface ParaxialResult { focalLength: number; imageDistance: number; backFocalLength: number; entrancePupilDiameter: number; exitPupilDiameter: number }
@@ -258,8 +264,8 @@ export interface CommandPlan {
 }
 const clone = <T>(value: T): T => structuredClone(value);
 const analysisNames: Record<string, string> = { VIE: 'render', SPO: 'spot-diagram', SPOT: 'spot-diagram', MTF: 'mtf', PSF: 'psf', FAN: 'transverse-aberration' };
-export function planCommands(input: string, original: LensDocument, previousSession: CommandSession, services: CommandServices): CommandPlan {
-  const commands = parseCommands(input);
+export function planCommands(input: string | ParsedCommand[], original: LensDocument, previousSession: CommandSession, services: CommandServices): CommandPlan {
+  const commands = typeof input==='string' ? parseCommands(input) : input;
   let document = clone(original);
   const session: CommandSession = { surface: previousSession.surface, radiusMode: previousSession.radiusMode, pendingAnalysis: previousSession.pendingAnalysis };
   const plan: CommandPlan = { document, session, messages: [], actions: [], changed: false, newLens: false, duplicate: false, commands };
@@ -301,10 +307,12 @@ export function planCommands(input: string, original: LensDocument, previousSess
         const match = args[0] ? COMMANDS.find(c => c.name === args[0].toUpperCase() || c.aliases?.includes(args[0].toUpperCase())) : null;
         if (args[0] && !match) throw new Error(`ヘルプが見つかりません: ${args[0]}。COMPAT で対応範囲を確認できます。`);
         if (match) {
-          message(`${commandUsage(match)}\n${text(match.description)}  [${text(match.compatibility)}]`);
-          if (match.name === 'ANALYSIS') message(WIN_ANALYSIS_ITEMS.map(item => item.value).join(', '));
-          if (match.name === 'WAV' || match.name === 'OPD') message('従来診断のオプション: detail=1 / chief=stop|entrance|transmitted / point=chief|paraxial|target。WAV: grid、mode=raw|piston|piston-tilt、wl=µm,...、wt=weight,...。');
-        } else message(COMMANDS.map(c => `${c.name.padEnd(6)} ${text(c.description)}`).join('\n'));
+          message(`${commandUsage(match,true)}\n${commandUsage(match)}\n${text(match.description)}  [${text(match.compatibility)}]`);
+          if (match.name === 'EVAL') message(Object.entries(operandNamesJa)
+            .filter(([id])=>id!=='REQMATH' && services.operandParameters?.(id)).map(([id,label])=>label+' · '+id).join('\n'));
+          if (match.name === 'ANALYSIS') message(WIN_ANALYSIS_ITEMS.map(item => (uiMessages[item.label] ?? item.label)+' · '+item.value).join('\n'));
+          if (match.name === 'WAV' || match.name === 'OPD') message('日本語例：波面診断 65 除去項=ピストンチルト 詳細=1 / 光路差診断 主光線=絞り 詳細=1。従来診断のオプション: detail=1 / chief=stop|entrance|transmitted / point=chief|paraxial|target。WAV: grid、mode=raw|piston|piston-tilt、wl=µm,...、wt=weight,...。');
+        } else message(COMMANDS.map(c => `${commandNamesJa[c.name]} · ${c.name.padEnd(6)} ${text(c.description)}`).join('\n'));
       } else if (name === 'FLIP') {
         const range = /^S(\d+)(?:\s+S|\.\.S?)(\d+)$/i.exec(args.join(' '));
         if (!range) throw Error('FLIP S2 S4 / FLIP S2..S4');
@@ -422,7 +430,7 @@ export function planCommands(input: string, original: LensDocument, previousSess
         argsCount(args, 0, 1);
         if (name === 'LIS' && args[0] && !['ALL', 'COM'].includes(args[0].toUpperCase())) throw new Error('対応構文: LIS / LIS ALL / LIS COM');
         if (name === 'LIS' && args[0]?.toUpperCase() === 'COM') message(document.rows.map((row, i) => `S${i}: ${row.comment || ''}`).join('\n'));
-        else { plan.messages.push(...lensListing(document, name === 'SUR' && args[0] ? surfaceIndices(args[0], document) : undefined, text)); if (name === 'LIS') { message(`WL [µm]: ${document.source.map(row => row.wavelength).join(', ')}\nFields: ${document.fields.map(row => `(${row.xHeightAngle}, ${row.yHeightAngle}) ${row.position}`).join('; ')}`); } }
+        else { plan.messages.push(...lensListing(document, name === 'SUR' && args[0] ? surfaceIndices(args[0], document) : undefined, text)); if (name === 'LIS') { message(`WL [µm]: ${document.source.map(row => row.wavelength).join(', ')}\n${text('Fields')}: ${document.fields.map(row => `(${row.xHeightAngle}, ${row.yHeightAngle}) ${text(row.position)}`).join('; ')}`); } }
       } else if (name === 'OPTION') {
         argsCount(args, 1, 2);
         if (args[0].toUpperCase() !== 'PUPIL') throw new Error('HELP OPTION で対応する設定を確認してください。');
@@ -446,7 +454,7 @@ export function planCommands(input: string, original: LensDocument, previousSess
         plan.actions.push({ kind: 'evaluate', operand, parameters });
       } else if (name === 'ANALYSIS') {
         argsCount(args, 1);
-        const id = args[0].toLowerCase();
+        const id = WIN_ANALYSIS_ITEMS.find(item=>uiMessages[item.label]===args[0])?.value ?? args[0].toLowerCase();
         if (!WIN_ANALYSIS_ITEMS.some(item => item.value === id)) throw new Error(text('Unknown analysis. Use HELP ANALYSIS.') + ' ' + id);
         session.pendingAnalysis = id;
         plan.actions.push({ kind: 'analysis', value: id });
@@ -456,7 +464,7 @@ export function planCommands(input: string, original: LensDocument, previousSess
       } else if (name === 'GO') {
         argsCount(args, 0); plan.actions.push({ kind: 'analysis', value: session.pendingAnalysis || 'render' });
       } else if (name === 'WAV' || name === 'OPD' || (name === 'WASM' && args.join(' ').toLowerCase() === 'reload')) {
-        plan.actions.push({ kind: 'legacy', value: item.text });
+        plan.actions.push({ kind: 'legacy', value: [name,...args].join(' ') });
       } else if (['UNDO', 'REDO', 'CLS'].includes(name)) {
         argsCount(args, 0); plan.actions.push({ kind: name === 'CLS' ? 'clear' : name.toLowerCase() as 'undo' | 'redo' });
       } else {
