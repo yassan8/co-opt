@@ -27,6 +27,7 @@ function extendedColumns(faces: Face[]) {
   add('radiusX','CUX',face=>face.toric);
   add('radiusY','CUY',face=>face.toric);
   add('conic','ASPHERE_K',face=>face.family!=='none',uiText('Conic')+' K');
+  add('coef0',undefined,face=>!!face.row && face.family==='even','A2');
   for (const mode of ['even','odd','qcon'] as const) {
     if (!faces.some(face=>face.family===mode)) continue;
     for (let i=0;i<10;i++) add(`coef${i+1}`,`ASPHERE_COEF_${i}`,face=>face.family===mode,coefficientName(mode,i));

@@ -171,3 +171,34 @@ test('an explicitly sized physical stop survives a later command without changin
   assert.equal(after.document.rows[1].semidia,clearRadius);
   assert.ok(Math.abs(browserCommandServices.paraxial(after.document).entrancePupilDiameter-24)<1e-7);
 });
+
+test('surface-first notation is atomic and preserves numeric shorthand and surface ranges', () => {
+  const doc = run('S2 INS; s1 rdy 1000; S1..S2 THI 5; SO THI INF; S2 50 6 AIR; S2 STO').document;
+  assert.equal(doc.rows[1].radius,1000); assert.equal(doc.rows[1].thickness,5);
+  assert.equal(doc.rows[2].thickness,6); assert.equal(doc.rows[2].__commandStop,true);
+  assert.deepEqual(run('S1..2 FLIP',doc).actions,[{kind:'flip',first:1,last:2}]);
+  for (const cmd of ['S1 A3 1', 'S1 AEVEN 0 1', 'S1 AEVEN 4 x', 'S1 WL 500nm']) {
+    assert.throws(()=>run('S1 RDY 9; '+cmd,doc)); assert.equal(doc.rows[1].radius,1000);
+  }
+});
+
+test('commanded even orders match the analytic sag, intersection, normal and vertex curvature', async () => {
+  const { asphericSurfaceZ, asphericSagDerivative } = await import('../optical/surface-math.ts');
+  const { asphericSag, intersectAsphericSurface, intersectAsphericSurfaceBatch, surfaceNormal } = await import('../raytracing/core/ray-tracing.ts');
+  const { getSafeRadius } = await import('../raytracing/core/ray-paraxial.ts');
+  for (const radius of ['INF','1000']) {
+    const doc=run('S1 RDY '+radius+'; S1 K -1; S1 A2 0.01; S1 A4 -1e-5; S1 AEVEN 6 2e-8; S1 A24 1e-24').document;
+    const row=doc.rows[1], base=radius==='INF'?0:1/1000, r=2;
+    const sag=(base/2+0.01)*r**2-1e-5*r**4+2e-8*r**6+1e-24*r**24;
+    const slope=(base+0.02)*r-4e-5*r**3+12e-8*r**5+24e-24*r**23;
+    const ray={pos:{x:r,y:0,z:-5},dir:{x:0,y:0,z:1}};
+    for (const z of [asphericSurfaceZ(r,row),asphericSag(r,row),intersectAsphericSurface(ray,row)?.z,intersectAsphericSurfaceBatch([ray],row)[0]?.z]) {
+      assert.ok(Math.abs(z-sag)<1e-9, 'sag or ray intersection '+z+' vs '+sag);
+    }
+    assert.ok(Math.abs(asphericSagDerivative(r,row)-slope)<1e-12);
+    const n=surfaceNormal({x:r,y:0,z:sag},row);
+    assert.ok(Math.abs(-n.x/n.z-slope)<1e-12);
+    assert.ok(Math.abs(1/getSafeRadius(row)-(base+0.02))<1e-12);
+    const cleared=run('S1 SPH',doc).document.rows[1]; assert.equal(cleared.coef0,0); assert.equal(cleared.higherEven,undefined);
+  }
+});

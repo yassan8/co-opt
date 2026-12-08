@@ -1,3 +1,4 @@
+import { usesEvenPolynomial } from './even-asphere.ts';
 import { traversePrescription } from './traverse-prescription';
 /**
  * Optical system renderer for 3D visualization
@@ -1251,10 +1252,12 @@ function __coopt_getSurfaceUpperEdgePoint(surface, originEntry, axis) {
         }
     } else {
         const radius = Number(surface?.radius);
-        if (Number.isFinite(radius) && Math.abs(radius) > 0.001) {
+        if ((Number.isFinite(radius) && Math.abs(radius) > 0.001) || usesEvenPolynomial(surface)) {
             const params = {
                 radius,
                 conic: Number(surface?.conic) || 0,
+                coef0: surface?.coef0,
+                higherEven: surface?.higherEven,
                 coef1: Number(surface?.coef1) || 0,
                 coef2: Number(surface?.coef2) || 0,
                 coef3: Number(surface?.coef3) || 0,
@@ -2091,6 +2094,8 @@ export function drawOpticalSystemSurfaces(options: any = {}) {
                         rindex: row.rindex,
                         abbe: row.abbe,
                         conic: row.conic,
+                        coef0: row.coef0,
+                        higherEven: row.higherEven,
                         coef1: row.coef1,
                         decenterX: row.decenterX,
                         decenterY: row.decenterY,
@@ -2234,7 +2239,7 @@ export function drawOpticalSystemSurfaces(options: any = {}) {
                         const hasObjectSphere = (
                             (surface.radius !== undefined && surface.radius !== null && 
                              surface.radius !== 'INF' && surface.radius !== Infinity && 
-                             !isNaN(Number(surface.radius)) && Number(surface.radius) !== 0)
+                             !isNaN(Number(surface.radius)) && Number(surface.radius) !== 0) || usesEvenPolynomial(surface)
                         );
                         
                         if (hasObjectSphere) {
@@ -2245,6 +2250,8 @@ export function drawOpticalSystemSurfaces(options: any = {}) {
                                 const params = {
                                     radius: radius,
                                     conic: conic,
+                                    coef0: surface.coef0,
+                                    higherEven: surface.higherEven,
                                     coef1: Number(surface.coef1) || 0,
                                     coef2: Number(surface.coef2) || 0,
                                     coef3: Number(surface.coef3) || 0,
@@ -2322,6 +2329,8 @@ export function drawOpticalSystemSurfaces(options: any = {}) {
                                 const asphericParams = {
                                     radius: radius,
                                     conic: conic,
+                                    coef0: surface.coef0,
+                                    higherEven: surface.higherEven,
                                     coef1: Number(surface.coef1) || 0,
                                     coef2: Number(surface.coef2) || 0,
                                     coef3: Number(surface.coef3) || 0,
@@ -2371,6 +2380,8 @@ export function drawOpticalSystemSurfaces(options: any = {}) {
                                 const asphericParams = {
                                     radius: radius,
                                     conic: conic,
+                                    coef0: surface.coef0,
+                                    higherEven: surface.higherEven,
                                     coef1: Number(surface.coef1) || 0,
                                     coef2: Number(surface.coef2) || 0,
                                     coef3: Number(surface.coef3) || 0,
@@ -2494,7 +2505,7 @@ export function drawOpticalSystemSurfaces(options: any = {}) {
                         const hasSphereRadius = (
                             (surface.radius !== undefined && surface.radius !== null && 
                              surface.radius !== 'INF' && surface.radius !== Infinity && 
-                             !isNaN(Number(surface.radius)) && Number(surface.radius) !== 0)
+                             !isNaN(Number(surface.radius)) && Number(surface.radius) !== 0) || usesEvenPolynomial(surface)
                         );
                         
                         if (hasSphereRadius) {
@@ -2505,6 +2516,8 @@ export function drawOpticalSystemSurfaces(options: any = {}) {
                                 const params = {
                                     radius: radius,
                                     conic: conic,
+                                    coef0: surface.coef0,
+                                    higherEven: surface.higherEven,
                                     coef1: Number(surface.coef1) || 0,
                                     coef2: Number(surface.coef2) || 0,
                                     coef3: Number(surface.coef3) || 0,
@@ -2583,6 +2596,8 @@ export function drawOpticalSystemSurfaces(options: any = {}) {
                                 const asphericParams = {
                                     radius: radius,
                                     conic: conic,
+                                    coef0: surface.coef0,
+                                    higherEven: surface.higherEven,
                                     coef1: Number(surface.coef1) || 0,
                                     coef2: Number(surface.coef2) || 0,
                                     coef3: Number(surface.coef3) || 0,
@@ -2642,6 +2657,8 @@ export function drawOpticalSystemSurfaces(options: any = {}) {
                                 const asphericParams = {
                                     radius: radius,
                                     conic: conic,
+                                    coef0: surface.coef0,
+                                    higherEven: surface.higherEven,
                                     coef1: Number(surface.coef1) || 0,
                                     coef2: Number(surface.coef2) || 0,
                                     coef3: Number(surface.coef3) || 0,

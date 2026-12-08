@@ -3211,7 +3211,7 @@ fn compute_surface_sag(obj: &serde_json::Map<String, Value>, height: f64, direct
     let radius_raw = obj.get("radius").and_then(parse_number);
     let radius = match radius_raw {
         Some(r) if r.is_finite() && r.abs() > 1e-12 => r,
-        _ => return 0.0, // flat surface
+        _ => f64::INFINITY, // flat base
     };
     let conic = obj.get("conic").and_then(parse_number).unwrap_or(0.0);
     let mut coefs = [0.0_f64; 10];
@@ -3221,7 +3221,11 @@ fn compute_surface_sag(obj: &serde_json::Map<String, Value>, height: f64, direct
     }
     let mode_odd = surf_type.contains("odd");
 
-    let sag = aspheric_sag(height, radius, conic, &coefs, mode_odd);
+    let extra = if surf_type.contains("even") && (obj.contains_key("coef0") || obj.contains_key("higherEven")) {
+        super::optics::even_asphere::terms(&Value::Object(obj.clone()))
+    } else { Vec::new() };
+    let sag = aspheric_sag(height, radius, conic, &coefs, mode_odd)
+        + super::optics::even_asphere::polynomial(height, &extra, false);
     if sag.is_finite() {
         sag
     } else {

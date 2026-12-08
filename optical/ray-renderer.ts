@@ -1454,6 +1454,8 @@ function resolveFiniteObjectSurfacePoint(opticalSystemRows, x, y) {
         const asphericParams = {
             radius: parseFloat(surf.radius),
             conic: Number(surf.conic) || 0,
+            coef0: surf.coef0,
+            higherEven: surf.higherEven,
             coef1: Number(surf.coef1) || 0,
             coef2: Number(surf.coef2) || 0,
             coef3: Number(surf.coef3) || 0,
@@ -4224,6 +4226,8 @@ function generateRaysForPointObject(obj, opticalSystemRows, rayCount, apertureLi
             const asphericParams = {
                 radius: parseFloat(surf.radius),
                 conic: Number(surf.conic) || 0,
+                coef0: surf.coef0,
+                higherEven: surf.higherEven,
                 coef1: Number(surf.coef1) || 0,
                 coef2: Number(surf.coef2) || 0,
                 coef3: Number(surf.coef3) || 0,
@@ -4865,6 +4869,8 @@ function generateRaysForAngleObject(obj, opticalSystemRows, rayCount, pattern, a
             const asphericParams = {
                 radius: parseFloat(surf.radius),
                 conic: Number(surf.conic) || 0,
+                coef0: surf.coef0,
+                higherEven: surf.higherEven,
                 coef1: Number(surf.coef1) || 0,
                 coef2: Number(surf.coef2) || 0,
                 coef3: Number(surf.coef3) || 0,
@@ -5789,6 +5795,8 @@ function generateRaysForRectangleObject(obj, opticalSystemRows, rayCount, patter
             const asphericParams = {
                 radius: parseFloat(surf.radius),
                 conic: Number(surf.conic) || 0,
+                coef0: surf.coef0,
+                higherEven: surf.higherEven,
                 coef1: Number(surf.coef1) || 0,
                 coef2: Number(surf.coef2) || 0,
                 coef3: Number(surf.coef3) || 0,

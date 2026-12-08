@@ -2,18 +2,19 @@
 <!-- src/commands/command-engine.ts, src/commands/CommandWorkspace.tsx -->
 <h2 id="s1-5">構文を調べて実行する</h2>
 <p>［表示］→［システムコンソール］を開きます。入力欄に <code>HELP RDY</code> と入力して実行すると、曲率半径コマンドの引数と入力例がログに表示されます。コマンド名と単位は画面の言語にかかわらず共通です。</p>
+<p>面を編集するときは面番号、コマンド、値の順に入力します。<code>S1 RDY 1000</code> は第1面の曲率半径を1000 mmにします。偶数次非球面では <code>S1 A2 0.001</code>、<code>S1 A4 -1e-6</code> のように次数を指定します。<code>S1 AEVEN 6 2e-9</code> と <code>S1 A6 2e-9</code> は同じ設定です。<code>S1 SUR</code> で確認できます。</p>
 <figure><img src="../images/ja-commands.png" loading="lazy" alt="システムコンソールでHELP RDYを実行した例。"><figcaption>システムコンソールでHELP RDYを実行した例。</figcaption></figure>
 <h2 id="singlet">単レンズを入力する例</h2>
 <p>下の例を入力欄に貼り付けて実行します。新しい構成に、曲率半径が +50 mm と −50 mm、中心厚が5 mmのN-BK7単レンズを作ります。開口絞りを第1面に置き、像面を近軸焦点に合わせます。最後のFIRで一次光学量を読み取ります。</p>
 <pre><code>LEN NEW
 TIT 'BK7 singlet'
-INS S2
-RDY S1 50
-THI S1 5
-GLA S1 N-BK7
-RDY S2 -50
-GLA S2 AIR
-STO S1
+S2 INS
+S1 RDY 50
+S1 THI 5
+S1 GLA N-BK7
+S2 RDY -50
+S2 GLA AIR
+S1 STO
 EPD 10
 WL 587.5618nm
 YAN 0 5
@@ -31,4 +32,4 @@ ANALYSIS spot-diagram</code></pre>
 <p><code>HELP ANALYSIS</code> で解析名を一覧表示できます。<code>ANALYSIS</code> は解析画面を開く命令です。各画面での条件設定、計算開始、グラフの読み方はそれぞれの機能ページにあります。</p>
 <ul><li><a href="requirements.html#command-example">焦点距離を仕様値と照合する</a></li><li><a href="operand-aberration.html#command-example">視野別のスポットとMTFを比較する</a></li><li><a href="operand-wavefront.html#command-example">波面RMSとデフォーカスを調べる</a></li><li><a href="operand-dimensions.html#command-example">面の半径と間隔を確認する</a></li><li><a href="operand-route.html#command-example">測定光路と参照光路の差を求める</a></li></ul>
 <h2 id="s1-20">計算条件と入力の確認</h2>
-<ul><li><code>SUR S1..2</code> で面列、<code>LIS</code> でレンズの条件を表示します。<code>RDY S1 50</code> は第1面の曲率半径を50 mmに設定します。</li><li><code>OPTION PUPIL 64</code> で対応する波面・PSF・MTF・像シミュレーションの瞳サンプル数を64にそろえます。<code>OPTION PUPIL</code> で設定を確認し、<code>OPTION PUPIL AUTO</code> で解析別の既定値に戻します。</li><li>複数行は全行を検証してから反映します。エラーの行番号と引数を確認し、修正して再実行します。コマンド一覧は <code>HELP</code>、互換範囲は <code>COMPAT</code> で確認できます。</li></ul>
+<ul><li><code>S1..2 SUR</code> で面列、<code>LIS</code> でレンズの条件を表示します。<code>S1 RDY 50</code> は第1面の曲率半径を50 mmに設定します。</li><li><code>OPTION PUPIL 64</code> で対応する波面・PSF・MTF・像シミュレーションの瞳サンプル数を64にそろえます。<code>OPTION PUPIL</code> で設定を確認し、<code>OPTION PUPIL AUTO</code> で解析別の既定値に戻します。</li><li>複数行は全行を検証してから反映します。エラーの行番号と引数を確認し、修正して再実行します。コマンド一覧は <code>HELP</code>、互換範囲は <code>COMPAT</code> で確認できます。</li></ul>

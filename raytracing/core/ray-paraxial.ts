@@ -1,3 +1,4 @@
+import { vertexCurvature } from '../../optical/even-asphere.ts';
 // ray-paraxial.js
 // 近軸光線追跡による光学系の主要諸量計算関数
 
@@ -131,6 +132,9 @@ export function getSafeRadius(surface, meridian = 'average') {
   // be interpreted as real refracting toric surfaces.
   if (isIdealThinLensRow(surface)) return Infinity;
 
+  if (Number(surface.coef0) && String(surface.surfType).toLowerCase() === 'aspheric even') {
+    return 1 / vertexCurvature(surface);
+  }
   // Toric surface handling
   if (surface.surfType === 'Toric') {
     // Get axis rotation (degrees)
@@ -1349,6 +1353,7 @@ function createReversedOpticalSystemInternal(opticalSystemRows, stopIndex) {
     }
     
     const reversedSurface = { ...surface };
+    if (Number(surface.coef0)) reversedSurface.coef0 = -Number(surface.coef0);
     
     // 曲率半径の符号を反転
     if (surface.radius && surface.radius !== 'Infinity' && surface.radius !== 'INF') {
@@ -1396,6 +1401,7 @@ function createReversedOpticalSystemForLastStopInternal(opticalSystemRows, stopI
       }
       
       const reversedSurface = { ...originalSurface };
+      if (Number(originalSurface.coef0)) reversedSurface.coef0 = -Number(originalSurface.coef0);
       
       // 曲率半径の符号反転
       if (reversedSurface.radius !== 'INF' && reversedSurface.radius !== 'Infinity' && reversedSurface.radius !== Infinity) {
@@ -2527,6 +2533,7 @@ function createReversedIsolatedOpticalSystem(opticalSystemRows, wavelength = 0.5
     }
 
     const reversedSurface = { ...surface };
+    if (Number(surface.coef0)) reversedSurface.coef0 = -Number(surface.coef0);
     if (Number.isFinite(Number(surface?.__cooptCombinedPower))) {
       reversedSurface.__cooptCombinedPower = Number(surface.__cooptCombinedPower);
       reversedSurface.radius = Infinity;

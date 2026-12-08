@@ -14,7 +14,7 @@ export const COMMAND_MODEL_EVENT = 'coopt:command-model-updated';
 const current = (system: any) => system?.configurations?.find((cfg: any) => String(cfg.id) === String(system.activeConfigId)) ?? system?.configurations?.[0];
 const metadata = (cfg: any) => cfg?.metadata?.commandWorkspace;
 const isStop = (row: CommandRow) => row.__commandStop === true || String(row['object type'] ?? '').toLowerCase() === 'stop';
-const numericFields = ['radius', 'thickness', 'semidia', 'conic', ...Array.from({ length: 10 }, (_, i) => `coef${i + 1}`)];
+const numericFields = ['radius', 'thickness', 'semidia', 'conic', 'coef0', ...Array.from({ length: 10 }, (_, i) => `coef${i + 1}`)];
 const rowFields = [...numericFields, 'material', 'surfType', 'comment', 'radiusX', 'radiusY', 'axis', 'apertureShape', 'apertureWidth', 'apertureHeight'];
 function expandedRows(cfg: any): CommandRow[] {
   if (!cfg) return [];
@@ -98,8 +98,11 @@ function rowMismatch(expected: CommandRow[], actual: CommandRow[]): string {
       if (key === 'semidia' && (expected[i][key] === '' || expected[i][key] === undefined)) continue;
       const a = key === 'apertureShape' ? expected[i][key] || 'Circular' : expected[i][key];
       const b = key === 'apertureShape' ? actual[i][key] || 'Circular' : actual[i][key];
+      if (key.startsWith('coef') && Number(a || 0) !== Number(b || 0)) return 'S'+i+' '+key;
       if (comparable(a, numericFields.includes(key)) !== comparable(b, numericFields.includes(key))) return 'S' + i + ' ' + key + ' (' + a + ' → ' + b + ')';
     }
+    const higher = expected[i].higherEven ?? {}, other = actual[i].higherEven ?? {};
+    if (Object.keys(higher).length !== Object.keys(other).length || Object.keys(higher).some(key => higher[key] !== other[key])) return 'S'+i+' higher even coefficients';
     if (isStop(expected[i]) !== isStop(actual[i])) return 'S' + i + ' stop';
     if (isStop(expected[i]) && comparable(expected[i].__commandStopSemidia ?? expected[i].semidia, true) !== comparable(actual[i].__commandStopSemidia ?? actual[i].semidia, true)) return 'S' + i + ' stop radius';
   }

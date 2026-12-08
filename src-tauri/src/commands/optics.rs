@@ -10,6 +10,8 @@ use tauri::{AppHandle, Emitter};
 use crate::commands::analysis::{paraxial_effective_focal_length_mm, SpotPoint};
 use crate::commands::gpu_fft;
 
+#[path = "../../../rust-shared/even_asphere.rs"]
+pub(crate) mod even_asphere;
 #[path = "../../../rust-shared/nonsequential.rs"]
 mod nonsequential;
 
@@ -11278,9 +11280,7 @@ fn compute_object_surface_sag_native(rows: &[Value], x: f64, y: f64) -> f64 {
         return 0.0;
     };
 
-    let Some(radius) = parse_radius_from_row_native(first) else {
-        return 0.0;
-    };
+    let radius = parse_radius_from_row_native(first).unwrap_or(f64::INFINITY);
 
     let conic = get_field(first, "conic")
         .and_then(value_to_f64)
@@ -11299,7 +11299,7 @@ fn compute_object_surface_sag_native(rows: &[Value], x: f64, y: f64) -> f64 {
     let mode_odd = surf_type.contains("odd");
 
     let r = (x * x + y * y).sqrt();
-    let sag = aspheric_sag(r, radius, conic, &coefs, mode_odd);
+    let sag = aspheric_sag(r, radius, conic, &coefs, mode_odd) + even_asphere::polynomial(r, &even_asphere::terms(first), false);
     if sag.is_finite() {
         sag
     } else {
@@ -12829,6 +12829,10 @@ fn get_safe_thickness(row: &Value) -> f64 {
 }
 
 fn get_safe_radius_native(row: &Value) -> f64 {
+    even_asphere::vertex_radius(row, base_radius(row))
+}
+
+fn base_radius(row: &Value) -> f64 {
     if let Some(v) = get_field(row, "radius")
         .or_else(|| get_field(row, "Radius"))
         .or_else(|| get_field(row, "curvature"))
@@ -13377,7 +13381,7 @@ fn build_packed_meta(
         let radius = get_field(row, "radius")
             .and_then(value_to_f64)
             .unwrap_or(f64::NAN);
-        let is_plane_surface = is_ideal_thin_lens || !radius.is_finite() || radius == 0.0;
+        let is_plane_surface = is_ideal_thin_lens || ((!radius.is_finite() || radius == 0.0) && !even_asphere::has_shape(row));
         let is_toric_surface = !is_ideal_thin_lens && compact(&surf_type) == "toric";
         let is_odd_asphere = !is_toric_surface && surf_type.contains("odd");
         if is_toric_surface {
@@ -13588,6 +13592,7 @@ fn build_packed_meta(
         row_params[p + 18] = rect_half_w;
         row_params[p + 19] = rect_half_h;
         row_params[p + 20] = n2;
+        even_asphere::pack(row, &mut row_params, p);
 
         let o = i * 3;
         row_origins[o] = s_info.origin[0];
@@ -13616,15 +13621,11 @@ pub(crate) fn aspheric_sag(
     coefs: &[f64; 10],
     mode_odd: bool,
 ) -> f64 {
-    if !radius.is_finite() || radius == 0.0 {
-        return 0.0;
-    }
     let r2 = r * r;
-    let sqrt_term = 1.0 - (1.0 + conic) * r2 / (radius * radius);
-    if !sqrt_term.is_finite() || sqrt_term < 0.0 {
-        return 0.0;
-    }
-    let base = r2 / (radius * (1.0 + sqrt_term.sqrt()));
+    let c = if radius.is_finite() && radius != 0.0 { 1.0/radius } else { 0.0 };
+    let root = 1.0 - (1.0 + conic) * (r*c).powi(2);
+    if !root.is_finite() || root < 0.0 { return 0.0; }
+    let base = c * r2 / (1.0 + root.sqrt());
 
     let mut asphere = 0.0;
     if mode_odd {
@@ -13655,22 +13656,11 @@ fn aspheric_sag_derivative(
     coefs: &[f64; 10],
     mode_odd: bool,
 ) -> f64 {
-    if !radius.is_finite() || radius == 0.0 || r < EPS_R {
-        return 0.0;
-    }
-
-    let r2 = r * r;
-    let term = (1.0 + conic) * r2 / (radius * radius);
-
-    let mut dzdr = 0.0;
-    if term < 1.0 {
-        let sqrt_term = (1.0 - term).sqrt();
-        let denominator = radius * (1.0 + sqrt_term);
-        let d_numerator = 2.0 * r;
-        let d_denominator = -radius * (1.0 + conic) * r / (radius * radius * sqrt_term);
-        dzdr = (d_numerator * denominator - r2 * d_denominator) / (denominator * denominator);
-    }
-
+    if r < EPS_R { return 0.0; }
+    let r2 = r*r;
+    let c = if radius.is_finite() && radius != 0.0 { 1.0/radius } else { 0.0 };
+    let root = 1.0 - (1.0 + conic)*(r*c).powi(2);
+    let mut dzdr = if root > 0.0 { c*r/root.sqrt() } else { 0.0 };
     if mode_odd {
         let mut r_power = r2;
         for (i, coef) in coefs.iter().enumerate() {
@@ -13704,6 +13694,7 @@ fn normalize3(x: f64, y: f64, z: f64) -> [f64; 3] {
 }
 
 fn intersect_aspheric_internal(
+    extra: &[f64],
     ray: &[f64],
     params: &[f64],
     mode_odd: bool,
@@ -13794,7 +13785,7 @@ fn intersect_aspheric_internal(
             let py = oy + dy * t;
             let pz = oz + dz * t;
             let r = (px * px + py * py).sqrt();
-            let sag = aspheric_sag(r, radius, conic, &coefs, mode_odd);
+            let sag = aspheric_sag(r, radius, conic, &coefs, mode_odd) + even_asphere::polynomial(r, extra, false);
             let f = pz - sag;
 
             if r <= semidia && f.abs() < last_valid_f.abs() {
@@ -13805,7 +13796,7 @@ fn intersect_aspheric_internal(
                 return t;
             }
 
-            let dzdr = aspheric_sag_derivative(r, radius, conic, &coefs, mode_odd);
+            let dzdr = aspheric_sag_derivative(r, radius, conic, &coefs, mode_odd) + even_asphere::polynomial(r, extra, true);
             let r_safe = if r > EPS_R { r } else { EPS_R };
             let d_fdt = dz - dzdr * (px * dx + py * dy) / r_safe;
             if d_fdt.abs() < 1e-12 {
@@ -13829,7 +13820,7 @@ fn intersect_aspheric_internal(
         let py = oy + dy * t;
         let pz = oz + dz * t;
         let r = (px * px + py * py).sqrt();
-        let sag = aspheric_sag(r, radius, conic, &coefs, mode_odd);
+        let sag = aspheric_sag(r, radius, conic, &coefs, mode_odd) + even_asphere::polynomial(r, extra, false);
         let f = pz - sag;
         if f.abs() < tol_local * 10.0 && r <= semidia * 1.1 {
             return t;
@@ -13843,6 +13834,7 @@ fn intersect_aspheric_internal(
 }
 
 fn surface_normal_aspheric_local(
+    extra: &[f64],
     hx: f64,
     hy: f64,
     radius: f64,
@@ -13854,7 +13846,7 @@ fn surface_normal_aspheric_local(
     if r < EPS_R {
         return [0.0, 0.0, 1.0];
     }
-    let dzdr = aspheric_sag_derivative(r, radius, conic, coefs, mode_odd);
+    let dzdr = aspheric_sag_derivative(r, radius, conic, coefs, mode_odd) + even_asphere::polynomial(r, extra, true);
     let dzdx = dzdr * (hx / r);
     let dzdy = dzdr * (hy / r);
     normalize3(-dzdx, -dzdy, 1.0)
@@ -13943,6 +13935,7 @@ fn trace_single_ray_hit_point_with_meta_core(
         let rect_half_w = row_params[p + 18];
         let rect_half_h = row_params[p + 19];
         let n2 = row_params[p + 20];
+        let extra = even_asphere::unpack(row_params, p);
 
         if kind == 1 {
             continue;
@@ -14025,6 +14018,7 @@ fn trace_single_ray_hit_point_with_meta_core(
             ip[2] = conic;
             ip[3..(3 + 10)].copy_from_slice(&coefs);
             intersect_aspheric_internal(
+                extra,
                 &[lpx, lpy, lpz, ldx, ldy, ldz],
                 &ip,
                 is_odd_asphere,
@@ -14096,7 +14090,7 @@ fn trace_single_ray_hit_point_with_meta_core(
                 [0.0, 0.0, 1.0]
             }
         } else {
-            surface_normal_aspheric_local(hx, hy, radius, conic, &coefs, is_odd_asphere)
+            surface_normal_aspheric_local(extra, hx, hy, radius, conic, &coefs, is_odd_asphere)
         };
 
         let d_dot_n = ldx * nloc[0] + ldy * nloc[1] + ldz * nloc[2];

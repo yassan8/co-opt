@@ -5,7 +5,7 @@ import type { Configuration } from './table-configuration';
 
 type Row = RowSubsystem['rows'][number];
 const gapFields = ['thickness', 'material', 'rindex', 'Ref Index', 'abbe', 'Abbe', 'optimizeT', 'optimizeMaterial', 'optimizeRI', 'optimizeAbbe', '__commandParaxialFocus', '__cooptGapThickness'];
-const sagFields = ['radius', 'radiusX', 'radiusY', 'axis', 'qconOffset', 'qcon_offset', ...Array.from({length:10}, (_,i) => 'coef' + (i+1))];
+const sagFields = ['radius', 'radiusX', 'radiusY', 'axis', 'qconOffset', 'qcon_offset', 'coef0', ...Array.from({length:10}, (_,i) => 'coef' + (i+1))];
 const signed = new Set(sagFields);
 
 function negate(value: number | string) {
@@ -25,6 +25,7 @@ function reverseFace(face: Row, gap: Row, slot: Row) {
   row.configurationSurfaceId = surfaceIdentity(face);
   row.id = slot.id;
   for (const data of [row, row.parameters].filter(Boolean)) {
+    if (data.higherEven) for (const order of Object.keys(data.higherEven)) data.higherEven[order] *= -1;
     for (const key of sagFields) if (data[key] != null) data[key] = negate(data[key]);
   }
   for (const key of gapFields) {

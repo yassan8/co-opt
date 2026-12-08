@@ -1,3 +1,4 @@
+import { usesEvenPolynomial, needsEvenPolynomial, evenPolynomialAt } from './even-asphere.ts';
 import { edgeFlatWidth } from '../data/lens-edge-flat';
 import * as THREE from 'three';
 import { OrbitControls } from 'OrbitControls';
@@ -401,6 +402,7 @@ export function validateSceneGeometry(scene, label = '') {
 }
 
 export function asphericSurfaceZ(r, params, mode = "even") {
+  if (params && needsEvenPolynomial(params, mode)) return evenPolynomialAt(r, params);
   const { radius, conic, coef1, coef2, coef3, coef4, coef5, coef6, coef7, coef8, coef9, coef10 } = params;
   const evaluateSag = (radialSample) => {
     const r2 = radialSample * radialSample;
@@ -529,6 +531,7 @@ function __coopt_resolveAsphereMode(params, fallbackMode = 'even') {
 // ray-tracing.js 互換: 非球面サグの1階微分 ds/dr
 // 解析式は条件分岐や符号(負半径)が絡むため、ここでは堅牢な数値微分を採用
 export function asphericSagDerivative(r, params, mode = "even") {
+  if (params && needsEvenPolynomial(params, mode)) return evenPolynomialAt(r, params, true);
   const rr = Number(r);
   if (!isFinite(rr)) {
     return NaN;
@@ -669,6 +672,8 @@ export function drawLensSurface(scene, params, mode = "even", segments = 100, zO
     ...params,
     radius: isIdealThinLens ? 1e18 : radiusNum,
     conic: isIdealThinLens ? 0 : (Number(params.conic) || 0),
+    coef0: params.coef0,
+    higherEven: params.higherEven,
     coef1: Number(params.coef1) || 0,
     coef2: Number(params.coef2) || 0,
     coef3: Number(params.coef3) || 0,
@@ -852,6 +857,8 @@ export function drawLensSurfaceWithOrigin(scene, params, origin = {x: 0, y: 0, z
     ...params,
     radius: isIdealThinLens ? 1e18 : radiusNum,
     conic: isIdealThinLens ? 0 : (Number(params.conic) || 0),
+    coef0: params.coef0,
+    higherEven: params.higherEven,
     coef1: Number(params.coef1) || 0,
     coef2: Number(params.coef2) || 0,
     coef3: Number(params.coef3) || 0,
@@ -1212,10 +1219,12 @@ export function drawSemidiaRingWithOriginAndSurface(scene, semidia = 20, segment
     }
   } else if (surf && surf.radius && surf.radius !== "INF") {
     const radius = parseFloat(surf.radius);
-    if (isFinite(radius) && Math.abs(radius) > 0.001) {
+    if ((isFinite(radius) && Math.abs(radius) > 0.001) || usesEvenPolynomial(surf)) {
       asphericParams = {
         radius: radius,
         conic: Number(surf.conic) || 0,
+        coef0: surf.coef0,
+        higherEven: surf.higherEven,
         coef1: Number(surf.coef1) || 0,
         coef2: Number(surf.coef2) || 0,
         coef3: Number(surf.coef3) || 0,
@@ -1367,10 +1376,12 @@ export function drawRectApertureWithOriginAndSurface(scene, width = 20, height =
     }
   } else if (surf && surf.radius && surf.radius !== 'INF') {
     const radius = parseFloat(surf.radius);
-    if (isFinite(radius) && Math.abs(radius) > 0.001) {
+    if ((isFinite(radius) && Math.abs(radius) > 0.001) || usesEvenPolynomial(surf)) {
       asphericParams = {
         radius: radius,
         conic: Number(surf.conic) || 0,
+        coef0: surf.coef0,
+        higherEven: surf.higherEven,
         coef1: Number(surf.coef1) || 0,
         coef2: Number(surf.coef2) || 0,
         coef3: Number(surf.coef3) || 0,
@@ -1847,14 +1858,13 @@ export function drawLensCrossSection(scene, surfaces, coordinateTransforms = [],
     const radiusRaw = s.params.radius;
     const radiusNum = Number(radiusRaw);
     // radiusがINF文字列または数値的に無効なら平面扱い
-    const isPlane = (
-      isThinLens ||
+    const isPlane = isThinLens || (!usesEvenPolynomial(s.params) && (
       !isFinite(radiusNum) ||
       radiusNum === 0 ||
       String(radiusRaw).toUpperCase() === "INF" ||
       radiusRaw === "" ||
       radiusRaw === null
-    );
+    ));
     
     // semidiaのチェック - Image面やStop面は特別扱い
     const surfaceObjectType = s.params?.["object type"] || "";
@@ -2421,6 +2431,8 @@ export function drawLensCrossSectionWithSurfaceOrigins(scene, rows, surfaceOrigi
       const asphericParams = {
         radius,
         conic: Number(surf.conic) || 0,
+        coef0: surf.coef0,
+        higherEven: surf.higherEven,
         coef1: Number(surf.coef1) || 0,
         coef2: Number(surf.coef2) || 0,
         coef3: Number(surf.coef3) || 0,
@@ -2558,6 +2570,8 @@ export function drawLensCrossSectionWithSurfaceOrigins(scene, rows, surfaceOrigi
                         const asphericParams = {
                             radius: radius,
                             conic: Number(surf.conic) || 0,
+                            coef0: surf.coef0,
+                            higherEven: surf.higherEven,
                             coef1: Number(surf.coef1) || 0,
                             coef2: Number(surf.coef2) || 0,
                             coef3: Number(surf.coef3) || 0,
@@ -3031,6 +3045,8 @@ export function drawConnectionCornerRings3D(scene, rows, surfaceOrigins) {
     const asphericParams = {
       radius: radius,
       conic: Number(surf.conic) || 0,
+      coef0: surf.coef0,
+      higherEven: surf.higherEven,
       coef1: Number(surf.coef1) || 0,
       coef2: Number(surf.coef2) || 0,
       coef3: Number(surf.coef3) || 0,

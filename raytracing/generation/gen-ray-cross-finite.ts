@@ -1,3 +1,4 @@
+import { usesEvenPolynomial } from '../../optical/even-asphere.ts';
 /**
  * Cross Beam Generation for Finite Object System
  * 有限系でクロスビームの生成
@@ -1550,21 +1551,23 @@ export function generateFiniteSystemCrossBeam(opticalSystemRows, objectPositions
                     const objY = Number(objectPos.y || objectPos.yHeightAngle || 0);
                     const rho = Math.sqrt(objX * objX + objY * objY);
                     
-                    if (rho > 0 && Math.abs(parseFloat(objectSurface.radius) || 0) > 1e-10) {
+                    if (rho > 0 && (Math.abs(parseFloat(objectSurface.radius) || 0) > 1e-10 || usesEvenPolynomial(objectSurface))) {
                         // surface.jsのasphericSurfaceZ関数を使用してsag計算
                         const surfaceParams = {
                             radius: parseFloat(objectSurface.radius) || 0,
-                            conic: parseFloat(objectSurface.k) || 0, // 円錐定数
-                            coef1: parseFloat(objectSurface.A1) || 0,
-                            coef2: parseFloat(objectSurface.A2) || 0,
-                            coef3: parseFloat(objectSurface.A3) || 0,
-                            coef4: parseFloat(objectSurface.A4) || 0,
-                            coef5: parseFloat(objectSurface.A5) || 0,
-                            coef6: parseFloat(objectSurface.A6) || 0,
-                            coef7: parseFloat(objectSurface.A7) || 0,
-                            coef8: parseFloat(objectSurface.A8) || 0,
-                            coef9: parseFloat(objectSurface.A9) || 0,
-                            coef10: parseFloat(objectSurface.A10) || 0,
+                            coef0: objectSurface.coef0,
+                            higherEven: objectSurface.higherEven,
+                            conic: parseFloat(objectSurface.conic ?? objectSurface.k) || 0, // 円錐定数
+                            coef1: parseFloat(objectSurface.coef1 ?? objectSurface.A1) || 0,
+                            coef2: parseFloat(objectSurface.coef2 ?? objectSurface.A2) || 0,
+                            coef3: parseFloat(objectSurface.coef3 ?? objectSurface.A3) || 0,
+                            coef4: parseFloat(objectSurface.coef4 ?? objectSurface.A4) || 0,
+                            coef5: parseFloat(objectSurface.coef5 ?? objectSurface.A5) || 0,
+                            coef6: parseFloat(objectSurface.coef6 ?? objectSurface.A6) || 0,
+                            coef7: parseFloat(objectSurface.coef7 ?? objectSurface.A7) || 0,
+                            coef8: parseFloat(objectSurface.coef8 ?? objectSurface.A8) || 0,
+                            coef9: parseFloat(objectSurface.coef9 ?? objectSurface.A9) || 0,
+                            coef10: parseFloat(objectSurface.coef10 ?? objectSurface.A10) || 0,
                             qconOffset: Number(objectSurface.qconOffset ?? objectSurface.qcon_offset) || 0
                         };
                         

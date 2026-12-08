@@ -1,3 +1,4 @@
+import { needsEvenPolynomial, evenPolynomialAt } from './even-asphere.ts';
 // surface-math.js
 // Lightweight, dependency-free surface sag helpers used by core ray tracing.
 // This file intentionally avoids importing browser/UI modules (three.js, main.js, etc.).
@@ -6,6 +7,7 @@ import { getLegacyWasmAsphericSagFn } from '../core/wasm-service.ts';
 import { evaluateConicBaseSagDerivative, evaluateQconSagDerivative, evaluateQconSagDeviation } from './qcon-basis.ts';
 
 export function asphericSurfaceZ(r, params, mode = "even") {
+  if (params && needsEvenPolynomial(params, mode)) return evenPolynomialAt(r, params);
   const {
     radius,
     conic,
@@ -103,6 +105,7 @@ export function asphericSurfaceZ(r, params, mode = "even") {
 // Analytical derivative for improved performance (6-10% faster than numerical differentiation).
 // This eliminates redundant SAG calls in surface normal calculation.
 export function asphericSagDerivative(r, params, mode = "even") {
+  if (params && needsEvenPolynomial(params, mode)) return evenPolynomialAt(r, params, true);
   const rr = Number(r);
   if (!isFinite(rr)) {
     return NaN;
@@ -145,6 +148,7 @@ export function asphericSagDerivative(r, params, mode = "even") {
 // Ported from WASM implementation (ray-tracing-wasm.c:413-471)
 // Computes derivative of: z(r) = base_conic(r) + aspheric_polynomial(r)
 export function asphericSagDerivativeAnalytical(r, params, mode = "even") {
+  if (params && needsEvenPolynomial(params, mode)) return evenPolynomialAt(r, params, true);
   const { radius, conic, coef1, coef2, coef3, coef4, coef5, coef6, coef7, coef8, coef9, coef10 } = params || {};
 
   const rr = Number(r);

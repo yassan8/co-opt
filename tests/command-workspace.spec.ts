@@ -94,7 +94,7 @@ test('text and JSON share the editor, result area and history', async ({page}) =
   await expect(result).toHaveValue(/"ok":true/);
   await input.fill('HELP RDY');
   await run.click();
-  await expect(console.getByRole('log')).toContainText('RDY S1 50');
+  await expect(console.getByRole('log')).toContainText('S1 RDY 1000');
   await console.getByRole('tab',{name:/^履歴/}).click();
   await console.getByRole('button',{name:new RegExp('op.*HELP RDY')}).click();
   await expect(result).toHaveValue(/"ok":true/);
@@ -104,7 +104,7 @@ test('text and JSON share the editor, result area and history', async ({page}) =
   await input.fill('HELP RDY');
   await input.press('Enter');
   await expect(result).toHaveCount(0);
-  await expect(console.getByRole('log')).toContainText('RDY S1 50');
+  await expect(console.getByRole('log')).toContainText('S1 RDY 1000');
   await expect(input).toHaveValue('');
 });
 
@@ -217,7 +217,7 @@ test('System Console combines command results and the existing diagnostic writer
   await page.waitForFunction(()=>typeof (window as any).__cooptTextWindowWrite==='function');
   await page.evaluate(()=> (window as any).__cooptTextWindowWrite('Existing diagnostic output'));
   const log=page.getByRole('log');
-  await expect(log).toContainText('RDY S1 50');
+  await expect(log).toContainText('S1 RDY 1000');
   await expect(log).toContainText('Existing diagnostic output');
   await page.locator('.win-mdi-window--system-console').getByTitle('ウィンドウを折りたたむ',{exact:true}).click();
   await page.evaluate(()=> (window as any).__cooptTextWindowWrite('Diagnostic while console is collapsed'));
@@ -322,8 +322,8 @@ test('all LDE reference examples are directly selectable at wide and narrow widt
     expect(await forms.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
     expect(await forms.evaluate(el=>el.getBoundingClientRect().height)).toBeLessThan(320);
   }
-  await forms.getByRole('button',{name:'LDE V RADIUS',exact:true}).click();
-  await expect(page.getByLabel('光学コマンド入力')).toHaveValue('LDE V RADIUS');
+  await forms.getByRole('button',{name:'S1 LDE V RDY',exact:true}).click();
+  await expect(page.getByLabel('光学コマンド入力')).toHaveValue('S1 LDE V RDY');
   await page.getByRole('tab',{name:'リファレンス',exact:true}).click();
   await page.getByLabel('コマンドを検索').fill('波長');
   await page.getByRole('group',{name:'REF',exact:true}).getByRole('button',{name:'REF 2'}).click();
