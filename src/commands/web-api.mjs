@@ -2,7 +2,10 @@ import { operandNamesJa } from '../shared/operand-names-ja.ts';
 import { COMMANDS } from './command-engine.ts';
 import { WIN_ANALYSIS_GROUPS } from '../app/analysis-menu.ts';
 
+import { designBriefExample, looksLikeDesignBrief } from './design-brief.mjs';
+
 const operations = {
+  'design-intent': {text:designBriefExample},
   catalog: {}, import: {name:'design.zmx',text:'…'}, export: {format:'zmx'}, command: {text:'LIS'}, configure: {id:1}, save: {},
   edit: {patch:[{op:'test',path:'/configurations/activeConfigId',value:1}]},
   operand: {name:'EFL',parameters:{param3:'Y'}}, compute: {name:'opd-rms',parameters:{objectIndex:0,wavelengthUm:0.55,gridSize:33}},
@@ -13,6 +16,7 @@ const operations = {
   file: {target:'input[type=file]',input:'design'}, wait: {target:'#…',enabled:true},
 };
 const operationNamesJa = {
+  'design-intent':'設計指示',
   catalog:'コマンド一覧', import:'読み込み', export:'書き出し', command:'コマンド', configure:'構成切替', save:'保存',
   edit:'編集', operand:'評価', compute:'計算', analyze:'解析', optimize:'最適化', mtf:'変調伝達関数',
   view:'画面', controls:'操作項目', read:'読み取り', set:'値設定', click:'クリック', key:'キー入力',
@@ -37,7 +41,7 @@ let queue = Promise.resolve();
 export function run(request, options = {}) {
   let job;
   try {
-    if (typeof request === 'string') request = {op:'command',text:request};
+    if (typeof request === 'string') request = {op:looksLikeDesignBrief(request) ? 'design-intent' : 'command',text:request};
     job = structuredClone(request?.op ? {steps:[request]} : request);
     if (!Array.isArray(job?.steps) || !job.steps.length) throw Error('Expected a nonempty steps array');
     for (const step of job.steps) {
