@@ -178,7 +178,8 @@ export async function commitCommandPlan(plan: CommandPlan, expectedConfigId: str
     cfg.fieldSets ||= [{ id: 'field-default', label: 'Default field', rows: clone(cfg.object) }];
     for (const [kind, rows] of [['source', cfg.source], ['field', cfg.object]] as const) {
       const key = kind === 'source' ? 'sourceSets' : 'fieldSets';
-      const set = cfg[key]?.find((entry: any) => entry.id === getActiveAnalysisSetId(kind, cfg));
+      const activeSetId = getActiveAnalysisSetId(kind, cfg);
+      const set = cfg[key]?.find((entry: any) => entry.id === activeSetId);
       if (set) set.rows = clone(rows);
     }
     cfg.metadata ||= {}; cfg.metadata.modified = new Date().toISOString();

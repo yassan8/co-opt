@@ -34,7 +34,7 @@ html.dark-mode body :is(.win-mdi-window,.win-tree-panel,.win-menubar,.app-shell_
   .window-action-menu__panel,.analysis-window-options__panel,.tolerance-section,.tolerance-setup,
   .tolerance-results,.coherent-signal-commandbar,.coherent-signal-result-card,
   .coherent-signal-target-summary,.broadband-settings,dialog,.command-workspace,.command-editor,
-  .command-completion,.command-prescription table,.command-reference__list > button,
+  .command-completion,.command-prescription table,.command-reference__entry,
   .system-section-window-fit,.configuration-section,.source-section,.object-section,
   .literature-import-panel,.glass-search-table,.config-order-list,.config-info) {
   background: var(--ui-panel);
