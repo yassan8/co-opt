@@ -6,7 +6,7 @@ import type { Configuration } from '../../../data/table-configuration';
 import { uiText } from '../../shared/ui-language';
 import { LensSheet, numberValue, type SheetCell } from './LensSheet';
 import { lensFields, lensValue, lensValueScope, supportsLensField, surfaceIdentity, type LensField } from '../../../data/configuration-lens-values';
-import { selectLensTarget, useLensTarget } from '../../app/configuration-lens-session';
+import { commitLensFlip, selectLensTarget, useLensTarget } from '../../app/configuration-lens-session';
 import { cellControl } from '../../../data/lens-cell-controls';
 
 type Props = {
@@ -35,6 +35,9 @@ const routeColumns: [PrescriptionField,string][] = [['COM','Comment'],['SUT','Su
 
 export function SubsystemLensDataEditor({config,group,changeRows,changePrescription,openExtended}:Props) {
   const [advanced, setAdvanced] = useState(false);
+  const [selection,setSelection] = useState<[number,number] | null>(null);
+  const [flip,setFlip] = useState<[number,number] | null>(null);
+  const [flipError,setFlipError] = useState('');
   const target = useLensTarget();
   const selectedIndex = (ids: string[]) => target?.groupId===group.id ? ids.indexOf(target.surfaceId) : 0;
   const selectRow = (ids: string[], index: number) => {
@@ -118,6 +121,15 @@ export function SubsystemLensDataEditor({config,group,changeRows,changePrescript
     draft.splice(before,0,added);
     draft.forEach((s,j)=>{s.id=j;});
   });
+  const selectable = faces.filter((_,i)=>!/^(object|image)$/i.test(String(rows[i]['object type']??'')));
+  const openFlip = () => {
+    const range = selection && index >= selection[0] && index <= selection[1] ? selection : [index,index];
+    const first = selectable.indexOf(faces[range[0]]);
+    const last = selectable.indexOf(faces[range[1]]);
+    const from = Math.max(0, Math.min(first, selectable.length-2));
+    setFlip([selectable[from].id,selectable[Math.max(from+1,last)].id]);
+    setFlipError('');
+  };
   const geometry = subsystemGeometry(config,opticalSubsystems(config));
   const pose = geometry.resolveFrames(group)?.pose;
   const origins = geometry.rowOrigins.get(group.id);
@@ -159,7 +171,7 @@ export function SubsystemLensDataEditor({config,group,changeRows,changePrescript
   return <>{shapeToolbar(faces,index)}
     {advanced && <p>{uiText('Use a coordinate break to change the frame for subsequent surfaces. For a mirror, enter the tilt on its reflecting surface. XYZ is calculated from the surface spacing and subsystem placement.')}</p>}
     <LensSheet caption={uiText(group.name)} ids={faces.map(s=>s.id)} headings={[...columns.map(([,t])=>t),'Calculated XYZ (mm)']} cells={cells}
-    selectedRow={index} onSelectRow={i=>selectRow(identities,i)}
+    selectedRow={index} onSelectRow={i=>selectRow(identities,i)} onSelectRows={(first,last)=>setSelection([first,last])}
     apply={edits=>changeRows(draft=>{for(const {r,c,value} of edits){
       const column=columns[c][0];
       const k=column, row=draft[r];
@@ -188,5 +200,21 @@ export function SubsystemLensDataEditor({config,group,changeRows,changePrescript
         const removed = changeRows(draft=>{draft.splice(index,1);draft.forEach((s,j)=>{s.id=j;});});
         if (removed && nextSurface) selectLensTarget({groupId:group.id,surfaceId:nextSurface});
       }}>{uiText('Remove surface')}</button>
-    </div></>;
+      <button type="button" disabled={!!config.metadata?.locked || selectable.length<2} onClick={openFlip}>{uiText('Flip lens…')}</button>
+    </div>
+    {flip && <form className="di-row-tools" aria-label={uiText('Flip lens')} onSubmit={event=>{
+      event.preventDefault();
+      try {
+        commitLensFlip(config.id,group.id,flip[0],flip[1]);
+        setFlip(null); setSelection(null); setFlipError('');
+      } catch(error) { setFlipError(uiText(error instanceof Error ? error.message : String(error))); }
+    }}>
+      {(['First surface','Last surface'] as const).map((label,k)=><label key={label}>{uiText(label)} <select value={flip[k]} onChange={event=>{
+        const id=Number(event.currentTarget.value);
+        setFlip(k===0?[id,flip[1]]:[flip[0],id]); setFlipError('');
+      }}>{selectable.map(face=><option key={face.id} value={face.id}>S{face.id}{face.label?' · '+face.label:''}</option>)}</select></label>)}
+      <button type="submit" disabled={flip[0]>=flip[1] || !!config.metadata?.locked}>{uiText('Flip lens')}</button>
+      <button type="button" onClick={()=>setFlip(null)}>{uiText('Cancel')}</button>
+      {flipError && <span role="alert">{flipError}</span>}
+    </form>}</>;
 }

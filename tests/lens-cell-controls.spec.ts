@@ -63,7 +63,7 @@ test('native cell controls round-trip through the two sheets and console and dri
   const open=(name:string)=>page.locator('.win-tree-leaf').filter({hasText:new RegExp('^'+name+'$')}).click();
   await open('拡張データエディタ');
   const ext=page.getByRole('region',{name:'拡張データエディタ',exact:true});
-  await ext.getByRole('tab',{name:'面形状・係数'}).click();
+  await expect(ext.getByRole('region',{name:'面形状・係数'})).toBeVisible();
   const surfaces=ext.getByRole('listbox',{name:'面一覧'});
   await surfaces.getByRole('option',{name:/^S1\b/}).click();
   const a4=ext.getByRole('gridcell',{name:'A4 値',exact:true});

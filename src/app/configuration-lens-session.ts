@@ -1,4 +1,6 @@
 import { useSyncExternalStore } from 'react';
+import { flipLensRange } from '../../data/lens-flip';
+import { uiText } from '../shared/ui-language';
 import { Command } from '../../core/undo-history';
 import { editConfigurationLensValue, invalidateLensRequirements, lensValue, lensValueState, resolveLensTarget, surfaceIdentity, type LensField, type LensScope, type LensTarget, type LensValue } from '../../data/configuration-lens-values';
 import { canControl, cellControl, resolvePickups, setCellControl, type CellControl } from '../../data/lens-cell-controls';
@@ -99,6 +101,17 @@ export function commitSubsystemChange(edit: (project: SystemConfiguration)=>void
   command.undo = ()=>apply(before);
   command.execute = ()=>apply(after);
   window.undoHistory?.record(command);
+}
+
+export function commitLensFlip(configId: ConfigurationId, groupId: string | undefined, first: number, last: number) {
+  commitSubsystemChange(project=>{
+    const config = project.configurations.find(c=>String(c.id) === String(project.activeConfigId));
+    if (!config || String(config.id) !== String(configId)) throw Error(uiText('The configuration changed. Select the surface again.'));
+    const groups=opticalSubsystems(config);
+    const id=groupId ?? groups.find(g=>g.id==='sequential')?.id ?? (groups.length===1 ? groups[0].id : undefined);
+    if (!id) throw Error(uiText('Select an LDE optical system with sequential surface rows.'));
+    flipLensRange(config,id,first,last);
+  },uiText('Flip lens') + ' S' + first + '–S' + last);
 }
 
 export function commitLensValue(configId: ConfigurationId, field: LensField, scope: LensScope, value?: LensValue) {
