@@ -1,3 +1,4 @@
+import { coefficientOrder, higherTermsKey, polynomialFamily, setPolynomialCoefficient } from '../../optical/asphere-polynomial.ts';
 import { operandNamesJa } from '../shared/operand-names-ja.ts';
 import { isCoordTransSurface } from '../../raytracing/core/ray-paraxial.ts';
 import { WIN_ANALYSIS_ITEMS } from '../app/analysis-menu.ts';
@@ -45,7 +46,7 @@ export const COMMANDS: CommandSpec[] = [
   surfaceSpec('GLA', 'S1 GLA N-BK7 / S2 GLA AIR / S1 GLASS N-BK7', '面の後の媒質。空の値は AIR。ガラス名を照合。', '面編集', '共通', ['GL1', 'GLASS']),
   surfaceSpec('STO', 'S1 STO', '開口絞りの面を指定。曲面と同一位置の絞りも可。', '面編集'),
   surfaceSpec('CIR', 'S1 CIR 10 / S1 APERTURE_RADIUS 10', '円形開口の半径 [mm]。', '面編集', 'CODE V', ['APERTURE_RADIUS']),
-  surfaceSpec('K', 'S1 K -1', '円錐定数。偶数次非球面に設定。', '面編集'),
+  surfaceSpec('K', 'S1 K -1', '選択した非球面の円錐定数。', '面編集'),
   surfaceSpec('ASP', 'S1..2 ASP', '偶数次非球面に設定。', '面編集'),
   surfaceSpec('CON', 'S1 CON', '円錐面に設定（偶数次非球面として保持）。', '面編集'),
   surfaceSpec('SPH', 'S1 SPH', '球面に変更。円錐定数・非球面係数をクリア。', '面編集'),
@@ -54,6 +55,11 @@ export const COMMANDS: CommandSpec[] = [
     const alias = legacyCoefficients[i - 1];
     return surfaceSpec('A'+order, `S1 A${order} 1e-8`, `${order}次の偶数次非球面係数。`, '面編集', 'co-opt', alias ? [alias] : []);
   }),
+  ...Array.from({length:10}, (_, i) => {
+    const order = coefficientOrder('odd', i + 1);
+    return surfaceSpec('A'+order, `S1 A${order} 1e-6`, `${order}次の奇数次非球面係数。`, '面編集', 'co-opt');
+  }),
+  surfaceSpec('AODD', 'S1 AODD 5 2e-9 / S1 A23 1e-30', '3以上の奇数の次数と係数を指定。', '面編集', 'co-opt'),
   surfaceSpec('AEVEN', 'S1 AEVEN 4 1e-8 / S1 A24 1e-30', '次数と値を指定する偶数次非球面係数。', '面編集', 'co-opt'),
   surfaceSpec('RMD', 'S1 RMD REFL / S1 RMD REFR', '反射／屈折を設定。後続間隔の符号は入力値を使用。', '面編集'),
   surfaceSpec('REFL', 'S1 REFL', '反射面に変更。', '面編集', 'OpTaliX'),
@@ -267,9 +273,11 @@ export function lensListing(document: LensDocument, indices?: number[], text = (
       const transform = coordinateTransformSummary(row, text);
       if (transform) return `${label.padEnd(7)}${text('座標変換')} · ${transform}`;
       const summary = `${(label + (row.__commandStop || row['object type'] === 'Stop' ? '*' : '')).padEnd(7)}${displayValue(row.radius).padEnd(17)}${displayValue(row.thickness).padEnd(17)}${String(row.material || 'AIR').padEnd(16)}${displayValue(row.semidia).padEnd(13)}${text(row.surfType || 'Spherical')}`;
-      if (!indices || row.surfType !== 'Aspheric even') return summary;
-      const terms = Array.from({length:11}, (_, i) => [2*i+2, row['coef'+i]])
-        .concat(Object.entries(row.higherEven ?? {}).map(([order,value]) => [Number(order),value]));
+      const family = polynomialFamily(row);
+      if (!indices || !family) return summary;
+      const first = family === 'even' ? 0 : 1;
+      const terms = Array.from({length:11-first}, (_, i) => [coefficientOrder(family,i+first), row['coef'+(i+first)]])
+        .concat(Object.entries(row[higherTermsKey(family)] ?? {}).map(([order,value]) => [Number(order),value]));
       const polynomial = terms.filter(([,value])=>Number(value)).map(([order,value])=>'A'+order+'='+value);
       return [summary, 'K='+Number(row.conic || 0), ...polynomial].join('  ');
 
@@ -337,7 +345,7 @@ export function planCommands(input: string | ParsedCommand[], original: LensDocu
       if (commands.length > 1 && ['UNDO', 'REDO', 'CLS', 'FLIP'].includes(name)) throw new Error(`${name} は単独で実行してください。`);
       if (name === 'HELP') {
         argsCount(args, 0, 1);
-        const match = args[0] ? COMMANDS.find(c => c.name === args[0].toUpperCase() || c.aliases?.includes(args[0].toUpperCase())) ?? (/^A\d+$/i.test(args[0]) ? COMMANDS.find(c => c.name === 'AEVEN') : null) : null;
+        const match = args[0] ? COMMANDS.find(c => c.name === args[0].toUpperCase() || c.aliases?.includes(args[0].toUpperCase())) ?? (/^A\d+$/i.test(args[0]) ? COMMANDS.find(c => c.name === (Number(args[0].slice(1)) % 2 ? 'AODD' : 'AEVEN')) : null) : null;
         if (args[0] && !match) throw new Error(`ヘルプが見つかりません: ${args[0]}。COMPAT で対応範囲を確認できます。`);
         if (match) {
           message(`${match.usage}\n${text(match.description)}  [${text(match.compatibility)}]`);
@@ -386,13 +394,15 @@ export function planCommands(input: string | ParsedCommand[], original: LensDocu
         if (args.length === 3) row.material = services.resolveGlass(args[2]);
         if (indices[0] === document.rows.length - 2) delete row.__commandParaxialFocus;
         mutate(); message(`${name}: R=${displayValue(row.radius)} T=${displayValue(row.thickness)} ${row.material || 'AIR'}`);
-      } else if (name === 'AEVEN' || /^A\d+$/.test(name) || ['RDY', 'CUY', 'THI', 'TIN', 'GLA', 'CIR', 'K', 'ASP', 'CON', 'SPH', 'SLB', 'RMD', 'REFL', 'REFR'].includes(name)) {
+      } else if (name === 'AEVEN' || name === 'AODD' || /^A\d+$/.test(name) || ['RDY', 'CUY', 'THI', 'TIN', 'GLA', 'CIR', 'K', 'ASP', 'CON', 'SPH', 'SLB', 'RMD', 'REFL', 'REFR'].includes(name)) {
         const remaining = [...args]; const selector = isSelector(remaining[0]) ? remaining.shift()! : '';
         let order: number | undefined;
-        if (name === 'AEVEN' || /^A\d+$/.test(name)) {
-          const raw = name === 'AEVEN' ? remaining.shift() ?? '' : name.slice(1);
+        if (name === 'AEVEN' || name === 'AODD' || /^A\d+$/.test(name)) {
+          const raw = name === 'AEVEN' || name === 'AODD' ? remaining.shift() ?? '' : name.slice(1);
           order = Number(raw);
-          if (!/^\d+$/.test(raw) || !Number.isSafeInteger(order) || order < 2 || order % 2) throw Error('偶数次の次数は2以上の偶数で指定してください。');
+          if (!/^\d+$/.test(raw) || !Number.isSafeInteger(order) || order < 2) throw Error('非球面係数の次数は2以上の整数で指定してください。');
+          if (name === 'AEVEN' && order % 2) throw Error('AEVEN には2以上の偶数を指定してください。');
+          if (name === 'AODD' && order % 2 !== 1) throw Error('AODD には3以上の奇数を指定してください。');
         }
         const indices = surfaceIndices(selector, document, session.surface);
         indices.forEach(index => requireOpticalSurface(document.rows[index]));
@@ -421,19 +431,18 @@ export function planCommands(input: string | ParsedCommand[], original: LensDocu
             if (!['REFL', 'REFR'].includes(value)) throw new Error('対応する反射モードは REFL / REFR です。');
             if (index === 0 || index === document.rows.length - 1) throw new Error('反射モードは内部の面に指定してください。');
             if (value === 'REFL') { row.__commandPreviousMaterial = row.material; row.material = 'MIRROR'; } else { row.material = row.__commandPreviousMaterial || 'AIR'; delete row.__commandPreviousMaterial; }
-          } else if (name === 'SPH') { row.surfType = 'Spherical'; row.conic = 0; delete row.higherEven; for (let i = 0; i <= 10; i++) row[`coef${i}`] = 0; }
+          } else if (name === 'SPH') { row.surfType = 'Spherical'; row.conic = 0; delete row.higherEven; delete row.higherOdd; for (let i = 0; i <= 10; i++) row[`coef${i}`] = 0; }
           else {
-            row.surfType = 'Aspheric even';
-            if (name === 'K') row.conic = numeric(remaining[0]);
-            if (order !== undefined) {
-              const value = numeric(remaining[0]);
-              if (order <= 22) row[`coef${order / 2 - 1}`] = value;
-              else {
-                row.higherEven = {...row.higherEven, [order]:value};
-                if (value === 0) delete row.higherEven[order];
-                if (!Object.keys(row.higherEven).length) delete row.higherEven;
-              }
+            const previous = polynomialFamily(row);
+            const family = name === 'K' ? previous ?? 'even' : order !== undefined && order % 2 ? 'odd' : 'even';
+            if (previous && family !== previous) {
+              const populated = Array.from({length:11}, (_, slot) => Number(row['coef'+slot]) || 0).some(Boolean)
+                || Object.keys(row[higherTermsKey(previous)] ?? {}).length > 0;
+              if (populated) throw Error(`S${index} の係数を別の次数に読み替えることはできません。面種を変更するには S${index} SPH で係数をクリアしてください。`);
             }
+            row.surfType = 'Aspheric '+family;
+            if (name === 'K') row.conic = numeric(remaining[0]);
+            if (order !== undefined) setPolynomialCoefficient(row, order, numeric(remaining[0]));
           }
         }
         mutate(); message(`${selector || `S${session.surface}`} ${order === undefined ? name : 'A'+order} ${remaining.join(' ')}`.trim());

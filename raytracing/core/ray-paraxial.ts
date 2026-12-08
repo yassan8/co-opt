@@ -1,4 +1,4 @@
-import { vertexCurvature } from '../../optical/even-asphere.ts';
+import { vertexCurvature } from '../../optical/asphere-polynomial.ts';
 // ray-paraxial.js
 // 近軸光線追跡による光学系の主要諸量計算関数
 

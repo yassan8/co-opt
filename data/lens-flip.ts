@@ -25,7 +25,9 @@ function reverseFace(face: Row, gap: Row, slot: Row) {
   row.configurationSurfaceId = surfaceIdentity(face);
   row.id = slot.id;
   for (const data of [row, row.parameters].filter(Boolean)) {
-    if (data.higherEven) for (const order of Object.keys(data.higherEven)) data.higherEven[order] *= -1;
+    for (const terms of [data.higherEven, data.higherOdd]) {
+      if (terms) for (const order of Object.keys(terms)) terms[order] *= -1;
+    }
     for (const key of sagFields) if (data[key] != null) data[key] = negate(data[key]);
   }
   for (const key of gapFields) {

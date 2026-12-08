@@ -3221,11 +3221,11 @@ fn compute_surface_sag(obj: &serde_json::Map<String, Value>, height: f64, direct
     }
     let mode_odd = surf_type.contains("odd");
 
-    let extra = if surf_type.contains("even") && (obj.contains_key("coef0") || obj.contains_key("higherEven")) {
-        super::optics::even_asphere::terms(&Value::Object(obj.clone()))
+    let extra = if obj.contains_key("coef0") || obj.contains_key("higherEven") || obj.contains_key("higherOdd") {
+        super::optics::asphere_polynomial::terms(&Value::Object(obj.clone()))
     } else { Vec::new() };
     let sag = aspheric_sag(height, radius, conic, &coefs, mode_odd)
-        + super::optics::even_asphere::polynomial(height, &extra, false);
+        + super::optics::asphere_polynomial::polynomial(height, &extra, false);
     if sag.is_finite() {
         sag
     } else {

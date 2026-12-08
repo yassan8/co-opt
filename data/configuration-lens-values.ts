@@ -1,9 +1,10 @@
+import { higherTermsKey, polynomialFamily, setPolynomialCoefficient } from '../optical/asphere-polynomial.ts';
 import { opticalSubsystems, surfaceIdentity, type RowSubsystem } from './optical-subsystems';
 import type { Configuration, SystemConfiguration } from './table-configuration';
 
 export type LensTarget = { groupId: string; surfaceId: string };
 export const poseLensFields = ['decenterX','decenterY','decenterZ','tiltX','tiltY','tiltZ'] as const;
-export type LensField = 'thickness' | 'radius' | 'radiusX' | 'radiusY' | 'material' | 'conic' | 'order' | typeof poseLensFields[number] | `coef${number}`;
+export type LensField = 'thickness' | 'radius' | 'radiusX' | 'radiusY' | 'material' | 'conic' | 'order' | typeof poseLensFields[number] | `coef${number}` | `A${number}`;
 export type LensValue = number | string;
 export type LensScope = 'common' | 'override' | 'reset';
 export const lensFields: LensField[] = ['thickness','radius','radiusX','radiusY','material','conic',
@@ -28,6 +29,10 @@ export function resolveLensTarget(config: Configuration | undefined, target: Len
 }
 
 export function lensValue(row: LensRow, field: LensField): LensValue {
+  if (field.startsWith('A')) {
+    const family = polynomialFamily(row);
+    return family ? Number(row[higherTermsKey(family)]?.[field.slice(1)] ?? 0) : 0;
+  }
   if (field==='order') {
     const order=Number(row.order ?? (/^coord[ -]?break$/i.test(row.surfType)?0:row.coef1) ?? 0);
     return order===0 ? 0 : 1;
@@ -44,6 +49,10 @@ export function asphereFamily(row: LensRow) {
 export function supportsLensField(row: LensRow, field: LensField) {
   if (poseLensFields.some(key=>key===field)) return true;
   if (field==='order') return /coord/i.test(row.surfType);
+  if (field.startsWith('A')) {
+    const order = Number(field.slice(1));
+    return Number.isSafeInteger(order) && order > 22 && polynomialFamily(row) === (order % 2 ? 'odd' : 'even');
+  }
   if(field==='coef0') return asphereFamily(row)==='even';
   if(field==='conic'||field.startsWith('coef')) return !!asphereFamily(row);
   if(field==='radiusX'||field==='radiusY') return row.surfType==='Toric';
@@ -51,7 +60,7 @@ export function supportsLensField(row: LensRow, field: LensField) {
   return !/coord/i.test(row.surfType);
 }
 
-const fieldFamily=(row:LensRow,field:LensField)=>field==='conic'||field.startsWith('coef')?asphereFamily(row):'';
+const fieldFamily=(row:LensRow,field:LensField)=>field==='conic'||field.startsWith('coef')||field.startsWith('A')?asphereFamily(row):'';
 export function lensValueState(row: LensRow, field: LensField): StoredValue | undefined {
   return row.configurationLensValues?.[fieldFamily(row,field)+':'+field];
 }
@@ -62,7 +71,7 @@ export function lensValueScope(row: LensRow, field: LensField): 'override'|'comm
 }
 
 export function editConfigurationLensValue(project: SystemConfiguration, target: LensTarget, field: LensField, scope: LensScope, value?: LensValue, configId=project.activeConfigId) {
-  if (!lensFields.includes(field)) throw Error('Unsupported lens field.');
+  if (!lensFields.includes(field) && !/^A\d+$/.test(field)) throw Error('Unsupported lens field.');
   if (scope!=='reset' && field==='order' && value!==0 && value!==1) throw Error('Transform order must be 0 or 1.');
   const acceptsInfinity = field==='thickness'||field.startsWith('radius');
   if (scope!=='reset' && !(field==='material' ? typeof value==='string' && !!value.trim()
@@ -95,7 +104,8 @@ export function editConfigurationLensValue(project: SystemConfiguration, target:
     row.configurationSurfaceId = target.surfaceId;
     row.configurationLensValues = {...row.configurationLensValues,[family+':'+field]:{common:nextCommon,...(override!==undefined?{override}:{})}};
     if (next!==previous) {
-      row[field] = next;
+      if (field.startsWith('A')) setPolynomialCoefficient(row,Number(field.slice(1)),Number(next));
+      else row[field] = next;
       if(field==='radiusY' && row.surfType==='Toric') row.radius=next;
     }
   }

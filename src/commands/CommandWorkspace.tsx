@@ -1,3 +1,4 @@
+import { higherTermsKey, polynomialFamily } from '../../optical/asphere-polynomial';
 import { operandNamesJa } from '../shared/operand-names-ja';
 import JsonCommandResult, { useJsonCommand } from './JsonCommandPanel';
 import { sanitizeRequirementCurrent } from '../../data/table-system-requirements.ts';
@@ -196,8 +197,9 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
               : mark?.mode==='S' && mark.kind==='focus' ? ' · S FOCUS' : mark ? ' · '+mark.mode : '';
             lines.push({tone:'result',text:`${fieldName} = ${lensValue(row.row,key)} · ${scope}${detail}`});
           }
-          if (row && asphereFamily(row.row)==='even') {
-            for (const [order,value] of Object.entries(row.row.higherEven ?? {})) lines.push({tone:'result',text:'A'+order+' = '+value});
+          const family = row && polynomialFamily(row.row);
+          if (row && family) {
+            for (const [order,value] of Object.entries(row.row[higherTermsKey(family)] ?? {})) lines.push({tone:'result',text:'A'+order+' = '+value});
           } else if(surface) {
             for(const [key,label] of [['CUY','RADIUS Y'],['CUX','RADIUS X'],['THR','REFERENCE DISTANCE'],['GLA','MATERIAL']] as const) {
               lines.push({tone:'result',text:`${label} = ${prescriptionValue(surface,key)} · ${uiText('Imported optical path')}`});

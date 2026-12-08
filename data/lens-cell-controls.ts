@@ -6,7 +6,7 @@ import { calculateImageDistance } from '../raytracing/core/ray-paraxial';
 export type CellControl = {mode:'V'} | {mode:'S'; kind?:'pickup'; sourceId:string; scale:number; offset:number} | {mode:'S'; kind:'focus'};
 type Row = RowSubsystem['rows'][number];
 export function canControl(row:Row, field:LensField) {
-  return field!=='order' && field!=='material' && supportsLensField(row,field);
+  return !field.startsWith('A') && field!=='order' && field!=='material' && supportsLensField(row,field);
 }
 function storageKey(row:Row,field:LensField) {
   return (field==='conic'||field.startsWith('coef') ? asphereFamily(row)+':' : '')+field;

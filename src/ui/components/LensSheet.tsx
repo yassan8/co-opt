@@ -5,7 +5,7 @@ import { displayEditorNumber, useEditorDecimalPlaces } from '../../shared/editor
 import { cellControl } from '../../../data/lens-cell-controls';
 import { LensCellProperties, type CellAddress } from './LensCellProperties';
 
-export type SheetCell = { value: string; display?: string; numeric?: boolean; different?: boolean; coordinates?: number[]; scopeLabel?: string; address?:CellAddress; readOnly?: boolean; choices?: string[]; suggestions?: string[]; toggle?: 'checkbox'|'radio'; choiceLabel?: (value: string) => string; normalize?: (s: string) => string };
+export type SheetCell = { value: string; display?: string; numeric?: boolean; coefficient?: boolean; different?: boolean; coordinates?: number[]; scopeLabel?: string; address?:CellAddress; readOnly?: boolean; choices?: string[]; suggestions?: string[]; toggle?: 'checkbox'|'radio'; choiceLabel?: (value: string) => string; normalize?: (s: string) => string };
 type Point = { r: number; c: number };
 export type SheetEdit = Point & { value: string };
 export function numberValue(v:string, infinity=false, positive=false, nonzero=false) {
@@ -152,7 +152,7 @@ export function LensSheet({ caption, headings, ids, rowLabels, rowHeading='Surfa
           const original=cell.display??cell.value;
           const displayed=cell.coordinates && digits!==null
             ? cell.coordinates.map(v=>displayEditorNumber(String(v),digits)).join(', ')
-            : cell.numeric ? displayEditorNumber(original,digits) : original;
+            : cell.numeric ? displayEditorNumber(original,digits,cell.coefficient) : original;
           const hint=address && !address.config.metadata?.locked
             ? uiText(cell.readOnly?'Cell properties':'Double-click for cell properties (Shift+F2); F2 to edit the value')
             : headings[c]==='Comment' && !edit ? cell.value : undefined;

@@ -177,7 +177,7 @@ test('surface-first notation is atomic and preserves numeric shorthand and surfa
   assert.equal(doc.rows[1].radius,1000); assert.equal(doc.rows[1].thickness,5);
   assert.equal(doc.rows[2].thickness,6); assert.equal(doc.rows[2].__commandStop,true);
   assert.deepEqual(run('S1..2 FLIP',doc).actions,[{kind:'flip',first:1,last:2}]);
-  for (const cmd of ['S1 A3 1', 'S1 AEVEN 0 1', 'S1 AEVEN 4 x', 'S1 WL 500nm']) {
+  for (const cmd of ['S1 A1 1', 'S1 AODD 4 1', 'S1 AEVEN 3 1', 'S1 AEVEN 0 1', 'S1 AEVEN 4 x', 'S1 WL 500nm']) {
     assert.throws(()=>run('S1 RDY 9; '+cmd,doc)); assert.equal(doc.rows[1].radius,1000);
   }
 });
@@ -200,5 +200,28 @@ test('commanded even orders match the analytic sag, intersection, normal and ver
     assert.ok(Math.abs(-n.x/n.z-slope)<1e-12);
     assert.ok(Math.abs(1/getSafeRadius(row)-(base+0.02))<1e-12);
     const cleared=run('S1 SPH',doc).document.rows[1]; assert.equal(cleared.coef0,0); assert.equal(cleared.higherEven,undefined);
+  }
+});
+
+test('odd asphere commands keep physical orders across ranges, readback, K and shape changes', async () => {
+  const {asphericSag, intersectAsphericSurface} = await import('../raytracing/core/ray-tracing.ts');
+  const {asphericSagDerivative} = await import('../optical/surface-math.ts');
+  for (const radius of ['INF','1000']) {
+    const doc=run('S2 INS; S1..2 RDY '+radius+'; S1..2 A3 1e-6; s1 aOdD 5 2e-9; S1 AODD 23 1e-12; S1 K -1').document;
+    const row=doc.rows[1];
+    assert.equal(row.surfType,'Aspheric odd');
+    assert.equal(doc.rows[2].coef1,1e-6); assert.equal(row.coef2,2e-9);
+    const output=run('S1 SUR',doc).messages.join('\n');
+    assert.match(output,/A3=0.000001\s+A5=2e-9\s+A23=1e-12/);
+    const r=2, c=radius==='INF'?0:0.001;
+    const sag=c*r*r/2+1e-6*r**3+2e-9*r**5+1e-12*r**23;
+    assert.ok(Math.abs(asphericSag(r,row,'odd')-sag)<1e-12);
+    assert.ok(Math.abs(asphericSagDerivative(r,row,'odd')-(c*r+3e-6*r**2+1e-8*r**4+23e-12*r**22))<1e-12);
+    const hit=intersectAsphericSurface({pos:{x:r,y:0,z:-5},dir:{x:0,y:0,z:1}},row,'odd');
+    assert.ok(Math.abs(hit.z-sag)<1e-9);
+    for(const cmd of ['S1 A4 1','S1 AEVEN 3 1','S1 AOdd 4 1','S1 AOdd 1 1','S1 AOdd 3.5 1']) assert.throws(()=>run(cmd,doc));
+    const cleared=run('S1 SPH; S1 A4 1e-8',doc).document.rows[1];
+    assert.equal(cleared.surfType,'Aspheric even');assert.equal(cleared.higherOdd,undefined);
+    assert.throws(()=>run('S1 A4 1; S1 A5 2'));
   }
 });
