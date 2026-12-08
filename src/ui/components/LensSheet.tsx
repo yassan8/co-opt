@@ -1,11 +1,11 @@
 import { displaySurfaceNumber } from '../../../data/optical-subsystems';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { uiText } from '../../shared/ui-language';
 import { displayEditorNumber, useEditorDecimalPlaces } from '../../shared/editor-number-display';
 import { cellControl } from '../../../data/lens-cell-controls';
 import { LensCellProperties, type CellAddress } from './LensCellProperties';
 
-export type SheetCell = { value: string; display?: string; numeric?: boolean; different?: boolean; coordinates?: number[]; scopeLabel?: string; address?:CellAddress; readOnly?: boolean; choices?: string[]; choiceLabel?: (value: string) => string; normalize?: (s: string) => string };
+export type SheetCell = { value: string; display?: string; numeric?: boolean; different?: boolean; coordinates?: number[]; scopeLabel?: string; address?:CellAddress; readOnly?: boolean; choices?: string[]; suggestions?: string[]; toggle?: 'checkbox'|'radio'; choiceLabel?: (value: string) => string; normalize?: (s: string) => string };
 type Point = { r: number; c: number };
 export type SheetEdit = Point & { value: string };
 export function numberValue(v:string, infinity=false, positive=false, nonzero=false) {
@@ -14,14 +14,16 @@ export function numberValue(v:string, infinity=false, positive=false, nonzero=fa
     throw Error(uiText('Enter a valid value for this surface.'));
   return String(Number(v));
 }
-type Props = { caption: string; headings: string[]; ids?: number[]; rowLabels?: string[]; rowHeading?: string; literalHeadings?:boolean; cells: SheetCell[][]; apply: (changes: SheetEdit[]) => void;
+export type SheetProps = { caption: string; headings: string[]; ids?: number[]; rowLabels?: string[]; rowHeading?: string; literalHeadings?:boolean; cells: SheetCell[][]; apply: (changes: SheetEdit[]) => void;
+  onMoveRow?: (from:number,to:number)=>void;
   onSelectRows?: (first:number,last:number)=>void;
   onValidityChange?: (valid:boolean)=>void;
   selectedRow: number; onSelectRow: (row: number) => void };
 
-export function LensSheet({ caption, headings, ids, rowLabels, rowHeading='Surface', literalHeadings=false, cells, apply, selectedRow, onSelectRow, onSelectRows, onValidityChange }: Props) {
+export function LensSheet({ caption, headings, ids, rowLabels, rowHeading='Surface', literalHeadings=false, cells, apply, selectedRow, onSelectRow, onSelectRows, onValidityChange, onMoveRow }: SheetProps) {
   const headingText=(text:string)=>literalHeadings?text:uiText(text);
   const table = useRef<HTMLTableElement>(null);
+  const listId = useId();
   const digits=useEditorDecimalPlaces();
   const [properties,setProperties]=useState<{point:Point;address:CellAddress;label:string}|null>(null);
   const [column,setColumn] = useState(0);
@@ -32,6 +34,13 @@ export function LensSheet({ caption, headings, ids, rowLabels, rowHeading='Surfa
   const setActive = (point:Point) => { lastSheetRow.current=point.r; onSelectRow(point.r); setColumn(point.c); };
   const [draft,setDraft] = useState<string | null>(null), [error,setError] = useState('');
   const dragging = useRef(false);
+  const draggedRow = useRef<number|null>(null);
+  const [drop,setDrop] = useState<{row:number;after:boolean}|null>(null);
+  function moveRow(from:number,to:number) {
+    if(!onMoveRow || to<0 || to>=cells.length || from===to) return;
+    onMoveRow(from,to);
+    requestAnimationFrame(()=>table.current?.tBodies[0]?.rows[to]?.querySelector<HTMLButtonElement>('.sheet-row-grip')?.focus());
+  }
   const clickAfterEdit = useRef(false);
   useEffect(()=>{
     const row=table.current?.tBodies[0]?.rows[selectedRow];
@@ -85,14 +94,14 @@ export function LensSheet({ caption, headings, ids, rowLabels, rowHeading='Surfa
     editing.current=false; setDraft(null); if(next) select(next);
   }
   function begin(p:Point,initial?:string) {
-    if (cells[p.r][p.c].readOnly) return;
+    if (cells[p.r][p.c].readOnly || cells[p.r][p.c].toggle) return;
     setActive(p); setAnchor(p); setError(''); draftRow.current=p.r; editing.current=true; setDraft(initial ?? cells[p.r][p.c].value);
   }
   const inRange=(r:number,c:number)=>r>=Math.min(active.r,anchor.r)&&r<=Math.max(active.r,anchor.r)
     &&c>=Math.min(active.c,anchor.c)&&c<=Math.max(active.c,anchor.c);
   return <div className="command-prescription subsystem-lens-scroll lens-sheet">
     <table role="grid" aria-label={caption} ref={table} onCopy={e=>{
-      if(editing.current) return;
+      if(editing.current || (e.target as HTMLElement).closest('.sheet-row-grip')) return;
       const text=cells.map((row,r)=>row.filter((_,c)=>inRange(r,c)).map(v=>v.value)).filter(row=>row.length).map(row=>row.join('\t')).join('\n');
       e.clipboardData.setData('text/plain',text);e.preventDefault();
     }} onPaste={e=>{
@@ -104,8 +113,28 @@ export function LensSheet({ caption, headings, ids, rowLabels, rowHeading='Surfa
       if(write(changes)){editing.current=false;setDraft(null);setAnchor(active);setActive(pos(changes[changes.length-1]));focus(pos(changes[changes.length-1]));}
     }}>
       <caption>{caption}</caption><thead><tr><th scope="col">{uiText(rowHeading)}</th>{headings.map(h=><th key={h} scope="col">{headingText(h)}</th>)}</tr></thead>
-      <tbody onMouseUp={()=>{dragging.current=false;}}>{cells.map((row,r)=><tr key={r} data-subsystem-surface={ids?.[r]} className={r===active.r?'is-selected':''}>
-        <th scope="row" onClick={e=>select({r,c:0},e.shiftKey)}>{rowLabels?.[r]??'S'+ids?.[r]}</th>{row.map((cell,c)=>{
+      <tbody onMouseUp={()=>{dragging.current=false;}}>{cells.map((row,r)=><tr key={r} data-subsystem-surface={ids?.[r]} className={r===active.r?'is-selected':''}
+        data-drop={drop?.row===r ? (drop.after?'after':'before') : undefined}
+        onDragOver={e=>{
+          if(draggedRow.current===null) return;
+          e.preventDefault();e.dataTransfer.dropEffect='move';
+          const rect=e.currentTarget.getBoundingClientRect();
+          setDrop({row:r,after:e.clientY>=rect.top+rect.height/2});
+        }}
+        onDrop={e=>{
+          const from=draggedRow.current;
+          if(from===null) return;
+          e.preventDefault();draggedRow.current=null;setDrop(null);
+          const rect=e.currentTarget.getBoundingClientRect();
+          const insertion=r+Number(e.clientY>=rect.top+rect.height/2);
+          moveRow(from,insertion-Number(from<insertion));
+        }}>
+        <th scope="row" onClick={e=>select({r,c:0},e.shiftKey)}>{onMoveRow && <button type="button" className="sheet-row-grip"
+          draggable={cells.length>1} title={uiText('Drag to reorder, or use the up and down arrow keys')}
+          aria-label={uiText('Move row')+' '+(r+1)} onFocus={()=>onSelectRow(r)} onClick={e=>{e.stopPropagation();onSelectRow(r);}}
+          onKeyDown={e=>{if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();moveRow(r,r+(e.key==='ArrowUp'?-1:1));}}}
+          onDragStart={e=>{draggedRow.current=r;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',String(r+1));}}
+          onDragEnd={()=>{draggedRow.current=null;setDrop(null);}}>⠿</button>}{rowLabels?.[r]??'S'+ids?.[r]}</th>{row.map((cell,c)=>{
           const p={r,c}, selected=r===active.r&&c===active.c, edit=selected&&draft!==null&&draftRow.current===r;
           const label=(rowLabels?.[r]??'S'+ids?.[r])+' '+headingText(headings[c]);
           const address=cell.address;
@@ -126,7 +155,9 @@ export function LensSheet({ caption, headings, ids, rowLabels, rowHeading='Surfa
               setProperties({point:p,address,label:'S'+number+' · '+(literalHeadings?rowLabels?.[r]?.replace(/^S\d+ · /,''):rowLabels?.[r]??uiText(headings[c]))+(literalHeadings?' · '+headings[c]:'')});
             }else begin(p);
           };
-          return <td key={headings[c]} role="gridcell" tabIndex={selected?0:-1} data-pos={r+','+c} aria-label={label} data-control={mode} data-different={cell.different || undefined}
+          const toggle = ()=>{if(!cell.readOnly) write([{r,c,value:cell.toggle==='radio'||cell.value!=='1'?'1':'0'}]);};
+          return <td key={headings[c]} role="gridcell" tabIndex={selected||selectedRow<0&&r===0&&c===0?0:-1} data-pos={r+','+c} aria-label={label} data-control={mode} data-different={cell.different || undefined}
+            onFocus={e=>{if(onMoveRow && selectedRow<0 && e.target===e.currentTarget) setActive(p);}}
             data-column={headings[c]} title={[displayed!==raw?raw:undefined,hint].filter(Boolean).join('\n')||undefined}
             aria-selected={inRange(r,c)} aria-readonly={!!cell.readOnly} aria-description={[cell.scopeLabel,rule && uiText(rule.mode==='V'?'Optimization variable':rule.kind==='focus'?'Paraxial focus solve':'Pickup solve')].filter(Boolean).join(' ') || undefined}
             data-value-scope={edit?undefined:cell.scopeLabel} className={selected?'is-active':''}
@@ -140,7 +171,7 @@ export function LensSheet({ caption, headings, ids, rowLabels, rowHeading='Surfa
               if(!edit&&!editing.current && (e.detail===0||clickAfterEdit.current))select(p,e.shiftKey);
               clickAfterEdit.current=false;
             }}
-            onDoubleClick={openProperties}
+            onDoubleClick={cell.toggle?undefined:openProperties}
             onKeyDown={e=>{
               const delta=e.shiftKey?-1:1;
               if(!edit && e.shiftKey && e.key==='F2' && address){e.preventDefault();openProperties();return;}
@@ -150,6 +181,7 @@ export function LensSheet({ caption, headings, ids, rowLabels, rowHeading='Surfa
                 return;
               }
               if(e.ctrlKey||e.metaKey||e.altKey)return;
+              if(cell.toggle && [' ','F2','Enter'].includes(e.key)){e.preventDefault();select(p);toggle();return;}
               if(e.key==='Tab') {
                 const next=nextTab(r,c,delta);
                 if(next){e.preventDefault();select(next);}return;
@@ -159,10 +191,12 @@ export function LensSheet({ caption, headings, ids, rowLabels, rowHeading='Surfa
               else if(e.key==='F2'||e.key==='Enter'){e.preventDefault();if(address && cell.readOnly) openProperties();else begin(p);}
               else if(e.key.length===1&&!cell.readOnly){e.preventDefault();begin(p,e.key);}
             }}>
-            {edit ? cell.choices ? <select autoFocus aria-label={label} value={draft!} onChange={e=>finish(p,e.target.value,p)}
+            {cell.toggle ? <input type={cell.toggle} name={cell.toggle==='radio'?listId+c:undefined} aria-label={label} tabIndex={-1} checked={cell.value==='1'} disabled={cell.readOnly}
+              onMouseDown={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()} onChange={()=>{select(p);toggle();}}/> : edit ? cell.choices ? <select autoFocus aria-label={label} value={draft!} onChange={e=>finish(p,e.target.value,p)}
               onBlur={e=>finish(p,e.target.value)}>{cell.choices.map(v=><option key={v} value={v}>{cell.choiceLabel?.(v) ?? uiText(v)}</option>)}</select>
-              : <input autoFocus aria-label={label} value={draft!} onFocus={e=>{if(draft===cell.value)e.target.select();}}
-                onChange={e=>setDraft(e.target.value)} onBlur={e=>finish(p,e.target.value)} /> : displayed}
+              : <><input autoFocus aria-label={label} value={draft!} list={cell.suggestions?listId:undefined} onFocus={e=>{if(draft===cell.value)e.target.select();}}
+                onChange={e=>setDraft(e.target.value)} onBlur={e=>finish(p,e.target.value)} />{cell.suggestions && <datalist id={listId}>
+                  {cell.suggestions.map(value=><option key={value} value={value}>{cell.choiceLabel?.(value)}</option>)}</datalist>}</> : displayed}
           </td>;
         })}</tr>)}</tbody>
     </table>{error&&<p role="alert">{error}</p>}

@@ -1,7 +1,9 @@
 import { uiText } from '../../shared/ui-language';
 import { parseSourceSpectrum, withSourceSpectrum } from '../../../analysis/broadband-spectrum';
 import { applyHybridDesignToConfiguration, readActiveCoherentDesign } from '../../../data/coherent-config-store';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { readInputSheet, subscribeInputSheet } from '../../../data/analysis-input-sheet';
+import { LensSheet } from './LensSheet';
 import {
   DEFAULT_FIELD_SET_ID,
   DEFAULT_SOURCE_SET_ID,
@@ -156,6 +158,13 @@ function AnalysisSetToolbar({ kind }: { kind: AnalysisSetKind }) {
   );
 }
 
+function AnalysisInputSheet({id}:{id:string}) {
+  const [host,setHost]=useState<HTMLDivElement|null>(null);
+  const subscribe=useCallback((listener:()=>void)=>subscribeInputSheet(host,listener),[host]);
+  const sheet=useSyncExternalStore(subscribe,()=>readInputSheet(host));
+  return <div ref={setHost} id={id} className="ide-table-container record-sheet">{sheet && <LensSheet key={sheet.dataRevision} {...sheet}/>}</div>;
+}
+
 export function SourceSection() {
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
@@ -199,7 +208,7 @@ export function SourceSection() {
       </div>
       {error && <p role="alert">{error}</p>}
       {(status || current?.length) && <p role="status">{status || `${current![0].wavelengthNm}–${current![current!.length - 1].wavelengthNm} nm · ${current!.length}`}</p>}
-      <div id="table-source" className="ide-table-container"></div>
+      <AnalysisInputSheet id="table-source" />
     </section>
   );
 }
@@ -223,7 +232,7 @@ export function FieldSection() {
           </div>
         </details>
       </div>
-      <div id="table-object" className="ide-table-container"></div>
+      <AnalysisInputSheet id="table-object" />
     </section>
   );
 }

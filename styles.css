@@ -11983,6 +11983,40 @@ body.dark-mode .block-inspector-lens-section.is-drag-target .block-inspector-sec
     background: var(--ui-raised, #f3f6fa);
 }
 .di-surface-actions button { flex: none; white-space: nowrap; }
+/* Editable record tables share the lens sheet's selection and scrolling. */
+.record-sheet { min-width: 0; }
+.record-sheet .lens-sheet { max-height: clamp(12rem, 48vh, 36rem); margin: 0; }
+.record-sheet .lens-sheet thead { background: var(--ui-raised, #f8fafc); }
+.record-sheet .lens-sheet tbody th { text-align: left; white-space: nowrap; }
+.record-sheet .lens-sheet .sheet-row-grip {
+    display: inline-block;
+    min-width: 20px;
+    min-height: 22px;
+    margin: 0 4px 0 0;
+    padding: 0 3px;
+    border: 0;
+    background: transparent;
+    color: var(--ui-dim, #526278);
+    font: inherit;
+    cursor: grab;
+}
+.record-sheet .lens-sheet th:has(.sheet-row-grip) { width: 1%; }
+html.dark-mode body .record-sheet .lens-sheet td :is(select,input:not([type="checkbox"]):not([type="radio"])),
+html.dark-mode body .requirement-rationale textarea { background-color: var(--ui-bg); color: var(--ui-fg); }
+.record-sheet .sheet-row-grip:focus-visible { outline: 2px solid var(--ui-link, #2458a6); }
+.record-sheet tr[data-drop="before"] > * { box-shadow: inset 0 2px var(--ui-link, #2458a6); }
+.record-sheet tr[data-drop="after"] > * { box-shadow: inset 0 -2px var(--ui-link, #2458a6); }
+.record-sheet .lens-sheet td input:is([type="radio"],[type="checkbox"]) {
+    width: 1em; min-width: 0; height: 1em; margin: 0; padding: 0; vertical-align: middle;
+}
+.record-sheet .lens-sheet td:has(input:is([type="radio"],[type="checkbox"])) { text-align: center; }
+.record-sheet .lens-sheet td[data-column="Requirement"],
+.record-sheet .lens-sheet td[data-column="Status"],
+.requirement-detail-sheet .lens-sheet td { text-align: left; }
+.requirement-detail-sheet .lens-sheet { max-height: 18rem; }
+.requirement-rationale { display: grid; gap: 4px; margin: 8px 0; font-size: 12px; }
+.requirement-rationale textarea { min-height: 3em; resize: vertical; color: inherit; background: var(--ui-panel, #fff); }
+
 .di-flip-range { margin: 0; }
 .optical-subsystems .di-flip-range label {
     display: grid;
