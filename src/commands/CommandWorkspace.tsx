@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { readPupilSampling, writePupilSampling } from './pupil-sampling.ts';
 import {
   COMMANDS, COMPATIBILITY_NOTES, CommandError, parseCommands, commandUsage, getCommandCompletions,
-  coordinateTransformSummary, planCommands, singletExample, surfaceLabel, type CommandSession,
+  coordinateTransformSummary, planCommands, singletExample, surfaceLabel, type CommandSession, type CommandSpec,
 } from './command-engine.ts';
 import {
   browserCommandServices, setMeasurementMirrorOffset, commitCommandPlan, readCommandDocument, runCommandUndo,
@@ -29,6 +29,23 @@ type HistoryEntry = { command: string; time: number };
 type Tab = 'console' | 'reference' | 'history';
 function stored<T>(key: string, fallback: T): T { try { return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback; } catch { return fallback; } }
 const catalogExample = '{ "op": "catalog" }';
+function CommandReferenceEntry({command, onInsert}: {command: CommandSpec; onInsert: (text: string) => void}) {
+  const japanese = getUiLanguage() === 'ja';
+  const localizedForms = commandUsage(command, japanese).split(' / ');
+  const [first, ...others] = new Set([...localizedForms, ...command.usage.split(' / ')]);
+  return <div className="command-reference__entry">
+    <button type="button" className="command-reference__primary" onClick={() => onInsert(first)}>
+      <code>{first}</code>
+      <small>{japanese && command.name + ' · '}{uiText(command.compatibility)}</small>
+      <span>{uiText(command.description)}</span>
+    </button>
+    {others.length > 0 && <details>
+      <summary>{uiText('Other command forms')}</summary>
+      {others.map(form => <button type="button" key={form} onClick={() => onInsert(form)}><code>{form}</code></button>)}
+    </details>}
+  </div>;
+}
+
 export interface SystemConsoleProps {
   onAnalysis: (value: string) => void;
   onLegacyCommand: (value: string) => void | Promise<void>;
@@ -381,7 +398,7 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
           {tab === 'reference' && <div className="command-reference"><div className="command-reference__heading"><input aria-label={uiText("Search commands")} placeholder={uiText("Search by command or purpose…")} value={filter} onChange={event => setFilter(event.target.value)} /><button onClick={() => setDraft(getUiLanguage()==='ja'?'互換範囲':'COMPAT')}>{uiText("Check compatibility")}</button></div>
             <div className="command-reference__examples"><button onClick={() => setDraft(singletExample())}>{uiText("Singlet example ↗")}</button><button onClick={() => setDraft(catalogExample)}>{uiText("JSON command list")}</button></div>
             <div className="command-reference__warning">{uiText("Specify wavelengths in nm or µm. Without units, values below 10 mean µm and values of 100 or more mean nm. Dimensions are in mm.")}</div>
-            <div className="command-reference__list">{filteredCommands.map(command => <button key={command.name} onClick={() => setDraft(commandUsage(command,getUiLanguage()==='ja').split(' / ')[0])}><code>{commandUsage(command,getUiLanguage()==='ja')}</code>{getUiLanguage()==='ja' && <small>{command.usage}</small>}<span>{uiText(command.description)}</span><small>{uiText(command.compatibility)}</small></button>)}{!filteredCommands.length && <p>{uiText("No matching commands.")}</p>}</div>
+            <div className="command-reference__list">{filteredCommands.map(command => <CommandReferenceEntry key={command.name} command={command} onInsert={setDraft}/>)}{!filteredCommands.length && <p>{uiText("No matching commands.")}</p>}</div>
             <details><summary>{uiText("Compatibility and limitations")}</summary>{COMPATIBILITY_NOTES.map(note => <p key={note}>{uiText(note)}</p>)}</details>
           </div>}
           {tab === 'history' && <div className="command-history"><div className="command-reference__heading"><input aria-label={uiText("Search history")} placeholder={uiText("Search command history…")} value={filter} onChange={event => setFilter(event.target.value)} /><span>{uiText("Select to edit again")}</span></div>{filteredHistory.map((entry, i) => <button key={`${entry.time}-${i}`} onClick={() => {

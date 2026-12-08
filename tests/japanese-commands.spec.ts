@@ -68,3 +68,57 @@ test('typed Japanese commands and Japanese reference suggestions are usable in t
   await input.fill('評価 有効焦点距離 引数1=2'); await input.press('Enter');
   await expect(page.getByRole('log')).toContainText('有効焦点距離 · EFL =');
 });
+
+test('new wavelengths persist through direct reference selection, history replay, and the JSON listing', async ({page}) => {
+  await page.goto('./');
+  await page.getByRole('button',{name:'表示',exact:true}).click();
+  await page.getByRole('button',{name:'システムコンソール',exact:true}).click();
+  const panel=page.locator('.command-workspace');
+  const input=panel.getByLabel('光学コマンド入力');
+  const log=panel.getByRole('log');
+  const json=panel.locator('#coopt-json-result');
+  const primary='基準波長 2';
+  const request=JSON.stringify({op:'コマンド',text:'一覧'});
+  async function run(text:string) {
+    await input.fill(text);
+    await input.press('Enter');
+    await expect(input).toHaveValue('');
+    await expect(log.locator('.is-error')).toHaveCount(0);
+  }
+  async function recall(text:string) {
+    await panel.getByRole('tab',{name:/^履歴/}).click();
+    await panel.getByRole('button').filter({has:page.getByText(text,{exact:true})}).click();
+    await expect(input).toHaveValue(text);
+    await panel.locator('#coopt-json-run').click();
+  }
+  async function expectListing(values:string) {
+    await expect(json).toHaveValue(new RegExp(values.replaceAll('.', '\\.')));
+    const result=JSON.parse(await json.inputValue());
+    expect(result.ok).toBe(true);
+    const lines=result.results[0].data.map((line:{text:string})=>line.text.split('\n')[0]);
+    expect(lines).toContain('WL [µm]: '+values);
+  }
+  const referenceOutput=log.locator('.is-result').filter({hasText:'基準波長: W'}).last();
+  await run('レンズ 新規; 波長 440nm 550nm 660nm');
+  await run(primary);
+  await expect(referenceOutput).toHaveText('基準波長: W2 = 0.55 µm');
+  await input.fill(request); await input.press('Enter');
+  await expectListing('0.44, 0.55, 0.66');
+  await run('波長 450nm 580nm 650nm');
+  await run(primary);
+  await expect(referenceOutput).toHaveText('基準波長: W2 = 0.58 µm');
+  await run('基準波長 1');
+  await expect(referenceOutput).toHaveText('基準波長: W1 = 0.45 µm');
+  await recall(primary);
+  await expect(referenceOutput).toHaveText('基準波長: W2 = 0.58 µm');
+  await recall(request);
+  await expectListing('0.45, 0.58, 0.65');
+  await page.reload();
+  await page.waitForFunction(()=>typeof (window as any).coopt?.run==='function');
+  const saved=await page.evaluate(()=>(window as any).coopt.run({op:'保存'}));
+  const project=saved.results[0].data.configurations;
+  const active=project.configurations.find((c:any)=>c.id===project.activeConfigId);
+  expect(active.sourceSets[0].rows.map((r:any)=>[Number(r.wavelength),Boolean(r.primary)])).toEqual([
+    [0.45,false],[0.58,true],[0.65,false],
+  ]);
+});

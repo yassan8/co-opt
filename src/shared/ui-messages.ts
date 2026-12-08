@@ -1,5 +1,6 @@
 // English source labels and their Japanese interface equivalents.
 export const uiMessages: Record<string, string> = {
+  "Other command forms": "ほかの入力例",
   "Aberration component": "収差成分",
   "SUR    RADIUS           THICKNESS        MEDIUM          SEMI-DIA     TYPE": "面     曲率半径         面間隔          媒質            半開口       面形状",
   "* aperture stop": "* 開口絞り",

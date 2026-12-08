@@ -307,3 +307,27 @@ test('Design Intent owns surface data and commands preserve coordinate breaks an
   await renderFrame!.getByRole('button', {name: 'Y-Z', exact: true}).click();
   await expect.poll(() => renderFrame!.evaluate(() => (window as any).__drawnTransform)).toEqual([2, -3, 1, 5, 0]);
 });
+
+test('LDE reference keeps its summary compact at two window widths and inserts an expanded example', async ({page}) => {
+  await ready(page);
+  await page.getByRole('tab',{name:'リファレンス',exact:true}).click();
+  await page.getByLabel('コマンドを検索').fill('LDE');
+  const entry=page.locator('.command-reference__entry').filter({hasText:'LDE SYSTEM <name>'});
+  const primary=entry.locator('.command-reference__primary');
+  const window=page.locator('.win-mdi-window--system-console');
+  for (const width of [980,360]) {
+    await window.evaluate((element,width)=>{element.style.width=width+'px';},width);
+    const layout=await entry.evaluate(element=>{
+      const box=element.getBoundingClientRect();
+      return {height:box.height,width:box.width,summaryWidth:element.querySelector('code')!.getBoundingClientRect().width,
+        overflow:element.scrollWidth-element.clientWidth};
+    });
+    expect(layout.summaryWidth).toBeGreaterThan(layout.width/2);
+    expect(layout.height).toBeLessThan(135);
+    expect(layout.overflow).toBeLessThanOrEqual(1);
+    await expect(primary).toContainText('レンズデータ 光学系');
+  }
+  await entry.getByText('ほかの入力例',{exact:true}).click();
+  await entry.getByRole('button',{name:'レンズデータ 表示',exact:true}).click();
+  await expect(page.getByLabel('光学コマンド入力')).toHaveValue('レンズデータ 表示');
+});

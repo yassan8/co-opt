@@ -315,13 +315,13 @@ export function resolveLensSectionAnalysisInput(
   };
 }
 
+/** Read the selection without replacing the set objects being edited. */
 export function getActiveAnalysisSetId(kind: 'source' | 'field', cfg: Configuration): string {
-  normalizeLensSectionAnalysisInputs(cfg);
   const prefix = kind === 'source' ? ACTIVE_SOURCE_SET_STORAGE_PREFIX : ACTIVE_FIELD_SET_STORAGE_PREFIX;
   const fallback = kind === 'source' ? DEFAULT_SOURCE_SET_ID : DEFAULT_FIELD_SET_ID;
-  const sets = kind === 'source' ? cfg.sourceSets! : cfg.fieldSets!;
+  const sets = kind === 'source' ? cfg.sourceSets : cfg.fieldSets;
   const stored = String(storageGetItem(`${prefix}${String(cfg.id)}`) ?? '').trim();
-  return sets.some((set) => set.id === stored) ? stored : fallback;
+  return Array.isArray(sets) && sets.some((set) => set?.id === stored) ? stored : fallback;
 }
 
 export function setActiveAnalysisSetId(kind: 'source' | 'field', cfg: Configuration, setId: string): void {
