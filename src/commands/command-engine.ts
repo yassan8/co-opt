@@ -19,38 +19,47 @@ export interface CommandSession {
 export interface CommandSpec {
   name: string;
   aliases?: string[];
+  surfaceFirst?: boolean;
   usage: string;
   description: string;
   group: 'レンズ' | '面編集' | '条件' | '解析' | '操作';
   compatibility: '共通' | 'OpTaliX' | 'CODE V' | 'co-opt';
 }
 const spec = (name: string, usage: string, description: string, group: CommandSpec['group'], compatibility: CommandSpec['compatibility'] = '共通', aliases?: string[]): CommandSpec => ({ name, usage, description, group, compatibility, aliases: aliases ?? [] });
+// The selector is the first argument in the execution form of these commands.
+const surfaceSpec = (...args: Parameters<typeof spec>): CommandSpec => ({ ...spec(...args), surfaceFirst: true });
+const legacyCoefficients = ['A','B','C','D','E','F','G','H','J'];
 export const COMMANDS: CommandSpec[] = [
   spec('LEN', 'LEN NEW / LEN', '新しいレンズを別の構成として作成。以前の構成も保持。', 'レンズ'),
   spec('TIT', "TIT 'Lens title'", 'レンズ名を設定。引用符の中の空白や ; ! も保持。', 'レンズ', '共通', ['TITLE']),
   spec('S', 'S1 50 5 N-BK7 / S1 / S 50 5 N-BK7', 'Sn は面を選択・上書き。S は現在位置に面を挿入。', '面編集'),
-  spec('LDE', 'LDE SHOW / LDE SYSTEM <name> / LDE SURFACE S1 / LDE FLIP S2 S4 / LDE V RADIUS / LDE S RADIUS S1 -1 0 / LDE S THICKNESS FOCUS / LDE FIX RADIUS / LDE OPTIMIZE / LDE OPTIMIZE CONNECTED / LDE COMMON A4 0.0001 / LDE OVERRIDE THICKNESS 25 / LDE RESET THICKNESS / LDE CLEAR',
+  surfaceSpec('LDE', 'LDE SHOW / S1 LDE SHOW / LDE SYSTEM <name> / LDE SURFACE S1 / S2..S4 FLIP / S1 LDE V RDY / S2 LDE S RDY S1 -1 0 / S2 LDE S THI FOCUS / S1 LDE FIX RDY / LDE OPTIMIZE / LDE OPTIMIZE CONNECTED / S1 LDE COMMON A4 0.0001 / S1 LDE OVERRIDE THI 25 / S1 LDE RESET THI / LDE CLEAR',
     '光学系・面を選び、数値の編集、固定・可変・ソルブの設定、設計要件に対する最適化を行います。', '面編集', 'co-opt'),
-  spec('FLIP', 'FLIP S2 S4 / FLIP S2..S4 / LDE FLIP S2 S4', '選択中の光学系の指定面範囲を前後反転します。', '面編集', 'co-opt'),
-  spec('INS', 'INS S2 / INS S2..4', '指定面の直前に平面を挿入。', '面編集'),
-  spec('DEL', 'DEL S2 / DEL S2..4', '指定した面を削除。物面と像面は保護。', '面編集'),
-  spec('RDY', 'RDY S1 50 / RDY S1..3 50 / RADIUS S1 50', 'Y曲率半径 [mm]。0・INF・1e11以上は平面。', '面編集', '共通', ['RADIUS']),
-  spec('CUY', 'CUY S1 0.02', 'Y曲率 [1/mm]。0 は平面。', '面編集'),
-  spec('THI', 'THI S1 5 / THICKNESS S1 5', '面の後の間隔 [mm]。THI SO INF で無限遠物体。', '面編集', '共通', ['THICKNESS']),
-  spec('TIN', 'TIN S1 0.5', '面間隔を指定量だけ加算 [mm]。', '面編集', 'OpTaliX'),
-  spec('GLA', 'GLA S1 N-BK7 / GLA S2 AIR / GLASS S1 N-BK7', '面の後の媒質。空の値は AIR。ガラス名を照合。', '面編集', '共通', ['GL1', 'GLASS']),
-  spec('STO', 'STO S1', '開口絞りの面を指定。曲面と同一位置の絞りも可。', '面編集'),
-  spec('CIR', 'CIR S1 10 / APERTURE_RADIUS S1 10', '円形開口の半径 [mm]。', '面編集', 'CODE V', ['APERTURE_RADIUS']),
-  spec('K', 'K S1 -1', '円錐定数。偶数次非球面に設定。', '面編集'),
-  spec('ASP', 'ASP S1..2', '偶数次非球面に設定。', '面編集'),
-  spec('CON', 'CON S1', '円錐面に設定（偶数次非球面として保持）。', '面編集'),
-  spec('SPH', 'SPH S1', '球面に変更。円錐定数・非球面係数をクリア。', '面編集'),
-  ...['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'J'].map((name, i) => spec(name, `${name} S1 1e-8`, `${4 + i * 2}次の偶数次非球面係数。`, '面編集', name === 'J' ? 'CODE V' : '共通')),
-  spec('RMD', 'RMD S1 REFL / RMD S1 REFR', '反射／屈折を設定。後続間隔の符号は入力値を使用。', '面編集'),
-  spec('REFL', 'REFL S1', '反射面に変更。', '面編集', 'OpTaliX'),
-  spec('REFR', 'REFR S1', '屈折面に変更。', '面編集', 'OpTaliX'),
+  surfaceSpec('FLIP', 'S2..S4 FLIP / S2 FLIP S4', '選択中の光学系の指定面範囲を前後反転します。', '面編集', 'co-opt'),
+  surfaceSpec('INS', 'S2 INS / S2..4 INS', '指定面の直前に平面を挿入。', '面編集'),
+  surfaceSpec('DEL', 'S2 DEL / S2..4 DEL', '指定した面を削除。物面と像面は保護。', '面編集'),
+  surfaceSpec('RDY', 'S1 RDY 1000 / S1..3 RDY 50 / S1 RADIUS 50', 'Y曲率半径 [mm]。0・INF・1e11以上は平面。', '面編集', '共通', ['RADIUS']),
+  surfaceSpec('CUY', 'S1 CUY 0.02', 'Y曲率 [1/mm]。0 は平面。', '面編集'),
+  surfaceSpec('THI', 'S1 THI 5 / S1 THICKNESS 5', '面の後の間隔 [mm]。SO THI INF で無限遠物体。', '面編集', '共通', ['THICKNESS']),
+  surfaceSpec('TIN', 'S1 TIN 0.5', '面間隔を指定量だけ加算 [mm]。', '面編集', 'OpTaliX'),
+  surfaceSpec('GLA', 'S1 GLA N-BK7 / S2 GLA AIR / S1 GLASS N-BK7', '面の後の媒質。空の値は AIR。ガラス名を照合。', '面編集', '共通', ['GL1', 'GLASS']),
+  surfaceSpec('STO', 'S1 STO', '開口絞りの面を指定。曲面と同一位置の絞りも可。', '面編集'),
+  surfaceSpec('CIR', 'S1 CIR 10 / S1 APERTURE_RADIUS 10', '円形開口の半径 [mm]。', '面編集', 'CODE V', ['APERTURE_RADIUS']),
+  surfaceSpec('K', 'S1 K -1', '円錐定数。偶数次非球面に設定。', '面編集'),
+  surfaceSpec('ASP', 'S1..2 ASP', '偶数次非球面に設定。', '面編集'),
+  surfaceSpec('CON', 'S1 CON', '円錐面に設定（偶数次非球面として保持）。', '面編集'),
+  surfaceSpec('SPH', 'S1 SPH', '球面に変更。円錐定数・非球面係数をクリア。', '面編集'),
+  ...Array.from({length:11}, (_, i) => {
+    const order = 2 * (i + 1);
+    const alias = legacyCoefficients[i - 1];
+    return surfaceSpec('A'+order, `S1 A${order} 1e-8`, `${order}次の偶数次非球面係数。`, '面編集', 'co-opt', alias ? [alias] : []);
+  }),
+  surfaceSpec('AEVEN', 'S1 AEVEN 4 1e-8 / S1 A24 1e-30', '次数と値を指定する偶数次非球面係数。', '面編集', 'co-opt'),
+  surfaceSpec('RMD', 'S1 RMD REFL / S1 RMD REFR', '反射／屈折を設定。後続間隔の符号は入力値を使用。', '面編集'),
+  surfaceSpec('REFL', 'S1 REFL', '反射面に変更。', '面編集', 'OpTaliX'),
+  surfaceSpec('REFR', 'S1 REFR', '屈折面に変更。', '面編集', 'OpTaliX'),
   spec('RDM', 'RDM / RDM YES / RDM NO', '面の省略入力を半径／曲率モードに切替。', '面編集'),
-  spec('SLB', "SLB S1 'Front surface'", '面のコメントを設定。', '面編集', 'CODE V'),
+  surfaceSpec('SLB', "S1 SLB 'Front surface'", '面のコメントを設定。', '面編集', 'CODE V'),
   spec('WL', 'WL 486.1327nm 587.5618nm 656.2725nm', '波長は nm / µm を明示可。単位なしは10未満をµm、100以上をnmとして共通解釈。', '条件'),
   spec('WTW', 'WTW 1 2 1', '波長の相対重み。波長数と同じ個数を指定。', '条件'),
   spec('REF', 'REF 2', '基準波長の番号（1から）。', '条件'),
@@ -62,12 +71,12 @@ export const COMMANDS: CommandSpec[] = [
   spec('XIM', 'XIM 0 0 0', 'X方向の近軸像高 [mm]。', '条件'),
   spec('EPD', 'EPD 20', '入射瞳径 [mm]。近軸瞳倍率に合わせて絞り径を設定。', '条件'),
   spec('FNO', 'FNO 4', '無限遠結像で EFL / FNO から入射瞳径を設定。', '条件'),
-  spec('PIM', 'PIM / PIM YES / PIM NO / THI S2 HMY 0', '近軸像位置に自動合焦。最後の間隔を数値指定すると解除。', '解析'),
+  spec('PIM', 'PIM / PIM YES / PIM NO / S2 THI HMY 0', '近軸像位置に自動合焦。最後の間隔を数値指定すると解除。', '解析'),
   spec('EVAL', 'EVAL EFL param1=1 / EVAL SPOT_SIZE_ANNULAR param1=1 param2=1 param3=rms', '選択中の構成で評価項目を計算し、値を表示します。', '解析', 'co-opt'),
   spec('ANALYSIS', 'ANALYSIS <id> / ANALYSIS opd-fan', '解析画面を開きます。HELP ANALYSIS で識別子を確認できます。', '解析', 'co-opt'),
   spec('FIR', 'FIR', '一次光学量（焦点距離・像距離・瞳径）を表示。', '解析'),
   spec('LIS', 'LIS / LIS ALL / LIS COM', 'レンズの条件・面データを表示。', '解析', '共通', ['LIST']),
-  spec('SUR', 'SUR / SUR S1..3', '面データを表示。物面は SO / S0、像面は SI。', '解析', 'CODE V'),
+  surfaceSpec('SUR', 'S1 SUR / S1..3 SUR / SUR', '面データを表示。物面は SO / S0、像面は SI。', '解析', 'CODE V'),
   spec('VIE', 'VIE; GO', '既存のレンズ描画画面を開く。', '解析'),
   spec('SPO', 'SPO; GO', '既存のスポット解析を開く。', '解析', 'OpTaliX', ['SPOT']),
   spec('MTF', 'MTF; GO', '既存のMTF解析を開く。', '解析'),
@@ -118,6 +127,13 @@ export function parseCommands(input: string): ParsedCommand[] {
   const flushCommand = () => {
     flushToken();
     if (tokens.length) {
+      if (isSelector(tokens[0]) && tokens.length > 1) {
+        const operation = tokens[1].toUpperCase();
+        if (surfaceCommand(operation)) {
+          const [selector, command, ...values] = tokens;
+          tokens = [command, selector, ...values];
+        }
+      }
       if (tokens[0].toUpperCase() === 'LDE' && tokens[1]?.toUpperCase() === 'FLIP') tokens.shift();
       commands.push({ tokens, text: text.trim(), line: startLine, column: startColumn });
     }
@@ -207,6 +223,13 @@ export function surfaceIndices(selector: string, document: LensDocument, current
   return Array.from({ length: end - start + 1 }, (_, i) => start + i);
 }
 const isSelector = (s: string) => /^S(?:\d+|O|I|L)(?:\.\.(?:S)?(?:\d+|O|I|L))?$/i.test(s ?? '');
+function surfaceCommand(name: string) {
+  return /^A\d+$/i.test(name) || COMMANDS.some(c => c.surfaceFirst && (c.name === name || c.aliases?.includes(name)));
+}
+export function surfaceInput(value: string) {
+  const match = /^\s*(\S+)\s+(.*)$/.exec(value);
+  return match && isSelector(match[1]) ? {selector:match[1], command:match[2].trimStart()} : undefined;
+}
 export function displayValue(value: unknown): string {
   if (value === undefined || value === null || value === '') return '—';
   if (value === Infinity || /^inf(?:inity)?$/i.test(String(value))) return 'INF';
@@ -243,7 +266,13 @@ export function lensListing(document: LensDocument, indices?: number[], text = (
       const label = surfaceLabel(i, document.rows.length);
       const transform = coordinateTransformSummary(row, text);
       if (transform) return `${label.padEnd(7)}${text('座標変換')} · ${transform}`;
-      return `${(label + (row.__commandStop || row['object type'] === 'Stop' ? '*' : '')).padEnd(7)}${displayValue(row.radius).padEnd(17)}${displayValue(row.thickness).padEnd(17)}${String(row.material || 'AIR').padEnd(16)}${displayValue(row.semidia).padEnd(13)}${text(row.surfType || 'Spherical')}`;
+      const summary = `${(label + (row.__commandStop || row['object type'] === 'Stop' ? '*' : '')).padEnd(7)}${displayValue(row.radius).padEnd(17)}${displayValue(row.thickness).padEnd(17)}${String(row.material || 'AIR').padEnd(16)}${displayValue(row.semidia).padEnd(13)}${text(row.surfType || 'Spherical')}`;
+      if (!indices || row.surfType !== 'Aspheric even') return summary;
+      const terms = Array.from({length:11}, (_, i) => [2*i+2, row['coef'+i]])
+        .concat(Object.entries(row.higherEven ?? {}).map(([order,value]) => [Number(order),value]));
+      const polynomial = terms.filter(([,value])=>Number(value)).map(([order,value])=>'A'+order+'='+value);
+      return [summary, 'K='+Number(row.conic || 0), ...polynomial].join('  ');
+
     }),
     text('* aperture stop'),
   ];
@@ -308,7 +337,7 @@ export function planCommands(input: string | ParsedCommand[], original: LensDocu
       if (commands.length > 1 && ['UNDO', 'REDO', 'CLS', 'FLIP'].includes(name)) throw new Error(`${name} は単独で実行してください。`);
       if (name === 'HELP') {
         argsCount(args, 0, 1);
-        const match = args[0] ? COMMANDS.find(c => c.name === args[0].toUpperCase() || c.aliases?.includes(args[0].toUpperCase())) : null;
+        const match = args[0] ? COMMANDS.find(c => c.name === args[0].toUpperCase() || c.aliases?.includes(args[0].toUpperCase())) ?? (/^A\d+$/i.test(args[0]) ? COMMANDS.find(c => c.name === 'AEVEN') : null) : null;
         if (args[0] && !match) throw new Error(`ヘルプが見つかりません: ${args[0]}。COMPAT で対応範囲を確認できます。`);
         if (match) {
           message(`${match.usage}\n${text(match.description)}  [${text(match.compatibility)}]`);
@@ -319,7 +348,7 @@ export function planCommands(input: string | ParsedCommand[], original: LensDocu
         } else message(COMMANDS.map(c => `${c.name.padEnd(6)} ${text(c.description)}`).join('\n'));
       } else if (name === 'FLIP') {
         const range = /^S(\d+)(?:\s+S|\.\.S?)(\d+)$/i.exec(args.join(' '));
-        if (!range) throw Error('FLIP S2 S4 / FLIP S2..S4');
+        if (!range) throw Error('S2..S4 FLIP / S2 FLIP S4');
         plan.actions.push({kind:'flip', first:Number(range[1]), last:Number(range[2])});
       } else if (name === 'COMPAT') { argsCount(args, 0); plan.messages.push(...COMPATIBILITY_NOTES.map(text)); }
       else if (name === 'MODE') {
@@ -357,8 +386,14 @@ export function planCommands(input: string | ParsedCommand[], original: LensDocu
         if (args.length === 3) row.material = services.resolveGlass(args[2]);
         if (indices[0] === document.rows.length - 2) delete row.__commandParaxialFocus;
         mutate(); message(`${name}: R=${displayValue(row.radius)} T=${displayValue(row.thickness)} ${row.material || 'AIR'}`);
-      } else if (['RDY', 'CUY', 'THI', 'TIN', 'GLA', 'CIR', 'K', 'ASP', 'CON', 'SPH', 'SLB', 'RMD', 'REFL', 'REFR', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'J'].includes(name)) {
+      } else if (name === 'AEVEN' || /^A\d+$/.test(name) || ['RDY', 'CUY', 'THI', 'TIN', 'GLA', 'CIR', 'K', 'ASP', 'CON', 'SPH', 'SLB', 'RMD', 'REFL', 'REFR'].includes(name)) {
         const remaining = [...args]; const selector = isSelector(remaining[0]) ? remaining.shift()! : '';
+        let order: number | undefined;
+        if (name === 'AEVEN' || /^A\d+$/.test(name)) {
+          const raw = name === 'AEVEN' ? remaining.shift() ?? '' : name.slice(1);
+          order = Number(raw);
+          if (!/^\d+$/.test(raw) || !Number.isSafeInteger(order) || order < 2 || order % 2) throw Error('偶数次の次数は2以上の偶数で指定してください。');
+        }
         const indices = surfaceIndices(selector, document, session.surface);
         indices.forEach(index => requireOpticalSurface(document.rows[index]));
         const typed = ['ASP', 'CON', 'SPH', 'REFL', 'REFR'].includes(name);
@@ -366,7 +401,7 @@ export function planCommands(input: string | ParsedCommand[], original: LensDocu
         else argsCount(remaining, name === 'GLA' ? 0 : 1, 1);
         for (const index of indices) {
           const row = document.rows[index];
-          if (row['object type'] === 'Stop' && ['RDY', 'CUY', 'GLA', 'K', 'ASP', 'CON', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'J'].includes(name)) {
+          if (row['object type'] === 'Stop' && (order !== undefined || ['RDY', 'CUY', 'GLA', 'K', 'ASP', 'CON'].includes(name))) {
             row['object type'] = ''; row.__commandStop = true;
             const before = document.rows.slice(0, index).filter(r => r['object type'] !== 'Stop' && !isCoordTransSurface(r) && !/^mirror$/i.test(String(r.material))).pop();
             row.material = before?.material || 'AIR'; row.rindex = before?.rindex || ''; row.abbe = before?.abbe || '';
@@ -386,10 +421,22 @@ export function planCommands(input: string | ParsedCommand[], original: LensDocu
             if (!['REFL', 'REFR'].includes(value)) throw new Error('対応する反射モードは REFL / REFR です。');
             if (index === 0 || index === document.rows.length - 1) throw new Error('反射モードは内部の面に指定してください。');
             if (value === 'REFL') { row.__commandPreviousMaterial = row.material; row.material = 'MIRROR'; } else { row.material = row.__commandPreviousMaterial || 'AIR'; delete row.__commandPreviousMaterial; }
-          } else if (name === 'SPH') { row.surfType = 'Spherical'; row.conic = 0; for (let i = 1; i <= 10; i++) row[`coef${i}`] = 0; }
-          else { row.surfType = 'Aspheric even'; if (name === 'K') row.conic = numeric(remaining[0]); else if (!typed) row[`coef${['A','B','C','D','E','F','G','H','J'].indexOf(name) + 1}`] = numeric(remaining[0]); }
+          } else if (name === 'SPH') { row.surfType = 'Spherical'; row.conic = 0; delete row.higherEven; for (let i = 0; i <= 10; i++) row[`coef${i}`] = 0; }
+          else {
+            row.surfType = 'Aspheric even';
+            if (name === 'K') row.conic = numeric(remaining[0]);
+            if (order !== undefined) {
+              const value = numeric(remaining[0]);
+              if (order <= 22) row[`coef${order / 2 - 1}`] = value;
+              else {
+                row.higherEven = {...row.higherEven, [order]:value};
+                if (value === 0) delete row.higherEven[order];
+                if (!Object.keys(row.higherEven).length) delete row.higherEven;
+              }
+            }
+          }
         }
-        mutate(); message(`${name} ${selector || `S${session.surface}`} ${remaining.join(' ')}`.trim());
+        mutate(); message(`${selector || `S${session.surface}`} ${order === undefined ? name : 'A'+order} ${remaining.join(' ')}`.trim());
       } else if (name === 'STO') {
         argsCount(args, 1); const indices = surfaceIndices(/^\d+$/.test(args[0]) ? `S${args[0]}` : args[0], document);
         if (indices.length !== 1 || indices[0] === 0 || indices[0] === document.rows.length - 1) throw new Error('絞りは内部の1面に指定してください。');
@@ -485,10 +532,11 @@ export function planCommands(input: string | ParsedCommand[], original: LensDocu
   return plan;
 }
 export function getCommandCompletions(value: string): CommandSpec[] {
-  const token = value.trim().toUpperCase();
-  if (!token || /\s/.test(token)) return [];
-  return COMMANDS.filter(c => c.name.startsWith(token) || c.aliases?.some(a => a.startsWith(token))).slice(0, 9);
+  const scoped = surfaceInput(value);
+  const token = (scoped?.command ?? value).trim().toUpperCase();
+  if ((!token && !scoped) || /\s/.test(token)) return [];
+  return COMMANDS.filter(c => (!scoped || c.surfaceFirst) && (c.name.startsWith(token) || c.aliases?.some(a => a.startsWith(token)))).slice(0, 9);
 }
 export function singletExample(): string {
-  return `! Singlet · mm / deg\nLEN NEW\nTIT 'BK7 singlet'\nINS S2\nRDY S1 50\nTHI S1 5\nGLA S1 N-BK7\nRDY S2 -50\nGLA S2 AIR\nSTO S1\nEPD 20\nWL 486.1327nm 587.5618nm 656.2725nm\nREF 2\nYAN 0 5 10\nPIM\nFIR\nVIE; GO`;
+  return `! Singlet · mm / deg\nLEN NEW\nTIT 'BK7 singlet'\nS2 INS\nS1 RDY 50\nS1 THI 5\nS1 GLA N-BK7\nS2 RDY -50\nS2 GLA AIR\nS1 STO\nEPD 20\nWL 486.1327nm 587.5618nm 656.2725nm\nREF 2\nYAN 0 5 10\nPIM\nFIR\nVIE; GO`;
 }

@@ -7,7 +7,7 @@ export type LensField = 'thickness' | 'radius' | 'radiusX' | 'radiusY' | 'materi
 export type LensValue = number | string;
 export type LensScope = 'common' | 'override' | 'reset';
 export const lensFields: LensField[] = ['thickness','radius','radiusX','radiusY','material','conic',
-  ...Array.from({length:10},(_,i): LensField=>`coef${i+1}`), ...poseLensFields, 'order'];
+  ...Array.from({length:11},(_,i): LensField=>`coef${i}`), ...poseLensFields, 'order'];
 
 export const lensFieldLabels: Partial<Record<LensField,string>> = {
   thickness:'Thickness (mm)',radius:'Radius (mm)',radiusX:'X radius (mm)',radiusY:'Y radius (mm)',material:'Material',conic:'Conic',
@@ -44,6 +44,7 @@ export function asphereFamily(row: LensRow) {
 export function supportsLensField(row: LensRow, field: LensField) {
   if (poseLensFields.some(key=>key===field)) return true;
   if (field==='order') return /coord/i.test(row.surfType);
+  if(field==='coef0') return asphereFamily(row)==='even';
   if(field==='conic'||field.startsWith('coef')) return !!asphereFamily(row);
   if(field==='radiusX'||field==='radiusY') return row.surfType==='Toric';
   if(field==='radius' && row.surfType==='Toric') return false;
@@ -108,7 +109,7 @@ export function parseLensValue(field: LensField, raw: string): LensValue {
 }
 
 export function lensFieldByName(name: string): LensField | undefined {
-  const aliases: Record<string,LensField> = {K:'conic',RADIUS:'radius',RADIUSX:'radiusX',RADIUSY:'radiusY',MATERIAL:'material',THICKNESS:'thickness'};
+  const aliases: Record<string,LensField> = {K:'conic',RDY:'radius',THI:'thickness',GLA:'material',RADIUS:'radius',RADIUSX:'radiusX',RADIUSY:'radiusY',MATERIAL:'material',THICKNESS:'thickness'};
   return aliases[name.toUpperCase()] ?? [...poseLensFields,'order' as const].find(key=>key.toUpperCase()===name.toUpperCase());
 }
 

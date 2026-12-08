@@ -7,7 +7,7 @@ import { uiText, getUiLanguage } from '../shared/ui-language';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { readPupilSampling, writePupilSampling } from './pupil-sampling.ts';
 import {
-  COMMANDS, COMPATIBILITY_NOTES, CommandError, parseCommands, getCommandCompletions,
+  COMMANDS, COMPATIBILITY_NOTES, CommandError, parseCommands, getCommandCompletions, surfaceInput,
   coordinateTransformSummary, planCommands, singletExample, surfaceLabel, type CommandSession, type CommandSpec,
 } from './command-engine.ts';
 import {
@@ -142,11 +142,27 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
     try {
       window.__cooptFlushPendingRowsToBlocks?.();
       const parsed = parseCommands(raw);
-      const parts = parsed.length===1 ? parsed[0].tokens : [];
+      let parts = parsed.length===1 ? parsed[0].tokens : [];
       if (parts[0]?.toUpperCase()==='LDE') {
+        const active = getActiveConfiguration();
+        let selected = currentLensTarget();
+        const surfaceTarget = (field: string) => {
+          const group=opticalSubsystems(active).find(item=>item.id===(selected?.groupId ?? 'sequential'));
+          if (!group || !/^S?\d+$/i.test(field)) throw Error('Select the optical subsystem in LDE, then use LDE SURFACE S<number>.');
+          const id=Number(field.replace(/^S/i,''));
+          const candidates=group.source==='rows'
+            ? group.rows.filter((row,i)=>displaySurfaceNumber(group,i)===id).map(surfaceIdentity)
+            : subsystemSurfaces(active,group).filter(surface=>surface.id===id).map(surface=>'route:'+surface.id);
+          if (candidates.length!==1) throw Error('The surface number is absent or ambiguous in this configuration.');
+          return {groupId:group.id,surfaceId:candidates[0]};
+        };
+        if (/^S(?:\d+|O|I|L)(?:\.\.|$)/i.test(parts[1] ?? '')) {
+          if (!['SHOW','V','S','FIX','COMMON','OVERRIDE','RESET'].includes((parts[2] ?? '').toUpperCase())) throw Error('HELP LDE');
+          selected = surfaceTarget(parts[1]);
+          parts = [parts[0], ...parts.slice(2)];
+        }
         const [,action='',field='',value='',...extra]=parts;
         const operation = action.toUpperCase();
-        const active = getActiveConfiguration();
         const connectedFit=operation==='OPTIMIZE' && parts.length===3 && field.toUpperCase()==='CONNECTED';
         if(operation==='OPTIMIZE' && (parts.length===2 || connectedFit)) {
           const target=currentLensTarget();
@@ -158,7 +174,6 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
           return;
         }
         if (operation==='SHOW' && parts.length===2) {
-          const selected=currentLensTarget();
           const row=resolveLensTarget(active,selected);
           const group=opticalSubsystems(active).find(item=>item.id===selected?.groupId);
           const route=group?.source==='route' && active.interferometerPrescription?.design.routes.find(item=>item.setting===group.setting);
@@ -171,7 +186,7 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
             const state=lensValueState(row.row,key);
             const family=asphereFamily(row.row);
             const ordinal=key.startsWith('coef')?Number(key.slice(4))-1:-1;
-            const fieldName=ordinal>=0 ? family==='qcon'?'Qcon '+(ordinal+1):'A'+(2*ordinal+(family==='odd'?3:4))
+            const fieldName=key==='coef0' ? 'A2' : ordinal>=0 ? family==='qcon'?'Qcon '+(ordinal+1):'A'+(2*ordinal+(family==='odd'?3:4))
               : key==='conic'?'K':key.toUpperCase();
             const scope=uiText(state ? state.override===undefined?'Common value':'Configuration override' : 'Original value');
             const mark=cellControl(row.row,key);
@@ -180,6 +195,9 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
             const detail=pickup && source ? ' · S ← S'+(displaySurfaceNumber(row.group,row.group.rows.indexOf(source)))+' × '+pickup.scale+' + '+pickup.offset
               : mark?.mode==='S' && mark.kind==='focus' ? ' · S FOCUS' : mark ? ' · '+mark.mode : '';
             lines.push({tone:'result',text:`${fieldName} = ${lensValue(row.row,key)} · ${scope}${detail}`});
+          }
+          if (row && asphereFamily(row.row)==='even') {
+            for (const [order,value] of Object.entries(row.row.higherEven ?? {})) lines.push({tone:'result',text:'A'+order+' = '+value});
           } else if(surface) {
             for(const [key,label] of [['CUY','RADIUS Y'],['CUX','RADIUS X'],['THR','REFERENCE DISTANCE'],['GLA','MATERIAL']] as const) {
               lines.push({tone:'result',text:`${label} = ${prescriptionValue(surface,key)} · ${uiText('Imported optical path')}`});
@@ -200,23 +218,16 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
           selectLensTarget(firstLensTarget(active,matches[0].id));
         } else if (operation==='CLEAR' && parts.length===2) selectLensTarget(null);
         else if (operation==='SURFACE' && parts.length===3) {
-          const group=opticalSubsystems(active).find(item=>item.id===currentLensTarget()?.groupId);
-          if (!group || !/^S?\d+$/i.test(field)) throw Error('Select the optical subsystem in LDE, then use LDE SURFACE S<number>.');
-          const id=Number(field.replace(/^S/i,''));
-          const candidates=group.source==='rows'
-            ? group.rows.filter((row,i)=>displaySurfaceNumber(group,i)===id).map(surfaceIdentity)
-            : subsystemSurfaces(active,group).filter(surface=>surface.id===id).map(surface=>'route:'+surface.id);
-          if (candidates.length!==1) throw Error('The surface number is absent or ambiguous in this configuration.');
-          selectLensTarget({groupId:group.id,surfaceId:candidates[0]});
+          selectLensTarget(surfaceTarget(field));
         } else {
-          const resolved=resolveLensTarget(active,currentLensTarget());
+          const resolved=resolveLensTarget(active,selected);
           const family=resolved && asphereFamily(resolved.row);
           const power=/^A(\d+)$/i.exec(field);
           const index=power && (family==='even'||family==='odd') ? (Number(power[1])-(family==='even'?4:3))/2+1 : 0;
           const qcon=family==='qcon' && /^Q(?:CON)?(10|[1-9])$/i.exec(field);
-          const key=lensFieldByName(field) ?? (qcon?`coef${qcon[1]}` as LensField:Number.isInteger(index)&&index>=1&&index<=10?`coef${index}` as LensField:undefined);
+          const key=lensFieldByName(field) ?? (qcon?`coef${qcon[1]}` as LensField:power&&Number.isInteger(index)&&index>=(family==='even'?0:1)&&index<=10?`coef${index}` as LensField:undefined);
           if(['V','S','FIX'].includes(operation)) {
-            const target=currentLensTarget();
+            const target=selected;
             if(!target || !resolved || !key) throw Error('LDE で対応する面と数値項目を選択してください。');
             if(operation==='S' && value.toUpperCase()==='FOCUS' && parts.length===4){
               commitCellControl(active.id,target,key,{mode:'S',kind:'focus'});
@@ -232,7 +243,7 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
           }else{
             const scope=operation==='COMMON'?'common':operation==='OVERRIDE'?'override':operation==='RESET'?'reset':undefined;
             if (!scope || !key || extra.length || parts.length!==(scope==='reset'?3:4)) throw Error('HELP LDE');
-            commitLensValue(active.id,key,scope,scope==='reset'?undefined:parseLensValue(key,value));
+            commitLensValue(active.id,key,scope,scope==='reset'?undefined:parseLensValue(key,value),selected);
           }
         }
         append([{tone:'result',text:uiText('LDE operation applied')}]);
@@ -318,17 +329,19 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
   };
   const inputLines = input.split(/[;\n]/);
   const activeLine = inputLines[inputLines.length - 1] ?? '';
+  const scopedInput = surfaceInput(activeLine);
+  const commandInput = scopedInput?.command ?? activeLine;
   const completions = jsonInput || completionHidden ? [] : allCompletions && !activeLine.trim() ? COMMANDS.slice(0, 9) : getCommandCompletions(activeLine);
   const completionName = (command: typeof COMMANDS[number]) =>
-    [command.name, ...(command.aliases ?? [])].find(name => name.startsWith(activeLine.trim().toUpperCase())) ?? command.name;
+    [command.name, ...(command.aliases ?? [])].find(name => name.startsWith(commandInput.trim().toUpperCase())) ?? command.name;
   const activeSpec = useMemo(() => {
-    const name = activeLine.trim().split(/\s+/)[0]?.toUpperCase();
+    const name = commandInput.trim().split(/\s+/)[0]?.toUpperCase();
     if (/^S(?:\d+|O|I)$/.test(name)) return COMMANDS.find(c => c.name === 'S');
     return COMMANDS.find(c => c.name === name || c.aliases?.includes(name));
-  }, [activeLine]);
+  }, [commandInput]);
   const complete = (name: string) => {
     const boundary = Math.max(input.lastIndexOf('\n'), input.lastIndexOf(';')) + 1;
-    setInput(input.slice(0, boundary) + name + ' '); setCompletionIndex(-1); setCompletionHidden(true); setAllCompletions(false); focus();
+    setInput(input.slice(0, boundary) + (scopedInput ? scopedInput.selector+' ' : '') + name + ' '); setCompletionIndex(-1); setCompletionHidden(true); setAllCompletions(false); focus();
   };
   const recallHistory = (direction: number) => {
     const entries = history;
@@ -405,7 +418,7 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
         {tab === 'console' && <form className="command-editor" onSubmit={event => { event.preventDefault(); submit(); }}>
           {!!completions.length && <div className="command-completion" role="listbox" id="command-completions" aria-label={uiText("Command suggestions")}>{completions.map((command, i) => <button key={command.name} id={`command-completion-${i}`} type="button" role="option" aria-selected={completionIndex === i} className={completionIndex === i ? 'is-selected' : ''} onMouseDown={event => event.preventDefault()} onClick={() => complete(completionName(command))}><code>{completionName(command)}</code><span>{uiText(command.description)}</span><kbd>Tab</kbd></button>)}</div>}
           <label htmlFor="coopt-json-request" className="command-editor__prompt" title={`${uiText('Current surface')} S${session.surface}`}><span>›</span></label>
-          <textarea ref={inputRef} id="coopt-json-request" aria-label={uiText("Optical command input")} aria-describedby="command-input-hint" aria-controls={completions.length ? 'command-completions' : undefined} aria-expanded={!!completions.length} aria-autocomplete="list" aria-activedescendant={completionIndex >= 0 && completions.length ? `command-completion-${completionIndex}` : undefined} rows={Math.min(5, Math.max(1, input.split('\n').length))} value={input} readOnly={busy || json.busy} placeholder={selectedTransform ? `SUR ${selectedLabel}` : 'LIS  /  { "op": "catalog" }'} spellCheck={false} autoComplete="off" onChange={event => { setInput(event.target.value); setCompletionHidden(false); setCompletionIndex(-1); setAllCompletions(false); historyPosition.current = -1; }} onKeyDown={onEditorKeyDown} />
+          <textarea ref={inputRef} id="coopt-json-request" aria-label={uiText("Optical command input")} aria-describedby="command-input-hint" aria-controls={completions.length ? 'command-completions' : undefined} aria-expanded={!!completions.length} aria-autocomplete="list" aria-activedescendant={completionIndex >= 0 && completions.length ? `command-completion-${completionIndex}` : undefined} rows={Math.min(5, Math.max(1, input.split('\n').length))} value={input} readOnly={busy || json.busy} placeholder={selectedTransform ? `${selectedLabel} SUR` : 'LIS  /  { "op": "catalog" }'} spellCheck={false} autoComplete="off" onChange={event => { setInput(event.target.value); setCompletionHidden(false); setCompletionIndex(-1); setAllCompletions(false); historyPosition.current = -1; }} onKeyDown={onEditorKeyDown} />
           <button type="submit" id="coopt-json-run" className="command-editor__run" disabled={busy || json.busy || !input.trim()}>{uiText(busy || json.busy ? 'Running' : 'Run')}<kbd>↵</kbd></button>
         </form>}
         {tab === 'console' && <footer className="command-workspace__footer" id="command-input-hint"><span>{uiText(activeSpec ? activeSpec.description : 'Enter 実行 · Shift+Enter 改行 · Tab 補完 · ↑↓ 履歴 · Ctrl+R 履歴検索')}</span><span>{rows.length ? selectedLabel : uiText('No surface')} · mm / deg</span></footer>}

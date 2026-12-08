@@ -114,8 +114,7 @@ export function commitLensFlip(configId: ConfigurationId, groupId: string | unde
   },uiText('Flip lens') + ' S' + first + '–S' + last);
 }
 
-export function commitLensValue(configId: ConfigurationId, field: LensField, scope: LensScope, value?: LensValue) {
-  const selected = currentLensTarget();
+export function commitLensValue(configId: ConfigurationId, field: LensField, scope: LensScope, value?: LensValue, selected = currentLensTarget()) {
   if (!selected) throw Error('Select a subsystem surface in the Lens data editor.');
   commitSubsystemChange(project=>{
     if(String(project.activeConfigId)!==String(configId)) throw Error('The configuration changed. Select the surface again.');

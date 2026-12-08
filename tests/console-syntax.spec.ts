@@ -41,7 +41,7 @@ test('ASCII console and JSON commands preserve Japanese design data',async({page
   await page.getByRole('button',{name:'システムコンソール',exact:true}).click();
   const input=page.getByLabel('光学コマンド入力');
   await input.fill('HELP FLIP'); await input.press('Enter');
-  await expect(page.getByRole('log')).toContainText('FLIP S2 S4');
+  await expect(page.getByRole('log')).toContainText('S2..S4 FLIP');
 });
 
 test('completion and help offer letter commands in the Japanese interface',async({page})=>{
@@ -113,4 +113,57 @@ test('new wavelengths persist through direct reference selection, history replay
   expect(active.sourceSets[0].rows.map((r:any)=>[Number(r.wavelength),Boolean(r.primary)])).toEqual([
     [0.45,false],[0.58,true],[0.65,false],
   ]);
+});
+
+test('surface-first edits, completions, reference examples and even coefficients survive reload', async ({page}) => {
+  await page.goto('./');
+  await page.getByRole('button',{name:'表示',exact:true}).click();
+  await page.getByRole('button',{name:'システムコンソール',exact:true}).click();
+  const input = page.getByLabel('光学コマンド入力');
+  const log = page.getByRole('log');
+  await page.getByRole('tab',{name:'リファレンス',exact:true}).click();
+  await page.getByLabel('コマンドを検索').fill('RDY');
+  await page.getByRole('button',{name:'S1 RDY 1000',exact:true}).click();
+  await expect(input).toHaveValue('S1 RDY 1000');
+  await input.fill('S1 rd'); await input.press('Tab');
+  await expect(input).toHaveValue('S1 RDY ');
+  await input.fill('LEN NEW; S1 RDY 1000; S1 THI 5; S1 A2 0.01; S1 A4 -1e-5; S1 AEVEN 6 2e-8; S1 A24 1e-24; S1 SUR');
+  await input.press('Enter');
+  await expect(log).toContainText('A2=0.01');
+  await expect(log).toContainText('A24=1e-24');
+  await page.reload();
+  await page.waitForFunction(()=>typeof (window as any).coopt?.run==='function');
+  const result=await page.evaluate(()=>(window as any).coopt.run({op:'save'}));
+  const project=result.results[0].data.configurations;
+  const active=project.configurations.find((c:any)=>c.id===project.activeConfigId);
+  const row=active.opticalSubsystems.find((g:any)=>g.id==='sequential').rows[1];
+  expect(row).toMatchObject({radius:1000,thickness:5,surfType:'Aspheric even',coef0:0.01,coef1:-1e-5,coef2:2e-8,higherEven:{24:1e-24}});
+});
+
+test('WebAssembly traces the commanded even polynomial after saving it', async ({page}) => {
+  await page.goto('./');
+  await page.waitForFunction(()=>typeof (window as any).coopt?.run==='function');
+  const hits=await page.evaluate(async()=>{
+    const api=(window as any).coopt;
+    const response=await api.run({steps:[
+      {op:'command',text:'LEN NEW; S1 RDY 1000; S1 K -1; S1 A2 0.01; S1 A4 -1e-5; S1 A6 2e-8; S1 A24 1e-12'},
+      {op:'save'},
+    ]});
+    const project=response.results[1].data.configurations;
+    const active=project.configurations.find((c:any)=>c.id===project.activeConfigId);
+    const row=active.opticalSubsystems.find((g:any)=>g.id==='sequential').rows[1];
+    const wasm=await import(new URL('rust-wasm/pkg/surface_origins.js',document.baseURI).href);
+    await wasm.default();
+    const ray=new Float64Array([2,0,-5,0,0,1]);
+    return [row.radius,'INF'].map(radius=>{
+      const rows=JSON.stringify([{...row,radius}]);
+      const handle=wasm.register_trace_system_metadata_with_rows_json(rows,0.55,0);
+      return Array.from(wasm.trace_ray_batch_hit_point_cached(ray,1,0,1,handle));
+    });
+  });
+  const deviation=0.01*2**2-1e-5*2**4+2e-8*2**6+1e-12*2**24;
+  for(const [i,hit] of hits.entries()) {
+    expect(hit[0]).toBe(1);
+    expect(hit[4]).toBeCloseTo(deviation+(i===0?0.002:0),9);
+  }
 });

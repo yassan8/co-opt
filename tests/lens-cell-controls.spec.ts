@@ -101,8 +101,8 @@ test('native cell controls round-trip through the two sheets and console and dri
   await open('システムコンソール');
   const input=page.getByLabel('光学コマンド入力');
   const cmd=async(line:string)=>{await input.fill(line);await input.press('Enter');await expect(input).toHaveValue('');};
-  await cmd('LDE SYSTEM 単レンズ');await cmd('LDE SURFACE S1');await cmd('LDE FIX A4');await cmd('LDE V RADIUS');
-  await cmd('LDE SURFACE S2');await cmd('LDE S RADIUS S1 -1 0');
+  await cmd('LDE SYSTEM 単レンズ');await cmd('LDE SURFACE S1');await cmd('S1 LDE FIX A4');await cmd('S1 LDE V RDY');
+  await cmd('S2 LDE S RDY S1 -1 0');await cmd('LDE SURFACE S2');
   await cmd('LDE S THICKNESS FOCUS');
   await cmd('LDE SHOW');await expect(page.getByRole('log')).toContainText('S ← S1');
   await expect(page.getByRole('log')).toContainText('S FOCUS');

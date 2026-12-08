@@ -587,9 +587,9 @@ function updateCoefTitles(mode) {
   /** @type {Record<string, string>} */
   const titles = {};
   if (m === 'even') {
-    // Even asphere: coef1*r^2 + coef2*r^4 + ...
+    // The separate quadratic term is coef0; coef1..coef10 are A4..A22.
     for (let i = 1; i <= 10; i++) {
-      titles[`coef${i}`] = `A${2 * i}`;
+      titles[`coef${i}`] = `A${2 * i + 2}`;
     }
   } else if (m === 'odd') {
     // Odd asphere: coef1*r^3 + coef2*r^5 + ...
@@ -1366,6 +1366,7 @@ function buildAutoSemiDiaTraceCacheKey(opticalSystemRows, objectRows, imageSurfa
         ri: numOrToken(r?.rindex),
         ab: numOrToken(r?.abbe),
         co: numOrToken(r?.conic),
+        c0: numOrToken(r?.coef0), higherEven: r?.higherEven,
         c1: numOrToken(r?.coef1),
         c2: numOrToken(r?.coef2),
         c3: numOrToken(r?.coef3),

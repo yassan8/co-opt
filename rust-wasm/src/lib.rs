@@ -9,6 +9,8 @@ use std::cell::RefCell;
 use std::f64::consts::PI;
 use wasm_bindgen::prelude::*;
 
+#[path = "../../rust-shared/even_asphere.rs"]
+pub(crate) mod even_asphere;
 #[path = "../../rust-shared/nonsequential.rs"]
 mod nonsequential;
 
@@ -348,6 +350,10 @@ fn parse_finite_numeric_json(v: Option<&Value>) -> Option<f64> {
 }
 
 fn get_safe_radius_json(row: &Value) -> f64 {
+    even_asphere::vertex_radius(row, base_radius(row))
+}
+
+fn base_radius(row: &Value) -> f64 {
     let Some(obj) = row.as_object() else {
         return f64::INFINITY;
     };
@@ -2433,16 +2439,11 @@ fn vec3_scale(v: [f64; 3], s: f64) -> [f64; 3] {
 }
 
 fn aspheric_sag(r: f64, radius: f64, conic: f64, coefs: &[f64; 10], mode_odd: bool) -> f64 {
-    if !radius.is_finite() || radius == 0.0 {
-        return 0.0;
-    }
-
     let r2 = r * r;
-    let sqrt_term = 1.0 - (1.0 + conic) * r2 / (radius * radius);
-    if !sqrt_term.is_finite() || sqrt_term < 0.0 {
-        return 0.0;
-    }
-    let base = r2 / (radius * (1.0 + sqrt_term.sqrt()));
+    let c = if radius.is_finite() && radius != 0.0 { 1.0/radius } else { 0.0 };
+    let root = 1.0 - (1.0 + conic) * (r*c).powi(2);
+    if !root.is_finite() || root < 0.0 { return 0.0; }
+    let base = c * r2 / (1.0 + root.sqrt());
 
     let mut asphere = 0.0;
     if mode_odd {
@@ -2473,23 +2474,11 @@ fn aspheric_sag_derivative(
     coefs: &[f64; 10],
     mode_odd: bool,
 ) -> f64 {
-    if !radius.is_finite() || radius == 0.0 || r < EPS_R {
-        return 0.0;
-    }
-
-    let r2 = r * r;
-    let r2_over_r2 = r2 / (radius * radius);
-    let term = (1.0 + conic) * r2_over_r2;
-
-    let mut dzdr = 0.0;
-    if term < 1.0 {
-        let sqrt_term = (1.0 - term).sqrt();
-        let denominator = radius * (1.0 + sqrt_term);
-        let d_numerator = 2.0 * r;
-        let d_denominator = -radius * (1.0 + conic) * r / (radius * radius * sqrt_term);
-        dzdr = (d_numerator * denominator - r2 * d_denominator) / (denominator * denominator);
-    }
-
+    if r < EPS_R { return 0.0; }
+    let r2 = r*r;
+    let c = if radius.is_finite() && radius != 0.0 { 1.0/radius } else { 0.0 };
+    let root = 1.0 - (1.0 + conic)*(r*c).powi(2);
+    let mut dzdr = if root > 0.0 { c*r/root.sqrt() } else { 0.0 };
     if mode_odd {
         let mut r_power = r2; // r^2
         for (i, coef) in coefs.iter().enumerate() {
@@ -2768,6 +2757,7 @@ fn parse_params(params: &[f64]) -> (f64, f64, f64, [f64; 10]) {
 }
 
 fn intersect_aspheric_internal(
+    extra: &[f64],
     ray: &[f64],
     params: &[f64],
     mode_odd: bool,
@@ -2856,7 +2846,7 @@ fn intersect_aspheric_internal(
             let py = oy + dy * t;
             let pz = oz + dz * t;
             let r = (px * px + py * py).sqrt();
-            let sag = aspheric_sag(r, radius, conic, &coefs, mode_odd);
+            let sag = aspheric_sag(r, radius, conic, &coefs, mode_odd) + even_asphere::polynomial(r, extra, false);
             let f = pz - sag;
 
             if r <= semidia && f.abs() < last_valid_f.abs() {
@@ -2868,7 +2858,7 @@ fn intersect_aspheric_internal(
                 return t;
             }
 
-            let dzdr = aspheric_sag_derivative(r, radius, conic, &coefs, mode_odd);
+            let dzdr = aspheric_sag_derivative(r, radius, conic, &coefs, mode_odd) + even_asphere::polynomial(r, extra, true);
             let r_safe = if r > EPS_R { r } else { EPS_R };
             let d_fdt = dz - dzdr * (px * dx + py * dy) / r_safe;
 
@@ -2893,7 +2883,7 @@ fn intersect_aspheric_internal(
         let py = oy + dy * t;
         let pz = oz + dz * t;
         let r = (px * px + py * py).sqrt();
-        let sag = aspheric_sag(r, radius, conic, &coefs, mode_odd);
+        let sag = aspheric_sag(r, radius, conic, &coefs, mode_odd) + even_asphere::polynomial(r, extra, false);
         let f = pz - sag;
         if f.abs() < tol * 10.0 && r <= semidia * 1.1 {
             return t;
@@ -2915,7 +2905,7 @@ pub fn intersect_aspheric_rt10(
     max_iter: i32,
     tol: f64,
 ) -> f64 {
-    intersect_aspheric_internal(ray, params, mode_odd != 0, max_iter, tol)
+    intersect_aspheric_internal(&[], ray, params, mode_odd != 0, max_iter, tol)
 }
 
 #[wasm_bindgen]
@@ -2935,6 +2925,7 @@ pub fn intersect_aspheric_rt10_batch(
     for i in 0..ray_count {
         let offset = i * 6;
         let t = intersect_aspheric_internal(
+            &[],
             &rays[offset..offset + 6],
             params,
             mode_odd != 0,
@@ -3958,7 +3949,7 @@ pub fn trace_ray_batch_with_system_json(
                 }
             } else {
                 // Aspheric/spheric surface intersection
-                intersect_aspheric_internal(&ray_data, &params, false, 20, 1e-7)
+                intersect_aspheric_internal(&[], &ray_data, &params, false, 20, 1e-7)
             };
 
             if !t_intersect.is_finite() || t_intersect < EPS_R {
@@ -4254,6 +4245,7 @@ fn trace_single_ray_hit_point_with_meta_core_impl(
         let rect_half_w = row_params[p + 18];
         let rect_half_h = row_params[p + 19];
         let n2 = row_params[p + 20];
+        let extra = even_asphere::unpack(row_params, p);
         let qcon_nrad = row_params[p + 21];
         let qcon_offset = row_params[p + 22];
         let is_qcon = (flags & 64) != 0;
@@ -4398,6 +4390,7 @@ fn trace_single_ray_hit_point_with_meta_core_impl(
                 ip[3 + k] = coefs[k];
             }
             intersect_aspheric_internal(
+                extra,
                 &[lpx, lpy, lpz, ldx, ldy, ldz],
                 &ip,
                 is_odd_asphere,
@@ -4507,7 +4500,7 @@ fn trace_single_ray_hit_point_with_meta_core_impl(
             if r < EPS_R {
                 (0.0, 0.0, 1.0)
             } else {
-                let dzdr = aspheric_sag_derivative(r, radius, conic, &coefs, is_odd_asphere);
+                let dzdr = aspheric_sag_derivative(r, radius, conic, &coefs, is_odd_asphere) + even_asphere::polynomial(r, extra, true);
                 let nvec = normalize3(-dzdr * (hx / r), -dzdr * (hy / r), 1.0);
                 (nvec[0], nvec[1], nvec[2])
             }
@@ -4717,6 +4710,7 @@ fn trace_single_ray_hit_state_with_meta_core_direction(
         let rect_half_w = row_params[p + 18];
         let rect_half_h = row_params[p + 19];
         let n2 = row_params[p + 20];
+        let extra = even_asphere::unpack(row_params, p);
         let qcon_nrad = row_params[p + 21];
         let qcon_offset = row_params[p + 22];
         let is_qcon = (flags & 64) != 0;
@@ -4825,6 +4819,7 @@ fn trace_single_ray_hit_state_with_meta_core_direction(
                 ip[3 + k] = coefs[k];
             }
             intersect_aspheric_internal(
+                extra,
                 &[lpx, lpy, lpz, ldx, ldy, ldz],
                 &ip,
                 is_odd_asphere,
@@ -4914,7 +4909,7 @@ fn trace_single_ray_hit_state_with_meta_core_direction(
             if r < EPS_R {
                 (0.0, 0.0, 1.0)
             } else {
-                let dzdr = aspheric_sag_derivative(r, radius, conic, &coefs, is_odd_asphere);
+                let dzdr = aspheric_sag_derivative(r, radius, conic, &coefs, is_odd_asphere) + even_asphere::polynomial(r, extra, true);
                 let nvec = normalize3(-dzdr * (hx / r), -dzdr * (hy / r), 1.0);
                 (nvec[0], nvec[1], nvec[2])
             }
@@ -5388,7 +5383,7 @@ pub fn register_trace_system_metadata(
     let entry = TraceSystemMetadataCacheEntry {
         handle,
         row_meta: row_meta[..row_count * 4].to_vec(),
-        row_params: row_params[..row_count * 24].to_vec(),
+        row_params: row_params.to_vec(),
         row_origins: row_origins[..row_count * 3].to_vec(),
         row_inv_rots: row_inv_rots[..row_count * 9].to_vec(),
         row_rots: row_rots[..row_count * 9].to_vec(),
@@ -6217,8 +6212,7 @@ fn build_packed_meta_for_opd(
             .and_then(value_to_f64)
             .unwrap_or(f64::NAN);
         let is_plane = is_ideal_thin_lens
-            || !radius.is_finite()
-            || radius.abs() < 1e-12
+            || ((!radius.is_finite() || radius.abs() < 1e-12) && !even_asphere::has_shape(row))
             || surf_type.contains("plane");
 
         let mut flags = 0_i32;
@@ -6342,6 +6336,7 @@ fn build_packed_meta_for_opd(
             0.0
         };
         row_params[p + 20] = n2;
+        even_asphere::pack(row, &mut row_params, p);
 
         if surf_type.contains("qcon") {
             row_meta[m + 1] |= 64;
@@ -6723,8 +6718,7 @@ fn build_trace_packed_meta_for_wavelength(
             .and_then(value_to_f64)
             .unwrap_or(f64::NAN);
         let is_plane = is_ideal_thin_lens
-            || !radius.is_finite()
-            || radius.abs() < 1e-12
+            || ((!radius.is_finite() || radius.abs() < 1e-12) && !even_asphere::has_shape(row))
             || surf_type.contains("plane");
 
         let mut flags = 0_i32;
@@ -6848,6 +6842,7 @@ fn build_trace_packed_meta_for_wavelength(
             0.0
         };
         row_params[p + 20] = n2;
+        even_asphere::pack(row, &mut row_params, p);
 
         if surf_type.contains("qcon") {
             row_meta[m + 1] |= 64;
@@ -7170,9 +7165,7 @@ fn compute_object_surface_sag_native(rows: &[Value], x: f64, y: f64) -> f64 {
         return 0.0;
     };
 
-    let Some(radius) = parse_radius_from_row_native(first) else {
-        return 0.0;
-    };
+    let radius = parse_radius_from_row_native(first).unwrap_or(f64::INFINITY);
 
     let conic = get_field(first, "conic")
         .and_then(value_to_f64)
@@ -7191,7 +7184,7 @@ fn compute_object_surface_sag_native(rows: &[Value], x: f64, y: f64) -> f64 {
     let mode_odd = surf_type.contains("odd");
 
     let r = (x * x + y * y).sqrt();
-    let sag = aspheric_sag(r, radius, conic, &coefs, mode_odd);
+    let sag = aspheric_sag(r, radius, conic, &coefs, mode_odd) + even_asphere::polynomial(r, &even_asphere::terms(first), false);
     if sag.is_finite() {
         sag
     } else {
@@ -18725,6 +18718,26 @@ mod tests {
         assert_eq!(state[0], 1.0);
         assert!((point[4] + 0.5).abs() < 1.0e-12);
         assert!((state[4] + 0.5).abs() < 1.0e-12);
+    }
+
+    #[test]
+    fn packed_even_surface_intersection_matches_the_prescription() {
+        for radius in [serde_json::json!("INF"), serde_json::json!(1000)] {
+            let flat = radius.is_string();
+            let rows = vec![serde_json::json!({
+                "surfType":"Aspheric even","radius":radius,"conic":-1.0,
+                "coef0":0.01,"coef1":-1e-5,"higherEven":{"24":1e-24},
+                "material":"AIR","semidia":10.0,"thickness":0.0
+            })];
+            let packed = build_packed_meta_for_opd(&rows, 0.55, 0);
+            let expected = (if flat { 0.0 } else { 0.002 }) + 0.04 - 0.00016 + 1e-24 * 2.0_f64.powi(24);
+            let hit = trace_single_ray_hit_state_with_meta_core_direction(
+                &[2.0,0.0,-5.0,0.0,0.0,1.0], 0, 1.0, &packed.row_meta, &packed.row_params,
+                &packed.row_origins, &packed.row_inv_rots, &packed.row_rots, 1, false, 1.0,
+            );
+            assert_eq!(hit[0], 1.0);
+            assert!((hit[4]-expected).abs() < 1e-9, "hit={hit:?}, expected={expected}");
+        }
     }
 
     #[test]
