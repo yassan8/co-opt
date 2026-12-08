@@ -15,10 +15,11 @@ export function numberValue(v:string, infinity=false, positive=false, nonzero=fa
   return String(Number(v));
 }
 type Props = { caption: string; headings: string[]; ids?: number[]; rowLabels?: string[]; rowHeading?: string; literalHeadings?:boolean; cells: SheetCell[][]; apply: (changes: SheetEdit[]) => void;
+  onSelectRows?: (first:number,last:number)=>void;
   onValidityChange?: (valid:boolean)=>void;
   selectedRow: number; onSelectRow: (row: number) => void };
 
-export function LensSheet({ caption, headings, ids, rowLabels, rowHeading='Surface', literalHeadings=false, cells, apply, selectedRow, onSelectRow, onValidityChange }: Props) {
+export function LensSheet({ caption, headings, ids, rowLabels, rowHeading='Surface', literalHeadings=false, cells, apply, selectedRow, onSelectRow, onSelectRows, onValidityChange }: Props) {
   const headingText=(text:string)=>literalHeadings?text:uiText(text);
   const table = useRef<HTMLTableElement>(null);
   const digits=useEditorDecimalPlaces();
@@ -49,7 +50,10 @@ export function LensSheet({ caption, headings, ids, rowLabels, rowHeading='Surfa
   }
   const focus = (p:Point) => table.current?.querySelector<HTMLElement>('[data-pos="'+p.r+','+p.c+'"]')?.focus();
   function select(p:Point,extend=false) {
-    const next=pos(p); setActive(next); if (!extend) setAnchor(next); focus(next);
+    const next=pos(p); setActive(next); if (!extend) setAnchor(next);
+    const first = extend ? anchor.r : next.r;
+    onSelectRows?.(Math.min(first,next.r),Math.max(first,next.r));
+    focus(next);
   }
   function write(changes:SheetEdit[]) {
     try {
@@ -101,7 +105,7 @@ export function LensSheet({ caption, headings, ids, rowLabels, rowHeading='Surfa
     }}>
       <caption>{caption}</caption><thead><tr><th scope="col">{uiText(rowHeading)}</th>{headings.map(h=><th key={h} scope="col">{headingText(h)}</th>)}</tr></thead>
       <tbody onMouseUp={()=>{dragging.current=false;}}>{cells.map((row,r)=><tr key={r} data-subsystem-surface={ids?.[r]} className={r===active.r?'is-selected':''}>
-        <th scope="row" onClick={()=>select({r,c:0})}>{rowLabels?.[r]??'S'+ids?.[r]}</th>{row.map((cell,c)=>{
+        <th scope="row" onClick={e=>select({r,c:0},e.shiftKey)}>{rowLabels?.[r]??'S'+ids?.[r]}</th>{row.map((cell,c)=>{
           const p={r,c}, selected=r===active.r&&c===active.c, edit=selected&&draft!==null&&draftRow.current===r;
           const label=(rowLabels?.[r]??'S'+ids?.[r])+' '+headingText(headings[c]);
           const address=cell.address;

@@ -1,0 +1,117 @@
+import { expect, test } from '@playwright/test';
+import { flipLensRange } from '../data/lens-flip';
+import { calculateParaxialData } from '../raytracing/core/ray-paraxial';
+import { resolvePickups } from '../data/lens-cell-controls';
+import { displaySurfaceNumber, lensSurface } from '../data/optical-subsystems';
+
+function fixture() {
+  const rows = [lensSurface(0,'Object'),
+    {...lensSurface(1), radius:50, material:'N-BK7', rindex:1.52, abbe:64, thickness:5, comment:'front',semidia:10},
+    {...lensSurface(2,'Stop'), radius:-30, material:'F2', rindex:1.62, abbe:36, thickness:3, comment:'cement',semidia:9},
+    {...lensSurface(3), radius:-90, material:'AIR', thickness:28, comment:'rear', semidia:8,surfType:'Aspheric even',conic:-0.5,coef1:0.00002},
+    lensSurface(4,'Image')].map((row,i)=>({...row,configurationSurfaceId:'face'+i,surfaceNumber:5+i}));
+  const group = {id:'test-lens', source:'rows', name:'Doublet',rows,visible:true,positionMm:[0,0,0],rotationDeg:[0,0,0]};
+  const config = {id:1,name:'Test',metadata:{locked:false},source:[],object:[],systemData:{},opticalSubsystems:[group],opticalSystem:[]} as any;
+  return config;
+}
+const flipped = [['rear',90,3,'F2'],['cement',30,5,'N-BK7'],['front',-50,28,'AIR']];
+const original = [['front',50,5,'N-BK7'],['cement',-30,3,'F2'],['rear',-90,28,'AIR']];
+const prescription = (rows:any[]) => rows.slice(1,4).map(r=>[r.comment,r.radius,r.thickness,r.material]);
+
+test('flip transports gaps, surface shapes, pickups and scenario overrides',()=>{
+  const c=fixture(), rows=c.opticalSubsystems[0].rows;
+  rows[1].lensCellControls={thickness:{mode:'V'}};
+  rows[2].lensCellControls={radius:{mode:'S',sourceId:'face1',scale:-0.5,offset:-5}};
+  rows[3].lensCellControls={thickness:{mode:'S',sourceId:'face1',scale:5,offset:3}};
+  rows[3].configurationLensValues={'even:coef1':{common:0.00002}};
+  c.scenarios=[{overrides:{'test-lens/face1.thickness':7,'test-lens/face3.coef1':0.00007}}];
+  const baseline=structuredClone(c);
+  flipLensRange(c,'test-lens',6,8);
+  resolvePickups(c);
+  expect(prescription(rows)).toEqual(flipped);
+  expect(rows[1]).toMatchObject({semidia:8,rindex:1.62,abbe:36,coef1:-0.00002,conic:-0.5,configurationLensValues:{'even:coef1':{common:0.00002,override:-0.00002}}});
+  expect(rows[2]).toMatchObject({semidia:9,'object type':'Stop',rindex:1.52,abbe:64,lensCellControls:{thickness:{mode:'V'},radius:{scale:-0.5,offset:5}}});
+  expect(rows[3]).not.toHaveProperty('rindex');
+  expect(rows[3].lensCellControls.thickness.sourceId).toBe('face2');
+  expect(c.scenarios[0].overrides).toEqual({'test-lens/face2.thickness':7,'test-lens/face3.coef1':-0.00007});
+  flipLensRange(c,'test-lens',6,8);
+  resolvePickups(c);
+  expect(c).toEqual(baseline);
+});
+
+test('an asymmetric doublet has the same effective focal length and a different back focal distance after flipping',()=>{
+  const c=fixture(), rows=c.opticalSubsystems[0].rows;
+  rows[0].thickness='INF';
+  const before=calculateParaxialData(rows,0.5875618);
+  flipLensRange(c,'test-lens',6,8);
+  const after=calculateParaxialData(rows,0.5875618);
+  expect(Number.isFinite(before.focalLength)).toBe(true);
+  expect(after.focalLength).toBeCloseTo(before.focalLength,8);
+  expect(Math.abs(after.backFocalLength-before.backFocalLength)).toBeGreaterThan(0.05);
+});
+
+test('invalid ranges are atomic and subgroups retain their surface numbers',()=>{
+  const c=fixture(), g=c.opticalSubsystems[0];
+  for(const range of [[5,7],[7,9],[8,6],[6,6]]) {
+    const before=structuredClone(c);
+    expect(()=>flipLensRange(c,g.id,...range as [number,number])).toThrow();
+    expect(c).toEqual(before);
+  }
+  g.rows=g.rows.slice(1,-1);
+  flipLensRange(c,g.id,6,8);
+  expect(displaySurfaceNumber(g,0)).toBe(6);
+  expect(g.rows[0].surfaceNumber).toBe(8);
+  expect(prescription([{},...g.rows,{}])).toEqual(flipped);
+  g.rows[1].tiltX=12;
+  const before=structuredClone(c);
+  expect(()=>flipLensRange(c,g.id,6,8)).toThrow();
+  expect(c).toEqual(before);
+});
+
+test.use({locale:'ja-JP'});
+test('LDE and console flip the same surfaces and undo restores the saved prescription',async({page})=>{
+  await page.goto('./');
+  await page.waitForFunction(()=>typeof (window as any).__loadAllDataObjectIntoApp==='function');
+  const c=fixture();
+  const other={...structuredClone(c),id:2,name:'Other'};
+  await page.evaluate(async configurations=>{
+    await (window as any).__loadAllDataObjectIntoApp({configurations:{activeConfigId:1,configurations,systemRequirements:[],meritFunction:[],optimizationRules:{}}});
+  },[c,other]);
+  const nav=page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
+  if(await nav.isVisible()) await nav.click();
+  await page.locator('.win-tree-leaf').filter({hasText:/^設計意図$/}).click();
+  const lens=page.getByRole('region',{name:'レンズデータエディタ',exact:true});
+  const row=(i:number)=>lens.locator('tr[data-subsystem-surface="'+i+'"]');
+  await row(6).getByRole('rowheader').click();
+  await row(8).getByRole('rowheader').click({modifiers:['Shift']});
+  await lens.getByRole('button',{name:'レンズフリップ…'}).click();
+  const form=lens.getByRole('form',{name:'レンズを反転'});
+  await expect(form.getByLabel('開始面')).toHaveValue('6');
+  await expect(form.getByLabel('終了面')).toHaveValue('8');
+  await form.getByRole('button',{name:'レンズを反転'}).click();
+  await expect(row(6)).toContainText('rear');
+  const snapshot=async()=>await page.evaluate(async()=>{
+    const saved=await (window as any).coopt.run({op:'save'});
+    return saved.results[0].data.configurations.configurations.map((c:any)=>c.opticalSubsystems[0].rows);
+  });
+  const command=(text:string)=>page.evaluate(async text=>{
+    const r=await (window as any).coopt.run({op:'command',text});
+    if (!r.ok) throw Error(r.error);
+  },text);
+  let rows=await snapshot();
+  expect(prescription(rows[0])).toEqual(flipped);
+  expect(prescription(rows[1])).toEqual(original);
+  await command('UNDO');
+  expect(prescription((await snapshot())[0])).toEqual(original);
+  await command('FLIP S6 S8');
+  expect((await snapshot())[0]).toEqual(rows[0]);
+  await command('LDE FLIP S6..S8');
+  expect(prescription((await snapshot())[0])).toEqual(original);
+  await command('UNDO');
+  expect(prescription((await snapshot())[0])).toEqual(flipped);
+  await command('REDO');
+  expect(prescription((await snapshot())[0])).toEqual(original);
+  await page.reload();
+  await page.waitForFunction(()=>typeof (window as any).coopt?.run==='function');
+  expect(prescription((await snapshot())[0])).toEqual(original);
+});

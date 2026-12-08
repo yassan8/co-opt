@@ -28,8 +28,9 @@ export const COMMANDS: CommandSpec[] = [
   spec('LEN', 'LEN NEW / LEN', '新しいレンズを別の構成として作成。以前の構成も保持。', 'レンズ'),
   spec('TIT', "TIT 'Lens title'", 'レンズ名を設定。引用符の中の空白や ; ! も保持。', 'レンズ', '共通', ['TITLE']),
   spec('S', 'S1 50 5 N-BK7 / S1 / S 50 5 N-BK7', 'Sn は面を選択・上書き。S は現在位置に面を挿入。', '面編集'),
-  spec('LDE', 'LDE SYSTEM <name> / LDE SURFACE S1 / LDE SHOW / LDE V RADIUS / LDE S RADIUS S1 -1 0 / LDE S THICKNESS FOCUS / LDE FIX RADIUS / LDE OPTIMIZE / LDE OPTIMIZE CONNECTED / LDE COMMON A4 0.0001 / LDE OVERRIDE THICKNESS 25 / LDE RESET THICKNESS / LDE CLEAR',
+  spec('LDE', 'LDE SYSTEM <name> / LDE SURFACE S1 / LDE SHOW / LDE FLIP S2 S4 / LDE V RADIUS / LDE S RADIUS S1 -1 0 / LDE S THICKNESS FOCUS / LDE FIX RADIUS / LDE OPTIMIZE / LDE OPTIMIZE CONNECTED / LDE COMMON A4 0.0001 / LDE OVERRIDE THICKNESS 25 / LDE RESET THICKNESS / LDE CLEAR',
     '光学系・面を選び、数値の編集、固定・可変・ソルブの設定、設計要件に対する最適化を行います。', '面編集', 'co-opt'),
+  spec('FLIP', 'FLIP S2 S4 / FLIP S2..S4 / LDE FLIP S2 S4', '選択中の光学系の指定面範囲を前後反転します。', '面編集', 'co-opt'),
   spec('INS', 'INS S2 / INS S2..4', '指定面の直前に平面を挿入。', '面編集'),
   spec('DEL', 'DEL S2 / DEL S2..4', '指定した面を削除。物面と像面は保護。', '面編集'),
   spec('RDY', 'RADIUS S1 50 / RDY S1 50 / RDY S1..3 50', 'Y曲率半径 [mm]。0・INF・1e11以上は平面。', '面編集', '共通', ['RADIUS']),
@@ -244,7 +245,7 @@ export interface CommandServices {
   resolveGlass: (name: string) => string;
   paraxial: (document: LensDocument) => ParaxialResult | null;
 }
-export type CommandAction = { kind: 'evaluate'; operand: string; parameters: Record<string, string> } | { kind: 'analysis' | 'legacy' | 'undo' | 'redo' | 'clear' | 'pupilSampling'; value?: string }
+export type CommandAction = { kind: 'flip'; first: number; last: number } | { kind: 'evaluate'; operand: string; parameters: Record<string, string> } | { kind: 'analysis' | 'legacy' | 'undo' | 'redo' | 'clear' | 'pupilSampling'; value?: string }
 export interface CommandPlan {
   document: LensDocument;
   session: CommandSession;
@@ -294,7 +295,7 @@ export function planCommands(input: string, original: LensDocument, previousSess
       let name = rawName.toUpperCase();
       const definition = COMMANDS.find(c => c.name === name || c.aliases?.includes(name));
       if (definition) name = definition.name;
-      if (commands.length > 1 && ['UNDO', 'REDO', 'CLS'].includes(name)) throw new Error(`${name} は単独で実行してください。`);
+      if (commands.length > 1 && ['UNDO', 'REDO', 'CLS', 'FLIP'].includes(name)) throw new Error(`${name} は単独で実行してください。`);
       if (name === 'HELP') {
         argsCount(args, 0, 1);
         const match = args[0] ? COMMANDS.find(c => c.name === args[0].toUpperCase() || c.aliases?.includes(args[0].toUpperCase())) : null;
@@ -304,6 +305,10 @@ export function planCommands(input: string, original: LensDocument, previousSess
           if (match.name === 'ANALYSIS') message(WIN_ANALYSIS_ITEMS.map(item => item.value).join(', '));
           if (match.name === 'WAV' || match.name === 'OPD') message('従来診断のオプション: detail=1 / chief=stop|entrance|transmitted / point=chief|paraxial|target。WAV: grid、mode=raw|piston|piston-tilt、wl=µm,...、wt=weight,...。');
         } else message(COMMANDS.map(c => `${c.name.padEnd(6)} ${text(c.description)}`).join('\n'));
+      } else if (name === 'FLIP') {
+        const range = /^S(\d+)(?:\s+S|\.\.S?)(\d+)$/i.exec(args.join(' '));
+        if (!range) throw Error('FLIP S2 S4 / FLIP S2..S4');
+        plan.actions.push({kind:'flip', first:Number(range[1]), last:Number(range[2])});
       } else if (name === 'COMPAT') { argsCount(args, 0); plan.messages.push(...COMPATIBILITY_NOTES.map(text)); }
       else if (name === 'MODE') {
         throw new Error('入力方式は統一されています。MODE 行を削除し、波長には nm / µm を明示できます。');

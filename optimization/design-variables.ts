@@ -40,13 +40,13 @@ function normalizeMaybeNumber(value) {
 
 // Encode each owner independently so file-supplied IDs cannot collide with the field delimiter.
 const keyPart = (value: string) => encodeURIComponent(value).replace(/\./g, '%2E');
-const rowOwner = (group, row) => keyPart(group.id) + '/' + keyPart(surfaceIdentity(row));
+export const prescriptionRowOwner = (groupId:string, surfaceId:string) => keyPart(groupId) + '/' + keyPart(surfaceId);
 
 function* prescriptionParameters(config) {
   for (const group of config?.opticalSubsystems ?? []) {
     if (group.source !== 'rows') continue;
     for (const row of group.rows) {
-      const owner = rowOwner(group, row);
+      const owner = prescriptionRowOwner(group.id, surfaceIdentity(row));
       for (const key of lensFields) {
         if (!supportsLensField(row, key)) continue;
         const control = cellControl(row, key);

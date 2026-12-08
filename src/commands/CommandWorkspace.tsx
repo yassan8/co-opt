@@ -13,7 +13,7 @@ import {
   browserCommandServices, setMeasurementMirrorOffset, commitCommandPlan, readCommandDocument, runCommandUndo,
 } from './browser-command-host.ts';
 import { refreshCommandSnapshot as refresh, useCommandSnapshot } from './command-surface-model.ts';
-import { commitCellControl, commitLensValue, currentLensTarget, firstLensTarget, selectLensTarget, useLensTarget } from '../app/configuration-lens-session';
+import { commitCellControl, commitLensFlip, commitLensValue, currentLensTarget, firstLensTarget, selectLensTarget, useLensTarget } from '../app/configuration-lens-session';
 import { cellControl } from '../../data/lens-cell-controls';
 import { getActiveConfiguration } from '../../data/table-configuration';
 import { asphereFamily, lensFieldByName, lensFields, lensValue, lensValueState, parseLensValue, resolveLensTarget, supportsLensField, surfaceIdentity, type LensField } from '../../data/configuration-lens-values';
@@ -127,7 +127,8 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
     let analysisOpened = false;
     try {
       window.__cooptFlushPendingRowsToBlocks?.();
-      const scoped = /^LDE(?:\s|$)/i.test(raw.trim());
+      const commandText = raw.trim().replace(/^LDE\s+(?=FLIP(?:\s|$))/i,'');
+      const scoped = /^LDE(?:\s|$)/i.test(commandText);
       if (scoped) {
         const parts = raw.trim().split(/\s+/);
         const [,action='',field='',value='',...extra]=parts;
@@ -237,7 +238,7 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
         refresh();
         return;
       }
-      const plan = planCommands(raw, current.document, sessionRef.current, { ...browserCommandServices, text: commandMessage });
+      const plan = planCommands(commandText, current.document, sessionRef.current, { ...browserCommandServices, text: commandMessage });
       if (currentLensTarget() && currentLensTarget()?.groupId !== 'sequential' && plan.changed) throw Error('Use an LDE command for the selected subsystem surface, or LDE CLEAR to edit the main prescription.');
       await commitCommandPlan(plan, current.configId);
       designCommitted = plan.changed;
@@ -245,7 +246,10 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
       if(currentLensTarget() && plan.messages.length) append([{text:uiText('Main prescription output'),tone:'notice'}]);
       append(plan.messages.map(text => ({ text, tone: 'result' })));
       for (const action of plan.actions) {
-        if (action.kind === 'pupilSampling') {
+        if (action.kind === 'flip') {
+          commitLensFlip(current.configId,currentLensTarget()?.groupId,action.first,action.last);
+          append([{tone:'result',text:uiText('Flip lens') + ' · S' + action.first + '–S' + action.last}]);
+        } else if (action.kind === 'pupilSampling') {
           if (action.value !== undefined) writePupilSampling(action.value);
           append([{ tone: 'result', text: `OPTION PUPIL = ${readPupilSampling() ?? 'AUTO'}` }]);
         } else if (action.kind === 'evaluate') {

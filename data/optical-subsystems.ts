@@ -21,7 +21,7 @@ export type OpticalSubsystem = {
   visible: boolean;
 } & (
     | { source: 'route'; setting: number; first: number; last: number }
-    | { source: 'rows'; rows: Configuration['opticalSystem']; positionMm: Coordinates; rotationDeg: Coordinates; pathId?: string; rootTransformVariables?: Record<string, unknown> }
+    | { source: 'rows'; firstSurfaceNumber?: number; rows: Configuration['opticalSystem']; positionMm: Coordinates; rotationDeg: Coordinates; pathId?: string; rootTransformVariables?: Record<string, unknown> }
   );
 
 /** Common entrance and exit sections have one owner. Branch paths share their boundary vertices. */
@@ -113,7 +113,7 @@ export function createRowSubsystem(name: string, rows: RowSubsystem['rows']): Ro
 
 /** The first imported face anchors the displayed sequence. Source numbers remain provenance. */
 export function displaySurfaceNumber(group: RowSubsystem, index: number): number {
-  return Number(group.rows[0]?.surfaceNumber ?? 0) + index;
+  return Number(group.firstSurfaceNumber ?? group.rows[0]?.surfaceNumber ?? 0) + index;
 }
 
 export function surfaceIdentity(row: RowSubsystem['rows'][number]): string {
