@@ -7,7 +7,7 @@ import { uiText, getUiLanguage } from '../shared/ui-language';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { readPupilSampling, writePupilSampling } from './pupil-sampling.ts';
 import {
-  COMMANDS, COMPATIBILITY_NOTES, CommandError, parseCommands, commandUsage, getCommandCompletions,
+  COMMANDS, COMPATIBILITY_NOTES, CommandError, parseCommands, getCommandCompletions,
   coordinateTransformSummary, planCommands, singletExample, surfaceLabel, type CommandSession, type CommandSpec,
 } from './command-engine.ts';
 import {
@@ -30,19 +30,15 @@ type Tab = 'console' | 'reference' | 'history';
 function stored<T>(key: string, fallback: T): T { try { return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback; } catch { return fallback; } }
 const catalogExample = '{ "op": "catalog" }';
 function CommandReferenceEntry({command, onInsert}: {command: CommandSpec; onInsert: (text: string) => void}) {
-  const japanese = getUiLanguage() === 'ja';
-  const localizedForms = commandUsage(command, japanese).split(' / ');
-  const [first, ...others] = new Set([...localizedForms, ...command.usage.split(' / ')]);
   return <div className="command-reference__entry">
-    <button type="button" className="command-reference__primary" onClick={() => onInsert(first)}>
-      <code>{first}</code>
-      <small>{japanese && command.name + ' · '}{uiText(command.compatibility)}</small>
-      <span>{uiText(command.description)}</span>
-    </button>
-    {others.length > 0 && <details>
-      <summary>{uiText('Other command forms')}</summary>
-      {others.map(form => <button type="button" key={form} onClick={() => onInsert(form)}><code>{form}</code></button>)}
-    </details>}
+    <div className="command-reference__forms" role="group" aria-label={command.name}>
+      {command.usage.split(' / ').map(form =>
+        <button type="button" key={form} onClick={() => onInsert(form)}><code>{form}</code></button>
+      )}
+    </div>
+    <div className="command-reference__caption">
+      <span>{uiText(command.description)}</span><small>{uiText(command.compatibility)}</small>
+    </div>
   </div>;
 }
 
@@ -324,7 +320,7 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
   const activeLine = inputLines[inputLines.length - 1] ?? '';
   const completions = jsonInput || completionHidden ? [] : allCompletions && !activeLine.trim() ? COMMANDS.slice(0, 9) : getCommandCompletions(activeLine);
   const completionName = (command: typeof COMMANDS[number]) =>
-    !activeLine.trim() && getUiLanguage()==='ja' ? command.aliases!.at(-1)! : [command.name, ...(command.aliases ?? [])].find(name => name.startsWith(activeLine.trim().toUpperCase())) ?? command.name;
+    [command.name, ...(command.aliases ?? [])].find(name => name.startsWith(activeLine.trim().toUpperCase())) ?? command.name;
   const activeSpec = useMemo(() => {
     const name = activeLine.trim().split(/\s+/)[0]?.toUpperCase();
     if (/^S(?:\d+|O|I)$/.test(name)) return COMMANDS.find(c => c.name === 'S');
@@ -357,7 +353,7 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
       if (completionIndex >= 0 && completions[completionIndex]) complete(completionName(completions[completionIndex])); else submit();
     }
   };
-  const filteredCommands = COMMANDS.filter(command => `${command.name} ${commandUsage(command,true)} ${command.usage} ${uiText(command.description)}`.toLowerCase().includes(filter.toLowerCase()));
+  const filteredCommands = COMMANDS.filter(command => `${command.name} ${(command.aliases ?? []).join(' ')} ${command.usage} ${uiText(command.description)}`.toLowerCase().includes(filter.toLowerCase()));
   const filteredHistory = history.filter(entry => entry.command.toLowerCase().includes(filter.toLowerCase()));
   const lens = snapshot.document;
   const rows = lens.rows.slice(0, snapshot.surfaceCount);
@@ -395,7 +391,7 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
         <div className="command-workspace__content" role="tabpanel" id={`command-panel-${tab}`} aria-labelledby={`command-tab-${tab}`}>
           {tab === 'console' && (showJson ? <JsonCommandResult job={json} /> : output)}
 
-          {tab === 'reference' && <div className="command-reference"><div className="command-reference__heading"><input aria-label={uiText("Search commands")} placeholder={uiText("Search by command or purpose…")} value={filter} onChange={event => setFilter(event.target.value)} /><button onClick={() => setDraft(getUiLanguage()==='ja'?'互換範囲':'COMPAT')}>{uiText("Check compatibility")}</button></div>
+          {tab === 'reference' && <div className="command-reference"><div className="command-reference__heading"><input aria-label={uiText("Search commands")} placeholder={uiText("Search by command or purpose…")} value={filter} onChange={event => setFilter(event.target.value)} /><button onClick={() => setDraft('COMPAT')}>{uiText("Check compatibility")}</button></div>
             <div className="command-reference__examples"><button onClick={() => setDraft(singletExample())}>{uiText("Singlet example ↗")}</button><button onClick={() => setDraft(catalogExample)}>{uiText("JSON command list")}</button></div>
             <div className="command-reference__warning">{uiText("Specify wavelengths in nm or µm. Without units, values below 10 mean µm and values of 100 or more mean nm. Dimensions are in mm.")}</div>
             <div className="command-reference__list">{filteredCommands.map(command => <CommandReferenceEntry key={command.name} command={command} onInsert={setDraft}/>)}{!filteredCommands.length && <p>{uiText("No matching commands.")}</p>}</div>

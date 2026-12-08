@@ -1,6 +1,4 @@
-import { operandId } from './japanese-commands.ts';
 import { operandNamesJa } from '../shared/operand-names-ja.ts';
-import { uiMessages } from '../shared/ui-messages.ts';
 import { COMMANDS } from './command-engine.ts';
 import { WIN_ANALYSIS_GROUPS } from '../app/analysis-menu.ts';
 
@@ -20,7 +18,6 @@ const operationNamesJa = {
   view:'画面', controls:'操作項目', read:'読み取り', set:'値設定', click:'クリック', key:'キー入力',
   pointer:'ポインター', file:'ファイル', wait:'待機',
 };
-const operationIds = new Map(Object.entries(operationNamesJa).map(([id,label])=>[label,id]));
 export const calculators = {
   'spot':'runNativeSpotRaytrace', 'spherical-aberration':'runNativeSphericalAberration',
   'chief-ray-angle':'runNativeChiefRayAngle', 'paraxial':'runNativeParaxialMetrics', 'seidel':'runNativeSeidel',
@@ -44,14 +41,6 @@ export function run(request, options = {}) {
     job = structuredClone(request?.op ? {steps:[request]} : request);
     if (!Array.isArray(job?.steps) || !job.steps.length) throw Error('Expected a nonempty steps array');
     for (const step of job.steps) {
-      if (step && typeof step==='object') {
-        step.op=operationIds.get(step.op) ?? step.op;
-        if(step.op==='operand' && typeof step.name==='string') step.name=operandId(step.name);
-        if(step.op==='analyze') {
-          const item=WIN_ANALYSIS_GROUPS.flatMap(group=>group.items).find(item=>uiMessages[item.label]===step.name && step.name);
-          if(item) step.name=item.value;
-        }
-      }
       if (!step || !Object.hasOwn(operations,step.op)) throw Error('Unknown Web operation: ' + step?.op);
     }
   } catch (error) { return Promise.resolve({version:1,ok:false,error:String(error?.message ?? error)}); }

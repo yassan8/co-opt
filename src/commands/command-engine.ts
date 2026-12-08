@@ -1,6 +1,4 @@
 import { operandNamesJa } from '../shared/operand-names-ja.ts';
-import { uiMessages } from '../shared/ui-messages.ts';
-import { alternateCommandNames, commandNamesJa, commandTokens, japaneseUsage } from './japanese-commands.ts';
 import { isCoordTransSurface } from '../../raytracing/core/ray-paraxial.ts';
 import { WIN_ANALYSIS_ITEMS } from '../app/analysis-menu.ts';
 import { parsePupilSampling } from './pupil-sampling.ts';
@@ -26,23 +24,23 @@ export interface CommandSpec {
   group: 'レンズ' | '面編集' | '条件' | '解析' | '操作';
   compatibility: '共通' | 'OpTaliX' | 'CODE V' | 'co-opt';
 }
-const spec = (name: string, usage: string, description: string, group: CommandSpec['group'], compatibility: CommandSpec['compatibility'] = '共通', aliases?: string[]): CommandSpec => ({ name, usage, description, group, compatibility, aliases: [...(aliases ?? []),...(alternateCommandNames[name] ?? []),commandNamesJa[name]] });
+const spec = (name: string, usage: string, description: string, group: CommandSpec['group'], compatibility: CommandSpec['compatibility'] = '共通', aliases?: string[]): CommandSpec => ({ name, usage, description, group, compatibility, aliases: aliases ?? [] });
 export const COMMANDS: CommandSpec[] = [
   spec('LEN', 'LEN NEW / LEN', '新しいレンズを別の構成として作成。以前の構成も保持。', 'レンズ'),
   spec('TIT', "TIT 'Lens title'", 'レンズ名を設定。引用符の中の空白や ; ! も保持。', 'レンズ', '共通', ['TITLE']),
   spec('S', 'S1 50 5 N-BK7 / S1 / S 50 5 N-BK7', 'Sn は面を選択・上書き。S は現在位置に面を挿入。', '面編集'),
-  spec('LDE', 'LDE SYSTEM <name> / LDE SURFACE S1 / LDE SHOW / LDE FLIP S2 S4 / LDE V RADIUS / LDE S RADIUS S1 -1 0 / LDE S THICKNESS FOCUS / LDE FIX RADIUS / LDE OPTIMIZE / LDE OPTIMIZE CONNECTED / LDE COMMON A4 0.0001 / LDE OVERRIDE THICKNESS 25 / LDE RESET THICKNESS / LDE CLEAR',
+  spec('LDE', 'LDE SHOW / LDE SYSTEM <name> / LDE SURFACE S1 / LDE FLIP S2 S4 / LDE V RADIUS / LDE S RADIUS S1 -1 0 / LDE S THICKNESS FOCUS / LDE FIX RADIUS / LDE OPTIMIZE / LDE OPTIMIZE CONNECTED / LDE COMMON A4 0.0001 / LDE OVERRIDE THICKNESS 25 / LDE RESET THICKNESS / LDE CLEAR',
     '光学系・面を選び、数値の編集、固定・可変・ソルブの設定、設計要件に対する最適化を行います。', '面編集', 'co-opt'),
   spec('FLIP', 'FLIP S2 S4 / FLIP S2..S4 / LDE FLIP S2 S4', '選択中の光学系の指定面範囲を前後反転します。', '面編集', 'co-opt'),
   spec('INS', 'INS S2 / INS S2..4', '指定面の直前に平面を挿入。', '面編集'),
   spec('DEL', 'DEL S2 / DEL S2..4', '指定した面を削除。物面と像面は保護。', '面編集'),
-  spec('RDY', 'RADIUS S1 50 / RDY S1 50 / RDY S1..3 50', 'Y曲率半径 [mm]。0・INF・1e11以上は平面。', '面編集', '共通', ['RADIUS']),
+  spec('RDY', 'RDY S1 50 / RDY S1..3 50 / RADIUS S1 50', 'Y曲率半径 [mm]。0・INF・1e11以上は平面。', '面編集', '共通', ['RADIUS']),
   spec('CUY', 'CUY S1 0.02', 'Y曲率 [1/mm]。0 は平面。', '面編集'),
-  spec('THI', 'THICKNESS S1 5 / THI S1 5', '面の後の間隔 [mm]。THI SO INF で無限遠物体。', '面編集', '共通', ['THICKNESS']),
+  spec('THI', 'THI S1 5 / THICKNESS S1 5', '面の後の間隔 [mm]。THI SO INF で無限遠物体。', '面編集', '共通', ['THICKNESS']),
   spec('TIN', 'TIN S1 0.5', '面間隔を指定量だけ加算 [mm]。', '面編集', 'OpTaliX'),
-  spec('GLA', 'GLASS S1 N-BK7 / GLA S1 N-BK7 / GLA S2 AIR', '面の後の媒質。空の値は AIR。ガラス名を照合。', '面編集', '共通', ['GL1', 'GLASS']),
+  spec('GLA', 'GLA S1 N-BK7 / GLA S2 AIR / GLASS S1 N-BK7', '面の後の媒質。空の値は AIR。ガラス名を照合。', '面編集', '共通', ['GL1', 'GLASS']),
   spec('STO', 'STO S1', '開口絞りの面を指定。曲面と同一位置の絞りも可。', '面編集'),
-  spec('CIR', 'APERTURE_RADIUS S1 10 / CIR S1 10', '円形開口の半径 [mm]。', '面編集', 'CODE V', ['APERTURE_RADIUS']),
+  spec('CIR', 'CIR S1 10 / APERTURE_RADIUS S1 10', '円形開口の半径 [mm]。', '面編集', 'CODE V', ['APERTURE_RADIUS']),
   spec('K', 'K S1 -1', '円錐定数。偶数次非球面に設定。', '面編集'),
   spec('ASP', 'ASP S1..2', '偶数次非球面に設定。', '面編集'),
   spec('CON', 'CON S1', '円錐面に設定（偶数次非球面として保持）。', '面編集'),
@@ -89,7 +87,6 @@ export const COMMANDS: CommandSpec[] = [
   spec('WAV', 'WAV 65', '従来の波面診断。追加引数は HELP WAV を参照。', '解析', 'co-opt'),
   spec('OPD', 'OPD', '従来のOPD診断。追加引数は HELP OPD を参照。', '解析', 'co-opt'),
 ];
-export function commandUsage(command: CommandSpec, japanese=false): string { return japanese ? japaneseUsage(command.name,command.usage) : command.usage; }
 export const COMPATIBILITY_NOTES = [
   'CODE V / OpTaliX の基本的な順次系入力の部分互換です。完全なマクロ実行環境ではありません。',
   '入力方式は共通です。WL の単位なし値は 0<λ<10 を µm、λ>=100 を nm と解釈。10〜100未満は単位を明示してください。',
@@ -118,7 +115,14 @@ export function parseCommands(input: string): ParsedCommand[] {
   let tokens: string[] = [], token = '', tokenStarted = false, text = '', quote = '', comment = false;
   let line = 1, column = 1, startLine = 1, startColumn = 1;
   const flushToken = () => { if (tokenStarted) tokens.push(token); token = ''; tokenStarted = false; };
-  const flushCommand = () => { flushToken(); if (tokens.length) commands.push({ tokens:commandTokens(tokens), text: text.trim(), line: startLine, column: startColumn }); tokens = []; text = ''; };
+  const flushCommand = () => {
+    flushToken();
+    if (tokens.length) {
+      if (tokens[0].toUpperCase() === 'LDE' && tokens[1]?.toUpperCase() === 'FLIP') tokens.shift();
+      commands.push({ tokens, text: text.trim(), line: startLine, column: startColumn });
+    }
+    tokens = []; text = '';
+  };
   const source = input.replace(/\r\n?/g, '\n');
   for (let i = 0; i < source.length; i++) {
     const c = source[i];
@@ -307,12 +311,12 @@ export function planCommands(input: string | ParsedCommand[], original: LensDocu
         const match = args[0] ? COMMANDS.find(c => c.name === args[0].toUpperCase() || c.aliases?.includes(args[0].toUpperCase())) : null;
         if (args[0] && !match) throw new Error(`ヘルプが見つかりません: ${args[0]}。COMPAT で対応範囲を確認できます。`);
         if (match) {
-          message(`${commandUsage(match,true)}\n${commandUsage(match)}\n${text(match.description)}  [${text(match.compatibility)}]`);
+          message(`${match.usage}\n${text(match.description)}  [${text(match.compatibility)}]`);
           if (match.name === 'EVAL') message(Object.entries(operandNamesJa)
-            .filter(([id])=>id!=='REQMATH' && services.operandParameters?.(id)).map(([id,label])=>label+' · '+id).join('\n'));
-          if (match.name === 'ANALYSIS') message(WIN_ANALYSIS_ITEMS.map(item => (uiMessages[item.label] ?? item.label)+' · '+item.value).join('\n'));
-          if (match.name === 'WAV' || match.name === 'OPD') message('日本語例：波面診断 65 除去項=ピストンチルト 詳細=1 / 光路差診断 主光線=絞り 詳細=1。従来診断のオプション: detail=1 / chief=stop|entrance|transmitted / point=chief|paraxial|target。WAV: grid、mode=raw|piston|piston-tilt、wl=µm,...、wt=weight,...。');
-        } else message(COMMANDS.map(c => `${commandNamesJa[c.name]} · ${c.name.padEnd(6)} ${text(c.description)}`).join('\n'));
+            .filter(([id])=>id!=='REQMATH' && services.operandParameters?.(id)).map(([id,label])=>id+' · '+label).join('\n'));
+          if (match.name === 'ANALYSIS') message(WIN_ANALYSIS_ITEMS.map(item => item.value+' · '+text(item.label)).join('\n'));
+          if (match.name === 'WAV' || match.name === 'OPD') message('例: WAV 65 mode=piston-tilt detail=1 / OPD chief=stop detail=1。従来診断のオプション: detail=1 / chief=stop|entrance|transmitted / point=chief|paraxial|target。WAV: grid、mode=raw|piston|piston-tilt、wl=µm,...、wt=weight,...。');
+        } else message(COMMANDS.map(c => `${c.name.padEnd(6)} ${text(c.description)}`).join('\n'));
       } else if (name === 'FLIP') {
         const range = /^S(\d+)(?:\s+S|\.\.S?)(\d+)$/i.exec(args.join(' '));
         if (!range) throw Error('FLIP S2 S4 / FLIP S2..S4');
@@ -454,7 +458,7 @@ export function planCommands(input: string | ParsedCommand[], original: LensDocu
         plan.actions.push({ kind: 'evaluate', operand, parameters });
       } else if (name === 'ANALYSIS') {
         argsCount(args, 1);
-        const id = WIN_ANALYSIS_ITEMS.find(item=>uiMessages[item.label]===args[0])?.value ?? args[0].toLowerCase();
+        const id = args[0].toLowerCase();
         if (!WIN_ANALYSIS_ITEMS.some(item => item.value === id)) throw new Error(text('Unknown analysis. Use HELP ANALYSIS.') + ' ' + id);
         session.pendingAnalysis = id;
         plan.actions.push({ kind: 'analysis', value: id });
