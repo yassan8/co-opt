@@ -76,14 +76,14 @@
 .command-reference__list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 6px; }
 .command-reference details { color: #475569; font-size: 11px; margin-top: 12px; }
 .command-reference details p { margin: 5px 0; }
-.command-reference__entry { align-self: start; min-width: 0; border: 1px solid var(--cw-border); border-radius: 4px; background: var(--cw-bg); }
-.command-reference__entry .command-reference__primary { display: grid; width: 100%; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; padding: 8px 10px; text-align: left; }
-.command-reference__list code { color: var(--cw-accent); font-size: 11px; overflow-wrap: anywhere; white-space: normal; }
-.command-reference__primary small { color: var(--cw-muted); font-size: 10px; }
-.command-reference__primary span { grid-column: 1 / -1; color: var(--cw-muted); font-size: 11px; }
-.command-reference__entry details { margin: 0; padding: 0 10px 7px; }
-.command-reference__entry summary { cursor: pointer; }
-.command-reference__entry details button { display: block; width: 100%; padding: 4px 6px; text-align: left; }
+.command-reference__entry { align-self: start; min-width: 0; padding: 8px 10px; border: 1px solid var(--cw-border); border-radius: 4px; background: var(--cw-bg); }
+.command-reference__entry:has(.command-reference__forms > :nth-child(5)) { grid-column: 1 / -1; }
+.command-reference__forms { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px; }
+.command-reference__forms button { max-width: 100%; padding: 3px 7px; text-align: left; background: var(--ui-bg, var(--cw-surface)); border-color: var(--ui-line, var(--cw-border)); }
+.command-reference__forms button:hover { border-color: var(--ui-link, var(--cw-accent)); }
+.command-reference__forms code { color: var(--cw-accent); font-size: 11px; overflow-wrap: anywhere; white-space: normal; }
+.command-reference__caption { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 5px; color: var(--cw-muted); font-size: 11px; }
+.command-reference__caption small { flex: none; }
 .command-history > button { display: grid; grid-template-columns: 65px minmax(0, 1fr) auto; gap: 12px; width: 100%; padding: 9px 6px; border-bottom: 1px solid #e2e8f0; text-align: left; }
 .command-history > button span, .command-history > button small { color: #64748b; font-size: 10px; }
 .command-history > button code { color: #334155; white-space: pre-wrap; max-height: 110px; overflow: hidden; font-size: 11px; }

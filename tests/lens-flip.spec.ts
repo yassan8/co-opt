@@ -193,7 +193,7 @@ test('LDE row grip moves a whole surface, preserves end surfaces and updates the
   await grip(6).press('ArrowDown');
   await expect(lens.getByLabel('選択面')).toHaveValue('7');
   const exported=await page.evaluate(async()=>{
-    const result=await (window as any).coopt.run({op:'保存'});
+    const result=await (window as any).coopt.run({op:'save'});
     if(!result.ok) throw Error(result.error);
     return result.results[0].data.configurations.configurations[0].opticalSubsystems[0].rows;
   });
@@ -202,7 +202,7 @@ test('LDE row grip moves a whole surface, preserves end surfaces and updates the
   await lens.getByRole('button',{name:'拡張データエディタ',exact:true}).click();
   await expect(page.locator('.extended-face-options [aria-selected=true]')).toContainText('S7rear');
   expect(await page.locator('.extended-face-options .sheet-row-grip').count()).toBe(0);
-  const undo=await page.evaluate(()=>(window as any).coopt.run({steps:[{op:'コマンド',text:'取り消し'},{op:'コマンド',text:'取り消し'},{op:'保存'}]}));
+  const undo=await page.evaluate(()=>(window as any).coopt.run({steps:[{op:'command',text:'UNDO'},{op:'command',text:'UNDO'},{op:'save'}]}));
   expect(undo.ok).toBe(true);
   expect(prescription(undo.results[2].data.configurations.configurations[0].opticalSubsystems[0].rows)).toEqual(original);
 });
