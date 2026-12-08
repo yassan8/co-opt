@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import { flipLensRange } from '../data/lens-flip';
 import { calculateParaxialData } from '../raytracing/core/ray-paraxial';
 import { resolvePickups } from '../data/lens-cell-controls';
@@ -69,18 +70,63 @@ test('invalid ranges are atomic and subgroups retain their surface numbers',()=>
 });
 
 test.use({locale:'ja-JP'});
-test('LDE and console flip the same surfaces and undo restores the saved prescription',async({page})=>{
+
+async function openLde(page: Page, project: unknown) {
   await page.goto('./');
   await page.waitForFunction(()=>typeof (window as any).__loadAllDataObjectIntoApp==='function');
-  const c=fixture();
-  const other={...structuredClone(c),id:2,name:'Other'};
-  await page.evaluate(async configurations=>{
-    await (window as any).__loadAllDataObjectIntoApp({configurations:{activeConfigId:1,configurations,systemRequirements:[],meritFunction:[],optimizationRules:{}}});
-  },[c,other]);
+  await page.evaluate(data=>(window as any).__loadAllDataObjectIntoApp(data),project);
   const nav=page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
   if(await nav.isVisible()) await nav.click();
   await page.locator('.win-tree-leaf').filter({hasText:/^設計意図$/}).click();
-  const lens=page.getByRole('region',{name:'レンズデータエディタ',exact:true});
+  return page.getByRole('region',{name:'レンズデータエディタ',exact:true});
+}
+
+test('the flip button and range are above a long prescription and reachable without scrolling',async({page})=>{
+  await page.setViewportSize({width:1000,height:650});
+  const sample=new URL('../Examples/WO2023090050A1_NIKKOR_Z_28-400mm_f4-8_VR_Estimated.json',import.meta.url);
+  const lens=await openLde(page,JSON.parse(readFileSync(sample,'utf8')));
+  await expect(lens.locator('tr[data-subsystem-surface]')).toHaveCount(40);
+  const button=lens.getByRole('button',{name:'レンズフリップ…'});
+  const table=lens.getByRole('grid');
+  const isAboveTable=async (control: Locator)=>{
+    await expect(control).toBeInViewport({ratio:1});
+    const bounds=(await control.boundingBox())!;
+    expect(bounds.y+bounds.height).toBeLessThanOrEqual((await table.boundingBox())!.y);
+    expect(await control.evaluate(el=>{
+      const rect=el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2));
+    })).toBe(true);
+  };
+  await isAboveTable(button);
+  await button.click();
+  const range=lens.getByRole('form',{name:'レンズを反転'});
+  await isAboveTable(range.getByLabel('開始面'));
+  await isAboveTable(range.getByLabel('終了面'));
+  await range.getByRole('button',{name:'キャンセル'}).click();
+  await expect(range).toHaveCount(0);
+});
+
+test('the LDE shows why flip is unavailable for a short system or a referenced path',async({page})=>{
+  const config=fixture();
+  const group=config.opticalSubsystems[0];
+  group.rows.splice(1,2);
+  config.opticalSubsystems.push({id:'route',source:'route',name:'Imported path',setting:1,first:1,last:2,visible:true});
+  const surfaces=[1,2].map(id=>({id,label:'S'+id,prescription:['SREF 1 0','SUT SD'],overrides:[]}));
+  config.interferometerPrescription={design:{detectorSurface:2,routes:[{setting:1,surfaces}]}};
+  const lens=await openLde(page,{configurations:{activeConfigId:1,configurations:[config]}});
+  const button=lens.getByRole('button',{name:'レンズフリップ…'});
+  await expect(button).toBeDisabled();
+  await expect(button).toHaveAccessibleDescription(/2面以上/);
+  await lens.getByLabel('編集する光学系').selectOption('route');
+  await expect(button).toBeVisible();
+  await expect(button).toBeDisabled();
+  await expect(button).toHaveAccessibleDescription(/参照面/);
+});
+
+test('LDE and console flip the same surfaces and undo restores the saved prescription',async({page})=>{
+  const c=fixture();
+  const other={...structuredClone(c),id:2,name:'Other'};
+  const lens=await openLde(page,{configurations:{activeConfigId:1,configurations:[c,other],systemRequirements:[],meritFunction:[],optimizationRules:{}}});
   const row=(i:number)=>lens.locator('tr[data-subsystem-surface="'+i+'"]');
   await row(6).getByRole('rowheader').click();
   await row(8).getByRole('rowheader').click({modifiers:['Shift']});
