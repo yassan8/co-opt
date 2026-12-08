@@ -481,7 +481,7 @@ export const uiMessages: Record<string, string> = {
   "Selected surface": "選択面",
   "Edit scope": "編集範囲",
   "Shape and coordinate columns": "形状・座標列",
-  "Surface operations": "面の追加・削除",
+  "Surface operations": "面操作",
   "Add physical Block": "光学部品を追加",
   "Broadband / Supercontinuum Source": "広帯域・スーパーコンティニューム光源",
   "Frequency Comb Source": "光周波数コム光源",

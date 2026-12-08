@@ -122,9 +122,7 @@ export function OpticalSubsystemEditor({active, panelId, openLens, openExtended,
         openLens();
       }}>{uiText(group.name)} · S{number}</button>;
   };
-  return <section className="optical-subsystems" data-has-routes={groups.some(g => g.source === 'route')} aria-label={uiText('Subsystem design')}>
-    <div id={panelId+'-lens'} role="tabpanel" aria-labelledby={panelId+'-tab-lens'} hidden={active!=='lens'}>
-    <section className="subsystem-editor-section" aria-label={uiText('Lens data editor')}>
+  const lensContext = <>
       <div className="di-context-strip">
       {configPicker}
       {groupPicker}
@@ -142,8 +140,11 @@ export function OpticalSubsystemEditor({active, panelId, openLens, openExtended,
         {importOptions.length > 0 && <div className="di-context-strip"><label>{uiText('Optical system')} <select value={importIndex} onChange={e=>setImportIndex(Number(e.target.value))}>{importOptions.map((item,index)=><option key={index} value={index}>{item.name}</option>)}</select></label>
           <button type="button" onClick={()=>{const item=importOptions[importIndex];add(item.name,item.rows);setImportOptions([]);}}>{uiText('Add')}</button></div>}
       </div>}
-      {selected && <>
-        <SubsystemLensDataEditor key={String(config.id)+':'+selected.id} config={config} group={selected} openExtended={openExtended}
+  </>;
+  return <section className="optical-subsystems" data-has-routes={groups.some(g => g.source === 'route')} aria-label={uiText('Subsystem design')}>
+    <div id={panelId+'-lens'} role="tabpanel" aria-labelledby={panelId+'-tab-lens'} hidden={active!=='lens'}>
+    <section className="subsystem-editor-section" aria-label={uiText('Lens data editor')}>
+      {selected ? <SubsystemLensDataEditor contextControls={lensContext} key={String(config.id)+':'+selected.id} config={config} group={selected} openExtended={openExtended}
           changeRows={fn => run(project=>{
             const active=checkedActive(project);
             const group=active.opticalSubsystems!.find(g=>g.id===selected.id);
@@ -166,7 +167,7 @@ export function OpticalSubsystemEditor({active, panelId, openLens, openExtended,
           })}
           changePrescription={changes => commit(active => {
             if (selected.source === 'route') for (const {id,field,value} of changes) editPrescriptionSurface(active, selected, id, field, value);
-          })} /></>}
+          })} /> : lensContext}
       {selected?.source==='rows' && <LensOptimizeAction key={String(config.id)+selected.id} group={selected}/>}
     </section>
     </div>

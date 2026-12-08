@@ -11949,24 +11949,50 @@ body.dark-mode .block-inspector-lens-section.is-drag-target .block-inspector-sec
 :is(.optical-subsystems,.extended-data-editor) .asphere-toolbar .di-detail-columns { margin-inline-start: auto; }
 .extended-data-editor .asphere-toolbar label.extended-control-filter { margin-inline-start: auto; }
 .win-mdi-window--intent .win-mdi-content { container: intent-window / size; }
-.subsystem-editor-section > .lens-sheet {
-    max-height: clamp(260px, 53vh, 620px);
+.win-mdi-window--intent #design-intent-container[data-workspace="lens"] { height: 100%; }
+#design-intent-container[data-workspace="lens"] :is(.optical-subsystems, [role="tabpanel"]:not([hidden]), .subsystem-editor-section) {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+}
+#design-intent-container[data-workspace="lens"] .subsystem-editor-section { overflow: auto; }
+.subsystem-editor-section > :not(.di-lens-body), .di-lens-body > :not(.lens-sheet) { flex: none; }
+.di-lens-body {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: auto;
+}
+.di-lens-body > .lens-sheet {
+    flex: 0 1 auto;
+    min-height: 6rem;
+    max-height: none;
     margin: 0;
 }
-@container intent-window (min-height: 1px) {
-    .subsystem-editor-section > .lens-sheet { max-height: clamp(175px, calc(100cqh - 195px), 720px); }
-}
-@container intent-window (max-width: 640px) {
-    .subsystem-editor-section > .lens-sheet { max-height: clamp(155px, calc(100cqh - 245px), 720px); }
-}
-.subsystem-editor-section > .lens-sheet td[data-column="Comment"] {
+.di-lens-body > .lens-sheet td[data-column="Comment"] {
     max-width: clamp(10rem, 26cqw, 24rem);
     overflow: hidden;
     text-overflow: ellipsis;
     text-align: left;
 }
 .di-row-tools { padding: 6px 8px; gap: 4px; }
-#design-intent-container .di-row-tools button { min-height: 24px; border-color: transparent; background: transparent; }
+#design-intent-container .di-row-tools:not(.di-surface-actions) button { min-height: 24px; border-color: transparent; background: transparent; }
+.di-surface-actions {
+    border-top: 1px solid var(--di-line);
+    background: var(--ui-raised, #f3f6fa);
+}
+.di-surface-actions button { flex: none; white-space: nowrap; }
+.di-flip-range { margin: 0; }
+.optical-subsystems .di-flip-range label {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    flex: 1 1 12em;
+    min-width: 0;
+    max-width: 22em;
+    margin: 0;
+}
+#design-intent-container .di-flip-range select { min-width: 0; width: 100%; }
 .optical-subsystems :is(.di-foldout, .subsystem-placement-settings) { margin: 5px 0; border-top: 1px solid var(--di-line); border-bottom: 0; }
 .optical-subsystems :is(.di-foldout, .subsystem-placement-settings) > summary { padding: 5px 2px; color: var(--di-ink); font: 600 12px/1.4 var(--di-ui-font); }
 .di-connect-tools { padding: 10px; gap: 6px 10px; }
