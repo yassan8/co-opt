@@ -9,8 +9,8 @@ use std::cell::RefCell;
 use std::f64::consts::PI;
 use wasm_bindgen::prelude::*;
 
-#[path = "../../rust-shared/even_asphere.rs"]
-pub(crate) mod even_asphere;
+#[path = "../../rust-shared/asphere_polynomial.rs"]
+pub(crate) mod asphere_polynomial;
 #[path = "../../rust-shared/nonsequential.rs"]
 mod nonsequential;
 
@@ -350,7 +350,7 @@ fn parse_finite_numeric_json(v: Option<&Value>) -> Option<f64> {
 }
 
 fn get_safe_radius_json(row: &Value) -> f64 {
-    even_asphere::vertex_radius(row, base_radius(row))
+    asphere_polynomial::vertex_radius(row, base_radius(row))
 }
 
 fn base_radius(row: &Value) -> f64 {
@@ -2846,7 +2846,7 @@ fn intersect_aspheric_internal(
             let py = oy + dy * t;
             let pz = oz + dz * t;
             let r = (px * px + py * py).sqrt();
-            let sag = aspheric_sag(r, radius, conic, &coefs, mode_odd) + even_asphere::polynomial(r, extra, false);
+            let sag = aspheric_sag(r, radius, conic, &coefs, mode_odd) + asphere_polynomial::polynomial(r, extra, false);
             let f = pz - sag;
 
             if r <= semidia && f.abs() < last_valid_f.abs() {
@@ -2858,7 +2858,7 @@ fn intersect_aspheric_internal(
                 return t;
             }
 
-            let dzdr = aspheric_sag_derivative(r, radius, conic, &coefs, mode_odd) + even_asphere::polynomial(r, extra, true);
+            let dzdr = aspheric_sag_derivative(r, radius, conic, &coefs, mode_odd) + asphere_polynomial::polynomial(r, extra, true);
             let r_safe = if r > EPS_R { r } else { EPS_R };
             let d_fdt = dz - dzdr * (px * dx + py * dy) / r_safe;
 
@@ -2883,7 +2883,7 @@ fn intersect_aspheric_internal(
         let py = oy + dy * t;
         let pz = oz + dz * t;
         let r = (px * px + py * py).sqrt();
-        let sag = aspheric_sag(r, radius, conic, &coefs, mode_odd) + even_asphere::polynomial(r, extra, false);
+        let sag = aspheric_sag(r, radius, conic, &coefs, mode_odd) + asphere_polynomial::polynomial(r, extra, false);
         let f = pz - sag;
         if f.abs() < tol * 10.0 && r <= semidia * 1.1 {
             return t;
@@ -4245,7 +4245,7 @@ fn trace_single_ray_hit_point_with_meta_core_impl(
         let rect_half_w = row_params[p + 18];
         let rect_half_h = row_params[p + 19];
         let n2 = row_params[p + 20];
-        let extra = even_asphere::unpack(row_params, p);
+        let extra = asphere_polynomial::unpack(row_params, p);
         let qcon_nrad = row_params[p + 21];
         let qcon_offset = row_params[p + 22];
         let is_qcon = (flags & 64) != 0;
@@ -4500,7 +4500,7 @@ fn trace_single_ray_hit_point_with_meta_core_impl(
             if r < EPS_R {
                 (0.0, 0.0, 1.0)
             } else {
-                let dzdr = aspheric_sag_derivative(r, radius, conic, &coefs, is_odd_asphere) + even_asphere::polynomial(r, extra, true);
+                let dzdr = aspheric_sag_derivative(r, radius, conic, &coefs, is_odd_asphere) + asphere_polynomial::polynomial(r, extra, true);
                 let nvec = normalize3(-dzdr * (hx / r), -dzdr * (hy / r), 1.0);
                 (nvec[0], nvec[1], nvec[2])
             }
@@ -4710,7 +4710,7 @@ fn trace_single_ray_hit_state_with_meta_core_direction(
         let rect_half_w = row_params[p + 18];
         let rect_half_h = row_params[p + 19];
         let n2 = row_params[p + 20];
-        let extra = even_asphere::unpack(row_params, p);
+        let extra = asphere_polynomial::unpack(row_params, p);
         let qcon_nrad = row_params[p + 21];
         let qcon_offset = row_params[p + 22];
         let is_qcon = (flags & 64) != 0;
@@ -4909,7 +4909,7 @@ fn trace_single_ray_hit_state_with_meta_core_direction(
             if r < EPS_R {
                 (0.0, 0.0, 1.0)
             } else {
-                let dzdr = aspheric_sag_derivative(r, radius, conic, &coefs, is_odd_asphere) + even_asphere::polynomial(r, extra, true);
+                let dzdr = aspheric_sag_derivative(r, radius, conic, &coefs, is_odd_asphere) + asphere_polynomial::polynomial(r, extra, true);
                 let nvec = normalize3(-dzdr * (hx / r), -dzdr * (hy / r), 1.0);
                 (nvec[0], nvec[1], nvec[2])
             }
@@ -6212,7 +6212,7 @@ fn build_packed_meta_for_opd(
             .and_then(value_to_f64)
             .unwrap_or(f64::NAN);
         let is_plane = is_ideal_thin_lens
-            || ((!radius.is_finite() || radius.abs() < 1e-12) && !even_asphere::has_shape(row))
+            || ((!radius.is_finite() || radius.abs() < 1e-12) && !asphere_polynomial::has_shape(row))
             || surf_type.contains("plane");
 
         let mut flags = 0_i32;
@@ -6336,7 +6336,7 @@ fn build_packed_meta_for_opd(
             0.0
         };
         row_params[p + 20] = n2;
-        even_asphere::pack(row, &mut row_params, p);
+        asphere_polynomial::pack(row, &mut row_params, p);
 
         if surf_type.contains("qcon") {
             row_meta[m + 1] |= 64;
@@ -6718,7 +6718,7 @@ fn build_trace_packed_meta_for_wavelength(
             .and_then(value_to_f64)
             .unwrap_or(f64::NAN);
         let is_plane = is_ideal_thin_lens
-            || ((!radius.is_finite() || radius.abs() < 1e-12) && !even_asphere::has_shape(row))
+            || ((!radius.is_finite() || radius.abs() < 1e-12) && !asphere_polynomial::has_shape(row))
             || surf_type.contains("plane");
 
         let mut flags = 0_i32;
@@ -6842,7 +6842,7 @@ fn build_trace_packed_meta_for_wavelength(
             0.0
         };
         row_params[p + 20] = n2;
-        even_asphere::pack(row, &mut row_params, p);
+        asphere_polynomial::pack(row, &mut row_params, p);
 
         if surf_type.contains("qcon") {
             row_meta[m + 1] |= 64;
@@ -7184,7 +7184,7 @@ fn compute_object_surface_sag_native(rows: &[Value], x: f64, y: f64) -> f64 {
     let mode_odd = surf_type.contains("odd");
 
     let r = (x * x + y * y).sqrt();
-    let sag = aspheric_sag(r, radius, conic, &coefs, mode_odd) + even_asphere::polynomial(r, &even_asphere::terms(first), false);
+    let sag = aspheric_sag(r, radius, conic, &coefs, mode_odd) + asphere_polynomial::polynomial(r, &asphere_polynomial::terms(first), false);
     if sag.is_finite() {
         sag
     } else {

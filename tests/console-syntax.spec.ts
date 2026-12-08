@@ -140,30 +140,68 @@ test('surface-first edits, completions, reference examples and even coefficients
   expect(row).toMatchObject({radius:1000,thickness:5,surfType:'Aspheric even',coef0:0.01,coef1:-1e-5,coef2:2e-8,higherEven:{24:1e-24}});
 });
 
-test('WebAssembly traces the commanded even polynomial after saving it', async ({page}) => {
-  await page.goto('./');
-  await page.waitForFunction(()=>typeof (window as any).coopt?.run==='function');
-  const hits=await page.evaluate(async()=>{
-    const api=(window as any).coopt;
-    const response=await api.run({steps:[
-      {op:'command',text:'LEN NEW; S1 RDY 1000; S1 K -1; S1 A2 0.01; S1 A4 -1e-5; S1 A6 2e-8; S1 A24 1e-12'},
-      {op:'save'},
-    ]});
-    const project=response.results[1].data.configurations;
-    const active=project.configurations.find((c:any)=>c.id===project.activeConfigId);
-    const row=active.opticalSubsystems.find((g:any)=>g.id==='sequential').rows[1];
-    const wasm=await import(new URL('rust-wasm/pkg/surface_origins.js',document.baseURI).href);
-    await wasm.default();
-    const ray=new Float64Array([2,0,-5,0,0,1]);
-    return [row.radius,'INF'].map(radius=>{
-      const rows=JSON.stringify([{...row,radius}]);
-      const handle=wasm.register_trace_system_metadata_with_rows_json(rows,0.55,0);
-      return Array.from(wasm.trace_ray_batch_hit_point_cached(ray,1,0,1,handle));
-    });
+for (const sample of [
+  {family:'even',command:'S1 A2 0.01; S1 A4 -1e-5; S1 A6 2e-8; S1 A24 1e-12',deviation:0.01*2**2-1e-5*2**4+2e-8*2**6+1e-12*2**24},
+  {family:'odd',command:'S1 A3 1e-6; S1 AOdd 5 2e-9; S1 A23 1e-12',deviation:1e-6*2**3+2e-9*2**5+1e-12*2**23},
+]) {
+  test('WebAssembly traces the commanded '+sample.family+' polynomial after saving it', async ({page}) => {
+    await page.goto('./');
+    await page.waitForFunction(()=>typeof (window as any).coopt?.run==='function');
+    const hits=await page.evaluate(async command=>{
+      const api=(window as any).coopt;
+      const response=await api.run({steps:[
+        {op:'command',text:'LEN NEW; S1 RDY 1000; S1 K -1; '+command},
+        {op:'save'},
+      ]});
+      const project=response.results[1].data.configurations;
+      const active=project.configurations.find((c:any)=>c.id===project.activeConfigId);
+      const row=active.opticalSubsystems.find((g:any)=>g.id==='sequential').rows[1];
+      const wasm=await import(new URL('rust-wasm/pkg/surface_origins.js',document.baseURI).href);
+      await wasm.default();
+      const ray=new Float64Array([2,0,-5,0,0,1]);
+      return [row.radius,'INF'].map(radius=>{
+        const rows=JSON.stringify([{...row,radius}]);
+        const handle=wasm.register_trace_system_metadata_with_rows_json(rows,0.55,0);
+        return Array.from(wasm.trace_ray_batch_hit_point_cached(ray,1,0,1,handle));
+      });
+    },sample.command);
+    for(const [i,hit] of hits.entries()) {
+      expect(hit[0]).toBe(1);
+      expect(hit[4]).toBeCloseTo(sample.deviation+(i===0?0.002:0),9);
+    }
   });
-  const deviation=0.01*2**2-1e-5*2**4+2e-8*2**6+1e-12*2**24;
-  for(const [i,hit] of hits.entries()) {
-    expect(hit[0]).toBe(1);
-    expect(hit[4]).toBeCloseTo(deviation+(i===0?0.002:0),9);
+}
+
+test('odd asphere orders and values agree in SUR and both extended editor views after reload', async ({page}) => {
+  await page.addInitScript(()=>localStorage.setItem('coopt.ui.editorDecimalPlaces','3'));
+  await page.goto('./');
+  await page.getByRole('button',{name:'表示',exact:true}).click();
+  await page.getByRole('button',{name:'システムコンソール',exact:true}).click();
+  const input=page.getByLabel('光学コマンド入力');
+  await input.fill('LEN NEW; S1 RDY 1000; S1 A3 1e-6; S1 AOdd 5 2e-9; S1 A23 1e-13; S1 SUR');
+  await input.press('Enter');
+  const listing=page.getByRole('log').locator('.is-result').filter({hasText:'A3='}).last();
+  await expect(listing).toContainText('A5=2e-9');
+  const terms=Object.fromEntries(Array.from((await listing.innerText()).matchAll(/\b(A\d+)=([^\s]+)/g), m=>[m[1],Number(m[2])]));
+  expect(terms).toEqual({A3:1e-6,A5:2e-9,A23:1e-13});
+  await page.reload();
+  const nav=page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
+  if (await nav.count()) await nav.first().click();
+  const open=(name:string)=>page.locator('.win-tree-leaf').filter({hasText:new RegExp('^'+name+'$')}).click();
+  await open('拡張データエディタ');
+  const ext=page.getByRole('region',{name:'拡張データエディタ',exact:true});
+  await ext.getByRole('combobox',{name:'編集する光学系'}).selectOption('sequential');
+  await ext.getByRole('listbox',{name:'面一覧'}).getByRole('option',{name:/^S1\b/}).click();
+  for (const [name,value] of Object.entries(terms)) {
+    expect(Number(await ext.getByRole('gridcell',{name:name+' 値',exact:true}).innerText())).toBe(value);
   }
+  await ext.getByRole('button',{name:'面比較'}).click();
+  for (const [name,value] of Object.entries(terms)) {
+    expect(Number(await ext.getByRole('gridcell',{name:'S1 '+name,exact:true}).innerText())).toBe(value);
+  }
+  const cell=ext.getByRole('gridcell',{name:'S1 A5',exact:true});
+  await cell.press('F2'); await cell.locator('input').fill('-3e-9'); await cell.locator('input').press('Enter');
+  await expect(cell).toHaveText('-3.000e-9');
+  await open('システムコンソール'); await input.fill('S1 SUR'); await input.press('Enter');
+  await expect(listing).toContainText('A5=-3e-9');
 });

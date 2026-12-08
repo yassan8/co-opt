@@ -3,6 +3,7 @@
 <h2 id="s1-5">構文を調べて実行する</h2>
 <p>［表示］→［システムコンソール］を開きます。入力欄に <code>HELP RDY</code> と入力して実行すると、曲率半径コマンドの引数と入力例がログに表示されます。コマンド名と単位は画面の言語にかかわらず共通です。</p>
 <p>面を編集するときは面番号、コマンド、値の順に入力します。<code>S1 RDY 1000</code> は第1面の曲率半径を1000 mmにします。偶数次非球面では <code>S1 A2 0.001</code>、<code>S1 A4 -1e-6</code> のように次数を指定します。<code>S1 AEVEN 6 2e-9</code> と <code>S1 A6 2e-9</code> は同じ設定です。<code>S1 SUR</code> で確認できます。</p>
+<p>第1面を奇数次非球面にするには <code>S1 A3 1e-6</code>、続いて <code>S1 AOdd 5 2e-9</code> と入力します。<code>S1 SUR</code> と拡張データエディタで A3、A5 の値を確認できます。設定済みの偶数次面を切り替える場合は、<code>S1 SPH</code> で円錐定数と係数をクリアしてから入力します。</p>
 <figure><img src="../images/ja-commands.png" loading="lazy" alt="システムコンソールでHELP RDYを実行した例。"><figcaption>システムコンソールでHELP RDYを実行した例。</figcaption></figure>
 <h2 id="singlet">単レンズを入力する例</h2>
 <p>下の例を入力欄に貼り付けて実行します。新しい構成に、曲率半径が +50 mm と −50 mm、中心厚が5 mmのN-BK7単レンズを作ります。開口絞りを第1面に置き、像面を近軸焦点に合わせます。最後のFIRで一次光学量を読み取ります。</p>

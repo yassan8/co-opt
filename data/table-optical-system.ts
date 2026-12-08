@@ -1366,7 +1366,7 @@ function buildAutoSemiDiaTraceCacheKey(opticalSystemRows, objectRows, imageSurfa
         ri: numOrToken(r?.rindex),
         ab: numOrToken(r?.abbe),
         co: numOrToken(r?.conic),
-        c0: numOrToken(r?.coef0), higherEven: r?.higherEven,
+        c0: numOrToken(r?.coef0), higherEven: r?.higherEven, higherOdd: r?.higherOdd,
         c1: numOrToken(r?.coef1),
         c2: numOrToken(r?.coef2),
         c3: numOrToken(r?.coef3),

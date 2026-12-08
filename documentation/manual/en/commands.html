@@ -3,6 +3,7 @@
 <h2 id="s1-5">Look up and execute a command</h2>
 <p>Open View → System Console. Enter <code>HELP RDY</code> and run it to display the radius command syntax and an example. Command spelling and units are shared by both language modes.</p>
 <p>Start a surface edit with its selector. <code>S1 RDY 1000</code> sets surface 1 to a radius of 1000 mm. Set even asphere terms by order, for example <code>S1 A2 0.001</code> and <code>S1 A4 -1e-6</code>. <code>S1 AEVEN 6 2e-9</code> is equivalent to <code>S1 A6 2e-9</code>. Use <code>S1 SUR</code> to inspect the result.</p>
+<p>Set an odd asphere with <code>S1 A3 1e-6</code> and <code>S1 AOdd 5 2e-9</code>. Check A3 and A5 in <code>S1 SUR</code> and the Extended data editor. To replace a populated even asphere, clear its conic and coefficients with <code>S1 SPH</code> first.</p>
 <figure><img src="../images/en-commands.png" loading="lazy" alt="The system console after running HELP RDY."><figcaption>The system console after running HELP RDY.</figcaption></figure>
 <h2 id="singlet">Enter a singlet prescription</h2>
 <p>Paste the following lines into the input and run them. They create a new configuration with an N-BK7 singlet, radii of +50 and −50 mm, and a 5 mm center thickness. The first surface is the stop. PIM places the image at paraxial focus and FIR reports the first-order properties.</p>

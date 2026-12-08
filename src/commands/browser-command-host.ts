@@ -101,8 +101,10 @@ function rowMismatch(expected: CommandRow[], actual: CommandRow[]): string {
       if (key.startsWith('coef') && Number(a || 0) !== Number(b || 0)) return 'S'+i+' '+key;
       if (comparable(a, numericFields.includes(key)) !== comparable(b, numericFields.includes(key))) return 'S' + i + ' ' + key + ' (' + a + ' → ' + b + ')';
     }
-    const higher = expected[i].higherEven ?? {}, other = actual[i].higherEven ?? {};
-    if (Object.keys(higher).length !== Object.keys(other).length || Object.keys(higher).some(key => higher[key] !== other[key])) return 'S'+i+' higher even coefficients';
+    for (const key of ['higherEven', 'higherOdd']) {
+      const terms = expected[i][key] ?? {}, other = actual[i][key] ?? {};
+      if (Object.keys(terms).length !== Object.keys(other).length || Object.keys(terms).some(k => terms[k] !== other[k])) return 'S'+i+' '+key;
+    }
     if (isStop(expected[i]) !== isStop(actual[i])) return 'S' + i + ' stop';
     if (isStop(expected[i]) && comparable(expected[i].__commandStopSemidia ?? expected[i].semidia, true) !== comparable(actual[i].__commandStopSemidia ?? actual[i].semidia, true)) return 'S' + i + ' stop radius';
   }

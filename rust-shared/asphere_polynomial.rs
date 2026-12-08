@@ -5,28 +5,29 @@ fn number(v: Option<&Value>) -> f64 {
         .filter(|n| n.is_finite()).unwrap_or(0.0)
 }
 
-fn is_even(row: &Value) -> bool {
+fn is_family(row: &Value, family: &str) -> bool {
     row.get("surfType").or_else(|| row.get("type")).and_then(Value::as_str)
-        .is_some_and(|s| s.eq_ignore_ascii_case("Aspheric even"))
+        .is_some_and(|s| s.eq_ignore_ascii_case(family))
 }
 
 pub fn vertex_radius(row: &Value, base: f64) -> f64 {
     let a2 = number(row.get("coef0"));
-    if !is_even(row) || a2 == 0.0 { return base; }
+    if !is_family(row, "Aspheric even") || a2 == 0.0 { return base; }
     let c = if base.is_finite() && base != 0.0 { 1.0/base } else { 0.0 };
     1.0/(c + 2.0*a2)
 }
 
 pub fn terms(row: &Value) -> Vec<f64> {
     let mut result = Vec::new();
-    if !is_even(row) { return result; }
+    let odd = is_family(row, "Aspheric odd");
+    if !odd && !is_family(row, "Aspheric even") { return result; }
     let a2 = number(row.get("coef0"));
-    if a2 != 0.0 { result.extend([2.0, a2]); }
-    if let Some(map) = row.get("higherEven").and_then(Value::as_object) {
+    if !odd && a2 != 0.0 { result.extend([2.0, a2]); }
+    if let Some(map) = row.get(if odd { "higherOdd" } else { "higherEven" }).and_then(Value::as_object) {
         for (order,value) in map {
             if let Ok(n) = order.parse::<u64>() {
                 let a = number(Some(value));
-                if n > 22 && n % 2 == 0 && a != 0.0 { result.extend([n as f64, a]); }
+                if n > 22 && n % 2 == u64::from(odd) && a != 0.0 { result.extend([n as f64, a]); }
             }
         }
     }
@@ -34,8 +35,9 @@ pub fn terms(row: &Value) -> Vec<f64> {
 }
 
 pub fn has_shape(row: &Value) -> bool {
-    is_even(row) && (number(row.get("coef0")) != 0.0
-        || row.get("higherEven").and_then(Value::as_object).is_some_and(|map| !map.is_empty())
+    let odd = is_family(row, "Aspheric odd");
+    (odd || is_family(row, "Aspheric even")) && ((!odd && number(row.get("coef0")) != 0.0)
+        || row.get(if odd { "higherOdd" } else { "higherEven" }).and_then(Value::as_object).is_some_and(|map| !map.is_empty())
         || (1..=10).any(|i| number(row.get(format!("coef{i}"))) != 0.0))
 }
 

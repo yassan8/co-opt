@@ -1,3 +1,4 @@
+import { higherTermsKey } from '../../../optical/asphere-polynomial';
 import { useEffect, useId, useState } from 'react';
 import { getActiveConfiguration, loadSystemConfigurations } from '../../../data/table-configuration';
 import { editPrescriptionSurface, opticalSubsystems, prescriptionValue, type PrescriptionField } from '../../../data/optical-subsystems';
@@ -31,6 +32,12 @@ function extendedColumns(faces: Face[]) {
   for (const mode of ['even','odd','qcon'] as const) {
     if (!faces.some(face=>face.family===mode)) continue;
     for (let i=0;i<10;i++) add(`coef${i+1}`,`ASPHERE_COEF_${i}`,face=>face.family===mode,coefficientName(mode,i));
+    if (mode === 'qcon') continue;
+    const key = higherTermsKey(mode);
+    const orders = new Set(faces.filter(f=>f.family===mode).flatMap(f=>Object.keys(f.row?.[key] ?? {}).map(Number)));
+    for (const order of [...orders].sort((a,b)=>a-b)) {
+      add(`A${order}`,undefined,face=>!!face.row && face.family===mode,`A${order}`);
+    }
   }
   return columns;
 }
@@ -41,7 +48,7 @@ function parameterCell(face: Face,column: Column,locked: boolean): SheetCell {
   const value=face.row ? String(lensValue(face.row,key)) : prescriptionValue(face.imported!,routeKey!);
   const cell:SheetCell={value,readOnly:locked,scopeLabel:face.row?uiText(lensValueScope(face.row,key)==='common'?'Common value':'This configuration only'):undefined};
   const radius=key==='radiusX'||key==='radiusY';
-  return {...cell,numeric:true,normalize:text=>numberValue(text,radius,false,radius)};
+  return {...cell,numeric:true,coefficient:key.startsWith('coef') || key.startsWith('A'),normalize:text=>numberValue(text,radius,false,radius)};
 }
 
 export function ExtendedDataEditor({openLde}: {openLde:()=>void}) {

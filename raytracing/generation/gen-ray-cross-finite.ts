@@ -1,4 +1,4 @@
-import { usesEvenPolynomial } from '../../optical/even-asphere.ts';
+import { usesFullPolynomial, polynomialFamily } from '../../optical/asphere-polynomial.ts';
 /**
  * Cross Beam Generation for Finite Object System
  * 有限系でクロスビームの生成
@@ -1551,11 +1551,12 @@ export function generateFiniteSystemCrossBeam(opticalSystemRows, objectPositions
                     const objY = Number(objectPos.y || objectPos.yHeightAngle || 0);
                     const rho = Math.sqrt(objX * objX + objY * objY);
                     
-                    if (rho > 0 && (Math.abs(parseFloat(objectSurface.radius) || 0) > 1e-10 || usesEvenPolynomial(objectSurface))) {
+                    if (rho > 0 && (Math.abs(parseFloat(objectSurface.radius) || 0) > 1e-10 || usesFullPolynomial(objectSurface))) {
                         // surface.jsのasphericSurfaceZ関数を使用してsag計算
                         const surfaceParams = {
                             radius: parseFloat(objectSurface.radius) || 0,
                             coef0: objectSurface.coef0,
+                            higherOdd: objectSurface.higherOdd,
                             higherEven: objectSurface.higherEven,
                             conic: parseFloat(objectSurface.conic ?? objectSurface.k) || 0, // 円錐定数
                             coef1: parseFloat(objectSurface.coef1 ?? objectSurface.A1) || 0,
@@ -1572,7 +1573,7 @@ export function generateFiniteSystemCrossBeam(opticalSystemRows, objectPositions
                         };
                         
                         // ray-tracing.jsのasphericSag関数を使用してsag計算
-                        objectZ = asphericSag(rho, surfaceParams, "even");
+                        objectZ = asphericSag(rho, surfaceParams, polynomialFamily(objectSurface) ?? "even");
                         
                         // 無効な値の場合はデフォルト値を使用
                         if (!isFinite(objectZ)) {

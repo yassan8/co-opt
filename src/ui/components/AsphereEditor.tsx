@@ -1,3 +1,4 @@
+import { coefficientOrder } from '../../../optical/asphere-polynomial';
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { uiText } from '../../shared/ui-language';
 import { LensSheet, numberValue } from './LensSheet';
@@ -5,7 +6,7 @@ import { LensSheet, numberValue } from './LensSheet';
 export type AsphereMode = 'none' | 'even' | 'odd' | 'qcon';
 export type AsphereValues = { mode: AsphereMode; conic: number; coefficients: number[] };
 export const coefficientName = (mode: AsphereMode, index: number) =>
-  mode === 'qcon' ? 'Qcon ' + (index + 1) : 'A' + (2 * index + (mode === 'odd' ? 3 : 4));
+  mode === 'qcon' ? 'Qcon ' + (index + 1) : 'A' + coefficientOrder(mode === 'odd' ? 'odd' : 'even', index+1);
 
 type Props = {
   fieldScopes?: {conic?:string; coefficients:(string|undefined)[]};

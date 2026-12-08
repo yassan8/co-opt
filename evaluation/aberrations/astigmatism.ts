@@ -1,4 +1,4 @@
-import { usesEvenPolynomial, evenPolynomialAt } from '../../optical/even-asphere.ts';
+import { usesFullPolynomial, polynomialFamily, polynomialAt } from '../../optical/asphere-polynomial.ts';
 /**
  * Astigmatism Diagram Calculator (Refactored with Draw Cross Rays)
  * 非点収差図計算システム - Draw Cross光線を直接使用する簡潔な実装
@@ -2483,7 +2483,7 @@ function computeObjectSurfaceSagNativeLike(opticalSystemRows, x, y) {
     const first = Array.isArray(opticalSystemRows) ? opticalSystemRows[0] : null;
     if (!first) return 0;
 
-    if (usesEvenPolynomial(first)) return evenPolynomialAt(Math.hypot(x,y),first);
+    if (usesFullPolynomial(first)) return polynomialAt(Math.hypot(x,y),first,polynomialFamily(first)!);
     const radiusRaw = first.radius;
     if (radiusRaw === undefined || radiusRaw === null) return 0;
     const radiusText = String(radiusRaw).trim().toUpperCase();
