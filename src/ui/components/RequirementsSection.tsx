@@ -1,4 +1,5 @@
-import { uiText } from '../../shared/ui-language';
+import { operandNamesJa } from '../../shared/operand-names-ja';
+import { analysisChoice, getUiLanguage, uiText } from '../../shared/ui-language';
 import { useEffect, useRef, useState } from 'react';
 import { LensSheet, type SheetCell, type SheetEdit } from './LensSheet';
 import { InspectorManager, OPERAND_DEFINITIONS } from '../../../ui/editors/merit-function-inspector';
@@ -32,14 +33,25 @@ const formatValue = (value: any, operand?: any): string => {
   return String(operand ?? '').trim().toUpperCase() === 'DIST' ? `${formatted}%` : formatted;
 };
 
+function statusLabel(value:unknown):string {
+  const status=String(value??'');
+  if(status==='Pending') return uiText('Recalculation pending');
+  if(getUiLanguage()==='ja'){
+    if(status==='OK') return '適合';
+    if(status==='NG') return '不適合';
+  }
+  return status;
+}
+
 const operandLabel = (key: string): string => {
+  if(getUiLanguage()==='ja' && operandNamesJa[key]) return operandNamesJa[key];
   const overrides: Record<string, string> = {
     EDGE: 'Edge Thickness', ALL_EDGE_ELEMENT: 'All Edge Element', EDGE_AIR: 'Edge Air Gap',
     ALL_EDGE_AIR: 'All Edge Air Gap', CTCT: 'Center Thickness',
     CRA_DEG: 'Chief@Image (deg)', GAP: 'Gap Thickness', THIC: 'All Thickness',
     SDIST: 'Surface distance', REQMATH: 'Req Arithmetic'
   };
-  return overrides[key] || String(OPERAND_DEFINITIONS[key]?.name || key);
+  return uiText(overrides[key] || String(OPERAND_DEFINITIONS[key]?.name || key));
 };
 
 const getScopeParamKey = (operand: unknown, scope: 'field' | 'wavelength'): string | null => {
@@ -75,7 +87,7 @@ const getSurfaceOptions = (row: RequirementRow, includeTotal = false, includeIma
     if (!isSelectableSurface(surface, includeImage)) return;
     const value = String(surface?.id ?? index + 1);
     const type = String(surface?.['object type'] ?? surface?.object ?? surface?.surfType ?? '').trim().toLowerCase();
-    const label = surface?.comment || surface?.label || (type === 'image' ? 'Image' : `Surface ${value}`);
+    const label = surface?.comment || surface?.label || (type === 'image' ? uiText('Image') : uiText('Surface')+' '+value);
     options.push({ value, label: `${value}: ${String(label)}` });
   });
   return options;
@@ -110,7 +122,7 @@ const getElementAndGapOptions = (row: RequirementRow, kind: 'elements' | 'gaps' 
       || (!isGlass && Number.isFinite(Number(surface?.thickness)) && Math.abs(Number(surface.thickness)) > 1e-12);
     if (isGap) {
       gapCount++;
-      options.push({ value: String(surface?.id ?? index + 1), label: `Gap ${gapCount}`, kind: 'gap' });
+      options.push({ value: String(surface?.id ?? index + 1), label: uiText('Gap')+' '+gapCount, kind: 'gap' });
       index++;
       continue;
     }
@@ -124,12 +136,12 @@ const getElementAndGapOptions = (row: RequirementRow, kind: 'elements' | 'gaps' 
       consecutive++;
     }
     lensCount++;
-    const group = consecutive === 2 ? `Doublet ${lensCount}` : consecutive >= 3 ? `Triplet ${lensCount}` : `Lens ${lensCount}`;
+    const group = consecutive === 2 ? uiText('Doublet')+' '+lensCount : consecutive >= 3 ? uiText('Triplet')+' '+lensCount : uiText('Lens')+' '+lensCount;
     for (let offset = 0; offset < consecutive; offset++) {
       const member = opticalRows[index + offset];
       options.push({
         value: String(member?.id ?? index + offset + 1),
-        label: consecutive > 1 ? `${group}_Lens${offset + 1}` : group,
+        label: consecutive > 1 ? `${group}_${uiText('Lens')}${offset + 1}` : group,
         kind: 'element'
       });
     }
@@ -174,9 +186,9 @@ const getOperandDefaults = (operand: string, row: RequirementRow): RequirementRo
   return { param1: '', param2: '', param3: '', param4: '', param5: '' };
 };
 
-function optionCell(raw:unknown, options:SelectOption[], allowText=false):SheetCell {
+function optionCell(raw:unknown, options:SelectOption[], allowText=false, literal=false):SheetCell {
   const value=String(raw??'');
-  const labels=new Map(options.map(option=>[option.value,uiText(option.label)]));
+  const labels=new Map(options.map(option=>[option.value,literal ? option.label : uiText(option.label)]));
   const choices=labels.has(value)?[...labels.keys()]:[value,...labels.keys()];
   const choiceLabel=(id:string)=>labels.get(id)??id;
   return {value,display:choiceLabel(value),choiceLabel,...(allowText?{suggestions:choices}:{choices})};
@@ -324,7 +336,7 @@ export default function RequirementsSection() {
       : [{ value: 'DEFAULT', label: 'Operand default' }]),
     { value: 'ALL', label: kind === 'wavelength' ? 'All wavelengths' : 'All fields' },
     ...(kind === 'wavelength' ? wavelengthOptions() : fieldOptions(row.configId))
-      .filter((option) => option.value)
+      .filter((option) => option.value).map(option=>({...option,label:analysisChoice(option.label)}))
   ];
 
   const updateAllEnabled = (enabled: boolean) => commitRows(rows.map((row) => row.rowType === 'memo' ? row : { ...row, enabled }));
@@ -347,9 +359,9 @@ export default function RequirementsSection() {
       {value:String(row.operand??''),display:operandLabel(row.operand),choices:REQUIREMENT_OPERAND_KEYS,choiceLabel:operandLabel},
       {value:row.op||'=',choices:['=','<=','>=']},numeric('target'),numeric('tol'),numeric('weight'),
       {value:String(row.current??''),display:formatValue(row.current,row.operand),readOnly:true},
-      {value:row.status==='Pending'?uiText('Recalculation pending'):String(row.status??''),readOnly:true},
+      {value:String(row.status??''),display:statusLabel(row.status),readOnly:true},
       {value:String(row._contribution??''),display:formatValue(row._contribution),readOnly:true},
-      optionCell(row.configId,configurationOptions()),
+      optionCell(row.configId,configurationOptions(),false,true),
       ...(['wavelength','field'] as const).map(kind=>isConnectedOperand(row.operand)?{value:'',display:'—',readOnly:true}:
         optionCell(row[kind==='field'?'fieldScope':'wavelengthScope']??'DEFAULT',scopeOptions(kind,row))),
 
@@ -416,7 +428,7 @@ function RequirementDetails({ row, rows, patch, configurationOptions, wavelength
   const fieldParamKey = getScopeParamKey(row.operand, 'field');
   const [selectedParam,setSelectedParam]=useState(0);
   const field = (label:string,key:string,options?:SelectOption[],allowText=false)=>({
-    label:uiText(label),key,cell:options?optionCell(row[key],options,allowText):{value:String(row[key]??'')}
+    label:uiText(label),key,cell:options?optionCell(row[key],options,allowText,key==='configId'):{value:String(row[key]??'')}
   });
   const parameterOptions = (parameter: any): SelectOption[] | null => {
     const operand = String(row.operand ?? '').trim();
@@ -427,13 +439,13 @@ function RequirementDetails({ row, rows, patch, configurationOptions, wavelength
     if(connected) return connected;
     if ((label === 'Field idx' || label === 'Object idx') && fieldOptions.length > 0) return fieldOptions;
     if (label === 'Axis') return [{ value: '', label: '(Default)' }, { value: 'X', label: 'X' }, { value: 'Y', label: 'Y' }];
-    if (label === 'MTF Type') return ['MTFT', 'MTFS', 'MTFA'].map((value) => ({ value, label: value }));
+    if (label === 'MTF Type') return ['MTFT', 'MTFS', 'MTFA'].map((value) => ({ value, label: operandLabel(value) }));
     if (label === 'Metric') return [{ value: '', label: '(default rms)' }, { value: 'rms', label: 'RMS' }, { value: 'dia', label: 'Diameter' }];
     if (label === 'Component') return [{ value: '', label: '(default total)' }, { value: 'total', label: 'Total' }, { value: 'meridional', label: 'Meridional' }, { value: 'sagittal', label: 'Sagittal' }];
     if (label === 'Raynum') return ['11', '21', '51', '101', '501'].map((value) => ({ value, label: value }));
     if (label === 'Unit') return [{ value: '', label: '(default waves)' }, { value: 'waves', label: 'waves' }, { value: 'um', label: 'µm' }];
     if (label === 'Sampling') return ['16', '32', '64', '128', '256', '512', '1024', '2048', '4096'].map((value) => ({ value, label: `${value}×${value}` }));
-    if (label === 'n (Noll)') return ZERNIKE_NOLL_LABELS.map((option, index) => ({ value: String(index), label: option }));
+    if (label === 'n (Noll)') return ZERNIKE_NOLL_LABELS.map((option, index) => ({ value: String(index), label: option.replace(/^(\d+: )([^[]+?)(\s*\[.*|$)/,(_,n,term,indices)=>n+uiText(term)+indices) }));
     if (label === 'Mode' && ['GAP', 'THIC', 'ALL_EDGE_AIR', 'ALL_EDGE_ELEMENT', 'RADI_ALL'].includes(operand)) return [{ value: 'MIN', label: 'Min' }, { value: 'MAX', label: 'Max' }];
     if (label === 'Mode') {
       if (operand === 'PP1' || operand === 'PP2') return [{ value: '', label: 'Surface Range' }, { value: 'ZG', label: 'Zoom Group' }];
@@ -445,13 +457,13 @@ function RequirementDetails({ row, rows, patch, configurationOptions, wavelength
         const blockId = String(block?.id ?? '').trim();
         if (blockId) options.push({ value: blockId, label: `${getSystemLabel(block, index)}` });
         const zoomGroup = String(block?.parameters?.zoomGroup ?? '').trim();
-        if (zoomGroup && !options.some((option) => option.value === `ZG:${zoomGroup}`)) options.push({ value: `ZG:${zoomGroup}`, label: `${zoomGroup} (Zoom Group)` });
+        if (zoomGroup && !options.some((option) => option.value === `ZG:${zoomGroup}`)) options.push({ value: `ZG:${zoomGroup}`, label: `${zoomGroup} (${uiText('Zoom Group')})` });
       });
       return options;
     }
     if (((label === 'S1' || label === 'S2' || description.includes('Surface')) && !(operand === 'PP1' || operand === 'PP2')) || ((operand === 'PP1' || operand === 'PP2') && row.param4 !== 'ZG' && (key === 'param2' || key === 'param3'))) return getSurfaceOptions(row, label === 'S1');
     if ((operand === 'PP1' || operand === 'PP2') && row.param4 === 'ZG' && key === 'param2') return [{ value: '', label: '(select zoom group)' }, ...Array.from(new Set(getSubsystems(row.configId).map((block) => String(block?.parameters?.zoomGroup ?? '').trim()).filter(Boolean))).map((value) => ({ value, label: value }))];
-    if (operand === 'REQMATH' && (key === 'param1' || key === 'param3')) return [{ value: '', label: '(select requirement)' }, ...rows.filter((entry) => entry.rowType !== 'memo').map((entry) => ({ value: String(entry.id), label: `${entry.id}: ${operandLabel(String(entry.operand || 'Requirement'))}${String(entry.id) === String(row.id) ? ' (self)' : ''}` }))];
+    if (operand === 'REQMATH' && (key === 'param1' || key === 'param3')) return [{ value: '', label: '(select requirement)' }, ...rows.filter((entry) => entry.rowType !== 'memo').map((entry) => ({ value: String(entry.id), label: `${entry.id}: ${operandLabel(String(entry.operand || 'Requirement'))}${String(entry.id) === String(row.id) ? uiText(' (self)') : ''}` }))];
     if (operand === 'REQMATH' && key === 'param2') return ['+', '-', '*', '/'].map((value) => ({ value, label: value }));
     if (key === 'param1' && operand === 'EDGE') return getElementAndGapOptions(row, 'elements');
     if (key === 'param1' && operand === 'EDGE_AIR') return getElementAndGapOptions(row, 'gaps');
@@ -468,7 +480,7 @@ function RequirementDetails({ row, rows, patch, configurationOptions, wavelength
   const parameterControl = (parameter: any, index: number) => {
     const key = String(parameter?.key || `param${index + 1}`);
     const label = isConnectedOperand(row.operand) && parameter?.label==='Component' ? 'Connected system'
-      : String(parameter?.label || `P${index + 1}`).replace(/Object/g, 'Field');
+      : parameter?.label==='Component' ? 'Aberration component' : String(parameter?.label || `P${index + 1}`).replace(/Object/g, 'Field');
     if ((row.operand === 'PP1' || row.operand === 'PP2') && row.param4 === 'ZG' && key === 'param3') return null;
     if (row.operand === 'EFL' && key === 'param2') {
       const blocks = getSubsystems(row.configId);
@@ -477,7 +489,7 @@ function RequirementDetails({ row, rows, patch, configurationOptions, wavelength
         const blockId = String(block?.id ?? '').trim();
         if (blockId) options.push({ value: blockId, label: getSystemLabel(block, blockIndex) });
         const zoomGroup = String(block?.parameters?.zoomGroup ?? '').trim();
-        if (zoomGroup && !options.some((option) => option.value === zoomGroup)) options.push({ value: zoomGroup, label: `${zoomGroup} (Zoom Group)` });
+        if (zoomGroup && !options.some((option) => option.value === zoomGroup)) options.push({ value: zoomGroup, label: `${zoomGroup} (${uiText('Zoom Group')})` });
       });
       return field(label,key,options,true);
     }

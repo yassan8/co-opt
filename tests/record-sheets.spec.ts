@@ -71,6 +71,8 @@ test('moving requirement and memo rows keeps arithmetic references attached to t
     editor.setData([{...base,id:1,target:10},{...base,id:2,target:20},{...base,id:3,operand:'REQMATH',param1:'1',param2:'-',param3:'2'},{id:4,rowType:'memo',memo:'Review'}]);
     editor.saveToStorage();
   });
+  await expect(grid.getByRole('gridcell',{name:'1 要件',exact:true})).toHaveText('指定面間の有効焦点距離');
+  await expect(grid.getByRole('gridcell',{name:'3 要件',exact:true})).toHaveText('設計要件間の四則演算');
   await edit(grid.getByRole('gridcell',{name:'2 目標',exact:true}),'25.25');
   await grid.getByRole('button',{name:'行を移動 2',exact:true}).press('ArrowUp');
   await expect(grid.getByRole('gridcell',{name:'1 目標',exact:true})).toHaveText('25.25');

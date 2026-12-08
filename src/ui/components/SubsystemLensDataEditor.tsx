@@ -13,7 +13,7 @@ type Props = {
   config: Configuration; group: OpticalSubsystem;
   contextControls: ReactNode;
   openExtended?: () => void;
-  changeRows: (fn: (rows: Configuration['opticalSystem']) => void) => boolean;
+  changeRows: (fn: (rows: Configuration['opticalSystem'], group: Extract<OpticalSubsystem,{source:'rows'}>) => void) => boolean;
   changePrescription: (changes: {id:number; field:PrescriptionField; value:string}[]) => void;
 };
 const nativeTypes = ['Spherical','Toric','Aspheric even','Aspheric odd','Qcon','Coord Break'];
@@ -186,6 +186,19 @@ export function SubsystemLensDataEditor({config,group,changeRows,changePrescript
     {advanced && <p>{uiText('Use a coordinate break to change the frame for subsequent surfaces. For a mirror, enter the tilt on its reflecting surface. XYZ is calculated from the surface spacing and subsystem placement.')}</p>}
     <LensSheet caption={uiText(group.name)} ids={faces.map(s=>s.id)} headings={[...columns.map(([,t])=>t),'Calculated XYZ (mm)']} cells={cells}
     selectedRow={index} onSelectRow={i=>selectRow(identities,i)} onSelectRows={(first,last)=>setSelection([first,last])}
+    rowMovable={i=>!/^(object|image)$/i.test(String(rows[i]['object type']??'').trim())}
+    onMoveRow={config.metadata?.locked ? undefined : (from,to)=>{
+      const moved=changeRows((draft,owner)=>{
+        if(draft.some((row,i)=>surfaceIdentity(row)!==identities[i]) || draft.length!==identities.length)
+          throw Error(uiText('The configuration changed. Select the surface again.'));
+        if(owner.firstSurfaceNumber==null && Math.min(from,to)===0) owner.firstSurfaceNumber=displaySurfaceNumber(owner,0);
+        const slotIds=draft.map(face=>face.id);
+        const [row]=draft.splice(from,1);
+        draft.splice(to,0,row);
+        draft.forEach((face,i)=>{face.id=slotIds[i];});
+      });
+      if(moved){selectRow(identities,from);setSelection(null);setFlip(null);}
+    }}
     apply={edits=>changeRows(draft=>{for(const {r,c,value} of edits){
       const column=columns[c][0];
       const k=column, row=draft[r];

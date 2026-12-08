@@ -177,3 +177,32 @@ test('LDE and console flip the same surfaces and undo restores the saved prescri
   await page.waitForFunction(()=>typeof (window as any).coopt?.run==='function');
   expect(prescription((await snapshot())[0])).toEqual(original);
 });
+
+test('LDE row grip moves a whole surface, preserves end surfaces and updates the extended editor',async({page})=>{
+  const c=fixture();
+  c.opticalSubsystems[0].rows.forEach((face:any,i:number)=>{face.id=10+i;});
+  c.opticalSubsystems[0].rows[3].lensCellControls={radius:{mode:'V'}};
+  const lens=await openLde(page,{configurations:{activeConfigId:1,configurations:[c],systemRequirements:[],meritFunction:[],optimizationRules:{}}});
+  const grip=(n:number)=>lens.getByRole('button',{name:'行を移動 S'+n,exact:true});
+  await expect(grip(5)).toHaveCount(0);
+  await expect(grip(9)).toHaveCount(0);
+  await grip(8).press('ArrowDown');
+  await expect(lens.getByLabel('選択面')).toHaveValue('8');
+  await grip(8).dragTo(lens.locator('tr[data-subsystem-surface="6"]'),{targetPosition:{x:20,y:3}});
+  await expect(lens.getByLabel('選択面')).toHaveValue('6');
+  await grip(6).press('ArrowDown');
+  await expect(lens.getByLabel('選択面')).toHaveValue('7');
+  const exported=await page.evaluate(async()=>{
+    const result=await (window as any).coopt.run({op:'保存'});
+    if(!result.ok) throw Error(result.error);
+    return result.results[0].data.configurations.configurations[0].opticalSubsystems[0].rows;
+  });
+  expect(exported.map((row:any)=>row.id)).toEqual([10,11,12,13,14]);
+  expect(exported[2]).toMatchObject({configurationSurfaceId:'face3',radius:-90,thickness:28,material:'AIR',coef1:0.00002,lensCellControls:{radius:{mode:'V'}}});
+  await lens.getByRole('button',{name:'拡張データエディタ',exact:true}).click();
+  await expect(page.locator('.extended-face-options [aria-selected=true]')).toContainText('S7rear');
+  expect(await page.locator('.extended-face-options .sheet-row-grip').count()).toBe(0);
+  const undo=await page.evaluate(()=>(window as any).coopt.run({steps:[{op:'コマンド',text:'取り消し'},{op:'コマンド',text:'取り消し'},{op:'保存'}]}));
+  expect(undo.ok).toBe(true);
+  expect(prescription(undo.results[2].data.configurations.configurations[0].opticalSubsystems[0].rows)).toEqual(original);
+});
