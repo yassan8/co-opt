@@ -1,24 +1,57 @@
 import { writeFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
-import { designBriefExample, parseDesignBrief } from '../src/commands/design-brief.mjs';
+import { designRequirementsExample, validateDesignStep } from '../src/commands/design-brief.mjs';
 
 test.use({locale:'ja-JP'});
-test('only fully specified design briefs are accepted', () => {
-  expect(parseDesignBrief(designBriefExample)).toMatchObject({surface:1,field:1,wavelengthNm:550,toleranceMm:0.1});
-  expect(parseDesignBrief(designBriefExample.replace('550 nm・Field 1','660 nm・Field 2'))).toMatchObject({field:2,wavelengthNm:660});
-  expect(() => parseDesignBrief(designBriefExample+'、像面も動かして')).toThrow();
+const request = {op:'design-intent',requirements:designRequirementsExample};
+const oldText = '第1面のA3とA5だけを動かして、550 nm・Field 1の波面RMSを下げ、焦点距離の変化は±0.1 mm以内';
+
+test('design-intent validates the complete structured contract', () => {
+  expect(() => validateDesignStep(request)).not.toThrow();
+  const validate = (overrides:object) => validateDesignStep({...request, requirements:{...request.requirements,...overrides}});
+  expect(() => validate({field:2, wavelengthNm:660, toleranceMm:0, coefficients:['A5','A3']})).not.toThrow();
+  for (const invalid of [{surface:0},{field:1.5},{wavelengthNm:'550'},{toleranceMm:-1},{coefficients:['A3','A3']},
+    {objective:'minimizeSpot'},{constraint:'fixedFNumber'},{extraGoal:'lower distortion'},{toleranceMm:undefined}]) {
+    expect(() => validate(invalid)).toThrow();
+  }
+  expect(() => validateDesignStep({...request,text:oldText})).toThrow();
+});
+
+test('console and API reject the old sentence; the JSON example identifies a lensless project', async ({page}) => {
+  await page.goto('./');
+  await page.getByRole('button',{name:'表示',exact:true}).click();
+  await page.getByRole('button',{name:'システムコンソール',exact:true}).click();
+  const input=page.getByLabel('光学コマンド入力');
+  await input.fill(oldText);
+  await input.press('Enter');
+  await expect(page.getByRole('log').locator('.is-error').last()).toContainText('未対応のコマンド');
+  const observed=await page.evaluate(async text=>{
+    const api=(window as any).coopt;
+    const storage=()=>localStorage.getItem('systemConfigurations');
+    const before=storage();
+    const example=api.catalog().operations['design-intent'];
+    const sentence=await api.run(text);
+    const legacy=await api.run({steps:[{op:'command',text:'LEN NEW'},{op:'design-intent',text}]});
+    const noLens=await api.run({op:'design-intent',...example});
+    return {before,after:storage(),example,sentence,legacy,noLens};
+  },oldText);
+  expect(observed.example).toEqual({requirements:request.requirements});
+  expect(observed.sentence.ok).toBe(false);
+  expect(observed.legacy.ok).toBe(false);
+  expect(observed.noLens.error).toContain('結像レンズ');
+  expect(observed.after).toBe(observed.before);
 });
 
 test('an optically inactive surface cannot produce a passing candidate', async ({page}) => {
   await page.goto('./');
-  const response=await page.evaluate(async text => {
+  const response=await page.evaluate(async request => {
     const api=(window as any).coopt;
     const prepared=await api.run({op:'command',text:'LEN NEW; S2 INS; S3 INS; S1 CIR 6; S1 GLA AIR; S1 THI 1; S2 RDY 50; S2 THI 5; S2 GLA N-BK7; S3 RDY -50; S3 GLA AIR; S3 THI 47; S2 STO; S2 CIR 5; S3 CIR 6; SI CIR 8; WL 550nm; YAN 0'});
     if (!prepared.ok) throw Error(prepared.error);
     const original=localStorage.getItem('systemConfigurations');
-    const json=await api.run({op:'design-intent',text});
+    const json=await api.run(request);
     return {original, current:localStorage.getItem('systemConfigurations'), json};
-  },designBriefExample);
+  },request);
   expect(response.json.error).toBeUndefined();
   const report=response.json.results[0].data;
   expect(report.passed).toBe(false);
@@ -27,7 +60,7 @@ test('an optically inactive surface cannot produce a passing candidate', async (
   expect(response.current).toBe(response.original);
 });
 
-test('natural-language design returns independently reproducible metrics and preserves the original configuration', async ({page},info) => {
+test('structured JSON optimization returns independently reproducible metrics and preserves the original configuration', async ({page},info) => {
   test.setTimeout(180000);
   await page.goto('./');
   await page.waitForFunction(()=>typeof (window as any).coopt?.run==='function');
@@ -42,7 +75,7 @@ test('natural-language design returns independently reproducible metrics and pre
   await page.getByRole('button',{name:'システムコンソール',exact:true}).click();
   const input=page.getByLabel('光学コマンド入力');
   const sourceSnapshot=await page.evaluate(()=>(window as any).loadSystemConfigurations().configurations.find((c:any)=>c.id===(window as any).loadSystemConfigurations().activeConfigId));
-  await input.fill(designBriefExample);
+  await input.fill(JSON.stringify(request));
   await input.press('Enter');
   const result=page.locator('#coopt-json-result');
   await expect(result).toHaveValue(/"ok":(true|false)/,{timeout:145000});
@@ -50,6 +83,8 @@ test('natural-language design returns independently reproducible metrics and pre
   expect(response.error).toBeUndefined();
   const report=response.results[0].data;
   writeFileSync(info.outputPath('result.json'), JSON.stringify(response,null,2));
+  expect(report.requirements).toEqual(request.requirements);
+  expect(report).not.toHaveProperty('instruction');
   expect(report.passed).toBe(true);
   expect(report.before.coefficients).toEqual({A3:1e-6,A5:2e-9});
   expect(report.after.wavefrontRmsWaves).toBeLessThan(report.before.wavefrontRmsWaves);
@@ -90,7 +125,7 @@ test('natural-language design returns independently reproducible metrics and pre
     expect(check.results[0].data).toBeCloseTo(expected.wavefrontRmsWaves,10);
     expect(check.results[1].data).toBeCloseTo(expected.effectiveFocalLengthMm,10);
   }
-  const invalid=await page.evaluate(text=>(window as any).coopt.run(text),designBriefExample.replace('Field 1','Field 99'));
+  const invalid=await page.evaluate(req=>(window as any).coopt.run(req),{...request,requirements:{...request.requirements,field:99}});
   expect(invalid.ok).toBe(false);
   expect(invalid.error).toContain('Field');
   const afterError=await page.evaluate(()=>(window as any).coopt.run({op:'save'}));

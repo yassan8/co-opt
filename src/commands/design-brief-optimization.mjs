@@ -1,4 +1,3 @@
-import { parseDesignBrief } from './design-brief.mjs';
 import { displaySurfaceNumber, primaryTraceRows, surfaceIdentity } from '../../data/optical-subsystems';
 import { getActiveAnalysisSetId, loadSystemConfigurations, saveSystemConfigurations, setActiveAnalysisSetId } from '../../data/table-configuration';
 import { cellControl, resolvePickups, setEffectiveNumber } from '../../data/lens-cell-controls';
@@ -18,8 +17,7 @@ const wavefront = {
   },
 };
 
-export async function optimizeDesignBrief(text, signal) {
-  const requirements = parseDesignBrief(text);
+export async function optimizeDesignBrief(requirements, signal) {
   window.__cooptFlushPendingRowsToBlocks?.();
   const system = loadSystemConfigurations();
   const source = system.configurations.find(c => String(c.id) === String(system.activeConfigId));
@@ -69,12 +67,14 @@ export async function optimizeDesignBrief(text, signal) {
     signal?.throwIfAborted();
     const opticalSystemRows = primaryTraceRows(config);
     const payload = {...parameters,opticalSystemRows};
-    const opd = await runNativeOpdRmsWaves(payload);
     const paraxial = await runNativeParaxialMetrics({opticalSystemRows,objectRows,sourceRows});
     const effectiveFocalLengthMm = paraxial.metrics.EFL;
-    if (!Number.isFinite(effectiveFocalLengthMm) || !effectiveFocalLengthMm ||
-        !Number.isFinite(opd.rmsWaves) || opd.usedObjectIndex !== objectIndex || opd.wavelengthUm !== wavelengthUm) {
-      throw Error('指定波長・画角で波面RMSまたは有効焦点距離を評価できません。');
+    if (!Number.isFinite(effectiveFocalLengthMm) || effectiveFocalLengthMm === 0) {
+      throw Error('有効焦点距離を評価できません。結像レンズを含む順次光学系を読み込むか、LDEに入力してください。');
+    }
+    const opd = await runNativeOpdRmsWaves(payload);
+    if (!Number.isFinite(opd.rmsWaves) || opd.usedObjectIndex !== objectIndex || opd.wavelengthUm !== wavelengthUm) {
+      throw Error('指定波長・画角で波面RMSを評価できません。開口と像面を確認してください。');
     }
     const grid = opd.displayOpdGrid.flat();
     const samples = grid.filter(Number.isFinite);
@@ -107,7 +107,7 @@ export async function optimizeDesignBrief(text, signal) {
   const checks = {wavefrontRmsDecreased:deltaRms < -Math.max(1e-12,before.wavefrontRmsWaves*1e-9),
     effectiveFocalLengthWithinTolerance:Math.abs(deltaEfl) <= requirements.toleranceMm};
   const passed = Object.values(checks).every(Boolean);
-  const report = {instruction:text,requirements,sourceConfiguration:{id:source.id,name:source.name},candidateConfiguration:null,
+  const report = {requirements,sourceConfiguration:{id:source.id,name:source.name},candidateConfiguration:null,
     surface:{groupId:group.id,id:surfaceId,number:requirements.surface},units:{A3:'mm^-2',A5:'mm^-4',wavefrontRms:'waves',effectiveFocalLength:'mm'},
     conditions:{...wavefront,wavelengthNm:requirements.wavelengthNm,field:requirements.field,fieldSetId,object:objectRows[objectIndex],validPupilSamples:baseline.samples.length},
     before,after,delta:{wavefrontRmsWaves:deltaRms,effectiveFocalLengthMm:deltaEfl},checks,passed,evaluations};

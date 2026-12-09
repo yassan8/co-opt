@@ -80,7 +80,7 @@ export async function runWorkflow(job, options) {
         case 'catalog': data=catalog(); break;
         case 'design-intent': {
           const {optimizeDesignBrief} = await import('./design-brief-optimization.mjs');
-          data = await optimizeDesignBrief(step.text, options.signal);
+          data = await optimizeDesignBrief(step.requirements, options.signal);
           break;
         }
         case 'compute': {

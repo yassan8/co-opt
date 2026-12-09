@@ -8,15 +8,28 @@ Web版のシステムコンソールの「コマンド」には、光学コマ�
 
 対象は中心系の順次透過面です。面順・曲率・非球面のサグの向きと、群内の各区間の媒質・厚みが反転します。群の直後の間隔と媒質はその位置を保ちます。
 
-## 自然言語で非球面の設計候補を比較する
+## AIからA3・A5の最適化を実行する
 
-順次光学系の構成を選び、システムコンソールに次の指示を直接入力します。球面または奇数次非球面で使用できます。
+結像する順次光学系を読み込み、対象の構成を選びます。ブラウザーを操作できるAIエージェントは、利用者の指示を次のJSONに変換し、システムコンソールに入力するか、オブジェクトとして `window.coopt.run(request)` に渡します。`window.coopt.catalog().operations['design-intent']` で入力例を取得できます。
 
-> 第1面のA3とA5だけを動かして、550 nm・Field 1の波面RMSを下げ、焦点距離の変化は±0.1 mm以内
+```json
+{
+  "op": "design-intent",
+  "requirements": {
+    "surface": 1,
+    "coefficients": ["A3", "A5"],
+    "wavelengthNm": 550,
+    "field": 1,
+    "objective": "minimizeWavefrontRms",
+    "constraint": "effectiveFocalLengthChange",
+    "toleranceMm": 0.1
+  }
+}
+```
 
-ブラウザー連携では同じ文を `await window.coopt.run(text)` または `{op:'design-intent', text}` で渡せます。面番号、波長、Field番号、焦点距離の許容差を指定できます。追加の目的・制約を解釈できないときはエラーを返します。
+この条件では第1面のA3とA5を動かし、550 nm・Field 1の波面RMSを最小化します。有効焦点距離の許容変化量は ±0.1 mm です。面番号とField番号は1始まりです。対象面は球面または奇数次非球面で、波面の評価には33×33の瞳格子を使い、ピストンを除きます。
 
-結果は `results[0].data` にあります。`before` と `after` にA3・A5、波面RMS（waves）、有効焦点距離（mm）、`checks` に各要件の合否、`passed` に総合判定が入ります。波面は指定波長で33×33の瞳格子を取り、ピストンを除いて比較します。元の構成は選択されたままです。合格した候補は `candidateConfiguration.id` で開けます。改善しなかった場合は `passed: false` と `candidateConfiguration: null` を返します。
+実行できた場合、`results[0].data` に元と候補の値（`before`・`after`）、要件別の合否（`checks`）、総合判定（`passed`）が入ります。合格した候補は `candidateConfiguration.id` で開けます。実行直後は元の構成が選択されています。改善が得られなかった場合は `passed: false`、`candidateConfiguration: null` です。入力条件や処方の不備は `ok: false` と `error` で返ります。
 
 ## 最初のMTF比較
 
