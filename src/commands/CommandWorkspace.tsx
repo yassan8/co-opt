@@ -22,8 +22,6 @@ import { asphereFamily, lensFieldByName, lensFields, lensValue, lensValueState, 
 import { opticalSubsystems, prescriptionValue, subsystemSurfaces } from '../../data/optical-subsystems';
 import './CommandWorkspace.css';
 
-import { looksLikeDesignBrief } from './design-brief.mjs';
-
 const HISTORY_KEY = 'coopt.commands.history.v1';
 export const FOCUS_SYSTEM_CONSOLE_EVENT = 'coopt:focus-system-console';
 export interface SystemConsoleMessage { id: number; text: string }
@@ -67,7 +65,7 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
   const json = useJsonCommand();
   const [showJson, setShowJson] = useState(false);
   const firstCharacter = input.trimStart()[0];
-  const jsonInput = firstCharacter === '{' || firstCharacter === '[' || looksLikeDesignBrief(input);
+  const jsonInput = firstCharacter === '{' || firstCharacter === '[';
   const [transcript, setTranscript] = useState<TranscriptLine[]>([]);
   const [history, setHistory] = useState<HistoryEntry[]>(() => {
     const value = stored<HistoryEntry[]>(HISTORY_KEY, []);
