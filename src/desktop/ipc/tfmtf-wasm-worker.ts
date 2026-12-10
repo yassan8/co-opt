@@ -14,7 +14,8 @@ async function runMtfBatchViaWasmInWorker(request: any): Promise<any> {
       .then(({ runMtfBatchViaWasm }) => runMtfBatchViaWasm);
   }
   const runMtfBatchViaWasm = await runMtfBatchViaWasmPromise;
-  return runMtfBatchViaWasm(request);
+  // Parallelism is already provided by the outer pool.
+  return runMtfBatchViaWasm({ ...request, parallel: false });
 }
 
 type IndexedMtfJob = {
