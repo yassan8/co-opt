@@ -4456,19 +4456,16 @@ export async function releaseWebOptimizerWorkerResources(): Promise<{
   return { spotWorkers, mtfWorkers };
 }
 
-function getMtfWasmWorkerPool(workerCount: number): MtfWasmWorkerPool {
-  if (mtfWasmWorkerPool && mtfWasmWorkerPool.workerCount === workerCount) {
-    return mtfWasmWorkerPool;
+function getMtfWasmWorkerPool(workerCount: number, capacity: number): MtfWasmWorkerPool {
+  const pool = mtfWasmWorkerPool ??= { workerCount: 0, workers: [] };
+  // Scoring and differentiation use different numbers of lanes. Keep loaded
+  // WASM modules between them, within the memory budget of the current grid.
+  for (const worker of pool.workers.splice(capacity)) worker.terminate();
+  while (pool.workers.length < workerCount) {
+    pool.workers.push(new Worker(new URL("./tfmtf-wasm-worker.ts", import.meta.url), { type: "module" }));
   }
-  disposeMtfWasmWorkerPool();
-  mtfWasmWorkerPool = {
-    workerCount,
-    workers: Array.from({ length: workerCount }, () => new Worker(
-      new URL("./tfmtf-wasm-worker.ts", import.meta.url),
-      { type: "module" },
-    )),
-  };
-  return mtfWasmWorkerPool;
+  pool.workerCount = workerCount;
+  return pool;
 }
 
 export function splitMtfJobsAcrossWorkers(jobs: unknown[], workerCount: number): {
@@ -4699,7 +4696,8 @@ export async function runMtfBatchViaWasmWorkerPool(request: any): Promise<any> {
   console.info(`[TFMTF WorkerPool] starting: jobs=${jobs.length}, workers=${workerCount}, hardwareConcurrency=${hardwareConcurrency}`);
   const runPoolBatch = async (): Promise<any> => {
     if (signal?.aborted) throw new DOMException(String(signal.reason || 'Cancelled'), 'AbortError');
-    const pool = getMtfWasmWorkerPool(workerCount);
+    const resetOpticalCaches = mtfWasmWorkerPool !== null && mtfWasmWorkerPool.workerCount !== workerCount;
+    const pool = getMtfWasmWorkerPool(workerCount, capacity);
     const responses = await Promise.all(chunks.map((chunk, index) => new Promise<any>((resolve, reject) => {
       const requestId = `tfmtf-${Date.now()}-${++mtfWasmWorkerRequestSequence}-${index}`;
       const worker = pool.workers[index];
@@ -4745,6 +4743,7 @@ export async function runMtfBatchViaWasmWorkerPool(request: any): Promise<any> {
       try {
         worker.postMessage({
           requestId,
+          resetOpticalCaches,
           request: buildSharedMtfWorkerRequest(workerRequest, chunk),
         });
       } catch (error) {

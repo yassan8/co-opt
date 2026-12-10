@@ -86,6 +86,7 @@ async function runMtfBatchResilient(request: any): Promise<any> {
 
 type WorkerRequest = {
   requestId: string;
+  resetOpticalCaches?: boolean;
   request: {
     jobs?: unknown[];
     shared?: unknown;
@@ -105,8 +106,14 @@ type WorkerResponse = {
 };
 
 self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
-  const { requestId, request } = event.data || {};
+  const { requestId, request, resetOpticalCaches } = event.data || {};
   try {
+    // A resized pool used to start with fresh chief-ray and image-height
+    // caches. Keep that numerical history boundary while reusing the module.
+    if (resetOpticalCaches && runMtfBatchViaWasmPromise) {
+      const { clearRayRendererCaches } = await import("../../../optical/ray-renderer.ts");
+      clearRayRendererCaches();
+    }
     const sharedBatches = Array.isArray(request?.optimizerSharedMtfBatches)
       ? request.optimizerSharedMtfBatches
       : null;

@@ -31,6 +31,7 @@ test('Qcon optimization completes in local Edge without losing its run inputs', 
   });
   await page.route(/googleads|doubleclick|googletagmanager|google-analytics|adsbygoogle/, (route) => route.abort());
 
+  await page.addInitScript(() => localStorage.setItem('coopt.ui.language', 'en'));
   await page.goto('?optimizer-e2e=1', { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => typeof (window as any).__loadAllDataObjectIntoApp === 'function');
   await page.evaluate(async (data) => {
@@ -169,6 +170,12 @@ test('Qcon optimization completes in local Edge without losing its run inputs', 
     drawCrossInFlight: false,
     drawCrossPending: false,
   });
+  // This fixture alternates wavelength scoring and finite differences. Each
+  // worker should be created only once and released at the end of the run.
+  const mtfWorkerUrls = postRunWorkers.urls.filter((url: string) => url.includes('tfmtf-wasm-worker'));
+  if (Number(measurement.profile?.counts?.kktMtfWorkerPoolCalls) > 0) {
+    expect(mtfWorkerUrls.length).toBe(measurement.profile.counts.kktMtfWorkerPoolWorkers);
+  }
   expect(postRunWorkers.live).toBe(0);
   expect(postRunWorkers.terminated).toBe(postRunWorkers.created);
   expect(measurement.profile?.result?.ok).toBe(true);
