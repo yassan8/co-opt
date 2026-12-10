@@ -4178,7 +4178,7 @@ class MeritFunctionEditor {
         }
     }
 
-    async calculateSpotSizeBatchViaNativeAsync(operands: any[]): Promise<Array<number | null>> {
+    async calculateSpotSizeBatchViaNativeAsync(operands: any[], options: { uiYieldIntervalMs?: number } = {}): Promise<Array<number | null>> {
         const rows = Array.isArray(operands) ? operands : [];
         if (rows.length === 0) return [];
         try {
@@ -4344,6 +4344,7 @@ class MeritFunctionEditor {
                 pattern,
                 wavelengthMode: 'primary',
                 independentObjectOrigins: true,
+                uiYieldIntervalMs: options.uiYieldIntervalMs,
             });
             if (spotDiagEnabled) {
                 const diag = (globalThis as any).__cooptSpotRequirementDiag || {

@@ -1746,7 +1746,15 @@ export async function generateSpotDiagramAsync(
         : null;
     const strictChiefRayMarker = options?.strictChiefRayMarker === true;
     const yieldEvery = Number.isInteger(options?.yieldEvery) ? options.yieldEvery : 25;
-    const yieldToUI = async () => new Promise(resolve => setTimeout(resolve, 0));
+    // Optimizer spot batches have many short fields. Service the UI once per
+    // time slice instead of paying a browser timer delay for every ray bundle.
+    const yieldInterval = Math.max(0, Number(options?.uiYieldIntervalMs) || 0);
+    let lastYield = nowMs();
+    const yieldToUI = async () => {
+        if (yieldInterval > 0 && nowMs() - lastYield < yieldInterval) return;
+        await new Promise(resolve => setTimeout(resolve, 0));
+        lastYield = nowMs();
+    };
     const safeProgress = (percent, message) => {
         try { onProgress?.({ percent, message }); } catch (_) {}
     };

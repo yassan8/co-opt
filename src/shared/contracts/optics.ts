@@ -69,6 +69,7 @@ export interface NativeSpotRaytraceRequest {
   forceRustWasm?: boolean;
   strictChiefOnly?: boolean;
   independentObjectOrigins?: boolean;
+  uiYieldIntervalMs?: number;
   raySeries?: NativeSpotInputSeries[];
 }
 

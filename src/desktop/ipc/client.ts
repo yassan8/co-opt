@@ -2231,6 +2231,7 @@ export async function runNativeSpotRaytrace(
           useRustWasm: true,
           requireRustWasm: true,
           strictChiefRayMarker: payload?.forceRustWasm === true,
+          uiYieldIntervalMs: payload?.uiYieldIntervalMs,
           // Keep LCA parity deterministic: avoid field-wise adaptive pupil scaling/retry behavior.
           physicalVignetting: payload?.forceRustWasm === true ? false : undefined,
           traceOptions: {
@@ -4410,10 +4411,7 @@ export async function runNativeOptimizerMtfBatch(
   );
 }
 
-type MtfWasmWorkerPool = {
-  workerCount: number;
-  workers: Worker[];
-};
+type MtfWasmWorkerPool = { workerCount: number; workers: Worker[] };
 
 // Optimizer finite-difference batches arrive once per iteration.  Creating a
 // fresh WASM worker for every batch loses more time to startup/compilation than
@@ -4480,7 +4478,10 @@ export function splitMtfJobsAcrossWorkers(jobs: unknown[], workerCount: number):
 } {
   const chunks: unknown[][] = Array.from({ length: workerCount }, () => []);
   const chunkJobIndexes: number[][] = Array.from({ length: workerCount }, () => []);
-  const candidateGroups = new Map<number, Array<{ job: unknown; originalIndex: number }>>();
+  const firstCandidate = (jobs[0] as any)?.meta?.candidateIndex;
+  const singleCandidate = firstCandidate != null && jobs.every(job =>
+    (job as any)?.meta?.candidateIndex === firstCandidate);
+  const candidateGroups = new Map<string, Array<{ job: unknown; originalIndex: number }>>();
   let hasCandidateIndexForEveryJob = jobs.length > 0;
 
   for (let originalIndex = 0; originalIndex < jobs.length; originalIndex += 1) {
@@ -4490,20 +4491,20 @@ export function splitMtfJobsAcrossWorkers(jobs: unknown[], workerCount: number):
       hasCandidateIndexForEveryJob = false;
       break;
     }
-    const group = candidateGroups.get(candidateIndex) || [];
+    // Preserve each perturbed design's complete field/wavelength sequence.
+    // When scoring just one design, wavelengths are independent and can share
+    // the work without splitting a wavelength's image-height continuation.
+    const wavelength = Number((job as any)?.opdRequest?.wavelengthUm ?? (job as any)?.wavelengthUm);
+    const key = singleCandidate && Number.isFinite(wavelength) ? `${candidateIndex}|${wavelength}` : String(candidateIndex);
+    const group = candidateGroups.get(key) || [];
     group.push({ job, originalIndex });
-    candidateGroups.set(candidateIndex, group);
+    candidateGroups.set(key, group);
   }
 
   if (hasCandidateIndexForEveryJob && candidateGroups.size > 0) {
-    // A candidate's jobs share its optical system.  Keeping the complete
-    // candidate on one worker lets the WASM batch reuse packed surface metadata
-    // across its fields and wavelengths, while still evaluating candidates in
-    // parallel for finite differences.
     const workerLoads = new Array(workerCount).fill(0);
-    const groups = Array.from(candidateGroups.entries())
-      .sort((lhs, rhs) => rhs[1].length - lhs[1].length || lhs[0] - rhs[0]);
-    for (const [, group] of groups) {
+    const groups = Array.from(candidateGroups.values()).sort((a, b) => b.length - a.length);
+    for (const group of groups) {
       let target = 0;
       for (let index = 1; index < workerLoads.length; index += 1) {
         if (workerLoads[index] < workerLoads[target]) target = index;
@@ -4512,7 +4513,8 @@ export function splitMtfJobsAcrossWorkers(jobs: unknown[], workerCount: number):
       chunkJobIndexes[target].push(...group.map((entry) => entry.originalIndex));
       workerLoads[target] += group.length;
     }
-    return { chunks, chunkJobIndexes, strategy: 'candidate-affinity' };
+    const active = Math.min(groups.length, workerCount);
+    return { chunks: chunks.slice(0, active), chunkJobIndexes: chunkJobIndexes.slice(0, active), strategy: 'candidate-affinity' };
   }
 
   jobs.forEach((job, index) => {
@@ -4684,31 +4686,19 @@ export async function runMtfBatchViaWasmWorkerPool(request: any): Promise<any> {
   const hardwareConcurrency = typeof navigator !== "undefined"
     ? Number(navigator.hardwareConcurrency)
     : 4;
-  const candidateIndexes = new Set<number>();
-  let allJobsHaveCandidateIndex = jobs.length > 0;
-  for (const job of jobs) {
-    const candidateIndex = Number((job as any)?.meta?.candidateIndex);
-    if (!Number.isInteger(candidateIndex) || candidateIndex < 0) {
-      allJobsHaveCandidateIndex = false;
-      break;
-    }
-    candidateIndexes.add(candidateIndex);
-  }
-  const parallelGroupLimit = allJobsHaveCandidateIndex && candidateIndexes.size > 0
-    ? candidateIndexes.size
-    : jobs.length;
   // Each Worker owns a WASM heap. Use the field-MTF grid budget for the
   // largest job, including any requested FFT padding.
   const maxGrid = jobs.reduce((largest: number, job: any) => Math.max(largest,
     Number(job?.opdRequest?.gridSize ?? request?.shared?.opdRequest?.gridSize) || 129,
     Number(job?.zeroPadTo ?? request?.shared?.zeroPadTo) || 0), 1);
   const gridLimit = Math.floor(4 * 257 ** 2 / maxGrid ** 2);
-  const workerCount = Math.max(1, Math.min(8, gridLimit, parallelGroupLimit,
+  const capacity = Math.max(1, Math.min(8, gridLimit,
     Number.isFinite(hardwareConcurrency) ? Math.floor(hardwareConcurrency) : 4));
+  const { chunks, chunkJobIndexes, strategy } = splitMtfJobsAcrossWorkers(jobs, Math.min(capacity, jobs.length));
+  const workerCount = chunks.length;
   console.info(`[TFMTF WorkerPool] starting: jobs=${jobs.length}, workers=${workerCount}, hardwareConcurrency=${hardwareConcurrency}`);
   const runPoolBatch = async (): Promise<any> => {
     if (signal?.aborted) throw new DOMException(String(signal.reason || 'Cancelled'), 'AbortError');
-    const { chunks, chunkJobIndexes, strategy } = splitMtfJobsAcrossWorkers(jobs, workerCount);
     const pool = getMtfWasmWorkerPool(workerCount);
     const responses = await Promise.all(chunks.map((chunk, index) => new Promise<any>((resolve, reject) => {
       const requestId = `tfmtf-${Date.now()}-${++mtfWasmWorkerRequestSequence}-${index}`;

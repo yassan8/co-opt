@@ -51,6 +51,17 @@ assert.deepEqual(
   [[0, 2], [1, 3]],
 );
 
+// Score one design across wavelengths. Keep each perturbed design intact
+// when computing the finite-difference Jacobian.
+const spectralJobs = [0.475, 0.55, 0.625, 0.475, 0.55, 0.625].map(wavelengthUm => ({
+  opdRequest: { wavelengthUm }, meta: { candidateIndex: 0 },
+}));
+assert.deepEqual(splitMtfJobsAcrossWorkers(spectralJobs, 8).chunkJobIndexes, [[0, 3], [1, 4], [2, 5]]);
+const perturbedJobs = spectralJobs.map(job => ({ ...job, meta: { candidateIndex: 1 } }));
+assert.deepEqual(splitMtfJobsAcrossWorkers([...spectralJobs, ...perturbedJobs], 8).chunkJobIndexes, [
+  [0, 1, 2, 3, 4, 5], [6, 7, 8, 9, 10, 11],
+]);
+
 assert.throws(
   () => remapMtfWorkerChunkResults({ results: [{ jobIndex: 2 }] }, [], jobs),
   /unmappable local result index/,
