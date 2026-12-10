@@ -761,7 +761,7 @@ async function prefetchOptimizerSpotRequirementGroups(editor, items, operandValu
         values = await editor.calculateSpotSizeBatchViaNativeAsync(group.map(entry => ({
           ...entry.item.req,
           configId,
-        })));
+        })), { uiYieldIntervalMs: 16 });
       } finally {
         const elapsedMs = Math.max(0, nowMs() - spotBatchStartedAt);
         addOptimizerProfileSectionMs('spotRequirementBatch', elapsedMs);
