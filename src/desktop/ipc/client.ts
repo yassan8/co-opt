@@ -4245,13 +4245,22 @@ export async function runNativePsfMap(
   return invokeCommand<NativePsfMapRequest, NativePsfMapResponse>("run_native_psf_map", payload);
 }
 
+async function initializeMtfWasmThreads(request: any): Promise<boolean> {
+  if (request?.parallel === false || (globalThis as any).__COOPT_MTF_ENABLE_RAYON === false
+    || globalThis.crossOriginIsolated !== true || typeof SharedArrayBuffer !== "function") return false;
+
+  const { preloadRustRayTracingWasm, ensureRustRayTracingWasmThreadPool } =
+    await import("../../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts");
+  const rust = await preloadRustRayTracingWasm();
+  return rust ? ensureRustRayTracingWasmThreadPool(rust) : false;
+}
+
 export async function runMtfBatchViaWasm(
   request: any,
 ): Promise<any> {
   {
     const {
       preloadRustRayTracingWasm,
-      ensureRustRayTracingWasmThreadPool,
       getRustRayTracingWasmInitError,
     } = await import("../../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts");
     const rust = await preloadRustRayTracingWasm();
@@ -4264,18 +4273,12 @@ export async function runMtfBatchViaWasm(
       );
     }
 
-    const enableWasmThreads = typeof globalThis !== "undefined"
-      && (globalThis as any).__COOPT_MTF_ENABLE_RAYON !== false
-      && (globalThis as any).crossOriginIsolated === true
-      && typeof (globalThis as any).SharedArrayBuffer === "function";
-    const wasmThreadsActive = enableWasmThreads
-      ? await ensureRustRayTracingWasmThreadPool(rust)
-      : false;
+    const wasmThreadsActive = await initializeMtfWasmThreads(request);
 
     const preparedRequest = request && typeof request === "object"
       ? {
         ...request,
-        parallel: enableWasmThreads && request.parallel !== false,
+        parallel: wasmThreadsActive,
         shared: request.shared && typeof request.shared === "object"
           ? {
             ...request.shared,
@@ -4663,19 +4666,15 @@ export async function runMtfBatchViaWasmWorkerPool(request: any): Promise<any> {
     const now = typeof performance !== "undefined" ? performance.now() : Date.now();
     return Math.max(0, now - startedAt).toFixed(1);
   };
-  if (jobs.length === 0 || (jobs.length <= 1 && !forceWorker) || typeof Worker === "undefined") {
+  if (jobs.length === 0 || (!forceWorker && (jobs.length === 1 || request?.parallel === false)) || typeof Worker === "undefined") {
     console.info(`[TFMTF WorkerPool] bypassed: jobs=${jobs.length}, worker=${typeof Worker !== "undefined"}, elapsed=${logElapsed()}ms`);
     return runMtfBatchViaWasm(workerRequest);
   }
 
-  if (
-    !forceWorker
-    &&
-    typeof crossOriginIsolated !== "undefined"
-    && crossOriginIsolated
-    && typeof SharedArrayBuffer === "function"
-  ) {
-    console.info(`[TFMTF WorkerPool] bypassed: crossOriginIsolated=true, using Rayon WASM path, jobs=${jobs.length}`);
+  // Local Vite also serves the single-threaded WASM build with isolation headers.
+  // Only bypass the independent Worker instances if Rayon actually started.
+  if (!forceWorker && await initializeMtfWasmThreads(workerRequest)) {
+    console.info(`[TFMTF WorkerPool] using initialized Rayon pool, jobs=${jobs.length}`);
     const rayonResponse = await runMtfBatchViaWasm(workerRequest);
     const rayonNow = typeof performance !== "undefined" ? performance.now() : Date.now();
     console.info(`[TFMTF WorkerPool] Rayon finished: jobs=${jobs.length}, elapsed=${Math.max(0, rayonNow - startedAt).toFixed(1)}ms`);
@@ -4698,7 +4697,14 @@ export async function runMtfBatchViaWasmWorkerPool(request: any): Promise<any> {
   const parallelGroupLimit = allJobsHaveCandidateIndex && candidateIndexes.size > 0
     ? candidateIndexes.size
     : jobs.length;
-  const workerCount = Math.max(1, Math.min(6, jobs.length, parallelGroupLimit, Number.isFinite(hardwareConcurrency) ? hardwareConcurrency : 4));
+  // Each Worker owns a WASM heap. Use the field-MTF grid budget for the
+  // largest job, including any requested FFT padding.
+  const maxGrid = jobs.reduce((largest: number, job: any) => Math.max(largest,
+    Number(job?.opdRequest?.gridSize ?? request?.shared?.opdRequest?.gridSize) || 129,
+    Number(job?.zeroPadTo ?? request?.shared?.zeroPadTo) || 0), 1);
+  const gridLimit = Math.floor(4 * 257 ** 2 / maxGrid ** 2);
+  const workerCount = Math.max(1, Math.min(8, gridLimit, parallelGroupLimit,
+    Number.isFinite(hardwareConcurrency) ? Math.floor(hardwareConcurrency) : 4));
   console.info(`[TFMTF WorkerPool] starting: jobs=${jobs.length}, workers=${workerCount}, hardwareConcurrency=${hardwareConcurrency}`);
   const runPoolBatch = async (): Promise<any> => {
     if (signal?.aborted) throw new DOMException(String(signal.reason || 'Cancelled'), 'AbortError');
@@ -4785,7 +4791,15 @@ export async function runMtfBatchViaWasmWorkerPool(request: any): Promise<any> {
   const scheduled = mtfWasmWorkerPoolQueue.then(runPoolBatch, runPoolBatch);
   mtfWasmWorkerPoolQueue = scheduled.then(() => undefined, () => undefined);
   try {
-    return await scheduled;
+    const response = await scheduled;
+    // The isolated main-instance route fails the batch on invalid optical input.
+    // A worker can instead report a per-job error (needed for tolerance runs).
+    // Retry on the original instance before returning an incomplete MTF curve.
+    if (!forceWorker && globalThis.crossOriginIsolated
+      && response.results.some((result: any) => typeof result?.error === "string")) {
+      return runMtfBatchViaWasm(workerRequest);
+    }
+    return response;
   } catch (error) {
     disposeMtfWasmWorkerPool();
     if (signal?.aborted || (error as any)?.name === 'AbortError') throw error;
