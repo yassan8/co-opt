@@ -9898,7 +9898,8 @@ export async function runOptimizationMVP(options = {}) {
               && ['MTFT', 'MTFS', 'MTFA'].includes(operand)
               && weight > 0);
           });
-          if (hasMtfResidualItems && operandValueCache.size === 0) {
+          const prefetchMtf = async () => {
+            if (!hasMtfResidualItems || operandValueCache.size > 0) return;
             const mtfPrefetchStartedAt = nowMs();
             try {
               const candidateRowsByConfig = buildNativeCandidateRows(xClamped);
@@ -9931,9 +9932,23 @@ export async function runOptimizationMVP(options = {}) {
               addOptimizerProfileSectionMs('kktMtfPrefetch', elapsedMs);
               bumpOptimizerProfileCount('kktMtfPrefetchMs', elapsedMs);
             }
+          };
+          // MTF uses a snapshot of this candidate. While its workers trace,
+          // the UI thread can evaluate the same candidate's spot operands.
+          // Other operand families retain their sequential editor/cache access.
+          const overlapSpot = hasMtfResidualItems && !isTauriRuntime()
+            && typeof Worker !== 'undefined' && Number(navigator.hardwareConcurrency) > 1
+            && items.every(item => !item.req?.enabled || ['MTFT', 'MTFS', 'MTFA',
+              'SPOT_SIZE_RECT', 'SPOT_SIZE_ANNULAR', 'SPOT_SIZE_CURRENT'].includes(item.req.operand));
+          const mtfDone = prefetchMtf();
+          if (!overlapSpot) await mtfDone;
+          try {
+            await prefetchOptimizerAsyncRequirementGroups(editor, items, operandValueCache);
+            await prefetchOptimizerSpotRequirementGroups(editor, items, operandValueCache);
+          } finally {
+            // All work on this candidate must finish before restoring its tables.
+            if (overlapSpot) await mtfDone;
           }
-          await prefetchOptimizerAsyncRequirementGroups(editor, items, operandValueCache);
-          await prefetchOptimizerSpotRequirementGroups(editor, items, operandValueCache);
           let __evalItemCount = 0;
           for (const it of items) {
             if ((++__evalItemCount & 7) === 0) await maybeYieldKktCpu();
