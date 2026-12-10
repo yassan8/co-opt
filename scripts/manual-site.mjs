@@ -58,6 +58,7 @@ function manualPages(root) {
   const slugs = groups.flatMap((group) => group.topics);
   for (const lang of ["ja", "en"]) {
     const ui = labels[lang];
+    const notice = readFileSync(resolve(dir, lang, "design-notice.html"), "utf8");
     const topics = new Map(
       slugs.map((slug) => {
         const body = readFileSync(resolve(dir, lang, slug + ".html"), "utf8");
@@ -112,7 +113,7 @@ function manualPages(root) {
         .join("");
       const article = topic
         ? `<p class="crumb"><a href="index.html">${ui.contents}</a> / ${group[lang]}</p><h1>${title}</h1>${sections}${topic.body}<nav class="adjacent">${adjacent}</nav>`
-        : `<h1>co-opt Manual</h1><p class="intro">${ui.intro}</p><div class="search" hidden><label for="filter">${ui.filter}</label><input id="filter" type="search"></div><p id="no-match" hidden>${ui.empty}</p><div class="catalog">${groups.map((g) => `<section><h2>${g[lang]}</h2>${list(g.topics)}</section>`).join("")}</div>`;
+        : `<h1>co-opt Manual</h1>${notice}<p class="intro">${ui.intro}</p><div class="search" hidden><label for="filter">${ui.filter}</label><input id="filter" type="search"></div><p id="no-match" hidden>${ui.empty}</p><div class="catalog">${groups.map((g) => `<section><h2>${g[lang]}</h2>${list(g.topics)}</section>`).join("")}</div>`;
       pages.set(
         `manual/${lang}/${slug}.html`,
         `<!doctype html>
