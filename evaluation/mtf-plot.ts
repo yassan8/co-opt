@@ -5,6 +5,7 @@ import { ensureMtfWasmReady, setRayTracingWasmStrict, isRayTracingWasmStrict } f
 import { isTauriRuntime } from '../src/desktop/runtime.ts';
 import { runNativeMtfMap, runNativeOpdMap, runMtfBatchViaWasm, runMtfBatchViaWasmWorkerPool } from '../src/desktop/ipc/client.ts';
 import { convertImageHeightToEffectiveObject } from '../optical/ray-renderer.ts';
+import { opticalWorkersEnabled } from '../src/shared/optical-worker-mode.ts';
 import { TFMTFWorkerPool, getGlobalTFMTFWorkerPool } from './tfmtf-worker-pool.ts';
 import { extractPSFGridFromCalculatorResult, validatePSFGrid, extractPSFMetadata } from './psf-serialization.ts';
 import { isRotationallySymmetricIdealThinLensOnlySystem } from '../utils/ideal-thin-lens.ts';
@@ -2242,7 +2243,7 @@ async function showThroughFocusMTFDiagram({
     
         // Legacy fallback state, used only when the native batch is unavailable.
         let workerPool: TFMTFWorkerPool | null = null;
-        useWorkerPool = psfResults.length !== defocusValues.length;
+        useWorkerPool = opticalWorkersEnabled() && psfResults.length !== defocusValues.length;
 
         if (useWorkerPool) {
             try {

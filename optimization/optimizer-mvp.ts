@@ -45,6 +45,7 @@ import {
   solveQpSubproblemUnconstrainedWasm
 } from '../rust-wasm/ts/optimization/optimizer-wasm-bridge.ts';
 import { isTauriRuntime } from '../src/desktop/runtime.ts';
+import { opticalWorkersEnabled } from '../src/shared/optical-worker-mode.ts';
 import { evaluateOptimizerCandidates, evaluateOptimizerCandidatesMultiScenario, runMtfBatchViaWasm, runMtfBatchViaWasmWorkerPool, runNativeOptimizerMtfBatch, runOptimizerStep, requestOptimizerStop, dropOptimizerSession, clearOptimizerStop } from '../src/desktop/ipc/client.ts';
 import { OPERAND_DEFINITIONS } from '../ui/editors/merit-function-inspector.ts';
 import { loadOptimizeRayGridSize, optimizeRayCountFromGridSize } from '../ui/optimization-settings-storage.ts';
@@ -9937,7 +9938,7 @@ export async function runOptimizationMVP(options = {}) {
           // the UI thread can evaluate the same candidate's spot operands.
           // Other operand families retain their sequential editor/cache access.
           const overlapSpot = hasMtfResidualItems && !isTauriRuntime()
-            && typeof Worker !== 'undefined' && Number(navigator.hardwareConcurrency) > 1
+            && opticalWorkersEnabled() && Number(navigator.hardwareConcurrency) > 1
             && items.every(item => !item.req?.enabled || ['MTFT', 'MTFS', 'MTFA',
               'SPOT_SIZE_RECT', 'SPOT_SIZE_ANNULAR', 'SPOT_SIZE_CURRENT'].includes(item.req.operand));
           const mtfDone = prefetchMtf();

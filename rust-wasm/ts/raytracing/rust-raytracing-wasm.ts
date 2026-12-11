@@ -1,3 +1,4 @@
+import { opticalWorkersEnabled } from "../../../src/shared/optical-worker-mode.ts";
 import {
   REQUIRED_RUST_RAYTRACING_WASM_FUNCTIONS,
   type RequiredRustRayTracingWasmFunction
@@ -439,6 +440,7 @@ export function getRustRayTracingWasmThreadPoolInitError(): string | null {
 export async function ensureRustRayTracingWasmThreadPool(
   api: RustRayTracingWasm,
 ): Promise<boolean> {
+  if (!opticalWorkersEnabled()) return false;
   if (rustWasmThreadPoolInitialized) return true;
   if (typeof api.initThreadPool !== 'function') return false;
   if (isNodeRuntime) return false;

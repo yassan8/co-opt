@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 const fixture = JSON.parse(
   readFileSync(resolve(process.cwd(), 'Examples/20260802_optimize_qcon_surf.json'), 'utf8'),
 );
+const workerMode = process.env.COOPT_E2E_WORKER_MODE === 'off' ? 'off' : 'auto';
 const requestedIterations = Math.max(1, Math.floor(Number(process.env.COOPT_E2E_MAX_ITERATIONS) || 2));
 const requestedSpotWorkers = String(process.env.COOPT_E2E_SPOT_WORKERS || '').trim().toLowerCase();
 const requestedAutoRender = String(process.env.COOPT_E2E_AUTO_RENDER || '').trim().toLowerCase() === 'on';
@@ -81,6 +82,9 @@ test('Qcon optimization completes in local Edge without losing its run inputs', 
   await expect(body).toContainText(/Variables\s*6/);
   await expect(body).toContainText(/Requirements\s*3/);
 
+  const workerSetting = optimizer.getByRole('combobox', { name: /Web Workers/ });
+  await expect(workerSetting).toHaveValue('auto');
+  await workerSetting.selectOption(workerMode);
   const numericInputs = optimizer.locator('input[type="number"]');
   await numericInputs.nth(0).fill(String(requestedIterations));
   await expect(numericInputs.nth(1)).toHaveValue('1');
@@ -176,6 +180,8 @@ test('Qcon optimization completes in local Edge without losing its run inputs', 
   if (Number(measurement.profile?.counts?.kktMtfWorkerPoolCalls) > 0) {
     expect(mtfWorkerUrls.length).toBe(measurement.profile.counts.kktMtfWorkerPoolWorkers);
   }
+  if (workerMode === 'off') expect(postRunWorkers.created).toBe(0);
+  await expect(optimizer.getByText('Last run time', { exact: true })).toBeVisible();
   expect(postRunWorkers.live).toBe(0);
   expect(postRunWorkers.terminated).toBe(postRunWorkers.created);
   expect(measurement.profile?.result?.ok).toBe(true);

@@ -1,4 +1,5 @@
-import { prepareFieldMtf } from '../../evaluation/field-mtf-batch.mjs';
+import { opticalWorkersEnabled } from '../shared/optical-worker-mode.ts';
+import { calculateFieldMtf, prepareFieldMtf } from '../../evaluation/field-mtf-batch.mjs';
 
 async function mtfInputs(step, activeModel, signal) {
   if (step.example === undefined) return {model:step.model ?? activeModel(), conditions:step.conditions};
@@ -42,7 +43,17 @@ export async function runFieldMtf(step, activeModel, timeoutMs, {onMtfProgress, 
     const byField = new Array(fields.length);
     let completed = 0;
     onMtfProgress?.({completed,total:fields.length});
-    await new Promise((resolve, reject) => {
+    if (!opticalWorkersEnabled()) {
+      const { preloadRustRayTracingWasm } = await import('../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts');
+      const rust = await preloadRustRayTracingWasm();
+      if (!rust?.run_native_opd_map_wasm_json) throw Error('Field MTF requires the Rust/WASM OPD evaluator');
+      for (const {index, configIndex, grid, imageHeightMm} of fields) {
+        await new Promise(resolve => setTimeout(resolve, 0));
+        abort.signal.throwIfAborted();
+        byField[index] = calculateFieldMtf(configs[configIndex], conditions, grid, imageHeightMm, rust.run_native_opd_map_wasm_json);
+        onMtfProgress?.({completed:++completed,total:fields.length});
+      }
+    } else await new Promise((resolve, reject) => {
       abort.signal.throwIfAborted();
       abort.signal.addEventListener('abort', () => reject(abort.signal.reason), {once:true});
       for (let lane = 0; lane < workerCount; lane++) {
