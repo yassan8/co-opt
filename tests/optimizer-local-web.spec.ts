@@ -311,5 +311,5 @@ test('Optimize restores project run settings and provides a single Run action', 
   await expect(panel.getByRole('button', { name: 'Optimize selected optical system' })).toHaveCount(0);
   await expect(panel.getByLabel('Max iterations', { exact: true })).toHaveValue('4');
   await expect(panel.getByLabel('Optimize Ray Grid Size')).toHaveValue('8');
-  await expect(panel.getByLabel('Use requirement upper and lower limits as SQP constraints')).toBeChecked();
+  await expect(panel.getByLabel('Enforce required design constraints in SQP')).toBeChecked();
 });

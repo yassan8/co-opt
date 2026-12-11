@@ -455,7 +455,7 @@ export const uiMessages: Record<string, string> = {
   "SQP role": "SQPでの扱い",
   "Hard limit": "必須制約",
   "Optimization objective": "最小化目標",
-  "Use requirement upper and lower limits as SQP constraints": "設計要件の上下限をSQPの制約にする",
+  "Enforce required design constraints in SQP": "設計要件の必須制約をSQPで守る",
   "Optimize Progress": "最適化の進捗",
   "Stop": "停止",
   "Export Snapshots": "途中結果の書き出し",

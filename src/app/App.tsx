@@ -10097,6 +10097,8 @@ const collectLegacyCrossRays = async (
       try {
         let tsAcceptCount = 0;
         let tsRejectCount = 0;
+        let sqpAcceptedSteps = 0;
+        let sqpRejectedSteps = 0;
         let tsBestScore = Number.POSITIVE_INFINITY;
         let tsBestRequirementScore = Number.POSITIVE_INFINITY;
         let tsBestRequirementSnapshot: any[] = [];
@@ -10703,6 +10705,11 @@ const collectLegacyCrossRays = async (
 
             if (phaseLower === 'accept') tsAcceptCount += 1;
             if (phaseLower === 'reject') tsRejectCount += 1;
+            // KKT emits an 'accept' notification for a new best, and a decision for every completed step.
+            if (phaseLower === 'iter' && (ev.method === 'kkt-sqp' || ev.method === 'kkt') && typeof ev.accepted === 'boolean') {
+              if (ev.accepted) sqpAcceptedSteps++;
+              else sqpRejectedSteps++;
+            }
             const acceptedRows = Array.isArray(ev?.rows) ? ev.rows : [];
             if (optAutoRenderOnAccept
               && acceptedRows.length > 0
@@ -10746,8 +10753,8 @@ const collectLegacyCrossRays = async (
               requirementScoreBefore: phaseLower==='start' && Number.isFinite(requirementDisplayScore) ? requirementDisplayScore : prev.requirementScoreBefore,
               requirementScoreAfter: Number.isFinite(requirementDisplayScore) ? requirementDisplayScore : prev.requirementScoreAfter,
               requirementScoreTable: Number.isFinite(requirementDisplayScore) ? requirementDisplayScore : prev.requirementScoreTable,
-              acceptCount: tsAcceptCount,
-              rejectCount: tsRejectCount,
+              acceptCount: sqpAcceptedSteps + sqpRejectedSteps > 0 ? sqpAcceptedSteps : tsAcceptCount,
+              rejectCount: sqpAcceptedSteps + sqpRejectedSteps > 0 ? sqpRejectedSteps : tsRejectCount,
               issue: '-',
               percent: Math.min(99, Math.max(0, runningPercent)),
               best: Number.isFinite(tsBestRequirementScore)
@@ -11561,7 +11568,7 @@ const collectLegacyCrossRays = async (
             </label>
             {optMethod === 'kkt-sqp' && <label className="optimize-progress-toggle is-wide">
               <input type="checkbox" checked={optInequalityConstraints} disabled={optRunning} onChange={e => setOptInequalityConstraints(e.target.checked)} />
-              <span>{uiText("Use requirement upper and lower limits as SQP constraints")}</span>
+              <span>{uiText("Enforce required design constraints in SQP")}</span>
             </label>}
             <label className="optimize-progress-toggle is-wide">
               <input type="checkbox" checked={optAutoRenderOnAccept} disabled={optRunning} onChange={(e) => setOptAutoRenderOnAccept(!!e.target.checked)} />
