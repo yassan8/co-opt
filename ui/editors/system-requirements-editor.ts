@@ -4304,6 +4304,7 @@ class SystemRequirementsEditor {
         weight
       } = r;
       return { id, enabled, operand, rationale, rationaleHeight, configId, param1, param2, param3, param4, param5, fieldScope, wavelengthScope, op, tol, target, weight,
+        ...(r.sqpRole ? { sqpRole: r.sqpRole } : {}),
         ...(r.status==='Pending'?{status:'Pending',current:null}:{}) };
     });
   }

@@ -3025,8 +3025,20 @@ export function convertImageHeightToEffectiveObject(
         String(conjugateType || ''),
         validationMode
     ].join('||');
+    // Only a starting angle crosses prescriptions. A new run owns a new map.
+    const angleSeeds = !disableWarmStartCache && conjugateType === 'infinite' && obj?.__cooptAngleSeedScope
+        ? (globalThis as any).__cooptMeritFastMode?.imageHeightAngleSeeds : null;
+    const seedKey = angleSeeds ? JSON.stringify([obj.__cooptAngleSeedScope, targetX, targetY, wavelengthUm, validationMode]) : null;
+    const rememberAngle = (result) => {
+        const solve = result?.__cooptImageHeightSolve;
+        if (angleSeeds && solve?.chiefRay && [solve.solved?.x, solve.solved?.y, solve.hit?.x, solve.hit?.y].every(Number.isFinite)
+            && Math.hypot(solve.hit.x - targetX, solve.hit.y - targetY) <= 1e-4) {
+            angleSeeds.set(seedKey, { x: solve.solved.x, y: solve.solved.y });
+        }
+        return result;
+    };
     if (cacheKey && imageHeightEffectiveObjectCache.has(cacheKey)) {
-        return imageHeightEffectiveObjectCache.get(cacheKey);
+        return rememberAngle(imageHeightEffectiveObjectCache.get(cacheKey));
     }
 
     const storeResult = (value) => {
@@ -3037,7 +3049,7 @@ export function convertImageHeightToEffectiveObject(
                 if (firstKey !== undefined) imageHeightEffectiveObjectCache.delete(firstKey);
             }
         }
-        return value;
+        return rememberAngle(value);
     };
 
     try {
@@ -3151,46 +3163,42 @@ export function convertImageHeightToEffectiveObject(
                     'angle'
                 ) ? accepted : null;
             };
-            const warmStartPairResult = warmStart.source === 'continuation-cache'
-                ? (() => {
-                    const refined = refineImageHeightPairWithTs(
-                        solvedAngleXDeg,
-                        solvedAngleYDeg,
-                        targetX,
-                        targetY,
-                        (candidateX, candidateY) => traceChiefRayImagePointForAngle(
-                            opticalSystemRows,
-                            candidateX,
-                            candidateY,
-                            imageSurfaceIndex,
-                            imageSurfaceInfo,
-                            wavelengthUm,
-                            imageHeightSolveContext,
-                            validationTraceBackend,
-                        ),
-                        {
-                            tolerance: 1e-6,
-                            maxIterations: 4,
-                            finiteDiffStep: 5e-5,
-                            maxStep: 0.1,
-                        },
-                    );
-                    return { x: refined.x, y: refined.y, hit: refined.hit };
-                })()
-                : null;
-            let acceptedPairSolver = 'continuation-validation';
-            let acceptedRustPair = warmStartPairResult
-                ? acceptRustImageHeightPair(warmStartPairResult, targetX, targetY)
-                : null;
-            if (acceptedRustPair && !isImageHeightPairNearParaxialBranch(
-                Number(acceptedRustPair.x),
-                Number(acceptedRustPair.y),
-                paraxialAngleXDeg,
-                paraxialAngleYDeg,
-                targetX,
-                targetY,
-                'angle'
-            )) acceptedRustPair = null;
+            const refineFromSeed = (seed, previousDesign: boolean) => {
+                const tolerance = previousDesign ? 1e-8 : 1e-6;
+                const refined = refineImageHeightPairWithTs(
+                    seed.x,
+                    seed.y,
+                    targetX,
+                    targetY,
+                    (candidateX, candidateY) => traceChiefRayImagePointForAngle(
+                        opticalSystemRows,
+                        candidateX,
+                        candidateY,
+                        imageSurfaceIndex,
+                        imageSurfaceInfo,
+                        wavelengthUm,
+                        imageHeightSolveContext,
+                        validationTraceBackend,
+                    ),
+                    {
+                        tolerance,
+                        maxIterations: previousDesign ? 7 : 4,
+                        finiteDiffStep: 5e-5,
+                        maxStep: previousDesign ? 1 : 0.1,
+                    },
+                );
+                const accepted = acceptRustImageHeightPair(refined, targetX, targetY, tolerance);
+                return accepted && isImageHeightPairNearParaxialBranch(accepted.x, accepted.y,
+                    paraxialAngleXDeg, paraxialAngleYDeg, targetX, targetY, 'angle') ? accepted : null;
+            };
+            const previousAngle = angleSeeds?.get(seedKey);
+            let acceptedPairSolver = 'previous-design';
+            let acceptedRustPair = previousAngle ? refineFromSeed(previousAngle, true) : null;
+            if (acceptedRustPair) recordImageHeightWarmStart('previous-design-accepted');
+            if (!acceptedRustPair && warmStart.source === 'continuation-cache') {
+                acceptedPairSolver = 'continuation-validation';
+                acceptedRustPair = refineFromSeed(warmStart, false);
+            }
             if (!acceptedRustPair) {
                 acceptedPairSolver = 'rust-pair';
                 const rustPairResult = solveImageHeightPairExactWithRust(
@@ -3246,7 +3254,7 @@ export function convertImageHeightToEffectiveObject(
                     imageSurfaceInfo,
                     wavelengthUm,
                     imageHeightSolveContext,
-                    acceptedPairSolver === 'continuation-validation' ? validationTraceBackend : 'rust',
+                    acceptedPairSolver === 'previous-design' || acceptedPairSolver === 'continuation-validation' ? validationTraceBackend : 'rust',
                 );
                 const resolvedHit = solvedChief?.localHit ?? acceptedRustPair.hit;
                 logImageHeightDiagnostics('solve-infinite', {

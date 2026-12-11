@@ -1,4 +1,4 @@
-import { createDefaultConfiguration } from '../data/table-configuration';
+import { createDefaultConfiguration, exportRequirements } from '../data/table-configuration';
 import { isCurrentProject, serializePrescriptionProject } from '../data/project-format';
 import { createSequentialPrescription, primaryTraceRows } from '../data/optical-subsystems';
 import { installAppearance } from '../src/shared/appearance.ts';
@@ -4276,7 +4276,7 @@ function getSanitizedConfigurationsForExport(): any {
                 activeCfg.opticalSystem = primaryTraceRows(activeCfg) ?? liveOpticalSystem;
                 activeCfg.systemData = {
                     ...(activeCfg.systemData && typeof activeCfg.systemData === 'object' ? activeCfg.systemData : {}),
-                    referenceFocalLength: refFLInput ? refFLInput.value : ''
+                    referenceFocalLength: refFLInput ? refFLInput.value : (activeCfg.systemData?.referenceFocalLength ?? '')
                 };
                 if (!activeCfg.metadata || typeof activeCfg.metadata !== 'object') activeCfg.metadata = {};
                 activeCfg.metadata.modified = new Date().toISOString();
@@ -4326,7 +4326,7 @@ function buildAllDataForExport(): any {
         object: w.tableObject ? w.tableObject.getData() : [],
         opticalSystem: opticalSystemData,
         meritFunction: w.meritFunctionEditor ? w.meritFunctionEditor.getData() : [],
-        systemRequirements: w.systemRequirementsEditor ? w.systemRequirementsEditor.getData() : [],
+        systemRequirements: exportRequirements(),
         systemData: {
             ...(activeSystemData && typeof activeSystemData === 'object' ? activeSystemData : {}),
             referenceFocalLength: referenceFocalLength
@@ -4387,7 +4387,7 @@ function buildAllDataForShareExport(): any {
     return __compactSharePayloadValue({
         configurations: shareConfigurations,
         meritFunction: w.meritFunctionEditor ? w.meritFunctionEditor.getData() : [],
-        systemRequirements: w.systemRequirementsEditor ? w.systemRequirementsEditor.getData() : []
+        systemRequirements: exportRequirements()
     }) ?? { configurations: shareConfigurations };
 }
 

@@ -471,6 +471,15 @@ const defaultSystemConfig: SystemConfiguration = {
 };
 
 // localStorageからConfiguration全体を読み込み
+// The requirements editor is mounted lazily. An unopened panel must not
+// discard a loaded table. An explicit empty edit, on the other hand, is valid.
+export function exportRequirements(): any[] {
+  const live = (window as any).systemRequirementsEditor?.getData?.();
+  if (Array.isArray(live)) return live;
+  const stored = loadSystemConfigurations()?.systemRequirements;
+  return Array.isArray(stored) ? stored : [];
+}
+
 export function loadSystemConfigurations(): SystemConfiguration {
   cfgLog('🔵 [Configuration] Loading system configurations from localStorage...');
   const runtimeConfig = loadRuntimeSystemConfigurations();

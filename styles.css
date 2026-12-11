@@ -5392,29 +5392,6 @@ body.dark-mode .win-mdi-window:hover {
     background: #f8fafc;
 }
 
-.optimize-progress-button.is-primary {
-    border-color: #cbd5e1;
-    background: #ffffff;
-    color: #334155;
-}
-
-.optimize-progress-button.is-primary:hover:not(:disabled) {
-    border-color: #93c5fd;
-    background: #eff6ff;
-    color: #1d4ed8;
-}
-
-.optimize-progress-button.is-danger {
-    border-color: #fecaca;
-    background: #ffffff;
-    color: #b91c1c;
-}
-
-.optimize-progress-button.is-danger:hover:not(:disabled) {
-    border-color: #fca5a5;
-    background: #fef2f2;
-}
-
 .optimize-progress-button:focus-visible,
 .optimize-progress-field input:focus-visible,
 .optimize-progress-field select:focus-visible,
@@ -5605,18 +5582,6 @@ body.dark-mode .optimize-progress-button {
     border-color: #475569;
     background: #1e293b;
     color: #e5e7eb;
-}
-
-body.dark-mode .optimize-progress-button.is-primary {
-    border-color: #475569;
-    background: #1e293b;
-    color: #e5e7eb;
-}
-
-body.dark-mode .optimize-progress-button.is-danger {
-    border-color: #7f1d1d;
-    background: #1f2937;
-    color: #fca5a5;
 }
 
 @media (max-width: 520px) {

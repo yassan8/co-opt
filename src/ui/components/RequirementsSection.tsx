@@ -498,6 +498,10 @@ function RequirementDetails({ row, rows, patch, configurationOptions, wavelength
   };
   const fields = [
     field('Config','configId',configurationOptions),
+    ...(row.op === '<=' || row.op === '>=' ? [{ label: uiText('SQP role'), key: 'sqpRole',
+      cell: optionCell(row.sqpRole ?? 'constraint', [
+        { value: 'constraint', label: 'Hard limit' }, { value: 'objective', label: 'Optimization objective' },
+      ]) }] : []),
     ...(!isConnectedOperand(row.operand)?[field('Wavelength','wavelengthScope',wavelengthOptions),field('Field','fieldScope',fieldOptions)]:[]),
     ...parameters.filter((parameter:any)=>![wavelengthParamKey,fieldParamKey].includes(String(parameter?.key??'')))
       .map(parameterControl).filter((item:ReturnType<typeof parameterControl>)=>item!==null)
