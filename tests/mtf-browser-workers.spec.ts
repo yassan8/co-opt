@@ -10,23 +10,24 @@ test('Through-Focus MTF uses Web Workers when Rayon is unavailable and preserves
   });
   await page.goto('./', { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => typeof (window as any).__loadAllDataObjectIntoApp === 'function');
-  const { serial, parallel, hardware } = await page.evaluate(async project => {
+  const input = await page.evaluate(async project => {
     const host = window as any;
     await host.__loadAllDataObjectIntoApp(project, { filename: '20260802_optimize_qcon_surf.json' });
     host.__COOPT_MTF_ENABLE_RAYON = false;
     const input = { objectIndex: 1, wavelengths: [0.475, 0.55, 0.625], samplingSize: 32,
       defocusMinMm: -0.02, defocusMaxMm: 0.02, steps: 5, targetFrequencyLpmm: 20 };
-    const NativeWorker = host.Worker;
-    let serial;
-    try {
-      host.Worker = undefined;
-      serial = await host.runDesktopNativeThroughFocusMtfForPopup(input);
-    } finally {
-      host.Worker = NativeWorker;
-    }
-    const parallel = await host.runDesktopNativeThroughFocusMtfForPopup(input);
-    return { serial, parallel, hardware: navigator.hardwareConcurrency };
+    return input;
   }, design);
+  const serial = await page.evaluate(input => {
+    localStorage.setItem('coopt.opticalWorkerMode', 'off');
+    return (window as any).runDesktopNativeThroughFocusMtfForPopup(input);
+  }, input);
+  expect(mtfWorkers).toHaveLength(0);
+  const { parallel, hardware } = await page.evaluate(async input => {
+    localStorage.setItem('coopt.opticalWorkerMode', 'auto');
+    const parallel = await (window as any).runDesktopNativeThroughFocusMtfForPopup(input);
+    return { parallel, hardware: navigator.hardwareConcurrency };
+  }, input);
 
   expect(mtfWorkers.length).toBeGreaterThanOrEqual(Math.min(2, hardware || 1));
   expect(parallel.xAxis).toEqual(serial.xAxis);
@@ -41,4 +42,30 @@ test('Through-Focus MTF uses Web Workers when Rayon is unavailable and preserves
       });
     }
   }
+});
+
+test('Field MTF command uses the same optical calculation with workers off', async ({ page }) => {
+  const model = JSON.parse(readFileSync(resolve('public/examples/mtf-comparison/model.json'), 'utf8'));
+  const conditions = { configurations: [{ id: 1, focalLengthMm: 28.87128 }],
+    frequenciesLpMm: [10, 30], methods: ['geometric', 'diffraction'], spectra: [550],
+    sampling: [{ grid: 33, imageHeightsMm: [0, 2] }] };
+  const workers: string[] = [];
+  page.on('worker', worker => workers.push(worker.url()));
+  await page.goto('./', { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => typeof (window as any).coopt?.run === 'function');
+  const calculate = (mode: string) => page.evaluate(async ({ mode, model, conditions }) => {
+    localStorage.setItem('coopt.opticalWorkerMode', mode);
+    const result = await (window as any).coopt.run({ op: 'mtf', model, conditions });
+    if (!result.ok) throw Error(result.error);
+    return result.results[0].data.records;
+  }, { mode, model, conditions });
+  const serial = await calculate('off');
+  expect(workers).toHaveLength(0);
+  expect(serial).toHaveLength(8);
+  for (const row of serial) {
+    expect(Number.isFinite(row.sagittal)).toBe(true);
+    expect(Number.isFinite(row.tangential)).toBe(true);
+  }
+  expect(await calculate('auto')).toEqual(serial);
+  expect(workers.some(url => url.includes('field-mtf.worker'))).toBe(true);
 });

@@ -1,3 +1,4 @@
+import { readOpticalWorkerMode, setOpticalWorkerMode, subscribeOpticalWorkerMode, withOptimizerWorkerMode } from '../shared/optical-worker-mode';
 import { trackAnalysisRun } from '../shared/analysis-result';
 import { WIN_ANALYSIS_GROUPS, WIN_ANALYSIS_ITEMS } from './analysis-menu';
 import { traversePrescription } from '../../optical/traverse-prescription';
@@ -4143,6 +4144,20 @@ function readCurrentForceMode(): 'stop' | 'entrance' | '' {
   return readForceModeFromUrl();
 }
 
+function OpticalWorkerSetting({ className, disabled = false }: { className: string; disabled?: boolean }) {
+  const mode = useSyncExternalStore(subscribeOpticalWorkerMode, readOpticalWorkerMode);
+  if (isTauriRuntime()) return null;
+  return (
+    <label className={className}>
+      <span>{uiText('Web Workers (MTF, spot and optimization)')}</span>
+      <select value={mode} disabled={disabled} onChange={event => setOpticalWorkerMode(event.target.value === 'off' ? 'off' : 'auto')}>
+        <option value="auto">{uiText('Auto (default)')}</option>
+        <option value="off">{uiText('Off')}</option>
+      </select>
+    </label>
+  );
+}
+
 function DesktopSettingsPage() {
   const editorDigits=useEditorDecimalPlaces();
   const language = useUiLanguage();
@@ -4327,6 +4342,7 @@ function DesktopSettingsPage() {
         </label>
 
         <div className="settings-section-title">{uiText("Optimization")}</div>
+        <OpticalWorkerSetting className="settings-field-row" />
         <div className="settings-section-help">
           {uiText("Select the pupil sampling density used by Spot operands during optimization.")}
         </div>
@@ -4905,6 +4921,7 @@ export default function App() {
   const [optEscapeFunctionWidth, setOptEscapeFunctionWidth] = useState(1);
   const [optEscapeFunctionHeight, setOptEscapeFunctionHeight] = useState(0.1);
   const [optAutoRenderOnAccept, setOptAutoRenderOnAccept] = useState(true);
+  const [optLastRunMs, setOptLastRunMs] = useState<number | null>(null);
   const [optRunning, setOptRunning] = useState(false);
   const [optStopRequested, setOptStopRequested] = useState(false);
   const [, setSystemConfigVersion] = useState(0);
@@ -9890,6 +9907,7 @@ const collectLegacyCrossRays = async (
 
     const runOptimize = async () => {
       if (optRunning) return;
+      const clickedAt = performance.now();
       const w = window as any;
       const hostWindow = getOptimizeHostWindow();
       const cloneJsonLocal = (v: any) => {
@@ -11497,6 +11515,7 @@ const collectLegacyCrossRays = async (
             g.__cooptStopPulseTimer = null;
           }
         } catch (_) {}
+        setOptLastRunMs(performance.now() - clickedAt);
         setOptRunning(false);
         setOptStopRequested(false);
         (window as any).__cooptOptimizeStopRequested = false;
@@ -11631,7 +11650,7 @@ const collectLegacyCrossRays = async (
 
         <div className="optimize-progress-actions">
           <div className="optimize-progress-action-group">
-            <button type="button" className="optimize-progress-button is-primary" disabled={optRunning} data-coopt-action="calculate" onClick={() => trackAnalysisRun(runOptimize())}>{uiText("Run")}</button>
+            <button type="button" className="optimize-progress-button is-primary" disabled={optRunning} data-coopt-action="calculate" onClick={() => trackAnalysisRun(withOptimizerWorkerMode(runOptimize))}>{uiText("Run")}</button>
             <button type="button" className="optimize-progress-button is-danger" disabled={!optRunning} onClick={requestOptimizeStop}>{uiText("Stop")}</button>
           </div>
           <button type="button" className="optimize-progress-button" disabled={optRunning} onClick={() => { void exportEscapeSnapshots(); }}>{uiText("Export Snapshots")}</button>
@@ -11711,6 +11730,7 @@ const collectLegacyCrossRays = async (
                 }}
               />
             </label>
+            <OpticalWorkerSetting className="optimize-progress-field is-wide" disabled={optRunning} />
             <label className="optimize-progress-toggle is-wide">
               <input type="checkbox" checked={optAutoRenderOnAccept} disabled={optRunning} onChange={(e) => setOptAutoRenderOnAccept(!!e.target.checked)} />
               <span>
@@ -11733,6 +11753,7 @@ const collectLegacyCrossRays = async (
             <h2 id="optimize-run-details-title">{uiText("Run details")}</h2>
           </div>
           <dl className="optimize-progress-details">
+            {optLastRunMs !== null && <div><dt>{uiText('Last run time')}</dt><dd>{formatOptimizeElapsed(optLastRunMs)}</dd></div>}
             <div><dt>{uiText("Phase")}</dt><dd>{optimizePhase}</dd></div>
             <div><dt>{uiText("Decision")}</dt><dd>{optimizeDecision}</dd></div>
             <div><dt>{uiText("Escape loop")}</dt><dd>{optimizeEscapeLoopLabel}</dd></div>

@@ -1,3 +1,4 @@
+import { opticalWorkersEnabled } from "../../shared/optical-worker-mode.ts";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { detectConjugateType } from "../../../utils/conjugate-detection.ts";
@@ -2055,7 +2056,7 @@ export async function runNativeSpotRaytrace(
         // Parallelize it across the persistent field workers; the timeout below
         // guarantees recovery to the main WASM instance if a worker stalls.
         && totalRayCount >= SPOT_WASM_WORKER_MIN_RAYS
-        && typeof Worker !== "undefined"
+        && opticalWorkersEnabled()
         && (typeof globalThis === "undefined" || (globalThis as any).__COOPT_SPOT_WORKERS !== false);
       if (canUseWorkerPool) {
         try {
@@ -4665,7 +4666,7 @@ export async function runMtfBatchViaWasmWorkerPool(request: any): Promise<any> {
     const now = typeof performance !== "undefined" ? performance.now() : Date.now();
     return Math.max(0, now - startedAt).toFixed(1);
   };
-  if (jobs.length === 0 || (!forceWorker && (jobs.length === 1 || request?.parallel === false)) || typeof Worker === "undefined") {
+  if (jobs.length === 0 || (!forceWorker && (jobs.length === 1 || request?.parallel === false)) || !opticalWorkersEnabled()) {
     console.info(`[TFMTF WorkerPool] bypassed: jobs=${jobs.length}, worker=${typeof Worker !== "undefined"}, elapsed=${logElapsed()}ms`);
     return runMtfBatchViaWasm(workerRequest);
   }
