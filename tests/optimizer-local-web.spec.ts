@@ -42,6 +42,12 @@ test('Qcon optimization completes in local Edge without losing its run inputs', 
   }, fixture);
   await expectFixedStop(page);
 
+  await page.getByRole('menubar').getByRole('button', { name: 'Settings', exact: true }).click();
+  const settings = page.frameLocator('iframe[data-coopt-window="settings"]');
+  const workerSetting = settings.getByRole('combobox', { name: 'MTF, spot and optimization' });
+  await expect(workerSetting).toHaveValue('auto');
+  await workerSetting.selectOption(workerMode);
+
   await page.getByRole('menubar').getByRole('button', {name:'Optimize',exact:true}).click();
 
   const iframeElement = await page.locator('iframe[title^="Optimize"]').elementHandle();
@@ -82,9 +88,7 @@ test('Qcon optimization completes in local Edge without losing its run inputs', 
   await expect(body).toContainText(/Variables\s*6/);
   await expect(body).toContainText(/Requirements\s*3/);
 
-  const workerSetting = optimizer.getByRole('combobox', { name: /Web Workers/ });
-  await expect(workerSetting).toHaveValue('auto');
-  await workerSetting.selectOption(workerMode);
+  await expect(optimizer.getByRole('combobox', { name: /Web Workers|MTF, spot and optimization/ })).toHaveCount(0);
   const numericInputs = optimizer.locator('input[type="number"]');
   await numericInputs.nth(0).fill(String(requestedIterations));
   await expect(numericInputs.nth(1)).toHaveValue('1');
@@ -233,4 +237,32 @@ test('Qcon optimization completes in local Edge without losing its run inputs', 
     expect(repeatWorkers.live).toBe(0);
     expect(repeatWorkers.terminated).toBe(repeatWorkers.created);
   }
+});
+
+test('closely spaced optimization runs and a lens edit retain their individual undo steps', async ({ page }) => {
+  await page.goto('', { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => !!(window as any).undoHistory);
+  const values = await page.evaluate(() => {
+    const history = (window as any).undoHistory;
+    let radius = 23;
+    function changeRadius(value: number, description: string) {
+      const before = radius;
+      radius = value;
+      history.record({
+        description, timestamp: Date.now(),
+        undo: () => { radius = before; },
+        execute: () => { radius = value; },
+      });
+    }
+    changeRadius(24, 'Optimization run');
+    changeRadius(25, 'Optimization run');
+    changeRadius(26, 'Edit lens data');
+    const values = [];
+    for (const action of ['undo', 'undo', 'undo', 'redo', 'redo', 'redo']) {
+      history[action]();
+      values.push(radius);
+    }
+    return values;
+  });
+  expect(values).toEqual([25, 24, 23, 24, 25, 26]);
 });

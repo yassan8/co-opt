@@ -44,7 +44,7 @@ import {
 } from './optimized-result-sync.ts';
 import { MdiTitlebar } from './MdiTitlebar';
 import MainToolbar from "../ui/components/MainToolbar";
-import { getActiveConfiguration, loadSystemConfigurations } from '../../data/table-configuration';
+import { getActiveConfiguration, loadActiveConfigurationToTables, loadSystemConfigurations, saveSystemConfigurations } from '../../data/table-configuration';
 import ConfigurationSection, { ActiveConfigurationPicker } from "../ui/components/ConfigurationSection";
 import SourceObjectSection, { FieldSection, SourceSection } from "../ui/components/SourceObjectSection";
 import DesignIntentSection, { OPEN_LENS_WORKSPACE } from "../ui/components/DesignIntentSection";
@@ -65,7 +65,7 @@ import {
   handleShareUrl,
 } from "../../ui/toolbar-handlers";
 import { OPTIMIZER_POLICY_ID, runOptimizationMVP } from "../../optimization/optimizer-mvp.ts";
-import { listDesignVariables } from "../../optimization/design-variables.ts";
+import { listAssemblyDesignVariables, listDesignVariables } from "../../optimization/design-variables.ts";
 import { clearOptimizerStop, exportFreeCadDocument, readDesktopSetting, releaseWebOptimizerWorkerResources, runNativeChiefRayAngle, startPreventDisplaySleep, stopPreventDisplaySleep, writeDesktopSetting } from "../../src/desktop/ipc/client.ts";
 import { isTauriRuntime } from "../../src/desktop/runtime.ts";
 import { getOrCreateCooptWindowSyncSenderId } from "../../core/window-facade.ts";
@@ -4144,17 +4144,20 @@ function readCurrentForceMode(): 'stop' | 'entrance' | '' {
   return readForceModeFromUrl();
 }
 
-function OpticalWorkerSetting({ className, disabled = false }: { className: string; disabled?: boolean }) {
+function OpticalWorkerSetting() {
   const mode = useSyncExternalStore(subscribeOpticalWorkerMode, readOpticalWorkerMode);
   if (isTauriRuntime()) return null;
   return (
-    <label className={className}>
-      <span>{uiText('Web Workers (MTF, spot and optimization)')}</span>
-      <select value={mode} disabled={disabled} onChange={event => setOpticalWorkerMode(event.target.value === 'off' ? 'off' : 'auto')}>
-        <option value="auto">{uiText('Auto (default)')}</option>
-        <option value="off">{uiText('Off')}</option>
-      </select>
-    </label>
+    <section>
+      <div className="settings-section-title">{uiText('Web Workers')}</div>
+      <label className="settings-field-row">
+        <span>{uiText('MTF, spot and optimization')}</span>
+        <select value={mode} onChange={event => setOpticalWorkerMode(event.target.value === 'off' ? 'off' : 'auto')}>
+          <option value="auto">{uiText('Auto (default)')}</option>
+          <option value="off">{uiText('Off')}</option>
+        </select>
+      </label>
+    </section>
   );
 }
 
@@ -4313,6 +4316,7 @@ function DesktopSettingsPage() {
             <option value="en" lang="en">English</option>
           </select>
         </label>
+        <OpticalWorkerSetting />
         <div className="settings-section-title">{uiText('Editor number format')}</div>
         <label className="settings-field-row">
           <span>{uiText('Decimal places')}</span>
@@ -4342,7 +4346,6 @@ function DesktopSettingsPage() {
         </label>
 
         <div className="settings-section-title">{uiText("Optimization")}</div>
-        <OpticalWorkerSetting className="settings-field-row" />
         <div className="settings-section-help">
           {uiText("Select the pupil sampling density used by Spot operands during optimization.")}
         </div>
@@ -6305,75 +6308,45 @@ export default function App() {
       } catch (_) {}
     };
 
-    const applyOpticalRowsSnapshotSync = (rowsSnapshot: any[]): void => {
+    const restoreOptimizationSnapshot = async (project: any, opticalRows: any[]) => {
       const w = getOptimizeSyncTargetWindow();
-      if (!Array.isArray(rowsSnapshot) || rowsSnapshot.length === 0) return;
-      try {
-        logOptimizeSyncDiag('applyOpticalRowsSnapshotSync:before', { incomingRows: getDiagRowsFingerprint(rowsSnapshot) });
-        const rows = cloneJson(rowsSnapshot) || [];
-        const table = w.tableOpticalSystem;
-        if (table && typeof table.replaceData === 'function') {
-          table.replaceData(rows);
-        } else if (table && typeof table.setData === 'function') {
-          table.setData(rows);
-        }
-        syncRowsToPrescription(rows);
-        if (typeof w.loadActiveConfigurationToTables === 'function') {
-          w.loadActiveConfigurationToTables();
-        }
-        logOptimizeSyncDiag('applyOpticalRowsSnapshotSync:after', { incomingRows: getDiagRowsFingerprint(rowsSnapshot) });
-      } catch (_) {}
+      const snapshot = cloneJson(project);
+      if (!snapshot?.configurations?.length) return;
+      saveSystemConfigurations(snapshot);
+      await loadActiveConfigurationToTables({ applyToUI: true, suppressOpticalSystemDataChanged: true });
+      const active = snapshot.configurations.find((cfg: any) => String(cfg.id) === String(snapshot.activeConfigId));
+      const rows = selectCanonicalOptimizedRows(snapshot, opticalRows);
+      const optimizer = w.document.querySelector('iframe[data-coopt-window="optimize"]')?.contentWindow;
+      delete w.__cooptOptimizeBestRequirementSnapshotApplied;
+      if (optimizer) delete optimizer.__cooptOptimizeBestRequirementSnapshotApplied;
+      if (Array.isArray(snapshot.systemRequirements)) w.systemRequirementsEditor?.setData(snapshot.systemRequirements);
+      w.dispatchEvent(new Event('coopt:requirements-data-changed'));
+      w.dispatchEvent(new Event('coopt:system-configurations-updated'));
+      const objectRows = getConfigObjectRowsForRender(w, active, snapshot);
+      const ts = crypto.randomUUID();
+      // Detached and newly opened views replay the last render request.
+      const payload = { ts, rows, objectRows, systemConfig: snapshot, senderId: currentRenderSyncSenderId };
+      try { localStorage.setItem('coopt.renderSyncRequest', JSON.stringify(payload)); } catch (_) {}
+      applyRenderSync(rows, ts, objectRows, snapshot);
     };
 
     const recordOptimizationUndoFromSnapshots = (
-      beforeSnapshot: any,
-      beforeRowsSnapshot: any[],
-      afterSnapshot: any,
-      afterRowsSnapshot: any[],
-      description = 'Optimization apply'
+      before: any, beforeRows: any[], after: any, afterRows: any[], description = 'Optimization apply'
     ): void => {
-      try {
-        const beforeText = beforeSnapshot ? JSON.stringify(beforeSnapshot) : '';
-        const afterText = afterSnapshot ? JSON.stringify(afterSnapshot) : '';
-        const beforeRowsText = JSON.stringify(beforeRowsSnapshot || []);
-        const afterRowsText = JSON.stringify(afterRowsSnapshot || []);
-        const configChanged = !!beforeText && !!afterText && beforeText !== afterText;
-        const rowsChanged = beforeRowsText !== afterRowsText;
-        const changed = configChanged || rowsChanged;
-        const undoHistory = (window as any).undoHistory;
-        if (!changed || !undoHistory || typeof undoHistory.record !== 'function') return;
-        const isOptimizationRun = String(description || '').trim() === 'Optimization run';
-        const cmd = {
-          id: `opt-main-apply-${Date.now()}`,
-          __cooptOptimizationCommand: isOptimizationRun,
-          __cooptPostOptimizationTrailing: !isOptimizationRun,
-          description,
-          name: 'Optimization',
-          timestamp: Date.now(),
-          execute: () => {
-            logOptimizeSyncDiag('undo-command:execute-afterSnapshot', {
-              description,
-              afterRows: getDiagRowsFingerprint(afterRowsSnapshot || []),
-              afterConfig: getDiagConfigFingerprint(afterSnapshot),
-            });
-            applySystemConfigSnapshotSync(afterSnapshot);
-            applyOpticalRowsSnapshotSync(afterRowsSnapshot);
-          },
-          undo: () => {
-            logOptimizeSyncDiag('undo-command:undo-beforeSnapshot', {
-              description,
-              beforeRows: getDiagRowsFingerprint(beforeRowsSnapshot || []),
-              beforeConfig: getDiagConfigFingerprint(beforeSnapshot),
-            });
-            applySystemConfigSnapshotSync(beforeSnapshot);
-            applyOpticalRowsSnapshotSync(beforeRowsSnapshot);
-          },
-        } as any;
-        undoHistory.record(cmd);
-        try {
-          (globalThis as any).__cooptLastOptimizationUndoRecordAt = Number(cmd.timestamp) || Date.now();
-        } catch (_) {}
-      } catch (_) {}
+      if (!before?.configurations?.length || !after?.configurations?.length) return;
+      // Ignore derived scores and timestamps when a run stopped before changing the design.
+      const designValues = (project: any, rows: any[]) => {
+        const variables = project.configurations.flatMap((cfg: any) =>
+          [...listDesignVariables(cfg), ...listAssemblyDesignVariables(cfg)].map(v => [cfg.id, v.id, v.value]));
+        return JSON.stringify(variables.length ? variables : rows);
+      };
+      if (designValues(before, beforeRows) === designValues(after, afterRows)) return;
+      (window as any).undoHistory?.record({
+        description,
+        timestamp: Date.now(),
+        undo: () => restoreOptimizationSnapshot(before, beforeRows),
+        execute: () => restoreOptimizationSnapshot(after, afterRows),
+      });
     };
 
     (window as any).__cooptRecordOptimizationUndoFromSnapshots = (
@@ -6657,7 +6630,7 @@ export default function App() {
       try {
         const payload = JSON.parse(ev.newValue);
         const senderId = String(payload?.senderId ?? '').trim();
-        if (senderId && senderId === getOrCreateCooptWindowSyncSenderId()) return;
+        if ([senderId, payload?.appliedHostId].includes(currentRenderSyncSenderId)) return;
         const createdAt = Number(payload?.createdAt ?? 0);
         if (!Number.isFinite(createdAt) || createdAt <= 0 || (Date.now() - createdAt) > 10000) return;
         const rows = Array.isArray(payload?.rows) ? payload.rows : [];
@@ -6702,7 +6675,7 @@ export default function App() {
           const unlisten = await (mod as any).listen('coopt-optimize-rows-sync', (ev: any) => {
             try {
               const senderId = String(ev?.payload?.senderId ?? '').trim();
-              if (senderId && senderId === getOrCreateCooptWindowSyncSenderId()) return;
+              if ([senderId, ev?.payload?.appliedHostId].includes(currentRenderSyncSenderId)) return;
               const createdAt = Number(ev?.payload?.createdAt ?? 0);
               if (!Number.isFinite(createdAt) || createdAt <= 0 || (Date.now() - createdAt) > 10000) return;
               const rows = Array.isArray(ev?.payload?.rows) ? ev.payload.rows : [];
@@ -7748,6 +7721,7 @@ const collectLegacyCrossRays = async (
     }
 
     try {
+      if (!isLatestRenderDrawRequest(requestId)) return false;
       const scenePrepStartMs = performance.now();
       const sceneForDraw = w.scene || (typeof w.getScene === 'function' ? w.getScene() : null);
       if (sceneForDraw) {
@@ -8125,6 +8099,8 @@ const collectLegacyCrossRays = async (
         console.log(`[RenderWindow] Scene ready after ${Math.round(sceneWaitMs)}ms`);
       }
 
+      // A newer draw may have filled this scene while startup waited for WebGL.
+      if (!isLatestRenderDrawRequest(requestId)) return false;
       sceneForDraw.userData.renderSectionAxis = undefined;
       sceneForDraw.userData.renderCompareActive = false;
       const g = (typeof globalThis !== 'undefined') ? (globalThis as any) : null;
@@ -8587,6 +8563,7 @@ const collectLegacyCrossRays = async (
     const effectiveRequestId = Number.isFinite(Number(requestId))
       ? Number(requestId)
       : beginRenderDrawRequest();
+    if (!isLatestRenderDrawRequest(effectiveRequestId)) return false;
     const nextMode = modeOverride ?? renderViewModeRef.current;
     const nextAxis = (axisOverride ?? renderViewAxisRef.current) === 'XZ' ? 'XZ' : 'YZ';
     const g = (typeof globalThis !== 'undefined') ? (globalThis as any) : null;
@@ -8602,10 +8579,9 @@ const collectLegacyCrossRays = async (
     }
     try {
       if (nextMode === '3D') {
-        await drawRender3DView(undefined, effectiveRequestId, redrawOptions);
-        return;
+        return await drawRender3DView(undefined, effectiveRequestId, redrawOptions);
       }
-      await drawCrossSectionView(nextAxis, effectiveRequestId, redrawOptions);
+      return await drawCrossSectionView(nextAxis, effectiveRequestId, redrawOptions);
     } finally {
       if (g && shouldApplyActiveRows) {
         g.__cooptOpticalSystemRowsOverride = prevRowsOverride;
@@ -8620,6 +8596,7 @@ const collectLegacyCrossRays = async (
     requestId?: number,
     redrawOptions?: RenderRedrawOptions,
   ): Promise<void> => {
+    if (!isLatestRenderDrawRequest(requestId)) return Promise.resolve();
     renderScheduledRedrawArgsRef.current = { modeOverride, axisOverride, requestId, redrawOptions };
     if (!renderScheduledRedrawPromiseRef.current) {
       let resolvePromise!: () => void;
@@ -9232,6 +9209,7 @@ const collectLegacyCrossRays = async (
             const ok = currentMode === '3D'
               ? await drawRender3DView(startupStages, requestId, { useLiveRayCount: true })
               : await drawCrossSectionView(currentMode === 'XZ' ? 'XZ' : currentAxis === 'XZ' ? 'XZ' : 'YZ', requestId, { quickInitialRayCount, scheduleFullRayPass: true, useLiveRayCount: true, skipRayGeneration: true });
+            if (!isLatestRenderDrawRequest(requestId)) return false;
             if (!ok) {
               setRenderWindowStatus('Draw failed');
               return false;
@@ -10003,12 +9981,14 @@ const collectLegacyCrossRays = async (
 
       const captureHostOptimizeSnapshot = () => {
         try {
-          const cfg = loadHostSystemConfigSnapshot();
+          const cfg = cloneJsonLocal(loadHostSystemConfigSnapshot());
+          const requirements = hostWindow.systemRequirementsEditor?.getData?.();
+          if (cfg && Array.isArray(requirements) && requirements.length) cfg.systemRequirements = cloneJsonLocal(requirements);
           const rows = typeof hostWindow.getOpticalSystemRows === 'function'
             ? hostWindow.getOpticalSystemRows(hostWindow.tableOpticalSystem)
             : [];
           return {
-            config: cloneJsonLocal(cfg),
+            config: cfg,
             rows: Array.isArray(rows) ? (cloneJsonLocal(rows) || []) : [],
           };
         } catch (_) {
@@ -11175,15 +11155,6 @@ const collectLegacyCrossRays = async (
             ? injectActiveOpticalRows(resultConfigSnapshot, resultRowsSnapshot)
             : loadHostConfigSnapshot();
           afterHostRowsSnapshot = resultRowsSnapshot.length > 0 ? resultRowsSnapshot : loadHostRowsSnapshot();
-          if (!tsAborted && typeof hostWindow.__cooptRecordOptimizationUndoFromSnapshots === 'function') {
-            hostWindow.__cooptRecordOptimizationUndoFromSnapshots(
-              beforeHostConfigSnapshot,
-              beforeHostRowsSnapshot,
-              afterHostConfigSnapshot,
-              afterHostRowsSnapshot,
-              'Optimization run'
-            );
-          }
         } catch (_) {}
 
         if (!tsAborted) {
@@ -11227,6 +11198,7 @@ const collectLegacyCrossRays = async (
               await performRenderSync(rowsAfter, { finalizeAutoSemidia: true, force: true });
               const applyToken = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
               const applyCreatedAt = Date.now();
+              const appliedHostId = hostResultSnapshotApplied ? hostWindow.__cooptRenderSyncSenderId : undefined;
               const shouldBroadcastRowsSync = true;
               logDoneApplyDiag('before-optimizeRowsSync-setItem', {
                 applyToken,
@@ -11241,6 +11213,7 @@ const collectLegacyCrossRays = async (
                   rows: rowsAfter,
                   token: applyToken,
                   createdAt: applyCreatedAt,
+                  appliedHostId,
                   senderId: getOrCreateCooptWindowSyncSenderId(),
                   best: Number(tsResult?.best),
                   objectiveScore: Number(tsResult?.objectiveScore),
@@ -11260,6 +11233,7 @@ const collectLegacyCrossRays = async (
                     rows: rowsAfter,
                     token: applyToken,
                     createdAt: applyCreatedAt,
+                    appliedHostId,
                     senderId: getOrCreateCooptWindowSyncSenderId(),
                     best: Number(tsResult?.best),
                     objectiveScore: Number(tsResult?.objectiveScore),
@@ -11414,6 +11388,11 @@ const collectLegacyCrossRays = async (
             }
           }
         } catch (_) {}
+
+        const applied = captureHostOptimizeSnapshot();
+        hostWindow.__cooptRecordOptimizationUndoFromSnapshots?.(
+          beforeHostConfigSnapshot, beforeHostRowsSnapshot, applied.config, applied.rows, 'Optimization run'
+        );
 
         const doneTrackedBestRequirementScore = pickBestFiniteMin(tsBestRequirementScore, finalTableScore);
 
@@ -11730,7 +11709,6 @@ const collectLegacyCrossRays = async (
                 }}
               />
             </label>
-            <OpticalWorkerSetting className="optimize-progress-field is-wide" disabled={optRunning} />
             <label className="optimize-progress-toggle is-wide">
               <input type="checkbox" checked={optAutoRenderOnAccept} disabled={optRunning} onChange={(e) => setOptAutoRenderOnAccept(!!e.target.checked)} />
               <span>
