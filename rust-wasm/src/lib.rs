@@ -9,6 +9,8 @@ use std::cell::RefCell;
 use std::f64::consts::PI;
 use wasm_bindgen::prelude::*;
 
+#[path = "../../rust-shared/axis_aperture.rs"]
+mod axis_aperture;
 #[path = "../../rust-shared/asphere_polynomial.rs"]
 pub(crate) mod asphere_polynomial;
 #[path = "../../rust-shared/nonsequential.rs"]
@@ -4425,7 +4427,7 @@ fn trace_single_ray_hit_point_with_meta_core_impl(
 
         // Aperture checks
         if is_rect_ap && rect_half_w.is_finite() && rect_half_h.is_finite() {
-            if hx.abs() > rect_half_w || hy.abs() > rect_half_h {
+            if axis_aperture::outside(flags, hx, hy, rect_half_w, rect_half_h) {
                 out[0] = 4.0; // aperture block
                 out[1] = opl;
                 return out;
@@ -4845,7 +4847,7 @@ fn trace_single_ray_hit_state_with_meta_core_direction(
         opl += t.abs() * 1000.0 * n_cur;
 
         if is_rect_ap && rect_half_w.is_finite() && rect_half_h.is_finite() {
-            if hx.abs() > rect_half_w || hy.abs() > rect_half_h {
+            if axis_aperture::outside(flags, hx, hy, rect_half_w, rect_half_h) {
                 out[0] = 4.0;
                 out[1] = opl;
                 return out;
@@ -6160,49 +6162,7 @@ fn build_packed_meta_for_opd(
             .unwrap_or_default();
         let image_norm = compact(&image_type_raw);
         let is_image_surface = image_norm == "image" || image_norm.starts_with("image");
-        let aperture_shape = get_field(row, "_apertureShape")
-            .or_else(|| get_field(row, "apertureShape"))
-            .or_else(|| get_field(row, "ApertureShape"))
-            .and_then(value_to_string)
-            .unwrap_or_default();
-        let shape_key = compact(&aperture_shape);
-        let is_square_shape = shape_key == "square" || shape_key == "sq";
-        let is_rect_shape = is_square_shape
-            || shape_key == "rect"
-            || shape_key == "rectangle"
-            || shape_key == "rectangular";
-
-        let mut rect_half_w = f64::NAN;
-        let mut rect_half_h = f64::NAN;
-        if is_rect_shape {
-            let w_num = get_field(row, "_apertureWidth")
-                .or_else(|| get_field(row, "apertureWidth"))
-                .or_else(|| get_field(row, "apertureX"))
-                .or_else(|| get_field(row, "apertureWidthMm"))
-                .and_then(value_to_f64)
-                .unwrap_or(f64::NAN);
-            let h_num = get_field(row, "_apertureHeight")
-                .or_else(|| get_field(row, "apertureHeight"))
-                .or_else(|| get_field(row, "apertureY"))
-                .or_else(|| get_field(row, "apertureHeightMm"))
-                .and_then(value_to_f64)
-                .unwrap_or(f64::NAN);
-
-            if is_square_shape {
-                let side = if w_num.is_finite() { w_num } else { h_num };
-                if side.is_finite() && side > 0.0 {
-                    rect_half_w = side * 0.5;
-                    rect_half_h = side * 0.5;
-                }
-            } else {
-                if w_num.is_finite() && w_num > 0.0 {
-                    rect_half_w = w_num * 0.5;
-                }
-                if h_num.is_finite() && h_num > 0.0 {
-                    rect_half_h = h_num * 0.5;
-                }
-            }
-        }
+        let (rect_half_w, rect_half_h, aperture_flags) = axis_aperture::packed(row);
 
         let is_ideal_thin_lens = is_ideal_thin_lens_row(row);
         let is_ideal_thin_lens_back = is_ideal_thin_lens_back_row(row);
@@ -6228,9 +6188,7 @@ fn build_packed_meta_for_opd(
         if is_image_surface {
             flags |= 8;
         }
-        if rect_half_w.is_finite() && rect_half_h.is_finite() {
-            flags |= 16;
-        }
+        flags |= aperture_flags;
         if is_odd {
             flags |= 32;
         }
@@ -6666,49 +6624,7 @@ fn build_trace_packed_meta_for_wavelength(
             .unwrap_or_default();
         let image_norm = compact(&image_type_raw);
         let is_image_surface = image_norm == "image" || image_norm.starts_with("image");
-        let aperture_shape = get_field(row, "_apertureShape")
-            .or_else(|| get_field(row, "apertureShape"))
-            .or_else(|| get_field(row, "ApertureShape"))
-            .and_then(value_to_string)
-            .unwrap_or_default();
-        let shape_key = compact(&aperture_shape);
-        let is_square_shape = shape_key == "square" || shape_key == "sq";
-        let is_rect_shape = is_square_shape
-            || shape_key == "rect"
-            || shape_key == "rectangle"
-            || shape_key == "rectangular";
-
-        let mut rect_half_w = f64::NAN;
-        let mut rect_half_h = f64::NAN;
-        if is_rect_shape {
-            let w_num = get_field(row, "_apertureWidth")
-                .or_else(|| get_field(row, "apertureWidth"))
-                .or_else(|| get_field(row, "apertureX"))
-                .or_else(|| get_field(row, "apertureWidthMm"))
-                .and_then(value_to_f64)
-                .unwrap_or(f64::NAN);
-            let h_num = get_field(row, "_apertureHeight")
-                .or_else(|| get_field(row, "apertureHeight"))
-                .or_else(|| get_field(row, "apertureY"))
-                .or_else(|| get_field(row, "apertureHeightMm"))
-                .and_then(value_to_f64)
-                .unwrap_or(f64::NAN);
-
-            if is_square_shape {
-                let side = if w_num.is_finite() { w_num } else { h_num };
-                if side.is_finite() && side > 0.0 {
-                    rect_half_w = side * 0.5;
-                    rect_half_h = side * 0.5;
-                }
-            } else {
-                if w_num.is_finite() && w_num > 0.0 {
-                    rect_half_w = w_num * 0.5;
-                }
-                if h_num.is_finite() && h_num > 0.0 {
-                    rect_half_h = h_num * 0.5;
-                }
-            }
-        }
+        let (rect_half_w, rect_half_h, aperture_flags) = axis_aperture::packed(row);
 
         let is_ideal_thin_lens = is_ideal_thin_lens_row(row);
         let is_ideal_thin_lens_back = is_ideal_thin_lens_back_row(row);
@@ -6734,9 +6650,7 @@ fn build_trace_packed_meta_for_wavelength(
         if is_image_surface {
             flags |= 8;
         }
-        if rect_half_w.is_finite() && rect_half_h.is_finite() {
-            flags |= 16;
-        }
+        flags |= aperture_flags;
         if is_odd {
             flags |= 32;
         }

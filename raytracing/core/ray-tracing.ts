@@ -1,3 +1,4 @@
+import { apertureHalfSize, lensApertureShape } from '../../data/lens-aperture';
 import { usesFullPolynomial, needsFullPolynomial, polynomialAt } from '../../optical/asphere-polynomial.ts';
 import { setWindowDebugBagValue } from '../../utils/window-debug-bag.ts';
 
@@ -205,6 +206,11 @@ function __computeWasmTraceBatchSystemHash(effectiveSystemRows, surfaceData, wav
       mixString(row?.surfaceRole);
       mixString(row?.['object type'] ?? row?.object ?? row?.Object);
       mixString(row?.apertureShape ?? row?._apertureShape ?? row?.ApertureShape);
+      mixString(row?._apertureWidth ?? row?.apertureWidth);
+      mixString(row?._apertureHeight ?? row?.apertureHeight);
+      mixString(row?.semiX);
+      mixString(row?.semiY);
+      mixString(row?.semidia);
       mixString(row?.sto);
       mixString(row?.__cooptGapMaterial);
 
@@ -3524,29 +3530,9 @@ function __buildRustStopSolverPackedMeta(effectiveSystemRows, surfaceData, stopS
       const imageTypeNorm = String(imageTypeRaw).trim().toLowerCase().replace(/[\s_-]+/g, '');
       const isImageSurface = imageTypeNorm === 'image' || imageTypeNorm.startsWith('image');
 
-      const apertureShapeRaw = row._apertureShape ?? row.apertureShape ?? row.ApertureShape;
-      const shapeKey = String(apertureShapeRaw ?? '').trim().replace(/\s+/g, '').replace(/[_-]+/g, '').toLowerCase();
-      const isSquareShape = shapeKey === 'square' || shapeKey === 'sq';
-      const isRectShape = isSquareShape || shapeKey === 'rect' || shapeKey === 'rectangle' || shapeKey === 'rectangular';
-
-      let rectHalfW = NaN;
-      let rectHalfH = NaN;
-      if (isRectShape) {
-        const wRaw = row._apertureWidth ?? row.apertureWidth ?? row.apertureX ?? row.apertureWidthMm;
-        const hRaw = row._apertureHeight ?? row.apertureHeight ?? row.apertureY ?? row.apertureHeightMm;
-        const wNum = Number(wRaw);
-        const hNum = Number(hRaw);
-        if (isSquareShape) {
-          const side = Number.isFinite(wNum) ? wNum : (Number.isFinite(hNum) ? hNum : NaN);
-          if (Number.isFinite(side) && side > 0) {
-            rectHalfW = side / 2;
-            rectHalfH = side / 2;
-          }
-        } else {
-          if (Number.isFinite(wNum) && wNum > 0) rectHalfW = wNum / 2;
-          if (Number.isFinite(hNum) && hNum > 0) rectHalfH = hNum / 2;
-        }
-      }
+      const shape = lensApertureShape(row);
+      const rectHalfW = shape === 'circular' ? NaN : apertureHalfSize(row, 'semiX') ?? NaN;
+      const rectHalfH = shape === 'circular' ? NaN : apertureHalfSize(row, 'semiY') ?? NaN;
 
       let apertureLimit = Infinity;
       const apertureNum = Number(row.aperture);
@@ -3564,7 +3550,7 @@ function __buildRustStopSolverPackedMeta(effectiveSystemRows, surfaceData, stopS
       if (isPlaneSurface) flags |= 2;
       if (isToricSurface) flags |= 4;
       if (isImageSurface) flags |= 8;
-      if (Number.isFinite(rectHalfW) && Number.isFinite(rectHalfH)) flags |= 16;
+      if (Number.isFinite(rectHalfW) && Number.isFinite(rectHalfH)) flags |= shape === 'elliptical' ? 16 | 512 : 16;
       if (isOddAsphere) flags |= 32;
       if (isIdealThinLens) flags |= 128;
       if (isIdealThinLensBack) flags |= 256;
@@ -4640,35 +4626,15 @@ function __traceRayHitPointBatch_lockstep(opticalSystemRows, rays, n0, targetSur
       const isImageSurface = imageTypeNorm === 'image' || imageTypeNorm.startsWith('image');
 
       if (!isImageSurface && !isEvaluationSurface) {
-        const apertureShapeRaw = row._apertureShape ?? row.apertureShape ?? row.ApertureShape;
-        const shapeKey = String(apertureShapeRaw ?? '').trim().replace(/\s+/g, '').replace(/[_-]+/g, '').toLowerCase();
-        const isSquareShape = shapeKey === 'square' || shapeKey === 'sq';
-        const isRectShape = isSquareShape || shapeKey === 'rect' || shapeKey === 'rectangle' || shapeKey === 'rectangular';
-
-        let rectHalfW = NaN;
-        let rectHalfH = NaN;
-        if (isRectShape) {
-          const wRaw = row._apertureWidth ?? row.apertureWidth ?? row.apertureX ?? row.apertureWidthMm;
-          const hRaw = row._apertureHeight ?? row.apertureHeight ?? row.apertureY ?? row.apertureHeightMm;
-          const wNum = Number(wRaw);
-          const hNum = Number(hRaw);
-          if (isSquareShape) {
-            const side = Number.isFinite(wNum) ? wNum : (Number.isFinite(hNum) ? hNum : NaN);
-            if (Number.isFinite(side) && side > 0) {
-              rectHalfW = side / 2;
-              rectHalfH = side / 2;
-            }
-          } else {
-            if (Number.isFinite(wNum) && wNum > 0) rectHalfW = wNum / 2;
-            if (Number.isFinite(hNum) && hNum > 0) rectHalfH = hNum / 2;
-          }
-        }
+        const shape = lensApertureShape(row);
+        const rectHalfW = shape === 'circular' ? NaN : apertureHalfSize(row, 'semiX') ?? NaN;
+        const rectHalfH = shape === 'circular' ? NaN : apertureHalfSize(row, 'semiY') ?? NaN;
 
         const useRectAperture = Number.isFinite(rectHalfW) && Number.isFinite(rectHalfH);
         if (useRectAperture) {
           const hitX = Math.abs(hitPoint.x);
           const hitY = Math.abs(hitPoint.y);
-          if (hitX > rectHalfW || hitY > rectHalfH) {
+          if (shape === 'elliptical' ? (hitX / rectHalfW) ** 2 + (hitY / rectHalfH) ** 2 > 1 : hitX > rectHalfW || hitY > rectHalfH) {
             alive[ridx] = 0;
             continue;
           }
@@ -5217,29 +5183,9 @@ function __traceRayEvalBatch_wasmFull(opticalSystemRows, rays, n0, targetSurface
         const imageTypeNorm = String(imageTypeRaw).trim().toLowerCase().replace(/[\s_-]+/g, '');
         const isImageSurface = imageTypeNorm === 'image' || imageTypeNorm.startsWith('image');
 
-        const apertureShapeRaw = row._apertureShape ?? row.apertureShape ?? row.ApertureShape;
-        const shapeKey = String(apertureShapeRaw ?? '').trim().replace(/\s+/g, '').replace(/[_-]+/g, '').toLowerCase();
-        const isSquareShape = shapeKey === 'square' || shapeKey === 'sq';
-        const isRectShape = isSquareShape || shapeKey === 'rect' || shapeKey === 'rectangle' || shapeKey === 'rectangular';
-
-        let rectHalfW = NaN;
-        let rectHalfH = NaN;
-        if (isRectShape) {
-          const wRaw = row._apertureWidth ?? row.apertureWidth ?? row.apertureX ?? row.apertureWidthMm;
-          const hRaw = row._apertureHeight ?? row.apertureHeight ?? row.apertureY ?? row.apertureHeightMm;
-          const wNum = Number(wRaw);
-          const hNum = Number(hRaw);
-          if (isSquareShape) {
-            const side = Number.isFinite(wNum) ? wNum : (Number.isFinite(hNum) ? hNum : NaN);
-            if (Number.isFinite(side) && side > 0) {
-              rectHalfW = side / 2;
-              rectHalfH = side / 2;
-            }
-          } else {
-            if (Number.isFinite(wNum) && wNum > 0) rectHalfW = wNum / 2;
-            if (Number.isFinite(hNum) && hNum > 0) rectHalfH = hNum / 2;
-          }
-        }
+        const shape = lensApertureShape(row);
+        const rectHalfW = shape === 'circular' ? NaN : apertureHalfSize(row, 'semiX') ?? NaN;
+        const rectHalfH = shape === 'circular' ? NaN : apertureHalfSize(row, 'semiY') ?? NaN;
 
         const apertureNum = Number(row.aperture);
         let apertureLimit = (Number.isFinite(apertureNum) && apertureNum > 0)
@@ -5287,7 +5233,7 @@ function __traceRayEvalBatch_wasmFull(opticalSystemRows, rays, n0, targetSurface
         if (isPlaneSurface) flags |= 2;
         if (isToricSurface) flags |= 4;
         if (isImageSurface) flags |= 8;
-        if (Number.isFinite(rectHalfW) && Number.isFinite(rectHalfH)) flags |= 16;
+        if (Number.isFinite(rectHalfW) && Number.isFinite(rectHalfH)) flags |= shape === 'elliptical' ? 16 | 512 : 16;
 
         // Use pre-computed refractive index from batch
         const n2 = refractiveIndices[i];
@@ -5570,29 +5516,9 @@ function __traceSingleRayHitPoint_rustMeta(opticalSystemRows, ray0, n0, targetSu
       const imageTypeNorm = String(imageTypeRaw).trim().toLowerCase().replace(/[\s_-]+/g, '');
       const isImageSurface = imageTypeNorm === 'image' || imageTypeNorm.startsWith('image');
 
-      const apertureShapeRaw = row._apertureShape ?? row.apertureShape ?? row.ApertureShape;
-      const shapeKey = String(apertureShapeRaw ?? '').trim().replace(/\s+/g, '').replace(/[_-]+/g, '').toLowerCase();
-      const isSquareShape = shapeKey === 'square' || shapeKey === 'sq';
-      const isRectShape = isSquareShape || shapeKey === 'rect' || shapeKey === 'rectangle' || shapeKey === 'rectangular';
-
-      let rectHalfW = NaN;
-      let rectHalfH = NaN;
-      if (isRectShape) {
-        const wRaw = row._apertureWidth ?? row.apertureWidth ?? row.apertureX ?? row.apertureWidthMm;
-        const hRaw = row._apertureHeight ?? row.apertureHeight ?? row.apertureY ?? row.apertureHeightMm;
-        const wNum = Number(wRaw);
-        const hNum = Number(hRaw);
-        if (isSquareShape) {
-          const side = Number.isFinite(wNum) ? wNum : (Number.isFinite(hNum) ? hNum : NaN);
-          if (Number.isFinite(side) && side > 0) {
-            rectHalfW = side / 2;
-            rectHalfH = side / 2;
-          }
-        } else {
-          if (Number.isFinite(wNum) && wNum > 0) rectHalfW = wNum / 2;
-          if (Number.isFinite(hNum) && hNum > 0) rectHalfH = hNum / 2;
-        }
-      }
+      const shape = lensApertureShape(row);
+      const rectHalfW = shape === 'circular' ? NaN : apertureHalfSize(row, 'semiX') ?? NaN;
+      const rectHalfH = shape === 'circular' ? NaN : apertureHalfSize(row, 'semiY') ?? NaN;
 
       let apertureLimit = Infinity;
       const apertureNum = Number(row.aperture);
@@ -5610,7 +5536,7 @@ function __traceSingleRayHitPoint_rustMeta(opticalSystemRows, ray0, n0, targetSu
       if (isPlaneSurface) flags |= 2;
       if (isToricSurface) flags |= 4;
       if (isImageSurface) flags |= 8;
-      if (Number.isFinite(rectHalfW) && Number.isFinite(rectHalfH)) flags |= 16;
+      if (Number.isFinite(rectHalfW) && Number.isFinite(rectHalfH)) flags |= shape === 'elliptical' ? 16 | 512 : 16;
       if (isOddAsphere) flags |= 32;
       if (isIdealThinLens) flags |= 128;
       if (isIdealThinLensBack) flags |= 256;
@@ -5821,29 +5747,9 @@ function __traceRayEvalBatch_rustMeta(opticalSystemRows, rays, n0, targetSurface
       const imageTypeNorm = String(imageTypeRaw).trim().toLowerCase().replace(/[\s_-]+/g, '');
       const isImageSurface = imageTypeNorm === 'image' || imageTypeNorm.startsWith('image');
 
-      const apertureShapeRaw = row._apertureShape ?? row.apertureShape ?? row.ApertureShape;
-      const shapeKey = String(apertureShapeRaw ?? '').trim().replace(/\s+/g, '').replace(/[_-]+/g, '').toLowerCase();
-      const isSquareShape = shapeKey === 'square' || shapeKey === 'sq';
-      const isRectShape = isSquareShape || shapeKey === 'rect' || shapeKey === 'rectangle' || shapeKey === 'rectangular';
-
-      let rectHalfW = NaN;
-      let rectHalfH = NaN;
-      if (isRectShape) {
-        const wRaw = row._apertureWidth ?? row.apertureWidth ?? row.apertureX ?? row.apertureWidthMm;
-        const hRaw = row._apertureHeight ?? row.apertureHeight ?? row.apertureY ?? row.apertureHeightMm;
-        const wNum = Number(wRaw);
-        const hNum = Number(hRaw);
-        if (isSquareShape) {
-          const side = Number.isFinite(wNum) ? wNum : (Number.isFinite(hNum) ? hNum : NaN);
-          if (Number.isFinite(side) && side > 0) {
-            rectHalfW = side / 2;
-            rectHalfH = side / 2;
-          }
-        } else {
-          if (Number.isFinite(wNum) && wNum > 0) rectHalfW = wNum / 2;
-          if (Number.isFinite(hNum) && hNum > 0) rectHalfH = hNum / 2;
-        }
-      }
+      const shape = lensApertureShape(row);
+      const rectHalfW = shape === 'circular' ? NaN : apertureHalfSize(row, 'semiX') ?? NaN;
+      const rectHalfH = shape === 'circular' ? NaN : apertureHalfSize(row, 'semiY') ?? NaN;
 
       let apertureLimit = Infinity;
       const apertureNum = Number(row.aperture);
@@ -5861,7 +5767,7 @@ function __traceRayEvalBatch_rustMeta(opticalSystemRows, rays, n0, targetSurface
       if (isPlaneSurface) flags |= 2;
       if (isToricSurface) flags |= 4;
       if (isImageSurface) flags |= 8;
-      if (Number.isFinite(rectHalfW) && Number.isFinite(rectHalfH)) flags |= 16;
+      if (Number.isFinite(rectHalfW) && Number.isFinite(rectHalfH)) flags |= shape === 'elliptical' ? 16 | 512 : 16;
       if (isOddAsphere) flags |= 32;
       if (isIdealThinLens) flags |= 128;
       if (isIdealThinLensBack) flags |= 256;
@@ -6606,35 +6512,15 @@ function __traceRayEvalBatch_lockstep(opticalSystemRows, rays, n0, targetSurface
       const isImageSurface = imageTypeNorm === 'image' || imageTypeNorm.startsWith('image');
 
       if (!isImageSurface && !isEvaluationSurface) {
-        const apertureShapeRaw = row._apertureShape ?? row.apertureShape ?? row.ApertureShape;
-        const shapeKey = String(apertureShapeRaw ?? '').trim().replace(/\s+/g, '').replace(/[_-]+/g, '').toLowerCase();
-        const isSquareShape = shapeKey === 'square' || shapeKey === 'sq';
-        const isRectShape = isSquareShape || shapeKey === 'rect' || shapeKey === 'rectangle' || shapeKey === 'rectangular';
-
-        let rectHalfW = NaN;
-        let rectHalfH = NaN;
-        if (isRectShape) {
-          const wRaw = row._apertureWidth ?? row.apertureWidth ?? row.apertureX ?? row.apertureWidthMm;
-          const hRaw = row._apertureHeight ?? row.apertureHeight ?? row.apertureY ?? row.apertureHeightMm;
-          const wNum = Number(wRaw);
-          const hNum = Number(hRaw);
-          if (isSquareShape) {
-            const side = Number.isFinite(wNum) ? wNum : (Number.isFinite(hNum) ? hNum : NaN);
-            if (Number.isFinite(side) && side > 0) {
-              rectHalfW = side / 2;
-              rectHalfH = side / 2;
-            }
-          } else {
-            if (Number.isFinite(wNum) && wNum > 0) rectHalfW = wNum / 2;
-            if (Number.isFinite(hNum) && hNum > 0) rectHalfH = hNum / 2;
-          }
-        }
+        const shape = lensApertureShape(row);
+        const rectHalfW = shape === 'circular' ? NaN : apertureHalfSize(row, 'semiX') ?? NaN;
+        const rectHalfH = shape === 'circular' ? NaN : apertureHalfSize(row, 'semiY') ?? NaN;
 
         const useRectAperture = Number.isFinite(rectHalfW) && Number.isFinite(rectHalfH);
         if (useRectAperture) {
           const hitX = Math.abs(hitPoint.x);
           const hitY = Math.abs(hitPoint.y);
-          if (hitX > rectHalfW || hitY > rectHalfH) {
+          if (shape === 'elliptical' ? (hitX / rectHalfW) ** 2 + (hitY / rectHalfH) ** 2 > 1 : hitX > rectHalfW || hitY > rectHalfH) {
             alive[ridx] = 0;
             rayState[ridx].status = 'aperture_block';
             continue;
@@ -7366,29 +7252,9 @@ function __traceRay_impl(opticalSystemRows, ray0, n0 = 1.0, debugLog = null, max
       let apertureLimit = Infinity;
 
       // Rectangular/Square aperture support (Design Intent)
-      const apertureShapeRaw = row._apertureShape ?? row.apertureShape ?? row.ApertureShape;
-      const shapeKey = String(apertureShapeRaw ?? '').trim().replace(/\s+/g, '').replace(/[_-]+/g, '').toLowerCase();
-      const isSquareShape = shapeKey === 'square' || shapeKey === 'sq';
-      const isRectShape = isSquareShape || shapeKey === 'rect' || shapeKey === 'rectangle' || shapeKey === 'rectangular';
-
-      let rectHalfW = NaN;
-      let rectHalfH = NaN;
-      if (isRectShape) {
-        const wRaw = row._apertureWidth ?? row.apertureWidth ?? row.apertureX ?? row.apertureWidthMm;
-        const hRaw = row._apertureHeight ?? row.apertureHeight ?? row.apertureY ?? row.apertureHeightMm;
-        const wNum = Number(wRaw);
-        const hNum = Number(hRaw);
-        if (isSquareShape) {
-          const side = Number.isFinite(wNum) ? wNum : (Number.isFinite(hNum) ? hNum : NaN);
-          if (Number.isFinite(side) && side > 0) {
-            rectHalfW = side / 2;
-            rectHalfH = side / 2;
-          }
-        } else {
-          if (Number.isFinite(wNum) && wNum > 0) rectHalfW = wNum / 2;
-          if (Number.isFinite(hNum) && hNum > 0) rectHalfH = hNum / 2;
-        }
-      }
+      const shape = lensApertureShape(row);
+      const rectHalfW = shape === 'circular' ? NaN : apertureHalfSize(row, 'semiX') ?? NaN;
+      const rectHalfH = shape === 'circular' ? NaN : apertureHalfSize(row, 'semiY') ?? NaN;
       const useRectAperture = Number.isFinite(rectHalfW) && Number.isFinite(rectHalfH);
       
       // 1. object type が "STO" の場合（実絞り面）
@@ -7426,7 +7292,7 @@ function __traceRay_impl(opticalSystemRows, ray0, n0 = 1.0, debugLog = null, max
       if (!isImageSurface && !isEvaluationSurface && useRectAperture) {
         const hitX = Math.abs(hitPoint.x);
         const hitY = Math.abs(hitPoint.y);
-        if (hitX > rectHalfW || hitY > rectHalfH) {
+        if (shape === 'elliptical' ? (hitX / rectHalfW) ** 2 + (hitY / rectHalfH) ** 2 > 1 : hitX > rectHalfW || hitY > rectHalfH) {
           if (isDetailedDebug) {
             debugLog.push(`❌ PHYSICAL APERTURE BLOCK: Ray blocked by rectangular aperture on Surface ${i + 1}`);
             debugLog.push(`   Hit: (${hitPoint.x.toFixed(6)}, ${hitPoint.y.toFixed(6)})mm > halfSize=(${rectHalfW.toFixed(6)}, ${rectHalfH.toFixed(6)})mm`);

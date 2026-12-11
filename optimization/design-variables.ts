@@ -2,6 +2,8 @@ import { displaySurfaceNumber } from '../data/optical-subsystems';
 import { cellControl, resolvePickups, setEffectiveNumber } from '../data/lens-cell-controls';
 import { lensFields, lensValue, lensValueState, supportsLensField, surfaceIdentity } from '../data/configuration-lens-values';
 
+import { isApertureField } from '../data/lens-aperture';
+
 export interface ToleranceVariableDescriptor {
   id: string;
   configId?: string;
@@ -90,7 +92,13 @@ export function designVariableOptions(config, id: string) {
   if (parameter?.surface) return parameter.surface.variables?.[parameter.key];
   if (!parameter?.row) return null;
   const state = lensValueState(parameter.row,parameter.field);
-  return { optimize: {scope: state && state.override === undefined ? 'global' : 'perConfig'} };
+  const control = cellControl(parameter.row, parameter.field);
+  const limits = control?.mode === 'V' && isApertureField(parameter.field) ? {
+    min: Math.max(Number.MIN_VALUE, control.min ?? 0),
+    max: Number.isFinite(control.max) ? control.max : undefined,
+    scale: Number.isFinite(control.scale) && Number(control.scale) > 0 ? control.scale : undefined,
+  } : {};
+  return { optimize: {...limits, scope: state && state.override === undefined ? 'global' : 'perConfig'} };
 }
 
 export function getDesignVariableValue(config, id: string) {
@@ -110,7 +118,7 @@ export function setDesignVariableValue(config, id: string, value) {
     if (state) state.override = p.row.material;
   } else {
     const n = Number(value);
-    if (!Number.isFinite(n)) return false;
+    if (!Number.isFinite(n) || (isApertureField(p.field) && n <= 0)) return false;
     setEffectiveNumber(p.row,p.field,n);
   }
   if (common && state) { state.common = lensValue(p.row,p.field); delete state.override; }

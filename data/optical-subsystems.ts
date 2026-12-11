@@ -1,3 +1,4 @@
+import { projectLensAperture } from './lens-aperture';
 import { setDesignVariableValue } from '../optimization/design-variables';
 import { resolveOptalixLayout, type OptalixInterferometerPrescription } from '../import-export/optalix-interferometer';
 import type { Configuration } from './table-configuration';
@@ -133,6 +134,7 @@ export function createSequentialPrescription(rows: RowSubsystem['rows']): RowSub
 export function sequentialTraceRows(rows: Configuration['opticalSystem']): Configuration['opticalSystem'] {
   return rows.flatMap((surface, index) => {
     const row = { ...surface, configurationSurfaceId: surfaceIdentity(surface) };
+    projectLensAperture(row);
     delete row.__commandStop;
     if (!surface.__commandStop || row['object type'] === 'Stop' || index === 0 || index === rows.length - 1) return [row];
     const stop = {...lensSurface(index, 'Stop'), semidia: surface.__commandStopSemidia ?? surface.semidia};
@@ -155,7 +157,7 @@ export function primaryTraceRows(config?: Pick<Configuration, 'opticalSubsystems
 
 type NativeSurface = OptalixInterferometerPrescription['routes'][number]['surfaces'][number];
 export const prescriptionPoseFields = ['XDE', 'YDE', 'ZDE', 'ADE', 'BDE', 'CDE'] as const;
-export type PrescriptionField = 'COM' | 'SUT' | 'CUY' | 'CUX' | 'GLA' | 'SREF' | 'THR' | 'REX' | 'REY' | typeof prescriptionPoseFields[number]
+export type PrescriptionField = 'COM' | 'SUT' | 'CUY' | 'CUX' | 'GLA' | 'SREF' | 'THR' | 'REX' | 'REY' | 'GRY' | 'HOR' | typeof prescriptionPoseFields[number]
   | 'ASPHERE_MODE' | 'ASPHERE_K' | `ASPHERE_COEF_${number}`;
 export function prescriptionValue(surface: NativeSurface, field: PrescriptionField): string {
   const value = (key: string) => [...surface.overrides, ...surface.prescription].find(line => line.split(/\s+/, 1)[0] === key)?.split(/\s+/).slice(1);
@@ -167,6 +169,7 @@ export function prescriptionValue(surface: NativeSurface, field: PrescriptionFie
   if (poseIndex >= 0) return value(field)?.[0] ?? value('TILT')?.[poseIndex] ?? '0';
   if (field === 'SREF') return value('SREF')?.[0] ?? '1';
   if (field === 'THR') return value('THR')?.[0] ?? value('SREF')?.[1] ?? '0';
+  if (field === 'GRY' || field === 'HOR') return value(field)?.[0] ?? '0';
   if (field === 'REX' || field === 'REY') return value(field)?.[0] ?? value('CIR')?.[0] ?? value('APE')?.[field === 'REX' ? 1 : 2] ?? '';
   if (field === 'CUY' || field === 'CUX') {
     const c = Number(value(field)?.[0] ?? (field === 'CUX' ? value('CUY')?.[0] : 0) ?? 0);

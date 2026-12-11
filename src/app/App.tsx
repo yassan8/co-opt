@@ -4149,12 +4149,12 @@ function OpticalWorkerSetting() {
   if (isTauriRuntime()) return null;
   return (
     <section>
-      <div className="settings-section-title">{uiText('Web Workers')}</div>
+      <div className="settings-section-title">{uiText('Parallel computation')}</div>
       <label className="settings-field-row">
         <span>{uiText('MTF, spot and optimization')}</span>
         <select value={mode} onChange={event => setOpticalWorkerMode(event.target.value === 'off' ? 'off' : 'auto')}>
-          <option value="auto">{uiText('Auto (default)')}</option>
-          <option value="off">{uiText('Off')}</option>
+          <option value="auto">{uiText('Auto (use available CPU cores)')}</option>
+          <option value="off">{uiText('Off (calculate sequentially)')}</option>
         </select>
       </label>
     </section>

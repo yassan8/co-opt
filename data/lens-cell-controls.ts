@@ -1,12 +1,13 @@
+import { isApertureField } from './lens-aperture';
 import { asphereFamily, lensValue, lensValueState, supportsLensField, surfaceIdentity, type LensField } from './configuration-lens-values';
 import type { RowSubsystem } from './optical-subsystems';
 import type { Configuration } from './table-configuration';
 import { calculateImageDistance } from '../raytracing/core/ray-paraxial';
 
-export type CellControl = {mode:'V'} | {mode:'S'; kind?:'pickup'; sourceId:string; scale:number; offset:number} | {mode:'S'; kind:'focus'};
+export type CellControl = {mode:'V'; min?:number; max?:number; scale?:number} | {mode:'S'; kind?:'pickup'; sourceId:string; scale:number; offset:number} | {mode:'S'; kind:'focus'};
 type Row = RowSubsystem['rows'][number];
 export function canControl(row:Row, field:LensField) {
-  return !field.startsWith('A') && field!=='order' && field!=='material' && supportsLensField(row,field);
+  return !field.startsWith('A') && field!=='order' && field!=='material' && field!=='groovesPerMm' && field!=='diffractionOrder' && supportsLensField(row,field);
 }
 function storageKey(row:Row,field:LensField) {
   return (field==='conic'||field.startsWith('coef') ? asphereFamily(row)+':' : '')+field;
@@ -27,6 +28,12 @@ export function canFocus(group:RowSubsystem,row:Row,field:LensField) {
 export function setCellControl(group:RowSubsystem,row:Row,field:LensField,control:CellControl|undefined) {
   if (!canControl(row,field)) throw Error('この項目に V／S は設定できません。');
   if (control?.mode==='V' && !Number.isFinite(Number(lensValue(row,field)))) throw Error('可変にする前に有限の初期値を入力してください。');
+  if (control?.mode === 'V' && isApertureField(field)) {
+    const initial = Number(lensValue(row,field));
+    if (!(initial > 0)) throw Error('開口を可変にするには、正の初期寸法を入力してください。');
+    row[field] = initial;
+    if (field === 'semidia') delete row.__cooptActualSemidia;
+  }
   if(control?.mode==='S' && control.kind==='focus' && !canFocus(group,row,field)) throw Error('近軸合焦は中心順次光学系の像面直前の面間隔で指定してください。');
   if (control?.mode==='S' && control.kind!=='focus') {
     const sources=pickupSources(group,row,field).filter(item=>surfaceIdentity(item)===control.sourceId);
@@ -42,7 +49,9 @@ export function setCellControl(group:RowSubsystem,row:Row,field:LensField,contro
 
 export function setEffectiveNumber(row:Row,field:LensField,value:number) {
   if (!Number.isFinite(value)) throw Error('計算結果が有限値ではありません。');
+  if (isApertureField(field) && value <= 0) throw Error('開口寸法には正の値を指定してください。');
   row[field]=value;
+  if (field === 'semidia') delete row.__cooptActualSemidia;
   if(field==='radiusY' && row.surfType==='Toric') row.radius=value;
   const saved=lensValueState(row,field);
   if(saved) saved.override=value;

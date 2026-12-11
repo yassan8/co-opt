@@ -1,17 +1,19 @@
+import { apertureFieldApplies, apertureHalfSize, isApertureField, type ApertureField } from './lens-aperture';
 import { higherTermsKey, polynomialFamily, setPolynomialCoefficient } from '../optical/asphere-polynomial.ts';
 import { opticalSubsystems, surfaceIdentity, type RowSubsystem } from './optical-subsystems';
 import type { Configuration, SystemConfiguration } from './table-configuration';
 
 export type LensTarget = { groupId: string; surfaceId: string };
 export const poseLensFields = ['decenterX','decenterY','decenterZ','tiltX','tiltY','tiltZ'] as const;
-export type LensField = 'thickness' | 'radius' | 'radiusX' | 'radiusY' | 'material' | 'conic' | 'order' | typeof poseLensFields[number] | `coef${number}` | `A${number}`;
+export type LensField = ApertureField | 'groovesPerMm' | 'diffractionOrder' | 'thickness' | 'radius' | 'radiusX' | 'radiusY' | 'material' | 'conic' | 'order' | typeof poseLensFields[number] | `coef${number}` | `A${number}`;
 export type LensValue = number | string;
 export type LensScope = 'common' | 'override' | 'reset';
 export const lensFields: LensField[] = ['thickness','radius','radiusX','radiusY','material','conic',
-  ...Array.from({length:11},(_,i): LensField=>`coef${i}`), ...poseLensFields, 'order'];
+  ...Array.from({length:11},(_,i): LensField=>`coef${i}`), ...poseLensFields, 'order', 'semidia', 'semiX', 'semiY', 'groovesPerMm', 'diffractionOrder'];
 
 export const lensFieldLabels: Partial<Record<LensField,string>> = {
   thickness:'Thickness (mm)',radius:'Radius (mm)',radiusX:'X radius (mm)',radiusY:'Y radius (mm)',material:'Material',conic:'Conic',
+  semidia:'Clear radius (mm)',semiX:'X half-width (mm)',semiY:'Y half-height (mm)',groovesPerMm:'Grooves/mm',diffractionOrder:'Diffraction order',
   decenterX:'Decenter X (mm)',decenterY:'Decenter Y (mm)',decenterZ:'Decenter Z (mm)',
   tiltX:'Tilt X (deg)',tiltY:'Tilt Y (deg)',tiltZ:'Tilt Z (deg)',order:'Transform order',
 };
@@ -29,6 +31,8 @@ export function resolveLensTarget(config: Configuration | undefined, target: Len
 }
 
 export function lensValue(row: LensRow, field: LensField): LensValue {
+  if (field === 'semiX' || field === 'semiY') return apertureHalfSize(row,field) ?? '';
+  if (field === 'semidia') return row.semidia == null || row.semidia === '' || !Number.isFinite(Number(row.semidia)) ? String(row.semidia ?? '') : Number(row.semidia);
   if (field.startsWith('A')) {
     const family = polynomialFamily(row);
     return family ? Number(row[higherTermsKey(family)]?.[field.slice(1)] ?? 0) : 0;
@@ -47,6 +51,8 @@ export function asphereFamily(row: LensRow) {
   return /qcon/i.test(type)?'qcon':/aspher.*odd/i.test(type)?'odd':/aspher/i.test(type)?'even':'';
 }
 export function supportsLensField(row: LensRow, field: LensField) {
+  if (isApertureField(field)) return !/coord/i.test(row.surfType) && apertureFieldApplies(row,field);
+  if (field==='groovesPerMm' || field==='diffractionOrder') return !/coord/i.test(row.surfType) && !/^(object|image)$/i.test(String(row['object type'] ?? ''));
   if (poseLensFields.some(key=>key===field)) return true;
   if (field==='order') return /coord/i.test(row.surfType);
   if (field.startsWith('A')) {
@@ -73,6 +79,8 @@ export function lensValueScope(row: LensRow, field: LensField): 'override'|'comm
 export function editConfigurationLensValue(project: SystemConfiguration, target: LensTarget, field: LensField, scope: LensScope, value?: LensValue, configId=project.activeConfigId) {
   if (!lensFields.includes(field) && !/^A\d+$/.test(field)) throw Error('Unsupported lens field.');
   if (scope!=='reset' && field==='order' && value!==0 && value!==1) throw Error('Transform order must be 0 or 1.');
+  if (scope !== 'reset' && ((isApertureField(field) && !(Number(value) > 0))
+    || (field === 'diffractionOrder' && !Number.isSafeInteger(value)))) throw Error('Enter a valid value for this surface.');
   const acceptsInfinity = field==='thickness'||field.startsWith('radius');
   if (scope!=='reset' && !(field==='material' ? typeof value==='string' && !!value.trim()
     : typeof value==='number' && Number.isFinite(value) || acceptsInfinity && value==='INF')) {
@@ -106,6 +114,7 @@ export function editConfigurationLensValue(project: SystemConfiguration, target:
     if (next!==previous) {
       if (field.startsWith('A')) setPolynomialCoefficient(row,Number(field.slice(1)),Number(next));
       else row[field] = next;
+      if (field === 'semidia') delete row.__cooptActualSemidia;
       if(field==='radiusY' && row.surfType==='Toric') row.radius=next;
     }
   }
@@ -119,7 +128,7 @@ export function parseLensValue(field: LensField, raw: string): LensValue {
 }
 
 export function lensFieldByName(name: string): LensField | undefined {
-  const aliases: Record<string,LensField> = {K:'conic',RDY:'radius',THI:'thickness',GLA:'material',RADIUS:'radius',RADIUSX:'radiusX',RADIUSY:'radiusY',MATERIAL:'material',THICKNESS:'thickness'};
+  const aliases: Record<string,LensField> = {SEMIDIA:'semidia',SEMIX:'semiX',SEMIY:'semiY',REX:'semiX',REY:'semiY',K:'conic',RDY:'radius',THI:'thickness',GLA:'material',RADIUS:'radius',RADIUSX:'radiusX',RADIUSY:'radiusY',MATERIAL:'material',THICKNESS:'thickness'};
   return aliases[name.toUpperCase()] ?? [...poseLensFields,'order' as const].find(key=>key.toUpperCase()===name.toUpperCase());
 }
 

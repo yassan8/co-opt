@@ -2,7 +2,7 @@ import { higherTermsKey } from '../../../optical/asphere-polynomial';
 import { useEffect, useId, useState } from 'react';
 import { getActiveConfiguration, loadSystemConfigurations } from '../../../data/table-configuration';
 import { editPrescriptionSurface, opticalSubsystems, prescriptionValue, type PrescriptionField } from '../../../data/optical-subsystems';
-import { editConfigurationLensValue, lensFieldLabels, lensValue, lensValueScope, parseLensValue, resolveLensTarget, type LensField } from '../../../data/configuration-lens-values';
+import { editConfigurationLensValue, lensFieldLabels, lensValue, lensValueScope, parseLensValue, resolveLensTarget, supportsLensField, type LensField } from '../../../data/configuration-lens-values';
 import { commitSubsystemChange, currentLensTarget, firstLensTarget, openLensConfiguration, selectLensTarget, useLensTarget } from '../../app/configuration-lens-session';
 import { uiText } from '../../shared/ui-language';
 import { LensSheet, numberValue, type SheetCell, type SheetEdit } from './LensSheet';
@@ -25,6 +25,9 @@ function extendedColumns(faces: Face[]) {
   const add=(key: LensField, routeKey: PrescriptionField|undefined, applies: Column['applies'], label=lensFieldLabels[key]??key)=>{
     if (faces.some(applies)) columns.push({key,routeKey,applies,label});
   };
+  const grating = (face: Face) => face.row ? supportsLensField(face.row,'groovesPerMm') : !!face.imported && /G/.test(prescriptionValue(face.imported,'SUT'));
+  add('groovesPerMm','GRY',grating);
+  add('diffractionOrder','HOR',grating);
   add('radiusX','CUX',face=>face.toric);
   add('radiusY','CUY',face=>face.toric);
   add('conic','ASPHERE_K',face=>face.family!=='none',uiText('Conic')+' K');
@@ -47,6 +50,11 @@ function parameterCell(face: Face,column: Column,locked: boolean): SheetCell {
   const {key,routeKey}=column;
   const value=face.row ? String(lensValue(face.row,key)) : prescriptionValue(face.imported!,routeKey!);
   const cell:SheetCell={value,readOnly:locked,scopeLabel:face.row?uiText(lensValueScope(face.row,key)==='common'?'Common value':'This configuration only'):undefined};
+  if (key==='diffractionOrder') return {...cell,numeric:true,normalize:text=>{
+    const n=numberValue(text);
+    if(!Number.isSafeInteger(Number(n))) throw Error(uiText('Diffraction order must be an integer.'));
+    return n;
+  }};
   const radius=key==='radiusX'||key==='radiusY';
   return {...cell,numeric:true,coefficient:key.startsWith('coef') || key.startsWith('A'),normalize:text=>numberValue(text,radius,false,radius)};
 }

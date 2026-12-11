@@ -14,14 +14,14 @@ export function numberValue(v:string, infinity=false, positive=false, nonzero=fa
     throw Error(uiText('Enter a valid value for this surface.'));
   return String(Number(v));
 }
-export type SheetProps = { caption: string; headings: string[]; ids?: number[]; rowLabels?: string[]; rowHeading?: string; literalHeadings?:boolean; cells: SheetCell[][]; apply: (changes: SheetEdit[]) => void;
+export type SheetProps = { caption: string; headings: string[]; headingHints?: Partial<Record<string,string>>; ids?: number[]; rowLabels?: string[]; rowHeading?: string; literalHeadings?:boolean; cells: SheetCell[][]; apply: (changes: SheetEdit[]) => void;
   onMoveRow?: (from:number,to:number)=>void;
   rowMovable?: (index:number)=>boolean;
   onSelectRows?: (first:number,last:number)=>void;
   onValidityChange?: (valid:boolean)=>void;
   selectedRow: number; onSelectRow: (row: number) => void };
 
-export function LensSheet({ caption, headings, ids, rowLabels, rowHeading='Surface', literalHeadings=false, cells, apply, selectedRow, onSelectRow, onSelectRows, onValidityChange, onMoveRow, rowMovable }: SheetProps) {
+export function LensSheet({ caption, headings, headingHints, ids, rowLabels, rowHeading='Surface', literalHeadings=false, cells, apply, selectedRow, onSelectRow, onSelectRows, onValidityChange, onMoveRow, rowMovable }: SheetProps) {
   const headingText=(text:string)=>literalHeadings?text:uiText(text);
   const table = useRef<HTMLTableElement>(null);
   const listId = useId();
@@ -117,7 +117,7 @@ export function LensSheet({ caption, headings, ids, rowLabels, rowHeading='Surfa
       const changes=lines.flatMap((line,i)=>line.split('\t').map((value,j)=>({r:active.r+i,c:active.c+j,value})));
       if(write(changes)){editing.current=false;setDraft(null);setAnchor(active);setActive(pos(changes[changes.length-1]));focus(pos(changes[changes.length-1]));}
     }}>
-      <caption>{caption}</caption><thead><tr><th scope="col">{uiText(rowHeading)}</th>{headings.map(h=><th key={h} scope="col">{headingText(h)}</th>)}</tr></thead>
+      <caption>{caption}</caption><thead><tr><th scope="col">{uiText(rowHeading)}</th>{headings.map(h=><th key={h} scope="col" title={headingHints?.[h] && uiText(headingHints[h])}>{headingText(h)}</th>)}</tr></thead>
       <tbody onMouseUp={()=>{dragging.current=false;}}>{cells.map((row,r)=><tr key={r} data-subsystem-surface={ids?.[r]} className={r===active.r?'is-selected':''}
         data-drop={drop?.row===r ? (drop.after?'after':'before') : undefined}
         onDragOver={e=>{

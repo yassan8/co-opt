@@ -251,7 +251,7 @@ test('flat width edits preserve the mechanical diameter and survive project relo
   await page.locator('.win-tree-leaf').filter({hasText:/^設計意図$/}).click();
   const lens=page.getByRole('region',{name:'レンズデータエディタ',exact:true});
   const flat=lens.getByRole('gridcell',{name:'S7 平コバ幅 (mm)',exact:true});
-  const clear=lens.getByRole('gridcell',{name:'S7 半開口 (mm)',exact:true});
+  const clear=lens.getByRole('gridcell',{name:'S7 開口半径 (mm)',exact:true});
   await expect(flat).toContainText('2.5');
   await editCell(flat,'1.5');
   await expect(clear).toHaveText(/15(?:\.0+)?/);

@@ -4,6 +4,8 @@ import { subsystemGeometry } from '../data/subsystem-geometry';
 import { resolveOptalixLayout, type OptalixInterferometerPrescription } from '../import-export/optalix-interferometer';
 import type { MeridionalScanRequest } from './meridional-camera-scan';
 
+import { apertureHalfSize, lensApertureShape } from '../data/lens-aperture';
+
 type Design = OptalixInterferometerPrescription;
 type Face = Design['routes'][number]['surfaces'][number];
 
@@ -43,11 +45,12 @@ function sequentialFace(row: Configuration['opticalSystem'][number], worldFrame:
   };
   const toric=type==='Toric', mirror=row.opticalRole==='sample'||row.interaction==='reflect'||String(row.material).toUpperCase()==='MIRROR' && row.interaction!=='transmit';
   const aperture=(v:unknown)=>v==null||v===''?Infinity:Number(v);
-  const x=aperture(row.semiX || row.semidia), y=aperture(row.semiY || row.semidia);
+  const shape=lensApertureShape(row);
+  const x=aperture(shape==='circular'?row.semidia:apertureHalfSize(row,'semiX')), y=aperture(shape==='circular'?row.semidia:apertureHalfSize(row,'semiY'));
   if(!(x>0&&y>0)) throw Error('A clear semi-aperture must be positive.');
   const prescription=['SUT '+(toric?'AD':'SD')+(mirror?'M':''),'CUY '+curvature(toric?row.radiusY??row.radius:row.radius),
     'CUX '+curvature(toric?row.radiusX??row.radius:row.radius),'GLA '+(String(row.material).toUpperCase()==='MIRROR'?'AIR':(row.material||'AIR')),
-    'REX '+x,'REY '+y,'APT '+(row.apertureShape==='rectangular'||row.opticalRole==='slit'?'REC':'CIR'),'ROLE '+(row.opticalRole||'surface'),'HOR '+(row.diffractionOrder||0),'GRY '+(row.groovesPerMm||0)];
+    'REX '+x,'REY '+y,'APT '+(shape==='rectangular'||shape==='square'?'REC':'CIR'),'ROLE '+(row.opticalRole||'surface'),'HOR '+(row.diffractionOrder||0),'GRY '+(row.groovesPerMm||0)];
   return {id:0,label:row.comment||'',prescription,overrides:[],worldFrame};
 }
 
