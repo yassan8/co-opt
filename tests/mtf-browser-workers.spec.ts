@@ -18,13 +18,17 @@ test('Through-Focus MTF uses Web Workers when Rayon is unavailable and preserves
       defocusMinMm: -0.02, defocusMaxMm: 0.02, steps: 5, targetFrequencyLpmm: 20 };
     return input;
   }, design);
+  await page.getByRole('menubar').getByRole('button', { name: 'Settings', exact: true }).click();
+  const settings = page.frameLocator('iframe[data-coopt-window="settings"]');
+  const workerMode = settings.getByRole('combobox', { name: 'MTF, spot and optimization' });
+  await expect(workerMode).toHaveValue('auto');
+  await workerMode.selectOption('off');
   const serial = await page.evaluate(input => {
-    localStorage.setItem('coopt.opticalWorkerMode', 'off');
     return (window as any).runDesktopNativeThroughFocusMtfForPopup(input);
   }, input);
   expect(mtfWorkers).toHaveLength(0);
+  await workerMode.selectOption('auto');
   const { parallel, hardware } = await page.evaluate(async input => {
-    localStorage.setItem('coopt.opticalWorkerMode', 'auto');
     const parallel = await (window as any).runDesktopNativeThroughFocusMtfForPopup(input);
     return { parallel, hardware: navigator.hardwareConcurrency };
   }, input);
