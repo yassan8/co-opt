@@ -364,7 +364,8 @@ export const hoyaGlassDB = [];
 export const sumitaGlassDB = [];
 
 
-// CDGM (Chengdu Guangming) Optical Glass Database
+// CDGM (Chengdu Guangming): match the dispersion formula ID in CDGM-ZEMAX202609.AGF.
+// D-LaF82L is absent from that edition and retains its existing six-term polynomial.
 export const cdgmGlassDB = [];
 
 
