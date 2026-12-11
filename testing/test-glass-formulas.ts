@@ -23,6 +23,14 @@ const [c, d, f, g] = indices;
 near((d - 1) / (f - c), 95.10, 0.005, 'FCD100 Vd');
 near((g - f) / (f - c), 0.5336, 0.00005, 'FCD100 Pg,F');
 assert.equal(findCatalogGlass('MC-TAF115').nd, 1.77047);
+
+// CDGM datasheets specify distinct curves even when nominal d-line indices agree.
+for (const [name, reference] of [
+  ['H-ZF52', [1.836496, 1.846660, 1.872093, 1.894189]],
+  ['H-LaF4', [1.743235, 1.749500, 1.764656, 1.777278]],
+] as const) {
+  linesUm.forEach((w, i) => near(calculateGlassRefractiveIndex(findCatalogGlass(name), w), reference[i], 1e-6, name));
+}
 assert.equal(findCatalogGlass('F2').manufacturer, 'SCHOTT');
 assert.notEqual(findCatalogGlass('F2'), findCatalogGlass('CDGM/F2'));
 
