@@ -163,7 +163,7 @@ function assertArrayField(value: unknown, fieldName: string, commandName: string
   }
 }
 
-function enrichRowsWithResolvedRindexForWasm(rows: any[], wavelengthUm: number): any[] {
+function enrichRowsWithResolvedRindex(rows: any[], wavelengthUm: number): any[] {
   if (!Array.isArray(rows) || rows.length === 0) return Array.isArray(rows) ? rows : [];
   const wl = Number.isFinite(Number(wavelengthUm)) && Number(wavelengthUm) > 0 ? Number(wavelengthUm) : 0.5876;
   let changed = false;
@@ -2065,7 +2065,7 @@ export async function runNativeSpotRaytrace(
             const key = wavelengthUm.toFixed(9);
             const cached = rowsJsonByWavelength.get(key);
             if (cached !== undefined) return cached;
-            const serialized = JSON.stringify(enrichRowsWithResolvedRindexForWasm(opticalSystemRows, wavelengthUm));
+            const serialized = JSON.stringify(enrichRowsWithResolvedRindex(opticalSystemRows, wavelengthUm));
             rowsJsonByWavelength.set(key, serialized);
             return serialized;
           };
@@ -2622,7 +2622,7 @@ export async function runNativeParaxialMetrics(
     }
 
     const wasmOutRaw = runNativeWasm(JSON.stringify({
-      opticalSystemRows: enrichRowsWithResolvedRindexForWasm(opticalSystemRows, getPrimaryWavelengthUm(sourceRows, 0.5876)),
+      opticalSystemRows: enrichRowsWithResolvedRindex(opticalSystemRows, getPrimaryWavelengthUm(sourceRows, 0.5876)),
       sourceRows,
       objectRows,
     }));
@@ -2666,7 +2666,7 @@ export async function runNativeParaxialMetrics(
   const response = await invokeCommand<NativeParaxialMetricsRequest, NativeParaxialMetricsResponse>(
     "run_native_paraxial_metrics",
     {
-      opticalSystemRows,
+      opticalSystemRows: enrichRowsWithResolvedRindex(opticalSystemRows, getPrimaryWavelengthUm(sourceRows, 0.5876)),
       sourceRows,
       objectRows,
     },
@@ -2726,7 +2726,7 @@ export async function runNativeSeidel(
       }
       return 0.5876;
     })();
-    const rowsForWasm = enrichRowsWithResolvedRindexForWasm(opticalSystemRows, wavelengthUm);
+    const rowsForWasm = enrichRowsWithResolvedRindex(opticalSystemRows, wavelengthUm);
     const { preloadRustRayTracingWasm, getRustRayTracingWasmInitError } = await import("../../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts");
     const rust = await preloadRustRayTracingWasm();
     const runNativeWasm = (rust as any)?.run_native_seidel_wasm_json;
@@ -3476,13 +3476,13 @@ export async function runNativeOpdMap(
       } catch (_) {}
     }
 
-    const rowsForWasm = enrichRowsWithResolvedRindexForWasm(opticalSystemRows, wavelengthUm);
+    const rowsForWasm = enrichRowsWithResolvedRindex(opticalSystemRows, wavelengthUm);
     const referenceWavelengthMode = String(referenceSphereOptions.referenceSphereWavelengthMode || "primary-wavelength");
     const referenceWavelength = referenceWavelengthMode === "primary-wavelength"
       ? getPrimaryWavelengthFromSourceRows(sourceRows)
       : wavelengthUm;
     const referenceRowsForWasm = referenceWavelengthMode === "primary-wavelength"
-      ? enrichRowsWithResolvedRindexForWasm(opticalSystemRows, referenceWavelength)
+      ? enrichRowsWithResolvedRindex(opticalSystemRows, referenceWavelength)
       : undefined;
     const { preloadRustRayTracingWasm, getRustRayTracingWasmInitError } = await import("../../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts");
     const rust = await preloadRustRayTracingWasm();
@@ -3957,13 +3957,13 @@ export async function runNativeOpdRmsWaves(
       ? Number(payload.surfaceIndex)
       : pickImageSurfaceIndexNativeLike(opticalSystemRows);
 
-    const rowsForWasm = enrichRowsWithResolvedRindexForWasm(opticalSystemRows, wavelengthUm);
+    const rowsForWasm = enrichRowsWithResolvedRindex(opticalSystemRows, wavelengthUm);
     const referenceWavelengthMode = String(payload?.referenceSphereOptions?.referenceSphereWavelengthMode || "primary-wavelength");
     const referenceWavelength = referenceWavelengthMode === "primary-wavelength"
       ? getPrimaryWavelengthFromSourceRows(sourceRows)
       : wavelengthUm;
     const referenceRowsForWasm = referenceWavelengthMode === "primary-wavelength"
-      ? enrichRowsWithResolvedRindexForWasm(opticalSystemRows, referenceWavelength)
+      ? enrichRowsWithResolvedRindex(opticalSystemRows, referenceWavelength)
       : undefined;
     const { preloadRustRayTracingWasm, getRustRayTracingWasmInitError } = await import("../../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts");
     const rust = await preloadRustRayTracingWasm();
@@ -4322,7 +4322,7 @@ export async function runMtfBatchViaWasm(
         enrichedRowsCacheHits += 1;
         return cached;
       }
-      const enriched = enrichRowsWithResolvedRindexForWasm(rows, numericWavelength);
+      const enriched = enrichRowsWithResolvedRindex(rows, numericWavelength);
       cacheByWavelength?.set(cacheKey, enriched);
       return enriched;
     };

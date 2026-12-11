@@ -1,5 +1,5 @@
 import { setUiLabel } from '../src/shared/ui-language.ts';
-import { miscellaneousDB, oharaGlassDB, schottGlassDB, calculateRefractiveIndex, calculateRefractiveIndexHikari, getGlassDataWithSellmeier, getAllGlassDatabases, getPrimaryWavelength } from './glass.ts';
+import { miscellaneousDB, oharaGlassDB, schottGlassDB, calculateGlassRefractiveIndex, catalogMaterialName, getGlassDataWithSellmeier, getAllGlassDatabases, getPrimaryWavelength } from './glass.ts';
 import { loadSystemConfigurations, saveSystemConfigurations, loadActiveConfigurationToTables, getActiveConfiguration } from './table-configuration.ts';
 import { requestUpdateSurfaceNumberSelect } from '../core/window-facade.ts';
 
@@ -1470,38 +1470,14 @@ export function updateOpticalPropertiesFromMaterial(rowIndex, materialName) {
                 return;
             }
             
-            // 屈折率が1.0の場合はスキップ（ただし、有効なMaterial名が設定されている場合は例外）
-            if (!isNaN(currentRindex) && Math.abs(currentRindex - 1.0) < 0.000001) {
-                // 数値のMaterial名かどうかチェック
-                const numericValue = parseFloat(cleanMaterialName);
-                const isNumericMaterial = !isNaN(numericValue) && numericValue > 0 && numericValue < 4;
-                
-                // Material名が有効なガラス名または数値の場合は、屈折率が1.0でも更新する
-                const isValidMaterial = cleanMaterialName && cleanMaterialName !== "AIR" && (
-                    isNumericMaterial ||
-                    miscellaneousDB.some(g => g.name === cleanMaterialName) ||
-                    oharaGlassDB.some(g => g.name === cleanMaterialName) ||
-                    schottGlassDB.some(g => g.name === cleanMaterialName)
-                );
-                
-                if (!isValidMaterial) {
-                    return;
-                }
-            }
+            if (currentRindex === 1 && cleanMaterialName === "AIR") return;
         } else {
             console.error(`❌ Invalid rowIndex: ${rowIndex}`);
             return;
         }
         
-        // 4. 主波長に対する屈折率をセルマイヤ式で算出する
-        let calculatedRI = glassData.nd; // デフォルトはd線の屈折率
-        
-        if (glassData.dispersion) {
-          calculatedRI = calculateRefractiveIndexHikari(glassData.dispersion, primaryWavelength);
-        } else if (glassData.sellmeier) {
-            calculatedRI = calculateRefractiveIndex(glassData.sellmeier, primaryWavelength);
-        }
-        
+        const calculatedRI = calculateGlassRefractiveIndex(glassData, primaryWavelength);
+
         // 5. 算出した屈折率をRef Indexカラムに出力する
         // 6. 取得したアッベ数をAbbeカラムに出力する
         // 特定のセルのみを更新（他のフィールドを変更しない）
@@ -2069,14 +2045,7 @@ function autoSetGlassByProperties(rowIndex, field, value) {
                 
                 // セルマイヤー係数を取得して屈折率を再計算
                 const glassDataWithSellmeier = getGlassDataWithSellmeier(closestGlass.name);
-                let calculatedRI = closestGlass.nd; // デフォルトはd線の屈折率
-                
-                if (glassDataWithSellmeier && glassDataWithSellmeier.dispersion) {
-                  calculatedRI = calculateRefractiveIndexHikari(glassDataWithSellmeier.dispersion, primaryWavelength);
-                } else if (glassDataWithSellmeier && glassDataWithSellmeier.sellmeier) {
-                    calculatedRI = calculateRefractiveIndex(glassDataWithSellmeier.sellmeier, primaryWavelength);
-                    console.log(`✅ Calculated RI for ${primaryWavelength}μm: ${calculatedRI.toFixed(6)}`);
-                }
+                const calculatedRI = calculateGlassRefractiveIndex(glassDataWithSellmeier ?? closestGlass, primaryWavelength);
                 
                 // グローバルな更新状態を記録
                 const glassPropertiesUpdates = getGlassPropertiesUpdatesMap();
@@ -2180,7 +2149,7 @@ function findSimilarGlasses(targetNd, targetVd, maxResults = 20) {
         const totalDiff = ndDiff + vdDiff;
         
         return {
-            name: glass.name,
+            name: catalogMaterialName(glass),
             nd: glass.nd,
             vd: glass.vd,
             manufacturer: glass.manufacturer || 'Unknown',
@@ -3099,14 +3068,7 @@ function autoSetGlassByProperties(rowIndex, field, value) {
                 
                 // セルマイヤー係数を取得して屈折率を再計算
                 const glassDataWithSellmeier = getGlassDataWithSellmeier(closestGlass.name);
-                let calculatedRI = closestGlass.nd; // デフォルトはd線の屈折率
-                
-                if (glassDataWithSellmeier && glassDataWithSellmeier.dispersion) {
-                  calculatedRI = calculateRefractiveIndexHikari(glassDataWithSellmeier.dispersion, primaryWavelength);
-                } else if (glassDataWithSellmeier && glassDataWithSellmeier.sellmeier) {
-                    calculatedRI = calculateRefractiveIndex(glassDataWithSellmeier.sellmeier, primaryWavelength);
-                    console.log(`✅ Calculated RI for ${primaryWavelength}μm: ${calculatedRI.toFixed(6)}`);
-                }
+                const calculatedRI = calculateGlassRefractiveIndex(glassDataWithSellmeier ?? closestGlass, primaryWavelength);
                 
                 // グローバルな更新状態を記録
                 const glassPropertiesUpdates = getGlassPropertiesUpdatesMap();

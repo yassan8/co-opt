@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "test:glass": "node --import tsx testing/test-glass-formulas.ts",
     "test:optimizer-field": "node --experimental-strip-types diagnostics/optimize-field-preservation-repro.mjs",
     "test:optimizer-web": "playwright test tests/optimizer-local-web.spec.ts --reporter=line",
     "test:optimizer-web:headed": "playwright test tests/optimizer-local-web.spec.ts --headed --reporter=line",
