@@ -175,7 +175,7 @@ export function calculateRefractiveIndexHikari(dispersionCoeffs, wavelength) {
 }
 
 /**
- * Calculate refractive index using Schott equation (used by CDGM)
+ * Calculate refractive index using Schott equation (used by HOYA and CDGM)
  * Schott formula: n² = A0 + A1*λ² + A2*λ⁻² + A3*λ⁻⁴ + A4*λ⁻⁶ + A5*λ⁻⁸
  * @param {Object} schottCoeffs - Schott coefficients {A0, A1, A2, A3, A4, A5}
  * @param {number} wavelength - Wavelength in micrometers (μm)
@@ -273,6 +273,29 @@ export function calculateGlassRefractiveIndex(glassData, wavelength) {
   return glassData.nd || 1.0;
 }
 
+let catalogByName: Map<string, any> | undefined;
+
+export function findCatalogGlass(name: string) {
+  if (!catalogByName) {
+    catalogByName = new Map();
+    for (const database of getAllGlassDatabases()) {
+      for (const glass of database) {
+        const key = glass.name.trim().toUpperCase();
+        catalogByName.set(String(glass.manufacturer).toUpperCase() + "/" + key, glass);
+        if (!catalogByName.has(key)) catalogByName.set(key, glass);
+      }
+    }
+  }
+  return catalogByName.get(name.trim().toUpperCase());
+}
+
+// Preserve the historic short name for the default glass. Keep the manufacturer
+// when a different catalog uses the same name (for example CDGM/F2).
+export function catalogMaterialName(glass: { name?: unknown; manufacturer?: unknown }) {
+  const name = String(glass.name);
+  return findCatalogGlass(name)?.manufacturer === glass.manufacturer ? name : String(glass.manufacturer) + "/" + name;
+}
+
 /**
  * Get glass data with coefficients from all databases
  * @param {string} glassName - Name of the glass material (or numeric string for direct refractive index)
@@ -281,12 +304,8 @@ export function calculateGlassRefractiveIndex(glassData, wavelength) {
 export function getGlassDataWithSellmeier(glassName) {
   if (!glassName) return null;
   const normalizedGlassName = String(glassName).trim();
-  const databases = getAllGlassDatabases();
-
-  for (const db of databases) {
-    const glassData = db.find(glass => glass.name === normalizedGlassName);
-    if (glassData) return glassData;
-  }
+  const glass = findCatalogGlass(normalizedGlassName);
+  if (glass) return glass;
   
   // Check if glassName is a numeric value (e.g., "1.5", "1.517")
   const numericValue = parseFloat(normalizedGlassName);
@@ -294,7 +313,7 @@ export function getGlassDataWithSellmeier(glassName) {
     let closestNumericMatch = null;
     let closestNumericDelta = Infinity;
 
-    for (const db of databases) {
+    for (const db of getAllGlassDatabases()) {
       for (const glassData of db) {
         const nd = Number(glassData?.nd);
         if (!Number.isFinite(nd)) continue;
@@ -335,7 +354,8 @@ export function getGlassDataWithSellmeier(glassName) {
  * Get all glass databases for searching
  * @returns {Array} Array of all glass databases
  */
-// Parsed 235 glasses from HOYA_glass.agf
+// HOYA AGF formula 1 (Schott polynomial), coefficients A0…A5 in catalog order, λ in µm.
+// Reference data: https://www.hoya-opticalworld.com/english/datadownload/index.html
 export const hoyaGlassDB = [];
 
 
@@ -407,7 +427,7 @@ export function findSimilarGlassesByNdVd(targetNd, targetVd, maxResults = 20) {
       const normalizedVdDiff = Math.abs(vdDiff) / vdRange;
       const totalDiff = normalizedNdDiff + normalizedVdDiff;
       out.push({
-        name: String(pricedGlass.name),
+        name: catalogMaterialName(pricedGlass),
         nd,
         vd,
         manufacturer: pricedGlass.manufacturer || 'Unknown',
@@ -505,7 +525,7 @@ export function findSimilarGlassNames(query, maxResults = 20) {
     for (const g of db) {
       const glass = g as GlassRecordWithPrice;
       if (!glass || typeof glass.name !== 'string') continue;
-      const name = glass.name;
+      const name = catalogMaterialName(glass);
       const nn = __normalizeGlassNameForSearch(name);
       if (nn === '') continue;
 

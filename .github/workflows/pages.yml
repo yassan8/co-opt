@@ -65,6 +65,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Verify glass catalog dispersion
+        run: npm run test:glass
+
       - name: Build Rust-WASM
         run: bash scripts/build-rust-wasm.sh
 

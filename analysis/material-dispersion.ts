@@ -1,4 +1,4 @@
-import { calculateGlassRefractiveIndex, getAllGlassDatabases } from '../data/glass.ts';
+import { calculateGlassRefractiveIndex, findCatalogGlass } from '../data/glass.ts';
 
 export interface SubstrateDispersionSpec {
   substrateMaterial?: unknown;
@@ -11,20 +11,6 @@ const positive = (value: unknown): number | undefined => {
   const number = Number(value);
   return Number.isFinite(number) && number > 0 ? number : undefined;
 };
-
-let catalogByName: Map<string, any> | undefined;
-function catalogGlass(name: string): any {
-  if (!catalogByName) {
-    catalogByName = new Map();
-    for (const database of getAllGlassDatabases()) {
-      for (const glass of database) {
-        const key = String(glass.name).trim().toUpperCase();
-        if (!catalogByName.has(key)) catalogByName.set(key, glass);
-      }
-    }
-  }
-  return catalogByName.get(name.toUpperCase());
-}
 
 /** Two-term Cauchy approximation anchored at nd and (nF - nC) = (nd - 1)/Vd. */
 export function cauchyIndexFromNdVd(nd: number, vd: number | undefined, wavelengthNm: number): number {
@@ -68,7 +54,7 @@ export function substrateRefractiveIndex(
   const nd = numericMaterial ?? Number(spec.substrateIndexNd);
   let index: number;
   if (name && numericMaterial === undefined) {
-    const glass = catalogGlass(name);
+    const glass = findCatalogGlass(name);
     if (!glass) throw new Error(`Unknown substrate glass "${name}". Choose a catalog glass or leave Substrate glass blank and enter nd / Abbe number.`);
     index = glass.sellmeier || glass.schott || glass.dispersion || glass.sumita
       ? calculateGlassRefractiveIndex(glass, wavelengthNm / 1000)

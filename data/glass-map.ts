@@ -1,7 +1,7 @@
 // Glass map (Abbe diagram) popup window using Plotly.
 // ES module entry point.
 
-import { getAllGlassDatabases } from './glass.ts';
+import { catalogMaterialName, getAllGlassDatabases } from './glass.ts';
 import { installAppearance } from '../src/shared/appearance.ts';
 import plotlyScriptUrl from 'plotly.js-dist-min/plotly.min.js?url';
 
@@ -46,7 +46,7 @@ function buildGlassPoints(): GlassPoint[] {
       if (vd <= 0 || nd <= 0) continue;
 
       points.push({
-        name: String(g.name ?? ''),
+        name: catalogMaterialName(g),
         manufacturer: (String(g.manufacturer ?? 'Unknown').trim() || 'Unknown'),
         nd,
         vd,

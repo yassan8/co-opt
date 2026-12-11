@@ -4,8 +4,7 @@ import { vertexCurvature } from '../../optical/asphere-polynomial.ts';
 
 // @ts-nocheck
 
-import { miscellaneousDB, oharaGlassDB, schottGlassDB, calculateRefractiveIndex, calculateRefractiveIndexHerzberger, calculateRefractiveIndexHikari } from '../../data/glass.ts';
-import { hikariGlassDB } from '../../data/hikari_catalog.ts';
+import { findCatalogGlass, calculateGlassRefractiveIndex, calculateRefractiveIndexHerzberger } from '../../data/glass.ts';
 import { detectConjugateType } from '../../utils/conjugate-detection.ts';
 import {
   getIdealThinLensFocalPair,
@@ -34,32 +33,6 @@ function debugWarn(level, ...args) {
   if (level <= DEBUG_LEVEL) {
     // console.warn(...args);
   }
-}
-
-/**
- * ガラスカタログからガラスデータを検索
- */
-function getGlassData(glassMaterial) {
-  if (!glassMaterial) return null;
-  
-  // まず、miscellaneousDBから検索
-  let glassData = miscellaneousDB.find(glass => glass.name === glassMaterial);
-  if (glassData) return glassData;
-  
-  // 次に、oharaGlassDBから検索
-  glassData = oharaGlassDB.find(glass => glass.name === glassMaterial);
-  if (glassData) return glassData;
-
-  glassData = hikariGlassDB.find(glass => glass.name === glassMaterial);
-  if (glassData) return glassData;
-  
-  // 最後に、schottGlassDBから検索（存在する場合）
-  if (typeof schottGlassDB !== 'undefined') {
-    glassData = schottGlassDB.find(glass => glass.name === glassMaterial);
-    if (glassData) return glassData;
-  }
-  
-  return null;
 }
 
 /**
@@ -1645,25 +1618,12 @@ export function getRefractiveIndex(surface, wavelength = 0.5875618) {
   // ガラスカタログから屈折率を取得（Materialが設定されている場合を優先）
   if (effectiveMaterial && effectiveMaterial !== '' && effectiveMaterial !== 'Air' && effectiveMaterial !== 'AIR' && effectiveMaterial !== 'empty') {
     try {
-      const glassData = getGlassData(effectiveMaterial);
-      if (glassData) {
-        // 指定波長での屈折率を計算
-        if (String(glassData.manufacturer || '').toUpperCase() === 'HIKARI' && glassData.dispersion) {
-          return calculateRefractiveIndexHikari(glassData.dispersion, wavelength);
-        } else if (String(glassData.manufacturer || '').toUpperCase() === 'HIKARI' && glassData.nd && glassData.vd) {
-          return estimateRefractiveIndexFromNdVd(glassData.nd, glassData.vd, wavelength);
-        } else if (glassData.sellmeier) {
-          const refractiveIndex = calculateRefractiveIndex(glassData.sellmeier, wavelength);
-          // console.log(`🔍 ${effectiveMaterial}: λ=${wavelength.toFixed(4)}μm → n=${refractiveIndex.toFixed(6)}`);
-          return refractiveIndex;
-        } else if (glassData.nd && glassData.vd) {
-          // Sellmeierデータがないが nd/vd がある場合、近似分散式を使用
-          const n_approx = estimateRefractiveIndexFromNdVd(glassData.nd, glassData.vd, wavelength);
-          return n_approx;
-        } else {
-          // Sellmeierデータもnd/vdもない場合はd線の屈折率を使用
-          return glassData.nd;
+      const glass = findCatalogGlass(String(effectiveMaterial));
+      if (glass) {
+        if (glass.sellmeier || glass.schott || glass.sumita || glass.dispersion) {
+          return calculateGlassRefractiveIndex(glass, wavelength);
         }
+        return glass.vd ? estimateRefractiveIndexFromNdVd(glass.nd, glass.vd, wavelength) : glass.nd;
       }
     } catch (error) {
       console.warn(`⚠️ ガラスデータ取得エラー: ${effectiveMaterial}, ${error.message} - 手動Ref Indexにフォールバック`);
