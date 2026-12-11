@@ -1,5 +1,6 @@
 import {expect,test} from '@playwright/test';
-import {lensSurface} from '../data/optical-subsystems';
+import {lensSurface, sequentialTraceRows} from '../data/optical-subsystems';
+import {listDesignVariables, setDesignVariableValue} from '../optimization/design-variables';
 import {cellControl,resolvePickups,setCellControl} from '../data/lens-cell-controls';
 import {surfaceIdentity} from '../data/configuration-lens-values';
 import {exportProject} from './lens-sheet-helpers';
@@ -23,6 +24,27 @@ test('pickups resolve chains and reject cycles or missing sources',()=>{
   setCellControl(group,a,'thickness',link(c,1));expect(()=>resolvePickups(config)).toThrow(/循環/);
   setCellControl(group,a,'thickness',undefined);group.rows.splice(1,1);
   expect(()=>resolvePickups(config)).toThrow(/参照元/);
+});
+test('aperture variables retain half sizes when projected into trace rows',()=>{
+  const {group,config}=fixture();
+  const [circle,rectangle,square]=group.rows.slice(1);
+  Object.assign(circle,{semidia:5, __cooptActualSemidia:9});
+  Object.assign(rectangle,{apertureShape:'rectangular', _apertureWidth:8, _apertureHeight:4});
+  Object.assign(square,{apertureShape:'square', semiX:3});
+  setCellControl(group,circle,'semidia',{mode:'V'});
+  setCellControl(group,rectangle,'semiX',{mode:'V'});
+  setCellControl(group,rectangle,'semiY',{mode:'V'});
+  setCellControl(group,square,'semiX',{mode:'V'});
+  expect(()=>setCellControl(group,square,'semiY',{mode:'V'})).toThrow();
+  expect(circle.__cooptActualSemidia).toBeUndefined();
+  const variables=listDesignVariables(config);
+  expect(variables.map(v=>v.value)).toEqual([5,4,2,3]);
+  const adjustable=variables.find(v=>v.key==='semiX' && v.value===4)!;
+  expect(setDesignVariableValue(config,adjustable.id,-1)).toBe(false);
+  expect(setDesignVariableValue(config,adjustable.id,1.5)).toBe(true);
+  const projected=sequentialTraceRows(group.rows);
+  expect(projected[2]).toMatchObject({_apertureWidth:3,_apertureHeight:4});
+  expect(projected[3]).toMatchObject({_apertureWidth:6,_apertureHeight:6});
 });
 test.use({locale:'ja-JP'});
 test('asphere coefficient reduces the real RMS spot error of the selected subsystem',async({page},info)=>{

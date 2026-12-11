@@ -1,3 +1,4 @@
+import { apertureFieldApplies, isApertureField, lensApertureShape } from '../../../data/lens-aperture';
 import { edgeFlatWidth, setEdgeFlatWidth, supportsEdgeFlat } from '../../../data/lens-edge-flat';
 import { useId, useState, type ReactNode } from 'react';
 import { displaySurfaceNumber, lensSurface, opticalSubsystems, prescriptionPoseFields, prescriptionValue, subsystemSurfaces, type OpticalSubsystem, type PrescriptionField } from '../../../data/optical-subsystems';
@@ -21,6 +22,11 @@ const routeTypes: Record<string,string> = {
   S: 'Spherical', SD: 'Spherical', SM: 'Spherical mirror', SDM: 'Spherical mirror',
   A: 'Toric', AD: 'Toric', AM: 'Toric mirror', ADM: 'Toric mirror',
   SMGD: 'Reflective diffraction grating',
+};
+const apertureHints = {
+  'Clear radius (mm)': 'Distance from the center to the edge of a circular aperture (half its diameter).',
+  'X half-width (mm)': 'Distance from the center to the edge along X. For an 8 mm wide aperture, enter 4.',
+  'Y half-height (mm)': 'Distance from the center to the edge along Y. For a 4 mm high aperture, enter 2.',
 };
 const poseTitles = ['Decenter X (mm)', 'Decenter Y (mm)', 'Decenter Z (mm)', 'Tilt X (deg)', 'Tilt Y (deg)', 'Tilt Z (deg)'];
 const xyz = (values: number[]): SheetCell => ({value:values.join(', '),display:values.map(v=>v.toFixed(3)).join(', '),coordinates:values,readOnly:true});
@@ -119,9 +125,11 @@ export function SubsystemLensDataEditor({config,group,changeRows,changePrescript
   const index = selectedIndex(identities);
   const faces = rows.map((r,i)=>({id:displaySurfaceNumber(group,i),label:r.comment||''}));
   const columns:[string,string][]=[['object type','Object'],['surfType','Surface type'],['comment','Comment'],['radius','Radius (mm)'],
-    ['thickness','Thickness (mm)'],['material','Material'],['semidia','Semi-aperture (mm)'],['edgeFlatWidthMm','Edge flat width (mm)'],
-    ['interaction','Surface interaction'],['opticalRole','Optical role'],['apertureShape','Aperture shape'],['semiX','X semi-aperture (mm)'],['semiY','Y semi-aperture (mm)'],
-    ['groovesPerMm','Grooves/mm'],['diffractionOrder','Diffraction order']];
+    ['thickness','Thickness (mm)'],['material','Material'],['apertureShape','Aperture shape']];
+  for (const [field,label] of [['semidia','Clear radius (mm)'],['semiX','X half-width (mm)'],['semiY','Y half-height (mm)']] as const) {
+    if (rows.some(row=>apertureFieldApplies(row,field))) columns.push([field,label]);
+  }
+  columns.push(['edgeFlatWidthMm','Edge flat width (mm)'],['interaction','Surface interaction'],['opticalRole','Optical role']);
   if(advanced){
     columns.splice(0,columns.length,['effect','Frame affected']);
     ['decenterX','decenterY','decenterZ','tiltX','tiltY','tiltZ'].forEach((key,i)=>columns.push([key,poseTitles[i]]));
@@ -155,8 +163,8 @@ export function SubsystemLensDataEditor({config,group,changeRows,changePrescript
       : r[k]??r.parameters?.[k]??'');
     if(k==='object type')return {value,display:uiText(value),choices:[...new Set(['','Stop',value])],readOnly:i===0||i===rows.length-1};
     if(k==='surfType')return {value:value||'Spherical',display:uiText(value||'Spherical'),choices:[...new Set([...nativeTypes,value||'Spherical'])]};
-    const options:Record<string,string[]>={interaction:['transmit','reflect'],opticalRole:['surface','slit','sample'],apertureShape:['circular','rectangular']};
-    if(options[k]){const v=value||options[k][0];return {value:v,display:uiText(v),choices:options[k]};}
+    const options:Record<string,string[]>={interaction:['transmit','reflect'],opticalRole:['surface','slit','sample'],apertureShape:['circular','elliptical','rectangular','square']};
+    if(options[k]){const v=k==='apertureShape'?lensApertureShape(r):value||options[k][0];return {value:v,display:uiText(v),choices:options[k],choiceLabel:uiText,readOnly:k==='apertureShape' && r.opticalRole==='slit'};}
     if (k === 'edgeFlatWidthMm') {
       if (!supportsEdgeFlat(r)) return {value:'',display:'—',readOnly:true};
       const outer = Number(r.semidia) + edgeFlatWidth(r);
@@ -166,8 +174,10 @@ export function SubsystemLensDataEditor({config,group,changeRows,changePrescript
         return String(width);
       }};
     }
-    if(k==='semiX'||k==='semiY')return {value,display:value||String(r.semidia??''),normalize:v=>v.trim()?numberValue(v,false,true):''};
-    if(k==='groovesPerMm'||k==='diffractionOrder')return {value:value||'0',normalize:v=>numberValue(v)};
+    if(isApertureField(k)) {
+      if(!supportsLensField(r,k)) return {value:'',display:'—',readOnly:true};
+      return {value:String(lensValue(r,k)),normalize:v=>numberValue(v,false,true)};
+    }
     if(k==='order')return {value:String(lensValue(r,'order')),choices:['0','1'],choiceLabel:v=>uiText(v==='0'?'Decenter then tilt':'Tilt then decenter'),display:/coord/i.test(r.surfType)?uiText(lensValue(r,'order')===0?'Decenter then tilt':'Tilt then decenter'):'—',readOnly:!/coord/i.test(r.surfType)};
     if(k==='comment'||k==='material')return {value};
     if(advanced) return {value:String(lensValue(r,k as LensField)),normalize:v=>numberValue(v)};
@@ -184,7 +194,7 @@ export function SubsystemLensDataEditor({config,group,changeRows,changePrescript
     : selectable.length < 2 ? 'Lens flip requires two or more surfaces between object and image.' : '';
   return <><div className="di-lens-body">{contextControls}{shapeToolbar(faces,index)}
     {advanced && <p>{uiText('Use a coordinate break to change the frame for subsequent surfaces. For a mirror, enter the tilt on its reflecting surface. XYZ is calculated from the surface spacing and subsystem placement.')}</p>}
-    <LensSheet caption={uiText(group.name)} ids={faces.map(s=>s.id)} headings={[...columns.map(([,t])=>t),'Calculated XYZ (mm)']} cells={cells}
+    <LensSheet caption={uiText(group.name)} headingHints={apertureHints} ids={faces.map(s=>s.id)} headings={[...columns.map(([,t])=>t),'Calculated XYZ (mm)']} cells={cells}
     selectedRow={index} onSelectRow={i=>selectRow(identities,i)} onSelectRows={(first,last)=>setSelection([first,last])}
     rowMovable={i=>!/^(object|image)$/i.test(String(rows[i]['object type']??'').trim())}
     onMoveRow={config.metadata?.locked ? undefined : (from,to)=>{
@@ -212,6 +222,11 @@ export function SubsystemLensDataEditor({config,group,changeRows,changePrescript
       }
       if(k==='object type'&&value==='Stop')for(const other of draft)if(other['object type']==='Stop')other['object type']='';
       row[k]=['object type','surfType','material','comment','interaction','apertureShape','opticalRole'].includes(k)||value==='INF'||value===''?value:Number(value);
+      if(k==='apertureShape') {
+        if (row._apertureShape) row._apertureShape=value;
+        if (value==='circular') { delete row.semiX; delete row.semiY; }
+      }
+      if(k==='semidia') delete row.__cooptActualSemidia;
       if(k==='surfType' && value==='Coord Break'){
         row.decenterX??=row.parameters?.decenterX??0;
         row.order??=0;
