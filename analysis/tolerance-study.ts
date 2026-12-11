@@ -7,6 +7,8 @@ import {
   type ToleranceVariableDescriptor,
 } from '../optimization/design-variables.ts';
 
+import { equalityTolerance } from '../data/requirement-comparison.ts';
+
 export type ToleranceDistribution = 'normal' | 'uniform';
 export type ToleranceSigmaMode = 'three-sigma' | 'one-sigma' | 'full-width';
 export type ToleranceRunMethod = 'sensitivity' | 'monte-carlo';
@@ -337,7 +339,7 @@ export function computeRequirementViolation(operator: any, current: any, target:
   if (!Number.isFinite(value) || !Number.isFinite(spec)) return Number.POSITIVE_INFINITY;
   if (operator === '<=') return Math.max(0, value - (spec + allowance));
   if (operator === '>=') return Math.max(0, (spec - allowance) - value);
-  return Math.max(0, Math.abs(value - spec) - allowance);
+  return Math.max(0, Math.abs(value - spec) - equalityTolerance(spec, allowance));
 }
 
 export function computeRequirementMargin(operator: any, current: any, target: any, tolerance: any): number {
@@ -347,7 +349,7 @@ export function computeRequirementMargin(operator: any, current: any, target: an
   if (!Number.isFinite(value) || !Number.isFinite(spec)) return Number.NEGATIVE_INFINITY;
   if (operator === '<=') return spec + allowance - value;
   if (operator === '>=') return value - (spec - allowance);
-  return allowance - Math.abs(value - spec);
+  return equalityTolerance(spec, allowance) - Math.abs(value - spec);
 }
 
 export function buildCandidateEvaluation(requirementRows: any[], values: Map<string, any>, errors: Map<string, string> = new Map()): CandidateEvaluation {

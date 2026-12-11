@@ -59,7 +59,8 @@ import {
   buildSqpModelGradientFallbackDirection,
   isBetterSqpLookaheadCandidate,
 } from './sqp-step-lookahead.ts';
-import { restoreSqpFeasibility } from './sqp-feasibility.ts';
+import { equalityTolerance } from '../data/requirement-comparison.ts';
+import { requirementConstraintResiduals, restoreSqpFeasibility } from './sqp-feasibility.ts';
 import {
   initializeAdaptiveSqpDamping,
   shouldRollbackRejectedSqpState,
@@ -3934,7 +3935,7 @@ function computeViolationAmount(op, current, target, tol) {
   if (op === '<=') return Math.max(0, c - (t + z));
   if (op === '>=') return Math.max(0, (t - z) - c);
   // '='
-  return Math.max(0, Math.abs(c - t) - z);
+  return Math.max(0, Math.abs(c - t) - equalityTolerance(t, z));
 }
 
 function updatePowellDampedBfgs(hessian, step, gradientDelta) {
@@ -9154,7 +9155,8 @@ export async function runOptimizationMVP(options = {}) {
     const t0 = nowMs();
     const useKktSqp = method === 'kkt-sqp';
     const isRequirementLimit = (row) => opts?.kktRequirementsAsConstraints === true
-      && row?.sqpRole !== 'objective' && (row?.op === '<=' || row?.op === '>=');
+      && (row?.op === '=' ? row.sqpRole === 'constraint'
+        : row?.sqpRole !== 'objective' && (row?.op === '<=' || row?.op === '>='));
     const kktAllowNonmonotoneScore = opts?.kktAllowNonmonotoneScore === true;
     const kktSqpExactScaledModelPrediction = opts?.kktSqpExactScaledModelPrediction !== false;
     const kktSqpShrinkTrustOnBacktrack = opts?.kktSqpShrinkTrustOnBacktrack === true;
@@ -9931,6 +9933,7 @@ export async function runOptimizationMVP(options = {}) {
               residuals.push(weightedResidual);
               if (isRequirementLimit(r)) {
                 constraints.push(penalty);
+                if (r.op === '=') constraints.push(penalty);
               }
               if (kktNeighborOperandCacheEnabled && !canUseNeighborCache && Number.isFinite(Number(currentRaw))) {
                 kktNeighborOperandCache.set(opCacheKey, Number(currentRaw));
@@ -9963,8 +9966,9 @@ export async function runOptimizationMVP(options = {}) {
             // Keep every scoped inequality explicit even though the objective
             // uses the UI's worst scoped value once per Requirement row.
             if (isRequirementLimit(r)) {
-              const signed = r.op === '<=' ? current - target - tol : target - tol - current;
-              constraints.push(Math.sqrt(w) * signed);
+              for (const limit of requirementConstraintResiduals(r.op, current, target, tol)) {
+                constraints.push(Math.sqrt(w) * limit);
+              }
             }
           }
 
@@ -10176,10 +10180,22 @@ export async function runOptimizationMVP(options = {}) {
       };
 
       const kktUseAnalyticAsphereConstraintJacobian = opts?.kktUseAnalyticAsphereConstraintJacobian !== false;
-      const kktRequirementIneqCount = (Array.isArray(residualItems) ? residualItems : []).reduce((acc, it) => {
-        const req = it?.req;
-        return req?.enabled && req.operand && isRequirementLimit(req) ? acc + 1 : acc;
-      }, 0);
+      const oppositeEqualityLimit = new Map<number, number>();
+      const exactEqualityStarts = new Set<number>();
+      let kktRequirementIneqCount = 0;
+      for (const item of residualItems) {
+        const row = item.req;
+        if (!row?.enabled || !row.operand || !isRequirementLimit(row)
+            || toFiniteNumber(row.weight, 1) <= 0 || toFiniteNumber(item.scenarioWeight, 1) <= 0) continue;
+        if (row.op === '=') {
+          if (toFiniteNumber(row.tol, 0) <= 0) exactEqualityStarts.add(kktRequirementIneqCount);
+          oppositeEqualityLimit.set(kktRequirementIneqCount, kktRequirementIneqCount + 1);
+          oppositeEqualityLimit.set(kktRequirementIneqCount + 1, kktRequirementIneqCount);
+          kktRequirementIneqCount += 2;
+        } else {
+          kktRequirementIneqCount++;
+        }
+      }
 
       const buildActiveAsphereMonotonicConstraints = (_xClamped: number[]): Array<{ prevIdx: number; currIdx: number; value: number }> => {
         return [];
@@ -10674,8 +10690,9 @@ export async function runOptimizationMVP(options = {}) {
           residuals.push(weightedResidual);
 
           if (isRequirementLimit(requirement)) {
-            const signed = requirement.op === '<=' ? current - target - tolerance : target - tolerance - current;
-            constraints.push(Number.isFinite(current) ? Math.sqrt(weight) * signed : __INVALID_OPERAND_PENALTY_AMOUNT);
+            for (const limit of requirementConstraintResiduals(requirement.op, current, target, tolerance)) {
+              constraints.push(Number.isFinite(limit) ? Math.sqrt(weight) * limit : __INVALID_OPERAND_PENALTY_AMOUNT);
+            }
           }
         }
         for (const contribution of worstContributionByRequirement.values()) {
@@ -12882,6 +12899,11 @@ export async function runOptimizationMVP(options = {}) {
           sqpActiveConstraintIndices = constraints
             .map((value, index) => ({ index, value: Number(value) || 0, multiplier: Math.max(0, Number(lambdaVec?.[index]) || 0) }))
             .filter(item => !useElasticRestorationStep && (item.value >= -activeTolerance || item.multiplier > 1e-10))
+            .filter(item => {
+              const other = oppositeEqualityLimit.get(item.index);
+              return other === undefined || item.value > constraints[other]
+                || (item.value === constraints[other] && item.index < other);
+            })
             .sort((a, b) => b.value - a.value)
             .slice(0, n)
             .map(item => item.index);
@@ -13385,6 +13407,13 @@ export async function runOptimizationMVP(options = {}) {
         let lastAlpha = 0; // Track last alpha tried for progress reporting
         const lineSearchCurrentXKey = buildKktXKey(currentX);
         const hardConstraintRows = enforceSqpLimits ? J.slice(aug0.baseResidualCount) : [];
+        const feasibleTrial = async (x: number[]) => {
+          const bounded = clampToBounds(x);
+          if (!enforceSqpLimits || !currentConstraints.length) return bounded;
+          return restoreSqpFeasibility(bounded, hardConstraintRows, trustScales, varBounds, async candidate =>
+            (await evalSQPAtXUncached(candidate, null, { constraintsOnly: true, forceFullOperandEval: true })).constraints,
+            exactEqualityStarts);
+        };
         const respectsLimits = (base) => !enforceSqpLimits || (base?.constraints?.length === currentConstraints.length
           && base.constraints.every(value => Number.isFinite(value) && value <= 0));
         const recoveryScore = (base) => respectsLimits(base) ? Number(base?.requirementScore) : Infinity;
@@ -13393,11 +13422,7 @@ export async function runOptimizationMVP(options = {}) {
           const isLookaheadAlpha = useKktSqp && alpha > 1;
           if (isLookaheadAlpha && !allowSqpLookahead) continue;
           const dxStep = dx.map(v => alpha * v);
-          const bounded = clampToBounds(currentX.map((x, i) => x + dxStep[i]));
-          const trialX = enforceSqpLimits && currentConstraints.length
-            ? await restoreSqpFeasibility(bounded, hardConstraintRows, trustScales, varBounds, async x =>
-                (await evalSQPAtXUncached(x, null, { constraintsOnly: true, forceFullOperandEval: true })).constraints)
-            : bounded;
+          const trialX = await feasibleTrial(currentX.map((x, i) => x + dxStep[i]));
           if (!trialX) continue;
           const trialKey = buildKktXKey(trialX);
           if (lineSearchTriedKeys.has(trialKey)) {
@@ -13573,7 +13598,8 @@ export async function runOptimizationMVP(options = {}) {
           if (scoreDirection) {
             for (const alpha of recoveryAlphas) {
               const dxStep = scoreDirection.map(value => alpha * value);
-              const trialX = clampToBounds(currentX.map((value, col) => value + dxStep[col]));
+              const trialX = await feasibleTrial(currentX.map((value, col) => value + dxStep[col]));
+              if (!trialX) continue;
               const trialKey = buildKktXKey(trialX);
               if (recoveryTriedKeys.has(trialKey)) {
                 if (__profile?.counts) {
@@ -13591,7 +13617,7 @@ export async function runOptimizationMVP(options = {}) {
               acceptedCost = evaluateSqpFilterMerit(aug1.base, mu);
               acceptedScore = score1;
               acceptedAlpha = alpha;
-              acceptedDxStep = dxStep.slice();
+              acceptedDxStep = trialX.map((value, i) => value - currentX[i]);
               acceptedRho = 0;
               lastJ = null;
               lastX = null;
@@ -13632,8 +13658,8 @@ export async function runOptimizationMVP(options = {}) {
               const variable = { id: varIds[col], key: vars[col]?.key, value: currentX[col] };
               const step = finiteDifferenceStepForVar(variable);
               if (!Number.isFinite(step) || step <= 0) continue;
-              const plusX = clampToBounds(currentX.map((value, index) => index === col ? value + step : value));
-              const minusX = clampToBounds(currentX.map((value, index) => index === col ? value - step : value));
+              const plusX = await feasibleTrial(currentX.map((value, index) => index === col ? value + step : value)) ?? currentX;
+              const minusX = await feasibleTrial(currentX.map((value, index) => index === col ? value - step : value)) ?? currentX;
               const plusKey = buildKktXKey(plusX);
               const minusKey = buildKktXKey(minusX);
               if (plusKey === currentXKey && minusKey === currentXKey) {
@@ -13759,7 +13785,8 @@ export async function runOptimizationMVP(options = {}) {
             if (!accepted && scoreProbeDirection) {
               for (const alpha of recoveryAlphas) {
                 const dxStep = scoreProbeDirection.map(value => alpha * value);
-                const trialX = clampToBounds(currentX.map((value, col) => value + dxStep[col]));
+                const trialX = await feasibleTrial(currentX.map((value, col) => value + dxStep[col]));
+                if (!trialX) continue;
                 const trialKey = buildKktXKey(trialX);
                 if (recoveryTriedKeys.has(trialKey)) {
                   if (__profile?.counts) {
@@ -13777,7 +13804,7 @@ export async function runOptimizationMVP(options = {}) {
                 acceptedCost = evaluateSqpFilterMerit(aug1.base, mu);
                 acceptedScore = score1;
                 acceptedAlpha = alpha;
-                acceptedDxStep = dxStep.slice();
+                acceptedDxStep = trialX.map((value, i) => value - currentX[i]);
                 acceptedRho = 0;
                 lastJ = null;
                 lastX = null;
