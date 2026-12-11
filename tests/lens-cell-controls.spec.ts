@@ -156,3 +156,36 @@ test('native cell controls round-trip through the two sheets and console and dri
   expect(cellControl(restored[1],'radius')?.mode).toBe('V');
   expect(cellControl(restored[2],'thickness')).toMatchObject({mode:'S',kind:'focus'});
 });
+
+test('Save As keeps inactive requirements, shared variables, bounds and restart settings before opening the editor',async({page})=>{
+  const {group,config,project}=fixture();
+  const surface=group.rows[1];
+  setCellControl(group,surface,'radius',{mode:'V',min:44,max:46,scale:0.02});
+  surface.configurationLensValues={':radius':{common:45}};
+  setCellControl(group,group.rows[2],'thickness',{mode:'V'});
+  const other=structuredClone(config);
+  other.id=2;
+  other.name='Config 2';
+  other.opticalSubsystems[0].rows[2].thickness=64;
+  project.configurations.configurations.push(other);
+  const requirements=project.configurations.systemRequirements;
+  requirements.push({...requirements[0],id:'s',configId:'2',target:66});
+  const runSettings={method:'lm',maxIterations:3,maxEscapeLoops:1,width:1,height:0.1,grid:32,autoRender:false};
+  project.configurations.optimizationRules={runSettings};
+  await page.goto('./');
+  await page.waitForFunction(()=>typeof (window as any).__loadAllDataObjectIntoApp==='function');
+  const load=async(data:unknown)=>expect(await page.evaluate(data=>(window as any).__loadAllDataObjectIntoApp(data),data)).toBeTruthy();
+  await load({...project,systemRequirements:requirements});
+  const saved=await exportProject(page);
+  expect(saved.systemRequirements.map((r:any)=>r.configId)).toEqual(['1','2']);
+  expect(saved.configurations.optimizationRules.runSettings).toEqual(runSettings);
+  expect(saved.configurations.configurations[1].opticalSubsystems[0].rows[1].lensCellControls.radius).toEqual(surface.lensCellControls.radius);
+  await load(saved);
+  await page.getByRole('menubar').getByRole('button',{name:'最適化',exact:true}).click();
+  const frame=page.frameLocator('iframe[src*="coopt_optimize_window"]');
+  await expect(frame.locator('select[data-coopt-optimize-grid]')).toHaveValue('32');
+  await expect(frame.locator('.optimize-progress-settings-grid select').first()).toHaveValue('lm');
+  await expect(frame.locator('.optimize-progress-settings-grid input[type=number]').first()).toHaveValue('3');
+  await expect(frame.locator('.optimize-progress-details')).toContainText(/変数\s*3/);
+  await expect(frame.locator('.optimize-progress-details')).toContainText(/設計要件\s*2/);
+});

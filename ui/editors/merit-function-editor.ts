@@ -939,6 +939,13 @@ function computeZernikeFitLive({
     }
 }
 
+function optimizerSpotField(row: any, configId: unknown) {
+    if (!row || !(globalThis as any).__cooptMeritFastMode?.imageHeightAngleSeeds) return row;
+    const config = String(configId ?? '');
+    const scenario = (globalThis as any).__cooptScenarioOverride?.[config] ?? null;
+    return { ...row, __cooptAngleSeedScope: JSON.stringify([config, scenario]) };
+}
+
 function __cooptBuildPrimaryOnlySourceRows(sourceRows: any[], wavelengthUm: number): any[] {
     const rows = Array.isArray(sourceRows)
         ? sourceRows.map((r: any) => (r && typeof r === 'object' ? { ...r } : r))
@@ -3939,7 +3946,7 @@ class MeritFunctionEditor {
                 if (Number.isFinite(parsed) && parsed > 0) targetSurfaceNumber1 = parsed;
             }
 
-            const objectRow = Array.isArray(objectRows) ? objectRows[objectIndex0] : null;
+            const objectRow = optimizerSpotField(objectRows?.[objectIndex0], operand.configId);
             if (!objectRow || typeof objectRow !== 'object') return 1e9;
 
             const imageSurfaceIndex = (() => {
@@ -4233,7 +4240,7 @@ class MeritFunctionEditor {
                 return objectIndex;
             });
             const uniqueObjectIndices = Array.from(new Set(objectIndices));
-            const selectedObjects = uniqueObjectIndices.map((objectIndex) => objectRows?.[objectIndex] || null);
+            const selectedObjects = uniqueObjectIndices.map((objectIndex) => optimizerSpotField(objectRows?.[objectIndex], first?.configId));
             if (selectedObjects.some((row) => !row || typeof row !== 'object')) {
                 return rows.map(() => null);
             }

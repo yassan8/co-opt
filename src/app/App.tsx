@@ -49,7 +49,6 @@ import ConfigurationSection, { ActiveConfigurationPicker } from "../ui/component
 import SourceObjectSection, { FieldSection, SourceSection } from "../ui/components/SourceObjectSection";
 import DesignIntentSection, { OPEN_LENS_WORKSPACE } from "../ui/components/DesignIntentSection";
 import { ExtendedDataEditor } from "../ui/components/ExtendedDataEditor";
-import { LensOptimizeAction } from "../ui/components/LensOptimizeAction";
 import RequirementsSection from "../ui/components/RequirementsSection";
 import LegacyPanels from "../ui/components/LegacyPanels";
 import { LiteratureImportPanel, SystemDataPanel } from "../ui/components/LegacyPanels";
@@ -65,7 +64,7 @@ import {
   handleShareUrl,
 } from "../../ui/toolbar-handlers";
 import { OPTIMIZER_POLICY_ID, runOptimizationMVP } from "../../optimization/optimizer-mvp.ts";
-import { listAssemblyDesignVariables, listDesignVariables } from "../../optimization/design-variables.ts";
+import { listAssemblyDesignVariables, listDesignVariables, designVariableOptions } from "../../optimization/design-variables.ts";
 import { clearOptimizerStop, exportFreeCadDocument, readDesktopSetting, releaseWebOptimizerWorkerResources, runNativeChiefRayAngle, startPreventDisplaySleep, stopPreventDisplaySleep, writeDesktopSetting } from "../../src/desktop/ipc/client.ts";
 import { isTauriRuntime } from "../../src/desktop/runtime.ts";
 import { getOrCreateCooptWindowSyncSenderId } from "../../core/window-facade.ts";
@@ -4918,15 +4917,41 @@ export default function App() {
       return false;
     }
   })();
-  const [optMethod, setOptMethod] = useState<'kkt-sqp' | 'kkt' | 'lm' | 'cd' | 'global-al' | 'global-lm'>('kkt-sqp');
-  const [optMaxIterations, setOptMaxIterations] = useState(20);
-  const [optMaxEscapeLoops, setOptMaxEscapeLoops] = useState(1);
-  const [optEscapeFunctionWidth, setOptEscapeFunctionWidth] = useState(1);
-  const [optEscapeFunctionHeight, setOptEscapeFunctionHeight] = useState(0.1);
-  const [optAutoRenderOnAccept, setOptAutoRenderOnAccept] = useState(true);
+  // The optimization window is a new frame, so restore this design's last run.
+  const [runDefaults] = useState(() => {
+    const defaults = { method: 'kkt-sqp', maxIterations: 20, maxEscapeLoops: 1,
+      width: 1, height: 0.1, autoRender: true, inequalityConstraints: false, grid: loadOptimizeRayGridSize() };
+    if (!isOptimizeWindowMode) return defaults;
+    try {
+      const host = window.parent !== window ? window.parent : window.opener;
+      const config = host?.loadSystemConfigurations?.() ?? loadSystemConfigurations();
+      const run = config?.optimizationRules?.runSettings;
+      if (!run) return defaults;
+      const valid = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v > 0;
+      if (['kkt-sqp','kkt','lm','cd','global-al','global-lm'].includes(run.method)) defaults.method = run.method;
+      if (valid(run.maxIterations) && Number.isInteger(run.maxIterations)) defaults.maxIterations = run.maxIterations;
+      if (valid(run.maxEscapeLoops) && Number.isInteger(run.maxEscapeLoops)) defaults.maxEscapeLoops = run.maxEscapeLoops;
+      if (valid(run.width)) defaults.width = run.width;
+      if (valid(run.height)) defaults.height = run.height;
+      defaults.inequalityConstraints = run.inequalityConstraints === true;
+      if (typeof run.autoRender === 'boolean') defaults.autoRender = run.autoRender;
+      if (OPTIMIZE_RAY_GRID_SIZES.includes(run.grid)) defaults.grid = run.grid;
+    } catch { /* Legacy standalone window without a host. */ }
+    return defaults;
+  });
+  type OptMethod = 'kkt-sqp' | 'kkt' | 'lm' | 'cd' | 'global-al' | 'global-lm';
+  const [optMethod, setOptMethod] = useState<OptMethod>(runDefaults.method as OptMethod);
+  const [optMaxIterations, setOptMaxIterations] = useState(runDefaults.maxIterations);
+  const [optMaxEscapeLoops, setOptMaxEscapeLoops] = useState(runDefaults.maxEscapeLoops);
+  const [optEscapeFunctionWidth, setOptEscapeFunctionWidth] = useState(runDefaults.width);
+  const [optEscapeFunctionHeight, setOptEscapeFunctionHeight] = useState(runDefaults.height);
+  const [optAutoRenderOnAccept, setOptAutoRenderOnAccept] = useState(runDefaults.autoRender);
+  const [optInequalityConstraints, setOptInequalityConstraints] = useState(runDefaults.inequalityConstraints);
+  const [optRunGrid, setOptRunGrid] = useState(runDefaults.grid);
   const [optLastRunMs, setOptLastRunMs] = useState<number | null>(null);
   const [optRunning, setOptRunning] = useState(false);
   const [optStopRequested, setOptStopRequested] = useState(false);
+  const primaryRun = useRef(false);
   const [, setSystemConfigVersion] = useState(0);
   const [optimizeState, setOptimizeState] = useState<any>({
     status: 'idle',
@@ -5177,9 +5202,8 @@ export default function App() {
       const systemConfig = getSystemConfigFromWindow(targetWindow);
       const activeCfg = getActiveConfigFromSystemConfig(systemConfig);
       const hasConfig = !!(systemConfig && Array.isArray(systemConfig.configurations) && activeCfg);
-      const allVars = listDesignVariables(activeCfg || {});
       return {
-        count: Array.isArray(allVars) ? allVars.length : 0,
+        count: countOptimizeVariablesFromSystemConfig(systemConfig),
         hasConfig,
       };
     } catch (_) {
@@ -5215,9 +5239,16 @@ export default function App() {
 
   const countOptimizeVariablesFromSystemConfig = (systemConfig: any): number => {
     try {
-      const activeCfg = getActiveConfigFromSystemConfig(systemConfig);
-      const allVars = listDesignVariables(activeCfg || {});
-      return Array.isArray(allVars) ? allVars.length : 0;
+      // The standard optimizer targets all configurations. Count common cells once.
+      const joint = new Set<string>();
+      for (const cfg of systemConfig?.configurations ?? []) {
+        for (const variable of listDesignVariables(cfg)) {
+          const scope = designVariableOptions(cfg, variable.id)?.optimize?.scope;
+          const owner = scope === 'global' || scope === 'shared' ? null : String(cfg.id);
+          joint.add(JSON.stringify([owner, variable.id]));
+        }
+      }
+      return joint.size;
     } catch (_) {
       return 0;
     }
@@ -9703,188 +9734,7 @@ const collectLegacyCrossRays = async (
       : 0;
     const percent = optimizeHasDoneStatus ? rawOptimizePercent : Math.min(99, rawOptimizePercent);
 
-    const getSystemConfigFromTargetWindow = (targetWindow: any) => {
-      return getSystemConfigFromWindow(targetWindow);
-    };
-
-    const getCurrentOpticalRowsFromTargetWindow = (targetWindow: any, cfgOverride?: any): any[] => {
-      try {
-        if (targetWindow && typeof targetWindow.getOpticalSystemRows === 'function') {
-          const rows = targetWindow.getOpticalSystemRows(targetWindow.tableOpticalSystem);
-          if (Array.isArray(rows) && rows.length > 0) return rows;
-        }
-      } catch (_) {}
-      try {
-        const cfg = cfgOverride ?? getSystemConfigFromTargetWindow(targetWindow);
-        const activeId = cfg?.activeConfigId;
-        const activeCfg = Array.isArray(cfg?.configurations)
-          ? (cfg.configurations.find((c: any) => c && String(c.id) === String(activeId)) || cfg.configurations[0])
-          : null;
-        if (Array.isArray(activeCfg?.opticalSystem) && activeCfg.opticalSystem.length > 0) {
-          return activeCfg.opticalSystem;
-        }
-      } catch (_) {}
-      return [];
-    };
-
-    const getRequirementMetricsFromTargetWindow = (targetWindow: any) => {
-      const cfg = getSystemConfigFromTargetWindow(targetWindow);
-      const activeConfigId = (cfg && cfg.activeConfigId !== undefined && cfg.activeConfigId !== null)
-        ? String(cfg.activeConfigId).trim()
-        : '';
-      const reqEditor = targetWindow?.systemRequirementsEditor || (window as any).systemRequirementsEditor;
-
-      const normalizeConfigId = (row: any): string => {
-        try {
-          if (reqEditor && typeof reqEditor._normalizeConfigId === 'function') {
-            return String(reqEditor._normalizeConfigId(row?.configId, cfg, activeConfigId) || '').trim();
-          }
-        } catch (_) {}
-        const rawCfg = String(row?.configId ?? '').trim();
-        return rawCfg || activeConfigId;
-      };
-
-      const rows = (() => {
-        try {
-          if (reqEditor && typeof reqEditor.getData === 'function') {
-            const data = reqEditor.getData();
-            if (Array.isArray(data)) return data;
-          }
-        } catch (_) {}
-        try {
-          if (Array.isArray(cfg?.systemRequirements)) return cfg.systemRequirements;
-        } catch (_) {}
-        return [];
-      })();
-
-      const activeRows = Array.isArray(rows)
-        ? rows.filter((row: any) => {
-          if (!row || typeof row !== 'object') return false;
-          const enabled = (row.enabled === undefined || row.enabled === null) ? true : !!row.enabled;
-          const operand = String(row.operand ?? '').trim();
-          const weight = Number(row.weight ?? 1);
-          if (!enabled || !operand || !(Number.isFinite(weight) && weight > 0)) return false;
-          normalizeConfigId(row);
-          return true;
-        })
-        : [];
-
-      let score = Number.NaN;
-      let sum = 0;
-      let count = 0;
-      for (const row of activeRows) {
-        const contribution = Number.isFinite(Number(row?._contribution))
-          ? Number(row._contribution)
-          : Number(row?.score);
-        if (Number.isFinite(contribution)) {
-          if (contribution > 0) sum += contribution;
-          count += 1;
-        }
-      }
-      if (count > 0 && Number.isFinite(sum)) score = sum;
-      return { score, requirementCount: activeRows.length };
-    };
-
-    const syncHostDesignIntentAndRequirements = async (
-      targetWindow: any,
-      reason: string,
-      phase: 'before' | 'after',
-      rowsForScore?: any[]
-    ) => {
-      const shouldReloadTables = !(
-        phase === 'after'
-        && /^optimize-(finished|stopped)-(reload|sync)$/i.test(String(reason ?? '').trim())
-      );
-
-      try {
-        if (shouldReloadTables && phase === 'after' && targetWindow && targetWindow !== window) {
-          try { delete targetWindow.__cooptPreferRuntimeSystemConfig; } catch (_) {}
-          try { delete targetWindow.__cooptSystemConfig; } catch (_) {}
-          try { targetWindow.__cooptDeferDerivedUiUntil = Date.now() + 1500; } catch (_) {}
-        }
-        const cm = targetWindow?.ConfigurationManager;
-        const reqEditor = targetWindow?.systemRequirementsEditor || (window as any).systemRequirementsEditor;
-        if (reqEditor && typeof reqEditor.flushPendingEdits === 'function') {
-          const flushPromise = reqEditor.flushPendingEdits();
-          if (flushPromise && typeof flushPromise.then === 'function') await flushPromise;
-        }
-        if (shouldReloadTables && cm && typeof cm.loadActiveConfigurationToTables === 'function') {
-          await Promise.resolve(cm.loadActiveConfigurationToTables({
-            applyToUI: true,
-            suppressOpticalSystemDataChanged: true,
-          }));
-        } else if (shouldReloadTables && targetWindow && typeof targetWindow.loadActiveConfigurationToTables === 'function') {
-          await Promise.resolve(targetWindow.loadActiveConfigurationToTables({
-            applyToUI: true,
-            suppressOpticalSystemDataChanged: true,
-          }));
-        }
-      } catch (_) {}
-
-      let refreshedScore = Number.NaN;
-      const hostRows = Array.isArray(rowsForScore) && rowsForScore.length > 0
-        ? rowsForScore
-        : getCurrentOpticalRowsFromTargetWindow(targetWindow);
-
-      try {
-        const refreshFn = targetWindow?.__cooptRefreshRequirementTableScoreForOptimize;
-        if (typeof refreshFn === 'function' && Array.isArray(hostRows) && hostRows.length > 0) {
-          refreshedScore = Number(await refreshFn(hostRows, reason, { syncBlocks: true }));
-        } else {
-          const reqEditor = targetWindow?.systemRequirementsEditor || (window as any).systemRequirementsEditor;
-          if (reqEditor && typeof reqEditor.evaluateAndUpdateNow === 'function') {
-            const p = reqEditor.evaluateAndUpdateNow({ reason, forceSilent: true, silent: true });
-            if (p && typeof p.then === 'function') await p;
-          }
-        }
-      } catch (_) {}
-
-      const metrics = getRequirementMetricsFromTargetWindow(targetWindow);
-      const effectiveScore = Number.isFinite(refreshedScore) ? refreshedScore : metrics.score;
-      const variableCount = countPrescriptionVariables(targetWindow);
-
-      setOptimizeState((prev: any) => {
-        const next: any = {
-          ...prev,
-          variableCount: Number.isFinite(variableCount) ? variableCount : prev.variableCount,
-          requirementCount: Number.isFinite(Number(metrics.requirementCount))
-            ? Number(metrics.requirementCount)
-            : prev.requirementCount,
-        };
-
-        if (phase === 'before') {
-          next.requirementScoreBefore = Number.isFinite(effectiveScore) ? effectiveScore : prev.requirementScoreBefore;
-          next.requirementScoreAfter = Number.isFinite(effectiveScore) ? effectiveScore : prev.requirementScoreAfter;
-          next.requirementScoreTable = Number.isFinite(effectiveScore) ? effectiveScore : prev.requirementScoreTable;
-          next.meritBefore = Number.isFinite(effectiveScore) ? effectiveScore : prev.meritBefore;
-          next.meritAfter = Number.isFinite(effectiveScore) ? effectiveScore : prev.meritAfter;
-          next.best = Number.isFinite(effectiveScore) ? effectiveScore : prev.best;
-          next.bestRequirementScore = Number.isFinite(effectiveScore) ? effectiveScore : prev.bestRequirementScore;
-        } else {
-          next.requirementScoreAfter = Number.isFinite(effectiveScore) ? effectiveScore : prev.requirementScoreAfter;
-          next.requirementScoreTable = Number.isFinite(effectiveScore) ? effectiveScore : prev.requirementScoreTable;
-          next.meritAfter = Number.isFinite(effectiveScore) ? effectiveScore : prev.meritAfter;
-          if (Number.isFinite(effectiveScore)) {
-            next.best = Number.isFinite(prev.best) ? Math.min(prev.best, effectiveScore) : effectiveScore;
-            next.bestRequirementScore = Number.isFinite(prev.bestRequirementScore)
-              ? Math.min(prev.bestRequirementScore, effectiveScore)
-              : effectiveScore;
-          }
-        }
-
-        return next;
-      });
-
-      return {
-        rows: hostRows,
-        score: effectiveScore,
-        requirementCount: metrics.requirementCount,
-        variableCount,
-      };
-    };
-
-    const runOptimize = async () => {
-      if (optRunning) return;
+    const performOptimize = async () => {
       const clickedAt = performance.now();
       const w = window as any;
       const hostWindow = getOptimizeHostWindow();
@@ -9894,6 +9744,10 @@ const collectLegacyCrossRays = async (
       const loadHostSystemConfigSnapshot = () => {
         return getSystemConfigFromWindow(hostWindow) || getSystemConfigFromWindow(w) || null;
       };
+
+      // Finish an in-cell edit before freezing the inputs for this run.
+      await (hostWindow?.systemRequirementsEditor ?? w.systemRequirementsEditor)?.flushPendingEdits?.();
+      if (w.__cooptOptimizeStopRequested) return;
 
       // The Object table is the user's latest Field definition. Capture and
       // persist it before touching runtime overrides; otherwise a stale saved
@@ -9913,6 +9767,12 @@ const collectLegacyCrossRays = async (
         liveObjectRowsAtRunClick,
       );
       if (synchronizedHostConfigAtRunClick) {
+        synchronizedHostConfigAtRunClick.optimizationRules = {
+          ...synchronizedHostConfigAtRunClick.optimizationRules,
+          runSettings: {method:optMethod, maxIterations:optMaxIterations, maxEscapeLoops:optMaxEscapeLoops,
+            inequalityConstraints:optInequalityConstraints,
+            width:optEscapeFunctionWidth, height:optEscapeFunctionHeight, autoRender:optAutoRenderOnAccept, grid:optRunGrid},
+        };
         try {
           if (typeof hostWindow?.saveSystemConfigurationsFromTableConfig === 'function') {
             hostWindow.saveSystemConfigurationsFromTableConfig(cloneJsonLocal(synchronizedHostConfigAtRunClick) || synchronizedHostConfigAtRunClick);
@@ -9963,8 +9823,6 @@ const collectLegacyCrossRays = async (
           } catch (_) {}
         }
       } catch (_) {}
-
-      await syncHostDesignIntentAndRequirements(hostWindow, 'optimize-run-click', 'before');
 
       try {
         const hostConfig = synchronizedHostConfigAtRunClick || loadHostSystemConfigSnapshot();
@@ -10177,9 +10035,7 @@ const collectLegacyCrossRays = async (
         return;
       }
 
-      (window as any).__cooptOptimizeStopRequested = false;
-      try { (globalThis as any).__stopOptimization = false; } catch (_) {}
-      try { await clearOptimizerStop(); } catch (_) {}
+      if (w.__cooptOptimizeStopRequested) return;
       try {
         const g = window as any;
         if (g.__cooptStopPulseTimer) {
@@ -10187,12 +10043,10 @@ const collectLegacyCrossRays = async (
           g.__cooptStopPulseTimer = null;
         }
       } catch (_) {}
-      setOptStopRequested(false);
       optimizeConsoleHeaderWrittenRef.current = false;
       optimizeConsolePrevMinRef.current = Number.NaN;
       optimizeConsoleLastIterRef.current = -1;
       optimizeConsoleStartedAtRef.current = Date.now();
-      setOptRunning(true);
       optimizeDisplaySleepBlockTokenRef.current = sleepBlockToken || null;
       if (sleepBlockToken) {
         try { await startPreventDisplaySleep(sleepBlockToken); } catch (_) {}
@@ -10727,6 +10581,11 @@ const collectLegacyCrossRays = async (
             systemRequirementsRows,
             method: optMethod,
             maxIterations,
+            spotRayCountFast: optRunGrid * optRunGrid,
+            mtfSamplingSizeFast: Math.max(16, optRunGrid),
+            kktRequirementsAsConstraints: optMethod === 'kkt-sqp' && optInequalityConstraints,
+            kktStrictRayGridSize: optRunGrid,
+            kktStrictMtfSamplingSize: Math.max(16, optRunGrid),
             escapeGlobalMaxRestarts: maxEscapeLoops,
             escapeFunctionWidth: optEscapeFunctionWidth,
             escapeFunctionHeight: optEscapeFunctionHeight,
@@ -10741,6 +10600,11 @@ const collectLegacyCrossRays = async (
             onProgress: (ev: any) => {
             const phase = String(ev?.phase ?? 'running');
             const phaseLower = phase.toLowerCase();
+            if (w.__cooptOptimizeStopRequested) return;
+            if (phaseLower === 'evaluating') {
+              setOptimizeState((prev: any) => ({ ...prev, phase: uiText('Evaluation')+' '+ev.evaluations, iterations: ev.iter }));
+              return;
+            }
             const elapsedMs = Math.max(0, Date.now() - optimizeConsoleStartedAtRef.current);
             const progressMethod = String(ev?.method ?? (optMethod || 'kkt')).trim().toLowerCase();
             const iter = Number(ev?.iter ?? 0);
@@ -10875,20 +10739,21 @@ const collectLegacyCrossRays = async (
               lastRenderSyncAt = Date.now();
             }
 
+            const completed = ['kkt', 'kkt-sqp'].includes(progressMethod) && ['iter', 'kkt-iter'].includes(phaseLower) ? iter + 1 : iter;
             const runningPercent = phaseLower === 'initializing'
               ? Math.round((Math.max(0, Number(ev?.candidate) || 0) / Math.max(1, Number(ev?.candidates) || 1)) * 100)
-              : (maxIterations > 0 ? Math.round((Math.max(0, iter) / maxIterations) * 100) : 0);
+              : (maxIterations > 0 ? Math.round((Math.max(0, completed) / maxIterations) * 100) : 0);
             setOptimizeState((prev: any) => ({
               ...prev,
               status: 'running',
               phase,
               modeUsed: progressMethod || optMethod,
-              iterations: iter,
+              iterations: completed,
               escapeLoop: Number.isFinite(Number(ev?.escapeLoop)) ? Number(ev.escapeLoop) : prev.escapeLoop,
               escapeLoops: Number.isFinite(Number(ev?.escapeLoops)) ? Number(ev.escapeLoops) : prev.escapeLoops,
-              meritBefore: prev.meritBefore,
+              meritBefore: phaseLower==='start' && Number.isFinite(requirementDisplayScore) ? requirementDisplayScore : prev.meritBefore,
               meritAfter: Number.isFinite(requirementDisplayScore) ? requirementDisplayScore : prev.meritAfter,
-              requirementScoreBefore: prev.requirementScoreBefore,
+              requirementScoreBefore: phaseLower==='start' && Number.isFinite(requirementDisplayScore) ? requirementDisplayScore : prev.requirementScoreBefore,
               requirementScoreAfter: Number.isFinite(requirementDisplayScore) ? requirementDisplayScore : prev.requirementScoreAfter,
               requirementScoreTable: Number.isFinite(requirementDisplayScore) ? requirementDisplayScore : prev.requirementScoreTable,
               acceptCount: tsAcceptCount,
@@ -10913,7 +10778,8 @@ const collectLegacyCrossRays = async (
         }
 
         const tsIterations = Number(tsResult?.iterations ?? NaN);
-        const tsAborted = !!(tsResult?.aborted || (window as any).__cooptOptimizeStopRequested);
+        let tsAborted = !!(tsResult?.aborted || w.__cooptOptimizeStopRequested);
+        if (!tsAborted) setOptimizeState((prev:any)=>({...prev,phase:uiText('Applying results')}));
         // Stop 時は iterations=0 でも正常系として扱い、Best 復元・同期処理を継続する。
         if ((!Number.isFinite(tsIterations) || tsIterations <= 0) && !tsAborted) {
           throw new Error(`TS/WASM optimizer produced no iterations (iterations=${String(tsResult?.iterations)})`);
@@ -11159,35 +11025,6 @@ const collectLegacyCrossRays = async (
 
         if (!tsAborted) {
           try {
-            const latestRowsBeforeReload = Array.isArray(committedRowsSnapshot) && committedRowsSnapshot.length > 0
-              ? (cloneJsonLocal(committedRowsSnapshot) || committedRowsSnapshot)
-              : [];
-            if (Array.isArray(latestRowsBeforeReload) && latestRowsBeforeReload.length > 0) {
-              const finalizeRowsFn = hostWindow.__cooptRefreshRequirementTableScoreForOptimize;
-              if (typeof finalizeRowsFn === 'function') {
-                logDoneApplyDiag('before-optimize-finished-finalize', {
-                  latestRowsBeforeReload: getDiagRowsFingerprintLocal(latestRowsBeforeReload),
-                });
-                await finalizeRowsFn(latestRowsBeforeReload, 'optimize-finished-finalize', { syncBlocks: true });
-                logDoneApplyDiag('after-optimize-finished-finalize', {
-                  latestRowsBeforeReload: getDiagRowsFingerprintLocal(latestRowsBeforeReload),
-                });
-              }
-            }
-
-            logDoneApplyDiag('before-optimize-finished-reload', {
-              latestRowsBeforeReload: getDiagRowsFingerprintLocal(latestRowsBeforeReload),
-            });
-            await syncHostDesignIntentAndRequirements(
-              hostWindow,
-              'optimize-finished-reload',
-              'after',
-              Array.isArray(latestRowsBeforeReload) ? latestRowsBeforeReload : []
-            );
-            logDoneApplyDiag('after-optimize-finished-reload', {
-              latestRowsBeforeReload: getDiagRowsFingerprintLocal(latestRowsBeforeReload),
-            });
-
             const rowsAfter = Array.isArray(committedRowsSnapshot) && committedRowsSnapshot.length > 0
               ? (cloneJsonLocal(committedRowsSnapshot) || committedRowsSnapshot)
               : [];
@@ -11247,27 +11084,10 @@ const collectLegacyCrossRays = async (
             }
           } catch (_) {}
 
-          try {
-            const latestRows = Array.isArray(committedRowsSnapshot) && committedRowsSnapshot.length > 0
-              ? (cloneJsonLocal(committedRowsSnapshot) || committedRowsSnapshot)
-              : [];
-            logDoneApplyDiag('before-optimize-finished-sync', {
-              latestRows: getDiagRowsFingerprintLocal(latestRows),
-            });
-            await syncHostDesignIntentAndRequirements(
-              hostWindow,
-              'optimize-finished-sync',
-              'after',
-              Array.isArray(latestRows) ? latestRows : []
-            );
-            logDoneApplyDiag('after-optimize-finished-sync', {
-              latestRows: getDiagRowsFingerprintLocal(latestRows),
-            });
-          } catch (_) {}
-
           await finalizeHostResultSnapshot('after-done-sync');
         }
 
+        tsAborted ||= !!w.__cooptOptimizeStopRequested;
         let finalTableScore = Number.NaN;
         if (!tsAborted) {
           try {
@@ -11423,7 +11243,7 @@ const collectLegacyCrossRays = async (
             });
           }
         } catch (_) {}
-        const aborted = tsAborted;
+        const aborted = tsAborted || !!w.__cooptOptimizeStopRequested;
 
         setOptimizeState((prev: any) => ({
           ...prev,
@@ -11432,9 +11252,7 @@ const collectLegacyCrossRays = async (
           issue: aborted ? 'Stopped by user' : '-',
           iterations: Number.isFinite(tsIterations) ? tsIterations : prev.iterations,
           variableCount: Number.isFinite(Number(tsResult?.variables)) ? Number(tsResult.variables) : prev.variableCount,
-          requirementCount: Number.isFinite(Number(tsResult?.hardViolations?.length))
-            ? Number(tsResult.hardViolations.length)
-            : prev.requirementCount,
+          requirementCount: countActiveRequirements(systemRequirementsRows, false),
           requirementScoreAfter: Number.isFinite(finalScore) ? finalScore : prev.requirementScoreAfter,
           requirementScoreTable: Number.isFinite(finalScore)
             ? finalScore
@@ -11517,6 +11335,42 @@ const collectLegacyCrossRays = async (
             try { delete target.__cooptRenderSyncLease; } catch (_) {}
           }
         } catch (_) {}
+      }
+    };
+
+    const runOptimize = async () => {
+      if (primaryRun.current) return;
+      primaryRun.current = true;
+      const w = window as any;
+      w.__cooptOptimizeStopRequested = false;
+      w.__stopOptimization = false;
+      setOptStopRequested(false);
+      setOptRunning(true);
+      setOptimizeState((prev: any) => ({
+        ...prev, status: 'running', phase: 'starting', iterations: 0, percent: 0, issue: '-',
+        requirementScoreBefore: NaN, requirementScoreAfter: NaN, requirementScoreTable: NaN,
+        meritBefore: NaN, meritAfter: NaN, best: NaN, bestRequirementScore: NaN,
+      }));
+      try {
+        await clearOptimizerStop();
+        if (!w.__cooptOptimizeStopRequested) await performOptimize();
+      } catch (error) {
+        setOptimizeState((prev: any) => ({ ...prev, status: 'error', phase: 'error', issue: String(error) }));
+      } finally {
+        if (w.__cooptOptimizeStopRequested) {
+          setOptimizeState((prev: any) => ({ ...prev, status: 'stopped', phase: 'stopped', issue: 'Stopped by user' }));
+          for (const win of [getOptimizeHostWindow(), w]) {
+            if (!win) continue;
+            delete win.__cooptSystemConfig;
+            delete win.__cooptPreferRuntimeSystemConfig;
+            delete win.__cooptDeferDerivedUiUntil;
+          }
+        }
+        w.__cooptOptimizeStopRequested = false;
+        w.__stopOptimization = false;
+        primaryRun.current = false;
+        setOptStopRequested(false);
+        setOptRunning(false);
       }
     };
 
@@ -11629,12 +11483,11 @@ const collectLegacyCrossRays = async (
 
         <div className="optimize-progress-actions">
           <div className="optimize-progress-action-group">
-            <button type="button" className="optimize-progress-button is-primary" disabled={optRunning} data-coopt-action="calculate" onClick={() => trackAnalysisRun(withOptimizerWorkerMode(runOptimize))}>{uiText("Run")}</button>
-            <button type="button" className="optimize-progress-button is-danger" disabled={!optRunning} onClick={requestOptimizeStop}>{uiText("Stop")}</button>
+            <button type="button" className="optimize-progress-button" disabled={optRunning} data-coopt-action="calculate" onClick={() => trackAnalysisRun(withOptimizerWorkerMode(runOptimize))}>{uiText("Run")}</button>
+            <button type="button" className="optimize-progress-button" disabled={!optRunning || optStopRequested} onClick={requestOptimizeStop}>{uiText("Stop")}</button>
           </div>
           <button type="button" className="optimize-progress-button" disabled={optRunning} onClick={() => { void exportEscapeSnapshots(); }}>{uiText("Export Snapshots")}</button>
         </div>
-        <LensOptimizeAction disabled={optRunning}/>
 
         <section className="optimize-progress-card" aria-labelledby="optimize-run-settings-title">
           <div className="optimize-progress-card-header">
@@ -11709,6 +11562,17 @@ const collectLegacyCrossRays = async (
                 }}
               />
             </label>
+            <label className="optimize-progress-field">
+              <span>{uiText("Optimize Ray Grid Size")}</span>
+              <select data-coopt-optimize-grid="" value={optRunGrid} disabled={optRunning}
+                onChange={e => setOptRunGrid(Number(e.target.value) as OptimizeRayGridSize)}>
+                {OPTIMIZE_RAY_GRID_SIZES.map(size => <option key={size} value={size}>{size} × {size}</option>)}
+              </select>
+            </label>
+            {optMethod === 'kkt-sqp' && <label className="optimize-progress-toggle is-wide">
+              <input type="checkbox" checked={optInequalityConstraints} disabled={optRunning} onChange={e => setOptInequalityConstraints(e.target.checked)} />
+              <span>{uiText("Use requirement upper and lower limits as SQP constraints")}</span>
+            </label>}
             <label className="optimize-progress-toggle is-wide">
               <input type="checkbox" checked={optAutoRenderOnAccept} disabled={optRunning} onChange={(e) => setOptAutoRenderOnAccept(!!e.target.checked)} />
               <span>

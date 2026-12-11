@@ -93,8 +93,8 @@ export function designVariableOptions(config, id: string) {
   if (!parameter?.row) return null;
   const state = lensValueState(parameter.row,parameter.field);
   const control = cellControl(parameter.row, parameter.field);
-  const limits = control?.mode === 'V' && isApertureField(parameter.field) ? {
-    min: Math.max(Number.MIN_VALUE, control.min ?? 0),
+  const limits = control?.mode === 'V' ? {
+    min: isApertureField(parameter.field) ? Math.max(Number.MIN_VALUE, control.min ?? 0) : Number.isFinite(control.min) ? control.min : undefined,
     max: Number.isFinite(control.max) ? control.max : undefined,
     scale: Number.isFinite(control.scale) && Number(control.scale) > 0 ? control.scale : undefined,
   } : {};

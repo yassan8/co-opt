@@ -266,3 +266,50 @@ test('closely spaced optimization runs and a lens edit retain their individual u
   });
   expect(values).toEqual([25, 24, 23, 24, 25, 26]);
 });
+
+test('Stop interrupts a live KKT evaluation and the next run can finish', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.addInitScript(() => localStorage.setItem('coopt.ui.language', 'en'));
+  await page.route(/googleads|doubleclick|googletagmanager|google-analytics|adsbygoogle/, route => route.abort());
+  await page.goto('?optimizer-e2e=1', { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => typeof (window as any).__loadAllDataObjectIntoApp === 'function');
+  await page.evaluate(data => (window as any).__loadAllDataObjectIntoApp(data, { filename: 'fixture.json' }), fixture);
+  await page.getByRole('menubar').getByRole('button', { name: 'Optimize', exact: true }).click();
+  const panel = page.frameLocator('iframe[title^="Optimize"]');
+  const run = panel.getByRole('button', { name: 'Run', exact: true });
+  const stop = panel.getByRole('button', { name: 'Stop', exact: true });
+  const status = panel.locator('.optimize-progress-status');
+  const limit = panel.getByLabel('Max iterations', { exact: true });
+  await limit.fill('24');
+  await run.click();
+  await expect(panel.locator('dd').filter({ hasText: /^Evaluation [1-9]\d*$/ })).toBeVisible({ timeout: 45_000 });
+  await stop.click({ timeout: 5_000 });
+  await expect(status).toHaveText('stopped', { timeout: 5_000 });
+  await expect(run).toBeEnabled();
+  await expect(stop).toBeDisabled();
+
+  await limit.fill('1');
+  await run.click();
+  await expect(status).toHaveText('done', { timeout: 60_000 });
+  await expect(panel.locator('.optimize-progress-percent')).toHaveText('100%');
+  await expectFixedStop(page);
+});
+
+test('Optimize restores project run settings and provides a single Run action', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('coopt.ui.language', 'en'));
+  const model = structuredClone(fixture);
+  model.configurations.optimizationRules = {
+    ...model.configurations.optimizationRules,
+    runSettings: { method: 'kkt-sqp', maxIterations: 4, grid: 8, inequalityConstraints: true },
+  };
+  await page.goto('./', { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => typeof (window as any).__loadAllDataObjectIntoApp === 'function');
+  await page.evaluate(data => (window as any).__loadAllDataObjectIntoApp(data, { filename: 'saved-settings.json' }), model);
+  await page.getByRole('menubar').getByRole('button', { name: 'Optimize', exact: true }).click();
+  const panel = page.frameLocator('iframe[title^="Optimize"]');
+  await expect(panel.getByRole('button', { name: 'Run', exact: true })).toHaveCount(1);
+  await expect(panel.getByRole('button', { name: 'Optimize selected optical system' })).toHaveCount(0);
+  await expect(panel.getByLabel('Max iterations', { exact: true })).toHaveValue('4');
+  await expect(panel.getByLabel('Optimize Ray Grid Size')).toHaveValue('8');
+  await expect(panel.getByLabel('Use requirement upper and lower limits as SQP constraints')).toBeChecked();
+});
