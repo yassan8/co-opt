@@ -869,7 +869,8 @@ function solveRayOriginsToStopPointsFastBatch(
     stopSurfaceIndex,
     opticalSystemRows,
     wavelengthUm,
-    traceBackend: 'ts' | 'rust' = 'rust'
+    traceBackend: 'ts' | 'rust' = 'rust',
+    tolMm = 1e-3
 ) {
     const count = Math.min(
         Array.isArray(initialOrigins) ? initialOrigins.length : 0,
@@ -884,7 +885,6 @@ function solveRayOriginsToStopPointsFastBatch(
     }
 
     const eps = 1e-3;
-    const tolMm = 1e-3;
     const maxIter = 20;
     const maxStep = 10.0;
 
@@ -5418,7 +5418,10 @@ function generateRaysForAngleObject(obj, opticalSystemRows, rayCount, pattern, a
                 }
                 return Math.max(1e-6, radius);
             })();
-            const halfExtentForExactCross = Math.max(1e-6, stopSamplingRadius * pupilScale * insideScale);
+            // Keep marginal targets inside the physical aperture by more than the aiming tolerance.
+            const scaledStopRadius = stopSamplingRadius * pupilScale;
+            const rimInset = scaledStopRadius * 1e-7;
+            const halfExtentForExactCross = scaledStopRadius - rimInset;
             const offsets = useExactCrossBeamSampling
                 ? generateUniformCrossOffsets(rayCount, halfExtentForExactCross, crossType)
                 : (pattern === 'annular'
@@ -5531,7 +5534,8 @@ function generateRaysForAngleObject(obj, opticalSystemRows, rayCount, pattern, a
                     stopConfig.index,
                     opticalSystemRows,
                     options?.wavelength ?? options?.wavelengthUm ?? 0.5876,
-                    originSolveTraceBackend
+                    originSolveTraceBackend,
+                    useExactCrossBeamSampling ? Math.min(1e-7, rimInset / 4) : undefined
                 );
             })();
 

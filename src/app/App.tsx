@@ -1240,9 +1240,7 @@ function buildExactRenderRaysForImageHeightObjects(
 
   const rays: any[] = [];
   const objectDebug: any[] = [];
-  const imageHeightRenderRayCount = Number.isFinite(Number(rayCount)) && Number(rayCount) <= 5
-    ? 1
-    : Math.max(1, Math.floor(Number(rayCount) || 1));
+  const imageHeightRenderRayCount = Math.max(1, Math.floor(Number(rayCount) || 1));
   objectRows.forEach((row: any, objectIndex: number) => {
     if (!isRenderImageHeightObjectRow(row)) return;
     try {
@@ -1382,11 +1380,6 @@ function buildExactRenderRaysForImageHeightObjects(
         preferredTraceBackend,
         resolvedObjectIndex,
       );
-      const canUseExactChiefEmissionPlane = !!(
-        chiefStart?.startP
-        && chiefStart?.dir
-        && resolvedRow?.__cooptImageHeightSolve?.chiefRay
-      );
       const tracedRayStarts = renderRayStarts.map((candidate: any, candidateIndex: number) => {
         if (candidateIndex === chiefIndex && chiefStart?.startP && chiefStart?.dir) {
           return {
@@ -1397,10 +1390,7 @@ function buildExactRenderRaysForImageHeightObjects(
             description: chiefStart.description || candidate?.description,
           };
         }
-        if (canUseExactChiefEmissionPlane) {
-          const exactPlaneStart = buildRenderRayStartOnChiefPlane(chiefStart, candidate);
-          if (exactPlaneStart?.startP && exactPlaneStart?.dir) return exactPlaneStart;
-        }
+        // The generator has already aimed this ray through the stop. Keep its traced launch point.
         return candidate;
       });
       const chiefStartP = chiefStart?.startP || { x: 0, y: 0, z: 0 };
@@ -7045,7 +7035,7 @@ const collectLegacyCrossRays = async (
       });
       const normalizedAllRays = normalizedAllRaysRaw.map((ray: any) => {
         const objectIndex = Number(ray?.objectIndex);
-        if (!onAxisStopLimits || objectIndex === 0) return ray;
+        if (ray.__cooptImageHeightExactRender || !onAxisStopLimits || objectIndex === 0) return ray;
         const stopPoint = getStopPoint(ray);
         const chief = chiefByObject.get(objectIndex);
         const chiefStopPoint = getStopPoint(chief);
