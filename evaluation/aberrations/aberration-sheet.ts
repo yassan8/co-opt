@@ -31,7 +31,7 @@ export function aberrationSheet(options:{
   const add=(s:Series,nm:number,dash='solid')=>{
     const label=Number(nm.toFixed(1))+' nm';
     const group=nm.toFixed(1);
-    traces.push({...s,legendLabel:label,legendgroup:group,showlegend:!legend.has(group),
+    traces.push({...s,wavelengthNm:nm,legendLabel:label,legendgroup:group,showlegend:!legend.has(group),
       line:{width:1.6,color:wavelengthColor(nm/1000),dash}});
     legend.add(group);
   };

@@ -1,4 +1,7 @@
 import { analysisProgress } from '../shared/analysis-language';
+import { OpticalPaletteField } from './OpticalPaletteField';
+import { onPaletteChange } from '../shared/optical-palette';
+import { updateRayPalette } from '../../optical/layout-ray-batch';
 import { AnalysisSamplingDefaults, useRayCount, useSamplingDefault } from './AnalysisSamplingDefaults';
 import { readOpticalWorkerMode, setOpticalWorkerMode, subscribeOpticalWorkerMode, withOptimizerWorkerMode } from '../shared/optical-worker-mode';
 import { lensPreviewEvent, receiveLensPreview, type LensPreviewUpdate } from './optimizer-lens-preview';
@@ -20,7 +23,8 @@ import type { BasicAnalysisType } from './BasicAnalysisPage';
 const GlassMapPage = lazy(() => import('./GlassMapPage'));
 const BasicAnalysisPage = lazy(() => import('./BasicAnalysisPage').then(m => ({ default: m.BasicAnalysisPage })));
 const DistortionAnalysisPage = lazy(() => import('./DistortionAnalysisPage').then(m => ({ default: m.DistortionAnalysisPage })));
-const ChromaticFocusPage = lazy(() => import('./ChromaticFocusPage'));
+// Keep this analysis in the local Vite workspace only. The Pages build has no page chunk.
+const ChromaticFocusPage = import.meta.env.DEV ? lazy(() => import('./ChromaticFocusPage')) : null;
 const MtfAnalysisPage = lazy(() => import('./MtfAnalysisPage').then(m => ({ default: m.MtfAnalysisPage })));
 const PsfAnalysisPage = lazy(() => import('./PsfAnalysisPage').then(m => ({ default: m.PsfAnalysisPage })));
 const MultiFieldPsfPage = lazy(() => import('./MultiFieldPsfPage').then(m => ({ default: m.MultiFieldPsfPage })));
@@ -4325,6 +4329,9 @@ function DesktopSettingsPage() {
             <option value="en" lang="en">English</option>
           </select>
         </label>
+        <div className="settings-section-title">{uiText('Colours for layout and analysis')}</div>
+        <OpticalPaletteField target="layout" />
+        <OpticalPaletteField target="analysis" />
         <AnalysisSamplingDefaults />
         <OpticalWorkerSetting />
         <div className="settings-section-title">{uiText('Editor number format')}</div>
@@ -4912,6 +4919,10 @@ export default function App() {
       return { enabled: false, analysis: '' };
     }
   })();
+  useEffect(() => {
+    if (isRenderWindowMode) return onPaletteChange('layout', () => updateRayPalette(window));
+  }, [isRenderWindowMode]);
+
   const isOptimizeWindowMode = (() => {
     try {
       const url = new URL(window.location.href);
@@ -9698,7 +9709,7 @@ const collectLegacyCrossRays = async (
 
   if (analysisWindowMode.analysis === 'glass-map') return <GlassMapPage />;
 
-  if (analysisWindowMode.analysis === 'chromatic-focus') return <ChromaticFocusPage />;
+  if (analysisWindowMode.analysis === 'chromatic-focus') return ChromaticFocusPage ? <ChromaticFocusPage /> : null;
   if (analysisWindowMode.analysis === 'mtf' || analysisWindowMode.analysis === 'through-focus-mtf' || analysisWindowMode.analysis === 'field-mtf') {
     return <MtfAnalysisPage type={analysisWindowMode.analysis as any} />;
   }
@@ -12487,11 +12498,12 @@ const collectLegacyCrossRays = async (
               {!renderSurfaceColorsCollapsed && (
                 <div className="render-surface-colors-panel">
                     <div className="render-surface-colors-header">
-                      <strong>{uiText("Surface Colors")}</strong>
+                      <strong>{uiText("Colors")}</strong>
                       <button type="button" onClick={() => setRenderSurfaceColorsCollapsed(true)} aria-label={uiText("Close surface colors")}>×</button>
                     </div>
+                    <OpticalPaletteField target="layout" />
                     <div className="render-surface-colors-actions">
-                      <span>{uiText("Changes apply immediately")}</span>
+                      <span>{uiText("Surface Colors")}</span>
                       <button type="button" onClick={handleResetAllLensColors}>{uiText("Reset colors")}</button>
                     </div>
                     <div style={{ padding: 8, overflow: 'auto', flex: 1, minHeight: 0 }}>
@@ -12908,7 +12920,7 @@ const collectLegacyCrossRays = async (
     const item = WIN_ANALYSIS_ITEMS.find((a) => a.value === value);
     const title = label || item?.label || (value === 'glass-map' ? 'Glass Map' : value);
     openMdiAuxWindow(`analysis-${value}`, title, buildMdiModeUrl('analysis', value),
-      value === 'chromatic-focus' ? {width: 1080, height: 698} : undefined);
+      ChromaticFocusPage && value === 'chromatic-focus' ? {width: 1080, height: 698} : undefined);
   };
 
   const openSettingsMdiWindow = () => {

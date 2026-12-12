@@ -1,3 +1,4 @@
+import { onPaletteChange, readPalette, traceColours } from './optical-palette';
 import { analysisCaption } from './analysis-language';
 import { palette, rasterData, drawSurface, type Series, type Raster, type MapXY } from './chart-raster';
 import { getUiLanguage } from './ui-language';
@@ -64,6 +65,8 @@ class Chart {
   private panels:Panel[]=[];
   private layout:Spec={};
   private traces:Series[]=[];
+  private displayColours=new Map<Series,string>();
+  private unsubscribePalette:()=>void;
   private drag?:{x:number;y:number;p:Panel;az:number;alt:number;pan:boolean};
   private orbit=baseOrbit();
   private frame=0;
@@ -74,6 +77,10 @@ class Chart {
   private readonly initialMinHeight:string;
   constructor(readonly host:ChartNode){
     const doc=this.doc=host.ownerDocument;
+    this.unsubscribePalette=onPaletteChange('analysis',()=>{
+      this.displayColours=traceColours(this.traces,readPalette('analysis'));
+      this.queue();
+    },doc.defaultView!);
     this.basis=host.style.position;this.initialMinHeight=host.style.minHeight;
     if(doc.defaultView!.getComputedStyle(host).position==='static')host.style.position='relative';
     host.classList.add('optics-chart');
@@ -210,6 +217,7 @@ class Chart {
     if(!this.frame&&win)this.frame=win.requestAnimationFrame(()=>{this.frame=0;this.draw();});
   }
   dispose(){
+    this.unsubscribePalette();
     this.observer.disconnect();this.theme.disconnect();this.doc.defaultView?.cancelAnimationFrame(this.frame);
     this.canvas.remove();this.tools.remove();this.tip.remove();
     this.host.classList.remove('optics-chart');this.host.style.position=this.basis;this.host.style.minHeight=this.initialMinHeight;delete this.host.dataset.chartMinHeight;
@@ -220,6 +228,7 @@ class Chart {
   private shown(s:Series){return s.visible!==false&&!this.hidden.has(this.group(s));}
   update(data:Series[],layout:Spec,keep:boolean){
     this.layout=this.host.layout=layout;this.traces=this.host.data=data;
+    this.displayColours=traceColours(data,readPalette('analysis'));
     this.rasters.clear();this.colorScales.clear();
     if(!keep){this.limits.clear();this.hidden.clear();this.orbit=baseOrbit();this.listeners.clear();}
     for(const s of data){
@@ -230,7 +239,7 @@ class Chart {
     this.draw();
   }
   private color(s:Series){
-    let val=s.line?.color??s.marker?.color;
+    let val=this.displayColours.get(s)??s.line?.color??s.marker?.color;
     if(typeof val!=='string')val=colors[this.traces.indexOf(s)%colors.length];
     if(this.dark && /^(black|#000(000)?|#111827|rgb\(0,\s*0,\s*0\))$/i.test(val))return this.ink;
     return val;
@@ -253,7 +262,7 @@ class Chart {
       if(x>14&&x+w>width-9){x=14;y+=22;}
       this.legend.push({left:x,top:y,width:w,height:21,group:key});
       c.save();c.globalAlpha=this.hidden.has(key)?.38:1;
-      c.strokeStyle=c.fillStyle=s.legendColor || this.color(s);c.lineWidth=2;
+      c.strokeStyle=c.fillStyle=this.displayColours.get(s) || s.legendColor || this.color(s);c.lineWidth=2;
       c.setLineDash(dashes[s.line?.dash]||[]);c.beginPath();
       if(s.mode==='markers'){c.arc(x+11,y+10,3.5,0,Math.PI*2);c.fill();}
       else{c.moveTo(x,y+10);c.lineTo(x+24,y+10);c.stroke();}

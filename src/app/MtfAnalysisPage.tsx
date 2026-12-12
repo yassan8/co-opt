@@ -1540,8 +1540,8 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
       const frequencies = fieldSweep ? [Number(freq1), Number(freq2), Number(freq3)]
         : Array.from({ length: 21 }, (_, i) => Number(maxFreq) * i / 20);
       const traces: any[] = [];
-      const line = (x: number[], y: number[], name: string, color: string, dotted = false) => {
-        traces.push({ x, y, name, type: 'scatter', mode: 'lines',
+      const line = (x: number[], y: number[], name: string, color: string, dotted = false, paletteIndex?: number) => {
+        traces.push({ x, y, name, paletteIndex, type: 'scatter', mode: 'lines',
           line: { color, width: 2, dash: dotted ? 'dot' : 'solid' } });
       };
       let output;
@@ -1560,15 +1560,15 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
         frequencies.forEach((f, i) => {
           const color = ['#1d4ed8', '#d97706', '#059669'][i];
           const suffix = `${f.toFixed(1)} lp/mm (${label})`;
-          line(xAxis, points.map(p => p.tangential[i]), 'Meridional ' + suffix, color, true);
-          line(xAxis, points.map(p => p.sagittal[i]), 'Sagittal ' + suffix, color);
+          line(xAxis, points.map(p => p.tangential[i]), 'Meridional ' + suffix, color, true, i);
+          line(xAxis, points.map(p => p.sagittal[i]), 'Sagittal ' + suffix, color, false, i);
         });
         output = result;
       } else {
         const [p] = await runPhysicalMtf(opticalSystemRows, sourceRows,
           [objectRows[Number(objectIdx)]], spectrum, frequencies, grid, removePtd);
-        line(frequencies, p.tangential, `Meridional (${label})`, '#1d4ed8', true);
-        line(frequencies, p.sagittal, `Sagittal (${label})`, '#dc2626');
+        line(frequencies, p.tangential, `Meridional (${label})`, '#1d4ed8', true, 0);
+        line(frequencies, p.sagittal, `Sagittal (${label})`, '#dc2626', false, 1);
         if (showDiffLimit) {
           line(frequencies, p.idealTangential, 'Meridional (Diffraction Limit)', '#64748b', true);
           line(frequencies, p.idealSagittal, 'Sagittal (Diffraction Limit)', '#64748b');

@@ -1,3 +1,4 @@
+import { displayColour, readPalette } from '../shared/optical-palette';
 import { applyLayoutVisibility, layoutFeature, layoutVisibilityEvent, layoutVisibilityKey, readLayoutVisibility } from './optical-layout-visibility';
 import { buildSubsystemRays, layoutRayInputs } from './subsystem-layout-rays';
 import { buildSubsystemLayout } from './optical-subsystem-layout';
@@ -792,14 +793,23 @@ export function drawNonSequentialOverlay(scene: THREE.Scene, payload: OverlayPay
   // usable segments.  Replace the legacy rays only after routed rays exist.
   setBaseSequentialVisibility(scene, !hasRoutedRaySegments);
   if (portRouted) addExactSequentialGroups(group, payload.design);
+  const scheme=readPalette('layout');
+  const slots=new Map<number,number>();
   for (const segment of payload.result?.segments ?? []) {
     const geometry = new THREE.BufferGeometry().setFromPoints([
       new THREE.Vector3(segment.startMm.x, segment.startMm.y, segment.startMm.z),
       new THREE.Vector3(segment.endMm.x, segment.endMm.y, segment.endMm.z),
     ]);
     const opacity = Math.max(0.12, Math.min(1, Math.sqrt(segment.powerW / Math.max(payload.result?.energy.emittedPowerW ?? 0, 1e-30))));
-    const line = new THREE.Line(geometry, new THREE.LineBasicMaterial({ color: wavelengthColor(segment.wavelengthNm), transparent: true, opacity }));
-    line.userData = { type: 'nonSequentialRay', rayId: segment.rayId, history: segment.history };
+    if (!slots.has(segment.wavelengthNm)) slots.set(segment.wavelengthNm,slots.size);
+    const slot=slots.get(segment.wavelengthNm)!;
+    const original=wavelengthColor(segment.wavelengthNm);
+    const um=segment.wavelengthNm/1000;
+    const line = new THREE.Line(geometry, new THREE.LineBasicMaterial({
+      color: displayColour(scheme,slot,um) ?? original, transparent:true, opacity,
+    }));
+    line.userData = { type: 'nonSequentialRay', rayId: segment.rayId, history: segment.history,
+      opticalPalette: {slot,um,original} };
     group.add(line);
   }
   for (const item of payload.design.components) addComponent(group, payload.design, item.id);

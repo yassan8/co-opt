@@ -114,6 +114,9 @@ pub(super) fn calculate(req: &Value) -> Result<Value, String> {
     let mut sum = 0.;
     let mut centre = None;
     let section = spec["section"].is_object();
+    if section && !super::ENABLE_FOCUS_SECTION {
+        return Err("Unsupported pupil calculation".into());
+    }
     let mut config = spec["section"].clone();
     for line in spec["lines"].as_array().ok_or("Missing spectrum")? {
         let wavelength = number(&line["wavelength"])?;
