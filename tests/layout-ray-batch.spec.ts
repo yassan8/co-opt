@@ -15,7 +15,7 @@ test('optical ray batches keep individual paths, ordered colours and section coo
   batch.flush();
   expect(scene.children).toHaveLength(3);
   const lines = scene.children as LineSegments[];
-  expect(lines.map(line => (line.material as LineBasicMaterial).color.getHex())).toEqual([0x0000ff, 0x00cc00, 0x0000ff]);
+  expect(lines.map(line => (line.material as LineBasicMaterial).color.getHex())).toEqual([0x225adc, 0xdd3b3b, 0x225adc]);
   const { geometry, userData } = lines[0];
   expect(Array.from(geometry.index!.array)).toEqual([0, 1, 1, 2, 3, 4]);
   expect(userData.raySpans).toEqual([

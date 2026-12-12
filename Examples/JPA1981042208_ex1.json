@@ -28,14 +28,64 @@
       "xHeightAngle": 0,
       "yHeightAngle": 0,
       "position": "ImageHeight",
-      "angle": 0
+      "angle": 0,
+      "enabled": true
     },
     {
       "id": 2,
       "xHeightAngle": 0,
-      "yHeightAngle": 21.6,
+      "yHeightAngle": 3.090428571,
       "position": "ImageHeight",
-      "angle": 0
+      "angle": 0,
+      "enabled": true
+    },
+    {
+      "id": 3,
+      "xHeightAngle": 0,
+      "yHeightAngle": 6.180857143,
+      "position": "ImageHeight",
+      "angle": 0,
+      "enabled": true
+    },
+    {
+      "id": 4,
+      "xHeightAngle": 0,
+      "yHeightAngle": 9.271285714,
+      "position": "ImageHeight",
+      "angle": 0,
+      "enabled": true
+    },
+    {
+      "id": 5,
+      "xHeightAngle": 0,
+      "yHeightAngle": 12.361714286,
+      "position": "ImageHeight",
+      "angle": 0,
+      "enabled": true
+    },
+    {
+      "id": 6,
+      "xHeightAngle": 0,
+      "yHeightAngle": 15.452142857,
+      "position": "ImageHeight",
+      "angle": 0,
+      "enabled": true
+    },
+    {
+      "id": 7,
+      "xHeightAngle": 0,
+      "yHeightAngle": 18.542571429,
+      "position": "ImageHeight",
+      "angle": 0,
+      "enabled": true
+    },
+    {
+      "id": 8,
+      "xHeightAngle": 0,
+      "yHeightAngle": 21.633,
+      "position": "ImageHeight",
+      "angle": 0,
+      "enabled": true
     }
   ],
   "meritFunction": [
@@ -344,14 +394,64 @@
             "xHeightAngle": 0,
             "yHeightAngle": 0,
             "position": "ImageHeight",
-            "angle": 0
+            "angle": 0,
+            "enabled": true
           },
           {
             "id": 2,
             "xHeightAngle": 0,
-            "yHeightAngle": 21.6,
+            "yHeightAngle": 3.090428571,
             "position": "ImageHeight",
-            "angle": 0
+            "angle": 0,
+            "enabled": true
+          },
+          {
+            "id": 3,
+            "xHeightAngle": 0,
+            "yHeightAngle": 6.180857143,
+            "position": "ImageHeight",
+            "angle": 0,
+            "enabled": true
+          },
+          {
+            "id": 4,
+            "xHeightAngle": 0,
+            "yHeightAngle": 9.271285714,
+            "position": "ImageHeight",
+            "angle": 0,
+            "enabled": true
+          },
+          {
+            "id": 5,
+            "xHeightAngle": 0,
+            "yHeightAngle": 12.361714286,
+            "position": "ImageHeight",
+            "angle": 0,
+            "enabled": true
+          },
+          {
+            "id": 6,
+            "xHeightAngle": 0,
+            "yHeightAngle": 15.452142857,
+            "position": "ImageHeight",
+            "angle": 0,
+            "enabled": true
+          },
+          {
+            "id": 7,
+            "xHeightAngle": 0,
+            "yHeightAngle": 18.542571429,
+            "position": "ImageHeight",
+            "angle": 0,
+            "enabled": true
+          },
+          {
+            "id": 8,
+            "xHeightAngle": 0,
+            "yHeightAngle": 21.633,
+            "position": "ImageHeight",
+            "angle": 0,
+            "enabled": true
           }
         ],
         "meritFunction": [
@@ -1540,7 +1640,7 @@
                 "optimizeR": "",
                 "thickness": "",
                 "optimizeT": "",
-                "semidia": "21.6",
+                "semidia": "21.633",
                 "optimizeSemiDia": "",
                 "apertureShape": "Circular",
                 "apertureWidth": "",
@@ -1580,7 +1680,79 @@
             ]
           }
         ],
-        "designConnections": []
+        "designConnections": [],
+        "fieldSets": [
+          {
+            "id": "field-default",
+            "label": "Default field",
+            "rows": [
+              {
+                "id": 1,
+                "xHeightAngle": 0,
+                "yHeightAngle": 0,
+                "position": "ImageHeight",
+                "angle": 0,
+                "enabled": true
+              },
+              {
+                "id": 2,
+                "xHeightAngle": 0,
+                "yHeightAngle": 3.090428571,
+                "position": "ImageHeight",
+                "angle": 0,
+                "enabled": true
+              },
+              {
+                "id": 3,
+                "xHeightAngle": 0,
+                "yHeightAngle": 6.180857143,
+                "position": "ImageHeight",
+                "angle": 0,
+                "enabled": true
+              },
+              {
+                "id": 4,
+                "xHeightAngle": 0,
+                "yHeightAngle": 9.271285714,
+                "position": "ImageHeight",
+                "angle": 0,
+                "enabled": true
+              },
+              {
+                "id": 5,
+                "xHeightAngle": 0,
+                "yHeightAngle": 12.361714286,
+                "position": "ImageHeight",
+                "angle": 0,
+                "enabled": true
+              },
+              {
+                "id": 6,
+                "xHeightAngle": 0,
+                "yHeightAngle": 15.452142857,
+                "position": "ImageHeight",
+                "angle": 0,
+                "enabled": true
+              },
+              {
+                "id": 7,
+                "xHeightAngle": 0,
+                "yHeightAngle": 18.542571429,
+                "position": "ImageHeight",
+                "angle": 0,
+                "enabled": true
+              },
+              {
+                "id": 8,
+                "xHeightAngle": 0,
+                "yHeightAngle": 21.633,
+                "position": "ImageHeight",
+                "angle": 0,
+                "enabled": true
+              }
+            ]
+          }
+        ]
       },
       {
         "id": 2,
@@ -1591,14 +1763,64 @@
             "xHeightAngle": 0,
             "yHeightAngle": 0,
             "position": "ImageHeight",
-            "angle": 0
+            "angle": 0,
+            "enabled": true
           },
           {
             "id": 2,
             "xHeightAngle": 0,
-            "yHeightAngle": 21.6,
+            "yHeightAngle": 3.090428571,
             "position": "ImageHeight",
-            "angle": 21.6
+            "angle": 0,
+            "enabled": true
+          },
+          {
+            "id": 3,
+            "xHeightAngle": 0,
+            "yHeightAngle": 6.180857143,
+            "position": "ImageHeight",
+            "angle": 0,
+            "enabled": true
+          },
+          {
+            "id": 4,
+            "xHeightAngle": 0,
+            "yHeightAngle": 9.271285714,
+            "position": "ImageHeight",
+            "angle": 0,
+            "enabled": true
+          },
+          {
+            "id": 5,
+            "xHeightAngle": 0,
+            "yHeightAngle": 12.361714286,
+            "position": "ImageHeight",
+            "angle": 0,
+            "enabled": true
+          },
+          {
+            "id": 6,
+            "xHeightAngle": 0,
+            "yHeightAngle": 15.452142857,
+            "position": "ImageHeight",
+            "angle": 0,
+            "enabled": true
+          },
+          {
+            "id": 7,
+            "xHeightAngle": 0,
+            "yHeightAngle": 18.542571429,
+            "position": "ImageHeight",
+            "angle": 0,
+            "enabled": true
+          },
+          {
+            "id": 8,
+            "xHeightAngle": 0,
+            "yHeightAngle": 21.633,
+            "position": "ImageHeight",
+            "angle": 0,
+            "enabled": true
           }
         ],
         "meritFunction": [
@@ -2781,7 +3003,7 @@
                 "optimizeR": "",
                 "thickness": "",
                 "optimizeT": "",
-                "semidia": "21.6",
+                "semidia": "21.633",
                 "optimizeSemiDia": "",
                 "apertureShape": "Circular",
                 "apertureWidth": "",
@@ -2821,7 +3043,79 @@
             ]
           }
         ],
-        "designConnections": []
+        "designConnections": [],
+        "fieldSets": [
+          {
+            "id": "field-default",
+            "label": "Default field",
+            "rows": [
+              {
+                "id": 1,
+                "xHeightAngle": 0,
+                "yHeightAngle": 0,
+                "position": "ImageHeight",
+                "angle": 0,
+                "enabled": true
+              },
+              {
+                "id": 2,
+                "xHeightAngle": 0,
+                "yHeightAngle": 3.090428571,
+                "position": "ImageHeight",
+                "angle": 0,
+                "enabled": true
+              },
+              {
+                "id": 3,
+                "xHeightAngle": 0,
+                "yHeightAngle": 6.180857143,
+                "position": "ImageHeight",
+                "angle": 0,
+                "enabled": true
+              },
+              {
+                "id": 4,
+                "xHeightAngle": 0,
+                "yHeightAngle": 9.271285714,
+                "position": "ImageHeight",
+                "angle": 0,
+                "enabled": true
+              },
+              {
+                "id": 5,
+                "xHeightAngle": 0,
+                "yHeightAngle": 12.361714286,
+                "position": "ImageHeight",
+                "angle": 0,
+                "enabled": true
+              },
+              {
+                "id": 6,
+                "xHeightAngle": 0,
+                "yHeightAngle": 15.452142857,
+                "position": "ImageHeight",
+                "angle": 0,
+                "enabled": true
+              },
+              {
+                "id": 7,
+                "xHeightAngle": 0,
+                "yHeightAngle": 18.542571429,
+                "position": "ImageHeight",
+                "angle": 0,
+                "enabled": true
+              },
+              {
+                "id": 8,
+                "xHeightAngle": 0,
+                "yHeightAngle": 21.633,
+                "position": "ImageHeight",
+                "angle": 0,
+                "enabled": true
+              }
+            ]
+          }
+        ]
       },
       {
         "id": 3,
@@ -2832,14 +3126,64 @@
             "xHeightAngle": 0,
             "yHeightAngle": 0,
             "position": "ImageHeight",
-            "angle": 0
+            "angle": 0,
+            "enabled": true
           },
           {
             "id": 2,
             "xHeightAngle": 0,
-            "yHeightAngle": 21.6,
+            "yHeightAngle": 3.090428571,
             "position": "ImageHeight",
-            "angle": 0
+            "angle": 0,
+            "enabled": true
+          },
+          {
+            "id": 3,
+            "xHeightAngle": 0,
+            "yHeightAngle": 6.180857143,
+            "position": "ImageHeight",
+            "angle": 0,
+            "enabled": true
+          },
+          {
+            "id": 4,
+            "xHeightAngle": 0,
+            "yHeightAngle": 9.271285714,
+            "position": "ImageHeight",
+            "angle": 0,
+            "enabled": true
+          },
+          {
+            "id": 5,
+            "xHeightAngle": 0,
+            "yHeightAngle": 12.361714286,
+            "position": "ImageHeight",
+            "angle": 0,
+            "enabled": true
+          },
+          {
+            "id": 6,
+            "xHeightAngle": 0,
+            "yHeightAngle": 15.452142857,
+            "position": "ImageHeight",
+            "angle": 0,
+            "enabled": true
+          },
+          {
+            "id": 7,
+            "xHeightAngle": 0,
+            "yHeightAngle": 18.542571429,
+            "position": "ImageHeight",
+            "angle": 0,
+            "enabled": true
+          },
+          {
+            "id": 8,
+            "xHeightAngle": 0,
+            "yHeightAngle": 21.633,
+            "position": "ImageHeight",
+            "angle": 0,
+            "enabled": true
           }
         ],
         "meritFunction": [
@@ -4853,7 +5197,7 @@
                 "optimizeR": "",
                 "thickness": "",
                 "optimizeT": "",
-                "semidia": "21.6",
+                "semidia": "21.633",
                 "optimizeSemiDia": "",
                 "apertureShape": "Circular",
                 "apertureWidth": "",
@@ -4893,7 +5237,79 @@
             ]
           }
         ],
-        "designConnections": []
+        "designConnections": [],
+        "fieldSets": [
+          {
+            "id": "field-default",
+            "label": "Default field",
+            "rows": [
+              {
+                "id": 1,
+                "xHeightAngle": 0,
+                "yHeightAngle": 0,
+                "position": "ImageHeight",
+                "angle": 0,
+                "enabled": true
+              },
+              {
+                "id": 2,
+                "xHeightAngle": 0,
+                "yHeightAngle": 3.090428571,
+                "position": "ImageHeight",
+                "angle": 0,
+                "enabled": true
+              },
+              {
+                "id": 3,
+                "xHeightAngle": 0,
+                "yHeightAngle": 6.180857143,
+                "position": "ImageHeight",
+                "angle": 0,
+                "enabled": true
+              },
+              {
+                "id": 4,
+                "xHeightAngle": 0,
+                "yHeightAngle": 9.271285714,
+                "position": "ImageHeight",
+                "angle": 0,
+                "enabled": true
+              },
+              {
+                "id": 5,
+                "xHeightAngle": 0,
+                "yHeightAngle": 12.361714286,
+                "position": "ImageHeight",
+                "angle": 0,
+                "enabled": true
+              },
+              {
+                "id": 6,
+                "xHeightAngle": 0,
+                "yHeightAngle": 15.452142857,
+                "position": "ImageHeight",
+                "angle": 0,
+                "enabled": true
+              },
+              {
+                "id": 7,
+                "xHeightAngle": 0,
+                "yHeightAngle": 18.542571429,
+                "position": "ImageHeight",
+                "angle": 0,
+                "enabled": true
+              },
+              {
+                "id": 8,
+                "xHeightAngle": 0,
+                "yHeightAngle": 21.633,
+                "position": "ImageHeight",
+                "angle": 0,
+                "enabled": true
+              }
+            ]
+          }
+        ]
       }
     ],
     "activeConfigId": 1,

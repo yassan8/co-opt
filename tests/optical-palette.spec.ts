@@ -10,7 +10,7 @@ test.beforeEach(async ({page})=>{
   await page.getByRole('menu').getByRole('button',{name:/^サンプル/}).click();
 });
 
-test('Cooke Triplet Start uses the full-frame half diagonal in all field tables',async({page})=>{
+test('Cooke Triplet Start uses eight full-frame heights up to 21.633 mm in all field tables',async({page})=>{
   await page.getByRole('menu').getByRole('button',{name:/Cooke Triplet Start/}).click();
   await page.waitForFunction(()=> (window as any).getActiveConfiguration?.()?.name?.includes('トリプレット'));
   const fields=await page.evaluate(()=>{
@@ -21,7 +21,7 @@ test('Cooke Triplet Start uses the full-frame half diagonal in all field tables'
   });
   for (const values of fields){
     expect(values).toHaveLength(8);
-    values.forEach((h:number,i:number)=>expect(h).toBeCloseTo(Math.hypot(36,24)*i/14,10));
+    values.forEach((h:number,i:number)=>expect(h).toBeCloseTo(21.633*i/7,8));
   }
 });
 
@@ -40,7 +40,8 @@ test('layout and analysis palettes recolour existing plots independently and per
   await expect.poll(async()=>(await colours()).length,{timeout:15000}).toBe(8);
   await frame.getByRole('button',{name:'配色',exact:true}).click();
   const picker=frame.locator('[data-palette=layout]');
-  await picker.selectOption('categorical');
+  await expect(picker).toHaveValue('categorical');
+  await expect(picker.locator('option')).toHaveText(['疑似カラー','波長色（可視光の近似）','収差図の配色','高コントラスト']);
   await expect.poll(colours).toContain(0x225adc);
   await picker.selectOption('aberration');
   await expect.poll(colours).toEqual([0xcd9607]);
@@ -59,6 +60,8 @@ test('layout and analysis palettes recolour existing plots independently and per
   const layout=prefs.locator('[data-palette=layout]');
   const analysis=prefs.locator('[data-palette=analysis]');
   await expect(layout).toHaveValue('aberration');
+  await expect(analysis).toHaveValue('aberration');
+  await expect(analysis.locator('option')).toHaveCount(4);
   await analysis.selectOption('contrast');
   await expect.poll(()=>hasColour(0x0072b2)).toBe(true);
   await expect.poll(colours).toEqual([0xcd9607]);

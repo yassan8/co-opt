@@ -21,13 +21,18 @@ test('layout draws the traced model in every view without WebGL or an analysis c
       const scene = w.scene ?? w.getScene?.();
       const canvas = w.document.querySelector<HTMLCanvasElement>('#threejs-canvas-container canvas[data-layout-backend="canvas2d"]');
       if (!scene || !canvas) return null;
-      let rays = 0;
-      scene.traverseVisible((o:any) => {if (o.userData.isRayLine) rays++;});
+      const colours = new Set<number>();
+      scene.traverseVisible((o:any) => {
+        if (o.userData.isRayLine) colours.add(o.material.color.getHex());
+      });
       const rgba = canvas.getContext('2d')!.getImageData(0,0,canvas.width,canvas.height).data;
-      // Projected X-Z paths overlap. The magenta outer field can cover the blue axial rays.
+      // Overlapping paths may obscure the axial ray. Check the actual palette.
       let rayPixels = 0;
-      for(let i=0;i<rgba.length;i+=4) if(rgba[i+2] > 170 && rgba[i+1]<90 && rgba[i+3]>40) rayPixels++;
-      return {mode:scene.userData.renderSectionAxis || '3D', rays:rays>0, painted:rayPixels>50, chart:!!w.document.querySelector(".optics-chart")};
+      for(let i=0;i<rgba.length;i+=4) {
+        const rgb = (rgba[i]<<16) | (rgba[i+1]<<8) | rgba[i+2];
+        if (rgba[i+3]>40 && colours.has(rgb)) rayPixels++;
+      }
+      return {mode:scene.userData.renderSectionAxis || '3D', rays:colours.size>0, painted:rayPixels>50, chart:!!w.document.querySelector(".optics-chart")};
     })).toEqual({ mode:label.replace('-',''), rays:true, painted:true, chart:false });
   }
 });

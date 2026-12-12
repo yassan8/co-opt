@@ -28,24 +28,64 @@
       "enabled": true,
       "xHeightAngle": 0,
       "yHeightAngle": 0,
-      "position": "Angle",
+      "position": "ImageHeight",
       "angle": 0
     },
     {
       "id": 2,
       "enabled": true,
       "xHeightAngle": 0,
-      "yHeightAngle": 23,
-      "position": "Angle",
-      "angle": 23
+      "yHeightAngle": 0.14338673864092147,
+      "position": "ImageHeight",
+      "angle": 0
     },
     {
       "id": 3,
       "enabled": true,
       "xHeightAngle": 0,
-      "yHeightAngle": 46,
-      "position": "Angle",
-      "angle": 46
+      "yHeightAngle": 0.28677347728184294,
+      "position": "ImageHeight",
+      "angle": 0
+    },
+    {
+      "id": 4,
+      "enabled": true,
+      "xHeightAngle": 0,
+      "yHeightAngle": 0.4301602159227644,
+      "position": "ImageHeight",
+      "angle": 0
+    },
+    {
+      "id": 5,
+      "enabled": true,
+      "xHeightAngle": 0,
+      "yHeightAngle": 0.5735469545636859,
+      "position": "ImageHeight",
+      "angle": 0
+    },
+    {
+      "id": 6,
+      "enabled": true,
+      "xHeightAngle": 0,
+      "yHeightAngle": 0.7169336932046073,
+      "position": "ImageHeight",
+      "angle": 0
+    },
+    {
+      "id": 7,
+      "enabled": true,
+      "xHeightAngle": 0,
+      "yHeightAngle": 0.8603204318455288,
+      "position": "ImageHeight",
+      "angle": 0
+    },
+    {
+      "id": 8,
+      "enabled": true,
+      "xHeightAngle": 0,
+      "yHeightAngle": 1.0037071704864502,
+      "position": "ImageHeight",
+      "angle": 0
     }
   ],
   "meritFunction": [],
@@ -57,7 +97,7 @@
     "configurations": [
       {
         "id": 1,
-        "name": "Config 1",
+        "name": "US3834556",
         "schemaVersion": "0.1",
         "object": [
           {
@@ -65,24 +105,64 @@
             "enabled": true,
             "xHeightAngle": 0,
             "yHeightAngle": 0,
-            "position": "Angle",
+            "position": "ImageHeight",
             "angle": 0
           },
           {
             "id": 2,
             "enabled": true,
             "xHeightAngle": 0,
-            "yHeightAngle": 23,
-            "position": "Angle",
-            "angle": 23
+            "yHeightAngle": 0.14338673864092147,
+            "position": "ImageHeight",
+            "angle": 0
           },
           {
             "id": 3,
             "enabled": true,
             "xHeightAngle": 0,
-            "yHeightAngle": 46,
-            "position": "Angle",
-            "angle": 46
+            "yHeightAngle": 0.28677347728184294,
+            "position": "ImageHeight",
+            "angle": 0
+          },
+          {
+            "id": 4,
+            "enabled": true,
+            "xHeightAngle": 0,
+            "yHeightAngle": 0.4301602159227644,
+            "position": "ImageHeight",
+            "angle": 0
+          },
+          {
+            "id": 5,
+            "enabled": true,
+            "xHeightAngle": 0,
+            "yHeightAngle": 0.5735469545636859,
+            "position": "ImageHeight",
+            "angle": 0
+          },
+          {
+            "id": 6,
+            "enabled": true,
+            "xHeightAngle": 0,
+            "yHeightAngle": 0.7169336932046073,
+            "position": "ImageHeight",
+            "angle": 0
+          },
+          {
+            "id": 7,
+            "enabled": true,
+            "xHeightAngle": 0,
+            "yHeightAngle": 0.8603204318455288,
+            "position": "ImageHeight",
+            "angle": 0
+          },
+          {
+            "id": 8,
+            "enabled": true,
+            "xHeightAngle": 0,
+            "yHeightAngle": 1.0037071704864502,
+            "position": "ImageHeight",
+            "angle": 0
           }
         ],
         "systemData": {
@@ -92,33 +172,16 @@
         },
         "metadata": {
           "created": "2026-08-05T12:00:53.111Z",
-          "modified": "2026-08-05T19:29:38.983Z",
+          "modified": "2026-12-12T15:42:03.367Z",
           "locked": false
         },
         "meritFunction": [],
-        "semidiaOverrides": {
-          "p:Stop-1|stop": "0.2197453792308598",
-          "p:Lens-1|front": 0.9,
-          "p:Lens-1|back": 0.9,
-          "p:Lens-2|front": 0.6,
-          "p:Lens-2|back": 0.35,
-          "p:Lens-3|front": 0.5,
-          "p:Lens-3|back": 0.3,
-          "p:Lens-4|front": 0.35,
-          "p:Lens-4|back": 0.35,
-          "p:Lens-5|front": 0.35,
-          "p:Lens-5|back": 0.35,
-          "p:Lens-6|front": 0.35,
-          "p:Lens-6|back": 0.35,
-          "p:Lens-7|front": 0.4,
-          "p:Lens-7|back": 0.4
-        },
         "opticalSurfaces": [],
         "opticalSubsystems": [
           {
             "id": "sequential",
             "source": "rows",
-            "name": "Exact sequential optics",
+            "name": "Retrofocus",
             "visible": true,
             "pathId": "main",
             "positionMm": [
@@ -1019,10 +1082,113 @@
             ]
           }
         ],
-        "designConnections": []
+        "designConnections": [],
+        "sourceSets": [
+          {
+            "id": "source-default",
+            "label": "Default source",
+            "rows": [
+              {
+                "id": 1,
+                "wavelength": 0.475,
+                "weight": 1,
+                "primary": "",
+                "angle": 0
+              },
+              {
+                "id": 2,
+                "wavelength": 0.5875618,
+                "weight": 1,
+                "primary": "Primary Wavelength",
+                "angle": 0
+              },
+              {
+                "id": 3,
+                "wavelength": 0.6562725,
+                "weight": 1,
+                "primary": "",
+                "angle": 0
+              }
+            ]
+          }
+        ],
+        "fieldSets": [
+          {
+            "id": "field-default",
+            "label": "Default field",
+            "rows": [
+              {
+                "id": 1,
+                "enabled": true,
+                "xHeightAngle": 0,
+                "yHeightAngle": 0,
+                "position": "ImageHeight",
+                "angle": 0
+              },
+              {
+                "id": 2,
+                "enabled": true,
+                "xHeightAngle": 0,
+                "yHeightAngle": 0.14338673864092147,
+                "position": "ImageHeight",
+                "angle": 0
+              },
+              {
+                "id": 3,
+                "enabled": true,
+                "xHeightAngle": 0,
+                "yHeightAngle": 0.28677347728184294,
+                "position": "ImageHeight",
+                "angle": 0
+              },
+              {
+                "id": 4,
+                "enabled": true,
+                "xHeightAngle": 0,
+                "yHeightAngle": 0.4301602159227644,
+                "position": "ImageHeight",
+                "angle": 0
+              },
+              {
+                "id": 5,
+                "enabled": true,
+                "xHeightAngle": 0,
+                "yHeightAngle": 0.5735469545636859,
+                "position": "ImageHeight",
+                "angle": 0
+              },
+              {
+                "id": 6,
+                "enabled": true,
+                "xHeightAngle": 0,
+                "yHeightAngle": 0.7169336932046073,
+                "position": "ImageHeight",
+                "angle": 0
+              },
+              {
+                "id": 7,
+                "enabled": true,
+                "xHeightAngle": 0,
+                "yHeightAngle": 0.8603204318455288,
+                "position": "ImageHeight",
+                "angle": 0
+              },
+              {
+                "id": 8,
+                "enabled": true,
+                "xHeightAngle": 0,
+                "yHeightAngle": 1.0037071704864502,
+                "position": "ImageHeight",
+                "angle": 0
+              }
+            ]
+          }
+        ],
+        "lensSectionInputs": []
       }
     ],
     "activeConfigId": 1,
-    "optimizationRules": {}
+    "optimizationRules": {},
+    "toleranceStudies": []
   }
 }

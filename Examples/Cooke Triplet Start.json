@@ -36,7 +36,7 @@
       "enabled": true,
       "position": "ImageHeight",
       "xHeightAngle": 0,
-      "yHeightAngle": 3.090472521826277,
+      "yHeightAngle": 3.090428571,
       "angle": 0
     },
     {
@@ -44,7 +44,7 @@
       "enabled": true,
       "position": "ImageHeight",
       "xHeightAngle": 0,
-      "yHeightAngle": 6.180945043652554,
+      "yHeightAngle": 6.180857143,
       "angle": 0
     },
     {
@@ -52,7 +52,7 @@
       "enabled": true,
       "position": "ImageHeight",
       "xHeightAngle": 0,
-      "yHeightAngle": 9.27141756547883,
+      "yHeightAngle": 9.271285714,
       "angle": 0
     },
     {
@@ -60,7 +60,7 @@
       "enabled": true,
       "position": "ImageHeight",
       "xHeightAngle": 0,
-      "yHeightAngle": 12.361890087305108,
+      "yHeightAngle": 12.361714286,
       "angle": 0
     },
     {
@@ -68,7 +68,7 @@
       "enabled": true,
       "position": "ImageHeight",
       "xHeightAngle": 0,
-      "yHeightAngle": 15.452362609131384,
+      "yHeightAngle": 15.452142857,
       "angle": 0
     },
     {
@@ -76,7 +76,7 @@
       "enabled": true,
       "position": "ImageHeight",
       "xHeightAngle": 0,
-      "yHeightAngle": 18.54283513095766,
+      "yHeightAngle": 18.542571429,
       "angle": 0
     },
     {
@@ -84,7 +84,7 @@
       "enabled": true,
       "position": "ImageHeight",
       "xHeightAngle": 0,
-      "yHeightAngle": 21.633307652783937,
+      "yHeightAngle": 21.633,
       "angle": 0
     }
   ],
@@ -205,7 +205,7 @@
       "target": 0,
       "tol": 0,
       "weight": 1,
-      "rationale": "像高 3.0905 mm・F線のRMSスポット半径を小さくする",
+      "rationale": "像高 3.0904 mm・F線のRMSスポット半径を小さくする",
       "sqpRole": "objective"
     },
     {
@@ -224,7 +224,7 @@
       "target": 0,
       "tol": 0,
       "weight": 1,
-      "rationale": "像高 3.0905 mm・d線のRMSスポット半径を小さくする",
+      "rationale": "像高 3.0904 mm・d線のRMSスポット半径を小さくする",
       "sqpRole": "objective"
     },
     {
@@ -243,7 +243,7 @@
       "target": 0,
       "tol": 0,
       "weight": 1,
-      "rationale": "像高 3.0905 mm・C線のRMSスポット半径を小さくする",
+      "rationale": "像高 3.0904 mm・C線のRMSスポット半径を小さくする",
       "sqpRole": "objective"
     },
     {
@@ -319,7 +319,7 @@
       "target": 0,
       "tol": 0,
       "weight": 1,
-      "rationale": "像高 9.2714 mm・F線のRMSスポット半径を小さくする",
+      "rationale": "像高 9.2713 mm・F線のRMSスポット半径を小さくする",
       "sqpRole": "objective"
     },
     {
@@ -338,7 +338,7 @@
       "target": 0,
       "tol": 0,
       "weight": 1,
-      "rationale": "像高 9.2714 mm・d線のRMSスポット半径を小さくする",
+      "rationale": "像高 9.2713 mm・d線のRMSスポット半径を小さくする",
       "sqpRole": "objective"
     },
     {
@@ -357,7 +357,7 @@
       "target": 0,
       "tol": 0,
       "weight": 1,
-      "rationale": "像高 9.2714 mm・C線のRMSスポット半径を小さくする",
+      "rationale": "像高 9.2713 mm・C線のRMSスポット半径を小さくする",
       "sqpRole": "objective"
     },
     {
@@ -376,7 +376,7 @@
       "target": 0,
       "tol": 0,
       "weight": 1,
-      "rationale": "像高 12.3619 mm・F線のRMSスポット半径を小さくする",
+      "rationale": "像高 12.3617 mm・F線のRMSスポット半径を小さくする",
       "sqpRole": "objective"
     },
     {
@@ -395,7 +395,7 @@
       "target": 0,
       "tol": 0,
       "weight": 1,
-      "rationale": "像高 12.3619 mm・d線のRMSスポット半径を小さくする",
+      "rationale": "像高 12.3617 mm・d線のRMSスポット半径を小さくする",
       "sqpRole": "objective"
     },
     {
@@ -414,7 +414,7 @@
       "target": 0,
       "tol": 0,
       "weight": 1,
-      "rationale": "像高 12.3619 mm・C線のRMSスポット半径を小さくする",
+      "rationale": "像高 12.3617 mm・C線のRMSスポット半径を小さくする",
       "sqpRole": "objective"
     },
     {
@@ -433,7 +433,7 @@
       "target": 0,
       "tol": 0,
       "weight": 1,
-      "rationale": "像高 15.4524 mm・F線のRMSスポット半径を小さくする",
+      "rationale": "像高 15.4521 mm・F線のRMSスポット半径を小さくする",
       "sqpRole": "objective"
     },
     {
@@ -452,7 +452,7 @@
       "target": 0,
       "tol": 0,
       "weight": 1,
-      "rationale": "像高 15.4524 mm・d線のRMSスポット半径を小さくする",
+      "rationale": "像高 15.4521 mm・d線のRMSスポット半径を小さくする",
       "sqpRole": "objective"
     },
     {
@@ -471,7 +471,7 @@
       "target": 0,
       "tol": 0,
       "weight": 1,
-      "rationale": "像高 15.4524 mm・C線のRMSスポット半径を小さくする",
+      "rationale": "像高 15.4521 mm・C線のRMSスポット半径を小さくする",
       "sqpRole": "objective"
     },
     {
@@ -490,7 +490,7 @@
       "target": 0,
       "tol": 0,
       "weight": 1,
-      "rationale": "像高 18.5428 mm・F線のRMSスポット半径を小さくする",
+      "rationale": "像高 18.5426 mm・F線のRMSスポット半径を小さくする",
       "sqpRole": "objective"
     },
     {
@@ -509,7 +509,7 @@
       "target": 0,
       "tol": 0,
       "weight": 1,
-      "rationale": "像高 18.5428 mm・d線のRMSスポット半径を小さくする",
+      "rationale": "像高 18.5426 mm・d線のRMSスポット半径を小さくする",
       "sqpRole": "objective"
     },
     {
@@ -528,7 +528,7 @@
       "target": 0,
       "tol": 0,
       "weight": 1,
-      "rationale": "像高 18.5428 mm・C線のRMSスポット半径を小さくする",
+      "rationale": "像高 18.5426 mm・C線のRMSスポット半径を小さくする",
       "sqpRole": "objective"
     },
     {
@@ -547,7 +547,7 @@
       "target": 0,
       "tol": 0,
       "weight": 1,
-      "rationale": "像高 21.6333 mm・F線のRMSスポット半径を小さくする",
+      "rationale": "像高 21.6330 mm・F線のRMSスポット半径を小さくする",
       "sqpRole": "objective"
     },
     {
@@ -566,7 +566,7 @@
       "target": 0,
       "tol": 0,
       "weight": 1,
-      "rationale": "像高 21.6333 mm・d線のRMSスポット半径を小さくする",
+      "rationale": "像高 21.6330 mm・d線のRMSスポット半径を小さくする",
       "sqpRole": "objective"
     },
     {
@@ -585,7 +585,7 @@
       "target": 0,
       "tol": 0,
       "weight": 1,
-      "rationale": "像高 21.6333 mm・C線のRMSスポット半径を小さくする",
+      "rationale": "像高 21.6330 mm・C線のRMSスポット半径を小さくする",
       "sqpRole": "objective"
     },
     {
@@ -634,7 +634,7 @@
             "enabled": true,
             "position": "ImageHeight",
             "xHeightAngle": 0,
-            "yHeightAngle": 3.090472521826277,
+            "yHeightAngle": 3.090428571,
             "angle": 0
           },
           {
@@ -642,7 +642,7 @@
             "enabled": true,
             "position": "ImageHeight",
             "xHeightAngle": 0,
-            "yHeightAngle": 6.180945043652554,
+            "yHeightAngle": 6.180857143,
             "angle": 0
           },
           {
@@ -650,7 +650,7 @@
             "enabled": true,
             "position": "ImageHeight",
             "xHeightAngle": 0,
-            "yHeightAngle": 9.27141756547883,
+            "yHeightAngle": 9.271285714,
             "angle": 0
           },
           {
@@ -658,7 +658,7 @@
             "enabled": true,
             "position": "ImageHeight",
             "xHeightAngle": 0,
-            "yHeightAngle": 12.361890087305108,
+            "yHeightAngle": 12.361714286,
             "angle": 0
           },
           {
@@ -666,7 +666,7 @@
             "enabled": true,
             "position": "ImageHeight",
             "xHeightAngle": 0,
-            "yHeightAngle": 15.452362609131384,
+            "yHeightAngle": 15.452142857,
             "angle": 0
           },
           {
@@ -674,7 +674,7 @@
             "enabled": true,
             "position": "ImageHeight",
             "xHeightAngle": 0,
-            "yHeightAngle": 18.54283513095766,
+            "yHeightAngle": 18.542571429,
             "angle": 0
           },
           {
@@ -682,7 +682,7 @@
             "enabled": true,
             "position": "ImageHeight",
             "xHeightAngle": 0,
-            "yHeightAngle": 21.633307652783937,
+            "yHeightAngle": 21.633,
             "angle": 0
           }
         ],
@@ -1032,7 +1032,7 @@
                 "enabled": true,
                 "position": "ImageHeight",
                 "xHeightAngle": 0,
-                "yHeightAngle": 3.090472521826277,
+                "yHeightAngle": 3.090428571,
                 "angle": 0
               },
               {
@@ -1040,7 +1040,7 @@
                 "enabled": true,
                 "position": "ImageHeight",
                 "xHeightAngle": 0,
-                "yHeightAngle": 6.180945043652554,
+                "yHeightAngle": 6.180857143,
                 "angle": 0
               },
               {
@@ -1048,7 +1048,7 @@
                 "enabled": true,
                 "position": "ImageHeight",
                 "xHeightAngle": 0,
-                "yHeightAngle": 9.27141756547883,
+                "yHeightAngle": 9.271285714,
                 "angle": 0
               },
               {
@@ -1056,7 +1056,7 @@
                 "enabled": true,
                 "position": "ImageHeight",
                 "xHeightAngle": 0,
-                "yHeightAngle": 12.361890087305108,
+                "yHeightAngle": 12.361714286,
                 "angle": 0
               },
               {
@@ -1064,7 +1064,7 @@
                 "enabled": true,
                 "position": "ImageHeight",
                 "xHeightAngle": 0,
-                "yHeightAngle": 15.452362609131384,
+                "yHeightAngle": 15.452142857,
                 "angle": 0
               },
               {
@@ -1072,7 +1072,7 @@
                 "enabled": true,
                 "position": "ImageHeight",
                 "xHeightAngle": 0,
-                "yHeightAngle": 18.54283513095766,
+                "yHeightAngle": 18.542571429,
                 "angle": 0
               },
               {
@@ -1080,7 +1080,7 @@
                 "enabled": true,
                 "position": "ImageHeight",
                 "xHeightAngle": 0,
-                "yHeightAngle": 21.633307652783937,
+                "yHeightAngle": 21.633,
                 "angle": 0
               }
             ]

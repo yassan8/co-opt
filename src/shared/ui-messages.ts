@@ -1,6 +1,5 @@
 // English source labels and their Japanese interface equivalents.
 export const uiMessages: Record<string, string> = {
-  "Original colours": "標準（従来の配色）",
   "False colour": "疑似カラー",
   "Visible spectrum": "波長色（可視光の近似）",
   "Aberration colours": "収差図の配色",
