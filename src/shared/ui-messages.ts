@@ -1,5 +1,10 @@
 // English source labels and their Japanese interface equivalents.
 export const uiMessages: Record<string, string> = {
+  "Invalid MTF input": "視野、波長、空間周波数、サンプリングの設定を確認してください。",
+  "Unreachable image height": "指定した像高に主光線が届きません。",
+  "Invalid transmitted pupil": "透過した瞳からMTFを計算できません。",
+  "Chief missed the requested image height": "主光線が指定した像高から外れています。",
+  "Insufficient transmitted pupil": "瞳を通過した光線が不足しています。",
   "Through-Focus Spot produced no plottable spot points on the image surface.": "像面に表示できるスポットがありません。",
   "Native Rust Spot result is empty": "スポットの計算結果が空です。",
   "Native Spot Diagram produced no plottable points.": "スポット図に表示できる点がありません。",

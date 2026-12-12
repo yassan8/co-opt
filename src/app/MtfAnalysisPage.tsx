@@ -1,9 +1,9 @@
 import { analysisProgress } from '../shared/analysis-language';
-import { trackAnalysisRun } from '../shared/analysis-result';
+import { recordAnalysisResult, trackAnalysisRun } from '../shared/analysis-result';
 import { primaryTraceRows } from '../../data/optical-subsystems';
 import { uiText, analysisChoice } from '../shared/ui-language';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { runNativeFieldMtfMap } from '../../src/desktop/ipc/client.ts';
+import { runNativeFieldMtfMap, runPhysicalMtf } from '../../src/desktop/ipc/client.ts';
 import { isTauriRuntime } from '../../src/desktop/runtime.ts';
 import { isRotationallySymmetricIdealThinLensOnlySystem } from '../../utils/ideal-thin-lens.ts';
 import {
@@ -1612,9 +1612,77 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
     }
   }, [w, wavelength, objectIdx, sampling, removePtd, freq1, freq2, freq3, fieldMin, fieldMax, fieldSteps, mtfMethod, setProgress, hideProgress]);
 
-  const handleCompute = type === 'mtf' ? handleComputeMtf
-    : type === 'through-focus-mtf' ? handleComputeThroughFocusMtf
-      : handleComputeFieldMtf;
+  const handleCompute = async () => {
+    if (type === 'through-focus-mtf') return handleComputeThroughFocusMtf();
+    const { opticalSystemRows, sourceRows, objectRows } = getRowsFromWindow(getBestAnalysisWindow());
+    if (mtfMethod !== 'hopkins-tcc' || isIdealParaxialOnlySystem(opticalSystemRows)) {
+      return type === 'mtf' ? handleComputeMtf() : handleComputeFieldMtf();
+    }
+    const container = chartRef.current;
+    if (!container) return;
+    container.replaceChildren();
+    setErrorMsg('');
+    setProgress(5, 'Computing via Rust...');
+    try {
+      const spectrum = buildWeightedWavelengthEntries(wavelength, sourceRows, getPrimaryWavelength());
+      const label = spectrum.length > 1 ? 'Weighted Composite' : spectrum[0].label;
+      const grid = Number(sampling);
+      const fieldSweep = type === 'field-mtf';
+      const axis = getAxisInfo();
+      const frequencies = fieldSweep ? [Number(freq1), Number(freq2), Number(freq3)]
+        : Array.from({ length: 21 }, (_, i) => Number(maxFreq) * i / 20);
+      const traces: any[] = [];
+      const line = (x: number[], y: number[], name: string, color: string, dotted = false) => {
+        traces.push({ x, y, name, type: 'scatter', mode: 'lines',
+          line: { color, width: 2, dash: dotted ? 'dot' : 'solid' } });
+      };
+      let output;
+      if (fieldSweep) {
+        const result = await runNativeFieldMtfMap({
+          opticalSystemRows, sourceRows, objectRows, fieldAxisMode: axis.mode,
+          fieldMin: Number(fieldMin), fieldMax: Number(fieldMax), steps: Number(fieldSteps),
+          samplingSize: grid, method: mtfMethod,
+          wavelengths: spectrum.map(s => s.wavelength), weights: spectrum.map(s => s.weight),
+          firstFrequencyLpmm: frequencies[0], secondFrequencyLpmm: frequencies[1],
+          thirdFrequencyLpmm: frequencies[2],
+          opdDisplayMode: removePtd ? 'pistonTiltDefocusRemoved' : 'pistonTiltRemoved',
+        });
+        const { xAxis, points } = result;
+        if (!points?.length) throw new Error('Field MTF did not produce valid data');
+        frequencies.forEach((f, i) => {
+          const color = ['#1d4ed8', '#d97706', '#059669'][i];
+          const suffix = `${f.toFixed(1)} lp/mm (${label})`;
+          line(xAxis, points.map(p => p.tangential[i]), 'Meridional ' + suffix, color, true);
+          line(xAxis, points.map(p => p.sagittal[i]), 'Sagittal ' + suffix, color);
+        });
+        output = result;
+      } else {
+        const [p] = await runPhysicalMtf(opticalSystemRows, sourceRows,
+          [objectRows[Number(objectIdx)]], spectrum, frequencies, grid, removePtd);
+        line(frequencies, p.tangential, `Meridional (${label})`, '#1d4ed8', true);
+        line(frequencies, p.sagittal, `Sagittal (${label})`, '#dc2626');
+        if (showDiffLimit) {
+          line(frequencies, p.idealTangential, 'Meridional (Diffraction Limit)', '#64748b', true);
+          line(frequencies, p.idealSagittal, 'Sagittal (Diffraction Limit)', '#64748b');
+        }
+        output = { backend: p.backend, points: [p], xAxis: frequencies };
+      }
+      setProgress(90, 'Rendering...');
+      await (window as any).OpticsChart.render(container, traces, {
+        title: fieldSweep ? frequencies.join(' / ') + ' lp/mm' : '',
+        xaxis: { title: fieldSweep ? axis.label : 'Spatial frequency (lp/mm)' },
+        yaxis: { title: 'MTF', range: [0, 1.05] },
+        margin: { l: 60, r: 20, t: 40, b: 50 }, showlegend: true,
+      }, { responsive: true, displayModeBar: 'hover' });
+      recordAnalysisResult(type, { ...output, frequencies, spectrum, grid, removeDefocus: removePtd });
+    } catch (err: any) {
+      const reason = String(err?.message ?? err);
+      setErrorMsg(reason.replace(/: ([^:]+)(: .*)?$/, (_, message, detail) =>
+        ': ' + uiText(message) + (detail || '')));
+    } finally {
+      hideProgress();
+    }
+  };
 
   // ─── Render ────────────────────────────────────────────────────────────────
 

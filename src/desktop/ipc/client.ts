@@ -99,7 +99,7 @@ import type {
 import type { InvokeRequestEnvelope } from "../../shared/contracts/ipc";
 import { isTauriRuntime } from "../runtime";
 import { asphericSag } from "../../../raytracing/core/ray-tracing.ts";
-import { getRefractiveIndex as getParaxialRefractiveIndex } from "../../../raytracing/core/ray-paraxial.ts";
+import { calculateFocalLength, getRefractiveIndex as getParaxialRefractiveIndex } from "../../../raytracing/core/ray-paraxial.ts";
 import {
   getIdealThinLensFocalPair,
   hasAnamorphicIdealThinLens,
@@ -5303,6 +5303,55 @@ export async function runNativeThroughFocusMtfMap(
   );
 }
 
+type PhysicalSpectrum = Array<{ wavelength: number; weight: number }>;
+type MtfPoint = {
+  backend: string; field: number[]; object: number[]; referenceHit: number[] | null;
+  lines: Array<{ wavelengthUm: number; chief: number[]; hits: number; samples: number; mtf: number[][] }>;
+  tangential: number[]; sagittal: number[]; idealTangential: number[]; idealSagittal: number[];
+};
+
+// Frequency sweeps and field sweeps differ only in which axis is plotted.
+// Solve the field once per point in Rust and preserve that object for all colours.
+export async function runPhysicalMtf(
+  rows: any[], source: any[], fields: any[], spectrum: PhysicalSpectrum,
+  frequencies: number[], grid: number, removeDefocus: boolean,
+): Promise<MtfPoint[]> {
+  if (!fields.length || !spectrum.length || rows.length < 2 || !frequencies.length ||
+      !frequencies.every(f => Number.isFinite(f) && f >= 0) || !Number.isInteger(grid) || grid < 4) {
+    throw new Error("Invalid MTF input");
+  }
+  const primary = getPrimaryWavelengthUm(source, spectrum[0].wavelength);
+  const infinite = /inf|∞/i.test(String(rows[0]?.thickness ?? rows[0]?.Thickness));
+  const focal = infinite ? calculateFocalLength(rows, primary) : null;
+  const fl = Number(focal?.average ?? focal);
+  const jobs = fields.map((row, fieldIndex) => {
+    const target = row?.__cooptImageHeightTarget;
+    const tag = String(row?.__cooptOriginalPosition ?? row?.position ?? row?.object ?? row?.objectType ?? "").toLowerCase();
+    const position = target || tag.includes("imageheight") ? "ImageHeight" :
+      tag.includes("angle") || (!tag && infinite) ? "Angle" : "Rectangle";
+    const field = ["x", "y"].map(key => Number(target?.[key] ?? row?.[key+"HeightAngle"] ??
+      row?.["object "+key] ?? row?.[key+"Height"] ?? row?.[key] ?? 0));
+    const seed = field.map(h => infinite && fl ? Math.atan(h/fl)*180/Math.PI : 0);
+    return { field, position, seed, zeroPadTo: grid, meta: { fieldIndex } };
+  });
+  const resolve = (wavelength: number) => ({ wavelength, rows: enrichRowsWithResolvedRindex(rows, wavelength) });
+  const physicalMtf = {
+    reference: resolve(primary), lines: spectrum.map(s => ({ ...resolve(s.wavelength), weight: s.weight })),
+    surface: rows.length - 1, infinite, grid, frequencies, removeDefocus,
+  };
+  const { results } = await runMtfBatchViaWasmWorkerPool({ shared: { physicalMtf }, jobs, forceWorker: true });
+  const byIndex = new Map<number, any>(results.map((r: any) => [r.meta?.fieldIndex ?? r.jobIndex, r]));
+  return jobs.map((job, i) => {
+    const p = byIndex.get(i);
+    if (p?.backend !== "rust-physical-pupil" || p.lines?.length !== spectrum.length ||
+        ![p.tangential,p.sagittal,p.idealTangential,p.idealSagittal].every(a =>
+          Array.isArray(a) && a.length === frequencies.length && a.every(Number.isFinite))) {
+      throw new Error(`MTF (${job.field.join(", ")}): ${p?.error || "Invalid transmitted pupil"}`);
+    }
+    return p;
+  });
+}
+
 export async function runNativeFieldMtfMap(
   payload: NativeFieldMtfMapRequest,
 ): Promise<NativeFieldMtfMapResponse> {
@@ -5490,6 +5539,33 @@ export async function runNativeFieldMtfMap(
     const position = String(row?.__cooptOriginalPosition ?? row?.position ?? row?.object ?? row?.objectType ?? "").trim().toLowerCase();
     return position === "imageheight";
   };
+
+  if (mtfMethod === "hopkins-tcc" && !isIdealParaxialOnlyNativeOpdSystem(opticalSystemRows)) {
+    const position = normalizedInputObjectRows.some((_, i) => isImageHeightObject(i))
+      ? "ImageHeight" : axisMode === "angle" ? "Angle" : "Rectangle";
+    const fields = sampleFromObjectRows ? normalizedInputObjectRows : syntheticXAxis.map(yHeightAngle =>
+      ({ position, xHeightAngle: 0, yHeightAngle }));
+    const frequencies = [firstFrequencyLpmm, secondFrequencyLpmm, thirdFrequencyLpmm];
+    const spectrum = wavelengths.map((wavelength, i) => {
+      const row = (sourceRows as any[]).find(r => Number(r?.wavelength) === wavelength);
+      const weight = Number(payload.weights?.[i] ?? row?.weight);
+      return { wavelength, weight: weight > 0 ? weight : 1 };
+    });
+    const points = await runPhysicalMtf(opticalSystemRows, sourceRows, fields, spectrum,
+      frequencies, samplingSize, opdDisplayMode === "pistonTiltDefocusRemoved");
+    const xAxis = sampleFromObjectRows ? points.map(p => p.field[1]) : syntheticXAxis;
+    const series = wavelengths.map((wavelengthUm, i) => {
+      const curve = (axis: number, j: number) => points.map(p => p.lines[i].mtf[axis][j]);
+      return {
+        wavelengthUm, label: `${(wavelengthUm*1000).toFixed(1)}nm`,
+        meridionalFirst: curve(0,0), sagittalFirst: curve(1,0),
+        meridionalSecond: curve(0,1), sagittalSecond: curve(1,1),
+        meridionalThird: curve(0,2), sagittalThird: curve(1,2),
+      };
+    });
+    return { backend: "rust-physical-pupil", xAxis, axisMode, series, points,
+      message: "Field MTF from complex pupil transfer" };
+  }
 
   const getFieldValueFromObjectRow = (row: any): number => {
     const setting = buildTransverseFieldSettingsFromObjectRows([row])?.[0] || {};
