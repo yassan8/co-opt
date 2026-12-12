@@ -186,6 +186,7 @@ type RayGenerationOptions = {
     precomputedSurfaceOrigins?: any[];
     crossType?: 'vertical' | 'horizontal' | 'both';
     exactCrossBeamSampling?: boolean;
+    fitLayoutPupil?: boolean;
     displayAxisAlignedSampling?: boolean;
     skipImageHeightTsValidation?: boolean;
     imageHeightValidationTraceBackend?: 'ts' | 'rust';
@@ -321,6 +322,7 @@ function buildRayStartGenerationCacheKey(obj, opticalSystemRows, rayCount, apert
         rectangleAsAngleWhenInfinite: options?.rectangleAsAngleWhenInfinite,
         crossType: options?.crossType,
         exactCrossBeamSampling: options?.exactCrossBeamSampling,
+        fitLayoutPupil: options?.fitLayoutPupil,
         displayAxisAlignedSampling: options?.displayAxisAlignedSampling,
         skipImageHeightTsValidation: options?.skipImageHeightTsValidation,
         imageHeightValidationTraceBackend: options?.imageHeightValidationTraceBackend,
@@ -1248,6 +1250,88 @@ function generateCenteredGridOffsets(rayCount, halfExtent) {
     }
 
     return selected.slice(0, rayCount);
+}
+
+type StopOffset = { offsetU: number; offsetV: number };
+
+/**
+ * Fit a layout cross to the transmitted pupil, independently on each side
+ * of the chief. Updates the display offsets in place to match the returned
+ * origins. Neither the aperture nor the incident direction changes.
+ */
+function fitLayoutStopCross(
+    offsets: StopOffset[], origin: Vec3, dir: Vec3,
+    center: Vec3, u: Vec3, v: Vec3, stop: number, image: number,
+    rows: any[], wavelength: number, backend: 'ts' | 'rust', tolerance: number,
+): Array<Vec3 | null> {
+    const solve = (samples: StopOffset[]): Array<Vec3 | null> => {
+        const targets = samples.map(({ offsetU: a, offsetV: b }) => ({
+            x: center.x + a * u.x + b * v.x,
+            y: center.y + a * u.y + b * v.y,
+            z: center.z + a * u.z + b * v.z,
+        }));
+        // Seed at the chief: a stop radius is not an entrance pupil radius.
+        const starts = solveRayOriginsToStopPointsFastBatch(
+            samples.map(() => origin), samples.map(() => dir), targets, stop, rows, wavelength, backend, tolerance,
+        );
+        const rays = starts.map(pos => ({ pos, dir, wavelength }));
+        const hits = traceRayHitPointBatchForRender(rows, rays, 1, stop, backend);
+        const imageHits = traceRayHitPointBatchForRender(rows, rays, 1, image, backend);
+        // A failed solve can return its last iterate. Require a real stop
+        // intercept at the requested point as well as a hit at the image.
+        return starts.map((pos, i) => {
+            const hit = hits?.[i], target = targets[i];
+            if (!hit || !imageHits?.[i]) return null;
+            const error = Math.hypot(hit.x - target.x, hit.y - target.y, hit.z - target.z);
+            return error <= Math.max(2 * tolerance, 1e-6) ? pos : null;
+        });
+    };
+
+    const sideOf = ({ offsetU, offsetV }: StopOffset) =>
+        offsetU ? (offsetU > 0 ? '+u' : '-u') : offsetV ? (offsetV > 0 ? '+v' : '-v') : null;
+    const scale = (p: StopOffset, s: number) => ({ offsetU: p.offsetU * s, offsetV: p.offsetV * s });
+    const bounds = new Map<string, { edge: number; lo: number; hi: number; trial: number }>();
+    const result: Array<Vec3 | null> = offsets.map(() => null);
+    offsets.forEach((p, i) => {
+        const side = sideOf(p);
+        if (!side) { result[i] = origin; return; }
+        const previous = bounds.get(side);
+        const edge = previous && offsets[previous.edge];
+        if (!edge || Math.hypot(p.offsetU, p.offsetV) > Math.hypot(edge.offsetU, edge.offsetV)) {
+            bounds.set(side, { edge: i, lo: 0, hi: 1, trial: 1 });
+        }
+    });
+
+    // Test the physical rim first. Bisect only clipped sides to 1/1024
+    // of the stop radius and reuse each successful marginal ray.
+    let pending = [...bounds.values()];
+    for (let i = 0; i <= 10 && pending.length; i++) {
+        const starts = solve(pending.map(b => scale(offsets[b.edge], b.trial)));
+        pending = pending.filter((b, j) => {
+            if (starts[j]) {
+                result[b.edge] = starts[j];
+                b.lo = b.trial;
+            } else {
+                b.hi = b.trial;
+            }
+            b.trial = (b.lo + b.hi) / 2;
+            return b.lo < 1;
+        });
+    }
+
+    const interior: number[] = [];
+    offsets.forEach((p, i) => {
+        const side = sideOf(p);
+        const bound = side && bounds.get(side);
+        if (!bound || !bound.lo) return;
+        offsets[i] = scale(p, bound.lo);
+        if (i !== bound.edge) interior.push(i);
+    });
+    if (interior.length) {
+        const starts = solve(interior.map(i => offsets[i]));
+        interior.forEach((index, i) => { result[index] = starts[i]; });
+    }
+    return result;
 }
 
 function generateUniformCrossOffsets(rayCount, halfExtent, crossType: 'vertical' | 'horizontal' | 'both') {
@@ -4122,7 +4206,7 @@ export function generateRayStartPointsForObject(obj, opticalSystemRows, rayCount
             aimThroughStop: true,
             useChiefRayAnalysis: true,
             allowStopBasedOriginSolve: true,
-            originSolveTraceBackend: 'rust',
+            originSolveTraceBackend: 'rust' as const,
             strictChiefDirectionSolve: true,
             targetSurfaceIndex: Number.isInteger(imageSurfaceIndex) ? imageSurfaceIndex : enhancedOptions?.targetSurfaceIndex,
         };
@@ -5195,7 +5279,11 @@ function generateRaysForAngleObject(obj, opticalSystemRows, rayCount, pattern, a
         // appear ineffective. ImageHeight is the only mode that intentionally carries an
         // explicit chief-ray direction override from its solve result.
         let chiefDirUsed = chiefDirOverride || chiefDir;
-        if (chiefDirOverride && aimThroughStop && chiefRayOrigin && stopSurfaceCenter3d && Number.isInteger(stopSurfaceIndex)) {
+        // For an infinite ImageHeight field the inverse solve already fixed
+        // the incident direction. Re-aim only origins, never the field angle.
+        const fitLayoutPupil = options?.fitLayoutPupil === true && hasImageHeightChiefRayOverride
+            && options?.exactCrossBeamSampling === true && isInfiniteObject && aimThroughStop;
+        if (!fitLayoutPupil && chiefDirOverride && aimThroughStop && chiefRayOrigin && stopSurfaceCenter3d && Number.isInteger(stopSurfaceIndex)) {
             const useStrictChiefDirectionSolve = options?.strictChiefDirectionSolve === true;
             const chiefDirectionTraceBackend = originSolveTraceBackend;
             const refinedChiefDir = solveRayDirectionToStopPointFast(
@@ -5539,6 +5627,13 @@ function generateRaysForAngleObject(obj, opticalSystemRows, rayCount, pattern, a
                 if (!(shouldSolveOriginsThroughStop && stopPlaneCenter3d && Number.isInteger(stopConfig?.index))) {
                     return null;
                 }
+                if (fitLayoutPupil && Number.isInteger(targetSurfaceIndex)) {
+                    return fitLayoutStopCross(offsets, emissionOrigin, unitChief,
+                        stopPlaneCenter3d, targetOffsetUAxis, targetOffsetVAxis,
+                        stopConfig.index, targetSurfaceIndex, opticalSystemRows,
+                        options.wavelength ?? options.wavelengthUm ?? 0.5876,
+                        originSolveTraceBackend, Math.min(1e-7, rimInset / 4));
+                }
                 const initialOrigins = offsets.map((coord) => ({
                     x: emissionOrigin.x + coord.offsetU * startOffsetUAxis.x + coord.offsetV * startOffsetVAxis.x,
                     y: emissionOrigin.y + coord.offsetU * startOffsetUAxis.y + coord.offsetV * startOffsetVAxis.y,
@@ -5611,6 +5706,7 @@ function generateRaysForAngleObject(obj, opticalSystemRows, rayCount, pattern, a
                         return;
                     }
                     const solved = Array.isArray(solvedOriginsBatch) ? solvedOriginsBatch[index] : null;
+                    if (fitLayoutPupil && !solved) return;
                     if (solved && Number.isFinite(solved.x) && Number.isFinite(solved.y) && Number.isFinite(solved.z)) {
                         const anchoredSolved = anchorStartToChiefEmissionPlane({ x: solved.x, y: solved.y, z: solved.z });
                         rayStartData.push({

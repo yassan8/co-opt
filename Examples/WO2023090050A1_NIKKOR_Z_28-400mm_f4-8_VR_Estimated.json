@@ -35,20 +35,68 @@
       "id": 2,
       "position": "ImageHeight",
       "xHeightAngle": 0,
-      "yHeightAngle": 21.6,
+      "yHeightAngle": 3.090428571,
+      "angle": 0,
+      "enabled": true
+    },
+    {
+      "id": 3,
+      "position": "ImageHeight",
+      "xHeightAngle": 0,
+      "yHeightAngle": 6.180857143,
+      "angle": 0,
+      "enabled": true
+    },
+    {
+      "id": 4,
+      "position": "ImageHeight",
+      "xHeightAngle": 0,
+      "yHeightAngle": 9.271285714,
+      "angle": 0,
+      "enabled": true
+    },
+    {
+      "id": 5,
+      "position": "ImageHeight",
+      "xHeightAngle": 0,
+      "yHeightAngle": 12.361714286,
+      "angle": 0,
+      "enabled": true
+    },
+    {
+      "id": 6,
+      "position": "ImageHeight",
+      "xHeightAngle": 0,
+      "yHeightAngle": 15.452142857,
+      "angle": 0,
+      "enabled": true
+    },
+    {
+      "id": 7,
+      "position": "ImageHeight",
+      "xHeightAngle": 0,
+      "yHeightAngle": 18.542571429,
+      "angle": 0,
+      "enabled": true
+    },
+    {
+      "id": 8,
+      "position": "ImageHeight",
+      "xHeightAngle": 0,
+      "yHeightAngle": 21.633,
       "angle": 0,
       "enabled": true
     }
   ],
   "systemData": {
-    "referenceFocalLength": "387.901",
-    "entrancePupilDiameterMm": 47.0753640776699,
-    "paraxialWorkingFNumber": 8.24
+    "referenceFocalLength": "28.873",
+    "entrancePupilDiameterMm": 7.008009708737864,
+    "paraxialWorkingFNumber": 4.12
   },
   "systemRequirements": [],
   "meritFunction": [],
   "configurations": {
-    "activeConfigId": "3",
+    "activeConfigId": "1",
     "configurations": [
       {
         "id": "1",
@@ -90,7 +138,55 @@
             "id": 2,
             "position": "ImageHeight",
             "xHeightAngle": 0,
-            "yHeightAngle": 21.6,
+            "yHeightAngle": 3.090428571,
+            "angle": 0,
+            "enabled": true
+          },
+          {
+            "id": 3,
+            "position": "ImageHeight",
+            "xHeightAngle": 0,
+            "yHeightAngle": 6.180857143,
+            "angle": 0,
+            "enabled": true
+          },
+          {
+            "id": 4,
+            "position": "ImageHeight",
+            "xHeightAngle": 0,
+            "yHeightAngle": 9.271285714,
+            "angle": 0,
+            "enabled": true
+          },
+          {
+            "id": 5,
+            "position": "ImageHeight",
+            "xHeightAngle": 0,
+            "yHeightAngle": 12.361714286,
+            "angle": 0,
+            "enabled": true
+          },
+          {
+            "id": 6,
+            "position": "ImageHeight",
+            "xHeightAngle": 0,
+            "yHeightAngle": 15.452142857,
+            "angle": 0,
+            "enabled": true
+          },
+          {
+            "id": 7,
+            "position": "ImageHeight",
+            "xHeightAngle": 0,
+            "yHeightAngle": 18.542571429,
+            "angle": 0,
+            "enabled": true
+          },
+          {
+            "id": 8,
+            "position": "ImageHeight",
+            "xHeightAngle": 0,
+            "yHeightAngle": 21.633,
             "angle": 0,
             "enabled": true
           }
@@ -1315,7 +1411,55 @@
             "id": 2,
             "position": "ImageHeight",
             "xHeightAngle": 0,
-            "yHeightAngle": 21.6,
+            "yHeightAngle": 3.090428571,
+            "angle": 0,
+            "enabled": true
+          },
+          {
+            "id": 3,
+            "position": "ImageHeight",
+            "xHeightAngle": 0,
+            "yHeightAngle": 6.180857143,
+            "angle": 0,
+            "enabled": true
+          },
+          {
+            "id": 4,
+            "position": "ImageHeight",
+            "xHeightAngle": 0,
+            "yHeightAngle": 9.271285714,
+            "angle": 0,
+            "enabled": true
+          },
+          {
+            "id": 5,
+            "position": "ImageHeight",
+            "xHeightAngle": 0,
+            "yHeightAngle": 12.361714286,
+            "angle": 0,
+            "enabled": true
+          },
+          {
+            "id": 6,
+            "position": "ImageHeight",
+            "xHeightAngle": 0,
+            "yHeightAngle": 15.452142857,
+            "angle": 0,
+            "enabled": true
+          },
+          {
+            "id": 7,
+            "position": "ImageHeight",
+            "xHeightAngle": 0,
+            "yHeightAngle": 18.542571429,
+            "angle": 0,
+            "enabled": true
+          },
+          {
+            "id": 8,
+            "position": "ImageHeight",
+            "xHeightAngle": 0,
+            "yHeightAngle": 21.633,
             "angle": 0,
             "enabled": true
           }
@@ -2540,7 +2684,55 @@
             "id": 2,
             "position": "ImageHeight",
             "xHeightAngle": 0,
-            "yHeightAngle": 21.6,
+            "yHeightAngle": 3.090428571,
+            "angle": 0,
+            "enabled": true
+          },
+          {
+            "id": 3,
+            "position": "ImageHeight",
+            "xHeightAngle": 0,
+            "yHeightAngle": 6.180857143,
+            "angle": 0,
+            "enabled": true
+          },
+          {
+            "id": 4,
+            "position": "ImageHeight",
+            "xHeightAngle": 0,
+            "yHeightAngle": 9.271285714,
+            "angle": 0,
+            "enabled": true
+          },
+          {
+            "id": 5,
+            "position": "ImageHeight",
+            "xHeightAngle": 0,
+            "yHeightAngle": 12.361714286,
+            "angle": 0,
+            "enabled": true
+          },
+          {
+            "id": 6,
+            "position": "ImageHeight",
+            "xHeightAngle": 0,
+            "yHeightAngle": 15.452142857,
+            "angle": 0,
+            "enabled": true
+          },
+          {
+            "id": 7,
+            "position": "ImageHeight",
+            "xHeightAngle": 0,
+            "yHeightAngle": 18.542571429,
+            "angle": 0,
+            "enabled": true
+          },
+          {
+            "id": 8,
+            "position": "ImageHeight",
+            "xHeightAngle": 0,
+            "yHeightAngle": 21.633,
             "angle": 0,
             "enabled": true
           }
@@ -4147,7 +4339,7 @@
       "radius": 260.55354,
       "material": "AIR",
       "conic": 0,
-      "thickness": 85,
+      "thickness": 1.5,
       "semidia": 31.5,
       "comment": "Patent S5",
       "rindex": "",
@@ -4265,7 +4457,7 @@
       "radius": -75.10124,
       "material": "AIR",
       "conic": 0,
-      "thickness": 1.5,
+      "thickness": 35.508,
       "semidia": 11.5,
       "comment": "Patent S13",
       "rindex": "",
@@ -4280,7 +4472,7 @@
       "material": "AIR",
       "conic": 0,
       "thickness": 1.5,
-      "semidia": 8.890181865512371,
+      "semidia": 8.938475619191859,
       "comment": "Patent S14 / aperture stop",
       "rindex": "",
       "abbe": ""
@@ -4536,7 +4728,7 @@
       "radius": 22.58377,
       "material": "AIR",
       "conic": 0,
-      "thickness": 19.836,
+      "thickness": 21.059,
       "semidia": 11.0,
       "comment": "Patent S32",
       "rindex": "",
@@ -4592,7 +4784,7 @@
       "radius": -107.28268,
       "material": "AIR",
       "conic": 0,
-      "thickness": 54.831,
+      "thickness": 9.6,
       "semidia": 17.5,
       "comment": "Patent S36",
       "rindex": "",
@@ -4625,7 +4817,7 @@
       "radius": "INF",
       "material": "AIR",
       "conic": 0,
-      "thickness": 1.008,
+      "thickness": 1.057,
       "semidia": 22.0,
       "comment": "Patent S38",
       "rindex": "",
