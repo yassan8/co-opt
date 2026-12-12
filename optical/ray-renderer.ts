@@ -159,6 +159,7 @@ type RayStartDataArray = Array<any> & {
 };
 
 type RayGenerationOptions = {
+    onOptimizerLaunch?: (basis: number[], stop: number) => void;
     annularRingCount?: number;
     wavelengthUm?: number;
     wavelength?: number;
@@ -1518,6 +1519,18 @@ function isParaxialOnlyImageHeightModel(opticalSystemRows) {
 }
 
 export function traceChiefRayForAngleDetails(opticalSystemRows, angleXDeg, angleYDeg, imageSurfaceIndex, imageSurfaceInfo, wavelengthUm, precomputedContext: any = null, traceBackend: 'ts' | 'rust' = 'rust') {
+    // Newton refinement and its final check often request exactly the same
+    // direction. This cache lives for just one ImageHeight solve.
+    const memo = precomputedContext?.chiefTraces;
+    if (memo) {
+        const key = [traceBackend, angleXDeg, angleYDeg].join('|');
+        if (!memo.has(key)) {
+            memo.set(key, traceChiefRayForAngleDetails(opticalSystemRows, angleXDeg, angleYDeg,
+                imageSurfaceIndex, imageSurfaceInfo, wavelengthUm,
+                { ...precomputedContext, chiefTraces: null }, traceBackend));
+        }
+        return memo.get(key);
+    }
     if (traceBackend === 'rust') {
         const exact = traceImageHeightInfiniteChiefRayExactWithRust(
             opticalSystemRows,
@@ -3066,6 +3079,7 @@ export function convertImageHeightToEffectiveObject(
         const stopInfo = options?.precomputedStopInfo || findStopSurface(opticalSystemRows, surfaceOrigins);
         const stopCenter3d = options?.precomputedStopCenter3d || extractStopCenter3d(stopInfo);
         const imageHeightSolveContext = {
+            chiefTraces: angleSeeds ? new Map() : null,
             surfaceOrigins,
             stopInfo,
             stopCenter3d,
@@ -4057,7 +4071,7 @@ export function generateRayStartPointsForObject(obj, opticalSystemRows, rayCount
     const effectivePattern = (options && typeof options.pattern === 'string' && (options.pattern === 'grid' || options.pattern === 'annular'))
         ? options.pattern
         : rayEmissionPattern;
-    const cacheKey = buildRayStartGenerationCacheKey(
+    const cacheKey = options?.onOptimizerLaunch ? null : buildRayStartGenerationCacheKey(
         obj,
         opticalSystemRows,
         rayCount,
@@ -5422,6 +5436,15 @@ function generateRaysForAngleObject(obj, opticalSystemRows, rayCount, pattern, a
             const scaledStopRadius = stopSamplingRadius * pupilScale;
             const rimInset = scaledStopRadius * 1e-7;
             const halfExtentForExactCross = scaledStopRadius - rimInset;
+            // The optimizer uses the same ImageHeight solve and pupil basis as the diagram.
+            // Send one frame per field to WASM instead of allocating individual rays here.
+            if (options?.onOptimizerLaunch && (pattern === 'annular' || pattern === 'grid') && !useExactCrossBeamSampling
+                && shouldSolveOriginsThroughStop && stopPlaneCenter3d && !options.preserveChiefNormalEmissionPlane) {
+                const vectors = [emissionOrigin, unitChief, normalizeVector3(unitChief), stopPlaneCenter3d,
+                    startOffsetUAxis, startOffsetVAxis, targetOffsetUAxis, targetOffsetVAxis];
+                options.onOptimizerLaunch([...vectors.flatMap(v => [v.x, v.y, v.z]), halfExtent], stopConfig.index);
+                return [];
+            }
             const offsets = useExactCrossBeamSampling
                 ? generateUniformCrossOffsets(rayCount, halfExtentForExactCross, crossType)
                 : (pattern === 'annular'

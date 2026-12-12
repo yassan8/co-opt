@@ -12,6 +12,86 @@ export function requirementConstraintResiduals(op: string, current: number, targ
 
 type Bounds = { min?: number | null; max?: number | null } | undefined;
 
+// Select an inward difference at a box face. The denominator must be the
+// displacement actually evaluated, including for intervals narrower than h.
+export function boundedDifferenceStep(value: number, h: number, bounds: Bounds): number {
+    const forward = Math.max(0, (bounds?.max ?? Infinity) - value);
+    const backward = Math.max(0, value - (bounds?.min ?? -Infinity));
+    const step = forward >= h || forward >= backward ? Math.min(h, forward) : -Math.min(h, backward);
+    return (value + step) - value;
+}
+
+// Compare the predicted residual vector to the one actually evaluated. A
+// norm error above 20% of the remaining residual invalidates the local model.
+export function needsSqpRelinearization(base: number[], jacobian: number[][], step: number[], actual: number[]) {
+    let error2 = 0;
+    let norm2 = 0;
+    for (let i = 0; i < actual.length; i++) {
+        const predicted = jacobian[i].reduce((sum, slope, k) => sum + slope * step[k], base[i]);
+        error2 += (actual[i] - predicted) ** 2;
+        norm2 += actual[i] ** 2;
+    }
+    return error2 > 0.2 ** 2 * norm2;
+}
+
+// Add the violated box face encountered first on the way to the QP solution.
+// Re-solving keeps the other coordinates free to satisfy the active equations.
+// A dependent face leaves the last solvable direction for nonlinear restoration.
+export function solveBoxSqpStep<T extends {dx: number[]}>(
+    x: number[], bounds: Bounds[], activeRows: number[][], offsets: number[],
+    limits: { row: number[]; offset: number }[],
+    solve: (rows: number[][], offsets: number[]) => T | null,
+): T | null {
+    const rows = activeRows.slice();
+    const values = offsets.slice();
+    const fixed = new Set<number>();
+    const remaining = new Set(limits);
+    let solution = solve(rows, values);
+    while (solution && rows.length < x.length) {
+        let first = 1;
+        let index = -1;
+        let offset = 0;
+        for (let i = 0; i < x.length; i++) {
+            const step = solution.dx[i];
+            if (fixed.has(i) || !step) continue;
+            const edge = step < 0 ? bounds[i]?.min : bounds[i]?.max;
+            if (edge == null || !Number.isFinite(edge)) continue;
+            const fraction = (edge - x[i]) / step;
+            if (fraction >= 0 && fraction < first) {
+                first = fraction;
+                index = i;
+                offset = x[i] - edge;
+            }
+        }
+        // A step can leave the feasible interval even with an interior start.
+        let crossing: typeof limits[number] | undefined;
+        const dx = solution.dx;
+        for (const limit of remaining) {
+            const slope = limit.row.reduce((s, a, i) => s + a * dx[i], 0);
+            if (slope > 0 && -limit.offset / slope < first) {
+                first = -limit.offset / slope;
+                crossing = limit;
+            }
+        }
+        if (crossing) {
+            rows.push(crossing.row);
+            values.push(crossing.offset);
+            remaining.delete(crossing);
+        } else {
+            if (index < 0) break;
+            const normal = new Array(x.length).fill(0);
+            normal[index] = 1;
+            rows.push(normal);
+            values.push(offset);
+            fixed.add(index);
+        }
+        const next = solve(rows, values);
+        if (!next) break;
+        solution = next;
+    }
+    return solution;
+}
+
 // Restore the real constraints after clipping an SQP step to the variable bounds.
 export async function restoreSqpFeasibility(
     trial: number[], jacobian: number[][], scales: number[], bounds: Bounds[],

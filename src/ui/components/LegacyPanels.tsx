@@ -2592,7 +2592,7 @@ export default function LegacyPanels() {
                 <option value="">{uiText("Select surface...")}</option>
               </select>
               <label htmlFor="ray-count-input">{uiText("Ray number:")}</label>
-              <input type="number" id="ray-count-input" defaultValue={101} min={1} max={10001} step={1} />
+              <input type="number" id="ray-count-input" defaultValue={101} min={1} step={1} />
               <label htmlFor="ring-count-select">{uiText("Ring count:")}</label>
               <select id="ring-count-select" defaultValue="10">
                 <option value="1">1</option>
@@ -2642,7 +2642,7 @@ export default function LegacyPanels() {
             </div>
             <div className="longitudinal-aberration-controls">
               <label htmlFor="longitudinal-ray-count-input">{uiText("Ray number:")}</label>
-              <input type="number" id="longitudinal-ray-count-input" defaultValue={100} min={1} max={1001} step={1} />
+              <input type="number" id="longitudinal-ray-count-input" defaultValue={100} min={1} step={1} />
               <span className="note">{uiText("(Always normalized by stop diameter)")}</span>
               <label htmlFor="longitudinal-reference-focus-mode" style={{ marginLeft: 10 }}>{uiText("Reference focus:")}</label>
               <select id="longitudinal-reference-focus-mode" defaultValue="current-paraxial">
@@ -2659,7 +2659,7 @@ export default function LegacyPanels() {
             <h2>{uiText("Transverse Aberration Diagram")}</h2>
             <div className="transverse-aberration-controls">
               <label htmlFor="transverse-ray-count-input">{uiText("Ray number:")}</label>
-              <input type="number" id="transverse-ray-count-input" defaultValue={21} min={9} max={10001} step={1} />
+              <input type="number" id="transverse-ray-count-input" defaultValue={21} min={9} step={1} />
               <span className="note">{uiText("(Always normalized by stop diameter)")}</span>
               <button id="show-transverse-aberration-diagram-btn">{uiText("Show transverse aberration diagram")}</button>
             </div>
@@ -2683,7 +2683,7 @@ export default function LegacyPanels() {
               <label htmlFor="astigmatism-point-count-input" style={{ marginLeft: 10 }}>{uiText("Points:")}</label>
               <input type="number" id="astigmatism-point-count-input" defaultValue={21} min={2} max={201} step={1} />
               <label htmlFor="astigmatism-ray-count-input" style={{ marginLeft: 10 }}>{uiText("Rays:")}</label>
-              <input type="number" id="astigmatism-ray-count-input" defaultValue={101} min={9} max={2001} step={1} />
+              <input type="number" id="astigmatism-ray-count-input" defaultValue={101} min={9} step={1} />
               <label htmlFor="astigmatism-ring-count-input" style={{ marginLeft: 10 }}>{uiText("Rings:")}</label>
               <input type="number" id="astigmatism-ring-count-input" defaultValue={256} min={1} max={1024} step={1} />
               <label htmlFor="astigmatism-focus-range-input" style={{ marginLeft: 10 }}>{uiText("Focus (+/- mm):")}</label>
@@ -2752,7 +2752,7 @@ export default function LegacyPanels() {
               <label htmlFor="mca-point-count-input" style={{ marginLeft: 10 }}>{uiText("Points:")}</label>
               <input type="number" id="mca-point-count-input" defaultValue={41} min={2} max={201} step={1} />
               <label htmlFor="mca-ray-count-input" style={{ marginLeft: 10 }}>{uiText("Rays:")}</label>
-              <input type="number" id="mca-ray-count-input" defaultValue={101} min={1} max={5001} step={1} />
+              <input type="number" id="mca-ray-count-input" defaultValue={101} min={1} step={1} />
               <label htmlFor="mca-ring-count-input" style={{ marginLeft: 10 }}>{uiText("Rings:")}</label>
               <input type="number" id="mca-ring-count-input" defaultValue={30} min={1} max={99} step={1} />
               <label htmlFor="mca-chief-ray-definition" style={{ marginLeft: 10 }}>{uiText("Chief ray:")}</label>

@@ -2,11 +2,11 @@ import { connectedComponent, connectedEvaluation, type ConnectedOperand, type Sc
 import { computeRequirementViolation } from '../analysis/tolerance-study';
 import { resolvePickups, setEffectiveNumber } from '../data/lens-cell-controls';
 import type { Configuration } from '../data/table-configuration';
-import { minimizeLensResiduals, subsystemVariables, variableScale } from './lens-variables';
+import { minimizeLensResiduals, subsystemVariables, variableScale, type LensFitOptions } from './lens-variables';
 
 type Requirement=ConnectedOperand & {op?:string;target:string|number;weight?:number|string;tol?:string|number};
 export async function fitConnectedSystem(config:Configuration,groupId:string,rows:Requirement[],scan:ScanEvaluator,
-  onEvaluation?:(count:number)=>void, signal?:AbortSignal){
+  onEvaluation?:(count:number)=>void, signal?:AbortSignal, options?:LensFitOptions){
   const candidate=connectedComponent(config,groupId);
   candidate.opticalSubsystems=structuredClone(candidate.opticalSubsystems!);
   if(!rows.length) throw Error('設計要件に接続系の目標を追加してください。');
@@ -36,7 +36,7 @@ export async function fitConnectedSystem(config:Configuration,groupId:string,row
     return rows.map((row,i)=>Math.sign(values[i]-Number(row.target))*Math.sqrt(Number(row.weight??1))*
       computeRequirementViolation(row.op,values[i],row.target,row.tol));
   };
-  const fit=await minimizeLensResiduals(initial,residual,1e-4,signal);
+  const fit=await minimizeLensResiduals(initial,residual,1e-4,signal,options);
   return {before:fit.before,score:fit.score,initialValues:observations.get(JSON.stringify(initial))!,
     values:observations.get(JSON.stringify(fit.x))!,evaluations:count,systems:candidate.opticalSubsystems.map(g=>g.name),
     changes:variables.map((v,i)=>({groupId:v.group.id,index:v.index,field:v.field,value:fit.x[i]*v.scale}))};

@@ -5,6 +5,13 @@ import {
 } from '../../../src/shared/contracts/wasm.ts';
 
 export type RustRayTracingWasm = {
+  EscapeSearch?: typeof import('../../pkg/surface_origins.js').EscapeSearch;
+  OptimizerLoop?: typeof import('../../pkg/surface_origins.js').OptimizerLoop;
+  optimizer_spots?: typeof import('../../pkg/surface_origins.js').optimizer_spots;
+  requirement_basis?: typeof import('../../pkg/surface_origins.js').requirement_basis;
+  requirement_paraxial?: typeof import('../../pkg/surface_origins.js').requirement_paraxial;
+  requirement_geometry?: typeof import('../../pkg/surface_origins.js').requirement_geometry;
+  requirement_statistics?: typeof import('../../pkg/surface_origins.js').requirement_statistics;
   intersect_aspheric_rt10: (ray: Float64Array, params: Float64Array, modeOdd: number, maxIter: number, tol: number) => number;
   intersect_aspheric_rt10_batch: (rays: Float64Array, rayCount: number, params: Float64Array, modeOdd: number, maxIter: number, tol: number) => Float64Array;
   intersect_qcon_surface?: (ray: Float64Array, params: Float64Array, modeOdd: number, maxIter: number, tol: number) => number;
@@ -496,6 +503,8 @@ export async function preloadRustRayTracingWasm(): Promise<RustRayTracingWasm | 
         const mod = await importSurfaceOriginsModule();
         const initExports = await initRustRayTracingModule(mod);
         const api: RustRayTracingWasm = {
+          EscapeSearch: mod.EscapeSearch,
+          OptimizerLoop: mod.OptimizerLoop,
           intersect_aspheric_rt10: mod.intersect_aspheric_rt10,
           intersect_aspheric_rt10_batch: mod.intersect_aspheric_rt10_batch,
           intersect_qcon_surface: mod.intersect_qcon_surface,
@@ -517,6 +526,11 @@ export async function preloadRustRayTracingWasm(): Promise<RustRayTracingWasm | 
           register_trace_system_metadata: mod.register_trace_system_metadata,
           register_trace_system_metadata_with_rows_json: mod.register_trace_system_metadata_with_rows_json,
           clear_trace_system_metadata_cache: mod.clear_trace_system_metadata_cache,
+          optimizer_spots: mod.optimizer_spots,
+          requirement_basis: mod.requirement_basis,
+          requirement_paraxial: mod.requirement_paraxial,
+          requirement_geometry: mod.requirement_geometry,
+          requirement_statistics: mod.requirement_statistics,
           trace_ray_batch_spot_metrics_cached: mod.trace_ray_batch_spot_metrics_cached,
           trace_spot_metric_jobs_cached: mod.trace_spot_metric_jobs_cached,
           trace_ray_batch_with_system_json: mod.trace_ray_batch_with_system_json,

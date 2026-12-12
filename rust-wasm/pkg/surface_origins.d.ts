@@ -1,6 +1,48 @@
 /* tslint:disable */
 /* eslint-disable */
 
+export class EscapeSearch {
+    free(): void;
+    [Symbol.dispose](): void;
+    complete(used: number, score: number, aborted: boolean): boolean;
+    constructor(loops: number, inner: number, total: number);
+    next_budget(stopped: boolean): number;
+    penalty(x: Float64Array): number;
+    remember(center: Float64Array, scales: Float64Array, width: number, score: number, factor: number, floor: number): boolean;
+}
+
+export class OptimizerLoop {
+    free(): void;
+    [Symbol.dispose](): void;
+    static accept(cost0: number, score0: number, v0: number, cost: number, score: number, v: number, constrained: boolean, feasible: boolean, hard: boolean, limits_ok: boolean, allow_nonmonotone: boolean, ceiling: number): boolean;
+    al_due(slow: boolean, severe: boolean, interval: number, rejects: number): boolean;
+    static al_update(c: Float64Array, lambda: Float64Array, mu: number, violation: number, stagnation: number): Float64Array;
+    static augmented(c: Float64Array, lambda: Float64Array, mu: number, violation: number): Float64Array;
+    static better(score: number, v: number, candidate: number, violation: number): boolean;
+    static bounded_step(x: number, h: number, low: number, high: number): number;
+    static box_qp(x: Float64Array, lo: Float64Array, hi: Float64Array, h: Float64Array, g: Float64Array, rows: Float64Array, values: Float64Array, limits: Float64Array, offsets: Float64Array, damping: number): Float64Array;
+    static broyden(j: Float64Array, dx: Float64Array, dr: Float64Array): Float64Array;
+    static cd_candidates(x: number, previous: number, fraction: number, minimum: number): Float64Array;
+    static cd_done(steps: Float64Array, minimum: number, stall: number, limit: number): boolean;
+    static cd_shrink(step: number, decay: number, minimum: number): number;
+    static damping(current: number, scale: number, accepted: boolean, rho: number): number;
+    static difference_columns(base: Float64Array, probe: Float64Array, step: number, support: Uint32Array): Float64Array;
+    jacobian_mode(reusable: boolean, secant: boolean, forced: boolean, periodic: number, full_period: number, reuse_due: boolean, rejects: number, reject_period: number): number;
+    static lm_accept(cost: number, trial: number): boolean;
+    static lm_damping(lambda: number, rho: number, up: number, down: number): number;
+    static lm_step(h: Float64Array, rhs: Float64Array, lambda: number, scales: Float64Array, radius: number): Float64Array;
+    static merit(r: Float64Array, c: Float64Array, penalty: number): number;
+    constructor(limit: number);
+    next_alpha(accepted: boolean, allow_ahead: boolean): number;
+    next_iteration(stopped: boolean, elapsed: number, deadline: number): number;
+    static predict(h: Float64Array, g: Float64Array, step: Float64Array): number;
+    static prefer(feasible: boolean, violation: number, score: number, old_feasible: boolean, old_violation: number, old_score: number): boolean;
+    static recovery_probe(best: number, plus: number, minus: number, h: number): Float64Array;
+    static relinearize(base: Float64Array, jac: Float64Array, step: Float64Array, actual: Float64Array): boolean;
+    start_search(backtracks: number, ahead: boolean): void;
+    static trial(x: Float64Array, dx: Float64Array, factor: number): Float64Array;
+}
+
 export function advance_ray_batch(pos: Float64Array, dirs: Float64Array, thickness: number, count: number): Float64Array;
 
 export function assemble_fd_jacobian(r0: Float64Array, r_batches: Float64Array, m: number, n: number, steps: Float64Array): Float64Array;
@@ -93,6 +135,8 @@ export function optimize_one_iter_from_buffers(x_ptr: number, steps_ptr: number,
 
 export function optimize_system_in_wasm(payload_json: string): string;
 
+export function optimizer_spots(grid: boolean, fields: Float64Array, count: number, rings: number, stop: number, stop_only: boolean, wavelength: number, meta: Int32Array, params: Float64Array, positions: Float64Array, inv: Float64Array, rotations: Float64Array): Float64Array;
+
 /**
  * QR factorization using Householder reflections
  * Returns (Q, R) where Q is orthogonal and R is upper triangular
@@ -108,6 +152,14 @@ export function refract_ray_batch(dirs: Float64Array, normals: Float64Array, n1:
 export function register_trace_system_metadata(row_meta: Int32Array, row_params: Float64Array, row_origins: Float64Array, row_inv_rots: Float64Array, row_rots: Float64Array, row_count: number): number;
 
 export function register_trace_system_metadata_with_rows_json(optical_rows_json: string, wavelength_um: number, target_surface_index: number): number;
+
+export function requirement_basis(steps: Float64Array, height: number, alpha: number): Float64Array;
+
+export function requirement_geometry(rows: Float64Array, op: number, start: number, end: number, maximum: boolean, height: number): number;
+
+export function requirement_paraxial(steps: Float64Array, stop: number, diameter: number, object: number, image_gap: number): Float64Array;
+
+export function requirement_statistics(data: Float64Array, mode: number): Float64Array;
 
 export function run_native_chief_ray_angle_wasm_json(req_json: string): any;
 
@@ -273,6 +325,8 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
+    readonly __wbg_escapesearch_free: (a: number, b: number) => void;
+    readonly __wbg_optimizerloop_free: (a: number, b: number) => void;
     readonly advance_ray_batch: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly assemble_fd_jacobian: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
     readonly assemble_fd_jacobian_grouped: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => [number, number];
@@ -285,6 +339,11 @@ export interface InitOutput {
     readonly clear_trace_system_metadata_cache: () => void;
     readonly compute_lca_series_from_image_heights: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number];
     readonly compute_native_opd_grid_rms_waves_wasm_json: (a: number, b: number) => [number, number, number];
+    readonly escapesearch_complete: (a: number, b: number, c: number, d: number) => number;
+    readonly escapesearch_new: (a: number, b: number, c: number) => number;
+    readonly escapesearch_next_budget: (a: number, b: number) => number;
+    readonly escapesearch_penalty: (a: number, b: number, c: number) => number;
+    readonly escapesearch_remember: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => number;
     readonly fft_2d_forward: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number];
     readonly fft_2d_inverse: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number];
     readonly free: (a: number, b: number) => void;
@@ -301,11 +360,43 @@ export interface InitOutput {
     readonly normal_eq_matvec: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
     readonly optimize_one_iter_from_buffers: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number) => number;
     readonly optimize_system_in_wasm: (a: number, b: number) => [number, number, number, number];
+    readonly optimizer_spots: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number) => [number, number];
+    readonly optimizerloop_accept: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number) => number;
+    readonly optimizerloop_al_due: (a: number, b: number, c: number, d: number, e: number) => number;
+    readonly optimizerloop_al_update: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
+    readonly optimizerloop_augmented: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
+    readonly optimizerloop_better: (a: number, b: number, c: number, d: number) => number;
+    readonly optimizerloop_bounded_step: (a: number, b: number, c: number, d: number) => number;
+    readonly optimizerloop_box_qp: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number) => [number, number];
+    readonly optimizerloop_broyden: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
+    readonly optimizerloop_cd_candidates: (a: number, b: number, c: number, d: number) => [number, number];
+    readonly optimizerloop_cd_done: (a: number, b: number, c: number, d: number, e: number) => number;
+    readonly optimizerloop_cd_shrink: (a: number, b: number, c: number) => number;
+    readonly optimizerloop_damping: (a: number, b: number, c: number, d: number) => number;
+    readonly optimizerloop_difference_columns: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
+    readonly optimizerloop_jacobian_mode: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => number;
+    readonly optimizerloop_lm_accept: (a: number, b: number) => number;
+    readonly optimizerloop_lm_damping: (a: number, b: number, c: number, d: number) => number;
+    readonly optimizerloop_lm_step: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
+    readonly optimizerloop_merit: (a: number, b: number, c: number, d: number, e: number) => number;
+    readonly optimizerloop_new: (a: number) => number;
+    readonly optimizerloop_next_alpha: (a: number, b: number, c: number) => number;
+    readonly optimizerloop_next_iteration: (a: number, b: number, c: number, d: number) => number;
+    readonly optimizerloop_predict: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
+    readonly optimizerloop_prefer: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
+    readonly optimizerloop_recovery_probe: (a: number, b: number, c: number, d: number) => [number, number];
+    readonly optimizerloop_relinearize: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => number;
+    readonly optimizerloop_start_search: (a: number, b: number, c: number) => void;
+    readonly optimizerloop_trial: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly qr_factorization: (a: number, b: number, c: number, d: number) => [number, number];
     readonly reflect_ray_batch: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly refract_ray_batch: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number, number];
     readonly register_trace_system_metadata: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => number;
     readonly register_trace_system_metadata_with_rows_json: (a: number, b: number, c: number, d: number) => [number, number, number];
+    readonly requirement_basis: (a: number, b: number, c: number, d: number) => [number, number];
+    readonly requirement_geometry: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
+    readonly requirement_paraxial: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
+    readonly requirement_statistics: (a: number, b: number, c: number) => [number, number];
     readonly run_native_chief_ray_angle_wasm_json: (a: number, b: number) => [number, number, number];
     readonly run_native_distortion_wasm_json: (a: number, b: number) => [number, number, number];
     readonly run_native_mtf_from_psf_wasm_json: (a: number, b: number) => [number, number, number];

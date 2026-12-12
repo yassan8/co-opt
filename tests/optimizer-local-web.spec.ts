@@ -89,6 +89,8 @@ test('Qcon optimization completes in local Edge without losing its run inputs', 
   await expect(body).toContainText(/Requirements\s*3/);
 
   await expect(optimizer.getByRole('combobox', { name: /Web Workers|MTF, spot and optimization/ })).toHaveCount(0);
+  // Pin the sampling for the reference score even if the UI default changes.
+  await optimizer.locator('select[data-coopt-optimize-grid]').selectOption('8');
   const numericInputs = optimizer.locator('input[type="number"]');
   await numericInputs.nth(0).fill(String(requestedIterations));
   await expect(numericInputs.nth(1)).toHaveValue('1');
@@ -198,8 +200,12 @@ test('Qcon optimization completes in local Edge without losing its run inputs', 
   for (let index = 1; index < consoleScores.length; index++) {
     expect(consoleScores[index].score).toBeLessThan(consoleScores[index - 1].score);
   }
-  expect(consoleScores[0].score).toBeGreaterThan(1_000);
-  expect(consoleScores[0].score).toBeLessThan(1_200);
+  // Same initial score with the saved pre-migration TS optimizer and Rust
+  // on this 8x8 Qcon fixture. The cached JSON operands are not the runtime baseline.
+  expect(consoleScores[0].score).toBeCloseTo(1445.1392, 3);
+  expect(measurement.profile?.counts?.rustIterations).toBe(measurement.profile?.counts?.kktIterCount);
+  expect(measurement.profile?.counts?.rustFdColumns).toBeGreaterThan(0);
+  expect(measurement.profile?.counts?.rustTrialChecks).toBeGreaterThan(0);
   expect(measurement.score).toBeLessThan(requestedIterations >= 5 ? 100 : requestedIterations >= 2 ? 400 : 850);
   expect(measurement.spot?.preparedGenerationMs).toBeLessThan(1_000);
   expect(measurement.profile?.totalMs).toBeLessThan(requestedIterations * 16_000);

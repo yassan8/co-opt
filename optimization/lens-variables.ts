@@ -14,7 +14,11 @@ export function variableScale(row:RowSubsystem['rows'][number],field:LensField,v
   return Math.max(Math.abs(value),Math.pow(Math.max(1,Number(row.semidia)||1),-power),1e-20);
 }
 const squared=(r:number[])=>r.reduce((sum,value)=>sum+value*value,0);
-export async function minimizeLensResiduals(initial:number[],evaluate:(x:number[])=>Promise<number[]>|number[],delta:number,signal?:AbortSignal) {
+export interface LensFitOptions {
+  maxIterations?:number;
+  onIteration?:(completed:number,score:number)=>void;
+}
+export async function minimizeLensResiduals(initial:number[],evaluate:(x:number[])=>Promise<number[]>|number[],delta:number,signal?:AbortSignal,options:LensFitOptions={}) {
   const sample=async(x:number[])=>{
     signal?.throwIfAborted();
     const residual=await evaluate(x);
@@ -24,7 +28,9 @@ export async function minimizeLensResiduals(initial:number[],evaluate:(x:number[
   };
   let current=await sample(initial);
   const before=current.score;
-  for(let iteration=0;iteration<40 && current.score>1e-16;iteration++){
+  const maxIterations=Number.isFinite(options.maxIterations)?Math.max(1,Math.floor(options.maxIterations!)):40;
+  options.onIteration?.(0,before);
+  for(let iteration=0;iteration<maxIterations && current.score>1e-16;iteration++){
     const {x,residual,score}=current;
     const steps=x.map(v=>Math.max(1,Math.abs(v))*delta),trials:number[][]=[];
     let best=current;
@@ -54,6 +60,7 @@ export async function minimizeLensResiduals(initial:number[],evaluate:(x:number[
         } catch {signal?.throwIfAborted();}
       }
     }
+    options.onIteration?.(iteration+1,best.score);
     if(best===current) break;
     current=best;
     await new Promise<void>(done=>setTimeout(done,0));

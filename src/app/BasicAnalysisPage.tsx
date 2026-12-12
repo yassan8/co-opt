@@ -574,7 +574,7 @@ function readStoredNumber(key: string, fallback: number, allowed?: number[]): nu
   }
 }
 
-function clampNumber(value: unknown, fallback: number, min: number, max: number): number {
+function clampNumber(value: unknown, fallback: number, min: number, max = Infinity): number {
   const parsed = Number(value);
   if (!Number.isFinite(parsed)) return fallback;
   return Math.max(min, Math.min(max, parsed));
@@ -690,7 +690,7 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
         const selected = options.find((option) => String(option.surfaceId) === String(surfaceId))
           || surfaceOptions.find((option) => String(option.surfaceId) === String(surfaceId));
         if (!selected) throw new Error('Please select Surf before running Spot Diagram.');
-        const rayCount = Math.round(clampNumber(spotRayCount, 101, 1, 20001));
+        const rayCount = Math.round(clampNumber(spotRayCount, 101, 1));
         const ringCount = Math.round(clampNumber(spotRingCount, 10, 1, 64));
         const nativeRunner = findAnalysisFunction('runDesktopNativeSpotRaytraceForPopup');
         let nativeRendered = false;
@@ -731,7 +731,7 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
         }
       } else if (type === 'spherical-aberration') {
         const renderer = await waitForAnalysisFunction('showLongitudinalAberrationDiagram');
-        const rayCount = Math.round(clampNumber(sphericalRayCount, 100, 1, 1001));
+        const rayCount = Math.round(clampNumber(sphericalRayCount, 100, 1));
         const nativeRunner = findAnalysisFunction('runDesktopNativeSphericalAberrationForPopup');
         if (nativeRunner) {
           setProgress(25);
@@ -753,7 +753,7 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
           containerElement,
           xRange: Math.max(0, Number(lateralRange) || 0.04),
           pointCount: Math.round(clampNumber(lateralPointCount, 41, 2, 201)),
-          rayCount: Math.round(clampNumber(lateralRayCount, 101, 1, 5001)),
+          rayCount: Math.round(clampNumber(lateralRayCount, 101, 1)),
           ringCount: Math.round(clampNumber(lateralRingCount, 30, 1, 99)),
           chiefRayDefinition: lateralChiefRay,
           smoothingAdjacentPoints: Math.round(clampNumber(lateralSmoothN, 0, 0, 50)),
@@ -776,7 +776,7 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
           } catch (_) { return false; }
         })();
         await Promise.resolve(fn({
-          rayCount: Math.round(clampNumber(transverseRayCount, 21, 9, 10001)),
+          rayCount: Math.round(clampNumber(transverseRayCount, 21, 9)),
           containerElement,
           onProgress: reportProgress,
           profileTransverse,
@@ -799,7 +799,7 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
           defocusMagnitudeMm: defocusMagnitude,
           steps: Math.round(clampNumber(throughFocusSteps, 5, 3, 61)),
           scaleUm: Math.max(1, Number(throughFocusScale) || 100),
-          rayCount: Math.round(clampNumber(throughFocusRayCount, 101, 1, 20001)),
+          rayCount: Math.round(clampNumber(throughFocusRayCount, 101, 1)),
           ringCount: Math.round(clampNumber(throughFocusRingCount, 10, 1, 64)),
           pattern: throughFocusPattern,
           wavelengthMode: throughFocusWavelength,
@@ -902,7 +902,7 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
                 </select>
               </label>
               <details className="analysis-window-options"><summary>{uiText("Options")}</summary><div className="analysis-window-options__panel">
-                <AnalysisRayCountField value={spotRayCount} max={20001} onValueChange={(value) => setSpotRayCount(Number(value))} />
+                <AnalysisRayCountField value={spotRayCount} onValueChange={(value) => setSpotRayCount(Number(value))} />
                 <label className="analysis-window-field"><span>{uiText("Rings")}</span><select value={spotRingCount} onChange={(event) => setSpotRingCount(Number(event.target.value))}>{RING_OPTIONS.map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
                 <label className="analysis-window-field"><span>{uiText("Pupil pattern")}</span><select value={spotPattern} onChange={(event) => setSpotPattern(event.target.value as 'annular' | 'grid')}><option value="annular">{uiText("Annular")}</option><option value="grid">{uiText("Rectangle")}</option></select></label>
               </div></details>
@@ -912,7 +912,7 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
           {type === 'spherical-aberration' ? (
             <>
               <details className="analysis-window-options"><summary>{uiText("Options")}</summary><div className="analysis-window-options__panel">
-                <AnalysisRayCountField value={sphericalRayCount} max={1001} onValueChange={(value) => setSphericalRayCount(Number(value))} />
+                <AnalysisRayCountField value={sphericalRayCount} onValueChange={(value) => setSphericalRayCount(Number(value))} />
                 <label className="analysis-window-field"><span>{uiText("Reference focus")}</span><select value={referenceFocusMode} onChange={(event) => setReferenceFocusMode(event.target.value as any)}><option value="primary-paraxial">{uiText("Primary paraxial")}</option><option value="current-paraxial">{uiText("Current paraxial")}</option><option value="chief-ray">{uiText("Chief ray")}</option></select></label>
                 <span className="analysis-window-status">{uiText("(Always normalized by stop diameter)")}</span>
               </div></details>
@@ -923,7 +923,7 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
             <>
               <label className="analysis-window-field"><span>{uiText("Lateral displacement (+/- mm)")}</span><input type="number" min={0} step={0.01} value={lateralRange} onChange={(event) => setLateralRange(Number(event.target.value))} /></label>
               <details className="analysis-window-options"><summary>{uiText("Options")}</summary><div className="analysis-window-options__panel">
-                <AnalysisRayCountField value={lateralRayCount} max={5001} onValueChange={(value) => setLateralRayCount(Number(value))} />
+                <AnalysisRayCountField value={lateralRayCount} onValueChange={(value) => setLateralRayCount(Number(value))} />
                 <label className="analysis-window-field"><span>{uiText("Field samples")}</span><input type="number" min={2} max={201} step={1} value={lateralPointCount} onChange={(event) => setLateralPointCount(Number(event.target.value))} /></label>
                 <label className="analysis-window-field"><span>{uiText("Rings")}</span><input type="number" min={1} max={99} step={1} value={lateralRingCount} onChange={(event) => setLateralRingCount(Number(event.target.value))} /></label>
                 <label className="analysis-window-field"><span>{uiText("Chief ray")}</span><select value={lateralChiefRay} onChange={(event) => setLateralChiefRay(event.target.value as any)}><option value="stop-center">{uiText("Stop center")}</option><option value="beam-centroid">{uiText("Beam centroid")}</option></select></label>
@@ -935,7 +935,7 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
           {type === 'transverse-aberration' ? (
             <>
               <details className="analysis-window-options"><summary>{uiText("Options")}</summary><div className="analysis-window-options__panel">
-                <AnalysisRayCountField value={transverseRayCount} min={9} max={10001} onValueChange={(value) => setTransverseRayCount(Number(value))} />
+                <AnalysisRayCountField value={transverseRayCount} min={9} onValueChange={(value) => setTransverseRayCount(Number(value))} />
                 <span className="analysis-window-status">{uiText("(Always normalized by stop diameter)")}</span>
               </div></details>
             </>
@@ -956,7 +956,7 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
               <label className="analysis-window-field"><span>{uiText("Wavelength")}</span><select value={throughFocusWavelength} onChange={(event) => setThroughFocusWavelength(event.target.value as 'all' | 'primary')}><option value="all">{uiText("All")}</option><option value="primary">{uiText("Primary")}</option></select></label>
               <label className="analysis-window-field"><span>{uiText("Defocus ±mm")}</span><input type="number" min={0} step={0.001} value={throughFocusDefocus} onChange={(event) => setThroughFocusDefocus(Number(event.target.value))} /></label>
               <details className="analysis-window-options"><summary>{uiText("Options")}</summary><div className="analysis-window-options__panel">
-                <AnalysisRayCountField value={throughFocusRayCount} max={20001} onValueChange={(value) => setThroughFocusRayCount(Number(value))} />
+                <AnalysisRayCountField value={throughFocusRayCount} onValueChange={(value) => setThroughFocusRayCount(Number(value))} />
                 <label className="analysis-window-field"><span>{uiText("Rings")}</span><select value={throughFocusRingCount} onChange={(event) => setThroughFocusRingCount(Number(event.target.value))}>{RING_OPTIONS.map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
                 <label className="analysis-window-field"><span>{uiText("Pupil pattern")}</span><select value={throughFocusPattern} onChange={(event) => setThroughFocusPattern(event.target.value as 'annular' | 'grid')}><option value="annular">{uiText("Annular")}</option><option value="grid">{uiText("Rectangle")}</option></select></label>
                 <label className="analysis-window-field"><span>{uiText("Steps")}</span><input type="number" min={3} max={61} step={1} value={throughFocusSteps} onChange={(event) => setThroughFocusSteps(Number(event.target.value))} /></label>

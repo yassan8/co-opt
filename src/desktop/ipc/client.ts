@@ -1,4 +1,6 @@
 import { opticalWorkersEnabled } from "../../shared/optical-worker-mode.ts";
+import { rustStatistics, transverseStatistics } from "../../../rust-wasm/ts/requirement-kernels.ts";
+import { webSpotRayCount } from "../../shared/spot-sampling.ts";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { detectConjugateType } from "../../../utils/conjugate-detection.ts";
@@ -1942,6 +1944,13 @@ export async function runNativeSpotRaytrace(
       if (!Number.isFinite(cx) || !Number.isFinite(cy)) {
         return { rmsUm: undefined, diameterUm: undefined };
       }
+      const spot = rustStatistics('SPOT_SIZE', 'spot', 2 * points.length, values => {
+        points.forEach((p, i) => {
+          values[2*i] = Number(p?.xUm) - cx;
+          values[2*i+1] = Number(p?.yUm) - cy;
+        });
+      });
+      if (spot) return { rmsUm: spot.rms, diameterUm: spot.diameter };
       let sumSq = 0;
       let maxR2 = 0;
       let count = 0;
@@ -2208,45 +2217,32 @@ export async function runNativeSpotRaytrace(
     const sourceRowsRaw = Array.isArray(payload?.sourceRows) ? payload.sourceRows : [];
     const sourceRows = pickPrimarySourceRowsNativeLike(sourceRowsRaw, payload?.wavelengthMode);
     const objectRows = Array.isArray(payload?.objectRows) ? payload.objectRows : [];
-    const rayCount = Number.isInteger(payload?.rayCount)
-      ? Math.max(1, Math.min(1001, Number(payload.rayCount)))
-      : 501;
+    const rayCount = webSpotRayCount(payload?.rayCount);
     const ringCount = Number.isInteger(payload?.ringCount) ? Math.max(1, Number(payload.ringCount)) : 10;
 
     const pattern = String(payload?.pattern || "annular").toLowerCase();
-    const prevPattern = (globalThis as any).rayEmissionPattern;
-    try {
-      (globalThis as any).rayEmissionPattern = pattern;
-    } catch (_) {}
-
-    let out: any;
-    try {
-      out = await generateSpotDiagramAsync(
-        opticalSystemRows,
-        sourceRows,
-        objectRows,
-        targetSurface + 1,
-        rayCount,
-        ringCount,
-        {
+    const out = await generateSpotDiagramAsync(
+      opticalSystemRows,
+      sourceRows,
+      objectRows,
+      targetSurface + 1,
+      rayCount,
+      ringCount,
+      {
+        pattern: pattern === 'grid' ? 'grid' : 'annular',
+        useRustWasm: true,
+        requireRustWasm: true,
+        strictChiefRayMarker: payload?.forceRustWasm === true,
+        uiYieldIntervalMs: payload?.uiYieldIntervalMs,
+        // Keep LCA parity deterministic: avoid field-wise adaptive pupil scaling/retry behavior.
+        physicalVignetting: payload?.forceRustWasm === true ? false : undefined,
+        traceOptions: {
           useRustWasm: true,
           requireRustWasm: true,
-          strictChiefRayMarker: payload?.forceRustWasm === true,
-          uiYieldIntervalMs: payload?.uiYieldIntervalMs,
-          // Keep LCA parity deterministic: avoid field-wise adaptive pupil scaling/retry behavior.
-          physicalVignetting: payload?.forceRustWasm === true ? false : undefined,
-          traceOptions: {
-            useRustWasm: true,
-            requireRustWasm: true,
-            allowNonStrict: false,
-          },
+          allowNonStrict: false,
         },
-      );
-    } finally {
-      try {
-        (globalThis as any).rayEmissionPattern = prevPattern;
-      } catch (_) {}
-    }
+      },
+    );
 
     const spotData = Array.isArray(out?.spotData) ? out.spotData : [];
     const surfaceInfoList = calculateSurfaceOrigins(opticalSystemRows);
@@ -2976,6 +2972,8 @@ export async function runNativeTransverseRmsUm(
       let sumSq = 0;
       let count = 0;
       if (!Array.isArray(series)) return { sumSq, count };
+      const stats = transverseStatistics(series);
+      if (stats) return { sumSq: stats.sumSq, count: stats.count };
       for (const item of series) {
         const pts = Array.isArray(item?.points) ? item.points : [];
         for (const point of pts) {
@@ -7369,7 +7367,7 @@ export async function runNativeDistortion(
       const strictChiefOnly = options?.strictChiefOnly === true;
       const preferAccurateChief = options?.preferAccurateChief === true;
       const requestedRayCount = Number.isFinite(Number(options?.rayCount))
-        ? Math.max(1, Math.min(31, Math.floor(Number(options?.rayCount))))
+        ? Math.max(1, Math.floor(Number(options?.rayCount)))
         : distortionTraceRayCount;
       const requestedPattern = strictChiefOnly
         ? "annular"

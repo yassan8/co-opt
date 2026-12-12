@@ -215,7 +215,7 @@ export function generateRayLaunchCoordinates(
   pattern: RayLaunchPattern = 'circle',
   seedKey = '',
 ): SpatialLaunchSample[] {
-  const count = Math.max(1, Math.min(4096, Math.round(finite(requestedCount, 1))));
+  const count = Math.max(1, Math.round(finite(requestedCount, 1)));
   if (count === 1) return [{ gx: 0, gy: 0 }];
 
   if (pattern === 'random') {
@@ -282,10 +282,10 @@ function launchRays(component: CoherentPhysicalComponent, source: any, options: 
     : options.samplePurpose === 'detector'
       ? source.detectorSpatialSamples
       : undefined;
-  const spatialCount = Math.max(1, Math.min(4096, Math.round(finite(
+  const spatialCount = Math.max(1, Math.round(finite(
     options.spatialSamples,
     purposeSamples ?? source.spatialSamples ?? 25,
-  ))));
+  )));
   const side = Math.max(1, Math.ceil(Math.sqrt(spatialCount)));
   const launchCenter = worldPortPosition(component, 'emit', 'from');
   const nominalDirection = worldPortDirection(component, 'emit', 'from');
@@ -1071,14 +1071,6 @@ export async function runPortRoutedTrace(config: Configuration, options: PortRou
     component.spectralTransfer.points = validateSpectralTransfer(component.spectralTransfer);
   }
   // New high-resolution spectral quadrature must not silently clamp N or exhaust the browser.
-  const plannedRays = resolvedRoutes.reduce((sum, route) => {
-    const source = sourceSpecs.find(s => String(s.componentId ?? s.id) === String(route.route.sourceId));
-    if (!source) return sum;
-    const spectralCount = options.spectralLineIndex === undefined ? sourceSpectrum(source, options.spectralSamples).length : 1;
-    const spatialCount = Math.min(4096, options.spatialSamples ?? (options.samplePurpose === 'render' ? source.renderSpatialSamples : source.detectorSpatialSamples) ?? source.spatialSamples ?? 25);
-    return sum + spectralCount * spatialCount;
-  }, 0);
-  if (plannedRays > 1_000_000) throw new Error(`Broadband run requests ${plannedRays.toLocaleString()} routed rays (limit 1,000,000). Reduce Detector rays per wavelength or the source band; no samples were silently dropped.`);
   const detectorSpecs = (design.detectors?.length ? design.detectors : [design.detector]).filter(Boolean);
   const sources = new Map<string, (typeof sourceSpecs)[number]>();
   const detectors = new Map<string, (typeof detectorSpecs)[number]>();

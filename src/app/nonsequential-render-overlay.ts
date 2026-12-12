@@ -40,7 +40,7 @@ export interface PortRoutedRenderStatusDetail {
 
 function normalizeRenderRayCount(value: unknown): number {
   const count = Math.round(Number(value ?? 9));
-  return Number.isFinite(count) ? Math.max(1, Math.min(512, count)) : 9;
+  return Number.isFinite(count) ? Math.max(1, count) : 9;
 }
 
 function normalizeRenderRayLaunchPattern(value: unknown): RenderRayLaunchPattern {

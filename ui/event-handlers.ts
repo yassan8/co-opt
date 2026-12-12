@@ -5631,7 +5631,7 @@ export function setupOpticalSystemChangeListeners(scene: any): void {
         <button id="view-yz-btn" type="button">Y-Z View</button>
         <button id="clear-btn" type="button">Clear</button>
         <label for="draw-ray-count-input">Ray number:</label>
-        <input type="number" id="draw-ray-count-input" value="5" min="1" max="10001" step="2" />
+        <input type="number" id="draw-ray-count-input" value="5" min="1" step="2" />
         <label>Ray colors by:</label>
         <button id="object-color-btn" type="button" class="active">Object</button>
         <button id="segment-color-btn" type="button">Segment</button>
@@ -8741,7 +8741,7 @@ export function setupAnalysisWindows() {
 <body>
     <div class="controls">
         <label for="popup-longitudinal-ray-count-input">Ray number:</label>
-        <input type="number" id="popup-longitudinal-ray-count-input" value="100" min="1" max="1001" step="1" />
+        <input type="number" id="popup-longitudinal-ray-count-input" value="100" min="1" step="1" />
         <span class="note-inline" style="font-size:12px;color:#666;">(Always normalized by stop diameter)</span>
         <label for="popup-longitudinal-reference-focus-mode" style="margin-left:6px;">Reference focus:</label>
         <select id="popup-longitudinal-reference-focus-mode" style="font-size:12px;">
@@ -8998,7 +8998,7 @@ export function setupAnalysisWindows() {
         <label for="popup-astigmatism-point-count" style="font-size:12px;color:#333;white-space:nowrap;">Points:</label>
         <input id="popup-astigmatism-point-count" type="number" min="2" max="201" step="1" value="21" style="width:72px;padding:5px 8px;font-size:12px;border:1px solid #bbb;border-radius:4px;background:white;" />
         <label for="popup-astigmatism-ray-count" style="font-size:12px;color:#333;white-space:nowrap;">Rays:</label>
-        <input id="popup-astigmatism-ray-count" type="number" min="9" max="2001" step="1" value="101" style="width:72px;padding:5px 8px;font-size:12px;border:1px solid #bbb;border-radius:4px;background:white;" />
+        <input id="popup-astigmatism-ray-count" type="number" min="9" step="1" value="101" style="width:72px;padding:5px 8px;font-size:12px;border:1px solid #bbb;border-radius:4px;background:white;" />
         <label id="popup-astigmatism-ring-label" for="popup-astigmatism-ring-count" style="font-size:12px;color:#333;white-space:nowrap;">Rings:</label>
         <input id="popup-astigmatism-ring-count" type="number" min="1" max="1024" step="1" value="256" style="width:72px;padding:5px 8px;font-size:12px;border:1px solid #bbb;border-radius:4px;background:white;" />
         <label for="popup-astigmatism-focus-range" style="font-size:12px;color:#333;white-space:nowrap;">Focus (+/- mm):</label>
@@ -9051,7 +9051,7 @@ export function setupAnalysisWindows() {
             })();
             const initialRayCount = (() => {
                 const n = Number(openerRay && openerRay.value);
-                return Number.isFinite(n) ? Math.max(9, Math.min(2001, Math.round(n))) : 101;
+                return Number.isFinite(n) ? Math.max(9, Math.round(n)) : 101;
             })();
             const initialRingCount = (() => {
                 const n = Number(openerRing && openerRing.value);
@@ -9081,7 +9081,7 @@ export function setupAnalysisWindows() {
             })();
             const rayCount = (() => {
                 const fromInput = Number(rayCountInput && rayCountInput.value);
-                if (Number.isFinite(fromInput)) return Math.max(9, Math.min(2001, Math.round(fromInput)));
+                if (Number.isFinite(fromInput)) return Math.max(9, Math.round(fromInput));
                 return initialRayCount;
             })();
             const ringCount = (() => {
@@ -9982,7 +9982,7 @@ export function setupAnalysisWindows() {
         <label for="popup-mca-points" style="margin-left:6px;">Points:</label>
         <input type="number" id="popup-mca-points" value="41" min="2" max="201" step="1" />
         <label for="popup-mca-rays" style="margin-left:6px;">Rays:</label>
-        <input type="number" id="popup-mca-rays" value="101" min="1" max="5001" step="1" />
+        <input type="number" id="popup-mca-rays" value="101" min="1" step="1" />
         <label for="popup-mca-rings" style="margin-left:6px;">Rings:</label>
         <input type="number" id="popup-mca-rings" value="30" min="1" max="99" step="1" />
         <label for="popup-mca-chief-ray" style="margin-left:6px;">Chief ray:</label>
@@ -14742,7 +14742,7 @@ export function setupAnalysisWindows() {
         <input id="popup-through-focus-spot-scale-input" type="number" min="1" step="1" value="100" />
 
         <label for="popup-through-focus-spot-ray-count-input">Ray number:</label>
-        <input type="number" id="popup-through-focus-spot-ray-count-input" value="101" min="1" max="20001" step="1" />
+        <input type="number" id="popup-through-focus-spot-ray-count-input" value="101" min="1" step="1" />
 
         <label for="popup-through-focus-spot-ring-count-select">Ring count:</label>
         <select id="popup-through-focus-spot-ring-count-select">
@@ -16670,7 +16670,7 @@ export function setupAnalysisWindows() {
 <body>
     <div class="controls">
         <label for="popup-transverse-ray-count-input">Ray number:</label>
-        <input type="number" id="popup-transverse-ray-count-input" value="21" min="9" max="10001" step="1" />
+        <input type="number" id="popup-transverse-ray-count-input" value="21" min="9" step="1" />
         <span class="note-inline" style="font-size:12px;color:#666;">(Always normalized by stop diameter)</span>
         <button id="popup-show-transverse-aberration-btn" type="button">Show transverse aberration diagram</button>
     </div>

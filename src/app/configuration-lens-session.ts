@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { flipLensRange } from '../../data/lens-flip';
 import { uiText } from '../shared/ui-language';
+import { publishOpticalLayout } from './publish-optical-layout';
 import { Command } from '../../core/undo-history';
 import { editConfigurationLensValue, invalidateLensRequirements, lensValue, lensValueState, resolveLensTarget, surfaceIdentity, type LensField, type LensScope, type LensTarget, type LensValue } from '../../data/configuration-lens-values';
 import { canControl, cellControl, resolvePickups, setCellControl, type CellControl } from '../../data/lens-cell-controls';
@@ -44,6 +45,9 @@ function publish(project: SystemConfiguration, requirementsChanged=false) {
     window.dispatchEvent(new Event('coopt:requirements-data-changed'));
   }
   window.dispatchEvent(new Event('coopt:system-configurations-updated'));
+  if (active && localStorage.getItem('coopt.render.designIntentLiveSync') !== 'false') {
+    publishOpticalLayout(project, rows ?? active.opticalSystem, active.object ?? [], document.querySelectorAll('iframe[data-coopt-window="render"]'));
+  }
 }
 
 export function commitSubsystemChange(edit: (project: SystemConfiguration)=>void, description='Edit lens data') {

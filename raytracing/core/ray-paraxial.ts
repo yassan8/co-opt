@@ -1,3 +1,4 @@
+import { requirementWasm, primaryMetricKeys, usedRequirementKernel } from '../../rust-wasm/ts/requirement-kernels.ts';
 import { vertexCurvature } from '../../optical/asphere-polynomial.ts';
 // ray-paraxial.js
 // 近軸光線追跡による光学系の主要諸量計算関数
@@ -1784,6 +1785,52 @@ function resolveNextMediumIndex(surface, prevN, wavelength, meridian = 'average'
   return { nextN, phi, thickness };
 }
 
+// Resolve glass data and surface power through the same catalog and sign
+// conventions as the full trace. The worker and the UI share this code.
+function requirementSteps(rows: any[], wavelength: number) {
+  if (!Array.isArray(rows) || rows.length < 3 || rows[0]?.['object type'] !== 'Object'
+      || rows[rows.length - 1]?.['object type'] !== 'Image') return null;
+  const steps = new Float64Array(3 * (rows.length - 2));
+  let previous = 1;
+  for (let i = 1; i < rows.length - 1; ++i) {
+    const row = rows[i];
+    if (!row || isCoordTransSurface(row) || row.comment === 'Image' || row['object type'] === 'Image'
+        || String(row.material).toLowerCase() === 'mirror'
+        || /toric|biconic|cylindrical/i.test(row.surfType ?? row.type ?? '')
+        || Number.isFinite(getIdealThinLensPower(row, 'average')) || isIdealThinLensBackRow(row)) return null;
+    const { nextN, phi, thickness } = resolveNextMediumIndex(row, previous, wavelength);
+    if (Number(row.thickness) !== thickness) return null;
+    steps.set([phi, thickness, nextN], 3 * (i - 1));
+    previous = nextN;
+  }
+  return steps;
+}
+
+export function requirementBasis(rows: any[], wavelength: number, height: number, alpha: number) {
+  const run = requirementWasm()?.requirement_basis;
+  if (!run) return null;
+  const steps = requirementSteps(rows, wavelength);
+  if (!steps) return null;
+  const result = run(steps, height, alpha);
+  if (result.length !== 3 || !result.every(Number.isFinite)) return null;
+  usedRequirementKernel('basis');
+  return { finalHeight: result[0], finalAlpha: result[1], finalN: result[2] };
+}
+
+export function requirementParaxialMetrics(rows: any[], wavelength: number) {
+  const run = requirementWasm()?.requirement_paraxial;
+  if (!run) return null;
+  const steps = requirementSteps(rows, wavelength);
+  if (!steps) return null;
+  const stop = findStopSurfaceIndex(rows);
+  if (stop < 1 || stop >= rows.length - 1) return null;
+  const diameter = 2 * Number(rows[stop]?.semidia || rows[stop]?.['Semi Diameter']);
+  const object = Number(rows[0]?.thickness);
+  const values = run(steps, stop - 1, diameter, Number.isFinite(object) ? object : 0, Number(rows[rows.length-1]?.thickness) || 0);
+  if (values.length !== primaryMetricKeys.length || !values.every(Number.isFinite)) return null;
+  return Object.fromEntries(primaryMetricKeys.map((key, i) => [key, values[i]]));
+}
+
 function computeMediumBeforeSurfaceIndex(opticalSystemRows, surfaceIndex, wavelength, meridian = 'average') {
   let prevN = 1.0;
   if (!Array.isArray(opticalSystemRows) || surfaceIndex <= 1) return prevN;
@@ -2576,8 +2623,10 @@ export function calculatePrincipalPointPositions(opticalSystemRows, wavelength =
     const singleThinLensSubsystem = effectivePhysicalSurfaces.length === 1
       && isThinLensSurface(effectivePhysicalSurfaces[0]);
 
-    const heightRay = traceParaxialBasisRay(principalRows, 1.0, 0, wavelength, meridian);
-    const angleRay = traceParaxialBasisRay(principalRows, 0, 1.0, wavelength, meridian);
+    const heightRay = requirementBasis(principalRows, wavelength, 1, 0)
+      ?? traceParaxialBasisRay(principalRows, 1.0, 0, wavelength, meridian);
+    const angleRay = requirementBasis(principalRows, wavelength, 0, 1)
+      ?? traceParaxialBasisRay(principalRows, 0, 1.0, wavelength, meridian);
 
     if (!heightRay || !angleRay) {
       return null;

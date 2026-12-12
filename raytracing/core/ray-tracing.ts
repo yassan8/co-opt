@@ -3658,6 +3658,32 @@ function __buildRustStopSolverPackedMeta(effectiveSystemRows, surfaceData, stopS
   }
 }
 
+// Use only centered spherical trains. Unsupported prescriptions keep the general trace.
+export function prepareOptimizerSpotSurfaces(rows: any[], wavelength: number) {
+  const stop = rows.findIndex(__rtIsStopSurfaceRow);
+  const packed = packOptimizerSpotSurfaces(rows, calculateSurfaceOrigins(rows), stop, wavelength);
+  return packed ? { ...packed, stop } : null;
+}
+
+function packOptimizerSpotSurfaces(rows, origins, stop: number, wavelength: number) {
+  if (!__rtIsStopSurfaceRow(rows[stop]) || rows.filter(__rtIsStopSurfaceRow).length !== 1) return null;
+  const packed = __buildRustStopSolverPackedMeta(rows, origins, rows.length - 1, wavelength);
+  if (!packed || packed.rowMeta[0] !== 1) return null;
+  const { rowMeta, rowParams, rowOrigins, rowRots } = packed;
+  for (let i = 1; i < rows.length; i++) {
+    const row = rows[i];
+    if (String(row.surfType ?? '').toLowerCase() !== 'spherical' || usesFullPolynomial(row)
+        || Number(row.aperture ?? row.Aperture) > 0 || Number(row.coef0)
+        || rowMeta[4*i] || (rowMeta[4*i+1] & ~(2 | 8)) || lensApertureShape(rows[i]) !== 'circular'
+        || Boolean(rowMeta[4*i+1] & 8) !== (i === rows.length - 1)
+        || rowOrigins[i*3] || rowOrigins[i*3+1] || !Number.isFinite(rowOrigins[i*3+2])
+        || rowRots.subarray(i*9, i*9+9).some((v, j) => v !== (j % 4 === 0 ? 1 : 0))
+        || rowParams.subarray(i*24+1, i*24+12).some(v => v !== 0)
+        || !(rowParams[i*24+20] > 0)) return null;
+  }
+  return { ...packed, stopOnly: !rayParaxial.hasStopMedium(rows[stop]) };
+}
+
 function __getCachedRustStopSolverPackedMeta(opticalSystemRows, stopSurfaceIndex, effectiveSystemRows, surfaceData, wavelengthRef) {
   try {
     if (!Array.isArray(opticalSystemRows) || !Array.isArray(effectiveSystemRows) || !Array.isArray(surfaceData)) return null;

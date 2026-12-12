@@ -1783,6 +1783,7 @@ export const uiMessages: Record<string, string> = {
   "Go to surface data…": "面データへ移動…",
   "No surface data": "面データなし",
   "Aperture stop": "絞り",
+  "Stop surface": "ストップ面",
   "Decenter": "偏心",
   "Tilt": "傾き",
   "Order": "順序",

@@ -1,6 +1,8 @@
 import { getRustRayTracingWasmSync, preloadRustRayTracingWasm, getRustRayTracingWasmInitError } from '../raytracing/rust-raytracing-wasm.ts';
 
 type OptimizerWasmApi = {
+  EscapeSearch?: typeof import('../../pkg/surface_origins.js').EscapeSearch;
+  OptimizerLoop?: typeof import('../../pkg/surface_origins.js').OptimizerLoop;
   solve_spd_linear_system?: (aFlat: Float64Array, n: number, b: Float64Array) => Float64Array;
   solve_linear_system?: (aFlat: Float64Array, n: number, b: Float64Array) => Float64Array;
   build_normal_equations?: (jFlat: Float64Array, m: number, n: number, r: Float64Array) => Float64Array;
@@ -276,6 +278,14 @@ function getOptimizerApiSync(): OptimizerWasmApi | null {
   return null;
 }
 
+export function getEscapeSearch() {
+  return getOptimizerApiSync()?.EscapeSearch;
+}
+
+export function getOptimizerLoop() {
+  return getOptimizerApiSync()?.OptimizerLoop;
+}
+
 function normalizeBaseUrl(): string {
   const fromLocation = (() => {
     try {
@@ -346,6 +356,8 @@ async function preloadOptimizerDirectWasmModule(): Promise<OptimizerWasmApi | nu
         }
 
         const api: OptimizerWasmApi = {
+          EscapeSearch: mod.EscapeSearch,
+          OptimizerLoop: mod.OptimizerLoop,
           solve_spd_linear_system: (typeof mod.solve_spd_linear_system === 'function') ? mod.solve_spd_linear_system : undefined,
           solve_linear_system: (typeof mod.solve_linear_system === 'function') ? mod.solve_linear_system : undefined,
           build_normal_equations: (typeof mod.build_normal_equations === 'function') ? mod.build_normal_equations : undefined,

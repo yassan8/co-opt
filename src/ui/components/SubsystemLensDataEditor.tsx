@@ -31,6 +31,7 @@ const apertureHints = {
 const poseTitles = ['Decenter X (mm)', 'Decenter Y (mm)', 'Decenter Z (mm)', 'Tilt X (deg)', 'Tilt Y (deg)', 'Tilt Z (deg)'];
 const xyz = (values: number[]): SheetCell => ({value:values.join(', '),display:values.map(v=>v.toFixed(3)).join(', '),coordinates:values,readOnly:true});
 const referenceLabel = (value: string) => value === 'AUTO' ? uiText('Previous surface (automatic)') : value === '1' ? uiText('World origin') : 'S'+value;
+const objectTypeLabel = (value: string) => uiText(value === 'Stop' ? 'Stop surface' : value);
 const routeTypeLabel = (value: string) => routeTypes[value] ? uiText(routeTypes[value]) : value;
 const routeShapeLabel = (value: string) => value==='even'||value==='odd'
   ? uiText(value==='even'?'Aspheric even':'Aspheric odd') : routeTypeLabel(value);
@@ -161,7 +162,10 @@ export function SubsystemLensDataEditor({config,group,changeRows,changePrescript
     const value=String(k==='thickness' && isBreak
       ? r.__cooptGapThickness??(isLegacyBreak?r.thickness:0)??0
       : r[k]??r.parameters?.[k]??'');
-    if(k==='object type')return {value,display:uiText(value),choices:[...new Set(['','Stop',value])],readOnly:i===0||i===rows.length-1};
+    if(k==='object type')return {
+      value, display:objectTypeLabel(value), choiceLabel:objectTypeLabel,
+      choices:[...new Set(['','Stop',value])], readOnly:i===0||i===rows.length-1,
+    };
     if(k==='surfType')return {value:value||'Spherical',display:uiText(value||'Spherical'),choices:[...new Set([...nativeTypes,value||'Spherical'])]};
     const options:Record<string,string[]>={interaction:['transmit','reflect'],opticalRole:['surface','slit','sample'],apertureShape:['circular','elliptical','rectangular','square']};
     if(options[k]){const v=k==='apertureShape'?lensApertureShape(r):value||options[k][0];return {value:v,display:uiText(v),choices:options[k],choiceLabel:uiText,readOnly:k==='apertureShape' && r.opticalRole==='slit'};}
@@ -236,9 +240,9 @@ export function SubsystemLensDataEditor({config,group,changeRows,changePrescript
     }})}/>
     </div>
     <div className="di-row-tools di-surface-actions" role="group" aria-label={uiText('Surface operations')}>
-      <button type="button" onClick={()=>insert(Math.max(0,rows.length-1))}>{uiText('Add surface')}</button>
-      <button type="button" disabled={index<=0} onClick={()=>insert(index)}>{uiText('Insert surface before')}</button>
-      <button type="button" disabled={index<=0 || index>=rows.length-1} onClick={()=>{
+      <button type="button" disabled={config.metadata?.locked} onClick={()=>insert(Math.max(0,rows.length-1))}>{uiText('Add surface')}</button>
+      <button type="button" disabled={config.metadata?.locked || index<=0} onClick={()=>insert(index)}>{uiText('Insert surface before')}</button>
+      <button type="button" disabled={config.metadata?.locked || index<=0 || index>=rows.length-1} onClick={()=>{
         const nextSurface = identities[index+1];
         const removed = changeRows(draft=>{draft.splice(index,1);draft.forEach((s,j)=>{s.id=j;});});
         if (removed && nextSurface) selectLensTarget({groupId:group.id,surfaceId:nextSurface});

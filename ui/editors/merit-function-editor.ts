@@ -1,4 +1,7 @@
 import { primaryTraceRows, surfaceIdentity } from '../../data/optical-subsystems';
+import { requirementBasis, requirementParaxialMetrics } from '../../raytracing/core/ray-paraxial.ts';
+import { dimensionOperations, requirementWasm, usedRequirementKernel, rustStatistics, transverseStatistics } from '../../rust-wasm/ts/requirement-kernels.ts';
+import { webSpotRayCount } from '../../src/shared/spot-sampling.ts';
 // Typed window reference to avoid TypeScript 'as any' syntax in compiled output
 declare global {
   interface Window {
@@ -139,6 +142,16 @@ function readParaxialMeridianScalar(value: any, axis: '' | 'X' | 'Y'): number {
     }
     const direct = Number(value);
     return Number.isFinite(direct) ? direct : NaN;
+}
+
+function longitudinalRms(data: any[]) {
+    const stats = rustStatistics('LA_RMS_UM', 'longitudinal', data.length * 2, values => {
+        data.forEach((d, i) => {
+            values[2*i] = toFiniteNumber(d?.pupilCoordinate, 0);
+            values[2*i+1] = toFiniteNumber(d?.longitudinalAberration, 0);
+        });
+    });
+    return stats ? stats.deviation * 1000 : null;
 }
 
 function parseZernikeUnit(raw: any): string {
@@ -545,6 +558,77 @@ function resolveRequirementSurfaceBySelection(rows: any[], selectionRaw: any): {
     const index = resolveRequirementRowIndexByIdOrIndex(rows, selectionRaw);
     if (index < 0 || index >= rows.length) return null;
     return { row: rows[index], index };
+}
+
+// Normalize prescription conventions only once per evaluation. The flags and
+// columns are the input schema of requirement_geometry in requirements.rs.
+function packRequirementDimensions(rows: any[]) {
+    const data = new Float64Array(16 * rows.length);
+    const ids = new Set<string>();
+    let supportsEdges = true;
+    rows.forEach((row, i) => {
+        const type = String(row['object type'] ?? row.object ?? row.objectType ?? row.type ?? '').trim().toLowerCase();
+        const real = isRequirementRealSurfaceRow(row);
+        const gap = isRequirementGapLikeRow(row);
+        const glass = !!String(row.material ?? '').trim() && String(row.material).trim().toLowerCase() !== 'air';
+        const attached = String(row.__cooptGapThickness ?? '').trim() !== '' && Number.isFinite(Number(row.__cooptGapThickness));
+        const element = real && glass && !['stop','sto','aperturestop'].includes(type);
+        const distance = !['object','image','ct'].includes(type) && !/coordinate|coordtrans/.test(type);
+        const shape = String(row.surfType || row.type || '').toLowerCase();
+        const id = String(row.id ?? '').trim();
+        if (shape === 'toric' || (id && ids.has(id))) supportsEdges = false;
+        if (id) ids.add(id);
+        const flags = Number(real) | (Number(gap) << 1) | (Number(element) << 2) | (Number(distance) << 3)
+            | (Number(!gap && type !== 'object') << 4) | (Number(attached) << 5) | (Number(shape.includes('odd')) << 6);
+        const radius = readRequirementRadiusState(row);
+        const offset = i * 16;
+        data.set([flags, radius.kind === 'infinite' ? Infinity : radius.kind === 'invalid' ? NaN : Number(row.radius),
+            Number(row.thickness ?? NaN), readRequirementGapThickness(row, rows), Number(row.semidia), Number(row.conic) || 0], offset);
+        for (let j=1; j<=10; ++j) data[offset + j + 5] = Number(row['coef' + j]) || 0;
+    });
+    return { data, supportsEdges };
+}
+
+function geometryRequirement(operand: any, rows: any[], cache: Map<string, any> | null): number | null {
+    const key = String(operand.operand);
+    if (!Object.prototype.hasOwnProperty.call(dimensionOperations, key) || !rows?.length) return null;
+    const run = requirementWasm()?.requirement_geometry;
+    if (!run) return null;
+    const p1 = String(operand.param1 ?? '').trim();
+    const p2 = String(operand.param2 ?? '').trim();
+    const op = dimensionOperations[key as keyof typeof dimensionOperations];
+    const maximum = key === 'GMAX' || (key !== 'GMIN' && p1.toUpperCase() === 'MAX');
+    let start = 0;
+    let end = 0;
+    if (op <= 4 && !p1) return null;
+    if (key === 'CTCT') {
+        const surface = Math.floor(Number(p1));
+        start = rows.findIndex(row => Number(row.id) === surface);
+        if (start < 0) start = surface - 1;
+    } else if (key === 'RADI') {
+        const surface = Math.floor(Number(p1));
+        if (!(surface >= 1)) return null;
+        start = resolveRequirementRowIndexByIdOrIndex(rows, surface);
+    } else if (key === 'EDGE') {
+        start = Math.floor(Number(p1)) - 1;
+    } else if (key === 'SDIST' || key === 'EDGE_AIR') {
+        start = resolveRequirementRowIndexByIdOrIndex(rows, p1);
+        if (key === 'SDIST') end = resolveRequirementRowIndexByIdOrIndex(rows, p2);
+        else if (start >= 0 && !isRequirementGapLikeRow(rows[start])) start++;
+    }
+    if (![start,end].every(i => Number.isInteger(i) && i >= 0 && i < rows.length)) return null;
+    const cacheKey = 'dimension-rows:' + String(operand.configId || 'active');
+    let packed = cache?.get(cacheKey);
+    if (!packed) {
+        packed = packRequirementDimensions(rows);
+        cache?.set(cacheKey, packed);
+    }
+    if (!packed.supportsEdges && [3,4,8,9].includes(op)) return null;
+    const value = run(packed.data, op, start, end, maximum, Number(p2));
+    if (!Number.isFinite(value) || (op === 0 && Math.abs(value) <= 1e-12)
+        || (op === 7 && value >= 1e8)) return null;
+    usedRequirementKernel(key);
+    return value;
 }
 
 function calculateRequirementSurfaceDistance(rows: any[], startSelectionRaw: any, endSelectionRaw: any): number {
@@ -1755,6 +1839,9 @@ class MeritFunctionEditor {
             }
             return totalWeight > 0 ? weightedValue / totalWeight : 0;
         }
+
+        const dimension = geometryRequirement(operand, opticalSystemData, this._runtimeCache);
+        if (dimension !== null) return dimension;
 
         const isOperandActiveConfig = (() => {
             try {
@@ -3264,6 +3351,8 @@ class MeritFunctionEditor {
             const data = Array.isArray(series?.points) ? series.points : [];
             if (data.length === 0) return null;
 
+            const nativeRms = longitudinalRms(data);
+            if (nativeRms !== null) return nativeRms;
             let sumWeightedL = 0;
             let sumWeightedL2 = 0;
             let sumWeight = 0;
@@ -3510,9 +3599,16 @@ class MeritFunctionEditor {
             } as any);
 
             const dataByWavelength = Array.isArray(response?.dataByWavelength) ? response.dataByWavelength : [];
-            let sumSq = 0;
-            let count = 0;
-            for (const entry of dataByWavelength) {
+            const series = dataByWavelength.filter(entry => Number.isFinite(Number(entry?.wavelength))
+                && Math.abs(Number(entry.wavelength) - referenceWavelength) >= 1e-6 && Array.isArray(entry.displacements));
+            const native = rustStatistics('LCA_RMS_UM', 'scalar',
+                series.reduce((n, entry) => n + entry.displacements.length, 0), values => {
+                    let i = 0;
+                    for (const entry of series) for (const d of entry.displacements) values[i++] = Number(d);
+                });
+            let sumSq = native?.sumSq ?? 0;
+            let count = native?.count ?? 0;
+            if (!native) for (const entry of dataByWavelength) {
                 const wl = Number(entry?.wavelength);
                 if (!Number.isFinite(wl)) continue;
                 if (Math.abs(wl - referenceWavelength) < 1e-6) continue;
@@ -3600,6 +3696,9 @@ class MeritFunctionEditor {
                 ? (calc as any)._removeBestFitPlane(pupilCoordinates, opdsMicrons)
                 : null;
             if (fit && Array.isArray(fit.residualWaves) && fit.residualWaves.length > 0) {
+                const fitted = rustStatistics('OPD_RMS', 'scalar', fit.residualWaves.length,
+                    values => values.set(fit.residualWaves));
+                if (fitted) return fitted.rms;
                 let count = 0;
                 let sumSq = 0;
                 for (const value of fit.residualWaves) {
@@ -3613,6 +3712,10 @@ class MeritFunctionEditor {
                 }
             }
 
+            const raw = rustStatistics('OPD_RMS', 'scalar', opdsMicrons.length, values => {
+                opdsMicrons.forEach((v, i) => { values[i] = v / wavelengthUm; });
+            });
+            if (raw) return raw.deviation;
             let count = 0;
             let sum = 0;
             let sumSq = 0;
@@ -3765,7 +3868,7 @@ class MeritFunctionEditor {
             const param4Raw = (operand.param4 !== undefined && operand.param4 !== null) ? String(operand.param4).trim() : '';
             let rayCount = (param4Raw === '') ? 51 : Math.floor(Number(param4Raw));
             if (!Number.isFinite(rayCount) || rayCount < 3) rayCount = 51;
-            if (rayCount > 5000) rayCount = 5000;
+
 
             const imageSurfaceIndex = (() => {
                 for (let i = opticalSystemData.length - 1; i >= 0; i--) {
@@ -3859,7 +3962,7 @@ class MeritFunctionEditor {
                 const param4Raw = (operand.param4 !== undefined && operand.param4 !== null) ? String(operand.param4).trim() : '';
                 let rayCount = (param4Raw === '') ? 51 : Math.floor(Number(param4Raw));
                 if (!Number.isFinite(rayCount) || rayCount < 3) rayCount = 51;
-                if (rayCount > 5000) rayCount = 5000;
+
                 const imageSurfaceIndex = (() => {
                     for (let i = opticalSystemData.length - 1; i >= 0; i--) {
                         const row = opticalSystemData[i];
@@ -3929,7 +4032,7 @@ class MeritFunctionEditor {
             const defaultRayCount = options.pattern === 'annular' ? 101 : 501;
             let rayCount = (param4Raw === '') ? defaultRayCount : Math.floor(Number(param4Raw));
             if (!Number.isFinite(rayCount) || rayCount < 1) rayCount = defaultRayCount;
-            if (rayCount > 5000) rayCount = 5000;
+
 
             const meritFast = (typeof globalThis !== 'undefined' && w.__cooptMeritFastMode) || null;
             if (meritFast?.enabled === true) {
@@ -4185,12 +4288,16 @@ class MeritFunctionEditor {
         }
     }
 
-    async calculateSpotSizeBatchViaNativeAsync(operands: any[], options: { uiYieldIntervalMs?: number } = {}): Promise<Array<number | null>> {
+    async calculateSpotSizeBatchViaNativeAsync(operands: any[], options: {
+        uiYieldIntervalMs?: number;
+        spotPool?: import('../../optimization/optimizer-spot-pool.ts').OptimizerSpotPool;
+        candidateRows?: any[];
+    } = {}): Promise<Array<number | null>> {
         const rows = Array.isArray(operands) ? operands : [];
         if (rows.length === 0) return [];
         try {
             const first = rows[0];
-            const opticalSystemData = this.getOpticalSystemDataByConfigId(first?.configId);
+            const opticalSystemData = options.candidateRows ?? this.getOpticalSystemDataByConfigId(first?.configId);
             if (!Array.isArray(opticalSystemData) || opticalSystemData.length === 0) {
                 return rows.map(() => null);
             }
@@ -4205,11 +4312,11 @@ class MeritFunctionEditor {
             const defaultRayCount = pattern === 'annular' ? 101 : 501;
             const configuredRayCount = Math.floor(Number(first?.param4));
             const fastRayCount = meritFast?.enabled === true ? Math.floor(Number(meritFast.spotRayCount)) : Number.NaN;
-            const rayCount = Math.min(5000, Math.max(1,
+            const rayCount = Math.max(1,
                 Number.isFinite(fastRayCount) && fastRayCount > 0
                     ? fastRayCount
                     : (Number.isFinite(configuredRayCount) && configuredRayCount > 0 ? configuredRayCount : defaultRayCount)
-            ));
+            );
             const fastRingCount = meritFast?.enabled === true ? Math.floor(Number(meritFast.spotAnnularRingCount)) : Number.NaN;
             const ringCount = Number.isFinite(fastRingCount) && fastRingCount > 0 ? Math.min(10, fastRingCount) : 10;
             const imageSurfaceIndex = (() => {
@@ -4245,6 +4352,20 @@ class MeritFunctionEditor {
                 return rows.map(() => null);
             }
 
+            if (options.spotPool) {
+                if (targetSurfaceIndex !== opticalSystemData.length - 1
+                    || detectConjugateType(opticalSystemData) !== 'infinite'
+                    || selectedObjects.some(o => o.position !== 'ImageHeight')) return rows.map(() => null);
+                const metrics = await options.spotPool.submit({
+                    rows: opticalSystemData, objects: selectedObjects, wavelength,
+                    pattern, count: webSpotRayCount(rayCount), rings: ringCount,
+                });
+                return rows.map((operand, i) => {
+                    const offset = uniqueObjectIndices.indexOf(objectIndices[i]) * 3;
+                    const metric = String(operand.param3 ?? '').trim().toLowerCase();
+                    return metrics[offset + (metric === 'dia' || metric === 'diameter' ? 2 : 1)];
+                });
+            }
             const primarySourceRows = __cooptBuildPrimaryOnlySourceRows(sourceRows, wavelength);
             const spotDiagEnabled = typeof globalThis !== 'undefined' && (globalThis as any).__COOPT_SPOT_PROFILE === true;
             const spotDiagNow = () => (typeof performance !== 'undefined' && typeof performance.now === 'function')
@@ -4454,6 +4575,8 @@ class MeritFunctionEditor {
             console.warn('⚠️ LA_RMS_UM: longitudinal aberration calculation failed');
             return 0;
         }
+        const nativeRms = longitudinalRms(data);
+        if (nativeRms !== null) return nativeRms;
         const N = data.length;
 
         let sumWeightedL = 0;
@@ -4597,7 +4720,7 @@ class MeritFunctionEditor {
         }
 
         if (!Number.isFinite(rayCount) || rayCount < 3) rayCount = 51;
-        if (rayCount > 5000) rayCount = 5000;
+
 
         const objRow = Array.isArray(objectRows) ? objectRows[objectIndex0] : null;
 
@@ -4677,6 +4800,8 @@ class MeritFunctionEditor {
             let sumSq = 0;
             let count = 0;
             if (!Array.isArray(series)) return { sumSq, count };
+            const stats = transverseStatistics(series);
+            if (stats) return { sumSq: stats.sumSq, count: stats.count };
             for (let i = 0; i < series.length; i++) {
                 const item = series[i];
                 const pts = item?.points;
@@ -4767,7 +4892,7 @@ class MeritFunctionEditor {
         const param4Raw = (operand.param4 !== undefined && operand.param4 !== null) ? String(operand.param4).trim() : '';
         let rayCount = (param4Raw === '') ? 51 : Math.floor(Number(param4Raw));
         if (!Number.isFinite(rayCount) || rayCount < 3) rayCount = 51;
-        if (rayCount > 5000) rayCount = 5000;
+
 
         const objRow = Array.isArray(objectRows) ? objectRows[objectIndex0] : null;
         if (!objRow || typeof objRow !== 'object') return 1e9;
@@ -5055,7 +5180,7 @@ class MeritFunctionEditor {
             const param4Raw = (operand.param4 !== undefined && operand.param4 !== null) ? String(operand.param4).trim() : '';
             let rayCount = (param4Raw === '') ? 51 : Math.floor(Number(param4Raw));
             if (!Number.isFinite(rayCount) || rayCount < 1) rayCount = 51;
-            if (rayCount > 5000) rayCount = 5000;
+
 
             const imageSurfaceIndex = opticalSystemData.findIndex((row: any) => {
                 const raw = row?.['object type'] ?? row?.object ?? row?.Object ?? row?.type ?? '';
@@ -5406,22 +5531,16 @@ class MeritFunctionEditor {
         if (!Array.isArray(opticalSystemData) || opticalSystemData.length === 0) return 0;
 
         const { source: sourceRows, object: objectRows } = this.getConfigTablesByConfigId(operand?.configId);
-        if (String(operand?.param1 ?? '').trim().toUpperCase() === 'ALL_WEIGHTED') {
-            let weightedValue = 0;
-            let totalWeight = 0;
-            for (let index = 0; index < sourceRows.length; index++) {
-                const wavelength = Number(sourceRows[index]?.wavelength ?? sourceRows[index]?.Wavelength);
-                const weight = Number(sourceRows[index]?.weight ?? sourceRows[index]?.Weight);
-                if (!(Number.isFinite(wavelength) && wavelength > 0 && Number.isFinite(weight) && weight > 0)) continue;
-                const value = await this.calculateMtfRequirementAsync(
-                    { ...operand, param1: String(index + 1) },
-                    opticalSystemData
-                );
-                if (!Number.isFinite(value)) continue;
-                weightedValue += weight * value;
-                totalWeight += weight;
-            }
-            return totalWeight > 0 ? weightedValue / totalWeight : 0;
+        if (String(operand?.param1 ?? '').trim().toUpperCase() === 'ALL_WEIGHTED'
+            || /^geometric/i.test(String(operand?.param3 ?? ''))) {
+            // Sum the complex transfers at a common detector position before taking the modulus.
+            const {evaluateTransfer, operandTransferRequest, operandMtfValue} = await import('../../evaluation/pupil-transfer');
+            const fast = w.__cooptMeritFastMode;
+            const primary = this.getSystemWavelengthFromOperandOrPrimary(operand, sourceRows);
+            const request = operandTransferRequest(operand, opticalSystemData, sourceRows, objectRows, primary,
+                fast?.enabled ? fast.mtfSamplingSize : undefined);
+            const result = await evaluateTransfer(request);
+            return operandMtfValue(operand, result.tangential.mtf[0], result.sagittal.mtf[0]);
         }
         const wavelength = this.getSystemWavelengthFromOperandOrPrimary(operand, sourceRows);
         const objectIndex = Math.max(0, Math.floor(Number(operand?.param2 || 1)) - 1);
@@ -5695,7 +5814,7 @@ class MeritFunctionEditor {
             const defaultRayCount = options.pattern === 'annular' ? 101 : 501;
             let rayCount = (param4Raw === '') ? defaultRayCount : Math.floor(Number(param4Raw));
             if (!Number.isFinite(rayCount) || rayCount < 1) rayCount = defaultRayCount;
-            if (rayCount > 5000) rayCount = 5000;
+
 
             const useUiTables = (options.useUiTables !== undefined) ? options.useUiTables : useUiDefaults;
 
@@ -6638,6 +6757,12 @@ class MeritFunctionEditor {
         const cached = this._runtimeCache ? this._runtimeCache.get(cacheKey) : null;
         if (cached) return cached;
 
+        const nativeMetrics = requirementParaxialMetrics(opticalSystemData, wavelength);
+        if (nativeMetrics) {
+            usedRequirementKernel('paraxial');
+            this._runtimeCache?.set(cacheKey, nativeMetrics);
+            return nativeMetrics;
+        }
         const paraxial = calculateParaxialData(opticalSystemData, wavelength);
         const meridian = getParaxialMeridianFromAxis(axis);
 
@@ -6785,6 +6910,8 @@ class MeritFunctionEditor {
             
             // Calculate paraxial trace for this isolated system
             const meridian = getParaxialMeridianFromAxis(axis);
+            const native = requirementParaxialMetrics(rangeData, wavelength);
+            if (native) return native.EFL;
             const eflTrace = calculateFullSystemParaxialTrace(rangeData, wavelength, meridian) as any;
             const efl = (eflTrace && Number.isFinite(eflTrace.finalAlpha) && Math.abs(eflTrace.finalAlpha) > 1e-12)
                 ? (1.0 / eflTrace.finalAlpha)
@@ -7115,7 +7242,10 @@ class MeritFunctionEditor {
             return 0;
         }
 
-        const paraxialResult = calculateFullSystemParaxialTrace(subSystemData, wavelength) as any;
+        const objectDistance = Number(subSystemData[0]?.thickness);
+        const initialAlpha = Number.isFinite(objectDistance) && objectDistance !== 0 ? -1 / objectDistance : 0;
+        const paraxialResult = requirementBasis(subSystemData, wavelength, 1, initialAlpha)
+            ?? calculateFullSystemParaxialTrace(subSystemData, wavelength) as any;
 
         if (!paraxialResult || Math.abs(paraxialResult.finalAlpha) < 1e-10) {
             console.warn(`❌ EFFL計算失敗: 面${startSurf}〜${endSurf}, 波長${wavelength}μm`);

@@ -12,6 +12,7 @@
  * No UI is added; the entrypoint is exposed as window.OptimizationMVP.
  */
 
+import { iterations, factors, updateColumns, rustBoxStep } from './optimizer-control.ts';
 import { primaryTraceRows, surfaceIdentity } from '../data/optical-subsystems';
 import { resolvePickups } from '../data/lens-cell-controls';
 import {
@@ -30,14 +31,14 @@ import { getWindowDebugBagValue, setWindowDebugBagValue } from '../utils/window-
 import { runKKTOptimization } from './kkt-optimizer.ts';
 import { calculateParaxialData, calculateImageSpaceDiffractionParams } from '../raytracing/core/ray-paraxial.ts';
 import {
+  getEscapeSearch,
+  getOptimizerLoop,
   preloadOptimizerWasmBridge,
   solveLinearSystemWithOptimizerWasm,
   buildNormalEquationsWithOptimizerWasm,
   normalEqMatvecFlatWasm,
   normalEqMatvecWasm,
   getOptimizerWasmBridgeDebugInfo,
-  generateFiniteDifferencePerturbationPointsWasm,
-  assembleFiniteDifferenceJacobianGroupedWasm,
   optimizeSystemOneIterationWasm,
   backtrackingLineSearchArmijoWasm,
   updateTrustRegionRadiusWasm,
@@ -45,6 +46,8 @@ import {
   solveQpSubproblemUnconstrainedWasm
 } from '../rust-wasm/ts/optimization/optimizer-wasm-bridge.ts';
 import { isTauriRuntime } from '../src/desktop/runtime.ts';
+import { primaryMetricKeys, dimensionOperations } from '../rust-wasm/ts/requirement-kernels.ts';
+import { OptimizerSpotPool } from './optimizer-spot-pool.ts';
 import { opticalWorkersEnabled } from '../src/shared/optical-worker-mode.ts';
 import { evaluateOptimizerCandidates, evaluateOptimizerCandidatesMultiScenario, runMtfBatchViaWasm, runMtfBatchViaWasmWorkerPool, runNativeOptimizerMtfBatch, runOptimizerStep, requestOptimizerStop, dropOptimizerSession, clearOptimizerStop } from '../src/desktop/ipc/client.ts';
 import { OPERAND_DEFINITIONS } from '../ui/editors/merit-function-inspector.ts';
@@ -55,12 +58,11 @@ import {
   createAdaptiveSpotSamplingPlan,
 } from './adaptive-spot-sampling.ts';
 import {
-  buildSqpLineSearchAlphas,
   buildSqpModelGradientFallbackDirection,
   isBetterSqpLookaheadCandidate,
 } from './sqp-step-lookahead.ts';
 import { equalityTolerance } from '../data/requirement-comparison.ts';
-import { requirementConstraintResiduals, restoreSqpFeasibility } from './sqp-feasibility.ts';
+import { boundedDifferenceStep, needsSqpRelinearization, requirementConstraintResiduals, restoreSqpFeasibility, solveBoxSqpStep } from './sqp-feasibility.ts';
 import {
   initializeAdaptiveSqpDamping,
   shouldRollbackRejectedSqpState,
@@ -725,9 +727,7 @@ function optimizerOperandCacheKey(item) {
   ].join('|');
 }
 
-async function prefetchOptimizerSpotRequirementGroups(editor, items, operandValueCache, checkpoint) {
-  if (!editor || typeof editor.calculateSpotSizeBatchViaNativeAsync !== 'function') return;
-  if (typeof window !== 'undefined' && (window as any).__cooptDisableRequirementRustFirst === true) return;
+function optimizerSpotGroups(items, operandValueCache) {
   const groups = new Map();
   for (const item of Array.isArray(items) ? items : []) {
     const requirement = item?.req;
@@ -747,7 +747,13 @@ async function prefetchOptimizerSpotRequirementGroups(editor, items, operandValu
     if (!groups.has(groupKey)) groups.set(groupKey, []);
     groups.get(groupKey).push({ item, cacheKey });
   }
+  return groups;
+}
 
+async function prefetchOptimizerSpotRequirementGroups(editor, items, operandValueCache, checkpoint) {
+  if (!editor || typeof editor.calculateSpotSizeBatchViaNativeAsync !== 'function') return;
+  if (typeof window !== 'undefined' && (window as any).__cooptDisableRequirementRustFirst === true) return;
+  const groups = optimizerSpotGroups(items, operandValueCache);
   const previousOverride = getScenarioOverrideGlobal();
   const overrideMap = previousOverride && typeof previousOverride === 'object' ? { ...previousOverride } : {};
   try {
@@ -4014,6 +4020,9 @@ function compareEval(a, b) {
   // Return true if a is strictly better than b.
   if (!b) return true;
   if (!a) return false;
+  const core = getOptimizerLoop();
+  if (core) return core.prefer(!!a.feasible, toFiniteNumber(a.violationScore, Infinity), toFiniteNumber(a.score, Infinity),
+    !!b.feasible, toFiniteNumber(b.violationScore, Infinity), toFiniteNumber(b.score, Infinity));
 
   const aFeas = !!a.feasible;
   const bFeas = !!b.feasible;
@@ -5383,256 +5392,233 @@ async function runEscapeFunctionGlobalOptimization(options = {}) {
   const minima = normalizeEscapeMinima(outerOpts.__escapeGlobalMinima);
   const progress = typeof outerOpts.onProgress === 'function' ? outerOpts.onProgress : null;
   const shouldStop = typeof outerOpts.shouldStop === 'function' ? outerOpts.shouldStop : null;
-  const makeInnerOpts = (escapeMinima, iterBudget, onProgressProxy) => ({
-    ...outerOpts,
-    method: innerMethod,
-    maxIterations: Math.max(1, Math.floor(Number(iterBudget) || innerIterations)),
-    onProgress: typeof onProgressProxy === 'function' ? onProgressProxy : outerOpts.onProgress,
-    forceNative: outerOpts.forceNative === undefined ? true : !!outerOpts.forceNative,
-    kktUseWasmPilotOptimizer: outerOpts.kktUseWasmPilotOptimizer !== false,
-    kktUseMatrixFreeCore: outerOpts.kktUseMatrixFreeCore !== false,
-    kktMatrixFreePriority: outerOpts.kktMatrixFreePriority === undefined ? true : !!outerOpts.kktMatrixFreePriority,
-    __escapeGlobalMinima: escapeMinima,
-    __escapeGlobalDepth: Number(outerOpts.__escapeGlobalDepth || 0) + 1
-  });
+  await preloadOptimizerWasmBridge();
+  const Search = getEscapeSearch();
+  const search = Search ? new Search(outerLoops, innerIterations, useTotalIterationBudget ? targetIterations : 0) : null;
+  try {
+    let readPoint = null;
+    let interrupted = false;
+    for (const seed of minima) {
+      if (search && !search.remember(Float64Array.from(seed.center), Float64Array.from(seed.scales),
+          seed.width, seed.height, 1, seed.height)) throw new Error('Invalid escape seed');
+    }
+    const makeInnerOpts = (escapeMinima, iterBudget, onProgressProxy) => ({
+      ...outerOpts,
+      method: innerMethod,
+      maxIterations: Math.max(1, Math.floor(Number(iterBudget) || innerIterations)),
+      onProgress: typeof onProgressProxy === 'function' ? onProgressProxy : outerOpts.onProgress,
+      forceNative: outerOpts.forceNative === undefined ? true : !!outerOpts.forceNative,
+      kktUseWasmPilotOptimizer: outerOpts.kktUseWasmPilotOptimizer !== false,
+      kktUseMatrixFreeCore: outerOpts.kktUseMatrixFreeCore !== false,
+      kktMatrixFreePriority: outerOpts.kktMatrixFreePriority === undefined ? true : !!outerOpts.kktMatrixFreePriority,
+      __escapeSearch: search,
+      __registerEscapePoint: read => { readPoint = read; },
+      __escapeGlobalMinima: escapeMinima,
+      __escapeGlobalDepth: Number(outerOpts.__escapeGlobalDepth || 0) + 1
+    });
 
-  let bestResult = null;
-  let bestScore = Number.POSITIVE_INFINITY;
-  let bestSystemConfigSnapshot = null;
-  let bestOpticalSystemRowsSnapshot = null;
-  let totalIterations = 0;
+    let bestResult = null;
+    let bestScore = Number.POSITIVE_INFINITY;
+    let bestSystemConfigSnapshot = null;
+    let bestOpticalSystemRowsSnapshot = null;
+    let totalIterations = 0;
 
-  // Start each Global(Escape) run from a clean snapshot set to avoid mixing old files.
-  if (escapeSnapshotResetOnRun) {
-    try {
-      await clearEscapeSnapshotsInOpfs();
-    } catch (_) {}
-  }
-
-  for (let loopIndex = 0; loopIndex < outerLoops; loopIndex++) {
-    if (shouldStop && shouldStop()) break;
-    if (useTotalIterationBudget && totalIterations >= targetIterations) break;
-
-    const remainingIterations = useTotalIterationBudget
-      ? Math.max(1, targetIterations - totalIterations)
-      : innerIterations;
-    const iterBudget = useTotalIterationBudget
-      ? Math.max(1, Math.min(innerIterations, remainingIterations))
-      : Math.max(1, innerIterations);
-
-    if (progress) {
+    // Start each Global(Escape) run from a clean snapshot set to avoid mixing old files.
+    if (escapeSnapshotResetOnRun) {
       try {
-        progress({
-          phase: loopIndex === 0 ? 'escape-start' : 'escape-restart',
-          iter: loopIndex,
-          current: Number.isFinite(bestScore) ? bestScore : Number.NaN,
-          best: Number.isFinite(bestScore) ? bestScore : Number.NaN,
-          method: methodRaw,
-          escapeLoop: loopIndex + 1,
-          escapeLoops: outerLoops,
-          maxIterations: plannedTotalIterations,
-          accepted: false
-        });
+        await clearEscapeSnapshotsInOpfs();
       } catch (_) {}
     }
 
-    let loopExternalBestScore = Number.POSITIVE_INFINITY;
-    const loopExternalReads: Promise<void>[] = [];
-    const sampleExternalScore = (fallbackValue) => {
-      const task = (async () => {
-        const externalScore = await readCurrentRequirementScoreForEscapeSearch();
-        const candidate = Number.isFinite(externalScore)
-          ? externalScore
-          : Number(fallbackValue);
-        if (Number.isFinite(candidate)) {
-          loopExternalBestScore = Math.min(loopExternalBestScore, candidate);
-        }
-      })();
-      loopExternalReads.push(task);
-      void task.catch(() => {});
-    };
-    const innerProgressProxy = (payload) => {
+    for (let loopIndex = 0; ; loopIndex++) {
+      const stopped = !!shouldStop?.();
+      const iterBudget = search ? search.next_budget(stopped)
+        : stopped || loopIndex >= outerLoops ? 0
+        : useTotalIterationBudget ? Math.min(innerIterations, targetIterations - totalIterations) : innerIterations;
+      if (iterBudget <= 0) { interrupted ||= stopped; break; }
+      readPoint = null;
+
       if (progress) {
-        try { progress(payload); } catch (_) {}
+        try {
+          progress({
+            phase: loopIndex === 0 ? 'escape-start' : 'escape-restart',
+            iter: loopIndex,
+            current: Number.isFinite(bestScore) ? bestScore : Number.NaN,
+            best: Number.isFinite(bestScore) ? bestScore : Number.NaN,
+            method: methodRaw,
+            escapeLoop: loopIndex + 1,
+            escapeLoops: outerLoops,
+            maxIterations: plannedTotalIterations,
+            accepted: false
+          });
+        } catch (_) {}
       }
-      sampleExternalScore(Number(payload?.current));
+
+      // Progress events can describe a rejected probe. Compare only the
+      // persisted winner of each round, without its artificial escape penalty.
+      const result = await runOptimizationMVP(makeInnerOpts(minima, iterBudget, progress));
+      interrupted ||= !!result?.aborted;
+      const innerProfile = outerOpts.profile ? getLastOptimizeProfile() : null;
+      if (search && innerProfile?.counts) innerProfile.counts.rustEscapeRounds = loopIndex + 1;
+      const consumed = Number.isFinite(Number(result?.iterations))
+        ? Math.max(0, Math.floor(Number(result.iterations)))
+        : 0;
+      totalIterations += consumed;
+      const rawScore = result?.rawRequirementScore;
+      const actualScore = Number.isFinite(rawScore) ? rawScore : await readCurrentRequirementScoreForEscapeSearch();
+      const candidateScore = Number.isFinite(actualScore) ? actualScore : Number(result?.objectiveScore ?? result?.best);
+      const escapeLoopExternalBestScore = candidateScore;
+      const improves = search ? search.complete(consumed, candidateScore, interrupted || !result?.ok)
+        : Number.isFinite(candidateScore) && candidateScore < bestScore;
+      if (innerProfile?.counts) {
+        innerProfile.counts.escapeRawScore = candidateScore;
+        innerProfile.counts.escapeBestRawScore = improves ? candidateScore : bestScore;
+      }
+      const escapeLoopBestScore = (() => {
+        const byEscapeBest = Number(result?.best);
+        if (Number.isFinite(byEscapeBest)) return byEscapeBest;
+        const byObjective = Number(result?.objectiveScore);
+        if (Number.isFinite(byObjective)) return byObjective;
+        return Number(candidateScore);
+      })();
+
+      // Persist a JSON snapshot for each escape iteration.
+      try {
+        const snapshotSystemConfig = loadSystemConfigurationsRaw();
+        const snapshotRows = (() => {
+          try {
+            if (typeof window !== 'undefined' && typeof window.getOpticalSystemRows === 'function') {
+              const rows = window.getOpticalSystemRows(window.tableOpticalSystem);
+              return Array.isArray(rows) ? JSON.parse(JSON.stringify(rows)) : [];
+            }
+          } catch (_) {}
+          return [];
+        })();
+        const baseSystemConfig = (snapshotSystemConfig && typeof snapshotSystemConfig === 'object')
+          ? (() => {
+              try { return JSON.parse(JSON.stringify(snapshotSystemConfig)); } catch (_) { return snapshotSystemConfig; }
+            })()
+          : {};
+
+        const activeConfig = (() => {
+          try {
+            const cfgs = Array.isArray((baseSystemConfig as any)?.configurations)
+              ? (baseSystemConfig as any).configurations
+              : [];
+            const activeId = (baseSystemConfig as any)?.activeConfigId;
+            return cfgs.find((c: any) => String(c?.id ?? '') === String(activeId ?? '')) || cfgs[0] || null;
+          } catch (_) {
+            return null;
+          }
+        })();
+
+        // Save as a normal loadable design JSON (top-level configurations),
+        // and keep escape-search metadata as extra fields.
+        const payload = {
+          ...(baseSystemConfig as any),
+          savedAt: new Date().toISOString(),
+          optimizer: 'global-escape',
+          escapeLoop: loopIndex + 1,
+          escapeLoops: outerLoops,
+          loopScore: Number.isFinite(candidateScore) ? candidateScore : null,
+          bestScoreAtSave: Number.isFinite(escapeLoopExternalBestScore) ? escapeLoopExternalBestScore : null,
+          bestInternalScoreAtSave: Number.isFinite(escapeLoopBestScore) ? escapeLoopBestScore : null,
+          globalBestAtSave: Number.isFinite(bestScore) ? bestScore : null,
+          innerMethod,
+          maxIterations: plannedTotalIterations,
+          totalIterations,
+          opticalSystemRowsSnapshot: snapshotRows,
+          source: Array.isArray((baseSystemConfig as any)?.source)
+            ? (baseSystemConfig as any).source
+            : (Array.isArray(activeConfig?.source) ? activeConfig.source : []),
+          object: Array.isArray((baseSystemConfig as any)?.object)
+            ? (baseSystemConfig as any).object
+            : (Array.isArray(activeConfig?.object) ? activeConfig.object : []),
+        };
+        const fileName = buildEscapeSnapshotFileName(loopIndex + 1, escapeLoopExternalBestScore);
+        await persistEscapeSnapshotJson(payload, fileName, escapeSnapshotSaveMode);
+      } catch (_) {}
+
+      if (!bestResult || (result?.ok && improves)) {
+        bestResult = result;
+        bestScore = Number.isFinite(candidateScore) ? candidateScore : Infinity;
+        bestSystemConfigSnapshot = (() => {
+          const fromResult = result?.systemConfigSnapshot;
+          if (fromResult && typeof fromResult === 'object') {
+            try { return JSON.parse(JSON.stringify(fromResult)); } catch (_) { return fromResult; }
+          }
+          try {
+            return JSON.parse(JSON.stringify(loadSystemConfigurationsRaw()));
+          } catch (_) {
+            return null;
+          }
+        })();
+        bestOpticalSystemRowsSnapshot = (() => {
+          const fromResult = result?.opticalSystemRowsSnapshot;
+          if (Array.isArray(fromResult) && fromResult.length > 0) {
+            try { return JSON.parse(JSON.stringify(fromResult)); } catch (_) { return fromResult; }
+          }
+          try {
+            if (typeof window !== 'undefined' && typeof window.getOpticalSystemRows === 'function') {
+              const rows = window.getOpticalSystemRows(window.tableOpticalSystem);
+              return Array.isArray(rows) ? JSON.parse(JSON.stringify(rows)) : [];
+            }
+          } catch (_) {}
+          return [];
+        })();
+      }
+
+      if (interrupted || !result?.ok || !consumed || shouldStop?.()) break;
+      if (search ? !search.next_budget(false)
+          : loopIndex + 1 >= outerLoops || (useTotalIterationBudget && totalIterations >= targetIterations)) break;
+      const variableState = readPoint?.() ?? captureEscapeVariableState(getActiveConfigRef(loadSystemConfigurationsRaw()));
+      if (!variableState.length) break;
+      const center = variableState.map(entry => entry.value);
+      const scales = variableState.map(entry => clampEscapePositive(entry.scale, 1));
+      const raw = Number.isFinite(candidateScore) ? candidateScore : bestScore;
+      if (search && !search.remember(Float64Array.from(center), Float64Array.from(scales),
+          escapeWidth, raw, escapeHeightFactor, escapeHeightFloor)) throw new Error('Invalid escape minimum');
+      minima.push({center, scales, ids: variableState.map(entry => entry.id), width: escapeWidth,
+        height: Math.max(escapeHeightFloor, Math.abs(raw) * escapeHeightFactor), label: 'escape-' + (loopIndex + 1)});
+    }
+
+    if (bestSystemConfigSnapshot) {
+      try {
+        saveSystemConfigurationsRaw(bestSystemConfigSnapshot);
+      } catch (_) {}
+    }
+
+    if (Array.isArray(bestOpticalSystemRowsSnapshot) && bestOpticalSystemRowsSnapshot.length > 0) {
+      try {
+        const table = (typeof window !== 'undefined') ? window.tableOpticalSystem : null;
+        if (table && typeof table.setData === 'function') {
+          await table.setData(bestOpticalSystemRowsSnapshot);
+        }
+      } catch (_) {}
+    }
+
+    const base = bestResult && typeof bestResult === 'object' ? { ...bestResult } : {};
+    return {
+      ...base,
+      ok: !!bestResult?.ok,
+      aborted: interrupted || !!bestResult?.aborted,
+      method: 'global',
+      globalMethod: 'escape',
+      innerMethod,
+      iterations: useTotalIterationBudget
+        ? Math.max(0, Math.min(totalIterations, targetIterations))
+        : Math.max(0, totalIterations),
+      best: Number.isFinite(bestScore) ? bestScore : Number(base?.best ?? Number.NaN),
+      objectiveScore: Number.isFinite(bestScore) ? bestScore : Number(base?.objectiveScore ?? Number.NaN),
+      escapeMinimaCount: minima.length,
+      systemConfigSnapshot: bestSystemConfigSnapshot || base?.systemConfigSnapshot,
+      opticalSystemRowsSnapshot: Array.isArray(bestOpticalSystemRowsSnapshot)
+        ? bestOpticalSystemRowsSnapshot
+        : base?.opticalSystemRowsSnapshot
     };
-
-    const result = await runOptimizationMVP(makeInnerOpts(minima, iterBudget, innerProgressProxy));
-    if (loopExternalReads.length > 0) {
-      try { await Promise.allSettled(loopExternalReads); } catch (_) {}
-    }
-    const consumed = Number.isFinite(Number(result?.iterations))
-      ? Math.max(0, Math.floor(Number(result.iterations)))
-      : 0;
-    totalIterations += consumed;
-    const actualScore = await readCurrentRequirementScoreForEscapeSearch();
-    if (Number.isFinite(actualScore)) {
-      loopExternalBestScore = Math.min(loopExternalBestScore, actualScore);
-    }
-    const candidateScore = Number.isFinite(actualScore)
-      ? actualScore
-      : Number(result?.objectiveScore ?? result?.best ?? Number.NaN);
-    const escapeLoopExternalBestScore = Number.isFinite(loopExternalBestScore)
-      ? loopExternalBestScore
-      : candidateScore;
-    const escapeLoopBestScore = (() => {
-      const byEscapeBest = Number(result?.best);
-      if (Number.isFinite(byEscapeBest)) return byEscapeBest;
-      const byObjective = Number(result?.objectiveScore);
-      if (Number.isFinite(byObjective)) return byObjective;
-      return Number(candidateScore);
-    })();
-
-    // Persist a JSON snapshot for each escape iteration.
-    try {
-      const snapshotSystemConfig = loadSystemConfigurationsRaw();
-      const snapshotRows = (() => {
-        try {
-          if (typeof window !== 'undefined' && typeof window.getOpticalSystemRows === 'function') {
-            const rows = window.getOpticalSystemRows(window.tableOpticalSystem);
-            return Array.isArray(rows) ? JSON.parse(JSON.stringify(rows)) : [];
-          }
-        } catch (_) {}
-        return [];
-      })();
-      const baseSystemConfig = (snapshotSystemConfig && typeof snapshotSystemConfig === 'object')
-        ? (() => {
-            try { return JSON.parse(JSON.stringify(snapshotSystemConfig)); } catch (_) { return snapshotSystemConfig; }
-          })()
-        : {};
-
-      const activeConfig = (() => {
-        try {
-          const cfgs = Array.isArray((baseSystemConfig as any)?.configurations)
-            ? (baseSystemConfig as any).configurations
-            : [];
-          const activeId = (baseSystemConfig as any)?.activeConfigId;
-          return cfgs.find((c: any) => String(c?.id ?? '') === String(activeId ?? '')) || cfgs[0] || null;
-        } catch (_) {
-          return null;
-        }
-      })();
-
-      // Save as a normal loadable design JSON (top-level configurations),
-      // and keep escape-search metadata as extra fields.
-      const payload = {
-        ...(baseSystemConfig as any),
-        savedAt: new Date().toISOString(),
-        optimizer: 'global-escape',
-        escapeLoop: loopIndex + 1,
-        escapeLoops: outerLoops,
-        loopScore: Number.isFinite(candidateScore) ? candidateScore : null,
-        bestScoreAtSave: Number.isFinite(escapeLoopExternalBestScore) ? escapeLoopExternalBestScore : null,
-        bestInternalScoreAtSave: Number.isFinite(escapeLoopBestScore) ? escapeLoopBestScore : null,
-        globalBestAtSave: Number.isFinite(bestScore) ? bestScore : null,
-        innerMethod,
-        maxIterations: plannedTotalIterations,
-        totalIterations,
-        opticalSystemRowsSnapshot: snapshotRows,
-        source: Array.isArray((baseSystemConfig as any)?.source)
-          ? (baseSystemConfig as any).source
-          : (Array.isArray(activeConfig?.source) ? activeConfig.source : []),
-        object: Array.isArray((baseSystemConfig as any)?.object)
-          ? (baseSystemConfig as any).object
-          : (Array.isArray(activeConfig?.object) ? activeConfig.object : []),
-      };
-      const fileName = buildEscapeSnapshotFileName(loopIndex + 1, escapeLoopExternalBestScore);
-      await persistEscapeSnapshotJson(payload, fileName, escapeSnapshotSaveMode);
-    } catch (_) {}
-
-    const bestCandidateForSelection = Number.isFinite(escapeLoopExternalBestScore)
-      ? escapeLoopExternalBestScore
-      : candidateScore;
-    if (!bestResult || (Number.isFinite(bestCandidateForSelection) && bestCandidateForSelection < bestScore)) {
-      bestResult = result;
-      bestScore = bestCandidateForSelection;
-      bestSystemConfigSnapshot = (() => {
-        const fromResult = result?.systemConfigSnapshot;
-        if (fromResult && typeof fromResult === 'object') {
-          try { return JSON.parse(JSON.stringify(fromResult)); } catch (_) { return fromResult; }
-        }
-        try {
-          return JSON.parse(JSON.stringify(loadSystemConfigurationsRaw()));
-        } catch (_) {
-          return null;
-        }
-      })();
-      bestOpticalSystemRowsSnapshot = (() => {
-        const fromResult = result?.opticalSystemRowsSnapshot;
-        if (Array.isArray(fromResult) && fromResult.length > 0) {
-          try { return JSON.parse(JSON.stringify(fromResult)); } catch (_) { return fromResult; }
-        }
-        try {
-          if (typeof window !== 'undefined' && typeof window.getOpticalSystemRows === 'function') {
-            const rows = window.getOpticalSystemRows(window.tableOpticalSystem);
-            return Array.isArray(rows) ? JSON.parse(JSON.stringify(rows)) : [];
-          }
-        } catch (_) {}
-        return [];
-      })();
-    }
-
-    if (loopIndex >= outerLoops - 1) break;
-    if (useTotalIterationBudget && totalIterations >= targetIterations) break;
-    if (consumed <= 0) {
-      // Prevent dead-loop when inner solver reports no progress/iterations.
-      break;
-    }
-
-    const activeSystemConfig = loadSystemConfigurationsRaw();
-    const activeCfg = getActiveConfigRef(activeSystemConfig);
-    if (!activeCfg) break;
-
-    const variableState = captureEscapeVariableState(activeCfg);
-    if (variableState.length === 0) break;
-
-    minima.push({
-      center: variableState.map((entry) => entry.value),
-      scales: variableState.map((entry) => clampEscapePositive(entry.scale, 1)),
-      width: escapeWidth,
-      height: Math.max(
-        escapeHeightFloor,
-        Math.abs(Number.isFinite(candidateScore) ? candidateScore : bestScore) * escapeHeightFactor
-      ),
-      label: `escape-${loopIndex + 1}`
-    });
+  } finally {
+    search?.free();
   }
-
-  if (bestSystemConfigSnapshot) {
-    try {
-      saveSystemConfigurationsRaw(bestSystemConfigSnapshot);
-    } catch (_) {}
-  }
-
-  if (Array.isArray(bestOpticalSystemRowsSnapshot) && bestOpticalSystemRowsSnapshot.length > 0) {
-    try {
-      const table = (typeof window !== 'undefined') ? window.tableOpticalSystem : null;
-      if (table && typeof table.setData === 'function') {
-        await table.setData(bestOpticalSystemRowsSnapshot);
-      }
-    } catch (_) {}
-  }
-
-  const base = bestResult && typeof bestResult === 'object' ? { ...bestResult } : {};
-  return {
-    ...base,
-    ok: !!bestResult?.ok,
-    aborted: !!bestResult?.aborted,
-    method: 'global',
-    globalMethod: 'escape',
-    innerMethod,
-    iterations: useTotalIterationBudget
-      ? Math.max(0, Math.min(totalIterations, targetIterations))
-      : Math.max(0, totalIterations),
-    best: Number.isFinite(bestScore) ? bestScore : Number(base?.best ?? Number.NaN),
-    objectiveScore: Number.isFinite(bestScore) ? bestScore : Number(base?.objectiveScore ?? Number.NaN),
-    escapeMinimaCount: minima.length,
-    systemConfigSnapshot: bestSystemConfigSnapshot || base?.systemConfigSnapshot,
-    opticalSystemRowsSnapshot: Array.isArray(bestOpticalSystemRowsSnapshot)
-      ? bestOpticalSystemRowsSnapshot
-      : base?.opticalSystemRowsSnapshot
-  };
 }
 
 /**
@@ -6518,6 +6504,10 @@ export async function runOptimizationMVP(options = {}) {
       await preloadOptimizerWasmBridge();
     } catch (_) {}
   }
+  const Core = getOptimizerLoop();
+  const adjustDamping = (state, update) => Core
+    ? { damping: Core.damping(state.damping, update.hessianScale, update.accepted, update.gainRatio), rejectMultiplier: 2 }
+    : updateAdaptiveSqpDamping(state, update);
 
   if (method === 'kkt' || method === 'kkt-sqp') {
     try {
@@ -6569,7 +6559,7 @@ export async function runOptimizationMVP(options = {}) {
     ? Math.max(1, Math.min(50, Math.floor(Number(opts.spotAnnularRingCountFast))))
     : 10;
   const spotRayCountFast = Number.isFinite(Number(opts.spotRayCountFast))
-    ? Math.max(5, Math.min(1024 * 1024, Math.floor(Number(opts.spotRayCountFast))))
+    ? Math.max(5, Math.floor(Number(opts.spotRayCountFast)))
     : 1 + 8 * spotAnnularRingCountFast;
   const mtfSamplingSizeFast = Number.isFinite(Number(opts.mtfSamplingSizeFast))
     ? Math.max(16, Math.min(4096, Math.floor(Number(opts.mtfSamplingSizeFast))))
@@ -6832,6 +6822,7 @@ export async function runOptimizationMVP(options = {}) {
   let __prevAssemblyOverride;
   let __prevOpticalRowsOverride;
   let __prevScenarioOverride;
+  let sqpSpotPool: OptimizerSpotPool | undefined;
   let __prevMeritFastMode;
   let __prevOptimizerProfileContext;
   let __prevDisableRayTraceDebug;
@@ -7205,6 +7196,23 @@ export async function runOptimizationMVP(options = {}) {
   const getBestScoreEvalSoFar = () => bestScoreEval || bestFeasibleEval || bestInfeasibleEval;
   let __lastRequirementsSnapshotAt = 0;
   const __requirementsSnapshotThrottleMs = 120;
+  // Resolve the same ordered joint variables for the probes and the stored
+  // minima, including per-configuration parameters and assembly placements.
+  const escapeMinima = opts.__escapeGlobalMinima ?? [];
+  const escapeSearch = opts.__escapeSearch;
+  const escapeCost = (point?: number[]) => {
+    if (!escapeMinima.length) return 0;
+    const values = point ?? vars.map(v => Number(getJointCurrentValue(jointState, v.id)));
+    const penalty = escapeSearch
+      ? escapeSearch.penalty(Float64Array.from(values))
+      : computeEscapePenaltyScore(values, escapeMinima);
+    if (!Number.isFinite(penalty)) throw new Error('Invalid escape search point');
+    if (escapeSearch && __profile?.counts) {
+      bumpOptimizerProfileCount('rustEscapeEvaluations');
+      __profile.counts.rustPeakEscapePenalty = Math.max(__profile.counts.rustPeakEscapePenalty || 0, penalty);
+    }
+    return penalty;
+  };
   const evalCompositeFromRequirements = () => {
       const now = Date.now();
       const shouldCollectRequirementSnapshots = (now - __lastRequirementsSnapshotAt) >= __requirementsSnapshotThrottleMs;
@@ -7229,21 +7237,7 @@ export async function runOptimizationMVP(options = {}) {
     const violationScore = toFiniteNumber(req.violationScore, 0);
     const softPenalty = toFiniteNumber(req.softPenalty, 0);
     const baseScore = violationScore + softPenalty;
-    let escapePenalty = 0;
-    try {
-      const escapeMinima = normalizeEscapeMinima(opts.__escapeGlobalMinima);
-      if (escapeMinima.length > 0) {
-        const point = yr.map((variable) => {
-          const value = jointState
-            ? Number(getJointCurrentValue(jointState, variable.id))
-            : Number(getCurrentDesignValueByVariableId(activeCfg, variable.id));
-          return Number.isFinite(value) ? value : 0;
-        });
-        escapePenalty = computeEscapePenaltyScore(point, escapeMinima);
-      }
-    } catch (_) {
-      escapePenalty = 0;
-    }
+    const escapePenalty = escapeCost();
     const score = baseScore + escapePenalty;
     return {
       merit: 0,
@@ -7328,7 +7322,17 @@ export async function runOptimizationMVP(options = {}) {
     }
   };
 
-  const finiteDifferenceStepForVar = (v) => {
+  if (opts.__registerEscapePoint) {
+    const previousIds = escapeMinima.at(-1)?.ids;
+    if (previousIds && (previousIds.length !== vars.length || vars.some((v,i) => previousIds[i] !== v.id))) {
+      throw new Error('Design variables changed between escape rounds');
+    }
+    opts.__registerEscapePoint(() => vars.map(v => {
+      const value = Number(getJointCurrentValue(jointState, v.id));
+      return { id: v.id, value, scale: getScaleForVar({...v, value}) };
+    }));
+  }
+  const finiteDifferenceStepForVar = (v, localSqp = false) => {
     const x = Number(v.value);
     const absx = Math.abs(x);
     const scale = getScaleForVar(v);
@@ -7350,8 +7354,12 @@ export async function runOptimizationMVP(options = {}) {
     // Prefer a scaled step so tiny coef vars get a meaningful derivative.
     // Keep relative step too so large radii still use a reasonable perturbation.
     const relFraction = qconVariable && qconFdStepRel !== null ? qconFdStepRel : fdStepFraction;
-    const rel = absx * relFraction;
-    const scaled = qconVariable && qconFdStepAbs !== null ? qconFdStepAbs : scale * fdScaledStep;
+    // A probe suitable for coordinate search can cross the spot minimum.
+    // Use a local derivative for geometric variables when building the QP.
+    const localGeometry = localSqp && /^(radius|thickness|semidia|semiX|semiY)$/.test(v.key);
+    const rel = absx * (localGeometry && opts.fdStepFraction == null ? 1e-5 : relFraction);
+    const scaled = qconVariable && qconFdStepAbs !== null ? qconFdStepAbs
+      : scale * (localGeometry && opts.fdScaledStep == null ? 1e-5 : fdScaledStep);
 
     // Allow per-variable overrides via optimize.fdStepAbs / optimize.fdStepRel if present.
     try {
@@ -7935,6 +7943,9 @@ export async function runOptimizationMVP(options = {}) {
         } catch (_) {}
       }
 
+      const escapePenalty = escapeCost();
+      // Keep the residual count constant, even after the Gaussian underflows.
+      if (escapeMinima.length) residuals.push(Math.sqrt(escapePenalty));
       const cost = norm2Squared(residuals);
 
       const composite = {
@@ -7942,7 +7953,9 @@ export async function runOptimizationMVP(options = {}) {
         feasible,
         violationScore,
         softPenalty,
-        score: violationScore + softPenalty,
+        score: violationScore + softPenalty + escapePenalty,
+        requirementScore: violationScore + softPenalty,
+        escapePenalty,
         hardViolations,
         softViolations
       };
@@ -8176,7 +8189,9 @@ export async function runOptimizationMVP(options = {}) {
         await nextFrame();
       }
 
-      for (let iter = 1; iter <= maxIterations; iter++) {
+      for (const { index, run } of iterations(Core, maxIterations)) {
+        const iter = index + 1;
+        if (run) bumpOptimizerProfileCount('rustIterations');
         if (shouldStop && shouldStop()) break;
         completed0 = iter;
 
@@ -8336,7 +8351,9 @@ export async function runOptimizationMVP(options = {}) {
     // User preference: once rho hits 0 (flat/degenerate LM model), do not inject random perturbations.
     let __lmExploreDisabledAfterZeroRho = false;
 
-    for (let iter = 1; iter <= maxIterations; iter++) {
+    for (const { index, run } of iterations(Core, maxIterations)) {
+      const iter = index + 1;
+      if (run) bumpOptimizerProfileCount('rustIterations');
       // Stage-dependent trust region: only Stage 0 uses smaller steps
       // Stage 0: moderate steps (0.05) for base optimization
       // Stage 1+: full steps (trustRegionDelta=0.15) for fast convergence
@@ -8446,25 +8463,8 @@ export async function runOptimizationMVP(options = {}) {
 
         const br = await evalResidualsNowProfiled();
         const r1 = br.residuals;
-        const mm = Math.min(m, r1.length);
-        
-        // Calculate column magnitude for debugging
-        let colMagnitude = 0;
-        for (let i = 0; i < mm; i++) {
-          const derivative = (r1[i] - r0[i]) / h;
-          colMagnitude += derivative * derivative;
-          // Numerical stability: clamp extremely large derivatives (likely numerical errors)
-          // This prevents singular or near-singular Jacobian matrices
-          const maxDerivMag = 1e12;
-          if (Number.isFinite(derivative)) {
-            J[i][j] = Math.max(-maxDerivMag, Math.min(maxDerivMag, derivative));
-          } else {
-            J[i][j] = 0; // Treat NaN/Inf as zero derivative
-          }
-        }
-        for (let i = mm; i < m; i++) {
-          J[i][j] = 0;
-        }
+        updateColumns(Core, J, r0, r1, { [j]: h }, [j]);
+        if (Core) bumpOptimizerProfileCount('rustFdColumns');
         
         if (onProgress) {
           try { onProgress({ phase: 'jacobian-col', iter, col: j + 1, cols: n, current: baseEval.score, best, lambda, method: 'lm', multiScenario, requirementCount, residualCount: m }); } catch (_) {}
@@ -8519,24 +8519,38 @@ export async function runOptimizationMVP(options = {}) {
         }
       }
 
-      // Damping: A_damped = A + lambda * diag(A) + lambda * I
-      // This is the Marquardt modification (combines Levenberg and Marquardt approaches)
-      /** @type {number[][]} */
-      const Ad = A.map((row) => row.slice());
-      for (let i = 0; i < n; i++) {
-        const d = A[i][i];
-        const diag = (Number.isFinite(d) && d > 0) ? d : 1;
-        Ad[i][i] = d + lambda * diag + lambda;
-      }
-
-      const b = g.map((v) => -v);
+      const b = g.map(v => -v);
+      const packedA = Core ? Float64Array.from(A.flat()) : null;
+      const packedG = Core ? Float64Array.from(g) : null;
+      const packedScales = Core ? Float64Array.from(scales) : null;
+      const lmSolve = (rhs: number[], radius = Infinity) => {
+        if (Core) {
+          const sol = Core.lm_step(packedA, Float64Array.from(rhs), lambda, packedScales, radius);
+          if (sol.length === n) {
+            bumpOptimizerProfileCount('rustLmSolves');
+            return Array.from(sol);
+          }
+        }
+        const Ad = A.map((row, i) => {
+          const copy = row.slice();
+          const d = row[i];
+          copy[i] = d + lambda * (Number.isFinite(d) && d > 0 ? d : 1) + lambda;
+          return copy;
+        });
+        const result = solveLinearSystemWithOptionalWasm(Ad, rhs, true);
+        if (result && Number.isFinite(radius)) {
+          const norm = result.reduce((v, d, i) => Math.max(v, Math.abs(d / (scales[i] || 1))), 0);
+          if (norm > radius && Number.isFinite(norm)) return result.map(d => d * (radius / norm));
+        }
+        return result;
+      };
 
       if (onProgress) {
         try { onProgress({ phase: 'solve', iter, current: baseEval.score, best, lambda, method: 'lm', multiScenario, requirementCount, residualCount: m, lmCost: cost0 }); } catch (_) {}
         await nextFrame();
       }
 
-      let dx = solveLinearSystemWithOptionalWasm(Ad, b, true);
+      let dx = lmSolve(b, trustRegion ? trustRegionDeltaEff : Infinity);
       if (!dx) {
         // Stability tuning: linear solver failed, increase damping
         lambda *= lmLambdaUp;
@@ -8554,22 +8568,6 @@ export async function runOptimizationMVP(options = {}) {
         continue;
       }
 
-      // Trust region (scaled): clip dx so max |dx_i/scale_i| <= delta.
-      // Stability tuning: prevents overly large steps in scaled coordinates
-      if (trustRegion) {
-        let maxAbs = 0;
-        for (let i = 0; i < n; i++) {
-          const si = scales[i] || 1;
-          const di = dx[i] / si;
-          const a = Math.abs(di);
-          if (a > maxAbs) maxAbs = a;
-        }
-        const delta = trustRegionDeltaEff;
-        if (Number.isFinite(maxAbs) && maxAbs > delta && maxAbs > 0) {
-          const f = delta / maxAbs;
-          for (let i = 0; i < n; i++) dx[i] *= f;
-        }
-      }
 
       // Numerical stability check: detect NaN or Inf in step
       let stepValid = true;
@@ -8615,7 +8613,7 @@ export async function runOptimizationMVP(options = {}) {
         : [1];
       const alphas = exploreThisIter
         ? Array.from({ length: Math.max(1, lmExploreTries) }, (_, i) => defaultAlphas[Math.min(i, defaultAlphas.length - 1)] ?? 1)
-        : defaultAlphas;
+        : factors(run, defaultAlphas.length, false, () => false, () => false);
 
       let accepted = false;
       let acceptedEval = null;
@@ -8625,6 +8623,7 @@ export async function runOptimizationMVP(options = {}) {
       let acceptedDxStep = null;
 
       const predictedReductionForStep = (dxStep) => {
+        if (Core) return Core.predict(packedA, packedG, Float64Array.from(dxStep));
         // Predicted decrease using the linearized model: m(0) - m(dx)
         // For LM method: pred = dx^T * g + 0.5 * dx^T * A * dx
         // where g = -J^T * r (gradient) and A = J^T * J
@@ -8703,7 +8702,7 @@ export async function runOptimizationMVP(options = {}) {
         }
 
         const rhsAccel = buildNormalEquationsWithOptionalWasm(J, fvv, m, n).g.map((v) => -v);
-        const accel = solveLinearSystemWithOptionalWasm(Ad, rhsAccel, true);
+        const accel = lmSolve(rhsAccel);
         if (!Array.isArray(accel) || accel.length !== n) return null;
 
         let accelNormScaled = 0;
@@ -8764,7 +8763,8 @@ export async function runOptimizationMVP(options = {}) {
             ? geodesicBaseStep.step.slice()
             : dx.map(v => alpha * v));
         // Candidate x
-        const xCand = x0.map((v, i) => v + dxStep[i]);
+        const xCand = Core ? Array.from(Core.trial(Float64Array.from(x0), Float64Array.from(dxStep), 1))
+          : x0.map((v, i) => v + dxStep[i]);
         for (let k = 0; k < n; k++) {
           setJointDesignVariableValue(jointState, ids[k], xCand[k]);
         }
@@ -8805,7 +8805,8 @@ export async function runOptimizationMVP(options = {}) {
 
         // Accept based on the LM objective we actually minimized (squared residual cost).
         // Use rho only for damping adaptation; do not reject true improvements.
-        const improved = Number.isFinite(cost1) && (cost1 < cost0);
+        if (Core) bumpOptimizerProfileCount('rustTrialChecks');
+        const improved = Core ? Core.lm_accept(cost0, cost1) : Number.isFinite(cost1) && cost1 < cost0;
         if (improved) {
           accepted = true;
           acceptedEval = candEval;
@@ -8867,18 +8868,14 @@ export async function runOptimizationMVP(options = {}) {
         // This uses a smooth function rather than discrete thresholds for better behavior.
         // Reference: Nielsen, H.B. (1999), "Damping Parameter in Marquardt's Method"
         // factor = max(1/3, 1 - (2*rho - 1)^3) when rho > threshold
-        const rhoThreshold = 0.0001; // Numerical threshold for accepting step
-        let factor;
-        if (acceptedRho > rhoThreshold) {
-          // Smooth decrease: higher rho → smaller factor → smaller lambda
-          const smoothTerm = Math.pow(2 * acceptedRho - 1, 3);
-          factor = Math.max(1.0 / 3.0, 1.0 - smoothTerm);
-          factor = Math.max(lmLambdaDown, Math.min(1.0, factor));
+        if (Core) {
+          lambda = Core.lm_damping(lambda, acceptedRho, lmLambdaUp, lmLambdaDown);
         } else {
-          // Very poor prediction: increase damping significantly
-          factor = lmLambdaUp;
+          const factor = acceptedRho > 1e-4
+            ? Math.max(lmLambdaDown, Math.min(1, Math.max(1/3, 1 - (2 * acceptedRho - 1) ** 3)))
+            : lmLambdaUp;
+          lambda = Math.max(1e-18, lambda * factor);
         }
-        lambda = Math.max(1e-18, lambda * factor);
 
         // Once rho is 0 (degenerate/flat model), permanently disable random exploration steps.
         // This matches the requested behavior: no perturbation after rho=0.
@@ -9138,6 +9135,7 @@ export async function runOptimizationMVP(options = {}) {
       violationScore: finalViolationScore,
       softPenalty: finalSoftPenalty,
       objectiveScore: finalObjectiveScore,
+      rawRequirementScore: finalEval?.requirementScore ?? finalCompositeEval?.requirementScore,
       hardViolations: finalEval ? finalEval.hardViolations : [],
       softViolations: finalEval ? finalEval.softViolations : []
     };
@@ -9220,7 +9218,9 @@ export async function runOptimizationMVP(options = {}) {
         await nextFrame();
       }
 
-      for (let iter = 1; iter <= maxIterations; iter++) {
+      for (const { index, run } of iterations(Core, maxIterations)) {
+        const iter = index + 1;
+        if (run) bumpOptimizerProfileCount('rustIterations');
         if (shouldStopKKT()) break;
         completed0 = iter;
 
@@ -9582,6 +9582,7 @@ export async function runOptimizationMVP(options = {}) {
         return {
           objective: Number(out.objective),
           requirementScore: Number(out.requirementScore),
+          escapePenalty: Number(out.escapePenalty) || 0,
           constraints: Array.isArray(out.constraints) ? out.constraints.slice() : [],
           feasible: !!out.feasible,
           residuals: Array.isArray(out.residuals) ? out.residuals.slice() : []
@@ -9734,6 +9735,61 @@ export async function runOptimizationMVP(options = {}) {
         await nextFrame();
         if (shouldStopKKT()) throw Object.assign(new Error("stop"), { __cooptStop: true });
       };
+      // Enqueue the full finite-difference matrix in column order. Only spot
+      // values are evaluated off-thread. All constraints and residual weights
+      // still pass through evalSQPAtXUncached on the original design state.
+      const spotGroups = Array.from(optimizerSpotGroups(residualItems, new Map()).values());
+      const parallelOperands = new Set<string>([...primaryMetricKeys, ...Object.keys(dimensionOperations),
+        'EFFL', 'PP1', 'PP2', 'SPOT_SIZE_ANNULAR', 'SPOT_SIZE_RECT']);
+      const fastSampling = (globalThis as any).__cooptMeritFastMode;
+      if (useKktSqp && !isTauriRuntime() && opticalWorkersEnabled() && navigator.hardwareConcurrency > 1
+          && fastSampling?.enabled && targetConfigIds.length === 1 && !multiScenario
+          && groupsByConfigId[targetConfigIds[0]]?.length === 1
+          && groupsByConfigId[targetConfigIds[0]][0]?.rows?.every(row => String(row.surfType).toLowerCase() === 'spherical')
+          && !(window as any).__cooptDisableRequirementRustFirst
+          && spotGroups.length > 0 && spotGroups.every(g => g.length > 1)
+          && residualItems.every(it => !it.scenarioId && parallelOperands.has(it.req.operand))) {
+        sqpSpotPool = new OptimizerSpotPool(fastSampling.imageHeightAngleSeeds);
+      }
+      const parallelSpots = async (candidates: Array<Record<string, any[]> | undefined>) => {
+        const pool = sqpSpotPool;
+        if (!pool || pool.closed || !candidates.length) return null;
+        const started = nowMs();
+        const editor = window.meritFunctionEditor;
+        const savedSeeds = new Map(fastSampling.imageHeightAngleSeeds);
+        const stopTimer = setInterval(() => { if (shouldStopKKT()) pool.dispose('stop'); }, 50);
+        try {
+          const columns = await Promise.all(candidates.map(async candidate => {
+            const cache = new Map<string, number>();
+            await Promise.all(spotGroups.map(async group => {
+              const configId = String(group[0].item.configId);
+              const candidateRows = candidate?.[configId];
+              if (candidate && !candidateRows) throw new Error('Missing candidate');
+              const values = await editor.calculateSpotSizeBatchViaNativeAsync(
+                group.map(entry => ({ ...entry.item.req, configId })), { spotPool: pool, candidateRows });
+              if (values.length !== group.length || !values.every(Number.isFinite)) throw new Error('Missing spot value');
+              group.forEach((entry, index) => cache.set(entry.cacheKey, values[index]));
+            }));
+            return cache;
+          }));
+          bumpOptimizerProfileCount('kktParallelSpotColumns', columns.length);
+          bumpOptimizerProfileCount('spotRequirementBatchCalls', columns.length * spotGroups.length);
+          return columns;
+        } catch (error) {
+          pool.dispose();
+          // A partial batch must not seed the serial retry with a later column.
+          fastSampling.imageHeightAngleSeeds.clear();
+          savedSeeds.forEach((v, k) => fastSampling.imageHeightAngleSeeds.set(k, v));
+          if (shouldStopKKT()) throw Object.assign(new Error('stop'), { __cooptStop: true });
+          bumpOptimizerProfileCount('kktParallelSpotFallbacks', 1);
+          return null;
+        } finally {
+          clearInterval(stopTimer);
+          const ms = nowMs() - started;
+          bumpOptimizerProfileCount('spotRequirementBatchMs', ms);
+          addOptimizerProfileSectionMs('spotRequirementBatch', ms);
+        }
+      };
       const evalSQPAtXUncached = async (
         x: number[],
         seededOperandValues: Map<string, number> | null = null,
@@ -9874,6 +9930,10 @@ export async function runOptimizationMVP(options = {}) {
           if (!overlapSpot) await mtfDone;
           try {
             await prefetchOptimizerAsyncRequirementGroups(editor, items, operandValueCache);
+            if (!evalPolicy?.constraintsOnly && !operandValueCache.size && sqpSpotPool && !sqpSpotPool.closed) {
+              const columns = await parallelSpots([undefined]);
+              columns?.[0].forEach((value, key) => operandValueCache.set(key, value));
+            }
             await prefetchOptimizerSpotRequirementGroups(editor, items, operandValueCache, checkpoint);
           } finally {
             // All work on this candidate must finish before restoring its tables.
@@ -10003,7 +10063,10 @@ export async function runOptimizationMVP(options = {}) {
         }
 
         const feasible = constraints.every(c => c <= 0);
-        return { objective, requirementScore, constraints, feasible, residuals };
+        const escapePenalty = evalPolicy?.constraintsOnly ? 0 : escapeCost(xClamped);
+        if (escapeMinima.length && !evalPolicy?.constraintsOnly) residuals.push(Math.sqrt(escapePenalty));
+        return { objective: objective + escapePenalty, requirementScore: requirementScore + escapePenalty,
+          constraints, feasible, residuals, escapePenalty };
       };
 
       const evalSQPAtX = async (x: number[]) => {
@@ -10069,7 +10132,8 @@ export async function runOptimizationMVP(options = {}) {
         const constraints = Array.isArray(evaluation?.constraints) ? evaluation.constraints : [];
         return {
           score,
-          requirementScore: score,
+          requirementScore: score - (evaluation?.escapePenalty ?? 0),
+          escapePenalty: evaluation?.escapePenalty ?? 0,
           feasible: evaluation?.feasible !== false,
           violationScore: constraints.reduce((sum, value) => {
             const violation = Math.max(0, Number(value) || 0);
@@ -10098,6 +10162,11 @@ export async function runOptimizationMVP(options = {}) {
         const constraints = Array.isArray(baseEval?.constraints) ? baseEval.constraints : [];
         if (useKktSqp) {
           return { base: baseEval, residuals: residualVector.concat(constraints), baseResidualCount: residualVector.length };
+        }
+        if (Core) {
+          bumpOptimizerProfileCount('rustAugmentedResiduals');
+          const shifted = Core.augmented(Float64Array.from(constraints), Float64Array.from(lambda ?? []), penaltyMu, maxViol);
+          return { base: baseEval, residuals: residualVector.concat(Array.from(shifted)) };
         }
         const rConstr = new Array(constraints.length);
         const muScale = Math.sqrt(Math.max(1, penaltyMu));
@@ -10171,12 +10240,15 @@ export async function runOptimizationMVP(options = {}) {
       const evaluateSqpFilterMerit = (evaluation: any, penalty: number) => {
         const objectiveResiduals = Array.isArray(evaluation?.residuals) ? evaluation.residuals : [];
         const constraints = Array.isArray(evaluation?.constraints) ? evaluation.constraints : [];
+        if (Core) return Core.merit(Float64Array.from(objectiveResiduals), Float64Array.from(constraints), penalty);
         const objectiveCost = objectiveResiduals.reduce((sum, value) => sum + value * value, 0);
         const violationCost = constraints.reduce((sum, value) => {
           const violation = Math.max(0, Number(value) || 0);
           return sum + violation * violation;
         }, 0);
-        return objectiveCost + Math.max(1, penalty) * violationCost;
+        // g = Jᵀr and H = JᵀJ predict changes in ½||r||². Compare on the
+        // same scale or the gain ratio is doubled and damping decays too fast.
+        return 0.5 * (objectiveCost + Math.max(1, penalty) * violationCost);
       };
 
       const kktUseAnalyticAsphereConstraintJacobian = opts?.kktUseAnalyticAsphereConstraintJacobian !== false;
@@ -10748,6 +10820,41 @@ export async function runOptimizationMVP(options = {}) {
 
         const groups = new Map<string, any>();
         const weightedItemsWithoutUsableSource = new Set<any>();
+        // The legacy batch returns magnitudes only. Route a mixed batch through the
+        // same complex OTF calculation as the requirement table and field analysis.
+        if (mtfItems.some(item => String(item.req.param1).toUpperCase() === 'ALL_WEIGHTED'
+            || /^geometric/i.test(String(item.req.param3 ?? '')))) {
+          const {evaluateTransfer, operandTransferRequest, operandMtfValue} = await import('../evaluation/pupil-transfer');
+          const batches = new Map<string, any>();
+          for (const item of mtfItems) {
+            const req = item.req;
+            const cid = String(item.configId ?? req.configId ?? activeConfigId);
+            const scenario = item.scenarioId ? String(item.scenarioId) : null;
+            const {sourceRows, objectRows} = resolveScenarioTablesForConfig(cid, scenario);
+            const fast = (globalThis as any).__cooptMeritFastMode;
+            const primary = editor.getSystemWavelengthFromOperandOrPrimary(req, sourceRows);
+            const request = operandTransferRequest(req, [], sourceRows, objectRows, primary,
+              fast?.enabled ? fast.mtfSamplingSize : undefined);
+            const key = JSON.stringify([cid, scenario, request.field, request.spectrum, request.model, request.sampling]);
+            if (!batches.has(key)) batches.set(key, {cid, request, entries: []});
+            const group = batches.get(key);
+            const freq = request.frequencies[0];
+            if (!group.request.frequencies.includes(freq)) group.request.frequencies.push(freq);
+            group.entries.push({item, index:group.request.frequencies.indexOf(freq)});
+          }
+          const values: Array<Map<string,number>> = [];
+          for (const candidate of candidateRows) {
+            const results = new Map<string,number>();
+            for (const {cid, request, entries} of batches.values()) {
+              if (!candidate[cid]?.length) return null;
+              const result = await evaluateTransfer({...request, rows:candidate[cid]});
+              for (const {item, index} of entries) results.set(optimizerOperandCacheKey(item),
+                operandMtfValue(item.req, result.tangential.mtf[index], result.sagittal.mtf[index]));
+            }
+            values.push(results);
+          }
+          return values;
+        }
         for (const item of mtfItems) {
           const requirement = item.req;
           const configId = String(item?.configId ?? requirement?.configId ?? activeConfigId ?? '');
@@ -11143,24 +11250,8 @@ export async function runOptimizationMVP(options = {}) {
           const mtfSeededValues = await evalMtfOperandValuesNativeBatch(candidateRows, mtfOperandKeys);
           if (!Array.isArray(mtfSeededValues) || mtfSeededValues.length !== candidatePoints.length) return null;
 
-          const toAugmentedResiduals = (baseEval: any): number[] => {
-            const residualVector = useKktSqp
-              ? (Array.isArray(baseEval?.residuals) ? baseEval.residuals.slice() : [])
-              : Array.isArray(baseEval?.residuals) && baseEval.residuals.length > 0
-              ? baseEval.residuals.slice()
-              : (baseEval?.objective > 0 ? [Math.sqrt(baseEval.objective)] : []);
-            const constraints = Array.isArray(baseEval?.constraints) ? baseEval.constraints : [];
-            if (useKktSqp) return residualVector.concat(constraints);
-            const rConstr = new Array(constraints.length);
-            const muScale = Math.sqrt(Math.max(1, penaltyMu));
-            const adaptiveBeta = maxViolContext < 0.01 ? 10 : (maxViolContext < 0.1 ? 30 : 100);
-            for (let i = 0; i < constraints.length; i++) {
-              const lambda = Math.max(0, Number(lambdaVec?.[i]) || 0);
-              const shiftedConstraint = constraints[i] + lambda / Math.max(1, penaltyMu);
-              rConstr[i] = muScale * smoothMax(shiftedConstraint, adaptiveBeta);
-            }
-            return residualVector.concat(rConstr);
-          };
+          const toAugmentedResiduals = (baseEval: any): number[] =>
+            buildAugmentedResidualsFromBase(baseEval, lambdaVec, penaltyMu, maxViolContext).residuals;
 
           const residuals: number[][] = [];
           const baseEvals: any[] = [];
@@ -11522,6 +11613,24 @@ export async function runOptimizationMVP(options = {}) {
         penaltyMu: number,
         maxViolContext: number,
       ): Promise<number[][] | null> => withKktFiniteDifferenceMtfSampling(async () => {
+        if (sqpSpotPool && !sqpSpotPool.closed && candidatePoints.length) {
+          const designs = candidatePoints.map(point => buildNativeCandidateRows(clampToBounds(point)));
+          if (designs.every(Boolean)) {
+            const columns = await parallelSpots(designs);
+            if (columns) {
+              const results: number[][] = [];
+              for (let i = 0; i < candidatePoints.length; i++) {
+                const base = await evalSQPAtXUncached(candidatePoints[i], columns[i], {
+                  forceFullOperandEval: kktForceFullOperandSweep,
+                  priorityOperandKeys: getFiniteDifferencePriorityOperandKeys(null),
+                });
+                results.push(buildAugmentedResidualsFromBase(base, lambdaVec, penaltyMu, maxViolContext).residuals);
+              }
+              bumpOptimizerProfileCount('kktParallelFdColumns', columns.length);
+              return results;
+            }
+          }
+        }
         const residuals = await evalAugmentedResidualsNativeBatch(
           candidatePoints,
           lambdaVec,
@@ -11553,11 +11662,10 @@ export async function runOptimizationMVP(options = {}) {
           && Array.isArray(jacobianColumnSupports)
           && jacobianColumnSupports.length === n;
         const fdSteps = new Array(n).fill(0);
-        const perturbedResidualsActive: number[][] = [];
 
         for (let i = 0; i < n; i++) {
           const vObj = { id: varIds[i], key: vars[i]?.key, value: x[i] };
-          let eps = finiteDifferenceStepForVar(vObj);
+          let eps = finiteDifferenceStepForVar(vObj, useKktSqp);
           const xi = Number(x[i]);
           if (!Number.isFinite(eps) || eps === 0) {
             eps = Math.max(1e-8, Math.abs(xi) * 1e-6);
@@ -11565,12 +11673,14 @@ export async function runOptimizationMVP(options = {}) {
           if (xi + eps === xi) {
             eps = Math.max(1e-8, Math.abs(xi) * 1e-6);
           }
-          fdSteps[i] = eps;
+          fdSteps[i] = !useKktSqp ? eps : Core
+            ? Core.bounded_step(xi, eps, varBounds[i]?.min ?? -Infinity, varBounds[i]?.max ?? Infinity)
+            : boundedDifferenceStep(xi, eps, varBounds[i]);
         }
 
         let effectiveEvals = 0;
         let groupCount = 0;
-        const activeCols = Array.from({ length: n }, (_, i) => i).filter((col) => !analyticEqCols.has(col));
+        const activeCols = Array.from({ length: n }, (_, i) => i).filter((col) => !analyticEqCols.has(col) && fdSteps[col] !== 0);
         const nativeGroups = canUseGrouping
           ? buildDisjointColumnGroups(activeCols, jacobianColumnSupports || [], kktFdGroupingMaxCols)
           : activeCols.map((col) => [col]);
@@ -11584,107 +11694,24 @@ export async function runOptimizationMVP(options = {}) {
           && nativeBatchResiduals.length === nativeGroups.length
           && nativeBatchResiduals.every((residuals) => Array.isArray(residuals) && residuals.length === m);
 
-        if (nativeBatchComplete && nativeBatchResiduals) {
-          groupCount = nativeGroups.length;
-          effectiveEvals = nativeGroups.length;
-          for (let groupIndex = 0; groupIndex < nativeGroups.length; groupIndex++) {
-            const group = nativeGroups[groupIndex];
-            const r1 = nativeBatchResiduals[groupIndex];
-            for (const col of group) {
-              const eps = fdSteps[col];
-              const supportRows = Array.isArray(jacobianColumnSupports?.[col]) ? jacobianColumnSupports[col] : [];
-              const rowsToUpdate = supportRows.length > 0 ? supportRows : Array.from({ length: m }, (_, row) => row);
-              for (const row of rowsToUpdate) {
-                if (!(row >= 0 && row < m)) continue;
-                const deriv = (r1[row] - r0ForFiniteDifference[row]) / eps;
-                J[row][col] = Number.isFinite(deriv) ? Math.max(-1e12, Math.min(1e12, deriv)) : 0;
-              }
-            }
-          }
-        } else if (canUseGrouping) {
-          const groups = nativeGroups;
-          groupCount = groups.length;
-          for (const group of groups) {
-            if (shouldStopKKT()) throw Object.assign(new Error('stop'), { __cooptStop: true });
-            await maybeYieldKktCpu();
-            if (!Array.isArray(group) || group.length === 0) continue;
-            const xp = x.slice();
-            for (const col of group) {
-              if (!(col >= 0 && col < n)) continue;
-              xp[col] = x[col] + fdSteps[col];
-            }
-            const e1 = await evalAugmentedResidualsForFiniteDifference(xp, lambdaVec, mu, maxViol);
-            const r1 = Array.isArray(e1?.residuals) ? e1.residuals : [];
-            await maybeYieldKktCpu();
-            effectiveEvals += 1;
-            for (const col of group) {
-              if (!(col >= 0 && col < n)) continue;
-              const eps = fdSteps[col];
-              if (!Number.isFinite(eps) || eps === 0) continue;
-              const supportRows = Array.isArray(jacobianColumnSupports?.[col]) ? jacobianColumnSupports[col] : [];
-              if (supportRows.length === 0) {
-                for (let row = 0; row < Math.min(m, r1.length); row++) {
-                  const deriv = (r1[row] - r0ForFiniteDifference[row]) / eps;
-                  J[row][col] = Number.isFinite(deriv) ? Math.max(-1e12, Math.min(1e12, deriv)) : 0;
-                }
-              } else {
-                for (const row of supportRows) {
-                  if (!(row >= 0 && row < m) || row >= r1.length) continue;
-                  const deriv = (r1[row] - r0ForFiniteDifference[row]) / eps;
-                  J[row][col] = Number.isFinite(deriv) ? Math.max(-1e12, Math.min(1e12, deriv)) : 0;
-                }
-              }
-            }
-          }
-        } else {
-          const batchPoints = useWasmBatchFd
-            ? __profileBucketWrap('time_wasm_call', () => generateFiniteDifferencePerturbationPointsWasm(x, fdSteps))
-            : null;
-
-          for (const i of activeCols) {
-            if (shouldStopKKT()) throw Object.assign(new Error('stop'), { __cooptStop: true });
-            await maybeYieldKktCpu();
-            let xp = Array.isArray(batchPoints) && Array.isArray(batchPoints[i])
-              ? batchPoints[i].slice()
-              : x.slice();
-            if (xp[i] === x[i]) {
-              xp[i] = x[i] + fdSteps[i];
-            }
-
-            const e1 = await evalAugmentedResidualsForFiniteDifference(xp, lambdaVec, mu, maxViol);
-            const r1 = e1.residuals;
-            await maybeYieldKktCpu();
-            perturbedResidualsActive.push(Array.isArray(r1) ? r1.slice(0, m) : []);
-          }
-
-          const Jw = useWasmBatchFd
-            ? __profileBucketWrap('time_wasm_call', () => assembleFiniteDifferenceJacobianGroupedWasm(r0ForFiniteDifference, perturbedResidualsActive, fdSteps, activeCols))
-            : null;
-
-          if (Array.isArray(Jw) && Jw.length === m) {
-            for (let rowIndex = 0; rowIndex < m; rowIndex++) {
-              const row = Jw[rowIndex];
-              if (!Array.isArray(row)) continue;
-              for (const colIndex of activeCols) {
-                if (colIndex >= row.length) continue;
-                const v = Number(row[colIndex]);
-                J[rowIndex][colIndex] = Number.isFinite(v) ? v : 0;
-              }
-            }
+        groupCount = nativeGroups.length;
+        for (let gi = 0; gi < nativeGroups.length; gi++) {
+          if (shouldStopKKT()) throw Object.assign(new Error('stop'), { __cooptStop: true });
+          const group = nativeGroups[gi];
+          let probe: number[];
+          if (nativeBatchComplete) {
+            probe = nativeBatchResiduals[gi];
           } else {
-            for (let pos = 0; pos < activeCols.length; pos++) {
-              const i = activeCols[pos];
-              const r1 = perturbedResidualsActive[pos];
-              const eps = fdSteps[i];
-              if (!Array.isArray(r1) || !Number.isFinite(eps) || eps === 0) continue;
-              for (let k = 0; k < Math.min(m, r1.length); k++) {
-                const deriv = (r1[k] - r0ForFiniteDifference[k]) / eps;
-                J[k][i] = Number.isFinite(deriv) ? Math.max(-1e12, Math.min(1e12, deriv)) : 0;
-              }
-            }
+            await maybeYieldKktCpu();
+            const e1 = await evalAugmentedResidualsForFiniteDifference(nativeCandidatePoints[gi], lambdaVec, mu, maxViol);
+            probe = e1?.residuals ?? [];
+            await maybeYieldKktCpu();
           }
-          effectiveEvals = activeCols.length;
-          groupCount = activeCols.length;
+          effectiveEvals++;
+          const kernel = useWasmBatchFd ? Core : undefined;
+          updateColumns(kernel, J, r0ForFiniteDifference, probe, fdSteps, group,
+            (nativeBatchComplete || canUseGrouping) ? jacobianColumnSupports : null);
+          if (kernel) bumpOptimizerProfileCount('rustFdColumns', group.length);
         }
 
         const analyticRows = applyAnalyticAsphereConstraintJacobianOverlay(J, x, lambdaVec, mu, maxViol, baseResidualCount);
@@ -11769,12 +11796,14 @@ export async function runOptimizationMVP(options = {}) {
         for (const col of refreshCols) {
           if (!(col >= 0 && col < n)) continue;
           const vObj = { id: varIds[col], key: vars[col]?.key, value: x[col] };
-          let eps = finiteDifferenceStepForVar(vObj);
+          let eps = finiteDifferenceStepForVar(vObj, useKktSqp);
           const xi = Number(x[col]);
           if (!Number.isFinite(eps) || eps === 0 || xi + eps === xi) {
             eps = Math.max(1e-8, Math.abs(xi) * 1e-6);
           }
-          stepByCol[col] = eps;
+          stepByCol[col] = !useKktSqp ? eps : Core
+            ? Core.bounded_step(xi, eps, varBounds[col]?.min ?? -Infinity, varBounds[col]?.max ?? Infinity)
+            : boundedDifferenceStep(xi, eps, varBounds[col]);
         }
 
         const analyticEqCols = collectAnalyticEqualityVariableIndexes(n);
@@ -11798,100 +11827,23 @@ export async function runOptimizationMVP(options = {}) {
           && nativeBatchResiduals.length === groups.length
           && nativeBatchResiduals.every((residuals) => Array.isArray(residuals) && residuals.length === m);
 
-        if (nativeBatchComplete && nativeBatchResiduals) {
-          effectiveEvals = groups.length;
-          for (let groupIndex = 0; groupIndex < groups.length; groupIndex++) {
-            const group = groups[groupIndex];
-            const r1 = nativeBatchResiduals[groupIndex];
-            for (const col of group) {
-              const eps = stepByCol[col];
-              const supportRows = Array.isArray(jacobianColumnSupports?.[col]) ? jacobianColumnSupports[col] : [];
-              const rowsToUpdate = supportRows.length > 0 ? supportRows : Array.from({ length: m }, (_, row) => row);
-              for (const row of rowsToUpdate) {
-                if (!(row >= 0 && row < m)) continue;
-                const deriv = (r1[row] - r0ForFiniteDifference[row]) / eps;
-                J[row][col] = Number.isFinite(deriv) ? Math.max(-1e12, Math.min(1e12, deriv)) : 0;
-              }
-            }
-          }
-        } else if (!canUseGrouping && useWasmBatchFd && validCols.length > 0) {
-          const partialSteps = new Array(n).fill(0);
-          const perturbedResidualsActive: number[][] = [];
-          for (const col of validCols) {
-            partialSteps[col] = stepByCol[col];
-          }
-
-          const batchPoints = __profileBucketWrap('time_wasm_call', () => generateFiniteDifferencePerturbationPointsWasm(x, partialSteps));
-          for (const col of validCols) {
-            if (shouldStopKKT()) throw Object.assign(new Error('stop'), { __cooptStop: true });
-            await maybeYieldKktCpu();
-            let xp = Array.isArray(batchPoints) && Array.isArray(batchPoints[col])
-              ? batchPoints[col].slice()
-              : x.slice();
-            if (xp[col] === x[col]) {
-              xp[col] = x[col] + stepByCol[col];
-            }
-            const e1 = await evalAugmentedResidualsForFiniteDifference(xp, lambdaVec, mu, maxViol);
-            const r1 = Array.isArray(e1?.residuals) ? e1.residuals : [];
-            await maybeYieldKktCpu();
-            perturbedResidualsActive.push(Array.isArray(r1) ? r1.slice(0, m) : r0ForFiniteDifference.slice());
-          }
-
-          const Jw = __profileBucketWrap('time_wasm_call', () => assembleFiniteDifferenceJacobianGroupedWasm(r0ForFiniteDifference, perturbedResidualsActive, partialSteps, validCols));
-          if (Array.isArray(Jw) && Jw.length === m) {
-            for (const col of validCols) {
-              for (let rowIndex = 0; rowIndex < m; rowIndex++) {
-                const row = Array.isArray(Jw[rowIndex]) ? Jw[rowIndex] : null;
-                if (!row || col >= row.length) continue;
-                const value = Number(row[col]);
-                J[rowIndex][col] = Number.isFinite(value) ? value : 0;
-              }
-            }
+        for (let gi = 0; gi < groups.length; gi++) {
+          if (shouldStopKKT()) throw Object.assign(new Error('stop'), { __cooptStop: true });
+          const group = groups[gi];
+          let probe: number[];
+          if (nativeBatchComplete) {
+            probe = nativeBatchResiduals[gi];
           } else {
-            for (let pos = 0; pos < validCols.length; pos++) {
-              const col = validCols[pos];
-              const r1 = perturbedResidualsActive[pos];
-              const eps = stepByCol[col];
-              if (!Array.isArray(r1) || !Number.isFinite(eps) || eps === 0) continue;
-              for (let rowIndex = 0; rowIndex < Math.min(m, r1.length); rowIndex++) {
-                const deriv = (r1[rowIndex] - r0ForFiniteDifference[rowIndex]) / eps;
-                J[rowIndex][col] = Number.isFinite(deriv) ? Math.max(-1e12, Math.min(1e12, deriv)) : 0;
-              }
-            }
-          }
-          effectiveEvals = validCols.length;
-        } else {
-          for (const group of groups) {
-            if (shouldStopKKT()) throw Object.assign(new Error('stop'), { __cooptStop: true });
             await maybeYieldKktCpu();
-            if (!Array.isArray(group) || group.length === 0) continue;
-            const xp = x.slice();
-            for (const col of group) {
-              xp[col] = x[col] + stepByCol[col];
-            }
-            const e1 = await evalAugmentedResidualsForFiniteDifference(xp, lambdaVec, mu, maxViol);
-            const r1 = Array.isArray(e1?.residuals) ? e1.residuals : [];
+            const e1 = await evalAugmentedResidualsForFiniteDifference(nativeCandidatePoints[gi], lambdaVec, mu, maxViol);
+            probe = e1?.residuals ?? [];
             await maybeYieldKktCpu();
-            effectiveEvals += 1;
-
-            for (const col of group) {
-              const eps = stepByCol[col];
-              if (!Number.isFinite(eps) || eps === 0) continue;
-              const supportRows = Array.isArray(jacobianColumnSupports?.[col]) ? jacobianColumnSupports[col] : [];
-              if (supportRows.length === 0) {
-                for (let k = 0; k < Math.min(m, r1.length); k++) {
-                  const deriv = (r1[k] - r0ForFiniteDifference[k]) / eps;
-                  J[k][col] = Number.isFinite(deriv) ? Math.max(-1e12, Math.min(1e12, deriv)) : 0;
-                }
-              } else {
-                for (const row of supportRows) {
-                  if (!(row >= 0 && row < m) || row >= r1.length) continue;
-                  const deriv = (r1[row] - r0ForFiniteDifference[row]) / eps;
-                  J[row][col] = Number.isFinite(deriv) ? Math.max(-1e12, Math.min(1e12, deriv)) : 0;
-                }
-              }
-            }
           }
+          effectiveEvals++;
+          const kernel = useWasmBatchFd ? Core : undefined;
+          updateColumns(kernel, J, r0ForFiniteDifference, probe, stepByCol, group,
+            (nativeBatchComplete || canUseGrouping) ? jacobianColumnSupports : null);
+          if (kernel) bumpOptimizerProfileCount('rustFdColumns', group.length);
         }
 
         const analyticRows = applyAnalyticAsphereConstraintJacobianOverlay(J, x, lambdaVec, mu, maxViol, baseResidualCount);
@@ -12624,7 +12576,10 @@ export async function runOptimizationMVP(options = {}) {
         sqpBfgsUpdatePending = false;
       };
 
-      for (let iter = 0; iter < maxIterations; iter++) {
+      const kktLimit = kktAutoStopEnabled ? Math.min(maxIterations, kktHardIterCap) : maxIterations;
+      for (const {index: iter, run} of iterations(Core, kktLimit, shouldStopKKT, () => nowMs() - t0,
+        kktAutoStopEnabled ? kktMaxWallMs : Infinity)) {
+        if (run) bumpOptimizerProfileCount('rustIterations');
         completedIterations = iter + 1;
         const __iterT0 = nowMs();
         let postEvalCached: any = null;
@@ -12635,13 +12590,6 @@ export async function runOptimizationMVP(options = {}) {
         try {
           await maybeYieldKktCpu();
           if (shouldStopKKT()) {
-            break;
-          }
-          if (kktAutoStopEnabled && iter >= kktHardIterCap) {
-            break;
-          }
-          const elapsedMs = nowMs() - t0;
-          if (kktAutoStopEnabled && elapsedMs >= kktMaxWallMs) {
             break;
           }
 
@@ -12768,91 +12716,51 @@ export async function runOptimizationMVP(options = {}) {
         const jacobianRefreshMaxCols = Number.isFinite(Number(opts?.kktJacobianRefreshMaxCols))
           ? Math.max(1, Math.floor(Number(opts.kktJacobianRefreshMaxCols)))
           : Math.max(3, Math.floor(n / 5));
-        const jacobianPeriodicRefreshDue = (iter % kktJacobianRefreshInterval) === 0;
-        const jacobianRefreshDueToReuseCap = jacobianReuseSinceRefresh >= kktJacobianMaxReuseWithoutRefresh;
-        const jacobianRejectRefreshDue = kktRejectStreak > 0 && (kktRejectStreak % kktJacobianRejectRefreshInterval) === 0;
-        const shouldRunFiniteDiffRefresh = forceJacobianRefreshNextIter || jacobianPeriodicRefreshDue || jacobianRefreshDueToReuseCap || jacobianRejectRefreshDue;
-        const shouldRunFullJacobianRefresh = hasReusableJacobian && iter > 0 && (iter % kktJacobianFullRefreshInterval) === 0;
-        
-        let J: number[][];
-        if (canUseBroyden && !shouldRunFiniteDiffRefresh && prevJ && prevX && prevR) {
-          // Broydenランク1更新: J_new = J_old + (dr - J_old*dx) * dx^T / (dx^T dx)
-          const dx = currentX.map((xi, i) => xi - prevX[i]);
-          const dr = r0.map((ri, i) => ri - prevR[i]);
-          
-          const dxNorm2 = dx.reduce((acc, v) => acc + v * v, 0);
-          if (dxNorm2 > 1e-18) {
-            J = prevJ.map(row => row.slice());  // Deep copy
-            
-            // Compute J_old * dx
-            const Jdx = new Array(m).fill(0);
-            for (let i = 0; i < m; i++) {
-              for (let j = 0; j < n; j++) {
-                Jdx[i] += J[i][j] * dx[j];
-              }
-            }
-            
-            // Update: J[i][j] += (dr[i] - Jdx[i]) * dx[j] / dxNorm2
-            for (let i = 0; i < m; i++) {
-              const numerator = dr[i] - Jdx[i];
-              for (let j = 0; j < n; j++) {
-                J[i][j] += numerator * dx[j] / dxNorm2;
-              }
-            }
-            broydenSkipCount++;
-            
-          } else {
-            // dx too small, fall back to finite difference
-            if (hasReusableJacobian) {
-              if (shouldRunFiniteDiffRefresh) {
-                if (shouldRunFullJacobianRefresh) {
-                  J = await finiteDiffJacobian(currentX, r0, lambdaVec, mu, currentMaxViol, aug0.base?.residuals?.length || 0);
-                } else {
-                  const refreshCols = pickJacobianRefreshColumns(currentX, prevX, jacobianRefreshMaxCols);
-                  J = await finiteDiffJacobianPartial(currentX, r0, lambdaVec, mu, currentMaxViol, prevJ, refreshCols, aug0.base?.residuals?.length || 0);
-                }
-                jacobianReuseSinceRefresh = 0;
-                forceJacobianRefreshNextIter = false;
-              } else {
-                J = prevJ.map(row => row.slice());
-                jacobianReuseSinceRefresh++;
-                if (__profile && __profile.counts) {
-                  __profile.counts.kktJacobianReuseCalls = (Number(__profile.counts.kktJacobianReuseCalls) || 0) + 1;
-                }
-              }
-            } else {
-              J = await finiteDiffJacobian(currentX, r0, lambdaVec, mu, currentMaxViol, aug0.base?.residuals?.length || 0);
-              jacobianReuseSinceRefresh = 0;
-            }
-            broydenSkipCount = 0;
-            lastJ = J;
+        const reuseDue = jacobianReuseSinceRefresh >= kktJacobianMaxReuseWithoutRefresh;
+        const mode = run?.jacobian_mode(hasReusableJacobian, canUseBroyden, forceJacobianRefreshNextIter,
+          kktJacobianRefreshInterval, kktJacobianFullRefreshInterval, reuseDue,
+          kktRejectStreak, kktJacobianRejectRefreshInterval) ?? (() => {
+          if (!hasReusableJacobian) return 0;
+          if (forceJacobianRefreshNextIter || iter % kktJacobianRefreshInterval === 0 || reuseDue ||
+              (kktRejectStreak > 0 && kktRejectStreak % kktJacobianRejectRefreshInterval === 0)) {
+            return iter > 0 && iter % kktJacobianFullRefreshInterval === 0 ? 0 : 1;
           }
+          return canUseBroyden ? 3 : 2;
+        })();
+        let J: number[][] | null = null;
+        if (mode === 3 && prevJ && prevX && prevR) {
+          const dx = currentX.map((v,i)=>v-prevX[i]);
+          const dr = r0.map((v,i)=>v-prevR[i]);
+          const flat = Core?.broyden(Float64Array.from(prevJ.flat()), Float64Array.from(dx), Float64Array.from(dr));
+          if (flat?.length === m * n && flat.length) {
+            J = Array.from({length:m}, (_,i)=>Array.from(flat.subarray(i*n, (i+1)*n)));
+            bumpOptimizerProfileCount('rustBroydenUpdates');
+          } else if (!Core) {
+            const norm = dx.reduce((sum,v)=>sum+v*v,0);
+            if (norm > 1e-18) J = prevJ.map((row,i)=>{
+              const error = dr[i] - row.reduce((sum,a,j)=>sum+a*dx[j],0);
+              return row.map((a,j)=>a+error*dx[j]/norm);
+            });
+          }
+        }
+        if (J) {
+          broydenSkipCount++;
         } else {
-          // Full finite difference Jacobian
-          if (hasReusableJacobian) {
-            if (shouldRunFiniteDiffRefresh) {
-              if (shouldRunFullJacobianRefresh) {
-                J = await finiteDiffJacobian(currentX, r0, lambdaVec, mu, currentMaxViol, aug0.base?.residuals?.length || 0);
-              } else {
-                const refreshCols = pickJacobianRefreshColumns(currentX, prevX, jacobianRefreshMaxCols);
-                J = await finiteDiffJacobianPartial(currentX, r0, lambdaVec, mu, currentMaxViol, prevJ, refreshCols, aug0.base?.residuals?.length || 0);
-              }
-              jacobianReuseSinceRefresh = 0;
-              forceJacobianRefreshNextIter = false;
-            } else {
-              J = prevJ.map(row => row.slice());
-              jacobianReuseSinceRefresh++;
-              if (__profile && __profile.counts) {
-                __profile.counts.kktJacobianReuseCalls = (Number(__profile.counts.kktJacobianReuseCalls) || 0) + 1;
-              }
-            }
+          const baseCount = aug0.base?.residuals?.length || 0;
+          if (mode >= 2 && prevJ) {
+            J = prevJ.map(row => row.slice());
+            jacobianReuseSinceRefresh++;
+            bumpOptimizerProfileCount('kktJacobianReuseCalls');
           } else {
-            J = await finiteDiffJacobian(currentX, r0, lambdaVec, mu, currentMaxViol, aug0.base?.residuals?.length || 0);
+            J = mode === 1 && prevJ
+              ? await finiteDiffJacobianPartial(currentX, r0, lambdaVec, mu, currentMaxViol, prevJ,
+                  pickJacobianRefreshColumns(currentX, prevX, jacobianRefreshMaxCols), baseCount)
+              : await finiteDiffJacobian(currentX, r0, lambdaVec, mu, currentMaxViol, baseCount);
             jacobianReuseSinceRefresh = 0;
+            if (hasReusableJacobian) forceJacobianRefreshNextIter = false;
           }
           broydenSkipCount = 0;
           lastJ = J;
-
         }
         
         J = sanitizeJacobianRows(J, m, n);
@@ -12873,19 +12781,8 @@ export async function runOptimizationMVP(options = {}) {
           const objectiveRowCount = Math.max(0, Math.min(m, Number(aug0.baseResidualCount) || 0));
           const objectiveJacobian = J.slice(0, objectiveRowCount);
           const objectiveResiduals = r0.slice(0, objectiveRowCount);
-          const hessian = Array.from({ length: n }, () => Array(n).fill(0));
-          const gradient = new Array(n).fill(0);
-
-          for (let row = 0; row < objectiveRowCount; row++) {
-            const residual = Number(objectiveResiduals[row]) || 0;
-            for (let col = 0; col < n; col++) {
-              const jac = Number(objectiveJacobian[row]?.[col]) || 0;
-              gradient[col] += jac * residual;
-              for (let col2 = 0; col2 < n; col2++) {
-                hessian[col][col2] += jac * (Number(objectiveJacobian[row]?.[col2]) || 0);
-              }
-            }
-          }
+          const { A: hessian, g: gradient } = buildNormalEquationsWithOptionalWasm(
+            objectiveJacobian, objectiveResiduals, objectiveRowCount, n);
 
           const constraints = Array.isArray(aug0.base?.constraints) ? aug0.base.constraints : [];
           const activeTolerance = Number.isFinite(Number(opts?.kktSqpActiveTolerance))
@@ -12898,7 +12795,8 @@ export async function runOptimizationMVP(options = {}) {
           const useElasticRestorationStep = violatedConstraintCount > n;
           sqpActiveConstraintIndices = constraints
             .map((value, index) => ({ index, value: Number(value) || 0, multiplier: Math.max(0, Number(lambdaVec?.[index]) || 0) }))
-            .filter(item => !useElasticRestorationStep && (item.value >= -activeTolerance || item.multiplier > 1e-10))
+            .filter(item => !useElasticRestorationStep && (item.value >= -activeTolerance
+              || (!enforceSqpLimits && item.multiplier > 1e-10)))
             .filter(item => {
               const other = oppositeEqualityLimit.get(item.index);
               return other === undefined || item.value > constraints[other]
@@ -12970,46 +12868,63 @@ export async function runOptimizationMVP(options = {}) {
             ? sqpBfgsHessian
             : hessian;
           lmDampHessianScale = sqpHessianDiagonalScale(qpHessian);
+          // Match damping to the scale of J^T J on the very first solve, too.
+          if (iter === 0 && opts?.kktSqpInitialDamping == null) {
+            lmDamp = initializeAdaptiveSqpDamping(lmDamp, lmDampHessianScale, lmTau).damping;
+          }
           sqpModelHessian = qpHessian;
           sqpModelGradient = gradient;
           const qpDamping = Math.max(1e-12, lmDamp);
-          let qpResult = constraintJacobian.length > 0
-            ? solveQpSubproblemKktEqualityWasm(qpHessian, gradient, constraintJacobian, constraintValues, qpDamping)
-            : solveQpSubproblemUnconstrainedWasm(qpHessian, gradient, qpDamping);
+          // A multiplier from the previous point cannot keep a now slack bound
+          // active. In particular, the two sides of an EFL interval are dependent.
+          const inactiveLimits = enforceSqpLimits && !useElasticRestorationStep
+            ? constraints.flatMap((offset, i) => offset < -activeTolerance && !sqpActiveConstraintIndices.includes(i)
+              ? [{ row: J[objectiveRowCount + i], offset }] : [])
+            : [];
+          const boxStep = rustBoxStep(Core, currentX, varBounds, qpHessian, gradient,
+            constraintJacobian, constraintValues, inactiveLimits, qpDamping);
+          if (boxStep) bumpOptimizerProfileCount('rustBoxSteps');
+          const qpResult = boxStep ?? solveBoxSqpStep(currentX, varBounds, constraintJacobian, constraintValues, inactiveLimits,
+            (rows, offsets) => {
+              let qpResult = rows.length > 0
+                ? solveQpSubproblemKktEqualityWasm(qpHessian, gradient, rows, offsets, qpDamping)
+                : solveQpSubproblemUnconstrainedWasm(qpHessian, gradient, qpDamping);
 
-          if (!qpResult) {
-            const constraintCount = constraintJacobian.length;
-            const systemSize = n + constraintCount;
-            const kktMatrix = Array.from({ length: systemSize }, () => Array(systemSize).fill(0));
-            const rhs = new Array(systemSize).fill(0);
-            for (let row = 0; row < n; row++) {
-              rhs[row] = -gradient[row];
-              for (let col = 0; col < n; col++) {
-                kktMatrix[row][col] = qpHessian[row][col] + (row === col ? qpDamping : 0);
-              }
-              for (let active = 0; active < constraintCount; active++) {
-                kktMatrix[row][n + active] = Number(constraintJacobian[active]?.[row]) || 0;
-              }
-            }
-            for (let active = 0; active < constraintCount; active++) {
-              rhs[n + active] = -constraintValues[active];
-              for (let col = 0; col < n; col++) {
-                kktMatrix[n + active][col] = Number(constraintJacobian[active]?.[col]) || 0;
-              }
-            }
-            const solution = solveLinearSystemWithOptionalWasm(kktMatrix, rhs, false);
-            if (Array.isArray(solution) && solution.length === systemSize) {
-              const fallbackDx = solution.slice(0, n);
-              let modelChange = 0;
-              for (let row = 0; row < n; row++) {
-                modelChange += gradient[row] * fallbackDx[row];
-                for (let col = 0; col < n; col++) {
-                  modelChange += 0.5 * fallbackDx[row] * qpHessian[row][col] * fallbackDx[col];
+              if (!qpResult) {
+                const constraintCount = rows.length;
+                const systemSize = n + constraintCount;
+                const kktMatrix = Array.from({ length: systemSize }, () => Array(systemSize).fill(0));
+                const rhs = new Array(systemSize).fill(0);
+                for (let row = 0; row < n; row++) {
+                  rhs[row] = -gradient[row];
+                  for (let col = 0; col < n; col++) {
+                    kktMatrix[row][col] = qpHessian[row][col] + (row === col ? qpDamping : 0);
+                  }
+                  for (let active = 0; active < constraintCount; active++) {
+                    kktMatrix[row][n + active] = Number(rows[active]?.[row]) || 0;
+                  }
+                }
+                for (let active = 0; active < constraintCount; active++) {
+                  rhs[n + active] = -offsets[active];
+                  for (let col = 0; col < n; col++) {
+                    kktMatrix[n + active][col] = Number(rows[active]?.[col]) || 0;
+                  }
+                }
+                const solution = solveLinearSystemWithOptionalWasm(kktMatrix, rhs, false);
+                if (Array.isArray(solution) && solution.length === systemSize) {
+                  const fallbackDx = solution.slice(0, n);
+                  let modelChange = 0;
+                  for (let row = 0; row < n; row++) {
+                    modelChange += gradient[row] * fallbackDx[row];
+                    for (let col = 0; col < n; col++) {
+                      modelChange += 0.5 * fallbackDx[row] * qpHessian[row][col] * fallbackDx[col];
+                    }
+                  }
+                  qpResult = { dx: fallbackDx, predictedReduction: -modelChange };
                 }
               }
-              qpResult = { dx: fallbackDx, predictedReduction: -modelChange };
-            }
-          }
+              return qpResult;
+            });
 
           if (qpResult && Array.isArray(qpResult.dx) && qpResult.dx.length === n) {
             dx = qpResult.dx.slice();
@@ -13054,7 +12969,7 @@ export async function runOptimizationMVP(options = {}) {
         }
 
         if (useKktSqp && !dx) {
-          const failedSolveDamping = updateAdaptiveSqpDamping(
+          const failedSolveDamping = adjustDamping(
             { damping: lmDamp, rejectMultiplier: lmDampRejectMultiplier },
             {
               accepted: false,
@@ -13329,27 +13244,13 @@ export async function runOptimizationMVP(options = {}) {
           for (let i = 0; i < n; i++) dx[i] *= f;
         }
 
-        // --- 5. Line search ---
-        // 【修正】Infeasibleな場合でも、必ず alpha=1（フルステップ）から試す！
-        // ニュートン法系は alpha=1 で最も効率よく境界に到達する
-        const meritGrad0 = new Array(n).fill(0);
-        for (let j = 0; j < n; j++) {
-          let gj = 0;
-          for (let i = 0; i < m; i++) {
-            gj += J[i][j] * r0[i];
-          }
-          meritGrad0[j] = 2 * gj;
-        }
-
+        // Line search requests one optical evaluation at a time.
         const kktSqpLineSearchMaxBacktrack = Number.isFinite(Number(opts?.kktSqpLineSearchMaxBacktrack))
           ? Math.max(1, Math.floor(Number(opts.kktSqpLineSearchMaxBacktrack)))
-          : Math.min(2, lineSearchMaxBacktrack);
+          : Math.min(5, lineSearchMaxBacktrack);
         const kktSqpStepLookahead = useKktSqp && opts?.kktSqpStepLookahead !== false;
-        const alphas = buildSqpLineSearchAlphas(
-          useKktSqp ? kktSqpLineSearchMaxBacktrack : lineSearchMaxBacktrack,
-          kktSqpStepLookahead,
-        );
-        const recoveryAlphas = useKktSqp ? [1, 0.5] : alphas;
+        const backtrackLimit = useKktSqp ? kktSqpLineSearchMaxBacktrack : lineSearchMaxBacktrack;
+        const recoveryAlphas = [1, 0.5];
         
         let accepted = false;
         let nextX = currentX.slice();
@@ -13418,11 +13319,32 @@ export async function runOptimizationMVP(options = {}) {
           && base.constraints.every(value => Number.isFinite(value) && value <= 0));
         const recoveryScore = (base) => respectsLimits(base) ? Number(base?.requirementScore) : Infinity;
         const lineSearchTriedKeys = new Set<string>([lineSearchCurrentXKey]);
-        for (const alpha of alphas) {
+        const ceiling = Math.min(score0 + Math.max(1, Math.abs(score0)) * kktNonmonotoneLocalScoreRel,
+          bestScore + Math.max(1, Math.abs(bestScore)) * kktNonmonotoneBestScoreRel);
+        const passesFilter = (base, cost, score, violation) => {
+          const limitsOk = respectsLimits(base);
+          const allow = kktAllowNonmonotoneScore && nonmonotoneAcceptStreak < 2;
+          if (Core) {
+            bumpOptimizerProfileCount('rustTrialChecks');
+            return Core.accept(cost0, score0, currentMaxViol, cost, score, violation, currentConstraints.length > 0,
+              preFeasible, enforceSqpLimits, limitsOk, allow, ceiling);
+          }
+          if (!limitsOk || ![cost, score, violation].every(Number.isFinite)) return false;
+          if (enforceSqpLimits && currentMaxViol > 0) return true;
+          if (Number.isFinite(score0) && score < score0 - 1e-12) return true;
+          if (!currentConstraints.length) return false;
+          const costOk = Number.isFinite(cost0) && cost <= cost0 + 1e-12;
+          const scoreOk = Number.isFinite(score0) && score <= score0 + 1e-12;
+          return (allow && Number.isFinite(cost0) && cost < cost0 - 1e-12 && score <= ceiling)
+            || (!preFeasible && ((violation <= 1e-6 && (costOk || scoreOk))
+              || (violation < currentMaxViol - 1e-9 && costOk && scoreOk)));
+        };
+        for (const alpha of factors(run, backtrackLimit, kktSqpStepLookahead, () => accepted, () => allowSqpLookahead)) {
           const isLookaheadAlpha = useKktSqp && alpha > 1;
           if (isLookaheadAlpha && !allowSqpLookahead) continue;
-          const dxStep = dx.map(v => alpha * v);
-          const trialX = await feasibleTrial(currentX.map((x, i) => x + dxStep[i]));
+          const trialX = await feasibleTrial(Core
+            ? Array.from(Core.trial(Float64Array.from(currentX), Float64Array.from(dx), alpha))
+            : currentX.map((x, i) => x + alpha * dx[i]));
           if (!trialX) continue;
           const trialKey = buildKktXKey(trialX);
           if (lineSearchTriedKeys.has(trialKey)) {
@@ -13450,30 +13372,9 @@ export async function runOptimizationMVP(options = {}) {
           
           lastAlpha = alpha; // Track for progress report
           
-          const improvedCost = Number.isFinite(cost1) && Number.isFinite(cost0) && cost1 < (cost0 - 1e-12);
-          const improvedScore = Number.isFinite(score1) && Number.isFinite(score0) && score1 < (score0 - 1e-12);
-          const improvedViolation = Number.isFinite(trialMaxViol) && Number.isFinite(currentMaxViol) && trialMaxViol < (currentMaxViol - 1e-9);
-          const nonWorsenedCost = Number.isFinite(cost1) && Number.isFinite(cost0) && cost1 <= (cost0 + 1e-12);
-          const nonWorsenedScore = Number.isFinite(score1) && Number.isFinite(score0) && score1 <= (score0 + 1e-12);
-          const nonWorsenedViolation = Number.isFinite(trialMaxViol) && Number.isFinite(currentMaxViol) && trialMaxViol <= (currentMaxViol + 1e-9);
-          const becameFeasible = trialMaxViol <= 1e-6;
-          const localScoreCeiling = score0 + Math.max(1, Math.abs(score0)) * kktNonmonotoneLocalScoreRel;
-          const bestScoreCeiling = bestScore + Math.max(1, Math.abs(bestScore)) * kktNonmonotoneBestScoreRel;
-          const boundedNonmonotoneScore = Number.isFinite(score1)
-            && score1 <= localScoreCeiling
-            && score1 <= bestScoreCeiling;
-          const costDominantProgress = improvedCost
-            && boundedNonmonotoneScore
-            && kktAllowNonmonotoneScore
-            && nonmonotoneAcceptStreak < 2;
-          const scoreDominantProgress = improvedScore;
-          const violationDominantProgress = improvedViolation && nonWorsenedCost && nonWorsenedScore;
-          const safeFeasibilityTransition = becameFeasible && (nonWorsenedCost || nonWorsenedScore);
-          const acceptTrial = !respectsLimits(aug1.base) ? false : enforceSqpLimits && currentMaxViol > 0 ? true : currentConstraints.length === 0
-            ? scoreDominantProgress
-            : (preFeasible
-              ? (costDominantProgress || scoreDominantProgress)
-              : (safeFeasibilityTransition || costDominantProgress || scoreDominantProgress || violationDominantProgress));
+          const improvedScore = Number.isFinite(score0) && score1 < score0 - 1e-12;
+          const nonWorsenedViolation = trialMaxViol <= currentMaxViol + 1e-9;
+          const acceptTrial = passesFilter(aug1.base, cost1, score1, trialMaxViol);
 
           if (acceptTrial) {
             const strictRefineForcedSweep = (iter % kktPeriodicFullSweepEvery) === 0;
@@ -13497,27 +13398,7 @@ export async function runOptimizationMVP(options = {}) {
               const strictConstraints = Array.isArray(strictBase?.constraints) ? strictBase.constraints : [];
               const strictMaxViol = strictConstraints.length > 0 ? Math.max(0, ...strictConstraints) : 0;
 
-              const strictImprovedCost = Number.isFinite(strictCost) && Number.isFinite(cost0) && strictCost < (cost0 - 1e-12);
-              const strictImprovedScore = Number.isFinite(strictScore) && Number.isFinite(score0) && strictScore < (score0 - 1e-12);
-              const strictImprovedViolation = Number.isFinite(strictMaxViol) && Number.isFinite(currentMaxViol) && strictMaxViol < (currentMaxViol - 1e-9);
-              const strictNonWorsenedCost = Number.isFinite(strictCost) && Number.isFinite(cost0) && strictCost <= (cost0 + 1e-12);
-              const strictNonWorsenedScore = Number.isFinite(strictScore) && Number.isFinite(score0) && strictScore <= (score0 + 1e-12);
-              const strictBecameFeasible = strictMaxViol <= 1e-6;
-              const strictBoundedNonmonotoneScore = Number.isFinite(strictScore)
-                && strictScore <= localScoreCeiling
-                && strictScore <= bestScoreCeiling;
-              const strictCostDominant = strictImprovedCost
-                && strictBoundedNonmonotoneScore
-                && kktAllowNonmonotoneScore
-                && nonmonotoneAcceptStreak < 2;
-              const strictScoreDominant = strictImprovedScore;
-              const strictViolationDominant = strictImprovedViolation && strictNonWorsenedCost && strictNonWorsenedScore;
-              const strictSafeTransition = strictBecameFeasible && (strictNonWorsenedCost || strictNonWorsenedScore);
-              const strictAccept = !respectsLimits(strictBase) ? false : enforceSqpLimits && currentMaxViol > 0 ? true : currentConstraints.length === 0
-                ? strictScoreDominant
-                : (preFeasible
-                  ? (strictCostDominant || strictScoreDominant)
-                  : (strictSafeTransition || strictCostDominant || strictScoreDominant || strictViolationDominant));
+              const strictAccept = passesFilter(strictBase, strictCost, strictScore, strictMaxViol);
 
               if (!strictAccept) {
                 if (__profile?.counts) {
@@ -13537,10 +13418,10 @@ export async function runOptimizationMVP(options = {}) {
               }
             }
 
-            const replaceAccepted = !accepted || !isLookaheadAlpha || isBetterSqpLookaheadCandidate(
-              { score: acceptedScore, maxViolation: acceptedMaxViolation },
-              { score: score1, maxViolation: trialMaxViol },
-            );
+            const replaceAccepted = !accepted || !isLookaheadAlpha || (Core
+              ? Core.better(acceptedScore, acceptedMaxViolation, score1, trialMaxViol)
+              : isBetterSqpLookaheadCandidate({score: acceptedScore, maxViolation: acceptedMaxViolation},
+                  {score: score1, maxViolation: trialMaxViol}));
             if (isLookaheadAlpha && !replaceAccepted) break;
             accepted = true;
             acceptedSqpModelStep = useKktSqp;
@@ -13611,7 +13492,7 @@ export async function runOptimizationMVP(options = {}) {
               const aug1 = await evalAugmentedResiduals(trialX, lambdaVec, mu, currentMaxViol);
               const score1 = recoveryScore(aug1.base);
               lastAlpha = alpha;
-              if (!Number.isFinite(score1) || score1 >= (score0 - 1e-12)) continue;
+              if (Core ? !Core.lm_accept(score0 - 1e-12, score1) : !Number.isFinite(score1) || score1 >= score0 - 1e-12) continue;
               accepted = true;
               nextX = trialX;
               acceptedCost = evaluateSqpFilterMerit(aug1.base, mu);
@@ -13725,16 +13606,26 @@ export async function runOptimizationMVP(options = {}) {
                   scoreProbeExecutedEvaluations += 1;
                 }
               }
-              if (Number.isFinite(plusScore) && plusScore < coordinateBestScore) {
-                coordinateBestScore = plusScore;
-                coordinateBestX = plusX;
-              }
-              if (Number.isFinite(minusScore) && minusScore < coordinateBestScore) {
-                coordinateBestScore = minusScore;
-                coordinateBestX = minusX;
-              }
-              if (Number.isFinite(plusScore) && Number.isFinite(minusScore)) {
-                scoreGradient[col] = (plusScore - minusScore) / (2 * step);
+              if (Core) {
+                const [side, slope] = Core.recovery_probe(coordinateBestScore, plusScore, minusScore, step);
+                scoreGradient[col] = slope;
+                if (side !== 0) {
+                  coordinateBestScore = side > 0 ? plusScore : minusScore;
+                  coordinateBestX = side > 0 ? plusX : minusX;
+                }
+                bumpOptimizerProfileCount('rustRecoveryProbes');
+              } else {
+                if (Number.isFinite(plusScore) && plusScore < coordinateBestScore) {
+                  coordinateBestScore = plusScore;
+                  coordinateBestX = plusX;
+                }
+                if (Number.isFinite(minusScore) && minusScore < coordinateBestScore) {
+                  coordinateBestScore = minusScore;
+                  coordinateBestX = minusX;
+                }
+                if (Number.isFinite(plusScore) && Number.isFinite(minusScore)) {
+                  scoreGradient[col] = (plusScore - minusScore) / (2 * step);
+                }
               }
               const probesCompleted = probeIndex + 1;
               const scoreImprovement = Number.isFinite(coordinateBestScore) && Number.isFinite(score0)
@@ -13798,7 +13689,7 @@ export async function runOptimizationMVP(options = {}) {
                 const aug1 = await evalAugmentedResiduals(trialX, lambdaVec, mu, currentMaxViol);
                 const score1 = recoveryScore(aug1.base);
                 lastAlpha = alpha;
-                if (!Number.isFinite(score1) || score1 >= (score0 - 1e-12)) continue;
+                if (Core ? !Core.lm_accept(score0 - 1e-12, score1) : !Number.isFinite(score1) || score1 >= score0 - 1e-12) continue;
                 accepted = true;
                 nextX = trialX;
                 acceptedCost = evaluateSqpFilterMerit(aug1.base, mu);
@@ -13827,7 +13718,7 @@ export async function runOptimizationMVP(options = {}) {
             forceJacobianRefreshNextIter = true;
           }
           
-          const rejectedDamping = updateAdaptiveSqpDamping(
+          const rejectedDamping = adjustDamping(
             { damping: lmDamp, rejectMultiplier: lmDampRejectMultiplier },
             {
               accepted: false,
@@ -13993,6 +13884,21 @@ export async function runOptimizationMVP(options = {}) {
             forceJacobianRefreshNextIter = false;
           }
           
+          if (acceptedSqpModelStep && acceptedBaseEval && acceptedDxStep) {
+            bumpOptimizerProfileCount('kktSqpModelStepAccepts');
+            // A single Broyden correction is unreliable after a nonlinear
+            // focus/stop correction. Reuse J only for a locally accurate model.
+            const actual = acceptedBaseEval.residuals;
+            if (enforceSqpLimits && (Core
+              ? Core.relinearize(Float64Array.from(r0), Float64Array.from(J.slice(0, actual.length).flat()),
+                  Float64Array.from(acceptedDxStep), Float64Array.from(actual))
+              : needsSqpRelinearization(r0, J, acceptedDxStep, actual))) {
+              lastJ = null;
+              forceJacobianRefreshNextIter = true;
+              bumpOptimizerProfileCount('kktSqpRelinearizations');
+            }
+          }
+
           // 【追加】ステップがアクセプトされた時点で、実際に設計変数をセット
           // これにより、UIが現在値を認識できるようになる
           for (let k = 0; k < n; k++) {
@@ -14034,7 +13940,7 @@ export async function runOptimizationMVP(options = {}) {
               ? reducedRadius
               : Math.max(0.01, trustRegionDeltaEff * 0.9);
           }
-          const acceptedDamping = updateAdaptiveSqpDamping(
+          const acceptedDamping = adjustDamping(
             { damping: lmDamp, rejectMultiplier: lmDampRejectMultiplier },
             {
               accepted: true,
@@ -14269,24 +14175,16 @@ export async function runOptimizationMVP(options = {}) {
           : 10;
         const severeViolation = maxViol > kktAggressiveViolUpdateThreshold;
         // 【修正】kktRejectStreak < 3 に緩和：完全に凍結すると無限ループに陥る
-        const isTimeToUpdate = (
-          isProgressSlow
-          || (iter > 0 && iter % 15 === 0)
-          || (severeViolation && iter > 0 && iter % kktAggressiveViolUpdateInterval === 0)
-        ) && kktRejectStreak < 3;
+        const isTimeToUpdate = run
+          ? run.al_due(isProgressSlow, severeViolation, kktAggressiveViolUpdateInterval, kktRejectStreak)
+          : (isProgressSlow || (iter > 0 && iter % 15 === 0)
+            || (severeViolation && iter > 0 && iter % kktAggressiveViolUpdateInterval === 0)) && kktRejectStreak < 3;
 
         if (useKktSqp && accepted && Array.isArray(sqpCandidateMultipliers)) {
           lambdaVec = sqpCandidateMultipliers.slice();
         }
 
         if (isTimeToUpdate) {
-          // Update multipliers only when landscape should change
-          if (!useKktSqp) {
-            for (let i = 0; i < c.length; i++) {
-              lambdaVec[i] = Math.max(0, lambdaVec[i] + mu * c[i]);
-            }
-          }
-
           // Check constraint violation trend for penalty scaling
           if (Math.abs(maxViol - lastMaxViol) < 1e-3 * Math.max(1, lastMaxViol)) {
             violStagnationIter++;
@@ -14295,28 +14193,18 @@ export async function runOptimizationMVP(options = {}) {
           }
           lastMaxViol = maxViol;
 
-          // Adaptive penalty update (only when updating ALM)
-          let muMultiplier = 1.0;
-          if (maxViol < 0.01) {
-            muMultiplier = 1.0;  // 十分に改善中
-          } else if (maxViol > 100) {
-            muMultiplier = 1.2;
-          } else if (maxViol > 20) {
-            muMultiplier = 1.12;
-          } else if (maxViol > 5) {
-            muMultiplier = 1.08;
-          } else if (maxViol < 1.0) {
-            muMultiplier = 1.1;
+          if (Core) {
+            const updated = Core.al_update(Float64Array.from(c), Float64Array.from(lambdaVec), mu, maxViol, violStagnationIter);
+            if (!useKktSqp) lambdaVec = Array.from(updated.subarray(0, c.length));
+            mu = updated[c.length];
+            bumpOptimizerProfileCount('rustPenaltyUpdates');
           } else {
-            muMultiplier = 1.2;
+            if (!useKktSqp) lambdaVec = c.map((v, i) => Math.max(0, lambdaVec[i] + mu * v));
+            let gain = maxViol < 0.01 ? 1 : maxViol > 100 ? 1.2 : maxViol > 20 ? 1.12
+              : maxViol > 5 ? 1.08 : maxViol < 1 ? 1.1 : 1.2;
+            if (violStagnationIter > 3) gain = Math.max(1.1, gain * 1.2);
+            mu = Math.min(1e5, Math.max(1, mu * gain));
           }
-          
-          if (violStagnationIter > 3) {
-            muMultiplier = Math.max(1.1, muMultiplier * 1.2);
-          }
-          
-          // 高違反時は μ をより積極的に増やして feasibility へ寄せる
-          mu = Math.min(1e5, Math.max(1, mu * muMultiplier));
           
           // ALM更新時はBroyden状態をリセット（地形が変わったため）
           // Keep lastJ for partial refresh, but disable rank-1 Broyden update across ALM changes.
@@ -14522,9 +14410,7 @@ export async function runOptimizationMVP(options = {}) {
         // null（リジェクト時 or stagnation auto-restart 後）の場合のみ再評価する。
         const iterCompositeEval = iterAcceptedCompositeEval ?? evalCompositeFromRequirementsProfiled();
         const requirementScore = Number(iterCompositeEval?.requirementScore);
-        const acceptedRowsSnapshot = accepted
-          ? (buildOptimizerResultSnapshotForUi()?.opticalSystemRowsSnapshot ?? [])
-          : [];
+        const acceptedSnapshot = accepted && onProgress ? buildOptimizerResultSnapshotForUi() : null;
 
         if (onProgressKKT) {
           const displayScore = accepted ? lastAcceptedScore : bestScore;
@@ -14555,7 +14441,7 @@ export async function runOptimizationMVP(options = {}) {
             const progressCurrentScore = Number.isFinite(requirementScore)
               ? requirementScore
               : (iterCompositeEval?.score ?? bestScore);
-            onProgress({
+            await onProgress({
               phase: 'iter',
               iter: iter,
               current: progressCurrentScore,
@@ -14568,7 +14454,8 @@ export async function runOptimizationMVP(options = {}) {
               softPenalty: iterCompositeEval?.softPenalty,
               requirementSnapshots: Array.isArray(iterCompositeEval?.requirementSnapshots) ? iterCompositeEval.requirementSnapshots : [],
               accepted,
-              rows: acceptedRowsSnapshot,
+              rows: acceptedSnapshot?.opticalSystemRowsSnapshot ?? [],
+              acceptedSystemConfig: acceptedSnapshot?.systemConfigSnapshot,
               activeViolations: activeViolations,
               maxViolation: maxViol,
               alpha: lastAlpha,
@@ -14777,6 +14664,7 @@ export async function runOptimizationMVP(options = {}) {
         violationScore: finalViolationScore,
         softPenalty: finalSoftPenalty,
         objectiveScore: finalObjectiveScore,
+        rawRequirementScore: bestFinalEval?.requirementScore ?? verificationEval?.requirementScore,
         hardViolations: bestFinalEval?.hardViolations ?? [],
         softViolations: bestFinalEval?.softViolations ?? [],
         strictValidation,
@@ -14817,7 +14705,7 @@ export async function runOptimizationMVP(options = {}) {
     }
   }
 
-  // Coordinate descent mode (legacy MVP)
+  // Coordinate descent: variable IDs remain stable as the editor refreshes.
 
   // Per-variable step sizes
   const stepById = new Map();
@@ -14855,7 +14743,9 @@ export async function runOptimizationMVP(options = {}) {
       await nextFrame();
     }
 
-    for (let iter = 1; iter <= maxIterations; iter++) {
+    for (const { index, run } of iterations(Core, maxIterations)) {
+      const iter = index + 1;
+      if (run) bumpOptimizerProfileCount('rustIterations');
       if (shouldStop && shouldStop()) break;
       completed0 = iter;
 
@@ -14965,7 +14855,9 @@ export async function runOptimizationMVP(options = {}) {
     };
   }
 
-  for (let iter = 1; iter <= maxIterations; iter++) {
+  for (const { index, run } of iterations(Core, maxIterations)) {
+    const iter = index + 1;
+    if (run) bumpOptimizerProfileCount('rustIterations');
     if (shouldStop && shouldStop()) {
       if (onProgress) {
         try { onProgress({ phase: 'stopped', iter, current: best, best, multiScenario }); } catch (_) {}
@@ -15022,7 +14914,9 @@ export async function runOptimizationMVP(options = {}) {
       const baseEvalVar = evalStateCD();
       let bestLocalEval = baseEvalVar;
 
-      const candidates = [baseValue + step, baseValue - step];
+      const candidates = Core ? Core.cd_candidates(baseValue, step, stepFraction, minStep)
+        : [baseValue + step, baseValue - step];
+      if (Core) bumpOptimizerProfileCount('rustCoordinatePairs');
       for (const cand of candidates) {
         if (shouldStop && shouldStop()) {
           if (onProgress) {
@@ -15058,6 +14952,7 @@ export async function runOptimizationMVP(options = {}) {
           await nextFrame();
         }
 
+        if (Core) bumpOptimizerProfileCount('rustTrialChecks');
         if (compareEval(e, bestLocalEval)) {
           bestLocalEval = e;
           bestLocalValue = cand;
@@ -15099,7 +14994,7 @@ export async function runOptimizationMVP(options = {}) {
         // Restore and shrink step
         setJointDesignVariableValue(jointState, v.id, baseValue);
 
-        step = Math.max(minStep, step0 * stepDecay);
+        step = Core ? Core.cd_shrink(step0, stepDecay, minStep) : Math.max(minStep, step0 * stepDecay);
         stepById.set(v.id, step);
 
         if (onProgress) {
@@ -15130,17 +15025,10 @@ export async function runOptimizationMVP(options = {}) {
     } else {
       stall++;
       if (!runUntilStopped) {
-        // Stop early if we are stalling and steps are tiny
-        let allTiny = true;
-        for (const s of stepById.values()) {
-          if (s > minStep * 1.01) {
-            allTiny = false;
-            break;
-          }
-        }
-        if (stall >= stallLimit || allTiny) {
-          break;
-        }
+        const steps = Float64Array.from(stepById.values());
+        const done = Core ? Core.cd_done(steps, minStep, stall, stallLimit)
+          : stall >= stallLimit || steps.every(s => s <= minStep * 1.01);
+        if (done) break;
       }
     }
   }
@@ -15243,6 +15131,7 @@ export async function runOptimizationMVP(options = {}) {
     try {
       setScenarioOverrideGlobal((__prevScenarioOverride && typeof __prevScenarioOverride === 'object') ? __prevScenarioOverride : null);
     } catch (_) {}
+    sqpSpotPool?.dispose();
 
     try {
       if (typeof globalThis !== 'undefined') {

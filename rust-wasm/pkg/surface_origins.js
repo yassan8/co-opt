@@ -1,5 +1,478 @@
 /* @ts-self-types="./surface_origins.d.ts" */
 
+export class EscapeSearch {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        EscapeSearchFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_escapesearch_free(ptr, 0);
+    }
+    /**
+     * @param {number} used
+     * @param {number} score
+     * @param {boolean} aborted
+     * @returns {boolean}
+     */
+    complete(used, score, aborted) {
+        const ret = wasm.escapesearch_complete(this.__wbg_ptr, used, score, aborted);
+        return ret !== 0;
+    }
+    /**
+     * @param {number} loops
+     * @param {number} inner
+     * @param {number} total
+     */
+    constructor(loops, inner, total) {
+        const ret = wasm.escapesearch_new(loops, inner, total);
+        this.__wbg_ptr = ret >>> 0;
+        EscapeSearchFinalization.register(this, this.__wbg_ptr, this);
+        return this;
+    }
+    /**
+     * @param {boolean} stopped
+     * @returns {number}
+     */
+    next_budget(stopped) {
+        const ret = wasm.escapesearch_next_budget(this.__wbg_ptr, stopped);
+        return ret >>> 0;
+    }
+    /**
+     * @param {Float64Array} x
+     * @returns {number}
+     */
+    penalty(x) {
+        const ptr0 = passArrayF64ToWasm0(x, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.escapesearch_penalty(this.__wbg_ptr, ptr0, len0);
+        return ret;
+    }
+    /**
+     * @param {Float64Array} center
+     * @param {Float64Array} scales
+     * @param {number} width
+     * @param {number} score
+     * @param {number} factor
+     * @param {number} floor
+     * @returns {boolean}
+     */
+    remember(center, scales, width, score, factor, floor) {
+        const ptr0 = passArrayF64ToWasm0(center, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArrayF64ToWasm0(scales, wasm.__wbindgen_malloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ret = wasm.escapesearch_remember(this.__wbg_ptr, ptr0, len0, ptr1, len1, width, score, factor, floor);
+        return ret !== 0;
+    }
+}
+if (Symbol.dispose) EscapeSearch.prototype[Symbol.dispose] = EscapeSearch.prototype.free;
+
+export class OptimizerLoop {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        OptimizerLoopFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_optimizerloop_free(ptr, 0);
+    }
+    /**
+     * @param {number} cost0
+     * @param {number} score0
+     * @param {number} v0
+     * @param {number} cost
+     * @param {number} score
+     * @param {number} v
+     * @param {boolean} constrained
+     * @param {boolean} feasible
+     * @param {boolean} hard
+     * @param {boolean} limits_ok
+     * @param {boolean} allow_nonmonotone
+     * @param {number} ceiling
+     * @returns {boolean}
+     */
+    static accept(cost0, score0, v0, cost, score, v, constrained, feasible, hard, limits_ok, allow_nonmonotone, ceiling) {
+        const ret = wasm.optimizerloop_accept(cost0, score0, v0, cost, score, v, constrained, feasible, hard, limits_ok, allow_nonmonotone, ceiling);
+        return ret !== 0;
+    }
+    /**
+     * @param {boolean} slow
+     * @param {boolean} severe
+     * @param {number} interval
+     * @param {number} rejects
+     * @returns {boolean}
+     */
+    al_due(slow, severe, interval, rejects) {
+        const ret = wasm.optimizerloop_al_due(this.__wbg_ptr, slow, severe, interval, rejects);
+        return ret !== 0;
+    }
+    /**
+     * @param {Float64Array} c
+     * @param {Float64Array} lambda
+     * @param {number} mu
+     * @param {number} violation
+     * @param {number} stagnation
+     * @returns {Float64Array}
+     */
+    static al_update(c, lambda, mu, violation, stagnation) {
+        const ptr0 = passArrayF64ToWasm0(c, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArrayF64ToWasm0(lambda, wasm.__wbindgen_malloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ret = wasm.optimizerloop_al_update(ptr0, len0, ptr1, len1, mu, violation, stagnation);
+        var v3 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+        return v3;
+    }
+    /**
+     * @param {Float64Array} c
+     * @param {Float64Array} lambda
+     * @param {number} mu
+     * @param {number} violation
+     * @returns {Float64Array}
+     */
+    static augmented(c, lambda, mu, violation) {
+        const ptr0 = passArrayF64ToWasm0(c, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArrayF64ToWasm0(lambda, wasm.__wbindgen_malloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ret = wasm.optimizerloop_augmented(ptr0, len0, ptr1, len1, mu, violation);
+        var v3 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+        return v3;
+    }
+    /**
+     * @param {number} score
+     * @param {number} v
+     * @param {number} candidate
+     * @param {number} violation
+     * @returns {boolean}
+     */
+    static better(score, v, candidate, violation) {
+        const ret = wasm.optimizerloop_better(score, v, candidate, violation);
+        return ret !== 0;
+    }
+    /**
+     * @param {number} x
+     * @param {number} h
+     * @param {number} low
+     * @param {number} high
+     * @returns {number}
+     */
+    static bounded_step(x, h, low, high) {
+        const ret = wasm.optimizerloop_bounded_step(x, h, low, high);
+        return ret;
+    }
+    /**
+     * @param {Float64Array} x
+     * @param {Float64Array} lo
+     * @param {Float64Array} hi
+     * @param {Float64Array} h
+     * @param {Float64Array} g
+     * @param {Float64Array} rows
+     * @param {Float64Array} values
+     * @param {Float64Array} limits
+     * @param {Float64Array} offsets
+     * @param {number} damping
+     * @returns {Float64Array}
+     */
+    static box_qp(x, lo, hi, h, g, rows, values, limits, offsets, damping) {
+        const ptr0 = passArrayF64ToWasm0(x, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArrayF64ToWasm0(lo, wasm.__wbindgen_malloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ptr2 = passArrayF64ToWasm0(hi, wasm.__wbindgen_malloc);
+        const len2 = WASM_VECTOR_LEN;
+        const ptr3 = passArrayF64ToWasm0(h, wasm.__wbindgen_malloc);
+        const len3 = WASM_VECTOR_LEN;
+        const ptr4 = passArrayF64ToWasm0(g, wasm.__wbindgen_malloc);
+        const len4 = WASM_VECTOR_LEN;
+        const ptr5 = passArrayF64ToWasm0(rows, wasm.__wbindgen_malloc);
+        const len5 = WASM_VECTOR_LEN;
+        const ptr6 = passArrayF64ToWasm0(values, wasm.__wbindgen_malloc);
+        const len6 = WASM_VECTOR_LEN;
+        const ptr7 = passArrayF64ToWasm0(limits, wasm.__wbindgen_malloc);
+        const len7 = WASM_VECTOR_LEN;
+        const ptr8 = passArrayF64ToWasm0(offsets, wasm.__wbindgen_malloc);
+        const len8 = WASM_VECTOR_LEN;
+        const ret = wasm.optimizerloop_box_qp(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5, ptr6, len6, ptr7, len7, ptr8, len8, damping);
+        var v10 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+        return v10;
+    }
+    /**
+     * @param {Float64Array} j
+     * @param {Float64Array} dx
+     * @param {Float64Array} dr
+     * @returns {Float64Array}
+     */
+    static broyden(j, dx, dr) {
+        const ptr0 = passArrayF64ToWasm0(j, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArrayF64ToWasm0(dx, wasm.__wbindgen_malloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ptr2 = passArrayF64ToWasm0(dr, wasm.__wbindgen_malloc);
+        const len2 = WASM_VECTOR_LEN;
+        const ret = wasm.optimizerloop_broyden(ptr0, len0, ptr1, len1, ptr2, len2);
+        var v4 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+        return v4;
+    }
+    /**
+     * @param {number} x
+     * @param {number} previous
+     * @param {number} fraction
+     * @param {number} minimum
+     * @returns {Float64Array}
+     */
+    static cd_candidates(x, previous, fraction, minimum) {
+        const ret = wasm.optimizerloop_cd_candidates(x, previous, fraction, minimum);
+        var v1 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+        return v1;
+    }
+    /**
+     * @param {Float64Array} steps
+     * @param {number} minimum
+     * @param {number} stall
+     * @param {number} limit
+     * @returns {boolean}
+     */
+    static cd_done(steps, minimum, stall, limit) {
+        const ptr0 = passArrayF64ToWasm0(steps, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.optimizerloop_cd_done(ptr0, len0, minimum, stall, limit);
+        return ret !== 0;
+    }
+    /**
+     * @param {number} step
+     * @param {number} decay
+     * @param {number} minimum
+     * @returns {number}
+     */
+    static cd_shrink(step, decay, minimum) {
+        const ret = wasm.optimizerloop_cd_shrink(step, decay, minimum);
+        return ret;
+    }
+    /**
+     * @param {number} current
+     * @param {number} scale
+     * @param {boolean} accepted
+     * @param {number} rho
+     * @returns {number}
+     */
+    static damping(current, scale, accepted, rho) {
+        const ret = wasm.optimizerloop_damping(current, scale, accepted, rho);
+        return ret;
+    }
+    /**
+     * @param {Float64Array} base
+     * @param {Float64Array} probe
+     * @param {number} step
+     * @param {Uint32Array} support
+     * @returns {Float64Array}
+     */
+    static difference_columns(base, probe, step, support) {
+        const ptr0 = passArrayF64ToWasm0(base, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArrayF64ToWasm0(probe, wasm.__wbindgen_malloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ptr2 = passArray32ToWasm0(support, wasm.__wbindgen_malloc);
+        const len2 = WASM_VECTOR_LEN;
+        const ret = wasm.optimizerloop_difference_columns(ptr0, len0, ptr1, len1, step, ptr2, len2);
+        var v4 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+        return v4;
+    }
+    /**
+     * @param {boolean} reusable
+     * @param {boolean} secant
+     * @param {boolean} forced
+     * @param {number} periodic
+     * @param {number} full_period
+     * @param {boolean} reuse_due
+     * @param {number} rejects
+     * @param {number} reject_period
+     * @returns {number}
+     */
+    jacobian_mode(reusable, secant, forced, periodic, full_period, reuse_due, rejects, reject_period) {
+        const ret = wasm.optimizerloop_jacobian_mode(this.__wbg_ptr, reusable, secant, forced, periodic, full_period, reuse_due, rejects, reject_period);
+        return ret >>> 0;
+    }
+    /**
+     * @param {number} cost
+     * @param {number} trial
+     * @returns {boolean}
+     */
+    static lm_accept(cost, trial) {
+        const ret = wasm.optimizerloop_lm_accept(cost, trial);
+        return ret !== 0;
+    }
+    /**
+     * @param {number} lambda
+     * @param {number} rho
+     * @param {number} up
+     * @param {number} down
+     * @returns {number}
+     */
+    static lm_damping(lambda, rho, up, down) {
+        const ret = wasm.optimizerloop_lm_damping(lambda, rho, up, down);
+        return ret;
+    }
+    /**
+     * @param {Float64Array} h
+     * @param {Float64Array} rhs
+     * @param {number} lambda
+     * @param {Float64Array} scales
+     * @param {number} radius
+     * @returns {Float64Array}
+     */
+    static lm_step(h, rhs, lambda, scales, radius) {
+        const ptr0 = passArrayF64ToWasm0(h, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArrayF64ToWasm0(rhs, wasm.__wbindgen_malloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ptr2 = passArrayF64ToWasm0(scales, wasm.__wbindgen_malloc);
+        const len2 = WASM_VECTOR_LEN;
+        const ret = wasm.optimizerloop_lm_step(ptr0, len0, ptr1, len1, lambda, ptr2, len2, radius);
+        var v4 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+        return v4;
+    }
+    /**
+     * @param {Float64Array} r
+     * @param {Float64Array} c
+     * @param {number} penalty
+     * @returns {number}
+     */
+    static merit(r, c, penalty) {
+        const ptr0 = passArrayF64ToWasm0(r, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArrayF64ToWasm0(c, wasm.__wbindgen_malloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ret = wasm.optimizerloop_merit(ptr0, len0, ptr1, len1, penalty);
+        return ret;
+    }
+    /**
+     * @param {number} limit
+     */
+    constructor(limit) {
+        const ret = wasm.optimizerloop_new(limit);
+        this.__wbg_ptr = ret >>> 0;
+        OptimizerLoopFinalization.register(this, this.__wbg_ptr, this);
+        return this;
+    }
+    /**
+     * @param {boolean} accepted
+     * @param {boolean} allow_ahead
+     * @returns {number}
+     */
+    next_alpha(accepted, allow_ahead) {
+        const ret = wasm.optimizerloop_next_alpha(this.__wbg_ptr, accepted, allow_ahead);
+        return ret;
+    }
+    /**
+     * @param {boolean} stopped
+     * @param {number} elapsed
+     * @param {number} deadline
+     * @returns {number}
+     */
+    next_iteration(stopped, elapsed, deadline) {
+        const ret = wasm.optimizerloop_next_iteration(this.__wbg_ptr, stopped, elapsed, deadline);
+        return ret;
+    }
+    /**
+     * @param {Float64Array} h
+     * @param {Float64Array} g
+     * @param {Float64Array} step
+     * @returns {number}
+     */
+    static predict(h, g, step) {
+        const ptr0 = passArrayF64ToWasm0(h, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArrayF64ToWasm0(g, wasm.__wbindgen_malloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ptr2 = passArrayF64ToWasm0(step, wasm.__wbindgen_malloc);
+        const len2 = WASM_VECTOR_LEN;
+        const ret = wasm.optimizerloop_predict(ptr0, len0, ptr1, len1, ptr2, len2);
+        return ret;
+    }
+    /**
+     * @param {boolean} feasible
+     * @param {number} violation
+     * @param {number} score
+     * @param {boolean} old_feasible
+     * @param {number} old_violation
+     * @param {number} old_score
+     * @returns {boolean}
+     */
+    static prefer(feasible, violation, score, old_feasible, old_violation, old_score) {
+        const ret = wasm.optimizerloop_prefer(feasible, violation, score, old_feasible, old_violation, old_score);
+        return ret !== 0;
+    }
+    /**
+     * @param {number} best
+     * @param {number} plus
+     * @param {number} minus
+     * @param {number} h
+     * @returns {Float64Array}
+     */
+    static recovery_probe(best, plus, minus, h) {
+        const ret = wasm.optimizerloop_recovery_probe(best, plus, minus, h);
+        var v1 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+        return v1;
+    }
+    /**
+     * @param {Float64Array} base
+     * @param {Float64Array} jac
+     * @param {Float64Array} step
+     * @param {Float64Array} actual
+     * @returns {boolean}
+     */
+    static relinearize(base, jac, step, actual) {
+        const ptr0 = passArrayF64ToWasm0(base, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArrayF64ToWasm0(jac, wasm.__wbindgen_malloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ptr2 = passArrayF64ToWasm0(step, wasm.__wbindgen_malloc);
+        const len2 = WASM_VECTOR_LEN;
+        const ptr3 = passArrayF64ToWasm0(actual, wasm.__wbindgen_malloc);
+        const len3 = WASM_VECTOR_LEN;
+        const ret = wasm.optimizerloop_relinearize(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
+        return ret !== 0;
+    }
+    /**
+     * @param {number} backtracks
+     * @param {boolean} ahead
+     */
+    start_search(backtracks, ahead) {
+        wasm.optimizerloop_start_search(this.__wbg_ptr, backtracks, ahead);
+    }
+    /**
+     * @param {Float64Array} x
+     * @param {Float64Array} dx
+     * @param {number} factor
+     * @returns {Float64Array}
+     */
+    static trial(x, dx, factor) {
+        const ptr0 = passArrayF64ToWasm0(x, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArrayF64ToWasm0(dx, wasm.__wbindgen_malloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ret = wasm.optimizerloop_trial(ptr0, len0, ptr1, len1, factor);
+        var v3 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+        return v3;
+    }
+}
+if (Symbol.dispose) OptimizerLoop.prototype[Symbol.dispose] = OptimizerLoop.prototype.free;
+
 /**
  * @param {Float64Array} pos
  * @param {Float64Array} dirs
@@ -503,6 +976,40 @@ export function optimize_system_in_wasm(payload_json) {
 }
 
 /**
+ * @param {boolean} grid
+ * @param {Float64Array} fields
+ * @param {number} count
+ * @param {number} rings
+ * @param {number} stop
+ * @param {boolean} stop_only
+ * @param {number} wavelength
+ * @param {Int32Array} meta
+ * @param {Float64Array} params
+ * @param {Float64Array} positions
+ * @param {Float64Array} inv
+ * @param {Float64Array} rotations
+ * @returns {Float64Array}
+ */
+export function optimizer_spots(grid, fields, count, rings, stop, stop_only, wavelength, meta, params, positions, inv, rotations) {
+    const ptr0 = passArrayF64ToWasm0(fields, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArray32ToWasm0(meta, wasm.__wbindgen_malloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ptr2 = passArrayF64ToWasm0(params, wasm.__wbindgen_malloc);
+    const len2 = WASM_VECTOR_LEN;
+    const ptr3 = passArrayF64ToWasm0(positions, wasm.__wbindgen_malloc);
+    const len3 = WASM_VECTOR_LEN;
+    const ptr4 = passArrayF64ToWasm0(inv, wasm.__wbindgen_malloc);
+    const len4 = WASM_VECTOR_LEN;
+    const ptr5 = passArrayF64ToWasm0(rotations, wasm.__wbindgen_malloc);
+    const len5 = WASM_VECTOR_LEN;
+    const ret = wasm.optimizer_spots(grid, ptr0, len0, count, rings, stop, stop_only, wavelength, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5);
+    var v7 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v7;
+}
+
+/**
  * QR factorization using Householder reflections
  * Returns (Q, R) where Q is orthogonal and R is upper triangular
  * Both stored in row-major flat format
@@ -599,6 +1106,68 @@ export function register_trace_system_metadata_with_rows_json(optical_rows_json,
         throw takeFromExternrefTable0(ret[1]);
     }
     return ret[0] >>> 0;
+}
+
+/**
+ * @param {Float64Array} steps
+ * @param {number} height
+ * @param {number} alpha
+ * @returns {Float64Array}
+ */
+export function requirement_basis(steps, height, alpha) {
+    const ptr0 = passArrayF64ToWasm0(steps, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.requirement_basis(ptr0, len0, height, alpha);
+    var v2 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v2;
+}
+
+/**
+ * @param {Float64Array} rows
+ * @param {number} op
+ * @param {number} start
+ * @param {number} end
+ * @param {boolean} maximum
+ * @param {number} height
+ * @returns {number}
+ */
+export function requirement_geometry(rows, op, start, end, maximum, height) {
+    const ptr0 = passArrayF64ToWasm0(rows, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.requirement_geometry(ptr0, len0, op, start, end, maximum, height);
+    return ret;
+}
+
+/**
+ * @param {Float64Array} steps
+ * @param {number} stop
+ * @param {number} diameter
+ * @param {number} object
+ * @param {number} image_gap
+ * @returns {Float64Array}
+ */
+export function requirement_paraxial(steps, stop, diameter, object, image_gap) {
+    const ptr0 = passArrayF64ToWasm0(steps, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.requirement_paraxial(ptr0, len0, stop, diameter, object, image_gap);
+    var v2 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v2;
+}
+
+/**
+ * @param {Float64Array} data
+ * @param {number} mode
+ * @returns {Float64Array}
+ */
+export function requirement_statistics(data, mode) {
+    const ptr0 = passArrayF64ToWasm0(data, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.requirement_statistics(ptr0, len0, mode);
+    var v2 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v2;
 }
 
 /**
@@ -1724,6 +2293,13 @@ function __wbg_get_imports() {
         "./surface_origins_bg.js": import0,
     };
 }
+
+const EscapeSearchFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_escapesearch_free(ptr >>> 0, 1));
+const OptimizerLoopFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_optimizerloop_free(ptr >>> 0, 1));
 
 function addToExternrefTable0(obj) {
     const idx = wasm.__externref_table_alloc();
