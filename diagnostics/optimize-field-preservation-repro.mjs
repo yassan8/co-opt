@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cloneOptimizeConfigWithLiveObjectRows } from '../src/app/optimize-run-config.ts';
+import { cloneOptimizeConfigWithLiveObjectRows, missingSpotInput } from '../src/app/optimize-run-config.ts';
 
 const persisted = {
   activeConfigId: 'cfg-1',
@@ -49,4 +49,21 @@ assert.equal(
 const unchangedForEmptyLiveTable = cloneOptimizeConfigWithLiveObjectRows(persisted, []);
 assert.deepEqual(unchangedForEmptyLiveTable, persisted, 'an unavailable live table must not erase fields');
 
-console.log('PASS optimize Field preservation: 2 stale rows -> 11 live rows');
+const selected = persisted.configurations[0];
+selected.fieldSets = [{ id: 'default', rows: selected.object }, { id: 'new', rows: [] }];
+selected.sourceSets = [{ id: 'visible', rows: [] }];
+const wavelengths = [486.1327, 587.5618, 656.2725].map(nm => ({ wavelength: nm / 1000 }));
+const run = cloneOptimizeConfigWithLiveObjectRows(persisted, liveRows, {
+  fieldSetId: 'new', sourceSetId: 'visible', sourceRows: wavelengths,
+});
+const cfg = run.configurations[0];
+assert.deepEqual(cfg.fieldSets[0].rows, selected.object);
+assert.deepEqual(cfg.fieldSets[1].rows, liveRows);
+assert.deepEqual(cfg.sourceSets[0].rows, wavelengths);
+assert.deepEqual(cfg.source, wavelengths);
+const spot = { id: 1, operand: 'SPOT_SIZE_ANNULAR', fieldScope: '8', wavelengthScope: '3' };
+assert.equal(missingSpotInput([spot], run), null);
+assert.equal(missingSpotInput([{ ...spot, wavelengthScope: '4' }], run).kind, 'wave');
+assert.equal(missingSpotInput([spot], persisted).kind, 'field');
+assert.equal(missingSpotInput([{ ...spot, enabled: false }], persisted), null);
+console.log('PASS optimize Field preservation and selected analysis sets');

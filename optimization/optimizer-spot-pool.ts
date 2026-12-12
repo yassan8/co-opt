@@ -1,3 +1,7 @@
+import type { NativeTransverseRmsRequest } from '../src/shared/contracts/optics';
+
+export type OpticalJob = SpotJob | { transverse: NativeTransverseRmsRequest[]; wavelength: number };
+
 export type SpotJob = {
   rows: any[];
   objects: any[];
@@ -49,14 +53,34 @@ export class OptimizerSpotPool {
     return worker;
   }
 
-  submit(job: SpotJob): Promise<Float64Array> {
+  // A worker receives a snapshot. Keep the original order even for interleaved
+  // wavelengths, repeated fields and different components of the same field.
+  async transverse(items: NativeTransverseRmsRequest[]): Promise<number[]> {
+    const groups = new Map<number, number[]>();
+    items.forEach((item, index) => {
+      const key = Number(item.wavelength);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key)!.push(index);
+    });
+    const values = new Array<number>(items.length);
+    await Promise.all(Array.from(groups, async ([wavelength, indices]) => {
+      const metrics = await this.submit({ wavelength, transverse: indices.map(i => items[i]) });
+      if (metrics.length !== indices.length || !metrics.every(Number.isFinite)) throw new Error('Incomplete transverse RMS');
+      indices.forEach((index, j) => { values[index] = metrics[j]; });
+    }));
+    return values;
+  }
+
+  submit(job: OpticalJob): Promise<Float64Array> {
     return new Promise((resolve, reject) => {
       if (this.closed) return reject(new Error('Spot pool closed'));
       const id = ++this.next;
       const worker = this.lane(job.wavelength);
       // Include earlier queued candidates. Large ray grids are intentionally
       // allowed to take longer, and the optimizer stop action still terminates the pool.
-      const duration = (30000 + job.count * job.objects.length) * (this.pending.size + 1);
+      const rays = 'transverse' in job ? job.transverse.reduce((n, row) => n + (row.rayCount ?? 51), 0)
+        : job.count * job.objects.length;
+      const duration = (30000 + rays) * (this.pending.size + 1);
       const timer = setTimeout(() => this.dispose('Spot worker timeout'), Math.min(2147483647, duration));
       this.pending.set(id, { resolve, reject, timer });
       try { worker.postMessage({ id, job }); }

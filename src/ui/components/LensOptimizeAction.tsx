@@ -7,12 +7,13 @@ import type { LensFitOptions } from '../../../optimization/lens-variables';
 
 interface ActionProps extends LensFitOptions {
   group?:RowSubsystem;
+  connectedOnly?:boolean;
   disabled?:boolean;
   onStart?:(controller:AbortController)=>void;
   onProgress?:(message:string)=>void;
   onFinish?:(status:"done"|"stopped"|"error",message:string)=>void;
 }
-export function LensOptimizeAction({group,disabled=false,onStart,onProgress,onFinish,maxIterations,onIteration}:ActionProps) {
+export function LensOptimizeAction({group,connectedOnly=false,disabled=false,onStart,onProgress,onFinish,maxIterations,onIteration}:ActionProps) {
   const [config,setConfig]=useState(getActiveConfiguration);
   const [chosen,setChosen]=useState('');
   const [busy,setBusy]=useState(false);
@@ -37,7 +38,7 @@ export function LensOptimizeAction({group,disabled=false,onStart,onProgress,onFi
     if(edge.to===id) ids.add(edge.from);
   }
   const joined=ids.size>1 && candidates.some(g=>ids.has(g.id));
-  const single=candidates.some(g=>g.id===selected.id);
+  const single=!connectedOnly && candidates.some(g=>g.id===selected.id);
   if(!single && !joined) return null;
   const connected=joined && (!single || scope==='connected');
   return <div className="di-row-tools">

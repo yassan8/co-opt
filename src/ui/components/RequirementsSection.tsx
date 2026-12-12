@@ -1,3 +1,5 @@
+import { allWaves, canCombine, getScopeParamKey, type ConditionResult } from '../../../ui/editors/requirement-scope';
+import { displayRms, requirementRole } from '../../../optimization/sqp-spot-objective';
 import { operandNamesJa } from '../../shared/operand-names-ja';
 import { analysisChoice, getUiLanguage, uiText } from '../../shared/ui-language';
 import { useEffect, useRef, useState } from 'react';
@@ -54,19 +56,7 @@ const operandLabel = (key: string): string => {
   return uiText(overrides[key] || String(OPERAND_DEFINITIONS[key]?.name || key));
 };
 
-const getScopeParamKey = (operand: unknown, scope: 'field' | 'wavelength'): string | null => {
-  const parameters = OPERAND_DEFINITIONS[String(operand ?? '').trim()]?.parameters;
-  if (!Array.isArray(parameters)) return null;
-  for (const parameter of parameters) {
-    const label = String(parameter?.label ?? '').toLowerCase();
-    const description = String(parameter?.description ?? '').toLowerCase();
-    const matches = scope === 'field'
-      ? label.includes('field idx') || label.includes('object idx') || description.includes('object row')
-      : label.includes('λ') || description.includes('source row');
-    if (matches) return String(parameter?.key ?? '').trim() || null;
-  }
-  return null;
-};
+
 
 const getOpticalRows = (configId: any): any[] => {
   try {
@@ -196,7 +186,9 @@ function optionCell(raw:unknown, options:SelectOption[], allowText=false, litera
 
 export default function RequirementsSection() {
   const [rows, setRows] = useState<RequirementRow[]>([]);
+  const [matrixOpen,setMatrixOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selection, setSelection] = useState(new Set<number>());
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const section = useRef<HTMLElement>(null);
   const copiedRowRef = useRef<RequirementRow | null>(null);
@@ -223,6 +215,7 @@ export default function RequirementsSection() {
 
   const commitRows = (nextRows: RequirementRow[], evaluate = true, structural = false) => {
     const editor = getEditor();
+    if (structural) setSelection(new Set());
     const positions = new Map(structural ? nextRows.map((row,i)=>[row,i+1] as const) : []);
     const references = new Map(structural ? rows.map(row=>[String(row.id),positions.get(row)] as const) : []);
     const normalized = nextRows.map((row,index)=>{
@@ -256,6 +249,7 @@ export default function RequirementsSection() {
     next.splice(index, 0, row);
     commitRows(next,true,true);
     setSelectedId(String(index + 1));
+    setMatrixOpen(false);
     setExpandedId(String(index + 1));
   };
 
@@ -328,14 +322,16 @@ export default function RequirementsSection() {
     const values = getEditor()?.getConfigurationList?.() || {};
     return Object.entries(values).map(([value, label]) => ({ value, label: String(label) }));
   };
-  const wavelengthOptions = (): SelectOption[] => cloneRows(getEditor()?._getWavelengthOptions?.()) as SelectOption[];
+  const wavelengthOptions = (id: any): SelectOption[] => cloneRows(getEditor()?._getWavelengthOptions?.(id)) as SelectOption[];
   const fieldOptions = (configId: any): SelectOption[] => cloneRows(getEditor()?._getObjectOptions?.(configId)) as SelectOption[];
   const scopeOptions = (kind: 'wavelength' | 'field', row: RequirementRow): SelectOption[] => [
     ...(kind === 'wavelength' && getScopeParamKey(row.operand, 'wavelength')
       ? [{ value: 'PRIMARY', label: 'Primary wavelength' }]
       : [{ value: 'DEFAULT', label: 'Operand default' }]),
-    { value: 'ALL', label: kind === 'wavelength' ? 'All wavelengths' : 'All fields' },
-    ...(kind === 'wavelength' ? wavelengthOptions() : fieldOptions(row.configId))
+    ...(kind === 'wavelength' && allWaves(row.operand)==='EACH'
+      ? [{ value:'ALL', label:'Weighted spectrum' }, { value:'EACH', label:'All wavelengths' }]
+      : [{ value: 'ALL', label: kind === 'wavelength' ? 'All wavelengths' : 'All fields' }]),
+    ...(kind === 'wavelength' ? wavelengthOptions(row.configId) : fieldOptions(row.configId))
       .filter((option) => option.value).map(option=>({...option,label:analysisChoice(option.label)}))
   ];
 
@@ -344,6 +340,46 @@ export default function RequirementsSection() {
 
   const selectedIndex = rows.findIndex(row=>String(row.id)===selectedId);
   const selected = rows[selectedIndex];
+  const selectedRows = selection.has(selectedIndex) && [...selection].every(i=>!!rows[i])
+    ? selection : new Set(selectedIndex<0?[]:[selectedIndex]);
+  const operands = [...selectedRows].filter(i => rows[i].rowType !== 'memo');
+  const canEvaluateBoth = selected && operands.length === 1 && getScopeParamKey(selected.operand,'field')
+    && getScopeParamKey(selected.operand,'wavelength');
+  const fields = fieldOptions(selected?.configId).filter(o=>o.value);
+  const waves = wavelengthOptions(selected?.configId).filter(o=>o.value);
+  const result: ConditionResult | undefined = selected && getEditor()?.getConditionResult?.(selected.id);
+  const merge = operands.length > 1 && selectedRows.size === operands.length && canCombine(rows, operands, fields.length, waves.length);
+  const all = canEvaluateBoth && selected.fieldScope === 'ALL' && selected.wavelengthScope === allWaves(selected.operand);
+  const showConditions = (id: string) => {
+    setSelectedId(id);
+    setExpandedId(null);
+    setMatrixOpen(true);
+  };
+  const useAll = () => {
+    if (!merge && !canEvaluateBoth) return;
+    const start = Math.min(...operands);
+    const first = rows[start];
+    const combined: RequirementRow = { ...first, fieldScope:'ALL', wavelengthScope:allWaves(first.operand),
+      current:null, status:'Pending', _violation:null, _contribution:null };
+    for (const scope of ['field','wavelength'] as const) {
+      const key = getScopeParamKey(first.operand,scope);
+      if (key) combined[key]='';
+    }
+    if (merge) {
+      combined.rationale = [...new Set(rows.filter((_,i)=>selectedRows.has(i)).map(r=>r.rationale).filter(Boolean))].join('\n');
+      commitRows(rows.flatMap((r,i)=> i===start ? [combined] : operands.includes(i) ? [] : [r]),true,true);
+    } else {
+      patchRow(first.id,combined);
+    }
+    showConditions(String(start+1));
+  };
+  const recalculate = async () => {
+    await getEditor()?.evaluateAndUpdateNow?.({reason:'update-button'});
+    refresh();
+  };
+  const dimensions = result ? new Set(result.cells.map(c=>c.field)).size + ' × ' + new Set(result.cells.map(c=>c.wave)).size
+    : all ? fields.length + ' × ' + waves.length : '';
+  const selectionHint = uiText('Select a range with Shift or drag. Use Ctrl or Command to select separate rows.');
   const detailed = rows.find(row=>String(row.id)===expandedId && row.rowType!=='memo');
   const keys = ['enabled','operand','op','target','tol','weight','current','status','_contribution','configId','wavelengthScope','fieldScope'];
   const headings = ['On','Requirement','Comparison','Target','Tolerance','Weight','Current','Status','Score','Config','Wavelength','Field'];
@@ -354,15 +390,16 @@ export default function RequirementsSection() {
       if(value.trim() && !Number.isFinite(Number(value))) throw Error(uiText('Enter a number.'));
       return value.trim();
     }});
+    const minimizing = displayRms(row) && ['NG','OK'].includes(row.status) && typeof row.current==='number';
     return [
       {value:row.enabled===false?'0':'1',toggle:'checkbox',choices:['0','1']},
       {value:String(row.operand??''),display:operandLabel(row.operand),choices:REQUIREMENT_OPERAND_KEYS,choiceLabel:operandLabel},
       {value:row.op||'=',choices:['=','<=','>=']},numeric('target'),numeric('tol'),numeric('weight'),
       {value:String(row.current??''),display:formatValue(row.current,row.operand),readOnly:true},
-      {value:String(row.status??''),display:statusLabel(row.status),readOnly:true},
+      {value:String(row.status??''),display:minimizing ? uiText('Minimize') : statusLabel(row.status),readOnly:true},
       {value:String(row._contribution??''),display:formatValue(row._contribution),readOnly:true},
       optionCell(row.configId,configurationOptions(),false,true),
-      ...(['wavelength','field'] as const).map(kind=>isConnectedOperand(row.operand)?{value:'',display:'—',readOnly:true}:
+      ...(['wavelength','field'] as const).map(kind=>isConnectedOperand(row.operand)||!getScopeParamKey(row.operand,kind)?{value:'',display:'—',readOnly:true}:
         optionCell(row[kind==='field'?'fieldScope':'wavelengthScope']??'DEFAULT',scopeOptions(kind,row))),
 
     ];
@@ -372,7 +409,16 @@ export default function RequirementsSection() {
     for (const {r,c,value} of edits) {
       const row=next[r], key=keys[c];
       if (row.rowType==='memo') row.memo=value;
-      else if(key==='operand') Object.assign(row,{operand:value},getOperandDefaults(value,row));
+      else if(key==='operand') {
+        if (row.operand === value) continue;
+        Object.assign(row, {operand:value, param5:'', current:null, status:'', _violation:null, _contribution:null},
+          getOperandDefaults(value,row));
+        // The editor stores wavelength only in wavelengthScope. Mirror the
+        // explicit field in the new operand's field parameter when supported.
+        if (row.wavelengthScope === 'EACH') row.wavelengthScope = allWaves(value);
+        const fieldKey=getScopeParamKey(value,'field');
+        if (fieldKey && /^[1-9]\d*$/.test(row.fieldScope)) row[fieldKey]=row.fieldScope;
+      }
       else row[key]=key==='enabled' ? value==='1' : value;
     }
     commitRows(next);
@@ -383,9 +429,29 @@ export default function RequirementsSection() {
         <button className="window-primary-action" type="button" onClick={addRequirement}>{uiText("Add requirement")}</button>
         <button type="button" className="requirements-react-detailsButton" disabled={!rows.some(row=>row.rowType!=='memo') || selected?.rowType==='memo'}
           aria-expanded={!!detailed} onClick={()=>{
+            setMatrixOpen(false);
             const row=selected??rows.find(item=>item.rowType!=='memo');
             if(row){setSelectedId(String(row.id));setExpandedId(detailed?.id===row.id?null:String(row.id));}
           }}>{uiText('Details')}</button>
+        {operands.length > 1
+          ? <button type="button" onClick={useAll} disabled={!merge} title={uiText('Combine only matching rows covering every field and wavelength once.')}>{uiText('Combine into one')}</button>
+          : <>
+            {canEvaluateBoth && !all && <button type="button" onClick={useAll}>{uiText('All fields × all wavelengths')}</button>}
+            {selected && (getScopeParamKey(selected.operand,'field') || getScopeParamKey(selected.operand,'wavelength')) &&
+              <button type="button" aria-expanded={matrixOpen} onClick={()=>{
+                if (matrixOpen) setMatrixOpen(false);
+                else { showConditions(String(selected.id)); if (!result) void recalculate(); }
+              }}>{uiText('Condition breakdown')}{dimensions && ' ' + dimensions}</button>}
+          </>}
+        <select className="requirements-bulk-operand" value="" disabled={operands.length<2}
+          title={selectionHint} aria-label={uiText('Change selected requirements')}
+          onChange={event=>{
+            const value=event.currentTarget.value;
+            if (value && operands.length>1) applyEdits(operands.map(r=>({r,c:keys.indexOf('operand'),value})));
+          }}>
+          <option value="" disabled>{uiText('Change selected requirements')}{operands.length>1 ? ' ('+operands.length+')' : ''}</option>
+          {REQUIREMENT_OPERAND_KEYS.map(key=><option key={key} value={key}>{operandLabel(key)}</option>)}
+        </select>
         <details className="window-action-menu">
           <summary aria-label={uiText("More requirement actions")}>{uiText("More")}</summary>
           <div className="window-action-menu__panel window-action-menu__panel--wide" role="group" aria-label={uiText("Requirement actions")} onClick={(event) => { const menu = event.currentTarget.closest('details'); if (menu) menu.open = false; }}>
@@ -405,18 +471,67 @@ export default function RequirementsSection() {
       <div className="requirements-layout">
         <div id="table-system-requirements" className="ide-table-container requirements-react-table record-sheet" data-react-managed="true">
           <LensSheet caption={uiText('Requirements')} headings={headings} rowHeading="Num" cells={cells}
+            rowSelection={{indices:selectedRows, change:setSelection, hint:selectionHint}}
             rowLabels={rows.map(row=>String(row.id))} selectedRow={selectedIndex} onSelectRow={i=>{
               const row=rows[i];setSelectedId(String(row.id));
               if(expandedId!==null) setExpandedId(row.rowType==='memo'?null:String(row.id));
             }} apply={applyEdits} onMoveRow={moveRow}/>
           {!rows.length && <p className="requirements-react-empty">{uiText('No requirements defined. Click Add Requirement to create one.')}</p>}
         </div>
+        {matrixOpen && selected && operands.length===1 &&
+          (getScopeParamKey(selected.operand,'field') || getScopeParamKey(selected.operand,'wavelength')) &&
+          <EvaluationMatrix row={selected} result={result} fields={fields} waves={waves} recalculate={recalculate}/>}
         {detailed && <RequirementDetails key={String(detailed.id)+detailed.operand} row={detailed} rows={rows} patch={(patch,evaluate)=>patchRow(detailed.id,patch,evaluate)}
           configurationOptions={configurationOptions()} wavelengthOptions={scopeOptions('wavelength',detailed)} fieldOptions={scopeOptions('field',detailed)}/>}
         <div id="requirement-inspector" className="operand-inspector requirement-inspector" style={{ display: 'none' }}><div id="requirement-inspector-content" /></div>
       </div>
     </section>
   );
+}
+
+function EvaluationMatrix({ row, result, fields, waves, recalculate }: {
+  row: RequirementRow; result?: ConditionResult; fields: SelectOption[]; waves: SelectOption[]; recalculate: () => void;
+}) {
+  if (!result) return <div className="requirement-matrix-summary">
+    {uiText('Recalculation pending')} <button type="button" onClick={recalculate}>{uiText('Recalculate all')}</button>
+  </div>;
+  const { cells, worst, rms } = result;
+  const fieldIds = [...new Set(cells.map(cell => cell.field))];
+  const waveIds = [...new Set(cells.map(cell => cell.wave))];
+  const byIndex = new Map(cells.map(c => [c.field + '/' + c.wave, c]));
+  const waveTitle = (id: string) => {
+    if (id === 'PRIMARY') return uiText('Primary wavelength');
+    if (id === 'ALL_WEIGHTED') return uiText('Weighted spectrum');
+    const text = waves.find(opt => opt.value === id)?.label;
+    const nm = Number(text?.split(':')[1]?.split('µm')[0]) * 1000;
+    return Number.isFinite(nm) ? id + ' · ' + Number(nm.toFixed(4)) + ' nm' : id || uiText('Current');
+  };
+  return <div className="requirement-matrix">
+    <div className="requirement-matrix-summary">
+      <strong>{row.id} · {operandLabel(row.operand)}</strong>
+      {rms && <span>RMS {formatValue(row.current, row.operand)}</span>}
+      <span>{uiText(rms ? 'Peak value' : 'Worst condition')} {formatValue(worst.current, row.operand)}</span>
+    </div>
+    <div className="requirement-matrix-scroll">
+      <table aria-label={uiText('Condition breakdown')}>
+        <thead><tr><th scope="col">{uiText('Field')}</th>
+          {waveIds.map(id => <th scope="col" key={id}>{waveTitle(id)}</th>)}
+        </tr></thead>
+        <tbody>{fieldIds.map(f => <tr key={f}>
+          <th scope="row">{fields.find(opt => f && opt.value === f)?.label ?? (f || '—')}</th>
+          {waveIds.map(w => {
+            const c = byIndex.get(f + '/' + w);
+            if (!c) return <td key={w}>—</td>;
+            const failed = c.violation == null || (!rms && c.violation > 0);
+            return <td key={w} className={failed ? 'is-failed' : c === worst ? 'is-peak' : ''}
+              title={failed ? statusLabel('NG') : c === worst ? uiText('Worst condition') : ''}>
+              {failed && <span aria-hidden="true">! </span>}{formatValue(c.current, row.operand)}
+            </td>;
+          })}
+        </tr>)}</tbody>
+      </table>
+    </div>
+  </div>;
 }
 
 function RequirementDetails({ row, rows, patch, configurationOptions, wavelengthOptions, fieldOptions }: {
@@ -498,11 +613,12 @@ function RequirementDetails({ row, rows, patch, configurationOptions, wavelength
   };
   const fields = [
     field('Config','configId',configurationOptions),
-    ...(row.op === '=' || row.op === '<=' || row.op === '>=' ? [{ label: uiText('SQP role'), key: 'sqpRole',
-      cell: optionCell(row.sqpRole ?? (row.op === '=' ? 'objective' : 'constraint'), [
+    ...(row.op === '=' || row.op === '<=' || row.op === '>=' ? [{ label: uiText('SQP / AL role'), key: 'sqpRole',
+      cell: optionCell(requirementRole(row), [
         { value: 'constraint', label: 'Hard limit' }, { value: 'objective', label: 'Optimization objective' },
       ]) }] : []),
-    ...(!isConnectedOperand(row.operand)?[field('Wavelength','wavelengthScope',wavelengthOptions),field('Field','fieldScope',fieldOptions)]:[]),
+    ...(!isConnectedOperand(row.operand) && wavelengthParamKey ? [field('Wavelength','wavelengthScope',wavelengthOptions)] : []),
+    ...(!isConnectedOperand(row.operand) && fieldParamKey ? [field('Field','fieldScope',fieldOptions)] : []),
     ...parameters.filter((parameter:any)=>![wavelengthParamKey,fieldParamKey].includes(String(parameter?.key??'')))
       .map(parameterControl).filter((item:ReturnType<typeof parameterControl>)=>item!==null)
   ];

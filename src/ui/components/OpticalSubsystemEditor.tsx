@@ -174,7 +174,7 @@ export function OpticalSubsystemEditor({active, panelId, openLens, openExtended,
           changePrescription={changes => commit(active => {
             if (selected.source === 'route') for (const {id,field,value} of changes) editPrescriptionSurface(active, selected, id, field, value);
           })} /> : lensContext}
-      {selected?.source==='rows' && <LensOptimizeAction key={String(config.id)+selected.id} group={selected}/>}
+      {selected?.source==='rows' && <LensOptimizeAction connectedOnly key={String(config.id)+selected.id} group={selected}/>}
     </section>
     </div>
     <div id={panelId+'-connections'} role="tabpanel" aria-labelledby={panelId+'-tab-connections'} hidden={active!=='connections'}>

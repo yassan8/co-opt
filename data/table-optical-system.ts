@@ -3121,16 +3121,11 @@ export function mountTableOpticalSystemIfReady(): boolean {
       || document.getElementById('optical-system-table');
     if (!container) return false;
 
-    const activeContainer = (() => {
-      try {
-        if (tableOpticalSystem && typeof tableOpticalSystem.getElement === 'function') {
-          return tableOpticalSystem.getElement();
-        }
-      } catch (_) {}
-      return null;
-    })();
-
-    if (activeContainer === container && (container as any).tabulator) {
+    // The first table can be created before React's mount callback. Reuse it
+    // even if tableBuilt is still pending: a second instance loses the waiters.
+    const previous = tableOpticalSystem;
+    if (previous?.element === container && !previous.destroyed) {
+      (container as any).tabulator = previous;
       return true;
     }
     
@@ -3148,6 +3143,9 @@ export function mountTableOpticalSystemIfReady(): boolean {
     try {
       tableOpticalSystem = new Tabulator(container, prevRows.length ? {...tabulatorOptions, data:prevRows} : tabulatorOptions);
       try { (container as any).tabulator = tableOpticalSystem; } catch (_) {}
+      if (previous?.element && previous.element !== container && !previous.destroyed) {
+        try { previous.destroy?.(); } catch (_) {}
+      }
       try {
         if (typeof window !== 'undefined') {
           (window as any).tableOpticalSystem = tableOpticalSystem;

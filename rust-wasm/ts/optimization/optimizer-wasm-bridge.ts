@@ -105,97 +105,28 @@ const optimizerWasmBridgeDebugState: Record<string, any> = {
   kktWasmBufferStatusHistogram: {}
 };
 
-type OptimizerWasmWorkspace = {
-  capN: number;
-  capM: number;
-  ptrX: number;
-  ptrSteps: number;
-  ptrR0: number;
-  ptrRBatches: number;
-  ptrScales: number;
-  ptrDx: number;
-  ptrXNext: number;
-  ptrMeta: number;
-};
-
-let optimizerWasmWorkspace: OptimizerWasmWorkspace | null = null;
-
-function allocBytes(api: OptimizerWasmApi, bytes: number): number {
-  const allocFn = (typeof api.malloc === 'function')
-    ? api.malloc.bind(api)
-    : (typeof (api as any).__wbindgen_malloc === 'function' ? (api as any).__wbindgen_malloc.bind(api) : null);
-  if (typeof allocFn !== 'function') throw new Error('allocator-missing');
-  const ptr = Number(allocFn(bytes));
-  if (!Number.isFinite(ptr) || ptr <= 0) throw new Error('allocator-returned-invalid-pointer');
-  return ptr;
-}
-
-function freeBytes(api: OptimizerWasmApi, ptr: number, bytes: number): void {
-  if (!Number.isFinite(ptr) || ptr <= 0 || !Number.isFinite(bytes) || bytes <= 0) return;
-  const freeFn = (typeof api.free === 'function')
-    ? api.free.bind(api)
-    : (typeof (api as any).__wbindgen_free === 'function' ? (api as any).__wbindgen_free.bind(api) : null);
-  if (typeof freeFn !== 'function') return;
-  try {
-    if (freeFn.length >= 3) {
-      (freeFn as any)(ptr, bytes, 8);
-    } else if (freeFn.length >= 2) {
-      (freeFn as any)(ptr, bytes);
-    } else {
-      (freeFn as any)(ptr);
-    }
-  } catch {
-    // ignore free failures for best-effort cleanup
-  }
-}
-
-function releaseOptimizerWorkspace(api: OptimizerWasmApi): void {
-  const ws = optimizerWasmWorkspace;
-  if (!ws) return;
-  freeBytes(api, ws.ptrX, ws.capN * 8);
-  freeBytes(api, ws.ptrSteps, ws.capN * 8);
-  freeBytes(api, ws.ptrR0, ws.capM * 8);
-  freeBytes(api, ws.ptrRBatches, ws.capN * ws.capM * 8);
-  freeBytes(api, ws.ptrScales, ws.capN * 8);
-  freeBytes(api, ws.ptrDx, ws.capN * 8);
-  freeBytes(api, ws.ptrXNext, ws.capN * 8);
-  freeBytes(api, ws.ptrMeta, 8 * 8);
-  optimizerWasmWorkspace = null;
-}
-
-function ensureOptimizerWorkspace(api: OptimizerWasmApi, n: number, m: number): OptimizerWasmWorkspace | null {
-  if (!api?.memory?.buffer || typeof api.optimize_one_iter_from_buffers !== 'function') return null;
-  const targetN = Math.max(1, Math.floor(Number(n) || 0));
-  const targetM = Math.max(1, Math.floor(Number(m) || 0));
-  if (targetN <= 0 || targetM <= 0) return null;
-
-  const current = optimizerWasmWorkspace;
-  if (current && current.capN >= targetN && current.capM >= targetM) return current;
-
-  const nextN = current ? Math.max(targetN, Math.ceil(current.capN * 1.5)) : targetN;
-  const nextM = current ? Math.max(targetM, Math.ceil(current.capM * 1.5)) : targetM;
-
-  if (current) releaseOptimizerWorkspace(api);
-
-  try {
-    const ws: OptimizerWasmWorkspace = {
-      capN: nextN,
-      capM: nextM,
-      ptrX: allocBytes(api, nextN * 8),
-      ptrSteps: allocBytes(api, nextN * 8),
-      ptrR0: allocBytes(api, nextM * 8),
-      ptrRBatches: allocBytes(api, nextN * nextM * 8),
-      ptrScales: allocBytes(api, nextN * 8),
-      ptrDx: allocBytes(api, nextN * 8),
-      ptrXNext: allocBytes(api, nextN * 8),
-      ptrMeta: allocBytes(api, 8 * 8)
-    };
-    optimizerWasmWorkspace = ws;
-    return ws;
-  } catch {
-    optimizerWasmWorkspace = null;
+// All pointers are offsets into one owned allocation. No partially allocated
+// workspace or typed view survives a failure, memory growth or a module reload.
+function allocateOptimizerWorkspace(api: OptimizerWasmApi, n: number, m: number) {
+  const bytes = (5 * n + m + n * m + 8) * Float64Array.BYTES_PER_ELEMENT;
+  if (!Number.isSafeInteger(bytes) || bytes <= 0 || bytes > 0x7fffffff) return null;
+  const ptr = api.malloc!(bytes);
+  if (!Number.isSafeInteger(ptr) || ptr <= 0) return null;
+  const release = () => api.free!(ptr, bytes);
+  if (ptr % 8 || ptr + bytes > api.memory!.buffer.byteLength) {
+    release();
     return null;
   }
+  let cursor = ptr;
+  const reserve = (length: number) => {
+    const start = cursor;
+    cursor += length * Float64Array.BYTES_PER_ELEMENT;
+    return start;
+  };
+  return {
+    ptrX: reserve(n), ptrSteps: reserve(n), ptrR0: reserve(m), ptrRBatches: reserve(n * m),
+    ptrScales: reserve(n), ptrDx: reserve(n), ptrXNext: reserve(n), ptrMeta: reserve(8), release
+  };
 }
 
 function asFiniteFloat64Vector(input: any, expectedLen: number): Float64Array | null {
@@ -852,6 +783,7 @@ export function optimizeSystemOneIterationWasm(payload: {
     ) {
       optimizerWasmBridgeDebugState.lastPilotBufferAttempted = true;
       optimizerWasmBridgeDebugState.kktWasmBufferCalls = (Number(optimizerWasmBridgeDebugState.kktWasmBufferCalls) || 0) + 1;
+      let ws: ReturnType<typeof allocateOptimizerWorkspace> = null;
       try {
         const xVec = asFiniteFloat64Vector(payload.x, n);
         const hVec = asFiniteFloat64Vector(payload.steps, n);
@@ -868,7 +800,7 @@ export function optimizeSystemOneIterationWasm(payload: {
         );
 
         if (xVec && hVec && r0Vec && rbVec && scalesVec) {
-          const ws = ensureOptimizerWorkspace(api, n, m);
+          ws = allocateOptimizerWorkspace(api, n, m);
           if (ws && api.memory?.buffer) {
             const xView = new Float64Array(api.memory.buffer, ws.ptrX, n);
             const hView = new Float64Array(api.memory.buffer, ws.ptrSteps, n);
@@ -941,6 +873,8 @@ export function optimizeSystemOneIterationWasm(payload: {
         optimizerWasmBridgeDebugState.kktWasmBufferFallbacks = (Number(optimizerWasmBridgeDebugState.kktWasmBufferFallbacks) || 0) + 1;
         recordBufferStatus('exception');
         setPilotReason('buffer-exception', (bufferErr as any)?.message || bufferErr);
+      } finally {
+        ws?.release();
       }
     }
 

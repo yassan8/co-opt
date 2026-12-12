@@ -12,7 +12,7 @@ import { layoutVisibilityEvent, layoutVisibilityKey, readLayoutVisibility, type 
 import { opticalSubsystems, primaryTraceRows, subsystemColors } from '../../data/optical-subsystems';
 import { uiText, useUiLanguage, setUiLanguage, updateDocumentLanguage } from '../shared/ui-language';
 import { decimalPlaces, setEditorDecimalPlaces, useEditorDecimalPlaces } from '../shared/editor-number-display';
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { readDarkMode, setDarkMode, subscribeAppearance } from '../shared/appearance';
 import SystemConsole, { FOCUS_SYSTEM_CONSOLE_EVENT, type SystemConsoleMessage } from "../commands/CommandWorkspace";
 import { syncCommandFrame } from "../commands/browser-command-host";
@@ -44,7 +44,7 @@ import {
   type RenderRayLaunchPattern,
 } from './nonsequential-render-overlay';
 const CoherentInterferometerPage = lazy(() => import('./CoherentInterferometerEntry').then(m => ({ default: m.CoherentInterferometerPage })));
-import { cloneOptimizeConfigWithLiveObjectRows } from './optimize-run-config';
+import { cloneOptimizeConfigWithLiveObjectRows, missingSpotInput } from './optimize-run-config';
 const WavefrontAnalysisPage = lazy(() => import('./WavefrontAnalysisPage').then(m => ({ default: m.WavefrontAnalysisPage })));
 import { AnalysisRayCountField } from './AnalysisRayCountField';
 import {
@@ -54,7 +54,7 @@ import {
 } from './optimized-result-sync.ts';
 import { MdiTitlebar } from './MdiTitlebar';
 import MainToolbar from "../ui/components/MainToolbar";
-import { getActiveConfiguration, loadActiveConfigurationToTables, loadSystemConfigurations, saveSystemConfigurations } from '../../data/table-configuration';
+import { getActiveAnalysisSetId, getActiveConfiguration, loadActiveConfigurationToTables, loadSystemConfigurations, saveSystemConfigurations } from '../../data/table-configuration';
 import ConfigurationSection, { ActiveConfigurationPicker } from "../ui/components/ConfigurationSection";
 import SourceObjectSection, { FieldSection, SourceSection } from "../ui/components/SourceObjectSection";
 import DesignIntentSection, { OPEN_LENS_WORKSPACE } from "../ui/components/DesignIntentSection";
@@ -104,7 +104,7 @@ import {
   formatOptimizeElapsed,
   shouldAppendOptimizeConsoleRow,
 } from './optimize-console-format.ts';
-import { calculateMdiTileLayout, type MdiTileRect } from './mdi-layout.ts';
+import { calculateMdiTileLayout, recallMdiLayout, rememberMdiLayout, type MdiTileRect, type MdiWindowLayout } from './mdi-layout.ts';
 
 const SURFACE_COLOR_OVERRIDES_STORAGE_KEY = 'coopt.surfaceColorOverrides';
 const RENDER_SHOW_LABELS_KEY = 'coopt.render.showDesignIntentLabels';
@@ -174,25 +174,40 @@ type RenderZoomUiState = {
 const WORKSPACE_KEYS = ['configuration', 'source', 'field', 'intent', 'extended', 'literature', 'requirements'] as const;
 type WorkspaceFocus = typeof WORKSPACE_KEYS[number];
 
-type MdiAuxWindowState = {
-  id: string;
-  title: string;
-  url: string;
-  open: boolean;
-  minimized: boolean;
-  maximized: boolean;
-  restoreBounds?: {
-    x: number;
-    y: number;
-    width: number;
-    height: number;
-  } | null;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  zIndex: number;
+type MdiAuxWindowState = MdiWindowLayout & { id: string; title: string; url: string };
+
+const buildMdiModeUrl = (mode: 'render' | 'analysis' | 'settings' | 'optimize', analysis?: string) => {
+  const url = new URL(window.location.href);
+  const cacheBust = url.searchParams.get('v');
+  url.search = '';
+  if (cacheBust) {
+    url.searchParams.set('v', cacheBust);
+  }
+  if (mode === 'render') {
+    url.searchParams.set('coopt_render_window', '1');
+  } else if (mode === 'optimize') {
+    url.searchParams.set('coopt_optimize_window', '1');
+  } else if (mode === 'settings') {
+    url.searchParams.set('coopt_settings_window', '1');
+  } else {
+    url.searchParams.set('coopt_analysis_window', '1');
+    if (analysis) url.searchParams.set('coopt_analysis', analysis);
+  }
+  return url.toString();
 };
+
+function restoreAuxWindow(id: string, layout: MdiWindowLayout): MdiAuxWindowState | undefined {
+  if (id === SYSTEM_TEXT_WINDOW_ID) return { ...layout, id, title: SYSTEM_TEXT_WINDOW_TITLE, url: '' };
+  if (id === 'render' || id === 'optimize' || id === 'settings') {
+    const title = { render: 'Render', optimize: 'Optimize', settings: 'Settings' }[id];
+    return { ...layout, id, title, url: buildMdiModeUrl(id) };
+  }
+  if (!id.startsWith('analysis-')) return;
+  const key = id.slice('analysis-'.length);
+  const title = key === 'system-data' ? 'System Data' : key === 'glass-map' ? 'Glass Map'
+    : WIN_ANALYSIS_ITEMS.find(item => item.value === key)?.label;
+  if (title) return { ...layout, id, title, url: buildMdiModeUrl('analysis', key) };
+}
 
 type RenderTimingStage = {
   label: string;
@@ -4732,22 +4747,7 @@ export default function App() {
     startHeight: number;
     el: HTMLElement;
   } | null>(null);
-  const [mdiWindowStates, setMdiWindowStates] = useState<Record<WorkspaceFocus, {
-    open: boolean;
-    minimized: boolean;
-    maximized: boolean;
-    restoreBounds?: {
-      x: number;
-      y: number;
-      width: number;
-      height: number;
-    } | null;
-    x: number;
-    y: number;
-    width: number;
-    height: number;
-    zIndex: number;
-  }>>({
+  const [mdiWindowStates, setMdiWindowStates] = useState<Record<WorkspaceFocus, MdiWindowLayout>>({
     configuration: { open: false,  minimized: false, maximized: false, restoreBounds: null, x: 12,  y: 12,  width: 940, height: 620, zIndex: 6 },
     source:        { open: false, minimized: false, maximized: false, restoreBounds: null, x: 36,  y: 36,  width: 920, height: 580, zIndex: 5 },
     field:         { open: false, minimized: false, maximized: false, restoreBounds: null, x: 48,  y: 48,  width: 920, height: 580, zIndex: 4 },
@@ -4765,6 +4765,65 @@ export default function App() {
       height: Math.min(520, Math.max(280, window.innerHeight - 160)), zIndex: 7,
     },
   }));
+  // The desktop owns the window arrangement. Project files only replace design data.
+  const beforeProject = useRef<{
+    workspace: typeof mdiWindowStates;
+    auxiliary: typeof mdiAuxWindows;
+    focus: WorkspaceFocus;
+    left: number;
+    top: number;
+  } | null>(null);
+  useLayoutEffect(() => {
+    const desktop = mdiDesktopRef.current;
+    if (!desktop) return;
+    const saved = recallMdiLayout(desktop);
+    if (!saved) return;
+    const workspace = { ...mdiWindowStates };
+    const auxiliary = { ...mdiAuxWindows };
+    for (const [id, layout] of saved.items) {
+      if (WORKSPACE_KEYS.includes(id as WorkspaceFocus)) workspace[id as WorkspaceFocus] = layout;
+      else {
+        const aux = restoreAuxWindow(id, layout);
+        if (aux) auxiliary[id] = aux;
+      }
+    }
+    setMdiWindowStates(workspace);
+    setMdiAuxWindows(auxiliary);
+    if (WORKSPACE_KEYS.includes(saved.focus as WorkspaceFocus)) setWorkspaceFocus(saved.focus as WorkspaceFocus);
+    const frame = requestAnimationFrame(() => desktop.scrollTo(saved.left, saved.top));
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  useLayoutEffect(() => {
+    const desktop = mdiDesktopRef.current;
+    if (!desktop) return;
+    const save = () => rememberMdiLayout({ ...mdiWindowStates, ...mdiAuxWindows }, workspaceFocus, desktop);
+    const capture = () => {
+      beforeProject.current = {
+        workspace: mdiWindowStates, auxiliary: mdiAuxWindows, focus: workspaceFocus,
+        left: desktop.scrollLeft, top: desktop.scrollTop,
+      };
+      save();
+    };
+    const restore = () => {
+      const prior = beforeProject.current;
+      beforeProject.current = null;
+      if (!prior) return;
+      setMdiWindowStates(prior.workspace);
+      setMdiAuxWindows(prior.auxiliary);
+      setWorkspaceFocus(prior.focus);
+      desktop.scrollTo(prior.left, prior.top);
+    };
+    window.addEventListener('coopt:project-replacing', capture);
+    window.addEventListener('coopt:project-replaced', restore);
+    window.addEventListener('pagehide', save);
+    return () => {
+      window.removeEventListener('coopt:project-replacing', capture);
+      window.removeEventListener('coopt:project-replaced', restore);
+      window.removeEventListener('pagehide', save);
+    };
+  }, [mdiWindowStates, mdiAuxWindows, workspaceFocus]);
+
   const [systemTextLines, setSystemTextLines] = useState<SystemConsoleMessage[]>([]);
   const systemTextSequenceRef = useRef(0);
   useEffect(() => {
@@ -4933,8 +4992,7 @@ export default function App() {
       return false;
     }
   })();
-  // The optimization window is a new frame, so restore this design's last run.
-  const [runDefaults] = useState(() => {
+  function readRunDefaults() {
     const defaults = { method: 'kkt-sqp', maxIterations: 20, maxEscapeLoops: 1,
       width: 1, height: 0.1, autoRender: true, inequalityConstraints: false, grid: loadOptimizeRayGridSize() };
     if (!isOptimizeWindowMode) return defaults;
@@ -4954,7 +5012,8 @@ export default function App() {
       if (valid(run.grid) && sanitizeOptimizeRayGridSize(run.grid) === run.grid) defaults.grid = run.grid;
     } catch { /* Legacy standalone window without a host. */ }
     return defaults;
-  });
+  }
+  const [runDefaults] = useState(readRunDefaults);
   type OptMethod = 'kkt-sqp' | 'kkt' | 'lm' | 'cd' | 'global-al' | 'global-lm';
   const [optMethod, setOptMethod] = useState<OptMethod>(runDefaults.method as OptMethod);
   const [optMaxIterations, setOptMaxIterations] = useState(runDefaults.maxIterations);
@@ -4964,6 +5023,23 @@ export default function App() {
   const [optAutoRenderOnAccept, setOptAutoRenderOnAccept] = useState(runDefaults.autoRender);
   const [optInequalityConstraints, setOptInequalityConstraints] = useState(runDefaults.inequalityConstraints);
   const [optRunGrid, setOptRunGrid] = useState(runDefaults.grid);
+  useEffect(() => {
+    if (!isOptimizeWindowMode) return;
+    const host = getOptimizeHostWindow();
+    const resetRunSettings = () => {
+      const next = readRunDefaults();
+      setOptMethod(next.method as OptMethod);
+      setOptMaxIterations(next.maxIterations);
+      setOptMaxEscapeLoops(next.maxEscapeLoops);
+      setOptEscapeFunctionWidth(next.width);
+      setOptEscapeFunctionHeight(next.height);
+      setOptAutoRenderOnAccept(next.autoRender);
+      setOptInequalityConstraints(next.inequalityConstraints);
+      setOptRunGrid(next.grid);
+    };
+    host.addEventListener('coopt:project-replaced', resetRunSettings);
+    return () => host.removeEventListener('coopt:project-replaced', resetRunSettings);
+  }, [isOptimizeWindowMode]);
   const [optLastRunMs, setOptLastRunMs] = useState<number | null>(null);
   const [optRunning, setOptRunning] = useState(false);
   const [optStopRequested, setOptStopRequested] = useState(false);
@@ -9775,23 +9851,21 @@ const collectLegacyCrossRays = async (
       await (hostWindow?.systemRequirementsEditor ?? w.systemRequirementsEditor)?.flushPendingEdits?.();
       if (w.__cooptOptimizeStopRequested) return;
 
-      // The Object table is the user's latest Field definition. Capture and
-      // persist it before touching runtime overrides; otherwise a stale saved
-      // configuration can be reloaded here and collapse the table back to its
-      // original min/max rows when Optimize starts.
-      const liveObjectRowsAtRunClick = (() => {
-        try {
-          const table = hostWindow?.tableObject || w.tableObject;
-          const rows = table && typeof table.getData === 'function' ? table.getData() : [];
-          return Array.isArray(rows) ? (cloneJsonLocal(rows) || rows.map((row: any) => ({ ...row }))) : [];
-        } catch (_) {
-          return [];
-        }
-      })();
-      const synchronizedHostConfigAtRunClick = cloneOptimizeConfigWithLiveObjectRows(
-        loadHostSystemConfigSnapshot(),
-        liveObjectRowsAtRunClick,
-      );
+      // Never take project inputs from a long-lived optimizer frame.
+      const hostConfig = loadHostSystemConfigSnapshot();
+      const active = hostConfig?.configurations?.find((c: any) => String(c.id) === String(hostConfig.activeConfigId))
+        ?? hostConfig?.configurations?.[0];
+      const readInputs = (table: any, fallback: any[]) => {
+        const live = table?.getData?.();
+        return cloneJsonLocal(Array.isArray(live) && live.length ? live : fallback) ?? [];
+      };
+      const objectRows = readInputs(hostWindow.tableObject, active?.object);
+      const sourceRows = readInputs(hostWindow.tableSource, active?.source);
+      const synchronizedHostConfigAtRunClick = cloneOptimizeConfigWithLiveObjectRows(hostConfig, objectRows, {
+        sourceRows,
+        fieldSetId: active && getActiveAnalysisSetId('field', active),
+        sourceSetId: active && getActiveAnalysisSetId('source', active),
+      });
       if (synchronizedHostConfigAtRunClick) {
         synchronizedHostConfigAtRunClick.optimizationRules = {
           ...synchronizedHostConfigAtRunClick.optimizationRules,
@@ -10045,6 +10119,16 @@ const collectLegacyCrossRays = async (
         return;
       }
 
+      const missing = synchronizedHostConfigAtRunClick && missingSpotInput(systemRequirementsRows, synchronizedHostConfigAtRunClick);
+      if (missing) {
+        clearRunConfigForOptimizerOnly();
+        const issue = language === 'ja'
+          ? `設計要件 ${missing.id} の${missing.kind === 'field' ? '視野' : '波長'} ${missing.index} がありません。入力を確認してください。`
+          : `Requirement ${missing.id} refers to missing ${missing.kind === 'field' ? 'field' : 'wavelength'} ${missing.index}.`;
+        setOptimizeState((prev: any) => ({ ...prev, status: 'error', phase: 'error', issue }));
+        return;
+      }
+
       const optimizeVarCount = Math.max(
         countPrescriptionVariables(hostWindow),
         countOptimizeVariablesFromSystemConfig(frozenHostConfigForRun),
@@ -10096,28 +10180,6 @@ const collectLegacyCrossRays = async (
       appendOptimizeConsoleLine(`[Optimizer] policy=${OPTIMIZER_POLICY_ID} runner=local-window`);
       appendOptimizeConsoleHeader();
       optimizeConsoleHeaderWrittenRef.current = true;
-
-      const sourceRows = (() => {
-        try {
-          const table = hostWindow.tableSource || w.tableSource;
-          if (table && typeof table.getData === 'function') {
-            const d = table.getData();
-            if (Array.isArray(d)) return d;
-          }
-        } catch (_) {}
-        return [];
-      })();
-
-      const objectRows = (() => {
-        try {
-          const table = hostWindow.tableObject || w.tableObject;
-          if (table && typeof table.getData === 'function') {
-            const d = table.getData();
-            if (Array.isArray(d)) return d;
-          }
-        } catch (_) {}
-        return [];
-      })();
 
       try {
         if (typeof hostWindow.__cooptInitMeritFunctionEditor === 'function') {
@@ -10624,7 +10686,7 @@ const collectLegacyCrossRays = async (
             maxIterations,
             spotRayCountFast: optRunGrid * optRunGrid,
             mtfSamplingSizeFast: Math.max(16, optRunGrid),
-            kktRequirementsAsConstraints: optMethod === 'kkt-sqp' && optInequalityConstraints,
+            kktRequirementsAsConstraints: (optMethod === 'kkt-sqp' || optMethod === 'kkt') && optInequalityConstraints,
             kktStrictRayGridSize: optRunGrid,
             kktStrictMtfSamplingSize: Math.max(16, optRunGrid),
             escapeGlobalMaxRestarts: maxEscapeLoops,
@@ -10779,7 +10841,12 @@ const collectLegacyCrossRays = async (
             if (Number.isFinite(progressBestScore)) {
               tsBestScore = Math.min(tsBestScore, progressBestScore);
             }
-            if (Number.isFinite(requirementDisplayScore)) {
+            if (isSqp && optInequalityConstraints && Number.isFinite(progressBestScore)) {
+              // Feasibility takes precedence over the raw score. The initial
+              // infeasible design may have a lower RMS than every valid trial.
+              tsBestRequirementScore = progressBestScore;
+              tsBestRequirementSnapshot = null;
+            } else if (Number.isFinite(requirementDisplayScore)) {
               if (requirementDisplayScore < tsBestRequirementScore) {
                 tsBestRequirementScore = requirementDisplayScore;
                 tsBestRequirementSnapshot = requirementSnapshots.length > 0
@@ -11214,6 +11281,10 @@ const collectLegacyCrossRays = async (
           return best;
         };
 
+        if ((optMethod === 'kkt' || optMethod === 'kkt-sqp') && optInequalityConstraints
+            && Number.isFinite(tsResult?.objectiveScore)) {
+          tsBestRequirementScore = finalTableScore = tsResult.objectiveScore;
+        }
         const abortedTrackedBest = pickBestFiniteMin(tsBestRequirementScore, finalTableScore);
 
         if (tsAborted && Number.isFinite(abortedTrackedBest)) {
@@ -11532,13 +11603,17 @@ const collectLegacyCrossRays = async (
             </div>
             <span className="optimize-progress-percent">{Math.round(percent)}%</span>
           </div>
+          <section className="optimize-progress-metrics" aria-label={uiText("Optimization summary")}>
+            <div className="optimize-progress-metric"><span>{uiText("Iteration")}</span><strong>{String(optimizeState?.iterations ?? 0)}</strong></div>
+            <div className="optimize-progress-metric"><span>{uiText("Score")}</span><strong>{Number.isFinite(optimizeDisplayScore) ? optimizeDisplayScore.toFixed(6) : '-'}</strong></div>
+            <div className="optimize-progress-metric"><span>{uiText("Best")}</span><strong>{Number.isFinite(optimizeDisplayBest) ? optimizeDisplayBest.toFixed(6) : '-'}</strong></div>
+            <div className="optimize-progress-metric"><span>{uiText("Accept / Reject")}</span><strong>{`${Number(optimizeState?.acceptCount || 0)} / ${Number(optimizeState?.rejectCount || 0)}`}</strong></div>
+          </section>
         </header>
 
         <div className="optimize-progress-actions">
-          <div className="optimize-progress-action-group">
-            <button type="button" className="optimize-progress-button" disabled={optRunning} data-coopt-action="calculate" onClick={() => trackAnalysisRun(withOptimizerWorkerMode(runOptimize))}>{uiText("Run")}</button>
-            <button type="button" className="optimize-progress-button" disabled={!optRunning || optStopRequested} onClick={requestOptimizeStop}>{uiText("Stop")}</button>
-          </div>
+          <button type="button" className="optimize-progress-button" disabled={optRunning} data-coopt-action="calculate" onClick={() => trackAnalysisRun(withOptimizerWorkerMode(runOptimize))}>{uiText("Run")}</button>
+          <button type="button" className="optimize-progress-button" disabled={!optRunning || optStopRequested} onClick={requestOptimizeStop}>{uiText("Stop")}</button>
           <button type="button" className="optimize-progress-button" disabled={optRunning} onClick={() => { void exportEscapeSnapshots(); }}>{uiText("Export Snapshots")}</button>
         </div>
 
@@ -11619,9 +11694,9 @@ const collectLegacyCrossRays = async (
               <span>{uiText("Optimize Ray Grid Size")}</span>
               <OptimizeRayGrid run value={optRunGrid} disabled={optRunning} onChange={setOptRunGrid} />
             </label>
-            {optMethod === 'kkt-sqp' && <label className="optimize-progress-toggle is-wide">
+            {(optMethod === 'kkt-sqp' || optMethod === 'kkt') && <label className="optimize-progress-toggle is-wide">
               <input type="checkbox" checked={optInequalityConstraints} disabled={optRunning} onChange={e => setOptInequalityConstraints(e.target.checked)} />
-              <span>{uiText("Enforce required design constraints in SQP")}</span>
+              <span>{uiText(optMethod === "kkt" ? "Enforce required design constraints in AL" : "Enforce required design constraints in SQP")}</span>
             </label>}
             <label className="optimize-progress-toggle is-wide">
               <input type="checkbox" checked={optAutoRenderOnAccept} disabled={optRunning} onChange={(e) => setOptAutoRenderOnAccept(!!e.target.checked)} />
@@ -11631,13 +11706,6 @@ const collectLegacyCrossRays = async (
               </span>
             </label>
           </div>
-        </section>
-
-        <section className="optimize-progress-metrics" aria-label={uiText("Optimization summary")}>
-          <div className="optimize-progress-metric"><span>{uiText("Iteration")}</span><strong>{String(optimizeState?.iterations ?? 0)}</strong></div>
-          <div className="optimize-progress-metric"><span>{uiText("Score")}</span><strong>{Number.isFinite(optimizeDisplayScore) ? optimizeDisplayScore.toFixed(6) : '-'}</strong></div>
-          <div className="optimize-progress-metric"><span>{uiText("Best")}</span><strong>{Number.isFinite(optimizeDisplayBest) ? optimizeDisplayBest.toFixed(6) : '-'}</strong></div>
-          <div className="optimize-progress-metric"><span>{uiText("Accept / Reject")}</span><strong>{`${Number(optimizeState?.acceptCount || 0)} / ${Number(optimizeState?.rejectCount || 0)}`}</strong></div>
         </section>
 
         <section className="optimize-progress-card" aria-labelledby="optimize-run-details-title">
@@ -12837,39 +12905,16 @@ const collectLegacyCrossRays = async (
     };
   };
 
-  const buildMdiModeUrl = (mode: 'render' | 'analysis' | 'settings' | 'optimize', analysis?: string) => {
-    const url = new URL(window.location.href);
-    const cacheBust = url.searchParams.get('v');
-    url.search = '';
-    if (cacheBust) {
-      url.searchParams.set('v', cacheBust);
-    }
-    if (mode === 'render') {
-      url.searchParams.set('coopt_render_window', '1');
-    } else if (mode === 'optimize') {
-      url.searchParams.set('coopt_optimize_window', '1');
-    } else if (mode === 'settings') {
-      url.searchParams.set('coopt_settings_window', '1');
-    } else {
-      url.searchParams.set('coopt_analysis_window', '1');
-      if (analysis) url.searchParams.set('coopt_analysis', analysis);
-    }
-    return url.toString();
-  };
 
   const openMdiAuxWindow = (id: string, title: string, url: string, defaultBounds?: { width?: number; height?: number; x?: number; y?: number }) => {
     const nextZ = getNextMdiZIndex();
     setMdiAuxWindows((prev) => {
       const existing = prev[id];
+      if (existing?.open) return { ...prev, [id]: { ...existing, minimized: false, zIndex: nextZ } };
       const defaultX = defaultBounds?.x ?? (180 + (Object.keys(prev).length % 7) * 24);
       const defaultY = defaultBounds?.y ?? (90 + (Object.keys(prev).length % 7) * 24);
       const normalized = normalizeMdiBoundsForOpen(
-        {
-          x: existing?.x,
-          y: existing?.y,
-          width: existing?.width,
-          height: existing?.height,
-        },
+        (existing?.maximized && existing.restoreBounds) || existing || {},
         {
           x: defaultX,
           y: defaultY,
@@ -14384,13 +14429,9 @@ const collectLegacyCrossRays = async (
     setMdiWindowStates(prev => {
       const max = getNextMdiZIndex();
       const current = prev[key];
+      if (current.open) return { ...prev, [key]: { ...current, minimized: false, zIndex: max } };
       const normalized = normalizeMdiBoundsForOpen(
-        {
-          x: current?.x,
-          y: current?.y,
-          width: current?.width,
-          height: current?.height,
-        },
+        (current.maximized && current.restoreBounds) || current,
         {
           x: 32,
           y: 32,

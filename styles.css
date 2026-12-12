@@ -5260,8 +5260,7 @@ body.dark-mode .win-mdi-window:hover {
 }
 
 .optimize-progress-header,
-.optimize-progress-card,
-.optimize-progress-metric {
+.optimize-progress-card {
     border: 1px solid #d8dee8;
     border-radius: 8px;
     background: #ffffff;
@@ -5274,7 +5273,6 @@ body.dark-mode .win-mdi-window:hover {
 .optimize-progress-heading,
 .optimize-progress-track-row,
 .optimize-progress-actions,
-.optimize-progress-action-group,
 .optimize-progress-card-header {
     display: flex;
     align-items: center;
@@ -5352,12 +5350,14 @@ body.dark-mode .win-mdi-window:hover {
 }
 
 .optimize-progress-actions {
-    justify-content: space-between;
-    gap: 10px;
+    gap: 8px;
+    flex-wrap: nowrap;
 }
 
-.optimize-progress-action-group {
-    gap: 8px;
+.optimize-progress-actions .optimize-progress-button {
+    margin: 0;
+    white-space: nowrap;
+    flex: 0 0 auto;
 }
 
 .optimize-progress-button {
@@ -5489,15 +5489,15 @@ body.dark-mode .win-mdi-window:hover {
 
 .optimize-progress-metrics {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 8px;
+    grid-template-columns: minmax(0, 0.8fr) repeat(2, minmax(0, 1.25fr)) minmax(0, 1fr);
+    gap: 10px;
+    margin-top: 12px;
 }
 
 .optimize-progress-metric {
     min-width: 0;
-    padding: 10px 11px;
     display: grid;
-    gap: 4px;
+    gap: 3px;
 }
 
 .optimize-progress-metric span,
@@ -5552,8 +5552,7 @@ body.dark-mode .optimize-progress-page:hover {
 }
 
 body.dark-mode .optimize-progress-header,
-body.dark-mode .optimize-progress-card,
-body.dark-mode .optimize-progress-metric {
+body.dark-mode .optimize-progress-card {
     border-color: #334155;
     background: #111827;
 }
@@ -5589,22 +5588,18 @@ body.dark-mode .optimize-progress-button {
         grid-column: auto;
     }
 
+    .optimize-progress-actions {
+        gap: 6px;
+    }
+
+    .optimize-progress-button {
+        padding-inline: 9px;
+    }
+}
+
+@media (max-width: 440px) {
     .optimize-progress-metrics {
         grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    .optimize-progress-actions {
-        align-items: stretch;
-        flex-direction: column;
-    }
-
-    .optimize-progress-action-group,
-    .optimize-progress-button {
-        width: 100%;
-    }
-
-    .optimize-progress-button {
-        justify-content: center;
     }
 }
 
@@ -6882,29 +6877,112 @@ body.dark-mode .block-inspector-icon-btn:hover {
 }
 
 .win-mdi-window--requirements .win-mdi-content {
-    overflow-y: auto;
-}
-
-.win-mdi-window--requirements #requirements-container {
-    flex: 0 0 auto;
-    min-height: 100%;
-    height: auto;
-    overflow: visible;
+    overflow: hidden;
 }
 
 .win-mdi-window--requirements .requirements-layout {
-    flex: 0 0 auto;
-    min-height: 0;
-    height: auto;
-    overflow: visible;
+    gap: 6px;
+    min-width: 0;
+}
+.win-mdi-window--requirements #requirements-container,
+.win-mdi-window .source-field-section {
+    box-sizing: border-box;
+    min-width: 0;
+    height: 100%;
+    overflow: hidden;
 }
 
-.win-mdi-window--requirements #table-system-requirements.requirements-react-table {
-    flex: 0 0 auto;
+/* Only the sheet scrolls. Its horizontal bar stays at the viewport edge
+   regardless of how many rows are below the visible ones. */
+.win-mdi-window #table-system-requirements.requirements-react-table,
+.win-mdi-window .source-field-section > .record-sheet {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
     min-height: 0;
-    height: auto;
     max-height: none;
+    overflow: hidden;
+    padding: 0;
 }
+.win-mdi-window .ide-table-container.record-sheet > .lens-sheet,
+.win-mdi-window .configuration-lens-values > .lens-sheet {
+    flex: 1 1 0;
+    min-height: 0;
+    min-width: 0;
+    max-height: none;
+    box-sizing: border-box;
+}
+.win-mdi-window .win-mdi-content .lens-sheet {
+    scrollbar-color: rgba(110, 130, 156, .66) transparent;
+    scrollbar-width: auto;
+    overscroll-behavior: contain;
+}
+.win-mdi-window--requirements .requirement-detail-sheet {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    grid-template-rows: minmax(0, 1fr);
+    gap: 8px;
+    flex: 0 1 42%;
+    min-height: 0;
+}
+.win-mdi-window--requirements .requirement-detail-sheet .lens-sheet { max-height: none; }
+.win-mdi-window--requirements .requirement-rationale { grid-template-rows: auto minmax(0, 1fr); min-width: 0; margin: 0; }
+.win-mdi-window--requirements .requirement-rationale textarea { width: 100%; min-height: 0; resize: none; box-sizing: border-box; }
+.requirements-section .window-commandbar { flex-wrap: wrap; }
+.requirements-section .requirements-bulk-operand {
+    flex: 0 1 12em;
+    min-width: 9em;
+    height: 32px;
+    padding: 0 6px;
+    font-family: inherit;
+    font-size: 12px;
+    color: inherit;
+    background: var(--ui-panel, white);
+    border: 1px solid var(--ui-line, #cbd5e1);
+    border-radius: 6px;
+}
+.requirements-bulk-operand:disabled { opacity: .6; }
+.requirement-matrix {
+    flex: 0 1 55%;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    font-size: 12px;
+}
+.requirement-matrix-summary {
+    display: flex;
+    gap: 4px 16px;
+    align-items: center;
+    flex-wrap: wrap;
+    padding: 4px 6px;
+    color: var(--ui-text, #294365);
+    font-variant-numeric: tabular-nums;
+}
+.requirement-matrix-scroll { overflow: auto; min-height: 0; }
+.requirement-matrix table { border-spacing: 0; width: 100%; white-space: nowrap; font: inherit; }
+.requirement-matrix :is(th, td) {
+    text-align: right;
+    padding: 4px 8px;
+    font-variant-numeric: tabular-nums;
+    border: solid var(--ui-line, #d8e1ee);
+    border-width: 0 1px 1px 0;
+}
+.requirement-matrix th {
+    position: sticky;
+    background: var(--ui-panel, #f4f7fb);
+    font-weight: 500;
+}
+.requirement-matrix thead th { top: 0; z-index: 1; }
+.requirement-matrix th:first-child { left: 0; text-align: left; }
+.requirement-matrix thead th:first-child { z-index: 2; }
+.requirement-matrix td.is-failed { color: #a32315; background: #fff4ee; }
+.requirement-matrix td.is-peak { color: #16469f; background: #e7f0ff; font-weight: 700; }
+.requirements-section .lens-sheet tbody tr[aria-selected=true] > th {
+    background: var(--ui-selection, #e6f0ff);
+    color: var(--ui-link,#2563eb);
+}
+.requirements-section .lens-sheet tbody th { user-select: none; }
+
 
 #table-system-requirements .requirements-react-empty {
     padding: 18px;
@@ -7472,13 +7550,25 @@ body.dark-mode #design-intent-container .block-inspector {
 }
 
 .win-mdi-window--configuration .configuration-section {
-    min-height: 100%;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
     padding: 0 12px 12px;
     box-sizing: border-box;
     background: #ffffff;
 }
 
+.win-mdi-window--configuration .configuration-lens-values {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 7rem;
+    margin: 0;
+}
+.win-mdi-window--configuration .config-order-list { max-height: 24%; overflow: auto; flex: none; }
 .win-mdi-window--configuration .configuration-controls {
+    flex: none;
     margin: 0 -12px !important;
 }
 
@@ -7910,6 +8000,14 @@ body.dark-mode #design-intent-container .block-inspector {
     min-height: 0;
     overflow: hidden;
     background: #ffffff;
+}
+
+/* Keep the axes and field headings readable when a spot grid needs extra rows. */
+.analysis-window-page[data-analysis-kind="spot-diagram"] .analysis-window-result {
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
 }
 
 /* Multi-field fan plots grow vertically so every field keeps a readable row. */
@@ -11923,9 +12021,11 @@ body.dark-mode .block-inspector-lens-section.is-drag-target .block-inspector-sec
     min-height: 0;
     overflow: auto;
 }
+.win-mdi-window--intent .win-mdi-content:has([data-workspace="lens"]) { scrollbar-gutter: auto; }
+.di-lens-body { flex: 1 1 0; }
 .di-lens-body > .lens-sheet {
-    flex: 0 1 auto;
-    min-height: 6rem;
+    flex: 1 1 auto;
+    min-height: 0;
     max-height: none;
     margin: 0;
 }

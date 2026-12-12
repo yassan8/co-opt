@@ -103,13 +103,7 @@
       "tol": 0,
       "weight": 1,
       "rationale": "d線の有効焦点距離の下限（mm）",
-      "sqpRole": "constraint",
-      "current": 0,
-      "status": "NG",
-      "_violation": 49.95,
-      "_contribution": 49.95,
-      "_lensEvaluationRevision": "c441bfa4-6915-4544-824d-8d7b5071a974",
-      "score": null
+      "sqpRole": "constraint"
     },
     {
       "id": 2,
@@ -124,13 +118,7 @@
       "tol": 0,
       "weight": 1,
       "rationale": "d線の有効焦点距離の上限（mm）",
-      "sqpRole": "constraint",
-      "current": 0,
-      "status": "OK",
-      "_violation": 0,
-      "_contribution": 0,
-      "_lensEvaluationRevision": "61aca279-6367-41df-850d-857119ceaa4b",
-      "score": null
+      "sqpRole": "constraint"
     },
     {
       "id": 3,
@@ -148,7 +136,7 @@
       "target": 0,
       "tol": 0,
       "weight": 1,
-      "rationale": "像高 0.0000 mm・F線のRMSスポット半径を小さくする",
+      "rationale": "視野1（像高 0.000 mm）・F線（486.13 nm）のRMSスポット半径を最小化",
       "sqpRole": "objective"
     },
     {
@@ -167,7 +155,7 @@
       "target": 0,
       "tol": 0,
       "weight": 1,
-      "rationale": "像高 0.0000 mm・d線のRMSスポット半径を小さくする",
+      "rationale": "視野1（像高 0.000 mm）・d線（587.56 nm）のRMSスポット半径を最小化",
       "sqpRole": "objective"
     },
     {
@@ -186,7 +174,7 @@
       "target": 0,
       "tol": 0,
       "weight": 1,
-      "rationale": "像高 0.0000 mm・C線のRMSスポット半径を小さくする",
+      "rationale": "視野1（像高 0.000 mm）・C線（656.27 nm）のRMSスポット半径を最小化",
       "sqpRole": "objective"
     },
     {
@@ -205,7 +193,7 @@
       "target": 0,
       "tol": 0,
       "weight": 1,
-      "rationale": "像高 3.0904 mm・F線のRMSスポット半径を小さくする",
+      "rationale": "視野2（像高 3.090 mm）・F線（486.13 nm）のRMSスポット半径を最小化",
       "sqpRole": "objective"
     },
     {
@@ -224,7 +212,7 @@
       "target": 0,
       "tol": 0,
       "weight": 1,
-      "rationale": "像高 3.0904 mm・d線のRMSスポット半径を小さくする",
+      "rationale": "視野2（像高 3.090 mm）・d線（587.56 nm）のRMSスポット半径を最小化",
       "sqpRole": "objective"
     },
     {
@@ -243,7 +231,7 @@
       "target": 0,
       "tol": 0,
       "weight": 1,
-      "rationale": "像高 3.0904 mm・C線のRMSスポット半径を小さくする",
+      "rationale": "視野2（像高 3.090 mm）・C線（656.27 nm）のRMSスポット半径を最小化",
       "sqpRole": "objective"
     },
     {
@@ -262,7 +250,7 @@
       "target": 0,
       "tol": 0,
       "weight": 1,
-      "rationale": "像高 6.1809 mm・F線のRMSスポット半径を小さくする",
+      "rationale": "視野3（像高 6.181 mm）・F線（486.13 nm）のRMSスポット半径を最小化",
       "sqpRole": "objective"
     },
     {
@@ -281,7 +269,7 @@
       "target": 0,
       "tol": 0,
       "weight": 1,
-      "rationale": "像高 6.1809 mm・d線のRMSスポット半径を小さくする",
+      "rationale": "視野3（像高 6.181 mm）・d線（587.56 nm）のRMSスポット半径を最小化",
       "sqpRole": "objective"
     },
     {
@@ -300,7 +288,7 @@
       "target": 0,
       "tol": 0,
       "weight": 1,
-      "rationale": "像高 6.1809 mm・C線のRMSスポット半径を小さくする",
+      "rationale": "視野3（像高 6.181 mm）・C線（656.27 nm）のRMSスポット半径を最小化",
       "sqpRole": "objective"
     },
     {
@@ -319,7 +307,7 @@
       "target": 0,
       "tol": 0,
       "weight": 1,
-      "rationale": "像高 9.2713 mm・F線のRMSスポット半径を小さくする",
+      "rationale": "視野4（像高 9.271 mm）・F線（486.13 nm）のRMSスポット半径を最小化",
       "sqpRole": "objective"
     },
     {
@@ -338,7 +326,7 @@
       "target": 0,
       "tol": 0,
       "weight": 1,
-      "rationale": "像高 9.2713 mm・d線のRMSスポット半径を小さくする",
+      "rationale": "視野4（像高 9.271 mm）・d線（587.56 nm）のRMSスポット半径を最小化",
       "sqpRole": "objective"
     },
     {
@@ -357,7 +345,7 @@
       "target": 0,
       "tol": 0,
       "weight": 1,
-      "rationale": "像高 9.2713 mm・C線のRMSスポット半径を小さくする",
+      "rationale": "視野4（像高 9.271 mm）・C線（656.27 nm）のRMSスポット半径を最小化",
       "sqpRole": "objective"
     },
     {
@@ -376,7 +364,7 @@
       "target": 0,
       "tol": 0,
       "weight": 1,
-      "rationale": "像高 12.3617 mm・F線のRMSスポット半径を小さくする",
+      "rationale": "視野5（像高 12.362 mm）・F線（486.13 nm）のRMSスポット半径を最小化",
       "sqpRole": "objective"
     },
     {
@@ -395,7 +383,7 @@
       "target": 0,
       "tol": 0,
       "weight": 1,
-      "rationale": "像高 12.3617 mm・d線のRMSスポット半径を小さくする",
+      "rationale": "視野5（像高 12.362 mm）・d線（587.56 nm）のRMSスポット半径を最小化",
       "sqpRole": "objective"
     },
     {
@@ -414,7 +402,7 @@
       "target": 0,
       "tol": 0,
       "weight": 1,
-      "rationale": "像高 12.3617 mm・C線のRMSスポット半径を小さくする",
+      "rationale": "視野5（像高 12.362 mm）・C線（656.27 nm）のRMSスポット半径を最小化",
       "sqpRole": "objective"
     },
     {
@@ -433,7 +421,7 @@
       "target": 0,
       "tol": 0,
       "weight": 1,
-      "rationale": "像高 15.4521 mm・F線のRMSスポット半径を小さくする",
+      "rationale": "視野6（像高 15.452 mm）・F線（486.13 nm）のRMSスポット半径を最小化",
       "sqpRole": "objective"
     },
     {
@@ -452,7 +440,7 @@
       "target": 0,
       "tol": 0,
       "weight": 1,
-      "rationale": "像高 15.4521 mm・d線のRMSスポット半径を小さくする",
+      "rationale": "視野6（像高 15.452 mm）・d線（587.56 nm）のRMSスポット半径を最小化",
       "sqpRole": "objective"
     },
     {
@@ -471,7 +459,7 @@
       "target": 0,
       "tol": 0,
       "weight": 1,
-      "rationale": "像高 15.4521 mm・C線のRMSスポット半径を小さくする",
+      "rationale": "視野6（像高 15.452 mm）・C線（656.27 nm）のRMSスポット半径を最小化",
       "sqpRole": "objective"
     },
     {
@@ -490,7 +478,7 @@
       "target": 0,
       "tol": 0,
       "weight": 1,
-      "rationale": "像高 18.5426 mm・F線のRMSスポット半径を小さくする",
+      "rationale": "視野7（像高 18.543 mm）・F線（486.13 nm）のRMSスポット半径を最小化",
       "sqpRole": "objective"
     },
     {
@@ -509,7 +497,7 @@
       "target": 0,
       "tol": 0,
       "weight": 1,
-      "rationale": "像高 18.5426 mm・d線のRMSスポット半径を小さくする",
+      "rationale": "視野7（像高 18.543 mm）・d線（587.56 nm）のRMSスポット半径を最小化",
       "sqpRole": "objective"
     },
     {
@@ -528,7 +516,7 @@
       "target": 0,
       "tol": 0,
       "weight": 1,
-      "rationale": "像高 18.5426 mm・C線のRMSスポット半径を小さくする",
+      "rationale": "視野7（像高 18.543 mm）・C線（656.27 nm）のRMSスポット半径を最小化",
       "sqpRole": "objective"
     },
     {
@@ -547,7 +535,7 @@
       "target": 0,
       "tol": 0,
       "weight": 1,
-      "rationale": "像高 21.6330 mm・F線のRMSスポット半径を小さくする",
+      "rationale": "視野8（像高 21.633 mm）・F線（486.13 nm）のRMSスポット半径を最小化",
       "sqpRole": "objective"
     },
     {
@@ -566,7 +554,7 @@
       "target": 0,
       "tol": 0,
       "weight": 1,
-      "rationale": "像高 21.6330 mm・d線のRMSスポット半径を小さくする",
+      "rationale": "視野8（像高 21.633 mm）・d線（587.56 nm）のRMSスポット半径を最小化",
       "sqpRole": "objective"
     },
     {
@@ -585,7 +573,7 @@
       "target": 0,
       "tol": 0,
       "weight": 1,
-      "rationale": "像高 21.6330 mm・C線のRMSスポット半径を小さくする",
+      "rationale": "視野8（像高 21.633 mm）・C線（656.27 nm）のRMSスポット半径を最小化",
       "sqpRole": "objective"
     },
     {
@@ -601,13 +589,7 @@
       "tol": 0,
       "weight": 1,
       "rationale": "d線で像側F値を4.6に保つ",
-      "sqpRole": "constraint",
-      "current": 0,
-      "status": "NG",
-      "_violation": 4.599999999999967,
-      "_contribution": 4.599999999999967,
-      "_lensEvaluationRevision": "ce2c34b6-3374-43a3-81f0-06db04ad3f8e",
-      "score": null
+      "sqpRole": "constraint"
     }
   ],
   "systemData": {
@@ -1100,7 +1082,7 @@
         "width": 1,
         "height": 0.1,
         "autoRender": true,
-        "grid": 8
+        "grid": 32
       }
     },
     "toleranceStudies": []

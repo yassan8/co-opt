@@ -4,6 +4,8 @@
 // @ts-nocheck
 import { traceRay, traceRayHitPointBatch, traceRaySpotMetricBatch, calculateSurfaceOrigins, transformPointToLocal } from '../raytracing/core/ray-tracing.ts';
 import { findStopSurfaceIndex, calculateFocalLength, calculateParaxialData } from '../raytracing/core/ray-paraxial.ts';
+import { spotDot, spotFieldTitle } from '../src/shared/spot-chart.ts';
+import { analysisCaption } from '../src/shared/analysis-language.ts';
 import { generateRayStartPointsForObject } from '../optical/ray-renderer.ts';
 import { detectConjugateType, ConjugateType } from '../utils/conjugate-detection.ts';
 
@@ -3305,6 +3307,7 @@ export function drawSpotDiagram(spotData, surfaceNumber, containerId, primaryWav
     // Object数分のグラフを作成
     let graphsCreated = 0;
     actualSpotData.forEach((objectData, index) => {
+        const fieldLabel = analysisCaption(spotFieldTitle(objectData, index));
         // ケラれたObjectの情報も表示
         if (!objectData.spotPoints || objectData.spotPoints.length === 0) {
             console.warn(`⚠️ [SPOT DIAGRAM] Skipping Object ${objectData.objectId} - no spot points (${objectData.spotPoints?.length || 0} points)`);
@@ -3314,7 +3317,7 @@ export function drawSpotDiagram(spotData, surfaceNumber, containerId, primaryWav
             warningContainer.style.cssText = 'margin-bottom: 30px; padding: 15px; border: 2px solid #ff9800; border-radius: 5px; background-color: var(--ui-panel, #fff3e0);';
             
             const warningTitle = doc.createElement('h4');
-            warningTitle.textContent = `Field ${objectData.objectId} (${objectData.objectType})`;
+            warningTitle.textContent = fieldLabel;
             warningTitle.style.cssText = 'margin: 0 0 10px 0; color: #e65100;';
             warningContainer.appendChild(warningTitle);
             
@@ -3408,7 +3411,8 @@ export function drawSpotDiagram(spotData, surfaceNumber, containerId, primaryWav
         const chiefAngleInfo = Number.isFinite(Number(objectData.chiefRayAngleDeg))
             ? ` • Chief@Image(deg): ${fmtAngle(objectData.chiefRayAngleDeg)}`
             : '';
-        objectTitle.textContent = `Field ${objectData.objectId} (${objectData.objectType}) - Success: ${rayInfo} rays (${successRate}%)${ringInfo}${angleInfo}${chiefAngleInfo}`;
+        objectTitle.textContent = fieldLabel;
+        objectTitle.title = `Success: ${rayInfo} rays (${successRate}%)${ringInfo}${angleInfo}${chiefAngleInfo}`;
         objectTitle.style.cssText = 'margin: 0 0 10px 0; color: #555;';
         graphContainer.appendChild(objectTitle);
         
@@ -3651,16 +3655,7 @@ export function drawSpotDiagram(spotData, surfaceNumber, containerId, primaryWav
             mode: 'markers',
             type: 'scatter',
             name: `Field ${objectData.objectId}`,
-            marker: {
-                color: colors,
-                size: 6,
-                symbol: 'circle',
-                opacity: 0.85,
-                line: {
-                    width: 0.8,
-                    color: '#333333'
-                }
-            },
+            marker: { ...spotDot, color: colors },
             hovertemplate: '%{text}<extra></extra>'
         };
 
@@ -3692,28 +3687,7 @@ export function drawSpotDiagram(spotData, surfaceNumber, containerId, primaryWav
             hovermode: 'closest',
             showlegend: false,
             shapes: [],
-            annotations: [
-                {
-                    text: `Surface: ${displaySurfaceNumber}`,
-                    x: 1,
-                    y: 1.12,
-                    xref: 'paper',
-                    yref: 'paper',
-                    xanchor: 'right',
-                    showarrow: false,
-                    font: { size: 12, color: '#333' }
-                },
-                {
-                    text: `Field ${objectData.objectId}`,
-                    x: 1,
-                    y: 1.05,
-                    xref: 'paper',
-                    yref: 'paper',
-                    xanchor: 'right',
-                    showarrow: false,
-                    font: { size: 11, color: getObjectColor(objectData.objectId) }
-                }
-            ]
+            annotations: []
         };
 
         if (Number.isFinite(airyRadiusUm) && airyRadiusUm > 0) {

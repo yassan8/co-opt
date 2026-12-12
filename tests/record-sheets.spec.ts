@@ -61,6 +61,80 @@ test('source and field sheets edit, drag and move complete records and save them
   await expect(oldCell).toHaveText('42');
 });
 
+test('change selected operands together without changing field or source, with one scrolling viewport', async({page})=>{
+  await page.goto('./');
+  page.on('dialog', d=>d.accept());
+  await page.getByRole('menubar').getByRole('button',{name:'ファイル', exact:true}).click();
+  await page.getByRole('menu').getByRole('button',{name:/^サンプル/}).click();
+  await page.getByRole('menu').getByRole('button',{name:'Cooke Triplet Start.json', exact:true}).click();
+  const grid=await openEditor(page,'設計要件');
+  const cell=(r:number)=>grid.getByRole('gridcell',{name:r+' 要件',exact:true});
+  const bulk=page.getByRole('combobox',{name:'要件を一括変更'});
+  await expect(cell(26)).toHaveText(/スポット/);
+  const data=()=>page.evaluate(()=>(window as any).systemRequirementsEditor.getData());
+  const before=await data();
+  const viewport=async()=>grid.evaluate(el=>{
+    const sheet=el.parentElement!, outer=el.closest('.win-mdi-content')!;
+    const wrappers=[];
+    for(let p=sheet.parentElement;p;p=p.parentElement){
+      if(p.scrollHeight>p.clientHeight+1 || p.scrollWidth>p.clientWidth+1)
+        wrappers.push([p.className,p.scrollWidth-p.clientWidth,p.scrollHeight-p.clientHeight]);
+      if(p===outer) break;
+    }
+    const {bottom}=sheet.getBoundingClientRect();
+    return {wrappers,overflowX:sheet.scrollWidth>sheet.clientWidth,overflowY:sheet.scrollHeight>sheet.clientHeight,
+      gap:outer.getBoundingClientRect().bottom-bottom, left:sheet.scrollLeft, top:sheet.scrollTop};
+  });
+  const initial=await viewport();
+  expect(initial.wrappers).toEqual([]);
+  expect(initial.gap).toBeGreaterThanOrEqual(-1);
+  expect(initial.gap).toBeLessThan(22);
+  expect(initial.overflowX && initial.overflowY).toBeTruthy();
+  await cell(3).click();
+  await expect(bulk).toBeDisabled();
+  await cell(5).click({modifiers:['Control']});
+  await expect(grid.locator('tbody tr[aria-selected=true]')).toHaveCount(2);
+  await bulk.selectOption('TA_RMS_UM');
+  await expect(cell(3)).toHaveText(/横収差RMS/);
+  await expect(cell(4)).toHaveText(/スポット/);
+  await expect(cell(5)).toHaveText(/横収差RMS/);
+  await cell(3).click();
+  await cell(26).click({modifiers:['Shift']});
+  await expect(grid.locator('tbody tr[aria-selected=true]')).toHaveCount(24);
+  await bulk.selectOption('TA_RMS_UM');
+  await expect(cell(26)).toHaveText(/横収差RMS/);
+  const after=await data();
+  expect(after).toHaveLength(27);
+  const evaluatedInputs=await page.evaluate(()=> {
+    const editor=(window as any).systemRequirementsEditor;
+    return editor.getData().map((row:any)=>editor._buildScopedOperandObjects(row,row)[0]);
+  });
+  for(const [index,row] of after.entries()) {
+    const original=before[index];
+    expect(row.operand).toBe(index>=2 && index<=25?'TA_RMS_UM':original.operand);
+    for(const key of ['op','target','tol','weight','configId','sqpRole','enabled','fieldScope','wavelengthScope'])
+      expect(row[key]).toEqual(original[key]);
+    if(index>=2 && index<=25) {
+      expect(evaluatedInputs[index].param1).toBe(original.wavelengthScope);
+      expect(evaluatedInputs[index].param2).toBe(original.fieldScope);
+      expect(row.param2).toBe(original.fieldScope);
+    }
+  }
+  await cell(26).click();
+  await cell(26).press('End');
+  await expect.poll(async()=>(await viewport()).left).toBeGreaterThan(0);
+  expect((await viewport()).top).toBeGreaterThan(0);
+  await page.locator('#requirements-container').getByRole('button',{name:'詳細',exact:true}).click();
+  expect((await viewport()).wrappers).toEqual([]);
+  await expect(page.locator('.requirement-detail-sheet')).toBeVisible();
+  await expect.poll(()=>cell(26).evaluate(el=>{
+    const sheet=el.closest('.lens-sheet')!;
+    return el.getBoundingClientRect().bottom<=sheet.getBoundingClientRect().top+sheet.clientTop+sheet.clientHeight+1;
+  })).toBe(true);
+  const saved=await exportProject(page);
+  expect(saved.systemRequirements.filter((r:any)=>r.operand==='TA_RMS_UM')).toHaveLength(24);
+});
+
 test('moving requirement and memo rows keeps arithmetic references attached to the original operands',async({page})=>{
   await page.goto('./');
   const grid=await openEditor(page,'設計要件');

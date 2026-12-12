@@ -523,6 +523,7 @@ function renderConfigurationOrderList(): void {
 
     const name = document.createElement('span');
     name.className = 'config-order-name';
+    name.title = uiText('Rename') + ' (F2)';
     name.textContent = config.active ? `${config.name} ★` : config.name;
 
     row.appendChild(handle);
@@ -650,10 +651,7 @@ function setupConfigurationEventListeners(): void {
           event.preventDefault();
           handleDuplicateConfiguration();
           break;
-        case 'rename-config-btn':
-          event.preventDefault();
-          handleRenameConfiguration();
-          break;
+
         default:
           break;
       }
@@ -741,41 +739,34 @@ function handleDuplicateConfiguration(): void {
   }
 }
 
-/**
- * Configuration名前変更ハンドラー
- */
-function handleRenameConfiguration(): void {
-  
-  const activeId = getActiveConfigId();
-  const activeConfig = getActiveConfiguration();
-  
-  console.log('📋 [Configuration] Active ID:', activeId, 'Active Config:', activeConfig);
-  
-  const newName = prompt('新しいConfiguration名を入力してください:', activeConfig.name);
-  
-  if (!newName || newName.trim() === '' || newName.trim() === activeConfig.name) {
-    console.log('⚠️ [Configuration] Rename cancelled or unchanged');
-    return;
-  }
-  
-  const success = renameConfiguration(activeId, newName.trim());
-  
-  if (success) {
-    alert(`Configuration名を "${newName}" に変更しました。`);
-    updateConfigurationSelect();
-    updateConfigInfo();
-    console.log('✅ [Configuration] Rename successful');
-  } else {
-    console.error('❌ [Configuration] Rename failed');
-  }
+export function renameWorkspaceConfiguration(id: string, name: string): void {
+  const target = loadSystemConfigurations().configurations.find(item => String(item.id) === id);
+  if (!target || !renameConfiguration(target.id, name)) throw new Error(uiText('No configuration found.'));
+  window.dispatchEvent(new Event('coopt:system-configurations-updated'));
+  updateConfigurationSelect();
+  updateConfigInfo();
 }
 
 /**
  * テーブル変更時の自動保存を設定
  */
 function setupAutoSave(): void {
-  // 既存のテーブルにイベントリスナーを追加
-  // 各テーブルが変更されたときに、アクティブなConfigurationに自動保存
+  // Auxiliary frames retain tables from the project that opened them. Only
+  // the editor window owns the periodic and unload saves of these tables.
+  const isSecondaryWindowContext = (() => {
+    try {
+      const url = new URL(window.location.href);
+      return [
+        'coopt_render_window',
+        'coopt_analysis_window',
+        'coopt_optimize_window',
+        'coopt_settings_window'
+      ].some((key) => url.searchParams.get(key) === '1');
+    } catch (_) {
+      return false;
+    }
+  })();
+  if (isSecondaryWindowContext) return;
 
   const globalIntervalId = Number(w.__configurationAutoSaveIntervalId);
   if (Number.isFinite(globalIntervalId) && globalIntervalId !== 0) {
@@ -795,22 +786,8 @@ function setupAutoSave(): void {
     beforeUnloadHandlerInstalled = true;
   }
 
-  const isSecondaryWindowContext = (() => {
-    try {
-      const url = new URL(window.location.href);
-      return [
-        'coopt_render_window',
-        'coopt_analysis_window',
-        'coopt_optimize_window',
-        'coopt_settings_window'
-      ].some((key) => url.searchParams.get(key) === '1');
-    } catch (_) {
-      return false;
-    }
-  })();
-
   // ページ離脱時に保存
-  if (!beforeUnloadHandlerInstalled && !isSecondaryWindowContext) {
+  if (!beforeUnloadHandlerInstalled) {
     beforeUnloadHandlerInstalled = true;
     w.__configurationBeforeUnloadHandlerInstalled = true;
     window.addEventListener('beforeunload', () => {

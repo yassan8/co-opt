@@ -53,6 +53,39 @@ test('only requirements whose effective configuration changed become pending',()
 });
 
 test.use({locale:'ja-JP'});
+test('a single configuration can be renamed, saved and reopened',async({page})=>{
+  const system=project();
+  system.configurations.length=1;
+  await page.goto('./',{waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>typeof (window as any).__loadAllDataObjectIntoApp==='function');
+  const load=(data:any)=>page.evaluate(data=>(window as any).__loadAllDataObjectIntoApp(data,{filename:'single.json'}),data);
+  await load({configurations:system});
+  expect(await page.evaluate(()=>{
+    const w=window as any;
+    const initial=w.tableOpticalSystem;
+    w.initializeAllTables();
+    return initial===w.tableOpticalSystem;
+  })).toBe(true);
+  const nav=page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
+  if(await nav.isVisible()) await nav.click();
+  await page.locator('.win-tree-leaf').filter({hasText:/^設計意図$/}).click();
+  await page.getByRole('button',{name:'構成比較',exact:true}).click();
+  const row=page.locator('#config-order-list .config-order-row.active');
+  await row.dblclick();
+  const input=page.getByRole('textbox',{name:'構成名',exact:true});
+  await expect(input).toHaveValue('広角端');
+  await input.fill('広角端・調整後');
+  await input.press('Enter');
+  await expect(row).toContainText('広角端・調整後');
+  const saved=await exportProject(page);
+  expect(saved.configurations.configurations[0].name).toBe('広角端・調整後');
+  await load({configurations:system});
+  await expect(row).toContainText(/^●\s*広角端\s*★$/);
+  await load(saved);
+  await expect(row).toContainText('広角端・調整後');
+  await expect(page.locator('.workspace-config-picker option:checked').first()).toHaveText('広角端・調整後');
+});
+
 test('decimal places only format displayed lens values across editors and reload',async({page})=>{
   const system=project();
   const row=system.configurations[0].opticalSubsystems![0];
@@ -82,7 +115,8 @@ test('decimal places only format displayed lens values across editors and reload
   await lens.getByRole('button',{name:'拡張データエディタ',exact:true}).click();
   const ext=page.getByRole('region',{name:'拡張データエディタ',exact:true});
   const a4=ext.getByRole('gridcell',{name:'A4 値',exact:true});
-  await expect(a4).toHaveText('-0.00');
+  // A nonzero asphere coefficient that would round to zero uses scientific notation.
+  await expect(a4).toHaveText('-1.23e-7');
   await a4.click();
   const copied=await a4.evaluate(td=>{
     const clipboardData=new DataTransfer();

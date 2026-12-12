@@ -2854,6 +2854,7 @@ export async function runNativeAstigmatism(
 
 export async function runNativeTransverseAberration(
   payload: NativeTransverseAberrationRequest,
+  inline = false,
 ): Promise<NativeTransverseAberrationResponse> {
   const profileTransverse = !!(
     (payload && typeof payload === 'object' && payload.profileTransverse === true) ||
@@ -2871,7 +2872,7 @@ export async function runNativeTransverseAberration(
 
   if (!isTauriRuntime()) {
     const {
-      calculateTransverseAberrationAsync,
+      calculateTransverseAberration, calculateTransverseAberrationAsync,
       getPrimaryWavelengthForAberration,
     } = await import("../../../evaluation/aberrations/transverse-aberration.ts");
 
@@ -2885,7 +2886,8 @@ export async function runNativeTransverseAberration(
       ? buildTransverseFieldSettingsFromObjectRows(normalizedObjectRows)
       : null;
 
-    const result = await calculateTransverseAberrationAsync(
+    const calculate = inline ? calculateTransverseAberration : calculateTransverseAberrationAsync;
+    const result = await calculate(
       opticalSystemRows,
       targetSurfaceIndex,
       fieldSettings,
@@ -2945,6 +2947,7 @@ export async function runNativeTransverseAberration(
 
 export async function runNativeTransverseRmsUm(
   payload: NativeTransverseRmsRequest,
+  inline = false,
 ): Promise<NativeTransverseRmsResponse> {
   const opticalSystemRows = Array.isArray(payload?.opticalSystemRows) ? payload.opticalSystemRows : [];
   const sourceRows = Array.isArray(payload?.sourceRows) ? payload.sourceRows : [];
@@ -2966,7 +2969,7 @@ export async function runNativeTransverseRmsUm(
       opticalSystemRows,
       sourceRows,
       objectRows: normalizedObjectRows,
-    });
+    }, inline);
 
     const collectStats = (series: any[]) => {
       let sumSq = 0;
@@ -3042,6 +3045,7 @@ export async function runNativeTransverseRmsUm(
 
 export async function runNativeTransverseRmsBatch(
   payload: NativeTransverseRmsBatchRequest,
+  checkpoint?: () => Promise<void>,
 ): Promise<NativeTransverseRmsBatchResponse> {
   const items = Array.isArray(payload?.items) ? payload.items : [];
   if (items.length === 0) {
@@ -3049,7 +3053,13 @@ export async function runNativeTransverseRmsBatch(
   }
 
   if (!isTauriRuntime()) {
-    const results = await Promise.all(items.map((item) => runNativeTransverseRmsUm(item)));
+    // Keep each wavelength's field order deterministic. The chief-ray solve uses
+    // neighbouring fields as seeds, so concurrent module loads can change a gradient.
+    const results: NativeTransverseRmsResponse[] = [];
+    for (const item of items) {
+      await checkpoint?.();
+      results.push(await runNativeTransverseRmsUm(item, !!checkpoint || typeof document === 'undefined'));
+    }
     return {
       backend: "web-rust-wasm-native-api",
       results,
@@ -4450,6 +4460,7 @@ export async function releaseWebOptimizerWorkerResources(): Promise<{
   const mtfWorkers = mtfWasmWorkerPool?.workers.length ?? 0;
   resetSpotWasmWorkerPool();
   disposeMtfWasmWorkerPool();
+  transverseObjectNormalizationCache.clear();
   spotWasmWorkerPoolQueue = Promise.resolve();
   mtfWasmWorkerPoolQueue = Promise.resolve();
   return { spotWorkers, mtfWorkers };

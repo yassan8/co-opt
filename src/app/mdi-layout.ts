@@ -63,3 +63,58 @@ export function calculateMdiTileLayout(
     };
   });
 }
+
+// Store only geometry for this tab. Never replay URLs, lens data or analysis results.
+export type MdiWindowLayout = MdiTileRect & {
+  open: boolean;
+  minimized: boolean;
+  maximized: boolean;
+  restoreBounds?: MdiTileRect | null;
+  zIndex: number;
+};
+
+const layoutKey = 'coopt.workspace.windowLayout';
+
+export function rememberMdiLayout(windows: Record<string, MdiWindowLayout>, focus: string, desktop: HTMLElement) {
+  const items = Object.entries(windows).map(([id, w]) => ({
+    id, open: w.open, minimized: w.minimized, maximized: w.maximized,
+    x: w.x, y: w.y, width: w.width, height: w.height, zIndex: w.zIndex,
+    restoreBounds: w.maximized ? w.restoreBounds : null,
+  }));
+  try {
+    sessionStorage.setItem(layoutKey, JSON.stringify({
+      items, focus, width: desktop.clientWidth, height: desktop.clientHeight,
+      left: desktop.scrollLeft, top: desktop.scrollTop,
+    }));
+  } catch { /* The live workspace still works when browser storage is unavailable. */ }
+}
+
+export function recallMdiLayout(desktop: HTMLElement) {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(layoutKey) || 'null');
+    if (!Array.isArray(saved?.items)) return;
+    const width = Math.max(320, desktop.clientWidth), height = Math.max(180, desktop.clientHeight);
+    const fit = (rect: MdiTileRect): MdiTileRect | null => {
+      if (!rect || ![rect.x, rect.y, rect.width, rect.height].every(Number.isFinite)) return null;
+      let {x, y, width: w, height: h} = rect;
+      if (x < 0 || y < 0 || w < 1 || h < 1) return null;
+      // A tiled desktop can intentionally extend below the viewport.
+      if (width < saved.width) { w = Math.min(w, width); x = Math.min(x, width - w); }
+      if (height < saved.height) { h = Math.min(h, height); y = Math.min(y, height - h); }
+      return { x, y, width: w, height: h };
+    };
+    const items = new Map<string, MdiWindowLayout>();
+    for (const item of saved.items) {
+      const rect = fit(item);
+      if (!rect || typeof item.id !== 'string' || typeof item.open !== 'boolean' ||
+          !Number.isSafeInteger(item.zIndex) || item.zIndex < 0) continue;
+      const restoreBounds = item.maximized ? fit(item.restoreBounds) : null;
+      items.set(item.id, {
+        ...(restoreBounds ? { x: 0, y: 0, width, height } : rect),
+        maximized: !!restoreBounds, restoreBounds, open: item.open,
+        minimized: item.minimized === true, zIndex: item.zIndex,
+      });
+    }
+    return { items, focus: String(saved.focus), left: Number(saved.left) || 0, top: Number(saved.top) || 0 };
+  } catch { return; }
+}

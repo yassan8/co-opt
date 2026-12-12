@@ -1632,6 +1632,9 @@ async function __loadAllDataObjectIntoApp(allData: any, options: { filename?: st
         }
     };
 
+    // Capture the desktop after validation, before importing any project state.
+    window.dispatchEvent(new Event('coopt:project-replacing'));
+
     // Save configurations to localStorage (with compact fallback) and verify persistence.
     let persistedConfigOk = false;
     try {

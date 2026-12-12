@@ -1,5 +1,6 @@
 import { analysisCaption, analysisProgress } from '../shared/analysis-language';
 import { useRayCount, useSamplingDefault, fanGridOptions } from './AnalysisSamplingDefaults';
+import { spotDot, spotFieldTitle } from '../shared/spot-chart';
 import { wavelengthColor } from '../shared/spectral-color';
 import { trackAnalysisRun } from '../shared/analysis-result';
 import { primaryTraceRows } from '../../data/optical-subsystems';
@@ -488,13 +489,7 @@ async function renderNativeSpotDiagram(options: {
       .filter((point: any) => Number.isFinite(point.xUm) && Number.isFinite(point.yUm));
     const centroid = spotCenter(allPoints);
     preparedObjects.push({
-      label: (() => {
-        const row = objectRows[objectIndex] || {};
-        const id = String(row?.id ?? '').trim();
-        const name = String(row?.name ?? '').trim();
-        const position = String(row?.position ?? row?.object ?? '').trim();
-        return id || name || (position ? `Field ${objectIndex + 1} (${position})` : `Field ${objectIndex + 1}`);
-      })(),
+      label: spotFieldTitle(objectRows[objectIndex] ?? {}, objectIndex),
       groups: objectSeries.map((item: any) => ({
         label: wavelengthLabel(item),
         color: item?.wavelengthUm ? wavelengthColor(item.wavelengthUm) : String(item?.color || '#2563eb'),
@@ -505,49 +500,21 @@ async function renderNativeSpotDiagram(options: {
 
   const allCenteredPoints = preparedObjects.flatMap((object) => object.groups.flatMap((group: any) => group.points));
   const range = getSpotAxisRange(allCenteredPoints);
-  const count = preparedObjects.length;
-  const columns = count <= 1 ? 1 : count <= 4 ? 2 : count <= 9 ? 3 : count <= 16 ? 4 : 5;
-  const rows = Math.max(1, Math.ceil(count / columns));
-  const horizontalGap = count > 16 ? 0.02 : count > 9 ? 0.03 : 0.05;
-  const verticalGap = rows > 6 ? 0.025 : rows > 4 ? 0.04 : 0.08;
-  const cellWidth = (1 - (columns - 1) * horizontalGap) / columns;
-  const cellHeight = (1 - (rows - 1) * verticalGap) / rows;
+
   const airyRadiusUm = Number(result?.airyRadiusUm);
   const traces: any[] = [];
   const layout: any = {
-    margin: { l: 40, r: 16, t: 92, b: 32 },
+    spotFields: preparedObjects.map(object => object.label),
     showlegend: true,
-    paper_bgcolor: '#ffffff',
-    plot_bgcolor: '#ffffff',
-    annotations: [],
     shapes: [],
-    legend: { orientation: 'h', yanchor: 'bottom', y: 1.12, xanchor: 'left', x: 0, traceorder: 'normal', font: { size: 11 } },
-    legendgroupclick: 'togglegroup',
-    height: Math.max(420, rows * 250 + 110),
   };
   const legendColors = new Map<string, string>();
   preparedObjects.forEach((object, index) => {
     const suffix = index === 0 ? '' : String(index + 1);
     const xRef = `x${suffix}`;
     const yRef = `y${suffix}`;
-    const column = index % columns;
-    const row = Math.floor(index / columns);
-    const x0 = column * (cellWidth + horizontalGap);
-    const x1 = x0 + cellWidth;
-    const y1 = 1 - row * (cellHeight + verticalGap);
-    const y0 = y1 - cellHeight;
-    layout[`xaxis${suffix}`] = {
-      domain: [x0, x1], zeroline: false, range: [-range, range],
-      title: row === rows - 1 ? 'X (µm)' : '', anchor: yRef,
-    };
-    layout[`yaxis${suffix}`] = {
-      domain: [y0, y1], zeroline: false, range: [-range, range],
-      title: column === 0 ? 'Y (µm)' : '', anchor: xRef, scaleanchor: xRef, scaleratio: 1,
-    };
-    layout.annotations.push({
-      x: (x0 + x1) / 2, y: Math.min(1, y1 + 0.015), xref: 'paper', yref: 'paper',
-      text: object.label, showarrow: false, font: { size: 12, color: '#111827' }, xanchor: 'center', yanchor: 'bottom',
-    });
+    layout[`xaxis${suffix}`] = { range: [-range, range], title: 'X (µm)' };
+    layout[`yaxis${suffix}`] = { range: [-range, range], title: 'Y (µm)', scaleanchor: xRef };
     if (Number.isFinite(airyRadiusUm) && airyRadiusUm > 0) {
       layout.shapes.push({
         type: 'circle', xref: xRef, yref: yRef,
@@ -561,7 +528,7 @@ async function renderNativeSpotDiagram(options: {
         y: group.points.map((point: any) => point.yUm),
         xaxis: xRef, yaxis: yRef, type: 'scatter', mode: 'markers',
         name: group.label, legendgroup: group.label, showlegend: false,
-        marker: { size: 6, color: group.color, opacity: 0.85, symbol: 'circle', line: { width: 0.8, color: '#333333' } },
+        marker: { ...spotDot, color: group.color },
         hovertemplate: 'x=%{x:.2f}µm<br>y=%{y:.2f}µm<extra></extra>',
       });
       if (!legendColors.has(group.label)) legendColors.set(group.label, group.color);

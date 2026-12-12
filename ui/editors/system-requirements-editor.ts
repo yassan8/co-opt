@@ -4,6 +4,8 @@
  * - System Evaluation UI is deprecated (no transfer)
  */
 
+import { allWaves, expandConditions, getScopeParamKey, conditionResult, type ConditionValue, type ConditionResult } from './requirement-scope.ts';
+import { displayRms } from '../../optimization/sqp-spot-objective.ts';
 import { OPERAND_DEFINITIONS, InspectorManager } from './merit-function-inspector.ts';
 import { getOpticalSystemRows } from '../../utils/data-utils.ts';
 import { loadSystemConfigurations, saveSystemConfigurations } from '../../data/table-configuration.ts';
@@ -2759,15 +2761,15 @@ class SystemRequirementsEditor {
     applyParamsExpandedLayout();
   }
 
-  _getWavelengthOptions(): Array<{ value: string; label: string }> {
+  _getWavelengthOptions(configId?: string): Array<{ value: string; label: string }> {
     try {
       // Try to get from global source first
       let sourceRows: any = null;
       try {
         const systemConfig = tryLoadSystemConfigurations() || {};
-        if (systemConfig && Array.isArray(systemConfig.source)) {
-          sourceRows = systemConfig.source;
-        }
+        const id = String(configId || systemConfig.activeConfigId);
+        const config = systemConfig.configurations?.find((cfg: any) => String(cfg.id) === id);
+        sourceRows = config?.source?.length ? config.source : systemConfig.source;
       } catch (_) {}
       
       // Fallback to sourceTableData
@@ -2810,19 +2812,7 @@ class SystemRequirementsEditor {
     }
   }
 
-  _getOperandScopeParamKey(operand: any, scope: 'field' | 'wavelength'): string | null {
-    const definition = OPERAND_DEFINITIONS[String(operand ?? '').trim()];
-    const parameters = Array.isArray(definition?.parameters) ? definition.parameters : [];
-    for (const parameter of parameters) {
-      const label = String(parameter?.label ?? '').toLowerCase();
-      const description = String(parameter?.description ?? '').toLowerCase();
-      const matches = scope === 'field'
-        ? label.includes('field idx') || label.includes('object idx') || description.includes('object row')
-        : label.includes('λ') || description.includes('source row');
-      if (matches) return String(parameter?.key ?? '').trim() || null;
-    }
-    return null;
-  }
+  _getOperandScopeParamKey = getScopeParamKey;
 
   _normalizeRequirementWavelengthScope(row: any): any {
     if (!row || typeof row !== 'object' || row.rowType === 'memo') return row;
@@ -2843,40 +2833,18 @@ class SystemRequirementsEditor {
   }
 
   _buildScopedOperandObjects(row: any, baseOperand: any): any[] {
-    const fieldKey = this._getOperandScopeParamKey(row?.operand, 'field');
-    const wavelengthKey = this._getOperandScopeParamKey(row?.operand, 'wavelength');
-    const usesWeightedAllWavelengths = [
-      'FL', 'EFL', 'EFFL', 'PP1', 'PP2', 'BFL',
-      'IMD', 'BEXP', 'EXPD', 'EXPP', 'ENPD', 'ENPP', 'ENPM',
-      'PMAG', 'FNO_OBJ', 'FNO_IMG', 'FNO_WRK', 'NA_OBJ', 'NA_IMG',
-      'MTFT', 'MTFS', 'MTFA',
-    ].includes(
-      String(row?.operand ?? '').trim().toUpperCase()
-    )
-      && String(row?.wavelengthScope ?? '').trim().toUpperCase() === 'ALL';
-    const getValues = (scopeValue: any, options: Array<{ value: string }>, supported: boolean): Array<string | null> => {
-      if (!supported) return [null];
-      const scope = String(scopeValue ?? '').trim().toUpperCase();
-      if (!scope || scope === 'DEFAULT') return [null];
-      if (scope === 'PRIMARY') return [''];
-      if (scope !== 'ALL') return [String(scopeValue)];
-      const values = options.map((option) => String(option.value ?? '').trim()).filter(Boolean);
-      return values.length > 0 ? values : [null];
-    };
-    const fieldValues = getValues(row?.fieldScope, this._getObjectOptions(row?.configId), !!fieldKey);
-    const wavelengthValues = usesWeightedAllWavelengths
-      ? ['ALL_WEIGHTED']
-      : getValues(row?.wavelengthScope, this._getWavelengthOptions(), !!wavelengthKey);
-    const operands: any[] = [];
-    for (const fieldValue of fieldValues) {
-      for (const wavelengthValue of wavelengthValues) {
-        const scoped = { ...baseOperand };
-        if (fieldKey && fieldValue !== null) scoped[fieldKey] = fieldValue;
-        if (wavelengthKey && wavelengthValue !== null) scoped[wavelengthKey] = wavelengthValue;
-        operands.push(scoped);
-      }
-    }
-    return operands.length > 0 ? operands : [baseOperand];
+    const fields = this._getObjectOptions(row.configId).length - 1;
+    const waves = this._getWavelengthOptions(row.configId).length - 1;
+    return expandConditions(row, baseOperand, fields, waves);
+  }
+
+  // Evaluation data belongs to the live design, never the saved requirement.
+  private conditionResults = new WeakMap<object, { revision: unknown; result: ConditionResult }>();
+
+  getConditionResult(id: string | number): ConditionResult | undefined {
+    const row = this.requirements.find(item => String(item.id) === String(id));
+    const entry = row && this.conditionResults.get(row);
+    if (entry && entry.revision === row._lensEvaluationRevision && row.status !== 'Pending') return entry.result;
   }
 
   _getObjectOptions(configId: any = null): Array<{ value: string; label: string }> {
@@ -2925,7 +2893,7 @@ class SystemRequirementsEditor {
       };
 
       if (Array.isArray(objectRows) && objectRows.length > 0) {
-        objectRows.forEach((row: any, idx: number) => {
+        objectRows.filter((r: any) => r && r.enabled !== false).forEach((row: any, idx: number) => {
           const label = buildObjectLabel(row, idx);
           options.push({ value: String(idx + 1), label });
         });
@@ -3712,6 +3680,10 @@ class SystemRequirementsEditor {
       const snap = byId.get(String(row.id));
       if (!snap) continue;
 
+      // Optimizer snapshots contain one scalar per row. A fresh full evaluation
+      // supplies the matrix for grouped rows, including any failed traces.
+      if ((row.fieldScope === 'ALL' && getScopeParamKey(row.operand, 'field')) ||
+          (row.wavelengthScope === allWaves(row.operand) && getScopeParamKey(row.operand, 'wavelength'))) continue;
       const sanitized = sanitizeRequirementCurrent(snap.current);
       const amountRaw = Number(snap.amount);
       const amount = Number.isFinite(amountRaw) ? Math.max(0, amountRaw) : Number.POSITIVE_INFINITY;
@@ -3797,6 +3769,7 @@ class SystemRequirementsEditor {
         contributionCount += 1;
       }
 
+      if (!contributionCount || !Number.isFinite(syncedScore)) this._notifyReactTable();
       if (contributionCount > 0 && Number.isFinite(syncedScore)) {
         try {
           localStorage.setItem('coopt.requirementScoreSync', JSON.stringify({
@@ -3959,23 +3932,33 @@ class SystemRequirementsEditor {
         weight
       };
 
-      let current: any = null;
+      let current: any = 'FAIL';
+      let result: ConditionResult | undefined;
       try {
         const scopedOperands = this._buildScopedOperandObjects(row, opObj);
-        let worstAmount = Number.NEGATIVE_INFINITY;
-        for (const scopedOperand of scopedOperands) {
-          const candidate = editor && typeof editor.calculateOperandValueAsync === 'function'
-            ? await editor.calculateOperandValueAsync(scopedOperand)
-            : editor.calculateOperandValue(scopedOperand);
-          const sanitizedCandidate = sanitizeRequirementCurrent(candidate);
-          const candidateAmount = sanitizedCandidate.ok
-            ? this.computeViolationAmount(op, sanitizedCandidate.current, target, tol)
-            : Number.POSITIVE_INFINITY;
-          if (current === null || candidateAmount > worstAmount) {
-            current = candidate;
-            worstAmount = candidateAmount;
-          }
+        const field = getScopeParamKey(operand, 'field');
+        const wave = getScopeParamKey(operand, 'wavelength');
+        const cells: ConditionValue[] = [];
+        for (const scoped of scopedOperands) {
+          let candidate: unknown;
+          try {
+            candidate = typeof editor.calculateOperandValueAsync === 'function'
+              ? await editor.calculateOperandValueAsync(scoped)
+              : editor.calculateOperandValue(scoped);
+          } catch (_) { candidate = 'FAIL'; }
+          if (yieldEvery > 0 && cells.length && cells.length % 8 === 0) await this._yieldToUI();
+          const value = sanitizeRequirementCurrent(candidate);
+          cells.push({
+            field: field ? String(scoped[field] || '1') : '',
+            wave: wave ? String(scoped[wave] || 'PRIMARY') : '',
+            current: value.current,
+            violation: value.ok ? this.computeViolationAmount(op, value.current, target, tol) : null,
+          });
         }
+        result = conditionResult(cells, op, displayRms(row));
+        current = result.rms && cells.length > 1 && result.worst.violation !== null
+          ? Math.sqrt(cells.reduce((sum, cell) => sum + Number(cell.current) ** 2, 0) / cells.length)
+          : result.worst.current;
 
         // If this is a Spot Size operand, capture its debug snapshot keyed by requirement row id.
         // This prevents "last debug wins" confusion when multiple configs/rows are evaluated.
@@ -4036,7 +4019,7 @@ class SystemRequirementsEditor {
 
       // Current: raw operand value (e.g., Spot size in µm).
       // _violation/_contribution are available for debugging/consistency checks.
-      updates.push({ id: row.id, current, status, _violation: sanitized.ok ? amount : null, _contribution: sanitized.ok ? contribution : null });
+      updates.push({ id: row.id, result, current, status, _violation: sanitized.ok ? amount : null, _contribution: sanitized.ok ? contribution : null });
 
       if (yieldEvery > 0 && i % yieldEvery === 0) await this._yieldToUI();
     }
@@ -4056,12 +4039,14 @@ class SystemRequirementsEditor {
     try {
       const currentUpdates = updates.filter(update=>{
         const row=this.requirements.find(entry=>String(entry?.id)===String(update.id));
-        return row && row._lensEvaluationRevision===lensRevisions.get(String(update.id));
+        return row && live === this.requirements && row._lensEvaluationRevision===lensRevisions.get(String(update.id));
       });
       if (currentUpdates.length > 0) {
         for (const u of currentUpdates) {
           const r = this.requirements.find((x: any) => x && String(x.id) === String(u.id));
           if (r) {
+            if (u.result) this.conditionResults.set(r, { revision: r._lensEvaluationRevision, result: u.result });
+            else this.conditionResults.delete(r);
             r.current = u.current;
             r.status = u.status;
             r._violation = u._violation;
@@ -4124,6 +4109,7 @@ class SystemRequirementsEditor {
         contributionCount += 1;
       }
 
+      if (!contributionCount || !Number.isFinite(syncedScore)) this._notifyReactTable();
       if (contributionCount > 0 && Number.isFinite(syncedScore)) {
         try {
           localStorage.setItem('coopt.requirementScoreSync', JSON.stringify({

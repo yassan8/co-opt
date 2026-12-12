@@ -1,4 +1,4 @@
-import type { SpotJob, SpotReply } from './optimizer-spot-pool.ts';
+import type { OpticalJob, SpotJob, SpotReply } from './optimizer-spot-pool.ts';
 
 const scope = globalThis as any;
 scope.window = scope;
@@ -42,12 +42,19 @@ async function evaluate({ rows, objects, count, rings, wavelength, pattern = 'an
 }
 
 let queue = Promise.resolve();
-scope.onmessage = ({ data }: MessageEvent<{ id: number; job: SpotJob }>) => {
+scope.onmessage = ({ data }: MessageEvent<{ id: number; job: OpticalJob }>) => {
   queue = queue.then(async () => {
     const reply: SpotReply = { id: data.id };
     try {
-      reply.metrics = await evaluate(data.job);
-      reply.seeds = Array.from(scope.__cooptMeritFastMode.imageHeightAngleSeeds);
+      if ('transverse' in data.job) {
+        await ready;
+        const { runNativeTransverseRmsBatch } = await import('../src/desktop/ipc/client.ts');
+        const { results } = await runNativeTransverseRmsBatch({ items: data.job.transverse });
+        reply.metrics = Float64Array.from(results, result => result.rmsUm ?? NaN);
+      } else {
+        reply.metrics = await evaluate(data.job);
+        reply.seeds = Array.from(scope.__cooptMeritFastMode.imageHeightAngleSeeds);
+      }
     } catch (error) { reply.error = String(error); }
     scope.postMessage(reply);
   });

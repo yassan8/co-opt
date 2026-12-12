@@ -1070,26 +1070,7 @@ function fieldSettingCacheKey(fieldSetting: any): string {
 }
 
 const __taFastCrossEvalCacheMax = 512;
-const __taFastCrossEvalCache = new Map<string, any>();
 
-function getTaFastCrossEvalCache(key: string): any {
-    if (!key || !__taFastCrossEvalCache.has(key)) return null;
-    const value = __taFastCrossEvalCache.get(key);
-    __taFastCrossEvalCache.delete(key);
-    __taFastCrossEvalCache.set(key, value);
-    return value;
-}
-
-function setTaFastCrossEvalCache(key: string, value: any): void {
-    if (!key) return;
-    if (__taFastCrossEvalCache.has(key)) __taFastCrossEvalCache.delete(key);
-    while (__taFastCrossEvalCache.size >= __taFastCrossEvalCacheMax) {
-        const oldest = __taFastCrossEvalCache.keys().next();
-        if (!oldest || oldest.done) break;
-        __taFastCrossEvalCache.delete(oldest.value);
-    }
-    __taFastCrossEvalCache.set(key, value);
-}
 
 class MeritFunctionEditor {
     operands: any[] = [];
@@ -1097,6 +1078,7 @@ class MeritFunctionEditor {
     totalMeritValue: HTMLElement | null = null;
     inspector: InspectorManager | null = null;
     _runtimeCache: Map<string, any> | null = null;
+    private tableContainer: HTMLElement | null = null;
 
     constructor() {
         this.loadFromStorage();
@@ -1185,6 +1167,14 @@ class MeritFunctionEditor {
 
     initializeTable(): void {
         const container = document.getElementById('table-merit-function');
+        // Optimization may initialize the editor many times on the same page.
+        // A replaced host must unregister its old Tabulator, including its handlers.
+        if (this.table && this.tableContainer === container) return;
+        this.table?.destroy?.();
+        this.tableContainer = null;
+        this.table = null;
+        this.inspector = null;
+        this.totalMeritValue = null;
         if (!container) {
             const isAnalysisPopup = (() => {
                 try {
@@ -1554,6 +1544,7 @@ class MeritFunctionEditor {
                 ]
             });
 
+            this.tableContainer = container;
             this.table.on("rowClick", (e: any, row: any) => {
                 const selectedRows = this.table.getSelectedRows();
                 selectedRows.forEach((r: any) => r.deselect());
@@ -3921,7 +3912,9 @@ class MeritFunctionEditor {
         }
     }
 
-    async calculateTransverseAberrationRmsBatchViaNativeAsync(operands: any[]): Promise<Array<number | null>> {
+    async calculateTransverseAberrationRmsBatchViaNativeAsync(operands: any[],
+        pool?: import('../../optimization/optimizer-spot-pool').OptimizerSpotPool, checkpoint?: () => Promise<void>
+    ): Promise<Array<number | null>> {
         const rows = Array.isArray(operands) ? operands : [];
         if (rows.length === 0) return [];
         try {
@@ -3985,7 +3978,15 @@ class MeritFunctionEditor {
 
             const validRequests = requests.filter((request) => request && typeof request === 'object');
             if (validRequests.length === 0) return rows.map(() => null);
-            const response = await ipcMod.runNativeTransverseRmsBatch({ items: validRequests });
+            if (pool && !pool.closed && validRequests.length === requests.length) {
+                try {
+                    return await pool.transverse(validRequests);
+                } catch (error) {
+                    pool.dispose(String(error));
+                    await checkpoint?.();
+                }
+            }
+            const response = await ipcMod.runNativeTransverseRmsBatch({ items: validRequests }, checkpoint);
             const results = Array.isArray(response?.results) ? response.results : [];
             if (results.length !== validRequests.length) {
                 return Promise.all(rows.map((operand) => this.calculateTransverseAberrationRmsUmViaNativeAsync(operand, this.getOpticalSystemDataByConfigId(operand?.configId) || [])));
@@ -3998,11 +3999,12 @@ class MeritFunctionEditor {
                     continue;
                 }
                 const entry = results[resultIndex++];
-                const rmsUm = Number(entry?.rmsUm);
+                const rmsUm = entry?.rmsUm;
                 values.push(Number.isFinite(rmsUm) ? rmsUm : null);
             }
             return values;
-        } catch {
+        } catch (error) {
+            if ((error as any)?.__cooptStop) throw error;
             return rows.map(() => null);
         }
     }
@@ -4230,8 +4232,8 @@ class MeritFunctionEditor {
             const firstSeries = series[0] as any || null;
             if (!firstSeries) return null;
             const precomputedMetric = ctx.metric === 'diameter'
-                ? Number(firstSeries?.diameterUm)
-                : Number(firstSeries?.rmsUm);
+                ? firstSeries?.diameterUm
+                : firstSeries?.rmsUm;
             if (Number.isFinite(precomputedMetric)) {
                 return precomputedMetric;
             }
@@ -4497,8 +4499,8 @@ class MeritFunctionEditor {
                 const spotSeries = series[Number(seriesIndex)];
                 const metric = String(operand?.param3 ?? '').trim().toLowerCase();
                 const precomputed = metric === 'diameter' || metric === 'dia'
-                    ? Number(spotSeries?.diameterUm)
-                    : Number(spotSeries?.rmsUm);
+                    ? spotSeries?.diameterUm
+                    : spotSeries?.rmsUm;
                 if (Number.isFinite(precomputed)) return precomputed;
                 const points = Array.isArray(spotSeries?.points) ? spotSeries.points : [];
                 if (points.length === 0) return null;
@@ -4702,7 +4704,7 @@ class MeritFunctionEditor {
         const param4Raw = (operand.param4 !== undefined && operand.param4 !== null) ? String(operand.param4).trim() : '';
         let rayCount = (param4Raw === '') ? 51 : Math.floor(Number(param4Raw));
         let taCrossEvalCacheKey = '';
-        let taCrossEvalCacheEnabled = false;
+        let taCache: Map<string, any> | undefined;
         let taCrossEvalCacheEvalXKeyApprox = '';
         let taCrossEvalCacheRunId = '';
 
@@ -4711,7 +4713,7 @@ class MeritFunctionEditor {
                 const meritFast = (typeof globalThis !== 'undefined' && (globalThis as any).__cooptMeritFastMode)
                     ? (globalThis as any).__cooptMeritFastMode
                     : null;
-                taCrossEvalCacheEnabled = meritFast?.enabled === true && meritFast?.taCrossEvalCache !== false;
+                if (meritFast?.enabled === true && meritFast.taCrossEvalCache !== false) taCache = meritFast.transverseCache;
                 taCrossEvalCacheEvalXKeyApprox = String((globalThis as any).__cooptEvalXKeyApproxTa || '').trim();
                 taCrossEvalCacheRunId = String((globalThis as any).__cooptTaEvalRunId || '').trim();
             } catch (_) {
@@ -4742,7 +4744,7 @@ class MeritFunctionEditor {
             ? String(operand.configId)
             : 'active';
 
-        if (taCrossEvalCacheEnabled && taCrossEvalCacheEvalXKeyApprox && taCrossEvalCacheRunId) {
+        if (taCache && taCrossEvalCacheEvalXKeyApprox && taCrossEvalCacheRunId) {
             taCrossEvalCacheKey = [
                 'ta-fast-cross',
                 taCrossEvalCacheRunId,
@@ -4769,10 +4771,11 @@ class MeritFunctionEditor {
 
         let results: any = null;
         try {
-            if (taCrossEvalCacheKey) {
-                const crossCached = getTaFastCrossEvalCache(taCrossEvalCacheKey);
-                if (crossCached) {
-                    results = crossCached;
+            if (taCache && taCrossEvalCacheKey) {
+                results = taCache.get(taCrossEvalCacheKey);
+                if (results) {
+                    taCache.delete(taCrossEvalCacheKey);
+                    taCache.set(taCrossEvalCacheKey, results);
                 }
             }
 
@@ -4789,11 +4792,14 @@ class MeritFunctionEditor {
                     { lightweight: true }
                 ) as any;
                 if (this._runtimeCache) this._runtimeCache.set(taCacheKey, results);
-                if (taCrossEvalCacheKey) setTaFastCrossEvalCache(taCrossEvalCacheKey, results);
+                if (taCache && taCrossEvalCacheKey) {
+                    if (taCache.size >= __taFastCrossEvalCacheMax) taCache.delete(taCache.keys().next().value!);
+                    taCache.set(taCrossEvalCacheKey, results);
+                }
             }
         } catch (err) {
             console.warn('⚠️ TA_RMS_UM: transverse aberration calculation failed', err);
-            return 0;
+            return Number.NaN;
         }
 
         const collectStats = (series: any[]) => {
@@ -6563,7 +6569,7 @@ class MeritFunctionEditor {
         return violation > 0 ? violation : 0;
     }
 
-    getConfigTablesByConfigId(configId: any, options: { preferConfigTables?: boolean } = {}): { source: any[]; object: any[] } {
+    getConfigTablesByConfigId(configId: any, _options: { preferConfigTables?: boolean } = {}): { source: any[]; object: any[] } {
         try {
             const systemConfig = tryLoadSystemConfigurations();
             const activeConfigId = (systemConfig?.activeConfigId !== undefined && systemConfig?.activeConfigId !== null)
@@ -6578,29 +6584,16 @@ class MeritFunctionEditor {
                 }
             })();
 
-            const preferConfigTables = !!options.preferConfigTables;
-
             let targetConfigId = configId;
             if (!targetConfigId) {
                 targetConfigId = activeConfigId;
             }
             const targetIdStr = (targetConfigId !== undefined && targetConfigId !== null) ? String(targetConfigId) : '';
 
-            if (activeConfigId && targetIdStr && targetIdStr === activeConfigId) {
-                // During config switching, Tabulator tables can be mid-update; avoid reading live tables.
-                // Use the persisted snapshot instead to prevent mixing rows across configs.
-                if (isConfigSwitching) {
-                    const cfg = systemConfig?.configurations?.find((c: any) => String(c.id) === String(targetIdStr)) || null;
-                    return {
-                        source: getSourceRows({}),
-                        object: Array.isArray(cfg?.object)
-                            ? cfg.object
-                            : ((typeof window !== 'undefined' && w.getObjectRows)
-                                ? w.getObjectRows()
-                                : (w.tableObject ? w.tableObject.getData() : []))
-                    };
-                }
-
+            // During a run the hidden tables may still belong to a previous project.
+            const useSnapshot = isConfigSwitching || w.__cooptPreferRuntimeSystemConfig === true
+                || w.__cooptOptimizerIsRunning === true;
+            if (activeConfigId && targetIdStr === activeConfigId && !useSnapshot) {
                 return {
                     source: getSourceRows({}),
                     object: (typeof window !== 'undefined' && w.getObjectRows)
@@ -6619,7 +6612,7 @@ class MeritFunctionEditor {
             return {
                 source: Array.isArray(config.source) ? config.source : getSourceRows({}),
                 object: Array.isArray(config.object)
-                    ? config.object
+                    ? config.object.filter((row: any) => row && row.enabled !== false)
                     : ((typeof window !== 'undefined' && w.getObjectRows) ? w.getObjectRows() : (w.tableObject ? w.tableObject.getData() : []))
             };
         } catch {
@@ -7526,13 +7519,8 @@ const __cooptInitMeritFunctionEditor = (): boolean => {
     try {
         if (typeof window === 'undefined') return false;
 
-        const container = document.getElementById('table-merit-function');
         if (w.meritFunctionEditor) {
-            if (container) {
-                // Re-initialize the table for React remount / delayed container mount.
-                w.meritFunctionEditor.table = null;
-                w.meritFunctionEditor.initializeTable();
-            }
+            w.meritFunctionEditor.initializeTable();
             w.meritFunctionEditor.initializeEventListeners();
             return true;
         }

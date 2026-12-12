@@ -20,6 +20,10 @@
 <p>In the example, the effective focal length target is 50 mm with a tolerance of 1 mm. The paraxial value is about 49.21 mm, approximately 0.79 mm from the target.</p>
 <p>Lines where Weight is set to 0 or lower are considered invalid. Mixing items with different units with the same weight value can lead to unintended prioritization. First, determine the specification values and allowable tolerances, then adjust the weights according to the design objectives.</p>
 <h2 id="s5-12">Define Requirements</h2>
+<h3>Evaluate every field and wavelength in one row</h3>
+<p>Select a spot or transverse aberration requirement and choose “All fields × all wavelengths”. If the row already covers all combinations, “Condition breakdown” shows the field and wavelength counts. Use “Details” to fix either dimension. For MTF, “All wavelengths” evaluates each wavelength separately. “Weighted spectrum” combines them using the source weights.</p>
+<p>With eight fields and three wavelengths, “Condition breakdown 8 × 3” shows 24 values. For an RMS spot or transverse aberration objective with zero target and tolerance, Current shows the root mean square of those values. Each combination has equal weight in the optimizer. A hard limit must hold for every combination. A failed measurement appears as FAIL.</p>
+<p>To combine existing rows, select the complete set and choose “Combine into one”. Each combination must appear once, with matching operands, configurations, comparisons, weights and other settings. Rows referenced by a formula cannot be combined. New fields and wavelengths are included on the next evaluation.</p>
 <h3>Register evaluation conditions as operands</h3>
 <p>In Requirements, set the operand that indicates what needs to be calculated, the applicable configuration, the range of field and wavelength, and additional parameters from param1 to param5. Also set comparison operators, target, tolerance, and weight. Current represents the calculation results, Status represents the evaluation, and Score represents the weighted contribution.</p>
 <ol><li>Add requirements, select operands, and clarify the target configuration and evaluation range.</li>

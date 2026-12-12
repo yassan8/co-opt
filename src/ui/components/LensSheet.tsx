@@ -18,10 +18,11 @@ export type SheetProps = { caption: string; headings: string[]; headingHints?: P
   onMoveRow?: (from:number,to:number)=>void;
   rowMovable?: (index:number)=>boolean;
   onSelectRows?: (first:number,last:number)=>void;
+  rowSelection?: { indices: ReadonlySet<number>; change: (indices:Set<number>)=>void; hint:string };
   onValidityChange?: (valid:boolean)=>void;
   selectedRow: number; onSelectRow: (row: number) => void };
 
-export function LensSheet({ caption, headings, headingHints, ids, rowLabels, rowHeading='Surface', literalHeadings=false, cells, apply, selectedRow, onSelectRow, onSelectRows, onValidityChange, onMoveRow, rowMovable }: SheetProps) {
+export function LensSheet({ caption, headings, headingHints, ids, rowLabels, rowHeading='Surface', literalHeadings=false, cells, apply, selectedRow, onSelectRow, onSelectRows, rowSelection, onValidityChange, onMoveRow, rowMovable }: SheetProps) {
   const headingText=(text:string)=>literalHeadings?text:uiText(text);
   const table = useRef<HTMLTableElement>(null);
   const listId = useId();
@@ -51,22 +52,48 @@ export function LensSheet({ caption, headings, headingHints, ids, rowLabels, row
     const row=table.current?.tBodies[0]?.rows[selectedRow];
     const scroller=table.current?.parentElement;
     if(!row || !scroller) return;
-    const bounds=scroller.getBoundingClientRect();
-    const top=bounds.top+(table.current?.tHead?.offsetHeight??0);
-    const rect=row.getBoundingClientRect();
-    if(rect.top<top) scroller.scrollTop+=rect.top-top;
-    else if(rect.bottom>bounds.bottom) scroller.scrollTop+=rect.bottom-bounds.bottom;
-  },[selectedRow]);
+    const revealRow=()=>{
+      if(!scroller.clientHeight) return;
+      const start=scroller.getBoundingClientRect().top+scroller.clientTop;
+      const top=start+(table.current?.tHead?.offsetHeight??0);
+      const bottom=start+scroller.clientHeight;
+      const rect=row.getBoundingClientRect();
+      if(rect.top<top) scroller.scrollTop+=rect.top-top;
+      else if(rect.bottom>bottom) scroller.scrollTop+=rect.bottom-bottom;
+    };
+    revealRow();
+    // Opening the detail panel or resizing the window changes the viewport
+    // without changing the active row.
+    const observer=new ResizeObserver(revealRow);
+    observer.observe(scroller);
+    return ()=>observer.disconnect();
+  },[selectedRow,cells.length]);
   const pos = (p:Point) => ({r:Math.max(0,Math.min(cells.length-1,p.r)),c:Math.max(0,Math.min(headings.length-1,p.c))});
   function nextTab(r:number,c:number,step:number):Point|undefined {
     if(c+step>=0 && c+step<headings.length) return {r,c:c+step};
     if(r+step>=0 && r+step<cells.length) return {r:r+step,c:step>0?0:headings.length-1};
   }
   const focus = (p:Point) => table.current?.querySelector<HTMLElement>('[data-pos="'+p.r+','+p.c+'"]')?.focus();
-  function select(p:Point,extend=false,focusCell=true) {
-    const next=pos(p); setActive(next); if (!extend) setAnchor(next);
-    const first = extend ? anchor.r : next.r;
-    onSelectRows?.(Math.min(first,next.r),Math.max(first,next.r));
+  function select(p:Point,extend=false,focusCell=true,additive=false) {
+    let next=pos(p);
+    const first = extend && anchor.r >= 0 ? anchor.r : next.r;
+    const lo=Math.min(first,next.r), hi=Math.max(first,next.r);
+    if (rowSelection) {
+      const indices=new Set<number>();
+      if (additive) {
+        for (const i of rowSelection.indices) indices.add(i);
+        if (!indices.size && selectedRow>=0) indices.add(selectedRow);
+      }
+      if (additive && !extend && indices.has(next.r) && indices.size>1) {
+        indices.delete(next.r);
+        next={...next,r:[...indices].pop()!};
+      } else {
+        for (let i=lo; i<=hi; i++) indices.add(i);
+      }
+      rowSelection.change(indices);
+    }
+    setActive(next); if (!extend || anchor.r<0) setAnchor(next);
+    onSelectRows?.(lo,hi);
     if(focusCell) focus(next);
   }
   function write(changes:SheetEdit[]) {
@@ -102,10 +129,10 @@ export function LensSheet({ caption, headings, headingHints, ids, rowLabels, row
     if (cells[p.r][p.c].readOnly || cells[p.r][p.c].toggle) return;
     setActive(p); setAnchor(p); setError(''); draftRow.current=p.r; editing.current=true; setDraft(initial ?? cells[p.r][p.c].value);
   }
-  const inRange=(r:number,c:number)=>r>=Math.min(active.r,anchor.r)&&r<=Math.max(active.r,anchor.r)
+  const inRange=(r:number,c:number)=>(rowSelection && rowSelection.indices.size>1 ? rowSelection.indices.has(r) : r>=Math.min(active.r,anchor.r)&&r<=Math.max(active.r,anchor.r))
     &&c>=Math.min(active.c,anchor.c)&&c<=Math.max(active.c,anchor.c);
   return <div className="command-prescription subsystem-lens-scroll lens-sheet">
-    <table role="grid" aria-label={caption} ref={table} onCopy={e=>{
+    <table role="grid" aria-multiselectable={rowSelection ? true : undefined} aria-label={caption} ref={table} onCopy={e=>{
       if(editing.current || (e.target as HTMLElement).closest('.sheet-row-grip')) return;
       const text=cells.map((row,r)=>row.filter((_,c)=>inRange(r,c)).map(v=>v.value)).filter(row=>row.length).map(row=>row.join('\t')).join('\n');
       e.clipboardData.setData('text/plain',text);e.preventDefault();
@@ -115,10 +142,11 @@ export function LensSheet({ caption, headings, headingHints, ids, rowLabels, row
       e.preventDefault();
       const lines=text.replace(/\n$/,'').split('\n');
       const changes=lines.flatMap((line,i)=>line.split('\t').map((value,j)=>({r:active.r+i,c:active.c+j,value})));
-      if(write(changes)){editing.current=false;setDraft(null);setAnchor(active);setActive(pos(changes[changes.length-1]));focus(pos(changes[changes.length-1]));}
+      if(write(changes)){editing.current=false;setDraft(null);setAnchor(active);setActive(pos(changes[changes.length-1]));rowSelection?.change(new Set(changes.map(v=>v.r)));focus(pos(changes[changes.length-1]));}
     }}>
       <caption>{caption}</caption><thead><tr><th scope="col">{uiText(rowHeading)}</th>{headings.map(h=><th key={h} scope="col" title={headingHints?.[h] && uiText(headingHints[h])}>{headingText(h)}</th>)}</tr></thead>
       <tbody onMouseUp={()=>{dragging.current=false;}}>{cells.map((row,r)=><tr key={r} data-subsystem-surface={ids?.[r]} className={r===active.r?'is-selected':''}
+        aria-selected={rowSelection ? rowSelection.indices.has(r) : undefined}
         data-drop={drop?.row===r ? (drop.after?'after':'before') : undefined}
         onDragOver={e=>{
           if(draggedRow.current===null) return;
@@ -137,10 +165,10 @@ export function LensSheet({ caption, headings, headingHints, ids, rowLabels, row
           const insertion=r+Number(e.clientY>=rect.top+rect.height/2);
           moveRow(from,insertion-Number(from<insertion));
         }}>
-        <th scope="row" onClick={e=>select({r,c:0},e.shiftKey)}>{onMoveRow && (!rowMovable || rowMovable(r)) && <button type="button" className="sheet-row-grip"
+        <th scope="row" title={rowSelection?.hint} onClick={e=>select({r,c:0},e.shiftKey,true,e.ctrlKey||e.metaKey)}>{onMoveRow && (!rowMovable || rowMovable(r)) && <button type="button" className="sheet-row-grip"
           draggable={cells.length>1} title={uiText('Drag to reorder, or use the up and down arrow keys')}
-          aria-label={uiText('Move row')+' '+(ids ? 'S'+ids[r] : r+1)} onFocus={()=>onSelectRow(r)} onMouseDown={e=>{if(e.shiftKey)e.preventDefault();}}
-          onClick={e=>{e.stopPropagation();select({r,c:0},e.shiftKey,false);}}
+          aria-label={uiText('Move row')+' '+(ids ? 'S'+ids[r] : r+1)} onFocus={()=>onSelectRow(r)} onMouseDown={e=>{if(e.shiftKey || (rowSelection && (e.ctrlKey||e.metaKey)))e.preventDefault();}}
+          onClick={e=>{e.stopPropagation();select({r,c:0},e.shiftKey,false,e.ctrlKey||e.metaKey);}}
           onKeyDown={e=>{if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();moveRow(r,r+(e.key==='ArrowUp'?-1:1));}}}
           onDragStart={e=>{draggedRow.current=r;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',String(r+1));}}
           onDragEnd={()=>{draggedRow.current=null;setDrop(null);}}>⠿</button>}{rowLabels?.[r]??'S'+ids?.[r]}</th>{row.map((cell,c)=>{
@@ -173,11 +201,11 @@ export function LensSheet({ caption, headings, headingHints, ids, rowLabels, row
             onMouseDown={e=>{
               if(e.button!==0||edit)return;
               clickAfterEdit.current=editing.current;
-              if(!editing.current){e.preventDefault();dragging.current=true;select(p,e.shiftKey);}
+              if(!editing.current){e.preventDefault();dragging.current=true;select(p,e.shiftKey,true,e.ctrlKey||e.metaKey);}
             }}
             onMouseEnter={e=>{if(dragging.current && e.buttons===1&&!editing.current)select(p,true);}}
             onClick={e=>{
-              if(!edit&&!editing.current && (e.detail===0||clickAfterEdit.current))select(p,e.shiftKey);
+              if(!edit&&!editing.current && (e.detail===0||clickAfterEdit.current))select(p,e.shiftKey,true,e.ctrlKey||e.metaKey);
               clickAfterEdit.current=false;
             }}
             onDoubleClick={cell.toggle?undefined:openProperties}

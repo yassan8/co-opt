@@ -199,8 +199,10 @@ test('native cell controls round-trip through the two sheets and console and dri
   const radius=(r:number)=>lens.getByRole('gridcell',{name:'S'+r+' 曲率半径 (mm)',exact:true});
   await expect(radius(1)).toHaveAttribute('data-control','V');await expect(radius(2)).toHaveAttribute('data-control','S');
   await expect(radius(2)).toHaveAttribute('aria-readonly','true');
-  await lens.getByRole('button',{name:'この光学系を最適化'}).click();
-  await expect(lens.locator('output')).toContainText('→',{timeout:30000});
+  await expect(lens.getByRole('button',{name:'この光学系を最適化'})).toHaveCount(0);
+  await open('拡張データエディタ');
+  await ext.getByRole('button',{name:'この光学系を最適化'}).click();
+  await expect(ext.locator('output')).toContainText('→',{timeout:30000});
   const read=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('systemConfigurations')!));
   const saved=await read();
   const rows=saved.configurations[0].opticalSubsystems[0].rows;

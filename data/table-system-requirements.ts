@@ -43,6 +43,7 @@ export function tryLoadPersistedTableData(): AnyRow[] | null {
 }
 
 export function sanitizeRequirementCurrent(rawCurrent: any): { current: any; ok: boolean } {
+  if (rawCurrent == null || (typeof rawCurrent === 'string' && !rawCurrent.trim())) return { current: 'FAIL', ok: false };
   // Preserve non-empty string diagnostics (e.g. explicit failure labels)
   // rather than collapsing them to an empty cell.
   if (typeof rawCurrent === 'string' && rawCurrent.trim() !== '') {

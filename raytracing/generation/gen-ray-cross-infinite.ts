@@ -3486,6 +3486,8 @@ export function findInfiniteSystemChiefRayOrigin(direction, stopCenter, stopSurf
  */
 let hasWarnedMissingSystemDataTextarea = false;
 export function outputChiefRayConvergenceToSystemData(objectNumber, xAngle, yAngle, distanceFromCenter, optimizationMethod) {
+    // Trial rays belong to the optimizer. Never append their diagnostics to the UI.
+    if (typeof document === 'undefined' || (globalThis as any).__cooptOptimizerIsRunning) return;
     try {
         
         // DOM要素の存在確認（複数のID候補を試す）

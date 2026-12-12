@@ -1,3 +1,4 @@
+import { spotGrid, spotTickStep } from './spot-chart';
 import { onPaletteChange, readPalette, traceColours } from './optical-palette';
 import { analysisCaption } from './analysis-language';
 import { palette, rasterData, drawSurface, type Series, type Raster, type MapXY } from './chart-raster';
@@ -116,6 +117,8 @@ class Chart {
     this.canvas.onwheel=e=>{
       const p=this.panelAt(e.offsetX,e.offsetY);
       if(!p||!e.deltaY)return;
+      const viewport=this.host.parentElement;
+      if(this.layout.spotFields && viewport && viewport.scrollHeight>viewport.clientHeight && !e.ctrlKey && !e.metaKey)return;
       e.preventDefault();
       this.zoom(p,e.deltaY>0?1.2:1/1.2,e.offsetX,e.offsetY);
     };
@@ -248,7 +251,7 @@ class Chart {
     if(!t)return;
     this.c.fillStyle=color;this.c.textAlign=align;this.c.fillText(t,x,y,Math.max(1,maxWidth));
   }
-  private drawLegend(width:number,y:number){
+  private drawLegend(width:number,y:number,measureOnly=false){
     this.legend=[];
     if(this.layout.showlegend===false)return y;
     const c=this.c,seen=new Set<string>();
@@ -261,6 +264,7 @@ class Chart {
       const t=title(s.legendLabel || s.name),w=Math.min(width-32,c.measureText(t).width+47);
       if(x>14&&x+w>width-9){x=14;y+=22;}
       this.legend.push({left:x,top:y,width:w,height:21,group:key});
+      if(measureOnly){x+=w;continue;}
       c.save();c.globalAlpha=this.hidden.has(key)?.38:1;
       c.strokeStyle=c.fillStyle=this.displayColours.get(s) || s.legendColor || this.color(s);c.lineWidth=2;
       c.setLineDash(dashes[s.line?.dash]||[]);c.beginPath();
@@ -290,6 +294,11 @@ class Chart {
     const c=this.c,{left:l,top:t,width:w,height:h,x,y,xr,yr,map}=p;
     const [zx,zy]=map(0,0),hasX=zx>=l-.01&&zx<=l+w+.01,hasY=zy>=t-.01&&zy<=t+h+.01;
     c.font='12px system-ui';
+    if(p.label && !p.compact){
+      c.font='600 12px system-ui';
+      this.text(p.label,l+w/2,t-16,'center',this.ink,w+30);
+      c.font='12px system-ui';
+    }
     if(p.compact){
       if(hasX)this.line(zx,t,zx,t+h,this.zero);
       if(hasY)this.line(l,zy,l+w,zy,this.zero);
@@ -303,16 +312,19 @@ class Chart {
       return;
     }
     if(x.visible!==false){
-      for(const [v,label] of ticks(x,xr,w,true)){
+      const step=this.layout.spotFields ? spotTickStep(Math.abs(xr[1]-xr[0]),w) : undefined;
+      const labelWidth=step ? Math.min(62,w*step/Math.abs(xr[1]-xr[0])-3) : 62;
+      for(const [v,label] of ticks(step ? {...x,dtick:step} : x,xr,w,true)){
         const [u]=map(v,0);
         if(x.showgrid!==false)this.line(u,t,u,t+h,this.grid);
-        if(x.showticklabels!==false)this.text(label,u,t+h+14,'center',this.faint,62);
+        if(x.showticklabels!==false)this.text(label,u,t+h+14,'center',this.faint,labelWidth);
       }
       if(hasX&&x.zeroline!==false)this.line(zx,t,zx,t+h,this.zero);
       this.text(title(x.title),l+w/2,t+h+(x.showticklabels===false?13:34),'center',this.ink,w+20);
     }
     if(y.visible!==false){
-      for(const [v,label] of ticks(y,yr,h,false)){
+      const step=this.layout.spotFields ? spotTickStep(Math.abs(yr[1]-yr[0]),h) : undefined;
+      for(const [v,label] of ticks(step ? {...y,dtick:step} : y,yr,h,false)){
         const u=map(0,v)[1];
         if(y.showgrid!==false)this.line(l,u,l+w,u,this.grid);
         if(y.showticklabels!==false)this.text(label,l-7,u,'right',this.faint,46);
@@ -372,7 +384,7 @@ class Chart {
           c.save();c.translate(a,b);if(marker.symbol==='x')c.rotate(Math.PI/4);
           c.lineWidth=1.8;c.strokeStyle=c.fillStyle;c.beginPath();c.moveTo(-radius,0);c.lineTo(radius,0);
           c.moveTo(0,-radius);c.lineTo(0,radius);c.stroke();c.restore();
-        }else if(radius<=1)c.fillRect(a-radius,b-radius,2*radius,2*radius);
+        }else if(radius<=1&&marker.symbol!=='dot')c.fillRect(a-radius,b-radius,2*radius,2*radius);
         else{c.beginPath();c.arc(a,b,radius,0,2*Math.PI);c.fill();}
       }
     }
@@ -396,7 +408,7 @@ class Chart {
       }
     }else for(let i=0;i<=4;i++)this.text(fmt(r.lo+(r.hi-r.lo)*i/4),left+15,t+h*(1-i/4),'left',this.faint,60);
   }
-  private standard(width:number,height:number,top:number){
+  private standard(width:number,height:number,top:number,spots?:ReturnType<typeof spotGrid>){
     const l=this.layout,groups=new Map<string,Series[]>();
     for(const s of this.traces){
       const key=keyOf(s);if(!groups.has(key))groups.set(key,[]);groups.get(key)!.push(s);
@@ -410,6 +422,11 @@ class Chart {
     for(const [key,series] of groups){
       const [ax,ay]=key.split('/');
       const x=l['xaxis'+ax.slice(1)]??{},y=l['yaxis'+ay.slice(1)]??{};
+      if(spots){
+        const i=Number(ax.slice(1)||1)-1;
+        this.panel(key,series,x,y,spots.rect(i),{label:title(l.spotFields[i])});
+        continue;
+      }
       const [x0,x1]=x.domain||[0,1],[y0,y1]=y.domain||[0,1];
       const w=(x1-x0)*areaWidth;
       if(l.grid?.pattern==='independent' && !x.domain && !y.domain){
@@ -480,7 +497,9 @@ class Chart {
     const l=this.layout,sheet=l.optics;
     const width=host.clientWidth;
     if(!width)return;
-    const minH=l.grid?.rows ? Math.max(255,l.grid.rows*132+110) : sheet?Math.max(sheet.panels?.length?450:260,sheet.fields.length*68+140):220;
+    const spots=l.spotFields?.length ? spotGrid(width,host.parentElement?.clientHeight||host.clientHeight,
+      l.spotFields.length,this.drawLegend(width,8,true)) : undefined;
+    const minH=spots ? spots.minHeight : l.grid?.rows ? Math.max(255,l.grid.rows*132+110) : sheet?Math.max(sheet.panels?.length?450:260,sheet.fields.length*68+140):220;
     if(host.clientHeight<minH||host.dataset.chartMinHeight){
       host.style.minHeight=minH+'px';host.dataset.chartMinHeight='true';
     }
@@ -498,12 +517,12 @@ class Chart {
     this.canvas.title=this.traces[0]?.type==='surface'?(this.ja?'ドラッグで回転・ホイールで拡大縮小':'Drag to orbit, scroll to zoom'):
       l.dragmode==='select'?(this.ja?'ドラッグで範囲選択・ダブルクリックでガラス選択':'Drag to select, double-click a glass'):
       (this.ja?'ドラッグで拡大・Shift＋ドラッグで移動・ダブルクリックでリセット':'Drag to zoom, Shift + drag to pan, double-click to reset');
-    this.canvas.setAttribute('aria-label',[heading,...(sheet?.panels||[]).map((v:any)=>v.title),...new Set(this.traces.map(s=>s.name))].filter(Boolean).join(' · ')||'co-opt');
+    this.canvas.setAttribute('aria-label',[heading,...(l.spotFields||[]).map(title),...(sheet?.panels||[]).map((v:any)=>v.title),...new Set(this.traces.map(s=>s.name))].filter(Boolean).join(' · ')||'co-opt');
     c.font='600 14px system-ui';
     if(heading)this.text(heading,width/2,18,'center',this.ink,width-30);
     const top=this.drawLegend(width,heading?35:8);
     this.panels=[];
-    if(sheet)this.sheet(width,height,top);else this.standard(width,height,top);
+    if(sheet)this.sheet(width,height,top);else this.standard(width,height,top,spots);
     for(const p of this.panels){
       const s=p.series[0],r=this.rasters.get(s);
       if(r&&s.type==='surface'){

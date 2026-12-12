@@ -1,0 +1,218 @@
+import { test, expect, type Page } from '@playwright/test';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { exportProject } from './lens-sheet-helpers';
+
+import { displayRms, requirementRole } from '../optimization/sqp-spot-objective';
+
+test.use({locale:'ja-JP'});
+test('zero RMS targets default to minimization and preserve explicit hard limits', () => {
+  for (const operand of ['TA_RMS_UM','SPOT_SIZE_ANNULAR','SPOT_SIZE_RECT']) {
+    const r = { operand, op:'<=', target:0, tol:0 };
+    expect(requirementRole(r)).toBe('objective');
+    expect(displayRms(r)).toBe(true);
+    expect(requirementRole({...r, sqpRole:'constraint'})).toBe('constraint');
+    expect(displayRms({...r, sqpRole:'constraint'})).toBe(false);
+    expect(requirementRole({...r, target:2})).toBe('constraint');
+    expect(requirementRole({...r, tol:1})).toBe('constraint');
+    expect(requirementRole({...r, op:'>='})).toBe('constraint');
+  }
+  expect(requirementRole({operand:'EFL',op:'<=',target:0})).toBe('constraint');
+});
+const model = JSON.parse(readFileSync('Examples/Cooke Triplet Start.json','utf8'));
+const load = (page:Page, file:any) => page.evaluate(data =>
+  (window as any).__loadAllDataObjectIntoApp(data, {filename:'triplet.json'}),file);
+async function start(page:Page) {
+  page.on('dialog',d=>d.accept());
+  await page.goto('./', {waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>window.getWASMSystem?.()?.isWASMReady && typeof window.__loadAllDataObjectIntoApp === 'function');
+  await load(page,model);
+  const nav=page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
+  if(await nav.isVisible()) await nav.click();
+  await page.locator('.win-tree-leaf').filter({hasText:/^設計要件$/}).click();
+  await page.waitForFunction(()=>(window as any).systemRequirementsEditor.getData().length===27);
+}
+const cell = (page:Page, id:number) => page.getByRole('gridcell',{name:id+' 要件',exact:true});
+async function combine(page:Page) {
+  await cell(page,3).click();
+  await cell(page,25).click({modifiers:['Shift']});
+  const merge = page.getByRole('button',{name:'1件に統合'});
+  await expect(merge).toBeDisabled();
+  await cell(page,26).click({modifiers:['Shift']});
+  await merge.click();
+  await expect(page.locator('#table-system-requirements tbody tr')).toHaveCount(4);
+  await expect(page.locator('.requirement-matrix td')).toHaveCount(24,{timeout:20000});
+}
+async function evaluate(page:Page) {
+  return page.evaluate(async()=>{
+    const w=window as any, ed=w.systemRequirementsEditor;
+    await ed.evaluateAndUpdateNow({reason:'update-button'});
+    return {rows:ed.getData(), result:ed.getConditionResult(3), heights:w.tableObject.getData().map((r:any)=>r.yHeightAngle)};
+  });
+}
+
+test('transverse RMS preserves the order of 8 fields and 3 wavelengths in workers',async({page}) => {
+  await start(page);
+  const powered = structuredClone(model);
+  const rows = powered.configurations.configurations[0].opticalSubsystems[0].rows;
+  [26,-89,-28,33,'INF',74,-20].forEach((r,i) => rows[i+1].radius=r);
+  await load(page,powered);
+  const result = await page.evaluate(async()=>{
+    const loadModule = (path:string) => import(new URL(path, document.baseURI).href);
+    const {OptimizerSpotPool} = await loadModule('tests/analysis-kernel-fixture.ts');
+    const pool = new OptimizerSpotPool(new Map());
+    const e = (window as any).meritFunctionEditor;
+    const operands = Array.from({length:24},(_,i)=>({
+      operand:'TA_RMS_UM',configId:'1',param1:String(i%3+1),param2:String(Math.floor(i/3)+1)
+    }));
+    const run = (workers?:any) => e.calculateTransverseAberrationRmsBatchViaNativeAsync(operands,workers,async()=>{});
+    try {
+      const parallel = await run(pool);
+      const serial = await run();
+      return {parallel,serial,fallback:pool.closed};
+    } finally {pool.dispose()}
+  });
+  expect(result.fallback).toBe(false);
+  expect(result.serial).toHaveLength(24);
+  expect(result.serial.every((v:number)=>Number.isFinite(v)&&v>0)).toBe(true);
+  result.parallel.forEach((v:number,i:number)=>expect(v).toBeCloseTo(result.serial[i],6));
+});
+
+test('combine 24 requirements, change scope and check each condition after saving',async({page},info)=>{
+  await start(page);
+  const original=await evaluate(page);
+  await combine(page);
+  const grouped=await exportProject(page);
+  expect(grouped.systemRequirements).toHaveLength(4);
+  expect(grouped.systemRequirements[2]).toMatchObject({fieldScope:'ALL',wavelengthScope:'ALL',sqpRole:'objective'});
+  writeFileSync(info.outputPath('start.json'),JSON.stringify(grouped,null,2));
+  await load(page,grouped);
+  const after=await evaluate(page);
+  expect(after.heights).toEqual(original.heights);
+  expect(after.result.cells.map((c:any)=>[c.field,c.wave,c.current])).toEqual(
+    original.rows.slice(2,26).map((r:any)=>[r.fieldScope,r.wavelengthScope,r.current]));
+  expect(after.rows[2].current).toBeCloseTo(Math.sqrt(original.rows.slice(2,26)
+    .reduce((s:number,r:any)=>s+r.current**2,0)/24),9);
+  await cell(page,3).click();
+  if(!await page.locator('.requirement-matrix').isVisible()) await page.getByRole('button',{name:/内訳/}).click();
+  await expect(page.locator('.requirement-matrix tbody tr')).toHaveCount(8);
+  await expect(page.locator('.requirement-matrix thead th')).toHaveCount(4);
+  await page.locator('.win-mdi-window--requirements').screenshot({path:info.outputPath('matrix.png')});
+  const change = async (patch:any) => page.evaluate(p=>{
+    const ed=(window as any).systemRequirementsEditor;
+    ed.setData(ed.getData().map((r:any,i:number)=>i===2 ? {...r,...p} : r));
+  },patch);
+  await change({fieldScope:'2',wavelengthScope:'1'});
+  await cell(page,3).click();
+  await page.getByRole('button',{name:'全視野 × 全波長'}).click();
+  await expect(page.locator('.requirement-matrix td')).toHaveCount(24);
+  await change({operand:'TA_RMS_UM',param3:'',param4:'',fieldScope:'ALL',wavelengthScope:'2'});
+  expect((await evaluate(page)).result.cells).toHaveLength(8);
+  await change({wavelengthScope:'ALL',fieldScope:'1'});
+  expect((await evaluate(page)).result.cells).toHaveLength(3);
+  await change({fieldScope:'ALL',sqpRole:'constraint',op:'<=',target:100});
+  await page.evaluate(()=>{
+    const e=(window as any).meritFunctionEditor;
+    const original=e.calculateOperandValueAsync.bind(e);
+    e.calculateOperandValueAsync=(p:any)=>p.operand!=='TA_RMS_UM' ? original(p) :
+      p.param1==='1' && p.param2==='1' ? null : 10;
+  });
+  const failed=await evaluate(page);
+  expect(failed.result.cells).toHaveLength(24);
+  expect(failed.rows[2]).toMatchObject({status:'NG',current:'FAIL'});
+  expect(failed.result.worst).toMatchObject({field:'1',wave:'1',violation:null});
+});
+
+for (const method of ['kkt-sqp','kkt']) test(method+' gives the same design for grouped and separate conditions',async({browser},info)=>{
+  test.setTimeout(320_000);
+  const runs:any[]=[];
+  for (const grouped of [false,true]) {
+    const page=await browser.newPage({locale:'ja-JP',baseURL:info.project.use.baseURL});
+    try {
+      await start(page);
+      if(grouped) await combine(page);
+      const before=await evaluate(page);
+      const top=page.getByRole('menubar');
+      await top.getByRole('button',{name:'最適化',exact:true}).click();
+      const frame=page.frameLocator('iframe[src*="coopt_optimize_window"]');
+      await expect(frame.locator('select[data-coopt-optimize-grid]')).toHaveValue('32');
+      await expect(frame.locator('input[type=number]').first()).toHaveValue('10');
+      if(method==='kkt') await frame.locator('.optimize-progress-field select').first().selectOption('kkt');
+      await frame.locator('button[data-coopt-action=calculate]').press('Enter');
+      await expect(frame.locator('.optimize-progress-status')).toHaveText(/done/i,{timeout:125000});
+      const score=Number((await frame.locator('body').innerText()).match(/評価値\s*([0-9.]+)/)?.[1]);
+      const saved=await exportProject(page);
+      const tag=grouped?'grouped':'separate';
+      writeFileSync(info.outputPath(tag+'.json'),JSON.stringify(saved,null,2));
+      expect(saved.systemRequirements).toHaveLength(grouped?4:27);
+      if (grouped) {
+        await expect.poll(()=>page.evaluate(()=> (window as any).systemRequirementsEditor.getConditionResult(3)?.cells.length),
+          {timeout:15000}).toBe(24);
+        await expect.poll(()=>page.evaluate(()=> Number((window as any).systemRequirementsEditor.getData()[2].current)),
+          {timeout:15000}).toBeCloseTo(score,2);
+      }
+      await load(page,saved);
+      const after=await evaluate(page);
+      expect(after.heights).toEqual(before.heights);
+      expect(after.heights).toHaveLength(8);
+      const values=grouped?after.result.cells.map((c:any)=>c.current):after.rows.slice(2,26).map((r:any)=>r.current);
+      expect(values).toHaveLength(24);
+      const rms=Math.sqrt(values.reduce((s:number,v:number)=>s+v*v,0)/values.length);
+      const bounds=after.rows.filter((r:any)=>r.sqpRole==='constraint');
+      const prescription=saved.configurations.configurations[0].opticalSubsystems[0].rows
+        .map((r:any)=>[r.radius,r.thickness,r.semidia]);
+      const run={tag,method,score,rms,values,heights:after.heights,prescription,bounds:bounds.map((r:any)=>r.current)};
+      writeFileSync(info.outputPath(tag+'-results.json'),JSON.stringify(run,null,2));
+      console.log(method,tag,score,rms,Math.max(...values),run.bounds);
+      expect(rms).toBeCloseTo(score,2);
+      expect(rms).toBeLessThan(40);
+      expect(bounds).toHaveLength(3);
+      for(const r of bounds) expect(r.status).toBe('OK');
+      if(grouped) {
+        expect(after.rows[2].current).toBeCloseTo(rms,9);
+        await cell(page,3).click();
+        if (!await page.locator('.requirement-matrix').isVisible()) await page.getByRole('button',{name:/内訳/}).click();
+        await page.locator('.win-mdi-window--requirements').screenshot({path:info.outputPath('optimized.png')});
+      }
+      runs.push(run);
+    } finally { await page.close(); }
+  }
+  expect(runs[1].prescription).toEqual(runs[0].prescription);
+  expect(runs[1].values).toEqual(runs[0].values);
+  expect(runs[1].bounds).toEqual(runs[0].bounds);
+});
+
+test('all conditions follow the loaded field and wavelength tables, with individual limits',async({page})=>{
+  await start(page);
+  await combine(page);
+  const data=await exportProject(page);
+  const cfg=data.configurations.configurations[0];
+  const fields=data.object.slice(0,5);
+  fields[2].enabled=false;
+  cfg.object=data.object=cfg.fieldSets[0].rows=fields;
+  const source=data.source.slice(0,2);
+  cfg.source=data.configurations.source=data.source=cfg.sourceSets[0].rows=source;
+  await load(page,data);
+  const updated=await evaluate(page);
+  const pairs=updated.result.cells.map((c:any)=>[c.field,c.wave]);
+  expect(pairs).toEqual(['1','2','3','4'].flatMap(f=>[[f,'1'],[f,'2']]));
+  const modeCounts=await page.evaluate(()=>{
+    const ed=(window as any).systemRequirementsEditor;
+    return ['ALL','EACH'].map(wavelengthScope=>{
+      const row={...ed.getData()[2],operand:'MTFT',wavelengthScope};
+      return ed._buildScopedOperandObjects(row,row).map((r:any)=>r.param1);
+    });
+  });
+  expect(modeCounts).toEqual([Array(4).fill('ALL_WEIGHTED'),Array(4).fill(['1','2']).flat()]);
+  const results=await page.evaluate(async()=>{
+    const w=window as any, ed=w.systemRequirementsEditor;
+    const orig=ed.getData()[2];
+    w.meritFunctionEditor.calculateOperandValueAsync=async (p:any)=>10*Number(p.param2)+Number(p.param1);
+    const rows=[['<=',41],['>=',12],['<=',42],['>=',11]].map(([op,target],i)=>({
+      ...orig, id:i+1, op, target, sqpRole:'constraint'
+    }));
+    ed.setData(rows);
+    await ed.evaluateAndUpdateNow({reason:'update-button'});
+    return ed.getData().map((r:any)=>[r.current,r.status]);
+  });
+  expect(results).toEqual([[42,'NG'],[11,'NG'],[42,'OK'],[11,'OK']]);
+});
