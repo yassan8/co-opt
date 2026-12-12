@@ -5,6 +5,7 @@ import { displaySurfaceNumber, canConnectSubsystems, connectedSubsystems, create
 import { asphereFamily, editConfigurationLensValue, lensFields, lensValue, lensValueScope, supportsLensField, surfaceIdentity } from '../../../data/configuration-lens-values';
 import { commitSubsystemChange, currentLensTarget, firstLensTarget, openLensConfiguration, selectLensTarget, useLensTarget } from '../../app/configuration-lens-session';
 import { uiText } from '../../shared/ui-language';
+import { useAcceptedLensConfiguration } from '../../app/optimizer-lens-preview';
 import { SubsystemLensDataEditor } from './SubsystemLensDataEditor';
 import { LensOptimizeAction } from './LensOptimizeAction';
 
@@ -19,6 +20,7 @@ type EditorProps = {
 
 export function OpticalSubsystemEditor({active, panelId, openLens, openExtended,openTab}: EditorProps) {
   const [config, setConfig] = useState(getActiveConfiguration);
+  const accepted = useAcceptedLensConfiguration(config?.id);
   const [error, setError] = useState('');
   const [selectedId, setSelectedId] = useState('');
   const target = useLensTarget();
@@ -52,6 +54,10 @@ export function OpticalSubsystemEditor({active, panelId, openLens, openExtended,
   if (!config) return null;
   const groups = opticalSubsystems(config);
   const selected = groups.find(g => g.id === (target?.groupId || selectedId)) ?? (target ? undefined : groups[0]);
+  const previewGroup = accepted?.opticalSubsystems?.find(group => group.source === 'rows' && group.id === selected?.id);
+  const lensConfig = previewGroup && accepted
+    ? { ...config, opticalSubsystems: accepted.opticalSubsystems, metadata: { ...config.metadata, locked: true } }
+    : config;
   const selectGroup = (id: string) => {
     selectLensTarget(firstLensTarget(getActiveConfiguration(),id));setSelectedId(id);
     if(relatedOnly) setFromId(id);
@@ -144,7 +150,7 @@ export function OpticalSubsystemEditor({active, panelId, openLens, openExtended,
   return <section className="optical-subsystems" data-has-routes={groups.some(g => g.source === 'route')} aria-label={uiText('Subsystem design')}>
     <div id={panelId+'-lens'} role="tabpanel" aria-labelledby={panelId+'-tab-lens'} hidden={active!=='lens'}>
     <section className="subsystem-editor-section" aria-label={uiText('Lens data editor')}>
-      {selected ? <SubsystemLensDataEditor contextControls={lensContext} key={String(config.id)+':'+selected.id} config={config} group={selected} openExtended={openExtended}
+      {selected ? <SubsystemLensDataEditor contextControls={lensContext} key={String(config.id)+':'+selected.id} config={lensConfig} group={previewGroup ?? selected} openExtended={openExtended}
           changeRows={fn => run(project=>{
             const active=checkedActive(project);
             const group=active.opticalSubsystems!.find(g=>g.id===selected.id);

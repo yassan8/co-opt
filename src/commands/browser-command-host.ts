@@ -6,7 +6,7 @@ import {
 } from '../../data/table-configuration.ts';
 import { getAllGlassDatabases } from '../../data/glass.ts';
 import { calculateParaxialData } from '../../raytracing/core/ray-paraxial.ts';
-import { getOrCreateCooptWindowSyncSenderId } from '../../core/window-facade.ts';
+import { publishOpticalLayout } from '../app/publish-optical-layout';
 import { newLensDocument, type CommandPlan, type CommandRow, type CommandServices, type LensDocument } from './command-engine.ts';
 
 const clone = <T>(value: T): T => structuredClone(value);
@@ -113,7 +113,7 @@ function rowMismatch(expected: CommandRow[], actual: CommandRow[]): string {
 function matchingRows(expected: CommandRow[], actual: CommandRow[]): boolean { return !rowMismatch(expected, actual); }
 export function syncCommandFrame(iframe: HTMLIFrameElement): void {
   const system = loadSystemConfigurations(); const cfg = current(system);
-  if (!cfg || (!metadata(cfg) && iframe.title !== 'Render')) return;
+  if (!cfg || (!metadata(cfg) && iframe.dataset.cooptWindow !== 'render')) return;
   const rows = primaryTraceRows(cfg) ?? expandedRows(cfg);
   try {
     const target = iframe.contentWindow as any;
@@ -131,14 +131,7 @@ async function refreshCommandViews(): Promise<void> {
   window.dispatchEvent(new CustomEvent(COMMAND_MODEL_EVENT));
   const system = loadSystemConfigurations(); const cfg = current(system);
   const rows = primaryTraceRows(cfg) ?? expandedRows(cfg);
-  const objectRows = cfg?.object || [];
-  const payload = { senderId: getOrCreateCooptWindowSyncSenderId(), rows, objectRows, systemConfig: clone(system), ts: Date.now() };
-  // The existing renderer replays this key when a new window opens or changes view.
-  // Publish the same snapshot as the explicit redraw to prevent stale design replay.
-  localStorage.setItem('coopt.renderSyncRequest', JSON.stringify(payload));
-  for (const iframe of Array.from(document.querySelectorAll<HTMLIFrameElement>('iframe'))) {
-    try { iframe.contentWindow?.postMessage({ action: 'request-redraw', ...payload }, window.location.origin); } catch { /* Closed analysis window. */ }
-  }
+  publishOpticalLayout(system, rows, cfg?.object || [], document.querySelectorAll('iframe'));
 }
 async function restoreSnapshot(system: any): Promise<void> {
   saveSystemConfigurations(clone(system));

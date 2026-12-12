@@ -644,7 +644,7 @@ async function initializeApplication() {
                     rayCount = inputValue;
                 }
             }
-            rayCount = Math.max(9, Math.min(10001, Math.round(rayCount)));
+            rayCount = Math.max(9, Math.round(rayCount));
             await showTransverseAberrationDiagram({ rayCount });
         };
         window.setTimeout(() => {

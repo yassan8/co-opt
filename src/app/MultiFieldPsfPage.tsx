@@ -346,7 +346,7 @@ export async function computeFieldPsf(options: FieldPsfComputeOptions): Promise<
     onProgress(base + span * 0.48, `Detector rays ${(entry.wavelength * 1000).toFixed(1)} nm`);
     const spot = await raceWithCancel(Promise.resolve(spotRunner.fn({
       objectRows: [fieldObjectRow],
-      rayCount: Math.max(257, Math.min(4096, selectedSamplingSize * selectedSamplingSize)),
+      rayCount: Math.max(257, selectedSamplingSize * selectedSamplingSize),
       ringCount: Math.max(8, Math.round(Math.sqrt(selectedSamplingSize))),
       pattern: 'grid',
       wavelengthMode: 'primary',

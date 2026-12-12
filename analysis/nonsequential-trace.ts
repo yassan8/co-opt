@@ -78,7 +78,7 @@ const finite = (value: unknown, fallback = 0): number => {
   return Number.isFinite(number) ? number : fallback;
 };
 
-const clampInt = (value: unknown, minimum: number, maximum: number): number => (
+const clampInt = (value: unknown, minimum: number, maximum = Infinity): number => (
   Math.max(minimum, Math.min(maximum, Math.round(finite(value, minimum))))
 );
 
@@ -124,10 +124,10 @@ function sourceRequest(design: CoherentAssemblyDesign, source: CoherentSourceSpe
     ? source.renderSpatialSamples
     : source.detectorSpatialSamples;
   const spatialCount = Number.isFinite(Number(configuredSpatial))
-    ? clampInt(configuredSpatial, 1, 4096)
+    ? clampInt(configuredSpatial, 1)
     : quality === 'preview'
-      ? Math.min(clampInt(source.spatialSamples, 1, 4096), settings?.previewSpatialSamples ?? 9)
-      : clampInt(source.spatialSamples, 1, 4096);
+      ? Math.min(clampInt(source.spatialSamples, 1), settings?.previewSpatialSamples ?? 9)
+      : clampInt(source.spatialSamples, 1);
   return {
     id: source.id ?? `source-${index + 1}`,
     coherenceGroupId: source.coherenceGroupId ?? source.id ?? `source-${index + 1}`,
@@ -301,7 +301,7 @@ export function buildNonSequentialTraceRequest(input: CoherentAssemblyDesign, qu
     settings: {
       maxInteractions: clampInt(trace.maxInteractions, 1, 256),
       minRelativePower: Math.max(0, finite(trace.minRelativePower, 1e-9)),
-      maxGeneratedRays: clampInt(trace.maxGeneratedRays, 1, 10000000),
+      maxGeneratedRays: clampInt(trace.maxGeneratedRays, 1),
       rayEpsilonMm: Math.max(1e-12, finite(trace.rayEpsilonMm, 1e-5)),
       renderSegmentLimit: clampInt(trace.renderSegmentLimit, 0, 1000000),
     },

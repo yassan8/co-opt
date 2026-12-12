@@ -737,7 +737,7 @@ function buildStopSolveRayFan(
         ? Math.max(1, Math.min(64, Math.round(Number(ringCount))))
         : 10;
     const normalizedRayCount = Number.isFinite(Number(rayCount))
-        ? Math.max(9, Math.min(2001, Math.round(Number(rayCount))))
+        ? Math.max(9, Math.round(Number(rayCount)))
         : 30;
 
     const sampleOffsets = (() => {
@@ -745,7 +745,7 @@ function buildStopSolveRayFan(
             return [-1, -0.5, 0, 0.5, 1];
         }
         if (normalizedPattern === 'grid') {
-            const n = Math.max(9, Math.min(101, (normalizedRayCount % 2 === 0) ? (normalizedRayCount + 1) : normalizedRayCount));
+            const n = (normalizedRayCount % 2 === 0) ? normalizedRayCount + 1 : normalizedRayCount;
             const out = [];
             for (let i = 0; i < n; i++) {
                 out.push(-1 + (2 * i) / (n - 1));
@@ -1545,8 +1545,8 @@ function traceMeridionalMarginalRay(
         const rayFan = [];
         const chiefRayEntry = rayGroup.rays.find(r => (r?.rayType || '').toLowerCase() === 'chief') || null;
         const axisFanTarget = samplingPattern === 'cross'
-            ? Math.max(25, Math.min(401, rayCount - 1))
-            : Math.max(25, Math.min(401, Math.round(Math.sqrt(rayCount) * 3)));
+            ? Math.max(25, rayCount - 1)
+            : Math.max(25, Math.round(Math.sqrt(rayCount) * 3));
 
         if (chiefRayEntry) {
             const { stopPlaneCenter3d, stopPlaneU, stopPlaneV } = computeStopPlaneFrame(opticalSystemRows, stopSurfaceIndex);
@@ -1705,8 +1705,8 @@ function traceSagittalMarginalRay(
         const rayFan = [];
         const chiefRayEntry = rayGroup.rays.find(r => (r?.rayType || '').toLowerCase() === 'chief') || null;
         const axisFanTarget = samplingPattern === 'cross'
-            ? Math.max(25, Math.min(401, rayCount - 1))
-            : Math.max(25, Math.min(401, Math.round(Math.sqrt(rayCount) * 3)));
+            ? Math.max(25, rayCount - 1)
+            : Math.max(25, Math.round(Math.sqrt(rayCount) * 3));
 
         if (chiefRayEntry) {
             const { stopPlaneCenter3d, stopPlaneU, stopPlaneV } = computeStopPlaneFrame(opticalSystemRows, stopSurfaceIndex);

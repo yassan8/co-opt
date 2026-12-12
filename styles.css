@@ -5287,15 +5287,6 @@ body.dark-mode .win-mdi-window:hover {
     gap: 12px;
 }
 
-.optimize-progress-eyebrow {
-    margin-bottom: 2px;
-    color: #64748b;
-    font-size: 10px;
-    font-weight: 700;
-    letter-spacing: 0.09em;
-    text-transform: uppercase;
-}
-
 .optimize-progress-heading h1,
 .optimize-progress-card-header h2 {
     margin: 0;
@@ -8302,8 +8293,8 @@ body.dark-mode .analysis-window-field select {
 
 .render-mouse-guide {
     position: absolute;
-    top: 10px;
-    right: 12px;
+    bottom: 14px;
+    right: 16px;
     display: grid;
     gap: 2px;
     padding: 4px 7px;
@@ -8314,6 +8305,11 @@ body.dark-mode .analysis-window-field select {
     line-height: 1.4;
     pointer-events: none;
     user-select: none;
+}
+
+/* Keep the guide above the centered scale in narrow layout windows. */
+@media (max-width: 560px) {
+    .render-mouse-guide { bottom: 50px; }
 }
 
 .render-window-commandbar {

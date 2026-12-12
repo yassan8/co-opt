@@ -4802,7 +4802,7 @@ try {
           try {
             const raw = (row?.param4 !== undefined && row?.param4 !== null) ? String(row.param4).trim() : '';
             const parsed = Math.floor(Number(raw));
-            if (Number.isFinite(parsed) && parsed >= 3) rayCount = Math.min(5000, parsed);
+            if (Number.isFinite(parsed) && parsed >= 3) rayCount = parsed;
           } catch (_) {}
 
           const fieldSetting = buildFieldSetting(objRow, objectIndex0);

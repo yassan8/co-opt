@@ -805,8 +805,7 @@ export async function showSpotDiagram(options: any = {}): Promise<void> {
         }
         
         const clampSpotRayCount = (value: number): number => {
-            // Keep spot tracing bounded to avoid runaway retries in high-angle systems.
-            return Math.max(1, Math.min(1001, Math.floor(Number(value) || 1)));
+            return Math.max(1, Math.floor(Number(value) || 1));
         };
         const clampSpotRingCount = (value: number): number => {
             return Math.max(1, Math.min(32, Math.floor(Number(value) || 1)));
@@ -1816,10 +1815,9 @@ export async function showThroughFocusSpotDiagram(options: any = {}): Promise<vo
         const surfaceId = Number.isInteger(options?.surfaceIndex)
             ? Number(options.surfaceIndex)
             : parseIntOr(surfaceSelect?.value, 0);
-        const rayCount = clamp(
-            Number.isInteger(options?.rayCount) ? Number(options.rayCount) : parseIntOr(rayCountInput?.value, 101),
+        const rayCount = Math.max(
             1,
-            20001
+            Number.isInteger(options?.rayCount) ? Number(options.rayCount) : parseIntOr(rayCountInput?.value, 101)
         );
         const ringCount = clamp(
             Number.isInteger(options?.ringCount) ? Number(options.ringCount) : parseIntOr(ringCountSelect?.value, 10),
@@ -2498,7 +2496,7 @@ export async function runSpotParityDiagnostics(options: any = {}): Promise<any> 
         : Math.max(0, opticalSystemRows.length - 1);
     const surfaceNumber = surfaceIndex + 1;
 
-    const rayCount = clamp(parseIntOr(options?.rayCount, 101), 9, 20001);
+    const rayCount = Math.max(9, parseIntOr(options?.rayCount, 101));
     const ringCount = clamp(parseIntOr(options?.ringCount, 10), 1, 64);
     const pattern = String(options?.pattern || getSpotDiagramPattern() || 'annular').toLowerCase() === 'grid'
         ? 'grid'
@@ -2760,7 +2758,7 @@ export async function showTransverseAberrationDiagram(options: any = {}): Promis
                 rayCount = inputValue;
             }
         }
-        rayCount = Math.max(9, Math.min(10001, Math.round(rayCount)));
+        rayCount = Math.max(9, Math.round(rayCount));
 
         const tableOpticalSystem = getTableOpticalSystem();
         const opticalSystemRows = getOpticalSystemRows(tableOpticalSystem);
@@ -3521,9 +3519,9 @@ export async function showAstigmatismDiagram(options: any = {}): Promise<void> {
         const rayCountFromOption = Number(options?.rayCount);
         const rayCountFromInput = Number(rayCountInput?.value);
         const rayCount = Number.isFinite(rayCountFromOption)
-            ? Math.max(9, Math.min(2001, Math.round(rayCountFromOption)))
+            ? Math.max(9, Math.round(rayCountFromOption))
             : (Number.isFinite(rayCountFromInput)
-                ? Math.max(9, Math.min(2001, Math.round(rayCountFromInput)))
+                ? Math.max(9, Math.round(rayCountFromInput))
                 : 101);
         const ringCountFromOption = Number(options?.ringCount);
         const ringCountFromInput = Number(ringCountInput?.value);

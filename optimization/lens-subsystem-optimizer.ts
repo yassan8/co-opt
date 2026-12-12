@@ -6,7 +6,7 @@ import { commitSubsystemChange, lensProjectRevision } from '../src/app/configura
 import { computeRequirementViolation } from '../analysis/tolerance-study';
 import { uiText } from '../src/shared/ui-language';
 import { preloadOptimizerWasmBridge } from '../rust-wasm/ts/optimization/optimizer-wasm-bridge';
-import { minimizeLensResiduals, subsystemVariables, variableScale } from './lens-variables';
+import { minimizeLensResiduals, subsystemVariables, variableScale, type LensFitOptions } from './lens-variables';
 import { connectedInputSignature } from '../analysis/connected-requirements';
 import { fitConnectedSystem } from './connected-lens-fit';
 import { scanInWorker } from '../src/app/connected-scan-evaluator';
@@ -30,7 +30,7 @@ function opticalInputs(project:SystemConfiguration,config:Configuration,group:Ro
   return JSON.stringify([project.activeConfigId,group,config.source,config.object,config.sourceSets,config.fieldSets,config.systemData,
     requirements(project,config).map(({current,status,score,_violation,_contribution,_lensEvaluationRevision,...spec})=>spec)]);
 }
-export async function optimizeLensSubsystem(groupId:string) {
+export async function optimizeLensSubsystem(groupId:string,progress?:(message:string)=>void,signal?:AbortSignal,options?:LensFitOptions) {
   if(running) throw Error('光学系の最適化を実行中です。');
   running=true;
   try {
@@ -60,24 +60,35 @@ export async function optimizeLensSubsystem(groupId:string) {
     });
     const scales=variables.map(v=>variableScale(group.rows[v.index],v.field,v.value));
     const initial=variables.map((v,i)=>v.value/scales[i]);
-    function residual(vector:number[]) {
+    let evaluations=0;
+    let lastYield=0;
+    async function residual(vector:number[]) {
+      progress?.(uiText("Evaluation")+" "+(++evaluations));
       variables.forEach((v,i)=>setEffectiveNumber(work.rows[v.index],v.field,vector[i]*scales[i]));
       resolvePickups(candidate);
       scope._runtimeCache=new Map();
-      return terms.map(({row,operands})=>{
+      const values:number[]=[];
+      for(const {row,operands} of terms){
         let worst=0;
         if(!operands.length) throw Error('設計要件の評価条件が空です。');
         for(const op of operands) {
+          if(performance.now()-lastYield>=32){
+            await new Promise<void>(resolve=>setTimeout(resolve,0));
+            lastYield=performance.now();
+          }
+          signal?.throwIfAborted();
           const current=scope.calculateOperandValue(op);
           if(!Number.isFinite(current) || row.operand.startsWith('SPOT_SIZE_') && (current>=1e9 || window.__cooptLastSpotSizeDebug?.ok===false))
             throw Error('設計要件を評価できません: '+row.operand);
           const error=Math.sign(current-Number(row.target))*computeRequirementViolation(row.op,current,row.target,row.tol);
           if(Math.abs(error)>Math.abs(worst)) worst=error;
         }
-        return worst*Math.sqrt(Number(row.weight??1));
-      });
+        values.push(worst*Math.sqrt(Number(row.weight??1)));
+      }
+      return values;
     }
-    const {before,score,x}=await minimizeLensResiduals(initial,residual,1e-5);
+    const {before,score,x}=await minimizeLensResiduals(initial,residual,1e-5,signal,options);
+    signal?.throwIfAborted();
     commitSubsystemChange(live=>{
       const active=live.configurations.find(c=>String(c.id)===String(live.activeConfigId));
       const next=active?.opticalSubsystems?.find(g=>g.id===groupId);
@@ -92,7 +103,7 @@ export async function optimizeLensSubsystem(groupId:string) {
   } finally {running=false;}
 }
 
-export async function optimizeConnectedLenses(groupId:string,progress?:(message:string)=>void,signal?:AbortSignal) {
+export async function optimizeConnectedLenses(groupId:string,progress?:(message:string)=>void,signal?:AbortSignal,options?:LensFitOptions) {
   if(running) throw Error('光学系の最適化を実行中です。');
   running=true;
   try {
@@ -109,7 +120,8 @@ export async function optimizeConnectedLenses(groupId:string,progress?:(message:
     let count=0;
     const output=(detail='')=>progress?.('接続系を評価中 '+count+detail);
     const result=await fitConnectedSystem(config,groupId,rows,scanInWorker((done,total)=>output(' · '+done+'/'+total+' 波長'),signal),
-      i=>{count=i;output();},signal);
+      i=>{count=i;output();},signal,options);
+    signal?.throwIfAborted();
     commitSubsystemChange(live=>{
       const active=live.configurations.find(c=>String(c.id)===String(live.activeConfigId));
       if(!active || String(active.id)!==String(config.id) || active.metadata?.locked || revision!==lensProjectRevision()

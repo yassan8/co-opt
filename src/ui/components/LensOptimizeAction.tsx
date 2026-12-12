@@ -3,7 +3,16 @@ import { getActiveConfiguration } from '../../../data/table-configuration';
 import { connectedSubsystems, type RowSubsystem } from '../../../data/optical-subsystems';
 import { uiText } from '../../shared/ui-language';
 
-export function LensOptimizeAction({group,disabled=false}:{group?:RowSubsystem;disabled?:boolean}) {
+import type { LensFitOptions } from '../../../optimization/lens-variables';
+
+interface ActionProps extends LensFitOptions {
+  group?:RowSubsystem;
+  disabled?:boolean;
+  onStart?:(controller:AbortController)=>void;
+  onProgress?:(message:string)=>void;
+  onFinish?:(status:"done"|"stopped"|"error",message:string)=>void;
+}
+export function LensOptimizeAction({group,disabled=false,onStart,onProgress,onFinish,maxIterations,onIteration}:ActionProps) {
   const [config,setConfig]=useState(getActiveConfiguration);
   const [chosen,setChosen]=useState('');
   const [busy,setBusy]=useState(false);
@@ -38,16 +47,26 @@ export function LensOptimizeAction({group,disabled=false}:{group?:RowSubsystem;d
       <option value="connected">{uiText('Connected optical systems')}</option><option value="single">{uiText('Selected optical system')}</option>
     </select></label>}
     <button type="button" disabled={busy||disabled||config.metadata?.locked} onClick={async()=>{
-      setBusy(true);setMessage('');
+      if(controller.current) return;
+      setBusy(true);
       const abort=new AbortController();
       controller.current=abort;
+      onStart?.(abort);
+      const report=(text:string)=>{setMessage(text);onProgress?.(text);};
+      report(uiText("Running"));
       try{
         const {optimizeLensSubsystem,optimizeConnectedLenses}=await import('../../../optimization/lens-subsystem-optimizer');
-        setMessage(connected?await optimizeConnectedLenses(selected.id,setMessage,abort.signal):await optimizeLensSubsystem(selected.id));
-      }catch(e){setMessage(e instanceof Error?e.message:String(e));}
+        const result=await (connected?optimizeConnectedLenses:optimizeLensSubsystem)(selected.id,report,abort.signal,{maxIterations,onIteration});
+        setMessage(result);
+        onFinish?.("done",result);
+      }catch(e){
+        const message=abort.signal.aborted?uiText("Stopped"):(e instanceof Error?e.message:String(e));
+        setMessage(message);
+        onFinish?.(abort.signal.aborted?"stopped":"error",message);
+      }
       finally{controller.current=null;setBusy(false);}
     }}>{uiText(connected?'Optimize connected optical systems':'Optimize selected optical system')}</button>
-    {busy && connected && <button type="button" onClick={()=>controller.current?.abort()}>{uiText('Cancel')}</button>}
+    {busy && !onStart && <button type="button" onClick={()=>controller.current?.abort()}>{uiText("Stop")}</button>}
     {message && <output>{message}</output>}
   </div>;
 }

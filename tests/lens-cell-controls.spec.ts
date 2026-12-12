@@ -47,6 +47,71 @@ test('aperture variables retain half sizes when projected into trace rows',()=>{
   expect(projected[3]).toMatchObject({_apertureWidth:6,_apertureHeight:6});
 });
 test.use({locale:'ja-JP'});
+
+test('LDE spacing and Undo update the visible surfaces and rays in each layout view', async ({ page }) => {
+  const { group, project } = fixture();
+  group.id = 'sequential';
+  await page.goto('./');
+  await page.waitForFunction(() => typeof window.__loadAllDataObjectIntoApp === 'function');
+  await page.evaluate(data => window.__loadAllDataObjectIntoApp(data, { filename: 'singlet.json' }), project);
+
+  await page.getByRole('menubar').getByRole('button', { name: '表示', exact: true }).click();
+  await page.getByRole('menu').getByRole('button', { name: '光学配置', exact: true }).click();
+  const layout = page.locator('iframe[data-coopt-window="render"]');
+  const cell = page.locator('.di-lens-body table:visible tbody tr').nth(1).locator('[data-column="Thickness (mm)"]');
+
+  // A surfaces-only pass can look correct before the ray pass restores old geometry.
+  // Observe both in the same frame, without switching views after an edit.
+  const geometry = () => layout.evaluate(frame => {
+    const w = (frame as HTMLIFrameElement).contentWindow;
+    const scene = w?.scene ?? w?.getScene?.();
+    const camera = w?.camera ?? w?.getCamera?.();
+    let imageZ = -Infinity;
+    let rayEndZ = -Infinity;
+    scene?.traverseVisible((node: any) => {
+      const positions = node.geometry?.attributes.position;
+      if (!positions || !node.layers.test(camera.layers)) return;
+      const data = node.userData;
+      const image = scene.userData.renderSectionAxis
+        ? data.type === 'surfaceProfile' && data.surfaceIndex === 4
+        : data.type === 'lensSurface' && data.surfaceIndex0 === 3;
+      if (image) imageZ = node.localToWorld(node.position.clone().fromBufferAttribute(positions, 0)).z;
+      if (data.rayType === 'crossBeam') {
+        const end = node.localToWorld(node.position.clone().fromBufferAttribute(positions, positions.count - 1));
+        rayEndZ = Math.max(rayEndZ, end.z);
+      }
+    });
+    return { axis: scene?.userData.renderSectionAxis ?? '3D', imageZ, rayEndZ };
+  });
+
+  for (const view of ['3D', 'Y-Z', 'X-Z']) {
+    const axis = view.replace('-', '');
+    const button = page.frameLocator('iframe[data-coopt-window="render"]').getByRole('button', { name: view, exact: true });
+    if (view !== '3D') await button.press('Enter');
+    await expect(button).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(geometry).toEqual({ axis, imageZ: 65, rayEndZ: 65 });
+    await cell.focus();
+    await cell.press('F2');
+    const input = cell.getByRole('textbox');
+    await input.fill('7');
+    await input.press('Enter');
+    await expect(cell).toHaveText('7');
+    await expect.poll(geometry).toEqual({ axis, imageZ: 67, rayEndZ: 67 });
+
+    if (view === 'X-Z') {
+      // A round trip must retain the edit, including when returning to 3D.
+      await page.frameLocator('iframe[data-coopt-window="render"]').getByRole('button', { name: '3D', exact: true }).press('Enter');
+      await expect.poll(geometry).toEqual({ axis: '3D', imageZ: 67, rayEndZ: 67 });
+      await button.press('Enter');
+      await expect.poll(geometry).toEqual({ axis, imageZ: 67, rayEndZ: 67 });
+    }
+
+    await page.getByRole('menubar').getByRole('button', { name: '編集', exact: true }).click();
+    await page.getByRole('menu').getByRole('button', { name: '元に戻す', exact: true }).click();
+    await expect(cell).toHaveText('5');
+    await expect.poll(geometry).toEqual({ axis, imageZ: 65, rayEndZ: 65 });
+  }
+});
 test('asphere coefficient reduces the real RMS spot error of the selected subsystem',async({page},info)=>{
   test.setTimeout(120000);
   const {group,project,config}=fixture();

@@ -1,6 +1,9 @@
 #![recursion_limit = "512"]
 
 mod pupil_transfer;
+mod optimizer_spot;
+mod optimizer_loop;
+mod requirements;
 
 use js_sys::{Float64Array, Function};
 use serde::{Deserialize, Serialize};
@@ -15360,25 +15363,16 @@ pub fn generate_centered_grid_offsets_flat(ray_count: usize, half_extent: f64) -
             break;
         }
 
-        let mut layer_points: Vec<(f64, f64)> = Vec::new();
-        for i in 0..grid_size {
-            for j in 0..grid_size {
-                let li = ((i as f64) - center).abs() as usize;
-                let lj = ((j as f64) - center).abs() as usize;
-                if li.max(lj) != layer {
-                    continue;
-                }
-                let u = if grid_size > 1 {
-                    ((i as f64) - center) * spacing
-                } else {
-                    0.0
-                };
-                let v = if grid_size > 1 {
-                    ((j as f64) - center) * spacing
-                } else {
-                    0.0
-                };
-                layer_points.push((u, v));
+        // Visit only this square's perimeter, preserving the previous i/j
+        // ordering and tie-breaks even for a partially filled outer layer.
+        let lo = max_layer - layer;
+        let hi = max_layer + layer;
+        let mut layer_points = Vec::with_capacity((8 * layer).max(1));
+        for i in lo..=hi {
+            let u = (i as f64 - center) * spacing;
+            let step = if i == lo || i == hi { 1 } else { hi - lo };
+            for j in (lo..=hi).step_by(step) {
+                layer_points.push((u, (j as f64 - center) * spacing));
             }
         }
 

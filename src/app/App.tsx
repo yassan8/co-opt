@@ -1,4 +1,5 @@
 import { readOpticalWorkerMode, setOpticalWorkerMode, subscribeOpticalWorkerMode, withOptimizerWorkerMode } from '../shared/optical-worker-mode';
+import { lensPreviewEvent, receiveLensPreview, type LensPreviewUpdate } from './optimizer-lens-preview';
 import { trackAnalysisRun } from '../shared/analysis-result';
 import { WIN_ANALYSIS_GROUPS, WIN_ANALYSIS_ITEMS } from './analysis-menu';
 import { traversePrescription } from '../../optical/traverse-prescription';
@@ -82,9 +83,10 @@ import {
   loadOptimizeRayGridSize,
   OPTIMIZE_RAY_GRID_SIZES,
   saveOptimizeRayGridSize,
+  sanitizeOptimizeRayGridSize,
   type OptimizeRayGridSize,
 } from "../../ui/optimization-settings-storage.ts";
-import { getRustRayTracingWasmSync } from "../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts";
+import { getRustRayTracingWasmSync, preloadRustRayTracingWasm } from "../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts";
 import {
   calculateOptimizeConsoleImprovement,
   formatOptimizeConsoleCell,
@@ -778,6 +780,7 @@ function buildRenderLegacyCrossRayCacheKey(
     effectiveRayCount,
     Number(primaryWavelength || 0).toFixed(6),
     requestedPupilSamplingMode || '',
+    getRustRayTracingWasmSync() ? 'rust' : 'ts',
     hasExactImageHeightRows ? RENDER_IMAGEHEIGHT_EXACT_CROSS_CACHE_VERSION : '',
   ].join('#');
 }
@@ -4150,6 +4153,45 @@ function OpticalWorkerSetting() {
   );
 }
 
+function OptimizeRayGrid({ value, onChange, disabled = false, run = false }: {
+  value: number; onChange: (size: number) => void; disabled?: boolean; run?: boolean;
+}) {
+  const [custom, setCustom] = useState(false);
+  const [draft, setDraft] = useState('');
+  const label = uiText("Optimize Ray Grid Size");
+  const valid = (size: number) => Number.isInteger(size) && size >= 4 && Number.isSafeInteger(size * size);
+  const commit = () => {
+    if (valid(Number(draft))) onChange(Number(draft));
+    setCustom(false);
+  };
+  if (custom) return (
+    <input type="number" min={4} step={1} aria-label={label} autoFocus disabled={disabled}
+      value={draft} onFocus={e => e.target.select()} onChange={e => setDraft(e.target.value)}
+      onBlur={commit} onKeyDown={e => {
+        if (e.key === 'Enter' || e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          if (e.key === 'Escape') setCustom(false);
+          else if (e.currentTarget.reportValidity()) commit();
+        }
+      }} required />
+  );
+  const sizes: readonly number[] = OPTIMIZE_RAY_GRID_SIZES;
+  return (
+    <select data-coopt-optimize-grid={run ? '' : undefined} aria-label={label} value={value}
+      disabled={disabled} onChange={e => {
+        if (e.target.value === 'custom') {
+          setDraft(String(value));
+          setCustom(true);
+        } else onChange(Number(e.target.value));
+      }}>
+      {sizes.map(size => <option key={size} value={size}>{size} × {size}</option>)}
+      {!sizes.includes(value) && <option value={value}>{value} × {value}</option>}
+      <option value="custom">{uiText("Custom")}…</option>
+    </select>
+  );
+}
+
 function DesktopSettingsPage() {
   const editorDigits=useEditorDecimalPlaces();
   const language = useUiLanguage();
@@ -4340,15 +4382,7 @@ function DesktopSettingsPage() {
         </div>
         <label className="settings-field-row">
           <span>{uiText("Ray grid")}</span>
-          <select
-            aria-label={uiText("Optimize Ray Grid Size")}
-            value={optimizeRayGridSize}
-            onChange={e => handleOptimizeRayGridSizeChange(e.target.value)}
-          >
-            {OPTIMIZE_RAY_GRID_SIZES.map(size => (
-              <option key={size} value={size}>{size}x{size}</option>
-            ))}
-          </select>
+            <OptimizeRayGrid value={optimizeRayGridSize} onChange={n => handleOptimizeRayGridSizeChange(String(n))} />
         </label>
 
         <div className="settings-section-title">{uiText("Analysis Defaults")}</div>
@@ -4656,7 +4690,7 @@ export default function App() {
   const [renderOpticalRayCount, setRenderOpticalRayCount] = useState<number>(() => {
     try {
       const stored = Math.round(Number(localStorage.getItem(RENDER_OPTICAL_RAY_COUNT_STORAGE_KEY) ?? 9));
-      return Number.isFinite(stored) ? Math.max(1, Math.min(512, stored)) : 9;
+      return Number.isFinite(stored) ? Math.max(1, stored) : 9;
     } catch (_) {
       return 9;
     }
@@ -4925,7 +4959,7 @@ export default function App() {
       if (valid(run.height)) defaults.height = run.height;
       defaults.inequalityConstraints = run.inequalityConstraints === true;
       if (typeof run.autoRender === 'boolean') defaults.autoRender = run.autoRender;
-      if (OPTIMIZE_RAY_GRID_SIZES.includes(run.grid)) defaults.grid = run.grid;
+      if (valid(run.grid) && sanitizeOptimizeRayGridSize(run.grid) === run.grid) defaults.grid = run.grid;
     } catch { /* Legacy standalone window without a host. */ }
     return defaults;
   });
@@ -5407,6 +5441,9 @@ export default function App() {
       const hasStoredImageHeightTarget = storedTarget
         && Number.isFinite(Number(storedTarget.x))
         && Number.isFinite(Number(storedTarget.y));
+      // A saved field can omit position. Use the field editor's default on
+      // live redraws too, so an axial field still produces rays after an edit.
+      if (!posNorm && !hasStoredImageHeightTarget) return { ...row, position: 'Angle' };
       if (posNorm !== 'imageheight' && !hasStoredImageHeightTarget) return row;
       try {
         return preserveRenderImageHeightRow(row, Number(row?.objectIndex) || 0, opticalSystemRows, primaryWavelength, conjugateType);
@@ -6530,6 +6567,13 @@ export default function App() {
       try {
         const w = window as any;
         const g = (typeof globalThis !== 'undefined') ? (globalThis as any) : null;
+        // The layout owns its own redraw queue. A second, timed host override can
+        // restore the previous edit between the surface pass and ray tracing.
+        if (isRenderWindowMode && typeof w.__cooptRenderWindowRedraw === 'function') {
+          if (systemConfig) w.__cooptPendingRenderSystemConfig = systemConfig;
+          void w.__cooptRenderWindowRedraw(rows, syncStamp, objectRows);
+          return;
+        }
         const activeRenderSyncLease = g?.__cooptRenderSyncLease;
         const hasActiveRenderSyncLease = !!activeRenderSyncLease && typeof activeRenderSyncLease === 'object';
         const prevRunning = hasActiveRenderSyncLease
@@ -6611,7 +6655,7 @@ export default function App() {
         const senderId = String(payload?.senderId ?? '').trim();
         if (senderId && senderId === currentRenderSyncSenderId) return;
         const stamp = String(payload?.ts ?? payload?.token ?? '');
-        if (stamp && stamp === readHandledRenderSyncStamp()) return;
+        if (stamp && (stamp === readHandledRenderSyncStamp() || stamp === renderPendingSyncStampRef.current)) return;
         const rows = Array.isArray(payload?.rows) ? payload.rows : [];
         const objectRows = Array.isArray(payload?.objectRows) ? payload.objectRows : undefined;
         const systemConfig = payload?.systemConfig && typeof payload.systemConfig === 'object' ? payload.systemConfig : undefined;
@@ -6624,8 +6668,7 @@ export default function App() {
         const stamp = String(payload?.ts ?? payload?.token ?? '');
         if (stamp && stamp === lastOptimizeProgressStamp) return;
         if (stamp) lastOptimizeProgressStamp = stamp;
-        // Progress messages are display-only for the host. The final done/stop
-        // result snapshot is the single owner of Req/Render/table/config updates.
+        if (payload?.lensPreview) receiveLensPreview(payload.lensPreview);
       } catch (_) {}
     };
 
@@ -6781,7 +6824,7 @@ export default function App() {
         (window as any).__cooptPerfReset = undefined;
       }
     };
-  }, [isOptimizeWindowMode]);
+  }, [isOptimizeWindowMode, isRenderWindowMode]);
   const isSettingsWindowMode = (() => {
     try {
       const url = new URL(window.location.href);
@@ -7671,6 +7714,8 @@ const collectLegacyCrossRays = async (
   };
 
   const drawCrossSectionView = async (axis: 'YZ' | 'XZ', requestId?: number, redrawOptions?: RenderRedrawOptions): Promise<boolean> => {
+    if (!getRustRayTracingWasmSync()) await preloadRustRayTracingWasm();
+    if (!isLatestRenderDrawRequest(requestId)) return false;
     const w = window as any;
     const timingStages: RenderTimingStage[] = [];
     const blockPerfBefore = readCooptPerfCounters();
@@ -8018,6 +8063,8 @@ const collectLegacyCrossRays = async (
   };
 
   const drawRender3DView = async (startupStages?: RenderTimingStage[], requestId?: number, redrawOptions?: RenderRedrawOptions): Promise<boolean> => {
+    if (!getRustRayTracingWasmSync()) await preloadRustRayTracingWasm();
+    if (!isLatestRenderDrawRequest(requestId)) return false;
     const w = window as any;
     const hostWindow = getRenderHostWindow();
     const timingStages: RenderTimingStage[] = Array.isArray(startupStages) ? [...startupStages] : [];
@@ -8915,15 +8962,10 @@ const collectLegacyCrossRays = async (
                 await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
               } catch (_) {}
             }
-            const redrawOptions: RenderRedrawOptions = renderViewModeRef.current === '3D'
-              ? { useLiveRayCount: true }
-              : {
-                  quickInitialRayCount: Math.min(3, Math.max(1, Number(getLiveRenderRayCount(renderRayCountRef.current) || 1))),
-                  scheduleFullRayPass: true,
-                  useLiveRayCount: true,
-                  skipRayGeneration: true,
-                };
-            const redrawOk: any = await redrawCurrentRenderView(undefined, undefined, redrawRequestId, redrawOptions);
+            // Coalesce edits received before this frame. Draw surfaces and rays
+            // together from the same accepted rows in all three views.
+            if (renderPendingRowsRef.current) continue;
+            const redrawOk = await redrawCurrentRenderView(undefined, undefined, redrawRequestId, { useLiveRayCount: true });
             if (queuedSyncStamp && redrawOk !== false) {
               try { w.__cooptLastRenderSyncStamp = queuedSyncStamp; } catch (_) {}
               if (String(renderPendingSyncStampRef.current ?? '').trim() === queuedSyncStamp) {
@@ -9038,6 +9080,8 @@ const collectLegacyCrossRays = async (
       void (async () => {
         try {
           const stamp = String((data as any).ts ?? (data as any).token ?? '');
+          // The same edit may also have arrived via the storage event.
+          if (stamp && (stamp === renderPendingSyncStampRef.current || stamp === w.__cooptLastRenderSyncStamp)) return;
           const systemConfig = (data as any).systemConfig && typeof (data as any).systemConfig === 'object'
             ? (data as any).systemConfig
             : null;
@@ -10094,7 +10138,20 @@ const collectLegacyCrossRays = async (
         }
       } catch (_) {}
 
+      const previewRunId = crypto.randomUUID();
+      const sendLensPreview = (update: LensPreviewUpdate) => {
+        hostWindow.dispatchEvent(new CustomEvent(lensPreviewEvent, { detail: update }));
+        if (hostWindow === w && isTauriRuntime()) {
+          // The standalone desktop optimizer has no DOM access to its host.
+          void import('@tauri-apps/api/event').then(({ emitTo }) =>
+            emitTo('main', 'coopt-optimize-progress', { ts: crypto.randomUUID(), lensPreview: update })
+          ).catch(error => console.warn('[Optimize] Could not send lens preview', error));
+        }
+      };
+      const clearLensPreview = () => sendLensPreview({ runId: previewRunId, phase: 'end' });
       try {
+        sendLensPreview({ runId: previewRunId, phase: 'start' });
+        window.addEventListener('pagehide', clearLensPreview);
         let tsAcceptCount = 0;
         let tsRejectCount = 0;
         let sqpAcceptedSteps = 0;
@@ -10244,7 +10301,7 @@ const collectLegacyCrossRays = async (
           return Array.isArray(rowsForRender) ? (cloneJsonLocal(rowsForRender) || rowsForRender) : [];
         };
 
-        const performRenderSync = async (rowsForRender: any[], options?: { finalizeAutoSemidia?: boolean; force?: boolean }) => {
+        const performRenderSync = async (rowsForRender: any[], options?: { finalizeAutoSemidia?: boolean; force?: boolean; systemConfig?: any }) => {
           if (!optAutoRenderOnAccept && options?.force !== true) return;
 
           const renderRows = await materializeAutoImageSemidiaForRender(rowsForRender, options?.finalizeAutoSemidia === true);
@@ -10269,7 +10326,7 @@ const collectLegacyCrossRays = async (
           // where hostWindow === w and direct DOM access is impossible).
           const payloadToken = `${Date.now()}-${++renderSyncSequence}`;
           const objectRows = getRenderObjectRows(hostWindow as any, renderRows);
-          const systemConfig = (() => {
+          const systemConfig = options?.systemConfig ?? (() => {
             try {
               const cfg = getSystemConfigFromWindow(hostWindow as any);
               return cfg && typeof cfg === 'object' ? (cloneJson(cfg) || cfg) : null;
@@ -10610,9 +10667,7 @@ const collectLegacyCrossRays = async (
                 }
               }
             } catch (_) {}
-            // Keep live progress local to this window. Updating the host Req/Render
-            // during optimization creates competing state writers; final done/stop
-            // snapshot application below is the only host-facing update path.
+            // The saved design and its undo entry are applied only when the run finishes.
             const snap = getRequirementTableScoreSnapshot();
             const progressBestScore = Number(ev?.best);
             const snapshotScore = getRequirementSnapshotScore(requirementSnapshots);
@@ -10711,7 +10766,16 @@ const collectLegacyCrossRays = async (
               else sqpRejectedSteps++;
             }
             const acceptedRows = Array.isArray(ev?.rows) ? ev.rows : [];
-            if (optAutoRenderOnAccept
+            const isSqp = progressMethod === 'kkt-sqp' || progressMethod === 'kkt';
+            let acceptedRender: Promise<void> | undefined;
+            // A new best also emits an 'accept' hint. Only the completed iteration owns the preview.
+            if (isSqp && phaseLower === 'iter' && ev.accepted && ev.acceptedSystemConfig) {
+              const configurations = ev.acceptedSystemConfig.configurations.map(({ id, opticalSubsystems }) => ({ id, opticalSubsystems }));
+              sendLensPreview({ runId: previewRunId, phase: 'accepted', configurations });
+              if (optAutoRenderOnAccept && acceptedRows.length) {
+                acceptedRender = performRenderSync(acceptedRows, { systemConfig: ev.acceptedSystemConfig });
+              }
+            } else if (!isSqp && optAutoRenderOnAccept
               && acceptedRows.length > 0
               && (phaseLower === 'accept' || ev?.accepted === true)) {
               const now = Date.now();
@@ -10764,6 +10828,7 @@ const collectLegacyCrossRays = async (
                 ? tsBestRequirementScore
                 : prev.bestRequirementScore,
             }));
+            return acceptedRender;
             },
           });
         } finally {
@@ -11280,6 +11345,8 @@ const collectLegacyCrossRays = async (
           percent: Math.min(99, Math.max(0, Number(prev.percent) || 0)),
         }));
       } finally {
+        window.removeEventListener('pagehide', clearLensPreview);
+        clearLensPreview();
         try {
           delete w.__cooptPreferRuntimeSystemConfig;
           delete w.__cooptSystemConfig;
@@ -11457,10 +11524,7 @@ const collectLegacyCrossRays = async (
       <div className="optimize-progress-page">
         <header className="optimize-progress-header">
           <div className="optimize-progress-heading">
-            <div>
-              <div className="optimize-progress-eyebrow">{uiText("Optimizer")}</div>
-              <h1>{uiText("Optimize Progress")}</h1>
-            </div>
+            <h1>{uiText("Optimize Progress")}</h1>
             <span className={`optimize-progress-status${optimizeStatusClass}`}>{optimizeStatusLabel}</span>
           </div>
           <div className="optimize-progress-track-row">
@@ -11561,10 +11625,7 @@ const collectLegacyCrossRays = async (
             </label>
             <label className="optimize-progress-field">
               <span>{uiText("Optimize Ray Grid Size")}</span>
-              <select data-coopt-optimize-grid="" value={optRunGrid} disabled={optRunning}
-                onChange={e => setOptRunGrid(Number(e.target.value) as OptimizeRayGridSize)}>
-                {OPTIMIZE_RAY_GRID_SIZES.map(size => <option key={size} value={size}>{size} × {size}</option>)}
-              </select>
+              <OptimizeRayGrid run value={optRunGrid} disabled={optRunning} onChange={setOptRunGrid} />
             </label>
             {optMethod === 'kkt-sqp' && <label className="optimize-progress-toggle is-wide">
               <input type="checkbox" checked={optInequalityConstraints} disabled={optRunning} onChange={e => setOptInequalityConstraints(e.target.checked)} />
@@ -11714,11 +11775,10 @@ const collectLegacyCrossRays = async (
                 id="analysis-astig-ray-count"
                 value={astigRayCount}
                 min={9}
-                max={2001}
                 onValueChange={(value) => {
                   const parsed = Number(value);
                   if (!Number.isFinite(parsed)) return;
-                  setAstigRayCount(Math.max(9, Math.min(2001, Math.round(parsed))));
+                  setAstigRayCount(Math.max(9, Math.round(parsed)));
                 }}
               />
               <label className="analysis-window-field" htmlFor="analysis-astig-point-count"><span>{uiText("Field samples")}</span>
@@ -11818,6 +11878,17 @@ const collectLegacyCrossRays = async (
   if (isRenderWindowMode) {
     const handleRenderDraw = async () => {
       try {
+        // Switching back to 3D must use the same live design as the sections.
+        // Reloading the iframe tables here would discard in-progress SQP values.
+        const activeRows = renderActiveRowsRef.current;
+        if (renderDesignIntentLiveSync && activeRows?.length) {
+          renderViewModeRef.current = '3D';
+          setRenderViewMode('3D');
+          refreshRenderLensTargets(activeRows);
+          ensureRenderCanvasAttached();
+          await redrawCurrentRenderView('3D', undefined, beginRenderDrawRequest(), { useLiveRayCount: true });
+          return;
+        }
         const w = window as any;
         const startupStages: RenderTimingStage[] = [];
         try {
@@ -12235,14 +12306,13 @@ const collectLegacyCrossRays = async (
               id="render-ray-count"
               type="number"
               min={renderUsesOpticalSystem ? 1 : 6}
-              max={renderUsesOpticalSystem ? 512 : undefined}
               step={1}
               value={renderUsesOpticalSystem ? renderOpticalRayCount : renderRayCount}
               onChange={(e) => {
                 const parsed = Number.parseInt(e.target.value, 10);
                 if (!Number.isFinite(parsed)) return;
                 if (renderUsesOpticalSystem) {
-                  setRenderOpticalRayCount(Math.max(1, Math.min(512, parsed)));
+                  setRenderOpticalRayCount(Math.max(1, parsed));
                 } else {
                   setRenderRayCount(Math.max(6, parsed));
                 }
@@ -12865,7 +12935,7 @@ const collectLegacyCrossRays = async (
   };
 
   const openOptimizeMdiWindow = () => {
-    openMdiAuxWindow('optimize', 'Optimize Progress', buildMdiModeUrl('optimize'), { width: 620, height: 680, x: 200, y: 80 });
+    openMdiAuxWindow('optimize', 'Optimize', buildMdiModeUrl('optimize'), { width: 620, height: 680, x: 200, y: 80 });
   };
 
   const focusSystemConsoleWindow = () => {
