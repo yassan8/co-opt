@@ -11871,45 +11871,28 @@ export async function runOptimizationMVP(options = {}) {
       let bestScoreXSnapshot = bestX.slice();
       let currentX = bestX.slice();
 
+      // The optimizer vector and its IDs share one order. This helper also runs
+      // outside the iteration body, e.g. when restoring a rejected trial.
       const applyXToDesignState = (x: number[] | null | undefined) => {
-        if (!Array.isArray(x)) return false;
-        try {
-          for (let k = 0; k < n && k < x.length; k++) {
-            if (jointState && varIds && k < varIds.length) {
-              setJointDesignVariableValue(jointState, varIds[k], x[k]);
-            } else if (activeCfg && varIds && k < varIds.length) {
-              setDesignVariableValue(activeCfg, varIds[k], x[k]);
-            }
-          }
-          try {
-            const activeId = String(jointState?.activeConfigId ?? activeConfigId ?? '').trim();
-            const activeBlocks = activeId && jointState?.groupsByConfigId ? jointState.groupsByConfigId[activeId] : null;
-            if (Array.isArray(activeBlocks)) updateActivePrescriptionOverride(activeBlocks);
-          } catch (_) {}
-          return true;
-        } catch (_) {
-          return false;
+        if (!Array.isArray(x) || x.length !== varIds.length || !x.every(Number.isFinite)) {
+          throw new Error('Invalid optimizer design vector (expected ' + varIds.length + ' finite values)');
         }
+        for (let k = 0; k < varIds.length; k++) {
+          if (!setJointDesignVariableValue(jointState, varIds[k], x[k])) {
+            throw new Error('Unable to apply optimizer variable ' + varIds[k]);
+          }
+        }
+        bumpOptimizerProfileCount('kktDesignWrites');
+        return true;
       };
 
-      const withAppliedXSnapshot = (x: number[], evalResult: any) => {
-        if (!evalResult || !Array.isArray(x) || x.length === 0) return evalResult;
-        const savedX = Array.isArray(currentX) ? currentX.slice() : null;
-        try {
-          if (!applyXToDesignState(x)) return evalResult;
-          return {
-            ...evalResult,
-            blocksSnapshot: snapshotGroupsByConfigId(groupsByConfigId),
-            assemblySnapshot: snapshotAssemblyByConfigId(assemblyByConfigId),
-          };
-        } catch (_) {
-          return evalResult;
-        } finally {
-          try {
-            if (savedX && savedX.length > 0) applyXToDesignState(savedX);
-          } catch (_) {}
-        }
-      };
+      // Each caller has already applied the vector. Capture both parts together
+      // without overwriting the same coefficients again during snapshot/restore.
+      const snapshotAppliedDesign = (evaluation: any) => ({
+        ...evaluation,
+        blocksSnapshot: snapshotGroupsByConfigId(groupsByConfigId),
+        assemblySnapshot: snapshotAssemblyByConfigId(assemblyByConfigId),
+      });
 
       restoreBestStateAndPersist = (sourceEval: any) => {
         try {
@@ -12480,7 +12463,7 @@ export async function runOptimizationMVP(options = {}) {
             applyXToDesignState(probeBestX);
             const seededEval = evalCompositeFromRequirementsProfiled();
             if (seededEval) {
-              const seededEvalWithSnapshot = withAppliedXSnapshot(probeBestX, seededEval);
+              const seededEvalWithSnapshot = snapshotAppliedDesign(seededEval);
               bestEval = seededEvalWithSnapshot;
               bestScore = Number.isFinite(Number(seededEvalWithSnapshot.score)) ? Number(seededEvalWithSnapshot.score) : bestScore;
               recordEval(seededEvalWithSnapshot);
@@ -12623,10 +12606,7 @@ export async function runOptimizationMVP(options = {}) {
             bestScoreBlocksSnapshot = null;
             applyXToDesignState(currentX);
             samplingTransitionEval = await evalSQPAtX(currentX);
-            const rebasedEval = withAppliedXSnapshot(
-              currentX,
-              kktEvaluationToComposite(samplingTransitionEval),
-            );
+            const rebasedEval = snapshotAppliedDesign(kktEvaluationToComposite(samplingTransitionEval));
             recordEval(rebasedEval);
             bestX = currentX.slice();
             bestScoreXSnapshot = currentX.slice();
@@ -13802,13 +13782,7 @@ export async function runOptimizationMVP(options = {}) {
               && bestScore >= softRestartBestScore - restartBestTolerance;
             if (consecutiveRestarts >= 2 && noGainSinceRestart) {
               currentX = bestX.slice();
-              for (let k = 0; k < n; k++) {
-                if (jointState && varIds && k < varIds.length) {
-                  setJointDesignVariableValue(jointState, varIds[k], currentX[k]);
-                } else if (activeCfg && varIds && k < varIds.length) {
-                  setDesignVariableValue(activeCfg, varIds[k], currentX[k]);
-                }
-              }
+              applyXToDesignState(currentX);
               break;
             }
             softRestartBestScore = bestScore;
@@ -13901,11 +13875,7 @@ export async function runOptimizationMVP(options = {}) {
 
           // 【追加】ステップがアクセプトされた時点で、実際に設計変数をセット
           // これにより、UIが現在値を認識できるようになる
-          for (let k = 0; k < n; k++) {
-            if (jointState && varIds && k < varIds.length) {
-              setJointDesignVariableValue(jointState, varIds[k], currentX[k]);
-            }
-          }
+          applyXToDesignState(currentX);
           
           const acceptedPredictedReduction = predictedReductionForStep(acceptedDxStep || dx.map(v => acceptedAlpha * v));
           const acceptedActualReduction = Number.isFinite(cost0) && Number.isFinite(acceptedCost)
@@ -13963,7 +13933,7 @@ export async function runOptimizationMVP(options = {}) {
           lastAcceptedScore = currentScore;
 
           const prevBestEval = getBestScoreEvalSoFar();
-          const currentEvalWithSnapshot = withAppliedXSnapshot(currentX, currentEval);
+          const currentEvalWithSnapshot = snapshotAppliedDesign(currentEval);
           recordEval(currentEvalWithSnapshot);
           const prevBestScore = bestScore;
           const acceptedViolationVector = (acceptedConstraintEval.constraints || []).map(c => Math.max(0, c));
@@ -14037,7 +14007,7 @@ export async function runOptimizationMVP(options = {}) {
               resetSqpBfgsState();
 
               const materialEval = evalStateKKT();
-              const materialEvalWithSnapshot = withAppliedXSnapshot(currentX, materialEval);
+              const materialEvalWithSnapshot = snapshotAppliedDesign(materialEval);
               recordEval(materialEvalWithSnapshot);
               lastAcceptedScore = materialEvalWithSnapshot?.score ?? lastAcceptedScore;
 
@@ -14103,13 +14073,7 @@ export async function runOptimizationMVP(options = {}) {
           }
 
           currentX = clampToBounds(restartX);
-          for (let k = 0; k < n; k++) {
-            if (jointState && varIds && k < varIds.length) {
-              setJointDesignVariableValue(jointState, varIds[k], currentX[k]);
-            } else if (activeCfg && varIds && k < varIds.length) {
-              setDesignVariableValue(activeCfg, varIds[k], currentX[k]);
-            }
-          }
+          applyXToDesignState(currentX);
           // 【高速化】設計変数が変わったので受理時 composite キャッシュを無効化
           iterAcceptedCompositeEval = null;
 
@@ -14232,13 +14196,7 @@ export async function runOptimizationMVP(options = {}) {
               return v + sign * highViolJitterScale * scale;
             });
             currentX = clampToBounds(restartX);
-            for (let k = 0; k < n; k++) {
-              if (jointState && varIds && k < varIds.length) {
-                setJointDesignVariableValue(jointState, varIds[k], currentX[k]);
-              } else if (activeCfg && varIds && k < varIds.length) {
-                setDesignVariableValue(activeCfg, varIds[k], currentX[k]);
-              }
-            }
+            applyXToDesignState(currentX);
             lmDamp = Math.max(1e-3, lmDamp);
             mu = Math.max(1, mu * 0.5);
             forceJacobianRefreshNextIter = true;
@@ -14263,13 +14221,7 @@ export async function runOptimizationMVP(options = {}) {
           && iter > 20;
         if (shouldRollbackToBest) {
           currentX = bestX.slice();
-          for (let k = 0; k < n; k++) {
-            if (jointState && varIds && k < varIds.length) {
-              setJointDesignVariableValue(jointState, varIds[k], currentX[k]);
-            } else if (activeCfg && varIds && k < varIds.length) {
-              setDesignVariableValue(activeCfg, varIds[k], currentX[k]);
-            }
-          }
+          applyXToDesignState(currentX);
           mu = Math.max(1, mu * 0.3);
           lmDamp = Math.max(1e-3, lmDamp);
           forceJacobianRefreshNextIter = true;

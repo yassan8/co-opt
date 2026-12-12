@@ -206,6 +206,18 @@ test('Qcon optimization completes in local Edge without losing its run inputs', 
   expect(measurement.profile?.counts?.rustIterations).toBe(measurement.profile?.counts?.kktIterCount);
   expect(measurement.profile?.counts?.rustFdColumns).toBeGreaterThan(0);
   expect(measurement.profile?.counts?.rustTrialChecks).toBeGreaterThan(0);
+  // A successful score alone cannot detect a swallowed write failure.
+  expect(measurement.profile?.counts?.kktDesignWrites).toBeGreaterThan(0);
+  const coefficients = await page.evaluate(() => {
+    const project = JSON.parse(localStorage.getItem('systemConfigurations')!);
+    const cfg = project.configurations.find((c: any) => String(c.id) === String(project.activeConfigId));
+    return cfg.opticalSubsystems.flatMap((group: any) => group.rows
+      .filter((r: any) => r.surfType === 'Qcon')
+      .flatMap((r: any) => [r.coef1, r.coef2, r.coef3]));
+  });
+  expect(coefficients).toHaveLength(6);
+  expect(coefficients.every((c: unknown) => c !== '' && c != null && Number.isFinite(Number(c)))).toBe(true);
+  expect(coefficients.some((c: unknown) => Number(c) !== 0)).toBe(true);
   expect(measurement.score).toBeLessThan(requestedIterations >= 5 ? 100 : requestedIterations >= 2 ? 400 : 850);
   expect(measurement.spot?.preparedGenerationMs).toBeLessThan(1_000);
   expect(measurement.profile?.totalMs).toBeLessThan(requestedIterations * 16_000);
