@@ -1,0 +1,499 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>焦点・瞳・倍率の評価項目 · co-opt Manual</title><link rel="alternate" hreflang="en" href="../en/operand-paraxial.html">
+<link rel="icon" type="image/svg+xml" href="../co-opt-logo.svg"><link rel="stylesheet" href="../manual.css"><script src="../manual.js" defer></script></head><body>
+<a class="skip" href="#main">本文へ</a><header><a class="brand" href="index.html"><img class="manual-logo" src="../co-opt-logo.svg" width="40" height="40" alt=""><span>co-opt <span class="manual-word">Manual</span></span></a><nav class="languages" aria-label="Language"><a lang="ja" hreflang="ja" href="../ja/operand-paraxial.html" aria-current="page">日本語</a><a lang="en" hreflang="en" href="../en/operand-paraxial.html" data-language-link>English</a></nav><a class="app" href="../../">co-opt を開く ↗</a></header>
+<div class="layout"><aside><nav aria-label="目次"><a class="toc" href="index.html">目次</a><details ><summary>はじめに・基本操作</summary><ul><li><a href="start.html">co-optを開く</a></li><li><a href="workspace.html">画面とウィンドウの操作</a></li><li><a href="settings.html">言語・テーマ・基準設定</a></li><li><a href="files.html">ファイルを開く・保存する</a></li><li><a href="commands.html">システムコンソールとコマンド</a></li></ul></details><details ><summary>光学系を作成する</summary><ul><li><a href="configurations.html">構成の作成と比較</a></li><li><a href="lens-editor.html">レンズデータエディタと光学系の接続</a></li><li><a href="extended-editor.html">拡張データエディタ</a></li><li><a href="source.html">光源と波長</a></li><li><a href="field.html">視野</a></li><li><a href="singlet.html">単レンズの入力と確認</a></li><li><a href="render.html">光線図と断面表示</a></li><li><a href="requirements.html">設計要件と評価条件</a></li><li><a href="patent.html">パテントデータの読み込み（試験版）</a></li><li><a href="system-data.html">光学系データと近軸量</a></li></ul></details><details ><summary>光学性能を解析する</summary><ul><li><a href="spot.html">スポットダイアグラム</a></li><li><a href="spherical.html">球面収差</a></li><li><a href="astigmatism.html">非点収差と像面湾曲</a></li><li><a href="lateral-color.html">倍率色収差</a></li><li><a href="transverse.html">横収差</a></li><li><a href="integrated.html">総合収差図</a></li><li><a href="distortion.html">歪曲収差</a></li><li><a href="grid-distortion.html">格子歪曲</a></li><li><a href="opd-fan.html">光路差ファン</a></li><li><a href="wavefront.html">波面マップとゼルニケ係数</a></li><li><a href="psf.html">点像分布関数（PSF）</a></li><li><a href="mtf.html">変調伝達関数（MTF）</a></li><li><a href="field-mtf.html">視野別MTF</a></li><li><a href="focus-spot.html">スルーフォーカススポット</a></li><li><a href="focus-mtf.html">スルーフォーカスMTF</a></li><li><a href="field-psf.html">視野別PSF</a></li><li><a href="image-simulation.html">結像シミュレーション</a></li></ul></details><details ><summary>最適化と設計評価</summary><ul><li><a href="optimization.html">最適化</a></li><li><a href="sensitivity.html">感度解析</a></li><li><a href="tolerance.html">公差解析</a></li></ul></details><details ><summary>干渉・分岐光路・回折格子</summary><ul><li><a href="routes.html">物理部品と分岐光路</a></li><li><a href="interference.html">干渉信号とマイケルソン干渉計</a></li><li><a href="broadband.html">広帯域光源とサンプリング</a></li><li><a href="gratings.html">反射型回折格子とRCWA</a></li><li><a href="detector.html">検出器信号と高さ復元</a></li></ul></details><details ><summary>計算の基礎</summary><ul><li><a href="units.html">単位と座標系</a></li><li><a href="ray-trace.html">光線追跡・屈折・反射</a></li><li><a href="comparison.html">計算条件と結果の比較</a></li></ul></details><details ><summary>ファイル形式</summary><ul><li><a href="project-json.html">設計JSONの構造と読み込み順</a></li><li><a href="source-fields-json.html">光源・視野のJSON</a></li><li><a href="lens-json.html">レンズ・間隔・面係数のJSON</a></li><li><a href="variables-json.html">最適化変数と設計要件のJSON</a></li><li><a href="paths-json.html">部品・接続・光路のJSON</a></li><li><a href="spectral-csv.html">波長スペクトル・効率・QEのCSV</a></li><li><a href="zmx.html">Zemax ZMXの入出力</a></li><li><a href="study-json.html">公差スタディと計算結果のJSON</a></li><li><a href="share.html">スナップショットと共有URL</a></li><li><a href="nk.html">複素屈折率のnkテーブル</a></li><li><a href="grating-files.html">回折格子の応答データ</a></li><li><a href="stl.html">STLと三角形メッシュ</a></li></ul></details><details open><summary>評価項目と保存フィールド</summary><ul><li><a href="operands.html">評価項目の選び方</a></li><li><a href="operand-paraxial.html" aria-current="page">焦点・瞳・倍率の評価項目</a></li><li><a href="operand-aberration.html">収差・スポット・MTFの評価項目</a></li><li><a href="operand-route.html">分岐光路の評価項目</a></li><li><a href="operand-wavefront.html">光線・波面の評価項目</a></li><li><a href="operand-dimensions.html">寸法・間隔の評価項目</a></li><li><a href="fields-project.html">プロジェクトとテーブルの保存項目</a></li><li><a href="fields-paths.html">接続・光路の保存項目</a></li><li><a href="fields-components.html">部品と配置の保存項目</a></li><li><a href="fields-sources.html">物理光源・検出器の保存項目</a></li><li><a href="fields-studies.html">感度・公差の保存項目</a></li><li><a href="fields-spectra.html">分光データ・RCWAの保存項目</a></li><li><a href="fields-results.html">光路計算・復元結果の保存項目</a></li></ul></details><details ><summary>検証・参考資料</summary><ul><li><a href="troubleshooting.html">計算・ファイル読み込みのトラブルシューティング</a></li><li><a href="references.html">参考文献</a></li><li><a href="glossary.html">用語と単位</a></li><li><a href="revisions.html">改訂履歴</a></li></ul></details></nav></aside><main id="main"><p class="crumb"><a href="index.html">目次</a> / 評価項目と保存フィールド</p><h1>焦点・瞳・倍率の評価項目</h1><nav class="sections" aria-label="このページの内容"><strong>このページの内容</strong><ul><li><a href="#command-example">コマンドで試す</a></li><li><a href="#s7-1">評価項目 FL と EFL</a></li><li><a href="#s7-2">評価項目 PP1 と PP2</a></li><li><a href="#s7-3">評価項目 BFL と IMD</a></li><li><a href="#s7-4">評価項目 OBJD と TSL</a></li><li><a href="#s7-5">評価項目 BEXP と EXPD</a></li><li><a href="#s7-6">評価項目 EXPP と ENPD</a></li><li><a href="#s7-7">評価項目 ENPP と ENPM</a></li><li><a href="#s7-8">評価項目 PMAG と FNO_OBJ</a></li><li><a href="#s7-9">評価項目 FNO_IMG と FNO_WRK</a></li></ul></nav>
+<!-- ui/editors/merit-function-editor.ts, ui/editors/merit-function-inspector.ts -->
+<h2 id="command-example">コマンドで試す</h2>
+<!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
+<p><a href="commands.html#singlet">単レンズの入力例</a>を実行してから、［表示］→［システムコンソール］に次の行を入力します。</p>
+<pre><code>EVAL EFL param1=1
+EVAL BFL param1=1
+EVAL ENPD param1=1
+FIR</code></pre>
+<p>波長1（587.5618 nm）では、EFLは約49.213 mm、後側焦点距離BFLは約47.536 mm、入射瞳径ENPDは10 mmです。FIRの EFL、BFL、Entrance Ø の各行と照合できます。</p>
+<h2 id="s7-1">評価項目 FL と EFL</h2>
+<p>各評価項目は、指定した構成の設計値を使います。param1などの入力内容とCurrentの単位は、項目ごとの表で確認します。</p>
+<h3>FL Focal Length (FL)</h3>
+<p>システムデータに表示される近軸焦点距離です。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Sourceの行番号（空欄は主波長）</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Axis</td>
+<td>空欄は既定値。Xはサジタル（XZ）、Yはタンジェンシャル（YZ）</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>System Dataの近軸計算と同じ経路でFLを返します。<br>
+<br>
+λ: Source行番号（1から開始）。空欄または0の場合は主波長を使います。</p>
+<h3>EFL Effective Focal Length (EFL)</h3>
+<p>System Data で用いる有効焦点距離（EFL）</p>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>EFL</mtext><mo>=</mo><mfrac><mn>1</mn><msub><mi>α</mi><mtext>final</mtext></msub></mfrac><mtext> </mtext><msub><mi>h</mi><mn>1</mn></msub><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">\text{EFL} = \frac{1}{\alpha_{\text{final}}}\text{      }h_{1} = 1</annotation></semantics></math></span></p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Sourceの行番号（空欄は主波長）</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Blocks</td>
+<td>空欄・ALLは全系。複数のblockIdはカンマまたは空白で区切ります。</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Axis</td>
+<td>空欄は既定値。Xはサジタル（XZ）、Yはタンジェンシャル（YZ）</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>System Data と同じ近軸計算で有効焦点距離を返します。入射光線高を 1 に正規化したとき、最終面での換算傾角から次式で求めます。</p>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>EFL</mtext><mo>=</mo><mfrac><mn>1</mn><msub><mi>α</mi><mtext>final</mtext></msub></mfrac><mtext> </mtext><msub><mi>h</mi><mn>1</mn></msub><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">\text{EFL} = \frac{1}{\alpha_{\text{final}}}\text{      }h_{1} = 1</annotation></semantics></math></span></p>
+<p>Blocks(param2):<br>
+- 空欄 / ALL: 全系EFL<br>
+- blockId: そのブロック単体のEFL（ブロックを空気中のサブシステムとして評価）<br>
+- blockId,blockId,... : 選択ブロック連結サブシステムのEFL（系内順序で抽出）<br>
+<br>
+λ: Source行番号（1から開始）。空欄または0の場合は主波長を使います。</p>
+<h2 id="s7-2">評価項目 PP1 と PP2</h2>
+<h3>PP1 Front Principal Point (PP1)</h3>
+<p>選択した部分系の最初の面を基準に、前側主点の位置を求めます。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Sourceの行番号（空欄は主波長）</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>S1</td>
+<td>Start Surface</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>S2</td>
+<td>End Surface</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Mode</td>
+<td>空欄は面範囲、ZGはズーム群</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>開始面 S1 から終了面 S2 までのレンズ群、または指定した Zoom Group の範囲を空気中のサブシステムとして評価し、先頭面を 0 mm としたときの前側主点位置(mm)を返します。<br>
+<br>
+前側主点側は、選択サブシステムを反転した近軸 reverse trace から前側焦点距離を求め、その結果から主点位置を算出します。<br>
+<br>
+指定方法:<br>
+- Surface range: param2=S1, param3=S2, param4=空欄<br>
+- Zoom Group: param2=zoom group名, param4=ZG<br>
+<br>
+λ: Source行番号（1から開始）。空欄または0の場合は主波長を使います。</p>
+<h3>PP2 Rear Principal Point (PP2)</h3>
+<p>選択した部分系の最後の面を基準に、後側主点の位置を求めます。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Sourceの行番号（空欄は主波長）</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>S1</td>
+<td>Start Surface</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>S2</td>
+<td>End Surface</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Mode</td>
+<td>空欄は面範囲、ZGはズーム群</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>開始面 S1 から終了面 S2 までのレンズ群、または指定した Zoom Group の範囲を空気中のサブシステムとして評価し、最終面を 0 mm としたときの後側主点位置(mm)を返します。<br>
+<br>
+指定方法:<br>
+- Surface range: param2=S1, param3=S2, param4=空欄<br>
+- Zoom Group: param2=zoom group名, param4=ZG<br>
+<br>
+λ: Source行番号（1から開始）。空欄または0の場合は主波長を使います。</p>
+<h2 id="s7-3">評価項目 BFL と IMD</h2>
+<h3>BFL Back Focal Length (BFL)</h3>
+<p>システムデータに表示される後側焦点距離です。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Sourceの行番号（空欄は主波長）</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Axis</td>
+<td>空欄は既定値。Xはサジタル（XZ）、Yはタンジェンシャル（YZ）</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>System Dataの近軸計算と同じ経路でBFLを返します。<br>
+<br>
+λ: Source行番号（1から開始）。空欄または0の場合は主波長を使います。</p>
+<h3>IMD Image Distance</h3>
+<p>システムデータに表示される近軸像距離です。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Sourceの行番号（空欄は主波長）</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Axis</td>
+<td>空欄は既定値。Xはサジタル（XZ）、Yはタンジェンシャル（YZ）</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>System DataのImage Distanceを返します。<br>
+<br>
+λ: Source行番号（1から開始）。空欄または0の場合は主波長を使います。</p>
+<h2 id="s7-4">評価項目 OBJD と TSL</h2>
+<h3>OBJD Object Distance</h3>
+<p>物体面の厚さ欄から物体距離を求めます。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Reserved</td>
+<td>Unused</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Object面のthickness（mm）をそのまま返します。INF/Infinityの場合は評価値として0を返します（NaN回避）。</p>
+<h3>TSL Total System Length</h3>
+<p>システムデータに含まれる有限の厚さを合計します。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Reserved</td>
+<td>Unused</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Optical System表のthicknessを合計した全長(mm)を返します。INF/Infinityは合計に含めません。</p>
+<h2 id="s7-5">評価項目 BEXP と EXPD</h2>
+<h3>BEXP Exit Pupil Magnification (βexp)</h3>
+<p>システムデータに表示される射出瞳の倍率です。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Sourceの行番号（空欄は主波長）</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>System Dataで使用している射出瞳倍率（βexp）を返します。<br>
+<br>
+λ: Source行番号（1から開始）。空欄または0の場合は主波長を使います。</p>
+<h3>EXPD Exit Pupil Diameter (ExPD)</h3>
+<p>射出瞳の直径をmm単位で求めます。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Sourceの行番号（空欄は主波長）</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>System Dataで表示している射出瞳径(mm)を返します。<br>
+<br>
+λ: Source行番号（1から開始）。空欄または0の場合は主波長を使います。</p>
+<h2 id="s7-6">評価項目 EXPP と ENPD</h2>
+<h3>EXPP Exit Pupil Position (from Image)</h3>
+<p>像面を基準にした射出瞳の位置をmm単位で求めます。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Sourceの行番号（空欄は主波長）</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>System Dataの「Exit Pupil Position: ... (from Image)」と同じ定義（posOrigin - imageDistance）で返します。</p>
+<h3>ENPD Entrance Pupil Diameter (EnPD)</h3>
+<p>入射瞳の直径をmm単位で求めます。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Sourceの行番号（空欄は主波長）</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>System Dataで表示している入射瞳径(mm)を返します。<br>
+<br>
+λ: Source行番号（1から開始）。空欄または0の場合は主波長を使います。</p>
+<h2 id="s7-7">評価項目 ENPP と ENPM</h2>
+<h3>ENPP Entrance Pupil Position</h3>
+<p>入射瞳の位置をmm単位で求めます。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Sourceの行番号（空欄は主波長）</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>System Dataで表示している入射瞳位置(mm)を返します。<br>
+<br>
+λ: Source行番号（1から開始）。空欄または0の場合は主波長を使います。</p>
+<h3>ENPM Entrance Pupil Magnification</h3>
+<p>システムデータに表示される入射瞳の倍率です。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Sourceの行番号（空欄は主波長）</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>System Dataで表示している入射瞳倍率を返します。<br>
+<br>
+λ: Source行番号（1から開始）。空欄または0の場合は主波長を使います。</p>
+<h2 id="s7-8">評価項目 PMAG と FNO_OBJ</h2>
+<h3>PMAG Paraxial Magnification</h3>
+<p>システムデータに表示される近軸倍率βです。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Sourceの行番号（空欄は主波長）</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>System Data の近軸倍率を返します。物体が有限距離にある場合は次式で計算します。</p>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>β</mi><mo>=</mo><mfrac><msub><mi>α</mi><mn>1</mn></msub><msub><mi>α</mi><mtext>final</mtext></msub></mfrac><mtext> </mtext><msub><mi>h</mi><mn>1</mn></msub><mo>=</mo><mn>1</mn><mo separator="true">,</mo><mtext>  </mtext><mi>n</mi><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">\beta = \frac{\alpha_{1}}{\alpha_{\text{final}}}\text{      }h_{1} = 1,\ \ n = 1</annotation></semantics></math></span></p>
+<p>無限遠物体（INF）の場合は、返り値は 0 です。</p>
+<h3>FNO_OBJ Object Space F#</h3>
+<p>物体側のFナンバーを求めます。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Sourceの行番号（空欄は主波長）</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>System Dataで表示しているObject Space F#を返します。</p>
+<h2 id="s7-9">評価項目 FNO_IMG と FNO_WRK</h2>
+<h3>FNO_IMG Image Space F#</h3>
+<p>像側のFナンバーを求めます。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Sourceの行番号（空欄は主波長）</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>System Dataで表示しているImage Space F#を返します。</p>
+<h3>FNO_WRK Paraxial Working F#</h3>
+<p>実効Fナンバーを求めます。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Sourceの行番号（空欄は主波長）</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>System Dataで表示しているParaxial Working F#を返します。</p>
+<nav class="adjacent"><a href="operands.html"><small>前の機能</small>評価項目の選び方</a><a href="operand-aberration.html"><small>次の機能</small>収差・スポット・MTFの評価項目</a></nav></main></div></body></html>

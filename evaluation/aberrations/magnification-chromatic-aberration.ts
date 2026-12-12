@@ -502,7 +502,7 @@ export async function calculateMagnificationChromaticAberrationData(
             return response;
         }
 
-        await preloadRustRayTracingWasm();
+        const rust = await preloadRustRayTracingWasm();
         const {
             generateRayStartPointsForObject,
             convertImageHeightToEffectiveObject,
@@ -751,7 +751,7 @@ export async function calculateMagnificationChromaticAberrationData(
             perWavelengthHeights.set(wl, imageHeights);
             perWavelengthTraceStats.set(wl, {
                 attempted: imageHeights.length,
-                hit: imageHeights.filter((v) => Number.isFinite(Number(v))).length,
+                hit: imageHeights.filter((v) => typeof v === 'number' && Number.isFinite(v)).length,
             });
 
             const p = 10 + (70 * (wi + 1)) / Math.max(1, wavelengthCandidates.length);
@@ -769,9 +769,20 @@ export async function calculateMagnificationChromaticAberrationData(
             throw new Error('Failed to compute LCA reference wavelength heights');
         }
 
-        const dataByWavelength = wavelengthCandidates.map((wl) => {
+        const fields = sortedFieldValues.length;
+        const offsets = rust?.chromatic_offsets;
+        const packed = new Float64Array(fields * wavelengthCandidates.length).fill(NaN);
+        wavelengthCandidates.forEach((wl, wi) => {
+            perWavelengthHeights.get(wl)?.forEach((h,i) => { packed[wi * fields + i] = h ?? NaN; });
+        });
+        const relative = offsets?.(packed, Float64Array.from(referenceHeights, h => h ?? NaN));
+        const dataByWavelength = wavelengthCandidates.map((wl, wi) => {
             const imageHeights = perWavelengthHeights.get(wl) || new Array<number | null>(sortedFieldValues.length).fill(null);
             const displacements = imageHeights.map((h, i) => {
+                if (relative) {
+                    const value = relative[wi * fields + i];
+                    return Number.isFinite(value) ? value : null;
+                }
                 const ref = referenceHeights?.[i];
                 return (typeof h === 'number' && Number.isFinite(h) && typeof ref === 'number' && Number.isFinite(ref))
                     ? (h - ref)
@@ -835,7 +846,7 @@ export async function calculateMagnificationChromaticAberrationData(
             imageSurfaceIndex,
             dataByWavelength,
             meta: {
-                source: 'typescript-render-raytrace-native-like',
+                source: relative ? 'wasm-chromatic-offsets' : 'typescript-render-raytrace-native-like',
                 requireRustWasm,
                 sourceRowCount: Array.isArray(sourceRows) ? sourceRows.length : 0,
                 finiteSystem,
@@ -849,7 +860,7 @@ export async function calculateMagnificationChromaticAberrationData(
                 referenceHeightStats,
                 absoluteShiftVsReferenceMean,
             },
-            message: 'Computed via Rust/WASM ray tracing + Rust/WASM LCA reduction on Web'
+            message: relative ? 'Computed via Rust/WASM ray tracing + Rust/WASM LCA reduction on Web' : 'LCA reduction in TypeScript'
         };
     } catch (error) {
         console.error('❌ LCA failed:', error);

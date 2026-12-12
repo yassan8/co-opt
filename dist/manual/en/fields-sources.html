@@ -1,0 +1,848 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Physical source and detector fields · co-opt Manual</title><link rel="alternate" hreflang="ja" href="../ja/fields-sources.html">
+<link rel="icon" type="image/svg+xml" href="../co-opt-logo.svg"><link rel="stylesheet" href="../manual.css"><script src="../manual.js" defer></script></head><body>
+<a class="skip" href="#main">Skip to content</a><header><a class="brand" href="index.html"><img class="manual-logo" src="../co-opt-logo.svg" width="40" height="40" alt=""><span>co-opt <span class="manual-word">Manual</span></span></a><nav class="languages" aria-label="Language"><a lang="ja" hreflang="ja" href="../ja/fields-sources.html" data-language-link>日本語</a><a lang="en" hreflang="en" href="../en/fields-sources.html" aria-current="page">English</a></nav><a class="app" href="../../">Open co-opt ↗</a></header>
+<div class="layout"><aside><nav aria-label="Contents"><a class="toc" href="index.html">Contents</a><details ><summary>Getting started</summary><ul><li><a href="start.html">Open co-opt</a></li><li><a href="workspace.html">Workspace and window controls</a></li><li><a href="settings.html">Language, theme and references</a></li><li><a href="files.html">Open and save designs</a></li><li><a href="commands.html">System console and commands</a></li></ul></details><details ><summary>Design an optical system</summary><ul><li><a href="configurations.html">Create and compare configurations</a></li><li><a href="lens-editor.html">Lens data editor and subsystem connections</a></li><li><a href="extended-editor.html">Extended data editor</a></li><li><a href="source.html">Sources and wavelengths</a></li><li><a href="field.html">Object fields</a></li><li><a href="singlet.html">Enter and verify a singlet</a></li><li><a href="render.html">Ray layout and section views</a></li><li><a href="requirements.html">Requirements and evaluation conditions</a></li><li><a href="patent.html">Patent data import (Beta)</a></li><li><a href="system-data.html">System data and paraxial quantities</a></li></ul></details><details ><summary>Analyze optical performance</summary><ul><li><a href="spot.html">Spot diagram</a></li><li><a href="spherical.html">Spherical aberration</a></li><li><a href="astigmatism.html">Astigmatism and field curvature</a></li><li><a href="lateral-color.html">Lateral chromatic aberration</a></li><li><a href="transverse.html">Transverse ray aberration</a></li><li><a href="integrated.html">Integrated aberration plots</a></li><li><a href="distortion.html">Distortion</a></li><li><a href="grid-distortion.html">Grid distortion</a></li><li><a href="opd-fan.html">OPD fan</a></li><li><a href="wavefront.html">Wavefront map and Zernike coefficients</a></li><li><a href="psf.html">Point spread function (PSF)</a></li><li><a href="mtf.html">Modulation transfer function (MTF)</a></li><li><a href="field-mtf.html">MTF versus field</a></li><li><a href="focus-spot.html">Through-focus spot</a></li><li><a href="focus-mtf.html">Through-focus MTF</a></li><li><a href="field-psf.html">Multi-field PSF</a></li><li><a href="image-simulation.html">Image simulation</a></li></ul></details><details ><summary>Optimization and tolerancing</summary><ul><li><a href="optimization.html">Optimization</a></li><li><a href="sensitivity.html">Sensitivity analysis</a></li><li><a href="tolerance.html">Tolerance analysis</a></li></ul></details><details ><summary>Interference, branching paths and gratings</summary><ul><li><a href="routes.html">Physical components and branching paths</a></li><li><a href="interference.html">Coherent signal and Michelson interferometry</a></li><li><a href="broadband.html">Broadband sources and sampling</a></li><li><a href="gratings.html">Reflection gratings and RCWA</a></li><li><a href="detector.html">Detector signal and height reconstruction</a></li></ul></details><details ><summary>Calculation fundamentals</summary><ul><li><a href="units.html">Units and coordinates</a></li><li><a href="ray-trace.html">Ray tracing, refraction and reflection</a></li><li><a href="comparison.html">Compare calculations</a></li></ul></details><details ><summary>File formats</summary><ul><li><a href="project-json.html">Design JSON structure and load order</a></li><li><a href="source-fields-json.html">Source and field JSON</a></li><li><a href="lens-json.html">Lens, spacing and surface JSON</a></li><li><a href="variables-json.html">Variables and requirements JSON</a></li><li><a href="paths-json.html">Components and optical paths JSON</a></li><li><a href="spectral-csv.html">Spectrum, efficiency and QE CSV</a></li><li><a href="zmx.html">Import and export Zemax ZMX</a></li><li><a href="study-json.html">Tolerance studies and results JSON</a></li><li><a href="share.html">Snapshots and share URLs</a></li><li><a href="nk.html">Complex index nk tables</a></li><li><a href="grating-files.html">Grating response data</a></li><li><a href="stl.html">STL and triangle meshes</a></li></ul></details><details open><summary>Operands and stored fields</summary><ul><li><a href="operands.html">Choosing operands</a></li><li><a href="operand-paraxial.html">Focal, pupil and magnification operands</a></li><li><a href="operand-aberration.html">Aberration, spot and MTF operands</a></li><li><a href="operand-route.html">Optical-path operands</a></li><li><a href="operand-wavefront.html">Ray and wavefront operands</a></li><li><a href="operand-dimensions.html">Dimension and spacing operands</a></li><li><a href="fields-project.html">Project and table fields</a></li><li><a href="fields-paths.html">Connection and optical path fields</a></li><li><a href="fields-components.html">Component and layout fields</a></li><li><a href="fields-sources.html" aria-current="page">Physical source and detector fields</a></li><li><a href="fields-studies.html">Sensitivity and tolerance fields</a></li><li><a href="fields-spectra.html">Spectral and RCWA fields</a></li><li><a href="fields-results.html">Path and reconstruction result fields</a></li></ul></details><details ><summary>Verification and reference</summary><ul><li><a href="troubleshooting.html">Troubleshoot calculations and files</a></li><li><a href="references.html">References</a></li><li><a href="glossary.html">Glossary and units</a></li><li><a href="revisions.html">Revision history</a></li></ul></details></nav></aside><main id="main"><p class="crumb"><a href="index.html">Contents</a> / Operands and stored fields</p><h1>Physical source and detector fields</h1><nav class="sections" aria-label="On this page"><strong>On this page</strong><ul><li><a href="#s8-22">TargetProfileSpec</a></li><li><a href="#s8-23">TargetProfileSpec, CoherentSourceSpec</a></li><li><a href="#s8-24">CoherentSourceSpec</a></li><li><a href="#s8-25">CoherentSourceSpec</a></li><li><a href="#s8-26">CoherentSourceSpec</a></li><li><a href="#s8-27">CoherentSourceSpec, CoherentDetectorSpec</a></li><li><a href="#s8-28">CoherentDetectorSpec</a></li><li><a href="#s8-29">CoherentDetectorSpec</a></li><li><a href="#s8-30">CoherentDetectorSpec, CoherentGratingSpec</a></li><li><a href="#s8-31">CoherentGratingSpec</a></li><li><a href="#s8-32">CoherentGratingSpec, CoherentTraceSettings, CoherentAssemblyDesign</a></li><li><a href="#s8-33">CoherentAssemblyDesign</a></li><li><a href="#s8-34">CoherentAssemblyDesign</a></li><li><a href="#s8-35">CoherentAssemblyDesign</a></li></ul></nav>
+<!-- analysis/coherent-assembly.ts -->
+<h2 id="s8-22">TargetProfileSpec</h2>
+<p>Physical blocks define the normalized model. The Source table uses µm for wavelength, while a physical source uses nm. Geometry uses mm and surface height uses µm.</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>TargetProfileSpec<br>
+kind</td>
+<td>TargetProfileKind</td>
+<td>List of target types</td>
+</tr>
+<tr>
+<td>spanMm</td>
+<td>number</td>
+<td>Horizontal target range in mm</td>
+</tr>
+<tr>
+<td>offsetUm</td>
+<td>number</td>
+<td>Height offset in µm</td>
+</tr>
+<tr>
+<td>amplitudeUm</td>
+<td>number</td>
+<td>Height amplitude in µm</td>
+</tr>
+<tr>
+<td>periodMm</td>
+<td>number</td>
+<td>Horizontal period of shape in mm</td>
+</tr>
+<tr>
+<td>stepPositionMm</td>
+<td>number</td>
+<td>Horizontal position of step in mm</td>
+</tr>
+<tr>
+<td>csvPoints ?</td>
+<td>Array&lt;{ xMm: number; zUm: number }&gt;</td>
+<td>Point array with height of µm in horizontal position in mm</td>
+</tr>
+<tr>
+<td>surfaceResponse ?</td>
+<td>'specular-normal' | 'telecentric-phase'</td>
+<td>Whether to deflect along the normal or change only the forward and reverse phases</td>
+</tr>
+<tr>
+<td>interaction ?</td>
+<td>'specular' | 'lambertian' | 'abg' | 'harvey-shack' | 'bsdf-csv'</td>
+<td>Interaction with specular surfaces, scattering models, etc.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in TargetProfileSpec. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-23">TargetProfileSpec, CoherentSourceSpec</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>TargetProfileSpec<br>
+scatterSamples ?</td>
+<td>number</td>
+<td>Number of samples in the scattering direction</td>
+</tr>
+<tr>
+<td>scatterA ?</td>
+<td>number</td>
+<td>A coefficient of the scattering model</td>
+</tr>
+<tr>
+<td>scatterB ?</td>
+<td>number</td>
+<td>B coefficient of the scattering model</td>
+</tr>
+<tr>
+<td>scatterG ?</td>
+<td>number</td>
+<td>G coefficient of the scattering model</td>
+</tr>
+<tr>
+<td>scatterSigmaDeg ?</td>
+<td>number</td>
+<td>Width of the scattering angle distribution in degrees</td>
+</tr>
+<tr>
+<td>bsdfSamples ?</td>
+<td>Array&lt;{ angleDeg: number; value: number }&gt;</td>
+<td>Table of angles in degrees and scattering values</td>
+</tr>
+<tr>
+<td>CoherentSourceSpec<br>
+id ?</td>
+<td>string</td>
+<td>Identifiers</td>
+</tr>
+<tr>
+<td>componentId ?</td>
+<td>string</td>
+<td>Identifiers for corresponding physical components</td>
+</tr>
+<tr>
+<td>kind</td>
+<td>'gaussian-broadband' | 'supercontinuum' | 'frequency-comb'</td>
+<td>List of target types</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in TargetProfileSpec, CoherentSourceSpec. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-24">CoherentSourceSpec</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoherentSourceSpec<br>
+centerWavelengthNm</td>
+<td>number</td>
+<td>Central or reference wavelength in nm</td>
+</tr>
+<tr>
+<td>bandwidthFwhmNm</td>
+<td>number</td>
+<td>Half-width of the spectrum in nm</td>
+</tr>
+<tr>
+<td>spectralSamples</td>
+<td>number</td>
+<td>Number of samples for wavelength or frequency</td>
+</tr>
+<tr>
+<td>totalPowerW</td>
+<td>number</td>
+<td>Total power in the set band in W</td>
+</tr>
+<tr>
+<td>minWavelengthNm ?</td>
+<td>number</td>
+<td>Lower limit of the wavelength band in nm</td>
+</tr>
+<tr>
+<td>maxWavelengthNm ?</td>
+<td>number</td>
+<td>Upper limit of the wavelength band in nm</td>
+</tr>
+<tr>
+<td>spectralShape ?</td>
+<td>'gaussian' | 'flat' | 'csv'</td>
+<td>Density shapes such as Gaussian Flat CSV</td>
+</tr>
+<tr>
+<td>spectrumCsv ?</td>
+<td>Array&lt;{ wavelengthNm: number; powerWPerNm: number }&gt;</td>
+<td>Points array of wavelength in nm and density per nm</td>
+</tr>
+<tr>
+<td>spectralIntegration ?</td>
+<td>SpectralIntegration</td>
+<td>Integration method for wavelength or inverse wavelength</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in CoherentSourceSpec. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-25">CoherentSourceSpec</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoherentSourceSpec<br>
+spectrumProvenance ?</td>
+<td>string</td>
+<td>Source and Assumptions for the Spectrum</td>
+</tr>
+<tr>
+<td>beamDiameterMm ?</td>
+<td>number</td>
+<td>Beam Diameter in mm</td>
+</tr>
+<tr>
+<td>exitApertureDiameterMm ?</td>
+<td>number</td>
+<td>Opening Diameter at the Light Source in mm</td>
+</tr>
+<tr>
+<td>numericalAperture ?</td>
+<td>number</td>
+<td>NA of the Light Source (dimensionless)</td>
+</tr>
+<tr>
+<td>ambientRefractiveIndex ?</td>
+<td>number</td>
+<td>Refractive Index of the Emitting Medium</td>
+</tr>
+<tr>
+<td>divergenceDeg ?</td>
+<td>number</td>
+<td>Diffraction Angle in deg</td>
+</tr>
+<tr>
+<td>spatialProfile ?</td>
+<td>'gaussian' | 'top-hat'</td>
+<td>Spatial Intensity Distribution</td>
+</tr>
+<tr>
+<td>renderSpatialSamples ?</td>
+<td>number</td>
+<td>Number of Spatial Samples per Wavelength for Rendering</td>
+</tr>
+<tr>
+<td>detectorSpatialSamples ?</td>
+<td>number</td>
+<td>Number of Spatial Samples per Wavelength for the Detector</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-26">CoherentSourceSpec</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoherentSourceSpec<br>
+spatialSamples ?</td>
+<td>number</td>
+<td>Number of Common Spatial Samples for the Old Format</td>
+</tr>
+<tr>
+<td>coherenceGroupId ?</td>
+<td>string</td>
+<td>Identifier for Groups of Interferable Modes</td>
+</tr>
+<tr>
+<td>repetitionRateHz ?</td>
+<td>number</td>
+<td>Commutation Frequency in Hz</td>
+</tr>
+<tr>
+<td>ceoFrequencyHz ?</td>
+<td>number</td>
+<td>Com's CEO frequency Hz</td>
+</tr>
+<tr>
+<td>repetitionRateGHz ?</td>
+<td>number</td>
+<td>Repetition frequency in GHz format</td>
+</tr>
+<tr>
+<td>offsetFrequencyMHz ?</td>
+<td>number</td>
+<td>Offset frequency in MHz</td>
+</tr>
+<tr>
+<td>lineCount ?</td>
+<td>number</td>
+<td>Number of Com lines</td>
+</tr>
+<tr>
+<td>opticalBandwidthHz ?</td>
+<td>number</td>
+<td>Optical frequency band Hz</td>
+</tr>
+<tr>
+<td>lineWidthHz ?</td>
+<td>number</td>
+<td>Line width of each line in Hz</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-27">CoherentSourceSpec, CoherentDetectorSpec</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoherentSourceSpec<br>
+initialPhaseRad ?</td>
+<td>number</td>
+<td>Initial phase rad</td>
+</tr>
+<tr>
+<td>groupDelayDispersionFs2 ?</td>
+<td>number</td>
+<td>Group delay dispersion fs²</td>
+</tr>
+<tr>
+<td>relativeDelayFs ?</td>
+<td>number</td>
+<td>Relative delay fs</td>
+</tr>
+<tr>
+<td>relativePhaseRad ?</td>
+<td>number</td>
+<td>Relative phase rad</td>
+</tr>
+<tr>
+<td>CoherentDetectorSpec<br>
+id ?</td>
+<td>string</td>
+<td>Identifiers</td>
+</tr>
+<tr>
+<td>componentId ?</td>
+<td>string</td>
+<td>Identifiers for corresponding physical components</td>
+</tr>
+<tr>
+<td>kind ?</td>
+<td>'area' | 'time'</td>
+<td>List of target types</td>
+</tr>
+<tr>
+<td>pixelCountX</td>
+<td>number</td>
+<td>Number of pixels in the X direction</td>
+</tr>
+<tr>
+<td>pixelCountY</td>
+<td>number</td>
+<td>Number of pixels in the Y direction</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in CoherentSourceSpec, CoherentDetectorSpec. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-28">CoherentDetectorSpec</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoherentDetectorSpec<br>
+pixelPitchUm</td>
+<td>number</td>
+<td>Pixel Pitch: µm</td>
+</tr>
+<tr>
+<td>responsivity</td>
+<td>number</td>
+<td>Detector sensitivity coefficient</td>
+</tr>
+<tr>
+<td>activeWidthMm ?</td>
+<td>number</td>
+<td>Effective detection width: mm</td>
+</tr>
+<tr>
+<td>activeHeightMm ?</td>
+<td>number</td>
+<td>Effective detection height: mm</td>
+</tr>
+<tr>
+<td>fillFactor ?</td>
+<td>number</td>
+<td>Pixel filling rate</td>
+</tr>
+<tr>
+<td>exposureTimeS ?</td>
+<td>number</td>
+<td>Exposure time: s</td>
+</tr>
+<tr>
+<td>saturationElectrons ?</td>
+<td>number</td>
+<td>Number of saturated electrons per pixel</td>
+</tr>
+<tr>
+<td>maximumSignalW ?</td>
+<td>number</td>
+<td>Upper limit of detection signal: W</td>
+</tr>
+<tr>
+<td>bitDepth ?</td>
+<td>number</td>
+<td>Number of quantization bits</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in CoherentDetectorSpec. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-29">CoherentDetectorSpec</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoherentDetectorSpec<br>
+frontOnly ?</td>
+<td>boolean</td>
+<td>Receiving only the front side of the field of view</td>
+</tr>
+<tr>
+<td>samplingRateHz ?</td>
+<td>number</td>
+<td>Sampling frequency of the time signal in Hz</td>
+</tr>
+<tr>
+<td>detectionBandwidthHz ?</td>
+<td>number</td>
+<td>Detection bandwidth in Hz</td>
+</tr>
+<tr>
+<td>integrationTimeS ?</td>
+<td>number</td>
+<td>Length of the time integration in s</td>
+</tr>
+<tr>
+<td>sampleCount ?</td>
+<td>number</td>
+<td>Number of samples for time and other parameters</td>
+</tr>
+<tr>
+<td>impulseResponse ?</td>
+<td>number[]</td>
+<td>Impulse response array of the detector</td>
+</tr>
+<tr>
+<td>quantumEfficiency ?</td>
+<td>Array&lt;{ wavelengthNm: number; value: number }&gt;</td>
+<td>Table of wavelengths in nm and absolute QE values</td>
+</tr>
+<tr>
+<td>quantumEfficiencyOutside ?</td>
+<td>'zero' | 'hold'</td>
+<td>Set values outside the QE table to zero or hold</td>
+</tr>
+<tr>
+<td>quantumEfficiencyProvenance ?</td>
+<td>string</td>
+<td>Source and assumptions for QE values</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-30">CoherentDetectorSpec, CoherentGratingSpec</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoherentDetectorSpec<br>
+measurementHeightRangeMm ?</td>
+<td>number</td>
+<td>Target full height range in mm</td>
+</tr>
+<tr>
+<td>targetHeightResolutionUm ?</td>
+<td>number</td>
+<td>Target height resolution in µm</td>
+</tr>
+<tr>
+<td>detectorModel ?</td>
+<td>string</td>
+<td>Model names of cameras, etc.</td>
+</tr>
+<tr>
+<td>calibrationMinUm ?</td>
+<td>number</td>
+<td>Lower limit of height correction range in µm</td>
+</tr>
+<tr>
+<td>calibrationMaxUm ?</td>
+<td>number</td>
+<td>Upper limit of height correction range in µm</td>
+</tr>
+<tr>
+<td>CoherentGratingSpec<br>
+componentId ?</td>
+<td>string</td>
+<td>Identifiers for corresponding physical components</td>
+</tr>
+<tr>
+<td>grooveDensityLinesPerMm</td>
+<td>number</td>
+<td>Grid line density in lines/mm</td>
+</tr>
+<tr>
+<td>incidenceAngleDeg</td>
+<td>number</td>
+<td>Reference incident angle in deg</td>
+</tr>
+<tr>
+<td>order</td>
+<td>number</td>
+<td>Number of reflections, integer</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in CoherentDetectorSpec, CoherentGratingSpec. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-31">CoherentGratingSpec</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoherentGratingSpec<br>
+allowedOrders ?</td>
+<td>number[]</td>
+<td>Number of reflections allowed</td>
+</tr>
+<tr>
+<td>efficiency</td>
+<td>number</td>
+<td>Power Efficiency: 0 to 1</td>
+</tr>
+<tr>
+<td>complexEfficiency ?</td>
+<td>Array&lt;{ wavelengthNm: number; order: number; amplitude: number; phaseDeg: number }&gt;</td>
+<td>Table of wavelength, order number, amplitude, phase in deg</td>
+</tr>
+<tr>
+<td>grooveDirection ?</td>
+<td>Vec3Mm</td>
+<td>Direction vector of the groove</td>
+</tr>
+<tr>
+<td>blazeAngleDeg ?</td>
+<td>number</td>
+<td>Bragg angle in deg</td>
+</tr>
+<tr>
+<td>blazeWavelengthNm ?</td>
+<td>number</td>
+<td>Standard wavelength of the Bragg wave in nm</td>
+</tr>
+<tr>
+<td>substrateReflectivity ?</td>
+<td>number</td>
+<td>Power reflectivity of the substrate</td>
+</tr>
+<tr>
+<td>nondiffractedReflectivity ?</td>
+<td>number</td>
+<td>Reflectivity of non-refracting components</td>
+</tr>
+<tr>
+<td>incidentSide ?</td>
+<td>'front' | 'back'</td>
+<td>Front or back of the grating at the incident side</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in CoherentGratingSpec. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-32">CoherentGratingSpec, CoherentTraceSettings, CoherentAssemblyDesign</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoherentGratingSpec<br>
+detectorMagnification</td>
+<td>number</td>
+<td>Magnification from the grating to the detector</td>
+</tr>
+<tr>
+<td>CoherentTraceSettings<br>
+maxInteractions</td>
+<td>number</td>
+<td>Maximum number of interactions per light ray</td>
+</tr>
+<tr>
+<td>minRelativePower</td>
+<td>number</td>
+<td>Lower limit of relative power to be tracked</td>
+</tr>
+<tr>
+<td>maxGeneratedRays</td>
+<td>number</td>
+<td>Upper limit of number of generated light rays</td>
+</tr>
+<tr>
+<td>rayEpsilonMm</td>
+<td>number</td>
+<td>Tiny distance in mm to avoid self-intersections</td>
+</tr>
+<tr>
+<td>renderSegmentLimit</td>
+<td>number</td>
+<td>Upper limit of number of light ray segments to be displayed</td>
+</tr>
+<tr>
+<td>previewSpatialSamples</td>
+<td>number</td>
+<td>Number of spatial samples in the preview</td>
+</tr>
+<tr>
+<td>previewSpectralSamples</td>
+<td>number</td>
+<td>Number of wavelength samples in the preview</td>
+</tr>
+<tr>
+<td>CoherentAssemblyDesign<br>
+schemaVersion</td>
+<td>'0.1' | '1.0'</td>
+<td>Version of the schema</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in CoherentGratingSpec, CoherentTraceSettings, CoherentAssemblyDesign. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-33">CoherentAssemblyDesign</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoherentAssemblyDesign<br>
+mode</td>
+<td>OpticalTraceMode</td>
+<td>Mode of Processing or Input</td>
+</tr>
+<tr>
+<td>preset</td>
+<td>'custom-hybrid'</td>
+<td>Name of Example or Mode</td>
+</tr>
+<tr>
+<td>revision ?</td>
+<td>number</td>
+<td>Revision Number of Design Changes</td>
+</tr>
+<tr>
+<td>name</td>
+<td>string</td>
+<td>Name</td>
+</tr>
+<tr>
+<td>routingMode ?</td>
+<td>'automatic-scene' | 'engineered-paths'</td>
+<td>Specification of Automatic Scene or Explicit Path Tracking</td>
+</tr>
+<tr>
+<td>components</td>
+<td>CoherentPhysicalComponent[]</td>
+<td>Array of Normalized Physical Components</td>
+</tr>
+<tr>
+<td>connections</td>
+<td>CoherentConnection[]</td>
+<td>Array of Normalized Connections</td>
+</tr>
+<tr>
+<td>paths</td>
+<td>CoherentPathDefinition[]</td>
+<td>Old-style Optical Path Definition</td>
+</tr>
+<tr>
+<td>portRoutes ?</td>
+<td>PortRoute[]</td>
+<td>Array of sequences in which connections pass through.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in CoherentAssemblyDesign. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-34">CoherentAssemblyDesign</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoherentAssemblyDesign<br>
+routeSets ?</td>
+<td>PortRouteSet[]</td>
+<td>Combination of measured and reference light from Detector.</td>
+</tr>
+<tr>
+<td>blockSequences</td>
+<td>CoherentBlockSequence[]</td>
+<td>Sequential Block Array and Configuration</td>
+</tr>
+<tr>
+<td>clearance</td>
+<td>{ radialMm: number; axialMm: number; }</td>
+<td>Radius – Axial Configuration Margin</td>
+</tr>
+<tr>
+<td>source</td>
+<td>CoherentSourceSpec</td>
+<td>Distinguish between light sources or old Source lines within the context of the type</td>
+</tr>
+<tr>
+<td>sources ?</td>
+<td>CoherentSourceSpec[]</td>
+<td>Multiple Physical Light Sources</td>
+</tr>
+<tr>
+<td>beamSplitter</td>
+<td>BeamSplitterSpec</td>
+<td>Branching reflection, transmission and phase settings</td>
+</tr>
+<tr>
+<td>grating</td>
+<td>CoherentGratingSpec</td>
+<td>Response settings for reflection grids</td>
+</tr>
+<tr>
+<td>target</td>
+<td>TargetProfileSpec</td>
+<td>Target shape or target values</td>
+</tr>
+<tr>
+<td>detector</td>
+<td>CoherentDetectorSpec</td>
+<td>Default detector specifications</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-35">CoherentAssemblyDesign</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoherentAssemblyDesign<br>
+detectors ?</td>
+<td>CoherentDetectorSpec[]</td>
+<td>Multiple detector specifications</td>
+</tr>
+<tr>
+<td>traceSettings ?</td>
+<td>CoherentTraceSettings</td>
+<td>Tracking constraints and preview conditions</td>
+</tr>
+<tr>
+<td>attenuatorTransmission</td>
+<td>number</td>
+<td>Transmission rate of attenuators</td>
+</tr>
+<tr>
+<td>targetReflectance</td>
+<td>number</td>
+<td>Reflectance of targets</td>
+</tr>
+<tr>
+<td>visibility</td>
+<td>number</td>
+<td>Visibility of interference</td>
+</tr>
+<tr>
+<td>calibrationOffsetMm</td>
+<td>number</td>
+<td>Correction offset for optical path difference in mm</td>
+</tr>
+</tbody>
+</table>
+</div>
+<nav class="adjacent"><a href="fields-components.html"><small>Previous topic</small>Component and layout fields</a><a href="fields-studies.html"><small>Next topic</small>Sensitivity and tolerance fields</a></nav></main></div></body></html>

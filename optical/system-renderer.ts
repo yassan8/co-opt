@@ -2250,6 +2250,7 @@ export function drawOpticalSystemSurfaces(options: any = {}) {
                                 const radius = Number(surface.radius);
                                 const conic = Number(surface.conic) || 0;
                                 const params = {
+                                    ...renderSurfaceMeta,
                                     radius: radius,
                                     conic: conic,
                                     coef0: surface.coef0,
@@ -2513,12 +2514,17 @@ export function drawOpticalSystemSurfaces(options: any = {}) {
                              !isNaN(Number(surface.radius)) && Number(surface.radius) !== 0) || usesFullPolynomial(surface)
                         );
                         
-                        if (hasSphereRadius) {
+                        if (!hasSphereRadius) {
+                            // A planar detector also needs a pickable face in the primary scene.
+                            drawLensSurfaceWithOrigin(scene, { ...renderSurfaceMeta, radius: 'INF', semidia: planeSemidia },
+                                imgOrigin, imgRotMat, 'even', surfaceMeshSegments, 0x00ccff, 0.24, 'Spherical');
+                        } else {
                             // 球面メッシュを描画
                             try {
                                 const radius = Number(surface.radius);
                                 const conic = Number(surface.conic) || 0;
                                 const params = {
+                                    ...renderSurfaceMeta,
                                     radius: radius,
                                     conic: conic,
                                     coef0: surface.coef0,

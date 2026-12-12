@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>光線図と断面表示 · co-opt Manual</title><link rel="alternate" hreflang="en" href="../en/render.html">
+<link rel="icon" type="image/svg+xml" href="../co-opt-logo.svg"><link rel="stylesheet" href="../manual.css"><script src="../manual.js" defer></script></head><body>
+<a class="skip" href="#main">本文へ</a><header><a class="brand" href="index.html"><img class="manual-logo" src="../co-opt-logo.svg" width="40" height="40" alt=""><span>co-opt <span class="manual-word">Manual</span></span></a><nav class="languages" aria-label="Language"><a lang="ja" hreflang="ja" href="../ja/render.html" aria-current="page">日本語</a><a lang="en" hreflang="en" href="../en/render.html" data-language-link>English</a></nav><a class="app" href="../../">co-opt を開く ↗</a></header>
+<div class="layout"><aside><nav aria-label="目次"><a class="toc" href="index.html">目次</a><details ><summary>はじめに・基本操作</summary><ul><li><a href="start.html">co-optを開く</a></li><li><a href="workspace.html">画面とウィンドウの操作</a></li><li><a href="settings.html">言語・テーマ・基準設定</a></li><li><a href="files.html">ファイルを開く・保存する</a></li><li><a href="commands.html">システムコンソールとコマンド</a></li></ul></details><details open><summary>光学系を作成する</summary><ul><li><a href="configurations.html">構成の作成と比較</a></li><li><a href="lens-editor.html">レンズデータエディタと光学系の接続</a></li><li><a href="extended-editor.html">拡張データエディタ</a></li><li><a href="source.html">光源と波長</a></li><li><a href="field.html">視野</a></li><li><a href="singlet.html">単レンズの入力と確認</a></li><li><a href="render.html" aria-current="page">光線図と断面表示</a></li><li><a href="requirements.html">設計要件と評価条件</a></li><li><a href="patent.html">パテントデータの読み込み（試験版）</a></li><li><a href="system-data.html">光学系データと近軸量</a></li></ul></details><details ><summary>光学性能を解析する</summary><ul><li><a href="spot.html">スポットダイアグラム</a></li><li><a href="spherical.html">球面収差</a></li><li><a href="astigmatism.html">非点収差と像面湾曲</a></li><li><a href="lateral-color.html">倍率色収差</a></li><li><a href="transverse.html">横収差</a></li><li><a href="integrated.html">総合収差図</a></li><li><a href="distortion.html">歪曲収差</a></li><li><a href="grid-distortion.html">格子歪曲</a></li><li><a href="opd-fan.html">光路差ファン</a></li><li><a href="wavefront.html">波面マップとゼルニケ係数</a></li><li><a href="psf.html">点像分布関数（PSF）</a></li><li><a href="mtf.html">変調伝達関数（MTF）</a></li><li><a href="field-mtf.html">視野別MTF</a></li><li><a href="focus-spot.html">スルーフォーカススポット</a></li><li><a href="focus-mtf.html">スルーフォーカスMTF</a></li><li><a href="field-psf.html">視野別PSF</a></li><li><a href="image-simulation.html">結像シミュレーション</a></li></ul></details><details ><summary>最適化と設計評価</summary><ul><li><a href="optimization.html">最適化</a></li><li><a href="sensitivity.html">感度解析</a></li><li><a href="tolerance.html">公差解析</a></li></ul></details><details ><summary>干渉・分岐光路・回折格子</summary><ul><li><a href="routes.html">物理部品と分岐光路</a></li><li><a href="interference.html">干渉信号とマイケルソン干渉計</a></li><li><a href="broadband.html">広帯域光源とサンプリング</a></li><li><a href="gratings.html">反射型回折格子とRCWA</a></li><li><a href="detector.html">検出器信号と高さ復元</a></li></ul></details><details ><summary>計算の基礎</summary><ul><li><a href="units.html">単位と座標系</a></li><li><a href="ray-trace.html">光線追跡・屈折・反射</a></li><li><a href="comparison.html">計算条件と結果の比較</a></li></ul></details><details ><summary>ファイル形式</summary><ul><li><a href="project-json.html">設計JSONの構造と読み込み順</a></li><li><a href="source-fields-json.html">光源・視野のJSON</a></li><li><a href="lens-json.html">レンズ・間隔・面係数のJSON</a></li><li><a href="variables-json.html">最適化変数と設計要件のJSON</a></li><li><a href="paths-json.html">部品・接続・光路のJSON</a></li><li><a href="spectral-csv.html">波長スペクトル・効率・QEのCSV</a></li><li><a href="zmx.html">Zemax ZMXの入出力</a></li><li><a href="study-json.html">公差スタディと計算結果のJSON</a></li><li><a href="share.html">スナップショットと共有URL</a></li><li><a href="nk.html">複素屈折率のnkテーブル</a></li><li><a href="grating-files.html">回折格子の応答データ</a></li><li><a href="stl.html">STLと三角形メッシュ</a></li></ul></details><details ><summary>評価項目と保存フィールド</summary><ul><li><a href="operands.html">評価項目の選び方</a></li><li><a href="operand-paraxial.html">焦点・瞳・倍率の評価項目</a></li><li><a href="operand-aberration.html">収差・スポット・MTFの評価項目</a></li><li><a href="operand-route.html">分岐光路の評価項目</a></li><li><a href="operand-wavefront.html">光線・波面の評価項目</a></li><li><a href="operand-dimensions.html">寸法・間隔の評価項目</a></li><li><a href="fields-project.html">プロジェクトとテーブルの保存項目</a></li><li><a href="fields-paths.html">接続・光路の保存項目</a></li><li><a href="fields-components.html">部品と配置の保存項目</a></li><li><a href="fields-sources.html">物理光源・検出器の保存項目</a></li><li><a href="fields-studies.html">感度・公差の保存項目</a></li><li><a href="fields-spectra.html">分光データ・RCWAの保存項目</a></li><li><a href="fields-results.html">光路計算・復元結果の保存項目</a></li></ul></details><details ><summary>検証・参考資料</summary><ul><li><a href="troubleshooting.html">計算・ファイル読み込みのトラブルシューティング</a></li><li><a href="references.html">参考文献</a></li><li><a href="glossary.html">用語と単位</a></li><li><a href="revisions.html">改訂履歴</a></li></ul></details></nav></aside><main id="main"><p class="crumb"><a href="index.html">目次</a> / 光学系を作成する</p><h1>光線図と断面表示</h1><nav class="sections" aria-label="このページの内容"><strong>このページの内容</strong><ul><li><a href="#command-example">コマンドで試す</a></li><li><a href="#s1-15">光線図で単レンズの開口と像面を見る</a></li><li><a href="#s1-16">折り返し光路を3Dと断面で見比べる</a></li></ul></nav>
+<!-- src/app/App.tsx, src/app/nonsequential-render-overlay.ts, src/commands/command-engine.ts -->
+<h2 id="command-example">コマンドで試す</h2>
+<!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
+<p><a href="commands.html#singlet">単レンズの入力例</a>を実行してから、［表示］→［システムコンソール］に次の行を入力します。</p>
+<pre><code>VIE</code></pre>
+<p>光線図を開き、軸上と5°の視野でレンズ後方の光線がどこに集まるかを見ます。面と光線が重なるときはX–ZまたはY–Zに切り替えます。</p>
+<h2 id="s1-15">光線図で単レンズの開口と像面を見る</h2>
+<p>本章の単レンズを開いた状態で［表示］→［光線図］を選びます。光線図の上端で［3D］を選ぶと、物体側へ少し振った視点からレンズと像面を見渡せます。</p>
+<figure>
+<img src="../images/ab5d3d3f9c9c.png" alt="図12 単レンズの3D初期表示。左の水色がN-BK7のレンズ、右の楕円が像面。" loading="lazy">
+<figcaption>
+<p>図12　単レンズの3D初期表示。左の水色がN-BK7のレンズ、右の楕円が像面。</p>
+</figcaption>
+</figure>
+<h3>開口と光線の進み方</h3>
+<p>新しい光線図では、物体側へ25°、上方へ15°の位置から光学系を見ます。画面左下の緑のZ矢印が像側です。図12では開口の縁が楕円に見え、前面と後面を通って右の像面に向かう光線をたどれます。</p>
+<p>前面半径は＋50 mm、後面半径は−50 mm、中心厚は5 mmです。絞り直径10 mm、視野角0°と5°、レンズ後面から像面まで47.54 mmで表示しています。</p>
+<h3>向きを変えて確かめる</h3>
+<p>［X-Z］はX方向のずれ、［Y-Z］はY方向のずれを見る断面です。［3D］を押すと最初の斜め視点に戻ります。3Dではドラッグで視点を回し、ホイールで拡大できます。</p>
+<p>レンズの厚さや像面までの距離は、面データの間隔欄で数値を確認します。像質はスポット図・波面・MTFで評価します。</p>
+<h2 id="s1-16">折り返し光路を3Dと断面で見比べる</h2>
+<p>［ファイル］→［サンプル ▸］（File → Examples ▸）から Michelson_Interferometer.json を開きます。次に［表示］→［光線図］（View → Render）を選びます。右上に「2 routes」と出たら、中央のビームスプリッターから左右の腕をたどります。</p>
+<figure>
+<img src="../images/c1271d3ba50c.png" alt="図12a ミケルソン干渉計の3D初期表示。中央の立方体で光路が二つの腕に分かれます。" loading="lazy">
+<figcaption>
+<p>図12a　ミケルソン干渉計の3D初期表示。中央の立方体で光路が二つの腕に分かれます。</p>
+</figcaption>
+</figure>
+<p>左の円筒が光源です。中央で分かれた光は左上と右の円盤状の鏡で折り返し、同じ腕を戻ります。再結合した光は右下のレンズを通って緑の検出器へ向かいます。往路と復路は同じ線上に重なるため、画面に見える線の本数だけで光路数を数えることはできません。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><p><img src="../images/7bf81bf963ac.png" alt="光線図と断面表示" loading="lazy"></p>
+
+<p>図12b　X-Z。二つの腕が直交して見えます。</p>
+</th>
+<th><p><img src="../images/de052c7d64d4.png" alt="光線図と断面表示" loading="lazy"></p>
+
+<p>図12c　Y-Z。X方向の腕が中央に重なります。</p>
+</th>
+</tr>
+</thead>
+<tbody>
+</tbody>
+</table>
+</div>
+<p>［X-Z］では、二つの腕が互いに直交する配置を確認できます。［Y-Z］ではX方向の腕が視線と重なり、中央に短く投影されます。画面を切り替えた後も右上の光路数は2のままです。</p>
+<nav class="adjacent"><a href="singlet.html"><small>前の機能</small>単レンズの入力と確認</a><a href="requirements.html"><small>次の機能</small>設計要件と評価条件</a></nav></main></div></body></html>

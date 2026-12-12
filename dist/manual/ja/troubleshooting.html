@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>計算・ファイル読み込みのトラブルシューティング · co-opt Manual</title><link rel="alternate" hreflang="en" href="../en/troubleshooting.html">
+<link rel="icon" type="image/svg+xml" href="../co-opt-logo.svg"><link rel="stylesheet" href="../manual.css"><script src="../manual.js" defer></script></head><body>
+<a class="skip" href="#main">本文へ</a><header><a class="brand" href="index.html"><img class="manual-logo" src="../co-opt-logo.svg" width="40" height="40" alt=""><span>co-opt <span class="manual-word">Manual</span></span></a><nav class="languages" aria-label="Language"><a lang="ja" hreflang="ja" href="../ja/troubleshooting.html" aria-current="page">日本語</a><a lang="en" hreflang="en" href="../en/troubleshooting.html" data-language-link>English</a></nav><a class="app" href="../../">co-opt を開く ↗</a></header>
+<div class="layout"><aside><nav aria-label="目次"><a class="toc" href="index.html">目次</a><details ><summary>はじめに・基本操作</summary><ul><li><a href="start.html">co-optを開く</a></li><li><a href="workspace.html">画面とウィンドウの操作</a></li><li><a href="settings.html">言語・テーマ・基準設定</a></li><li><a href="files.html">ファイルを開く・保存する</a></li><li><a href="commands.html">システムコンソールとコマンド</a></li></ul></details><details ><summary>光学系を作成する</summary><ul><li><a href="configurations.html">構成の作成と比較</a></li><li><a href="lens-editor.html">レンズデータエディタと光学系の接続</a></li><li><a href="extended-editor.html">拡張データエディタ</a></li><li><a href="source.html">光源と波長</a></li><li><a href="field.html">視野</a></li><li><a href="singlet.html">単レンズの入力と確認</a></li><li><a href="render.html">光線図と断面表示</a></li><li><a href="requirements.html">設計要件と評価条件</a></li><li><a href="patent.html">パテントデータの読み込み（試験版）</a></li><li><a href="system-data.html">光学系データと近軸量</a></li></ul></details><details ><summary>光学性能を解析する</summary><ul><li><a href="spot.html">スポットダイアグラム</a></li><li><a href="spherical.html">球面収差</a></li><li><a href="astigmatism.html">非点収差と像面湾曲</a></li><li><a href="lateral-color.html">倍率色収差</a></li><li><a href="transverse.html">横収差</a></li><li><a href="integrated.html">総合収差図</a></li><li><a href="distortion.html">歪曲収差</a></li><li><a href="grid-distortion.html">格子歪曲</a></li><li><a href="opd-fan.html">光路差ファン</a></li><li><a href="wavefront.html">波面マップとゼルニケ係数</a></li><li><a href="psf.html">点像分布関数（PSF）</a></li><li><a href="mtf.html">変調伝達関数（MTF）</a></li><li><a href="field-mtf.html">視野別MTF</a></li><li><a href="focus-spot.html">スルーフォーカススポット</a></li><li><a href="focus-mtf.html">スルーフォーカスMTF</a></li><li><a href="field-psf.html">視野別PSF</a></li><li><a href="image-simulation.html">結像シミュレーション</a></li></ul></details><details ><summary>最適化と設計評価</summary><ul><li><a href="optimization.html">最適化</a></li><li><a href="sensitivity.html">感度解析</a></li><li><a href="tolerance.html">公差解析</a></li></ul></details><details ><summary>干渉・分岐光路・回折格子</summary><ul><li><a href="routes.html">物理部品と分岐光路</a></li><li><a href="interference.html">干渉信号とマイケルソン干渉計</a></li><li><a href="broadband.html">広帯域光源とサンプリング</a></li><li><a href="gratings.html">反射型回折格子とRCWA</a></li><li><a href="detector.html">検出器信号と高さ復元</a></li></ul></details><details ><summary>計算の基礎</summary><ul><li><a href="units.html">単位と座標系</a></li><li><a href="ray-trace.html">光線追跡・屈折・反射</a></li><li><a href="comparison.html">計算条件と結果の比較</a></li></ul></details><details ><summary>ファイル形式</summary><ul><li><a href="project-json.html">設計JSONの構造と読み込み順</a></li><li><a href="source-fields-json.html">光源・視野のJSON</a></li><li><a href="lens-json.html">レンズ・間隔・面係数のJSON</a></li><li><a href="variables-json.html">最適化変数と設計要件のJSON</a></li><li><a href="paths-json.html">部品・接続・光路のJSON</a></li><li><a href="spectral-csv.html">波長スペクトル・効率・QEのCSV</a></li><li><a href="zmx.html">Zemax ZMXの入出力</a></li><li><a href="study-json.html">公差スタディと計算結果のJSON</a></li><li><a href="share.html">スナップショットと共有URL</a></li><li><a href="nk.html">複素屈折率のnkテーブル</a></li><li><a href="grating-files.html">回折格子の応答データ</a></li><li><a href="stl.html">STLと三角形メッシュ</a></li></ul></details><details ><summary>評価項目と保存フィールド</summary><ul><li><a href="operands.html">評価項目の選び方</a></li><li><a href="operand-paraxial.html">焦点・瞳・倍率の評価項目</a></li><li><a href="operand-aberration.html">収差・スポット・MTFの評価項目</a></li><li><a href="operand-route.html">分岐光路の評価項目</a></li><li><a href="operand-wavefront.html">光線・波面の評価項目</a></li><li><a href="operand-dimensions.html">寸法・間隔の評価項目</a></li><li><a href="fields-project.html">プロジェクトとテーブルの保存項目</a></li><li><a href="fields-paths.html">接続・光路の保存項目</a></li><li><a href="fields-components.html">部品と配置の保存項目</a></li><li><a href="fields-sources.html">物理光源・検出器の保存項目</a></li><li><a href="fields-studies.html">感度・公差の保存項目</a></li><li><a href="fields-spectra.html">分光データ・RCWAの保存項目</a></li><li><a href="fields-results.html">光路計算・復元結果の保存項目</a></li></ul></details><details open><summary>検証・参考資料</summary><ul><li><a href="troubleshooting.html" aria-current="page">計算・ファイル読み込みのトラブルシューティング</a></li><li><a href="references.html">参考文献</a></li><li><a href="glossary.html">用語と単位</a></li><li><a href="revisions.html">改訂履歴</a></li></ul></details></nav></aside><main id="main"><p class="crumb"><a href="index.html">目次</a> / 検証・参考資料</p><h1>計算・ファイル読み込みのトラブルシューティング</h1><nav class="sections" aria-label="このページの内容"><strong>このページの内容</strong><ul><li><a href="#s5-24">よくある問題と確認順序</a></li><li><a href="#s9-2">計算値が一致しないとき</a></li><li><a href="#s9-3">保存と読込で困ったとき</a></li></ul></nav>
+<!-- ui/toolbar-handlers.ts -->
+<h2 id="s5-24">よくある問題と確認順序</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>現象</strong></th>
+<th><strong>先に確認してください</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>光学系が表示されません</td>
+<td>active config、展開面、Renderの視点と表示範囲</td>
+</tr>
+<tr>
+<td>光線が像面に届きません</td>
+<td>面の順序、反射方向、開口、物体距離、全反射</td>
+</tr>
+<tr>
+<td>RMSが突然小さくなります</td>
+<td>成功率、瞳スケールの縮小、欠けた光線、基準点</td>
+</tr>
+<tr>
+<td>OPDが極端に大きくなります</td>
+<td>µm/nm/mm、基準光線、像面、基準球面、瞳定義</td>
+</tr>
+<tr>
+<td>MTFが不自然に折れます</td>
+<td>瞳グリッド、周波数点数、カットオフ、離散化の安定性</td>
+</tr>
+<tr>
+<td>他ソフトと係数が違います</td>
+<td>ゼルニケの(n,m)、正規化、符号、除去項</td>
+</tr>
+<tr>
+<td>最適化しても改善しません</td>
+<td>Vと上下限、要件の対象範囲、重み、追跡不能な候補</td>
+</tr>
+<tr>
+<td>干渉が現れません</td>
+<td>Route Set、同一モード、パワー比、受光面の重なり</td>
+</tr>
+<tr>
+<td>高さ復元が保留されます</td>
+<td>平面参照、校正、coverage、キャリア、ridge信頼度</td>
+</tr>
+<tr>
+<td>歩留まりが良すぎます</td>
+<td>無効試行数、分母、監視専用条件、実際の公差幅</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>計算密度の調整</h3>
+<p>光線数、OPDグリッド、FFTの大きさ、波長数、Monte Carloの試行数は、それぞれ別の誤差要因を制御します。すべてを一度に増やすと原因を切り分けにくくなります。変化させる項目を1つずつ選び、主要な指標と計算時間を記録します。</p>
+<h3>Beta表示と実行環境</h3>
+<p>現行の解析一覧にはOPD、PSF、MTF、Through-Focus MTF、Image Simulation、Coherent Signal、感度・公差解析などにBeta表示が付きます。判断に使う前に代表条件での再現性と密度依存性を確認します。</p>
+<p>WASMやデスクトップの計算経路、フォールバックの有無が結果や速度に影響します。途中までの結果や以前の表示を、現在の入力に対する完了結果として取り扱いません。</p>
+<h2 id="s9-2">計算値が一致しないとき</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>現象</strong></th>
+<th><strong>確認する順序</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>EFLの表示が違います</td>
+<td>Config、PrimaryとALL、X/Y、対象部分系、材料分散を照合します。</td>
+</tr>
+<tr>
+<td>スポットRMSが違います</td>
+<td>chiefまたはcentroid、瞳配置、サンプル重み、ケラレと除外光線を照合します。</td>
+</tr>
+<tr>
+<td>OPDだけが大きく違います</td>
+<td>Reference、chief、球、piston tilt defocusの除去、瞳正規化を揃えます。</td>
+</tr>
+<tr>
+<td>MTFが変動します</td>
+<td>Method、波長重み、瞳密度、焦点、周波数の単位を照合します。</td>
+</tr>
+<tr>
+<td>PSFの見た目が違います</td>
+<td>正規化、像面ピッチ、Zero pad、波面除去と計算経路を照合します。</td>
+</tr>
+<tr>
+<td>干渉縞ぎません</td>
+<td>二つの腕の到達、位置の重なり、周波数とcoherence group、光路差と帯域を確認します。</td>
+</tr>
+<tr>
+<td>受光が0</td>
+<td>Detectorの向きとfrontOnly、波長表の範囲、効率とQE、開口を確認します。</td>
+</tr>
+<tr>
+<td>RCWAが停止します</td>
+<td>形状、膜厚、n/k範囲、偏光と入射面、Rayleigh境界、収束を確認します。</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>原因を切り分ける間は複数の設定を同時に変えません。最初は軸上単波長、少ない面、十分な開口で成立する条件を作り、その後に視野、波長、分岐を一つずつ戻します。</p>
+<h2 id="s9-3">保存と読込で困ったとき</h2>
+<h3>JSONが読めない</h3>
+<p>構文、文字コード、ファイル種別、configurationsの二重階層、Active id、Blocksの必須パラメーターを順に確認します。数値欄に単位文字が混在していないか、INFを生のInfinityにしていないかも確認します。読込警告のblockIdとsurfaceIndexから対象を絞ります。</p>
+<h3>読み込んだ面列が変わる</h3>
+<p>Blocksが設計の基準となる構成では面列が再展開されます。古いファイルを現在の型へ正規化する際にもデータが整理されます。元ファイルを残し、面数、材料、曲率、厚さ、開口を比較します。表示が以前の状態に見える場合は構成を選び直して再計算し、保存データの内容も確認します。</p>
+<h3>ZMXで情報が欠ける</h3>
+<p>ZMXは逐次光学系を受け渡すための形式です。物理部品の接続や要件を含めて保存するにはJSONを使います。変換前に、面種、非球面係数、像高で指定した視野が書き出しに対応しているかを確認します。</p>
+<h3>再計算後の数値が違う</h3>
+<p>Source/Fieldのセット、解析画面のOptions、Settingsの基準、最適化用サンプリングは別々に管理されます。JSONに含まれる設計だけでなく、その計算条件も記録します。ブラウザーの設定やキャッシュを消す前に保存と再読込の確認を済ませます。</p>
+<nav class="adjacent"><a href="fields-results.html"><small>前の機能</small>光路計算・復元結果の保存項目</a><a href="references.html"><small>次の機能</small>参考文献</a></nav></main></div></body></html>

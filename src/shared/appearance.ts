@@ -12,10 +12,6 @@ function apply(target: Window, dark: boolean) {
   doc.documentElement.classList.toggle('dark-mode', dark);
   doc.body?.classList.toggle('dark-mode', dark);
   target.dispatchEvent(new Event(changeEvent));
-  const plot = (target as Window & { Plotly?: any }).Plotly;
-  if (plot?.relayout) doc.querySelectorAll('.js-plotly-plot').forEach(element => {
-    void syncPlotScene(plot, element).catch(error => console.warn('Could not update plot appearance', error));
-  });
 }
 
 export function setDarkMode(dark: boolean, target: Window = window) {
@@ -28,40 +24,8 @@ export function subscribeAppearance(listener: () => void) {
   return () => window.removeEventListener(changeEvent, listener);
 }
 
-// WebGL axes are painted into a canvas. Relayout changes colours without
-// replacing trace arrays or resetting a plot's current camera or axis ranges.
-const lightScenes = new WeakMap<HTMLElement, Record<string, unknown>>();
-async function syncPlotScene(plot: any, element: any) {
-  if (!element?.layout?.scene || !element.isConnected) return;
-  const dark = element.ownerDocument.documentElement.classList.contains('dark-mode');
-  const previous = lightScenes.get(element);
-  if (dark === !!previous) return;
-  const updates: Record<string, unknown> = {};
-  if (dark) {
-    const original: Record<string, unknown> = {};
-    const scene = element.layout.scene;
-    const paint = (key: string, old: unknown, color: string) => {
-      original[key] = old ?? null;
-      updates[key] = color;
-    };
-    paint('scene.bgcolor', scene.bgcolor, '#192331');
-    for (const axis of ['xaxis', 'yaxis', 'zaxis']) {
-      for (const [property, color] of Object.entries({
-        color: '#e0e8f2', backgroundcolor: '#223043', gridcolor: '#435267', zerolinecolor: '#8798ae',
-      })) paint(`scene.${axis}.${property}`, scene[axis]?.[property], color);
-    }
-    lightScenes.set(element, original);
-  } else {
-    Object.assign(updates, previous);
-    lightScenes.delete(element);
-  }
-  await plot.relayout(element, updates);
-}
-
-export async function drawThemeAwarePlot(plot: any, element: HTMLElement, traces: any[], layout: any, config: any) {
-  await plot.newPlot(element, traces, layout, config);
-  lightScenes.delete(element);
-  await syncPlotScene(plot, element);
+export async function drawThemeAwarePlot(plot: any, element: HTMLElement, traces: any[], layout: any, config?: any) {
+  await plot.render(element, traces, layout, config);
 }
 
 /** Each workspace, iframe and legacy popup owns its document and storage listener. */

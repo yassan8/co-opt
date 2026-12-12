@@ -1,3 +1,4 @@
+import { systemReport } from '../../shared/system-report';
 import { createSequentialPrescription } from '../../../data/optical-subsystems';
 import { uiText } from '../../shared/ui-language';
 import { useEffect, useRef, useState } from 'react';
@@ -2281,7 +2282,7 @@ export function SystemDataPanel({ visible = false }: { visible?: boolean }) {
       } catch (_) {}
       try {
         const ta = document.getElementById('system-data') as HTMLTextAreaElement | null;
-        if (ta && ta.value !== next) ta.value = next;
+        if (ta) ta.value = systemReport(next);
       } catch (_) {}
     };
 
@@ -2465,8 +2466,8 @@ export function SystemDataPanel({ visible = false }: { visible?: boolean }) {
         <progress id="transform-progressbar" max={100} value={0} style={{ width: '100%', marginTop: 4 }}></progress>
       </div>
 
-      <div className="system-controls window-commandbar">
-        <label className="window-inline-field" htmlFor="system-data-calculation-kind">
+      <div className="system-controls window-commandbar analysis-window-commandbar">
+        <label className="analysis-window-field" htmlFor="system-data-calculation-kind">
           <span>{uiText("Calculation")}</span>
           <select
             id="system-data-calculation-kind"
@@ -2479,12 +2480,12 @@ export function SystemDataPanel({ visible = false }: { visible?: boolean }) {
           </select>
         </label>
         {calculationKind !== 'paraxial' && (
-          <label className="window-inline-field" htmlFor="reference-focal-length">
+          <label className="analysis-window-field" htmlFor="reference-focal-length">
             <span>{uiText("Reference focal length")}</span>
             <input type="text" id="reference-focal-length" placeholder={uiText("Auto")} />
           </label>
         )}
-        <button className="window-primary-action" type="button" onClick={runSelectedCalculation}>{uiText("Calculate")}</button>
+        <button className="analysis-window-primary-action" type="button" onClick={runSelectedCalculation}>{uiText("Show")}</button>
         <button id="coord-transform-btn" className="window-quiet-action" type="button">{uiText("Coordinate transform")}</button>
         <div className="window-legacy-actions" aria-hidden="true">
           <button id="calculate-paraxial-btn" type="button" tabIndex={-1}>{uiText("Calculate Paraxial")}</button>

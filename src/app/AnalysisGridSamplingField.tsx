@@ -1,24 +1,9 @@
 import { uiText } from '../shared/ui-language';
-import { useEffect, useState } from 'react';
-import { PUPIL_SAMPLING_KEY, readPupilSampling } from '../commands/pupil-sampling';
+import { useSamplingDefault } from './AnalysisSamplingDefaults';
 export { ANALYSIS_PUPIL_SAMPLING_OPTIONS } from '../commands/pupil-sampling';
 
 export function usePupilSampling(defaultSize: number) {
-  const read = () => readPupilSampling() ?? defaultSize;
-  const [size, setSize] = useState(read);
-  useEffect(() => {
-    const refresh = () => setSize(readPupilSampling() ?? defaultSize);
-    const onStorage = (event: StorageEvent) => {
-      if (event.key === PUPIL_SAMPLING_KEY || event.key === null) refresh();
-    };
-    window.addEventListener('storage', onStorage);
-    window.addEventListener(PUPIL_SAMPLING_KEY, refresh);
-    return () => {
-      window.removeEventListener('storage', onStorage);
-      window.removeEventListener(PUPIL_SAMPLING_KEY, refresh);
-    };
-  }, [defaultSize]);
-  return [size, setSize] as const;
+  return useSamplingDefault<number>('pupil', defaultSize);
 }
 
 type AnalysisGridSamplingFieldProps = {

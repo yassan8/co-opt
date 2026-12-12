@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-3.5 -19 198 198" width="160" height="160" role="img" aria-labelledby="A02-title A02-description">
+  <title id="A02-title">co-opt A02 — 六枚羽根と等径のリング共振器</title>
+  <desc id="A02-description">Cの円弧と六枚絞りは同心です。羽根の外径と右のOの外径はどちらも70で、水平中心線が一致します。</desc>
+  <defs><path id="A02-blade" d="M-5.9209859 -15.856831 H9.1549296 Q19.4378873 -15.856831 29.7207887 -18.4844454 A35 35 0 0 0 1.6689425 -34.9601864 Q-1.013169 -24.7659859 -5.9209859 -15.856831 Z"/></defs>
+  <g fill="#1A4D8F">
+    <path data-part="rim" d="M101.5 38.0476 A54 54 0 1 0 101.5 121.9524 V112.45 A47 47 0 1 1 101.5 47.55 Z"/>
+    <g data-part="iris" transform="translate(67.5 80)">
+      <use href="#A02-blade" transform="rotate(3)"/>
+      <use href="#A02-blade" transform="rotate(63)"/>
+      <use href="#A02-blade" transform="rotate(123)"/>
+      <use href="#A02-blade" transform="rotate(183)"/>
+      <use href="#A02-blade" transform="rotate(243)"/>
+      <use href="#A02-blade" transform="rotate(303)"/>
+    </g>
+  </g>
+  <g data-part="circuit" transform="translate(142.5 80)" fill="none" stroke="#1A4D8F">
+    <circle r="30.5" stroke-width="9"/>
+  </g>
+</svg>

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>スポットダイアグラム · co-opt Manual</title><link rel="alternate" hreflang="en" href="../en/spot.html">
+<link rel="icon" type="image/svg+xml" href="../co-opt-logo.svg"><link rel="stylesheet" href="../manual.css"><script src="../manual.js" defer></script></head><body>
+<a class="skip" href="#main">本文へ</a><header><a class="brand" href="index.html"><img class="manual-logo" src="../co-opt-logo.svg" width="40" height="40" alt=""><span>co-opt <span class="manual-word">Manual</span></span></a><nav class="languages" aria-label="Language"><a lang="ja" hreflang="ja" href="../ja/spot.html" aria-current="page">日本語</a><a lang="en" hreflang="en" href="../en/spot.html" data-language-link>English</a></nav><a class="app" href="../../">co-opt を開く ↗</a></header>
+<div class="layout"><aside><nav aria-label="目次"><a class="toc" href="index.html">目次</a><details ><summary>はじめに・基本操作</summary><ul><li><a href="start.html">co-optを開く</a></li><li><a href="workspace.html">画面とウィンドウの操作</a></li><li><a href="settings.html">言語・テーマ・基準設定</a></li><li><a href="files.html">ファイルを開く・保存する</a></li><li><a href="commands.html">システムコンソールとコマンド</a></li></ul></details><details ><summary>光学系を作成する</summary><ul><li><a href="configurations.html">構成の作成と比較</a></li><li><a href="lens-editor.html">レンズデータエディタと光学系の接続</a></li><li><a href="extended-editor.html">拡張データエディタ</a></li><li><a href="source.html">光源と波長</a></li><li><a href="field.html">視野</a></li><li><a href="singlet.html">単レンズの入力と確認</a></li><li><a href="render.html">光線図と断面表示</a></li><li><a href="requirements.html">設計要件と評価条件</a></li><li><a href="patent.html">パテントデータの読み込み（試験版）</a></li><li><a href="system-data.html">光学系データと近軸量</a></li></ul></details><details open><summary>光学性能を解析する</summary><ul><li><a href="spot.html" aria-current="page">スポットダイアグラム</a></li><li><a href="spherical.html">球面収差</a></li><li><a href="astigmatism.html">非点収差と像面湾曲</a></li><li><a href="lateral-color.html">倍率色収差</a></li><li><a href="transverse.html">横収差</a></li><li><a href="integrated.html">総合収差図</a></li><li><a href="distortion.html">歪曲収差</a></li><li><a href="grid-distortion.html">格子歪曲</a></li><li><a href="opd-fan.html">光路差ファン</a></li><li><a href="wavefront.html">波面マップとゼルニケ係数</a></li><li><a href="psf.html">点像分布関数（PSF）</a></li><li><a href="mtf.html">変調伝達関数（MTF）</a></li><li><a href="field-mtf.html">視野別MTF</a></li><li><a href="focus-spot.html">スルーフォーカススポット</a></li><li><a href="focus-mtf.html">スルーフォーカスMTF</a></li><li><a href="field-psf.html">視野別PSF</a></li><li><a href="image-simulation.html">結像シミュレーション</a></li></ul></details><details ><summary>最適化と設計評価</summary><ul><li><a href="optimization.html">最適化</a></li><li><a href="sensitivity.html">感度解析</a></li><li><a href="tolerance.html">公差解析</a></li></ul></details><details ><summary>干渉・分岐光路・回折格子</summary><ul><li><a href="routes.html">物理部品と分岐光路</a></li><li><a href="interference.html">干渉信号とマイケルソン干渉計</a></li><li><a href="broadband.html">広帯域光源とサンプリング</a></li><li><a href="gratings.html">反射型回折格子とRCWA</a></li><li><a href="detector.html">検出器信号と高さ復元</a></li></ul></details><details ><summary>計算の基礎</summary><ul><li><a href="units.html">単位と座標系</a></li><li><a href="ray-trace.html">光線追跡・屈折・反射</a></li><li><a href="comparison.html">計算条件と結果の比較</a></li></ul></details><details ><summary>ファイル形式</summary><ul><li><a href="project-json.html">設計JSONの構造と読み込み順</a></li><li><a href="source-fields-json.html">光源・視野のJSON</a></li><li><a href="lens-json.html">レンズ・間隔・面係数のJSON</a></li><li><a href="variables-json.html">最適化変数と設計要件のJSON</a></li><li><a href="paths-json.html">部品・接続・光路のJSON</a></li><li><a href="spectral-csv.html">波長スペクトル・効率・QEのCSV</a></li><li><a href="zmx.html">Zemax ZMXの入出力</a></li><li><a href="study-json.html">公差スタディと計算結果のJSON</a></li><li><a href="share.html">スナップショットと共有URL</a></li><li><a href="nk.html">複素屈折率のnkテーブル</a></li><li><a href="grating-files.html">回折格子の応答データ</a></li><li><a href="stl.html">STLと三角形メッシュ</a></li></ul></details><details ><summary>評価項目と保存フィールド</summary><ul><li><a href="operands.html">評価項目の選び方</a></li><li><a href="operand-paraxial.html">焦点・瞳・倍率の評価項目</a></li><li><a href="operand-aberration.html">収差・スポット・MTFの評価項目</a></li><li><a href="operand-route.html">分岐光路の評価項目</a></li><li><a href="operand-wavefront.html">光線・波面の評価項目</a></li><li><a href="operand-dimensions.html">寸法・間隔の評価項目</a></li><li><a href="fields-project.html">プロジェクトとテーブルの保存項目</a></li><li><a href="fields-paths.html">接続・光路の保存項目</a></li><li><a href="fields-components.html">部品と配置の保存項目</a></li><li><a href="fields-sources.html">物理光源・検出器の保存項目</a></li><li><a href="fields-studies.html">感度・公差の保存項目</a></li><li><a href="fields-spectra.html">分光データ・RCWAの保存項目</a></li><li><a href="fields-results.html">光路計算・復元結果の保存項目</a></li></ul></details><details ><summary>検証・参考資料</summary><ul><li><a href="troubleshooting.html">計算・ファイル読み込みのトラブルシューティング</a></li><li><a href="references.html">参考文献</a></li><li><a href="glossary.html">用語と単位</a></li><li><a href="revisions.html">改訂履歴</a></li></ul></details></nav></aside><main id="main"><p class="crumb"><a href="index.html">目次</a> / 光学性能を解析する</p><h1>スポットダイアグラム</h1><nav class="sections" aria-label="このページの内容"><strong>このページの内容</strong><ul><li><a href="#command-example">コマンドで試す</a></li><li><a href="#s2-1">スポットダイアグラムの設定と操作</a></li><li><a href="#s2-2">スポットダイアグラムの結果の読み方</a></li><li><a href="#s5-4">スポットダイアグラム</a></li></ul></nav>
+<!-- evaluation/spot-diagram.ts -->
+<h2 id="command-example">コマンドで試す</h2>
+<!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
+<p><a href="commands.html#singlet">単レンズの入力例</a>を実行してから、［表示］→［システムコンソール］に次の行を入力します。</p>
+<pre><code>EVAL SPOT_SIZE_ANNULAR param1=1 param2=2 param3=rms param4=101
+SPO</code></pre>
+<p>先に視野2（5°）のRMSスポット半径をµm単位で読みます。SPOで開いた画面で対象面に像面を選びます。［オプション］で光線数101、リング数10、瞳配置Annularを指定し、［Show］を押します。視野2の点群が中心からどの方向に広がるかを確認してください。</p>
+<h2 id="s2-1">スポットダイアグラムの設定と操作</h2>
+<figure>
+<img src="../images/a66715be4596.png" alt="図17 スポットダイアグラムの設定画面" loading="lazy">
+<figcaption>
+<p>図17　スポットダイアグラムの設定画面</p>
+</figcaption>
+</figure>
+<p>指定した面で光線がどの範囲に集まるかを調べます。像面を調べるときは、Surfで像面を選びます。瞳上の光線配置は、Annularが同心円状、Rectangleが格子状です。光線数が同じでも、瞳の各位置に割り当てられる重みは異なります。</p>
+<ol><li>［解析］メニューまたはナビゲーターから［スポットダイアグラム］を開きます。</li>
+<li>使用する構成、光源、視野を確認します。［オプション］を開き、対象面、光線数、リング数、瞳の配置を設定します。</li>
+<li>［Show］（表示ボタン）をクリックして、計算結果を確認します。</li>
+</ol>
+<p>この章の単レンズの例では、前面の曲率半径は50 mm、後面は−50 mm、中心厚は5 mm、ガラスはN-BK7です。絞りの直径は10 mm、レンズ後面から像面までは47.54 mm、視野角は0°と5°です。回折解析の画面例では、主に32 × 32点で瞳をサンプリングしています。</p>
+<h2 id="s2-2">スポットダイアグラムの結果の読み方</h2>
+<figure>
+<img src="../images/8e926c17bdb4.png" alt="図18 スポットダイアグラムの解析結果" loading="lazy">
+<figcaption>
+<p>図18　スポットダイアグラムの解析結果</p>
+</figcaption>
+</figure>
+<p>横軸と縦軸は、それぞれ像面上の光線交点の位置を表します。色で波長を、Object番号で視野を識別します。この単レンズでは、軸外のスポットが軸上より広がり、波長によって位置もずれます。</p>
+<h3>計算条件を変えて確かめる</h3>
+<p>初回の結果を保存してから、波長、視野、サンプリングのいずれか一つを変えて再計算します。例えば、波長をPrimaryに固定したまま軸上と軸外を比べると、視野による違いを確認できます。</p>
+<p>RMSは基準点からの距離の二乗平均平方根です。Requirementsのchief基準と図の中心合わせが違うと値が一致しません。外れた光線の数、ケラレ、追跡成功率も確認します。</p>
+<p>入力値を変えたら再計算します。光線が指定面に届かなかった場合や基準点を求められなかった場合は、結果が空欄になることがあります。数値の0と区別して記録します。</p>
+<h2 id="s5-4">スポットダイアグラム</h2>
+<h3>操作と意味</h3>
+<ol><li>AnalysisのSpot Diagramを開きます。評価する面、視野、波長、光線の配置パターンと本数を選びます。</li>
+<li>まず像面で全視野を確認し、必要に応じて途中の面を選んで開口による欠落を調べます。</li>
+<li>RMS、点群の形、主光線・重心位置、成功率、Pupil scale usedを一緒に読みます。比較時は同じ条件で再計算します。</li>
+</ol>
+<p>スポットは、瞳内から出した実光線が評価面を横切る点群です。回折による広がりを含むPSFとは異なります。点群が小さくても、開口が小さい場合には回折による像の広がりが大きくなります。</p>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>RMS</mtext><mo>=</mo><msqrt><mrow><mfrac><mn>1</mn><mi>N</mi></mfrac><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>N</mi></munderover><mrow><mo fence="true">[</mo><msup><mrow><mo fence="true">(</mo><msub><mi>x</mi><mi>i</mi></msub><mo>−</mo><msub><mi>x</mi><mn>0</mn></msub><mo fence="true">)</mo></mrow><mn>2</mn></msup><mo>+</mo><msup><mrow><mo fence="true">(</mo><msub><mi>y</mi><mi>i</mi></msub><mo>−</mo><msub><mi>y</mi><mn>0</mn></msub><mo fence="true">)</mo></mrow><mn>2</mn></msup><mo fence="true">]</mo></mrow></mrow></msqrt></mrow><annotation encoding="application/x-tex">\text{RMS} = \sqrt{\frac{1}{N}\sum_{i = 1}^{N}\left\lbrack \left( x_{i} - x_{0} \right)^{2} + \left( y_{i} - y_{0} \right)^{2} \right\rbrack}</annotation></semantics></math></span></p>
+<p>x₀とy₀は評価の基準点です。主光線基準と重心基準では値が変わります。RequirementsのSPOT_SIZE_RECTとSPOT_SIZE_ANNULARは主光線基準で評価します。画面側は点群の移動やパターンの位置合わせを行う経路もあるため、表示RMSを無条件に重心RMSと読み替えません。</p>
+<h3>半径と直径</h3>
+<p>rmsは二乗平均平方根による広がり、diaは基準点からの最大半径の2倍です。diaは点群間の最大距離そのものではありません。いずれもパターン、光線本数、基準点に依存します。</p>
+<h3>遮光と再試行を見落とさない</h3>
+<p>追跡できない周辺光線が除かれると、残った点群だけのRMSは小さく見えます。自動再試行で瞳のスケールが縮小される場合もあります。成功率、実際に使われた瞳スケール、Aim-through-stopの状態を記録します。主光線が失敗した場合に重心に近い点を代用する経路があるため、主光線の情報と警告を確認します。</p>
+<nav class="adjacent"><a href="system-data.html"><small>前の機能</small>光学系データと近軸量</a><a href="spherical.html"><small>次の機能</small>球面収差</a></nav></main></div></body></html>

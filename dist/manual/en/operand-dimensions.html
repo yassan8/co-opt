@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dimension and spacing operands · co-opt Manual</title><link rel="alternate" hreflang="ja" href="../ja/operand-dimensions.html">
+<link rel="icon" type="image/svg+xml" href="../co-opt-logo.svg"><link rel="stylesheet" href="../manual.css"><script src="../manual.js" defer></script></head><body>
+<a class="skip" href="#main">Skip to content</a><header><a class="brand" href="index.html"><img class="manual-logo" src="../co-opt-logo.svg" width="40" height="40" alt=""><span>co-opt <span class="manual-word">Manual</span></span></a><nav class="languages" aria-label="Language"><a lang="ja" hreflang="ja" href="../ja/operand-dimensions.html" data-language-link>日本語</a><a lang="en" hreflang="en" href="../en/operand-dimensions.html" aria-current="page">English</a></nav><a class="app" href="../../">Open co-opt ↗</a></header>
+<div class="layout"><aside><nav aria-label="Contents"><a class="toc" href="index.html">Contents</a><details ><summary>Getting started</summary><ul><li><a href="start.html">Open co-opt</a></li><li><a href="workspace.html">Workspace and window controls</a></li><li><a href="settings.html">Language, theme and references</a></li><li><a href="files.html">Open and save designs</a></li><li><a href="commands.html">System console and commands</a></li></ul></details><details ><summary>Design an optical system</summary><ul><li><a href="configurations.html">Create and compare configurations</a></li><li><a href="lens-editor.html">Lens data editor and subsystem connections</a></li><li><a href="extended-editor.html">Extended data editor</a></li><li><a href="source.html">Sources and wavelengths</a></li><li><a href="field.html">Object fields</a></li><li><a href="singlet.html">Enter and verify a singlet</a></li><li><a href="render.html">Ray layout and section views</a></li><li><a href="requirements.html">Requirements and evaluation conditions</a></li><li><a href="patent.html">Patent data import (Beta)</a></li><li><a href="system-data.html">System data and paraxial quantities</a></li></ul></details><details ><summary>Analyze optical performance</summary><ul><li><a href="spot.html">Spot diagram</a></li><li><a href="spherical.html">Spherical aberration</a></li><li><a href="astigmatism.html">Astigmatism and field curvature</a></li><li><a href="lateral-color.html">Lateral chromatic aberration</a></li><li><a href="transverse.html">Transverse ray aberration</a></li><li><a href="integrated.html">Integrated aberration plots</a></li><li><a href="distortion.html">Distortion</a></li><li><a href="grid-distortion.html">Grid distortion</a></li><li><a href="opd-fan.html">OPD fan</a></li><li><a href="wavefront.html">Wavefront map and Zernike coefficients</a></li><li><a href="psf.html">Point spread function (PSF)</a></li><li><a href="mtf.html">Modulation transfer function (MTF)</a></li><li><a href="field-mtf.html">MTF versus field</a></li><li><a href="focus-spot.html">Through-focus spot</a></li><li><a href="focus-mtf.html">Through-focus MTF</a></li><li><a href="field-psf.html">Multi-field PSF</a></li><li><a href="image-simulation.html">Image simulation</a></li></ul></details><details ><summary>Optimization and tolerancing</summary><ul><li><a href="optimization.html">Optimization</a></li><li><a href="sensitivity.html">Sensitivity analysis</a></li><li><a href="tolerance.html">Tolerance analysis</a></li></ul></details><details ><summary>Interference, branching paths and gratings</summary><ul><li><a href="routes.html">Physical components and branching paths</a></li><li><a href="interference.html">Coherent signal and Michelson interferometry</a></li><li><a href="broadband.html">Broadband sources and sampling</a></li><li><a href="gratings.html">Reflection gratings and RCWA</a></li><li><a href="detector.html">Detector signal and height reconstruction</a></li></ul></details><details ><summary>Calculation fundamentals</summary><ul><li><a href="units.html">Units and coordinates</a></li><li><a href="ray-trace.html">Ray tracing, refraction and reflection</a></li><li><a href="comparison.html">Compare calculations</a></li></ul></details><details ><summary>File formats</summary><ul><li><a href="project-json.html">Design JSON structure and load order</a></li><li><a href="source-fields-json.html">Source and field JSON</a></li><li><a href="lens-json.html">Lens, spacing and surface JSON</a></li><li><a href="variables-json.html">Variables and requirements JSON</a></li><li><a href="paths-json.html">Components and optical paths JSON</a></li><li><a href="spectral-csv.html">Spectrum, efficiency and QE CSV</a></li><li><a href="zmx.html">Import and export Zemax ZMX</a></li><li><a href="study-json.html">Tolerance studies and results JSON</a></li><li><a href="share.html">Snapshots and share URLs</a></li><li><a href="nk.html">Complex index nk tables</a></li><li><a href="grating-files.html">Grating response data</a></li><li><a href="stl.html">STL and triangle meshes</a></li></ul></details><details open><summary>Operands and stored fields</summary><ul><li><a href="operands.html">Choosing operands</a></li><li><a href="operand-paraxial.html">Focal, pupil and magnification operands</a></li><li><a href="operand-aberration.html">Aberration, spot and MTF operands</a></li><li><a href="operand-route.html">Optical-path operands</a></li><li><a href="operand-wavefront.html">Ray and wavefront operands</a></li><li><a href="operand-dimensions.html" aria-current="page">Dimension and spacing operands</a></li><li><a href="fields-project.html">Project and table fields</a></li><li><a href="fields-paths.html">Connection and optical path fields</a></li><li><a href="fields-components.html">Component and layout fields</a></li><li><a href="fields-sources.html">Physical source and detector fields</a></li><li><a href="fields-studies.html">Sensitivity and tolerance fields</a></li><li><a href="fields-spectra.html">Spectral and RCWA fields</a></li><li><a href="fields-results.html">Path and reconstruction result fields</a></li></ul></details><details ><summary>Verification and reference</summary><ul><li><a href="troubleshooting.html">Troubleshoot calculations and files</a></li><li><a href="references.html">References</a></li><li><a href="glossary.html">Glossary and units</a></li><li><a href="revisions.html">Revision history</a></li></ul></details></nav></aside><main id="main"><p class="crumb"><a href="index.html">Contents</a> / Operands and stored fields</p><h1>Dimension and spacing operands</h1><nav class="sections" aria-label="On this page"><strong>On this page</strong><ul><li><a href="#command-example">Command example</a></li><li><a href="#s7-28">Operands: ALL_EDGE_ELEMENT and EDGE_AIR</a></li><li><a href="#s7-29">Operands: ALL_EDGE_AIR and CTCT</a></li><li><a href="#s7-30">Operands: RADI and RADI_ALL</a></li><li><a href="#s7-31">Operands: SDIST and GAP</a></li><li><a href="#s7-32">Operands: THIC and REQMATH</a></li></ul></nav>
+<!-- ui/editors/merit-function-editor.ts, ui/editors/merit-function-inspector.ts -->
+<h2 id="command-example">Command example</h2>
+<!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
+<p>Run the <a href="commands.html#singlet">singlet example</a>, then enter these lines in View → System Console.</p>
+<pre><code>SUR S1..2
+EVAL RADI param1=2
+EVAL SDIST param1=2 param2=3</code></pre>
+<p>In this singlet, console surfaces S1 and S2 correspond to Requirements surface IDs 2 and 3. RADI returns the absolute front radius, 50 mm. SDIST returns the axial separation between the front and rear surfaces, 5 mm. Check the surface selector in Requirements for other designs. Evaluate REQMATH in the Requirements table alongside the rows whose Current values it references.</p>
+<h2 id="s7-28">Operands: ALL_EDGE_ELEMENT and EDGE_AIR</h2>
+<p>The operand evaluates the selected configuration. A parameter number can have a different meaning for each operand. The definition below gives the units of Current.</p>
+<h3>ALL_EDGE_ELEMENT All Edge Element</h3>
+<p>All Edge Element</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Mode</td>
+<td>MIN or MAX</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Height</td>
+<td>Height in mm for evaluation.</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Direction</td>
+<td>X/Y/blank=Radial</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Evaluates edge thickness for all lens elements. Mode=MIN returns the smallest finite edge thickness, so use `&gt;= target` to constrain every element edge from below. Mode=MAX returns the largest finite edge thickness, so use `&lt;= target` to constrain every element edge from above. Supports toric surfaces with X/Y direction. For spherical/aspheric, leave Direction blank for radial calculation. Unit: mm.</p>
+<h3>EDGE_AIR EDGE_AIR</h3>
+<p>Edge Air Gap</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Gap</td>
+<td>Choose the interval to be evaluated.</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Height</td>
+<td>Height in mm for evaluation.</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Direction</td>
+<td>X/Y/blank=Radial</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Evaluates edge air distance between neighboring lens surfaces across the selected gap at specified height. Supports toric surfaces with X/Y direction. For spherical/aspheric, leave Direction blank for radial calculation. Unit: mm.</p>
+<h2 id="s7-29">Operands: ALL_EDGE_AIR and CTCT</h2>
+<h3>ALL_EDGE_AIR All Edge Air Gap</h3>
+<p>All Edge Air Gap</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Mode</td>
+<td>MIN or MAX</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Evaluates edge air distances for all gap-like rows. Mode=MIN returns the smallest finite edge air gap, so use `&gt;= target` to constrain every edge air gap from below. Mode=MAX returns the largest finite edge air gap, so use `&lt;= target` to constrain every edge air gap from above.</p>
+<h3>CTCT CTCT</h3>
+<p>Center Thickness</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Element/Gap</td>
+<td>Select the lens or gap.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Evaluates center thickness of the specified lens element or gap. Select from Lens, Doublet, Triplet, or Gap. Unit: mm.</p>
+<h2 id="s7-30">Operands: RADI and RADI_ALL</h2>
+<h3>RADI Radius</h3>
+<p>Surface Radius</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Surface</td>
+<td>Select the actual optical surface.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Returns the absolute radius of the selected surface in mm. Use the requirement operator and target to constrain minimum or maximum radius. INF/flat surfaces evaluate as FAIL.</p>
+<h3>RADI_ALL All Radius</h3>
+<p>All Surface Radius</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Mode</td>
+<td>MIN or MAX</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Evaluates all real optical surface radii together. Mode=MIN returns the smallest finite absolute radius, so use `&gt;= target` to constrain every surface from below. Mode=MAX returns the largest absolute radius, so use `&lt;= target` to constrain every surface from above. Flat/INF surfaces cause MAX to evaluate as FAIL.</p>
+<h2 id="s7-31">Operands: SDIST and GAP</h2>
+<h3>SDIST SDIST</h3>
+<p>Surface distance</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Surface A</td>
+<td>Starting actual optical surface.</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Surface B</td>
+<td>Ending actual optical surface.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Returns the signed axial surface distance in mm from Surface A to Surface B by summing finite thickness values from Surface A through the row immediately before Surface B. Object/Image/coordinate rows are ignored. Surface A and Surface B must resolve to real optical surfaces, and A must be before B. Otherwise evaluates as FAIL.</p>
+<h3>GAP GAP</h3>
+<p>All Gap Thickness</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Mode</td>
+<td>MIN or MAX</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Evaluates all Gap/AirGap thicknesses together. Mode=MIN returns the smallest finite gap thickness, so use `&gt;= target` to constrain all gaps from below. Mode=MAX returns the largest finite gap thickness, so use `&lt;= target` to constrain all gaps from above.</p>
+<h2 id="s7-32">Operands: THIC and REQMATH</h2>
+<h3>THIC THIC</h3>
+<p>All Thickness</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Mode</td>
+<td>MIN or MAX</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Evaluates all finite thickness values together, excluding Object thickness and Gap/AirGap thickness. Mode=MIN returns the smallest finite thickness, and Mode=MAX returns the largest finite thickness. Use `&gt;= target` for lower bounds and `&lt;= target` for upper bounds. INF/Infinity entries are ignored.</p>
+<h3>REQMATH REQMATH</h3>
+<p>Requirement Current Arithmetic</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Left Req</td>
+<td>Referenced requirement row id</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Op</td>
+<td>+ - * /</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Right Req</td>
+<td>Referenced requirement row id</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Calculates arithmetic from two existing requirement current values. References are by requirement row id. For safety, REQMATH can only read rows that have already been evaluated above the current row in the same evaluation pass. Self-reference, future-row reference, unresolved reference, or division by zero evaluate as FAIL.</p>
+<nav class="adjacent"><a href="operand-wavefront.html"><small>Previous topic</small>Ray and wavefront operands</a><a href="fields-project.html"><small>Next topic</small>Project and table fields</a></nav></main></div></body></html>

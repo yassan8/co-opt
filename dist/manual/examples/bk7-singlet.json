@@ -1,0 +1,327 @@
+{
+  "source": [
+    {
+      "id": 1,
+      "wavelength": 0.5875618,
+      "weight": 1,
+      "primary": "Primary Wavelength"
+    }
+  ],
+  "object": [
+    {
+      "id": 1,
+      "enabled": true,
+      "xHeightAngle": 0,
+      "yHeightAngle": 0,
+      "position": "Angle",
+      "angle": 0
+    },
+    {
+      "id": 2,
+      "enabled": true,
+      "xHeightAngle": 0,
+      "yHeightAngle": 5,
+      "position": "Angle",
+      "angle": 5
+    }
+  ],
+  "meritFunction": [],
+  "systemRequirements": [],
+  "systemData": {
+    "referenceFocalLength": ""
+  },
+  "configurations": {
+    "configurations": [
+      {
+        "id": 1,
+        "name": "Config 1",
+        "schemaVersion": "0.2",
+        "opticalSubsystems": [
+          {
+            "id": "sequential",
+            "name": "Optical system",
+            "source": "rows",
+            "rows": [
+              {
+                "id": 0,
+                "object type": "Object",
+                "surfType": "Spherical",
+                "radius": "INF",
+                "thickness": "INF",
+                "semidia": 5,
+                "material": "AIR",
+                "comment": "",
+                "configurationSurfaceId": "surface-0"
+              },
+              {
+                "id": 1,
+                "object type": "Stop",
+                "surfType": "Spherical",
+                "radius": "INF",
+                "thickness": 0,
+                "semidia": 5,
+                "material": "AIR",
+                "comment": "",
+                "configurationSurfaceId": "surface-1"
+              },
+              {
+                "id": 2,
+                "object type": "Image",
+                "surfType": "Spherical",
+                "radius": "INF",
+                "thickness": 0,
+                "semidia": 5,
+                "material": "AIR",
+                "comment": "",
+                "configurationSurfaceId": "surface-2"
+              }
+            ],
+            "visible": true,
+            "positionMm": [
+              0,
+              0,
+              0
+            ],
+            "rotationDeg": [
+              0,
+              0,
+              0
+            ]
+          }
+        ],
+        "assemblyRoutingMode": "automatic-scene",
+        "object": [
+          {
+            "id": 1,
+            "xHeightAngle": 0,
+            "yHeightAngle": 0,
+            "position": "Angle",
+            "angle": 0
+          },
+          {
+            "id": 2,
+            "xHeightAngle": 0,
+            "yHeightAngle": 17.05,
+            "position": "Angle",
+            "angle": 0
+          }
+        ],
+        "systemData": {
+          "referenceFocalLength": ""
+        },
+        "metadata": {
+          "created": "2026-12-07T09:08:14.348Z",
+          "modified": "2026-12-07T09:08:14.348Z",
+          "optimizationTarget": null,
+          "locked": false,
+          "designer": {
+            "type": "human",
+            "name": "user",
+            "confidence": null
+          }
+        },
+        "sourceSets": [
+          {
+            "id": "source-default",
+            "label": "Default source",
+            "rows": [
+              {
+                "id": 1,
+                "wavelength": 0.4358343,
+                "weight": 1,
+                "primary": "",
+                "angle": 0
+              },
+              {
+                "id": 2,
+                "wavelength": 0.5875618,
+                "weight": 1,
+                "primary": "Primary Wavelength",
+                "angle": 0
+              },
+              {
+                "id": 3,
+                "wavelength": 0.6562725,
+                "weight": 1,
+                "primary": "",
+                "angle": 0
+              }
+            ]
+          }
+        ],
+        "fieldSets": [
+          {
+            "id": "field-default",
+            "label": "Default field",
+            "rows": [
+              {
+                "id": 1,
+                "xHeightAngle": 0,
+                "yHeightAngle": 0,
+                "position": "Angle",
+                "angle": 0
+              },
+              {
+                "id": 2,
+                "xHeightAngle": 0,
+                "yHeightAngle": 17.05,
+                "position": "Angle",
+                "angle": 0
+              }
+            ]
+          }
+        ],
+        "lensSectionInputs": [],
+        "meritFunction": []
+      },
+      {
+        "id": 2,
+        "name": "BK7 singlet",
+        "schemaVersion": "0.2",
+        "object": [
+          {
+            "id": 1,
+            "enabled": true,
+            "xHeightAngle": 0,
+            "yHeightAngle": 0,
+            "position": "Angle",
+            "angle": 0
+          },
+          {
+            "id": 2,
+            "enabled": true,
+            "xHeightAngle": 0,
+            "yHeightAngle": 5,
+            "position": "Angle",
+            "angle": 5
+          }
+        ],
+        "systemData": {
+          "entrancePupilDiameterMm": 10,
+          "referenceFocalLength": ""
+        },
+        "metadata": {
+          "created": "2026-12-07T09:08:15.586Z",
+          "modified": "2026-12-07T09:08:15.979Z",
+          "locked": false,
+          "commandWorkspace": {
+            "version": 1
+          }
+        },
+        "opticalSubsystems": [
+          {
+            "id": "sequential",
+            "name": "Optical system",
+            "source": "rows",
+            "rows": [
+              {
+                "configurationSurfaceId": "95484678-8687-4a0a-ab0f-6b985526442f",
+                "object type": "Object",
+                "surfType": "Spherical",
+                "radius": "INF",
+                "thickness": "INF",
+                "material": "AIR",
+                "semidia": "",
+                "conic": 0,
+                "comment": ""
+              },
+              {
+                "configurationSurfaceId": "25e80e2b-b584-4837-9b3d-228d2ac7e19d",
+                "object type": "",
+                "surfType": "Spherical",
+                "radius": 50,
+                "thickness": 5,
+                "material": "N-BK7",
+                "semidia": 5,
+                "conic": 0,
+                "comment": "",
+                "rindex": "",
+                "abbe": "",
+                "__commandStop": true,
+                "__commandStopSemidia": 5
+              },
+              {
+                "configurationSurfaceId": "4ff4dc47-e67d-4549-8561-628baaab4725",
+                "object type": "",
+                "surfType": "Spherical",
+                "radius": -50,
+                "thickness": 47.53622378579733,
+                "material": "AIR",
+                "semidia": 10,
+                "conic": 0,
+                "comment": "",
+                "rindex": "",
+                "abbe": "",
+                "__commandParaxialFocus": true
+              },
+              {
+                "configurationSurfaceId": "296db8a5-4330-45fa-982c-58af4b85c5b3",
+                "object type": "Image",
+                "surfType": "Spherical",
+                "radius": "INF",
+                "thickness": 0,
+                "material": "",
+                "semidia": 10,
+                "conic": 0,
+                "comment": ""
+              }
+            ],
+            "visible": true,
+            "positionMm": [
+              0,
+              0,
+              0
+            ],
+            "rotationDeg": [
+              0,
+              0,
+              0
+            ]
+          }
+        ],
+        "sourceSets": [
+          {
+            "id": "source-default",
+            "label": "Default source",
+            "rows": [
+              {
+                "id": 1,
+                "wavelength": 0.5875618,
+                "weight": 1,
+                "primary": "Primary Wavelength"
+              }
+            ]
+          }
+        ],
+        "fieldSets": [
+          {
+            "id": "field-default",
+            "label": "Default field",
+            "rows": [
+              {
+                "id": 1,
+                "enabled": true,
+                "xHeightAngle": 0,
+                "yHeightAngle": 0,
+                "position": "Angle",
+                "angle": 0
+              },
+              {
+                "id": 2,
+                "enabled": true,
+                "xHeightAngle": 0,
+                "yHeightAngle": 5,
+                "position": "Angle",
+                "angle": 5
+              }
+            ]
+          }
+        ],
+        "lensSectionInputs": []
+      }
+    ],
+    "activeConfigId": 2,
+    "toleranceStudies": [],
+    "optimizationRules": {}
+  }
+}

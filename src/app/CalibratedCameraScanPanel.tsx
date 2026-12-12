@@ -1,3 +1,4 @@
+import { recordAnalysisResult, trackAnalysisRun } from '../shared/analysis-result';
 import { opticalSubsystems, prescriptionSubsystems, scanInputSignature } from '../../data/optical-subsystems';
 import { connectedScanRequest } from '../../analysis/subsystem-interferometer';
 import { useEffect, useRef, useState } from 'react';
@@ -28,7 +29,36 @@ function LinePlot({ label, values, maximum, reference }: {
   </figure>;
 }
 
-export function CalibratedCameraScanPanel({ configId }: { configId: string }) {
+function ScanImage({ frames, pixels, xUm, row, select }: {
+  frames: Uint8Array; pixels: number; xUm: number[]; row: number; select: (row: number) => void;
+}) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const ctx = canvas.current?.getContext('2d');
+    if (!ctx || frames.length !== pixels * xUm.length) return;
+    const image = ctx.createImageData(pixels, xUm.length);
+    for (let i = 0; i < frames.length; i++) {
+      image.data[4*i] = image.data[4*i+1] = image.data[4*i+2] = frames[i];
+      image.data[4*i+3] = 255;
+    }
+    ctx.putImageData(image, 0, 0);
+  }, [frames, pixels, xUm]);
+  return <figure className="scan-image">
+    <figcaption><strong>{uiText('Integrated interference image')}</strong>
+      <span>{uiText('Detector pixel')} 1–{pixels} · {uiText('Scan X (top to bottom)')} {xUm[0]} → {xUm[xUm.length-1]} µm · 0–255 DN</span>
+    </figcaption>
+    <div>
+      <canvas ref={canvas} width={pixels} height={xUm.length} aria-label={uiText('Integrated interference image')}
+        onClick={event => {
+          const bounds = event.currentTarget.getBoundingClientRect();
+          select(Math.max(0, Math.min(xUm.length - 1, Math.floor((event.clientY - bounds.top) / bounds.height * xUm.length))));
+        }} />
+      <i style={{top: (100 * (row + 0.5) / xUm.length) + '%'}} />
+    </div>
+  </figure>;
+}
+
+export function CalibratedCameraScanPanel({ configId, primary = false }: { configId: string; primary?: boolean }) {
   const [scan, setScan] = useState<{ bundle: CameraScanBundle; results: CameraScanResult[] }>();
   const [selected, setSelected] = useState(0);
   const [selectedRun, setSelectedRun] = useState('');
@@ -37,7 +67,8 @@ export function CalibratedCameraScanPanel({ configId }: { configId: string }) {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState('');
   const worker = useRef<Worker | null>(null);
-  useEffect(() => () => worker.current?.terminate(), []);
+  const cancel = useRef<(() => void) | null>(null);
+  useEffect(() => () => cancel.current?.(), []);
   const [error, setError] = useState('');
   const [linePower, setLinePower] = useState<Float64Array>();
   const config = loadSystemConfigurations().configurations.find(config => String(config.id) === configId);
@@ -56,7 +87,7 @@ export function CalibratedCameraScanPanel({ configId }: { configId: string }) {
       const next = current();
       if (next === last) return;
       last = next;
-      worker.current?.terminate(); worker.current = null;
+      cancel.current?.();
       setBusy(false); setProgress(''); setScan(undefined); setSelectedRun(''); setLoadedRun(''); setError('');
       setRouteIndex(0); setPrescriptionRevision(r => r+1);
     };
@@ -98,7 +129,7 @@ export function CalibratedCameraScanPanel({ configId }: { configId: string }) {
       setBusy(false);
     }
   };
-  const runPrescription = () => {
+  const runPrescription = async () => {
     if (!config || worker.current) return;
     setLoadedRun('');
     let request: MeridionalScanRequest;
@@ -108,61 +139,86 @@ export function CalibratedCameraScanPanel({ configId }: { configId: string }) {
     setLinePower(undefined);
     setError('');
     setBusy(true);
-    const finish = () => {
-      worker.current?.terminate();
-      worker.current = null;
-      setProgress('');
-      setBusy(false);
-    };
+    setProgress('0/' + request.diffractionWavelengthSamples);
+    let task: Worker;
     try {
-      const task = new Worker(new URL('./meridional-camera-scan-worker.ts', import.meta.url), { type: 'module' });
+      task = new Worker(new URL('./meridional-camera-scan-worker.ts', import.meta.url), { type: 'module' });
       worker.current = task;
-      task.onerror = event => { fail(event.message); finish(); };
-      task.onmessage = async ({ data }) => {
-        if (data.type === 'progress') {
-          setProgress(`${data.done}/${data.total}`);
-          return;
-        }
-        try {
-          if (data.type !== 'result') throw new Error(data.message);
-          if (worker.current !== task) return;
+      const data = await new Promise<{ result: CameraScanBundle; engine: string } | null>((resolve, reject) => {
+        cancel.current = () => {
+          task.terminate();
+          worker.current = null;
+          cancel.current = null;
+          setBusy(false);
           setProgress('');
-          await decode(data.result);
-          const packed = await packCameraScan(data.result);
-          const prior = config.meridionalScan;
-          const reproducesStudy = (config.cameraScanStudy || config.connectedScanComparison) && prior &&
-            JSON.stringify(await unpackCameraScan(prior)) === JSON.stringify(data.result);
-          const system = loadSystemConfigurations();
-          const savedConfig = system.configurations.find(item => String(item.id) === configId);
-          if (savedConfig && scanInputSignature(savedConfig)===signature) {
-            const matchesStudy = reproducesStudy && JSON.stringify(savedConfig.meridionalScan) === JSON.stringify(prior);
-            if (!matchesStudy) delete savedConfig.connectedScanComparison;
-            savedConfig.meridionalScan = packed;
-            if (matchesStudy && savedConfig.cameraScanStudy) {
-              setSelectedRun(savedConfig.cameraScanStudy.primary);
-              setLoadedRun(savedConfig.cameraScanStudy.primary);
-            } else {
-              delete savedConfig.meridionalScanComparison;
-              delete savedConfig.cameraScanStudy;
-              setSelectedRun('');
-            }
-            saveSystemConfigurations(system);
-          }
-        } catch (cause) {
-          fail(cause);
-        } finally {
-          finish();
+          resolve(null);
+        };
+        task.onerror = event => reject(new Error(event.message));
+        task.onmessage = ({ data }) => {
+          if (data.type === 'progress') setProgress(`${data.done}/${data.total}`);
+          else if (data.type === 'result') resolve(data);
+          else reject(new Error(data.message));
+        };
+        task.postMessage(request);
+      });
+      if (!data || worker.current !== task) return;
+      setProgress('');
+      const [results, packed] = await Promise.all([reconstructCameraScan(data.result), packCameraScan(data.result)]);
+      if (worker.current !== task) return;
+      if (!results.length) throw new Error('No camera scans in this file.');
+      setSelected(0);
+      setRow(Math.floor(data.result.xUm.length / 2));
+      setScan({ bundle: data.result, results });
+      recordAnalysisResult('coherent-signal', {
+        engine: data.engine, scan: data.result,
+        sampling: {
+          diffractionWavelengthSamples: request.diffractionWavelengthSamples,
+          carrierWavelengthStepNm: request.carrierWavelengthStepNm,
+          pixelQuadrature: request.pixelQuadrature ?? '8x4',
+        },
+        profiles: results.map(({ frames, ...profile }) => profile),
+      });
+      const prior = config.meridionalScan;
+      const reproducesStudy = (config.cameraScanStudy || config.connectedScanComparison) && prior &&
+        JSON.stringify(await unpackCameraScan(prior)) === JSON.stringify(data.result);
+      if (worker.current !== task) return;
+      const system = loadSystemConfigurations();
+      const savedConfig = system.configurations.find(item => String(item.id) === configId);
+      if (savedConfig && scanInputSignature(savedConfig)===signature) {
+        const matchesStudy = reproducesStudy && JSON.stringify(savedConfig.meridionalScan) === JSON.stringify(prior);
+        if (!matchesStudy) delete savedConfig.connectedScanComparison;
+        savedConfig.meridionalScan = packed;
+        if (matchesStudy && savedConfig.cameraScanStudy) {
+          setSelectedRun(savedConfig.cameraScanStudy.primary);
+          setLoadedRun(savedConfig.cameraScanStudy.primary);
+        } else {
+          delete savedConfig.meridionalScanComparison;
+          delete savedConfig.cameraScanStudy;
+          setSelectedRun('');
         }
-      };
-      task.postMessage(request);
+        saveSystemConfigurations(system);
+      }
     } catch (cause) {
-      fail(cause);
-      finish();
+      if (!task || worker.current === task) fail(cause);
+    } finally {
+      if (task && worker.current === task) cancel.current?.();
+      if (!task) { setBusy(false); setProgress(''); }
     }
   };
   const metric = (value: number | null) => value?.toFixed(6) ?? '—';
-  return <details className="coherent-signal-note">
+  const settings = config?.meridionalScanSettings;
+  const spectrum = config?.importedSourceSpectrum;
+  return <details className="coherent-signal-note calibrated-scan" open>
     <summary>{uiText('Calibrated broadband X scan')}</summary>
+    {primary && settings && <div className="scan-bar">
+      {spectrum?.length ? <span>{spectrum[0].wavelengthNm}–{spectrum[spectrum.length - 1].wavelengthNm} nm · Δλ {settings.carrierWavelengthStepNm} nm</span> : null}
+      <span>{settings.pixels} px × {settings.xUm.length} X · {settings.pixelMm * 1000} µm/px</span>
+      <span>{uiText('Valley width')} {settings.gapsUm.join(' / ')} µm</span>
+      <button className="analysis-window-primary-action" data-coopt-action="calculate" type="button" disabled={busy}
+        onClick={() => trackAnalysisRun(runPrescription())}>{uiText(busy ? 'Calculating…' : 'Show')}</button>
+      {busy && worker.current && <button type="button" onClick={() => cancel.current?.()}>{uiText('Stop')}</button>}
+    </div>}
+    {!primary && <>
     <label>{uiText('OpTaliX interferometer prescription')} <input type="file" accept=".otx" onChange={async event => {
       const file = event.currentTarget.files?.[0];
       event.currentTarget.value = '';
@@ -194,11 +250,12 @@ export function CalibratedCameraScanPanel({ configId }: { configId: string }) {
         setError(cause instanceof Error ? cause.message : String(cause));
       }
     }} /></label>
-    {prescription && <PrescriptionPhasePanel key={`${prescription.name}:${prescriptionRevision}`} prescription={prescription} />}
+    </>}
+    {prescription && !primary && <PrescriptionPhasePanel key={`${prescription.name}:${prescriptionRevision}`} prescription={prescription} />}
     {config && opticalSubsystems(config).length>0 && <div>
-      <button type="button" disabled={busy} onClick={runPrescription}>
-        {uiText('Calculate broadband X scan from connected systems')}
-      </button>
+      {!primary && <button type="button" disabled={busy} onClick={() => trackAnalysisRun(runPrescription())}
+        title={uiText('Calculate broadband X scan from connected systems')}>{uiText(busy ? 'Calculating…' : 'Show')}</button>}
+      {!primary && busy && worker.current && <button type="button" onClick={() => cancel.current?.()}>{uiText('Stop')}</button>}
       {study && <label>{uiText('Saved calculation')} <select value={runKey} disabled={busy}
         onChange={event => { setSelectedRun(event.target.value); setScan(undefined); }}>
         {Object.keys(study.runs).filter(k => k === study.primary || study.runs[k].cameraScan).map(k =>
@@ -211,8 +268,9 @@ export function CalibratedCameraScanPanel({ configId }: { configId: string }) {
         setLoadedRun(runKey);
         void unpackCameraScan(savedScan).then(decode).catch(fail).finally(() => setBusy(false));
       }}>{uiText('Show saved X scan')}</button>}
-      <p>{uiText('Scalar slit diffraction normalized to the open slit, with pixel area integration.')}</p>
+      {!primary && <p>{uiText('Scalar slit diffraction normalized to the open slit, with pixel area integration.')}</p>}
     </div>}
+    {!primary && <>
     {prescription && <details>
       <summary>{prescription.name} · INT2P · S{prescription.design.detectorSurface}</summary>
       <label>{uiText('Optical route')} <select value={routeIndex} onChange={event => setRouteIndex(Number(event.target.value))}>
@@ -228,6 +286,7 @@ export function CalibratedCameraScanPanel({ configId }: { configId: string }) {
       event.currentTarget.value = '';
       if (file) void loadFile(file);
     }} /></label>
+    </>}
     {busy && <p role="status">{uiText(progress ? 'Calculating broadband interference…' : 'Reconstructing scan…')} {progress}</p>}
     {error && <p role="alert">{error}</p>}
     {linePower && <LinePlot label={uiText('Simulated line interference power')} values={linePower}
@@ -236,18 +295,19 @@ export function CalibratedCameraScanPanel({ configId }: { configId: string }) {
       <p role="status">{bundle.model} · {bundle.bandNm.join('–')} nm · {bundle.pixels} px
         {bundle.method === 'meridional-center-normalized' && ` · ${uiText('Meridional scalar calculation, normalized at the central pixel.')}`}
         {bundle.method === 'open-normalized-pixel-integrated' && ` · ${uiText('Scalar slit diffraction normalized to the open slit, with pixel area integration.')}`}</p>
+      <ScanImage frames={result.frames} pixels={bundle.pixels} xUm={bundle.xUm} row={row} select={setRow} />
       <table>
-        <thead><tr><th>{uiText('Mode')}</th><th>{uiText('Gap')} (µm)</th><th>{uiText('Valid samples')}</th>
+        <thead><tr><th>{uiText('Mode')}</th><th>{uiText('Valley width')} (µm)</th><th>{uiText('Valid samples')}</th>
           <th>{uiText('Separated phases')}</th><th>{uiText('Valley minimum')} (µm)</th><th>{uiText('Height RMSE')} (µm)</th></tr></thead>
         <tbody>{scan.results.map((item, i) => <tr key={i}>
-          <td><button type="button" aria-pressed={i === selected} onClick={() => setSelected(i)}>{item.mode}</button></td>
+          <td><button type="button" aria-pressed={i === selected} onClick={() => setSelected(i)}>{item.mode} · {item.gapUm} µm</button></td>
           <td>{item.gapUm}</td><td>{item.validCount}/{bundle.xUm.length}</td><td>{item.separatedPhases}/2</td>
           <td>{metric(item.valleyMinUm)}</td><td>{metric(item.rmsHeightUm)}</td>
         </tr>)}</tbody>
       </table>
       {(!study ? loadedRun !== 'external' : loadedRun === study.primary) && bundle.method === 'open-normalized-pixel-integrated' && config?.meridionalScanComparison?.length && <table>
         <caption>{uiText('RMS difference from the Python reference')}</caption>
-        <thead><tr><th>{uiText('Gap')} (µm)</th><th>{uiText('Camera signal')} (DN)</th>
+        <thead><tr><th>{uiText('Valley width')} (µm)</th><th>{uiText('Camera signal')} (DN)</th>
           <th>{uiText('Reconstructed height')} (µm)</th></tr></thead>
         <tbody>{config.meridionalScanComparison.map(item => <tr key={item.gapUm}>
           <td>{item.gapUm}</td><td>{item.previousSignalRmsDn.toFixed(3)} → {item.signalRmsDn.toFixed(3)}</td>
@@ -256,15 +316,15 @@ export function CalibratedCameraScanPanel({ configId }: { configId: string }) {
       </table>}
       {config?.connectedScanComparison && loadedRun !== 'external' && (!study || loadedRun===study.primary) && <table>
         <caption>{uiText('Comparison with the saved model')} · {config.connectedScanComparison.referenceFile}</caption>
-        <thead><tr><th>{uiText('Gap')} (µm)</th><th>{uiText('Different camera samples')}</th><th>{uiText('Maximum signal difference')} (DN)</th><th>{uiText('Maximum height difference')} (µm)</th></tr></thead>
+        <thead><tr><th>{uiText('Valley width')} (µm)</th><th>{uiText('Different camera samples')}</th><th>{uiText('Maximum signal difference')} (DN)</th><th>{uiText('Maximum height difference')} (µm)</th></tr></thead>
         <tbody>{config.connectedScanComparison.rows.map(r=><tr key={r.gapUm}><td>{r.gapUm}</td><td>{r.unequalPixels}/{r.pixels}</td><td>{r.maxSignalDn}</td><td>{r.maxHeightUm}</td></tr>)}</tbody>
       </table>}
       {config?.cameraScanStudy && <details><summary>{uiText('Sampling and pupil comparison')}</summary>
-        <table><thead><tr><th>{uiText('Calculation')}</th><th>{uiText('Gap')} (µm)</th><th>{uiText('Camera signal')} RMS (DN)</th><th>{uiText('Reconstructed height')} RMS (µm)</th></tr></thead>
+        <table><thead><tr><th>{uiText('Calculation')}</th><th>{uiText('Valley width')} (µm)</th><th>{uiText('Camera signal')} RMS (DN)</th><th>{uiText('Reconstructed height')} RMS (µm)</th></tr></thead>
           <tbody>{config.cameraScanStudy.rows.flatMap(row => Object.entries(row.vsPython).map(([key, values]) =>
             <tr key={row.gapUm + key}><td>{uiText(config.cameraScanStudy!.labels[key] ?? key)}</td><td>{row.gapUm}</td><td>{values.signalRmsDn.toFixed(3)}</td><td>{values.profileRmsUm.toFixed(4)}</td></tr>))}</tbody></table>
       </details>}
-      <p>{result.mode} · {uiText('Gap')} {result.gapUm} µm</p>
+      <p>{result.mode} · {uiText('Valley width')} {result.gapUm} µm</p>
       <LinePlot label={uiText('Reconstructed height (µm), X scan')} values={result.heightUm} maximum={bundle.barHeightUm * 1.2}
         reference={bundle.xUm.map(x => Math.abs(Math.abs(x) - (bundle.barWidthUm + result.gapUm) / 2) < bundle.barWidthUm / 2 ? bundle.barHeightUm : 0)} />
       <label>{uiText('Sample position')} X = {bundle.xUm[row]} µm <input type="range" min={0} max={bundle.xUm.length - 1}

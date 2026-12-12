@@ -1,30 +1,7 @@
-/**
- * Integrated Aberration Diagram (統合収差図)
- * 球面収差、非点収差、歪曲収差を一つのウィンドウにまとめて表示
- * 
- * 機能:
- * - 3つの収差図を並べて表示（Plotly subplots使用）
- * - 左：球面収差（Longitudinal Aberration）
- * - 中央：非点収差（Astigmatic Field Curves）
- * - 右：歪曲収差（Distortion）
- * 
- * 作成日: 2025/12/18
- */
-
-import plotlyScriptUrl from 'plotly.js-dist-min/plotly.min.js?url';
+import { wavelengthColor as getColorForWavelength } from '../../src/shared/spectral-color.ts';
+import { aberrationSheet } from './aberration-sheet';
 import { installAppearance } from '../../src/shared/appearance.ts';
 
-/**
- * 波長から色を取得（6段階スペクトル）
- */
-function getColorForWavelength(wavelength) {
-    if (wavelength < 0.45) return '#8B00FF';      // 青紫（g線）
-    if (wavelength < 0.495) return '#0000FF';     // 青（F線）
-    if (wavelength < 0.57) return '#00FF00';      // 緑
-    if (wavelength < 0.59) return '#9ACD32';      // 濃い黄緑（d線）
-    if (wavelength < 0.62) return '#FF8800';      // オレンジ
-    return '#FF0000';                              // 赤（C線）
-}
 
 function inferObjectFieldMode(objects) {
     const rows = Array.isArray(objects) ? objects : [];
@@ -95,10 +72,10 @@ export function plotIntegratedAberrationDiagram(longitudinalData, astigmatismDat
     if (containerElement) {
         const doc = containerElement.ownerDocument;
         const targetWindow = doc?.defaultView || window;
-        const plotly = targetWindow?.Plotly || (typeof Plotly !== 'undefined' ? Plotly : null);
-        if (!plotly) {
-            console.error('❌ Plotly library is not loaded');
-            alert('Plotly.js がロードされていません。');
+        const chartApi = targetWindow?.OpticsChart || (typeof OpticsChart !== 'undefined' ? OpticsChart : null);
+        if (!chartApi) {
+            console.error('❌ OpticsChart library is not loaded');
+            alert('OpticsChart がロードされていません。');
             return;
         }
 
@@ -113,7 +90,7 @@ export function plotIntegratedAberrationDiagram(longitudinalData, astigmatismDat
 
         createIntegratedPlot({
             targetWindow,
-            plotly,
+            chartApi,
             containerElement,
             infoElement
         }, longitudinalData, astigmatismData, distortionData, lcaData, plotOptions);
@@ -121,9 +98,9 @@ export function plotIntegratedAberrationDiagram(longitudinalData, astigmatismDat
     }
 
     // legacy: 新しいウィンドウを作成して描画
-    if (typeof Plotly === 'undefined') {
-        console.error('❌ Plotly library is not loaded');
-        alert('Plotly.js がロードされていません。HTMLファイルにPlotly.jsを含めてください。');
+    if (typeof OpticsChart === 'undefined') {
+        console.error('❌ OpticsChart library is not loaded');
+        alert('OpticsChart がロードされていません。HTMLファイルにOpticsChartを含めてください。');
         return;
     }
 
@@ -149,7 +126,7 @@ export function plotIntegratedAberrationDiagram(longitudinalData, astigmatismDat
         <head>
             <meta charset="UTF-8">
             <title>Integrated Aberration Diagram</title>
-            <script src="${plotlyScriptUrl}"></script>
+            <script>window.OpticsChart = (window.opener || window.parent).OpticsChart.inDocument(document);</script>
             <style>
                 body {
                     font-family: Arial, sans-serif;
@@ -190,17 +167,10 @@ export function plotIntegratedAberrationDiagram(longitudinalData, astigmatismDat
     newWindow.document.close();
     installAppearance(newWindow);
 
-    const checkPlotly = setInterval(() => {
-        if (newWindow.Plotly) {
-            clearInterval(checkPlotly);
-            createIntegratedPlot({
-                targetWindow: newWindow,
-                plotly: newWindow.Plotly,
-                containerElement: newWindow.document.getElementById('plot-container'),
-                infoElement: newWindow.document.getElementById('info-panel')
-            }, longitudinalData, astigmatismData, distortionData, lcaData, plotOptions);
-        }
-    }, 100);
+    createIntegratedPlot({targetWindow: newWindow, chartApi: newWindow.OpticsChart,
+        containerElement: newWindow.document.getElementById('plot-container'),
+        infoElement: newWindow.document.getElementById('info-panel')
+    }, longitudinalData, astigmatismData, distortionData, lcaData, plotOptions);
 }
 
 /**
@@ -208,12 +178,12 @@ export function plotIntegratedAberrationDiagram(longitudinalData, astigmatismDat
  */
 function createIntegratedPlot(target, longitudinalData, astigmatismData, distortionData, lcaData, options) {
     const targetWindow = target?.targetWindow || window;
-    const plotly = target?.plotly || targetWindow?.Plotly;
+    const chartApi = target?.chartApi || targetWindow?.OpticsChart;
     const containerElement = target?.containerElement || targetWindow?.document?.getElementById?.('plot-container');
     const infoElement = target?.infoElement || null;
 
-    if (!plotly) {
-        console.error('❌ Plotly library is not loaded (createIntegratedPlot)');
+    if (!chartApi) {
+        console.error('❌ OpticsChart library is not loaded (createIntegratedPlot)');
         return;
     }
     if (!containerElement) {
@@ -273,7 +243,7 @@ function createIntegratedPlot(target, longitudinalData, astigmatismData, distort
                 y: yValues,
                 mode: 'lines',
                 type: 'scatter',
-                name: `SA ${wavelengthNm}nm`,
+                wavelengthNm: Number(wavelengthNm), name: `SA ${wavelengthNm}nm`,
                 line: { color: color, width: 2 },
                 xaxis: 'x',
                 yaxis: 'y',
@@ -298,7 +268,7 @@ function createIntegratedPlot(target, longitudinalData, astigmatismData, distort
                     y: yValues,
                     mode: 'lines',
                     type: 'scatter',
-                    name: `${wavelengthNm}nm (S)`,
+                    wavelengthNm: Number(wavelengthNm), name: `${wavelengthNm}nm (S)`,
                     line: { color: color, width: 2, dash: 'dash' },
                     xaxis: 'x',
                     yaxis: 'y',
@@ -351,7 +321,7 @@ function createIntegratedPlot(target, longitudinalData, astigmatismData, distort
                     y: meridionalY,
                     mode: 'lines',
                     type: 'scatter',
-                    name: `AS ${wavelengthNm}nm M:solid, S:dashed`,
+                    branch: 'M', wavelengthNm: Number(wavelengthNm), name: `AS ${wavelengthNm}nm (M)`,
                     line: { color: color, width: 2 },
                     xaxis: 'x2',
                     yaxis: 'y2',
@@ -360,7 +330,7 @@ function createIntegratedPlot(target, longitudinalData, astigmatismData, distort
                 });
             }
             
-            // サジタル曲線（破線）
+            // サジタル曲線（実線）
             const sagittalX = [];
             const sagittalY = [];
             for (const entry of sortedPoints) {
@@ -376,7 +346,7 @@ function createIntegratedPlot(target, longitudinalData, astigmatismData, distort
                     y: sagittalY,
                     mode: 'lines',
                     type: 'scatter',
-                    name: `${wavelengthNm}nm (S)`,
+                    wavelengthNm: Number(wavelengthNm), name: `${wavelengthNm}nm (S)`,
                     line: { color: color, width: 2, dash: 'dash' },
                     xaxis: 'x2',
                     yaxis: 'y2',
@@ -418,7 +388,7 @@ function createIntegratedPlot(target, longitudinalData, astigmatismData, distort
                         mode: 'lines',
                         type: 'scatter',
                         connectgaps: true,
-                        name: `DIST ${wavelengthNm}nm`,
+                        wavelengthNm: Number(wavelengthNm), name: `DIST ${wavelengthNm}nm`,
                         line: { color: color, width: 2 },
                         xaxis: 'x3',
                         yaxis: 'y3',
@@ -453,7 +423,7 @@ function createIntegratedPlot(target, longitudinalData, astigmatismData, distort
                 y: fieldValues,
                 mode: 'lines',
                 type: 'scatter',
-                name: `LCA ${wavelengthNm}nm`,
+                wavelengthNm: Number(wavelengthNm), name: `LCA ${wavelengthNm}nm`,
                 line: { color: color, width: 2 },
                 xaxis: 'x4',
                 yaxis: 'y4',
@@ -463,193 +433,9 @@ function createIntegratedPlot(target, longitudinalData, astigmatismData, distort
         });
     }
     
-    // レイアウト設定
-    const layout = {
-        title: {
-            text: '',
-            font: { size: 18, family: 'Arial, sans-serif' }
-        },
-        width: options.width,
-        height: options.height,
-        
-        // 球面収差軸（左側）
-        xaxis: {
-            title: { text: 'Longitudinal Aberration (mm)', font: { size: 12 } },
-            domain: [0, 0.22],
-            range: [-0.5, 0.5],
-            dtick: 0.1,
-            ticklabelstandoff: 10,
-            zeroline: true,
-            zerolinecolor: '#000000',
-            zerolinewidth: 2,
-            gridcolor: '#E0E0E0'
-        },
-        yaxis: {
-            title: { text: 'Normalized Pupil Coord.', font: { size: 12 } },
-            anchor: 'x',
-            domain: [0, 1],
-            range: [0, 1],
-            rangemode: 'tozero',
-            gridcolor: '#E0E0E0',
-            zeroline: true,
-            zerolinecolor: '#000000',
-            zerolinewidth: 2
-        },
-        
-        // 非点収差軸（中央）
-        xaxis2: {
-            title: { text: 'Image Position (mm)', font: { size: 12 } },
-            domain: [0.26, 0.48],
-            anchor: 'y2',
-            range: [-0.5, 0.5],
-            dtick: 0.1,
-            ticklabelstandoff: 10,
-            zeroline: true,
-            zerolinecolor: '#000000',
-            zerolinewidth: 1,
-            gridcolor: '#E0E0E0'
-        },
-        yaxis2: {
-            title: { text: fieldAxisLabel.axisTitle, font: { size: 12 } },
-            anchor: 'x2',
-            domain: [0, 1],
-            rangemode: 'tozero',
-            autorange: true,
-            gridcolor: '#E0E0E0',
-            zeroline: true,
-            zerolinecolor: '#000000',
-            zerolinewidth: 1
-        },
-        
-        // 歪曲収差軸（右側）
-        xaxis3: {
-            title: { text: 'Distortion (%)', font: { size: 12 } },
-            domain: [0.52, 0.74],
-            anchor: 'y3',
-            range: [-5, 5],
-            dtick: 1,
-            ticklabelstandoff: 10,
-            zeroline: true,
-            zerolinecolor: '#000000',
-            zerolinewidth: 2,
-            gridcolor: '#E0E0E0'
-        },
-        yaxis3: {
-            title: { text: fieldAxisLabel.axisTitle, font: { size: 12 } },
-            anchor: 'x3',
-            domain: [0, 1],
-            rangemode: 'tozero',
-            autorange: true,
-            gridcolor: '#E0E0E0',
-            zeroline: true,
-            zerolinecolor: '#000000',
-            zerolinewidth: 1
-        },
-
-        // LCA軸（右端）
-        xaxis4: {
-            title: { text: 'Lateral Displacement (mm)', font: { size: 12 } },
-            domain: [0.78, 1],
-            anchor: 'y4',
-            range: [-0.05, 0.05],
-            dtick: 0.01,
-            ticklabelstandoff: 10,
-            zeroline: true,
-            zerolinecolor: '#000000',
-            zerolinewidth: 2,
-            gridcolor: '#E0E0E0'
-        },
-        yaxis4: {
-            title: { text: fieldAxisLabel.axisTitle, font: { size: 12 } },
-            anchor: 'x4',
-            domain: [0, 1],
-            rangemode: 'tozero',
-            autorange: true,
-            gridcolor: '#E0E0E0',
-            zeroline: true,
-            zerolinecolor: '#000000',
-            zerolinewidth: 1
-        },
-        
-        // 凡例設定
-        showlegend: true,
-        legend: {
-            x: 1.02,
-            y: 1,
-            xanchor: 'left',
-            yanchor: 'top',
-            bgcolor: 'rgba(255, 255, 255, 0.8)',
-            bordercolor: '#cccccc',
-            borderwidth: 1
-        },
-        
-        // サブプロットのタイトル
-        annotations: [
-            {
-                text: 'Spherical',
-                x: 0.11,
-                y: 1.05,
-                xref: 'paper',
-                yref: 'paper',
-                xanchor: 'center',
-                yanchor: 'bottom',
-                showarrow: false,
-                font: { size: 14, color: '#333', weight: 'bold' }
-            },
-            {
-                text: 'Astigmatic',
-                x: 0.37,
-                y: 1.05,
-                xref: 'paper',
-                yref: 'paper',
-                xanchor: 'center',
-                yanchor: 'bottom',
-                showarrow: false,
-                font: { size: 14, color: '#333', weight: 'bold' }
-            },
-            {
-                text: 'Distortion',
-                x: 0.63,
-                y: 1.05,
-                xref: 'paper',
-                yref: 'paper',
-                xanchor: 'center',
-                yanchor: 'bottom',
-                showarrow: false,
-                font: { size: 14, color: '#333', weight: 'bold' }
-            },
-            {
-                text: 'Lateral Chromatic',
-                x: 0.89,
-                y: 1.05,
-                xref: 'paper',
-                yref: 'paper',
-                xanchor: 'center',
-                yanchor: 'bottom',
-                showarrow: false,
-                font: { size: 14, color: '#333', weight: 'bold' }
-            }
-        ],
-        
-        margin: { l: 60, r: 150, t: 100, b: 60 },
-        hovermode: 'closest',
-        autosize: false
-    };
-    
-    // container描画時はウィンドウに追従（autosize + responsive）
-    if (target?.containerElement) {
-        layout.autosize = true;
-        delete layout.width;
-        delete layout.height;
-    }
-
-    // プロット作成
-    plotly.newPlot(containerElement, traces, layout, {
-        responsive: true,
-        displayModeBar: true,
-        modeBarButtonsToRemove: ['pan2d', 'lasso2d'],
-        displaylogo: false
-    });
+    const sheet = aberrationSheet({summary: traces, transverse: options.transverse, objectRows,
+        fieldAxis: fieldAxisLabel.axisTitle, configName: options.configName});
+    chartApi.render(containerElement, sheet.traces, sheet.layout);
 
     // 情報パネルの更新（任意）
     if (infoElement) {

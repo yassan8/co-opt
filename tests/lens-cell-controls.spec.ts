@@ -129,7 +129,8 @@ test('asphere coefficient reduces the real RMS spot error of the selected subsys
   await page.locator('.win-tree-leaf').filter({hasText:/^拡張データエディタ$/}).click();
   const editor=page.getByRole('region',{name:'拡張データエディタ',exact:true});
   await editor.getByRole('button',{name:'この光学系を最適化'}).click();
-  await expect(editor.locator('output')).not.toBeEmpty({timeout:60000});
+  // The first non-empty output is the evaluation counter, before the final scores.
+  await expect(editor.locator('output')).toContainText('→', { timeout: 60000 });
   const result=await editor.locator('output').innerText();
   const debug=await page.evaluate(()=>(window as any).__cooptLastSpotSizeDebug);
   expect(result,JSON.stringify(debug)).toContain('→');

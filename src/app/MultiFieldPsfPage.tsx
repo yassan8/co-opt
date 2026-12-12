@@ -1,3 +1,4 @@
+import { preloadRustRayTracingWasm } from '../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
 import { trackAnalysisRun } from '../shared/analysis-result';
 import { recordAnalysisResult } from '../shared/analysis-result';
 import { uiText, analysisChoice } from '../shared/ui-language';
@@ -622,7 +623,7 @@ export function MultiFieldPsfPage() {
     setTiles(gridPoints.map((point) => ({ ...point, status: point.inside ? 'pending' : 'outside' })));
 
     try {
-      await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+      await preloadRustRayTracingWasm();
       const host = getBestHost();
       const opticalRows = getRows(host, 'optical');
       const objectRows = getRows(host, 'object');
@@ -706,8 +707,8 @@ export function MultiFieldPsfPage() {
         <details className="analysis-window-options multi-field-psf-options"><summary>{uiText("Options")}</summary><div className="analysis-window-options__panel">
           <label className="analysis-window-field"><span>{uiText("Wavelength")}</span><select value={wavelength} onChange={(event) => setWavelength(event.target.value)}>{wavelengthOptions.map((option) => <option key={option.value} value={option.value}>{analysisChoice(option.label)}</option>)}</select></label>
           <label className="analysis-window-field"><span>{uiText("Field shape")}</span><select value={shape} onChange={(event) => setShape(event.target.value as MultiFieldPsfShape)}><option value="ellipse">{uiText("Ellipse")}</option><option value="rectangle">{uiText("Rectangle")}</option></select></label>
-          <label className="analysis-window-field"><span>{uiText("Half width X (")}{fieldDefinition.unit})</span><input type="number" min={0} step="any" value={maxX} onChange={(event) => setMaxX(Math.max(0, Number(event.target.value) || 0))} /></label>
-          <label className="analysis-window-field"><span>{uiText("Half height Y (")}{fieldDefinition.unit})</span><input type="number" min={0} step="any" value={maxY} onChange={(event) => setMaxY(Math.max(0, Number(event.target.value) || 0))} /></label>
+          <label className="analysis-window-field"><span>{uiText("Half width X (")}{uiText(fieldDefinition.unit)})</span><input type="number" min={0} step="any" value={maxX} onChange={(event) => setMaxX(Math.max(0, Number(event.target.value) || 0))} /></label>
+          <label className="analysis-window-field"><span>{uiText("Half height Y (")}{uiText(fieldDefinition.unit)})</span><input type="number" min={0} step="any" value={maxY} onChange={(event) => setMaxY(Math.max(0, Number(event.target.value) || 0))} /></label>
           <AnalysisGridSamplingField value={samplingSize} options={ANALYSIS_PUPIL_SAMPLING_OPTIONS} onValueChange={(value) => setSamplingSize(Number(value))} title={uiText("Ray-traced OPD grid size for each field")} />
           <label className="analysis-window-field"><span>{uiText("Zero pad")}</span><select value={zeroPad} onChange={(event) => setZeroPad(event.target.value as ZeroPadMode)}><option value="none">{uiText("None")}</option><option value="auto">{uiText("Auto 2x")}</option><option value="128">128</option><option value="256">256</option><option value="512">512</option><option value="1024">1024</option></select></label>
           <label className="analysis-window-field"><span>{uiText("Wavefront")}</span><select value={opdMode} onChange={(event) => setOpdMode(event.target.value as OpdMode)}><option value="raw">{uiText("Preserve P/T (Raw)")}</option><option value="pistonTiltRemoved">{uiText("Remove P/T")}</option><option value="pistonTiltDefocusRemoved">{uiText("Remove P/T/D")}</option></select></label>
@@ -719,12 +720,12 @@ export function MultiFieldPsfPage() {
         <span><strong>{rows}×{columns}</strong> {uiText("grid")}</span>
         <span>{activePointCount} {uiText("field points")}</span>
         <span>{spectralJobCount} {uiText("spectral PSFs")}</span>
-        <span>{fieldDefinition.mode === 'angle' ? 'Angle field' : fieldDefinition.mode === 'imageheight' ? 'Image-height field' : 'Object-height field'}</span>
+        <span>{uiText(fieldDefinition.mode === 'angle' ? 'Angle field' : fieldDefinition.mode === 'imageheight' ? 'Image-height field' : 'Object-height field')}</span>
         <span title={uiText("Every local field PSF is transformed into these global image coordinates")}>{uiText("Global image: +Y ↑ · +X →")}</span>
         {tiles.length ? <span>{completedCount} {uiText("complete")}{failedCount ? ` · ${failedCount} unavailable` : ''}</span> : null}
       </div>
       {(busy || !!progressText) ? <ProgressBar value={progress} text={progressText || 'Working...'} /> : null}
-      {error ? <div className="analysis-window-error">{error}</div> : null}
+      {error ? <div className="analysis-window-error">{uiText(error)}</div> : null}
       <div className="multi-field-psf-scroll is-mosaic">
         {tiles.length ? (
           <PsfMosaicCanvas
@@ -743,7 +744,7 @@ export function MultiFieldPsfPage() {
       {selectedTile ? (
         <div className="multi-field-psf-dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedKey(null); }}>
           <section className="multi-field-psf-dialog" role="dialog" aria-modal="true" aria-label={uiText("Field PSF detail")}>
-            <header><div><strong>{uiText("Field PSF")}</strong><span>X {selectedTile.x.toFixed(4)}, Y {selectedTile.y.toFixed(4)} {fieldDefinition.unit}</span></div><button type="button" onClick={() => setSelectedKey(null)} aria-label={uiText("Close PSF detail")}>{uiText("Close")}</button></header>
+            <header><div><strong>{uiText("Field PSF")}</strong><span>X {selectedTile.x.toFixed(4)}, Y {selectedTile.y.toFixed(4)} {uiText(fieldDefinition.unit)}</span></div><button type="button" onClick={() => setSelectedKey(null)} aria-label={uiText("Close PSF detail")}>{uiText("Close")}</button></header>
             <PsfCanvas image={selectedTile.image} label={uiText("Selected field PSF")} className="multi-field-psf-dialog__canvas" />
             <div className="multi-field-psf-dialog__metrics">
               <span><small>{uiText("Strehl")}</small>{formatMetric(selectedTile.metrics?.strehlRatio, 4)}</span>

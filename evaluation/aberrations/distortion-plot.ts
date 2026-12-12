@@ -1,5 +1,6 @@
+import { wavelengthColor as getWavelengthColor } from '../../src/shared/spectral-color.ts';
 // eva-distortion-plot.js
-// Plotting utilities for distortion using Plotly.
+// Plotting utilities for distortion using OpticsChart.
 // Automatically derives field sweep from Object table (angles or object heights).
 // Supports multi-wavelength plotting from Source table.
 
@@ -138,25 +139,17 @@ function chooseStep(maxAngle) {
 }
 
 // Wavelength to color mapping (standard spectral colors)
-function getWavelengthColor(wavelength) {
-  if (wavelength < 0.45) return '#8B00FF';      // 青紫（g線）
-  if (wavelength < 0.495) return '#0000FF';     // 青（F線）
-  if (wavelength < 0.57) return '#00FF00';      // 緑
-  if (wavelength < 0.59) return '#9ACD32';      // 濃い黄緑（d線）
-  if (wavelength < 0.62) return '#FF8800';      // オレンジ
-  return '#FF0000';                              // 赤（C線）
-}
 
 function resolvePlotTarget(target) {
-  if (!target) return { element: null, plotly: null, isElement: false };
+  if (!target) return { element: null, chartApi: null, isElement: false };
   if (typeof target === 'string') {
     const el = document.getElementById(target);
-    const plotly = el?.ownerDocument?.defaultView?.Plotly || (typeof Plotly !== 'undefined' ? Plotly : null);
-    return { element: el, plotly, isElement: false };
+    const chartApi = el?.ownerDocument?.defaultView?.OpticsChart || (typeof OpticsChart !== 'undefined' ? OpticsChart : null);
+    return { element: el, chartApi, isElement: false };
   }
   const el = target;
-  const plotly = el?.ownerDocument?.defaultView?.Plotly || (typeof Plotly !== 'undefined' ? Plotly : null);
-  return { element: el, plotly, isElement: true };
+  const chartApi = el?.ownerDocument?.defaultView?.OpticsChart || (typeof OpticsChart !== 'undefined' ? OpticsChart : null);
+  return { element: el, chartApi, isElement: true };
 }
 
 function resolveEnlargementFactor(options = {}) {
@@ -284,9 +277,9 @@ export function plotDistortionPercent(dataArray, targetDivId = 'distortion-perce
     layout.xaxis.range = [-rangeAbs, rangeAbs];
   }
 
-  const { element, plotly, isElement } = resolvePlotTarget(targetDivId);
-  if (!plotly) {
-    console.warn('Plotly not available; cannot plot distortion percent');
+  const { element, chartApi, isElement } = resolvePlotTarget(targetDivId);
+  if (!chartApi) {
+    console.warn('OpticsChart not available; cannot plot distortion percent');
     return;
   }
 
@@ -295,9 +288,9 @@ export function plotDistortionPercent(dataArray, targetDivId = 'distortion-perce
     layout.autosize = true;
     delete layout.width;
     delete layout.height;
-    plotly.newPlot(element, traces, layout, config);
+    chartApi.render(element, traces, layout, config);
   } else {
-    plotly.newPlot(targetDivId, traces, layout, config);
+    chartApi.render(targetDivId, traces, layout, config);
   }
 }
 
@@ -387,7 +380,7 @@ export async function generateDistortionPlots({
 /**
  * Plot grid distortion diagram showing ideal and real grids as lines.
  * @param {Object} data - grid distortion data from calculateGridDistortion.
- * @param {string} targetDivId - target div ID for Plotly.
+ * @param {string} targetDivId - target div ID for OpticsChart.
  */
 export async function plotGridDistortion(data, targetDivId = 'distortion-grid', onProgress = null) {
   const options = arguments.length > 3 ? (arguments[3] || {}) : {};
@@ -633,9 +626,9 @@ export async function plotGridDistortion(data, targetDivId = 'distortion-grid', 
     legend: { x: 1.02, y: 1 }
   };
 
-  const { element, plotly, isElement } = resolvePlotTarget(targetDivId);
-  if (!plotly) {
-    console.warn('Plotly not available; cannot plot grid distortion');
+  const { element, chartApi, isElement } = resolvePlotTarget(targetDivId);
+  if (!chartApi) {
+    console.warn('OpticsChart not available; cannot plot grid distortion');
     return;
   }
 
@@ -644,9 +637,9 @@ export async function plotGridDistortion(data, targetDivId = 'distortion-grid', 
     layout.autosize = true;
     delete layout.width;
     delete layout.height;
-    plotly.newPlot(element, traces, layout, config);
+    chartApi.render(element, traces, layout, config);
   } else {
-    plotly.newPlot(targetDivId, traces, layout, config);
+    chartApi.render(targetDivId, traces, layout, config);
   }
 }
 

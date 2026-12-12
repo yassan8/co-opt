@@ -1,3 +1,4 @@
+import { wavelengthColor as getWavelengthColor } from '../../src/shared/spectral-color.ts';
 /**
  * Astigmatism Diagram Plotter
  * 非点収差図プロット機能
@@ -23,12 +24,12 @@
  * 更新日: 2025/11/14 - RMSベースの実光線追跡アルゴリズムに対応
  */
 
-// Plotly global reference (loaded via script tag in HTML)
-declare const Plotly: any;
+// OpticsChart global reference (loaded via script tag in HTML)
+declare const OpticsChart: any;
 
-// Plotlyが読み込まれているか確認
-if (typeof Plotly === 'undefined') {
-    console.error('❌ Plotly.js が読み込まれていません');
+// OpticsChartが読み込まれているか確認
+if (typeof OpticsChart === 'undefined') {
+    console.error('❌ OpticsChart が読み込まれていません');
 }
 
 /**
@@ -36,26 +37,6 @@ if (typeof Plotly === 'undefined') {
  * @param {number} wavelength - 波長 (μm)
  * @returns {string} 色コード
  */
-function getWavelengthColor(wavelength) {
-    // 波長(μm)から色を決定
-    // g線: 0.4358μm (435.8nm) → 青紫
-    // F線: 0.4861μm (486.1nm) → 青
-    // d線: 0.5876μm (587.6nm) → 明るい黄色（やや黄緑寄り）
-    // C線: 0.6563μm (656.3nm) → 赤
-    if (wavelength < 0.45) {
-        return '#8B00FF'; // 青紫（g線領域 < 450nm）
-    } else if (wavelength < 0.495) {
-        return '#0000FF'; // 青（F線領域 450-495nm）
-    } else if (wavelength < 0.57) {
-        return '#00FF00'; // 緑（495-570nm）
-    } else if (wavelength < 0.59) {
-        return '#9ACD32'; // 濃い黄緑（d線領域 570-590nm）
-    } else if (wavelength < 0.62) {
-        return '#FF8800'; // オレンジ（590-620nm）
-    } else {
-        return '#FF0000'; // 赤（C線領域 >= 620nm）
-    }
-}
 
 /**
  * 波長の表示名を取得
@@ -253,7 +234,7 @@ export function plotAstigmatismDiagram(containerId, astigmatismData, options = {
     };
     
     // プロット実行
-    Plotly.newPlot(container, traces, layout, config)
+    OpticsChart.render(container, traces, layout, config)
         .then(() => {
             console.log('✅ 非点収差図プロット完了');
         })
@@ -274,7 +255,7 @@ export function updateAstigmatismDiagram(containerId, astigmatismData, options =
     // 既存のプロットを削除して再描画
     const container = document.getElementById(containerId);
     if (container) {
-        Plotly.purge(container);
+        OpticsChart.purge(container);
     }
     plotAstigmatismDiagram(containerId, astigmatismData, options);
 }
@@ -300,7 +281,7 @@ export function plotAstigmaticFieldCurves(containerId, astigmatismData, options 
     }
 
     const targetDocument = container.ownerDocument || document;
-    const plotlyRef = targetDocument?.defaultView?.Plotly || (typeof Plotly !== 'undefined' ? Plotly : null);
+    const chartApiRef = targetDocument?.defaultView?.OpticsChart || (typeof OpticsChart !== 'undefined' ? OpticsChart : null);
     
     if (!astigmatismData || !astigmatismData.data || astigmatismData.data.length === 0) {
         console.error('❌ 有効なデータがありません');
@@ -559,23 +540,23 @@ export function plotAstigmaticFieldCurves(containerId, astigmatismData, options 
     };
     
     // プロット実行
-    if (!plotlyRef) {
-        console.error('❌ Plotly library is not loaded');
-        container.innerHTML = '<p style="color: red;">Plotlyが読み込まれていません</p>';
+    if (!chartApiRef) {
+        console.error('❌ OpticsChart library is not loaded');
+        container.innerHTML = '<p style="color: red;">OpticsChartが読み込まれていません</p>';
         return;
     }
 
-    plotlyRef.newPlot(container, traces, layout, config)
+    chartApiRef.render(container, traces, layout, config)
         .then(() => {
             console.log('✅ 非点収差曲線図プロット完了');
 
             const win = targetDocument?.defaultView;
-            if (win && plotlyRef?.Plots?.resize) {
+            if (win && chartApiRef?.resize) {
                 if (container.__astigmatismPlotResizeHandler) {
                     try { win.removeEventListener('resize', container.__astigmatismPlotResizeHandler); } catch (_) {}
                 }
                 container.__astigmatismPlotResizeHandler = () => {
-                    try { plotlyRef.Plots.resize(container); } catch (_) {}
+                    try { chartApiRef.resize(container); } catch (_) {}
                 };
                 win.addEventListener('resize', container.__astigmatismPlotResizeHandler);
                 try { container.__astigmatismPlotResizeHandler(); } catch (_) {}

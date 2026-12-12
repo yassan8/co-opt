@@ -8,10 +8,14 @@ import { resolve } from 'path';
 export default defineConfig({
   base: '/co-opt/',
   server: {
+    host: '127.0.0.1',
+    port: 5176,
+    strictPort: true,
     watch: {
-      ignored: ['**/src-tauri/target/**']
+      ignored: ['**/src-tauri/target/**', '**/rust-wasm/target/**']
     }
   },
+  preview: { host: '127.0.0.1', port: 5176, strictPort: true },
   worker: {
     format: 'es'
   },

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>結像シミュレーション · co-opt Manual</title><link rel="alternate" hreflang="en" href="../en/image-simulation.html">
+<link rel="icon" type="image/svg+xml" href="../co-opt-logo.svg"><link rel="stylesheet" href="../manual.css"><script src="../manual.js" defer></script></head><body>
+<a class="skip" href="#main">本文へ</a><header><a class="brand" href="index.html"><img class="manual-logo" src="../co-opt-logo.svg" width="40" height="40" alt=""><span>co-opt <span class="manual-word">Manual</span></span></a><nav class="languages" aria-label="Language"><a lang="ja" hreflang="ja" href="../ja/image-simulation.html" aria-current="page">日本語</a><a lang="en" hreflang="en" href="../en/image-simulation.html" data-language-link>English</a></nav><a class="app" href="../../">co-opt を開く ↗</a></header>
+<div class="layout"><aside><nav aria-label="目次"><a class="toc" href="index.html">目次</a><details ><summary>はじめに・基本操作</summary><ul><li><a href="start.html">co-optを開く</a></li><li><a href="workspace.html">画面とウィンドウの操作</a></li><li><a href="settings.html">言語・テーマ・基準設定</a></li><li><a href="files.html">ファイルを開く・保存する</a></li><li><a href="commands.html">システムコンソールとコマンド</a></li></ul></details><details ><summary>光学系を作成する</summary><ul><li><a href="configurations.html">構成の作成と比較</a></li><li><a href="lens-editor.html">レンズデータエディタと光学系の接続</a></li><li><a href="extended-editor.html">拡張データエディタ</a></li><li><a href="source.html">光源と波長</a></li><li><a href="field.html">視野</a></li><li><a href="singlet.html">単レンズの入力と確認</a></li><li><a href="render.html">光線図と断面表示</a></li><li><a href="requirements.html">設計要件と評価条件</a></li><li><a href="patent.html">パテントデータの読み込み（試験版）</a></li><li><a href="system-data.html">光学系データと近軸量</a></li></ul></details><details open><summary>光学性能を解析する</summary><ul><li><a href="spot.html">スポットダイアグラム</a></li><li><a href="spherical.html">球面収差</a></li><li><a href="astigmatism.html">非点収差と像面湾曲</a></li><li><a href="lateral-color.html">倍率色収差</a></li><li><a href="transverse.html">横収差</a></li><li><a href="integrated.html">総合収差図</a></li><li><a href="distortion.html">歪曲収差</a></li><li><a href="grid-distortion.html">格子歪曲</a></li><li><a href="opd-fan.html">光路差ファン</a></li><li><a href="wavefront.html">波面マップとゼルニケ係数</a></li><li><a href="psf.html">点像分布関数（PSF）</a></li><li><a href="mtf.html">変調伝達関数（MTF）</a></li><li><a href="field-mtf.html">視野別MTF</a></li><li><a href="focus-spot.html">スルーフォーカススポット</a></li><li><a href="focus-mtf.html">スルーフォーカスMTF</a></li><li><a href="field-psf.html">視野別PSF</a></li><li><a href="image-simulation.html" aria-current="page">結像シミュレーション</a></li></ul></details><details ><summary>最適化と設計評価</summary><ul><li><a href="optimization.html">最適化</a></li><li><a href="sensitivity.html">感度解析</a></li><li><a href="tolerance.html">公差解析</a></li></ul></details><details ><summary>干渉・分岐光路・回折格子</summary><ul><li><a href="routes.html">物理部品と分岐光路</a></li><li><a href="interference.html">干渉信号とマイケルソン干渉計</a></li><li><a href="broadband.html">広帯域光源とサンプリング</a></li><li><a href="gratings.html">反射型回折格子とRCWA</a></li><li><a href="detector.html">検出器信号と高さ復元</a></li></ul></details><details ><summary>計算の基礎</summary><ul><li><a href="units.html">単位と座標系</a></li><li><a href="ray-trace.html">光線追跡・屈折・反射</a></li><li><a href="comparison.html">計算条件と結果の比較</a></li></ul></details><details ><summary>ファイル形式</summary><ul><li><a href="project-json.html">設計JSONの構造と読み込み順</a></li><li><a href="source-fields-json.html">光源・視野のJSON</a></li><li><a href="lens-json.html">レンズ・間隔・面係数のJSON</a></li><li><a href="variables-json.html">最適化変数と設計要件のJSON</a></li><li><a href="paths-json.html">部品・接続・光路のJSON</a></li><li><a href="spectral-csv.html">波長スペクトル・効率・QEのCSV</a></li><li><a href="zmx.html">Zemax ZMXの入出力</a></li><li><a href="study-json.html">公差スタディと計算結果のJSON</a></li><li><a href="share.html">スナップショットと共有URL</a></li><li><a href="nk.html">複素屈折率のnkテーブル</a></li><li><a href="grating-files.html">回折格子の応答データ</a></li><li><a href="stl.html">STLと三角形メッシュ</a></li></ul></details><details ><summary>評価項目と保存フィールド</summary><ul><li><a href="operands.html">評価項目の選び方</a></li><li><a href="operand-paraxial.html">焦点・瞳・倍率の評価項目</a></li><li><a href="operand-aberration.html">収差・スポット・MTFの評価項目</a></li><li><a href="operand-route.html">分岐光路の評価項目</a></li><li><a href="operand-wavefront.html">光線・波面の評価項目</a></li><li><a href="operand-dimensions.html">寸法・間隔の評価項目</a></li><li><a href="fields-project.html">プロジェクトとテーブルの保存項目</a></li><li><a href="fields-paths.html">接続・光路の保存項目</a></li><li><a href="fields-components.html">部品と配置の保存項目</a></li><li><a href="fields-sources.html">物理光源・検出器の保存項目</a></li><li><a href="fields-studies.html">感度・公差の保存項目</a></li><li><a href="fields-spectra.html">分光データ・RCWAの保存項目</a></li><li><a href="fields-results.html">光路計算・復元結果の保存項目</a></li></ul></details><details ><summary>検証・参考資料</summary><ul><li><a href="troubleshooting.html">計算・ファイル読み込みのトラブルシューティング</a></li><li><a href="references.html">参考文献</a></li><li><a href="glossary.html">用語と単位</a></li><li><a href="revisions.html">改訂履歴</a></li></ul></details></nav></aside><main id="main"><p class="crumb"><a href="index.html">目次</a> / 光学性能を解析する</p><h1>結像シミュレーション</h1><nav class="sections" aria-label="このページの内容"><strong>このページの内容</strong><ul><li><a href="#command-example">コマンドで試す</a></li><li><a href="#s2-33">テストチャートの像を計算するの設定と操作</a></li><li><a href="#s2-34">テストチャートの像を計算するの結果の読み方</a></li><li><a href="#s5-11">焦点掃引と像シミュレーション</a></li></ul></nav>
+<!-- src/app/ImageSimulationPage.tsx, src/app/image-simulation-model.ts -->
+<h2 id="command-example">コマンドで試す</h2>
+<!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
+<p><a href="commands.html#singlet">単レンズの入力例</a>を実行してから、［表示］→［システムコンソール］に次の行を入力します。</p>
+<pre><code>ANALYSIS image-simulation</code></pre>
+<p>入力画像と像スケールを設定し、［Simulate］を押します。比較表示で元画像と計算画像の同じ境界を見比べ、細部のコントラストを確認します。</p>
+<h2 id="s2-33">テストチャートの像を計算するの設定と操作</h2>
+<figure>
+<img src="../images/a961428d571e.png" alt="図49 テストチャートの像を計算するの設定画面" loading="lazy">
+<figcaption>
+<p>図49　テストチャートの像を計算するの設定画面</p>
+</figcaption>
+</figure>
+<p>既定チャートまたはアップロード画像に、歪曲写像と視野別PSFを適用します。まずDistortion only、次にPSF only、最後にFullで寄与を分けます。</p>
+<ol><li>［解析］メニューまたはナビゲーターから［結像シミュレーション］を開きます。</li>
+<li>使用する構成、光源、視野を確認します。［オプション］を開き、光源、シミュレーション、比較、出力画素数、画像の縮尺を設定します。</li>
+<li>［Simulate］をクリックして計算結果を確認します。</li>
+</ol>
+<h2 id="s2-34">テストチャートの像を計算するの結果の読み方</h2>
+<figure>
+<img src="../images/d6b6809c87a0.png" alt="図50 テストチャートの像を計算するの解析結果" loading="lazy">
+<figcaption>
+<p>図50　テストチャートの像を計算するの解析結果</p>
+</figcaption>
+</figure>
+<p>Wipe sliderで入力と結果を重ね、Differenceで差を確認します。下部のImage pitch、Nyquist、Field、PSF数、Elapsedも読みます。</p>
+<p>画像解像度は物理的なセンサー寸法と別です。実習の1536画素の結果にはpreviewのサンプリング警告が出ます。警告を残したまま細線の限界性能を断定しません。</p>
+<h2 id="s5-11">焦点掃引と像シミュレーション</h2>
+<h3>焦点位置を掃引する</h3>
+<p>Through-Focus Spotは像面付近を動かし、幾何学的な広がりが最小になる位置を調べます。Through-Focus MTFは選んだ空間周波数のMTFを焦点位置ごとに評価します。Field MTFは視野に対するMTFの変化を表示します。</p>
+<p>RMS最小の焦点と、ある周波数でMTF最大の焦点は一致するとは限りません。主波長の軸上焦点だけで像面を決めず、周辺視野、多波長、使用周波数でのバランスを確認します。掃引幅を広げて傾向を見てから、刻みを細かくします。</p>
+<h3>Image Simulation</h3>
+<ol><li>Image Simulationを開き、ターゲットと像の物理スケールを選びます。</li>
+<li>視野分布、波長、PSF、歪曲の評価条件を確認します。</li>
+<li>元画像、シミュレーション像、差分を見比べ、視野によるボケや色ずれを確認します。</li>
+</ol>
+<p>実装は歪曲による座標変換と、視野によって変わるPSFカーネルの畳み込みを組み合わせます。PSFを画像のピッチに再サンプリングし、波長ごとの情報を合成します。光学系全体を1つのガウシアンぼけだけで置き換えた計算ではありません。</p>
+<p>像幅、画素ピッチ、物体と像の倍率が不整合だと、同じPSFでも見かけのボケが変わります。field-fit、sensor-width、pixel-pitchのどのスケールで表示しているかを記録します。有限共役では倍率と物体側のスケールも確認します。</p>
+<h3>読み方の範囲</h3>
+<p>画像シミュレーションでは、光学系が入力画像に与える影響を確認できます。検出器のノイズ、デモザイク、鮮鋭化は、設定した処理だけが反映されます。試験版の機能では、サンプリングを変えたときに結果がどの程度変わるかも確認します。</p>
+<nav class="adjacent"><a href="field-psf.html"><small>前の機能</small>視野別PSF</a><a href="optimization.html"><small>次の機能</small>最適化</a></nav></main></div></body></html>

@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>評価項目の選び方 · co-opt Manual</title><link rel="alternate" hreflang="en" href="../en/operands.html">
+<link rel="icon" type="image/svg+xml" href="../co-opt-logo.svg"><link rel="stylesheet" href="../manual.css"><script src="../manual.js" defer></script></head><body>
+<a class="skip" href="#main">本文へ</a><header><a class="brand" href="index.html"><img class="manual-logo" src="../co-opt-logo.svg" width="40" height="40" alt=""><span>co-opt <span class="manual-word">Manual</span></span></a><nav class="languages" aria-label="Language"><a lang="ja" hreflang="ja" href="../ja/operands.html" aria-current="page">日本語</a><a lang="en" hreflang="en" href="../en/operands.html" data-language-link>English</a></nav><a class="app" href="../../">co-opt を開く ↗</a></header>
+<div class="layout"><aside><nav aria-label="目次"><a class="toc" href="index.html">目次</a><details ><summary>はじめに・基本操作</summary><ul><li><a href="start.html">co-optを開く</a></li><li><a href="workspace.html">画面とウィンドウの操作</a></li><li><a href="settings.html">言語・テーマ・基準設定</a></li><li><a href="files.html">ファイルを開く・保存する</a></li><li><a href="commands.html">システムコンソールとコマンド</a></li></ul></details><details ><summary>光学系を作成する</summary><ul><li><a href="configurations.html">構成の作成と比較</a></li><li><a href="lens-editor.html">レンズデータエディタと光学系の接続</a></li><li><a href="extended-editor.html">拡張データエディタ</a></li><li><a href="source.html">光源と波長</a></li><li><a href="field.html">視野</a></li><li><a href="singlet.html">単レンズの入力と確認</a></li><li><a href="render.html">光線図と断面表示</a></li><li><a href="requirements.html">設計要件と評価条件</a></li><li><a href="patent.html">パテントデータの読み込み（試験版）</a></li><li><a href="system-data.html">光学系データと近軸量</a></li></ul></details><details ><summary>光学性能を解析する</summary><ul><li><a href="spot.html">スポットダイアグラム</a></li><li><a href="spherical.html">球面収差</a></li><li><a href="astigmatism.html">非点収差と像面湾曲</a></li><li><a href="lateral-color.html">倍率色収差</a></li><li><a href="transverse.html">横収差</a></li><li><a href="integrated.html">総合収差図</a></li><li><a href="distortion.html">歪曲収差</a></li><li><a href="grid-distortion.html">格子歪曲</a></li><li><a href="opd-fan.html">光路差ファン</a></li><li><a href="wavefront.html">波面マップとゼルニケ係数</a></li><li><a href="psf.html">点像分布関数（PSF）</a></li><li><a href="mtf.html">変調伝達関数（MTF）</a></li><li><a href="field-mtf.html">視野別MTF</a></li><li><a href="focus-spot.html">スルーフォーカススポット</a></li><li><a href="focus-mtf.html">スルーフォーカスMTF</a></li><li><a href="field-psf.html">視野別PSF</a></li><li><a href="image-simulation.html">結像シミュレーション</a></li></ul></details><details ><summary>最適化と設計評価</summary><ul><li><a href="optimization.html">最適化</a></li><li><a href="sensitivity.html">感度解析</a></li><li><a href="tolerance.html">公差解析</a></li></ul></details><details ><summary>干渉・分岐光路・回折格子</summary><ul><li><a href="routes.html">物理部品と分岐光路</a></li><li><a href="interference.html">干渉信号とマイケルソン干渉計</a></li><li><a href="broadband.html">広帯域光源とサンプリング</a></li><li><a href="gratings.html">反射型回折格子とRCWA</a></li><li><a href="detector.html">検出器信号と高さ復元</a></li></ul></details><details ><summary>計算の基礎</summary><ul><li><a href="units.html">単位と座標系</a></li><li><a href="ray-trace.html">光線追跡・屈折・反射</a></li><li><a href="comparison.html">計算条件と結果の比較</a></li></ul></details><details ><summary>ファイル形式</summary><ul><li><a href="project-json.html">設計JSONの構造と読み込み順</a></li><li><a href="source-fields-json.html">光源・視野のJSON</a></li><li><a href="lens-json.html">レンズ・間隔・面係数のJSON</a></li><li><a href="variables-json.html">最適化変数と設計要件のJSON</a></li><li><a href="paths-json.html">部品・接続・光路のJSON</a></li><li><a href="spectral-csv.html">波長スペクトル・効率・QEのCSV</a></li><li><a href="zmx.html">Zemax ZMXの入出力</a></li><li><a href="study-json.html">公差スタディと計算結果のJSON</a></li><li><a href="share.html">スナップショットと共有URL</a></li><li><a href="nk.html">複素屈折率のnkテーブル</a></li><li><a href="grating-files.html">回折格子の応答データ</a></li><li><a href="stl.html">STLと三角形メッシュ</a></li></ul></details><details open><summary>評価項目と保存フィールド</summary><ul><li><a href="operands.html" aria-current="page">評価項目の選び方</a></li><li><a href="operand-paraxial.html">焦点・瞳・倍率の評価項目</a></li><li><a href="operand-aberration.html">収差・スポット・MTFの評価項目</a></li><li><a href="operand-route.html">分岐光路の評価項目</a></li><li><a href="operand-wavefront.html">光線・波面の評価項目</a></li><li><a href="operand-dimensions.html">寸法・間隔の評価項目</a></li><li><a href="fields-project.html">プロジェクトとテーブルの保存項目</a></li><li><a href="fields-paths.html">接続・光路の保存項目</a></li><li><a href="fields-components.html">部品と配置の保存項目</a></li><li><a href="fields-sources.html">物理光源・検出器の保存項目</a></li><li><a href="fields-studies.html">感度・公差の保存項目</a></li><li><a href="fields-spectra.html">分光データ・RCWAの保存項目</a></li><li><a href="fields-results.html">光路計算・復元結果の保存項目</a></li></ul></details><details ><summary>検証・参考資料</summary><ul><li><a href="troubleshooting.html">計算・ファイル読み込みのトラブルシューティング</a></li><li><a href="references.html">参考文献</a></li><li><a href="glossary.html">用語と単位</a></li><li><a href="revisions.html">改訂履歴</a></li></ul></details></nav></aside><main id="main"><p class="crumb"><a href="index.html">目次</a> / 評価項目と保存フィールド</p><h1>評価項目の選び方</h1><nav class="sections" aria-label="このページの内容"><strong>このページの内容</strong><ul><li><a href="#command-example">コマンドで試す</a></li><li><a href="#s5-13">主要operandの早見表</a></li><li><a href="#s5-26">Route operandの定義</a></li></ul></nav>
+<h2 id="command-example">コマンドで試す</h2>
+<!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
+<p><a href="commands.html#singlet">単レンズの入力例</a>を実行してから、［表示］→［システムコンソール］に次の行を入力します。</p>
+<pre><code>EVAL EFL param1=1
+EVAL SPOT_SIZE_ANNULAR param1=1 param2=2 param3=rms param4=101</code></pre>
+<p>同じ波長で、焦点距離と軸外の結像性能を調べます。1行目は約49.213 mm、2行目は視野2（5°）の像面で約34.80 µmです。param番号の意味と結果の単位は項目によって異なります。各項目の表で確認してください。</p>
+<h2 id="s5-13">主要operandの早見表</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>operand</strong></th>
+<th><strong>評価量と単位</strong></th>
+<th><strong>主な引数や注意</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>EFL / BFL / IMD</td>
+<td>焦点距離、後側焦点、像位置 mm</td>
+<td>波長と対象ブロック・系を確認</td>
+</tr>
+<tr>
+<td>ENPD / ENPP</td>
+<td>入口瞳径と位置 mm</td>
+<td>Stopそのものの径や位置と区別</td>
+</tr>
+<tr>
+<td>EXPD / EXPP</td>
+<td>出口瞳径と位置 mm</td>
+<td>像側の瞳を評価</td>
+</tr>
+<tr>
+<td>FNO_IMG / NA_IMG</td>
+<td>像側FナンバーとNA</td>
+<td>作動Fナンバーと区別</td>
+</tr>
+<tr>
+<td>SPOT_SIZE_RECT</td>
+<td>格子瞳のスポット µm</td>
+<td>λ、Object、rms/dia、Rays、面</td>
+</tr>
+<tr>
+<td>SPOT_SIZE_ANNULAR</td>
+<td>環状瞳のスポット µm</td>
+<td>主光線基準、環数は定義を確認</td>
+</tr>
+<tr>
+<td>SA / LA_RMS_UM</td>
+<td>実光線の縦収差 µm</td>
+<td>SAは端点差、LAは面積重みRMS</td>
+</tr>
+<tr>
+<td>TA_RMS_UM</td>
+<td>断面の横収差RMS µm</td>
+<td>λ、Object、成分、Raynum</td>
+</tr>
+<tr>
+<td>LCA_RMS_UM</td>
+<td>倍率色収差RMS µm</td>
+<td>d線以外の変位、一様重み</td>
+</tr>
+<tr>
+<td>OPD_RMS_WAVES</td>
+<td>有限OPDの平均除去RMS waves</td>
+<td>λ、Object、Sampling</td>
+</tr>
+<tr>
+<td>ZERN_COEFF</td>
+<td>係数または集約量 waves/µm</td>
+<td>番号体系に注意 関連する節</td>
+</tr>
+<tr>
+<td>MTFT / MTFS / MTFA</td>
+<td>MTF 無次元</td>
+<td>波長、視野、周波数、サンプリング</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>形状と三次収差</h3>
+<p>RADI、THIC、GAP、EDGE、EDGE_AIR、ALL_EDGE_ELEMENT、ALL_EDGE_AIRなどは曲率や肉厚、空気間隔、縁厚の条件に使います。SDISTは面間距離の評価に使います。TOT3_SPH、TOT3_COMA、TOT3_ASTI、TOT3_FCUR、TOT3_DIST、TOT3_PETZは三次収差とPetzvalに関する量で、モードと正規化を合わせます。</p>
+<p>この表は代表項目です。param番号の意味はoperandごとに異なるため、別operandの引数をコピーした後はDetailsを確認します。UIに表示されない定義や将来用の項目を、利用可能な機能として扱いません。</p>
+<h2 id="s5-26">Route operandの定義</h2>
+<p>光路を評価する項目では、保存したOptical RouteまたはRoute Setを指定します。光路が無効な場合や光線が検出器に届かない場合は、有効な計算値が得られません。多くの項目では、param1が対象、param4が空間方向の光線数、param5がスペクトルのサンプル数です。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>operand</strong></th>
+<th><strong>計算する量</strong></th>
+<th><strong>単位と注意</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ROUTE_OPL</td>
+<td>選択した光路の光路長</td>
+<td>mm 実面の往復方向を含みます</td>
+</tr>
+<tr>
+<td>ROUTE_OPD</td>
+<td>測定と参照の光路長差</td>
+<td>mm Route Setの差の順序を確認</td>
+</tr>
+<tr>
+<td>ROUTE_CX / ROUTE_CY</td>
+<td>検出器上の光線の重心</td>
+<td>mm Detectorの局所座標</td>
+</tr>
+<tr>
+<td>ROUTE_POWER</td>
+<td>選択した光路の受光パワー</td>
+<td>W 分岐 ND 光路損失を反映</td>
+</tr>
+<tr>
+<td>ROUTE_SPOT</td>
+<td>検出器交点のRMS半径</td>
+<td>mm 実際に追跡した交点</td>
+</tr>
+<tr>
+<td>ROUTE_PSF_RMS</td>
+<td>Detector-plane RMS</td>
+<td>µm 現行定義は光線交点のRMS</td>
+</tr>
+<tr>
+<td>ROUTE_WFE</td>
+<td>ピストンとチルト除去後の光路RMS</td>
+<td>µm 波長ごとに除去して分光集約</td>
+</tr>
+<tr>
+<td>ROUTE_STREHL</td>
+<td>波面RMSによるMaréchal推定</td>
+<td>無次元 PSFピークの直接比較と区別</td>
+</tr>
+<tr>
+<td>ROUTE_MTF</td>
+<td>指定周波数のRoute MTF</td>
+<td>無次元 方向 周波数 サンプルを確認</td>
+</tr>
+<tr>
+<td>ROUTE_VIS</td>
+<td>光路組の干渉可視度</td>
+<td>無次元 Route Setを指定</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>名前だけで物理量を読み替えない</h3>
+<p>ROUTE_PSF_RMSは名称にPSFが含まれるが、現行のoperand定義はPort-routedの実光線交点から得る量です。回折PSFの強度分布の二次モーメントを自動的に表すと解釈しません。ROUTE_SPOTとは主に単位が異なるため、対応する計算条件をそろえます。</p>
+<p>ROUTE_WFEのチルト除去は波長ごとの出射瞳サンプル上で行います。OPD Mapの基準球面によるRMSと、同じ基準量であることを確認せずに比較しません。</p>
+<p>保存ファイルを編集するときは、まずFile → Saveで書き出したJSONを複製します。「JSONファイルの全体構造」で編集対象の場所を探し、項目表でキーの綴り・型・単位を確認してください。</p>
+<nav class="adjacent"><a href="stl.html"><small>前の機能</small>STLと三角形メッシュ</a><a href="operand-paraxial.html"><small>次の機能</small>焦点・瞳・倍率の評価項目</a></nav></main></div></body></html>

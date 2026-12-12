@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ray and wavefront operands · co-opt Manual</title><link rel="alternate" hreflang="ja" href="../ja/operand-wavefront.html">
+<link rel="icon" type="image/svg+xml" href="../co-opt-logo.svg"><link rel="stylesheet" href="../manual.css"><script src="../manual.js" defer></script></head><body>
+<a class="skip" href="#main">Skip to content</a><header><a class="brand" href="index.html"><img class="manual-logo" src="../co-opt-logo.svg" width="40" height="40" alt=""><span>co-opt <span class="manual-word">Manual</span></span></a><nav class="languages" aria-label="Language"><a lang="ja" hreflang="ja" href="../ja/operand-wavefront.html" data-language-link>日本語</a><a lang="en" hreflang="en" href="../en/operand-wavefront.html" aria-current="page">English</a></nav><a class="app" href="../../">Open co-opt ↗</a></header>
+<div class="layout"><aside><nav aria-label="Contents"><a class="toc" href="index.html">Contents</a><details ><summary>Getting started</summary><ul><li><a href="start.html">Open co-opt</a></li><li><a href="workspace.html">Workspace and window controls</a></li><li><a href="settings.html">Language, theme and references</a></li><li><a href="files.html">Open and save designs</a></li><li><a href="commands.html">System console and commands</a></li></ul></details><details ><summary>Design an optical system</summary><ul><li><a href="configurations.html">Create and compare configurations</a></li><li><a href="lens-editor.html">Lens data editor and subsystem connections</a></li><li><a href="extended-editor.html">Extended data editor</a></li><li><a href="source.html">Sources and wavelengths</a></li><li><a href="field.html">Object fields</a></li><li><a href="singlet.html">Enter and verify a singlet</a></li><li><a href="render.html">Ray layout and section views</a></li><li><a href="requirements.html">Requirements and evaluation conditions</a></li><li><a href="patent.html">Patent data import (Beta)</a></li><li><a href="system-data.html">System data and paraxial quantities</a></li></ul></details><details ><summary>Analyze optical performance</summary><ul><li><a href="spot.html">Spot diagram</a></li><li><a href="spherical.html">Spherical aberration</a></li><li><a href="astigmatism.html">Astigmatism and field curvature</a></li><li><a href="lateral-color.html">Lateral chromatic aberration</a></li><li><a href="transverse.html">Transverse ray aberration</a></li><li><a href="integrated.html">Integrated aberration plots</a></li><li><a href="distortion.html">Distortion</a></li><li><a href="grid-distortion.html">Grid distortion</a></li><li><a href="opd-fan.html">OPD fan</a></li><li><a href="wavefront.html">Wavefront map and Zernike coefficients</a></li><li><a href="psf.html">Point spread function (PSF)</a></li><li><a href="mtf.html">Modulation transfer function (MTF)</a></li><li><a href="field-mtf.html">MTF versus field</a></li><li><a href="focus-spot.html">Through-focus spot</a></li><li><a href="focus-mtf.html">Through-focus MTF</a></li><li><a href="field-psf.html">Multi-field PSF</a></li><li><a href="image-simulation.html">Image simulation</a></li></ul></details><details ><summary>Optimization and tolerancing</summary><ul><li><a href="optimization.html">Optimization</a></li><li><a href="sensitivity.html">Sensitivity analysis</a></li><li><a href="tolerance.html">Tolerance analysis</a></li></ul></details><details ><summary>Interference, branching paths and gratings</summary><ul><li><a href="routes.html">Physical components and branching paths</a></li><li><a href="interference.html">Coherent signal and Michelson interferometry</a></li><li><a href="broadband.html">Broadband sources and sampling</a></li><li><a href="gratings.html">Reflection gratings and RCWA</a></li><li><a href="detector.html">Detector signal and height reconstruction</a></li></ul></details><details ><summary>Calculation fundamentals</summary><ul><li><a href="units.html">Units and coordinates</a></li><li><a href="ray-trace.html">Ray tracing, refraction and reflection</a></li><li><a href="comparison.html">Compare calculations</a></li></ul></details><details ><summary>File formats</summary><ul><li><a href="project-json.html">Design JSON structure and load order</a></li><li><a href="source-fields-json.html">Source and field JSON</a></li><li><a href="lens-json.html">Lens, spacing and surface JSON</a></li><li><a href="variables-json.html">Variables and requirements JSON</a></li><li><a href="paths-json.html">Components and optical paths JSON</a></li><li><a href="spectral-csv.html">Spectrum, efficiency and QE CSV</a></li><li><a href="zmx.html">Import and export Zemax ZMX</a></li><li><a href="study-json.html">Tolerance studies and results JSON</a></li><li><a href="share.html">Snapshots and share URLs</a></li><li><a href="nk.html">Complex index nk tables</a></li><li><a href="grating-files.html">Grating response data</a></li><li><a href="stl.html">STL and triangle meshes</a></li></ul></details><details open><summary>Operands and stored fields</summary><ul><li><a href="operands.html">Choosing operands</a></li><li><a href="operand-paraxial.html">Focal, pupil and magnification operands</a></li><li><a href="operand-aberration.html">Aberration, spot and MTF operands</a></li><li><a href="operand-route.html">Optical-path operands</a></li><li><a href="operand-wavefront.html" aria-current="page">Ray and wavefront operands</a></li><li><a href="operand-dimensions.html">Dimension and spacing operands</a></li><li><a href="fields-project.html">Project and table fields</a></li><li><a href="fields-paths.html">Connection and optical path fields</a></li><li><a href="fields-components.html">Component and layout fields</a></li><li><a href="fields-sources.html">Physical source and detector fields</a></li><li><a href="fields-studies.html">Sensitivity and tolerance fields</a></li><li><a href="fields-spectra.html">Spectral and RCWA fields</a></li><li><a href="fields-results.html">Path and reconstruction result fields</a></li></ul></details><details ><summary>Verification and reference</summary><ul><li><a href="troubleshooting.html">Troubleshoot calculations and files</a></li><li><a href="references.html">References</a></li><li><a href="glossary.html">Glossary and units</a></li><li><a href="revisions.html">Revision history</a></li></ul></details></nav></aside><main id="main"><p class="crumb"><a href="index.html">Contents</a> / Operands and stored fields</p><h1>Ray and wavefront operands</h1><nav class="sections" aria-label="On this page"><strong>On this page</strong><ul><li><a href="#command-example">Command example</a></li><li><a href="#s7-24">Operands: SA and TA_RMS_UM</a></li><li><a href="#s7-25">Operands: LCA_RMS_UM and CRA_DEG</a></li><li><a href="#s7-26">Operands: DIST and OPD_RMS_WAVES</a></li><li><a href="#s7-27">Operands: ZERN_COEFF and EDGE</a></li></ul></nav>
+<!-- ui/editors/merit-function-editor.ts, ui/editors/merit-function-inspector.ts -->
+<h2 id="command-example">Command example</h2>
+<!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
+<p>Run the <a href="commands.html#singlet">singlet example</a>, then enter these lines in View → System Console.</p>
+<pre><code>EVAL SA param1=1
+EVAL OPD_RMS_WAVES param1=1 param2=1 param3=32
+EVAL ZERN_COEFF param1=1 param2=1 param3=waves param4=32 param5=4</code></pre>
+<p>SA measures the longitudinal separation of the paraxial and marginal foci at wavelength row 1, about 792.64 µm. The second line evaluates the on-axis RMS wavefront error on a 32-sample-wide pupil grid, about 1.035 waves. The third isolates Noll coefficient 4 (defocus) on the same grid, in waves.</p>
+<h2 id="s7-24">Operands: SA and TA_RMS_UM</h2>
+<p>The operand evaluates the selected configuration. A parameter number can have a different meaning for each operand. The definition below gives the units of Current.</p>
+<h3>SA Spherical Aberration (LSA, µm)</h3>
+<p>Longitudinal spherical aberration from real rays (meridional), independent from 3rd-order Seidel SA.</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row (1-based) or wavelength in µm (blank=Primary)</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Returns the vertical spherical aberration based on the actual light path.<br>
+<br>
+Definitions:<br>
+- Uses the vertical aberration data from the meridional spherical aberration diagram.<br>
+- Difference between the paraxial side (minimum pupil coordinate) and the marginal side (maximum pupil coordinate): |L_marginal - L_paraxial|.<br>
+- The unit is µm (mm × 1000)<br>
+<br>
+This is a different evaluation metric from Seidel’s third-order coefficient (TOT3_SPH).</p>
+<h3>TA_RMS_UM Transevers Aberration RMS (µm)</h3>
+<p>Transevers Aberration RMS</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row (1-based, blank=Primary)</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Object idx</td>
+<td>Object row (1-based, default 1)</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Component</td>
+<td>total | meridional | sagittal (default total)</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Raynum</td>
+<td>Ray count (default 51, odd recommended)</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The transverse aberration is calculated internally, and the RMS value is returned for the specified Source/Object.<br>
+<br>
+Definitions:<br>
+- Evaluation surface: Image surface</p>
+<p>For Component=total, combine the meridional and sagittal transverse-aberration samples T and calculate their RMS.</p>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>RMS</mtext><mo>=</mo><msqrt><mrow><mtext>mean</mtext><mrow><mo fence="true">(</mo><msup><mi>T</mi><mn>2</mn></msup><mo fence="true">)</mo></mrow></mrow></msqrt></mrow><annotation encoding="application/x-tex">\text{RMS} = \sqrt{\text{mean}\left( T^{2} \right)}</annotation></semantics></math></span></p>
+<p>- Component=meridional: RMS value calculated only for meridional components.<br>
+- Component=sagittal: RMS value calculated only for sagittal components.<br>
+- Unit: µm (calculated value in mm multiplied by 1000).</p>
+<h2 id="s7-25">Operands: LCA_RMS_UM and CRA_DEG</h2>
+<h3>LCA_RMS_UM Lateral chromatic RMS</h3>
+<p>RMS of lateral chromatic aberration from the LCA analysis curve (d-line excluded).</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Samples</td>
+<td>Field sample count for 0..max field (default 21)</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The displacement (in mm) obtained from the same calculation path as Lateral Chromatic Aberration (runNativeMagnificationChromaticAberration) is squared and then RMS-normalized.<br>
+<br>
+Definitions:<br>
+- Target wavelength: All wavelengths except d-line (0.5876µm).<br>
+- Weighting: Uniform weighting.</p>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>RMS</mtext><mo>=</mo><msqrt><mrow><mtext>mean</mtext><mrow><mo fence="true">(</mo><msup><mtext>displacement</mtext><mn>2</mn></msup><mo fence="true">)</mo></mrow></mrow></msqrt></mrow><annotation encoding="application/x-tex">\text{RMS} = \sqrt{\text{mean}\left( \text{displacement}^{2} \right)}</annotation></semantics></math></span></p>
+<p>- Unit: µm (mm × 1000).<br>
+<br>
+param1: Number of field samples (2 or more, default 21).</p>
+<h3>CRA_DEG Chief@Image (deg)</h3>
+<p>Absolute chief ray angle at the image surface relative to the global optical axis (Z), not the object field angle.</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Object idx/id</td>
+<td>Object row selector for the target field (blank=1st object)</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>λ idx</td>
+<td>Source row (1-based) or wavelength in µm (blank=Primary)</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>In real-ray tracing, the principal ray passing through the focal point is traced to the image plane.<br>
+<br>
+Return Value:<br>
+– Absolute value of the angle between the chief ray direction and the optical axis Z when the image reaches the retina (Chief@Image)<br>
+– A quantity separate from the Field angle of the Object<br>
+– Unit: deg<br>
+<br>
+param1 refers to the Object row that is being evaluated. In addition to the numerical index, the object id string can also be received.<br>
+param2 is an arbitrary wavelength specification. If empty, the Primary wavelength will be used.</p>
+<h2 id="s7-26">Operands: DIST and OPD_RMS_WAVES</h2>
+<h3>DIST Distortion (%)</h3>
+<p>Distortion at the maximum field (%)</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row (blank=Primary)</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Returns the signed distortion percentage at the maximum absolute field defined in the Object table. The Requirement wavelength selector chooses the Source row; Primary uses the primary wavelength and All evaluates every configured wavelength. Target 0 for no distortion.</p>
+<h3>OPD_RMS_WAVES Wavefront RMS OPD (waves)</h3>
+<p>RMS wavefront aberration based on OPD</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row (1-based, blank=Primary)</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Object idx</td>
+<td>Object row (1-based, default 1)</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Sampling</td>
+<td>OPD sampling grid (default 32)</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Prioritize the Rust/WASM OPD map (runNativeOpdMap) to return the RMS wavefront aberration.<br>
+<br>
+Definitions:<br>
+– OPD sample: Only finite values within the pupil.</p>
+<p>Subtract the mean OPD across the pupil before calculating the RMS.</p>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mtext>RMS</mtext><mtext>OPD</mtext></msub><mo>=</mo><msqrt><mrow><mtext>mean</mtext><mrow><mo fence="true">(</mo><msup><mrow><mo fence="true">(</mo><mtext>OPD</mtext><mo>−</mo><mtext>mean</mtext><mrow><mo fence="true">(</mo><mtext>OPD</mtext><mo fence="true">)</mo></mrow><mo fence="true">)</mo></mrow><mn>2</mn></msup><mo fence="true">)</mo></mrow></mrow></msqrt></mrow><annotation encoding="application/x-tex">\text{RMS}_{\text{OPD}} = \sqrt{\text{mean}\left( \left( \text{OPD} - \text{mean}\left( \text{OPD} \right) \right)^{2} \right)}</annotation></semantics></math></span></p>
+<p>– Unit: waves (unit of wavelength)<br>
+<br>
+Sampling refers to the grid size of OPD sampling (32, 64, 128, 256, 512).</p>
+<h2 id="s7-27">Operands: ZERN_COEFF and EDGE</h2>
+<h3>ZERN_COEFF Zernike Coefficient (Noll)</h3>
+<p>Nth Zernike coefficient (Noll index) for the current system (live). n=0 returns RMS over coefficients.</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row (1-based, blank=Primary)</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Object idx</td>
+<td>Object row (1-based, default 1)</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Unit</td>
+<td>waves | um (default waves)</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Sampling</td>
+<td>OPD sampling grid (default 32)</td>
+</tr>
+<tr>
+<td>param5</td>
+<td>n (Noll)</td>
+<td>0 = RMS, 1-37 = coefficient index</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Sample the current optical system for OPD (optical path difference) and estimate the coefficients using Zernike fitting.<br>
+<br>
+- Unit=waves: Use coefficientsWaves<br>
+- Unit=um: Use coefficientsMicrons<br>
+- Sampling: Grid size for OPD sampling (multiples of 2: 32, 64, 128, 256, 512)</p>
+<p>With param5=0, the operand excludes piston (n=1) and tilt (n=2, 3) and returns the square root of the sum of the remaining squared coefficients.</p>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>RMS</mtext><mo>=</mo><msqrt><mrow><munderover><mo>∑</mo><mi>n</mi><mrow></mrow></munderover><msup><msub><mi>c</mi><mi>n</mi></msub><mn>2</mn></msup></mrow></msqrt></mrow><annotation encoding="application/x-tex">\text{RMS} = \sqrt{\sum_{n}^{}{c_{n}}^{2}}</annotation></semantics></math></span></p>
+<p>Note: In this implementation, defocus corresponds to n=5 (n=4 corresponds to m=-2 components).<br>
+Note: This is a computationally intensive operation (often called during optimization or Requirements updates).</p>
+<p>Implementation note: The UI indicates defocus=5, but the Native side uses defocus=4. Coefficient comparison is not only based on numbers (n,m), but also normalized, and matches the signs of sin/cos.</p>
+<h3>EDGE EDGE</h3>
+<p>Edge Thickness</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Element</td>
+<td>Select elements such as lenses.</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Height</td>
+<td>Height in mm for evaluation.</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Direction</td>
+<td>X/Y/blank=Radial</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Controls edge thickness at specified height. Select lens element (Lens, Doublet, Triplet). Supports toric surfaces with X/Y direction. For spherical/aspheric, leave Direction blank for radial calculation. Unit: mm.</p>
+<nav class="adjacent"><a href="operand-route.html"><small>Previous topic</small>Optical-path operands</a><a href="operand-dimensions.html"><small>Next topic</small>Dimension and spacing operands</a></nav></main></div></body></html>

@@ -1,3 +1,6 @@
+import { usePupilSampling } from './AnalysisGridSamplingField';
+import { analysisProgress, toleranceLabel, metricText } from '../shared/analysis-language';
+import { preloadRustRayTracingWasm } from '../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
 import { trackAnalysisRun } from '../shared/analysis-result';
 import { recordAnalysisResult } from '../shared/analysis-result';
 import { uiText } from '../shared/ui-language';
@@ -121,7 +124,7 @@ function isSuggestedLensDefault(variable: ToleranceVariableDescriptor): boolean 
   return variable.category === 'decenter' || variable.category === 'tilt';
 }
 
-function automaticEngineeringMonitor(systemConfig: SystemConfiguration): any {
+function automaticEngineeringMonitor(systemConfig: SystemConfiguration, sampling:number): any {
   return {
     id: '__engineering-auto-mtfa',
     enabled: true,
@@ -133,7 +136,7 @@ function automaticEngineeringMonitor(systemConfig: SystemConfiguration): any {
     param2: '1',
     param3: '',
     param4: '10',
-    param5: '32',
+    param5: String(sampling),
     fieldScope: '1',
     wavelengthScope: 'PRIMARY',
     op: '>=',
@@ -147,21 +150,22 @@ function ProgressBar({ progress }: { progress: ToleranceProgress | null }) {
   if (!progress) return null;
   const display = progress.phase === 'done' ? 100 : Math.min(99, progress.percent);
   return <div className="tolerance-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(display)}>
-    <div><span>{Math.round(display)}%</span><span>{progress.message}</span></div>
+    <div><span>{Math.round(display)}%</span><span>{analysisProgress(progress.message)}</span></div>
     <div className="tolerance-progress__track"><div style={{ width: `${display}%` }} /></div>
   </div>;
 }
 
 function MetricCard({ label, value, note }: { label: string; value: string; note?: string }) {
-  return <div className="tolerance-metric"><span>{label}</span><strong>{value}</strong>{note ? <small>{note}</small> : null}</div>;
+  return <div className="tolerance-metric"><span>{label}</span><strong>{metricText(value)}</strong>{note ? <small>{metricText(note)}</small> : null}</div>;
 }
 
 export default function ToleranceAnalysisPage({ mode }: { mode: EngineeringAnalysisMode }) {
+  const [monitorSampling] = usePupilSampling(32);
   const host = useMemo(() => getBestHost(), []);
   const [systemConfig, setSystemConfig] = useState<SystemConfiguration>(() => readSystemConfig(host));
   const initialStudies = useMemo(() => {
     const stored = Array.isArray(systemConfig.toleranceStudies) ? systemConfig.toleranceStudies.map(normalizeToleranceStudy) : [];
-    return stored.length > 0 ? stored : [createDefaultToleranceStudy()];
+    return stored.length > 0 ? stored : [createDefaultToleranceStudy(uiText('Engineering Study')+' 1')];
   }, []);
   const [studies, setStudies] = useState<ToleranceStudy[]>(initialStudies);
   const [selectedStudyId, setSelectedStudyId] = useState(initialStudies[0].id);
@@ -188,7 +192,7 @@ export default function ToleranceAnalysisPage({ mode }: { mode: EngineeringAnaly
   const availableCandidates = candidates.filter((entry) => !parameterKeys.has(`${entry.configId}|${entry.id}`));
 
   useEffect(() => {
-    document.title = analysisTitle;
+    document.title = uiText(analysisTitle);
     return () => abortRef.current?.abort('Window closed');
   }, [analysisTitle]);
 
@@ -216,7 +220,7 @@ export default function ToleranceAnalysisPage({ mode }: { mode: EngineeringAnaly
   };
 
   const createStudy = () => {
-    const created = createDefaultToleranceStudy(`Engineering Study ${studies.length + 1}`);
+    const created = createDefaultToleranceStudy(uiText('Engineering Study')+' '+(studies.length+1));
     persistStudies([...studies, created], created.id);
     setResult(null);
     setProgress(null);
@@ -301,7 +305,7 @@ export default function ToleranceAnalysisPage({ mode }: { mode: EngineeringAnaly
     const controller = new AbortController();
     abortRef.current = controller;
     const snapshot = readSystemConfig(host);
-    const runRequirements = selectEngineeringRunRequirements(snapshot, study.requirementIds, () => automaticEngineeringMonitor(snapshot));
+    const runRequirements = selectEngineeringRunRequirements(snapshot, study.requirementIds, () => automaticEngineeringMonitor(snapshot, monitorSampling));
     setSystemConfig(snapshot);
     let lastEvaluationProgressAt = 0;
     const publishEvaluationProgress = (completed: number, total: number, message: string) => {
@@ -318,6 +322,7 @@ export default function ToleranceAnalysisPage({ mode }: { mode: EngineeringAnaly
       Math.min(24, Math.floor(48 / Math.max(1, runRequirements.rows.length))),
     );
     try {
+      await preloadRustRayTracingWasm();
       const runStudy = {
         ...study,
         requirementIds: runRequirements.automatic ? [] : study.requirementIds,
@@ -399,46 +404,44 @@ export default function ToleranceAnalysisPage({ mode }: { mode: EngineeringAnaly
         {mode === 'tolerance' ? <label className="analysis-window-field"><span>{uiText("Seed")}</span><input type="number" value={study.runSettings.seed} onChange={(event) => patchStudy({ runSettings: { ...study.runSettings, seed: Number(event.target.value) } })} /></label> : null}
         {mode === 'sensitivity' ? <label className="analysis-window-field"><span>{uiText("Difference step")}</span><select value={study.runSettings.sensitivityStepFraction} onChange={(event) => patchStudy({ runSettings: { ...study.runSettings, sensitivityStepFraction: Number(event.target.value) } })}><option value={0.1}>{uiText("10% of specified step")}</option><option value={0.25}>{uiText("25% of specified step")}</option><option value={0.5}>{uiText("50% of specified step")}</option><option value={1}>{uiText("Full specified step")}</option></select></label> : null}
         {mode === 'tolerance' ? <label className="analysis-window-toggle"><input type="checkbox" checked={study.runSettings.compensate} onChange={(event) => patchStudy({ runSettings: { ...study.runSettings, compensate: event.target.checked } })} />{uiText("Use compensators")}</label> : null}
-        <div className="tolerance-requirements"><strong>{uiText("Requirements")}</strong><span>{usesAutomaticRequirementMonitor ? 'Automatic MTF monitor' : `${selectedRequirements.length} enabled`}</span>{usesAutomaticRequirementMonitor ? <small>{uiText("Field 1 MTFA · 10 lp/mm · primary wavelength · 32 × 32 pupil")}{mode === 'tolerance' ? ' · distribution only (no pass/fail)' : ''}</small> : null}{requirements.map((row: any) => <label key={String(row.id)}><input type="checkbox" checked={selectedRequirementIds.has(String(row.id))} onChange={(event) => {
+        <div className="tolerance-requirements"><strong>{uiText("Requirements")}</strong><span>{usesAutomaticRequirementMonitor ? uiText('Automatic MTF monitor') : selectedRequirements.length+' '+uiText('enabled')}</span>{usesAutomaticRequirementMonitor ? <small>{uiText("Field 1 MTFA · 10 lp/mm · primary wavelength · {grid} × {grid} pupil").replace(/\{grid\}/g,String(monitorSampling))}{mode === 'tolerance' ? uiText(' · distribution only (no pass/fail)') : ''}</small> : null}{requirements.map((row: any) => <label key={String(row.id)}><input type="checkbox" checked={selectedRequirementIds.has(String(row.id))} onChange={(event) => {
           const currentlyAll = selectedRequirements.length === requirements.length;
           const base = currentlyAll ? requirements.map((entry: any) => String(entry.id)) : [...study.requirementIds];
           const next = event.target.checked ? Array.from(new Set([...base, String(row.id)])) : base.filter((id) => id !== String(row.id));
           patchStudy({ requirementIds: next.length === requirements.length ? [] : next });
         }} />{row.operand} {uiText("· Config")} {row.configId || systemConfig.activeConfigId}</label>)}</div>
       </div></details>
-      <button className="analysis-window-primary-action" type="button" disabled={busy} data-coopt-action="calculate" onClick={() => trackAnalysisRun(run())}>{mode === 'sensitivity' ? 'Run Sensitivity' : 'Run Tolerance'}</button>
+      <button className="analysis-window-primary-action" type="button" disabled={busy} data-coopt-action="calculate" onClick={() => trackAnalysisRun(run())}>{uiText(busy ? 'Calculating…' : 'Show')}</button>
       {busy ? <button type="button" onClick={() => abortRef.current?.abort('Stopped')}>{uiText("Stop")}</button> : null}
     </div>
 
     <ProgressBar progress={progress} />
-    {error ? <div className="analysis-window-error">{error}</div> : null}
+    {error ? <div className="analysis-window-error">{uiText(error)}</div> : null}
 
     <section className="tolerance-setup">
-      <div className="tolerance-section-heading"><div><strong>{mode === 'sensitivity' ? 'Sensitivity parameters' : 'Tolerance parameters'}</strong><span>{mode === 'sensitivity' ? 'Specify the negative and positive perturbation used to measure each derivative.' : 'Manufacturing and alignment variation. Suggested values are estimates and should be replaced by supplier data.'}</span></div><div className="tolerance-add-controls"><select value={candidateId} onChange={(event) => setCandidateId(event.target.value)}><option value="">{uiText("Select parameter")}</option>{availableCandidates.map((entry) => <option key={`${entry.configId}|${entry.id}`} value={`${entry.configId}|${entry.id}`}>{entry.label} {uiText("· Config")} {entry.configId}</option>)}</select><button type="button" onClick={addSelectedParameter} disabled={!candidateId}>{uiText("Add")}</button><button type="button" onClick={addLensTolerances} disabled={availableCandidates.length === 0}>{uiText("Add lens defaults")}</button></div></div>
+      <div className="tolerance-section-heading"><div><strong>{uiText(mode === 'sensitivity' ? 'Sensitivity parameters' : 'Tolerance parameters')}</strong></div><div className="tolerance-add-controls"><select value={candidateId} onChange={(event) => setCandidateId(event.target.value)}><option value="">{uiText("Select parameter")}</option>{availableCandidates.map((entry) => <option key={`${entry.configId}|${entry.id}`} value={`${entry.configId}|${entry.id}`}>{toleranceLabel(entry.label)} {uiText("· Config")} {entry.configId}</option>)}</select><button type="button" onClick={addSelectedParameter} disabled={!candidateId}>{uiText("Add")}</button><button type="button" onClick={addLensTolerances} disabled={availableCandidates.length === 0}>{uiText("Add lens defaults")}</button></div></div>
       {busy ? <div className="tolerance-running-setup" aria-live="polite">
         <strong>{study.parameters.filter((entry) => entry.enabled).length} {uiText("configured parameters")}</strong>
-        <span>{uiText("Inputs are temporarily collapsed while candidate batches are evaluated.")}</span>
-      </div> : <div className="tolerance-table-wrap"><table className="tolerance-table"><thead><tr><th>{uiText("On")}</th><th>{uiText("Parameter")}</th><th>{uiText("Nominal")}</th><th>{mode === 'sensitivity' ? '−Step' : '−Tol'}</th><th>{mode === 'sensitivity' ? '+Step' : '+Tol'}</th>{mode === 'tolerance' ? <th>{uiText("Distribution")}</th> : null}<th /></tr></thead><tbody>
+      </div> : <div className="tolerance-table-wrap"><table className="tolerance-table"><thead><tr><th>{uiText("On")}</th><th>{uiText("Parameter")}</th><th>{uiText("Nominal")}</th><th>{uiText(mode === 'sensitivity' ? '−Step' : '−Tol')}</th><th>{uiText(mode === 'sensitivity' ? '+Step' : '+Tol')}</th>{mode === 'tolerance' ? <th>{uiText("Distribution")}</th> : null}<th /></tr></thead><tbody>
         {study.parameters.length === 0 ? <tr><td colSpan={mode === 'tolerance' ? 7 : 6} className="tolerance-empty">{uiText("Add manufacturing or alignment parameters to begin.")}</td></tr> : null}
         {study.parameters.map((parameter) => {
           const candidate = candidateById.get(`${parameter.configId}|${parameter.variableRef}`);
           const nominal = getToleranceVariableValue(systemConfig, parameter.configId, parameter.variableRef);
-          return <tr key={parameter.id}><td><input type="checkbox" checked={parameter.enabled} onChange={(event) => patchParameter(parameter.id, { enabled: event.target.checked })} /></td><td><strong>{parameter.label || candidate?.label || parameter.variableRef}</strong><small>{uiText("Config")} {parameter.configId} · {parameter.unit || candidate?.unit || 'unitless'}</small></td><td>{formatNumber(nominal)}</td><td><input type="number" min={0} step="any" value={parameter.minusTolerance} onChange={(event) => patchParameter(parameter.id, { minusTolerance: Math.max(0, finite(event.target.value)) })} /></td><td><input type="number" min={0} step="any" value={parameter.plusTolerance} onChange={(event) => patchParameter(parameter.id, { plusTolerance: Math.max(0, finite(event.target.value)) })} /></td>{mode === 'tolerance' ? <td><select value={`${parameter.distribution}|${parameter.sigmaMode}`} onChange={(event) => { const [distribution, sigmaMode] = event.target.value.split('|'); patchParameter(parameter.id, { distribution: distribution as any, sigmaMode: sigmaMode as any }); }}><option value="normal|three-sigma">{uiText("Normal · limits = 3σ")}</option><option value="normal|one-sigma">{uiText("Normal · limits = 1σ")}</option><option value="uniform|full-width">{uiText("Uniform · full limits")}</option></select></td> : null}<td><button className="is-danger" type="button" onClick={() => patchStudy({ parameters: study.parameters.filter((entry) => entry.id !== parameter.id) })}>{uiText("Remove")}</button></td></tr>;
+          return <tr key={parameter.id}><td><input type="checkbox" checked={parameter.enabled} onChange={(event) => patchParameter(parameter.id, { enabled: event.target.checked })} /></td><td><strong>{toleranceLabel(parameter.label || candidate?.label || parameter.variableRef)}</strong><small>{uiText("Config")} {parameter.configId} · {parameter.unit || candidate?.unit || uiText('unitless')}</small></td><td>{formatNumber(nominal)}</td><td><input type="number" min={0} step="any" value={parameter.minusTolerance} onChange={(event) => patchParameter(parameter.id, { minusTolerance: Math.max(0, finite(event.target.value)) })} /></td><td><input type="number" min={0} step="any" value={parameter.plusTolerance} onChange={(event) => patchParameter(parameter.id, { plusTolerance: Math.max(0, finite(event.target.value)) })} /></td>{mode === 'tolerance' ? <td><select value={`${parameter.distribution}|${parameter.sigmaMode}`} onChange={(event) => { const [distribution, sigmaMode] = event.target.value.split('|'); patchParameter(parameter.id, { distribution: distribution as any, sigmaMode: sigmaMode as any }); }}><option value="normal|three-sigma">{uiText("Normal · limits = 3σ")}</option><option value="normal|one-sigma">{uiText("Normal · limits = 1σ")}</option><option value="uniform|full-width">{uiText("Uniform · full limits")}</option></select></td> : null}<td><button className="is-danger" type="button" onClick={() => patchStudy({ parameters: study.parameters.filter((entry) => entry.id !== parameter.id) })}>{uiText("Remove")}</button></td></tr>;
         })}
       </tbody></table></div>}
-      {mode === 'tolerance' ? <details className="tolerance-compensators"><summary><strong>{uiText("Compensation")}</strong><span>{study.compensators.filter((entry) => entry.enabled).length || 'No'} {uiText("active compensator")}</span></summary><div><button type="button" onClick={addCompensator}>{uiText("Add auto-focus compensator")}</button>{study.compensators.map((compensator) => <div className="tolerance-compensator-row" key={compensator.id}><label><input type="checkbox" checked={compensator.enabled} onChange={(event) => patchStudy({ compensators: study.compensators.map((entry) => entry.id === compensator.id ? { ...entry, enabled: event.target.checked } : entry) })} />{compensator.label || compensator.variableRef}</label><label>{uiText("Min")}<input type="number" step="any" value={compensator.minimum} onChange={(event) => patchStudy({ compensators: study.compensators.map((entry) => entry.id === compensator.id ? { ...entry, minimum: finite(event.target.value) } : entry) })} /></label><label>{uiText("Max")}<input type="number" step="any" value={compensator.maximum} onChange={(event) => patchStudy({ compensators: study.compensators.map((entry) => entry.id === compensator.id ? { ...entry, maximum: finite(event.target.value) } : entry) })} /></label><button className="is-danger" type="button" onClick={() => patchStudy({ compensators: study.compensators.filter((entry) => entry.id !== compensator.id) })}>{uiText("Remove")}</button></div>)}</div></details> : null}
+      {mode === 'tolerance' ? <details className="tolerance-compensators"><summary><strong>{uiText("Compensation")}</strong><span>{study.compensators.filter((entry) => entry.enabled).length || 0} {uiText("active compensator")}</span></summary><div><button type="button" onClick={addCompensator}>{uiText("Add auto-focus compensator")}</button>{study.compensators.map((compensator) => <div className="tolerance-compensator-row" key={compensator.id}><label><input type="checkbox" checked={compensator.enabled} onChange={(event) => patchStudy({ compensators: study.compensators.map((entry) => entry.id === compensator.id ? { ...entry, enabled: event.target.checked } : entry) })} />{toleranceLabel(compensator.label || compensator.variableRef)}</label><label>{uiText("Min")}<input type="number" step="any" value={compensator.minimum} onChange={(event) => patchStudy({ compensators: study.compensators.map((entry) => entry.id === compensator.id ? { ...entry, minimum: finite(event.target.value) } : entry) })} /></label><label>{uiText("Max")}<input type="number" step="any" value={compensator.maximum} onChange={(event) => patchStudy({ compensators: study.compensators.map((entry) => entry.id === compensator.id ? { ...entry, maximum: finite(event.target.value) } : entry) })} /></label><button className="is-danger" type="button" onClick={() => patchStudy({ compensators: study.compensators.filter((entry) => entry.id !== compensator.id) })}>{uiText("Remove")}</button></div>)}</div></details> : null}
     </section>
 
-    <section className="tolerance-results">
-      <div className="tolerance-result-heading"><strong>{analysisTitle} {uiText("results")}</strong><span>{usesAutomaticRequirementMonitor ? 'Automatic MTF monitor; add a Requirement to evaluate pass/fail.' : 'Evaluated against the selected Requirements.'}</span></div>
-      {!activeResult ? <div className="tolerance-empty-result">{uiText("Run")} {mode === 'sensitivity' ? 'Sensitivity' : 'Tolerance'} {uiText("to calculate")} {usesAutomaticRequirementMonitor ? 'the automatic MTF monitor.' : 'results from the selected Requirements.'}</div> : null}
+    {activeResult && <section className="tolerance-results">
+      <div className="tolerance-result-heading"><strong>{uiText(analysisTitle)} {uiText("results")}</strong></div>
       {activeResult?.method === 'sensitivity' ? <SensitivityResultView result={activeResult} onDisableLowImpact={() => {
         const contributions = sensitivityContributionFractions(activeResult.parameters);
         const low = new Set(activeResult.parameters.filter((entry) => (contributions[entry.parameterId] ?? 0) < 0.01).map((entry) => entry.parameterId));
         patchStudy({ parameters: study.parameters.map((entry) => low.has(entry.id) ? { ...entry, enabled: false } : entry) });
       }} /> : null}
       {activeResult?.method === 'monte-carlo' ? <ToleranceResultView result={activeResult} onCreateWorst={createWorstConfig} /> : null}
-    </section>
+    </section>}
   </div>;
 }
 
@@ -447,10 +450,10 @@ function SensitivityResultView({ result, onDisableLowImpact }: { result: Sensiti
   const monitorNames = Array.from(new Set(result.nominal.requirements.map((entry) => entry.operand))).join(', ');
   const contributions = sensitivityContributionFractions(result.parameters);
   const hasContribution = Object.values(contributions).some((value) => value > 0);
-  return <div className="tolerance-result-content"><div className="tolerance-metrics"><MetricCard label={uiText("Nominal")} value={monitorOnly ? 'Monitor' : result.nominal.passed ? 'Pass' : 'Fail'} note={monitorOnly ? `${monitorNames} relative change` : undefined} /><MetricCard label={uiText("Parameters")} value={String(result.parameters.length)} /><MetricCard label={uiText("Contribution")} value={hasContribution ? '100% total' : '—'} note="Squared effect (RSS)" /><MetricCard label={uiText("Elapsed")} value={`${(result.elapsedMs / 1000).toFixed(1)} s`} /><MetricCard label={uiText("Evaluation")} value={result.execution?.backend === 'candidate-batch' ? 'Batched' : 'Fallback'} note={result.execution ? `${result.execution.candidateEvaluations} candidates · ${result.execution.candidateBatches} batches${result.execution.engines?.length ? ` · ${result.execution.engines.join(', ')}` : ''}` : undefined} /><button type="button" onClick={onDisableLowImpact} disabled={!hasContribution}>{uiText("Disable contribution &lt; 1%")}</button></div><div className="tolerance-sensitivity-list">{result.parameters.map((entry) => {
+  return <div className="tolerance-result-content"><div className="tolerance-metrics"><MetricCard label={uiText("Nominal")} value={monitorOnly ? uiText('Monitor') : result.nominal.passed ? 'Pass' : 'Fail'} note={monitorOnly ? `${monitorNames} relative change` : undefined} /><MetricCard label={uiText("Parameters")} value={String(result.parameters.length)} /><MetricCard label={uiText("Contribution")} value={hasContribution ? '100% total' : '—'} note="Squared effect (RSS)" /><MetricCard label={uiText("Elapsed")} value={`${(result.elapsedMs / 1000).toFixed(1)} s`} /><MetricCard label={uiText("Evaluation")} value={result.execution?.backend === 'candidate-batch' ? 'Batched' : 'Fallback'} note={result.execution ? `${result.execution.candidateEvaluations} candidates · ${result.execution.candidateBatches} batches${result.execution.engines?.length ? ` · ${result.execution.engines.join(', ')}` : ''}` : undefined} /><button type="button" onClick={onDisableLowImpact} disabled={!hasContribution}>{uiText("Disable contribution &lt; 1%")}</button></div><div className="tolerance-sensitivity-list">{result.parameters.map((entry) => {
     const contribution = contributions[entry.parameterId] ?? 0;
     const width = Number.isFinite(entry.impact) ? 100 * contribution : 100;
-    return <div className="tolerance-sensitivity-row" key={entry.parameterId}><div><strong>{entry.label}</strong><span>{Number.isFinite(entry.impact) ? `${(entry.impact * 100).toFixed(2)}% ${monitorOnly ? 'relative MTFA change' : 'of Requirement margin'}` : 'Invalid perturbed state'}</span></div><div className="tolerance-contribution"><span>{uiText("Contribution")} <strong>{Number.isFinite(entry.impact) ? percent(contribution) : '—'}</strong></span><div className="tolerance-impact-track"><div className={Number.isFinite(entry.impact) ? '' : 'is-invalid'} style={{ width: `${width}%` }} /></div></div><small>{uiText("Asymmetry")} {Number.isFinite(entry.nonlinearAsymmetry) ? percent(entry.nonlinearAsymmetry) : '—'}</small></div>;
+    return <div className="tolerance-sensitivity-row" key={entry.parameterId}><div><strong>{toleranceLabel(entry.label)}</strong><span>{Number.isFinite(entry.impact) ? `${(entry.impact * 100).toFixed(2)}% ${uiText(monitorOnly ? 'relative MTFA change' : 'of Requirement margin')}` : uiText('Invalid perturbed state')}</span></div><div className="tolerance-contribution"><span>{uiText("Contribution")} <strong>{Number.isFinite(entry.impact) ? percent(contribution) : '—'}</strong></span><div className="tolerance-impact-track"><div className={Number.isFinite(entry.impact) ? '' : 'is-invalid'} style={{ width: `${width}%` }} /></div></div><small>{uiText("Asymmetry")} {Number.isFinite(entry.nonlinearAsymmetry) ? percent(entry.nonlinearAsymmetry) : '—'}</small></div>;
   })}</div></div>;
 }
 
@@ -464,5 +467,5 @@ function ToleranceResultView({ result, onCreateWorst }: { result: MonteCarloTole
     entry.validSamples > 0
     && [entry.mean, entry.standardDeviation, entry.p05, entry.p50, entry.p95].every((value) => Number.isFinite(Number(value)) && Math.abs(Number(value)) <= 1e-12)
   ));
-  return <div className="tolerance-result-content"><div className="tolerance-metrics">{unavailable ? <MetricCard label={uiText("Result status")} value="Unavailable" note={unavailableReason} /> : monitorOnly ? <MetricCard label={uiText("Mode")} value="Monitor" note="No pass/fail Requirement" /> : <MetricCard label={uiText("Overall yield")} value={percent(result.yield)} note={`95% CI ${percent(result.yieldConfidence95.low)}–${percent(result.yieldConfidence95.high)}`} />}{monitorSaturated && !unavailable ? <MetricCard label={uiText("Monitor status")} value="At lower limit" note="MTFA is 0 for every trial; use a lower frequency or add a Requirement." /> : null}<MetricCard label={uiText("Valid trials")} value={`${result.validTrials}/${result.trialsCompleted}`} />{!monitorOnly && !unavailable ? <MetricCard label={uiText("Passed")} value={String(result.passedTrials)} /> : null}<MetricCard label={uiText("Elapsed")} value={`${(result.elapsedMs / 1000).toFixed(1)} s`} /><MetricCard label={uiText("Evaluation")} value={result.execution?.backend === 'candidate-batch' ? 'Batched' : 'Fallback'} note={result.execution ? `${result.execution.candidateEvaluations} candidates · ${result.execution.candidateBatches} batches${result.execution.engines?.length ? ` · ${result.execution.engines.join(', ')}` : ''}` : undefined} /><MetricCard label={uiText("Seed")} value={String(result.seed)} />{!monitorOnly && !unavailable ? <button type="button" onClick={onCreateWorst} disabled={!result.worstTrial}>{uiText("Create Config from worst trial")}</button> : null}</div><div className="tolerance-table-wrap"><table className="tolerance-table"><thead><tr><th>{monitorOnly ? 'Monitor' : uiText("Requirement")}</th><th>{monitorOnly ? uiText("Mode") : 'Yield'}</th><th>{uiText("Mean")}</th><th>{uiText("Std dev")}</th><th>P05</th><th>{uiText("Median")}</th><th>P95</th></tr></thead><tbody>{result.requirements.map((entry) => <tr key={entry.requirementId}><td>{monitorOnly ? 'Field 1 MTFA · 10 lp/mm' : entry.requirementId}</td><td>{unavailable ? 'Unavailable' : monitorOnly ? monitorSaturated ? 'Lower limit' : 'Monitor' : percent(entry.yield)}</td><td>{formatNumber(entry.mean)}</td><td>{formatNumber(entry.standardDeviation)}</td><td>{formatNumber(entry.p05)}</td><td>{formatNumber(entry.p50)}</td><td>{formatNumber(entry.p95)}</td></tr>)}</tbody></table></div></div>;
+  return <div className="tolerance-result-content"><div className="tolerance-metrics">{unavailable ? <MetricCard label={uiText("Result status")} value="Unavailable" note={unavailableReason} /> : monitorOnly ? <MetricCard label={uiText("Mode")} value="Monitor" note="No pass/fail Requirement" /> : <MetricCard label={uiText("Overall yield")} value={percent(result.yield)} note={`95% CI ${percent(result.yieldConfidence95.low)}–${percent(result.yieldConfidence95.high)}`} />}{monitorSaturated && !unavailable ? <MetricCard label={uiText("Monitor status")} value="At lower limit" note="MTFA is 0 for every trial; use a lower frequency or add a Requirement." /> : null}<MetricCard label={uiText("Valid trials")} value={`${result.validTrials}/${result.trialsCompleted}`} />{!monitorOnly && !unavailable ? <MetricCard label={uiText("Passed")} value={String(result.passedTrials)} /> : null}<MetricCard label={uiText("Elapsed")} value={`${(result.elapsedMs / 1000).toFixed(1)} s`} /><MetricCard label={uiText("Evaluation")} value={result.execution?.backend === 'candidate-batch' ? 'Batched' : 'Fallback'} note={result.execution ? `${result.execution.candidateEvaluations} candidates · ${result.execution.candidateBatches} batches${result.execution.engines?.length ? ` · ${result.execution.engines.join(', ')}` : ''}` : undefined} /><MetricCard label={uiText("Seed")} value={String(result.seed)} />{!monitorOnly && !unavailable ? <button type="button" onClick={onCreateWorst} disabled={!result.worstTrial}>{uiText("Create Config from worst trial")}</button> : null}</div><div className="tolerance-table-wrap"><table className="tolerance-table"><thead><tr><th>{monitorOnly ? uiText('Monitor') : uiText("Requirement")}</th><th>{monitorOnly ? uiText("Mode") : uiText('Yield')}</th><th>{uiText("Mean")}</th><th>{uiText("Std dev")}</th><th>P05</th><th>{uiText("Median")}</th><th>P95</th></tr></thead><tbody>{result.requirements.map((entry) => <tr key={entry.requirementId}><td>{monitorOnly ? uiText('Field 1 MTFA · 10 lp/mm') : entry.requirementId}</td><td>{unavailable ? uiText('Unavailable') : monitorOnly ? monitorSaturated ? uiText('Lower limit') : uiText('Monitor') : percent(entry.yield)}</td><td>{formatNumber(entry.mean)}</td><td>{formatNumber(entry.standardDeviation)}</td><td>{formatNumber(entry.p05)}</td><td>{formatNumber(entry.p50)}</td><td>{formatNumber(entry.p95)}</td></tr>)}</tbody></table></div></div>;
 }

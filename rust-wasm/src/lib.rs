@@ -4,6 +4,10 @@ mod pupil_transfer;
 mod optimizer_spot;
 mod optimizer_loop;
 mod requirements;
+mod aberration_analysis;
+mod analysis_kernels;
+mod focus_analysis;
+mod image_analysis;
 
 use js_sys::{Float64Array, Function};
 use serde::{Deserialize, Serialize};

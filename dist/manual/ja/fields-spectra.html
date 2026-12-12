@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>分光データ・RCWAの保存項目 · co-opt Manual</title><link rel="alternate" hreflang="en" href="../en/fields-spectra.html">
+<link rel="icon" type="image/svg+xml" href="../co-opt-logo.svg"><link rel="stylesheet" href="../manual.css"><script src="../manual.js" defer></script></head><body>
+<a class="skip" href="#main">本文へ</a><header><a class="brand" href="index.html"><img class="manual-logo" src="../co-opt-logo.svg" width="40" height="40" alt=""><span>co-opt <span class="manual-word">Manual</span></span></a><nav class="languages" aria-label="Language"><a lang="ja" hreflang="ja" href="../ja/fields-spectra.html" aria-current="page">日本語</a><a lang="en" hreflang="en" href="../en/fields-spectra.html" data-language-link>English</a></nav><a class="app" href="../../">co-opt を開く ↗</a></header>
+<div class="layout"><aside><nav aria-label="目次"><a class="toc" href="index.html">目次</a><details ><summary>はじめに・基本操作</summary><ul><li><a href="start.html">co-optを開く</a></li><li><a href="workspace.html">画面とウィンドウの操作</a></li><li><a href="settings.html">言語・テーマ・基準設定</a></li><li><a href="files.html">ファイルを開く・保存する</a></li><li><a href="commands.html">システムコンソールとコマンド</a></li></ul></details><details ><summary>光学系を作成する</summary><ul><li><a href="configurations.html">構成の作成と比較</a></li><li><a href="lens-editor.html">レンズデータエディタと光学系の接続</a></li><li><a href="extended-editor.html">拡張データエディタ</a></li><li><a href="source.html">光源と波長</a></li><li><a href="field.html">視野</a></li><li><a href="singlet.html">単レンズの入力と確認</a></li><li><a href="render.html">光線図と断面表示</a></li><li><a href="requirements.html">設計要件と評価条件</a></li><li><a href="patent.html">パテントデータの読み込み（試験版）</a></li><li><a href="system-data.html">光学系データと近軸量</a></li></ul></details><details ><summary>光学性能を解析する</summary><ul><li><a href="spot.html">スポットダイアグラム</a></li><li><a href="spherical.html">球面収差</a></li><li><a href="astigmatism.html">非点収差と像面湾曲</a></li><li><a href="lateral-color.html">倍率色収差</a></li><li><a href="transverse.html">横収差</a></li><li><a href="integrated.html">総合収差図</a></li><li><a href="distortion.html">歪曲収差</a></li><li><a href="grid-distortion.html">格子歪曲</a></li><li><a href="opd-fan.html">光路差ファン</a></li><li><a href="wavefront.html">波面マップとゼルニケ係数</a></li><li><a href="psf.html">点像分布関数（PSF）</a></li><li><a href="mtf.html">変調伝達関数（MTF）</a></li><li><a href="field-mtf.html">視野別MTF</a></li><li><a href="focus-spot.html">スルーフォーカススポット</a></li><li><a href="focus-mtf.html">スルーフォーカスMTF</a></li><li><a href="field-psf.html">視野別PSF</a></li><li><a href="image-simulation.html">結像シミュレーション</a></li></ul></details><details ><summary>最適化と設計評価</summary><ul><li><a href="optimization.html">最適化</a></li><li><a href="sensitivity.html">感度解析</a></li><li><a href="tolerance.html">公差解析</a></li></ul></details><details ><summary>干渉・分岐光路・回折格子</summary><ul><li><a href="routes.html">物理部品と分岐光路</a></li><li><a href="interference.html">干渉信号とマイケルソン干渉計</a></li><li><a href="broadband.html">広帯域光源とサンプリング</a></li><li><a href="gratings.html">反射型回折格子とRCWA</a></li><li><a href="detector.html">検出器信号と高さ復元</a></li></ul></details><details ><summary>計算の基礎</summary><ul><li><a href="units.html">単位と座標系</a></li><li><a href="ray-trace.html">光線追跡・屈折・反射</a></li><li><a href="comparison.html">計算条件と結果の比較</a></li></ul></details><details ><summary>ファイル形式</summary><ul><li><a href="project-json.html">設計JSONの構造と読み込み順</a></li><li><a href="source-fields-json.html">光源・視野のJSON</a></li><li><a href="lens-json.html">レンズ・間隔・面係数のJSON</a></li><li><a href="variables-json.html">最適化変数と設計要件のJSON</a></li><li><a href="paths-json.html">部品・接続・光路のJSON</a></li><li><a href="spectral-csv.html">波長スペクトル・効率・QEのCSV</a></li><li><a href="zmx.html">Zemax ZMXの入出力</a></li><li><a href="study-json.html">公差スタディと計算結果のJSON</a></li><li><a href="share.html">スナップショットと共有URL</a></li><li><a href="nk.html">複素屈折率のnkテーブル</a></li><li><a href="grating-files.html">回折格子の応答データ</a></li><li><a href="stl.html">STLと三角形メッシュ</a></li></ul></details><details open><summary>評価項目と保存フィールド</summary><ul><li><a href="operands.html">評価項目の選び方</a></li><li><a href="operand-paraxial.html">焦点・瞳・倍率の評価項目</a></li><li><a href="operand-aberration.html">収差・スポット・MTFの評価項目</a></li><li><a href="operand-route.html">分岐光路の評価項目</a></li><li><a href="operand-wavefront.html">光線・波面の評価項目</a></li><li><a href="operand-dimensions.html">寸法・間隔の評価項目</a></li><li><a href="fields-project.html">プロジェクトとテーブルの保存項目</a></li><li><a href="fields-paths.html">接続・光路の保存項目</a></li><li><a href="fields-components.html">部品と配置の保存項目</a></li><li><a href="fields-sources.html">物理光源・検出器の保存項目</a></li><li><a href="fields-studies.html">感度・公差の保存項目</a></li><li><a href="fields-spectra.html" aria-current="page">分光データ・RCWAの保存項目</a></li><li><a href="fields-results.html">光路計算・復元結果の保存項目</a></li></ul></details><details ><summary>検証・参考資料</summary><ul><li><a href="troubleshooting.html">計算・ファイル読み込みのトラブルシューティング</a></li><li><a href="references.html">参考文献</a></li><li><a href="glossary.html">用語と単位</a></li><li><a href="revisions.html">改訂履歴</a></li></ul></details></nav></aside><main id="main"><p class="crumb"><a href="index.html">目次</a> / 評価項目と保存フィールド</p><h1>分光データ・RCWAの保存項目</h1><nav class="sections" aria-label="このページの内容"><strong>このページの内容</strong><ul><li><a href="#s8-50">SpectralSample SpectralTransferPoint SpectralTransfer</a></li><li><a href="#s8-51">SpectralTransfer RcwaGrating</a></li><li><a href="#s8-52">RcwaGrating RcwaInput RcwaOrder</a></li><li><a href="#s8-53">RcwaOrder RcwaResult</a></li><li><a href="#s8-54">RcwaResult SubstrateDispersionSpec</a></li></ul></nav>
+<!-- analysis/broadband-spectrum.ts, analysis/material-dispersion.ts, analysis/rcwa-grating.ts -->
+<h2 id="s8-50">SpectralSample SpectralTransferPoint SpectralTransfer</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SpectralSample<br>
+wavelengthNm</td>
+<td>number</td>
+<td>波長 nm</td>
+</tr>
+<tr>
+<td>frequencyHz</td>
+<td>number</td>
+<td>光周波数 Hz</td>
+</tr>
+<tr>
+<td>powerFraction</td>
+<td>number</td>
+<td>正規化したパワーの割合</td>
+</tr>
+<tr>
+<td>lineIndex</td>
+<td>number</td>
+<td>コムのライン番号</td>
+</tr>
+<tr>
+<td>SpectralTransferPoint<br>
+wavelengthNm</td>
+<td>number</td>
+<td>波長 nm</td>
+</tr>
+<tr>
+<td>efficiency</td>
+<td>number</td>
+<td>パワー効率 0から1</td>
+</tr>
+<tr>
+<td>phaseDeg</td>
+<td>number</td>
+<td>追加位相 deg</td>
+</tr>
+<tr>
+<td>SpectralTransfer<br>
+points</td>
+<td>SpectralTransferPoint[]</td>
+<td>伝達関数の点列</td>
+</tr>
+<tr>
+<td>diffractionOrder ?</td>
+<td>number</td>
+<td>回折次数。保存光路の次数が異なる場合は、この伝達表を再利用しません</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-51">SpectralTransfer RcwaGrating</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SpectralTransfer<br>
+provenance ?</td>
+<td>string</td>
+<td>データの出典と仮定</td>
+</tr>
+<tr>
+<td>RcwaGrating<br>
+profile</td>
+<td>'rectangular'|'blazed'</td>
+<td>矩形またはブレーズの断面</td>
+</tr>
+<tr>
+<td>dutyCycle</td>
+<td>number</td>
+<td>凹部の1周期に対する比率</td>
+</tr>
+<tr>
+<td>depthUm</td>
+<td>number</td>
+<td>溝深さ µm</td>
+</tr>
+<tr>
+<td>blazeDirection</td>
+<td>1|-1</td>
+<td>ブレーズの向き +1または−1</td>
+</tr>
+<tr>
+<td>film</td>
+<td>OpticalMaterial</td>
+<td>溝を掘る膜の複素屈折率モデル</td>
+</tr>
+<tr>
+<td>filmThicknessUm</td>
+<td>number</td>
+<td>山頂から基板までの膜厚 µm</td>
+</tr>
+<tr>
+<td>substrate</td>
+<td>OpticalMaterial</td>
+<td>半無限基板の複素屈折率モデル</td>
+</tr>
+<tr>
+<td>polarization</td>
+<td>'TE'|'TM'</td>
+<td>TE またはTM</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-52">RcwaGrating RcwaInput RcwaOrder</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RcwaGrating<br>
+halfOrders</td>
+<td>number</td>
+<td>片側のフーリエ次数 N</td>
+</tr>
+<tr>
+<td>slices</td>
+<td>number</td>
+<td>ブレーズ形状の層分割数</td>
+</tr>
+<tr>
+<td>tolerance</td>
+<td>number</td>
+<td>収束または評価の許容値</td>
+</tr>
+<tr>
+<td>RcwaInput<br>
+grating</td>
+<td>RcwaGrating</td>
+<td>反射格子の応答設定</td>
+</tr>
+<tr>
+<td>wavelengthNm</td>
+<td>number</td>
+<td>波長 nm</td>
+</tr>
+<tr>
+<td>densityLinesPerMm</td>
+<td>number</td>
+<td>格子線密度 lines/mm</td>
+</tr>
+<tr>
+<td>incidenceDeg</td>
+<td>number</td>
+<td>符号付き入射角 deg</td>
+</tr>
+<tr>
+<td>incidentIndex ?</td>
+<td>number</td>
+<td>入射側の屈折率</td>
+</tr>
+<tr>
+<td>RcwaOrder<br>
+order</td>
+<td>number</td>
+<td>回折次数 整数</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-53">RcwaOrder RcwaResult</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RcwaOrder<br>
+amplitudeRe</td>
+<td>number</td>
+<td>複素振幅の実部</td>
+</tr>
+<tr>
+<td>amplitudeIm</td>
+<td>number</td>
+<td>複素振幅の虚部</td>
+</tr>
+<tr>
+<td>efficiency</td>
+<td>number</td>
+<td>パワー効率 0から1</td>
+</tr>
+<tr>
+<td>transmitted</td>
+<td>number</td>
+<td>この回折次数の透過パワー比</td>
+</tr>
+<tr>
+<td>RcwaResult<br>
+orders</td>
+<td>RcwaOrder[]</td>
+<td>次数ごとの複素応答</td>
+</tr>
+<tr>
+<td>reflectance</td>
+<td>number</td>
+<td>全反射次数のパワー和</td>
+</tr>
+<tr>
+<td>transmittance</td>
+<td>number</td>
+<td>全透過次数のパワー和</td>
+</tr>
+<tr>
+<td>absorptance</td>
+<td>number</td>
+<td>1−R−Tによる吸収残差</td>
+</tr>
+<tr>
+<td>halfOrders</td>
+<td>number</td>
+<td>片側のフーリエ次数 N</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-54">RcwaResult SubstrateDispersionSpec</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RcwaResult<br>
+slices</td>
+<td>number</td>
+<td>ブレーズ形状の層分割数</td>
+</tr>
+<tr>
+<td>convergenceError ?</td>
+<td>number</td>
+<td>高分解能計算との差</td>
+</tr>
+<tr>
+<td>converged ?</td>
+<td>boolean</td>
+<td>数値収束判定の結果</td>
+</tr>
+<tr>
+<td>SubstrateDispersionSpec<br>
+substrateMaterial ?</td>
+<td>unknown</td>
+<td>基板の材料名</td>
+</tr>
+<tr>
+<td>substrateIndexNd ?</td>
+<td>unknown</td>
+<td>基板のd線屈折率</td>
+</tr>
+<tr>
+<td>substrateAbbeNumber ?</td>
+<td>unknown</td>
+<td>基板のアッベ数</td>
+</tr>
+</tbody>
+</table>
+</div>
+<nav class="adjacent"><a href="fields-studies.html"><small>前の機能</small>感度・公差の保存項目</a><a href="fields-results.html"><small>次の機能</small>光路計算・復元結果の保存項目</a></nav></main></div></body></html>

@@ -106,16 +106,7 @@ html.dark-mode .win-mdi-titlebar {
   --mdi-action-active: #ffffff36;
 }
 
-/* Plotly draws chrome as SVG with inline paint. Target the paper, axes and glyphs,
-   leaving trace paths, heatmaps, spectral images and colour bars untouched. */
-html.dark-mode .js-plotly-plot .plot-container .main-svg { background: transparent !important; }
-html.dark-mode .js-plotly-plot :is(.bglayer .bg,.legend .bg,.updatemenu-item-rect,.colorbar .cbbg) { fill: var(--ui-panel) !important; }
-html.dark-mode .js-plotly-plot :is(.cartesianlayer .gridlayer path,.polar .gridlayer path) { stroke: var(--ui-line) !important; }
-html.dark-mode .js-plotly-plot :is(.zerolinelayer path,.xlines-above,.ylines-above,.xlines-below,.ylines-below) { stroke: var(--ui-dim) !important; }
-html.dark-mode .js-plotly-plot :is(.xtick,.ytick,.ztick,.g-xtitle,.g-ytitle,.g-gtitle,.legend,.colorbar,.annotation,.infolayer .gtitle) text,
-html.dark-mode .js-plotly-plot text.gtitle { fill: var(--ui-fg) !important; }
-html.dark-mode .js-plotly-plot .modebar { background: var(--ui-panel) !important; }
-html.dark-mode .js-plotly-plot .modebar-btn path { fill: var(--ui-dim) !important; }
+
 
 /* Standalone, document-written analysis windows share these controls. */
 html.dark-mode body:is(.coopt-analysis-window,.coopt-legacy-window) :is(.controls,.content,.panel,.card,.toolbar,.note,.help,fieldset,table,th,td,pre) {

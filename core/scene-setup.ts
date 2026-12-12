@@ -12,6 +12,7 @@ const w: Record<string, any> = window;
  */
 
 import * as THREE from 'three';
+import { createLayoutRenderer } from './layout-renderer';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { APP_CONFIG, type AppConfig } from './app-config.ts';
 import { readDarkMode, subscribeAppearance } from '../src/shared/appearance.ts';
@@ -120,7 +121,7 @@ export function initializeThreeJS(): SceneComponents {
     );
     
     // Create renderer
-    const renderer = new THREE.WebGLRenderer({ 
+    const renderer = createLayoutRenderer({
         antialias: true, 
         alpha: true,  // Enable transparent background
         precision: 'highp',  // Use high precision for better rendering
@@ -424,27 +425,24 @@ export function setupAnimationLoop(
     animate();
 }
 
-/**
- * Start the animation loop with global variables from app-config
- */
-export function animate(): void {
-    function animationLoop(): void {
-        requestAnimationFrame(animationLoop);
-        
-        // Get global references
-        const scene = w.scene as THREE.Scene | undefined;
-        const camera = w.camera as THREE.Camera | undefined;
-        const renderer = w.renderer as THREE.WebGLRenderer | undefined;
-        const controls = w.controls as OrbitControls | undefined;
-        
-        if (scene && camera && renderer && controls) {
-            // Update controls
-            controls.update();
-            
-            // Render the scene
-            renderer.render(scene, camera);
-        }
-    }
-    
-    animationLoop();
+/** OrbitControls runs without damping. Redraw on changes instead of continuously
+ * submitting the full optical scene, including while this window is hidden. */
+export function observeLayout({scene, camera, renderer, controls}: SceneComponents): void {
+    let pending = 0;
+    const requestDraw = () => {
+        if (pending) return;
+        pending = requestAnimationFrame(() => {
+            pending = 0;
+            if (renderer.domElement.isConnected) renderer.render(scene, camera);
+        });
+    };
+    controls.addEventListener('change', requestDraw);
+    scene.addEventListener('childadded', requestDraw);
+    scene.addEventListener('childremoved', requestDraw);
+    const observer = new MutationObserver(requestDraw);
+    observer.observe(renderer.domElement, { attributes: true, attributeFilter: ['width', 'height'] });
+    renderer.domElement.addEventListener('webglcontextrestored', requestDraw);
+    window.addEventListener('pageshow', requestDraw);
+    window.addEventListener('resize', requestDraw);
+    requestDraw();
 }

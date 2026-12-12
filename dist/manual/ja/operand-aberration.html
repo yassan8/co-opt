@@ -1,0 +1,612 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>収差・スポット・MTFの評価項目 · co-opt Manual</title><link rel="alternate" hreflang="en" href="../en/operand-aberration.html">
+<link rel="icon" type="image/svg+xml" href="../co-opt-logo.svg"><link rel="stylesheet" href="../manual.css"><script src="../manual.js" defer></script></head><body>
+<a class="skip" href="#main">本文へ</a><header><a class="brand" href="index.html"><img class="manual-logo" src="../co-opt-logo.svg" width="40" height="40" alt=""><span>co-opt <span class="manual-word">Manual</span></span></a><nav class="languages" aria-label="Language"><a lang="ja" hreflang="ja" href="../ja/operand-aberration.html" aria-current="page">日本語</a><a lang="en" hreflang="en" href="../en/operand-aberration.html" data-language-link>English</a></nav><a class="app" href="../../">co-opt を開く ↗</a></header>
+<div class="layout"><aside><nav aria-label="目次"><a class="toc" href="index.html">目次</a><details ><summary>はじめに・基本操作</summary><ul><li><a href="start.html">co-optを開く</a></li><li><a href="workspace.html">画面とウィンドウの操作</a></li><li><a href="settings.html">言語・テーマ・基準設定</a></li><li><a href="files.html">ファイルを開く・保存する</a></li><li><a href="commands.html">システムコンソールとコマンド</a></li></ul></details><details ><summary>光学系を作成する</summary><ul><li><a href="configurations.html">構成の作成と比較</a></li><li><a href="lens-editor.html">レンズデータエディタと光学系の接続</a></li><li><a href="extended-editor.html">拡張データエディタ</a></li><li><a href="source.html">光源と波長</a></li><li><a href="field.html">視野</a></li><li><a href="singlet.html">単レンズの入力と確認</a></li><li><a href="render.html">光線図と断面表示</a></li><li><a href="requirements.html">設計要件と評価条件</a></li><li><a href="patent.html">パテントデータの読み込み（試験版）</a></li><li><a href="system-data.html">光学系データと近軸量</a></li></ul></details><details ><summary>光学性能を解析する</summary><ul><li><a href="spot.html">スポットダイアグラム</a></li><li><a href="spherical.html">球面収差</a></li><li><a href="astigmatism.html">非点収差と像面湾曲</a></li><li><a href="lateral-color.html">倍率色収差</a></li><li><a href="transverse.html">横収差</a></li><li><a href="integrated.html">総合収差図</a></li><li><a href="distortion.html">歪曲収差</a></li><li><a href="grid-distortion.html">格子歪曲</a></li><li><a href="opd-fan.html">光路差ファン</a></li><li><a href="wavefront.html">波面マップとゼルニケ係数</a></li><li><a href="psf.html">点像分布関数（PSF）</a></li><li><a href="mtf.html">変調伝達関数（MTF）</a></li><li><a href="field-mtf.html">視野別MTF</a></li><li><a href="focus-spot.html">スルーフォーカススポット</a></li><li><a href="focus-mtf.html">スルーフォーカスMTF</a></li><li><a href="field-psf.html">視野別PSF</a></li><li><a href="image-simulation.html">結像シミュレーション</a></li></ul></details><details ><summary>最適化と設計評価</summary><ul><li><a href="optimization.html">最適化</a></li><li><a href="sensitivity.html">感度解析</a></li><li><a href="tolerance.html">公差解析</a></li></ul></details><details ><summary>干渉・分岐光路・回折格子</summary><ul><li><a href="routes.html">物理部品と分岐光路</a></li><li><a href="interference.html">干渉信号とマイケルソン干渉計</a></li><li><a href="broadband.html">広帯域光源とサンプリング</a></li><li><a href="gratings.html">反射型回折格子とRCWA</a></li><li><a href="detector.html">検出器信号と高さ復元</a></li></ul></details><details ><summary>計算の基礎</summary><ul><li><a href="units.html">単位と座標系</a></li><li><a href="ray-trace.html">光線追跡・屈折・反射</a></li><li><a href="comparison.html">計算条件と結果の比較</a></li></ul></details><details ><summary>ファイル形式</summary><ul><li><a href="project-json.html">設計JSONの構造と読み込み順</a></li><li><a href="source-fields-json.html">光源・視野のJSON</a></li><li><a href="lens-json.html">レンズ・間隔・面係数のJSON</a></li><li><a href="variables-json.html">最適化変数と設計要件のJSON</a></li><li><a href="paths-json.html">部品・接続・光路のJSON</a></li><li><a href="spectral-csv.html">波長スペクトル・効率・QEのCSV</a></li><li><a href="zmx.html">Zemax ZMXの入出力</a></li><li><a href="study-json.html">公差スタディと計算結果のJSON</a></li><li><a href="share.html">スナップショットと共有URL</a></li><li><a href="nk.html">複素屈折率のnkテーブル</a></li><li><a href="grating-files.html">回折格子の応答データ</a></li><li><a href="stl.html">STLと三角形メッシュ</a></li></ul></details><details open><summary>評価項目と保存フィールド</summary><ul><li><a href="operands.html">評価項目の選び方</a></li><li><a href="operand-paraxial.html">焦点・瞳・倍率の評価項目</a></li><li><a href="operand-aberration.html" aria-current="page">収差・スポット・MTFの評価項目</a></li><li><a href="operand-route.html">分岐光路の評価項目</a></li><li><a href="operand-wavefront.html">光線・波面の評価項目</a></li><li><a href="operand-dimensions.html">寸法・間隔の評価項目</a></li><li><a href="fields-project.html">プロジェクトとテーブルの保存項目</a></li><li><a href="fields-paths.html">接続・光路の保存項目</a></li><li><a href="fields-components.html">部品と配置の保存項目</a></li><li><a href="fields-sources.html">物理光源・検出器の保存項目</a></li><li><a href="fields-studies.html">感度・公差の保存項目</a></li><li><a href="fields-spectra.html">分光データ・RCWAの保存項目</a></li><li><a href="fields-results.html">光路計算・復元結果の保存項目</a></li></ul></details><details ><summary>検証・参考資料</summary><ul><li><a href="troubleshooting.html">計算・ファイル読み込みのトラブルシューティング</a></li><li><a href="references.html">参考文献</a></li><li><a href="glossary.html">用語と単位</a></li><li><a href="revisions.html">改訂履歴</a></li></ul></details></nav></aside><main id="main"><p class="crumb"><a href="index.html">目次</a> / 評価項目と保存フィールド</p><h1>収差・スポット・MTFの評価項目</h1><nav class="sections" aria-label="このページの内容"><strong>このページの内容</strong><ul><li><a href="#command-example">コマンドで試す</a></li><li><a href="#s7-10">評価項目 NA_OBJ と NA_IMG</a></li><li><a href="#s7-11">評価項目 EFFL と TOT3_SPH</a></li><li><a href="#s7-12">評価項目 TOT3_COMA と TOT3_ASTI</a></li><li><a href="#s7-13">評価項目 TOT3_FCUR と TOT3_DIST</a></li><li><a href="#s7-14">評価項目 TOT3_PETZ と TOT_LCA</a></li><li><a href="#s7-15">評価項目 TOT_TCA と SPOT_SIZE_ANNULAR</a></li><li><a href="#s7-16">評価項目 SPOT_SIZE_RECT と MTFT</a></li><li><a href="#s7-17">評価項目 MTFS と MTFA</a></li></ul></nav>
+<!-- ui/editors/merit-function-editor.ts, ui/editors/merit-function-inspector.ts -->
+<h2 id="command-example">コマンドで試す</h2>
+<!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
+<p><a href="commands.html#singlet">単レンズの入力例</a>を実行してから、［表示］→［システムコンソール］に次の行を入力します。</p>
+<pre><code>EVAL SPOT_SIZE_ANNULAR param1=1 param2=1 param3=rms param4=101
+EVAL SPOT_SIZE_ANNULAR param1=1 param2=2 param3=rms param4=101
+EVAL MTFT param1=1 param2=2 param4=20 param5=32
+EVAL MTFS param1=1 param2=2 param4=20 param5=32</code></pre>
+<p>はじめの2行は、波長と光線数をそろえて視野0°と5°のRMSスポット半径を比較します。像面では順に約36.02 µmと34.80 µmです。後の2行は5°の視野で、20 lp/mm、瞳サンプリング32のタンジェンシャルMTFとサジタルMTFを求めます。MTFの値は無次元です。</p>
+<h2 id="s7-10">評価項目 NA_OBJ と NA_IMG</h2>
+<h3>NA_OBJ Object Space NA</h3>
+<p>物体側の開口数を求めます。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Sourceの行番号（空欄は主波長）</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>System Dataで表示しているObject Space NAを返します。</p>
+<h3>NA_IMG Image Space NA</h3>
+<p>像側の開口数を求めます。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Sourceの行番号（空欄は主波長）</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>System Dataで表示しているImage Space NAを返します。</p>
+<h2 id="s7-11">評価項目 EFFL と TOT3_SPH</h2>
+<h3>EFFL Effective Focal Length (S1–S2)</h3>
+<p>面S1から面S2までの部分系の有効焦点距離を求めます。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>S1</td>
+<td>Start Surface</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>S2</td>
+<td>End Surface</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Axis</td>
+<td>空欄は既定値。Xはサジタル（XZ）、Yはタンジェンシャル（YZ）</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>開始面から終了面までの有効焦点距離を計算します。面の指定はOptical SystemテーブルのSurface番号（id値）を使用します。<br>
+<br>
+λ: Sourceテーブルの行番号（1から開始）で波長を指定します。例：λ=1でSource1行目の波長、λ=2でSource2行目の波長を使用。<br>
+<br>
+S1（開始面）: Surface番号で指定。S1=0（Object面）の場合は、実際のObject面のthickness値を使用します（有限系または無限系）。S1&gt;0（途中の面から開始）の場合は、thickness=Infinityの仮想Object面を作成し、無限共役で計算します。<br>
+<br>
+S2（終了面）: Surface番号で指定。省略時は最終面の1つ前が使用されます。</p>
+<h3>TOT3_SPH 3rd Order Spherical</h3>
+<p>三次の球面収差係数です。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Mode</td>
+<td>0：結像系、1：アフォーカル系</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Scope</td>
+<td>空欄・0・ALLは全系。個別に指定する場合は面ID、blockId、またはズーム群名（例：A）</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Ref FL</td>
+<td>基準焦点距離（0は自動）</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>符号付きの収差係数を返します。<br>
+<br>
+λにはSourceの行番号を入力します。<br>
+Modeは0が結像系、1がアフォーカル系です。<br>
+ScopeはEFLのBlocksと同じ形式です。空欄・0・ALLは全系、面IDはその面、blockIdはそのブロック、ズーム群名（例：A）はその群を評価します。<br>
+Reference Focal Lengthは収差係数の正規化に使う基準焦点距離です。0を指定すると自動で設定します。</p>
+<h2 id="s7-12">評価項目 TOT3_COMA と TOT3_ASTI</h2>
+<h3>TOT3_COMA 3rd Order Coma</h3>
+<p>三次のコマ収差係数です。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Mode</td>
+<td>0：結像系、1：アフォーカル系</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Scope</td>
+<td>空欄・0・ALLは全系。個別に指定する場合は面ID、blockId、またはズーム群名（例：A）</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Ref FL</td>
+<td>基準焦点距離（0は自動）</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>TOT3_ASTI 3rd Order Astigmatism</h3>
+<p>三次の非点収差係数です。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Mode</td>
+<td>0：結像系、1：アフォーカル系</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Scope</td>
+<td>空欄・0・ALLは全系。個別に指定する場合は面ID、blockId、またはズーム群名（例：A）</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Ref FL</td>
+<td>基準焦点距離（0は自動）</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s7-13">評価項目 TOT3_FCUR と TOT3_DIST</h2>
+<h3>TOT3_FCUR 3rd Order Field Curvature</h3>
+<p>三次の像面湾曲係数です。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Mode</td>
+<td>0：結像系、1：アフォーカル系</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Scope</td>
+<td>空欄・0・ALLは全系。個別に指定する場合は面ID、blockId、またはズーム群名（例：A）</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Ref FL</td>
+<td>基準焦点距離（0は自動）</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>TOT3_DIST 3rd Order Distortion</h3>
+<p>三次の歪曲収差係数です。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Mode</td>
+<td>0：結像系、1：アフォーカル系</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Scope</td>
+<td>空欄・0・ALLは全系。個別に指定する場合は面ID、blockId、またはズーム群名（例：A）</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Ref FL</td>
+<td>基準焦点距離（0は自動）</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s7-14">評価項目 TOT3_PETZ と TOT_LCA</h2>
+<h3>TOT3_PETZ Petzval Sum</h3>
+<p>像面の湾曲を表すペッツバール半径です。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Mode</td>
+<td>0：結像系、1：アフォーカル系</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Scope</td>
+<td>空欄・0・ALLは全系。個別に指定する場合は面ID、blockId、またはズーム群名（例：A）</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Ref FL</td>
+<td>基準焦点距離（0は自動）</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>光学系の各面の寄与を合計して、ペッツバール和を求めます。</p>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>P</mi><mo>=</mo><munderover><mo>∑</mo><mi>i</mi><mrow></mrow></munderover><mfrac><msub><mi>φ</mi><mi>i</mi></msub><msub><mi>n</mi><mi>i</mi></msub></mfrac></mrow><annotation encoding="application/x-tex">P = \sum_{i}^{}\frac{\varphi_{i}}{n_{i}}</annotation></semantics></math></span></p>
+<p>Modeは0が結像系、1がアフォーカル系です。<br>
+ScopeはEFLのBlocksと同じ形式です。空欄・0・ALLは全系、面IDはその面、blockIdはそのブロック、ズーム群名（例：A）はその群を評価します。<br>
+Reference Focal Lengthはアフォーカル系の正規化に使う基準焦点距離です。0を指定すると自動で設定します。<br>
+<br>
+単位はmm⁻¹です。</p>
+<h3>TOT_LCA Longitudinal Chromatic</h3>
+<p>波長による軸方向の焦点位置のずれを求めます。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param2</td>
+<td>Mode</td>
+<td>0：結像系、1：アフォーカル系</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Scope</td>
+<td>空欄・0・ALLは全系。個別に指定する場合は面ID、blockId、またはズーム群名（例：A）</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Ref FL</td>
+<td>基準焦点距離（0は自動）</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>符号付きの収差係数を返します。<br>
+<br>
+Uses System Data wavelength settings (no λ parameter).<br>
+Modeは0が結像系、1がアフォーカル系です。<br>
+ScopeはEFLのBlocksと同じ形式です。空欄・0・ALLは全系、面IDはその面、blockIdはそのブロック、ズーム群名（例：A）はその群を評価します。<br>
+Reference Focal Lengthは収差係数の正規化に使う基準焦点距離です。0を指定すると自動で設定します。<br>
+<br>
+Note: これは 3rd-order の longitudinal chromatic coefficient です。値がほぼ 0 でも、オフ軸の lateral/magnification chromatic は残り得ます。倍率色収差を抑えたい場合は TOT_TCA か Lateral Chromatic Aberration 解析を併用してください。</p>
+<h2 id="s7-15">評価項目 TOT_TCA と SPOT_SIZE_ANNULAR</h2>
+<h3>TOT_TCA Transverse Chromatic</h3>
+<p>波長による像面上の横方向のずれを求めます。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param2</td>
+<td>Mode</td>
+<td>0：結像系、1：アフォーカル系</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Scope</td>
+<td>空欄・0・ALLは全系。個別に指定する場合は面ID、blockId、またはズーム群名（例：A）</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Ref FL</td>
+<td>基準焦点距離（0は自動）</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>符号付きの収差係数を返します。<br>
+<br>
+Uses System Data wavelength settings (no λ parameter).<br>
+Modeは0が結像系、1がアフォーカル系です。<br>
+ScopeはEFLのBlocksと同じ形式です。空欄・0・ALLは全系、面IDはその面、blockIdはそのブロック、ズーム群名（例：A）はその群を評価します。<br>
+Reference Focal Lengthは収差係数の正規化に使う基準焦点距離です。0を指定すると自動で設定します。<br>
+<br>
+Note: オフ軸の lateral / magnification chromatic を merit で直接抑えるなら、TOT_LCA よりこちらの方が対応づけやすいです。</p>
+<h3>SPOT_SIZE_ANNULAR Spot Size Annular (µm)</h3>
+<p>スポットダイアグラムと同じ方法で、環状に配置した光線からスポットの大きさをµm単位で求めます。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Sourceの行番号（1から開始、空欄は主波長）</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Object idx</td>
+<td>Objectの行番号（1から開始、既定値は1）</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Metric</td>
+<td>rmsまたはdia（既定値はrms）</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Rays</td>
+<td>光線数（既定値は101）</td>
+</tr>
+<tr>
+<td>param5</td>
+<td>Surface</td>
+<td>対象面の番号（1から開始、空欄は像面）</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Spot Diagram と同じ生成経路（eva-spot-diagram.generateSpotDiagram）を使ってスポット点群を生成し、主光線を基準にRMS半径と直径を計算します。<br>
+<br>
+光線は同心円状（Annular）に配置し、リング数は10に固定します。<br>
+<br>
+Metric: 'rms' または 'dia'（別名： RMS/RMSTotal/R, Dia/Diam/D, Diameter）。</p>
+<p>直径 dia と半径の RMS 値 rms は、主光線を原点とするスポット座標から求めます。どちらの返り値も µm です。</p>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>dia</mtext><mo>=</mo><mn>2</mn><mtext>max</mtext><mrow><mo fence="true">(</mo><mtext>radius</mtext><mo fence="true">)</mo></mrow></mrow><annotation encoding="application/x-tex">\text{dia} = 2\text{max}\left( \text{radius} \right)</annotation></semantics></math></span></p>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>rms</mtext><mo>=</mo><msqrt><mrow><mtext>mean</mtext><mrow><mo fence="true">(</mo><msup><mi>x</mi><mn>2</mn></msup><mo fence="true">)</mo></mrow><mo>+</mo><mtext>mean</mtext><mrow><mo fence="true">(</mo><msup><mi>y</mi><mn>2</mn></msup><mo fence="true">)</mo></mrow></mrow></msqrt></mrow><annotation encoding="application/x-tex">\text{rms} = \sqrt{\text{mean}\left( x^{2} \right) + \text{mean}\left( y^{2} \right)}</annotation></semantics></math></span></p>
+<p>param5: Surface番号（1-based）を指定すると、そのSurfaceでSpot Sizeを計算します。空欄の場合はImage面を使用します。</p>
+<p>基準はchief ray。直径は2×最大半径で、点群の最大二点間距離とは異なります。ケラレやサンプル除外を含めて比較します。</p>
+<h2 id="s7-16">評価項目 SPOT_SIZE_RECT と MTFT</h2>
+<h3>SPOT_SIZE_RECT Spot Size Rectangle (µm)</h3>
+<p>スポットダイアグラムと同じ方法で、格子状に配置した光線からスポットの大きさをµm単位で求めます。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Sourceの行番号（1から開始、空欄は主波長）</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Object idx</td>
+<td>Objectの行番号（1から開始、既定値は1）</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Metric</td>
+<td>rmsまたはdia（既定値はrms）</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Rays</td>
+<td>光線数（既定値は501）</td>
+</tr>
+<tr>
+<td>param5</td>
+<td>Surface</td>
+<td>対象面の番号（1から開始、空欄は像面）</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Spot Diagram と同じ生成経路（eva-spot-diagram.generateSpotDiagram）を使ってスポット点群を生成し、主光線を基準にRMS半径と直径を計算します。<br>
+<br>
+Ray pattern は Rectangle(Grid) に固定します。<br>
+<br>
+Metric: 'rms' または 'dia'（別名： RMS/RMSTotal/R, Dia/Diam/D, Diameter）。</p>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>dia</mtext><mo>=</mo><mn>2</mn><mtext>max</mtext><mrow><mo fence="true">(</mo><mtext>radius</mtext><mo fence="true">)</mo></mrow></mrow><annotation encoding="application/x-tex">\text{dia} = 2\text{max}\left( \text{radius} \right)</annotation></semantics></math></span></p>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>rms</mtext><mo>=</mo><msqrt><mrow><mtext>mean</mtext><mrow><mo fence="true">(</mo><msup><mi>x</mi><mn>2</mn></msup><mo fence="true">)</mo></mrow><mo>+</mo><mtext>mean</mtext><mrow><mo fence="true">(</mo><msup><mi>y</mi><mn>2</mn></msup><mo fence="true">)</mo></mrow></mrow></msqrt></mrow><annotation encoding="application/x-tex">\text{rms} = \sqrt{\text{mean}\left( x^{2} \right) + \text{mean}\left( y^{2} \right)}</annotation></semantics></math></span></p>
+<h3>MTFT MTFT</h3>
+<p>メリジオナル方向のMTFです。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Sourceの行番号（空欄は主波長）</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Field idx</td>
+<td>Objectの行番号（1から開始）</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Freq (lp/mm)</td>
+<td>空間周波数</td>
+</tr>
+<tr>
+<td>param5</td>
+<td>Sampling</td>
+<td>MTF解析のサンプリング格子</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>指定した波長、視野、空間周波数、サンプリングでメリジオナル方向のMTFを求めます。</p>
+<h2 id="s7-17">評価項目 MTFS と MTFA</h2>
+<h3>MTFS MTFS</h3>
+<p>サジタル方向のMTFです。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Sourceの行番号（空欄は主波長）</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Field idx</td>
+<td>Objectの行番号（1から開始）</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Freq (lp/mm)</td>
+<td>空間周波数</td>
+</tr>
+<tr>
+<td>param5</td>
+<td>Sampling</td>
+<td>MTF解析のサンプリング格子</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>指定した波長、視野、空間周波数、サンプリングでサジタル方向のMTFを求めます。</p>
+<h3>MTFA MTFA</h3>
+<p>メリジオナル方向とサジタル方向のMTFの平均です。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Sourceの行番号（空欄は主波長）</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Field idx</td>
+<td>Objectの行番号（1から開始）</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Freq (lp/mm)</td>
+<td>空間周波数</td>
+</tr>
+<tr>
+<td>param5</td>
+<td>Sampling</td>
+<td>MTF解析のサンプリング格子</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>指定した波長、視野、空間周波数、サンプリングで両方向のMTFを求め、その平均を返します。</p>
+<nav class="adjacent"><a href="operand-paraxial.html"><small>前の機能</small>焦点・瞳・倍率の評価項目</a><a href="operand-route.html"><small>次の機能</small>分岐光路の評価項目</a></nav></main></div></body></html>

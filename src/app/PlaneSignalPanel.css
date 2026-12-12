@@ -1,0 +1,21 @@
+.plane-signal { padding: 0 12px 12px; font-size: 12px; color: inherit; overflow: auto; }
+.plane-signal fieldset { min-width: 0; border: 0; margin: 0; padding: 0; }
+.plane-signal .scan-bar { gap: 6px 12px; }
+.plane-signal .scan-bar label { display: flex; align-items: center; gap: 5px; }
+.plane-signal .scan-bar input { width: 72px; }
+.plane-signal :is(select,input:not([type="checkbox"])) { font: inherit; background: var(--signal-surface); color: inherit; border: 1px solid var(--signal-border); height: 28px; border-radius: 4px; padding: 0 5px; box-sizing: border-box; }
+.plane-paths { max-height: 32vh; overflow: auto; border: 1px solid var(--signal-border); background: var(--signal-surface); }
+.plane-paths table { width: 100%; border-collapse: separate; border-spacing: 0; font: inherit; }
+.plane-paths th, .plane-paths td { padding: 0; text-align: center; border-right: 1px solid var(--signal-border); border-bottom: 1px solid var(--signal-border); }
+.plane-paths th { white-space: nowrap; background: var(--signal-soft); font-weight: 500; padding: 6px; }
+.plane-paths thead th { position: sticky; z-index: 1; top: 0; }
+.plane-signal .plane-paths input:not([type="checkbox"]) { width: 100%; min-width: 67px; text-align: right; border: 0; border-radius: 0; font-variant-numeric: tabular-nums; }
+.plane-paths input:focus { outline: 2px solid #3867df; outline-offset: -2px; }
+.plane-paths input:disabled { opacity: .45; }
+.plane-paths button { padding: 0 9px; background: transparent; color: inherit; border: 0; font-size: 16px; }
+.plane-image { padding: 0 10px 10px; border: 1px solid var(--signal-border); border-radius: 5px; background: var(--signal-surface); font-variant-numeric: tabular-nums; }
+.plane-image output { margin-left: auto; }
+.plane-image canvas { display: block; width: auto; height: auto; max-width: 100%; max-height: 54vh; min-height: 64px; margin: auto; image-rendering: pixelated; cursor: crosshair; }
+.plane-scale { display: flex; align-items: center; justify-content: center; gap: 8px; padding-top: 8px; }
+.plane-scale i { width: min(160px,45%); height: 10px; background: linear-gradient(to right,black,white); border: 1px solid var(--signal-border); }
+.plane-scale .signed { background: linear-gradient(to right,blue,white,red); }

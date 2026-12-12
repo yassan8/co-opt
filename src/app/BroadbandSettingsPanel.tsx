@@ -150,7 +150,7 @@ export function BroadbandSettingsPanel({ design, disabled }: { design: CoherentA
         </section>
         <section><h3>{uiText("3 · Camera & measurement goal")}</h3>
           <label>{uiText("Camera")}<select value={detector.componentId ?? detector.id} onChange={e => setDetectorId(e.target.value)}>{detectors.map(d => <option key={d.componentId ?? d.id} value={d.componentId ?? d.id}>{label(d.componentId ?? d.id)}</option>)}</select></label>
-          <p>{camera.detectorModel ?? 'Custom Camera'} · {camera.pixelCountX} × {camera.pixelCountY} · {camera.pixelPitchUm} µm · {camera.bitDepth} bit</p>
+          <p>{uiText(camera.detectorModel ?? 'Custom Camera')} · {camera.pixelCountX} × {camera.pixelCountY} · {camera.pixelPitchUm} µm · {camera.bitDepth} bit</p>
           <label>{uiText("nm, absolute QE (0–1)")}<textarea aria-label={uiText("Camera QE table")} rows={4} value={qeText} onChange={e => setQeText(e.target.value)} placeholder={'450, 0.5\n550, 0.6\n1000, 0.03'} /></label>
           <label>{uiText("QE provenance")}<input value={camera.quantumEfficiencyProvenance ?? ''} onChange={e => setCamera({ ...camera, quantumEfficiencyProvenance: e.target.value })} /></label>
           <p>{uiText("Outside the table: zero QE. Blank retains the scalar QE assumption. Published relative sensitivity is not absolute QE. UC-1.1 preset does not invent QE, full well or noise.")}</p>
@@ -163,7 +163,7 @@ export function BroadbandSettingsPanel({ design, disabled }: { design: CoherentA
         <p><b>{report.spectralPass ? 'Sampling condition met' : 'Spectral undersampling'}</b> {uiText("· centred height span ≤")} {report.unaliasedHeightSpanMm.toFixed(4)} {uiText("mm; at least")} {report.minimumUniformKSamples ?? '—'} {uiText("uniform-1/λ samples for the goal. This excludes additional unbalanced arm OPD.")}</p>
         {design.grating.componentId ? <p><b>{uiText("Linear-delay relay estimate")}</b> {uiText("· height step")} {report.heightPitchUm.toFixed(3)} {uiText("µm/px · encoded span")} {report.encodedHeightSpanMm.toFixed(3)} {uiText("mm · carrier")} {report.carrierCyclesPerPixel.toFixed(3)} {uiText("cycles/px (≤0.5).")} {report.rangePass && report.resolutionSamplingPass && report.carrierPass ? 'Necessary Camera sampling conditions met.' : 'Camera range / depth sampling / carrier conditions are not all met; change the optical encoding before claiming the measurement goal.'}</p> : null}
         <p>{uiText("Apply → Run → Refine samples → Apply → Run compares actual Camera columns and valid recovered heights. No automatic run. Convergence alone is not experimental accuracy. Broadband mode uses QE-weighted electron images for reconstruction.")}</p>
-      </div> : <p role="status">{samplingError || 'No physical Target in this configuration: Camera power / dispersion only. Height-range sampling checks are not applicable. Refine spectral samples to check throughput convergence.'}</p>}
+      </div> : <p role="status">{samplingError || uiText('No physical Target in this configuration: Camera power / dispersion only. Height-range sampling checks are not applicable. Refine spectral samples to check throughput convergence.')}</p>}
       {error ? <p role="alert">{error}</p> : null}
       <button type="button" className="analysis-window-primary-action" onClick={apply}>{uiText("Apply broadband settings")}</button>{saved ? <span role="status"> {uiText("Saved · press Run")}</span> : null}
     </fieldset>

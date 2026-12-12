@@ -15,6 +15,7 @@
  * - Y軸: 正規化瞳座標（Normalized Pupil Coordinate）- 絞り面での高さを半径で正規化
  */
 
+import { getRustRayTracingWasmSync } from '../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
 import { generateFiniteSystemCrossBeam } from '../../raytracing/generation/gen-ray-cross-finite.ts';
 import { generateInfiniteSystemCrossBeam } from '../../raytracing/generation/gen-ray-cross-infinite.ts';
 import { traceRay, traceRayHitPoint, calculateSurfaceOrigins } from '../../raytracing/core/ray-tracing.ts';
@@ -703,6 +704,25 @@ function isFiniteSystem(opticalSystemRows) {
  * @param {Object|null} imageSurfaceInfo - 像面の座標変換情報 {origin, rotationMatrix}
  * @returns {number} 光軸上の交点Z座標（焦点位置）
  */
+function reduceLongitudinalFan(rays: any[], lastZ: number, planeZ: number) {
+    const reduce = getRustRayTracingWasmSync()?.longitudinal_fan;
+    if (!reduce) return null;
+    const paths = new Float64Array(9 * rays.length).fill(NaN);
+    rays.forEach(({ rayPath: path }, i) => {
+        if (!path || path.length < 2) return;
+        const end = path[path.length - 1], prev = path[path.length - 2];
+        paths.set([end.x,end.y,end.z,prev.x,prev.y,prev.z], 9*i);
+        for (let j = path.length - 2; j >= 0; j--) {
+            const point = path[j];
+            if (Math.abs(point.z - end.z) > 1e-4) {
+                paths.set([point.x,point.y,point.z], 9*i+6);
+                break;
+            }
+        }
+    });
+    return reduce(paths, lastZ, planeZ);
+}
+
 function findRayAxisIntersection(tracedRay, lastSurfaceZ) {
     if (!tracedRay || !tracedRay.rayPath || tracedRay.rayPath.length < 2) {
         console.warn('⚠️ 光線パスが不正:', tracedRay);
@@ -1634,13 +1654,18 @@ export function calculateLongitudinalAberration(
         const evaluationPlaneZ = referenceImageZ;
         
         // まず全ての光線の絞り面での高さを収集
+        const meridionalFan = reduceLongitudinalFan(meridionalRays, lastSurfaceZ, evaluationPlaneZ);
         const tempMeridionalPoints = [];
         for (let i = 0; i < meridionalRays.length; i++) {
             const tracedRay = meridionalRays[i];
-            const focusResult = findRayAxisIntersection(tracedRay, lastSurfaceZ);
+            const fan = meridionalFan;
+            const focusResult = fan ? (Number.isFinite(fan[3*i]) ? fan[3*i] : null)
+                : findRayAxisIntersection(tracedRay, lastSurfaceZ);
             
             // 像面での横収差を計算
-            const transverseAb = calculateTransverseAberration(tracedRay, evaluationPlaneZ);
+            const transverseAb = fan
+                ? (Number.isFinite(fan[3*i+1]) && Number.isFinite(fan[3*i+2]) ? { x: fan[3*i+1], y: fan[3*i+2] } : null)
+                : calculateTransverseAberration(tracedRay, evaluationPlaneZ);
             
             // 軸上光線のため、SC計算はスキップ（物理的に意味がない）
             // const sc = calculateSineConditionViolation(tracedRay, mParax, nObj, nImg);
@@ -1777,13 +1802,18 @@ export function calculateLongitudinalAberration(
         stageCount.sagittal.selectedRayCount = sagittalRays.length;
         
         // まず全ての光線の絞り面での高さを収集
+        const sagittalFan = reduceLongitudinalFan(sagittalRays, lastSurfaceZ, evaluationPlaneZ);
         const tempSagittalPoints = [];
         for (let i = 0; i < sagittalRays.length; i++) {
             const tracedRay = sagittalRays[i];
-            const focusResult = findRayAxisIntersection(tracedRay, lastSurfaceZ);
+            const fan = sagittalFan;
+            const focusResult = fan ? (Number.isFinite(fan[3*i]) ? fan[3*i] : null)
+                : findRayAxisIntersection(tracedRay, lastSurfaceZ);
             
             // 像面での横収差を計算
-            const transverseAb = calculateTransverseAberration(tracedRay, evaluationPlaneZ);
+            const transverseAb = fan
+                ? (Number.isFinite(fan[3*i+1]) && Number.isFinite(fan[3*i+2]) ? { x: fan[3*i+1], y: fan[3*i+2] } : null)
+                : calculateTransverseAberration(tracedRay, evaluationPlaneZ);
             
             // 軸上光線のため、SC計算はスキップ（物理的に意味がない）
             // const sc = calculateSineConditionViolation(tracedRay, mParax, nObj, nImg);

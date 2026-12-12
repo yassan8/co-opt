@@ -63,7 +63,7 @@
   </script>
 
   <script>
-    // Hint Canvas2D contexts for frequent readback (e.g. Plotly getImageData paths).
+    // Hint Canvas2D contexts for frequent readback (e.g. OpticsChart getImageData paths).
     (() => {
       if (globalThis.__cooptCanvasReadbackHintInstalled) return;
       globalThis.__cooptCanvasReadbackHintInstalled = true;
@@ -92,13 +92,7 @@
     })();
   </script>
 
-  <!-- Plotly.js (local bundled module to avoid COEP/CORS CDN blocking) -->
-  <script type="module">
-    import Plotly from 'plotly.js-dist-min';
-    if (!window.Plotly || typeof window.Plotly.newPlot !== 'function') {
-      window.Plotly = Plotly;
-    }
-  </script>
+  <!-- Chart backends load with their analysis page, never in the layout frame. -->
 
   <script type="module" src="rust-wasm/ts/surface-origins-loader.ts"></script>
 
@@ -327,14 +321,7 @@
   <!-- Multi-State / Scenarios (console-driven) -->
   <script type="module" src="core/scenarios.ts"></script>
 
-  <!-- MVP Optimizer (console-driven; uses Blocks variable flags) -->
-  <script type="module" src="optimization/optimizer-mvp.ts"></script>
-
-  <!-- PSFプロット機能を読み込み -->
-  <script type="module" src="evaluation/psf/psf-plot.ts"></script>
-  
-  <!-- OPDプロファイル実行ハーネス（コンソールから runOPDProfiling(...) を呼び出し） -->
-  <script type="module" src="evaluation/wavefront/opd-profiler.ts"></script>
+  <!-- App and main already import the optimizer, PSF and OPD modules. -->
   
   <!-- PSF WASM計算器を読み込み -->
   <script>

@@ -3,6 +3,7 @@
  */
 
 import * as THREE from 'three';
+import { rayLineColor } from './layout-ray-batch';
 import { traceRay, traceRayHitPoint, traceRayHitPointBatch, solveRayOriginsToStopPointsWithRustMeta, calculateSurfaceOrigins } from '../raytracing/core/ray-tracing.ts';
 import { findStopSurface } from './system-renderer.ts';
 import { asphericSurfaceZ } from './surface.ts';
@@ -2778,101 +2779,6 @@ export function drawRayWithSegmentColors(rayPath, objectId, rayNumber, scene) {
         0x4080ff  // Light Blue
     ];
     
-    const objectColors = [
-        0xff0000, // 赤 (Object0 - Draw Crossと同じ色)
-        0x00cc00, // 緑 (Object1 - Draw Crossと同じ色)
-        0xff8000, // オレンジ (Object2 - Draw Crossと同じ色)
-        0x8000ff, // 紫 (Object3 - Draw Crossと同じ色)
-        0xff0080, // ピンク (Object4 - Draw Crossと同じ色)
-        0x00ff80, // 青緑 (Object5 - Draw Crossと同じ色)
-        0xffff00, // 黄色 (Object6 - Draw Crossと同じ色)
-        0xaa00ff, // マゼンタ (Object7 - Draw Crossと同じ色)
-        0xffaa00, // 黄オレンジ (Object8 - Draw Crossと同じ色)
-        0x00aaff  // 水色 (Object9 - Draw Crossと同じ色)
-    ];
-    
-    // クロスビーム専用の色設定（普通の濃さ）
-    const crossBeamColors = {
-        'cross-horizontal': 0x0000ff,           // 青 (横方向)
-        'cross-vertical': 0x0000ff,             // 青 (縦方向)
-        'cross-horizontal-obj0': 0x0000ff,      // Object0 横方向 - 青
-        'cross-vertical-obj0': 0x0000ff,        // Object0 縦方向 - 青
-        // 主光線（chief）の色指定（Raynum依存差を避けるため cross-horizontal と同一に統一）
-        'chief-obj0': 0x0000ff,
-        'chief-obj1': 0x00cc00,
-        'chief-obj2': 0xff8000,
-        'chief-obj3': 0x8000ff,
-        'chief-obj4': 0xff0080,
-        'chief-obj5': 0x00ff80,
-        'chief-obj6': 0xffff00,
-        'chief-obj7': 0xaa00ff,
-        'chief-obj8': 0xffaa00,
-        'chief-obj9': 0x00aaff,
-        'cross-horizontal-obj1': 0x00cc00,      // Object1 横方向 - 緑
-        'cross-vertical-obj1': 0x00cc00,        // Object1 縦方向 - 緑
-        'cross-horizontal-obj2': 0xff8000,      // Object2 横方向 - オレンジ
-        'cross-vertical-obj2': 0xff8000,        // Object2 縦方向 - オレンジ
-        'cross-horizontal-obj3': 0x8000ff,      // Object3 横方向 - 紫
-        'cross-vertical-obj3': 0x8000ff,        // Object3 縦方向 - 紫
-        'cross-horizontal-obj4': 0xff0080,      // Object4 横方向 - ピンク
-        'cross-vertical-obj4': 0xff0080,        // Object4 縦方向 - ピンク
-        'cross-horizontal-obj5': 0x00ff80,      // Object5 横方向 - 青緑
-        'cross-vertical-obj5': 0x00ff80,        // Object5 縦方向 - 青緑
-        'cross-horizontal-obj6': 0xffff00,      // Object6 横方向 - 黄
-        'cross-vertical-obj6': 0xffff00,        // Object6 縦方向 - 黄
-        'cross-horizontal-obj7': 0xaa00ff,      // Object7 横方向 - マゼンタ
-        'cross-vertical-obj7': 0xaa00ff,        // Object7 縦方向 - マゼンタ
-        'cross-horizontal-obj8': 0xffaa00,      // Object8 横方向 - 黄オレンジ
-        'cross-vertical-obj8': 0xffaa00,        // Object8 縦方向 - 黄オレンジ
-        'cross-horizontal-obj9': 0x00aaff,      // Object9 横方向 - 水色
-        'cross-vertical-obj9': 0x00aaff         // Object9 縦方向 - 水色
-    };
-    
-    const resolveCrossBeamColorKey = (rawObjectId) => {
-        if (typeof rawObjectId !== 'string') return rawObjectId;
-        const raySuffixIndex = rawObjectId.indexOf('-ray');
-        if (raySuffixIndex > 0) {
-            return rawObjectId.slice(0, raySuffixIndex);
-        }
-        return rawObjectId;
-    };
-
-    const colorObjectId = resolveCrossBeamColorKey(objectId);
-    const genericCrossBeamMatch = typeof colorObjectId === 'string'
-        ? colorObjectId.match(/^(chief|cross-horizontal|cross-vertical)-obj(\d+)$/)
-        : null;
-
-    const resolveLineColor = () => {
-        let color;
-        if (rayColorMode === 'segment') {
-            return segmentColors[0];
-        }
-        if (crossBeamColors[colorObjectId]) {
-            color = crossBeamColors[colorObjectId];
-        } else if (genericCrossBeamMatch) {
-            const paletteIndex = Number.parseInt(genericCrossBeamMatch[2], 10);
-            if (Number.isFinite(paletteIndex)) {
-                color = objectColors[Math.abs(paletteIndex) % objectColors.length];
-            }
-        } else if (typeof colorObjectId === 'string' && colorObjectId.startsWith('chief-obj')) {
-            const objIndex = colorObjectId.replace('chief-obj', '');
-            const fallbackId = `cross-horizontal-obj${objIndex}`;
-            if (crossBeamColors[fallbackId]) {
-                color = crossBeamColors[fallbackId];
-            }
-        }
-        if (color === undefined) {
-            let colorIndex;
-            if (typeof objectId === 'string') {
-                colorIndex = objectId.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0) % objectColors.length;
-            } else {
-                colorIndex = (objectId || 0) % objectColors.length;
-            }
-            color = objectColors[colorIndex];
-        }
-        return color;
-    };
-
     if (rayColorMode !== 'segment') {
         const validPoints = [];
         for (const point of rayPath) {
@@ -2887,7 +2793,7 @@ export function drawRayWithSegmentColors(rayPath, objectId, rayNumber, scene) {
 
         const geometry = new THREE.BufferGeometry().setFromPoints(validPoints);
         const material = new THREE.LineBasicMaterial({
-            color: resolveLineColor(),
+            color: rayLineColor(objectId),
             linewidth: 2,
             transparent: false,
             opacity: 1.0,

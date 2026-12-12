@@ -1,3 +1,4 @@
+import { getRustRayTracingWasmSync } from '../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
 import { PSFPlotter } from '../../evaluation/psf/psf-plot.ts';
 
 export const MULTI_FIELD_PSF_GRID_PRESETS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 17, 19, 21, 25, 31] as const;
@@ -338,6 +339,8 @@ export function calculateMultiFieldPsfOpdRmsUm(gridOpd: any[][], pupilMask: any[
     }
   }
   if (!values.length) return Number.NaN;
+  const moments = getRustRayTracingWasmSync()?.analysis_moments;
+  if (moments) return moments(Float64Array.from(values), false)[1];
   const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
   return Math.sqrt(values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length);
 }
@@ -363,6 +366,15 @@ export function prepareMultiFieldPsfImage(
   const width = height > 0 && Array.isArray(scalar[0]) ? scalar[0].length : 0;
   if (!(height > 0 && width > 0)) return null;
 
+  const raster = getRustRayTracingWasmSync()?.intensity_rgba;
+  if (colorMode === 'pseudo' && raster && scalar.every(row => row.length === width)) {
+    const input = new Float64Array(width * height);
+    for (let y = 0; y < height; y++) input.set(scalar[y], y * width);
+    const center = new Float64Array(2);
+    const rgba = raster(input, width, true, logScale, center);
+    return { width, height, rgba: new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.byteLength),
+      intensityCenter: { x: center[0], y: center[1] } };
+  }
   let peak = 0;
   scalar.forEach((row) => row.forEach((value) => { peak = Math.max(peak, Math.max(0, Number(value) || 0)); }));
   const centroidThreshold = peak * 0.3;

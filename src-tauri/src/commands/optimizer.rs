@@ -5024,11 +5024,7 @@ fn parse_spot_ray_count(param4: &str) -> u32 {
     if ray_count < 1 {
         ray_count = 501;
     }
-    const MAX_OPTIMIZER_SPOT_RAYS: i64 = 1024 * 1024;
-    if ray_count > MAX_OPTIMIZER_SPOT_RAYS {
-        ray_count = MAX_OPTIMIZER_SPOT_RAYS;
-    }
-    ray_count as u32
+    u32::try_from(ray_count).unwrap_or(501)
 }
 
 fn parse_ta_rms_ray_count(param4: &str) -> u32 {
@@ -5038,10 +5034,7 @@ fn parse_ta_rms_ray_count(param4: &str) -> u32 {
     if ray_count < 3 {
         ray_count = 51;
     }
-    if ray_count > 5000 {
-        ray_count = 5000;
-    }
-    ray_count as u32
+    u32::try_from(ray_count).unwrap_or(51)
 }
 
 fn select_object_rows_for_requirement(object_rows: &[Value], param2: &str) -> Vec<Value> {

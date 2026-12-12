@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>反射型回折格子とRCWA · co-opt Manual</title><link rel="alternate" hreflang="en" href="../en/gratings.html">
+<link rel="icon" type="image/svg+xml" href="../co-opt-logo.svg"><link rel="stylesheet" href="../manual.css"><script src="../manual.js" defer></script></head><body>
+<a class="skip" href="#main">本文へ</a><header><a class="brand" href="index.html"><img class="manual-logo" src="../co-opt-logo.svg" width="40" height="40" alt=""><span>co-opt <span class="manual-word">Manual</span></span></a><nav class="languages" aria-label="Language"><a lang="ja" hreflang="ja" href="../ja/gratings.html" aria-current="page">日本語</a><a lang="en" hreflang="en" href="../en/gratings.html" data-language-link>English</a></nav><a class="app" href="../../">co-opt を開く ↗</a></header>
+<div class="layout"><aside><nav aria-label="目次"><a class="toc" href="index.html">目次</a><details ><summary>はじめに・基本操作</summary><ul><li><a href="start.html">co-optを開く</a></li><li><a href="workspace.html">画面とウィンドウの操作</a></li><li><a href="settings.html">言語・テーマ・基準設定</a></li><li><a href="files.html">ファイルを開く・保存する</a></li><li><a href="commands.html">システムコンソールとコマンド</a></li></ul></details><details ><summary>光学系を作成する</summary><ul><li><a href="configurations.html">構成の作成と比較</a></li><li><a href="lens-editor.html">レンズデータエディタと光学系の接続</a></li><li><a href="extended-editor.html">拡張データエディタ</a></li><li><a href="source.html">光源と波長</a></li><li><a href="field.html">視野</a></li><li><a href="singlet.html">単レンズの入力と確認</a></li><li><a href="render.html">光線図と断面表示</a></li><li><a href="requirements.html">設計要件と評価条件</a></li><li><a href="patent.html">パテントデータの読み込み（試験版）</a></li><li><a href="system-data.html">光学系データと近軸量</a></li></ul></details><details ><summary>光学性能を解析する</summary><ul><li><a href="spot.html">スポットダイアグラム</a></li><li><a href="spherical.html">球面収差</a></li><li><a href="astigmatism.html">非点収差と像面湾曲</a></li><li><a href="lateral-color.html">倍率色収差</a></li><li><a href="transverse.html">横収差</a></li><li><a href="integrated.html">総合収差図</a></li><li><a href="distortion.html">歪曲収差</a></li><li><a href="grid-distortion.html">格子歪曲</a></li><li><a href="opd-fan.html">光路差ファン</a></li><li><a href="wavefront.html">波面マップとゼルニケ係数</a></li><li><a href="psf.html">点像分布関数（PSF）</a></li><li><a href="mtf.html">変調伝達関数（MTF）</a></li><li><a href="field-mtf.html">視野別MTF</a></li><li><a href="focus-spot.html">スルーフォーカススポット</a></li><li><a href="focus-mtf.html">スルーフォーカスMTF</a></li><li><a href="field-psf.html">視野別PSF</a></li><li><a href="image-simulation.html">結像シミュレーション</a></li></ul></details><details ><summary>最適化と設計評価</summary><ul><li><a href="optimization.html">最適化</a></li><li><a href="sensitivity.html">感度解析</a></li><li><a href="tolerance.html">公差解析</a></li></ul></details><details open><summary>干渉・分岐光路・回折格子</summary><ul><li><a href="routes.html">物理部品と分岐光路</a></li><li><a href="interference.html">干渉信号とマイケルソン干渉計</a></li><li><a href="broadband.html">広帯域光源とサンプリング</a></li><li><a href="gratings.html" aria-current="page">反射型回折格子とRCWA</a></li><li><a href="detector.html">検出器信号と高さ復元</a></li></ul></details><details ><summary>計算の基礎</summary><ul><li><a href="units.html">単位と座標系</a></li><li><a href="ray-trace.html">光線追跡・屈折・反射</a></li><li><a href="comparison.html">計算条件と結果の比較</a></li></ul></details><details ><summary>ファイル形式</summary><ul><li><a href="project-json.html">設計JSONの構造と読み込み順</a></li><li><a href="source-fields-json.html">光源・視野のJSON</a></li><li><a href="lens-json.html">レンズ・間隔・面係数のJSON</a></li><li><a href="variables-json.html">最適化変数と設計要件のJSON</a></li><li><a href="paths-json.html">部品・接続・光路のJSON</a></li><li><a href="spectral-csv.html">波長スペクトル・効率・QEのCSV</a></li><li><a href="zmx.html">Zemax ZMXの入出力</a></li><li><a href="study-json.html">公差スタディと計算結果のJSON</a></li><li><a href="share.html">スナップショットと共有URL</a></li><li><a href="nk.html">複素屈折率のnkテーブル</a></li><li><a href="grating-files.html">回折格子の応答データ</a></li><li><a href="stl.html">STLと三角形メッシュ</a></li></ul></details><details ><summary>評価項目と保存フィールド</summary><ul><li><a href="operands.html">評価項目の選び方</a></li><li><a href="operand-paraxial.html">焦点・瞳・倍率の評価項目</a></li><li><a href="operand-aberration.html">収差・スポット・MTFの評価項目</a></li><li><a href="operand-route.html">分岐光路の評価項目</a></li><li><a href="operand-wavefront.html">光線・波面の評価項目</a></li><li><a href="operand-dimensions.html">寸法・間隔の評価項目</a></li><li><a href="fields-project.html">プロジェクトとテーブルの保存項目</a></li><li><a href="fields-paths.html">接続・光路の保存項目</a></li><li><a href="fields-components.html">部品と配置の保存項目</a></li><li><a href="fields-sources.html">物理光源・検出器の保存項目</a></li><li><a href="fields-studies.html">感度・公差の保存項目</a></li><li><a href="fields-spectra.html">分光データ・RCWAの保存項目</a></li><li><a href="fields-results.html">光路計算・復元結果の保存項目</a></li></ul></details><details ><summary>検証・参考資料</summary><ul><li><a href="troubleshooting.html">計算・ファイル読み込みのトラブルシューティング</a></li><li><a href="references.html">参考文献</a></li><li><a href="glossary.html">用語と単位</a></li><li><a href="revisions.html">改訂履歴</a></li></ul></details></nav></aside><main id="main"><p class="crumb"><a href="index.html">目次</a> / 干渉・分岐光路・回折格子</p><h1>反射型回折格子とRCWA</h1><nav class="sections" aria-label="このページの内容"><strong>このページの内容</strong><ul><li><a href="#s4-5">反射格子の設計とモデルを選ぶ（開発版）</a></li><li><a href="#s4-6">RCWAの形状と偏光を入力する（開発版）</a></li><li><a href="#s4-7">RCWAの収束を確認する（開発版）</a></li><li><a href="#s5-18">反射回折格子の近似モデル</a></li><li><a href="#s5-19">RCWAで格子を評価する</a></li></ul></nav>
+<!-- analysis/grating-response.ts, analysis/rcwa-grating.ts, src/app/BroadbandSettingsPanel.tsx -->
+<h2 id="s4-5">反射格子の設計とモデルを選ぶ（開発版）</h2>
+<figure>
+<img src="../images/c13b4d742316.png" alt="図60 開発版の設計意図で反射格子を含む光路を確認した例。" loading="lazy">
+<figcaption>
+<p>図60　開発版の設計意図で反射格子を含む光路を確認した例。</p>
+</figcaption>
+</figure>
+<p>格子では、回折方向を決める幾何学と、次数別の効率・位相を決める応答モデルを分けて設定します。線密度、次数、入射方向、反射先Cameraの配置を確認します。単位はlines/mmとnmまたはµmの対応を揃えます。</p>
+<p>固定効率は簡単な仮定、分光表は特定条件で測定または計算した応答、scalar-profileは溝形状の位相スクリーン、RCWAは周期構造の電磁場計算です。モデルを変えると結果の意味も変わります。</p>
+<p>Reflection_Grating_RCWAの例題は受光パワーと分散を確認するものです。単一経路のためSystem Checkに「Only one arm reaches the Detector」が出ます。これは二光束の干渉信号を得る条件がないことを示し、反射回折の計算自体が無効という意味ではありません。</p>
+<h2 id="s4-6">RCWAの形状と偏光を入力する（開発版）</h2>
+<figure>
+<img src="../images/f524a2ef32f2.png" alt="図61 開発版の反射格子設定を表示した例。" loading="lazy">
+<figcaption>
+<p>図61　開発版の反射格子設定を表示した例。</p>
+</figcaption>
+</figure>
+<p>Profileで矩形またはブレーズを選び、溝深さ、膜厚、dutyを指定します。Grooved filmとSemi-infinite substrateの複素屈折率を区別します。図はAl膜を掘った矩形であり、凹凸表面を一様に覆った膜とは異なります。</p>
+<p>TEは電場が溝に平行、TMは対応する直交偏光です。全光学系のJones計算ではなく、格子の局所的な偏光基底に関する仮定です。conical incidenceや基底の不整合を無理に単一のTE/TMへ置き換えません。</p>
+<p>Half-orders Nは2N+1のフーリエ次数を使います。収束検査ではN+2、ブレーズではslice数を2倍にした値も比較します。Toleranceは複素振幅差の許容値であり、製品効率の実験誤差を保証する値ではありません。</p>
+<h2 id="s4-7">RCWAの収束を確認する（開発版）</h2>
+<figure>
+<img src="../images/6a62737f9799.png" alt="図62 開発版で偏光別の効率と収束を調べます。" loading="lazy">
+<figcaption>
+<p>図62　開発版で偏光別の効率と収束を調べます。</p>
+</figcaption>
+</figure>
+<p>Check TE / TM efficiency &amp; convergenceを押し、偏光別の反射、透過、吸収残差と対象次数の効率・位相を確認します。Nを増やして複素振幅が安定することを確かめます。特に干渉計ではパワーだけが一致しても位相が不安定なら採用しません。</p>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>A</mi><mo>=</mo><mn>1</mn><mo>−</mo><mi>R</mi><mo>−</mo><mi>T</mi></mrow><annotation encoding="application/x-tex">A = 1 - R - T</annotation></semantics></math></span>は残差から定義した吸収であり、金属内部の損失を独立に体積積分した値ではありません。伝搬次数とエバネッセント次数、Rayleighの境界を区別します。未収束の結果はCamera伝搬に使用しない経路があります。</p>
+<p>この例では17の波長と9点の空間サンプルを使っています。最終評価では波長数と空間サンプル数を増やし、受光パワー、位相、画素上の分布がそれぞれ収束することを確認します。</p>
+<h2 id="s5-18">反射回折格子の近似モデル</h2>
+<h3>回折方向と応答モデル</h3>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mfrac><mrow><mi>m</mi><mi>λ</mi></mrow><mi>d</mi></mfrac><mo>=</mo><mtext>sin</mtext><mo stretchy="false">(</mo><mi>α</mi><mo stretchy="false">)</mo><mo>+</mo><mtext>sin</mtext><mo stretchy="false">(</mo><mi>β</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\frac{m\lambda}{d} = \text{sin}(\alpha) + \text{sin}(\beta)</annotation></semantics></math></span></p>
+<p>空気中の反射格子について、符号付きの角度を使います。dは格子周期、mは回折次数、αは入射角、βは回折角です。溝密度をlines/mmで表すと、その逆数がmm単位の格子周期になります。リトロー配置ではαとβが等しくなります。次数の符号は格子の局所座標に合わせます。</p>
+<p>反射格子の応答は、従来の設定、分光効率・位相テーブル、scalar-profile、RCWAから選ぶ経路があります。方向を求める幾何学と、各次数へ配分する複素振幅を求める応答計算を分けて考えます。</p>
+<h3>scalar-profileが計算すること</h3>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>c</mi><mi>m</mi></msub><mo>=</mo><msubsup><mo>∫</mo><mn>0</mn><mn>1</mn></msubsup><mrow><mtext>exp</mtext><mrow><mo fence="true">(</mo><mtext>i</mtext><mfrac><mrow><mn>4</mn><mi>π</mi><mi>n</mi><mi>z</mi><mo stretchy="false">(</mo><mi>u</mi><mo stretchy="false">)</mo><mtext>cos</mtext><mo stretchy="false">(</mo><mi>α</mi><mo stretchy="false">)</mo></mrow><mi>λ</mi></mfrac><mo fence="true">)</mo></mrow><mtext>exp</mtext><mrow><mo fence="true">(</mo><mo>−</mo><mtext>i</mtext><mn>2</mn><mi>π</mi><mi>m</mi><mi>u</mi><mo fence="true">)</mo></mrow><mtext> d</mtext><mi>u</mi></mrow></mrow><annotation encoding="application/x-tex">c_{m} = \int_{0}^{1}{\text{exp}\left( \text{i}\frac{4\pi nz(u)\text{cos}(\alpha)}{\lambda} \right)\text{exp}\left( - \text{i}2\pi mu \right)\text{ d}u}</annotation></semantics></math></span></p>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>η</mi><mi>m</mi></msub><mo>=</mo><mi>R</mi><msup><mrow><mo fence="true">∣</mo><msub><mi>c</mi><mi>m</mi></msub><mo fence="true">∣</mo></mrow><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">\eta_{m} = R\left| c_{m} \right|^{2}</annotation></semantics></math></span></p>
+<p>矩形溝またはブレーズ溝を薄い反射位相スクリーンとして扱い、1周期内の位相のフーリエ係数を求めます。Rは基板のパワー反射率です。戻り値にはパワーと複素振幅、位相が含まれ、干渉信号の計算に使用します。</p>
+<p>このモデルは偏光、面の影、エバネッセントな結合、実際の金属膜の位相を解きません。ηₘはこの近似のパワー規約であり、厳密な回折効率と同一視しません。微細な金属格子ではRCWAや実測表を検討します。</p>
+<h3>実装関数で確認した例</h3>
+<p>600 nm、600 lines/mm、+1次のLittrow角は10.36976°です。別の例として、600 nm、正入射、duty 0.5、深さ0.15 µm、反射率1の矩形位相格子では、0次のパワーはほぼ0、±1次はそれぞれ0.405285となります。両者は配置条件の異なる独立した例です。</p>
+<h2 id="s5-19">RCWAで格子を評価する</h2>
+<h3>解く問題とモデルの形状</h3>
+<p>RCWAは周期方向の電磁場をフーリエ級数で展開し、層ごとの場の接続から反射・透過の複素振幅を求めます。現行実装は1次元・入射面内の格子で、TEまたはTMを選びます。有限金属膜を掘り込んだ溝と平らな基板を扱い、凹凸に沿って一様に被覆した膜とは形状が異なります。</p>
+<p>計算では散乱行列を連結し、TMには逆誘電率の因子分解を用います。材料は複素誘電率を持ちます。格子方向のkxは入射成分に次数分の波数を加え、各次数の伝搬・非伝搬とパワーフラックスを評価します。</p>
+<h3>設定項目</h3>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>項目</strong></th>
+<th><strong>現行の入力範囲や意味</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Profile</td>
+<td>rectangularまたはblazed</td>
+</tr>
+<tr>
+<td>Duty cycle</td>
+<td>0より大きく1より小さくなります</td>
+</tr>
+<tr>
+<td>Depth / film thickness</td>
+<td>0 ≤ 深さ ≤ 膜厚 ≤ 20 µm</td>
+</tr>
+<tr>
+<td>Polarization</td>
+<td>TEまたはTM</td>
+</tr>
+<tr>
+<td>Half orders</td>
+<td>1〜25 入力値に対して両側次数を展開</td>
+</tr>
+<tr>
+<td>Slices</td>
+<td>1〜64 ブレーズ形状を深さ方向に分割</td>
+</tr>
+<tr>
+<td>Tolerance</td>
+<td>0.00001〜0.05 複素振幅差などの判定値</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>収束とエネルギー</h3>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>R</mi><mo>=</mo><munderover><mo>∑</mo><mrow></mrow><mrow></mrow></munderover><msub><mi>η</mi><mtext>reflected</mtext></msub></mrow><annotation encoding="application/x-tex">R = \sum_{}^{}\eta_{\text{reflected}}</annotation></semantics></math></span></p>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>T</mi><mo>=</mo><munderover><mo>∑</mo><mrow></mrow><mrow></mrow></munderover><msub><mi>η</mi><mtext>transmitted</mtext></msub></mrow><annotation encoding="application/x-tex">T = \sum_{}^{}\eta_{\text{transmitted}}</annotation></semantics></math></span></p>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>A</mi><mo>=</mo><mn>1</mn><mo>−</mo><mi>R</mi><mo>−</mo><mi>T</mi></mrow><annotation encoding="application/x-tex">A = 1 - R - T</annotation></semantics></math></span></p>
+<p>Aは残差として定義した吸収率であり、体積損失を別に積分した値ではありません。solveRcwaVerifiedはhalf ordersを2増やし、ブレーズではsliceを2倍にした結果と比較します。パワーだけでなく複素振幅差も確認するため、位相の収束が干渉計では重要となります。</p>
+<p>1回の差分判定だけで厳密な誤差上限は決まりません。次数と分割数を段階的に増やして安定性を確認します。Rayleighカットオフに正確に一致する条件では計算が停止するため、波長や角度をわずかに変え、両側の収束を確認します。</p>
+<nav class="adjacent"><a href="broadband.html"><small>前の機能</small>広帯域光源とサンプリング</a><a href="detector.html"><small>次の機能</small>検出器信号と高さ復元</a></nav></main></div></body></html>

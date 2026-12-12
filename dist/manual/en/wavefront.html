@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wavefront map and Zernike coefficients · co-opt Manual</title><link rel="alternate" hreflang="ja" href="../ja/wavefront.html">
+<link rel="icon" type="image/svg+xml" href="../co-opt-logo.svg"><link rel="stylesheet" href="../manual.css"><script src="../manual.js" defer></script></head><body>
+<a class="skip" href="#main">Skip to content</a><header><a class="brand" href="index.html"><img class="manual-logo" src="../co-opt-logo.svg" width="40" height="40" alt=""><span>co-opt <span class="manual-word">Manual</span></span></a><nav class="languages" aria-label="Language"><a lang="ja" hreflang="ja" href="../ja/wavefront.html" data-language-link>日本語</a><a lang="en" hreflang="en" href="../en/wavefront.html" aria-current="page">English</a></nav><a class="app" href="../../">Open co-opt ↗</a></header>
+<div class="layout"><aside><nav aria-label="Contents"><a class="toc" href="index.html">Contents</a><details ><summary>Getting started</summary><ul><li><a href="start.html">Open co-opt</a></li><li><a href="workspace.html">Workspace and window controls</a></li><li><a href="settings.html">Language, theme and references</a></li><li><a href="files.html">Open and save designs</a></li><li><a href="commands.html">System console and commands</a></li></ul></details><details ><summary>Design an optical system</summary><ul><li><a href="configurations.html">Create and compare configurations</a></li><li><a href="lens-editor.html">Lens data editor and subsystem connections</a></li><li><a href="extended-editor.html">Extended data editor</a></li><li><a href="source.html">Sources and wavelengths</a></li><li><a href="field.html">Object fields</a></li><li><a href="singlet.html">Enter and verify a singlet</a></li><li><a href="render.html">Ray layout and section views</a></li><li><a href="requirements.html">Requirements and evaluation conditions</a></li><li><a href="patent.html">Patent data import (Beta)</a></li><li><a href="system-data.html">System data and paraxial quantities</a></li></ul></details><details open><summary>Analyze optical performance</summary><ul><li><a href="spot.html">Spot diagram</a></li><li><a href="spherical.html">Spherical aberration</a></li><li><a href="astigmatism.html">Astigmatism and field curvature</a></li><li><a href="lateral-color.html">Lateral chromatic aberration</a></li><li><a href="transverse.html">Transverse ray aberration</a></li><li><a href="integrated.html">Integrated aberration plots</a></li><li><a href="distortion.html">Distortion</a></li><li><a href="grid-distortion.html">Grid distortion</a></li><li><a href="opd-fan.html">OPD fan</a></li><li><a href="wavefront.html" aria-current="page">Wavefront map and Zernike coefficients</a></li><li><a href="psf.html">Point spread function (PSF)</a></li><li><a href="mtf.html">Modulation transfer function (MTF)</a></li><li><a href="field-mtf.html">MTF versus field</a></li><li><a href="focus-spot.html">Through-focus spot</a></li><li><a href="focus-mtf.html">Through-focus MTF</a></li><li><a href="field-psf.html">Multi-field PSF</a></li><li><a href="image-simulation.html">Image simulation</a></li></ul></details><details ><summary>Optimization and tolerancing</summary><ul><li><a href="optimization.html">Optimization</a></li><li><a href="sensitivity.html">Sensitivity analysis</a></li><li><a href="tolerance.html">Tolerance analysis</a></li></ul></details><details ><summary>Interference, branching paths and gratings</summary><ul><li><a href="routes.html">Physical components and branching paths</a></li><li><a href="interference.html">Coherent signal and Michelson interferometry</a></li><li><a href="broadband.html">Broadband sources and sampling</a></li><li><a href="gratings.html">Reflection gratings and RCWA</a></li><li><a href="detector.html">Detector signal and height reconstruction</a></li></ul></details><details ><summary>Calculation fundamentals</summary><ul><li><a href="units.html">Units and coordinates</a></li><li><a href="ray-trace.html">Ray tracing, refraction and reflection</a></li><li><a href="comparison.html">Compare calculations</a></li></ul></details><details ><summary>File formats</summary><ul><li><a href="project-json.html">Design JSON structure and load order</a></li><li><a href="source-fields-json.html">Source and field JSON</a></li><li><a href="lens-json.html">Lens, spacing and surface JSON</a></li><li><a href="variables-json.html">Variables and requirements JSON</a></li><li><a href="paths-json.html">Components and optical paths JSON</a></li><li><a href="spectral-csv.html">Spectrum, efficiency and QE CSV</a></li><li><a href="zmx.html">Import and export Zemax ZMX</a></li><li><a href="study-json.html">Tolerance studies and results JSON</a></li><li><a href="share.html">Snapshots and share URLs</a></li><li><a href="nk.html">Complex index nk tables</a></li><li><a href="grating-files.html">Grating response data</a></li><li><a href="stl.html">STL and triangle meshes</a></li></ul></details><details ><summary>Operands and stored fields</summary><ul><li><a href="operands.html">Choosing operands</a></li><li><a href="operand-paraxial.html">Focal, pupil and magnification operands</a></li><li><a href="operand-aberration.html">Aberration, spot and MTF operands</a></li><li><a href="operand-route.html">Optical-path operands</a></li><li><a href="operand-wavefront.html">Ray and wavefront operands</a></li><li><a href="operand-dimensions.html">Dimension and spacing operands</a></li><li><a href="fields-project.html">Project and table fields</a></li><li><a href="fields-paths.html">Connection and optical path fields</a></li><li><a href="fields-components.html">Component and layout fields</a></li><li><a href="fields-sources.html">Physical source and detector fields</a></li><li><a href="fields-studies.html">Sensitivity and tolerance fields</a></li><li><a href="fields-spectra.html">Spectral and RCWA fields</a></li><li><a href="fields-results.html">Path and reconstruction result fields</a></li></ul></details><details ><summary>Verification and reference</summary><ul><li><a href="troubleshooting.html">Troubleshoot calculations and files</a></li><li><a href="references.html">References</a></li><li><a href="glossary.html">Glossary and units</a></li><li><a href="revisions.html">Revision history</a></li></ul></details></nav></aside><main id="main"><p class="crumb"><a href="index.html">Contents</a> / Analyze optical performance</p><h1>Wavefront map and Zernike coefficients</h1><nav class="sections" aria-label="On this page"><strong>On this page</strong><ul><li><a href="#command-example">Command example</a></li><li><a href="#s2-19">Wavefront map — setup and procedure</a></li><li><a href="#s2-20">Wavefront map — interpreting the results</a></li><li><a href="#s5-7">OPD and Wavefront Aberration</a></li><li><a href="#s5-8">Interpreting Zernike coefficients</a></li></ul></nav>
+<!-- src/app/WavefrontAnalysisPage.tsx -->
+<h2 id="command-example">Command example</h2>
+<!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
+<p>Run the <a href="commands.html#singlet">singlet example</a>, then enter these lines in View → System Console.</p>
+<pre><code>EVAL OPD_RMS_WAVES param1=1 param2=1 param3=32
+ANALYSIS opd</code></pre>
+<p>Read the on-axis RMS wavefront error in waves. In the wavefront map, select the same wavelength, on-axis field and pupil sampling of 32. Display the map to locate the error across the pupil.</p>
+<h2 id="s2-19">Wavefront map — setup and procedure</h2>
+<figure>
+<img src="../images/f772b52ed710.png" alt="Figure 35. Wavefront map settings" loading="lazy">
+<figcaption>
+<p>Figure 35. Wavefront map settings</p>
+</figcaption>
+</figure>
+<p>Display the OPD of the entire pupil area using 3D Surface or Heatmap. Select an object, and confirm the reference and removal mode.</p>
+<ol><li>Open OPD from the Analysis menu or Navigator.</li>
+<li>Check the Active Configuration, Source, and Field settings. Open Options, and set Object, Plot type, Pupil sampling, and Wavefront.</li>
+<li>Press “Show”. Wait for the calculation to complete.</li>
+</ol>
+<p>The screenshots show the settings for this singlet: front and rear radii +50 and −50 mm, center thickness 5 mm, N-BK7 glass, stop diameter 10 mm, and a 47.54 mm gap to the image plane. The field angles are 0° and 5°. Most diffraction examples use a 32 × 32 pupil grid to demonstrate the controls.</p>
+<p>Removing piston, tilt, and defocus does not change the optical system; it changes the evaluation criteria. Do not interpret the wavefronts that are easily removed as an improvement in the actual image position.</p>
+<h2 id="s2-20">Wavefront map — interpreting the results</h2>
+<figure>
+<img src="../images/a63e382d340b.png" alt="Figure 36. Wavefront map results" loading="lazy">
+<figcaption>
+<p>Figure 36. Wavefront map results</p>
+</figcaption>
+</figure>
+<p>Not only look at the peaks, but also the effective and defective areas of the pupil. Fixing the color scale of the Heatmap makes it easier to compare configurations.</p>
+<h3>Try different calculation conditions to verify the results.</h3>
+<p>Save the initial results, and next, change only one condition. Limit the wavelength to Primary, change the field from within the axis to outside the axis, or increase the sampling level. Confirm that changes in results correspond to changes in input parameters before modifying the design.</p>
+<p>Since past diagrams may remain after completion, rerun the process after making changes to the input. If the calculation fails, the light ray cannot be tracked, the aperture clips the ray, or there is no reference point, then the numerical value 0 does not have the same meaning. Record the status and any missing values.</p>
+<h2 id="s5-7">OPD and Wavefront Aberration</h2>
+<h3>Optical Path Difference Relative to the Reference Wavefront</h3>
+<p>OPD is not merely a variation in optical path length, but rather the optical path difference relative to a specified reference wavefront. co-opt includes paths related to the optical path length difference, the reference spherical surface, and the exit pupil. The definition of the reference and pupil affects OPD representation and PSF. When the focal position on the image plane changes, the defocus component of the same lens also changes.</p>
+<div class="table-wrap"><table>
+<caption>
+<p>Figure 63. From wavefront error to PSF and MTF</p>
+</caption>
+
+<thead>
+<tr>
+<th><p><strong>Complex pupil</strong></p>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>P</mi><mo>=</mo><mi>A</mi><mtext>exp</mtext><mo stretchy="false">(</mo><mi>i</mi><mn>2</mn><mi>π</mi><mi>W</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">P = A\text{exp}(i2\pi W)</annotation></semantics></math></span></p></th>
+<th><p><strong>Point spread function</strong></p>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>PSF</mtext><mo>∝</mo><msup><mrow><mo fence="true">∣</mo><mtext>FFT</mtext><mo stretchy="false">(</mo><mi>P</mi><mo stretchy="false">)</mo><mo fence="true">∣</mo></mrow><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">\text{PSF} \propto \left| \text{FFT}(P) \right|^{2}</annotation></semantics></math></span></p></th>
+<th><p><strong>Modulation transfer</strong></p>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>MTF</mtext><mo>=</mo><mrow><mo fence="true">∣</mo><mtext>OTF</mtext><mo fence="true">∣</mo></mrow></mrow><annotation encoding="application/x-tex">\text{MTF} = \left| \text{OTF} \right|</annotation></semantics></math></span></p></th>
+</tr>
+</thead>
+<tbody>
+</tbody>
+</table>
+</div>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>W</mi><mi>i</mi></msub><mtext> (waves)</mtext><mo>=</mo><mfrac><mrow><msub><mtext>OPD</mtext><mi>i</mi></msub><mtext> (µm)</mtext></mrow><mrow><mi>λ</mi><mtext> (µm)</mtext></mrow></mfrac></mrow><annotation encoding="application/x-tex">W_{i}\text{ (waves)} = \frac{\text{OPD}_{i}\text{ (µm)}}{\lambda\text{ (µm)}}</annotation></semantics></math></span></p>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mtext>RMS</mtext><mi>W</mi></msub><mo>=</mo><msqrt><mrow><mtext>mean</mtext><mrow><mo fence="true">(</mo><msup><mrow><mo fence="true">(</mo><mi>W</mi><mo>−</mo><mtext>mean</mtext><mo stretchy="false">(</mo><mi>W</mi><mo stretchy="false">)</mo><mo fence="true">)</mo></mrow><mn>2</mn></msup><mo fence="true">)</mo></mrow></mrow></msqrt></mrow><annotation encoding="application/x-tex">\text{RMS}_{W} = \sqrt{\text{mean}\left( \left( W - \text{mean}(W) \right)^{2} \right)}</annotation></semantics></math></span></p>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>PV</mtext><mo>=</mo><mtext>max</mtext><mo stretchy="false">(</mo><mi>W</mi><mo stretchy="false">)</mo><mo>−</mo><mtext>min</mtext><mo stretchy="false">(</mo><mi>W</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\text{PV} = \text{max}(W) - \text{min}(W)</annotation></semantics></math></span></p>
+<p>OPD_RMS_WAVES uses finite OPD samples within the pupil to return the root mean square value after removing the average. Removing the average corresponds to removing piston effects, but it does not necessarily mean removing tilt and defocus effects as well. Align the removal settings on the screen with the definition of the operand.</p>
+<h3>OPD Fan and OPD Map</h3>
+<p>OPD Fan evaluates the cross-section of the pupil, while OPD Map evaluates the entire pupil. Even if the cross-section is good, significant aberrations may still remain outside the cross-section. The Map starts with a coarse grid for initial inspection, and the density is increased during the stage where higher-order aberrations and changes at the apertures are identified.</p>
+<p>Failed rays, points outside the pupil, and occluded points must be distinguished from valid wavefront samples. The values set to zero and the points where the physical OPD is 0 are not the same. If the principal ray or reference ray cannot be tracked, first check whether the reference sphere is properly defined.</p>
+<h2 id="s5-8">Interpreting Zernike coefficients</h2>
+<h3>Represent the wavefront as the sum of base functions</h3>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>W</mi><mo stretchy="false">(</mo><mi>ρ</mi><mo separator="true">,</mo><mi>θ</mi><mo stretchy="false">)</mo><mo>≈</mo><munderover><mo>∑</mo><mi>j</mi><mrow></mrow></munderover><mrow><msub><mi>c</mi><mi>j</mi></msub><msub><mi>Z</mi><mi>j</mi></msub><mo stretchy="false">(</mo><mi>ρ</mi><mo separator="true">,</mo><mi>θ</mi><mo stretchy="false">)</mo></mrow></mrow><annotation encoding="application/x-tex">W(\rho,\theta) \approx \sum_{j}^{}{c_{j}Z_{j}(\rho,\theta)}</annotation></semantics></math></span></p>
+<p>Approximate the wavefront using a function on the normalized radius ρ and azimuth angle θ, and separate components such as piston, tilt, defocus, non-point, coma, etc. The coefficients vary depending on the unit, normalization of the base, pupil region, terms to be removed, and adopted degree.</p>
+<p>The concept of weighted least squares is to minimize the sum of squared differences between the sample values and the reconstructed wavefront. Even if the pupil is orthogonal with a circular perfect pupil, the independence between coefficients changes in a pupil with occlusion or aberration. Read the RMS from the coefficients separately from the RMS of the residuals on the sample.</p>
+<h3>Notes on the numbering system in the current code</h3>
+<p>JavaScript’s jToNM starts at 0, and m is arranged from -n to +n in steps of 2. The old nollToNM_deprecated starts at 1 in this arrangement; defocus (n=2, m=0) would be numbered 5. The description section for Requirements should also be numbered 5. However, Native’s noll_to_nm sorts the values in ascending order of |m|, so the defocus will be ranked as 4th. Do not assume that the terms with the same name, such as “Noll”, refer to the same concept.</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Components of (n,m)</strong></th>
+<th><strong>JS starts with 0</strong></th>
+<th><strong>Old JS starts with 1</strong></th>
+<th><strong>Native</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>(0,0) Piston</td>
+<td>0</td>
+<td>1</td>
+<td>1</td>
+</tr>
+<tr>
+<td>(1,−1) Y-Tilt</td>
+<td>1</td>
+<td>2</td>
+<td>2</td>
+</tr>
+<tr>
+<td>(1,+1) X-Tilt</td>
+<td>2</td>
+<td>3</td>
+<td>3</td>
+</tr>
+<tr>
+<td>(2,−2) Non-point</td>
+<td>3</td>
+<td>4</td>
+<td>5</td>
+</tr>
+<tr>
+<td>(2,0) Defocus</td>
+<td>4</td>
+<td>5</td>
+<td>4</td>
+</tr>
+<tr>
+<td>(2,+2) Non-point</td>
+<td>5</td>
+<td>6</td>
+<td>6</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>In ZERN_COEFF, the Unit, Sampling, and coefficient numbers are recorded. Number 0 represents the combined value of the coefficients excluding the piston and tilt terms; it is not a separate coefficient number 0. The correspondence to OpTaliX and Zemax is done solely by numbers; it also involves matching (n,m), polynomials, normalization, and symbols.</p>
+<nav class="adjacent"><a href="opd-fan.html"><small>Previous topic</small>OPD fan</a><a href="psf.html"><small>Next topic</small>Point spread function (PSF)</a></nav></main></div></body></html>

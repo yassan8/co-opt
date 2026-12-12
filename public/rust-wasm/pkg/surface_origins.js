@@ -1,5 +1,67 @@
 /* @ts-self-types="./surface_origins.d.ts" */
 
+export class DetectorConvolution {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        DetectorConvolutionFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_detectorconvolution_free(ptr, 0);
+    }
+    /**
+     * @returns {Uint8Array}
+     */
+    finish() {
+        const ret = wasm.detectorconvolution_finish(this.__wbg_ptr);
+        var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v1;
+    }
+    /**
+     * @param {number} width
+     * @param {number} height
+     * @param {Uint8Array} rgba
+     */
+    constructor(width, height, rgba) {
+        const ptr0 = passArray8ToWasm0(rgba, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.detectorconvolution_new(width, height, ptr0, len0);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        this.__wbg_ptr = ret[0] >>> 0;
+        DetectorConvolutionFinalization.register(this, this.__wbg_ptr, this);
+        return this;
+    }
+    /**
+     * Kernels: tag 0 + (dx,dy,weight) or tag 1/2 + (start,end,weight).
+     * Empty G and B share the R kernel. One call per tile, not per pixel.
+     * @param {number} x0
+     * @param {number} y0
+     * @param {number} x1
+     * @param {number} y1
+     * @param {Float64Array} red
+     * @param {Float64Array} green
+     * @param {Float64Array} blue
+     */
+    tile(x0, y0, x1, y1, red, green, blue) {
+        const ptr0 = passArrayF64ToWasm0(red, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArrayF64ToWasm0(green, wasm.__wbindgen_malloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ptr2 = passArrayF64ToWasm0(blue, wasm.__wbindgen_malloc);
+        const len2 = WASM_VECTOR_LEN;
+        const ret = wasm.detectorconvolution_tile(this.__wbg_ptr, x0, y0, x1, y1, ptr0, len0, ptr1, len1, ptr2, len2);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
+}
+if (Symbol.dispose) DetectorConvolution.prototype[Symbol.dispose] = DetectorConvolution.prototype.free;
+
 export class EscapeSearch {
     __destroy_into_raw() {
         const ptr = this.__wbg_ptr;
@@ -474,6 +536,30 @@ export class OptimizerLoop {
 if (Symbol.dispose) OptimizerLoop.prototype[Symbol.dispose] = OptimizerLoop.prototype.free;
 
 /**
+ * Each group of columns is one wavelength/coherence mode, packed as
+ * DC, signed fringe amplitude with pixel visibility, initial phase and step.
+ * Integrate one column across all wavelengths in contiguous scratch memory.
+ * Read/write the strided detector image only once per spectral block.
+ * @param {Float64Array} columns
+ * @param {Float64Array} power
+ * @param {Float64Array} electrons
+ * @param {Float64Array} conversion
+ * @returns {boolean}
+ */
+export function accumulate_fringe_modes(columns, power, electrons, conversion) {
+    const ptr0 = passArrayF64ToWasm0(columns, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    var ptr1 = passArrayF64ToWasm0(power, wasm.__wbindgen_malloc);
+    var len1 = WASM_VECTOR_LEN;
+    var ptr2 = passArrayF64ToWasm0(electrons, wasm.__wbindgen_malloc);
+    var len2 = WASM_VECTOR_LEN;
+    const ptr3 = passArrayF64ToWasm0(conversion, wasm.__wbindgen_malloc);
+    const len3 = WASM_VECTOR_LEN;
+    const ret = wasm.accumulate_fringe_modes(ptr0, len0, ptr1, len1, power, ptr2, len2, electrons, ptr3, len3);
+    return ret !== 0;
+}
+
+/**
  * @param {Float64Array} pos
  * @param {Float64Array} dirs
  * @param {number} thickness
@@ -489,6 +575,20 @@ export function advance_ray_batch(pos, dirs, thickness, count) {
     var v3 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
     wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
     return v3;
+}
+
+/**
+ * @param {Float64Array} values
+ * @param {boolean} sample
+ * @returns {Float64Array}
+ */
+export function analysis_moments(values, sample) {
+    const ptr0 = passArrayF64ToWasm0(values, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.analysis_moments(ptr0, len0, sample);
+    var v2 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v2;
 }
 
 /**
@@ -653,6 +753,23 @@ export function cholesky_factorization(a_flat, n) {
     return v2;
 }
 
+/**
+ * Lateral colour relative to the primary wavelength, without filling gaps.
+ * @param {Float64Array} heights
+ * @param {Float64Array} reference
+ * @returns {Float64Array}
+ */
+export function chromatic_offsets(heights, reference) {
+    const ptr0 = passArrayF64ToWasm0(heights, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArrayF64ToWasm0(reference, wasm.__wbindgen_malloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ret = wasm.chromatic_offsets(ptr0, len0, ptr1, len1);
+    var v3 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v3;
+}
+
 export function clear_trace_system_metadata_cache() {
     wasm.clear_trace_system_metadata_cache();
 }
@@ -690,6 +807,73 @@ export function compute_native_opd_grid_rms_waves_wasm_json(req_json) {
         throw takeFromExternrefTable0(ret[1]);
     }
     return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * Absolute channel differences and their percentage of the full RGB range.
+ * @param {Uint8Array} original
+ * @param {Uint8Array} simulated
+ * @param {Uint8Array} output
+ * @param {number} gain
+ * @returns {number}
+ */
+export function detector_difference(original, simulated, output, gain) {
+    const ptr0 = passArray8ToWasm0(original, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArray8ToWasm0(simulated, wasm.__wbindgen_malloc);
+    const len1 = WASM_VECTOR_LEN;
+    var ptr2 = passArray8ToWasm0(output, wasm.__wbindgen_malloc);
+    var len2 = WASM_VECTOR_LEN;
+    const ret = wasm.detector_difference(ptr0, len0, ptr1, len1, ptr2, len2, output, gain);
+    return ret;
+}
+
+/**
+ * Weighted local least-squares affine detector reference. Eliminate both
+ * right hand sides with the same row operations and partial pivoting.
+ * @param {Float64Array} samples
+ * @returns {Float64Array}
+ */
+export function distortion_affine(samples) {
+    const ptr0 = passArrayF64ToWasm0(samples, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.distortion_affine(ptr0, len0);
+    var v2 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v2;
+}
+
+/**
+ * Intercept from the closest chief ray, scale from the next five field heights.
+ * Then return [reference height, distortion ratio] per field.
+ * @param {Float64Array} ideal
+ * @param {Float64Array} real
+ * @returns {Float64Array}
+ */
+export function distortion_series(ideal, real) {
+    const ptr0 = passArrayF64ToWasm0(ideal, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArrayF64ToWasm0(real, wasm.__wbindgen_malloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ret = wasm.distortion_series(ptr0, len0, ptr1, len1);
+    var v3 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v3;
+}
+
+/**
+ * Keep the same search windows, tie breaking and stopping criteria as the
+ * original meridional/sagittal analysis. First entry is the chief ray.
+ * @param {Float64Array} hits
+ * @param {number} reference
+ * @param {boolean} meridional
+ * @returns {number}
+ */
+export function fan_best_focus(hits, reference, meridional) {
+    const ptr0 = passArrayF64ToWasm0(hits, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.fan_best_focus(ptr0, len0, reference, meridional);
+    return ret;
 }
 
 /**
@@ -809,6 +993,50 @@ export function generate_parallel_start_points_flat(origin, u_axis, v_axis, offs
 }
 
 /**
+ * Mean irradiance over each rectangular pixel for a superposition of
+ * scalar plane waves. Rows are [intensity, OPD µm, phase rad, l, m, group].
+ * The spectrum carries [nm, normalized power] pairs. The field at the
+ * detector centre is the phase origin, with positive y pointing upwards.
+ * @param {Float64Array} paths
+ * @param {Float64Array} spectrum
+ * @param {number} width
+ * @param {number} pitch_um
+ * @param {Float64Array} image
+ * @returns {boolean}
+ */
+export function integrate_plane_waves(paths, spectrum, width, pitch_um, image) {
+    const ptr0 = passArrayF64ToWasm0(paths, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArrayF64ToWasm0(spectrum, wasm.__wbindgen_malloc);
+    const len1 = WASM_VECTOR_LEN;
+    var ptr2 = passArrayF64ToWasm0(image, wasm.__wbindgen_malloc);
+    var len2 = WASM_VECTOR_LEN;
+    const ret = wasm.integrate_plane_waves(ptr0, len0, ptr1, len1, width, pitch_um, ptr2, len2, image);
+    return ret !== 0;
+}
+
+/**
+ * PSF (bottom-left origin) or detector (top-left origin) to a Canvas RGBA buffer.
+ * For a PSF, center is the intensity centroid of samples above 30% of peak.
+ * @param {Float64Array} values
+ * @param {number} width
+ * @param {boolean} psf
+ * @param {boolean} log_scale
+ * @param {Float64Array} center
+ * @returns {Uint8Array}
+ */
+export function intensity_rgba(values, width, psf, log_scale, center) {
+    const ptr0 = passArrayF64ToWasm0(values, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    var ptr1 = passArrayF64ToWasm0(center, wasm.__wbindgen_malloc);
+    var len1 = WASM_VECTOR_LEN;
+    const ret = wasm.intensity_rgba(ptr0, len0, width, psf, log_scale, ptr1, len1, center);
+    var v3 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    return v3;
+}
+
+/**
  * @param {Float64Array} ray
  * @param {Float64Array} params
  * @param {number} mode_odd
@@ -883,6 +1111,23 @@ export function intersect_qcon_surface_batch(rays, ray_count, params, _mode_odd,
 }
 
 /**
+ * End of each ray, immediately previous point and last distinct axial point.
+ * The latter two can differ for a zero-thickness image surface.
+ * @param {Float64Array} paths
+ * @param {number} surface_z
+ * @param {number} plane_z
+ * @returns {Float64Array}
+ */
+export function longitudinal_fan(paths, surface_z, plane_z) {
+    const ptr0 = passArrayF64ToWasm0(paths, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.longitudinal_fan(ptr0, len0, surface_z, plane_z);
+    var v2 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v2;
+}
+
+/**
  * @param {number} size
  * @returns {number}
  */
@@ -912,6 +1157,22 @@ export function matrix_vector_multiply(a_flat, x, rows, cols) {
 }
 
 /**
+ * @param {Uint8Array} layers
+ * @param {Float64Array} weights
+ * @returns {Uint8Array}
+ */
+export function mix_spectral_rgba(layers, weights) {
+    const ptr0 = passArray8ToWasm0(layers, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArrayF64ToWasm0(weights, wasm.__wbindgen_malloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ret = wasm.mix_spectral_rgba(ptr0, len0, ptr1, len1);
+    var v3 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    return v3;
+}
+
+/**
  * @param {Float64Array} j_flat
  * @param {number} m
  * @param {number} n
@@ -928,6 +1189,24 @@ export function normal_eq_matvec(j_flat, m, n, v, damping) {
     var v3 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
     wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
     return v3;
+}
+
+/**
+ * Physical entrance-pupil fan sections packed as [tangent count, (pupil, OPD)...].
+ * NaN marks a break in the polyline, so no line is drawn through a vignetted zone.
+ * @param {Float64Array} xyo
+ * @param {number} n
+ * @param {number} object_x
+ * @param {number} object_y
+ * @returns {Float64Array}
+ */
+export function opd_fan_sections(xyo, n, object_x, object_y) {
+    const ptr0 = passArrayF64ToWasm0(xyo, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.opd_fan_sections(ptr0, len0, n, object_x, object_y);
+    var v2 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v2;
 }
 
 /**
@@ -1010,6 +1289,40 @@ export function optimizer_spots(grid, fields, count, rings, stop, stop_only, wav
 }
 
 /**
+ * Integrate a batch of complex slit fields on a common camera grid.
+ * fields: [Re[n], Im[n]] per X position. Fourier: rows of [cos[n], sin[n]].
+ * samples: [grid index, 4 interpolation weights, open Re, open Im,
+ *           reference power, measurement power, Re cross, Im cross].
+ * All power and cross terms already include spectral density, dλ, splitter
+ * phase and sagittal quadrature. Preserve the sign of the imaginary term.
+ * @param {number} n
+ * @param {Float64Array} fields
+ * @param {Float64Array} fourier
+ * @param {Float64Array} samples
+ * @param {Float64Array} weights
+ * @param {number} min_open_power
+ * @param {Float64Array} intensity
+ * @param {Float64Array} fringe
+ * @returns {boolean}
+ */
+export function project_scan_band(n, fields, fourier, samples, weights, min_open_power, intensity, fringe) {
+    const ptr0 = passArrayF64ToWasm0(fields, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArrayF64ToWasm0(fourier, wasm.__wbindgen_malloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ptr2 = passArrayF64ToWasm0(samples, wasm.__wbindgen_malloc);
+    const len2 = WASM_VECTOR_LEN;
+    const ptr3 = passArrayF64ToWasm0(weights, wasm.__wbindgen_malloc);
+    const len3 = WASM_VECTOR_LEN;
+    var ptr4 = passArrayF64ToWasm0(intensity, wasm.__wbindgen_malloc);
+    var len4 = WASM_VECTOR_LEN;
+    var ptr5 = passArrayF64ToWasm0(fringe, wasm.__wbindgen_malloc);
+    var len5 = WASM_VECTOR_LEN;
+    const ret = wasm.project_scan_band(n, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, min_open_power, ptr4, len4, intensity, ptr5, len5, fringe);
+    return ret !== 0;
+}
+
+/**
  * QR factorization using Householder reflections
  * Returns (Q, R) where Q is orthogonal and R is upper triangular
  * Both stored in row-major flat format
@@ -1025,6 +1338,28 @@ export function qr_factorization(a_flat, rows, cols) {
     const ret = wasm.qr_factorization(ptr0, len0, rows, cols);
     var v2 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
     wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v2;
+}
+
+/**
+ * Integrate PSF energy by cell overlap. Keep the FFT origin at floor(N/2)
+ * and preserve the detector's Float32 accumulation order across backends.
+ * @param {Float64Array} psf
+ * @param {number} columns
+ * @param {number} size
+ * @param {number} pitch
+ * @param {number} px
+ * @param {number} py
+ * @param {number} cos
+ * @param {number} sin
+ * @returns {Float32Array}
+ */
+export function rebin_psf(psf, columns, size, pitch, px, py, cos, sin) {
+    const ptr0 = passArrayF64ToWasm0(psf, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.rebin_psf(ptr0, len0, columns, size, pitch, px, py, cos, sin);
+    var v2 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
     return v2;
 }
 
@@ -1349,6 +1684,19 @@ export function run_nonsequential_trace_wasm_json(request_json) {
 }
 
 /**
+ * @param {Float64Array} impacts
+ * @returns {Float64Array}
+ */
+export function sensitivity_rss(impacts) {
+    const ptr0 = passArrayF64ToWasm0(impacts, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.sensitivity_rss(ptr0, len0);
+    var v2 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v2;
+}
+
+/**
  * @param {any} optical_system_rows
  * @param {number} image_surface_index
  * @param {number} wavelength_um
@@ -1544,6 +1892,20 @@ export function solve_spd_linear_system(a_flat, n, b) {
 }
 
 /**
+ * X and Y centroid, centroid-referenced spot RMS and largest radius.
+ * @param {Float64Array} xy
+ * @returns {Float64Array}
+ */
+export function spot_statistics(xy) {
+    const ptr0 = passArrayF64ToWasm0(xy, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.spot_statistics(ptr0, len0);
+    var v2 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v2;
+}
+
+/**
  * @param {Float64Array} pt
  * @param {Float64Array} params
  * @param {number} mode_odd
@@ -1611,6 +1973,24 @@ export function surface_normal_qcon_surface_batch(points, count, params, _mode_o
     var v3 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
     wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
     return v3;
+}
+
+/**
+ * Mulberry32 + Box-Muller, matching the original ordered stream.
+ * Each descriptor contains lower and upper widths, then 0 for uniform or
+ * the normal distribution's sigma divisor. A batch starts at an explicit state.
+ * @param {Float64Array} spec
+ * @param {number} seed
+ * @param {number} count
+ * @returns {Float64Array}
+ */
+export function tolerance_deltas(spec, seed, count) {
+    const ptr0 = passArrayF64ToWasm0(spec, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.tolerance_deltas(ptr0, len0, seed, count);
+    var v2 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v2;
 }
 
 /**
@@ -1989,6 +2369,17 @@ export function transform_ray_to_local_batch(pos, dir, origin, inv_mat, count) {
 }
 
 /**
+ * @param {Float64Array} pairs
+ * @returns {number}
+ */
+export function transverse_zero(pairs) {
+    const ptr0 = passArrayF64ToWasm0(pairs, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.transverse_zero(ptr0, len0);
+    return ret;
+}
+
+/**
  * Phase 3: Trust-region radius update helper
  *
  * ratio = actual_reduction / predicted_reduction
@@ -2054,6 +2445,45 @@ export function vector_norm(x) {
     const len0 = WASM_VECTOR_LEN;
     const ret = wasm.vector_norm(ptr0, len0);
     return ret;
+}
+
+/**
+ * Invert the measured displacement field at every detector pixel. Bounds are
+ * grid (left,bottom,width,height), raster (left,top,width,height) in mm.
+ * @param {number} width
+ * @param {number} height
+ * @param {Uint8Array} rgba
+ * @param {number} grid
+ * @param {Float64Array} dx
+ * @param {Float64Array} dy
+ * @param {Float64Array} bounds
+ * @returns {Uint8Array}
+ */
+export function warp_detector(width, height, rgba, grid, dx, dy, bounds) {
+    const ptr0 = passArray8ToWasm0(rgba, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArrayF64ToWasm0(dx, wasm.__wbindgen_malloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ptr2 = passArrayF64ToWasm0(dy, wasm.__wbindgen_malloc);
+    const len2 = WASM_VECTOR_LEN;
+    const ptr3 = passArrayF64ToWasm0(bounds, wasm.__wbindgen_malloc);
+    const len3 = WASM_VECTOR_LEN;
+    const ret = wasm.warp_detector(width, height, ptr0, len0, grid, ptr1, len1, ptr2, len2, ptr3, len3);
+    var v5 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    return v5;
+}
+
+/**
+ * @param {number} successes
+ * @param {number} samples
+ * @returns {Float64Array}
+ */
+export function wilson_interval(successes, samples) {
+    const ret = wasm.wilson_interval(successes, samples);
+    var v1 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v1;
 }
 
 function __wbg_get_imports() {
@@ -2294,6 +2724,9 @@ function __wbg_get_imports() {
     };
 }
 
+const DetectorConvolutionFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_detectorconvolution_free(ptr >>> 0, 1));
 const EscapeSearchFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_escapesearch_free(ptr >>> 0, 1));
@@ -2372,6 +2805,11 @@ function debugString(val) {
     return className;
 }
 
+function getArrayF32FromWasm0(ptr, len) {
+    ptr = ptr >>> 0;
+    return getFloat32ArrayMemory0().subarray(ptr / 4, ptr / 4 + len);
+}
+
 function getArrayF64FromWasm0(ptr, len) {
     ptr = ptr >>> 0;
     return getFloat64ArrayMemory0().subarray(ptr / 8, ptr / 8 + len);
@@ -2388,6 +2826,14 @@ function getDataViewMemory0() {
         cachedDataViewMemory0 = new DataView(wasm.memory.buffer);
     }
     return cachedDataViewMemory0;
+}
+
+let cachedFloat32ArrayMemory0 = null;
+function getFloat32ArrayMemory0() {
+    if (cachedFloat32ArrayMemory0 === null || cachedFloat32ArrayMemory0.byteLength === 0) {
+        cachedFloat32ArrayMemory0 = new Float32Array(wasm.memory.buffer);
+    }
+    return cachedFloat32ArrayMemory0;
 }
 
 let cachedFloat64ArrayMemory0 = null;
@@ -2435,6 +2881,13 @@ function isLikeNone(x) {
 function passArray32ToWasm0(arg, malloc) {
     const ptr = malloc(arg.length * 4, 4) >>> 0;
     getUint32ArrayMemory0().set(arg, ptr / 4);
+    WASM_VECTOR_LEN = arg.length;
+    return ptr;
+}
+
+function passArray8ToWasm0(arg, malloc) {
+    const ptr = malloc(arg.length * 1, 1) >>> 0;
+    getUint8ArrayMemory0().set(arg, ptr / 1);
     WASM_VECTOR_LEN = arg.length;
     return ptr;
 }
@@ -2533,6 +2986,7 @@ function __wbg_finalize_init(instance, module) {
     wasm = instance.exports;
     wasmModule = module;
     cachedDataViewMemory0 = null;
+    cachedFloat32ArrayMemory0 = null;
     cachedFloat64ArrayMemory0 = null;
     cachedUint32ArrayMemory0 = null;
     cachedUint8ArrayMemory0 = null;

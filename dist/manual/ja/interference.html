@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>干渉信号とマイケルソン干渉計 · co-opt Manual</title><link rel="alternate" hreflang="en" href="../en/interference.html">
+<link rel="icon" type="image/svg+xml" href="../co-opt-logo.svg"><link rel="stylesheet" href="../manual.css"><script src="../manual.js" defer></script></head><body>
+<a class="skip" href="#main">本文へ</a><header><a class="brand" href="index.html"><img class="manual-logo" src="../co-opt-logo.svg" width="40" height="40" alt=""><span>co-opt <span class="manual-word">Manual</span></span></a><nav class="languages" aria-label="Language"><a lang="ja" hreflang="ja" href="../ja/interference.html" aria-current="page">日本語</a><a lang="en" hreflang="en" href="../en/interference.html" data-language-link>English</a></nav><a class="app" href="../../">co-opt を開く ↗</a></header>
+<div class="layout"><aside><nav aria-label="目次"><a class="toc" href="index.html">目次</a><details ><summary>はじめに・基本操作</summary><ul><li><a href="start.html">co-optを開く</a></li><li><a href="workspace.html">画面とウィンドウの操作</a></li><li><a href="settings.html">言語・テーマ・基準設定</a></li><li><a href="files.html">ファイルを開く・保存する</a></li><li><a href="commands.html">システムコンソールとコマンド</a></li></ul></details><details ><summary>光学系を作成する</summary><ul><li><a href="configurations.html">構成の作成と比較</a></li><li><a href="lens-editor.html">レンズデータエディタと光学系の接続</a></li><li><a href="extended-editor.html">拡張データエディタ</a></li><li><a href="source.html">光源と波長</a></li><li><a href="field.html">視野</a></li><li><a href="singlet.html">単レンズの入力と確認</a></li><li><a href="render.html">光線図と断面表示</a></li><li><a href="requirements.html">設計要件と評価条件</a></li><li><a href="patent.html">パテントデータの読み込み（試験版）</a></li><li><a href="system-data.html">光学系データと近軸量</a></li></ul></details><details ><summary>光学性能を解析する</summary><ul><li><a href="spot.html">スポットダイアグラム</a></li><li><a href="spherical.html">球面収差</a></li><li><a href="astigmatism.html">非点収差と像面湾曲</a></li><li><a href="lateral-color.html">倍率色収差</a></li><li><a href="transverse.html">横収差</a></li><li><a href="integrated.html">総合収差図</a></li><li><a href="distortion.html">歪曲収差</a></li><li><a href="grid-distortion.html">格子歪曲</a></li><li><a href="opd-fan.html">光路差ファン</a></li><li><a href="wavefront.html">波面マップとゼルニケ係数</a></li><li><a href="psf.html">点像分布関数（PSF）</a></li><li><a href="mtf.html">変調伝達関数（MTF）</a></li><li><a href="field-mtf.html">視野別MTF</a></li><li><a href="focus-spot.html">スルーフォーカススポット</a></li><li><a href="focus-mtf.html">スルーフォーカスMTF</a></li><li><a href="field-psf.html">視野別PSF</a></li><li><a href="image-simulation.html">結像シミュレーション</a></li></ul></details><details ><summary>最適化と設計評価</summary><ul><li><a href="optimization.html">最適化</a></li><li><a href="sensitivity.html">感度解析</a></li><li><a href="tolerance.html">公差解析</a></li></ul></details><details open><summary>干渉・分岐光路・回折格子</summary><ul><li><a href="routes.html">物理部品と分岐光路</a></li><li><a href="interference.html" aria-current="page">干渉信号とマイケルソン干渉計</a></li><li><a href="broadband.html">広帯域光源とサンプリング</a></li><li><a href="gratings.html">反射型回折格子とRCWA</a></li><li><a href="detector.html">検出器信号と高さ復元</a></li></ul></details><details ><summary>計算の基礎</summary><ul><li><a href="units.html">単位と座標系</a></li><li><a href="ray-trace.html">光線追跡・屈折・反射</a></li><li><a href="comparison.html">計算条件と結果の比較</a></li></ul></details><details ><summary>ファイル形式</summary><ul><li><a href="project-json.html">設計JSONの構造と読み込み順</a></li><li><a href="source-fields-json.html">光源・視野のJSON</a></li><li><a href="lens-json.html">レンズ・間隔・面係数のJSON</a></li><li><a href="variables-json.html">最適化変数と設計要件のJSON</a></li><li><a href="paths-json.html">部品・接続・光路のJSON</a></li><li><a href="spectral-csv.html">波長スペクトル・効率・QEのCSV</a></li><li><a href="zmx.html">Zemax ZMXの入出力</a></li><li><a href="study-json.html">公差スタディと計算結果のJSON</a></li><li><a href="share.html">スナップショットと共有URL</a></li><li><a href="nk.html">複素屈折率のnkテーブル</a></li><li><a href="grating-files.html">回折格子の応答データ</a></li><li><a href="stl.html">STLと三角形メッシュ</a></li></ul></details><details ><summary>評価項目と保存フィールド</summary><ul><li><a href="operands.html">評価項目の選び方</a></li><li><a href="operand-paraxial.html">焦点・瞳・倍率の評価項目</a></li><li><a href="operand-aberration.html">収差・スポット・MTFの評価項目</a></li><li><a href="operand-route.html">分岐光路の評価項目</a></li><li><a href="operand-wavefront.html">光線・波面の評価項目</a></li><li><a href="operand-dimensions.html">寸法・間隔の評価項目</a></li><li><a href="fields-project.html">プロジェクトとテーブルの保存項目</a></li><li><a href="fields-paths.html">接続・光路の保存項目</a></li><li><a href="fields-components.html">部品と配置の保存項目</a></li><li><a href="fields-sources.html">物理光源・検出器の保存項目</a></li><li><a href="fields-studies.html">感度・公差の保存項目</a></li><li><a href="fields-spectra.html">分光データ・RCWAの保存項目</a></li><li><a href="fields-results.html">光路計算・復元結果の保存項目</a></li></ul></details><details ><summary>検証・参考資料</summary><ul><li><a href="troubleshooting.html">計算・ファイル読み込みのトラブルシューティング</a></li><li><a href="references.html">参考文献</a></li><li><a href="glossary.html">用語と単位</a></li><li><a href="revisions.html">改訂履歴</a></li></ul></details></nav></aside><main id="main"><p class="crumb"><a href="index.html">目次</a> / 干渉・分岐光路・回折格子</p><h1>干渉信号とマイケルソン干渉計</h1><nav class="sections" aria-label="このページの内容"><strong>このページの内容</strong><ul><li><a href="#command-example">コマンドで試す</a></li><li><a href="#s4-2">Coherent Signalを実行する</a></li><li><a href="#s4-3">Michelsonの干渉縞を読む</a></li><li><a href="#s5-16">Coherent Signalの計算</a></li></ul></nav>
+<!-- analysis/port-routed-trace.ts, src/app/CoherentSignalPage.tsx -->
+<h2 id="command-example">コマンドで試す</h2>
+<!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
+<p>［ファイル］の［サンプル］から <code>Michelson_Interferometer.json</code> を開き、［表示］→［システムコンソール］で実行します。</p>
+<pre><code>EVAL ROUTE_OPD param1=michelson-camera param4=25 param5=1
+ANALYSIS coherent-interferometer</code></pre>
+<p>光路差が約+0.561 µmであることを確認します。開いた画面で同じ光路の組を選んで［Run］を押し、検出器に表示される干渉縞を確認します。</p>
+<h2 id="s4-2">Coherent Signalを実行する</h2>
+<figure>
+<img src="../images/cdb71aaaa87a.png" alt="図57 Coherent Signalを実行します" loading="lazy">
+<figcaption>
+<p>図57　Coherent Signalを実行します</p>
+</figcaption>
+</figure>
+<ol><li>AnalysisからCoherent Signalを開きます。FieldとDetectorを選びます。</li>
+<li>DisplayでADU、Electrons、W/pixelのいずれかを選びます。Scaleでは線形表示（Linear）と対数表示（Log）を切り替えます。</li>
+<li>Runを押してDetector signal readyまで待ちます。Statusが計算中の図を最終結果としません。</li>
+</ol>
+<p>PSF pupil samplingは単独の逐次PSF用です。Port-routedの物理信号では無効表示となり、物理Sourceに設定した空間サンプル数を用います。無効な欄を変更しようとするのではなく、SourceのdetectorSpatialSamples等を調整します。</p>
+<p>Run後は受光数、launch数、hit rateと各経路のOPLを確認します。ポートを通った複素電場をCameraへ集計する経路では、独立したLens PSFをもう一度掛けません。右側のSingle-group PSF referenceは診断用です。</p>
+<h2 id="s4-3">Michelsonの干渉縞を読む</h2>
+<figure>
+<img src="../images/2263cde26cc4.png" alt="図58 Michelsonの干渉縞を読みます" loading="lazy">
+<figcaption>
+<p>図58　Michelsonの干渉縞を読みます</p>
+</figcaption>
+</figure>
+<p>例題ではミケルソン干渉計の検出器上に明暗の縞が現れます。表示単位を W/pixel にして最大値を読み、総受光パワーの W と区別して記録します。</p>
+<p>各腕の光路長は経路別の OPL 欄に表示されます。Physical OPD は物理光路差、Calibrated OPD は経路の校正を反映した値です。使った基準を比較結果に添えます。</p>
+<p>明暗の縞は電場の干渉です。縞の本数は傾きや光路差分布、明るさはパワーとQE・露光等に依存します。ray-basedの波面再構成は追跡OPLを保持するが、未分解の不連続や開口回折まで含む全ベクトル波動解ではありません。</p>
+<h2 id="s5-16">Coherent Signalの計算</h2>
+<h3>光路差を位相に変える</h3>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>φ</mi><mo stretchy="false">(</mo><mi>λ</mi><mo stretchy="false">)</mo><mo>=</mo><mfrac><mrow><mn>2</mn><mi>π</mi><mtext>OPL</mtext></mrow><mi>λ</mi></mfrac><mo>+</mo><msub><mi>φ</mi><mtext>source</mtext></msub><mo>+</mo><msub><mi>φ</mi><mtext>component</mtext></msub></mrow><annotation encoding="application/x-tex">\varphi(\lambda) = \frac{2\pi\text{OPL}}{\lambda} + \varphi_{\text{source}} + \varphi_{\text{component}}</annotation></semantics></math></span></p>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>I</mi><mo>=</mo><msup><mrow><mo fence="true">∣</mo><msub><mi>E</mi><mtext>measurement</mtext></msub><mo>+</mo><msub><mi>E</mi><mtext>reference</mtext></msub><mo fence="true">∣</mo></mrow><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">I = \left| E_{\text{measurement}} + E_{\text{reference}} \right|^{2}</annotation></semantics></math></span></p>
+<p>各光路の光路長と部品の複素応答から振幅と位相を求め、同じ干渉モードの電場を加算して強度に変えます。測定光と参照光の強度を単に足した値には干渉縞は現れません。位相の符号、λとOPLの単位をそろえる必要があります。</p>
+<p>計算では光源、周波数成分、coherence groupを区別します。同一の空間サンプルと光源モードを対応させることで、無関係な光線同士を干渉させることを防ぎます。広帯域光の成分や周波数コムの拍周波数を、単一波長の静的な干渉と混同しません。</p>
+<h3>操作</h3>
+<ol><li>active configに必要な物理ブロック、接続、Route、Route Setを用意します。</li>
+<li>AnalysisのCoherent Signalを開き、光源・検出器と解析する光路組を確認します。</li>
+<li>空間光線数と分光サンプルを設定して実行します。</li>
+<li>到達率、受光分布、W/pixel、位相・光路差、時間信号と警告を確認します。</li>
+</ol>
+<h3>可視度</h3>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>V</mi><mo>=</mo><mfrac><mrow><msub><mi>I</mi><mtext>max</mtext></msub><mo>−</mo><msub><mi>I</mi><mtext>min</mtext></msub></mrow><mrow><msub><mi>I</mi><mtext>max</mtext></msub><mo>+</mo><msub><mi>I</mi><mtext>min</mtext></msub></mrow></mfrac></mrow><annotation encoding="application/x-tex">V = \frac{I_{\text{max}} - I_{\text{min}}}{I_{\text{max}} + I_{\text{min}}}</annotation></semantics></math></span></p>
+<p>測定光と参照光のパワーに差があると、理想的な2光束でも干渉縞の可視度が下がります。像面での重なり、波長帯域、検出器での積分、位相の分散も影響します。ROUTE_VISの値とカメラ画像を比べるときは、画像表示の正規化を確認します。</p>
+<p>光源のスペクトル位相には、初期位相、相対位相、相対遅延、群遅延分散（GDD）が寄与します。</p>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>φ</mi><mtext>source</mtext></msub><mo>=</mo><msub><mi>φ</mi><mn>0</mn></msub><mo>+</mo><mi>τ</mi><mi mathvariant="normal">Δ</mi><mi>ω</mi><mo>+</mo><mfrac><mtext>GDD</mtext><mn>2</mn></mfrac><mo stretchy="false">(</mo><mi mathvariant="normal">Δ</mi><mi>ω</mi><msup><mo stretchy="false">)</mo><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">\varphi_{\text{source}} = \varphi_{0} + \tau\Delta\omega + \frac{\text{GDD}}{2}(\Delta\omega)^{2}</annotation></semantics></math></span></p>
+<p>Δω は基準角周波数からのずれ、τ は相対遅延です。計算では、遅延の fs と GDD の fs² をそれぞれ s と s² に換算します。</p>
+<nav class="adjacent"><a href="routes.html"><small>前の機能</small>物理部品と分岐光路</a><a href="broadband.html"><small>次の機能</small>広帯域光源とサンプリング</a></nav></main></div></body></html>

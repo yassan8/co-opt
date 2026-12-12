@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>計算条件と結果の比較 · co-opt Manual</title><link rel="alternate" hreflang="en" href="../en/comparison.html">
+<link rel="icon" type="image/svg+xml" href="../co-opt-logo.svg"><link rel="stylesheet" href="../manual.css"><script src="../manual.js" defer></script></head><body>
+<a class="skip" href="#main">本文へ</a><header><a class="brand" href="index.html"><img class="manual-logo" src="../co-opt-logo.svg" width="40" height="40" alt=""><span>co-opt <span class="manual-word">Manual</span></span></a><nav class="languages" aria-label="Language"><a lang="ja" hreflang="ja" href="../ja/comparison.html" aria-current="page">日本語</a><a lang="en" hreflang="en" href="../en/comparison.html" data-language-link>English</a></nav><a class="app" href="../../">co-opt を開く ↗</a></header>
+<div class="layout"><aside><nav aria-label="目次"><a class="toc" href="index.html">目次</a><details ><summary>はじめに・基本操作</summary><ul><li><a href="start.html">co-optを開く</a></li><li><a href="workspace.html">画面とウィンドウの操作</a></li><li><a href="settings.html">言語・テーマ・基準設定</a></li><li><a href="files.html">ファイルを開く・保存する</a></li><li><a href="commands.html">システムコンソールとコマンド</a></li></ul></details><details ><summary>光学系を作成する</summary><ul><li><a href="configurations.html">構成の作成と比較</a></li><li><a href="lens-editor.html">レンズデータエディタと光学系の接続</a></li><li><a href="extended-editor.html">拡張データエディタ</a></li><li><a href="source.html">光源と波長</a></li><li><a href="field.html">視野</a></li><li><a href="singlet.html">単レンズの入力と確認</a></li><li><a href="render.html">光線図と断面表示</a></li><li><a href="requirements.html">設計要件と評価条件</a></li><li><a href="patent.html">パテントデータの読み込み（試験版）</a></li><li><a href="system-data.html">光学系データと近軸量</a></li></ul></details><details ><summary>光学性能を解析する</summary><ul><li><a href="spot.html">スポットダイアグラム</a></li><li><a href="spherical.html">球面収差</a></li><li><a href="astigmatism.html">非点収差と像面湾曲</a></li><li><a href="lateral-color.html">倍率色収差</a></li><li><a href="transverse.html">横収差</a></li><li><a href="integrated.html">総合収差図</a></li><li><a href="distortion.html">歪曲収差</a></li><li><a href="grid-distortion.html">格子歪曲</a></li><li><a href="opd-fan.html">光路差ファン</a></li><li><a href="wavefront.html">波面マップとゼルニケ係数</a></li><li><a href="psf.html">点像分布関数（PSF）</a></li><li><a href="mtf.html">変調伝達関数（MTF）</a></li><li><a href="field-mtf.html">視野別MTF</a></li><li><a href="focus-spot.html">スルーフォーカススポット</a></li><li><a href="focus-mtf.html">スルーフォーカスMTF</a></li><li><a href="field-psf.html">視野別PSF</a></li><li><a href="image-simulation.html">結像シミュレーション</a></li></ul></details><details ><summary>最適化と設計評価</summary><ul><li><a href="optimization.html">最適化</a></li><li><a href="sensitivity.html">感度解析</a></li><li><a href="tolerance.html">公差解析</a></li></ul></details><details ><summary>干渉・分岐光路・回折格子</summary><ul><li><a href="routes.html">物理部品と分岐光路</a></li><li><a href="interference.html">干渉信号とマイケルソン干渉計</a></li><li><a href="broadband.html">広帯域光源とサンプリング</a></li><li><a href="gratings.html">反射型回折格子とRCWA</a></li><li><a href="detector.html">検出器信号と高さ復元</a></li></ul></details><details open><summary>計算の基礎</summary><ul><li><a href="units.html">単位と座標系</a></li><li><a href="ray-trace.html">光線追跡・屈折・反射</a></li><li><a href="comparison.html" aria-current="page">計算条件と結果の比較</a></li></ul></details><details ><summary>ファイル形式</summary><ul><li><a href="project-json.html">設計JSONの構造と読み込み順</a></li><li><a href="source-fields-json.html">光源・視野のJSON</a></li><li><a href="lens-json.html">レンズ・間隔・面係数のJSON</a></li><li><a href="variables-json.html">最適化変数と設計要件のJSON</a></li><li><a href="paths-json.html">部品・接続・光路のJSON</a></li><li><a href="spectral-csv.html">波長スペクトル・効率・QEのCSV</a></li><li><a href="zmx.html">Zemax ZMXの入出力</a></li><li><a href="study-json.html">公差スタディと計算結果のJSON</a></li><li><a href="share.html">スナップショットと共有URL</a></li><li><a href="nk.html">複素屈折率のnkテーブル</a></li><li><a href="grating-files.html">回折格子の応答データ</a></li><li><a href="stl.html">STLと三角形メッシュ</a></li></ul></details><details ><summary>評価項目と保存フィールド</summary><ul><li><a href="operands.html">評価項目の選び方</a></li><li><a href="operand-paraxial.html">焦点・瞳・倍率の評価項目</a></li><li><a href="operand-aberration.html">収差・スポット・MTFの評価項目</a></li><li><a href="operand-route.html">分岐光路の評価項目</a></li><li><a href="operand-wavefront.html">光線・波面の評価項目</a></li><li><a href="operand-dimensions.html">寸法・間隔の評価項目</a></li><li><a href="fields-project.html">プロジェクトとテーブルの保存項目</a></li><li><a href="fields-paths.html">接続・光路の保存項目</a></li><li><a href="fields-components.html">部品と配置の保存項目</a></li><li><a href="fields-sources.html">物理光源・検出器の保存項目</a></li><li><a href="fields-studies.html">感度・公差の保存項目</a></li><li><a href="fields-spectra.html">分光データ・RCWAの保存項目</a></li><li><a href="fields-results.html">光路計算・復元結果の保存項目</a></li></ul></details><details ><summary>検証・参考資料</summary><ul><li><a href="troubleshooting.html">計算・ファイル読み込みのトラブルシューティング</a></li><li><a href="references.html">参考文献</a></li><li><a href="glossary.html">用語と単位</a></li><li><a href="revisions.html">改訂履歴</a></li></ul></details></nav></aside><main id="main"><p class="crumb"><a href="index.html">目次</a> / 計算の基礎</p><h1>計算条件と結果の比較</h1><nav class="sections" aria-label="このページの内容"><strong>このページの内容</strong><ul><li><a href="#s5-23">比較評価の実務手順</a></li><li><a href="#s5-25">検証と実装上の注意</a></li><li><a href="#s9-1">再現確認用の数値例</a></li></ul></nav>
+<h2 id="s5-23">比較評価の実務手順</h2>
+<h3>OpTaliXとZemaxから設計を移す</h3>
+<p>Import Zemaxは.zmxの対応部分を読み込みます。標準面、even非球面、Coord Breakなどを扱い、Qcon関連の型を解釈する経路もあります。odd非球面は明示的なエラーになります。読み込めたことだけで、すべての面型、コーティング、solve、マクロ、マルチ構成情報が移行したと判断しません。</p>
+<p>ZMXで受け渡しできるのは、書き出しに対応した逐次光学系のデータです。奇数次非球面などの制限があるため、再編集用にはJSONも保存します。OpTaliX独自形式のプロジェクトは直接読み込めません。</p>
+<h3>同じ条件にそろえる順序</h3>
+<ol><li>物体距離、視野の定義、面数、曲率半径、厚さ、ガラスと分散式を照合します。</li>
+<li>Stop位置、開口、入口瞳径、座標変換と反射の方向を合わせます。</li>
+<li>EFLとBFL、主光線の像位置を比較し、形状と座標の対応を確認します。</li>
+<li>同じ瞳サンプルと基準点でスポット・横収差を比較します。RMS半径と直径を区別します。</li>
+<li>OPDの基準球面、ピストン・チルト・デフォーカス除去、波長を合わせます。</li>
+<li>ゼルニケは番号ではなく(n,m)と正規化を照合します。</li>
+<li>PSFとMTFの手法、焦点、波長重み、サンプリング、表示スケールを合わせます。</li>
+</ol>
+<h3>比較記録の最小項目</h3>
+<p>設計ファイル、co-optのコミットとローカル変更状態、比較先の版、config、Source/Field set、波長と重み、評価面、主光線・重心の基準、光線数と瞳パターン、OPDの基準、除去項、FFTとグリッド、評価周波数、実行環境を残します。</p>
+<p>OpTaliXの用語とZemaxの解析体系は本書の説明構成の参考としました。計算定義はco-optの実装を優先し、各製品の結果が同一になることを前提としません。[R01 R02 R03]</p>
+<h2 id="s5-25">検証と実装上の注意</h2>
+<h3>本書の数値例の確認</h3>
+<p>回折格子のLittrow角、矩形溝の複素振幅と次数別パワー、広帯域スペクトルの正規化、サンプリング条件は、対象ソースの公開関数を直接呼び出して確認しました。129点の分光重みの和は浮動小数点誤差内で1となりました。これらは限定した関数の確認であり、全解析・全光学系の性能保証ではありません。</p>
+<h3>画面で計算結果を確かめる</h3>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>範囲</strong></th>
+<th>ブラウザーで確認してください</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>全般</td>
+<td>Configを選び、System Dataで焦点距離とFナンバーを記録します。</td>
+</tr>
+<tr>
+<td>解析段階別</td>
+<td>Renderで通光を確かめ、次にSpotで光線の到達率を確認します。</td>
+</tr>
+<tr>
+<td>JSとRustのOPD</td>
+<td>同じ波長・視野・瞳格子でOPDの単位と基準をそろえます。</td>
+</tr>
+<tr>
+<td>干渉と組立</td>
+<td>Coherent Signalで光路ごとの到達本数と受光量を読みます。</td>
+</tr>
+<tr>
+<td>公差解析</td>
+<td>公差解析のseedと有効試行数を記録します。</td>
+</tr>
+<tr>
+<td>広帯域と回折格子</td>
+<td>RCWAのTE・TM、回折次数、収束判定を確認します。</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>数値を比較するときは、構成、波長、視野、サンプリング条件を一緒に記録します。</p>
+<h3>特に誤読しやすい実装</h3>
+<p>非球面evenの第1係数はr⁴です。旧い仕様文にあるr²開始の表記をそのまま入力しません。ゼルニケは補助関数とネイティブの番号順の違いがあります。TA_RMSは断面評価、スポットのdiaは基準点からの最大半径の2倍です。</p>
+<p>Sensitivityの勾配は正負点の割線です。Toleranceのyieldは有効試行を分母とし、無効候補は別に評価します。RCWAのAは1−R−Tの残差、収束判定は2種類の離散化の差です。これらの定義を外部ソフトの同名の指標に自動対応させません。</p>
+<h2 id="s9-1">再現確認用の数値例</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>確認対象</strong></th>
+<th><strong>条件と値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>単レンズ近軸</td>
+<td>N-BK7、R=±50 mm、CT=5 mm。PrimaryのEFL 49.212996 mm、BFL 47.536224 mm。</td>
+</tr>
+<tr>
+<td>感度解析</td>
+<td>R1の公称50 mm、両側Step 0.05 mm。焦点距離の要件に対する影響2.84%、寄与100%、非対称0.0%の表示。</td>
+</tr>
+<tr>
+<td>公差解析</td>
+<td>R1±0.05 mmを3σ、500試行、Seed 24681357。有効500、合格500、95%区間99.2〜100.0%。</td>
+</tr>
+<tr>
+<td>Littrow角</td>
+<td>λ=600 nm、600 lines/mm、1次。10.369759805度。</td>
+</tr>
+<tr>
+<td>スカラー矩形溝</td>
+<td>λ=600 nm、垂直入射、duty=0.5、深さ0.15 µm、R=1。±1次パワー各0.4052847346、0次は数値誤差内で0。</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>格子の2例は入射条件が異なります。一方はリトロー配置、もう一方は垂直入射です。公差解析の合格率100%は、表に示した焦点距離の要件と1個の変数を使った結果です。</p>
+<nav class="adjacent"><a href="ray-trace.html"><small>前の機能</small>光線追跡・屈折・反射</a><a href="project-json.html"><small>次の機能</small>設計JSONの構造と読み込み順</a></nav></main></div></body></html>

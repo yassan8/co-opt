@@ -38,6 +38,7 @@
   <link rel="shortcut icon" href="/co-opt/favicon.ico">
   <!-- Fallback for Safari and older browsers -->
   <link rel="icon" type="image/png" sizes="32x32" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%231a4d8f' rx='4'/><text x='16' y='22' font-family='Arial, sans-serif' font-size='18' font-weight='bold' fill='%23ffffff' text-anchor='middle'>CO</text></svg>">
+  <link rel="stylesheet" href="/co-opt/themes/dark.css?v=c55dd36f26554ba7" id="coopt-theme">
   <!-- TabulatorのCSSとJSを追加 -->
   <link href="https://unpkg.com/tabulator-tables@6.2.5/dist/css/tabulator.min.css" rel="stylesheet">
   <script src="https://unpkg.com/tabulator-tables@6.2.5/dist/js/tabulator.min.js"></script>
@@ -52,7 +53,7 @@
 
 
   <script>
-    // Hint Canvas2D contexts for frequent readback (e.g. Plotly getImageData paths).
+    // Hint Canvas2D contexts for frequent readback (e.g. OpticsChart getImageData paths).
     (() => {
       if (globalThis.__cooptCanvasReadbackHintInstalled) return;
       globalThis.__cooptCanvasReadbackHintInstalled = true;
@@ -81,7 +82,7 @@
     })();
   </script>
 
-  <!-- Plotly.js (local bundled module to avoid COEP/CORS CDN blocking) -->
+  <!-- Chart backends load with their analysis page, never in the layout frame. -->
 
 
   <!-- Early WASM service globals (getWASMSystem/_setWASMSystem) -->
@@ -279,14 +280,17 @@
       }
     }
   </script>
-  <script type="module" crossorigin src="/co-opt/assets/main-cWJMEgNa.js"></script>
-  <script type="module" crossorigin src="/co-opt/assets/app-CsiC1m6A.js"></script>
-  <link rel="modulepreload" crossorigin href="/co-opt/assets/table-configuration-CLyJym8u.js">
-  <link rel="modulepreload" crossorigin href="/co-opt/assets/ray-renderer-BvtxpeNQ.js">
-  <link rel="modulepreload" crossorigin href="/co-opt/assets/surface-origins-loader-lY9WYbw9.js">
-  <link rel="modulepreload" crossorigin href="/co-opt/assets/loaded-file-storage-BqAXxfWZ.js">
-  <link rel="modulepreload" crossorigin href="/co-opt/assets/optimizer-wasm-bridge-0ashmeAY.js">
-  <link rel="stylesheet" crossorigin href="/co-opt/assets/app-CCUsGelr.css">
+  <script type="module" crossorigin src="/co-opt/assets/main-CH1Mp47X.js"></script>
+  <script type="module" crossorigin src="/co-opt/assets/app-BVLXxrsO.js"></script>
+  <link rel="modulepreload" crossorigin href="/co-opt/assets/table-configuration-CBe5hXTF.js">
+  <link rel="modulepreload" crossorigin href="/co-opt/assets/surface-origins-loader-FzJNj8kP.js">
+  <link rel="modulepreload" crossorigin href="/co-opt/assets/ray-renderer-Dw5DYEnt.js">
+  <link rel="modulepreload" crossorigin href="/co-opt/assets/loaded-file-storage-Czg_pvBR.js">
+  <link rel="modulepreload" crossorigin href="/co-opt/assets/optics-chart-5Kfu4sAR.js">
+  <link rel="modulepreload" crossorigin href="/co-opt/assets/configuration-lens-session-Diy-ZPx3.js">
+  <link rel="modulepreload" crossorigin href="/co-opt/assets/subsystem-interferometer-Dbz1B-Rz.js">
+  <link rel="modulepreload" crossorigin href="/co-opt/assets/optimizer-wasm-bridge-Jzm-xiNq.js">
+  <link rel="stylesheet" crossorigin href="/co-opt/assets/app-CVZklFxN.css">
 </head>
 <body>
 
@@ -309,11 +313,7 @@
   
   <!-- Multi-State / Scenarios (console-driven) -->
 
-  <!-- MVP Optimizer (console-driven; uses Blocks variable flags) -->
-
-  <!-- PSFプロット機能を読み込み -->
-  
-  <!-- OPDプロファイル実行ハーネス（コンソールから runOPDProfiling(...) を呼び出し） -->
+  <!-- App and main already import the optimizer, PSF and OPD modules. -->
   
   <!-- PSF WASM計算器を読み込み -->
   <script>

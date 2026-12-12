@@ -202,7 +202,7 @@ function deriveDisplayDistortionFieldValues(originalObjectRows: any[], fallbackF
     });
 }
 
-function deriveIntegratedDistortionFieldValues(objectRows: any[]): { fieldValues: number[]; heightMode: boolean; imageHeightMode: boolean } {
+function deriveIntegratedDistortionFieldValues(objectRows: any[], count?: number): { fieldValues: number[]; heightMode: boolean; imageHeightMode: boolean } {
     const rows = Array.isArray(objectRows) ? objectRows : [];
     const tags = rows
         .map((row) => String(row?.__cooptOriginalPosition ?? row?.position ?? row?.fieldType ?? row?.field_type ?? row?.field ?? row?.type ?? '').toLowerCase())
@@ -234,7 +234,7 @@ function deriveIntegratedDistortionFieldValues(objectRows: any[]): { fieldValues
         const maxHeight = Math.max(...heights.map((v) => Math.abs(v)));
         if (maxHeight <= 0) return { fieldValues: [0], heightMode: true, imageHeightMode };
 
-        const pointCount = 21;
+        const pointCount = count ?? 21;
         const fieldValues = Array.from({ length: pointCount }, (_, index) => {
             const t = index / (pointCount - 1);
             return parseFloat((minHeight + (maxHeight - minHeight) * t).toFixed(6));
@@ -260,6 +260,10 @@ function deriveIntegratedDistortionFieldValues(objectRows: any[]): { fieldValues
     else step = Math.ceil(maxAngle / 25);
 
     const minAngle = maxAngle * 0.001;
+    if (count) {
+        const fieldValues = Array.from({length: count}, (_,i) => minAngle + (maxAngle-minAngle)*i/(count-1));
+        return {fieldValues,heightMode:false,imageHeightMode:false};
+    }
     const fieldValues: number[] = [];
     for (let angle = minAngle; angle <= maxAngle + 1e-9; angle += step) {
         fieldValues.push(parseFloat(angle.toFixed(6)));
@@ -2107,9 +2111,9 @@ export async function showThroughFocusSpotDiagram(options: any = {}): Promise<vo
         }
 
         const targetWindow = containerEl?.ownerDocument?.defaultView || window;
-        const plotly = targetWindow?.Plotly || (window as any)?.Plotly;
-        if (!plotly || typeof plotly.newPlot !== 'function') {
-            throw new Error('Plotly is not available');
+        const chartApi = targetWindow?.OpticsChart || (window as any)?.OpticsChart;
+        if (!chartApi || typeof chartApi.render !== 'function') {
+            throw new Error('OpticsChart is not available');
         }
 
         reportProgress(92, 'Building plot...');
@@ -2166,7 +2170,7 @@ export async function showThroughFocusSpotDiagram(options: any = {}): Promise<vo
                         x: pts.map((p: any) => p.xUm),
                         y: pts.map((p: any) => p.yUm),
                         mode: 'markers',
-                        type: 'scattergl',
+                        type: 'scatter',
                         name: String(group?.label || groupKey),
                         legendgroup: groupKey,
                         showlegend: false,
@@ -2231,7 +2235,7 @@ export async function showThroughFocusSpotDiagram(options: any = {}): Promise<vo
         const minimumPlotHeight = Number(layout.height);
         containerEl.style.flexShrink = '0';
         containerEl.style.minHeight = `${minimumPlotHeight}px`;
-        await plotly.newPlot(containerEl, traces, layout, { responsive: true, displaylogo: false });
+        await chartApi.render(containerEl, traces, layout, { responsive: true, displaylogo: false });
         try { (containerEl as any).__cooptTfSpotResizeObserver?.disconnect?.(); } catch (_) {}
         const contentEl = containerEl.parentElement;
         let resizeFrame = 0;
@@ -2241,7 +2245,7 @@ export async function showThroughFocusSpotDiagram(options: any = {}): Promise<vo
                 const availableHeight = Math.floor(contentEl?.clientHeight || 0);
                 const targetHeight = Math.max(minimumPlotHeight, availableHeight);
                 containerEl.style.height = `${targetHeight}px`;
-                try { plotly.relayout(containerEl, { height: targetHeight }); } catch (_) {}
+                try { chartApi.relayout(containerEl, { height: targetHeight }); } catch (_) {}
             });
         };
         if (contentEl && typeof targetWindow.ResizeObserver === 'function') {
@@ -2709,15 +2713,98 @@ export async function runSpotParityDiagnostics(options: any = {}): Promise<any> 
 /**
  * Show transverse aberration diagram
  */
+async function computeTransverseFans(opticalSystemRows:any[],sourceRows:any[],objectRows:any[],targetSurfaceIndex:number,rayCount:number,profileTransverse:boolean,onProgress?:(p:any)=>void) {
+    const {
+        getPrimaryWavelengthForAberration,
+        runNativeTransverseAberration,
+        normalizeTransverseObjectRowsForImageHeight,
+    } = await preloadTransverseAberrationModules();
+
+
+
+    const wavelengths = (() => {
+        const valid = (Array.isArray(sourceRows) ? sourceRows : [])
+            .map((row: any) => Number(row?.wavelength))
+            .filter((value: number) => Number.isFinite(value) && value > 0);
+        if (valid.length > 0) {
+            return [...new Set(valid)];
+        }
+        return [getPrimaryWavelengthForAberration()];
+    })();
+
+    const normalizationWavelength = Number(getPrimaryWavelengthForAberration()) || Number(wavelengths[0]) || 0.5876;
+    const normalizedObjectRows = await normalizeTransverseObjectRowsForImageHeight(
+        opticalSystemRows,
+        Array.isArray(sourceRows) ? sourceRows : [],
+        Array.isArray(objectRows) ? objectRows : [],
+        normalizationWavelength,
+        { preferParaxialImageHeight: true },
+    );
+
+    console.log(`📊 Wavelengths: ${wavelengths.map((wl: number) => `${wl} μm`).join(', ')}`);
+
+    let mergedAberrationData: any = null;
+    for (let wavelengthIndex = 0; wavelengthIndex < wavelengths.length; wavelengthIndex++) {
+        const wavelength = wavelengths[wavelengthIndex];
+        try { onProgress?.({ percent: 10 + Math.round((70 * wavelengthIndex) / Math.max(1, wavelengths.length)), message: `Computing transverse aberration λ=${wavelength.toFixed(4)} μm...` }); } catch (_) {}
+        const aberrationData: any = await runNativeTransverseAberration({
+            opticalSystemRows,
+            sourceRows: Array.isArray(sourceRows) ? sourceRows : [],
+            objectRows: Array.isArray(normalizedObjectRows) ? normalizedObjectRows : [],
+            surfaceIndex: targetSurfaceIndex,
+            rayCount,
+            pattern: 'cross',
+            wavelengthMode: 'primary',
+            wavelength,
+            profileTransverse,
+        });
+
+        if (!aberrationData) {
+            throw new Error(`Failed to calculate transverse aberration data for λ=${wavelength.toFixed(4)} μm`);
+        }
+
+        const wavelengthLabel = `${wavelength.toFixed(5)} μm`;
+        const annotateSeries = (seriesList: any[] = []) => seriesList.map((series: any, fieldIndex: number) => ({
+            ...series,
+            wavelengthUm: wavelength,
+            wavelengthLabel,
+            fieldIndex,
+            fieldSetting: {
+                ...(series?.fieldSetting || {}),
+                wavelengthUm: wavelength,
+                wavelengthLabel,
+                fieldIndex,
+            },
+        }));
+
+        if (!mergedAberrationData) {
+            mergedAberrationData = {
+                ...aberrationData,
+                wavelength: wavelength,
+                wavelengthsUm: [...wavelengths],
+                fieldSettings: Array.isArray(aberrationData?.fieldSettings) ? aberrationData.fieldSettings : [],
+                meridionalData: annotateSeries(Array.isArray(aberrationData?.meridionalData) ? aberrationData.meridionalData : []),
+                sagittalData: annotateSeries(Array.isArray(aberrationData?.sagittalData) ? aberrationData.sagittalData : []),
+                metadata: {
+                    ...(aberrationData?.metadata || {}),
+                    wavelengthsUm: [...wavelengths],
+                },
+            };
+        } else {
+            mergedAberrationData.meridionalData.push(...annotateSeries(Array.isArray(aberrationData?.meridionalData) ? aberrationData.meridionalData : []));
+            mergedAberrationData.sagittalData.push(...annotateSeries(Array.isArray(aberrationData?.sagittalData) ? aberrationData.sagittalData : []));
+        }
+    }
+
+    if (!mergedAberrationData) {
+        throw new Error('Failed to calculate transverse aberration data');
+    }
+
+    return mergedAberrationData;
+}
+
 export async function showTransverseAberrationDiagram(options: any = {}): Promise<any> {
     console.log('📊 Starting transverse aberration calculation...');
-    const nowMs = () => ((typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now());
-    const totalStartMs = nowMs();
-    let calcMs = 0;
-    let mergeMs = 0;
-    let plotMs = 0;
-    let normalizeMs = 0;
-
     const onProgress = (options && typeof options === 'object' && typeof options.onProgress === 'function')
         ? options.onProgress
         : null;
@@ -2813,112 +2900,16 @@ export async function showTransverseAberrationDiagram(options: any = {}): Promis
         console.log(`📊 評価面: Surface ${targetSurfaceIndex + 1}`);
         console.log(`📊 光線本数: ${rayCount}本`);
 
-        const {
-            getPrimaryWavelengthForAberration,
-            plotTransverseAberration,
-            runNativeTransverseAberration,
-            normalizeTransverseObjectRowsForImageHeight,
-        } = await preloadTransverseAberrationModules();
-
-        const tableSource = getTableSource();
-        const tableObject = getTableObject();
-        const sourceRows = getSourceRows(tableSource);
-        const objectRows = getObjectRows(tableObject);
-
-        const wavelengths = (() => {
-            const valid = (Array.isArray(sourceRows) ? sourceRows : [])
-                .map((row: any) => Number(row?.wavelength))
-                .filter((value: number) => Number.isFinite(value) && value > 0);
-            if (valid.length > 0) {
-                return [...new Set(valid)];
-            }
-            return [getPrimaryWavelengthForAberration()];
-        })();
-
-        const normalizationWavelength = Number(getPrimaryWavelengthForAberration()) || Number(wavelengths[0]) || 0.5876;
-        const normalizeStartMs = nowMs();
-        const normalizedObjectRows = await normalizeTransverseObjectRowsForImageHeight(
-            opticalSystemRows,
-            Array.isArray(sourceRows) ? sourceRows : [],
-            Array.isArray(objectRows) ? objectRows : [],
-            normalizationWavelength,
-            { preferParaxialImageHeight: true },
-        );
-        normalizeMs = nowMs() - normalizeStartMs;
-
-        console.log(`📊 Wavelengths: ${wavelengths.map((wl: number) => `${wl} μm`).join(', ')}`);
-
-        let mergedAberrationData: any = null;
-        for (let wavelengthIndex = 0; wavelengthIndex < wavelengths.length; wavelengthIndex++) {
-            const wavelength = wavelengths[wavelengthIndex];
-            try { onProgress?.({ percent: 10 + Math.round((70 * wavelengthIndex) / Math.max(1, wavelengths.length)), message: `Computing transverse aberration λ=${wavelength.toFixed(4)} μm...` }); } catch (_) {}
-            const calcStartMs = nowMs();
-            const aberrationData: any = await runNativeTransverseAberration({
-                opticalSystemRows,
-                sourceRows: Array.isArray(sourceRows) ? sourceRows : [],
-                objectRows: Array.isArray(normalizedObjectRows) ? normalizedObjectRows : [],
-                surfaceIndex: targetSurfaceIndex,
-                rayCount,
-                pattern: 'cross',
-                wavelengthMode: 'primary',
-                wavelength,
-                profileTransverse,
-            });
-
-            if (!aberrationData) {
-                throw new Error(`Failed to calculate transverse aberration data for λ=${wavelength.toFixed(4)} μm`);
-            }
-            const calcElapsedMs = nowMs() - calcStartMs;
-            calcMs += calcElapsedMs;
-
-            const wavelengthLabel = `${wavelength.toFixed(5)} μm`;
-            const annotateSeries = (seriesList: any[] = []) => seriesList.map((series: any, fieldIndex: number) => ({
-                ...series,
-                wavelengthUm: wavelength,
-                wavelengthLabel,
-                fieldIndex,
-                fieldSetting: {
-                    ...(series?.fieldSetting || {}),
-                    wavelengthUm: wavelength,
-                    wavelengthLabel,
-                    fieldIndex,
-                },
-            }));
-
-            if (!mergedAberrationData) {
-                const mergeStartMs = nowMs();
-                mergedAberrationData = {
-                    ...aberrationData,
-                    wavelength: wavelength,
-                    wavelengthsUm: [...wavelengths],
-                    fieldSettings: Array.isArray(aberrationData?.fieldSettings) ? aberrationData.fieldSettings : [],
-                    meridionalData: annotateSeries(Array.isArray(aberrationData?.meridionalData) ? aberrationData.meridionalData : []),
-                    sagittalData: annotateSeries(Array.isArray(aberrationData?.sagittalData) ? aberrationData.sagittalData : []),
-                    metadata: {
-                        ...(aberrationData?.metadata || {}),
-                        wavelengthsUm: [...wavelengths],
-                    },
-                };
-                mergeMs += nowMs() - mergeStartMs;
-            } else {
-                const mergeStartMs = nowMs();
-                mergedAberrationData.meridionalData.push(...annotateSeries(Array.isArray(aberrationData?.meridionalData) ? aberrationData.meridionalData : []));
-                mergedAberrationData.sagittalData.push(...annotateSeries(Array.isArray(aberrationData?.sagittalData) ? aberrationData.sagittalData : []));
-                mergeMs += nowMs() - mergeStartMs;
-            }
-        }
-
-        if (!mergedAberrationData) {
-            throw new Error('Failed to calculate transverse aberration data');
-        }
-
+        const {plotTransverseAberration} = await preloadTransverseAberrationModules();
+        const sourceRows = getSourceRows(getTableSource());
+        const objectRows = getObjectRows(getTableObject());
+        const mergedAberrationData = await computeTransverseFans(opticalSystemRows,sourceRows,objectRows,targetSurfaceIndex,rayCount,profileTransverse,onProgress);
         try { onProgress?.({ percent: 95, message: 'Rendering...' }); } catch (_) {}
-        const plotStartMs = nowMs();
-        plotTransverseAberration(containerTarget, mergedAberrationData, {
+        await plotTransverseAberration(containerTarget, mergedAberrationData, {
+            objectRows,
             title: 'TRANSVERSE RAY ABERRATIONS',
             fixedScaleMm: 0.05,
         });
-        plotMs = nowMs() - plotStartMs;
         try { onProgress?.({ percent: 100, message: 'Done' }); } catch (_) {}
         console.log('✅ Transverse aberration diagram generated successfully');
         return mergedAberrationData;
@@ -3535,7 +3526,7 @@ export async function showAstigmatismDiagram(options: any = {}): Promise<void> {
         const focusRange = Number.isFinite(focusRangeFromOption)
             ? Math.abs(focusRangeFromOption)
             : (Number.isFinite(focusRangeFromInput) ? Math.abs(focusRangeFromInput) : 0.4);
-        const effectiveFocusRange = (Number.isFinite(focusRange) && focusRange > 0) ? focusRange : 0.4;
+        const effectiveFocusRange = (Number.isFinite(focusRange) && focusRange > 0) ? focusRange : null;
         const patternFromOption = String(options?.pattern || '').trim().toLowerCase();
         const pattern: 'grid' | 'cross' | 'annular' = (
             patternFromOption === 'grid' || patternFromOption === 'cross' || patternFromOption === 'annular'
@@ -3679,7 +3670,7 @@ export async function showAstigmatismDiagram(options: any = {}): Promise<void> {
             try { onProgress?.({ percent: 95, message: 'Rendering...' }); } catch (_) {}
             try {
                 plotAstigmaticFieldCurves(containerTarget, fieldCurvesData, {
-                    xRange: [-effectiveFocusRange, effectiveFocusRange],
+                    xRange: effectiveFocusRange ? [-effectiveFocusRange, effectiveFocusRange] : null,
                 });
                 try { onProgress?.({ percent: 100, message: '' }); } catch (_) {}
             } catch (plotError) {
@@ -4204,9 +4195,11 @@ export async function showIntegratedAberrationDiagram(options: any = {}): Promis
         }
         
         // デフォルト設定
-        // Integrated Aberration Diagram の球面収差は 100 本
-        const rayCountSpherical = 100;
-        const rayCountAstigmatism = 30;
+        const fields = Math.round(Number(options.pointCount));
+        const fieldCount = fields >= 3 && fields <= 21 ? fields : undefined;
+        const requestedRays = Math.round(Number(options.rayCount));
+        const rayCountSpherical = requestedRays >= 9 ? requestedRays : 100;
+        const rayCountAstigmatism = requestedRays >= 9 ? requestedRays : 30;
 
         // Wavelengths:
         // - Prefer Source table wavelengths (μm). If the user entered nm (e.g. 587.6), normalize to μm.
@@ -4267,6 +4260,7 @@ export async function showIntegratedAberrationDiagram(options: any = {}): Promis
             sourceRows: sourceRows || [],
             objectRows: normalizeAstigmatismObjectRowsForImageHeight(objectRows || [], opticalSystemRows, sourceRows),
             surfaceIndex,
+            pointCount: fieldCount,
             rayCount: rayCountAstigmatism,
             ringCount: astigRingCount,
             pattern: astigPattern,
@@ -4284,7 +4278,7 @@ export async function showIntegratedAberrationDiagram(options: any = {}): Promis
         
         // Decide field sweep (object angles vs object heights) based on Object table setting
         const normalizedDistortionObjectRows = normalizeDistortionObjectRowsForImageHeight(objectRows, opticalSystemRows, sourceRows);
-        const { fieldValues, heightMode, imageHeightMode: distortionImageHeightMode } = deriveIntegratedDistortionFieldValues(normalizedDistortionObjectRows);
+        const { fieldValues, heightMode, imageHeightMode: distortionImageHeightMode } = deriveIntegratedDistortionFieldValues(normalizedDistortionObjectRows,fieldCount);
         
         // 各波長で歪曲収差を計算（chief-ray モード - standalone Distortion と同一）
         const distortionDataByWavelengthRaw = [];
@@ -4432,7 +4426,7 @@ export async function showIntegratedAberrationDiagram(options: any = {}): Promis
         // 4. Lateral Chromatic Aberration (LCA) データを計算
         console.log('📊 Calculating lateral chromatic aberration...');
         const lcaNormalized = normalizeDistortionObjectRowsForImageHeight(objectRows, opticalSystemRows, sourceRows);
-        const { fieldValues: lcaFieldValues, heightMode: lcaHeightMode, imageHeightMode: lcaImageHeightMode } = deriveIntegratedLcaFieldValues(lcaNormalized, 21);
+        const { fieldValues: lcaFieldValues, heightMode: lcaHeightMode, imageHeightMode: lcaImageHeightMode } = deriveIntegratedLcaFieldValues(lcaNormalized, fieldCount ?? 21);
 
         // Primary wavelength from Source table (not hardcoded)
         const lcaReferenceWavelength = (() => {
@@ -4459,6 +4453,10 @@ export async function showIntegratedAberrationDiagram(options: any = {}): Promis
             } as any)
             : null;
         
+        const transverse = await computeTransverseFans(opticalSystemRows, sourceRows || [], objectRows || [], surfaceIndex,
+            Math.max(9,Math.round(Number(options.rayCount) || 21)), false,
+            p => onProgress?.({...p, percent: 90 + Math.round(p.percent * .05)}));
+
         // 5. 統合収差図を表示
         console.log('📊 Plotting integrated aberration diagram...');
         const { plotIntegratedAberrationDiagram } = await import('../evaluation/aberrations/integrated-aberration-plot.js');
@@ -4471,6 +4469,7 @@ export async function showIntegratedAberrationDiagram(options: any = {}): Promis
         const configName = activeConfig ? activeConfig.name : 'Default';
         
         plotIntegratedAberrationDiagram(longitudinalData, astigmatismData, distortionDataByWavelength, lcaData, {
+            transverse,
             width: 1440,
             height: 600,
             mainTitle: `Integrated Aberration Diagram - ${configName}`,

@@ -4,7 +4,7 @@
 
 - Windows / アプリ内ブラウザ。開発サーバー `http://127.0.0.1:5181/co-opt/`。
 - 普段の接続先と別ポートに分離。既存の私有設計や普段のブラウザ保存状態は変更していない。
-- 公開 `Examples/default-load.json`、Active Config = Wide。
+- 公開 `Examples/JPA1981042208_ex1.json`、Active Config = Wide。
 - 変数: Doublet-1 / Radius1 = 144.296 mm、正負の摂動 = 0.144296 mm。
 - 実際のNavigator、各解析iframe内のAdd、Run、Stop、Requirementsのチェックボックスを操作。
 - 結果はブラウザに表示された値を記録。以下の時間はその1回の測定であり速度保証ではない。

@@ -160,7 +160,7 @@ import {
     loadTableData as loadSystemRequirementsTableData,
     saveTableData as saveSystemRequirementsTableData
 } from '../data/table-system-requirements.ts';
-import { loadBundledExampleProjectJson } from '../utils/default-project-loader.ts';
+import { DEFAULT_EXAMPLE_FILE, loadBundledExampleProjectJson } from '../utils/default-project-loader.ts';
 import { createOptimizationActivityGuard } from '../utils/optimization-activity-guard.ts';
 import { isTauriRuntime } from '../src/desktop/runtime.ts';
 import { saveJsonFromNativeDialog } from '../src/desktop/adapters/file.ts';
@@ -4401,9 +4401,9 @@ function setupLoadDefaultButton(): void {
         if (!confirm('Load default optical system? Current data will be replaced.')) return;
         
         try {
-            const data = await loadBundledExampleProjectJson('default-load.json');
+            const data = await loadBundledExampleProjectJson(DEFAULT_EXAMPLE_FILE);
             
-            await __loadAllDataObjectIntoApp(data, { filename: 'default-load.json' });
+            await __loadAllDataObjectIntoApp(data, { filename: DEFAULT_EXAMPLE_FILE });
         } catch (err) {
             console.error('❌ Failed to load default system:', err);
             alert('Failed to load default optical system. Check console for details.');

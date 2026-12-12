@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>System data and paraxial quantities · co-opt Manual</title><link rel="alternate" hreflang="ja" href="../ja/system-data.html">
+<link rel="icon" type="image/svg+xml" href="../co-opt-logo.svg"><link rel="stylesheet" href="../manual.css"><script src="../manual.js" defer></script></head><body>
+<a class="skip" href="#main">Skip to content</a><header><a class="brand" href="index.html"><img class="manual-logo" src="../co-opt-logo.svg" width="40" height="40" alt=""><span>co-opt <span class="manual-word">Manual</span></span></a><nav class="languages" aria-label="Language"><a lang="ja" hreflang="ja" href="../ja/system-data.html" data-language-link>日本語</a><a lang="en" hreflang="en" href="../en/system-data.html" aria-current="page">English</a></nav><a class="app" href="../../">Open co-opt ↗</a></header>
+<div class="layout"><aside><nav aria-label="Contents"><a class="toc" href="index.html">Contents</a><details ><summary>Getting started</summary><ul><li><a href="start.html">Open co-opt</a></li><li><a href="workspace.html">Workspace and window controls</a></li><li><a href="settings.html">Language, theme and references</a></li><li><a href="files.html">Open and save designs</a></li><li><a href="commands.html">System console and commands</a></li></ul></details><details open><summary>Design an optical system</summary><ul><li><a href="configurations.html">Create and compare configurations</a></li><li><a href="lens-editor.html">Lens data editor and subsystem connections</a></li><li><a href="extended-editor.html">Extended data editor</a></li><li><a href="source.html">Sources and wavelengths</a></li><li><a href="field.html">Object fields</a></li><li><a href="singlet.html">Enter and verify a singlet</a></li><li><a href="render.html">Ray layout and section views</a></li><li><a href="requirements.html">Requirements and evaluation conditions</a></li><li><a href="patent.html">Patent data import (Beta)</a></li><li><a href="system-data.html" aria-current="page">System data and paraxial quantities</a></li></ul></details><details ><summary>Analyze optical performance</summary><ul><li><a href="spot.html">Spot diagram</a></li><li><a href="spherical.html">Spherical aberration</a></li><li><a href="astigmatism.html">Astigmatism and field curvature</a></li><li><a href="lateral-color.html">Lateral chromatic aberration</a></li><li><a href="transverse.html">Transverse ray aberration</a></li><li><a href="integrated.html">Integrated aberration plots</a></li><li><a href="distortion.html">Distortion</a></li><li><a href="grid-distortion.html">Grid distortion</a></li><li><a href="opd-fan.html">OPD fan</a></li><li><a href="wavefront.html">Wavefront map and Zernike coefficients</a></li><li><a href="psf.html">Point spread function (PSF)</a></li><li><a href="mtf.html">Modulation transfer function (MTF)</a></li><li><a href="field-mtf.html">MTF versus field</a></li><li><a href="focus-spot.html">Through-focus spot</a></li><li><a href="focus-mtf.html">Through-focus MTF</a></li><li><a href="field-psf.html">Multi-field PSF</a></li><li><a href="image-simulation.html">Image simulation</a></li></ul></details><details ><summary>Optimization and tolerancing</summary><ul><li><a href="optimization.html">Optimization</a></li><li><a href="sensitivity.html">Sensitivity analysis</a></li><li><a href="tolerance.html">Tolerance analysis</a></li></ul></details><details ><summary>Interference, branching paths and gratings</summary><ul><li><a href="routes.html">Physical components and branching paths</a></li><li><a href="interference.html">Coherent signal and Michelson interferometry</a></li><li><a href="broadband.html">Broadband sources and sampling</a></li><li><a href="gratings.html">Reflection gratings and RCWA</a></li><li><a href="detector.html">Detector signal and height reconstruction</a></li></ul></details><details ><summary>Calculation fundamentals</summary><ul><li><a href="units.html">Units and coordinates</a></li><li><a href="ray-trace.html">Ray tracing, refraction and reflection</a></li><li><a href="comparison.html">Compare calculations</a></li></ul></details><details ><summary>File formats</summary><ul><li><a href="project-json.html">Design JSON structure and load order</a></li><li><a href="source-fields-json.html">Source and field JSON</a></li><li><a href="lens-json.html">Lens, spacing and surface JSON</a></li><li><a href="variables-json.html">Variables and requirements JSON</a></li><li><a href="paths-json.html">Components and optical paths JSON</a></li><li><a href="spectral-csv.html">Spectrum, efficiency and QE CSV</a></li><li><a href="zmx.html">Import and export Zemax ZMX</a></li><li><a href="study-json.html">Tolerance studies and results JSON</a></li><li><a href="share.html">Snapshots and share URLs</a></li><li><a href="nk.html">Complex index nk tables</a></li><li><a href="grating-files.html">Grating response data</a></li><li><a href="stl.html">STL and triangle meshes</a></li></ul></details><details ><summary>Operands and stored fields</summary><ul><li><a href="operands.html">Choosing operands</a></li><li><a href="operand-paraxial.html">Focal, pupil and magnification operands</a></li><li><a href="operand-aberration.html">Aberration, spot and MTF operands</a></li><li><a href="operand-route.html">Optical-path operands</a></li><li><a href="operand-wavefront.html">Ray and wavefront operands</a></li><li><a href="operand-dimensions.html">Dimension and spacing operands</a></li><li><a href="fields-project.html">Project and table fields</a></li><li><a href="fields-paths.html">Connection and optical path fields</a></li><li><a href="fields-components.html">Component and layout fields</a></li><li><a href="fields-sources.html">Physical source and detector fields</a></li><li><a href="fields-studies.html">Sensitivity and tolerance fields</a></li><li><a href="fields-spectra.html">Spectral and RCWA fields</a></li><li><a href="fields-results.html">Path and reconstruction result fields</a></li></ul></details><details ><summary>Verification and reference</summary><ul><li><a href="troubleshooting.html">Troubleshoot calculations and files</a></li><li><a href="references.html">References</a></li><li><a href="glossary.html">Glossary and units</a></li><li><a href="revisions.html">Revision history</a></li></ul></details></nav></aside><main id="main"><p class="crumb"><a href="index.html">Contents</a> / Design an optical system</p><h1>System data and paraxial quantities</h1>
+<h2 id="s5-3">Material dispersion and paraxial properties</h2>
+<h3>Calculate refractive indices for each wavelength</h3>
+<p>Glass data contains Sellmeier, Schott, and manufacturer-specific dispersion equations. calculateGlassRefractiveIndex selects an available data format to calculate refractive indices. If there is no dispersion coefficient, nd is used. Using different material names or dispersion data can result in different chromatic aberrations even with the same nd value.</p>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msup><mi>n</mi><mn>2</mn></msup><mo stretchy="false">(</mo><mi>λ</mi><mo stretchy="false">)</mo><mo>=</mo><mn>1</mn><mo>+</mo><munderover><mo>∑</mo><mi>i</mi><mrow></mrow></munderover><mfrac><mrow><msub><mi>B</mi><mi>i</mi></msub><msup><mi>λ</mi><mn>2</mn></msup></mrow><mrow><msup><mi>λ</mi><mn>2</mn></msup><mo>−</mo><msub><mi>C</mi><mi>i</mi></msub></mrow></mfrac></mrow><annotation encoding="application/x-tex">n^{2}(\lambda) = 1 + \sum_{i}^{}\frac{B_{i}\lambda^{2}}{\lambda^{2} - C_{i}}</annotation></semantics></math></span></p>
+<p>The above formula is a representative representation of the Sellmeier type. The names of coefficients follow the notation in the catalog; for wavelengths, µm is used in this path. In assembled substrates, catalog materials are preferred. If material names are not specified and nd and Vd are given, the 2-term Cauchy approximation is used. AIR and VACUUM are treated as having a refractive index of 1.</p>
+<h3>Near-axis calculations for System Data</h3>
+<p>This method tracks light rays at small angles near the optical axis, and calculates focal length, backfocus, image position, magnification, pupil position, etc. When a toric surface is included, the focal length varies depending on the direction. Near-axis quantity provides an overall understanding of the design, but it does not represent peripheral field or large-aperture real-ray aberrations.</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Quantity</strong></th>
+<th><strong>Meaning</strong></th>
+<th><strong>Points that can be easily confused</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>EFL</td>
+<td>Equivalent focal lengths</td>
+<td>It does not refer to the distance from the final surface</td>
+</tr>
+<tr>
+<td>BFL</td>
+<td>From the final surface to the posterior focal point</td>
+<td>It is affected by the position of the principal point</td>
+</tr>
+<tr>
+<td>PMAG</td>
+<td>Near-axis magnification of finite conjugates</td>
+<td>To distinguish from the angular magnification at infinity</td>
+</tr>
+<tr>
+<td>Entrance Pupil and Exit Pupil</td>
+<td>Images viewed from both the front and back of the stop</td>
+<td>Differ from the actual position of the stop</td>
+</tr>
+<tr>
+<td>F-number and NA</td>
+<td>A measure of the size of the aperture</td>
+<td>Distinguish between the object side, image side, and operating conditions</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>In an afocal system where the focal distance or pupil size becomes infinite, do not apply the equations of a finite imaging system directly. Combine the evaluation modes of System Data and Requirements.</p>
+<nav class="adjacent"><a href="patent.html"><small>Previous topic</small>Patent data import (Beta)</a><a href="spot.html"><small>Next topic</small>Spot diagram</a></nav></main></div></body></html>

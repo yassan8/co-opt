@@ -1,3 +1,22 @@
+.scan-bar, .scan-image figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 8px 0;
+}
+.scan-view { margin: 0 12px; border-bottom: 1px solid var(--signal-border); }
+.scan-bar button, .calibrated-scan button { padding: 5px 10px; border: 1px solid var(--signal-border); border-radius: 5px; background: var(--signal-surface); color: inherit; }
+.scan-view button[aria-pressed=true], .calibrated-scan button[aria-pressed=true] { border-color: #4978d9; color: #2452af; background: #e8f0ff; }
+.coherent-signal-page .calibrated-scan { overflow-x: auto; font-size: 12px; line-height: 1.5; }
+.calibrated-scan summary { cursor: pointer; font-weight: 600; }
+.calibrated-scan table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.calibrated-scan td, .calibrated-scan th { padding: 4px 8px; text-align: right; border-bottom: 1px solid var(--signal-border); }
+.scan-image { margin: 8px 0; }
+.scan-image figcaption { justify-content: space-between; }
+.scan-image > div { position: relative; }
+.scan-image canvas { width: 100%; height: auto; min-height: 100px; display: block; cursor: crosshair; image-rendering: pixelated; }
+.scan-image i { position: absolute; inset-inline: 0; border-top: 1px solid #09c2fa; pointer-events: none; }
 .coherent-signal-page {
   --signal-border: #d7e0eb;
   --signal-muted: #66758a;

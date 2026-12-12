@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Project and table fields · co-opt Manual</title><link rel="alternate" hreflang="ja" href="../ja/fields-project.html">
+<link rel="icon" type="image/svg+xml" href="../co-opt-logo.svg"><link rel="stylesheet" href="../manual.css"><script src="../manual.js" defer></script></head><body>
+<a class="skip" href="#main">Skip to content</a><header><a class="brand" href="index.html"><img class="manual-logo" src="../co-opt-logo.svg" width="40" height="40" alt=""><span>co-opt <span class="manual-word">Manual</span></span></a><nav class="languages" aria-label="Language"><a lang="ja" hreflang="ja" href="../ja/fields-project.html" data-language-link>日本語</a><a lang="en" hreflang="en" href="../en/fields-project.html" aria-current="page">English</a></nav><a class="app" href="../../">Open co-opt ↗</a></header>
+<div class="layout"><aside><nav aria-label="Contents"><a class="toc" href="index.html">Contents</a><details ><summary>Getting started</summary><ul><li><a href="start.html">Open co-opt</a></li><li><a href="workspace.html">Workspace and window controls</a></li><li><a href="settings.html">Language, theme and references</a></li><li><a href="files.html">Open and save designs</a></li><li><a href="commands.html">System console and commands</a></li></ul></details><details ><summary>Design an optical system</summary><ul><li><a href="configurations.html">Create and compare configurations</a></li><li><a href="lens-editor.html">Lens data editor and subsystem connections</a></li><li><a href="extended-editor.html">Extended data editor</a></li><li><a href="source.html">Sources and wavelengths</a></li><li><a href="field.html">Object fields</a></li><li><a href="singlet.html">Enter and verify a singlet</a></li><li><a href="render.html">Ray layout and section views</a></li><li><a href="requirements.html">Requirements and evaluation conditions</a></li><li><a href="patent.html">Patent data import (Beta)</a></li><li><a href="system-data.html">System data and paraxial quantities</a></li></ul></details><details ><summary>Analyze optical performance</summary><ul><li><a href="spot.html">Spot diagram</a></li><li><a href="spherical.html">Spherical aberration</a></li><li><a href="astigmatism.html">Astigmatism and field curvature</a></li><li><a href="lateral-color.html">Lateral chromatic aberration</a></li><li><a href="transverse.html">Transverse ray aberration</a></li><li><a href="integrated.html">Integrated aberration plots</a></li><li><a href="distortion.html">Distortion</a></li><li><a href="grid-distortion.html">Grid distortion</a></li><li><a href="opd-fan.html">OPD fan</a></li><li><a href="wavefront.html">Wavefront map and Zernike coefficients</a></li><li><a href="psf.html">Point spread function (PSF)</a></li><li><a href="mtf.html">Modulation transfer function (MTF)</a></li><li><a href="field-mtf.html">MTF versus field</a></li><li><a href="focus-spot.html">Through-focus spot</a></li><li><a href="focus-mtf.html">Through-focus MTF</a></li><li><a href="field-psf.html">Multi-field PSF</a></li><li><a href="image-simulation.html">Image simulation</a></li></ul></details><details ><summary>Optimization and tolerancing</summary><ul><li><a href="optimization.html">Optimization</a></li><li><a href="sensitivity.html">Sensitivity analysis</a></li><li><a href="tolerance.html">Tolerance analysis</a></li></ul></details><details ><summary>Interference, branching paths and gratings</summary><ul><li><a href="routes.html">Physical components and branching paths</a></li><li><a href="interference.html">Coherent signal and Michelson interferometry</a></li><li><a href="broadband.html">Broadband sources and sampling</a></li><li><a href="gratings.html">Reflection gratings and RCWA</a></li><li><a href="detector.html">Detector signal and height reconstruction</a></li></ul></details><details ><summary>Calculation fundamentals</summary><ul><li><a href="units.html">Units and coordinates</a></li><li><a href="ray-trace.html">Ray tracing, refraction and reflection</a></li><li><a href="comparison.html">Compare calculations</a></li></ul></details><details ><summary>File formats</summary><ul><li><a href="project-json.html">Design JSON structure and load order</a></li><li><a href="source-fields-json.html">Source and field JSON</a></li><li><a href="lens-json.html">Lens, spacing and surface JSON</a></li><li><a href="variables-json.html">Variables and requirements JSON</a></li><li><a href="paths-json.html">Components and optical paths JSON</a></li><li><a href="spectral-csv.html">Spectrum, efficiency and QE CSV</a></li><li><a href="zmx.html">Import and export Zemax ZMX</a></li><li><a href="study-json.html">Tolerance studies and results JSON</a></li><li><a href="share.html">Snapshots and share URLs</a></li><li><a href="nk.html">Complex index nk tables</a></li><li><a href="grating-files.html">Grating response data</a></li><li><a href="stl.html">STL and triangle meshes</a></li></ul></details><details open><summary>Operands and stored fields</summary><ul><li><a href="operands.html">Choosing operands</a></li><li><a href="operand-paraxial.html">Focal, pupil and magnification operands</a></li><li><a href="operand-aberration.html">Aberration, spot and MTF operands</a></li><li><a href="operand-route.html">Optical-path operands</a></li><li><a href="operand-wavefront.html">Ray and wavefront operands</a></li><li><a href="operand-dimensions.html">Dimension and spacing operands</a></li><li><a href="fields-project.html" aria-current="page">Project and table fields</a></li><li><a href="fields-paths.html">Connection and optical path fields</a></li><li><a href="fields-components.html">Component and layout fields</a></li><li><a href="fields-sources.html">Physical source and detector fields</a></li><li><a href="fields-studies.html">Sensitivity and tolerance fields</a></li><li><a href="fields-spectra.html">Spectral and RCWA fields</a></li><li><a href="fields-results.html">Path and reconstruction result fields</a></li></ul></details><details ><summary>Verification and reference</summary><ul><li><a href="troubleshooting.html">Troubleshoot calculations and files</a></li><li><a href="references.html">References</a></li><li><a href="glossary.html">Glossary and units</a></li><li><a href="revisions.html">Revision history</a></li></ul></details></nav></aside><main id="main"><p class="crumb"><a href="index.html">Contents</a> / Operands and stored fields</p><h1>Project and table fields</h1><nav class="sections" aria-label="On this page"><strong>On this page</strong><ul><li><a href="#s8-1">Reading the file and result field tables</a></li><li><a href="#s8-2">SourceRow, ObjectRow</a></li><li><a href="#s8-3">ObjectRow, SystemData, ConfigurationMetadata</a></li><li><a href="#s8-4">ConfigurationMetadata, AnalysisSourceSet, AnalysisFieldSet, LensSectionInputBinding</a></li><li><a href="#s8-5">LensSectionInputBinding, Configuration</a></li><li><a href="#s8-6">Configuration</a></li><li><a href="#s8-7">Configuration, SystemConfiguration</a></li><li><a href="#s8-8">SystemConfiguration, Block</a></li><li><a href="#s8-9">Block</a></li></ul></nav>
+<!-- data/table-configuration.ts, data/table-object.ts, data/table-source.ts -->
+<h2 id="s8-1">Reading the file and result field tables</h2>
+<p>This is a dictionary that refers to fields of the types declared in the target source, divided into saved inputs, normalization models, and calculation results. The type names use the same spelling as the program. A question mark at the end of the field names indicates that the declaration can be omitted in TypeScript; it does not mean that the value can be any string.</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>How to write types.</strong></th>
+<th><strong>Meaning</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>number</td>
+<td>Finite numerical values. Units of length and angle can be found in the description section.</td>
+</tr>
+<tr>
+<td>string</td>
+<td>String. Identifier, name, enumerated values, etc.</td>
+</tr>
+<tr>
+<td>boolean</td>
+<td>True or false. Not true for the string.</td>
+</tr>
+<tr>
+<td>T[] or Array&lt;T&gt;.</td>
+<td>Array of elements of type T.</td>
+</tr>
+<tr>
+<td>A | B</td>
+<td>Either type or enumerated value.</td>
+</tr>
+<tr>
+<td>Record&lt;string,T&gt;</td>
+<td>Dictionary with string keys.</td>
+</tr>
+<tr>
+<td>Partial&lt;T&gt;</td>
+<td>Type that makes each property of T optional.</td>
+</tr>
+<tr>
+<td>any / unknown</td>
+<td>Type declarations alone cannot restrict the content. Follow implementation validation rules.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>Saved and runtime models.</h3>
+<p>Configuration, Block, DesignConnection, PortRoute, ToleranceStudy are central to understanding project inputs. Models like CoherentAssemblyDesign include old-style and normalization models for calculations; therefore, the entire type is not directly added to the top-level JSON. The current saving method is based on creating an assembly model from physical Blocks.</p>
+<p>Results, Evaluation, and Metrics are values generated by calculations and are not essential design inputs. The table type does not handle unit conversion or ensure validity. Do not fill in unknown initial values with zeros; use the values created and saved on the screen.</p>
+<h2 id="s8-2">SourceRow, ObjectRow</h2>
+<p>Field names are case-sensitive. A question mark marks an optional field. Preserve array order and the identifiers used by references.</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SourceRow<br>
+id</td>
+<td>number</td>
+<td>Identifiers</td>
+</tr>
+<tr>
+<td>wavelength</td>
+<td>number | string</td>
+<td>Wavelength in µm of the Source table</td>
+</tr>
+<tr>
+<td>weight</td>
+<td>number | string</td>
+<td>Relative weights</td>
+</tr>
+<tr>
+<td>primary</td>
+<td>string</td>
+<td>Primary Wavelength string</td>
+</tr>
+<tr>
+<td>angle ?</td>
+<td>number</td>
+<td>Angle compatibility with old tables</td>
+</tr>
+<tr>
+<td>ObjectRow<br>
+id</td>
+<td>number</td>
+<td>Identifiers</td>
+</tr>
+<tr>
+<td>enabled ?</td>
+<td>boolean</td>
+<td>Specifies whether it is active or inactive</td>
+</tr>
+<tr>
+<td>xHeightAngle</td>
+<td>number | string</td>
+<td>Height or angle of X</td>
+</tr>
+<tr>
+<td>yHeightAngle</td>
+<td>number | string</td>
+<td>Height or angle of Y</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in SourceRow, ObjectRow. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-3">ObjectRow, SystemData, ConfigurationMetadata</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ObjectRow<br>
+position</td>
+<td>string</td>
+<td>Types of field coordinates</td>
+</tr>
+<tr>
+<td>angle ?</td>
+<td>number | string</td>
+<td>Angle compatibility with old tables</td>
+</tr>
+<tr>
+<td>SystemData<br>
+referenceFocalLength ?</td>
+<td>string | number</td>
+<td>Standard focal length used for distortion and other purposes</td>
+</tr>
+<tr>
+<td>entrancePupilDiameterMm ?</td>
+<td>number | null</td>
+<td>Diameter of the incident pupil in mm</td>
+</tr>
+<tr>
+<td>paraxialWorkingFNumber ?</td>
+<td>number | null</td>
+<td>Near-axis action F-number</td>
+</tr>
+<tr>
+<td>ConfigurationMetadata<br>
+created</td>
+<td>string</td>
+<td>ISO string of creation time</td>
+</tr>
+<tr>
+<td>modified</td>
+<td>string</td>
+<td>ISO string of update time</td>
+</tr>
+<tr>
+<td>optimizationTarget ?</td>
+<td>any</td>
+<td>Compatibility information for optimization target</td>
+</tr>
+<tr>
+<td>locked</td>
+<td>boolean</td>
+<td>Protection status of configuration</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in ObjectRow, SystemData, ConfigurationMetadata. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-4">ConfigurationMetadata, AnalysisSourceSet, AnalysisFieldSet, LensSectionInputBinding</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ConfigurationMetadata<br>
+coherentDesignMigrated ?</td>
+<td>boolean</td>
+<td>State after migrating from old interference design</td>
+</tr>
+<tr>
+<td>designer ?</td>
+<td>{ type: "human" | "ai" | "imported"; name: string; confidence: number | null; }</td>
+<td>Designer type: Name and reliability</td>
+</tr>
+<tr>
+<td>AnalysisSourceSet<br>
+id</td>
+<td>string</td>
+<td>Identifiers</td>
+</tr>
+<tr>
+<td>label</td>
+<td>string</td>
+<td>Name on the screen</td>
+</tr>
+<tr>
+<td>rows</td>
+<td>any[]</td>
+<td>Row array of tables included in the set</td>
+</tr>
+<tr>
+<td>AnalysisFieldSet<br>
+id</td>
+<td>string</td>
+<td>Identifiers</td>
+</tr>
+<tr>
+<td>label</td>
+<td>string</td>
+<td>Name on the screen</td>
+</tr>
+<tr>
+<td>rows</td>
+<td>any[]</td>
+<td>Row array of tables included in the set</td>
+</tr>
+<tr>
+<td>LensSectionInputBinding<br>
+sectionId</td>
+<td>string</td>
+<td>Identifiers for partial systems such as lens train</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in ConfigurationMetadata, AnalysisSourceSet, AnalysisFieldSet, LensSectionInputBinding. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-5">LensSectionInputBinding, Configuration</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>LensSectionInputBinding<br>
+port</td>
+<td>LensSectionPort</td>
+<td>Front or Back of the partial system</td>
+</tr>
+<tr>
+<td>mode</td>
+<td>LensSectionInputMode</td>
+<td>Input mode for route local disabled</td>
+</tr>
+<tr>
+<td>sourceSetId</td>
+<td>string</td>
+<td>Identifier of the reference Source set</td>
+</tr>
+<tr>
+<td>fieldSetId</td>
+<td>string</td>
+<td>Identifier of the reference Field set</td>
+</tr>
+<tr>
+<td>Configuration<br>
+id</td>
+<td>number | string</td>
+<td>Identifiers</td>
+</tr>
+<tr>
+<td>name</td>
+<td>string</td>
+<td>Name</td>
+</tr>
+<tr>
+<td>schemaVersion</td>
+<td>string</td>
+<td>Version of the schema</td>
+</tr>
+<tr>
+<td>blocks</td>
+<td>Block[]</td>
+<td>Array of design Blocks that serves as the original reference</td>
+</tr>
+<tr>
+<td>source</td>
+<td>any[]</td>
+<td>Distinguish between light sources or old Source lines within the context of the type</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in LensSectionInputBinding, Configuration. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-6">Configuration</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Configuration<br>
+object</td>
+<td>any[]</td>
+<td>Old-style Field line array</td>
+</tr>
+<tr>
+<td>opticalSystem</td>
+<td>any[]</td>
+<td>Expanded sequential optical surface array</td>
+</tr>
+<tr>
+<td>systemData</td>
+<td>SystemData</td>
+<td>Information on near-axis settings, etc.</td>
+</tr>
+<tr>
+<td>metadata</td>
+<td>ConfigurationMetadata</td>
+<td>Creation history and compatibility information.</td>
+</tr>
+<tr>
+<td>meritFunction ?</td>
+<td>any[]</td>
+<td>Compatibility with the old evaluation table.</td>
+</tr>
+<tr>
+<td>scenarios ?</td>
+<td>any[]</td>
+<td>Compatibility arrangement of scenarios.</td>
+</tr>
+<tr>
+<td>activeScenarioId ?</td>
+<td>string | number</td>
+<td>Identifier of the selected scenario.</td>
+</tr>
+<tr>
+<td>assemblyRoutingMode ?</td>
+<td>'automatic-scene' | 'engineered-paths'</td>
+<td>Automatic tracking of physical scenes or explicit path tracking.</td>
+</tr>
+<tr>
+<td>designConnections ?</td>
+<td>DesignConnection[]</td>
+<td>Configuration of component ports.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in Configuration. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-7">Configuration, SystemConfiguration</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Configuration<br>
+portRoutes ?</td>
+<td>PortRoute[]</td>
+<td>Array of sequences in which connections pass through.</td>
+</tr>
+<tr>
+<td>routeSets ?</td>
+<td>PortRouteSet[]</td>
+<td>Combination of measured and reference light from Detector.</td>
+</tr>
+<tr>
+<td>sequentialGroups ?</td>
+<td>Array&lt; – Internal structure refers to “Composite Configuration SequentialGroups”.</td>
+<td>Sequential Block groups and local coordinate configuration.</td>
+</tr>
+<tr>
+<td>sourceSets ?</td>
+<td>AnalysisSourceSet[]</td>
+<td>Wavelength input sets for each configuration</td>
+</tr>
+<tr>
+<td>fieldSets ?</td>
+<td>AnalysisFieldSet[]</td>
+<td>Field input sets for each configuration</td>
+</tr>
+<tr>
+<td>lensSectionInputs ?</td>
+<td>LensSectionInputBinding[]</td>
+<td>Input assignment to Front and Back components</td>
+</tr>
+<tr>
+<td>coherentDesign ?</td>
+<td>CoherentAssemblyDesign</td>
+<td>Integrated optical system normalized for old design or calculation purposes</td>
+</tr>
+<tr>
+<td>SystemConfiguration<br>
+configurations</td>
+<td>Configuration[]</td>
+<td>Configuration arrangement</td>
+</tr>
+<tr>
+<td>activeConfigId</td>
+<td>number | string</td>
+<td>Current configuration identifier</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in Configuration, SystemConfiguration. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-8">SystemConfiguration, Block</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SystemConfiguration<br>
+meritFunction</td>
+<td>any[]</td>
+<td>Compatibility with the old evaluation table.</td>
+</tr>
+<tr>
+<td>systemRequirements</td>
+<td>any[]</td>
+<td>Shared requirement row arrangement</td>
+</tr>
+<tr>
+<td>toleranceStudies ?</td>
+<td>any[]</td>
+<td>Sensitivity: Array of tolerance studies</td>
+</tr>
+<tr>
+<td>optimizationRules</td>
+<td>Record&lt;string, any&gt;</td>
+<td>Dictionary of optimization rules</td>
+</tr>
+<tr>
+<td>Block<br>
+blockId ?</td>
+<td>string</td>
+<td>Identifier of the Block to be referenced</td>
+</tr>
+<tr>
+<td>blockType ?</td>
+<td>string</td>
+<td>Types of Blocks</td>
+</tr>
+<tr>
+<td>role ?</td>
+<td>any</td>
+<td>Design Role</td>
+</tr>
+<tr>
+<td>constraints ?</td>
+<td>Record&lt;string, any&gt;</td>
+<td>Dictionary of Constraints Associated with Blocks</td>
+</tr>
+<tr>
+<td>parameters ?</td>
+<td>Record&lt;string, any&gt;</td>
+<td>Design Values Specific to This Block</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in SystemConfiguration, Block. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-9">Block</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Block<br>
+variables ?</td>
+<td>Record&lt;string, any&gt;</td>
+<td>Fixed Parameters – Variables and Exploration Range</td>
+</tr>
+<tr>
+<td>metadata ?</td>
+<td>Record&lt;string, any&gt;</td>
+<td>Creation history and compatibility information.</td>
+</tr>
+<tr>
+<td>aperture ?</td>
+<td>Record&lt;string, any&gt;</td>
+<td>Specified Opening Radii for Front and Rear Surfaces</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in Block. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<nav class="adjacent"><a href="operand-dimensions.html"><small>Previous topic</small>Dimension and spacing operands</a><a href="fields-paths.html"><small>Next topic</small>Connection and optical path fields</a></nav></main></div></body></html>
