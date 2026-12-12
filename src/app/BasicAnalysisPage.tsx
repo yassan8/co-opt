@@ -1,8 +1,11 @@
+import { analysisCaption, analysisProgress } from '../shared/analysis-language';
+import { useRayCount, useSamplingDefault, fanGridOptions } from './AnalysisSamplingDefaults';
+import { wavelengthColor } from '../shared/spectral-color';
 import { trackAnalysisRun } from '../shared/analysis-result';
 import { primaryTraceRows } from '../../data/optical-subsystems';
 import { uiText } from '../shared/ui-language';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import Plotly from 'plotly.js-dist-min';
+import { getRustRayTracingWasmSync, preloadRustRayTracingWasm } from '../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
 import { generateSurfaceOptions } from '../../evaluation/spot-diagram.ts';
 import { AnalysisGridSamplingField } from './AnalysisGridSamplingField';
 import { AnalysisRayCountField } from './AnalysisRayCountField';
@@ -278,7 +281,7 @@ async function renderThroughFocusSpot(options: ThroughFocusSpotOptions): Promise
       }));
       const label = wavelengthLabel(item);
       const group = groupedByObject.get(rowIndex) || [];
-      group.push({ key: label, label, color: String(item?.color || '#2563eb'), points: centered });
+      group.push({ key: label, label, color: item?.wavelengthUm ? wavelengthColor(item.wavelengthUm) : String(item?.color || '#2563eb'), points: centered });
       groupedByObject.set(rowIndex, group);
     });
 
@@ -286,8 +289,7 @@ async function renderThroughFocusSpot(options: ThroughFocusSpotOptions): Promise
     for (let rowIndex = 0; rowIndex < focusGrid.length; rowIndex++) {
       const groups = groupedByObject.get(rowIndex) || [];
       const merged = groups.flatMap((group) => group.points || []);
-      const centerX = merged.length ? merged.reduce((sum, point) => sum + point.xUm, 0) / merged.length : 0;
-      const centerY = merged.length ? merged.reduce((sum, point) => sum + point.yUm, 0) / merged.length : 0;
+      const { xUm: centerX, yUm: centerY } = spotCenter(merged);
       focusGrid[rowIndex].push({
         airyRadiusUm: Number.isFinite(airyRadiusUm) && airyRadiusUm > 0 ? airyRadiusUm : Number.NaN,
         pointsByWavelength: groups.map((group) => ({
@@ -344,7 +346,7 @@ async function renderThroughFocusSpot(options: ThroughFocusSpotOptions): Promise
           x: group.points.map((point: any) => point.xUm),
           y: group.points.map((point: any) => point.yUm),
           mode: 'markers',
-          type: 'scattergl',
+          type: 'scatter',
           name: group.label,
           legendgroup: group.key,
           showlegend: false,
@@ -388,7 +390,22 @@ async function renderThroughFocusSpot(options: ThroughFocusSpotOptions): Promise
     marker: { size: 8, color: entry.color, symbol: 'circle' }, hoverinfo: 'skip',
   }));
   onProgress({ percent: 92, message: 'Rendering Through-Focus Spot...' });
-  await (window as any).Plotly.newPlot(containerElement, traces, layout, { responsive: true, displaylogo: false });
+  await (window as any).OpticsChart.render(containerElement, traces, layout, { responsive: true, displaylogo: false });
+}
+
+function spotCenter(points: Array<{ xUm: number, yUm: number }>) {
+  if (!points.length) return { xUm: 0, yUm: 0 };
+  const stats = getRustRayTracingWasmSync()?.spot_statistics;
+  if (stats) {
+    const xy = new Float64Array(2 * points.length);
+    points.forEach(({ xUm, yUm }, i) => { xy[i*2] = xUm; xy[i*2+1] = yUm; });
+    const result = stats(xy);
+    if (result.length === 4) return { xUm: result[0], yUm: result[1] };
+  }
+  return {
+    xUm: points.reduce((sum, point) => sum + point.xUm, 0) / points.length,
+    yUm: points.reduce((sum, point) => sum + point.yUm, 0) / points.length,
+  };
 }
 
 function percentile(values: number[], quantile: number): number {
@@ -469,10 +486,7 @@ async function renderNativeSpotDiagram(options: {
     const allPoints = objectSeries.flatMap((item: any) => Array.isArray(item?.points) ? item.points : [])
       .map((point: any) => ({ xUm: Number(point?.xUm), yUm: Number(point?.yUm) }))
       .filter((point: any) => Number.isFinite(point.xUm) && Number.isFinite(point.yUm));
-    const centroid = allPoints.length ? {
-      xUm: allPoints.reduce((sum: number, point: any) => sum + point.xUm, 0) / allPoints.length,
-      yUm: allPoints.reduce((sum: number, point: any) => sum + point.yUm, 0) / allPoints.length,
-    } : { xUm: 0, yUm: 0 };
+    const centroid = spotCenter(allPoints);
     preparedObjects.push({
       label: (() => {
         const row = objectRows[objectIndex] || {};
@@ -483,7 +497,7 @@ async function renderNativeSpotDiagram(options: {
       })(),
       groups: objectSeries.map((item: any) => ({
         label: wavelengthLabel(item),
-        color: String(item?.color || '#2563eb'),
+        color: item?.wavelengthUm ? wavelengthColor(item.wavelengthUm) : String(item?.color || '#2563eb'),
         points: centerAndCullSpotPoints(item?.points, centroid),
       })),
     });
@@ -545,7 +559,7 @@ async function renderNativeSpotDiagram(options: {
       traces.push({
         x: group.points.map((point: any) => point.xUm),
         y: group.points.map((point: any) => point.yUm),
-        xaxis: xRef, yaxis: yRef, type: 'scattergl', mode: 'markers',
+        xaxis: xRef, yaxis: yRef, type: 'scatter', mode: 'markers',
         name: group.label, legendgroup: group.label, showlegend: false,
         marker: { size: 6, color: group.color, opacity: 0.85, symbol: 'circle', line: { width: 0.8, color: '#333333' } },
         hovertemplate: 'x=%{x:.2f}µm<br>y=%{y:.2f}µm<extra></extra>',
@@ -560,7 +574,7 @@ async function renderNativeSpotDiagram(options: {
   const pointCount = traces.reduce((sum, trace) => sum + trace.x.filter((value: unknown) => Number.isFinite(Number(value))).length, 0);
   if (pointCount <= 0) throw new Error('Native Spot Diagram produced no plottable points.');
   onProgress({ percent: 85, message: 'Rendering Spot Diagram...' });
-  await (window as any).Plotly.newPlot(containerElement, traces, layout, { responsive: true, displaylogo: false });
+  await (window as any).OpticsChart.render(containerElement, traces, layout, { responsive: true, displaylogo: false });
 }
 
 function readStoredNumber(key: string, fallback: number, allowed?: number[]): number {
@@ -583,7 +597,7 @@ function clampNumber(value: unknown, fallback: number, min: number, max = Infini
 function ProgressBar({ value, text }: { value: number; text: string }) {
   return (
     <div className="analysis-window-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(value)}>
-      <div className="analysis-window-progress__label"><span>{Math.round(value)}%</span><span>{text}</span></div>
+      <div className="analysis-window-progress__label"><span>{Math.round(value)}%</span><span>{analysisProgress(text)}</span></div>
       <div className="analysis-window-progress__track"><div className="analysis-window-progress__value" style={{ width: `${value}%` }} /></div>
     </div>
   );
@@ -599,41 +613,42 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
 
   const [surfaceOptions, setSurfaceOptions] = useState<SurfaceOption[]>([]);
   const [surfaceId, setSurfaceId] = useState('');
-  const [spotRayCount, setSpotRayCount] = useState(101);
+  const [spotRayCount, setSpotRayCount] = useRayCount(101);
   const [spotRingCount, setSpotRingCount] = useState(10);
   const [spotPattern, setSpotPattern] = useState<'annular' | 'grid'>('annular');
 
-  const [sphericalRayCount, setSphericalRayCount] = useState(100);
+  const [sphericalRayCount, setSphericalRayCount] = useRayCount(100);
   const [referenceFocusMode, setReferenceFocusMode] = useState<'primary-paraxial' | 'current-paraxial' | 'chief-ray'>('current-paraxial');
 
   const [lateralRange, setLateralRange] = useState(0.04);
-  const [lateralPointCount, setLateralPointCount] = useState(41);
-  const [lateralRayCount, setLateralRayCount] = useState(101);
+  const [lateralPointCount, setLateralPointCount] = useSamplingDefault<number>('fields',41);
+  const [lateralRayCount, setLateralRayCount] = useRayCount(101);
   const [lateralRingCount, setLateralRingCount] = useState(30);
   const [lateralChiefRay, setLateralChiefRay] = useState<'stop-center' | 'beam-centroid'>('stop-center');
   const [lateralSmoothN, setLateralSmoothN] = useState(0);
 
-  const [transverseRayCount, setTransverseRayCount] = useState(21);
-  const [opdFanGridSize, setOpdFanGridSize] = useState(() => readStoredNumber('coopt.opdFan.gridSize', 129, [33, 65, 129]));
+  const [transverseRayCount, setTransverseRayCount] = useRayCount(21);
+  const [opdFanGridSize, setOpdFanGridSize] = useSamplingDefault<number>('pupil', 129, n => Math.min(513,n+1));
+  const [integratedFields,setIntegratedFields] = useSamplingDefault<number | null>('fields',null);
+  const [integratedRays,setIntegratedRays] = useSamplingDefault<number | null>('rays',null);
   const [opdFanScale, setOpdFanScale] = useState(() => readStoredNumber('coopt.opdFan.scaleWaves', 1));
 
   const [throughFocusWavelength, setThroughFocusWavelength] = useState<'all' | 'primary'>('all');
   const [throughFocusDefocus, setThroughFocusDefocus] = useState(0.5);
   const [throughFocusSteps, setThroughFocusSteps] = useState(5);
   const [throughFocusScale, setThroughFocusScale] = useState(100);
-  const [throughFocusRayCount, setThroughFocusRayCount] = useState(101);
+  const [throughFocusRayCount, setThroughFocusRayCount] = useRayCount(101);
   const [throughFocusRingCount, setThroughFocusRingCount] = useState(10);
   const [throughFocusPattern, setThroughFocusPattern] = useState<'annular' | 'grid'>('annular');
 
   useEffect(() => {
-    (window as any).Plotly = (window as any).Plotly || Plotly;
   }, []);
 
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart || typeof ResizeObserver !== 'function') return;
     const observer = new ResizeObserver(() => {
-      try { (window as any).Plotly?.Plots?.resize?.(chart); } catch (_) {}
+      try { (window as any).OpticsChart?.resize?.(chart); } catch (_) {}
     });
     observer.observe(chart);
     return () => observer.disconnect();
@@ -682,8 +697,8 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
     chartRef.current.innerHTML = '';
 
     try {
-      (window as any).Plotly = (window as any).Plotly || Plotly;
       const containerElement = chartRef.current;
+      await preloadRustRayTracingWasm();
 
       if (type === 'spot-diagram') {
         const options = refreshSurfaceOptions();
@@ -761,7 +776,7 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
         }));
       } else if (type === 'integrated-aberration') {
         const { fn } = await waitForAnalysisFunction('showIntegratedAberrationDiagram');
-        await Promise.resolve(fn({ containerElement, onProgress: reportProgress, useActiveConfigSnapshot: true }));
+        await Promise.resolve(fn({ containerElement, onProgress: reportProgress, useActiveConfigSnapshot: true, rayCount: integratedRays && integratedRays >= 9 ? integratedRays : undefined, pointCount: integratedFields ?? undefined }));
       } else if (type === 'transverse-aberration') {
         const { fn } = await waitForAnalysisFunction('showTransverseAberrationDiagram');
         const profileTransverse = (() => {
@@ -783,10 +798,9 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
         }));
       } else if (type === 'opd-fan') {
         const { fn } = await waitForAnalysisFunction('showOpticalPathDifferenceFan');
-        const gridSize = [33, 65, 129].includes(Number(opdFanGridSize)) ? Number(opdFanGridSize) : 129;
+        const gridSize = fanGridOptions.includes(Number(opdFanGridSize)) ? Number(opdFanGridSize) : 129;
         const aberrationScaleWaves = Math.max(0.001, Number(opdFanScale) || 1);
         try {
-          localStorage.setItem('coopt.opdFan.gridSize', String(gridSize));
           localStorage.setItem('coopt.opdFan.scaleWaves', String(aberrationScaleWaves));
         } catch (_) {}
         await Promise.resolve(fn({ containerElement, gridSize, aberrationScaleWaves, onProgress: reportProgress }));
@@ -821,6 +835,8 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
     }
   }, [
     busy,
+    integratedFields,
+    integratedRays,
     lateralChiefRay,
     lateralPointCount,
     lateralRange,
@@ -870,8 +886,7 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
     };
   }, [runAnalysis, type]);
 
-  const showCommandbar = type !== 'integrated-aberration';
-  const actionLabel = busy ? 'Calculating…' : 'Show';
+  const actionLabel = uiText(busy ? 'Calculating…' : 'Show');
   const actionTitle = type === 'spot-diagram'
     ? 'Show spot diagram'
     : type === 'magnification-chromatic-aberration'
@@ -890,15 +905,23 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
 
   return (
     <div className="analysis-window-page" data-analysis-kind={type}>
-      {commandView && !showCommandbar && <button hidden type="button" data-coopt-action="calculate" disabled={busy} onClick={() => trackAnalysisRun(runAnalysis())} />}
-      {showCommandbar ? (
         <div className="analysis-window-commandbar">
+          {type === 'integrated-aberration' && <label className="analysis-window-field">
+            <span>{uiText('Rays')}</span>
+            <input type="number" min={9} placeholder={uiText('Default')} value={integratedRays ?? ''}
+              onChange={e=>setIntegratedRays(e.target.value ? Number(e.target.value) : null)} />
+          </label>}
+          {type === 'integrated-aberration' && <label className="analysis-window-field">
+            <span>{uiText('Field samples')}</span>
+            <input type="number" min={3} max={21} placeholder={uiText('Default')} value={integratedFields ?? ''}
+              onChange={e=>setIntegratedFields(e.target.value ? Number(e.target.value) : null)} />
+          </label>}
           {type === 'spot-diagram' ? (
             <>
               <label className="analysis-window-field"><span>{uiText("Surf")}</span>
                 <select value={surfaceId} onChange={(event) => setSurfaceId(event.target.value)} aria-label={uiText("Surf")}>
                   {!surfaceOptions.length ? <option value="">{uiText("Select Surf")}</option> : null}
-                  {surfaceOptions.map((option) => <option key={`${option.surfaceId}-${option.rowIndex ?? ''}`} value={option.surfaceId}>{option.label}</option>)}
+                  {surfaceOptions.map((option) => <option key={`${option.surfaceId}-${option.rowIndex ?? ''}`} value={option.surfaceId}>{analysisCaption(option.label)}</option>)}
                 </select>
               </label>
               <details className="analysis-window-options"><summary>{uiText("Options")}</summary><div className="analysis-window-options__panel">
@@ -944,7 +967,7 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
           {type === 'opd-fan' ? (
             <>
               <details className="analysis-window-options"><summary>{uiText("Options")}</summary><div className="analysis-window-options__panel">
-                <AnalysisGridSamplingField value={opdFanGridSize} options={[33, 65, 129]} onValueChange={(value) => setOpdFanGridSize(Number(value))} />
+                <AnalysisGridSamplingField value={opdFanGridSize} options={fanGridOptions} onValueChange={(value) => setOpdFanGridSize(Number(value))} />
                 <label className="analysis-window-field"><span>{uiText("Aberration scale (± waves)")}</span><input type="number" min={0.001} step={0.01} value={opdFanScale} onChange={(event) => setOpdFanScale(Number(event.target.value))} /></label>
                 <span className="analysis-window-status">{uiText("Entrance pupil / image-point reference sphere / raw OPD")}</span>
               </div></details>
@@ -965,13 +988,11 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
             </>
           ) : null}
 
-          <button className="analysis-window-primary-action" type="button" title={actionTitle} data-coopt-action="calculate" onClick={() => trackAnalysisRun(runAnalysis())} disabled={busy || (type === 'spot-diagram' && !selectedSurface)}>{actionLabel}</button>
+          <button className="analysis-window-primary-action" type="button" title={actionTitle && uiText(actionTitle)} data-coopt-action="calculate" onClick={() => trackAnalysisRun(runAnalysis())} disabled={busy || (type === 'spot-diagram' && !selectedSurface)}>{actionLabel}</button>
         </div>
-      ) : null}
-
       {(busy || !!progressText) ? <ProgressBar value={progress} text={progressText || 'Working...'} /> : null}
       <div className="analysis-window-result">
-        {error ? <div className="analysis-window-error">{error}</div> : null}
+        {error ? <div className="analysis-window-error">{uiText(error)}</div> : null}
         <div className="analysis-window-chart" ref={chartRef} />
       </div>
     </div>

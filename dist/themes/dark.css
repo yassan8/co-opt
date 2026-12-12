@@ -1,0 +1,214 @@
+/* Shared chrome for React workspaces and same-origin analysis popups. Data images
+   and plotted trace colours remain in the optical calculation's colour space. */
+html.dark-mode {
+  color-scheme: dark;
+  --ui-bg: #101822;
+  --ui-panel: #192331;
+  --ui-raised: #223043;
+  --ui-hover: #2c4059;
+  --ui-selected: #244567;
+  --ui-line: #435267;
+  --ui-fg: #e0e8f2;
+  --ui-dim: #b2c1d2;
+  --ui-link: #99caff;
+  --ui-warning-bg: #362c1d;
+  --ui-error-bg: #39242b;
+  --ui-error-fg: #ffb5b7;
+  --ray-background: #192331;
+  --ray-rule: #dce5f2;
+  background: var(--ui-bg);
+}
+html.dark-mode body.dark-mode {
+  background: var(--ui-bg);
+  color: var(--ui-fg);
+}
+html.dark-mode body :is(.win-mdi-body,.win-mdi-desktop,.app-shell,.app-shell__workspace,
+  .render-window-page,.coherent-signal-page,.image-simulation-content,.tolerance-page,
+  .settings-page,.analysis-window-page,.win-mdi-content,.app-shell__tabBody) {
+  background: var(--ui-bg);
+  color: var(--ui-fg);
+}
+html.dark-mode body :is(.win-mdi-window,.win-tree-panel,.win-menubar,.app-shell__menuPanel,
+  .settings-page__content,.analysis-window-canvas,.analysis-window-result,.analysis-window-chart,
+  .window-commandbar,.analysis-window-commandbar,.render-options-panel,.render-surface-colors-panel,
+  .window-action-menu__panel,.analysis-window-options__panel,.tolerance-section,.tolerance-setup,
+  .tolerance-results,.coherent-signal-commandbar,.coherent-signal-result-card,
+  .coherent-signal-target-summary,.broadband-settings,dialog,.command-workspace,.command-editor,
+  .command-completion,.command-prescription table,.command-reference__entry,
+  .system-section-window-fit,.configuration-section,.source-section,.object-section,
+  .literature-import-panel,.glass-search-table,.config-order-list,.config-info) {
+  background: var(--ui-panel);
+  border-color: var(--ui-line);
+  color: var(--ui-fg);
+}
+html.dark-mode body :is(.win-mdi-titlebar,.win-tree-panel-header,.win-tree-beta,.win-tree-subgroup-label.is-open,
+  .command-workspace__header,.command-workspace__context,.command-workspace__footer,
+  .command-workspace__logTools,.command-workspace__recent-output,.command-workspace__log,
+  .command-prescription thead th,.command-prescription tbody th,.tolerance-metric,
+  .tolerance-table th,.glass-search-table th,.config-order-row,.render-window-commandbar) {
+  background: var(--ui-raised);
+  border-color: var(--ui-line);
+  color: var(--ui-fg);
+}
+html.dark-mode body :is(.win-tree-section-header,.win-tree-group-label,.win-tree-subgroup-label,
+  .win-tree-leaf,.win-tree-collapse-button,.win-mdi-title,.win-tree-caret,
+  .win-menubar .app-shell__menuItem,.win-menubar .app-shell__menuSummary,.win-menubar .app-shell__menuAction,
+  .settings-section-title,.settings-subtitle,.command-workspace__tabs button,.command-prescription td button,
+  .coherent-signal-page strong,.coherent-signal-page h2,.coherent-signal-page h3,.tolerance-page h2,
+  .tolerance-page h3,.tolerance-metric strong,.broadband-settings summary,.broadband-settings h3) {
+  color: var(--ui-fg);
+}
+html.dark-mode body .win-menubar :is(.app-shell__menuItem,.app-shell__menuSummary,.app-shell__menuAction),
+html.dark-mode body .win-tree-leaf { background: transparent; }
+html.dark-mode body :is(.win-mdi-titlebar.is-focused,.win-tree-leaf.is-active,.win-tree-leaf.is-open,
+  .win-tree-subgroup-label:hover,.win-tree-leaf:hover,.win-tree-collapse-button:hover,
+  .win-menubar .is-open > .app-shell__menuSummary,.win-menubar .app-shell__menuAction:hover,
+  .win-menubar .app-shell__menuSummary:hover,.win-menubar .app-shell__menuItem:hover,
+  .config-order-row.active,.command-completion > button.is-selected,
+  .command-prescription tr.is-selected > :is(th,td),.window-segmented-control [aria-pressed="true"]) {
+  background: var(--ui-selected);
+  color: #f1f6ff;
+}
+html.dark-mode body :is(.win-menubar hr,.win-mdi-titlebar,.win-tree-panel,.command-workspace__partial,
+  .command-prescription td,.command-prescription th,.command-editor,.command-history button,.tolerance-table td) {
+  border-color: var(--ui-line);
+}
+html.dark-mode body :is(.settings-section-help,.settings-note,.command-workspace__empty,.command-workspace__partial,
+  .command-history span,.command-history small,.command-prescription__summary,.command-prescription p,
+  .command-reference__list span,.command-reference__list small,.command-reference__warning,.command-reference details,
+  .command-completion span,.command-editor__prompt,.command-workspace__context,.command-workspace__footer,
+  .image-simulation-empty,.image-simulation-options__note,.render-window-status,.configuration-note,
+  .broadband-settings p,.broadband-settings small,.analysis-window-status) { color: var(--ui-dim); }
+html.dark-mode body :is(.command-reference code,.command-history code,.command-completion code,
+  .command-workspace__tabs button[aria-selected="true"],.command-prescription__stop,a) { color: var(--ui-link); }
+html.dark-mode body :is(.command-editor textarea,.command-reference input,.broadband-settings :is(select,input,textarea),
+  .glass-search-table :is(input,select),.analysis-window-options__panel :is(select,input),
+  .settings-field-row select,.window-inline-field select) {
+  background: var(--ui-bg); color: var(--ui-fg); border-color: var(--ui-line);
+}
+html.dark-mode body .command-prescription tbody :is(tr,td) { background: var(--ui-panel); color: var(--ui-fg); }
+html.dark-mode body .command-workspace { --cw-bg:var(--ui-panel); --cw-surface:var(--ui-raised); --cw-border:var(--ui-line); --cw-text:var(--ui-fg); --cw-muted:var(--ui-dim); --cw-accent:var(--ui-link); }
+html.dark-mode body .coherent-signal-page { --signal-border:var(--ui-line); --signal-muted:var(--ui-dim); --signal-surface:var(--ui-panel); --signal-soft:var(--ui-raised); }
+html.dark-mode body .tolerance-page { --tol-border:var(--ui-line); --tol-text-soft:var(--ui-dim); --tol-soft:var(--ui-raised); }
+html.dark-mode body .render-window-page #threejs-canvas-container { background: var(--ray-background); }
+html.dark-mode body .render-window-page canvas { background-color: transparent; }
+html.dark-mode body .command-workspace button:hover:enabled { background: var(--ui-hover); color: var(--ui-fg); }
+html.dark-mode body .command-workspace__line.is-error { color: #ffa9a9; }
+html.dark-mode body .command-workspace__line.is-command { color: var(--ui-link); }
+html.dark-mode body .command-workspace__line.is-result { color: var(--ui-fg); }
+html.dark-mode body .win-statusbar { background: var(--ui-panel); color: var(--ui-dim); border-color: var(--ui-line); }
+html.dark-mode body :is(.settings-field-row > span,.analysis-window-field > span,.command-workspace__context strong,
+  .command-workspace__line.is-notice,.win-statusbar-pane) { color: var(--ui-dim); }
+html.dark-mode body .command-prescription :is(th,td) button,
+html.dark-mode body .command-workspace__tabs button { background: transparent; }
+html.dark-mode .win-mdi-titlebar {
+  --mdi-action-hover: #ffffff1f;
+  --mdi-action-active: #ffffff36;
+}
+
+
+
+/* Standalone, document-written analysis windows share these controls. */
+html.dark-mode body:is(.coopt-analysis-window,.coopt-legacy-window) :is(.controls,.content,.panel,.card,.toolbar,.note,.help,fieldset,table,th,td,pre) {
+  background-color: var(--ui-panel); border-color: var(--ui-line); color: var(--ui-fg);
+}
+html.dark-mode body.coopt-legacy-window :is(button,select,input:not([type="color"]),textarea,summary) {
+  background-color: var(--ui-raised); border-color: var(--ui-line); color: var(--ui-fg);
+}
+html.dark-mode body.coopt-legacy-window :is(.hint,.title,h1,h2,h3) { color: var(--ui-fg); }
+html.dark-mode body.coopt-legacy-window :is(#plot-container,.info-panel),
+html.dark-mode body :is(.ai-panel,.ai-panel-header,.ai-input-area,.ai-chat-history,.ai-message-assistant,.ai-settings-modal) {
+  background: var(--ui-panel); border-color: var(--ui-line); color: var(--ui-fg);
+}
+html.dark-mode body :is(.ai-message-user,.ai-message-content,.ai-panel textarea) {
+  background: var(--ui-raised); color: var(--ui-fg);
+}
+
+/* The editors render their own tables and controls inside each MDI window. */
+html.dark-mode :is(#table-source,#table-object) thead,
+html.dark-mode #table-system-requirements .sr-table thead th {
+  background: var(--ui-raised) !important;
+  color: var(--ui-fg);
+  border-color: var(--ui-line) !important;
+}
+html.dark-mode #table-system-requirements .sr-table td,
+html.dark-mode #table-system-requirements .sr-inline-editor {
+  background: var(--ui-panel);
+  border-color: var(--ui-line);
+  color: var(--ui-fg);
+}
+html.dark-mode #table-system-requirements .sr-table :is(input,select,textarea) {
+  background: var(--ui-bg) !important;
+  color: var(--ui-fg) !important;
+  border-color: var(--ui-line) !important;
+}
+html.dark-mode #table-system-requirements .sr-table tbody tr:is(.sr-selected,:hover) td,
+html.dark-mode #table-system-requirements .sr-table tbody tr.sr-selected div {
+  background-color: var(--ui-selected);
+}
+html.dark-mode #table-system-requirements :is(.requirements-react-field > span,.sr-summary) {
+  color: var(--ui-dim);
+}
+html.dark-mode #design-intent-toolbar :is(button:not(.di-primary-button),.di-more-actions > summary),
+html.dark-mode .literature-import-panel :is(button,.literature-import-panel__fileButton) {
+  background: var(--ui-raised);
+  color: var(--ui-fg);
+  border-color: var(--ui-line);
+}
+html.dark-mode #design-intent-toolbar :is(button:not(:disabled),summary):hover,
+html.dark-mode .literature-import-panel :is(button:not(:disabled),.literature-import-panel__fileButton):hover {
+  background: var(--ui-hover);
+}
+html.dark-mode body :is(.di-system-legacy-note,.literature-import-panel__step,.literature-import-panel__empty,
+  .literature-import-panel__status,.literature-import-panel__chips > *,
+  .coopt-legacy-window .metric,.coopt-legacy-window .tuning-params,.coopt-legacy-window .log) {
+  background: var(--ui-panel);
+  border-color: var(--ui-line);
+  color: var(--ui-fg);
+}
+html.dark-mode .di-system-legacy-note { border-left-color: #dda949; }
+html.dark-mode .di-system-legacy-note strong { color: #f4cb84; }
+html.dark-mode body :is(.di-system-workflow b,.literature-import-panel__stepNumber,
+  .optimize-progress-status:not(.is-running,.is-complete,.is-error),.coopt-legacy-window .progress-bar) {
+  background: var(--ui-raised);
+  color: var(--ui-fg);
+}
+html.dark-mode .literature-import-panel :is(h3,h4,label,summary,.literature-import-panel__fileButton span),
+html.dark-mode .coopt-legacy-window .metric-value { color: var(--ui-fg); }
+html.dark-mode .literature-import-panel :is(p,small,.literature-import-panel__hint,.literature-import-panel__field > span),
+html.dark-mode .coopt-legacy-window .metric-label { color: var(--ui-dim); }
+html.dark-mode .literature-import-panel :is(input:not([type="file"]),textarea,select) {
+  background: var(--ui-bg); color: var(--ui-fg); border-color: var(--ui-line);
+}
+/* Progress and settings markup in detached windows comes with inline light styles. */
+html.dark-mode .coopt-legacy-window :is([id$="-progress-wrapper"],#popup-opd-fan-progress,#opt-sparkline-wrap) {
+  background: var(--ui-raised) !important; color: var(--ui-fg) !important; border-color: var(--ui-line) !important;
+}
+html.dark-mode .coopt-legacy-window .controls :is(select,input:not([type="color"],[type="checkbox"],[type="radio"])) {
+  background: var(--ui-bg) !important; color: var(--ui-fg) !important; border-color: var(--ui-line) !important;
+}
+
+.config-create-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+html.dark-mode .config-create-form :is(input,button),
+html.dark-mode .literature-import-panel .literature-import-panel__inlineControl :is(button,input),
+html.dark-mode .literature-import-panel :is(textarea,select,.literature-import-panel__importRow button) {
+  background: var(--ui-raised); color: var(--ui-fg); border-color: var(--ui-line);
+}
+html.dark-mode .literature-import-panel :is(.literature-import-panel__advanced,.literature-import-panel__advancedBody,.literature-import-panel__importRow) {
+  background: var(--ui-panel); border-color: var(--ui-line); color: var(--ui-fg);
+}
+html.dark-mode .literature-import-panel :is(.literature-import-panel__grid label span,.literature-import-panel__importRow > span) { color: var(--ui-dim); }
+
+html.dark-mode .system-text-window,
+html.dark-mode .system-text-window__commandRow {
+  background: var(--ui-panel);
+  color: var(--ui-fg);
+  border-color: var(--ui-line);
+}
+html.dark-mode .system-text-window__log,
+html.dark-mode .system-text-window__input {
+  background: var(--ui-bg);
+  color: var(--ui-fg);
+  border-color: var(--ui-line);
+}
+html.dark-mode .system-text-window__label { color: var(--ui-fg); }

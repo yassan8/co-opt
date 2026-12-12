@@ -1,27 +1,20 @@
-declare const Plotly: any;
+import { wavelengthColor as getWavelengthColor } from '../../src/shared/spectral-color.ts';
+declare const OpticsChart: any;
 
 function resolvePlotTarget(target) {
     if (typeof target === 'string') {
         const el = document.getElementById(target);
-        const plotly = el?.ownerDocument?.defaultView?.Plotly || (typeof Plotly !== 'undefined' ? Plotly : null);
-        return { element: el, plotly, isElement: false, id: target };
+        const chartApi = el?.ownerDocument?.defaultView?.OpticsChart || (typeof OpticsChart !== 'undefined' ? OpticsChart : null);
+        return { element: el, chartApi, isElement: false, id: target };
     }
     if (target && typeof target === 'object') {
         const el = target;
-        const plotly = el?.ownerDocument?.defaultView?.Plotly || (typeof Plotly !== 'undefined' ? Plotly : null);
-        return { element: el, plotly, isElement: true, id: null };
+        const chartApi = el?.ownerDocument?.defaultView?.OpticsChart || (typeof OpticsChart !== 'undefined' ? OpticsChart : null);
+        return { element: el, chartApi, isElement: true, id: null };
     }
-    return { element: null, plotly: null, isElement: false, id: null };
+    return { element: null, chartApi: null, isElement: false, id: null };
 }
 
-function getWavelengthColor(wavelength) {
-    if (wavelength < 0.45) return '#8B00FF';
-    if (wavelength < 0.495) return '#0000FF';
-    if (wavelength < 0.57) return '#00AA00';
-    if (wavelength < 0.59) return '#9ACD32';
-    if (wavelength < 0.62) return '#FF8800';
-    return '#FF0000';
-}
 
 function sanitizeLcaSeries(displacements: any[], fieldValues: any[]) {
     const n = Math.min(Array.isArray(displacements) ? displacements.length : 0, Array.isArray(fieldValues) ? fieldValues.length : 0);
@@ -223,9 +216,9 @@ export function plotMagnificationChromaticAberration(data, targetDivId = 'magnif
         ]
     };
 
-    const { element, plotly, isElement, id } = resolvePlotTarget(targetDivId);
-    if (!plotly) {
-        console.warn('Plotly not available; cannot plot magnification chromatic aberration');
+    const { element, chartApi, isElement, id } = resolvePlotTarget(targetDivId);
+    if (!chartApi) {
+        console.warn('OpticsChart not available; cannot plot magnification chromatic aberration');
         return false;
     }
 
@@ -243,9 +236,9 @@ export function plotMagnificationChromaticAberration(data, targetDivId = 'magnif
         layout.autosize = true;
         delete layout.width;
         delete layout.height;
-        plotly.newPlot(element, traces, layout, config);
+        chartApi.render(element, traces, layout, config);
     } else if (id) {
-        plotly.newPlot(id, traces, layout, config);
+        chartApi.render(id, traces, layout, config);
     }
 
     return true;

@@ -6904,6 +6904,9 @@ export async function runNativeDistortion(
     // image height to its paraxial field angle. Keep ImageHeight on this single,
     // continuity-aware path instead of mixing render-ray fallback branches.
     const allowDirectWasmDistortion = distortionMetric === "chief-ray";
+    // The paraxial trace needs physical indices. Catalog names alone leave a
+    // powered lens looking afocal and incorrectly force the spot fallback.
+    const distortionRows = enrichRowsWithResolvedRindex(opticalSystemRows, wavelength);
 
     // Prefer direct distortion WASM export when available.
     let directWasmError: string | null = null;
@@ -6914,7 +6917,7 @@ export async function runNativeDistortion(
         const wasmApi = await preloadRustRayTracingWasm();
         if (wasmApi && typeof wasmApi.run_native_distortion_wasm_json === "function") {
           const wasmReq = {
-            opticalSystemRows,
+            opticalSystemRows: distortionRows,
             sourceRows,
             objectRows: inputObjectRows,
             fieldSamples,
@@ -7015,7 +7018,7 @@ export async function runNativeDistortion(
                 try {
                   emitProgress(12 + (i / Math.max(1, unresolvedIndices.length)) * 36, "Distortion: recovering direct chief-ray fields...");
                   const oneReq = {
-                    opticalSystemRows,
+                    opticalSystemRows: distortionRows,
                     sourceRows,
                     objectRows: inputObjectRows,
                     fieldSamples: [sample],
@@ -7712,7 +7715,7 @@ export async function runNativeDistortion(
         if (wasmApi && typeof wasmApi.run_native_distortion_wasm_json === "function") {
           const unresolvedFieldSamples = unresolvedFieldIndices.map((index) => fieldSamples[index]);
           const wasmReq = {
-            opticalSystemRows,
+            opticalSystemRows: distortionRows,
             sourceRows,
             objectRows: inputObjectRows,
             fieldSamples: unresolvedFieldSamples,

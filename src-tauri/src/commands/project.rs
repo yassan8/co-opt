@@ -9,7 +9,7 @@ pub struct DefaultProjectResponse {
 
 #[tauri::command]
 pub fn load_default_project() -> Result<DefaultProjectResponse, String> {
-    let raw = include_str!("../../../Examples/default-load.json");
+    let raw = include_str!("../../../Examples/JPA1981042208_ex1.json");
     let project: Value = serde_json::from_str(raw)
         .map_err(|e| format!("failed to parse embedded default project json: {e}"))?;
     Ok(DefaultProjectResponse { project })

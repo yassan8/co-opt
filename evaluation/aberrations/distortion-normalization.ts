@@ -1,3 +1,4 @@
+import { getRustRayTracingWasmSync } from '../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
 export type DistortionGridMapLike = {
   gridSize: number;
   idealX: number[];
@@ -86,6 +87,20 @@ export function fitDistortionAffineReference(map: DistortionGridMapLike): Distor
     samples.push({ x, y, realX, realY });
   }
   if (samples.length < 3 || !(maxAbsX > 1e-12) || !(maxAbsY > 1e-12)) return { ...IDENTITY_AFFINE };
+
+  const fit = getRustRayTracingWasmSync()?.distortion_affine;
+  if (fit) {
+    const points = new Float64Array(samples.length * 4);
+    samples.forEach(({x, y, realX, realY}, i) => points.set([x, y, realX, realY], i*4));
+    const coeff = fit(points);
+    if (coeff.length !== 7) return { ...IDENTITY_AFFINE, sampleCount: coeff[0] ?? 0 };
+    const [sampleCount, m00, m01, m10, m11, tx, ty] = coeff;
+    const determinant = m00 * m11 - m01 * m10;
+    const size = Math.max(1e-12, Math.abs(m00), Math.abs(m01), Math.abs(m10), Math.abs(m11));
+    const valid = coeff.every(Number.isFinite) && Number.isFinite(determinant)
+      && Math.abs(determinant) > size * size * 1e-9;
+    return { sampleCount, m00, m01, m10, m11, tx, ty, determinant, valid };
+  }
 
   const localSamples = samples
     .map((sample) => ({
@@ -183,6 +198,19 @@ export function normalizeDistortionMapsToReference<T extends DistortionGridMapLi
 export function normalizeDistortionSeriesLinearReference<T extends DistortionSeriesLike>(series: T): T {
   const ideal = Array.isArray(series?.idealHeights) ? series.idealHeights : [];
   const real = Array.isArray(series?.realHeights) ? series.realHeights : [];
+  const reduce = getRustRayTracingWasmSync()?.distortion_series;
+  if (reduce) {
+    const encode = (v: number | null) => finiteNumberOrNull(v) ?? NaN;
+    const result = reduce(Float64Array.from(ideal, encode), Float64Array.from(real, encode));
+    if (!result.length) return series;
+    const distortion = ideal.map((_, i) => finiteNumberOrNull(result[3+2*i]));
+    return {
+      ...series, idealHeights: ideal.map((_, i) => finiteNumberOrNull(result[2+2*i])), distortion,
+      distortionPercent: distortion.map(v => v === null ? null : v*100),
+      meta: { ...series.meta, distortionLinearReferenceScale: result[0], distortionLinearReferenceOffset: result[1],
+        distortionReferenceMode: 'local-chief-ray-linear' },
+    };
+  }
   const count = Math.min(ideal.length, real.length);
   const samples: Array<{ ideal: number; real: number }> = [];
   let intercept = 0;

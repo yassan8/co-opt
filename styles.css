@@ -4283,17 +4283,7 @@ button:active {
     box-shadow: 0 2px 4px rgba(0,102,204,0.2);
 }
 
-/* PSF Plot.ly container styles */
-.js-plotly-plot .modebar {
-    opacity: 0;
-    transition: opacity 120ms ease;
-}
-
-.js-plotly-plot:hover .modebar {
-    opacity: 1;
-}
-
-#psf-plotly-container {
+#psf-chart-container {
     width: 100%;
     min-width: 800px;
     height: 600px;
@@ -4305,7 +4295,7 @@ button:active {
     overflow: auto;
 }
 
-#psf-plotly-container.active {
+#psf-chart-container.active {
     display: block;
 }
 
@@ -4318,9 +4308,9 @@ button:active {
     gap: 15px;
 }
 
-/* Canvas and Plot.ly container alignment */
+/* Canvas and OpticsChart container alignment */
 #psf-canvas,
-#psf-plotly-container {
+#psf-chart-container {
     border: 1px solid #ddd;
     border-radius: 5px;
     background-color: #ffffff;
@@ -8010,7 +8000,7 @@ body.dark-mode #design-intent-container .block-inspector {
 
 .analysis-window-psf-content {
     display: grid;
-    grid-template-columns: 190px minmax(0, 1fr);
+    grid-template-columns: 238px minmax(0, 1fr);
     flex: 1 1 auto;
     min-height: 0;
     overflow: hidden;
@@ -12017,3 +12007,89 @@ html.dark-mode body .requirement-rationale textarea { background-color: var(--ui
     text-decoration: underline;
     text-underline-offset: 3px;
 }
+
+/* Analysis windows share the same controls, labels and numeric text. */
+.analysis-window-page {
+  --analysis-size: 13px;
+  --analysis-label: 12px;
+  --analysis-height: 32px;
+  font-size: var(--analysis-size);
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+.analysis-window-page .analysis-window-commandbar {
+  gap: 8px 10px;
+  padding: 8px 12px;
+  align-items: flex-end;
+  flex: none;
+  flex-wrap: wrap;
+}
+.analysis-window-page .analysis-window-field { gap: 4px; max-width: 100%; }
+.analysis-window-page .analysis-window-field > span,
+.analysis-window-page :is(.analysis-window-progress__label,.tolerance-progress,.analysis-window-status,.analysis-window-error,
+  .analysis-window-psf-diagnostic,.analysis-window-toggle,.tolerance-metric > span,.tolerance-metric small,
+  .multi-field-psf-status,.image-simulation-summary small,.plane-paths th) {
+  font-size: var(--analysis-label);
+  line-height: 1.4;
+  letter-spacing: normal;
+}
+.analysis-window-page .analysis-window-field > span { font-weight: 550; }
+.analysis-window-page :is(input,select,button,summary,table,.analysis-window-psf-stats,.analysis-window-opd-stats,.plane-signal) {
+  font-family: var(--coopt-ui-font);
+  font-size: var(--analysis-size);
+}
+.analysis-window-page :is(.analysis-window-commandbar,.analysis-window-options__panel,.scan-bar,.tolerance-add-controls)
+  :is(input:not([type="checkbox"],[type="radio"],[type="range"],[type="color"],[type="file"]),select,button,summary) {
+  height: var(--analysis-height);
+  box-sizing: border-box;
+  border-radius: 6px;
+}
+.analysis-window-page .analysis-window-commandbar :is(button,summary) { white-space: nowrap; }
+.analysis-window-page .analysis-window-field :is(input,select) { min-width: 0; }
+.analysis-window-page .analysis-window-options__panel { max-width: calc(100vw - 20px); box-sizing: border-box; }
+.analysis-window-page :is(.analysis-window-psf-stats,.analysis-window-opd-stats) h4 {
+  font-size: 14px;
+  font-weight: 600;
+  margin: 0 0 10px;
+}
+.analysis-window-page .analysis-window-psf-stats .stats-table td { padding: 4px 0; font-size: var(--analysis-label); }
+.analysis-window-page--glass-map .analysis-window-commandbar {
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--analysis-label);
+  min-height: 40px;
+}
+.analysis-window-page--glass-map .analysis-window-status {
+  flex: none;
+  max-width: none;
+  padding: 6px 12px;
+  margin: 0;
+}
+.analysis-sampling-settings .settings-field-row :is(input,select) {
+  box-sizing: border-box;
+  width: min(190px,48%);
+  height: 32px;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid #bbc9dd;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  padding: 0 8px;
+}
+.analysis-sampling-settings .settings-field-row { display:flex; align-items:center; justify-content:space-between; margin: 6px 0; }
+.analysis-sampling-settings option { background: Canvas; color: CanvasText; }
+
+.analysis-window-page .coherent-signal-control > span,
+.analysis-window-page .coherent-signal-title span,
+.analysis-window-page .tolerance-metric > span,
+.analysis-window-page .image-simulation-summary > span > small { font-size:var(--analysis-label); }
+.analysis-window-page .coherent-signal-controls :is(select,button),
+.analysis-window-page .tolerance-commandbar :is(select,button) {
+  height:var(--analysis-height);
+  font-size:var(--analysis-size);
+}
+.analysis-window-page .coherent-signal-title strong {font-size:14px;}
+.analysis-window-page--system-data #system-data { font-size:13px; line-height:1.5; }
+
+.analysis-window-page[data-analysis-kind="integrated-aberration"] .analysis-window-field input {width: 125px;}

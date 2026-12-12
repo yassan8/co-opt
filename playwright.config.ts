@@ -3,7 +3,7 @@ import { defineConfig } from '@playwright/test';
 const externalBaseUrl = process.env.COOPT_E2E_BASE_URL?.trim();
 const baseURL = externalBaseUrl
   ? `${externalBaseUrl.replace(/\/+$/, '')}/`
-  : 'http://127.0.0.1:4178/co-opt/';
+  : 'http://127.0.0.1:5176/co-opt/';
 
 export default defineConfig({
   testDir: './tests',
@@ -26,8 +26,8 @@ export default defineConfig({
   webServer: externalBaseUrl
     ? undefined
     : {
-        command: 'npm run dev -- --host 127.0.0.1 --port 4178',
-        url: 'http://127.0.0.1:4178/co-opt/',
+        command: 'npm run dev',
+        url: 'http://127.0.0.1:5176/co-opt/',
         reuseExistingServer: !process.env.CI,
         timeout: 120_000,
       },

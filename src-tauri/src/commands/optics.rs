@@ -1313,6 +1313,8 @@ pub struct NativeGridDistortionResponse {
 #[serde(rename_all = "camelCase")]
 pub struct NativeMagnificationChromaticAberrationRequest {
     pub optical_system_rows: Vec<Value>,
+    pub ray_count: Option<u32>,
+    pub ring_count: Option<u32>,
     #[serde(default)]
     pub source_rows: Vec<Value>,
     pub surface_index: Option<usize>,
@@ -1389,7 +1391,7 @@ pub fn optics_echo(req: OpticsEchoRequest) -> Result<OpticsEchoResponse, String>
 pub fn run_raytrace_preview(
     req: RaytracePreviewRequest,
 ) -> Result<RaytracePreviewResponse, String> {
-    let traced_rays = req.ray_count.min(50_000);
+    let traced_rays = req.ray_count;
     let rms_spot_um = 0.95 + (req.field_index as f64) * 0.02 + (traced_rays as f64 / 1_000_000.0);
 
     Ok(RaytracePreviewResponse {
@@ -7750,7 +7752,7 @@ pub fn run_native_spherical_aberration(
             estimate_entrance_radius_mm(&rows).clamp(0.1, 500.0)
         }
     };
-    let ray_count = req.ray_count.unwrap_or(51).clamp(2, 2001) as usize;
+    let ray_count = req.ray_count.unwrap_or(51).max(2) as usize;
     let normalized_samples = build_sa_normalized_pupil_samples(ray_count);
 
     let wavelength_mode = req
@@ -8094,7 +8096,7 @@ pub fn run_native_astigmatism(
     .to_string();
     let is_angle_field = infinite_conjugate;
 
-    let traced_rays_req = req.ray_count.unwrap_or(71).clamp(9, 2001) as usize;
+    let traced_rays_req = req.ray_count.unwrap_or(71).max(9) as usize;
     let ring_count = req.ring_count.unwrap_or(10).clamp(1, 64) as usize;
     let pattern_owned = req
         .pattern
@@ -8254,11 +8256,11 @@ pub fn run_native_astigmatism(
         let paraxial = chief_trace.map(|(f, _, _)| f);
 
         let axis_fan_target = if pattern == "cross" {
-            traced_rays_req.saturating_sub(1).clamp(25, 401)
+            traced_rays_req.saturating_sub(1)
         } else {
             ((traced_rays_req as f64).sqrt() * 3.0).round() as usize
         };
-        let axis_fan_target = axis_fan_target.clamp(25, 401);
+        let axis_fan_target = axis_fan_target.max(25);
         let min_axis_hits_for_rms = 5usize;
 
         let mer_fan = select_axis_fan_rays_by_stop_plane_native(
@@ -8608,7 +8610,7 @@ pub fn run_native_transverse_aberration(
     let stop_plane_v = normalize3(stop_rot[1], stop_rot[4], stop_rot[7]);
 
     let ring_count = req.ring_count.unwrap_or(10).clamp(1, 64) as usize;
-    let traced_rays_req = req.ray_count.unwrap_or(51).clamp(9, 10001) as usize;
+    let traced_rays_req = req.ray_count.unwrap_or(51).max(9) as usize;
 
     let pattern_owned = req
         .pattern
@@ -9062,7 +9064,7 @@ pub fn compute_native_transverse_rms_batch(
     let stop_plane_v = normalize3(stop_rot[1], stop_rot[4], stop_rot[7]);
 
     let ring_count = req.ring_count.unwrap_or(10).clamp(1, 64) as usize;
-    let traced_rays_req = req.ray_count.unwrap_or(51).clamp(9, 10001) as usize;
+    let traced_rays_req = req.ray_count.unwrap_or(51).max(9) as usize;
 
     let pattern_owned = req
         .pattern
@@ -10902,14 +10904,10 @@ fn run_native_magnification_chromatic_aberration_impl(
     } else {
         "cross"
     };
-    let lca_ray_count = if beam_averaged_mode { 1001 } else { 101 };
-    let lca_ring_count = if beam_averaged_mode {
-        7
-    } else if stop_center_mode {
-        3
-    } else {
-        1
-    };
+    let lca_ray_count = req.ray_count.filter(|&n| n > 0)
+        .unwrap_or(if beam_averaged_mode { 1001 } else { 101 });
+    let lca_ring_count = req.ring_count.filter(|&n| n > 0)
+        .unwrap_or(if beam_averaged_mode { 7 } else if stop_center_mode { 3 } else { 1 });
     let height_mode = req.height_mode.unwrap_or(false);
     let mirror_sign = distortion_mirror_sign(&rows);
     let finite = !is_infinite_conjugate_native(&rows);

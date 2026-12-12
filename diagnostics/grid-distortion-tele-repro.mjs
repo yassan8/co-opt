@@ -13,7 +13,7 @@ const { warpImageWithDistortion } = await import('../src/app/image-simulation-mo
 globalThis.window = globalThis;
 globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
 
-const input = JSON.parse(fs.readFileSync(new URL('../Examples/default-load.json', import.meta.url), 'utf8'));
+const input = JSON.parse(fs.readFileSync(new URL('../Examples/JPA1981042208_ex1.json', import.meta.url), 'utf8'));
 const tele = input.configurations.configurations.find((configuration) => configuration.name === 'Tele');
 assert.ok(tele, 'Tele configuration is missing');
 

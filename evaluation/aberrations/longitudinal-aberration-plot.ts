@@ -1,13 +1,14 @@
+import { wavelengthColor as getColorForWavelength } from '../../src/shared/spectral-color.ts';
 /**
  * Longitudinal Aberration Plot Module (Spherical Aberration Diagram)
  * 球面収差図プロットモジュール
  * 
- * 球面収差図を Plotly を使用してプロットする
+ * 球面収差図を OpticsChart を使用してプロットする
  * X軸: 縦収差（Longitudinal Aberration）[mm]
  * Y軸: 正規化瞳座標（Normalized Pupil Coordinate）
  */
 
-declare const Plotly: any;
+declare const OpticsChart: any;
 
 /**
  * 球面収差図をプロット
@@ -40,37 +41,16 @@ export function plotLongitudinalAberration(containerId: string, aberrationData: 
     }
 
     const doc = container.ownerDocument || document;
-    const plotly = doc.defaultView?.Plotly || (typeof window !== 'undefined' ? window.Plotly : null);
-    if (!plotly || typeof plotly.newPlot !== 'function') {
-        console.error('❌ Plotly is not available. Please ensure the library is loaded.');
+    const chartApi = doc.defaultView?.OpticsChart || (typeof window !== 'undefined' ? window.OpticsChart : null);
+    if (!chartApi || typeof chartApi.render !== 'function') {
+        console.error('❌ OpticsChart is not available. Please ensure the library is loaded.');
         return;
     }
     
-    // Plotlyトレースを作成
+    // OpticsChartトレースを作成
     const traces = [];
     const axisNotes: string[] = [];
     
-    // 波長に応じた色を取得する関数
-    // 可視光スペクトルに基づいた色分け
-    // g線: 0.4308 μm (430.8 nm) → 青紫
-    // F線: 0.4861 μm (486.1 nm) → 青
-    // d線: 0.5876 μm (587.6 nm) → 明るい黄色（やや黄緑寄り）
-    // C線: 0.6563 μm (656.3 nm) → 赤
-    const getColorForWavelength = (wavelength) => {
-        if (wavelength < 0.45) {
-            return '#8B00FF'; // 青紫（380-450nm）- g線
-        } else if (wavelength < 0.495) {
-            return '#0000FF'; // 青（450-495nm）- F線
-        } else if (wavelength < 0.57) {
-            return '#00FF00'; // 緑（495-570nm）
-        } else if (wavelength < 0.59) {
-            return '#9ACD32'; // 濃い黄緑（570-590nm）- d線
-        } else if (wavelength < 0.62) {
-            return '#FF8800'; // オレンジ（590-620nm）
-        } else {
-            return '#FF0000'; // 赤（620-750nm）- C線
-        }
-    };
     
     // メリジオナル光線のトレース（実線）
     aberrationData.meridionalData.forEach((data, index) => {
@@ -320,26 +300,26 @@ export function plotLongitudinalAberration(containerId: string, aberrationData: 
     };
 
     if (fitToContainer) {
-        // Let Plotly size to the container.
+        // Let OpticsChart size to the container.
         delete layout.width;
         delete layout.height;
         layout.autosize = true;
     }
     
     // プロット実行
-    plotly.newPlot(container, traces, layout, {
+    chartApi.render(container, traces, layout, {
         responsive: !!fitToContainer,
         displayModeBar: true,
         modeBarButtonsToRemove: ['lasso2d', 'select2d'],
         displaylogo: false
     });
 
-    if (fitToContainer && plotly.Plots && typeof plotly.Plots.resize === 'function') {
+    if (fitToContainer && typeof chartApi.resize === 'function') {
         const win = doc.defaultView || window;
-        if (win && !(container as any).__plotlyResizeHandlerAttached) {
-            (container as any).__plotlyResizeHandlerAttached = true;
+        if (win && !(container as any).__chartApiResizeHandlerAttached) {
+            (container as any).__chartApiResizeHandlerAttached = true;
             win.addEventListener('resize', () => {
-                try { plotly.Plots.resize(container); } catch (_) {}
+                try { chartApi.resize(container); } catch (_) {}
             });
         }
     }
@@ -353,7 +333,7 @@ export function plotLongitudinalAberration(containerId: string, aberrationData: 
  * @param {string} containerId - 表示先コンテナID
  */
 export function plotLongitudinalAberrationDiagram(aberrationData, containerId = 'longitudinal-aberration-container') {
-    console.log('🔄 球面収差図表示（Plotly版）');
+    console.log('🔄 球面収差図表示（OpticsChart版）');
     
     plotLongitudinalAberration(containerId, aberrationData, {
         title: 'Spherical Aberration Diagram',
@@ -389,31 +369,10 @@ export function plotSineConditionViolation(containerId: string, aberrationData: 
         return;
     }
     
-    // Plotlyトレースを作成
+    // OpticsChartトレースを作成
     const traces = [];
     let allXValues = [];  // X軸範囲計算用
     
-    // 波長に応じた色を取得する関数（可視光スペクトルに基づく）
-    const getColorForWavelength = (wavelength) => {
-        // 波長(μm)から色を決定
-        // g線: 0.4358μm (435.8nm) → 青紫
-        // F線: 0.4861μm (486.1nm) → 青
-        // d線: 0.5876μm (587.6nm) → 明るい黄色（やや黄緑寄り）
-        // C線: 0.6563μm (656.3nm) → 赤
-        if (wavelength < 0.45) {
-            return '#8B00FF'; // 青紫（g線領域 < 450nm）
-        } else if (wavelength < 0.495) {
-            return '#0000FF'; // 青（F線領域 450-495nm）
-        } else if (wavelength < 0.57) {
-            return '#00FF00'; // 緑（495-570nm）
-        } else if (wavelength < 0.59) {
-            return '#9ACD32'; // 濃い黄緑（d線領域 570-590nm）
-        } else if (wavelength < 0.62) {
-            return '#FF8800'; // オレンジ（590-620nm）
-        } else {
-            return '#FF0000'; // 赤（C線領域 >= 620nm）
-        }
-    };
     
     // メリジオナル光線のSCをプロット
     aberrationData.meridionalData.forEach((data, index) => {
@@ -517,7 +476,7 @@ export function plotSineConditionViolation(containerId: string, aberrationData: 
     };
     
     // プロット実行
-    Plotly.newPlot(container, traces, layout, {
+    OpticsChart.render(container, traces, layout, {
         responsive: false,  // autosize: falseと統一するためfalseに
         displayModeBar: true,
         modeBarButtonsToRemove: ['lasso2d', 'select2d'],

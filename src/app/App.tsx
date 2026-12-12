@@ -1,3 +1,5 @@
+import { analysisProgress } from '../shared/analysis-language';
+import { AnalysisSamplingDefaults, useRayCount, useSamplingDefault } from './AnalysisSamplingDefaults';
 import { readOpticalWorkerMode, setOpticalWorkerMode, subscribeOpticalWorkerMode, withOptimizerWorkerMode } from '../shared/optical-worker-mode';
 import { lensPreviewEvent, receiveLensPreview, type LensPreviewUpdate } from './optimizer-lens-preview';
 import { trackAnalysisRun } from '../shared/analysis-result';
@@ -11,16 +13,18 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { readDarkMode, setDarkMode, subscribeAppearance } from '../shared/appearance';
 import SystemConsole, { FOCUS_SYSTEM_CONSOLE_EVENT, type SystemConsoleMessage } from "../commands/CommandWorkspace";
 import { syncCommandFrame } from "../commands/browser-command-host";
-import Plotly from 'plotly.js-dist-min';
+import { lazy } from 'react';
 import * as THREE from 'three';
 import { isInSection } from '../../optical/section-plane';
-import { BasicAnalysisPage, type BasicAnalysisType } from './BasicAnalysisPage';
-import { DistortionAnalysisPage } from './DistortionAnalysisPage';
-import { MtfAnalysisPage } from './MtfAnalysisPage';
-import { PsfAnalysisPage } from './PsfAnalysisPage';
-import { MultiFieldPsfPage } from './MultiFieldPsfPage';
-import { ImageSimulationPage } from './ImageSimulationPage';
-import ToleranceAnalysisPage from './ToleranceAnalysisPage';
+import type { BasicAnalysisType } from './BasicAnalysisPage';
+const GlassMapPage = lazy(() => import('./GlassMapPage'));
+const BasicAnalysisPage = lazy(() => import('./BasicAnalysisPage').then(m => ({ default: m.BasicAnalysisPage })));
+const DistortionAnalysisPage = lazy(() => import('./DistortionAnalysisPage').then(m => ({ default: m.DistortionAnalysisPage })));
+const MtfAnalysisPage = lazy(() => import('./MtfAnalysisPage').then(m => ({ default: m.MtfAnalysisPage })));
+const PsfAnalysisPage = lazy(() => import('./PsfAnalysisPage').then(m => ({ default: m.PsfAnalysisPage })));
+const MultiFieldPsfPage = lazy(() => import('./MultiFieldPsfPage').then(m => ({ default: m.MultiFieldPsfPage })));
+const ImageSimulationPage = lazy(() => import('./ImageSimulationPage').then(m => ({ default: m.ImageSimulationPage })));
+const ToleranceAnalysisPage = lazy(() => import('./ToleranceAnalysisPage'));
 import {
   DESIGN_CONNECTION_SELECTED_EVENT,
   installNonSequentialRenderOverlay,
@@ -34,9 +38,9 @@ import {
   type PortRoutedRenderStatusDetail,
   type RenderRayLaunchPattern,
 } from './nonsequential-render-overlay';
-import { CoherentInterferometerPage } from './CoherentInterferometerEntry';
+const CoherentInterferometerPage = lazy(() => import('./CoherentInterferometerEntry').then(m => ({ default: m.CoherentInterferometerPage })));
 import { cloneOptimizeConfigWithLiveObjectRows } from './optimize-run-config';
-import { WavefrontAnalysisPage } from './WavefrontAnalysisPage';
+const WavefrontAnalysisPage = lazy(() => import('./WavefrontAnalysisPage').then(m => ({ default: m.WavefrontAnalysisPage })));
 import { AnalysisRayCountField } from './AnalysisRayCountField';
 import {
   getOptimizedResultApplySnapshots,
@@ -3850,110 +3854,81 @@ function RenderUcsIcon() {
     const host = hostRef.current;
     if (!host) return;
 
+    // A screen-space coordinate triad needs neither a second WebGL context
+    // nor a separate Three scene. Redraw only when the camera rotates.
     const size = 128;
-    const scene = new THREE.Scene();
-    const camera = new THREE.OrthographicCamera(-1.35, 1.35, 1.35, -1.35, 0.1, 10);
-    camera.position.set(0, 0, 3.2);
-    camera.lookAt(0, 0, 0);
-
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(size, size, false);
-    renderer.setClearColor(0x000000, 0);
-    renderer.domElement.style.width = '100%';
-    renderer.domElement.style.height = '100%';
-    renderer.domElement.style.display = 'block';
-    host.replaceChildren(renderer.domElement);
-
-    const group = new THREE.Group();
-    scene.add(group);
-
-    const createTextSprite = (text: string, color: string) => {
-      const canvas = document.createElement('canvas');
-      canvas.width = 128;
-      canvas.height = 128;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return null;
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.font = 'bold 56px Arial';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.lineWidth = 8;
-      ctx.strokeStyle = 'rgba(255,255,255,0.95)';
-      ctx.strokeText(text, 64, 64);
-      ctx.fillStyle = color;
-      ctx.fillText(text, 64, 64);
-      const texture = new THREE.CanvasTexture(canvas);
-      texture.needsUpdate = true;
-      const material = new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false, depthWrite: false });
-      const sprite = new THREE.Sprite(material);
-      sprite.scale.set(0.68, 0.68, 1);
-      return sprite;
-    };
-
-    const makeAxis = (dir: THREE.Vector3, color: number, label: string, cssColor: string) => {
-      const material = new THREE.MeshBasicMaterial({ color });
-      const axis = new THREE.Group();
-      const shaftLength = 0.72;
-      const headLength = 0.26;
-      const shaftRadius = 0.055;
-      const headRadius = 0.14;
-
-      const shaft = new THREE.Mesh(
-        new THREE.CylinderGeometry(shaftRadius, shaftRadius, shaftLength, 16),
-        material,
-      );
-      shaft.position.y = shaftLength / 2;
-
-      const head = new THREE.Mesh(
-        new THREE.ConeGeometry(headRadius, headLength, 20),
-        material,
-      );
-      head.position.y = shaftLength + headLength / 2;
-
-      axis.add(shaft, head);
-      const sprite = createTextSprite(label, cssColor);
-      if (sprite) {
-        sprite.position.y = shaftLength + headLength + 0.16;
-        axis.add(sprite);
-      }
-      axis.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
-      return axis;
-    };
-
-    group.add(
-      makeAxis(new THREE.Vector3(1, 0, 0), 0xD32F2F, 'X', '#D32F2F'),
-      makeAxis(new THREE.Vector3(0, 1, 0), dark ? 0xe0e8f2 : 0x111111, 'Y', dark ? '#e0e8f2' : '#111111'),
-      makeAxis(new THREE.Vector3(0, 0, 1), 0x16A34A, 'Z', '#16A34A'),
-      new THREE.Mesh(new THREE.SphereGeometry(0.05, 16, 16), new THREE.MeshBasicMaterial({ color: 0x4B5563 })),
-    );
-
-    let rafId: number | null = null;
-    const tick = () => {
-      try {
-        const w = window as any;
-        const mainCamera = w.camera || (typeof w.getCamera === 'function' ? w.getCamera() : null);
-        if (mainCamera?.quaternion) {
-          if (typeof mainCamera.updateMatrixWorld === 'function') {
-            mainCamera.updateMatrixWorld(true);
-          }
-          group.quaternion.copy(mainCamera.quaternion).invert();
+    const canvas = document.createElement('canvas');
+    const ratio = window.devicePixelRatio || 1;
+    canvas.width = canvas.height = Math.round(size * ratio);
+    canvas.style.cssText = 'width:100%;height:100%;display:block';
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    host.replaceChildren(canvas);
+    ctx.scale(ratio, ratio);
+    ctx.translate(size / 2, size / 2);
+    const orientation = new THREE.Quaternion();
+    let initialized = false;
+    let controls: any = null;
+    let retry: number | undefined;
+    const draw = () => {
+      const w = window as any;
+      const camera = w.camera ?? w.getCamera?.();
+      if (!camera || (initialized && orientation.equals(camera.quaternion))) return;
+      initialized = true;
+      orientation.copy(camera.quaternion);
+      const rotation = orientation.clone().invert();
+      const axes = [
+        { label: 'X', color: '#d32f2f', vector: new THREE.Vector3(1, 0, 0) },
+        { label: 'Y', color: dark ? '#e0e8f2' : '#111111', vector: new THREE.Vector3(0, 1, 0) },
+        { label: 'Z', color: '#16a34a', vector: new THREE.Vector3(0, 0, 1) },
+      ];
+      axes.forEach(a => a.vector.applyQuaternion(rotation));
+      axes.sort((a,b) => a.vector.z - b.vector.z);
+      ctx.clearRect(-64,-64,size,size);
+      for (const { vector: {x, y}, color, label } of axes) {
+        const length = Math.hypot(x, y);
+        ctx.fillStyle = ctx.strokeStyle = color;
+        ctx.lineWidth = 4;
+        if (length > 0.14) {
+          ctx.save();
+          ctx.rotate(Math.atan2(-y, x));
+          ctx.fillRect(0,-2,35 * length,4);
+          ctx.beginPath();
+          ctx.moveTo(46 * length,0);
+          ctx.lineTo(34 * length,-5);
+          ctx.lineTo(34 * length,5);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        } else {
+          ctx.beginPath();
+          ctx.arc(0,0,3,0,2*Math.PI);
+          ctx.fill();
         }
-        renderer.render(scene, camera);
-      } catch (_) {}
-      try {
-        rafId = requestAnimationFrame(tick);
-      } catch (_) {
-        rafId = null;
+        ctx.font = 'bold 14px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.strokeStyle = dark ? '#1c2632' : '#ffffff';
+        const tx = length > 0.14 ? 55*x : -10;
+        const ty = length > 0.14 ? -55*y : 9;
+        ctx.strokeText(label,tx,ty);
+        ctx.fillText(label,tx,ty);
       }
     };
-
-    tick();
-
+    const bind = () => {
+      const w = window as any;
+      controls = w.controls ?? w.getControls?.();
+      if (!controls) { retry = window.setTimeout(bind, 75); return; }
+      controls.addEventListener('change', draw);
+      draw();
+    };
+    bind();
+    window.addEventListener('coopt:render-redraw-complete', draw);
     return () => {
-      try { if (rafId !== null) cancelAnimationFrame(rafId); } catch (_) {}
-      try { renderer.dispose(); } catch (_) {}
-      try { host.replaceChildren(); } catch (_) {}
+      window.clearTimeout(retry);
+      controls?.removeEventListener('change', draw);
+      window.removeEventListener('coopt:render-redraw-complete', draw);
+      canvas.remove();
     };
   }, [dark]);
 
@@ -4349,6 +4324,7 @@ function DesktopSettingsPage() {
             <option value="en" lang="en">English</option>
           </select>
         </label>
+        <AnalysisSamplingDefaults />
         <OpticalWorkerSetting />
         <div className="settings-section-title">{uiText('Editor number format')}</div>
         <label className="settings-field-row">
@@ -4796,7 +4772,7 @@ export default function App() {
   const optimizeConsoleLastIterRef = useRef<number>(-1);
   const optimizeConsoleStartedAtRef = useRef<number>(0);
   const [treeOpenGroups, setTreeOpenGroups] = useState<Set<string>>(() => {
-    const defaults = new Set(['panels', 'analysis', 'analysis-image-quality', 'analysis-simulation']);
+    const defaults = new Set(['panels', 'analysis', 'analysis-system', 'analysis-image-quality', 'analysis-simulation']);
     try {
       const stored = JSON.parse(localStorage.getItem(NAVIGATOR_TREE_GROUPS_KEY) || 'null');
       return Array.isArray(stored) ? new Set(stored.map(String)) : defaults;
@@ -4886,10 +4862,10 @@ export default function App() {
   });
   const [astigChiefRayDefinition, setAstigChiefRayDefinition] = useState('stop-center');
   const [astigBeamPattern, setAstigBeamPattern] = useState<'cross' | 'grid' | 'annular'>('annular');
-  const [astigPointCount, setAstigPointCount] = useState(21);
-  const [astigRayCount, setAstigRayCount] = useState(101);
+  const [astigPointCount, setAstigPointCount] = useSamplingDefault<number>('fields',21);
+  const [astigRayCount, setAstigRayCount] = useRayCount(101);
   const [astigRingCount, setAstigRingCount] = useState(256);
-  const [astigFocusRange, setAstigFocusRange] = useState(0.4);
+  const [astigFocusRange, setAstigFocusRange] = useState(0);
   const [astigStatus, setAstigStatus] = useState('');
   const [astigBusy, setAstigBusy] = useState(false);
   const [astigProgress, setAstigProgress] = useState(0);
@@ -6836,14 +6812,6 @@ export default function App() {
     }
   })();
 
-  const ensurePlotlyLoaded = async (): Promise<void> => {
-    const w = window as any;
-    if (w.Plotly && typeof w.Plotly.newPlot === 'function') {
-      return;
-    }
-    w.Plotly = Plotly;
-  };
-
   const ensureRenderCanvasAttached = (): boolean => {
     try {
       const w = window as any;
@@ -6860,11 +6828,11 @@ export default function App() {
 
       const width = Math.max(1, container.clientWidth || window.innerWidth || 1);
       const height = Math.max(1, container.clientHeight || (window.innerHeight - 44) || 1);
-      if (typeof renderer.setPixelRatio === 'function') {
-        renderer.setPixelRatio(window.devicePixelRatio || 1);
-      }
-      if (typeof renderer.setSize === 'function') {
-        renderer.setSize(width, height, false);
+      const ratio = window.devicePixelRatio || 1;
+      if (renderer.getPixelRatio?.() !== ratio) renderer.setPixelRatio?.(ratio);
+      // Setting the same size again clears the drawing buffer and forces another frame.
+      if (canvas.width !== Math.floor(width * ratio) || canvas.height !== Math.floor(height * ratio)) {
+        renderer.setSize?.(width, height, false);
       }
       canvas.style.width = '100%';
       canvas.style.height = '100%';
@@ -8137,7 +8105,13 @@ const collectLegacyCrossRays = async (
         let attemptCount = 0;
 
         const waitForScenePoll = () => new Promise<void>((resolve) => {
-          window.setTimeout(() => resolve(), scenePollMs);
+          const ready = () => {
+            window.clearTimeout(timer);
+            window.removeEventListener('coopt:main-ready', ready);
+            resolve();
+          };
+          const timer = window.setTimeout(ready, scenePollMs);
+          window.addEventListener('coopt:main-ready', ready, { once: true });
         });
 
         // In hidden/inactive windows requestAnimationFrame can be heavily throttled
@@ -8171,8 +8145,6 @@ const collectLegacyCrossRays = async (
 
       // A newer draw may have filled this scene while startup waited for WebGL.
       if (!isLatestRenderDrawRequest(requestId)) return false;
-      sceneForDraw.userData.renderSectionAxis = undefined;
-      sceneForDraw.userData.renderCompareActive = false;
       const g = (typeof globalThis !== 'undefined') ? (globalThis as any) : null;
       const isZoomPreviewActive = !!g?.__cooptZoomPreviewActive;
       const allowFastZoomPreview = false;
@@ -8215,9 +8187,32 @@ const collectLegacyCrossRays = async (
         timingStages.push({ label: 'preview', ms: performance.now() - previewStartMs });
       }
 
+      // Keep the last complete view until the new rays are ready. In
+      // particular, a host sync can arrive just after the first 3D frame.
+      let collectedCrossRays: any[] = [];
+      if (!shouldSkipRayGeneration) {
+        setRenderWindowStatus('Tracing rays / calculating image height...');
+        // Yield before replacing any geometry. The timeout also covers a
+        // background tab where animation frames can be suspended.
+        await new Promise<void>(resolve => {
+          const timer = window.setTimeout(resolve, 80);
+          requestAnimationFrame(() => { window.clearTimeout(timer); resolve(); });
+        });
+        if (!isLatestRenderDrawRequest(requestId)) return false;
+        const rayCollectStartMs = performance.now();
+        collectedCrossRays = await collectLegacyCrossRays(
+          rowsForRender, 'BOTH', Array.isArray(renderObjectRows) ? renderObjectRows : [],
+          { rayCountOverride: effectiveRayCountOverride },
+        );
+        if (!isLatestRenderDrawRequest(requestId)) return false;
+        timingStages.push({ label: 'rayCollect', ms: performance.now() - rayCollectStartMs });
+      }
+
+      sceneForDraw.userData.renderSectionAxis = undefined;
+      sceneForDraw.userData.renderCompareActive = false;
       const scenePrepStartMs = performance.now();
       setRenderWindowStatus('Preparing render scene...');
-  if (Array.isArray(startupStages)) updateRenderStartupBreakdown(timingStages);
+      if (Array.isArray(startupStages)) updateRenderStartupBreakdown(timingStages);
       if (typeof w.clearAllOpticalElements === 'function') {
         try { w.clearAllOpticalElements(sceneForDraw); } catch (_) {}
       }
@@ -8317,35 +8312,7 @@ const collectLegacyCrossRays = async (
       let rendered3DRayCount = 0;
       let render3DTransverseRadiusMm = 0;
       if (!shouldSkipRayGeneration) {
-        const rayCollectStartMs = performance.now();
-        setRenderWindowStatus('Tracing rays / calculating image height...');
-        // Let the browser paint the "Tracing rays..." status before the heavy,
-        // largely-synchronous ray trace runs, so the UI does not appear frozen
-        // on a stale status while tracing.
-        await new Promise<void>((resolve) => {
-          let settled = false;
-          const finish = () => {
-            if (settled) return;
-            settled = true;
-            window.clearTimeout(fallbackTimer);
-            resolve();
-          };
-          // A detached/occluded MDI iframe may suspend requestAnimationFrame.
-          // Never let that visual yield prevent the actual ray trace.
-          const fallbackTimer = window.setTimeout(finish, 80);
-          requestAnimationFrame(() => requestAnimationFrame(finish));
-        });
-        if (!isLatestRenderDrawRequest(requestId)) {
-          return false;
-        }
-        const collectedCrossRays = await collectLegacyCrossRays(
-          rowsForRender,
-          'BOTH',
-          Array.isArray(renderObjectRows) ? renderObjectRows : [],
-          {
-            rayCountOverride: effectiveRayCountOverride,
-          }
-        );
+
         const primaryWavelength = (typeof w.getPrimaryWavelength === 'function')
           ? (Number(w.getPrimaryWavelength()) || 0.5876)
           : 0.5876;
@@ -8359,7 +8326,6 @@ const collectLegacyCrossRays = async (
           primaryWavelength,
           Number(effectiveRayCountOverride ?? renderRayCountRef.current ?? 1),
         );
-        timingStages.push({ label: 'rayCollect', ms: performance.now() - rayCollectStartMs });
         rendered3DRayCount = legacyCrossRays.length;
         for (const ray of legacyCrossRays) {
           const rayPath = Array.isArray(ray?.rayPath)
@@ -8908,18 +8874,25 @@ const collectLegacyCrossRays = async (
         if (normalizedSyncStamp) {
           renderPendingSyncStampRef.current = normalizedSyncStamp;
         }
-        clearRenderRedrawCaches();
-        renderLastCompletedSyncSignatureRef.current = '';
         if (shouldDeferRenderRedrawWhileInactive()) {
+          clearRenderRedrawCaches();
           renderPendingRowsRef.current = rows;
           renderNeedsVisibilityReplayRef.current = true;
           return;
         }
         const redrawSignature = buildRenderSyncSignature(rows, Array.isArray(objectRows) ? objectRows : [], { useLiveRayCount: true });
-        if (!renderNeedsVisibilityReplayRef.current && redrawSignature === renderLastCompletedSyncSignatureRef.current && !renderRedrawInFlightRef.current) {
+        // Coalesce only replays of the same host update. A new stamp may
+        // include changed source data even if the lens rows are identical.
+        if (normalizedSyncStamp && normalizedSyncStamp === w.__cooptLastRenderSyncStamp &&
+            !renderNeedsVisibilityReplayRef.current && !renderRedrawInFlightRef.current &&
+            redrawSignature === renderLastCompletedSyncSignatureRef.current) {
+          renderPendingSyncStampRef.current = '';
+          renderPendingObjectRowsRef.current = null;
           releasePendingSystemConfigPreference();
           return;
         }
+        clearRenderRedrawCaches();
+        renderLastCompletedSyncSignatureRef.current = '';
         renderPendingRowsRef.current = rows;
         try {
           w.__cooptPendingRenderRows = [];
@@ -9530,7 +9503,7 @@ const collectLegacyCrossRays = async (
 
   useEffect(() => {
     if (!analysisWindowMode.enabled) return;
-    if (analysisWindowMode.analysis === 'astigmatism') return;
+    if (analysisWindowMode.analysis === 'astigmatism' || analysisWindowMode.analysis === 'glass-map') return;
     if (analysisWindowMode.analysis === 'mtf' || analysisWindowMode.analysis === 'through-focus-mtf' || analysisWindowMode.analysis === 'field-mtf' || analysisWindowMode.analysis === 'distortion' || analysisWindowMode.analysis === 'distortion-grid' || analysisWindowMode.analysis === 'spot-diagram' || analysisWindowMode.analysis === 'spherical-aberration' || analysisWindowMode.analysis === 'magnification-chromatic-aberration' || analysisWindowMode.analysis === 'integrated-aberration' || analysisWindowMode.analysis === 'transverse-aberration' || analysisWindowMode.analysis === 'opd-fan' || analysisWindowMode.analysis === 'through-focus-spot' || analysisWindowMode.analysis === 'opd' || analysisWindowMode.analysis === 'psf' || analysisWindowMode.analysis === 'multi-field-psf' || analysisWindowMode.analysis === 'image-simulation' || analysisWindowMode.analysis === 'sensitivity-analysis' || analysisWindowMode.analysis === 'tolerance-analysis') return;
 
     let restoreOpener: (() => void) | null = null;
@@ -9721,6 +9694,8 @@ const collectLegacyCrossRays = async (
   if (isSettingsWindowMode) {
     return <DesktopSettingsPage />;
   }
+
+  if (analysisWindowMode.analysis === 'glass-map') return <GlassMapPage />;
 
   if (analysisWindowMode.analysis === 'mtf' || analysisWindowMode.analysis === 'through-focus-mtf' || analysisWindowMode.analysis === 'field-mtf') {
     return <MtfAnalysisPage type={analysisWindowMode.analysis as any} />;
@@ -11673,7 +11648,7 @@ const collectLegacyCrossRays = async (
     setAstigBusy(false);
     setAstigProgress(0);
     setAstigProgressText('');
-    setAstigStatus('Press Show to render');
+    setAstigStatus('');
   }, [analysisWindowMode.enabled, analysisWindowMode.analysis]);
 
   if (analysisWindowMode.enabled && analysisWindowMode.analysis === 'system-data') {
@@ -11708,7 +11683,7 @@ const collectLegacyCrossRays = async (
       setAstigProgressText('Preparing...');
       setAstigStatus('');
       try {
-        await ensurePlotlyLoaded();
+
         await Promise.resolve(w.showAstigmatismDiagram({
           containerId: 'analysis-astig-container',
           chiefRayDefinition: astigChiefRayDefinition,
@@ -11821,7 +11796,8 @@ const collectLegacyCrossRays = async (
                   type="number"
                   min={0}
                   step={0.01}
-                  value={astigFocusRange}
+                  value={astigFocusRange || ''}
+                  placeholder={uiText('Auto')}
                   onChange={(e) => {
                     const parsed = Number(e.target.value);
                     if (!Number.isFinite(parsed)) return;
@@ -11840,14 +11816,14 @@ const collectLegacyCrossRays = async (
             {astigBusy ? 'Rendering...' : uiText("Show")}
           </button>
           <span className={`analysis-window-status${astigStatus.startsWith('Astigmatism error:') ? ' is-error' : ''}`}>
-            {astigStatus || ''}
+            {uiText(astigStatus || '')}
           </span>
         </div>
         {(astigBusy || !!astigProgressText) && (
           <div className="analysis-window-progress">
             <div className="analysis-window-progress__label">
               <span style={{ fontVariantNumeric: 'tabular-nums', minWidth: 40 }}>{Math.round(astigProgress)}%</span>
-              <span>{astigProgressText || 'Calculating...'}</span>
+              <span>{analysisProgress(astigProgressText || 'Calculating...')}</span>
             </div>
             <div className="analysis-window-progress__track">
               <div
@@ -12928,7 +12904,7 @@ const collectLegacyCrossRays = async (
 
   const openAnalysisMdiWindow = (value: string, label?: string) => {
     const item = WIN_ANALYSIS_ITEMS.find((a) => a.value === value);
-    const title = label || item?.label || value;
+    const title = label || item?.label || (value === 'glass-map' ? 'Glass Map' : value);
     openMdiAuxWindow(`analysis-${value}`, title, buildMdiModeUrl('analysis', value));
   };
 
@@ -14885,6 +14861,7 @@ const collectLegacyCrossRays = async (
         <div className={`app-shell__menu${openMenu === 'analysis' ? ' is-open' : ''}`} onMouseEnter={() => handleMenuMouseEnter('analysis')}>
           <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'analysis'} onClick={toggleWorkspaceMenu('analysis')}>{uiText("Analysis")}</button>
           <div className="app-shell__menuPanel" role="menu">
+            <button type="button" className="app-shell__menuAction" onClick={runAnalysisAction('glass-map')}>{uiText('Glass Map')}</button>
             {WIN_ANALYSIS_ITEMS.map(a => (
               <button key={a.value} type="button" className="app-shell__menuAction" onClick={runAnalysisAction(a.value)}>{uiText(a.label)}</button>
             ))}
@@ -14988,6 +14965,9 @@ const collectLegacyCrossRays = async (
                       className={`win-tree-leaf${mdiAuxWindows['analysis-system-data']?.open ? ' is-open' : ''}`}
                       onClick={() => { closeWorkspaceMenus(); openSystemDataMdiWindow(); }}
                     >{uiText("System Data")}</div>
+                    <div className={'win-tree-leaf' + (mdiAuxWindows['analysis-glass-map']?.open ? ' is-open' : '')}
+                      onClick={() => { closeWorkspaceMenus(); openAnalysisMdiWindow('glass-map'); }}
+                    >{uiText("Glass Map")}</div>
                   </div>}
                 </div>
                 {WIN_ANALYSIS_GROUPS.map((group) => {

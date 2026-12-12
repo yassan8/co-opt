@@ -1,3 +1,4 @@
+import { getRustRayTracingWasmSync } from '../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
 import type { CoherentDetectorSpec } from './coherent-assembly.ts';
 import { reconstructCoherentRayField } from './coherent-ray-field.ts';
 import { interpolateSpectrum, validateSpectralTable, transformLimitedHeightFwhmUm } from './broadband-spectrum.ts';
@@ -147,12 +148,16 @@ export function synthesizeDetectorLinearOpdCameraRaster(options: {
     finite(sample.pupilXmm).toFixed(9),
     finite(sample.pupilYmm).toFixed(9),
   ].join(':');
-  const references = new Map<string, CoherentDetectorFieldSample>();
+  const references = new Map<string, CoherentDetectorFieldSample[]>();
   for (const sample of options.spectralFields) {
     if (sample.routeId === options.referenceRouteId
       && Number.isFinite(sample.opticalPathLengthMm)
       && Math.abs(finite(sample.detectorDelaySlopeMmPerMm)) > 1e-15) {
-      references.set(pupilKey(sample), sample);
+      // A source can reuse its pupil and line index at several wavelengths.
+      const key = pupilKey(sample);
+      const list = references.get(key);
+      if (list) list.push(sample);
+      else references.set(key, [sample]);
     }
   }
   type Column = {
@@ -171,9 +176,10 @@ export function synthesizeDetectorLinearOpdCameraRaster(options: {
   for (const measurement of options.spectralFields) {
     if (measurement.routeId !== options.measurementRouteId
       || !Number.isFinite(measurement.opticalPathLengthMm)) continue;
-    const reference = references.get(pupilKey(measurement));
-    if (!reference || Math.abs(reference.frequencyHz - measurement.frequencyHz) > Math.max(1e-3, measurement.frequencyHz * 1e-12)) continue;
-    if (options.integratePixelResponse && reference.coherenceGroupId !== measurement.coherenceGroupId) continue;
+    const reference = references.get(pupilKey(measurement))?.find(candidate =>
+      candidate.coherenceGroupId === measurement.coherenceGroupId &&
+      Math.abs(candidate.frequencyHz - measurement.frequencyHz) <= Math.max(1e-3, measurement.frequencyHz * 1e-12));
+    if (!reference) continue;
     const normalizedX = (measurement.pixelX - cameraXMin) / Math.max(1, cameraXMax - cameraXMin + 1);
     const x = clamp(Math.floor(normalizedX * width), 0, width - 1);
     const measurementPower = measurement.fieldRe ** 2 + measurement.fieldIm ** 2;
@@ -254,6 +260,22 @@ export function synthesizeDetectorLinearOpdCameraRaster(options: {
   const electronsPerPixel = options.integratePixelResponse ? new Float64Array(width * height) : undefined;
   const detectorPitchMm = Math.max(1e-12, finite(options.detector.pixelPitchUm, 5) * 1e-3);
   const detectorYScale = detectorHeight / height;
+  const integrate = getRustRayTracingWasmSync()?.accumulate_fringe_modes;
+  // Bound scratch space to about 4 MiB. Each dispatch adds a block of
+  // wavelengths to the same detector, with one conversion factor per mode.
+  const capacity = Math.min(modes.size, Math.max(1, Math.floor(131072 / width)));
+  const batch = integrate ? new Float64Array(capacity * width * 4) : null;
+  const conversion = new Float64Array(capacity);
+  let count = 0;
+  const flush = () => {
+    if (!integrate || !batch || !count) return;
+    if (!integrate(batch.subarray(0, count * width * 4), powerWPerPixel,
+      electronsPerPixel ?? new Float64Array(0), conversion.subarray(0, count))) {
+      throw new Error('Invalid interference image buffers.');
+    }
+    count = 0;
+    batch.fill(0);
+  };
   for (const mode of modes.values()) {
     const electronsPerWatt = quantumEfficiency(options.detector, mode.wavelengthNm)
       * Math.max(0, finite(options.detector.exposureTimeS, 0.01)) * mode.wavelengthNm * 1e-9 / (PLANCK_J_S * LIGHT_M_S);
@@ -267,13 +289,21 @@ export function synthesizeDetectorLinearOpdCameraRaster(options: {
       const resolvedPhase = options.integratePixelResponse ? Math.atan2(column.crossIm, column.crossRe) : TWO_PI * column.opdMm / wavelengthMm;
       let phase = resolvedPhase - TWO_PI * column.slope * y0Mm / wavelengthMm;
       const phaseStep = -TWO_PI * column.slope * yStepMm / wavelengthMm;
+      const halfPixelPhase = Math.PI * column.slope * yStepMm / wavelengthMm;
+      const pixelVisibility = options.integratePixelResponse && Math.abs(halfPixelPhase) > 1e-12 ? Math.sin(halfPixelPhase) / halfPixelPhase : 1;
+      const crossAmplitude = options.integratePixelResponse ? Math.hypot(column.crossRe, column.crossIm) : column.interferenceAmplitude;
+      if (batch) {
+        const offset = (count * width + x) * 4;
+        batch[offset] = column.dcPower;
+        batch[offset + 1] = 2 * crossAmplitude * pixelVisibility;
+        batch[offset + 2] = phase;
+        batch[offset + 3] = phaseStep;
+        continue;
+      }
       const incrementRe = Math.cos(phaseStep);
       const incrementIm = Math.sin(phaseStep);
       let phaseRe = Math.cos(phase);
       let phaseIm = Math.sin(phase);
-      const halfPixelPhase = Math.PI * column.slope * yStepMm / wavelengthMm;
-      const pixelVisibility = options.integratePixelResponse && Math.abs(halfPixelPhase) > 1e-12 ? Math.sin(halfPixelPhase) / halfPixelPhase : 1;
-      const crossAmplitude = options.integratePixelResponse ? Math.hypot(column.crossRe, column.crossIm) : column.interferenceAmplitude;
       for (let y = 0; y < height; y += 1) {
         const power = Math.max(
           0,
@@ -291,7 +321,12 @@ export function synthesizeDetectorLinearOpdCameraRaster(options: {
         }
       }
     }
+    if (batch) {
+      conversion[count++] = electronsPerWatt;
+      if (count === capacity) flush();
+    }
   }
+  flush();
   const spectralEnvelope = options.integratePixelResponse ? transformLimitedHeightFwhmUm(Array.from(modes.values()).map(mode => ({
     wavelengthNm: mode.wavelengthNm,
     weight: Array.from(mode.columns.values()).reduce((sum, column) => sum + column.interferenceAmplitude / Math.max(1, column.count), 0)

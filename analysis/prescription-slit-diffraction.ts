@@ -446,6 +446,33 @@ export function projectReturnSlitToCamera(route: Route, detectorSurface: number,
     return { real: interpolate(real), imag: interpolate(imag) };
   };
   return Object.assign(project, {
+    // One upload per diffraction wavelength, shared by every pattern and X position.
+    projectionBuffers(reference: Float64Array, measurement: Float64Array, real: Float64Array, imag: Float64Array) {
+      if (!openSpectrum || !(largestOpenPower > 0) || !Number.isFinite(largestOpenPower)) {
+        throw new Error('The open-slit reference does not reach the sampled detector.');
+      }
+      const fourier = new Float64Array(2 * cosine.length);
+      for (let i = 0; i < grid.length; i++) {
+        const start = i * sampleCount;
+        fourier.set(cosine.subarray(start, start + sampleCount), 2 * start);
+        fourier.set(sine.subarray(start, start + sampleCount), 2 * start + sampleCount);
+      }
+      const samples = new Float64Array(addresses.length * 11);
+      for (let i = 0; i < addresses.length; i++) {
+        const a = addresses[i], start = i * 11;
+        if (a) {
+          samples[start] = a.start;
+          samples.set(a.weights, start + 1);
+          samples[start + 5] = open[i].real;
+          samples[start + 6] = open[i].imag;
+        }
+        samples[start + 7] = reference[i];
+        samples[start + 8] = measurement[i];
+        samples[start + 9] = real[i];
+        samples[start + 10] = imag[i];
+      }
+      return { fourier, samples, minOpenPower: largestOpenPower * 1e-12 };
+    },
     normalized(field: LineField): LineField {
       if (!openSpectrum) throw new Error('The complex open-slit reference is required.');
       if (!(largestOpenPower > 0) || !Number.isFinite(largestOpenPower)) throw new Error('The open-slit reference does not reach the sampled detector.');

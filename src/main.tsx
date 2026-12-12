@@ -1,3 +1,4 @@
+import { OpticsChart } from './shared/optics-chart';
 import { webCommands } from './commands/web-api.mjs';
 import { uiText } from './shared/ui-language';
 import React from "react";
@@ -6,6 +7,7 @@ import App from "./app/App";
 import "./app.css";
 import { installAppearance } from "./shared/appearance";
 import "../core/undo-history.ts";
+Object.assign(window, { OpticsChart });
 
 function initializeGA(measurementId: string): void {
   const w = window as any;
@@ -127,7 +129,11 @@ const bootReactApp = () => {
   if (w.__cooptReactRootMounted) return;
   w.__cooptReactRootMounted = true;
 
-  ReactDOM.createRoot(container).render(<App />);
+  ReactDOM.createRoot(container).render(
+    <React.Suspense fallback={<div role="status">{uiText('Loading...')}</div>}>
+      <App />
+    </React.Suspense>
+  );
   installProductionAnalytics();
   installVersionUpdatePrompt();
 

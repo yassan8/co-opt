@@ -1,14 +1,15 @@
+import { uiText } from '../../src/shared/ui-language';
 import { drawThemeAwarePlot } from '../../src/shared/appearance.ts';
 /**
  * このファイルは `eva-wavefront.js` に定義された光学計算（OPDやWλ）を利用して、
- * Plotly.js を使った 3D可視化（サーフェスプロットやヒートマップ）を行う責務を持つ。
+ * OpticsChart を使った 3D可視化（サーフェスプロットやヒートマップ）を行う責務を持つ。
  *
  * 計算ロジックと描画を分離することで次のメリットがある：
- * - 描画表現の変更（Plotly → Three.js等）が容易になる
+ * - 描画表現の変更（OpticsChart → Three.js等）が容易になる
  * - 波面収差計算アルゴリズムを何度でも再利用できる
  * - 可視化処理に集中して開発ができる
  *
- * このファイルでは HTML上で `Plotly.newPlot()` を使って OPDやW_lambda を視覚的に表示する。
+ * このファイルでは HTML上で `OpticsChart.render()` を使って OPDやW_lambda を視覚的に表示する。
  * データ生成には `eva-wavefront.js` をimportして使用する。
  */
 
@@ -16,7 +17,7 @@ import { drawThemeAwarePlot } from '../../src/shared/appearance.ts';
 
 /**
  * 波面収差プロット生成クラス
- * Plotly.jsを使用した3D可視化を担当
+ * OpticsChartを使用した3D可視化を担当
  */
 import { loadSystemConfigurations } from '../../data/table-configuration.ts';
 import { saveLastWavefrontSnapshot } from './wavefront-snapshot-storage.ts';
@@ -290,31 +291,6 @@ function computeFiniteGridRmsNativeLike(grid) {
 export class WavefrontPlotter {
     constructor(containerElementIdOrElement) {
         this.containerElementIdOrElement = containerElementIdOrElement;
-        this.plotlyConfig = {
-            responsive: true,
-            displayModeBar: 'hover',
-            modeBarButtons: [[
-                'toImage',
-                'zoom2d',
-                'pan2d',
-                'zoomIn2d',
-                'zoomOut2d',
-                'autoScale2d',
-                'resetScale2d'
-            ]]
-        };
-        this.plotly3dConfig = {
-            ...this.plotlyConfig,
-            modeBarButtons: [[
-                'toImage',
-                'zoom3d',
-                'pan3d',
-                'orbitRotation',
-                'tableRotation',
-                'resetCameraDefault3d',
-                'resetCameraLastSave3d'
-            ]]
-        };
     }
 
     _createWavefrontEngine(opticalSystemRows, wavelength = 0.5876) {
@@ -1025,7 +1001,7 @@ export class WavefrontPlotter {
 
     /**
      * PSFと同じ強度系カラースケール（低→高: 青→緑→赤）
-     * Plotlyのcolorscale配列を返す
+     * OpticsChartのcolorscale配列を返す
      */
     static getBlueGreenRedColorscale() {
         return [
@@ -1050,7 +1026,7 @@ export class WavefrontPlotter {
         try {
             if (!container) return;
 
-            // Make sure the container is visible even if it previously hosted a Plotly plot
+            // Make sure the container is visible even if it previously hosted a OpticsChart plot
             // with size controlled by CSS/layout.
             try {
                 container.style.display = 'block';
@@ -1059,11 +1035,11 @@ export class WavefrontPlotter {
                 if (!container.style.minHeight) container.style.minHeight = '120px';
             } catch (_) {}
 
-            // If Plotly was previously rendered here, purge it so it doesn't interfere.
+            // If OpticsChart was previously rendered here, purge it so it doesn't interfere.
             try {
-                const plotly = this.resolvePlotly(container);
-                if (plotly && typeof plotly.purge === 'function') {
-                    plotly.purge(container);
+                const chartApi = this.resolveOpticsChart(container);
+                if (chartApi && typeof chartApi.purge === 'function') {
+                    chartApi.purge(container);
                 }
             } catch (_) {}
 
@@ -1111,10 +1087,10 @@ export class WavefrontPlotter {
         return this.containerElementIdOrElement;
     }
 
-    resolvePlotly(container) {
+    resolveOpticsChart(container) {
         const doc = container?.ownerDocument;
         const win = doc?.defaultView;
-        return win?.Plotly || (typeof Plotly !== 'undefined' ? Plotly : null);
+        return win?.OpticsChart || (typeof OpticsChart !== 'undefined' ? OpticsChart : null);
     }
 
     resolveStatsContainer(container) {
@@ -1484,16 +1460,16 @@ export class WavefrontPlotter {
                 }
                 console.log('✅ プロットコンテナ確認:', container);
 
-                const plotly = this.resolvePlotly(container);
-                if (!plotly) {
-                    throw new Error('Plotly.jsライブラリが読み込まれていません');
+                const chartApi = this.resolveOpticsChart(container);
+                if (!chartApi) {
+                    throw new Error('OpticsChartライブラリが読み込まれていません');
                 }
 
                 // データ検証
-                this.validatePlotlyData(surfaceData);
+                this.validateOpticsChartData(surfaceData);
                 console.log('✅ データ検証完了');
 
-                console.log('🎨 Plotly描画開始:', {
+                console.log('🎨 OpticsChart描画開始:', {
                     container: container.id || '(element)',
                     dataType: surfaceData.type,
                     dataSize: `${surfaceData.z.length}x${surfaceData.z[0]?.length}`
@@ -1501,7 +1477,7 @@ export class WavefrontPlotter {
 
                 emitProgress(96, 'Rendering OPD surface...');
                 layout.autosize = true;
-                await drawThemeAwarePlot(plotly, container, [surfaceData], layout, this.plotly3dConfig);
+                await drawThemeAwarePlot(chartApi, container, [surfaceData], layout);
                 emitProgress(100, 'Completed');
                 console.log('✅ OPD 3Dサーフェス描画完了');
             } catch (error) {
@@ -1515,10 +1491,10 @@ export class WavefrontPlotter {
                 // フォールバック：簡易データで描画
                 const fallbackData = this.createFallbackSurfaceData('opd');
                 const container = this.resolveContainer();
-                const plotly = this.resolvePlotly(container);
-                if (container && plotly) {
+                const chartApi = this.resolveOpticsChart(container);
+                if (container && chartApi) {
                     layout.autosize = true;
-                    await drawThemeAwarePlot(plotly, container, [fallbackData], layout, this.plotly3dConfig);
+                    await drawThemeAwarePlot(chartApi, container, [fallbackData], layout);
                 }
                 console.log('⚠️ フォールバックデータで描画しました');
             }
@@ -1601,7 +1577,7 @@ export class WavefrontPlotter {
                 await this._updateSystemDataWithZernike(analyzer, wavefrontMap, 37);
             }
 
-            // Plotly用のデータに変換
+            // OpticsChart用のデータに変換
             // 3D surfaceの円周ギザギザを抑えるため、Zernike関数面を高密度サンプリングして描画（計算グリッドは変更しない）
             let surfaceData;
             try {
@@ -1640,10 +1616,10 @@ export class WavefrontPlotter {
                         }
                     };
                 } else {
-                    surfaceData = this.convertToPlotlySurfaceData(wavefrontMap, 'wavefront', { rawMode: false });
+                    surfaceData = this.convertToOpticsChartSurfaceData(wavefrontMap, 'wavefront', { rawMode: false });
                 }
             } catch (_) {
-                surfaceData = this.convertToPlotlySurfaceData(wavefrontMap, 'wavefront', { rawMode: false });
+                surfaceData = this.convertToOpticsChartSurfaceData(wavefrontMap, 'wavefront', { rawMode: false });
             }
 
             // プロット設定
@@ -1678,24 +1654,24 @@ export class WavefrontPlotter {
                 }
                 console.log('✅ プロットコンテナ確認:', container);
 
-                const plotly = this.resolvePlotly(container);
-                if (!plotly) {
-                    throw new Error('Plotly.jsライブラリが読み込まれていません');
+                const chartApi = this.resolveOpticsChart(container);
+                if (!chartApi) {
+                    throw new Error('OpticsChartライブラリが読み込まれていません');
                 }
 
-                this.validatePlotlyData(surfaceData);
+                this.validateOpticsChartData(surfaceData);
                 console.log('✅ データ検証完了');
 
-                console.log('🎨 Plotly描画開始:', {
+                console.log('🎨 OpticsChart描画開始:', {
                     container: container.id || '(element)',
                     dataType: surfaceData.type,
                     dataSize: `${surfaceData.z.length}x${surfaceData.z[0]?.length}`
                 });
 
                 layout.autosize = true;
-                if (profileEnabled) console.time('⏱️ plotWavefrontSurface.Plotly.newPlot');
-                await drawThemeAwarePlot(plotly, container, [surfaceData], layout, this.plotly3dConfig);
-                if (profileEnabled) console.timeEnd('⏱️ plotWavefrontSurface.Plotly.newPlot');
+                if (profileEnabled) console.time('⏱️ plotWavefrontSurface.OpticsChart.render');
+                await drawThemeAwarePlot(chartApi, container, [surfaceData], layout);
+                if (profileEnabled) console.timeEnd('⏱️ plotWavefrontSurface.OpticsChart.render');
                 console.log('✅ 波面収差 3Dサーフェス描画完了');
             } catch (error) {
                 console.error('❌ 波面収差 3Dサーフェス描画エラー:', error);
@@ -1708,10 +1684,10 @@ export class WavefrontPlotter {
                 // フォールバック：簡易データで描画
                 const fallbackData = this.createFallbackSurfaceData('wavefront');
                 const container = this.resolveContainer();
-                const plotly = this.resolvePlotly(container);
-                if (container && plotly) {
+                const chartApi = this.resolveOpticsChart(container);
+                if (container && chartApi) {
                     layout.autosize = true;
-                    await drawThemeAwarePlot(plotly, container, [fallbackData], layout, this.plotly3dConfig);
+                    await drawThemeAwarePlot(chartApi, container, [fallbackData], layout);
                 }
                 console.log('⚠️ フォールバックデータで描画しました');
             }
@@ -1826,15 +1802,15 @@ export class WavefrontPlotter {
             }
 
             const container = this.resolveContainer();
-            const plotly = this.resolvePlotly(container);
-            if (!container || !plotly) {
-                throw new Error('Plotly.jsライブラリが読み込まれていません');
+            const chartApi = this.resolveOpticsChart(container);
+            if (!container || !chartApi) {
+                throw new Error('OpticsChartライブラリが読み込まれていません');
             }
             layout.autosize = true;
             delete layout.width;
             delete layout.height;
             emitProgress(96, 'Rendering OPD heatmap...');
-            await drawThemeAwarePlot(plotly, container, [heatmapData], layout, this.plotlyConfig);
+            await drawThemeAwarePlot(chartApi, container, [heatmapData], layout);
             emitProgress(100, 'Completed');
             console.log('✅ OPD ヒートマップ生成完了');
             return wavefrontMap;
@@ -1869,7 +1845,7 @@ export class WavefrontPlotter {
                 throw new Error('有効な光線データがありません。光学系設定を確認してください。');
             }
 
-            const heatmapData = this.convertToPlotlyHeatmapData(wavefrontMap, 'wavefront', gridSize, { rawMode: false });
+            const heatmapData = this.convertToOpticsChartHeatmapData(wavefrontMap, 'wavefront', gridSize, { rawMode: false });
             const xRange = heatmapData.x.length > 0 ? [Math.min(...heatmapData.x) - 0.1, Math.max(...heatmapData.x) + 0.1] : [-1.1, 1.1];
             const yRange = heatmapData.y.length > 0 ? [Math.min(...heatmapData.y) - 0.1, Math.max(...heatmapData.y) + 0.1] : [-1.1, 1.1];
 
@@ -1898,14 +1874,14 @@ export class WavefrontPlotter {
             };
 
             const container = this.resolveContainer();
-            const plotly = this.resolvePlotly(container);
-            if (!container || !plotly) {
-                throw new Error('Plotly.jsライブラリが読み込まれていません');
+            const chartApi = this.resolveOpticsChart(container);
+            if (!container || !chartApi) {
+                throw new Error('OpticsChartライブラリが読み込まれていません');
             }
             layout.autosize = true;
             delete layout.width;
             delete layout.height;
-            await drawThemeAwarePlot(plotly, container, [heatmapData], layout, this.plotlyConfig);
+            await drawThemeAwarePlot(chartApi, container, [heatmapData], layout);
 
             this.displayStatistics(wavefrontMap.statistics.wavefront, 'Wavefront', 'λ');
             console.log('✅ 波面収差（Wλ）ヒートマップ生成完了');
@@ -1949,7 +1925,7 @@ export class WavefrontPlotter {
                 });
                 
                 // サーフェストレースを作成
-                const surfaceData = this.convertToPlotlySurfaceData(wavefrontMap, 'wavefront');
+                const surfaceData = this.convertToOpticsChartSurfaceData(wavefrontMap, 'wavefront');
                 surfaceData.name = fieldSetting.displayName || `Field ${fieldSetting.id}`;
                 surfaceData.opacity = 0.8;
                 
@@ -1974,12 +1950,12 @@ export class WavefrontPlotter {
             };
 
             const container = this.resolveContainer();
-            const plotly = this.resolvePlotly(container);
-            if (!container || !plotly) {
-                throw new Error('Plotly.jsライブラリが読み込まれていません');
+            const chartApi = this.resolveOpticsChart(container);
+            if (!container || !chartApi) {
+                throw new Error('OpticsChartライブラリが読み込まれていません');
             }
             layout.autosize = true;
-            await drawThemeAwarePlot(plotly, container, traces, layout, this.plotlyConfig);
+            await drawThemeAwarePlot(chartApi, container, traces, layout);
             
             console.log('✅ マルチフィールド比較プロット生成完了');
             
@@ -2008,7 +1984,7 @@ export class WavefrontPlotter {
                         wavefrontAberrations: wavefrontMap.display.wavefrontAberrations
                     }
                     : wavefrontMap;
-                const surfaceData = this.convertToPlotlySurfaceData(mapForPlot, 'opd', { rawMode: true, fillHoles: true });
+                const surfaceData = this.convertToOpticsChartSurfaceData(mapForPlot, 'opd', { rawMode: true, fillHoles: true });
                 surfaceData.name = fieldSetting?.displayName || `Field ${fieldSetting?.id ?? ''}`;
                 surfaceData.opacity = 0.8;
                 surfaceData.showscale = false;
@@ -2030,12 +2006,12 @@ export class WavefrontPlotter {
             };
 
             const container = this.resolveContainer();
-            const plotly = this.resolvePlotly(container);
-            if (!container || !plotly) {
-                throw new Error('Plotly.jsライブラリが読み込まれていません');
+            const chartApi = this.resolveOpticsChart(container);
+            if (!container || !chartApi) {
+                throw new Error('OpticsChartライブラリが読み込まれていません');
             }
             layout.autosize = true;
-            await drawThemeAwarePlot(plotly, container, traces, layout, this.plotlyConfig);
+            await drawThemeAwarePlot(chartApi, container, traces, layout);
 
             console.log('✅ マルチフィールド OPD 比較プロット生成完了 (Rust)');
         } catch (error) {
@@ -2108,19 +2084,19 @@ export class WavefrontPlotter {
     }
 
     /**
-     * 波面収差マップをPlotly 3Dサーフェス用データに変換
+     * 波面収差マップをOpticsChart 3Dサーフェス用データに変換
      * @param {Object} wavefrontMap - 波面収差マップ
      * @param {string} dataType - データタイプ ('opd' または 'wavefront')
-     * @returns {Object} Plotly 3Dサーフェスデータ
+     * @returns {Object} OpticsChart 3Dサーフェスデータ
      */
-    convertToPlotlySurfaceData(wavefrontMap, dataType = 'wavefront', options = {}) {
+    convertToOpticsChartSurfaceData(wavefrontMap, dataType = 'wavefront', options = {}) {
         const { pupilCoordinates, wavefrontAberrations, opdsInWavelengths } = wavefrontMap;
         const valuesRaw = dataType === 'opd' ? opdsInWavelengths : wavefrontAberrations;
 
         const rawMode = !!options?.rawMode;
 
         // Even in rawMode, callers may request small interior hole filling
-        // (e.g. to avoid a single missing center sample creating a large Plotly hole).
+        // (e.g. to avoid a single missing center sample creating a large OpticsChart hole).
         const fillHoles = (options?.fillHoles !== undefined) ? !!options.fillHoles : !rawMode;
 
         // Drop rare extreme spikes before gridding/interpolation (treat as missing).
@@ -2223,7 +2199,7 @@ export class WavefrontPlotter {
                     title: dataType === 'opd' ? 'OPD [λ]' : 'Wλ [波長]'
                 }
             };
-            return this._transposeZForPlotly(out);
+            return this._transposeZForOpticsChart(out);
         }
 
         // 🆕 密度が低い場合は補間用のより密なグリッドを生成
@@ -2327,14 +2303,14 @@ export class WavefrontPlotter {
                 title: dataType === 'opd' ? 'OPD [λ]' : 'Wλ [波長]'
             }
         };
-        return this._transposeZForPlotly(out);
+        return this._transposeZForOpticsChart(out);
     }
 
     /**
-     * Plotlyデータの検証
-     * @param {Object} data - 検証するPlotlyデータ
+     * OpticsChartデータの検証
+     * @param {Object} data - 検証するOpticsChartデータ
      */
-    validatePlotlyData(data) {
+    validateOpticsChartData(data) {
         if (!data) {
             throw new Error('データがありません');
         }
@@ -2386,7 +2362,7 @@ export class WavefrontPlotter {
         console.log(`✅ データ検証完了: ${validValueCount}/${totalCellCount} 有効値`);
     }
 
-    _transposeZForPlotly(data) {
+    _transposeZForOpticsChart(data) {
         try {
             if (!data || !Array.isArray(data.z) || data.z.length === 0 || !Array.isArray(data.z[0])) return data;
             const z = data.z;
@@ -2399,7 +2375,7 @@ export class WavefrontPlotter {
                 return (Array.isArray(row) && c < row.length) ? row[c] : null;
             }));
 
-            // If the grid isn't square, swap axes too so Plotly dimension checks still pass.
+            // If the grid isn't square, swap axes too so OpticsChart dimension checks still pass.
             if (Array.isArray(data.x) && Array.isArray(data.y) && data.x.length !== data.y.length) {
                 const tmp = data.x;
                 data.x = data.y;
@@ -2416,7 +2392,7 @@ export class WavefrontPlotter {
     /**
      * 有効データが少ない場合のフォールバック用サーフェスデータ
      * @param {string} dataType - データタイプ
-     * @returns {Object} Plotly用データ
+     * @returns {Object} OpticsChart用データ
      */
     createFallbackSurfaceData(dataType) {
         // 最小限のサーフェスデータを生成
@@ -2442,13 +2418,13 @@ export class WavefrontPlotter {
     }
 
     /**
-     * 波面収差マップをPlotlyヒートマップ用データに変換
+     * 波面収差マップをOpticsChartヒートマップ用データに変換
      * @param {Object} wavefrontMap - 波面収差マップ
      * @param {string} dataType - データタイプ ('opd' または 'wavefront')
      * @param {number} gridSize - グリッドサイズ
-     * @returns {Object} Plotlyヒートマップデータ
+     * @returns {Object} OpticsChartヒートマップデータ
      */
-    convertToPlotlyHeatmapData(wavefrontMap, dataType = 'opd', gridSize = 31, options = {}) {
+    convertToOpticsChartHeatmapData(wavefrontMap, dataType = 'opd', gridSize = 31, options = {}) {
         const { pupilCoordinates, wavefrontAberrations, opdsInWavelengths, rayData } = wavefrontMap;
         const valuesRaw = dataType === 'opd' ? opdsInWavelengths : wavefrontAberrations;
 
@@ -2494,7 +2470,7 @@ export class WavefrontPlotter {
                     title: dataType === 'opd' ? 'OPD [λ]' : 'Wλ [波長]'
                 }
             };
-            return this._transposeZForPlotly(out);
+            return this._transposeZForOpticsChart(out);
         }
         
         // 🆕 3Dマップと同じ処理：有効データのみをフィルタリング
@@ -2555,7 +2531,7 @@ export class WavefrontPlotter {
                     title: dataType === 'opd' ? 'OPD [λ]' : 'Wλ [波長]'
                 }
             };
-            return this._transposeZForPlotly(out);
+            return this._transposeZForOpticsChart(out);
         }
         
         // Z値のグリッドを作成（3Dサーフェスと同じアルゴリズム）
@@ -2599,7 +2575,7 @@ export class WavefrontPlotter {
                 title: dataType === 'opd' ? 'OPD [λ]' : 'Wλ [λ]'
             }
         };
-        return this._transposeZForPlotly(out);
+        return this._transposeZForOpticsChart(out);
     }
 
     /**
@@ -2655,7 +2631,7 @@ export class WavefrontPlotter {
         
         // Diagnostic metadata from WASM response
         const wavelengthNote = (Number.isFinite(statistics?.wavelengthUm))
-            ? `<div class="stats-note"><strong>Wavelength:</strong> ${(statistics.wavelengthUm * 1000).toFixed(2)} nm (${statistics.wavelengthUm.toFixed(6)} μm)</div>`
+            ? `<div class="stats-note"><strong>${uiText('Wavelength:')}</strong> ${(statistics.wavelengthUm * 1000).toFixed(2)} nm (${statistics.wavelengthUm.toFixed(6)} μm)</div>`
             : '';
         
         const gridSizeNote = (Number.isFinite(statistics?.gridSize))
@@ -2732,12 +2708,12 @@ export class WavefrontPlotter {
                 ${objectPositionNote}
                 ${hitRateNote}
                 <div class="stats-grid">
-                    <div><strong>Data points:</strong> ${Number.isFinite(Number(statistics?.count)) ? Number(statistics.count) : 'n/a'}</div>
-                    <div><strong>Mean:</strong> ${formatStat(statistics?.mean, 4)} ${unit}</div>
+                    <div><strong>${uiText('Data points:')}</strong> ${Number.isFinite(Number(statistics?.count)) ? Number(statistics.count) : 'n/a'}</div>
+                    <div><strong>${uiText('Mean:')}</strong> ${formatStat(statistics?.mean, 4)} ${unit}</div>
                     <div><strong>RMS:</strong> ${formatStat(statistics?.rms, 4)} ${unit}</div>
-                    <div><strong>Peak-to-Peak:</strong> ${formatStat(statistics?.peakToPeak, 4)} ${unit}</div>
-                    <div><strong>Min:</strong> ${formatStat(statistics?.min, 4)} ${unit}</div>
-                    <div><strong>Max:</strong> ${formatStat(statistics?.max, 4)} ${unit}</div>
+                    <div><strong>${uiText('Peak-to-Peak:')}</strong> ${formatStat(statistics?.peakToPeak, 4)} ${unit}</div>
+                    <div><strong>${uiText('Min:')}</strong> ${formatStat(statistics?.min, 4)} ${unit}</div>
+                    <div><strong>${uiText('Max:')}</strong> ${formatStat(statistics?.max, 4)} ${unit}</div>
                 </div>
                 ${largePistonWarning}
             </div>

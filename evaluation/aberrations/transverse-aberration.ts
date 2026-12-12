@@ -12,6 +12,7 @@
  * 作成日: 2025/07/24
  */
 
+import { getRustRayTracingWasmSync } from '../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
 import { generateFiniteSystemCrossBeam } from '../../raytracing/generation/gen-ray-cross-finite.ts';
 import { generateInfiniteSystemCrossBeam } from '../../raytracing/generation/gen-ray-cross-infinite.ts';
 import { traceRay, calculateSurfaceOrigins } from '../../raytracing/core/ray-tracing.ts';
@@ -1892,6 +1893,13 @@ export function getPrimaryWavelengthForAberration() {
  * @returns {number|null} 横収差0となる瞳座標位置
  */
 function findZeroAberrationByMinAbsThreePoints(points) {
+    const zero = getRustRayTracingWasmSync()?.transverse_zero;
+    if (zero && points?.length >= 3) {
+        const pairs = new Float64Array(2*points.length);
+        points.forEach((p, i) => { pairs[2*i] = p.pupilCoordinate; pairs[2*i+1] = p.transverseAberration; });
+        const result = zero(pairs);
+        return Number.isFinite(result) ? result : null;
+    }
     if (!points || points.length < 3) {
         console.warn('⚠️ 最小絶対値3点法には最低3点必要です');
         return null;

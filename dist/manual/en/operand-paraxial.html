@@ -1,0 +1,499 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Focal, pupil and magnification operands · co-opt Manual</title><link rel="alternate" hreflang="ja" href="../ja/operand-paraxial.html">
+<link rel="icon" type="image/svg+xml" href="../co-opt-logo.svg"><link rel="stylesheet" href="../manual.css"><script src="../manual.js" defer></script></head><body>
+<a class="skip" href="#main">Skip to content</a><header><a class="brand" href="index.html"><img class="manual-logo" src="../co-opt-logo.svg" width="40" height="40" alt=""><span>co-opt <span class="manual-word">Manual</span></span></a><nav class="languages" aria-label="Language"><a lang="ja" hreflang="ja" href="../ja/operand-paraxial.html" data-language-link>日本語</a><a lang="en" hreflang="en" href="../en/operand-paraxial.html" aria-current="page">English</a></nav><a class="app" href="../../">Open co-opt ↗</a></header>
+<div class="layout"><aside><nav aria-label="Contents"><a class="toc" href="index.html">Contents</a><details ><summary>Getting started</summary><ul><li><a href="start.html">Open co-opt</a></li><li><a href="workspace.html">Workspace and window controls</a></li><li><a href="settings.html">Language, theme and references</a></li><li><a href="files.html">Open and save designs</a></li><li><a href="commands.html">System console and commands</a></li></ul></details><details ><summary>Design an optical system</summary><ul><li><a href="configurations.html">Create and compare configurations</a></li><li><a href="lens-editor.html">Lens data editor and subsystem connections</a></li><li><a href="extended-editor.html">Extended data editor</a></li><li><a href="source.html">Sources and wavelengths</a></li><li><a href="field.html">Object fields</a></li><li><a href="singlet.html">Enter and verify a singlet</a></li><li><a href="render.html">Ray layout and section views</a></li><li><a href="requirements.html">Requirements and evaluation conditions</a></li><li><a href="patent.html">Patent data import (Beta)</a></li><li><a href="system-data.html">System data and paraxial quantities</a></li></ul></details><details ><summary>Analyze optical performance</summary><ul><li><a href="spot.html">Spot diagram</a></li><li><a href="spherical.html">Spherical aberration</a></li><li><a href="astigmatism.html">Astigmatism and field curvature</a></li><li><a href="lateral-color.html">Lateral chromatic aberration</a></li><li><a href="transverse.html">Transverse ray aberration</a></li><li><a href="integrated.html">Integrated aberration plots</a></li><li><a href="distortion.html">Distortion</a></li><li><a href="grid-distortion.html">Grid distortion</a></li><li><a href="opd-fan.html">OPD fan</a></li><li><a href="wavefront.html">Wavefront map and Zernike coefficients</a></li><li><a href="psf.html">Point spread function (PSF)</a></li><li><a href="mtf.html">Modulation transfer function (MTF)</a></li><li><a href="field-mtf.html">MTF versus field</a></li><li><a href="focus-spot.html">Through-focus spot</a></li><li><a href="focus-mtf.html">Through-focus MTF</a></li><li><a href="field-psf.html">Multi-field PSF</a></li><li><a href="image-simulation.html">Image simulation</a></li></ul></details><details ><summary>Optimization and tolerancing</summary><ul><li><a href="optimization.html">Optimization</a></li><li><a href="sensitivity.html">Sensitivity analysis</a></li><li><a href="tolerance.html">Tolerance analysis</a></li></ul></details><details ><summary>Interference, branching paths and gratings</summary><ul><li><a href="routes.html">Physical components and branching paths</a></li><li><a href="interference.html">Coherent signal and Michelson interferometry</a></li><li><a href="broadband.html">Broadband sources and sampling</a></li><li><a href="gratings.html">Reflection gratings and RCWA</a></li><li><a href="detector.html">Detector signal and height reconstruction</a></li></ul></details><details ><summary>Calculation fundamentals</summary><ul><li><a href="units.html">Units and coordinates</a></li><li><a href="ray-trace.html">Ray tracing, refraction and reflection</a></li><li><a href="comparison.html">Compare calculations</a></li></ul></details><details ><summary>File formats</summary><ul><li><a href="project-json.html">Design JSON structure and load order</a></li><li><a href="source-fields-json.html">Source and field JSON</a></li><li><a href="lens-json.html">Lens, spacing and surface JSON</a></li><li><a href="variables-json.html">Variables and requirements JSON</a></li><li><a href="paths-json.html">Components and optical paths JSON</a></li><li><a href="spectral-csv.html">Spectrum, efficiency and QE CSV</a></li><li><a href="zmx.html">Import and export Zemax ZMX</a></li><li><a href="study-json.html">Tolerance studies and results JSON</a></li><li><a href="share.html">Snapshots and share URLs</a></li><li><a href="nk.html">Complex index nk tables</a></li><li><a href="grating-files.html">Grating response data</a></li><li><a href="stl.html">STL and triangle meshes</a></li></ul></details><details open><summary>Operands and stored fields</summary><ul><li><a href="operands.html">Choosing operands</a></li><li><a href="operand-paraxial.html" aria-current="page">Focal, pupil and magnification operands</a></li><li><a href="operand-aberration.html">Aberration, spot and MTF operands</a></li><li><a href="operand-route.html">Optical-path operands</a></li><li><a href="operand-wavefront.html">Ray and wavefront operands</a></li><li><a href="operand-dimensions.html">Dimension and spacing operands</a></li><li><a href="fields-project.html">Project and table fields</a></li><li><a href="fields-paths.html">Connection and optical path fields</a></li><li><a href="fields-components.html">Component and layout fields</a></li><li><a href="fields-sources.html">Physical source and detector fields</a></li><li><a href="fields-studies.html">Sensitivity and tolerance fields</a></li><li><a href="fields-spectra.html">Spectral and RCWA fields</a></li><li><a href="fields-results.html">Path and reconstruction result fields</a></li></ul></details><details ><summary>Verification and reference</summary><ul><li><a href="troubleshooting.html">Troubleshoot calculations and files</a></li><li><a href="references.html">References</a></li><li><a href="glossary.html">Glossary and units</a></li><li><a href="revisions.html">Revision history</a></li></ul></details></nav></aside><main id="main"><p class="crumb"><a href="index.html">Contents</a> / Operands and stored fields</p><h1>Focal, pupil and magnification operands</h1><nav class="sections" aria-label="On this page"><strong>On this page</strong><ul><li><a href="#command-example">Command example</a></li><li><a href="#s7-1">Operands: FL and EFL</a></li><li><a href="#s7-2">Operands: PP1 and PP2</a></li><li><a href="#s7-3">Operands: BFL and IMD</a></li><li><a href="#s7-4">Operands: OBJD and TSL</a></li><li><a href="#s7-5">Operands: BEXP and EXPD</a></li><li><a href="#s7-6">Operands: EXPP and ENPD</a></li><li><a href="#s7-7">Operands: ENPP and ENPM</a></li><li><a href="#s7-8">Operands: PMAG and FNO_OBJ</a></li><li><a href="#s7-9">Operands: FNO_IMG and FNO_WRK</a></li></ul></nav>
+<!-- ui/editors/merit-function-editor.ts, ui/editors/merit-function-inspector.ts -->
+<h2 id="command-example">Command example</h2>
+<!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
+<p>Run the <a href="commands.html#singlet">singlet example</a>, then enter these lines in View → System Console.</p>
+<pre><code>EVAL EFL param1=1
+EVAL BFL param1=1
+EVAL ENPD param1=1
+FIR</code></pre>
+<p>At wavelength row 1 (587.5618 nm), EFL is about 49.213 mm, the back focal length is about 47.536 mm and the entrance pupil diameter is 10 mm. Compare these values with EFL, BFL and Entrance Ø in the FIR report.</p>
+<h2 id="s7-1">Operands: FL and EFL</h2>
+<p>The operand evaluates the selected configuration. A parameter number can have a different meaning for each operand. The definition below gives the units of Current.</p>
+<h3>FL Focal Length (FL)</h3>
+<p>Paraxial focal length (System Data)</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row (blank=Primary)</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Axis</td>
+<td>blank=Default, X=sagittal/XZ, Y=tangential/YZ</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Returns FL using the same path as System Data’s paraxial calculation.<br>
+<br>
+λ: Source line number (starting from 1). If the field is empty/0, return the Primary Wavelength.</p>
+<h3>EFL Effective Focal Length (EFL)</h3>
+<p>Effective focal length (EFL) in System Data</p>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>EFL</mtext><mo>=</mo><mfrac><mn>1</mn><msub><mi>α</mi><mtext>final</mtext></msub></mfrac><mtext> </mtext><msub><mi>h</mi><mn>1</mn></msub><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">\text{EFL} = \frac{1}{\alpha_{\text{final}}}\text{      }h_{1} = 1</annotation></semantics></math></span></p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row (blank=Primary)</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Blocks</td>
+<td>blank/ALL = full system, or blockId list (comma/space separated)</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Axis</td>
+<td>blank=Default, X=sagittal/XZ, Y=tangential/YZ</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Returns the paraxial effective focal length shown in System Data. With the initial ray height normalized to one, the final reduced ray angle gives</p>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>EFL</mtext><mo>=</mo><mfrac><mn>1</mn><msub><mi>α</mi><mtext>final</mtext></msub></mfrac><mtext> </mtext><msub><mi>h</mi><mn>1</mn></msub><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">\text{EFL} = \frac{1}{\alpha_{\text{final}}}\text{      }h_{1} = 1</annotation></semantics></math></span></p>
+<p>Blocks(param2):<br>
+- If empty / ALL: All system EFLs<br>
+- blockId: EFL of the selected block alone ( evaluates the block as an air-subsystem)<br>
+- blockId,blockId,... : EFL of the selected block connected sub-systems (extracts in system order)<br>
+<br>
+λ: Source line number (starting from 1). If the field is empty/0, return the Primary Wavelength.</p>
+<h2 id="s7-2">Operands: PP1 and PP2</h2>
+<h3>PP1 Front Principal Point (PP1)</h3>
+<p>Front principal point position from the first surface of the selected subsystem</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row (blank=Primary)</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>S1</td>
+<td>Start Surface</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>S2</td>
+<td>End Surface</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Mode</td>
+<td>blank=Surface range, ZG=Zoom Group</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Evaluates the lens group from the starting surface S1 to the ending surface S2, or the specified Zoom Group, as an air-subsystem. Returns the front vertex position (mm) when the leading surface is set to 0 mm.<br>
+<br>
+The front vertex position is determined by calculating the front focal distance from the reverse trace of the selected sub-system, and then calculating the vertex position based on that result.<br>
+<br>
+Specification method:<br>
+- Surface range: param2=S1, param3=S2, param4=Empty<br>
+- Zoom Group: param2=zoom group name, param4=ZG<br>
+<br>
+λ: Source line number (starting from 1). If the field is empty/0, return the Primary Wavelength.</p>
+<h3>PP2 Rear Principal Point (PP2)</h3>
+<p>Rear principal point position from the last surface of the selected subsystem</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row (blank=Primary)</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>S1</td>
+<td>Start Surface</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>S2</td>
+<td>End Surface</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Mode</td>
+<td>blank=Surface range, ZG=Zoom Group</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Evaluates the lens group from the starting surface S1 to the ending surface S2, or the specified Zoom Group, as an air-subsystem. Returns the rear vertex position (mm) when the final surface is set to 0 mm.<br>
+<br>
+Specification method:<br>
+- Surface range: param2=S1, param3=S2, param4=Empty<br>
+- Zoom Group: param2=zoom group name, param4=ZG<br>
+<br>
+λ: Source line number (starting from 1). If the field is empty/0, return the Primary Wavelength.</p>
+<h2 id="s7-3">Operands: BFL and IMD</h2>
+<h3>BFL Back Focal Length (BFL)</h3>
+<p>Back focal length (System Data)</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row (blank=Primary)</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Axis</td>
+<td>blank=Default, X=sagittal/XZ, Y=tangential/YZ</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Returns the BFL using the same path as the paraxial calculation in the System Data.<br>
+<br>
+λ: Source line number (starting from 1). If the field is empty/0, return the Primary Wavelength.</p>
+<h3>IMD Image Distance</h3>
+<p>Paraxial image distance (System Data)</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row (blank=Primary)</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Axis</td>
+<td>blank=Default, X=sagittal/XZ, Y=tangential/YZ</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Returns the Image Distance from the System Data.<br>
+<br>
+λ: Source line number (starting from 1). If the field is empty/0, return the Primary Wavelength.</p>
+<h2 id="s7-4">Operands: OBJD and TSL</h2>
+<h3>OBJD Object Distance</h3>
+<p>Object distance from Object thickness</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Reserved</td>
+<td>Unused</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Returns the thickness of the Object surface in mm. Returns 0 as an evaluation value if INF/Infinity (to avoid NaN values).</p>
+<h3>TSL Total System Length</h3>
+<p>Sum of all finite thicknesses (System Data)</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Reserved</td>
+<td>Unused</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Returns the total length of the Optical System in mm, including the thickness of all components. INF/Infinity is not included in the total length.</p>
+<h2 id="s7-5">Operands: BEXP and EXPD</h2>
+<h3>BEXP Exit Pupil Magnification (βexp)</h3>
+<p>Exit pupil magnification (System Data)</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row (blank=Primary)</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Returns the exit pupil magnification used in the System Data.<br>
+<br>
+λ: Source line number (starting from 1). If the field is empty/0, return the Primary Wavelength.</p>
+<h3>EXPD Exit Pupil Diameter (ExPD)</h3>
+<p>Exit pupil diameter in mm (System Data)</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row (blank=Primary)</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Returns the exit pupil diameter displayed in the System Data in mm.<br>
+<br>
+λ: Source line number (starting from 1). If the field is empty/0, return the Primary Wavelength.</p>
+<h2 id="s7-6">Operands: EXPP and ENPD</h2>
+<h3>EXPP Exit Pupil Position (from Image)</h3>
+<p>Exit pupil position from Image plane (mm)</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row (blank=Primary)</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Returns the value defined as "Exit Pupil Position: ... (from Image)" in the System Data, using the formula posOrigin - imageDistance.</p>
+<h3>ENPD Entrance Pupil Diameter (EnPD)</h3>
+<p>Entrance pupil diameter in mm (System Data)</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row (blank=Primary)</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Returns the entrance pupil diameter displayed in the System Data in mm.<br>
+<br>
+λ: Source line number (starting from 1). If the field is empty/0, return the Primary Wavelength.</p>
+<h2 id="s7-7">Operands: ENPP and ENPM</h2>
+<h3>ENPP Entrance Pupil Position</h3>
+<p>Entrance pupil position (mm)</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row (blank=Primary)</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Returns the entrance pupil position displayed in the System Data in mm.<br>
+<br>
+λ: Source line number (starting from 1). If the field is empty/0, return the Primary Wavelength.</p>
+<h3>ENPM Entrance Pupil Magnification</h3>
+<p>Entrance pupil magnification (System Data)</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row (blank=Primary)</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Returns the entrance pupil magnification displayed in System Data.<br>
+<br>
+λ: Source line number (starting from 1). If the field is empty/0, return the Primary Wavelength.</p>
+<h2 id="s7-8">Operands: PMAG and FNO_OBJ</h2>
+<h3>PMAG Paraxial Magnification</h3>
+<p>Paraxial magnification β (System Data)</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row (blank=Primary)</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Returns the paraxial magnification shown in System Data. For a finite object distance, the operand uses</p>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>β</mi><mo>=</mo><mfrac><msub><mi>α</mi><mn>1</mn></msub><msub><mi>α</mi><mtext>final</mtext></msub></mfrac><mtext> </mtext><msub><mi>h</mi><mn>1</mn></msub><mo>=</mo><mn>1</mn><mo separator="true">,</mo><mtext>  </mtext><mi>n</mi><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">\beta = \frac{\alpha_{1}}{\alpha_{\text{final}}}\text{      }h_{1} = 1,\ \ n = 1</annotation></semantics></math></span></p>
+<p>For an object at infinity (INF), the operand returns zero.</p>
+<h3>FNO_OBJ Object Space F#</h3>
+<p>Object space F-number (System Data)</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row (blank=Primary)</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Returns the Object Space F# displayed in System Data.</p>
+<h2 id="s7-9">Operands: FNO_IMG and FNO_WRK</h2>
+<h3>FNO_IMG Image Space F#</h3>
+<p>Image space F-number (System Data)</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row (blank=Primary)</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Returns the Image Space F# displayed in System Data.</p>
+<h3>FNO_WRK Paraxial Working F#</h3>
+<p>Working F-number (System Data)</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Save key</strong></th>
+<th><strong>Screen name</strong></th>
+<th><strong>Value to be specified</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Source row (blank=Primary)</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Returns the Paraxial Working F# displayed in System Data.</p>
+<nav class="adjacent"><a href="operands.html"><small>Previous topic</small>Choosing operands</a><a href="operand-aberration.html"><small>Next topic</small>Aberration, spot and MTF operands</a></nav></main></div></body></html>

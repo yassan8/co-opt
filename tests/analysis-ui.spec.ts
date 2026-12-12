@@ -1,0 +1,96 @@
+import { readFileSync } from 'node:fs';
+import { expect, test } from '@playwright/test';
+
+test.use({locale:'ja-JP',viewport:{width:1440,height:980}});
+test.beforeEach(async ({page})=>{
+  await page.goto('./',{waitUntil:'domcontentloaded'});
+  const navigator = page.getByRole('button',{name:'ナビゲーターを開く'});
+  await navigator.click();
+  const system = page.locator('.win-tree-subgroup-label').filter({hasText:'光学系'}).first();
+  if(!await system.evaluate(el=>el.classList.contains('is-open'))) await system.click();
+  await expect(page.locator('.win-tree-leaf').filter({hasText:'ガラスマップ'})).toBeVisible();
+});
+
+test('glass map is reachable from the navigator and Analysis menu without a popup', async ({page,context},info)=>{
+  await page.locator('.win-tree-leaf').getByText('ガラスマップ',{exact:true}).or(
+    page.locator('.win-tree-leaf').filter({hasText:/^ガラスマップ$/})).first().click();
+  const window = page.locator('#mdi-aux-analysis-glass-map');
+  const chart = window.frameLocator('iframe').locator('canvas');
+  await expect(chart).toBeVisible();
+  await expect.poll(()=>chart.evaluate(e=>Number(e.getAttribute('data-series')))).toBeGreaterThan(1);
+  await page.getByRole('button',{name:'解析',exact:true}).click();
+  await page.getByRole('button',{name:'ガラスマップ',exact:true}).click();
+  await expect(window).toHaveCount(1);
+  const box = (await chart.boundingBox())!;
+  await page.mouse.move(box.x+box.width*.4,box.y+box.height*.45);
+  await page.mouse.down();
+  await page.mouse.move(box.x+box.width*.65,box.y+box.height*.7,{steps:6});
+  await page.mouse.up();
+  await expect(window.frameLocator('iframe').locator('output')).toContainText('Vd');
+  expect(context.pages()).toHaveLength(1);
+  await page.screenshot({path:info.outputPath('glass.png')});
+});
+
+test('sampling persists and changes already open analyses, but local choices do not change defaults',async({page},info)=>{
+  const openSettings = async()=>page.getByRole('button',{name:'設定',exact:true}).click();
+  await openSettings();
+  const settings = page.frameLocator('iframe[src*="coopt_settings_window"]');
+  const pref = (kind:string)=>settings.locator('[data-sampling="'+kind+'"]');
+  await pref('pupil').selectOption('64');
+  await pref('rays').fill('41');
+  await pref('fields').fill('13');
+  await pref('grid').selectOption('15');
+  await page.screenshot({path:info.outputPath('settings.png')});
+  await page.reload({waitUntil:'domcontentloaded'});
+  await openSettings();
+  await expect(pref('pupil')).toHaveValue('64');
+  await expect(pref('rays')).toHaveValue('41');
+  await expect(pref('fields')).toHaveValue('13');
+  await expect(pref('grid')).toHaveValue('15');
+  const model=JSON.parse(readFileSync('Examples/Cooke Triplet Start.json','utf8'));
+  const c=model.configurations.configurations[0];
+  for(const row of c.opticalSubsystems[0].rows) {
+    for(const [key,v] of Object.entries<any>(row.configurationLensValues||{})){
+      row[key.slice(1)]=v.common;
+      v.override=v.common;
+    }
+  }
+  model.object = c.object = [{...c.object[0],id:1,position:'Angle',xHeightAngle:0,yHeightAngle:0,angle:0,enabled:true}];
+  await page.waitForFunction(()=>typeof (window as any).__loadAllDataObjectIntoApp==='function' && (window as any).getWASMSystem?.()?.isWASMReady);
+  await page.evaluate(async model=>{await (window as any).__loadAllDataObjectIntoApp(model,{filename:'qa-triplet.json'});},model);
+  const open = async (type:string)=>{
+    await page.evaluate(name=>{
+      const el=document.createElement('iframe');el.id=name;
+      el.src='./?coopt_analysis_window=1&coopt_analysis='+name;
+      Object.assign(el.style,{width:'940px',height:'680px',position:'fixed',left:'-2000px'});
+      document.body.appendChild(el);
+    },type);
+    return page.frameLocator('#'+type);
+  };
+  const psf=await open('psf');
+  const grid = psf.locator('select:has(option[value="4096"])').first();
+  await expect(grid).toHaveValue('64');
+  await psf.locator('[data-coopt-action=calculate]').evaluate((el:HTMLButtonElement)=>el.click());
+  await expect(psf.locator('.psf-statistics')).toContainText('64×64',{timeout:30000});
+  await expect(psf.locator('.psf-statistics')).toContainText('ストレール比');
+  await expect(psf.locator('.psf-statistics')).not.toContainText('PSF Statistics');
+  await psf.locator('details summary').first().evaluate((el:HTMLElement)=>el.click());
+  await grid.selectOption('32',{force:true});
+  await expect(pref('pupil')).toHaveValue('64');
+  await pref('pupil').selectOption('128');
+  await expect(grid).toHaveValue('128');
+  await pref('pupil').selectOption('32');
+  const transverse=await open('transverse-aberration');
+  await expect(transverse.locator('input[type="number"]').first()).toHaveValue('41');
+  await expect.poll(()=>transverse.locator('.optics-chart').evaluateAll(els=>Math.max(0,...els.flatMap((e:any)=>e.data.map((s:any)=>s.x.length)))),{timeout:30000}).toBeGreaterThanOrEqual(41);
+  const astig=await open('astigmatism');
+  await expect(astig.locator('#analysis-astig-point-count')).toHaveValue('13');
+  const dist=await open('distortion-grid');
+  await expect(dist.locator('select').first()).toHaveValue('15');
+  const fan=await open('opd-fan');
+  await expect(fan.locator('select').first()).toHaveValue('33');
+  await pref('pupil').selectOption('');
+  await expect(fan.locator('select').first()).toHaveValue('129');
+  await pref('rays').fill('');
+  await expect(transverse.locator('input[type="number"]').first()).toHaveValue('21');
+});

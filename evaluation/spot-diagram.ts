@@ -3260,7 +3260,7 @@ export function drawSpotDiagram(spotData, surfaceNumber, containerId, primaryWav
     const displaySurfaceNumber = (spotData && typeof spotData === 'object' && Number.isFinite(Number(spotData.displaySurfaceNumber)))
         ? Number(spotData.displaySurfaceNumber)
         : surfaceNumber;
-    const plotly = doc.defaultView?.Plotly || (typeof window !== 'undefined' ? window.Plotly : null);
+    const chartApi = doc.defaultView?.OpticsChart || (typeof window !== 'undefined' ? window.OpticsChart : null);
     
     if (debugSpotDiagram) {
         console.log('✅ [SPOT DIAGRAM] Container found');
@@ -3594,7 +3594,7 @@ export function drawSpotDiagram(spotData, surfaceNumber, containerId, primaryWav
                 x: horizontalPlotPoints.map(p => p.xUm),
                 y: horizontalPlotPoints.map(p => p.yUm),
                 mode: 'markers',
-                type: 'scattergl',
+                type: 'scatter',
                 name: 'Draw Cross X',
                 marker: { color: '#ff6b6b', size: 7, symbol: 'x' },
                 hoverinfo: 'text',
@@ -3607,7 +3607,7 @@ export function drawSpotDiagram(spotData, surfaceNumber, containerId, primaryWav
                 x: verticalPlotPoints.map(p => p.xUm),
                 y: verticalPlotPoints.map(p => p.yUm),
                 mode: 'markers',
-                type: 'scattergl',
+                type: 'scatter',
                 name: 'Draw Cross Y',
                 marker: { color: '#4e9bff', size: 7, symbol: 'cross' },
                 hoverinfo: 'text',
@@ -3649,7 +3649,7 @@ export function drawSpotDiagram(spotData, surfaceNumber, containerId, primaryWav
             y: adjustedYValuesUm,
             text: hoverTexts,
             mode: 'markers',
-            type: 'scattergl',
+            type: 'scatter',
             name: `Field ${objectData.objectId}`,
             marker: {
                 color: colors,
@@ -3750,15 +3750,15 @@ export function drawSpotDiagram(spotData, surfaceNumber, containerId, primaryWav
             modeBarButtonsToRemove: ['toImage']
         };
 
-        if (plotly && typeof plotly.newPlot === 'function') {
+        if (chartApi && typeof chartApi.render === 'function') {
             const plotTraces = [scatterTrace, ...crossTraces];
-            plotly.newPlot(plotDiv, plotTraces, layout, config).catch(err => {
-                console.error('❌ Plotly spot diagram rendering error:', err);
-                plotDiv.textContent = 'Failed to render spot diagram with Plotly.';
+            chartApi.render(plotDiv, plotTraces, layout, config).catch(err => {
+                console.error('❌ OpticsChart spot diagram rendering error:', err);
+                plotDiv.textContent = 'Failed to render spot diagram with OpticsChart.';
             });
         } else {
-            console.error('❌ Plotly is not available. Please ensure the library is loaded.');
-            plotDiv.textContent = 'Plotly.js is not available. Spot diagram cannot be rendered.';
+            console.error('❌ OpticsChart is not available. Please ensure the library is loaded.');
+            plotDiv.textContent = 'OpticsChart is not available. Spot diagram cannot be rendered.';
         }
 
         // Emission U/V plane rendering disabled by user request
@@ -3767,7 +3767,7 @@ export function drawSpotDiagram(spotData, surfaceNumber, containerId, primaryWav
             const emissionPointsAll = Array.isArray(objectData.emissionPoints)
                 ? objectData.emissionPoints.filter(point => Number.isFinite(point.u) && Number.isFinite(point.v))
                 : [];
-            if (emissionPointsAll.length > 0 && window.Plotly && typeof window.Plotly.newPlot === 'function') {
+            if (emissionPointsAll.length > 0 && window.OpticsChart && typeof window.OpticsChart.render === 'function') {
                 const emissionPointsSucceeded = emissionPointsAll.filter(point => point.succeeded);
                 const emissionDiv = document.createElement('div');
                 emissionDiv.style.width = '100%';
@@ -3787,7 +3787,7 @@ export function drawSpotDiagram(spotData, surfaceNumber, containerId, primaryWav
                     y: emissionYUm,
                     text: emissionHoverAll,
                     mode: 'markers',
-                    type: 'scattergl',
+                    type: 'scatter',
                     name: 'Emission plane (all rays)',
                     marker: {
                         color: '#bbbbbb',
@@ -3812,7 +3812,7 @@ export function drawSpotDiagram(spotData, surfaceNumber, containerId, primaryWav
                         y: successY,
                         text: successHover,
                         mode: 'markers',
-                        type: 'scattergl',
+                        type: 'scatter',
                         name: 'Successful rays',
                         marker: {
                             color: '#1f77b4',
@@ -3914,8 +3914,8 @@ export function drawSpotDiagram(spotData, surfaceNumber, containerId, primaryWav
 
                 const emissionTraces = emissionTraceSuccess ? [emissionTraceAll, emissionTraceSuccess] : [emissionTraceAll];
 
-                Plotly.newPlot(emissionDiv, emissionTraces, emissionLayout, config).catch(err => {
-                    console.error('❌ Plotly emission plane rendering error:', err);
+                OpticsChart.render(emissionDiv, emissionTraces, emissionLayout, config).catch(err => {
+                    console.error('❌ OpticsChart emission plane rendering error:', err);
                     emissionDiv.textContent = 'Failed to render emission plane.';
                 });
             }

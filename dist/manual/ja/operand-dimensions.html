@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>寸法・間隔の評価項目 · co-opt Manual</title><link rel="alternate" hreflang="en" href="../en/operand-dimensions.html">
+<link rel="icon" type="image/svg+xml" href="../co-opt-logo.svg"><link rel="stylesheet" href="../manual.css"><script src="../manual.js" defer></script></head><body>
+<a class="skip" href="#main">本文へ</a><header><a class="brand" href="index.html"><img class="manual-logo" src="../co-opt-logo.svg" width="40" height="40" alt=""><span>co-opt <span class="manual-word">Manual</span></span></a><nav class="languages" aria-label="Language"><a lang="ja" hreflang="ja" href="../ja/operand-dimensions.html" aria-current="page">日本語</a><a lang="en" hreflang="en" href="../en/operand-dimensions.html" data-language-link>English</a></nav><a class="app" href="../../">co-opt を開く ↗</a></header>
+<div class="layout"><aside><nav aria-label="目次"><a class="toc" href="index.html">目次</a><details ><summary>はじめに・基本操作</summary><ul><li><a href="start.html">co-optを開く</a></li><li><a href="workspace.html">画面とウィンドウの操作</a></li><li><a href="settings.html">言語・テーマ・基準設定</a></li><li><a href="files.html">ファイルを開く・保存する</a></li><li><a href="commands.html">システムコンソールとコマンド</a></li></ul></details><details ><summary>光学系を作成する</summary><ul><li><a href="configurations.html">構成の作成と比較</a></li><li><a href="lens-editor.html">レンズデータエディタと光学系の接続</a></li><li><a href="extended-editor.html">拡張データエディタ</a></li><li><a href="source.html">光源と波長</a></li><li><a href="field.html">視野</a></li><li><a href="singlet.html">単レンズの入力と確認</a></li><li><a href="render.html">光線図と断面表示</a></li><li><a href="requirements.html">設計要件と評価条件</a></li><li><a href="patent.html">パテントデータの読み込み（試験版）</a></li><li><a href="system-data.html">光学系データと近軸量</a></li></ul></details><details ><summary>光学性能を解析する</summary><ul><li><a href="spot.html">スポットダイアグラム</a></li><li><a href="spherical.html">球面収差</a></li><li><a href="astigmatism.html">非点収差と像面湾曲</a></li><li><a href="lateral-color.html">倍率色収差</a></li><li><a href="transverse.html">横収差</a></li><li><a href="integrated.html">総合収差図</a></li><li><a href="distortion.html">歪曲収差</a></li><li><a href="grid-distortion.html">格子歪曲</a></li><li><a href="opd-fan.html">光路差ファン</a></li><li><a href="wavefront.html">波面マップとゼルニケ係数</a></li><li><a href="psf.html">点像分布関数（PSF）</a></li><li><a href="mtf.html">変調伝達関数（MTF）</a></li><li><a href="field-mtf.html">視野別MTF</a></li><li><a href="focus-spot.html">スルーフォーカススポット</a></li><li><a href="focus-mtf.html">スルーフォーカスMTF</a></li><li><a href="field-psf.html">視野別PSF</a></li><li><a href="image-simulation.html">結像シミュレーション</a></li></ul></details><details ><summary>最適化と設計評価</summary><ul><li><a href="optimization.html">最適化</a></li><li><a href="sensitivity.html">感度解析</a></li><li><a href="tolerance.html">公差解析</a></li></ul></details><details ><summary>干渉・分岐光路・回折格子</summary><ul><li><a href="routes.html">物理部品と分岐光路</a></li><li><a href="interference.html">干渉信号とマイケルソン干渉計</a></li><li><a href="broadband.html">広帯域光源とサンプリング</a></li><li><a href="gratings.html">反射型回折格子とRCWA</a></li><li><a href="detector.html">検出器信号と高さ復元</a></li></ul></details><details ><summary>計算の基礎</summary><ul><li><a href="units.html">単位と座標系</a></li><li><a href="ray-trace.html">光線追跡・屈折・反射</a></li><li><a href="comparison.html">計算条件と結果の比較</a></li></ul></details><details ><summary>ファイル形式</summary><ul><li><a href="project-json.html">設計JSONの構造と読み込み順</a></li><li><a href="source-fields-json.html">光源・視野のJSON</a></li><li><a href="lens-json.html">レンズ・間隔・面係数のJSON</a></li><li><a href="variables-json.html">最適化変数と設計要件のJSON</a></li><li><a href="paths-json.html">部品・接続・光路のJSON</a></li><li><a href="spectral-csv.html">波長スペクトル・効率・QEのCSV</a></li><li><a href="zmx.html">Zemax ZMXの入出力</a></li><li><a href="study-json.html">公差スタディと計算結果のJSON</a></li><li><a href="share.html">スナップショットと共有URL</a></li><li><a href="nk.html">複素屈折率のnkテーブル</a></li><li><a href="grating-files.html">回折格子の応答データ</a></li><li><a href="stl.html">STLと三角形メッシュ</a></li></ul></details><details open><summary>評価項目と保存フィールド</summary><ul><li><a href="operands.html">評価項目の選び方</a></li><li><a href="operand-paraxial.html">焦点・瞳・倍率の評価項目</a></li><li><a href="operand-aberration.html">収差・スポット・MTFの評価項目</a></li><li><a href="operand-route.html">分岐光路の評価項目</a></li><li><a href="operand-wavefront.html">光線・波面の評価項目</a></li><li><a href="operand-dimensions.html" aria-current="page">寸法・間隔の評価項目</a></li><li><a href="fields-project.html">プロジェクトとテーブルの保存項目</a></li><li><a href="fields-paths.html">接続・光路の保存項目</a></li><li><a href="fields-components.html">部品と配置の保存項目</a></li><li><a href="fields-sources.html">物理光源・検出器の保存項目</a></li><li><a href="fields-studies.html">感度・公差の保存項目</a></li><li><a href="fields-spectra.html">分光データ・RCWAの保存項目</a></li><li><a href="fields-results.html">光路計算・復元結果の保存項目</a></li></ul></details><details ><summary>検証・参考資料</summary><ul><li><a href="troubleshooting.html">計算・ファイル読み込みのトラブルシューティング</a></li><li><a href="references.html">参考文献</a></li><li><a href="glossary.html">用語と単位</a></li><li><a href="revisions.html">改訂履歴</a></li></ul></details></nav></aside><main id="main"><p class="crumb"><a href="index.html">目次</a> / 評価項目と保存フィールド</p><h1>寸法・間隔の評価項目</h1><nav class="sections" aria-label="このページの内容"><strong>このページの内容</strong><ul><li><a href="#command-example">コマンドで試す</a></li><li><a href="#s7-28">評価項目 ALL_EDGE_ELEMENT と EDGE_AIR</a></li><li><a href="#s7-29">評価項目 ALL_EDGE_AIR と CTCT</a></li><li><a href="#s7-30">評価項目 RADI と RADI_ALL</a></li><li><a href="#s7-31">評価項目 SDIST と GAP</a></li><li><a href="#s7-32">評価項目 THIC と REQMATH</a></li></ul></nav>
+<!-- ui/editors/merit-function-editor.ts, ui/editors/merit-function-inspector.ts -->
+<h2 id="command-example">コマンドで試す</h2>
+<!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
+<p><a href="commands.html#singlet">単レンズの入力例</a>を実行してから、［表示］→［システムコンソール］に次の行を入力します。</p>
+<pre><code>SUR S1..2
+EVAL RADI param1=2
+EVAL SDIST param1=2 param2=3</code></pre>
+<p>この単レンズでは、コンソールの S1、S2 が設計要件の面ID 2、3 に対応します。RADIは前面の半径の絶対値50 mm、SDISTは前面から後面までの軸上距離5 mmを返します。別の設計では設計要件の面選択欄でIDを確認してください。ほかの要件行のCurrentを参照するREQMATHは、参照先と一緒に設計要件の表で評価します。</p>
+<h2 id="s7-28">評価項目 ALL_EDGE_ELEMENT と EDGE_AIR</h2>
+<h3>ALL_EDGE_ELEMENT All Edge Element</h3>
+<p>すべてのレンズの縁厚を評価します。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Mode</td>
+<td>MIN or MAX</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Height</td>
+<td>評価する高さ mm</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Direction</td>
+<td>X方向、Y方向、または空欄（半径方向）</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>MINは有限な縁厚の最小値、MAXは最大値を返します。全レンズに下限を設けるにはMINと「&gt;= target」、上限にはMAXと「&lt;= target」を使います。トーリック面はXまたはY方向を指定し、球面と非球面はDirectionを空欄にします。単位はmmです。</p>
+<h3>EDGE_AIR EDGE_AIR</h3>
+<p>レンズの縁での空気間隔を求めます。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Gap</td>
+<td>対象とする間隔を選びます</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Height</td>
+<td>評価する高さ mm</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Direction</td>
+<td>X方向、Y方向、または空欄（半径方向）</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>選択した間隔の前後のレンズ面について、指定した高さで空気間隔を求めます。トーリック面はXまたはY方向を指定します。球面と非球面はDirectionを空欄にして半径方向で計算します。単位はmmです。</p>
+<h2 id="s7-29">評価項目 ALL_EDGE_AIR と CTCT</h2>
+<h3>ALL_EDGE_AIR All Edge Air Gap</h3>
+<p>すべての空気間隔を縁の位置で評価します。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Mode</td>
+<td>MIN or MAX</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>MINは有限な縁の空気間隔の最小値、MAXは最大値です。すべての間隔に下限を設けるにはMINと「&gt;= target」、上限にはMAXと「&lt;= target」を使います。</p>
+<h3>CTCT CTCT</h3>
+<p>中心厚を求めます。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Element/Gap</td>
+<td>Lens等またはGapを選びます</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Lens、Doublet、Triplet、Gapから選んだレンズまたは間隔の中心厚を求めます。単位はmmです。</p>
+<h2 id="s7-30">評価項目 RADI と RADI_ALL</h2>
+<h3>RADI Radius</h3>
+<p>指定した面の曲率半径を評価します。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Surface</td>
+<td>実光学面を選びます</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>選択した面の曲率半径の絶対値をmm単位で返します。要件の比較演算子と目標値で下限または上限を設定します。曲率半径がINFの面や平面はFAILになります。</p>
+<h3>RADI_ALL All Radius</h3>
+<p>すべての光学面の曲率半径を評価します。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Mode</td>
+<td>MIN or MAX</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>MINは有限な曲率半径の絶対値のうち最小のもの、MAXは最大のものを返します。全光学面に下限を設けるにはMINと「&gt;= target」、上限にはMAXと「&lt;= target」を使います。平面や曲率半径がINFの面があると、MAXの結果はFAILになります。</p>
+<h2 id="s7-31">評価項目 SDIST と GAP</h2>
+<h3>SDIST SDIST</h3>
+<p>二つの面の間の軸上距離を求めます。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Surface A</td>
+<td>開始する実光学面</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Surface B</td>
+<td>終了する実光学面</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Surface AからSurface Bの直前の行までの有限の厚さを合計し、符号付きの軸上距離をmm単位で返します。物体面、像面、座標変換の行は除きます。AとBには実在する光学面を指定し、AをBより前の面にします。条件を満たさない場合はFAILを返します。</p>
+<h3>GAP GAP</h3>
+<p>すべての空気間隔の厚さを評価します。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Mode</td>
+<td>MIN or MAX</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>GapとAirGapの有限の厚さを対象に、MINは最小値、MAXは最大値を返します。すべての間隔に下限を設けるにはMINと「&gt;= target」、上限にはMAXと「&lt;= target」を使います。</p>
+<h2 id="s7-32">評価項目 THIC と REQMATH</h2>
+<h3>THIC THIC</h3>
+<p>光学面に設定した厚さをまとめて評価します。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Mode</td>
+<td>MIN or MAX</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>物体面、Gap、AirGapを除いた有限の厚さを評価します。MINは最小値、MAXは最大値です。下限には「&gt;= target」、上限には「&lt;= target」を使います。INFとInfinityは計算から除きます。</p>
+<h3>REQMATH REQMATH</h3>
+<p>評価済みの要件の値を使って四則演算します。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Left Req</td>
+<td>参照する要件の行ID</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Op</td>
+<td>+ - * /</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Right Req</td>
+<td>参照する要件の行ID</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>REQMATHでは、二つの要件の現在値を行IDで参照します。同じ評価で先に計算した行だけを使用できます。自身の行や後続の行を指定した場合、参照先が見つからない場合、または0で割った場合はFAILになります。</p>
+<nav class="adjacent"><a href="operand-wavefront.html"><small>前の機能</small>光線・波面の評価項目</a><a href="fields-project.html"><small>次の機能</small>プロジェクトとテーブルの保存項目</a></nav></main></div></body></html>

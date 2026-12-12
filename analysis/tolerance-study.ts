@@ -1,3 +1,4 @@
+import { getRustRayTracingWasmSync } from '../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
 import {
   getAssemblyDesignVariableValue,
   getDesignVariableValue,
@@ -117,6 +118,11 @@ export interface SensitivityAnalysisResult {
 export function sensitivityContributionFractions(
   parameters: Array<Pick<SensitivityParameterResult, 'parameterId' | 'impact'>>,
 ): Record<string, number> {
+  const rss = getRustRayTracingWasmSync()?.sensitivity_rss;
+  if (rss) {
+    const fractions = rss(Float64Array.from(parameters, entry => entry.impact));
+    return Object.fromEntries(parameters.map((entry, i) => [entry.parameterId, fractions[i]]));
+  }
   const squared = parameters.map((entry) => ({
     id: entry.parameterId,
     value: Number.isFinite(entry.impact) && entry.impact > 0 ? entry.impact ** 2 : 0,
@@ -693,6 +699,34 @@ export function sampleToleranceDelta(parameter: ToleranceParameterSpec, random: 
   return z * sigma;
 }
 
+// Sample complete rows in one WASM call. If an invalid candidate ended a row
+// early, resume from exactly the number of uniform draws used so far.
+export function createToleranceSampler(parameters: ToleranceParameterSpec[], seed: number, batchSize: number) {
+  const sample = getRustRayTracingWasmSync()?.tolerance_deltas;
+  if (!sample || !parameters.length) {
+    const random = mulberry32(seed);
+    return (index: number) => sampleToleranceDelta(parameters[index], random);
+  }
+  const spec = new Float64Array(parameters.length * 3);
+  parameters.forEach((p, i) => {
+    spec[3*i] = Math.max(0, finite(p.minusTolerance, 0));
+    spec[3*i + 1] = Math.max(0, finite(p.plusTolerance, 0));
+    spec[3*i + 2] = p.distribution === 'uniform' ? 0 :
+      p.sigmaMode === 'one-sigma' ? 1 : p.sigmaMode === 'full-width' ? Math.sqrt(3) : 3;
+  });
+  let values: Float64Array = new Float64Array(0);
+  let cursor = 0;
+  let state = seed >>> 0;
+  return (index: number) => {
+    if (cursor >= values.length || cursor % parameters.length !== index) {
+      values = sample(spec, state, clamp(Math.round(batchSize), 1, 128));
+      cursor = 0;
+    }
+    state = (state + (spec[3*index + 2] ? 2 : 1) * 0x6D2B79F5) >>> 0;
+    return values[cursor++];
+  };
+}
+
 function percentile(sorted: number[], probability: number): number | null {
   if (sorted.length === 0) return null;
   const position = clamp(probability, 0, 1) * (sorted.length - 1);
@@ -704,6 +738,11 @@ function percentile(sorted: number[], probability: number): number | null {
 
 function summarize(values: number[]): Pick<MonteCarloRequirementSummary, 'mean' | 'standardDeviation' | 'p05' | 'p50' | 'p95'> {
   if (values.length === 0) return { mean: null, standardDeviation: null, p05: null, p50: null, p95: null };
+  const moments = getRustRayTracingWasmSync()?.analysis_moments;
+  if (moments) {
+    const stats = moments(Float64Array.from(values), true);
+    if (stats.length === 5) return { mean: stats[0], standardDeviation: stats[1], p05: stats[2], p50: stats[3], p95: stats[4] };
+  }
   const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
   const variance = values.length > 1 ? values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / (values.length - 1) : 0;
   const sorted = [...values].sort((a, b) => a - b);
@@ -712,6 +751,11 @@ function summarize(values: number[]): Pick<MonteCarloRequirementSummary, 'mean' 
 
 export function wilsonConfidence95(successes: number, samples: number): { low: number; high: number } {
   if (samples <= 0) return { low: 0, high: 0 };
+  const interval = getRustRayTracingWasmSync()?.wilson_interval;
+  if (interval) {
+    const [low, high] = interval(successes, samples);
+    return { low, high };
+  }
   const z = 1.959963984540054;
   const p = successes / samples;
   const denominator = 1 + z * z / samples;
@@ -733,7 +777,6 @@ export async function runMonteCarloTolerance(context: ToleranceRunContext): Prom
     );
   });
   const trialsRequested = clamp(Math.round(context.study.runSettings.trials), 1, 100000);
-  const random = mulberry32(context.study.runSettings.seed);
   publishPercentProgress(context, 'nominal', 1, 0, 1, 'Preparing nominal design');
   await yieldToUi();
   const nominal = (await evaluateCandidatesWithCompensation(context, [clone(context.systemConfig)], rows, execution))[0].evaluation;
@@ -743,6 +786,7 @@ export async function runMonteCarloTolerance(context: ToleranceRunContext): Prom
   const trials: MonteCarloTrialResult[] = [];
   let worstTrial: MonteCarloTrialResult | null = null;
   const batchSize = clamp(Math.round(finite(context.candidateBatchSize, 24)), 1, 128);
+  const sampleDelta = createToleranceSampler(parameters, context.study.runSettings.seed, Math.min(batchSize, trialsRequested));
   for (let chunkStart = 0; chunkStart < trialsRequested; chunkStart += batchSize) {
     abortIfRequested(context.signal);
     const chunkEnd = Math.min(trialsRequested, chunkStart + batchSize);
@@ -762,13 +806,13 @@ export async function runMonteCarloTolerance(context: ToleranceRunContext): Prom
       const candidate = clone(context.systemConfig);
       const appliedDeltas: Record<string, number> = {};
       let applicationValid = true;
-      for (const parameter of parameters) {
+      for (const [parameterIndex, parameter] of parameters.entries()) {
         const nominalValue = getToleranceVariableValue(context.systemConfig, parameter.configId, parameter.variableRef);
         if (nominalValue === null) {
           applicationValid = false;
           break;
         }
-        const delta = sampleToleranceDelta(parameter, random);
+        const delta = sampleDelta(parameterIndex);
         appliedDeltas[parameter.id] = delta;
         if (!setToleranceVariableValue(candidate, parameter.configId, parameter.variableRef, nominalValue + delta)) {
           applicationValid = false;

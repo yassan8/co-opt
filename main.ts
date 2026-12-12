@@ -97,7 +97,7 @@
 
 // Core modules
 import { APP_CONFIG, initializeReferences, setIsGeneratingSpotDiagram, setIsGeneratingTransverseAberration, getScene, getCamera, getRenderer, getControls } from './core/app-config.ts';
-import { initializeThreeJS, initializeLighting, renderScene, animate } from './core/scene-setup.ts';
+import { initializeThreeJS, initializeLighting, renderScene, observeLayout } from './core/scene-setup.ts';
 
 // Table data modules
 import { loadTableData as loadSourceTableData, saveTableData as saveSourceTableData, tableSource, mountTableSourceIfReady } from './data/table-source.ts';
@@ -162,7 +162,7 @@ import { exposeWindowValue, installCooptWindowFacadeMarker, requestUpdateSurface
 import { setRenderingContext } from './core/rendering-context.ts';
 import { setRayTracingWasmStrict, setPsfWasmStrict } from './core/wasm-service.ts';
 import { preloadRustRayTracingWasm, getRustRayTracingWasmInitError } from './rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
-import { loadBundledExampleProjectJson } from './utils/default-project-loader.ts';
+import { DEFAULT_EXAMPLE_FILE, loadBundledExampleProjectJson } from './utils/default-project-loader.ts';
 
 // Editor modules (must be imported to initialize)
 import './ui/editors/system-requirements-editor.ts';
@@ -182,6 +182,7 @@ import { clearAllDrawing, showSpotDiagram, showThroughFocusSpotDiagram, showTran
 
 // THREE.js and OrbitControls imports
 import * as THREE from 'three';
+import { LayoutRayBatch } from './optical/layout-ray-batch';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 
 // Type definitions for camera options
@@ -315,8 +316,8 @@ async function loadDefaultProjectForPhaseCAutorun(): Promise<void> {
         50
     );
 
-    const project = await loadBundledExampleProjectJson('default-load.json');
-    await loadIntoApp(project, { filename: 'default-load.json' });
+    const project = await loadBundledExampleProjectJson(DEFAULT_EXAMPLE_FILE);
+    await loadIntoApp(project, { filename: DEFAULT_EXAMPLE_FILE });
     await waitForPhaseCAutorunLoadSettled();
 }
 
@@ -481,8 +482,7 @@ async function initializeApplication() {
         // Initialize global references
         initializeReferences(scene, camera, renderer, controls, tableOpticalSystem, tableObject, tableSource);
         
-        // Start animation loop
-        animate();
+        observeLayout({ scene, camera, renderer, controls });
         
         // Setup UI event listeners
         try {
@@ -4182,14 +4182,8 @@ function drawCrossBeamRays(tracedRays, targetScene, sectionAxis?: SectionAxis, p
             else obj.material.dispose();
         }
     });
-    let previousRayColorMode: string | null = null;
+    const batch = new LayoutRayBatch(scene, projectSectionRays ? sectionAxis : undefined);
     try {
-        previousRayColorMode = getRayColorMode();
-        if (previousRayColorMode !== 'object') {
-            try { setRayColorMode('object'); } catch (_) {}
-        }
-
-        // 全ての光線を描画
         const rawObjectIndices = tracedRays
             .map((rayData) => Number.parseInt(String(
                 rayData?.objectIndex ??
@@ -4304,23 +4298,12 @@ function drawCrossBeamRays(tracedRays, targetScene, sectionAxis?: SectionAxis, p
                 // フォールバック
                 objectIdBase = `cross-vertical-obj${normalizedColorSlot}`;
             }
-            const objectId = `${objectIdBase}-ray${index}`;
-            
-            // 光線パスを描画（正しいパラメータで呼び出し）
-            // Only the display coordinates are projected. Stop hits and trace reports use the physical path.
-            const hiddenCoordinate = sectionAxis === 'XZ' ? 'y' : 'x';
-            const layoutPath = layoutPathFromEntrancePlane(rayPath, entranceZ);
-            const displayPath = sectionAxis && projectSectionRays
-                ? layoutPath.map(point => ({ ...point, [hiddenCoordinate]: 0 }))
-                : layoutPath;
-            drawRayWithSegmentColors(displayPath, objectId, index, scene);
+            // Projection affects only the uploaded vertices, never the traced hits.
+            batch.add(objectIdBase, index, layoutPathFromEntrancePlane(rayPath, entranceZ));
         });
-
+        batch.flush();
     } catch (error) {
-    } finally {
-        if (previousRayColorMode && previousRayColorMode !== 'object') {
-            try { setRayColorMode(previousRayColorMode); } catch (_) {}
-        }
+        console.error('[Optical layout] Failed to build ray geometry', error);
     }
 }
 

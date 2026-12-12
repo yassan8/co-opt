@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>光線・波面の評価項目 · co-opt Manual</title><link rel="alternate" hreflang="en" href="../en/operand-wavefront.html">
+<link rel="icon" type="image/svg+xml" href="../co-opt-logo.svg"><link rel="stylesheet" href="../manual.css"><script src="../manual.js" defer></script></head><body>
+<a class="skip" href="#main">本文へ</a><header><a class="brand" href="index.html"><img class="manual-logo" src="../co-opt-logo.svg" width="40" height="40" alt=""><span>co-opt <span class="manual-word">Manual</span></span></a><nav class="languages" aria-label="Language"><a lang="ja" hreflang="ja" href="../ja/operand-wavefront.html" aria-current="page">日本語</a><a lang="en" hreflang="en" href="../en/operand-wavefront.html" data-language-link>English</a></nav><a class="app" href="../../">co-opt を開く ↗</a></header>
+<div class="layout"><aside><nav aria-label="目次"><a class="toc" href="index.html">目次</a><details ><summary>はじめに・基本操作</summary><ul><li><a href="start.html">co-optを開く</a></li><li><a href="workspace.html">画面とウィンドウの操作</a></li><li><a href="settings.html">言語・テーマ・基準設定</a></li><li><a href="files.html">ファイルを開く・保存する</a></li><li><a href="commands.html">システムコンソールとコマンド</a></li></ul></details><details ><summary>光学系を作成する</summary><ul><li><a href="configurations.html">構成の作成と比較</a></li><li><a href="lens-editor.html">レンズデータエディタと光学系の接続</a></li><li><a href="extended-editor.html">拡張データエディタ</a></li><li><a href="source.html">光源と波長</a></li><li><a href="field.html">視野</a></li><li><a href="singlet.html">単レンズの入力と確認</a></li><li><a href="render.html">光線図と断面表示</a></li><li><a href="requirements.html">設計要件と評価条件</a></li><li><a href="patent.html">パテントデータの読み込み（試験版）</a></li><li><a href="system-data.html">光学系データと近軸量</a></li></ul></details><details ><summary>光学性能を解析する</summary><ul><li><a href="spot.html">スポットダイアグラム</a></li><li><a href="spherical.html">球面収差</a></li><li><a href="astigmatism.html">非点収差と像面湾曲</a></li><li><a href="lateral-color.html">倍率色収差</a></li><li><a href="transverse.html">横収差</a></li><li><a href="integrated.html">総合収差図</a></li><li><a href="distortion.html">歪曲収差</a></li><li><a href="grid-distortion.html">格子歪曲</a></li><li><a href="opd-fan.html">光路差ファン</a></li><li><a href="wavefront.html">波面マップとゼルニケ係数</a></li><li><a href="psf.html">点像分布関数（PSF）</a></li><li><a href="mtf.html">変調伝達関数（MTF）</a></li><li><a href="field-mtf.html">視野別MTF</a></li><li><a href="focus-spot.html">スルーフォーカススポット</a></li><li><a href="focus-mtf.html">スルーフォーカスMTF</a></li><li><a href="field-psf.html">視野別PSF</a></li><li><a href="image-simulation.html">結像シミュレーション</a></li></ul></details><details ><summary>最適化と設計評価</summary><ul><li><a href="optimization.html">最適化</a></li><li><a href="sensitivity.html">感度解析</a></li><li><a href="tolerance.html">公差解析</a></li></ul></details><details ><summary>干渉・分岐光路・回折格子</summary><ul><li><a href="routes.html">物理部品と分岐光路</a></li><li><a href="interference.html">干渉信号とマイケルソン干渉計</a></li><li><a href="broadband.html">広帯域光源とサンプリング</a></li><li><a href="gratings.html">反射型回折格子とRCWA</a></li><li><a href="detector.html">検出器信号と高さ復元</a></li></ul></details><details ><summary>計算の基礎</summary><ul><li><a href="units.html">単位と座標系</a></li><li><a href="ray-trace.html">光線追跡・屈折・反射</a></li><li><a href="comparison.html">計算条件と結果の比較</a></li></ul></details><details ><summary>ファイル形式</summary><ul><li><a href="project-json.html">設計JSONの構造と読み込み順</a></li><li><a href="source-fields-json.html">光源・視野のJSON</a></li><li><a href="lens-json.html">レンズ・間隔・面係数のJSON</a></li><li><a href="variables-json.html">最適化変数と設計要件のJSON</a></li><li><a href="paths-json.html">部品・接続・光路のJSON</a></li><li><a href="spectral-csv.html">波長スペクトル・効率・QEのCSV</a></li><li><a href="zmx.html">Zemax ZMXの入出力</a></li><li><a href="study-json.html">公差スタディと計算結果のJSON</a></li><li><a href="share.html">スナップショットと共有URL</a></li><li><a href="nk.html">複素屈折率のnkテーブル</a></li><li><a href="grating-files.html">回折格子の応答データ</a></li><li><a href="stl.html">STLと三角形メッシュ</a></li></ul></details><details open><summary>評価項目と保存フィールド</summary><ul><li><a href="operands.html">評価項目の選び方</a></li><li><a href="operand-paraxial.html">焦点・瞳・倍率の評価項目</a></li><li><a href="operand-aberration.html">収差・スポット・MTFの評価項目</a></li><li><a href="operand-route.html">分岐光路の評価項目</a></li><li><a href="operand-wavefront.html" aria-current="page">光線・波面の評価項目</a></li><li><a href="operand-dimensions.html">寸法・間隔の評価項目</a></li><li><a href="fields-project.html">プロジェクトとテーブルの保存項目</a></li><li><a href="fields-paths.html">接続・光路の保存項目</a></li><li><a href="fields-components.html">部品と配置の保存項目</a></li><li><a href="fields-sources.html">物理光源・検出器の保存項目</a></li><li><a href="fields-studies.html">感度・公差の保存項目</a></li><li><a href="fields-spectra.html">分光データ・RCWAの保存項目</a></li><li><a href="fields-results.html">光路計算・復元結果の保存項目</a></li></ul></details><details ><summary>検証・参考資料</summary><ul><li><a href="troubleshooting.html">計算・ファイル読み込みのトラブルシューティング</a></li><li><a href="references.html">参考文献</a></li><li><a href="glossary.html">用語と単位</a></li><li><a href="revisions.html">改訂履歴</a></li></ul></details></nav></aside><main id="main"><p class="crumb"><a href="index.html">目次</a> / 評価項目と保存フィールド</p><h1>光線・波面の評価項目</h1><nav class="sections" aria-label="このページの内容"><strong>このページの内容</strong><ul><li><a href="#command-example">コマンドで試す</a></li><li><a href="#s7-24">評価項目 SA と TA_RMS_UM</a></li><li><a href="#s7-25">評価項目 LCA_RMS_UM と CRA_DEG</a></li><li><a href="#s7-26">評価項目 DIST と OPD_RMS_WAVES</a></li><li><a href="#s7-27">評価項目 ZERN_COEFF と EDGE</a></li></ul></nav>
+<!-- ui/editors/merit-function-editor.ts, ui/editors/merit-function-inspector.ts -->
+<h2 id="command-example">コマンドで試す</h2>
+<!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
+<p><a href="commands.html#singlet">単レンズの入力例</a>を実行してから、［表示］→［システムコンソール］に次の行を入力します。</p>
+<pre><code>EVAL SA param1=1
+EVAL OPD_RMS_WAVES param1=1 param2=1 param3=32
+EVAL ZERN_COEFF param1=1 param2=1 param3=waves param4=32 param5=4</code></pre>
+<p>SAは波長1の近軸光線と周辺光線の焦点位置の差で、約792.64 µmです。2行目は軸上視野の瞳を32点幅の格子で評価した波面RMSで、約1.035波です。3行目は同じ視野・格子のNoll番号4（デフォーカス）の係数を波数単位で取り出します。</p>
+<h2 id="s7-24">評価項目 SA と TA_RMS_UM</h2>
+<h3>SA Spherical Aberration (LSA, µm)</h3>
+<p>メリジオナル光線を実際に追跡して縦球面収差を求めます。三次のザイデル球面収差とは計算方法が異なります。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Sourceの行番号（1から開始）または波長（µm）。空欄は主波長</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>実光線ベースの縦球面収差（LSA）を返します。<br>
+<br>
+定義:<br>
+- 球面収差図（meridional）の縦収差データを使用<br>
+- paraxial 側（最小 pupil coordinate）と marginal 側（最大 pupil coordinate）の差分 |L_marginal - L_paraxial|<br>
+- 単位は µm（mm × 1000）<br>
+<br>
+これは Seidel 3次係数（TOT3_SPH）とは別の評価量です。</p>
+<h3>TA_RMS_UM Transevers Aberration RMS (µm)</h3>
+<p>横収差のRMS値です。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Sourceの行番号（1から開始、空欄は主波長）</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Object idx</td>
+<td>Objectの行番号（1から開始、既定値は1）</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Component</td>
+<td>total、meridional、sagittal（既定値はtotal）</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Raynum</td>
+<td>光線数（既定値は51、奇数を推奨）</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>横収差図（Transverse Aberration）を内部計算し、指定 Source/Object の評価で RMS を返します。<br>
+<br>
+定義:<br>
+- 評価面: Image面</p>
+<p>Component=total では、メリジオナルとサジタルの横収差 T のサンプルをまとめて RMS を求めます。</p>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>RMS</mtext><mo>=</mo><msqrt><mrow><mtext>mean</mtext><mrow><mo fence="true">(</mo><msup><mi>T</mi><mn>2</mn></msup><mo fence="true">)</mo></mrow></mrow></msqrt></mrow><annotation encoding="application/x-tex">\text{RMS} = \sqrt{\text{mean}\left( T^{2} \right)}</annotation></semantics></math></span></p>
+<p>- Component=meridional: メリジオナルのみで RMS<br>
+- Component=sagittal: サジタルのみで RMS<br>
+- 単位: µm（計算値 mm を ×1000）</p>
+<h2 id="s7-25">評価項目 LCA_RMS_UM と CRA_DEG</h2>
+<h3>LCA_RMS_UM Lateral chromatic RMS</h3>
+<p>倍率色収差の曲線から、d線を除いた波長についてRMS値を求めます。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Samples</td>
+<td>視野0から最大視野までのサンプル数（既定値は21）</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Lateral Chromatic Aberration 解析と同じ計算経路（runNativeMagnificationChromaticAberration）で得た displacement(mm) を RMS 化して返します。<br>
+<br>
+定義:<br>
+- 対象波長: d-line(0.5876µm)を除く全波長<br>
+- 重み: 一様重み</p>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>RMS</mtext><mo>=</mo><msqrt><mrow><mtext>mean</mtext><mrow><mo fence="true">(</mo><msup><mtext>displacement</mtext><mn>2</mn></msup><mo fence="true">)</mo></mrow></mrow></msqrt></mrow><annotation encoding="application/x-tex">\text{RMS} = \sqrt{\text{mean}\left( \text{displacement}^{2} \right)}</annotation></semantics></math></span></p>
+<p>- 単位: µm（mm × 1000）<br>
+<br>
+param1: フィールドサンプル数（2以上、既定21）</p>
+<h3>CRA_DEG Chief@Image (deg)</h3>
+<p>像面における主光線と光学系のZ軸との角度を絶対値で返します。物体側の視野角とは基準が異なります。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Object idx/id</td>
+<td>対象視野のObject行番号（空欄は先頭行）</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>λ idx</td>
+<td>Sourceの行番号（1から開始）または波長（µm）。空欄は主波長</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>実光線追跡で、絞り中心を通る主光線を求めて像面まで追跡します。<br>
+<br>
+返り値:<br>
+- 像面到達時の主光線方向と光軸 Z のなす角の絶対値（Chief@Image）<br>
+- Object の Field角とは別の量<br>
+- 単位: deg<br>
+<br>
+param1 は評価対象の Object 行です。数値 index に加えて object id 文字列も受け付けます。<br>
+param2 は任意の波長指定です。空欄なら Primary wavelength を使います。</p>
+<h2 id="s7-26">評価項目 DIST と OPD_RMS_WAVES</h2>
+<h3>DIST Distortion (%)</h3>
+<p>最大視野の歪曲率（%）を求めます。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Sourceの行番号（空欄は主波長）</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Object表の視野の絶対値が最大になる位置で、符号付きの歪曲率を返します。要件の波長欄でSourceの行を指定します。Primaryは主波長、Allは設定したすべての波長を評価します。歪曲率をゼロにするには目標値を0にします。</p>
+<h3>OPD_RMS_WAVES Wavefront RMS OPD (waves)</h3>
+<p>光路差から波面収差のRMS値を求めます。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Sourceの行番号（1から開始、空欄は主波長）</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Object idx</td>
+<td>Objectの行番号（1から開始、既定値は1）</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Sampling</td>
+<td>光路差のサンプリング格子（既定値は32）</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Rust/WASM OPDマップ（runNativeOpdMap）を優先して使用し、波面収差のRMSを返します。<br>
+<br>
+定義:<br>
+- OPDサンプル: 瞳内の有限値のみ</p>
+<p>瞳内の平均 OPD を引いてから RMS を求めます。</p>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mtext>RMS</mtext><mtext>OPD</mtext></msub><mo>=</mo><msqrt><mrow><mtext>mean</mtext><mrow><mo fence="true">(</mo><msup><mrow><mo fence="true">(</mo><mtext>OPD</mtext><mo>−</mo><mtext>mean</mtext><mrow><mo fence="true">(</mo><mtext>OPD</mtext><mo fence="true">)</mo></mrow><mo fence="true">)</mo></mrow><mn>2</mn></msup><mo fence="true">)</mo></mrow></mrow></msqrt></mrow><annotation encoding="application/x-tex">\text{RMS}_{\text{OPD}} = \sqrt{\text{mean}\left( \left( \text{OPD} - \text{mean}\left( \text{OPD} \right) \right)^{2} \right)}</annotation></semantics></math></span></p>
+<p>- 単位: waves（波長単位）<br>
+<br>
+SamplingはOPDサンプリングのグリッドサイズ（32, 64, 128, 256, 512）。</p>
+<h2 id="s7-27">評価項目 ZERN_COEFF と EDGE</h2>
+<h3>ZERN_COEFF Zernike Coefficient (Noll)</h3>
+<p>現在の光学系について、Nollの番号nに対応するゼルニケ係数を求めます。n=0では、対象となる係数の二乗和の平方根を返します。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>λ idx</td>
+<td>Sourceの行番号（1から開始、空欄は主波長）</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Object idx</td>
+<td>Objectの行番号（1から開始、既定値は1）</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Unit</td>
+<td>wavesまたはum（既定値はwaves）</td>
+</tr>
+<tr>
+<td>param4</td>
+<td>Sampling</td>
+<td>光路差のサンプリング格子（既定値は32）</td>
+</tr>
+<tr>
+<td>param5</td>
+<td>n (Noll)</td>
+<td>0はRMS、1～37は係数番号</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>現在の光学系に対してOPDをサンプリングし、Zernikeフィットで係数を推定します。<br>
+<br>
+- Unit=waves: coefficientsWaves を使用<br>
+- Unit=um: coefficientsMicrons を使用<br>
+- Sampling: OPDサンプリングのグリッドサイズ（2の倍数: 32, 64, 128, 256, 512）</p>
+<p>param5=0 では、ピストン（n=1）とチルト（n=2, 3）を除いた係数について、二乗和の平方根を返します。</p>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>RMS</mtext><mo>=</mo><msqrt><mrow><munderover><mo>∑</mo><mi>n</mi><mrow></mrow></munderover><msup><msub><mi>c</mi><mi>n</mi></msub><mn>2</mn></msup></mrow></msqrt></mrow><annotation encoding="application/x-tex">\text{RMS} = \sqrt{\sum_{n}^{}{c_{n}}^{2}}</annotation></semantics></math></span></p>
+<p>注: この実装のNoll順では defocus は n=5 です（n=4 は m=-2 成分）。<br>
+注: 重い評価です（最適化やRequirements更新で頻繁に呼ばれます）。</p>
+<p>実装上の注意 UIの説明はdefocus=5だが、Native側にはdefocus=4の順序があります。係数比較は番号だけでなく(n,m)、正規化、sin/cosと符号を照合します。</p>
+<h3>EDGE EDGE</h3>
+<p>指定位置のレンズの縁厚を求めます。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>保存キー</strong></th>
+<th><strong>画面名</strong></th>
+<th><strong>指定する値</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>param1</td>
+<td>Element</td>
+<td>Lens等の要素を選びます</td>
+</tr>
+<tr>
+<td>param2</td>
+<td>Height</td>
+<td>評価する高さ mm</td>
+</tr>
+<tr>
+<td>param3</td>
+<td>Direction</td>
+<td>X方向、Y方向、または空欄（半径方向）</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Lens、Doublet、Tripletから対象を選び、指定した高さで縁厚を求めます。トーリック面はXまたはY方向を指定します。球面と非球面はDirectionを空欄にして半径方向で計算します。単位はmmです。</p>
+<nav class="adjacent"><a href="operand-route.html"><small>前の機能</small>分岐光路の評価項目</a><a href="operand-dimensions.html"><small>次の機能</small>寸法・間隔の評価項目</a></nav></main></div></body></html>

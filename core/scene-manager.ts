@@ -12,6 +12,7 @@ const w: Record<string, any> = window;
  */
 
 import * as THREE from 'three';
+import { createLayoutRenderer } from './layout-renderer';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 
 export class SceneManager {
@@ -74,7 +75,7 @@ export class SceneManager {
     }
     
     setupRenderer(): void {
-        this.renderer = new THREE.WebGLRenderer({ 
+        this.renderer = createLayoutRenderer({
             antialias: true,
             preserveDrawingBuffer: true 
         });

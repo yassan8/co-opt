@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>レンズ・間隔・面係数のJSON · co-opt Manual</title><link rel="alternate" hreflang="en" href="../en/lens-json.html">
+<link rel="icon" type="image/svg+xml" href="../co-opt-logo.svg"><link rel="stylesheet" href="../manual.css"><script src="../manual.js" defer></script></head><body>
+<a class="skip" href="#main">本文へ</a><header><a class="brand" href="index.html"><img class="manual-logo" src="../co-opt-logo.svg" width="40" height="40" alt=""><span>co-opt <span class="manual-word">Manual</span></span></a><nav class="languages" aria-label="Language"><a lang="ja" hreflang="ja" href="../ja/lens-json.html" aria-current="page">日本語</a><a lang="en" hreflang="en" href="../en/lens-json.html" data-language-link>English</a></nav><a class="app" href="../../">co-opt を開く ↗</a></header>
+<div class="layout"><aside><nav aria-label="目次"><a class="toc" href="index.html">目次</a><details ><summary>はじめに・基本操作</summary><ul><li><a href="start.html">co-optを開く</a></li><li><a href="workspace.html">画面とウィンドウの操作</a></li><li><a href="settings.html">言語・テーマ・基準設定</a></li><li><a href="files.html">ファイルを開く・保存する</a></li><li><a href="commands.html">システムコンソールとコマンド</a></li></ul></details><details ><summary>光学系を作成する</summary><ul><li><a href="configurations.html">構成の作成と比較</a></li><li><a href="lens-editor.html">レンズデータエディタと光学系の接続</a></li><li><a href="extended-editor.html">拡張データエディタ</a></li><li><a href="source.html">光源と波長</a></li><li><a href="field.html">視野</a></li><li><a href="singlet.html">単レンズの入力と確認</a></li><li><a href="render.html">光線図と断面表示</a></li><li><a href="requirements.html">設計要件と評価条件</a></li><li><a href="patent.html">パテントデータの読み込み（試験版）</a></li><li><a href="system-data.html">光学系データと近軸量</a></li></ul></details><details ><summary>光学性能を解析する</summary><ul><li><a href="spot.html">スポットダイアグラム</a></li><li><a href="spherical.html">球面収差</a></li><li><a href="astigmatism.html">非点収差と像面湾曲</a></li><li><a href="lateral-color.html">倍率色収差</a></li><li><a href="transverse.html">横収差</a></li><li><a href="integrated.html">総合収差図</a></li><li><a href="distortion.html">歪曲収差</a></li><li><a href="grid-distortion.html">格子歪曲</a></li><li><a href="opd-fan.html">光路差ファン</a></li><li><a href="wavefront.html">波面マップとゼルニケ係数</a></li><li><a href="psf.html">点像分布関数（PSF）</a></li><li><a href="mtf.html">変調伝達関数（MTF）</a></li><li><a href="field-mtf.html">視野別MTF</a></li><li><a href="focus-spot.html">スルーフォーカススポット</a></li><li><a href="focus-mtf.html">スルーフォーカスMTF</a></li><li><a href="field-psf.html">視野別PSF</a></li><li><a href="image-simulation.html">結像シミュレーション</a></li></ul></details><details ><summary>最適化と設計評価</summary><ul><li><a href="optimization.html">最適化</a></li><li><a href="sensitivity.html">感度解析</a></li><li><a href="tolerance.html">公差解析</a></li></ul></details><details ><summary>干渉・分岐光路・回折格子</summary><ul><li><a href="routes.html">物理部品と分岐光路</a></li><li><a href="interference.html">干渉信号とマイケルソン干渉計</a></li><li><a href="broadband.html">広帯域光源とサンプリング</a></li><li><a href="gratings.html">反射型回折格子とRCWA</a></li><li><a href="detector.html">検出器信号と高さ復元</a></li></ul></details><details ><summary>計算の基礎</summary><ul><li><a href="units.html">単位と座標系</a></li><li><a href="ray-trace.html">光線追跡・屈折・反射</a></li><li><a href="comparison.html">計算条件と結果の比較</a></li></ul></details><details open><summary>ファイル形式</summary><ul><li><a href="project-json.html">設計JSONの構造と読み込み順</a></li><li><a href="source-fields-json.html">光源・視野のJSON</a></li><li><a href="lens-json.html" aria-current="page">レンズ・間隔・面係数のJSON</a></li><li><a href="variables-json.html">最適化変数と設計要件のJSON</a></li><li><a href="paths-json.html">部品・接続・光路のJSON</a></li><li><a href="spectral-csv.html">波長スペクトル・効率・QEのCSV</a></li><li><a href="zmx.html">Zemax ZMXの入出力</a></li><li><a href="study-json.html">公差スタディと計算結果のJSON</a></li><li><a href="share.html">スナップショットと共有URL</a></li><li><a href="nk.html">複素屈折率のnkテーブル</a></li><li><a href="grating-files.html">回折格子の応答データ</a></li><li><a href="stl.html">STLと三角形メッシュ</a></li></ul></details><details ><summary>評価項目と保存フィールド</summary><ul><li><a href="operands.html">評価項目の選び方</a></li><li><a href="operand-paraxial.html">焦点・瞳・倍率の評価項目</a></li><li><a href="operand-aberration.html">収差・スポット・MTFの評価項目</a></li><li><a href="operand-route.html">分岐光路の評価項目</a></li><li><a href="operand-wavefront.html">光線・波面の評価項目</a></li><li><a href="operand-dimensions.html">寸法・間隔の評価項目</a></li><li><a href="fields-project.html">プロジェクトとテーブルの保存項目</a></li><li><a href="fields-paths.html">接続・光路の保存項目</a></li><li><a href="fields-components.html">部品と配置の保存項目</a></li><li><a href="fields-sources.html">物理光源・検出器の保存項目</a></li><li><a href="fields-studies.html">感度・公差の保存項目</a></li><li><a href="fields-spectra.html">分光データ・RCWAの保存項目</a></li><li><a href="fields-results.html">光路計算・復元結果の保存項目</a></li></ul></details><details ><summary>検証・参考資料</summary><ul><li><a href="troubleshooting.html">計算・ファイル読み込みのトラブルシューティング</a></li><li><a href="references.html">参考文献</a></li><li><a href="glossary.html">用語と単位</a></li><li><a href="revisions.html">改訂履歴</a></li></ul></details></nav></aside><main id="main"><p class="crumb"><a href="index.html">目次</a> / ファイル形式</p><h1>レンズ・間隔・面係数のJSON</h1><nav class="sections" aria-label="このページの内容"><strong>このページの内容</strong><ul><li><a href="#s6-4">単レンズJSONの構成部分</a></li><li><a href="#s6-5">像面と空気間隔のJSON</a></li><li><a href="#s6-6">レンズ系Blockのパラメーター</a></li><li><a href="#s6-7">面種と非球面係数の保存</a></li></ul></nav>
+<h2 id="s6-4">単レンズJSONの構成部分</h2>
+<pre><code>{
+"id": 1,
+"name": "Manual Singlet",
+"schemaVersion": "0.2",
+"blocks": [
+{
+"blockId": "ObjectSurface-1",
+"blockType": "ObjectSurface",
+"parameters": {
+"objectDistanceMode": "INF",
+"objectDistance": 100
+},
+"variables": {}
+},
+{
+"blockId": "Stop-1", "blockType": "Stop",
+"parameters": { "semiDiameter": 5 },
+"variables": {}
+},
+{
+"blockId": "Lens-1", "blockType": "Lens",
+"parameters": {
+"frontRadius": 50, "backRadius": -50,
+"centerThickness": 5, "material": "N-BK7",
+"frontSurfType": "Spherical",
+"backSurfType": "Spherical"
+},
+"aperture": { "front": 6, "back": 6 },
+"variables": {}
+}
+]
+}</code></pre>
+<p>この断片にGapとImageSurfaceを続け、前節のラッパーの構成配列に入れます。blockIdは構成内で識別可能な値にします。同じidを再利用すると接続や変数参照が曖昧になります。半径と厚さはmmです。</p>
+<h2 id="s6-5">像面と空気間隔のJSON</h2>
+<pre><code>{
+"blockId": "Gap-1",
+"blockType": "Gap",
+"parameters": { "thickness": 47.54 },
+"variables": {}
+},
+{
+"blockId": "ImageSurface-1",
+"blockType": "ImageSurface",
+"parameters": {
+"semidiaMode": "Manual",
+"semiDiameter": 8
+},
+"variables": {}
+}</code></pre>
+<p>GapとAirGapは間隔を表します。像面自身の中心厚として与える値ではありません。無限遠物体のObjectSurfaceではobjectDistanceModeがINFであり、objectDistanceに残っている有限値は現在の無限遠指定を上書きしません。</p>
+<h3>面番号との関係</h3>
+<p>ObjectはSurf 0、StopはSurf 1、Lens前面はSurf 2、後面はSurf 3、ImageはSurf 4になります。Gapは0面の展開だが、光学的には次の面までの距離を決めます。Block番号をSurface番号としてoperandへ入力しません。</p>
+<h3>開口の意味</h3>
+<p>StopのsemiDiameterは固定の開口基準であり、設計変数として扱わない正規化があります。レンズのaperture.front/backはそれぞれの半径です。Auto aperturesを使う場合は、反映された開口とケラレを再確認します。</p>
+<h2 id="s6-6">レンズ系Blockのパラメーター</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Block</strong></th>
+<th><strong>主要なparametersと役割</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Lens</td>
+<td>frontRadius、backRadius、centerThickness、material。前後面と内部厚。</td>
+</tr>
+<tr>
+<td>Paraxial</td>
+<td>focalLength、必要に応じfocalLengthX/Y等。薄肉近軸要素。ThinLensは互換名。</td>
+</tr>
+<tr>
+<td>SingleSurface</td>
+<td>単一面の曲率、面種、材料および次面までの指定。</td>
+</tr>
+<tr>
+<td>Doublet</td>
+<td>複数面、各部材の厚さと材料を持つ接合要素。</td>
+</tr>
+<tr>
+<td>Triplet</td>
+<td>3部材を含む面と材料の集合。</td>
+</tr>
+<tr>
+<td>Mirror</td>
+<td>反射面。屈折材料の厚肉Lensと異なります。</td>
+</tr>
+<tr>
+<td>CoordTrans</td>
+<td>偏心と傾き。面列の座標系を変更します。</td>
+</tr>
+<tr>
+<td>Stop</td>
+<td>semiDiameter。固定の開口基準。</td>
+</tr>
+<tr>
+<td>ObjectSurface</td>
+<td>有限距離またはINFの物体面。</td>
+</tr>
+<tr>
+<td>ImageSurface</td>
+<td>像面の半径と自動またはManualの指定。</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>parametersはBlockごとに異なる辞書であり、任意のキーを入れても光学計算に使用されるとは限りません。実際のBlockを画面で作成して保存し、その出力をひな型にします。古い名前は正規化される場合があります。</p>
+<p>材料はガラスデータベースに存在する名前を用います。rindexやabbeを残した互換形式と材料名で分散計算する形式を混同しません。物理部品の基板分散には別のSubstrateDispersionSpecがあります。</p>
+<h2 id="s6-7">面種と非球面係数の保存</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>面種</strong></th>
+<th><strong>保存と計算</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Spherical</td>
+<td>曲率半径とconicを確認します。明示Sphericalと空欄の推定動作は同一とは限りません。</td>
+</tr>
+<tr>
+<td>Aspheric even</td>
+<td>coef1=A4、coef2=A6、…、coef10=A22。半径rの4乗から始まります。</td>
+</tr>
+<tr>
+<td>Aspheric odd</td>
+<td>A3、A5、…、A21の奇数次数項。ZMX交換では未対応。</td>
+</tr>
+<tr>
+<td>Qcon</td>
+<td>正規化半径とQ基底の係数。通常のrのべき係数と交換しません。</td>
+</tr>
+<tr>
+<td>Toric</td>
+<td>XとYの曲率半径とaxis。回転対称面として扱いません。</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>z</mi><mo stretchy="false">(</mo><mi>r</mi><mo stretchy="false">)</mo><mo>=</mo><mfrac><mrow><mi>c</mi><msup><mi>r</mi><mn>2</mn></msup></mrow><mrow><mn>1</mn><mo>+</mo><msqrt><mrow><mn>1</mn><mo>−</mo><mo stretchy="false">(</mo><mn>1</mn><mo>+</mo><mi>k</mi><mo stretchy="false">)</mo><msup><mi>c</mi><mn>2</mn></msup><msup><mi>r</mi><mn>2</mn></msup></mrow></msqrt></mrow></mfrac><mo>+</mo><msub><mi>A</mi><mn>4</mn></msub><msup><mi>r</mi><mn>4</mn></msup><mo>+</mo><msub><mi>A</mi><mn>6</mn></msub><msup><mi>r</mi><mn>6</mn></msup><mo>+</mo><mo>⋯</mo></mrow><annotation encoding="application/x-tex">z(r) = \frac{cr^{2}}{1 + \sqrt{1 - (1 + k)c^{2}r^{2}}} + A_{4}r^{4} + A_{6}r^{6} + \cdots</annotation></semantics></math></span></p>
+<p>曲率 c は曲率半径 R の逆数です。</p>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>c</mi><mo>=</mo><mfrac><mn>1</mn><mi>R</mi></mfrac></mrow><annotation encoding="application/x-tex">c = \frac{1}{R}</annotation></semantics></math></span></p>
+<p>kはconicです。mmを使うとA4の次元はmm⁻³、A6はmm⁻⁵となります。単位系を変える場合は係数も変換が必要で、半径と厚さだけを倍率変更してはいけません。</p>
+<p>Lensの前後面にはfrontSurfType、backSurfType、frontConic、backConic、frontCoef1等の系列を用います。Qconの正規化半径は開口半径と同一とは限りません。係数が0でも面種の明示指定を保存することに意味があります。</p>
+<p>読み込み時は面種の綴りを正規化する経路があるが、未知の面種の全物理パラメーターを再現できるわけではありません。変換後のサグを数点で比較します。</p>
+<nav class="adjacent"><a href="source-fields-json.html"><small>前の機能</small>光源・視野のJSON</a><a href="variables-json.html"><small>次の機能</small>最適化変数と設計要件のJSON</a></nav></main></div></body></html>

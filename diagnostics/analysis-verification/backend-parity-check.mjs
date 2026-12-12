@@ -18,7 +18,7 @@ export async function runRaytraceBackendParity(options) {
   const projectRoot = options.projectRoot;
   const outputDirectory = options.outputDirectory;
   const rayCount = Number(options.rayCount ?? 25);
-  const input = String(options.input ?? 'Examples/default-load.json');
+  const input = String(options.input ?? 'Examples/JPA1981042208_ex1.json');
   const capturePath = path.join(outputDirectory, 'raytrace-js-rust-capture.json');
   const analysisPath = path.join(outputDirectory, 'raytrace-js-rust-analysis.json');
   await fs.mkdir(outputDirectory, { recursive: true });

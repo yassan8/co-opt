@@ -4,7 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "node scripts/dev.mjs",
     "test:glass": "node --import tsx testing/test-glass-formulas.ts",
     "test:optimizer-field": "node --experimental-strip-types diagnostics/optimize-field-preservation-repro.mjs",
     "test:optimizer-web": "playwright test tests/optimizer-local-web.spec.ts --reporter=line",
@@ -99,7 +99,6 @@
     "@tauri-apps/plugin-dialog": "^2.3.0",
     "jszip": "^3.10.1",
     "pdfjs-dist": "^5.6.205",
-    "plotly.js-dist-min": "^3.7.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "tesseract.js": "^7.0.0",

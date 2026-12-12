@@ -60,7 +60,7 @@ export function setControl(el, value) {
 }
 
 export function snapshot(doc, includeImages = false) {
-  const plots = [...doc.querySelectorAll('.js-plotly-plot')].map(el => ({
+  const plots = [...doc.querySelectorAll('.optics-chart')].map(el => ({
     id: el.id, data: JSON.parse(JSON.stringify(el.data ?? [], (_key, v) =>
       ArrayBuffer.isView(v) ? Array.from(v) : v)),
   }));

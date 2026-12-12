@@ -1,3 +1,4 @@
+import { getRustRayTracingWasmSync } from '../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
 import {
   CALIBRATED_CAMERA_TARGET_SPEC,
   generateCalibratedCameraResolutionTargetSvg,
@@ -467,8 +468,19 @@ export function warpImageWithDistortion(
 ): ImageSimulationImage {
   const prepared = prepareDisplacement(map);
   if (prepared.validCount <= 0) return { ...image, rgba: new Uint8ClampedArray(image.rgba) };
-  const out = new Uint8ClampedArray(image.width * image.height * 4);
   const extent = rasterExtent || prepared.extent;
+  const warp = getRustRayTracingWasmSync()?.warp_detector;
+  if (warp) {
+    const grid = prepared.extent;
+    const bytes = warp(image.width, image.height, new Uint8Array(image.rgba.buffer, image.rgba.byteOffset, image.rgba.byteLength),
+      prepared.gridSize, prepared.dx, prepared.dy, new Float64Array([
+        grid.minXmm, grid.minYmm, grid.widthMm, grid.heightMm,
+        extent.minXmm, extent.maxYmm, extent.widthMm, extent.heightMm,
+      ]));
+    if (bytes.length !== image.rgba.length) throw new Error('Invalid detector displacement grid');
+    return { width: image.width, height: image.height, rgba: new Uint8ClampedArray(bytes.buffer, bytes.byteOffset, bytes.length) };
+  }
+  const out = new Uint8ClampedArray(image.width * image.height * 4);
   const gridStepX = prepared.extent.widthMm / Math.max(1, prepared.gridSize - 1);
   const gridStepY = prepared.extent.heightMm / Math.max(1, prepared.gridSize - 1);
   const epsilonX = Math.max(1e-9, gridStepX * 1e-4);
@@ -723,55 +735,70 @@ export function resamplePsfToImageKernel(
     }
   }
   const size = Math.max(3, Math.min(configuredMaximum, requiredSize) | 1);
-  const data = new Float32Array(size * size);
   const targetCenter = (size - 1) / 2;
   const radians = (Number(rotationDeg) || 0) * Math.PI / 180;
   const cos = Math.cos(radians);
   const sin = Math.sin(radians);
-  const sourceHalfPitch = sourcePitch / 2;
-  const sourceCellArea = sourcePitch * sourcePitch;
-  for (let sourceY = 0; sourceY < rows; sourceY += 1) {
-    for (let sourceX = 0; sourceX < columns; sourceX += 1) {
-      const value = Math.max(0, Number(psfData[sourceY]?.[sourceX]) || 0);
-      if (!(value > 0)) continue;
-      const centerX = (sourceX - sourceCenterX) * sourcePitch;
-      const centerY = (sourceY - sourceCenterY) * sourcePitch;
-      const sourceCorners = [
-        { x: centerX - sourceHalfPitch, y: centerY - sourceHalfPitch },
-        { x: centerX + sourceHalfPitch, y: centerY - sourceHalfPitch },
-        { x: centerX + sourceHalfPitch, y: centerY + sourceHalfPitch },
-        { x: centerX - sourceHalfPitch, y: centerY + sourceHalfPitch },
-      ];
-      // rotationDeg follows the existing Cartesian convention (+Y is raster
-      // up), expressed here in raster coordinates where +Y points down.
-      const polygon = sourceCorners.map((point) => ({
-        x: cos * point.x + sin * point.y,
-        y: -sin * point.x + cos * point.y,
-      }));
-      const minX = Math.min(...polygon.map((point) => point.x));
-      const maxX = Math.max(...polygon.map((point) => point.x));
-      const minY = Math.min(...polygon.map((point) => point.y));
-      const maxY = Math.max(...polygon.map((point) => point.y));
-      const firstTargetX = Math.max(0, Math.ceil(minX / targetPitchX + targetCenter - 0.5 - 1e-12));
-      const lastTargetX = Math.min(size - 1, Math.floor(maxX / targetPitchX + targetCenter + 0.5 + 1e-12));
-      const firstTargetY = Math.max(0, Math.ceil(minY / targetPitchY + targetCenter - 0.5 - 1e-12));
-      const lastTargetY = Math.min(size - 1, Math.floor(maxY / targetPitchY + targetCenter + 0.5 + 1e-12));
-      for (let targetY = firstTargetY; targetY <= lastTargetY; targetY += 1) {
-        const top = (targetY - targetCenter - 0.5) * targetPitchY;
-        const bottom = top + targetPitchY;
-        for (let targetX = firstTargetX; targetX <= lastTargetX; targetX += 1) {
-          const left = (targetX - targetCenter - 0.5) * targetPitchX;
-          const right = left + targetPitchX;
-          const overlapArea = imageSimulationPolygonRectangleOverlapArea(polygon, left, right, top, bottom);
-          if (overlapArea > 1e-15) data[targetY * size + targetX] += value * overlapArea / sourceCellArea;
+  const rebin = getRustRayTracingWasmSync()?.rebin_psf;
+  function scalarRebin() {
+    const data = new Float32Array(size * size);
+    const sourceHalfPitch = sourcePitch / 2;
+    const sourceCellArea = sourcePitch * sourcePitch;
+    for (let sourceY = 0; sourceY < rows; sourceY += 1) {
+      for (let sourceX = 0; sourceX < columns; sourceX += 1) {
+        const value = Math.max(0, Number(psfData[sourceY]?.[sourceX]) || 0);
+        if (!(value > 0)) continue;
+        const centerX = (sourceX - sourceCenterX) * sourcePitch;
+        const centerY = (sourceY - sourceCenterY) * sourcePitch;
+        const sourceCorners = [
+          { x: centerX - sourceHalfPitch, y: centerY - sourceHalfPitch },
+          { x: centerX + sourceHalfPitch, y: centerY - sourceHalfPitch },
+          { x: centerX + sourceHalfPitch, y: centerY + sourceHalfPitch },
+          { x: centerX - sourceHalfPitch, y: centerY + sourceHalfPitch },
+        ];
+        // rotationDeg follows the existing Cartesian convention (+Y is raster
+        // up), expressed here in raster coordinates where +Y points down.
+        const polygon = sourceCorners.map((point) => ({
+          x: cos * point.x + sin * point.y,
+          y: -sin * point.x + cos * point.y,
+        }));
+        const minX = Math.min(...polygon.map((point) => point.x));
+        const maxX = Math.max(...polygon.map((point) => point.x));
+        const minY = Math.min(...polygon.map((point) => point.y));
+        const maxY = Math.max(...polygon.map((point) => point.y));
+        const firstTargetX = Math.max(0, Math.ceil(minX / targetPitchX + targetCenter - 0.5 - 1e-12));
+        const lastTargetX = Math.min(size - 1, Math.floor(maxX / targetPitchX + targetCenter + 0.5 + 1e-12));
+        const firstTargetY = Math.max(0, Math.ceil(minY / targetPitchY + targetCenter - 0.5 - 1e-12));
+        const lastTargetY = Math.min(size - 1, Math.floor(maxY / targetPitchY + targetCenter + 0.5 + 1e-12));
+        for (let targetY = firstTargetY; targetY <= lastTargetY; targetY += 1) {
+          const top = (targetY - targetCenter - 0.5) * targetPitchY;
+          const bottom = top + targetPitchY;
+          for (let targetX = firstTargetX; targetX <= lastTargetX; targetX += 1) {
+            const left = (targetX - targetCenter - 0.5) * targetPitchX;
+            const right = left + targetPitchX;
+            const overlapArea = imageSimulationPolygonRectangleOverlapArea(polygon, left, right, top, bottom);
+            if (overlapArea > 1e-15) data[targetY * size + targetX] += value * overlapArea / sourceCellArea;
+          }
         }
       }
     }
+    let sum = 0;
+    for (let index = 0; index < data.length; index += 1) sum += data[index];
+    if (!(sum > 0)) return new Float32Array(0);
+    for (let index = 0; index < data.length; index += 1) data[index] /= sum;
+    return data;
   }
-  let sum = 0;
-  for (let index = 0; index < data.length; index += 1) sum += data[index];
-  if (!(sum > 0)) return createIdentityImageSimulationKernel(size);
-  for (let index = 0; index < data.length; index += 1) data[index] /= sum;
+  function rebinWithWasm(fn: NonNullable<typeof rebin>) {
+    const source = new Float64Array(columns * rows);
+    for (let y = 0; y < rows; y++) {
+      const row = psfData[y];
+      if (row?.length === columns) source.set(row, y * columns);
+      else if (row) source.set(row.slice(0, columns), y * columns);
+    }
+    return fn(source, columns, size, sourcePitch, targetPitchX, targetPitchY, cos, sin);
+  }
+  const data = rebin ? rebinWithWasm(rebin) : scalarRebin();
+  if (!data.length) return createIdentityImageSimulationKernel(size);
   let lineSpread: ImageSimulationKernel['lineSpread'];
   if (alignedLineAxis) {
     const profile = new Float32Array(size);
@@ -844,6 +871,23 @@ const linearToSrgbByte = (value: number) => {
   return Math.round(clamp(encoded, 0, 1) * 255);
 };
 
+function packImageKernel(kernel: ImageSimulationKernel) {
+  const line = kernel.lineSpread;
+  const data = new Float64Array(1 + 3 * (line ? line.segments.length : kernel.sparse.length));
+  let i = 1;
+  if (line) {
+    data[0] = line.axis === 'x' ? 1 : 2;
+    for (const item of line.segments) {
+      data[i++] = item.start; data[i++] = item.end; data[i++] = item.weight;
+    }
+  } else {
+    for (const item of kernel.sparse) {
+      data[i++] = item.dx; data[i++] = item.dy; data[i++] = item.weight;
+    }
+  }
+  return data;
+}
+
 export async function convolveImageSpatiallyVarying(
   image: ImageSimulationImage,
   fieldKernels: ImageSimulationFieldKernel[],
@@ -854,7 +898,12 @@ export async function convolveImageSpatiallyVarying(
 ): Promise<ImageSimulationImage> {
   if (!fieldKernels.length) return { ...image, rgba: new Uint8ClampedArray(image.rgba) };
   const { width, height, rgba } = image;
-  const pixelCount = width * height;
+  const Convolution = getRustRayTracingWasmSync()?.DetectorConvolution;
+  const detector = Convolution ? new Convolution(width, height,
+    new Uint8Array(rgba.buffer, rgba.byteOffset, rgba.byteLength)) : null;
+  const unused = new Float64Array();
+  // Non-browser callers may use this model without initializing WASM.
+  const pixelCount = detector ? 0 : width * height;
   const red = new Float32Array(pixelCount);
   const green = new Float32Array(pixelCount);
   const blue = new Float32Array(pixelCount);
@@ -881,9 +930,13 @@ export async function convolveImageSpatiallyVarying(
     }
     return prefix;
   };
-  const lineAxes = new Set(fieldKernels.map((node) => node.kernel.lineSpread?.axis).filter((axis): axis is 'x' | 'y' => Boolean(axis)));
+  // Channels can have different line-spread directions. Include every active
+  // axis or a colour channel may accidentally use the empty sparse kernel.
+  const lineAxes = new Set(fieldKernels.flatMap(node =>
+    [node.kernel, node.redKernel, node.greenKernel, node.blueKernel].map(k => k?.lineSpread?.axis)
+  ).filter((axis): axis is 'x' | 'y' => Boolean(axis)));
   const linePrefixes = new Map<'x' | 'y', LinePrefixes>();
-  lineAxes.forEach((axis) => linePrefixes.set(axis, {
+  if (!detector) lineAxes.forEach((axis) => linePrefixes.set(axis, {
     red: buildLinePrefix(red, axis),
     green: buildLinePrefix(green, axis),
     blue: buildLinePrefix(blue, axis),
@@ -935,77 +988,92 @@ export async function convolveImageSpatiallyVarying(
   const tileColumns = Math.ceil(width / tileSize);
   const tileRows = Math.ceil(height / tileSize);
   let completedTiles = 0;
-  for (let tileRow = 0; tileRow < tileRows; tileRow += 1) {
-    for (let tileColumn = 0; tileColumn < tileColumns; tileColumn += 1) {
-      const xStart = tileColumn * tileSize;
-      const yStart = tileRow * tileSize;
-      const xEnd = Math.min(width, xStart + tileSize);
-      const yEnd = Math.min(height, yStart + tileSize);
-      const centerX = (xStart + xEnd - 1) / 2;
-      const centerY = (yStart + yEnd - 1) / 2;
-      const xNorm = width > 1 ? centerX / (width - 1) * 2 - 1 : 0;
-      const yNorm = height > 1 ? 1 - centerY / (height - 1) * 2 : 0;
-      const channelSpecific = fieldKernels.some((node) => node.redKernel || node.greenKernel || node.blueKernel);
-      const scalarKernel = channelSpecific ? null : blendFieldKernel(fieldKernels, xNorm, yNorm, 'kernel');
-      const redKernel = channelSpecific ? blendFieldKernel(fieldKernels, xNorm, yNorm, 'redKernel') : scalarKernel;
-      const greenKernel = channelSpecific ? blendFieldKernel(fieldKernels, xNorm, yNorm, 'greenKernel') : scalarKernel;
-      const blueKernel = channelSpecific ? blendFieldKernel(fieldKernels, xNorm, yNorm, 'blueKernel') : scalarKernel;
-      const convolveChannel = (plane: Float32Array, x: number, y: number, kernel: ImageSimulationKernel) => {
-        if (kernel.lineSpread) {
-          const prefixSet = linePrefixes.get(kernel.lineSpread.axis);
-          const prefix = plane === red ? prefixSet?.red : plane === green ? prefixSet?.green : prefixSet?.blue;
-          if (prefix) return convolveLineChannel(plane, prefix, x, y, kernel.lineSpread);
+  try {
+    for (let tileRow = 0; tileRow < tileRows; tileRow += 1) {
+      for (let tileColumn = 0; tileColumn < tileColumns; tileColumn += 1) {
+        const xStart = tileColumn * tileSize;
+        const yStart = tileRow * tileSize;
+        const xEnd = Math.min(width, xStart + tileSize);
+        const yEnd = Math.min(height, yStart + tileSize);
+        const centerX = (xStart + xEnd - 1) / 2;
+        const centerY = (yStart + yEnd - 1) / 2;
+        const xNorm = width > 1 ? centerX / (width - 1) * 2 - 1 : 0;
+        const yNorm = height > 1 ? 1 - centerY / (height - 1) * 2 : 0;
+        const channelSpecific = fieldKernels.some((node) => node.redKernel || node.greenKernel || node.blueKernel);
+        const scalarKernel = channelSpecific ? null : blendFieldKernel(fieldKernels, xNorm, yNorm, 'kernel');
+        const redKernel = channelSpecific ? blendFieldKernel(fieldKernels, xNorm, yNorm, 'redKernel') : scalarKernel;
+        const greenKernel = channelSpecific ? blendFieldKernel(fieldKernels, xNorm, yNorm, 'greenKernel') : scalarKernel;
+        const blueKernel = channelSpecific ? blendFieldKernel(fieldKernels, xNorm, yNorm, 'blueKernel') : scalarKernel;
+        if (detector) {
+          detector.tile(xStart, yStart, xEnd, yEnd, packImageKernel(redKernel!),
+            scalarKernel ? unused : packImageKernel(greenKernel!),
+            scalarKernel ? unused : packImageKernel(blueKernel!));
+          completedTiles++;
+          continue;
         }
-        let sum = 0;
-        for (const entry of kernel.sparse) {
-          const sourceX = clamp(x - entry.dx, 0, width - 1);
-          const sourceY = clamp(y - entry.dy, 0, height - 1);
-          sum += plane[sourceY * width + sourceX] * entry.weight;
-        }
-        return sum;
-      };
-      for (let y = yStart; y < yEnd; y += 1) {
-        for (let x = xStart; x < xEnd; x += 1) {
-          let sumR = 0;
-          let sumG = 0;
-          let sumB = 0;
-          if (scalarKernel?.lineSpread) {
-            const prefixSet = linePrefixes.get(scalarKernel.lineSpread.axis);
-            if (prefixSet) {
-              sumR = convolveLineChannel(red, prefixSet.red, x, y, scalarKernel.lineSpread);
-              sumG = convolveLineChannel(green, prefixSet.green, x, y, scalarKernel.lineSpread);
-              sumB = convolveLineChannel(blue, prefixSet.blue, x, y, scalarKernel.lineSpread);
-            }
-          } else if (scalarKernel) {
-            for (const entry of scalarKernel.sparse) {
-              const sourceX = clamp(x - entry.dx, 0, width - 1);
-              const sourceY = clamp(y - entry.dy, 0, height - 1);
-              const sourceIndex = sourceY * width + sourceX;
-              sumR += red[sourceIndex] * entry.weight;
-              sumG += green[sourceIndex] * entry.weight;
-              sumB += blue[sourceIndex] * entry.weight;
-            }
-          } else {
-            sumR = convolveChannel(red, x, y, redKernel!);
-            sumG = convolveChannel(green, x, y, greenKernel!);
-            sumB = convolveChannel(blue, x, y, blueKernel!);
+        const convolveChannel = (plane: Float32Array, x: number, y: number, kernel: ImageSimulationKernel) => {
+          if (kernel.lineSpread) {
+            const prefixSet = linePrefixes.get(kernel.lineSpread.axis);
+            const prefix = plane === red ? prefixSet?.red : plane === green ? prefixSet?.green : prefixSet?.blue;
+            if (prefix) return convolveLineChannel(plane, prefix, x, y, kernel.lineSpread);
           }
-          const destination = (y * width + x) * 4;
-          out[destination] = linearToSrgbByte(sumR);
-          out[destination + 1] = linearToSrgbByte(sumG);
-          out[destination + 2] = linearToSrgbByte(sumB);
-          out[destination + 3] = 255;
+          let sum = 0;
+          for (const entry of kernel.sparse) {
+            const sourceX = clamp(x - entry.dx, 0, width - 1);
+            const sourceY = clamp(y - entry.dy, 0, height - 1);
+            sum += plane[sourceY * width + sourceX] * entry.weight;
+          }
+          return sum;
+        };
+        for (let y = yStart; y < yEnd; y += 1) {
+          for (let x = xStart; x < xEnd; x += 1) {
+            let sumR = 0;
+            let sumG = 0;
+            let sumB = 0;
+            if (scalarKernel?.lineSpread) {
+              const prefixSet = linePrefixes.get(scalarKernel.lineSpread.axis);
+              if (prefixSet) {
+                sumR = convolveLineChannel(red, prefixSet.red, x, y, scalarKernel.lineSpread);
+                sumG = convolveLineChannel(green, prefixSet.green, x, y, scalarKernel.lineSpread);
+                sumB = convolveLineChannel(blue, prefixSet.blue, x, y, scalarKernel.lineSpread);
+              }
+            } else if (scalarKernel) {
+              for (const entry of scalarKernel.sparse) {
+                const sourceX = clamp(x - entry.dx, 0, width - 1);
+                const sourceY = clamp(y - entry.dy, 0, height - 1);
+                const sourceIndex = sourceY * width + sourceX;
+                sumR += red[sourceIndex] * entry.weight;
+                sumG += green[sourceIndex] * entry.weight;
+                sumB += blue[sourceIndex] * entry.weight;
+              }
+            } else {
+              sumR = convolveChannel(red, x, y, redKernel!);
+              sumG = convolveChannel(green, x, y, greenKernel!);
+              sumB = convolveChannel(blue, x, y, blueKernel!);
+            }
+            const destination = (y * width + x) * 4;
+            out[destination] = linearToSrgbByte(sumR);
+            out[destination + 1] = linearToSrgbByte(sumG);
+            out[destination + 2] = linearToSrgbByte(sumB);
+            out[destination + 3] = 255;
+          }
         }
+        completedTiles += 1;
       }
-      completedTiles += 1;
+      options.onProgress?.(
+        (completedTiles / Math.max(1, tileColumns * tileRows)) * 100,
+        'Spatially varying PSF convolution ' + completedTiles + '/' + (tileColumns * tileRows),
+      );
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
     }
-    options.onProgress?.(
-      (completedTiles / Math.max(1, tileColumns * tileRows)) * 100,
-      'Spatially varying PSF convolution ' + completedTiles + '/' + (tileColumns * tileRows),
-    );
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    if (detector) {
+      const data = detector.finish();
+      return { width, height, rgba: new Uint8ClampedArray(data.buffer, data.byteOffset, data.length) };
+    }
+    return { width, height, rgba: out };
+  } finally {
+    detector?.free();
   }
-  return { width, height, rgba: out };
 }
 
 export function combineImageSimulationSpectralLayers(
@@ -1018,7 +1086,6 @@ export function combineImageSimulationSpectralLayers(
   }
   const width = Math.min(...layers.map((layer) => layer.image.width));
   const height = Math.min(...layers.map((layer) => layer.image.height));
-  const rgba = new Uint8ClampedArray(width * height * 4);
   const channelWeights = [0, 0, 0];
   const scalarWeight = layers.reduce((sum, layer) => sum + Math.max(0, Number(layer.weight) || 0), 0);
   layers.forEach((layer) => {
@@ -1026,6 +1093,25 @@ export function combineImageSimulationSpectralLayers(
       channelWeights[channel] += Math.max(0, Number(layer.weight) || 0) * Math.max(0, Number(layer.linearRgb[channel]) || 0);
     }
   });
+  const mix = getRustRayTracingWasmSync()?.mix_spectral_rgba;
+  if (mix) {
+    const bytes = new Uint8Array(layers.length * width * height * 4);
+    const weights = new Float64Array(layers.length * 3);
+    layers.forEach(({ image, weight, linearRgb }, index) => {
+      for (let c = 0; c < 3; c++) {
+        weights[3 * index + c] = Math.max(0, Number(weight) || 0)
+          * (channelWeights[c] > 1e-12 ? Math.max(0, Number(linearRgb[c]) || 0) : 1);
+      }
+      for (let y = 0; y < height; y++) {
+        const start = y * image.width * 4;
+        bytes.set(image.rgba.subarray(start, start + width * 4), (index * height + y) * width * 4);
+      }
+    });
+    const data = mix(bytes, weights);
+    if (data.length !== width * height * 4) throw new Error('Invalid spectral layers');
+    return { width, height, rgba: new Uint8ClampedArray(data.buffer, data.byteOffset, data.length) };
+  }
+  const rgba = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       const destination = (y * width + x) * 4;
@@ -1073,6 +1159,22 @@ export function calculateMaxLateralChromaticDisplacementUm(
     }
   }
   return maxSeparationMm * 1000;
+}
+
+export function compareDetectorImages(original: ImageSimulationImage, simulated: ImageSimulationImage, gain = 3) {
+  const kernel = getRustRayTracingWasmSync()?.detector_difference;
+  if (kernel && original.width === simulated.width && original.height === simulated.height) {
+    const bytes = (a: Uint8ClampedArray) => new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
+    const rgba = new Uint8ClampedArray(original.rgba.length);
+    const differencePercent = kernel(bytes(original.rgba), bytes(simulated.rgba), bytes(rgba), gain);
+    if (Number.isFinite(differencePercent)) {
+      return { difference: {width: original.width, height: original.height, rgba}, differencePercent };
+    }
+  }
+  return {
+    difference: createImageSimulationDifference(original, simulated, gain),
+    differencePercent: calculateImageSimulationDifferencePercent(original, simulated),
+  };
 }
 
 export function createImageSimulationDifference(

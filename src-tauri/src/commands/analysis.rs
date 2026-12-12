@@ -468,7 +468,7 @@ pub async fn run_analysis_compute(
             let min_defocus = req.defocus_min_mm.unwrap_or(-0.1);
             let max_defocus = req.defocus_max_mm.unwrap_or(0.1);
             let steps = req.steps.unwrap_or(5).clamp(3, 61) as usize;
-            let ray_count = req.ray_count.unwrap_or(501).clamp(9, 20001);
+            let ray_count = req.ray_count.unwrap_or(501).max(9);
             let ring_count = req.ring_count.unwrap_or(10).clamp(1, 32);
             let scale_um = req.scale_um.unwrap_or(100.0).clamp(1.0, 5000.0);
             let pattern = req.pattern.unwrap_or_else(|| "annular".to_string());
@@ -530,7 +530,7 @@ pub async fn run_analysis_compute(
             })
         }
         "spot-diagram" => {
-            let ray_count = req.ray_count.unwrap_or(501).clamp(9, 20001);
+            let ray_count = req.ray_count.unwrap_or(501).max(9);
             let ring_count = req.ring_count.unwrap_or(10).clamp(1, 32);
             let pattern = req.pattern.unwrap_or_else(|| "annular".to_string());
             let wavelength_mode = req.wavelength_mode.unwrap_or_else(|| "all".to_string());
@@ -1096,7 +1096,7 @@ fn build_through_focus_spot(
     let wavelengths = collect_spot_wavelengths(source_rows, wavelength_mode);
     let center = (min_defocus + max_defocus) * 0.5;
     let span = (max_defocus - min_defocus).abs().max(1e-9);
-    let rays = ray_count.clamp(9, 20001);
+    let rays = ray_count.max(9);
     let sample_size = if steps > 41 {
         grid_size.clamp(48, 96)
     } else {
@@ -1178,7 +1178,7 @@ fn build_spot_diagram(
     grid_size: usize,
     metrics: &AnalysisMetrics,
 ) -> Vec<SpotDiagramSeries> {
-    let rays = ray_count.clamp(9, 2201);
+    let rays = ray_count.max(9);
     let sample_size = grid_size.clamp(64, 192);
     let wavelengths = collect_spot_wavelengths(source_rows, wavelength_mode);
     let base_opd = build_opd_grid(sample_size, metrics);
@@ -1299,7 +1299,7 @@ fn build_spot_pattern_points(
     ring_count: usize,
     pattern: &str,
 ) -> Vec<(f64, f64)> {
-    let rays = ray_count.clamp(9, 20001);
+    let rays = ray_count.max(9);
     let mut points = Vec::<(f64, f64)>::with_capacity(rays);
 
     if pattern.eq_ignore_ascii_case("grid") {

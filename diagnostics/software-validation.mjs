@@ -88,7 +88,7 @@ const tracked = git('ls-files', '-z').split('\0').filter(file => (
   && /\.(ts|tsx|js|rs|css)$/.test(file)
 ));
 const inputFiles = new Set([...tracked, ...testInventory.map(item => item.file), 'package.json', 'package-lock.json',
-  'Examples/default-load.json', 'Examples/Michelson_Interferometer.json', 'Examples/Fizeau_Interferometer.json',
+  'Examples/JPA1981042208_ex1.json', 'Examples/Michelson_Interferometer.json', 'Examples/Fizeau_Interferometer.json',
   'rust-wasm/pkg/surface_origins_bg.wasm', 'public/rust-wasm/pkg/surface_origins_bg.wasm']);
 const fingerprints = [];
 for (const file of inputFiles) {

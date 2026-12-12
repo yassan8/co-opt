@@ -341,12 +341,12 @@ async function showMTFDiagram({ wavelengthMicrons, objectIndex, objectOverride, 
 
     try {
 
-    // Prefer Plotly from the container's window (popup), fallback to opener.
-    const plotly = shouldRenderPlot
-        ? (containerEl?.ownerDocument?.defaultView?.Plotly || (typeof window !== 'undefined' ? window.Plotly : null))
+    // Prefer OpticsChart from the container's window (popup), fallback to opener.
+    const chartApi = shouldRenderPlot
+        ? (containerEl?.ownerDocument?.defaultView?.OpticsChart || (typeof window !== 'undefined' ? window.OpticsChart : null))
         : null;
-    if (shouldRenderPlot && !plotly) {
-        throw new Error('Plotly is not available');
+    if (shouldRenderPlot && !chartApi) {
+        throw new Error('OpticsChart is not available');
     }
 
     reportProgress(5, 'Loading modules...');
@@ -2015,7 +2015,7 @@ async function showMTFDiagram({ wavelengthMicrons, objectIndex, objectOverride, 
 
     if (shouldRenderPlot) {
         reportProgress(95, 'Rendering plot...');
-        await plotly.newPlot(containerEl, traces, layout, { responsive: true, displaylogo: false });
+        await chartApi.render(containerEl, traces, layout, { responsive: true, displaylogo: false });
     }
     reportProgress(100, 'Done');
     console.log(`✅ [TFMTF COMPLETE] Returning ${traces.length} traces, maxPlotLpmm=${maxPlotLpmmGlobal.toFixed(1)}`);
@@ -2051,9 +2051,9 @@ async function showThroughFocusMTFDiagram({
     }
     try { containerEl.innerHTML = ''; } catch (_) {}
 
-    const plotly = containerEl?.ownerDocument?.defaultView?.Plotly || (typeof window !== 'undefined' ? window.Plotly : null);
-    if (!plotly) {
-        throw new Error('Plotly is not available');
+    const chartApi = containerEl?.ownerDocument?.defaultView?.OpticsChart || (typeof window !== 'undefined' ? window.OpticsChart : null);
+    if (!chartApi) {
+        throw new Error('OpticsChart is not available');
     }
 
     const reportProgress = (percent, message, trace, subMessage) => {
@@ -2433,13 +2433,13 @@ async function showThroughFocusMTFDiagram({
 
     // 初回プロット作成（空の状態で準備）
     reportProgress(62, 'Initializing plot...', undefined, undefined);
-    plotly.newPlot(containerEl, [], layout, { responsive: true, displaylogo: false });
+    chartApi.render(containerEl, [], layout, { responsive: true, displaylogo: false });
     const redrawPlot = async (nextTraces: any[]) => {
-        if (typeof plotly.react === 'function') {
-            await plotly.react(containerEl, nextTraces, layout, { responsive: true, displaylogo: false });
+        if (typeof chartApi.update === 'function') {
+            await chartApi.update(containerEl, nextTraces, layout, { responsive: true, displaylogo: false });
             return;
         }
-        await plotly.newPlot(containerEl, nextTraces, layout, { responsive: true, displaylogo: false });
+        await chartApi.render(containerEl, nextTraces, layout, { responsive: true, displaylogo: false });
     };
     const redrawStride = Math.max(1, Math.floor(psfResults.length / 20));
 
@@ -2588,8 +2588,8 @@ async function showFieldMTFDiagram({
     if (!containerEl) throw new Error('MTF container element not found');
     try { containerEl.innerHTML = ''; } catch (_) {}
 
-    const plotly = containerEl?.ownerDocument?.defaultView?.Plotly || (typeof window !== 'undefined' ? window.Plotly : null);
-    if (!plotly) throw new Error('Plotly is not available');
+    const chartApi = containerEl?.ownerDocument?.defaultView?.OpticsChart || (typeof window !== 'undefined' ? window.OpticsChart : null);
+    if (!chartApi) throw new Error('OpticsChart is not available');
 
     const reportProgress = (percent, message, trace, subMessage) => {
         try {
@@ -2875,7 +2875,7 @@ async function showFieldMTFDiagram({
     };
 
     reportProgress(62, 'Initializing plot...', undefined, undefined);
-    plotly.newPlot(containerEl, [], layout, { responsive: true, displaylogo: false });
+    chartApi.render(containerEl, [], layout, { responsive: true, displaylogo: false });
 
     ensureConsoleLog(`✅ [Object MTF] All MTF calculations completed. Results collected: ${results.length}/${fieldValues.length}`);
     ensureConsoleLog(`🔍 [Object MTF] Aggregating ${results.length} field points into traces...`);
@@ -2966,7 +2966,7 @@ async function showFieldMTFDiagram({
         }
 
         const currentTraces = Array.from(traceMap.values());
-        plotly.newPlot(containerEl, currentTraces, layout, { responsive: true, displaylogo: false });
+        chartApi.render(containerEl, currentTraces, layout, { responsive: true, displaylogo: false });
 
         const pct = Math.floor(60 + ((i + 1) / results.length) * 35);
         const tracesSnapshot = Array.from(traceMap.values()).map(t => ({ ...t, x: [...t.x], y: [...t.y] }));
@@ -2985,7 +2985,7 @@ async function showFieldMTFDiagram({
     ensureConsoleLog(`========== showFieldMTFDiagram COMPLETE ==========`);
 
     reportProgress(98, 'Finalizing plot...', undefined, undefined);
-    plotly.newPlot(containerEl, finalTraces, layout, { responsive: true, displaylogo: false });
+    chartApi.render(containerEl, finalTraces, layout, { responsive: true, displaylogo: false });
     reportProgress(100, 'Done', undefined, undefined);
 
     ensureConsoleLog(`✅ [Object MTF] Computed ${results.length} field points with ${nSteps} steps`);
@@ -3053,9 +3053,9 @@ async function showMTFComparisonDiagram({
     }
     try { containerEl.innerHTML = ''; } catch (_) {}
 
-    const plotly = containerEl?.ownerDocument?.defaultView?.Plotly || (typeof window !== 'undefined' ? window.Plotly : null);
-    if (!plotly) {
-        throw new Error('Plotly is not available');
+    const chartApi = containerEl?.ownerDocument?.defaultView?.OpticsChart || (typeof window !== 'undefined' ? window.OpticsChart : null);
+    if (!chartApi) {
+        throw new Error('OpticsChart is not available');
     }
 
     const reportProgress = (percent, message) => {
@@ -3280,7 +3280,7 @@ async function showMTFComparisonDiagram({
     reportProgress(92, 'Rendering comparison plot...');
     setPhase('rendering', { traceCount: comparisonTraces.length });
     await withTimeout(
-        plotly.newPlot(containerEl, comparisonTraces, layout, { responsive: true, displaylogo: false }),
+        chartApi.render(containerEl, comparisonTraces, layout, { responsive: true, displaylogo: false }),
         Math.max(1000, Math.floor(perRunTimeoutMs / 2)),
         'MTF comparison plotting'
     );

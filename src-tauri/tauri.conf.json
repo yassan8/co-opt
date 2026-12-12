@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "identifier": "com.coopt.pro",
   "build": {
-    "beforeDevCommand": "npm run dev -- --host 127.0.0.1 --port 1420 --strictPort",
+    "beforeDevCommand": "npm run dev",
     "beforeBuildCommand": "npm run build",
-    "devUrl": "http://127.0.0.1:1420",
+    "devUrl": "http://127.0.0.1:5176/co-opt/",
     "frontendDist": "../dist"
   },
   "app": {

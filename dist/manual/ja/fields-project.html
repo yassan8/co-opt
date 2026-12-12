@@ -1,0 +1,516 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>プロジェクトとテーブルの保存項目 · co-opt Manual</title><link rel="alternate" hreflang="en" href="../en/fields-project.html">
+<link rel="icon" type="image/svg+xml" href="../co-opt-logo.svg"><link rel="stylesheet" href="../manual.css"><script src="../manual.js" defer></script></head><body>
+<a class="skip" href="#main">本文へ</a><header><a class="brand" href="index.html"><img class="manual-logo" src="../co-opt-logo.svg" width="40" height="40" alt=""><span>co-opt <span class="manual-word">Manual</span></span></a><nav class="languages" aria-label="Language"><a lang="ja" hreflang="ja" href="../ja/fields-project.html" aria-current="page">日本語</a><a lang="en" hreflang="en" href="../en/fields-project.html" data-language-link>English</a></nav><a class="app" href="../../">co-opt を開く ↗</a></header>
+<div class="layout"><aside><nav aria-label="目次"><a class="toc" href="index.html">目次</a><details ><summary>はじめに・基本操作</summary><ul><li><a href="start.html">co-optを開く</a></li><li><a href="workspace.html">画面とウィンドウの操作</a></li><li><a href="settings.html">言語・テーマ・基準設定</a></li><li><a href="files.html">ファイルを開く・保存する</a></li><li><a href="commands.html">システムコンソールとコマンド</a></li></ul></details><details ><summary>光学系を作成する</summary><ul><li><a href="configurations.html">構成の作成と比較</a></li><li><a href="lens-editor.html">レンズデータエディタと光学系の接続</a></li><li><a href="extended-editor.html">拡張データエディタ</a></li><li><a href="source.html">光源と波長</a></li><li><a href="field.html">視野</a></li><li><a href="singlet.html">単レンズの入力と確認</a></li><li><a href="render.html">光線図と断面表示</a></li><li><a href="requirements.html">設計要件と評価条件</a></li><li><a href="patent.html">パテントデータの読み込み（試験版）</a></li><li><a href="system-data.html">光学系データと近軸量</a></li></ul></details><details ><summary>光学性能を解析する</summary><ul><li><a href="spot.html">スポットダイアグラム</a></li><li><a href="spherical.html">球面収差</a></li><li><a href="astigmatism.html">非点収差と像面湾曲</a></li><li><a href="lateral-color.html">倍率色収差</a></li><li><a href="transverse.html">横収差</a></li><li><a href="integrated.html">総合収差図</a></li><li><a href="distortion.html">歪曲収差</a></li><li><a href="grid-distortion.html">格子歪曲</a></li><li><a href="opd-fan.html">光路差ファン</a></li><li><a href="wavefront.html">波面マップとゼルニケ係数</a></li><li><a href="psf.html">点像分布関数（PSF）</a></li><li><a href="mtf.html">変調伝達関数（MTF）</a></li><li><a href="field-mtf.html">視野別MTF</a></li><li><a href="focus-spot.html">スルーフォーカススポット</a></li><li><a href="focus-mtf.html">スルーフォーカスMTF</a></li><li><a href="field-psf.html">視野別PSF</a></li><li><a href="image-simulation.html">結像シミュレーション</a></li></ul></details><details ><summary>最適化と設計評価</summary><ul><li><a href="optimization.html">最適化</a></li><li><a href="sensitivity.html">感度解析</a></li><li><a href="tolerance.html">公差解析</a></li></ul></details><details ><summary>干渉・分岐光路・回折格子</summary><ul><li><a href="routes.html">物理部品と分岐光路</a></li><li><a href="interference.html">干渉信号とマイケルソン干渉計</a></li><li><a href="broadband.html">広帯域光源とサンプリング</a></li><li><a href="gratings.html">反射型回折格子とRCWA</a></li><li><a href="detector.html">検出器信号と高さ復元</a></li></ul></details><details ><summary>計算の基礎</summary><ul><li><a href="units.html">単位と座標系</a></li><li><a href="ray-trace.html">光線追跡・屈折・反射</a></li><li><a href="comparison.html">計算条件と結果の比較</a></li></ul></details><details ><summary>ファイル形式</summary><ul><li><a href="project-json.html">設計JSONの構造と読み込み順</a></li><li><a href="source-fields-json.html">光源・視野のJSON</a></li><li><a href="lens-json.html">レンズ・間隔・面係数のJSON</a></li><li><a href="variables-json.html">最適化変数と設計要件のJSON</a></li><li><a href="paths-json.html">部品・接続・光路のJSON</a></li><li><a href="spectral-csv.html">波長スペクトル・効率・QEのCSV</a></li><li><a href="zmx.html">Zemax ZMXの入出力</a></li><li><a href="study-json.html">公差スタディと計算結果のJSON</a></li><li><a href="share.html">スナップショットと共有URL</a></li><li><a href="nk.html">複素屈折率のnkテーブル</a></li><li><a href="grating-files.html">回折格子の応答データ</a></li><li><a href="stl.html">STLと三角形メッシュ</a></li></ul></details><details open><summary>評価項目と保存フィールド</summary><ul><li><a href="operands.html">評価項目の選び方</a></li><li><a href="operand-paraxial.html">焦点・瞳・倍率の評価項目</a></li><li><a href="operand-aberration.html">収差・スポット・MTFの評価項目</a></li><li><a href="operand-route.html">分岐光路の評価項目</a></li><li><a href="operand-wavefront.html">光線・波面の評価項目</a></li><li><a href="operand-dimensions.html">寸法・間隔の評価項目</a></li><li><a href="fields-project.html" aria-current="page">プロジェクトとテーブルの保存項目</a></li><li><a href="fields-paths.html">接続・光路の保存項目</a></li><li><a href="fields-components.html">部品と配置の保存項目</a></li><li><a href="fields-sources.html">物理光源・検出器の保存項目</a></li><li><a href="fields-studies.html">感度・公差の保存項目</a></li><li><a href="fields-spectra.html">分光データ・RCWAの保存項目</a></li><li><a href="fields-results.html">光路計算・復元結果の保存項目</a></li></ul></details><details ><summary>検証・参考資料</summary><ul><li><a href="troubleshooting.html">計算・ファイル読み込みのトラブルシューティング</a></li><li><a href="references.html">参考文献</a></li><li><a href="glossary.html">用語と単位</a></li><li><a href="revisions.html">改訂履歴</a></li></ul></details></nav></aside><main id="main"><p class="crumb"><a href="index.html">目次</a> / 評価項目と保存フィールド</p><h1>プロジェクトとテーブルの保存項目</h1><nav class="sections" aria-label="このページの内容"><strong>このページの内容</strong><ul><li><a href="#s8-1">項目表の読み方</a></li><li><a href="#s8-2">SourceRow ObjectRow</a></li><li><a href="#s8-3">ObjectRow SystemData ConfigurationMetadata</a></li><li><a href="#s8-4">ConfigurationMetadata AnalysisSourceSet AnalysisFieldSet LensSectionInputBinding</a></li><li><a href="#s8-5">LensSectionInputBinding Configuration</a></li><li><a href="#s8-6">Configuration</a></li><li><a href="#s8-7">Configuration SystemConfiguration</a></li><li><a href="#s8-8">SystemConfiguration Block</a></li><li><a href="#s8-9">Block</a></li></ul></nav>
+<!-- data/table-configuration.ts, data/table-object.ts, data/table-source.ts -->
+<h2 id="s8-1">項目表の読み方</h2>
+<p>この章の表では、JSONに保存する設計データ、ソフトが計算に使うデータ、計算結果の各項目を説明します。フィールド名の大文字と小文字は区別されます。名前の後ろの「?」は、その項目を省略できることを示す表中の記号です。JSONのキーには付けません。</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>型の書き方</strong></th>
+<th><strong>意味</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>number</td>
+<td>有限の数値。長さや角度の単位は説明欄を参照。</td>
+</tr>
+<tr>
+<td>string</td>
+<td>文字列。識別子、名称、列挙値など。</td>
+</tr>
+<tr>
+<td>boolean</td>
+<td>trueまたはfalse。文字列のtrueではありません。</td>
+</tr>
+<tr>
+<td>T[] またはArray&lt;T&gt;</td>
+<td>型Tの要素を並べる配列。</td>
+</tr>
+<tr>
+<td>A | B</td>
+<td>どちらかの型または列挙値。</td>
+</tr>
+<tr>
+<td>Record&lt;string,T&gt;</td>
+<td>文字列キーを持つ辞書。</td>
+</tr>
+<tr>
+<td>Partial&lt;T&gt;</td>
+<td>Tの各プロパティを省略可能とした型。</td>
+</tr>
+<tr>
+<td>any / unknown</td>
+<td>型宣言だけでは内容を制限できません。実装の検証に従います。</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>保存と実行時モデル</h3>
+<p>configurationsには構成ごとの設計を保存します。各構成では、Blockが部品、DesignConnectionが接続、PortRouteが光路、ToleranceStudyが公差解析の条件を表します。CoherentAssemblyDesignなどには旧形式や計算用のデータも含まれます。通常の保存では物理ブロックから組立モデルを生成します。</p>
+<p>Result、Evaluation、Metricsは計算結果を表します。設計データを編集するときは、画面で作成して保存したJSONを見本にし、列挙値は表にある綴りで入力します。配列の順序と、部品や光路を参照する識別子も保持します。項目を省略できるかどうかは、実行する解析の条件にもよります。</p>
+<h2 id="s8-2">SourceRow ObjectRow</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SourceRow<br>
+id</td>
+<td>number</td>
+<td>識別子</td>
+</tr>
+<tr>
+<td>wavelength</td>
+<td>number | string</td>
+<td>Source表の波長 µm</td>
+</tr>
+<tr>
+<td>weight</td>
+<td>number | string</td>
+<td>相対的な重み</td>
+</tr>
+<tr>
+<td>primary</td>
+<td>string</td>
+<td>Primary Wavelengthの文字列</td>
+</tr>
+<tr>
+<td>angle ?</td>
+<td>number</td>
+<td>旧表との互換角度</td>
+</tr>
+<tr>
+<td>ObjectRow<br>
+id</td>
+<td>number</td>
+<td>識別子</td>
+</tr>
+<tr>
+<td>enabled ?</td>
+<td>boolean</td>
+<td>有効 無効の指定</td>
+</tr>
+<tr>
+<td>xHeightAngle</td>
+<td>number | string</td>
+<td>Xの高さまたは角度</td>
+</tr>
+<tr>
+<td>yHeightAngle</td>
+<td>number | string</td>
+<td>Yの高さまたは角度</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-3">ObjectRow SystemData ConfigurationMetadata</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ObjectRow<br>
+position</td>
+<td>string</td>
+<td>視野座標の種類</td>
+</tr>
+<tr>
+<td>angle ?</td>
+<td>number | string</td>
+<td>旧表との互換角度</td>
+</tr>
+<tr>
+<td>SystemData<br>
+referenceFocalLength ?</td>
+<td>string | number</td>
+<td>歪曲等で用いる基準焦点距離</td>
+</tr>
+<tr>
+<td>entrancePupilDiameterMm ?</td>
+<td>number | null</td>
+<td>入射瞳直径 mm</td>
+</tr>
+<tr>
+<td>paraxialWorkingFNumber ?</td>
+<td>number | null</td>
+<td>近軸作動Fナンバー</td>
+</tr>
+<tr>
+<td>ConfigurationMetadata<br>
+created</td>
+<td>string</td>
+<td>作成時刻のISO文字列</td>
+</tr>
+<tr>
+<td>modified</td>
+<td>string</td>
+<td>更新時刻のISO文字列</td>
+</tr>
+<tr>
+<td>optimizationTarget ?</td>
+<td>any</td>
+<td>最適化対象の互換情報</td>
+</tr>
+<tr>
+<td>locked</td>
+<td>boolean</td>
+<td>構成の保護状態</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-4">ConfigurationMetadata AnalysisSourceSet AnalysisFieldSet LensSectionInputBinding</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ConfigurationMetadata<br>
+coherentDesignMigrated ?</td>
+<td>boolean</td>
+<td>旧干渉設計を移行した状態</td>
+</tr>
+<tr>
+<td>designer ?</td>
+<td>{ type: "human" | "ai" | "imported"; name: string; confidence: number | null; }</td>
+<td>設計者種別 名称と信頼度</td>
+</tr>
+<tr>
+<td>AnalysisSourceSet<br>
+id</td>
+<td>string</td>
+<td>識別子</td>
+</tr>
+<tr>
+<td>label</td>
+<td>string</td>
+<td>画面上の名称</td>
+</tr>
+<tr>
+<td>rows</td>
+<td>any[]</td>
+<td>セットに含む表の行配列</td>
+</tr>
+<tr>
+<td>AnalysisFieldSet<br>
+id</td>
+<td>string</td>
+<td>識別子</td>
+</tr>
+<tr>
+<td>label</td>
+<td>string</td>
+<td>画面上の名称</td>
+</tr>
+<tr>
+<td>rows</td>
+<td>any[]</td>
+<td>セットに含む表の行配列</td>
+</tr>
+<tr>
+<td>LensSectionInputBinding<br>
+sectionId</td>
+<td>string</td>
+<td>Lens train等の部分系の識別子</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-5">LensSectionInputBinding Configuration</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>LensSectionInputBinding<br>
+port</td>
+<td>LensSectionPort</td>
+<td>部分系のFront またはBack</td>
+</tr>
+<tr>
+<td>mode</td>
+<td>LensSectionInputMode</td>
+<td>route local disabledの入力モード</td>
+</tr>
+<tr>
+<td>sourceSetId</td>
+<td>string</td>
+<td>参照するSourceセットの識別子</td>
+</tr>
+<tr>
+<td>fieldSetId</td>
+<td>string</td>
+<td>参照するFieldセットの識別子</td>
+</tr>
+<tr>
+<td>Configuration<br>
+id</td>
+<td>number | string</td>
+<td>識別子</td>
+</tr>
+<tr>
+<td>name</td>
+<td>string</td>
+<td>名称</td>
+</tr>
+<tr>
+<td>schemaVersion</td>
+<td>string</td>
+<td>スキーマの版</td>
+</tr>
+<tr>
+<td>blocks</td>
+<td>Block[]</td>
+<td>正本となる設計Blockの配列</td>
+</tr>
+<tr>
+<td>source</td>
+<td>any[]</td>
+<td>光源または旧Source行 型の文脈で区別</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-6">Configuration</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Configuration<br>
+object</td>
+<td>any[]</td>
+<td>旧形式のField行配列</td>
+</tr>
+<tr>
+<td>opticalSystem</td>
+<td>any[]</td>
+<td>展開済みの逐次光学面列</td>
+</tr>
+<tr>
+<td>systemData</td>
+<td>SystemData</td>
+<td>近軸設定等の情報</td>
+</tr>
+<tr>
+<td>metadata</td>
+<td>ConfigurationMetadata</td>
+<td>作成履歴や互換情報</td>
+</tr>
+<tr>
+<td>meritFunction ?</td>
+<td>any[]</td>
+<td>旧評価表との互換情報</td>
+</tr>
+<tr>
+<td>scenarios ?</td>
+<td>any[]</td>
+<td>シナリオの互換配列</td>
+</tr>
+<tr>
+<td>activeScenarioId ?</td>
+<td>string | number</td>
+<td>選択中のシナリオ識別子</td>
+</tr>
+<tr>
+<td>assemblyRoutingMode ?</td>
+<td>'automatic-scene' | 'engineered-paths'</td>
+<td>物理シーン自動追跡か明示経路追跡</td>
+</tr>
+<tr>
+<td>designConnections ?</td>
+<td>DesignConnection[]</td>
+<td>部品ポート間の配置接続</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-7">Configuration SystemConfiguration</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Configuration<br>
+portRoutes ?</td>
+<td>PortRoute[]</td>
+<td>接続を通過する順序の配列</td>
+</tr>
+<tr>
+<td>routeSets ?</td>
+<td>PortRouteSet[]</td>
+<td>Detectorの測定光と参照光の組</td>
+</tr>
+<tr>
+<td>sequentialGroups ?</td>
+<td>Array&lt; 内部構造は「複合型 Configuration sequentialGroups」参照</td>
+<td>逐次Block群と局所座標配置</td>
+</tr>
+<tr>
+<td>sourceSets ?</td>
+<td>AnalysisSourceSet[]</td>
+<td>構成ごとの波長入力セット</td>
+</tr>
+<tr>
+<td>fieldSets ?</td>
+<td>AnalysisFieldSet[]</td>
+<td>構成ごとの視野入力セット</td>
+</tr>
+<tr>
+<td>lensSectionInputs ?</td>
+<td>LensSectionInputBinding[]</td>
+<td>部分系Front Backへの入力割当</td>
+</tr>
+<tr>
+<td>coherentDesign ?</td>
+<td>CoherentAssemblyDesign</td>
+<td>旧設計または計算用に正規化した組立光学系</td>
+</tr>
+<tr>
+<td>SystemConfiguration<br>
+configurations</td>
+<td>Configuration[]</td>
+<td>構成の配列</td>
+</tr>
+<tr>
+<td>activeConfigId</td>
+<td>number | string</td>
+<td>現在の構成識別子</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-8">SystemConfiguration Block</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SystemConfiguration<br>
+meritFunction</td>
+<td>any[]</td>
+<td>旧評価表との互換情報</td>
+</tr>
+<tr>
+<td>systemRequirements</td>
+<td>any[]</td>
+<td>共有する要件行配列</td>
+</tr>
+<tr>
+<td>toleranceStudies ?</td>
+<td>any[]</td>
+<td>感度 公差Studyの配列</td>
+</tr>
+<tr>
+<td>optimizationRules</td>
+<td>Record&lt;string, any&gt;</td>
+<td>最適化規則の辞書</td>
+</tr>
+<tr>
+<td>Block<br>
+blockId ?</td>
+<td>string</td>
+<td>参照するBlockの識別子</td>
+</tr>
+<tr>
+<td>blockType ?</td>
+<td>string</td>
+<td>Blockの種類</td>
+</tr>
+<tr>
+<td>role ?</td>
+<td>any</td>
+<td>設計上の役割</td>
+</tr>
+<tr>
+<td>constraints ?</td>
+<td>Record&lt;string, any&gt;</td>
+<td>Blockに付随する制約の辞書</td>
+</tr>
+<tr>
+<td>parameters ?</td>
+<td>Record&lt;string, any&gt;</td>
+<td>このBlock固有の設計値</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2 id="s8-9">Block</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>フィールド</strong></th>
+<th><strong>型</strong></th>
+<th><strong>意味と単位</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Block<br>
+variables ?</td>
+<td>Record&lt;string, any&gt;</td>
+<td>パラメーターの固定 可変と探索範囲</td>
+</tr>
+<tr>
+<td>metadata ?</td>
+<td>Record&lt;string, any&gt;</td>
+<td>作成履歴や互換情報</td>
+</tr>
+<tr>
+<td>aperture ?</td>
+<td>Record&lt;string, any&gt;</td>
+<td>前後面などの開口半径指定</td>
+</tr>
+</tbody>
+</table>
+</div>
+<nav class="adjacent"><a href="operand-dimensions.html"><small>前の機能</small>寸法・間隔の評価項目</a><a href="fields-paths.html"><small>次の機能</small>接続・光路の保存項目</a></nav></main></div></body></html>

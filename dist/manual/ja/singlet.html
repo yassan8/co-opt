@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>単レンズの入力と確認 · co-opt Manual</title><link rel="alternate" hreflang="en" href="../en/singlet.html">
+<link rel="icon" type="image/svg+xml" href="../co-opt-logo.svg"><link rel="stylesheet" href="../manual.css"><script src="../manual.js" defer></script></head><body>
+<a class="skip" href="#main">本文へ</a><header><a class="brand" href="index.html"><img class="manual-logo" src="../co-opt-logo.svg" width="40" height="40" alt=""><span>co-opt <span class="manual-word">Manual</span></span></a><nav class="languages" aria-label="Language"><a lang="ja" hreflang="ja" href="../ja/singlet.html" aria-current="page">日本語</a><a lang="en" hreflang="en" href="../en/singlet.html" data-language-link>English</a></nav><a class="app" href="../../">co-opt を開く ↗</a></header>
+<div class="layout"><aside><nav aria-label="目次"><a class="toc" href="index.html">目次</a><details ><summary>はじめに・基本操作</summary><ul><li><a href="start.html">co-optを開く</a></li><li><a href="workspace.html">画面とウィンドウの操作</a></li><li><a href="settings.html">言語・テーマ・基準設定</a></li><li><a href="files.html">ファイルを開く・保存する</a></li><li><a href="commands.html">システムコンソールとコマンド</a></li></ul></details><details open><summary>光学系を作成する</summary><ul><li><a href="configurations.html">構成の作成と比較</a></li><li><a href="lens-editor.html">レンズデータエディタと光学系の接続</a></li><li><a href="extended-editor.html">拡張データエディタ</a></li><li><a href="source.html">光源と波長</a></li><li><a href="field.html">視野</a></li><li><a href="singlet.html" aria-current="page">単レンズの入力と確認</a></li><li><a href="render.html">光線図と断面表示</a></li><li><a href="requirements.html">設計要件と評価条件</a></li><li><a href="patent.html">パテントデータの読み込み（試験版）</a></li><li><a href="system-data.html">光学系データと近軸量</a></li></ul></details><details ><summary>光学性能を解析する</summary><ul><li><a href="spot.html">スポットダイアグラム</a></li><li><a href="spherical.html">球面収差</a></li><li><a href="astigmatism.html">非点収差と像面湾曲</a></li><li><a href="lateral-color.html">倍率色収差</a></li><li><a href="transverse.html">横収差</a></li><li><a href="integrated.html">総合収差図</a></li><li><a href="distortion.html">歪曲収差</a></li><li><a href="grid-distortion.html">格子歪曲</a></li><li><a href="opd-fan.html">光路差ファン</a></li><li><a href="wavefront.html">波面マップとゼルニケ係数</a></li><li><a href="psf.html">点像分布関数（PSF）</a></li><li><a href="mtf.html">変調伝達関数（MTF）</a></li><li><a href="field-mtf.html">視野別MTF</a></li><li><a href="focus-spot.html">スルーフォーカススポット</a></li><li><a href="focus-mtf.html">スルーフォーカスMTF</a></li><li><a href="field-psf.html">視野別PSF</a></li><li><a href="image-simulation.html">結像シミュレーション</a></li></ul></details><details ><summary>最適化と設計評価</summary><ul><li><a href="optimization.html">最適化</a></li><li><a href="sensitivity.html">感度解析</a></li><li><a href="tolerance.html">公差解析</a></li></ul></details><details ><summary>干渉・分岐光路・回折格子</summary><ul><li><a href="routes.html">物理部品と分岐光路</a></li><li><a href="interference.html">干渉信号とマイケルソン干渉計</a></li><li><a href="broadband.html">広帯域光源とサンプリング</a></li><li><a href="gratings.html">反射型回折格子とRCWA</a></li><li><a href="detector.html">検出器信号と高さ復元</a></li></ul></details><details ><summary>計算の基礎</summary><ul><li><a href="units.html">単位と座標系</a></li><li><a href="ray-trace.html">光線追跡・屈折・反射</a></li><li><a href="comparison.html">計算条件と結果の比較</a></li></ul></details><details ><summary>ファイル形式</summary><ul><li><a href="project-json.html">設計JSONの構造と読み込み順</a></li><li><a href="source-fields-json.html">光源・視野のJSON</a></li><li><a href="lens-json.html">レンズ・間隔・面係数のJSON</a></li><li><a href="variables-json.html">最適化変数と設計要件のJSON</a></li><li><a href="paths-json.html">部品・接続・光路のJSON</a></li><li><a href="spectral-csv.html">波長スペクトル・効率・QEのCSV</a></li><li><a href="zmx.html">Zemax ZMXの入出力</a></li><li><a href="study-json.html">公差スタディと計算結果のJSON</a></li><li><a href="share.html">スナップショットと共有URL</a></li><li><a href="nk.html">複素屈折率のnkテーブル</a></li><li><a href="grating-files.html">回折格子の応答データ</a></li><li><a href="stl.html">STLと三角形メッシュ</a></li></ul></details><details ><summary>評価項目と保存フィールド</summary><ul><li><a href="operands.html">評価項目の選び方</a></li><li><a href="operand-paraxial.html">焦点・瞳・倍率の評価項目</a></li><li><a href="operand-aberration.html">収差・スポット・MTFの評価項目</a></li><li><a href="operand-route.html">分岐光路の評価項目</a></li><li><a href="operand-wavefront.html">光線・波面の評価項目</a></li><li><a href="operand-dimensions.html">寸法・間隔の評価項目</a></li><li><a href="fields-project.html">プロジェクトとテーブルの保存項目</a></li><li><a href="fields-paths.html">接続・光路の保存項目</a></li><li><a href="fields-components.html">部品と配置の保存項目</a></li><li><a href="fields-sources.html">物理光源・検出器の保存項目</a></li><li><a href="fields-studies.html">感度・公差の保存項目</a></li><li><a href="fields-spectra.html">分光データ・RCWAの保存項目</a></li><li><a href="fields-results.html">光路計算・復元結果の保存項目</a></li></ul></details><details ><summary>検証・参考資料</summary><ul><li><a href="troubleshooting.html">計算・ファイル読み込みのトラブルシューティング</a></li><li><a href="references.html">参考文献</a></li><li><a href="glossary.html">用語と単位</a></li><li><a href="revisions.html">改訂履歴</a></li></ul></details></nav></aside><main id="main"><p class="crumb"><a href="index.html">目次</a> / 光学系を作成する</p><h1>単レンズの入力と確認</h1><nav class="sections" aria-label="このページの内容"><strong>このページの内容</strong><ul><li><a href="#s1-13">単レンズをBlocksで入力する</a></li><li><a href="#s1-14">単レンズ実習の数値を照合する</a></li></ul></nav>
+<!-- raytracing/core/ray-paraxial.ts, src/ui/components/DesignIntentSection.tsx -->
+<h2 id="s1-13">単レンズをBlocksで入力する</h2>
+<figure>
+<img src="../images/d9bd939279b8.png" alt="図10 単レンズをBlocksで入力します" loading="lazy">
+<figcaption>
+<p>図10　単レンズをBlocksで入力します</p>
+</figcaption>
+</figure>
+<ol><li>Design IntentのLens trainでObject Surface、Stop、Lens、Gap、Image Surfaceの順を作ります。</li>
+<li>LensのR1=50、R2=-50、CT=5、Glass=N-BK7を入力します。StopのSD=5、LensのSD1とSD2=6とします。</li>
+<li>Gapを47.54、像面の半径を8にします。ObjectSurfaceは無限遠とします。</li>
+</ol>
+<p>Rは曲率半径、CTは中心厚、SDは半径であり直径ではありません。二つのLens面がSurf 2とSurf 3に展開され、ImageはSurf 4になります。Gapは面そのものを追加せず、直前の面から次の面への距離に反映されます。</p>
+<p>画面下のSystem Checkが物理Source/Detector不足を示すことがあります。通常の逐次レンズ解析ではSourceとFieldを用います。物理的な干渉信号を計算する場合はBroadbandSource等とDetectorを追加します。どちらの解析で必要な入力かを区別します。</p>
+<h2 id="s1-14">単レンズ実習の数値を照合する</h2>
+<figure>
+<img src="../images/b3e59e676684.png" alt="図11 単レンズ実習の数値を照合します" loading="lazy">
+<figcaption>
+<p>図11　単レンズ実習の数値を照合します</p>
+</figcaption>
+</figure>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>項目</strong></th>
+<th><strong>本書の実習結果</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>EFL</td>
+<td>49.212996 mm</td>
+</tr>
+<tr>
+<td>BFL</td>
+<td>47.536224 mm</td>
+</tr>
+<tr>
+<td>Entrance pupil diameter</td>
+<td>10 mm</td>
+</tr>
+<tr>
+<td>F number</td>
+<td>4.9213</td>
+</tr>
+<tr>
+<td>Object distance</td>
+<td>Infinity</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>System Dataは基準波長での近軸量を確認する入口です。入力した像面距離47.54 mmは、ここで求めたBFLに近い値です。実光線の最良焦点は球面収差の影響を受けるため、近軸BFLとスポットの最小位置が完全に一致するとは限りません。</p>
+<p>Requirementsで既定のFLが49.117998と表示される例は、Wave=ALLなどの評価範囲がSystem Dataと異なります。比較の際は同じ波長、軸、対象面、Configに揃えます。桁数の違いを計算誤差と判断する前に条件を確認します。</p>
+<nav class="adjacent"><a href="field.html"><small>前の機能</small>視野</a><a href="render.html"><small>次の機能</small>光線図と断面表示</a></nav></main></div></body></html>

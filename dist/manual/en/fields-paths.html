@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Connection and optical path fields · co-opt Manual</title><link rel="alternate" hreflang="ja" href="../ja/fields-paths.html">
+<link rel="icon" type="image/svg+xml" href="../co-opt-logo.svg"><link rel="stylesheet" href="../manual.css"><script src="../manual.js" defer></script></head><body>
+<a class="skip" href="#main">Skip to content</a><header><a class="brand" href="index.html"><img class="manual-logo" src="../co-opt-logo.svg" width="40" height="40" alt=""><span>co-opt <span class="manual-word">Manual</span></span></a><nav class="languages" aria-label="Language"><a lang="ja" hreflang="ja" href="../ja/fields-paths.html" data-language-link>日本語</a><a lang="en" hreflang="en" href="../en/fields-paths.html" aria-current="page">English</a></nav><a class="app" href="../../">Open co-opt ↗</a></header>
+<div class="layout"><aside><nav aria-label="Contents"><a class="toc" href="index.html">Contents</a><details ><summary>Getting started</summary><ul><li><a href="start.html">Open co-opt</a></li><li><a href="workspace.html">Workspace and window controls</a></li><li><a href="settings.html">Language, theme and references</a></li><li><a href="files.html">Open and save designs</a></li><li><a href="commands.html">System console and commands</a></li></ul></details><details ><summary>Design an optical system</summary><ul><li><a href="configurations.html">Create and compare configurations</a></li><li><a href="lens-editor.html">Lens data editor and subsystem connections</a></li><li><a href="extended-editor.html">Extended data editor</a></li><li><a href="source.html">Sources and wavelengths</a></li><li><a href="field.html">Object fields</a></li><li><a href="singlet.html">Enter and verify a singlet</a></li><li><a href="render.html">Ray layout and section views</a></li><li><a href="requirements.html">Requirements and evaluation conditions</a></li><li><a href="patent.html">Patent data import (Beta)</a></li><li><a href="system-data.html">System data and paraxial quantities</a></li></ul></details><details ><summary>Analyze optical performance</summary><ul><li><a href="spot.html">Spot diagram</a></li><li><a href="spherical.html">Spherical aberration</a></li><li><a href="astigmatism.html">Astigmatism and field curvature</a></li><li><a href="lateral-color.html">Lateral chromatic aberration</a></li><li><a href="transverse.html">Transverse ray aberration</a></li><li><a href="integrated.html">Integrated aberration plots</a></li><li><a href="distortion.html">Distortion</a></li><li><a href="grid-distortion.html">Grid distortion</a></li><li><a href="opd-fan.html">OPD fan</a></li><li><a href="wavefront.html">Wavefront map and Zernike coefficients</a></li><li><a href="psf.html">Point spread function (PSF)</a></li><li><a href="mtf.html">Modulation transfer function (MTF)</a></li><li><a href="field-mtf.html">MTF versus field</a></li><li><a href="focus-spot.html">Through-focus spot</a></li><li><a href="focus-mtf.html">Through-focus MTF</a></li><li><a href="field-psf.html">Multi-field PSF</a></li><li><a href="image-simulation.html">Image simulation</a></li></ul></details><details ><summary>Optimization and tolerancing</summary><ul><li><a href="optimization.html">Optimization</a></li><li><a href="sensitivity.html">Sensitivity analysis</a></li><li><a href="tolerance.html">Tolerance analysis</a></li></ul></details><details ><summary>Interference, branching paths and gratings</summary><ul><li><a href="routes.html">Physical components and branching paths</a></li><li><a href="interference.html">Coherent signal and Michelson interferometry</a></li><li><a href="broadband.html">Broadband sources and sampling</a></li><li><a href="gratings.html">Reflection gratings and RCWA</a></li><li><a href="detector.html">Detector signal and height reconstruction</a></li></ul></details><details ><summary>Calculation fundamentals</summary><ul><li><a href="units.html">Units and coordinates</a></li><li><a href="ray-trace.html">Ray tracing, refraction and reflection</a></li><li><a href="comparison.html">Compare calculations</a></li></ul></details><details ><summary>File formats</summary><ul><li><a href="project-json.html">Design JSON structure and load order</a></li><li><a href="source-fields-json.html">Source and field JSON</a></li><li><a href="lens-json.html">Lens, spacing and surface JSON</a></li><li><a href="variables-json.html">Variables and requirements JSON</a></li><li><a href="paths-json.html">Components and optical paths JSON</a></li><li><a href="spectral-csv.html">Spectrum, efficiency and QE CSV</a></li><li><a href="zmx.html">Import and export Zemax ZMX</a></li><li><a href="study-json.html">Tolerance studies and results JSON</a></li><li><a href="share.html">Snapshots and share URLs</a></li><li><a href="nk.html">Complex index nk tables</a></li><li><a href="grating-files.html">Grating response data</a></li><li><a href="stl.html">STL and triangle meshes</a></li></ul></details><details open><summary>Operands and stored fields</summary><ul><li><a href="operands.html">Choosing operands</a></li><li><a href="operand-paraxial.html">Focal, pupil and magnification operands</a></li><li><a href="operand-aberration.html">Aberration, spot and MTF operands</a></li><li><a href="operand-route.html">Optical-path operands</a></li><li><a href="operand-wavefront.html">Ray and wavefront operands</a></li><li><a href="operand-dimensions.html">Dimension and spacing operands</a></li><li><a href="fields-project.html">Project and table fields</a></li><li><a href="fields-paths.html" aria-current="page">Connection and optical path fields</a></li><li><a href="fields-components.html">Component and layout fields</a></li><li><a href="fields-sources.html">Physical source and detector fields</a></li><li><a href="fields-studies.html">Sensitivity and tolerance fields</a></li><li><a href="fields-spectra.html">Spectral and RCWA fields</a></li><li><a href="fields-results.html">Path and reconstruction result fields</a></li></ul></details><details ><summary>Verification and reference</summary><ul><li><a href="troubleshooting.html">Troubleshoot calculations and files</a></li><li><a href="references.html">References</a></li><li><a href="glossary.html">Glossary and units</a></li><li><a href="revisions.html">Revision history</a></li></ul></details></nav></aside><main id="main"><p class="crumb"><a href="index.html">Contents</a> / Operands and stored fields</p><h1>Connection and optical path fields</h1><nav class="sections" aria-label="On this page"><strong>On this page</strong><ul><li><a href="#s8-10">DesignConnectionEndpoint, DesignConnection</a></li><li><a href="#s8-11">DesignConnection, PortRouteStep</a></li><li><a href="#s8-12">PortRoute, PortRouteSet</a></li><li><a href="#s8-13">PortRouteSet</a></li></ul></nav>
+<h2 id="s8-10">DesignConnectionEndpoint, DesignConnection</h2>
+<p>Field names are case-sensitive. A question mark marks an optional field. Preserve array order and the identifiers used by references.</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>DesignConnectionEndpoint<br>
+blockId</td>
+<td>string</td>
+<td>Identifier of the Block to be referenced</td>
+</tr>
+<tr>
+<td>portId</td>
+<td>string</td>
+<td>Port Identifier on Components</td>
+</tr>
+<tr>
+<td>DesignConnection<br>
+id</td>
+<td>string</td>
+<td>Identifiers</td>
+</tr>
+<tr>
+<td>from</td>
+<td>DesignConnectionEndpoint</td>
+<td>Block and Port of the Source Connection</td>
+</tr>
+<tr>
+<td>to</td>
+<td>DesignConnectionEndpoint</td>
+<td>Block and Port of the Destination Connection</td>
+</tr>
+<tr>
+<td>distanceMm</td>
+<td>number</td>
+<td>Distance between Ports in mm</td>
+</tr>
+<tr>
+<td>azimuthDeg ?</td>
+<td>number</td>
+<td>Configured azimuth degree</td>
+</tr>
+<tr>
+<td>elevationDeg ?</td>
+<td>number</td>
+<td>Configured elevation degree</td>
+</tr>
+<tr>
+<td>allowReverse ?</td>
+<td>boolean</td>
+<td>Allows passage of reverse paths</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in DesignConnectionEndpoint, DesignConnection. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-11">DesignConnection, PortRouteStep</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>DesignConnection<br>
+autoPlace</td>
+<td>boolean</td>
+<td>Specifies automatic configuration from the connection</td>
+</tr>
+<tr>
+<td>placementOverride ?</td>
+<td>boolean</td>
+<td>Specifies intentional configuration override</td>
+</tr>
+<tr>
+<td>pathLabel ?</td>
+<td>string</td>
+<td>Labels of the old optical path</td>
+</tr>
+<tr>
+<td>variables ?</td>
+<td>Partial&lt;Record&lt;'distanceMm' | 'azimuthDeg' | 'elevationDeg', { value?: number; optimize?: { mode?: 'F' | 'V'; min?: number; max?: number; scale?: number }; }&gt;&gt;</td>
+<td>Fixed Parameters – Variables and Exploration Range</td>
+</tr>
+<tr>
+<td>manualOffset ?</td>
+<td>{ positionMm: { x: number; y: number; z: number }; rotationDeg: { x: number; y: number; z: number }; }</td>
+<td>Manual position and rotation relative to automatic configuration</td>
+</tr>
+<tr>
+<td>PortRouteStep<br>
+connectionId</td>
+<td>string</td>
+<td>Identifier of connections that pass through</td>
+</tr>
+<tr>
+<td>direction</td>
+<td>PortRouteTraversalDirection</td>
+<td>Direction specification such as forward or reverse</td>
+</tr>
+<tr>
+<td>departurePortId ?</td>
+<td>string</td>
+<td>Path-specific starting port</td>
+</tr>
+<tr>
+<td>arrivalPortId ?</td>
+<td>string</td>
+<td>Path-specific ending port</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in DesignConnection, PortRouteStep. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-12">PortRoute, PortRouteSet</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PortRoute<br>
+id</td>
+<td>string</td>
+<td>Identifiers</td>
+</tr>
+<tr>
+<td>label</td>
+<td>string</td>
+<td>Name on the screen</td>
+</tr>
+<tr>
+<td>enabled ?</td>
+<td>boolean</td>
+<td>Specifies whether it is active or inactive</td>
+</tr>
+<tr>
+<td>sourceBlockId ?</td>
+<td>string</td>
+<td>Block identifier of the departing physical Source</td>
+</tr>
+<tr>
+<td>detectorBlockId ?</td>
+<td>string</td>
+<td>Block identifier of the arriving Detector</td>
+</tr>
+<tr>
+<td>steps</td>
+<td>PortRouteStep[]</td>
+<td>Sequentially ordered path steps</td>
+</tr>
+<tr>
+<td>migratedFromPathLabel ?</td>
+<td>boolean</td>
+<td>State of the path after transitioning from the old label</td>
+</tr>
+<tr>
+<td>PortRouteSet<br>
+id</td>
+<td>string</td>
+<td>Identifiers</td>
+</tr>
+<tr>
+<td>label</td>
+<td>string</td>
+<td>Name on the screen</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in PortRoute, PortRouteSet. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-13">PortRouteSet</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PortRouteSet<br>
+detectorBlockId</td>
+<td>string</td>
+<td>Block identifier of the arriving Detector</td>
+</tr>
+<tr>
+<td>routeIds</td>
+<td>string[]</td>
+<td>Path identifiers included in this set</td>
+</tr>
+<tr>
+<td>measurementRouteId ?</td>
+<td>string</td>
+<td>Identifier of the measuring light path</td>
+</tr>
+<tr>
+<td>referenceRouteId ?</td>
+<td>string</td>
+<td>Identifier of the reference light path</td>
+</tr>
+<tr>
+<td>opdCalibrationMm ?</td>
+<td>number</td>
+<td>Correction value to be added to the difference between measuring OPL and reference OPL, in mm</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in PortRouteSet. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<nav class="adjacent"><a href="fields-project.html"><small>Previous topic</small>Project and table fields</a><a href="fields-components.html"><small>Next topic</small>Component and layout fields</a></nav></main></div></body></html>

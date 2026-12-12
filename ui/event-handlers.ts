@@ -1,4 +1,5 @@
 import { primaryTraceRows } from '../data/optical-subsystems';
+import { uiText } from '../src/shared/ui-language';
 import { installAppearance } from '../src/shared/appearance.ts';
 // Typed window reference to avoid TypeScript 'as any' syntax in compiled output
 declare global {
@@ -56,7 +57,6 @@ import { showThroughFocusMTFDiagram } from '../evaluation/mtf-plot.ts';
 import { readDesktopSetting, runAnalysisCompute, runNativeDistortion, runNativeFieldMtfMap, runNativeGridDistortion, runNativeMtfMap, runNativeOpdMap, runNativePsfMap, runNativeSphericalAberration, runNativeSpotRaytrace, runNativeThroughFocusMtfMap } from '../src/desktop/ipc/client.ts';
 import { isTauriRuntime } from '../src/desktop/runtime.ts';
 import { listen } from '@tauri-apps/api/event';
-import plotlyScriptUrl from 'plotly.js-dist-min/plotly.min.js?url';
 import { hideAnalysisProgressHud, showAnalysisProgressHud, updateAnalysisProgressHud } from './shared/analysis-progress-hud.ts';
 import type { RunAnalysisComputeRequest, RunAnalysisComputeResponse } from '../src/shared/contracts/analysis.ts';
 import { loadOptimizeRayGridSize, OPTIMIZE_RAY_GRID_SIZES } from './optimization-settings-storage.ts';
@@ -6809,7 +6809,7 @@ export function setupAnalysisWindows() {
                     if (/^popup-show-/.test(primary.id)) {
                         const originalLabel = String(primary.textContent || '').trim();
                         if (originalLabel && originalLabel !== 'Show') primary.title = originalLabel;
-                        primary.textContent = 'Show';
+                        primary.textContent = uiText('Show');
                     }
 
                     const essentialIds = new Set(essentialControlIdsByAction[primary.id] || []);
@@ -7387,7 +7387,7 @@ export function setupAnalysisWindows() {
             background: #fff;
         }
     </style>
-    <script src="${plotlyScriptUrl}"></script>
+    <script>window.OpticsChart = (window.opener || window.parent).OpticsChart.inDocument(document);</script>
 </head>
 <body>
     <div class="header"></div>
@@ -8229,8 +8229,8 @@ export function setupAnalysisWindows() {
                                 ' | ' + timingsText;
                             setPopupStats(nativeStatsText);
                         } catch (_) {}
-                        if (!window.Plotly || typeof window.Plotly.newPlot !== 'function') {
-                            throw new Error('Plotly is not available in Spot Diagram popup');
+                        if (!window.OpticsChart || typeof window.OpticsChart.render !== 'function') {
+                            throw new Error('OpticsChart is not available in Spot Diagram popup');
                         }
 
                         const traces = [];
@@ -8474,7 +8474,7 @@ export function setupAnalysisWindows() {
                                     y: pts.map((p) => Number(p?.yUm) || 0),
                                     xaxis: xAxisName,
                                     yaxis: yAxisName,
-                                    type: 'scattergl',
+                                    type: 'scatter',
                                     mode: 'markers',
                                     name: wlLabel,
                                     legendgroup: wlLabel,
@@ -8527,7 +8527,7 @@ export function setupAnalysisWindows() {
 
                         setProgress(85, 'Rendering Spot Diagram...');
                         const plotStart = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
-                        await window.Plotly.newPlot(popupContainer, traces, layout, { responsive: true, displaylogo: false });
+                        await window.OpticsChart.render(popupContainer, traces, layout, { responsive: true, displaylogo: false });
                         const plotEnd = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
                         const nativeEnd = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
                         const plotMs = Math.max(0, plotEnd - plotStart);
@@ -8736,7 +8736,7 @@ export function setupAnalysisWindows() {
         }
         #popup-longitudinal-aberration-container { height: 100%; min-height: 100%; }
     </style>
-    <script src="${plotlyScriptUrl}"></script>
+    <script>window.OpticsChart = (window.opener || window.parent).OpticsChart.inDocument(document);</script>
 </head>
 <body>
     <div class="controls">
@@ -8979,7 +8979,7 @@ export function setupAnalysisWindows() {
         }
         #popup-astigmatic-field-curves-container { height: 100%; min-height: 100%; }
     </style>
-    <script src="${plotlyScriptUrl}"></script>
+    <script>window.OpticsChart = (window.opener || window.parent).OpticsChart.inDocument(document);</script>
 </head>
 <body>
     <div class="controls">
@@ -9268,7 +9268,7 @@ export function setupAnalysisWindows() {
         .plot-area { width: 100%; height: 100%; min-height: 0; }
         #popup-distortion-percent { height: 100%; }
     </style>
-    <script src="${plotlyScriptUrl}"></script>
+    <script>window.OpticsChart = (window.opener || window.parent).OpticsChart.inDocument(document);</script>
 </head>
 <body>
     <div class="controls">
@@ -9295,8 +9295,8 @@ export function setupAnalysisWindows() {
         }
 
         function plotDistortionLocal(dataList, targetEl) {
-            if (!window.Plotly || typeof window.Plotly.newPlot !== 'function') {
-                throw new Error('Plotly is not available in distortion popup');
+            if (!window.OpticsChart || typeof window.OpticsChart.render !== 'function') {
+                throw new Error('OpticsChart is not available in distortion popup');
             }
             const list = Array.isArray(dataList) ? dataList.filter(Boolean) : [];
             if (!list.length) throw new Error('No distortion data to plot');
@@ -9332,7 +9332,7 @@ export function setupAnalysisWindows() {
             const minFieldValue = Math.min(...list.map((data) => Array.isArray(data?.fieldValues) ? Math.min(...data.fieldValues) : 0));
             const heightMode = list.some((d) => !!d?.meta?.heightMode);
 
-            return window.Plotly.newPlot(targetEl, traces, {
+            return window.OpticsChart.render(targetEl, traces, {
                 title: heightMode ? 'Distortion vs Object Height' : 'Distortion vs Object Angle',
                 xaxis: { title: 'Distortion (%)', range: [-5, 5], dtick: 1 },
                 yaxis: { title: heightMode ? 'Object Height (mm)' : 'Object Angle θ (deg)' },
@@ -9346,10 +9346,10 @@ export function setupAnalysisWindows() {
 
         function resizePlots() {
             try {
-                const plotly = window.Plotly;
-                if (!plotly || !plotly.Plots) return;
+                const chartApi = window.OpticsChart;
+                if (!chartApi || !chartApi.resize) return;
                 const a = document.getElementById('popup-distortion-percent');
-                if (a) plotly.Plots.resize(a);
+                if (a) chartApi.resize(a);
             } catch (_) {}
         }
 
@@ -9508,7 +9508,7 @@ export function setupAnalysisWindows() {
         }
         #popup-distortion-grid { width: 100%; height: 100%; }
     </style>
-    <script src="${plotlyScriptUrl}"></script>
+    <script>window.OpticsChart = (window.opener || window.parent).OpticsChart.inDocument(document);</script>
 </head>
 <body>
     <div class="controls">
@@ -9569,16 +9569,16 @@ export function setupAnalysisWindows() {
 
         function resizePlot() {
             try {
-                const plotly = window.Plotly;
-                if (!plotly || !plotly.Plots) return;
+                const chartApi = window.OpticsChart;
+                if (!chartApi || !chartApi.resize) return;
                 const grid = document.getElementById('popup-distortion-grid');
-                if (grid) plotly.Plots.resize(grid);
+                if (grid) chartApi.resize(grid);
             } catch (_) {}
         }
 
         async function plotGridLocal(data, targetEl, onProgress) {
-            if (!window.Plotly || typeof window.Plotly.newPlot !== 'function') {
-                throw new Error('Plotly is not available in distortion grid popup');
+            if (!window.OpticsChart || typeof window.OpticsChart.render !== 'function') {
+                throw new Error('OpticsChart is not available in distortion grid popup');
             }
             if (!data || !data.idealGrid || !data.realGrid) {
                 throw new Error('Invalid grid distortion data');
@@ -9792,7 +9792,7 @@ export function setupAnalysisWindows() {
                 : Math.max(maxAbsIdealX, maxAbsIdealY, 1e-9);
             const equalRangeHalf = Math.max(baseRangeHalf, maxAbsRealX, maxAbsRealY, 1e-9);
 
-            return window.Plotly.newPlot(targetEl, traces, {
+            return window.OpticsChart.render(targetEl, traces, {
                 title: 'Grid Distortion (' + gridSize + '×' + gridSize + ', λ=' + Number(meta.wavelength || 0.5876).toFixed(4) + ' μm)',
                 xaxis: { title: 'Image Height X (mm)', scaleanchor: 'y', scaleratio: 1, zeroline: false, range: [-equalRangeHalf, equalRangeHalf] },
                 yaxis: { title: 'Image Height Y (mm)', zeroline: false, range: [-equalRangeHalf, equalRangeHalf] },
@@ -9972,7 +9972,7 @@ export function setupAnalysisWindows() {
         #popup-mca-container { flex: 1 1 auto; min-height: 0; }
         .note { padding: 6px 12px; font-size: 12px; color: #666; background: #fff; border-bottom: 1px solid #eee; }
     </style>
-    <script src="${plotlyScriptUrl}"></script>
+    <script>window.OpticsChart = (window.opener || window.parent).OpticsChart.inDocument(document);</script>
 </head>
 <body>
     <div class="controls">
@@ -10163,7 +10163,7 @@ export function setupAnalysisWindows() {
         }
         #popup-integrated-aberration-container { height: 100%; min-height: 100%; }
     </style>
-    <script src="${plotlyScriptUrl}"></script>
+    <script>window.OpticsChart = (window.opener || window.parent).OpticsChart.inDocument(document);</script>
 </head>
 <body>
     <div id="popup-integrated-progress-wrapper" style="display:none; padding: 8px 12px; font-size: 12px; color: #333; border-bottom: 1px solid #eee; background: #fff;">
@@ -10176,10 +10176,10 @@ export function setupAnalysisWindows() {
     <script>
         function resizePlot() {
             try {
-                const plotly = window.Plotly;
-                if (!plotly || !plotly.Plots) return;
+                const chartApi = window.OpticsChart;
+                if (!chartApi || !chartApi.resize) return;
                 const el = document.getElementById('popup-integrated-aberration-container');
-                if (el) plotly.Plots.resize(el);
+                if (el) chartApi.resize(el);
             } catch (_) {}
         }
 
@@ -10334,8 +10334,6 @@ export function setupAnalysisWindows() {
             display: flex;
             flex-direction: row;
         }
-        .js-plotly-plot .modebar { opacity: 0; transition: opacity 120ms ease; }
-        .js-plotly-plot:hover .modebar { opacity: 1; }
         #popup-wavefront-container { flex: 1 1 auto; min-width: 0; min-height: 0; }
         #popup-wavefront-container-stats {
             flex: 0 0 280px;
@@ -10373,7 +10371,7 @@ export function setupAnalysisWindows() {
             }
         }
     </style>
-    <script src="${plotlyScriptUrl}"></script>
+    <script>window.OpticsChart = (window.opener || window.parent).OpticsChart.inDocument(document);</script>
 </head>
 <body>
     <div class="controls">
@@ -10564,10 +10562,10 @@ export function setupAnalysisWindows() {
 
         function resizePlot() {
             try {
-                const plotly = window.Plotly;
-                if (!plotly || !plotly.Plots) return;
+                const chartApi = window.OpticsChart;
+                if (!chartApi || !chartApi.resize) return;
                 const el = document.getElementById('popup-wavefront-container');
-                if (el) plotly.Plots.resize(el);
+                if (el) chartApi.resize(el);
             } catch (_) {}
         }
 
@@ -11395,8 +11393,6 @@ export function setupAnalysisWindows() {
             grid-template-columns: 190px minmax(0, 1fr);
             overflow: hidden;
         }
-        .js-plotly-plot .modebar { opacity: 0; transition: opacity 120ms ease; }
-        .js-plotly-plot:hover .modebar { opacity: 1; }
         #popup-psf-container { min-width: 0; min-height: 0; grid-column: 2; grid-row: 1; }
         #popup-psf-container-stats {
             grid-column: 1;
@@ -11419,7 +11415,7 @@ export function setupAnalysisWindows() {
         }
         .note { padding: 8px 12px; font-size: 12px; color: #666; border-bottom: 1px solid #eee; background: #fff; }
     </style>
-    <script src="${plotlyScriptUrl}"></script>
+    <script>window.OpticsChart = (window.opener || window.parent).OpticsChart.inDocument(document);</script>
 </head>
 <body>
     <div class="header"></div>
@@ -11836,13 +11832,13 @@ export function setupAnalysisWindows() {
 
         function resizePlot() {
             try {
-                const plotly = window.Plotly;
-                if (!plotly || !plotly.Plots) return;
+                const chartApi = window.OpticsChart;
+                if (!chartApi || !chartApi.resize) return;
                 const el = document.getElementById('popup-psf-container');
-                if (el) plotly.Plots.resize(el);
+                if (el) chartApi.resize(el);
                 const diffEl = document.getElementById('popup-psf-opd-parity-diff');
                 if (diffEl && diffEl.style.display !== 'none') {
-                    plotly.Plots.resize(diffEl);
+                    chartApi.resize(diffEl);
                 }
             } catch (_) {}
         }
@@ -11860,7 +11856,7 @@ export function setupAnalysisWindows() {
             try {
                 const diffEl = document.getElementById('popup-psf-opd-parity-diff');
                 if (!diffEl) return;
-                if (!Array.isArray(diffGridWaves) || diffGridWaves.length === 0 || !window.Plotly) {
+                if (!Array.isArray(diffGridWaves) || diffGridWaves.length === 0 || !window.OpticsChart) {
                     clearOpdParityHeatmap();
                     return;
                 }
@@ -11870,7 +11866,7 @@ export function setupAnalysisWindows() {
                 const title = 'OPD parity map (Native - JS) [waves]';
 
                 diffEl.style.display = 'block';
-                await window.Plotly.newPlot(diffEl, [{
+                await window.OpticsChart.render(diffEl, [{
                     z: diffGridWaves,
                     type: 'heatmap',
                     colorscale: 'RdBu',
@@ -13840,7 +13836,7 @@ export function setupAnalysisWindows() {
         }
         #popup-mtf-container { flex: 1 1 auto; min-height: 0; }
     </style>
-    <script src="${plotlyScriptUrl}"></script>
+    <script>window.OpticsChart = (window.opener || window.parent).OpticsChart.inDocument(document);</script>
 </head>
 <body>
     <div class="controls">
@@ -14576,8 +14572,8 @@ export function setupAnalysisWindows() {
                         }
                     }
 
-                    if (!window.Plotly || typeof window.Plotly.newPlot !== 'function') {
-                        throw new Error('Plotly is not available in MTF popup');
+                    if (!window.OpticsChart || typeof window.OpticsChart.render !== 'function') {
+                        throw new Error('OpticsChart is not available in MTF popup');
                     }
                     if (!traces.length) {
                         throw new Error('Native Rust MTF did not produce any traces');
@@ -14587,7 +14583,7 @@ export function setupAnalysisWindows() {
                     const xAxisRangeMax = Number.isFinite(maxFreq) && maxFreq > 0
                         ? maxFreq
                         : (nyquistGlobal > 0 ? nyquistGlobal : undefined);
-                    await window.Plotly.newPlot(containerEl, traces, {
+                    await window.OpticsChart.render(containerEl, traces, {
                         margin: { l: 50, r: 20, t: 28, b: 42 },
                         xaxis: {
                             title: 'Spatial frequency (lp/mm)',
@@ -14722,7 +14718,7 @@ export function setupAnalysisWindows() {
             min-height: 420px;
         }
     </style>
-    <script src="${plotlyScriptUrl}"></script>
+    <script>window.OpticsChart = (window.opener || window.parent).OpticsChart.inDocument(document);</script>
 </head>
 <body>
     <div class="controls">
@@ -14820,7 +14816,7 @@ export function setupAnalysisWindows() {
 
         function observeThroughFocusSpotSize(containerEl, minimumHeight) {
             const contentEl = containerEl ? containerEl.parentElement : null;
-            if (!containerEl || !contentEl || !window.Plotly) return;
+            if (!containerEl || !contentEl || !window.OpticsChart) return;
 
             try { window.__cooptTfSpotResizeObserver?.disconnect(); } catch (_) {}
             let resizeFrame = 0;
@@ -14831,7 +14827,7 @@ export function setupAnalysisWindows() {
                     const targetHeight = Math.max(minimumHeight, availableHeight);
                     containerEl.style.height = targetHeight + 'px';
                     containerEl.style.minHeight = minimumHeight + 'px';
-                    try { window.Plotly.relayout(containerEl, { height: targetHeight }); } catch (_) {}
+                    try { window.OpticsChart.relayout(containerEl, { height: targetHeight }); } catch (_) {}
                 });
             };
             const observer = new ResizeObserver(resizePlot);
@@ -15168,8 +15164,8 @@ export function setupAnalysisWindows() {
                         }
                     } catch (_) {}
 
-                    if (!window.Plotly || typeof window.Plotly.newPlot !== 'function') {
-                        throw new Error('Plotly is not available in Through-Focus Spot popup');
+                    if (!window.OpticsChart || typeof window.OpticsChart.render !== 'function') {
+                        throw new Error('OpticsChart is not available in Through-Focus Spot popup');
                     }
 
                     const rows = Math.max(1, focusGrid.length);
@@ -15218,7 +15214,7 @@ export function setupAnalysisWindows() {
                                     x: pts.map((p) => Number(p?.xUm) || 0),
                                     y: pts.map((p) => Number(p?.yUm) || 0),
                                     mode: 'markers',
-                                    type: 'scattergl',
+                                    type: 'scatter',
                                     name: String(group?.label || groupKey),
                                     legendgroup: groupKey,
                                     showlegend: false,
@@ -15294,7 +15290,7 @@ export function setupAnalysisWindows() {
 
                     setProgress(92, 'Rendering Through-Focus Spot...');
                     const minimumPlotHeight = Math.max(420, rows * 145 + 90);
-                    await window.Plotly.newPlot(containerEl, traces, layout, { responsive: true, displaylogo: false });
+                    await window.OpticsChart.render(containerEl, traces, layout, { responsive: true, displaylogo: false });
                     try {
                         if (progressWrapper) progressWrapper.style.display = 'none';
                     } catch (_) {}
@@ -15420,7 +15416,7 @@ export function setupAnalysisWindows() {
         }
         #popup-through-focus-mtf-container { flex: 1 1 auto; min-height: 0; }
     </style>
-    <script src="${plotlyScriptUrl}"></script>
+    <script>window.OpticsChart = (window.opener || window.parent).OpticsChart.inDocument(document);</script>
 </head>
 <body>
     <div class="controls">
@@ -15750,8 +15746,8 @@ export function setupAnalysisWindows() {
                     },
                 });
 
-                if (!window.Plotly || typeof window.Plotly.newPlot !== 'function') {
-                    throw new Error('Plotly is not available in Through-Focus MTF popup');
+                if (!window.OpticsChart || typeof window.OpticsChart.render !== 'function') {
+                    throw new Error('OpticsChart is not available in Through-Focus MTF popup');
                 }
                 const xAxis = Array.isArray(nativeResp?.xAxis) ? nativeResp.xAxis : [];
                 const series = Array.isArray(nativeResp?.series) ? nativeResp.series : [];
@@ -15839,7 +15835,7 @@ export function setupAnalysisWindows() {
                 }
 
                 setProgress(85, 'Rendering Through-Focus MTF...');
-                await window.Plotly.newPlot(containerEl, traces, {
+                await window.OpticsChart.render(containerEl, traces, {
                     title: String(Number.isFinite(targetFrequencyLpmm) ? targetFrequencyLpmm.toFixed(1) : 10) + ' lp/mm',
                     xaxis: { title: 'Defocus shift (mm)' },
                     yaxis: { title: 'MTF', range: [0, 1.05] },
@@ -15964,7 +15960,7 @@ export function setupAnalysisWindows() {
         }
         #popup-field-mtf-container { flex: 1 1 auto; min-height: 0; }
     </style>
-    <script src="${plotlyScriptUrl}"></script>
+    <script>window.OpticsChart = (window.opener || window.parent).OpticsChart.inDocument(document);</script>
 </head>
 <body>
     <div class="controls">
@@ -16337,8 +16333,8 @@ export function setupAnalysisWindows() {
 
                 const nativeResp = await opener.runPortableFieldMtfForPopup(payload12);
 
-                if (!window.Plotly || typeof window.Plotly.newPlot !== 'function') {
-                    throw new Error('Plotly is not available in Object MTF popup');
+                if (!window.OpticsChart || typeof window.OpticsChart.render !== 'function') {
+                    throw new Error('OpticsChart is not available in Object MTF popup');
                 }
                 const xAxis = Array.isArray(nativeResp?.xAxis) ? nativeResp.xAxis : [];
                 const series = Array.isArray(nativeResp?.series) ? nativeResp.series : [];
@@ -16536,7 +16532,7 @@ export function setupAnalysisWindows() {
                 }
 
                 setProgress(85, 'Rendering Object MTF...');
-                await window.Plotly.newPlot(containerEl, traces, {
+                await window.OpticsChart.render(containerEl, traces, {
                     title: firstFreqText + ' / ' + secondFreqText + ' / ' + thirdFreqText + ' lp/mm',
                     xaxis: { title: axisInfo.label },
                     yaxis: { title: 'MTF', range: [0, 1.05] },
@@ -16665,7 +16661,7 @@ export function setupAnalysisWindows() {
         }
         #popup-transverse-aberration-container { width: 100%; min-height: 100%; }
     </style>
-    <script src="${plotlyScriptUrl}"></script>
+    <script>window.OpticsChart = (window.opener || window.parent).OpticsChart.inDocument(document);</script>
 </head>
 <body>
     <div class="controls">
@@ -16821,7 +16817,7 @@ export function setupAnalysisWindows() {
         .content { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; background: white; }
         #popup-opd-fan-container { width: 100%; min-height: 100%; }
     </style>
-    <script src="${plotlyScriptUrl}"></script>
+    <script>window.OpticsChart = (window.opener || window.parent).OpticsChart.inDocument(document);</script>
 </head>
 <body>
     <div class="controls">

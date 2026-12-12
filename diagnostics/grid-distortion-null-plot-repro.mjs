@@ -10,7 +10,7 @@ const calls = [];
 const target = {
   ownerDocument: {
     defaultView: {
-      Plotly: { newPlot: (...args) => calls.push(args) },
+      OpticsChart: { render: (...args) => calls.push(args) },
     },
   },
 };
@@ -38,7 +38,7 @@ await plotGridDistortion({
   meta: { wavelength: 0.5875618, requestedGridSize: 2 },
 }, target, null, { enlargementFactor: 1 });
 
-assert.equal(calls.length, 1, 'Plotly should render exactly once');
+assert.equal(calls.length, 1, 'OpticsChart should render exactly once');
 const traces = calls[0][1];
 const distortedTraces = traces.filter((trace) => trace.line?.color === '#ff0000');
 assert.equal(distortedTraces.length, 6, 'three distorted rows plus three distorted columns');

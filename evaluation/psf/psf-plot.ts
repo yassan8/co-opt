@@ -1,3 +1,4 @@
+import { uiText } from '../../src/shared/ui-language';
 import { drawThemeAwarePlot } from '../../src/shared/appearance.ts';
 /**
  * PSF Plot Visualization Module
@@ -7,7 +8,7 @@ import { drawThemeAwarePlot } from '../../src/shared/appearance.ts';
  * - PSFの2D/3Dヒートマップ表示
  * - ログスケール対応
  * - 評価指標の表示
- * - Plotly.jsによる高品質プロット
+ * - OpticsChartによる高品質プロット
  * 
  * 作成日: 2025/08/07
  */
@@ -20,19 +21,6 @@ import { drawThemeAwarePlot } from '../../src/shared/appearance.ts';
 export class PSFPlotter {
     constructor(containerElementIdOrElement) {
         this.containerElementIdOrElement = containerElementIdOrElement;
-        this.plotlyConfig = {
-            responsive: true,
-            displayModeBar: 'hover',
-            modeBarButtons: [[
-                'toImage',
-                'zoom2d',
-                'pan2d',
-                'zoomIn2d',
-                'zoomOut2d',
-                'autoScale2d',
-                'resetScale2d'
-            ]]
-        };
         this.lastPlotData = null;
     }
 
@@ -44,10 +32,10 @@ export class PSFPlotter {
         return this.containerElementIdOrElement;
     }
 
-    resolvePlotly(container) {
+    resolveOpticsChart(container) {
         const doc = container?.ownerDocument;
         const win = doc?.defaultView;
-        return win?.Plotly || (typeof Plotly !== 'undefined' ? Plotly : null);
+        return win?.OpticsChart || (typeof OpticsChart !== 'undefined' ? OpticsChart : null);
     }
 
     resolveStatsContainer(container, containerTarget = null) {
@@ -65,7 +53,7 @@ export class PSFPlotter {
 
     /**
      * アプリ既定のカラースケール（低→高: 青→緑→赤）
-     * Plotlyのcolorscale配列を返す
+     * OpticsChartのcolorscale配列を返す
      */
     static getBlueGreenRedColorscale() {
         return [
@@ -79,7 +67,7 @@ export class PSFPlotter {
      * colorscaleオプションを正規化
      * - 未指定: 既定（青→緑→赤）
      * - 'BlueGreenRed' / 'BGR': 既定配列に展開
-     * - それ以外: そのまま（Plotlyプリセット名 or 配列）
+     * - それ以外: そのまま（OpticsChartプリセット名 or 配列）
      */
     normalizeColorscale(colorscale) {
         if (!colorscale) return PSFPlotter.getBlueGreenRedColorscale();
@@ -162,7 +150,7 @@ export class PSFPlotter {
         return { red, green, blue };
     }
 
-    /** Convert planar linear-RGB PSF data to Plotly's 8-bit RGB image matrix. */
+    /** Convert planar linear-RGB PSF data to OpticsChart's 8-bit RGB image matrix. */
     static prepareTrueColorImageData(trueColorData, logScale = false) {
         const red = trueColorData?.red;
         const green = trueColorData?.green;
@@ -236,7 +224,7 @@ export class PSFPlotter {
 
             // psfData is row-major: psfData[y][x]. Rust/WASM FFT output is
             // fft-shifted so increasing row/column indices map to increasing
-            // Cartesian Y/X respectively. Plotly heatmap uses the same contract.
+            // Cartesian Y/X respectively. OpticsChart heatmap uses the same contract.
             const linearData = this.preprocessPSFData(psfData, false); // 常に線形スケール
             const plotData = this.preprocessPSFData(psfData, logScale); // 表示用
             
@@ -351,7 +339,7 @@ export class PSFPlotter {
                     yForPlot[yForPlot.length - 1] + pixelSize / 2,
                 ]
                 : null;
-            // Plotly image traces preserve per-pixel RGB. The heatmap remains the
+            // OpticsChart image traces preserve per-pixel RGB. The heatmap remains the
             // fallback for single wavelength and conventional pseudo-colour mode.
             const trace = orientedTrueColorImage ? {
                 z: orientedTrueColorImage,
@@ -394,7 +382,7 @@ export class PSFPlotter {
                 },
                 yaxis: {
                     title: 'Position (μm)',
-                    // Plotly image traces default to screen/image coordinates
+                    // OpticsChart image traces default to screen/image coordinates
                     // (positive Y downward). PSF uses Cartesian optical coordinates,
                     // so force the same ascending Y axis as the heatmap trace.
                     ...(trueColorYRange ? { autorange: false, range: trueColorYRange } : {}),
@@ -409,7 +397,7 @@ export class PSFPlotter {
 
             const container = this.resolveContainer();
             if (container) {
-                // NOTE: Plotlyは display:none / 0x0 の要素に対して autosize + scaleanchor を使うと
+                // NOTE: OpticsChartは display:none / 0x0 の要素に対して autosize + scaleanchor を使うと
                 // 「Something went wrong with axis scaling」を投げることがある。
                 // コンテナが実寸を持つときだけ autosize を有効化する。
                 const rect = (typeof container.getBoundingClientRect === 'function') ? container.getBoundingClientRect() : null;
@@ -427,34 +415,12 @@ export class PSFPlotter {
             }
 
             const plotContainer = container || this.containerElementIdOrElement;
-            const plotly = this.resolvePlotly(container);
-            if (!plotly) {
-                throw new Error('Plotly.jsライブラリが読み込まれていません');
+            const chartApi = this.resolveOpticsChart(container);
+            if (!chartApi) {
+                throw new Error('OpticsChartライブラリが読み込まれていません');
             }
 
-            try {
-                await drawThemeAwarePlot(plotly, plotContainer, [trace], layout, this.plotlyConfig);
-            } catch (e) {
-                const msg = String(e?.message || e);
-                // Plotly 2.x の既知の落ち方: scaleanchor が絡む axis scaling エラー。
-                // 2D表示を完全に落とさないため、scaleanchor を外して再試行する。
-                if (msg.includes('axis scaling')) {
-                    const fallbackLayout = {
-                        ...layout,
-                        autosize: false,
-                        width: layout.width || 600,
-                        height: layout.height || 500,
-                        xaxis: { ...(layout.xaxis || {}) },
-                        yaxis: { ...(layout.yaxis || {}) }
-                    };
-                    delete fallbackLayout.xaxis.scaleanchor;
-                    delete fallbackLayout.xaxis.scaleratio;
-                    await drawThemeAwarePlot(plotly, plotContainer, [trace], fallbackLayout, this.plotlyConfig);
-                } else {
-                    throw e;
-                }
-            }
-            
+            await drawThemeAwarePlot(chartApi, plotContainer, [trace], layout);
             this.lastPlotData = { psfResult, options, type: '2D' };
             // console.log('✅ [PSFPlot] 2D PSFプロット生成完了');
 
@@ -508,7 +474,7 @@ export class PSFPlotter {
             const xForPlot = x;
             const yForPlot = y;
 
-            // Plotlyの3Dサーフェスデータ
+            // OpticsChartの3Dサーフェスデータ
             const trace = {
                 z: orientedZ,
                 x: xForPlot,
@@ -548,11 +514,11 @@ export class PSFPlotter {
             }
 
             const plotContainer = container || this.containerElementIdOrElement;
-            const plotly = this.resolvePlotly(container);
-            if (!plotly) {
-                throw new Error('Plotly.jsライブラリが読み込まれていません');
+            const chartApi = this.resolveOpticsChart(container);
+            if (!chartApi) {
+                throw new Error('OpticsChartライブラリが読み込まれていません');
             }
-            await drawThemeAwarePlot(plotly, plotContainer, [trace], layout, this.plotlyConfig);
+            await drawThemeAwarePlot(chartApi, plotContainer, [trace], layout);
             
             this.lastPlotData = { psfResult, options, type: '3D' };
             // console.log('✅ [PSFPlot] 3D PSFプロット生成完了');
@@ -619,11 +585,11 @@ export class PSFPlotter {
             }
 
             const plotContainer = container || this.containerElementIdOrElement;
-            const plotly = this.resolvePlotly(container);
-            if (!plotly) {
-                throw new Error('Plotly.jsライブラリが読み込まれていません');
+            const chartApi = this.resolveOpticsChart(container);
+            if (!chartApi) {
+                throw new Error('OpticsChartライブラリが読み込まれていません');
             }
-            await drawThemeAwarePlot(plotly, plotContainer, [trace], layout, this.plotlyConfig);
+            await drawThemeAwarePlot(chartApi, plotContainer, [trace], layout);
             
             // console.log('✅ [PSFPlot] エンサークルドエネルギープロット生成完了');
         } catch (error) {
@@ -815,17 +781,17 @@ export class PSFPlotter {
 
         const statsHTML = `
             <div class="psf-statistics">
-                <h4>PSF Statistics</h4>
+                <h4>${uiText('PSF Statistics')}</h4>
                 <table class="stats-table">
-                    <tr><td>Sampling Size:</td><td>${Number.isFinite(samplingSize) ? `${samplingSize}×${samplingSize}` : 'n/a'}</td></tr>
-                    <tr><td>Wavelength:</td><td>${Number.isFinite(wavelength) ? `${wavelength.toFixed(3)} μm` : 'n/a'}</td></tr>
-                    <tr><td>Wavefront:</td><td>${opdModeLabel}</td></tr>
-                    <tr><td>Strehl Ratio:</td><td>${fmtNum(metrics?.strehlRatio, 4)}</td></tr>
-                    <tr><td>FWHM (X):</td><td>${fmtNum(metrics?.fwhm?.x, 3)} μm</td></tr>
-                    <tr><td>FWHM (Y):</td><td>${fmtNum(metrics?.fwhm?.y, 3)} μm</td></tr>
-                    <tr><td>FWHM (Avg):</td><td>${fmtNum(metrics?.fwhm?.average, 3)} μm</td></tr>
-                    <tr><td>Peak Intensity:</td><td>${fmtExp(metrics?.peakIntensity, 3)}</td></tr>
-                    <tr><td>Total Energy:</td><td>${fmtExp(metrics?.totalEnergy, 3)}</td></tr>
+                    <tr><td>${uiText('Sampling Size:')}</td><td>${Number.isFinite(samplingSize) ? `${samplingSize}×${samplingSize}` : 'n/a'}</td></tr>
+                    <tr><td>${uiText('Wavelength')}</td><td>${Number.isFinite(wavelength) ? `${wavelength.toFixed(3)} μm` : 'n/a'}</td></tr>
+                    <tr><td>${uiText('Wavefront:')}</td><td>${uiText(opdModeLabel)}</td></tr>
+                    <tr><td>${uiText('Strehl Ratio:')}</td><td>${fmtNum(metrics?.strehlRatio, 4)}</td></tr>
+                    <tr><td>${uiText('FWHM (X):')}</td><td>${fmtNum(metrics?.fwhm?.x, 3)} μm</td></tr>
+                    <tr><td>${uiText('FWHM (Y):')}</td><td>${fmtNum(metrics?.fwhm?.y, 3)} μm</td></tr>
+                    <tr><td>${uiText('FWHM (Avg):')}</td><td>${fmtNum(metrics?.fwhm?.average, 3)} μm</td></tr>
+                    <tr><td>${uiText('Peak Intensity:')}</td><td>${fmtExp(metrics?.peakIntensity, 3)}</td></tr>
+                    <tr><td>${uiText('Total Energy:')}</td><td>${fmtExp(metrics?.totalEnergy, 3)}</td></tr>
                     ${d ? `<tr><td colspan="2" style="padding-top:8px;"><b>Debug</b></td></tr>` : ''}
                     ${d ? `<tr><td>Optical Surfaces:</td><td>${d.opticalSystemRows}</td></tr>` : ''}
                     ${d ? `<tr><td>System source:</td><td>${d.opticalSystemSource || 'n/a'}</td></tr>` : ''}
@@ -851,10 +817,10 @@ export class PSFPlotter {
      */
     clearPlot() {
         const container = this.resolveContainer();
-        const plotly = this.resolvePlotly(container);
+        const chartApi = this.resolveOpticsChart(container);
         const target = container || this.containerElementIdOrElement;
-        if (target && plotly) {
-            plotly.purge(target);
+        if (target && chartApi) {
+            chartApi.purge(target);
             this.lastPlotData = null;
             // console.log('🧹 [PSFPlot] プロットクリア完了');
         }
@@ -1143,9 +1109,9 @@ export async function displayPSFResult(psfResult, containerId = 'psf-container',
             </div>
         `;
 
-        // Plotly.jsが利用可能かチェック
-        if (typeof Plotly === 'undefined') {
-            // console.warn('⚠️ [PSFPlot] Plotly.jsが読み込まれていません - シンプル表示');
+        // OpticsChartが利用可能かチェック
+        if (typeof OpticsChart === 'undefined') {
+            // console.warn('⚠️ [PSFPlot] OpticsChartが読み込まれていません - シンプル表示');
             return;
         }
 
@@ -1199,7 +1165,7 @@ ${JSON.stringify(psfResult, null, 2)}
 }
 
 /**
- * 簡易PSF表示関数（Plotly.jsなしでも動作）
+ * 簡易PSF表示関数（OpticsChartなしでも動作）
  * @param {Object} psfResult - PSF計算結果
  * @param {string} containerId - 表示先コンテナID
  */
@@ -1242,7 +1208,7 @@ export function displaySimplePSFResult(psfResult, containerId = 'psf-container')
                 </div>
             ` : ''}
             <p style="margin-top: 15px; font-size: 12px; color: #666;">
-                📊 高品質なプロット表示にはPlotly.jsが必要です
+                📊 高品質なプロット表示にはOpticsChartが必要です
             </p>
         </div>
     `;

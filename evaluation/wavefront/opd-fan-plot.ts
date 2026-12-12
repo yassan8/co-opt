@@ -1,3 +1,7 @@
+import { aberrationSheet } from '../aberrations/aberration-sheet';
+import { OpticsChart } from '../../src/shared/optics-chart';
+import { getRustRayTracingWasmSync } from '../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
+
 export interface OpdFanSeries {
     fieldIndex: number;
     fieldLabel: string;
@@ -39,7 +43,26 @@ export function extractOpdFanSections(
     let finiteTangentialCount = 0;
     let finiteSagittalCount = 0;
 
-    if (hasPhysicalCoordinates) {
+    const sections = getRustRayTracingWasmSync()?.opd_fan_sections;
+    if (hasPhysicalCoordinates && sections) {
+        const xyo = new Float64Array(gridSize * gridSize * 3);
+        let index = 0;
+        for (let r = 0; r < gridSize; r++) {
+            for (let c = 0; c < gridSize; c++) {
+                xyo[index++] = entrancePupilCoordinateXGrid![r][c] ?? NaN;
+                xyo[index++] = entrancePupilCoordinateYGrid![r][c] ?? NaN;
+                xyo[index++] = displayOpdGrid[r][c] ?? NaN;
+            }
+        }
+        const result = sections(xyo, gridSize, usedObjectX, usedObjectY);
+        if (result.length) {
+            for (let j = 1; j < result.length; j += 2) {
+                const points = j < 1 + 2 * result[0] ? tangentialPoints : sagittalPoints;
+                points.push({ pupilCoordinate: result[j], opdWaves: Number.isFinite(result[j + 1]) ? result[j + 1] : null });
+            }
+            return { tangentialPoints, sagittalPoints };
+        }
+    } else if (hasPhysicalCoordinates) {
         const samples: Array<{ x: number; y: number; opd: number }> = [];
         for (let row = 0; row < gridSize; row++) {
             for (let column = 0; column < gridSize; column++) {
@@ -161,116 +184,8 @@ export function plotOpdFan(containerTarget: string | HTMLElement, data: OpdFanDa
     if (!container) throw new Error('OPD Fan plot container was not found.');
     if (!Array.isArray(data?.series) || data.series.length === 0) throw new Error('No OPD Fan series were available to plot.');
 
-    const targetDocument = container.ownerDocument || document;
-    const plotly = (targetDocument.defaultView as any)?.Plotly || (globalThis as any).Plotly;
-    if (!plotly) throw new Error('Plotly library is not loaded.');
-
-    const scaleWaves = Math.abs(Number(options.aberrationScaleWaves));
-    if (!Number.isFinite(scaleWaves) || scaleWaves <= 0) throw new Error('Aberration scale must be greater than zero.');
-    const compactLayout = container.clientWidth > 0 && container.clientWidth < 760;
-
-    const fieldIndices = [...new Set(data.series.map((series) => series.fieldIndex))].sort((a, b) => b - a);
-    const availableHeight = Math.max(0, container.parentElement?.clientHeight || container.clientHeight || 0);
-    const rowHeightPx = compactLayout ? 180 : 200;
-    const rowGapPx = 15;
-    const plotChromeHeightPx = compactLayout ? 245 : 200;
-    const plotHeight = Math.max(
-        availableHeight,
-        plotChromeHeightPx + fieldIndices.length * rowHeightPx + Math.max(0, fieldIndices.length - 1) * rowGapPx,
-    );
-    container.style.height = `${plotHeight}px`;
-    container.style.minHeight = `${plotHeight}px`;
-    const wavelengths = [...new Set(data.series.map((series) => series.wavelengthUm))].sort((a, b) => a - b);
-    const wavelengthStyles = [
-        { color: '#0000fe', dash: 'dash' },
-        { color: '#7ffe7e', dash: 'solid' },
-        { color: '#fe0000', dash: 'dashdot' },
-        { color: '#8b5cf6', dash: 'longdash' },
-        { color: '#0f766e', dash: 'dot' },
-    ];
-    const styleByWavelength = new Map(wavelengths.map((wavelength, index) => [wavelength, wavelengthStyles[index % wavelengthStyles.length]]));
-    const pupilAxisLimit = 1;
-    const pupilTickValues = [-1, -0.5, 0, 0.5, 1];
-    const axisName = (base: string, index: number) => index === 1 ? base : `${base}${index}`;
-    const axisRef = (base: string, index: number) => index === 1 ? base : `${base}${index}`;
-    const leftDomain = [0.08, 0.47];
-    const rightDomain = [0.53, 0.92];
-    const plotAreaHeightPx = Math.max(1, plotHeight - plotChromeHeightPx);
-    const rowGap = fieldIndices.length > 1 ? rowGapPx / plotAreaHeightPx : 0;
-    const rowSpan = (1 - rowGap * Math.max(0, fieldIndices.length - 1)) / fieldIndices.length;
-    const traces: any[] = [];
-    const annotations: any[] = [
-        { text: 'OPTICAL PATH DIFFERENCE FAN', x: 0.5, y: 1.12, xref: 'paper', yref: 'paper', xanchor: 'center', yanchor: 'bottom', showarrow: false, font: { size: compactLayout ? 14 : 18, color: '#333' } },
-        { text: 'tangential', x: (leftDomain[0] + leftDomain[1]) / 2, y: 1.01, xref: 'paper', yref: 'paper', xanchor: 'center', yanchor: 'bottom', showarrow: false, font: { size: 14, color: '#333' } },
-        { text: 'sagittal', x: (rightDomain[0] + rightDomain[1]) / 2, y: 1.01, xref: 'paper', yref: 'paper', xanchor: 'center', yanchor: 'bottom', showarrow: false, font: { size: 14, color: '#333' } },
-        { text: 'Normalized Entrance Pupil', x: 0.5, y: -0.14, xref: 'paper', yref: 'paper', showarrow: false, font: { size: 13, color: '#333' } },
-    ];
-    const legendShown = new Set<string>();
-    const layout: any = {
-        title: { text: '' },
-        autosize: true,
-        height: plotHeight,
-        showlegend: true,
-        legend: compactLayout
-            ? { x: 0.5, y: -0.22, xanchor: 'center', yanchor: 'top', orientation: 'h', bgcolor: 'rgba(255,255,255,0.9)', bordercolor: 'rgba(0,0,0,0.2)', borderwidth: 1 }
-            : { x: 0.94, y: 1, xanchor: 'left', yanchor: 'top', bgcolor: 'rgba(255,255,255,0.85)', bordercolor: 'rgba(0,0,0,0.2)', borderwidth: 1 },
-        margin: compactLayout ? { l: 60, r: 25, t: 130, b: 155 } : { l: 90, r: 220, t: 130, b: 110 },
-        annotations,
-    };
-
-    fieldIndices.forEach((fieldIndex, rowIndex) => {
-        const rowTop = 1 - rowIndex * (rowSpan + rowGap);
-        const rowBottom = rowTop - rowSpan;
-        const leftAxisIndex = rowIndex * 2 + 1;
-        const rightAxisIndex = rowIndex * 2 + 2;
-        const fieldSeries = data.series.filter((series) => series.fieldIndex === fieldIndex);
-        const fieldLabel = fieldSeries[0]?.fieldLabel || `Object ${fieldIndex + 1}`;
-
-        for (const [axisIndex, domain] of [[leftAxisIndex, leftDomain], [rightAxisIndex, rightDomain]] as Array<[number, number[]]>) {
-            layout[axisName('xaxis', axisIndex)] = { domain, range: [-pupilAxisLimit, pupilAxisLimit], constrain: 'domain', showgrid: true, zeroline: true, tickmode: 'array', tickvals: pupilTickValues, tickformat: '.2f' };
-            layout[axisName('yaxis', axisIndex)] = { domain: [rowBottom, rowTop], range: [-scaleWaves, scaleWaves], showgrid: true, zeroline: true, tickformat: '.3f', title: axisIndex === leftAxisIndex && rowIndex === Math.floor(fieldIndices.length / 2) ? 'OPD (waves)' : undefined };
-        }
-
-        annotations.push({
-            text: fieldLabel,
-            x: 0.5,
-            y: compactLayout ? rowTop - rowSpan * 0.04 : rowBottom + rowSpan / 2,
-            xref: 'paper',
-            yref: 'paper',
-            showarrow: false,
-            font: { size: compactLayout ? 10 : 12, color: '#333' },
-            bgcolor: 'rgba(255,255,255,0.82)',
-            align: 'center',
-        });
-
-        const addTrace = (series: OpdFanSeries, points: OpdFanSeries['tangentialPoints'], axisIndex: number, sectionLabel: string) => {
-            const legendKey = series.wavelengthLabel;
-            traces.push({
-                x: points.map((point) => point.pupilCoordinate),
-                y: points.map((point) => point.opdWaves),
-                type: 'scatter',
-                mode: 'lines',
-                connectgaps: false,
-                name: series.wavelengthLabel,
-                legendgroup: legendKey,
-                showlegend: !legendShown.has(legendKey),
-                line: {
-                    color: styleByWavelength.get(series.wavelengthUm)?.color,
-                    width: 2,
-                    dash: styleByWavelength.get(series.wavelengthUm)?.dash || 'solid',
-                },
-                xaxis: axisRef('x', axisIndex),
-                yaxis: axisRef('y', axisIndex),
-                hovertemplate: `<b>${sectionLabel}</b><br>Entrance pupil: %{x:.3f}<br>OPD: %{y:.5f} waves<extra>${series.wavelengthLabel}</extra>`,
-            });
-            legendShown.add(legendKey);
-        };
-
-        fieldSeries.forEach((series) => {
-            addTrace(series, series.tangentialPoints, leftAxisIndex, 'Tangential');
-            addTrace(series, series.sagittalPoints, rightAxisIndex, 'Sagittal');
-        });
-    });
-
-    plotly.newPlot(container, traces, layout, { responsive: true, displayModeBar: true, modeBarButtonsToRemove: ['pan2d', 'lasso2d'], displaylogo: false });
+    const limit = Math.abs(Number(options.aberrationScaleWaves));
+    if (!Number.isFinite(limit) || limit <= 0) throw new Error('Aberration scale must be greater than zero.');
+    const sheet = aberrationSheet({opd:data.series, limit, objectRows: options.objectRows});
+    void OpticsChart!.render(container,sheet.traces,sheet.layout);
 }

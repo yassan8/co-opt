@@ -1,8 +1,9 @@
+import { analysisProgress } from '../shared/analysis-language';
+import { getUiLanguage } from '../shared/ui-language';
 import { trackAnalysisRun } from '../shared/analysis-result';
 import { primaryTraceRows } from '../../data/optical-subsystems';
 import { uiText, analysisChoice } from '../shared/ui-language';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import Plotly from 'plotly.js-dist-min';
 import { PSFPlotter } from '../../evaluation/psf/psf-plot.ts';
 import { derivePupilAndFocalLengthMmFromParaxial } from '../../evaluation/spot-diagram.ts';
 import { calculateImageSpaceDiffractionParams, findStopSurfaceIndex } from '../../raytracing/core/ray-paraxial.ts';
@@ -300,7 +301,7 @@ export function sampleBilinear(grid: any[][], y: number, x: number): number {
 export function ProgressBar({ value, text }: { value: number; text: string }) {
   return (
     <div className="analysis-window-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(value)}>
-      <div className="analysis-window-progress__label"><span>{Math.round(value)}%</span><span>{text}</span></div>
+      <div className="analysis-window-progress__label"><span>{Math.round(value)}%</span><span>{analysisProgress(text)}</span></div>
       <div className="analysis-window-progress__track"><div className="analysis-window-progress__value" style={{ width: `${value}%` }} /></div>
     </div>
   );
@@ -337,7 +338,6 @@ export function PsfAnalysisPage() {
   }, []);
 
   useEffect(() => {
-    (window as any).Plotly = (window as any).Plotly || Plotly;
     refreshOptions();
     window.addEventListener('focus', refreshOptions);
     window.addEventListener('coopt:main-ready', refreshOptions);
@@ -351,7 +351,7 @@ export function PsfAnalysisPage() {
     const chart = chartRef.current;
     if (!chart || typeof ResizeObserver !== 'function') return;
     const observer = new ResizeObserver(() => {
-      try { (window as any).Plotly?.Plots?.resize?.(chart); } catch (_) {}
+      try { (window as any).OpticsChart?.resize?.(chart); } catch (_) {}
     });
     observer.observe(chart);
     return () => observer.disconnect();
@@ -622,11 +622,16 @@ export function PsfAnalysisPage() {
         const detectorText = Number.isFinite(detectorRays) && Number.isFinite(detectorSpacing)
           ? ` Detector density reconstructed from ${Math.round(detectorRays).toLocaleString()} rays at ${detectorSpacing.toFixed(2)} µm measured spacing.`
           : '';
-        setAnalysisNote(`Hybrid geometric + diffraction PSF. ${spanText}${detectorText}${samplingText}`.trim());
+        setAnalysisNote(getUiLanguage()==='ja' ? [
+          '幾何光学と回折を組み合わせたPSF。',
+          spanText && '幾何光学的な広がり '+(spanX/1000).toFixed(3)+' × '+(spanY/1000).toFixed(3)+' mm。',
+          detectorText && detectorRays.toLocaleString()+' 本の光線から検出面の密度を再構成（実測間隔 '+detectorSpacing.toFixed(2)+' µm）。',
+          samplingText && 'コヒーレントFFTに必要な瞳サンプル数は約 '+Math.ceil(required).toLocaleString()+'。'
+        ].filter(Boolean).join(' ') : `Hybrid geometric + diffraction PSF. ${spanText}${detectorText}${samplingText}`.trim());
       } else {
         const required = Number(first?.phaseSampling?.requiredPupilSampling);
         setAnalysisNote(Number.isFinite(required)
-          ? `Coherent FFT PSF · phase sampling verified (required ≈ ${Math.ceil(required).toLocaleString()}).`
+          ? getUiLanguage()==='ja' ? 'コヒーレントFFTによるPSF。位相サンプリングを確認済み（必要数は約 '+Math.ceil(required).toLocaleString()+'）。' : `Coherent FFT PSF · phase sampling verified (required ≈ ${Math.ceil(required).toLocaleString()}).`
           : 'Coherent FFT PSF.');
       }
       setProgress(100);
@@ -667,7 +672,7 @@ export function PsfAnalysisPage() {
         <button className="analysis-window-primary-action" type="button" title={uiText("Show PSF")} data-coopt-action="calculate" onClick={() => trackAnalysisRun(run())} disabled={busy}>{busy ? uiText("Calculating…") : uiText("Show")}</button>
       </div>
       {(busy || !!progressText) ? <ProgressBar value={progress} text={progressText || 'Working...'} /> : null}
-      {error ? <div className="analysis-window-error">{error}</div> : null}
+      {error ? <div className="analysis-window-error">{uiText(error)}</div> : null}
       {analysisNote ? <div className="analysis-window-psf-diagnostic">{analysisNote}</div> : null}
       <div className="analysis-window-psf-content">
         <div id="analysis-psf-chart-stats" className="analysis-window-psf-stats" ref={statsRef} />

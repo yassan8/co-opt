@@ -1,7 +1,9 @@
+import { analysisProgress } from '../shared/analysis-language';
+import { getUiLanguage } from '../shared/ui-language';
+import { useSamplingDefault, fieldGridOptions } from './AnalysisSamplingDefaults';
 import { trackAnalysisRun } from '../shared/analysis-result';
 import { uiText } from '../shared/ui-language';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import Plotly from 'plotly.js-dist-min';
 import { detectConjugateType } from '../../utils/conjugate-detection.ts';
 import { plotDistortionPercent, plotGridDistortion } from '../../evaluation/aberrations/distortion-plot.ts';
 import { applyDistortionHorizontalOffset as applySharedDistortionHorizontalOffset } from '../../evaluation/aberrations/distortion-display.ts';
@@ -25,13 +27,9 @@ function formatRuntimeInfo(runtimeLabel: 'tauri' | 'web', backendLabel?: string)
   const base = backendLabel
     ? `runtime=${effectiveRuntime}, backend=${backendLabel}`
     : `runtime=${effectiveRuntime}`;
-  return base;
+  return getUiLanguage()==='ja' ? '計算方式　'+(effectiveRuntime==='rust/wasm'?'Rust / WebAssembly':effectiveRuntime==='web'?'ブラウザー':'デスクトップ') : base;
 }
 
-function loadPlotly(): Promise<void> {
-  if (!(window as any).Plotly) (window as any).Plotly = Plotly;
-  return Promise.resolve();
-}
 
 function getPrimaryWavelength(): number {
   const candidates = [window as any, (() => { try { return (window as any).opener as any; } catch (_) { return null; } })()];
@@ -394,13 +392,12 @@ function countFiniteGridPoints(data: any): number {
 
 export function DistortionAnalysisPage({ type }: { type: DistortionAnalysisType }) {
   const chartRef = useRef<HTMLDivElement>(null);
-  const [plotlyReady, setPlotlyReady] = useState(!!(window as any).Plotly);
   const [progressVisible, setProgressVisible] = useState(false);
   const [progressValue, setProgressValue] = useState(0);
   const [progressText, setProgressText] = useState(type === 'distortion' ? 'Calculating distortion...' : 'Calculating grid distortion...');
   const [errorMsg, setErrorMsg] = useState('');
-  const [gridSize, setGridSize] = useState('10');
-  const [samplingPointsInput, setSamplingPointsInput] = useState('21');
+  const [gridSize, setGridSize] = useSamplingDefault<string>('grid','10',String);
+  const [samplingPointsInput, setSamplingPointsInput] = useSamplingDefault<string>('fields','21',String);
   const [enlargementFactorInput, setEnlargementFactorInput] = useState('1');
   const [sensorWidthInput, setSensorWidthInput] = useState('');
   const [sensorHeightInput, setSensorHeightInput] = useState('');
@@ -411,9 +408,6 @@ export function DistortionAnalysisPage({ type }: { type: DistortionAnalysisType 
     document.title = type === 'distortion' ? 'Distortion' : 'Distortion Grid';
   }, [type]);
 
-  useEffect(() => {
-    loadPlotly().then(() => setPlotlyReady(true)).catch((err) => console.error(err));
-  }, []);
 
   const setProgress = useCallback((value: number, text: string) => {
     setProgressVisible(true);
@@ -428,7 +422,6 @@ export function DistortionAnalysisPage({ type }: { type: DistortionAnalysisType 
     chartRef.current.innerHTML = '';
     setErrorMsg('');
     try {
-      if (!plotlyReady) throw new Error('Plotly is not loaded yet');
       const { opticalSystemRows, sourceRows, objectRows } = getRows();
       const normalizedObjectRows = normalizeDistortionObjectRows(objectRows, opticalSystemRows, sourceRows);
       const requestedSamplingPoints = (() => {
@@ -506,17 +499,16 @@ export function DistortionAnalysisPage({ type }: { type: DistortionAnalysisType 
       });
       hideProgress();
     } catch (err: any) {
-      setProgress(100, 'Failed');
+      hideProgress();
       setErrorMsg(String(err?.message ?? err ?? 'Unknown error'));
     }
-  }, [plotlyReady, setProgress, hideProgress, samplingPointsInput, enlargementFactorInput, distRangeAbsInput]);
+  }, [setProgress, hideProgress, samplingPointsInput, enlargementFactorInput, distRangeAbsInput]);
 
   const handleRenderGrid = useCallback(async () => {
     if (!chartRef.current) return;
     chartRef.current.innerHTML = '';
     setErrorMsg('');
     try {
-      if (!plotlyReady) throw new Error('Plotly is not loaded yet');
       const { opticalSystemRows, sourceRows, objectRows } = getRows();
       const normalizedObjectRows = normalizeDistortionObjectRows(objectRows, opticalSystemRows, sourceRows);
       const wavelength = getPrimaryWavelength();
@@ -660,10 +652,10 @@ export function DistortionAnalysisPage({ type }: { type: DistortionAnalysisType 
       }, { enlargementFactor });
       hideProgress();
     } catch (err: any) {
-      setProgress(100, 'Failed');
+      hideProgress();
       setErrorMsg(String(err?.message ?? err ?? 'Unknown error'));
     }
-  }, [gridSize, plotlyReady, setProgress, hideProgress, enlargementFactorInput, sensorWidthInput, sensorHeightInput]);
+  }, [gridSize, setProgress, hideProgress, enlargementFactorInput, sensorWidthInput, sensorHeightInput]);
 
   useEffect(() => {
     hideProgress();
@@ -681,7 +673,7 @@ export function DistortionAnalysisPage({ type }: { type: DistortionAnalysisType 
           <AnalysisGridSamplingField
             label={uiText("Field grid")}
             value={gridSize}
-            options={['10', '15', '20', '25', '30', '35', '40', '45', '50']}
+            options={fieldGridOptions}
             onValueChange={setGridSize}
           />
         ) : null}
@@ -724,16 +716,16 @@ export function DistortionAnalysisPage({ type }: { type: DistortionAnalysisType 
         <button className="analysis-window-primary-action" type="button" data-coopt-action="calculate" onClick={() => trackAnalysisRun(type === 'distortion' ? handleRenderDistortion() : handleRenderGrid())} disabled={progressVisible}>
           {progressVisible ? uiText("Calculating…") : uiText("Show")}
         </button>
-        {backendInfo ? <span className="analysis-window-status">{backendInfo}</span> : null}
+        {backendInfo ? <span className="analysis-window-status">{getUiLanguage()==='ja' ? backendInfo.replace(', sensor=', '　センサー ').replace(', unreached=', '　未到達 ').replace(', all fields reached','　全視野に到達') : backendInfo}</span> : null}
       </div>
       {progressVisible ? (
         <div className="analysis-window-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progressValue)}>
-          <div className="analysis-window-progress__label"><span>{Math.round(progressValue)}%</span><span>{progressText}</span></div>
+          <div className="analysis-window-progress__label"><span>{Math.round(progressValue)}%</span><span>{analysisProgress(progressText)}</span></div>
           <div className="analysis-window-progress__track"><div className="analysis-window-progress__value" style={{ width: `${progressValue}%` }} /></div>
         </div>
       ) : null}
       <div className="analysis-window-result">
-        {errorMsg ? <div className="analysis-window-error">{errorMsg}</div> : null}
+        {errorMsg ? <div className="analysis-window-error">{uiText(errorMsg)}</div> : null}
         <div className="analysis-window-chart" ref={chartRef} />
       </div>
     </div>

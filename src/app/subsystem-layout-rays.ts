@@ -11,7 +11,14 @@ export function layoutRayInputs(config:Configuration) {
   const source=config.sourceSets?.find(s=>s.id===getActiveAnalysisSetId('source',config))?.rows ?? config.source ?? [];
   const fields=config.fieldSets?.find(s=>s.id===getActiveAnalysisSetId('field',config))?.rows ?? config.object ?? [];
   const primary=source.find(s=>s.primary===true || String(s.primary).toLowerCase().includes('primary')) ?? source[0];
-  return {wavelengthNm:Number(primary?.wavelength??0.5875618)*1000, fields:fields.length?fields.filter(f=>f.enabled!==false):[{position:'Angle',xHeightAngle:0,yHeightAngle:0}],
+  // The editor fills row IDs and default flags after the first layout draw.
+  // Only the coordinates and field mode affect the launch of enabled rays.
+  const launchFields = fields.length ? fields.filter(f => f.enabled !== false).map(f => ({
+    position: f.position ?? 'Angle',
+    xHeightAngle: Number(f.xHeightAngle ?? 0),
+    yHeightAngle: Number(f.yHeightAngle ?? 0),
+  })) : [{position:'Angle',xHeightAngle:0,yHeightAngle:0}];
+  return {wavelengthNm:Number(primary?.wavelength??0.5875618)*1000, fields:launchFields,
     diameter:Number(config.systemData?.entrancePupilDiameterMm)||0,air:config.scanAirIndex??config.interferometerPrescription?.airIndex};
 }
 

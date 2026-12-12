@@ -1,4 +1,5 @@
 
+import { preloadRustRayTracingWasm } from '../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
 import { Vector3 } from 'three';
 import { calculatePrescriptionSlitRoundTrip, projectReturnSlitToCamera } from './prescription-slit-diffraction';
 import { buildInterferometerTrace, sampleCameraRow, slitCrossings, interferometerIndex, type AirIndexTable } from './interferometer-prescription-trace';
@@ -137,8 +138,14 @@ export async function acquireMeridionalScan(request: MeridionalScanRequest, prog
     return values;
   }
   const flatCal = new Float64Array(heights.length * pixels);
-  const rawScans = gapsUm.map(() => new Float64Array(xUm.length * pixels));
-  const fringeScans = onFringeRms ? rawScans.map(frame => new Float64Array(frame.length)) : undefined;
+  const projectBand = (await preloadRustRayTracingWasm())?.project_scan_band;
+  const frameSize = xUm.length * pixels;
+  const intensity = new Float64Array(gapsUm.length * frameSize);
+  const fringe = new Float64Array(onFringeRms ? intensity.length : 0);
+  const frames = (buffer: Float64Array) => gapsUm.map((_, i) => buffer.subarray(i * frameSize, (i + 1) * frameSize));
+  const rawScans = frames(intensity);
+  const fringeScans = onFringeRms ? frames(fringe) : undefined;
+  const quadrature = Float64Array.from(weights);
   let total = 0;
   const patterns = gapsUm.map(gap => {
     const halfOffset = (gap + width) / 2;
@@ -209,7 +216,21 @@ export async function acquireMeridionalScan(request: MeridionalScanRequest, prog
         flatCal[q * pixels + Math.floor(j / yNodes.length)] += weights[j % yNodes.length] * (power + (c * re - s * im) * a - (s * re + c * im) * b);
       }
     }
-    for (let capture = 0; capture < patterns.length; capture++) {
+    if (projectBand) {
+      const n = slit.slitNodesMm.length;
+      const fields = new Float64Array(2 * n * patterns.length * xUm.length);
+      let offset = 0;
+      for (const positions of patterns) for (const steps of positions) {
+        const field = slit.withSteps(steps, open.flatReturn);
+        fields.set(field.real, offset);
+        fields.set(field.imag, offset + n);
+        offset += 2 * n;
+      }
+      const buffers = project.projectionBuffers(referencePower, measurementPower, crossReal, crossImag);
+      if (!projectBand(n, fields, buffers.fourier, buffers.samples, quadrature, buffers.minOpenPower, intensity, fringe)) {
+        throw new Error('Invalid detector integration buffers.');
+      }
+    } else for (let capture = 0; capture < patterns.length; capture++) {
       const raw = rawScans[capture];
       for (let q = 0; q < xUm.length; q++) {
         const signal = project.normalized(slit.withSteps(patterns[capture][q], open.flatReturn));

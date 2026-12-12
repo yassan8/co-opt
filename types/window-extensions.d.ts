@@ -1,12 +1,11 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'OrbitControls';
 
-// Plotly.js type declaration
-declare const Plotly: any;
-
 // Extend Window interface with custom properties
 declare global {
+  const OpticsChart: ReturnType<typeof import('../src/shared/optics-chart').inDocument>;
   interface Window {
+    OpticsChart: typeof OpticsChart;
     scene?: THREE.Scene;
     camera?: THREE.Camera;
     renderer?: THREE.WebGLRenderer;

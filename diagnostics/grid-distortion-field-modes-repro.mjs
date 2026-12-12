@@ -20,7 +20,7 @@ globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: 
 
 const cases = [
   {
-    file: 'default-load.json',
+    file: 'JPA1981042208_ex1.json',
     expectedMode: 'imageheight',
   },
   {

@@ -1035,12 +1035,15 @@ export function installNonSequentialRenderOverlay(): () => void {
       }
       const sectionAxis=scene.userData.renderSectionAxis as SectionAxis|undefined;
       const projectRays = !!sectionAxis && scene.userData.projectSectionRays !== false;
-      const signature = JSON.stringify([projectRays, config?.id, groups, config?.subsystemConnections, config?.interferometerPrescription?.design, showConnections,sectionAxis]);
-      if (previous && (signature !== subsystemSignature || !groups.length)) {
+      // The primary sequential model is already drawn by the layout window.
+      // Sections still use the stop from the saved prescription.
+      const needsAssembly = groups.length > 0 && (ownsLayout || !!sectionAxis);
+      const signature = needsAssembly ? JSON.stringify([projectRays, config?.id, groups, config?.subsystemConnections, config?.interferometerPrescription?.design, showConnections,sectionAxis]) : '';
+      if (previous && (signature !== subsystemSignature || !needsAssembly)) {
         scene.remove(previous);
         disposeObject(previous);
       }
-      const layout = groups.length ? (scene.getObjectByName('coopt-optical-subsystems') ?? buildSubsystemLayout(config, groups, showConnections)) as THREE.Group : null;
+      const layout = needsAssembly ? (scene.getObjectByName('coopt-optical-subsystems') ?? buildSubsystemLayout(config, groups, showConnections)) as THREE.Group : null;
       const connectedRays=layout && ownsLayout && !(latestPayload && hasRenderableNonSequentialContent(latestPayload.design));
       const nextRays=connectedRays ? JSON.stringify([signature,layoutRayInputs(config),opticalRenderRayCount,renderRayLaunchPattern]) : '';
       if(nextRays!==raySignature || connectedRays && previous!==layout){
@@ -1056,6 +1059,7 @@ export function installNonSequentialRenderOverlay(): () => void {
         }
         window.dispatchEvent(new CustomEvent(SUBSYSTEM_RAY_STATUS_EVENT,{detail:status}));
       }
+      if (!needsAssembly) { subsystemSignature = ''; lastAssemblyFitKey = null; }
       if (!latestPayload) clearNonSequentialOverlay();
       if (layout) {
         if(sectionAxis && (previous!==layout || nextRays!==layout.userData.sectionRaySignature)){

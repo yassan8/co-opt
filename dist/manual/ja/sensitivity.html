@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>感度解析 · co-opt Manual</title><link rel="alternate" hreflang="en" href="../en/sensitivity.html">
+<link rel="icon" type="image/svg+xml" href="../co-opt-logo.svg"><link rel="stylesheet" href="../manual.css"><script src="../manual.js" defer></script></head><body>
+<a class="skip" href="#main">本文へ</a><header><a class="brand" href="index.html"><img class="manual-logo" src="../co-opt-logo.svg" width="40" height="40" alt=""><span>co-opt <span class="manual-word">Manual</span></span></a><nav class="languages" aria-label="Language"><a lang="ja" hreflang="ja" href="../ja/sensitivity.html" aria-current="page">日本語</a><a lang="en" hreflang="en" href="../en/sensitivity.html" data-language-link>English</a></nav><a class="app" href="../../">co-opt を開く ↗</a></header>
+<div class="layout"><aside><nav aria-label="目次"><a class="toc" href="index.html">目次</a><details ><summary>はじめに・基本操作</summary><ul><li><a href="start.html">co-optを開く</a></li><li><a href="workspace.html">画面とウィンドウの操作</a></li><li><a href="settings.html">言語・テーマ・基準設定</a></li><li><a href="files.html">ファイルを開く・保存する</a></li><li><a href="commands.html">システムコンソールとコマンド</a></li></ul></details><details ><summary>光学系を作成する</summary><ul><li><a href="configurations.html">構成の作成と比較</a></li><li><a href="lens-editor.html">レンズデータエディタと光学系の接続</a></li><li><a href="extended-editor.html">拡張データエディタ</a></li><li><a href="source.html">光源と波長</a></li><li><a href="field.html">視野</a></li><li><a href="singlet.html">単レンズの入力と確認</a></li><li><a href="render.html">光線図と断面表示</a></li><li><a href="requirements.html">設計要件と評価条件</a></li><li><a href="patent.html">パテントデータの読み込み（試験版）</a></li><li><a href="system-data.html">光学系データと近軸量</a></li></ul></details><details ><summary>光学性能を解析する</summary><ul><li><a href="spot.html">スポットダイアグラム</a></li><li><a href="spherical.html">球面収差</a></li><li><a href="astigmatism.html">非点収差と像面湾曲</a></li><li><a href="lateral-color.html">倍率色収差</a></li><li><a href="transverse.html">横収差</a></li><li><a href="integrated.html">総合収差図</a></li><li><a href="distortion.html">歪曲収差</a></li><li><a href="grid-distortion.html">格子歪曲</a></li><li><a href="opd-fan.html">光路差ファン</a></li><li><a href="wavefront.html">波面マップとゼルニケ係数</a></li><li><a href="psf.html">点像分布関数（PSF）</a></li><li><a href="mtf.html">変調伝達関数（MTF）</a></li><li><a href="field-mtf.html">視野別MTF</a></li><li><a href="focus-spot.html">スルーフォーカススポット</a></li><li><a href="focus-mtf.html">スルーフォーカスMTF</a></li><li><a href="field-psf.html">視野別PSF</a></li><li><a href="image-simulation.html">結像シミュレーション</a></li></ul></details><details open><summary>最適化と設計評価</summary><ul><li><a href="optimization.html">最適化</a></li><li><a href="sensitivity.html" aria-current="page">感度解析</a></li><li><a href="tolerance.html">公差解析</a></li></ul></details><details ><summary>干渉・分岐光路・回折格子</summary><ul><li><a href="routes.html">物理部品と分岐光路</a></li><li><a href="interference.html">干渉信号とマイケルソン干渉計</a></li><li><a href="broadband.html">広帯域光源とサンプリング</a></li><li><a href="gratings.html">反射型回折格子とRCWA</a></li><li><a href="detector.html">検出器信号と高さ復元</a></li></ul></details><details ><summary>計算の基礎</summary><ul><li><a href="units.html">単位と座標系</a></li><li><a href="ray-trace.html">光線追跡・屈折・反射</a></li><li><a href="comparison.html">計算条件と結果の比較</a></li></ul></details><details ><summary>ファイル形式</summary><ul><li><a href="project-json.html">設計JSONの構造と読み込み順</a></li><li><a href="source-fields-json.html">光源・視野のJSON</a></li><li><a href="lens-json.html">レンズ・間隔・面係数のJSON</a></li><li><a href="variables-json.html">最適化変数と設計要件のJSON</a></li><li><a href="paths-json.html">部品・接続・光路のJSON</a></li><li><a href="spectral-csv.html">波長スペクトル・効率・QEのCSV</a></li><li><a href="zmx.html">Zemax ZMXの入出力</a></li><li><a href="study-json.html">公差スタディと計算結果のJSON</a></li><li><a href="share.html">スナップショットと共有URL</a></li><li><a href="nk.html">複素屈折率のnkテーブル</a></li><li><a href="grating-files.html">回折格子の応答データ</a></li><li><a href="stl.html">STLと三角形メッシュ</a></li></ul></details><details ><summary>評価項目と保存フィールド</summary><ul><li><a href="operands.html">評価項目の選び方</a></li><li><a href="operand-paraxial.html">焦点・瞳・倍率の評価項目</a></li><li><a href="operand-aberration.html">収差・スポット・MTFの評価項目</a></li><li><a href="operand-route.html">分岐光路の評価項目</a></li><li><a href="operand-wavefront.html">光線・波面の評価項目</a></li><li><a href="operand-dimensions.html">寸法・間隔の評価項目</a></li><li><a href="fields-project.html">プロジェクトとテーブルの保存項目</a></li><li><a href="fields-paths.html">接続・光路の保存項目</a></li><li><a href="fields-components.html">部品と配置の保存項目</a></li><li><a href="fields-sources.html">物理光源・検出器の保存項目</a></li><li><a href="fields-studies.html">感度・公差の保存項目</a></li><li><a href="fields-spectra.html">分光データ・RCWAの保存項目</a></li><li><a href="fields-results.html">光路計算・復元結果の保存項目</a></li></ul></details><details ><summary>検証・参考資料</summary><ul><li><a href="troubleshooting.html">計算・ファイル読み込みのトラブルシューティング</a></li><li><a href="references.html">参考文献</a></li><li><a href="glossary.html">用語と単位</a></li><li><a href="revisions.html">改訂履歴</a></li></ul></details></nav></aside><main id="main"><p class="crumb"><a href="index.html">目次</a> / 最適化と設計評価</p><h1>感度解析</h1><nav class="sections" aria-label="このページの内容"><strong>このページの内容</strong><ul><li><a href="#command-example">コマンドで試す</a></li><li><a href="#s3-3">感度解析のパラメーターを指定する</a></li><li><a href="#s3-4">感度解析の結果を読む</a></li><li><a href="#s5-21">感度解析</a></li></ul></nav>
+<!-- analysis/tolerance-study.ts, src/app/ToleranceAnalysisPage.tsx -->
+<h2 id="command-example">コマンドで試す</h2>
+<!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
+<p><a href="commands.html#singlet">単レンズの入力例</a>を実行してから、［表示］→［システムコンソール］に次の行を入力します。</p>
+<pre><code>ANALYSIS sensitivity-analysis</code></pre>
+<p>先に有効な設計要件を登録します。画面でレンズ前面の曲率半径を選び、正負の摂動量を入力して計算します。基準値から評価量がどれだけ変わるかを確認します。</p>
+<h2 id="s3-3">感度解析のパラメーターを指定する</h2>
+<figure>
+<img src="../images/8799c7f9f548.png" alt="図52 感度解析のパラメーターを指定します" loading="lazy">
+<figcaption>
+<p>図52　感度解析のパラメーターを指定します</p>
+</figcaption>
+</figure>
+<ol><li>AnalysisからSensitivity Analysisを開きます。StudyとConfigの対象を選びます。</li>
+<li>Select parameterからLens-1のFront Radius等を選び、［追加］をクリックします。</li>
+<li>−Stepと+Stepを対象パラメーターの単位で入力します。OptionsのDifference stepで実際の摂動割合を選びます。</li>
+<li>評価するRequirementsを選びRun Sensitivityを押します。</li>
+</ol>
+<p>本書の実行例は単レンズのFront Radiusを摂動し、焦点距離の要件を評価しました。Add lens defaultsの値は提案であり、部品の製造公差の実測値ではありません。取引先仕様や実験で得た値へ置き換えます。</p>
+<p>−Stepと+Stepはそれぞれ非負の幅で指定します。公称値から負側、正側へ変化させます。異なる単位のパラメーターを同じ数値のStepで並べず、製造上の意味に合わせます。</p>
+<h2 id="s3-4">感度解析の結果を読む</h2>
+<figure>
+<img src="../images/61c5e47f9479.png" alt="図53 感度解析の結果を読みます" loading="lazy">
+<figcaption>
+<p>図53　感度解析の結果を読みます</p>
+</figcaption>
+</figure>
+<p>Nominalは公称設計の判定、Parametersは評価した項目数です。各行の影響はRequirementsの余裕に対する変化を示します。Asymmetryが大きい場合は正側と負側の応答が非対称で、線形近似が十分でない可能性があります。</p>
+<p>Contributionは二乗効果のRSSに基づく構成比です。ある項目を除外すると全体に対する割合も変わります。Disable contribution &lt; 1%は小さい寄与の設定を無効にする操作であり、その製造誤差が存在しないことを意味しません。</p>
+<p>実装の傾きは正側と負側の差を両側の摂動幅の和で割る割線です。非対称Stepについて一般的な三点の二次精度微分と同じと仮定しません。Stepを半分にして順位と値の安定性を確認します。</p>
+<h2 id="s5-21">感度解析</h2>
+<h3>Sensitivity Analysisの目的</h3>
+<p>設計変数を少し変えたときに要件がどれだけ変わるかを調べ、影響の大きいパラメータを順位付けします。OptimizeのVフラグとは独立してパラメータを選べます。Tolerance AnalysisとEngineering Studyを共有します。</p>
+<ol><li>Requirementsに評価したい条件を作ります。まず公称状態で有限のCurrentを得ます。</li>
+<li>AnalysisのEngineeringからSensitivity Analysisを開き、Studyを作成または選択します。</li>
+<li>パラメータと正負の許容幅を設定し、感度計算に使うstep fractionを指定します。</li>
+<li>Sensitivityを実行し、各要件の正負の変化、derivative、normalized impact、非対称性を調べます。</li>
+<li>微小な影響の項を整理し、重要な項について複数のステップ幅で傾向を確認します。</li>
+</ol>
+<h3>現行コードの差分式</h3>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>感度</mtext><mo>≈</mo><mfrac><mrow><mi>f</mi><mrow><mo fence="true">(</mo><mi>x</mi><mo>+</mo><msub><mi>h</mi><mo lspace="0em" rspace="0em">+</mo></msub><mo fence="true">)</mo></mrow><mo>−</mo><mi>f</mi><mrow><mo fence="true">(</mo><mi>x</mi><mo>−</mo><msub><mi>h</mi><mo lspace="0em" rspace="0em">−</mo></msub><mo fence="true">)</mo></mrow></mrow><mrow><msub><mi>h</mi><mo lspace="0em" rspace="0em">+</mo></msub><mo>+</mo><msub><mi>h</mi><mo lspace="0em" rspace="0em">−</mo></msub></mrow></mfrac></mrow><annotation encoding="application/x-tex">\text{感度} \approx \frac{f\left( x + h_{+} \right) - f\left( x - h_{-} \right)}{h_{+} + h_{-}}</annotation></semantics></math></span></p>
+<p>h₊とh₋は許容幅にstep fractionを掛けた値であり、片側の幅が0の場合は代替幅を使います。これは両側の値を結ぶ割線の勾配です。幅が非対称なとき、一般的な3点非対称差分によるx上の二次精度の微分公式とは異なります。</p>
+<p>normalized impactは、公称からの変化の大きい側を要件の余裕などで割った指標です。要件の余裕が小さい場合に影響が大きく見えます。監視だけの条件では別のスケールを使います。順位をそのままµm当たりの物理感度として読みません。</p>
+<h3>解釈する範囲</h3>
+<p>感度は公称設計の近傍の評価であり、多数の誤差が同時に発生する製造歩留まりを直接示しません。正負の変化が大きく異なる、追跡に失敗する、ステップで順位が変わる場合は非線形性や開口端の影響を疑い、公差解析で確認します。</p>
+<nav class="adjacent"><a href="optimization.html"><small>前の機能</small>最適化</a><a href="tolerance.html"><small>次の機能</small>公差解析</a></nav></main></div></body></html>

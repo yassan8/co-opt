@@ -1,8 +1,8 @@
+import { analysisProgress } from '../shared/analysis-language';
 import { trackAnalysisRun } from '../shared/analysis-result';
 import { primaryTraceRows } from '../../data/optical-subsystems';
 import { uiText, analysisChoice } from '../shared/ui-language';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import Plotly from 'plotly.js-dist-min';
 import { runNativeFieldMtfMap } from '../../src/desktop/ipc/client.ts';
 import { isTauriRuntime } from '../../src/desktop/runtime.ts';
 import { isRotationallySymmetricIdealThinLensOnlySystem } from '../../utils/ideal-thin-lens.ts';
@@ -145,11 +145,6 @@ function getForcedInfinitePupilMode(): 'stop' | 'entrance' | '' {
   }
 }
 
-// Reuse the bundled Plotly 3.7.0 build instead of loading a cross-origin CDN script.
-function loadPlotly(): Promise<void> {
-  if (!(window as any).Plotly) (window as any).Plotly = Plotly;
-  return Promise.resolve();
-}
 
 let mtfRuntimeWarmupPromise: Promise<void> | null = null;
 function warmupMtfRuntime(): Promise<void> {
@@ -515,9 +510,7 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
   const [progressText, setProgressText] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
-  // ── Plotly ──
   const chartRef = useRef<HTMLDivElement>(null);
-  const [plotlyReady, setPlotlyReady] = useState(!!(window as any).Plotly);
 
   useEffect(() => {
     const titleMap: Record<string, string> = {
@@ -529,7 +522,6 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
   }, [type]);
 
   useEffect(() => {
-    loadPlotly().then(() => setPlotlyReady(true)).catch(e => console.error(e));
     void warmupMtfRuntime();
   }, []);
 
@@ -869,7 +861,6 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
     const wavelengthList = wavelengthEntries.map((e) => e.wavelength);
     const useWeightedComposite = wlValue === 'all' && wavelengthEntries.length > 1;
     try {
-      if (!plotlyReady) throw new Error('Plotly is not loaded yet');
       if (typeof host?.runDesktopNativeOpdMapForPopup !== 'function') throw new Error('runDesktopNativeOpdMapForPopup unavailable');
       if (typeof host?.runDesktopNativePsfMapForPopup !== 'function') throw new Error('runDesktopNativePsfMapForPopup unavailable');
       if (typeof host?.runDesktopNativeMtfMapForPopup !== 'function') throw new Error('runDesktopNativeMtfMapForPopup unavailable');
@@ -1229,7 +1220,7 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
       if (!traces.length) throw new Error('MTF did not produce any traces');
       setProgress(80, 'Rendering MTF...');
       const xMax = Number.isFinite(maxFreqN) && maxFreqN > 0 ? maxFreqN : (nyquistGlobal > 0 ? nyquistGlobal : undefined);
-      await (window as any).Plotly.newPlot(container, traces, {
+      await (window as any).OpticsChart.render(container, traces, {
         margin: { l: 50, r: 20, t: 28, b: 42 },
         xaxis: { title: 'Spatial frequency (lp/mm)', ...(Number.isFinite(xMax) ? { range: [0, xMax] } : {}) },
         yaxis: { title: 'MTF', range: [0, 1.05] },
@@ -1252,7 +1243,7 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
       setProgress(100, 'Failed');
       setErrorMsg(String(err?.message ?? err ?? 'Unknown error'));
     }
-  }, [w, wavelength, objectIdx, sampling, removePtd, maxFreq, showDiffLimit, mtfMethod, plotlyReady, setProgress, hideProgress]);
+  }, [w, wavelength, objectIdx, sampling, removePtd, maxFreq, showDiffLimit, mtfMethod, setProgress, hideProgress]);
 
   // ─── Compute Through-Focus MTF ─────────────────────────────────────────────
   const handleComputeThroughFocusMtf = useCallback(async () => {
@@ -1280,7 +1271,6 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
     const stepsN = Number(tfSteps) || 21;
     const objIdxN = parseInt(objectIdx, 10) || 0;
     try {
-      if (!plotlyReady) throw new Error('Plotly is not loaded yet');
       const throughFocusRunner = typeof w.runDesktopNativeThroughFocusMtfForPopup === 'function'
         ? w.runDesktopNativeThroughFocusMtfForPopup
         : (typeof w.runPortableThroughFocusMtfForPopup === 'function' ? w.runPortableThroughFocusMtfForPopup : null);
@@ -1352,7 +1342,7 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
         }
       }
       setProgress(85, formatAnalysisProgress('Through-Focus MTF', 'Rendering...'));
-      await (window as any).Plotly.newPlot(container, traces, {
+      await (window as any).OpticsChart.render(container, traces, {
         title: `${Number.isFinite(targetFreqN) ? targetFreqN.toFixed(1) : 10} lp/mm`,
         xaxis: { title: 'Defocus shift (mm)' },
         yaxis: { title: 'MTF', range: [0, 1.05] },
@@ -1376,7 +1366,7 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
       setProgress(100, formatAnalysisProgress('Through-Focus MTF', 'Failed'));
       setErrorMsg(String(err?.message ?? err ?? 'Unknown error'));
     }
-  }, [w, wavelength, objectIdx, sampling, removePtd, targetFreq, defocusMin, defocusMax, tfSteps, mtfMethod, plotlyReady, setProgress, hideProgress]);
+  }, [w, wavelength, objectIdx, sampling, removePtd, targetFreq, defocusMin, defocusMax, tfSteps, mtfMethod, setProgress, hideProgress]);
 
   // ─── Compute Field MTF ─────────────────────────────────────────────────────
   // Rust+WASM native path (runNativeFieldMtfMap). Both Tauri and Web go through
@@ -1409,7 +1399,6 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
     const freq2N = Number(freq2) || 20;
     const freq3N = Number(freq3) || 40;
     try {
-      if (!plotlyReady) throw new Error('Plotly is not loaded yet');
       setProgress(0, formatAnalysisProgress('Field MTF', 'Starting...'));
       await new Promise(r => setTimeout(r, 0));
       setProgress(20, formatAnalysisProgress('Field MTF', 'Computing via Rust...'));
@@ -1594,7 +1583,7 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
         return { ...trace, x: curve.x, y: curve.y };
       });
       setProgress(90, formatAnalysisProgress('Field MTF', 'Rendering...'));
-      await (window as any).Plotly.newPlot(container, renderedTraces, {
+      await (window as any).OpticsChart.render(container, renderedTraces, {
         title: `${firstFreqText} / ${secondFreqText} / ${thirdFreqText} lp/mm`,
         xaxis: { title: axisInfo.label },
         yaxis: { title: 'MTF', range: [0, 1.05] },
@@ -1615,13 +1604,13 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
       });
       hideProgress();
       window.requestAnimationFrame(() => {
-        try { (window as any).Plotly?.Plots?.resize?.(container); } catch (_) {}
+        try { (window as any).OpticsChart?.resize?.(container); } catch (_) {}
       });
     } catch (err: any) {
       setProgress(100, formatAnalysisProgress('Field MTF', 'Failed'));
       setErrorMsg(String(err?.message ?? err ?? 'Unknown error'));
     }
-  }, [w, wavelength, objectIdx, sampling, removePtd, freq1, freq2, freq3, fieldMin, fieldMax, fieldSteps, mtfMethod, plotlyReady, setProgress, hideProgress]);
+  }, [w, wavelength, objectIdx, sampling, removePtd, freq1, freq2, freq3, fieldMin, fieldMax, fieldSteps, mtfMethod, setProgress, hideProgress]);
 
   const handleCompute = type === 'mtf' ? handleComputeMtf
     : type === 'through-focus-mtf' ? handleComputeThroughFocusMtf
@@ -1708,12 +1697,12 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
       </div>
       {progressVisible && (
         <div className="analysis-window-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progressValue)}>
-          <div className="analysis-window-progress__label"><span>{Math.round(progressValue)}%</span><span>{progressText}</span></div>
+          <div className="analysis-window-progress__label"><span>{Math.round(progressValue)}%</span><span>{analysisProgress(progressText)}</span></div>
           <div className="analysis-window-progress__track"><div className="analysis-window-progress__value" style={{ width: `${progressValue}%` }} /></div>
         </div>
       )}
       <div className="analysis-window-result">
-        {errorMsg ? <div className="analysis-window-error">{errorMsg}</div> : null}
+        {errorMsg ? <div className="analysis-window-error">{uiText(errorMsg)}</div> : null}
         <div className="analysis-window-chart" ref={chartRef} />
       </div>
     </div>

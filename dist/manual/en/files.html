@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Open and save designs · co-opt Manual</title><link rel="alternate" hreflang="ja" href="../ja/files.html">
+<link rel="icon" type="image/svg+xml" href="../co-opt-logo.svg"><link rel="stylesheet" href="../manual.css"><script src="../manual.js" defer></script></head><body>
+<a class="skip" href="#main">Skip to content</a><header><a class="brand" href="index.html"><img class="manual-logo" src="../co-opt-logo.svg" width="40" height="40" alt=""><span>co-opt <span class="manual-word">Manual</span></span></a><nav class="languages" aria-label="Language"><a lang="ja" hreflang="ja" href="../ja/files.html" data-language-link>日本語</a><a lang="en" hreflang="en" href="../en/files.html" aria-current="page">English</a></nav><a class="app" href="../../">Open co-opt ↗</a></header>
+<div class="layout"><aside><nav aria-label="Contents"><a class="toc" href="index.html">Contents</a><details open><summary>Getting started</summary><ul><li><a href="start.html">Open co-opt</a></li><li><a href="workspace.html">Workspace and window controls</a></li><li><a href="settings.html">Language, theme and references</a></li><li><a href="files.html" aria-current="page">Open and save designs</a></li><li><a href="commands.html">System console and commands</a></li></ul></details><details ><summary>Design an optical system</summary><ul><li><a href="configurations.html">Create and compare configurations</a></li><li><a href="lens-editor.html">Lens data editor and subsystem connections</a></li><li><a href="extended-editor.html">Extended data editor</a></li><li><a href="source.html">Sources and wavelengths</a></li><li><a href="field.html">Object fields</a></li><li><a href="singlet.html">Enter and verify a singlet</a></li><li><a href="render.html">Ray layout and section views</a></li><li><a href="requirements.html">Requirements and evaluation conditions</a></li><li><a href="patent.html">Patent data import (Beta)</a></li><li><a href="system-data.html">System data and paraxial quantities</a></li></ul></details><details ><summary>Analyze optical performance</summary><ul><li><a href="spot.html">Spot diagram</a></li><li><a href="spherical.html">Spherical aberration</a></li><li><a href="astigmatism.html">Astigmatism and field curvature</a></li><li><a href="lateral-color.html">Lateral chromatic aberration</a></li><li><a href="transverse.html">Transverse ray aberration</a></li><li><a href="integrated.html">Integrated aberration plots</a></li><li><a href="distortion.html">Distortion</a></li><li><a href="grid-distortion.html">Grid distortion</a></li><li><a href="opd-fan.html">OPD fan</a></li><li><a href="wavefront.html">Wavefront map and Zernike coefficients</a></li><li><a href="psf.html">Point spread function (PSF)</a></li><li><a href="mtf.html">Modulation transfer function (MTF)</a></li><li><a href="field-mtf.html">MTF versus field</a></li><li><a href="focus-spot.html">Through-focus spot</a></li><li><a href="focus-mtf.html">Through-focus MTF</a></li><li><a href="field-psf.html">Multi-field PSF</a></li><li><a href="image-simulation.html">Image simulation</a></li></ul></details><details ><summary>Optimization and tolerancing</summary><ul><li><a href="optimization.html">Optimization</a></li><li><a href="sensitivity.html">Sensitivity analysis</a></li><li><a href="tolerance.html">Tolerance analysis</a></li></ul></details><details ><summary>Interference, branching paths and gratings</summary><ul><li><a href="routes.html">Physical components and branching paths</a></li><li><a href="interference.html">Coherent signal and Michelson interferometry</a></li><li><a href="broadband.html">Broadband sources and sampling</a></li><li><a href="gratings.html">Reflection gratings and RCWA</a></li><li><a href="detector.html">Detector signal and height reconstruction</a></li></ul></details><details ><summary>Calculation fundamentals</summary><ul><li><a href="units.html">Units and coordinates</a></li><li><a href="ray-trace.html">Ray tracing, refraction and reflection</a></li><li><a href="comparison.html">Compare calculations</a></li></ul></details><details ><summary>File formats</summary><ul><li><a href="project-json.html">Design JSON structure and load order</a></li><li><a href="source-fields-json.html">Source and field JSON</a></li><li><a href="lens-json.html">Lens, spacing and surface JSON</a></li><li><a href="variables-json.html">Variables and requirements JSON</a></li><li><a href="paths-json.html">Components and optical paths JSON</a></li><li><a href="spectral-csv.html">Spectrum, efficiency and QE CSV</a></li><li><a href="zmx.html">Import and export Zemax ZMX</a></li><li><a href="study-json.html">Tolerance studies and results JSON</a></li><li><a href="share.html">Snapshots and share URLs</a></li><li><a href="nk.html">Complex index nk tables</a></li><li><a href="grating-files.html">Grating response data</a></li><li><a href="stl.html">STL and triangle meshes</a></li></ul></details><details ><summary>Operands and stored fields</summary><ul><li><a href="operands.html">Choosing operands</a></li><li><a href="operand-paraxial.html">Focal, pupil and magnification operands</a></li><li><a href="operand-aberration.html">Aberration, spot and MTF operands</a></li><li><a href="operand-route.html">Optical-path operands</a></li><li><a href="operand-wavefront.html">Ray and wavefront operands</a></li><li><a href="operand-dimensions.html">Dimension and spacing operands</a></li><li><a href="fields-project.html">Project and table fields</a></li><li><a href="fields-paths.html">Connection and optical path fields</a></li><li><a href="fields-components.html">Component and layout fields</a></li><li><a href="fields-sources.html">Physical source and detector fields</a></li><li><a href="fields-studies.html">Sensitivity and tolerance fields</a></li><li><a href="fields-spectra.html">Spectral and RCWA fields</a></li><li><a href="fields-results.html">Path and reconstruction result fields</a></li></ul></details><details ><summary>Verification and reference</summary><ul><li><a href="troubleshooting.html">Troubleshoot calculations and files</a></li><li><a href="references.html">References</a></li><li><a href="glossary.html">Glossary and units</a></li><li><a href="revisions.html">Revision history</a></li></ul></details></nav></aside><main id="main"><p class="crumb"><a href="index.html">Contents</a> / Getting started</p><h1>Open and save designs</h1><nav class="sections" aria-label="On this page"><strong>On this page</strong><ul><li><a href="#s1-7">Use the file menu</a></li><li><a href="#s1-8">Load and save example problems</a></li><li><a href="#s1-18">Save the edited design in a form that can be reproduced.</a></li></ul></nav>
+<!-- data/table-configuration.ts, src/app/App.tsx, ui/toolbar-handlers.ts -->
+<h2 id="s1-7">Use the file menu</h2>
+<figure>
+<img src="../images/en-file-menu.png" loading="lazy" alt="Figure 4. Choose Open… to load a JSON file or Save to export the current project.">
+<figcaption>
+<p>Figure 4. Choose Open… to load a JSON file or Save to export the current project.</p>
+</figcaption>
+</figure>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Item</strong></th>
+<th><strong>Operations and uses</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>New</td>
+<td>Start a new design. Save the currently active design first.</td>
+</tr>
+<tr>
+<td>Open…</td>
+<td>Load the co-opt JSON file. Resume the saved project.</td>
+</tr>
+<tr>
+<td>Save</td>
+<td>Download or save the JSON file for recompilation.</td>
+</tr>
+<tr>
+<td>Examples</td>
+<td>Load the included example problems. Replace the current design with this new one.</td>
+</tr>
+<tr>
+<td>Import Zemax</td>
+<td>Load the corresponding ZMX file. Verify the transformed surface and material.</td>
+</tr>
+<tr>
+<td>Export Zemax</td>
+<td>Export the corresponding sequential surface series as ZMX files.</td>
+</tr>
+<tr>
+<td>Share URL</td>
+<td>Create a URL containing the compressed design information.</td>
+</tr>
+<tr>
+<td>Clear Cache</td>
+<td>Delete the saved information from the browser. Prepare the saved JSON file before use.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Click “File” at the far left of the menu bar, then select an operation from the list. “Open…” opens the current JSON file; “Examples” loads the included design; “Import Zemax” opens the ZMX file.</p>
+<h2 id="s1-8">Load and save example problems</h2>
+<figure>
+<img src="../images/eb3b1d057918.png" loading="lazy" alt="Figure 5. Choose a project under File → Examples to open it.">
+<figcaption>
+<p>Figure 5. Choose a project under File → Examples to open it.</p>
+</figcaption>
+</figure>
+<ol><li>Save the current design. Name the file with the design name and date, and confirm the save location.</li>
+<li>Expand from the “Examples” folder and select examples that match your needs, such as progressive lenses, Michelson, Fizeau, or reflection gratings.</li>
+<li>Confirm the name of the “Config” folder and the “Design Intent”. The roles of “Source”, “Field”, and “Physical Source” vary for each example.</li>
+<li>Save the file in a different name before making changes to your own conditions. Distinguish the original data of the example from the modified results.</li>
+</ol>
+<p>When loading JSON, the old-style surface lists or coherentDesign may be converted to the current Blocks format. The file saved after loading may not have the same structure as the original file. Keep a copy of the file before conversion, and align the optical system with the System Data and Render.</p>
+<p>The name of the example depends on the packaging status. Some files may contain spaces or full-width characters in their names. Therefore, select the name from the list without retyping it.</p>
+<h2 id="s1-18">Save the edited design in a form that can be reproduced.</h2>
+<h3>Check before saving.</h3>
+<p>Verify the name of Config, Primary Wavelength, number of fields, order of Blocks, material, aperture and radius, optimization variables, and the status of Requirements. Save not only the best values, but also the conditions used in the evaluation. After optimization, check if the best state has been applied, and whether any manual changes remain.</p>
+<ol><li>Save the JSON file using “File” &gt; “Save”.</li>
+<li>Load from another configuration or a new screen, and confirm the number of Configurations and Active states.</li>
+<li>Match the Source, Field, Number of Surfaces, and System Data.</li>
+<li>Execute the same Spot or MTF, and compare the main values with the completion status.</li>
+</ol>
+<h3>Calculation Record</h3>
+<p>Record the calculation date, source version, Configurations, Source/Field settings, analysis type, wavelength, field of view, sampling, reference and removal modes. Keep the unit of axes and legends in the image output. Keep numerical CSV or JSON files to enable comparison without resizing the figures.</p>
+<h3>Selection of Save Format</h3>
+<p>JSON will be used as the official copy of the project. ZMX will be used for swapping sequential optical systems, CSV for spectral and other tabular data, and PNG for viewing results. The Share URL is convenient for transfer, but for long designs, URL length and browser limitations may apply; therefore, JSON should also be saved. Clear the browser cache after exporting and reloading the data.</p>
+<nav class="adjacent"><a href="settings.html"><small>Previous topic</small>Language, theme and references</a><a href="commands.html"><small>Next topic</small>System console and commands</a></nav></main></div></body></html>

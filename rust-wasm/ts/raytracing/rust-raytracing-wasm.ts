@@ -11,6 +11,27 @@ export type RustRayTracingWasm = {
   requirement_basis?: typeof import('../../pkg/surface_origins.js').requirement_basis;
   requirement_paraxial?: typeof import('../../pkg/surface_origins.js').requirement_paraxial;
   requirement_geometry?: typeof import('../../pkg/surface_origins.js').requirement_geometry;
+  integrate_plane_waves?: typeof import('../../pkg/surface_origins.js').integrate_plane_waves;
+  project_scan_band?: typeof import('../../pkg/surface_origins.js').project_scan_band;
+  fan_best_focus?: typeof import('../../pkg/surface_origins.js').fan_best_focus;
+  spot_statistics?: typeof import('../../pkg/surface_origins.js').spot_statistics;
+  warp_detector?: typeof import('../../pkg/surface_origins.js').warp_detector;
+  DetectorConvolution?: typeof import('../../pkg/surface_origins.js').DetectorConvolution;
+  detector_difference?: typeof import('../../pkg/surface_origins.js').detector_difference;
+  mix_spectral_rgba?: typeof import('../../pkg/surface_origins.js').mix_spectral_rgba;
+  longitudinal_fan?: typeof import('../../pkg/surface_origins.js').longitudinal_fan;
+  transverse_zero?: typeof import('../../pkg/surface_origins.js').transverse_zero;
+  chromatic_offsets?: typeof import('../../pkg/surface_origins.js').chromatic_offsets;
+  distortion_series?: typeof import('../../pkg/surface_origins.js').distortion_series;
+  distortion_affine?: typeof import('../../pkg/surface_origins.js').distortion_affine;
+  opd_fan_sections?: typeof import('../../pkg/surface_origins.js').opd_fan_sections;
+  tolerance_deltas?: typeof import('../../pkg/surface_origins.js').tolerance_deltas;
+  wilson_interval?: typeof import('../../pkg/surface_origins.js').wilson_interval;
+  rebin_psf?: typeof import('../../pkg/surface_origins.js').rebin_psf;
+  analysis_moments?: typeof import('../../pkg/surface_origins.js').analysis_moments;
+  sensitivity_rss?: typeof import('../../pkg/surface_origins.js').sensitivity_rss;
+  intensity_rgba?: typeof import('../../pkg/surface_origins.js').intensity_rgba;
+  accumulate_fringe_modes?: typeof import('../../pkg/surface_origins.js').accumulate_fringe_modes;
   requirement_statistics?: typeof import('../../pkg/surface_origins.js').requirement_statistics;
   intersect_aspheric_rt10: (ray: Float64Array, params: Float64Array, modeOdd: number, maxIter: number, tol: number) => number;
   intersect_aspheric_rt10_batch: (rays: Float64Array, rayCount: number, params: Float64Array, modeOdd: number, maxIter: number, tol: number) => Float64Array;
@@ -530,6 +551,27 @@ export async function preloadRustRayTracingWasm(): Promise<RustRayTracingWasm | 
           requirement_basis: mod.requirement_basis,
           requirement_paraxial: mod.requirement_paraxial,
           requirement_geometry: mod.requirement_geometry,
+          integrate_plane_waves: mod.integrate_plane_waves,
+          project_scan_band: mod.project_scan_band,
+          fan_best_focus: mod.fan_best_focus,
+          spot_statistics: mod.spot_statistics,
+          warp_detector: mod.warp_detector,
+          DetectorConvolution: mod.DetectorConvolution,
+          detector_difference: mod.detector_difference,
+          mix_spectral_rgba: mod.mix_spectral_rgba,
+          longitudinal_fan: mod.longitudinal_fan,
+          transverse_zero: mod.transverse_zero,
+          chromatic_offsets: mod.chromatic_offsets,
+          distortion_series: mod.distortion_series,
+          distortion_affine: mod.distortion_affine,
+          opd_fan_sections: mod.opd_fan_sections,
+          tolerance_deltas: mod.tolerance_deltas,
+          wilson_interval: mod.wilson_interval,
+          rebin_psf: mod.rebin_psf,
+          analysis_moments: mod.analysis_moments,
+          sensitivity_rss: mod.sensitivity_rss,
+          intensity_rgba: mod.intensity_rgba,
+          accumulate_fringe_modes: mod.accumulate_fringe_modes,
           requirement_statistics: mod.requirement_statistics,
           trace_ray_batch_spot_metrics_cached: mod.trace_ray_batch_spot_metrics_cached,
           trace_spot_metric_jobs_cached: mod.trace_spot_metric_jobs_cached,

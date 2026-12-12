@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Optimization · co-opt Manual</title><link rel="alternate" hreflang="ja" href="../ja/optimization.html">
+<link rel="icon" type="image/svg+xml" href="../co-opt-logo.svg"><link rel="stylesheet" href="../manual.css"><script src="../manual.js" defer></script></head><body>
+<a class="skip" href="#main">Skip to content</a><header><a class="brand" href="index.html"><img class="manual-logo" src="../co-opt-logo.svg" width="40" height="40" alt=""><span>co-opt <span class="manual-word">Manual</span></span></a><nav class="languages" aria-label="Language"><a lang="ja" hreflang="ja" href="../ja/optimization.html" data-language-link>日本語</a><a lang="en" hreflang="en" href="../en/optimization.html" aria-current="page">English</a></nav><a class="app" href="../../">Open co-opt ↗</a></header>
+<div class="layout"><aside><nav aria-label="Contents"><a class="toc" href="index.html">Contents</a><details ><summary>Getting started</summary><ul><li><a href="start.html">Open co-opt</a></li><li><a href="workspace.html">Workspace and window controls</a></li><li><a href="settings.html">Language, theme and references</a></li><li><a href="files.html">Open and save designs</a></li><li><a href="commands.html">System console and commands</a></li></ul></details><details ><summary>Design an optical system</summary><ul><li><a href="configurations.html">Create and compare configurations</a></li><li><a href="lens-editor.html">Lens data editor and subsystem connections</a></li><li><a href="extended-editor.html">Extended data editor</a></li><li><a href="source.html">Sources and wavelengths</a></li><li><a href="field.html">Object fields</a></li><li><a href="singlet.html">Enter and verify a singlet</a></li><li><a href="render.html">Ray layout and section views</a></li><li><a href="requirements.html">Requirements and evaluation conditions</a></li><li><a href="patent.html">Patent data import (Beta)</a></li><li><a href="system-data.html">System data and paraxial quantities</a></li></ul></details><details ><summary>Analyze optical performance</summary><ul><li><a href="spot.html">Spot diagram</a></li><li><a href="spherical.html">Spherical aberration</a></li><li><a href="astigmatism.html">Astigmatism and field curvature</a></li><li><a href="lateral-color.html">Lateral chromatic aberration</a></li><li><a href="transverse.html">Transverse ray aberration</a></li><li><a href="integrated.html">Integrated aberration plots</a></li><li><a href="distortion.html">Distortion</a></li><li><a href="grid-distortion.html">Grid distortion</a></li><li><a href="opd-fan.html">OPD fan</a></li><li><a href="wavefront.html">Wavefront map and Zernike coefficients</a></li><li><a href="psf.html">Point spread function (PSF)</a></li><li><a href="mtf.html">Modulation transfer function (MTF)</a></li><li><a href="field-mtf.html">MTF versus field</a></li><li><a href="focus-spot.html">Through-focus spot</a></li><li><a href="focus-mtf.html">Through-focus MTF</a></li><li><a href="field-psf.html">Multi-field PSF</a></li><li><a href="image-simulation.html">Image simulation</a></li></ul></details><details open><summary>Optimization and tolerancing</summary><ul><li><a href="optimization.html" aria-current="page">Optimization</a></li><li><a href="sensitivity.html">Sensitivity analysis</a></li><li><a href="tolerance.html">Tolerance analysis</a></li></ul></details><details ><summary>Interference, branching paths and gratings</summary><ul><li><a href="routes.html">Physical components and branching paths</a></li><li><a href="interference.html">Coherent signal and Michelson interferometry</a></li><li><a href="broadband.html">Broadband sources and sampling</a></li><li><a href="gratings.html">Reflection gratings and RCWA</a></li><li><a href="detector.html">Detector signal and height reconstruction</a></li></ul></details><details ><summary>Calculation fundamentals</summary><ul><li><a href="units.html">Units and coordinates</a></li><li><a href="ray-trace.html">Ray tracing, refraction and reflection</a></li><li><a href="comparison.html">Compare calculations</a></li></ul></details><details ><summary>File formats</summary><ul><li><a href="project-json.html">Design JSON structure and load order</a></li><li><a href="source-fields-json.html">Source and field JSON</a></li><li><a href="lens-json.html">Lens, spacing and surface JSON</a></li><li><a href="variables-json.html">Variables and requirements JSON</a></li><li><a href="paths-json.html">Components and optical paths JSON</a></li><li><a href="spectral-csv.html">Spectrum, efficiency and QE CSV</a></li><li><a href="zmx.html">Import and export Zemax ZMX</a></li><li><a href="study-json.html">Tolerance studies and results JSON</a></li><li><a href="share.html">Snapshots and share URLs</a></li><li><a href="nk.html">Complex index nk tables</a></li><li><a href="grating-files.html">Grating response data</a></li><li><a href="stl.html">STL and triangle meshes</a></li></ul></details><details ><summary>Operands and stored fields</summary><ul><li><a href="operands.html">Choosing operands</a></li><li><a href="operand-paraxial.html">Focal, pupil and magnification operands</a></li><li><a href="operand-aberration.html">Aberration, spot and MTF operands</a></li><li><a href="operand-route.html">Optical-path operands</a></li><li><a href="operand-wavefront.html">Ray and wavefront operands</a></li><li><a href="operand-dimensions.html">Dimension and spacing operands</a></li><li><a href="fields-project.html">Project and table fields</a></li><li><a href="fields-paths.html">Connection and optical path fields</a></li><li><a href="fields-components.html">Component and layout fields</a></li><li><a href="fields-sources.html">Physical source and detector fields</a></li><li><a href="fields-studies.html">Sensitivity and tolerance fields</a></li><li><a href="fields-spectra.html">Spectral and RCWA fields</a></li><li><a href="fields-results.html">Path and reconstruction result fields</a></li></ul></details><details ><summary>Verification and reference</summary><ul><li><a href="troubleshooting.html">Troubleshoot calculations and files</a></li><li><a href="references.html">References</a></li><li><a href="glossary.html">Glossary and units</a></li><li><a href="revisions.html">Revision history</a></li></ul></details></nav></aside><main id="main"><p class="crumb"><a href="index.html">Contents</a> / Optimization and tolerancing</p><h1>Optimization</h1><nav class="sections" aria-label="On this page"><strong>On this page</strong><ul><li><a href="#s3-1">Preparation for Optimization</a></li><li><a href="#s3-2">Methods of Optimization and Verification After Completion</a></li><li><a href="#s5-14">Perform optimization.</a></li></ul></nav>
+<!-- src/app/App.tsx -->
+<h2 id="s3-1">Preparation for Optimization</h2>
+<figure>
+<img src="../images/920423b5cacd.png" alt="Figure 51. The optimization window" loading="lazy">
+<figcaption>
+<p>Figure 51. The optimization window</p>
+</figcaption>
+</figure>
+<p>Click Optimize on the menu bar to open the optimization window. If the variable count is zero, mark the parameters to vary with V in Design Intent. Check the requirements, bounds and method, then click Run inside the window.</p>
+<ol><li>Work with the copied Config. Save the original design.</li>
+<li>Only set the parameters that are necessary, such as curvature, thickness, Gap, etc., to V. Make the minimum and maximum values within a meaningful physical range.</li>
+<li>Ensure that the evaluation of Current is complete, and there are no uncalculated or unknown requirements.</li>
+<li>Choose the Method and Max iterations, then press Run. Read Iteration, Score, Best, Accept/Reject, and Issue.</li>
+</ol>
+<p>Just having the initial Score displayed does not mean the optimization is complete. Apply the best values to recheck the optical system and Requirements. Increasing the number of design variables does not always improve the solution; local minima or failure to find a solution may occur.</p>
+<h2 id="s3-2">Methods of Optimization and Verification After Completion</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Method</strong></th>
+<th><strong>Usage and precautions.</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>KKT-SQP</td>
+<td>Local design updates with constraints. Dependent on finite difference methods and search range settings.</td>
+</tr>
+<tr>
+<td>AL + Gauss-Newton</td>
+<td>Extended Lagrange and approximate updates. Check weights and scale.</td>
+</tr>
+<tr>
+<td>Levenberg-Marquardt</td>
+<td>Updates to minimize residuals. Dependent on initial values and variable terms.</td>
+</tr>
+<tr>
+<td>Coordinate Descent</td>
+<td>Search for variables in different directions. Can be used as a comparison criterion, but becomes slow for large-scale problems.</td>
+</tr>
+<tr>
+<td>Global system and Escape Function.</td>
+<td>Add escape attempts. Not a proof of global optimization.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>Acceptance of Stop and Results</h3>
+<p>“Stop” refers to a request to halt, and it may take some time for the current calculation to be reflected after it is completed. After stopping, check which value, Best or current value, was applied. Do not manually edit the values in the table during optimization. “Auto-render accepted steps” refers to the update displayed on the screen, not the actual convergence determination.</p>
+<h3>Re-calculation before acceptance</h3>
+<p>Re-calculate Spot and MTF using conditions one step more detailed than those used in optimization. Not only check the values reduced during optimization, but also check the peripheral field, different wavelengths, apertures, edges, and air gaps. Clearly define conditions to avoid irregular surface shapes and negative thicknesses.</p>
+<h3>Snapshots</h3>
+<p>With “Export Snapshots”, you can keep intermediate candidates. When comparing candidates, not only consider “Iteration”, but also ensure consistency in Config, requirements, Source/Field, and source versions. The difference between the archived manifest and the JSON of each candidate can be found in the file format section.</p>
+<h2 id="s5-14">Perform optimization.</h2>
+<h3>From preparation to implementation</h3>
+<ol><li>Copy and save the configuration before starting. Ensure that light passes through the entire field of view, and that all required requirements are finite values.</li>
+<li>Set the parameters to be changed in Design Intent to V, and determine the necessary upper and lower limits and scale. Start with a small number of curvatures and gaps.</li>
+<li>In addition to the requirements for image quality, register focal length, total length, marginal thickness, air gap, etc. should be recorded.</li>
+<li>Click Optimize on the menu bar, then Run in the optimization window. Check the score, constraint violations, run status and termination reason.</li>
+<li>After termination, recalculate Spot, OPD, MTF, and Render. Verify and save the results for the entire field of view and all wavelengths.</li>
+</ol>
+<h3>What the solver does</h3>
+<p>Evaluate the impact of variables on the solution using finite difference methods, and update the conditions to improve them. The KKT solver considers equality and inequality constraints, as well as upper and lower limits. It adjusts the update amount using SQP-type subproblems, damping, extended Lagrangian, and line search methods. Avoid dangerous updates and candidates that cannot be tracked, and use the good states that have been retained.</p>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>L</mi><mo stretchy="false">(</mo><mi>x</mi><mo stretchy="false">)</mo><mo>=</mo><mi>F</mi><mo stretchy="false">(</mo><mi>x</mi><mo stretchy="false">)</mo><mo>+</mo><msup><mi>μ</mi><mtext>T</mtext></msup><mi>c</mi><mo stretchy="false">(</mo><mi>x</mi><mo stretchy="false">)</mo><mo>+</mo><mfrac><mi>ρ</mi><mn>2</mn></mfrac><msup><mrow><mo fence="true">∥</mo><mi>c</mi><mo stretchy="false">(</mo><mi>x</mi><mo stretchy="false">)</mo><mo fence="true">∥</mo></mrow><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">L(x) = F(x) + \mu^{\text{T}}c(x) + \frac{\rho}{2}\left\| c(x) \right\|^{2}</annotation></semantics></math></span></p>
+<p>This is the conceptual formula for the extended Lagrangian method. F represents the objective function derived from the residuals, c represents the constraints, μ represents the multiplier, and ρ represents the penalty. Do not replace the internal score of the implementation with the display contribution of the Requirements.</p>
+<h3>Conditions for adopting results</h3>
+<p>Local search does not guarantee a globally optimal solution. Results such as variables getting stuck at upper or lower limits, the image plane shifting excessively, or the lens being too thin can indicate insufficient requirements or issues with the initial shape. Results of exploration with fewer rays are re-evaluated at the usual density before adoption.</p>
+<p>Changing the focal position significantly affects the wavefronts and MTF. Compare which parameters change and which requirements improve between different configurations.</p>
+<nav class="adjacent"><a href="image-simulation.html"><small>Previous topic</small>Image simulation</a><a href="sensitivity.html"><small>Next topic</small>Sensitivity analysis</a></nav></main></div></body></html>

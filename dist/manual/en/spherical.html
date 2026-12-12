@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Spherical aberration · co-opt Manual</title><link rel="alternate" hreflang="ja" href="../ja/spherical.html">
+<link rel="icon" type="image/svg+xml" href="../co-opt-logo.svg"><link rel="stylesheet" href="../manual.css"><script src="../manual.js" defer></script></head><body>
+<a class="skip" href="#main">Skip to content</a><header><a class="brand" href="index.html"><img class="manual-logo" src="../co-opt-logo.svg" width="40" height="40" alt=""><span>co-opt <span class="manual-word">Manual</span></span></a><nav class="languages" aria-label="Language"><a lang="ja" hreflang="ja" href="../ja/spherical.html" data-language-link>日本語</a><a lang="en" hreflang="en" href="../en/spherical.html" aria-current="page">English</a></nav><a class="app" href="../../">Open co-opt ↗</a></header>
+<div class="layout"><aside><nav aria-label="Contents"><a class="toc" href="index.html">Contents</a><details ><summary>Getting started</summary><ul><li><a href="start.html">Open co-opt</a></li><li><a href="workspace.html">Workspace and window controls</a></li><li><a href="settings.html">Language, theme and references</a></li><li><a href="files.html">Open and save designs</a></li><li><a href="commands.html">System console and commands</a></li></ul></details><details ><summary>Design an optical system</summary><ul><li><a href="configurations.html">Create and compare configurations</a></li><li><a href="lens-editor.html">Lens data editor and subsystem connections</a></li><li><a href="extended-editor.html">Extended data editor</a></li><li><a href="source.html">Sources and wavelengths</a></li><li><a href="field.html">Object fields</a></li><li><a href="singlet.html">Enter and verify a singlet</a></li><li><a href="render.html">Ray layout and section views</a></li><li><a href="requirements.html">Requirements and evaluation conditions</a></li><li><a href="patent.html">Patent data import (Beta)</a></li><li><a href="system-data.html">System data and paraxial quantities</a></li></ul></details><details open><summary>Analyze optical performance</summary><ul><li><a href="spot.html">Spot diagram</a></li><li><a href="spherical.html" aria-current="page">Spherical aberration</a></li><li><a href="astigmatism.html">Astigmatism and field curvature</a></li><li><a href="lateral-color.html">Lateral chromatic aberration</a></li><li><a href="transverse.html">Transverse ray aberration</a></li><li><a href="integrated.html">Integrated aberration plots</a></li><li><a href="distortion.html">Distortion</a></li><li><a href="grid-distortion.html">Grid distortion</a></li><li><a href="opd-fan.html">OPD fan</a></li><li><a href="wavefront.html">Wavefront map and Zernike coefficients</a></li><li><a href="psf.html">Point spread function (PSF)</a></li><li><a href="mtf.html">Modulation transfer function (MTF)</a></li><li><a href="field-mtf.html">MTF versus field</a></li><li><a href="focus-spot.html">Through-focus spot</a></li><li><a href="focus-mtf.html">Through-focus MTF</a></li><li><a href="field-psf.html">Multi-field PSF</a></li><li><a href="image-simulation.html">Image simulation</a></li></ul></details><details ><summary>Optimization and tolerancing</summary><ul><li><a href="optimization.html">Optimization</a></li><li><a href="sensitivity.html">Sensitivity analysis</a></li><li><a href="tolerance.html">Tolerance analysis</a></li></ul></details><details ><summary>Interference, branching paths and gratings</summary><ul><li><a href="routes.html">Physical components and branching paths</a></li><li><a href="interference.html">Coherent signal and Michelson interferometry</a></li><li><a href="broadband.html">Broadband sources and sampling</a></li><li><a href="gratings.html">Reflection gratings and RCWA</a></li><li><a href="detector.html">Detector signal and height reconstruction</a></li></ul></details><details ><summary>Calculation fundamentals</summary><ul><li><a href="units.html">Units and coordinates</a></li><li><a href="ray-trace.html">Ray tracing, refraction and reflection</a></li><li><a href="comparison.html">Compare calculations</a></li></ul></details><details ><summary>File formats</summary><ul><li><a href="project-json.html">Design JSON structure and load order</a></li><li><a href="source-fields-json.html">Source and field JSON</a></li><li><a href="lens-json.html">Lens, spacing and surface JSON</a></li><li><a href="variables-json.html">Variables and requirements JSON</a></li><li><a href="paths-json.html">Components and optical paths JSON</a></li><li><a href="spectral-csv.html">Spectrum, efficiency and QE CSV</a></li><li><a href="zmx.html">Import and export Zemax ZMX</a></li><li><a href="study-json.html">Tolerance studies and results JSON</a></li><li><a href="share.html">Snapshots and share URLs</a></li><li><a href="nk.html">Complex index nk tables</a></li><li><a href="grating-files.html">Grating response data</a></li><li><a href="stl.html">STL and triangle meshes</a></li></ul></details><details ><summary>Operands and stored fields</summary><ul><li><a href="operands.html">Choosing operands</a></li><li><a href="operand-paraxial.html">Focal, pupil and magnification operands</a></li><li><a href="operand-aberration.html">Aberration, spot and MTF operands</a></li><li><a href="operand-route.html">Optical-path operands</a></li><li><a href="operand-wavefront.html">Ray and wavefront operands</a></li><li><a href="operand-dimensions.html">Dimension and spacing operands</a></li><li><a href="fields-project.html">Project and table fields</a></li><li><a href="fields-paths.html">Connection and optical path fields</a></li><li><a href="fields-components.html">Component and layout fields</a></li><li><a href="fields-sources.html">Physical source and detector fields</a></li><li><a href="fields-studies.html">Sensitivity and tolerance fields</a></li><li><a href="fields-spectra.html">Spectral and RCWA fields</a></li><li><a href="fields-results.html">Path and reconstruction result fields</a></li></ul></details><details ><summary>Verification and reference</summary><ul><li><a href="troubleshooting.html">Troubleshoot calculations and files</a></li><li><a href="references.html">References</a></li><li><a href="glossary.html">Glossary and units</a></li><li><a href="revisions.html">Revision history</a></li></ul></details></nav></aside><main id="main"><p class="crumb"><a href="index.html">Contents</a> / Analyze optical performance</p><h1>Spherical aberration</h1><nav class="sections" aria-label="On this page"><strong>On this page</strong><ul><li><a href="#command-example">Command example</a></li><li><a href="#s2-3">Spherical aberration — setup and procedure</a></li><li><a href="#s2-4">Spherical aberration — interpreting the results</a></li><li><a href="#s5-5">Spherical aberration and astigmatism</a></li></ul></nav>
+<!-- evaluation/aberrations/longitudinal-aberration.ts -->
+<h2 id="command-example">Command example</h2>
+<!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
+<p>Run the <a href="commands.html#singlet">singlet example</a>, then enter these lines in View → System Console.</p>
+<pre><code>EVAL SA param1=1
+ANALYSIS spherical-aberration</code></pre>
+<p>SA prints the magnitude of longitudinal spherical aberration in µm. In the plot, select wavelength row 1 and compare the direction of the focal shift near the pupil centre and edge.</p>
+<h2 id="s2-3">Spherical aberration — setup and procedure</h2>
+<figure>
+<img src="../images/30902b6d6f3e.png" alt="Figure 19. Spherical aberration settings" loading="lazy">
+<figcaption>
+<p>Figure 19. Spherical aberration settings</p>
+</figcaption>
+</figure>
+<p>Determine the focal position relative to the optical axis for the normalized pupil coordinates. Choose whether to use Primary paraxial, Current paraxial, or Chief ray as the reference focus in Reference focus.</p>
+<ol><li>Open Spherical Aberration from the Analysis menu or Navigator.</li>
+<li>Check the Active Configuration, Source, and Field settings. Open Options and set Rays and Reference focus.</li>
+<li>Press “Show”. Wait for the calculation to complete.</li>
+</ol>
+<p>The screenshots show the settings for this singlet: front and rear radii +50 and −50 mm, center thickness 5 mm, N-BK7 glass, stop diameter 10 mm, and a 47.54 mm gap to the image plane. The field angles are 0° and 5°. Most diffraction examples use a 32 × 32 pupil grid to demonstrate the controls.</p>
+<p>Changing the reference focus changes the horizontal position of the entire curve. Do not compare horizontal aberrations or spots based solely on RMS values and units. The aggregation definitions for SA and LA_RMS_UM also differ.</p>
+<h2 id="s2-4">Spherical aberration — interpreting the results</h2>
+<figure>
+<img src="../images/5981fe440ec6.png" alt="Figure 20. Spherical aberration results" loading="lazy">
+<figcaption>
+<p>Figure 20. Spherical aberration results</p>
+</figcaption>
+</figure>
+<p>The vertical axis represents pupil coordinates, and the horizontal axis represents Longitudinal Aberration in mm. Observe the curvature of the curve and the bending at the edges. The horizontal deviation between wavelengths also includes vertical chromatic aberration.</p>
+<h3>Try different calculation conditions to verify the results.</h3>
+<p>Save the initial results, and next, change only one condition. Limit the wavelength to Primary, change the field from within the axis to outside the axis, or increase the sampling level. Confirm that changes in results correspond to changes in input parameters before modifying the design.</p>
+<p>Since past diagrams may remain after completion, rerun the process after making changes to the input. If the calculation fails, the light ray cannot be tracked, the aperture clips the ray, or there is no reference point, then the numerical value 0 does not have the same meaning. Record the status and any missing values.</p>
+<h2 id="s5-5">Spherical aberration and astigmatism</h2>
+<h3>Spherical Aberration</h3>
+<p>Track the actual ray by changing the radial direction of the pupil, and display the change in focal position near the optical axis. The horizontal axis of the vertical aberration diagram represents the amount in focal distance direction returned by the implementation, and the vertical axis represents the normalized pupil coordinates. Confirm with the diagram’s labels whether it’s the difference from the image plane or the distance from the final surface. Do not directly compare the µm value of the horizontal aberration with others.</p>
+<p>The SA operand converts the absolute value of the vertical aberration difference between the near and peripheral sides of the meridional curve to µm. LA_RMS_UM uses the pupil area weight 2r dr for the same curve to calculate the RMS value without taking the average. Even for the same spherical aberration, they represent different concentrations, so their values may not match.</p>
+<p><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mtext>RMS</mtext><mtext>LA</mtext></msub><mo>=</mo><msqrt><mrow><mtext>E</mtext><mrow><mo fence="true">[</mo><msup><mrow><mo fence="true">(</mo><mi>L</mi><mo>−</mo><mtext>E</mtext><mo stretchy="false">[</mo><mi>L</mi><mo stretchy="false">]</mo><mo fence="true">)</mo></mrow><mn>2</mn></msup><mo fence="true">]</mo></mrow></mrow></msqrt><mtext> Area weight </mtext><mn>2</mn><mi>r</mi><mtext> d</mtext><mi>r</mi></mrow><annotation encoding="application/x-tex">\text{RMS}_{\text{LA}} = \sqrt{\text{E}\left\lbrack \left( L - \text{E}\lbrack L\rbrack \right)^{2} \right\rbrack}\text{   Area weight   }2r\text{ d}r</annotation></semantics></math></span></p>
+<h3>Astigmatism</h3>
+<p>Change the field of view and determine the focal positions of the main ray in the meridional and tangential directions. The separation of the two focal curves indicates astigmatism, and the common curvature between them serves as a reference for the image plane curvature. In tilted image planes or asymmetric systems, it is necessary to interpret the direction and reference plane.</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Appearance</strong></th>
+<th><strong>Possible meanings</strong></th>
+<th><strong>Next verification</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>T and S move apart</td>
+<td>Large aberrations</td>
+<td>Spot and MTF of peripheral field</td>
+</tr>
+<tr>
+<td>T and S bend simultaneously</td>
+<td>The best focal point deviates from the plane</td>
+<td>Image plane curvature and focal point sweep</td>
+</tr>
+<tr>
+<td>Deviations for different wavelengths</td>
+<td>Color dependence of the focal point</td>
+<td>Principal wavelength and material dispersion</td>
+</tr>
+<tr>
+<td>Curve missing parts</td>
+<td>Light non-achievement and tracking failure</td>
+<td>Aperture, principal ray, image plane position</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>Relationship with third-order aberration coefficients</h3>
+<p>The Seidel coefficient in System Data represents a quantity that captures the causes of aberrations using low-order approximations. It is not the actual principal ray or the non-linear aberration curve itself. For large apertures, wide fields of view, and focal systems, both actual principal ray analysis and normalization conditions are used.</p>
+<nav class="adjacent"><a href="spot.html"><small>Previous topic</small>Spot diagram</a><a href="astigmatism.html"><small>Next topic</small>Astigmatism and field curvature</a></nav></main></div></body></html>

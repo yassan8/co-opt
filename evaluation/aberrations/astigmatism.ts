@@ -28,6 +28,7 @@ import { usesFullPolynomial, polynomialFamily, polynomialAt } from '../../optica
 
 import { calculateChiefRayNewton } from './transverse-aberration.ts';
 import { getObjectRows, getSourceRows } from '../../utils/data-utils.ts';
+import { getRustRayTracingWasmSync, preloadRustRayTracingWasm } from '../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
 import { traceRay, traceRayHitPoint, calculateSurfaceOrigins, solveRayOriginsToStopPointsWithRustMeta } from '../../raytracing/core/ray-tracing.ts';
 import { calculateParaxialData } from '../../raytracing/core/ray-paraxial.ts';
 import { findInfiniteSystemChiefRayOrigin } from '../../raytracing/generation/gen-ray-cross-infinite.ts';
@@ -1342,6 +1343,15 @@ function findBestFocusZ(rayFan, chiefRay, opticalSystemRows, targetSurfaceIndex,
         return null;
     }
 
+    const focus = getRustRayTracingWasmSync()?.fan_best_focus;
+    if (focus) {
+        const packed = new Float64Array(6 * (fanHits.length + 1));
+        [chiefHit, ...fanHits].forEach(({ hx, hy, hz, dx, dy, dz }, i) => {
+            packed.set([hx, hy, hz, dx, dy, dz], i * 6);
+        });
+        const z = focus(packed, referenceZ, meridional);
+        return Number.isFinite(z) ? z : null;
+    }
     const coarseSampleCount = 201;
     let chosen = null;
 
@@ -3090,6 +3100,7 @@ export async function calculateAstigmatismDataNativeLike(
         onProgress = null,
         wavelengthMode = 'all'
     } = options;
+    if (requireRustWasm) await preloadRustRayTracingWasm();
 
     const progressCb = (typeof onProgress === 'function') ? onProgress : null;
     const safeProgress = (percent, message) => {
@@ -3461,6 +3472,7 @@ export async function calculateAstigmatismData(
         requireRustWasm = true,
         chiefRayMode = 'stopCenter'  // 'stopCenter' | 'beamCenter' | 'centroid' | '*Image'
     } = options;
+    if (requireRustWasm) await preloadRustRayTracingWasm();
     const samplingPattern: 'grid' | 'cross' | 'annular' =
         (pattern === 'grid' || pattern === 'cross' || pattern === 'annular')
             ? pattern

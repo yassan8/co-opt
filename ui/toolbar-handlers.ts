@@ -15,7 +15,7 @@ import { openJsonFromNativeDialog, openTextFromNativeDialog, saveJsonFromNativeD
 import { basenameFromPath, isTauriRuntime } from '../src/desktop/runtime.ts';
 import { generateZmxText, parseZmxText, writeTextFile, readDesktopSetting, recommendWavefrontGrid, runAnalysisPreview, writeDesktopSetting } from '../src/desktop/ipc/client.ts';
 import { getOrCreateCooptWindowSyncSenderId } from '../core/window-facade.ts';
-import { loadBundledExampleProjectJson } from '../utils/default-project-loader.ts';
+import { DEFAULT_EXAMPLE_FILE, loadBundledExampleProjectJson } from '../utils/default-project-loader.ts';
 import { buildShareUrlFromCompressedString, encodeAllDataToCompressedString } from '../utils/url-share.ts';
 import { listDesignVariables } from '../optimization/design-variables.ts';
 import { createOptimizationActivityGuard } from '../utils/optimization-activity-guard.ts';
@@ -760,7 +760,7 @@ async function saveProject(saveAs: boolean): Promise<void> {
 }
 
 export async function handleLoadExample(fileName: string): Promise<void> {
-  const normalizedFileName = String(fileName || '').trim() || 'default-load.json';
+  const normalizedFileName = String(fileName || '').trim() || DEFAULT_EXAMPLE_FILE;
   if (!isTauriRuntime() && !confirm(`Load example ${normalizedFileName}? Current data will be replaced.`)) return;
 
   try {
@@ -783,7 +783,7 @@ export async function handleLoadExample(fileName: string): Promise<void> {
 }
 
 export async function handleLoadDefault(): Promise<void> {
-  await handleLoadExample('default-load.json');
+  await handleLoadExample(DEFAULT_EXAMPLE_FILE);
 }
 
 export function handleLoad(): void {

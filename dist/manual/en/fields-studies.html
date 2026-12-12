@@ -1,0 +1,834 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sensitivity and tolerance fields · co-opt Manual</title><link rel="alternate" hreflang="ja" href="../ja/fields-studies.html">
+<link rel="icon" type="image/svg+xml" href="../co-opt-logo.svg"><link rel="stylesheet" href="../manual.css"><script src="../manual.js" defer></script></head><body>
+<a class="skip" href="#main">Skip to content</a><header><a class="brand" href="index.html"><img class="manual-logo" src="../co-opt-logo.svg" width="40" height="40" alt=""><span>co-opt <span class="manual-word">Manual</span></span></a><nav class="languages" aria-label="Language"><a lang="ja" hreflang="ja" href="../ja/fields-studies.html" data-language-link>日本語</a><a lang="en" hreflang="en" href="../en/fields-studies.html" aria-current="page">English</a></nav><a class="app" href="../../">Open co-opt ↗</a></header>
+<div class="layout"><aside><nav aria-label="Contents"><a class="toc" href="index.html">Contents</a><details ><summary>Getting started</summary><ul><li><a href="start.html">Open co-opt</a></li><li><a href="workspace.html">Workspace and window controls</a></li><li><a href="settings.html">Language, theme and references</a></li><li><a href="files.html">Open and save designs</a></li><li><a href="commands.html">System console and commands</a></li></ul></details><details ><summary>Design an optical system</summary><ul><li><a href="configurations.html">Create and compare configurations</a></li><li><a href="lens-editor.html">Lens data editor and subsystem connections</a></li><li><a href="extended-editor.html">Extended data editor</a></li><li><a href="source.html">Sources and wavelengths</a></li><li><a href="field.html">Object fields</a></li><li><a href="singlet.html">Enter and verify a singlet</a></li><li><a href="render.html">Ray layout and section views</a></li><li><a href="requirements.html">Requirements and evaluation conditions</a></li><li><a href="patent.html">Patent data import (Beta)</a></li><li><a href="system-data.html">System data and paraxial quantities</a></li></ul></details><details ><summary>Analyze optical performance</summary><ul><li><a href="spot.html">Spot diagram</a></li><li><a href="spherical.html">Spherical aberration</a></li><li><a href="astigmatism.html">Astigmatism and field curvature</a></li><li><a href="lateral-color.html">Lateral chromatic aberration</a></li><li><a href="transverse.html">Transverse ray aberration</a></li><li><a href="integrated.html">Integrated aberration plots</a></li><li><a href="distortion.html">Distortion</a></li><li><a href="grid-distortion.html">Grid distortion</a></li><li><a href="opd-fan.html">OPD fan</a></li><li><a href="wavefront.html">Wavefront map and Zernike coefficients</a></li><li><a href="psf.html">Point spread function (PSF)</a></li><li><a href="mtf.html">Modulation transfer function (MTF)</a></li><li><a href="field-mtf.html">MTF versus field</a></li><li><a href="focus-spot.html">Through-focus spot</a></li><li><a href="focus-mtf.html">Through-focus MTF</a></li><li><a href="field-psf.html">Multi-field PSF</a></li><li><a href="image-simulation.html">Image simulation</a></li></ul></details><details ><summary>Optimization and tolerancing</summary><ul><li><a href="optimization.html">Optimization</a></li><li><a href="sensitivity.html">Sensitivity analysis</a></li><li><a href="tolerance.html">Tolerance analysis</a></li></ul></details><details ><summary>Interference, branching paths and gratings</summary><ul><li><a href="routes.html">Physical components and branching paths</a></li><li><a href="interference.html">Coherent signal and Michelson interferometry</a></li><li><a href="broadband.html">Broadband sources and sampling</a></li><li><a href="gratings.html">Reflection gratings and RCWA</a></li><li><a href="detector.html">Detector signal and height reconstruction</a></li></ul></details><details ><summary>Calculation fundamentals</summary><ul><li><a href="units.html">Units and coordinates</a></li><li><a href="ray-trace.html">Ray tracing, refraction and reflection</a></li><li><a href="comparison.html">Compare calculations</a></li></ul></details><details ><summary>File formats</summary><ul><li><a href="project-json.html">Design JSON structure and load order</a></li><li><a href="source-fields-json.html">Source and field JSON</a></li><li><a href="lens-json.html">Lens, spacing and surface JSON</a></li><li><a href="variables-json.html">Variables and requirements JSON</a></li><li><a href="paths-json.html">Components and optical paths JSON</a></li><li><a href="spectral-csv.html">Spectrum, efficiency and QE CSV</a></li><li><a href="zmx.html">Import and export Zemax ZMX</a></li><li><a href="study-json.html">Tolerance studies and results JSON</a></li><li><a href="share.html">Snapshots and share URLs</a></li><li><a href="nk.html">Complex index nk tables</a></li><li><a href="grating-files.html">Grating response data</a></li><li><a href="stl.html">STL and triangle meshes</a></li></ul></details><details open><summary>Operands and stored fields</summary><ul><li><a href="operands.html">Choosing operands</a></li><li><a href="operand-paraxial.html">Focal, pupil and magnification operands</a></li><li><a href="operand-aberration.html">Aberration, spot and MTF operands</a></li><li><a href="operand-route.html">Optical-path operands</a></li><li><a href="operand-wavefront.html">Ray and wavefront operands</a></li><li><a href="operand-dimensions.html">Dimension and spacing operands</a></li><li><a href="fields-project.html">Project and table fields</a></li><li><a href="fields-paths.html">Connection and optical path fields</a></li><li><a href="fields-components.html">Component and layout fields</a></li><li><a href="fields-sources.html">Physical source and detector fields</a></li><li><a href="fields-studies.html" aria-current="page">Sensitivity and tolerance fields</a></li><li><a href="fields-spectra.html">Spectral and RCWA fields</a></li><li><a href="fields-results.html">Path and reconstruction result fields</a></li></ul></details><details ><summary>Verification and reference</summary><ul><li><a href="troubleshooting.html">Troubleshoot calculations and files</a></li><li><a href="references.html">References</a></li><li><a href="glossary.html">Glossary and units</a></li><li><a href="revisions.html">Revision history</a></li></ul></details></nav></aside><main id="main"><p class="crumb"><a href="index.html">Contents</a> / Operands and stored fields</p><h1>Sensitivity and tolerance fields</h1><nav class="sections" aria-label="On this page"><strong>On this page</strong><ul><li><a href="#s8-36">ToleranceParameterSpec</a></li><li><a href="#s8-37">ToleranceParameterSpec, ToleranceCompensatorSpec</a></li><li><a href="#s8-38">ToleranceRunSettings, ToleranceStudy</a></li><li><a href="#s8-39">ToleranceStudy, RequirementEvaluation</a></li><li><a href="#s8-40">RequirementEvaluation</a></li><li><a href="#s8-41">RequirementEvaluation, CandidateEvaluation, SensitivityRequirementImpact</a></li><li><a href="#s8-42">SensitivityRequirementImpact, SensitivityParameterResult</a></li><li><a href="#s8-43">SensitivityParameterResult, SensitivityAnalysisResult</a></li><li><a href="#s8-44">SensitivityAnalysisResult, MonteCarloRequirementSummary</a></li><li><a href="#s8-45">MonteCarloRequirementSummary, MonteCarloTrialResult</a></li><li><a href="#s8-46">MonteCarloToleranceResult</a></li><li><a href="#s8-47">MonteCarloToleranceResult, ToleranceExecutionSummary</a></li><li><a href="#s8-48">ToleranceExecutionSummary, ToleranceResultSummary</a></li><li><a href="#s8-49">ToleranceResultSummary</a></li></ul></nav>
+<!-- analysis/tolerance-study.ts -->
+<h2 id="s8-36">ToleranceParameterSpec</h2>
+<p>Study stores the inputs. Evaluation and Result contain the computed outputs. Set tolerance limits separately from optimization bounds.</p>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ToleranceParameterSpec<br>
+id</td>
+<td>string</td>
+<td>Identifiers</td>
+</tr>
+<tr>
+<td>enabled</td>
+<td>boolean</td>
+<td>Specifies whether it is active or inactive</td>
+</tr>
+<tr>
+<td>configId</td>
+<td>string</td>
+<td>Identifier of the target Config</td>
+</tr>
+<tr>
+<td>variableRef</td>
+<td>string</td>
+<td>Reference string to identify the target parameter</td>
+</tr>
+<tr>
+<td>label ?</td>
+<td>string</td>
+<td>Name on the screen</td>
+</tr>
+<tr>
+<td>unit ?</td>
+<td>string</td>
+<td>Unit of the parameter</td>
+</tr>
+<tr>
+<td>minusTolerance</td>
+<td>number</td>
+<td>Negative range from the nominal value (non-negative)</td>
+</tr>
+<tr>
+<td>plusTolerance</td>
+<td>number</td>
+<td>Positive range from the nominal value (non-negative)</td>
+</tr>
+<tr>
+<td>distribution</td>
+<td>ToleranceDistribution</td>
+<td>Distribution of normal or uniform values</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in ToleranceParameterSpec. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-37">ToleranceParameterSpec, ToleranceCompensatorSpec</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ToleranceParameterSpec<br>
+sigmaMode</td>
+<td>ToleranceSigmaMode</td>
+<td>Specification for interpreting limit values as 1σ, 3σ, etc.</td>
+</tr>
+<tr>
+<td>ToleranceCompensatorSpec<br>
+id</td>
+<td>string</td>
+<td>Identifiers</td>
+</tr>
+<tr>
+<td>enabled</td>
+<td>boolean</td>
+<td>Specifies whether it is active or inactive</td>
+</tr>
+<tr>
+<td>configId</td>
+<td>string</td>
+<td>Identifier of the target Config</td>
+</tr>
+<tr>
+<td>variableRef</td>
+<td>string</td>
+<td>Reference string to identify the target parameter</td>
+</tr>
+<tr>
+<td>label ?</td>
+<td>string</td>
+<td>Name on the screen</td>
+</tr>
+<tr>
+<td>minimum</td>
+<td>number</td>
+<td>Lower limit of compensation variables, etc.</td>
+</tr>
+<tr>
+<td>maximum</td>
+<td>number</td>
+<td>Upper limit of compensation variables, etc.</td>
+</tr>
+<tr>
+<td>samples ?</td>
+<td>number</td>
+<td>Number of candidates for compensation variables</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in ToleranceParameterSpec, ToleranceCompensatorSpec. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-38">ToleranceRunSettings, ToleranceStudy</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ToleranceRunSettings<br>
+trials</td>
+<td>number</td>
+<td>Number of Monte Carlo runs</td>
+</tr>
+<tr>
+<td>seed</td>
+<td>number</td>
+<td>Seed of pseudo-random numbers</td>
+</tr>
+<tr>
+<td>sensitivityStepFraction</td>
+<td>number</td>
+<td>Damping ratio applied to the specified Step</td>
+</tr>
+<tr>
+<td>compensate</td>
+<td>boolean</td>
+<td>Specification using compensation variables</td>
+</tr>
+<tr>
+<td>ToleranceStudy<br>
+schemaVersion</td>
+<td>'1.0'</td>
+<td>Version of the schema</td>
+</tr>
+<tr>
+<td>id</td>
+<td>string</td>
+<td>Identifiers</td>
+</tr>
+<tr>
+<td>name</td>
+<td>string</td>
+<td>Name</td>
+</tr>
+<tr>
+<td>requirementIds</td>
+<td>string[]</td>
+<td>Identifier for the requirements to be evaluated</td>
+</tr>
+<tr>
+<td>configScope</td>
+<td>'requirements' | 'active' | 'all'</td>
+<td>Requirement reference configuration - Active: Selection of all configurations</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in ToleranceRunSettings, ToleranceStudy. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-39">ToleranceStudy, RequirementEvaluation</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ToleranceStudy<br>
+parameters</td>
+<td>ToleranceParameterSpec[]</td>
+<td>Parameter array that introduces manufacturing errors</td>
+</tr>
+<tr>
+<td>compensators</td>
+<td>ToleranceCompensatorSpec[]</td>
+<td>Compensation variables that can be adjusted for each run</td>
+</tr>
+<tr>
+<td>runSettings</td>
+<td>ToleranceRunSettings</td>
+<td>Execution conditions such as number of runs, Seed, etc.</td>
+</tr>
+<tr>
+<td>lastResultSummary ?</td>
+<td>ToleranceResultSummary | null</td>
+<td>Summary of the final results</td>
+</tr>
+<tr>
+<td>RequirementEvaluation<br>
+id</td>
+<td>string</td>
+<td>Identifiers</td>
+</tr>
+<tr>
+<td>operand</td>
+<td>string</td>
+<td>Identifiers of evaluation items</td>
+</tr>
+<tr>
+<td>configId</td>
+<td>string</td>
+<td>Identifier of the target Config</td>
+</tr>
+<tr>
+<td>current</td>
+<td>number | null</td>
+<td>Current evaluation values</td>
+</tr>
+<tr>
+<td>target</td>
+<td>number</td>
+<td>Target values for requirements</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in ToleranceStudy, RequirementEvaluation. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-40">RequirementEvaluation</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RequirementEvaluation<br>
+tolerance</td>
+<td>number</td>
+<td>Allowable differences for requirements</td>
+</tr>
+<tr>
+<td>operator</td>
+<td>'=' | '&lt;=' | '&gt;='</td>
+<td>Comparison of upper and lower limits using equality</td>
+</tr>
+<tr>
+<td>weight</td>
+<td>number</td>
+<td>Relative weights</td>
+</tr>
+<tr>
+<td>violation</td>
+<td>number</td>
+<td>Amount exceeding the allowable range</td>
+</tr>
+<tr>
+<td>contribution</td>
+<td>number</td>
+<td>Contribution of weight × violation to the evaluation</td>
+</tr>
+<tr>
+<td>margin</td>
+<td>number</td>
+<td>Margin available for requirements</td>
+</tr>
+<tr>
+<td>passed</td>
+<td>boolean</td>
+<td>State of meeting requirements</td>
+</tr>
+<tr>
+<td>valid</td>
+<td>boolean</td>
+<td>Whether the calculation results are valid</td>
+</tr>
+<tr>
+<td>monitorOnly ?</td>
+<td>boolean</td>
+<td>Mode of monitoring without defining acceptance criteria</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in RequirementEvaluation. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-41">RequirementEvaluation, CandidateEvaluation, SensitivityRequirementImpact</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RequirementEvaluation<br>
+reason ?</td>
+<td>string</td>
+<td>Reasons for retaining decisions or making them invalid</td>
+</tr>
+<tr>
+<td>CandidateEvaluation<br>
+valid</td>
+<td>boolean</td>
+<td>Whether the calculation results are valid</td>
+</tr>
+<tr>
+<td>passed</td>
+<td>boolean</td>
+<td>State of meeting requirements</td>
+</tr>
+<tr>
+<td>score</td>
+<td>number</td>
+<td>Contributions or total score of the evaluation</td>
+</tr>
+<tr>
+<td>requirements</td>
+<td>RequirementEvaluation[]</td>
+<td>Evaluation by requirement</td>
+</tr>
+<tr>
+<td>reason ?</td>
+<td>string</td>
+<td>Reasons for retaining decisions or making them invalid</td>
+</tr>
+<tr>
+<td>evaluationBackend ?</td>
+<td>'rust-rayon' | 'wasm-worker-pool' | 'scoped-batch-fallback' | 'serial'</td>
+<td>Identification of the evaluation backend used</td>
+</tr>
+<tr>
+<td>SensitivityRequirementImpact<br>
+requirementId</td>
+<td>string</td>
+<td>Identifier for requirements</td>
+</tr>
+<tr>
+<td>nominal</td>
+<td>number | null</td>
+<td>Evaluation of the nominal design</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in RequirementEvaluation, CandidateEvaluation, SensitivityRequirementImpact. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-42">SensitivityRequirementImpact, SensitivityParameterResult</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SensitivityRequirementImpact<br>
+minus</td>
+<td>number | null</td>
+<td>Negative evaluations</td>
+</tr>
+<tr>
+<td>plus</td>
+<td>number | null</td>
+<td>Evaluation of the positive side</td>
+</tr>
+<tr>
+<td>derivativePerUnit</td>
+<td>number | null</td>
+<td>Gradient per parameter unit</td>
+</tr>
+<tr>
+<td>normalizedImpact</td>
+<td>number</td>
+<td>Impact of normalizing with margin</td>
+</tr>
+<tr>
+<td>SensitivityParameterResult<br>
+parameterId</td>
+<td>string</td>
+<td>Identifier for parameters</td>
+</tr>
+<tr>
+<td>variableRef</td>
+<td>string</td>
+<td>Reference string to identify the target parameter</td>
+</tr>
+<tr>
+<td>label</td>
+<td>string</td>
+<td>Name on the screen</td>
+</tr>
+<tr>
+<td>minusDelta</td>
+<td>number</td>
+<td>Actual perturbation applied to the negative side</td>
+</tr>
+<tr>
+<td>plusDelta</td>
+<td>number</td>
+<td>Actual perturbation applied to the positive side</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in SensitivityRequirementImpact, SensitivityParameterResult. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-43">SensitivityParameterResult, SensitivityAnalysisResult</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SensitivityParameterResult<br>
+impact</td>
+<td>number</td>
+<td>Summed impact values</td>
+</tr>
+<tr>
+<td>nonlinearAsymmetry</td>
+<td>number</td>
+<td>Asymmetry of positive and negative perturbations</td>
+</tr>
+<tr>
+<td>requirements</td>
+<td>SensitivityRequirementImpact[]</td>
+<td>Evaluation by requirement</td>
+</tr>
+<tr>
+<td>minusValid</td>
+<td>boolean</td>
+<td>Whether the negative side results are valid</td>
+</tr>
+<tr>
+<td>plusValid</td>
+<td>boolean</td>
+<td>Whether the positive side results are valid</td>
+</tr>
+<tr>
+<td>SensitivityAnalysisResult<br>
+method</td>
+<td>'sensitivity'</td>
+<td>Analytical method used</td>
+</tr>
+<tr>
+<td>nominal</td>
+<td>CandidateEvaluation</td>
+<td>Evaluation of the nominal design</td>
+</tr>
+<tr>
+<td>parameters</td>
+<td>SensitivityParameterResult[]</td>
+<td>Results for each parsed parameter</td>
+</tr>
+<tr>
+<td>startedAt</td>
+<td>string</td>
+<td>ISO string of the execution start time</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in SensitivityParameterResult, SensitivityAnalysisResult. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-44">SensitivityAnalysisResult, MonteCarloRequirementSummary</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SensitivityAnalysisResult<br>
+elapsedMs</td>
+<td>number</td>
+<td>Execution time in milliseconds</td>
+</tr>
+<tr>
+<td>execution ?</td>
+<td>ToleranceExecutionSummary</td>
+<td>Information about the execution path and batch</td>
+</tr>
+<tr>
+<td>MonteCarloRequirementSummary<br>
+requirementId</td>
+<td>string</td>
+<td>Identifier for requirements</td>
+</tr>
+<tr>
+<td>samples</td>
+<td>number</td>
+<td>Number of candidates for compensation variables</td>
+</tr>
+<tr>
+<td>validSamples</td>
+<td>number</td>
+<td>Number of valid samples</td>
+</tr>
+<tr>
+<td>passedSamples</td>
+<td>number</td>
+<td>Number of valid samples that meet the criteria</td>
+</tr>
+<tr>
+<td>yield</td>
+<td>number</td>
+<td>Percentage of valid samples compared to valid trials</td>
+</tr>
+<tr>
+<td>mean</td>
+<td>number | null</td>
+<td>Average of valid values</td>
+</tr>
+<tr>
+<td>standardDeviation</td>
+<td>number | null</td>
+<td>Standard deviation</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in SensitivityAnalysisResult, MonteCarloRequirementSummary. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-45">MonteCarloRequirementSummary, MonteCarloTrialResult</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MonteCarloRequirementSummary<br>
+p05</td>
+<td>number | null</td>
+<td>5 Percentiles</td>
+</tr>
+<tr>
+<td>p50</td>
+<td>number | null</td>
+<td>Median</td>
+</tr>
+<tr>
+<td>p95</td>
+<td>number | null</td>
+<td>95 Percentiles</td>
+</tr>
+<tr>
+<td>MonteCarloTrialResult<br>
+index</td>
+<td>number</td>
+<td>Numbers of trials</td>
+</tr>
+<tr>
+<td>valid</td>
+<td>boolean</td>
+<td>Whether the calculation results are valid</td>
+</tr>
+<tr>
+<td>passed</td>
+<td>boolean</td>
+<td>State of meeting requirements</td>
+</tr>
+<tr>
+<td>score</td>
+<td>number</td>
+<td>Contributions or total score of the evaluation</td>
+</tr>
+<tr>
+<td>requirementValues</td>
+<td>Record&lt;string, number | null&gt;</td>
+<td>Requirement values within trials</td>
+</tr>
+<tr>
+<td>appliedDeltas</td>
+<td>Record&lt;string, number&gt;</td>
+<td>Damped amount applied</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in MonteCarloRequirementSummary, MonteCarloTrialResult. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-46">MonteCarloToleranceResult</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MonteCarloToleranceResult<br>
+method</td>
+<td>'monte-carlo'</td>
+<td>Analytical method used</td>
+</tr>
+<tr>
+<td>nominal</td>
+<td>CandidateEvaluation</td>
+<td>Evaluation of the nominal design</td>
+</tr>
+<tr>
+<td>monitorOnly ?</td>
+<td>boolean</td>
+<td>Mode of monitoring without defining acceptance criteria</td>
+</tr>
+<tr>
+<td>seed</td>
+<td>number</td>
+<td>Seed of pseudo-random numbers</td>
+</tr>
+<tr>
+<td>trialsRequested</td>
+<td>number</td>
+<td>Number of trials required</td>
+</tr>
+<tr>
+<td>trialsCompleted</td>
+<td>number</td>
+<td>Number of completed trials</td>
+</tr>
+<tr>
+<td>validTrials</td>
+<td>number</td>
+<td>Number of valid trials</td>
+</tr>
+<tr>
+<td>passedTrials</td>
+<td>number</td>
+<td>Number of successful trials</td>
+</tr>
+<tr>
+<td>yield</td>
+<td>number</td>
+<td>Percentage of valid samples compared to valid trials</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in MonteCarloToleranceResult. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-47">MonteCarloToleranceResult, ToleranceExecutionSummary</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MonteCarloToleranceResult<br>
+yieldConfidence95</td>
+<td>{ low: number; high: number }</td>
+<td>95% confidence interval by Wilson</td>
+</tr>
+<tr>
+<td>requirements</td>
+<td>MonteCarloRequirementSummary[]</td>
+<td>Evaluation by requirement</td>
+</tr>
+<tr>
+<td>worstTrial</td>
+<td>MonteCarloTrialResult | null</td>
+<td>Values and evaluations for the worst-case trial</td>
+</tr>
+<tr>
+<td>trials</td>
+<td>MonteCarloTrialResult[]</td>
+<td>Number of Monte Carlo runs</td>
+</tr>
+<tr>
+<td>startedAt</td>
+<td>string</td>
+<td>ISO string of the execution start time</td>
+</tr>
+<tr>
+<td>elapsedMs</td>
+<td>number</td>
+<td>Execution time in milliseconds</td>
+</tr>
+<tr>
+<td>execution ?</td>
+<td>ToleranceExecutionSummary</td>
+<td>Information about the execution path and batch</td>
+</tr>
+<tr>
+<td>ToleranceExecutionSummary<br>
+candidateEvaluations</td>
+<td>number</td>
+<td>Number of evaluation candidates</td>
+</tr>
+<tr>
+<td>candidateBatches</td>
+<td>number</td>
+<td>Number of execution batches</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in MonteCarloToleranceResult, ToleranceExecutionSummary. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-48">ToleranceExecutionSummary, ToleranceResultSummary</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ToleranceExecutionSummary<br>
+maximumBatchSize</td>
+<td>number</td>
+<td>Maximum number of batch candidates</td>
+</tr>
+<tr>
+<td>backend</td>
+<td>'candidate-batch' | 'serial-fallback'</td>
+<td>Name of evaluation backend</td>
+</tr>
+<tr>
+<td>engines</td>
+<td>string[]</td>
+<td>Name of used calculation engine</td>
+</tr>
+<tr>
+<td>ToleranceResultSummary<br>
+method</td>
+<td>ToleranceRunMethod</td>
+<td>Analytical method used</td>
+</tr>
+<tr>
+<td>completedAt</td>
+<td>string</td>
+<td>Completion time</td>
+</tr>
+<tr>
+<td>elapsedMs</td>
+<td>number</td>
+<td>Execution time in milliseconds</td>
+</tr>
+<tr>
+<td>yield ?</td>
+<td>number</td>
+<td>Percentage of valid samples compared to valid trials</td>
+</tr>
+<tr>
+<td>trialCount ?</td>
+<td>number</td>
+<td>Number of trials</td>
+</tr>
+<tr>
+<td>parameterCount</td>
+<td>number</td>
+<td>Number of target parameters</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in ToleranceExecutionSummary, ToleranceResultSummary. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<h2 id="s8-49">ToleranceResultSummary</h2>
+<div class="table-wrap"><table>
+
+<thead>
+<tr>
+<th><strong>Fields</strong></th>
+<th><strong>Type</strong></th>
+<th><strong>Meaning and units</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ToleranceResultSummary<br>
+requirementCount</td>
+<td>number</td>
+<td>Number of target requirements</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declared in ToleranceResultSummary. An optional field may still be required for a particular calculation. Use the exact strings listed for enumerated values.</p>
+<nav class="adjacent"><a href="fields-sources.html"><small>Previous topic</small>Physical source and detector fields</a><a href="fields-spectra.html"><small>Next topic</small>Spectral and RCWA fields</a></nav></main></div></body></html>
