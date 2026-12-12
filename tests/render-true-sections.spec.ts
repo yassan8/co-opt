@@ -34,7 +34,7 @@ for(const anisotropic of [false,true]) {
       await page.waitForFunction(() => window.getWASMSystem?.()?.isWASMReady === true);
       const radialFields = await page.evaluate(() => {
         return window.loadSystemConfigurations().configurations.map(config => {
-          const field = config.object[1];
+          const field = config.object.at(-1);
           const result = window.convertImageHeightToEffectiveObject(
             field, config.opticalSystem, 0.5875618, 'infinite',
             { skipTsValidation: true, validationTraceBackend: 'rust', disableSolveCache: true, disableWarmStartCache: true },
@@ -46,10 +46,10 @@ for(const anisotropic of [false,true]) {
       });
       expect(radialFields).toHaveLength(3);
       for (const field of radialFields) {
-        expect(field).toMatchObject({x: 0, y: 21.6, shape: 'Circular'});
+        expect(field).toMatchObject({x: 0, y: 21.633, shape: 'Circular'});
         expect(field.radius).toBeCloseTo(Math.hypot(36, 24) / 2, 6);
         expect(field.hit).toBeTruthy();
-        expect(Math.hypot(field.hit.x, field.hit.y - 21.6)).toBeLessThan(1e-5);
+        expect(Math.hypot(field.hit.x, field.hit.y - 21.633)).toBeLessThan(1e-5);
       }
     }
     const navigator=page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
@@ -61,7 +61,7 @@ for(const anisotropic of [false,true]) {
     const renderUi=page.frameLocator('iframe[data-coopt-window="render"]');
     const read=async(axis:'XZ'|'YZ')=>{
       const frame=await (await host.elementHandle())?.contentFrame();
-      return frame?.evaluate(axis=>{
+      return frame?.evaluate(({axis, lastField})=>{
         const scene=window.scene??window.getScene?.();
         if(!scene)return null;
         const report={mode:scene.userData.renderSectionAxis??'3D',layoutAxis:scene.getObjectByName('coopt-optical-subsystems')?.userData.sectionAxis,
@@ -90,7 +90,7 @@ for(const anisotropic of [false,true]) {
             }
             if(innerZ!==undefined && outerZ!==undefined && Math.abs(innerZ-outerZ)<1e-5) report.meshFlat=true;
           }
-          if (String(object.userData.objectId).startsWith('chief-obj1-ray')) {
+          if (String(object.userData.objectId).startsWith(`chief-obj${lastField}-ray`)) {
             report.fieldChief = axis === 'XZ' ? attributes.getX(attributes.count-1) : attributes.getY(attributes.count-1);
           }
           if(type==='surfaceProfile'||type==='sectionSurfaceCut')report.profiles++;
@@ -112,7 +112,7 @@ for(const anisotropic of [false,true]) {
           if(minZ<=maxZ)report.sag=Math.max(report.sag,maxZ-minZ);
         });
         return report;
-      },axis);
+      },{axis, lastField: tele.object.length-1});
     };
     const sections=[];
     for(const [axis,label] of [['XZ','X-Z'],['YZ','Y-Z']] as const){
@@ -123,7 +123,7 @@ for(const anisotropic of [false,true]) {
       await expect.poll(async()=>((await read(axis))?.stop??0)>0).toBe(true);
       if (!anisotropic) {
         await expect.poll(async () => (await read(axis))?.fieldChief, {timeout:30_000})
-          .toBeCloseTo(axis === 'XZ' ? 0 : 21.6, 4);
+          .toBeCloseTo(axis === 'XZ' ? 0 : 21.633, 4);
         expect((await read(axis))?.edge7).toEqual([16.5,14,0]);
       }
       const section = (await read(axis))!;
@@ -152,7 +152,7 @@ for(const anisotropic of [false,true]) {
           return scene.children.filter(group=>group.userData.type==='renderCompareGroup' && group.visible)
             .filter(group=>group.children.some(child=>child.visible && child.userData.type==='surfaceProfile'))
             .map(group=>({
-              fieldChief:group.children.find(line=>line.visible && String(line.userData.objectId).startsWith('chief-obj1-ray'))?.geometry?.getAttribute('position')?.array.slice(-3),
+              fieldChief:group.children.find(line=>line.visible && String(line.userData.objectId).startsWith('chief-obj7-ray'))?.geometry?.getAttribute('position')?.array.slice(-3),
               id:group.userData.configId,
               y:group.getWorldPosition(new window.THREE.Vector3()).project(camera).y,
               axis:group.userData.compareAxis,
@@ -165,7 +165,7 @@ for(const anisotropic of [false,true]) {
         await expect.poll(async()=>{
           const rows=await compared();
           if(rows?.length!==3 || rows.some(row=>row.axis!==axis)) return [];
-          if(rows.some(row=>!row.fieldChief || Math.abs(row.fieldChief[0])>1e-4 || Math.abs(row.fieldChief[1]-(axis==='YZ'?21.6:0))>1e-4)) return [];
+          if(rows.some(row=>!row.fieldChief || Math.abs(row.fieldChief[0])>1e-4 || Math.abs(row.fieldChief[1]-(axis==='YZ'?21.633:0))>1e-4)) return [];
           if(!(rows[0].y>rows[1].y && rows[1].y>rows[2].y)) return [];
           const onAxis=anchor==='positive'?2:anchor==='negative'?0:1;
           if(rows[onAxis].offset!==0) return [];
@@ -204,7 +204,7 @@ for(const anisotropic of [false,true]) {
         await expect.poll(async()=>(await read(axis))?.fieldChief).toBeCloseTo(sectionHit!,4);
       }
     } else {
-      await expect.poll(async()=>(await read('YZ'))?.fieldChief).toBeCloseTo(21.6,4);
+      await expect.poll(async()=>(await read('YZ'))?.fieldChief).toBeCloseTo(21.633,4);
       await expect.poll(async()=>(await read('YZ'))?.meshFlat).toBe(true);
     }
     const starts3D = (await read('YZ'))!.entranceZ;
@@ -256,7 +256,9 @@ test('flat width edits preserve the mechanical diameter and survive project relo
   await editCell(flat,'1.5');
   await expect(clear).toHaveText(/15(?:\.0+)?/);
   const saved=await exportProject(page);
-  const face=saved.configurations.configurations.find(c=>String(c.id)==='3').opticalSubsystems[0].rows[7];
+  const {activeConfigId, configurations} = saved.configurations;
+  expect(activeConfigId).toBe(fixture().configurations.activeConfigId);
+  const face=configurations.find(c=>c.id===activeConfigId).opticalSubsystems[0].rows[7];
   expect(face).toMatchObject({semidia:15,edgeFlatWidthMm:1.5});
   await page.evaluate(async project=>window.__loadAllDataObjectIntoApp(project,{filename:'rim-roundtrip.json'}),saved);
   await expect(flat).toContainText('1.5');

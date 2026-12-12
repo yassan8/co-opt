@@ -1298,6 +1298,7 @@ function buildExactRenderRaysForImageHeightObjects(
           disableCrossExtent: true,
           crossType,
           exactCrossBeamSampling: true,
+          fitLayoutPupil: true,
           displayAxisAlignedSampling: axis !== 'BOTH',
           preserveChiefNormalEmissionPlane: true,
         }
@@ -1321,6 +1322,7 @@ function buildExactRenderRaysForImageHeightObjects(
           disableCrossExtent: true,
           crossType,
           exactCrossBeamSampling: true,
+          fitLayoutPupil: true,
           displayAxisAlignedSampling: axis !== 'BOTH',
           preserveChiefNormalEmissionPlane: true,
         }
