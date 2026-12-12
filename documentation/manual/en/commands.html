@@ -32,5 +32,12 @@ ANALYSIS spot-diagram</code></pre>
 <p>When a submission edits the prescription and includes <code>EVAL</code>, each <code>EVAL</code> reads the prescription committed by that submission. To compare before and after, evaluate first, submit the edit, then evaluate again.</p>
 <p><code>HELP ANALYSIS</code> lists the available analysis IDs. <code>ANALYSIS</code> opens the corresponding window. Each feature page explains how to set its inputs, run the calculation and read the plot.</p>
 <ul><li><a href="requirements.html#command-example">Check focal length against a specification</a></li><li><a href="operand-aberration.html#command-example">Compare spot size and MTF by field</a></li><li><a href="operand-wavefront.html#command-example">Measure wavefront RMS and defocus</a></li><li><a href="operand-dimensions.html#command-example">Check surface radius and spacing</a></li><li><a href="operand-route.html#command-example">Find the difference between measurement and reference paths</a></li></ul>
+<h2 id="opt">Optimization</h2>
+<p>Set requirements and variables first. <code>OPT 10</code> opens the optimizer and runs up to ten iterations. It can stop earlier on convergence. <code>OPT</code> uses the current settings.</p>
+<pre><code>OPT 10  # Up to ten iterations
+OPT 10 METHOD SQP GRID 32
+OPT STATUS
+OPT STOP</code></pre>
+<p>Run each line separately. Methods are SQP (KKT-SQP), AL (AL + Gauss-Newton), LM, CD, GLOBAL-AL and GLOBAL-LM. You can shorten the method option to <code>OPT 10 AL</code>. GRID sets the number of pupil samples per side, an integer of at least 4. Supplied settings also update the optimizer window and remain selected for the next run. STATUS reports progress and STOP requests a stop.</p>
 <h2 id="s1-20">Check inputs and sampling</h2>
 <ul><li><code>S1..2 SUR</code> lists the first two surfaces and <code>LIS</code> lists the lens conditions. <code>S1 RDY 50</code> sets the first surface radius to 50 mm.</li><li><code>OPTION PUPIL 64</code> sets shared pupil sampling for supported wavefront, PSF, MTF and image simulations. Query it with <code>OPTION PUPIL</code>. Use <code>OPTION PUPIL AUTO</code> to restore the individual defaults.</li><li>A multiline batch is validated before changes are applied. Correct the reported line and rerun it. Use <code>HELP</code> for the command list and <code>COMPAT</code> for supported syntax.</li></ul>

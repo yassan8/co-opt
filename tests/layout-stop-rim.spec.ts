@@ -51,8 +51,10 @@ test('Image-height layout traces the stop rim on first open and after changing r
       const camera = window.camera ?? window.getCamera?.();
       if (!scene || !camera || (scene.userData.renderSectionAxis || '3D') !== axis) return false;
       const hits: { field: number; x: number; y: number }[] = [];
+      const ids: string[] = [];
       scene.traverseVisible(line => {
         if (!line.userData.isRayLine || !line.layers.test(camera.layers)) return;
+        for (const span of line.userData.raySpans) ids.push(span.objectId);
         const field = Number(String(line.userData.objectId).match(/-obj(\d+)/)?.[1]);
         const pts = line.geometry.getAttribute('position');
         for (let i = 0; i < pts.count; i++) {
@@ -60,6 +62,9 @@ test('Image-height layout traces the stop rim on first open and after changing r
           if (Math.abs(p.z - 10.5) < 1e-5) hits.push({ field, x: p.x, y: p.y });
         }
       });
+      // Confirm ray identity from the uploaded spans, independently of stop-aiming residuals.
+      if (count === 1) return ids.length === 3 && hits.length === 3 && [0,1,2].every(field=>
+        ids.some(id=>id.startsWith('chief-obj'+field+'-ray')) && hits.some(p=>p.field===field));
       if (hits.filter(hit => hit.field === 0).length !== 2 * Math.floor(count / 2) + 1) return false;
       // S1 clips the lower meridional marginal ray at full field. It must stay absent.
       return [0, 1, 2].every(field => axes.every(coord => [-1, 1].every(sign => {
@@ -73,8 +78,16 @@ test('Image-height layout traces the stop rim on first open and after changing r
   for (const [label, axis] of [['3D', '3D'], ['Y-Z', 'YZ'], ['X-Z', 'XZ']]) {
     if (axis !== '3D') await frame.getByRole('button', { name: label, exact: true }).click();
     if (!await count.isVisible()) await options.click();
+    await count.fill('');
+    await expect(count).toHaveValue('');
+    await count.press('1');
+    await count.press('Enter');
+    await expect(count).toHaveValue('1');
+    await checkEdges(axis, 1);
     for (const n of [10, 7, 6]) {
-      await count.fill(String(n));
+      await count.fill('');
+      await count.pressSequentially(String(n));
+      await expect(count).toHaveValue(String(n));
       await count.press('Tab');
       await checkEdges(axis, n);
     }

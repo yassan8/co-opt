@@ -69,9 +69,16 @@ for (const original of [false, true]) {
         expect(fan).toHaveLength(7);
         const chief = fan.find(line => line.chief)!.pts;
         expect(chief.at(-1)![1]).toBeCloseTo(axis === 'XZ' ? 0 : row.yHeightAngle, 4);
+        const direction = chief[1].map((v,i)=>v-chief[0][i]);
+        const length = Math.hypot(...direction);
         const stops = new Set<string>();
         const slope = (pts: number[][], k: number) => (pts[1][k]-pts[0][k]) / (pts[1][2]-pts[0][2]);
         for (const {pts} of fan) {
+          if (axis !== 'XZ') {
+            // The Y-field bundle has its normal in the YZ plane. XZ hides that component.
+            const distance = pts[0].reduce((sum,v,i)=>sum+(v-chief[0][i])*direction[i],0)/length;
+            expect(Math.abs(distance)).toBeLessThan(1e-4);
+          }
           expect(pts).toHaveLength(wide.opticalSystem.length);
           expect(pts.at(-1)![2]).toBeCloseTo(152.058, 4);
           expect(pts[14][2]).toBeCloseTo(71.545, 4);

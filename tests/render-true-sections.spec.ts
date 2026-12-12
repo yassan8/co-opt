@@ -74,7 +74,7 @@ for(const anisotropic of [false,true]) {
           const attributes=object.geometry?.getAttribute?.('position');
           if(!artifact||!attributes)return;
           if(ray)report.rays++;
-          if (isRayLine && /-obj\d+-ray/.test(String(object.userData.objectId))) {
+          if (isRayLine && /^chief-obj\d+-ray/.test(String(object.userData.objectId))) {
             report.entranceZ.push(attributes.getZ(0));
           }
           if(type==='surfaceProfile' && surfaceIndex===8 && profileType===axis) {

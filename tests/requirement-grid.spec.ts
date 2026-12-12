@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
+import { expandedTriplet } from './expanded-triplet';
 import { exportProject } from './lens-sheet-helpers';
 
 import { displayRms, requirementRole } from '../optimization/sqp-spot-objective';
@@ -18,7 +19,7 @@ test('zero RMS targets default to minimization and preserve explicit hard limits
   }
   expect(requirementRole({operand:'EFL',op:'<=',target:0})).toBe('constraint');
 });
-const model = JSON.parse(readFileSync('Examples/Cooke Triplet Start.json','utf8'));
+const model = expandedTriplet();
 const load = (page:Page, file:any) => page.evaluate(data =>
   (window as any).__loadAllDataObjectIntoApp(data, {filename:'triplet.json'}),file);
 async function start(page:Page) {

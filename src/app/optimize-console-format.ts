@@ -37,9 +37,13 @@ function formatCompactConsoleCell(value: number, width: number, fractionDigits =
   return normalized.length >= width ? normalized : normalized.padStart(width, ' ');
 }
 
-export function formatOptimizeConsoleHeader(): string {
+function consoleWidth(column: typeof OPTIMIZE_CONSOLE_COLUMNS[number], index:number, digits:number|null) {
+  return digits === null || index < 2 ? column.width : Math.max(column.width,digits + 9);
+}
+
+export function formatOptimizeConsoleHeader(digits:number|null = null): string {
   return OPTIMIZE_CONSOLE_COLUMNS
-    .map((column) => column.label.padStart(column.width, ' '))
+    .map((column,i) => column.label.padStart(consoleWidth(column,i,digits), ' '))
     .join('');
 }
 
@@ -70,7 +74,12 @@ export function calculateOptimizeConsoleImprovement(
   return previousMin - currentMin;
 }
 
-export function formatOptimizeConsoleRow(row: OptimizeConsoleRow): string {
+export function formatOptimizeConsoleRow(row: OptimizeConsoleRow, digits:number|null = null, format?: (value:string)=>string): string {
+  if (digits !== null && format) {
+    const values=[String(row.iter), formatOptimizeElapsed(row.elapsedMs),
+      ...[row.min,row.damping,row.rho,row.alpha,row.improv].map(v=>Number.isFinite(v)?format(String(v)):'')];
+    return values.map((v,i)=>v.padStart(Math.max(consoleWidth(OPTIMIZE_CONSOLE_COLUMNS[i],i,digits),v.length+1))).join('');
+  }
   return [
     String(Math.max(0, Math.floor(Number(row.iter) || 0))).padStart(OPTIMIZE_CONSOLE_COLUMNS[0].width, ' '),
     formatOptimizeElapsed(row.elapsedMs).padStart(OPTIMIZE_CONSOLE_COLUMNS[1].width, ' '),

@@ -1,4 +1,6 @@
 import { higherTermsKey, polynomialFamily } from '../../optical/asphere-polynomial';
+import { displayEditorNumber, useEditorDecimalPlaces } from '../shared/editor-number-display';
+import { formatOptimizeConsoleHeader, formatOptimizeConsoleRow, type OptimizeConsoleRow } from '../app/optimize-console-format';
 import { operandNamesJa } from '../shared/operand-names-ja';
 import JsonCommandResult, { useJsonCommand } from './JsonCommandPanel';
 import { sanitizeRequirementCurrent } from '../../data/table-system-requirements.ts';
@@ -6,9 +8,10 @@ import { displaySurfaceNumber } from '../../data/optical-subsystems';
 import { commandMessage } from '../shared/command-message-language';
 import { uiText, getUiLanguage } from '../shared/ui-language';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import type { OptimizationRequest } from './optimization-command';
 import { readPupilSampling, writePupilSampling } from './pupil-sampling.ts';
 import {
-  COMMANDS, COMPATIBILITY_NOTES, CommandError, parseCommands, getCommandCompletions, surfaceInput,
+  COMMANDS, COMPATIBILITY_NOTES, outputNumber, renderOutput, type OutputPart, CommandError, parseCommands, getCommandCompletions, surfaceInput,
   coordinateTransformSummary, planCommands, singletExample, surfaceLabel, type CommandSession, type CommandSpec,
 } from './command-engine.ts';
 import {
@@ -24,8 +27,26 @@ import './CommandWorkspace.css';
 
 const HISTORY_KEY = 'coopt.commands.history.v1';
 export const FOCUS_SYSTEM_CONSOLE_EVENT = 'coopt:focus-system-console';
-export interface SystemConsoleMessage { id: number; text: string }
-type TranscriptLine = { text: string; tone: 'command' | 'result' | 'error' | 'notice' };
+export interface SystemConsoleMessage { id: number; text: string; optimization?: OptimizeConsoleRow | 'header' }
+type TranscriptLine = { text: string; tone: 'command' | 'result' | 'error' | 'notice'; parts?: OutputPart[]; optimization?: OptimizeConsoleRow | 'header'; diagnostic?: boolean };
+function numericLine(...parts: OutputPart[]): TranscriptLine {
+  return {tone:'result', text:renderOutput(parts), parts};
+}
+
+function displayLine(line: TranscriptLine, digits: number|null) {
+  if (line.tone === 'command') return line.text;
+  if (digits === null || line.tone !== 'result') return commandMessage(line.text);
+  if (line.parts) return commandMessage(renderOutput(line.parts,(raw,coef)=>displayEditorNumber(raw,digits,coef)));
+  if (line.optimization) {
+    if (line.optimization === 'header') return formatOptimizeConsoleHeader(digits);
+    return formatOptimizeConsoleRow(line.optimization,digits,raw=>displayEditorNumber(raw,digits,true));
+  }
+  const text = commandMessage(line.text);
+  // Legacy optical diagnostics are preformatted. Leave indices, timestamps and IDs alone.
+  if (!line.diagnostic && !/^OPT · /.test(text)) return text;
+  return text.replace(/(?<![\w.:])[-+]?\d+(?:\.\d+(?:[eE][+-]?\d+)?|[eE][+-]?\d+)(?![\d.:])/g,
+    value=>displayEditorNumber(value,digits,true));
+}
 type HistoryEntry = { command: string; time: number };
 type Tab = 'console' | 'reference' | 'history';
 function stored<T>(key: string, fallback: T): T { try { return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback; } catch { return fallback; } }
@@ -44,15 +65,17 @@ function CommandReferenceEntry({command, onInsert}: {command: CommandSpec; onIns
 }
 
 export interface SystemConsoleProps {
+  onOptimize: (request: OptimizationRequest) => Promise<string>;
   onAnalysis: (value: string) => void;
   onLegacyCommand: (value: string) => void | Promise<void>;
   diagnosticLines: SystemConsoleMessage[];
   onClearDiagnostics: () => void;
   onRequestOpen: () => void;
 }
-export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticLines, onClearDiagnostics, onRequestOpen }: SystemConsoleProps) {
+export default function SystemConsole({ onOptimize, onAnalysis, onLegacyCommand, diagnosticLines, onClearDiagnostics, onRequestOpen }: SystemConsoleProps) {
   const [session, setSession] = useState<CommandSession>({ surface: 1, radiusMode: true });
   const sessionRef = useRef(session);
+  const digits = useEditorDecimalPlaces();
   const snapshot = useCommandSnapshot();
   const lensTarget = useLensTarget();
   const config = getActiveConfiguration();
@@ -86,7 +109,7 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
   const historyPosition = useRef(-1);
   const historyDraft = useRef('');
   const scriptInputRef = useRef<HTMLInputElement>(null);
-  const latestProps = useRef({ onAnalysis, onLegacyCommand, onRequestOpen }); latestProps.current = { onAnalysis, onLegacyCommand, onRequestOpen };
+  const latestProps = useRef({ onOptimize, onAnalysis, onLegacyCommand, onRequestOpen }); latestProps.current = { onOptimize, onAnalysis, onLegacyCommand, onRequestOpen };
   const append = (lines: TranscriptLine[]) => setTranscript(previous => [...previous, ...lines].slice(-1600));
   const focus = () => { requestAnimationFrame(() => inputRef.current?.focus()); };
   const setDraft = (value: string) => { setTab('console'); setInput(value); setCompletionHidden(true); setCompletionIndex(-1); historyPosition.current = -1; focus(); };
@@ -117,7 +140,7 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
     const added = diagnosticLines.filter(message => message.id > diagnosticCursor.current);
     if (!added.length) return;
     diagnosticCursor.current = added[added.length - 1].id;
-    append(added.map(({ text }) => ({ tone: /failed|error|失敗/i.test(text) ? 'error' : 'result', text })));
+    append(added.map(({ text, optimization }) => ({ tone: /failed|error|失敗/i.test(text) ? 'error' : 'result', text, optimization, diagnostic:true })));
   }, [diagnosticLines]);
   useEffect(() => {
     if (autoScroll.current && logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
@@ -130,7 +153,7 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
   const execute = async (raw = input, output?: TranscriptLine[]) => {
     const nested = output && json.running.current;
     const append = (lines: TranscriptLine[]) => {
-      output?.push(...lines);
+      if (output) output.push(...lines.map(({tone,text})=>({tone,text})));
       if (!nested) appendToConsole(lines);
     };
     if (!raw.trim() || busyRef.current) return;
@@ -182,7 +205,7 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
           if(!row && !surface) throw Error(uiText('Unused in this configuration'));
           const name=group && uiText(group.name);
           const number=row ? displaySurfaceNumber(row.group,row.index) : surface?.id;
-          const lines=[{tone:'result' as const,text:`${active.name} · ${name} · S${number}`}];
+          const lines: TranscriptLine[]=[{tone:'result' as const,text:`${active.name} · ${name} · S${number}`}];
           if(row) for(const key of lensFields.filter(key=>supportsLensField(row.row,key))) {
             const state=lensValueState(row.row,key);
             const family=asphereFamily(row.row);
@@ -193,21 +216,26 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
             const mark=cellControl(row.row,key);
             const pickup=mark?.mode==='S' && mark.kind!=='focus' ? mark : undefined;
             const source=pickup && row.group.rows.find(item=>surfaceIdentity(item)===pickup.sourceId);
-            const detail=pickup && source ? ' · S ← S'+(displaySurfaceNumber(row.group,row.group.rows.indexOf(source)))+' × '+pickup.scale+' + '+pickup.offset
-              : mark?.mode==='S' && mark.kind==='focus' ? ' · S FOCUS' : mark ? ' · '+mark.mode : '';
-            lines.push({tone:'result',text:`${fieldName} = ${lensValue(row.row,key)} · ${scope}${detail}`});
+            const detail: OutputPart[] = pickup && source
+              ? [' · S ← S'+displaySurfaceNumber(row.group,row.group.rows.indexOf(source))+' × ',outputNumber(pickup.scale),' + ',outputNumber(pickup.offset)]
+              : [mark?.mode==='S' && mark.kind==='focus' ? ' · S FOCUS' : mark ? ' · '+mark.mode : ''];
+            const v=lensValue(row.row,key);
+            const value=['material','order','diffractionOrder'].includes(key) ? String(v)
+              : outputNumber(v,0,key==='conic'||key.startsWith('coef')||key.startsWith('A'));
+            lines.push(numericLine(fieldName+' = ',value,' · '+scope,...detail));
           }
           const family = row && polynomialFamily(row.row);
           if (row && family) {
-            for (const [order,value] of Object.entries(row.row[higherTermsKey(family)] ?? {})) lines.push({tone:'result',text:'A'+order+' = '+value});
+            for (const [order,value] of Object.entries(row.row[higherTermsKey(family)] ?? {})) lines.push(numericLine('A'+order+' = ',outputNumber(value,0,true)));
           } else if(surface) {
             for(const [key,label] of [['CUY','RADIUS Y'],['CUX','RADIUS X'],['THR','REFERENCE DISTANCE'],['GLA','MATERIAL']] as const) {
-              lines.push({tone:'result',text:`${label} = ${prescriptionValue(surface,key)} · ${uiText('Imported optical path')}`});
+              const value=prescriptionValue(surface,key);
+              lines.push(numericLine(label+' = ',key==='GLA' ? String(value) : outputNumber(value),' · '+uiText('Imported optical path')));
             }
             const shape=surface.asphere;
             if(shape && shape.mode!=='none') {
-              lines.push({tone:'result',text:`K = ${shape.conic}`});
-              shape.coefficients.forEach((value,i)=>lines.push({tone:'result',text:`A${2*i+(shape.mode==='even'?4:3)} = ${value}`}));
+              lines.push(numericLine('K = ',outputNumber(shape.conic,0,true)));
+              shape.coefficients.forEach((value,i)=>lines.push(numericLine('A'+(2*i+(shape.mode==='even'?4:3))+' = ',outputNumber(value,0,true))));
             }
           }
           append(lines);
@@ -264,15 +292,23 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
         refresh();
         return;
       }
-      const plan = planCommands(parsed, current.document, sessionRef.current, { ...browserCommandServices, text: commandMessage });
+      const numericLines = new Map<number,OutputPart[]>();
+      const plan = planCommands(parsed, current.document, sessionRef.current, {
+        ...browserCommandServices, text:commandMessage,
+        onNumericLine:(index,parts)=>numericLines.set(index,parts),
+      });
       if (currentLensTarget() && currentLensTarget()?.groupId !== 'sequential' && plan.changed) throw Error('Use an LDE command for the selected subsystem surface, or LDE CLEAR to edit the main prescription.');
       await commitCommandPlan(plan, current.configId);
       designCommitted = plan.changed;
       sessionRef.current = plan.session; setSession(plan.session);
       if(currentLensTarget() && plan.messages.length) append([{text:uiText('Main prescription output'),tone:'notice'}]);
-      append(plan.messages.map(text => ({ text, tone: 'result' })));
+      append(plan.messages.map((text,index) => ({ text, tone:'result', parts:numericLines.get(index) })));
       for (const action of plan.actions) {
-        if (action.kind === 'flip') {
+        if (action.kind === 'optimize') {
+          const text = await latestProps.current.onOptimize(action.request);
+          append([{ tone: 'result', text }]);
+          analysisOpened = action.request.action === 'run';
+        } else if (action.kind === 'flip') {
           commitLensFlip(current.configId,currentLensTarget()?.groupId,action.first,action.last);
           append([{tone:'result',text:uiText('Flip lens') + ' · S' + action.first + '–S' + action.last}]);
         } else if (action.kind === 'pupilSampling') {
@@ -286,7 +322,8 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
             operand: action.operand, configId: getActiveConfiguration().id, ...action.parameters,
           });
           const { current, ok } = sanitizeRequirementCurrent(result);
-          append([{ tone: ok ? 'result' : 'error', text: (getUiLanguage()==='ja' ? operandNamesJa[action.operand]+' · ' : '') + action.operand + ' = ' + current }]);
+          const label=(getUiLanguage()==='ja' ? operandNamesJa[action.operand]+' · ' : '') + action.operand + ' = ';
+          append([ok ? numericLine(label,outputNumber(current)) : {tone:'error',text:label+current}]);
         } else if (action.kind === 'clear') clear();
         else if (action.kind === 'undo' || action.kind === 'redo') {
           const changed = await runCommandUndo(action.kind === 'redo');
@@ -381,13 +418,13 @@ export default function SystemConsole({ onAnalysis, onLegacyCommand, diagnosticL
     catch { setNotice('スクリプトを読み込めませんでした。'); }
   };
   const copyTranscript = async () => {
-    try { await navigator.clipboard.writeText(transcript.map(line => line.text).join('\n')); setNotice('ログをコピーしました'); } catch { setNotice('コピーできませんでした。ログを選択してコピーできます。'); }
+    try { await navigator.clipboard.writeText(transcript.map(line => line.parts ? renderOutput(line.parts,raw=>raw) : line.text).join('\n')); setNotice('ログをコピーしました'); } catch { setNotice('コピーできませんでした。ログを選択してコピーできます。'); }
   };
   const output = (
     <div className="command-console__transcript">
       {(notice || transcript.length > 0) && <div className="command-workspace__logTools"><span>{uiText(notice || 'SYSTEM OUTPUT')}</span><button onClick={() => void copyTranscript()}>{uiText("Copy")}</button><button onClick={clear} disabled={busy}>{uiText("Clear")}</button></div>}
       <div className="command-workspace__log" ref={logRef} role="log" aria-label={uiText("Command output")} aria-live="polite" aria-relevant="additions" onScroll={event => { const el = event.currentTarget; autoScroll.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
-        {transcript.map((line, i) => <div key={i} className={`command-workspace__line is-${line.tone}`}>{line.tone === 'command' ? line.text : commandMessage(line.text)}</div>)}
+        {transcript.map((line, i) => <div key={i} className={`command-workspace__line is-${line.tone}`}>{displayLine(line,digits)}</div>)}
         {!transcript.length && <div className="command-workspace__empty">{uiText("Enter an optical command or a JSON request below.")}</div>}
       </div>
     </div>

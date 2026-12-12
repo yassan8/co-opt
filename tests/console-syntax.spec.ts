@@ -181,7 +181,7 @@ test('odd asphere orders and values agree in SUR and both extended editor views 
   await input.fill('LEN NEW; S1 RDY 1000; S1 A3 1e-6; S1 AOdd 5 2e-9; S1 A23 1e-13; S1 SUR');
   await input.press('Enter');
   const listing=page.getByRole('log').locator('.is-result').filter({hasText:'A3='}).last();
-  await expect(listing).toContainText('A5=2e-9');
+  await expect(listing).toContainText('A5=2.000e-9');
   const terms=Object.fromEntries(Array.from((await listing.innerText()).matchAll(/\b(A\d+)=([^\s]+)/g), m=>[m[1],Number(m[2])]));
   expect(terms).toEqual({A3:1e-6,A5:2e-9,A23:1e-13});
   await page.reload();
@@ -203,5 +203,5 @@ test('odd asphere orders and values agree in SUR and both extended editor views 
   await cell.press('F2'); await cell.locator('input').fill('-3e-9'); await cell.locator('input').press('Enter');
   await expect(cell).toHaveText('-3.000e-9');
   await open('システムコンソール'); await input.fill('S1 SUR'); await input.press('Enter');
-  await expect(listing).toContainText('A5=-3e-9');
+  await expect(listing).toContainText('A5=-3.000e-9');
 });

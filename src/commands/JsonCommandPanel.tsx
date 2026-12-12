@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { displayEditorNumber, useEditorDecimalPlaces } from '../shared/editor-number-display';
 import { uiText } from '../shared/ui-language';
 import { run } from './web-api.mjs';
 
@@ -42,6 +43,13 @@ export function useJsonCommand() {
 export default function JsonCommandResult({ job }: { job: ReturnType<typeof useJsonCommand> }) {
   const { result, progress, busy, outcome, running } = job;
   const field = useRef<HTMLTextAreaElement>(null);
+  const digits = useEditorDecimalPlaces();
+  // Match complete JSON strings first so IDs and labels containing numbers survive.
+  // Keep integer counts and indices intact. Copy and download use the raw JSON.
+  const shown = useMemo(()=>digits === null ? result : result.replace(
+    /"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g,
+    token=>token[0]==='"' || !/[.eE]/.test(token) ? token : displayEditorNumber(token,digits,true)
+  ),[digits,result]);
 
   const [copied, setCopied] = useState(false);
   useEffect(() => setCopied(false), [result]);
@@ -73,6 +81,6 @@ export default function JsonCommandResult({ job }: { job: ReturnType<typeof useJ
         <button type="button" onClick={download}>{uiText('Save JSON')}</button>
       </>}
     </div>
-    <textarea ref={field} id="coopt-json-result" readOnly spellCheck={false} wrap="soft" value={result} />
+    <textarea ref={field} id="coopt-json-result" readOnly spellCheck={false} wrap="soft" value={shown} />
   </div>;
 }

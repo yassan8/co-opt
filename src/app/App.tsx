@@ -5,6 +5,8 @@ import { updateRayPalette } from '../../optical/layout-ray-batch';
 import { AnalysisSamplingDefaults, useRayCount, useSamplingDefault } from './AnalysisSamplingDefaults';
 import { readOpticalWorkerMode, setOpticalWorkerMode, subscribeOpticalWorkerMode, withOptimizerWorkerMode } from '../shared/optical-worker-mode';
 import { lensPreviewEvent, receiveLensPreview, type LensPreviewUpdate } from './optimizer-lens-preview';
+import { OptimizerCommandEndpoint, sendOptimizerCommand } from './optimizer-command-endpoint';
+import type { OptimizationSettings } from '../commands/optimization-command';
 import { trackAnalysisRun } from '../shared/analysis-result';
 import { WIN_ANALYSIS_GROUPS, WIN_ANALYSIS_ITEMS } from './analysis-menu';
 import { traversePrescription } from '../../optical/traverse-prescription';
@@ -594,6 +596,7 @@ function appendDirectStopCardinalRenderRays(
   requestedRayCount: number,
 ): any[] {
   const rays = Array.isArray(sourceRays) ? [...sourceRays] : [];
+  if (requestedRayCount === 1) return rays; // Chief only, no stop-rim fallback.
   if (!Array.isArray(opticalSystemRows) || opticalSystemRows.length < 2) return rays;
 
   const stopSurfaceIndex = opticalSystemRows.findIndex((row: any) => {
@@ -3541,6 +3544,22 @@ function formatRenderTimingSummary(
   return parts.join(' | ');
 }
 
+function LayoutRayCount({value,onChange,sequential}: {value:number; onChange:(n:number)=>void; sequential:boolean}) {
+  const [draft,setDraft] = useState<string|null>(null);
+  return <input id="render-ray-count" type="number" min={1} step={1}
+    title={sequential ? uiText('Enter 1 for the chief ray only. Even counts round up to keep the fan symmetric.') : undefined}
+    value={draft ?? value}
+    onChange={event=>{
+      const {value, valueAsNumber} = event.currentTarget;
+      setDraft(value);
+      if (Number.isSafeInteger(valueAsNumber) && valueAsNumber >= 1) onChange(valueAsNumber);
+    }}
+    onBlur={()=>setDraft(null)}
+    onKeyDown={event=>{if (event.key==='Enter') event.currentTarget.blur();}}
+    style={{width:54,height:27,fontSize:12}}
+  />;
+}
+
 function getInitial3DLightRayCount(rayCount: number): number {
   const safeRayCount = Number.isFinite(Number(rayCount)) ? Math.max(1, Math.floor(Number(rayCount))) : 1;
   return safeRayCount;
@@ -4359,7 +4378,7 @@ function DesktopSettingsPage() {
             {decimalPlaces.map(n=><option key={n} value={n}>{n}</option>)}
           </select>
         </label>
-        <div className="settings-section-help">{uiText('Editing and copying use the full value.')}</div>
+        <div className="settings-section-help">{uiText('Applies to editors and the system console. Editing, copying and saving keep the original values.')}</div>
         <div className="settings-section-title">{uiText("Glass Map: Default Manufacturers")}</div>
         <div className="settings-section-help">
           {uiText("Choose which manufacturers are enabled by default when opening Glass Map.")}<br />
@@ -5014,7 +5033,7 @@ export default function App() {
     return defaults;
   }
   const [runDefaults] = useState(readRunDefaults);
-  type OptMethod = 'kkt-sqp' | 'kkt' | 'lm' | 'cd' | 'global-al' | 'global-lm';
+  type OptMethod = OptimizationSettings['method'];
   const [optMethod, setOptMethod] = useState<OptMethod>(runDefaults.method as OptMethod);
   const [optMaxIterations, setOptMaxIterations] = useState(runDefaults.maxIterations);
   const [optMaxEscapeLoops, setOptMaxEscapeLoops] = useState(runDefaults.maxEscapeLoops);
@@ -5432,10 +5451,10 @@ export default function App() {
     return currentWindow;
   };
 
-  const appendSystemTextLine = (lineRaw: any) => {
+  const appendSystemTextLine = (lineRaw: any, optimization?: SystemConsoleMessage['optimization']) => {
     const line = String(lineRaw ?? '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
     if (!line) return;
-    const messages = line.split('\n').map(text => ({ id: ++systemTextSequenceRef.current, text }));
+    const messages = line.split('\n').map(text => ({ id: ++systemTextSequenceRef.current, text, optimization }));
     setSystemTextLines((prev) => {
       const next = [...prev, ...messages];
       if (next.length > 3000) {
@@ -5445,19 +5464,19 @@ export default function App() {
     });
   };
 
-  const appendOptimizeConsoleLine = (line: string) => {
+  const appendOptimizeConsoleLine = (line: string, optimization?: SystemConsoleMessage['optimization']) => {
     try {
       const hostWindow = getRenderHostWindow() as any;
       if (hostWindow && hostWindow !== window && typeof hostWindow.__cooptTextWindowWrite === 'function') {
-        hostWindow.__cooptTextWindowWrite(line);
+        hostWindow.__cooptTextWindowWrite(line, optimization);
         return;
       }
     } catch (_) {}
-    appendSystemTextLine(line);
+    appendSystemTextLine(line, optimization);
   };
 
   const appendOptimizeConsoleHeader = () => {
-    appendOptimizeConsoleLine(formatOptimizeConsoleHeader());
+    appendOptimizeConsoleLine(formatOptimizeConsoleHeader(), 'header');
   };
 
   const appendOptimizeConsoleRow = (row: {
@@ -5469,7 +5488,7 @@ export default function App() {
     alpha: number;
     improv: number;
   }) => {
-    appendOptimizeConsoleLine(formatOptimizeConsoleRow(row));
+    appendOptimizeConsoleLine(formatOptimizeConsoleRow(row), row);
   };
 
   const getOptimizeSyncTargetWindow = (): any => {
@@ -9836,7 +9855,7 @@ const collectLegacyCrossRays = async (
       : 0;
     const percent = optimizeHasDoneStatus ? rawOptimizePercent : Math.min(99, rawOptimizePercent);
 
-    const performOptimize = async () => {
+    const performOptimize = async ({method: optMethod, maxIterations: optMaxIterations, grid: optRunGrid}: OptimizationSettings) => {
       const clickedAt = performance.now();
       const w = window as any;
       const hostWindow = getOptimizeHostWindow();
@@ -11465,7 +11484,7 @@ const collectLegacyCrossRays = async (
       }
     };
 
-    const runOptimize = async () => {
+    const runOptimize = async (settings: OptimizationSettings) => {
       if (primaryRun.current) return;
       primaryRun.current = true;
       const w = window as any;
@@ -11480,7 +11499,7 @@ const collectLegacyCrossRays = async (
       }));
       try {
         await clearOptimizerStop();
-        if (!w.__cooptOptimizeStopRequested) await performOptimize();
+        if (!w.__cooptOptimizeStopRequested) await performOptimize(settings);
       } catch (error) {
         setOptimizeState((prev: any) => ({ ...prev, status: 'error', phase: 'error', issue: String(error) }));
       } finally {
@@ -11499,6 +11518,16 @@ const collectLegacyCrossRays = async (
         setOptStopRequested(false);
         setOptRunning(false);
       }
+    };
+
+    const startOptimization = (overrides: Partial<OptimizationSettings> = {}) => {
+      if (primaryRun.current) throw new Error(uiText('Optimization is already running.'));
+      const settings = { method: optMethod, maxIterations: optMaxIterations, grid: optRunGrid, ...overrides };
+      setOptMethod(settings.method);
+      setOptMaxIterations(settings.maxIterations);
+      setOptRunGrid(settings.grid);
+      trackAnalysisRun(withOptimizerWorkerMode(() => runOptimize(settings)));
+      return settings;
     };
 
     const exportEscapeSnapshots = async () => {
@@ -11585,6 +11614,22 @@ const collectLegacyCrossRays = async (
 
     return (
       <div className="optimize-progress-page">
+        <OptimizerCommandEndpoint handle={request => {
+          if (request.action === 'run') {
+            const { method, maxIterations, grid } = startOptimization(request.options);
+            return 'OPT · ' + (method === 'kkt' ? 'AL + Gauss-Newton' : method.toUpperCase())
+              + ' · ' + uiText('Max iterations') + ' ' + maxIterations + ' · GRID ' + grid + ' × ' + grid;
+          }
+          if (request.action === 'stop') {
+            if (!primaryRun.current) return uiText('Optimization is idle.');
+            requestOptimizeStop();
+            return uiText('Optimizer stop requested.');
+          }
+          return 'OPT · ' + optimizeStatusLabel + ' · ' + uiText('Iteration') + ' '
+            + optimizeState.iterations + '/' + optMaxIterations + ' · ' + uiText('Score') + ' '
+            + (Number.isFinite(optimizeDisplayScore) ? optimizeDisplayScore : '-')
+            + (optimizeStateStatus === 'error' ? ' · ' + optimizeState.issue : '');
+        }} />
         <header className="optimize-progress-header">
           <div className="optimize-progress-heading">
             <h1>{uiText("Optimize Progress")}</h1>
@@ -11612,7 +11657,7 @@ const collectLegacyCrossRays = async (
         </header>
 
         <div className="optimize-progress-actions">
-          <button type="button" className="optimize-progress-button" disabled={optRunning} data-coopt-action="calculate" onClick={() => trackAnalysisRun(withOptimizerWorkerMode(runOptimize))}>{uiText("Run")}</button>
+          <button type="button" className="optimize-progress-button" disabled={optRunning} data-coopt-action="calculate" onClick={() => { if (!primaryRun.current) startOptimization(); }}>{uiText("Run")}</button>
           <button type="button" className="optimize-progress-button" disabled={!optRunning || optStopRequested} onClick={requestOptimizeStop}>{uiText("Stop")}</button>
           <button type="button" className="optimize-progress-button" disabled={optRunning} onClick={() => { void exportEscapeSnapshots(); }}>{uiText("Export Snapshots")}</button>
         </div>
@@ -12363,22 +12408,10 @@ const collectLegacyCrossRays = async (
             >
               {renderUsesOpticalSystem ? 'Rays / λ' : uiText("Rays")}
             </label>
-            <input
-              id="render-ray-count"
-              type="number"
-              min={renderUsesOpticalSystem ? 1 : 6}
-              step={1}
+            <LayoutRayCount
+              sequential={!renderUsesOpticalSystem}
               value={renderUsesOpticalSystem ? renderOpticalRayCount : renderRayCount}
-              onChange={(e) => {
-                const parsed = Number.parseInt(e.target.value, 10);
-                if (!Number.isFinite(parsed)) return;
-                if (renderUsesOpticalSystem) {
-                  setRenderOpticalRayCount(Math.max(1, parsed));
-                } else {
-                  setRenderRayCount(Math.max(6, parsed));
-                }
-              }}
-              style={{ width: 54, height: 27, fontSize: 12 }}
+              onChange={renderUsesOpticalSystem ? setRenderOpticalRayCount : setRenderRayCount}
             />
             {renderUsesOpticalSystem && (
               <>
@@ -14358,8 +14391,8 @@ const collectLegacyCrossRays = async (
   useEffect(() => {
     const wAny = window as any;
     const previousWriter = wAny.__cooptTextWindowWrite;
-    const nextWriter = (message: any) => {
-      appendSystemTextLine(message);
+    const nextWriter = (message: any, optimization?: SystemConsoleMessage['optimization']) => {
+      appendSystemTextLine(message, optimization);
     };
     wAny.__cooptTextWindowWrite = nextWriter;
     return () => {
@@ -15130,7 +15163,7 @@ const collectLegacyCrossRays = async (
                 />
                 <div id={`mdi-aux-${aux.id}`} className="win-mdi-content" hidden={aux.minimized} style={{ padding: 0 }}>
                   {isSystemConsoleWindow ? (
-                    <SystemConsole diagnosticLines={systemTextLines} onClearDiagnostics={() => setSystemTextLines([])} onLegacyCommand={runSystemTextCommand} onAnalysis={(value) => value === "render" ? openRenderMdiWindow() : openAnalysisMdiWindow(value)} onRequestOpen={focusSystemConsoleWindow} />
+                    <SystemConsole onOptimize={request => sendOptimizerCommand(request, openOptimizeMdiWindow)} diagnosticLines={systemTextLines} onClearDiagnostics={() => setSystemTextLines([])} onLegacyCommand={runSystemTextCommand} onAnalysis={(value) => value === "render" ? openRenderMdiWindow() : openAnalysisMdiWindow(value)} onRequestOpen={focusSystemConsoleWindow} />
                   ) : (
                     <iframe data-coopt-window={aux.id} title={uiText(aux.title)} src={aux.url} onLoad={(event) => syncCommandFrame(event.currentTarget)} onFocus={() => bringMdiAuxToFront(aux.id)} style={{ width: "100%", height: "100%", border: "none", background: "var(--ui-bg, #ffffff)" }}
                     />

@@ -2,6 +2,32 @@ import { test, expect } from '@playwright/test';
 import { Scene, LineSegments, LineBasicMaterial } from 'three';
 import { LayoutRayBatch } from '../optical/layout-ray-batch';
 
+import {layoutEntrancePlanes} from '../optical/layout-entrance-plane';
+
+test('layout starts lie in the chief-normal plane per field without changing any trace',()=>{
+  const ray=(objectIndex:number,type:string,dx:number,dy:number,x:number,y:number,z=0)=>({
+    objectIndex,type,rayPath:[{x:x-2*dx,y:y-2*dy,z:z-2},{x,y,z},{x:0,y:0,z:10}]
+  });
+  const rays=[ray(0,'upper_marginal',0,0,0,1),ray(1,'upper_marginal',.2,-.3,1,2),
+    ray(1,'chief',.2,-.3,0,0),ray(0,'chief',0,0,0,0),ray(1,'lower_marginal',.2,-.3,-1,-2,.5)];
+  const original=structuredClone(rays);
+  const project=layoutEntrancePlanes(rays,-20);
+  for(const r of rays) {
+    const path=project(r,r.rayPath);
+    const {x,y,z}=path[0];
+    if (r.objectIndex===0) expect(z).toBeCloseTo(-20,10);
+    else {
+      expect((x+4)*.2-(y-6)*.3+(z+20)).toBeCloseTo(0,10);
+      expect((path[1].x-x)/(path[1].z-z)).toBeCloseTo(.2,12);
+      expect((path[1].y-y)/(path[1].z-z)).toBeCloseTo(-.3,12);
+    }
+    expect(path[1]).toBe(r.rayPath[1]);
+    expect(path[2]).toBe(r.rayPath[2]);
+    expect(layoutEntrancePlanes(rays,null)(r,r.rayPath)).toBe(r.rayPath);
+  }
+  expect(rays).toEqual(original);
+});
+
 const path = (x: number) => [0, 2, 4].map(z => ({ x, y: z + 1, z }));
 
 test('optical ray batches keep individual paths, ordered colours and section coordinates', () => {

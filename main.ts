@@ -182,6 +182,7 @@ import { clearAllDrawing, showSpotDiagram, showThroughFocusSpotDiagram, showTran
 
 // THREE.js and OrbitControls imports
 import * as THREE from 'three';
+import { layoutEntrancePlanes } from './optical/layout-entrance-plane';
 import { LayoutRayBatch } from './optical/layout-ray-batch';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 
@@ -3985,21 +3986,6 @@ export {
     getWASMSystem
 };
 
-// Infinite-object trace origins depend on the aiming method and pupil sample.
-function layoutPathFromEntrancePlane<T extends { x: number; y: number; z: number }>(path: T[], planeZ: number | null): T[] {
-    if (planeZ === null || path.length < 2) return path;
-    const [start, hit] = path;
-    if (!start || !hit) return path;
-    const dz = hit.z - start.z;
-    if (start.z === planeZ || Math.abs(dz) < 1e-12) return path;
-    const distanceRatio = (planeZ - hit.z) / dz;
-    if (!Number.isFinite(distanceRatio) || distanceRatio >= 0) return path;
-    // Slide the display endpoint along the incident ray. Keep every surface hit.
-    const x = hit.x + distanceRatio * (hit.x - start.x);
-    const y = hit.y + distanceRatio * (hit.y - start.y);
-    return [{ ...start, x, y, z: planeZ }, ...path.slice(1)];
-}
-
 /**
  * Draw cross beam rays in the 3D scene (複数Object対応)
  */
@@ -4182,6 +4168,7 @@ function drawCrossBeamRays(tracedRays, targetScene, sectionAxis?: SectionAxis, p
             else obj.material.dispose();
         }
     });
+    const displayPath = layoutEntrancePlanes(tracedRays, entranceZ);
     const batch = new LayoutRayBatch(scene, projectSectionRays ? sectionAxis : undefined);
     const primaryUm = Number(window.getPrimaryWavelength?.());
     try {
@@ -4302,7 +4289,7 @@ function drawCrossBeamRays(tracedRays, targetScene, sectionAxis?: SectionAxis, p
             // Projection affects only the uploaded vertices, never the traced hits.
             const wave = Number(rayData.wavelengthUm ?? rayData.wavelength ?? rayData.originalRay?.wavelengthUm ??
                 rayData.originalRay?.wavelength ?? primaryUm);
-            batch.add(objectIdBase, index, layoutPathFromEntrancePlane(rayPath, entranceZ),
+            batch.add(objectIdBase, index, displayPath(rayData, rayPath),
                 wave > 0 ? (wave > 100 ? wave / 1000 : wave) : undefined);
         });
         batch.flush();

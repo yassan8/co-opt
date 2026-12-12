@@ -32,5 +32,12 @@ ANALYSIS spot-diagram</code></pre>
 <p>処方を編集する行と <code>EVAL</code> をまとめて実行すると、<code>EVAL</code> はその入力で確定した処方を使います。変更前後を比べる場合は、最初に <code>EVAL</code> を単独で実行し、処方を変更してからもう一度実行してください。</p>
 <p><code>HELP ANALYSIS</code> で解析名を一覧表示できます。<code>ANALYSIS</code> は解析画面を開く命令です。各画面での条件設定、計算開始、グラフの読み方はそれぞれの機能ページにあります。</p>
 <ul><li><a href="requirements.html#command-example">焦点距離を仕様値と照合する</a></li><li><a href="operand-aberration.html#command-example">視野別のスポットとMTFを比較する</a></li><li><a href="operand-wavefront.html#command-example">波面RMSとデフォーカスを調べる</a></li><li><a href="operand-dimensions.html#command-example">面の半径と間隔を確認する</a></li><li><a href="operand-route.html#command-example">測定光路と参照光路の差を求める</a></li></ul>
+<h2 id="opt">最適化</h2>
+<p>設計要件と変数を設定後、<code>OPT 10</code> で最適化画面を開き、最大10反復まで実行します。収束すれば途中で終了します。<code>OPT</code> だけなら画面の設定を使います。</p>
+<pre><code>OPT 10  # 最大10反復
+OPT 10 METHOD SQP GRID 32
+OPT STATUS
+OPT STOP</code></pre>
+<p>各行は単独で実行します。計算法は SQP（KKT-SQP）、AL（AL + Gauss-Newton）、LM、CD、GLOBAL-AL、GLOBAL-LM です。<code>OPT 10 AL</code> のように METHOD を省略できます。GRID は瞳の一辺の分割数（4以上の整数）です。指定した設定は画面にも反映され、次回も使われます。STATUS は進捗を表示し、STOP は停止を要求します。</p>
 <h2 id="s1-20">計算条件と入力の確認</h2>
 <ul><li><code>S1..2 SUR</code> で面列、<code>LIS</code> でレンズの条件を表示します。<code>S1 RDY 50</code> は第1面の曲率半径を50 mmに設定します。</li><li><code>OPTION PUPIL 64</code> で対応する波面・PSF・MTF・像シミュレーションの瞳サンプル数を64にそろえます。<code>OPTION PUPIL</code> で設定を確認し、<code>OPTION PUPIL AUTO</code> で解析別の既定値に戻します。</li><li>複数行は全行を検証してから反映します。エラーの行番号と引数を確認し、修正して再実行します。コマンド一覧は <code>HELP</code>、互換範囲は <code>COMPAT</code> で確認できます。</li></ul>

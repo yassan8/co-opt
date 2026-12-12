@@ -1,12 +1,12 @@
 import { expect, test } from '@playwright/test';
-import { readFileSync } from 'node:fs';
+import { expandedTriplet } from './expanded-triplet';
 import { exportProject } from './lens-sheet-helpers';
 
 test.use({ locale: 'ja-JP' });
 
 test('an open optimizer cannot reuse stale fields or overwrite the new ones', async ({ page }) => {
   test.setTimeout(100_000);
-  const triplet = JSON.parse(readFileSync('Examples/Cooke Triplet Start.json', 'utf8'));
+  const triplet = expandedTriplet();
   const previous = structuredClone(triplet);
   const config = previous.configurations.configurations[0];
   config.name = 'Previous';
@@ -84,7 +84,7 @@ for (const method of ['kkt-sqp', 'kkt']) test(`${method} optimize the unmodified
   const nav = page.getByRole('button', { name: 'ナビゲーターを開く', exact: true });
   if (await nav.count()) await nav.first().click();
   await page.locator('.win-tree-leaf').filter({ hasText: /^設計要件$/ }).click();
-  await page.waitForFunction(() => (window as any).systemRequirementsEditor?.getData().length === 27);
+  await page.waitForFunction(() => (window as any).systemRequirementsEditor?.getData().length === 4);
   await top.getByRole('button', { name: '最適化', exact: true }).click();
   const frame = page.frameLocator('iframe[src*="coopt_optimize_window"]');
   await expect(frame.locator('select[data-coopt-optimize-grid]')).toHaveValue('32');
@@ -105,12 +105,16 @@ for (const method of ['kkt-sqp', 'kkt']) test(`${method} optimize the unmodified
     const w = window as any;
     await w.__loadAllDataObjectIntoApp(model, { filename: 'optimized.json' });
     await w.systemRequirementsEditor.evaluateAndUpdateNow({ reason: 'reopen' });
-    return { heights: w.tableObject.getData().map((r: any) => r.yHeightAngle), req: w.systemRequirementsEditor.getData() };
+    return { heights: w.tableObject.getData().map((r: any) => r.yHeightAngle), req: w.systemRequirementsEditor.getData(),
+      cells:w.systemRequirementsEditor.getConditionResult(3).cells };
   }, saved);
   expect(evaluated.heights).toEqual(expected);
-  const spots = evaluated.req.filter((r: any) => r.sqpRole === 'objective');
+  const objectives = evaluated.req.filter((r: any) => r.sqpRole === 'objective');
+  expect(objectives).toMatchObject([{operand:'SPOT_SIZE_ANNULAR',fieldScope:'ALL',wavelengthScope:'ALL'}]);
+  const spots = evaluated.cells;
   expect(spots).toHaveLength(24);
   const rms = Math.sqrt(spots.reduce((s: number, r: any) => s + r.current ** 2, 0) / spots.length);
+  expect(rms).toBeCloseTo(objectives[0].current, 4);
   expect(rms).toBeCloseTo(score, 2);
   expect(rms).toBeLessThan(40);
   expect(Math.max(...spots.map((r: any) => r.current))).toBeLessThan(70);

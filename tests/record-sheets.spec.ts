@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Locator } from '@playwright/test';
+import { expandedTriplet } from './expanded-triplet';
 import { exportProject } from './lens-sheet-helpers';
 
 test.use({locale:'ja-JP'});
@@ -64,9 +65,8 @@ test('source and field sheets edit, drag and move complete records and save them
 test('change selected operands together without changing field or source, with one scrolling viewport', async({page})=>{
   await page.goto('./');
   page.on('dialog', d=>d.accept());
-  await page.getByRole('menubar').getByRole('button',{name:'ファイル', exact:true}).click();
-  await page.getByRole('menu').getByRole('button',{name:/^サンプル/}).click();
-  await page.getByRole('menu').getByRole('button',{name:'Cooke Triplet Start.json', exact:true}).click();
+  await page.waitForFunction(()=>typeof window.__loadAllDataObjectIntoApp==='function');
+  await page.evaluate(data=>window.__loadAllDataObjectIntoApp(data,{filename:'expanded.json'}),expandedTriplet());
   const grid=await openEditor(page,'設計要件');
   const cell=(r:number)=>grid.getByRole('gridcell',{name:r+' 要件',exact:true});
   const bulk=page.getByRole('combobox',{name:'要件を一括変更'});
