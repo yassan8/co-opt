@@ -3,6 +3,7 @@ import { compileSubsystemPaths } from '../../analysis/subsystem-interferometer';
 import { buildInterferometerTrace, interferometerIndex } from '../../analysis/interferometer-prescription-trace';
 import { generateRayLaunchCoordinates, type RayLaunchPattern } from '../../analysis/port-routed-trace';
 import { getActiveAnalysisSetId, type Configuration } from '../../data/table-configuration';
+import { displayColour, readPalette } from '../shared/optical-palette';
 import { subsystemColors, type OpticalSubsystem } from '../../data/optical-subsystems';
 
 export interface LayoutRaySampling { count:number; pattern:RayLaunchPattern }
@@ -68,8 +69,12 @@ export function buildSubsystemRays(config:Configuration, groups:OpticalSubsystem
     if(!positions?.length) continue;
     const geometry=new BufferGeometry();
     geometry.setAttribute('position',new Float32BufferAttribute(positions,3));
-    const lines=new LineSegments(geometry,new LineBasicMaterial({color:subsystemColors[i%subsystemColors.length]}));
-    lines.name=g.name;lines.userData={type:'subsystemRays',groupId:g.id};result.add(lines);
+    const original=subsystemColors[i%subsystemColors.length];
+    const um=wavelengthNm/1000;
+    const color=displayColour(readPalette('layout'),i,um) ?? original;
+    const lines=new LineSegments(geometry,new LineBasicMaterial({color}));
+    lines.name=g.name;lines.userData={type:'subsystemRays',groupId:g.id,opticalPalette:{slot:i,um,original}};
+    result.add(lines);
   }
   result.userData={wavelengthNm,launched,reached,routeCount:paths.length};
   return result;

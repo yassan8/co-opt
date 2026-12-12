@@ -1,3 +1,4 @@
+import { displayColour, readPalette } from '../src/shared/optical-palette';
 import { BufferAttribute, BufferGeometry, LineBasicMaterial, LineSegments, type Object3D } from 'three';
 
 // Object zero uses blue for the layout cross, red for ordinary numbered rays.
@@ -14,6 +15,23 @@ export function rayLineColor(objectId: string | number): number {
   return colors[hash % colors.length];
 }
 
+// Recolour existing ray batches without recomputing the optical system or
+// resetting the camera. Each batch retains its original material colour.
+export function updateRayPalette(host: any) {
+  const scene=host.scene ?? host.getScene?.();
+  const camera=host.camera ?? host.getCamera?.();
+  const renderer=host.renderer ?? host.getRenderer?.();
+  const mode=readPalette('layout');
+  scene?.traverse?.((line:any)=>{
+    const info=line.userData?.opticalPalette;
+    if (!info || !line.material?.color) return;
+    const colour=displayColour(mode,info.slot,info.um);
+    line.material.color.set(colour ?? info.original);
+  });
+  if (scene && camera) renderer?.render?.(scene,camera);
+}
+
+
 type Point = { x: number; y: number; z: number };
 type Path = { points: readonly Point[]; rayNumber: number };
 export type RaySpan = { start: number; count: number; rayNumber: number; objectId: string };
@@ -22,14 +40,16 @@ export type RaySpan = { start: number; count: number; rayNumber: number; objectI
  * overlapping fields or join the last point of one ray to the next ray. */
 export class LayoutRayBatch {
   private key = '';
+  private um?: number;
   private paths: Path[] = [];
   private capacity = 0;
 
   constructor(private readonly parent: Object3D, private readonly projection?: 'XZ' | 'YZ') {}
 
-  add(key: string, rayNumber: number, points: readonly Point[]) {
+  add(key: string, rayNumber: number, points: readonly Point[], wavelengthUm?: number) {
     if (points.length < 2) return;
-    if (this.key !== key) this.flush();
+    if (this.key !== key || this.um !== wavelengthUm) this.flush();
+    this.um = wavelengthUm;
     this.key = key;
     this.paths.push({ points, rayNumber });
     this.capacity += points.length;
@@ -65,13 +85,16 @@ export class LayoutRayBatch {
     const geometry = new BufferGeometry();
     geometry.setAttribute('position', new BufferAttribute(xyz.subarray(0, vertices * 3), 3));
     geometry.setIndex(new BufferAttribute(indices.subarray(0, end), 1));
+    const slot=Number(/-obj(\d+)$/.exec(this.key)?.[1] ?? 0);
+    const original=rayLineColor(this.key);
     const material = new LineBasicMaterial({
-      color: rayLineColor(this.key), linewidth: 2, depthTest: false, depthWrite: false,
+      color: displayColour(readPalette('layout'),slot,this.um) ?? original, linewidth: 2, depthTest: false, depthWrite: false,
     });
     const lines = new LineSegments(geometry, material);
     lines.renderOrder = 100000;
     lines.frustumCulled = false;
     lines.userData = {
+      opticalPalette: {slot, um:this.um, original},
       type: 'optical-ray', rayType: 'crossBeam', isRayLine: true, colorMode: 'object',
       objectId: raySpans[0].objectId, rayNumber: raySpans[0].rayNumber, raySpans,
     };

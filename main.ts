@@ -4183,6 +4183,7 @@ function drawCrossBeamRays(tracedRays, targetScene, sectionAxis?: SectionAxis, p
         }
     });
     const batch = new LayoutRayBatch(scene, projectSectionRays ? sectionAxis : undefined);
+    const primaryUm = Number(window.getPrimaryWavelength?.());
     try {
         const rawObjectIndices = tracedRays
             .map((rayData) => Number.parseInt(String(
@@ -4299,7 +4300,10 @@ function drawCrossBeamRays(tracedRays, targetScene, sectionAxis?: SectionAxis, p
                 objectIdBase = `cross-vertical-obj${normalizedColorSlot}`;
             }
             // Projection affects only the uploaded vertices, never the traced hits.
-            batch.add(objectIdBase, index, layoutPathFromEntrancePlane(rayPath, entranceZ));
+            const wave = Number(rayData.wavelengthUm ?? rayData.wavelength ?? rayData.originalRay?.wavelengthUm ??
+                rayData.originalRay?.wavelength ?? primaryUm);
+            batch.add(objectIdBase, index, layoutPathFromEntrancePlane(rayPath, entranceZ),
+                wave > 0 ? (wave > 100 ? wave / 1000 : wave) : undefined);
         });
         batch.flush();
     } catch (error) {

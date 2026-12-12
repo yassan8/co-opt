@@ -5320,7 +5320,7 @@ export interface FocusCut {
   backend: string; field: number[]; object: number[]; lines: FocusLine[];
 }
 
-export async function runChromaticFocus(
+export const runChromaticFocus = import.meta.env?.DEV ? async function (
   rows: any[], source: any[], objects: any[], grid: number, percent: number, zUm: number, yUm: number,
 ) {
   const primary = getPrimaryWavelengthUm(source, 0);
@@ -5346,7 +5346,7 @@ export async function runChromaticFocus(
   }));
   const points: FocusCut[] = await runPupilSweep(rows,source,fields,spectrum,[0],grid,false,{zUm,yUm});
   return {points,position: outer.position,percent,zUm,yUm,grid,primary};
-}
+} : undefined;
 
 export async function runPhysicalMtf(
   rows: any[], source: any[], fields: any[], spectrum: PhysicalSpectrum,

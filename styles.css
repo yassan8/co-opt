@@ -1532,6 +1532,14 @@ body.dark-mode #design-intent-add-block-type option {
     padding: 0;
 }
 
+.optical-palette { display:grid; gap:5px; padding:6px 0; color:inherit; font-size:12px; }
+.optical-palette label { display:flex; flex-wrap:wrap; gap:6px; justify-content:space-between; align-items:center; }
+.optical-palette select { font:inherit; min-height:28px; padding:3px 6px; background:var(--ui-panel,#fff); color:inherit; border:1px solid #94a3b880; border-radius:5px; min-width:156px; max-width:100%; }
+.optical-palette-preview { display:flex; gap:3px; height:7px; }
+.optical-palette-preview i { flex:1; border-radius:2px; }
+.optical-palette small { font:inherit; font-size:11px; opacity:.85; }
+.render-surface-colors-panel .optical-palette { margin:1px 10px 5px; flex:none; }
+
 .render-surface-colors-header {
     display: flex;
     align-items: center;

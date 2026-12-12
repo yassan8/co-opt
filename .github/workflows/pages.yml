@@ -69,6 +69,8 @@ jobs:
         run: npm run test:glass
 
       - name: Build Rust-WASM
+        env:
+          COOPT_PAGES: "1"
         run: bash scripts/build-rust-wasm.sh
 
       - name: Build GitHub Pages app

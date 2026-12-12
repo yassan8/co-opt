@@ -81,7 +81,7 @@ pub(crate) fn evaluate(
         return Err("Invalid field direction".into());
     }
     t = [t[0] / norm, t[1] / norm];
-    let section = if options["section"].is_object() {
+    let section = if super::ENABLE_FOCUS_SECTION && options["section"].is_object() {
         Some(super::focus_section::Section::new(
             &options["section"],
             chief,

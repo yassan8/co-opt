@@ -1,6 +1,8 @@
 #![recursion_limit = "512"]
 
 mod pupil_transfer;
+// Keep the experimental through-focus map in the local build only.
+const ENABLE_FOCUS_SECTION: bool = option_env!("COOPT_PAGES").is_none();
 mod focus_section;
 mod physical_mtf;
 mod optimizer_spot;
@@ -12927,6 +12929,9 @@ fn run_native_opd_map_value_with_rows(
         }
         let mut options=options.clone();
         if options["section"].is_object() {
+            if !ENABLE_FOCUS_SECTION {
+                return Err(JsValue::from_str("Unsupported pupil calculation"));
+            }
             let state=chief_prev_state.ok_or_else(|| JsValue::from_str("Missing chief direction"))?;
             let k=target_surface_index*9;
             let inv=&packed_target.row_inv_rots[k..k+9];

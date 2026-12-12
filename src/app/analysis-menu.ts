@@ -13,7 +13,7 @@ export const WIN_ANALYSIS_GROUPS = [
       { value: 'spherical-aberration', label: 'Spherical Aberration' },
       { value: 'astigmatism', label: 'Astigmatism' },
       { value: 'magnification-chromatic-aberration', label: 'Lateral Chromatic Aberration' },
-      { value: 'chromatic-focus', label: 'Chromatic Aberration Map' },
+      ...(import.meta.env?.DEV ? [{ value: 'chromatic-focus', label: 'Chromatic Aberration Map' }] : []),
       { value: 'transverse-aberration', label: 'Transverse Aberration' },
       { value: 'integrated-aberration', label: 'Integrated Aberration' },
       { value: 'opd-fan', label: 'OPD Fan', beta: true },
