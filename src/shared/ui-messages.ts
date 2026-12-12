@@ -4,7 +4,6 @@ export const uiMessages: Record<string, string> = {
   "Chromatic Aberration Map": "色収差マップ",
   "Lateral Chromatic Aberration Map": "倍率色収差マップ",
   "Axial Chromatic Aberration Map": "軸上色収差マップ",
-  "Lens Atlas, figures 8 and 9": "さんしょううおのレンズ図鑑（図8・9）",
   "Field (%)": "視野位置 (%)",
   "Focus ± (mm)": "ピント範囲 ± (mm)",
   "Position ± (µm)": "像面の範囲 ± (µm)",

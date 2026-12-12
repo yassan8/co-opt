@@ -35,10 +35,9 @@ test('Chromatic focus compares two physical through-focus sections with one comm
   await expect(frame.getByRole('img', {name:'倍率色収差マップ'})).toBeVisible();
   await expect(frame.getByRole('img', {name:'軸上色収差マップ'})).toBeVisible();
   const credit = frame.locator('footer.ca-credit');
-  await expect(credit).toContainText('Inspired by @OptSalamander');
+  await expect(credit).toHaveText('Inspired by @OptSalamander');
   await expect(credit.getByRole('link',{name:'@OptSalamander'})).toHaveAttribute('href','https://x.com/OptSalamander');
-  await expect(credit.getByRole('link',{name:/さんしょううおのレンズ図鑑/})).toHaveAttribute('href',
-    'https://salamander-optics.com/ja/atlas/wo2019-220618-example09p/#color');
+  await expect(credit.getByRole('link')).toHaveCount(1);
   await expect(credit).toBeInViewport();
   const [edge,axis]=await frame.evaluate(()=>(window as any).last);
   expect(edge.backend).toBe('rust-focus-section');
