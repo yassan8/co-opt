@@ -113,6 +113,8 @@ pub(super) fn calculate(req: &Value) -> Result<Value, String> {
     let mut lines = Vec::new();
     let mut sum = 0.;
     let mut centre = None;
+    let section = spec["section"].is_object();
+    let mut config = spec["section"].clone();
     for line in spec["lines"].as_array().ok_or("Missing spectrum")? {
         let wavelength = number(&line["wavelength"])?;
         let weight = number(&line["weight"])?;
@@ -120,11 +122,14 @@ pub(super) fn calculate(req: &Value) -> Result<Value, String> {
             return Err("Invalid MTF spectrum".into());
         }
         let optics = rows(line)?;
+        if section && lines.is_empty() && wavelength != number(&spec["reference"]["wavelength"])? {
+            return Err("Start with the reference wavelength".into());
+        }
         let input = json!({"objectRows":[field],"objectIndex":0,"surfaceIndex":image,
             "gridSize":spec["grid"],"wavelengthUm":wavelength,"aimPupilSamplesToStop":true,
             "pupilSamplingMode":"stop","resolveImageHeightChiefRayInRuntime":true,
             "pupilTransfer":{"method":"diffraction","frequencies":frequencies,"direction":dir,
-                "removeDefocus":spec["removeDefocus"],"validateCoverage":true}});
+                "removeDefocus":spec["removeDefocus"],"section":config,"validateCoverage":true}});
         let part = run_native_opd_map_value_with_rows(&input, Some(&optics), None).map_err(
             |e: JsValue| {
                 e.as_string()
@@ -137,6 +142,14 @@ pub(super) fn calculate(req: &Value) -> Result<Value, String> {
             && distance(chief, target) > AIM_TOLERANCE_MM
         {
             return Err("Chief missed the requested image height".into());
+        }
+        if section {
+            config["reference"] = part["reference"].clone();
+            let mut section_line = part;
+            section_line["wavelengthUm"] = json!(wavelength);
+            section_line["weight"] = json!(weight);
+            lines.push(section_line);
+            continue;
         }
         let origin = centre.get_or_insert(chief);
         let delta = [chief[0] - origin[0], chief[1] - origin[1]];
@@ -155,6 +168,12 @@ pub(super) fn calculate(req: &Value) -> Result<Value, String> {
         sum += weight;
         lines.push(json!({"wavelengthUm":wavelength,"chief":chief,"mtf":mono,
             "hits":part["hits"],"samples":part["samples"],"pupilBox":part["pupilBox"]}));
+    }
+    if section && !lines.is_empty() {
+        return Ok(
+            json!({"backend":"rust-focus-section","field":target,"object":point,
+            "referenceHit":reference_hit,"lines":lines}),
+        );
     }
     if sum <= 0. {
         return Err("Missing MTF spectrum".into());

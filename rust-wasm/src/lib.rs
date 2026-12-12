@@ -1,6 +1,7 @@
 #![recursion_limit = "512"]
 
 mod pupil_transfer;
+mod focus_section;
 mod physical_mtf;
 mod optimizer_spot;
 mod optimizer_loop;
@@ -12924,7 +12925,19 @@ fn run_native_opd_map_value_with_rows(
         if options["removeDefocus"] == true {
             pupil_transfer::remove_defocus(&mut samples).map_err(|e| JsValue::from_str(&e))?;
         }
-        let mut response=pupil_transfer::evaluate(&samples,grid_size,[chief[0],chief[1]],wavelength_um,options)
+        let mut options=options.clone();
+        if options["section"].is_object() {
+            let state=chief_prev_state.ok_or_else(|| JsValue::from_str("Missing chief direction"))?;
+            let k=target_surface_index*9;
+            let inv=&packed_target.row_inv_rots[k..k+9];
+            let local=mul_mat3_vec3(
+                &[inv[0],inv[1],inv[2],inv[3],inv[4],inv[5],inv[6],inv[7],inv[8]],
+                [state[5],state[6],state[7]],
+            );
+            options["section"]["axis"]=serde_json::json!(local);
+            options["section"]["index"]=serde_json::json!(image_space_n);
+        }
+        let mut response=pupil_transfer::evaluate(&samples,grid_size,[chief[0],chief[1]],wavelength_um,&options)
             .map_err(|message| JsValue::from_str(&message))?;
         response["pupilBox"] = serde_json::json!(transfer_box);
         response["solvedAngle"]=serde_json::json!([chief_start_dir[3],chief_start_dir[4],chief_start_dir[5]]);

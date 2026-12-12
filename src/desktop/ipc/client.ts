@@ -5312,10 +5312,53 @@ type MtfPoint = {
 
 // Frequency sweeps and field sweeps differ only in which axis is plotted.
 // Solve the field once per point in Rust and preserve that object for all colours.
+export interface FocusLine {
+  width: number; height: number; intensity: number[]; wavelengthUm: number; weight: number;
+  chief: number[]; peak: number[]; reference: number[]; hits: number; samples: number;
+}
+export interface FocusCut {
+  backend: string; field: number[]; object: number[]; lines: FocusLine[];
+}
+
+export async function runChromaticFocus(
+  rows: any[], source: any[], objects: any[], grid: number, percent: number, zUm: number, yUm: number,
+) {
+  const primary = getPrimaryWavelengthUm(source, 0);
+  const spectrum = source.map(row => ({
+    wavelength: Number(row.wavelength),
+    weight: row.weight == null || row.weight === '' ? 1 : Number(row.weight),
+  })).filter(s => s.wavelength > 0 && s.weight > 0 && Number.isFinite(s.weight + s.wavelength));
+  if (new Set(spectrum.map(s => s.wavelength)).size < 2) throw new Error('Choose at least two wavelengths with positive weights.');
+  if (!spectrum.some(s => s.wavelength === primary)) throw new Error('Set a positive weight for the reference wavelength.');
+  spectrum.sort((a,b) => Number(b.wavelength === primary) - Number(a.wavelength === primary));
+  const candidates = objects.map(row => {
+    const target = row?.__cooptImageHeightTarget;
+    const tag = String(row?.__cooptOriginalPosition ?? row?.position ?? row?.object ?? row?.objectType ?? '').toLowerCase();
+    const position = target || tag.includes('imageheight') ? 'ImageHeight' : tag.includes('angle') ? 'Angle' : 'Rectangle';
+    const [x,y] = ['x','y'].map(k => Number(target?.[k] ?? row?.[k+'HeightAngle'] ?? row?.['object '+k] ?? row?.[k+'Height'] ?? row?.[k] ?? 0));
+    return { position, x, y, length: Math.hypot(x,y) };
+  }).filter(p => Number.isFinite(p.length)).sort((a,b) => b.length - a.length);
+  const outer = candidates[0] ?? { position:'Angle', x:0, y:0, length:0 };
+  if (candidates.some(p => p.length > 0 && p.position !== outer.position)) throw new Error('Use one field coordinate type.');
+  if (!(percent > 0 && percent <= 100 && zUm > 0 && yUm > 0 && Number.isFinite(yUm+zUm))) throw new Error('Invalid focus range');
+  const fields = (outer.length ? [percent/100,0] : [0]).map(k => ({
+    position: outer.position, xHeightAngle: outer.x*k, yHeightAngle: outer.y*k,
+  }));
+  const points: FocusCut[] = await runPupilSweep(rows,source,fields,spectrum,[0],grid,false,{zUm,yUm});
+  return {points,position: outer.position,percent,zUm,yUm,grid,primary};
+}
+
 export async function runPhysicalMtf(
   rows: any[], source: any[], fields: any[], spectrum: PhysicalSpectrum,
   frequencies: number[], grid: number, removeDefocus: boolean,
 ): Promise<MtfPoint[]> {
+  return runPupilSweep(rows,source,fields,spectrum,frequencies,grid,removeDefocus);
+}
+
+async function runPupilSweep(
+  rows: any[], source: any[], fields: any[], spectrum: PhysicalSpectrum,
+  frequencies: number[], grid: number, removeDefocus: boolean, section?: {zUm:number; yUm:number},
+) {
   if (!fields.length || !spectrum.length || rows.length < 2 || !frequencies.length ||
       !frequencies.every(f => Number.isFinite(f) && f >= 0) || !Number.isInteger(grid) || grid < 4) {
     throw new Error("Invalid MTF input");
@@ -5337,12 +5380,19 @@ export async function runPhysicalMtf(
   const resolve = (wavelength: number) => ({ wavelength, rows: enrichRowsWithResolvedRindex(rows, wavelength) });
   const physicalMtf = {
     reference: resolve(primary), lines: spectrum.map(s => ({ ...resolve(s.wavelength), weight: s.weight })),
-    surface: rows.length - 1, infinite, grid, frequencies, removeDefocus,
+    surface: rows.length - 1, infinite, grid, frequencies, removeDefocus, section,
   };
   const { results } = await runMtfBatchViaWasmWorkerPool({ shared: { physicalMtf }, jobs, forceWorker: true });
   const byIndex = new Map<number, any>(results.map((r: any) => [r.meta?.fieldIndex ?? r.jobIndex, r]));
   return jobs.map((job, i) => {
     const p = byIndex.get(i);
+    if (section) {
+      if (p?.backend !== 'rust-focus-section' || p.lines?.length !== spectrum.length ||
+          !p.lines.every((line: FocusLine) => line.intensity?.length === line.width*line.height)) {
+        throw new Error(p?.error || 'Invalid transmitted pupil');
+      }
+      return p;
+    }
     if (p?.backend !== "rust-physical-pupil" || p.lines?.length !== spectrum.length ||
         ![p.tangential,p.sagittal,p.idealTangential,p.idealSagittal].every(a =>
           Array.isArray(a) && a.length === frequencies.length && a.every(Number.isFinite))) {
