@@ -22,6 +22,31 @@ fn dot(a: [f64; 2], b: [f64; 2]) -> f64 {
     a[0] * b[0] + a[1] * b[1]
 }
 
+/// Least squares P/T/D in direction-cosine coordinates on the transmitted pupil.
+pub(crate) fn remove_defocus(samples: &mut [Option<Sample>]) -> Result<(), String> {
+    let mut normal = vec![vec![0.; 4]; 4];
+    let mut rhs = vec![0.; 4];
+    let basis = |[x, y]: [f64; 2]| [1., x, y, x * x + y * y];
+    for s in samples.iter().flatten() {
+        let a = basis(s.angular);
+        for i in 0..4 {
+            rhs[i] += a[i] * s.phase;
+            for j in 0..4 {
+                normal[i][j] += a[i] * a[j];
+            }
+        }
+    }
+    let c = super::solve_linear(normal, rhs).ok_or("Insufficient pupil for defocus removal")?;
+    for s in samples.iter_mut().flatten() {
+        s.phase -= basis(s.angular)
+            .iter()
+            .zip(&c)
+            .map(|(a, b)| a * b)
+            .sum::<f64>();
+    }
+    Ok(())
+}
+
 pub(crate) fn evaluate(
     samples: &[Option<Sample>],
     n: usize,
@@ -33,6 +58,16 @@ pub(crate) fn evaluate(
         .map_err(|_| "Expected frequencies in lp/mm")?;
     if freqs.is_empty() || freqs.iter().any(|&f| !f.is_finite() || f < 0.) {
         return Err("Invalid spatial frequencies".into());
+    }
+    let hits = samples.iter().flatten().count();
+    // The bounding box is already fitted to the illuminated rays. A few
+    // isolated hits cannot support a 2-D correlation, even at zero frequency.
+    if options["validateCoverage"] == true && (hits < 16 || hits * 20 < samples.len()) {
+        return Err(format!(
+            "Insufficient transmitted pupil: {}/{} rays",
+            hits,
+            samples.len()
+        ));
     }
     let geometric = match options["method"].as_str() {
         Some("geometric") => true,
@@ -197,12 +232,33 @@ pub(crate) fn evaluate(
         }
         axes.push(json!({"real":re,"imag":im,"ideal":ideal}));
     }
-    Ok(json!({"axes":axes,"chief":chief,"direction":t}))
+    Ok(json!({"axes":axes,"chief":chief,"direction":t,"hits":hits,"samples":samples.len()}))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reject_sparse_mtf_instead_of_plotting_a_curve() {
+        let mut samples = vec![None; 32 * 32];
+        for i in 0..12 {
+            samples[i] = Some(Sample {
+                entrance: [0., 0.],
+                angular: [0., 0.],
+                hit: [0., 0.],
+                phase: 0.,
+            });
+        }
+        let result = evaluate(
+            &samples,
+            32,
+            [0., 0.],
+            0.55,
+            &json!({"method":"diffraction","frequencies":[10.],"direction":[0.,1.],"validateCoverage":true}),
+        );
+        assert!(result.unwrap_err().contains("12/1024"));
+    }
+
     #[test]
     fn circular_pupil_matches_incoherent_diffraction_limit() {
         let n = 129;

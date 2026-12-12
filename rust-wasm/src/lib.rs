@@ -1,6 +1,7 @@
 #![recursion_limit = "512"]
 
 mod pupil_transfer;
+mod physical_mtf;
 mod optimizer_spot;
 mod optimizer_loop;
 mod requirements;
@@ -9172,6 +9173,23 @@ pub fn solve_image_height_pair_exact_with_rows(
     }
 
     let rows: Vec<Value> = rows_raw.iter().map(normalize_coord_trans_row).collect();
+    solve_exact_field(
+        &rows, image_surface_index, wavelength_um, conjugate_mode,
+        target_x, target_y, initial_x, initial_y,
+    )
+}
+
+fn solve_exact_field(
+    rows: &[Value],
+    image_surface_index: usize,
+    wavelength_um: f64,
+    conjugate_mode: i32,
+    target_x: f64,
+    target_y: f64,
+    initial_x: f64,
+    initial_y: f64,
+) -> Vec<f64> {
+    let mut out = vec![0.0_f64; 6];
     let target_surface_index = image_surface_index.min(rows.len().saturating_sub(1));
     let stop_surface_index = find_stop_surface_index(&rows).min(rows.len().saturating_sub(1));
     let wavelength = if wavelength_um.is_finite() && wavelength_um > 0.0 {
@@ -12902,8 +12920,13 @@ fn run_native_opd_map_value_with_rows(
 
     if let (Some(samples),Some(options))=(transfer_samples,transfer_options) {
         let chief=chief_image_local_point.ok_or_else(|| JsValue::from_str("No chief image point for MTF"))?;
+        let mut samples = samples;
+        if options["removeDefocus"] == true {
+            pupil_transfer::remove_defocus(&mut samples).map_err(|e| JsValue::from_str(&e))?;
+        }
         let mut response=pupil_transfer::evaluate(&samples,grid_size,[chief[0],chief[1]],wavelength_um,options)
             .map_err(|message| JsValue::from_str(&message))?;
+        response["pupilBox"] = serde_json::json!(transfer_box);
         response["solvedAngle"]=serde_json::json!([chief_start_dir[3],chief_start_dir[4],chief_start_dir[5]]);
         return Ok(response);
     }
@@ -17713,6 +17736,10 @@ fn run_native_opd_psf_mtf_value_with_rows(
     normalized_optical_rows: Option<&[Value]>,
     shared_packed_meta: Option<&PackedMeta>,
 ) -> Result<Value, JsValue> {
+    if req.get("physicalMtf").is_some() {
+        // An invalid field is an explicit result; never retry it with a different pupil.
+        return Ok(physical_mtf::calculate(req).unwrap_or_else(|error| serde_json::json!({"error":error})));
+    }
     let slim_results = req
         .get("slimResults")
         .or_else(|| req.get("compactResults"))

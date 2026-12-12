@@ -948,6 +948,7 @@ export interface NativeFieldMtfPointDiagnostic {
 }
 
 export interface NativeFieldMtfMapRequest {
+  weights?: number[];
   jobId?: string;
   opticalSystemRows: unknown[];
   sourceRows?: unknown[];
@@ -974,6 +975,7 @@ export interface NativeFieldMtfMapRequest {
 }
 
 export interface NativeFieldMtfMapResponse {
+  points?: Array<{ tangential: number[]; sagittal: number[] }>;
   backend: string;
   xAxis: number[];
   axisMode: "angle" | "height" | string;
