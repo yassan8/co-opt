@@ -79,3 +79,28 @@ test('published samples load sequentially, retain eight image heights and round-
     }
   }
 });
+
+test('opening a file while the lens table mounts waits for its renderer', async ({page})=>{
+  const errors:string[]=[];
+  page.on('pageerror', e=>errors.push(e.message));
+  page.on('dialog', d=>d.accept());
+  await page.goto('./',{waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>window.getWASMSystem?.()?.isWASMReady && typeof window.__loadAllDataObjectIntoApp==='function');
+  const nav=page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
+  if(await nav.count()) await nav.first().click();
+  await page.locator('.win-tree-leaf').filter({hasText:/^設計意図$/}).click();
+  const lens=page.getByRole('region',{name:'レンズデータエディタ',exact:true});
+  await expect(lens).toBeVisible();
+  await page.getByRole('menubar').getByRole('button',{name:'ファイル',exact:true}).click();
+  const chooser=page.waitForEvent('filechooser');
+  await page.getByRole('menu').getByRole('button',{name:'開く…',exact:true}).click();
+  await (await chooser).setFiles('Examples/'+samples.find(s=>s.name.startsWith('US383'))!.name);
+  const rows=lens.locator('tr[data-subsystem-surface]');
+  await expect(rows).toHaveCount(17);
+  await expect(rows.nth(1)).toContainText('1.6253');
+  await expect(rows.nth(9)).toContainText('ストップ面');
+  const saved=await exportProject(page);
+  expect(saved.configurations.configurations[0].opticalSubsystems[0].rows).toHaveLength(17);
+  expect(saved.object).toHaveLength(8);
+  expect(errors).toEqual([]);
+});
