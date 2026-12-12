@@ -139,9 +139,6 @@ export default function ChromaticFocusPage() {
     </main>
     <footer className="ca-credit">
       <span>Inspired by <a href="https://x.com/OptSalamander" target="_blank" rel="noopener noreferrer">@OptSalamander</a></span>
-      <a href="https://salamander-optics.com/ja/atlas/wo2019-220618-example09p/#color" target="_blank" rel="noopener noreferrer">
-        {t('Lens Atlas, figures 8 and 9')}
-      </a>
     </footer>
   </div>;
 }
