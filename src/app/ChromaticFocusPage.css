@@ -1,0 +1,30 @@
+.ca-page .analysis-window-commandbar { flex-wrap:wrap; flex:none; border:0; border-bottom:1px solid #dce2ea; margin:0; min-width:0; }
+.ca-page .analysis-window-field { flex:0 1 132px; min-width:100px; }
+.ca-page .analysis-window-field input { width:100%; box-sizing:border-box; }
+.ca-page main { overflow:auto; flex:1; padding:10px; font-size:12px; font-variant-numeric:tabular-nums; }
+.ca-credit { display:flex; flex:none; flex-wrap:wrap; justify-content:center; gap:2px 12px; padding:3px 14px 9px; color:#50617a; font-size:12px; line-height:16px; }
+.ca-credit a { color:#315e91; text-decoration:underline; text-decoration-color:#a7bdd4; text-underline-offset:2px; }
+.ca-credit a:hover,.ca-credit a:focus-visible { color:#1549ae; text-decoration-color:currentColor; }
+.ca-panels { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.ca-panels article { background:white; border:1px solid #d9e1ec; border-radius:6px; padding:10px 12px; min-width:0; }
+.ca-panels header,.ca-info,.ca-info label { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; }
+.ca-panels header strong { font-size:14px; }
+.ca-info,.ca-panels header span,.ca-empty { color:#50617a; }
+.ca-empty { text-align:center; padding:50px 0; }
+.ca-info { margin:0 2px 10px; }
+.ca-info input { width:96px; }
+.ca-frame { position:relative; padding:16px 14px 16px 49px; font-size:11px; }
+.ca-plot { position:relative; }
+.ca-plot canvas { display:block; width:100%; aspect-ratio:1.55; height:auto; background:#000; cursor:crosshair; }
+.ca-plot output { position:absolute; pointer-events:none; top:5px; left:7px; color:white; background:#101929bc; padding:3px 7px; }
+.ca-xtick,.ca-ytick { position:absolute; white-space:nowrap; }
+.ca-xtick { top:calc(100% + 4px); transform:translateX(-50%); }
+.ca-ytick { right:calc(100% + 6px); transform:translateY(-50%); }
+.ca-x { text-align:center; margin-top:24px; }
+.ca-y { position:absolute; left:0; top:calc(50% - 18px); writing-mode:vertical-lr; transform:translateY(-50%) rotate(180deg); }
+.ca-panels table { width:100%; border-collapse:collapse; font-size:12px; }
+.ca-panels th,.ca-panels td { border-top:1px solid #e3e9ef; text-align:right; padding:5px; }
+.ca-panels th { background:#f5f8fb; color:#50617a; font-size:11px; font-weight:500; }
+.ca-panels :is(th,td):first-child { text-align:left; }
+.ca-panels i { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:5px; box-shadow:inset 0 0 0 1px #0002; }
+@media (max-width:740px) { .ca-panels { grid-template-columns:1fr; } }

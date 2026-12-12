@@ -81,6 +81,32 @@ pub(crate) fn evaluate(
         return Err("Invalid field direction".into());
     }
     t = [t[0] / norm, t[1] / norm];
+    let section = if options["section"].is_object() {
+        Some(super::focus_section::Section::new(
+            &options["section"],
+            chief,
+            t,
+            wave,
+        )?)
+    } else {
+        None
+    };
+    let rotated;
+    let samples = if section.is_some() {
+        rotated = samples
+            .iter()
+            .map(|p| {
+                p.map(|mut s| {
+                    let [x, y] = s.angular;
+                    s.angular = [x * t[1] - y * t[0], x * t[0] + y * t[1]];
+                    s
+                })
+            })
+            .collect::<Vec<_>>();
+        rotated.as_slice()
+    } else {
+        samples
+    };
     let mut min = [f64::INFINITY; 2];
     let mut max = [f64::NEG_INFINITY; 2];
     for p in samples.iter().flatten() {
@@ -89,9 +115,14 @@ pub(crate) fn evaluate(
             max[k] = max[k].max(p.angular[k]);
         }
     }
+    let mesh = if let Some(s) = &section {
+        s.mesh(min, max, n)?
+    } else {
+        n
+    };
     let step = [
-        (max[0] - min[0]) / (n - 1) as f64,
-        (max[1] - min[1]) / (n - 1) as f64,
+        (max[0] - min[0]) / (mesh - 1) as f64,
+        (max[1] - min[1]) / (mesh - 1) as f64,
     ];
     if step.iter().any(|v| !v.is_finite() || *v <= 0.) {
         return Err("Insufficient transmitted pupil".into());
@@ -100,7 +131,7 @@ pub(crate) fn evaluate(
     let mut pupil = if geometric {
         Vec::new()
     } else {
-        vec![C::default(); n * n]
+        vec![C::default(); mesh * mesh]
     };
     for row in 0..n - 1 {
         for col in 0..n - 1 {
@@ -142,7 +173,7 @@ pub(crate) fn evaluate(
                 let bounds = |k: usize| {
                     (
                         pa[k].min(qa[k]).min(ra[k]).ceil().max(0.) as usize,
-                        pa[k].max(qa[k]).max(ra[k]).floor().min((n - 1) as f64) as usize,
+                        pa[k].max(qa[k]).max(ra[k]).floor().min((mesh - 1) as f64) as usize,
                     )
                 };
                 let (x0, x1) = bounds(0);
@@ -154,7 +185,7 @@ pub(crate) fn evaluate(
                         let c = cross(e, offset) / det;
                         if b >= -1e-9 && c >= -1e-9 && b + c <= 1. + 1e-9 {
                             let phase = p.phase + b * (q.phase - p.phase) + c * (r.phase - p.phase);
-                            pupil[y * n + x] = C::from_polar(1., TAU * phase);
+                            pupil[y * mesh + x] = C::from_polar(1., TAU * phase);
                         }
                     }
                 }
@@ -168,6 +199,13 @@ pub(crate) fn evaluate(
     };
     if dc <= 0. {
         return Err("Empty transmitted pupil".into());
+    }
+    if let Some(s) = section {
+        let mut out = s.render(pupil, mesh, min, step, dc)?;
+        out["chief"] = json!(chief);
+        out["hits"] = json!(hits);
+        out["samples"] = json!(samples.len());
+        return Ok(out);
     }
     let mut cache: HashMap<(isize, isize), (C, f64)> = HashMap::new();
     let mut correlation = |dx: isize, dy: isize| -> (C, f64) {

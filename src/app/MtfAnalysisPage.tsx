@@ -1,6 +1,6 @@
 import { analysisProgress } from '../shared/analysis-language';
 import { recordAnalysisResult, trackAnalysisRun } from '../shared/analysis-result';
-import { primaryTraceRows } from '../../data/optical-subsystems';
+import { safeCall, getWindowCandidates, getRowsFromWindow, getBestAnalysisWindow } from './analysis-rows';
 import { uiText, analysisChoice } from '../shared/ui-language';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { runNativeFieldMtfMap, runPhysicalMtf } from '../../src/desktop/ipc/client.ts';
@@ -27,98 +27,6 @@ const formatAnalysisProgress = (label: 'Through-Focus MTF' | 'Field MTF', messag
 interface WlOption { value: string; label: string; }
 interface ObjOption { value: string; label: string; }
 type MtfMethodOption = 'hopkins-tcc' | 'legacy-otf-axis';
-
-// ─── Utility helpers (mirror the popup inline scripts) ────────────────────────
-
-function safeCall<T>(fn: () => T, fallback: T): T {
-  try { return fn(); } catch (_) { return fallback; }
-}
-
-function getWindowCandidates(): any[] {
-  const candidates: any[] = [window as any];
-  try {
-    const opener = (window as any).opener as any;
-    if (opener && !opener.closed && opener !== window) candidates.push(opener);
-  } catch (_) {}
-  return candidates;
-}
-
-function getRowsFromWindow(w: any): { opticalSystemRows: any[]; sourceRows: any[]; objectRows: any[] } {
-  if (!w) return { opticalSystemRows: [], sourceRows: [], objectRows: [] };
-  let opticalSystemRows = typeof w.getOpticalSystemRows === 'function'
-    ? safeCall(() => w.getOpticalSystemRows(w.tableOpticalSystem), [])
-    : [];
-  const sourceRows = typeof w.getSourceRows === 'function'
-    ? safeCall(() => w.getSourceRows(w.tableSource), [])
-    : [];
-  let objectRows = typeof w.getObjectRows === 'function'
-    ? safeCall(() => w.getObjectRows(w.tableObject), [])
-    : [];
-
-  try {
-    let activeConfig: any = null;
-    if (typeof w.getActiveConfiguration === 'function') {
-      activeConfig = safeCall(() => w.getActiveConfiguration(), null);
-    }
-    if (!activeConfig && typeof w.loadSystemConfigurations === 'function') {
-      const all = safeCall(() => w.loadSystemConfigurations(), null as any);
-      const activeId = Number(all?.activeConfigId);
-      const list = Array.isArray(all?.configurations) ? all.configurations : [];
-      if (Number.isFinite(activeId)) {
-        activeConfig = list.find((cfg: any) => Number(cfg?.id) === activeId) || null;
-      }
-      if (!activeConfig && list.length > 0) {
-        activeConfig = list[0];
-      }
-    }
-
-    if (activeConfig) {
-      let snapshotOpticalRows = Array.isArray(activeConfig?.opticalSystem)
-        ? activeConfig.opticalSystem.map((row: any) => (row && typeof row === 'object') ? { ...row } : row)
-        : [];
-      snapshotOpticalRows = primaryTraceRows(activeConfig) ?? snapshotOpticalRows;
-      const snapshotObjectRows = Array.isArray(activeConfig?.object)
-        ? activeConfig.object.map((row: any) => (row && typeof row === 'object') ? { ...row } : row)
-        : [];
-      if (snapshotOpticalRows.length > 0) opticalSystemRows = snapshotOpticalRows;
-      if (snapshotObjectRows.length > 0 && (!Array.isArray(objectRows) || objectRows.length === 0)) {
-        objectRows = snapshotObjectRows;
-      }
-    }
-  } catch (_) {}
-
-  if ((!Array.isArray(objectRows) || objectRows.length === 0) && w?.tableObject && Array.isArray(w.tableObject.data) && w.tableObject.data.length > 0) {
-    objectRows = w.tableObject.data;
-  }
-
-  if (!Array.isArray(objectRows) || objectRows.length === 0) {
-    try {
-      const raw = w?.localStorage?.getItem?.('objectTableData');
-      const parsed = raw ? JSON.parse(raw) : null;
-      if (Array.isArray(parsed) && parsed.length > 0) objectRows = parsed;
-    } catch (_) {}
-  }
-
-  return {
-    opticalSystemRows: Array.isArray(opticalSystemRows) ? opticalSystemRows : [],
-    sourceRows: Array.isArray(sourceRows) ? sourceRows : [],
-    objectRows: Array.isArray(objectRows) ? objectRows : [],
-  };
-}
-
-function getBestAnalysisWindow(): any {
-  let bestWindow: any = window as any;
-  let bestScore = -1;
-  for (const candidate of getWindowCandidates()) {
-    const rows = getRowsFromWindow(candidate);
-    const score = rows.opticalSystemRows.length * 1000 + rows.objectRows.length * 100 + rows.sourceRows.length;
-    if (score > bestScore) {
-      bestWindow = candidate;
-      bestScore = score;
-    }
-  }
-  return bestWindow;
-}
 
 function sanitizeForceInfinitePupilMode(value: unknown): 'stop' | 'entrance' | '' {
   const mode = typeof value === 'string' ? value.trim().toLowerCase() : '';
