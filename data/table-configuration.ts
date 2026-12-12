@@ -834,10 +834,24 @@ export async function loadActiveConfigurationToTables(options: LoadConfiguration
       if (!table || !Array.isArray(data)) {
         return;
       }
+      const isOpticalSystemTable = table === w.tableOpticalSystem;
+      // The lens editor may remount Tabulator while opening a project. Its
+      // renderer does not exist until tableBuilt, even though replaceData does.
+      if (isOpticalSystemTable && table.initialized === false && !table.destroyed) {
+        await new Promise<void>(resolve => {
+          const ready = () => {
+            table.off('tableBuilt', ready);
+            table.off('tableDestroyed', ready);
+            resolve();
+          };
+          table.on('tableBuilt', ready);
+          table.on('tableDestroyed', ready);
+        });
+      }
+      if (isOpticalSystemTable && (table.destroyed || table !== w.tableOpticalSystem)) return;
       try {
         if (typeof table.blockRedraw === 'function') table.blockRedraw();
 
-        const isOpticalSystemTable = table === w.tableOpticalSystem;
         const shouldSuppress = !!(options && options.suppressOpticalSystemDataChanged && isOpticalSystemTable);
         if (shouldSuppress) {
           suppressOpticalSystemDataChanged(true);
