@@ -81,7 +81,7 @@ import { getOrCreateCooptWindowSyncSenderId } from "../../core/window-facade.ts"
 import { calculateSurfaceOrigins, transformPointToGlobal, transformPointToLocal, traceRay, traceRayHitPoint } from "../../raytracing/core/ray-tracing.ts";
 import { calculateParaxialData } from "../../raytracing/core/ray-paraxial.ts";
 import { calculateChiefRayNewton } from "../../evaluation/aberrations/transverse-aberration.ts";
-import { convertImageHeightToEffectiveObject, generateRayStartPointsForObject, solveRayOriginToStopPointFast } from "../../optical/ray-renderer.ts";
+import { aimContactStopLayout, convertImageHeightToEffectiveObject, generateRayStartPointsForObject, solveRayOriginToStopPointFast } from "../../optical/ray-renderer.ts";
 import { findStopSurface } from "../../optical/system-renderer.ts";
 import { detectConjugateType } from "../../utils/conjugate-detection.ts";
 import { listBundledExampleProjectFiles } from "../../utils/default-project-loader.ts";
@@ -1262,7 +1262,9 @@ function buildExactRenderRaysForImageHeightObjects(
       const imageHeightTarget = getRenderImageHeightTarget(row);
       const exactPattern = 'grid';
       const crossType = axis === 'YZ' ? 'vertical' : (axis === 'XZ' ? 'horizontal' : 'both');
-      const resolvedRow = convertImageHeightToEffectiveObject(
+      const contact = conjugateType === 'infinite'
+        ? aimContactStopLayout(row, opticalSystemRows, wavelengthUm, targetSurfaceIndex) : null;
+      const resolvedRow = contact ?? convertImageHeightToEffectiveObject(
         row,
         opticalSystemRows,
         wavelengthUm,

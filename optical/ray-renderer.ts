@@ -1335,6 +1335,72 @@ function fitLayoutStopCross(
     return result;
 }
 
+// When a stop touches a curved surface, a ray through the vertex hits
+// both surfaces at the same z. Solve the two intercepts together instead
+// of nesting two independent angle/origin searches at this singularity.
+// This is for layout only. Never change a clear aperture or a merit operand.
+export function aimContactStopLayout(row: any, rows: any[], wavelength: number, image: number) {
+    const stop = rows.findIndex(s => s['object type'] === 'Stop');
+    if (stop < 2 || image <= stop || Number(rows[stop - 1].thickness) !== 0
+        || !Number.isFinite(Number(rows[stop - 1].radius))
+        || rows.some(s => s.surfType !== 'Spherical' || ['XDE','YDE','ZDE','ADE','BDE','CDE'].some(k => Number(s[k])))) return;
+    const x = Number(row.xHeightAngle || 0), y = Number(row.yHeightAngle || 0);
+    const height = Math.hypot(x, y), radius = Number(rows[stop].semidia);
+    if (!(height > 0 && radius > 0 && Number.isFinite(radius))) return;
+    const ux = x / height, uy = y / height;
+    const distance = Math.max(radius, height, Number(rows[1].semidia) || 0);
+    const evaluate = (intercept: number, slope: number) => {
+        const dir = normalizeVector3({ x: ux * slope, y: uy * slope, z: 1 });
+        const h = intercept - distance * slope;
+        const origin = { x: ux * h, y: uy * h, z: -distance };
+        const path = traceRay(rows, {pos:origin, dir, wavelength}, 1, null, image, RENDER_RUST_TRACE_OPTIONS);
+        const pupil = path?.[stop], hit = path?.[image];
+        if (!hit || !pupil) return;
+        return { origin, dir, pupil, hit, intercept, slope,
+            a: ux * pupil.x + uy * pupil.y, b: ux * hit.x + uy * hit.y };
+    };
+    // If the vertex ray is vignetted, try an interior ray through the
+    // transmitted pupil. Require an actual hit on the unmodified detector.
+    for (const fraction of [0, 0.25, -0.25, 0.5, -0.5, 0.75, -0.75]) {
+        const offset = radius * fraction;
+        let ray = evaluate(0, 0);
+        for (let i = 0; ray && i < 12; i++) {
+            const da = offset - ray.a, db = height - ray.b;
+            const error = Math.hypot(da, db);
+            if (error < 1e-7 && Math.hypot(ray.hit.x - x, ray.hit.y - y) < 1e-7) {
+                const ax = Math.atan(ux * ray.slope) * 180 / Math.PI;
+                const ay = Math.atan(uy * ray.slope) * 180 / Math.PI;
+                return { ...row, __cooptEffectivePosition:'Angle', xHeightAngle:ax, yHeightAngle:ay,
+                    __cooptImageHeightTarget:{x,y}, __cooptImageHeightSolve:{
+                        mode: fraction ? 'transmitted-pupil' : 'infinite-angle',
+                        // The renderer will trace the final hit in its own coordinate frame.
+                        solved:{x:ax, y:ay}, layoutPupilCenter:ray.pupil,
+                        chiefRay:{origin:ray.origin, dir:ray.dir},
+                    } };
+            }
+            const dp = distance * 1e-5, dt = 1e-5;
+            const p = evaluate(ray.intercept + dp, ray.slope);
+            const t = evaluate(ray.intercept, ray.slope + dt);
+            if (!p || !t) break;
+            const ap = (p.a - ray.a) / dp, bp = (p.b - ray.b) / dp;
+            const at = (t.a - ray.a) / dt, bt = (t.b - ray.b) / dt;
+            const det = ap * bt - at * bp;
+            if (!Number.isFinite(det) || Math.abs(det) < 1e-12) break;
+            const dh = (da * bt - db * at) / det;
+            const ds = (ap * db - bp * da) / det;
+            let next: ReturnType<typeof evaluate> = undefined;
+            for (let step = 1; step >= 1 / 32; step /= 2) {
+                const trial = evaluate(ray.intercept + step * dh, ray.slope + step * ds);
+                if (trial && Math.hypot(offset - trial.a, height - trial.b) < error) {
+                    next = trial;
+                    break;
+                }
+            }
+            ray = next;
+        }
+    }
+}
+
 function generateUniformCrossOffsets(rayCount, halfExtent, crossType: 'vertical' | 'horizontal' | 'both') {
     const useVertical = crossType === 'both' || crossType === 'vertical';
     const useHorizontal = crossType === 'both' || crossType === 'horizontal';
@@ -5535,7 +5601,7 @@ function generateRaysForAngleObject(obj, opticalSystemRows, rayCount, pattern, a
                 }
                 if (fitLayoutPupil && Number.isInteger(targetSurfaceIndex)) {
                     return fitLayoutStopCross(offsets, emissionOrigin, unitChief,
-                        stopPlaneCenter3d, targetOffsetUAxis, targetOffsetVAxis,
+                        obj.__cooptImageHeightSolve?.layoutPupilCenter ?? stopPlaneCenter3d, targetOffsetUAxis, targetOffsetVAxis,
                         stopConfig.index, targetSurfaceIndex, opticalSystemRows,
                         options.wavelength ?? options.wavelengthUm ?? 0.5876,
                         originSolveTraceBackend, Math.min(1e-7, rimInset / 4));

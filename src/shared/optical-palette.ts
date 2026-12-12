@@ -2,7 +2,6 @@ import { wavelengthColor } from './spectral-color';
 import type { Series } from './chart-raster';
 
 export const paletteLabels = {
-  default: 'Original colours',
   categorical: 'False colour',
   visible: 'Visible spectrum',
   aberration: 'Aberration colours',
@@ -19,7 +18,7 @@ export function readPalette(target:PaletteTarget):PaletteName {
     const value=localStorage.getItem(keys[target]);
     if (value && Object.prototype.hasOwnProperty.call(paletteLabels,value)) return value as PaletteName;
   } catch { /* The numerical engine also runs without browser storage. */ }
-  return 'default';
+  return target === 'layout' ? 'categorical' : 'aberration';
 }
 
 export function setPalette(target:PaletteTarget, value:PaletteName) {
@@ -66,7 +65,6 @@ export function displayColour(name:PaletteName,slot:number,um?:number):string|un
 // same colour across the panels of one analysis, including its legend keys.
 export function traceColours(traces:Series[], mode:PaletteName) {
   const colours=new Map<Series,string>();
-  if (mode==='default') return colours;
   const waves=new Map<Series,number>();
   for (const s of traces) {
     if (s.z || s.marker?.colorscale || Array.isArray(s.marker?.color) || s.paletteIndex != null) continue;

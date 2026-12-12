@@ -1,9 +1,14 @@
 export const DEFAULT_EXAMPLE_FILE = 'JPA1981042208_ex1.json';
 
-const EXAMPLE_PROJECT_MODULES = import.meta.glob('../Examples/*.json', {
-  eager: true,
-  import: 'default',
-}) as Record<string, unknown>;
+// New examples stay in the development menu until explicitly published.
+const EXAMPLE_PROJECT_MODULES = import.meta.env.DEV
+  ? import.meta.glob('../Examples/*.json', { eager: true, import: 'default' })
+  : import.meta.glob([
+      '../Examples/JPA1981042208_ex1.json',
+      '../Examples/Cooke Triplet Start.json',
+      '../Examples/US3834556_RETROFUCUS WIDE-ANGLE LENS SYSTEM_1／3.5.json',
+      '../Examples/WO2023090050A1_NIKKOR_Z_28-400mm_f4-8_VR_Estimated.json',
+    ], { eager: true, import: 'default' });
 
 type ExampleProjectEntry = {
   fileName: string;

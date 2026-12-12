@@ -1,0 +1,81 @@
+import { expect, test } from '@playwright/test';
+import { exportProject } from './lens-sheet-helpers';
+
+test.use({locale:'ja-JP'});
+
+const samples = [
+  {name:'JPA1981042208_ex1.json', count:3, max:21.633},
+  {name:'Cooke Triplet Start.json', count:1, max:21.633},
+  {name:'WO2023090050A1_NIKKOR_Z_28-400mm_f4-8_VR_Estimated.json', count:3, max:21.633},
+  {name:'US3834556_RETROFUCUS WIDE-ANGLE LENS SYSTEM_1／3.5.json', count:1, max:1.0037071704864502},
+];
+
+test('published samples load sequentially, retain eight image heights and round-trip the retrofocus lens', async ({page})=>{
+  page.on('dialog',d=>d.accept());
+  await page.goto('./',{waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>window.getWASMSystem?.()?.isWASMReady && typeof window.__loadAllDataObjectIntoApp==='function');
+  const bar=page.getByRole('menubar'), menu=page.getByRole('menu');
+  const development=await page.locator('script[src*="@vite/client"]').count();
+  for(const {name,count,max} of samples){
+    await bar.getByRole('button',{name:'ファイル',exact:true}).click();
+    await menu.getByRole('button',{name:/^サンプル/}).click();
+    if(!development) await expect(menu.getByRole('button',{name:/\.json$/})).toHaveCount(4);
+    await menu.getByRole('button',{name,exact:true}).click();
+    await expect.poll(()=>page.evaluate(()=>window.loadSystemConfigurations()?.configurations?.length)).toBe(count);
+    const fields=await page.evaluate(()=>{
+      const w=window as any;
+      return [w.getObjectRows(w.tableObject),...w.loadSystemConfigurations().configurations.flatMap(c=>[c.object,c.fieldSets[0].rows])];
+    });
+    for(const rows of fields){
+      expect(rows).toHaveLength(8);
+      for(const [i,r] of rows.entries()){
+        expect(r.position).toBe('ImageHeight');
+        expect(r.enabled).not.toBe(false);
+        expect(Number(r.xHeightAngle)).toBe(0);
+        expect(Number(r.yHeightAngle)).toBeCloseTo(max*i/7,8);
+      }
+    }
+  }
+
+  const saved=await exportProject(page);
+  const c=saved.configurations.configurations[0], rows=c.opticalSubsystems[0].rows;
+  expect(rows).toHaveLength(17);
+  expect(Number(rows[1].radius)).toBe(1.6253);
+  expect(Number(rows[4].semidia)).toBe(0.35);
+  expect(Number(rows[9].semidia)).toBeCloseTo(0.21974537923,10);
+  expect(rows[9]['object type']).toBe('Stop');
+  expect(c.object).toEqual(c.fieldSets[0].rows);
+  expect(await page.evaluate(model=>window.__loadAllDataObjectIntoApp(model,{filename:'round-trip.json'}),saved)).toBeTruthy();
+  await bar.getByRole('button',{name:'表示',exact:true}).click();
+  await menu.getByRole('button',{name:'光学配置',exact:true}).click();
+  const frame=(await (await page.locator('iframe[data-coopt-window="render"]').elementHandle())!.contentFrame())!;
+  await frame.getByRole('button',{name:'Y-Z',exact:true}).click();
+  const read=()=>frame.evaluate(()=>{
+    const w=window as any, scene=w.scene??w.getScene?.(),camera=w.camera??w.getCamera?.();
+    const rays:{field:number,chief:boolean,y:number,z:number,stop:number,s4:number}[]=[];
+    scene?.traverseVisible(line=>{
+      if(!line.userData.isRayLine || !line.layers.test(camera.layers))return;
+      const a=line.geometry.getAttribute('position');
+      for(const span of line.userData.raySpans){
+        const id=String(span.objectId);
+        const point=(i:number)=>line.localToWorld(new w.THREE.Vector3().fromBufferAttribute(a,span.start+i));
+        const image=point(span.count-1);
+        rays.push({field:Number(id.match(/-obj(\d+)/)?.[1]),chief:id.startsWith('chief-'),
+          y:image.y,z:image.z,stop:point(9).y,s4:point(4).y});
+      }
+    });
+    return rays;
+  });
+  await expect.poll(async()=>(await read()).length,{timeout:15000}).toBe(56);
+  const rays=await read();
+  for(const [i,field] of c.object.entries()){
+    const fan=rays.filter(r=>r.field===i);
+    expect(fan).toHaveLength(7);
+    expect(fan.find(r=>r.chief)?.y).toBeCloseTo(field.yHeightAngle,5);
+    for(const ray of fan){
+      expect(ray.z).toBeCloseTo(3.530565396345221,5);
+      expect(Math.abs(ray.s4)).toBeLessThanOrEqual(0.350001);
+      expect(Math.abs(ray.stop)).toBeLessThanOrEqual(Number(rows[9].semidia)+1e-6);
+    }
+  }
+});
