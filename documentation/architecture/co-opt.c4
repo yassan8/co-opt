@@ -56,7 +56,7 @@ model {
   planned target '共通APIへの移行方針' {
     description '実行時に各入口から同じ光学計算を呼び出す。'
     planned web '05 Web・コンソール' { description '光学コマンドやJSONを入力し、解析結果を画面で確認・保存する。' }
-    planned desktop '06 Desktop' { description 'apps/desktop/。Windows・MacのTauriアダプター。' }
+    planned desktop '06 Desktop' { description 'apps/desktop/。Windows x64・Mac arm64のTauriアダプター。' }
     planned cli '07 CLI' { description '複数モデルの一括処理。ジョブを読み、結果ファイルと終了コードを返す。' }
     planned mcp '07 MCP' { description 'tools/mcp/。Codexのツール要求を共通APIに変換。' }
     planned api '02 共通光学計算API' {
@@ -156,7 +156,7 @@ model {
     }
     task vite 'Webビルド' {
       technology 'ci.yml'
-      description 'ガラスデータ・Rust試験後にWASMを再生成。配信用WebをChromiumで確認。'
+      description 'ガラスデータとWASMのハッシュを確認。配信用WebをChromiumで検査。'
     }
     task gate 'Co-opt verification' {
       description 'GitHub Actionsの必須検査。欠落・失敗・キャンセル・スキップで公開を停止。'
@@ -183,7 +183,14 @@ model {
     task regression '08 数値の回帰試験' {
       description '波面RMS 4条件、MTF 3,616値、円形開口と球面系の独立計算。統合28件、連続計算6回、干渉計・復元・公差など15件。'
     }
-    task parity 'Web・CLI・MCPを照合' {
+    task optics '再生成したWASM' {
+      description 'Rust試験後に1回だけ生成。JS・WASM・パッケージ定義のSHA-256を各製品で検証。'
+    }
+    task desktop 'Windows x64・Mac arm64' {
+      technology 'Tauri / desktop.yml'
+      description 'WindowsはNSIS、MacはApple Silicon用アプリのZIP。Rust IPCとWebViewを実行。'
+    }
+    task parity 'Web・Desktop・CLI・MCPを照合' {
       description 'CLIとMCPを起動し同一結果を確認。Webを含む各入口で同じ波面4条件とMTF 96値を照合。'
     }
     task typecheck '型検査とテストの判定' {
@@ -194,7 +201,10 @@ model {
     }
     pr -> typecheck
     pr -> native
-    pr -> vite
+    pr -> optics
+    optics -> vite
+    optics -> desktop
+    desktop -> parity
     vite -> regression
     dev -> gate
     regression -> parity
@@ -350,8 +360,8 @@ model {
     task web '05 Web' {
       description '配信用の画面でMTFと波面を計算。操作・Worker経路も検証する。'
     }
-    task desktop '06 Windows・macOS' {
-      description 'Tauriのネイティブ計算を検証し、対象OSでアプリをビルド。'
+    task desktop '06 Windows x64・Mac arm64' {
+      description '各OSのWebViewで共通APIを実行。Rust IPCで既知の点像分布からMTFを照合。'
     }
     task integration '07 CLI・MCP' {
       description 'CLIのJSONとCSV、MCPのstdioから共通APIを実行。AI契約は不要。'
@@ -393,7 +403,7 @@ model {
     task verify '① 08 検証基盤（導入済み）' { description '型エラーの増加、MTF・波面RMSのずれを検出。' }
     task gate '② 09 公開条件（導入済み）' { description '検査の成功を公開の前提にする。' }
     task adapters '③ 07 CLI・MCP（導入済み）' { description '保存モデルと条件を共通APIへ渡す。' }
-    task desktop '④ 06 Desktop' { description 'WindowsとMacでビルド・検証する。' }
+    task desktop '④ 06 Desktop（導入済み）' { description 'Windows x64とMacのApple Silicon版を検査。' }
     task web '⑤ 05 ダウンロード' { description 'Webから対応版、利用方法、配布物を案内。' }
     verified releases '⑥ 09 配布' { description '確認した版のファイル・ハッシュをGitHub Releasesへ。' }
     verify -> gate

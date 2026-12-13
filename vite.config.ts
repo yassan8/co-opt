@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto';
 import { defineConfig } from "vite";
+import { desktopSite } from './scripts/desktop-site.mjs';
 import { manualSite } from './scripts/manual-site.mjs';
 import react from "@vitejs/plugin-react";
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
 
-export default defineConfig({
-  base: '/co-opt/',
+export default defineConfig(({ mode }) => ({
+  base: mode === 'desktop' ? '/' : '/co-opt/',
   server: {
     host: '127.0.0.1',
     port: 5176,
@@ -22,6 +23,7 @@ export default defineConfig({
   plugins: [
     react(),
     manualSite(),
+    mode === 'desktop' && desktopSite(),
     {
       name: 'coopt-wasm-thread-headers',
       configureServer(server) {
@@ -58,7 +60,7 @@ export default defineConfig({
               (chunk: any) => chunk.type === 'chunk' && chunk.name === 'main'
             );
             if (mainChunk && 'fileName' in mainChunk) {
-              const scriptTag = `<script type="module" crossorigin src="/co-opt/${mainChunk.fileName}"></script>\n`;
+              const scriptTag = `<script type="module" crossorigin src="${mode === 'desktop' ? '/' : '/co-opt/'}${mainChunk.fileName}"></script>\n`;
               // Insert main.js script as the first script tag (before app.js)
               // Find the first <script type="module" and insert before it
               const firstScriptMatch = html.match(/(<script type="module" crossorigin src="[^"]+app-[^"]+\.js"><\/script>)/);
@@ -104,4 +106,4 @@ export default defineConfig({
       }
     }
   }
-});
+}));

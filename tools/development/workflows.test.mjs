@@ -10,7 +10,7 @@ function workflow(file) {
 function checkPaths(ci, pages) {
   const { verified, pages: publish, web, ...others } = ci.jobs;
   const expected = ['web', ...Object.keys(others)].sort();
-  for (const id of ['web', 'native', 'types', 'development']) assert.ok(expected.includes(id));
+  for (const id of ['web', 'native', 'types', 'development', 'wasm', 'desktop']) assert.ok(expected.includes(id));
   assert.equal(verified.name, 'Co-opt verification');
   assert.equal(verified.if, 'always()');
   assert.deepEqual([...verified.needs].sort(), expected);
@@ -55,5 +55,22 @@ test('dropping a required job or restoring a second deployment path is detected'
     const ci = workflow('ci'), pages = workflow('pages');
     change(ci, pages);
     assert.throws(() => checkPaths(ci, pages), assert.AssertionError);
+  }
+});
+
+test('both supported desktop packages must run the same checked WASM and real WebView', () => {
+  const { desktop, web } = workflow('ci').jobs;
+  assert.equal(desktop.uses, './.github/workflows/desktop.yml');
+  assert.equal(desktop.needs, 'wasm');
+  assert.equal(web.needs, 'wasm');
+  assert.deepEqual(web.steps.find(s => s.uses === './.github/actions/optics').with, desktop.with);
+  const job = workflow('desktop').jobs.build;
+  assert.deepEqual(job.strategy.matrix.include.map(x => x.platform), ['windows-x64', 'macos-arm64']);
+  assert.equal(job['runs-on'], '${{ matrix.runner }}');
+  assert.equal(job.strategy['fail-fast'], false);
+  assert.ok(!job['continue-on-error'] && !job.steps.some(s => s['continue-on-error']));
+  assert.ok(job.steps.some(s => s.uses === './.github/actions/optics'));
+  for (const check of ['build:desktop', 'check-desktop', 'verify:desktop', 'stage-desktop.mjs']) {
+    assert.ok(job.steps.some(s => !s.if && s.run?.includes(check)), check);
   }
 });

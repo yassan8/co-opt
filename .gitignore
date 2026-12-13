@@ -42,6 +42,7 @@ co-opt-pro.code-workspace
 
 # Build products and locally supplied optical catalogs
 /dist/
+/dist-desktop/
 /.vite/
 /data/rii.generated.json*
 *.agf
@@ -58,4 +59,8 @@ co-opt-personal-glass*.json
 
 # Local verification and package staging
 /.tmp/analysis-verification/
+/.tmp/desktop-verification/
+/.tmp/optics/
+/.tmp/packages/
+/.tmp/verify-packages/
 /.tmp/software-validation/

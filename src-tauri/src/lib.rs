@@ -14,14 +14,11 @@ fn configure_native_rayon_pool() {
         .build_global();
 }
 
-pub fn run() {
+/// Reuse the production command registry in the desktop verification executable.
+pub fn desktop_builder() -> tauri::Builder<tauri::Wry> {
     configure_native_rayon_pool();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .setup(|app| {
-            let _ = commands::settings::ensure_desktop_settings_file(app.handle());
-            Ok(())
-        })
         .invoke_handler(tauri::generate_handler![
             commands::optics::optics_echo,
             commands::optics::run_raytrace_preview,
@@ -72,6 +69,14 @@ pub fn run() {
             commands::zemax::generate_zmx_text,
             commands::zemax::parse_zmx_text,
         ])
+}
+
+pub fn run() {
+    desktop_builder()
+        .setup(|app| {
+            let _ = commands::settings::ensure_desktop_settings_file(app.handle());
+            Ok(())
+        })
         .run(tauri::generate_context!())
         .expect("error while running co-opt-pro tauri application");
 }

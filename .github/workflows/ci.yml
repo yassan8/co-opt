@@ -52,20 +52,19 @@ jobs:
           COOPT_TAURI_TEST_MANIFEST: '1'
         run: node diagnostics/ci/rust.mjs src-tauri
 
-  web:
-    outputs:
-      artifact: ${{ steps.digests.outputs.artifact }}
-      html: ${{ steps.digests.outputs.html }}
-      wasm: ${{ steps.digests.outputs.wasm }}
-    name: WASM, optics and browser
+  wasm:
+    name: Build and test Rust WASM
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 25
+    outputs:
+      artifact: ${{ steps.optics.outputs.artifact }}
+      digest: ${{ steps.optics.outputs.digest }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
           node-version: 24
-          cache: npm
+          package-manager-cache: false
       - name: Prepare the Rust target
         run: rustup target add wasm32-unknown-unknown
       - name: Cache the pinned wasm-pack executable
@@ -85,12 +84,50 @@ jobs:
         with:
           path: rust-wasm/target
           key: web-wasm-v2-${{ runner.os }}-${{ hashFiles('rust-wasm/Cargo.lock', 'rust-wasm/Cargo.toml') }}
+      - run: node diagnostics/ci/rust.mjs rust-wasm
+      - run: bash scripts/build-rust-wasm.sh
+      - id: optics
+        run: node diagnostics/ci/optics-package.mjs record
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.optics.outputs.artifact }}
+          path: rust-wasm/pkg/
+          if-no-files-found: error
+          retention-days: 1
+
+  desktop:
+    needs: wasm
+    uses: ./.github/workflows/desktop.yml
+    with:
+      artifact: ${{ needs.wasm.outputs.artifact }}
+      digest: ${{ needs.wasm.outputs.digest }}
+
+  web:
+    needs: wasm
+    env:
+      EXPECTED_OPTICS: ${{ needs.wasm.outputs.digest }}
+    outputs:
+      artifact: ${{ steps.digests.outputs.artifact }}
+      html: ${{ steps.digests.outputs.html }}
+      wasm: ${{ steps.digests.outputs.wasm }}
+    name: WASM, optics and browser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - uses: ./.github/actions/optics
+        with:
+          artifact: ${{ needs.wasm.outputs.artifact }}
+          digest: ${{ needs.wasm.outputs.digest }}
       - run: npm ci --no-audit --no-fund
       - run: npm run glass:audit
       - run: npm run test:glass
-      - run: node diagnostics/ci/rust.mjs rust-wasm
-      - run: bash scripts/build-rust-wasm.sh
       - run: npm run build:pages
+      - run: node diagnostics/ci/optics-package.mjs check-web
       - run: npx --no-install playwright install --with-deps chromium
       - run: npm run verify:browser
       - name: Geometric, wavefront, PSF and image simulation checks
@@ -122,7 +159,7 @@ jobs:
   verified:
     name: Co-opt verification
     if: always()
-    needs: [development, types, native, web]
+    needs: [development, types, native, wasm, web, desktop]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -131,7 +168,7 @@ jobs:
           RESULTS: ${{ toJSON(needs) }}
         run: |
           jq -r 'to_entries[] | "- " + .key + " — " + .value.result' <<< "$RESULTS" >> "$GITHUB_STEP_SUMMARY"
-          jq -e 'length == 4 and all(.[]; .result == "success")' <<< "$RESULTS"
+          jq -e 'length == 6 and all(.[]; .result == "success")' <<< "$RESULTS"
 
   pages:
     needs: [verified, web]

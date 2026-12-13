@@ -1,0 +1,20 @@
+name: Restore the verified optical engine
+description: Use one Rust WASM build for all packages within the same run.
+inputs:
+  artifact:
+    description: Artifact name from the WASM job
+    required: true
+  digest:
+    description: SHA-256 of the runtime files
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@v5
+      with:
+        name: ${{ inputs.artifact }}
+        path: .tmp/optics
+    - shell: bash
+      env:
+        EXPECTED_OPTICS: ${{ inputs.digest }}
+      run: node diagnostics/ci/optics-package.mjs install

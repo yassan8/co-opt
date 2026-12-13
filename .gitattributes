@@ -1,0 +1,2 @@
+# The reviewed optical inputs have a byte-level digest on every platform.
+tests/fixtures/mtf-comparison/*.json text eol=lf

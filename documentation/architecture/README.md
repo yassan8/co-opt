@@ -69,7 +69,7 @@ LikeC4の「08・09｜検証と公開の自動化」（`automationFlow`）は、
 | 1 | 08 検証 | 導入済み。新規の型エラー、MTF 3,616値、波面RMS 4条件、統合28件、連続計算と干渉計など15件を検査する。 |
 | 2 | 09 公開 | 導入済み。mainの必須チェックで失敗・未実行の検査を検出し、合格したWebビルドを再利用する。 |
 | 3 | 07 CLI・MCP | 導入済み。保存した設計を共通APIで処理し、CLIとMCPの結果を照合する。 |
-| 4 | 06 Desktop | WindowsとmacOSでネイティブ計算の試験とTauriビルドを行う。 |
+| 4 | 06 Desktop | 導入済み。Windows x64とMac（Apple Silicon）の実行ファイルを作り、両OSでWebViewとRustの計算を検証する。 |
 | 5 | 05 Web | バージョン・対応OS・利用方法と検証済みのダウンロード先を案内する。 |
 | 6 | 09 配布 | リリース用タグを基準に配布物と検証用ハッシュをGitHub Releasesにまとめる。 |
 
@@ -81,9 +81,13 @@ LikeC4の「08・09｜検証と公開の自動化」（`automationFlow`）は、
 
 [CI](../../.github/workflows/ci.yml) は `codex/**`・`main` へのpush、main宛てのPR、マージキュー、手動実行で起動する。[08の回帰試験](../../diagnostics/ci/README.md)、Rust、ガラス、実ブラウザー、構成・契約検査を実行し、`Co-opt verification` に集約する。失敗、キャンセル、必須ジョブのスキップをすべて不合格として扱う。
 
+[Desktop](../../.github/workflows/desktop.yml) はWindows x64のNSISインストーラーとMac arm64のアプリZIPを作る。Webと同じ実行で生成したWASM、JS、パッケージ定義のSHA-256を照合する。Desktopは専用のルートパスを使い、表と圧縮用のライブラリも同梱する。Macはアドホック署名のみ。Windowsの証明書署名とAppleのDeveloper ID署名・公証は保留。
+
+手元では `npm run build:desktop-ui` のあとに `npm run verify:desktop`。テスト専用の実行ファイルから製品と同じ画面とIPC登録を読み込み、非表示のWebView内で保存モデルのMTF 96値と波面RMS 4条件を検証する。別途、10 µm間隔の2点像をRustに直接渡し、0、25、50 lp/mmの2方向のMTFを理論値と照合する。ネイティブ計算の独立照合はこの2点像の試験に限る。
+
 [Pages](../../.github/workflows/pages.yml) は合格したmainへのpushからのみ呼び出す。同じ実行で検査した `dist/` をそのまま渡す。mainの先頭が変わっていたら公開を中止する。公開後はHTMLとWASMのSHA-256を実際の配信URLで再確認する。公開後の照合失敗は通知され、復旧は前の正常な変更を基に再検証する。
 
-[mainの保護ルール](https://github.com/yassan8/co-opt/rules/29418354) に設定した必須ステータスはGitHub Actionsの `Co-opt verification`。通常は `codex/...` の変更をpushし、検査完了後、同じコミットを早送りするかPRで統合する。Web・CLI・MCPの数値を固定モデルの同じ基準で照合する。
+[mainの保護ルール](https://github.com/yassan8/co-opt/rules/29418354) に設定した必須ステータスはGitHub Actionsの `Co-opt verification`。通常は `codex/...` の変更をpushし、検査完了後、同じコミットを早送りするかPRで統合する。Web・Desktop・CLI・MCPの数値を固定モデルの同じ基準で照合する。
 
 [共通の操作登録表](../../src/analysis/operation-schema.mjs) からWebの例、日本語名、CLIのヘルプ、MCPの公開名と入力形式を取り出す。[共通API](../../src/analysis/saved-design.mjs) は `inspect`、`wavefront-rms`、`mtf` に対応。追加するときは計算処理と数値試験を実装し、登録表に記載する。MCPの通信を使った検証も `npm run verify:local-api` で実行できる。
 
