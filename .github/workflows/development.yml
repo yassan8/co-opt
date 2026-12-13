@@ -27,3 +27,8 @@ jobs:
         run: npm ci --prefix tools/development --ignore-scripts --no-audit --no-fund
       - name: Check architecture, wavefront contracts and Web commands
         run: npm --prefix tools/development run check
+
+      - name: Open every generated LikeC4 view offline
+        run: |
+          npx --no-install playwright install --with-deps chromium
+          npm run verify:diagrams

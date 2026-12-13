@@ -79,7 +79,7 @@ LikeC4の「08・09｜検証と公開の自動化」（`automationFlow`）は、
 
 ### 現状
 
-[CI](../../.github/workflows/ci.yml) は `codex/**`・`main` へのpush、main宛てのPR、マージキュー、手動実行で起動する。[08の回帰試験](../../diagnostics/ci/README.md)、Rust、ガラス、実ブラウザー、構成・契約検査を実行し、`Co-opt verification` に集約する。失敗、キャンセル、必須ジョブのスキップをすべて不合格として扱う。
+[CI](../../.github/workflows/ci.yml) は `codex/**`・`main` へのpush、main宛てのPR、マージキュー、手動実行で起動する。[08の回帰試験](../../diagnostics/ci/README.md)、Rust、ガラス、実ブラウザー、構成・契約検査を実行し、`Co-opt verification` に集約する。構成図は `npm --prefix tools/development run check` で生成した後に `npm run verify:diagrams` で全ビューの表題と描画をオフラインで確認する。失敗、キャンセル、必須ジョブのスキップをすべて不合格として扱う。
 
 [Desktop](../../.github/workflows/desktop.yml) はWindows x64のNSISインストーラーとMac arm64のアプリZIPを作る。Webと同じ実行で生成したWASM、JS、パッケージ定義のSHA-256を照合する。Desktopは専用のルートパスを使い、表と圧縮用のライブラリも同梱する。外部通信を遮断したブラウザーでも保存モデルを検証し、Desktopからの外部HTTP要求を検出する。Macはアドホック署名のみ。Windowsの証明書署名とAppleのDeveloper ID署名・公証は保留。
 

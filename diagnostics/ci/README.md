@@ -4,6 +4,7 @@
 
 | コマンド | 検証するもの |
 | --- | --- |
+| `npm --prefix tools/development run check` の後に `npm run verify:diagrams` | 生成したLikeC4をサーバーなし・オフラインで開き、全ビューの表題と描画を検査。 |
 | `npm run verify:types` | TypeScriptの診断をファイル・番号・内容・件数で照合。新規エラーで停止。 |
 | `npm run verify:ci-tests` | 不合格・未実行・重複・欠落や同数の別エラーを検出する試験。 |
 | `npm run verify:optics` | 円形開口の理論MTF、保存設計の波面4条件とMTF 96値。 |
