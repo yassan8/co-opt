@@ -33,9 +33,9 @@ localStorage.setItem('systemConfigurations', JSON.stringify({
     id: 'cfg-undo',
     name: 'Undo verification',
     assemblyRoutingMode: 'automatic-scene',
-    blocks: [{
-      blockId: 'Target-1',
-      blockType: 'Target',
+    opticalSurfaces: [{
+      id: 'Target-1',
+      type: 'Target',
       parameters: {
         profile: 'sine',
         widthMm: 50,
@@ -48,7 +48,7 @@ localStorage.setItem('systemConfigurations', JSON.stringify({
       variables: {},
       metadata: { label: 'Target' },
     }],
-    sequentialGroups: [],
+    opticalSubsystems: [],
     designConnections: [],
     portRoutes: [],
     routeSets: [],

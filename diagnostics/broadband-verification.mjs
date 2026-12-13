@@ -88,6 +88,10 @@ for (const type of ['NDFilter', 'ReflectionGrating']) {
 close(Math.sqrt(1 * spectralTransferAt(transfer, 600).power), 0.5);
 const overloaded = fixture(); overloaded.opticalSurfaces[0].parameters.spectralSamples = 4097;
 await assert.rejects(runPortRoutedTrace(overloaded, { spatialSamples: 4096 }), /limit 1,000,000/);
+// A single selected wavelength is independent of the full source grid.
+const selectedLine = await runPortRoutedTrace(overloaded, { ...runOptions, spectralLineIndex: 0, spatialSamples: 256 });
+assert.equal(selectedLine.routeMetrics[0].valid, true);
+assert.ok(selectedLine.detectors[0].spectralFields.length > 0);
 
 const camera = { pixelCountX: 1246, pixelCountY: 1024, pixelPitchUm: 10, bitDepth: 8, responsivity: 1, quantumEfficiency: [{ wavelengthNm: 550, value: 0.42 }], measurementHeightRangeMm: 1, targetHeightResolutionUm: 6 };
 assert.equal(camera.pixelCountX, 1246); assert.equal(camera.pixelCountY, 1024); assert.equal(camera.bitDepth, 8);

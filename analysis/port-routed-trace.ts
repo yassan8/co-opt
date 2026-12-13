@@ -286,6 +286,12 @@ function launchRays(component: CoherentPhysicalComponent, source: any, options: 
     options.spatialSamples,
     purposeSamples ?? source.spatialSamples ?? 25,
   )));
+  // The UI compiler estimates detector memory. Direct API calls can override
+  // its sampling, so check this actual per-launch request before allocating.
+  const plannedRays = spatialCount * samples.length;
+  if (plannedRays > 1_000_000) {
+    throw new RangeError(`Requested ${plannedRays} routed rays in one launch (limit 1,000,000). Reduce spatial or spectral samples.`);
+  }
   const side = Math.max(1, Math.ceil(Math.sqrt(spatialCount)));
   const launchCenter = worldPortPosition(component, 'emit', 'from');
   const nominalDirection = worldPortDirection(component, 'emit', 'from');
@@ -1070,7 +1076,6 @@ export async function runPortRoutedTrace(config: Configuration, options: PortRou
     }
     component.spectralTransfer.points = validateSpectralTransfer(component.spectralTransfer);
   }
-  // New high-resolution spectral quadrature must not silently clamp N or exhaust the browser.
   const detectorSpecs = (design.detectors?.length ? design.detectors : [design.detector]).filter(Boolean);
   const sources = new Map<string, (typeof sourceSpecs)[number]>();
   const detectors = new Map<string, (typeof detectorSpecs)[number]>();

@@ -58,3 +58,4 @@ co-opt-personal-glass*.json
 
 # Local verification and package staging
 /.tmp/analysis-verification/
+/.tmp/software-validation/

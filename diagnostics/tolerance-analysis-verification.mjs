@@ -20,20 +20,25 @@ const systemConfig = {
   configurations: [{
     id: 1,
     name: 'Tolerance verification',
-    blocks: [
-      { blockId: 'L1', blockType: 'Lens', parameters: { label: 'Lens 1', radius: 10, rindex: 1.5, conic: 0, semiDiameter: 5 }, variables: {} },
-      { blockId: 'G1', blockType: 'Gap', parameters: { label: 'Image focus', thickness: 0 }, variables: {} },
-    ],
+    opticalSurfaces: [],
+    opticalSubsystems: [{
+      id: 'S1', name: 'Imager', source: 'rows', positionMm: [0, 0, 0], rotationDeg: [0, 0, 0],
+      rows: [
+        { id: 0, 'object type': 'Object', surfType: 'Spherical', thickness: 'INF' },
+        { id: 1, configurationSurfaceId: 'L1', surfType: 'Spherical', radius: 10, rindex: 1.5, conic: 0, semidia: 5 },
+        { id: 2, configurationSurfaceId: 'G1', surfType: 'Spherical', material: 'AIR', thickness: 0 },
+        { id: 3, 'object type': 'Image', surfType: 'Spherical' },
+      ],
+    }],
     designConnections: [{ id: 'C1', label: 'Lens to detector', distanceMm: 20, azimuthDeg: 0, elevationDeg: 0 }],
-    sequentialGroups: [{ id: 'S1', label: 'Imager', rootTransform: { positionMm: { x: 0, y: 0, z: 0 }, rotationDeg: { x: 0, y: 0, z: 0 } } }],
   }],
 };
 
 const requirementRows = [{ id: 'R1', operand: 'TEST', configId: 1, op: '<=', target: 12, tol: 0, weight: 1, enabled: true }];
 
 const evaluate = async (candidate, rows) => {
-  const radius = getToleranceVariableValue(candidate, '1', 'L1.radius');
-  const focus = getToleranceVariableValue(candidate, '1', 'G1.thickness');
+  const radius = getToleranceVariableValue(candidate, '1', 'S1/L1.radius');
+  const focus = getToleranceVariableValue(candidate, '1', 'S1/G1.thickness');
   const values = new Map(rows.map((row) => [String(row.id), Number(radius) + Number(focus)]));
   return buildCandidateEvaluation(rows, values);
 };
@@ -46,13 +51,13 @@ const evaluateBatch = async (batch, rows) => {
 };
 
 const candidates = listToleranceCandidates(systemConfig, ['1']);
-assert(candidates.some((entry) => entry.id === 'L1.radius'), 'Lens radius must be available without an Optimize V flag.');
+assert(candidates.some((entry) => entry.id === 'S1/L1.radius'), 'Lens radius must be available without an Optimize V flag.');
 assert(candidates.some((entry) => entry.id === 'connection:C1.distanceMm'), 'Port distance must be available as an alignment tolerance.');
 assert(candidates.some((entry) => entry.id === 'group:S1.rotationY'), 'Sequential Group pose must be available as an alignment tolerance.');
 
 const mutated = clone(systemConfig);
-assert.equal(setToleranceVariableValue(mutated, '1', 'L1.radius', 11.25), true);
-assert.equal(getToleranceVariableValue(mutated, '1', 'L1.radius'), 11.25);
+assert.equal(setToleranceVariableValue(mutated, '1', 'S1/L1.radius', 11.25), true);
+assert.equal(getToleranceVariableValue(mutated, '1', 'S1/L1.radius'), 11.25);
 assert.equal(setToleranceVariableValue(mutated, '1', 'connection:C1.azimuthDeg', 4.5), true);
 assert.equal(getToleranceVariableValue(mutated, '1', 'connection:C1.azimuthDeg'), 4.5);
 assert.equal(setToleranceVariableValue(mutated, '1', 'group:S1.positionZ', 7), true);
@@ -61,7 +66,7 @@ assert.equal(getToleranceVariableValue(mutated, '1', 'group:S1.positionZ'), 7);
 const study = createDefaultToleranceStudy('Verification');
 study.runSettings = { trials: 64, seed: 123456, sensitivityStepFraction: 0.25, compensate: false };
 study.parameters = [{
-  id: 'P1', enabled: true, configId: '1', variableRef: 'L1.radius', label: 'Radius', unit: 'mm',
+  id: 'P1', enabled: true, configId: '1', variableRef: 'S1/L1.radius', label: 'Radius', unit: 'mm',
   minusTolerance: 1, plusTolerance: 1, distribution: 'normal', sigmaMode: 'three-sigma',
 }];
 
@@ -147,7 +152,7 @@ uncompensatedStudy.runSettings.compensate = false;
 const uncompensated = await runMonteCarloTolerance({ systemConfig, study: uncompensatedStudy, requirementRows: compensateRows, evaluateCandidate: evaluate });
 const compensatedStudy = clone(uncompensatedStudy);
 compensatedStudy.runSettings.compensate = true;
-compensatedStudy.compensators = [{ id: 'C1', enabled: true, configId: '1', variableRef: 'G1.thickness', label: 'Image focus', minimum: -1.5, maximum: 1.5, samples: 31 }];
+compensatedStudy.compensators = [{ id: 'C1', enabled: true, configId: '1', variableRef: 'S1/G1.thickness', label: 'Image focus', minimum: -1.5, maximum: 1.5, samples: 31 }];
 const compensated = await runMonteCarloTolerance({ systemConfig, study: compensatedStudy, requirementRows: compensateRows, evaluateCandidate: evaluate });
 const meanScore = (result) => result.trials.reduce((sum, trial) => sum + trial.score, 0) / result.trials.length;
 assert(meanScore(compensated) < meanScore(uncompensated), 'Compensation must reduce the average merit violation.');

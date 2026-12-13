@@ -181,7 +181,7 @@ model {
     local -> dev 'npm --prefix tools/development run check'
     pr -> dev 'development.yml（CIから呼び出し・手動でも実行可）'
     task regression '08 数値の回帰試験' {
-      description '波面RMS 4条件、MTF 3,616値、円形開口と球面系の独立計算。統合28件と連続計算6回を確認。'
+      description '波面RMS 4条件、MTF 3,616値、円形開口と球面系の独立計算。統合28件、連続計算6回、干渉計・復元・公差など15件。'
     }
     task typecheck '型検査とテストの判定' {
       description '診断の内容と件数を比較。新規のエラー・試験の欠落を検出。'
