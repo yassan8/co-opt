@@ -6,7 +6,6 @@
   --line: #cdd8df;
   --soft: #f0f5f7;
   --accent: #155765;
-  --measure: 76ch;
   --header: 3.6rem;
 }
 :root[data-theme="dark"] {
@@ -104,7 +103,6 @@ header {
 }
 .layout.home {
   display: block;
-  max-width: 65rem;
 }
 aside {
   position: sticky;
@@ -146,10 +144,6 @@ main {
 }
 main > ol {
   padding-inline-start: 2.1em;
-}
-main > p,
-main > ul {
-  max-width: var(--measure);
 }
 h1,
 h2,
@@ -340,6 +334,19 @@ math[display="block"] {
   }
   .languages a {
     padding: 0.2rem 0.35rem;
+  }
+}
+@media (max-width: 28rem) {
+  header {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0;
+  }
+  .brand {
+    grid-row: span 2;
+  }
+  .app {
+    justify-self: end;
   }
 }
 @media print {
