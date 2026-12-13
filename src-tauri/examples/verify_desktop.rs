@@ -21,7 +21,7 @@ fn main() {
 
     co_opt_pro_lib::desktop_builder()
         .plugin(
-            tauri::plugin::Builder::new("verification")
+            tauri::plugin::Builder::<tauri::Wry>::new("verification")
                 .js_init_script(probe)
                 .build(),
         )
