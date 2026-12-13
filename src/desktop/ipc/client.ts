@@ -99,7 +99,7 @@ import type {
 import type { InvokeRequestEnvelope } from "../../shared/contracts/ipc";
 import { isTauriRuntime } from "../runtime";
 import { asphericSag } from "../../../raytracing/core/ray-tracing.ts";
-import { calculateFocalLength, getRefractiveIndex as getParaxialRefractiveIndex } from "../../../raytracing/core/ray-paraxial.ts";
+import { calculateFocalLength, enrichRowsWithResolvedRindex } from "../../../raytracing/core/ray-paraxial.ts";
 import {
   getIdealThinLensFocalPair,
   hasAnamorphicIdealThinLens,
@@ -163,30 +163,6 @@ function assertArrayField(value: unknown, fieldName: string, commandName: string
   if (!Array.isArray(value)) {
     throw new Error(`${commandName} requires ${fieldName} to be an array`);
   }
-}
-
-function enrichRowsWithResolvedRindex(rows: any[], wavelengthUm: number): any[] {
-  if (!Array.isArray(rows) || rows.length === 0) return Array.isArray(rows) ? rows : [];
-  const wl = Number.isFinite(Number(wavelengthUm)) && Number(wavelengthUm) > 0 ? Number(wavelengthUm) : 0.5876;
-  let changed = false;
-  const mapped = rows.map((row: any) => {
-    if (!row || typeof row !== "object") return row;
-    let resolved = Number.NaN;
-    try {
-      resolved = Number(getParaxialRefractiveIndex(row, wl));
-    } catch (_) {
-      resolved = Number.NaN;
-    }
-    if (!Number.isFinite(resolved) || resolved <= 0) return row;
-    const prev = Number((row as any)?.__cooptResolvedRindex);
-    if (Number.isFinite(prev) && Math.abs(prev - resolved) <= 1e-12) return row;
-    changed = true;
-    return {
-      ...row,
-      __cooptResolvedRindex: resolved,
-    };
-  });
-  return changed ? mapped : rows;
 }
 
 function isOpdDebugEnabled(): boolean {

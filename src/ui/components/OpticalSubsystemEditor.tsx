@@ -109,10 +109,10 @@ export function OpticalSubsystemEditor({active, panelId, openLens, openExtended,
     c.subsystemConnections=connectedSubsystems(c).map(p=>p.from===edge.from&&p.to===edge.to?{...p,...patch}:p);
     c.subsystemRouting='explicit';
   });
-  const configPicker = <label>{uiText('Configuration')} <select aria-label={uiText('Configuration')} value={config.id} onChange={e=>void openLensConfiguration(e.target.value).catch(cause=>setError(String(cause)))}>
+  const configPicker = <label><span className="di-picker-label">{uiText('Configuration')}</span> <select title={uiText('Configuration')} aria-label={uiText('Configuration')} value={config.id} onChange={e=>void openLensConfiguration(e.target.value).catch(cause=>setError(String(cause)))}>
         {loadSystemConfigurations().configurations.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
       </select></label>;
-  const groupPicker=(groups.length>0 || target) && <label>{uiText('Optical system')} <select aria-label={uiText('System to edit')} value={selected?.id??''} onChange={e=>selectGroup(e.target.value)}>
+  const groupPicker=(groups.length>0 || target) && <label><span className="di-picker-label">{uiText('Optical system')}</span> <select title={uiText('Optical system')} aria-label={uiText('System to edit')} value={selected?.id??''} onChange={e=>selectGroup(e.target.value)}>
     {!selected && <option value="">{uiText('Unused in this configuration')}</option>}
     {groups.map(g=><option key={g.id} value={g.id}>{uiText(g.name)}</option>)}</select></label>;
   const openLinks=()=>{setRelatedOnly(true);if(selected) setFromId(selected.id);openTab('connections');};
@@ -132,8 +132,8 @@ export function OpticalSubsystemEditor({active, panelId, openLens, openExtended,
       <div className="di-context-strip">
       {configPicker}
       {groupPicker}
-      {selected && <button type="button" onClick={openLinks}>{uiText('Connections of this system')}</button>}
-        {(groups.length > 0) && <button className="di-add-system" type="button" aria-expanded={showAdd} aria-controls={panelId+'-add'} onClick={()=>setAdding(!adding)}>{uiText('Add optical system')}</button>}
+      {selected && <button type="button" onClick={openLinks} aria-label={uiText('Connections of this system')} title={uiText('Connections of this system')} data-compact={uiText('Connections')}><span>{uiText('Connections of this system')}</span></button>}
+        {(groups.length > 0) && <button className="di-add-system" type="button" aria-expanded={showAdd} aria-controls={panelId+'-add'} onClick={()=>setAdding(!adding)} aria-label={uiText('Add optical system')} title={uiText('Add optical system')} data-compact={uiText('Add')}><span>{uiText('Add optical system')}</span></button>}
       </div>
       {showAdd && <div className="di-create-system" id={panelId+'-add'}>
         <form onSubmit={e => {

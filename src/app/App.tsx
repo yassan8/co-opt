@@ -81,8 +81,9 @@ import { clearOptimizerStop, exportFreeCadDocument, readDesktopSetting, releaseW
 import { isTauriRuntime } from "../../src/desktop/runtime.ts";
 import { getOrCreateCooptWindowSyncSenderId } from "../../core/window-facade.ts";
 import { calculateSurfaceOrigins, transformPointToGlobal, transformPointToLocal, traceRay, traceRayHitPoint } from "../../raytracing/core/ray-tracing.ts";
-import { calculateParaxialData } from "../../raytracing/core/ray-paraxial.ts";
+import { calculateParaxialData, enrichRowsWithResolvedRindex } from "../../raytracing/core/ray-paraxial.ts";
 import { calculateChiefRayNewton } from "../../evaluation/aberrations/transverse-aberration.ts";
+import type { AreaPattern, LayoutPupilPattern } from "../../optical/layout-pupil";
 import { aimContactStopLayout, convertImageHeightToEffectiveObject, generateRayStartPointsForObject, solveRayOriginToStopPointFast } from "../../optical/ray-renderer.ts";
 import { findStopSurface } from "../../optical/system-renderer.ts";
 import { detectConjugateType } from "../../utils/conjugate-detection.ts";
@@ -217,6 +218,7 @@ type RenderTimingStage = {
 };
 
 type CollectLegacyCrossRaysOptions = {
+  pattern?: LayoutPupilPattern;
   rayCountOverride?: number;
 };
 
@@ -315,6 +317,7 @@ const RENDER_3D_SURFACE_MESH_SEGMENTS = 64;
 const RENDER_3D_TORIC_MESH_SEGMENTS = 96;
 const RENDER_IMAGEHEIGHT_APPROX_CACHE_LIMIT = 512;
 const RENDER_LEGACY_CROSS_RAYS_CACHE_LIMIT = 48;
+const LAYOUT_PATTERN_KEY = 'coopt.render.layoutPupilPattern';
 const RENDER_IMAGEHEIGHT_EXACT_CROSS_CACHE_VERSION = 'imageheight-exact-cross-v8';
 
 const RENDER_AUTO_APERTURE_MARGIN_FACTOR = 1.10;
@@ -879,32 +882,6 @@ function isFiniteRenderPoint(point: any): boolean {
   return Number.isFinite(Number(point?.x)) && Number.isFinite(Number(point?.y)) && Number.isFinite(Number(point?.z));
 }
 
-function replaceRenderTargetPointInRayPath(rayPath: any[], opticalSystemRows: any[], targetSurfaceIndex: number, targetPoint: any): any[] {
-  if (!Array.isArray(rayPath) || !isFiniteRenderPoint(targetPoint)) return rayPath;
-  let replaceIndex = -1;
-  for (let index = rayPath.length - 1; index >= 0; index -= 1) {
-    const pointSurfaceIndex = Number(rayPath[index]?.surfaceIndex ?? rayPath[index]?.surface ?? rayPath[index]?.surfaceIdx);
-    if (Number.isInteger(pointSurfaceIndex) && pointSurfaceIndex === targetSurfaceIndex) {
-      replaceIndex = index;
-      break;
-    }
-  }
-  if (replaceIndex < 0) {
-    const targetRayPathIndex = getRenderRayPathPointIndexForSurfaceIndex(opticalSystemRows, targetSurfaceIndex);
-    if (targetRayPathIndex !== null && targetRayPathIndex >= 0 && targetRayPathIndex < rayPath.length) {
-      replaceIndex = targetRayPathIndex;
-    }
-  }
-  if (replaceIndex < 0) return rayPath;
-  const nextPath = rayPath.slice();
-  nextPath[replaceIndex] = {
-    ...(nextPath[replaceIndex] || null),
-    ...targetPoint,
-    surfaceIndex: targetSurfaceIndex,
-  };
-  return nextPath;
-}
-
 function buildRenderGlobalPointFromLocal(localPoint: any, surfaceInfo: any): any {
   if (!surfaceInfo || !isFiniteRenderPoint({
     x: localPoint?.x,
@@ -1229,13 +1206,14 @@ function translateRenderRayPathAlongChiefNormal(path: any[], targetStart: any, c
   });
 }
 
-function buildExactRenderRaysForImageHeightObjects(
+function buildExactLayoutRays(
   objectRows: any[],
   opticalSystemRows: any[],
   wavelengthUm: number,
   conjugateType: 'infinite' | 'finite',
   axis: 'YZ' | 'XZ' | 'BOTH',
   rayCount: number,
+  layoutAreaPattern?: AreaPattern,
 ): any[] {
   if (!Array.isArray(objectRows) || objectRows.length === 0) return [];
   if (!Array.isArray(opticalSystemRows) || opticalSystemRows.length === 0) return [];
@@ -1270,19 +1248,19 @@ function buildExactRenderRaysForImageHeightObjects(
 
   const rays: any[] = [];
   const objectDebug: any[] = [];
-  const imageHeightRenderRayCount = Math.max(1, Math.floor(Number(rayCount) || 1));
+  const layoutRayCount = Math.max(1, Math.floor(Number(rayCount) || 1));
   objectRows.forEach((row: any, objectIndex: number) => {
-    if (!isRenderImageHeightObjectRow(row)) return;
+    const imageHeight = isRenderImageHeightObjectRow(row);
+    if (!imageHeight && !layoutAreaPattern) return;
     try {
       const resolvedObjectIndex = Number.isFinite(Number(row?.objectIndex))
         ? Number(row.objectIndex)
         : objectIndex;
-      const imageHeightTarget = getRenderImageHeightTarget(row);
-      const exactPattern = 'grid';
+      const imageHeightTarget = imageHeight ? getRenderImageHeightTarget(row) : null;
       const crossType = axis === 'YZ' ? 'vertical' : (axis === 'XZ' ? 'horizontal' : 'both');
-      const contact = conjugateType === 'infinite'
+      const contact = imageHeight && conjugateType === 'infinite'
         ? aimContactStopLayout(row, opticalSystemRows, wavelengthUm, targetSurfaceIndex) : null;
-      const resolvedRow = contact ?? convertImageHeightToEffectiveObject(
+      const resolvedRow = !imageHeight ? row : contact ?? convertImageHeightToEffectiveObject(
         row,
         opticalSystemRows,
         wavelengthUm,
@@ -1297,7 +1275,7 @@ function buildExactRenderRaysForImageHeightObjects(
       const objectDiag = {
         objectIndex: resolvedObjectIndex,
         requested: rayCount,
-        effectiveRequested: imageHeightRenderRayCount,
+        effectiveRequested: layoutRayCount,
         starts: 0,
         kept: 0,
         keptPartialNoTarget: 0,
@@ -1308,13 +1286,11 @@ function buildExactRenderRaysForImageHeightObjects(
         solveMode: String(resolvedRow?.__cooptImageHeightSolve?.mode ?? ''),
         chiefResidualMm: null as number | null,
       };
-      const chiefOnlyRayStarts = generateRayStartPointsForObject(
-        resolvedRow,
-        opticalSystemRows,
-        1,
-        null,
+      const launch = (count: number) => generateRayStartPointsForObject(
+        resolvedRow, opticalSystemRows, count, null,
         {
-          pattern: exactPattern,
+          pattern: layoutAreaPattern ?? 'grid',
+          layoutAreaPattern,
           wavelengthUm,
           conjugateType,
           pupilScale: 1,
@@ -1332,30 +1308,8 @@ function buildExactRenderRaysForImageHeightObjects(
           preserveChiefNormalEmissionPlane: true,
         }
       );
-      const rayStarts = generateRayStartPointsForObject(
-        resolvedRow,
-        opticalSystemRows,
-        imageHeightRenderRayCount,
-        null,
-        {
-          pattern: exactPattern,
-          wavelengthUm,
-          conjugateType,
-          pupilScale: 1,
-          aimThroughStop: true,
-          useChiefRayAnalysis: true,
-          allowStopBasedOriginSolve: true,
-          originSolveTraceBackend: preferredTraceBackend,
-          imageHeightValidationTraceBackend: preferredTraceBackend,
-          targetSurfaceIndex,
-          disableCrossExtent: true,
-          crossType,
-          exactCrossBeamSampling: true,
-          fitLayoutPupil: true,
-          displayAxisAlignedSampling: axis !== 'BOTH',
-          preserveChiefNormalEmissionPlane: true,
-        }
-      );
+      const chiefOnlyRayStarts = launch(1);
+      const rayStarts = layoutRayCount === 1 ? chiefOnlyRayStarts : launch(layoutRayCount);
       if (!Array.isArray(rayStarts) || rayStarts.length === 0) {
         objectDebug.push(objectDiag);
         return;
@@ -1405,7 +1359,7 @@ function buildExactRenderRaysForImageHeightObjects(
       const rawChiefStart = getExactImageHeightChiefStart(
         resolvedRow,
         chiefStartCandidate,
-        'Chief render ray (exact ImageHeight solver)'
+        'Chief layout ray'
       );
       const chiefStart = ensureRenderChiefStartHitsStopCenter(
         rawChiefStart,
@@ -1430,14 +1384,13 @@ function buildExactRenderRaysForImageHeightObjects(
       const chiefStartP = chiefStart?.startP || { x: 0, y: 0, z: 0 };
       const chiefPlaneU = Number(chiefStartCandidate?.planeCoords?.u ?? chiefStart?.planeCoords?.u);
       const chiefPlaneV = Number(chiefStartCandidate?.planeCoords?.v ?? chiefStart?.planeCoords?.v);
-      const solvedChiefLocalHit = resolvedRow?.__cooptImageHeightSolve?.hit || null;
 
       tracedRayStarts.forEach((rayStart: any, rayIndex: number) => {
         if (!rayStart?.startP || !rayStart?.dir) {
           objectDiag.droppedMissingStart += 1;
           return;
         }
-        let rayPath = traceRay(
+        const rayPath = traceRay(
           opticalSystemRows,
           { pos: rayStart.startP, dir: rayStart.dir, wavelength: wavelengthUm },
           1.0,
@@ -1445,34 +1398,8 @@ function buildExactRenderRaysForImageHeightObjects(
           targetSurfaceIndex,
           traceOptions,
         );
-        // Reuse the target-surface hit already present in rayPath instead of
-        // running a second full trace (traceRayHitPoint) per ray. traceRay and
-        // traceRayHitPoint perform the same deterministic trace to the same
-        // surface, so the extracted point matches; only fall back to a
-        // dedicated hit-point trace when the path does not contain the target
-        // surface (e.g. the ray was blocked before reaching it).
-        let tracedTargetPoint = getRenderTargetPointFromRayPath(rayPath, opticalSystemRows, targetSurfaceIndex);
-        if (!isFiniteRenderPoint(tracedTargetPoint)) {
-          tracedTargetPoint = traceRayHitPoint(
-            opticalSystemRows,
-            { pos: rayStart.startP, dir: rayStart.dir, wavelength: wavelengthUm },
-            1.0,
-            targetSurfaceIndex,
-            traceOptions,
-          );
-        }
-        const solvedChiefTargetPoint = rayIndex === chiefIndex && solvedChiefLocalHit
-          ? buildRenderGlobalPointFromLocal(solvedChiefLocalHit, targetSurfaceInfo)
-          : null;
-        const preciseTargetPoint = isFiniteRenderPoint(solvedChiefTargetPoint)
-          ? solvedChiefTargetPoint
-          : tracedTargetPoint;
-        if (isFiniteRenderPoint(preciseTargetPoint)) {
-          rayPath = replaceRenderTargetPointInRayPath(rayPath, opticalSystemRows, targetSurfaceIndex, preciseTargetPoint);
-        }
-        let targetPoint = isFiniteRenderPoint(preciseTargetPoint)
-          ? preciseTargetPoint
-          : getRenderTargetPointFromRayPath(rayPath, opticalSystemRows, targetSurfaceIndex);
+        // The solve determines launch direction only. Never move a traced hit to the requested height.
+        const targetPoint = getRenderTargetPointFromRayPath(rayPath, opticalSystemRows, targetSurfaceIndex);
         if (!Array.isArray(rayPath) || rayPath.length <= 1) {
           objectDiag.droppedShortPath += 1;
           return;
@@ -1482,7 +1409,7 @@ function buildExactRenderRaysForImageHeightObjects(
           return;
         }
         objectDiag.kept += 1;
-        if (rayIndex === chiefIndex && targetPoint) {
+        if (imageHeight && rayIndex === chiefIndex && targetPoint) {
           const rustResidual = getChiefResidualMm(rayPath, imageHeightTarget);
           objectDiag.chiefResidualMm = Number.isFinite(rustResidual) ? rustResidual : null;
           try {
@@ -1559,7 +1486,7 @@ function buildExactRenderRaysForImageHeightObjects(
           success: true,
           rayPath,
           objectIndex: resolvedObjectIndex,
-          __cooptImageHeightExactRender: true,
+          __cooptImageHeightExactRender: imageHeight,
           __cooptImageHeightTarget: imageHeightTarget,
           type,
           beamType: type === 'chief'
@@ -1579,20 +1506,20 @@ function buildExactRenderRaysForImageHeightObjects(
             direction: rayStart.dir,
             dir: rayStart.dir,
             wavelength: wavelengthUm,
-            description: rayStart.description || (type === 'chief' ? 'Chief render ray (exact ImageHeight)' : 'Marginal render ray (exact ImageHeight)'),
+            description: rayStart.description || (type === 'chief' ? 'Chief layout ray' : 'Pupil layout ray'),
           },
         });
       });
       objectDebug.push(objectDiag);
     } catch (error) {
-      console.warn('[RenderWindow] Failed to build exact ImageHeight render rays:', error);
+      console.warn('[RenderWindow] Failed to build layout rays:', error);
     }
   });
 
   try {
     (rays as any).__cooptExactRenderDebug = objectDebug;
   } catch (_) {}
-  logQconTraceSummaryForRender('buildExactRenderRaysForImageHeightObjects');
+  logQconTraceSummaryForRender('buildExactLayoutRays');
 
   return rays;
 }
@@ -3233,7 +3160,7 @@ function toReqFieldSettingFromRenderObjectRow(
       const conjugateType = detectConjugateType(opticalSystemRows) === 'finite' ? 'finite' : 'infinite';
       const effectiveRow = convertImageHeightToEffectiveObject(
         objRow,
-        opticalSystemRows,
+        enrichRowsWithResolvedRindex(opticalSystemRows, wavelengthUm),
         wavelengthUm,
         conjugateType,
         {
@@ -3544,10 +3471,11 @@ function formatRenderTimingSummary(
   return parts.join(' | ');
 }
 
-function LayoutRayCount({value,onChange,sequential}: {value:number; onChange:(n:number)=>void; sequential:boolean}) {
+function LayoutRayCount({value,onChange,pattern}: {value:number; onChange:(n:number)=>void; pattern?:LayoutPupilPattern}) {
   const [draft,setDraft] = useState<string|null>(null);
   return <input id="render-ray-count" type="number" min={1} step={1}
-    title={sequential ? uiText('Enter 1 for the chief ray only. Even counts round up to keep the fan symmetric.') : undefined}
+    title={pattern === 'cross' ? uiText('Enter 1 for the chief ray only. Even counts round up to keep the fan symmetric.')
+      : pattern ? uiText('Enter 1 for the chief ray only. Other counts are adjusted to complete the symmetric pupil pattern.') : undefined}
     value={draft ?? value}
     onChange={event=>{
       const {value, valueAsNumber} = event.currentTarget;
@@ -4709,6 +4637,13 @@ export default function App() {
   const [renderCompareOffsetStepMm, setRenderCompareOffsetStepMm] = useState<number | null>(null);
   const [renderCompareAlignReference, setRenderCompareAlignReference] = useState<RenderCompareAlignReference>('object');
   const [renderRayCount, setRenderRayCount] = useState(6);
+  const [layoutPattern, setLayoutPattern] = useState<LayoutPupilPattern>(() => {
+    try {
+      const value = localStorage.getItem(LAYOUT_PATTERN_KEY);
+      return value === 'annular' || value === 'grid' ? value : 'cross';
+    } catch { return 'cross'; }
+  });
+  const layoutPatternRef = useRef(layoutPattern);
   const [renderOpticalRayCount, setRenderOpticalRayCount] = useState<number>(() => {
     try {
       const stored = Math.round(Number(localStorage.getItem(RENDER_OPTICAL_RAY_COUNT_STORAGE_KEY) ?? 9));
@@ -4984,6 +4919,13 @@ export default function App() {
   useEffect(() => {
     renderViewAxisRef.current = renderViewAxis;
   }, [renderViewAxis]);
+
+  useEffect(() => {
+    layoutPatternRef.current = layoutPattern;
+    if (isRenderWindowMode) {
+      try { localStorage.setItem(LAYOUT_PATTERN_KEY, layoutPattern); } catch {}
+    }
+  }, [layoutPattern, isRenderWindowMode]);
 
   useEffect(() => {
     renderRayCountRef.current = renderRayCount;
@@ -6981,7 +6923,7 @@ export default function App() {
   };
 
 const collectLegacyCrossRays = async (
-  opticalSystemRows: any[],
+  sourceRows: any[],
   axis: 'YZ' | 'XZ' | 'BOTH' = 'BOTH',
   objectRowsOverride?: any[],
   options?: CollectLegacyCrossRaysOptions
@@ -6995,7 +6937,7 @@ const collectLegacyCrossRays = async (
         : ((typeof getObjectRows === 'function') ? (getObjectRows(w.tableObject) || []) : []);
       const objectRows = Array.isArray(objectRowsRaw) ? objectRowsRaw : [];
 
-      const objectSurface = opticalSystemRows[0] || {};
+      const objectSurface = sourceRows[0] || {};
       const thicknessRaw = objectSurface?.thickness;
       const thicknessStr = String(thicknessRaw ?? '').trim().toUpperCase();
       const thicknessVal = Number(thicknessRaw);
@@ -7010,6 +6952,8 @@ const collectLegacyCrossRays = async (
       const primaryWavelength = (typeof w.getPrimaryWavelength === 'function')
         ? (Number(w.getPrimaryWavelength()) || 0.5876)
         : 0.5876;
+      // Share the catalog dispersion between the Rust image-height solver and the full trace.
+      const opticalSystemRows = enrichRowsWithResolvedRindex(sourceRows, primaryWavelength);
       const currentRenderRayCount = Math.max(1, Math.floor(Number(renderRayCountRef.current) || 1));
       const effectiveRayCount = (() => {
         const override = Number(options?.rayCountOverride);
@@ -7033,7 +6977,8 @@ const collectLegacyCrossRays = async (
         }
       });
 
-      const cacheKey = buildRenderLegacyCrossRayCacheKey(
+      const pattern = options?.pattern ?? 'cross';
+      const cacheKey = pattern + '#' + buildRenderLegacyCrossRayCacheKey(
         opticalSystemRows,
         normalizedObjectRows,
         axis,
@@ -7070,9 +7015,18 @@ const collectLegacyCrossRays = async (
 
       // Always use exact rays for render window
       const indexedFields = normalizedObjectRows.map((row, objectIndex) => ({ ...row, objectIndex }));
+      // A 2D pupil must not go through the fan's side balancing or ray count limit.
+      if (pattern !== 'cross') {
+        const rays = buildExactLayoutRays(indexedFields, opticalSystemRows, primaryWavelength,
+          isInfiniteSystem ? 'infinite' : 'finite', 'BOTH', effectiveRayCount, pattern);
+        const colored = attachRenderObjectColorSlots(rays, normalizedObjectRows);
+        renderLegacyCrossRaysCache.set(cacheKey, cloneRenderLegacyCrossRays(colored));
+        clampRenderCacheSize(renderLegacyCrossRaysCache, RENDER_LEGACY_CROSS_RAYS_CACHE_LIMIT);
+        return colored;
+      }
       const exactImageHeightRows = indexedFields.filter((row: any) => isRenderImageHeightObjectRow(row));
       const exactNonImageHeightRows = indexedFields.filter((row: any) => !isRenderImageHeightObjectRow(row));
-      const exactImageHeightRays = buildExactRenderRaysForImageHeightObjects(
+      const exactImageHeightRays = buildExactLayoutRays(
         exactImageHeightRows,
         opticalSystemRows,
         primaryWavelength,
@@ -7725,6 +7679,7 @@ const collectLegacyCrossRays = async (
     return [
       renderViewModeRef.current,
       renderViewAxisRef.current,
+      layoutPatternRef.current,
       Number(quickRayCount || resolveRenderRedrawRayCountOverride(redrawOptions) || getLiveRenderRayCount(renderRayCountRef.current) || 0),
       buildRenderRowsSignature(rows),
       buildRenderObjectRowsSignature(Array.isArray(objectRows) ? objectRows : []),
@@ -7964,6 +7919,7 @@ const collectLegacyCrossRays = async (
             const collectStartMs = performance.now();
             const compareRays = await collectLegacyCrossRays(entry.rows, axis, entry.objectRows, {
               rayCountOverride: effectiveRayCountOverride,
+              pattern: layoutPatternRef.current,
             });
             rayCollectMs += performance.now() - collectStartMs;
             if (compareRays.length > 0 && typeof w.drawSectionPlaneRays === 'function') {
@@ -8020,6 +7976,7 @@ const collectLegacyCrossRays = async (
           Array.isArray(renderObjectRows) ? renderObjectRows : [],
           {
             rayCountOverride: effectiveRayCountOverride,
+            pattern: layoutPatternRef.current,
           }
         );
         const groupedSectionRays = new Map<number, any[]>();
@@ -8033,7 +7990,7 @@ const collectLegacyCrossRays = async (
         const sectionAxisRayCount = requestedSectionRayCount > 1 && requestedSectionRayCount % 2 === 0
           ? requestedSectionRayCount + 1
           : requestedSectionRayCount;
-        const sectionRays = Array.from(groupedSectionRays.entries())
+        const sectionRays = layoutPatternRef.current !== 'cross' ? legacyCrossRays : Array.from(groupedSectionRays.entries())
           .sort((a, b) => a[0] - b[0])
           .flatMap(([, group]) => selectCrossRaysForAxis(group, sectionAxisRayCount, axis));
         rayCollectMs += performance.now() - collectStartMs;
@@ -8311,7 +8268,7 @@ const collectLegacyCrossRays = async (
         const rayCollectStartMs = performance.now();
         collectedCrossRays = await collectLegacyCrossRays(
           rowsForRender, 'BOTH', Array.isArray(renderObjectRows) ? renderObjectRows : [],
-          { rayCountOverride: effectiveRayCountOverride },
+          { rayCountOverride: effectiveRayCountOverride, pattern: layoutPatternRef.current },
         );
         if (!isLatestRenderDrawRequest(requestId)) return false;
         timingStages.push({ label: 'rayCollect', ms: performance.now() - rayCollectStartMs });
@@ -8429,7 +8386,7 @@ const collectLegacyCrossRays = async (
         // iterative pupil solve for cardinal rays. If the combined sampler
         // returned only chiefs, aim directly at uniformly sampled Stop points
         // and trace those rays through the same exact surface sequence.
-        const legacyCrossRays = appendDirectStopCardinalRenderRays(
+        const legacyCrossRays = layoutPatternRef.current !== 'cross' ? collectedCrossRays : appendDirectStopCardinalRenderRays(
           collectedCrossRays,
           rowsForRender,
           primaryWavelength,
@@ -8858,7 +8815,7 @@ const collectLegacyCrossRays = async (
         renderRayCountDebounceRef.current = null;
       }
     };
-  }, [renderRayCount]);
+  }, [renderRayCount, layoutPattern]);
 
   useEffect(() => {
     if (!isRenderWindowMode) return;
@@ -12401,15 +12358,24 @@ const collectLegacyCrossRays = async (
             >
               {uiText("Export")}
             </button>
+            {!renderUsesOpticalSystem && <>
+              <label htmlFor="render-layout-pattern">{uiText("Ray pattern")}</label>
+              <select id="render-layout-pattern" value={layoutPattern}
+                onChange={event => setLayoutPattern(event.target.value as LayoutPupilPattern)}>
+                <option value="cross">{uiText("Cross")}</option>
+                <option value="annular">{uiText("Concentric rings")}</option>
+                <option value="grid">{uiText("Pupil grid")}</option>
+              </select>
+            </>}
             <label
               htmlFor="render-ray-count"
               title={renderUsesOpticalSystem ? 'Rays emitted by each Source for each displayed wavelength' : 'Sequential rays per Object/Field'}
               style={{ marginLeft: 4, fontSize: 11, fontWeight: 500 }}
             >
-              {renderUsesOpticalSystem ? 'Rays / λ' : uiText("Rays")}
+              {renderUsesOpticalSystem ? 'Rays / λ' : uiText(layoutPattern === 'cross' ? 'Rays' : 'Rays (approx.)')}
             </label>
             <LayoutRayCount
-              sequential={!renderUsesOpticalSystem}
+              pattern={renderUsesOpticalSystem ? undefined : layoutPattern}
               value={renderUsesOpticalSystem ? renderOpticalRayCount : renderRayCount}
               onChange={renderUsesOpticalSystem ? setRenderOpticalRayCount : setRenderRayCount}
             />

@@ -12042,6 +12042,48 @@ body.dark-mode .block-inspector-lens-section.is-drag-target .block-inspector-sec
     background: var(--ui-raised, #f3f6fa);
 }
 .di-surface-actions button { flex: none; white-space: nowrap; }
+/* Give the prescription grid the remaining height even in tiled windows. */
+@container intent-window (max-width: 710px) or (max-height: 420px) {
+    #design-intent-container[data-workspace="lens"] { padding: 2px; gap: 2px; }
+    #design-intent-container[data-workspace="lens"] .optical-subsystems { margin: 0; }
+    #design-intent-container[data-workspace="lens"] .subsystem-editor-section { padding: 0; border-top: 0; }
+    #design-intent-container .di-flip-range { padding-inline-end: 22px; font-size: 12px; }
+    #design-intent-container .di-flip-range select { max-width: min(13em, 100%); }
+    #design-intent-container .di-lens-body button, #design-intent-container .design-editor-tools button,
+    #design-intent-container .di-surface-actions button { transition-property: color, background-color, border-color; }
+    #design-intent-container .lens-sheet .sheet-row-grip { min-height: 20px; height: 20px; }
+    #design-intent-container .design-editor-tools { gap: 2px; }
+    #design-intent-container .design-editor-tools button,
+    #design-intent-container .di-lens-body :is(.di-context-strip,.asphere-toolbar) :is(button,select),
+    #design-intent-container .di-surface-actions button {
+        min-height: 24px;
+        height: 24px;
+        padding: 1px 5px;
+        font-size: 12px;
+        white-space: nowrap;
+    }
+    #design-intent-container .di-lens-body > :is(.di-context-strip,.asphere-toolbar),
+    #design-intent-container .di-surface-actions { gap: 4px; padding: 2px 3px; }
+    #design-intent-container .di-lens-body > :is(.di-context-strip,.asphere-toolbar) label {
+        display: flex;
+        flex: 1 1 0;
+        flex-wrap: nowrap;
+        gap: 3px;
+        white-space: nowrap;
+    }
+    #design-intent-container .di-lens-body label select { width: 100%; min-width: 0; }
+    #design-intent-container .extended-layout-switch { margin: 0; }
+    #design-intent-container .lens-sheet caption { position: absolute; clip-path: inset(50%); }
+    #design-intent-container .lens-sheet :is(td,th) { height: 22px; padding: 1px 4px; }
+}
+@container intent-window (max-width: 340px) {
+    #design-intent-container .di-surface-actions { padding-bottom: 24px; }
+}
+@container intent-window (max-width: 580px) {
+    #design-intent-container .di-lens-body [data-compact] > span,
+    #design-intent-container .di-lens-body .di-picker-label { display: none; }
+    #design-intent-container .di-lens-body [data-compact]::after { content: attr(data-compact); }
+}
 /* Editable record tables share the lens sheet's selection and scrolling. */
 .record-sheet { min-width: 0; }
 .record-sheet .lens-sheet { max-height: clamp(12rem, 48vh, 36rem); margin: 0; }

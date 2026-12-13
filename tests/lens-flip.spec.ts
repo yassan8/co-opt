@@ -81,6 +81,30 @@ async function openLde(page: Page, project: unknown) {
   return page.getByRole('region',{name:'レンズデータエディタ',exact:true});
 }
 
+test('a compact design window keeps surface rows and controls in view',async({page})=>{
+  const sample=new URL('../Examples/Cooke Triplet Start.json',import.meta.url);
+  const lens=await openLde(page,JSON.parse(readFileSync(sample,'utf8')));
+  await expect(lens.locator('tr[data-subsystem-surface]')).toHaveCount(9);
+  const frame=page.locator('.win-mdi-window--intent');
+  for (const [width,height] of [[480,420],[405,360],[360,300],[320,390]]) {
+    await frame.evaluate((el,[w,h])=>{el.style.width=w+'px';el.style.height=h+'px';},[width,height]);
+    const result=await lens.evaluate(root=>{
+      const sheet=root.querySelector('.lens-sheet')!;
+      const rect=sheet.getBoundingClientRect();
+      const end=rect.top+sheet.clientHeight;
+      const rows=Array.from(sheet.querySelectorAll('tbody tr')).filter(el=>{
+        const r=el.getBoundingClientRect();
+        return r.top>=rect.top && r.bottom<=end+1;
+      }).length;
+      const controls=Array.from(root.querySelectorAll('.di-context-strip, .asphere-toolbar, .di-surface-actions'));
+      return {rows,height:sheet.clientHeight,toolbars:controls.map(el=>[el.clientHeight,el.scrollWidth-el.clientWidth])};
+    });
+    console.log(width,height,result);
+    expect.soft(result.rows).toBeGreaterThanOrEqual(height>=400?6:height>=350?4:3);
+    for(const [,overflow] of result.toolbars) expect.soft(overflow).toBeLessThanOrEqual(1);
+  }
+});
+
 test('all four surface actions fit below a long prescription as the LDE is resized',async({page})=>{
   await page.setViewportSize({width:1440,height:900});
   const sample=new URL('../Examples/WO2023090050A1_NIKKOR_Z_28-400mm_f4-8_VR_Estimated.json',import.meta.url);
@@ -104,8 +128,7 @@ test('all four surface actions fit below a long prescription as the LDE is resiz
     await window.evaluate((el,[w,h])=>{el.style.width=w+'px';el.style.height=h+'px';},[width,height]);
     for (const label of labels) await expectUnclipped(actions.getByRole('button',{name:label,exact:true}));
     const buttons=await actions.getByRole('button').evaluateAll(elements=>elements.map(el=>el.getBoundingClientRect().top));
-    if (width>=405) expect(new Set(buttons).size).toBe(1);
-    else expect(buttons[3]).toBeGreaterThan(buttons[0]);
+    expect(new Set(buttons).size).toBe(1);
     if (width===960) {
       const bounds=(await sheet.boundingBox())!;
       const toolbar=(await actions.boundingBox())!;

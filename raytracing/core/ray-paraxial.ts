@@ -1580,9 +1580,32 @@ function estimateRefractiveIndexFromNdVd(nd, vd, wavelength) {
   return nEstimated;
 }
 
-/**
- * 屈折率を取得
- */
+/** Supply the wavelength-specific indices to WASM without changing the design rows. */
+export function enrichRowsWithResolvedRindex(rows: any[], wavelengthUm: number): any[] {
+  if (!Array.isArray(rows) || rows.length === 0) return Array.isArray(rows) ? rows : [];
+  const wl = Number.isFinite(Number(wavelengthUm)) && Number(wavelengthUm) > 0 ? Number(wavelengthUm) : 0.5876;
+  let changed = false;
+  const mapped = rows.map((row: any) => {
+    if (!row || typeof row !== "object") return row;
+    let resolved = Number.NaN;
+    try {
+      resolved = Number(getRefractiveIndex(row, wl));
+    } catch (_) {
+      resolved = Number.NaN;
+    }
+    if (!Number.isFinite(resolved) || resolved <= 0) return row;
+    const prev = Number((row as any)?.__cooptResolvedRindex);
+    if (Number.isFinite(prev) && Math.abs(prev - resolved) <= 1e-12) return row;
+    changed = true;
+    return {
+      ...row,
+      __cooptResolvedRindex: resolved,
+    };
+  });
+  return changed ? mapped : rows;
+}
+
+/** 屈折率を取得 */
 export function getRefractiveIndex(surface, wavelength = 0.5875618) {
   if (!surface) return 1.0;
   

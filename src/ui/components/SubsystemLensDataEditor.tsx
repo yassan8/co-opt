@@ -59,7 +59,7 @@ export function SubsystemLensDataEditor({config,group,changeRows,changePrescript
     {flipReason && <span id={flipId+'-reason'}>{uiText(flipReason)}</span>}
   </>;
   const shapeToolbar = (faces:{id:number; label:string}[], rowIndex:number) => <div className="asphere-toolbar">
-    <label>{uiText('Selected surface')} <select aria-label={uiText('Selected surface')} value={faces[rowIndex]?.id??''} onChange={e=>{
+    <label><span className="di-picker-label">{uiText('Selected surface')}</span> <select title={uiText('Selected surface')} aria-label={uiText('Selected surface')} value={faces[rowIndex]?.id??''} onChange={e=>{
       const i=faces.findIndex(face=>String(face.id)===e.currentTarget.value);
       selectRow(group.source==='rows'?group.rows.map(surfaceIdentity):faces.map(face=>'route:'+face.id),i);
     }}>
@@ -69,9 +69,9 @@ export function SubsystemLensDataEditor({config,group,changeRows,changePrescript
     {openExtended && <button type="button" disabled={rowIndex<0 || !faces.length} onClick={()=>{
       selectRow(group.source==='rows'?group.rows.map(surfaceIdentity):faces.map(face=>'route:'+face.id),rowIndex);
       openExtended();
-    }}>{uiText('Extended data editor')}</button>}
+    }} aria-label={uiText('Extended data editor')} title={uiText('Extended data editor')} data-compact={uiText('Extended')}><span>{uiText('Extended data editor')}</span></button>}
     <div className="extended-layout-switch" role="group" aria-label={uiText('Lens data editor')}>
-      {(['Lens data','Surface pose'] as const).map((name,i)=><button key={name} type="button" aria-pressed={advanced===!!i} onClick={()=>setAdvanced(!!i)}>{uiText(name)}</button>)}
+      {(['Lens data','Surface pose'] as const).map((name,i)=><button key={name} type="button" aria-pressed={advanced===!!i} onClick={()=>setAdvanced(!!i)} aria-label={uiText(name)} title={uiText(name)} data-compact={uiText(i ? 'Pose' : 'Lens')}><span>{uiText(name)}</span></button>)}
     </div>
   </div>;
   if(group.source==='route'){
