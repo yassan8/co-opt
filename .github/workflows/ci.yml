@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: ['codex/**']
+    branches: [main, 'codex/**']
   merge_group:
   workflow_dispatch:
 
@@ -53,6 +53,10 @@ jobs:
         run: node diagnostics/ci/rust.mjs src-tauri
 
   web:
+    outputs:
+      artifact: ${{ steps.digests.outputs.artifact }}
+      html: ${{ steps.digests.outputs.html }}
+      wasm: ${{ steps.digests.outputs.wasm }}
     name: WASM, optics and browser
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -95,3 +99,45 @@ jobs:
         run: node --import tsx diagnostics/analysis-repeat-stability.mjs
       - name: Wavefront RMS and MTF regression
         run: npm run verify:optics -- --full
+      - name: Record the tested site
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        id: digests
+        run: |
+          test -s dist/index.html && test -s dist/rust-wasm/pkg/surface_origins_bg.wasm
+          test -z "$(find dist -name '*.' -print -quit)"
+          echo "html=$(sha256sum dist/index.html | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          echo "wasm=$(sha256sum dist/rust-wasm/pkg/surface_origins_bg.wasm | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          echo "artifact=github-pages-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-pages-artifact@v4
+        if: steps.digests.outcome == 'success'
+        with:
+          name: ${{ steps.digests.outputs.artifact }}
+          path: ./dist
+          retention-days: 1
+
+  verified:
+    name: Co-opt verification
+    if: always()
+    needs: [development, types, native, web]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every verification job to pass
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "- " + .key + " — " + .value.result' <<< "$RESULTS" >> "$GITHUB_STEP_SUMMARY"
+          jq -e 'length == 4 and all(.[]; .result == "success")' <<< "$RESULTS"
+
+  pages:
+    needs: [verified, web]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.verified.result == 'success'
+    uses: ./.github/workflows/pages.yml
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    with:
+      artifact: ${{ needs.web.outputs.artifact }}
+      html: ${{ needs.web.outputs.html }}
+      wasm: ${{ needs.web.outputs.wasm }}

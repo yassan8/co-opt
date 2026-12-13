@@ -79,7 +79,11 @@ LikeC4の「08・09｜検証と公開の自動化」（`automationFlow`）は、
 
 ### 現状
 
-[PRのCI](../../.github/workflows/ci.yml) は[08の回帰試験](../../diagnostics/ci/README.md)、Rust、ガラス、配信用Webビルド、実ブラウザー、開発検査を実行する。[Pagesの公開処理](../../.github/workflows/pages.yml) は両検査の後、WASM・Webのビルドと公開を行う。[成功した実行記録](https://github.com/yassan8/co-opt/actions/runs/49107907606)を確認済み。型検査と光学診断は[検証項目の一覧](../../diagnostics/software-validation/manifest.mjs) にある。PRで全入口の数値を照合する仕組みは今後の課題。
+[CI](../../.github/workflows/ci.yml) は `codex/**`・`main` へのpush、main宛てのPR、マージキュー、手動実行で起動する。[08の回帰試験](../../diagnostics/ci/README.md)、Rust、ガラス、実ブラウザー、構成・契約検査を実行し、`Co-opt verification` に集約する。失敗、キャンセル、必須ジョブのスキップをすべて不合格として扱う。
+
+[Pages](../../.github/workflows/pages.yml) は合格したmainへのpushからのみ呼び出す。同じ実行で検査した `dist/` をそのまま渡す。mainの先頭が変わっていたら公開を中止する。公開後はHTMLとWASMのSHA-256を実際の配信URLで再確認する。公開後の照合失敗は通知され、復旧は前の正常な変更を基に再検証する。
+
+mainの必須ステータスはGitHub Actionsの `Co-opt verification`。通常は `codex/...` の変更をpushし、検査完了後、同じコミットを早送りするかPRで統合する。PRで全入口の数値を照合する仕組みは導入を進めている。
 
 CLI開発版は `tools/cli/catalog.mjs` が画面の解析一覧とTauriコマンドからカタログを作る。MCP作業版では `server.ts` にツールの入力項目があり、`saved-design-wavefront.ts` にも条件の型がある。波面RMSの入出力を共通化し、定義がずれたときに検出できるようにする。
 

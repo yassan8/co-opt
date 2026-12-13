@@ -147,26 +147,26 @@ model {
     checks -> finish
   }
 
-  // ビルドを起動する条件。PR、公開、個別の診断は現状では別の経路。
+  // ビルドを起動する条件。検査を集約し、mainで合格した同じビルドを配信する。
   component pipeline '現在のビルドと検証' {
-    description 'PRのWebビルド、Pagesの公開、手元の診断。'
+    description '開発ブランチとmainで同じ検査を実施。合格後にmainの成果物を配信。'
     style { color slate }
-    source pr 'PR・開発ブランチ' {
-      description 'main宛てのPRとcodex配下のpush。手動起動も可能。'
+    source pr 'PR・開発ブランチ・main' {
+      description 'PR、マージキュー、codex配下とmainへのpush、手動検証。'
     }
     task vite 'Webビルド' {
       technology 'ci.yml'
       description 'ガラスデータ・Rust試験後にWASMを再生成。配信用WebをChromiumで確認。'
     }
-    source push 'main・master へのpush' {
-      description 'Pagesは手動起動にも対応。'
+    task gate 'Co-opt verification' {
+      description 'GitHub Actionsの必須検査。欠落・失敗・キャンセル・スキップで公開を停止。'
     }
-    task bundle 'WASMとWebをビルド' {
+    task bundle '検証済みのdist/' {
       technology 'pages.yml'
-      description 'ガラスデータ監査・分散テストの後、wasm-packとViteで再生成。'
+      description 'mainへのpush時だけ同じ実行の成果物を受け取り、先頭コミットを照合。'
     }
     verified pages 'GitHub Pages' {
-      description 'dist/ をアップロードしてWeb版を公開。'
+      description '配信後にHTMLとWASMのSHA-256を公開URLで照合。'
     }
     source local '開発者が実行' {
       description 'ローカルで対象に応じて検査を選択する。'
@@ -193,7 +193,11 @@ model {
     pr -> native
     pr -> vite
     vite -> regression
-    push -> bundle
+    dev -> gate
+    regression -> gate
+    native -> gate
+    typecheck -> gate
+    gate -> bundle 'main合格'
     bundle -> pages
     local -> diagnostics 'npm run verify:software など'
   }
@@ -383,7 +387,7 @@ model {
   component roadmap '導入の優先順位' {
     description '検証を先に整え、共通APIから各製品、配布まで順に接続する。'
     task verify '① 08 検証基盤（導入済み）' { description '型エラーの増加、MTF・波面RMSのずれを検出。' }
-    task gate '② 09 公開条件' { description '検査の成功を公開の前提にする。' }
+    task gate '② 09 公開条件（導入済み）' { description '検査の成功を公開の前提にする。' }
     task adapters '③ 07 CLI・MCP' { description '保存モデルと条件を共通APIへ渡す。' }
     task desktop '④ 06 Desktop' { description 'WindowsとMacでビルド・検証する。' }
     task web '⑤ 05 ダウンロード' { description 'Webから対応版、利用方法、配布物を案内。' }
