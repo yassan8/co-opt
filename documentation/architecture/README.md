@@ -70,7 +70,7 @@ LikeC4の「08・09｜検証と公開の自動化」（`automationFlow`）は、
 | 2 | 09 公開 | 導入済み。mainの必須チェックで失敗・未実行の検査を検出し、合格したWebビルドを再利用する。 |
 | 3 | 07 CLI・MCP | 導入済み。保存した設計を共通APIで処理し、CLIとMCPの結果を照合する。 |
 | 4 | 06 Desktop | 導入済み。Windows x64とMac（Apple Silicon）の実行ファイルを作り、両OSでWebViewとRustの計算を検証する。 |
-| 5 | 05 Web | バージョン・対応OS・利用方法と検証済みのダウンロード先を案内する。 |
+| 5 | 05 Web | 導入済み。ヘルプから[ダウンロード](https://yassan8.github.io/co-opt/download/?lang=ja)へ進み、対応OS・利用方法・安定版の配布物を確認する。 |
 | 6 | 09 配布 | リリース用タグを基準に配布物と検証用ハッシュをGitHub Releasesにまとめる。 |
 
 通常の開発でリリース用タグを自動発行しない。公開リポジトリの標準ランナーと手元のツールを使い、有料の署名・公証や外部AI契約は検証の前提にしない。個別の案件ファイルは公開テストに入れない。
@@ -85,7 +85,9 @@ LikeC4の「08・09｜検証と公開の自動化」（`automationFlow`）は、
 
 手元では `npm run build:desktop-ui` のあとに `npm run verify:desktop`。テスト専用の実行ファイルから製品と同じ画面とIPC登録を読み込み、非表示のWebView内で保存モデルのMTF 96値と波面RMS 4条件を検証する。別途、10 µm間隔の2点像をRustに直接渡し、0、25、50 lp/mmの2方向のMTFを理論値と照合する。ネイティブ計算の独立照合はこの2点像の試験に限る。
 
-[Pages](../../.github/workflows/pages.yml) は合格したmainへのpushからのみ呼び出す。同じ実行で検査した `dist/` をそのまま渡す。mainの先頭が変わっていたら公開を中止する。公開後はHTMLとWASMのSHA-256を実際の配信URLで再確認する。公開後の照合失敗は通知され、復旧は前の正常な変更を基に再検証する。
+[Pages](../../.github/workflows/pages.yml) は合格したmainへのpushからのみ呼び出す。同じ実行で検査した `dist/` をそのまま渡す。mainの先頭が変わっていたら公開を中止する。公開後はWeb本体とダウンロード画面のHTML、WASMのSHA-256を実際の配信URLで再確認する。公開後の照合失敗は通知され、復旧は前の正常な変更を基に再検証する。
+
+[配布画面](https://yassan8.github.io/co-opt/download/?lang=ja) は編集画面と独立したページ。GitHub Releasesの最新安定版に、Windows x64とMac arm64のDesktopおよびCLI・MCP、SHA-256一覧がそろっている場合だけ、選択したOS用のダウンロード先を表示する。未公開・情報の欠落・取得失敗時はWeb版とソースからの実行手順を案内する。設計データをGitHubに送る処理はない。
 
 [mainの保護ルール](https://github.com/yassan8/co-opt/rules/29418354) に設定した必須ステータスはGitHub Actionsの `Co-opt verification`。通常は `codex/...` の変更をpushし、検査完了後、同じコミットを早送りするかPRで統合する。Web・Desktop・CLI・MCPの数値を固定モデルの同じ基準で照合する。
 

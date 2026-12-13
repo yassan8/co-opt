@@ -26,6 +26,8 @@ function checkPaths(ci, pages) {
   }
   assert.match(publish.if, /needs\.verified\.result == 'success'/);
   assert.equal(publish.with.artifact, '${{ needs.web.outputs.artifact }}');
+  assert.equal(publish.with.download, '${{ needs.web.outputs.download }}');
+  assert.ok(pages.jobs.deploy.steps.some(s => s.run?.includes('echo "$DOWNLOAD  download.html" | sha256sum --check -')));
   const upload = web.steps.findIndex(s => s.uses?.startsWith('actions/upload-pages-artifact@'));
   for (const check of ['verify:analysis:integrated', 'verify:optics -- --full', 'verify:browser', 'verify:offline', 'verify:local-api']) {
     const index = web.steps.findIndex(s => s.run?.includes(check));

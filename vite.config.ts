@@ -46,6 +46,7 @@ export default defineConfig(({ mode }) => ({
       transformIndexHtml: {
         order: 'post',
         handler(html, ctx) {
+          if (resolve(ctx.filename) !== resolve(__dirname, 'index.html')) return html;
           const theme = readFileSync(resolve(__dirname, 'public/themes/dark.css'));
           const themeHash = createHash('sha256').update(theme).digest('hex').slice(0, 16);
           html = html.replace('__COOPT_THEME_HASH__', themeHash);
@@ -93,6 +94,7 @@ export default defineConfig(({ mode }) => ({
       input: {
         app: "index.html",
         main: "main.ts",
+        ...(mode === 'desktop' ? {} : { download: 'download/index.html' }),
       },
       output: {
         assetFileNames: 'assets/[name]-[hash][extname]',

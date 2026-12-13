@@ -9,6 +9,9 @@ on:
       html:
         type: string
         required: true
+      download:
+        type: string
+        required: true
       wasm:
         type: string
         required: true
@@ -39,9 +42,10 @@ jobs:
           ARTIFACT: ${{ inputs.artifact }}
           HTML: ${{ inputs.html }}
           WASM: ${{ inputs.wasm }}
+          DOWNLOAD: ${{ inputs.download }}
         run: |
           [[ "$ARTIFACT" =~ ^github-pages-[0-9]+$ ]]
-          [[ "$HTML" =~ ^[a-f0-9]{64}$ && "$WASM" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$HTML" =~ ^[a-f0-9]{64}$ && "$DOWNLOAD" =~ ^[a-f0-9]{64}$ && "$WASM" =~ ^[a-f0-9]{64}$ ]]
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
       - uses: actions/deploy-pages@v4
         id: deployment
@@ -52,11 +56,14 @@ jobs:
           SITE: ${{ steps.deployment.outputs.page_url }}
           HTML: ${{ inputs.html }}
           WASM: ${{ inputs.wasm }}
+          DOWNLOAD: ${{ inputs.download }}
         run: |
           test "${SITE%/}" = 'https://yassan8.github.io/co-opt'
           for run in {1..12}; do
             if curl -fsS --max-time 15 "${SITE%/}/?verify=$GITHUB_SHA-$run" -o site.html &&
                echo "$HTML  site.html" | sha256sum --check - &&
+               curl -fsS --max-time 15 "${SITE%/}/download/?verify=$GITHUB_SHA-$run" -o download.html &&
+               echo "$DOWNLOAD  download.html" | sha256sum --check - &&
                curl -fsS --max-time 15 "${SITE%/}/rust-wasm/pkg/surface_origins_bg.wasm?verify=$GITHUB_SHA-$run" -o module.wasm &&
                echo "$WASM  module.wasm" | sha256sum --check -; then
               echo "Verified $SITE at $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"

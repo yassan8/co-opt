@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ダウンロード · co-opt</title>
+  <link rel="icon" href="/manual/co-opt-logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/src/distribution/download.css">
+</head>
+<body>
+  <header><nav class="wrap">
+    <a class="wordmark" href="../"><img src="/manual/co-opt-logo.svg" width="44" height="44" alt="">co-opt</a>
+    <a id="language" href="?lang=en" lang="en">English</a>
+    <a class="web-link" href="../"><span data-text="web">Web版を開く</span><span aria-hidden="true">↗</span></a>
+  </nav></header>
+  <main>
+    <div class="hero"><div class="wrap">
+      <div class="intro">
+        <h1 data-text="title">ダウンロード</h1>
+        <p data-text="intro">PCでレンズを設計し、保存した設計をまとめて解析できます。Desktop版とCLIの利用にAI契約は不要です。</p>
+      </div>
+      <figure>
+        <img src="/documentation/images/wo2023090050a1-navy.png" width="1688" height="916" alt="">
+        <figcaption><a id="patent" href="https://patents.google.com/patent/WO2023090050A1/ja">WO 2023/090050 A1</a><span>28.9 mm · F4.12</span></figcaption>
+      </figure>
+    </div></div>
+    <div class="wrap content">
+      <div class="chooser">
+        <fieldset>
+          <legend data-text="os">お使いのOS</legend>
+          <label><input type="radio" name="os" value="windows-x64" checked><span>Windows <small>x64</small></span></label>
+          <label><input type="radio" name="os" value="macos-arm64"><span>Mac <small>Apple Silicon</small></span></label>
+        </fieldset>
+        <span class="version" id="version"></span>
+      </div>
+      <div class="notice" role="status" aria-live="polite">
+        <span id="status" data-text="loading">配布状況を確認しています…</span>
+        <button type="button" id="retry" hidden data-text="retry">再試行</button>
+      </div>
+      <section id="desktop">
+        <div class="icon" aria-hidden="true">
+          <svg viewBox="0 0 32 32"><rect x="3" y="5" width="26" height="18" rx="2"/><path d="M16 23v5m-6 0h12M3 18h26"/></svg>
+        </div>
+        <div>
+          <h2 data-text="desktop">Desktop版</h2>
+          <p data-text="design">レンズの編集、光線追跡、波面収差やMTFの解析をアプリで行います。</p>
+          <p class="meta" id="installer"></p>
+        </div>
+        <div class="action"></div>
+        <details class="hash" hidden><summary>SHA-256</summary><code></code></details>
+      </section>
+      <section id="tools">
+        <div class="icon" aria-hidden="true">
+          <svg viewBox="0 0 32 32"><rect x="3" y="5" width="26" height="22" rx="3"/><path d="m8 12 4 4-4 4m8 0h7"/></svg>
+        </div>
+        <div>
+          <h2 data-text="tools">CLI・MCPサーバー</h2>
+          <p data-text="batch">保存したJSONから波面RMSやMTFを計算し、結果をJSON・CSVで出力します。CodexからはローカルMCPで呼び出せます。</p>
+          <p class="meta" data-text="runtime">共通のZIPにNode.jsを同梱</p>
+        </div>
+        <div class="action"></div>
+        <details class="hash" hidden><summary>SHA-256</summary><code></code></details>
+      </section>
+      <div class="release-links">
+        <a id="history" href="https://github.com/yassan8/co-opt/releases" data-text="history">GitHubで配布状況を見る ↗</a>
+        <a id="checksums" hidden data-text="checksums">SHA-256一覧</a>
+      </div>
+      <div class="help">
+        <h2 data-text="start">利用する前に</h2>
+        <details>
+          <summary data-text="cost">AIの契約は必要ですか？</summary>
+          <p data-text="costBody">Web版、Desktop版、CLIはAI契約なしで計算できます。MCPサーバーはPCで動作します。接続するAIの料金や、共有する設計情報の範囲は別途ご確認ください。</p>
+        </details>
+        <details>
+          <summary data-text="trust">配布ファイルの確認方法</summary>
+          <p id="trust"></p>
+          <code id="hash-example"></code>
+        </details>
+        <details>
+          <summary data-text="firstRun">CLIとMCPの使い方</summary>
+          <p data-text="firstBody">ZIPを展開して、同梱のサンプルで設計条件を確認します。MCPクライアントには読み取りを許可するフォルダーを指定してください。</p>
+          <code id="example"></code>
+          <a id="usage" href="https://github.com/yassan8/co-opt/blob/main/documentation/local-analysis.md" data-text="instructions">CLIの例とMCPの設定 ↗</a>
+        </details>
+      </div>
+    </div>
+  </main>
+  <footer class="wrap"><a id="manual" href="../manual/ja/index.html" data-text="manual">マニュアル</a><a id="terms" href="../manual/ja/source-code.html" data-text="license">ビルド手順と利用条件</a><a href="https://github.com/yassan8/co-opt">GitHub ↗</a></footer>
+  <noscript><a href="https://github.com/yassan8/co-opt/releases">GitHub Releases</a></noscript>
+  <script type="module" src="/src/distribution/download.mjs"></script>
+</body>
+</html>

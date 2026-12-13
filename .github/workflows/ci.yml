@@ -112,6 +112,7 @@ jobs:
       artifact: ${{ steps.digests.outputs.artifact }}
       html: ${{ steps.digests.outputs.html }}
       wasm: ${{ steps.digests.outputs.wasm }}
+      download: ${{ steps.digests.outputs.download }}
     name: WASM, optics and browser
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -151,9 +152,10 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         id: digests
         run: |
-          test -s dist/index.html && test -s dist/rust-wasm/pkg/surface_origins_bg.wasm
+          test -s dist/index.html && test -s dist/download/index.html && test -s dist/rust-wasm/pkg/surface_origins_bg.wasm
           test -z "$(find dist -name '*.' -print -quit)"
           echo "html=$(sha256sum dist/index.html | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          echo "download=$(sha256sum dist/download/index.html | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
           echo "wasm=$(sha256sum dist/rust-wasm/pkg/surface_origins_bg.wasm | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
           echo "artifact=github-pages-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@v4
@@ -189,3 +191,4 @@ jobs:
       artifact: ${{ needs.web.outputs.artifact }}
       html: ${{ needs.web.outputs.html }}
       wasm: ${{ needs.web.outputs.wasm }}
+      download: ${{ needs.web.outputs.download }}

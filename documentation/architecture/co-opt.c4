@@ -28,6 +28,10 @@ model {
       technology 'React / Vite'
       description 'src/commands/。MTFは条件と対象設計を指定し、設計を省略すると編集中のものを使う。結果JSONを保存できる。'
     }
+    component downloads '05 ダウンロード' {
+      technology 'GitHub Releases'
+      description 'download/。Windows x64かMac arm64を選択。安定版・ファイルの組・URL・SHA-256を確認して配布先を表示。'
+    }
     component desktop 'Desktop' {
       technology 'Tauri IPC'
       description 'Windows x64・Mac arm64。WebViewの保存設計APIとsrc-tauri/のネイティブ計算。'
@@ -166,7 +170,7 @@ model {
       description 'mainへのpush時だけ同じ実行の成果物を受け取り、先頭コミットを照合。'
     }
     verified pages 'GitHub Pages' {
-      description '配信後にHTMLとWASMのSHA-256を公開URLで照合。'
+      description '配信後にWeb本体、ダウンロード画面、WASMのSHA-256を照合。'
     }
     source local '開発者が実行' {
       description 'ローカルで対象に応じて検査を選択する。'
@@ -358,7 +362,7 @@ model {
       description 'Rustの試験とWASMの再生成。保存モデル・波長・視野・瞳条件・許容差を固定し、MTFと波面RMSを照合。'
     }
     task web '05 Web' {
-      description '配信用の画面でMTFと波面を計算。操作・Worker経路も検証する。'
+      description 'MTFと波面、Workerを検証。ダウンロードは未公開、取得失敗、公開版を確認。'
     }
     task desktop '06 Windows x64・Mac arm64' {
       description '各OSのWebViewで共通APIを実行。Rust IPCで既知の点像分布からMTFを照合。'
@@ -404,7 +408,7 @@ model {
     task gate '② 09 公開条件（導入済み）' { description '検査の成功を公開の前提にする。' }
     task adapters '③ 07 CLI・MCP（導入済み）' { description '保存モデルと条件を共通APIへ渡す。' }
     task desktop '④ 06 Desktop（導入済み）' { description 'Windows x64とMacのApple Silicon版を検査。' }
-    task web '⑤ 05 ダウンロード' { description 'Webから対応版、利用方法、配布物を案内。' }
+    task web '⑤ 05 ダウンロード（導入済み）' { description '日英で案内。配布物がそろうまでWeb・ソースの利用先を示す。' }
     verified releases '⑥ 09 配布' { description '確認した版のファイル・ハッシュをGitHub Releasesへ。' }
     verify -> gate
     gate -> adapters
@@ -424,6 +428,7 @@ model {
   script -> current.cli 'モデルと条件を指定'
   codex -> current.mcp '設計確認・波面RMS・MTF'
   current.mcp -> current.saved '保存JSONと条件'
+  current.web -> current.downloads 'ヘルプ'
   current.web -> current.wasm '解析'
   user -> current.desktop 'アプリで操作'
   current.desktop -> current.saved 'WebView・保存設計'
