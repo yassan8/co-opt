@@ -15,8 +15,18 @@ for (const original of [false, true]) {
     const wide = configs[0];
     expect(wide.name).toMatch(/^Wide/);
     expect(model.configurations.activeConfigId).toBe(wide.id);
-    expect(model.opticalSystem).toEqual(wide.opticalSystem);
-    expect(model.systemData).toEqual(wide.systemData);
+    // Save omits generated trace tables. The active subsystem owns the
+    // surfaces and its configuration carries the pupil settings.
+    const rows = wide.opticalSubsystems.find(group => group.id === 'sequential').rows;
+    expect(rows).toHaveLength(40);
+    expect(rows[14]['object type']).toBe('Stop');
+    expect(wide.systemData.paraxialWorkingFNumber).toBe(4.12);
+    expect(wide.systemData.entrancePupilDiameterMm).toBeCloseTo(7.00801, 4);
+    expect(wide.systemData).toMatchObject(model.systemData);
+    if (model.opticalSystem) {
+      expect(model.opticalSystem).toEqual(wide.opticalSystem);
+      expect(model.systemData).toEqual(wide.systemData);
+    }
     await page.goto('./', {waitUntil: 'domcontentloaded'});
     await page.waitForFunction(() => typeof window.__loadAllDataObjectIntoApp === 'function' && window.getWASMSystem?.()?.isWASMReady);
     if (original) {
@@ -79,10 +89,10 @@ for (const original of [false, true]) {
             const distance = pts[0].reduce((sum,v,i)=>sum+(v-chief[0][i])*direction[i],0)/length;
             expect(Math.abs(distance)).toBeLessThan(1e-4);
           }
-          expect(pts).toHaveLength(wide.opticalSystem.length);
+          expect(pts).toHaveLength(rows.length);
           expect(pts.at(-1)![2]).toBeCloseTo(152.058, 4);
           expect(pts[14][2]).toBeCloseTo(71.545, 4);
-          expect(Math.hypot(pts[14][0], pts[14][1])).toBeLessThanOrEqual(wide.opticalSystem[14].semidia + 1e-5);
+          expect(Math.hypot(pts[14][0], pts[14][1])).toBeLessThanOrEqual(rows[14].semidia + 1e-5);
           stops.add(pts[14].slice(0, 2).map(v => v.toFixed(4)).join(','));
           for (const k of [0, 1]) expect(slope(pts, k)).toBeCloseTo(slope(chief, k), 5);
         }

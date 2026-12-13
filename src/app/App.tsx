@@ -10,6 +10,7 @@ import type { OptimizationSettings } from '../commands/optimization-command';
 import { trackAnalysisRun } from '../shared/analysis-result';
 import { WIN_ANALYSIS_GROUPS, WIN_ANALYSIS_ITEMS } from './analysis-menu';
 import { traversePrescription } from '../../optical/traverse-prescription';
+import { edgeFlatWidth, setEdgeFlatWidth } from '../../data/lens-edge-flat';
 import { layoutVisibilityEvent, layoutVisibilityKey, readLayoutVisibility, type LayoutFeature } from './optical-layout-visibility';
 import { opticalSubsystems, primaryTraceRows, subsystemColors } from '../../data/optical-subsystems';
 import { uiText, useUiLanguage, setUiLanguage, updateDocumentLanguage } from '../shared/ui-language';
@@ -1208,6 +1209,19 @@ function translateRenderRayPathAlongChiefNormal(path: any[], targetStart: any, c
   });
 }
 
+// A flat annulus can block the stop-centre ray without changing the field
+// direction. For aiming only, extend each parent surface to its mechanical
+// rim. Keep the real stop, the sensor and the original Q-con normalization.
+function layoutFieldAimingRows(rows: any[]) {
+  if (!rows.some(row => edgeFlatWidth(row) > 0)) return rows;
+  return rows.map(row => {
+    if (!edgeFlatWidth(row)) return row;
+    const parent = { ...row };
+    setEdgeFlatWidth(parent, 0);
+    return parent;
+  });
+}
+
 function buildExactLayoutRays(
   objectRows: any[],
   opticalSystemRows: any[],
@@ -1251,6 +1265,7 @@ function buildExactLayoutRays(
   const rays: any[] = [];
   const objectDebug: any[] = [];
   const layoutRayCount = Math.max(1, Math.floor(Number(rayCount) || 1));
+  const aimingRows = layoutFieldAimingRows(opticalSystemRows);
   objectRows.forEach((row: any, objectIndex: number) => {
     const imageHeight = isRenderImageHeightObjectRow(row);
     if (!imageHeight && !layoutAreaPattern) return;
@@ -1261,10 +1276,10 @@ function buildExactLayoutRays(
       const imageHeightTarget = imageHeight ? getRenderImageHeightTarget(row) : null;
       const crossType = axis === 'YZ' ? 'vertical' : (axis === 'XZ' ? 'horizontal' : 'both');
       const contact = imageHeight && conjugateType === 'infinite'
-        ? aimContactStopLayout(row, opticalSystemRows, wavelengthUm, targetSurfaceIndex) : null;
+        ? aimContactStopLayout(row, aimingRows, wavelengthUm, targetSurfaceIndex) : null;
       const resolvedRow = !imageHeight ? row : contact ?? convertImageHeightToEffectiveObject(
         row,
-        opticalSystemRows,
+        aimingRows,
         wavelengthUm,
         conjugateType,
         {
@@ -1288,8 +1303,17 @@ function buildExactLayoutRays(
         solveMode: String(resolvedRow?.__cooptImageHeightSolve?.mode ?? ''),
         chiefResidualMm: null as number | null,
       };
+      // Pupil fitting starts its iterations at the chief ray. If that seed
+      // is blocked, aim candidate rays on the parent surfaces as well.
+      // The final trace below always checks the actual clear apertures.
+      const chief = imageHeight && resolvedRow?.__cooptImageHeightSolve?.chiefRay;
+      const blockedSeed = aimingRows !== opticalSystemRows && chief?.origin && chief?.dir
+        && !traceRayHitPoint(opticalSystemRows, {
+          pos: chief.origin, dir: chief.dir, wavelength: wavelengthUm,
+        }, 1, targetSurfaceIndex, traceOptions);
+      const launchRows = blockedSeed ? aimingRows : opticalSystemRows;
       const launch = (count: number) => generateRayStartPointsForObject(
-        resolvedRow, opticalSystemRows, count, null,
+        resolvedRow, launchRows, count, null,
         {
           pattern: layoutAreaPattern ?? 'grid',
           layoutAreaPattern,
@@ -1365,7 +1389,7 @@ function buildExactLayoutRays(
       );
       const chiefStart = ensureRenderChiefStartHitsStopCenter(
         rawChiefStart,
-        opticalSystemRows,
+        launchRows,
         wavelengthUm,
         preferredTraceBackend,
         resolvedObjectIndex,
@@ -1611,7 +1635,7 @@ function buildExactLowCountRenderRaysForObjects(
       const resolvedRow = isRenderImageHeightObjectRow(row)
         ? convertImageHeightToEffectiveObject(
             row,
-            opticalSystemRows,
+            layoutFieldAimingRows(opticalSystemRows),
             wavelengthUm,
             conjugateType,
             {

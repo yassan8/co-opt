@@ -266,6 +266,69 @@ test('flat width edits preserve the mechanical diameter and survive project relo
   await expect(clear).toContainText('16.5');
 });
 
+test('Wide S6 flat clips real rays without blocking image-height layout or further LDE edits', async ({page}) => {
+  await page.goto('./');
+  await page.waitForFunction(() => typeof window.__loadAllDataObjectIntoApp === 'function' && window.getWASMSystem?.()?.isWASMReady);
+  await page.evaluate(project => window.__loadAllDataObjectIntoApp(project, {filename:'wide-flat.json'}), fixture());
+  await page.getByRole('menubar').getByRole('button', {name:'表示', exact:true}).click();
+  await page.getByRole('menu').getByRole('button', {name:'光学配置', exact:true}).click();
+  const host = page.locator('iframe[data-coopt-window="render"]');
+  const frame = (await (await host.elementHandle())!.contentFrame())!;
+  await frame.getByRole('button', {name:'Y-Z', exact:true}).click();
+  const read = () => frame.evaluate(() => {
+    const scene = window.scene ?? window.getScene?.();
+    const camera = window.camera ?? window.getCamera?.();
+    if (!scene || !camera || scene.userData.renderSectionAxis !== 'YZ') return null;
+    const result = {outer:0, inner:0, maxRadius:0, chiefs:0, edgeChief:false, edgeRays:0};
+    scene.traverseVisible(line => {
+      if (!line.layers.test(camera.layers)) return;
+      const data = line.userData;
+      const pts = line.geometry?.getAttribute?.('position');
+      if (data.type === 'surfaceProfile' && data.surfaceIndex === 7 && data.profileType === 'YZ') {
+        result.outer = Math.abs(pts.getY(0));
+        result.inner = Math.abs(pts.getY(1));
+      }
+      if (!data.isRayLine) return;
+      for (const {start, objectId} of data.raySpans) {
+        const chief = objectId.startsWith('chief-');
+        if (chief) result.chiefs++;
+        if (objectId.includes('-obj7-ray')) {
+          result.edgeRays++;
+          result.edgeChief ||= chief;
+        }
+        result.maxRadius = Math.max(result.maxRadius, Math.abs(pts.getY(start + 6)));
+      }
+    });
+    return result;
+  });
+  await expect.poll(read).toMatchObject({chiefs:8, edgeChief:true});
+  const nav = page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
+  if (await nav.count()) await nav.first().click();
+  await page.locator('.win-tree-leaf').filter({hasText:/^設計意図$/}).click();
+  const lens = page.getByRole('region',{name:'レンズデータエディタ',exact:true});
+  const flat = lens.getByRole('gridcell',{name:'S6 平コバ幅 (mm)',exact:true});
+  const clear = lens.getByRole('gridcell',{name:'S6 開口半径 (mm)',exact:true});
+
+  await editCell(flat,'2.5');
+  await expect(clear).toHaveText(/^14(?:\.0+)?/);
+  await expect.poll(read).toMatchObject({outer:16.5, inner:14, chiefs:7, edgeRays:0});
+  expect((await read())!.maxRadius).toBeLessThanOrEqual(14.00001);
+  const active = await page.evaluate(() => window.getActiveConfiguration());
+  expect(active.object).toHaveLength(8);
+  expect(active.opticalSystem[6]).toMatchObject({semidia:14, edgeFlatWidthMm:2.5});
+
+  // With a smaller flat the chief is still blocked, but part of the pupil transmits.
+  await editCell(flat,'1');
+  await expect.poll(read).toMatchObject({inner:15.5, edgeChief:false});
+  const partial = (await read())!;
+  expect(partial.edgeRays).toBeGreaterThan(0);
+  expect(partial.maxRadius).toBeLessThanOrEqual(15.50001);
+
+  await editCell(flat,'0');
+  await expect(clear).toHaveText(/^16\.50*/);
+  await expect.poll(read).toMatchObject({outer:16.5, chiefs:8, edgeChief:true});
+});
+
 test('machining a Q-con flat preserves its normalization radius', ()=>{
   const row={surfType:'Qcon',semidia:12,qconNrad:undefined as number|undefined};
   expect(setEdgeFlatWidth(row,2)).toBe(true);
