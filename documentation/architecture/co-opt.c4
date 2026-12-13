@@ -181,7 +181,7 @@ model {
     local -> dev 'npm --prefix tools/development run check'
     pr -> dev 'development.yml（CIから呼び出し・手動でも実行可）'
     task regression '08 数値の回帰試験' {
-      description '公開モデルの波面RMS 4条件、MTF 3,616値と独立した円形開口の試験。'
+      description '波面RMS 4条件、MTF 3,616値、円形開口と球面系の独立計算。統合28件と連続計算6回を確認。'
     }
     task typecheck '型検査とテストの判定' {
       description '診断の内容と件数を比較。新規のエラー・試験の欠落を検出。'
@@ -382,7 +382,7 @@ model {
 
   component roadmap '導入の優先順位' {
     description '検証を先に整え、共通APIから各製品、配布まで順に接続する。'
-    task verify '① 08 検証基盤' { description '型エラーの増加、MTF・波面RMSのずれを検出。' }
+    task verify '① 08 検証基盤（導入済み）' { description '型エラーの増加、MTF・波面RMSのずれを検出。' }
     task gate '② 09 公開条件' { description '検査の成功を公開の前提にする。' }
     task adapters '③ 07 CLI・MCP' { description '保存モデルと条件を共通APIへ渡す。' }
     task desktop '④ 06 Desktop' { description 'WindowsとMacでビルド・検証する。' }

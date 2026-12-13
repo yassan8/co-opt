@@ -68,7 +68,7 @@ export async function runDiffractionChecks({ projectRoot }) {
       }),
     }),
     execute(projectRoot, {
-      args: ['--experimental-strip-types', path.join(projectRoot, 'diagnostics/multi-field-psf-model-repro.mjs')],
+      args: ['--import', 'tsx', path.join(projectRoot, 'diagnostics/multi-field-psf-model-repro.mjs')],
       meta: {
         id: 'multi-field-psf-model',
         title: 'Multi-Field PSF keeps Cartesian orientation, field rotation, and tile centering',

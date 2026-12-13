@@ -5,7 +5,12 @@ export const verificationStages = [
     title: 'Ray-tracing foundation',
     description: 'Surface intersections, refraction, coordinate transforms, stop/pupil, field angle, wavelength, and paraxial power.',
     status: 'implemented',
-    checks: ['analytic-foundation', 'js-rust-raytrace-parity'],
+    checks: [
+      'plane-intersection', 'sphere-intersection', 'paraboloid-intersection',
+      'forward-hit-policy', 'snell-plane-interface', 'coordinate-transform-roundtrip',
+      'stop-pupil-identity', 'field-angle-projection', 'wavelength-dispersion',
+      'thin-lens-power', 'js-rust-raytrace-parity',
+    ],
   },
   {
     id: 'geometric',
@@ -74,4 +79,20 @@ export const verificationStages = [
 
 export function getVerificationStage(stageId) {
   return verificationStages.find((stage) => stage.id === stageId) ?? null;
+}
+
+export function validateStage(stage, results = []) {
+  const missing = new Set(stage.checks);
+  if (!missing.size || missing.size !== stage.checks.length) throw new Error(`Invalid manifest for ${stage.id}`);
+  const checked = results.map(result => {
+    if (!missing.delete(result?.id)) {
+      return { ...result, status: 'fail', error: `Duplicate or unexpected check: ${result?.id}` };
+    }
+    if (result.status === 'pass' || result.status === 'fail') return result;
+    return { ...result, status: 'fail', error: `Invalid check status: ${result.status}` };
+  });
+  for (const id of missing) {
+    checked.push({ id, title: id, status: 'fail', durationMs: 0, error: 'Required check did not run' });
+  }
+  return checked;
 }

@@ -7,7 +7,7 @@ import { runWavefrontChecks } from './analysis-verification/wavefront-checks.mjs
 import { runDiffractionChecks } from './analysis-verification/diffraction-checks.mjs';
 import { runIntegratedChecks } from './analysis-verification/integrated-checks.mjs';
 import { runEnvironmentChecks } from './analysis-verification/environment-checks.mjs';
-import { verificationStages, getVerificationStage } from './analysis-verification/manifest.mjs';
+import { verificationStages, getVerificationStage, validateStage } from './analysis-verification/manifest.mjs';
 import { writeVerificationReport } from './analysis-verification/report.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -66,14 +66,14 @@ if (requestedOrder >= 6) {
   resultsByStage.set('environment', await runEnvironmentChecks({ projectRoot, profile }));
 }
 const stageResults = verificationStages.map((stage) => {
-  const results = resultsByStage.get(stage.id) ?? [];
-  const failed = results.filter((check) => check.status === 'fail').length;
-  const resultStatus = results.length === 0 ? 'pending' : (failed === 0 ? 'pass' : 'fail');
+  if (stage.order > requestedOrder) return { ...stage, resultStatus: 'pending', results: [] };
+  const results = validateStage(stage, resultsByStage.get(stage.id));
+  const resultStatus = results.every(check => check.status === 'pass') ? 'pass' : 'fail';
   return { ...stage, resultStatus, results };
 });
 
 const completedChecks = stageResults.flatMap((stage) => stage.results);
-const failed = completedChecks.filter((check) => check.status === 'fail').length;
+const failed = completedChecks.filter((check) => check.status !== 'pass').length;
 const report = {
   schemaVersion: 1,
   generatedAt: new Date().toISOString(),

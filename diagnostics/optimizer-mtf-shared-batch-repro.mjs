@@ -1,3 +1,4 @@
+import { parseSavedInput } from './analysis-verification/saved-input.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
@@ -14,7 +15,7 @@ globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: 
 globalThis.document = { getElementById: () => null, querySelector: () => null };
 const { runMtfBatchViaWasm } = await import('../src/desktop/ipc/client.ts');
 
-const input = JSON.parse(fs.readFileSync(new URL('../Examples/20260802_optimize_qcon_surf.json', import.meta.url), 'utf8'));
+const input = parseSavedInput(fs.readFileSync(new URL('../Examples/20260802_optimize_qcon_surf.json', import.meta.url), 'utf8'));
 const baseRows = input.opticalSystem;
 const sourceRows = input.source;
 const objectRows = input.object;

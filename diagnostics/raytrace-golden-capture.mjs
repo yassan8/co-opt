@@ -1,3 +1,4 @@
+import { parseSavedInput } from './analysis-verification/saved-input.mjs';
 if (typeof globalThis.window === 'undefined') globalThis.window = globalThis;
 
 if (!globalThis.localStorage || typeof globalThis.localStorage.getItem !== 'function') {
@@ -46,7 +47,7 @@ const oplEpsilonUm = toNum(getArg('opl-epsilon-um', '0.001'), 0.001);
 const autoApertureReportArg = String(getArg('auto-aperture-report', 'auto')).trim().toLowerCase();
 const outputPath = path.resolve(projectRoot, getArg('out', `diagnostics/results/raytrace-golden-${new Date().toISOString().replace(/[:.]/g, '-')}.json`));
 
-const readJson = async (p) => JSON.parse(await fs.readFile(p, 'utf8'));
+const readJson = async (p) => parseSavedInput(await fs.readFile(p, 'utf8'));
 
 const normDir = (x, y, z) => {
   const d = Math.hypot(x, y, z);

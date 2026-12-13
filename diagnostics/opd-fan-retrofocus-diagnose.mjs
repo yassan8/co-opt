@@ -1,11 +1,12 @@
+import { parseSavedInput } from './analysis-verification/saved-input.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 
 if (typeof globalThis.addEventListener !== 'function') globalThis.addEventListener = () => {};
 
-const input = path.resolve(process.argv[2] || 'Examples/US3834556_RETROFUCUS WIDE-ANGLE LENS SYSTEM_1／3.5.json');
-const config = JSON.parse(await fs.readFile(input, 'utf8'));
+const input = path.resolve(process.argv[2] || 'tests/fixtures/retrofocus-angle.json');
+const config = parseSavedInput(await fs.readFile(input, 'utf8'));
 const [{ preloadRustRayTracingWasm }, { extractOpdFanSections }, paraxial] = await Promise.all([
   import('../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts'),
   import('../evaluation/wavefront/opd-fan-plot.ts'),

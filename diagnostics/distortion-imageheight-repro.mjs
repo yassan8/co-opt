@@ -1,3 +1,4 @@
+import { parseSavedInput } from './analysis-verification/saved-input.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
@@ -6,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
 const inputPath = path.join(root, 'Examples', 'JPA1981042208_ex1.json');
-const input = JSON.parse(fs.readFileSync(inputPath, 'utf8'));
+const input = parseSavedInput(fs.readFileSync(inputPath, 'utf8'));
 globalThis.self = new EventTarget();
 const { default: init, run_native_distortion_wasm_json } = await import('../rust-wasm/pkg/surface_origins.js');
 await init({ module_or_path: fs.readFileSync(path.join(root, 'rust-wasm', 'pkg', 'surface_origins_bg.wasm')) });

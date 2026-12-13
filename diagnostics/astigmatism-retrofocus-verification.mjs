@@ -1,3 +1,4 @@
+import { parseSavedInput } from './analysis-verification/saved-input.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
@@ -15,8 +16,8 @@ globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: 
 globalThis.document = { getElementById: () => null, querySelector: () => null };
 
 const { runNativeAstigmatism } = await import('../src/desktop/ipc/client.ts');
-const input = JSON.parse(fs.readFileSync(
-  new URL('../Examples/US3834556_RETROFUCUS WIDE-ANGLE LENS SYSTEM_1／3.5.json', import.meta.url),
+const input = parseSavedInput(fs.readFileSync(
+  new URL('../tests/fixtures/retrofocus-angle.json', import.meta.url),
   'utf8',
 ));
 const pointCount = 11;

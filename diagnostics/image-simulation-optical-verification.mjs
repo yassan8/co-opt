@@ -1,3 +1,4 @@
+import { parseSavedInput } from './analysis-verification/saved-input.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
@@ -25,8 +26,8 @@ const [native, simulation, multiField, paraxial, scaleModel, psfPlot, distortion
   import('../evaluation/aberrations/distortion-normalization.ts'),
 ]);
 
-const input = JSON.parse(fs.readFileSync(
-  new URL('../Examples/US3834556_RETROFUCUS WIDE-ANGLE LENS SYSTEM_1／3.5.json', import.meta.url),
+const input = parseSavedInput(fs.readFileSync(
+  new URL('../tests/fixtures/retrofocus-angle.json', import.meta.url),
   'utf8',
 ));
 const wavelengths = input.source.map((row) => ({

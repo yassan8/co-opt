@@ -1,3 +1,5 @@
+import { clearFourthSurface } from './analysis-verification/meridional-reference.mjs';
+import { parseSavedInput } from './analysis-verification/saved-input.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -20,22 +22,28 @@ globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: 
 
 const cases = [
   {
-    file: 'JPA1981042208_ex1.json',
+    file: 'Examples/JPA1981042208_ex1.json',
     expectedMode: 'imageheight',
   },
   {
-    file: 'US3834556_RETROFUCUS WIDE-ANGLE LENS SYSTEM_1／3.5.json',
+    file: 'tests/fixtures/retrofocus-angle.json',
     expectedMode: 'angle',
+    blockedCorners: 4,
+  },
+  {
+    file: 'tests/fixtures/retrofocus-angle.json',
+    expectedMode: 'angle',
+    clearAperture: true,
   },
 ];
 
 const gridSize = 9;
 const summaries = [];
 for (const testCase of cases) {
-  const inputPath = path.join(root, 'Examples', testCase.file);
-  const input = JSON.parse(fs.readFileSync(inputPath, 'utf8'));
+  const inputPath = path.join(root, testCase.file);
+  const input = parseSavedInput(fs.readFileSync(inputPath, 'utf8'));
   const result = await runNativeGridDistortion({
-    opticalSystemRows: input.opticalSystem,
+    opticalSystemRows: testCase.clearAperture ? clearFourthSurface(input.opticalSystem) : input.opticalSystem,
     sourceRows: input.source,
     objectRows: input.object,
     gridSize,
@@ -47,7 +55,10 @@ for (const testCase of cases) {
   assert.equal(result.realX.length, pointCount, `${testCase.file}: X point count`);
   assert.equal(result.realY.length, pointCount, `${testCase.file}: Y point count`);
   assert.equal(result.meta.missingFieldFallbackCount, 0, `${testCase.file}: missing fields`);
-  assert.equal(result.meta.radialWasmChiefRayCount, pointCount, `${testCase.file}: radial chief-ray coverage`);
+  const corners = testCase.blockedCorners ?? 0;
+  assert.equal(result.meta.directChiefRayCount, pointCount);
+  assert.equal(result.meta.spotFallbackChiefRayCount, corners);
+  assert.equal(result.meta.radialWasmChiefRayCount, pointCount - corners, `${testCase.file}: radial chief-ray coverage`);
   result.realX.forEach((value, index) => assert.ok(Number.isFinite(value), `${testCase.file}: invalid X at ${index}`));
   result.realY.forEach((value, index) => assert.ok(Number.isFinite(value), `${testCase.file}: invalid Y at ${index}`));
 
@@ -97,6 +108,7 @@ for (const testCase of cases) {
 
   summaries.push({
     case: testCase.file,
+    openedFourthSurface: Boolean(testCase.clearAperture),
     mode: result.meta.gridFieldMode,
     points: pointCount,
     maxSymmetryErrorMm,

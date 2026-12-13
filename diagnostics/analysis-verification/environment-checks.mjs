@@ -67,6 +67,9 @@ function executeCommand(projectRoot, definition) {
   const output = `${child.stdout || ''}\n${child.stderr || ''}`;
   const passed = [...output.matchAll(/test result: ok\. (\d+) passed/g)]
     .reduce((sum, match) => sum + Number(match[1]), 0);
+  if (passed === 0) {
+    return { ...definition.meta, status: 'fail', durationMs, error: 'No passing Rust tests were reported' };
+  }
   return {
     ...definition.meta,
     status: 'pass',
@@ -97,7 +100,7 @@ export async function runEnvironmentChecks({ projectRoot }) {
     }),
     executeCommand(projectRoot, {
       command: 'cargo',
-      args: ['test', '--manifest-path', 'rust-wasm/Cargo.toml'],
+      args: ['test', '--locked', '--manifest-path', 'rust-wasm/Cargo.toml'],
       timeoutMs: 600_000,
       meta: {
         id: 'web-rust-kernel-tests',
@@ -108,7 +111,7 @@ export async function runEnvironmentChecks({ projectRoot }) {
     }),
     executeCommand(projectRoot, {
       command: 'cargo',
-      args: ['test', '--manifest-path', 'src-tauri/Cargo.toml', '--lib', 'commands::optics'],
+      args: ['test', '--locked', '--manifest-path', 'src-tauri/Cargo.toml', '--lib', 'commands::optics'],
       env: process.platform === 'win32' ? { COOPT_TAURI_TEST_MANIFEST: '1' } : {},
       timeoutMs: 600_000,
       meta: {

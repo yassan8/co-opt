@@ -43,10 +43,14 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          package-manager-cache: false
       - name: Test the desktop engine with Common Controls v6
         env:
           COOPT_TAURI_TEST_MANIFEST: '1'
-        run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
+        run: node diagnostics/ci/rust.mjs src-tauri
 
   web:
     name: WASM, optics and browser
@@ -80,10 +84,14 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run glass:audit
       - run: npm run test:glass
-      - run: cargo test --locked --manifest-path rust-wasm/Cargo.toml --lib
+      - run: node diagnostics/ci/rust.mjs rust-wasm
       - run: bash scripts/build-rust-wasm.sh
       - run: npm run build:pages
       - run: npx --no-install playwright install --with-deps chromium
       - run: npm run verify:browser
+      - name: Geometric, wavefront, PSF and image simulation checks
+        run: npm run verify:analysis:integrated -- --profile full
+      - name: Check six consecutive WASM runs
+        run: node --import tsx diagnostics/analysis-repeat-stability.mjs
       - name: Wavefront RMS and MTF regression
         run: npm run verify:optics -- --full

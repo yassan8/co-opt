@@ -52,7 +52,7 @@ export async function runWavefrontChecks({ projectRoot, outputDirectory, profile
   return [
     execute(projectRoot, {
       args: [
-        '--experimental-strip-types',
+        '--import', 'tsx',
         path.join(projectRoot, 'diagnostics/opd-js-rust-parity.mjs'),
         '--grid', String(gridSize),
         '--fields', '0,5,10,15',

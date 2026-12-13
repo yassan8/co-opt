@@ -55,3 +55,6 @@ refractiveindex.info-database*.zip
 *.[xX][lL][sS]
 *.[xX][lL][sS][xX]
 co-opt-personal-glass*.json
+
+# Local verification and package staging
+/.tmp/analysis-verification/

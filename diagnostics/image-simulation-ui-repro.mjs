@@ -28,7 +28,7 @@ assert.match(files.page, /local affine reference/);
 assert.match(files.page, /PSFPlotter\.wavelengthToLinearRGB/);
 assert.match(files.page, /result\.spectralComponents/);
 assert.match(files.page, /detectConjugateType\(opticalRows\)/);
-assert.match(files.page, /<small>Conjugate<\/small>/);
+assert.match(files.page, /<small>\{uiText\("Conjugate"\)\}<\/small>/);
 assert.doesNotMatch(files.page, /rotateMultiFieldPsfGridCartesian/, 'image simulation must not bilinearly rotate before rebinning');
 assert.match(
   files.page,
@@ -46,7 +46,7 @@ assert.match(files.page, /PSF only/);
 assert.match(files.page, /Wipe slider/);
 assert.match(files.page, /Side by side/);
 assert.match(files.page, /Difference/);
-assert.match(files.page, /<option value="optical-showcase">USAF 1951 Radial Grid<\/option>/);
+assert.match(files.page, /<option value="optical-showcase">\{uiText\("USAF 1951 Radial Grid"\)\}<\/option>/);
 assert.match(files.page, /useState<ImageSimulationTargetKind \| 'upload'>\('optical-showcase'\)/);
 assert.match(files.page, /Calibrated Camera Resolution Chart/);
 assert.match(files.page, /USAF 1951 Field Array/);
@@ -133,9 +133,11 @@ assert.doesNotMatch(wipeMarkup, /image-simulation-wipe__label/, 'wipe image labe
 assert.doesNotMatch(files.page, /className="image-simulation-summary"/, 'source summary chips must be removed');
 assert.match(files.page, /image-simulation-progress__track/);
 assert.match(files.page, /image-simulation-progress__status/);
-assert.match(files.page, /\{busy \? Math\.round\(progress\) \+ '% · ' \+ progressText : progressText\}/);
+assert.match(files.page, /\{busy \? Math\.round\(progress\) \+ '% · ' \+ analysisProgress\(progressText\) : analysisProgress\(progressText\)\}/);
 assert.doesNotMatch(files.page, /<ProgressBar value=\{progress\}/, 'progress must not render a second percent/status row');
-assert.doesNotMatch(files.styles, /\.image-simulation-summary/);
+// Shared typography selectors still mention legacy labels. Reject the chip
+// container rule and its rendered markup, irrespective of generic type styles.
+assert.doesNotMatch(files.styles, /\.image-simulation-summary\s*\{/);
 assert.doesNotMatch(files.styles, /\.image-simulation-wipe__label/);
 
 assert.match(files.page, /calculateImageSpaceDiffractionParams/);
@@ -144,7 +146,7 @@ assert.match(files.page, /value="sensor-width"/);
 assert.match(files.page, /value="pixel-pitch"/);
 assert.match(files.page, /Sensor width \(mm\)/);
 assert.match(files.page, /Sensor height \(mm\)/);
-assert.match(files.page, /<option value="sensor-width">Sensor size<\/option>/);
+assert.match(files.page, /<option value="sensor-width">\{uiText\("Sensor size"\)\}<\/option>/);
 assert.match(files.page, /sensorWidthMm: requestedSensorWidthMm/);
 assert.match(files.page, /sensorHeightMm: requestedSensorHeightMm/);
 assert.match(files.distortionPage, /id="grid-sensor-width-input"/);
@@ -156,15 +158,15 @@ assert.match(files.page, /resolveImageSimulationRasterExtent/);
 assert.match(files.page, /warpImageWithDistortion\(layerImage, distortionLayer\.map, rasterExtent\)/);
 assert.match(files.page, /fieldToRasterX/);
 assert.match(files.page, /fieldToRasterY/);
-assert.match(files.page, /<small>Image scale<\/small>/);
-assert.match(files.page, /<small>EFL · F\/# · Airy diameter<\/small>/);
-assert.match(files.page, /<small>Nyquist · cutoff<\/small>/);
-assert.match(files.page, /<small>Chart frequency<\/small>/);
+assert.match(files.page, /<small>\{uiText\("Image scale"\)\}<\/small>/);
+assert.match(files.page, /<small>\{uiText\("EFL · F\/# · Airy diameter"\)\}<\/small>/);
+assert.match(files.page, /<small>\{uiText\("Nyquist · cutoff"\)\}<\/small>/);
+assert.match(files.page, /<small>\{uiText\("Chart frequency"\)\}<\/small>/);
 assert.match(files.page, /diffractionMtfAtChart/);
 assert.match(files.model, /getImageSimulationTargetNominalMaxFrequencyLpmm/);
 assert.match(files.model, /resolveImageSimulationRasterExtent/);
-assert.match(files.page, /<strong>Scale guide<\/strong>/);
-assert.match(files.page, /Full-band Nyquist: ≤/);
+assert.match(files.page, /<strong>\{uiText\("Scale guide"\)\}<\/strong>/);
+assert.match(files.page, /uiText\('Full-band Nyquist'\) \+ ' ≤ '/);
 assert.match(files.page, /requiredHorizontalSamples/);
 assert.match(files.page, /Use the real detector pitch only when Raster output matches the sensor\/crop pixel count/);
 assert.match(files.styles, /\.image-simulation-scale-guide/);

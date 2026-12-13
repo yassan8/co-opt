@@ -1,3 +1,4 @@
+import { parseSavedInput } from './analysis-verification/saved-input.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
@@ -12,7 +13,7 @@ globalThis.window = globalThis;
 globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
 globalThis.document = { getElementById: () => null, querySelector: () => null };
 
-const input = JSON.parse(fs.readFileSync(new URL('../Examples/JPA1981042208_ex1.json', import.meta.url), 'utf8'));
+const input = parseSavedInput(fs.readFileSync(new URL('../Examples/JPA1981042208_ex1.json', import.meta.url), 'utf8'));
 const configurations = input.configurations.configurations;
 const summaries = [];
 const originalLog = console.log;
