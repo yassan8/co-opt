@@ -176,7 +176,7 @@ model {
     }
     task dev '開発用の検査' {
       technology 'Nx / LikeC4 / Schemars'
-      description 'tools/development の check でC4検証、波面RMS型の生成と項目名の照合、コンソール一覧の検査。'
+      description 'tools/development の check でC4検証、波面RMS型の生成と項目名の照合、コンソール一覧と公開条件の検査。'
     }
     local -> dev 'npm --prefix tools/development run check'
     pr -> dev 'development.yml（CIから呼び出し・手動でも実行可）'

@@ -11,6 +11,9 @@
         ]
       }
     },
+    "workflows": {
+      "command": "node --test workflows.test.mjs"
+    },
     "contracts": {
       "command": "node contracts.mjs"
     },

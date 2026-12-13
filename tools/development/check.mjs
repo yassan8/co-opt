@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
 const task = process.argv[2];
-const tasks = ['architecture', 'contracts', 'console'];
+const tasks = ['architecture', 'contracts', 'console', 'workflows'];
 if (task && !tasks.includes(task)) {
   throw new Error('Choose a task from ' + tasks.join(', '));
 }

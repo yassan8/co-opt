@@ -98,6 +98,7 @@ npm --prefix tools/development run check
 | 個別実行時の末尾 | 入力と確認内容 |
 | --- | --- |
 | `-- architecture` | LikeC4で `documentation/architecture` の構文と参照を検証し、オフライン閲覧用のHTMLを生成。 |
+| `-- workflows` | 必須ジョブの登録漏れやPagesの直接起動、検査済み成果物の取り違えを確認。 |
 | `-- contracts` | Tauriの `optics.rs` から波面RMSの入出力を抽出し、SchemarsでJSON Schema、json-schema-to-typescriptで型を生成。ネイティブ項目名が `src/shared/contracts/optics.ts` にあるかを検査。 |
 | `-- console` | 実装の `catalog()` で操作名と日本語名の対応、代表コマンドと計算器の登録を検査し、一覧をJSONで保存。 |
 
