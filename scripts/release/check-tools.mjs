@@ -12,8 +12,15 @@ const win = process.platform === 'win32';
 const archive = join(staging, assetsFor(version, platform).tools);
 mkdirSync('.tmp/verify-packages', {recursive: true});
 const folder = mkdtempSync(resolve('.tmp/verify-packages/co-opt 試験 '));
-if (win) execFileSync('tar.exe', ['-xf', archive, '-C', folder]);
-else execFileSync('ditto', ['-x', '-k', archive, folder]);
+if (win) {
+  // Windows tar can replace a Japanese path with '?' on English hosts.
+  // Pass both paths as Unicode environment variables to the .NET ZIP reader.
+  execFileSync('pwsh.exe', ['-NoProfile', '-NonInteractive', '-Command',
+    "$ErrorActionPreference='Stop'; [IO.Compression.ZipFile]::ExtractToDirectory($env:COOPT_ZIP, $env:COOPT_DEST)"
+  ], { env: { ...process.env, COOPT_ZIP: archive, COOPT_DEST: folder }, windowsHide: true });
+} else {
+  execFileSync('ditto', ['-x', '-k', archive, folder]);
+}
 const cwd = join(folder, 'co-opt-cli-mcp');
 const runtime = join(cwd, 'runtime', win ? 'node.exe' : 'node');
 const entry = join(cwd, 'engine/ts/raytracing/main.mjs');

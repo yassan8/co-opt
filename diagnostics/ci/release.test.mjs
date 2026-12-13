@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { assetsFor, platforms } from '../../src/distribution/assets.mjs';
 import { releases, checksumsFile } from '../../src/distribution/release.mjs';
-import { sha, releaseVersion, releaseTag, record, assemble, readUpload } from '../../scripts/release/manifest.mjs';
+import { sha, releaseVersion, releaseTag, record, verifyKit, assemble, readUpload } from '../../scripts/release/manifest.mjs';
 import { publish, repo } from '../../scripts/release/publisher.mjs';
 
 const info = { version: releaseVersion, commit: 'a'.repeat(40), engine: 'b'.repeat(64) };
@@ -38,7 +38,9 @@ test('assembly rejects a mixed commit, a changed optical engine, extra files or 
     assert.throws(() => assemble(input, output, { ...info, [field]: 'other' }), /digest or commit/);
   }
   const dir = join(input, 'co-opt-macos-arm64');
+  assert.equal(verifyKit(dir, 'macos-arm64', info).platform, 'macos-arm64');
   writeFileSync(join(dir, 'unplanned.txt'), 'confidential');
+  assert.throws(() => verifyKit(dir, 'macos-arm64', info), /unplanned/);
   assert.throws(() => assemble(input, output, info), /unplanned/);
   writeFileSync(join(dir, mac), 'modified build');
   assert.throws(() => assemble(input, output, info), /digest or commit/);

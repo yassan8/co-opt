@@ -93,7 +93,12 @@ function validateDistribution(ci, desktop) {
   assert.deepEqual(Object.keys(ci.jobs).filter(id => ci.jobs[id].permissions?.contents === 'write'), ['release']);
   const prepare = desktop.jobs.build.steps;
   const kit = prepare.find(step => step.uses?.startsWith('actions/upload-artifact@'));
-  assert.ok(prepare.findIndex(step => step.run?.includes('verify:package')) < prepare.indexOf(kit));
+  let last = -1;
+  for (const command of ['package:tools', 'verify:package', 'build:desktop', 'check-desktop', 'verify:desktop', 'stage-desktop.mjs', 'release/record.mjs']) {
+    const index = prepare.findIndex(step => !step.if && step.run?.includes(command));
+    assert.ok(index > last && index < prepare.indexOf(kit), command + ' must run before upload');
+    last = index;
+  }
   assert.equal(kit.if, 'inputs.capture');
   for (const up of [kit, assemble.steps.at(-1)]) {
     assert.equal(up.with['retention-days'], 1);
@@ -110,6 +115,10 @@ function validateDistribution(ci, desktop) {
 test('manual builds can assemble assets but only gated version tags can publish', () => {
   const desktop = workflow('desktop');
   validateDistribution(workflow('ci'), desktop);
+  const unordered = workflow('desktop');
+  const steps = unordered.jobs.build.steps;
+  steps.push(...steps.splice(steps.findIndex(step => step.run?.includes('release/record.mjs')), 1));
+  assert.throws(() => validateDistribution(workflow('ci'), unordered), assert.AssertionError);
   for (const change of [
     ci => { ci.jobs.assemble.permissions.contents = 'write'; },
     ci => { ci.jobs.release.if = 'always()'; },

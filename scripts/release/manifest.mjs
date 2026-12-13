@@ -33,6 +33,16 @@ export function record(dir, os, info) {
   return { ...info, platform: os, files };
 }
 
+// Fail before uploading the kit as well as when assembling it on Linux.
+export function verifyKit(dir, os, info) {
+  assert.ok(lstatSync(dir).isDirectory(), 'Expected package directory');
+  const manifest = JSON.parse(readFile(dir, 'verification.json'));
+  const expected = record(dir, os, info);
+  assert.deepEqual(manifest, expected, 'Input, digest or commit changed: ' + os);
+  assert.deepEqual(readdirSync(dir).sort(), [...Object.keys(expected.files), 'verification.json'].sort());
+  return expected;
+}
+
 function checksums(files) {
   return [...files].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
     .map(([name, bytes]) => sha(bytes) + '  ' + name + '\n').join('');
@@ -46,10 +56,7 @@ export function assemble(root, destination, info) {
   const files = new Map();
   for (const os of platforms) {
     const dir = join(root, 'co-opt-' + os);
-    const manifest = JSON.parse(readFile(dir, 'verification.json'));
-    const expected = record(dir, os, info);
-    assert.deepEqual(manifest, expected, 'Input, digest or commit changed: ' + os);
-    assert.deepEqual(readdirSync(dir).sort(), [...Object.keys(expected.files), 'verification.json'].sort());
+    const expected = verifyKit(dir, os, info);
     for (const name of Object.keys(expected.files)) {
       const bytes = readFile(dir, name);
       assert.equal(sha(bytes), expected.files[name].sha256);
