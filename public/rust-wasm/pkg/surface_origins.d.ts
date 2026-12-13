@@ -23,6 +23,16 @@ export class EscapeSearch {
     remember(center: Float64Array, scales: Float64Array, width: number, score: number, factor: number, floor: number): boolean;
 }
 
+export class GhostAccumulator {
+    free(): void;
+    [Symbol.dispose](): void;
+    advance(progress?: Function | null): void;
+    advance_to(target: number, progress?: Function | null): void;
+    constructor(json: string);
+    partitioned(): boolean;
+    snapshot(): any;
+}
+
 export class OptimizerLoop {
     free(): void;
     [Symbol.dispose](): void;
@@ -354,7 +364,7 @@ export function surface_normal_qcon_surface_batch(points: Float64Array, count: n
  */
 export function tolerance_deltas(spec: Float64Array, seed: number, count: number): Float64Array;
 
-export function trace_ghosts(json: string): any;
+export function trace_ghosts(json: string, progress?: Function | null): any;
 
 export function trace_image_height_finite_candidate_with_rows(optical_system_rows: any, image_surface_index: number, wavelength_um: number, object_x: number, object_y: number): Float64Array;
 
@@ -447,6 +457,7 @@ export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly __wbg_detectorconvolution_free: (a: number, b: number) => void;
     readonly __wbg_escapesearch_free: (a: number, b: number) => void;
+    readonly __wbg_ghostaccumulator_free: (a: number, b: number) => void;
     readonly __wbg_optimizerloop_free: (a: number, b: number) => void;
     readonly accumulate_fringe_modes: (a: number, b: number, c: number, d: number, e: any, f: number, g: number, h: any, i: number, j: number) => number;
     readonly advance_ray_batch: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
@@ -482,6 +493,11 @@ export interface InitOutput {
     readonly generate_centered_grid_offsets_flat: (a: number, b: number) => [number, number];
     readonly generate_fd_perturbation_points: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly generate_parallel_start_points_flat: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number, number];
+    readonly ghostaccumulator_advance: (a: number, b: number) => [number, number];
+    readonly ghostaccumulator_advance_to: (a: number, b: number, c: number) => [number, number];
+    readonly ghostaccumulator_new: (a: number, b: number) => [number, number, number];
+    readonly ghostaccumulator_partitioned: (a: number) => number;
+    readonly ghostaccumulator_snapshot: (a: number) => [number, number, number];
     readonly integrate_plane_waves: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: any) => number;
     readonly intensity_rgba: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: any) => [number, number];
     readonly intersect_aspheric_rt10: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
@@ -562,7 +578,7 @@ export interface InitOutput {
     readonly surface_normal_qcon_surface: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly surface_normal_qcon_surface_batch: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly tolerance_deltas: (a: number, b: number, c: number, d: number) => [number, number];
-    readonly trace_ghosts: (a: number, b: number) => [number, number, number];
+    readonly trace_ghosts: (a: number, b: number, c: number) => [number, number, number];
     readonly trace_image_height_finite_candidate_with_rows: (a: any, b: number, c: number, d: number, e: number) => [number, number];
     readonly trace_image_height_infinite_candidate_exact_with_rows: (a: any, b: number, c: number, d: number, e: number) => [number, number];
     readonly trace_image_height_infinite_candidate_with_rows: (a: any, b: number, c: number, d: number, e: number) => [number, number];

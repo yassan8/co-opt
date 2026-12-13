@@ -132,6 +132,70 @@ export class EscapeSearch {
 }
 if (Symbol.dispose) EscapeSearch.prototype[Symbol.dispose] = EscapeSearch.prototype.free;
 
+export class GhostAccumulator {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        GhostAccumulatorFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_ghostaccumulator_free(ptr, 0);
+    }
+    /**
+     * @param {Function | null} [progress]
+     */
+    advance(progress) {
+        const ret = wasm.ghostaccumulator_advance(this.__wbg_ptr, isLikeNone(progress) ? 0 : addToExternrefTable0(progress));
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
+    /**
+     * @param {number} target
+     * @param {Function | null} [progress]
+     */
+    advance_to(target, progress) {
+        const ret = wasm.ghostaccumulator_advance_to(this.__wbg_ptr, target, isLikeNone(progress) ? 0 : addToExternrefTable0(progress));
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
+    /**
+     * @param {string} json
+     */
+    constructor(json) {
+        const ptr0 = passStringToWasm0(json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.ghostaccumulator_new(ptr0, len0);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        this.__wbg_ptr = ret[0] >>> 0;
+        GhostAccumulatorFinalization.register(this, this.__wbg_ptr, this);
+        return this;
+    }
+    /**
+     * @returns {boolean}
+     */
+    partitioned() {
+        const ret = wasm.ghostaccumulator_partitioned(this.__wbg_ptr);
+        return ret !== 0;
+    }
+    /**
+     * @returns {any}
+     */
+    snapshot() {
+        const ret = wasm.ghostaccumulator_snapshot(this.__wbg_ptr);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return takeFromExternrefTable0(ret[0]);
+    }
+}
+if (Symbol.dispose) GhostAccumulator.prototype[Symbol.dispose] = GhostAccumulator.prototype.free;
+
 export class OptimizerLoop {
     __destroy_into_raw() {
         const ptr = this.__wbg_ptr;
@@ -1995,12 +2059,13 @@ export function tolerance_deltas(spec, seed, count) {
 
 /**
  * @param {string} json
+ * @param {Function | null} [progress]
  * @returns {any}
  */
-export function trace_ghosts(json) {
+export function trace_ghosts(json, progress) {
     const ptr0 = passStringToWasm0(json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
     const len0 = WASM_VECTOR_LEN;
-    const ret = wasm.trace_ghosts(ptr0, len0);
+    const ret = wasm.trace_ghosts(ptr0, len0, isLikeNone(progress) ? 0 : addToExternrefTable0(progress));
     if (ret[2]) {
         throw takeFromExternrefTable0(ret[1]);
     }
@@ -2593,6 +2658,10 @@ function __wbg_get_imports() {
             const ret = arg0.call(arg1, arg2);
             return ret;
         }, arguments); },
+        __wbg_call_e8c868596c950cf6: function() { return handleError(function (arg0, arg1, arg2, arg3, arg4) {
+            const ret = arg0.call(arg1, arg2, arg3, arg4);
+            return ret;
+        }, arguments); },
         __wbg_done_57b39ecd9addfe81: function(arg0) {
             const ret = arg0.done;
             return ret;
@@ -2752,6 +2821,9 @@ const DetectorConvolutionFinalization = (typeof FinalizationRegistry === 'undefi
 const EscapeSearchFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_escapesearch_free(ptr >>> 0, 1));
+const GhostAccumulatorFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_ghostaccumulator_free(ptr >>> 0, 1));
 const OptimizerLoopFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_optimizerloop_free(ptr >>> 0, 1));

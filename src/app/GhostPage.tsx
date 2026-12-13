@@ -3,23 +3,25 @@ import { getRefractiveIndex } from '../../raytracing/core/ray-paraxial';
 import { mtfSpectrum } from '../../evaluation/pupil-transfer';
 import { recordAnalysisResult, trackAnalysisRun } from '../shared/analysis-result';
 import { uiText as t } from '../shared/ui-language';
-import { getBestAnalysisWindow, getRowsFromWindow, safeCall } from './analysis-rows';
+import { getRowsFromWindow } from './analysis-rows';
+import { designKey, ghostHost, matchesDesign, setGhostPath, showGhostLayout, type GhostRay } from './ghost-selection';
 import { AnalysisGridSamplingField, ANALYSIS_PUPIL_SAMPLING_OPTIONS, usePupilSampling } from './AnalysisGridSamplingField';
 import './GhostPage.css';
 
 type Spot = {hits:number; power:number; x:number; y:number; rms:number};
-type Pair = [number, number];
-type Report = {total:number; direct:Spot; paths:[Pair,Spot][]; map:Float32Array};
-type Settings = {x:string; y:string; coating:string; detector:string; width:string; height:string; spectrum:string};
+type Sequence = number[];
+type Report = {detected:number; passes:number; total:number; direct:Spot; paths:[Sequence,Spot][]; rays:GhostRay[]; map:Float32Array};
+type Settings = {sampling:string; seed:string; reflections:string; x:string; y:string; coating:string; detector:string; width:string; height:string; spectrum:string};
 type Snapshot = ReturnType<typeof prepare>;
-const defaults: Settings = {x:'0',y:'10',coating:'',detector:'0',width:'',height:'',spectrum:'all'};
+const usesSeed=(sampling:string)=>sampling==='random' || sampling==='scrambledSobol';
+const defaults: Settings = {sampling:'spiral',seed:'42',reflections:'2',x:'0',y:'10',coating:'',detector:'0',width:'',height:'',spectrum:'all'};
 const ppm = (power:number) => power>0 && power<1e-8 ? (power*1e6).toExponential(2) : (power*1e6).toFixed(2);
 const pct = (power:number) => (power*100).toFixed(3)+'%';
 
 function prepare(s:Settings, grid:number) {
-  const editor = safeCall(() => window.parent !== window &&
-    typeof (window.parent as any).getActiveConfiguration === 'function' ? window.parent : null, null);
-  const {opticalSystemRows, sourceRows, objectRows}=getRowsFromWindow(editor ?? getBestAnalysisWindow());
+  const model=getRowsFromWindow(ghostHost());
+  const design=designKey(model);
+  const {opticalSystemRows, sourceRows, objectRows}=model;
   const detectorIndex=opticalSystemRows.findIndex(r=>/^image$/i.test(r['object type'] || r.object));
   if (detectorIndex<2) throw Error('An image surface is required.');
   const rows=opticalSystemRows.slice(0,detectorIndex+1);
@@ -55,27 +57,22 @@ function prepare(s:Settings, grid:number) {
     [detector,reflectance??0].some(r=>!Number.isFinite(r) || r<0 || r>1)) throw Error('Invalid ghost settings.');
   const sizeMm=[width,height];
   const pixels=sizeMm.map(side=>Math.max(1,Math.round(480*side/Math.max(width,height))));
-  const conditions={angles,reflectance,detector,sizeMm,pixels,grid};
-  return {request:{...conditions,lines},info:{...conditions,spectrum,detectorIndex}};
+  const seed=usesSeed(s.sampling) ? Number(s.seed) : undefined;
+  if (seed!==undefined && (!s.seed.trim() || !Number.isInteger(seed) || seed<0 || seed>4294967295))
+    throw Error('Enter a seed from 0 to 4294967295 (integer).');
+  const conditions={angles,reflectance,detector,sizeMm,pixels,grid,reflections:Number(s.reflections),sampling:s.sampling,seed};
+  return {design,request:{...conditions,lines},info:{...conditions,spectrum,detectorIndex}};
 }
 
-// A small separable tent filter is used only for display. Measurements and
-// exported pixel energies always come from the original unsmoothed histogram.
-function draw(canvas:HTMLCanvasElement, flux:Float32Array, range:number, smooth:boolean) {
+// Linear, per-pixel means are converted to dB only at display time.
+function draw(canvas:HTMLCanvasElement, flux:Float32Array, range:number) {
   const w=canvas.width, h=canvas.height, ctx=canvas.getContext('2d')!;
-  const tmp=new Float32Array(flux.length), blur=flux.slice();
   const image=ctx.createImageData(w,h);
   let peak=0;
-  if(smooth) for(let pass=0;pass<6;pass++){
-    for (let i=0;i<flux.length;i++) {
-      tmp[i]=((i%w ? blur[i-1] : 0)+2*blur[i]+(i%w===w-1 ? 0 : blur[i+1]))/4;
-    }
-    for (let i=0;i<flux.length;i++) blur[i]=((tmp[i-w]||0)+2*tmp[i]+(tmp[i+w]||0))/4;
-  }
-  for (const v of blur) peak=Math.max(peak,v);
+  for (const v of flux) peak=Math.max(peak,v);
   const stops=[[7,15,34],[23,60,123],[7,164,183],[247,193,69],[255,253,225]];
   for (let i=0;i<flux.length;i++) {
-    const level=blur[i]>0 ? Math.max(0,1+10*Math.log10(blur[i]/peak)/range)*4 : 0;
+    const level=flux[i]>0 ? Math.max(0,1+10*Math.log10(flux[i]/peak)/range)*4 : 0;
     const j=Math.min(3,Math.floor(level)), f=level-j;
     for (let k=0;k<3;k++) image.data[4*i+k]=stops[j][k]*(1-f)+stops[j+1][k]*f;
     image.data[4*i+3]=255;
@@ -83,18 +80,17 @@ function draw(canvas:HTMLCanvasElement, flux:Float32Array, range:number, smooth:
   ctx.putImageData(image,0,0);
 }
 
-function MapPanel({info,report,label}:{info:Snapshot['info'];report:Report;label:string}) {
+function MapPanel({info,report,label,pending}:{pending?:boolean;info:Snapshot['info'];report:Report;label:string}) {
   const canvas=useRef<HTMLCanvasElement>(null);
   const [range,setRange]=useState(36);
   const [mark,setMark]=useState(true);
-  const [smooth,setSmooth]=useState(true);
   const [cursor,setCursor]=useState('');
   const [w,h]=info.pixels, [sx,sy]=info.sizeMm;
   const direct=report.direct;
-  useEffect(()=>{draw(canvas.current!,report.map,range,smooth);},[report,range,smooth]);
+  useEffect(()=>{draw(canvas.current!,report.map,range);setCursor('');},[report,range]);
   return <section className="ghost-plot">
-    <header><b>{t('Ghost irradiance')}</b><span>{label}</span></header>
-    <div className="ghost-frame" style={{width:Math.min(100,85*sx/sy)+'%'}}>
+    <header><b>{t('Ghost irradiance')}</b><span>{!pending && label+'　·　'}{t('Pass count')} <b data-ghost-passes={pending?0:report.passes}>{pending?0:report.passes}</b></span></header>
+    <div className="ghost-frame" style={{width:Math.min(100,85*sx/sy)+'%',visibility:pending?'hidden':'visible'}}>
       <canvas width={w} height={h} ref={canvas} role="img" aria-label={t('Ghost irradiance')}
         onPointerLeave={()=>setCursor('')} onPointerMove={e=>{
           const box=e.currentTarget.getBoundingClientRect();
@@ -105,48 +101,86 @@ function MapPanel({info,report,label}:{info:Snapshot['info'];report:Report;label
       {mark && direct.hits>0 && <span className="ghost-cross" style={{
         left:100*(0.5+direct.x/sx)+'%',top:100*(0.5-direct.y/sy)+'%'}}>+</span>}
     </div>
-    <output>{cursor || sx.toFixed(2)+' × '+sy.toFixed(2)+' mm　·　'+ppm(report.total)+' ppm'}</output>
+    <output>{pending ? t('Calculating…') : cursor || sx.toFixed(2)+' × '+sy.toFixed(2)+' mm　·　'+ppm(report.total)+' ppm'}</output>
     <div className="ghost-scale"><span>−{range} dB</span><i/><span>{t('Peak')} 0 dB</span></div>
     <div className="ghost-options"><label><input type="checkbox" checked={mark}
       onChange={e=>setMark(e.target.checked)}/>{t('Show direct centroid')}</label>
-      <label><input type="checkbox" checked={smooth} onChange={e=>setSmooth(e.target.checked)}/>{t('Smooth preview')}</label>
       <label>{t('Map range (dB)')}<input type="range" min="10" max="80" step="2" value={range}
           onChange={e=>setRange(Number(e.target.value))}/></label></div>
   </section>;
 }
 
-type Result = {snapshot:Snapshot; all:Report; selected?:{pair:Pair; report:Report}};
-function Results({result,select,busy}:{result:Result;select:(p:Pair|null)=>void;busy:boolean}) {
+type Result = {pending?:boolean; snapshot:Snapshot; all:Report; selected?:{pair:Sequence; report:Report}};
+function Results({result,select,busy,showLayout}:{result:Result;select:(p:Sequence|null)=>void;busy:boolean;showLayout:()=>void}) {
   const {snapshot:{info},all,selected}=result;
   const surface=(i:number)=>i===info.detectorIndex?t('Sensor'):'S'+i;
-  const pairName=([i,j]:Pair)=>surface(i)+' → '+surface(j);
+  const pairName=(path:Sequence)=>path.map(surface).join(' → ');
+  const [page,setPage]=useState(0);
+  const [limit,setLimit]=useState(1000);
+  const listed=all.paths.slice(0,limit);
+  const subset=listed.length<all.detected;
+  const share=listed.reduce((sum,[,spot])=>sum+spot.power,0)/all.total;
+  const changeLimit=(value:number)=>{
+    setLimit(value);
+    setPage(0);
+    if(selected && !all.paths.slice(0,value).some(([seq])=>seq===selected.pair)) select(null);
+  };
+  const size=100;
+  const pages=Math.ceil(listed.length/size);
+  const detail=selected?.report.paths[0]?.[1];
   return <>
     <div className="ghost-stats">
       <span>{t('Direct beam')}<b>{pct(all.direct.power)}</b></span>
       <span>{t('Ghost power')}<b>{ppm(all.total)} ppm</b></span>
       <span>{t('Ghost / direct')}<b>{all.direct.power?pct(all.total/all.direct.power):'—'}</b></span>
-      <span>{t('Detected paths')}<b>{all.paths.length}</b></span>
+      <span>{t('Detected paths')}<b data-ghost-detected={all.detected}>{all.detected.toLocaleString()}</b></span>
+      <span>{t('All paths')} · {t('Pass count')}<b>{all.passes}</b></span>
     </div>
     <div className="ghost-panels">
-      <MapPanel info={info} report={selected?.report ?? all} label={selected?pairName(selected.pair):t('All paths')}/>
+      <div className="ghost-map-column">
+        <MapPanel info={info} pending={result.pending} report={selected?.report ?? all} label={selected?pairName(selected.pair):t('All paths')}/>
+        {!result.pending && selected && detail && <div className="ghost-selection-detail">
+          <span>{t('RMS radius (mm)')} <b>{detail.rms.toFixed(3)}</b></span>
+          <span>{t('Ray hits')} <b>{detail.hits.toLocaleString()}</b></span>
+        </div>}
+      </div>
       <section className="ghost-list">
         <header><b>{t('Reflecting surfaces')}</b>
+          {selected && selected.report.passes!==all.passes && <span>{t('All paths')} ×{all.passes}</span>}
+          <button type="button" className="ghost-layout-open" disabled={busy || !selected?.report.rays.length} onClick={showLayout}>{t('View in optical layout')}</button>
           <button type="button" disabled={busy || !selected} onClick={()=>select(null)}>{t('All paths')}</button></header>
-        {all.paths.length ? <div className="ghost-scroll"><table>
+        {all.detected>100 && <div className="ghost-ranking">
+          <label>{t('Top paths by power')}
+            <select value={limit} disabled={busy} onChange={e=>changeLimit(Number(e.target.value))}>
+              {[100,500,1000].map(n=><option key={n} value={n}>{n.toLocaleString()}</option>)}
+            </select>
+          </label>
+          <span>{t('Share of ghost power')} <b>{pct(share)}</b></span>
+        </div>}
+        {listed.length ? <div className="ghost-scroll" key={page+'-'+limit}><table>
           <thead><tr><th>{t('Reflecting surfaces')}</th><th>{t('Power (ppm)')}</th>
             <th>X (mm)</th><th>Y (mm)</th><th>{t('RMS radius (mm)')}</th><th>{t('Ray hits')}</th></tr></thead>
-          <tbody>{all.paths.map(([pair,spot])=>
-            <tr key={pair.join('-')} className={pair===selected?.pair?'selected':''}
+          <tbody>{listed.slice(page*size,(page+1)*size).map(([pair,original])=>{
+            const updated=pair===selected?.pair && !result.pending && selected.report.passes!==all.passes;
+            const spot=updated && detail ? detail : original;
+            return <tr key={pair.join('-')} className={pair===selected?.pair?'selected':''}
                 onClick={()=>!busy && select(pair)}>
-              <td><button type="button" disabled={busy} aria-pressed={pair===selected?.pair}>{pairName(pair)}</button></td>
+              <td><button type="button" disabled={busy} aria-pressed={pair===selected?.pair}>{pairName(pair)}</button>{updated && <small> ×{selected.report.passes}</small>}</td>
               <td>{ppm(spot.power)}</td><td>{spot.x.toFixed(3)}</td><td>{spot.y.toFixed(3)}</td>
               <td>{spot.rms.toFixed(3)}</td><td>{spot.hits}</td>
-            </tr>)}</tbody></table></div> : <p>{t('No double reflections reached the frame.')}</p>}
+            </tr>;
+          })}</tbody></table></div> : <p>{t('No ghost rays reached the frame.')}</p>}
+        {pages>1 && <div className="ghost-pages">
+          <button type="button" disabled={page===0} aria-label={t('Previous paths')} onClick={()=>setPage(page-1)}>‹</button>
+          {page*size+1}–{Math.min(listed.length,(page+1)*size)} / {listed.length.toLocaleString()}
+          <button type="button" disabled={page===pages-1} aria-label={t('Next paths')} onClick={()=>setPage(page+1)}>›</button>
+        </div>}
       </section>
     </div>
     <footer>
+      {subset && <div className="ghost-scope">{t('Full-frame map and total power include unlisted paths.')}</div>}
       {!all.direct.hits && <b>{t('Direct beam missed the detector.')}</b>}
-      <div>{t('Infinite point source')}　·　{info.spectrum.map(l=>(l.wavelength*1000).toFixed(1)).join(' / ')} nm　·　{t('Double reflections')}　·　{t('Relative to the incident power at the first surface. Select a row to isolate a path.')}</div>
+      <div>{t('Infinite point source')}　·　{info.spectrum.map(l=>(l.wavelength*1000).toFixed(1)).join(' / ')} nm　·　{t('Reflection count')} {info.reflections}　·　{t('Relative to the incident power at the first surface. Select a row to isolate a path.')}</div>
       <div>{t('Blank lens R uses uncoated Fresnel reflection. A value sets all refracting interfaces.')}　{t('The display is scaled to the peak of each map.')}</div>
     </footer>
   </>;
@@ -158,43 +192,109 @@ export default function GhostPage() {
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const [result,setResult]=useState<Result|null>(null);
-  const stop=useRef<()=>void>();
-  useEffect(()=>()=>stop.current?.(),[]);
-  useEffect(()=>{setResult(null);setError('');},[settings,grid]);
-  const calculate=async(pair:Pair|null)=>{
+  const [average,setAverage]=useState(false);
+  const [target,setTarget]=useState(4);
+  const stop=useRef<(keep?:boolean)=>void>();
+  const [progress,setProgress]=useState({done:0,total:0,estimated:false,completed:0,pass:1,passes:1});
+  const active=useRef<string>();
+  const clearPath=()=>{
+    if (active.current && ghostHost().__cooptGhostPath?.design===active.current) setGhostPath();
+    active.current=undefined;
+  };
+  const publish=(snapshot:Snapshot,pair:Sequence,report:Report)=>{
+    if(!matchesDesign(snapshot.design)) {invalidate();return false;}
+    active.current=snapshot.design;
+    setGhostPath({surfaces:pair,detector:snapshot.info.detectorIndex,rays:report.rays,design:snapshot.design});
+    return true;
+  };
+  const invalidate=()=>{
+    clearPath();
+    stop.current?.();
+    setResult(null);
+    setError(t('The lens or source changed. Run ghost analysis again.'));
+  };
+  useEffect(()=>{
+    const close=()=>{stop.current?.();clearPath();};
+    window.addEventListener('pagehide',close);
+    return ()=>{window.removeEventListener('pagehide',close);close();};
+  },[]);
+  useEffect(()=>{
+    if(!result) return;
+    const host=ghostHost();
+    const check=()=>{if(!matchesDesign(result.snapshot.design)) invalidate();};
+    host.addEventListener('coopt:system-configurations-updated',check);
+    host.addEventListener('coopt:loaded-file-updated',check);
+    return ()=>{
+      host.removeEventListener('coopt:system-configurations-updated',check);
+      host.removeEventListener('coopt:loaded-file-updated',check);
+    };
+  },[result]);
+  useEffect(()=>{stop.current?.();clearPath();setResult(null);setError('');},[settings,grid]);
+  const calculate=async(pair:Sequence|null,passes:number)=>{
     if (busy) return;
     setError(''); setBusy(true);
-    if (!pair) setResult(null);
+    setProgress({done:0,total:0,estimated:false,completed:0,pass:1,passes});
+    if (!pair) {clearPath();setResult(null);}
+    else if(result) setResult({...result,pending:true});
     let worker:Worker|undefined;
     try {
       const snapshot=pair && result ? result.snapshot : prepare(settings,grid);
       const job=new Worker(new URL('./ghost.worker.ts',import.meta.url),{type:'module'});
       worker=job;
+      let complete:Report|null=null;
+      const preview=(report:Report)=>{
+        if(pair && result) setResult({...result,selected:{pair,report}});
+        else setResult({snapshot,all:report});
+      };
       const report=await new Promise<Report|null>((resolve,reject)=>{
-        stop.current=()=>resolve(null);
+        // Only an explicit stop can commit the last fully integrated frame.
+        // Edits, closing the window and changing configuration cancel it.
+        stop.current=keep=>{
+          if(keep && !complete && pair) setResult(result);
+          resolve(keep?complete:null);
+        };
         job.onerror=()=>reject(Error('Unable to start ghost tracing.'));
-        job.onmessage=({data})=>data.error ? reject(Error(data.error)) : resolve(data.report);
-        job.postMessage({...snapshot.request,pair});
+        job.onmessage=({data})=>{
+          if(data.progress) setProgress(data.progress);
+          else if(data.error) reject(Error(data.error));
+          else if(data.final) resolve(data.report);
+          else {
+            complete=data.report;
+            preview(data.report);
+          }
+        };
+        job.postMessage({...snapshot.request,pair,passes});
       });
       if (!report) return;
+      if(!matchesDesign(snapshot.design)) {invalidate();return;}
       if (pair && result) {
-        setResult({...result,selected:{pair,report}});
+        if(report.rays.length) publish(snapshot,pair,report);
+        else clearPath();
       } else {
         const {direct,total,paths}=report;
-        recordAnalysisResult('ghost',{...snapshot.info,direct,total,paths:paths.map(([surfaces,spot])=>({surfaces,...spot}))});
-        setResult({snapshot,all:report});
+        const listedPower=paths.reduce((sum,[,spot])=>sum+spot.power,0);
+        recordAnalysisResult('ghost',{...snapshot.info,passes:report.passes,direct,total,
+          detected:report.detected,listed:paths.length,truncated:report.detected>paths.length,
+          unlistedPower:report.detected>paths.length?Math.max(0,total-listedPower):0,
+          paths:paths.map(([surfaces,spot])=>({surfaces,...spot}))});
       }
-    } catch(e) {setError(t(e instanceof Error ? e.message : String(e)));}
+      preview(report);
+    } catch(e) {
+      setResult(pair ? result : null);
+      setError(t(e instanceof Error ? e.message : String(e)));
+    }
     finally {worker?.terminate();stop.current=undefined;setBusy(false);}
   };
   const field=(name:keyof Settings,label:string,placeholder='',min=-89.999,max?:number)=>
-    <label className="analysis-window-field"><span>{t(label)}</span>
-      <input aria-label={t(label)} type="number" value={settings[name]} min={min} max={max} step="any"
+    <label className="analysis-window-field" data-field={name}><span>{t(label)}</span>
+      <input aria-label={t(label)} type="number" value={settings[name]} min={min} max={max} step={name==='seed'?1:'any'}
         placeholder={placeholder} onChange={e=>setSettings({...settings,[name]:e.target.value})}/>
     </label>;
+  const fraction=progress.total ? progress.done/progress.total : 0;
+  const ratio=progress.passes ? (progress.completed+(progress.pass-progress.completed)*fraction)/progress.passes : fraction;
   return <div className="analysis-window-page ghost-page" data-analysis-kind="ghost">
     <div className="analysis-window-commandbar">
-      <fieldset disabled={busy}>
+      <fieldset disabled={busy} className="ghost-light">
         {field('x','Source X (°)','',-89.999,89.999)}{field('y','Source Y (°)','',-89.999,89.999)}
         {field('coating','Lens R (%)',t('Fresnel'),0,100)}{field('detector','Sensor R (%)','',0,100)}
         <label className="analysis-window-field"><span>{t('Wavelength')}</span>
@@ -202,19 +302,59 @@ export default function GhostPage() {
             <option value="all">{t('Source weighted')}</option><option value="primary">{t('Reference wavelength')}</option>
           </select>
         </label>
-        <AnalysisGridSamplingField value={grid} options={ANALYSIS_PUPIL_SAMPLING_OPTIONS} onValueChange={v=>setGrid(Number(v))}/>
         {field('width','Frame width (mm)',t('Auto'),0)}{field('height','Frame height (mm)',t('Auto'),0)}
       </fieldset>
+      <fieldset disabled={busy}>
+        <label className="analysis-window-field"><span>{t('Reflection count')}</span>
+          <select value={settings.reflections} onChange={e=>setSettings({...settings,reflections:e.target.value})}>
+            {[2,4,6].map(n=><option key={n} value={n}>{n}</option>)}
+          </select>
+        </label>
+        <label className="analysis-window-field"><span>{t('Sampling method')}</span>
+          <select value={settings.sampling} onChange={e=>setSettings({...settings,sampling:e.target.value})}>
+            <option value="spiral">{t('Golden-angle spiral')}</option>
+            <option value="random">{t('Random')}</option>
+            <option value="sobol">Sobol</option>
+            <option value="scrambledSobol">{t('Scrambled Sobol')}</option>
+          </select>
+        </label>
+        {usesSeed(settings.sampling) && field('seed','Seed','',0,4294967295)}
+        <AnalysisGridSamplingField value={grid} options={[4,8,16,...ANALYSIS_PUPIL_SAMPLING_OPTIONS]} onValueChange={v=>setGrid(Number(v))}/>
+        <div className="analysis-window-field ghost-averaging">
+          <label><input type="checkbox" checked={average} onChange={e=>setAverage(e.target.checked)}/>{t('Accumulate and average')}</label>
+          <select aria-label={t('Pass count')} disabled={!average} value={average?target:1}
+            onChange={e=>setTarget(Number(e.target.value))}>
+            {[1,4,16,64].map(n=><option key={n} value={n}>{n}</option>)}
+            <option value="0">{t('Continuous')}</option>
+          </select>
+        </div>
+      </fieldset>
       <button type="button" disabled={busy} className="analysis-window-primary-action" data-coopt-action="calculate"
-        onClick={()=>trackAnalysisRun(calculate(null))}>{t(busy?'Calculating…':'Show')}</button>
-      {busy && <button type="button" onClick={()=>stop.current?.()}>{t('Stop')}</button>}
+        onClick={()=>trackAnalysisRun(calculate(result?.selected?.pair ?? null,average?target:1))}>
+        {t(busy?'Calculating…':result?.selected?'Show selected path':'Show')}
+      </button>
     </div>
+    {busy && <div className="ghost-progress">
+      <span>{t('Pass count')} {progress.pass>progress.completed+1 ? (progress.completed+1)+'–' : ''}{progress.pass} / {progress.passes || '∞'}</span>
+      <progress aria-label={t('Ghost tracing progress')} value={ratio} max={1}/>
+      <span>{(100*ratio).toFixed(1)}%　{progress.estimated ? t('Estimated progress across path groups') :
+        t('Incident rays')+' '+progress.done.toLocaleString()+' / '+progress.total.toLocaleString()}</span>
+      <button type="button" onClick={()=>stop.current?.(true)}>{t('Stop')}</button>
+    </div>}
     <main>
+      {grid<32 && <div className="ghost-preview-note">{t('Preview sampling may miss paths and change their ranking. Increase pupil sampling to verify.')}</div>}
       {error && <div role="alert" className="analysis-window-error">{error}</div>}
-      {result ? <Results result={result} busy={busy} select={pair=>pair ? trackAnalysisRun(calculate(pair))
-        : setResult({...result,selected:undefined})}/> : !error && <p role="status">
-          {t(busy?'Calculating…':'Select Show to trace a distant point source through the active lens.')}
-          {!busy && <><br/>{t('Select the sensor reflectance to include sensor returns.')}</>}
+      {result ? <Results result={result} busy={busy}
+        showLayout={()=>{
+          const selected=result.selected;
+          if(selected && publish(result.snapshot,selected.pair,selected.report)) showGhostLayout();
+        }}
+        select={pair=>{
+          if(pair) trackAnalysisRun(calculate(pair,result.all.passes));
+          else {clearPath();setResult({...result,selected:undefined});}
+        }}/> : !busy && !error && <p role="status">
+          {t('Select Show to trace a distant point source through the active lens.')}
+          <br/>{t('Select the sensor reflectance to include sensor returns.')}
         </p>}
     </main>
   </div>;

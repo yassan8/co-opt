@@ -3,6 +3,7 @@
 export const memory: WebAssembly.Memory;
 export const __wbg_detectorconvolution_free: (a: number, b: number) => void;
 export const __wbg_escapesearch_free: (a: number, b: number) => void;
+export const __wbg_ghostaccumulator_free: (a: number, b: number) => void;
 export const __wbg_optimizerloop_free: (a: number, b: number) => void;
 export const accumulate_fringe_modes: (a: number, b: number, c: number, d: number, e: any, f: number, g: number, h: any, i: number, j: number) => number;
 export const advance_ray_batch: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
@@ -38,6 +39,11 @@ export const generate_annular_offsets_flat: (a: number, b: number, c: number) =>
 export const generate_centered_grid_offsets_flat: (a: number, b: number) => [number, number];
 export const generate_fd_perturbation_points: (a: number, b: number, c: number, d: number, e: number) => [number, number];
 export const generate_parallel_start_points_flat: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number, number];
+export const ghostaccumulator_advance: (a: number, b: number) => [number, number];
+export const ghostaccumulator_advance_to: (a: number, b: number, c: number) => [number, number];
+export const ghostaccumulator_new: (a: number, b: number) => [number, number, number];
+export const ghostaccumulator_partitioned: (a: number) => number;
+export const ghostaccumulator_snapshot: (a: number) => [number, number, number];
 export const integrate_plane_waves: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: any) => number;
 export const intensity_rgba: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: any) => [number, number];
 export const intersect_aspheric_rt10: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
@@ -118,7 +124,7 @@ export const surface_normal_aspheric_rt10_batch: (a: number, b: number, c: numbe
 export const surface_normal_qcon_surface: (a: number, b: number, c: number, d: number, e: number) => [number, number];
 export const surface_normal_qcon_surface_batch: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
 export const tolerance_deltas: (a: number, b: number, c: number, d: number) => [number, number];
-export const trace_ghosts: (a: number, b: number) => [number, number, number];
+export const trace_ghosts: (a: number, b: number, c: number) => [number, number, number];
 export const trace_image_height_finite_candidate_with_rows: (a: any, b: number, c: number, d: number, e: number) => [number, number];
 export const trace_image_height_infinite_candidate_exact_with_rows: (a: any, b: number, c: number, d: number, e: number) => [number, number];
 export const trace_image_height_infinite_candidate_with_rows: (a: any, b: number, c: number, d: number, e: number) => [number, number];

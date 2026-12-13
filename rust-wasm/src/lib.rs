@@ -4,6 +4,8 @@ mod pupil_transfer;
 mod focus_section;
 mod physical_mtf;
 mod ghost;
+#[path = "../../rust-shared/pupil_sampling.rs"]
+mod pupil_sampling;
 mod optimizer_spot;
 mod optimizer_loop;
 mod requirements;

@@ -20,6 +20,8 @@ import SystemConsole, { FOCUS_SYSTEM_CONSOLE_EVENT, type SystemConsoleMessage } 
 import { syncCommandFrame } from "../commands/browser-command-host";
 import { lazy } from 'react';
 import * as THREE from 'three';
+import { GhostOverlay } from './GhostOverlay';
+import { openGhostLayout, setGhostPath } from './ghost-selection';
 import { isInSection } from '../../optical/section-plane';
 import type { BasicAnalysisType } from './BasicAnalysisPage';
 const GhostPage = lazy(() => import('./GhostPage'));
@@ -12527,6 +12529,7 @@ const collectLegacyCrossRays = async (
                 <span>{uiText(renderViewMode === '3D' ? "Left drag to rotate" : "Switch to 3D to rotate")}</span>
                 <span>{uiText("Right drag to pan")}</span>
               </div>
+              {renderViewportVisible && <GhostOverlay mode={renderViewMode} compare={renderCompareScope==='all'} />}
               <RenderUcsIcon />
               <div
                 aria-hidden="true"
@@ -12943,6 +12946,7 @@ const collectLegacyCrossRays = async (
   };
 
   const closeMdiAuxWindow = (id: string) => {
+    if (id==='analysis-ghost') setGhostPath();
     setMdiAuxWindows((prev) => prev[id] ? ({ ...prev, [id]: { ...prev[id], open: false } }) : prev);
   };
 
@@ -12958,6 +12962,11 @@ const collectLegacyCrossRays = async (
   const openRenderMdiWindow = () => {
     openMdiAuxWindow('render', 'Render', buildMdiModeUrl('render'));
   };
+
+  useEffect(() => {
+    window.addEventListener(openGhostLayout, openRenderMdiWindow);
+    return () => window.removeEventListener(openGhostLayout, openRenderMdiWindow);
+  }, [openRenderMdiWindow]);
 
   const openSystemDataMdiWindow = () => {
     openMdiAuxWindow('analysis-system-data', 'System Data', buildMdiModeUrl('analysis', 'system-data'));

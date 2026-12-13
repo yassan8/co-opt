@@ -1,9 +1,36 @@
 .ghost-page fieldset { display:contents; }
+.ghost-page .ghost-averaging label { display:flex; align-items:center; gap:4px; cursor:pointer; white-space:nowrap; }
+.ghost-page .ghost-averaging input[type=checkbox] { width:13px; height:13px; margin:0; accent-color:#245fca; }
+.ghost-page .ghost-averaging select { min-width:82px; }
+.ghost-map-column { min-width:0; }
+.ghost-selection-detail { display:flex; gap:6px 14px; flex-wrap:wrap; font-size:12px; color:#365174; margin:7px 3px 0; }
+.ghost-selection-detail b { color:#153d78; }
+.ghost-plot canvas { image-rendering:pixelated; }
+.ghost-progress, .ghost-pages, .ghost-ranking { display:flex; align-items:center; gap:10px; color:#365174; font-size:12px; font-variant-numeric:tabular-nums; }
+.ghost-progress { padding:6px 12px; flex-wrap:wrap; }
+.ghost-progress progress { accent-color:#245fca; flex:1; min-width:60px; height:10px; }
+.ghost-pages { justify-content:flex-end; margin-top:6px; }
+.ghost-ranking { flex-wrap:wrap; justify-content:space-between; margin:0 0 7px; }
+.ghost-ranking label { display:flex; align-items:center; gap:6px; }
+.ghost-ranking select { min-height:26px; padding:2px 6px; font:inherit; }
+.ghost-scope { color:#215691; }
+.ghost-preview-note { margin-bottom:8px; padding:5px 8px; background:#fff6e1; color:#77500c; border-radius:4px; }
+.ghost-pages button { min-width:32px; }
+.ghost-list .ghost-layout-open { margin-left:auto; }
+.ghost-plot header { flex-wrap:wrap; }
+@media(max-width:370px) {
+  .ghost-list header b { display:none; }
+  .ghost-stats b { overflow-wrap:anywhere; }
+}
 .ghost-page .analysis-window-field { flex:0 1 auto; min-width:0; }
-.ghost-page .analysis-window-field input { width:92px; box-sizing:border-box; }
+.ghost-page .analysis-window-commandbar { flex-wrap:wrap; column-gap:7px; }
+.ghost-page fieldset.ghost-light { display:flex; flex:1 0 100%; align-items:end; flex-wrap:wrap; gap:6px 7px; min-width:0; border:0; margin:0; padding:0; }
+.ghost-page .analysis-window-field[data-field="seed"] input { width:116px; }
+.ghost-page .analysis-window-field input { width:82px; box-sizing:border-box; }
+.ghost-page .analysis-window-field select { padding-inline:6px; }
 .ghost-page main { overflow:auto; flex:1; padding:10px 12px; color:#26374e; font-size:12px; font-variant-numeric:tabular-nums; }
 .ghost-page main p { margin:48px 12px; text-align:center; color:#50617a; line-height:2; }
-.ghost-stats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin-bottom:10px; }
+.ghost-stats { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px; margin-bottom:10px; }
 .ghost-stats span { padding:4px 12px; color:#53677e; border-left:2px solid #a3bde5; }
 .ghost-stats b { display:block; margin-top:3px; font-size:16px; color:#153d78; }
 .ghost-panels { display:grid; grid-template-columns:1fr 1.12fr; gap:10px; }
@@ -21,9 +48,10 @@
 .ghost-options { flex-wrap:wrap; margin-top:8px; }
 .ghost-options label { display:flex; align-items:center; gap:4px; }
 .ghost-options input[type=range] { width:80px; }
-.ghost-list { position:relative; min-height:360px; }
+.ghost-list { display:flex; flex-direction:column; min-height:360px; }
+.ghost-list header { flex-wrap:wrap; }
 .ghost-list header button { padding:4px 9px; }
-.ghost-scroll { position:absolute; inset:48px 10px 10px; overflow:auto; }
+.ghost-scroll { flex:1 0 0; min-height:0; contain:size; overflow:auto; }
 .ghost-list table { border-collapse:collapse; width:100%; white-space:nowrap; }
 .ghost-list :is(th,td) { text-align:right; padding:4px 6px; border-bottom:1px solid #e1e7ef; }
 .ghost-list th { position:sticky; top:0; font-weight:500; background:#eef2f8; color:#465873; }
@@ -33,4 +61,4 @@
 .ghost-page .ghost-list td button { height:20px; min-height:0; line-height:20px; margin:0; background:none; border:0; padding:0; color:#184e9a; box-shadow:none; font:inherit; cursor:pointer; }
 .ghost-page footer { margin-top:8px; color:#53657d; font-size:11px; line-height:1.7; }
 @media(max-width:870px){.ghost-panels {grid-template-columns:1fr;} .ghost-frame{max-width:540px;} }
-@media(max-width:500px){.ghost-stats { grid-template-columns:repeat(2,1fr); } }
+@media(max-width:650px){.ghost-stats { grid-template-columns:repeat(2,1fr); } }
