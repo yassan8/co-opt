@@ -99,6 +99,8 @@ jobs:
         run: node --import tsx diagnostics/analysis-repeat-stability.mjs
       - name: Public interferometer, detector and configuration checks
         run: node diagnostics/software-validation.mjs --only michelson,fizeau,dispersion,broadband,grating-profile,rcwa,coherent-field,interferometer-model,assembly-model,camera-independence,public-preflight,sensitivity-tolerance,engineering-snapshot,undo,optimizer-sync
+      - name: Compare CLI output, CSV and MCP stdio to the reviewed optical values
+        run: npm run verify:local-api
       - name: Wavefront RMS and MTF regression
         run: npm run verify:optics -- --full
       - name: Record the tested site

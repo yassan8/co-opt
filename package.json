@@ -4,6 +4,9 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "co-opt": "node --import tsx tools/cli/main.mjs",
+    "mcp": "node --import tsx tools/cli/main.mjs mcp",
+    "verify:local-api": "node --test tests/local-api.test.mjs",
     "verify:types": "node diagnostics/ci/typecheck.mjs",
     "verify:ci-tests": "node --test diagnostics/ci/*.test.mjs diagnostics/software-validation/result-policy.test.mjs",
     "verify:optics": "node --import tsx diagnostics/psf-mtf-reference-verification.mjs && node --import tsx diagnostics/ci/optics.mjs",
@@ -118,15 +121,18 @@
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
+    "@modelcontextprotocol/server": "2.5.0",
     "@playwright/test": "^1.62.1",
     "@tauri-apps/cli": "^2.3.1",
     "@types/node": "^25.2.3",
     "@types/react": "^18.3.11",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.3",
+    "esbuild": "0.27.3",
     "katex": "^0.19.1",
     "tsx": "^4.20.6",
     "typescript": "~5.9.3",
-    "vite": "^7.2.4"
+    "vite": "^7.2.4",
+    "zod": "4.6.7"
   }
 }

@@ -1,0 +1,96 @@
+import { primaryTraceRows } from '../../data/optical-subsystems';
+import { runNativeOpdMap, runNativeOpdRmsWaves } from '../desktop/ipc/client';
+import { designConfigurations, selectDesignConfiguration } from './configurations.mjs';
+import type { z } from 'zod';
+import type { waveCondition } from './operation-schema.mjs';
+
+export const ANALYSIS_API_VERSION = '1';
+export type WavefrontCondition = z.infer<typeof waveCondition>;
+export interface DesignIdentity {
+  fileName?: string;
+  documentSha256?: string;
+}
+
+function canonical(value: any): string {
+  if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
+  if (value && typeof value === 'object') return '{' + Object.keys(value).filter(key => value[key] !== undefined).sort().map(key => JSON.stringify(key) + ':' + canonical(value[key])).join(',') + '}';
+  return JSON.stringify(value);
+}
+export async function sha256Text(text: string): Promise<string> {
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+export async function inspectSavedDesign(document: any, identity: DesignIdentity = {}) {
+  return { apiVersion: ANALYSIS_API_VERSION, ...identity, configurations: await Promise.all(designConfigurations(document).map(async config => {
+    const opticalSystemRows = primaryTraceRows(config) ?? config.opticalSystem;
+    const prescriptionSha256 = await sha256Text(canonical({opticalSystemRows, sourceRows: config.source, objectRows: config.object, systemData: { entrancePupilDiameterMm: config.systemData?.entrancePupilDiameterMm }}));
+    return { configurationId: config.id, configurationName: config.name, prescriptionSha256, surfaceCount: opticalSystemRows?.length ?? 0,
+      fieldCount: config.object?.length ?? 0, wavelengthsNm: (config.source ?? []).map((row: any) => Number(row.wavelength) * 1000),
+      entrancePupilDiameterMm: config.systemData?.entrancePupilDiameterMm ?? null,
+      savedReferenceSphereRadiusMm: config.systemData?.optalixReferenceSphereRadiusMm ?? null };
+  })) };
+}
+
+/** Evaluate the selected saved image plane, without reading UI state or refocusing. */
+export async function analyzeSavedDesignWavefront(document: any, condition: WavefrontCondition, identity: DesignIdentity = {}) {
+  const config = selectDesignConfiguration(document, condition.configurationId);
+  const field = Number(condition.field), wavelengthNm = Number(condition.wavelengthNm), gridSize = condition.gridSize ?? 1025;
+  if (!Number.isInteger(field) || field < 1 || field > (config.object?.length ?? 0)) throw new Error('Field must identify an existing saved field (1-based).');
+  if (!Number.isFinite(wavelengthNm) || wavelengthNm <= 0) throw new Error('wavelengthNm must be positive.');
+  if (!Number.isInteger(gridSize) || gridSize < 17 || gridSize > 2049) throw new Error('gridSize must be an integer from 17 to 2049.');
+  const pupilRadiusMm = condition.pupilRadiusMm ?? Number(config.systemData?.entrancePupilDiameterMm) / 2;
+  const radiusMm = condition.referenceSphereRadiusMm ?? Number(config.systemData?.optalixReferenceSphereRadiusMm);
+  if (condition.pupilRadiusMm !== undefined && (!Number.isFinite(pupilRadiusMm) || pupilRadiusMm <= 0)) throw new Error('pupilRadiusMm must be positive.');
+  const referenceMode = condition.referenceMode ?? (Number.isFinite(radiusMm) && radiusMm > 0 ? 'optalix-direct' : 'exit-pupil');
+  if (!['exit-pupil','image-sphere','optalix-direct'].includes(referenceMode)) throw new Error('Unsupported reference mode.');
+  if (referenceMode !== 'optalix-direct' && condition.referenceSphereRadiusMm !== undefined) {
+    throw new Error('referenceSphereRadiusMm requires optalix-direct mode.');
+  }
+  if (referenceMode === 'optalix-direct' && (!Number.isFinite(radiusMm) || radiusMm <= 0)) throw new Error('Set a positive reference sphere radius in mm.');
+  const explicitSphere = referenceMode === 'optalix-direct';
+  const pupilSamplingMode = explicitSphere || (Number.isFinite(pupilRadiusMm) && pupilRadiusMm > 0) ? 'entrance' as const : 'stop' as const;
+  const opticalSystemRows = primaryTraceRows(config) ?? config.opticalSystem;
+  if (!Array.isArray(opticalSystemRows) || !opticalSystemRows.length) throw new Error('The selected configuration has no sequential optical prescription.');
+  const images = opticalSystemRows.map((row: any, index: number) => /image/i.test(String(row['object type'] ?? '')) ? index : -1).filter((index: number) => index >= 0);
+  if (!images.length) throw new Error('The saved prescription has no image plane.');
+  const surfaceIndex = images[images.length - 1];
+  const wavelengthUm = wavelengthNm / 1000;
+  const request = { opticalSystemRows, sourceRows: config.source ?? [], objectRows: config.object ?? [],
+    objectIndex: field - 1, wavelengthUm, opdReferenceWavelengthUm: wavelengthUm, surfaceIndex,
+    pupilRadiusMm: Number.isFinite(pupilRadiusMm) && pupilRadiusMm > 0 ? pupilRadiusMm : undefined,
+    pupilSamplingMode, pupilNormalizationMode: 'fixed-entrance-pupil' as const,
+    referenceMode, opdDisplayMode: 'raw' as const,
+    referenceSphereOptions: { referenceSphereWavelengthMode: 'per-wavelength' as const } };
+  const initial = await runNativeOpdMap({ ...request, gridSize: 17 });
+  const center = initial.chiefImagePoint;
+  const incident = initial.chiefSurfaceTrace?.find(entry => entry.surfaceIndex === initial.targetSurface)?.direction;
+  if (!center || !incident) throw new Error('The chief ray did not reach the saved image surface.');
+  const direction = { x: -incident.x, y: -incident.y, z: -incident.z };
+  const geometry = { center, direction, radiusMm };
+  const result = await runNativeOpdRmsWaves({ ...request, gridSize, referenceSphereGeometry: explicitSphere ? geometry : undefined });
+  if (!Number.isFinite(result.rmsWaves) || result.sampleCount <= 0 || result.hitCount <= 0) throw new Error('The calculation returned no valid wavefront samples.');
+  if (result.usedObjectIndex !== field - 1 || result.targetSurface !== surfaceIndex ||
+      Math.abs(result.wavelengthUm - wavelengthUm) > 1e-12) {
+    throw new Error('The solver returned an unexpected field, image plane or wavelength.');
+  }
+  const model = (await inspectSavedDesign(document, identity)).configurations.find(entry => String(entry.configurationId) === String(config.id))!;
+  return { apiVersion: ANALYSIS_API_VERSION,
+    model: { fileName: identity.fileName, documentSha256: identity.documentSha256,
+      id: identity.documentSha256 ? 'sha256:' + identity.documentSha256 + '/configuration:' + config.id : 'sha256:' + model.prescriptionSha256,
+      configurationId: config.id, configurationName: config.name,
+      prescriptionSha256: model.prescriptionSha256,
+      calculationInputSha256: model.prescriptionSha256, modifiedSinceOpen: false },
+    rms: { value: result.rmsWaves, unit: 'waves', opticalPathRmsUm: result.rmsWaves * wavelengthUm },
+    conditions: { field, savedField: config.object[field - 1], wavelengthNm, wavelengthUm, normalizationWavelengthUm: wavelengthUm,
+      gridSize, pupilRadiusMm: initial.effectivePupilRadiusMm ?? request.pupilRadiusMm ?? null, pupilSampling: pupilSamplingMode, pupilNormalization: 'fixed-entrance-pupil', pupilGrid: 'circular, uniform Cartesian grid',
+      imageSurface: result.targetSurface, imageSurfaceId: opticalSystemRows[result.targetSurface]?.id,
+      imagePlane: 'saved image surface, no refocus', chiefImagePoint: center,
+      referenceSphere: explicitSphere
+        ? { mode: referenceMode, wavelengthMode: 'per-wavelength', ...geometry, radiusSource: condition.referenceSphereRadiusMm === undefined ? 'saved configuration' : 'explicit request' }
+        : { mode: referenceMode, wavelengthMode: 'per-wavelength', radiusMm: result.currentReferenceSphereRadiusMm ?? initial.currentReferenceSphereRadiusMm ?? null, selectedImagePoint: result.selectedImagePoint ?? initial.selectedImagePoint ?? null, radiusSource: 'co-opt automatic reference' },
+      removedTerms: explicitSphere ? ['piston (mean of valid OPD samples)'] : [], retainedTerms: ['tilt','defocus','astigmatism','higher orders'],
+      rmsDefinition: explicitSphere ? 'sqrt(mean((OPD - mean(OPD))^2)), equal weight per valid pupil sample' : 'sqrt(mean(OPD^2)), chief-referenced raw OPD, equal weight per valid pupil sample',
+      backend: result.backend, method: 'co-opt OPD and scalar RMS' },
+    samples: { requested: result.sampleCount, valid: result.hitCount, referenceCorrected: result.referenceCorrectedSampleCount ?? null },
+    diagnostics: { message: result.message, chiefReferenceMode: result.chiefReferenceMode, referenceOpdRmsUm: result.referenceOpdRmsUm } };
+}

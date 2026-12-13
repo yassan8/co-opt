@@ -6,7 +6,7 @@
 
 *[「光学系、光学機器及び光学系の製造方法」](https://patents.google.com/patent/WO2023090050A1/ja)（WO 2023/090050 A1、実施例1）。広角端（28.9 mm、F4.12）の断面図で、8つの視野を色分けしています。*
 
-**[co-opt を開く](https://yassan8.github.io/co-opt/)** · [日本語マニュアル](https://yassan8.github.io/co-opt/manual/ja/index.html) · [解説動画](https://youtu.be/bw_j1Rkr2t0) · [English](README.md)
+**[co-opt を開く](https://yassan8.github.io/co-opt/)** · [日本語マニュアル](https://yassan8.github.io/co-opt/manual/ja/index.html) · [解説動画](https://youtu.be/bw_j1Rkr2t0) · [English](README.md) · [CLI・MCP](documentation/local-analysis.md)
 
 ## ズームレンズを動かしてみる
 

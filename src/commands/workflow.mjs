@@ -1,3 +1,4 @@
+import { savedOperations } from '../analysis/operation-schema.mjs';
 import { WIN_ANALYSIS_ITEMS } from '../app/analysis-menu';
 import { buildAllDataForExport, importWebPrescription } from '../../ui/toolbar-handlers';
 import { activateConfiguration } from '../../ui/configuration-handlers';
@@ -5,7 +6,7 @@ import { primaryTraceRows } from '../../data/optical-subsystems';
 import { isCurrentProject } from '../../data/project-format';
 import { controls, locate, renderFrame, runView, setControl, snapshot, until } from './workflow-view.mjs';
 import {catalog, calculators} from './web-api.mjs';
-import {runFieldMtf} from './field-mtf-job.mjs';
+import {runSavedAnalysis} from '../analysis/saved-design.mjs';
 import {captureValue} from './workflow-capture.mjs';
 
 const analysisIds = new Set(WIN_ANALYSIS_ITEMS.map(a => a.value));
@@ -53,7 +54,7 @@ function edit(project, patch) {
 export async function runWorkflow(job, options) {
   const timeout = job.timeoutMs ?? timeoutDefault;
   if (!Number.isFinite(timeout) || timeout <= 0) throw new Error('Invalid timeoutMs');
-  if (job.model || job.steps.some(step => step.op !== 'mtf' || !step.model)) {
+  if (job.model || job.steps.some(step => !Object.hasOwn(savedOperations, step.op) || !step.model)) {
     await until(()=>window.__loadAllDataObjectIntoApp && window.loadSystemConfigurations && window.__cooptConsoleCommand, 'co-opt application', timeout);
   }
   if (job.model) await load(job.model);
@@ -89,8 +90,12 @@ export async function runWorkflow(job, options) {
           data=captureValue(await client[calculators[step.name]]({...design(step.configurationId),...step.parameters}));
           break;
         }
+        case 'inspect':
+        case 'wavefront-rms':
         case 'mtf': {
-          data=await runFieldMtf(step,buildAllDataForExport,job.timeoutMs ?? 3600000,options);
+          data = await runSavedAnalysis({
+            op: step.op, conditions: step.conditions, model: step.model ?? buildAllDataForExport(),
+          }, {}, { ...options, timeoutMs: job.timeoutMs });
           break;
         }
         case 'import': {

@@ -22,7 +22,7 @@ model {
   client codex 'Codex'
 
   component current '確認済みの実装' {
-    description 'Web・Desktopと、開発版CLI・ローカルMCPの現在の経路。'
+    description 'Web・Desktopの解析と、CLI・MCPも利用する保存設計API。'
     style { color slate }
     component web 'Web・システムコンソール' {
       technology 'React / Vite'
@@ -32,16 +32,16 @@ model {
       technology 'Tauri IPC'
       description 'src/desktop/ipc/、src-tauri/src/commands/'
     }
-    component cli 'Windows CLI（開発版）' {
-      technology 'Node.js / Desktop'
-      description 'codex/co-opt-cli の tools/cli/。ジョブファイル、出力先、終了コードを扱う。'
+    component cli 'CLI（AI契約不要）' {
+      technology 'Node.js 24'
+      description 'tools/cli/。モデルと条件を読み、JSONまたはCSV、終了コードを返す。'
     }
     component mcp 'MCP（ローカル）' {
-      description '保存設計の確認と波面RMS。ローカル作業版の integrations/local-mcp/。'
+      description 'tools/mcp/。指定フォルダー内の保存設計をstdioで読み取り、共通APIを呼ぶ。'
     }
-    component saved '保存設計の波面API' {
+    component saved '02 保存設計の共通API' {
       technology 'TypeScript / Rust WASM'
-      description 'ローカル作業版の saved-design-wavefront.ts。条件と有効点数も返す。'
+      description 'src/analysis/。設計確認・波面RMS・MTFを登録。評価条件と数値を返す。'
     }
     component wasm 'Web計算経路' {
       technology 'TypeScript / Rust WASM'
@@ -183,6 +183,9 @@ model {
     task regression '08 数値の回帰試験' {
       description '波面RMS 4条件、MTF 3,616値、円形開口と球面系の独立計算。統合28件、連続計算6回、干渉計・復元・公差など15件。'
     }
+    task parity 'Web・CLI・MCPを照合' {
+      description 'CLIとMCPを起動し同一結果を確認。Webを含む各入口で同じ波面4条件とMTF 96値を照合。'
+    }
     task typecheck '型検査とテストの判定' {
       description '診断の内容と件数を比較。新規のエラー・試験の欠落を検出。'
     }
@@ -194,7 +197,8 @@ model {
     pr -> vite
     vite -> regression
     dev -> gate
-    regression -> gate
+    regression -> parity
+    parity -> gate
     native -> gate
     typecheck -> gate
     gate -> bundle 'main合格'
@@ -278,7 +282,7 @@ model {
       description '操作ID、説明、契約の版、対応する入口、実装との対応を記録。'
     }
     task schema '機能ごとのJSON Schema' {
-      technology 'Schemars + 生成スクリプト'
+      technology 'Schemars / Zod'
       description '登録した入出力型から生成し、実際のJSON表現と照合する。'
     }
     task ui 'Web・Desktop' {
@@ -388,7 +392,7 @@ model {
     description '検証を先に整え、共通APIから各製品、配布まで順に接続する。'
     task verify '① 08 検証基盤（導入済み）' { description '型エラーの増加、MTF・波面RMSのずれを検出。' }
     task gate '② 09 公開条件（導入済み）' { description '検査の成功を公開の前提にする。' }
-    task adapters '③ 07 CLI・MCP' { description '保存モデルと条件を共通APIへ渡す。' }
+    task adapters '③ 07 CLI・MCP（導入済み）' { description '保存モデルと条件を共通APIへ渡す。' }
     task desktop '④ 06 Desktop' { description 'WindowsとMacでビルド・検証する。' }
     task web '⑤ 05 ダウンロード' { description 'Webから対応版、利用方法、配布物を案内。' }
     verified releases '⑥ 09 配布' { description '確認した版のファイル・ハッシュをGitHub Releasesへ。' }
@@ -408,11 +412,13 @@ model {
   user -> entry '実行方法を選ぶ'
   user -> current.web 'コマンドまたはJSON'
   script -> current.cli 'モデルと条件を指定'
-  codex -> current.mcp '設計確認・波面RMS'
+  codex -> current.mcp '設計確認・波面RMS・MTF'
   current.mcp -> current.saved '保存JSONと条件'
   current.web -> current.wasm '解析'
   current.desktop -> current.rust 'ネイティブ解析'
-  current.cli -> current.desktop 'デスクトップ機能を利用する操作'
+  current.cli -> current.saved 'ファイルを読み取り'
+  current.web -> current.saved '設計と条件を入力'
+  current.saved -> current.wasm '共通の光学計算'
 
   user -> target.web '対話して解析'
   user -> target.desktop 'アプリで操作'
@@ -471,7 +477,7 @@ views {
   }
   view implemented {
     title '実装を確認した入口と計算経路'
-    description 'Web、Desktop、開発版CLI、ローカルMCPの実装範囲。'
+    description 'Web、Desktop、CLI、ローカルMCPの実装範囲。'
     autoLayout LeftRight
     include user, codex, script, current.*
   }

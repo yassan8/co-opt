@@ -6,7 +6,7 @@
 
 *[Optical system, optical device, and method for manufacturing optical system](https://patents.google.com/patent/WO2023090050A1/en) (WO 2023/090050 A1, Example 1). The colors distinguish eight fields at the wide end (28.9 mm, f/4.12).*
 
-**[Open co-opt](https://yassan8.github.io/co-opt/)** · [User manual](https://yassan8.github.io/co-opt/manual/en/index.html) · [Video tutorial](https://youtu.be/nZ-E-Hm5nAQ) · [日本語](README.ja.md)
+**[Open co-opt](https://yassan8.github.io/co-opt/)** · [User manual](https://yassan8.github.io/co-opt/manual/en/index.html) · [Video tutorial](https://youtu.be/nZ-E-Hm5nAQ) · [日本語](README.ja.md) · [Local CLI and MCP](documentation/local-analysis.md)
 
 ## Explore the zoom lens
 

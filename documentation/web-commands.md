@@ -31,6 +31,16 @@ Web版のシステムコンソールの「コマンド」には、光学コマ�
 
 実行できた場合、`results[0].data` に元と候補の値（`before`・`after`）、要件別の合否（`checks`）、総合判定（`passed`）が入ります。合格した候補は `candidateConfiguration.id` で開けます。実行直後は元の構成が選択されています。改善が得られなかった場合は `passed: false`、`candidateConfiguration: null` です。入力条件や処方の不備は `ok: false` と `error` で返ります。
 
+## 保存設計の確認と波面RMS
+
+現在の設計で `{"op":"inspect"}` を実行し、構成ID・フィールド数・保存波長・入射瞳径・保存済み参照球を確認する。以下は構成1、Field 1の例。視野は1から数える。像面は保存位置に固定し、自動でピントを合わせ直さない。
+
+```json
+{"op":"wavefront-rms","conditions":[{"configurationId":1,"field":1,"wavelengthNm":550,"gridSize":33,"referenceMode":"exit-pupil"}]}
+```
+
+`inspect`、`wavefront-rms`、`mtf` はステップに `model` を入れると、その保存設計を編集中の設計に読み込まずに解析できる。外部プログラムからの利用は[CLI・MCPガイド](local-analysis.md)を参照。
+
 ## 任意の設計でMTFを計算する
 
 開いている設計に対して `mtf` と `conditions` を指定します。例では構成ID 1、焦点距離50 mm、波長550 nmの軸上で、10・30 lp/mmの回折MTFを計算します。構成ID・焦点距離は対象の構成に合わせてください。焦点距離は像高を画角に変換するための値で、処方を変更しません。

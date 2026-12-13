@@ -1,0 +1,30 @@
+[
+  {
+    "configurationId": 1,
+    "field": 1,
+    "wavelengthNm": 550,
+    "gridSize": 33,
+    "referenceMode": "exit-pupil"
+  },
+  {
+    "configurationId": 1,
+    "field": 2,
+    "wavelengthNm": 550,
+    "gridSize": 33,
+    "referenceMode": "exit-pupil"
+  },
+  {
+    "configurationId": 3,
+    "field": 1,
+    "wavelengthNm": 550,
+    "gridSize": 33,
+    "referenceMode": "exit-pupil"
+  },
+  {
+    "configurationId": 3,
+    "field": 2,
+    "wavelengthNm": 550,
+    "gridSize": 33,
+    "referenceMode": "exit-pupil"
+  }
+]

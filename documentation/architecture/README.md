@@ -31,7 +31,7 @@ Web、Desktop、CLI、MCPが同じ意味の入力を渡し、同じ形式で計�
 ### コマンドを作る人と実行する場所
 
 1. **普段はWebのシステムコンソール。** 手書きの光学コマンド、JSON、またはAIの下書きを確認して実行する。計算はco-optが担当。実行後は生の結果JSONを保存できる。複数ステップも1つのジョブにできる。
-2. **外部から繰り返す場合はCLI。** PythonやPowerShellからジョブとモデルを渡し、出力先と終了コードで処理を管理する。Windows開発版では表の配列をCSVにも出せる。CLIに別の光学計算や独自のコマンド体系を増やさず、共通の処理を呼び出す方針。
+2. **外部から繰り返す場合はCLI。** PythonやPowerShellからジョブとモデルを渡し、出力先と終了コードで処理を管理する。[CLI](../local-analysis.md) は共通APIを呼び、JSONとCSVを出力できる。
 3. **Codexから直接ツールを呼ぶ場合はMCP。** 設計の確認や対応する計算を登録済みのツールで実行する。速度と精度は計算エンジン側で測る。
 
 AIは任意の補助。コマンド作成だけなら、無料枠のあるチャットでも対応できる。機密のレンズ処方を送らず、必要な操作の定義だけを示す。例えば「この一覧にある操作だけで、開いている設計を変更せずにMTFを計算するJSONを作って。条件が不足していれば先に教えて」と依頼する。生成された操作、構成や単位、書き込みの有無を確認してから使う。PowerShellやPythonのコードを直接Webの入力欄に貼ることはできない。
@@ -48,7 +48,7 @@ if (-not $job.ok -or $job.results[0].op -ne 'mtf' -or -not $job.results[0].data.
 $job.results[0].data.records | Export-Csv -LiteralPath .\mtf.csv -NoTypeInformation -Encoding utf8 -NoClobber
 ```
 
-今後はWebの表にも共通のCSV保存を追加する案を優先する。WebとCLIの全ジョブに互換性があるとは限らない。まず波面RMS・MTFについて、同じジョブから同じ数値と条件を得られることを確認する。
+今後はWebの表にも共通のCSV保存を追加する案を優先する。WebとCLIの全ジョブに互換性があるとは限らない。波面RMS・MTFは同じ条件で回帰試験を実行する。
 
 ## 実装状況
 
@@ -56,8 +56,8 @@ $job.results[0].data.records | Export-Csv -LiteralPath .\mtf.csv -NoTypeInformat
 | --- | --- | --- |
 | Web・Desktop | Webの光学コマンド・JSON実行・JSON保存、Rust/WASM、Tauriコマンドを確認。JS/TS側にも計算経路がある。 | 波面RMS・MTFから入出力をそろえ、WebとDesktopで同条件を照合する。 |
 | CPU | Rustの倍精度計算、Rayonによる一部の並列処理、RustFFT、`rust-shared/` の共有コードがある。 | 実行環境に依存しない処理をRustの `co-opt-core` に段階的に集約し、FP64基準を固定する。 |
-| CLI | `codex/co-opt-cli` のコミット `64a24e9c` にWindows x64向け実装。Node.js同梱の配布構成とDesktop機能を利用する操作がある。確認したmainには `tools/cli/` がない。 | 共通API経由のバッチ計算を固める。Mac配布は実機で検証する。 |
-| MCP | ローカルのCodex環境には `coopt_inspect_design` と `coopt_wavefront_rms` が登録済み。ローカルにMCPサーバーのソースがある。 | CLIと条件・結果を共通化する。追加解析は実案件で必要になった順に検証する。 |
+| CLI | `tools/cli/`。設計確認、波面RMS、MTFをJSON・CSVで出力。Node.js 24で動作し、AI契約は不要。 | 対応する操作を実案件に合わせて拡張する。 |
+| MCP | `tools/mcp/`。同じ3操作を公式SDK経由で提供。任意の設計フォルダーで起動し、stdioで接続する。 | 現在のCodex設定は自動変更しない。新しいサーバーに切り替えたときに3操作が有効になる。 |
 | GPU | CubeCLを使った共通GPU計算経路は導入方針。 | 大量光線とFFTを候補に、Windows/CUDA、Mac/Metal、ブラウザー/WebGPUの対応と精度・速度を個別に確認する。 |
 
 ## 08から始める自動検証と配布
@@ -68,7 +68,7 @@ LikeC4の「08・09｜検証と公開の自動化」（`automationFlow`）は、
 | --- | --- | --- |
 | 1 | 08 検証 | 導入済み。新規の型エラー、MTF 3,616値、波面RMS 4条件、統合28件、連続計算と干渉計など15件を検査する。 |
 | 2 | 09 公開 | 導入済み。mainの必須チェックで失敗・未実行の検査を検出し、合格したWebビルドを再利用する。 |
-| 3 | 07 CLI・MCP | 保存した設計を共通APIで処理し、CLIとMCPの結果を照合する。 |
+| 3 | 07 CLI・MCP | 導入済み。保存した設計を共通APIで処理し、CLIとMCPの結果を照合する。 |
 | 4 | 06 Desktop | WindowsとmacOSでネイティブ計算の試験とTauriビルドを行う。 |
 | 5 | 05 Web | バージョン・対応OS・利用方法と検証済みのダウンロード先を案内する。 |
 | 6 | 09 配布 | リリース用タグを基準に配布物と検証用ハッシュをGitHub Releasesにまとめる。 |
@@ -83,9 +83,9 @@ LikeC4の「08・09｜検証と公開の自動化」（`automationFlow`）は、
 
 [Pages](../../.github/workflows/pages.yml) は合格したmainへのpushからのみ呼び出す。同じ実行で検査した `dist/` をそのまま渡す。mainの先頭が変わっていたら公開を中止する。公開後はHTMLとWASMのSHA-256を実際の配信URLで再確認する。公開後の照合失敗は通知され、復旧は前の正常な変更を基に再検証する。
 
-[mainの保護ルール](https://github.com/yassan8/co-opt/rules/29418354) に設定した必須ステータスはGitHub Actionsの `Co-opt verification`。通常は `codex/...` の変更をpushし、検査完了後、同じコミットを早送りするかPRで統合する。PRで全入口の数値を照合する仕組みは導入を進めている。
+[mainの保護ルール](https://github.com/yassan8/co-opt/rules/29418354) に設定した必須ステータスはGitHub Actionsの `Co-opt verification`。通常は `codex/...` の変更をpushし、検査完了後、同じコミットを早送りするかPRで統合する。Web・CLI・MCPの数値を固定モデルの同じ基準で照合する。
 
-CLI開発版は `tools/cli/catalog.mjs` が画面の解析一覧とTauriコマンドからカタログを作る。MCP作業版では `server.ts` にツールの入力項目があり、`saved-design-wavefront.ts` にも条件の型がある。波面RMSの入出力を共通化し、定義がずれたときに検出できるようにする。
+[共通の操作登録表](../../src/analysis/operation-schema.mjs) からWebの例、日本語名、CLIのヘルプ、MCPの公開名と入力形式を取り出す。[共通API](../../src/analysis/saved-design.mjs) は `inspect`、`wavefront-rms`、`mtf` に対応。追加するときは計算処理と数値試験を実装し、登録表に記載する。MCPの通信を使った検証も `npm run verify:local-api` で実行できる。
 
 ### ローカルで導入した検査
 
@@ -100,7 +100,7 @@ npm --prefix tools/development run check
 | `-- architecture` | LikeC4で `documentation/architecture` の構文と参照を検証し、オフライン閲覧用のHTMLを生成。 |
 | `-- workflows` | 必須ジョブの登録漏れやPagesの直接起動、検査済み成果物の取り違えを確認。 |
 | `-- contracts` | Tauriの `optics.rs` から波面RMSの入出力を抽出し、SchemarsでJSON Schema、json-schema-to-typescriptで型を生成。ネイティブ項目名が `src/shared/contracts/optics.ts` にあるかを検査。 |
-| `-- console` | 実装の `catalog()` で操作名と日本語名の対応、代表コマンドと計算器の登録を検査し、一覧をJSONで保存。 |
+| `-- console` | 実装の `catalog()` で操作名と日本語名の対応、代表コマンドと計算器の登録を検査し、一覧と保存設計の操作スキーマをJSONで保存。 |
 
 生成したファイルは `tools/development/generated/` に置き、Git管理から除外する。Nxはローカルで毎回実行し、Nx Cloudは使わない。これらの検査は型の完全一致、単位、光学性能の一致、全コマンドの実行、アプリへの自動組み込みまでは確認しない。Webには独自の任意項目があり、ネイティブのnullとTypeScriptの省略可能な値には差がある。
 
@@ -116,7 +116,7 @@ npm --prefix tools/development run check
 
 例として、波面RMSの出力に有効瞳点の割合を追加する場合、分母とゼロ件時の扱いを共通計算側で定める。各入口で項目名、単位、分母、値を照合する。旧モデルでも実行し、未対応の入口や空の結果があればPRに返す。新しい操作をMCPに公開するかは登録表で明示する。
 
-1. **まず波面RMSで全件検証を通す。** CLI・MCPの作業版を同じリポジトリの検証対象に入れる。Rustの型と操作の登録表を正本にして、ローカルとGitHub Actionsで同じ生成・検証コマンドを使う。生成済みファイルの差分、未登録の操作、単位の不一致を検出する。
+1. **まず波面RMSで全件検証を通す。** CLI・MCPは同じリポジトリで検証する。Rustの型と操作の登録表を正本にして、ローカルとGitHub Actionsで同じ生成・検証コマンドを使う。生成済みファイルの差分、未登録の操作、単位の不一致を検出する。
 2. **実行結果で反映を確認する。** 公開可能な基準モデルで、Web・Desktop・CLI・MCPの各対象から同じ条件で実行する。入口間の一致と、事前に決めた独立の基準値・許容差の両方を確認する。案件固有の設計はローカルで照合する。テスト未実行も集約判定に残し、合格した版の配布物を作る。
 3. **ビルド時間が課題になったら対象を絞る。** Gitの差分と、Cargo・npmの依存関係から利用側をたどる。WASM生成やIPCなどパッケージ外の依存も登録する。共通部分、影響不明、配布前は全入口を検証する。
 
@@ -134,7 +134,7 @@ Codexでは、以下の担当番号とフォルダを入口に変更範囲を決
 | 04 GPU | 既存のWASM経路と個別の実装から確認 | `crates/co-opt-gpu/` |
 | 05 Web | `src/commands/`、`src/app/`、`main.ts`、`vite.config.ts`、`rust-wasm/` | `apps/web/`、`crates/co-opt-wasm/` |
 | 06 Desktop | `src/desktop/`、`src-tauri/` | `apps/desktop/` |
-| 07 MCP・CLI | CLI開発ブランチの `tools/cli/`、MCP作業版の `integrations/local-mcp/` | `tools/cli/`、`tools/mcp/` |
+| 07 MCP・CLI | `tools/cli/`、`tools/mcp/`、`tools/local/` | `src/analysis/` と操作定義を共有 |
 | 08 テスト | `tests/`、`diagnostics/`、`Examples/` | 既存位置を使い、公開可能な照合ケースを追加 |
 | 09 公開 | `.github/workflows/`、`public/`、`dist/` | 配布設定と生成物を明確にし、Pagesの変更は独立して検証 |
 

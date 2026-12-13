@@ -1,3 +1,4 @@
+import { savedOperations } from '../analysis/operation-schema.mjs';
 import { operandNamesJa } from '../shared/operand-names-ja.ts';
 import { COMMANDS } from './command-engine.ts';
 import { WIN_ANALYSIS_GROUPS } from '../app/analysis-menu.ts';
@@ -10,10 +11,7 @@ const operations = {
   edit: {patch:[{op:'test',path:'/configurations/activeConfigId',value:1}]},
   operand: {name:'EFL',parameters:{param3:'Y'}}, compute: {name:'opd-rms',parameters:{objectIndex:0,wavelengthUm:0.55,gridSize:33}},
   analyze: {name:'spot-diagram',options:[]}, optimize: {options:[]},
-  mtf: {conditions:{
-    configurations:[{id:1,focalLengthMm:50}], frequenciesLpMm:[10,30],
-    methods:['diffraction'], spectra:[550], sampling:[{grid:33,imageHeightsMm:[0]}],
-  }},
+  ...Object.fromEntries(Object.entries(savedOperations).map(([op, entry]) => [op, entry.example])),
   view: {name:'main'}, controls: {}, read: {},
   set: {target:{label:'…'},value:1}, click: {target:'#…'}, key: {target:'#…',key:'Enter'},
   pointer: {target:'canvas',event:'pointerdown',properties:{clientX:0,clientY:0}},
@@ -22,7 +20,8 @@ const operations = {
 const operationNamesJa = {
   'design-intent':'非球面の設計要件による最適化',
   catalog:'コマンド一覧', import:'読み込み', export:'書き出し', command:'コマンド', configure:'構成切替', save:'保存',
-  edit:'編集', operand:'評価', compute:'計算', analyze:'解析', optimize:'最適化', mtf:'変調伝達関数',
+  edit:'編集', operand:'評価', compute:'計算', analyze:'解析', optimize:'最適化',
+  ...Object.fromEntries(Object.entries(savedOperations).map(([op, entry]) => [op, entry.label])),
   view:'画面', controls:'操作項目', read:'読み取り', set:'値設定', click:'クリック', key:'キー入力',
   pointer:'ポインター', file:'ファイル', wait:'待機',
 };
