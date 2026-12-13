@@ -130,7 +130,7 @@ jobs:
       - run: npm run test:glass
       - run: npm run build:pages
       - run: node diagnostics/ci/optics-package.mjs check-web
-      - run: npx --no-install playwright install --with-deps chromium
+      - run: npx --no-install playwright install --with-deps chromium webkit
       - run: npm run verify:browser
       - name: Check the standalone UI without network access
         run: |

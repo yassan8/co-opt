@@ -11,7 +11,7 @@
 | `npm run verify:optics -- --full` | 同じ波面4条件とMTF 3,616値。 |
 | `npm run build:pages` の後に `npm run verify:browser` | 生成したdistを専用ポート5288で起動し、実ブラウザーでMTFとWorkerの経路を試験。WindowsはEdge、他はPlaywright Chromium。 |
 | `npm run verify:local-api` | CLIのJSON・CSV、ローカルMCPのstdioとエラー処理。保存設計を共通APIに渡して照合。 |
-| `npm run build:desktop-ui` の後に `npm run verify:offline` | ポート5289でDesktop画面の外部HTTP要求、読み込みエラー、MTFと波面RMSを検査。 |
+| `npm run build:desktop-ui` の後に `npm run verify:offline` | PlaywrightのChromiumとWebKit（`npx playwright install chromium webkit`）でポート5289のDesktop画面の外部HTTP要求、読み込みエラー、MTFと波面RMSを検査。 |
 | `npm run verify:desktop` | 同じ画面をWindows x64とMac arm64のTauriで実行。テスト用WebViewとRust IPCの数値を照合。 |
 | `npm run verify:analysis:integrated -- --profile full` | 光線追跡から画像シミュレーションまで28件。結果の漏れ・重複・不明な状態も失敗。 |
 | `npm run verify:analysis -- --profile full` | 連続計算、Rustの数値試験、配信ビルドの確認を含む32件。ローカルでJSONとHTMLを `.tmp/analysis-verification/` に出力。 |

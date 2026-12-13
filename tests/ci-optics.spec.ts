@@ -3,7 +3,7 @@ import { inputs, verifyMtf, verifyWave, waveCases } from '../diagnostics/ci/refe
 
 const networkFailures = new WeakMap<Page, string[]>();
 test.beforeEach(async ({ page }, info) => {
-  if (info.project.name !== 'desktop-offline') return;
+  if (!info.project.name.startsWith('desktop-offline-')) return;
   const failures: string[] = [];
   networkFailures.set(page, failures);
   const origin = new URL(info.project.use.baseURL!).origin;
@@ -21,7 +21,7 @@ test.beforeEach(async ({ page }, info) => {
   });
 });
 test.afterEach(async ({ page }, info) => {
-  if (info.project.name !== 'desktop-offline') return;
+  if (!info.project.name.startsWith('desktop-offline-')) return;
   expect(networkFailures.get(page)).toEqual([]);
   await expect(page.locator('#react-root')).not.toBeEmpty();
 });
