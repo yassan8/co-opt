@@ -54,6 +54,8 @@ assert.equal(waves.length, waveCases.length);
 for (const [index, row] of waves.entries()) {
   assert.equal(row.rms.unit, 'waves');
   assert.equal(row.conditions.field, waveCases[index].conditions.field);
+  assert.equal(row.conditions.referenceSphere.mode, 'exit-pupil');
+  assert.deepEqual(row.conditions.removedTerms, []);
   verifyWave(row.rms.value, row.samples.valid, waveCases[index]);
 }
 console.log({ os: process.platform, arch: process.arch, nativeMtfValues: 6,

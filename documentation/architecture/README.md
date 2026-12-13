@@ -24,7 +24,7 @@
 
 ## 共通光学計算API
 
-Web、Desktop、CLI、MCPが同じ意味の入力を渡し、同じ形式で計算条件と結果を受け取る。APIは処理とデータの契約を指し、WebはWASMバインディング、DesktopはTauri IPC、CLIとMCPはローカルの呼び出し口を利用する。
+Web、Desktop、CLI、MCPが同じ意味の入力を渡し、同じ形式で計算条件と結果を受け取る。APIは処理とデータの契約を指し、WebはWASMバインディング、DesktopはWebView内の保存設計APIとTauri IPC、CLIとMCPはローカルの呼び出し口を利用する。
 
 入力は保存モデルと構成、波長・重み、視野または実像高、開口、像面と焦点、波面基準と除去項、サンプリングを扱う。結果は値と単位、実際に適用した条件、実行バックエンド、警告やエラーを返す。最初は波面RMSとMTFで契約を固める。
 
@@ -54,7 +54,7 @@ $job.results[0].data.records | Export-Csv -LiteralPath .\mtf.csv -NoTypeInformat
 
 | 項目 | 実装を確認した範囲 | 次に確認・実装する範囲 |
 | --- | --- | --- |
-| Web・Desktop | Webの光学コマンド・JSON実行・JSON保存、Rust/WASM、Tauriコマンドを確認。JS/TS側にも計算経路がある。 | 波面RMS・MTFから入出力をそろえ、WebとDesktopで同条件を照合する。 |
+| Web・Desktop | 保存設計APIの波面RMS・MTFを両画面で同条件で照合。DesktopのRust IPCは2点像でも独立に照合。 | ネイティブ計算の保存モデル照合を増やす。 |
 | CPU | Rustの倍精度計算、Rayonによる一部の並列処理、RustFFT、`rust-shared/` の共有コードがある。 | 実行環境に依存しない処理をRustの `co-opt-core` に段階的に集約し、FP64基準を固定する。 |
 | CLI | `tools/cli/`。設計確認、波面RMS、MTFをJSON・CSVで出力。Node.js 24で動作し、AI契約は不要。 | 対応する操作を実案件に合わせて拡張する。 |
 | MCP | `tools/mcp/`。同じ3操作を公式SDK経由で提供。任意の設計フォルダーで起動し、stdioで接続する。 | 現在のCodex設定は自動変更しない。新しいサーバーに切り替えたときに3操作が有効になる。 |
@@ -81,7 +81,7 @@ LikeC4の「08・09｜検証と公開の自動化」（`automationFlow`）は、
 
 [CI](../../.github/workflows/ci.yml) は `codex/**`・`main` へのpush、main宛てのPR、マージキュー、手動実行で起動する。[08の回帰試験](../../diagnostics/ci/README.md)、Rust、ガラス、実ブラウザー、構成・契約検査を実行し、`Co-opt verification` に集約する。失敗、キャンセル、必須ジョブのスキップをすべて不合格として扱う。
 
-[Desktop](../../.github/workflows/desktop.yml) はWindows x64のNSISインストーラーとMac arm64のアプリZIPを作る。Webと同じ実行で生成したWASM、JS、パッケージ定義のSHA-256を照合する。Desktopは専用のルートパスを使い、表と圧縮用のライブラリも同梱する。Macはアドホック署名のみ。Windowsの証明書署名とAppleのDeveloper ID署名・公証は保留。
+[Desktop](../../.github/workflows/desktop.yml) はWindows x64のNSISインストーラーとMac arm64のアプリZIPを作る。Webと同じ実行で生成したWASM、JS、パッケージ定義のSHA-256を照合する。Desktopは専用のルートパスを使い、表と圧縮用のライブラリも同梱する。外部通信を遮断したブラウザーでも保存モデルを検証し、Desktopからの外部HTTP要求を検出する。Macはアドホック署名のみ。Windowsの証明書署名とAppleのDeveloper ID署名・公証は保留。
 
 手元では `npm run build:desktop-ui` のあとに `npm run verify:desktop`。テスト専用の実行ファイルから製品と同じ画面とIPC登録を読み込み、非表示のWebView内で保存モデルのMTF 96値と波面RMS 4条件を検証する。別途、10 µm間隔の2点像をRustに直接渡し、0、25、50 lp/mmの2方向のMTFを理論値と照合する。ネイティブ計算の独立照合はこの2点像の試験に限る。
 

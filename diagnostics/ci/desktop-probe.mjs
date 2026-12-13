@@ -3,6 +3,11 @@ import { emit } from '@tauri-apps/api/event';
 
 export async function verify({ model, conditions, waves }) {
   try {
+    for (const el of document.querySelectorAll('script[src], link[rel=stylesheet]')) {
+      const url = new URL(el.src || el.href, location.href);
+      if (url.host !== location.host) throw new Error('Remote application dependency: ' + url.host);
+    }
+    if (window.__cooptVersionWatcherInstalled || window.__cooptGaInitialized) throw new Error('Web-only hook');
     if (!window.Tabulator || !window.LZString) throw new Error('Offline vendor scripts missing');
     if (typeof window.coopt?.run !== 'function') throw new Error('Desktop did not start');
     // Two adjacent point sources, horizontal separation 10 micrometres.

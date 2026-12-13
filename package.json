@@ -10,6 +10,7 @@
     "verify:types": "node diagnostics/ci/typecheck.mjs",
     "verify:ci-tests": "node --test diagnostics/ci/*.test.mjs diagnostics/software-validation/result-policy.test.mjs",
     "verify:optics": "node --import tsx diagnostics/psf-mtf-reference-verification.mjs && node --import tsx diagnostics/ci/optics.mjs",
+    "verify:offline": "playwright test --config playwright.desktop.config.ts",
     "verify:browser": "playwright test --config playwright.ci.config.ts",
     "glass:prepare": "node scripts/prepare-rii.mjs",
     "glass:audit": "node scripts/prepare-rii.mjs --audit",

@@ -68,7 +68,7 @@ fn build_request(project: &Value, max_iterations: u32) -> OptimizeStepRequest {
 fn parse_args() -> Result<(String, u32, u32), String> {
     let mut args = env::args().skip(1);
     let input = args.next().ok_or_else(|| {
-        "usage: cargo run --bin optimizer_profile -- <project.json> [iterations] [repeat]"
+        "usage: cargo run --example optimizer_profile -- <project.json> [iterations] [repeat]"
             .to_string()
     })?;
     let iterations = args

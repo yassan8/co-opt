@@ -51,6 +51,8 @@ jobs:
         env:
           COOPT_TAURI_TEST_MANIFEST: '1'
         run: node diagnostics/ci/rust.mjs src-tauri
+      - name: Keep developer profilers buildable outside the application bundle
+        run: cargo check --locked --manifest-path src-tauri/Cargo.toml --example optimizer_profile --example spot_batch_profile
 
   wasm:
     name: Build and test Rust WASM
@@ -130,6 +132,11 @@ jobs:
       - run: node diagnostics/ci/optics-package.mjs check-web
       - run: npx --no-install playwright install --with-deps chromium
       - run: npm run verify:browser
+      - name: Check the standalone UI without network access
+        run: |
+          npm run build:desktop-ui
+          node diagnostics/ci/optics-package.mjs check-desktop
+          npm run verify:offline
       - name: Geometric, wavefront, PSF and image simulation checks
         run: npm run verify:analysis:integrated -- --profile full
       - name: Check six consecutive WASM runs

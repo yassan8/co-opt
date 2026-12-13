@@ -27,7 +27,7 @@ function checkPaths(ci, pages) {
   assert.match(publish.if, /needs\.verified\.result == 'success'/);
   assert.equal(publish.with.artifact, '${{ needs.web.outputs.artifact }}');
   const upload = web.steps.findIndex(s => s.uses?.startsWith('actions/upload-pages-artifact@'));
-  for (const check of ['verify:analysis:integrated', 'verify:optics -- --full', 'verify:browser']) {
+  for (const check of ['verify:analysis:integrated', 'verify:optics -- --full', 'verify:browser', 'verify:offline', 'verify:local-api']) {
     const index = web.steps.findIndex(s => s.run?.includes(check));
     assert.ok(index >= 0 && index < upload, check + ' must precede the upload');
   }

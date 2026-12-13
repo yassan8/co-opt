@@ -1,5 +1,30 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { inputs, verifyMtf, verifyWave, waveCases } from '../diagnostics/ci/references.mjs';
+
+const networkFailures = new WeakMap<Page, string[]>();
+test.beforeEach(async ({ page }, info) => {
+  if (info.project.name !== 'desktop-offline') return;
+  const failures: string[] = [];
+  networkFailures.set(page, failures);
+  const origin = new URL(info.project.use.baseURL!).origin;
+  page.on('pageerror', error => failures.push(error.message));
+  page.on('response', response => {
+    if (response.status() >= 400) failures.push(response.status() + ' ' + response.url());
+  });
+  await page.context().route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (['http:', 'https:'].includes(url.protocol) && url.origin !== origin) {
+      failures.push(url.href);
+      return route.abort();
+    }
+    return route.continue();
+  });
+});
+test.afterEach(async ({ page }, info) => {
+  if (info.project.name !== 'desktop-offline') return;
+  expect(networkFailures.get(page)).toEqual([]);
+  await expect(page.locator('#react-root')).not.toBeEmpty();
+});
 
 test('production Web MTF agrees with the reviewed CLI series', async ({ page }) => {
   await page.goto('./', { waitUntil:'domcontentloaded' });

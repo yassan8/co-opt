@@ -23,6 +23,7 @@ if (platform === 'windows-x64') {
   assert.equal(exe.readUInt16LE(exe.readUInt32LE(0x3c) + 4), 0x8664, 'expected AMD64');
   if (process.env.GITHUB_ACTIONS) {
     const listing = execFileSync('7z', ['l', installer], { encoding: 'utf8' });
+    assert.doesNotMatch(listing, /(?:optimizer_profile|spot_batch_profile|verify_desktop)\.exe/i);
     assert.match(listing, /co-opt(-pro)?\.exe/i, 'missing application in NSIS archive');
   }
   copyFileSync(installer, dest);
@@ -36,6 +37,7 @@ if (platform === 'windows-x64') {
   const copy = join(extracted, 'co-opt.app');
   const info = key => run('plutil', '-extract', key, 'raw', '-o', '-', join(copy, 'Contents/Info.plist'));
   assert.equal(info('CFBundleShortVersionString'), version);
+  assert.deepEqual(readdirSync(join(copy, 'Contents/MacOS')), [info('CFBundleExecutable')]);
   assert.equal(run('lipo', '-archs', join(copy, 'Contents/MacOS', info('CFBundleExecutable'))), 'arm64');
   run('codesign', '--verify', '--deep', '--strict', copy);
 }

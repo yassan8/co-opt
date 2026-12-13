@@ -9,6 +9,9 @@
 | `npm run verify:optics` | 円形開口の理論MTF、保存設計の波面4条件とMTF 96値。 |
 | `npm run verify:optics -- --full` | 同じ波面4条件とMTF 3,616値。 |
 | `npm run build:pages` の後に `npm run verify:browser` | 生成したdistを専用ポート5288で起動し、実ブラウザーでMTFとWorkerの経路を試験。WindowsはEdge、他はPlaywright Chromium。 |
+| `npm run verify:local-api` | CLIのJSON・CSV、ローカルMCPのstdioとエラー処理。保存設計を共通APIに渡して照合。 |
+| `npm run build:desktop-ui` の後に `npm run verify:offline` | ポート5289でDesktop画面の外部HTTP要求、読み込みエラー、MTFと波面RMSを検査。 |
+| `npm run verify:desktop` | 同じ画面をWindows x64とMac arm64のTauriで実行。テスト用WebViewとRust IPCの数値を照合。 |
 | `npm run verify:analysis:integrated -- --profile full` | 光線追跡から画像シミュレーションまで28件。結果の漏れ・重複・不明な状態も失敗。 |
 | `npm run verify:analysis -- --profile full` | 連続計算、Rustの数値試験、配信ビルドの確認を含む32件。ローカルでJSONとHTMLを `.tmp/analysis-verification/` に出力。 |
 
@@ -24,6 +27,12 @@
 ## 干渉・公差・設定の検証
 
 [検証一覧](../software-validation/manifest.mjs)のうち、干渉計・分散・回折格子・検出器・公差・Undoなどの公開データ試験15件は、CIのWebジョブで `--only` に列挙する。広帯域の直接呼び出しは、光線の配列を作る前に、空間サンプル数と実際に選択した波長数の積を確認する。1回の起動で100万本を超える要求はエラーにし、自動でサンプル数を減らさない。全波長の過大な要求と、同じ光源で1波長だけ選択した場合の両方を検査する。実測値や個人の入力を必要とする項目は対象外。
+
+## Desktopの配布物を検査する
+
+`npm run build:desktop -- --ci --bundles nsis -- --locked`（Macは `nsis` を `app` に置き換える）で本体を作る。`npm run verify:desktop` は同じUIとコマンド登録をテスト用の別プロセスで起動する。間隔10 µmの水平方向の2点像に対して、縦は1、横は |cos(π × 0.010 × f)|。0、25、50 lp/mmで各方向の絶対差を1e-9以下とする。
+
+`node scripts/stage-desktop.mjs` はWindowsでNSISと本体のCPU種別、MacでZIPから展開したアプリのバージョン・arm64・アドホック署名を検査する。Windowsの本体名とアプリ設定の識別子は既存環境との互換性のため維持する。性能測定用の2本はアプリに同梱しない。`src-tauri` で `cargo run --release --example optimizer_profile -- <project.json>` または `cargo run --release --example spot_batch_profile -- <project.json>` から起動する。
 
 ## 型エラーの削減
 

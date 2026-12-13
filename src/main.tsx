@@ -134,8 +134,10 @@ const bootReactApp = () => {
       <App />
     </React.Suspense>
   );
-  installProductionAnalytics();
-  installVersionUpdatePrompt();
+  if (import.meta.env.MODE !== 'desktop') {
+    installProductionAnalytics();
+    installVersionUpdatePrompt();
+  }
 
   // Notify main.ts that React has been mounted
   w.__cooptReactMounted = true;
