@@ -1,0 +1,22 @@
+<h1>Source code and terms of use</h1>
+<h2 id="source">Source code for this build</h2>
+<p>If a new version ships while the app is open, use <strong>Help → Source code for this build</strong> in the app to find the version you are running. The links here identify the build that includes this manual.</p>
+<!-- build-source -->
+<h2 id="build">Build the web app</h2>
+<p>Use a Bash environment such as Linux with Node.js 22, npm, stable Rust and rustup. Extract the source ZIP. From the directory containing <code>package.json</code>, run these commands in order.</p>
+<pre><code>rustup target add wasm32-unknown-unknown
+cargo install wasm-pack
+npm ci
+npm run test:glass
+bash scripts/build-rust-wasm.sh
+npm run build:pages
+npx --no-install vite preview</code></pre>
+<p>Open <code>/co-opt/</code> on the local server shown in the terminal. GitHub Actions embeds the repository and commit ID during deployment. Local builds omit that link. Tool versions can affect the exact bytes of the output.</p>
+<h2 id="licensing">Software licensing</h2>
+<p>We plan to license original co-opt code under GNU AGPLv3. The first covered release and scope are under review. We link to the <a href="https://opensource.org/license/agpl-3-0">full AGPLv3 text</a> for reference. This notice grants no new license.</p>
+<p>Third-party libraries, fonts and other components have their own terms. <a href="../../legal/third-party.txt">Read third-party copyright notices and license texts.</a></p>
+<h2 id="design-data">Design and data guidance</h2>
+<p><strong>Verify your design.</strong> Before making decisions that affect safety or performance guarantees, compare results in commercial optical design software with the same prescription, wavelengths, fields and aperture. See <a href="index.html#important-design-decisions">important design decisions</a>.</p>
+<p><strong>Glass data.</strong> The catalogs reference OHARA, SCHOTT, HOYA, HIKARI, SUMITA and CDGM. Check refractive indices and dispersion coefficients against current product data. Relative prices are indicative and do not constitute quotes. Redistribution terms for glass catalogs and price tables are under review. This notice grants no permission to republish or redistribute those data.</p>
+<p><strong>Sharing designs.</strong> Saved JSON files and shareable URLs can contain design parameters. External AI features may send prompts and information about the optical system to the service you select. Keep confidential information out of prompts and check files and links before sharing them.</p>
+<p><strong>External services.</strong> The page loads analytics and advertising scripts. Optical character recognition may download additional software and language data from external servers.</p>

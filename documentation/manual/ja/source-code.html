@@ -1,0 +1,22 @@
+<h1>ソースコードと利用条件</h1>
+<h2 id="source">この版のソースコード</h2>
+<p>アプリを開いたまま更新があったときは、アプリの「ヘルプ → この版のソースコード」で実行中の版を確認できます。以下はこのマニュアルと同時にビルドした版です。</p>
+<!-- build-source -->
+<h2 id="build">Web版のビルド手順</h2>
+<p>Linux など Bash を使える環境で、Node.js 22 と npm、Rust の安定版と rustup を用意します。上記の ZIP を展開し、<code>package.json</code> のあるディレクトリで順番に実行してください。</p>
+<pre><code>rustup target add wasm32-unknown-unknown
+cargo install wasm-pack
+npm ci
+npm run test:glass
+bash scripts/build-rust-wasm.sh
+npm run build:pages
+npx --no-install vite preview</code></pre>
+<p>ターミナルに表示されたローカルサーバーの <code>/co-opt/</code> を開きます。公開時には GitHub Actions がリポジトリ名とコミット ID を埋め込みます。ローカル版ではこのリンクを省略します。ツールのバージョンによって生成物のバイト列が異なることがあります。</p>
+<h2 id="licensing">ソフトウェアのライセンス</h2>
+<p>co-opt の自作コードには GNU AGPLv3 の採用を予定しています。適用開始の版と対象範囲は確認中です。<a href="https://opensource.org/license/agpl-3-0">AGPLv3 の全文</a>は検討用の参考資料です。この案内で新たに利用許諾を付与するものではありません。</p>
+<p>外部ライブラリ、フォントなどにはそれぞれの条件があります。<a href="../../legal/third-party.txt">第三者の著作権表示とライセンス本文を読む</a></p>
+<h2 id="design-data">設計とデータの注意事項</h2>
+<p><strong>設計の検証</strong>　安全性や性能保証に関わる判断では、同じ設計データ、波長、画角、開口条件を使い、商用光学設計ソフトの結果と照合してください。<a href="index.html#important-design-decisions">重要な設計判断について</a></p>
+<p><strong>ガラスデータ</strong>　OHARA、SCHOTT、HOYA、HIKARI、住田光学ガラス、CDGM のガラス情報を参照しています。屈折率や分散係数は使用する製品の最新資料で確認してください。相対価格は見積額ではありません。カタログと価格表の再配布条件は確認中です。この案内はデータの転載や再配布を許諾するものではありません。</p>
+<p><strong>設計情報の共有</strong>　保存した JSON や共有用 URL に設計値が含まれる場合があります。外部の AI 機能では、質問や光学系の情報が選択したサービスに送信されることがあります。機密情報は入力せず、共有前にファイルやリンクの内容を確認してください。</p>
+<p><strong>外部サービス</strong>　ページはアクセス解析や広告のスクリプトを読み込みます。文字認識では外部配信元からプログラムや言語データを取得することがあります。</p>

@@ -14943,6 +14943,17 @@ const collectLegacyCrossRays = async (
           <div className="app-shell__menuPanel" role="menu">
             <a className="app-shell__menuAction" href={`${import.meta.env.BASE_URL}manual/ja/index.html`} lang="ja" hrefLang="ja" target="_blank" rel="noopener noreferrer" onClick={closeWorkspaceMenus}>Manual (日本語)</a>
             <a className="app-shell__menuAction" href={`${import.meta.env.BASE_URL}manual/en/index.html`} lang="en" hrefLang="en" target="_blank" rel="noopener noreferrer" onClick={closeWorkspaceMenus}>Manual (ENG)</a>
+            {import.meta.env.VITE_COOPT_SOURCE_URL && (
+              <a className="app-shell__menuAction" href={import.meta.env.VITE_COOPT_SOURCE_URL} target="_blank" rel="noopener noreferrer" onClick={closeWorkspaceMenus}>
+                {language === 'ja' ? 'この版のソースコード' : 'Source code for this build'}
+              </a>
+            )}
+            <a className="app-shell__menuAction" href={`${import.meta.env.BASE_URL}manual/${language}/source-code.html`} target="_blank" rel="noopener noreferrer" onClick={closeWorkspaceMenus}>
+              {language === 'ja' ? 'ビルド手順とライセンス' : 'Build and licensing'}
+            </a>
+            <a className="app-shell__menuAction" href={`${import.meta.env.BASE_URL}manual/${language}/source-code.html#design-data`} target="_blank" rel="noopener noreferrer" onClick={closeWorkspaceMenus}>
+              {language === 'ja' ? '設計とデータの注意事項' : 'Design and data guidance'}
+            </a>
           </div>
         </div>
       </div>

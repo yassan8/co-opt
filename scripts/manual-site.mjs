@@ -49,6 +49,35 @@ function typeset(body) {
   );
 }
 
+// Pages builds link to the commit checked out by the workflow, including on forks.
+function buildSource() {
+  if (process.env.GITHUB_ACTIONS !== "true") return null;
+  const { GITHUB_REPOSITORY: repo, GITHUB_SHA: sha } = process.env;
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo || "") || !/^[a-f0-9]{40}$/.test(sha || ""))
+    throw new Error("Cannot identify the source revision of this GitHub Actions build.");
+  const base = `https://github.com/${repo}`;
+  return { base, sha, tree: `${base}/tree/${sha}` };
+}
+
+function sourceLinks(lang) {
+  const source = buildSource();
+  const ja = lang === "ja";
+  if (!source) return ja
+    ? "<p>ローカル版です。ビルドに使用したソース一式と変更履歴を確認してください。</p>"
+    : "<p>Local build. Refer to the source files and history used for this build.</p>";
+  const { base, tree, sha } = source;
+  const file = `${base}/blob/${sha}`;
+  const links = [
+    [tree, (ja ? "ソースコード " : "Source code ") + sha.slice(0, 12)],
+    [`${base}/archive/${sha}.zip`, ja ? "一式をダウンロード（ZIP）" : "Download source (ZIP)"],
+    [`${base}/commits/${sha}/`, ja ? "この版までの変更履歴" : "History up to this build"],
+    [`${file}/.github/workflows/pages.yml`, ja ? "公開手順" : "Pages workflow"],
+    [`${file}/scripts/build-rust-wasm.sh`, ja ? "WebAssembly ビルドスクリプト" : "WebAssembly build script"],
+    [`${file}/public/legal/third-party.txt`, ja ? "この版の第三者の権利表示" : "Third-party notices for this build"],
+  ];
+  return "<ul>" + links.map(([url, label]) => `<li><a href="${url}">${label}</a></li>`).join("") + "</ul>";
+}
+
 function manualPages(root) {
   const dir = resolve(root, "documentation/manual");
   const groups = JSON.parse(
@@ -66,7 +95,7 @@ function manualPages(root) {
         if (!match) throw new Error("Missing title in " + lang + "/" + slug);
         return [
           slug,
-          { title: match[1], body: typeset(body.slice(match[0].length)) },
+          { title: match[1], body: typeset(body.slice(match[0].length)).replace("<!-- build-source -->", () => sourceLinks(lang)) },
         ];
       }),
     );
@@ -136,6 +165,9 @@ export function manualSite() {
   let root;
   return {
     name: "co-opt-html-manual",
+    config() {
+      return { define: { "import.meta.env.VITE_COOPT_SOURCE_URL": JSON.stringify(buildSource()?.tree || "") } };
+    },
     configResolved(config) {
       root = config.root;
     },
