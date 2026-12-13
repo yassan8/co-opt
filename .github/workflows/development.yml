@@ -12,6 +12,8 @@ on:
       - 'src/shared/operand-names-ja.ts'
       - 'src/app/analysis-menu.ts'
       - 'src/commands/**'
+      - 'data/glass.ts'
+      - 'scripts/prepare-rii.mjs'
       - 'package.json'
       - 'package-lock.json'
   workflow_dispatch:
@@ -31,8 +33,10 @@ jobs:
           package-manager-cache: false
       - name: Check Rust toolchain
         run: cargo --version
-      - name: Install TypeScript and app dependencies without preparing optical data
+      - name: Install TypeScript and app dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Prepare the pinned glass data imported by the Web command catalog
+        run: npm run glass:prepare
       - name: Install local development tools
         run: npm ci --prefix tools/development --ignore-scripts --no-audit --no-fund
       - name: Check architecture, wavefront contracts and Web commands
