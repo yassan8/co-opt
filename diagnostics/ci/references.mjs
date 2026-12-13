@@ -53,6 +53,7 @@ export function verifyMtf(actual, full = false) {
   return { comparedValues: 2 * count, maxAbsoluteDifference: maximum, tolerance: 1e-9 };
 }
 
+export const rmsLimits = Object.freeze({ wave: 1e-8, reconstructed: 1e-12 });
 export const waveCases = reference.wavefront.map(({ configurationId,field,rmsWaves,valid }) => ({
   conditions:{ configurationId, field, wavelengthNm:550, gridSize:33, referenceMode:'exit-pupil' },
   rmsWaves, valid,
@@ -60,5 +61,5 @@ export const waveCases = reference.wavefront.map(({ configurationId,field,rmsWav
 export function verifyWave(rms, valid, expected) {
   const where = JSON.stringify(expected.conditions);
   assert.equal(valid, expected.valid, 'valid pupil samples ' + where);
-  return finiteClose(rms, expected.rmsWaves, 1e-8, 'RMS (waves) ' + where);
+  return finiteClose(rms, expected.rmsWaves, rmsLimits.wave, 'RMS (waves) ' + where);
 }

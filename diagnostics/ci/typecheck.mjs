@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import { appendSummary, typeReport } from './summary.mjs';
 
 const list = new URL('./type-errors.json', import.meta.url);
 const normalize = text => text.replaceAll('\\', '/').replaceAll(process.cwd().replaceAll('\\', '/') + '/', '');
@@ -46,6 +47,7 @@ function run() {
   const baseline = JSON.parse(readFileSync(list, 'utf8'));
   if (baseline.typescript !== ts.version) throw Error('TypeScript version changed. Review the baseline.');
   const { added, fixed } = compare(baseline.errors, errors);
+  appendSummary(typeReport(errors.length, added.length, fixed));
   console.log('TypeScript', ts.version, 'checked', program.getSourceFiles().length, 'files.', errors.length,
     'errors,', added.length, 'new,', fixed, 'resolved.');
   for (const { key, line } of added.slice(0, 40)) console.error('New at line ' + line + ': ' + key);

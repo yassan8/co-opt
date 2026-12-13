@@ -30,6 +30,19 @@ fn main() {
             app.once("coopt-verified", move |event| {
                 println!("COOPT_DESKTOP_RESULT={}", event.payload());
                 std::io::stdout().flush().expect("write result");
+                // WebView2 must receive its normal window-close event before
+                // the UI thread exits. Exiting from the IPC callback can leave
+                // Chromium windows alive when it unregisters its window class.
+                #[cfg(windows)]
+                {
+                    use tauri::Manager;
+                    handle
+                        .get_webview_window("main")
+                        .expect("test window")
+                        .close()
+                        .expect("close desktop verification window");
+                }
+                #[cfg(not(windows))]
                 handle.exit(0);
             });
             std::thread::spawn(|| {

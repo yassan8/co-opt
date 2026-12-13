@@ -10,6 +10,48 @@ assert.deepEqual(views.map(match => match[1]), ids, 'Each view needs a title');
 for (const id of ['index', 'automationFlow', 'priorities', 'ciToday', 'implemented', 'instructions']) {
   assert.ok(ids.includes(id), 'Missing architecture view: ' + id);
 }
+// A title alone can appear while the diagram is empty. For the release
+// views also require the actual stages and connections to fit a laptop.
+const flows = {
+  automationFlow: {
+    group: 'automation', edges: 14,
+    stages: 'commit contracts physics web desktop integration compare decision stop pages prepare release',
+  },
+  priorities: {
+    group: 'roadmap', edges: 5,
+    stages: 'verify gate adapters desktop web releases',
+  },
+  ciToday: {
+    group: 'pipeline', edges: 19,
+    stages: 'pr local diagnostics dev typecheck native optics vite regression desktop parity gate bundle pages kits publish',
+  },
+};
+
+async function checkFlow(page, id) {
+  const { group, edges, stages } = flows[id];
+  const nodes = stages.split(' ').map(stage => group + '.' + stage);
+  try {
+    await page.waitForFunction(({ nodes, edges }) => {
+      if (document.querySelectorAll('.react-flow__edge').length < edges) return false;
+      const rendered = new Map(Array.from(document.querySelectorAll('.react-flow__node'), n => [n.dataset.id, n]));
+      return nodes.every(key => {
+        const node = rendered.get(key);
+        if (!node?.innerText.trim()) return false;
+        const { x, y, width, height } = node.getBoundingClientRect();
+        return width >= 145 && height >= 78 && x >= 0 && y >= 0 && x + width <= innerWidth && y + height <= innerHeight;
+      });
+    }, { nodes, edges }, { timeout: 10000 });
+  } catch (error) {
+    const boxes = await page.locator('.react-flow__node').evaluateAll(elements => elements.map(n => {
+      const { x, y, width, height } = n.getBoundingClientRect();
+      return [n.dataset.id, ...[x, y, width, height].map(Math.round)];
+    }));
+    const count = await page.locator('.react-flow__edge').count();
+    throw new Error(id + ': expected ' + nodes.length + ' readable stages and at least ' + edges
+      + ' links. Found ' + count + ' links. Nodes [id,x,y,w,h] ' + JSON.stringify(boxes), { cause: error });
+  }
+}
+
 const url = pathToFileURL('tools/development/generated/likec4/index.html').href;
 const browser = await chromium.launch({
   headless: true,
@@ -24,6 +66,7 @@ try {
     await page.waitForFunction(title => document.body.innerText.includes(title)
       && document.querySelectorAll('.react-flow__node').length > 0, title, { timeout: 15000 });
     await page.locator('.react-flow__node').first().waitFor({ state: 'visible', timeout: 10000 });
+    if (flows[id]) await checkFlow(page, id);
     assert.deepEqual(errors, [], id + ': diagram rendering error');
     console.log('LikeC4 offline: ' + id + ' — ' + title);
   }

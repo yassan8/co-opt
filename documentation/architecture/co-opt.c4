@@ -155,8 +155,8 @@ model {
   component pipeline '現在のビルドと検証' {
     description '開発ブランチとmainで同じ検査を実施。合格後にmainの成果物を配信。'
     style { color slate }
-    source pr '変更・手動検証・版指定' {
-      description 'PR、マージキュー、codex配下とmainへのpush、手動実行、vで始まるタグ。'
+    source pr 'CIの開始条件' {
+      description 'PR・マージキュー、対象ブランチへのpush、手動実行、版タグ。'
     }
     task vite 'Webビルド' {
       technology 'ci.yml'
@@ -172,37 +172,37 @@ model {
     verified pages 'GitHub Pages' {
       description '配信後にWeb本体、ダウンロード画面、WASMのSHA-256を照合。'
     }
-    task kits '4ファイルとSHA-256一覧' {
+    task kits '配布物とSHA-256' {
       technology 'ci.yml / scripts/release/'
-      description '手動実行と版タグで作成。同じ実行回のWindows x64とMac arm64について、コミット・光学エンジン・各ファイルを照合。'
+      description '両OSの4点を照合。手動試験はここで終了。'
     }
     verified publish 'GitHub Releases' {
-      description '版タグの指すコミットがmainで合格済みか確認。下書きに添付し再照合して公開。既存の版は上書きしない。'
+      description 'main合格済みの版を下書きで再照合し、公開。'
     }
     source local '開発者が実行' {
       description 'ローカルで対象に応じて検査を選択する。'
     }
     review diagnostics '個別の検証結果' {
-      description '個別の詳細診断・性能試験や非公開モデルの照合。'
+      description '詳細診断・性能試験や非公開モデルの照合。'
     }
     task dev '開発用の検査' {
-      technology 'Nx / LikeC4 / Schemars'
-      description 'LikeC4を生成しオフラインで全図を表示。波面RMSの型、コンソール一覧、公開条件を検査。'
+      technology 'tools/development'
+      description 'LikeC4の全図、波面RMSの型、コマンド一覧と公開条件を検査。'
     }
-    local -> dev 'npm --prefix tools/development run check'
-    pr -> dev 'development.yml（CIから呼び出し・手動でも実行可）'
+    local -> dev 'tools/development'
+    pr -> dev 'development.yml'
     task regression '08 数値の回帰試験' {
-      description '波面RMS 4条件、MTF 3,616値、円形開口と球面系の独立計算。統合28件、連続計算6回、干渉計・復元・公差など15件。'
+      description '波面RMS 4条件、MTF 3,616値。独立計算と統合試験。'
     }
     task optics '再生成したWASM' {
-      description 'Rust試験後に1回だけ生成。JS・WASM・パッケージ定義のSHA-256を各製品で検証。'
+      description 'Rust試験後に1回だけ生成。各製品でSHA-256を照合。'
     }
-    task desktop 'Windows x64・Mac arm64' {
+    task desktop '06 Desktop' {
       technology 'Tauri / desktop.yml'
-      description 'WindowsはNSIS、MacはApple Silicon用アプリのZIP。外部通信の検出、Rust IPCとWebViewの数値試験。'
+      description 'Windows x64とMac arm64でWebViewとRust IPCを検査。'
     }
-    task parity 'Web・Desktop・CLI・MCPを照合' {
-      description 'Node.js同梱ZIPを各OSで展開。CLIとMCPを起動し、WebとDesktopでも同じ波面4条件とMTF 96値を照合。'
+    task parity '4つの入口で照合' {
+      description 'Web・Desktop・CLI・MCPで波面4条件とMTF 96値を照合。'
     }
     task typecheck '型検査とテストの判定' {
       description '診断の内容と件数を比較。新規のエラー・試験の欠落を検出。'
@@ -373,11 +373,11 @@ model {
     task web '05 Web' {
       description 'MTFと波面、Workerを検証。ダウンロードは未公開、取得失敗、公開版を確認。'
     }
-    task desktop '06 Windows x64・Mac arm64' {
-      description '各OSのWebViewで共通APIを実行。Rust IPCで既知の点像分布からMTFを照合。'
+    task desktop '06 Desktop' {
+      description 'Windows x64とMac arm64でWebViewの計算とRust IPCのMTFを確認。'
     }
     task integration '07 CLI・MCP' {
-      description 'CLIのJSONとCSV、MCPのstdioから共通APIを実行。AI契約は不要。'
+      description '配布ZIPを展開し、CLIのJSON・CSVとMCPのstdioで照合。AI契約は不要。'
     }
     task compare '08 同条件で比較' {
       description '入口ごとの結果、単位、サンプル数を照合。独立した基準値と実装間の一致を区別する。'
@@ -486,8 +486,18 @@ views {
   view automationFlow of automation {
     title '08・09｜検証と公開の自動化'
     description '共通APIを使う各製品の結果を確認し、合格した同じ版を公開する構成。現状は「現在のビルドと検証」で確認できます。'
-    autoLayout TopBottom 48 28
+    autoLayout TopBottom 48 46
+    rank same { commit, physics }
+    rank same { contracts, web, desktop, integration }
+    rank same { compare, decision }
+    rank same { stop, pages, prepare, release }
     include *
+    style commit, physics, contracts, web, desktop, integration, compare, decision, stop, pages, prepare, release {
+      textSize lg
+      padding sm
+    }
+    style decision { color slate }
+    style web, desktop, integration { color sky }
     include contracts with { navigateTo contracts }
     include physics with { navigateTo checks }
     include decision with { navigateTo ciToday }
@@ -497,8 +507,16 @@ views {
   view priorities of roadmap {
     title '01｜導入の優先順位'
     description '08から順に導入した6工程です。正式版の指定は手動です。有料の署名・公証は保留します。'
-    autoLayout LeftRight 48 26
+    autoLayout TopBottom 74 72
+    rank same { verify, gate, adapters }
+    rank same { desktop, web, releases }
     include *
+    style verify, gate, adapters, desktop, web, releases {
+      textSize lg
+      size lg
+    }
+    style verify, gate { color indigo }
+    style web, releases { color green }
     include verify with { navigateTo checks }
     include gate with { navigateTo automationFlow }
     include adapters with { navigateTo commonApi }
@@ -545,8 +563,19 @@ views {
   view ciToday of pipeline {
     title '現状｜GitHub Actionsとローカルの開発ツール'
     description 'CIで公開用の入力を固定して試験し、個別の案件はローカルで照合します。'
-    autoLayout LeftRight 72 42
+    autoLayout LeftRight 52 41
+    rank same { pr, local, diagnostics }
+    rank same { dev, typecheck, native, optics }
+    rank same { vite, regression, desktop, parity }
+    rank same { bundle, pages, kits, publish }
     include *
+    style pr, local, diagnostics, dev, typecheck, native, optics, vite, regression, desktop, parity, gate, bundle, pages, kits, publish {
+      size sm
+      textSize lg
+      padding sm
+    }
+    style vite, regression, desktop, parity { color sky }
+    style gate { color slate }
     include kits with { navigateTo automationFlow }
     include diagnostics with { navigateTo checks }
     include dev with { navigateTo contracts }
