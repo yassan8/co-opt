@@ -354,6 +354,8 @@ export function surface_normal_qcon_surface_batch(points: Float64Array, count: n
  */
 export function tolerance_deltas(spec: Float64Array, seed: number, count: number): Float64Array;
 
+export function trace_ghosts(json: string): any;
+
 export function trace_image_height_finite_candidate_with_rows(optical_system_rows: any, image_surface_index: number, wavelength_um: number, object_x: number, object_y: number): Float64Array;
 
 export function trace_image_height_infinite_candidate_exact_with_rows(optical_system_rows: any, image_surface_index: number, wavelength_um: number, angle_x_deg: number, angle_y_deg: number): Float64Array;
@@ -560,6 +562,7 @@ export interface InitOutput {
     readonly surface_normal_qcon_surface: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly surface_normal_qcon_surface_batch: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly tolerance_deltas: (a: number, b: number, c: number, d: number) => [number, number];
+    readonly trace_ghosts: (a: number, b: number) => [number, number, number];
     readonly trace_image_height_finite_candidate_with_rows: (a: any, b: number, c: number, d: number, e: number) => [number, number];
     readonly trace_image_height_infinite_candidate_exact_with_rows: (a: any, b: number, c: number, d: number, e: number) => [number, number];
     readonly trace_image_height_infinite_candidate_with_rows: (a: any, b: number, c: number, d: number, e: number) => [number, number];

@@ -20,19 +20,19 @@ pub struct Vec3 {
 }
 
 impl Vec3 {
-    fn new(x: f64, y: f64, z: f64) -> Self {
+    pub(crate) fn new(x: f64, y: f64, z: f64) -> Self {
         Self { x, y, z }
     }
-    fn add(self, other: Self) -> Self {
+    pub(crate) fn add(self, other: Self) -> Self {
         Self::new(self.x + other.x, self.y + other.y, self.z + other.z)
     }
     fn sub(self, other: Self) -> Self {
         Self::new(self.x - other.x, self.y - other.y, self.z - other.z)
     }
-    fn scale(self, scale: f64) -> Self {
+    pub(crate) fn scale(self, scale: f64) -> Self {
         Self::new(self.x * scale, self.y * scale, self.z * scale)
     }
-    fn dot(self, other: Self) -> f64 {
+    pub(crate) fn dot(self, other: Self) -> f64 {
         self.x * other.x + self.y * other.y + self.z * other.z
     }
     fn cross(self, other: Self) -> Self {
@@ -45,7 +45,7 @@ impl Vec3 {
     fn norm(self) -> f64 {
         self.dot(self).sqrt()
     }
-    fn normalized(self) -> Self {
+    pub(crate) fn normalized(self) -> Self {
         let n = self.norm();
         if n > 1e-15 {
             self.scale(1.0 / n)
@@ -1147,13 +1147,13 @@ fn query_nearest(
     }
 }
 
-fn reflect(direction: Vec3, normal: Vec3) -> Vec3 {
+pub(crate) fn reflect(direction: Vec3, normal: Vec3) -> Vec3 {
     direction
         .sub(normal.scale(2.0 * direction.dot(normal)))
         .normalized()
 }
 
-fn refract(direction: Vec3, mut normal: Vec3, n1: f64, n2: f64) -> Option<Vec3> {
+pub(crate) fn refract(direction: Vec3, mut normal: Vec3, n1: f64, n2: f64) -> Option<Vec3> {
     let mut cos_i = -normal.dot(direction);
     if cos_i < 0.0 {
         normal = normal.scale(-1.0);
@@ -1173,7 +1173,7 @@ fn refract(direction: Vec3, mut normal: Vec3, n1: f64, n2: f64) -> Option<Vec3> 
     }
 }
 
-fn fresnel_unpolarized(direction: Vec3, normal: Vec3, n1: f64, n2: f64) -> f64 {
+pub(crate) fn fresnel_unpolarized(direction: Vec3, normal: Vec3, n1: f64, n2: f64) -> f64 {
     let cos_i = (-normal.dot(direction)).abs().min(1.0);
     let sin_t2 = (n1 / n2).powi(2) * (1.0 - cos_i * cos_i);
     if sin_t2 >= 1.0 {

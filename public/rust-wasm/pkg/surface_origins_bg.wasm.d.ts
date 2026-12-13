@@ -118,6 +118,7 @@ export const surface_normal_aspheric_rt10_batch: (a: number, b: number, c: numbe
 export const surface_normal_qcon_surface: (a: number, b: number, c: number, d: number, e: number) => [number, number];
 export const surface_normal_qcon_surface_batch: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
 export const tolerance_deltas: (a: number, b: number, c: number, d: number) => [number, number];
+export const trace_ghosts: (a: number, b: number) => [number, number, number];
 export const trace_image_height_finite_candidate_with_rows: (a: any, b: number, c: number, d: number, e: number) => [number, number];
 export const trace_image_height_infinite_candidate_exact_with_rows: (a: any, b: number, c: number, d: number, e: number) => [number, number];
 export const trace_image_height_infinite_candidate_with_rows: (a: any, b: number, c: number, d: number, e: number) => [number, number];

@@ -22,11 +22,11 @@ import { lazy } from 'react';
 import * as THREE from 'three';
 import { isInSection } from '../../optical/section-plane';
 import type { BasicAnalysisType } from './BasicAnalysisPage';
+const GhostPage = lazy(() => import('./GhostPage'));
 const GlassMapPage = lazy(() => import('./GlassMapPage'));
 const BasicAnalysisPage = lazy(() => import('./BasicAnalysisPage').then(m => ({ default: m.BasicAnalysisPage })));
 const DistortionAnalysisPage = lazy(() => import('./DistortionAnalysisPage').then(m => ({ default: m.DistortionAnalysisPage })));
-// Keep this analysis in the local Vite workspace only. The Pages build has no page chunk.
-const ChromaticFocusPage = import.meta.env.DEV ? lazy(() => import('./ChromaticFocusPage')) : null;
+const ChromaticFocusPage = lazy(() => import('./ChromaticFocusPage'));
 const MtfAnalysisPage = lazy(() => import('./MtfAnalysisPage').then(m => ({ default: m.MtfAnalysisPage })));
 const PsfAnalysisPage = lazy(() => import('./PsfAnalysisPage').then(m => ({ default: m.PsfAnalysisPage })));
 const MultiFieldPsfPage = lazy(() => import('./MultiFieldPsfPage').then(m => ({ default: m.MultiFieldPsfPage })));
@@ -9570,7 +9570,7 @@ const collectLegacyCrossRays = async (
   useEffect(() => {
     if (!analysisWindowMode.enabled) return;
     if (analysisWindowMode.analysis === 'astigmatism' || analysisWindowMode.analysis === 'glass-map') return;
-    if (analysisWindowMode.analysis === 'chromatic-focus' || analysisWindowMode.analysis === 'mtf' || analysisWindowMode.analysis === 'through-focus-mtf' || analysisWindowMode.analysis === 'field-mtf' || analysisWindowMode.analysis === 'distortion' || analysisWindowMode.analysis === 'distortion-grid' || analysisWindowMode.analysis === 'spot-diagram' || analysisWindowMode.analysis === 'spherical-aberration' || analysisWindowMode.analysis === 'magnification-chromatic-aberration' || analysisWindowMode.analysis === 'integrated-aberration' || analysisWindowMode.analysis === 'transverse-aberration' || analysisWindowMode.analysis === 'opd-fan' || analysisWindowMode.analysis === 'through-focus-spot' || analysisWindowMode.analysis === 'opd' || analysisWindowMode.analysis === 'psf' || analysisWindowMode.analysis === 'multi-field-psf' || analysisWindowMode.analysis === 'image-simulation' || analysisWindowMode.analysis === 'sensitivity-analysis' || analysisWindowMode.analysis === 'tolerance-analysis') return;
+    if (analysisWindowMode.analysis === 'ghost' || analysisWindowMode.analysis === 'chromatic-focus' || analysisWindowMode.analysis === 'mtf' || analysisWindowMode.analysis === 'through-focus-mtf' || analysisWindowMode.analysis === 'field-mtf' || analysisWindowMode.analysis === 'distortion' || analysisWindowMode.analysis === 'distortion-grid' || analysisWindowMode.analysis === 'spot-diagram' || analysisWindowMode.analysis === 'spherical-aberration' || analysisWindowMode.analysis === 'magnification-chromatic-aberration' || analysisWindowMode.analysis === 'integrated-aberration' || analysisWindowMode.analysis === 'transverse-aberration' || analysisWindowMode.analysis === 'opd-fan' || analysisWindowMode.analysis === 'through-focus-spot' || analysisWindowMode.analysis === 'opd' || analysisWindowMode.analysis === 'psf' || analysisWindowMode.analysis === 'multi-field-psf' || analysisWindowMode.analysis === 'image-simulation' || analysisWindowMode.analysis === 'sensitivity-analysis' || analysisWindowMode.analysis === 'tolerance-analysis') return;
 
     let restoreOpener: (() => void) | null = null;
     let tauriCloseUnlisten: (() => void) | null = null;
@@ -9668,7 +9668,7 @@ const collectLegacyCrossRays = async (
       'through-focus-mtf': 'Through-Focus MTF',
       'field-mtf': 'Field MTF',
     };
-    const reactManagedAnalysis = new Set(['chromatic-focus', 'mtf', 'through-focus-mtf', 'field-mtf', 'distortion', 'distortion-grid', 'spot-diagram', 'spherical-aberration', 'magnification-chromatic-aberration', 'integrated-aberration', 'transverse-aberration', 'opd-fan', 'through-focus-spot', 'opd', 'psf', 'multi-field-psf', 'image-simulation', 'coherent-interferometer', 'sensitivity-analysis', 'tolerance-analysis']);
+    const reactManagedAnalysis = new Set(['ghost', 'chromatic-focus', 'mtf', 'through-focus-mtf', 'field-mtf', 'distortion', 'distortion-grid', 'spot-diagram', 'spherical-aberration', 'magnification-chromatic-aberration', 'integrated-aberration', 'transverse-aberration', 'opd-fan', 'through-focus-spot', 'opd', 'psf', 'multi-field-psf', 'image-simulation', 'coherent-interferometer', 'sensitivity-analysis', 'tolerance-analysis']);
 
     const targetButtonId = analysisButtonMap[analysisWindowMode.analysis];
     const targetPopupTitle = analysisPopupTitleMap[analysisWindowMode.analysis];
@@ -9763,7 +9763,8 @@ const collectLegacyCrossRays = async (
 
   if (analysisWindowMode.analysis === 'glass-map') return <GlassMapPage />;
 
-  if (analysisWindowMode.analysis === 'chromatic-focus') return ChromaticFocusPage ? <ChromaticFocusPage /> : null;
+  if (analysisWindowMode.analysis === 'ghost') return <GhostPage />;
+  if (analysisWindowMode.analysis === 'chromatic-focus') return <ChromaticFocusPage />;
   if (analysisWindowMode.analysis === 'mtf' || analysisWindowMode.analysis === 'through-focus-mtf' || analysisWindowMode.analysis === 'field-mtf') {
     return <MtfAnalysisPage type={analysisWindowMode.analysis as any} />;
   }
@@ -12966,7 +12967,8 @@ const collectLegacyCrossRays = async (
     const item = WIN_ANALYSIS_ITEMS.find((a) => a.value === value);
     const title = label || item?.label || (value === 'glass-map' ? 'Glass Map' : value);
     openMdiAuxWindow(`analysis-${value}`, title, buildMdiModeUrl('analysis', value),
-      ChromaticFocusPage && value === 'chromatic-focus' ? {width: 1080, height: 698} : undefined);
+      value === 'ghost' ? {width: 1140, height: 732} :
+      value === 'chromatic-focus' ? {width: 1080, height: 698} : undefined);
   };
 
   const openSettingsMdiWindow = () => {
