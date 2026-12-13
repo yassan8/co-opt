@@ -120,7 +120,7 @@ fresh ImageHeight state で tilt を除去した結果でも、波長別 signed 
 
 wavesを物理OPDへ戻すと、fresh Field 2 はおよそ `0.323 / 0.333 / 0.337 um`（0.475 / 0.550 / 0.625 um）で、同じ光学系内の物理OPDはほぼ一定です。これは波長換算の二重適用を示す挙動ではありません。なお、Optalix cell は旧Angle stateとの比較を含むため、このprobeだけからOptalixとの絶対差を結論しません。
 
-3G sourceの実ガラスはHIKARIの `J-LASFH22`, `J-SF13`, `J-LASF08A`, `J-LF7`, `J-SF2`, `J-LASFH9A` です。添付された`HIKARI_ALL_Catalog_Data.xlsx`から155 glassを再生成し、HIKARIの9項分散係数を適用しました。旧catalogにあった6値のSellmeier形式は採用していません。
+3G sourceの実ガラスはHIKARIの `J-LASFH22`, `J-SF13`, `J-LASF08A`, `J-LF7`, `J-SF2`, `J-LASFH9A` です。これは旧カタログによる診断記録です。
 
 ### HIKARI dispersion A/B
 
@@ -132,15 +132,9 @@ wavesを物理OPDへ戻すと、fresh Field 2 はおよそ `0.323 / 0.333 / 0.33
 | 0.550 | 0.42044 | 0.51628 |
 | 0.625 | 0.62314 | 0.50296 |
 
-分散を除くとW1/W2/W3の物理RMS傾向が大きく変わるため、HIKARI分散は残差の主要因候補です。添付catalogの9項係数を優先して評価し、係数がない場合だけ既存のnd/Vd近似へフォールバックします。
+分散を除くとW1/W2/W3の物理RMS傾向が大きく変わるため、HIKARI分散は残差の主要因候補です。この試験は旧版の比較条件です。
 
-HIKARI公式の[J-LASF glass table](https://www.hikari-g.co.jp/optical_glass/general_optical_glass/j-lasf/)でも、今回の主要glassについて `J-LASFH22: nd=1.848500, vd=43.79`、`J-LASF08A: nd=1.883000, vd=40.69`、`J-LASFH9A: nd=1.902650, vd=35.77` が確認できます。公式公開表はnd/Vdを提供しますが、今回の3波長に対する屈折率係数までは提供しないため、Optalixとの波長別parityを確定するには、Optalixのcatalogまたは追加の実測/係数データが必要です。
-
-提示されたHIKARI資料により、catalogの正式な分散式は次の形と確定しました（λの単位はμm）。
-
-`n(λ) = A0 + A1 λ² + A2 λ⁴ + A3 λ⁻² + A4 λ⁻⁴ + A5 λ⁻⁶ + A6 λ⁻⁸ + A7 λ⁻¹⁰ + A8 λ⁻¹²`
-
-添付xlsxの係数値を検算すると、9項多項式は`n²`を表し、評価結果の平方根が屈折率`n`になります。例えば`J-FK5`ではd線で`nd=1.48749`を再現します。co-optではこの平方根を含むHIKARI式を実装し、`data/hikari_catalog.ts`の155件へ適用しました。
+旧版のカタログで得た比較記録です。現行の分散モデルと再検証手順は[移行記録](../documentation/glass-migration.md)を参照してください。
 
 旧 Angle state を primary wavelength `0.550 um` で再取得した Field ごとの reference sphere geometry は次のとおりです。全 Field で `center x=0`, `center z=53.192 mm`, `direction x=0`, `direction z=-32.266692 mm`, `exit x=0`, `exit z=20.926 mm` です。表示 mode は geometry に影響しないため、この表は `wav` の raw 実行から取得しています。
 
@@ -203,7 +197,7 @@ Field 角の増加に伴い、sphere center、direction、radius、exit-pupil in
 
 ## HIKARI係数適用後のwav基準値
 
-添付`HIKARI_ALL_Catalog_Data.xlsx`を適用し、fresh ImageHeight、grid 129、fixed entrance pupil、per-wavelength reference sphere、raw OPDで再実行した結果です。Pupil radiusは`5.937104 mm`、valid maskはField 1-8で全点、Field 9-11では周辺部のvignettingにより減少しています。
+旧カタログを適用し、fresh ImageHeight、grid 129、fixed entrance pupil、per-wavelength reference sphere、raw OPDで再実行した結果です。Pupil radiusは`5.937104 mm`、valid maskはField 1-8で全点、Field 9-11では周辺部のvignettingにより減少しています。
 
 | Field | 0.475 um | 0.550 um | 0.625 um |
 | ---: | ---: | ---: | ---: |

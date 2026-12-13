@@ -28,6 +28,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Verify the pinned optical data and check tracked files
+        run: npm run glass:audit
+
       - name: Verify glass catalog dispersion
         run: npm run test:glass
 

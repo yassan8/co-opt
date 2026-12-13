@@ -1,3 +1,4 @@
+import '../../data/glass.ts';
 import init, { GhostAccumulator } from '../../rust-wasm/pkg/surface_origins.js';
 
 self.onmessage = async ({data}) => {

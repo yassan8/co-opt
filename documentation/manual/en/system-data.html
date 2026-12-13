@@ -1,7 +1,7 @@
 <h1>System data and paraxial quantities</h1>
 <h2 id="s5-3">Material dispersion and paraxial properties</h2>
 <h3>Calculate refractive indices for each wavelength</h3>
-<p>Glass data contains Sellmeier, Schott, and manufacturer-specific dispersion equations. calculateGlassRefractiveIndex selects an available data format to calculate refractive indices. If there is no dispersion coefficient, nd is used. Using different material names or dispersion data can result in different chromatic aberrations even with the same nd value.</p>
+<p>Look up the material in the <a href="source-code.html#glass-editor">Glass editor</a> and evaluate its formula at each wavelength. Check missing materials and out-of-range wavelengths. Personal nd/Vd records use an approximation. Check the formula and range when comparing chromatic aberrations.</p>
 <p><span class="math display">\[n^{2}(\lambda) = 1 + \sum_{i}^{}\frac{B_{i}\lambda^{2}}{\lambda^{2} - C_{i}}\]</span></p>
 <p>The above formula is a representative representation of the Sellmeier type. The names of coefficients follow the notation in the catalog; for wavelengths, µm is used in this path. In assembled substrates, catalog materials are preferred. If material names are not specified and nd and Vd are given, the 2-term Cauchy approximation is used. AIR and VACUUM are treated as having a refractive index of 1.</p>
 <h3>Near-axis calculations for System Data</h3>

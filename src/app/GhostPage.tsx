@@ -1,3 +1,4 @@
+import {syncGlassWorker} from '../../data/glass.ts';
 import { useEffect, useRef, useState } from 'react';
 import { getRefractiveIndex } from '../../raytracing/core/ray-paraxial';
 import { mtfSpectrum } from '../../evaluation/pupil-transfer';
@@ -263,7 +264,7 @@ export default function GhostPage() {
             preview(data.report);
           }
         };
-        job.postMessage({...snapshot.request,pair,passes});
+        syncGlassWorker(job); job.postMessage({...snapshot.request,pair,passes});
       });
       if (!report) return;
       if(!matchesDesign(snapshot.design)) {invalidate();return;}

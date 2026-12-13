@@ -29,6 +29,9 @@ is-url 1.2.4   MIT   (supporting / optional)
 isarray 1.0.0   MIT   (supporting / optional)
 js-tokens 4.0.0   MIT   (supporting / optional)
 jszip 3.10.1   (MIT OR GPL-3.0-or-later)
+SheetJS Community Edition (xlsx) 0.20.3   Apache-2.0 (text below)
+Copyright (C) 2013-present SheetJS   https://sheetjs.com/
+https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz
 katex 0.19.1   MIT   (supporting / optional)
 lie 3.3.0   MIT   (supporting / optional)
 loose-envify 1.4.0   MIT   (supporting / optional)
@@ -3374,3 +3377,15 @@ wasm-bindgen-rayon / workerHelpers.no-bundler.js
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+
+RefractiveIndex.INFO database, M. N. Polyanskiy and contributors
+v2026-05-24 · CC0 1.0 Universal
+https://github.com/polyanskiy/refractiveindex.info-database/tree/aa6abb827d852dac62e30a3add14a4bf1b49c176
+https://creativecommons.org/publicdomain/zero/1.0/legalcode
+Optical records from database/data/specs/{ohara,schott,hoya,hikari,sumita,cdgm}/optical/
+and database/data/main/SiO2/nk/Malitson.yml are transformed into dispersion
+models at build time. See each record in Glass editor for its original file.
+CC0 covers rights the contributors can waive. Original manufacturer documents,
+trademarks and user-supplied data have their own terms.
+上流データは CC0 1.0。個別の出典はガラスエディタを参照してください。
+メーカーの原資料、商標、利用者が取り込むファイルの条件は各自で確認してください。

@@ -1,3 +1,4 @@
+import '../data/glass.ts';
 import type { OpticalJob, SpotJob, SpotReply } from './optimizer-spot-pool.ts';
 
 const scope = globalThis as any;

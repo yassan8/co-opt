@@ -47,6 +47,14 @@
 
 安全性や性能保証に関わる判断では、[設計上の注意事項](https://yassan8.github.io/co-opt/manual/ja/index.html#important-design-decisions)に従い、同じレンズデータと解析条件で商用光学設計ソフトの結果と照合してください。
 
+## ガラスエディタとデータの利用条件
+
+解析 → ガラスエディタで検索、複製、個人データの追加・変更・削除ができます。AGF・AFG、Excel（.xlsx、.xls）は登録前に確認できます。個人データは同一オリジンの端末内に保存します。通常の設計JSONには入らないため、専用JSONで退避・復元してください。[使い方](documentation/manual/ja/source-code.html#glass-editor)と[移行時の変更点](documentation/glass-migration.md)を参照してください。
+
+組込みは [RefractiveIndex.INFO v2026-05-24](https://github.com/polyanskiy/refractiveindex.info-database/tree/aa6abb827d852dac62e30a3add14a4bf1b49c176) の6社1,609件と溶融石英です。上流の [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/deed.ja) は提供者が処分できる権利に適用されます。メーカーの原資料、利用者の取込データ、商標などの条件は個別に確認してください。[第三者表示](public/legal/third-party.txt)も参照してください。
+
+Node.js 22 で `npm ci` を実行すると固定版を検証・生成します。取得済みの公式ZIPを使う場合は先に環境変数 `RII_ZIP` に絶対パスを設定します。Git 環境では `npm run glass:audit`、`npm run test:glass`、`npm run build:pages` で確認します。ガラスの計算中に上流への接続は不要です。
+
 ## ライセンス
 
-co-optの自作コードには [GNU AGPLv3](https://opensource.org/license/agpl-3.0) の採用を予定しています。適用するバージョンと、第三者のライブラリやガラスデータの利用条件は確認中です。
+co-opt の自作コードに対する [GNU AGPLv3](https://opensource.org/license/agpl-3.0) の適用時期と範囲は検討中です。上記のデータ条件とは独立しています。

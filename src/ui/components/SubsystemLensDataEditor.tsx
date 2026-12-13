@@ -1,6 +1,7 @@
+import {getAllGlassDatabases,catalogMaterialName,glassRevision,glassChange} from '../../../data/glass';
 import { apertureFieldApplies, isApertureField, lensApertureShape } from '../../../data/lens-aperture';
 import { edgeFlatWidth, setEdgeFlatWidth, supportsEdgeFlat } from '../../../data/lens-edge-flat';
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useMemo, useSyncExternalStore, useState, type ReactNode } from 'react';
 import { displaySurfaceNumber, lensSurface, opticalSubsystems, prescriptionPoseFields, prescriptionValue, subsystemSurfaces, type OpticalSubsystem, type PrescriptionField } from '../../../data/optical-subsystems';
 import { subsystemGeometry } from '../../../data/subsystem-geometry';
 import type { Configuration } from '../../../data/table-configuration';
@@ -41,7 +42,13 @@ const valueScopeLabel = (row: Configuration['opticalSystem'][number], field: Len
 const routeColumns: [PrescriptionField,string][] = [['COM','Comment'],['SUT','Surface type'],['CUY','Y radius (mm)'],['CUX','X radius (mm)'],
   ['SREF','Reference surface'],['THR','Reference distance (mm)'],['GLA','Material'],['REX','X semi-aperture (mm)'],['REY','Y semi-aperture (mm)']];
 
+function watchCatalog(callback:()=>void){
+  window.addEventListener(glassChange,callback);
+  return ()=>window.removeEventListener(glassChange,callback);
+}
 export function SubsystemLensDataEditor({config,group,changeRows,changePrescription,openExtended,contextControls}:Props) {
+  const revision=useSyncExternalStore(watchCatalog,glassRevision,glassRevision);
+  const suggestions=useMemo(()=>getAllGlassDatabases().flat().map(catalogMaterialName),[revision]);
   const [advanced, setAdvanced] = useState(false);
   const [selection,setSelection] = useState<[number,number] | null>(null);
   const [flip,setFlip] = useState<[number,number] | null>(null);
@@ -59,6 +66,7 @@ export function SubsystemLensDataEditor({config,group,changeRows,changePrescript
     {flipReason && <span id={flipId+'-reason'}>{uiText(flipReason)}</span>}
   </>;
   const shapeToolbar = (faces:{id:number; label:string}[], rowIndex:number) => <div className="asphere-toolbar">
+    <button type="button" onClick={()=>window.dispatchEvent(new Event('coopt:open-glass'))}>{uiText('Glass editor')}</button>
     <label><span className="di-picker-label">{uiText('Selected surface')}</span> <select title={uiText('Selected surface')} aria-label={uiText('Selected surface')} value={faces[rowIndex]?.id??''} onChange={e=>{
       const i=faces.findIndex(face=>String(face.id)===e.currentTarget.value);
       selectRow(group.source==='rows'?group.rows.map(surfaceIdentity):faces.map(face=>'route:'+face.id),i);
@@ -183,7 +191,8 @@ export function SubsystemLensDataEditor({config,group,changeRows,changePrescript
       return {value:String(lensValue(r,k)),normalize:v=>numberValue(v,false,true)};
     }
     if(k==='order')return {value:String(lensValue(r,'order')),choices:['0','1'],choiceLabel:v=>uiText(v==='0'?'Decenter then tilt':'Tilt then decenter'),display:/coord/i.test(r.surfType)?uiText(lensValue(r,'order')===0?'Decenter then tilt':'Tilt then decenter'):'—',readOnly:!/coord/i.test(r.surfType)};
-    if(k==='comment'||k==='material')return {value};
+    if(k==='material')return {value,suggestions};
+    if(k==='comment')return {value};
     if(advanced) return {value:String(lensValue(r,k as LensField)),normalize:v=>numberValue(v)};
     return {value,normalize:v=>numberValue(v,k.startsWith('radius')||k==='thickness',k==='semidia')};
   }).map((entry,c)=>{

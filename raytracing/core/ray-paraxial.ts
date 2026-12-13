@@ -5,7 +5,7 @@ import { vertexCurvature } from '../../optical/asphere-polynomial.ts';
 
 // @ts-nocheck
 
-import { findCatalogGlass, calculateGlassRefractiveIndex, calculateRefractiveIndexHerzberger } from '../../data/glass.ts';
+import { GlassError, materialError, findCatalogGlass, calculateGlassRefractiveIndex, calculateRefractiveIndexHerzberger } from '../../data/glass.ts';
 import { detectConjugateType } from '../../utils/conjugate-detection.ts';
 import {
   getIdealThinLensFocalPair,
@@ -60,6 +60,7 @@ export function calculatePupilsByNewSpec(opticalSystemRows, wavelength = 0.58756
       stopRadius: stopRadius
     };
   } catch (error) {
+    if(error instanceof GlassError)throw error;
     return { exitPupil: null, entrancePupil: null, isValid: false, error: error.message };
   }
 }
@@ -774,6 +775,7 @@ export function calculateFullSystemParaxialTrace(opticalSystemRows, wavelength =
       finalAlpha: alpha
     };
   } catch (error) {
+    if(error instanceof GlassError)throw error;
     console.error('全系近軸光線追跡エラー:', error);
     // console.error('スタックトレース:', error.stack);
     return null;
@@ -930,6 +932,7 @@ export function calculateEntrancePupilDiameter(opticalSystemRows, wavelength = 0
     return stopDiameter;
     
   } catch (error) {
+    if(error instanceof GlassError)throw error;
     // console.error('入射瞳径計算エラー:', error);
     // 最終フォールバック
     const stopSurface = opticalSystemRows.find(row => 
@@ -1065,6 +1068,7 @@ export function calculateExitPupilDiameter(opticalSystemRows, wavelength = 0.587
     return exitPupilData;  // 位置と径の両方を含むオブジェクトを返す
     */
   } catch (error) {
+    if(error instanceof GlassError)throw error;
     // console.error('射出瞳径計算エラー:', error);
     return {
       diameter: null,
@@ -1147,6 +1151,7 @@ function calculateExitPupilByNewSpecInternal(opticalSystemRows, stopIndex, stopR
       isLastSurface: false
     };
   } catch (error) {
+    if(error instanceof GlassError)throw error;
     // console.error('射出瞳計算エラー:', error);
     return null;
   }
@@ -1304,6 +1309,7 @@ function calculateEntrancePupilByNewSpecInternal(opticalSystemRows, stopIndex, s
       initialAlpha: initialAlpha
     };
   } catch (error) {
+    if(error instanceof GlassError)throw error;
     // console.error('入射瞳計算エラー:', error);
     return null;
   }
@@ -1451,6 +1457,7 @@ function createReversedOpticalSystemForLastStopInternal(opticalSystemRows, stopI
     return reversed;
     
   } catch (error) {
+    if(error instanceof GlassError)throw error;
     // console.error('STOP面が最終面の反転システム作成エラー:', error);
     return null;
   }
@@ -1559,6 +1566,7 @@ export function traceParaxialRayFromStopInternal(opticalSystemRows, stopIndex, w
     };
     
   } catch (error) {
+    if(error instanceof GlassError)throw error;
     console.error('光線追跡エラー:', error);
     return null;
   }
@@ -1587,12 +1595,7 @@ export function enrichRowsWithResolvedRindex(rows: any[], wavelengthUm: number):
   let changed = false;
   const mapped = rows.map((row: any) => {
     if (!row || typeof row !== "object") return row;
-    let resolved = Number.NaN;
-    try {
-      resolved = Number(getRefractiveIndex(row, wl));
-    } catch (_) {
-      resolved = Number.NaN;
-    }
+    const resolved = Number(getRefractiveIndex(row, wl));
     if (!Number.isFinite(resolved) || resolved <= 0) return row;
     const prev = Number((row as any)?.__cooptResolvedRindex);
     if (Number.isFinite(prev) && Math.abs(prev - resolved) <= 1e-12) return row;
@@ -1629,7 +1632,7 @@ export function getRefractiveIndex(surface, wavelength = 0.5875618) {
   // Check if effectiveMaterial is a numeric string (e.g., "1.336")
   // If so, treat it as nd and, when Abbe is available, apply wavelength dispersion approximation.
   if (effectiveMaterial && effectiveMaterial !== '') {
-    const materialAsNumber = parseFloat(String(effectiveMaterial));
+    const materialAsNumber = Number(String(effectiveMaterial));
     if (!isNaN(materialAsNumber) && materialAsNumber > 1.0) {
       const vdFromSurface = parseFloat(effectiveAbbe || surface.Abbe || surface.vd || surface.Vd);
       if (!isNaN(vdFromSurface) && vdFromSurface > 0) {
@@ -1639,21 +1642,14 @@ export function getRefractiveIndex(surface, wavelength = 0.5875618) {
     }
   }
   
-  // ガラスカタログから屈折率を取得（Materialが設定されている場合を優先）
-  if (effectiveMaterial && effectiveMaterial !== '' && effectiveMaterial !== 'Air' && effectiveMaterial !== 'AIR' && effectiveMaterial !== 'empty') {
-    try {
-      const glass = findCatalogGlass(String(effectiveMaterial));
-      if (glass) {
-        if (glass.sellmeier || glass.schott || glass.sumita || glass.dispersion) {
-          return calculateGlassRefractiveIndex(glass, wavelength);
-        }
-        return glass.vd ? estimateRefractiveIndexFromNdVd(glass.nd, glass.vd, wavelength) : glass.nd;
-      }
-    } catch (error) {
-      console.warn(`⚠️ ガラスデータ取得エラー: ${effectiveMaterial}, ${error.message} - 手動Ref Indexにフォールバック`);
-    }
+  const material=String(effectiveMaterial??'').trim();
+  if (/^(?:AIR|VACUUM|MIRROR|NULL|STOP|STO|APERTURESTOP)$/i.test(material)) return 1;
+  if (material && !/^(?:empty|0|1(?:\.0*)?|-)$/i.test(material)) {
+    const glass=findCatalogGlass(material);
+    if(!glass) materialError(material,surface.id);
+    return calculateGlassRefractiveIndex(glass,wavelength);
   }
-  
+
   // 手動設定のRef Indexをチェック（Materialが空の場合のみ）
   // ただし、Abbeが設定されている場合は近似分散式を使用
   const manualRefIndex = effectiveRindex || surface['ref index'] || surface.refIndex || surface['Ref Index'];
@@ -2059,6 +2055,7 @@ export function calculateParaxialData(opticalSystemRows, wavelength = 0.5875618)
     // console.log('=== calculateParaxialData 結果 ===', result);
     return result;
   } catch (error) {
+    if(error instanceof GlassError)throw error;
     // console.error('calculateParaxialData でエラーが発生しました:', error);
     // console.error('スタックトレース:', error.stack);
     return null;
@@ -2273,6 +2270,7 @@ export function calculateExitPupilByParaxialMethod(opticalSystemRows, stopIndex,
       }
     };
   } catch (error) {
+    if(error instanceof GlassError)throw error;
     // console.error('射出瞳計算エラー:', error);
     return null;
   }
@@ -2303,6 +2301,7 @@ export function calculateMarginalAlphaAtStop(opticalSystemRows, stopIndex, wavel
     
     return marginalAlpha;
   } catch (error) {
+    if(error instanceof GlassError)throw error;
     // console.error('marginal ray α計算エラー:', error);
     return 0;
   }
@@ -2774,6 +2773,7 @@ function calculateExitPupilByNewFormula(opticalSystemRows, stopIndex, wavelength
     };
     
   } catch (error) {
+    if(error instanceof GlassError)throw error;
     console.error('❌ 新公式による射出瞳径計算エラー:', error);
     return null;
   }

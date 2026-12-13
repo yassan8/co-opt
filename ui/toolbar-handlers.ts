@@ -1,3 +1,4 @@
+import {reportGlassIssues} from '../data/glass-issues';
 import { createDefaultConfiguration, exportRequirements } from '../data/table-configuration';
 import { isCurrentProject, serializePrescriptionProject } from '../data/project-format';
 import { createSequentialPrescription, primaryTraceRows } from '../data/optical-subsystems';
@@ -794,6 +795,7 @@ export function handleLoad(): void {
         if (!picked) return;
         const data = JSON.parse(picked.content);
         if (!isCurrentProject(data)) {
+        reportGlassIssues(data,true);
           throw new Error('Selected JSON is not a loadable design format. Choose a current co-opt project.');
         }
         const loadedFilename = basenameFromPath(picked.path);
@@ -872,6 +874,7 @@ export function handleLoad(): void {
       const text = await file.text();
       const data = JSON.parse(text);
       if (!isCurrentProject(data)) {
+        reportGlassIssues(data,true);
         throw new Error('Selected JSON is not a loadable design format. Choose a current co-opt project.');
       }
       

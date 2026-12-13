@@ -56,9 +56,7 @@ export function substrateRefractiveIndex(
   if (name && numericMaterial === undefined) {
     const glass = findCatalogGlass(name);
     if (!glass) throw new Error(`Unknown substrate glass "${name}". Choose a catalog glass or leave Substrate glass blank and enter nd / Abbe number.`);
-    index = glass.sellmeier || glass.schott || glass.dispersion || glass.sumita
-      ? calculateGlassRefractiveIndex(glass, wavelengthNm / 1000)
-      : cauchyIndexFromNdVd(glass.nd, positive(glass.vd), wavelengthNm);
+    index = calculateGlassRefractiveIndex(glass, wavelengthNm / 1000);
   } else {
     index = cauchyIndexFromNdVd(nd, positive(spec.substrateAbbeNumber), wavelengthNm);
   }

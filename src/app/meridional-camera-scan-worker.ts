@@ -1,3 +1,4 @@
+import '../../data/glass.ts';
 import { acquireMeridionalScan, type MeridionalScanRequest } from '../../analysis/meridional-camera-scan';
 import { getRustRayTracingWasmSync } from '../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
 import { measureConnectedScan } from '../../analysis/connected-scan-metrics';

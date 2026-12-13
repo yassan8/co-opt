@@ -1,5 +1,5 @@
 import { setUiLabel } from '../src/shared/ui-language.ts';
-import { miscellaneousDB, oharaGlassDB, schottGlassDB, calculateGlassRefractiveIndex, catalogMaterialName, getGlassDataWithSellmeier, getAllGlassDatabases, getPrimaryWavelength } from './glass.ts';
+import { calculateGlassRefractiveIndex, catalogMaterialName, getGlassDataWithSellmeier, getAllGlassDatabases, getPrimaryWavelength } from './glass.ts';
 import { loadSystemConfigurations, saveSystemConfigurations, loadActiveConfigurationToTables, getActiveConfiguration } from './table-configuration.ts';
 import { requestUpdateSurfaceNumberSelect } from '../core/window-facade.ts';
 
@@ -1454,7 +1454,7 @@ export function updateOpticalPropertiesFromMaterial(rowIndex, materialName) {
         
         // 3. glass.jsからその硝材の屈折率とアッべ数、セルマイヤ係数を検索、取得する
         const glassData = getGlassDataWithSellmeier(cleanMaterialName);
-        if (!glassData) {
+        if (!glassData || glassData.personal) {
             return;
         }
         
@@ -1944,11 +1944,7 @@ function findClosestGlassByProperties(targetRindex, targetVd, maxResults = 20) {
     let minError = Infinity;
     
     // 全データベースを検索
-    const allGlasses = [
-        ...miscellaneousDB.map(g => ({...g, source: 'miscellaneous'})),
-        ...oharaGlassDB.map(g => ({...g, source: 'OHARA'})),
-        ...schottGlassDB.map(g => ({...g, source: 'SCHOTT'}))
-    ];
+    const allGlasses = getAllGlassDatabases().flat().map(g=>({...g, name:catalogMaterialName(g), source:g.manufacturer}));
     
     console.log(`🔍 Total glasses in database: ${allGlasses.length}`);
     
@@ -2978,11 +2974,7 @@ function findClosestGlassByProperties(targetRindex, targetVd, maxResults = 20) {
     let minError = Infinity;
     
     // 全データベースを検索
-    const allGlasses = [
-        ...miscellaneousDB.map(g => ({...g, source: 'miscellaneous'})),
-        ...oharaGlassDB.map(g => ({...g, source: 'OHARA'})),
-        ...schottGlassDB.map(g => ({...g, source: 'SCHOTT'}))
-    ];
+    const allGlasses = getAllGlassDatabases().flat().map(g=>({...g, name:catalogMaterialName(g), source:g.manufacturer}));
     
     console.log(`🔍 Total glasses in database: ${allGlasses.length}`);
     

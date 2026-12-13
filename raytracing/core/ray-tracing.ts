@@ -1,3 +1,4 @@
+import {glassRevision} from '../../data/glass.ts';
 import { apertureHalfSize, lensApertureShape } from '../../data/lens-aperture';
 import { usesFullPolynomial, needsFullPolynomial, polynomialAt } from '../../optical/asphere-polynomial.ts';
 import { setWindowDebugBagValue } from '../../utils/window-debug-bag.ts';
@@ -3276,75 +3277,13 @@ function __getCorrectRefractiveIndex_impl(surface, wavelength = 0.5875618) {
     'ref index': surface['ref index']
   };
 
-  // Memoize per-surface + wavelength + material/index signature.
-  // This avoids repeated linear searches in glass catalogs during Spot/OPD/PSF.
-  try {
-    const cache = __getRefractiveIndexCacheForSurface(surface);
-    if (cache) {
-      const wlKey = Math.round(Number(wavelength) * 1e9) | 0;
-      const matKey = String(effectiveMaterial ?? '');
-      const manualKey = String(effectiveRindex ?? '');
-      const abbeKey = String(effectiveAbbe ?? '');
-      const optimizeNdKey = String(surface.__cooptGapOptimizeRI ?? surface.optimizeRI ?? '');
-      const optimizeVdKey = String(surface.__cooptGapOptimizeAbbe ?? surface.optimizeAbbe ?? '');
-      const key = `${wlKey}|${matKey}|${manualKey}|${abbeKey}|${optimizeNdKey}|${optimizeVdKey}`;
-      if (cache.has(key)) return cache.get(key);
-
-      // Compute using the original logic, then store.
-      let computed;
-      // まずray-paraxial.jsのgetRefractiveIndex関数を使用（ガラスカタログ優先）
-      try {
-        const catalogRefIndex = getRefractiveIndex(effectiveSurface, wavelength);
-        // ガラスカタログから取得できた場合（空気の1.0でない場合）
-        if (catalogRefIndex !== 1.0 || (effectiveMaterial && effectiveMaterial !== '' && effectiveMaterial !== 'Air' && effectiveMaterial !== 'AIR')) {
-          computed = catalogRefIndex;
-        }
-      } catch (error) {
-        console.warn(`⚠️ [ray-tracing] Failed to get refractive index for surface:`, error);
-      }
-
-      if (computed === undefined) {
-        // ガラスカタログにない場合のみ手動設定の屈折率を使用
-        const manualIndex = effectiveRindex || surface['Ref Index'] || surface.refIndex;
-        if (manualIndex !== undefined && manualIndex !== null && manualIndex !== '') {
-          const numValue = parseFloat(manualIndex);
-          if (!isNaN(numValue) && numValue > 0) {
-            computed = numValue;
-          }
-        }
-      }
-
-      if (computed === undefined) computed = 1.0;
-      if (typeof computed === 'number' && Number.isFinite(computed)) {
-        cache.set(key, computed);
-      }
-      return computed;
-    }
-  } catch (_) {
-    // Best-effort cache; fall back to original behavior.
-  }
-  
-  // まずray-paraxial.jsのgetRefractiveIndex関数を使用（ガラスカタログ優先）
-  try {
-    const catalogRefIndex = getRefractiveIndex(effectiveSurface, wavelength);
-    // ガラスカタログから取得できた場合（空気の1.0でない場合）
-    if (catalogRefIndex !== 1.0 || (effectiveMaterial && effectiveMaterial !== '' && effectiveMaterial !== 'Air' && effectiveMaterial !== 'AIR')) {
-      return catalogRefIndex;
-    }
-  } catch (error) {
-    console.warn(`⚠️ [ray-tracing] Failed to get refractive index for surface:`, error);
-  }
-  
-  // ガラスカタログにない場合のみ手動設定の屈折率を使用
-  const manualIndex = effectiveRindex || surface['Ref Index'] || surface.refIndex;
-  if (manualIndex !== undefined && manualIndex !== null && manualIndex !== '') {
-    const numValue = parseFloat(manualIndex);
-    if (!isNaN(numValue) && numValue > 0) {
-      return numValue;
-    }
-  }
-  
-  return 1.0; // 空気
+  const cache=__getRefractiveIndexCacheForSurface(surface);
+  const key=[glassRevision(),wavelength,effectiveMaterial,effectiveRindex,effectiveAbbe,
+    surface.__cooptGapOptimizeRI??surface.optimizeRI,surface.__cooptGapOptimizeAbbe??surface.optimizeAbbe].join('|');
+  if(cache?.has(key))return cache.get(key);
+  const resolved=getRefractiveIndex(effectiveSurface,wavelength);
+  cache?.set(key,resolved);
+  return resolved;
 }
 
 // --- 光線追跡本体（座標回転対応） ---

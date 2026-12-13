@@ -1,2 +1,0 @@
-# Preserve the byte identity of the CLI comparison inputs on every platform.
-*.json -text

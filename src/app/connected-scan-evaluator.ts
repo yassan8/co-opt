@@ -1,3 +1,4 @@
+import {syncGlassWorker,glassRevision} from '../../data/glass.ts';
 import type { ScanEvaluator, ScanMetric } from '../../analysis/connected-requirements';
 import type { MeridionalScanRequest } from '../../analysis/meridional-camera-scan';
 
@@ -17,7 +18,7 @@ function start(key:string,request:MeridionalScanRequest):Job {
       }else if(data.type==='result') resolve(data.result);
       else reject(Error(data.message));
     };
-    worker.postMessage({metrics:request});
+    syncGlassWorker(worker); worker.postMessage({metrics:request});
   }).then(values=>{
     recent.set(key,values);
     if(recent.size>4) recent.delete(recent.keys().next().value!);
@@ -34,7 +35,7 @@ function start(key:string,request:MeridionalScanRequest):Job {
 export function scanInWorker(progress?:Progress,signal?:AbortSignal):ScanEvaluator {
   return async request=>{
     signal?.throwIfAborted();
-    const key=JSON.stringify(request),saved=recent.get(key);
+    const key=glassRevision()+JSON.stringify(request),saved=recent.get(key);
     if(saved) return saved;
     const job=pending.get(key)??start(key,request);
     const notify:Progress=(done,total)=>progress?.(done,total);

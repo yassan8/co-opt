@@ -1,3 +1,4 @@
+import '../../../data/glass.ts';
 // Keep Worker results numerically identical to the main-thread batch route.
 // In particular this preserves the wavelength-index enrichment and Image
 // Height object normalization performed before Rust/WASM receives a batch.

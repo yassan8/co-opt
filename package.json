@@ -4,6 +4,9 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "glass:prepare": "node scripts/prepare-rii.mjs",
+    "glass:audit": "node scripts/prepare-rii.mjs --audit",
+    "postinstall": "node scripts/prepare-rii.mjs",
     "dev": "node scripts/dev.mjs",
     "test:glass": "node --import tsx testing/test-glass-formulas.ts",
     "test:optimizer-field": "node --experimental-strip-types diagnostics/optimize-field-preservation-repro.mjs",
@@ -92,7 +95,12 @@
     "verify:analysis:environment": "node --import tsx diagnostics/analysis-verification.mjs --stage environment",
     "verify:software": "node diagnostics/software-validation.mjs",
     "verify:software:native": "node diagnostics/software-validation.mjs --native",
-    "verify:software:policy": "node --test diagnostics/software-validation/result-policy.test.mjs"
+    "verify:software:policy": "node --test diagnostics/software-validation/result-policy.test.mjs",
+    "predev": "node scripts/prepare-rii.mjs",
+    "prebuild": "node scripts/prepare-rii.mjs",
+    "prebuild:pages": "node scripts/prepare-rii.mjs",
+    "prebuild:check": "node scripts/prepare-rii.mjs",
+    "pretest:glass": "node scripts/prepare-rii.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.3.0",
@@ -102,7 +110,8 @@
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "tesseract.js": "^7.0.0",
-    "three": "^0.182.0"
+    "three": "^0.182.0",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
     "@playwright/test": "^1.62.1",

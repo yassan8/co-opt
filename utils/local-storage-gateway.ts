@@ -11,6 +11,9 @@ export function storageSetItem(key: string, value: string): void {
   try {
     if (typeof localStorage === 'undefined' || !localStorage) return;
     localStorage.setItem(key, value);
+    if ((key === 'systemConfigurations' || key === 'sourceTableData') && typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('coopt:glass-check'));
+    }
   } catch (_) {
     // ignore
   }

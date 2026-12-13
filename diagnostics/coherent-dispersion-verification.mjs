@@ -6,8 +6,14 @@ import { traceSequentialGroup } from '../analysis/exact-sequential-group.ts';
 import { synthesizeDetectorLinearOpdCameraRaster } from '../analysis/detector-signal.ts';
 
 const close = (actual, expected, tolerance, label) => assert.ok(Math.abs(actual - expected) <= tolerance, `${label}: ${actual} vs ${expected}`);
-function bk7(wavelengthNm) {
-  throw new Error('Historical verification requires a separate reference dataset.');
+// Independent evaluation of the pinned upstream N-BK7 YAML formula (no private coefficients).
+import {readFileSync} from 'node:fs';
+const record=JSON.parse(readFileSync(new URL('../data/rii.generated.json',import.meta.url),'utf8')).records
+  .find(r=>r.path.endsWith('/schott/optical/N-BK7.yml'));
+assert.equal(record.formula,'RII2');
+function bk7(wavelengthNm){
+  const c=record.coefficients, q=(wavelengthNm/1000)**2;
+  return Math.sqrt(1+c[0]+c[1]*q/(q-c[2])+c[3]*q/(q-c[4])+c[5]*q/(q-c[6]));
 }
 for (const wavelength of [450, 550, 650, 1550]) close(substrateRefractiveIndex({ substrateMaterial: 'N-BK7' }, wavelength), bk7(wavelength), 1e-12, 'catalog n(lambda)');
 close(substrateRefractiveIndex({ substrateMaterial: '', substrateIndexNd: 1.6, substrateAbbeNumber: 40 }, 587.5618), 1.6, 1e-12, 'custom nd anchor');

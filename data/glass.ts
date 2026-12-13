@@ -1,84 +1,217 @@
-import { hikariGlassDB } from './hikari_catalog.ts';
+import upstream from './rii.generated.json' with { type: 'json' };
+import {
+  derive,
+  glassKey,
+  GlassError,
+  indexAt,
+  maxPersonal,
+  normalized,
+  validateGlass,
+  type Glass,
+} from './glass-model.ts';
+export { GlassError, validateGlass, glassKey, type Glass } from './glass-model.ts';
 
-
-
+export const catalogUrl = 'https://github.com/polyanskiy/refractiveindex.info-database/tree/' + upstream.commit;
+export const glassStorageKey = 'coopt.glass.user.v1';
+export const glassChange = 'coopt:glass-change';
+export const builtins: Glass[] = upstream.records.map((row) => derive(row as Glass));
+const marker = (name: string) =>
+  ({
+    name,
+    manufacturer: 'Special',
+    nd: 1,
+    vd: 0,
+    formula: 'ND',
+    coefficients: [],
+    min: 0,
+    max: Infinity,
+  }) as Glass;
 export const miscellaneousDB = [
-  {
-    "name": "null",
-    "nd": 1,
-    "vd": 1e10,
-    "manufacturer": "Special",
-    "sellmeier": {
-      "A1": 0,
-      "A2": 0,
-      "A3": 0,
-      "B1": 0,
-      "B2": 0,
-      "B3": 0
-    }
-  },  
-  {
-    "name": "AIR",
-    "nd": 1,
-    "vd": 1,
-    "manufacturer": "Special",
-    "sellmeier": {
-      "A1": 0,
-      "A2": 0,
-      "A3": 0,
-      "B1": 0,
-      "B2": 0,
-      "B3": 0
-    }
-  },
-  {
-    "name": "MIRROR",
-    "nd": -1,
-    "vd": 1,
-    "manufacturer": "Special",
-    "sellmeier": {
-      "A1": 0,
-      "A2": 0,
-      "A3": 0,
-      "B1": 0,
-      "B2": 0,
-      "B3": 0
-    }
+  ...builtins.filter((x) => x.manufacturer === 'Special'),
+  marker('AIR'),
+  marker('MIRROR'),
+  marker('null'),
+];
+const company = (m: string) => builtins.filter((g) => g.manufacturer === m);
+export const oharaGlassDB = company('OHARA'),
+  schottGlassDB = company('SCHOTT'),
+  hoyaGlassDB = company('HOYA'),
+  hikariGlassDB = company('HIKARI'),
+  sumitaGlassDB = company('SUMITA'),
+  cdgmGlassDB = company('CDGM');
+const catalogs = [
+  miscellaneousDB,
+  oharaGlassDB,
+  schottGlassDB,
+  hoyaGlassDB,
+  hikariGlassDB,
+  sumitaGlassDB,
+  cdgmGlassDB,
+];
+const baseline = new Map<string, Glass>();
+for (const list of catalogs)
+  for (const g of list) {
+    baseline.set(glassKey(g), g);
+    const short = normalized(g.name);
+    // F1, F3 and BaF4 already meant CDGM before historic Hikari entries were added.
+    if (!baseline.has(short) || (g.manufacturer === 'CDGM' && ['F1', 'F3', 'BAF4'].includes(short)))
+      baseline.set(short, g);
   }
-]
+baseline.set('VACUUM', baseline.get('AIR')!);
+let byName = new Map(baseline),
+  personal: Glass[] = [],
+  revision = 0;
+export const glassRevision = () => revision;
+export const personalGlasses = () => personal.slice();
+export const isBuiltIn = (manufacturer: string, name: string) => baseline.has(glassKey({ manufacturer, name }));
+export function getAllGlassDatabases() {
+  return [...catalogs, personal];
+}
+export function findCatalogGlass(name: string) {
+  return byName.get(normalized(String(name)));
+}
+export function catalogMaterialName(g: { name?: unknown; manufacturer?: unknown }) {
+  const name = String(g.name),
+    maker = String(g.manufacturer);
+  return !findCatalogGlass(maker + '/' + name)?.personal && findCatalogGlass(name)?.manufacturer === maker
+    ? name
+    : maker + '/' + name;
+}
+export function checkPersonal(entries: Partial<Glass>[]) {
+  if (!Array.isArray(entries) || entries.length > maxPersonal)
+    throw new GlassError('Maximum / 上限 ' + maxPersonal);
+  const seen = new Set<string>();
+  return entries.map((row) => {
+    const g = validateGlass(row),
+      key = glassKey(g);
+    if (baseline.has(key) || seen.has(key)) throw new GlassError('Duplicate / 重複 ' + key);
+    seen.add(key);
+    return g;
+  });
+}
+export function serializePersonal(entries = personal) {
+  return JSON.stringify({ format: glassStorageKey, glasses: entries });
+}
+export function parsePersonal(s: string) {
+  const a = JSON.parse(s);
+  if (a?.format !== glassStorageKey) throw new GlassError('Unknown backup / バックアップ形式が違います');
+  return checkPersonal(a.glasses);
+}
+let storageWarning = '';
+export function catalogWarning() {
+  return storageWarning;
+}
+function install(list: Glass[]) {
+  const next = new Map(baseline),
+    ambiguous = new Set<string>();
+  for (const g of list) {
+    next.set(glassKey(g), g);
+    const short = normalized(g.name);
+    if (baseline.has(short)) continue;
+    if (next.has(short)) next.delete(short);
+    else if (!ambiguous.has(short)) next.set(short, g);
+    if (!next.has(short)) ambiguous.add(short);
+  }
+  byName = next;
+  personal = list;
+  revision++;
+}
+export function savePersonal(entries: Partial<Glass>[]) {
+  if (storageWarning) throw new GlassError('Storage error / 保存データを確認してください。 ' + storageWarning);
+  const next = checkPersonal(entries);
+  const serialized = serializePersonal(next);
+  if (serialized.length > 2000000) throw new GlassError('2 MB storage limit / 保存上限超過');
+  localStorage.setItem(glassStorageKey, serialized);
+  storageWarning = '';
+  install(next);
+  window.dispatchEvent(new Event(glassChange));
+}
+if (
+  typeof document !== 'undefined' &&
+  typeof window !== 'undefined' &&
+  typeof window.addEventListener === 'function'
+) {
+  const reload = () => {
+    try {
+      const saved = localStorage.getItem(glassStorageKey);
+      install(saved ? parsePersonal(saved) : []);
+      storageWarning = '';
+    } catch (e) {
+      storageWarning = String(e);
+    }
+  };
+  reload();
+  window.addEventListener('storage', (e) => {
+    if (e.key === glassStorageKey || e.key === null) {
+      reload();
+      window.dispatchEvent(new Event(glassChange));
+    }
+  });
+}
+// Worker messages stay on the device. Send a private snapshot once per revision.
+const workerVersions = new WeakMap<Worker, number>();
+export function syncGlassWorker(worker: Worker) {
+  if (workerVersions.get(worker) === revision) return;
+  worker.postMessage({ cooptPrivateCatalog: serializePersonal() });
+  workerVersions.set(worker, revision);
+}
+if (
+  typeof document === 'undefined' &&
+  typeof self !== 'undefined' &&
+  typeof self.addEventListener === 'function'
+) {
+  self.addEventListener(
+    'message',
+    ((e: MessageEvent) => {
+      if (typeof e.data?.cooptPrivateCatalog !== 'string') return;
+      e.stopImmediatePropagation();
+      install(parsePersonal(e.data.cooptPrivateCatalog));
+    }) as EventListener,
+    true,
+  );
+}
+export function getGlassDataWithSellmeier(name: unknown): Glass | null {
+  const text = String(name ?? '').trim(),
+    known = findCatalogGlass(text);
+  if (known) return known;
+  const n = Number(text);
+  if (n > 0 && n < 4) return { ...marker(text), nd: n, manufacturer: 'Numeric' };
+  return null;
+}
+export function calculateGlassRefractiveIndex(g: Glass, w: number) {
+  if (!g) throw new GlassError('Missing glass / 未登録のガラス');
+  if (!g.vd && g.formula === 'ND') return g.nd;
+  return indexAt(g, Number(w));
+}
+export function materialError(name: unknown, surface?: unknown): never {
+  throw new GlassError(
+    (surface == null ? '' : 'S' + surface + ' · ') + String(name) + ' · unknown material / 未登録のガラス',
+  );
+}
 
-export const oharaGlassDB = [];
-
-export const schottGlassDB = [];
-
-/**
- * Calculate refractive index using Sellmeier equation
- * @param {Object} sellmeierCoeffs - Sellmeier coefficients {A1, A2, A3, B1, B2, B3}
- * @param {number} wavelength - Wavelength in micrometers (μm)
- * @returns {number} Calculated refractive index
- */
 export function calculateRefractiveIndex(sellmeierCoeffs, wavelength) {
   if (!sellmeierCoeffs || wavelength <= 0) {
     return 1.0;
   }
-  
+
   const { A1, A2, A3, B1, B2, B3 } = sellmeierCoeffs;
   const lambdaSquared = wavelength * wavelength;
-  
+
   try {
-    const n2 = 1 + 
+    const n2 =
+      1 +
       (A1 * lambdaSquared) / (lambdaSquared - B1) +
       (A2 * lambdaSquared) / (lambdaSquared - B2) +
       (A3 * lambdaSquared) / (lambdaSquared - B3);
-    
+
     const n = Math.sqrt(n2);
-    
+
     // Sanity check
     if (!isFinite(n) || n < 1.0 || n > 3.0) {
       console.warn(`⚠️ Calculated refractive index ${n} seems invalid for wavelength ${wavelength}μm`);
       return 1.0;
     }
-    
+
     return n;
   } catch (error) {
     console.warn(`⚠️ Error calculating refractive index: ${error.message}`);
@@ -113,276 +246,16 @@ export function calculateRefractiveIndexHerzberger(nd, vd, wavelength) {
   }
 
   const denom2 = denom * denom;
-  const a = -1.294878
-    + 0.088927 * lambda2
-    + 0.37349 / denom
-    + 0.005799 / denom2;
-  const b = 0.00125
-    - 0.007068 * lambda2
-    + 0.001071 / denom
-    - 0.000218 / denom2;
+  const a = -1.294878 + 0.088927 * lambda2 + 0.37349 / denom + 0.005799 / denom2;
+  const b = 0.00125 - 0.007068 * lambda2 + 0.001071 / denom - 0.000218 / denom2;
 
-  const n = 1 + (ndValue - 1) * (1 + b + (a / vdValue));
+  const n = 1 + (ndValue - 1) * (1 + b + a / vdValue);
   if (!Number.isFinite(n) || n < 1.0 || n > 3.0) {
     return ndValue;
   }
   return n;
 }
 
-/**
- * Calculate refractive index using the HIKARI catalog dispersion equation.
- *
- * n(lambda)^2 = A0 + A1*lambda^2 + A2*lambda^4 + A3*lambda^-2
- *             + A4*lambda^-4 + A5*lambda^-6 + A6*lambda^-8
- *             + A7*lambda^-10 + A8*lambda^-12
- *
- * HIKARI catalog wavelengths are expressed in micrometers.
- */
-export function calculateRefractiveIndexHikari(dispersionCoeffs, wavelength) {
-  const lambda = Number(wavelength);
-  if (!dispersionCoeffs || !Number.isFinite(lambda) || lambda <= 0) {
-    return 1.0;
-  }
-
-  const coefficients = [
-    dispersionCoeffs.A0,
-    dispersionCoeffs.A1,
-    dispersionCoeffs.A2,
-    dispersionCoeffs.A3,
-    dispersionCoeffs.A4,
-    dispersionCoeffs.A5,
-    dispersionCoeffs.A6,
-    dispersionCoeffs.A7,
-    dispersionCoeffs.A8,
-  ].map(Number);
-  if (coefficients.some((coefficient) => !Number.isFinite(coefficient))) {
-    return 1.0;
-  }
-
-  const lambda2 = lambda * lambda;
-  const nSquared = coefficients[0]
-    + coefficients[1] * lambda2
-    + coefficients[2] * lambda2 * lambda2
-    + coefficients[3] / lambda2
-    + coefficients[4] / (lambda2 * lambda2)
-    + coefficients[5] / (lambda2 * lambda2 * lambda2)
-    + coefficients[6] / (lambda2 ** 4)
-    + coefficients[7] / (lambda2 ** 5)
-    + coefficients[8] / (lambda2 ** 6);
-
-  const n = Math.sqrt(nSquared);
-  return Number.isFinite(n) && n >= 1.0 && n <= 3.0 ? n : 1.0;
-}
-
-/**
- * Calculate refractive index using Schott equation (used by HOYA and CDGM)
- * Schott formula: n² = A0 + A1*λ² + A2*λ⁻² + A3*λ⁻⁴ + A4*λ⁻⁶ + A5*λ⁻⁸
- * @param {Object} schottCoeffs - Schott coefficients {A0, A1, A2, A3, A4, A5}
- * @param {number} wavelength - Wavelength in micrometers (μm)
- * @returns {number} Calculated refractive index
- */
-export function calculateRefractiveIndexSchott(schottCoeffs, wavelength) {
-  if (!schottCoeffs || wavelength <= 0) {
-    return 1.0;
-  }
-  
-  const { A0, A1, A2, A3, A4, A5 } = schottCoeffs;
-  const lambda2 = wavelength * wavelength;
-  const lambdaMinus2 = 1 / lambda2;
-  const lambdaMinus4 = lambdaMinus2 * lambdaMinus2;
-  const lambdaMinus6 = lambdaMinus4 * lambdaMinus2;
-  const lambdaMinus8 = lambdaMinus4 * lambdaMinus4;
-  
-  try {
-    const n2 = A0 + A1 * lambda2 + A2 * lambdaMinus2 + A3 * lambdaMinus4 + A4 * lambdaMinus6 + A5 * lambdaMinus8;
-    const n = Math.sqrt(n2);
-    
-    // Sanity check
-    if (!isFinite(n) || n < 1.0 || n > 3.0) {
-      console.warn(`⚠️ Calculated refractive index (Schott) ${n} seems invalid for wavelength ${wavelength}μm`);
-      return 1.0;
-    }
-    
-    return n;
-  } catch (error) {
-    console.warn(`⚠️ Error calculating refractive index (Schott): ${error.message}`);
-    return 1.0;
-  }
-}
-
-/**
- * Calculate refractive index using Sumita equation
- * Sumita formula: n² = A0 + A1*λ² + A2*λ⁻² + A3*λ⁻⁴ + A4*λ⁻⁶ + A5*λ⁻⁸
- * (Same as Schott formula, but stored separately for clarity)
- * @param {Object} sumitaCoeffs - Sumita coefficients {A0, A1, A2, A3, A4, A5}
- * @param {number} wavelength - Wavelength in micrometers (μm)
- * @returns {number} Calculated refractive index
- */
-export function calculateRefractiveIndexSumita(sumitaCoeffs, wavelength) {
-  if (!sumitaCoeffs || wavelength <= 0) {
-    return 1.0;
-  }
-  
-  const { A0, A1, A2, A3, A4, A5 } = sumitaCoeffs;
-  const lambda2 = wavelength * wavelength;
-  const lambdaMinus2 = 1 / lambda2;
-  const lambdaMinus4 = lambdaMinus2 * lambdaMinus2;
-  const lambdaMinus6 = lambdaMinus4 * lambdaMinus2;
-  const lambdaMinus8 = lambdaMinus4 * lambdaMinus4;
-  
-  try {
-    const n2 = A0 + A1 * lambda2 + A2 * lambdaMinus2 + A3 * lambdaMinus4 + A4 * lambdaMinus6 + A5 * lambdaMinus8;
-    const n = Math.sqrt(n2);
-    
-    // Sanity check
-    if (!isFinite(n) || n < 1.0 || n > 3.0) {
-      console.warn(`⚠️ Calculated refractive index (Sumita) ${n} seems invalid for wavelength ${wavelength}μm`);
-      return 1.0;
-    }
-    
-    return n;
-  } catch (error) {
-    console.warn(`⚠️ Error calculating refractive index (Sumita): ${error.message}`);
-    return 1.0;
-  }
-}
-
-/**
- * Calculate refractive index for a glass at a given wavelength
- * Automatically detects the formula type (Sellmeier, Schott, or Sumita)
- * @param {Object} glassData - Glass data with coefficients
- * @param {number} wavelength - Wavelength in micrometers (μm)
- * @returns {number} Calculated refractive index
- */
-export function calculateGlassRefractiveIndex(glassData, wavelength) {
-  if (!glassData || wavelength <= 0) {
-    return 1.0;
-  }
-
-  if (glassData.dispersion) {
-    return calculateRefractiveIndexHikari(glassData.dispersion, wavelength);
-  } else if (glassData.sellmeier) {
-    return calculateRefractiveIndex(glassData.sellmeier, wavelength);
-  } else if (glassData.schott) {
-    return calculateRefractiveIndexSchott(glassData.schott, wavelength);
-  } else if (glassData.sumita) {
-    return calculateRefractiveIndexSumita(glassData.sumita, wavelength);
-  }
-  
-  // Fallback: return nd if available
-  return glassData.nd || 1.0;
-}
-
-let catalogByName: Map<string, any> | undefined;
-
-export function findCatalogGlass(name: string) {
-  if (!catalogByName) {
-    catalogByName = new Map();
-    for (const database of getAllGlassDatabases()) {
-      for (const glass of database) {
-        const key = glass.name.trim().toUpperCase();
-        catalogByName.set(String(glass.manufacturer).toUpperCase() + "/" + key, glass);
-        if (!catalogByName.has(key)) catalogByName.set(key, glass);
-      }
-    }
-  }
-  return catalogByName.get(name.trim().toUpperCase());
-}
-
-// Preserve the historic short name for the default glass. Keep the manufacturer
-// when a different catalog uses the same name (for example CDGM/F2).
-export function catalogMaterialName(glass: { name?: unknown; manufacturer?: unknown }) {
-  const name = String(glass.name);
-  return findCatalogGlass(name)?.manufacturer === glass.manufacturer ? name : String(glass.manufacturer) + "/" + name;
-}
-
-/**
- * Get glass data with coefficients from all databases
- * @param {string} glassName - Name of the glass material (or numeric string for direct refractive index)
- * @returns {Object|null} Glass data with coefficients or null if not found
- */
-export function getGlassDataWithSellmeier(glassName) {
-  if (!glassName) return null;
-  const normalizedGlassName = String(glassName).trim();
-  const glass = findCatalogGlass(normalizedGlassName);
-  if (glass) return glass;
-  
-  // Check if glassName is a numeric value (e.g., "1.5", "1.517")
-  const numericValue = parseFloat(normalizedGlassName);
-  if (!isNaN(numericValue) && numericValue > 0 && numericValue < 4) {
-    let closestNumericMatch = null;
-    let closestNumericDelta = Infinity;
-
-    for (const db of getAllGlassDatabases()) {
-      for (const glassData of db) {
-        const nd = Number(glassData?.nd);
-        if (!Number.isFinite(nd)) continue;
-        const delta = Math.abs(nd - numericValue);
-        if (delta < closestNumericDelta) {
-          closestNumericMatch = glassData;
-          closestNumericDelta = delta;
-        }
-      }
-    }
-
-    if (closestNumericMatch && closestNumericDelta <= 5e-5) {
-      return closestNumericMatch;
-    }
-
-    // Create synthetic glass data with constant refractive index
-    // n² = 1 + A1, so A1 = n² - 1
-    const A1 = numericValue * numericValue - 1;
-    return {
-      name: normalizedGlassName,
-      nd: numericValue,
-      vd: undefined, // No dispersion (Abbe number not applicable)
-      sellmeier: {
-        A1: A1,
-        A2: 0,
-        A3: 0,
-        B1: 0,
-        B2: 0,
-        B3: 0
-      }
-    };
-  }
-  
-  return null;
-}
-
-/**
- * Get all glass databases for searching
- * @returns {Array} Array of all glass databases
- */
-// HOYA AGF formula 1 (Schott polynomial), coefficients A0…A5 in catalog order, λ in µm.
-// Reference data: https://www.hoya-opticalworld.com/english/datadownload/index.html
-export const hoyaGlassDB = [];
-
-
-
-// Sumita Optical Glass Database
-export const sumitaGlassDB = [];
-
-
-// CDGM (Chengdu Guangming): match the dispersion formula ID in CDGM-ZEMAX202609.AGF.
-// D-LaF82L is absent from that edition and retains its existing six-term polynomial.
-export const cdgmGlassDB = [];
-
-
-export function getAllGlassDatabases() {
-  return [miscellaneousDB, oharaGlassDB, schottGlassDB, hoyaGlassDB, hikariGlassDB, sumitaGlassDB, cdgmGlassDB];
-}
-
-
-/**
- * Find similar glasses by nd/vd (Abbe) using normalized equal-weight distance.
- * Returns an array sorted by closest first.
- *
- * @param {number} targetNd
- * @param {number} targetVd
- * @param {number} [maxResults=20]
- * @returns {Array<{name:string, nd:number, vd:number, manufacturer:string, price:(number|null), ndDiff:number, vdDiff:number, totalDiff:number}>}
- */
 export function findSimilarGlassesByNdVd(targetNd, targetVd, maxResults = 20) {
   if (!Number.isFinite(targetNd) || !Number.isFinite(targetVd)) return [];
   if (targetNd <= 0 || targetNd >= 4) return [];
@@ -408,19 +281,19 @@ export function findSimilarGlassesByNdVd(targetNd, targetVd, maxResults = 20) {
     }
   }
 
-  const ndRange = Number.isFinite(maxNd - minNd) && maxNd > minNd ? (maxNd - minNd) : 1;
-  const vdRange = Number.isFinite(maxVd - minVd) && maxVd > minVd ? (maxVd - minVd) : 1;
+  const ndRange = Number.isFinite(maxNd - minNd) && maxNd > minNd ? maxNd - minNd : 1;
+  const vdRange = Number.isFinite(maxVd - minVd) && maxVd > minVd ? maxVd - minVd : 1;
 
-  /** @type {Array<{name:string, nd:number, vd:number, manufacturer:string, price:(number|null), ndDiff:number, vdDiff:number, totalDiff:number}>} */
+  /** @type {Array<{name:string, nd:number, vd:number, manufacturer:string, ndDiff:number, vdDiff:number, totalDiff:number}>} */
   const out = [];
 
   for (const db of dbs) {
     if (!Array.isArray(db)) continue;
     for (const glass of db) {
       if (!glass) continue;
-      const pricedGlass = glass as GlassRecordWithPrice;
-      const nd = Number(pricedGlass.nd);
-      const vd = Number(pricedGlass.vd);
+
+      const nd = Number(glass.nd);
+      const vd = Number(glass.vd);
       if (!Number.isFinite(nd) || !Number.isFinite(vd)) continue;
       const ndDiff = nd - targetNd;
       const vdDiff = vd - targetVd;
@@ -428,14 +301,13 @@ export function findSimilarGlassesByNdVd(targetNd, targetVd, maxResults = 20) {
       const normalizedVdDiff = Math.abs(vdDiff) / vdRange;
       const totalDiff = normalizedNdDiff + normalizedVdDiff;
       out.push({
-        name: catalogMaterialName(pricedGlass),
+        name: catalogMaterialName(glass),
         nd,
         vd,
-        manufacturer: pricedGlass.manufacturer || 'Unknown',
-        price: Number.isFinite(pricedGlass.price) ? Number(pricedGlass.price) : null,
+        manufacturer: glass.manufacturer || 'Unknown',
         ndDiff,
         vdDiff,
-        totalDiff
+        totalDiff,
       });
     }
   }
@@ -461,7 +333,7 @@ function __normalizeGlassNameForSearch(s) {
   return String(s ?? '')
     .toLowerCase()
     .replace(/\s+/g, '')
-    .replace(/[^a-z0-9]/g, '');
+    .replace(/[^\p{L}\p{N}]/gu, '');
 }
 
 function __levenshteinDistance(a, b, maxDistance = 32) {
@@ -508,7 +380,7 @@ function __levenshteinDistance(a, b, maxDistance = 32) {
  *
  * @param {string} query
  * @param {number} [maxResults=20]
- * @returns {Array<{name:string, score:number, manufacturer:string, price:(number|null)}>} 
+ * @returns {Array<{name:string, score:number, manufacturer:string}>}
  */
 export function findSimilarGlassNames(query, maxResults = 20) {
   const q = String(query ?? '').trim();
@@ -518,13 +390,13 @@ export function findSimilarGlassNames(query, maxResults = 20) {
   if (qn === '') return [];
 
   const dbs = getAllGlassDatabases();
-  /** @type {Array<{name:string, score:number, manufacturer:string, price:(number|null), nd:number, vd:number}>} */
+  /** @type {Array<{name:string, score:number, manufacturer:string, nd:number, vd:number}>} */
   const out = [];
 
   for (const db of dbs) {
     if (!Array.isArray(db)) continue;
     for (const g of db) {
-      const glass = g as GlassRecordWithPrice;
+      const glass = g;
       if (!glass || typeof glass.name !== 'string') continue;
       const name = catalogMaterialName(glass);
       const nn = __normalizeGlassNameForSearch(name);
@@ -539,7 +411,6 @@ export function findSimilarGlassNames(query, maxResults = 20) {
         name,
         score,
         manufacturer: glass.manufacturer || 'Unknown',
-        price: Number.isFinite(glass.price) ? Number(glass.price) : null,
         nd: glass.nd,
         vd: glass.vd,
       });
@@ -560,9 +431,11 @@ export function getPrimaryWavelength() {
   const DEBUG = !!(typeof globalThis !== 'undefined' && (globalThis.__PSF_DEBUG || globalThis.__OPD_DEBUG));
   if (DEBUG) console.log('🔍 getPrimaryWavelength called from glass.js');
   try {
-    if (typeof window !== 'undefined'
-      && typeof window.getPrimaryWavelength === 'function'
-      && window.getPrimaryWavelength !== getPrimaryWavelength) {
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.getPrimaryWavelength === 'function' &&
+      window.getPrimaryWavelength !== getPrimaryWavelength
+    ) {
       const delegatedValue = Number(window.getPrimaryWavelength());
       if (Number.isFinite(delegatedValue) && delegatedValue > 0) {
         if (DEBUG) console.log(`✅ Delegated primary wavelength (glass.js): ${delegatedValue} μm`);
@@ -574,12 +447,12 @@ export function getPrimaryWavelength() {
     if (typeof window !== 'undefined' && window.tableSource && typeof window.tableSource.getData === 'function') {
       const sourceData = window.tableSource.getData();
       if (DEBUG) console.log('📊 Source data (glass.js):', sourceData);
-      
+
       // Primary Wavelengthに設定されている最新のエントリを使う
-      const primaryEntries = sourceData.filter(row => row.primary === "Primary Wavelength");
+      const primaryEntries = sourceData.filter((row) => row.primary === 'Primary Wavelength');
       const primaryEntry = primaryEntries.length > 0 ? primaryEntries[primaryEntries.length - 1] : null;
       if (DEBUG) console.log('🎯 Primary entry found (glass.js):', primaryEntry);
-      
+
       if (primaryEntry && primaryEntry.wavelength) {
         const wavelength = parseFloat(primaryEntry.wavelength);
         if (!isNaN(wavelength)) {
@@ -587,7 +460,7 @@ export function getPrimaryWavelength() {
           return wavelength;
         }
       }
-      
+
       // 見つからない場合はデフォルト値（d線）
       if (DEBUG) console.log('⚠️ Primary wavelength not found (glass.js), using default: 0.5876 μm');
       return 0.5876;
@@ -597,13 +470,13 @@ export function getPrimaryWavelength() {
   } catch (error) {
     if (DEBUG) console.warn('❌ Error getting primary wavelength (glass.js):', error);
   }
-  
+
   // エラーの場合もデフォルト値
   return 0.5876;
 }
 
 // グローバルに公開（テスト用）
-if (typeof window !== 'undefined') {
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   if (typeof window['getPrimaryWavelength'] !== 'function') {
     window['getPrimaryWavelength'] = getPrimaryWavelength;
   }

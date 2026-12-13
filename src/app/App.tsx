@@ -13,6 +13,8 @@ import { traversePrescription } from '../../optical/traverse-prescription';
 import { edgeFlatWidth, setEdgeFlatWidth } from '../../data/lens-edge-flat';
 import { layoutVisibilityEvent, layoutVisibilityKey, readLayoutVisibility, type LayoutFeature } from './optical-layout-visibility';
 import { opticalSubsystems, primaryTraceRows, subsystemColors } from '../../data/optical-subsystems';
+import { GlassEditorHost, openGlass } from './GlassEditor';
+import { glassRevision } from '../../data/glass';
 import { uiText, useUiLanguage, setUiLanguage, updateDocumentLanguage } from '../shared/ui-language';
 import { decimalPlaces, setEditorDecimalPlaces, useEditorDecimalPlaces } from '../shared/editor-number-display';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -384,7 +386,7 @@ function stringifyRenderSignatureValue(value: any, seen = new WeakSet<object>())
 
 function buildRenderRowsSignature(rows: any[]): string {
   if (!Array.isArray(rows)) return 'no-rows';
-  return rows.map((row: any, index: number) => `${index}:${stringifyRenderSignatureValue(row ?? null)}`).join('|');
+  return glassRevision()+'|'+rows.map((row: any, index: number) => `${index}:${stringifyRenderSignatureValue(row ?? null)}`).join('|');
 }
 
 function getRenderParaxialDataCached(opticalSystemRows: any[], wavelengthUm: number): any {
@@ -407,7 +409,7 @@ function getRenderParaxialDataCached(opticalSystemRows: any[], wavelengthUm: num
 
 function buildRenderObjectRowsSignature(rows: any[]): string {
   if (!Array.isArray(rows)) return 'no-object-rows';
-  return rows.map((row: any, index: number) => `${index}:${stringifyRenderSignatureValue(row ?? null)}`).join('|');
+  return glassRevision()+'|'+rows.map((row: any, index: number) => `${index}:${stringifyRenderSignatureValue(row ?? null)}`).join('|');
 }
 
 function cloneRenderLegacyCrossRays(rays: any[]): any[] {
@@ -14890,6 +14892,7 @@ const collectLegacyCrossRays = async (
 
   return (
     <div className="app-shell win-mdi-shell">
+      <GlassEditorHost />
 
       {/* ── Windows-style menu bar ── */}
       <div className="app-shell__menubar win-menubar" role="menubar" aria-label={uiText("Application menu")}>
@@ -14953,6 +14956,7 @@ const collectLegacyCrossRays = async (
         <div className={`app-shell__menu${openMenu === 'analysis' ? ' is-open' : ''}`} onMouseEnter={() => handleMenuMouseEnter('analysis')}>
           <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'analysis'} onClick={toggleWorkspaceMenu('analysis')}>{uiText("Analysis")}</button>
           <div className="app-shell__menuPanel" role="menu">
+            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(openGlass)}>{uiText('Glass editor')}</button>
             <button type="button" className="app-shell__menuAction" onClick={runAnalysisAction('glass-map')}>{uiText('Glass Map')}</button>
             {WIN_ANALYSIS_ITEMS.map(a => (
               <button key={a.value} type="button" className="app-shell__menuAction" onClick={runAnalysisAction(a.value)}>{uiText(a.label)}</button>
@@ -14975,6 +14979,7 @@ const collectLegacyCrossRays = async (
             <a className="app-shell__menuAction" href={`${import.meta.env.BASE_URL}manual/${language}/source-code.html`} target="_blank" rel="noopener noreferrer" onClick={closeWorkspaceMenus}>
               {language === 'ja' ? 'ビルド手順とライセンス' : 'Build and licensing'}
             </a>
+            <a className="app-shell__menuAction" href={`${import.meta.env.BASE_URL}manual/${language}/source-code.html#glass-editor`} target="_blank" rel="noopener noreferrer" onClick={closeWorkspaceMenus}>{uiText('Glass editor')}</a>
             <a className="app-shell__menuAction" href={`${import.meta.env.BASE_URL}manual/${language}/source-code.html#design-data`} target="_blank" rel="noopener noreferrer" onClick={closeWorkspaceMenus}>
               {language === 'ja' ? '設計とデータの注意事項' : 'Design and data guidance'}
             </a>
@@ -15071,6 +15076,7 @@ const collectLegacyCrossRays = async (
                     <div className={'win-tree-leaf' + (mdiAuxWindows['analysis-glass-map']?.open ? ' is-open' : '')}
                       onClick={() => { closeWorkspaceMenus(); openAnalysisMdiWindow('glass-map'); }}
                     >{uiText("Glass Map")}</div>
+                    <div className="win-tree-leaf" onClick={()=>{closeWorkspaceMenus();openGlass()}}>{uiText('Glass editor')}</div>
                   </div>}
                 </div>
                 {WIN_ANALYSIS_GROUPS.map((group) => {

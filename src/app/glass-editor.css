@@ -1,0 +1,197 @@
+.glass-catalog {
+  color: var(--text, #1c304b);
+  background: white;
+  width: min(860px, 95vw);
+  max-height: 92vh;
+  overflow: auto;
+  border: 1px solid #acbad2;
+  border-radius: 7px;
+  box-shadow: 0 14px 55px #16265338;
+  padding: 0;
+  font:
+    13px/1.5 system-ui,
+    sans-serif;
+}
+.glass-catalog::backdrop {
+  background: #14243f41;
+}
+.glass-catalog * {
+  box-sizing: border-box;
+}
+.glass-catalog header {
+  padding: 10px 15px;
+  background: #edf3ff;
+  border-bottom: 1px solid #d3dff1;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+.glass-catalog header strong {
+  font-size: 15px;
+  margin-right: auto;
+}
+.glass-catalog .gc-content {
+  padding: 14px;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.glass-catalog .gc-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.glass-catalog .gc-bar .gc-bar {
+  margin-left: auto;
+}
+.glass-catalog :is(button, input, select, textarea),
+.gc-warning button {
+  border: 1px solid #b8c9e2;
+  border-radius: 4px;
+  padding: 5px 9px;
+  color: #193458;
+  font: inherit;
+  background: white;
+  max-width: 100%;
+}
+.glass-catalog button,
+.glass-catalog summary,
+.gc-warning button {
+  cursor: pointer;
+}
+.glass-catalog button:hover,
+.glass-catalog tr[aria-selected='true'] {
+  background: #e4eeff;
+}
+.glass-catalog button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.glass-catalog .gc-primary:not(:disabled) {
+  background: #264fd6;
+  color: white;
+  border-color: #264fd6;
+}
+.glass-catalog a {
+  color: #204cae;
+}
+.glass-catalog .gc-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) minmax(190px, 1fr);
+  gap: 14px;
+}
+.glass-catalog aside {
+  overflow-wrap: anywhere;
+  background: #f4f7fc;
+  border-radius: 5px;
+  padding: 13px;
+  line-height: 1.7;
+}
+.glass-catalog aside > * {
+  display: block;
+  margin: 0 0 14px;
+}
+.glass-catalog p {
+  margin: 0 0 10px;
+}
+.glass-catalog [role='status'],
+.glass-catalog [role='alert'] {
+  padding: 7px;
+  background: #fff6d7;
+  overflow-wrap: anywhere;
+}
+.glass-catalog .gc-scroll {
+  height: clamp(170px, 46vh, 480px);
+  overflow: auto;
+  border: 1px solid #d3dff1;
+  border-radius: 5px;
+}
+.glass-catalog table {
+  width: 100%;
+  text-align: left;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+.glass-catalog :is(td, th) {
+  padding: 6px;
+  border-bottom: 1px solid #dde5ef;
+  overflow-wrap: anywhere;
+}
+.glass-catalog th {
+  position: sticky;
+  top: 0;
+  background: #edf3ff;
+}
+.glass-catalog tr[aria-selected] {
+  cursor: pointer;
+}
+.glass-catalog tr[aria-selected]:hover {
+  background: #f0f6fe;
+}
+.glass-catalog td button {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  text-align: left;
+  color: #204cae;
+}
+.glass-catalog fieldset {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 10px 0;
+  padding: 0;
+  border: 0;
+}
+.glass-catalog .gc-wide {
+  grid-column: 1/-1;
+}
+.glass-catalog fieldset :is(input, select, textarea) {
+  width: 100%;
+  margin-top: 3px;
+}
+.glass-catalog .gc-error {
+  color: #b61928;
+}
+.gc-warning {
+  position: fixed;
+  right: 10px;
+  bottom: 26px;
+  z-index: 9999;
+  display: flex;
+  max-width: min(600px, 90vw);
+  overflow-wrap: anywhere;
+}
+.gc-warning button {
+  background: #fff5cc;
+  border-color: #d5b668;
+  font-size: 13px;
+  color: #603c10;
+}
+@media (max-width: 650px) {
+  .glass-catalog .gc-grid {
+    grid-template-columns: 1fr;
+  }
+  .glass-catalog .gc-scroll {
+    height: 30vh;
+  }
+}
+.glass-catalog .gc-scroll td button {
+  box-shadow: none;
+  min-height: 0;
+  height: auto;
+  font-weight: 500;
+  margin: 0;
+}
+.glass-catalog .gc-scroll tbody tr[aria-selected='true'] td:first-child {
+  box-shadow: inset 3px 0 #264fd6;
+}
+.glass-catalog .gc-scroll tbody tr[aria-selected='true'] td:first-child button {
+  font-weight: 700;
+}
+.glass-catalog details[open] {
+  max-height: 180px;
+  overflow: auto;
+}

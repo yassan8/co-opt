@@ -1,3 +1,4 @@
+import {syncGlassWorker} from '../data/glass.ts';
 import type { NativeTransverseRmsRequest } from '../src/shared/contracts/optics';
 
 export type OpticalJob = SpotJob | { transverse: NativeTransverseRmsRequest[]; wavelength: number };
@@ -83,7 +84,7 @@ export class OptimizerSpotPool {
       const duration = (30000 + rays) * (this.pending.size + 1);
       const timer = setTimeout(() => this.dispose('Spot worker timeout'), Math.min(2147483647, duration));
       this.pending.set(id, { resolve, reject, timer });
-      try { worker.postMessage({ id, job }); }
+      try { syncGlassWorker(worker); worker.postMessage({ id, job }); }
       catch (e) { this.dispose(String(e)); }
     });
   }

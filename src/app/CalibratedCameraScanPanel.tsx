@@ -1,3 +1,4 @@
+import {syncGlassWorker} from '../../data/glass.ts';
 import { recordAnalysisResult, trackAnalysisRun } from '../shared/analysis-result';
 import { opticalSubsystems, prescriptionSubsystems, scanInputSignature } from '../../data/optical-subsystems';
 import { connectedScanRequest } from '../../analysis/subsystem-interferometer';
@@ -159,7 +160,7 @@ export function CalibratedCameraScanPanel({ configId, primary = false }: { confi
           else if (data.type === 'result') resolve(data);
           else reject(new Error(data.message));
         };
-        task.postMessage(request);
+        syncGlassWorker(task); task.postMessage(request);
       });
       if (!data || worker.current !== task) return;
       setProgress('');

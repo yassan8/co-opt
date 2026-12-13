@@ -47,6 +47,14 @@ Use **File → Save** to export a JSON design and **File → Open** to load it a
 
 For safety or performance guarantees, [verify the design independently](https://yassan8.github.io/co-opt/manual/en/index.html#important-design-decisions) using the same prescription and analysis settings in commercial optical design software.
 
+## Glass editor and data rights
+
+Open Analysis → Glass editor to search, duplicate, add, edit and delete records. Preview AGF, AFG and Excel (.xlsx or .xls) imports. Personal glass records stay in local browser storage for this origin. Use the separate JSON backup and restore actions when moving a design. See the [guide](documentation/manual/en/source-code.html#glass-editor) and [migration notes](documentation/glass-migration.md).
+
+The built-in catalog uses 1,609 optical records from six makers and fused silica from [RefractiveIndex.INFO v2026-05-24](https://github.com/polyanskiy/refractiveindex.info-database/tree/aa6abb827d852dac62e30a3add14a4bf1b49c176). Upstream [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) covers rights contributors may waive. Manufacturer documents, user imports and trademarks have separate conditions. See [third-party notices](public/legal/third-party.txt).
+
+Use Node 22 and `npm ci`. To use a local official ZIP, set `RII_ZIP` to its absolute path before installation. In a Git checkout run `npm run glass:audit`, `npm run test:glass` and `npm run build:pages`. Glass calculations run without contacting upstream.
+
 ## Licensing
 
-We plan to license the original co-opt code under [GNU AGPLv3](https://opensource.org/license/agpl-3.0). We are reviewing which versions this will cover and the terms for third-party libraries and glass catalog data.
+The scope and timing of [GNU AGPLv3](https://opensource.org/license/agpl-3.0) for original co-opt code remain under review, independently of data rights.

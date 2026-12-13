@@ -1,4 +1,4 @@
-import { getGlassDataWithSellmeier } from '../data/glass';
+import { enrichRowsWithResolvedRindex } from '../raytracing/core/ray-paraxial.ts';
 import { preloadRustRayTracingWasm } from '../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
 import type { SurfaceSequence, ComponentTransform, Vec3Mm } from './coherent-assembly.ts';
 
@@ -35,19 +35,10 @@ export interface SequentialGroupTraceResult {
 }
 
 interface PreparedSequentialGroupTrace {
-  rowsJson: string;
   rowCount: number;
   transform: ComponentTransform;
   groupId: string;
 }
-
-interface CachedSequentialGeometry {
-  rowsJson: string;
-  rowCount: number;
-}
-
-const sequentialGeometryCache = new Map<string, CachedSequentialGeometry>();
-const MAX_SEQUENTIAL_GEOMETRY_CACHE = 48;
 
 function rotationMatrix(transform: ComponentTransform): number[][] {
   const rx = Number(transform?.rotationDeg?.x ?? 0) * Math.PI / 180;
@@ -117,26 +108,8 @@ function statusReason(status: number): string {
 function prepareSequentialGroup(group: SurfaceSequence): PreparedSequentialGroupTrace | null {
   const rows = group.rows;
   if (!rows.length) return null;
-  const geometryKey = JSON.stringify(rows);
-  let geometry = sequentialGeometryCache.get(geometryKey);
-  if (!geometry) {
-    const traceRows = rows.map(row => {
-      const material = String(row.material ?? '').trim();
-      if (!material || /^air$/i.test(material) || Number.isFinite(Number(material))) return row;
-      const glass = getGlassDataWithSellmeier(material);
-      if (!glass) return row;
-      return {...row, rindex:row.rindex || glass.nd, abbe:row.abbe || glass.vd,
-        sellmeier:row.sellmeier ?? glass.sellmeier, schott:row.schott ?? glass.schott};
-    });
-    geometry = { rowsJson: JSON.stringify(traceRows), rowCount: rows.length };
-    sequentialGeometryCache.set(geometryKey, geometry);
-    if (sequentialGeometryCache.size > MAX_SEQUENTIAL_GEOMETRY_CACHE) {
-      sequentialGeometryCache.delete(sequentialGeometryCache.keys().next().value as string);
-    }
-  }
   return {
-    rowsJson: geometry.rowsJson,
-    rowCount: geometry.rowCount,
+    rowCount: rows.length,
     transform: group.rootTransform ?? { positionMm: { x: 0, y: 0, z: 0 }, rotationDeg: { x: 0, y: 0, z: 0 } },
     groupId: group.id,
   };
@@ -199,6 +172,8 @@ export async function traceSequentialGroupBatch(
 
   for (const indices of batches.values()) {
     const first = rayStates[indices[0]];
+    // Reuse the same wavelength-specific indices as JS without writing coefficients into project rows.
+    const resolvedJson=JSON.stringify(enrichRowsWithResolvedRindex(group.rows, Number(first.wavelengthNm)/1000));
     const packedRays = new Float64Array(indices.length * 6);
     indices.forEach((sourceIndex, batchIndex) => {
       packedRays.set(toLocalRay(rayStates[sourceIndex], prepared.transform), batchIndex * 6);
@@ -207,7 +182,7 @@ export async function traceSequentialGroupBatch(
     let rawPath: Float64Array | number[] | null = null;
     try {
       raw = trace(
-        prepared.rowsJson,
+        resolvedJson,
         packedRays,
         indices.length,
         Number(first.wavelengthNm) / 1000,
@@ -217,7 +192,7 @@ export async function traceSequentialGroupBatch(
       );
       if (typeof tracePath === 'function') {
         rawPath = tracePath(
-          prepared.rowsJson,
+          resolvedJson,
           packedRays,
           indices.length,
           Number(first.wavelengthNm) / 1000,

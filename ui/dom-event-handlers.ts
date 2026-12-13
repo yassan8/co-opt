@@ -1,3 +1,4 @@
+import {reportGlassIssues} from '../data/glass-issues';
 import { createDefaultConfiguration, exportRequirements } from '../data/table-configuration';
 import { isCurrentProject, serializePrescriptionProject } from '../data/project-format';
 import { createSequentialPrescription, primaryTraceRows } from '../data/optical-subsystems';
@@ -1472,7 +1473,8 @@ async function __loadAllDataObjectIntoApp(allData: any, options: { filename?: st
         return false;
     };
     const candidateConfig = allData?.configurations;
-    if (!isCurrentProject(allData)) return failLoad('Unsupported co-opt project format.');
+    const glassIssues = reportGlassIssues(allData,!isCurrentProject(allData));
+    if (!isCurrentProject(allData)) return failLoad('Unsupported co-opt project format.'+glassIssues);
     const active = candidateConfig.configurations.find((cfg: any) => String(cfg.id) === String(candidateConfig.activeConfigId));
     if (Array.isArray(allData.source)) active.source = allData.source;
     if (Array.isArray(allData.systemRequirements)) candidateConfig.systemRequirements = allData.systemRequirements;

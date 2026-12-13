@@ -4,7 +4,7 @@ import {
   getActiveAnalysisSetId, loadActiveConfigurationToTables, loadSystemConfigurations,
   saveSystemConfigurations,
 } from '../../data/table-configuration.ts';
-import { getAllGlassDatabases } from '../../data/glass.ts';
+import { getAllGlassDatabases, catalogMaterialName, findCatalogGlass } from '../../data/glass.ts';
 import { calculateParaxialData } from '../../raytracing/core/ray-paraxial.ts';
 import { publishOpticalLayout } from '../app/publish-optical-layout';
 import { newLensDocument, type CommandPlan, type CommandRow, type CommandServices, type LensDocument } from './command-engine.ts';
@@ -47,22 +47,16 @@ export function readCommandDocument(): { document: LensDocument; configId: strin
 export function toTracingRows(document: LensDocument): CommandRow[] {
   return sequentialTraceRows(document.rows);
 }
-let glassNames: Map<string, string> | undefined;
 export function resolveCommandGlass(raw: string): string {
   const key = String(raw || 'AIR').trim().toUpperCase();
-  if (['AIR', 'VACUUM', '0'].includes(key)) return 'AIR';
-  if (key === 'MIRROR') return 'MIRROR';
-  if (!glassNames) {
-    glassNames = new Map();
-    for (const db of getAllGlassDatabases()) for (const glass of db) {
-      const name = String(glass.name);
-      glassNames.set(name.toUpperCase(), name);
-      if (!glassNames.has(name.replace(/[-_\s]/g, '').toUpperCase())) glassNames.set(name.replace(/[-_\s]/g, '').toUpperCase(), name);
-    }
-  }
-  const name = glassNames.get(key) || glassNames.get(key.replace(/[-_\s]/g, ''));
-  if (!name) throw new Error(`ガラスが見つかりません: ${raw}。例: N-BK7、NBK7、F2、AIR。独自ガラス定義は未対応です。`);
-  return name;
+  if (['AIR','VACUUM','0'].includes(key)) return 'AIR';
+  const direct = findCatalogGlass(key);
+  if(direct)return catalogMaterialName(direct);
+  if(Number(key)>1 && Number(key)<4) return key;
+  const simple=(s:string)=>s.replace(/[-_\s]/g,'').toUpperCase();
+  const matches=getAllGlassDatabases().flat().filter(g=>simple(catalogMaterialName(g))===simple(key));
+  if(matches.length===1)return catalogMaterialName(matches[0]);
+  throw new Error('Unknown or ambiguous glass / ガラスを特定できません '+raw);
 }
 export const browserCommandServices: CommandServices = {
   operandParameters(operand) {

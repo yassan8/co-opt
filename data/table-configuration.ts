@@ -124,7 +124,7 @@ function backfillOpticalPropertiesFromMaterial(target: any, suffix = ''): void {
   if (!material || material.toUpperCase() === 'AIR') return;
 
   const glass = getGlassDataWithSellmeier(material);
-  if (!glass) return;
+  if (!glass || glass.personal) return;
 
   if (!hasOpticalValue(target[rindexKey]) && Number.isFinite(glass.nd)) {
     target[rindexKey] = String(glass.nd);

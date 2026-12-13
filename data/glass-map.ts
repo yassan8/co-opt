@@ -13,7 +13,6 @@ interface GlassPoint {
   manufacturer: string;
   nd: number;
   vd: number;
-  price: number | null;
 }
 
 export interface RegionSelection {
@@ -26,7 +25,6 @@ export interface RegionSelection {
 export interface GlassSelection {
   name: string;
   manufacturer: string;
-  price: number | null;
   nd: number | null;
   vd: number | null;
 }
@@ -53,7 +51,6 @@ function buildGlassPoints(): GlassPoint[] {
         manufacturer: (String(g.manufacturer ?? 'Unknown').trim() || 'Unknown'),
         nd,
         vd,
-        price: isFiniteNumber((g as any).price) ? Number((g as any).price) : null,
       });
     }
   }
@@ -75,41 +72,19 @@ export function mountGlassMap(
     if (Array.isArray(stored)) defaults = stored.map(v => String(v).toUpperCase());
   } catch { /* Use all manufacturers when settings are unavailable. */ }
   const selected = manufacturers.filter(m => defaults.includes(m.toUpperCase()));
-  const prices = points.flatMap(p => p.price && p.price > 0 ? [p.price] : []);
-  const min = prices.length ? Math.min(...prices) : 1;
-  const max = prices.length ? Math.max(...prices) : 1;
-  const scale = {
-    cmin: Math.log10(min), cmax: Math.log10(max),
-    colorscale: [[0, '#0000ff'], [.5, '#00ff00'], [1, '#ff0000']],
-  };
-  const traces: Series[] = [];
-  if (prices.length) {
-    const ticks = [min, ...[1,2,3,5,8,10,13,20,34,50,80,100,130,200,340,500,800,1000].filter(t=>t>min&&t<max), max]
-      .filter((t,i,a)=>!i || Math.log10(t/a[i-1]) >= .06);
-    traces.push({
-      type: 'scatter', mode: 'markers', showlegend: false, hoverinfo: 'skip', x: [0,0], y: [0,0],
-      marker: { ...scale, size: 1, opacity: 0, color: [scale.cmin,scale.cmax], showscale: true,
-        colorbar: { title: uiText('Price index'), tickvals: ticks.map(Math.log10), ticktext: ticks.map(String) } },
-    });
-  }
-  for (const m of manufacturers) {
-    const group = points.filter(p => p.manufacturer === m);
-    let legend = true;
-    for (const priced of [true,false]) {
-      const rows = group.filter(p => ((p.price ?? 0)>0) === priced);
-      if (!rows.length) continue;
-      traces.push({
-        type: 'scatter', mode: 'markers', name: m, legendgroup: m, showlegend: legend, legendColor:'#64748b',
-        visible: !selected.length || selected.includes(m) ? true : 'legendonly',
-        x: rows.map(p=>p.vd), y: rows.map(p=>p.nd),
-        customdata: rows.map(p=>[p.name,m,p.price,p.nd,p.vd]),
-        text: rows.map(p=>m+' '+p.name+' · nd '+p.nd.toFixed(5)+' · Vd '+p.vd.toFixed(2)
-          +' · '+uiText('Price index')+' '+(p.price?.toFixed(4) ?? '—')),
-        marker: { ...scale, size: 9, opacity: .85, color: priced ? rows.map(p=>Math.log10(p.price!)) : '#9ca3af' },
-      });
-      legend = false;
-    }
-  }
+  const palette=['#2865c7','#b54363','#05816c','#9050c3','#bb680d','#047ea4','#7f683a','#64748b'];
+  const traces:Series[]=manufacturers.map((m,i)=>{
+    const rows=points.filter(p=>p.manufacturer===m);
+    const color=i<palette.length?palette[i]:'hsl('+((i*137)%360)+',65%,38%)';
+    return {
+      type:'scatter',mode:'markers',name:m,legendgroup:m,showlegend:true,legendColor:color,
+      visible:!selected.length||selected.includes(m)?true:'legendonly',
+      x:rows.map(p=>p.vd),y:rows.map(p=>p.nd),
+      customdata:rows.map(p=>[p.name,m,p.nd,p.vd]),
+      text:rows.map(p=>m+' '+p.name+' · nd '+p.nd.toFixed(5)+' · Vd '+p.vd.toFixed(2)),
+      marker:{size:9,opacity:.85,color},
+    };
+  });
   const layout = {
     margin: {l:60,r:30,t:70,b:55}, dragmode:'select',
     xaxis: {title:uiText('Abbe number Vd'), range:[105,15], dtick:10},
@@ -125,9 +100,9 @@ export function mountGlassMap(
     el.on?.('point', ({points})=>{
       const data = points?.[0]?.customdata;
       if (!data) return;
-      const [name,manufacturer,price,nd,vd] = data;
+      const [name,manufacturer,nd,vd] = data;
       const now = Date.now(), key = manufacturer + '/' + name;
-      if (previous === key && now-clicked < 350) onGlassSelected?.({name,manufacturer,price,nd,vd});
+      if (previous === key && now-clicked < 350) onGlassSelected?.({name,manufacturer,nd,vd});
       previous = key;
       clicked = now;
     });
