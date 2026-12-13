@@ -18,19 +18,20 @@ try {
   panelUrl.searchParams.set('commands','');
   await page.goto(panelUrl.href, {waitUntil:'domcontentloaded'});
   await page.waitForFunction(() => typeof window.coopt?.run === 'function', null, {timeout:60000});
+  // Keep the reference inputs in the test suite, outside the Web distribution.
   const hashes = {};
+  const request = {op:'mtf'};
   for (const name of ['model','conditions']) {
-    const res = await page.request.get(new URL('examples/mtf-comparison/'+name+'.json',url).href);
-    assert.ok(res.ok(),name);
-    hashes[name+'Sha256'] = createHash('sha256').update(await res.body()).digest('hex');
+    const bytes = fs.readFileSync(new URL('../tests/fixtures/mtf-comparison/'+name+'.json',import.meta.url));
+    request[name] = JSON.parse(bytes.toString('utf8'));
+    hashes[name+'Sha256'] = createHash('sha256').update(bytes).digest('hex');
     assert.equal(hashes[name+'Sha256'],baseline[name+'Sha256']);
   }
   console.log('Inputs match CLI. Calculating the complete MTF series in Edge.');
-  assert.equal(await page.getByRole('button',{name:'Z 28–400 mm MTF'}).count(),0);
   const input = page.locator('#coopt-json-request');
   const run = page.locator('#coopt-json-run');
   const resultBox = page.locator('#coopt-json-result');
-  await input.fill('{ "op": "mtf", "example": "z28-400" }');
+  await input.fill(JSON.stringify(request));
   const waitForProgress = () => page.waitForFunction(() => {
     const p = document.querySelector('.command-json progress');
     return p?.value > 0 && p.value < p.max && {completed:p.value, total:p.max};

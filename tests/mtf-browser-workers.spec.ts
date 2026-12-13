@@ -49,7 +49,7 @@ test('Through-Focus MTF uses Web Workers when Rayon is unavailable and preserves
 });
 
 test('Field MTF command uses the same optical calculation with workers off', async ({ page }) => {
-  const model = JSON.parse(readFileSync(resolve('public/examples/mtf-comparison/model.json'), 'utf8'));
+  const model = JSON.parse(readFileSync(resolve('tests/fixtures/mtf-comparison/model.json'), 'utf8'));
   const conditions = { configurations: [{ id: 1, focalLengthMm: 28.87128 }],
     frequenciesLpMm: [10, 30], methods: ['geometric', 'diffraction'], spectra: [550],
     sampling: [{ grid: 33, imageHeightsMm: [0, 2] }] };
@@ -72,4 +72,33 @@ test('Field MTF command uses the same optical calculation with workers off', asy
   }
   expect(await calculate('auto')).toEqual(serial);
   expect(workers.some(url => url.includes('field-mtf.worker'))).toBe(true);
+});
+
+test('Field MTF uses the open design or a supplied model and rejects retired presets', async ({page}) => {
+  const model = JSON.parse(readFileSync(resolve('Examples/20260802_optimize_qcon_surf.json'), 'utf8'));
+  await page.goto('./', { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => typeof (window as any).coopt?.run === 'function' &&
+    typeof (window as any).__loadAllDataObjectIntoApp === 'function');
+  const results = await page.evaluate(async (model) => {
+    const host = window as any;
+    const api = host.coopt;
+    const request = {op:'mtf', ...api.catalog().operations.mtf};
+    const retired = await api.run({...request, example:'retired-preset'});
+    const missing = await api.run({op:'mtf'});
+    const explicit = await api.run({...request, model});
+    await host.__loadAllDataObjectIntoApp(model, { filename:'20260802_optimize_qcon_surf.json' });
+    const active = await api.run(request);
+    return {request, retired, missing, explicit, active};
+  }, model);
+  expect(results.request).not.toHaveProperty('example');
+  expect(results.retired.ok).toBe(false);
+  expect(results.retired.error).toMatch(/example/);
+  expect(results.missing.ok).toBe(false);
+  expect(results.missing.error).toMatch(/conditions/);
+  expect(results.explicit.ok, results.explicit.error).toBe(true);
+  expect(results.active.ok, results.active.error).toBe(true);
+  const rows = results.explicit.results[0].data.records;
+  expect(rows.map((row: any) => row.frequencyLpMm)).toEqual([10, 30]);
+  expect(rows.every((row: any) => row.imageHeightMm === 0 && Number.isFinite(row.sagittal) && Number.isFinite(row.tangential))).toBe(true);
+  expect(results.active.results[0].data.records).toEqual(rows);
 });

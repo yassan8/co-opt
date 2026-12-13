@@ -1,0 +1,21 @@
+{
+  "name": "co-opt-development",
+  "targets": {
+    "architecture": {
+      "executor": "nx:run-commands",
+      "options": {
+        "parallel": false,
+        "commands": [
+          "likec4 validate ../../documentation/architecture",
+          "likec4 build ../../documentation/architecture --output generated/likec4 --output-single-file --use-hash-history --no-build-webcomponent --title co-opt"
+        ]
+      }
+    },
+    "contracts": {
+      "command": "node contracts.mjs"
+    },
+    "console": {
+      "command": "node --import tsx console.mjs"
+    }
+  }
+}

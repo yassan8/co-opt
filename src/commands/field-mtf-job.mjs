@@ -1,21 +1,6 @@
 import { opticalWorkersEnabled } from '../shared/optical-worker-mode.ts';
 import { calculateFieldMtf, prepareFieldMtf } from '../../evaluation/field-mtf-batch.mjs';
 
-async function mtfInputs(step, activeModel, signal) {
-  if (step.example === undefined) return {model:step.model ?? activeModel(), conditions:step.conditions};
-  if (step.example !== 'z28-400' || step.model || step.conditions) {
-    throw Error('Expected z28-400 example or explicit model and conditions');
-  }
-  const read = async name => {
-    const url = import.meta.env.BASE_URL + 'examples/mtf-comparison/' + name + '.json';
-    const response = await fetch(url, {signal});
-    if (!response.ok) throw Error('Failed to load ' + name + ': ' + response.status);
-    return response.json();
-  };
-  const [model, conditions] = await Promise.all([read('model'),read('conditions')]);
-  return {model, conditions};
-}
-
 export async function runFieldMtf(step, activeModel, timeoutMs, {onMtfProgress, signal} = {}) {
   const abort = new AbortController();
   const cancel = () => abort.abort(new Error('MTF calculation cancelled'));
@@ -26,7 +11,8 @@ export async function runFieldMtf(step, activeModel, timeoutMs, {onMtfProgress, 
     if (signal?.aborted) cancel();
     abort.signal.throwIfAborted();
     onMtfProgress?.({completed:0,total:0});
-    const {model, conditions} = await mtfInputs(step, activeModel, abort.signal);
+    const {conditions} = step;
+    const model = step.model ?? activeModel();
     const configs = prepareFieldMtf(model, conditions);
     const fields = [];
     for (let configIndex = 0; configIndex < configs.length; configIndex++) {

@@ -1,0 +1,14 @@
+{
+  "name": "co-opt-development",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "check": "node check.mjs"
+  },
+  "devDependencies": {
+    "json-schema-to-typescript": "16.0.0",
+    "nx": "24.1.1",
+    "likec4": "1.61.1"
+  }
+}

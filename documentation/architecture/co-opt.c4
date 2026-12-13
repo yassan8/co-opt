@@ -1,0 +1,439 @@
+specification {
+  element client
+  element component
+  element planned
+  element source {
+    style { color indigo }
+  }
+  element task {
+    style { color blue }
+  }
+  element verified {
+    style { color green }
+  }
+  element review {
+    style { color amber }
+  }
+}
+
+model {
+  client user '利用者'
+  client script 'Python・PowerShell'
+  client codex 'Codex'
+
+  component current '確認済みの実装' {
+    description 'Web・Desktopと、開発版CLI・ローカルMCPの現在の経路。'
+    style { color slate }
+    component web 'Web・システムコンソール' {
+      technology 'React / Vite'
+      description 'src/commands/。MTFは条件と対象設計を指定し、設計を省略すると編集中のものを使う。結果JSONを保存できる。'
+    }
+    component desktop 'Desktop' {
+      technology 'Tauri IPC'
+      description 'src/desktop/ipc/、src-tauri/src/commands/'
+    }
+    component cli 'Windows CLI（開発版）' {
+      technology 'Node.js / Desktop'
+      description 'codex/co-opt-cli の tools/cli/。ジョブファイル、出力先、終了コードを扱う。'
+    }
+    component mcp 'MCP（ローカル）' {
+      description '保存設計の確認と波面RMS。ローカル作業版の integrations/local-mcp/。'
+    }
+    component saved '保存設計の波面API' {
+      technology 'TypeScript / Rust WASM'
+      description 'ローカル作業版の saved-design-wavefront.ts。条件と有効点数も返す。'
+    }
+    component wasm 'Web計算経路' {
+      technology 'TypeScript / Rust WASM'
+      description 'evaluation/、raytracing/、rust-wasm/'
+    }
+    component rust 'Desktop計算経路' {
+      technology 'Rust / Rayon / RustFFT'
+      description 'src-tauri/。rust-shared/ に一部の共有実装。'
+    }
+  }
+
+  planned target '共通APIへの移行方針' {
+    description '実行時に各入口から同じ光学計算を呼び出す。'
+    planned web '05 Web・コンソール' { description '光学コマンドやJSONを入力し、解析結果を画面で確認・保存する。' }
+    planned desktop '06 Desktop' { description 'apps/desktop/。Windows・MacのTauriアダプター。' }
+    planned cli '07 CLI' { description '複数モデルの一括処理。ジョブを読み、結果ファイルと終了コードを返す。' }
+    planned mcp '07 MCP' { description 'tools/mcp/。Codexのツール要求を共通APIに変換。' }
+    planned api '02 共通光学計算API' {
+      description '同じ入力条件と結果形式を共有。最初は波面RMSとMTF。'
+    }
+    planned cpu '03 CPU基準' {
+      technology 'Rust + Rayon / FP64'
+      description 'crates/co-opt-core/。精度比較の基準。'
+    }
+    planned gpu '04 GPU' {
+      technology 'CubeCL'
+      description 'crates/co-opt-gpu/。大量光線とFFTを候補に検証。'
+      planned cuda 'Windows / CUDA'
+      planned metal 'Mac / Metal'
+      planned webgpu 'ブラウザー / WebGPU'
+    }
+    planned tests '08 精度・速度の比較' {
+      description '同じモデルと条件で波面RMS・MTF・有効光線数・実行時間を比較。'
+    }
+    planned release '09 公開' {
+      description 'GitHub Actionsでビルドと配布を確認。'
+    }
+  }
+
+  client developer '開発者・Codex'
+
+  planned entry 'コマンドと実行方法の選び方' {
+    source draft 'AIによる下書き（任意）' {
+      description 'カタログから使う操作を示してJSONを依頼する。利用者が条件と操作を確認。'
+    }
+    source author '利用者が直接入力' {
+      description 'コマンドを手で書くか、保存した解析条件を再利用。'
+    }
+    task job '共通の解析ジョブ' {
+      description '操作名・モデル・構成・評価条件をJSONで明記。手作業でも再利用できるようにする。'
+    }
+    task console '05 システムコンソール' {
+      description '開いた設計に対して条件を指定。MTFなどの汎用コマンドで結果を確認・保存する。'
+    }
+    task batch '07 CLI' {
+      description 'PythonやPowerShellからモデルごとに起動。出力先を指定し、終了コードで成否を判定。'
+    }
+    task tool '07 MCP' {
+      description 'Codexから登録済みの操作を直接呼び出す。'
+    }
+    task api '02 共通光学計算API' {
+      description '各入口で同じ計算と条件を使う。'
+    }
+    verified result '結果と保存形式' {
+      description '条件・数値・単位・警告を含むJSONを保存。表は共通処理でCSVに変換する。'
+    }
+    draft -> job '確認後に使用'
+    author -> job
+    job -> console '対話'
+    job -> batch '外部から反復'
+    console -> api
+    batch -> api
+    tool -> api
+    api -> result
+  }
+
+  planned routing '00｜運用・Codexへの依頼先' {
+    source start 'やりたいことを1件依頼' {
+      description '目的、対象モデルと条件、完了の判断基準を伝える。'
+    }
+    task policy '01 開発方針' {
+      description '優先順位、共通仕様の変更、複数製品の設計判断、担当が不明な相談。'
+    }
+    task optics '02 光学計算・03 CPU・04 GPU' {
+      description '数値の意味や式は02。CPUの高速化は03。GPU実装は04。'
+    }
+    task product '05 Web・06 Desktop・07 MCP／CLI' {
+      description 'コンソールとWeb画面は05。Tauriは06。外部からの呼び出しは07。'
+    }
+    task checks '08 テスト・09 公開' {
+      description '比較基準・ベンチマーク自体の整備は08。公開作業や配布設定は09。'
+    }
+    verified finish '依頼したチャットで完結' {
+      description '必要な範囲を調査・変更・検証して結果を報告。共通の決定は開発方針と図に残す。'
+    }
+    start -> policy '全体判断・迷うとき'
+    start -> optics '計算'
+    start -> product '操作'
+    start -> checks '検証・配布'
+    policy -> finish
+    optics -> finish
+    product -> finish
+    checks -> finish
+  }
+
+  // ビルドを起動する条件。PR、公開、個別の診断は現状では別の経路。
+  component pipeline '現在のビルドと検証' {
+    description 'PRのWebビルド、Pagesの公開、手元の診断。'
+    style { color slate }
+    source pr 'main 向けPR' {
+      description 'dist/ だけの変更は除外。手動起動も可能。'
+    }
+    task vite 'Webビルド' {
+      technology 'ci.yml'
+      description 'ガラスデータ監査と分散テストの後、npm run build:check でViteビルド。'
+    }
+    source push 'main・master へのpush' {
+      description 'Pagesは手動起動にも対応。'
+    }
+    task bundle 'WASMとWebをビルド' {
+      technology 'pages.yml'
+      description 'ガラスデータ監査・分散テストの後、wasm-packとViteで再生成。'
+    }
+    verified pages 'GitHub Pages' {
+      description 'dist/ をアップロードしてWeb版を公開。'
+    }
+    source local '開発者が実行' {
+      description 'ローカルで対象に応じて検査を選択する。'
+    }
+    review diagnostics '個別の検証結果' {
+      description '型検査・Rustテスト・光学診断。PRの自動判定への接続が課題。'
+    }
+    task dev '開発用の検査' {
+      technology 'Nx / LikeC4 / Schemars'
+      description 'tools/development の check でC4検証、波面RMS型の生成と項目名の照合、コンソール一覧の検査。'
+    }
+    local -> dev 'npm --prefix tools/development run check'
+    pr -> dev 'development.yml（対象パスの変更時・手動でも実行可）'
+    pr -> vite
+    push -> bundle
+    bundle -> pages
+    local -> diagnostics 'npm run verify:software など'
+  }
+
+  // 実行時の呼び出し方向と、開発時に変更を届ける方向を別のビューで表す。
+  planned delivery '変更の自動反映案' {
+    description '変更の種類から再生成・ビルド・反映漏れの検出までをたどる。'
+    style { color green }
+    source algorithm '計算式の修正' {
+      description '例　波面RMSの計算を共通Rustコードで修正。'
+    }
+    source contract '機能・入出力の追加' {
+      description '例　RMSの結果に有効瞳点の割合を追加。公開先も指定。'
+    }
+    source interfaceChange '画面・操作の変更' {
+      description '例　解析グラフの軸や操作ボタンを変更。'
+    }
+    task recompile '計算核を再ビルド' {
+      technology 'Cargo / wasm-pack'
+      description '共通コードの変更をWASMとネイティブ版へ反映。'
+    }
+    task generate '定義から自動生成' {
+      description '型、入力検証用スキーマ、CLIヘルプ、MCPツール定義を更新。'
+    }
+    review integrate '画面と固有処理を実装' {
+      description '共通UIはWeb・Desktopで共有。専用の表示や処理は担当側で実装。'
+    }
+    task assemble '対象の入口を再構築' {
+      description '依存関係からWeb・Desktop・CLI・MCPの対象を選ぶ。'
+    }
+    verified gate '反映漏れ・数値差を検査' {
+      technology 'GitHub Actions'
+      description '生成差分、互換性、実行結果を照合。失敗時は公開を保留。'
+    }
+    algorithm -> recompile
+    contract -> generate
+    interfaceChange -> integrate
+    recompile -> assemble '計算バイナリ'
+    generate -> assemble '型と定義'
+    integrate -> assemble '操作と表示'
+    assemble -> gate '同じコミットから検証'
+  }
+
+  planned impact '変更の影響範囲を判定する案' {
+    source diff '変更ファイル' {
+      technology 'Git diff'
+      description 'PRの分岐元と対象コミットを比較。追加・移動・削除も含める。'
+    }
+    source graph '依存関係と公開先' {
+      technology 'Cargo metadata / npm'
+      description 'RustとJSの依存に、WASM・IPC・配布物を介する依存を明記して加える。'
+    }
+    task affected '影響を受ける入口を列挙' {
+      description '変更した部品を使う側へ順にたどり、該当する対象をすべて合わせる。'
+    }
+    task all '全入口で検証' {
+      description 'Web・Desktop・CLI・MCPを再構築。依存の見落としに備え、配布前にも全件実行。'
+    }
+    task subset '該当する入口で検証' {
+      description '共通画面はWebとDesktop。CLI専用ヘルプならCLIの表示を確認。'
+    }
+    task diagrams '設計資料を検証' {
+      technology 'LikeC4'
+      description '構成図の構文とビルドを確認。構造の変更時は図と実装の対応もレビューする。'
+    }
+    diff -> affected
+    graph -> affected
+    affected -> all '共通計算・契約・判定不能'
+    affected -> subset '特定できる局所変更'
+    affected -> diagrams '構成図・設計資料'
+  }
+
+  planned generation '契約の自動生成案' {
+    source types 'Rustの入出力型' {
+      description 'co-opt-core で値の型、単位、必須項目、範囲を定義。'
+    }
+    source catalog '解析機能の登録表' {
+      description '操作ID、説明、契約の版、対応する入口、実装との対応を記録。'
+    }
+    task schema '機能ごとのJSON Schema' {
+      technology 'Schemars + 生成スクリプト'
+      description '登録した入出力型から生成し、実際のJSON表現と照合する。'
+    }
+    task ui 'Web・Desktop' {
+      technology 'json-schema-to-typescript'
+      description '共有するTypeScript型を生成。入力値は実行時にも検証。'
+    }
+    task cli 'CLI' {
+      description '登録済みコマンドの引数、ヘルプ、入出力の仕様を生成。'
+    }
+    task mcp 'MCP' {
+      description '公開を指定した操作だけをツール一覧と入力スキーマに反映。'
+    }
+    types -> schema '型を抽出'
+    catalog -> schema '操作と公開先を指定'
+    schema -> ui
+    schema -> cli
+    schema -> mcp
+  }
+
+  planned quality '反映漏れを止める検証案' {
+    source change 'PRの変更を検出' {
+      technology 'GitHub Actions'
+      description '共通部分の変更と影響範囲が不明な変更は全入口を対象にする。'
+    }
+    task sync '定義と生成物' {
+      description '再生成差分、型、旧モデルの読込、必須項目と単位の互換性を確認。'
+    }
+    task smoke '各入口で実行' {
+      description 'Web・Desktopの操作、CLI実行、MCPの一覧と呼び出しを登録表と照合。'
+    }
+    task parity '光学結果の比較' {
+      description '同じモデル・条件でRMS、MTF、有効点数をFP64基準と事前の許容差で判定。'
+    }
+    task required '必須チェックを集約' {
+      description '対象ごとの実行と合否を確認。必要な結果が欠けた場合も保留。'
+    }
+    review blocked '差分をPRに返す' {
+      description '未対応の入口、条件、期待値と実測値を示し、修正後に再検証。'
+    }
+    verified release '配布候補を作成' {
+      description 'マージ後の版でも検証し、確認済みの成果物を対象別に配布。'
+    }
+    change -> sync
+    change -> smoke
+    change -> parity
+    sync -> required
+    smoke -> required
+    parity -> required
+    required -> blocked '不合格・未実行'
+    required -> release '合格・マージ後'
+  }
+
+  developer -> pipeline '現状'
+  developer -> delivery '導入案'
+
+  developer -> routing '依頼先を選ぶ'
+  user -> entry '実行方法を選ぶ'
+  user -> current.web 'コマンドまたはJSON'
+  script -> current.cli 'モデルと条件を指定'
+  codex -> current.mcp '設計確認・波面RMS'
+  current.mcp -> current.saved '保存JSONと条件'
+  current.web -> current.wasm '解析'
+  current.desktop -> current.rust 'ネイティブ解析'
+  current.cli -> current.desktop 'デスクトップ機能を利用する操作'
+
+  user -> target.web '対話して解析'
+  user -> target.desktop 'アプリで操作'
+  script -> target.cli '保存ジョブを一括実行'
+  codex -> target.mcp '自然言語から操作'
+  target.web -> target.api 'WASMバインディング'
+  target.desktop -> target.api 'Tauri IPC'
+  target.cli -> target.api '保存モデルと評価条件'
+  target.mcp -> target.api '構造化したツール入力'
+  target.api -> target.cpu '基準実装'
+  target.api -> target.gpu '対応する処理'
+  target.api -> target.gpu.cuda '実機で検証'
+  target.api -> target.gpu.metal '実機で検証'
+  target.api -> target.gpu.webgpu 'ブラウザーで検証'
+  target.cpu -> target.tests '基準値'
+  target.gpu -> target.tests '比較値'
+  target.tests -> target.release '環境別の検証結果'
+}
+
+views {
+  view index {
+    title '01｜開発方針'
+    description '利用時の計算経路と開発時の変更反映。各項目を開くと詳細に移動します。'
+    autoLayout LeftRight 84 44
+    include user, codex, developer, script
+    include entry with { navigateTo commands }
+    include routing with { navigateTo instructions }
+    include current with { navigateTo implemented }
+    include target with { navigateTo commonApi }
+    include pipeline with { navigateTo ciToday }
+    include delivery with { navigateTo changeFlow }
+  }
+  view implemented {
+    title '実装を確認した入口と計算経路'
+    description 'Web、Desktop、開発版CLI、ローカルMCPの実装範囲。'
+    autoLayout LeftRight
+    include user, codex, script, current.*
+  }
+  view commonApi {
+    title '移行方針｜入口を共通光学計算APIへ接続'
+    description '実行時の呼び出し方向。共通APIから計算エンジンの詳細を開けます。'
+    autoLayout LeftRight
+    include user, codex, script, target.web, target.desktop, target.cli, target.mcp, target.api, target.cpu, target.gpu
+    include target.api with { navigateTo engines }
+    include target.cli with { navigateTo commands }
+    include target.web with { navigateTo commands }
+  }
+  view commands of entry {
+    title '移行案｜コンソール・CLI・MCPの使い分け'
+    description 'AIは任意の下書き支援。現行WebはJSONの実行と保存に対応。各入口でのジョブ共通化と汎用CSV変換は今後の案。'
+    autoLayout TopBottom 48 32
+    include *
+    include api with { navigateTo commonApi }
+  }
+  view instructions of routing {
+    title '00｜運用・Codexへの依頼先'
+    description '00は参照用。相談・設計判断は01へ、担当が明確なら02〜09へ直接依頼。通常の動作確認も依頼先で行います。'
+    autoLayout LeftRight 64 38
+    include *
+    include finish with { navigateTo ciToday }
+  }
+  view engines {
+    title '移行方針｜CPU・GPUと配布前の検証'
+    description 'FP64基準とGPU候補を比較。08から自動検証の詳細を開けます。'
+    autoLayout LeftRight
+    include target.api, target.cpu, target.gpu, target.gpu.*, target.tests, target.release
+    include target.tests with { navigateTo checks }
+  }
+  view ciToday of pipeline {
+    title '現状｜GitHub Actionsとローカルの開発ツール'
+    description '現行のGitHub Actionsと手元の診断。PRから光学診断までをつなぐのは今後の作業です。'
+    autoLayout LeftRight 72 42
+    include *
+    include diagnostics with { navigateTo checks }
+    include dev with { navigateTo contracts }
+  }
+  view changeFlow of delivery {
+    title '開発案｜機能追加・修正を各入口に反映'
+    description '変更は該当する列を組み合わせて進めます。新規解析では計算実装・入出力定義・必要な画面をそろえます。'
+    autoLayout TopBottom 54 36
+    include *
+    include generate with { navigateTo contracts }
+    include gate with { navigateTo checks }
+    include assemble with { navigateTo affectedTargets }
+  }
+  view affectedTargets of impact {
+    title '開発案｜変更から検証対象を決める'
+    description 'まず全入口を検証し、依存関係が確認できた範囲で対象を絞ります。影響が不明なら全入口に戻します。'
+    autoLayout TopBottom 68 48
+    include *
+    include affected with { navigateTo changeFlow }
+    include all with { navigateTo checks }
+    include subset with { navigateTo checks }
+  }
+  view contracts of generation {
+    title '開発案｜共通の定義から型と操作一覧を生成'
+    description '入出力型と公開先の登録を起点にします。新しい計算や専用グラフの実装は開発者が担当します。'
+    autoLayout TopBottom 60 38
+    include *
+    include schema with { navigateTo changeFlow }
+  }
+  view checks of quality {
+    title '開発案｜反映漏れと数値差を公開前に検出'
+    description '計算変更を例にした必須チェック。独立した検証を並列に実行し、結果を一つに集約します。'
+    autoLayout TopBottom 56 34
+    include *
+    include sync with { navigateTo contracts }
+    include change with { navigateTo changeFlow }
+  }
+}

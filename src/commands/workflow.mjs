@@ -53,7 +53,7 @@ function edit(project, patch) {
 export async function runWorkflow(job, options) {
   const timeout = job.timeoutMs ?? timeoutDefault;
   if (!Number.isFinite(timeout) || timeout <= 0) throw new Error('Invalid timeoutMs');
-  if (job.model || job.steps.some(step => step.op !== 'mtf' || (!step.model && !step.example))) {
+  if (job.model || job.steps.some(step => step.op !== 'mtf' || !step.model)) {
     await until(()=>window.__loadAllDataObjectIntoApp && window.loadSystemConfigurations && window.__cooptConsoleCommand, 'co-opt application', timeout);
   }
   if (job.model) await load(job.model);

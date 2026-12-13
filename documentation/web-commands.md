@@ -31,15 +31,28 @@ Web版のシステムコンソールの「コマンド」には、光学コマ�
 
 実行できた場合、`results[0].data` に元と候補の値（`before`・`after`）、要件別の合否（`checks`）、総合判定（`passed`）が入ります。合格した候補は `candidateConfiguration.id` で開けます。実行直後は元の構成が選択されています。改善が得られなかった場合は `passed: false`、`candidateConfiguration: null` です。入力条件や処方の不備は `ok: false` と `error` で返ります。
 
-## 最初のMTF比較
+## 任意の設計でMTFを計算する
+
+開いている設計に対して `mtf` と `conditions` を指定します。例では構成ID 1、焦点距離50 mm、波長550 nmの軸上で、10・30 lp/mmの回折MTFを計算します。構成ID・焦点距離は対象の構成に合わせてください。焦点距離は像高を画角に変換するための値で、処方を変更しません。
 
 ```json
-{"op":"mtf","example":"z28-400"}
+{
+  "op": "mtf",
+  "conditions": {
+    "configurations": [{"id": 1, "focalLengthMm": 50}],
+    "frequenciesLpMm": [10, 30],
+    "methods": ["diffraction"],
+    "spectra": [550],
+    "sampling": [{"grid": 33, "imageHeightsMm": [0]}]
+  }
+}
 ```
 
-実行中は像高の計算点の完了数と総数が表示されます。この例では広角端と望遠端の合計226点です。途中で止めるときは「キャンセル」を押します。完了すると結果欄に全1,808行が入ります。
+画面の設計を切り替えずに別の設計を計算する場合は、同じステップに `model` として保存済みのco-optプロジェクト全体を指定します。旧 `example` 指定は受け付けません。省略した評価条件を補う機能はありません。
 
-CLIと同じ WO 2023/090050 A1 実施例1の保存処方（Git `44d463c3`、半開口修正前）と条件を使います。編集中の設計を切り替えずに、ブラウザーのWeb Workerが全点を再計算します。`results[0].data.records` の各行は構成ID、像高（mm）、画角（度）、計算法、スペクトル、瞳分割、周波数（lp/mm）、sagittal・tangential の無次元MTFです。任意の処方では `example` の代わりに `model` と `conditions` をこのステップに指定します。`model` を省略するとアクティブな設計を使います。波長条件は nm、解決後の個別スペクトル線は µm です。
+`configurations` には構成ごとのIDと焦点距離、`imageHeightsMm` には評価したい像高（mm）を追加できます。`methods` は `geometric` と `diffraction`、`spectra` は波長（nm）または設計の光源を使う `"source"` です。`grid` は17以上の整数です。実行中は計算点の進捗を表示し、「キャンセル」で中断できます。
+
+`results[0].data.records` の各行は構成ID、像高（mm）、画角（度）、計算法、スペクトル、瞳分割、周波数（lp/mm）、sagittal・tangential の無次元MTFです。解決後の個別スペクトル線は µm です。
 
 ## Codex・Claudeなどから使う
 
@@ -61,7 +74,9 @@ const report = await window.coopt.run({
 時間のかかる計算では、ブラウザー操作の待ち時間をまたいで受け取れます。
 
 ```js
-const {id} = window.coopt.submit({op:'mtf',example:'z28-400'});
+const {conditions} = window.coopt.catalog().operations.mtf;
+// 開いている設計の構成IDと焦点距離に合わせて条件を編集します。
+const {id} = window.coopt.submit({op:'mtf', conditions});
 window.coopt.status(id);  // pending / complete / failed
 const response = window.coopt.take(id);  // 完了後に一度取得
 ```
@@ -76,6 +91,7 @@ const response = window.coopt.take(id);  // 完了後に一度取得
 | --- | --- |
 | command / configure / operand | `text` でシステムコンソールを実行、`id` で構成切り替え、`name` と `parameters` でオペランドの値を取得 |
 | edit / save | `patch` にJSON Pointerの add・replace・remove・test を指定。save は保存可能な統合プロジェクトJSONを返す |
+| mtf | ステップに `conditions` を指定。`model` を省略すると開いている設計を使用。像高・周波数別のMTFを返す |
 | compute / analyze / optimize | compute は計算器IDとパラメータから数値を返す。analyze は解析IDの通常画面で計算し、数値系列・表・計算応答を返す。optimize はV／Sを含む現行設計で実行し、続けてsaveで結果を取得 |
 | view / controls / set / click / key / pointer / wait / read | 同一ジョブ内でビューを開き、操作できる項目を調べて操作。read は表・系列、`images:true` で画像も取得 |
 | import / export / file | import は `name` と `text` または `base64` でJSON・ZMX・OTXを取り込み。export の `format` は json、zmx、solid-stl、surface-stl、fcstd。file は画面の入力へ `inputs` 内の名前付きファイル（name、base64、任意のtype）を渡す |

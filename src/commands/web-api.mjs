@@ -10,7 +10,11 @@ const operations = {
   edit: {patch:[{op:'test',path:'/configurations/activeConfigId',value:1}]},
   operand: {name:'EFL',parameters:{param3:'Y'}}, compute: {name:'opd-rms',parameters:{objectIndex:0,wavelengthUm:0.55,gridSize:33}},
   analyze: {name:'spot-diagram',options:[]}, optimize: {options:[]},
-  mtf: {example:'z28-400'}, view: {name:'main'}, controls: {}, read: {},
+  mtf: {conditions:{
+    configurations:[{id:1,focalLengthMm:50}], frequenciesLpMm:[10,30],
+    methods:['diffraction'], spectra:[550], sampling:[{grid:33,imageHeightsMm:[0]}],
+  }},
+  view: {name:'main'}, controls: {}, read: {},
   set: {target:{label:'…'},value:1}, click: {target:'#…'}, key: {target:'#…',key:'Enter'},
   pointer: {target:'canvas',event:'pointerdown',properties:{clientX:0,clientY:0}},
   file: {target:'input[type=file]',input:'design'}, wait: {target:'#…',enabled:true},
@@ -46,6 +50,12 @@ export function run(request, options = {}) {
     if (!Array.isArray(job?.steps) || !job.steps.length) throw Error('Expected a nonempty steps array');
     for (const step of job.steps) {
       if (!step || !Object.hasOwn(operations,step.op)) throw Error('Unknown Web operation: ' + step?.op);
+      if (step.op === 'mtf') {
+        if (Object.hasOwn(step, 'example')) throw Error('MTF no longer supports "example". Supply "conditions" for the current design or include "model".');
+        if (!step.conditions || typeof step.conditions !== 'object' || Array.isArray(step.conditions)) {
+          throw Error('MTF requires "conditions". See the mtf entry in the command catalog.');
+        }
+      }
       if (step.op === 'design-intent') validateDesignStep(step);
     }
   } catch (error) { return Promise.resolve({version:1,ok:false,error:String(error?.message ?? error)}); }
