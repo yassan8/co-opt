@@ -26,6 +26,8 @@
     "build": "vite build",
     "build:pages": "vite build",
     "build:desktop-ui": "vite build --mode desktop --outDir dist-desktop",
+    "package:tools": "node scripts/release/pack-tools.mjs",
+    "verify:package": "node scripts/release/check-tools.mjs",
     "verify:desktop": "node diagnostics/ci/desktop.mjs",
     "build:desktop": "tauri build",
     "build:check": "vite build",

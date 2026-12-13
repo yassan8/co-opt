@@ -8,7 +8,8 @@ function workflow(file) {
 }
 
 function checkPaths(ci, pages) {
-  const { verified, pages: publish, web, ...others } = ci.jobs;
+  const { verified, pages: publish, web, assemble, release, ...others } = ci.jobs;
+  assert.ok(assemble && release);
   const expected = ['web', ...Object.keys(others)].sort();
   for (const id of ['web', 'native', 'types', 'development', 'wasm', 'desktop']) assert.ok(expected.includes(id));
   assert.equal(verified.name, 'Co-opt verification');
@@ -65,14 +66,58 @@ test('both supported desktop packages must run the same checked WASM and real We
   assert.equal(desktop.uses, './.github/workflows/desktop.yml');
   assert.equal(desktop.needs, 'wasm');
   assert.equal(web.needs, 'wasm');
-  assert.deepEqual(web.steps.find(s => s.uses === './.github/actions/optics').with, desktop.with);
+  const { capture, ...restore } = desktop.with;
+  assert.deepEqual(web.steps.find(s => s.uses === './.github/actions/optics').with, restore);
+  assert.equal(capture, "${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) }}");
   const job = workflow('desktop').jobs.build;
   assert.deepEqual(job.strategy.matrix.include.map(x => x.platform), ['windows-x64', 'macos-arm64']);
   assert.equal(job['runs-on'], '${{ matrix.runner }}');
   assert.equal(job.strategy['fail-fast'], false);
   assert.ok(!job['continue-on-error'] && !job.steps.some(s => s['continue-on-error']));
   assert.ok(job.steps.some(s => s.uses === './.github/actions/optics'));
-  for (const check of ['build:desktop', 'check-desktop', 'verify:desktop', 'stage-desktop.mjs']) {
+  for (const check of ['build:desktop', 'check-desktop', 'verify:desktop', 'stage-desktop.mjs', 'package:tools', 'verify:package', 'release/record.mjs']) {
     assert.ok(job.steps.some(s => !s.if && s.run?.includes(check)), check);
+  }
+});
+
+function validateDistribution(ci, desktop) {
+  const { assemble, release } = ci.jobs;
+  assert.equal(ci.permissions.contents, 'read');
+  assert.deepEqual(ci.on.push.tags, ['v*']);
+  assert.deepEqual(assemble.needs, ['verified', 'wasm']);
+  assert.equal(assemble.permissions.contents, 'read');
+  assert.match(assemble.if, /needs\.verified\.result == 'success'/);
+  assert.match(assemble.if, /github\.event_name == 'workflow_dispatch'/);
+  assert.deepEqual(release.needs, ['verified', 'assemble']);
+  assert.equal(release.if, "github.repository == 'yassan8/co-opt' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.verified.result == 'success' && needs.assemble.result == 'success'");
+  assert.deepEqual(Object.keys(ci.jobs).filter(id => ci.jobs[id].permissions?.contents === 'write'), ['release']);
+  const prepare = desktop.jobs.build.steps;
+  const kit = prepare.find(step => step.uses?.startsWith('actions/upload-artifact@'));
+  assert.ok(prepare.findIndex(step => step.run?.includes('verify:package')) < prepare.indexOf(kit));
+  assert.equal(kit.if, 'inputs.capture');
+  for (const up of [kit, assemble.steps.at(-1)]) {
+    assert.equal(up.with['retention-days'], 1);
+    assert.equal(up.with['if-no-files-found'], 'error');
+  }
+  const download = release.steps.find(step => step.uses?.startsWith('actions/download-artifact@'));
+  assert.equal(download.with.name, assemble.steps.at(-1).with.name);
+  assert.equal(download.with['digest-mismatch'], 'error');
+  assert.equal(release.steps.at(-1).env.EXPECTED_CHECKSUM, '${{ needs.assemble.outputs.checksum }}');
+  assert.equal(release.steps.at(-1).run, 'node scripts/release/publish.mjs');
+  assert.deepEqual(release.steps.filter(s => s.env?.GH_TOKEN), [release.steps.at(-1)]);
+}
+
+test('manual builds can assemble assets but only gated version tags can publish', () => {
+  const desktop = workflow('desktop');
+  validateDistribution(workflow('ci'), desktop);
+  for (const change of [
+    ci => { ci.jobs.assemble.permissions.contents = 'write'; },
+    ci => { ci.jobs.release.if = 'always()'; },
+    ci => { ci.jobs.release.needs.pop(); },
+    ci => { ci.jobs.release.steps.at(-1).env.EXPECTED_CHECKSUM = 'untrusted'; },
+  ]) {
+    const ci = workflow('ci');
+    change(ci);
+    assert.throws(() => validateDistribution(ci, desktop), assert.AssertionError);
   }
 });

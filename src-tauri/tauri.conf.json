@@ -5,7 +5,7 @@
   "identifier": "com.coopt.pro",
   "build": {
     "beforeDevCommand": "npm run dev",
-    "beforeBuildCommand": "npm run build:desktop-ui",
+    "beforeBuildCommand": "npm run build:desktop-ui && node scripts/release/native-notices.mjs",
     "devUrl": "http://127.0.0.1:5176/co-opt/",
     "frontendDist": "../dist-desktop"
   },

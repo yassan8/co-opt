@@ -6,7 +6,7 @@
 
 *[「光学系、光学機器及び光学系の製造方法」](https://patents.google.com/patent/WO2023090050A1/ja)（WO 2023/090050 A1、実施例1）。広角端（28.9 mm、F4.12）の断面図で、8つの視野を色分けしています。*
 
-**[co-opt を開く](https://yassan8.github.io/co-opt/)** · [ダウンロード](https://yassan8.github.io/co-opt/download/?lang=ja) · [日本語マニュアル](https://yassan8.github.io/co-opt/manual/ja/index.html) · [解説動画](https://youtu.be/bw_j1Rkr2t0) · [English](README.md) · [CLI・MCP](documentation/local-analysis.md)
+**[co-opt を開く](https://yassan8.github.io/co-opt/)** · [ダウンロード](https://yassan8.github.io/co-opt/download/?lang=ja) · [日本語マニュアル](https://yassan8.github.io/co-opt/manual/ja/index.html) · [解説動画](https://youtu.be/bw_j1Rkr2t0) · [English](README.md) · [CLI・MCP](documentation/local-analysis.md) · [配布手順](documentation/distribution.md)
 
 ## ズームレンズを動かしてみる
 
@@ -53,7 +53,7 @@
 
 組込みは [RefractiveIndex.INFO v2026-05-24](https://github.com/polyanskiy/refractiveindex.info-database/tree/aa6abb827d852dac62e30a3add14a4bf1b49c176) の6社1,609件と溶融石英です。上流の [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/deed.ja) は提供者が処分できる権利に適用されます。メーカーの原資料、利用者の取込データ、商標などの条件は個別に確認してください。[第三者表示](public/legal/third-party.txt)も参照してください。
 
-Node.js 22 で `npm ci` を実行すると固定版を検証・生成します。取得済みの公式ZIPを使う場合は先に環境変数 `RII_ZIP` に絶対パスを設定します。Git 環境では `npm run glass:audit`、`npm run test:glass`、`npm run build:pages` で確認します。ガラスの計算中に上流への接続は不要です。
+Node.js 24 で `npm ci` を実行すると固定版を検証・生成します。取得済みの公式ZIPを使う場合は先に環境変数 `RII_ZIP` に絶対パスを設定します。Git 環境では `npm run glass:audit`、`npm run test:glass`、`npm run build:pages` で確認します。ガラスの計算中に上流への接続は不要です。
 
 ## ライセンス
 

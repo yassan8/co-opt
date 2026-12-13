@@ -1,17 +1,6 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
-import { appendFileSync, copyFileSync, mkdirSync, readFileSync } from 'node:fs';
-
-const files = ['package.json', 'surface_origins.js', 'surface_origins_bg.wasm'];
-function digest(dir) {
-  const hash = createHash('sha256');
-  for (const name of files) {
-    const data = readFileSync(dir + '/' + name);
-    assert.ok(data.length, name + ' is empty');
-    hash.update(name + ':' + data.length + ':').update(data);
-  }
-  return hash.digest('hex');
-}
+import { files, opticsDigest as digest } from './optics-digest.mjs';
+import { appendFileSync, copyFileSync, mkdirSync } from 'node:fs';
 
 const source = 'rust-wasm/pkg';
 const target = 'public/rust-wasm/pkg';

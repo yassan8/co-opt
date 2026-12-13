@@ -71,7 +71,7 @@ LikeC4の「08・09｜検証と公開の自動化」（`automationFlow`）は、
 | 3 | 07 CLI・MCP | 導入済み。保存した設計を共通APIで処理し、CLIとMCPの結果を照合する。 |
 | 4 | 06 Desktop | 導入済み。Windows x64とMac（Apple Silicon）の実行ファイルを作り、両OSでWebViewとRustの計算を検証する。 |
 | 5 | 05 Web | 導入済み。ヘルプから[ダウンロード](https://yassan8.github.io/co-opt/download/?lang=ja)へ進み、対応OS・利用方法・安定版の配布物を確認する。 |
-| 6 | 09 配布 | リリース用タグを基準に配布物と検証用ハッシュをGitHub Releasesにまとめる。 |
+| 6 | 09 配布 | 導入済み。手動実行で配布物を検査し、正式な版タグでGitHub Releasesへ自動配布する。 |
 
 通常の開発でリリース用タグを自動発行しない。公開リポジトリの標準ランナーと手元のツールを使い、有料の署名・公証や外部AI契約は検証の前提にしない。個別の案件ファイルは公開テストに入れない。
 
@@ -79,7 +79,7 @@ LikeC4の「08・09｜検証と公開の自動化」（`automationFlow`）は、
 
 ### 現状
 
-[CI](../../.github/workflows/ci.yml) は `codex/**`・`main` へのpush、main宛てのPR、マージキュー、手動実行で起動する。[08の回帰試験](../../diagnostics/ci/README.md)、Rust、ガラス、実ブラウザー、構成・契約検査を実行し、`Co-opt verification` に集約する。構成図は `npm --prefix tools/development run check` で生成した後に `npm run verify:diagrams` で全ビューの表題と描画をオフラインで確認する。失敗、キャンセル、必須ジョブのスキップをすべて不合格として扱う。
+[CI](../../.github/workflows/ci.yml) は `codex/**`・`main` へのpush、main宛てのPR、マージキュー、手動実行、`v` で始まるタグへのpushで起動する。[08の回帰試験](../../diagnostics/ci/README.md)、Rust、ガラス、実ブラウザー、構成・契約検査を実行し、`Co-opt verification` に集約する。構成図は `npm --prefix tools/development run check` で生成した後に `npm run verify:diagrams` で全ビューの表題と描画をオフラインで確認する。失敗、キャンセル、必須ジョブのスキップをすべて不合格として扱う。
 
 [Desktop](../../.github/workflows/desktop.yml) はWindows x64のNSISインストーラーとMac arm64のアプリZIPを作る。Webと同じ実行で生成したWASM、JS、パッケージ定義のSHA-256を照合する。Desktopは専用のルートパスを使い、表と圧縮用のライブラリも同梱する。外部通信を遮断したブラウザーでも保存モデルを検証し、Desktopからの外部HTTP要求を検出する。Macはアドホック署名のみ。Windowsの証明書署名とAppleのDeveloper ID署名・公証は保留。
 
@@ -88,6 +88,17 @@ LikeC4の「08・09｜検証と公開の自動化」（`automationFlow`）は、
 [Pages](../../.github/workflows/pages.yml) は合格したmainへのpushからのみ呼び出す。同じ実行で検査した `dist/` をそのまま渡す。mainの先頭が変わっていたら公開を中止する。公開後はWeb本体とダウンロード画面のHTML、WASMのSHA-256を実際の配信URLで再確認する。公開後の照合失敗は通知され、復旧は前の正常な変更を基に再検証する。
 
 [配布画面](https://yassan8.github.io/co-opt/download/?lang=ja) は編集画面と独立したページ。GitHub Releasesの最新安定版に、Windows x64とMac arm64のDesktopおよびCLI・MCP、SHA-256一覧がそろっている場合だけ、選択したOS用のダウンロード先を表示する。未公開・情報の欠落・取得失敗時はWeb版とソースからの実行手順を案内する。設計データをGitHubに送る処理はない。
+
+### 09 配布の条件
+
+| きっかけ | 合格後の処理 |
+| --- | --- |
+| 開発ブランチ・PR・マージキュー | WebとDesktopを検査し、各OSでNode.js同梱のZIPを展開してCLI・MCPを試験する。 |
+| mainへのpush | 検証済みのWebをPagesへ配信する。正式版のタグは作成しない。 |
+| CIの手動実行 | Desktop 2点、CLI・MCP 2点、SHA256SUMS.txtを1日だけ保存する。Webの更新もリリースの作成も行わない。 |
+| 正式な版タグのpush | 同じコミットのmain CIが合格済みで、タグと製品バージョンが一致する場合に限り、GitHub Releasesの下書きへ添付する。全ファイルとタグを再照合してから公開する。 |
+
+[配布手順と障害時の確認](../distribution.md)に沿い、手動検証と正式版の指定を分ける。公式のMac配布対象はApple Siliconのみ。認証用の秘密鍵やAIのAPIキーは不要。
 
 [mainの保護ルール](https://github.com/yassan8/co-opt/rules/29418354) に設定した必須ステータスはGitHub Actionsの `Co-opt verification`。通常は `codex/...` の変更をpushし、検査完了後、同じコミットを早送りするかPRで統合する。Web・Desktop・CLI・MCPの数値を固定モデルの同じ基準で照合する。
 
@@ -142,7 +153,7 @@ Codexでは、以下の担当番号とフォルダを入口に変更範囲を決
 | 06 Desktop | `src/desktop/`、`src-tauri/` | `apps/desktop/` |
 | 07 MCP・CLI | `tools/cli/`、`tools/mcp/`、`tools/local/` | `src/analysis/` と操作定義を共有 |
 | 08 テスト | `tests/`、`diagnostics/`、`Examples/` | 既存位置を使い、公開可能な照合ケースを追加 |
-| 09 公開 | `.github/workflows/`、`public/`、`dist/` | 配布設定と生成物を明確にし、Pagesの変更は独立して検証 |
+| 09 公開 | `.github/workflows/`、`scripts/release/`、`src/distribution/` | 配布名と受入条件を共通化し、Pagesと版タグの公開経路を個別に検証 |
 
 ### 移行順
 

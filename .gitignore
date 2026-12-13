@@ -63,4 +63,6 @@ co-opt-personal-glass*.json
 /.tmp/optics/
 /.tmp/packages/
 /.tmp/verify-packages/
+/.tmp/incoming/
+/.tmp/release/
 /.tmp/software-validation/

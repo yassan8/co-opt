@@ -1,0 +1,34 @@
+// Reopen the ZIP using the OS archive tool and run both transports with the
+// extracted executable, including paths containing spaces and non-ASCII text.
+import { execFileSync } from 'node:child_process';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, readFileSync } from 'node:fs';
+import { resolve, join } from 'node:path';
+import { assetsFor } from '../../src/distribution/assets.mjs';
+import { platform, version, staging } from './settings.mjs';
+import { reference } from '../../diagnostics/ci/references.mjs';
+
+const win = process.platform === 'win32';
+const archive = join(staging, assetsFor(version, platform).tools);
+mkdirSync('.tmp/verify-packages', {recursive: true});
+const folder = mkdtempSync(resolve('.tmp/verify-packages/co-opt 試験 '));
+if (win) execFileSync('tar.exe', ['-xf', archive, '-C', folder]);
+else execFileSync('ditto', ['-x', '-k', archive, folder]);
+const cwd = join(folder, 'co-opt-cli-mcp');
+const runtime = join(cwd, 'runtime', win ? 'node.exe' : 'node');
+const entry = join(cwd, 'engine/ts/raytracing/main.mjs');
+for (const name of ['package.json', 'surface_origins.js', 'surface_origins_bg.wasm']) {
+  assert.ok(readFileSync('rust-wasm/pkg/' + name).equals(readFileSync(join(cwd, 'engine/pkg', name))), name);
+}
+const opts = { cwd, encoding: 'utf8', timeout: 120000, windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'] };
+assert.equal(execFileSync(runtime, [entry, '--version'], opts).trim(), version);
+const args = ['inspect', '--model', 'examples/model.json'];
+const inspected = win
+  ? execFileSync(process.env.ComSpec, ['/d', '/c', 'co-opt.cmd', ...args], opts)
+  : execFileSync(join(cwd, 'co-opt'), args, opts);
+assert.equal(JSON.parse(inspected).documentSha256, reference.modelSha256);
+execFileSync(process.execPath, ['--test', 'tests/local-api.test.mjs'], {
+  env: { ...process.env, COOPT_LOCAL_RUNTIME: runtime, COOPT_LOCAL_ENTRY: entry },
+  stdio: 'inherit', timeout: 360000, windowsHide: true,
+});
+console.log('Extracted CLI, MCP stdio and numerical comparison passed on ' + platform);

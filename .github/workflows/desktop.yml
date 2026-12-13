@@ -3,6 +3,9 @@ name: Desktop
 on:
   workflow_call:
     inputs:
+      capture:
+        type: boolean
+        required: true
       artifact:
         required: true
         type: string
@@ -47,7 +50,7 @@ jobs:
         run: |
           node -e "require('node:assert/strict').equal((process.platform === 'darwin' ? 'macos' : 'windows') + '-' + process.arch, process.env.COOPT_PLATFORM)"
           echo "rust=$(rustc --version | cut -d ' ' -f2)" >> "$GITHUB_ENV"
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6.1.0
         with:
           path: |
             src-tauri/target/release/deps
@@ -55,6 +58,10 @@ jobs:
             src-tauri/target/release/build
           key: desktop-v1-${{ matrix.platform }}-${{ env.rust }}-${{ hashFiles('src-tauri/Cargo.lock', 'src-tauri/Cargo.toml') }}
       - run: npm ci --no-audit --no-fund
+      - name: Package CLI and MCP with their Node runtime
+        run: npm run package:tools
+      - name: Extract the kit and verify its launcher, CLI and stdio MCP
+        run: npm run verify:package
       - name: Build the desktop application
         run: npm run build:desktop -- --ci --bundles ${{ matrix.bundle }} -- --locked
       - run: node diagnostics/ci/optics-package.mjs check-desktop
@@ -62,3 +69,13 @@ jobs:
         run: npm run verify:desktop
       - name: Validate and stage the desktop package
         run: node scripts/stage-desktop.mjs
+      - name: Record package hashes, optical engine and source revision
+        run: node scripts/release/record.mjs
+      - uses: actions/upload-artifact@v7.0.2
+        if: inputs.capture
+        with:
+          name: kit-${{ github.run_attempt }}-${{ matrix.platform }}
+          path: .tmp/packages/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1

@@ -47,7 +47,7 @@ jobs:
           [[ "$ARTIFACT" =~ ^github-pages-[0-9]+$ ]]
           [[ "$HTML" =~ ^[a-f0-9]{64}$ && "$DOWNLOAD" =~ ^[a-f0-9]{64}$ && "$WASM" =~ ^[a-f0-9]{64}$ ]]
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
-      - uses: actions/deploy-pages@v4
+      - uses: actions/deploy-pages@v5.0.1
         id: deployment
         with:
           artifact_name: ${{ inputs.artifact }}

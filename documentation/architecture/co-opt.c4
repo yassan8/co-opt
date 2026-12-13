@@ -81,7 +81,7 @@ model {
       description '同じモデルと条件で波面RMS・MTF・有効光線数・実行時間を比較。'
     }
     planned release '09 公開' {
-      description 'GitHub Actionsでビルドと配布を確認。'
+      description '現在の自動検査と配布条件を、将来の共通Rust実装にも適用。'
     }
   }
 
@@ -155,8 +155,8 @@ model {
   component pipeline '現在のビルドと検証' {
     description '開発ブランチとmainで同じ検査を実施。合格後にmainの成果物を配信。'
     style { color slate }
-    source pr 'PR・開発ブランチ・main' {
-      description 'PR、マージキュー、codex配下とmainへのpush、手動検証。'
+    source pr '変更・手動検証・版指定' {
+      description 'PR、マージキュー、codex配下とmainへのpush、手動実行、vで始まるタグ。'
     }
     task vite 'Webビルド' {
       technology 'ci.yml'
@@ -171,6 +171,13 @@ model {
     }
     verified pages 'GitHub Pages' {
       description '配信後にWeb本体、ダウンロード画面、WASMのSHA-256を照合。'
+    }
+    task kits '4ファイルとSHA-256一覧' {
+      technology 'ci.yml / scripts/release/'
+      description '手動実行と版タグで作成。同じ実行回のWindows x64とMac arm64について、コミット・光学エンジン・各ファイルを照合。'
+    }
+    verified publish 'GitHub Releases' {
+      description '版タグの指すコミットがmainで合格済みか確認。下書きに添付し再照合して公開。既存の版は上書きしない。'
     }
     source local '開発者が実行' {
       description 'ローカルで対象に応じて検査を選択する。'
@@ -195,7 +202,7 @@ model {
       description 'WindowsはNSIS、MacはApple Silicon用アプリのZIP。外部通信の検出、Rust IPCとWebViewの数値試験。'
     }
     task parity 'Web・Desktop・CLI・MCPを照合' {
-      description 'CLIとMCPを起動し同一結果を確認。Webを含む各入口で同じ波面4条件とMTF 96値を照合。'
+      description 'Node.js同梱ZIPを各OSで展開。CLIとMCPを起動し、WebとDesktopでも同じ波面4条件とMTF 96値を照合。'
     }
     task typecheck '型検査とテストの判定' {
       description '診断の内容と件数を比較。新規のエラー・試験の欠落を検出。'
@@ -217,6 +224,8 @@ model {
     typecheck -> gate
     gate -> bundle 'main合格'
     bundle -> pages
+    gate -> kits '手動・版タグで合格'
+    kits -> publish '正式な版タグのみ'
     local -> diagnostics 'npm run verify:software など'
   }
 
@@ -383,9 +392,12 @@ model {
       technology 'GitHub Pages'
       description 'mainで検証したWebビルドをそのまま配信し、公開URLを再確認。'
     }
+    task prepare '配布物を照合' {
+      description '両OSのDesktopとCLI・MCPをそろえ、SHA-256一覧を作成。手動試験はここで終了。'
+    }
     verified release '版ごとのダウンロード' {
       technology 'GitHub Releases'
-      description 'リリース用タグで同一版の配布物とSHA-256を掲載。Webから案内。有料の署名と公証は保留。'
+      description 'mainで合格済みの版をタグで指定。下書きで照合後、公開してWebから案内。有料の署名と公証は保留。'
     }
     commit -> contracts
     commit -> physics
@@ -399,7 +411,8 @@ model {
     compare -> decision
     decision -> stop '失敗・未実行'
     decision -> pages 'main合格'
-    decision -> release '版指定・合格'
+    decision -> prepare '手動・版タグで合格'
+    prepare -> release '版タグのみ'
   }
 
   component roadmap '導入の優先順位' {
@@ -409,7 +422,7 @@ model {
     task adapters '③ 07 CLI・MCP（導入済み）' { description '保存モデルと条件を共通APIへ渡す。' }
     task desktop '④ 06 Desktop（導入済み）' { description 'Windows x64とMacのApple Silicon版を検査。' }
     task web '⑤ 05 ダウンロード（導入済み）' { description '日英で案内。配布物がそろうまでWeb・ソースの利用先を示す。' }
-    verified releases '⑥ 09 配布' { description '確認した版のファイル・ハッシュをGitHub Releasesへ。' }
+    verified releases '⑥ 09 配布（導入済み）' { description '手動で公開前の試験。正式な版タグでGitHub Releasesへ自動配布。' }
     verify -> gate
     gate -> adapters
     adapters -> desktop
@@ -478,11 +491,12 @@ views {
     include contracts with { navigateTo contracts }
     include physics with { navigateTo checks }
     include decision with { navigateTo ciToday }
+    include prepare with { navigateTo ciToday }
     include release with { navigateTo priorities }
   }
   view priorities of roadmap {
     title '01｜導入の優先順位'
-    description '08から順に実装・検証し、公開に接続します。有料の署名・公証は保留します。'
+    description '08から順に導入した6工程です。正式版の指定は手動です。有料の署名・公証は保留します。'
     autoLayout LeftRight 48 26
     include *
     include verify with { navigateTo checks }
@@ -533,6 +547,7 @@ views {
     description 'CIで公開用の入力を固定して試験し、個別の案件はローカルで照合します。'
     autoLayout LeftRight 72 42
     include *
+    include kits with { navigateTo automationFlow }
     include diagnostics with { navigateTo checks }
     include dev with { navigateTo contracts }
   }

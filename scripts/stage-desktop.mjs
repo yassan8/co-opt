@@ -4,13 +4,12 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSy
 import { resolve, join } from 'node:path';
 import { assetsFor } from '../src/distribution/assets.mjs';
 
-const { version } = JSON.parse(readFileSync('src-tauri/tauri.conf.json'));
-const platform = ({ win32: 'windows', darwin: 'macos' })[process.platform] + '-' + process.arch;
-if (process.env.COOPT_PLATFORM) assert.equal(platform, process.env.COOPT_PLATFORM);
-const dest = resolve('.tmp/packages', assetsFor(version, platform).desktop);
+import { platform, staging, version } from './release/settings.mjs';
+
+const dest = join(staging, assetsFor(version, platform).desktop);
 const release = resolve(process.env.CARGO_TARGET_DIR || 'src-tauri/target', 'release');
 const bundle = join(release, 'bundle');
-mkdirSync('.tmp/packages', { recursive: true });
+mkdirSync(staging, { recursive: true });
 if (platform === 'windows-x64') {
   const dir = join(bundle, 'nsis');
   const files = readdirSync(dir).filter(name => name.endsWith('_' + version + '_x64-setup.exe'));

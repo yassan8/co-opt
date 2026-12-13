@@ -8,6 +8,20 @@
 | 波面RMSと有効サンプル数 | `wavefront-rms` | `coopt_wavefront_rms` |
 | 像高別のサジタル・タンジェンシャルMTF | `mtf` | `coopt_mtf` |
 
+## 配布ZIPから試す
+
+[ダウンロード画面](https://yassan8.github.io/co-opt/download/?lang=ja)に安定版がある場合は、Windows x64またはMac（Apple Silicon）の「CLI・MCPサーバー」を選ぶ。SHA-256を照合してZIP全体を展開し、ターミナルで `co-opt-cli-mcp` フォルダーに移動する。Node.js 24は同梱。別途のNode.js、npm、Webサーバー、AI契約は不要。未公開の場合は次のソース版を使用する。
+
+```powershell
+.\co-opt.cmd inspect --model examples/model.json
+.\co-opt.cmd wavefront-rms --model examples/model.json --conditions examples/wavefront.json --out wave.csv
+.\co-opt.cmd mtf --model examples/model.json --conditions examples/conditions.json --out mtf.json
+```
+
+Macは各行の先頭の `.\co-opt.cmd` を `./co-opt` に変更する。この例は同梱の公開モデル用である。自分の設計では必ず `inspect` の出力を確認し、条件を合わせる。
+
+MCPで使う場合は `codex.example.toml` を参照し、同梱の実行ファイル、サーバー、読み取り対象のフォルダーの絶対パスを自分の環境に合わせる。既存の設定は自動変更しない。
+
 ## ソースから試す
 
 Node.js 24を使用する。ターミナルでリポジトリ直下に移動し、初回に `npm ci` で依存関係を準備する。次の例は公開テストモデルを使用する。MTFの全条件の計算には数分かかる。

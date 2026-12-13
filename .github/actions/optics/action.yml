@@ -10,10 +10,11 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: actions/download-artifact@v5
+    - uses: actions/download-artifact@v8.0.2
       with:
         name: ${{ inputs.artifact }}
         path: .tmp/optics
+        digest-mismatch: error
     - shell: bash
       env:
         EXPECTED_OPTICS: ${{ inputs.digest }}

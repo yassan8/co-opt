@@ -6,7 +6,7 @@
 
 *[Optical system, optical device, and method for manufacturing optical system](https://patents.google.com/patent/WO2023090050A1/en) (WO 2023/090050 A1, Example 1). The colors distinguish eight fields at the wide end (28.9 mm, f/4.12).*
 
-**[Open co-opt](https://yassan8.github.io/co-opt/)** · [Downloads](https://yassan8.github.io/co-opt/download/?lang=en) · [User manual](https://yassan8.github.io/co-opt/manual/en/index.html) · [Video tutorial](https://youtu.be/nZ-E-Hm5nAQ) · [日本語](README.ja.md) · [Local CLI and MCP](documentation/local-analysis.md)
+**[Open co-opt](https://yassan8.github.io/co-opt/)** · [Downloads](https://yassan8.github.io/co-opt/download/?lang=en) · [User manual](https://yassan8.github.io/co-opt/manual/en/index.html) · [Video tutorial](https://youtu.be/nZ-E-Hm5nAQ) · [日本語](README.ja.md) · [Local CLI and MCP](documentation/local-analysis.md) · [Release workflow (JA)](documentation/distribution.md)
 
 ## Explore the zoom lens
 
@@ -53,7 +53,7 @@ Open Analysis → Glass editor to search, duplicate, add, edit and delete record
 
 The built-in catalog uses 1,609 optical records from six makers and fused silica from [RefractiveIndex.INFO v2026-05-24](https://github.com/polyanskiy/refractiveindex.info-database/tree/aa6abb827d852dac62e30a3add14a4bf1b49c176). Upstream [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) covers rights contributors may waive. Manufacturer documents, user imports and trademarks have separate conditions. See [third-party notices](public/legal/third-party.txt).
 
-Use Node 22 and `npm ci`. To use a local official ZIP, set `RII_ZIP` to its absolute path before installation. In a Git checkout run `npm run glass:audit`, `npm run test:glass` and `npm run build:pages`. Glass calculations run without contacting upstream.
+Use Node.js 24 and `npm ci`. To use a local official ZIP, set `RII_ZIP` to its absolute path before installation. In a Git checkout run `npm run glass:audit`, `npm run test:glass` and `npm run build:pages`. Glass calculations run without contacting upstream.
 
 ## Licensing
 
