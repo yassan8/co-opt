@@ -1,21 +1,7 @@
 name: Development checks
 
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - '.github/workflows/development.yml'
-      - 'documentation/architecture/**'
-      - 'tools/development/**'
-      - 'src-tauri/src/commands/optics.rs'
-      - 'src/shared/contracts/optics.ts'
-      - 'src/shared/operand-names-ja.ts'
-      - 'src/app/analysis-menu.ts'
-      - 'src/commands/**'
-      - 'data/glass.ts'
-      - 'scripts/prepare-rii.mjs'
-      - 'package.json'
-      - 'package-lock.json'
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -23,7 +9,7 @@ permissions:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5

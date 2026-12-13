@@ -151,12 +151,12 @@ model {
   component pipeline '現在のビルドと検証' {
     description 'PRのWebビルド、Pagesの公開、手元の診断。'
     style { color slate }
-    source pr 'main 向けPR' {
-      description 'dist/ だけの変更は除外。手動起動も可能。'
+    source pr 'PR・開発ブランチ' {
+      description 'main宛てのPRとcodex配下のpush。手動起動も可能。'
     }
     task vite 'Webビルド' {
       technology 'ci.yml'
-      description 'ガラスデータ監査と分散テストの後、npm run build:check でViteビルド。'
+      description 'ガラスデータ・Rust試験後にWASMを再生成。配信用WebをChromiumで確認。'
     }
     source push 'main・master へのpush' {
       description 'Pagesは手動起動にも対応。'
@@ -172,15 +172,27 @@ model {
       description 'ローカルで対象に応じて検査を選択する。'
     }
     review diagnostics '個別の検証結果' {
-      description '型検査・Rustテスト・光学診断。PRの自動判定への接続が課題。'
+      description '個別の詳細診断・性能試験や非公開モデルの照合。'
     }
     task dev '開発用の検査' {
       technology 'Nx / LikeC4 / Schemars'
       description 'tools/development の check でC4検証、波面RMS型の生成と項目名の照合、コンソール一覧の検査。'
     }
     local -> dev 'npm --prefix tools/development run check'
-    pr -> dev 'development.yml（対象パスの変更時・手動でも実行可）'
+    pr -> dev 'development.yml（CIから呼び出し・手動でも実行可）'
+    task regression '08 数値の回帰試験' {
+      description '公開モデルの波面RMS 4条件、MTF 3,616値と独立した円形開口の試験。'
+    }
+    task typecheck '型検査とテストの判定' {
+      description '診断の内容と件数を比較。新規のエラー・試験の欠落を検出。'
+    }
+    task native 'DesktopのRust試験' {
+      description 'Windowsのテスト用マニフェストを有効にして実行。'
+    }
+    pr -> typecheck
+    pr -> native
     pr -> vite
+    vite -> regression
     push -> bundle
     bundle -> pages
     local -> diagnostics 'npm run verify:software など'
@@ -491,7 +503,7 @@ views {
   }
   view ciToday of pipeline {
     title '現状｜GitHub Actionsとローカルの開発ツール'
-    description '現行のGitHub Actionsと手元の診断。PRから光学診断までをつなぐのは今後の作業です。'
+    description 'CIで公開用の入力を固定して試験し、個別の案件はローカルで照合します。'
     autoLayout LeftRight 72 42
     include *
     include diagnostics with { navigateTo checks }

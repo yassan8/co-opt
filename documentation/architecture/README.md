@@ -79,7 +79,7 @@ LikeC4の「08・09｜検証と公開の自動化」（`automationFlow`）は、
 
 ### 現状
 
-[PRのCI](../../.github/workflows/ci.yml) はガラスデータ監査・分散テストとViteビルドを行う。[Pagesの公開処理](../../.github/workflows/pages.yml) は両検査の後、WASM・Webのビルドと公開を行う。[成功した実行記録](https://github.com/yassan8/co-opt/actions/runs/49107907606)を確認済み。型検査と光学診断は[検証項目の一覧](../../diagnostics/software-validation/manifest.mjs) にある。PRで全入口の数値を照合する仕組みは今後の課題。
+[PRのCI](../../.github/workflows/ci.yml) は[08の回帰試験](../../diagnostics/ci/README.md)、Rust、ガラス、配信用Webビルド、実ブラウザー、開発検査を実行する。[Pagesの公開処理](../../.github/workflows/pages.yml) は両検査の後、WASM・Webのビルドと公開を行う。[成功した実行記録](https://github.com/yassan8/co-opt/actions/runs/49107907606)を確認済み。型検査と光学診断は[検証項目の一覧](../../diagnostics/software-validation/manifest.mjs) にある。PRで全入口の数値を照合する仕組みは今後の課題。
 
 CLI開発版は `tools/cli/catalog.mjs` が画面の解析一覧とTauriコマンドからカタログを作る。MCP作業版では `server.ts` にツールの入力項目があり、`saved-design-wavefront.ts` にも条件の型がある。波面RMSの入出力を共通化し、定義がずれたときに検出できるようにする。
 
@@ -99,7 +99,7 @@ npm --prefix tools/development run check
 
 生成したファイルは `tools/development/generated/` に置き、Git管理から除外する。Nxはローカルで毎回実行し、Nx Cloudは使わない。これらの検査は型の完全一致、単位、光学性能の一致、全コマンドの実行、アプリへの自動組み込みまでは確認しない。Webには独自の任意項目があり、ネイティブのnullとTypeScriptの省略可能な値には差がある。
 
-[追加のワークフロー](../../.github/workflows/development.yml)は、対象ファイルを変更するmain向けPRと手動実行で同じ検査を行う設定。配布処理は含めない。
+[追加のワークフロー](../../.github/workflows/development.yml)は、CIの呼び出しと手動実行で同じ検査を行う設定。配布処理は含めない。
 
 ### 次に導入する仕組み
 

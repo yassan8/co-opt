@@ -1,0 +1,25 @@
+import { defineConfig } from '@playwright/test';
+
+// Only exercise the dist that we are about to deploy. Never reuse a running development server.
+const baseURL = 'http://127.0.0.1:5288/co-opt/';
+const chromium = process.platform !== 'win32' || process.env.COOPT_CHROMIUM === '1';
+export default defineConfig({
+  testDir: './tests',
+  testMatch: ['mtf-browser-workers.spec.ts', 'ci-optics.spec.ts'],
+  forbidOnly: true,
+  workers: 1,
+  retries: 0,
+  reporter: 'list',
+  timeout: 180_000,
+  expect: { timeout: 20_000 },
+  outputDir: 'node_modules/.cache/co-opt-playwright',
+  use: {
+    baseURL, headless: true, locale:'en-US',
+    browserName:'chromium', channel: chromium ? undefined : 'msedge',
+    trace: 'retain-on-failure', screenshot: 'only-on-failure',
+  },
+  webServer: {
+    command: 'npm run preview -- --host 127.0.0.1 --port 5288 --strictPort',
+    url: baseURL, reuseExistingServer: false, timeout: 60_000,
+  },
+});

@@ -2,37 +2,88 @@ name: CI
 
 on:
   pull_request:
-    branches:
-      - main
-    paths-ignore:
-      - dist/**
+    branches: [main]
+  push:
+    branches: ['codex/**']
+  merge_group:
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+
 jobs:
-  build-check:
-    runs-on: ubuntu-latest
+  development:
+    uses: ./.github/workflows/development.yml
 
+  types:
+    name: TypeScript and test policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
-
-      - name: Setup Node
-        uses: actions/setup-node@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run verify:ci-tests
+      - run: npm run verify:types
 
-      - name: Install dependencies
-        run: npm ci
+  native:
+    name: Native Rust
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - name: Test the desktop engine with Common Controls v6
+        env:
+          COOPT_TAURI_TEST_MANIFEST: '1'
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
 
-      - name: Verify the pinned optical data and check tracked files
-        run: npm run glass:audit
-
-      - name: Verify glass catalog dispersion
-        run: npm run test:glass
-
-      - name: Typecheck + Build
-        run: npm run build:check
+  web:
+    name: WASM, optics and browser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - name: Prepare the Rust target
+        run: rustup target add wasm32-unknown-unknown
+      - name: Cache the pinned wasm-pack executable
+        uses: actions/cache@v4
+        id: wasm-pack
+        with:
+          path: ${{ runner.temp }}/wasm-pack/bin
+          key: wasm-pack-linux-x64-0.15.1-locked
+      - name: Build wasm-pack once
+        if: steps.wasm-pack.outputs.cache-hit != 'true'
+        run: cargo install wasm-pack --locked --version 0.15.1 --root "$RUNNER_TEMP/wasm-pack"
+      - name: Select the tested wasm-pack version
+        run: |
+          echo "$RUNNER_TEMP/wasm-pack/bin" >> "$GITHUB_PATH"
+          test "$("$RUNNER_TEMP/wasm-pack/bin/wasm-pack" --version)" = 'wasm-pack 0.15.1'
+      - uses: actions/cache@v4
+        with:
+          path: rust-wasm/target
+          key: web-wasm-v2-${{ runner.os }}-${{ hashFiles('rust-wasm/Cargo.lock', 'rust-wasm/Cargo.toml') }}
+      - run: npm ci --no-audit --no-fund
+      - run: npm run glass:audit
+      - run: npm run test:glass
+      - run: cargo test --locked --manifest-path rust-wasm/Cargo.toml --lib
+      - run: bash scripts/build-rust-wasm.sh
+      - run: npm run build:pages
+      - run: npx --no-install playwright install --with-deps chromium
+      - run: npm run verify:browser
+      - name: Wavefront RMS and MTF regression
+        run: npm run verify:optics -- --full
