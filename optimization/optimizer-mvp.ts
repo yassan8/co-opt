@@ -48,7 +48,7 @@ import {
   solveQpSubproblemKktEqualityWasm,
   solveQpSubproblemUnconstrainedWasm
 } from '../rust-wasm/ts/optimization/optimizer-wasm-bridge.ts';
-import { isTauriRuntime } from '../src/desktop/runtime.ts';
+import { hasOpticalHost } from '../src/desktop/ipc/optical-invoke.ts';
 import { primaryMetricKeys, dimensionOperations } from '../rust-wasm/ts/requirement-kernels.ts';
 import { OptimizerSpotPool } from './optimizer-spot-pool.ts';
 import { spotJacobian } from './spot-jacobian.ts';
@@ -256,7 +256,7 @@ async function runOptimizationMvpnative(options = {}) {
   );
   const shouldSkipLiveTableSync = (() => {
     try {
-      return isTauriRuntime();
+      return hasOpticalHost();
     } catch (_) {
       return false;
     }
@@ -5698,7 +5698,7 @@ export async function runOptimizationMVP(options = {}) {
   const hasHeavyAsyncRequirementOperands = hasAsyncPreferredRequirementOperands(activeRequirementRows);
   const effectiveMethod = requestedMethod;
   const effectiveOpts = optsWithSpeedPreset;
-  const canAttemptNativeRoute = effectiveMethod !== 'kkt-sqp' && isTauriRuntime() && effectiveOpts.forceTs !== true;
+  const canAttemptNativeRoute = effectiveMethod !== 'kkt-sqp' && hasOpticalHost() && effectiveOpts.forceTs !== true;
   // Never route a requirement set containing an unsupported operand to the
   // native optimizer.  `forceNative` used to bypass this guard; unsupported
   // operands then became a constant invalid-operand penalty, so KKT could
@@ -5719,7 +5719,7 @@ export async function runOptimizationMVP(options = {}) {
     && categoricalMaterialVarsForRoute.length === 0
     && (effectiveOpts.forceNative === true || effectiveOpts.preferNative === true);
 
-  if (isTauriRuntime() && effectiveOpts.forceTs !== true && unsupportedNativeOperands.length > 0) {
+  if (hasOpticalHost() && effectiveOpts.forceTs !== true && unsupportedNativeOperands.length > 0) {
     try {
       console.warn('[OptimizerMVP] Falling back to TS optimizer because native optimizer does not support some active requirement operands.', {
         unsupportedOperands: unsupportedNativeOperands,
@@ -5727,7 +5727,7 @@ export async function runOptimizationMVP(options = {}) {
     } catch (_) {}
   }
 
-  if (isTauriRuntime() && effectiveOpts.forceTs !== true && categoricalMaterialVarsForRoute.length > 0) {
+  if (hasOpticalHost() && effectiveOpts.forceTs !== true && categoricalMaterialVarsForRoute.length > 0) {
     try {
       console.warn('[OptimizerMVP] Falling back to TS optimizer because active design variables include categorical material(V) entries that native optimization does not optimize.', {
         categoricalMaterialVars: categoricalMaterialVarsForRoute.map((v: any) => String(v?.id ?? '')).filter(Boolean),
@@ -6396,7 +6396,7 @@ export async function runOptimizationMVP(options = {}) {
     try {
       const wasmDbg = getOptimizerWasmBridgeDebugInfo();
       console.log('[WASM-PILOT] Route configured', {
-        runtime: isTauriRuntime() ? 'tauri' : 'web',
+        runtime: hasOpticalHost() ? 'tauri' : 'web',
         enabled: kktUseWasmPilotOptimizer,
         explicitOverride: opts?.kktUseWasmPilotOptimizer !== undefined,
         wasmBridgeReady: wasmDbg?.ready === true,
@@ -9609,7 +9609,7 @@ export async function runOptimizationMVP(options = {}) {
       // Enqueue the full finite-difference matrix in column order. Only spot
       // values are evaluated off-thread. All constraints and residual weights
       // still pass through evalSQPAtXUncached on the original design state.
-      if (!isTauriRuntime() && opticalWorkersEnabled() && navigator.hardwareConcurrency > 1
+      if (!hasOpticalHost() && opticalWorkersEnabled() && navigator.hardwareConcurrency > 1
           && !(window as any).__cooptDisableRequirementRustFirst
           && residualItems.filter(it => it.req?.enabled && it.req.operand === 'TA_RMS_UM').length > 1) {
         taPool = new OptimizerSpotPool(new Map());
@@ -9621,14 +9621,14 @@ export async function runOptimizationMVP(options = {}) {
       const parallelOperands = new Set<string>([...primaryMetricKeys, ...Object.keys(dimensionOperations),
         'EFFL', 'PP1', 'PP2', 'SPOT_SIZE_ANNULAR', 'SPOT_SIZE_RECT']);
       const fastSampling = (globalThis as any).__cooptMeritFastMode;
-      if ((isTauriRuntime() || (opticalWorkersEnabled() && navigator.hardwareConcurrency > 1))
+      if ((hasOpticalHost() || (opticalWorkersEnabled() && navigator.hardwareConcurrency > 1))
           && fastSampling?.enabled && targetConfigIds.length === 1 && !multiScenario
           && groupsByConfigId[targetConfigIds[0]]?.length === 1
           && groupsByConfigId[targetConfigIds[0]][0]?.rows?.every(row => String(row.surfType).toLowerCase() === 'spherical')
           && !(window as any).__cooptDisableRequirementRustFirst
           && spotGroups.length > 0 && spotGroups.every(g => g.length > 1)
           && residualItems.every(it => !it.scenarioId && parallelOperands.has(it.req.operand))) {
-        sqpSpotPool = new OptimizerSpotPool(fastSampling.imageHeightAngleSeeds, isTauriRuntime()
+        sqpSpotPool = new OptimizerSpotPool(fastSampling.imageHeightAngleSeeds, hasOpticalHost()
           ? async job => {
             const result = await runOptimizerSpotKernel(job);
             bumpOptimizerProfileCount('nativeSpotBatches');
@@ -9809,7 +9809,7 @@ export async function runOptimizationMVP(options = {}) {
           // MTF uses a snapshot of this candidate. While its workers trace,
           // the UI thread can evaluate the same candidate's spot operands.
           // Other operand families retain their sequential editor/cache access.
-          const overlapSpot = hasMtfResidualItems && !isTauriRuntime()
+          const overlapSpot = hasMtfResidualItems && !hasOpticalHost()
             && opticalWorkersEnabled() && Number(navigator.hardwareConcurrency) > 1
             && items.every(item => !item.req?.enabled || ['MTFT', 'MTFS', 'MTFA',
               'SPOT_SIZE_RECT', 'SPOT_SIZE_ANNULAR', 'SPOT_SIZE_CURRENT'].includes(item.req.operand));
@@ -10411,7 +10411,7 @@ export async function runOptimizationMVP(options = {}) {
       // is pure overhead.  Use the already-parity-validated Web batch by default
       // and retain the native route only as an explicit diagnostic opt-in.
       const kktNativeBatchFdEnabled = useKktSqp
-        && isTauriRuntime()
+        && hasOpticalHost()
         && (opts?.kktUseNativeBatchFd === true
           || (opts?.kktUseNativeBatchFd !== false && !kktHasMtfResidualItems));
       const nativeBatchResidualItems = Array.isArray(residualItems)
@@ -10938,7 +10938,7 @@ export async function runOptimizationMVP(options = {}) {
           const runCompatibleWasmMtfBatch = () => useMtfWorkerPool
             ? runMtfBatchViaWasmWorkerPool({ jobs })
             : runMtfBatchViaWasm({ jobs });
-          const nativeMtfBatchExplicitlyEnabled = isTauriRuntime()
+          const nativeMtfBatchExplicitlyEnabled = hasOpticalHost()
             && (globalThis as any).__COOPT_ENABLE_NATIVE_OPTIMIZER_MTF_BATCH === true;
           const nativeJobs = nativeMtfBatchExplicitlyEnabled
             ? jobs.map((job: any) => ({

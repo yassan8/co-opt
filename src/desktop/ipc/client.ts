@@ -112,6 +112,7 @@ import type {
 } from "../../shared/contracts/analysis";
 import type { InvokeRequestEnvelope } from "../../shared/contracts/ipc";
 import { isTauriRuntime } from "../runtime";
+import { hasOpticalHost, invokeOptics } from "./optical-invoke";
 import { asphericSag } from "../../../raytracing/core/ray-tracing.ts";
 import { calculateFocalLength, enrichRowsWithResolvedRindex, getRefractiveIndex } from "../../../raytracing/core/ray-paraxial.ts";
 import {
@@ -167,10 +168,10 @@ function invokeCommand<TResponse>(command: string): Promise<TResponse>;
 function invokeCommand<TRequest, TResponse>(command: string, payload: TRequest): Promise<TResponse>;
 function invokeCommand<TRequest, TResponse>(command: string, payload?: TRequest): Promise<TResponse> {
   if (payload === undefined) {
-    return invoke<TResponse>(command);
+    return invokeOptics<TResponse>(command);
   }
   const envelope: InvokeRequestEnvelope<TRequest> = { req: payload };
-  return observeNative(command, invoke<TResponse>(command, envelope));
+  return observeNative(command, invokeOptics<TResponse>(command, envelope));
 }
 
 function assertArrayField(value: unknown, fieldName: string, commandName: string): void {
@@ -1911,7 +1912,7 @@ export async function runOptimizerSpotKernel(
     import('../../../raytracing/core/ray-tracing.ts'),
   ]);
   const {p,fields}=prepareSpotLaunch(job,renderer,trace);
-  const result = await invoke<{values:number[]; backend:string; rayonWorkersObserved:number; jobs:number}>(
+  const result = await invokeOptics<{values:number[]; backend:string; rayonWorkersObserved:number; jobs:number}>(
     'run_optimizer_spot_kernel', {request:{
       grid:job.pattern==='grid', count:job.count, rings:job.rings, stop:p.stop, stopOnly:p.stopOnly,
       wavelength:job.wavelength, keys:job.gradientKeys??[], fields:Array.from(fields), meta:Array.from(p.rowMeta),
@@ -1945,7 +1946,7 @@ export async function runNativeSpotRaytrace(
       : pickImageSurfaceIndexNativeLike(Array.isArray((payload as any)?.opticalSystemRows) ? (payload as any).opticalSystemRows : []),
   } as NativeSpotRaytraceRequest;
 
-  if ((!isTauriRuntime() || hasCatalogRows(payload)) || normalizedPayload?.forceRustWasm === true) {
+  if ((!hasOpticalHost() || hasCatalogRows(payload)) || normalizedPayload?.forceRustWasm === true) {
     const strictChiefOnly = normalizedPayload?.strictChiefOnly === true;
     const opticalSystemRows = Array.isArray(normalizedPayload?.opticalSystemRows) ? normalizedPayload.opticalSystemRows : [];
     if (opticalSystemRows.length === 0) {
@@ -2396,7 +2397,7 @@ export async function runNativeSpotRaytrace(
 export async function runNativeSphericalAberration(
   payload: NativeSphericalAberrationRequest,
 ): Promise<NativeSphericalAberrationResponse> {
-  if (!isTauriRuntime() || hasCatalogRows(payload)) {
+  if (!hasOpticalHost() || hasCatalogRows(payload)) {
     const {
       preloadRustRayTracingWasm,
       getRustRayTracingWasmSync,
@@ -2463,7 +2464,7 @@ export async function runNativeChiefRayAngle(
   const sourceRows = Array.isArray(payload?.sourceRows) ? payload.sourceRows : [];
   const objectRows = Array.isArray(payload?.objectRows) ? payload.objectRows : [];
 
-  if (!isTauriRuntime()) {
+  if (!hasOpticalHost()) {
     if (opticalSystemRows.length === 0) throw new Error("runNativeChiefRayAngle(web): opticalSystemRows is empty");
     if (objectRows.length === 0) throw new Error("runNativeChiefRayAngle(web): objectRows is empty");
 
@@ -2630,7 +2631,7 @@ export async function runNativeParaxialMetrics(
   const sourceRows = Array.isArray(payload?.sourceRows) ? payload.sourceRows : [];
   const objectRows = Array.isArray(payload?.objectRows) ? payload.objectRows : [];
 
-  if (!isTauriRuntime()) {
+  if (!hasOpticalHost()) {
     if (opticalSystemRows.length === 0) throw new Error("runNativeParaxialMetrics(web): opticalSystemRows is empty");
 
     const { preloadRustRayTracingWasm, getRustRayTracingWasmInitError } = await import("../../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts");
@@ -2730,7 +2731,7 @@ export async function runNativeSeidel(
     );
   }
 
-  if (!isTauriRuntime() || hasCatalogRows(payload)) {
+  if (!hasOpticalHost() || hasCatalogRows(payload)) {
     if (opticalSystemRows.length === 0) throw new Error("runNativeSeidel(web): opticalSystemRows is empty");
 
     const wavelengthUm = (() => {
@@ -2828,7 +2829,7 @@ export async function runNativeAstigmatism(
   const forceWebQconFallback = hasQconSurfaceNativeLike(opticalSystemRows);
   const forceWasmInTauri = payload?.forceWasmInTauri === true || payload?.requireRustWasm === true;
 
-  if ((!isTauriRuntime() || hasCatalogRows(payload)) || forceWebQconFallback || forceWasmInTauri) {
+  if ((!hasOpticalHost() || hasCatalogRows(payload)) || forceWebQconFallback || forceWasmInTauri) {
     const {
       calculateAstigmatismDataNativeLike,
     } = await import("../../../evaluation/aberrations/astigmatism.ts");
@@ -2876,7 +2877,7 @@ export async function runNativeAstigmatism(
       ));
     })();
 
-    if (forceWebQconFallback && isTauriRuntime() && !hasCatalogRows(payload) && !hasUsableRows) {
+    if (forceWebQconFallback && hasOpticalHost() && !hasCatalogRows(payload) && !hasUsableRows) {
       try {
         return await invokeCommand<NativeAstigmatismRequest, NativeAstigmatismResponse>("run_native_astigmatism", payload);
       } catch {
@@ -2907,7 +2908,7 @@ export async function runNativeTransverseAberration(
     { preferParaxialImageHeight: true },
   );
 
-  if (!isTauriRuntime() || hasCatalogRows(payload)) {
+  if (!hasOpticalHost() || hasCatalogRows(payload)) {
     const {
       calculateTransverseAberration, calculateTransverseAberrationAsync,
       getPrimaryWavelengthForAberration,
@@ -3000,7 +3001,7 @@ export async function runNativeTransverseRmsUm(
     ? componentRaw
     : "total";
 
-  if (!isTauriRuntime() || hasCatalogRows(payload)) {
+  if (!hasOpticalHost() || hasCatalogRows(payload)) {
     const aberrationResponse = await runNativeTransverseAberration({
       ...payload,
       opticalSystemRows,
@@ -3089,7 +3090,7 @@ export async function runNativeTransverseRmsBatch(
     return { backend: "native-rust-transverse-rms-batch", results: [], message: "No transverse RMS items" };
   }
 
-  if (!isTauriRuntime() || items.some(hasCatalogRows)) {
+  if (!hasOpticalHost() || items.some(hasCatalogRows)) {
     // Keep each wavelength's field order deterministic. The chief-ray solve uses
     // neighbouring fields as seeds, so concurrent module loads can change a gradient.
     const results: NativeTransverseRmsResponse[] = [];
@@ -3583,7 +3584,7 @@ export async function runNativeOpdMap(
   const requestedPupilSamplingMode = (payload?.pupilSamplingMode === "stop" || payload?.pupilSamplingMode === "entrance")
     ? payload.pupilSamplingMode
     : "stop";
-  if ((!isTauriRuntime() || hasCatalogRows(payload)) || configuredReferenceMode !== "exit-pupil" || requestedPupilSamplingMode === "entrance") {
+  if ((!hasOpticalHost() || hasCatalogRows(payload)) || configuredReferenceMode !== "exit-pupil" || requestedPupilSamplingMode === "entrance") {
     const {request, selectedObject, isAngle, xVal, yVal} = await prepareOpdInput(payload);
     const { objectIndex, wavelengthUm, gridSize, surfaceIndex:targetSurface,
       chiefRayMode:requestedChiefRayMode, pupilNormalizationMode, referenceMode,
@@ -3976,7 +3977,7 @@ export async function runNativeOpdRmsWaves(
       message: `${mapResponse.message} (RMS)`,
     } as NativeOpdRmsWavesResponse;
   }
-  if ((!isTauriRuntime() || hasCatalogRows(payload)) || normalizedPayload.referenceMode === "optalix-direct") {
+  if ((!hasOpticalHost() || hasCatalogRows(payload)) || normalizedPayload.referenceMode === "optalix-direct") {
     const opticalSystemRows = Array.isArray(payload?.opticalSystemRows) ? payload.opticalSystemRows : [];
     const sourceRows = Array.isArray(payload?.sourceRows) ? payload.sourceRows : [];
     const inputObjectRows = Array.isArray(payload?.objectRows) ? payload.objectRows : [];
@@ -4241,7 +4242,7 @@ export async function runNativeOpdRmsWaves(
 export async function runNativePsfMap(
   payload: NativePsfMapRequest,
 ): Promise<NativePsfMapResponse> {
-  if (!isTauriRuntime()) {
+  if (!hasOpticalHost()) {
     const { runWasmPsfMap } = await import('./wasm-psf');
     return runWasmPsfMap(payload);
   }
@@ -4402,7 +4403,7 @@ export async function runMtfBatchViaWasm(
 export async function runNativeOptimizerMtfBatch(
   request: NativeOptimizerMtfBatchRequest,
 ): Promise<NativeOptimizerMtfBatchResponse> {
-  if (!isTauriRuntime()) {
+  if (!hasOpticalHost()) {
     throw new Error("runNativeOptimizerMtfBatch is available only in the desktop runtime");
   }
   return invokeCommand<NativeOptimizerMtfBatchRequest, NativeOptimizerMtfBatchResponse>(
@@ -4820,7 +4821,7 @@ export async function runMtfBatchViaWasmWorkerPool(request: any): Promise<any> {
 export async function runNativeMtfMap(
   payload: NativeMtfMapRequest,
 ): Promise<NativeMtfMapResponse> {
-  if (!isTauriRuntime()) {
+  if (!hasOpticalHost()) {
     const requestedMethod = String((payload as any)?.method || "hopkins-tcc").trim().toLowerCase();
     if (requestedMethod !== "malacara-wasm-required") {
       const { preloadRustRayTracingWasm, getRustRayTracingWasmInitError } = await import("../../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts");
@@ -5075,7 +5076,7 @@ export async function runNativeThroughFocusMtfMap(
   payload: NativeThroughFocusMtfMapRequest,
   onProgress?: (evt: { percent?: number; message?: string }) => void,
 ): Promise<NativeThroughFocusMtfMapResponse> {
-  if (!isTauriRuntime() || hasCatalogRows(payload)) {
+  if (!hasOpticalHost() || hasCatalogRows(payload)) {
     const opticalSystemRows = Array.isArray(payload?.opticalSystemRows) ? payload.opticalSystemRows : [];
     if (opticalSystemRows.length === 0) {
       throw new Error("runNativeThroughFocusMtfMap(web): opticalSystemRows is empty");
@@ -5403,13 +5404,13 @@ async function runPupilSweep(
   // A monochromatic-curve response from the legacy field command cannot
   // supply the complex spectral sum. Both hosts compute the same pupil.
   // Focus sections still use the portable path.
-  const useNative = !section && isTauriRuntime() && grid <= 1024 && fields.length <= 2048 &&
+  const useNative = !section && hasOpticalHost() && grid <= 1024 && fields.length <= 2048 &&
     spectrum.length <= 256 && frequencies.length <= 4096 && physicalMtf.surface <= 2048;
   type NativeSweep = { backend: string; rayonWorkersObserved: number; results: MtfPoint[] };
   let native: NativeSweep | undefined;
   let points: any[];
   if (useNative) {
-    native = await invoke<NativeSweep>('run_physical_mtf', {spec:physicalMtf, fields:jobs});
+    native = await invokeOptics<NativeSweep>('run_physical_mtf', {spec:physicalMtf, fields:jobs});
     if (native?.backend !== 'native-rust-physical-pupil' || native.results?.length !== jobs.length ||
         !Number.isInteger(native.rayonWorkersObserved) || native.rayonWorkersObserved < 0 ||
         native.rayonWorkersObserved > Math.min(8, jobs.length) ||
@@ -5467,7 +5468,7 @@ export async function runNativeFieldMtfMap(
   });
   const hasImageHeightObjectRows = normalizedInputObjectRows.some((row) => String((row as any)?.position ?? "").trim().toLowerCase() === "imageheight");
   // Keep the older series-only command for legacy or ideal paraxial curves.
-  const preferSharedFieldMtfRoute = !isTauriRuntime() || hasCatalogRows(payload);
+  const preferSharedFieldMtfRoute = !hasOpticalHost() || hasCatalogRows(payload);
   const sampleFromObjectRows = payload?.sampleFromObjectRows === true && normalizedInputObjectRows.length > 0;
 
   const samplingSize = Number.isFinite(Number(payload?.samplingSize)) ? Math.max(32, Math.floor(Number(payload?.samplingSize))) : 32;
@@ -5493,7 +5494,7 @@ export async function runNativeFieldMtfMap(
   const onProgress = typeof (payload as any)?.onProgress === "function" ? (payload as any).onProgress : null;
 
   const physicalPupil = mtfMethod === "hopkins-tcc" && !isIdealParaxialOnlyNativeOpdSystem(opticalSystemRows);
-  if (!physicalPupil && !preferSharedFieldMtfRoute && isTauriRuntime()) {
+  if (!physicalPupil && !preferSharedFieldMtfRoute && hasOpticalHost()) {
     try {
       const nativePayload: NativeFieldMtfMapRequest = {
         ...(payload as NativeFieldMtfMapRequest),
@@ -6219,7 +6220,7 @@ export async function runNativeFieldMtfMap(
 
   // Try direct Rust/WASM field sweep first on desktop runtime.
   // On Web this path is usually slower than the legacy route, so skip it.
-  if (!preferSharedFieldMtfRoute && isTauriRuntime()) {
+  if (!preferSharedFieldMtfRoute && hasOpticalHost()) {
   try {
     const { preloadRustRayTracingWasm } = await import("../../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts");
     const rust = await preloadRustRayTracingWasm();
@@ -6445,7 +6446,7 @@ export async function runNativeFieldMtfMap(
   // an independent OPD -> PSF -> direct-frequency MTF job, so Rayon can work
   // across fields and the JS/WASM boundary is crossed once per wavelength.
   const batchCompatibleMtfMethod = ["hopkins-tcc", "hopkins", "auto"].includes(mtfMethod.toLowerCase());
-  if ((!isTauriRuntime() || hasCatalogRows(payload)) && batchCompatibleMtfMethod && !isIdealParaxialOnlyNativeOpdSystem(opticalSystemRows)) {
+  if ((!hasOpticalHost() || hasCatalogRows(payload)) && batchCompatibleMtfMethod && !isIdealParaxialOnlyNativeOpdSystem(opticalSystemRows)) {
     try {
       const batchSeries: any[] = [];
       const targetFrequencies = [firstFrequencyLpmm, secondFrequencyLpmm, thirdFrequencyLpmm]
@@ -6685,7 +6686,7 @@ export async function runNativeFieldMtfMap(
     }
   }
 
-  if (!isTauriRuntime() || hasCatalogRows(payload)) {
+  if (!hasOpticalHost() || hasCatalogRows(payload)) {
     let runNativeOpdWasmDirect: ((json: string) => unknown) | null = null;
     // Pure paraxial/ThinLens systems must skip the raw WASM OPD path because the Rust fast path
     // does not apply the ideal thin-lens bend and returns incorrect (large) OPD values.
@@ -6982,7 +6983,7 @@ export async function runNativeDistortion(
 ): Promise<NativeDistortionResponse> {
   const opticalSystemRows = Array.isArray(payload?.opticalSystemRows) ? payload.opticalSystemRows : [];
   const forceWebQconFallback = hasQconSurfaceNativeLike(opticalSystemRows);
-  if ((!isTauriRuntime() || hasCatalogRows(payload)) || forceWebQconFallback) {
+  if ((!hasOpticalHost() || hasCatalogRows(payload)) || forceWebQconFallback) {
     const onProgress = typeof (payload as any)?.onProgress === "function"
       ? (payload as any).onProgress as ((evt: { percent?: number; message?: string }) => void)
       : null;
@@ -8142,7 +8143,7 @@ export async function runNativeGridDistortion(
 ): Promise<NativeGridDistortionResponse> {
   const opticalSystemRows = Array.isArray(payload?.opticalSystemRows) ? payload.opticalSystemRows : [];
   const forceWebQconFallback = hasQconSurfaceNativeLike(opticalSystemRows);
-  if ((!isTauriRuntime() || hasCatalogRows(payload)) || forceWebQconFallback) {
+  if ((!hasOpticalHost() || hasCatalogRows(payload)) || forceWebQconFallback) {
     const onProgress = typeof (payload as any)?.onProgress === "function"
       ? (payload as any).onProgress as ((evt: { percent?: number; message?: string }) => void)
       : null;
@@ -8647,7 +8648,7 @@ export async function runNativeMagnificationChromaticAberration(
   payload: NativeMagnificationChromaticAberrationRequest,
 ): Promise<NativeMagnificationChromaticAberrationResponse> {
   const opticalSystemRows = Array.isArray(payload?.opticalSystemRows) ? payload.opticalSystemRows : [];
-  const tauriRuntime = isTauriRuntime() && !hasCatalogRows(payload);
+  const tauriRuntime = hasOpticalHost() && !hasCatalogRows(payload);
   const chiefRayDefinition = String(payload?.chiefRayDefinition || "stop-center").trim().toLowerCase();
   const useExactStopCenterWasmInTauri = tauriRuntime && chiefRayDefinition.startsWith("stop-center");
   if (tauriRuntime && !useExactStopCenterWasmInTauri) {
@@ -8743,17 +8744,17 @@ export async function evaluateOptimizerCandidatesMultiScenario(
 }
 
 export async function requestOptimizerStop(): Promise<boolean> {
-  if (!isTauriRuntime()) return false;
+  if (!hasOpticalHost()) return false;
   return invokeCommand<boolean>("optimizer_request_stop");
 }
 
 export async function clearOptimizerStop(): Promise<boolean> {
-  if (!isTauriRuntime()) return false;
+  if (!hasOpticalHost()) return false;
   return invokeCommand<boolean>("optimizer_clear_stop");
 }
 
 export async function dropOptimizerSession(sessionId: string): Promise<boolean> {
-  if (!isTauriRuntime()) return false;
+  if (!hasOpticalHost()) return false;
   const payload: OptimizerDropSessionRequest = { sessionId };
   return invokeCommand<OptimizerDropSessionRequest, boolean>("optimizer_drop_session", payload);
 }

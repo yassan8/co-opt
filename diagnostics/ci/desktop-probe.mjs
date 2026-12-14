@@ -27,7 +27,7 @@ async function ready() {
   if (issues.length) throw new Error('Desktop startup errors: ' + issues.slice(0, 6).join(' / '));
 }
 
-async function verifyOptimizer({ triplet, iterations, grid }) {
+async function verifyOptimizer({ triplet, iterations, grid, mac }) {
   const wait = async (check, description, ms = 20000) => {
     const deadline = performance.now() + ms;
     while (performance.now() < deadline) {
@@ -56,6 +56,15 @@ async function verifyOptimizer({ triplet, iterations, grid }) {
     const w = document.querySelector('iframe[data-coopt-window="optimize"]')?.contentWindow;
     return w?.getWASMSystem?.()?.isWASMReady && w.__cooptOptimizerCommand && w;
   }, 'optimizer frame');
+  const frameInfo = {
+    protocol: child.location.protocol, native: !!child.__cooptSurfaceOriginsModule?.native,
+    frameInvoke: typeof child.__TAURI_INTERNALS__?.invoke === 'function',
+    hostInvoke: typeof window.__TAURI_INTERNALS__?.invoke === 'function',
+  };
+  await stage('optimizer-frame', frameInfo);
+  if (!frameInfo.native || (!frameInfo.hostInvoke && !frameInfo.frameInvoke)) {
+    throw Error('No native optics on the optimizer frame: ' + JSON.stringify(frameInfo));
+  }
   let accepted = 0;
   window.addEventListener('coopt:optimizer-lens-preview', e => {
     if (e.detail?.phase === 'accepted') accepted++;
@@ -68,7 +77,7 @@ async function verifyOptimizer({ triplet, iterations, grid }) {
     if (!status) return false;
     if (status.classList.contains('is-error')) throw new Error(child.document.querySelector('.optimize-progress-details').innerText);
     return status.dataset.optimizeState === 'done' && child.__cooptExecutionReport?.status !== 'running';
-  }, 'completion of ' + command, iterations >= 10 ? 300000 : 120000);
+  }, 'completion of ' + command, mac ? (iterations >= 10 ? 480000 : 240000) : (iterations >= 10 ? 300000 : 120000));
   const compute = child.document.querySelector('[data-coopt-compute]');
   return {
     before, after: await labels(), command, accepted,
@@ -77,7 +86,7 @@ async function verifyOptimizer({ triplet, iterations, grid }) {
     execution: child.__cooptExecutionReport,
     profile: child.OptimizationMVP?.getLastProfile?.()?.compute,
     adFallback: child.OptimizationMVP?.getLastProfile?.()?.adFallbackReason,
-    nativeInOptimizer: !!child.__TAURI_INTERNALS__?.invoke,
+    nativeInOptimizer: frameInfo.native, frameInfo,
     elapsedMs: child.OptimizationMVP?.getLastProfile?.()?.totalMs,
     score: child.__cooptOptimizerCommand({action:'status'}),
     adError: child.OptimizationMVP?.getLastProfile?.()?.adKernelError,

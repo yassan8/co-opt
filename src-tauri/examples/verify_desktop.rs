@@ -105,7 +105,11 @@ fn main() {
             });
             std::thread::spawn(|| {
                 let full = std::env::var("COOPT_DESKTOP_OPT_FULL").as_deref() == Ok("1");
-                std::thread::sleep(Duration::from_secs(if full { 620 } else { 420 }));
+                let budget = if full { 620 } else { 420 };
+                // WKWebView has no WebView2 shared memory slot. Leave headroom for
+                // per-kernel round trips on public Apple Silicon runners.
+                let extra = if cfg!(target_os = "macos") { 300 } else { 0 };
+                std::thread::sleep(Duration::from_secs(budget + extra));
                 eprintln!("Desktop verification timed out");
                 std::process::exit(1);
             });

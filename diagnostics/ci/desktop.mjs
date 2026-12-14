@@ -34,7 +34,7 @@ const mtfModels = {
 };
 const probe = { ...inputs(), spotRequests, workspace:{...workspaceCases,mtfModels}, waves: waveCases.map(row => row.conditions), optimizer: {
   triplet: JSON.parse(readFileSync('Examples/Cooke Triplet Start.json', 'utf8')),
-  iterations: full ? 10 : 2, grid: full ? 32 : 8,
+  iterations: full ? 10 : 2, grid: full ? 32 : 8, mac: process.platform === 'darwin',
 } };
 probe.workspace.stopped = await prepareWebPsfReferences(dir,probe.optimizer.triplet,workspaceCases.singlet,full);
 await build({
@@ -59,7 +59,7 @@ const program = resolve(process.env.CARGO_TARGET_DIR || 'src-tauri/target',
   'release/examples/verify_desktop' + (win ? '.exe' : ''));
 const child = spawnSync(program, [], {
   stdio: ['ignore','pipe','inherit'],
-  windowsHide: true, encoding: 'utf8', timeout: full ? 640000 : 440000, maxBuffer: 4 * 1024 ** 2,
+  windowsHide: true, encoding: 'utf8', timeout: (full ? 640000 : 440000) + (process.platform === 'darwin' ? 300000 : 0), maxBuffer: 4 * 1024 ** 2,
   env: { ...process.env, ...(win && {
     WEBVIEW2_USER_DATA_FOLDER: dir + '/profile', APPDATA: dir + '/roaming', LOCALAPPDATA: dir + '/local',
   }) },
