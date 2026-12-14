@@ -19,6 +19,7 @@ type Props = {
   best: number;
   accepted: number;
   rejected: number;
+  glass?: { accepted: number; rejected: number; lastChange?: string };
   elapsed: number | null;
   issue?: string;
   onRun: () => void;
@@ -123,7 +124,18 @@ export function OptimizerPanel(p: Props) {
         <dl className="optimize-progress-metrics" aria-label={t('Optimization summary')}>
           <div><dt>{t('Score')}</dt><dd title={Number.isFinite(p.score) ? String(p.score) : undefined}>{objective(p.score)}</dd></div>
           <div><dt>{t('Best')}</dt><dd title={Number.isFinite(p.best) ? String(p.best) : undefined}>{objective(p.best)}</dd></div>
-          <div><dt>{t('Accept / Reject')}</dt><dd>{p.accepted} / {p.rejected}</dd></div>
+          <div>
+            <dt>{t('Accept / Reject')}</dt>
+            <dd>{p.glass && <span>{t('Numeric')} </span>}{p.accepted} / {p.rejected}</dd>
+          </div>
+          {p.glass && (
+            <div className="optimize-glass-decisions">
+              <dt title={t('Last accepted glass change')}>{p.glass.lastChange || t('No glass change')}</dt>
+              <dd title={t('Glass decisions count one comparison per variable, including all its candidates.')}>
+                <span>{t('Glass')} </span>{p.glass.accepted} / {p.glass.rejected}
+              </dd>
+            </div>
+          )}
         </dl>
       </header>
       {p.issue && p.issue !== '-' && p.issue !== 'Stopped by user' &&

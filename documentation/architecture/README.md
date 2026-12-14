@@ -101,6 +101,10 @@ Desktopは標準でNative Rustを使い、処理の大きさに応じてRayonを
 
 計算結果の通知は既存の光学配置だけを更新する。ウィンドウの生成とフォーカス移動は利用者が表示を要求したときだけ行う。最適化の実行経路は `optimization/compute-report.ts` で記録する。GPUの搭載や描画の高速化はCUDA計算の根拠にしない。Cooke Triplet Startで採択時と終了時の動作をWebとDesktopで試験する。通常のDesktop試験はグリッド8で2反復、環境変数 `COOPT_DESKTOP_OPT_FULL=1` では既定のグリッド32で10反復を実行する。
 
+#### ガラスの交換と採否の表示
+
+[候補の比較](../../optimization/optimizer-mvp.ts)はガラス変数ごとに行う。同じ変数で調べた材料数にかかわらず、交換すれば1回採択、元のままなら1回棄却と数える。KKT-SQPの数値反復とは別に記録する。反復中の比較に加えて、実光線などを使う一部の要件では、停止要求がないときに最良解からガラスと半径を合わせて最終評価する。レンズ表のプレビューと直近の交換名には、採択された候補だけを反映する。
+
 #### KKT-SQPの自動微分
 
 単一構成・無限遠・軸対称の球面系で、直接指定した半径・面間隔・絞り半径と、複数視野のRMSスポット半径（円環と格子）に対応する。併用できる一次量は EFL、ENPD、FNO_IMG。WebはWorkerのRust-WASM、DesktopはTauri経由のNative Rustで、同じ [スポット計算](../../rust-wasm/src/optimizer_spot.rs) と [前進モードの自動微分](../../rust-wasm/src/spot_jacobian.rs) を使う。Desktopは同一波長の視野をRayonで分配し、結果に実際に参加したワーカー数を含める。ガラスの波長別屈折率、入射条件の準備、SQPの制御、線形代数などには引き続きTypeScriptとWASMの処理がある。

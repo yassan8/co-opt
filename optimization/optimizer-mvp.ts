@@ -4471,6 +4471,7 @@ async function runCategoricalMaterialSweep({
             phase: 'accept',
             iter,
             variableId: v.id,
+            baseValue,
             acceptedValue: bestLocalValue,
             acceptedSystemConfig: snapshot?.systemConfigSnapshot,
             rows: snapshot?.opticalSystemRowsSnapshot ?? [],

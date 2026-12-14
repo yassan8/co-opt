@@ -144,6 +144,18 @@
   overflow-wrap: anywhere;
   margin: 1px 0 0;
 }
+.optimize-progress-metrics:has(.optimize-glass-decisions) {
+  grid-template-columns: repeat(2,minmax(0,1fr)) minmax(87px,1fr);
+}
+.optimize-glass-decisions {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+  margin-top: 3px;
+}
+.optimize-glass-decisions dt { grid-column: span 2; overflow-wrap: anywhere; }
+.optimize-progress-metrics dd span { font-size: var(--analysis-label); color: var(--analysis-secondary); font-weight: 400; }
 .optimize-notice {
   padding: 6px var(--opt-pad);
   overflow-wrap: anywhere;

@@ -10277,6 +10277,7 @@ const collectLegacyCrossRays = async (
         iterations: 0,
         acceptCount: 0,
         rejectCount: 0,
+        glassDecisions: undefined,
         escapeLoop: null,
         escapeLoops: null,
         issue: '-',
@@ -10908,8 +10909,10 @@ const collectLegacyCrossRays = async (
               }
             }
 
-            if (phaseLower === 'accept') tsAcceptCount += 1;
-            if (phaseLower === 'reject') tsRejectCount += 1;
+            // One material decision per variable per sweep. Trial candidates do not count.
+            const isGlass = ev.kind === 'categorical';
+            if (!isGlass && phaseLower === 'accept') tsAcceptCount += 1;
+            if (!isGlass && phaseLower === 'reject') tsRejectCount += 1;
             // KKT emits an 'accept' notification for a new best, and a decision for every completed step.
             if (phaseLower === 'iter' && (ev.method === 'kkt-sqp' || ev.method === 'kkt') && typeof ev.accepted === 'boolean') {
               if (ev.accepted) sqpAcceptedSteps++;
@@ -10920,7 +10923,8 @@ const collectLegacyCrossRays = async (
             let acceptedRender: Promise<void> | undefined;
             // Glass choices are committed separately, sometimes after the last numeric
             // iteration. Numeric 'accept' hints are followed by their own 'iter' event.
-            const glassAccepted = phaseLower === 'accept' && ev.kind === 'categorical';
+            const glassAccepted = isGlass && phaseLower === 'accept';
+            const glassRejected = isGlass && phaseLower === 'reject';
             const stepAccepted = isSqp && phaseLower === 'iter' && ev.accepted;
             if ((glassAccepted || stepAccepted) && ev.acceptedSystemConfig) {
               const configurations = ev.acceptedSystemConfig.configurations.map(({ id, opticalSubsystems }) => ({ id, opticalSubsystems }));
@@ -10980,6 +10984,13 @@ const collectLegacyCrossRays = async (
               requirementScoreTable: Number.isFinite(requirementDisplayScore) ? requirementDisplayScore : prev.requirementScoreTable,
               acceptCount: sqpAcceptedSteps + sqpRejectedSteps > 0 ? sqpAcceptedSteps : tsAcceptCount,
               rejectCount: sqpAcceptedSteps + sqpRejectedSteps > 0 ? sqpRejectedSteps : tsRejectCount,
+              glassDecisions: glassAccepted || glassRejected ? {
+                accepted: (prev.glassDecisions?.accepted ?? 0) + Number(glassAccepted),
+                rejected: (prev.glassDecisions?.rejected ?? 0) + Number(glassRejected),
+                lastChange: glassAccepted
+                  ? [ev.baseValue, ev.acceptedValue].filter(Boolean).join(' → ')
+                  : prev.glassDecisions?.lastChange,
+              } : prev.glassDecisions,
               issue: '-',
               percent: Math.min(99, Math.max(0, runningPercent)),
               best: Number.isFinite(tsBestRequirementScore)
@@ -11606,7 +11617,7 @@ const collectLegacyCrossRays = async (
       setOptRunning(true);
       setOptimizeState((prev: any) => ({
         ...prev, status: 'running', phase: 'starting', iterations: 0, completedIterations: 0,
-        runLimit: settings.maxIterations, acceptCount: 0, rejectCount: 0, percent: 0, issue: '-',
+        runLimit: settings.maxIterations, acceptCount: 0, rejectCount: 0, glassDecisions: undefined, percent: 0, issue: '-',
         requirementScoreBefore: NaN, requirementScoreAfter: NaN, requirementScoreTable: NaN,
         meritBefore: NaN, meritAfter: NaN, best: NaN, bestRequirementScore: NaN,
       }));
@@ -11755,6 +11766,7 @@ const collectLegacyCrossRays = async (
           limit={optimizeStateStatus === 'idle' ? optMaxIterations : optimizeState.runLimit ?? optMaxIterations}
           score={optimizeDisplayScore} best={optimizeDisplayBest} issue={optimizeState.issue}
           accepted={Number(optimizeState.acceptCount || 0)} rejected={Number(optimizeState.rejectCount || 0)}
+          glass={optimizeState.glassDecisions}
           onRun={() => { if (!primaryRun.current) startOptimization(); }} onStop={requestOptimizeStop}
           settings={
             <section className="analysis-window-commandbar optimize-progress-settings-grid" aria-label={uiText("Run settings")}>

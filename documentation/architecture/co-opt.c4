@@ -43,10 +43,10 @@ model {
         description '焦点距離と収差図の指定点。実光線から符号付きの値を計算。'
       }
       verified evaluate '02 共通の評価と最適化' {
-        description '設計要件の数値処理をRustで共通化。WebはWASM、DesktopはNative。'
+        description '設計要件の数値処理をRustで共通化。WebはWASM、DesktopはNative。数値反復とガラスの採否を別に記録。'
       }
       verified proof '08 保存と再計算' {
-        description 'PCとタッチの入力、保存した要件の数値、画像の倍率と比較位置をCIで検査。'
+        description 'PCとタッチの入力、採択したガラス、保存した要件の数値、画像の倍率と比較位置をCIで検査。'
       }
       display -> small
       display -> large
