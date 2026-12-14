@@ -265,3 +265,36 @@ test('system data and layout display their own results, including cached rays',a
   const receipt=await layout.evaluate(()=>(window as any).__cooptExecutionReport);
   expect(receipt.reused.includes('Ray tracing') || receipt.steps.some((s:any)=>s.stage==='Ray tracing')).toBe(true);
 });
+
+test('a ghost calculation started as soon as controls mount survives startup and clears on edits',async({page})=>{
+  await page.context().addInitScript(()=>{
+    if (window===window.top || new URLSearchParams(location.search).get('coopt_analysis')!=='ghost') return;
+    // A command can see the button before the browser runs React's passive effects.
+    // A Playwright click waits for stability and would miss that interval.
+    const mounted=new MutationObserver(()=>{
+      const button=document.querySelector<HTMLButtonElement>('[data-coopt-action="calculate"]');
+      if (!button || button.disabled) return;
+      mounted.disconnect();
+      button.click();
+    });
+    mounted.observe(document,{subtree:true,childList:true});
+  });
+  await editor(page);
+  await page.evaluate(()=>{
+    const frame=document.createElement('iframe');
+    frame.dataset.cooptWindow='workflow';
+    frame.title='Ghost startup';
+    document.body.append(frame);
+    frame.src='./index.html?coopt_analysis_window=1&coopt_analysis=ghost&coopt_command_view=1';
+  });
+  const view=page.frameLocator('iframe[title="Ghost startup"]');
+  const panel=view.locator('.execution-panel');
+  await expect(panel).toHaveAttribute('data-execution','completed',{timeout:30000});
+  await expect(panel.locator('[role=status]')).toHaveAttribute('data-rust-wasm','true');
+  await expect(view.locator('tbody button').first()).toBeVisible();
+  await view.locator('[data-field="detector"] input').fill('4');
+  await expect(view.locator('canvas')).toHaveCount(0);
+  await view.locator('[data-coopt-action="calculate"]').click();
+  await expect(view.locator('canvas').first()).toBeVisible();
+  await expect(panel).toHaveAttribute('data-execution','completed');
+});

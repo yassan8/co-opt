@@ -3,7 +3,7 @@ import { AnalysisRunButton } from './AnalysisRunButton';
 import { ExecutionPanel } from './ExecutionPanel';
 import { computationFailed, currentExecution } from '../shared/execution';
 import {syncGlassWorker} from '../../data/glass.ts';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { getRefractiveIndex } from '../../raytracing/core/ray-paraxial';
 import { mtfSpectrum } from '../../evaluation/pupil-transfer';
 import { recordAnalysisResult, trackAnalysisRun } from '../shared/analysis-result';
@@ -234,7 +234,14 @@ export default function GhostPage() {
       host.removeEventListener('coopt:loaded-file-updated',check);
     };
   },[result]);
-  useEffect(()=>{stop.current?.();clearPath();setResult(null);setError('');},[settings,grid]);
+  // A workflow can start a trace as soon as it sees the button. Reset the
+  // old inputs in the same commit, before a new trace can own stop.current.
+  useLayoutEffect(()=>{
+    stop.current?.();
+    clearPath();
+    setResult(null);
+    setError('');
+  },[settings,grid]);
   const calculate=async(pair:Sequence|null,passes:number)=>{
     if (busy) return;
     setError(''); setBusy(true);
