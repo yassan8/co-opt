@@ -2928,11 +2928,23 @@ class SystemRequirementsEditor {
   }
 
   async _yieldToUI(): Promise<void> {
-    try {
-      await new Promise(resolve => requestAnimationFrame(() => resolve(undefined)));
-    } catch (_) {
-      await new Promise<void>(resolve => setTimeout(resolve, 0));
-    }
+    // WKWebView may never paint a hidden or occluded document. Final scoring
+    // and applying the accepted design must finish even if the next frame is
+    // suspended after this call.
+    return new Promise<void>(resolve => {
+      if (typeof requestAnimationFrame !== 'function' || document.hidden) {
+        setTimeout(resolve, 0);
+        return;
+      }
+      const frame = requestAnimationFrame(() => {
+        clearTimeout(timer);
+        resolve();
+      });
+      const timer = setTimeout(() => {
+        cancelAnimationFrame(frame);
+        resolve();
+      }, 80);
+    });
   }
 
   _upsertSpotDiagramSettingsForConfig(configId: string, opticalRows: any[], sourceRows: any[]): void {

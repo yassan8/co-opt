@@ -276,3 +276,27 @@ test('all conditions follow the loaded field and wavelength tables, with individ
   });
   expect(results).toEqual([[42,'NG'],[11,'NG'],[42,'OK'],[11,'OK']]);
 });
+
+test('the final score cannot wait forever for a suspended WebView paint', async ({page}) => {
+  await start(page);
+  const result = await page.evaluate(async () => {
+    const editor = (window as any).systemRequirementsEditor;
+    const raf = window.requestAnimationFrame;
+    const cancel = window.cancelAnimationFrame;
+    let calls = 0, cancelled = 0;
+    try {
+      window.requestAnimationFrame = () => { calls++; return 9999; };
+      window.cancelAnimationFrame = id => { if (id === 9999) cancelled++; };
+      const done = await Promise.race([
+        editor._yieldToUI().then(() => true),
+        new Promise(resolve => setTimeout(() => resolve(false), 1500)),
+      ]);
+      return {done, calls, cancelled, hidden: document.hidden};
+    } finally {
+      window.requestAnimationFrame = raf;
+      window.cancelAnimationFrame = cancel;
+    }
+  });
+  expect(result.done).toBe(true);
+  if (!result.hidden) expect(result.cancelled).toBe(1);
+});
