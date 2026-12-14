@@ -100,8 +100,12 @@ for (const p of profiles) {
   assert.equal(p.accelerator, p.method==='coherent-fft' ? expectedGpu : undefined, 'Wrong FFT execution path: '+JSON.stringify(p));
 }
 assert.ok(profiles.some(p=>p.method==='coherent-fft') && profiles.some(p=>p.method==='hybrid-geometric'));
+if (process.env.COOPT_VERIFY_SHARED_PSF==='1') {
+  assert.ok(profiles.every(p=>p.transfer==='webview2'), 'Expected the Windows shared PSF transfer');
+}
 console.log(JSON.stringify({spectralPsf:{
   frames:profiles.length, accelerator:expectedGpu??'cpu', gpuFrames:profiles.filter(p=>p.accelerator).length,
+  sharedFrames:profiles.filter(p=>p.transfer==='webview2').length,
   samples:profiles.reduce((sum,p)=>sum+p.samples,0),
   maxIntensityDelta:Math.max(...profiles.map(p=>p.maxPixel)),
   maxFwhmDeltaUm:Math.max(...profiles.map(p=>p.widthUm)),

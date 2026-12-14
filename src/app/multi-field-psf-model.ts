@@ -281,6 +281,18 @@ export function deriveMultiFieldPsfFieldDefinition(objectRows: any[]): MultiFiel
   return { mode, unit: mode === 'angle' ? 'deg' : 'mm', maxX, maxY };
 }
 
+/** Preserve manual dimensions only while the same field table is active. */
+export function resolveMultiFieldPsfRange(
+  rows: any[], previous?: MultiFieldPsfFieldDefinition & { fieldKey: string },
+): MultiFieldPsfFieldDefinition & { fieldKey: string } {
+  const definition = deriveMultiFieldPsfFieldDefinition(rows);
+  const fieldKey = JSON.stringify([
+    definition.mode,
+    rows.map(row => readMultiFieldPsfCoordinates(row, definition.mode)),
+  ]);
+  return previous?.fieldKey === fieldKey ? previous : { ...definition, fieldKey };
+}
+
 /** The requested diagnostic field grid may extend beyond the image
  * aperture. Warn without silently changing the user's sampling domain. */
 export function circularImageRadiusMm(rows: any[]): number | null {

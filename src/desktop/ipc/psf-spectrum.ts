@@ -1,5 +1,6 @@
 import { withExecution, type Execution } from '../../shared/execution';
 import { invoke } from '@tauri-apps/api/core';
+import { receivePsfPacket } from './psf-packet';
 import { isTauriRuntime } from '../runtime';
 import type { NativeOpdMapRequest } from '../../shared/contracts/optics';
 import { prepareOpdInput } from './client';
@@ -129,8 +130,12 @@ export async function runPsfSpectrum(base: NativeOpdMapRequest, input: SpectrumR
     if (input.cancelled?.()) throw new Error('Cancelled');
     if (native) {
       const jobs=batch.map(({packed:_,fieldWavelengthUm:__,...request})=>request);
-      const bytes=await invoke<ArrayBuffer>('run_psf_spectrum',{jobs});
-      frames.push(...decodePsfSpectrum(bytes,jobs.length));
+      const host = typeof window !== 'undefined' && window === window.top ? (window as any).chrome?.webview : undefined;
+      const {bytes, transfer} = await receivePsfPacket(
+        transfer => invoke<ArrayBuffer>('run_psf_spectrum',{jobs,transfer}), host);
+      const decoded = decodePsfSpectrum(bytes,jobs.length);
+      for (const frame of decoded) frame.execution.transfer = transfer;
+      frames.push(...decoded);
     } else {
       const replies = await Promise.all(batch.map(async (line,j)=>{
         const frame = webWorkers ? await runPsfWorker(line,j) : null;

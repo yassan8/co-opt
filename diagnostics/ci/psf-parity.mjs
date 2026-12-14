@@ -39,6 +39,7 @@ export async function verifyDesktopPsf(run, model, name='psf', options=[], stric
     }
     const value={
       method:frame.method, backend:frame.backend, accelerator:frame.execution?.accelerator, workers, match, samples:w*w, maxPixel,
+      transfer:frame.execution?.transfer,
       wavelengthUm:line.wavelength, hits:frame.detectorHits, refHits:ref.detectorHits,
       opdRmsUm:delta(frame.opdRmsUm,ref.opdRmsUm),
       pitchUm:delta(frame.pixelSizeUm,ref.pixelSizeUm),
@@ -56,11 +57,25 @@ export async function verifyDesktopPsf(run, model, name='psf', options=[], stric
   window.runDesktopNativePsfBatchForPopup=async input=>{
     const first = index;
     try {
+      if (name === 'multi-field-psf') {
+        // Reject a pair of matching default grids. This comparison uses
+        // Cooke Triplet Start with a 5×5 image-height grid.
+        const field = checks.length / 3;
+        const x = (field % 5 - 2) * 21.633 / 2;
+        const y = (2 - Math.floor(field / 5)) * 21.633 / 2;
+        if (input.field.position !== 'ImageHeight' || input.field.xHeightAngle !== x ||
+            input.field.yHeightAngle !== y || input.lines.length !== 3) {
+          throw Error('Expected image height ('+x+', '+y+') mm for field '+field);
+        }
+      }
       const frames=await compute(input);
       const portable=await Promise.all(input.lines.map(()=>readReference()));
       if (!frames || frames.length!==input.lines.length || portable.length!==frames.length) {
         throw new Error('Incomplete PSF comparison');
       }
+      if (name === 'multi-field-psf' && portable.some(p =>
+          p.field?.position !== input.field.position || p.field.x !== input.field.xHeightAngle ||
+          p.field.y !== input.field.yHeightAngle)) throw Error('Web and Desktop field coordinates differ');
       checks.push(...frames.map((f,i)=>compare(f,portable[i],input.lines[i])));
       return frames;
     } catch (error) {

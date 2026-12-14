@@ -24,13 +24,11 @@ import {
   buildMultiFieldPsfGrid,
   circularImageRadiusMm,
   buildMultiFieldPsfObjectRow,
-  deriveMultiFieldPsfFieldDefinition,
+  resolveMultiFieldPsfRange,
   getMultiFieldPsfFieldAzimuthDeg,
   getMultiFieldPsfLocalToGlobalRotationDeg,
   prepareMultiFieldPsfImage,
-  readMultiFieldPsfCoordinates,
   rotateMultiFieldPsfImageCartesian,
-  type MultiFieldPsfFieldDefinition,
   type MultiFieldPsfGridPoint,
   type MultiFieldPsfImage,
   type FieldPsfRaster,
@@ -113,12 +111,6 @@ function formatMetric(value: unknown, digits = 3): string {
   return Number.isFinite(numeric) ? numeric.toFixed(digits) : '—';
 }
 
-function fieldSignature(rows: any[], definition: MultiFieldPsfFieldDefinition): string {
-  return JSON.stringify({
-    mode: definition.mode,
-    points: rows.map((row) => readMultiFieldPsfCoordinates(row, definition.mode)),
-  });
-}
 
 function spanLabel(spanUm: number) {
   return spanUm >= 1000 ? Number((spanUm / 1000).toPrecision(5)) + ' mm' : Number(spanUm.toPrecision(5)) + ' µm';
@@ -331,16 +323,14 @@ export async function computeFieldPsf(options: FieldPsfComputeOptions): Promise<
 
 export function MultiFieldPsfPage() {
   const cancelRef = useRef<CancelToken | null>(null);
-  const fieldSignatureRef = useRef('');
-  const [fieldDefinition, setFieldDefinition] = useState<MultiFieldPsfFieldDefinition>({ mode: 'angle', unit: 'deg', maxX: 1, maxY: 1 });
+  const [fieldDefinition, setFieldDefinition] = useState(() => resolveMultiFieldPsfRange([]));
   const [wavelengthOptions, setWavelengthOptions] = useState<SelectOption[]>([{ value: 'all', label: 'All' }]);
   const [wavelength, setWavelength] = useState('all');
   const [gridPreset, setGridPreset] = useState('5');
   const [customRows, setCustomRows] = useState(5);
   const [customColumns, setCustomColumns] = useState(5);
   const [imageRadius, setImageRadius] = useState<number | null>(null);
-  const [maxX, setMaxX] = useState(1);
-  const [maxY, setMaxY] = useState(1);
+  const { maxX, maxY } = fieldDefinition;
   const [shape, setShape] = useState<MultiFieldPsfShape>('rectangle');
   const [samplingSize, setSamplingSize] = usePupilSampling(32);
   const [zeroPad, setZeroPad] = useState<ZeroPadMode>('none');
@@ -368,14 +358,7 @@ export function MultiFieldPsfPage() {
     const objectRows = getRows(host, 'object');
     const sourceRows = getRows(host, 'source');
     setImageRadius(circularImageRadiusMm(getRows(host, 'optical')));
-    const definition = deriveMultiFieldPsfFieldDefinition(objectRows);
-    const signature = fieldSignature(objectRows, definition);
-    if (signature !== fieldSignatureRef.current) {
-      fieldSignatureRef.current = signature;
-      setFieldDefinition(definition);
-      setMaxX(definition.maxX);
-      setMaxY(definition.maxY);
-    }
+    if (objectRows.length) setFieldDefinition(current => resolveMultiFieldPsfRange(objectRows, current));
     const options = buildWavelengthOptions(host, sourceRows);
     setWavelengthOptions(options);
     setWavelength((current) => options.some((option) => option.value === current) ? current : 'all');
@@ -409,7 +392,7 @@ export function MultiFieldPsfPage() {
     setProgressText('Preparing field grid...');
     setError('');
     setSelectedKey(null);
-    setTiles(gridPoints.map((point) => ({ ...point, status: point.inside ? 'pending' : 'outside' })));
+    setTiles([]);
 
     try {
       await preloadRustRayTracingWasm();
@@ -420,12 +403,20 @@ export function MultiFieldPsfPage() {
       const sourceRows = getRows(host, 'source');
       if (!opticalRows.length) throw new Error('No optical system data.');
       if (!objectRows.length) throw new Error('No object data.');
-      const activePoints = gridPoints.filter((point) => point.inside);
+      // A command may arrive before the initial React effects commit. Resolve
+      // the grid and its units together from the rows used for this trace.
+      const range = resolveMultiFieldPsfRange(objectRows, fieldDefinition);
+      const points = range === fieldDefinition ? gridPoints : buildMultiFieldPsfGrid({
+        rows, columns, shape, maxX: range.maxX, maxY: range.maxY,
+      });
+      if (range !== fieldDefinition) setFieldDefinition(range);
+      setTiles(points.map(point => ({ ...point, status: point.inside ? 'pending' : 'outside' })));
+      const activePoints = points.filter(point => point.inside);
       let failures = 0;
       for (let index = 0; index < activePoints.length; index += 1) {
         throwIfCancelled(token);
         const point = activePoints[index];
-        const fieldObjectRow = buildMultiFieldPsfObjectRow(objectRows, point, fieldDefinition.mode);
+        const fieldObjectRow = buildMultiFieldPsfObjectRow(objectRows, point, range.mode);
         updateTile(point.key, { status: 'computing' });
         try {
           const result = await computeFieldPsf({
@@ -446,9 +437,9 @@ export function MultiFieldPsfPage() {
               setProgressText(`Field ${index + 1}/${activePoints.length} · ${message}`);
             },
           });
-          const fieldAzimuthDeg = getMultiFieldPsfFieldAzimuthDeg(point, fieldDefinition.mode);
-          const imageRotationDeg = getMultiFieldPsfLocalToGlobalRotationDeg(point, fieldDefinition.mode);
-          recordAnalysisResult('field-psf', { point, metrics:result.metrics, psf:result.psfData, pixelSizeUm:result.pixelSizeUm, fieldAzimuthDeg, imageRotationDeg, backend:result.backend, spectrum:result.spectrum });
+          const fieldAzimuthDeg = getMultiFieldPsfFieldAzimuthDeg(point, range.mode);
+          const imageRotationDeg = getMultiFieldPsfLocalToGlobalRotationDeg(point, range.mode);
+          recordAnalysisResult('field-psf', { point, fieldMode:range.mode, fieldUnit:range.unit, metrics:result.metrics, psf:result.psfData, pixelSizeUm:result.pixelSizeUm, fieldAzimuthDeg, imageRotationDeg, backend:result.backend, spectrum:result.spectrum });
           updateTile(point.key, {
             status: 'done',
             // Do not retain all FP64 spectral grids in the mosaic.
@@ -488,7 +479,7 @@ export function MultiFieldPsfPage() {
       cancelRef.current = null;
       setBusy(false);
     }
-  }, [activePointCount, busy, colorMode, fieldDefinition.mode, gridPoints, logScale, opdMode, samplingSize, updateTile, wavelength, zeroPad]);
+  }, [activePointCount, busy, colorMode, fieldDefinition, gridPoints, rows, columns, shape, logScale, opdMode, samplingSize, updateTile, wavelength, zeroPad]);
 
   const spanUm = useMemo(() => commonPsfSpanUm(tiles), [tiles]);
   const scaleText = uiText("Common PSF width") + ' ' + spanLabel(spanUm);
@@ -508,8 +499,8 @@ export function MultiFieldPsfPage() {
         <AnalysisOptions className="multi-field-psf-options">
           <label className="analysis-window-field"><span>{uiText("Wavelength")}</span><select value={wavelength} onChange={(event) => setWavelength(event.target.value)}>{wavelengthOptions.map((option) => <option key={option.value} value={option.value}>{analysisChoice(option.label)}</option>)}</select></label>
           <label className="analysis-window-field"><span>{uiText("Field shape")}</span><select value={shape} onChange={(event) => setShape(event.target.value as MultiFieldPsfShape)}><option value="ellipse">{uiText("Ellipse")}</option><option value="rectangle">{uiText("Rectangle")}</option></select></label>
-          <label className="analysis-window-field"><span>{uiText("Half width X (")}{uiText(fieldDefinition.unit)})</span><input type="number" min={0} step="any" value={maxX} onChange={(event) => setMaxX(Math.max(0, Number(event.target.value) || 0))} /></label>
-          <label className="analysis-window-field"><span>{uiText("Half height Y (")}{uiText(fieldDefinition.unit)})</span><input type="number" min={0} step="any" value={maxY} onChange={(event) => setMaxY(Math.max(0, Number(event.target.value) || 0))} /></label>
+          <label className="analysis-window-field"><span>{uiText("Half width X (")}{uiText(fieldDefinition.unit)})</span><input type="number" min={0} step="any" value={maxX} onChange={(event) => setFieldDefinition({ ...fieldDefinition, maxX: Math.max(0, Number(event.target.value) || 0) })} /></label>
+          <label className="analysis-window-field"><span>{uiText("Half height Y (")}{uiText(fieldDefinition.unit)})</span><input type="number" min={0} step="any" value={maxY} onChange={(event) => setFieldDefinition({ ...fieldDefinition, maxY: Math.max(0, Number(event.target.value) || 0) })} /></label>
           <AnalysisGridSamplingField value={samplingSize} options={ANALYSIS_PUPIL_SAMPLING_OPTIONS} onValueChange={(value) => setSamplingSize(Number(value))} title={uiText("Ray-traced OPD grid size for each field")} />
           <label className="analysis-window-field"><span>{uiText("Zero pad")}</span><select value={zeroPad} onChange={(event) => setZeroPad(event.target.value as ZeroPadMode)}><option value="none">{uiText("None")}</option><option value="auto">{uiText("Auto 2x")}</option><option value="128">128</option><option value="256">256</option><option value="512">512</option><option value="1024">1024</option></select></label>
           <label className="analysis-window-field"><span>{uiText("Wavefront")}</span><select value={opdMode} onChange={(event) => setOpdMode(event.target.value as OpdMode)}><option value="raw">{uiText("Preserve P/T (Raw)")}</option><option value="pistonTiltRemoved">{uiText("Remove P/T")}</option><option value="pistonTiltDefocusRemoved">{uiText("Remove P/T/D")}</option></select></label>

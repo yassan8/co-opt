@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { mountGlassMap } from '../../../data/glass-map';
+import { mountGlassMap, setGlassMapRange } from '../../../data/glass-map';
 import { type GlassRange, validGlassRange } from '../../../data/glass-range';
 import { glassCandidates } from '../../../optimization/glass-candidates';
 import type { Configuration } from '../../../data/table-configuration';
@@ -23,6 +23,9 @@ export function GlassRangeEditor({range,current,config,apply,close}:{
   const [ndMin,ndMax,vdMin,vdMax]=text.map(v=>v.trim()!==''?Number(v):NaN);
   const next={ndMin,ndMax,vdMin,vdMax};
   const valid=validGlassRange(next);
+  useEffect(()=>{
+    if (plot.current) setGlassMapRange(plot.current,valid?{ndMin,ndMax,vdMin,vdMax}:undefined);
+  },[valid,ndMin,ndMax,vdMin,vdMax]);
   const candidates=valid?glassCandidates(config,current,undefined,{optimize:{glassRange:next}}).slice(1):[];
   return <dialog ref={dialog} className="lens-range-editor" aria-label={t('Replacement range')} onCancel={close}>
     <form onSubmit={e=>{e.preventDefault(); if(candidates.length)apply(next);}}>
@@ -30,7 +33,7 @@ export function GlassRangeEditor({range,current,config,apply,close}:{
       <div className="lens-range-plot" ref={plot}/>
       <p>{t('Drag a rectangle or enter limits. The current glass remains the reference.')}</p>
       <div className="lens-range-grid">
-        {keys.map((key,i)=><label key={key}>{key.slice(0,2)} {t(i%2?'Max':'Min')}
+        {keys.map((key,i)=><label key={key}>{key.startsWith('nd')?'nd':'Vd'} {t(i%2?'Max':'Min')}
           <input inputMode="decimal" type="number" step="any" value={text[i]} onChange={event=>{
             const copy=text.slice(); copy[i]=event.currentTarget.value; setText(copy);
           }}/></label>)}

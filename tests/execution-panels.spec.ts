@@ -158,8 +158,12 @@ test('multi-field PSF keeps the same image-plane width at the center, corners an
     const w=window as any;
     const receive=w.__cooptAnalysisReceive;
     w.widthsUm=[];
+    w.psfCoordinates=[];
     w.__cooptAnalysisReceive=(name:string,value:any)=>{
-      if(name==='field-psf') w.widthsUm.push(value.pixelSizeUm * value.psf.length);
+      if(name==='field-psf') {
+        w.widthsUm.push(value.pixelSizeUm * value.psf.length);
+        w.psfCoordinates.push([value.fieldMode,value.fieldUnit,value.point.x,value.point.y]);
+      }
       receive?.(name,value);
     };
   });
@@ -168,6 +172,8 @@ test('multi-field PSF keeps the same image-plane width at the center, corners an
   await expect(view.locator('.execution-panel')).toHaveAttribute('data-execution','completed',{timeout:60000});
   const spans:number[]=await view.evaluate(()=>(window as any).widthsUm);
   expect(spans).toHaveLength(9);
+  const expected=[21.633,0,-21.633].flatMap(y=>[-21.633,0,21.633].map(x=>['imageheight','mm',x,y]));
+  expect(await view.evaluate(()=>(window as any).psfCoordinates)).toEqual(expected);
   const span=Math.max(...spans);
   expect(Math.min(...spans)).toBeLessThan(span);
   const mosaic=view.locator('.multi-field-psf-mosaic');

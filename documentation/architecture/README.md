@@ -79,13 +79,13 @@ Desktopは標準でNative Rustを使い、処理の大きさに応じてRayonを
 |---|---|---|
 | 条件、ガラス、視野、打ち出し基底 | TypeScriptとRust-WASM | TypeScriptとNative Rust |
 | 対応する波面、検出面の光線、PSF | Rust-WASM。利用可能で設定が自動なら最大3個のWeb Workerで分担 | [Native Rust](../../src-tauri/src/commands/psf_kernel.rs)。同一視野の複数波長をRayonに分配。単波長バッチは直列 |
-| 波長合成、表示、結果の受け渡し | 共通のTypeScript | 配列はFP64でIPC転送し、WebViewの共通処理で合成 |
+| 波長合成、表示、結果の受け渡し | 共通のTypeScript | FP64を保持してWebViewで合成。Windowsは大きな配列を読み取り専用の共有バッファで受け取り、その他は通常のTauri応答を使用 |
 | 上記の範囲外、複素振幅が必要な場合 | 個別のOPD、スポット、PSF処理 | ホスト向けにビルドした共通Rustを呼び出す |
 
 対応範囲は無限遠、軸対称の球面、単一絞り、円形開口、瞳格子32〜1024、FFT幅2048以下。DesktopはWindows x64とApple SiliconでFP64のRustFFTを標準とする。波面が瞳の標本間で十分に細かく表現できない場合などは、実際の検出面の光線を使う幾何・回折併用のPSFを返す。実際の方式は各波長の `method` に残す。半値幅は各波長の整数画素幅をµmに換算し重み付けした値で、合成後の線像を再測定した値とは異なる。対称なピークの選択では最大値から相対差 `1e-12` 以内を同じ高さと扱う。
 
 - 解析の応答は `responses[i].result.spectrum` に波長、透過数、像面の画素ピッチ、条件、処理時間、`execution` を記録する。Web Workerの番号と、同じバッチ内で実際に観測したRayonワーカー数を分ける。複数のワーカーが参加しても全区間での同時実行は保証しない。GPU版は変換が成功したときだけ `accelerator` に方式を載せる。
-- [実行環境の比較](../../diagnostics/ci/psf-parity.mjs)では同一の要求を独立したChromiumのRust-WASMと、WindowsまたはMacのDesktopのNative Rustで計算する。瞳32、Cooke Triplet Startと開口直径2 mmの単レンズ、各3波長。通常は6枚、`COOPT_DESKTOP_OPT_FULL=1` ではさらに5×5視野・3波長を比較する。正規化強度は全画素で絶対差2×10⁻⁶以内、Strehlは10⁻⁸以内、画素ピッチは10⁻⁸ µm以内、半値幅とOPD RMSは10⁻⁵ µm以内。瞳と検出面の透過数は一致を求める。
+- [実行環境の比較](../../diagnostics/ci/psf-parity.mjs)では同一の要求を独立したChromiumのRust-WASMと、WindowsまたはMacのDesktopのNative Rustで計算する。瞳32、Cooke Triplet Startと開口直径2 mmの単レンズ、各3波長。通常は6枚、`COOPT_DESKTOP_OPT_FULL=1` ではさらに5×5視野・3波長を比較する。25点それぞれの像高と順序がモデルの指定と一致することも検査する。共有転送の試験と所要時間は[測定記録](native-validation.md)を参照。正規化強度は全画素で絶対差2×10⁻⁶以内、Strehlは10⁻⁸以内、画素ピッチは10⁻⁸ µm以内、半値幅とOPD RMSは10⁻⁵ µm以内。瞳と検出面の透過数は一致を求める。
 - `node --import tsx --test tests/psf-spectrum.test.mjs` で配列、色、画像シミュレーション、`npm run diag:multi-field-psf-ui` で従来の個別処理への切り替えを試験する。計算失敗を別条件で取り直したり、視野を省いて成功扱いにしたりしない。
 
 ### MTF・視野別MTFの実行経路

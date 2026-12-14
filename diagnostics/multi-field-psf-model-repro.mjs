@@ -6,6 +6,7 @@ import {
   buildMultiFieldPsfObjectRow,
   calculateMultiFieldPsfOpdRmsUm,
   deriveMultiFieldPsfFieldDefinition,
+  resolveMultiFieldPsfRange,
   getMultiFieldPsfFieldAzimuthDeg,
   getMultiFieldPsfLocalToGlobalRotationDeg,
   getMultiFieldPsfCenteringOffset,
@@ -22,6 +23,23 @@ const definition = deriveMultiFieldPsfFieldDefinition([
   { position: 'Angle', xHeightAngle: 0, yHeightAngle: 46 },
 ]);
 assert.deepEqual(definition, { mode: 'angle', unit: 'deg', maxX: 46, maxY: 46 });
+
+// A new table supplies both the units and the extent even if the first
+// render still has the previous model or the empty startup state.
+const startup = resolveMultiFieldPsfRange([]);
+const angles = resolveMultiFieldPsfRange([{position:'Angle', yHeightAngle:1}], startup);
+const heights = [{position:'ImageHeight', yHeightAngle:0}, {position:'ImageHeight', yHeightAngle:21.633}];
+for (const pending of [startup, angles]) {
+  const image = resolveMultiFieldPsfRange(heights, pending);
+  assert.equal(image.mode, 'imageheight');
+  assert.equal(image.unit, 'mm');
+  assert.equal(image.maxX, 21.633);
+  assert.equal(image.maxY, 21.633);
+  const custom = {...image, maxX:0, maxY:7.5};
+  assert.equal(resolveMultiFieldPsfRange(structuredClone(heights),custom),custom);
+  assert.equal(resolveMultiFieldPsfRange([{position:'ImageHeight', yHeightAngle:18}],custom).maxY,18);
+  assert.equal(resolveMultiFieldPsfRange([{position:'Angle', yHeightAngle:21.633}],custom).mode,'angle');
+}
 
 const rectangular = buildMultiFieldPsfGrid({ rows: 7, columns: 11, maxX: 10, maxY: 6, shape: 'rectangle' });
 assert.equal(rectangular.length, 77);

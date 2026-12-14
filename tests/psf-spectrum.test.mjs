@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { decodePsfSpectrum } from '../src/desktop/ipc/psf-spectrum.ts';
+import { receivePsfPacket } from '../src/desktop/ipc/psf-packet.ts';
 import { mixPsfSpectrum } from '../src/app/psf-spectrum-model.ts';
 import { PSFPlotter } from '../evaluation/psf/psf-plot.ts';
 import { commonPsfSpanUm, fieldPsfBounds, circularImageRadiusMm, buildMultiFieldPsfGrid, rotateMultiFieldPsfGridCartesian } from '../src/app/multi-field-psf-model.ts';
@@ -18,6 +19,42 @@ function packet({ workers=2, width=2, backend='native-rust-psf-map' }={}) {
   new Float64Array(out,start).set([1,0,0,0,0,0,0.5,1]);
   return out;
 }
+
+test('shared PSFs are matched by request, owned by JS and released in either delivery order',async()=>{
+  const listeners = new Set(), dropped = [];
+  const host = {
+    addEventListener:(_,fn)=>listeners.add(fn),
+    removeEventListener:(_,fn)=>listeners.delete(fn),
+    releaseBuffer:bytes=>{dropped.push(bytes);structuredClone(bytes,{transfer:[bytes]});},
+  };
+  const sendBuffer=(cooptPsf,bytes)=>listeners.forEach(fn=>fn({additionalData:{cooptPsf},getBuffer:()=>bytes}));
+  const ack=new TextEncoder().encode('PSF1').buffer;
+  const a=packet(), b=packet({workers:1});
+  let first;
+  const early=receivePsfPacket(async id=>{first=id;return ack;},host);
+  const late=receivePsfPacket(async id=>{
+    assert.notEqual(first,id);
+    sendBuffer('other',packet());
+    sendBuffer(id,b);
+    return ack;
+  },host);
+  assert.equal((await late).transfer,'webview2');
+  sendBuffer(first,a);
+  const result=await early;
+  assert.equal(decodePsfSpectrum(result.bytes,2)[1].psfData[1][0],0.5);
+  assert.deepEqual(dropped,[b,a]);
+  assert.equal(a.byteLength+b.byteLength,0);
+  assert.equal(listeners.size,0);
+
+  const fallback=packet();
+  assert.equal((await receivePsfPacket(async()=>fallback,host)).bytes,fallback);
+  assert.equal((await receivePsfPacket(async id=>{assert.equal(id,null);return fallback;})).transfer,'ipc');
+  await assert.rejects(receivePsfPacket(async id=>{sendBuffer(id,new ArrayBuffer(3));return ack;},host),/length/);
+  await assert.rejects(receivePsfPacket(async()=>ack,host,10),/Missing PSF/);
+  await assert.rejects(receivePsfPacket(async()=>{throw Error('cancelled')},host),/cancelled/);
+  assert.equal(listeners.size,0);
+  assert.equal(dropped.length,3);
+});
 
 test('aligned FP64 spectral frames preserve order, row views and observed Rayon workers',()=>{
   const wire=packet();

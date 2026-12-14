@@ -37,7 +37,7 @@ model {
         description '複数ウインドウ。スマホ版と同じJSONを使用。'
       }
       task variables '変数と制約' {
-        description 'V、数値の上下限、nd・Vdの範囲とメーカー。'
+        description 'V、数値の上下限、nd・Vdの範囲を指または数値で指定。メーカーで絞り、元のガラスと最大11候補を比較。'
       }
       task diagram '設計要件' {
         description '焦点距離と収差図の指定点。実光線から符号付きの値を計算。'
@@ -88,7 +88,7 @@ model {
     component psf '02 PSF・多視野PSF' {
       description '同じ光学条件で波長別の計算経路を選択。実際の方式とワーカーの記録を返す。'
       source request '入力と照準' {
-        description '物体方向、波長別の屈折率、基準球、瞳、像面。TypeScriptと各環境のRustで準備。'
+        description '表示時のモデル、視野単位とXY範囲を確定。物体方向、波長、屈折率、基準球、瞳、像面。'
       }
       task select '波長ごとの計算' {
         description '無限遠・軸対称球面・単一絞り。瞳32〜1024、FFT幅2048以下。'
@@ -99,7 +99,7 @@ model {
       }
       verified native 'Desktop' {
         technology 'Native Rust / Rayon'
-        description 'OPD・検出光線・PSFを同じIPCで処理。Rayonで波長と格子を分配。FP64のRustFFTが標準。WindowsのGPU版では正方のFFTを選択可。'
+        description 'Rayonで波長と格子を分配。FP64のRustFFTが標準。Windowsは大きなPSFに読み取り専用共有バッファを使用。Macは通常のTauri応答。'
       }
       task general '個別処理' {
         description '一般面・有限距離・複素振幅など。OPD・スポット・PSFの実行先を段階ごとに確認。'
@@ -108,7 +108,7 @@ model {
         description '波長別の実行先、参加したワーカー、透過数を記録。像面ピッチを合わせて合成。'
       }
       verified parity '08 両方式を照合' {
-        description '幾何・回折併用と回折FFT。透過数、全画素、半値幅、OPD RMS、Strehlを比較。'
+        description '6枚。拡張試験は25視野を加えた81枚の座標と全画素を照合。Windowsの25視野の中央値は共有転送で3.41秒から1.68秒。'
       }
       request -> select
       select -> browser 'Web'
@@ -174,7 +174,7 @@ model {
         description '実行した方式と強度を返す。未対応・失敗時は元の入力をCPUに戻す。画面描画は計算に含めない。'
       }
       verified validation '08 数値と速度' {
-        description '複素瞳128²〜2048²で最大差をピークで正規化。振幅・強度とも10⁻¹⁰未満を要求。実画像はWeb版の全画素と比較。'
+        description '128²〜2048²のFFTは振幅・強度の正規化誤差10⁻¹⁰未満。PSFの拡張試験では回折FFTの3枚でGPUを確認。併用方式78枚はCPU。'
       }
       profile -> cpu '通常'
       profile -> cube 'Windowsで選択'

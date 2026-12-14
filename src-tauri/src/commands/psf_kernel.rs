@@ -167,7 +167,12 @@ fn encode(frames: Vec<Frame>) -> Result<Vec<u8>, String> {
 }
 
 #[tauri::command]
-pub async fn run_psf_spectrum(jobs: Vec<PsfJob>, app: AppHandle) -> Result<Response, String> {
+pub async fn run_psf_spectrum(
+    jobs: Vec<PsfJob>,
+    app: AppHandle,
+    webview: tauri::Webview,
+    transfer: Option<String>,
+) -> Result<Response, String> {
     if !(1..=4).contains(&jobs.len()) {
         return Err("Invalid PSF batch length".into());
     }
@@ -181,7 +186,7 @@ pub async fn run_psf_spectrum(jobs: Vec<PsfJob>, app: AppHandle) -> Result<Respo
     if pupil_samples > 1_048_576 || image_samples > 4_194_304 {
         return Err("Split this PSF batch to limit peak memory".into());
     }
-    tauri::async_runtime::spawn_blocking(move || {
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
         let frames = if jobs.len() > 1 {
             jobs.into_par_iter()
                 .map(|job| compute(job, &app, true))
@@ -191,10 +196,15 @@ pub async fn run_psf_spectrum(jobs: Vec<PsfJob>, app: AppHandle) -> Result<Respo
                 .map(|job| compute(job, &app, false))
                 .collect::<Result<Vec<_>, _>>()?
         };
-        encode(frames).map(Response::new)
+        encode(frames)
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())??;
+    #[cfg(windows)]
+    let bytes = crate::optical_buffer::spectrum_reply(webview, transfer, bytes).await;
+    #[cfg(not(windows))]
+    let _ = (webview, transfer);
+    Ok(Response::new(bytes))
 }
 
 #[cfg(test)]

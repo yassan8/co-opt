@@ -334,9 +334,10 @@ class Chart {
     }
     if(x.visible!==false||y.visible!==false){c.strokeStyle=this.zero;c.lineWidth=.85;c.strokeRect(l,t,w,h);}
   }
-  private shapes(p:Panel){
+  private shapes(p:Panel, above=false){
     const c=this.c;
     for(const shape of this.layout.shapes||[]){
+      if((shape.layer==='above')!==above)continue;
       const {xref='x',yref='y'}=shape;
       const [kx,ky]=p.key.split('/');
       if((xref!==kx&&xref!=='paper')||(yref!==ky&&yref!=='paper'))continue;
@@ -344,7 +345,7 @@ class Chart {
         const [u,v]=p.map(a,b);return [xref==='paper'?p.left+p.width*a:u,yref==='paper'?p.top+p.height*(1-b):v];
       };
       const [a,b]=at(shape.x0,shape.y0),[u,v]=at(shape.x1,shape.y1);
-      c.save();c.lineWidth=shape.line?.width||1;c.strokeStyle=this.dark?this.zero:(shape.line?.color||this.zero);
+      c.save();c.lineWidth=shape.line?.width||1;c.strokeStyle=this.dark?(shape.line?.darkColor||this.zero):(shape.line?.color||this.zero);
       c.setLineDash(dashes[shape.line?.dash]||[]);c.beginPath();
       if(shape.type==='circle')c.ellipse((a+u)/2,(b+v)/2,Math.abs(a-u)/2,Math.abs(b-v)/2,0,0,2*Math.PI);
       else if(shape.type==='rect')c.rect(a,b,u-a,v-b);
@@ -533,7 +534,10 @@ class Chart {
         drawSurface(c,s,r,this.orbit,[p.left,p.top,p.width,p.height],this.ink,[scene.xaxis,scene.yaxis,scene.zaxis].map(a=>title(a?.title)));
       }else{
         this.axes(p);c.save();c.beginPath();c.rect(p.left-1,p.top-1,p.width+2,p.height+2);c.clip();
-        this.shapes(p);for(const trace of p.series)this.paintSeries(p,trace);c.restore();
+        this.shapes(p);
+        for(const trace of p.series)this.paintSeries(p,trace);
+        this.shapes(p,true);
+        c.restore();
       }
       if(r)this.scale(p,s,r);
       const scaled=p.series.find(tr=>tr.marker?.showscale);

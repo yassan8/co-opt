@@ -189,10 +189,11 @@ impl Links {
         }
     }
 }
-fn post(webview: tauri::webview::PlatformWebview) -> windows::core::Result<Link> {
-    // SAFETY: all COM work stays on the WebView thread. The worker
-    // obtains its own mapping before the WebView releases the handle.
-    let mapping = unsafe {
+fn trusted_host(
+    webview: &tauri::webview::PlatformWebview,
+) -> windows::core::Result<(ICoreWebView2Environment12, ICoreWebView2_17)> {
+    // SAFETY: called on the owning WebView thread, without dispatcher re-entry.
+    unsafe {
         let env: ICoreWebView2Environment12 = webview.environment().cast()?;
         let core: ICoreWebView2_17 = webview.controller().CoreWebView2()?.cast()?;
         // Already on the UI thread. Query COM directly, never re-enter
@@ -208,6 +209,69 @@ fn post(webview: tauri::webview::PlatformWebview) -> windows::core::Result<Link>
                 windows::Win32::Foundation::E_ACCESSDENIED,
             ));
         }
+        Ok((env, core))
+    }
+}
+
+// Keep the multi-MiB, read-only image separate from the mutable 128 KiB
+// request slot. One new mapping per reply, and no reuse across navigations.
+fn post_spectrum(
+    window: tauri::webview::PlatformWebview,
+    id: &str,
+    bytes: &[u8],
+) -> windows::core::Result<()> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_SHARED_BUFFER_ACCESS_READ_ONLY;
+    let (env, core) = trusted_host(&window)?;
+    let tag = windows::core::HSTRING::from(format!(r#"{{"cooptPsf":"{id}"}}"#));
+    // SAFETY: CreateSharedBuffer owns exactly bytes.len() writable bytes.
+    // It stays alive for the copy. No pointer escapes or is used after
+    // posting. WebView2 keeps the read-only script view alive independently.
+    unsafe {
+        let shared = env.CreateSharedBuffer(bytes.len() as u64)?;
+        let mut dst = std::ptr::null_mut();
+        shared.Buffer(&mut dst)?;
+        if dst.is_null() {
+            return Err(windows::core::Error::from_win32());
+        }
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), dst, bytes.len());
+        core.PostSharedBufferToScript(&shared, COREWEBVIEW2_SHARED_BUFFER_ACCESS_READ_ONLY, &tag)
+    }
+}
+
+// A short acknowledgment is unambiguous: a regular PSF response always
+// contains the metadata length, metadata and aligned FP64 planes.
+pub(crate) async fn spectrum_reply(
+    webview: tauri::Webview,
+    id: Option<String>,
+    bytes: Vec<u8>,
+) -> Vec<u8> {
+    let Some(id) = id.filter(|s| s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit())) else {
+        return bytes;
+    };
+    if bytes.len() < 256 * 1024 {
+        return bytes;
+    }
+    let original = Arc::new(bytes);
+    let data = original.clone();
+    let (tx, mut rx) = tauri::async_runtime::channel(1);
+    let scheduled = webview.with_webview(move |platform| {
+        let posted = post_spectrum(platform, &id, &data).is_ok();
+        drop(data);
+        let _ = tx.try_send(posted);
+    });
+    if scheduled.is_ok() && rx.recv().await == Some(true) {
+        b"PSF1".to_vec()
+    } else {
+        // Older hosts receive the very same packet without recalculation.
+        Arc::unwrap_or_clone(original)
+    }
+}
+
+fn post(webview: tauri::webview::PlatformWebview) -> windows::core::Result<Link> {
+    // SAFETY: all COM work stays on the WebView thread. The worker
+    // obtains its own mapping before the WebView releases the handle.
+    let mapping = unsafe {
+        let (env, core) = trusted_host(&webview)?;
         let buffer = env.CreateSharedBuffer(SIZE as u64)?;
         let mut handle = HANDLE::default();
         buffer.FileMappingHandle(&mut handle)?;

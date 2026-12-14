@@ -39,10 +39,22 @@ test('touch lens table edits radii, thickness, air spacing and bounded catalog g
   await dialog.locator('.lens-glass-range').tap();
   const map=page.locator('.lens-range-editor');
   await expect(map.locator('canvas')).toBeVisible();
+  await expect(map.getByLabel('Vd 最小',{exact:true})).toBeVisible();
   for(const [i,v] of ['1.48','1.56','50','68'].entries()) await map.locator('input').nth(i).fill(v);
+  const markedRange=()=>map.locator('.lens-range-plot').evaluate(el=>(el as any).layout.shapes);
+  const expected=[expect.objectContaining({type:'rect',layer:'above',x0:50,x1:68,y0:1.48,y1:1.56})];
+  await expect.poll(markedRange).toEqual(expected);
   await map.locator('button[type=submit]').tap();
   await dialog.locator('button[type=submit]').tap();
   await expect(glass).toHaveAttribute('data-control','V');
+  await glass.tap();
+  await dialog.locator('.lens-glass-range').tap();
+  await expect.poll(markedRange).toEqual(expected);
+  await map.locator('input').first().fill('1.7');
+  await expect.poll(markedRange).toEqual([]);
+  await expect(map.locator('button[type=submit]')).toBeDisabled();
+  await map.locator('footer button[type=button]').last().tap();
+  await dialog.locator('button[type=button]').filter({hasText:'キャンセル'}).tap();
   await page.locator('.phone-sheet-tools button').last().tap();
   await expect(page.locator('#design-intent-container .lens-sheet table').first()).toBeVisible();
   await page.locator('.phone-sheet-tools button').first().tap();
@@ -52,6 +64,40 @@ test('touch lens table edits radii, thickness, air spacing and bounded catalog g
   expect(surfaces[1].thickness).toBe(4);
   expect(surfaces[2].thickness).toBe(2.5);
   expect(surfaces[3].lensCellControls.material).toMatchObject({mode:'V',glassRange:{ndMin:1.48,ndMax:1.56,vdMin:50,vdMax:68}});
+});
+
+test('a finger drag on the reversed glass map lets the first tap confirm the interval',async({page,browserName})=>{
+  test.skip(browserName!=='chromium','Uses the Chromium touch input protocol');
+  await openTriplet(page);
+  const glass=page.locator('.phone-lens-sheet tbody tr').nth(3).locator('button[data-field=material]');
+  await glass.tap();
+  const dialog=page.locator('dialog.lens-cell-properties');
+  await dialog.locator('input[type=radio]').nth(1).check();
+  await dialog.locator('.lens-glass-range').tap();
+  const map=page.locator('.lens-range-editor');
+  const canvas=map.locator('canvas');
+  await expect(canvas).toBeVisible();
+  await page.evaluate(()=>document.fonts.ready);
+  const box=(await canvas.boundingBox())!;
+  const session=await page.context().newCDPSession(page);
+  const sweep=async (start:number,end:number)=>{
+    const point=(t:number)=>[{id:2,x:box.x+box.width*(.38+.42*t),y:box.y+box.height*(.55+.23*t)}];
+    await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:point(start)});
+    for(let i=1;i<=8;i++){
+      await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:point(start+(end-start)*i/8)});
+    }
+    await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    return map.locator('input').evaluateAll(xs=>xs.map(x=>x.valueAsNumber));
+  };
+  const forward=await sweep(0,1);
+  expect(forward[0]).toBeLessThan(forward[1]);
+  expect(forward[2]).toBeLessThan(forward[3]);
+  expect(await sweep(1,0)).toEqual(forward);
+  await map.locator('button[type=submit]').tap();
+  await expect(map).toBeHidden();
+  await session.detach();
+  await dialog.locator('button[type=submit]').tap();
+  await expect(glass).toHaveAttribute('data-control','V');
 });
 
 test('phone EFL limits reuse just the matching primary rows and the narrow screen keeps all current values readable',async({page})=>{

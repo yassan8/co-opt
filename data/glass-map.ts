@@ -53,6 +53,17 @@ function buildGlassPoints(): GlassPoint[] {
   return points;
 }
 
+// The Abbe axis is reversed. Specify the rectangle in data coordinates
+// so the selected catalog interval follows zoom, reset and orientation.
+export function setGlassMapRange(host: HTMLElement, region?: RegionSelection) {
+  const shapes = region ? [{
+    type:'rect', layer:'above', x0:region.vdMin, x1:region.vdMax,
+    y0:region.ndMin, y1:region.ndMax, fillcolor:'rgba(15,100,207,0.11)',
+    line:{color:'#074ca2', darkColor:'#b9deff', width:2},
+  }] : [];
+  inDocument(host.ownerDocument).relayout(host,{shapes});
+}
+
 export function mountGlassMap(
   host: HTMLElement,
   onRegionSelected: (region: RegionSelection) => void,
@@ -102,7 +113,17 @@ export function mountGlassMap(
       clicked = now;
     });
   });
-  return () => chart.purge(host);
+  // Consume the one-finger drag on the chart only. Otherwise a browser
+  // can interpret the next tap on Apply as stopping a scroll gesture.
+  const canvas = host.querySelector('canvas');
+  const onMove = (e: TouchEvent) => {
+    if (e.cancelable && e.touches.length === 1) e.preventDefault();
+  };
+  canvas?.addEventListener('touchmove', onMove, { passive: false });
+  return () => {
+    canvas?.removeEventListener('touchmove', onMove);
+    chart.purge(host);
+  };
 }
 
 export function openGlassMapWindow(
@@ -125,6 +146,7 @@ export function openGlassMapWindow(
   doc.body.replaceChildren(toolbar,plot);
   installAppearance(w);
   const dispose = mountGlassMap(plot,region=>{
+    setGlassMapRange(plot, region);
     apply.disabled = false;
     apply.onclick = ()=>{ onRegionSelected(region);w.close(); };
   }, glass=>{ if (onGlassSelected && onGlassSelected(glass)!==false) w.close(); });

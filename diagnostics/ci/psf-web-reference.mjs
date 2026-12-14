@@ -32,7 +32,8 @@ export async function prepareWebPsfReferences(dir, triplet, singlet, full) {
           const bytes=new Uint8Array(values.buffer);
           let text='';
           for(let i=0;i<bytes.length;i+=8192)text+=String.fromCharCode(...bytes.subarray(i,i+8192));
-          await window.__cooptReference({...frame,width,pixels:btoa(text)});
+          const {position, xHeightAngle:x, yHeightAngle:y}=input.field;
+          await window.__cooptReference({...frame,field:{position,x,y},width,pixels:btoa(text)});
         }
         return frames;
       };
