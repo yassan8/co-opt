@@ -19,6 +19,12 @@ test('WKWebView keeps the optical command in its owning main frame', async t => 
   assert.deepEqual(calls,[['run_optimizer_spot_kernel',{request:{count:8}}]]);
   await assert.rejects(async()=>invokeOptics('read_text_file',{req:{}}));
   assert.equal(calls.length,1);
+  globalThis.location = new URL('tauri://localhost/?coopt_analysis_window=1&coopt_analysis=mtf');
+  assert.equal(await invokeOptics('run_physical_mtf',{fields:[1,2]}),42);
+  assert.deepEqual(calls.pop(),['run_physical_mtf',{fields:[1,2]}]);
+  frame.frameElement={hasAttribute:()=>false};
+  assert.equal(hasOpticalHost(),false);
+  frame.frameElement={hasAttribute:k=>k==='data-coopt-window'};
   globalThis.location = new URL('https://example.org/');
   assert.equal(hasOpticalHost(),false);
   globalThis.location = main.location;

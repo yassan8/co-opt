@@ -105,7 +105,7 @@ function physicalResult(model, name, data) {
   const stage=name==='field-mtf' ? 'Field MTF' : 'MTF';
   const item=data.execution.steps.find(s=>s.stage===stage && s.engine==='native-rust');
   if (!item || (stage==='Field MTF' ? !(item.rayonWorkersObserved>0) : item.rayonWorkersObserved!==0)) {
-    throw new Error('Missing native MTF or incorrect worker count in '+name);
+    throw new Error('Missing native MTF or incorrect worker count in '+name+': '+JSON.stringify(data.execution.steps));
   }
   return data.responses[0].result;
 }

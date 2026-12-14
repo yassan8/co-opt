@@ -59,6 +59,9 @@ export async function runWorkflow(job, options) {
   }
   if (job.model) await load(job.model);
   const frame = document.createElement('iframe');
+  // Like a visible MDI pane, this frame is created by co-opt and owns
+  // its analysis page. WKWebView only exposes invoke in the main frame.
+  frame.setAttribute('data-coopt-window','workflow');
   frame.setAttribute('aria-hidden','true');
   frame.tabIndex = -1;
   Object.assign(frame.style,{position:'fixed',left:'-15000px',top:'0',width:'1400px',height:'920px',border:'0'});
