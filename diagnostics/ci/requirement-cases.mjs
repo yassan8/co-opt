@@ -58,6 +58,14 @@ export async function measureRequirements(michelson) {
     const available = editor.availableOperands();
     const counts = window.__cooptRequirementKernels = {};
     const backend = {};
+    const wavefront = [];
+    const observer = {mark(){}, record(){}, response(stage,result) {
+      if (stage==='Wavefront (OPD)') wavefront.push({
+        engine:result.backend, count:result.hitCount, grid:result.gridSize,
+        sampling:result.pupilSamplingMode, radius:result.effectivePupilRadiusMm,
+        reference:result.currentReferenceSphereRadiusMm, wl:result.wavelengthUm,
+      });
+    }};
     editor.stampRequirementBackend = (family,raw) => {backend[family] = raw.backend;};
     const cases = {
       FL: [2],
@@ -126,7 +134,9 @@ export async function measureRequirements(michelson) {
     for (const [operand,parameters] of Object.entries(cases)) {
       const row = {operand,configId:1, __reqEvaluationState:{currentById}};
       parameters.forEach((value,i)=>row['param'+(i+1)]=String(value));
-      out[operand] = await editor.calculateOperandValueAsync(row);
+      if (operand==='OPD_RMS_WAVES' || operand==='ZERN_COEFF') editor.executionOwner=observer;
+      try { out[operand] = await editor.calculateOperandValueAsync(row); }
+      finally { delete editor.executionOwner; }
     }
     const api = window.__cooptSurfaceOriginsModule;
     const limits = api.requirement_limits(Float64Array.of(1,2,3), 1, 1, 1, 4);
@@ -160,7 +170,7 @@ export async function measureRequirements(michelson) {
       finiteObject[operand]=await finiteEditor.calculateOperandValueAsync({operand,param1:'2',configId:1});
     }
     const extra = await extraRequirements(michelson);
-    return {available,out:{...out,...extra.out}, native:extra.native, backend,
+    return {available,out:{...out,...extra.out}, native:extra.native, backend, wavefront,
       counts:{...counts,...extra.counts}, angles, spherical, penalties, defocus, invalid, finiteObject,
       violation:limits[12], contribution:limits[14], worst:missing[0], elapsed:performance.now()-started};
   } finally {
@@ -203,9 +213,9 @@ export const reference = {
   // 21 requested rays, including the rim. 17 pass the physical semi-diameters.
   SPOT_SIZE_ANNULAR: 24.630745367728494,
   SPOT_SIZE_RECT: 23.415068205030842,
-  MTFT: 0.6818126446621615,
-  MTFS: 0.5018861191832962,
-  MTFA: 0.5918493819227288,
+  MTFT: 0.6805964838959889,
+  MTFS: 0.5028148341002405,
+  MTFA: 0.5917056589981147,
   ROUTE_OPL: 540.6179756256983,
   ROUTE_OPD: 0.0005611110647123496,
   ROUTE_CX: 1.536583288601783e-14,
@@ -223,8 +233,8 @@ export const reference = {
   LCA_RMS_UM: 0.3971311202376816,
   CRA_DEG: 6.509347590199438,
   DIST: 0.2538072528898111,
-  OPD_RMS_WAVES: 0.40175789914215826,
-  ZERN_COEFF: 0.28710025414904805,
+  OPD_RMS_WAVES: 0.853418228136525,
+  ZERN_COEFF: 0.6591398767637752,
   // Signed circular sections at 3 mm, checked with Optiland edge_thickness.
   EDGE: 5.386883312043705,
   ALL_EDGE_ELEMENT: 3.8333325850026725,
@@ -255,6 +265,10 @@ export function compareRequirements(measured,native) {
   const keys=Object.keys(reference);
   if (measured.native!==native) throw Error('Wrong requirement engine');
   const mismatches=[];
+  if (measured.wavefront?.length!==2 || measured.wavefront.some(p=>p.sampling!=='entrance' ||
+      p.grid!==17 || p.count!==197 || p.wl!==0.5875618 || !p.engine?.includes(native?'native-rust':'rust-wasm'))) {
+    mismatches.push({key:'wavefront geometry', measured:measured.wavefront});
+  }
   const close=(key,value,expected,atol=1e-8,rtol=1e-8)=>{
     if (!Number.isFinite(value) || Math.abs(value-expected)>atol+rtol*Math.abs(expected)) {
       mismatches.push({key,value,expected});

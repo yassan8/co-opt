@@ -1424,6 +1424,10 @@ export function calculateLongitudinalAberration(
                             ? { success: true, originalRay: meta, rayPath: solvedPath }
                             : traceRayWrapped(opticalSystemRows, { pos: posSolved, dir: direction, wavelength },
                                 targetSurfaceIndex, meta, traceOptions);
+                        // The batch solver can land a few ulps outside an aperture.
+                        // Retry the very same physical target with the scalar solver
+                        // used to establish the bound. Never move or fabricate a ray.
+                        if (!traced.success && solved) return traceAtTargetStop(targetStop, pNorm);
                         return { traced, posSolved, stopTarget };
                     };
 

@@ -280,7 +280,76 @@ def field_fans(o):
         raise ValueError("Unexpected transverse sampling")
     dev = np.r_[horizontal[1:22]-horizontal[0], vertical[22:]-vertical[0], 0.]
     return dict(FIELD_M_AT=mer, FIELD_S_AT=sag, AST_AT=mer-sag,
-                TA_RMS_UM=1000*np.sqrt(np.mean(dev*dev)))
+                TA_RMS_UM=1000*np.sqrt(np.mean(dev*dev))), min(lo)
+
+
+def wavefront(o, pupil_radius):
+    """Use real Optiland rays and OSA coefficients, not a co-opt OPD grid.
+
+    The stop-centred chief and all pupil points originate in an equal-phase
+    plane. XPL in Optiland is measured from the image. Continue each ray
+    backwards to the pupil-side hemisphere, including for virtual pupils.
+    """
+    from optiland.rays.real_rays import RealRays
+    from optiland.zernike.fit import ZernikeFit
+    from scipy.ndimage import shift
+
+    wl = WAVES[1]
+    angle = np.radians(FIELDS[1])
+    s, c = np.sin(angle), np.cos(angle)
+    launch_z = -10.
+    xpl = value(o, "XPL")
+
+    def trace(h, u, v):
+        unit = np.ones_like(u)
+        rays = RealRays(pupil_radius*u, h + pupil_radius*v*c, launch_z - pupil_radius*v*s,
+                        0*unit, s*unit, c*unit, unit, wl*unit)
+        return o.surfaces.trace(rays, skip=1)
+
+    def stop_error(height):
+        trace(height, np.zeros(1), np.zeros(1))
+        # skip=1 omits the object surface in the recorded coordinates.
+        return scalar(o.surfaces.y[4])
+
+    center = brentq(stop_error, -9., 0., xtol=1e-14)
+
+    def grid(n, count):
+        axis = np.linspace(-1., 1., n)
+        x, y = np.meshgrid(axis, axis)
+        mask = x*x + y*y <= 1.0
+        if mask.sum() != count:
+            raise ValueError("Unexpected pupil population")
+        u, v = x[mask], y[mask]
+        rays = trace(center, np.r_[0., u], np.r_[0., v])
+        for i, (*_, aperture) in enumerate(PRESCRIPTION):
+            if np.max(np.hypot(o.surfaces.x[i], o.surfaces.y[i])) > aperture + 1e-9:
+                raise ValueError("Unexpected clipped ray")
+        dx, dy = rays.x - rays.x[0], rays.y - rays.y[0]
+        dot = dx*rays.L + dy*rays.M
+        radius = abs(xpl/rays.N[0])
+        path = rays.opd - dot - np.sqrt(radius**2 + dot**2 - dx**2 - dy**2)
+        waves = (path[0] - path[1:])*1000/wl
+        plane = np.column_stack([np.ones_like(u), u, v])
+        residual = waves - plane @ np.linalg.lstsq(plane, waves, rcond=None)[0]
+        return u, v, mask, residual, radius
+
+    u, v, _, opd, radius = grid(17, 197)
+    coefficients = ZernikeFit(u, v, opd, zernike_type="standard", num_terms=45).coeffs
+    # The merit editor uses a fractional pupil shift, not FFTMTF's
+    # frequency interpolation. Shift the complex field with SciPy.
+    _, _, mask, phase, _ = grid(32, 740)
+    pupil = np.zeros(mask.shape, dtype=complex)
+    pupil[mask] = np.exp(2j*np.pi*phase)
+    step = 10*wl/1000*value(o, "f2")/value(o, "EPD")*(len(pupil)-1)
+
+    def mtf(delta):
+        return abs(np.vdot(pupil, shift(pupil, delta, order=1)))/np.vdot(pupil, pupil).real
+
+    t, s_mtf = mtf([step, 0.]), mtf([0., step])
+    return dict(OPD_RMS_WAVES=np.sqrt(np.mean(opd**2)), ZERN_COEFF=scalar(coefficients[4]),
+                MTFT=t, MTFS=s_mtf, MTFA=(t+s_mtf)/2), dict(
+                    pupilRadiusMm=pupil_radius, sphereRadiusMm=radius, frequencyLpMm=10,
+                    wavelengthUm=wl, fieldDeg=FIELDS[1], opdGrid=17, mtfGrid=32)
 
 
 def object_side():
@@ -302,9 +371,12 @@ def reference():
     real, angles, spectrum = real_rays(o)
     values.update(real)
     values.update(spots(o))
-    values.update(field_fans(o))
+    fans, pupil_radius = field_fans(o)
+    values.update(fans)
+    metrics, wave = wavefront(o, pupil_radius)
+    values.update(metrics)
     return dict(finiteObject=object_side(), optiland=build, wavelengthsUm=WAVES, fieldDeg=FIELDS, stopMm=STOP,
-                out=values, spherical=spectrum, angles=angles, penalties=penalties)
+                out=values, wavefront=wave, spherical=spectrum, angles=angles, penalties=penalties)
 
 
 if __name__ == "__main__":

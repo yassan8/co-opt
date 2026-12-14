@@ -11,6 +11,38 @@ Object.defineProperty(globalThis, 'localStorage', { configurable:true, value:{
 const { runNativeOpdMap, runNativeOpdRmsWaves } = await import('../../src/desktop/ipc/client.ts');
 const { runFieldMtf } = await import('../../src/commands/field-mtf-job.mjs');
 const { primaryTraceRows } = await import('../../data/optical-subsystems.ts');
+const { getRefractiveIndex } = await import('../../raytracing/core/ray-paraxial.ts');
+
+// The four fixed prescriptions use centred refracting surfaces. Check the
+// pupil independently with a unit-slope ray and the image-plane ray hits.
+// This makes a changed sphere or wrong hemisphere observable even when
+// the scalar and the returned grid have the same defect.
+function verifyExitPupil(rows, wl, map) {
+  const stop = rows.findIndex(r=>r['object type']==='Stop');
+  const last = rows.length-2;
+  assert.ok(stop>0 && stop<last);
+  let h=0, slope=1;
+  for (let i=stop; i<last; i++) {
+    const n = getRefractiveIndex(rows[i],wl), next = getRefractiveIndex(rows[i+1],wl);
+    h += slope * Number(rows[i].thickness);
+    const r = Number(rows[i+1].radius);
+    const power = Number.isFinite(r) && r!==0 ? (next-n)/r : 0;
+    slope = (slope*n-power*h)/next;
+  }
+  const pupilFromImage = -h/slope - Number(rows[last].thickness);
+  assert.ok(pupilFromImage<0 && map.opdTermSamples.length>=5);
+  const {x,y,z}=map.chiefImagePoint;
+  for (const p of map.opdTermSamples) {
+    const radius = -pupilFromImage / p.chiefPreTargetDirection[2];
+    finiteClose(map.referenceSphereRadiusMm,radius,1e-8,'Exit pupil radius (mm)');
+    const displacement = p.marginalTargetPoint.map((v,i)=>v-[x,y,z][i]);
+    const dot = displacement.reduce((sum,v,i)=>sum+v*p.marginalTargetDirection[i],0);
+    const pathBack = dot + Math.sqrt(radius**2 + dot**2 - Math.hypot(...displacement)**2);
+    const opd = p.chiefOplUm-p.marginalOplUm + (pathBack-radius)*1000;
+    finiteClose(p.referenceOpdUm,opd,1e-7,'Signed pupil-side path (µm)');
+  }
+}
+
 const full = process.argv.includes('--full');
 const wavefront = [];
 let phase = '入力の照合';
@@ -36,7 +68,9 @@ try {
     assert.equal(r.usedObjectIndex, field - 1);
     assert.equal(r.wavelengthUm, request.wavelengthUm);
     assert.equal(r.targetSurface, surfaceIndex);
-    const pixels = (await runNativeOpdMap(request)).rawOpdGrid.flat().filter(Number.isFinite);
+    const map = await runNativeOpdMap(request);
+    verifyExitPupil(opticalSystemRows,request.wavelengthUm,map);
+    const pixels = map.rawOpdGrid.flat().filter(Number.isFinite);
     assert.equal(pixels.length, expected.valid);
     const rms = Math.hypot(...pixels) / Math.sqrt(pixels.length);
     const rawDifference = finiteClose(r.rmsWaves, rms, rmsLimits.reconstructed, 'RMS reconstructed from raw OPD (waves)');

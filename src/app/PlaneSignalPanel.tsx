@@ -1,7 +1,8 @@
+import {desktopKernels} from '../desktop/ipc/kernel-runtime';
 import { AnalysisRunButton } from './AnalysisRunButton';
 import { computationFailed, currentExecution, resetExecution } from '../shared/execution';
 import { useEffect, useRef, useState } from 'react';
-import { densityToLines, type PlaneSignalInput, type PlaneSignalResult } from '../../analysis/plane-wave-signal';
+import { densityToLines, planeSignal, type PlaneSignalInput, type PlaneSignalResult } from '../../analysis/plane-wave-signal';
 import { getActiveAnalysisSetId, type Configuration } from '../../data/table-configuration';
 import { recordAnalysisResult } from '../shared/analysis-result';
 import { uiText as t } from '../shared/ui-language';
@@ -100,11 +101,17 @@ export function PlaneSignalPanel({ config, active }: { config: Configuration; ac
         paths: beams.filter(b => b.enabled).map(b => ({ group:b.group, intensity:numeric(b.intensity),
           opdUm:numeric(b.opdUm), phaseDeg:numeric(b.phaseDeg), angleX:numeric(b.angleX), angleY:numeric(b.angleY) })),
       };
-      const task = new Worker(new URL('./plane-wave-worker.ts', import.meta.url), {type:'module'});
-      worker = task;
       let engine:'native-rust'|'rust-wasm'='rust-wasm';
       const next = await new Promise<PlaneSignalResult | null>((resolve, reject) => {
-        stop.current = () => { task.terminate(); resolve(null); };
+        stop.current = () => { worker?.terminate(); resolve(null); };
+        if (desktopKernels()) {
+          import('../desktop/ipc/native-kernels').then(({invokeHostJob}) =>
+            planeSignal(input, (...args) => invokeHostJob('integrate_plane_waves', ...args))
+          ).then(result => { engine='native-rust'; resolve(result); },reject);
+          return;
+        }
+        const task = new Worker(new URL('./plane-wave-worker.ts', import.meta.url), {type:'module'});
+        worker = task;
         task.onerror = e => reject(new Error(e.message));
         task.onmessage = ({data}) => {
           if(data.engine)engine=data.engine;
@@ -113,7 +120,7 @@ export function PlaneSignalPanel({ config, active }: { config: Configuration; ac
         task.postMessage(input);
       });
       if (!next) { currentExecution()?.mark('cancelled'); return; }
-      currentExecution()?.add({stage:'Signal integration', engine, webWorkersObserved:1});
+      currentExecution()?.add({stage:'Signal integration', engine, webWorkersObserved:worker ? 1 : 0});
       setResult(next);
       recordAnalysisResult('coherent-signal', { model:'plane-waves', input, ...next, image: Array.from(next.image) });
     } catch (e) {

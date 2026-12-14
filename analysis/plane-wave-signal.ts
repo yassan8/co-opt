@@ -20,7 +20,10 @@ export function densityToLines(samples: { wavelengthNm: number; powerWPerNm: num
   });
 }
 
-export async function planeSignal(input: PlaneSignalInput) {
+type Integrator = (beams: Float64Array, lines: Float64Array, width: number,
+  pitchUm: number, image: Float64Array) => boolean | Promise<boolean>;
+
+export async function planeSignal(input: PlaneSignalInput, integrate?: Integrator) {
   const { width, height, pitchUm, paths, spectrum } = input;
   if (![width, height].every(value => Number.isSafeInteger(value) && value > 0)
     || !Number.isFinite(pitchUm) || pitchUm <= 0) throw Error('Invalid detector dimensions.');
@@ -41,11 +44,11 @@ export async function planeSignal(input: PlaneSignalInput) {
     }
     beams.set([intensity, opdUm, phaseDeg * rad, l, m, groups.get(id)!], i * 6);
   });
-  const api = await preloadRustRayTracingWasm();
-  if (!api?.integrate_plane_waves) throw Error('Plane wave calculation is unavailable. Reload the application.');
+  const kernel = integrate ?? (await preloadRustRayTracingWasm())?.integrate_plane_waves;
+  if (!kernel) throw Error('Plane wave calculation is unavailable. Reload the application.');
   const lines = new Float64Array(spectrum.flatMap(s => [s.wavelengthNm, s.weight]));
   const image = new Float64Array(width * height);
-  if (!api.integrate_plane_waves(beams, lines, width, pitchUm, image)) throw Error('Invalid wave or detector parameters.');
+  if (!await kernel(beams, lines, width, pitchUm, image)) throw Error('Invalid wave or detector parameters.');
   const dc = paths.reduce((sum, entry) => sum + entry.intensity, 0);
   let minimum = Infinity, maximum = -Infinity, sum = 0;
   for (const value of image) {

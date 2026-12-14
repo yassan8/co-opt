@@ -3280,12 +3280,13 @@ class MeritFunctionEditor {
 
             const opdResp = await ipcMod.runNativeOpdMap({
                 opticalSystemRows: opticalSystemData,
-                sourceRows,
+                sourceRows: __cooptBuildPrimaryOnlySourceRows(sourceRows, wavelengthUm),
                 objectRows,
                 objectIndex: objectIndex0,
                 surfaceIndex: imageSurfaceIndex,
                 gridSize,
                 wavelengthUm,
+                pupilSamplingMode: 'entrance',
                 opdDisplayMode: 'pistonTiltRemoved'
             });
             this.executionOwner?.response('Wavefront (OPD)', opdResp);
@@ -3860,6 +3861,7 @@ class MeritFunctionEditor {
                 surfaceIndex: imageSurfaceIndex,
                 gridSize,
                 wavelengthUm,
+                pupilSamplingMode: 'entrance',
                 opdDisplayMode: 'pistonTiltRemoved'
             });
             this.executionOwner?.response('Wavefront (OPD)', opdResp);

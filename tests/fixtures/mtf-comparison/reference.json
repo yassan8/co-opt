@@ -69,25 +69,25 @@
     {
       "configurationId": 1,
       "field": 1,
-      "rmsWaves": 0.7599029770516457,
+      "rmsWaves": 0.7549325742426858,
       "valid": 793
     },
     {
       "configurationId": 1,
       "field": 2,
-      "rmsWaves": 0.7414796971934454,
+      "rmsWaves": 0.7352943403706067,
       "valid": 797
     },
     {
       "configurationId": 3,
       "field": 1,
-      "rmsWaves": 0.1698232832293109,
+      "rmsWaves": 0.16893713127283358,
       "valid": 793
     },
     {
       "configurationId": 3,
       "field": 2,
-      "rmsWaves": 0.33796614990021356,
+      "rmsWaves": 0.33701631903959905,
       "valid": 733
     }
   ],

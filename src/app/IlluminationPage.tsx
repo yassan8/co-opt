@@ -10,7 +10,8 @@ import { uiText as t } from '../shared/ui-language';
 import { getBestAnalysisWindow, getRowsFromWindow, safeCall } from './analysis-rows';
 import { useSamplingDefault } from './AnalysisSamplingDefaults';
 import { ANALYSIS_PUPIL_SAMPLING_OPTIONS, usePupilSampling } from './AnalysisGridSamplingField';
-import type { IlluminationRequest } from './illumination.worker';
+import {desktopKernels} from '../desktop/ipc/kernel-runtime';
+import {illuminationSeries, type IlluminationRequest} from '../../analysis/illumination-series';
 import './IlluminationPage.css';
 
 type Curve = { step:number; radiusMm:number | null; percent:number[]; centreVsDesign:number };
@@ -185,18 +186,28 @@ export default function IlluminationPage() {
   const work=useRef<Worker|null>(null);
   const stop=useRef<()=>void>();
   const busy=progress!==null;
-  useEffect(()=>()=>work.current?.terminate(),[]);
+  useEffect(()=>()=>{stop.current?.();work.current?.terminate();},[]);
   useEffect(()=>{setData(null);setError('');},[height,mode,ratio,points,samples]);
 
   const run=async()=>{
     setData(null); setError(''); setProgress(0);
     try {
       const {request,info}=inputs(height,Number(points),samples,mode,ratio);
-      const worker=new Worker(new URL('./illumination.worker.ts',import.meta.url),{type:'module'});
-      work.current=worker;
       let engine:'native-rust'|'rust-wasm'='rust-wasm';
       const series=await new Promise<Curve[]|null>((resolve,reject)=>{
-        stop.current=()=>resolve(null);
+        let cancelled=false;
+        stop.current=()=>{cancelled=true;resolve(null);};
+        if (desktopKernels()) {
+          import('../desktop/ipc/native-kernels').then(({invokeHostJob}) =>
+            illuminationSeries(request, (...args) => {
+              if (cancelled) throw Error('Cancelled');
+              return invokeHostJob('relative_illumination', ...args);
+            }, progress => { if(!cancelled) setProgress(progress); })
+          ).then(data => { engine='native-rust'; resolve(data); },reject);
+          return;
+        }
+        const worker=new Worker(new URL('./illumination.worker.ts',import.meta.url),{type:'module'});
+        work.current=worker;
         worker.onmessage=({data})=>{
           if(data.engine)engine=data.engine;
           if(data.error) reject(Error(data.error));
@@ -207,7 +218,7 @@ export default function IlluminationPage() {
         worker.postMessage(request);
       });
       if (!series) { currentExecution()?.mark('cancelled'); return; }
-      currentExecution()?.add({stage:'Relative Illumination', engine, webWorkersObserved:1});
+      currentExecution()?.add({stage:'Relative Illumination', engine, webWorkersObserved:work.current ? 1 : 0});
       const result={...info,series};
       recordAnalysisResult('relative-illumination',result);
       setData(result);

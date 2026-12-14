@@ -5414,10 +5414,8 @@ async function runPupilSweep(
     surface: rows.length - 1, infinite, grid, frequencies, removeDefocus, section,
   };
   const owner = currentExecution();
-  // A monochromatic-curve response from the legacy field command cannot
-  // supply the complex spectral sum. Both hosts compute the same pupil.
-  // Focus sections still use the portable path.
-  const useNative = !section && hasOpticalHost() && grid <= 1024 && fields.length <= 2048 &&
+  // MTF and focus sections use the same physical pupil, one field per task.
+  const useNative = hasOpticalHost() && grid <= 1024 && fields.length <= 2048 &&
     spectrum.length <= 256 && frequencies.length <= 4096 && physicalMtf.surface <= 2048;
   type NativeSweep = { backend: string; rayonWorkersObserved: number; results: MtfPoint[] };
   let native: NativeSweep | undefined;
@@ -5452,7 +5450,7 @@ async function runPupilSweep(
     }
     return p;
   });
-  if (native) owner?.response(jobs.length > 1 ? 'Field MTF' : 'MTF', native);
+  if (native) owner?.response(section ? 'Chromatic focus' : jobs.length > 1 ? 'Field MTF' : 'MTF', native);
   return validated;
 }
 

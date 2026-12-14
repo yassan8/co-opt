@@ -22,6 +22,7 @@ mod aberration_analysis;
 mod analysis_kernels;
 mod focus_analysis;
 mod fan_aperture;
+mod pupil_geometry;
 pub use fan_aperture::trace_fan_bounds_with_meta;
 mod image_analysis;
 
@@ -10017,9 +10018,9 @@ fn run_native_opd_map_value_with_rows(
         "evaluationSurface", if optalix_reference { "target" } else { "pre-target" },
     );
     let requested_sphere_intersection = reference_option("sphereIntersection", "exit-pupil-side");
-    // OpTaliX uses the hemisphere on the exit-pupil side, which can be behind
-    // both the image hit and the last refracting surface.
-    let sphere_intersection = if optalix_reference {
+    // The requested hemisphere can lie behind both the image hit and the
+    // final vertex. Keep the signed ray parameter for a virtual exit pupil.
+    let sphere_intersection = if optalix_reference || reference_mode == "exit-pupil" {
         format!("{requested_sphere_intersection}-signed")
     } else {
         requested_sphere_intersection
@@ -11903,6 +11904,11 @@ fn run_native_opd_map_value_with_rows(
         .and_then(value_to_f64)
         .filter(|position| position.is_finite());
     let derived_exit_pupil_position = configured_exit_pupil_position.or_else(|| {
+        if reference_mode == "exit-pupil" {
+            // EXPP is relative to paraxial focus. This plane, however, is
+            // translated from the last vertex. An explicit position wins.
+            return pupil_geometry::from_vertex(&rows, stop_surface_index, target_surface_index, wavelength_um);
+        }
         let metrics =
             compute_native_paraxial_metrics_wasm(&rows, &source_rows_for_metrics, &object_rows);
         if metrics.expp.is_finite() {

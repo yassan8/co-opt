@@ -206,7 +206,7 @@ model {
       description '構成や検出面を含む固定ケース。失敗や無効値をゼロ扱いしない。'
     }
     source optiland 'Optiland 0.6.3' {
-      description '独立環境で再計算し、56項目を含む75比較の参照値を固定。'
+      description '実光線と近軸量から独立に再計算し、61項目を含む80比較の参照値を固定。'
     }
     review external 'OpTaliXの補足比較' {
       description '公開4系の出力をローカルで照合。瞳や基準が異なる値は判定から分ける。'
@@ -743,7 +743,7 @@ views {
   }
   view requirementPath of merit {
     title '02・08｜設計要件と外部ソフトの照合'
-    description '同じ計算を二つの環境で再現し、定義が一致する項目を外部の計算とも比較します。'
+    description '75項目を両環境で確認。波面はOptilandの実光線から再構成し、経路・カメラ・式の14項目は個別に検査します。'
     autoLayout TopBottom 34 27
     rank same { browser, host }
     rank same { regression, optiland, external }

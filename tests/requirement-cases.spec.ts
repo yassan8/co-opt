@@ -9,5 +9,5 @@ test('every available design requirement uses the reviewed Web values', async ({
   const michelson = JSON.parse(readFileSync('Examples/Michelson_Interferometer.json','utf8'));
   const values = await page.evaluate(measureRequirements,michelson);
   expect(compareRequirements(values, false).operands).toBe(75);
-  expect(compareMerit(values)).toMatchObject({operands:56,comparisons:75});
+  expect(compareMerit(values)).toMatchObject({operands:61,comparisons:80});
 });

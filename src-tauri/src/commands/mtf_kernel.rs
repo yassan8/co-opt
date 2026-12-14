@@ -26,7 +26,14 @@ fn batch_size(spec: &Value, count: usize) -> Result<usize, String> {
         || !(1..=2048).contains(&surface)
         || !(1..=256).contains(&spectrum.len())
         || !(1..=4096).contains(&freqs.len())
-        || !spec["section"].is_null()
+        || (!spec["section"].is_null()
+            && (count > 2
+                || freqs.len() != 1
+                || ["zUm", "yUm"].iter().any(|key| {
+                    !spec["section"][*key]
+                        .as_f64()
+                        .is_some_and(|v| v.is_finite() && v > 0.)
+                })))
     {
         return Err("Invalid physical MTF dimensions".into());
     }
@@ -99,6 +106,17 @@ mod tests {
         let mut broken = spec(32);
         broken["lines"][0]["rows"] = json!([{}]);
         assert!(batch_size(&broken, 1).is_err());
+    }
+
+    #[test]
+    fn focus_section_is_bounded_to_the_two_plot_fields() {
+        let mut s = spec(32);
+        s["frequencies"] = json!([0.]);
+        s["section"] = json!({"zUm":200., "yUm":60.});
+        assert_eq!(batch_size(&s, 2).unwrap(), 2);
+        assert!(batch_size(&s, 3).is_err());
+        s["section"]["zUm"] = json!(0.);
+        assert!(batch_size(&s, 2).is_err());
     }
 
     #[test]

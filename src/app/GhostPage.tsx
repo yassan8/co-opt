@@ -1,3 +1,4 @@
+import {desktopKernels} from '../desktop/ipc/kernel-runtime';
 import { AnalysisRunButton } from './AnalysisRunButton';
 import { ExecutionPanel } from './ExecutionPanel';
 import { computationFailed, currentExecution } from '../shared/execution';
@@ -243,8 +244,7 @@ export default function GhostPage() {
     let worker:Worker|undefined;
     try {
       const snapshot=pair && result ? result.snapshot : prepare(settings,grid);
-      const job=new Worker(new URL('./ghost.worker.ts',import.meta.url),{type:'module'});
-      worker=job;
+      let stopped=false;
       let complete:Report|null=null;
       const preview=(report:Report)=>{
         if(pair && result) setResult({...result,selected:{pair,report}});
@@ -255,11 +255,12 @@ export default function GhostPage() {
         // Only an explicit stop can commit the last fully integrated frame.
         // Edits, closing the window and changing configuration cancel it.
         stop.current=keep=>{
+          stopped=true;
           if(keep && !complete && pair) setResult(result);
           resolve(keep?complete:null);
         };
-        job.onerror=()=>reject(Error('Unable to start ghost tracing.'));
-        job.onmessage=({data})=>{
+        const receive=(data:any)=>{
+          if (stopped) return;
           if(data.engine)engine=data.engine;
           if(data.progress) setProgress(data.progress);
           else if(data.error) reject(Error(data.error));
@@ -269,10 +270,23 @@ export default function GhostPage() {
             preview(data.report);
           }
         };
-        syncGlassWorker(job); job.postMessage({...snapshot.request,pair,passes});
+        const input={...snapshot.request,pair,passes};
+        if (desktopKernels()) {
+          import('./host-ghost').then(({runHostGhost}) => runHostGhost(input, event=>{
+            if (event.report) engine='native-rust';
+            receive(event);
+          },()=>stopped)).catch(reject);
+          return;
+        }
+        const job=new Worker(new URL('./ghost.worker.ts',import.meta.url),{type:'module'});
+        worker=job;
+        job.onerror=()=>reject(Error('Unable to start ghost tracing.'));
+        job.onmessage=({data})=>receive(data);
+        syncGlassWorker(job);
+        job.postMessage(input);
       });
       if (!report) { currentExecution()?.mark('cancelled'); return; }
-      currentExecution()?.add({stage:'Ghost tracing', engine, webWorkersObserved:1});
+      currentExecution()?.add({stage:'Ghost tracing', engine, webWorkersObserved:worker ? 1 : 0});
       if(!matchesDesign(snapshot.design)) {invalidate();return;}
       if (pair && result) {
         if(report.rays.length) publish(snapshot,pair,report);

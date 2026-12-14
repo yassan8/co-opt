@@ -81,14 +81,7 @@ pub fn requirement_paraxial(
             infinity_h -= gap * infinity_alpha / index;
         }
         let m = if i < stop { &mut entrance } else { &mut exit };
-        let [a, b, c, d] = *m;
-        let t = gap / index;
-        *m = [
-            (1. - t * power) * a - t * c,
-            (1. - t * power) * b - t * d,
-            power * a + c,
-            power * b + d,
-        ];
+        super::pupil_geometry::step(m, power, gap, index);
     }
     let fl = if infinity_alpha.abs() > 1e-10 {
         1. / infinity_alpha
@@ -111,12 +104,7 @@ pub fn requirement_paraxial(
     let (exit_pos, bexp) = if stop == last {
         (0., 1.)
     } else {
-        let n = steps[last * 3 + 2];
-        let t = steps[last * 3 + 1] / n;
-        let a = exit[0] + t * exit[2];
-        let b = exit[1] + t * exit[3];
-        let l = b * n / exit[3];
-        (l, a - (l / n) * exit[2])
+        super::pupil_geometry::exit_from_matrix(exit, steps[last * 3 + 1], steps[last * 3 + 2])
     };
     let expd = bexp.abs() * diameter;
     let pmag = if object > 0. && alpha.abs() > 1e-12 {

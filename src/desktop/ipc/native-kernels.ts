@@ -98,6 +98,33 @@ function invokeKernel(name:string,args:any[]) {
     if(request.status!==200)throw Error(name+': '+request.status+' '+request.responseText.slice(0,250));
     reply=decodeBase64(request.responseText);
   }
+  return finishKernel(name, schema, args, reply);
+}
+
+// Long interactive jobs are submitted from the trusted WebView. WKWebView
+// does not always propagate its custom origin to module workers. The same
+// binary schema and host session work without loading a Web worker or WASM.
+export async function invokeHostJob(name: string, ...args: any[]) {
+  const schema = nativeSignatures[name];
+  if (!schema) throw Error('Unavailable native operation: '+name);
+  const input = pack(schema, args);
+  const owner = currentExecution();
+  const reply = await new Promise<Uint8Array>((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open('POST', root+id+'/'+name, true);
+    request.onerror = request.onabort = () => reject(Error(name+': native host unavailable'));
+    request.onload = () => {
+      try {
+        if (request.status !== 200) throw Error(name+': '+request.status+' '+request.responseText.slice(0,250));
+        resolve(decodeBase64(request.responseText));
+      } catch (e) { reject(e); }
+    };
+    request.send(input);
+  });
+  return finishKernel(name, schema, args, reply, owner);
+}
+
+function finishKernel(name: string, schema: string, args: any[], reply: Uint8Array, owner=currentExecution()) {
   const {values:results,workers,accelerator}=unpack(reply);
   noteHostCall();
   let output=results[0], pos=1;
@@ -110,7 +137,7 @@ function invokeKernel(name:string,args:any[]) {
   }
   const stage=kernelStage(name);
   if(stage && (workers>0||output!=null) && output!==false && !output?.error && output?.ok!==false){
-    currentExecution()?.add({stage,engine:'native-rust',accelerator,rayonWorkersObserved:Math.max(workers,Number(output?.rayonWorkersObserved)||0)});
+    owner?.add({stage,engine:'native-rust',accelerator,rayonWorkersObserved:Math.max(workers,Number(output?.rayonWorkersObserved)||0)});
   }
   return output;
 }
