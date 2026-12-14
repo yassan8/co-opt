@@ -32,7 +32,7 @@ import { calculateChiefRayNewton } from './transverse-aberration.ts';
 import { getObjectRows, getSourceRows } from '../../utils/data-utils.ts';
 import { getRustRayTracingWasmSync, preloadRustRayTracingWasm } from '../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
 
-import { traceRay, traceRayHitPoint, traceRayHitPointBatch, calculateSurfaceOrigins, solveRayOriginsToStopPointsWithRustMeta } from '../../raytracing/core/ray-tracing.ts';
+import { traceAimedFanPaths, traceRay, traceRayHitPoint, traceRayHitPointBatch, calculateSurfaceOrigins, solveRayOriginsToStopPointsWithRustMeta } from '../../raytracing/core/ray-tracing.ts';
 import { calculateParaxialData } from '../../raytracing/core/ray-paraxial.ts';
 import { findInfiniteSystemChiefRayOrigin } from '../../raytracing/generation/gen-ray-cross-infinite.ts';
 import { asphericSurfaceZ } from '../../optical/surface.ts';
@@ -283,26 +283,6 @@ function adjustChiefRayByMode(chiefRay, rayGroup, targetSurfaceIndex, opticalSys
     };
 }
 
-// A field fan is monochromatic. Send all launch points at once per
-// physical surface so WKWebView need not cross the host boundary per ray.
-// Keep unusual surfaces on the full diagnostic path.
-function batchFanPaths(rows, rays, target) {
-    if (rays.length < 2 || rows.length > 64 ||
-        rows.some(r => isGapRow(r) || isCoordTransRow(r) ||
-            /qcon|toric|ideal|thin|freeform/i.test(String(r?.surfType)) ||
-            String(r?.material).toUpperCase()==='MIRROR')) return null;
-    const paths = rays.map(r => [{...r.pos}]);
-    for (let i=0; i<=target; ++i) {
-        if (isObjectRow(rows[i])) continue;
-        const hits = traceRayHitPointBatch(rows, rays, 1.0, i, RUST_RT_OPTIONS);
-        if (!Array.isArray(hits) || hits.length!==rays.length) return null;
-        for (let j=0;j<hits.length;++j) {
-            if (!hits[j]) paths[j]=null;
-            else if(paths[j]) paths[j].push(hits[j]);
-        }
-    }
-    return paths;
-}
 
 function traceRayPathWrapped(opticalSystemRows, ray0, targetSurfaceIndex, options: typeof RUST_RT_OPTIONS | typeof RENDER_RT_OPTIONS = RUST_RT_OPTIONS) {
     try {
@@ -848,7 +828,7 @@ function buildStopSolveRayFan(
 
             launchRays.push({ pos: origin, dir, wavelength });
         }
-        const paths = batchFanPaths(opticalSystemRows,launchRays,targetSurfaceIndex);
+        const paths = traceAimedFanPaths(opticalSystemRows,launchRays,targetSurfaceIndex);
         for (const [i,ray] of launchRays.entries()) {
             const origin = ray.pos;
             const traced = paths ? {success:!!paths[i],rayPath:paths[i]} :
@@ -3226,7 +3206,7 @@ export async function calculateAstigmatismDataNativeLike(
                 };
             }
 
-            const paths = batchFanPaths(opticalSystemRows, starts.map(s=>({
+            const paths = traceAimedFanPaths(opticalSystemRows, starts.map(s=>({
                 pos:s.startP,dir:s.dir,wavelength:wavelength.wavelengthUm
             })),targetSurfaceIndex);
             const rayEntries = starts.map((start, index) => {

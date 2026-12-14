@@ -11,6 +11,20 @@
 - MTFは主波長、TとSを別々に、実光線の開口端方向余弦から周波数刻みを決めて線形補間する。0.6.3の `FFTMTF(num_rays=128)` は瞳64・FFT256になり公開表を再現する。明示的な瞳128・FFT256も別途確認する。公開表にFFTの値がないHubbleは対象外。
 - OpTaliXは手元のライセンスがある場合に限って利用する。独自のWAV、MTFT/MTFS、Fringe 36は参考併記。格子・瞳座標・基準球・項数が異なるため3者判定には含めない。比較表の「公開値差あり」は丸め幅を超える公開表とOptiland再計算の差。再計算間の許容差判定とは独立。
 
+## 設計要件の独立照合
+
+[設計要件75項目の検証範囲](../../documentation/architecture/requirement-validation.md)を参照する。通常の `verify:browser` と `verify:desktop` は [Optilandの参照値](merit-0.6.3.json)を同じ[比較処理](merit.mjs)で確認する。4処方の `verify:cross-tool` は別の検査である。
+
+[Optiland 0.6.3の独立環境](#optilandを独立環境で再計算する)を有効にして、リポジトリ直下から新しい出力先に書き出す。上書きは拒否する。
+
+```powershell
+New-Item -ItemType Directory -Force .tmp | Out-Null
+python diagnostics/cross-tool/optiland_merit.py .tmp/merit-review.json
+git diff --no-index -- diagnostics/cross-tool/merit-0.6.3.json .tmp/merit-review.json
+```
+
+処方・波長・絞りと参照位置を確認し、異なる値ごとに計算方法の変更を調べる。co-optの結果から参照値を再生成しない。
+
 ## 再実行
 
 PowerShellでリポジトリ直下から実行する。出力先は未使用のローカル名を選び、既存の結果と区別する。

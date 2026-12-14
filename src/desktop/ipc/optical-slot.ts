@@ -3,7 +3,7 @@
 // deterministic packets can retry on timeout. Stateful jobs never do.
 type Slot = (name:string, bytes:Uint8Array) => Uint8Array | null;
 const signature = new TextEncoder();
-const shortCalls = /^(?:intersect_|surface_normal_|batch_mat3_|transform_|advance_ray|reflect_ray|refract_ray|trace_single_ray_hit_point_with_meta$|trace_ray_batch_(?:hit_point|spot_metrics)_with_meta$|solve_ray_origins|solve_image_height|trace_image_height|requirement_|generate_)/;
+const shortCalls = /^(?:intersect_|surface_normal_|batch_mat3_|transform_|advance_ray|reflect_ray|refract_ray|trace_single_ray_hit_point_with_meta$|trace_ray_batch_(?:hit_point|spot_metrics|paths)_with_meta$|trace_fan_bounds_with_meta$|fan_best_focus$|longitudinal_fan$|chromatic_offsets$|solve_ray_origins|solve_image_height|trace_image_height|requirement_|generate_)/;
 
 function attach() {
   if(typeof window==='undefined'||window!==window.top)return;

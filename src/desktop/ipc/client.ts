@@ -1,5 +1,5 @@
 import { yieldAnalysis } from '../../shared/analysis-task.ts';
-import {kernelBackend} from './kernel-runtime';
+import {desktopKernels, kernelBackend, lastKernelEngine} from './kernel-runtime';
 import { observeNative } from '../../shared/kernel-observation';
 import { currentExecution, withExecution, type Execution } from '../../shared/execution';
 import { glassRevision, syncGlassWorker } from '../../../data/glass.ts';
@@ -7,6 +7,10 @@ import { aimInfiniteAngle } from '../../../evaluation/spot-aim.ts';
 
 // Multi-colour desktop calls must resolve n for each wavelength, just like Web.
 // Raw native commands may otherwise use saved nd or cached legacy coefficients.
+function opticalRuntimeLabel(): string {
+  return lastKernelEngine() === 'native-rust' ? 'Native Rust' : 'Web Rust/WASM';
+}
+
 function hasCatalogRows(request: any): boolean {
   return Array.isArray(request?.opticalSystemRows) && request.opticalSystemRows.some((row:any)=>{
     const value=String(row?.__cooptGapMaterial??row?.__cooptActualMaterial??row?.material??'').trim();
@@ -2237,7 +2241,7 @@ export async function runNativeSpotRaytrace(
         traceMs,
         seriesStats,
         series,
-        message: "Computed via Web Rust/WASM spot raytrace API",
+        message: `Computed via ${!useRustTrace ? "TypeScript" : opticalRuntimeLabel()} spot raytrace API`,
       };
     }
 
@@ -2389,7 +2393,7 @@ export async function runNativeSpotRaytrace(
       meanHitRatePercent,
       seriesStats,
       series,
-      message: "Computed via Web Rust/WASM spot raytrace API",
+      message: `Computed via ${opticalRuntimeLabel()} spot raytrace API`,
     };
   }
   return invokeCommand<NativeSpotRaytraceRequest, NativeSpotRaytraceResponse>("run_native_spot_raytrace", normalizedPayload);
@@ -2416,7 +2420,7 @@ export async function runNativeSphericalAberration(
     try {
       const g = (typeof globalThis !== "undefined") ? (globalThis as any) : null;
       if (g && typeof g._setWASMSystem === "function") {
-        g._setWASMSystem({ backend: "rust-wasm", isWASMReady: true, api: rustApi });
+        g._setWASMSystem({ backend: desktopKernels() ? "native-rust" : "rust-wasm", isWASMReady: true, api: rustApi });
       }
     } catch {
       // Ignore global wiring failures and continue with direct Rust API path.
@@ -2451,7 +2455,7 @@ export async function runNativeSphericalAberration(
     return {
       ...(result as any),
       backend: kernelBackend(),
-      message: "Computed via Web Rust/WASM spherical aberration API",
+      message: `Computed via ${opticalRuntimeLabel()} spherical aberration API`,
       summary: (result as any)?.metadata || {},
     } as NativeSphericalAberrationResponse;
   }
@@ -2683,7 +2687,7 @@ export async function runNativeParaxialMetrics(
     const response = {
       backend: String((wasmOut as any)?.backend || kernelBackend()),
       metrics,
-      message: String((wasmOut as any)?.message || "Computed via Web Rust/WASM paraxial metrics API"),
+      message: String((wasmOut as any)?.message || `Computed via ${opticalRuntimeLabel()} paraxial metrics API`),
     } as NativeParaxialMetricsResponse;
     return addAxisResolvedParaxialMetrics(response, opticalSystemRows, sourceRows);
   }
@@ -2787,7 +2791,7 @@ export async function runNativeSeidel(
       surfaceCoefficients: Array.isArray((wasmOut as any)?.surfaceCoefficients) ? (wasmOut as any).surfaceCoefficients : [],
       stopSurfaceIndex: Number((wasmOut as any)?.stopSurfaceIndex) || 0,
       wavelengthUm: Number((wasmOut as any)?.wavelengthUm) || 0,
-      message: String((wasmOut as any)?.message || "Computed via Web Rust/WASM Seidel API"),
+      message: String((wasmOut as any)?.message || `Computed via ${opticalRuntimeLabel()} Seidel API`),
     } as NativeSeidelResponse;
   }
 
@@ -2868,7 +2872,7 @@ export async function runNativeAstigmatism(
     const webResult = {
       ...(result as any),
       backend: kernelBackend(),
-      message: "Computed via Web Rust/WASM astigmatism API",
+      message: `Computed via ${opticalRuntimeLabel()} astigmatism API`,
     } as NativeAstigmatismResponse;
 
     const hasUsableRows = (() => {
@@ -2940,7 +2944,7 @@ export async function runNativeTransverseAberration(
     return {
       ...(result as any),
       backend: kernelBackend(),
-      message: "Computed via Web Rust/WASM transverse aberration API",
+      message: `Computed via ${opticalRuntimeLabel()} transverse aberration API`,
     } as NativeTransverseAberrationResponse;
   }
   const jobId = String(payload?.jobId || `native-transverse-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
@@ -3066,7 +3070,7 @@ export async function runNativeTransverseRmsUm(
       meridionalCount: meridionalStats.count,
       sagittalCount: sagittalStats.count,
       rmsUm: Math.sqrt(sumSq / count) * 1000,
-      message: "Computed via Web Rust/WASM transverse RMS API",
+      message: `Computed via ${opticalRuntimeLabel()} transverse RMS API`,
     };
   }
 
@@ -3102,7 +3106,7 @@ export async function runNativeTransverseRmsBatch(
     return {
       backend: kernelBackend('-native-api'),
       results,
-      message: "Computed via Web Rust/WASM transverse RMS batch API",
+      message: `Computed via ${opticalRuntimeLabel()} transverse RMS batch API`,
     };
   }
 
@@ -4994,7 +4998,7 @@ export async function runNativeMtfMap(
         sampledMtfTangential,
         sampledMtfSagittal,
         nyquistLpmm,
-        message: "Computed via Web Rust/WASM MTF API (Hopkins-TCC)",
+        message: `Computed via ${opticalRuntimeLabel()} MTF API (Hopkins-TCC)`,
       };
     }
 
@@ -5075,7 +5079,7 @@ export async function runNativeMtfMap(
       sampledMtfTangential,
       sampledMtfSagittal,
       nyquistLpmm,
-      message: "Computed via Web Rust/WASM MTF API",
+      message: `Computed via ${opticalRuntimeLabel()} MTF API`,
     };
   }
   return invokeCommand<NativeMtfMapRequest, NativeMtfMapResponse>("run_native_mtf_map", payload);
@@ -5321,7 +5325,7 @@ export async function runNativeThroughFocusMtfMap(
       webWorkersObserved: batchResp.webWorkersObserved || 0,
       xAxis,
       series,
-      message: "Computed via Web Rust/WASM Through-Focus MTF Batch API (optimized)",
+      message: `Computed via ${opticalRuntimeLabel()} Through-Focus MTF Batch API (optimized)`,
     };
   }
   return invokeCommand<NativeThroughFocusMtfMapRequest, NativeThroughFocusMtfMapResponse>(
@@ -6682,7 +6686,7 @@ export async function runNativeFieldMtfMap(
         xAxis,
         axisMode,
         series: batchSeries,
-        message: "Object MTF computed via Web Rust/WASM OPD-PSF-MTF batch API",
+        message: `Object MTF computed via ${opticalRuntimeLabel()} OPD-PSF-MTF batch API`,
       };
     } catch (batchError) {
       console.warn("[Object MTF Batch] falling back to retry-capable field path", batchError);
@@ -7160,7 +7164,7 @@ export async function runNativeDistortion(
                 meta: ((wasmResp as any).meta && typeof (wasmResp as any).meta === "object")
                   ? (wasmResp as any).meta
                   : {},
-                message: String((wasmResp as any).message || "Computed via Web Rust/WASM distortion API"),
+                message: String((wasmResp as any).message || `Computed via ${opticalRuntimeLabel()} distortion API`),
               };
             }
 
@@ -8133,7 +8137,7 @@ export async function runNativeDistortion(
         renderRaytraceHitRays: Number.isFinite(renderRaytraceHitRays) ? renderRaytraceHitRays : 0,
         unresolvedAfterRecoveryCount: unresolvedAfterRecoveryIndices.length,
       },
-      message: "Computed via Web Rust/WASM distortion API",
+      message: `Computed via ${opticalRuntimeLabel()} distortion API`,
     };
   }
   const invokePayload: NativeDistortionRequest = { ...(payload || {}) };
@@ -8638,7 +8642,7 @@ export async function runNativeGridDistortion(
         missingFieldFallbackCount,
         detailedProgressUsed: detailedProgress,
       },
-      message: "Computed via Web Rust/WASM grid distortion API",
+      message: `Computed via ${opticalRuntimeLabel()} grid distortion API`,
     };
   }
   const invokePayload: NativeGridDistortionRequest = { ...(payload || {}) };

@@ -148,9 +148,20 @@ export async function measureRequirements(michelson) {
       const result = api.requirement_limits(Float64Array.of(out.EFL),op,target,0,4);
       return [result[2],result[3]];
     });
+    const finiteSample = sample.map((row,index)=>index ? row : {...row,thickness:250});
+    const finiteEditor = Object.create(editor);
+    finiteEditor.getOpticalSystemDataByConfigId=()=>finiteSample;
+    finiteEditor.getConfigTablesByConfigId=()=>({source,object:[{
+      id:1,enabled:true,position:'Rectangle',xHeightAngle:0,yHeightAngle:0,
+    }]});
+    finiteEditor._runtimeCache=new Map();
+    const finiteObject={};
+    for (const operand of ['OBJD','FNO_OBJ','NA_OBJ']) {
+      finiteObject[operand]=await finiteEditor.calculateOperandValueAsync({operand,param1:'2',configId:1});
+    }
     const extra = await extraRequirements(michelson);
     return {available,out:{...out,...extra.out}, native:extra.native, backend,
-      counts:{...counts,...extra.counts}, angles, spherical, penalties, defocus, invalid,
+      counts:{...counts,...extra.counts}, angles, spherical, penalties, defocus, invalid, finiteObject,
       violation:limits[12], contribution:limits[14], worst:missing[0], elapsed:performance.now()-started};
   } finally {
     window.__cooptRequirementKernels=previous;
@@ -206,8 +217,8 @@ export const reference = {
   ROUTE_STREHL: 0,
   ROUTE_MTF: 0.9999999984141632,
   ROUTE_VIS: 1,
-  LA_RMS_UM: 212.82172213168798,
-  SA: 723.3085779972512,
+  LA_RMS_UM: 212.82172594920297,
+  SA: 723.3085865021707,
   TA_RMS_UM: 36.51842051057832,
   LCA_RMS_UM: 0.3971311202376816,
   CRA_DEG: 6.509347590199438,
@@ -230,7 +241,7 @@ export const reference = {
   CONNECTED_EFL: 25.89647224088161,
   FRINGE_RMS_DN: 114.03946685248928,
   PROFILE_RMS_UM: 0.5773502691896257,
-  SA_AT: -41.36740063399077,
+  SA_AT: -41.367401646508924,
   // All three use the same Rust pupil fan and on-axis focus reference.
   FIELD_M_AT: -61.47479597024183,
   FIELD_S_AT: -203.35552224156987,
@@ -259,7 +270,10 @@ export function compareRequirements(measured,native) {
     close('primary SA ' + key, measured.spherical[key][0], measured.out.SA);
     close('primary LA ' + key, measured.spherical[key][1], measured.out.LA_RMS_UM);
   }
-  close('SA 550nm', measured.spherical['.55'][0], 720.0737726777788);
+  close('finite OBJD',measured.finiteObject.OBJD,250);
+  close('finite FNO_OBJ',measured.finiteObject.FNO_OBJ,24.782059473222226);
+  close('finite NA_OBJ',measured.finiteObject.NA_OBJ,0.020175885726537994);
+  close('SA 550nm', measured.spherical['.55'][0], 720.0737776857551);
   close('meridional - sagittal', measured.out.AST_AT, measured.out.FIELD_M_AT-measured.out.FIELD_S_AT,1e-10,1e-12);
   close('N4-um',measured.defocus,measured.out.ZERN_COEFF*0.5875618,1e-12,1e-12);
   close('invalid division',measured.invalid,1e9,0,0);
@@ -277,5 +291,5 @@ export function compareRequirements(measured,native) {
     if (!backend.includes(native?'native-rust':'rust-wasm')) mismatches.push({key:k,backend});
   }
   if (mismatches.length) throw Error('Requirement failures: '+JSON.stringify(mismatches));
-  return {operands:keys.length,native,elapsedMs:Math.round(measured.elapsed),auxiliary:15};
+  return {operands:keys.length,native,elapsedMs:Math.round(measured.elapsed),auxiliary:18};
 }

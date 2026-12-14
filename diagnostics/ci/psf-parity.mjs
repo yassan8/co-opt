@@ -52,19 +52,32 @@ export async function verifyDesktopPsf(run, model, name='psf', options=[], stric
     if (strict && !pass) throw new Error('PSF parity failed '+JSON.stringify(value));
     return {...value,pass};
   }
+  let batchError;
   window.runDesktopNativePsfBatchForPopup=async input=>{
-    const frames=await compute(input);
-    const portable=await Promise.all(input.lines.map(()=>readReference()));
-    if (!frames || !portable || frames.length!==input.lines.length || portable.length!==frames.length) {
-      throw new Error('Incomplete PSF comparison');
+    const first = index;
+    try {
+      const frames=await compute(input);
+      const portable=await Promise.all(input.lines.map(()=>readReference()));
+      if (!frames || frames.length!==input.lines.length || portable.length!==frames.length) {
+        throw new Error('Incomplete PSF comparison');
+      }
+      checks.push(...frames.map((f,i)=>compare(f,portable[i],input.lines[i])));
+      return frames;
+    } catch (error) {
+      // A popup may translate a rejected promise to an error response.
+      // Preserve the first failing field and cause for the verification log.
+      batchError ??= new Error(name+' at frame '+first+' '+JSON.stringify(input.field ?? {}).slice(0,300)+
+        ' '+String(error).slice(0,1200));
+      throw batchError;
     }
-    checks.push(...frames.map((f,i)=>compare(f,portable[i],input.lines[i])));
-    return frames;
   };
   try {
     const data=await run(model,[{op:'command',text:'OPTION PUPIL 32'},{op:'analyze',name,options}]);
-    if (!checks.length || data.responses.some(r=>r.command.endsWith('-error'))) {
-      throw new Error('No complete spectral PSF comparison');
+    if (batchError) throw batchError;
+    const failure = data.responses.find(r=>r.command.endsWith('-error'));
+    if (!checks.length || failure) {
+      throw new Error('No complete spectral PSF comparison '+name+' at frame '+index+
+        ' '+JSON.stringify(failure ?? data.execution ?? {}).slice(0,800));
     }
     if (name==='psf' && (checks.length!==3 || !checks.some(c=>c.workers>0))) {
       throw new Error('Expected three spectral PSFs and Native Rust Rayon execution');

@@ -31,9 +31,9 @@ PRESCRIPTION = (
 )
 
 
-def optic(rows=PRESCRIPTION, stop=5):
+def optic(rows=PRESCRIPTION, stop=5, object_distance=math.inf):
     o = Optic()
-    o.surfaces.add(index=0, radius=math.inf, thickness=math.inf)
+    o.surfaces.add(index=0, radius=math.inf, thickness=object_distance)
     for i, (r, t, glass, _) in enumerate(rows, 1):
         data = dict(index=i, radius=r, thickness=t, is_stop=i == stop)
         if glass:
@@ -222,6 +222,76 @@ def spots(o):
     return dict(SPOT_SIZE_ANNULAR=rms(annular), SPOT_SIZE_RECT=rms(grid))
 
 
+def field_fans(o):
+    """Best focus in each fan, independently solved from projection slopes.
+
+    The fixture launches 10 alternating five-point rings inside the entrance
+    plane. It selects the same fan sectors as the chart. At six degrees the
+    primary chief ray crosses the detector and defines this system's z=0.
+    """
+    chief_py = brentq(lambda py: value(o, "real_y_intercept", surface_number=5,
+                                       Hx=0., Hy=.5, Px=0., Py=py, wavelength=WAVES[1]),
+                      -.25, .25, xtol=1e-14)
+    scale = 2 / value(o, "EPD")
+    cosine = math.cos(math.radians(6))
+
+    def trace(x, y):
+        # Bounds can exceed the nominal paraxial pupil. Use a physical
+        # launch, with the meridional offsets projected to constant z.
+        px, py = x*scale, chief_py + (y/cosine)*scale
+        rays = o.ray_tracer.ray_generator.generate_rays(
+            np.zeros_like(px), np.full_like(py, .5), px, py, WAVES[1])
+        o.surfaces.trace(rays)
+        return o.surfaces
+
+    rho = STOP*np.repeat(np.arange(1, 11), 5)/11
+    angle = (np.tile(np.arange(5), 10) + np.repeat(np.arange(10) % 2, 5)/2)*2*np.pi/5
+    x, y = rho*np.cos(angle), rho*np.sin(angle)
+    bundle = trace(np.r_[0., x], np.r_[0., y])
+
+    def focus(a, b, height, direction, expected_count):
+        use = (np.abs(b) <= .35*np.abs(a)) & (np.abs(a) > 1e-8)
+        if use.sum() != expected_count:
+            raise ValueError("Unexpected fan selection")
+        slope = np.ravel(direction) / np.ravel(bundle.N[8])
+        dh = (np.ravel(height)[1:]-np.ravel(height)[0])[use]
+        ds = (slope[1:]-slope[0])[use]
+        # Minimise sum((dh + z*ds)**2), without co-opt's bracket search.
+        return -1000*np.dot(ds, dh)/np.dot(ds, ds)
+
+    mer = focus(y/cosine, x, bundle.y[8], bundle.M[8], 20)
+    sag = focus(x, y/cosine, bundle.x[8], bundle.L[8], 10)
+
+    # Determine transmitted bounds in the four directions separately.
+    directions = np.array([[1., 0.], [-1., 0.], [0., 1.], [0., -1.]])
+    lo, hi = np.zeros(4), np.full(4, PRESCRIPTION[0][3])
+    for _ in range(12):
+        mid = (lo + hi)/2
+        t = trace(*(mid[:, None]*directions).T)
+        inside = np.all([np.hypot(np.ravel(t.x[i]), np.ravel(t.y[i])) <= r
+                         for i, (*_, r) in enumerate(PRESCRIPTION, 1)], axis=0)
+        lo, hi = np.where(inside, mid, lo), np.where(inside, hi, mid)
+    vx = np.linspace(-lo[1], lo[0], 21)
+    vy = np.linspace(lo[2], -lo[3], 21)
+    t = trace(np.r_[0., vx, np.zeros(21)], np.r_[0., np.zeros(21), vy])
+    horizontal, vertical = np.ravel(t.x[8]), np.ravel(t.y[8])
+    # The asymmetric vertical fan gets an additional exact chief sample.
+    if abs(vy[10]) < 1e-8 or abs(vx[10]) > 1e-8:
+        raise ValueError("Unexpected transverse sampling")
+    dev = np.r_[horizontal[1:22]-horizontal[0], vertical[22:]-vertical[0], 0.]
+    return dict(FIELD_M_AT=mer, FIELD_S_AT=sag, AST_AT=mer-sag,
+                TA_RMS_UM=1000*np.sqrt(np.mean(dev*dev)))
+
+
+def object_side():
+    # Report the object-side metrics at a finite distance. The UI represents
+    # these as zeros at infinity, which would not test the calculation.
+    o = optic(object_distance=250.)
+    distance = scalar(o.surfaces.get_thickness(0))
+    fno = (distance + value(o, "EPL"))/value(o, "EPD")
+    return dict(OBJD=distance, FNO_OBJ=fno, NA_OBJ=.5/fno)
+
+
 def reference():
     build = version("optiland")
     if build != "0.6.3":
@@ -232,7 +302,8 @@ def reference():
     real, angles, spectrum = real_rays(o)
     values.update(real)
     values.update(spots(o))
-    return dict(optiland=build, wavelengthsUm=WAVES, fieldDeg=FIELDS, stopMm=STOP,
+    values.update(field_fans(o))
+    return dict(finiteObject=object_side(), optiland=build, wavelengthsUm=WAVES, fieldDeg=FIELDS, stopMm=STOP,
                 out=values, spherical=spectrum, angles=angles, penalties=penalties)
 
 

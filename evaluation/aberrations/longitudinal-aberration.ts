@@ -19,7 +19,7 @@ import { yieldAnalysis } from '../../src/shared/analysis-task.ts';
 import { getRustRayTracingWasmSync } from '../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
 import { generateFiniteSystemCrossBeam } from '../../raytracing/generation/gen-ray-cross-finite.ts';
 import { generateInfiniteSystemCrossBeam } from '../../raytracing/generation/gen-ray-cross-infinite.ts';
-import { traceRay, solveRayOriginsToStopPointsWithRustMeta, traceRayHitPoint, calculateSurfaceOrigins } from '../../raytracing/core/ray-tracing.ts';
+import { traceAimedFanPaths, traceFanBounds, traceRay, solveRayOriginsToStopPointsWithRustMeta, traceRayHitPoint, calculateSurfaceOrigins } from '../../raytracing/core/ray-tracing.ts';
 import { getObjectRows } from '../../utils/data-utils.ts';
 import { calculateBackFocalLength, getRefractiveIndex } from '../../raytracing/core/ray-paraxial.ts';
 import { setWindowDebugBagValue } from '../../utils/window-debug-bag.ts';
@@ -1392,7 +1392,7 @@ export function calculateLongitudinalAberration(
                         };
                         return {stopTarget, guess};
                     };
-                    const traceAtTargetStop = (targetStop, pNorm = null, countDiagnostics = false, solved = null) => {
+                    const traceAtTargetStop = (targetStop, pNorm = null, countDiagnostics = false, solved = null, solvedPath = null) => {
                         const {stopTarget, guess} = launch(targetStop);
                         const refined = solved || solveRayOriginToStopPointFast(
                             guess,
@@ -1413,19 +1413,17 @@ export function calculateLongitudinalAberration(
                             }
                         }
                         const posSolved = refined || guess;
-                        const traced = traceRayWrapped(
-                            opticalSystemRows,
-                            { pos: posSolved, dir: direction, wavelength },
-                            targetSurfaceIndex,
-                            {
-                                type: axis === 'meridional' ? 'vertical_cross' : 'horizontal_cross',
-                                role: axis,
-                                wavelength,
-                                pupilCoordinateRequested: pNorm,
-                                aimParameter: 'stop-solve'
-                            },
-                            traceOptions
-                        );
+                        const meta = {
+                            type: axis === 'meridional' ? 'vertical_cross' : 'horizontal_cross',
+                            role: axis,
+                            wavelength,
+                            pupilCoordinateRequested: pNorm,
+                            aimParameter: 'stop-solve'
+                        };
+                        const traced = solvedPath
+                            ? { success: true, originalRay: meta, rayPath: solvedPath }
+                            : traceRayWrapped(opticalSystemRows, { pos: posSolved, dir: direction, wavelength },
+                                targetSurfaceIndex, meta, traceOptions);
                         return { traced, posSolved, stopTarget };
                     };
 
@@ -1433,19 +1431,25 @@ export function calculateLongitudinalAberration(
                     // admitted by preceding surfaces. Find the largest stop height
                     // that still reaches the requested image surface, then define
                     // that physical boundary as normalized pupil coordinate 1.
-                    let reachableStopMax = stopSolveMax;
-                    const mechanicalBoundary = traceAtTargetStop(stopSolveMax).traced;
-                    if (!mechanicalBoundary.success) {
-                        let low = 0;
-                        let high = stopSolveMax;
-                        for (let iteration = 0; iteration < 28; iteration++) {
-                            const mid = (low + high) / 2;
-                            if (traceAtTargetStop(mid).traced.success) low = mid;
-                            else high = mid;
+                    const bound = traceOptions?.useRustWasm ? traceFanBounds(
+                        opticalSystemRows, targetSurfaceIndex, wavelength, launch(0).guess, direction,
+                        stopSolveMax, [axisVec], 28, stopSurfaceIndex, stopPlaneCenter3d
+                    )?.[0] : null;
+                    let reachableStopMax = bound ?? stopSolveMax;
+                    if (bound == null) {
+                        const mechanicalBoundary = traceAtTargetStop(stopSolveMax).traced;
+                        if (!mechanicalBoundary.success) {
+                            let low = 0;
+                            let high = stopSolveMax;
+                            for (let iteration = 0; iteration < 28; iteration++) {
+                                const mid = (low + high) / 2;
+                                if (traceAtTargetStop(mid).traced.success) low = mid;
+                                else high = mid;
+                            }
+                            reachableStopMax = low * (1 - 1e-6);
                         }
-                        reachableStopMax = low * (1 - 1e-6);
-                        if (diag) diag.apertureLimited = true;
                     }
+                    if (diag && reachableStopMax < stopSolveMax) diag.apertureLimited = true;
                     if (diag) diag.reachableStopMax = reachableStopMax;
 
                     // Solve one fan per native call. Keep per-ray fallback for
@@ -1456,13 +1460,18 @@ export function calculateLongitudinalAberration(
                         starts.map(p => p.stopTarget), stopSurfaceIndex, wavelength,
                         { ...traceOptions, maxIter: 20, tolMm: 1e-8, eps: 1e-4, maxStep: 5 }
                     ) : null;
+                    // Reuse the converged stop launches. One Rust trace yields all
+                    // intermediate positions, including the image-side direction.
+                    const fanPaths = solved?.length === starts.length && solved.every(p=>p?.__status===1)
+                        ? traceAimedFanPaths(opticalSystemRows, solved.map(pos=>({pos,dir:direction,wavelength})), targetSurfaceIndex)
+                        : null;
                     const aimed = [];
                     for (let idx = 0; idx < normalizedSamples.length; idx++) {
                         const pNorm = normalizedSamples[idx];
                         const targetStop = pNorm * reachableStopMax;
                         const origin = solved?.[idx];
                         const { traced: trSolved, posSolved, stopTarget } = traceAtTargetStop(
-                            targetStop, pNorm, true, origin?.__status === 1 ? origin : null
+                            targetStop, pNorm, true, origin?.__status === 1 ? origin : null, fanPaths?.[idx]
                         );
                         if (trSolved.success) {
                             if (diag) diag.stopSolveTraceOk++;

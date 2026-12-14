@@ -192,7 +192,7 @@ model {
       description '処方、波長、視野、絞りと像面。要件ごとに単位と許容差を決める。'
     }
     task kernel '共通のRust計算' {
-      description '物理量、範囲制約、重みと式の評価。入力の組み立てと表示はTypeScript。'
+      description '瞳の通過範囲と光線束を一括追跡。物理量、範囲、重み、参照式を評価。'
     }
     task browser 'Web' {
       technology 'Rust-WASM'
@@ -206,7 +206,7 @@ model {
       description '構成や検出面を含む固定ケース。失敗や無効値をゼロ扱いしない。'
     }
     source optiland 'Optiland 0.6.3' {
-      description '独立環境で再計算し、49項目を含む68比較の参照値を固定。'
+      description '独立環境で再計算し、56項目を含む75比較の参照値を固定。'
     }
     review external 'OpTaliXの補足比較' {
       description '公開4系の出力をローカルで照合。瞳や基準が異なる値は判定から分ける。'

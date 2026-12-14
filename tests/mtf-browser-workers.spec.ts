@@ -2,6 +2,24 @@ import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+type MtfRecord = {tangential:number; sagittal:number; [key:string]:unknown};
+
+// The main thread and a worker can differ in the last bits of an FP64
+// reduction. The units are absolute modulation (0..1). Keep row order,
+// methods, frequencies, sampling and all other conditions exactly equal.
+function expectSameMtf(actual:MtfRecord[], expected:MtfRecord[]) {
+  expect(actual).toHaveLength(expected.length);
+  for (const [i, row] of expected.entries()) {
+    const {tangential:t, sagittal:s, ...conditions} = actual[i];
+    const {tangential:rt, sagittal:rs, ...reference} = row;
+    expect(conditions).toEqual(reference);
+    for(const [value,target] of [[t,rt],[s,rs]]) {
+      expect(Number.isFinite(value) && Number.isFinite(target)).toBe(true);
+      expect(Math.abs(value-target), 'MTF row '+i).toBeLessThanOrEqual(4*Number.EPSILON);
+    }
+  }
+}
+
 test('Through-Focus MTF uses Web Workers when Rayon is unavailable and preserves both curves', async ({ page }) => {
   const design = JSON.parse(readFileSync(resolve('Examples/20260802_optimize_qcon_surf.json'), 'utf8'));
   const mtfWorkers: string[] = [];
@@ -71,7 +89,7 @@ test('Field MTF command uses the same optical calculation with workers off', asy
     expect(Number.isFinite(row.sagittal)).toBe(true);
     expect(Number.isFinite(row.tangential)).toBe(true);
   }
-  expect(await calculate('auto')).toEqual(serial);
+  expectSameMtf(await calculate('auto'),serial);
   expect(workers.some(url => url.includes('field-mtf.worker'))).toBe(true);
 });
 
@@ -101,7 +119,7 @@ test('Field MTF uses the open design or a supplied model and rejects retired pre
   const rows = results.explicit.results[0].data.records;
   expect(rows.map((row: any) => row.frequencyLpMm)).toEqual([10, 30]);
   expect(rows.every((row: any) => row.imageHeightMm === 0 && Number.isFinite(row.sagittal) && Number.isFinite(row.tangential))).toBe(true);
-  expect(results.active.results[0].data.records).toEqual(rows);
+  expectSameMtf(results.active.results[0].data.records,rows);
 });
 
 test('MTF waits for the field and spectral controls when switching designs and honours an explicit wavelength', async ({ page }) => {

@@ -5669,6 +5669,55 @@ function __traceSingleRayHitPoint_rustMeta(opticalSystemRows, ray0, n0, targetSu
   }
 }
 
+function sequentialFanRows(rows, target) {
+  if (!Array.isArray(rows) || !Number.isInteger(target) || target < 1 ||
+      target >= rows.length || target >= 64 || !isObjectRow(rows[0])) return null;
+  const active = rows.slice(0, target + 1);
+  if (active.some((r,i) => (i !== 0 && isObjectRow(r)) || __rtIsGapRow(r) ||
+      __rtIsCoordTransRow(r) || __rtIsThinLensRow(r) || __rtIsThinLensBackRow(r) ||
+      /qcon|toric|ideal|thin|freeform/i.test(String(r?.surfType ?? r?.type)) ||
+      String(r?.material).trim().toUpperCase()==='MIRROR')) return null;
+  return active;
+}
+
+/** Probe the physical rim in one kernel call, including any stop re-aiming.
+ * One to four axes share the same chief ray. Coordinates are in mm. */
+export function traceFanBounds(rows, target, wavelength, origin, direction, radius, axes,
+                               iterations, stopIndex = null, stopCenter = null) {
+  const active = sequentialFanRows(rows, target);
+  if (!active || !(wavelength > 0) || !origin || !direction || !(radius > 0) ||
+      !Array.isArray(axes) || axes.length < 1 || axes.length > 4 ||
+      (stopIndex != null && (!Number.isInteger(stopIndex) || !stopCenter || stopIndex < 1 || stopIndex >= target))) return null;
+  const launch = new Float64Array([
+    origin.x, origin.y, origin.z, direction.x, direction.y, direction.z, radius,
+    stopCenter?.x ?? 0, stopCenter?.y ?? 0, stopCenter?.z ?? 0,
+    ...axes.flatMap(a => [a.x, a.y, a.z]),
+  ]);
+  if (!launch.every(Number.isFinite)) return null;
+  const values = __traceRayEvalBatch_rustMeta(rows, [{ pos: origin, dir: direction, wavelength }], 1, target, {
+    __effectiveSystemRows: active,
+    __fanBounds: { launch, iterations, stop: stopIndex ?? active.length },
+  });
+  return Array.isArray(values) && values.length === axes.length &&
+    values.every(v => Number.isFinite(v) && v > 0 && v <= radius) ? values : null;
+}
+
+/**
+ * Full paths for a monochromatic fan. Row indices and path indices
+ * coincide for a centered sequential system with an explicit object.
+ * A null outer result means that the caller should use the general tracer.
+ * A null entry means the individual ray did not reach the target.
+ */
+export function traceAimedFanPaths(rows, rays, target) {
+  const active = sequentialFanRows(rows, target);
+  if (!active || !Array.isArray(rays) || rays.length < 2 || rays.length > 4096 ||
+      !rays.every(r => r?.wavelength === rays[0]?.wavelength) || !(Number(rays[0]?.wavelength) > 0)) return null;
+  const bundle = __traceRayEvalBatch_rustMeta(rows, rays, 1, target, {
+    __effectiveSystemRows: active, __collectFanPaths: true,
+  });
+  return Array.isArray(bundle) && bundle.length === rays.length ? bundle : null;
+}
+
 function __traceRayEvalBatch_rustMeta(opticalSystemRows, rays, n0, targetSurfaceIndex, options) {
   try {
     const spotMetricReference = options?.__spotMetricReference;
@@ -5849,7 +5898,9 @@ function __traceRayEvalBatch_rustMeta(opticalSystemRows, rays, n0, targetSurface
     }
 
     let metadataHandle = Number(cachedMetadata?.handle) || 0;
-    if (!cachedMetadata && typeof rust.register_trace_system_metadata === 'function') {
+    const inline = options?.__fanBounds || options?.__collectFanPaths ||
+      (desktopKernels() && rayCount <= 64 && rowCount <= 64);
+    if (!metadataHandle && !inline && typeof rust.register_trace_system_metadata === 'function') {
       metadataHandle = Number(rust.register_trace_system_metadata(
         rowMeta,
         rowParams,
@@ -5858,24 +5909,30 @@ function __traceRayEvalBatch_rustMeta(opticalSystemRows, rays, n0, targetSurface
         rowRots,
         rowCount
       )) || 0;
-      if (metadataHandle > 0) {
-        __rustTraceMetadataCache.set(metadataCacheKey, {
-          rust,
-          systemHash,
-          rowCount,
-          handle: metadataHandle,
-          rowMeta,
-          rowParams,
-          rowOrigins,
-          rowInvRots,
-          rowRots
-        });
-        while (__rustTraceMetadataCache.size > __RUST_TRACE_METADATA_CACHE_LIMIT) {
-          const oldestKey = __rustTraceMetadataCache.keys().next().value;
-          if (oldestKey === undefined) break;
-          __rustTraceMetadataCache.delete(oldestKey);
-        }
+    }
+    if ((!cachedMetadata && inline) || (metadataHandle > 0 && !cachedMetadata?.handle)) {
+      __rustTraceMetadataCache.set(metadataCacheKey, {
+        rust,
+        systemHash,
+        rowCount,
+        handle: metadataHandle,
+        rowMeta,
+        rowParams,
+        rowOrigins,
+        rowInvRots,
+        rowRots
+      });
+      while (__rustTraceMetadataCache.size > __RUST_TRACE_METADATA_CACHE_LIMIT) {
+        const oldestKey = __rustTraceMetadataCache.keys().next().value;
+        if (oldestKey === undefined) break;
+        __rustTraceMetadataCache.delete(oldestKey);
       }
+    }
+    if (options?.__fanBounds) {
+      const { launch, stop, iterations } = options.__fanBounds;
+      const bounds = rust.trace_fan_bounds_with_meta;
+      if (typeof bounds !== 'function') return null;
+      return Array.from(bounds(launch, stop, iterations, rowMeta, rowParams, rowOrigins, rowInvRots, rowRots, rowCount));
     }
 
     const raysFlat = new Float64Array(rayCount * 6);
@@ -5891,6 +5948,24 @@ function __traceRayEvalBatch_rustMeta(opticalSystemRows, rays, n0, targetSurface
     }
 
     const nStart = Number.isFinite(Number(n0)) && Number(n0) > 0 ? Number(n0) : 1.0;
+    if (options?.__collectFanPaths) {
+      const collect = rust.trace_ray_batch_paths_with_meta;
+      if (typeof collect !== 'function') return null;
+      const data = collect(raysFlat, rayCount, targetSurfaceIndex, nStart,
+        rowMeta, rowParams, rowOrigins, rowInvRots, rowRots, rowCount);
+      const stride = 3 * rowCount;
+      if (!data || data.length !== stride * rayCount) return null;
+      return Array.from({length:rayCount}, (_, i) => {
+        if (!Number.isFinite(data[i * stride])) return null;
+        const path = [];
+        for (let p=i*stride; p<(i+1)*stride; p+=3) {
+          const x=data[p], y=data[p+1], z=data[p+2];
+          if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return null;
+          path.push({x,y,z});
+        }
+        return path;
+      });
+    }
     const spotMetricFn = rust?.trace_ray_batch_spot_metrics_with_meta;
     if (
       spotMetricReference

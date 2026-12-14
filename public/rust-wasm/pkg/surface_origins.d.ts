@@ -458,6 +458,14 @@ export function surface_normal_qcon_surface_batch(points: Float64Array, count: n
  */
 export function tolerance_deltas(spec: Float64Array, seed: number, count: number): Float64Array;
 
+/**
+ * Launch contains origin, direction, radius, stop centre and up to four
+ * 3D axes. Use stop == row_count to sample directly in the entrance plane.
+ * Otherwise re-aim at the stop for each longitudinal sample. The image is
+ * always the last row. Optical metadata is the same as for hit batches.
+ */
+export function trace_fan_bounds_with_meta(launch: Float64Array, stop: number, iterations: number, row_meta: Int32Array, row_params: Float64Array, row_origins: Float64Array, row_inv_rots: Float64Array, row_rots: Float64Array, row_count: number): Float64Array;
+
 export function trace_ghosts(json: string, progress?: Function | null): any;
 
 export function trace_image_height_finite_candidate_with_rows(optical_system_rows: any, image_surface_index: number, wavelength_um: number, object_x: number, object_y: number): Float64Array;
@@ -473,6 +481,12 @@ export function trace_ray_batch_hit_point_cached(rays: Float64Array, ray_count: 
 export function trace_ray_batch_hit_point_with_meta(rays: Float64Array, ray_count: number, target_surface_index: number, n_start: number, row_meta: Int32Array, row_params: Float64Array, row_origins: Float64Array, row_inv_rots: Float64Array, row_rots: Float64Array, row_count: number): Float64Array;
 
 export function trace_ray_batch_hit_point_with_rows_json(optical_rows_json: string, rays: Float64Array, ray_count: number, target_surface_index: number, wavelength_um: number, n_start: number): Float64Array;
+
+/**
+ * Return xyz at every row for each ray, keeping input order. Only paths
+ * that reached the requested image are usable. A blocked ray's row is NaN.
+ */
+export function trace_ray_batch_paths_with_meta(rays: Float64Array, ray_count: number, target_surface_index: number, n_start: number, row_meta: Int32Array, row_params: Float64Array, row_origins: Float64Array, row_inv_rots: Float64Array, row_rots: Float64Array, row_count: number): Float64Array;
 
 export function trace_ray_batch_spot_metrics_cached(rays: Float64Array, ray_count: number, target_surface_index: number, n_start: number, reference_x: number, reference_y: number, metadata_handle: number): Float64Array;
 
@@ -691,6 +705,7 @@ export interface InitOutput {
     readonly surface_normal_qcon_surface: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly surface_normal_qcon_surface_batch: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly tolerance_deltas: (a: number, b: number, c: number, d: number) => [number, number];
+    readonly trace_fan_bounds_with_meta: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number) => [number, number];
     readonly trace_ghosts: (a: number, b: number, c: number) => [number, number, number];
     readonly trace_image_height_finite_candidate_with_rows: (a: any, b: number, c: number, d: number, e: number) => [number, number];
     readonly trace_image_height_infinite_candidate_exact_with_rows: (a: any, b: number, c: number, d: number, e: number) => [number, number];
@@ -699,6 +714,7 @@ export interface InitOutput {
     readonly trace_ray_batch_hit_point_cached: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly trace_ray_batch_hit_point_with_meta: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number) => [number, number];
     readonly trace_ray_batch_hit_point_with_rows_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number, number, number];
+    readonly trace_ray_batch_paths_with_meta: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number) => [number, number];
     readonly trace_ray_batch_spot_metrics_cached: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
     readonly trace_ray_batch_spot_metrics_with_meta: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number) => [number, number];
     readonly trace_ray_batch_with_system_json: (a: number, b: number, c: number, d: number, e: number) => [number, number, number];

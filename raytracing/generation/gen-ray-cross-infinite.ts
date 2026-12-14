@@ -11,7 +11,7 @@
  * 作成日: 2025/07/15
  */
 
-import { traceRay, traceRayHitPoint, traceRayHitPointBatch, solveRayOriginsToStopPointsWithRustMeta, calculateSurfaceOrigins } from '../core/ray-tracing.ts';
+import { traceFanBounds, traceRay, traceRayHitPoint, traceRayHitPointBatch, solveRayOriginsToStopPointsWithRustMeta, calculateSurfaceOrigins } from '../core/ray-tracing.ts';
 import { getRustRayTracingWasmSync } from '../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
 import { setWindowDebugBagValue } from '../../utils/window-debug-bag.ts';
 
@@ -1607,10 +1607,12 @@ function estimateEffectiveEntrancePupilExtents(opticalSystemRows, centerOrigin, 
             };
         }
 
-        const uPos = findMaxAlong(planeU);
-        const uNeg = findMaxAlong({ x: -planeU.x, y: -planeU.y, z: -planeU.z });
-        const vPos = findMaxAlong(planeV);
-        const vNeg = findMaxAlong({ x: -planeV.x, y: -planeV.y, z: -planeV.z });
+        const axes = [planeU, { x: -planeU.x, y: -planeU.y, z: -planeU.z },
+                      planeV, { x: -planeV.x, y: -planeV.y, z: -planeV.z }];
+        const bounds = usedFallbackTarget ? null : traceFanBounds(
+            systemRowsForTrace, effectiveTargetIndex, wavelength, centerOrigin, directionXYZ, radiusGuess, axes, iterations
+        );
+        const [uPos, uNeg, vPos, vNeg] = bounds ?? axes.map(findMaxAlong);
 
         return {
             uPos: Number.isFinite(uPos) ? uPos : 0,

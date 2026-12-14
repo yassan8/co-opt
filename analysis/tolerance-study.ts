@@ -1,3 +1,4 @@
+import { yieldAnalysis } from '../src/shared/analysis-task.ts';
 import { getRustRayTracingWasmSync } from '../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
 import {
   getAssemblyDesignVariableValue,
@@ -430,15 +431,6 @@ function publishPercentProgress(
   context.onProgress?.({ phase, completed, total, percent: clamp(percent, 0, 100), message });
 }
 
-async function yieldToUi(): Promise<void> {
-  await new Promise<void>((resolve) => {
-    if (typeof requestAnimationFrame === 'function') {
-      requestAnimationFrame(() => setTimeout(resolve, 0));
-      return;
-    }
-    setTimeout(resolve, 0);
-  });
-}
 
 function createExecutionState(): ToleranceExecutionState {
   return { candidateEvaluations: 0, candidateBatches: 0, maximumBatchSize: 0, usedBatchEvaluator: false, engines: new Set() };
@@ -562,7 +554,7 @@ export async function runSensitivityAnalysis(context: ToleranceRunContext): Prom
   const rows = selectedRequirements(context);
   abortIfRequested(context.signal);
   publishPercentProgress(context, 'nominal', 1, 0, 1, 'Preparing nominal design');
-  await yieldToUi();
+  await yieldAnalysis();
   const parameters = context.study.parameters.filter((entry) => entry.enabled && entry.variableRef && (entry.minusTolerance > 0 || entry.plusTolerance > 0));
   const parameterEntries: Array<{
     parameter: ToleranceParameterSpec;
@@ -581,7 +573,7 @@ export async function runSensitivityAnalysis(context: ToleranceRunContext): Prom
   }
   const nominal = (await evaluateCandidatesWithCompensation(context, [clone(context.systemConfig)], rows, execution))[0].evaluation;
   publishPercentProgress(context, 'sensitivity', 5, 0, parameterEntries.length, 'Nominal design complete');
-  await yieldToUi();
+  await yieldAnalysis();
   const evaluatedByParameter = new Map<string, { minus: CandidateEvaluation; plus: CandidateEvaluation }>();
   const results: SensitivityParameterResult[] = [];
   const invalidEvaluation = { valid: false, requirements: [], score: Infinity, passed: false } as CandidateEvaluation;
@@ -599,7 +591,7 @@ export async function runSensitivityAnalysis(context: ToleranceRunContext): Prom
       parameterEntries.length,
       `Preparing sensitivity ${start + 1}-${batchEnd}/${parameterEntries.length}`,
     );
-    await yieldToUi();
+    await yieldAnalysis();
     const candidates: any[] = [];
     const references: Array<{ parameterId: string; side: 'minus' | 'plus' }> = [];
     for (const entry of parameterEntries.slice(start, start + pairBatchSize)) {
@@ -629,7 +621,7 @@ export async function runSensitivityAnalysis(context: ToleranceRunContext): Prom
       parameterEntries.length,
       `Sensitivity ${batchEnd}/${parameterEntries.length}`,
     );
-    await yieldToUi();
+    await yieldAnalysis();
   }
   for (let index = 0; index < parameterEntries.length; index += 1) {
     abortIfRequested(context.signal);
@@ -784,11 +776,11 @@ export async function runMonteCarloTolerance(context: ToleranceRunContext): Prom
   });
   const trialsRequested = clamp(Math.round(context.study.runSettings.trials), 1, 100000);
   publishPercentProgress(context, 'nominal', 1, 0, 1, 'Preparing nominal design');
-  await yieldToUi();
+  await yieldAnalysis();
   const nominal = (await evaluateCandidatesWithCompensation(context, [clone(context.systemConfig)], rows, execution))[0].evaluation;
   const monitorOnly = nominal.requirements.length > 0 && nominal.requirements.every((requirement) => requirement.monitorOnly);
   publishPercentProgress(context, 'monte-carlo', 5, 0, trialsRequested, 'Nominal design complete');
-  await yieldToUi();
+  await yieldAnalysis();
   const trials: MonteCarloTrialResult[] = [];
   let worstTrial: MonteCarloTrialResult | null = null;
   const batchSize = clamp(Math.round(finite(context.candidateBatchSize, 24)), 1, 128);
@@ -804,7 +796,7 @@ export async function runMonteCarloTolerance(context: ToleranceRunContext): Prom
       trialsRequested,
       `Preparing trials ${chunkStart + 1}-${chunkEnd}/${trialsRequested}`,
     );
-    await yieldToUi();
+    await yieldAnalysis();
     const pending: Array<{ index: number; candidate: any | null; appliedDeltas: Record<string, number> }> = [];
     const validCandidates: any[] = [];
     const validPendingIndexes: number[] = [];
@@ -862,7 +854,7 @@ export async function runMonteCarloTolerance(context: ToleranceRunContext): Prom
       trialsRequested,
       `Trials ${chunkEnd}/${trialsRequested}`,
     );
-    await yieldToUi();
+    await yieldAnalysis();
   }
   const validTrials = trials.filter((trial) => trial.valid).length;
   const passedTrials = trials.filter((trial) => trial.valid && trial.passed).length;

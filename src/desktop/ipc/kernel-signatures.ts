@@ -50,6 +50,8 @@ export const nativeSignatures: Record<string,string> = {
   "calculate_surface_origins": "j",
   "trace_single_ray_hit_point_with_meta": "dnniddddn",
   "trace_ray_batch_hit_point_with_meta": "dnnniddddn",
+  "trace_ray_batch_paths_with_meta": "dnnniddddn",
+  "trace_fan_bounds_with_meta": "dnniddddn",
   "trace_ray_batch_hit_point_with_rows_json": "sdnnnn",
   "trace_sequential_group_with_rows_json": "sdnnnsn",
   "trace_sequential_group_path_with_rows_json": "sdnnnsn",

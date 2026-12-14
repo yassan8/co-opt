@@ -105,6 +105,9 @@ function invokeKernel(name:string,args:any[]) {
   if(name.startsWith('fft_2d_'))output={real:output,imag:results[1],meta:{backend:'native-rust-fft'}};
   if(name==='GhostAccumulator.snapshot'||name==='trace_ghosts')output.map=Float32Array.from(output.map);
   if(output?.backend)output.backend=String(output.backend).replace(/^(?:web-|tauri-)?rust-wasm/,'native-rust');
+  if (typeof output?.message === 'string' && !output.error && output.ok !== false) {
+    output.message = output.message.replace(/\b(?:Web Rust\/WASM|Rust-WASM(?: native)?|web-wasm)\b/g, 'Native Rust');
+  }
   const stage=kernelStage(name);
   if(stage && (workers>0||output!=null) && output!==false && !output?.error && output?.ok!==false){
     currentExecution()?.add({stage,engine:'native-rust',accelerator,rayonWorkersObserved:Math.max(workers,Number(output?.rayonWorkersObserved)||0)});

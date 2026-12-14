@@ -21,6 +21,8 @@ pub use requirements::edge_surface_sag;
 mod aberration_analysis;
 mod analysis_kernels;
 mod focus_analysis;
+mod fan_aperture;
+pub use fan_aperture::trace_fan_bounds_with_meta;
 mod image_analysis;
 
 #[cfg(target_arch = "wasm32")]
@@ -4209,6 +4211,19 @@ pub fn trace_single_ray_hit_point_with_meta(
     .to_vec()
 }
 
+trait TraceRecorder {
+    fn capture(&mut self, surface_index: usize, state: [f64; 8]);
+}
+
+struct FanPath<'a>(&'a mut [f64]);
+
+impl TraceRecorder for FanPath<'_> {
+    #[inline]
+    fn capture(&mut self, surface_index: usize, state: [f64; 8]) {
+        self.0[surface_index * 3..][..3].copy_from_slice(&state[2..5]);
+    }
+}
+
 struct OpdTraceCheckpoints {
     first_index: Option<usize>,
     stop_index: Option<usize>,
@@ -4234,6 +4249,9 @@ impl OpdTraceCheckpoints {
         }
     }
 
+}
+
+impl TraceRecorder for OpdTraceCheckpoints {
     #[inline]
     fn capture(&mut self, surface_index: usize, state: [f64; 8]) {
         if self.first_index == Some(surface_index) {
@@ -4269,7 +4287,7 @@ fn trace_single_ray_hit_point_with_meta_core(
         row_inv_rots,
         row_rots,
         row_count,
-        None,
+        None::<&mut OpdTraceCheckpoints>,
     )
 }
 
@@ -4283,7 +4301,7 @@ fn trace_single_ray_hit_point_with_meta_core_impl(
     row_inv_rots: &[f64],
     row_rots: &[f64],
     row_count: usize,
-    mut checkpoints: Option<&mut OpdTraceCheckpoints>,
+    mut checkpoints: Option<&mut impl TraceRecorder>,
 ) -> [f64; 5] {
     let mut out = [0.0_f64; 5]; // [status, opl, x, y, z]
     if ray.len() < 6 || row_count == 0 || target_surface_index >= row_count {
@@ -5144,6 +5162,60 @@ fn trace_single_ray_hit_state_with_meta_core(
         false,
         n_start,
     )
+}
+
+/// Return xyz at every row for each ray, keeping input order. Only paths
+/// that reached the requested image are usable. A blocked ray's row is NaN.
+#[wasm_bindgen]
+pub fn trace_ray_batch_paths_with_meta(
+    rays: &[f64],
+    ray_count: usize,
+    target_surface_index: usize,
+    n_start: f64,
+    row_meta: &[i32],
+    row_params: &[f64],
+    row_origins: &[f64],
+    row_inv_rots: &[f64],
+    row_rots: &[f64],
+    row_count: usize,
+) -> Vec<f64> {
+    // Bounded analysis batches only. Reject oversized or malformed packets
+    // before allocating or indexing (including in the wasm32 build).
+    if !(1..=64).contains(&row_count)
+        || !(1..=4096).contains(&ray_count)
+        || target_surface_index >= row_count
+        || rays.len() != ray_count * 6
+        || row_meta.len() < row_count * 4
+        || row_params.len() < row_count * 24
+        || row_origins.len() < row_count * 3
+        || row_inv_rots.len() < row_count * 9
+        || row_rots.len() < row_count * 9
+    {
+        return Vec::new();
+    }
+    let stride = 3 * (target_surface_index + 1);
+    let mut out = vec![f64::NAN; stride * ray_count];
+    parallel::records(&mut out, stride, 128, |i, dst| {
+        let hit = trace_single_ray_hit_point_with_meta_core_impl(
+            &rays[i * 6..][..6],
+            target_surface_index,
+            n_start,
+            row_meta,
+            row_params,
+            row_origins,
+            row_inv_rots,
+            row_rots,
+            row_count,
+            Some(&mut FanPath(dst)),
+        );
+        if hit[0] == 1.0 {
+            // The core returns the final intersection before refraction.
+            dst[stride - 3..].copy_from_slice(&hit[2..5]);
+        } else {
+            dst.fill(f64::NAN);
+        }
+    });
+    out
 }
 
 #[wasm_bindgen]
@@ -7556,6 +7628,7 @@ fn search_entrance_origin_grid_brent_native(
 enum ChiefAim {
     Trace,
     Validate,
+    Fan,
 }
 
 fn solve_ray_origin_to_stop_point_fast_native(
@@ -7597,14 +7670,18 @@ fn solve_stop_origin(
     }
 
     let eps = 1e-3;
-    let tol_mm = if aim == ChiefAim::Validate { 1e-3 } else { 1e-9 };
+    let tol_mm = match aim {
+        ChiefAim::Validate => 1e-3,
+        ChiefAim::Fan => 1e-8,
+        ChiefAim::Trace => 1e-9,
+    };
     if aim == ChiefAim::Validate && base_dir[2].abs() > 1e-12 {
         let dz = stop_target[2] - origin[2];
         origin[0] = stop_target[0] - base_dir[0] / base_dir[2] * dz;
         origin[1] = stop_target[1] - base_dir[1] / base_dir[2] * dz;
     }
     let max_iter = 20;
-    let max_step = 10.0;
+    let max_step = if aim == ChiefAim::Fan { 5.0 } else { 10.0 };
     let mut best_origin = origin;
     let mut best_err = f64::INFINITY;
 
@@ -7645,6 +7722,7 @@ fn solve_stop_origin(
         );
 
         let Some(hit0) = hit else {
+            if aim == ChiefAim::Fan { return None; }
             origin = [
                 0.5 * (origin[0] + best_origin[0]),
                 0.5 * (origin[1] + best_origin[1]),
@@ -7695,6 +7773,7 @@ fn solve_stop_origin(
         );
 
         if hit_x.is_none() || hit_y.is_none() {
+            if aim == ChiefAim::Fan { return None; }
             let gain = 0.3;
             let mut dx = -gain * ex;
             let mut dy = -gain * ey;
@@ -7720,6 +7799,7 @@ fn solve_stop_origin(
         }
 
         let det = j11 * j22 - j12 * j21;
+        if aim == ChiefAim::Fan && (!det.is_finite() || det.abs() < 1e-12) { return None; }
         if !det.is_finite() || det.abs() < 1e-14 {
             origin = [origin[0] - 0.2 * ex, origin[1] - 0.2 * ey, origin[2]];
             continue;
@@ -7743,7 +7823,9 @@ fn solve_stop_origin(
         }
     }
 
-    if best_err.is_finite() {
+    if aim == ChiefAim::Fan {
+        Some(origin)
+    } else if best_err.is_finite() {
         Some(best_origin)
     } else {
         None
@@ -7998,6 +8080,7 @@ fn solve_stop_direction(
     let (tol_mm, eps, max_newton_step, iterations) = match aim {
         ChiefAim::Trace => (1e-3, 1e-4, 0.5_f64.max((0.25 * max_slope).min(2.0)), 14),
         ChiefAim::Validate => (1e-4, 1e-5, 0.05, 20),
+        ChiefAim::Fan => return None, // Fan mode solves the origin at infinity only.
     };
     let mut best_dir = build_dir_from_slopes(u, v);
     let mut best_err = f64::INFINITY;
@@ -18827,6 +18910,42 @@ mod tests {
         assert!(trace_ray_batch_hit_point_cached(&rays, 2, 0, 1.0, handle).is_empty());
     }
 
+
+    #[test]
+    fn batched_fan_paths_match_intermediate_hits_and_reject_blocked_rays() {
+        let meta = [1, 0, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0];
+        let mut params = vec![0.0; 3 * 24];
+        for p in params.chunks_exact_mut(24) {
+            p[0] = f64::INFINITY;
+            p[12] = 1.0;
+            p[17] = 1.0;
+            p[20] = 1.0;
+        }
+        let origins = [0., 0., 0., 0., 0., 5., 0., 0., 10.];
+        let rot = [1., 0., 0., 0., 1., 0., 0., 0., 1.].repeat(3);
+        let trace = |rays: &[f64], n| {
+            super::trace_ray_batch_paths_with_meta(
+                rays, n, 2, 1., &meta, &params, &origins, &rot, &rot, 3,
+            )
+        };
+        let rays = [0.2, 0., -2., 0.01, 0., 1., 2., 0., -2., 0., 0., 1.].repeat(128);
+        let paths = trace(&rays, 256);
+        assert_eq!(paths.len(), 256 * 9);
+        for chunk in paths.chunks_exact(18) {
+            assert_eq!(&chunk[..3], &[0.2, 0., -2.]);
+            for surface in [1, 2] {
+                let expected = super::trace_single_ray_hit_point_with_meta_core(
+                    &rays[..6], surface, 1., &meta, &params, &origins, &rot, &rot, 3,
+                );
+                assert_eq!(expected[0], 1.);
+                assert_eq!(&chunk[surface * 3..][..3], &expected[2..5]);
+            }
+            assert!(chunk[9..].iter().all(|x| x.is_nan()));
+        }
+        assert!(trace(&rays, usize::MAX).is_empty());
+        assert!(trace(&rays[..5], 1).is_empty());
+    }
+
     #[test]
     fn opd_checkpoint_trace_matches_individual_surface_traces() {
         let ray = vec![0.2, -0.1, 0.0, 0.01, -0.02, 1.0];
@@ -18916,7 +19035,7 @@ mod tests {
             &row_rots,
             &row_rots,
             row_count,
-            None,
+            None::<&mut OpdTraceCheckpoints>,
         );
         let state = trace_single_ray_hit_state_with_meta_core(
             &ray,

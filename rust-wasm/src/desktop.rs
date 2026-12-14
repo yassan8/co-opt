@@ -514,6 +514,31 @@ impl Session {
                     r.size()?,
                 ))?
             }
+            "trace_fan_bounds_with_meta" => out.put(super::trace_fan_bounds_with_meta(
+                &r.floats()?,
+                r.size()?,
+                r.size()?,
+                &r.ints()?,
+                &r.floats()?,
+                &r.floats()?,
+                &r.floats()?,
+                &r.floats()?,
+                r.size()?,
+            ))?,
+            "trace_ray_batch_paths_with_meta" => {
+                out.put(super::trace_ray_batch_paths_with_meta(
+                    &r.floats()?,
+                    r.size()?,
+                    r.size()?,
+                    r.number()?,
+                    &r.ints()?,
+                    &r.floats()?,
+                    &r.floats()?,
+                    &r.floats()?,
+                    &r.floats()?,
+                    r.size()?,
+                ))?
+            }
             "trace_ray_batch_hit_point_with_meta" => {
                 out.put(super::trace_ray_batch_hit_point_with_meta(
                     &r.floats()?,

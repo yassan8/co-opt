@@ -98,6 +98,12 @@ export type RustRayTracingWasm = {
     rowRots: Float64Array,
     rowCount: number
   ) => Float64Array | number[];
+  trace_fan_bounds_with_meta?: (
+    launch: Float64Array, stop: number, iterations: number, rowMeta: Int32Array,
+    rowParams: Float64Array, rowOrigins: Float64Array, rowInvRots: Float64Array,
+    rowRots: Float64Array, rowCount: number
+  ) => Float64Array | number[];
+  trace_ray_batch_paths_with_meta?: RustRayTracingWasm['trace_ray_batch_hit_point_with_meta'];
   trace_ray_batch_hit_point_with_meta?: (
     rays: Float64Array,
     rayCount: number,
@@ -635,6 +641,8 @@ export async function preloadRustRayTracingWasm(): Promise<RustRayTracingWasm | 
           compute_native_opd_grid_rms_waves_wasm_json: mod.compute_native_opd_grid_rms_waves_wasm_json,
           trace_single_ray_hit_point_with_meta: mod.trace_single_ray_hit_point_with_meta,
           trace_ray_batch_hit_point_with_meta: mod.trace_ray_batch_hit_point_with_meta,
+          trace_ray_batch_paths_with_meta: mod.trace_ray_batch_paths_with_meta,
+          trace_fan_bounds_with_meta: mod.trace_fan_bounds_with_meta,
           trace_ray_batch_hit_point_cached: mod.trace_ray_batch_hit_point_cached,
           trace_ray_batch_hit_point_with_rows_json: mod.trace_ray_batch_hit_point_with_rows_json,
           trace_sequential_group_with_rows_json: mod.trace_sequential_group_with_rows_json,

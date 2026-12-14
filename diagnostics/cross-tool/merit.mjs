@@ -8,6 +8,7 @@ const pinned = JSON.parse(readFileSync(new URL('merit-0.6.3.json', import.meta.u
 // the rim. TA and coma interpolate a 51-ray fan rather than tracing at p
 // directly. These budgets apply to this fixture only, not arbitrary lenses.
 const tolerance = {
+  FIELD_M_AT: 1e-4, FIELD_S_AT: 1e-4, AST_AT: 1e-4, TA_RMS_UM: 1e-5,
   SA: .002, SA_AT: .002, LA_RMS_UM: .002,
   SPOT_SIZE_RECT: .002, SPOT_SIZE_ANNULAR: .002,
   TA_M_AT: .05, COMA_AT: .05, LCA_RMS_UM: .001,
@@ -18,7 +19,9 @@ export function compareMerit(measured, reference = pinned) {
   if (reference.optiland !== '0.6.3' || reference.stopMm !== 4.15 ||
       JSON.stringify(reference.wavelengthsUm) !== '[0.4861327,0.5875618,0.6562725]' ||
       JSON.stringify(reference.fieldDeg) !== '[0,6,12]' ||
-      Object.keys(reference.out).length !== 49 ||
+      Object.keys(reference.out || {}).length !== 53 ||
+      Object.keys(reference.finiteObject || {}).sort().join(',') !== 'FNO_OBJ,NA_OBJ,OBJD' ||
+      reference.finiteObject.OBJD !== 250 ||
       Object.keys(pinned.out).some(key => !Object.hasOwn(reference.out, key))) {
     throw Error('Unexpected Optiland conditions or operand set');
   }
@@ -40,6 +43,9 @@ export function compareMerit(measured, reference = pinned) {
   for (const [key, value] of Object.entries(reference.out)) {
     compare(key, measured.out[key], value, tolerance[key]);
   }
+  for (const [key,value] of Object.entries(reference.finiteObject)) {
+    compare('finite '+key,measured.finiteObject?.[key],value);
+  }
   for (let i=0; i<3; i++) {
     compare('CRA_DEG '+(i+1), measured.angles?.[i], reference.angles?.[i], tolerance.CRA_DEG);
     for (const [j, key] of ['SA','LA_RMS_UM'].entries()) {
@@ -51,6 +57,6 @@ export function compareMerit(measured, reference = pinned) {
     compare('SQP residual '+i, measured.penalties?.[i]?.[1], reference.penalties?.[i]?.[1], 1e-10);
   }
   if (failures.length) throw Error('Optiland merit comparison: '+JSON.stringify(failures));
-  return {version:reference.optiland, operands:Object.keys(reference.out).length, comparisons,
+  return {version:reference.optiland, operands:Object.keys(reference.out).length+Object.keys(reference.finiteObject).length, comparisons,
     limitingCase, largestFraction};
 }

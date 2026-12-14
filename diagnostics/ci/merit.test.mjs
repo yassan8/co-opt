@@ -11,8 +11,11 @@ test('the reference check fails closed on missing, nonfinite, wrong-unit or stal
   // tests/requirement-cases.spec.ts and the installed desktop probe.
   const sample = {out: {...reference}, angles:data.angles,
     spherical:{1:data.spherical[0], 2:data.spherical[1], 3:data.spherical[2]},
-    penalties:data.penalties};
-  assert.equal(compareMerit(sample).comparisons,68);
+    penalties:data.penalties,finiteObject:data.finiteObject};
+  assert.equal(compareMerit(sample).comparisons,75);
+  assert.equal(compareMerit(sample).operands,56);
+  assert.throws(() => compareMerit({...sample,finiteObject:{}}), /finite OBJD/);
+  assert.throws(() => compareMerit(sample,{...data,finiteObject:undefined}), /conditions/);
   for (const value of [null, undefined, NaN, Infinity, 0, reference.SA/1000]) {
     assert.throws(() => compareMerit({...sample, out:{...reference, SA:value}}), /"SA"/);
   }
