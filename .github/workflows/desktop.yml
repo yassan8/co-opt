@@ -58,6 +58,8 @@ jobs:
             src-tauri/target/release/build
           key: desktop-v1-${{ matrix.platform }}-${{ env.rust }}-${{ hashFiles('src-tauri/Cargo.lock', 'src-tauri/Cargo.toml') }}
       - run: npm ci --no-audit --no-fund
+      - name: Provide a fallback browser for the offline workspace checks
+        run: npx --no-install playwright install --only-shell chromium
       - name: Package CLI and MCP with their Node runtime
         run: npm run package:tools
       - name: Extract the kit and verify its launcher, CLI and stdio MCP

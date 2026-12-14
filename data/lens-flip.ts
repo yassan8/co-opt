@@ -39,7 +39,7 @@ function reverseFace(face: Row, gap: Row, slot: Row) {
   }
   if (row.lensCellControls || gap.lensCellControls) {
     row.lensCellControls ??= {};
-    copyField(row.lensCellControls, gap.lensCellControls ?? {}, 'thickness');
+    for (const key of ['thickness','material']) copyField(row.lensCellControls, gap.lensCellControls ?? {}, key);
     if (!Object.keys(row.lensCellControls).length) delete row.lensCellControls;
   }
   // The common value belongs to the same face in all configurations.

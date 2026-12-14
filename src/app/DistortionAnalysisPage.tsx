@@ -1,7 +1,12 @@
+import { AnalysisRunButton } from './AnalysisRunButton';
+import { AnalysisOptions } from './AnalysisOptions';
+import { ExecutionPanel } from './ExecutionPanel';
+import { computationFailed, currentExecution } from '../shared/execution';
+import { getBestAnalysisWindow, getRowsFromWindow, getWindowCandidates } from './analysis-rows';
 import { analysisProgress } from '../shared/analysis-language';
 import { getUiLanguage } from '../shared/ui-language';
 import { useSamplingDefault, fieldGridOptions } from './AnalysisSamplingDefaults';
-import { trackAnalysisRun } from '../shared/analysis-result';
+import { recordAnalysisResult } from '../shared/analysis-result';
 import { uiText } from '../shared/ui-language';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { detectConjugateType } from '../../utils/conjugate-detection.ts';
@@ -19,20 +24,9 @@ function safeCall<T>(fn: () => T, fallback: T): T {
   try { return fn(); } catch (_) { return fallback; }
 }
 
-function formatRuntimeInfo(runtimeLabel: 'tauri' | 'web', backendLabel?: string): string {
-  const backend = String(backendLabel || '').toLowerCase();
-  const effectiveRuntime = backend.includes('rust-wasm')
-    ? 'rust/wasm'
-    : runtimeLabel;
-  const base = backendLabel
-    ? `runtime=${effectiveRuntime}, backend=${backendLabel}`
-    : `runtime=${effectiveRuntime}`;
-  return getUiLanguage()==='ja' ? '計算方式　'+(effectiveRuntime==='rust/wasm'?'Rust / WebAssembly':effectiveRuntime==='web'?'ブラウザー':'デスクトップ') : base;
-}
-
 
 function getPrimaryWavelength(): number {
-  const candidates = [window as any, (() => { try { return (window as any).opener as any; } catch (_) { return null; } })()];
+  const candidates = getWindowCandidates();
   for (const w of candidates) {
     if (!w) continue;
     if (typeof w.getPrimaryWavelength === 'function') {
@@ -73,7 +67,7 @@ export function normalizeDistortionObjectRows(objectRows: any[], opticalSystemRo
     const pos = String(normalized.position ?? '').trim().toLowerCase();
     if (pos !== 'imageheight') return normalized;
     try {
-      const candidates = [window as any, (() => { try { return (window as any).opener as any; } catch (_) { return null; } })()];
+      const candidates = getWindowCandidates();
       for (const w of candidates) {
         if (w && typeof w.convertImageHeightToEffectiveObject === 'function') {
           const effective = w.convertImageHeightToEffectiveObject(normalized, opticalSystemRows, wavelength, conjugateType);
@@ -93,31 +87,7 @@ export function normalizeDistortionObjectRows(objectRows: any[], opticalSystemRo
 }
 
 function getRows() {
-  const candidates = [window as any, (() => { try { return (window as any).opener as any; } catch (_) { return null; } })()];
-  for (const w of candidates) {
-    if (!w) continue;
-    const opticalSystemRows = typeof w.getOpticalSystemRows === 'function'
-      ? safeCall(() => w.getOpticalSystemRows(w.tableOpticalSystem), [])
-      : [];
-    const sourceRows = typeof w.getSourceRows === 'function'
-      ? safeCall(() => w.getSourceRows(w.tableSource), [])
-      : [];
-    const objectRows = typeof w.getObjectRows === 'function'
-      ? safeCall(() => w.getObjectRows(w.tableObject), [])
-      : [];
-    if ((Array.isArray(opticalSystemRows) && opticalSystemRows.length > 0) || (Array.isArray(objectRows) && objectRows.length > 0)) {
-      return {
-        opticalSystemRows: Array.isArray(opticalSystemRows) ? opticalSystemRows : [],
-        sourceRows: Array.isArray(sourceRows) ? sourceRows : [],
-        objectRows: Array.isArray(objectRows) ? objectRows : [],
-      };
-    }
-  }
-  return {
-    opticalSystemRows: [],
-    sourceRows: [],
-    objectRows: [],
-  };
+  return getRowsFromWindow(getBestAnalysisWindow());
 }
 
 function inferObjectFieldMode(objects: any[]): 'angle' | 'height' {
@@ -432,8 +402,7 @@ export function DistortionAnalysisPage({ type }: { type: DistortionAnalysisType 
       const distortionMetric: 'chief-ray' = 'chief-ray';
       const { fieldValues, heightMode } = deriveFieldValues(normalizedObjectRows, requestedSamplingPoints);
       const wavelengths = deriveDistortionWavelengths(sourceRows);
-      const runtimeLabel = isTauriRuntime() ? 'tauri' : 'web';
-      setBackendInfo(formatRuntimeInfo(runtimeLabel));
+    setBackendInfo('');
       const allData = [];
       for (let i = 0; i < wavelengths.length; i++) {
         const wl = wavelengths[i];
@@ -458,8 +427,8 @@ export function DistortionAnalysisPage({ type }: { type: DistortionAnalysisType 
             }
           },
         });
-        const backendLabel = String(resp?.backend || "unknown");
-        setBackendInfo(formatRuntimeInfo(runtimeLabel, backendLabel));
+        recordAnalysisResult('distortion', { ...resp, wavelengthUm: wl, heightMode });
+
         const responseFieldValues = Array.isArray(resp?.fieldValues) ? resp.fieldValues : fieldValues;
         const displayFieldValues = heightMode
           ? responseFieldValues
@@ -472,7 +441,7 @@ export function DistortionAnalysisPage({ type }: { type: DistortionAnalysisType 
           distortionPercent: Array.isArray(resp?.distortionPercent) ? resp.distortionPercent : [],
           meta: { ...(resp?.meta || {}), wavelength: wl, heightMode },
         });
-        setProgress(base + span, `Distortion (λ=${wl.toFixed(4)} um, backend=${backendLabel})`);
+        setProgress(base + span, `Distortion (λ=${wl.toFixed(4)} um)`);
       }
       const referencedData = hasAnamorphicIdealThinLens(opticalSystemRows)
         ? allData.map((data) => normalizeDistortionSeriesLinearReference(data))
@@ -499,6 +468,7 @@ export function DistortionAnalysisPage({ type }: { type: DistortionAnalysisType 
       });
       hideProgress();
     } catch (err: any) {
+      computationFailed(err);
       hideProgress();
       setErrorMsg(String(err?.message ?? err ?? 'Unknown error'));
     }
@@ -514,7 +484,6 @@ export function DistortionAnalysisPage({ type }: { type: DistortionAnalysisType 
       const wavelength = getPrimaryWavelength();
       const runtimeLabel = isTauriRuntime() ? 'tauri' : 'web';
       const isWebRuntime = runtimeLabel === 'web';
-      const preBackendLabel = runtimeLabel === 'web' ? 'web-rust-wasm' : undefined;
       const requestedGridSize = (() => {
         const parsed = Math.floor(Number(gridSize));
         if (!Number.isFinite(parsed)) return 10;
@@ -535,8 +504,8 @@ export function DistortionAnalysisPage({ type }: { type: DistortionAnalysisType 
         throw new Error('Sensor width and height must be specified together.');
       }
       const sensorLabel = sensorWidthMm !== undefined && sensorHeightMm !== undefined ? `, sensor=${sensorWidthMm}×${sensorHeightMm} mm` : '';
-      setBackendInfo(formatRuntimeInfo(runtimeLabel, preBackendLabel) + sensorLabel);
-      setProgress(5, 'Grid distortion (Rust/WASM): preparing');
+      setBackendInfo(sensorLabel.slice(2));
+      setProgress(5, 'Preparing...');
 
       let pulseTimer: number | null = null;
       let nativeUnlisten: null | (() => void) = null;
@@ -630,12 +599,13 @@ export function DistortionAnalysisPage({ type }: { type: DistortionAnalysisType 
         maxFieldAngle: Number.isFinite(Number(resp?.maxFieldAngle)) ? Number(resp.maxFieldAngle) : 0,
         meta: { ...(resp?.meta || {}), wavelength, requestedGridSize },
       };
-      const backendLabel = String(resp?.backend || 'unknown');
+      currentExecution()?.response('Grid Distortion', resp);
+      recordAnalysisResult('distortion-grid', { ...resp, wavelengthUm: wavelength, requestedGridSize });
       const valid = countFiniteGridPoints(data);
       const total = Math.min(data.realGrid.x.length, data.realGrid.y.length);
       const unreached = Math.max(0, total - valid);
       const reachabilityLabel = unreached > 0 ? `, unreached=${unreached}/${total}` : ', all fields reached';
-      setBackendInfo(formatRuntimeInfo(runtimeLabel, backendLabel) + sensorLabel + reachabilityLabel);
+      setBackendInfo((sensorLabel + reachabilityLabel).slice(2));
       if (valid <= 0) {
         throw new Error('Grid distortion returned no valid points');
       }
@@ -652,6 +622,7 @@ export function DistortionAnalysisPage({ type }: { type: DistortionAnalysisType 
       }, { enlargementFactor });
       hideProgress();
     } catch (err: any) {
+      computationFailed(err);
       hideProgress();
       setErrorMsg(String(err?.message ?? err ?? 'Unknown error'));
     }
@@ -689,9 +660,7 @@ export function DistortionAnalysisPage({ type }: { type: DistortionAnalysisType 
             />
           </label>
         ) : null}
-        <details className="analysis-window-options">
-          <summary>{uiText("Options")}</summary>
-          <div className="analysis-window-options__panel">
+        <AnalysisOptions>
             <label className="analysis-window-field"><span>{uiText("Enlargement factor")}</span>
               <input
                 id={type === 'distortion-grid' ? 'grid-enlargement-factor-input' : undefined}
@@ -711,13 +680,11 @@ export function DistortionAnalysisPage({ type }: { type: DistortionAnalysisType 
                 <input type="text" value={distRangeAbsInput} onChange={(e) => setDistRangeAbsInput(e.target.value)} inputMode="decimal" placeholder={uiText("auto")} />
               </label>
             )}
-          </div>
-        </details>
-        <button className="analysis-window-primary-action" type="button" data-coopt-action="calculate" onClick={() => trackAnalysisRun(type === 'distortion' ? handleRenderDistortion() : handleRenderGrid())} disabled={progressVisible}>
-          {progressVisible ? uiText("Calculating…") : uiText("Show")}
-        </button>
-        {backendInfo ? <span className="analysis-window-status">{getUiLanguage()==='ja' ? backendInfo.replace(', sensor=', '　センサー ').replace(', unreached=', '　未到達 ').replace(', all fields reached','　全視野に到達') : backendInfo}</span> : null}
+          </AnalysisOptions>
+        <AnalysisRunButton busy={progressVisible} run={type === 'distortion' ? handleRenderDistortion : handleRenderGrid} />
+        {backendInfo ? <span className="analysis-window-status">{getUiLanguage()==='ja' ? backendInfo.replace('sensor=', '　センサー ').replace('unreached=', '　未到達 ').replace('all fields reached','　全視野に到達') : backendInfo}</span> : null}
       </div>
+      <ExecutionPanel />
       {progressVisible ? (
         <div className="analysis-window-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progressValue)}>
           <div className="analysis-window-progress__label"><span>{Math.round(progressValue)}%</span><span>{analysisProgress(progressText)}</span></div>

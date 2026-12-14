@@ -831,37 +831,11 @@ export function handleLoad(): void {
   input.type = 'file';
   input.accept = '.json';
   input.style.display = 'none';
-  let cleanedUp = false;
+  // Windows can return focus before delivering the chosen file. Wait for
+  // the picker itself to report cancellation or a completed selection.
+  const cleanup = () => input.remove();
+  input.addEventListener('cancel', cleanup, { once: true });
 
-  const cleanup = () => {
-    if (cleanedUp) return;
-    cleanedUp = true;
-    try {
-      input.value = '';
-    } catch (_) {}
-    try {
-      if (input.parentNode) {
-        input.parentNode.removeChild(input);
-      }
-    } catch (_) {}
-    try {
-      window.removeEventListener('focus', onWindowFocusAfterPicker, true);
-    } catch (_) {}
-  };
-
-  const onWindowFocusAfterPicker = () => {
-    window.setTimeout(() => {
-      try {
-        const hasFile = !!(input.files && input.files.length > 0);
-        if (!hasFile) {
-          cleanup();
-        }
-      } catch (_) {
-        cleanup();
-      }
-    }, 0);
-  };
-  
   input.onchange = async (e: Event) => {
     const target = e.target as HTMLInputElement;
     const file = target?.files?.[0];
@@ -900,7 +874,6 @@ export function handleLoad(): void {
   };
 
   document.body.appendChild(input);
-  window.addEventListener('focus', onWindowFocusAfterPicker, true);
   input.click();
 }
 

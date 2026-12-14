@@ -520,7 +520,10 @@ class Chart {
     this.canvas.setAttribute('aria-label',[heading,...(l.spotFields||[]).map(title),...(sheet?.panels||[]).map((v:any)=>v.title),...new Set(this.traces.map(s=>s.name))].filter(Boolean).join(' · ')||'co-opt');
     c.font='600 14px system-ui';
     if(heading)this.text(heading,width/2,18,'center',this.ink,width-30);
-    const top=this.drawLegend(width,heading?35:8);
+    // Reserve the tools row on narrow touch screens so that each glass
+    // manufacturer can still be selected in the legend.
+    const inset=width<540 && this.host.closest('.lens-range-plot')?42:0;
+    const top=this.drawLegend(width,(heading?35:8)+inset);
     this.panels=[];
     if(sheet)this.sheet(width,height,top);else this.standard(width,height,top,spots);
     for(const p of this.panels){

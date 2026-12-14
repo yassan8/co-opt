@@ -32,6 +32,27 @@ export type MultiFieldPsfImage = {
   };
 };
 
+export type FieldPsfRaster = MultiFieldPsfImage & { pixelSizeUm: number };
+
+// Raster edges enclose N pixel cells. The hybrid detector can choose a
+// different pitch at each field, even when the arrays have identical sizes.
+export function commonPsfSpanUm(tiles: ReadonlyArray<{ image?: FieldPsfRaster | null }>): number {
+  let span = 0;
+  for (const { image } of tiles) {
+    if (!image) continue;
+    const size = Math.max(image.width, image.height) * image.pixelSizeUm;
+    if (Number.isFinite(size)) span = Math.max(span, size);
+  }
+  return span;
+}
+
+export function fieldPsfBounds(image: FieldPsfRaster, spanUm: number, side: number) {
+  const scale = side * image.pixelSizeUm / spanUm;
+  const width = image.width * scale;
+  const height = image.height * scale;
+  return { x: (side - width) / 2, y: (side - height) / 2, width, height };
+}
+
 export function getMultiFieldPsfCenteringOffset(
   image: MultiFieldPsfImage,
   renderedWidth: number,
@@ -89,7 +110,7 @@ export function rotateMultiFieldPsfGridCartesian(
   rotationDeg: number,
 ): number[][] {
   const height = Array.isArray(grid) ? grid.length : 0;
-  const width = height > 0 && Array.isArray(grid[0]) ? grid[0].length : 0;
+  const width = height > 0 && (Array.isArray(grid[0]) || ArrayBuffer.isView(grid[0])) ? grid[0].length : 0;
   if (!(width > 0 && height > 0)) return grid;
   const normalizedRotation = ((Number(rotationDeg) % 360) + 360) % 360;
   if (normalizedRotation <= 1e-10 || Math.abs(normalizedRotation - 360) <= 1e-10) {
@@ -260,6 +281,16 @@ export function deriveMultiFieldPsfFieldDefinition(objectRows: any[]): MultiFiel
   return { mode, unit: mode === 'angle' ? 'deg' : 'mm', maxX, maxY };
 }
 
+/** The requested diagnostic field grid may extend beyond the image
+ * aperture. Warn without silently changing the user's sampling domain. */
+export function circularImageRadiusMm(rows: any[]): number | null {
+  const image = rows[rows.length - 1];
+  if (String(image?.['object type'] || '').trim().toLowerCase() !== 'image' ||
+      String(image?.apertureShape || '').trim().toLowerCase() !== 'circular') return null;
+  const radius = Number(image.semidia);
+  return Number.isFinite(radius) && radius > 0 ? radius : null;
+}
+
 export function buildMultiFieldPsfGrid(options: {
   rows: number;
   columns: number;
@@ -398,21 +429,7 @@ export function prepareMultiFieldPsfImage(
 
   const rgba = new Uint8ClampedArray(width * height * 4);
   if (colorMode !== 'pseudo') {
-    const rgbRows = PSFPlotter.prepareTrueColorImageData(trueColorData, logScale);
-    if (!Array.isArray(rgbRows) || !rgbRows.length) return null;
-    for (let y = 0; y < height; y += 1) {
-      for (let x = 0; x < width; x += 1) {
-        const pixel = rgbRows[y]?.[x] || [0, 0, 0];
-        // PSF rows increase with Cartesian +Y, while raster rows increase
-        // down the screen. Flip only Y for display; never transpose X/Y.
-        const rasterY = height - 1 - y;
-        const offset = (rasterY * width + x) * 4;
-        rgba[offset] = Number(pixel[0]) || 0;
-        rgba[offset + 1] = Number(pixel[1]) || 0;
-        rgba[offset + 2] = Number(pixel[2]) || 0;
-        rgba[offset + 3] = 255;
-      }
-    }
+    if (!PSFPlotter.prepareTrueColorImageData(trueColorData, logScale, rgba)) return null;
     return { width, height, rgba, intensityCenter };
   }
 

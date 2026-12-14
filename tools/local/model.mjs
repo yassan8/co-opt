@@ -4,6 +4,7 @@ import { open, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import app from '../../src-tauri/tauri.conf.json' with { type: 'json' };
 
+import { describeInput, localOperations } from './operations.mjs';
 export const version = app.version;
 
 // Reserve stdout for JSON, CSV or the MCP transport. The existing optical
@@ -54,7 +55,21 @@ export async function readJson(file, root) {
 }
 
 export async function runLocal(op, file, conditions, options = {}) {
+  if (!Object.hasOwn(localOperations,op)) throw new Error('Unknown local operation.');
+  const definition=localOperations[op];
+  if (op === 'catalog') {
+    if (conditions!==undefined) return describeInput(conditions);
+    const { catalog }=await import('../../src/commands/catalog.mjs');
+    const local=Object.fromEntries(Object.entries(localOperations).map(([name,{ tool,example,workspace }]) =>
+      [name,{ tool,...example,workspace:!!workspace }]));
+    return { ...catalog(),local };
+  }
   const { model, identity } = await readJson(file, options.root);
+  if (definition.workspace) {
+    const input=definition.conditions.parse(conditions);
+    const { runWorkspace }=await import('./workspace.mjs');
+    return runWorkspace(op,model,identity,input,options.signal);
+  }
   const { runSavedAnalysis } = await import('../../src/analysis/saved-design.mjs');
   return runSavedAnalysis({ op, model, conditions }, identity, options);
 }

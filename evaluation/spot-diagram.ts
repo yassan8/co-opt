@@ -7,6 +7,7 @@ import { findStopSurfaceIndex, calculateFocalLength, calculateParaxialData } fro
 import { spotDot, spotFieldTitle } from '../src/shared/spot-chart.ts';
 import { analysisCaption } from '../src/shared/analysis-language.ts';
 import { generateRayStartPointsForObject } from '../optical/ray-renderer.ts';
+import { aimInfiniteAngle } from './spot-aim.ts';
 import { detectConjugateType, ConjugateType } from '../utils/conjugate-detection.ts';
 
 function derivePupilAndFocalLengthMmFromParaxial(opticalSystemRows, wavelengthMicrons, preferEntrancePupil) {
@@ -484,7 +485,7 @@ export function generateSpotDiagram(opticalSystemRows, sourceRows, objectRows, s
         const objectTypeNorm = String(objectType ?? '').trim().toLowerCase();
         const isAngleObject = objectTypeNorm.includes('angle');
         const objectId = obj.id || 'Unknown';
-        const opdCompatibleAngle = physicalVignetting && isAngleObject;
+        const opdCompatibleAngle = (physicalVignetting && isAngleObject) || aimInfiniteAngle(obj, conjugateType);
         
         const targetSurfaceIndex = surfaceNumber - 1;
         const targetPointIndex = surfaceIndexToRayPathPointIndex(opticalSystemRows, targetSurfaceIndex);
@@ -926,13 +927,8 @@ export function generateSpotDiagram(opticalSystemRows, sourceRows, objectRows, s
             }
             return false;
         };
-
-        // Prefer the nominal field definition first (aimThroughStop=false).
-        // In physical-vignetting mode, do NOT fall back to aimThroughStop=true by default.
-        // However, for Angle objects in physical mode, OPD mode often prefers aiming through stop.
-        // If that produces 0 hits (common with strong vignetting), fall back to the nominal mode.
         if (opdCompatibleAngle) {
-            if (!tryPupilScales(true)) {
+            if (!tryPupilScales(true) && physicalVignetting) {
                 tryPupilScales(false);
             }
         } else if (conjugateType === 'infinite') {
@@ -1916,7 +1912,7 @@ export async function generateSpotDiagramAsync(
         const objectTypeNorm = String(objectType ?? '').trim().toLowerCase();
         const objectId = obj.id || 'Unknown';
         const isAngleObject = objectTypeNorm.includes('angle');
-        const opdCompatibleAngle = physicalVignetting && isAngleObject;
+        const opdCompatibleAngle = (physicalVignetting && isAngleObject) || aimInfiniteAngle(obj, conjugateType);
         const hasCoordinateBreak = (() => {
             try {
                 const norm = (v) => String(v ?? '').trim().toLowerCase();
@@ -2573,16 +2569,13 @@ export async function generateSpotDiagramAsync(
             return false;
         };
 
-        // Prefer the nominal field definition first (aimThroughStop=false).
-        // In physical-vignetting mode, do NOT fall back to aimThroughStop=true by default.
-        // However, for Angle objects in physical mode, match OPD behavior by aiming through stop.
-        // CRITICAL: For infinite conjugate, ALWAYS use aimThroughStop=true to enable chief ray analysis
+        // Use the same stop aim as the synchronous spot calculation.
         try {
             if (opdCompatibleAngle) {
                 // For infinite conjugate, use chief ray analysis; for finite conjugate, use geometric ray generation
                 const useAimThroughStop = (conjugateType === 'infinite');
                 const ok = await tryPupilScales(useAimThroughStop);
-                if (!ok) {
+                if (!ok && physicalVignetting) {
                     await tryPupilScales(!useAimThroughStop);
                 }
             } else if (conjugateType === 'infinite') {

@@ -16,7 +16,13 @@
 
 This model reconstructs Example 1 from the published patent application. The production lens may differ.
 
+## Design on a phone
+
+In the Web app select Settings → View → Workspace layout → Phone layout. Tap cells to edit curvature radii, thicknesses, air gaps and glass ranges. Open Targets to set effective focal length limits or pick a point on an aberration diagram. [Requirements guide](https://yassan8.github.io/co-opt/manual/en/requirements.html)
+
 ## Analyze and optimize
+
+The **Optimize** header and `OPT STATUS` show the compute device and CUDA usage for the current run. **Run details** lists the optimizer engines. All current optimization routes run on the CPU. Open **View → Render** if you want to follow the lens as it changes. Automatic updates refresh existing views without opening or focusing a render window.
 
 | Goal | Try this |
 | --- | --- |

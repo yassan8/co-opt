@@ -1,4 +1,5 @@
 import { expect,test } from '@playwright/test';
+import { fitConnectedSystem } from '../optimization/connected-lens-fit';
 import { readFileSync } from 'node:fs';
 import { connectedComponent,connectedEvaluation } from '../analysis/connected-requirements';
 import { createRowSubsystem,lensSurface } from '../data/optical-subsystems';
@@ -35,6 +36,25 @@ test('connected evaluation uses physical separation, isolates unused systems and
   config.opticalSubsystems!.push(extra);config.subsystemConnections!.push({from:c.id,to:extra.id,align:false});
   expect(()=>connectedComponent(config)).toThrow(/複数/);
   expect(connectedComponent(config,'Front').opticalSubsystems?.map(g=>g.id)).toEqual([a.id,b.id]);
+});
+test('catalog glass search keeps the original connected component intact and uses distinct trial cache keys',async()=>{
+  const {config,a,b}=fixture();
+  for(const g of [a,b]) setCellControl(g,g.rows[1],'radius',undefined);
+  setCellControl(a,a.rows[1],'material',{mode:'V'});
+  const front=2*(1.62004-1)/40, rear=2*(1.5168-1)/60;
+  const target=1/(front+rear-10*front*rear);
+  const previews:unknown[]=[];
+  const fit=await fitConnectedSystem(config,a.id,[{operand:'CONNECTED_EFL',target,op:'=',weight:1,tol:0}],
+    async()=>{throw Error('Unexpected camera evaluation');},undefined,undefined,{
+      onGlassAccepted:changes=>previews.push(changes),
+    });
+  expect(previews).toEqual([[{groupId:a.id,index:1,value:'N-F2'}]]);
+  expect(fit.glassChanges).toEqual([{groupId:a.id,index:1,original:'N-BK7',value:'N-F2'}]);
+  expect(fit.score).toBeLessThan(fit.before);
+  expect(fit.values[0]).toBeCloseTo(target,2);
+  expect(a.rows[1].material).toBe('N-BK7');
+  expect(fit.evaluations).toBeGreaterThan(1);
+  expect(fit.evaluations).toBeLessThanOrEqual(12);
 });
 test.use({locale:'ja-JP'});
 test('a saved connected optimization project reopens with configuration-specific targets and pickup controls',async({page})=>{

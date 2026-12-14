@@ -143,7 +143,13 @@ export function evaluateTransferWithTracer(request: TransferRequest, trace: (req
         const part: MonoTransfer = trace(JSON.stringify({ opticalSystemRows, sourceRows: source, objectRows: [tracedField],
             objectIndex: 0, surfaceIndex: surface, gridSize: aimOnly ? 17 : n, wavelengthUm: wavelength,
             aimPupilSamplesToStop: true, pupilSamplingMode: 'stop', resolveImageHeightChiefRayInRuntime: true,
-            pupilTransfer: { method: aimOnly ? 'geometric' : model, frequencies: aimOnly ? [0] : frequencies, direction } }));
+            pupilTransfer: { method: aimOnly ? 'geometric' : model, frequencies: aimOnly ? [0] : frequencies, direction,
+                ...(aimOnly ? { chiefOnly: true } : {}) } }));
+        if (aimOnly) {
+            if (part?.chief?.length !== 2 || !part.chief.every(Number.isFinite))
+                throw new Error('No finite chief image point for MTF');
+            return part;
+        }
         if (!Array.isArray(part?.axes) || part.axes.length !== 2)
             throw new Error('WASM does not support physical pupil transfer');
         return part;

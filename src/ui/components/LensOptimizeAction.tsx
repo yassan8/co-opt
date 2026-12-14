@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
+import { lensPreviewEvent, type LensPreviewUpdate } from '../../app/optimizer-lens-preview';
+import { cellControl, setEffectiveGlass } from '../../../data/lens-cell-controls';
 import { getActiveConfiguration } from '../../../data/table-configuration';
 import { connectedSubsystems, type RowSubsystem } from '../../../data/optical-subsystems';
 import { uiText } from '../../shared/ui-language';
 
 import type { LensFitOptions } from '../../../optimization/lens-variables';
 
-interface ActionProps extends LensFitOptions {
+interface ActionProps extends Pick<LensFitOptions,'maxIterations'|'onIteration'> {
   group?:RowSubsystem;
   connectedOnly?:boolean;
   disabled?:boolean;
@@ -28,7 +30,7 @@ export function LensOptimizeAction({group,connectedOnly=false,disabled=false,onS
     return ()=>{window.removeEventListener('coopt:system-configurations-updated',refresh);window.removeEventListener('storage',refresh);};
   },[]);
   const candidates=(config?.opticalSubsystems??[]).filter((g):g is RowSubsystem=>g.source==='rows'
-    && g.rows.some(row=>Object.values(row.lensCellControls??{}).some((rule:any)=>rule.mode==='V')));
+    && g.rows.some(row=>cellControl(row,'material')?.mode==='V' || Object.values(row.lensCellControls??{}).some((rule:any)=>rule.mode==='V')));
   const selected=group??candidates.find(g=>g.id===chosen)??candidates[0];
   if(!selected || !config) return null;
   const edges=connectedSubsystems(config);
@@ -55,9 +57,22 @@ export function LensOptimizeAction({group,connectedOnly=false,disabled=false,onS
       onStart?.(abort);
       const report=(text:string)=>{setMessage(text);onProgress?.(text);};
       report(uiText("Running"));
+      const runId=crypto.randomUUID();
+      const send=(detail:LensPreviewUpdate)=>window.dispatchEvent(new CustomEvent(lensPreviewEvent,{detail}));
+      send({runId,phase:'start'});
       try{
         const {optimizeLensSubsystem,optimizeConnectedLenses}=await import('../../../optimization/lens-subsystem-optimizer');
-        const result=await (connected?optimizeConnectedLenses:optimizeLensSubsystem)(selected.id,report,abort.signal,{maxIterations,onIteration});
+        const result=await (connected?optimizeConnectedLenses:optimizeLensSubsystem)(selected.id,report,abort.signal,{
+          maxIterations,onIteration,
+          onGlassAccepted(changes) {
+            const opticalSubsystems=structuredClone(config.opticalSubsystems ?? []);
+            for(const {groupId,index,value} of changes) {
+              const owner=opticalSubsystems.find(item=>item.id===groupId);
+              if(owner?.source==='rows' && owner.rows[index]) setEffectiveGlass(owner.rows[index],value);
+            }
+            send({runId,phase:'accepted',configurations:[{id:config.id,opticalSubsystems}]});
+          },
+        });
         setMessage(result);
         onFinish?.("done",result);
       }catch(e){
@@ -65,7 +80,7 @@ export function LensOptimizeAction({group,connectedOnly=false,disabled=false,onS
         setMessage(message);
         onFinish?.(abort.signal.aborted?"stopped":"error",message);
       }
-      finally{controller.current=null;setBusy(false);}
+      finally{send({runId,phase:'end'});controller.current=null;setBusy(false);}
     }}>{uiText(connected?'Optimize connected optical systems':'Optimize selected optical system')}</button>
     {busy && !onStart && <button type="button" onClick={()=>controller.current?.abort()}>{uiText("Stop")}</button>}
     {message && <output>{message}</output>}

@@ -10,10 +10,15 @@ default-run = "co-opt-pro"
 name = "co_opt_pro_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+cuda = ["dep:co-opt-gpu", "co-opt-gpu/cuda"]
+cubecl-cuda = ["dep:co-opt-gpu", "co-opt-gpu/cubecl-cuda"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+base64 = "0.22"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2", features = [] }
@@ -24,6 +29,13 @@ chrono = { version = "0.4", default-features = true, features = ["clock"] }
 rustfft = "6"
 lazy_static = "1.5"
 rayon = "1.10"
+# Reuse the FP64 numerical functions compiled for the host, without a WASM runtime.
+surface_origins = { path = "../rust-wasm", features = ["native-rayon"] }
+
+[target.'cfg(windows)'.dependencies]
+co-opt-gpu = { path = "../crates/co-opt-gpu", optional = true }
+webview2-com = "0.38.2"
+windows = { version = "0.61.3", features = ["Win32_Foundation", "Win32_System_Memory"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 metal = "0.29"
@@ -41,4 +53,4 @@ opt-level = 3
 opt-level = 3
 lto = "thin"
 codegen-units = 1
-panic = "abort"
+panic = "unwind"

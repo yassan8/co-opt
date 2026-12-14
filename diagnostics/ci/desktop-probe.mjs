@@ -1,5 +1,8 @@
+import { workspaceCases,verifyAnalysis } from './workspace-cases.mjs';
+import { verifyDesktopPsf } from './psf-parity.mjs';
 import { invoke } from '@tauri-apps/api/core';
 import { emit } from '@tauri-apps/api/event';
+import { getAllWebviewWindows } from '@tauri-apps/api/webviewWindow';
 
 // Install at document start. A finished navigation does not guarantee that
 // both module entries have executed, especially in a background WKWebView.
@@ -24,7 +27,127 @@ async function ready() {
   if (issues.length) throw new Error('Desktop startup errors: ' + issues.slice(0, 6).join(' / '));
 }
 
-export async function verify({ model, conditions, waves }) {
+async function verifyOptimizer({ triplet, iterations, grid }) {
+  const wait = async (check, description, ms = 20000) => {
+    const deadline = performance.now() + ms;
+    while (performance.now() < deadline) {
+      const value = check();
+      if (value) return value;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    const frame = document.querySelector('iframe[data-coopt-window="optimize"]')?.contentWindow;
+    const status = frame?.__cooptOptimizerCommand?.({ action: 'status' });
+    throw new Error('Optimizer timeout waiting for ' + description + ' / ' + JSON.stringify({
+      visibility: document.visibilityState, child: frame?.document.visibilityState, status,
+      details: frame?.document.querySelector('.optimize-progress-details')?.textContent,
+    }));
+  };
+  await wait(() => window.getWASMSystem?.()?.isWASMReady && window.__loadAllDataObjectIntoApp, 'design loader');
+  let imported = false;
+  let failure;
+  Promise.resolve(window.__loadAllDataObjectIntoApp(triplet, { filename: 'Cooke Triplet Start.json' }))
+    .then(() => { imported = true; }, err => { failure = err; imported = true; });
+  await wait(() => imported, 'Cooke design import', 30000);
+  if (failure) throw failure;
+  const button = await wait(() => [...document.querySelectorAll('.app-shell__menuItem')]
+    .find(el => /^(Optimize|最適化)$/.test(el.textContent.trim())), 'Optimize button');
+  button.click();
+  const child = await wait(() => {
+    const w = document.querySelector('iframe[data-coopt-window="optimize"]')?.contentWindow;
+    return w?.getWASMSystem?.()?.isWASMReady && w.__cooptOptimizerCommand && w;
+  }, 'optimizer frame');
+  let accepted = 0;
+  window.addEventListener('coopt:optimizer-lens-preview', e => {
+    if (e.detail?.phase === 'accepted') accepted++;
+  });
+  const labels = async () => (await getAllWebviewWindows()).map(w => w.label).sort();
+  const before = await labels();
+  const command = child.__cooptOptimizerCommand({ action: 'run', options: { method: 'kkt-sqp', maxIterations: iterations, grid } });
+  await wait(() => {
+    const status = child.document.querySelector('.optimize-progress-status');
+    if (!status) return false;
+    if (status.classList.contains('is-error')) throw new Error(child.document.querySelector('.optimize-progress-details').innerText);
+    return status.dataset.optimizeState === 'done' && child.__cooptExecutionReport?.status !== 'running';
+  }, 'completion of ' + command, iterations >= 10 ? 300000 : 120000);
+  const compute = child.document.querySelector('[data-coopt-compute]');
+  return {
+    before, after: await labels(), command, accepted,
+    renderFrames: document.querySelectorAll('iframe[data-coopt-window="render"]').length,
+    device: compute.dataset.device, cuda: compute.dataset.cuda, label: compute.textContent,
+    execution: child.__cooptExecutionReport,
+    profile: child.OptimizationMVP?.getLastProfile?.()?.compute,
+    adFallback: child.OptimizationMVP?.getLastProfile?.()?.adFallbackReason,
+    nativeInOptimizer: !!child.__TAURI_INTERNALS__?.invoke,
+    elapsedMs: child.OptimizationMVP?.getLastProfile?.()?.totalMs,
+    score: child.__cooptOptimizerCommand({action:'status'}),
+    adError: child.OptimizationMVP?.getLastProfile?.()?.adKernelError,
+  };
+}
+
+const stage = (name,extra={}) => emit('coopt-verification-step',{name,...extra});
+
+function physicalResult(model, name, data) {
+  const selection = data.settings.find(s=>s.id==='analysis-mtf-wavelength')?.value;
+  const {spectrum, xAxis} = data.responses[0].result;
+  const expectedEnd = name==='mtf' ? 100 : model==='wide' ? 21.633 : 1;
+  if (selection!=='all' || spectrum.length!==3 || xAxis.at(-1)!==expectedEnd) {
+    throw new Error(model+' '+name+' input mismatch: '+JSON.stringify({selection,spectrum,end:xAxis.at(-1)}));
+  }
+  const stage=name==='field-mtf' ? 'Field MTF' : 'MTF';
+  const item=data.execution.steps.find(s=>s.stage===stage && s.engine==='native-rust');
+  if (!item || (stage==='Field MTF' ? !(item.rayonWorkersObserved>0) : item.rayonWorkersObserved!==0)) {
+    throw new Error('Missing native MTF or incorrect worker count in '+name);
+  }
+  return data.responses[0].result;
+}
+
+async function verifyWorkspace({ singlet,interferometer,mtfModels }) {
+  const { ids,steps,michelson }=workspaceCases(window.coopt.catalog());
+  async function run(model,requests) {
+    const reply=await window.coopt.run({model,steps:requests,timeoutMs:120000});
+    if (!reply.ok) throw new Error(requests.at(-1).name+' '+reply.error);
+    return reply.results.at(-1).data;
+  }
+  const paraxial=await run(singlet,[{op:'command',text:'OPTION PUPIL 32'},
+    {op:'calculate',conditions:{name:'paraxial'}}]);
+  const checks=[];
+  const physicalMtf={singlet:{}};
+  for(const step of [...steps,{op:'analyze',name:michelson}]) {
+    const started=performance.now();
+    await stage(step.name);
+    const stamp=setInterval(()=>{
+      const doc=document.querySelector('iframe[aria-hidden="true"]')?.contentDocument;
+      const bar=doc?.querySelector('[role="progressbar"],progress');
+      void stage(step.name,{elapsedMs:Math.round(performance.now()-started),
+        progress:bar?.getAttribute('aria-valuenow') ?? bar?.value,ready:!!doc?.defaultView?.__cooptMainReady});
+    },12000);
+    let d;
+    try {
+      d=await run(step.name===michelson ? interferometer : undefined,[step]);
+      verifyAnalysis(step.name,d);
+      if (step.name==='mtf' || step.name==='field-mtf') {
+        physicalMtf.singlet[step.name]=physicalResult('singlet',step.name,d);
+      }
+    } finally { clearInterval(stamp); }
+    checks.push({name:step.name,milliseconds:Math.round(performance.now()-started),
+      backend:d.responses[0]?.result?.metadata?.backend ?? d.responses[0]?.result?.backend,
+      execution:d.execution,fields:d.responses.length,plots:d.plots.length,tables:d.tables.length});
+    await stage(step.name,{done:true,elapsedMs:checks.at(-1).milliseconds});
+  }
+  if (checks.length!==ids.length) throw new Error('Desktop analysis coverage incomplete');
+  for (const [key,model] of Object.entries(mtfModels)) {
+    physicalMtf[key]={};
+    for (const name of ['mtf','field-mtf']) {
+      const data=await run(model,[{op:'command',text:'OPTION PUPIL 32'},{op:'analyze',name}]);
+      verifyAnalysis(name,data);
+      physicalMtf[key][name]=physicalResult(key,name,data);
+    }
+  }
+  return { efl:paraxial.result.metrics.EFL,checks,physicalMtf };
+}
+
+export async function verify({ model, conditions, waves, optimizer, spotRequests, workspace }) {
+  if (window.self !== window.top || /coopt_\w+_window=1/.test(location.search)) return;
   try {
     await ready();
     for (const el of document.querySelectorAll('script[src], link[rel=stylesheet]')) {
@@ -39,13 +162,40 @@ export async function verify({ model, conditions, waves }) {
     const native = await invoke('run_native_mtf_map', { req: {
       psfData, pixelSizeUm: 10, sampleFrequenciesLpmm: [0, 25, 50], directEvalOnly: true, method: 'fft',
     } });
+    await stage('saved-design');
     const result = await window.coopt.run({ steps: [
       { op: 'wavefront-rms', model, conditions: waves },
       { op: 'mtf', model, conditions },
     ] });
     if (!result.ok) throw new Error(result.error || 'Desktop analysis failed');
+    await stage('optimizer');
+    const spots=await Promise.all(spotRequests.map(request => invoke('run_optimizer_spot_kernel', { request })));
+    const optimized=await verifyOptimizer(optimizer);
+    await stage('optimizer',{done:true});
+    await stage('PSF parity');
+    const run = async (model,steps) => {
+      const reply=await window.coopt.run({model,steps,timeoutMs:120000});
+      if (!reply.ok) throw new Error(reply.error);
+      return reply.results.at(-1).data;
+    };
+    // Cover both auto-selected propagation modes without relying on
+    // the path taken by this machine's optimizer.
+    const {stopped}=workspace;
+    const profiles = [
+      ...await verifyDesktopPsf(run,optimizer.triplet),
+      ...await verifyDesktopPsf(run,stopped),
+      ...(optimizer.iterations===10 ? await verifyDesktopPsf(run,optimizer.triplet,'multi-field-psf') : []),
+    ];
+    await stage('PSF parity',{done:true});
+    const desktopWorkspace=await verifyWorkspace(workspace);
+    if (!window.__cooptSurfaceOriginsModule?.native ||
+        performance.getEntriesByType('resource').some(r=>/surface_origins[^/]*\.wasm/i.test(r.name))) {
+      throw new Error('Desktop loaded the Web optical runtime');
+    }
     await emit('coopt-verified', {
       native, waves: result.results[0].data.results, mtf: result.results[1].data,
+      spots,optimizer:optimized,profiles,
+      workspace: desktopWorkspace,
     });
   } catch (error) {
     await emit('coopt-verified', { error: String(error) });

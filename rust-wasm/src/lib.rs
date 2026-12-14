@@ -1,12 +1,20 @@
 #![recursion_limit = "512"]
 
 mod pupil_transfer;
+mod wire;
+pub mod parallel;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod desktop;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod accelerator;
+use wire::{KernelValue, KernelError};
 mod focus_section;
-mod physical_mtf;
+pub mod physical_mtf;
+mod relative_illumination;
 mod ghost;
 #[path = "../../rust-shared/pupil_sampling.rs"]
 mod pupil_sampling;
-mod optimizer_spot;
+pub mod optimizer_spot;
 mod optimizer_loop;
 mod requirements;
 mod aberration_analysis;
@@ -14,6 +22,7 @@ mod analysis_kernels;
 mod focus_analysis;
 mod image_analysis;
 
+#[cfg(target_arch = "wasm32")]
 use js_sys::{Float64Array, Function};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -28,11 +37,45 @@ pub(crate) mod asphere_polynomial;
 #[path = "../../rust-shared/nonsequential.rs"]
 mod nonsequential;
 
-#[cfg(feature = "wasm-threads")]
+#[cfg(any(feature = "wasm-threads", feature = "native-rayon"))]
 use rayon::prelude::*;
 
-#[cfg(feature = "wasm-threads")]
+#[cfg(all(target_arch = "wasm32", feature = "wasm-threads"))]
 pub use wasm_bindgen_rayon::init_thread_pool;
+
+// A loaded thread pool does not prove that a particular calculation used it.
+// Count only workers that entered this curve or batch.
+#[derive(Default)]
+struct ObservedWorkers {
+    #[cfg(any(feature = "wasm-threads", feature = "native-rayon"))]
+    flags: std::sync::OnceLock<Vec<std::sync::atomic::AtomicBool>>,
+}
+
+impl ObservedWorkers {
+    #[cfg(any(feature = "wasm-threads", feature = "native-rayon"))]
+    fn mark(&self) {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        if let Some(i) = rayon::current_thread_index() {
+            let flags = self.flags.get_or_init(|| {
+                (0..rayon::current_num_threads()).map(|_| AtomicBool::new(false)).collect()
+            });
+            if let Some(flag) = flags.get(i) {
+                flag.store(true, Ordering::Relaxed);
+            }
+        }
+    }
+
+    fn count(&self) -> usize {
+        #[cfg(any(feature = "wasm-threads", feature = "native-rayon"))]
+        {
+            self.flags.get().map_or(0, |flags| {
+                flags.iter().filter(|v| v.load(std::sync::atomic::Ordering::Relaxed)).count()
+            })
+        }
+        #[cfg(not(any(feature = "wasm-threads", feature = "native-rayon")))]
+        { 0 }
+    }
+}
 
 const EPS_R: f64 = 1e-10;
 const OPT_STATUS_OK: u32 = 0;
@@ -44,19 +87,19 @@ const OPT_STATUS_LINEAR_SOLVE_FAILURE: u32 = 5;
 const OPT_STATUS_INTERNAL_ERROR: u32 = 6;
 const TRACE_SYSTEM_METADATA_CACHE_CAPACITY: usize = 16;
 
-#[wasm_bindgen]
-pub fn run_nonsequential_trace_wasm_json(request_json: String) -> Result<JsValue, JsValue> {
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
+pub fn run_nonsequential_trace_wasm_json(request_json: String) -> Result<KernelValue, KernelError> {
     let request: nonsequential::TraceRequest =
         serde_json::from_str(&request_json).map_err(|error| {
-            JsValue::from_str(&format!(
+            wire::error(&format!(
                 "run_nonsequential_trace_wasm_json: invalid request: {error}"
             ))
         })?;
     let result = nonsequential::trace_nonsequential(&request).map_err(|error| {
-        JsValue::from_str(&format!("run_nonsequential_trace_wasm_json: {error}"))
+        wire::error(&format!("run_nonsequential_trace_wasm_json: {error}"))
     })?;
-    serde_wasm_bindgen::to_value(&result).map_err(|error| {
-        JsValue::from_str(&format!(
+    wire::to_value(&result).map_err(|error| {
+        wire::error(&format!(
             "run_nonsequential_trace_wasm_json: serialize error: {error}"
         ))
     })
@@ -1167,6 +1210,17 @@ fn get_refractive_index_for_wavelength_json(row: &Value, wavelength_um: f64) -> 
         return 1.0;
     };
 
+    // A scalar resolved for the reference trace cannot describe glass dispersion.
+    if let Some(samples) = obj.get("__cooptRindexSamples").and_then(Value::as_array) {
+        for sample in samples {
+            if sample.get(0).and_then(Value::as_f64) == Some(wavelength_um) {
+                if let Some(n) = sample.get(1).and_then(Value::as_f64).filter(|n| *n > 0.0) {
+                    return n;
+                }
+            }
+        }
+    }
+
     if let Some(v) = parse_finite_numeric_json(obj.get("__cooptResolvedRindex")) {
         if v > 0.0 {
             return v;
@@ -1361,7 +1415,7 @@ fn compute_chromatic_lca_tca_for_surface_json(
     surface_index: usize,
     h_marginal: f64,
     hq_marginal: f64,
-    j_factor: f64,
+    hq_chief: f64,
     ref_state: &WasmRaySurfaceState,
     short_state: Option<&WasmRaySurfaceState>,
     long_state: Option<&WasmRaySurfaceState>,
@@ -1409,7 +1463,7 @@ fn compute_chromatic_lca_tca_for_surface_json(
     }
 
     let lca = h_marginal * hq_marginal * delta_dn_over_n;
-    let tca = j_factor * lca;
+    let tca = h_marginal * hq_chief * delta_dn_over_n;
     (lca, tca)
 }
 
@@ -1441,6 +1495,24 @@ fn compute_seidel_surface_coefficients_json(
         initial_alpha_for_marginal_json(rows),
         long_wl,
     );
+
+    // The two paraxial traces above are basis rays. For an infinite object
+    // combine them to put the chromatic chief ray through the stop center,
+    // then set its incident reduced angle to -1. The marginal ray has unit
+    // height and the reference focal length is the inverse of its exit angle.
+    let chromatic_basis = (|| {
+        if afocal || marginal.first()?.alpha_before != 0.0 {
+            return None;
+        }
+        let stop_m = marginal.iter().find(|s| s.surface_index == stop_index)?;
+        let stop_c = chief.iter().find(|s| s.surface_index == stop_index)?;
+        let chief_angle = chief.first()?.alpha_before;
+        let power = marginal.last()?.alpha_after;
+        if stop_m.height.abs() < 1e-12 || chief_angle.abs() < 1e-12 || power.abs() < 1e-12 {
+            return None;
+        }
+        Some((stop_c.height / stop_m.height, chief_angle, power))
+    })();
 
     let mut totals = WasmSeidelTotals {
         i: 0.0,
@@ -1542,16 +1614,25 @@ fn compute_seidel_surface_coefficients_json(
         let long_state = marginal_long
             .iter()
             .find(|x| x.surface_index == m.surface_index);
-        let (lca, tca) = compute_chromatic_lca_tca_for_surface_json(
-            rows,
-            m.surface_index,
-            h,
-            hq,
-            j,
-            m,
-            short_state,
-            long_state,
-        );
+        let (lca, tca) = if short_wl == long_wl {
+            // A single source line has no wavelength interval, even for nd/Vd glass.
+            (0.0, 0.0)
+        } else {
+            let (q_m, q_c) = match chromatic_basis {
+                Some((ratio, angle, power)) => (hq / power, (ratio * hq - hq_chief) / angle),
+                None => (hq, hq_chief),
+            };
+            compute_chromatic_lca_tca_for_surface_json(
+                rows,
+                m.surface_index,
+                h,
+                q_m,
+                q_c,
+                m,
+                short_state,
+                long_state,
+            )
+        };
 
         let object_label = if m.surface_index == 1 {
             "OBJ".to_string()
@@ -1771,6 +1852,32 @@ fn optical_path_to_reference_sphere(
         ray_state[1] + sphere_path_um
     };
     optical_path_um.is_finite().then_some(optical_path_um)
+}
+
+#[cfg(test)]
+mod seidel_dispersion_tests {
+    use super::compute_seidel_surface_coefficients_json;
+    use serde_json::json;
+
+    #[test]
+    fn chromatic_terms_use_the_selected_interval_and_reference_index() {
+        let rows = vec![
+            json!({"object type":"Object", "thickness":"INF"}),
+            json!({"radius":20, "semidia":2, "__cooptResolvedRindex":1.5,
+                   "__cooptRindexSamples":[[0.49,1.52],[0.65,1.51]]}),
+            json!({"object type":"Image"}),
+        ];
+        let evaluate = |end| {
+            compute_seidel_surface_coefficients_json(&rows, 1, false, 0.59, Some((0.49, end))).1
+        };
+        let color = evaluate(0.65);
+        // f = 40, hQ = f / radius, chief hQ = 1 at the stop.
+        assert!((color.lca - 2.0 * 0.01 / 1.5).abs() < 1e-14);
+        assert!((color.tca - 0.01 / 1.5).abs() < 1e-14);
+        let mono = evaluate(0.49);
+        assert_eq!((mono.lca, mono.tca), (0.0, 0.0));
+        assert_eq!(mono.i, color.i);
+    }
 }
 
 #[cfg(test)]
@@ -3686,11 +3793,11 @@ pub fn advance_ray_batch(pos: &[f64], dirs: &[f64], thickness: f64, count: usize
     out
 }
 
-#[wasm_bindgen]
-pub fn calculate_surface_origins(optical_system_rows: Vec<JsValue>) -> Result<JsValue, JsValue> {
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
+pub fn calculate_surface_origins(optical_system_rows: Vec<KernelValue>) -> Result<KernelValue, KernelError> {
     let mut rows: Vec<Value> = Vec::new();
     for row in optical_system_rows {
-        match serde_wasm_bindgen::from_value::<Value>(row) {
+        match wire::from_value::<Value>(row) {
             Ok(v) => rows.push(v),
             Err(_) => rows.push(Value::Null),
         }
@@ -3833,41 +3940,40 @@ pub fn calculate_surface_origins(optical_system_rows: Vec<JsValue>) -> Result<Js
 
     // Force JSON-compatible output so JS consumers receive plain objects/arrays
     // instead of Map/Set wrappers, which can fail re-decoding paths.
-    surface_data
-        .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
-        .map_err(|err| JsValue::from_str(&format!("serialize error: {err}")))
+    wire::object(&surface_data)
 }
 
 /// Phase 3: High-performance batch tracing with system metadata embedded in JSON
 /// Full ray-tracing loop implemented in Rust with direct WASM memory access
 /// Input: rayArrayPtr (pointer to rays in WASM heap), systemMetaJSON (metadata as JSON), rowCount, nStart
 /// Output: JsValue containing result metadata with traced ray count
-#[wasm_bindgen]
+#[cfg(target_arch = "wasm32")]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub fn trace_ray_batch_with_system_json(
     ray_array_ptr: u32,
     system_meta_json: String,
     row_count: u32,
     n_start: f64,
-) -> Result<JsValue, JsValue> {
+) -> Result<KernelValue, KernelError> {
     let row_count = row_count as usize;
     if row_count == 0 {
-        return Err(JsValue::from_str("row_count must be positive"));
+        return Err(wire::error("row_count must be positive"));
     }
 
     // Parse system metadata JSON
     let system_meta: Value = match serde_json::from_str(&system_meta_json) {
         Ok(v) => v,
-        Err(e) => return Err(JsValue::from_str(&format!("Invalid JSON: {}", e))),
+        Err(e) => return Err(wire::error(&format!("Invalid JSON: {}", e))),
     };
 
     // Extract ray count from metadata
     let ray_count = match system_meta.get("rayCount") {
         Some(Value::Number(n)) => n.as_u64().unwrap_or(0) as usize,
-        _ => return Err(JsValue::from_str("Missing rayCount in metadata")),
+        _ => return Err(wire::error("Missing rayCount in metadata")),
     };
 
     if ray_count == 0 {
-        return Err(JsValue::from_str("rayCount must be positive"));
+        return Err(wire::error("rayCount must be positive"));
     }
 
     // Ray buffer layout: [ox, oy, oz, dx, dy, dz] = 6 f64 per ray
@@ -3877,11 +3983,11 @@ pub fn trace_ray_batch_with_system_json(
     // Get rows from system metadata
     let rows = match system_meta.get("rows") {
         Some(Value::Array(r)) => r.clone(),
-        _ => return Err(JsValue::from_str("Missing rows array in metadata")),
+        _ => return Err(wire::error("Missing rows array in metadata")),
     };
 
     if rows.len() < row_count {
-        return Err(JsValue::from_str(&format!(
+        return Err(wire::error(&format!(
             "Expected {} rows, got {}",
             row_count,
             rows.len()
@@ -4063,7 +4169,7 @@ pub fn trace_ray_batch_with_system_json(
     }
 
     // Return result metadata
-    serde_wasm_bindgen::to_value(&serde_json::json!({
+    wire::to_value(&serde_json::json!({
         "status": "trace_complete",
         "rayCount": ray_count,
         "rowCount": row_count,
@@ -4073,7 +4179,7 @@ pub fn trace_ray_batch_with_system_json(
         "phase": 3,
         "note": "Full ray tracing completed in Rust with single WASM boundary crossing"
     }))
-    .map_err(|err| JsValue::from_str(&format!("serialize error: {}", err)))
+    .map_err(|err| wire::error(&format!("serialize error: {}", err)))
 }
 
 #[wasm_bindgen]
@@ -5073,7 +5179,7 @@ pub fn trace_ray_batch_hit_point_with_meta(
         return out;
     }
 
-    for i in 0..ray_count {
+    parallel::records(&mut out, 6, 256, |i, dst| {
         let rbase = i * 6;
         let ray = &rays[rbase..(rbase + 6)];
         let r = trace_single_ray_hit_point_with_meta_core(
@@ -5087,19 +5193,13 @@ pub fn trace_ray_batch_hit_point_with_meta(
             row_rots,
             row_count,
         );
-        let obase = i * 6;
-        out[obase] = r[0];
-        out[obase + 1] = r[1];
-        out[obase + 2] = r[2];
-        out[obase + 3] = r[3];
-        out[obase + 4] = r[4];
-        out[obase + 5] = 0.0;
-    }
+        dst[..5].copy_from_slice(&r[..5]);
+    });
 
     out
 }
 
-#[wasm_bindgen]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub fn trace_ray_batch_hit_point_with_rows_json(
     optical_rows_json: String,
     rays: &[f64],
@@ -5107,14 +5207,14 @@ pub fn trace_ray_batch_hit_point_with_rows_json(
     target_surface_index: usize,
     wavelength_um: f64,
     n_start: f64,
-) -> Result<Vec<f64>, JsValue> {
+) -> Result<Vec<f64>, KernelError> {
     let raw_rows: Vec<Value> = serde_json::from_str(&optical_rows_json).map_err(|error| {
-        JsValue::from_str(&format!(
+        wire::error(&format!(
             "trace_ray_batch_hit_point_with_rows_json: rows JSON: {error}"
         ))
     })?;
     if raw_rows.is_empty() || target_surface_index >= raw_rows.len() {
-        return Err(JsValue::from_str(
+        return Err(wire::error(
             "trace_ray_batch_hit_point_with_rows_json: invalid rows/target",
         ));
     }
@@ -5142,7 +5242,7 @@ pub fn trace_ray_batch_hit_point_with_rows_json(
 /// `entry_port` is `front` or `back`.  Back entry traverses the same packed
 /// physical surfaces in descending order; radii, conics and polynomial/Qcon/
 /// Toric coefficients are never sign-rewritten.
-#[wasm_bindgen]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub fn trace_sequential_group_with_rows_json(
     optical_rows_json: String,
     rays: &[f64],
@@ -5151,14 +5251,14 @@ pub fn trace_sequential_group_with_rows_json(
     n_start: f64,
     entry_port: String,
     front_medium_index: f64,
-) -> Result<Vec<f64>, JsValue> {
+) -> Result<Vec<f64>, KernelError> {
     let raw_rows: Vec<Value> = serde_json::from_str(&optical_rows_json).map_err(|error| {
-        JsValue::from_str(&format!(
+        wire::error(&format!(
             "trace_sequential_group_with_rows_json: rows JSON: {error}"
         ))
     })?;
     if raw_rows.is_empty() || rays.len() < ray_count.saturating_mul(6) {
-        return Err(JsValue::from_str(
+        return Err(wire::error(
             "trace_sequential_group_with_rows_json: invalid rows/rays",
         ));
     }
@@ -5194,7 +5294,7 @@ pub fn trace_sequential_group_with_rows_json(
 /// Surface-by-surface companion for Render. Results are stored in traversal
 /// order as `[status, opl_um, x, y, z, dx, dy, dz]` for every ray and every
 /// saved row. The tracing physics is exactly the same as the final-state API.
-#[wasm_bindgen]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub fn trace_sequential_group_path_with_rows_json(
     optical_rows_json: String,
     rays: &[f64],
@@ -5203,14 +5303,14 @@ pub fn trace_sequential_group_path_with_rows_json(
     n_start: f64,
     entry_port: String,
     front_medium_index: f64,
-) -> Result<Vec<f64>, JsValue> {
+) -> Result<Vec<f64>, KernelError> {
     let raw_rows: Vec<Value> = serde_json::from_str(&optical_rows_json).map_err(|error| {
-        JsValue::from_str(&format!(
+        wire::error(&format!(
             "trace_sequential_group_path_with_rows_json: rows JSON: {error}"
         ))
     })?;
     if raw_rows.is_empty() || rays.len() < ray_count.saturating_mul(6) {
-        return Err(JsValue::from_str(
+        return Err(wire::error(
             "trace_sequential_group_path_with_rows_json: invalid rows/rays",
         ));
     }
@@ -5246,19 +5346,19 @@ pub fn trace_sequential_group_path_with_rows_json(
     Ok(out)
 }
 
-#[wasm_bindgen]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub fn register_trace_system_metadata_with_rows_json(
     optical_rows_json: String,
     wavelength_um: f64,
     target_surface_index: usize,
-) -> Result<u32, JsValue> {
+) -> Result<u32, KernelError> {
     let raw_rows: Vec<Value> = serde_json::from_str(&optical_rows_json).map_err(|error| {
-        JsValue::from_str(&format!(
+        wire::error(&format!(
             "register_trace_system_metadata_with_rows_json: rows JSON: {error}"
         ))
     })?;
     if raw_rows.is_empty() || target_surface_index >= raw_rows.len() {
-        return Err(JsValue::from_str(
+        return Err(wire::error(
             "register_trace_system_metadata_with_rows_json: invalid rows/target",
         ));
     }
@@ -5276,7 +5376,7 @@ pub fn register_trace_system_metadata_with_rows_json(
         packed.row_count,
     );
     if handle == 0 {
-        return Err(JsValue::from_str(
+        return Err(wire::error(
             "register_trace_system_metadata_with_rows_json: metadata registration failed",
         ));
     }
@@ -7448,6 +7548,15 @@ fn search_entrance_origin_grid_brent_native(
     None
 }
 
+/// The interactive image-height verification historically has a separate
+/// stop refinement policy. Preserve its numerical contract when doing the
+/// whole verification in Rust, rather than sending each Newton sample over IPC.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ChiefAim {
+    Trace,
+    Validate,
+}
+
 fn solve_ray_origin_to_stop_point_fast_native(
     initial_origin: [f64; 3],
     dir_vector: [f64; 3],
@@ -7455,6 +7564,26 @@ fn solve_ray_origin_to_stop_point_fast_native(
     stop_surface_index: usize,
     packed: &PackedMeta,
     n_start: f64,
+) -> Option<[f64; 3]> {
+    solve_stop_origin(
+        initial_origin,
+        dir_vector,
+        stop_target,
+        stop_surface_index,
+        packed,
+        n_start,
+        ChiefAim::Trace,
+    )
+}
+
+fn solve_stop_origin(
+    initial_origin: [f64; 3],
+    dir_vector: [f64; 3],
+    stop_target: [f64; 3],
+    stop_surface_index: usize,
+    packed: &PackedMeta,
+    n_start: f64,
+    aim: ChiefAim,
 ) -> Option<[f64; 3]> {
     let base_dir = normalize3(dir_vector[0], dir_vector[1], dir_vector[2]);
     if !base_dir[0].is_finite() || !base_dir[1].is_finite() || !base_dir[2].is_finite() {
@@ -7467,11 +7596,37 @@ fn solve_ray_origin_to_stop_point_fast_native(
     }
 
     let eps = 1e-3;
-    let tol_mm = 1e-9;
+    let tol_mm = if aim == ChiefAim::Validate { 1e-3 } else { 1e-9 };
+    if aim == ChiefAim::Validate && base_dir[2].abs() > 1e-12 {
+        let dz = stop_target[2] - origin[2];
+        origin[0] = stop_target[0] - base_dir[0] / base_dir[2] * dz;
+        origin[1] = stop_target[1] - base_dir[1] / base_dir[2] * dz;
+    }
     let max_iter = 20;
     let max_step = 10.0;
     let mut best_origin = origin;
     let mut best_err = f64::INFINITY;
+
+    // Match the validation line search in solveRayOriginToStopPointFast.
+    let improve = |o: [f64; 3], dx: f64, dy: f64, mut error: f64| {
+        let mut best = None;
+        for k in 0..=6 {
+            let scale = 1.0 / ((1u32 << k) as f64);
+            let test = [o[0] + dx * scale, o[1] + dy * scale, o[2]];
+            if let Some(hit) = trace_hit_xy_with_packed(
+                [test[0], test[1], test[2], base_dir[0], base_dir[1], base_dir[2]],
+                stop_surface_index, n_start, packed,
+            ) {
+                let e = (hit[0] - stop_target[0]).hypot(hit[1] - stop_target[1]);
+                if e + 1e-9 < error {
+                    error = e;
+                    best = Some(test);
+                    if e < tol_mm { break; }
+                }
+            }
+        }
+        best
+    };
 
     for _ in 0..max_iter {
         let hit = trace_hit_xy_with_packed(
@@ -7577,7 +7732,14 @@ fn solve_ray_origin_to_stop_point_fast_native(
             dx *= s;
             dy *= s;
         }
-        origin = [origin[0] + dx, origin[1] + dy, origin[2]];
+        if aim == ChiefAim::Validate {
+            let Some(next) = improve(origin, dx, dy, err)
+                .or_else(|| improve(origin, -0.2 * ex, -0.2 * ey, err))
+            else { break; };
+            origin = next;
+        } else {
+            origin = [origin[0] + dx, origin[1] + dy, origin[2]];
+        }
     }
 
     if best_err.is_finite() {
@@ -7784,6 +7946,26 @@ fn solve_ray_direction_to_stop_point_fast_native(
     n_start: f64,
     initial_direction: [f64; 3],
 ) -> Option<[f64; 3]> {
+    solve_stop_direction(
+        center_point,
+        stop_target,
+        stop_surface_index,
+        packed,
+        n_start,
+        initial_direction,
+        ChiefAim::Trace,
+    )
+}
+
+fn solve_stop_direction(
+    center_point: [f64; 3],
+    stop_target: [f64; 3],
+    stop_surface_index: usize,
+    packed: &PackedMeta,
+    n_start: f64,
+    initial_direction: [f64; 3],
+    aim: ChiefAim,
+) -> Option<[f64; 3]> {
     let dx0 = stop_target[0] - center_point[0];
     let dy0 = stop_target[1] - center_point[1];
     let dz0 = stop_target[2] - center_point[2];
@@ -7794,6 +7976,7 @@ fn solve_ray_direction_to_stop_point_fast_native(
     let z_sign = if dz0 >= 0.0 { 1.0 } else { -1.0 };
     let build_dir_from_slopes = |u: f64, v: f64| normalize3(u, v, z_sign);
 
+    let initial_direction = if aim == ChiefAim::Validate { [dx0, dy0, dz0] } else { initial_direction };
     let initial = normalize3(
         initial_direction[0],
         initial_direction[1],
@@ -7811,13 +7994,14 @@ fn solve_ray_direction_to_stop_point_fast_native(
     };
     let slope_guess = (dx0 / dz0).abs().max((dy0 / dz0).abs()).max(0.0);
     let max_slope = 3.0_f64.max((slope_guess * 4.0 + 1.5).min(10.0));
-    let tol_mm = 1e-3;
-    let eps = 1e-4;
-    let max_newton_step = 0.5_f64.max((0.25 * max_slope).min(2.0));
+    let (tol_mm, eps, max_newton_step, iterations) = match aim {
+        ChiefAim::Trace => (1e-3, 1e-4, 0.5_f64.max((0.25 * max_slope).min(2.0)), 14),
+        ChiefAim::Validate => (1e-4, 1e-5, 0.05, 20),
+    };
     let mut best_dir = build_dir_from_slopes(u, v);
     let mut best_err = f64::INFINITY;
 
-    for _ in 0..14 {
+    for _ in 0..iterations {
         u = u.clamp(-max_slope, max_slope);
         v = v.clamp(-max_slope, max_slope);
 
@@ -7937,12 +8121,47 @@ fn find_infinite_system_chief_ray_origin_exact_native(
     stop_center: [f64; 3],
     direction: [f64; 3],
 ) -> Option<[f64; 3]> {
+    find_chief_origin(
+        rows,
+        packed_stop,
+        n_start,
+        wavelength_um,
+        stop_surface_index,
+        stop_center,
+        direction,
+        ChiefAim::Trace,
+    )
+}
+
+fn find_chief_origin(
+    rows: &[Value],
+    packed_stop: &PackedMeta,
+    n_start: f64,
+    wavelength_um: f64,
+    stop_surface_index: usize,
+    stop_center: [f64; 3],
+    direction: [f64; 3],
+    aim: ChiefAim,
+) -> Option<[f64; 3]> {
     let family_key = build_chief_ray_origin_seed_family_key_native(
         stop_center,
         stop_surface_index,
         packed_stop.row_count,
         wavelength_um,
     );
+    // Never carry the image-height check's approximate launches between
+    // prescriptions, glasses or the separate exact trace's seed cache.
+    let family_key = if aim == ChiefAim::Validate {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut state = DefaultHasher::new();
+        packed_stop.row_meta.hash(&mut state);
+        for values in [&packed_stop.row_params, &packed_stop.row_origins, &packed_stop.row_rots] {
+            for x in values { x.to_bits().hash(&mut state); }
+        }
+        format!("check#{}#{family_key}", state.finish())
+    } else {
+        family_key
+    };
     let object_plane_z = packed_stop.row_origins.get(2).copied().unwrap_or(0.0);
     let dummy_obj = Map::<String, Value>::new();
     let object_z =
@@ -7983,6 +8202,7 @@ fn find_infinite_system_chief_ray_origin_exact_native(
         candidate_origins.push(seed);
     }
     candidate_origins.push(guess_origin);
+    let validation_candidates = candidate_origins.len();
     candidate_origins.push([
         optimized_xy[0],
         optimized_xy[1],
@@ -7998,7 +8218,8 @@ fn find_infinite_system_chief_ray_origin_exact_native(
     let mut batch_targets = Vec::with_capacity(candidate_origins.len() * 3);
     let mut batch_count = 0usize;
 
-    for &candidate_origin in &candidate_origins {
+    let seeds = if aim == ChiefAim::Validate { &candidate_origins[..validation_candidates] } else { &candidate_origins[..] };
+    for &candidate_origin in seeds {
         if !candidate_origin[0].is_finite()
             || !candidate_origin[1].is_finite()
             || !candidate_origin[2].is_finite()
@@ -8029,7 +8250,7 @@ fn find_infinite_system_chief_ray_origin_exact_native(
             24,
             1.0e-6,
             1.0e-3,
-            10.0,
+            if aim == ChiefAim::Validate { (dynamic_half_range * 0.1).max(1.0) } else { 10.0 },
         );
 
         for i in 0..batch_count {
@@ -8060,10 +8281,17 @@ fn find_infinite_system_chief_ray_origin_exact_native(
                 best_error = error;
                 best_origin = Some(solved_origin);
             }
-            if error <= 1.0e-3 {
+            if aim == ChiefAim::Trace && error <= 1.0e-3 {
                 store_chief_ray_origin_seed_native(&family_key, direction, solved_origin);
                 return Some(solved_origin);
             }
+        }
+    }
+
+    if aim == ChiefAim::Validate && best_error <= 5e-3 {
+        if let Some(origin) = best_origin {
+            store_chief_ray_origin_seed_native(&family_key, direction, origin);
+            return Some(origin);
         }
     }
 
@@ -8257,8 +8485,36 @@ fn trace_image_height_infinite_chief_ray_exact_native(
     angle_x_deg: f64,
     angle_y_deg: f64,
 ) -> Option<([f64; 3], [f64; 3], [f64; 3])> {
+    trace_chief_at_angle(
+        rows,
+        packed_stop,
+        packed_target,
+        n_start,
+        wavelength_um,
+        stop_surface_index,
+        target_surface_index,
+        stop_center,
+        angle_x_deg,
+        angle_y_deg,
+        ChiefAim::Trace,
+    )
+}
+
+fn trace_chief_at_angle(
+    rows: &[Value],
+    packed_stop: &PackedMeta,
+    packed_target: &PackedMeta,
+    n_start: f64,
+    wavelength_um: f64,
+    stop_surface_index: usize,
+    target_surface_index: usize,
+    stop_center: [f64; 3],
+    angle_x_deg: f64,
+    angle_y_deg: f64,
+    aim: ChiefAim,
+) -> Option<([f64; 3], [f64; 3], [f64; 3])> {
     let nominal_direction = build_direction_from_field_angles_native(angle_x_deg, angle_y_deg);
-    let origin = find_infinite_system_chief_ray_origin_exact_native(
+    let origin = find_chief_origin(
         rows,
         packed_stop,
         n_start,
@@ -8266,19 +8522,21 @@ fn trace_image_height_infinite_chief_ray_exact_native(
         stop_surface_index,
         stop_center,
         nominal_direction,
+        aim,
     )?;
 
-    let refined_direction = solve_ray_direction_to_stop_point_fast_native(
+    let refined_direction = solve_stop_direction(
         origin,
         stop_center,
         stop_surface_index,
         packed_stop,
         n_start,
         nominal_direction,
+        aim,
     )
     .unwrap_or(nominal_direction);
 
-    let mut trace_origin = find_infinite_system_chief_ray_origin_exact_native(
+    let mut trace_origin = find_chief_origin(
         rows,
         packed_stop,
         n_start,
@@ -8286,16 +8544,18 @@ fn trace_image_height_infinite_chief_ray_exact_native(
         stop_surface_index,
         stop_center,
         refined_direction,
+        aim,
     )
     .unwrap_or(origin);
 
-    if let Some(polished_origin) = solve_ray_origin_to_stop_point_fast_native(
+    if let Some(polished_origin) = solve_stop_origin(
         trace_origin,
         refined_direction,
         stop_center,
         stop_surface_index,
         packed_stop,
         n_start,
+        aim,
     ) {
         trace_origin = polished_origin;
     }
@@ -8936,9 +9196,9 @@ where
     .or_else(|| evaluate_pair(solved_x, solved_y).map(|hit| (solved_x, solved_y, hit)))
 }
 
-#[wasm_bindgen]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub fn solve_image_height_component_with_rows(
-    optical_system_rows: JsValue,
+    optical_system_rows: KernelValue,
     image_surface_index: usize,
     wavelength_um: f64,
     conjugate_mode: i32,
@@ -8950,7 +9210,7 @@ pub fn solve_image_height_component_with_rows(
     max_step: f64,
 ) -> Vec<f64> {
     let mut out = vec![0.0_f64; 5]; // [status, candidate, hit_x, hit_y, hit_z]
-    let Ok(rows_raw) = serde_wasm_bindgen::from_value::<Vec<Value>>(optical_system_rows) else {
+    let Ok(rows_raw) = wire::from_value::<Vec<Value>>(optical_system_rows) else {
         out[0] = 2.0;
         return out;
     };
@@ -9056,9 +9316,9 @@ pub fn solve_image_height_component_with_rows(
     out
 }
 
-#[wasm_bindgen]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub fn solve_image_height_pair_with_rows(
-    optical_system_rows: JsValue,
+    optical_system_rows: KernelValue,
     image_surface_index: usize,
     wavelength_um: f64,
     conjugate_mode: i32,
@@ -9068,7 +9328,7 @@ pub fn solve_image_height_pair_with_rows(
     initial_y: f64,
 ) -> Vec<f64> {
     let mut out = vec![0.0_f64; 6]; // [status, solved_x, solved_y, hit_x, hit_y, hit_z]
-    let Ok(rows_raw) = serde_wasm_bindgen::from_value::<Vec<Value>>(optical_system_rows) else {
+    let Ok(rows_raw) = wire::from_value::<Vec<Value>>(optical_system_rows) else {
         out[0] = 2.0;
         return out;
     };
@@ -9155,9 +9415,9 @@ pub fn solve_image_height_pair_with_rows(
     out
 }
 
-#[wasm_bindgen]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub fn solve_image_height_pair_exact_with_rows(
-    optical_system_rows: JsValue,
+    optical_system_rows: KernelValue,
     image_surface_index: usize,
     wavelength_um: f64,
     conjugate_mode: i32,
@@ -9167,7 +9427,7 @@ pub fn solve_image_height_pair_exact_with_rows(
     initial_y: f64,
 ) -> Vec<f64> {
     let mut out = vec![0.0_f64; 6];
-    let Ok(rows_raw) = serde_wasm_bindgen::from_value::<Vec<Value>>(optical_system_rows) else {
+    let Ok(rows_raw) = wire::from_value::<Vec<Value>>(optical_system_rows) else {
         out[0] = 2.0;
         return out;
     };
@@ -9271,16 +9531,16 @@ fn solve_exact_field(
     out
 }
 
-#[wasm_bindgen]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub fn trace_image_height_infinite_candidate_with_rows(
-    optical_system_rows: JsValue,
+    optical_system_rows: KernelValue,
     image_surface_index: usize,
     wavelength_um: f64,
     angle_x_deg: f64,
     angle_y_deg: f64,
 ) -> Vec<f64> {
     let mut out = vec![0.0_f64; 4]; // [status, hit_x, hit_y, hit_z]
-    let Ok(rows_raw) = serde_wasm_bindgen::from_value::<Vec<Value>>(optical_system_rows) else {
+    let Ok(rows_raw) = wire::from_value::<Vec<Value>>(optical_system_rows) else {
         return out;
     };
     if rows_raw.is_empty() {
@@ -9332,16 +9592,16 @@ pub fn trace_image_height_infinite_candidate_with_rows(
     out
 }
 
-#[wasm_bindgen]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub fn trace_image_height_infinite_candidate_exact_with_rows(
-    optical_system_rows: JsValue,
+    optical_system_rows: KernelValue,
     image_surface_index: usize,
     wavelength_um: f64,
     angle_x_deg: f64,
     angle_y_deg: f64,
 ) -> Vec<f64> {
     let mut out = vec![0.0_f64; 4];
-    let Ok(rows_raw) = serde_wasm_bindgen::from_value::<Vec<Value>>(optical_system_rows) else {
+    let Ok(rows_raw) = wire::from_value::<Vec<Value>>(optical_system_rows) else {
         out[0] = 2.0;
         return out;
     };
@@ -9396,16 +9656,34 @@ pub fn trace_image_height_infinite_candidate_exact_with_rows(
     out
 }
 
-#[wasm_bindgen]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub fn trace_image_height_infinite_chief_ray_exact_with_rows(
-    optical_system_rows: JsValue,
+    optical_system_rows: KernelValue,
     image_surface_index: usize,
     wavelength_um: f64,
     angle_x_deg: f64,
     angle_y_deg: f64,
 ) -> Vec<f64> {
+    chief_ray_from_rows(
+        optical_system_rows,
+        image_surface_index,
+        wavelength_um,
+        angle_x_deg,
+        angle_y_deg,
+        ChiefAim::Trace,
+    )
+}
+
+fn chief_ray_from_rows(
+    optical_system_rows: KernelValue,
+    image_surface_index: usize,
+    wavelength_um: f64,
+    angle_x_deg: f64,
+    angle_y_deg: f64,
+    aim: ChiefAim,
+) -> Vec<f64> {
     let mut out = vec![0.0_f64; 10];
-    let Ok(rows_raw) = serde_wasm_bindgen::from_value::<Vec<Value>>(optical_system_rows) else {
+    let Ok(rows_raw) = wire::from_value::<Vec<Value>>(optical_system_rows) else {
         out[0] = 2.0;
         return out;
     };
@@ -9438,7 +9716,7 @@ pub fn trace_image_height_infinite_chief_ray_exact_with_rows(
         packed_stop.row_origins[stop_base + 2],
     ];
 
-    if let Some((origin, direction, hit)) = trace_image_height_infinite_chief_ray_exact_native(
+    if let Some((origin, direction, hit)) = trace_chief_at_angle(
         &rows,
         &packed_stop,
         &packed_target,
@@ -9449,6 +9727,7 @@ pub fn trace_image_height_infinite_chief_ray_exact_with_rows(
         stop_center,
         angle_x_deg,
         angle_y_deg,
+        aim,
     ) {
         out[0] = 1.0;
         out[1] = origin[0];
@@ -9466,16 +9745,16 @@ pub fn trace_image_height_infinite_chief_ray_exact_with_rows(
     out
 }
 
-#[wasm_bindgen]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub fn trace_image_height_finite_candidate_with_rows(
-    optical_system_rows: JsValue,
+    optical_system_rows: KernelValue,
     image_surface_index: usize,
     wavelength_um: f64,
     object_x: f64,
     object_y: f64,
 ) -> Vec<f64> {
     let mut out = vec![0.0_f64; 4]; // [status, hit_x, hit_y, hit_z]
-    let Ok(rows_raw) = serde_wasm_bindgen::from_value::<Vec<Value>>(optical_system_rows) else {
+    let Ok(rows_raw) = wire::from_value::<Vec<Value>>(optical_system_rows) else {
         return out;
     };
     if rows_raw.is_empty() {
@@ -9527,19 +9806,44 @@ pub fn trace_image_height_finite_candidate_with_rows(
     out
 }
 
+/// The map uses the trace wavelength when forming a monochromatic PSF.
+/// Return the same grids directly to native code, without allocating a JS
+/// object (including on errors) or serializing diagnostic matrices.
+#[derive(Default)]
+pub struct PsfPupil {
+    pub raw: Vec<Vec<Option<f64>>>,
+    pub display: Vec<Vec<Option<f64>>>,
+    pub hit_x_mm: Vec<Vec<Option<f64>>>,
+    pub hit_y_mm: Vec<Vec<Option<f64>>>,
+    pub conditions: Value,
+}
+
+pub fn psf_pupil(req: &Value) -> Result<PsfPupil, String> {
+    let mut grid = PsfPupil::default();
+    if req.get("pupilTransfer").is_some() {
+        return Err("MTF transfer data cannot be used as a PSF pupil".to_owned());
+    }
+    grid.conditions = run_native_opd_map_value_with_rows(req, None, None, Some(&mut grid))?;
+    if grid.raw.is_empty() {
+        return Err("Missing PSF pupil".to_owned());
+    }
+    Ok(grid)
+}
+
 fn run_native_opd_map_value_with_rows(
     req: &Value,
     normalized_optical_rows: Option<&[Value]>,
     shared_packed_meta: Option<&PackedMeta>,
-) -> Result<Value, JsValue> {
+    psf_grid: Option<&mut PsfPupil>,
+) -> Result<Value, String> {
     let req_obj = req
         .as_object()
-        .ok_or_else(|| JsValue::from_str("request must be an object"))?;
+        .ok_or_else(|| str::to_owned("request must be an object"))?;
 
     let rows_owned;
     let rows: &[Value] = if let Some(rows) = normalized_optical_rows {
         if rows.is_empty() {
-            return Err(JsValue::from_str("opticalSystemRows is empty"));
+            return Err(str::to_owned("opticalSystemRows is empty"));
         }
         rows
     } else {
@@ -9547,9 +9851,9 @@ fn run_native_opd_map_value_with_rows(
             .get("opticalSystemRows")
             .and_then(|v| v.as_array())
             .cloned()
-            .ok_or_else(|| JsValue::from_str("opticalSystemRows is required"))?;
+            .ok_or_else(|| str::to_owned("opticalSystemRows is required"))?;
         if rows_raw.is_empty() {
-            return Err(JsValue::from_str("opticalSystemRows is empty"));
+            return Err(str::to_owned("opticalSystemRows is empty"));
         }
         rows_owned = rows_raw
             .iter()
@@ -9832,7 +10136,7 @@ fn run_native_opd_map_value_with_rows(
     let selected_object_map = object_rows
         .get(used_object_index)
         .and_then(|v| v.as_object())
-        .ok_or_else(|| JsValue::from_str("invalid objectRows entry"))?;
+        .ok_or_else(|| str::to_owned("invalid objectRows entry"))?;
 
     let original_object_position = selected_object_map
         .get("__cooptOriginalPosition")
@@ -10537,7 +10841,7 @@ fn run_native_opd_map_value_with_rows(
         sampling_radius,
         effective_emission_origin,
     )
-    .ok_or_else(|| JsValue::from_str("run_native_opd_map_wasm_json: chief ray not found"))?;
+    .ok_or_else(|| str::to_owned("run_native_opd_map_wasm_json: chief ray not found"))?;
     let mut chief_reference_mode = if use_real_entrance_pupil_chief {
         "entrance-pupil-center-chief".to_string()
     } else {
@@ -10706,7 +11010,7 @@ fn run_native_opd_map_value_with_rows(
     }
 
     if (chief_target_hit[0] - 1.0).abs() > f64::EPSILON {
-        return Err(JsValue::from_str(
+        return Err(str::to_owned(
             "run_native_opd_map_wasm_json: chief ray did not reach target surface",
         ));
     }
@@ -11081,7 +11385,7 @@ fn run_native_opd_map_value_with_rows(
 
     let chief_opl = chief_target_hit[1];
     if !chief_opl.is_finite() {
-        return Err(JsValue::from_str(
+        return Err(str::to_owned(
             "run_native_opd_map_wasm_json: chief OPL is invalid",
         ));
     }
@@ -11130,6 +11434,14 @@ fn run_native_opd_map_value_with_rows(
         object_space_n,
         &packed_target,
     );
+    // ImageHeight iterations need only this intersection. The final spectral
+    // evaluations still trace and validate the full transmitted pupil.
+    if req_obj.get("pupilTransfer").and_then(|options| options.get("chiefOnly"))
+        .and_then(Value::as_bool) == Some(true)
+    {
+        let chief = chief_image_local_point.ok_or_else(|| "No chief image point for MTF".to_owned())?;
+        return Ok(serde_json::json!({ "chief": [chief[0], chief[1]] }));
+    }
     let target_surface_origin = [
         packed_target
             .row_origins
@@ -12923,14 +13235,14 @@ fn run_native_opd_map_value_with_rows(
     }
 
     if let (Some(samples),Some(options))=(transfer_samples,transfer_options) {
-        let chief=chief_image_local_point.ok_or_else(|| JsValue::from_str("No chief image point for MTF"))?;
+        let chief=chief_image_local_point.ok_or_else(|| str::to_owned("No chief image point for MTF"))?;
         let mut samples = samples;
         if options["removeDefocus"] == true {
-            pupil_transfer::remove_defocus(&mut samples).map_err(|e| JsValue::from_str(&e))?;
+            pupil_transfer::remove_defocus(&mut samples)?;
         }
         let mut options=options.clone();
         if options["section"].is_object() {
-            let state=chief_prev_state.ok_or_else(|| JsValue::from_str("Missing chief direction"))?;
+            let state=chief_prev_state.ok_or_else(|| str::to_owned("Missing chief direction"))?;
             let k=target_surface_index*9;
             let inv=&packed_target.row_inv_rots[k..k+9];
             let local=mul_mat3_vec3(
@@ -12940,8 +13252,7 @@ fn run_native_opd_map_value_with_rows(
             options["section"]["axis"]=serde_json::json!(local);
             options["section"]["index"]=serde_json::json!(image_space_n);
         }
-        let mut response=pupil_transfer::evaluate(&samples,grid_size,[chief[0],chief[1]],wavelength_um,&options)
-            .map_err(|message| JsValue::from_str(&message))?;
+        let mut response=pupil_transfer::evaluate(&samples,grid_size,[chief[0],chief[1]],wavelength_um,&options)?;
         response["pupilBox"] = serde_json::json!(transfer_box);
         response["solvedAngle"]=serde_json::json!([chief_start_dir[3],chief_start_dir[4],chief_start_dir[5]]);
         return Ok(response);
@@ -12954,10 +13265,10 @@ fn run_native_opd_map_value_with_rows(
     let mut sparse_entrance_warning: Option<String> = None;
     if use_infinite_mode && effective_pupil_sampling_mode == "entrance" && hit_rate < 0.35 {
         if hit_count == 0 {
-            return Err(JsValue::from_str(&format!(
+            return Err(format!(
                 "No valid OPD samples for entrance mode (hit-rate={:.3}, hits={}, samples={})",
                 hit_rate, hit_count, sample_count
-            )));
+            ));
         }
         sparse_entrance_warning = Some(format!(
             "sparse entrance OPD samples (hit-rate={:.3}, hits={}, samples={})",
@@ -12972,6 +13283,26 @@ fn run_native_opd_map_value_with_rows(
         &pupil_mask_grid,
         &opd_display_mode,
     );
+    if let Some(grid) = psf_grid {
+        grid.raw = raw_grid;
+        grid.display = display_grid;
+        grid.hit_x_mm = target_hit_x_grid_mm;
+        grid.hit_y_mm = target_hit_y_grid_mm;
+        return Ok(serde_json::json!({
+            "wavelengthUm": wavelength_um,
+            "opdReferenceWavelengthUm": opd_reference_wavelength_um,
+            "referenceMode": reference_mode,
+            "chiefReferenceMode": chief_reference_mode,
+            "referenceSphereRadiusMm": selected_reference_geometry.as_ref().map(|(_, r, _)| *r),
+            "referenceSphereCenter": selected_reference_geometry.as_ref().map(|(p, _, _)| *p),
+            "pupilSamplingMode": effective_pupil_sampling_mode,
+            "gridSize": grid_size,
+            "hitCount": hit_count,
+            "sampleCount": sample_count,
+            "chiefImageLocalPoint": chief_image_local_point,
+            "warning": sparse_entrance_warning,
+        }));
+    }
     let wavefront_fit = display_fit.clone();
     let to_json_grid = |src: &[Vec<Option<f64>>]| -> Value {
         Value::Array(
@@ -13239,27 +13570,24 @@ fn run_native_opd_map_value_with_rows(
     Ok(response)
 }
 
-fn run_native_opd_map_value(req: &Value) -> Result<Value, JsValue> {
-    run_native_opd_map_value_with_rows(req, None, None)
+fn run_native_opd_map_value(req: &Value) -> Result<Value, String> {
+    run_native_opd_map_value_with_rows(req, None, None, None)
 }
 
-#[wasm_bindgen]
-pub fn run_native_opd_map_wasm_json(req_json: String) -> Result<JsValue, JsValue> {
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
+pub fn run_native_opd_map_wasm_json(req_json: String) -> Result<KernelValue, KernelError> {
     let req: Value = serde_json::from_str(&req_json)
-        .map_err(|e| JsValue::from_str(&format!("invalid request json: {}", e)))?;
-    let response = run_native_opd_map_value(&req)?;
-    let serializer = serde_wasm_bindgen::Serializer::json_compatible();
-    response
-        .serialize(&serializer)
-        .map_err(|e| JsValue::from_str(&format!("serialize error: {}", e)))
+        .map_err(|e| wire::error(&format!("invalid request json: {}", e)))?;
+    let response = run_native_opd_map_value(&req).map_err(|message| wire::error(&message))?;
+    wire::object(&response)
 }
 
-#[wasm_bindgen]
-pub fn run_native_opd_rms_waves_wasm_json(req_json: String) -> Result<JsValue, JsValue> {
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
+pub fn run_native_opd_rms_waves_wasm_json(req_json: String) -> Result<KernelValue, KernelError> {
     let map_value = run_native_opd_map_wasm_json(req_json)?;
-    let map_response: NativeOpdMapWasmResponseForScalar = serde_wasm_bindgen::from_value(map_value)
+    let map_response: NativeOpdMapWasmResponseForScalar = wire::from_value(map_value)
         .map_err(|e| {
-            JsValue::from_str(&format!(
+            wire::error(&format!(
                 "run_native_opd_rms_waves_wasm_json: decode error: {}",
                 e
             ))
@@ -13268,11 +13596,10 @@ pub fn run_native_opd_rms_waves_wasm_json(req_json: String) -> Result<JsValue, J
         compute_finite_opd_grid_rms_waves(
             &map_response.display_opd_grid, map_response.reference_mode == "optalix-direct",
         ).ok_or_else(|| {
-            JsValue::from_str("run_native_opd_rms_waves_wasm_json: no finite OPD samples")
+            wire::error("run_native_opd_rms_waves_wasm_json: no finite OPD samples")
         })?;
 
-    let serializer = serde_wasm_bindgen::Serializer::json_compatible();
-    serde_json::json!({
+    wire::object(&serde_json::json!({
         "backend": format!("{}+scalar-rms", map_response.backend),
         "chiefReferenceMode": map_response.chief_reference_mode,
         "transmittedPupilCenterUv": map_response.transmitted_pupil_center_uv,
@@ -13312,26 +13639,19 @@ pub fn run_native_opd_rms_waves_wasm_json(req_json: String) -> Result<JsValue, J
         "exitPupilCenter": map_response.exit_pupil_center,
         "rmsWaves": rms_waves,
         "message": format!("{} [native scalar RMS]", map_response.message),
-    })
-    .serialize(&serializer)
-    .map_err(|e| {
-        JsValue::from_str(&format!(
-            "run_native_opd_rms_waves_wasm_json: serialize error: {}",
-            e
-        ))
-    })
+    }))
 }
 
-#[wasm_bindgen]
-pub fn run_native_chief_ray_angle_wasm_json(req_json: String) -> Result<JsValue, JsValue> {
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
+pub fn run_native_chief_ray_angle_wasm_json(req_json: String) -> Result<KernelValue, KernelError> {
     let req: Value = serde_json::from_str(&req_json).map_err(|e| {
-        JsValue::from_str(&format!(
+        wire::error(&format!(
             "run_native_chief_ray_angle_wasm_json: invalid request json: {}",
             e
         ))
     })?;
     let req_obj = req.as_object().ok_or_else(|| {
-        JsValue::from_str("run_native_chief_ray_angle_wasm_json: request must be an object")
+        wire::error("run_native_chief_ray_angle_wasm_json: request must be an object")
     })?;
 
     let optical_system_rows = req_obj
@@ -13339,10 +13659,10 @@ pub fn run_native_chief_ray_angle_wasm_json(req_json: String) -> Result<JsValue,
         .and_then(|v| v.as_array())
         .cloned()
         .ok_or_else(|| {
-            JsValue::from_str("run_native_chief_ray_angle_wasm_json: opticalSystemRows is required")
+            wire::error("run_native_chief_ray_angle_wasm_json: opticalSystemRows is required")
         })?;
     if optical_system_rows.is_empty() {
-        return Err(JsValue::from_str(
+        return Err(wire::error(
             "run_native_chief_ray_angle_wasm_json: opticalSystemRows is empty",
         ));
     }
@@ -13358,7 +13678,7 @@ pub fn run_native_chief_ray_angle_wasm_json(req_json: String) -> Result<JsValue,
         .cloned()
         .unwrap_or_default();
     if object_rows.is_empty() {
-        return Err(JsValue::from_str(
+        return Err(wire::error(
             "run_native_chief_ray_angle_wasm_json: objectRows is empty",
         ));
     }
@@ -13369,36 +13689,28 @@ pub fn run_native_chief_ray_angle_wasm_json(req_json: String) -> Result<JsValue,
         &object_rows,
     )
     .ok_or_else(|| {
-        JsValue::from_str(
+        wire::error(
             "run_native_chief_ray_angle_wasm_json: chief ray angle calculation failed",
         )
     })?;
 
-    let serializer = serde_wasm_bindgen::Serializer::json_compatible();
-    serde_json::json!({
+    wire::object(&serde_json::json!({
         "backend": "web-rust-wasm",
         "chiefRayAngleDeg": angle_deg,
         "message": "Computed via Web Rust/WASM chief ray angle API",
-    })
-    .serialize(&serializer)
-    .map_err(|e| {
-        JsValue::from_str(&format!(
-            "run_native_chief_ray_angle_wasm_json: serialize error: {}",
-            e
-        ))
-    })
+    }))
 }
 
-#[wasm_bindgen]
-pub fn run_native_paraxial_metrics_wasm_json(req_json: String) -> Result<JsValue, JsValue> {
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
+pub fn run_native_paraxial_metrics_wasm_json(req_json: String) -> Result<KernelValue, KernelError> {
     let req: Value = serde_json::from_str(&req_json).map_err(|e| {
-        JsValue::from_str(&format!(
+        wire::error(&format!(
             "run_native_paraxial_metrics_wasm_json: invalid request json: {}",
             e
         ))
     })?;
     let req_obj = req.as_object().ok_or_else(|| {
-        JsValue::from_str("run_native_paraxial_metrics_wasm_json: request must be an object")
+        wire::error("run_native_paraxial_metrics_wasm_json: request must be an object")
     })?;
 
     let optical_system_rows = req_obj
@@ -13406,12 +13718,12 @@ pub fn run_native_paraxial_metrics_wasm_json(req_json: String) -> Result<JsValue
         .and_then(|v| v.as_array())
         .cloned()
         .ok_or_else(|| {
-            JsValue::from_str(
+            wire::error(
                 "run_native_paraxial_metrics_wasm_json: opticalSystemRows is required",
             )
         })?;
     if optical_system_rows.is_empty() {
-        return Err(JsValue::from_str(
+        return Err(wire::error(
             "run_native_paraxial_metrics_wasm_json: opticalSystemRows is empty",
         ));
     }
@@ -13430,31 +13742,23 @@ pub fn run_native_paraxial_metrics_wasm_json(req_json: String) -> Result<JsValue
     let metrics =
         compute_native_paraxial_metrics_wasm(&optical_system_rows, &source_rows, &object_rows);
 
-    let serializer = serde_wasm_bindgen::Serializer::json_compatible();
-    serde_json::json!({
+    wire::object(&serde_json::json!({
         "backend": "web-rust-wasm",
         "metrics": metrics,
         "message": "Computed via Web Rust/WASM paraxial metrics API",
-    })
-    .serialize(&serializer)
-    .map_err(|e| {
-        JsValue::from_str(&format!(
-            "run_native_paraxial_metrics_wasm_json: serialize error: {}",
-            e
-        ))
-    })
+    }))
 }
 
-#[wasm_bindgen]
-pub fn run_native_seidel_wasm_json(req_json: String) -> Result<JsValue, JsValue> {
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
+pub fn run_native_seidel_wasm_json(req_json: String) -> Result<KernelValue, KernelError> {
     let req: Value = serde_json::from_str(&req_json).map_err(|e| {
-        JsValue::from_str(&format!(
+        wire::error(&format!(
             "run_native_seidel_wasm_json: invalid request json: {}",
             e
         ))
     })?;
     let req_obj = req.as_object().ok_or_else(|| {
-        JsValue::from_str("run_native_seidel_wasm_json: request must be an object")
+        wire::error("run_native_seidel_wasm_json: request must be an object")
     })?;
 
     let optical_system_rows = req_obj
@@ -13462,10 +13766,10 @@ pub fn run_native_seidel_wasm_json(req_json: String) -> Result<JsValue, JsValue>
         .and_then(|v| v.as_array())
         .cloned()
         .ok_or_else(|| {
-            JsValue::from_str("run_native_seidel_wasm_json: opticalSystemRows is required")
+            wire::error("run_native_seidel_wasm_json: opticalSystemRows is required")
         })?;
     if optical_system_rows.is_empty() {
-        return Err(JsValue::from_str(
+        return Err(wire::error(
             "run_native_seidel_wasm_json: opticalSystemRows is empty",
         ));
     }
@@ -13514,60 +13818,44 @@ pub fn run_native_seidel_wasm_json(req_json: String) -> Result<JsValue, JsValue>
     );
     let _ = object_rows;
 
-    let serializer = serde_wasm_bindgen::Serializer::json_compatible();
-    serde_json::json!({
+    wire::object(&serde_json::json!({
         "backend": "web-rust-wasm",
         "totals": totals,
         "surfaceCoefficients": surface_coefficients,
         "stopSurfaceIndex": stop_surface_index,
         "wavelengthUm": wavelength_um,
         "message": "Computed via Web Rust/WASM Seidel API",
-    })
-    .serialize(&serializer)
-    .map_err(|e| {
-        JsValue::from_str(&format!(
-            "run_native_seidel_wasm_json: serialize error: {}",
-            e
-        ))
-    })
+    }))
 }
 
-#[wasm_bindgen]
-pub fn compute_native_opd_grid_rms_waves_wasm_json(req_json: String) -> Result<JsValue, JsValue> {
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
+pub fn compute_native_opd_grid_rms_waves_wasm_json(req_json: String) -> Result<KernelValue, KernelError> {
     let req: NativeOpdGridScalarRmsRequest = serde_json::from_str(&req_json).map_err(|e| {
-        JsValue::from_str(&format!(
+        wire::error(&format!(
             "compute_native_opd_grid_rms_waves_wasm_json: JSON parse: {}",
             e
         ))
     })?;
     let rms_waves = compute_finite_opd_grid_rms_waves(&req.display_opd_grid, false).ok_or_else(|| {
-        JsValue::from_str("compute_native_opd_grid_rms_waves_wasm_json: no finite OPD samples")
+        wire::error("compute_native_opd_grid_rms_waves_wasm_json: no finite OPD samples")
     })?;
 
-    let serializer = serde_wasm_bindgen::Serializer::json_compatible();
-    serde_json::json!({
+    wire::object(&serde_json::json!({
         "backend": "rust-wasm-grid-scalar-rms",
         "rmsWaves": rms_waves,
-    })
-    .serialize(&serializer)
-    .map_err(|e| {
-        JsValue::from_str(&format!(
-            "compute_native_opd_grid_rms_waves_wasm_json: serialize error: {}",
-            e
-        ))
-    })
+    }))
 }
 
-#[wasm_bindgen]
-pub fn run_native_distortion_wasm_json(req_json: String) -> Result<JsValue, JsValue> {
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
+pub fn run_native_distortion_wasm_json(req_json: String) -> Result<KernelValue, KernelError> {
     let req: Value = serde_json::from_str(&req_json).map_err(|e| {
-        JsValue::from_str(&format!(
+        wire::error(&format!(
             "run_native_distortion_wasm_json: JSON parse: {}",
             e
         ))
     })?;
     let req_obj = req.as_object().ok_or_else(|| {
-        JsValue::from_str("run_native_distortion_wasm_json: request must be an object")
+        wire::error("run_native_distortion_wasm_json: request must be an object")
     })?;
 
     let rows_raw = req_obj
@@ -13575,10 +13863,10 @@ pub fn run_native_distortion_wasm_json(req_json: String) -> Result<JsValue, JsVa
         .and_then(|v| v.as_array())
         .cloned()
         .ok_or_else(|| {
-            JsValue::from_str("run_native_distortion_wasm_json: opticalSystemRows is required")
+            wire::error("run_native_distortion_wasm_json: opticalSystemRows is required")
         })?;
     if rows_raw.is_empty() {
-        return Err(JsValue::from_str(
+        return Err(wire::error(
             "run_native_distortion_wasm_json: opticalSystemRows is empty",
         ));
     }
@@ -13595,7 +13883,7 @@ pub fn run_native_distortion_wasm_json(req_json: String) -> Result<JsValue, JsVa
         })
         .unwrap_or_default();
     if field_samples.is_empty() {
-        return Err(JsValue::from_str(
+        return Err(wire::error(
             "run_native_distortion_wasm_json: fieldSamples is empty",
         ));
     }
@@ -13644,7 +13932,7 @@ pub fn run_native_distortion_wasm_json(req_json: String) -> Result<JsValue, JsVa
         .filter(|s| s == "chief-ray" || s == "spot-gravity")
         .unwrap_or_else(|| "chief-ray".to_string());
     if distortion_metric == "spot-gravity" {
-        return Err(JsValue::from_str(
+        return Err(wire::error(
             "run_native_distortion_wasm_json: spot-gravity is not supported in direct API; use spot fallback",
         ));
     }
@@ -13676,7 +13964,7 @@ pub fn run_native_distortion_wasm_json(req_json: String) -> Result<JsValue, JsVa
         .map(|t| t.focal_length_mm)
         .filter(|v| v.is_finite() && v.abs() > 1e-12);
     let focal_length = paraxial_focal_length.ok_or_else(|| {
-        JsValue::from_str(
+        wire::error(
             "run_native_distortion_wasm_json: failed to resolve paraxial focal length",
         )
     })?;
@@ -13764,13 +14052,7 @@ pub fn run_native_distortion_wasm_json(req_json: String) -> Result<JsValue, JsVa
         "message": "Computed via Rust-WASM native distortion API"
     });
 
-    let serializer = serde_wasm_bindgen::Serializer::json_compatible();
-    response.serialize(&serializer).map_err(|e| {
-        JsValue::from_str(&format!(
-            "run_native_distortion_wasm_json: serialize error: {}",
-            e
-        ))
-    })
+    wire::object(&response)
 }
 
 #[wasm_bindgen]
@@ -14023,7 +14305,8 @@ pub fn solve_ray_origins_to_stop_points_with_meta_batch(
  * Output: real_out[rows*cols], imag_out[rows*cols]
  * Returns: metadata JSON with timing info
  */
-#[wasm_bindgen]
+#[cfg(target_arch = "wasm32")]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub fn fft_2d_forward(
     real_ptr: u32,
     imag_ptr: u32,
@@ -14031,7 +14314,7 @@ pub fn fft_2d_forward(
     cols: u32,
     real_out_ptr: u32,
     imag_out_ptr: u32,
-) -> Result<JsValue, JsValue> {
+) -> Result<KernelValue, KernelError> {
     use num_complex::Complex;
     use rustfft::num_traits::Zero;
     use rustfft::FftPlanner;
@@ -14112,20 +14395,21 @@ pub fn fft_2d_forward(
         }
     }
 
-    serde_wasm_bindgen::to_value(&serde_json::json!({
+    wire::to_value(&serde_json::json!({
         "status": "fft_complete",
         "rows": rows,
         "cols": cols,
         "timeMs": elapsed_ms,
         "method": "rustfft"
     }))
-    .map_err(|err| JsValue::from_str(&format!("serialize error: {}", err)))
+    .map_err(|err| wire::error(&format!("serialize error: {}", err)))
 }
 
 /**
  * 2D Inverse FFT (IFFT)
  */
-#[wasm_bindgen]
+#[cfg(target_arch = "wasm32")]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub fn fft_2d_inverse(
     real_ptr: u32,
     imag_ptr: u32,
@@ -14133,7 +14417,7 @@ pub fn fft_2d_inverse(
     cols: u32,
     real_out_ptr: u32,
     imag_out_ptr: u32,
-) -> Result<JsValue, JsValue> {
+) -> Result<KernelValue, KernelError> {
     use num_complex::Complex;
     use rustfft::num_traits::Zero;
     use rustfft::FftPlanner;
@@ -14215,14 +14499,14 @@ pub fn fft_2d_inverse(
         }
     }
 
-    serde_wasm_bindgen::to_value(&serde_json::json!({
+    wire::to_value(&serde_json::json!({
         "status": "ifft_complete",
         "rows": rows,
         "cols": cols,
         "timeMs": elapsed_ms,
         "method": "rustfft"
     }))
-    .map_err(|err| JsValue::from_str(&format!("serialize error: {}", err)))
+    .map_err(|err| wire::error(&format!("serialize error: {}", err)))
 }
 
 fn solve_linear_system_internal(a_flat: &[f64], n: usize, b: &[f64]) -> Option<Vec<f64>> {
@@ -14713,26 +14997,26 @@ fn optimize_one_iteration_core(
     ))
 }
 
-#[wasm_bindgen]
-pub fn optimize_system_in_wasm(payload_json: String) -> Result<String, JsValue> {
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
+pub fn optimize_system_in_wasm(payload_json: String) -> Result<String, KernelError> {
     let payload: Value = serde_json::from_str(&payload_json)
-        .map_err(|e| JsValue::from_str(&format!("Invalid payload JSON: {e}")))?;
+        .map_err(|e| wire::error(&format!("Invalid payload JSON: {e}")))?;
 
     let x_vals = payload
         .get("x")
         .and_then(|v| v.as_array())
-        .ok_or_else(|| JsValue::from_str("payload.x must be an array"))?;
+        .ok_or_else(|| wire::error("payload.x must be an array"))?;
     let n = x_vals.len();
     if n == 0 {
-        return Err(JsValue::from_str("payload.x must not be empty"));
+        return Err(wire::error("payload.x must not be empty"));
     }
 
     let mut x = vec![0.0_f64; n];
     for i in 0..n {
         let v = value_to_f64(&x_vals[i])
-            .ok_or_else(|| JsValue::from_str("payload.x contains non-finite values"))?;
+            .ok_or_else(|| wire::error("payload.x contains non-finite values"))?;
         if !v.is_finite() {
-            return Err(JsValue::from_str("payload.x contains non-finite values"));
+            return Err(wire::error("payload.x contains non-finite values"));
         }
         x[i] = v;
     }
@@ -14740,18 +15024,18 @@ pub fn optimize_system_in_wasm(payload_json: String) -> Result<String, JsValue> 
     let steps_vals = payload
         .get("steps")
         .and_then(|v| v.as_array())
-        .ok_or_else(|| JsValue::from_str("payload.steps must be an array"))?;
+        .ok_or_else(|| wire::error("payload.steps must be an array"))?;
     if steps_vals.len() != n {
-        return Err(JsValue::from_str(
+        return Err(wire::error(
             "payload.steps length must match payload.x length",
         ));
     }
     let mut steps = vec![0.0_f64; n];
     for i in 0..n {
         let h = value_to_f64(&steps_vals[i])
-            .ok_or_else(|| JsValue::from_str("payload.steps contains invalid values"))?;
+            .ok_or_else(|| wire::error("payload.steps contains invalid values"))?;
         if !h.is_finite() || h == 0.0 {
-            return Err(JsValue::from_str(
+            return Err(wire::error(
                 "payload.steps contains zero/non-finite values",
             ));
         }
@@ -14761,18 +15045,18 @@ pub fn optimize_system_in_wasm(payload_json: String) -> Result<String, JsValue> 
     let r0_vals = payload
         .get("residual0")
         .and_then(|v| v.as_array())
-        .ok_or_else(|| JsValue::from_str("payload.residual0 must be an array"))?;
+        .ok_or_else(|| wire::error("payload.residual0 must be an array"))?;
     let m = r0_vals.len();
     if m == 0 {
-        return Err(JsValue::from_str("payload.residual0 must not be empty"));
+        return Err(wire::error("payload.residual0 must not be empty"));
     }
 
     let mut r0 = vec![0.0_f64; m];
     for i in 0..m {
         let v = value_to_f64(&r0_vals[i])
-            .ok_or_else(|| JsValue::from_str("payload.residual0 contains invalid values"))?;
+            .ok_or_else(|| wire::error("payload.residual0 contains invalid values"))?;
         if !v.is_finite() {
-            return Err(JsValue::from_str(
+            return Err(wire::error(
                 "payload.residual0 contains non-finite values",
             ));
         }
@@ -14783,10 +15067,10 @@ pub fn optimize_system_in_wasm(payload_json: String) -> Result<String, JsValue> 
         .get("residualsPerturbed")
         .and_then(|v| v.as_array())
         .ok_or_else(|| {
-            JsValue::from_str("payload.residualsPerturbed must be an array of arrays")
+            wire::error("payload.residualsPerturbed must be an array of arrays")
         })?;
     if r1_cols.len() != n {
-        return Err(JsValue::from_str(
+        return Err(wire::error(
             "payload.residualsPerturbed column count must match variable count",
         ));
     }
@@ -14794,20 +15078,20 @@ pub fn optimize_system_in_wasm(payload_json: String) -> Result<String, JsValue> 
     let mut r_batches = vec![0.0_f64; m * n];
     for col in 0..n {
         let col_arr = r1_cols[col].as_array().ok_or_else(|| {
-            JsValue::from_str("payload.residualsPerturbed contains a non-array column")
+            wire::error("payload.residualsPerturbed contains a non-array column")
         })?;
         if col_arr.len() < m {
-            return Err(JsValue::from_str(
+            return Err(wire::error(
                 "payload.residualsPerturbed column length is smaller than residual0 length",
             ));
         }
         let base = col * m;
         for row in 0..m {
             let v = value_to_f64(&col_arr[row]).ok_or_else(|| {
-                JsValue::from_str("payload.residualsPerturbed contains invalid values")
+                wire::error("payload.residualsPerturbed contains invalid values")
             })?;
             if !v.is_finite() {
-                return Err(JsValue::from_str(
+                return Err(wire::error(
                     "payload.residualsPerturbed contains non-finite values",
                 ));
             }
@@ -14846,7 +15130,7 @@ pub fn optimize_system_in_wasm(payload_json: String) -> Result<String, JsValue> 
             trust_radius,
             Some(&var_scales),
         )
-        .map_err(|err| JsValue::from_str(err))?;
+        .map_err(|err| wire::error(err))?;
 
     Ok(serde_json::to_string(&serde_json::json!({
         "ok": true,
@@ -14858,9 +15142,10 @@ pub fn optimize_system_in_wasm(payload_json: String) -> Result<String, JsValue> 
         "usedDamping": damping,
         "usedTrustRegionRadius": trust_radius
     }))
-    .map_err(|err| JsValue::from_str(&format!("serialize error: {}", err)))?)
+    .map_err(|err| wire::error(&format!("serialize error: {}", err)))?)
 }
 
+#[cfg(target_arch = "wasm32")]
 #[wasm_bindgen]
 pub fn optimize_one_iter_from_buffers(
     x_ptr: u32,
@@ -14954,6 +15239,7 @@ pub fn optimize_one_iter_from_buffers(
     }
 }
 
+#[cfg(target_arch = "wasm32")]
 #[wasm_bindgen]
 pub fn malloc(size: usize) -> usize {
     let mut buffer = Vec::<u8>::with_capacity(size);
@@ -14962,6 +15248,7 @@ pub fn malloc(size: usize) -> usize {
     ptr as usize
 }
 
+#[cfg(target_arch = "wasm32")]
 #[wasm_bindgen]
 pub fn free(ptr: usize, size: usize) {
     if ptr == 0 || size == 0 {
@@ -15178,6 +15465,7 @@ pub fn solve_qp_subproblem_kkt_equality(
 ///   f(x + alpha * p) <= f0 + c1 * alpha * (grad0^T p)
 ///
 /// Returns accepted alpha, or 0.0 on failure.
+#[cfg(target_arch = "wasm32")]
 #[wasm_bindgen]
 pub fn backtracking_line_search_armijo(
     x: &[f64],
@@ -15771,22 +16059,22 @@ fn lca_fill_missing_linear_rust(field_values: &[f64], values: &mut [Option<f64>]
     }
 }
 
-#[wasm_bindgen]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub fn compute_lca_series_from_image_heights(
     field_values: &[f64],
     wavelengths: &[f64],
     reference_wavelength: f64,
     image_heights_flat: &[f64],
-) -> Result<JsValue, JsValue> {
+) -> Result<KernelValue, KernelError> {
     let field_len = field_values.len();
     let wl_len = wavelengths.len();
     if field_len == 0 || wl_len == 0 {
-        return Err(JsValue::from_str(
+        return Err(wire::error(
             "compute_lca_series_from_image_heights: empty fields or wavelengths",
         ));
     }
     if image_heights_flat.len() != field_len * wl_len {
-        return Err(JsValue::from_str(
+        return Err(wire::error(
             "compute_lca_series_from_image_heights: image_heights_flat length mismatch",
         ));
     }
@@ -15795,7 +16083,7 @@ pub fn compute_lca_series_from_image_heights(
         .iter()
         .position(|w| (*w - reference_wavelength).abs() < 1e-9)
         .ok_or_else(|| {
-            JsValue::from_str(
+            wire::error(
                 "compute_lca_series_from_image_heights: reference wavelength not found",
             )
         })?;
@@ -15852,11 +16140,11 @@ pub fn compute_lca_series_from_image_heights(
         }));
     }
 
-    serde_wasm_bindgen::to_value(&serde_json::json!({
+    wire::to_value(&serde_json::json!({
         "referenceWavelength": reference_wavelength,
         "dataByWavelength": data_by_wavelength,
     }))
-    .map_err(|err| JsValue::from_str(&format!("serialize error: {}", err)))
+    .map_err(|err| wire::error(&format!("serialize error: {}", err)))
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -15864,7 +16152,7 @@ pub fn compute_lca_series_from_image_heights(
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// Internal 2D forward FFT on Vec<Vec<f64>> (in-place style via clone).
-fn fft2d_forward_internal(
+pub fn fft2d_forward_internal(
     real: &[Vec<f64>],
     imag: &[Vec<f64>],
 ) -> Result<(Vec<Vec<f64>>, Vec<Vec<f64>>), String> {
@@ -15876,10 +16164,12 @@ fn fft2d_forward_internal(
         return Err("fft2d_forward_internal: empty input".to_string());
     }
     let m = real[0].len();
-    if imag.len() != n {
+    if m == 0 || imag.len() != n {
         return Err("fft2d_forward_internal: real/imag height mismatch".to_string());
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(field) = accelerator::try_fft(real, imag) { return Ok(field); }
     let mut data: Vec<Complex<f64>> = Vec::with_capacity(n * m);
     for y in 0..n {
         if real[y].len() != m || imag[y].len() != m {
@@ -15894,34 +16184,25 @@ fn fft2d_forward_internal(
 
     // Row-wise FFT
     let row_fft = planner.plan_fft_forward(m);
-    for row in 0..n {
-        let start = row * m;
-        row_fft.process(&mut data[start..start + m]);
-    }
+    let enough = if n*m >= 65536 { 16 } else { usize::MAX };
+    parallel::records(&mut data, m, enough, |_, row| row_fft.process(row));
 
     // Transpose
     let mut transposed = vec![Complex::new(0.0, 0.0); n * m];
-    for i in 0..n {
-        for j in 0..m {
-            transposed[j * n + i] = data[i * m + j];
-        }
-    }
+    parallel::records(&mut transposed, n, enough, |j, column| {
+        for i in 0..n { column[i] = data[i * m + j]; }
+    });
     data = transposed;
 
     // Column-wise FFT (on transposed data)
     let col_fft = planner.plan_fft_forward(n);
-    for col in 0..m {
-        let start = col * n;
-        col_fft.process(&mut data[start..start + n]);
-    }
+    parallel::records(&mut data, n, enough, |_, column| col_fft.process(column));
 
     // Transpose back
     let mut result = vec![Complex::new(0.0, 0.0); n * m];
-    for i in 0..m {
-        for j in 0..n {
-            result[j * m + i] = data[i * n + j];
-        }
-    }
+    parallel::records(&mut result, m, enough, |j, row| {
+        for i in 0..m { row[i] = data[i * n + j]; }
+    });
 
     let mut out_real = vec![vec![0.0_f64; m]; n];
     let mut out_imag = vec![vec![0.0_f64; m]; n];
@@ -16411,7 +16692,26 @@ fn tent_blur_oriented(grid: &mut Vec<Vec<f64>>, radius_pixels: f64, axis_x: f64,
     }
 }
 
-fn fwhm_profile_pixels(profile: &[f64], center: usize) -> f64 {
+/// Return the first peak in row order when peaks tie to FP64 rounding.
+/// Symmetric, badly defocused pupils may have many such maxima. Cutting
+/// X/Y through different maxima changes the width even for identical images.
+/// Normalize intensity using the actual maximum, never the tie threshold.
+pub fn psf_peak(data: &[Vec<f64>]) -> Option<(usize, usize, f64)> {
+    let w = data.first()?.len();
+    if w == 0 || data.iter().any(|row| row.len() != w) {
+        return None;
+    }
+    let peak = data.iter().flatten().copied().filter(|v| v.is_finite()).reduce(f64::max)?;
+    let threshold = peak - 1e-12 * peak.abs();
+    data.iter().enumerate().find_map(|(y, row)| {
+        row.iter().position(|v| v.is_finite() && *v >= threshold)
+            .map(|x| (y, x, peak))
+    })
+}
+
+/// Integer width to the first samples below half maximum. A missing
+/// crossing is clipped to the last detector sample on that side.
+pub fn fwhm_profile_pixels(profile: &[f64], center: usize) -> f64 {
     if profile.is_empty() || center >= profile.len() {
         return 0.0;
     }
@@ -16431,13 +16731,24 @@ fn fwhm_profile_pixels(profile: &[f64], center: usize) -> f64 {
     right.saturating_sub(left) as f64
 }
 
+#[test]
+fn tied_psf_peaks_keep_the_same_profile_and_a_resolvable_peak_wins() {
+    let image = vec![vec![0.0, 1.0 - 5e-14, 0.0], vec![1.0, 0.8, 0.6]];
+    assert_eq!(psf_peak(&image), Some((0, 1, 1.0)));
+    assert_eq!(psf_peak(&[vec![1.0 - 1e-9, 1.0]]), Some((0, 1, 1.0)));
+    assert_eq!(psf_peak(&[vec![f64::NAN]]), None);
+    assert_eq!(psf_peak(&[vec![0.0], vec![]]), None);
+    assert_eq!(fwhm_profile_pixels(&[0.8, 1.0, 0.7, 0.4, 0.1], 1), 3.0);
+    assert_eq!(fwhm_profile_pixels(&[0.0, 0.0], 1), 0.0);
+}
+
 fn run_hybrid_geometric_psf_value(
     req: &Value,
     raw_opd_grid: &[Vec<Option<f64>>],
     hit_x_grid: Option<&[Vec<Option<f64>>]>,
     hit_y_grid: Option<&[Vec<Option<f64>>]>,
     requested_pixel_size_um: f64,
-) -> Result<Value, JsValue> {
+) -> Result<Value, KernelError> {
     let grid_size = raw_opd_grid.len();
     let output_size = req
         .get("hybridOutputSize")
@@ -16471,7 +16782,7 @@ fn run_hybrid_geometric_psf_value(
         }
     }
     if hits.len() < 3 {
-        return Err(JsValue::from_str(
+        return Err(wire::error(
             "run_native_psf_from_opd_wasm_json: hybrid mode has too few detector hits",
         ));
     }
@@ -16549,20 +16860,9 @@ fn run_hybrid_geometric_psf_value(
         diffraction_fwhm_x_um * sigma_scale / pixel_size_um,
         diffraction_fwhm_y_um * sigma_scale / pixel_size_um,
     );
-    let mut peak = 0.0_f64;
-    let mut peak_x = output_size / 2;
-    let mut peak_y = output_size / 2;
-    let mut energy = 0.0_f64;
-    for (y, row) in image.iter().enumerate() {
-        for (x, value) in row.iter().enumerate() {
-            energy += *value;
-            if *value > peak {
-                peak = *value;
-                peak_x = x;
-                peak_y = y;
-            }
-        }
-    }
+    let (peak_y, peak_x, peak) = psf_peak(&image)
+        .unwrap_or((output_size / 2, output_size / 2, 0.0));
+    let energy: f64 = image.iter().flatten().sum();
     if peak > 0.0 {
         for row in &mut image {
             for value in row {
@@ -16627,7 +16927,7 @@ fn run_hybrid_geometric_psf_value(
 /// }
 /// ```
 /// Output JSON: `{ backend, gridSize, fftSize, psfData: number[][], message }`
-fn run_native_psf_from_opd_value(req: &Value) -> Result<Value, JsValue> {
+fn run_native_psf_from_opd_value(req: &Value) -> Result<Value, KernelError> {
     use std::f64::consts::PI;
 
     // ── Extract inputs ────────────────────────────────────────────────────────
@@ -16635,7 +16935,7 @@ fn run_native_psf_from_opd_value(req: &Value) -> Result<Value, JsValue> {
         .get("rawOpdGrid")
         .and_then(|v| v.as_array())
         .ok_or_else(|| {
-            JsValue::from_str("run_native_psf_from_opd_wasm_json: rawOpdGrid missing")
+            wire::error("run_native_psf_from_opd_wasm_json: rawOpdGrid missing")
         })?;
 
     let display_opd_arr = req
@@ -16648,7 +16948,7 @@ fn run_native_psf_from_opd_value(req: &Value) -> Result<Value, JsValue> {
         .and_then(|v| v.as_f64())
         .filter(|v| v.is_finite() && *v > 0.0)
         .ok_or_else(|| {
-            JsValue::from_str("run_native_psf_from_opd_wasm_json: wavelengthUm must be > 0")
+            wire::error("run_native_psf_from_opd_wasm_json: wavelengthUm must be > 0")
         })?;
 
     let pixel_size_um = req
@@ -16666,13 +16966,13 @@ fn run_native_psf_from_opd_value(req: &Value) -> Result<Value, JsValue> {
 
     let grid_n = raw_opd_arr.len();
     if grid_n == 0 {
-        return Err(JsValue::from_str(
+        return Err(wire::error(
             "run_native_psf_from_opd_wasm_json: rawOpdGrid is empty",
         ));
     }
 
     let raw_opd_grid = parse_optional_number_grid(req, "rawOpdGrid", grid_n).ok_or_else(|| {
-        JsValue::from_str("run_native_psf_from_opd_wasm_json: rawOpdGrid must be square")
+        wire::error("run_native_psf_from_opd_wasm_json: rawOpdGrid must be square")
     })?;
     let diagnostic_opd_grid = parse_optional_number_grid(req, "displayOpdGrid", grid_n)
         .unwrap_or_else(|| raw_opd_grid.clone());
@@ -16796,7 +17096,7 @@ fn run_native_psf_from_opd_value(req: &Value) -> Result<Value, JsValue> {
     };
 
     let (fft_real, fft_imag) =
-        fft2d_forward_internal(&pad_real, &pad_imag).map_err(|e| JsValue::from_str(&e))?;
+        fft2d_forward_internal(&pad_real, &pad_imag).map_err(|e| wire::error(&e))?;
 
     // ── Intensity, normalise, fftShift ────────────────────────────────────────
     let mut intensity = vec![vec![0.0_f64; fft_size]; fft_size];
@@ -16857,43 +17157,8 @@ fn run_native_psf_from_opd_value(req: &Value) -> Result<Value, JsValue> {
     let psf = fft_shift_2d_internal(intensity);
 
     // ── Metrics: FWHM from shifted PSF profiles ───────────────────────────────
-    let (psf_peak_y, psf_peak_x) = {
-        let mut py = fft_size / 2;
-        let mut px = fft_size / 2;
-        let mut pv = 0.0_f64;
-        for y in 0..fft_size {
-            for x in 0..fft_size {
-                if psf[y][x] > pv {
-                    pv = psf[y][x];
-                    py = y;
-                    px = x;
-                }
-            }
-        }
-        (py, px)
-    };
-
-    let half_max = 0.5_f64; // PSF is normalized to 1.0 at peak
-    let fwhm_pixels = |profile: &[f64], center: usize| -> f64 {
-        if profile.is_empty() {
-            return 0.0;
-        }
-        let mut left = center;
-        let mut right = center;
-        for i in (0..=center.min(profile.len().saturating_sub(1))).rev() {
-            if profile[i] < half_max {
-                left = i;
-                break;
-            }
-        }
-        for i in center..profile.len() {
-            if profile[i] < half_max {
-                right = i;
-                break;
-            }
-        }
-        right.saturating_sub(left) as f64
-    };
+    let (psf_peak_y, psf_peak_x, _) = psf_peak(&psf)
+        .unwrap_or((fft_size / 2, fft_size / 2, 0.0));
 
     let x_profile: &[f64] = if psf_peak_y < fft_size {
         &psf[psf_peak_y]
@@ -16909,8 +17174,8 @@ fn run_native_psf_from_opd_value(req: &Value) -> Result<Value, JsValue> {
             }
         })
         .collect();
-    let fwhm_x = fwhm_pixels(x_profile, psf_peak_x) * pixel_size_um;
-    let fwhm_y = fwhm_pixels(&y_profile, psf_peak_y) * pixel_size_um;
+    let fwhm_x = fwhm_profile_pixels(x_profile, psf_peak_x) * pixel_size_um;
+    let fwhm_y = fwhm_profile_pixels(&y_profile, psf_peak_y) * pixel_size_um;
     let fwhm_avg = (fwhm_x + fwhm_y) * 0.5;
 
     let mut response = serde_json::json!({
@@ -16954,19 +17219,16 @@ fn run_native_psf_from_opd_value(req: &Value) -> Result<Value, JsValue> {
     Ok(response)
 }
 
-#[wasm_bindgen]
-pub fn run_native_psf_from_opd_wasm_json(req_json: String) -> Result<JsValue, JsValue> {
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
+pub fn run_native_psf_from_opd_wasm_json(req_json: String) -> Result<KernelValue, KernelError> {
     let req: Value = serde_json::from_str(&req_json).map_err(|e| {
-        JsValue::from_str(&format!(
+        wire::error(&format!(
             "run_native_psf_from_opd_wasm_json: JSON parse: {}",
             e
         ))
     })?;
     let response = run_native_psf_from_opd_value(&req)?;
-    let serializer = serde_wasm_bindgen::Serializer::json_compatible();
-    response
-        .serialize(&serializer)
-        .map_err(|e| JsValue::from_str(&format!("serialize error: {}", e)))
+    wire::object(&response)
 }
 
 /// Compute sagittal & tangential MTF from a (fft-shifted) PSF grid.
@@ -16990,23 +17252,23 @@ pub fn run_native_psf_from_opd_wasm_json(req_json: String) -> Result<JsValue, Js
 ///   "targetMtfTangential": number|null, "targetMtfSagittal": number|null
 /// }
 /// ```
-fn run_native_mtf_from_psf_value(req: &Value) -> Result<Value, JsValue> {
+fn run_native_mtf_from_psf_value(req: &Value) -> Result<Value, KernelError> {
     let psf_data = req
         .get("psfData")
         .and_then(|v| v.as_array())
-        .ok_or_else(|| JsValue::from_str("run_native_mtf_from_psf_wasm_json: psfData missing"))?;
+        .ok_or_else(|| wire::error("run_native_mtf_from_psf_wasm_json: psfData missing"))?;
 
     let pixel_size_um = req
         .get("pixelSizeUm")
         .and_then(|v| v.as_f64())
         .filter(|v| v.is_finite() && *v > 0.0)
         .ok_or_else(|| {
-            JsValue::from_str("run_native_mtf_from_psf_wasm_json: pixelSizeUm must be > 0")
+            wire::error("run_native_mtf_from_psf_wasm_json: pixelSizeUm must be > 0")
         })?;
 
     let n = psf_data.len();
     if n == 0 {
-        return Err(JsValue::from_str(
+        return Err(wire::error(
             "run_native_mtf_from_psf_wasm_json: psfData is empty",
         ));
     }
@@ -17119,7 +17381,7 @@ fn run_native_mtf_from_psf_value(req: &Value) -> Result<Value, JsValue> {
 
     // ── OTF = FFT(PSF) ────────────────────────────────────────────────────────
     let (otf_real, otf_imag) =
-        fft2d_forward_internal(&psf_real, &psf_imag).map_err(|e| JsValue::from_str(&e))?;
+        fft2d_forward_internal(&psf_real, &psf_imag).map_err(|e| wire::error(&e))?;
 
     let dc_re = otf_real[0][0];
     let dc_im = otf_imag[0][0];
@@ -17227,19 +17489,16 @@ fn run_native_mtf_from_psf_value(req: &Value) -> Result<Value, JsValue> {
     }))
 }
 
-#[wasm_bindgen]
-pub fn run_native_mtf_from_psf_wasm_json(req_json: String) -> Result<JsValue, JsValue> {
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
+pub fn run_native_mtf_from_psf_wasm_json(req_json: String) -> Result<KernelValue, KernelError> {
     let req: Value = serde_json::from_str(&req_json).map_err(|e| {
-        JsValue::from_str(&format!(
+        wire::error(&format!(
             "run_native_mtf_from_psf_wasm_json: JSON parse: {}",
             e
         ))
     })?;
     let response = run_native_mtf_from_psf_value(&req)?;
-    let serializer = serde_wasm_bindgen::Serializer::json_compatible();
-    response
-        .serialize(&serializer)
-        .map_err(|e| JsValue::from_str(&format!("serialize error: {}", e)))
+    wire::object(&response)
 }
 
 fn pupil_autocorrelation_fft(
@@ -17338,20 +17597,20 @@ fn sample_pupil_autocorrelation(
 
 /// Compute MTF with Malacara/Hopkins-style pupil autocorrelation directly from OPD grid.
 /// This is intended for strict Rust/WASM-only MTF in web runtime (no JS fallback).
-fn run_native_mtf_malacara_from_opd_value(req: &Value) -> Result<Value, JsValue> {
+fn run_native_mtf_malacara_from_opd_value(req: &Value) -> Result<Value, KernelError> {
     let display_opd = req
         .get("displayOpdGrid")
         .and_then(|v| v.as_array())
         .or_else(|| req.get("rawOpdGrid").and_then(|v| v.as_array()))
         .ok_or_else(|| {
-            JsValue::from_str(
+            wire::error(
                 "run_native_mtf_malacara_from_opd_wasm_json: displayOpdGrid/rawOpdGrid missing",
             )
         })?;
 
     let n = display_opd.len();
     if n < 2 {
-        return Err(JsValue::from_str(
+        return Err(wire::error(
             "run_native_mtf_malacara_from_opd_wasm_json: OPD grid must be at least 2x2",
         ));
     }
@@ -17361,7 +17620,7 @@ fn run_native_mtf_malacara_from_opd_value(req: &Value) -> Result<Value, JsValue>
         .and_then(|v| v.as_f64())
         .filter(|v| v.is_finite() && *v > 0.0)
         .ok_or_else(|| {
-            JsValue::from_str(
+            wire::error(
                 "run_native_mtf_malacara_from_opd_wasm_json: wavelengthUm must be > 0",
             )
         })?;
@@ -17371,7 +17630,7 @@ fn run_native_mtf_malacara_from_opd_value(req: &Value) -> Result<Value, JsValue>
         .and_then(|v| v.as_f64())
         .filter(|v| v.is_finite() && *v > 0.0)
         .ok_or_else(|| {
-            JsValue::from_str("run_native_mtf_malacara_from_opd_wasm_json: fNumber must be > 0")
+            wire::error("run_native_mtf_malacara_from_opd_wasm_json: fNumber must be > 0")
         })?;
 
     let pupil_range = req
@@ -17461,14 +17720,14 @@ fn run_native_mtf_malacara_from_opd_value(req: &Value) -> Result<Value, JsValue>
     }
 
     if !(denom.is_finite() && denom > 0.0) {
-        return Err(JsValue::from_str(
+        return Err(wire::error(
             "run_native_mtf_malacara_from_opd_wasm_json: no valid pupil samples",
         ));
     }
 
     let cutoff_lpmm = 1000.0 / (wavelength_um * f_number);
     if !(cutoff_lpmm.is_finite() && cutoff_lpmm > 0.0) {
-        return Err(JsValue::from_str(
+        return Err(wire::error(
             "run_native_mtf_malacara_from_opd_wasm_json: invalid diffraction cutoff",
         ));
     }
@@ -17549,6 +17808,7 @@ fn run_native_mtf_malacara_from_opd_value(req: &Value) -> Result<Value, JsValue>
         None
     };
 
+    let observed = ObservedWorkers::default();
     let compute_curve = |dxn: f64, dyn_: f64, frequencies: &[f64]| -> Vec<f64> {
         let compute_frequency = |f: f64| -> f64 {
             if f <= 1e-12 {
@@ -17668,12 +17928,13 @@ fn run_native_mtf_malacara_from_opd_value(req: &Value) -> Result<Value, JsValue>
             }
         };
 
-        #[cfg(feature = "wasm-threads")]
+        #[cfg(any(feature = "wasm-threads", feature = "native-rayon"))]
         let mut out = frequencies
             .par_iter()
+            .inspect(|_| observed.mark())
             .map(|frequency| compute_frequency(*frequency))
             .collect::<Vec<f64>>();
-        #[cfg(not(feature = "wasm-threads"))]
+        #[cfg(not(any(feature = "wasm-threads", feature = "native-rayon")))]
         let mut out = frequencies
             .iter()
             .map(|frequency| compute_frequency(*frequency))
@@ -17706,6 +17967,7 @@ fn run_native_mtf_malacara_from_opd_value(req: &Value) -> Result<Value, JsValue>
 
     Ok(serde_json::json!({
         "backend": if fft_correlation.is_some() { "web-rust-wasm-mtf-malacara-fft" } else { "web-rust-wasm-mtf-malacara-direct" },
+        "rayonWorkersObserved": observed.count(),
         "frequencyAxis": frequency_axis,
         "mtfTangential": mtf_tangential,
         "mtfSagittal": mtf_sagittal,
@@ -17719,19 +17981,16 @@ fn run_native_mtf_malacara_from_opd_value(req: &Value) -> Result<Value, JsValue>
 
 /// Compute MTF with Malacara/Hopkins-style pupil autocorrelation directly from OPD grid.
 /// This is intended for strict Rust/WASM-only MTF in web runtime (no JS fallback).
-#[wasm_bindgen]
-pub fn run_native_mtf_malacara_from_opd_wasm_json(req_json: String) -> Result<JsValue, JsValue> {
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
+pub fn run_native_mtf_malacara_from_opd_wasm_json(req_json: String) -> Result<KernelValue, KernelError> {
     let req: Value = serde_json::from_str(&req_json).map_err(|e| {
-        JsValue::from_str(&format!(
+        wire::error(&format!(
             "run_native_mtf_malacara_from_opd_wasm_json: JSON parse: {}",
             e
         ))
     })?;
     let response = run_native_mtf_malacara_from_opd_value(&req)?;
-    let serializer = serde_wasm_bindgen::Serializer::json_compatible();
-    response
-        .serialize(&serializer)
-        .map_err(|e| JsValue::from_str(&format!("serialize error: {}", e)))
+    wire::object(&response)
 }
 
 /// Batched one-shot pipeline: OPD -> PSF -> MTF in a single WASM call.
@@ -17751,10 +18010,10 @@ fn run_native_opd_psf_mtf_value_with_rows(
     req: &Value,
     normalized_optical_rows: Option<&[Value]>,
     shared_packed_meta: Option<&PackedMeta>,
-) -> Result<Value, JsValue> {
+) -> Result<Value, KernelError> {
     if req.get("physicalMtf").is_some() {
         // An invalid field is an explicit result; never retry it with a different pupil.
-        return Ok(physical_mtf::calculate(req).unwrap_or_else(|error| serde_json::json!({"error":error})));
+        return Ok(physical_mtf::calculate_point(&req["physicalMtf"], req).unwrap_or_else(|error| serde_json::json!({"error":error})));
     }
     let slim_results = req
         .get("slimResults")
@@ -17769,7 +18028,7 @@ fn run_native_opd_psf_mtf_value_with_rows(
 
     let mut opd_req = req
         .get("opdRequest")
-        .ok_or_else(|| JsValue::from_str("run_native_opd_psf_mtf_wasm_json: opdRequest missing"))?;
+        .ok_or_else(|| wire::error("run_native_opd_psf_mtf_wasm_json: opdRequest missing"))?;
     let owned_opd_req;
     if let Some(mut obj) = opd_req.as_object().cloned() {
         obj.insert("omitReferenceSphereOpdGrid".to_string(), Value::Bool(true));
@@ -17778,7 +18037,8 @@ fn run_native_opd_psf_mtf_value_with_rows(
     }
 
     let opd_json =
-        run_native_opd_map_value_with_rows(opd_req, normalized_optical_rows, shared_packed_meta)?;
+        run_native_opd_map_value_with_rows(opd_req, normalized_optical_rows, shared_packed_meta, None)
+            .map_err(|message| wire::error(&message))?;
 
     let wavelength_um = req
         .get("wavelengthUm")
@@ -17798,7 +18058,7 @@ fn run_native_opd_psf_mtf_value_with_rows(
             wavelength_um
         } else {opd_json.get("opdReferenceWavelengthUm").and_then(Value::as_f64).unwrap_or(wavelength_um)};
         let display_um:Vec<Vec<Option<f64>>> = serde_json::from_value(opd_json["displayOpdGrid"].clone())
-            .map_err(|_| JsValue::from_str("Missing wavefront in batch MTF"))?;
+            .map_err(|_| wire::error("Missing wavefront in batch MTF"))?;
         let display_um:Vec<Vec<Option<f64>>> = display_um.into_iter().map(|row|row.into_iter().map(|v|v.map(|x|x*unit)).collect()).collect();
         let mtf_req = serde_json::json!({
             "displayOpdGrid": display_um,
@@ -17904,7 +18164,7 @@ fn run_native_opd_psf_mtf_value_with_rows(
     }))
 }
 
-fn run_native_opd_psf_mtf_value(req: &Value) -> Result<Value, JsValue> {
+fn run_native_opd_psf_mtf_value(req: &Value) -> Result<Value, KernelError> {
     run_native_opd_psf_mtf_value_with_rows(req, None, None)
 }
 
@@ -17938,22 +18198,16 @@ fn clone_optical_rows_with_defocus(rows: &[Value], defocus_mm: f64) -> Vec<Value
     cloned
 }
 
-#[wasm_bindgen]
-pub fn run_native_opd_psf_mtf_wasm_json(req_json: String) -> Result<JsValue, JsValue> {
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
+pub fn run_native_opd_psf_mtf_wasm_json(req_json: String) -> Result<KernelValue, KernelError> {
     let req: Value = serde_json::from_str(&req_json).map_err(|e| {
-        JsValue::from_str(&format!(
+        wire::error(&format!(
             "run_native_opd_psf_mtf_wasm_json: JSON parse: {}",
             e
         ))
     })?;
     let response = run_native_opd_psf_mtf_value(&req)?;
-    let serializer = serde_wasm_bindgen::Serializer::json_compatible();
-    response.serialize(&serializer).map_err(|e| {
-        JsValue::from_str(&format!(
-            "run_native_opd_psf_mtf_wasm_json: serialize error: {}",
-            e
-        ))
-    })
+    wire::object(&response)
 }
 
 /// Batch multiple OPD+PSF+MTF jobs in a single JS→WASM call.
@@ -17964,10 +18218,10 @@ pub fn run_native_opd_psf_mtf_wasm_json(req_json: String) -> Result<JsValue, JsV
 ///   "jobs": [ { ... run_native_opd_psf_mtf_wasm_json request ... } ]
 /// }
 /// ```
-#[wasm_bindgen]
-pub fn run_native_opd_psf_mtf_batch_wasm_json(req_json: String) -> Result<JsValue, JsValue> {
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
+pub fn run_native_opd_psf_mtf_batch_wasm_json(req_json: String) -> Result<KernelValue, KernelError> {
     let req: Value = serde_json::from_str(&req_json).map_err(|e| {
-        JsValue::from_str(&format!(
+        wire::error(&format!(
             "run_native_opd_psf_mtf_batch_wasm_json: JSON parse: {}",
             e
         ))
@@ -17977,7 +18231,7 @@ pub fn run_native_opd_psf_mtf_batch_wasm_json(req_json: String) -> Result<JsValu
         .get("jobs")
         .or_else(|| req.get("requests"))
         .and_then(|v| v.as_array())
-        .ok_or_else(|| JsValue::from_str("run_native_opd_psf_mtf_batch_wasm_json: jobs missing"))?;
+        .ok_or_else(|| wire::error("run_native_opd_psf_mtf_batch_wasm_json: jobs missing"))?;
     let shared = req.get("shared").and_then(|v| v.as_object());
     let shared_normalized_rows = shared
         .and_then(|obj| obj.get("opdRequest"))
@@ -18092,16 +18346,18 @@ pub fn run_native_opd_psf_mtf_batch_wasm_json(req_json: String) -> Result<JsValu
         Ok(job_result)
     };
 
-    #[cfg(feature = "wasm-threads")]
+    #[cfg(any(feature = "wasm-threads", feature = "native-rayon"))]
     let use_rayon = req
         .get("parallel")
         .and_then(Value::as_bool)
         .unwrap_or(false)
         && jobs.len() > 1;
 
-    #[cfg(feature = "wasm-threads")]
+    let observed = ObservedWorkers::default();
+    #[cfg(any(feature = "wasm-threads", feature = "native-rayon"))]
     let results: Vec<Value> = if use_rayon {
         jobs.par_iter()
+            .inspect(|_| observed.mark())
             .enumerate()
             .map(compute_job)
             .collect::<Result<Vec<_>, _>>()
@@ -18111,9 +18367,9 @@ pub fn run_native_opd_psf_mtf_batch_wasm_json(req_json: String) -> Result<JsValu
             .map(compute_job)
             .collect::<Result<Vec<_>, _>>()
     }
-    .map_err(|error| JsValue::from_str(&error))?;
+    .map_err(|error| wire::error(&error))?;
 
-    #[cfg(not(feature = "wasm-threads"))]
+    #[cfg(not(any(feature = "wasm-threads", feature = "native-rayon")))]
     let (results, packed_meta_cache_entries, packed_meta_cache_hits): (
         Vec<Value>,
         usize,
@@ -18142,7 +18398,7 @@ pub fn run_native_opd_psf_mtf_batch_wasm_json(req_json: String) -> Result<JsValu
 
             let Some(job_rows) = job_rows else {
                 results.push(
-                    compute_job((job_index, job)).map_err(|error| JsValue::from_str(&error))?,
+                    compute_job((job_index, job)).map_err(|error| wire::error(&error))?,
                 );
                 continue;
             };
@@ -18207,35 +18463,31 @@ pub fn run_native_opd_psf_mtf_batch_wasm_json(req_json: String) -> Result<JsValu
         (results, packed_meta_cache.len(), cache_hits)
     };
 
-    #[cfg(feature = "wasm-threads")]
+    #[cfg(any(feature = "wasm-threads", feature = "native-rayon"))]
     let packed_meta_cache_entries = 0usize;
-    #[cfg(feature = "wasm-threads")]
+    #[cfg(any(feature = "wasm-threads", feature = "native-rayon"))]
     let packed_meta_cache_hits = 0usize;
 
-    let serializer = serde_wasm_bindgen::Serializer::json_compatible();
-    #[cfg(feature = "wasm-threads")]
+    #[cfg(any(feature = "wasm-threads", feature = "native-rayon"))]
     let backend = if use_rayon {
         "web-rust-wasm-opd-psf-mtf-rayon"
     } else {
         "web-rust-wasm-opd-psf-mtf-multi-batch"
     };
-    #[cfg(not(feature = "wasm-threads"))]
+    #[cfg(not(any(feature = "wasm-threads", feature = "native-rayon")))]
     let backend = "web-rust-wasm-opd-psf-mtf-multi-batch";
 
-    serde_json::json!({
+    let workers_observed = results.iter().filter_map(|job| {
+        job.get("mtf")?.get("rayonWorkersObserved")?.as_u64()
+    }).fold(observed.count() as u64, u64::max);
+    wire::object(&serde_json::json!({
         "backend": backend,
         "results": results,
+        "rayonWorkersObserved": workers_observed,
         "packedMetaCacheEntries": packed_meta_cache_entries,
         "packedMetaCacheHits": packed_meta_cache_hits,
         "message": "Computed multiple OPD+PSF+MTF jobs via one WASM batch call",
-    })
-    .serialize(&serializer)
-    .map_err(|e| {
-        JsValue::from_str(&format!(
-            "run_native_opd_psf_mtf_batch_wasm_json: serialize error: {}",
-            e
-        ))
-    })
+    }))
 }
 
 #[cfg(test)]

@@ -1,4 +1,8 @@
 <h1>設計要件と評価条件</h1>
+<h2 id="touch-requirements">収差図から要件を追加する</h2>
+<p>［収差図で指定］で収差・波長・視野を選び、図をタップまたはドラッグします。青い点が現在値、十字が目標値です。座標と目標値は数値でも指定できます。［要件を追加］を押すと、等号は最適化の目的、上下限は必須制約として追加されます。</p>
+<p>縦球面収差・メリジオナルとサジタルの像面湾曲・非点収差（M − S）・横収差はµm、歪曲収差は%で指定します。視野は最大値を1とします。コマは主光線から測った正負の瞳位置でのメリジオナル横収差の平均で、高次の項を含みます。三次の評価には TOT3_COMA を使います。</p>
+<p>スマホでは［焦点距離］で現在の構成の基準波長に対する有効焦点距離の上下限をmmで指定できます。比較、重み、役割、個別の波長と視野は一覧から要件をタップして編集します。</p>
 <!-- data/table-system-requirements.ts, ui/editors/merit-function-inspector.ts -->
 <h2 id="command-example">コマンドで試す</h2>
 <!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->

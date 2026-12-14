@@ -1,0 +1,101 @@
+/* The same editor sessions stay mounted when switching pages. Never persist
+   viewport dimensions to the desktop MDI layout. */
+html[data-phone] { -webkit-text-size-adjust:100%; text-size-adjust:100%; }
+[data-phone] .win-mdi-shell {
+  height:100vh; height:100dvh; width:100%; min-width:0; min-height:0;
+  padding-inline:env(safe-area-inset-left) env(safe-area-inset-right);
+  padding-top:env(safe-area-inset-top); box-sizing:border-box;
+  --touch-line:var(--ui-line,#d4ddea);
+  --touch-select:var(--ui-selected,#e1efff);
+  --touch-ink:var(--ui-fg,#1d3654);
+}
+[data-phone] .win-mdi-shell .win-mdi-body {grid-template: minmax(0,1fr) / minmax(0,1fr);transition:none;}
+[data-phone] .win-mdi-shell :is(.win-tree-panel,.win-statusbar,.win-mdi-resizeHandle,[data-wide-menu]) {display:none;}
+[data-phone] .win-mdi-shell .win-mdi-desktop {min-width:0;overflow:hidden;}
+[data-phone] .win-mdi-desktop > .win-mdi-window {
+  display:flex;flex-direction:column;
+  inset:0!important;width:100%!important;height:100%!important;
+  min-height:0;min-width:0;max-height:none;max-width:none;
+  resize:none;border:0;border-radius:0;box-shadow:none;box-sizing:border-box;
+}
+[data-phone] .win-mdi-window[data-phone-active="false"] {visibility:hidden;pointer-events:none;}
+[data-phone] .win-mdi-window > .win-mdi-titlebar {cursor:default;flex:none;height:36px;min-height:36px;touch-action:auto;}
+[data-phone] .win-mdi-window > .win-mdi-titlebar .win-mdi-btn:nth-child(-n+2),
+[data-phone] :is(.win-mdi-window--intent,.win-mdi-window--requirements) > .win-mdi-titlebar {display:none;}
+[data-phone] .win-mdi-window > .win-mdi-titlebar .win-mdi-btn {width:44px;height:36px;}
+[data-phone] .win-mdi-window > .win-mdi-content {display:block;min-height:0;height:auto;min-width:0;flex:1;scrollbar-gutter:auto;}
+[data-phone] .win-mdi-content:has(>iframe) {overflow:hidden;}
+[data-phone] .win-mdi-content > iframe {display:block;}
+[data-phone] .win-mdi-shell .win-menubar {height:auto;min-height:42px;gap:0;padding:0 4px;min-width:0;}
+[data-phone] .win-menubar .app-shell__history {margin-inline-start:auto;padding:0;gap:0;}
+[data-phone] .win-menubar :is(.app-shell__menuItem,.app-shell__menuSummary,.app-shell__history button,.app-shell__menuPanel > .app-shell__menuAction) {
+  min-height:40px;padding-inline:9px;font-size:13px;line-height:1.25;
+}
+[data-phone] .win-menubar .app-shell__history button {min-width:40px;}
+[data-phone] .win-menubar .app-shell__menu .app-shell__menuPanel {
+  position:fixed;left:4px;top:calc(42px + env(safe-area-inset-top));min-width:min(272px,95vw);max-width:calc(100vw - 8px);
+  max-height:calc(100dvh - 52px - env(safe-area-inset-top));overflow:auto;box-sizing:border-box;
+}
+[data-phone] .win-menubar .app-shell__menu .app-shell__menuPanel > .app-shell__menuAction {white-space:normal;height:auto;overflow-wrap:anywhere;}
+.phone-nav {
+  display:grid;grid-template-columns:repeat(5,minmax(0,1fr));flex:none;
+  padding-bottom:env(safe-area-inset-bottom);border-top:1px solid var(--touch-line);background:var(--ui-panel,#fff);
+}
+.phone-nav > :is(button,label) {
+  position:relative;display:flex;align-items:center;justify-content:center;
+  padding:0 1px;min-width:0;min-height:48px;margin:0;letter-spacing:0;
+  color:var(--touch-ink);background:none;border:0;border-radius:0;
+  font:500 clamp(12px,3.4vw,14px)/1.2 var(--di-ui-font,system-ui);cursor:pointer;
+}
+.phone-nav > :is([aria-current],[data-active=true]) {
+  color:var(--ui-link,#064fbc);box-shadow:inset 0 3px currentColor;font-weight:700;
+}
+.phone-nav > [data-running=true]::after {content:'';position:absolute;top:6px;right:8px;width:6px;height:6px;border-radius:50%;background:var(--ui-link,#064fbc);}
+.phone-nav :focus-within {outline:2px solid var(--ui-link,#064fbc);outline-offset:-3px;}
+.phone-nav select {position:absolute;inset:0;margin:0;width:100%;height:100%;opacity:0;font-size:16px;cursor:pointer;}
+[data-phone] .settings-page {min-width:0;box-sizing:border-box;}
+[data-phone] .settings-page :is(.di-task-tabs button, .settings-field-row select) {min-height:38px;font-size:13px;min-width:0;}
+[data-phone] .settings-page .di-task-tabs {overflow-x:auto;}
+[data-phone] .settings-page .settings-field-row {grid-template-columns:minmax(90px,1fr) minmax(110px,1.4fr);}
+[data-phone] .settings-page .settings-field-row select {max-width:100%;}
+@media(max-height:500px) {
+  [data-phone] .phone-nav > :is(button,label) {min-height:38px;}
+}
+
+[data-phone] #design-intent-container .design-editor-tools {margin:0;min-width:0;padding:0 5px;gap:0;}
+[data-phone] #design-intent-container .design-editor-tools > button {display:none;}
+[data-phone] #design-intent-container .di-task-tabs button {font-size:13px;height:40px;min-height:40px;}
+[data-phone] #design-intent-container .di-context-strip {display:flex;flex-wrap:nowrap;gap:4px;padding:6px;min-width:0;}
+[data-phone] #design-intent-container .di-context-strip label {min-width:0;flex:1;}
+[data-phone] #design-intent-container .di-context-strip .di-picker-label,
+[data-phone] #design-intent-container .di-context-strip [data-compact] > span {display:none;}
+[data-phone] #design-intent-container .di-context-strip [data-compact]::after {content:attr(data-compact);}
+[data-phone] #design-intent-container .di-context-strip select {min-width:0;max-width:100%;flex:1;width:100%;text-overflow:ellipsis;}
+[data-phone] #design-intent-container :is(.di-context-strip, .phone-sheet-tools) :is(button,select) {height:38px;min-height:38px;margin:0;padding-inline:6px;font-size:13px;}
+[data-phone] #design-intent-container .phone-sheet-tools {display:flex;gap:8px;padding:6px;}
+[data-phone] #design-intent-container .phone-lens-sheet {width:100%;margin:0;table-layout:fixed;border-collapse:separate;border-spacing:0;font-size:13px;}
+.phone-lens-sheet :is(th,td) {
+  padding:0;margin:0;box-sizing:border-box;vertical-align:middle;
+  border-bottom:1px solid var(--touch-line);border-inline-end:1px solid var(--touch-line);
+}
+.phone-lens-sheet thead th {position:sticky;top:0;z-index:1;font-size:12px;text-align:center;background:var(--ui-raised,#f4f7fb);height:34px;}
+.phone-lens-sheet tr > :first-child {width:13%;text-align:center;}
+.phone-lens-sheet tr > :last-child {width:31%;border-inline-end:0;}
+.phone-lens-sheet [data-selected=true] {background:var(--touch-select);}
+[data-phone] #design-intent-container .phone-lens-sheet button {
+  position:relative;display:block;background:none;border:none;box-shadow:none;margin:0;
+  width:100%;height:100%;min-height:46px;border-radius:0;
+  color:var(--touch-ink);font:500 clamp(12px,3.4vw,15px)/1.18 var(--di-ui-font,system-ui);
+  font-variant-numeric:tabular-nums;text-align:inherit;padding:8px 5px;overflow-wrap:anywhere;white-space:normal;
+}
+.phone-lens-sheet td {text-align:right;}
+.phone-lens-sheet th small {display:block;font-size:10px;}
+.phone-lens-sheet sup {position:absolute;top:1px;right:3px;font-weight:700;font-size:10px;color:var(--ui-link,#134dae);}
+[data-phone] #design-intent-container .phone-lens-sheet button:active {background:var(--touch-select);}
+[data-phone] .lens-cell-properties {font-size:14px;}
+[data-phone] .lens-cell-properties form :is(button,input:not([type=radio]),select),
+[data-phone] .lens-range-editor :is(button,input) {min-height:40px;height:auto;}
+[data-phone] .lens-cell-properties form :is(input:not([type=radio]),select),
+[data-phone] .lens-range-editor input {font-size:16px;}
+[data-phone] .lens-cell-properties fieldset label {min-height:38px;}
+[data-phone] .lens-cell-properties :is(.win-mdi-titlebar,.win-mdi-btn) {min-height:36px;}

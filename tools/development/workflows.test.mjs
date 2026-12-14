@@ -30,7 +30,7 @@ function checkPaths(ci, pages) {
   assert.equal(publish.with.download, '${{ needs.web.outputs.download }}');
   assert.ok(pages.jobs.deploy.steps.some(s => s.run?.includes('echo "$DOWNLOAD  download.html" | sha256sum --check -')));
   const upload = web.steps.findIndex(s => s.uses?.startsWith('actions/upload-pages-artifact@'));
-  for (const check of ['verify:analysis:integrated', 'verify:optics -- --full', 'verify:browser', 'verify:offline', 'verify:local-api']) {
+  for (const check of ['verify:analysis:integrated', 'verify:optics -- --full', 'verify:browser', 'verify:offline', 'verify:local-api', 'verify:workspace-api']) {
     const index = web.steps.findIndex(s => s.run?.includes(check));
     assert.ok(index >= 0 && index < upload, check + ' must precede the upload');
   }
@@ -75,6 +75,10 @@ test('both supported desktop packages must run the same checked WASM and real We
   assert.equal(job.strategy['fail-fast'], false);
   assert.ok(!job['continue-on-error'] && !job.steps.some(s => s['continue-on-error']));
   assert.ok(job.steps.some(s => s.uses === './.github/actions/optics'));
+  const install = job.steps.findIndex(s => s.run?.includes('npm ci'));
+  const browser = job.steps.findIndex(s => !s.if && s.run?.includes('playwright install --only-shell chromium'));
+  assert.ok(install >= 0 && install < browser);
+  assert.ok(browser < job.steps.findIndex(s => s.run?.includes('verify:package')));
   for (const check of ['build:desktop', 'check-desktop', 'verify:desktop', 'stage-desktop.mjs', 'package:tools', 'verify:package', 'release/record.mjs']) {
     assert.ok(job.steps.some(s => !s.if && s.run?.includes(check)), check);
   }

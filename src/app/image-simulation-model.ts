@@ -679,7 +679,9 @@ export function resamplePsfToImageKernel(
   } = {},
 ): ImageSimulationKernel {
   const rows = Array.isArray(psfData) ? psfData.length : 0;
-  const columns = rows > 0 && Array.isArray(psfData[0]) ? psfData[0].length : 0;
+  // Native spectral frames use row views backed by a single FP64 IPC buffer.
+  const columns = rows > 0 && (Array.isArray(psfData[0]) || ArrayBuffer.isView(psfData[0]))
+    ? psfData[0].length : 0;
   const sourcePitch = Number(psfPixelSizeUm);
   const targetPitchX = Number(imagePixelPitchXUm);
   const targetPitchY = Number(imagePixelPitchYUm);
@@ -901,6 +903,11 @@ export async function convolveImageSpatiallyVarying(
   const Convolution = getRustRayTracingWasmSync()?.DetectorConvolution;
   const detector = Convolution ? new Convolution(width, height,
     new Uint8Array(rgba.buffer, rgba.byteOffset, rgba.byteLength)) : null;
+  const strip = detector as (typeof detector & {
+    queueTile?: (x0:number,y0:number,x1:number,y1:number,red:Float64Array,green:Float64Array,blue:Float64Array)=>void;
+    flush?: ()=>void;
+  });
+  const tile = strip?.queueTile?.bind(strip) ?? detector?.tile.bind(detector);
   const unused = new Float64Array();
   // Non-browser callers may use this model without initializing WASM.
   const pixelCount = detector ? 0 : width * height;
@@ -1005,7 +1012,7 @@ export async function convolveImageSpatiallyVarying(
         const greenKernel = channelSpecific ? blendFieldKernel(fieldKernels, xNorm, yNorm, 'greenKernel') : scalarKernel;
         const blueKernel = channelSpecific ? blendFieldKernel(fieldKernels, xNorm, yNorm, 'blueKernel') : scalarKernel;
         if (detector) {
-          detector.tile(xStart, yStart, xEnd, yEnd, packImageKernel(redKernel!),
+          tile!(xStart, yStart, xEnd, yEnd, packImageKernel(redKernel!),
             scalarKernel ? unused : packImageKernel(greenKernel!),
             scalarKernel ? unused : packImageKernel(blueKernel!));
           completedTiles++;
@@ -1060,6 +1067,7 @@ export async function convolveImageSpatiallyVarying(
         }
         completedTiles += 1;
       }
+      strip?.flush?.();
       options.onProgress?.(
         (completedTiles / Math.max(1, tileColumns * tileRows)) * 100,
         'Spatially varying PSF convolution ' + completedTiles + '/' + (tileColumns * tileRows),

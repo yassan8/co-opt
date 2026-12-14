@@ -589,53 +589,6 @@ function __coopt_pruneNearbyConnectionCornerRings(scene, expectedOrigin, toleran
     }
 }
 
-function __coopt_translateRenderableGeometry(object3d, dx, dy, dz) {
-    if (!object3d?.geometry || (!dx && !dy && !dz)) return;
-    try {
-        const posAttr = object3d.geometry.getAttribute?.('position');
-        if (!posAttr || !Number.isFinite(Number(posAttr.count)) || posAttr.count <= 0) return;
-        for (let i = 0; i < posAttr.count; i += 1) {
-            posAttr.setXYZ(
-                i,
-                (Number(posAttr.getX(i)) || 0) + dx,
-                (Number(posAttr.getY(i)) || 0) + dy,
-                (Number(posAttr.getZ(i)) || 0) + dz
-            );
-        }
-        posAttr.needsUpdate = true;
-        object3d.geometry.computeBoundingSphere?.();
-        object3d.geometry.computeBoundingBox?.();
-    } catch (_) {}
-}
-
-function __coopt_snapImageSurfaceArtifactsToOrigin(scene, imageSurfaceIndex0, expectedOrigin) {
-    if (!scene || !Number.isInteger(imageSurfaceIndex0) || !expectedOrigin) return;
-    const targets = [];
-    traversePrescription(scene, (child: any) => {
-        const ud = child?.userData;
-        if (!ud || typeof ud !== 'object') return;
-        if (ud.type === 'semidiaRing' && Number(ud.surfaceIndex0) === imageSurfaceIndex0) {
-            targets.push(child);
-            return;
-        }
-        if (ud.type === 'plane-crosshair' && Number(ud.surfaceIndex) === imageSurfaceIndex0) {
-            targets.push(child);
-        }
-    });
-
-    for (const obj of targets) {
-        const center = __coopt_computeRenderableCenter(obj);
-        if (!center) continue;
-        const dx = Number(expectedOrigin.x || 0) - center.x;
-        const dy = Number(expectedOrigin.y || 0) - center.y;
-        const dz = Number(expectedOrigin.z || 0) - center.z;
-        const err2 = dx * dx + dy * dy + dz * dz;
-        if (err2 > 1e-10) {
-            __coopt_translateRenderableGeometry(obj, dx, dy, dz);
-        }
-    }
-}
-
 function __coopt_logImageRingDiagnostics(scene, imageSurfaceIndex0, expectedOrigin) {
     if (!__coopt_shouldRunImageSurfaceDiag()) return;
     if (!scene || !Number.isInteger(imageSurfaceIndex0)) return;
@@ -2876,7 +2829,8 @@ export function drawOpticalSystemSurfaces(options: any = {}) {
                 surfaceOrigins,
                 lastImageSurfaceIndex
             ) || (surfaceOrigins?.[lastImageSurfaceIndex]?.origin ?? null);
-            __coopt_snapImageSurfaceArtifactsToOrigin(scene, lastImageSurfaceIndex, expectedImageOrigin);
+            // The image mesh and rim already share imgOrigin. A curved rim's
+            // centroid is displaced from the vertex by the sag. Keep the original rim coordinates.
             __coopt_pruneNearbyNonImageRings(scene, lastImageSurfaceIndex, expectedImageOrigin, 2.0);
             __coopt_dedupeImageSurfaceArtifacts(scene, lastImageSurfaceIndex, expectedImageOrigin);
             __coopt_removeUnindexedSemidiaRings(scene);

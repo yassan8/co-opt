@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
+import {verifyExecution} from './ci/workspace-cases.mjs';
 
 const [url, modelPath, outDir, ...only] = process.argv.slice(2);
 if (!outDir) throw Error('Expected URL, singlet.json (diagnostics/web-commands-fixture.mjs), output directory');
@@ -29,16 +30,20 @@ try {
   for(const id of ids) await test(id,async()=>{
     const data=await page.evaluate(async ({id,model})=>{
       const response=await window.coopt.run({model,timeoutMs:90000,steps:[
-        {op:'command',text:'OPTION PUPIL 32'},{op:'analyze',name:id}]});
+        {op:'command',text:'OPTION PUPIL 32'},{op:'analyze',name:id,
+          options:id==='chromatic-focus'?[{target:{css:'input[type=number]',index:1},value:1.5}]:[]}]});
       if(!response.ok)throw Error(response.error);
       const {plots,tables,responses}=response.results[1].data;
       const numeric = value => typeof value==='number' ? Number.isFinite(value) :
         Array.isArray(value) ? value.some(numeric) : !!value && typeof value==='object' &&
         (value.__cooptBinary===1 ? value.base64?.length>0 : Object.values(value).some(numeric));
-      return {plots:plots.length,tables:tables.length,responses:responses.length,numeric:
+      const {computeLabel,execution}=response.results[1].data;
+      return {computeLabel,execution,plots:plots.length,tables:tables.length,responses:responses.length,numeric:
         plots.some(p=>p.data.some(series=>[series.x,series.y,series.z].some(numeric))) ||
         responses.some(r=>numeric(r.result)) || tables.some(t=>t.some(row=>row.some(cell=>/^-?\d+(\.\d+)?$/.test(cell))))};
     },{id,model:id==='coherent-interferometer'?michelson:singlet});
+    verifyExecution(id,data);
+    assert.equal(data.execution.nativeRust,false,'Web returned a native kernel');
     assert.ok(data.numeric,JSON.stringify(data)); return data;
   });
   await test('design',async()=>{
@@ -53,7 +58,8 @@ try {
     assert.ok(r.ok,r.error);
     const rows=r.results[1].data.configurations.configurations[0].opticalSubsystems[0].rows;
     const radius=Number(rows[1].radius);assert.ok(Math.abs(radius-50)>1e-4,'Variable radius unchanged');assert.ok(Math.abs(Number(rows[2].radius)+radius)<1e-6);
-    return {radiusMm:radius,linkedRadiusMm:Number(rows[2].radius)};
+    const execution=verifyExecution('optimize',r.results[0].data);
+    return {execution,radiusMm:radius,linkedRadiusMm:Number(rows[2].radius)};
   });
   await test('file-formats',async()=>{
     const exported=await job([{op:'export',format:'zmx'}],singlet);

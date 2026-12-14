@@ -1,0 +1,227 @@
+import { expect, test, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+
+const design = JSON.parse(readFileSync('Examples/Cooke Triplet Start.json','utf8'));
+
+async function editor(page: Page, lang = 'ja', dark = false) {
+  await page.context().addInitScript(({lang,dark}) => {
+    // BrowserContext init scripts also run inside sandboxed external frames.
+    if (window !== window.top || !/^https?:$/.test(location.protocol)) return;
+    localStorage.setItem('coopt.ui.language',lang);
+    localStorage.setItem('coopt.darkMode',String(dark));
+  }, {lang,dark});
+  await page.goto('./',{waitUntil:'domcontentloaded'});
+  await page.waitForFunction(() => {
+    const w=window as any;
+    return w.getWASMSystem?.()?.isWASMReady && w.__loadAllDataObjectIntoApp && w.coopt?.version===1;
+  });
+  await page.evaluate(async model=>{
+    const w=window as any;
+    await w.__loadAllDataObjectIntoApp(model,{filename:'Cooke Triplet Start.json'});
+    const r=await w.coopt.run({steps:[{op:'command',text:'OPTION PUPIL 32'}]});
+    if(!r.ok) throw Error(r.error);
+  }, design);
+}
+
+async function popup(page:Page, kind:string) {
+  const query = kind==='optimize' || kind==='render' ? 'coopt_'+kind+'_window=1'
+    : 'coopt_analysis_window=1&coopt_analysis='+kind;
+  const [child] = await Promise.all([
+    page.waitForEvent('popup'),
+    page.evaluate(query=>{window.open('./?'+query,'_blank');},query),
+  ]);
+  await child.waitForFunction(()=>{
+    const w=window as any;
+    return w.__cooptMainReady && w.getWASMSystem?.()?.isWASMReady;
+  });
+  await expect(child.locator('.execution-panel')).toHaveCount(1);
+  return child;
+}
+
+test('PSF shows only observed kernels, supports keyboard disclosure and retains focus',async({page},info)=>{
+  await editor(page);
+  const view=await popup(page,'psf');
+  await view.setViewportSize({width:760,height:690});
+  const panel = view.locator('.execution-panel');
+  const live = panel.locator('[role=status]');
+  const toggle = panel.locator('summary');
+  await expect(panel).toHaveAttribute('data-execution','idle');
+  await expect(live).toContainText('未実行');
+  for(const key of ['native-rust','rust-wasm','rayon','cubecl','cuda']) {
+    await expect(live).toHaveAttribute('data-'+key,'unknown');
+  }
+  const action = view.locator('[data-coopt-action=calculate]');
+  await action.press('Enter');
+  await toggle.focus();
+  await expect(panel).toHaveAttribute('data-execution','completed',{timeout:45000});
+  await expect(toggle).toBeFocused();
+  await expect(live).toHaveAttribute('data-device','CPU');
+  await expect(live).toHaveAttribute('data-native-rust','false');
+  await expect(live).toHaveAttribute('data-rust-wasm','true');
+  for(const key of ['rayon','cubecl','cuda']) await expect(live).toHaveAttribute('data-'+key,'false');
+  await expect(live).toContainText('Rust-WASM');
+  await toggle.press('Space');
+  await expect(panel.locator('.execution-tools dt')).toHaveText(['Native Rust','Rust-WASM','Rayon','Web Workers','CubeCL','CUDA']);
+  const stages=panel.locator('.execution-steps');
+  await expect(stages).toBeVisible();
+  for (const stage of ['波面（OPD）','検出器','PSF','波長合成']) await expect(stages).toContainText(stage);
+  const report = await view.evaluate(()=>(window as any).__cooptExecutionReport);
+  expect(report.operation).toBe('psf');
+  expect(report.steps.filter((s:any)=>s.stage==='PSF').map((s:any)=>s.engine)).toEqual(['rust-wasm']);
+  await expect(live).toHaveAttribute('data-web-workers',String(report.webWorkersObserved));
+  await view.screenshot({path:info.outputPath('psf-execution.png')});
+  await toggle.press('Enter');
+  await expect(stages).toBeHidden();
+});
+
+test('narrow windows keep Options, Show and the whole calculation panel accessible',async({page})=>{
+  test.setTimeout(150000);
+  await editor(page,'en',true);
+  for(const kind of ['psf','multi-field-psf','field-mtf','image-simulation','tolerance-analysis']){
+    const view=await popup(page,kind);
+    const trigger=view.locator('.analysis-window-options > summary');
+    const panel=view.locator('.analysis-window-options__panel');
+    const bar=view.locator('.analysis-window-commandbar');
+    for (const width of [320,715]){
+      await view.setViewportSize({width,height:545});
+      await expect(view.locator('body')).toHaveClass(/dark-mode/);
+      await trigger.press('Enter');
+      await expect(panel).toBeVisible();
+      const [b,p] = await Promise.all([bar.boundingBox(), panel.boundingBox()]);
+      expect(p!.y,kind).toBeGreaterThanOrEqual(b!.y+b!.height-1);
+      expect(p!.x,kind).toBeGreaterThanOrEqual(0);
+      expect(p!.x+p!.width,kind).toBeLessThanOrEqual(width+1);
+      expect(p!.y+p!.height,kind).toBeLessThanOrEqual(546);
+      for(const selector of ['.analysis-window-commandbar','.execution-panel','[data-coopt-action=calculate]']){
+        const control=view.locator(selector);
+        const bounds=(await control.boundingBox())!;
+        expect(bounds.x+bounds.width,kind+selector).toBeLessThanOrEqual(width+1);
+        expect(bounds.height,kind+selector).toBeGreaterThanOrEqual(24);
+      }
+      await panel.locator('input,select').first().focus();
+      await view.keyboard.press('Escape');
+      await expect(panel).toBeHidden();
+      await expect(trigger).toBeFocused();
+    }
+    await trigger.click({timeout:5000});
+    // The popup is right-aligned. Click the visible disclosure at the left
+    // of the row, not the centre beneath the open settings.
+    await view.locator('.execution-panel > summary').click({position:{x:20,y:16},timeout:5000});
+    await expect(panel).toBeHidden();
+    await expect(view.locator('.execution-tools')).toBeVisible();
+    await view.close();
+  }
+});
+
+test('multi-field PSF keeps the same image-plane width at the center, corners and in the detail view',async({page},info)=>{
+  await editor(page);
+  const view=await popup(page,'multi-field-psf');
+  const errors:string[]=[];
+  view.on('pageerror',e=>errors.push(e.message));
+  await view.setViewportSize({width:860,height:695});
+  await view.evaluate(()=>{
+    const w=window as any;
+    const receive=w.__cooptAnalysisReceive;
+    w.widthsUm=[];
+    w.__cooptAnalysisReceive=(name:string,value:any)=>{
+      if(name==='field-psf') w.widthsUm.push(value.pixelSizeUm * value.psf.length);
+      receive?.(name,value);
+    };
+  });
+  await view.locator('.multi-field-psf-commandbar > label select').first().selectOption('3');
+  await view.locator('[data-coopt-action=calculate]').click();
+  await expect(view.locator('.execution-panel')).toHaveAttribute('data-execution','completed',{timeout:60000});
+  const spans:number[]=await view.evaluate(()=>(window as any).widthsUm);
+  expect(spans).toHaveLength(9);
+  const span=Math.max(...spans);
+  expect(Math.min(...spans)).toBeLessThan(span);
+  const mosaic=view.locator('.multi-field-psf-mosaic');
+  await expect(mosaic).toHaveAttribute('data-span-um',String(span));
+  const label=await view.locator('.multi-field-psf-scale').innerText();
+  expect(label).toMatch(/共通表示幅 .+ (µm|mm)/);
+  await mosaic.screenshot({path:info.outputPath('common-scale.png')});
+  for(const width of [860,460]){
+    await view.setViewportSize({width,height:640});
+    const box=(await mosaic.boundingBox())!;
+    for(const i of [0,1,2]){
+      const f=(i+0.5)/3;
+      await mosaic.click({position:{x:box.width*f,y:box.height*f}});
+      const detail=view.getByRole('dialog');
+      await expect(detail.locator('canvas')).toHaveAttribute('data-span-um',String(span));
+      await expect(detail.locator('header')).toContainText(label);
+      if(i===1) await expect(detail.locator('header')).toContainText('X 0.0000, Y 0.0000');
+      await detail.getByRole('button').click();
+    }
+  }
+  expect(errors).toEqual([]);
+});
+
+test('a stopped multi-field PSF never becomes completed when the worker returns',async({page})=>{
+  await editor(page,'en');
+  const view=await popup(page,'multi-field-psf');
+  const action=view.locator('[data-coopt-action=calculate]');
+  const panel=view.locator('.execution-panel');
+  const grid=view.locator('.multi-field-psf-commandbar > label select').first();
+  await grid.selectOption('custom');
+  const n=view.locator('.multi-field-psf-commandbar > label input[type=number]');
+  await n.nth(0).fill('15');
+  await n.nth(1).fill('15');
+  await action.click();
+  await expect(panel).toHaveAttribute('data-execution','running');
+  await view.getByRole('button',{name:'Stop',exact:true}).click();
+  await expect(panel).toHaveAttribute('data-execution','cancelled');
+  await expect(panel.locator('[data-coopt-compute]')).toHaveAttribute('data-cuda','unknown');
+  await expect(action).toBeEnabled();
+  await n.nth(0).fill('1');
+  await n.nth(1).fill('1');
+  await action.click();
+  await expect(panel).toHaveAttribute('data-execution','completed',{timeout:45000});
+  await expect(panel.locator('[data-coopt-compute]')).toHaveAttribute('data-cuda','false');
+  await expect(panel).toContainText('Rust-WASM');
+});
+
+test('system data and layout display their own results, including cached rays',async({page},info)=>{
+  await editor(page,'en');
+  // The initial Cooke example has flat surfaces. Its focal length is invalid
+  // for the finite Seidel calculation. Never report a successful engine here.
+  const initial=await popup(page,'system-data');
+  await initial.locator('#system-data-calculation-kind').selectOption('seidel');
+  await initial.locator('button[data-coopt-action=calculate]').click();
+  await expect(initial.locator('.execution-panel')).toHaveAttribute('data-execution','failed');
+  await expect(initial.locator('[data-coopt-compute]')).toHaveAttribute('data-cuda','unknown');
+  await initial.close();
+
+  const singletPath=info.outputPath('singlet.json');
+  execFileSync(process.execPath,['--import','tsx','diagnostics/web-commands-fixture.mjs', info.outputDir],{windowsHide:true});
+  await page.evaluate(model=>(window as any).__loadAllDataObjectIntoApp(model,{filename:'singlet.json'}),
+    JSON.parse(readFileSync(singletPath,'utf8')));
+  const data=await popup(page,'system-data');
+  // Activate as soon as the mounted panel is available. Waiting for a second
+  // global DOM initialization used to drop this first action on fast systems.
+  await data.locator('button[data-coopt-action=calculate]').evaluate(button=>(button as HTMLButtonElement).click());
+  await expect(data.locator('.execution-panel')).toHaveAttribute('data-execution','completed');
+  await expect(data.locator('.execution-steps')).toContainText('Paraxial calculation');
+  for(const [key,stage] of [['seidel','Seidel coefficients'],['transform','Coordinate transform']]){
+    if(key!=='transform')await data.locator('#system-data-calculation-kind').selectOption(key);
+    await data.locator(key==='transform'?'#coord-transform-btn':'button[data-coopt-action=calculate]').click();
+    await expect(data.locator('.execution-panel')).toHaveAttribute('data-execution','completed');
+    await expect(data.locator('.execution-steps')).toContainText(stage);
+  }
+  await data.close();
+  const layout=await popup(page,'render');
+  const panel=layout.locator('.execution-panel');
+  await expect(panel).toHaveAttribute('data-execution','completed',{timeout:30000});
+  for(const mode of ['X-Z','Y-Z','3D']){
+    await layout.evaluate(()=>{(window as any).previousReceipt=(window as any).__cooptExecutionReport;});
+    await layout.getByRole('button',{name:mode,exact:true}).click();
+    await layout.waitForFunction(()=>{
+      const w=window as any;
+      return w.previousReceipt!==w.__cooptExecutionReport && w.__cooptExecutionReport?.status==='completed';
+    });
+    await expect(panel.locator('[role=status]')).toContainText('Rust-WASM');
+    await expect(panel.locator('[role=status]')).toContainText('CUDA Not used');
+  }
+  const receipt=await layout.evaluate(()=>(window as any).__cooptExecutionReport);
+  expect(receipt.reused.includes('Ray tracing') || receipt.steps.some((s:any)=>s.stage==='Ray tracing')).toBe(true);
+});

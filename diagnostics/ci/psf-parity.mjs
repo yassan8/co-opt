@@ -1,0 +1,82 @@
+// The offline browser has executed these same popup requests separately.
+// The verification-only scheme exposes just those numbered public fixtures.
+let index=0;
+async function readReference(){
+  const origin=location.protocol==='tauri:'?'cooptref://localhost':
+    location.protocol+'//cooptref.localhost';
+  const response=await fetch(origin+'/'+(index++),{cache:'no-store'});
+  if(!response.ok)throw Error('Missing Web PSF reference');
+  const {pixels,width,...frame}=await response.json();
+  const str=atob(pixels);
+  const bytes=new Uint8Array(str.length);
+  for(let i=0;i<bytes.length;i++) bytes[i]=str.charCodeAt(i);
+  if(bytes.length!==width*width*8)throw Error('Invalid reference length');
+  const grid=new Float64Array(bytes.buffer);
+  frame.psfData=Array.from({length:width},(_,y)=>grid.subarray(y*width,(y+1)*width));
+  return frame;
+}
+
+// Compare the unquantized spectral intensities, before the colour transform.
+export async function verifyDesktopPsf(run, model, name='psf', options=[], strict=true) {
+  const compute=window.runDesktopNativePsfBatchForPopup;
+  if (typeof compute!=='function') throw new Error('Missing spectral PSF adapter');
+  const checks=[];
+  const delta = (a,b) => Number.isFinite(a) && Number.isFinite(b) ? Math.abs(a-b) : Infinity;
+  function compare(frame,ref,line) {
+    const w=frame.psfData.length;
+    const workers=frame.execution?.rayonWorkersObserved;
+    const match=frame.conditions?.wavelengthUm===line.wavelength &&
+      ref.conditions?.wavelengthUm===line.wavelength &&
+      frame.execution?.opd==='native-rust-opd-grid' && frame.execution?.detector==='native-rust-detector' &&
+      frame.backend.startsWith('native-rust-') && ref.backend.startsWith('web-rust-wasm-') &&
+      !ref.execution?.rayonWorkersObserved && frame.method===ref.method &&
+      (frame.execution.batchSize===1 ? workers===0 : workers>=1 && workers<=frame.execution.batchSize) &&
+      w>0 && w===ref.psfData.length && frame.detectorHits>0 && frame.detectorHits===ref.detectorHits &&
+      frame.conditions.hitCount===ref.conditions.hitCount;
+    let maxPixel=0;
+    for (let y=0;y<w;y++) for (let x=0;x<w;x++) {
+      maxPixel=Math.max(maxPixel,delta(frame.psfData[y][x],ref.psfData[y]?.[x]));
+    }
+    const value={
+      method:frame.method, backend:frame.backend, accelerator:frame.execution?.accelerator, workers, match, samples:w*w, maxPixel,
+      wavelengthUm:line.wavelength, hits:frame.detectorHits, refHits:ref.detectorHits,
+      opdRmsUm:delta(frame.opdRmsUm,ref.opdRmsUm),
+      pitchUm:delta(frame.pixelSizeUm,ref.pixelSizeUm),
+      strehl:delta(frame.metrics.strehlRatio,ref.metrics.strehlRatio),
+      widthUm:Math.max(...['x','y','average'].map(k=>delta(frame.metrics.fwhm[k],ref.metrics.fwhm[k]))),
+    };
+    // Absolute tolerances for normalized intensity and Strehl. All length
+    // errors are in micrometres. No tolerance for a missing detector hit.
+    const pass=match && maxPixel<=2e-6 && value.opdRmsUm<=1e-5 && value.pitchUm<=1e-8 &&
+      value.strehl<=1e-8 && value.widthUm<=1e-5;
+    if (strict && !pass) throw new Error('PSF parity failed '+JSON.stringify(value));
+    return {...value,pass};
+  }
+  window.runDesktopNativePsfBatchForPopup=async input=>{
+    const frames=await compute(input);
+    const portable=await Promise.all(input.lines.map(()=>readReference()));
+    if (!frames || !portable || frames.length!==input.lines.length || portable.length!==frames.length) {
+      throw new Error('Incomplete PSF comparison');
+    }
+    checks.push(...frames.map((f,i)=>compare(f,portable[i],input.lines[i])));
+    return frames;
+  };
+  try {
+    const data=await run(model,[{op:'command',text:'OPTION PUPIL 32'},{op:'analyze',name,options}]);
+    if (!checks.length || data.responses.some(r=>r.command.endsWith('-error'))) {
+      throw new Error('No complete spectral PSF comparison');
+    }
+    if (name==='psf' && (checks.length!==3 || !checks.some(c=>c.workers>0))) {
+      throw new Error('Expected three spectral PSFs and Native Rust Rayon execution');
+    }
+    const accelerators = new Set(checks.map(c=>c.accelerator).filter(Boolean));
+    if (data.execution?.cuda !== (accelerators.size>0) ||
+        data.execution?.cubecl !== accelerators.has('cubecl-cuda') ||
+        [...accelerators].some(gpu=>!data.execution.steps.some(s=>s.stage==='PSF' && s.accelerator===gpu))) {
+      throw new Error('PSF panel differs from returned GPU results '+JSON.stringify(data.execution));
+    }
+    return checks;
+  } finally {
+    window.runDesktopNativePsfBatchForPopup=compute;
+  }
+}

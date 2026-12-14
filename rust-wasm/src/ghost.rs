@@ -755,20 +755,25 @@ impl Sums {
     }
 }
 
+#[cfg(target_arch = "wasm32")]
+type ProgressCallback = js_sys::Function;
+#[cfg(not(target_arch = "wasm32"))]
+type ProgressCallback = fn(usize, usize, bool);
+
 // Owned by one analysis worker. Only the running sums and a bounded set
 // of layout rays survive a pass. Snapshots never modify the running sums.
-#[wasm_bindgen]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub struct GhostAccumulator {
     req: Request,
     sums: Sums,
 }
 
-#[wasm_bindgen]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 impl GhostAccumulator {
-    #[wasm_bindgen(constructor)]
-    pub fn new(json: &str) -> Result<GhostAccumulator, JsValue> {
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(constructor))]
+    pub fn new(json: &str) -> Result<GhostAccumulator, KernelError> {
         let req =
-            serde_json::from_str(json).map_err(|_| JsValue::from_str("Invalid ghost settings."))?;
+            serde_json::from_str(json).map_err(|_| wire::error("Invalid ghost settings."))?;
         Ok(Self {
             req,
             sums: Sums::default(),
@@ -777,14 +782,14 @@ impl GhostAccumulator {
     pub fn partitioned(&self) -> bool {
         !self.sums.cuts.is_empty()
     }
-    pub fn advance(&mut self, progress: Option<js_sys::Function>) -> Result<(), JsValue> {
+    pub fn advance(&mut self, progress: Option<ProgressCallback>) -> Result<(), KernelError> {
         self.advance_to(self.sums.passes.saturating_add(1), progress)
     }
     pub fn advance_to(
         &mut self,
         target: u32,
-        progress: Option<js_sys::Function>,
-    ) -> Result<(), JsValue> {
+        progress: Option<ProgressCallback>,
+    ) -> Result<(), KernelError> {
         integrate_to(
             &self.req,
             &mut self.sums,
@@ -793,6 +798,9 @@ impl GhostAccumulator {
             TOP_PATHS,
             |done, total, estimated| {
                 if let Some(cb) = &progress {
+                    #[cfg(not(target_arch = "wasm32"))]
+                    cb(done, total, estimated);
+                    #[cfg(target_arch = "wasm32")]
                     let _ = cb.call3(
                         &JsValue::NULL,
                         &(done as f64).into(),
@@ -802,13 +810,21 @@ impl GhostAccumulator {
                 }
             },
         )
-        .map_err(JsValue::from_str)
+        .map_err(wire::error)
     }
-    pub fn snapshot(&self) -> Result<JsValue, JsValue> {
+    pub fn snapshot(&self) -> Result<KernelValue, KernelError> {
         if self.sums.passes == 0 {
-            return Err(JsValue::from_str("Invalid ghost settings."));
+            return Err(wire::error("Invalid ghost settings."));
         }
         let report = self.sums.report(self.req.reflections);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let mut out = wire::object(&report)?;
+            out["map"] = serde_json::json!(&report.map);
+            Ok(out)
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
         let out = serde_wasm_bindgen::to_value(&report)?;
         js_sys::Reflect::set(
             &out,
@@ -816,11 +832,12 @@ impl GhostAccumulator {
             &js_sys::Float32Array::from(report.map.as_slice()),
         )?;
         Ok(out)
+        }
     }
 }
 
-#[wasm_bindgen]
-pub fn trace_ghosts(json: &str, progress: Option<js_sys::Function>) -> Result<JsValue, JsValue> {
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
+pub fn trace_ghosts(json: &str, progress: Option<ProgressCallback>) -> Result<KernelValue, KernelError> {
     let mut job = GhostAccumulator::new(json)?;
     job.advance(progress)?;
     job.snapshot()

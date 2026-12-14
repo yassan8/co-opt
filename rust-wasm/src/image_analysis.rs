@@ -1,5 +1,7 @@
 //! Detector-space kernels. Work in f64 except the linear-light source planes,
 //! which match the Float32 input to the browser's PSF convolution.
+use crate::{wire, KernelError};
+#[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;
 
 fn srgb_linear(x: u8) -> f64 {
@@ -32,7 +34,7 @@ fn interpolate(x: f64, y: f64, width: usize, height: usize, read: impl Fn(usize)
 
 /// Invert the measured displacement field at every detector pixel. Bounds are
 /// grid (left,bottom,width,height), raster (left,top,width,height) in mm.
-#[wasm_bindgen]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub fn warp_detector(
     width: usize,
     height: usize,
@@ -69,7 +71,7 @@ pub fn warp_detector(
     let ey = (gh / span.max(1.) * 1e-4).max(1e-9);
     let tol = (rw.min(rh) * 1e-10).max(1e-10);
     let mut output = vec![0; rgba.len()];
-    for (i, px) in output.chunks_exact_mut(4).enumerate() {
+    crate::parallel::records(&mut output, 4, 4096, |i, px| {
         let x = rx + (i % width) as f64 / (width - 1).max(1) as f64 * rw;
         let y = ry - (i / width) as f64 / (height - 1).max(1) as f64 * rh;
         let (mut a, mut b) = (x, y);
@@ -103,11 +105,11 @@ pub fn warp_detector(
         for (c, value) in px.iter_mut().enumerate() {
             *value = interpolate(sx, sy, width, height, |p| rgba[p * 4 + c] as f64).round() as u8;
         }
-    }
+    });
     output
 }
 
-#[wasm_bindgen]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub struct DetectorConvolution {
     width: usize,
     height: usize,
@@ -184,15 +186,19 @@ impl DetectorConvolution {
     }
 }
 
-#[wasm_bindgen]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 impl DetectorConvolution {
-    #[wasm_bindgen(constructor)]
-    pub fn new(width: usize, height: usize, rgba: &[u8]) -> Result<DetectorConvolution, JsValue> {
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(constructor))]
+    pub fn new(
+        width: usize,
+        height: usize,
+        rgba: &[u8],
+    ) -> Result<DetectorConvolution, KernelError> {
         if width == 0
             || height == 0
             || width.checked_mul(height).and_then(|n| n.checked_mul(4)) != Some(rgba.len())
         {
-            return Err(JsValue::from_str("Invalid detector dimensions"));
+            return Err(wire::error("Invalid detector dimensions"));
         }
         let lut: [f32; 256] = std::array::from_fn(|c| srgb_linear(c as u8) as f32);
         let plane = rgba
@@ -218,9 +224,9 @@ impl DetectorConvolution {
         red: &[f64],
         green: &[f64],
         blue: &[f64],
-    ) -> Result<(), JsValue> {
+    ) -> Result<(), KernelError> {
         if self.out.is_empty() || x0 >= x1 || y0 >= y1 || x1 > self.width || y1 > self.height {
-            return Err(JsValue::from_str("Invalid tile"));
+            return Err(wire::error("Invalid tile"));
         }
         let kernels = [
             red,
@@ -229,7 +235,7 @@ impl DetectorConvolution {
         ];
         for k in kernels {
             if k.len() % 3 != 1 || ![0., 1., 2.].contains(&k[0]) {
-                return Err(JsValue::from_str("Invalid PSF kernel"));
+                return Err(wire::error("Invalid PSF kernel"));
             }
             if k[0] != 0. {
                 self.prepare_prefix(k[0] as usize - 1);
@@ -237,16 +243,20 @@ impl DetectorConvolution {
         }
         // One PSF per wavelength is the common imaging case. Resolve each
         // offset once per tile and share pixel addressing across RGB.
+        let stride = self.width;
+        let mut output = std::mem::take(&mut self.out);
+        let tile = &mut output[y0 * stride * 4..y1 * stride * 4];
+        let work = (x1 - x0) * (y1 - y0) * red.len();
+        let threshold = if work >= 100_000 { 8 } else { usize::MAX };
         if green.is_empty() && blue.is_empty() && red[0] == 0. {
-            let stride = self.width;
             let cols = x1 - x0;
-            let mut sums = vec![[0.; 3]; cols];
             let taps: Vec<_> = red[1..]
                 .chunks_exact(3)
                 .map(|p| (p[0] as i32 as i64, p[1] as i32 as i64, p[2]))
                 .collect();
-            for y in y0..y1 {
-                sums.fill([0.; 3]);
+            crate::parallel::records(tile, stride * 4, threshold, |line, dst| {
+                let y = line + y0;
+                let mut sums = vec![[0.; 3]; cols];
                 for &(dx, dy, weight) in &taps {
                     let sy = (y as i64 - dy).clamp(0, self.height as i64 - 1) as usize;
                     let row = &self.plane[sy * stride..(sy + 1) * stride];
@@ -259,22 +269,24 @@ impl DetectorConvolution {
                     }
                 }
                 for (i, sum) in sums.iter().enumerate() {
-                    let index = 4 * (y * stride + x0 + i);
+                    let index = 4 * (x0 + i);
                     for c in 0..3 {
-                        self.out[index + c] = encode(sum[c]);
+                        dst[index + c] = encode(sum[c]);
                     }
                 }
-            }
+            });
         } else {
-            for y in y0..y1 {
+            crate::parallel::records(tile, stride * 4, threshold, |line, dst| {
+                let y = line + y0;
                 for x in x0..x1 {
-                    let index = 4 * (y * self.width + x);
+                    let index = 4 * x;
                     for (c, k) in kernels.iter().enumerate() {
-                        self.out[index + c] = encode(self.sample(x, y, c, k));
+                        dst[index + c] = encode(self.sample(x, y, c, k));
                     }
                 }
-            }
+            });
         }
+        self.out = output;
         Ok(())
     }
     pub fn finish(&mut self) -> Vec<u8> {
@@ -283,7 +295,7 @@ impl DetectorConvolution {
 }
 
 /// Absolute channel differences and their percentage of the full RGB range.
-#[wasm_bindgen]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub fn detector_difference(original: &[u8], simulated: &[u8], output: &mut [u8], gain: f64) -> f64 {
     if original.len() != simulated.len()
         || output.len() != original.len()
@@ -304,7 +316,7 @@ pub fn detector_difference(original: &[u8], simulated: &[u8], output: &mut [u8],
     sum as f64 / (output.len() / 4 * 3) as f64 / 255. * 100.
 }
 
-#[wasm_bindgen]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub fn mix_spectral_rgba(layers: &[u8], weights: &[f64]) -> Vec<u8> {
     if weights.is_empty() || weights.len() % 3 != 0 || layers.len() % (weights.len() / 3) != 0 {
         return vec![];
@@ -316,7 +328,7 @@ pub fn mix_spectral_rgba(layers: &[u8], weights: &[f64]) -> Vec<u8> {
     let lut: [f64; 256] = std::array::from_fn(|i| srgb_linear(i as u8));
     let mut out = vec![255; len];
     let totals: [f64; 3] = std::array::from_fn(|c| weights.chunks_exact(3).map(|v| v[c]).sum());
-    for (i, pixel) in out.chunks_exact_mut(4).enumerate() {
+    crate::parallel::records(&mut out, 4, 16384, |i, pixel| {
         for c in 0..3 {
             let sum: f64 = layers
                 .chunks_exact(len)
@@ -329,7 +341,7 @@ pub fn mix_spectral_rgba(layers: &[u8], weights: &[f64]) -> Vec<u8> {
                 0
             };
         }
-    }
+    });
     out
 }
 
@@ -389,7 +401,7 @@ fn covered_area(corners: &[[f64; 2]; 4], bounds: [f64; 4]) -> f64 {
 
 /// Integrate PSF energy by cell overlap. Keep the FFT origin at floor(N/2)
 /// and preserve the detector's Float32 accumulation order across backends.
-#[wasm_bindgen]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub fn rebin_psf(
     psf: &[f64],
     columns: usize,

@@ -383,6 +383,7 @@ export function displayCoordinateTransformMatrix(tableOpticalSystem) {
     if (systemTextarea) {
       systemTextarea.value = debugOutput;
       duLog('✅ Surface origins output to system data');
+      return true;
     } else {
       console.error('❌ System data textarea not found');
     }
@@ -766,6 +767,7 @@ export function outputParaxialDataToDebug(tableOpticalSystem = null) {
     // System Dataエリアに出力
     if (pushSystemDataText(debugOutput)) {
       duLog('✅ Paraxial data output to system data - length:', debugOutput.length);
+      return !!paraxialData;
     } else {
       console.error('❌ System data textarea not found');
     }
@@ -835,6 +837,7 @@ export function outputSeidelCoefficientsToDebug() {
       // Keep System Data output working even if summary fails.
       console.warn('⚠️ Block contribution summary render failed:', e);
     }
+    return !!seidelData;
     
   } catch (error) {
     console.error('❌ Error in outputSeidelCoefficientsToDebug:', error);

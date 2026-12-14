@@ -1,3 +1,4 @@
+import {kernelBackend} from '../../src/desktop/ipc/kernel-runtime';
 // eva-distortion.js
 // Distortion (歪曲収差) core calculation module
 // Definition (angle): D(θ) = (h_real' - h_ideal') / h_ideal'
@@ -460,7 +461,7 @@ export async function calculateDistortionData(opticalSystemRows, fieldSamples, w
       distortion,
       distortionPercent,
       meta: {
-        backend: 'web-rust-wasm',
+        backend: kernelBackend(),
         imageSurfaceIndex,
         wavelength,
         heightMode,
@@ -612,7 +613,7 @@ export async function calculateGridDistortion(opticalSystemRows, gridSize = 20, 
       gridSize: n,
       maxFieldAngle,
       meta: {
-        backend: 'web-rust-wasm',
+        backend: kernelBackend(),
         imageSurfaceIndex,
         wavelength,
         requireRustWasm,

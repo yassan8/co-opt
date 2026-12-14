@@ -14,6 +14,11 @@
 <li>Choose the Method and Max iterations, then press Run. Read Iteration, Score, Best, Accept/Reject, and Issue.</li>
 </ol>
 <p>Just having the initial Score displayed does not mean the optimization is complete. Apply the best values to recheck the optical system and Requirements. Increasing the number of design variables does not always improve the solution; local minima or failure to find a solution may occur.</p>
+<h3>Compute device and optical layout</h3>
+<p>Click Compact monitor to watch optimization beside other analyses. You can switch views during a run. The counter shows completed iterations and the limit. The percentage tracks the run, not the improvement in the score.</p>
+<p>Stop stays at the top. Click Show settings to restore the previous position and size. Open Run details to inspect derivatives or export snapshots.</p>
+<p>Open Computation for the engines used at each step. The console command <code>OPT STATUS</code> also reports the device. Current optimizers run on the CPU.</p>
+<p>To follow accepted changes, open the optical layout from View and select Redraw on accept. Automatic updates refresh existing views and leave closed views closed.</p>
 <h2 id="s3-2">Methods of Optimization and Verification After Completion</h2>
 <div class="table-wrap"><table>
 
@@ -26,7 +31,7 @@
 <tbody>
 <tr>
 <td>KKT-SQP</td>
-<td>Local design updates with constraints. Dependent on finite difference methods and search range settings.</td>
+<td>Local design updates with constraints. Supports automatic differentiation for eligible RMS spot designs.</td>
 </tr>
 <tr>
 <td>AL + Gauss-Newton</td>
@@ -48,7 +53,7 @@
 </table>
 </div>
 <h3>Acceptance of Stop and Results</h3>
-<p>“Stop” refers to a request to halt, and it may take some time for the current calculation to be reflected after it is completed. After stopping, check which value, Best or current value, was applied. Do not manually edit the values in the table during optimization. “Auto-render accepted steps” refers to the update displayed on the screen, not the actual convergence determination.</p>
+<p>“Stop” refers to a request to halt, and it may take some time for the current calculation to be reflected after it is completed. After stopping, check which value, Best or current value, was applied. Do not manually edit the values in the table during optimization. “Redraw on accept” refers to the update displayed on the screen, not the actual convergence determination.</p>
 <h3>Re-calculation before acceptance</h3>
 <p>Re-calculate Spot and MTF using conditions one step more detailed than those used in optimization. Not only check the values reduced during optimization, but also check the peripheral field, different wavelengths, apertures, edges, and air gaps. Clearly define conditions to avoid irregular surface shapes and negative thicknesses.</p>
 <h3>Snapshots</h3>
@@ -62,7 +67,8 @@
 <li>After termination, recalculate Spot, OPD, MTF, and Render. Verify and save the results for the entire field of view and all wavelengths.</li>
 </ol>
 <h3>What the solver does</h3>
-<p>Evaluate the impact of variables on the solution using finite difference methods, and update the conditions to improve them. The KKT solver considers equality and inequality constraints, as well as upper and lower limits. It adjusts the update amount using SQP-type subproblems, damping, extended Lagrangian, and line search methods. Avoid dangerous updates and candidates that cannot be tracked, and use the good states that have been retained.</p>
+<p>“Automatic differentiation” supports multi-field RMS spot radii with optional EFL, ENPD and FNO_IMG limits in a single, centered spherical configuration at infinity. Vary radii, spacings or the stop radius directly. Unsupported designs and inconsistent nominal residuals trigger finite differences. A ray missing its stop target by more than 1 µm triggers a numeric retry for that field and wavelength. Run details counts matrices that use both methods under “Mixed derivatives”. Starting a run saves this preference with the design.</p>
+<p>Each derivative estimates how a variable affects the solution. The KKT solver considers equality and inequality constraints, as well as upper and lower limits. It adjusts the update amount using SQP-type subproblems, damping, extended Lagrangian, and line search methods. Avoid dangerous updates and candidates that cannot be tracked, and use the good states that have been retained.</p>
 <p><span class="math display">\[L(x) = F(x) + \mu^{\text{T}}c(x) + \frac{\rho}{2}\left\| c(x) \right\|^{2}\]</span></p>
 <p>This is the conceptual formula for the extended Lagrangian method. F represents the objective function derived from the residuals, c represents the constraints, μ represents the multiplier, and ρ represents the penalty. Do not replace the internal score of the implementation with the display contribution of the Requirements.</p>
 <h3>Conditions for adopting results</h3>

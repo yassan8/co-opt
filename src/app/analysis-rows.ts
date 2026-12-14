@@ -5,12 +5,14 @@ export function safeCall<T>(fn: () => T, fallback: T): T {
 }
 
 export function getWindowCandidates(): any[] {
-  const candidates: any[] = [window as any];
-  try {
-    const opener = (window as any).opener as any;
-    if (opener && !opener.closed && opener !== window) candidates.push(opener);
-  } catch (_) {}
-  return candidates;
+  const candidates: any[] = [];
+  for (const host of [(window as any).__analysisHostWindow, window.parent, window.opener]) {
+    try {
+      if (host && host !== window && !host.closed && host.location.origin===location.origin &&
+          typeof host.getActiveConfiguration === 'function' && !candidates.includes(host)) candidates.push(host);
+    } catch (_) { /* Cross-origin pages cannot supply a lens. */ }
+  }
+  return [...candidates,window];
 }
 
 export function getRowsFromWindow(w: any): { opticalSystemRows: any[]; sourceRows: any[]; objectRows: any[] } {
@@ -84,6 +86,9 @@ export function getBestAnalysisWindow(): any {
   let bestScore = -1;
   for (const candidate of getWindowCandidates()) {
     const rows = getRowsFromWindow(candidate);
+    // A live parent owns unsaved edits. A newly mounted frame may still have
+    // a longer prescription cached from a previous design.
+    if (candidate!==window && rows.opticalSystemRows.length>=2) return candidate;
     const score = rows.opticalSystemRows.length * 1000 + rows.objectRows.length * 100 + rows.sourceRows.length;
     if (score > bestScore) {
       bestWindow = candidate;

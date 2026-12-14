@@ -3,9 +3,9 @@
   --tol-border: #d5deeb;
   --tol-soft: #f5f8fc;
   --tol-text-soft: #5c6f8d;
-  min-width: 760px;
+  min-width: 0;
   color: #14213a;
-  overflow-x: auto;
+  overflow-x: hidden;
   overflow-y: auto;
   scrollbar-gutter: stable;
 }
@@ -43,7 +43,8 @@
   display: block;
 }
 
-.tolerance-options { min-width: 360px; max-height: min(70vh, 640px); overflow: auto; }
+.tolerance-options { min-width: 0; }
+.tolerance-options .tolerance-requirements { grid-column: 1 / -1; min-width: 0; overflow-wrap: anywhere; }
 .tolerance-requirements { display: grid; gap: 6px; padding-top: 8px; border-top: 1px solid var(--tol-border); }
 .tolerance-requirements > span { color: var(--tol-text-soft); font-size: 12px; }
 .tolerance-requirements > small { color: var(--tol-text-soft); font-size: 11px; }
@@ -63,7 +64,18 @@
 .tolerance-add-controls select { min-width: 0; width: min(390px, 36vw); }
 .tolerance-add-controls > button { white-space: nowrap; }
 
-.tolerance-table-wrap { width: 100%; overflow: auto; }
+.tolerance-table-wrap { width: 100%; overflow: auto; overscroll-behavior-x: contain; }
+.tolerance-page :is(.tolerance-setup,.tolerance-results,.tolerance-add-controls,.tolerance-section-heading) { min-width: 0; }
+@media (max-width: 580px) {
+  .tolerance-page .tolerance-commandbar { position: relative; }
+  .tolerance-page .tolerance-commandbar .analysis-window-field { min-width: 0; }
+  .tolerance-page .tolerance-commandbar > .analysis-window-field { flex: 1 1 116px; }
+  .tolerance-page .tolerance-commandbar > .analysis-window-field:first-child { flex-basis: 105px; }
+  .tolerance-page .tolerance-commandbar .analysis-window-field select { min-width: 0; }
+  .tolerance-page .tolerance-add-controls select { max-width: 100%; }
+  .tolerance-page .tolerance-result-heading { flex-wrap: wrap; }
+  .tolerance-page .tolerance-options { grid-template-columns: 1fr; }
+}
 .tolerance-running-setup {
   min-height: 96px;
   display: grid;

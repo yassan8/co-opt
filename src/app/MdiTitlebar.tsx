@@ -34,6 +34,10 @@ function WindowAction({ label, path, onClick, expanded, controls }: WindowAction
   );
 }
 
+export function WindowCloseAction({onClick}:{onClick:()=>void}) {
+  return <WindowAction label="Close" path="M3.5 3.5l9 9 M12.5 3.5l-9 9" onClick={onClick} />;
+}
+
 export function MdiTitlebar(props: MdiTitlebarProps) {
   return (
     <div className={`win-mdi-titlebar${props.focused ? ' is-focused' : ''}`} onPointerDown={props.onDragStart}>
@@ -45,7 +49,7 @@ export function MdiTitlebar(props: MdiTitlebarProps) {
         <WindowAction label={props.maximized ? 'Restore window size' : 'Maximize window'}
           path={props.maximized ? 'M13 3 9 7 M9 3v4h4 M3 13l4-4 M3 9h4v4' : 'M9 7l4-4 M9 3h4v4 M7 9l-4 4 M3 9v4h4'}
           onClick={props.onToggleMaximize} />
-        {props.onClose && <WindowAction label="Close" path="M3.5 3.5l9 9 M12.5 3.5l-9 9" onClick={props.onClose} />}
+        {props.onClose && <WindowCloseAction onClick={props.onClose} />}
       </div>
     </div>
   );

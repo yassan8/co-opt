@@ -1,0 +1,41 @@
+.phone-targets {
+  min-width:0;max-width:100%;height:100%;overflow:auto;
+  background:var(--ui-panel,#fff);color:var(--touch-ink);
+  font:14px/1.35 var(--di-ui-font,system-ui);
+}
+.phone-target-tools {
+  display:flex;gap:6px;flex-wrap:wrap;align-items:center;
+  padding:8px;background:var(--ui-raised,#f3f7fb);
+  border-bottom:1px solid var(--touch-line);
+}
+.phone-target-tools button,.target-field :is(input,select) {
+  color:var(--touch-ink);background:var(--ui-panel,#fff);border:1px solid var(--ui-line,#bbc9dc);
+  margin:0;min-width:0;min-height:40px;box-sizing:border-box;
+  font:inherit;padding:4px 8px;border-radius:4px;box-shadow:none;
+}
+.phone-target-tools button {font-size:13px;}
+.phone-target-tools button[aria-expanded=true] {background:var(--touch-select);}
+.phone-target-tools button:disabled {opacity:.55;}
+.phone-target-tools button:last-child {margin-inline-start:auto;}
+.phone-targets .phone-target-line {
+  height:auto;max-height:none;display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr) minmax(0,1fr);align-items:center;
+  gap:5px;box-sizing:border-box;width:100%;margin:0;
+  border:0;border-radius:0;box-shadow:none;border-bottom:1px solid var(--touch-line);
+  color:inherit;background:none;font:inherit;font-variant-numeric:tabular-nums;text-align:right;
+  white-space:normal;min-height:56px;padding:8px;
+}
+.phone-target-line span {min-width:0;overflow-wrap:anywhere;}
+.phone-target-line span:first-child {text-align:left;}
+.phone-target-line small {display:block;font-size:11px;line-height:1.4;color:var(--ui-muted-text,#5e7188);}
+.phone-target-line[data-off=true] {opacity:.64;}
+.phone-target-line:active {background:var(--touch-select);}
+.phone-targets .phone-target-head {font-size:12px;min-height:34px;background:var(--ui-raised,#f3f7fb);}
+.phone-target-form,.phone-efl {display:grid;gap:7px;padding:10px;min-width:0;grid-template-columns:minmax(0,1fr);}
+.phone-target-form output {padding-block:5px;border-bottom:1px solid var(--touch-line);}
+.target-field {display:grid;align-items:center;gap:6px;grid-template-columns:minmax(74px,31%) minmax(0,1fr);font-size:13px;overflow-wrap:anywhere;}
+.target-field :is(select,input) {width:100%;font-size:16px;}
+.target-field input[type=checkbox] {width:22px;height:22px;min-height:0;}
+.target-field input[aria-invalid=true] {border-color:var(--ui-bad,#b4001d);}
+.phone-efl .phone-target-tools {padding:0;background:none;border:0;}
+.phone-target-form .requirement-rationale {display:grid;gap:4px;min-width:0;}
+.phone-target-form .requirement-rationale textarea {width:100%;min-height:72px;font-size:16px;}

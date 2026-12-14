@@ -13,7 +13,9 @@ export default defineConfig(({ mode }) => ({
     port: 5176,
     strictPort: true,
     watch: {
-      ignored: ['**/src-tauri/target/**', '**/rust-wasm/target/**']
+      // WebView2 and ZIP extraction lock verification files while tests run.
+      ignored: ['**/src-tauri/target/**', '**/rust-wasm/target/**', '**/.tmp/desktop-verification/**',
+        '**/.tmp/verify-packages/**', '**/.tmp/packages/**', '**/.tmp/optics/**']
     }
   },
   preview: { host: '127.0.0.1', port: 5176, strictPort: true },

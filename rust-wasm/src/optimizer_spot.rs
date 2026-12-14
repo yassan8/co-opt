@@ -7,7 +7,11 @@ use super::{
     solve_ray_origins_to_stop_points_with_meta_batch, surface_normal_aspheric_rt10, wasm_bindgen,
 };
 
+#[path = "spot_jacobian.rs"]
+mod spot_jacobian;
+
 type V = [f64; 3];
+const AIM_TOLERANCE_MM: f64 = 1e-3;
 fn normalized(v: V) -> V {
     // JS norm() multiplies by the reciprocal rather than dividing.
     let s = 1.0 / (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
@@ -113,7 +117,7 @@ fn polish(rows: &[Surface], dir: V, origins: &mut [V], targets: &[f64], solved: 
                 errors[i] = err;
                 best[i] = p;
             }
-            if err < 1e-3 {
+            if err < AIM_TOLERANCE_MM {
                 progress = true;
                 return false;
             }
@@ -171,8 +175,79 @@ pub fn optimizer_spots(
     inv: &[f64],
     rotations: &[f64],
 ) -> Vec<f64> {
+    optimizer_spots_with_jacobian(
+        grid,
+        fields,
+        count,
+        rings,
+        stop,
+        stop_only,
+        wavelength,
+        meta,
+        params,
+        positions,
+        inv,
+        rotations,
+        &[],
+    )
+}
+
+/// Packed derivative keys are 3 * row + 0 (radius), + 1 (thickness),
+/// + 2 (stop semi-diameter). Per-field output is [count, RMS µm, diameter
+/// µm, d(RMS)/d(key 0), ..., EFL, d(EFL)/..., ENPD, d(ENPD)/..., FNO_IMG,
+/// d(FNO_IMG)/..., off-target count]. A nonzero count requires finite
+/// differences for the spot row. Empty output requires a full numeric retry.
+#[wasm_bindgen]
+pub fn optimizer_spots_with_jacobian(
+    grid: bool,
+    fields: &[f64],
+    count: usize,
+    rings: usize,
+    stop: usize,
+    stop_only: bool,
+    wavelength: f64,
+    meta: &[i32],
+    params: &[f64],
+    positions: &[f64],
+    inv: &[f64],
+    rotations: &[f64],
+    keys: &[i32],
+) -> Vec<f64> {
+    trace_fields(grid, fields, count, rings, stop, stop_only, wavelength,
+        meta, params, positions, inv, rotations, keys, false)
+}
+
+/// Detector points [x0, y0, x1, y1, ...] in µm. The frame, sampling, stop
+/// solve, clipping and trace are shared with the spot diagram evaluator.
+#[wasm_bindgen]
+pub fn psf_detector_hits(
+    field: &[f64], count: usize, stop: usize, stop_only: bool, wavelength: f64,
+    meta: &[i32], params: &[f64], positions: &[f64], inv: &[f64], rotations: &[f64],
+) -> Vec<f64> {
+    if field.len() != 25 || count > 1_048_576 { return vec![]; }
+    trace_fields(true, field, count, 1, stop, stop_only, wavelength,
+        meta, params, positions, inv, rotations, &[], true)
+}
+
+fn trace_fields(
+    grid: bool,
+    fields: &[f64],
+    count: usize,
+    rings: usize,
+    stop: usize,
+    stop_only: bool,
+    wavelength: f64,
+    meta: &[i32],
+    params: &[f64],
+    positions: &[f64],
+    inv: &[f64],
+    rotations: &[f64],
+    keys: &[i32],
+    detector: bool,
+) -> Vec<f64> {
     let n = meta.len() / 4;
     if count == 0
+        || meta.len() % 4 != 0
         || !(1..=10).contains(&rings)
         || n < 3
         || stop == 0
@@ -183,6 +258,27 @@ pub fn optimizer_spots(
         || positions.len() != n * 3
         || inv.len() != n * 9
         || rotations.len() != n * 9
+    {
+        return vec![];
+    }
+    if !keys.is_empty()
+        && (count > 131072
+            || keys.len() > 128
+            || keys.iter().any(|key| {
+                let row = (*key / 3) as usize;
+                *key < 3 || row >= n - 1 || (*key % 3 == 2 && row != stop)
+            })
+            || (1..n).any(|i| {
+                meta[i * 4] != 0
+                    || params[i * 24 + 1..i * 24 + 12].iter().any(|q| *q != 0.)
+                    || positions[i * 3] != 0.
+                    || positions[i * 3 + 1] != 0.
+                    || rotations[i * 9..i * 9 + 9]
+                        .iter()
+                        .enumerate()
+                        .any(|(j, r)| *r != if j % 4 == 0 { 1. } else { 0. })
+            })
+            || meta[stop * 4 + 1] & 2 == 0)
     {
         return vec![];
     }
@@ -203,6 +299,14 @@ pub fn optimizer_spots(
             }
         })
         .collect();
+    let para = if keys.is_empty() {
+        Vec::new()
+    } else {
+        let Some(values) = spot_jacobian::first_order(&rows, keys, stop) else {
+            return vec![];
+        };
+        values
+    };
     let mut stop_params = params[..24 * (stop + 1)].to_vec();
     stop_params[24 * stop + 17] = f64::INFINITY;
     let mut out = Vec::new();
@@ -240,30 +344,61 @@ pub fn optimizer_spots(
             rotations,
             stop + 1,
             20,
-            1e-3,
+            AIM_TOLERANCE_MM,
             1e-3,
             10.,
         );
         let mut origins: Vec<V> = solved.chunks_exact(4).map(|p| [p[0], p[1], p[2]]).collect();
         polish(&rows[..=stop], v(2), &mut origins, &targets, &solved);
         origins[0] = v(0);
+        if detector {
+            for p in origins {
+                if let Some(h) = hit(&rows, p, v(1)) {
+                    out.extend([h[0] * 1000., h[1] * 1000.]);
+                }
+            }
+            continue;
+        }
         let Some(chief) = hit(&rows, origins[0], v(1)) else {
             return vec![];
         };
         let mut sum = 0.;
         let mut max = 0_f64;
         let mut ok = 0;
-        for p in origins {
+        let mut active = Vec::new();
+        for (ri, p) in origins.into_iter().enumerate() {
             if let Some(h) = hit(&rows, p, v(1)) {
                 let x = h[0] * 1000. - chief[0] * 1000.;
                 let y = h[1] * 1000. - chief[1] * 1000.;
                 let d = x * x + y * y;
+                if !keys.is_empty() {
+                    active.push(spot_jacobian::Sample {
+                        origin: p,
+                        target: [targets[3 * ri], targets[3 * ri + 1]],
+                        relative_um: [x, y],
+                    });
+                }
                 sum += d;
                 max = max.max(d);
                 ok += 1;
             }
         }
-        out.extend([ok as f64, (sum / ok as f64).sqrt(), 2. * max.sqrt()]);
+        let rms = (sum / ok as f64).sqrt();
+        out.extend([ok as f64, rms, 2. * max.sqrt()]);
+        if !keys.is_empty() {
+            let semi = rows[stop].limit;
+            if !(semi > 0. && (field[24] - semi).abs() < 1e-9 * semi) {
+                return vec![];
+            }
+            let Some((gradient, off_target)) =
+                spot_jacobian::rms_gradient(&rows, keys, stop, v(1), semi, &active, rms)
+            else {
+                return vec![];
+            };
+            out.extend(gradient);
+            out.extend_from_slice(&para);
+            out.push(off_target as f64);
+        }
     }
     out
 }

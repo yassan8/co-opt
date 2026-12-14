@@ -94,7 +94,14 @@ test('opening a file while the lens table mounts waits for its renderer', async 
   await page.getByRole('menubar').getByRole('button',{name:'ファイル',exact:true}).click();
   const chooser=page.waitForEvent('filechooser');
   await page.getByRole('menu').getByRole('button',{name:'開く…',exact:true}).click();
-  await (await chooser).setFiles('Examples/'+samples.find(s=>s.name.startsWith('US383'))!.name);
+  const picker = await chooser;
+  await page.evaluate(() => new Promise<void>(resolve => {
+    window.dispatchEvent(new Event('focus'));
+    setTimeout(resolve, 0);
+  }));
+  expect(await picker.element().evaluate(el => el.isConnected)).toBe(true);
+  await picker.setFiles('Examples/'+samples.find(s=>s.name.startsWith('US383'))!.name);
+  await expect.poll(() => picker.element().evaluate(el => el.isConnected)).toBe(false);
   const rows=lens.locator('tr[data-subsystem-surface]');
   await expect(rows).toHaveCount(17);
   await expect(rows.nth(1)).toContainText('1.6253');

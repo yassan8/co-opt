@@ -1,4 +1,5 @@
 import '../../../data/glass.ts';
+import { kernelBackend } from './kernel-runtime';
 // Keep Worker results numerically identical to the main-thread batch route.
 // In particular this preserves the wavelength-index enrichment and Image
 // Height object normalization performed before Rust/WASM receives a batch.
@@ -79,7 +80,7 @@ async function runMtfBatchResilient(request: any): Promise<any> {
 
   const results = await runSubset(indexedJobs);
   return {
-    backend: "web-rust-wasm-opd-psf-mtf-worker-resilient",
+    backend: kernelBackend('-opd-psf-mtf-worker-resilient'),
     results,
     failedJobs: results.filter((result: any) => typeof result?.error === "string").length,
   };
@@ -140,7 +141,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         }
       }
       response = {
-        backend: "web-rust-wasm-opd-psf-mtf-worker-shared-batches",
+        backend: kernelBackend('-opd-psf-mtf-worker-shared-batches'),
         results,
         sharedBatchCount: sharedBatches.length,
         failedJobs: results.filter((result: any) => typeof result?.error === "string").length,

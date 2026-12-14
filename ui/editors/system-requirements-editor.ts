@@ -115,7 +115,7 @@ class SystemRequirementsEditor {
   _copiedRows: any[];
   _keydownHandler: ((e: KeyboardEvent) => void) | null;
 
-  constructor() {
+  constructor(detachedRows?: any[]) {
     this.requirements = [];
     this.table = null;
     this._evalTimer = null;
@@ -137,6 +137,12 @@ class SystemRequirementsEditor {
     this._paramToggleBtn = null;
     this._copiedRows = [];
     this._keydownHandler = null;
+    // Evaluation of a committed design must also work before the table has
+    // been opened. Do not install listeners, create a table or schedule work.
+    if (detachedRows) {
+      this.requirements = detachedRows;
+      return;
+    }
     this.inspector = new InspectorManager('requirement-inspector', 'requirement-inspector-content');
 
     this.loadFromStorage();
@@ -4481,6 +4487,11 @@ const __cooptInitSystemRequirementsEditor = (): boolean => {
 try {
   if (typeof window !== 'undefined') {
     (window as any).__cooptInitSystemRequirementsEditor = __cooptInitSystemRequirementsEditor;
+    (window as any).__cooptEvaluateCommittedRequirements = async (rows: any[]) => {
+      const detached = new SystemRequirementsEditor(structuredClone(rows));
+      await detached.evaluateAndUpdateNow({ reason: 'optimize-final-score', forceSilent: true, silent: true });
+      return detached.getData();
+    };
 
     (window as any).__cooptRecheckRustFirstRequirements = async (options: any = null) => {
       const ed = (window as any).systemRequirementsEditor;

@@ -7,7 +7,7 @@ function cell(value) {
   return /[",\r\n]/.test(s) ? '"' + s.replaceAll('"', '""') + '"' : s;
 }
 
-export function asCsv(op, data) {
+function table(op, data) {
   let rows;
   if (op === 'inspect') rows = data.configurations.map(row => ({
     ...row, documentSha256: data.documentSha256,
@@ -29,4 +29,51 @@ export function asCsv(op, data) {
   if (!rows?.length) throw new Error('No rows available for CSV.');
   const keys = Object.keys(rows[0]);
   return [keys.join(','), ...rows.map(row => keys.map(k => cell(row[k])).join(','))].join('\r\n') + '\r\n';
+}
+
+// Long-form rows preserve the JSON Pointer to each scalar. Decode the lossless
+// numeric blocks produced by workflow-capture, including 2-D PSFs and RGBA images.
+const types = { Float64Array,Float32Array,Uint8Array,Uint8ClampedArray,Uint16Array,Uint32Array,Int8Array,Int16Array,Int32Array };
+function* entries(item,pointer='') {
+  if (item && typeof item === 'object') {
+    if (item.__cooptBinary === 1 && typeof item.base64 === 'string') {
+      const { shape,dtype } = item;
+      if (!Object.hasOwn(types,dtype) || !Array.isArray(shape) || !shape.length || shape.length > 3 ||
+          !shape.every(n=>Number.isSafeInteger(n) && n>=0)) throw new Error('Invalid binary array.');
+      const Type = types[dtype];
+      const bytes = Buffer.from(item.base64,'base64');
+      const count = shape.reduce((a,b)=>a*b,1);
+      if (bytes.length !== count * Type.BYTES_PER_ELEMENT) throw new Error('Array length does not match shape.');
+      const samples = new Type(bytes.buffer,bytes.byteOffset,count);
+      for (let i=0;i<count;i++) {
+        let suffix='',index=i;
+        for (let j=shape.length-1;j>=0;j--) {
+          suffix='/' + index%shape[j] + suffix;
+          index=Math.floor(index/shape[j]);
+        }
+        yield [pointer+suffix,samples[i]];
+      }
+      return;
+    }
+    for (const key of Object.keys(item)) {
+      yield* entries(item[key],pointer + '/' + key.replaceAll('~','~0').replaceAll('/','~1'));
+    }
+  } else yield [pointer,item];
+}
+
+export function* csvChunks(op,data) {
+  if (['inspect','mtf','wavefront-rms'].includes(op)) {
+    yield table(op,data);
+    return;
+  }
+  let buffer='pointer,value\r\n';
+  for (const [key,value] of entries(data)) {
+    buffer+=cell(key)+','+cell(value)+'\r\n';
+    if (buffer.length>65536) { yield buffer; buffer=''; }
+  }
+  if (buffer) yield buffer;
+}
+
+export function asCsv(op,data) {
+  return [...csvChunks(op,data)].join('');
 }

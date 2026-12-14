@@ -6,6 +6,7 @@ export const WIN_ANALYSIS_GROUPS = [
       { value: 'multi-field-psf', label: 'Multi-Field PSF' },
       { value: 'mtf', label: 'MTF', beta: true },
       { value: 'field-mtf', label: 'Field MTF', beta: true },
+      { value: 'relative-illumination', label: 'Relative Illumination' },
     ],
   },
   {

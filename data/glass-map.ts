@@ -15,12 +15,7 @@ interface GlassPoint {
   vd: number;
 }
 
-export interface RegionSelection {
-  ndMin: number;
-  ndMax: number;
-  vdMin: number;
-  vdMax: number;
-}
+export type RegionSelection = import('./glass-range').GlassRange;
 
 export interface GlassSelection {
   name: string;

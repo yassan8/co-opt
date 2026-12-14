@@ -1,34 +1,13 @@
 .glass-catalog {
+  container: glass-catalog / size;
   color: var(--text, #1c304b);
-  background: white;
-  width: min(860px, 95vw);
-  max-height: 92vh;
+  background: var(--ui-panel, white);
+  height: 100%;
   overflow: auto;
-  border: 1px solid #acbad2;
-  border-radius: 7px;
-  box-shadow: 0 14px 55px #16265338;
-  padding: 0;
-  font:
-    13px/1.5 system-ui,
-    sans-serif;
-}
-.glass-catalog::backdrop {
-  background: #14243f41;
+  font: 12px/1.5 var(--coopt-ui-font);
 }
 .glass-catalog * {
   box-sizing: border-box;
-}
-.glass-catalog header {
-  padding: 10px 15px;
-  background: #edf3ff;
-  border-bottom: 1px solid #d3dff1;
-  position: sticky;
-  top: 0;
-  z-index: 2;
-}
-.glass-catalog header strong {
-  font-size: 15px;
-  margin-right: auto;
 }
 .glass-catalog .gc-content {
   padding: 14px;
@@ -51,7 +30,7 @@
   border-radius: 4px;
   padding: 5px 9px;
   color: #193458;
-  font: inherit;
+  font: 500 12px/1.4 var(--coopt-ui-font);
   background: white;
   max-width: 100%;
 }
@@ -102,7 +81,7 @@
   overflow-wrap: anywhere;
 }
 .glass-catalog .gc-scroll {
-  height: clamp(170px, 46vh, 480px);
+  height: max(170px, 100cqh - 182px);
   overflow: auto;
   border: 1px solid #d3dff1;
   border-radius: 5px;
@@ -112,7 +91,12 @@
   text-align: left;
   border-collapse: collapse;
   font-variant-numeric: tabular-nums;
-  font-size: 12px;
+}
+.glass-catalog :is(td:not(.gc-error), code, pre, textarea) {
+  font-family: Consolas, monospace;
+}
+.glass-catalog small {
+  font-size: 11px;
 }
 .glass-catalog :is(td, th) {
   padding: 6px;
@@ -135,6 +119,7 @@
   padding: 0;
   background: transparent;
   text-align: left;
+  font: inherit;
   color: #204cae;
 }
 .glass-catalog fieldset {
@@ -167,15 +152,15 @@
 .gc-warning button {
   background: #fff5cc;
   border-color: #d5b668;
-  font-size: 13px;
   color: #603c10;
 }
-@media (max-width: 650px) {
+@container glass-catalog (max-width: 650px) {
   .glass-catalog .gc-grid {
     grid-template-columns: 1fr;
   }
   .glass-catalog .gc-scroll {
-    height: 30vh;
+    height: auto;
+    max-height: max(150px, 48cqh);
   }
 }
 .glass-catalog .gc-scroll td button {

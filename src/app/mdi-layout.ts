@@ -73,6 +73,26 @@ export type MdiWindowLayout = MdiTileRect & {
   zIndex: number;
 };
 
+// Only the optimizer's own MDI frame handles this event. Keep its previous
+// layout separate from restoreBounds, which belongs to maximize/unmaximize.
+export const optimizerViewEvent = 'coopt:optimizer-view';
+export const optimizerStatusEvent = 'coopt:optimizer-status';
+
+export type MonitorWindow = MdiWindowLayout & {
+  beforeMonitor?: Pick<MdiWindowLayout, 'maximized' | 'restoreBounds'> & MdiTileRect;
+};
+
+export function optimizerWindow<T extends MonitorWindow>(win: T, compact: boolean): T {
+  if (compact === Boolean(win.beforeMonitor)) return win;
+  if (!compact) return { ...win, ...win.beforeMonitor, beforeMonitor: undefined };
+  const { x, y, width, height, maximized, restoreBounds } = win;
+  return {
+    ...win, beforeMonitor: { x, y, width, height, maximized, restoreBounds },
+    width: Math.min(width, 386), height: Math.min(height, 246),
+    maximized: false, restoreBounds: null,
+  };
+}
+
 const layoutKey = 'coopt.workspace.windowLayout';
 
 export function rememberMdiLayout(windows: Record<string, MdiWindowLayout>, focus: string, desktop: HTMLElement) {

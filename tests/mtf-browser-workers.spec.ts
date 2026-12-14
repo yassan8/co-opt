@@ -20,7 +20,8 @@ test('Through-Focus MTF uses Web Workers when Rayon is unavailable and preserves
   }, design);
   await page.getByRole('menubar').getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.frameLocator('iframe[data-coopt-window="settings"]');
-  const workerMode = settings.getByRole('combobox', { name: 'MTF, spot and optimization' });
+  await settings.getByRole('tab', { name: 'Calculations' }).click();
+  const workerMode = settings.getByRole('combobox', { name: 'MTF, PSF, spot and optimization' });
   await expect(workerMode).toHaveValue('auto');
   await workerMode.selectOption('off');
   const serial = await page.evaluate(input => {
@@ -101,4 +102,38 @@ test('Field MTF uses the open design or a supplied model and rejects retired pre
   expect(rows.map((row: any) => row.frequencyLpMm)).toEqual([10, 30]);
   expect(rows.every((row: any) => row.imageHeightMm === 0 && Number.isFinite(row.sagittal) && Number.isFinite(row.tangential))).toBe(true);
   expect(results.active.results[0].data.records).toEqual(rows);
+});
+
+test('MTF waits for the field and spectral controls when switching designs and honours an explicit wavelength', async ({ page }) => {
+  const read = (file:string) => JSON.parse(readFileSync(resolve(file), 'utf8'));
+  const model = read('Examples/WO2023090050A1_NIKKOR_Z_28-400mm_f4-8_VR_Estimated.json');
+  const first = read('Examples/Michelson_Interferometer.json');
+  await page.goto('./',{waitUntil:'domcontentloaded'});
+  await page.waitForFunction(() => {
+    const w=window as any;
+    return w.coopt?.version===1 && w.__cooptMainReady && w.getWASMSystem?.()?.isWASMReady;
+  });
+  const responses=await page.evaluate(async ({model,first}) => {
+    const api = (window as any).coopt;
+    const warmup=await api.run({model:first,steps:[{op:'inspect'}]});
+    if (!warmup.ok) throw Error(warmup.error);
+    const reply=await api.run({model,steps:[
+      {op:'command',text:'OPTION PUPIL 32'},
+      {op:'analyze',name:'mtf'},
+      {op:'analyze',name:'mtf',options:[{target:{css:'#analysis-mtf-wavelength'},value:'0.4861327'}]},
+      {op:'analyze',name:'field-mtf'},
+    ]});
+    if (!reply.ok) throw Error(reply.error);
+    return reply.results.slice(1).map(({data}:any)=>{
+      const result=data.responses[0].result;
+      return {selection:data.settings.find((s:any)=>s.id==='analysis-mtf-wavelength')?.value,
+        wavelengths:result.spectrum.map((s:any)=>s.wavelength), end:result.xAxis.at(-1),grid:result.grid};
+    });
+  },{model,first});
+  const all=[0.4861327,0.5875618,0.6562725];
+  expect(responses).toEqual([
+    {selection:'all',wavelengths:all,end:100,grid:32},
+    {selection:'0.4861327',wavelengths:[all[0]],end:100,grid:32},
+    {selection:'all',wavelengths:all,end:21.633,grid:32},
+  ]);
 });

@@ -2597,6 +2597,7 @@ async function calculateImageSemiDiaFromChiefRays() {
           }
 
           try {
+            const w = window as Window & { autoSetBlockAperturesFromLargestObjectCondition?: () => boolean };
             if (typeof w.autoSetBlockAperturesFromLargestObjectCondition === 'function') {
               w.autoSetBlockAperturesFromLargestObjectCondition();
             }

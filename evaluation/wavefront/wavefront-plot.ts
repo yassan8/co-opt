@@ -974,6 +974,7 @@ export class WavefrontPlotter {
             }
             map.nativeMeta = {
                 backend: backend || 'run_native_opd_map',
+                rayonWorkersObserved: response?.rayonWorkersObserved,
                 message: response?.message || null,
                 gridSource: usingDisplayGrid ? 'displayOpdGrid' : 'rawOpdGrid',
                 hitCount: Number(response?.hitCount ?? 0),

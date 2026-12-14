@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 
 const host = execFileSync('rustc', ['-vV'], { encoding:'utf8' }).match(/^host: ([\w.-]+)/m)[1];
@@ -22,7 +22,11 @@ function visit(id) {
 }
 visit(metadata.resolve.root);
 const bodies = new Map(), lines = ['co-opt Desktop · Rust dependencies', ''];
-const deps = metadata.packages.filter(p => visited.has(p.id) && p.id !== metadata.resolve.root);
+// surface_origins is our own local Rust library. Visit its dependencies,
+// but do not generate a third-party crates.io URL for local project code.
+const core = resolve('rust-wasm/Cargo.toml');
+const deps = metadata.packages.filter(p => visited.has(p.id) && p.id !== metadata.resolve.root
+  && !(p.name === 'surface_origins' && !p.source && resolve(p.manifest_path) === core));
 assert.ok(deps.some(p => p.name === 'tauri') && deps.some(p => p.name === 'rustfft'));
 for (const item of deps) {
   const dir = dirname(item.manifest_path);

@@ -5,7 +5,8 @@ const baseURL = 'http://127.0.0.1:5288/co-opt/';
 const chromium = process.platform !== 'win32' || process.env.COOPT_CHROMIUM === '1';
 export default defineConfig({
   testDir: './tests',
-  testMatch: ['mtf-browser-workers.spec.ts', 'ci-optics.spec.ts', 'ci-download.spec.ts'],
+  testMatch: ['mtf-browser-workers.spec.ts', 'ci-optics.spec.ts', 'ci-download.spec.ts', 'optimizer-render-policy.spec.ts', 'optimizer-controls.spec.ts', 'history-actions.spec.ts', 'execution-panels.spec.ts', 'analysis-layout.spec.ts',
+    'phone-layout.spec.ts','diagram-target.spec.ts','analysis-ui.spec.ts'],
   forbidOnly: true,
   workers: 1,
   retries: 0,

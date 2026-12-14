@@ -1,3 +1,4 @@
+import { setSystemDataText } from './system-data-actions';
 import {reportGlassIssues} from '../data/glass-issues';
 import { createDefaultConfiguration, exportRequirements } from '../data/table-configuration';
 import { isCurrentProject, serializePrescriptionProject } from '../data/project-format';
@@ -211,29 +212,6 @@ function __cooptAppendImageHeightDiagToSystemData(record: any): void {
         if (!textarea) return;
         const line = `[ImageHeightDiag] ${String(record?.label ?? 'unknown')} ${JSON.stringify(record)}`;
         textarea.value = textarea.value ? `${textarea.value}\n${line}` : line;
-    } catch (_) {}
-}
-
-function __cooptSetSystemDataText(text: string): void {
-    const value = String(text ?? '');
-    try {
-        w.__cooptSystemDataText = value;
-    } catch (_) {}
-    try {
-        localStorage.setItem('coopt.systemDataText', value);
-    } catch (_) {}
-    try {
-        if (typeof w.__cooptPushSystemDataText === 'function') {
-            w.__cooptPushSystemDataText(value);
-            return;
-        }
-    } catch (_) {}
-    try {
-        const textarea = (document.getElementById('system-data')
-            || document.getElementById('systemData')
-            || document.querySelector('textarea[data-system-data]')
-            || document.querySelector('#system-data, #systemData, textarea.system-data')) as HTMLTextAreaElement | null;
-        if (textarea) textarea.value = value;
     } catch (_) {}
 }
 
@@ -2874,29 +2852,9 @@ function setupOptimizeDesignIntentButton(): void {
             };
 
             let renderDebounceTimer: number | null = null;
-            const ensureRenderPopupAndDraw = () => {
+            const refreshOpenRenderViews = () => {
                 try {
-                    const renderPopup = w.popup3DWindow;
-                    const hasOpenRenderPopup = !!(renderPopup && !renderPopup.closed);
-
-                    if (!hasOpenRenderPopup) {
-                        const openRender = (w as any).__cooptOpenRenderWindow || (window as any).__cooptOpenRenderWindow;
-                        if (isTauriRuntime() && typeof openRender === 'function') {
-                            void Promise.resolve(openRender());
-                        }
-                        if (typeof w.handleRender3D === 'function') {
-                            w.handleRender3D();
-                        } else {
-                            try {
-                                const openBtn = document.getElementById('open-3d-window-btn') as HTMLButtonElement | null;
-                                if (openBtn && typeof openBtn.click === 'function') {
-                                    openBtn.click();
-                                } else if (typeof w.__open3DWindowLegacy === 'function') {
-                                    w.__open3DWindowLegacy();
-                                }
-                            } catch (_) {}
-                        }
-                    }
+                    // Only update views that the user has already opened.
 
                     // Tauri render window is a separate WebviewWindow, so use storage-based redraw sync.
                     try {
@@ -2904,7 +2862,7 @@ function setupOptimizeDesignIntentButton(): void {
                         const overrideRows = g && Array.isArray(g.__cooptOpticalSystemRowsOverride) && g.__cooptOpticalSystemRowsOverride.length > 0
                             ? g.__cooptOpticalSystemRowsOverride
                             : null;
-                        const token = `${Date.now()}-ensure-render-popup`;
+                        const token = `${Date.now()}-refresh-open-render`;
                         const rows = overrideRows
                             ?? (typeof w.getOpticalSystemRows === 'function' ? w.getOpticalSystemRows(w.tableOpticalSystem) : []);
                         const objectRows = typeof w.getObjectRows === 'function'
@@ -3012,8 +2970,8 @@ function setupOptimizeDesignIntentButton(): void {
                             const autoRenderCheckbox = popup.document.getElementById('opt-auto-render') as HTMLInputElement | null;
                             if (autoRenderCheckbox && autoRenderCheckbox.checked) {
                                 finalAutoRenderRequested = true;
-                                window.setTimeout(() => ensureRenderPopupAndDraw(), 80);
-                                window.setTimeout(() => ensureRenderPopupAndDraw(), 260);
+                                window.setTimeout(() => refreshOpenRenderViews(), 80);
+                                window.setTimeout(() => refreshOpenRenderViews(), 260);
                             }
                         }
                     } catch (_) {}
@@ -3024,7 +2982,7 @@ function setupOptimizeDesignIntentButton(): void {
                         if (popup && !popup.closed) {
                             const autoRenderCheckbox = popup.document.getElementById('opt-auto-render') as HTMLInputElement | null;
                             if (autoRenderCheckbox && autoRenderCheckbox.checked) {
-                                ensureRenderPopupAndDraw();
+                                refreshOpenRenderViews();
                             }
                         }
                     } catch (_) {}
@@ -4574,119 +4532,6 @@ function setupClearStorageButton(): void {
 }
 
 // Setup Analysis Buttons
-function setupParaxialButton(): void {
-    const btn = document.getElementById('calculate-paraxial-btn');
-    if (!btn) return;
-    if ((btn as any).dataset?.cooptBoundParaxial === '1') return;
-    (btn as any).dataset.cooptBoundParaxial = '1';
-    btn.addEventListener('click', async () => {
-        try {
-            if (typeof w.outputParaxialDataToDebug === 'function') {
-                const tableOpticalSystem = w.tableOpticalSystem;
-                w.outputParaxialDataToDebug(tableOpticalSystem);
-            } else {
-                console.error('❌ outputParaxialDataToDebug関数が見つかりません');
-            }
-        } catch (error) {
-            console.error('❌ 近軸計算ボタンエラー:', error);
-        }
-    });
-}
-
-function setupSeidelButton(): void {
-    const btn = document.getElementById('calculate-seidel-btn');
-    if (!btn) return;
-    btn.addEventListener('click', async () => {
-        try {
-            if (typeof w.outputSeidelCoefficientsToDebug === 'function') {
-                w.outputSeidelCoefficientsToDebug();
-            } else {
-                console.error('❌ outputSeidelCoefficientsToDebug関数が見つかりません');
-            }
-        } catch (error) {
-            console.error('❌ Seidel係数計算ボタンエラー:', error);
-        }
-    });
-}
-
-function setupSeidelAfocalButton(): void {
-    const btn = document.getElementById('calculate-seidel-afocal-btn');
-    if (!btn) return;
-    btn.addEventListener('click', async () => {
-        try {
-            const { calculateAfocalSeidelCoefficientsIntegrated } = await import('../evaluation/aberrations/seidel-coefficients-afocal.js');
-            const { formatSeidelCoefficients } = await import('../evaluation/aberrations/seidel-coefficients.js');
-
-            const opticalSystemRows = w.getOpticalSystemRows ? w.getOpticalSystemRows() : [];
-            const objectRows = w.getObjectTableRows ? w.getObjectTableRows() : [];
-            const sourceRows = w.getSourceTableRows ? w.getSourceTableRows() : [];
-
-            if (opticalSystemRows.length === 0) {
-                console.error('❌ Optical system data is empty');
-                alert('光学系データがありません。');
-                return;
-            }
-
-            const wavelength = (() => {
-                if (typeof w.getPrimaryWavelength === 'function') {
-                    const wl = Number(w.getPrimaryWavelength());
-                    if (Number.isFinite(wl) && wl > 0) return wl;
-                }
-                alert('Primary wavelength is unavailable. Please set Source Primary Wavelength.');
-                return NaN;
-            })();
-            if (!Number.isFinite(wavelength) || wavelength <= 0) return;
-
-            let stopIndex = opticalSystemRows.findIndex((row: any) =>
-                row['object type'] === 'Stop' || row.object === 'Stop'
-            );
-
-            if (stopIndex === -1) {
-                console.warn('⚠️ Stop surface not found, using surface 1');
-                stopIndex = 1;
-            }
-
-            const refFLInput = document.getElementById('reference-focal-length') as HTMLInputElement | null;
-            let referenceFocalLength: number | undefined = undefined;
-
-            if (refFLInput) {
-                const raw = refFLInput.value.trim();
-                if (raw !== '' && raw.toLowerCase() !== 'auto') {
-                    const parsed = parseFloat(raw);
-                    referenceFocalLength = isFinite(parsed) ? parsed : undefined;
-                }
-            }
-
-            const result = calculateAfocalSeidelCoefficientsIntegrated(
-                opticalSystemRows,
-                wavelength,
-                stopIndex,
-                objectRows,
-                referenceFocalLength
-            );
-
-            if (!result) {
-                console.error('❌ Afocal Seidel coefficients calculation failed');
-                alert('アフォーカル系収差係数の計算に失敗しました。');
-                return;
-            }
-
-            __cooptSetSystemDataText(formatSeidelCoefficients(result));
-
-            if (typeof w.renderBlockContributionSummaryFromSeidel === 'function') {
-                try {
-                    w.renderBlockContributionSummaryFromSeidel(result, opticalSystemRows);
-                } catch (e) {
-                    console.warn('⚠️ Block contribution summary render failed (afocal):', e);
-                }
-            }
-        } catch (error: any) {
-            console.error('❌ アフォーカル系Seidel係数計算ボタンエラー:', error);
-            alert(`エラーが発生しました: ${error.message}`);
-        }
-    });
-}
-
 function setupZernikeFitButton(): void {
     const btn = document.getElementById('zernike-fit-btn');
     if (!btn) return;
@@ -4780,26 +4625,10 @@ function setupZernikeFitButton(): void {
             }
 
             const reportText = analyzer.formatZernikeReportText(reportWavefrontMap, { maxNoll: 37 });
-            __cooptSetSystemDataText(typeof reportText === 'string' ? reportText : String(reportText ?? ''));
+            setSystemDataText(typeof reportText === 'string' ? reportText : String(reportText ?? ''));
         } catch (error: any) {
             console.error('❌ Zernike fitting button error:', error);
             alert(`Zernike fitting failed: ${error?.message || String(error)}`);
-        }
-    });
-}
-
-function setupCoordinateTransformButton(): void {
-    const btn = document.getElementById('coord-transform-btn');
-    if (!btn) return;
-    btn.addEventListener('click', () => {
-        try {
-            if (typeof w.displayCoordinateTransformMatrix === 'function') {
-                w.displayCoordinateTransformMatrix();
-            } else {
-                console.error('❌ displayCoordinateTransformMatrix関数が見つかりません');
-            }
-        } catch (error) {
-            console.error('❌ 座標変換ボタンエラー:', error);
         }
     });
 }
@@ -5416,11 +5245,7 @@ export function setupDOMEventHandlers(): void {
         // setupOpticalSystemChangeListeners needs to wait for React to mount the button
         // It will be called after React mount event
         
-        setupParaxialButton();
-        setupSeidelButton();
-        setupSeidelAfocalButton();
         setupZernikeFitButton();
-        setupCoordinateTransformButton();
         setupSpotDiagramButton();
         setupLongitudinalAberrationButton();
         setupTransverseAberrationButton();

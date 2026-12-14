@@ -21,20 +21,20 @@ const prescription = (rows:any[]) => rows.slice(1,4).map(r=>[r.comment,r.radius,
 
 test('flip transports gaps, surface shapes, pickups and scenario overrides',()=>{
   const c=fixture(), rows=c.opticalSubsystems[0].rows;
-  rows[1].lensCellControls={thickness:{mode:'V'}};
+  rows[1].lensCellControls={thickness:{mode:'V'},material:{mode:'V'}};
   rows[2].lensCellControls={radius:{mode:'S',sourceId:'face1',scale:-0.5,offset:-5}};
   rows[3].lensCellControls={thickness:{mode:'S',sourceId:'face1',scale:5,offset:3}};
   rows[3].configurationLensValues={'even:coef1':{common:0.00002}};
-  c.scenarios=[{overrides:{'test-lens/face1.thickness':7,'test-lens/face3.coef1':0.00007}}];
+  c.scenarios=[{overrides:{'test-lens/face1.thickness':7,'test-lens/face1.material':'N-F2','test-lens/face3.coef1':0.00007}}];
   const baseline=structuredClone(c);
   flipLensRange(c,'test-lens',6,8);
   resolvePickups(c);
   expect(prescription(rows)).toEqual(flipped);
   expect(rows[1]).toMatchObject({semidia:8,rindex:1.62,abbe:36,coef1:-0.00002,conic:-0.5,configurationLensValues:{'even:coef1':{common:0.00002,override:-0.00002}}});
-  expect(rows[2]).toMatchObject({semidia:9,'object type':'Stop',rindex:1.52,abbe:64,lensCellControls:{thickness:{mode:'V'},radius:{scale:-0.5,offset:5}}});
+  expect(rows[2]).toMatchObject({semidia:9,'object type':'Stop',rindex:1.52,abbe:64,lensCellControls:{thickness:{mode:'V'},material:{mode:'V'},radius:{scale:-0.5,offset:5}}});
   expect(rows[3]).not.toHaveProperty('rindex');
   expect(rows[3].lensCellControls.thickness.sourceId).toBe('face2');
-  expect(c.scenarios[0].overrides).toEqual({'test-lens/face2.thickness':7,'test-lens/face3.coef1':-0.00007});
+  expect(c.scenarios[0].overrides).toEqual({'test-lens/face2.thickness':7,'test-lens/face2.material':'N-F2','test-lens/face3.coef1':-0.00007});
   flipLensRange(c,'test-lens',6,8);
   resolvePickups(c);
   expect(c).toEqual(baseline);
@@ -81,6 +81,23 @@ async function openLde(page: Page, project: unknown) {
   return page.getByRole('region',{name:'レンズデータエディタ',exact:true});
 }
 
+test('configuration comparison matches the LDE action buttons at both window sizes',async({page})=>{
+  const sample=new URL('../Examples/Cooke Triplet Start.json',import.meta.url);
+  const lens=await openLde(page,JSON.parse(readFileSync(sample,'utf8')));
+  const frame=page.locator('.win-mdi-window--intent');
+  const compare=frame.getByRole('button',{name:'構成比較',exact:true});
+  const glass=lens.getByRole('button',{name:'ガラスエディタ',exact:true});
+  const buttonStyle=(el:Element)=>{
+    const s=getComputedStyle(el);
+    return [s.fontFamily,s.fontSize,s.fontWeight,s.lineHeight,s.height,s.padding,s.color,s.backgroundColor,s.border,s.borderRadius];
+  };
+  for(const [width,height] of [[890,580],[480,420]]){
+    await frame.evaluate((el,[w,h])=>{el.style.width=w+'px';el.style.height=h+'px';},[width,height]);
+    await expect(compare).toBeVisible();
+    await expect.poll(async()=>compare.evaluate(buttonStyle)).toEqual(await glass.evaluate(buttonStyle));
+  }
+});
+
 test('a compact design window keeps surface rows and controls in view',async({page})=>{
   const sample=new URL('../Examples/Cooke Triplet Start.json',import.meta.url);
   const lens=await openLde(page,JSON.parse(readFileSync(sample,'utf8')));
@@ -124,9 +141,15 @@ test('all four surface actions fit below a long prescription as the LDE is resiz
     });
     expect(fullyExposed).toBe(true);
   }
-  for (const [width,height] of [[960,600],[635,400],[405,360],[320,390]]) {
+  for (const [width,height] of [[960,600],[770,520],[635,400],[405,360],[320,390]]) {
     await window.evaluate((el,[w,h])=>{el.style.width=w+'px';el.style.height=h+'px';},[width,height]);
     for (const label of labels) await expectUnclipped(actions.getByRole('button',{name:label,exact:true}));
+    const footer = (await actions.boundingBox())!;
+    const content = (await window.locator('.win-mdi-content').boundingBox())!;
+    expect(Math.abs(content.y + content.height - footer.y - footer.height)).toBeLessThanOrEqual(1);
+    const lastButton = (await actions.getByRole('button').last().boundingBox())!;
+    const grip = (await window.locator('.win-mdi-resizeHandle').boundingBox())!;
+    expect(lastButton.x + lastButton.width).toBeLessThanOrEqual(grip.x);
     const buttons=await actions.getByRole('button').evaluateAll(elements=>elements.map(el=>el.getBoundingClientRect().top));
     expect(new Set(buttons).size).toBe(1);
     if (width===960) {

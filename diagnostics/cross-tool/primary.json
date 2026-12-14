@@ -1,0 +1,38 @@
+{
+  "reference": "chief-image-to-paraxial-exit-pupil",
+  "sampling": "hexapolar",
+  "waveReduction": ["full-geometric-pupil", "illuminated-only"],
+  "piston": "remove-only-for-rms",
+  "waveRings": [
+    128,
+    512,
+    1024
+  ],
+  "fringe37Rings": 128,
+  "fftPupil": 128,
+  "fftGrid": 256,
+  "frequenciesLpMm": {
+    "singlet": [
+      10,
+      20,
+      30
+    ],
+    "cooke": [
+      20,
+      40,
+      60
+    ],
+    "double-gauss": [
+      20,
+      40,
+      60
+    ],
+    "hubble": []
+  },
+  "focusDelta": 0.00001,
+  "tolerance": {
+    "focusMm": 0.0001,
+    "fringeWaves": 0.0001,
+    "referenceRadiusMm": 0.000001
+  }
+}

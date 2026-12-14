@@ -1353,6 +1353,48 @@ export function optimizer_spots(grid, fields, count, rings, stop, stop_only, wav
 }
 
 /**
+ * Packed derivative keys are 3 * row + 0 (radius), + 1 (thickness),
+ * + 2 (stop semi-diameter). Per-field output is [count, RMS µm, diameter
+ * µm, d(RMS)/d(key 0), ..., EFL, d(EFL)/..., ENPD, d(ENPD)/..., FNO_IMG,
+ * d(FNO_IMG)/..., off-target count]. A nonzero count requires finite
+ * differences for the spot row. Empty output requires a full numeric retry.
+ * @param {boolean} grid
+ * @param {Float64Array} fields
+ * @param {number} count
+ * @param {number} rings
+ * @param {number} stop
+ * @param {boolean} stop_only
+ * @param {number} wavelength
+ * @param {Int32Array} meta
+ * @param {Float64Array} params
+ * @param {Float64Array} positions
+ * @param {Float64Array} inv
+ * @param {Float64Array} rotations
+ * @param {Int32Array} keys
+ * @returns {Float64Array}
+ */
+export function optimizer_spots_with_jacobian(grid, fields, count, rings, stop, stop_only, wavelength, meta, params, positions, inv, rotations, keys) {
+    const ptr0 = passArrayF64ToWasm0(fields, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArray32ToWasm0(meta, wasm.__wbindgen_malloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ptr2 = passArrayF64ToWasm0(params, wasm.__wbindgen_malloc);
+    const len2 = WASM_VECTOR_LEN;
+    const ptr3 = passArrayF64ToWasm0(positions, wasm.__wbindgen_malloc);
+    const len3 = WASM_VECTOR_LEN;
+    const ptr4 = passArrayF64ToWasm0(inv, wasm.__wbindgen_malloc);
+    const len4 = WASM_VECTOR_LEN;
+    const ptr5 = passArrayF64ToWasm0(rotations, wasm.__wbindgen_malloc);
+    const len5 = WASM_VECTOR_LEN;
+    const ptr6 = passArray32ToWasm0(keys, wasm.__wbindgen_malloc);
+    const len6 = WASM_VECTOR_LEN;
+    const ret = wasm.optimizer_spots_with_jacobian(grid, ptr0, len0, count, rings, stop, stop_only, wavelength, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5, ptr6, len6);
+    var v8 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v8;
+}
+
+/**
  * Integrate a batch of complex slit fields on a common camera grid.
  * fields: [Re[n], Im[n]] per X position. Fourier: rows of [cos[n], sin[n]].
  * samples: [grid index, 4 interpolation weights, open Re, open Im,
@@ -1384,6 +1426,40 @@ export function project_scan_band(n, fields, fourier, samples, weights, min_open
     var len5 = WASM_VECTOR_LEN;
     const ret = wasm.project_scan_band(n, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, min_open_power, ptr4, len4, intensity, ptr5, len5, fringe);
     return ret !== 0;
+}
+
+/**
+ * Detector points [x0, y0, x1, y1, ...] in µm. The frame, sampling, stop
+ * solve, clipping and trace are shared with the spot diagram evaluator.
+ * @param {Float64Array} field
+ * @param {number} count
+ * @param {number} stop
+ * @param {boolean} stop_only
+ * @param {number} wavelength
+ * @param {Int32Array} meta
+ * @param {Float64Array} params
+ * @param {Float64Array} positions
+ * @param {Float64Array} inv
+ * @param {Float64Array} rotations
+ * @returns {Float64Array}
+ */
+export function psf_detector_hits(field, count, stop, stop_only, wavelength, meta, params, positions, inv, rotations) {
+    const ptr0 = passArrayF64ToWasm0(field, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArray32ToWasm0(meta, wasm.__wbindgen_malloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ptr2 = passArrayF64ToWasm0(params, wasm.__wbindgen_malloc);
+    const len2 = WASM_VECTOR_LEN;
+    const ptr3 = passArrayF64ToWasm0(positions, wasm.__wbindgen_malloc);
+    const len3 = WASM_VECTOR_LEN;
+    const ptr4 = passArrayF64ToWasm0(inv, wasm.__wbindgen_malloc);
+    const len4 = WASM_VECTOR_LEN;
+    const ptr5 = passArrayF64ToWasm0(rotations, wasm.__wbindgen_malloc);
+    const len5 = WASM_VECTOR_LEN;
+    const ret = wasm.psf_detector_hits(ptr0, len0, count, stop, stop_only, wavelength, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5);
+    var v7 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v7;
 }
 
 /**
@@ -1508,6 +1584,28 @@ export function register_trace_system_metadata_with_rows_json(optical_rows_json,
 }
 
 /**
+ * @param {string} rows_json
+ * @param {number} wavelength_um
+ * @param {Float64Array} heights
+ * @param {number} samples
+ * @param {number} step
+ * @returns {Float64Array}
+ */
+export function relative_illumination(rows_json, wavelength_um, heights, samples, step) {
+    const ptr0 = passStringToWasm0(rows_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArrayF64ToWasm0(heights, wasm.__wbindgen_malloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ret = wasm.relative_illumination(ptr0, len0, wavelength_um, ptr1, len1, samples, step);
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    var v3 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v3;
+}
+
+/**
  * @param {Float64Array} steps
  * @param {number} height
  * @param {number} alpha
@@ -1517,6 +1615,26 @@ export function requirement_basis(steps, height, alpha) {
     const ptr0 = passArrayF64ToWasm0(steps, wasm.__wbindgen_malloc);
     const len0 = WASM_VECTOR_LEN;
     const ret = wasm.requirement_basis(ptr0, len0, height, alpha);
+    var v2 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v2;
+}
+
+/**
+ * 0 spherical, 1 meridional field curvature, 2 sagittal field curvature,
+ * 3 astigmatic separation, 4 distortion (%), 5 even part of the transverse
+ * fan (coma including higher orders), 6 signed meridional ray fan.
+ * The first value is the requested ordinate. Remaining pairs are the
+ * underlying diagram in normalized coordinates, shared with the editor.
+ * @param {Float64Array} samples
+ * @param {number} mode
+ * @param {number} coordinate
+ * @returns {Float64Array}
+ */
+export function requirement_curve(samples, mode, coordinate) {
+    const ptr0 = passArrayF64ToWasm0(samples, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.requirement_curve(ptr0, len0, mode, coordinate);
     var v2 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
     wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
     return v2;

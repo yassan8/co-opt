@@ -1,6 +1,6 @@
 import '../../data/glass.ts';
 import { acquireMeridionalScan, type MeridionalScanRequest } from '../../analysis/meridional-camera-scan';
-import { getRustRayTracingWasmSync } from '../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
+import { beginExecution, executionSnapshot } from '../shared/execution';
 import { measureConnectedScan } from '../../analysis/connected-scan-metrics';
 
 self.addEventListener('message', async (event: MessageEvent<MeridionalScanRequest | {metrics:MeridionalScanRequest}>) => {
@@ -8,8 +8,11 @@ self.addEventListener('message', async (event: MessageEvent<MeridionalScanReques
     const progress = (done:number,total:number) => {
       self.postMessage({ type: 'progress', done, total });
     };
+    const run = beginExecution('camera-scan');
     const result = 'metrics' in event.data ? await measureConnectedScan(event.data.metrics,progress) : await acquireMeridionalScan(event.data,progress);
-    self.postMessage({ type: 'result', result, engine: getRustRayTracingWasmSync()?.project_scan_band ? 'wasm' : 'ts' });
+    run.finish();
+    const report = executionSnapshot();
+    self.postMessage({ type: 'result', result, engine: report.rustWasm ? 'wasm' : 'ts', steps: report.steps });
   } catch (cause) {
     self.postMessage({ type: 'error', message: cause instanceof Error ? cause.message : String(cause) });
   }

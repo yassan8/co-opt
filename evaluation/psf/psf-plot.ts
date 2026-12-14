@@ -151,7 +151,7 @@ export class PSFPlotter {
     }
 
     /** Convert planar linear-RGB PSF data to OpticsChart's 8-bit RGB image matrix. */
-    static prepareTrueColorImageData(trueColorData, logScale = false) {
+    static prepareTrueColorImageData(trueColorData, logScale = false, raster?: Uint8ClampedArray) {
         const red = trueColorData?.red;
         const green = trueColorData?.green;
         const blue = trueColorData?.blue;
@@ -172,7 +172,8 @@ export class PSFPlotter {
             const encoded = v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
             return Math.max(0, Math.min(255, Math.round(encoded * 255)));
         };
-        const out = Array.from({ length: h }, () => Array(w));
+        if (raster && raster.length !== 4*w*h) return null;
+        const out = raster ? null : Array.from({ length: h }, () => Array(w));
         for (let y = 0; y < h; y++) {
             for (let x = 0; x < w; x++) {
                 let r = Math.max(0, Number(red[y]?.[x]) || 0) / peak;
@@ -188,10 +189,19 @@ export class PSFPlotter {
                         b *= scale;
                     }
                 }
-                out[y][x] = [encodeSrgb(r), encodeSrgb(g), encodeSrgb(b)];
+                if (raster) {
+                    // PSF rows increase with Cartesian +Y. A canvas starts at the top.
+                    const i = ((h-1-y)*w+x)*4;
+                    raster[i]=encodeSrgb(r);
+                    raster[i+1]=encodeSrgb(g);
+                    raster[i+2]=encodeSrgb(b);
+                    raster[i+3]=255;
+                } else {
+                    out[y][x] = [encodeSrgb(r), encodeSrgb(g), encodeSrgb(b)];
+                }
             }
         }
-        return out;
+        return raster || out;
     }
 
     /**
@@ -225,82 +235,68 @@ export class PSFPlotter {
             // psfData is row-major: psfData[y][x]. Rust/WASM FFT output is
             // fft-shifted so increasing row/column indices map to increasing
             // Cartesian Y/X respectively. OpticsChart heatmap uses the same contract.
-            const linearData = this.preprocessPSFData(psfData, false); // 常に線形スケール
-            const plotData = this.preprocessPSFData(psfData, logScale); // 表示用
-            
-            console.log(`📊 [PSF-Plot] Input data size: ${size}×${size}, logScale=${logScale}`);
-            
-            // 線形データで最大値を検出
-            let maxVal = -Infinity;
-            for (let i = 0; i < size; i++) {
-                for (let j = 0; j < size; j++) {
-                    if (linearData[i][j] > maxVal) {
-                        maxVal = linearData[i][j];
-                    }
-                }
-            }
-            
-            // 線形データで高強度領域（ピークの30%以上）の重心を計算
-            const threshold = maxVal * 0.3;
-            let sumI = 0, sumJ = 0, sumWeight = 0;
-            let countAboveThreshold = 0;
-            
-            for (let i = 0; i < size; i++) {
-                for (let j = 0; j < size; j++) {
-                    const val = linearData[i][j];
-                    if (val >= threshold) {
-                        sumI += i * val;
-                        sumJ += j * val;
-                        sumWeight += val;
-                        countAboveThreshold++;
-                    }
-                }
-            }
-            
-            const centroidI = sumWeight > 0 ? sumI / sumWeight : Math.floor(size / 2);
-            const centroidJ = sumWeight > 0 ? sumJ / sumWeight : Math.floor(size / 2);
-            
-            console.log(`📊 [PSF-Plot] Linear max: ${maxVal.toExponential(3)}, threshold (30%): ${threshold.toExponential(3)}`);
-            console.log(`📊 [PSF-Plot] Pixels above threshold: ${countAboveThreshold}`);
-            console.log(`📊 [PSF-Plot] Centroid (from linear data): [${centroidI.toFixed(2)}][${centroidJ.toFixed(2)}]`);
-            
-            // 表示用データをシフトして重心を中心に配置
             const center = Math.floor(size / 2);
-            const shiftI = Math.round(center - centroidI);
-            const shiftJ = Math.round(center - centroidJ);
-            
-            console.log(`📊 [PSF-Plot] Center=${center}, shift needed: (${shiftI}, ${shiftJ})`);
-            
-            let finalData = plotData;
-            if (recenterToCentroid && (shiftI !== 0 || shiftJ !== 0)) {
-                console.log(`📊 [PSF-Plot] Applying centroid-based shift (zero-fill, non-cyclic)...`);
-                let fillValue = 0;
-                if (logScale) {
-                    let minVal = Infinity;
-                    for (let i = 0; i < size; i++) {
-                        for (let j = 0; j < size; j++) {
-                            const v = Number(plotData[i][j]);
-                            if (Number.isFinite(v) && v < minVal) minVal = v;
-                        }
-                    }
-                    fillValue = Number.isFinite(minVal) ? minVal : -12;
-                }
-
-                finalData = Array(size).fill().map(() => Array(size).fill(fillValue));
+            let finalData = !recenterToCentroid && (options as {trueColor?:boolean}).trueColor && psfResult.trueColorData
+                ? psfData
+                : this.preprocessPSFData(psfData, logScale);
+            if (recenterToCentroid) {
+                const plotData = finalData;
+                const linearData = logScale ? this.preprocessPSFData(psfData, false) : finalData;
+                // 線形データで最大値を検出
+                let maxVal = -Infinity;
                 for (let i = 0; i < size; i++) {
                     for (let j = 0; j < size; j++) {
-                        const srcI = i - shiftI;
-                        const srcJ = j - shiftJ;
-                        if (srcI < 0 || srcI >= size || srcJ < 0 || srcJ >= size) continue;
-                        finalData[i][j] = plotData[srcI][srcJ];
+                        if (linearData[i][j] > maxVal) {
+                            maxVal = linearData[i][j];
+                        }
                     }
                 }
-                const checkVal = finalData[center][center];
-                console.log(`✅ [PSF-Plot] Shift complete, finalData[${center}][${center}]=${checkVal.toExponential(3)}`);
-            } else if (recenterToCentroid) {
-                console.log(`📊 [PSF-Plot] No shift needed, centroid already at center`);
-            } else {
-                console.log(`📊 [PSF-Plot] Centroid recenter disabled; preserving native PSF position`);
+
+                // 線形データで高強度領域（ピークの30%以上）の重心を計算
+                const threshold = maxVal * 0.3;
+                let sumI = 0, sumJ = 0, sumWeight = 0;
+
+                for (let i = 0; i < size; i++) {
+                    for (let j = 0; j < size; j++) {
+                        const val = linearData[i][j];
+                        if (val >= threshold) {
+                            sumI += i * val;
+                            sumJ += j * val;
+                            sumWeight += val;
+                        }
+                    }
+                }
+
+                const centroidI = sumWeight > 0 ? sumI / sumWeight : Math.floor(size / 2);
+                const centroidJ = sumWeight > 0 ? sumJ / sumWeight : Math.floor(size / 2);
+
+                // 表示用データをシフトして重心を中心に配置
+                const shiftI = Math.round(center - centroidI);
+                const shiftJ = Math.round(center - centroidJ);
+
+                if (shiftI !== 0 || shiftJ !== 0) {
+                    let fillValue = 0;
+                    if (logScale) {
+                        let minVal = Infinity;
+                        for (let i = 0; i < size; i++) {
+                            for (let j = 0; j < size; j++) {
+                                const v = Number(plotData[i][j]);
+                                if (Number.isFinite(v) && v < minVal) minVal = v;
+                            }
+                        }
+                        fillValue = Number.isFinite(minVal) ? minVal : -12;
+                    }
+
+                    finalData = Array(size).fill().map(() => Array(size).fill(fillValue));
+                    for (let i = 0; i < size; i++) {
+                        for (let j = 0; j < size; j++) {
+                            const srcI = i - shiftI;
+                            const srcJ = j - shiftJ;
+                            if (srcI < 0 || srcI >= size || srcJ < 0 || srcJ >= size) continue;
+                            finalData[i][j] = plotData[srcI][srcJ];
+                        }
+                    }
+                }
             }
             
             // 軸の座標を生成

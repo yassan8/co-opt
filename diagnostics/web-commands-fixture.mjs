@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { createDefaultToleranceStudy, listToleranceCandidates } from '../../analysis/tolerance-study.ts';
-import { lensSurface, createSequentialPrescription, surfaceIdentity } from '../../data/optical-subsystems.ts';
-import { setCellControl } from '../../data/lens-cell-controls.ts';
+import { createDefaultToleranceStudy, listToleranceCandidates } from '../analysis/tolerance-study.ts';
+import { lensSurface, createSequentialPrescription, surfaceIdentity } from '../data/optical-subsystems.ts';
+import { setCellControl } from '../data/lens-cell-controls.ts';
 
 const dir=path.resolve(process.argv[2]);
 fs.mkdirSync(dir,{recursive:true});
@@ -12,7 +12,8 @@ const rows=[{...lensSurface(0,'Object'),thickness:'INF'},
 const group=createSequentialPrescription(rows);
 setCellControl(group,group.rows[1],'radius',{mode:'V'});
 setCellControl(group,group.rows[2],'radius',{mode:'S',sourceId:surfaceIdentity(group.rows[1]),scale:-1,offset:0});
-const source=[{id:1,wavelength:0.5875618,weight:1,primary:'Primary Wavelength'}];
+const source=[{id:1,wavelength:0.5875618,weight:1,primary:'Primary Wavelength'},
+  {id:2,wavelength:0.4861327,weight:0.5},{id:3,wavelength:0.6562725,weight:0.5}];
 const object=[{id:1,name:'Axial',position:'Angle',xHeightAngle:0,yHeightAngle:0,enabled:true},
   {id:2,name:'Off-axis',position:'Angle',xHeightAngle:0,yHeightAngle:1,enabled:true}];
 const systemData={entrancePupilDiameterMm:10};

@@ -242,6 +242,30 @@ export function fitZernikeWeighted(points, maxOrder, options: any = {}) {
  * @param {Array<number>} weights - Weight vector [m]
  * @returns {Array<number>} Solution vector [n]
  */
+/** Fit the 37 unnormalised Fringe terms, including piston and both tilts.
+ * Coordinates are normalized to the full circular pupil. Omit masked samples.
+ * The bases for other wavefront displays retain their original convention.
+ */
+export function fitFringe37(samples: Array<[number, number, number]>) {
+  if (samples.length < 37) throw new Error('At least 37 samples required for Fringe 37');
+  const terms: [number, number, number][] = [];
+  for (let n = 0; n <= 12; n++) {
+    for (let m = -n; m <= n; m += 2) {
+      const j = (1 + (n + Math.abs(m)) / 2) ** 2 - 2 * Math.abs(m) + (m < 0 ? 1 : 0);
+      if (j <= 37) terms[j - 1] = [n, m, Math.sqrt((m === 0 ? 1 : 2) * (n + 1))];
+    }
+  }
+  const b = new Float64Array(samples.length);
+  const A = samples.map(([x, y, w], i) => {
+    const r = Math.hypot(x, y);
+    if (!(r <= 1 + 1e-12) || !Number.isFinite(w)) throw new Error('Invalid Fringe sample');
+    const theta = Math.atan2(y, x);
+    b[i] = w;
+    return terms.map(([n, m, norm]) => zernikePolynomial(n, m, Math.min(1, r), theta) / norm);
+  });
+  return solveWeightedLeastSquares(A, b, new Float64Array(b.length).fill(1));
+}
+
 function solveWeightedLeastSquares(A, b, weights) {
   const m = A.length; // Number of observations
   const n = A[0].length; // Number of parameters

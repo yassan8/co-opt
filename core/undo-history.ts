@@ -765,6 +765,12 @@ export class UndoHistory {
   redoStack: Command[];
   maxSize: number;
   isExecuting: boolean;
+  private readonly listeners = new Set<() => void>();
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  };
 
   constructor(maxSize: number = 100) {
     this.undoStack = [];
@@ -805,20 +811,22 @@ export class UndoHistory {
     try {
       const result = command.undo();
       this.redoStack.push(command);
-      this.notifyListeners();
       if (result && typeof (result as any).then === 'function') {
         // Async undo: keep isExecuting=true until the promise settles to prevent
         // table-change events triggered by loadActiveConfigurationToTables from
         // being recorded as new undo commands.
         (result as Promise<any>).catch(() => {}).finally(() => {
           this.isExecuting = false;
+          this.notifyListeners();
         });
       } else {
         this.isExecuting = false;
       }
+      this.notifyListeners();
       return true;
     } catch (_error) {
       this.isExecuting = false;
+      this.notifyListeners();
       return false;
     }
   }
@@ -836,17 +844,19 @@ export class UndoHistory {
     try {
       const result = command.execute();
       this.undoStack.push(command);
-      this.notifyListeners();
       if (result && typeof (result as any).then === 'function') {
         (result as Promise<any>).catch(() => {}).finally(() => {
           this.isExecuting = false;
+          this.notifyListeners();
         });
       } else {
         this.isExecuting = false;
       }
+      this.notifyListeners();
       return true;
     } catch (_error) {
       this.isExecuting = false;
+      this.notifyListeners();
       return false;
     }
   }
@@ -872,6 +882,7 @@ export class UndoHistory {
    * Update UI button states
    */
   notifyListeners(): void {
+    for (const listener of this.listeners) listener();
     const undoBtn = document.getElementById('undo-btn') as HTMLButtonElement | null;
     const redoBtn = document.getElementById('redo-btn') as HTMLButtonElement | null;
     

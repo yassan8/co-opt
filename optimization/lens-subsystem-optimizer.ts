@@ -1,12 +1,12 @@
 import { isConnectedOperand } from '../data/connected-operand-definitions';
-import { resolvePickups, setEffectiveNumber } from '../data/lens-cell-controls';
+import { resolvePickups, setEffectiveGlass, setEffectiveNumber } from '../data/lens-cell-controls';
 import type { RowSubsystem } from '../data/optical-subsystems';
 import { loadSystemConfigurations, type Configuration, type SystemConfiguration } from '../data/table-configuration';
 import { commitSubsystemChange, lensProjectRevision } from '../src/app/configuration-lens-session';
 import { computeRequirementViolation } from '../analysis/tolerance-study';
 import { uiText } from '../src/shared/ui-language';
 import { preloadOptimizerWasmBridge } from '../rust-wasm/ts/optimization/optimizer-wasm-bridge';
-import { minimizeLensResiduals, subsystemVariables, variableScale, type LensFitOptions } from './lens-variables';
+import { minimizeLensResiduals, subsystemGlasses, subsystemVariables, variableScale, type LensFitOptions } from './lens-variables';
 import { connectedInputSignature } from '../analysis/connected-requirements';
 import { fitConnectedSystem } from './connected-lens-fit';
 import { scanInWorker } from '../src/app/connected-scan-evaluator';
@@ -39,7 +39,8 @@ export async function optimizeLensSubsystem(groupId:string,progress?:(message:st
     const group=config?.opticalSubsystems?.find(g=>g.id===groupId);
     if(!config || group?.source!=='rows' || config.metadata?.locked) throw Error('編集可能なLDE光学系を選択してください。');
     const variables=subsystemVariables(group);
-    if(!variables.length) throw Error('対象の光学系に V がありません。');
+    const glasses=subsystemGlasses(config,group);
+    if(!variables.length && !glasses.length) throw Error('対象の光学系に V がありません。');
     const liveRows=window.systemRequirementsEditor?.getData?.();
     if(Array.isArray(liveRows)) project.systemRequirements=structuredClone(liveRows);
     const reqs=requirements(project,config);
@@ -62,9 +63,10 @@ export async function optimizeLensSubsystem(groupId:string,progress?:(message:st
     const initial=variables.map((v,i)=>v.value/scales[i]);
     let evaluations=0;
     let lastYield=0;
-    async function residual(vector:number[]) {
+    async function residual(vector:number[],materials:string[]) {
       progress?.(uiText("Evaluation")+" "+(++evaluations));
       variables.forEach((v,i)=>setEffectiveNumber(work.rows[v.index],v.field,vector[i]*scales[i]));
+      glasses.forEach((v,i)=>setEffectiveGlass(work.rows[v.index],materials[i]));
       resolvePickups(candidate);
       scope._runtimeCache=new Map();
       const values:number[]=[];
@@ -87,19 +89,23 @@ export async function optimizeLensSubsystem(groupId:string,progress?:(message:st
       }
       return values;
     }
-    const {before,score,x}=await minimizeLensResiduals(initial,residual,1e-5,signal,options);
+    const {before,score,x,materials}=await minimizeLensResiduals(initial,residual,1e-5,signal,options,glasses);
     signal?.throwIfAborted();
     commitSubsystemChange(live=>{
       const active=live.configurations.find(c=>String(c.id)===String(live.activeConfigId));
       const next=active?.opticalSubsystems?.find(g=>g.id===groupId);
       if(!active || next?.source!=='rows' || active.metadata?.locked || revision!==lensProjectRevision() || opticalInputs(live,active,next)!==signature)
         throw Error('最適化中に設計条件が変更されました。再実行してください。');
-      if(score<before) variables.forEach((v,i)=>{
+      if(score>=before) return;
+      glasses.forEach((v,i)=>{
+        if(v.value!==materials[i]) setEffectiveGlass(next.rows[v.index],materials[i]);
+      });
+      variables.forEach((v,i)=>{
         const value=x[i]*scales[i];
         if(v.value!==value) setEffectiveNumber(next.rows[v.index],v.field,value);
       });
     },'Optimize lens subsystem');
-    return group.name+' · V '+variables.length+' · '+uiText('Weighted squared error')+' · '+before.toPrecision(5)+' → '+score.toPrecision(5)+(before===score && score>1e-16?'（改善なし）':'');
+    return group.name+' · V '+(variables.length+glasses.length)+' · '+uiText('Weighted squared error')+' · '+before.toPrecision(5)+' → '+score.toPrecision(5)+(before===score && score>1e-16?'（改善なし）':'');
   } finally {running=false;}
 }
 
@@ -126,12 +132,17 @@ export async function optimizeConnectedLenses(groupId:string,progress?:(message:
       const active=live.configurations.find(c=>String(c.id)===String(live.activeConfigId));
       if(!active || String(active.id)!==String(config.id) || active.metadata?.locked || revision!==lensProjectRevision()
         || signature(active,requirements(live,active,true))!==original) throw Error('最適化中に設計条件が変更されました。再実行してください。');
-      if(result.score<result.before) for(const change of result.changes) {
+      if(result.score>=result.before) return;
+      for(const change of result.glassChanges) {
+        const group=active.opticalSubsystems!.find(g=>g.id===change.groupId)!;
+        if(group.source==='rows' && change.value!==change.original) setEffectiveGlass(group.rows[change.index],change.value);
+      }
+      for(const change of result.changes) {
         const group=active.opticalSubsystems!.find(g=>g.id===change.groupId)!;
         if(group.source==='rows') setEffectiveNumber(group.rows[change.index],change.field,change.value);
       }
     },'Optimize connected optical systems');
-    return result.systems.join(' / ')+' · V '+result.changes.length+' · '+uiText('Weighted squared error')+' · '+
+    return result.systems.join(' / ')+' · V '+(result.changes.length+result.glassChanges.length)+' · '+uiText('Weighted squared error')+' · '+
       result.before.toPrecision(5)+' → '+result.score.toPrecision(5)+(result.score===result.before && result.score>1e-16?'（改善なし）':'');
   } finally {running=false;}
 }

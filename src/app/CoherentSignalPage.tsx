@@ -1,8 +1,10 @@
+import { AnalysisRunButton } from './AnalysisRunButton';
+import { ExecutionPanel } from './ExecutionPanel';
+import { computationFailed, executionSnapshot, resetExecution, subscribeExecution } from '../shared/execution';
 import { ANALYSIS_PUPIL_SAMPLING_OPTIONS, usePupilSampling } from './AnalysisGridSamplingField';
 import { analysisProgress } from '../shared/analysis-language';
 import { getUiLanguage } from '../shared/ui-language';
 import { getRustRayTracingWasmSync, preloadRustRayTracingWasm } from '../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
-import { trackAnalysisRun } from '../shared/analysis-result';
 import { recordAnalysisResult } from '../shared/analysis-result';
 import { readDarkMode, subscribeAppearance } from '../shared/appearance';
 import { PlaneSignalPanel } from './PlaneSignalPanel';
@@ -564,6 +566,10 @@ function TimeSignalCanvas({ result }: { result: NonSequentialDetectorResult }) {
 
 export function CoherentSignalPage() {
   const [view, setView] = useState<'waves' | 'detectors' | 'scan'>('waves');
+  const running = useSyncExternalStore(subscribeExecution, executionSnapshot).status === 'running';
+  const selectView = (next: typeof view) => {
+    if (view !== next && !running) { resetExecution(); setView(next); }
+  };
   const [snapshot, setSnapshot] = useState<ActiveCoherentDesignSnapshot>(() => readActiveCoherentDesign());
   const [objectIndex, setObjectIndex] = useState(0);
   const [samplingSize, setSamplingSize] = usePupilSampling(64);
@@ -1379,6 +1385,7 @@ export function CoherentSignalPage() {
       setStatus(`${quality === 'preview' ? 'Preview' : 'Done'} · ${routedResult ? `${routedResult.routeMetrics.filter((route) => route.valid).length} routed path${routedResult.routeMetrics.filter((route) => route.valid).length === 1 ? '' : 's'} · ${launchedRays.toLocaleString()} launched · ` : ''}${detectorEntries.length} detector${detectorEntries.length === 1 ? '' : 's'} · ${detectorHits.toLocaleString()} hits · ${lensSummary}`);
       setProgress({ percent: 100, message: 'Detector signal ready', running: false, visible: true });
     } catch (caught: any) {
+      computationFailed(caught);
       if (cancel.aborted || caught?.code === 'CANCELLED') return;
       if (tokenId !== runToken.current) return;
       // A failed/unconverged optical model must not leave a previous Camera
@@ -1497,17 +1504,18 @@ export function CoherentSignalPage() {
   const hasScan = !!active?.meridionalScanSettings;
   const selector = <nav className="scan-bar scan-view" aria-label={uiText('Coherent Signal')}>
     <strong>{snapshot.configName}</strong>
-    <button type="button" aria-pressed={view === 'waves'} onClick={() => setView('waves')}>{uiText('Plane wave synthesis')}</button>
-    <button type="button" aria-pressed={view === 'detectors'} onClick={() => setView('detectors')}>{uiText('Optical system detectors')}</button>
-    <button type="button" aria-pressed={view === 'scan'} onClick={() => setView('scan')}>{uiText('Calibrated scan')}</button>
+    <button type="button" aria-pressed={view === 'waves'} disabled={running} onClick={() => selectView('waves')}>{uiText('Plane wave synthesis')}</button>
+    <button type="button" aria-pressed={view === 'detectors'} disabled={running} onClick={() => selectView('detectors')}>{uiText('Optical system detectors')}</button>
+    <button type="button" aria-pressed={view === 'scan'} disabled={running} onClick={() => selectView('scan')}>{uiText('Calibrated scan')}</button>
   </nav>;
   const waves = <PlaneSignalPanel key={snapshot.configId} config={active} active={view === 'waves'} />;
-  if (view !== 'detectors') return <div className="analysis-window-page coherent-signal-page">
+  if (view !== 'detectors') return <div className="analysis-window-page coherent-signal-page" data-analysis-kind="coherent-interferometer">
     {selector}
+    <ExecutionPanel />
     {waves}
     {view === 'scan' && <CalibratedCameraScanPanel key={'scan-' + snapshot.configId} configId={snapshot.configId} primary={hasScan} />}
   </div>;
-  return <div className="analysis-window-page coherent-signal-page">
+  return <div className="analysis-window-page coherent-signal-page" data-analysis-kind="coherent-interferometer">
     {selector}
     {waves}
     <header className="analysis-window-commandbar coherent-signal-commandbar">
@@ -1555,15 +1563,11 @@ export function CoherentSignalPage() {
             </select>
           </label>
         </> : null}
-        <button
-          className="analysis-window-primary-action"
-          type="button"
-          data-coopt-action="calculate" onClick={() => trackAnalysisRun(run('full'))}
-          disabled={!compiledSystem?.canRun || progress.running}
-          title={!compiledSystem?.canRun ? uiText('Resolve the System Check errors before running.') : undefined}
-        >{uiText(progress.running ? "Calculating…" : "Show")}</button>
+        <AnalysisRunButton busy={progress.running} run={() => run('full')} disabled={!compiledSystem?.canRun}
+          title={!compiledSystem?.canRun ? uiText('Resolve the System Check errors before running.') : undefined} />
       </div>
     </header>
+    <ExecutionPanel />
 
     <BroadbandSettingsPanel design={design} disabled={progress.running} />
     {broadbandComparison ? <section className="coherent-signal-result-card coherent-spectral-comparison" aria-label={uiText("Spectral refinement comparison")}>

@@ -59,9 +59,10 @@ function readDraft(d: ReturnType<typeof draft>) {
       : [],
   });
 }
-function GlassDialog({ close, issues, version }: { close: () => void; issues: string[]; version: number }) {
+export function GlassEditor({ close, issues, version, onPick }: {
+  close: () => void; issues: string[]; version: number; onPick?: (name: string) => void;
+}) {
   const t = useText();
-  const ref = useRef<HTMLDialogElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState('');
@@ -81,7 +82,6 @@ function GlassDialog({ close, issues, version }: { close: () => void; issues: st
   const [since, setSince] = useState(version);
   const worker = useRef<Worker | null>(null);
   useEffect(() => {
-    ref.current?.showModal();
     return () => {
       worker.current?.terminate();
     };
@@ -201,26 +201,17 @@ function GlassDialog({ close, issues, version }: { close: () => void; issues: st
     manufacturer = t('メーカー', 'Manufacturer');
   const fields = { manufacturer, name: glass, min: 'λ min (µm)', max: 'λ max (µm)', nd: 'nd', vd: 'Vd' };
   return (
-    <dialog
-      ref={ref}
+    <section
+      role={onPick ? 'region' : 'dialog'}
+      aria-label={t('ガラスエディタ', 'Glass editor')}
       className="glass-catalog"
-      aria-labelledby="gc-title"
-      onCancel={(e) => {
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape' || e.nativeEvent.isComposing || e.defaultPrevented) return;
         e.preventDefault();
+        e.stopPropagation();
         close();
       }}
     >
-      <header className="gc-bar">
-        <strong id="gc-title">{t('ガラスエディタ', 'Glass editor')}</strong>
-        <a
-          href={import.meta.env.BASE_URL + 'manual/' + t('ja', 'en') + '/source-code.html#glass-editor'}
-          target="_blank"
-          rel="noreferrer"
-        >
-          {t('使い方・権利', 'Guide & rights')}
-        </a>
-        <button onClick={close}>{t('閉じる', 'Close')}</button>
-      </header>
       <div className="gc-content">
         {catalogWarning() && <p role="alert">{catalogWarning()}</p>}
         {issues.length > 0 && (
@@ -420,6 +411,7 @@ function GlassDialog({ close, issues, version }: { close: () => void; issues: st
               <input
                 aria-label={t('検索', 'Search')}
                 type="search"
+                autoFocus
                 placeholder={t('硝種・メーカーで検索', 'Search name or maker')}
                 value={filter}
                 onChange={(e) => {
@@ -460,6 +452,11 @@ function GlassDialog({ close, issues, version }: { close: () => void; issues: st
                 select('');
               })}
             </div>
+            {onPick && <div className="gc-bar gc-pick">
+              <span>{t('行をダブルクリックして値欄に入力', 'Double-click a row to fill the material field')}</span>
+              <button type="button" className="gc-primary" disabled={!target}
+                onClick={()=>target && onPick(catalogMaterialName(target))}>{t('選択した硝材を使う','Use selected glass')}</button>
+            </div>}
             <div className="gc-grid">
               <div className="gc-scroll" key={page + filter + maker + mine}>
                 <table>
@@ -473,7 +470,14 @@ function GlassDialog({ close, issues, version }: { close: () => void; issues: st
                   </thead>
                   <tbody>
                     {items.map((g) => (
-                      <tr key={glassKey(g)} aria-selected={target === g} onClick={() => select(glassKey(g))}>
+                      <tr key={glassKey(g)} aria-selected={target === g} onClick={() => select(glassKey(g))}
+                        onDoubleClick={onPick ? () => onPick(catalogMaterialName(g)) : undefined}
+                        onKeyDown={e=>{
+                          if(onPick && e.key==='Enter' && !e.nativeEvent.isComposing) {
+                            e.preventDefault();
+                            onPick(catalogMaterialName(g));
+                          }
+                        }}>
                         <td>
                           <button>{g.name}</button>
                         </td>
@@ -579,22 +583,30 @@ function GlassDialog({ close, issues, version }: { close: () => void; issues: st
                 {t('個人データを保存（JSON）', 'Back up personal data (JSON)')}
               </button>
             </div>
-            <small>
-              {t(
-                '個人データはこの端末・サイト内に保存。設計JSONには含まれません。',
-                'Personal records stay in this browser and origin. They are excluded from design JSON.',
-              )}
-            </small>
+            <div className="gc-bar">
+              <a
+                href={import.meta.env.BASE_URL + 'manual/' + t('ja', 'en') + '/source-code.html#glass-editor'}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {t('使い方・権利', 'Guide & rights')}
+              </a>
+              <small>
+                {t(
+                  '個人データはこの端末・サイト内に保存。設計JSONには含まれません。',
+                  'Personal records stay in this browser and origin. They are excluded from design JSON.',
+                )}
+              </small>
+            </div>
           </>
         )}
       </div>
-    </dialog>
+    </section>
   );
 }
-export function GlassEditorHost() {
+export function useGlassCatalog(open: boolean) {
   const t = useText();
-  const [open, setOpen] = useState(false),
-    [version, setVersion] = useState(glassRevision);
+  const [version, setVersion] = useState(glassRevision);
   const [issues, setIssues] = useState<string[]>([]);
   const [hidden, setHidden] = useState(false);
   const [rejected, setRejected] = useState<string[]>([]);
@@ -622,10 +634,6 @@ export function GlassEditorHost() {
       if (!data.rejected) setIssues(data.issues);
     };
     window.addEventListener('coopt:glass-import-check', check);
-    const show = () => {
-      refresh();
-      setOpen(true);
-    };
     const update = () => {
       setRejected([]);
       setVersion(glassRevision());
@@ -634,43 +642,38 @@ export function GlassEditorHost() {
     const events = [
       'storage',
       'coopt:system-configurations-updated',
+      'coopt:open-glass',
       'coopt:glass-check',
       'coopt:main-ready',
       'coopt:project-replaced',
     ];
     events.forEach((k) => window.addEventListener(k, refresh));
     window.addEventListener(glassChange, update);
-    window.addEventListener('coopt:open-glass', show);
     refresh();
     return () => {
       window.removeEventListener('coopt:glass-import-check', check);
       clearTimeout(timer);
       events.forEach((k) => window.removeEventListener(k, refresh));
       window.removeEventListener(glassChange, update);
-      window.removeEventListener('coopt:open-glass', show);
     };
   }, []);
   useEffect(() => setHidden(false), [visible]);
-  return (
-    <>
-      {visible.length > 0 && !hidden && !open && (
-        <div role="alert" className="gc-warning">
-          <button onClick={openGlass}>
-            {rejected.length ? t('未読込のファイル', 'File not loaded') : t('材料を確認', 'Check material')} (
-            {visible.length})　{visible[0]}
-          </button>
-          <button
-            onClick={() => {
-              setRejected([]);
-              setHidden(true);
-            }}
-            aria-label={t('閉じる', 'Dismiss')}
-          >
-            ×
-          </button>
-        </div>
-      )}
-      {open && <GlassDialog issues={visible} version={version} close={() => setOpen(false)} />}
-    </>
+  const warning = visible.length > 0 && !hidden && !open && (
+    <div role="alert" className="gc-warning">
+      <button onClick={openGlass}>
+        {rejected.length ? t('未読込のファイル', 'File not loaded') : t('材料を確認', 'Check material')} (
+        {visible.length})　{visible[0]}
+      </button>
+      <button
+        onClick={() => {
+          setRejected([]);
+          setHidden(true);
+        }}
+        aria-label={t('閉じる', 'Dismiss')}
+      >
+        ×
+      </button>
+    </div>
   );
+  return { warning, issues: visible, version };
 }

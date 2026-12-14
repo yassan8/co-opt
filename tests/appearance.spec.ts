@@ -5,6 +5,40 @@ import { createHash } from 'node:crypto';
 
 test.use({ locale: 'en-US' });
 
+test('File menu keeps long sample names clear of the Zemax separator', async ({ page }, info) => {
+  await page.addInitScript(() => localStorage.setItem('coopt.ui.language', 'ja'));
+  await page.goto('./', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('menubar').getByRole('button', { name: 'ファイル', exact: true }).click();
+  const menu = page.getByRole('menu');
+  await menu.getByRole('button', { name: /^サンプル/ }).click();
+  const sample = menu.getByRole('button', { name: /NIKKOR.*28-400/ });
+  const zemax = menu.getByRole('button', { name: /Zemax ファイルを読み込む/ });
+  await expect(sample).toBeVisible();
+  await expect(zemax).toBeVisible();
+
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 720 });
+    await zemax.scrollIntoViewIfNeeded();
+    await menu.screenshot({ path: info.outputPath('menu-' + width + '.png') });
+    const bounds = await menu.evaluate(panel => {
+      const buttons = [...panel.querySelectorAll('button')];
+      const overflow = buttons.filter(button => {
+        const range = document.createRange();
+        range.selectNodeContents(button);
+        const text = range.getBoundingClientRect();
+        const box = button.getBoundingClientRect();
+        return text.top < box.top || text.bottom > box.bottom ||
+          text.left < box.left || text.right > box.right;
+      }).map(button => button.textContent);
+      return { overflow, horizontal: panel.scrollWidth > panel.clientWidth,
+        outside: panel.getBoundingClientRect().right > window.innerWidth };
+    });
+    expect.soft(bounds).toEqual({ overflow: [], horizontal: false, outside: false });
+  }
+  await zemax.click({ trial: true });
+  await sample.click({ trial: true });
+});
+
 for (const [lang, label] of [['ja', 'Manual (日本語)'], ['en', 'Manual (ENG)']]) {
   test('Help opens the ' + lang + ' HTML manual and switches the same topic', async ({ page, context }) => {
     await page.goto('./', { waitUntil: 'domcontentloaded' });

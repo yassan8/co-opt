@@ -1,3 +1,4 @@
+import { desktopKernels } from '../../src/desktop/ipc/kernel-runtime';
 /* globalThis loader for Rust/Wasm surface_origins */
 
 function normalizeBasePath(rawBase: string): string {
@@ -55,6 +56,11 @@ function buildSurfaceOriginsModuleUrlCandidates(cacheKey?: number): string[] {
 async function importSurfaceOriginsModuleWithFallback(cacheKey?: number): Promise<any | null> {
   const g = globalThis as any;
 
+  if (desktopKernels()) {
+    const {nativeModule}=await import('../../src/desktop/ipc/native-kernels');
+    g.__cooptSurfaceOriginsModuleUrlUsed='native-rust';
+    return nativeModule;
+  }
   // Prefer bundled relative import so Vite can rewrite hashed asset paths.
   try {
     const bundled = await import('../pkg/surface_origins.js');

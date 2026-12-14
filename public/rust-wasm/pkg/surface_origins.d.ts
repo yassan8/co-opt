@@ -226,6 +226,15 @@ export function optimize_system_in_wasm(payload_json: string): string;
 export function optimizer_spots(grid: boolean, fields: Float64Array, count: number, rings: number, stop: number, stop_only: boolean, wavelength: number, meta: Int32Array, params: Float64Array, positions: Float64Array, inv: Float64Array, rotations: Float64Array): Float64Array;
 
 /**
+ * Packed derivative keys are 3 * row + 0 (radius), + 1 (thickness),
+ * + 2 (stop semi-diameter). Per-field output is [count, RMS µm, diameter
+ * µm, d(RMS)/d(key 0), ..., EFL, d(EFL)/..., ENPD, d(ENPD)/..., FNO_IMG,
+ * d(FNO_IMG)/..., off-target count]. A nonzero count requires finite
+ * differences for the spot row. Empty output requires a full numeric retry.
+ */
+export function optimizer_spots_with_jacobian(grid: boolean, fields: Float64Array, count: number, rings: number, stop: number, stop_only: boolean, wavelength: number, meta: Int32Array, params: Float64Array, positions: Float64Array, inv: Float64Array, rotations: Float64Array, keys: Int32Array): Float64Array;
+
+/**
  * Integrate a batch of complex slit fields on a common camera grid.
  * fields: [Re[n], Im[n]] per X position. Fourier: rows of [cos[n], sin[n]].
  * samples: [grid index, 4 interpolation weights, open Re, open Im,
@@ -234,6 +243,12 @@ export function optimizer_spots(grid: boolean, fields: Float64Array, count: numb
  * phase and sagittal quadrature. Preserve the sign of the imaginary term.
  */
 export function project_scan_band(n: number, fields: Float64Array, fourier: Float64Array, samples: Float64Array, weights: Float64Array, min_open_power: number, intensity: Float64Array, fringe: Float64Array): boolean;
+
+/**
+ * Detector points [x0, y0, x1, y1, ...] in µm. The frame, sampling, stop
+ * solve, clipping and trace are shared with the spot diagram evaluator.
+ */
+export function psf_detector_hits(field: Float64Array, count: number, stop: number, stop_only: boolean, wavelength: number, meta: Int32Array, params: Float64Array, positions: Float64Array, inv: Float64Array, rotations: Float64Array): Float64Array;
 
 /**
  * QR factorization using Householder reflections
@@ -257,7 +272,18 @@ export function register_trace_system_metadata(row_meta: Int32Array, row_params:
 
 export function register_trace_system_metadata_with_rows_json(optical_rows_json: string, wavelength_um: number, target_surface_index: number): number;
 
+export function relative_illumination(rows_json: string, wavelength_um: number, heights: Float64Array, samples: number, step: number): Float64Array;
+
 export function requirement_basis(steps: Float64Array, height: number, alpha: number): Float64Array;
+
+/**
+ * 0 spherical, 1 meridional field curvature, 2 sagittal field curvature,
+ * 3 astigmatic separation, 4 distortion (%), 5 even part of the transverse
+ * fan (coma including higher orders), 6 signed meridional ray fan.
+ * The first value is the requested ordinate. Remaining pairs are the
+ * underlying diagram in normalized coordinates, shared with the editor.
+ */
+export function requirement_curve(samples: Float64Array, mode: number, coordinate: number): Float64Array;
 
 export function requirement_geometry(rows: Float64Array, op: number, start: number, end: number, maximum: boolean, height: number): number;
 
@@ -471,7 +497,6 @@ export interface InitOutput {
     readonly calculate_surface_origins: (a: number, b: number) => [number, number, number];
     readonly cholesky_factorization: (a: number, b: number, c: number) => [number, number];
     readonly chromatic_offsets: (a: number, b: number, c: number, d: number) => [number, number];
-    readonly clear_trace_system_metadata_cache: () => void;
     readonly compute_lca_series_from_image_heights: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number];
     readonly compute_native_opd_grid_rms_waves_wasm_json: (a: number, b: number) => [number, number, number];
     readonly detector_difference: (a: number, b: number, c: number, d: number, e: number, f: number, g: any, h: number) => number;
@@ -488,7 +513,6 @@ export interface InitOutput {
     readonly fan_best_focus: (a: number, b: number, c: number, d: number) => number;
     readonly fft_2d_forward: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number];
     readonly fft_2d_inverse: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number];
-    readonly free: (a: number, b: number) => void;
     readonly generate_annular_offsets_flat: (a: number, b: number, c: number) => [number, number];
     readonly generate_centered_grid_offsets_flat: (a: number, b: number) => [number, number];
     readonly generate_fd_perturbation_points: (a: number, b: number, c: number, d: number, e: number) => [number, number];
@@ -505,7 +529,6 @@ export interface InitOutput {
     readonly intersect_qcon_surface: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
     readonly intersect_qcon_surface_batch: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
     readonly longitudinal_fan: (a: number, b: number, c: number, d: number) => [number, number];
-    readonly malloc: (a: number) => number;
     readonly matrix_vector_multiply: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly mix_spectral_rgba: (a: number, b: number, c: number, d: number) => [number, number];
     readonly normal_eq_matvec: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
@@ -513,6 +536,7 @@ export interface InitOutput {
     readonly optimize_one_iter_from_buffers: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number) => number;
     readonly optimize_system_in_wasm: (a: number, b: number) => [number, number, number, number];
     readonly optimizer_spots: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number) => [number, number];
+    readonly optimizer_spots_with_jacobian: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number) => [number, number];
     readonly optimizerloop_accept: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number) => number;
     readonly optimizerloop_al_due: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly optimizerloop_al_update: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
@@ -541,13 +565,16 @@ export interface InitOutput {
     readonly optimizerloop_start_search: (a: number, b: number, c: number) => void;
     readonly optimizerloop_trial: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly project_scan_band: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: any, n: number, o: number, p: any) => number;
+    readonly psf_detector_hits: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number) => [number, number];
     readonly qr_factorization: (a: number, b: number, c: number, d: number) => [number, number];
     readonly rebin_psf: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number, number];
     readonly reflect_ray_batch: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly refract_ray_batch: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number, number];
     readonly register_trace_system_metadata: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => number;
     readonly register_trace_system_metadata_with_rows_json: (a: number, b: number, c: number, d: number) => [number, number, number];
+    readonly relative_illumination: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number, number];
     readonly requirement_basis: (a: number, b: number, c: number, d: number) => [number, number];
+    readonly requirement_curve: (a: number, b: number, c: number, d: number) => [number, number];
     readonly requirement_geometry: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
     readonly requirement_paraxial: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly requirement_statistics: (a: number, b: number, c: number) => [number, number];
@@ -602,6 +629,9 @@ export interface InitOutput {
     readonly vector_norm: (a: number, b: number) => number;
     readonly warp_detector: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => [number, number];
     readonly wilson_interval: (a: number, b: number) => [number, number];
+    readonly free: (a: number, b: number) => void;
+    readonly clear_trace_system_metadata_cache: () => void;
+    readonly malloc: (a: number) => number;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_exn_store: (a: number) => void;

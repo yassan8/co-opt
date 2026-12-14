@@ -56,9 +56,57 @@ $job.results[0].data.records | Export-Csv -LiteralPath .\mtf.csv -NoTypeInformat
 | --- | --- | --- |
 | Web・Desktop | 保存設計APIの波面RMS・MTFを両画面で同条件で照合。DesktopのRust IPCは2点像でも独立に照合。 | ネイティブ計算の保存モデル照合を増やす。 |
 | CPU | Rustの倍精度計算、Rayonによる一部の並列処理、RustFFT、`rust-shared/` の共有コードがある。 | 実行環境に依存しない処理をRustの `co-opt-core` に段階的に集約し、FP64基準を固定する。 |
-| CLI | `tools/cli/`。設計確認、波面RMS、MTFをJSON・CSVで出力。Node.js 24で動作し、AI契約は不要。 | 対応する操作を実案件に合わせて拡張する。 |
-| MCP | `tools/mcp/`。同じ3操作を公式SDK経由で提供。任意の設計フォルダーで起動し、stdioで接続する。 | 現在のCodex設定は自動変更しない。新しいサーバーに切り替えたときに3操作が有効になる。 |
-| GPU | CubeCLを使った共通GPU計算経路は導入方針。 | 大量光線とFFTを候補に、Windows/CUDA、Mac/Metal、ブラウザー/WebGPUの対応と精度・速度を個別に確認する。 |
+| CLI | `tools/cli/`。設計確認、波面RMS、MTF、17計算器、一覧、23解析、最適化、連続操作。JSON・CSV。AI契約不要。 | オフライン画面での計算から直接APIに移す候補を、処理時間と使用頻度から選ぶ。 |
+| MCP | `tools/mcp/`。CLIと同じ8操作をstdioで提供。指定した設計ディレクトリ内のJSONだけ読み取る。 | 既存のクライアント設定を維持する。新サーバーの起動後に一覧を更新する。 |
+| [スマホ設計・収差図](phone-design.md) | Webの表示設定、基本レンズ表、変数範囲、焦点距離。PCと共通の収差図指定と結像シミュレーションの拡大。 | Webのタッチ操作と保存後の再評価をCIで確認。実機の操作性も別途確認する。 |
+| [共通UIと計算経路](execution-ui.md) | 解析23種類、最適化、光学配置、システムデータ。処理別にNative Rust、Rust-WASM、JavaScript、Rayon、Web Workersを表示。 | 画面追加時は計算結果と表示の照合を同じ変更に含める。 |
+| GPU | Windowsで[CubeCL / CUDA・cuFFT](native-validation.md)を選択可能。標準版はCPU。成功した計算だけを表示する。 | 大量光線とFFTを候補に、Windows/CUDA、Mac/Metal、ブラウザー/WebGPUの対応と精度・速度を個別に確認する。 |
+
+LikeC4の「実装を確認した入口と計算経路」から「05・06 実際の計算経路」を開くと、実行から画面表示・自動検査までを追える。
+
+### Desktopの標準経路
+
+Desktopは標準でNative Rustを使い、処理の大きさに応じてRayonを用いる。MCPは外部の自動化に限定し、DesktopからMCPへの中継は開発しない。画面の準備と結果の合成にはTypeScriptも使う。Webとオフライン解析では同じ光学計算のRust-WASMを使う。
+
+[実行経路・検証方法・速度表](native-validation.md)では、直列、Rayon、CubeCL、cuFFTの同一入力試験と、解析画面全体の検証を分けて記録する。LikeC4では実装図の「04 Windows GPU」から比較図を開ける。
+
+### PSF・多視野PSFの実行経路
+
+[共通の計算手順](../../src/app/psf-spectrum-model.ts)から、視野ごとに[波長別の計算](../../src/desktop/ipc/psf-spectrum.ts)を呼ぶ。像高指定では基準波長で求めた物体方向を全波長で共有し、倍率色収差を残す。波長別の基準を選択したときは波長ごとに照準を合わせる。対応経路での像高照準の許容差は1 µm。参照球はモデルの指定とOPDの評価条件に従う。円形の像面を超える格子点は参考点として数を明示し、指定した格子を勝手に縮めない。
+
+| 処理 | Webとオフライン解析 | Desktop |
+|---|---|---|
+| 条件、ガラス、視野、打ち出し基底 | TypeScriptとRust-WASM | TypeScriptとNative Rust |
+| 対応する波面、検出面の光線、PSF | Rust-WASM。利用可能で設定が自動なら最大3個のWeb Workerで分担 | [Native Rust](../../src-tauri/src/commands/psf_kernel.rs)。同一視野の複数波長をRayonに分配。単波長バッチは直列 |
+| 波長合成、表示、結果の受け渡し | 共通のTypeScript | 配列はFP64でIPC転送し、WebViewの共通処理で合成 |
+| 上記の範囲外、複素振幅が必要な場合 | 個別のOPD、スポット、PSF処理 | ホスト向けにビルドした共通Rustを呼び出す |
+
+対応範囲は無限遠、軸対称の球面、単一絞り、円形開口、瞳格子32〜1024、FFT幅2048以下。DesktopはWindows x64とApple SiliconでFP64のRustFFTを標準とする。波面が瞳の標本間で十分に細かく表現できない場合などは、実際の検出面の光線を使う幾何・回折併用のPSFを返す。実際の方式は各波長の `method` に残す。半値幅は各波長の整数画素幅をµmに換算し重み付けした値で、合成後の線像を再測定した値とは異なる。対称なピークの選択では最大値から相対差 `1e-12` 以内を同じ高さと扱う。
+
+- 解析の応答は `responses[i].result.spectrum` に波長、透過数、像面の画素ピッチ、条件、処理時間、`execution` を記録する。Web Workerの番号と、同じバッチ内で実際に観測したRayonワーカー数を分ける。複数のワーカーが参加しても全区間での同時実行は保証しない。GPU版は変換が成功したときだけ `accelerator` に方式を載せる。
+- [実行環境の比較](../../diagnostics/ci/psf-parity.mjs)では同一の要求を独立したChromiumのRust-WASMと、WindowsまたはMacのDesktopのNative Rustで計算する。瞳32、Cooke Triplet Startと開口直径2 mmの単レンズ、各3波長。通常は6枚、`COOPT_DESKTOP_OPT_FULL=1` ではさらに5×5視野・3波長を比較する。正規化強度は全画素で絶対差2×10⁻⁶以内、Strehlは10⁻⁸以内、画素ピッチは10⁻⁸ µm以内、半値幅とOPD RMSは10⁻⁵ µm以内。瞳と検出面の透過数は一致を求める。
+- `node --import tsx --test tests/psf-spectrum.test.mjs` で配列、色、画像シミュレーション、`npm run diag:multi-field-psf-ui` で従来の個別処理への切り替えを試験する。計算失敗を別条件で取り直したり、視野を省いて成功扱いにしたりしない。
+
+### MTF・視野別MTFの実行経路
+
+通常のHopkins-TCC（理想近軸系を除く）は[同じRust関数](../../rust-wasm/src/physical_mtf.rs)を呼ぶ。各視野の照準は基準波長で決め、同じ物体方向で各波長の複素OTFを合成してから絶対値を求める。視野別の曲線と単一視野の周波数曲線は同じ計算結果を別の軸で表示する。単色曲線の絶対値を平均して代用すると、倍率色収差による位相の影響が失われる。
+
+- Webとオフラインの解析画面はRust-WASMで実行する。[Desktopの処理](../../src-tauri/src/commands/mtf_kernel.rs)では同一視野の全波長をまとめ、異なる視野を最大8点ずつRayonに渡す。1点の計算は直列。大きい格子では同時に保持する瞳の総標本数を抑える。
+- Desktopの複素瞳MTFは瞳格子1024、視野2048、波長256、周波数4096、像面番号2048までが対象。範囲を超える処理と色収差マップはホスト用の共通Rustを使う。理想近軸系、焦点移動MTF、従来のOTF方式、保存設計の `mtf` は個別の経路を持つ。
+- [画面間の照合](../../diagnostics/ci/physical-mtf-parity.mjs)は、瞳32×32、486.1327・587.5618・656.2725 nm、デフォーカス除去なし。N-BK7と屈折率1.5168一定の単レンズは物体角0〜1度、波長の重みは1対2対1。[ズーム推定設計](../../Examples/WO2023090050A1_NIKKOR_Z_28-400mm_f4-8_VR_Estimated.json)の広角端は像高0〜21.633 mm、等重み。中心で0〜100 lp/mmを5 lp/mm刻み、視野方向21点で10・20・40 lp/mm。各設計で合成MTF 168点、各波長504点、回折限界168点を絶対差10⁻⁹以内、主光線位置を10⁻⁸ mm以内とし、透過数の一致を求める。
+- 広角端の像高18.38805 mmで確認した瞳外周の丸め誤差は、[瞳の補間処理](../../rust-wasm/src/pupil_transfer.rs)の単体試験でも検査する。候補範囲の境界で最後の格子点を落とさず、矩形瞳を1格子ずらしたときのMTFが31/32となり、欠けのある瞳を埋めないことを確認する。
+
+### 最適化と画面更新
+
+計算結果の通知は既存の光学配置だけを更新する。ウィンドウの生成とフォーカス移動は利用者が表示を要求したときだけ行う。最適化の実行経路は `optimization/compute-report.ts` で記録する。GPUの搭載や描画の高速化はCUDA計算の根拠にしない。Cooke Triplet Startで採択時と終了時の動作をWebとDesktopで試験する。通常のDesktop試験はグリッド8で2反復、環境変数 `COOPT_DESKTOP_OPT_FULL=1` では既定のグリッド32で10反復を実行する。
+
+#### KKT-SQPの自動微分
+
+単一構成・無限遠・軸対称の球面系で、直接指定した半径・面間隔・絞り半径と、複数視野のRMSスポット半径（円環と格子）に対応する。併用できる一次量は EFL、ENPD、FNO_IMG。WebはWorkerのRust-WASM、DesktopはTauri経由のNative Rustで、同じ [スポット計算](../../rust-wasm/src/optimizer_spot.rs) と [前進モードの自動微分](../../rust-wasm/src/spot_jacobian.rs) を使う。Desktopは同一波長の視野をRayonで分配し、結果に実際に参加したワーカー数を含める。ガラスの波長別屈折率、入射条件の準備、SQPの制御、線形代数などには引き続きTypeScriptとWASMの処理がある。
+
+- [ヤコビ行列の組み立て](../../optimization/spot-jacobian.ts) で、重み付けた通常の残差・制約の全行と比較する。許容差は各行で `1e-5 + 1e-7 × |残差|`。条件不一致、非有限値、特異な主光線解、未対応変数では数値微分へ戻す。
+- 自動微分ではその点の透過光線集合を固定し、像高を保つ主光線と絞り通過条件の変化を含める。既存の追跡で最善の入射位置が採用され、絞り目標からのずれが1 µmを超える光線があれば、その視野・波長の行のみ、通常と同じ上下限を守る差分で再評価する。画面には全行が自動・併用・全行が数値の行列回数と、自動微分の試行中に使った各方式の行数を表示する。開口境界をまたぐ候補は再追跡して採否を決める。採択後は自動微分で全列を再構築する。更新の履歴と結果が数値微分と異なる場合がある。
+- `cargo test --locked --manifest-path rust-wasm/Cargo.toml --lib spot_jacobian` で再照準した中心差分と比較する。Cooke Tripletの8視野・3波長、14変数、4量の合計1,344点。WebとDesktopでは採択、実際の使用回数、再評価、画面更新も検査する。Webでは［自動微分を使う］を外した数値微分の経路も試す。Desktop検証では、最初の有界候補から固定した[24条件の入射データ](../../diagnostics/ci/cooke-spot-frames.json)をWASMとNative Rustに渡し、透過数と照準未達数の完全一致、他の要素の差が `1e-7 + 1e-9 × |WASM値|` 以下であることを検査する。最適化の採択履歴は処理系で異なり得るので、固定入力による照合と、確定形状を再評価した結果の一致を分けて扱う。
 
 ## 08から始める自動検証と配布
 
@@ -75,6 +123,12 @@ LikeC4の「08・09｜検証と公開の自動化」（`automationFlow`）は、
 
 通常の開発でリリース用タグを自動発行しない。公開リポジトリの標準ランナーと手元のツールを使い、有料の署名・公証や外部AI契約は検証の前提にしない。個別の案件ファイルは公開テストに入れない。
 
+### 08 で外部の光学ソフトと照合する
+
+[公開4モデルの比較手順](../../diagnostics/cross-tool/README.md)に従う。通常の CI では `npm run verify:cross-tool` で、co-opt の光線追跡とFFTを独立した Optiland 0.6.3 の固定値と比較する。処方・屈折率・主波長・像面・基準を固定する。保存モデルやUIの回帰試験も継続する。
+
+精度検証と版更新時は `--full` を使い、別のPython環境でOptilandを再計算する。OpTaliXはローカルの比較マクロで追加できる。同条件の量だけ3者で判定し、瞳格子・基準の異なる回折量は参考欄に分ける。アプリと配布物には外部ソフトやライセンスを含めない。
+
 ## 機能追加・修正を各入口へ反映する仕組み
 
 ### 現状
@@ -83,7 +137,7 @@ LikeC4の「08・09｜検証と公開の自動化」（`automationFlow`）は、
 
 [Desktop](../../.github/workflows/desktop.yml) はWindows x64のNSISインストーラーとMac arm64のアプリZIPを作る。Webと同じ実行で生成したWASM、JS、パッケージ定義のSHA-256を照合する。Desktopは専用のルートパスを使い、表と圧縮用のライブラリも同梱する。外部通信を遮断したブラウザーでも保存モデルを検証し、Desktopからの外部HTTP要求を検出する。Macはアドホック署名のみ。Windowsの証明書署名とAppleのDeveloper ID署名・公証は保留。
 
-手元では `npm run build:desktop-ui` のあとに `npm run verify:desktop`。テスト専用の実行ファイルから製品と同じ画面とIPC登録を読み込み、非表示のWebView内で保存モデルのMTF 96値と波面RMS 4条件を検証する。別途、10 µm間隔の2点像をRustに直接渡し、0、25、50 lp/mmの2方向のMTFを理論値と照合する。ネイティブ計算の独立照合はこの2点像の試験に限る。
+手元では `npm run build:desktop-ui` のあとに `npm run verify:desktop`。テスト専用の実行ファイルから製品と同じ画面とIPC登録を読み込み、非表示のWebView内で保存モデルのMTF 96値と波面RMS 4条件を検証する。別途、10 µm間隔の2点像をRustに直接渡し、0、25、50 lp/mmの2方向のMTFを理論値と照合する。同じRustカーネルでスポット値と微分も比較する。さらに23の解析について数値応答を確認する。各機能の物理精度は個別に評価する。
 
 [Pages](../../.github/workflows/pages.yml) は合格したmainへのpushからのみ呼び出す。同じ実行で検査した `dist/` をそのまま渡す。mainの先頭が変わっていたら公開を中止する。公開後はWeb本体とダウンロード画面のHTML、WASMのSHA-256を実際の配信URLで再確認する。公開後の照合失敗は通知され、復旧は前の正常な変更を基に再検証する。
 
@@ -102,7 +156,11 @@ LikeC4の「08・09｜検証と公開の自動化」（`automationFlow`）は、
 
 [mainの保護ルール](https://github.com/yassan8/co-opt/rules/29418354) に設定した必須ステータスはGitHub Actionsの `Co-opt verification`。通常は `codex/...` の変更をpushし、検査完了後、同じコミットを早送りするかPRで統合する。Web・Desktop・CLI・MCPの数値を固定モデルの同じ基準で照合する。
 
-[共通の操作登録表](../../src/analysis/operation-schema.mjs) からWebの例、日本語名、CLIのヘルプ、MCPの公開名と入力形式を取り出す。[共通API](../../src/analysis/saved-design.mjs) は `inspect`、`wavefront-rms`、`mtf` に対応。追加するときは計算処理と数値試験を実装し、登録表に記載する。MCPの通信を使った検証も `npm run verify:local-api` で実行できる。
+[共通の操作登録表](../../src/analysis/operation-schema.mjs) からWebの例、日本語名、CLIのヘルプ、MCPの公開名と入力形式を取り出す。[共通API](../../src/analysis/saved-design.mjs) は `inspect`、`calculate`、`wavefront-rms`、`mtf` に対応。追加するときは計算処理と数値試験を実装し、登録表に記載する。MCPの通信を使った検証も `npm run verify:local-api` で実行できる。
+
+[ローカルの操作定義](../../tools/local/operations.mjs) は保存設計APIに加えて、一覧、解析、最適化、複数ステップを登録する。ブラウザーを使う3操作では、`tools/local/workspace.mjs` が使い捨てのオフライン環境でWebと同じ `window.coopt.run` を呼ぶ。CLI・MCPのZIPにNode.jsと画面を同梱する。Edge、ChromeまたはPlaywright ChromiumはPC側で用意する。ネイティブのTauri IPCはDesktopから検証する。
+
+解析の追加は `src/app/analysis-menu.ts` でIDを登録すると、カタログ、CLI、MCPの選択肢と全解析の試験に反映される。画面で計算を開始するときに `trackAnalysisRun`、数値が確定したら `recordAnalysisResult` を使う。ブラウザーを介さず使える計算器の追加は `src/analysis/calculator-schema.mjs` に入力と呼び出し先を登録する。数値検証には `tests/workspace-commands.test.mjs` と `diagnostics/ci/workspace-cases.mjs` に検証データと判定基準を追加する。
 
 ### ローカルで導入した検査
 
@@ -148,7 +206,7 @@ Codexでは、以下の担当番号とフォルダを入口に変更範囲を決
 | 01 開発方針 | `README.md`、`AGENTS.md`、`documentation/architecture/` | この配置を使用 |
 | 02 光学計算 | `raytracing/`、`evaluation/`、`analysis/`、`src/shared/contracts/` | `crates/co-opt-core/`、`packages/optics-contract/` |
 | 03 CPU | `rust-shared/`、`rust-wasm/src/`、`src-tauri/src/commands/` | `crates/co-opt-core/` 内のCPU実装 |
-| 04 GPU | 既存のWASM経路と個別の実装から確認 | `crates/co-opt-gpu/` |
+| 04 GPU | `crates/co-opt-gpu/` のFP64複素FFT | 光線束・Metal・WebGPU |
 | 05 Web | `src/commands/`、`src/app/`、`main.ts`、`vite.config.ts`、`rust-wasm/` | `apps/web/`、`crates/co-opt-wasm/` |
 | 06 Desktop | `src/desktop/`、`src-tauri/` | `apps/desktop/` |
 | 07 MCP・CLI | `tools/cli/`、`tools/mcp/`、`tools/local/` | `src/analysis/` と操作定義を共有 |

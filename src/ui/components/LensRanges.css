@@ -1,0 +1,47 @@
+.lens-cell-properties .lens-variable-bounds {display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+.lens-variable-bounds label {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:4px;}
+.lens-range-editor {
+  box-sizing:border-box;
+  width:min(620px,100vw - 16px); height:min(660px,100dvh - 20px);
+  max-width:none;max-height:none;margin:auto;padding:0;overflow:auto;
+  color:var(--ui-fg,#253551);background:var(--ui-panel,white);
+  border:1px solid var(--ui-line,#bbcbdc);border-radius:4px;
+  font:13px/1.4 var(--coopt-ui-font,system-ui);
+}
+.lens-range-editor::backdrop {background:#10254240;}
+.lens-range-editor form {height:100%;display:grid;grid-template-rows:auto minmax(220px,1fr) auto auto auto auto;gap:7px;min-width:0;}
+.lens-range-editor header,.lens-range-editor footer {display:flex;gap:6px;align-items:center;padding:6px 10px;background:var(--ui-muted,#edf3fa);color:var(--ui-fg,#253551);}
+.lens-range-editor header strong {flex:1;}
+.lens-range-editor footer {flex-wrap:wrap;justify-content:flex-end;}
+.lens-range-editor footer button:first-child {margin-right:auto;}
+.lens-range-editor :is(button,input),.lens-cell-properties .lens-glass-range {
+  box-sizing:border-box;min-width:0;min-height:30px;padding:4px 7px;margin:0;font:inherit;
+  background:var(--ui-panel,#fff);color:inherit;box-shadow:none;border:1px solid var(--ui-line,#bdcce0);border-radius:3px;
+}
+.lens-range-editor button[type=submit]:enabled {background:#1159ac;border-color:#1159ac;color:#fff;}
+.lens-range-editor button:disabled {opacity:.6;}
+.lens-range-editor p,.lens-range-editor output {padding:0 12px;margin:0;font:inherit;}
+.lens-range-editor output {min-height:2.8em;line-height:1.4;overflow-wrap:anywhere;}
+.lens-range-plot {min-height:0;min-width:0;overflow:hidden;}
+.lens-range-plot canvas {touch-action:none;}
+.lens-range-grid {display:grid;gap:6px;grid-template-columns:repeat(4,minmax(0,1fr));padding-inline:12px;}
+.lens-range-grid input {width:100%;font-variant-numeric:tabular-nums;}
+@media (max-width:480px) {
+  .lens-range-grid {grid-template-columns:repeat(2,minmax(0,1fr));}
+}
+@media (pointer:coarse) {
+  .lens-range-editor :is(button,input),
+  .lens-cell-properties form :is(button,input:not([type=radio]),select),
+  .lens-cell-properties .lens-material-value button,.lens-cell-properties footer button {
+    min-height:38px;height:auto;
+  }
+  .lens-cell-properties {font-size:14px;}
+  .lens-cell-properties form input:not([type=radio]),.lens-cell-properties form select,.lens-range-editor input {font-size:16px;}
+  .lens-cell-properties fieldset label {min-height:34px;}
+  .lens-cell-properties input[type=radio] {width:17px;height:17px;}
+}
+
+@media (pointer:fine) {
+  .lens-cell-properties form:has(.lens-glass-range) {row-gap:4px;padding-block:6px;}
+  .lens-cell-properties form .lens-glass-range {height:auto;min-height:25px;padding:2px 6px;line-height:1.3;}
+}

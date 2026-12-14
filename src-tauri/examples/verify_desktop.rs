@@ -3,8 +3,38 @@
 use std::{io::Write, time::Duration};
 use tauri::Listener;
 
+// Optional edit/test loop for the verification executable. The production app
+// always uses its embedded assets. Restrict reads to the built local site.
+struct BuiltSite(std::path::PathBuf);
+impl tauri::Assets<tauri::Wry> for BuiltSite {
+    fn get(&self, key: &tauri::utils::assets::AssetKey) -> Option<std::borrow::Cow<'_, [u8]>> {
+        let rel = key.as_ref().trim_start_matches('/');
+        let file = self.0.join(rel).canonicalize().ok()?;
+        if !file.starts_with(&self.0) || !file.is_file() {
+            return None;
+        }
+        std::fs::read(file).ok().map(std::borrow::Cow::Owned)
+    }
+    fn iter(&self) -> Box<tauri::utils::assets::AssetsIter<'_>> {
+        Box::new(std::iter::empty())
+    }
+    fn csp_hashes(
+        &self,
+        _key: &tauri::utils::assets::AssetKey,
+    ) -> Box<dyn Iterator<Item = tauri::utils::assets::CspHash<'_>> + '_> {
+        Box::new(std::iter::empty())
+    }
+}
+
 fn main() {
     let mut context = tauri::generate_context!();
+    if std::env::var("COOPT_VERIFY_LOCAL_SITE").as_deref() == Ok("1") {
+        let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../dist-desktop")
+            .canonicalize()
+            .expect("build Desktop site");
+        context.set_assets(Box::new(BuiltSite(base)));
+    }
     context.config_mut().identifier = "com.coopt.verification".to_owned();
     for window in &mut context.config_mut().app.windows {
         window.visible = false;
@@ -20,6 +50,31 @@ fn main() {
     .expect("run npm run verify:desktop to generate the probe");
 
     co_opt_pro_lib::desktop_builder()
+        // Only public fixture frames from a separate offline WASM session.
+        // Neither this scheme nor the probe exists in a product build.
+        .register_uri_scheme_protocol("cooptref", |_, request| {
+            let frame = request
+                .uri()
+                .path()
+                .trim_start_matches('/')
+                .parse::<u32>()
+                .ok()
+                .filter(|i| *i < 81)
+                .and_then(|i| {
+                    std::fs::read(
+                        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                            .join(format!("../.tmp/desktop-verification/psf-{i}.json")),
+                    )
+                    .ok()
+                });
+            tauri::http::Response::builder()
+                .status(if frame.is_some() { 200 } else { 404 })
+                .header("Access-Control-Allow-Origin", "*")
+                .header("Content-Type", "application/json")
+                .header("Cache-Control", "no-store")
+                .body(frame.unwrap_or_default())
+                .unwrap()
+        })
         .plugin(
             tauri::plugin::Builder::<tauri::Wry>::new("verification")
                 .js_init_script(probe)
@@ -27,6 +82,9 @@ fn main() {
         )
         .setup(|app| {
             let handle = app.handle().clone();
+            app.listen("coopt-verification-step", |event| {
+                eprintln!("Desktop check {}", event.payload());
+            });
             app.once("coopt-verified", move |event| {
                 println!("COOPT_DESKTOP_RESULT={}", event.payload());
                 std::io::stdout().flush().expect("write result");
@@ -46,7 +104,8 @@ fn main() {
                 handle.exit(0);
             });
             std::thread::spawn(|| {
-                std::thread::sleep(Duration::from_secs(180));
+                let full = std::env::var("COOPT_DESKTOP_OPT_FULL").as_deref() == Ok("1");
+                std::thread::sleep(Duration::from_secs(if full { 620 } else { 420 }));
                 eprintln!("Desktop verification timed out");
                 std::process::exit(1);
             });

@@ -1,5 +1,4 @@
 .design-editor-tools { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; }
-.design-editor-tools > button { margin-inline-start:auto; }
 .workspace-config-picker { padding:.35rem .65rem; }
 .workspace-config-picker label { display:grid; gap:.2rem; font-size:.8rem; }
 .workspace-config-picker select { width:100%; min-width:0; }

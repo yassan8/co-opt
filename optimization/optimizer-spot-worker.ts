@@ -1,4 +1,6 @@
+import {lastKernelEngine} from '../src/desktop/ipc/kernel-runtime';
 import '../data/glass.ts';
+import { prepareSpotLaunch, spotStride } from './spot-launch.ts';
 import type { OpticalJob, SpotJob, SpotReply } from './optimizer-spot-pool.ts';
 
 const scope = globalThis as any;
@@ -13,32 +15,20 @@ const ready = (async () => {
   ]);
   const api = await wasm.preloadRustRayTracingWasm();
   if (!api?.optimizer_spots) throw new Error('Spot kernel unavailable');
-  return { renderer, trace, kernel: api.optimizer_spots };
+  return { renderer, trace, kernel: api.optimizer_spots, ad: api.optimizer_spots_with_jacobian };
 })();
 
-async function evaluate({ rows, objects, count, rings, wavelength, pattern = 'annular' }: SpotJob) {
-  const { renderer, trace, kernel } = await ready;
-  const p = trace.prepareOptimizerSpotSurfaces(rows, wavelength);
-  if (!p) throw new Error('Unsupported optical surfaces');
-  let stop = -1;
-  const fields: number[] = [];
-  for (const object of objects) {
-    renderer.generateRayStartPointsForObject(object, rows, count, null, {
-      conjugateType: 'infinite', annularRingCount: rings, targetSurfaceIndex: rows.length - 1,
-      useChiefRayAnalysis: false, forceHighFieldChiefRayAnalysis: false, chiefRaySolveMode: 'legacy',
-      aimThroughStop: false, allowStopBasedOriginSolve: false, wavelengthUm: wavelength, pupilScale: 1,
-      pattern, disableCrossExtent: true, originSolveTraceBackend: 'rust',
-      onOptimizerLaunch: (basis, index) => {
-        stop = index;
-        fields.push(...basis);
-      },
-    });
+async function evaluate(job: SpotJob) {
+  const { renderer, trace, kernel, ad } = await ready;
+  const { p, fields } = prepareSpotLaunch(job,renderer,trace);
+  const args = [job.pattern === 'grid', fields, job.count, job.rings, p.stop, p.stopOnly, job.wavelength,
+    p.rowMeta, p.rowParams, p.rowOrigins, p.rowInvRots, p.rowRots] as const;
+  const metrics = job.gradientKeys?.length
+    ? ad?.(...args, Int32Array.from(job.gradientKeys))
+    : kernel(...args);
+  if (!metrics || metrics.length !== job.objects.length * spotStride(job) || !metrics.every(Number.isFinite)) {
+    throw new Error('Incomplete spot metrics');
   }
-  if (fields.length !== objects.length * 25) throw new Error('Unsupported pupil launch');
-  if (stop !== p.stop) throw new Error('Inconsistent stop selection');
-  const metrics = kernel(pattern === 'grid', new Float64Array(fields), count, rings, stop, p.stopOnly, wavelength,
-    p.rowMeta, p.rowParams, p.rowOrigins, p.rowInvRots, p.rowRots);
-  if (metrics.length !== objects.length * 3 || !metrics.every(Number.isFinite)) throw new Error('Incomplete spot metrics');
   return metrics;
 }
 
@@ -57,6 +47,7 @@ scope.onmessage = ({ data }: MessageEvent<{ id: number; job: OpticalJob }>) => {
         reply.seeds = Array.from(scope.__cooptMeritFastMode.imageHeightAngleSeeds);
       }
     } catch (error) { reply.error = String(error); }
+    reply.engine=lastKernelEngine();
     scope.postMessage(reply);
   });
 };

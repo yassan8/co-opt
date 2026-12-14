@@ -34,6 +34,29 @@ test('Chromatic focus compares two physical through-focus sections with one comm
   await expect(frame.locator('canvas')).toHaveCount(2,{timeout:20000});
   await expect(frame.getByRole('img', {name:'倍率色収差マップ'})).toBeVisible();
   await expect(frame.getByRole('img', {name:'軸上色収差マップ'})).toBeVisible();
+  const plots = frame.locator('.ca-frame');
+  await expect(plots.locator('.ca-y')).toHaveText(['像面上の位置 (µm)', '像面上の位置 (µm)']);
+  for (const plot of await plots.all()) {
+    const label = plot.locator('.ca-y');
+    await expect(label).toHaveCSS('text-orientation', 'sideways');
+    const bottomToTop = await label.evaluate(el => {
+      const range = document.createRange();
+      const text = el.firstChild!;
+      range.setStart(text, 0);
+      range.setEnd(text, 1);
+      const first = range.getBoundingClientRect().top;
+      range.setStart(text, text.textContent!.length - 1);
+      range.setEnd(text, text.textContent!.length);
+      return first > range.getBoundingClientRect().top;
+    });
+    expect(bottomToTop).toBe(true);
+    const ticks = plot.locator('.ca-ytick');
+    await expect(ticks).toHaveText(['60', '30', '0', '-30', '-60']);
+    const box = (await label.boundingBox())!;
+    const image = (await plot.locator('canvas').boundingBox())!;
+    expect(box.x).toBeGreaterThan(image.x + image.width);
+    expect(box.y + box.height / 2).toBeCloseTo(image.y + image.height / 2, 0);
+  }
   const credit = frame.locator('footer.ca-credit');
   await expect(credit).toHaveText('Inspired by @OptSalamander');
   await expect(credit.getByRole('link',{name:'@OptSalamander'})).toHaveAttribute('href','https://x.com/OptSalamander');

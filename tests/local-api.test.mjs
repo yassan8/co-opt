@@ -60,8 +60,28 @@ test('CLI writes a new CSV file, preserves inputs and rejects invalid references
   assert.match(asCsv('inspect', {configurations:[{id:'=test', name:'a,"b"'}]}), /'=test,"a,""b"""/);
 });
 
+test('CSV emits safe text and row-major numerical values from binary arrays', () => {
+  const base64=Buffer.from(Float64Array.of(-1,0,1,0.25).buffer).toString('base64');
+  const array={__cooptBinary:1,dtype:'Float64Array',shape:[2,2],base64};
+  const csv=asCsv('calculate',{'a/b~c':'=1+1',psf:array});
+  assert.match(csv,/\/a~1b~0c,'=1\+1/);
+  assert.match(csv,/\/psf\/0\/0,-1\r\n\/psf\/0\/1,0/);
+  assert.match(csv,/\/psf\/1\/1,0\.25/);
+  assert.throws(()=>asCsv('calculate',{...array,shape:[1,2]}),/shape/);
+  assert.throws(()=>asCsv('calculate',{...array,dtype:'constructor'}),/Invalid/);
+});
+
 test('stdio negotiates MCP and returns the same saved-model results as CLI', { timeout: 180000 }, async t => {
-  const server = spawn(executable, [...command, 'mcp', '--root', fileURLToPath(fixture)], {
+  const folder = path.join(cwd,'node_modules/.cache');
+  await mkdir(folder,{recursive:true});
+  const base = await mkdtemp(path.join(folder,'mcp models-'));
+  const model = path.join(base,'model.json');
+  const singlet = path.join(base,'singlet.json');
+  await writeFile(model,await readFile(new URL('model.json',fixture)));
+  const generated=spawnSync(process.execPath,['--import','tsx','diagnostics/web-commands-fixture.mjs',base],{cwd,windowsHide:true,encoding:'utf8'});
+  assert.equal(generated.status,0,generated.stderr);
+  t.after(async()=>{await unlink(model);await unlink(singlet);await rmdir(base);});
+  const server = spawn(executable, [...command, 'mcp', '--root', base], {
     cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
   });
   let errors = '';
@@ -88,14 +108,31 @@ test('stdio negotiates MCP and returns the same saved-model results as CLI', { t
   assert.equal(init.protocolVersion, '2025-11-25');
   send({ method: 'notifications/initialized' });
   const catalog = await request('tools/list', {});
-  const ops = { inspect: 'coopt_inspect_design', 'wavefront-rms': 'coopt_wavefront_rms', mtf: 'coopt_mtf' };
+  const ops = { inspect: 'coopt_inspect_design', 'wavefront-rms': 'coopt_wavefront_rms', mtf: 'coopt_mtf',
+    calculate:'coopt_calculate',catalog:'coopt_catalog',analyze:'coopt_analyze',optimize:'coopt_optimize',workflow:'coopt_workflow' };
   assert.deepEqual(catalog.tools.map(tool => tool.name).sort(), Object.values(ops).sort());
   assert.ok(catalog.tools.every(tool => tool.annotations.readOnlyHint === true));
   const call = (op, args) => request('tools/call', { name: ops[op], arguments: args });
+  const listed=await call('catalog',{});
+  assert.ok(!listed.isError,listed.content[0].text.slice(0,250));
+  assert.deepEqual(listed.structuredContent,JSON.parse(cli(['catalog'])));
+  const schemaFor = name => catalog.tools.find(tool=>tool.name===name).inputSchema.properties.conditions;
+  const calculators=listed.structuredContent.calculators;
+  const analyses=listed.structuredContent.analyses.flatMap(group=>group.items.map(item=>item.value));
+  assert.deepEqual(schemaFor(ops.calculate).properties.name.enum,calculators);
+  assert.deepEqual(schemaFor(ops.analyze).properties.name.enum,analyses);
+  assert.ok(calculators.length>=17 && analyses.length>=22);
+  assert.equal(new Set(analyses).size,analyses.length);
+  const lookup=await call('catalog',{conditions:{calculator:'psf'}});
+  assert.ok(lookup.structuredContent.schema.properties.parameters.required.includes('gridOpd'));
+  assert.deepEqual(lookup.structuredContent,JSON.parse(cli(['catalog','--conditions','{"calculator":"psf"}'])));
+  const rejected=await call('calculate',{path:model,conditions:{name:'paraxial',parameters:{opticalSystemRows:[]}}});
+  assert.equal(rejected.isError,true);
+  assert.ok(JSON.stringify(catalog.tools).length<20000,'Keep MCP tool discovery compact');
   const denied = await call('inspect', { path: path.join(cwd, 'package.json') });
   assert.equal(denied.isError, true);
   assert.match(denied.content[0].text, /outside/);
-  for (const [op, input] of [['inspect'], ['wavefront-rms', conditions], ['mtf', inputs().conditions]]) {
+  for (const [op, input] of [['inspect'], ['calculate',{name:'paraxial',configurationId:1}], ['wavefront-rms', conditions], ['mtf', inputs().conditions]]) {
     const response = await call(op, { path: model, conditions: input });
     assert.ok(!response.isError, response.content[0].text.slice(0, 240));
     const viaMcp = response.structuredContent;
@@ -107,6 +144,10 @@ test('stdio negotiates MCP and returns the same saved-model results as CLI', { t
     if (op === 'inspect') {
       assert.equal(viaCli.documentSha256, reference.modelSha256);
       assert.equal(viaCli.configurations.length, 3);
+    } else if (op === 'calculate') {
+      assert.equal(viaCli.model.documentSha256, reference.modelSha256);
+      assert.ok(Math.abs(viaCli.result.metrics.EFL-28.8712777619538)<1e-8);
+      assert.match(cli([...args,'--format','csv']),/\/result\/metrics\/EFL,28\.871/);
     } else if (op === 'wavefront-rms') {
       assert.equal(viaCli.results.length, waveCases.length);
       viaCli.results.forEach((row, i) => {
@@ -125,6 +166,38 @@ test('stdio negotiates MCP and returns the same saved-model results as CLI', { t
       assert.match(csv, /frequencyLpMm,sagittal,tangential/);
     }
   }
+  const bad = await call('workflow',{path:model,conditions:{steps:[{op:'eval',text:'1+2'}]}});
+  assert.equal(bad.isError,true);
+  const blocked = await call('analyze',{path:path.join(cwd,'package.json'),conditions:{name:'psf'}});
+  assert.equal(blocked.isError,true);
+  assert.match(blocked.content[0].text,/outside/);
+  const sampling={name:'psf',pupilGrid:32,pick:'/responses/0/result/metrics'};
+  const response=await call('analyze',{path:model,conditions:sampling});
+  assert.ok(!response.isError,response.content[0].text.slice(0,280));
+  const report=response.structuredContent;
+  assert.equal(report.model.documentSha256,reference.modelSha256);
+  assert.equal(report.session.runtime,'offline-web');
+  assert.ok(report.result.fwhm.average > 0);
+  assert.equal(report.result.peakIntensity,1);
+  const args=['analyze','--model',model,'--conditions',JSON.stringify(sampling)];
+  const repeated=JSON.parse(cli(args));
+  assert.ok(Math.abs(report.result.fwhm.average-repeated.result.fwhm.average)<1e-8);
+  const run=await call('workflow',{path:model,conditions:{steps:[
+    {op:'configure',id:'1'},{op:'calculate',conditions:{name:'paraxial'},pick:'/result/metrics/EFL'},
+    {op:'command',text:'LIS'}]}});
+  assert.ok(!run.isError,run.content[0].text.slice(0,200));
+  assert.ok(Math.abs(run.structuredContent.results[1].data-28.8712777619538)<1e-8);
+  const before=await call('inspect',{path:singlet});
+  assert.equal(before.structuredContent.configurations[0].fieldCount,2);
+  const opt={method:'kkt-sqp',grid:32,maxIterations:3,includeModel:true};
+  const optimized=await call('optimize',{path:singlet,conditions:opt});
+  assert.ok(!optimized.isError,optimized.content[0].text.slice(0,200));
+  const updated=optimized.structuredContent.optimizedModel.configurations.configurations[0].opticalSubsystems[0];
+  assert.ok(Math.abs(Number(updated.rows[1].radius)-50)>1e-4);
+  const cliOpt=JSON.parse(cli(['optimize','--model',singlet,'--conditions',JSON.stringify(opt)]));
+  assert.equal(cliOpt.optimizedModel.configurations.configurations[0].opticalSubsystems[0].rows[1].radius,updated.rows[1].radius);
+  assert.equal((await call('inspect',{path:singlet})).structuredContent.documentSha256,before.structuredContent.documentSha256);
+  assert.deepEqual(inputs().model,JSON.parse(await readFile(model,'utf8')));
   const missing = await call('wavefront-rms', {path: model, conditions: [{...conditions[0], field: 999}]});
   assert.equal(missing.isError, true);
   assert.match(missing.content[0].text, /existing saved field/);

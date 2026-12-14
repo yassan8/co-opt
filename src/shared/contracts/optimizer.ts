@@ -62,6 +62,7 @@ export interface OptimizeProgressEvent {
 }
 
 export interface OptimizeStepResponse {
+  rayonWorkersObserved?: number;
   iterations: number;
   variableCount: number;
   meritBefore: number;
@@ -129,6 +130,7 @@ export interface EvaluateOptimizerCandidatesMultiScenarioRequest {
 }
 
 export interface EvaluateOptimizerCandidatesResponse {
+  rayonWorkersObserved?: number;
   currentsPerCandidate: Array<Array<number | null>>;
   candidateCount: number;
   requirementCount: number;

@@ -1,6 +1,9 @@
 import {expect,test} from '@playwright/test';
+import {restoreSqpFeasibility} from '../optimization/sqp-feasibility';
+import {glassCandidates,glassRadiusSeed} from '../optimization/glass-candidates';
+import {calculateGlassRefractiveIndex, findCatalogGlass} from '../data/glass';
 import {lensSurface, sequentialTraceRows} from '../data/optical-subsystems';
-import {listDesignVariables, setDesignVariableValue} from '../optimization/design-variables';
+import {designVariableOptions,findPrescriptionParameter,listDesignVariables,prescriptionRowOwner,setDesignVariableValue} from '../optimization/design-variables';
 import {cellControl,resolvePickups,setCellControl} from '../data/lens-cell-controls';
 import {surfaceIdentity} from '../data/configuration-lens-values';
 import {exportProject} from './lens-sheet-helpers';
@@ -47,6 +50,233 @@ test('aperture variables retain half sizes when projected into trace rows',()=>{
   expect(projected[3]).toMatchObject({_apertureWidth:6,_apertureHeight:6});
 });
 test.use({locale:'ja-JP'});
+
+test('glass radius seed preserves d-line power only on variable radii',()=>{
+  const {group,config}=fixture();
+  const front=group.rows[1], back=group.rows[2];
+  const id=prescriptionRowOwner(group.id,surfaceIdentity(front))+'.material';
+  const parameter=findPrescriptionParameter(config,id)!;
+  expect(parameter.group).toBe(group);
+  expect(parameter.row).toBe(front);
+  const oldIndex=findCatalogGlass('N-BK7')!.nd, nextIndex=findCatalogGlass('N-F2')!.nd;
+  const x=[45,5,-45];
+  const seed=glassRadiusSeed(parameter.group,1,'N-BK7','N-F2',x,r=>r===front ? 0 : r===back ? 2 : -1);
+  for(const i of [0,2]) expect((nextIndex-1)/seed[i]).toBeCloseTo((oldIndex-1)/x[i],12);
+  expect(seed[1]).toBe(5);
+  const fixed=glassRadiusSeed(group,1,'N-BK7','N-F2',x,r=>r===front ? 0 : -1);
+  expect(fixed).toEqual([seed[0],5,-45]);
+  expect(x).toEqual([45,5,-45]);
+});
+
+test('catalog glass constraint recovery estimates new slopes and respects variable limits',async()=>{
+  const limits=async ([a,b]:number[])=>[a+b-3,3-a-b,a-1];
+  const bounds=[{min:0,max:1},{min:0,max:4}];
+  const start=[1,0];
+  const result=await restoreSqpFeasibility(start,null,[1,1],bounds,limits,new Set([0]));
+  expect(result).not.toBeNull();
+  expect(result![0]).toBeCloseTo(1,8);
+  expect(result![1]).toBeCloseTo(2,8);
+  expect(start).toEqual([1,0]);
+  expect(await restoreSqpFeasibility(start,null,[1,1],[bounds[0],bounds[0]],limits,new Set([0]))).toBeNull();
+});
+
+test('catalog glass control excludes placeholders, mirrors, numeric indices and pickup solves',()=>{
+  const {group,config}=fixture();
+  const row=group.rows[1];
+  for(const name of ['AIR','VACUUM','MIRROR','1.55','UNKNOWN']) {
+    row.material=name;
+    expect(()=>setCellControl(group,row,'material',{mode:'V'})).toThrow();
+  }
+  row.material='N-BK7';
+  const names=glassCandidates(config,row.material,row);
+  expect(names[0]).toBe('N-BK7');
+  expect(names).toContain('N-F2');
+  expect(names).not.toContain('N-BK7HT');
+  expect(names).not.toContain('N-BK7HTi');
+  expect(()=>setCellControl(group,row,'material',{mode:'S',sourceId:'S2',scale:1,offset:0})).toThrow();
+  row.optimizeMaterial='V';
+  expect(listDesignVariables(config).map(v=>v.value)).toEqual(['N-BK7']);
+  setCellControl(group,row,'material',undefined);
+  expect(listDesignVariables(config)).toHaveLength(0);
+});
+
+test('V shortcut toggles only the focused editable LDE cell and respects typing, solves and history',async({page})=>{
+  const {project,group}=fixture();
+  group.id='sequential';
+  setCellControl(group,group.rows[2],'radius',{mode:'S',sourceId:surfaceIdentity(group.rows[1]),scale:-1,offset:0});
+  await page.goto('./');
+  await page.waitForFunction(()=>typeof window.__loadAllDataObjectIntoApp==='function');
+  await page.evaluate(data=>window.__loadAllDataObjectIntoApp(data,{filename:'singlet.json'}),project);
+  const nav=page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
+  if(await nav.count()) await nav.first().click();
+  await page.locator('.win-tree-leaf').filter({hasText:/^設計意図$/}).click();
+  const lens=page.getByRole('region',{name:'レンズデータエディタ',exact:true});
+  const cell=(name:string)=>lens.getByRole('gridcell',{name,exact:true});
+  const material=cell('S1 媒質'),radius=cell('S1 曲率半径 (mm)');
+  for(const c of [radius,material]){
+    await c.click({timeout:5000});
+    await expect(c).toHaveAttribute('aria-keyshortcuts','V');
+    await page.keyboard.down('v');
+    await page.keyboard.down('v');
+    await page.keyboard.up('v');
+    await expect(c).toHaveAttribute('data-control','V');
+    await expect(c).toBeFocused();
+    await page.keyboard.press('Shift+v');
+    await expect(c).not.toHaveAttribute('data-control','V');
+    await expect(c.locator('input')).toHaveCount(0);
+  }
+  await expect(material).toHaveText('N-BK7');
+  const arrows=page.getByRole('menubar').locator('.app-shell__history');
+  await arrows.getByRole('button',{name:'元に戻す'}).click();
+  await expect(material).toHaveAttribute('data-control','V');
+  await arrows.getByRole('button',{name:'やり直す'}).click();
+  await expect(material).not.toHaveAttribute('data-control','V');
+  await material.press('F2');
+  await material.locator('input').press('v');
+  await expect(material.locator('input')).toHaveValue('v');
+  await material.locator('input').press('Escape');
+  await material.dispatchEvent('keydown',{key:'v',isComposing:true});
+  await material.dispatchEvent('keydown',{key:'v',ctrlKey:true});
+  await expect(material).not.toHaveAttribute('data-control','V');
+  await cell('S2 曲率半径 (mm)').press('v');
+  await expect(cell('S2 曲率半径 (mm)')).toHaveAttribute('data-control','S');
+  await cell('S2 媒質').press('v');
+  await expect(cell('S2 媒質')).toHaveText('AIR');
+  await expect(cell('S2 媒質')).not.toHaveAttribute('data-control','V');
+  await material.press('v');
+  await material.press('F2');
+  await material.locator('input').fill('N-FS2');
+  await material.locator('input').press('Enter');
+  const issue=lens.getByRole('alert');
+  await expect(issue).toContainText('N-FS2');
+  await expect(issue.getByRole('button',{name:'N-F2',exact:true})).toBeVisible();
+  await issue.getByRole('button',{name:'N-SF2',exact:true}).click();
+  await expect(material).toHaveText('N-SF2');
+  await expect(material).toHaveAttribute('data-control','V');
+  await material.press('v');
+  await expect(material).not.toHaveAttribute('data-control','V');
+  await material.press('v');
+  await expect(material).toHaveAttribute('data-control','V');
+  await material.dblclick();
+  const dlg=page.getByRole('dialog',{name:/セルの設定/});
+  const bar=dlg.locator('.win-mdi-titlebar');
+  await expect(bar).toBeVisible();
+  const rect=(await dlg.boundingBox())!;
+  expect(rect.width).toBeLessThan(350);
+  expect(rect.height).toBeLessThan(230);
+  const dx=rect.x>120?-80:80;
+  await page.mouse.move(rect.x+30,rect.y+12);
+  await page.mouse.down();
+  await page.mouse.move(rect.x+30+dx,rect.y+12,{steps:5});
+  await page.mouse.up();
+  expect((await dlg.boundingBox())!.x).toBeCloseTo(rect.x+dx,0);
+  await dlg.getByRole('textbox').fill('N-FS2');
+  await dlg.getByRole('button',{name:'適用'}).click();
+  await dlg.getByRole('button',{name:'N-F2',exact:true}).click();
+  await dlg.getByRole('button',{name:'適用'}).click();
+  await expect(material).toHaveText('N-F2');
+  await expect(material).toHaveAttribute('data-control','V');
+  await material.dblclick();
+  const openCatalog=()=>dlg.getByRole('button',{name:/ガラスエディタ/}).click();
+  const picker=page.getByRole('dialog',{name:'ガラスエディタ',exact:true});
+  await openCatalog();
+  await picker.getByRole('searchbox').fill('N-SF2');
+  await picker.getByRole('button',{name:'N-SF2',exact:true}).dblclick();
+  await expect(dlg.getByRole('textbox')).toHaveValue('N-SF2');
+  await expect(material).toHaveText('N-F2');
+  await openCatalog();
+  await picker.getByRole('searchbox').press('Escape');
+  await expect(dlg.getByRole('textbox')).toHaveValue('N-SF2');
+  await dlg.getByRole('button',{name:'キャンセル'}).click();
+  await expect(material).toHaveText('N-F2');
+  await material.dblclick();
+  await openCatalog();
+  await picker.getByRole('searchbox').fill('N-BK7');
+  await picker.getByRole('button',{name:'N-BK7',exact:true}).dblclick();
+  await dlg.getByRole('button',{name:'適用'}).click();
+  await expect(material).toHaveText('N-BK7');
+  await expect(material).toHaveAttribute('data-control','V');
+});
+
+const singletEfl=(n:number)=>1/((n-1)*(2/45-(n-1)*5/(n*45**2)));
+for (const route of ['main','subsystem','mixed'] as const) test('catalog glass improves singlet EFL via '+route,async({page})=>{
+  test.setTimeout(60000);
+  const {project,group}=fixture();
+  group.id='sequential';
+  const mixed=route==='mixed';
+  const target=mixed ? 37.5 : singletEfl(1.62004);
+  if(mixed) await page.addInitScript(()=>localStorage.setItem('coopt.glassMap.defaultManufacturers','["SCHOTT"]'));
+  project.configurations.systemRequirements[0].target=target;
+  project.configurations.optimizationRules={runSettings:{method:'kkt-sqp',maxIterations:2,autoRender:false}};
+  await page.goto('./');
+  await page.waitForFunction(()=>typeof window.__loadAllDataObjectIntoApp==='function');
+  await page.evaluate(data=>window.__loadAllDataObjectIntoApp(data,{filename:'singlet.json'}),project);
+  const lens=page.getByRole('region',{name:'レンズデータエディタ',exact:true});
+  const material=lens.getByRole('gridcell',{name:'S1 媒質',exact:true});
+  const openNav=page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
+  if(await openNav.count()) await openNav.first().click();
+  await page.locator('.win-tree-leaf').filter({hasText:/^設計意図$/}).click();
+  await material.dblclick({timeout:5000});
+  const dialog=page.getByRole('dialog',{name:/セルの設定/});
+  await expect(dialog.getByRole('radio')).toHaveCount(2);
+  await dialog.getByRole('radio',{name:/最適化変数/}).check();
+  await dialog.getByRole('button',{name:'適用'}).click();
+  await expect(material).toHaveAttribute('data-control','V');
+  if(mixed){
+    const radius=lens.getByRole('gridcell',{name:'S1 曲率半径 (mm)',exact:true});
+    await radius.press('v');
+    await expect(radius).toHaveAttribute('data-control','V');
+  }
+  await material.evaluate(cell=>{
+    const seen:string[]=[];
+    (window as any).previewMaterials=seen;
+    const observer=new MutationObserver(()=>{
+      if(cell.getAttribute('aria-readonly')==='true') seen.push(cell.textContent?.trim() ?? '');
+    });
+    window.addEventListener('coopt:optimizer-lens-preview',(event:any)=>{
+      if(event.detail.phase==='start') observer.observe(cell,{childList:true,characterData:true,subtree:true});
+      if(event.detail.phase==='end') observer.disconnect();
+    });
+  });
+  if(route==='main'){
+    await page.getByRole('menubar').getByRole('button',{name:'最適化',exact:true}).click();
+    const frame=page.frameLocator('iframe[src*="coopt_optimize_window"]');
+    await expect(frame.locator('.optimize-progress-details')).toContainText(/変数\s*1/);
+    await frame.locator('button[data-coopt-action=calculate]').press('Enter');
+    await expect(frame.locator('.optimize-progress-status')).toHaveText('完了',{timeout:20000});
+  } else {
+    const nav=page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
+    if(await nav.count()) await nav.first().click();
+    await page.locator('.win-tree-leaf').filter({hasText:/^拡張データエディタ$/}).click();
+    const ext=page.getByRole('region',{name:'拡張データエディタ',exact:true});
+    await ext.getByRole('button',{name:'この光学系を最適化'}).click();
+    await expect(ext.locator('output')).toContainText('→',{timeout:20000});
+  }
+  const read=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('systemConfigurations')!).configurations[0].opticalSubsystems[0].rows);
+  await expect.poll(async()=>(await read())[1].material).not.toBe('N-BK7');
+  const rows=await read();
+  expect(await page.evaluate(()=>(window as any).previewMaterials)).toContain(rows[1].material);
+  // Equal-index glasses from other catalogs can be closer at the actual wavelength.
+  const efl=(name:string)=>singletEfl(calculateGlassRefractiveIndex(findCatalogGlass(name)!,0.5875618));
+  const chosen=findCatalogGlass(rows[1].material)!;
+  const n=calculateGlassRefractiveIndex(chosen,0.5875618);
+  const r=Number(rows[1].radius);
+  const actual=1/((n-1)*(1/r+1/45-(n-1)*5/(n*r*45)));
+  console.log({route,material:rows[1].material,initial:efl('N-BK7'),target,actual});
+  expect(Math.abs(actual-target)).toBeLessThan(0.02);
+  if(mixed){
+    expect(r).not.toBe(45);
+    expect(chosen.manufacturer).toBe('SCHOTT');
+  } else expect(r).toBe(45);
+  expect(rows[1]).toMatchObject({thickness:5,lensCellControls:{material:{mode:'V'}}});
+  expect(rows[2].radius).toBe(-45);
+  const exported=await exportProject(page);
+  expect(exported.configurations.configurations[0].opticalSubsystems[0].rows[1].material).toBe(rows[1].material);
+  await page.evaluate(data=>window.__loadAllDataObjectIntoApp(data,{filename:'saved.json'}),exported);
+  await expect(material).toHaveAttribute('data-control','V');
+  await expect(material).toHaveText(rows[1].material);
+});
+
 
 test('LDE spacing and Undo update the visible surfaces and rays in each layout view', async ({ page }) => {
   const { group, project } = fixture();
@@ -256,4 +486,39 @@ test('Save As keeps inactive requirements, shared variables, bounds and restart 
   await expect(frame.locator('.optimize-progress-settings-grid input[type=number]').first()).toHaveValue('3');
   await expect(frame.locator('.optimize-progress-details')).toContainText(/変数\s*3/);
   await expect(frame.locator('.optimize-progress-details')).toContainText(/設計要件\s*2/);
+});
+
+test('glass map limits filter every replacement, not the original lens or an unrelated surface',()=>{
+  const {config,group}=fixture();
+  const row=group.rows[1];
+  const f2=findCatalogGlass('N-F2')!;
+  const glassRange={ndMin:f2.nd-.00001,ndMax:f2.nd+.00001,vdMin:f2.vd-.01,vdMax:f2.vd+.01};
+  setCellControl(group,row,'material',{mode:'V',glassRange});
+  const reopened=JSON.parse(JSON.stringify(row));
+  const selected=glassCandidates(config,row.material,reopened);
+  expect(selected[0]).toBe('N-BK7');
+  expect(selected).toContain('N-F2');
+  for(const name of selected.slice(1)){
+    const g=findCatalogGlass(name)!;
+    expect(g.nd).toBeGreaterThanOrEqual(glassRange.ndMin);
+    expect(g.nd).toBeLessThanOrEqual(glassRange.ndMax);
+    expect(g.vd).toBeGreaterThanOrEqual(glassRange.vdMin);
+    expect(g.vd).toBeLessThanOrEqual(glassRange.vdMax);
+  }
+  expect(glassCandidates(config,row.material,reopened,{candidates:['N-SF11']})).not.toContain('N-SF11');
+  expect(()=>setCellControl(group,row,'material',{mode:'V',glassRange:{...glassRange,ndMin:1.9}})).toThrow();
+  setCellControl(group,row,'material',{mode:'V'});
+  expect(glassCandidates(config,row.material,row)).toContain('N-SF11');
+});
+test('radius and air-gap bounds are checked and reach the optimizer',()=>{
+  const {config,group}=fixture();
+  const row=group.rows[1];
+  expect(()=>setCellControl(group,row,'radius',{mode:'V',min:46})).toThrow();
+  expect(()=>setCellControl(group,row,'radius',{mode:'V',max:44})).toThrow();
+  setCellControl(group,row,'radius',{mode:'V',min:40,max:50});
+  setCellControl(group,group.rows[2],'thickness',{mode:'V',min:55,max:65});
+  for(const p of listDesignVariables(config)){
+    const limits=designVariableOptions(config,p.id)?.optimize;
+    expect([limits.min,limits.max]).toEqual(p.key==='radius'?[40,50]:[55,65]);
+  }
 });

@@ -1,3 +1,6 @@
+import { AnalysisRunButton } from './AnalysisRunButton';
+import { ExecutionPanel } from './ExecutionPanel';
+import { computationFailed, currentExecution } from '../shared/execution';
 import {syncGlassWorker} from '../../data/glass.ts';
 import { useEffect, useRef, useState } from 'react';
 import { getRefractiveIndex } from '../../raytracing/core/ray-paraxial';
@@ -247,6 +250,7 @@ export default function GhostPage() {
         if(pair && result) setResult({...result,selected:{pair,report}});
         else setResult({snapshot,all:report});
       };
+      let engine:'native-rust'|'rust-wasm'='rust-wasm';
       const report=await new Promise<Report|null>((resolve,reject)=>{
         // Only an explicit stop can commit the last fully integrated frame.
         // Edits, closing the window and changing configuration cancel it.
@@ -256,6 +260,7 @@ export default function GhostPage() {
         };
         job.onerror=()=>reject(Error('Unable to start ghost tracing.'));
         job.onmessage=({data})=>{
+          if(data.engine)engine=data.engine;
           if(data.progress) setProgress(data.progress);
           else if(data.error) reject(Error(data.error));
           else if(data.final) resolve(data.report);
@@ -266,7 +271,8 @@ export default function GhostPage() {
         };
         syncGlassWorker(job); job.postMessage({...snapshot.request,pair,passes});
       });
-      if (!report) return;
+      if (!report) { currentExecution()?.mark('cancelled'); return; }
+      currentExecution()?.add({stage:'Ghost tracing', engine, webWorkersObserved:1});
       if(!matchesDesign(snapshot.design)) {invalidate();return;}
       if (pair && result) {
         if(report.rays.length) publish(snapshot,pair,report);
@@ -281,6 +287,7 @@ export default function GhostPage() {
       }
       preview(report);
     } catch(e) {
+      computationFailed(e);
       setResult(pair ? result : null);
       setError(t(e instanceof Error ? e.message : String(e)));
     }
@@ -330,17 +337,15 @@ export default function GhostPage() {
           </select>
         </div>
       </fieldset>
-      <button type="button" disabled={busy} className="analysis-window-primary-action" data-coopt-action="calculate"
-        onClick={()=>trackAnalysisRun(calculate(result?.selected?.pair ?? null,average?target:1))}>
-        {t(busy?'Calculating…':result?.selected?'Show selected path':'Show')}
-      </button>
+      <AnalysisRunButton busy={busy} run={() => calculate(result?.selected?.pair ?? null, average ? target : 1)}
+        label={result?.selected ? t('Show selected path') : undefined} stop={() => stop.current?.(true)} />
     </div>
+    <ExecutionPanel />
     {busy && <div className="ghost-progress">
       <span>{t('Pass count')} {progress.pass>progress.completed+1 ? (progress.completed+1)+'–' : ''}{progress.pass} / {progress.passes || '∞'}</span>
       <progress aria-label={t('Ghost tracing progress')} value={ratio} max={1}/>
       <span>{(100*ratio).toFixed(1)}%　{progress.estimated ? t('Estimated progress across path groups') :
         t('Incident rays')+' '+progress.done.toLocaleString()+' / '+progress.total.toLocaleString()}</span>
-      <button type="button" onClick={()=>stop.current?.(true)}>{t('Stop')}</button>
     </div>}
     <main>
       {grid<32 && <div className="ghost-preview-note">{t('Preview sampling may miss paths and change their ranking. Increase pupil sampling to verify.')}</div>}
@@ -351,7 +356,7 @@ export default function GhostPage() {
           if(selected && publish(result.snapshot,selected.pair,selected.report)) showGhostLayout();
         }}
         select={pair=>{
-          if(pair) trackAnalysisRun(calculate(pair,result.all.passes));
+          if(pair) trackAnalysisRun(() => calculate(pair,result.all.passes));
           else {clearPath();setResult({...result,selected:undefined});}
         }}/> : !busy && !error && <p role="status">
           {t('Select Show to trace a distant point source through the active lens.')}

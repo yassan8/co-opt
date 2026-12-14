@@ -1,3 +1,4 @@
+import {desktopKernels, lastKernelEngine} from '../../src/desktop/ipc/kernel-runtime';
 import {glassRevision} from '../../data/glass.ts';
 import { apertureHalfSize, lensApertureShape } from '../../data/lens-aperture';
 import { usesFullPolynomial, needsFullPolynomial, polynomialAt } from '../../optical/asphere-polynomial.ts';
@@ -20,6 +21,7 @@ import {
 import { isTauriRuntime } from '../../src/desktop/runtime.ts';
 import { setAsphericSagImplementation } from '../../core/aspheric-sag-service.ts';
 import { getRustRayTracingWasmSync } from '../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
+import { currentExecution } from '../../src/shared/execution';
 const getSafeThickness = rayParaxial.getSafeThickness;
 const getRefractiveIndex = rayParaxial.getRefractiveIndex;
 const isCoordTransSurface = rayParaxial.isCoordTransSurface;
@@ -2972,6 +2974,8 @@ function applyLocalPose(frame, row) {
 }
 
 export function calculateSurfaceOrigins(opticalSystemRows) {
+  const owner = currentExecution();
+  const observe = owner?.operation === 'system-data' || owner?.operation === 'render';
   const normalizedRows = normalizeCoordTransRows(opticalSystemRows);
   try {
     const g = (typeof globalThis !== 'undefined') ? globalThis : null;
@@ -2985,7 +2989,11 @@ export function calculateSurfaceOrigins(opticalSystemRows) {
             const origin = row?.origin;
             return origin && Number.isFinite(origin.x) && Number.isFinite(origin.y) && Number.isFinite(origin.z);
           });
-          if (isValid && out.length===normalizedRows.length) return out.map((frame,i)=>applyLocalPose(frame,normalizedRows[i]));
+          if (isValid && out.length===normalizedRows.length) {
+            const result = out.map((frame,i)=>applyLocalPose(frame,normalizedRows[i]));
+            if (observe && result.length) owner.add({stage:'Coordinate transform', engine:lastKernelEngine()});
+            return result;
+          }
         }
       }
     }
@@ -3114,6 +3122,7 @@ export function calculateSurfaceOrigins(opticalSystemRows) {
     currentRotMatrix = surfaceRotMatrix;
   }
   
+  if (observe && surfaceData.length) owner.add({stage:'Coordinate transform', engine:'javascript'});
   return surfaceData;
 }
 
@@ -3750,6 +3759,18 @@ export function traceRayHitPointBatch(opticalSystemRows, rays, n0 = 1.0, targetS
 
   const effectiveSystemRows = preEffectiveRows || precomputed?.effectiveSystemRows || null;
   const surfaceData = preSurfaceData || precomputed?.surfaceData || null;
+
+  // Trace the whole bundle with one native call. The lockstep path is
+  // still needed for mixed wavelengths and unsupported surface features.
+  if (desktopKernels() && options?.disableWasmRayTracing !== true &&
+      !options?.requireForwardHit && !options?.disableLockstep && effectiveSystemRows && surfaceData &&
+      list.every(r => (Number(r?.wavelength) || 0.55) === (Number(list[0]?.wavelength) || 0.55)) &&
+      __getLockstepBatchIncompatReason(effectiveSystemRows, idx) === null) {
+    const bundle = __traceRayEvalBatch_rustMeta(opticalSystemRows, list, n0, idx, {
+      ...baseOptions, __effectiveSystemRows: effectiveSystemRows, __surfaceData: surfaceData,
+    });
+    if (Array.isArray(bundle) && bundle.length === list.length) return bundle.map(r => r.hitPoint);
+  }
 
   // Lockstep fast path (conservative): use only when the surface sequence is compatible.
   // Otherwise fall back to the fully-compatible scalar implementation.
@@ -5917,7 +5938,8 @@ function __traceRayEvalBatch_rustMeta(opticalSystemRows, rays, n0, targetSurface
       };
     }
     const cachedHitPointFn = rust?.trace_ray_batch_hit_point_cached;
-    let raw = metadataHandle > 0 && typeof cachedHitPointFn === 'function'
+    // Inline small metadata packets in the native, stateless transport.
+    let raw = !(desktopKernels() && rayCount<=64 && rowCount<=64) && metadataHandle > 0 && typeof cachedHitPointFn === 'function'
       ? cachedHitPointFn(raysFlat, rayCount, targetSurfaceIndex, nStart, metadataHandle)
       : null;
     if (!raw || typeof (raw as any).length !== 'number' || (raw as any).length < rayCount * 6) {

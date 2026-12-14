@@ -61,8 +61,11 @@ export function setControl(el, value) {
 
 export function snapshot(doc, includeImages = false) {
   const plots = [...doc.querySelectorAll('.optics-chart')].map(el => ({
-    id: el.id, data: JSON.parse(JSON.stringify(el.data ?? [], (_key, v) =>
-      ArrayBuffer.isView(v) ? Array.from(v) : v)),
+    // Image traces already use plain RGB triples. Avoid a JS replacer call
+    // for every channel when an external client asks for the chart data.
+    id: el.id, data: JSON.parse(JSON.stringify(el.data ?? [],
+      el.data?.every?.(s=>s.type==='image' && Array.isArray(s.z?.[0]?.[0]))
+        ? undefined : (_key, v) => ArrayBuffer.isView(v) ? Array.from(v) : v)),
   }));
   const tables = [...doc.querySelectorAll('table')].map(table => [...table.rows].map(row =>
     [...row.cells].map(cell => cell.innerText.trim())));
@@ -79,7 +82,19 @@ export async function renderFrame(frame, query, timeout) {
     frame.onload = () => {clearTimeout(timer);resolve();};
     frame.src = url.href;
   });
-  await until(() => frame.contentDocument?.querySelector('#react-root')?.childElementCount, 'view', timeout);
+  // React can paint the button before main.ts installs the calculation
+  // functions and the lens tables. This is especially visible on a cold Vite load.
+  await until(() => {
+    const w=frame.contentWindow;
+    if (w?.__cooptMainLoadError) throw new Error('Application module failed: '+w.__cooptMainLoadError);
+    const problem = frame.contentDocument?.querySelector('[data-coopt-input-error]');
+    if (problem) throw new Error(problem.textContent);
+    return w?.__cooptMainReady && w?.getWASMSystem?.()?.isWASMReady &&
+      frame.contentDocument?.querySelector('#react-root')?.childElementCount &&
+      // Controls must have their model-specific options before the first
+      // command (including an explicit wavelength or field range) is applied.
+      !frame.contentDocument.querySelector('[data-coopt-inputs-ready="false"]');
+  }, 'analysis view and computation modules', timeout);
   return frame.contentDocument;
 }
 
@@ -94,6 +109,7 @@ export async function runView(doc, button, timeout) {
   try {
     let pending;
     win.__cooptAnalysisTrack = operation => { pending=operation; };
+    const before = win.__cooptExecutionReport;
     control.click();
     if (pending) {
       let timer;
@@ -105,6 +121,10 @@ export async function runView(doc, button, timeout) {
     if (!pending) await until(() => !control.disabled || doc.querySelector('.analysis-window-error'), 'calculation completion', timeout);
     const error = doc.querySelector('.analysis-window-error,[role="alert"]')?.innerText.trim();
     if (error) throw new Error(error);
-    return {...snapshot(doc),responses};
+    const settings=controls(doc).filter(c=>['input','select','textarea'].includes(c.tag) && c.type!=='file')
+      .map(({name,id,type,value,checked})=>({name,id,type,value,checked}));
+    const execution=win.__cooptExecutionReport===before ? null : win.__cooptExecutionReport ?? null;
+    return {...snapshot(doc),settings,responses,execution,
+        computeLabel:execution ? doc.querySelector('[data-coopt-compute]')?.innerText ?? '' : ''};
   } finally { delete win.__cooptAnalysisReceive; delete win.__cooptAnalysisTrack; }
 }

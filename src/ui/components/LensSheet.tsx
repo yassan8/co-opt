@@ -2,8 +2,9 @@ import { displaySurfaceNumber } from '../../../data/optical-subsystems';
 import { useEffect, useId, useRef, useState } from 'react';
 import { uiText } from '../../shared/ui-language';
 import { displayEditorNumber, useEditorDecimalPlaces } from '../../shared/editor-number-display';
-import { cellControl } from '../../../data/lens-cell-controls';
-import { LensCellProperties, type CellAddress } from './LensCellProperties';
+import { canControl, cellControl } from '../../../data/lens-cell-controls';
+import { GlassEntryAlert, MissingLensGlass, validateLensMaterial } from './LensGlassEntry';
+import { LensCellProperties, toggleLensVariable, type CellAddress } from './LensCellProperties';
 
 export type SheetCell = { value: string; display?: string; numeric?: boolean; coefficient?: boolean; different?: boolean; coordinates?: number[]; scopeLabel?: string; address?:CellAddress; readOnly?: boolean; choices?: string[]; suggestions?: string[]; toggle?: 'checkbox'|'radio'; choiceLabel?: (value: string) => string; normalize?: (s: string) => string };
 type Point = { r: number; c: number };
@@ -27,14 +28,14 @@ export function LensSheet({ caption, headings, headingHints, ids, rowLabels, row
   const table = useRef<HTMLTableElement>(null);
   const listId = useId();
   const digits=useEditorDecimalPlaces();
-  const [properties,setProperties]=useState<{point:Point;address:CellAddress;label:string}|null>(null);
+  const [properties,setProperties]=useState<{point:Point;address:CellAddress;label:string;anchor:DOMRect}|null>(null);
   const [column,setColumn] = useState(0);
   const active = { r:selectedRow, c:Math.min(column,headings.length-1) };
   const [rangeStart,setAnchor] = useState(active);
   const lastSheetRow = useRef(selectedRow);
   const anchor = selectedRow === lastSheetRow.current ? rangeStart : active;
   const setActive = (point:Point) => { lastSheetRow.current=point.r; onSelectRow(point.r); setColumn(point.c); };
-  const [draft,setDraft] = useState<string | null>(null), [error,setError] = useState('');
+  const [draft,setDraft] = useState<string | null>(null), [error,setError] = useState<string|MissingLensGlass>('');
   const dragging = useRef(false);
   const draggedRow = useRef<number|null>(null);
   const [drop,setDrop] = useState<{row:number;after:boolean}|null>(null);
@@ -102,7 +103,7 @@ export function LensSheet({ caption, headings, headingHints, ids, rowLabels, row
         const cell=cells[r]?.[c];
         if (!cell || cell.readOnly && value !== cell.value) throw Error(uiText('Selection includes a read-only cell or exceeds the sheet.'));
         if(value===cell.value) return {r,c,value};
-        let parsed=cell.normalize ? cell.normalize(value) : value;
+        let parsed=cell.address?.field==='material' ? validateLensMaterial(value) : cell.normalize ? cell.normalize(value) : value;
         if (cell.choices) {
           const choice=cell.choices.find(option=>option===parsed || (cell.choiceLabel?.(option) ?? uiText(option))===parsed);
           if (choice===undefined) throw Error(uiText('Choose a value from the list.'));
@@ -112,7 +113,7 @@ export function LensSheet({ caption, headings, headingHints, ids, rowLabels, row
       }).filter(x=>cells[x.r][x.c].value!==x.value);
       if (edits.length) apply(edits);
       setError(''); onValidityChange?.(true); return true;
-    } catch(e) { setError(e instanceof Error ? e.message : String(e)); onValidityChange?.(false); return false; }
+    } catch(e) { setError(e instanceof MissingLensGlass ? e : e instanceof Error ? e.message : String(e)); onValidityChange?.(false); return false; }
   }
   const editing = useRef(false);
   const draftRow=useRef(-1);
@@ -177,6 +178,8 @@ export function LensSheet({ caption, headings, headingHints, ids, rowLabels, row
           const address=cell.address;
           const rule=address && cellControl(address.row,address.field);
           const mode=rule?.mode;
+          const canToggle=address && !cell.readOnly && !address.config.metadata?.locked && mode!=='S'
+            && canControl(address.row,address.field);
           const original=cell.display??cell.value;
           const displayed=cell.coordinates && digits!==null
             ? cell.coordinates.map(v=>displayEditorNumber(String(v),digits)).join(', ')
@@ -189,13 +192,15 @@ export function LensSheet({ caption, headings, headingHints, ids, rowLabels, row
             if(address && !address.config.metadata?.locked){
               setActive(p);
               const number=displaySurfaceNumber(address.group,address.group.rows.indexOf(address.row));
-              setProperties({point:p,address,label:'S'+number+' · '+(literalHeadings?rowLabels?.[r]?.replace(/^S\d+ · /,''):rowLabels?.[r]??uiText(headings[c]))+(literalHeadings?' · '+headings[c]:'')});
+              const anchor=table.current!.querySelector<HTMLElement>('[data-pos="'+r+','+c+'"]')!.getBoundingClientRect();
+              setProperties({point:p,address,anchor,label:'S'+number+' · '+(literalHeadings?rowLabels?.[r]?.replace(/^S\d+ · /,''):rowLabels?.[r]??uiText(headings[c]))+(literalHeadings?' · '+headings[c]:'')});
             }else begin(p);
           };
           const toggle = ()=>{if(!cell.readOnly) write([{r,c,value:cell.toggle==='radio'||cell.value!=='1'?'1':'0'}]);};
           return <td key={headings[c]} role="gridcell" tabIndex={selected||selectedRow<0&&r===0&&c===0?0:-1} data-pos={r+','+c} aria-label={label} data-control={mode} data-different={cell.different || undefined}
             onFocus={e=>{if(onMoveRow && selectedRow<0 && e.target===e.currentTarget) setActive(p);}}
-            data-column={headings[c]} title={[displayed!==raw?raw:undefined,hint].filter(Boolean).join('\n')||undefined}
+            data-column={headings[c]} aria-keyshortcuts={canToggle && !edit?'V':undefined}
+            title={[displayed!==raw?raw:undefined,hint,canToggle?uiText('V toggles the optimization variable'):undefined].filter(Boolean).join('\n')||undefined}
             aria-selected={inRange(r,c)} aria-readonly={!!cell.readOnly} aria-description={[cell.scopeLabel,rule && uiText(rule.mode==='V'?'Optimization variable':rule.kind==='focus'?'Paraxial focus solve':'Pickup solve')].filter(Boolean).join(' ') || undefined}
             data-value-scope={edit?undefined:cell.scopeLabel} className={selected?'is-active':''}
             onMouseDown={e=>{
@@ -217,7 +222,21 @@ export function LensSheet({ caption, headings, headingHints, ids, rowLabels, row
                 if(e.key==='Tab'||e.key==='Enter'){e.preventDefault();finish(p,draft!,e.key==='Tab'?(nextTab(r,c,delta)??p):{r:r+delta,c});}
                 return;
               }
-              if(e.ctrlKey||e.metaKey||e.altKey)return;
+              if(e.ctrlKey||e.metaKey||e.altKey||e.nativeEvent.isComposing||e.keyCode===229)return;
+              if(address && e.key.toLowerCase()==='v' && (canToggle || address.field==='material')){
+                e.preventDefault();
+                e.stopPropagation();
+                if(e.repeat || editing.current) return;
+                if(!canToggle){
+                  if(address.field==='material' && !cell.readOnly) setError(uiText('V requires a catalog glass on a transmitting lens surface.'));
+                  return;
+                }
+                try {
+                  toggleLensVariable(address);
+                  setError('');
+                } catch(error) {setError(error instanceof Error ? error.message : String(error));}
+                return;
+              }
               if(cell.toggle && [' ','F2','Enter'].includes(e.key)){e.preventDefault();select(p);toggle();return;}
               if(e.key==='Tab') {
                 const next=nextTab(r,c,delta);
@@ -232,12 +251,14 @@ export function LensSheet({ caption, headings, headingHints, ids, rowLabels, row
               onMouseDown={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()} onChange={()=>{select(p);toggle();}}/> : edit ? cell.choices ? <select autoFocus aria-label={label} value={draft!} onChange={e=>finish(p,e.target.value,p)}
               onBlur={e=>finish(p,e.target.value)}>{cell.choices.map(v=><option key={v} value={v}>{cell.choiceLabel?.(v) ?? uiText(v)}</option>)}</select>
               : <><input autoFocus aria-label={label} value={draft!} list={cell.suggestions?listId:undefined} onFocus={e=>{if(draft===cell.value)e.target.select();}}
-                onChange={e=>setDraft(e.target.value)} onBlur={e=>finish(p,e.target.value)} />{cell.suggestions && <datalist id={listId}>
+                onChange={e=>{setDraft(e.target.value);if(error instanceof MissingLensGlass)setError('');}} onBlur={e=>finish(p,e.target.value)} />{cell.suggestions && <datalist id={listId}>
                   {cell.suggestions.map(value=><option key={value} value={value}>{cell.choiceLabel?.(value)}</option>)}</datalist>}</> : displayed}
           </td>;
         })}</tr>)}</tbody>
-    </table>{error&&<p role="alert">{error}</p>}
-    {properties && <LensCellProperties address={properties.address} label={properties.label}
+    </table>{error instanceof MissingLensGlass ? <GlassEntryAlert issue={error}
+      choose={editing.current && cells[active.r]?.[active.c]?.address?.field==='material' ? name=>finish(active,name,active) : undefined}/>
+      : error&&<p role="alert">{error}</p>}
+    {properties && <LensCellProperties anchor={properties.anchor} address={properties.address} label={properties.label}
       close={()=>{setProperties(null);focus(properties.point);}}/>}
   </div>;
 }

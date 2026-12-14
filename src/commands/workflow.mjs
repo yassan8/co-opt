@@ -91,6 +91,7 @@ export async function runWorkflow(job, options) {
           break;
         }
         case 'inspect':
+        case 'calculate':
         case 'wavefront-rms':
         case 'mtf': {
           data = await runSavedAnalysis({

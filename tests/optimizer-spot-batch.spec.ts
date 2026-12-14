@@ -53,10 +53,12 @@ test('SQP worker preserves all image-height spot hits and metrics for consecutiv
         attempted.push(spot.seriesStats.map((s: any) => s.attemptedRays));
         expected.push(spot.series.flatMap((s: any) => [s.points.length, s.rmsUm, s.diameterUm]));
       }
+      const rejectedAd = await pool.submit({ ...jobs[0], gradientKeys: [-1] }).then(() => false, () => true);
+      const retry = Array.from(await pool.submit(jobs[0]));
       const unsupported = structuredClone(jobs[0]);
       unsupported.rows[1].surfType = 'Toric';
       const refused = await pool.submit(unsupported).then(() => false, () => true);
-      return { actual, expected, attempted, refused, closed: pool.closed };
+      return { actual, expected, attempted, refused, closed: pool.closed, rejectedAd, retry };
     } finally {
       pool.dispose();
       delete g.__cooptDisableRequirementRustFirst;
@@ -64,6 +66,8 @@ test('SQP worker preserves all image-height spot hits and metrics for consecutiv
     }
   });
   expect(result.actual).toHaveLength(10);
+  expect(result.rejectedAd).toBe(true);
+  expect(result.retry).toEqual(result.expected[0]);
   expect(result.attempted).toEqual([1024,1024,1024,1024,1024,1024,1024,5041,1024,5041].map(n => [n,n,n]));
   expect(result.actual).toEqual(result.expected);
   expect(result.refused && result.closed).toBe(true);

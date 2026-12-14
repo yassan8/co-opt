@@ -1,4 +1,6 @@
+import { diagrams,diagramMetrics } from '../../data/curve-operand-definitions';
 export const operandNamesJa: Record<string,string> = {
+  ...Object.fromEntries(diagramMetrics.map(key=>[key,diagrams[key].ja+'（'+diagrams[key].unit+'）'])),
   "FL": "焦点距離",
   "EFL": "有効焦点距離",
   "PP1": "前側主点",

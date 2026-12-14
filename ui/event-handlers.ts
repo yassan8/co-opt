@@ -36,8 +36,8 @@ function readRenderShowDesignIntentLabelsEnabled(): boolean {
 import { clearAllOpticalElements } from '../optical/system-renderer.ts';
 import * as THREE_NS from 'three';
 import { isInSection, isSectionRay } from '../optical/section-plane';
-import { generateRayStartPointsForObject, setRayEmissionPattern, setRayColorMode } from '../optical/ray-renderer.ts';
-import { calculateSurfaceOrigins } from '../raytracing/core/ray-tracing.ts';
+import { prepareSpotSeries } from '../evaluation/spot-input.ts';
+import { setRayEmissionPattern, setRayColorMode } from '../optical/ray-renderer.ts';
 import { calculateOpticalSystemOffset } from '../utils/math.ts';
 import {
     drawLensCrossSectionWithSurfaceOrigins,
@@ -440,7 +440,7 @@ async function runDesktopAnalysisComputeForPopup(
 
 w.runDesktopAnalysisComputeForPopup = runDesktopAnalysisComputeForPopup;
 
-async function runDesktopNativeOpdMapForPopup(payload: {
+type PopupOpdOptions = {
     objectIndex?: number;
     objectRowsOverride?: any[];
     defocusMm?: number;
@@ -449,13 +449,55 @@ async function runDesktopNativeOpdMapForPopup(payload: {
     surfaceIndex?: number;
     opdDisplayMode?: 'raw' | 'pistonTiltRemoved' | 'pistonTiltDefocusRemoved' | string;
     suppressProgressHud?: boolean;
-}) {
+};
+
+function popupOpdRequest(payload: PopupOpdOptions, jobId?: string) {
     const popupRows = collectPopupRowsFromMainWindow();
     const opticalSystemRows = clonePopupOpticalRowsWithDefocusShift(popupRows.opticalSystemRows, payload?.defocusMm);
     const sourceRows = popupRows.sourceRows;
     const objectRows = Array.isArray(payload?.objectRowsOverride) && payload.objectRowsOverride.length > 0
         ? payload.objectRowsOverride.map((row: any) => row && typeof row === 'object' ? { ...row } : row)
         : popupRows.objectRows;
+    const fieldSetting = buildPopupFieldSettingFromObjectRows(
+        objectRows,
+        Number.isFinite(Number(payload?.objectIndex)) ? Number(payload.objectIndex) : 0,
+        Number.isFinite(Number(payload?.wavelengthUm)) ? Number(payload.wavelengthUm) : getPrimaryWavelengthMicronsFromSourceRows(sourceRows || [])
+    );
+    const forcedInfinitePupilMode = __cooptGetForceInfinitePupilMode();
+    const autoAngleX = Number(fieldSetting?.fieldAngle?.x ?? 0);
+    const autoAngleY = Number(fieldSetting?.fieldAngle?.y ?? 0);
+    const isNonZeroAngleField = Math.abs(autoAngleX) > 1e-12 || Math.abs(autoAngleY) > 1e-12;
+    const requestedPupilSamplingMode = (forcedInfinitePupilMode === 'stop' || forcedInfinitePupilMode === 'entrance')
+        ? forcedInfinitePupilMode
+        : ((String(fieldSetting?.type || '').toLowerCase() === 'angle' && isNonZeroAngleField) ? 'entrance' : undefined);
+
+    const evaluationSurfaceIndex = (() => {
+        const explicit = Number(payload?.surfaceIndex);
+        if (Number.isInteger(explicit) && explicit >= 0) return explicit;
+        let imageIndex = -1;
+        for (let i = 0; i < opticalSystemRows.length; i++) {
+            const row = opticalSystemRows[i] || {};
+            const objectType = String(row?.['object type'] ?? row?.object ?? row?.Object ?? '').trim().toLowerCase();
+            if (objectType === 'image') imageIndex = i;
+        }
+        return imageIndex >= 0 ? imageIndex : Math.max(0, opticalSystemRows.length - 1);
+    })();
+
+    return {
+        jobId,
+        opticalSystemRows,
+        sourceRows,
+        objectRows,
+        objectIndex: Number.isFinite(Number(payload?.objectIndex)) ? Number(payload.objectIndex) : 0,
+        gridSize: Number.isFinite(Number(payload?.gridSize)) ? Number(payload.gridSize) : 129,
+        wavelengthUm: Number.isFinite(Number(payload?.wavelengthUm)) ? Number(payload.wavelengthUm) : undefined,
+        surfaceIndex: evaluationSurfaceIndex,
+        pupilSamplingMode: requestedPupilSamplingMode as 'stop' | 'entrance' | undefined,
+        opdDisplayMode: (payload?.opdDisplayMode as any) || 'pistonTiltRemoved',
+    };
+}
+
+async function runDesktopNativeOpdMapForPopup(payload: PopupOpdOptions) {
     const jobId = `native-opd-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     let unlistenProgress: null | (() => void) = null;
 
@@ -486,43 +528,7 @@ async function runDesktopNativeOpdMapForPopup(payload: {
             unlistenProgress = null;
         }
 
-        const fieldSetting = buildPopupFieldSettingFromObjectRows(
-            objectRows,
-            Number.isFinite(Number(payload?.objectIndex)) ? Number(payload.objectIndex) : 0,
-            Number.isFinite(Number(payload?.wavelengthUm)) ? Number(payload.wavelengthUm) : getPrimaryWavelengthMicronsFromSourceRows(sourceRows || [])
-        );
-        const forcedInfinitePupilMode = __cooptGetForceInfinitePupilMode();
-        const autoAngleX = Number(fieldSetting?.fieldAngle?.x ?? 0);
-        const autoAngleY = Number(fieldSetting?.fieldAngle?.y ?? 0);
-        const isNonZeroAngleField = Math.abs(autoAngleX) > 1e-12 || Math.abs(autoAngleY) > 1e-12;
-        const requestedPupilSamplingMode = (forcedInfinitePupilMode === 'stop' || forcedInfinitePupilMode === 'entrance')
-            ? forcedInfinitePupilMode
-            : ((String(fieldSetting?.type || '').toLowerCase() === 'angle' && isNonZeroAngleField) ? 'entrance' : undefined);
-
-        const evaluationSurfaceIndex = (() => {
-            const explicit = Number(payload?.surfaceIndex);
-            if (Number.isInteger(explicit) && explicit >= 0) return explicit;
-            let imageIndex = -1;
-            for (let i = 0; i < opticalSystemRows.length; i++) {
-                const row = opticalSystemRows[i] || {};
-                const objectType = String(row?.['object type'] ?? row?.object ?? row?.Object ?? '').trim().toLowerCase();
-                if (objectType === 'image') imageIndex = i;
-            }
-            return imageIndex >= 0 ? imageIndex : Math.max(0, opticalSystemRows.length - 1);
-        })();
-
-        const result = await runNativeOpdMap({
-            jobId,
-            opticalSystemRows,
-            sourceRows,
-            objectRows,
-            objectIndex: Number.isFinite(Number(payload?.objectIndex)) ? Number(payload.objectIndex) : 0,
-            gridSize: Number.isFinite(Number(payload?.gridSize)) ? Number(payload.gridSize) : 129,
-            wavelengthUm: Number.isFinite(Number(payload?.wavelengthUm)) ? Number(payload.wavelengthUm) : undefined,
-            surfaceIndex: evaluationSurfaceIndex,
-            pupilSamplingMode: requestedPupilSamplingMode,
-            opdDisplayMode: (payload?.opdDisplayMode as any) || 'pistonTiltRemoved',
-        });
+        const result = await runNativeOpdMap(popupOpdRequest(payload, jobId));
 
         logNativeReferenceModeForPopup('OPD', result, {
             objectIndex: Number.isFinite(Number(payload?.objectIndex)) ? Number(payload?.objectIndex) : undefined,
@@ -655,6 +661,18 @@ async function runDesktopNativePsfMapForPopup(payload: {
 }
 
 w.runDesktopNativePsfMapForPopup = runDesktopNativePsfMapForPopup;
+
+// The analysis window can be a Web popup or an embedded Tauri view.
+// Keep its model, catalog and reference settings on the model-owning host.
+w.runDesktopNativePsfBatchForPopup = async (input: import('../src/desktop/ipc/psf-spectrum.ts').SpectrumRequest) => {
+    const { runPsfSpectrum } = await import('../src/desktop/ipc/psf-spectrum.ts');
+    const base = popupOpdRequest({
+        objectRowsOverride: [input.field], objectIndex: 0, gridSize: input.size,
+        opdDisplayMode: input.opdMode, defocusMm: input.defocusMm,
+        wavelengthUm: input.lines[0]?.wavelength,
+    });
+    return runPsfSpectrum(base, input);
+};
 
 async function runDesktopNativeMtfMapForPopup(payload: {
     psfData: number[][];
@@ -2711,78 +2729,6 @@ async function runDesktopNativeSpotRaytraceForPopup(payload: {
     defocusMm?: number;
     onProgress?: (evt: { percent?: number; message?: string }) => void;
 }): Promise<any> {
-    const normalizeSpotWavelengthUm = (raw: any): number | null => {
-        const n = Number(raw);
-        if (!Number.isFinite(n) || n <= 0) return null;
-        return n > 10 ? (n / 1000) : n;
-    };
-    const isPrimarySourceRow = (raw: any): boolean => {
-        if (raw === true || raw === 1) return true;
-        const s = String(raw ?? '').trim().toLowerCase();
-        return s === '1' || s === 'true' || s === 'yes' || s.includes('primary');
-    };
-    const toSpotObjectLabel = (obj: any, index: number): string => {
-        const id = String(obj?.id ?? '').trim();
-        if (id) return id;
-        const name = String(obj?.name ?? '').trim();
-        if (name) return name;
-        const pos = String(obj?.position ?? obj?.object ?? '').trim();
-        return pos ? (`Object ${index + 1} (${pos})`) : (`Object ${index + 1}`);
-    };
-    const collectSpotWavelengths = (rows: any[], modeRaw: string | undefined, explicitWavelengthUm?: number): Array<{ wavelengthUm: number; label: string; color: string; isPrimary: boolean }> => {
-        const mode = String(modeRaw || 'all').trim().toLowerCase() === 'primary' ? 'primary' : 'all';
-        const palette = ['#2563eb', '#dc2626', '#16a34a', '#7c3aed', '#ea580c', '#0891b2', '#4f46e5', '#0f766e'];
-        if (Number.isFinite(Number(explicitWavelengthUm)) && Number(explicitWavelengthUm) > 0) {
-            const wavelengthUm = Number(explicitWavelengthUm);
-            return [{
-                wavelengthUm,
-                label: `${(wavelengthUm * 1000).toFixed(1)}nm`,
-                color: palette[0],
-                isPrimary: true,
-            }];
-        }
-        const picked = (Array.isArray(rows) ? rows : [])
-            .map((row, idx) => {
-                const wl = normalizeSpotWavelengthUm(row?.wavelength ?? row?.Wavelength);
-                if (!Number.isFinite(wl) || wl <= 0) return null;
-                return {
-                    wavelengthUm: wl,
-                    isPrimary: isPrimarySourceRow(row?.primary ?? row?.Primary),
-                    name: String(row?.name ?? '').trim(),
-                    idx,
-                };
-            })
-            .filter((v): v is { wavelengthUm: number; isPrimary: boolean; name: string; idx: number } => !!v);
-
-        if (picked.length === 0) {
-            return [{
-                wavelengthUm: 0.5876,
-                label: 'Primary 587.6nm',
-                color: palette[0],
-                isPrimary: true,
-            }];
-        }
-
-        const dedup: Array<{ wavelengthUm: number; label: string; color: string; isPrimary: boolean }> = [];
-        for (let i = 0; i < picked.length; i++) {
-            const p = picked[i];
-            if (dedup.some((d) => Math.abs(d.wavelengthUm - p.wavelengthUm) < 1e-12)) continue;
-            const nm = p.wavelengthUm * 1000;
-            const nmText = Number.isFinite(nm) ? nm.toFixed(1) : '587.6';
-            dedup.push({
-                wavelengthUm: p.wavelengthUm,
-                label: p.isPrimary ? (`Primary ${nmText}nm`) : (p.name || `${nmText}nm`),
-                color: palette[dedup.length % palette.length],
-                isPrimary: p.isPrimary,
-            });
-        }
-
-        if (mode === 'primary') {
-            const primary = dedup.find((d) => d.isPrimary) || dedup[0];
-            return primary ? [primary] : [];
-        }
-        return dedup;
-    };
 
     const { opticalSystemRows, sourceRows, objectRows } = collectPopupRowsFromMainWindow();
     const explicitObjectRows = Array.isArray(payload?.objectRows) ? payload.objectRows : null;
@@ -2818,95 +2764,12 @@ async function runDesktopNativeSpotRaytraceForPopup(payload: {
         wavelengthMode: payload?.wavelengthMode ? String(payload.wavelengthMode) : undefined,
     } as any;
 
-    try {
-        const tSeriesStart = nowMs();
-        const safePattern = (requestedPattern === 'grid' || requestedPattern === 'annular')
-            ? requestedPattern
-            : 'annular';
-        const rayCount = Number.isInteger(payload?.rayCount) ? Math.max(1, Number(payload?.rayCount)) : 501;
-        const ringCount = Number.isInteger(payload?.ringCount) ? Math.max(1, Number(payload?.ringCount)) : 10;
-        const wavelengths = collectSpotWavelengths(
-            sourceRows,
-            payload?.wavelengthMode ? String(payload.wavelengthMode) : undefined,
-            payload?.wavelengthUm,
-        );
-        const precomputedSurfaceOrigins = calculateSurfaceOrigins(effectiveOpticalRows);
-        const raySeries: any[] = [];
-        const totalSeriesWork = Math.max(1, (Array.isArray(effectiveObjectRows) ? effectiveObjectRows.length : 0) * Math.max(1, wavelengths.length));
-        let completedSeriesWork = 0;
-        try {
-            payload?.onProgress?.({ percent: 8, message: 'Generating ray starts...' });
-        } catch (_) {}
-        await yieldToUi();
-
-        if (Array.isArray(effectiveObjectRows) && effectiveObjectRows.length > 0 && wavelengths.length > 0) {
-            for (let objIndex = 0; objIndex < effectiveObjectRows.length; objIndex++) {
-                const obj = effectiveObjectRows[objIndex];
-                for (let wlIndex = 0; wlIndex < wavelengths.length; wlIndex++) {
-                    const wl = wavelengths[wlIndex];
-                    const starts = generateRayStartPointsForObject(
-                        obj,
-                        effectiveOpticalRows,
-                        rayCount,
-                        null,
-                        {
-                            annularRingCount: ringCount,
-                            wavelengthUm: wl.wavelengthUm,
-                            pattern: safePattern,
-                            targetSurfaceIndex: targetSurfaceIndex,
-                            precomputedSurfaceOrigins,
-                            disableCrossExtent: true,
-                        } as any,
-                    );
-                    const rays = (Array.isArray(starts) ? starts : [])
-                        .map((s: any) => ({
-                            startP: {
-                                x: Number(s?.startP?.x) || 0,
-                                y: Number(s?.startP?.y) || 0,
-                                z: Number(s?.startP?.z) || 0,
-                            },
-                            dir: {
-                                x: Number(s?.dir?.x) || 0,
-                                y: Number(s?.dir?.y) || 0,
-                                z: Number(s?.dir?.z) || 1,
-                            },
-                            wavelengthUm: wl.wavelengthUm,
-                            pupilU: Number.isFinite(Number(s?.planeCoords?.u)) ? Number(s.planeCoords.u) : undefined,
-                            pupilV: Number.isFinite(Number(s?.planeCoords?.v)) ? Number(s.planeCoords.v) : undefined,
-                            isChief: s?.isChief === true || (s?.isChief == null && (s?.rayIndex === 0 || s?.index === 0)),
-                        }))
-                        .filter((r: any) => Number.isFinite(r.startP.x) && Number.isFinite(r.startP.y) && Number.isFinite(r.startP.z));
-
-                    if (rays.length === 0) continue;
-                    raySeries.push({
-                        label: `${toSpotObjectLabel(obj, objIndex)} ${wl.label}`,
-                        color: wl.color,
-                        hasFieldAngle: String(obj?.position ?? obj?.object ?? '').trim().toLowerCase() === 'angle',
-                        rays,
-                    });
-
-                    completedSeriesWork += 1;
-                    try {
-                        const pct = 8 + Math.round((completedSeriesWork / totalSeriesWork) * 52);
-                        payload?.onProgress?.({
-                            percent: Math.max(8, Math.min(60, pct)),
-                            message: `Generating ray starts (${completedSeriesWork}/${totalSeriesWork})...`,
-                        });
-                    } catch (_) {}
-                    if ((completedSeriesWork % 2) === 0) {
-                        await yieldToUi();
-                    }
-                }
-            }
-        }
-
-        if (raySeries.length > 0) {
-            requestBody.raySeries = raySeries;
-        }
-        raySeriesGenerationMsLocal = Math.max(0, nowMs() - tSeriesStart);
-    } catch (_) {
-        // Fall back to legacy request if explicit raySeries generation fails.
-    }
+    const tSeriesStart = nowMs();
+    const raySeries = await prepareSpotSeries({
+        ...requestBody, wavelengthUm: payload?.wavelengthUm, onProgress: payload?.onProgress,
+    });
+    if (raySeries.length > 0) requestBody.raySeries = raySeries;
+    raySeriesGenerationMsLocal = Math.max(0, nowMs() - tSeriesStart);
 
     try {
         payload?.onProgress?.({ percent: 65, message: 'Tracing rays (Rust/WASM)...' });

@@ -1,0 +1,170 @@
+{
+  "source": "https://github.com/optiland/optiland/issues/710",
+  "environment": {
+    "units": "mm",
+    "wavelengthUnit": "µm",
+    "temperatureC": 20,
+    "pressureAtm": 1,
+    "object": "infinity",
+    "field": "angle-deg",
+    "aim": "paraxial-entrance-pupil",
+    "vignetting": 0,
+    "image": "as-prescribed",
+    "polarization": false,
+    "coatings": false
+  },
+  "realRaysHyPxPy": [
+    [
+      0,
+      0,
+      1
+    ],
+    [
+      0,
+      0,
+      0.7
+    ],
+    [
+      1,
+      0,
+      0
+    ],
+    [
+      1,
+      0,
+      1
+    ],
+    [
+      1,
+      0,
+      -1
+    ],
+    [
+      0.7,
+      0.7,
+      0
+    ]
+  ],
+  "spot": {
+    "pupil": "hexapolar",
+    "rings": 6,
+    "center": "chief-ray",
+    "weight": "uniform"
+  },
+  "tolerance": {
+    "firstRelative": 0.0001,
+    "interceptMm": 0.000001,
+    "cosineAbsolute": 0.000001,
+    "seidelRelative": 0.01,
+    "spotRelative": 0.01,
+    "wavefrontRelative": 0.01,
+    "wavefrontAbsoluteWaves": 0.01,
+    "mtfAbsolute": 0.01,
+    "distortionPercentagePoints": 0.000001
+  },
+  "columns": [
+    "efl",
+    "epd",
+    "enpp",
+    "expd",
+    "expp",
+    "fno",
+    "bfp",
+    "h2",
+    "lagrange"
+  ],
+  "systems": {
+    "singlet": {
+      "name": "SingletStopSurf2",
+      "fields": [
+        0,
+        3.5,
+        5
+      ],
+      "waves": [
+        0.4861327,
+        0.5875618,
+        0.6562725
+      ],
+      "primary": 1,
+      "epd": 25,
+      "stop": 2,
+      "glasses": [
+        "LAC9/Hoya",
+        "air"
+      ]
+    },
+    "cooke": {
+      "name": "CookeTriplet",
+      "fields": [
+        0,
+        14,
+        20
+      ],
+      "waves": [
+        0.48,
+        0.55,
+        0.65
+      ],
+      "primary": 1,
+      "epd": 10,
+      "stop": 4,
+      "glasses": [
+        "SK16/Hikari",
+        "air",
+        "F2/Schott",
+        "air",
+        "SK16/Hikari",
+        "air"
+      ]
+    },
+    "double-gauss": {
+      "name": "DoubleGauss",
+      "fields": [
+        0,
+        10,
+        14
+      ],
+      "waves": [
+        0.4861,
+        0.5876,
+        0.6563
+      ],
+      "primary": 1,
+      "fno": 5,
+      "stop": 6,
+      "glasses": [
+        "N-SSK2/Schott",
+        "air",
+        "N-SK2/Schott",
+        "F5/Schott",
+        "air",
+        "air",
+        "F5/Schott",
+        "N-SK16/Schott",
+        "air",
+        "N-SK16/Schott",
+        "air"
+      ]
+    },
+    "hubble": {
+      "name": "HubbleTelescope",
+      "fields": [
+        0,
+        0.15
+      ],
+      "waves": [
+        0.55
+      ],
+      "primary": 0,
+      "epd": 2400,
+      "stop": 2,
+      "glasses": [
+        "air",
+        "mirror",
+        "mirror"
+      ],
+      "obscurationRadius": 177.80035
+    }
+  }
+}

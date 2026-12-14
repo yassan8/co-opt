@@ -1,3 +1,4 @@
+import {kernelBackend} from '../../src/desktop/ipc/kernel-runtime';
 import { preloadRustRayTracingWasm } from '../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
 import { detectConjugateType } from '../../utils/conjugate-detection.ts';
 
@@ -509,7 +510,10 @@ export async function calculateMagnificationChromaticAberrationData(
             traceChiefRayForAngleDetails,
         } = await import('../../optical/ray-renderer.ts');
         const { traceRayEvalBatchSummary, calculateSurfaceOrigins } = await import('../../raytracing/core/ray-tracing.ts');
-        const { calculateParaxialData } = await import('../../raytracing/core/ray-paraxial.ts');
+        const { calculateParaxialData, enrichRowsWithResolvedRindex } = await import('../../raytracing/core/ray-paraxial.ts');
+        // Resolve the catalog at the reference line for the inverse field solve.
+        // Reuse that object field while tracing through the glass at each wavelength.
+        const referenceRows = enrichRowsWithResolvedRindex(opticalSystemRows, referenceWavelength);
         const { findStopSurface } = await import('../../optical/system-renderer.ts');
 
         const imageHeightSolveSurfaceOrigins = imageHeightMode ? calculateSurfaceOrigins(opticalSystemRows) : null;
@@ -527,7 +531,7 @@ export async function calculateMagnificationChromaticAberrationData(
             return [x, y, z].every(Number.isFinite) ? { x, y, z } : null;
         })();
         const imageHeightSolveScopeKey = imageHeightMode
-            ? `${JSON.stringify(opticalSystemRows)}||${referenceWavelength}||${imageHeightConjugateType || 'infinite'}||rust-only`
+            ? `${JSON.stringify(referenceRows)}||${referenceWavelength}||${imageHeightConjugateType || 'infinite'}||rust-only`
             : null;
 
         // ImageHeight is the requested reference-wavelength chief-ray image height,
@@ -537,7 +541,7 @@ export async function calculateMagnificationChromaticAberrationData(
         // fallbacks in Wide near 11 mm and produced artificial straight/kinked LCA curves.
         const tracedObjectRows = (() => {
             if (!imageHeightMode) return objectRowsNativeLike;
-            const paraxial = calculateParaxialData(opticalSystemRows, referenceWavelength);
+            const paraxial = calculateParaxialData(referenceRows, referenceWavelength);
             return sortedFieldValues.map((sample, index) => {
                 const yMm = Number(sample);
                 const rawImageHeightObject = {
@@ -552,7 +556,7 @@ export async function calculateMagnificationChromaticAberrationData(
                 };
                 return convertImageHeightToEffectiveObject(
                     rawImageHeightObject,
-                    opticalSystemRows,
+                    referenceRows,
                     referenceWavelength,
                     imageHeightConjugateType === 'finite' ? 'finite' : 'infinite',
                     {
@@ -589,7 +593,7 @@ export async function calculateMagnificationChromaticAberrationData(
             allowNonStrict: true,
         } as any;
 
-        const traceChiefImageHeightMm = (obj: any, wl: number): number | null => {
+        const traceChiefImageHeightMm = (obj: any, wl: number, traceRows: any[]): number | null => {
             const solvedFieldX = Number(obj?.__cooptImageHeightSolve?.solved?.x);
             const solvedFieldY = Number(obj?.__cooptImageHeightSolve?.solved?.y);
             if (imageHeightMode
@@ -597,7 +601,7 @@ export async function calculateMagnificationChromaticAberrationData(
                 && Number.isFinite(solvedFieldX)
                 && Number.isFinite(solvedFieldY)) {
                 const details = traceChiefRayForAngleDetails(
-                    opticalSystemRows,
+                    traceRows,
                     solvedFieldX,
                     solvedFieldY,
                     imageSurfaceIndex,
@@ -616,7 +620,7 @@ export async function calculateMagnificationChromaticAberrationData(
 
             const starts = generateRayStartPointsForObject(
                 obj,
-                opticalSystemRows,
+                traceRows,
                 1,
                 null,
                 {
@@ -652,7 +656,7 @@ export async function calculateMagnificationChromaticAberrationData(
                 },
             }];
             const summaries = traceRayEvalBatchSummary(
-                opticalSystemRows,
+                traceRows,
                 batch,
                 1.0,
                 imageSurfaceIndex,
@@ -662,10 +666,10 @@ export async function calculateMagnificationChromaticAberrationData(
             return Number.isFinite(hitY) ? (hitY * mirrorSign) : null;
         };
 
-        const traceSeriesImageHeightMm = (obj: any, wl: number): number | null => {
+        const traceSeriesImageHeightMm = (obj: any, wl: number, traceRows: any[]): number | null => {
             const starts = generateRayStartPointsForObject(
                 obj,
-                opticalSystemRows,
+                traceRows,
                 lcaRayCount,
                 null,
                 {
@@ -709,7 +713,7 @@ export async function calculateMagnificationChromaticAberrationData(
             if (batch.length === 0) return null;
 
             const summaries = traceRayEvalBatchSummary(
-                opticalSystemRows,
+                traceRows,
                 batch,
                 1.0,
                 imageSurfaceIndex,
@@ -734,6 +738,8 @@ export async function calculateMagnificationChromaticAberrationData(
 
         for (let wi = 0; wi < wavelengthCandidates.length; wi++) {
             const wl = wavelengthCandidates[wi];
+            const traceRows = wl === referenceWavelength
+                ? referenceRows : enrichRowsWithResolvedRindex(opticalSystemRows, wl);
             const imageHeights = new Array<number | null>(sortedFieldValues.length).fill(null);
             for (let fi = 0; fi < imageHeights.length; fi++) {
                 const obj = tracedObjectRows[fi] || {
@@ -744,8 +750,8 @@ export async function calculateMagnificationChromaticAberrationData(
                     yHeightAngle: sortedFieldValues[fi],
                 };
                 const yLocal = stopCenterExactOnly
-                    ? (traceChiefImageHeightMm(obj, wl) ?? traceSeriesImageHeightMm(obj, wl))
-                    : traceSeriesImageHeightMm(obj, wl);
+                    ? (traceChiefImageHeightMm(obj, wl, traceRows) ?? traceSeriesImageHeightMm(obj, wl, traceRows))
+                    : traceSeriesImageHeightMm(obj, wl, traceRows);
                 imageHeights[fi] = (typeof yLocal === 'number' && Number.isFinite(yLocal)) ? yLocal : null;
             }
             perWavelengthHeights.set(wl, imageHeights);
@@ -838,7 +844,7 @@ export async function calculateMagnificationChromaticAberrationData(
 
         try { onProgress?.({ percent: 100, message: 'Done' }); } catch (_) {}
         return {
-            backend: 'web-rust-wasm',
+            backend: kernelBackend(),
             fieldValues: sortedFieldValues,
             heightMode,
             imageHeightMode,

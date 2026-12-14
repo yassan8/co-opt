@@ -29,11 +29,15 @@ for (const name of ['package.json', 'surface_origins.js', 'surface_origins_bg.wa
 }
 const opts = { cwd, encoding: 'utf8', timeout: 120000, windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'] };
 assert.equal(execFileSync(runtime, [entry, '--version'], opts).trim(), version);
-const args = ['inspect', '--model', 'examples/model.json'];
-const inspected = win
+const launch = (...args) => win
   ? execFileSync(process.env.ComSpec, ['/d', '/c', 'co-opt.cmd', ...args], opts)
   : execFileSync(join(cwd, 'co-opt'), args, opts);
+const inspected = launch('inspect', '--model', 'examples/model.json');
 assert.equal(JSON.parse(inspected).documentSha256, reference.modelSha256);
+const lookup = JSON.parse(launch('catalog', '--conditions', 'examples/psf-input.json'));
+assert.ok(lookup.schema.properties.parameters.required.includes('gridOpd'));
+const psf = JSON.parse(launch('analyze', '--model', 'examples/model.json', '--conditions', 'examples/psf.json'));
+assert.ok(Number.isFinite(psf.result?.fwhm?.average), 'Packaged PSF example must return a numerical FWHM');
 execFileSync(process.execPath, ['--test', 'tests/local-api.test.mjs'], {
   env: { ...process.env, COOPT_LOCAL_RUNTIME: runtime, COOPT_LOCAL_ENTRY: entry },
   stdio: 'inherit', timeout: 360000, windowsHide: true,

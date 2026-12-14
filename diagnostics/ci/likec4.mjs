@@ -7,12 +7,32 @@ const source = readFileSync('documentation/architecture/co-opt.c4', 'utf8');
 const ids = [...source.matchAll(/^\s*view\s+(\w+)[^{\n]*\{/gm)].map(match => match[1]);
 const views = [...source.matchAll(/^\s*view\s+(\w+)[^{\n]*\{\s*title\s+'([^']+)'/gm)];
 assert.deepEqual(views.map(match => match[1]), ids, 'Each view needs a title');
-for (const id of ['index', 'automationFlow', 'priorities', 'ciToday', 'implemented', 'instructions']) {
+for (const id of ['index', 'automationFlow', 'priorities', 'ciToday', 'implemented', 'spectralPsf', 'executionUi', 'instructions']) {
   assert.ok(ids.includes(id), 'Missing architecture view: ' + id);
 }
 // A title alone can appear while the diagram is empty. For the release
 // views also require the actual stages and connections to fit a laptop.
 const flows = {
+  implemented: {
+    group: 'current', edges: 21,
+    stages: 'cli mcp workspace web desktop downloads saved psf rust wasm execution',
+  },
+  phoneDesign: {
+    group: 'current.web', edges: 9,
+    stages: 'display small large variables diagram evaluate proof',
+  },
+  nativeFft: {
+    group: 'current.gpu', edges: 7,
+    stages: 'profile cpu cube cufft output validation',
+  },
+  executionUi: {
+    group: 'current.execution', edges: 8,
+    stages: 'start nativeCall wasmCall scriptCall trace receipt test',
+  },
+  spectralPsf: {
+    group: 'current.psf', edges: 8,
+    stages: 'request select browser native general output parity',
+  },
   automationFlow: {
     group: 'automation', edges: 14,
     stages: 'commit contracts physics web desktop integration compare decision stop pages prepare release',

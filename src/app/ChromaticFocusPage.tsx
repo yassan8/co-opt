@@ -1,6 +1,9 @@
+import { AnalysisRunButton } from './AnalysisRunButton';
+import { ExecutionPanel } from './ExecutionPanel';
+import { computationFailed } from '../shared/execution';
 import { useEffect, useRef, useState } from 'react';
 import { uiText as t } from '../shared/ui-language';
-import { recordAnalysisResult, trackAnalysisRun } from '../shared/analysis-result';
+import { recordAnalysisResult } from '../shared/analysis-result';
 import { getBestAnalysisWindow, getRowsFromWindow, safeCall } from './analysis-rows';
 import { runChromaticFocus, type FocusCut } from '../desktop/ipc/client';
 import { AnalysisGridSamplingField, ANALYSIS_PUPIL_SAMPLING_OPTIONS, usePupilSampling } from './AnalysisGridSamplingField';
@@ -101,6 +104,7 @@ export default function ChromaticFocusPage() {
       setData(next);
       recordAnalysisResult('chromatic-focus',next);
     } catch(e) {
+      computationFailed(e);
       const message = e instanceof Error ? e.message : String(e);
       const [reason] = message.split(':');
       setError(t(reason) + message.slice(reason.length));
@@ -118,9 +122,9 @@ export default function ChromaticFocusPage() {
       {field('Position ± (µm)',position,setPosition,10)}
       <AnalysisGridSamplingField value={grid} options={ANALYSIS_PUPIL_SAMPLING_OPTIONS}
         onValueChange={v=>{setGrid(Number(v));setData(null);}}/>
-      <button type="button" className="analysis-window-primary-action" data-coopt-action="calculate"
-        onClick={()=>trackAnalysisRun(run())}>{t(busy?'Calculating…':'Show')}</button>
+      <AnalysisRunButton busy={busy} run={run} />
     </fieldset>
+    <ExecutionPanel />
     {error && <div className="analysis-window-error" role="alert">{error}</div>}
     <main>
       {data ? <>

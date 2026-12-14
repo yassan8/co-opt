@@ -10,6 +10,10 @@ export async function runSavedAnalysis({ op, model, conditions }, identity = {},
     if (conditions !== undefined) throw new Error('inspect takes no analysis conditions.');
     return inspectSavedDesign(model, identity);
   }
+  if (op === 'calculate') {
+    const { runSavedCalculator } = await import('./saved-calculator.mjs');
+    return runSavedCalculator(model, conditions, identity, options.signal);
+  }
   if (op === 'wavefront-rms') {
     const entries = waveConditions.parse(Array.isArray(conditions) ? conditions : [conditions]);
     const results = [];

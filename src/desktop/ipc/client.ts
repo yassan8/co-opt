@@ -1,4 +1,8 @@
+import {kernelBackend} from './kernel-runtime';
+import { observeNative } from '../../shared/kernel-observation';
+import { currentExecution, withExecution, type Execution } from '../../shared/execution';
 import { glassRevision, syncGlassWorker } from '../../../data/glass.ts';
+import { aimInfiniteAngle } from '../../../evaluation/spot-aim.ts';
 
 // Multi-colour desktop calls must resolve n for each wavelength, just like Web.
 // Raw native commands may otherwise use saved nd or cached legacy coefficients.
@@ -109,7 +113,7 @@ import type {
 import type { InvokeRequestEnvelope } from "../../shared/contracts/ipc";
 import { isTauriRuntime } from "../runtime";
 import { asphericSag } from "../../../raytracing/core/ray-tracing.ts";
-import { calculateFocalLength, enrichRowsWithResolvedRindex } from "../../../raytracing/core/ray-paraxial.ts";
+import { calculateFocalLength, enrichRowsWithResolvedRindex, getRefractiveIndex } from "../../../raytracing/core/ray-paraxial.ts";
 import {
   getIdealThinLensFocalPair,
   hasAnamorphicIdealThinLens,
@@ -166,7 +170,7 @@ function invokeCommand<TRequest, TResponse>(command: string, payload?: TRequest)
     return invoke<TResponse>(command);
   }
   const envelope: InvokeRequestEnvelope<TRequest> = { req: payload };
-  return invoke<TResponse>(command, envelope);
+  return observeNative(command, invoke<TResponse>(command, envelope));
 }
 
 function assertArrayField(value: unknown, fieldName: string, commandName: string): void {
@@ -620,7 +624,7 @@ async function computeReferenceOpdMapViaRustTracedJsMath(
           if (hitCount > 0) {
             const referenceGeometry = readReferenceGeometry();
             return {
-              backend: "web-rust-wasm-js-reference",
+              backend: kernelBackend('-js-reference'),
               chiefReferenceMode: `js-${referenceMode}(${requestedPupilSamplingMode})`,
               targetSurface: pickImageSurfaceIndexNativeLike(opticalSystemRows),
               stopSurface: 0,
@@ -705,7 +709,7 @@ async function computeReferenceOpdMapViaRustTracedJsMath(
     const hitCount = sampleIndices.length;
     const referenceGeometry = readReferenceGeometry();
     return {
-      backend: "web-rust-wasm-js-reference",
+      backend: kernelBackend('-js-reference'),
       chiefReferenceMode: `js-${referenceMode}(${requestedPupilSamplingMode})`,
       targetSurface: pickImageSurfaceIndexNativeLike(opticalSystemRows),
       stopSurface: 0,
@@ -794,6 +798,8 @@ export async function normalizeTransverseObjectRowsForImageHeight(
     progressEnd?: number;
     progressLabel?: string;
     preferParaxialImageHeight?: boolean;
+    independentField?: boolean;
+    executionOwner?: Execution;
   },
 ): Promise<any[]> {
   const parseFiniteNumber = (value: unknown): number | null => {
@@ -859,6 +865,7 @@ export async function normalizeTransverseObjectRowsForImageHeight(
         wavelength: Number.isFinite(Number(wavelength)) ? Number(wavelength) : 0.5876,
         conjugateType,
         preferParaxialImageHeight,
+        independentField: options?.independentField === true,
         rows: normalizedRows,
       });
     } catch (_) {
@@ -999,7 +1006,8 @@ export async function normalizeTransverseObjectRowsForImageHeight(
       let usedExactSolver = false;
       if (!effective && convertImageHeightToEffectiveObject) {
         usedExactSolver = true;
-        effective = convertImageHeightToEffectiveObject(row, opticalSystemRows, wavelength, conjugateType, {
+        const convert = convertImageHeightToEffectiveObject;
+        effective = withExecution(options?.executionOwner, () => convert(row, opticalSystemRows, wavelength, conjugateType, {
           skipTsValidation: true,
           validationTraceBackend: 'rust',
           precomputedSurfaceOrigins: sharedSurfaceOrigins,
@@ -1009,7 +1017,9 @@ export async function normalizeTransverseObjectRowsForImageHeight(
           precomputedParaxial: sharedParaxial,
           precomputedParaxialOnlyModel: false,
           precomputedSolveScopeKey: sharedSolveScopeKey,
-        });
+          disableSolveCache: options?.independentField,
+          disableWarmStartCache: options?.independentField,
+        }));
       }
       if (effective && typeof effective === "object") {
         const effectiveRow = { ...effective } as any;
@@ -1833,7 +1843,7 @@ function getSpotWasmWorkerPool(workerCount: number): SpotWasmWorkerPool {
   return spotWasmWorkerPool;
 }
 
-async function runSpotWasmWorkerJobs(jobs: any[]): Promise<any[][]> {
+async function runSpotWasmWorkerJobs(jobs: any[], completed: Set<Worker>): Promise<any[][]> {
   if (!Array.isArray(jobs) || jobs.length === 0 || typeof Worker === "undefined") return [];
   const hardwareConcurrency = typeof navigator !== "undefined" ? Number(navigator.hardwareConcurrency) : jobs.length;
   const workerCount = Math.max(1, Math.min(
@@ -1879,6 +1889,7 @@ async function runSpotWasmWorkerJobs(jobs: any[]): Promise<any[][]> {
             reject(error);
           }
         });
+        completed.add(worker);
       }
     }));
     return output;
@@ -1886,6 +1897,34 @@ async function runSpotWasmWorkerJobs(jobs: any[]): Promise<any[][]> {
   const scheduled = spotWasmWorkerPoolQueue.then(execute, execute);
   spotWasmWorkerPoolQueue = scheduled.then(() => undefined, () => undefined);
   return scheduled;
+}
+
+/** Native packed spots. A command failure is reported back to SQP, which
+ * retries the original evaluation and must not count a failed dispatch. */
+export async function runOptimizerSpotKernel(
+  job: import('../../../optimization/optimizer-spot-pool.ts').SpotJob,
+) {
+  const execution = currentExecution();
+  const [{prepareSpotLaunch,spotStride}, renderer, trace] = await Promise.all([
+    import('../../../optimization/spot-launch.ts'),
+    import('../../../optical/ray-renderer.ts'),
+    import('../../../raytracing/core/ray-tracing.ts'),
+  ]);
+  const {p,fields}=prepareSpotLaunch(job,renderer,trace);
+  const result = await invoke<{values:number[]; backend:string; rayonWorkersObserved:number; jobs:number}>(
+    'run_optimizer_spot_kernel', {request:{
+      grid:job.pattern==='grid', count:job.count, rings:job.rings, stop:p.stop, stopOnly:p.stopOnly,
+      wavelength:job.wavelength, keys:job.gradientKeys??[], fields:Array.from(fields), meta:Array.from(p.rowMeta),
+      params:Array.from(p.rowParams), positions:Array.from(p.rowOrigins),
+      inv:Array.from(p.rowInvRots), rotations:Array.from(p.rowRots),
+    }});
+  if (result.backend!=='native-rust-spot-rayon' || result.jobs!==job.objects.length
+    || !Number.isInteger(result.rayonWorkersObserved) || result.rayonWorkersObserved<1
+    || result.values.length!==job.objects.length*spotStride(job) || !result.values.every(Number.isFinite)) {
+    throw new Error('Invalid native spot batch');
+  }
+  execution?.response(job.gradientKeys?.length ? 'Spot derivatives' : 'Spot tracing', result);
+  return {metrics: Float64Array.from(result.values), workers: result.rayonWorkersObserved};
 }
 
 export async function runNativeSpotRaytrace(
@@ -2044,6 +2083,7 @@ export async function runNativeSpotRaytrace(
       }));
       const totalRayCount = preparedSeries.reduce((sum, group) => sum + group.flatBatch.length, 0);
       let workerGroupSummaries: any[][] | null = null;
+      const completedWorkers = new Set<Worker>();
       const canUseWorkerPool = useRustTrace
         && !spotWasmWorkerPoolDisabledAfterFailure
         && preparedSeries.length > 1
@@ -2071,7 +2111,7 @@ export async function runNativeSpotRaytrace(
             targetSurfaceIndex: targetSurface,
             wavelengthUm: group.wavelengthUm,
             traceOptions,
-          })));
+          })), completedWorkers);
         } catch (error) {
           resetSpotWasmWorkerPool();
           spotWasmWorkerPoolDisabledAfterFailure = true;
@@ -2131,7 +2171,7 @@ export async function runNativeSpotRaytrace(
         return {
           label: String(entry?.label || `Series ${idx + 1}`),
           color: String(entry?.color || toSeriesColor(idx)),
-          objectIndex: idx,
+          objectIndex: Number.isInteger(entry?.objectIndex) ? entry.objectIndex : idx,
           wavelengthUm,
           points,
           chiefPointUm,
@@ -2169,7 +2209,7 @@ export async function runNativeSpotRaytrace(
         ? seriesStats.reduce((sum: number, s: any) => sum + Number(s.hitRatePercent || 0), 0) / seriesStats.length
         : 0;
       const objectCount = new Set(
-        requestSeries.map((entry: any, idx: number) => String(entry?.label || `Series ${idx + 1}`).replace(/\s+(Primary(?:\s*\([^)]*\))?|\d+(?:\.\d+)?\s*nm)\s*$/i, "").trim() || `Series ${idx + 1}`)
+        requestSeries.map((entry: any, idx: number) => entry?.objectIndex ?? (String(entry?.label || `Series ${idx + 1}`).replace(/\s+(Primary(?:\s*\([^)]*\))?|\d+(?:\.\d+)?\s*nm)\s*$/i, "").trim() || `Series ${idx + 1}`))
       ).size;
       const raysPerSeries = seriesStats.length > 0
         ? Math.max(0, ...seriesStats.map((s: any) => Number(s?.attemptedRays) || 0))
@@ -2177,7 +2217,8 @@ export async function runNativeSpotRaytrace(
       const traceMs = Math.max(0, nowMs() - traceStartMs);
 
       return {
-        backend: workerGroupSummaries ? "web-rust-wasm-series-worker-batch" : "web-rust-wasm-wavelength-batch",
+        backend: !useRustTrace ? "web-typescript" : workerGroupSummaries ? kernelBackend('-series-worker-batch') : kernelBackend('-wavelength-batch'),
+        webWorkersObserved: workerGroupSummaries ? completedWorkers.size : 0,
         surfaceIndex: targetSurface,
         tracedRays: totalHitRays,
         requestedRays: totalAttemptedRays,
@@ -2331,7 +2372,7 @@ export async function runNativeSpotRaytrace(
       : 0;
 
     return {
-      backend: "web-rust-wasm",
+      backend: kernelBackend(),
       surfaceIndex: targetSurface,
       tracedRays: totalHitRays,
       requestedRays: totalAttemptedRays,
@@ -2407,7 +2448,7 @@ export async function runNativeSphericalAberration(
     if (!result) throw new Error("Web spherical aberration calculation failed");
     return {
       ...(result as any),
-      backend: "web-rust-wasm",
+      backend: kernelBackend(),
       message: "Computed via Web Rust/WASM spherical aberration API",
       summary: (result as any)?.metadata || {},
     } as NativeSphericalAberrationResponse;
@@ -2452,7 +2493,7 @@ export async function runNativeChiefRayAngle(
     }
 
     return {
-      backend: String((wasmOut as any)?.backend || "web-rust-wasm"),
+      backend: String((wasmOut as any)?.backend || kernelBackend()),
       chiefRayAngleDeg,
       message: String((wasmOut as any)?.message || "Computed via Web Rust/WASM chief ray angle API"),
     } as NativeChiefRayAngleResponse;
@@ -2638,7 +2679,7 @@ export async function runNativeParaxialMetrics(
     };
 
     const response = {
-      backend: String((wasmOut as any)?.backend || "web-rust-wasm"),
+      backend: String((wasmOut as any)?.backend || kernelBackend()),
       metrics,
       message: String((wasmOut as any)?.message || "Computed via Web Rust/WASM paraxial metrics API"),
     } as NativeParaxialMetricsResponse;
@@ -2708,7 +2749,17 @@ export async function runNativeSeidel(
       }
       return 0.5876;
     })();
-    const rowsForWasm = enrichRowsWithResolvedRindex(opticalSystemRows, wavelengthUm);
+    // Match the two spectral endpoints traced by run_native_seidel_wasm_json.
+    // The scalar resolved index is still needed for the reference trace.
+    const lines = sourceRows.map((row: any) => Number(row?.wavelength ?? row?.Wavelength))
+      .filter(w => Number.isFinite(w) && w > 0);
+    const endpoints = lines.length ? [Math.min(...lines), Math.max(...lines)] : [0.4861327, 0.6562725];
+    const rowsForWasm = enrichRowsWithResolvedRindex(opticalSystemRows, wavelengthUm).map(row =>
+      row && typeof row === 'object' ? {
+        ...row,
+        __cooptRindexSamples: endpoints.map(w => [w, getRefractiveIndex(row, w)]),
+      } : row
+    );
     const { preloadRustRayTracingWasm, getRustRayTracingWasmInitError } = await import("../../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts");
     const rust = await preloadRustRayTracingWasm();
     const runNativeWasm = (rust as any)?.run_native_seidel_wasm_json;
@@ -2729,7 +2780,7 @@ export async function runNativeSeidel(
     }));
     const wasmOut = (typeof wasmOutRaw === "string") ? JSON.parse(wasmOutRaw) : wasmOutRaw;
     return {
-      backend: String((wasmOut as any)?.backend || "web-rust-wasm"),
+      backend: String((wasmOut as any)?.backend || kernelBackend()),
       totals: ((wasmOut as any)?.totals && typeof (wasmOut as any).totals === "object") ? (wasmOut as any).totals : {},
       surfaceCoefficients: Array.isArray((wasmOut as any)?.surfaceCoefficients) ? (wasmOut as any).surfaceCoefficients : [],
       stopSurfaceIndex: Number((wasmOut as any)?.stopSurfaceIndex) || 0,
@@ -2814,7 +2865,7 @@ export async function runNativeAstigmatism(
 
     const webResult = {
       ...(result as any),
-      backend: "web-rust-wasm",
+      backend: kernelBackend(),
       message: "Computed via Web Rust/WASM astigmatism API",
     } as NativeAstigmatismResponse;
 
@@ -2886,7 +2937,7 @@ export async function runNativeTransverseAberration(
     if (!result) throw new Error("Web transverse aberration calculation failed");
     return {
       ...(result as any),
-      backend: "web-rust-wasm",
+      backend: kernelBackend(),
       message: "Computed via Web Rust/WASM transverse aberration API",
     } as NativeTransverseAberrationResponse;
   }
@@ -3004,7 +3055,7 @@ export async function runNativeTransverseRmsUm(
     }
 
     return {
-      backend: String((aberrationResponse as any)?.backend || "web-rust-wasm"),
+      backend: String((aberrationResponse as any)?.backend || kernelBackend()),
       wavelength: Number((aberrationResponse as any)?.wavelength ?? payload?.wavelength ?? 0.5876),
       targetSurface: Number((aberrationResponse as any)?.targetSurface ?? 0),
       stopSurface: Number((aberrationResponse as any)?.stopSurface ?? 0),
@@ -3047,7 +3098,7 @@ export async function runNativeTransverseRmsBatch(
       results.push(await runNativeTransverseRmsUm(item, !!checkpoint || typeof document === 'undefined'));
     }
     return {
-      backend: "web-rust-wasm-native-api",
+      backend: kernelBackend('-native-api'),
       results,
       message: "Computed via Web Rust/WASM transverse RMS batch API",
     };
@@ -3336,6 +3387,158 @@ function clampIdealParaxialNativeOpdRmsResponse(
   } as NativeOpdRmsWavesResponse;
 }
 
+// The same pupil definition is sent to the WebAssembly binding and to
+// the desktop spectrum command. Resolve glass data before the ImageHeight
+// inversion as well as before tracing the full pupil.
+export async function prepareOpdInput(payload: NativeOpdMapRequest, spectralPsf = false, executionOwner?: Execution) {
+  const opticalSystemRows = Array.isArray(payload?.opticalSystemRows) ? payload.opticalSystemRows : [];
+  const requestedPupilSamplingMode = (payload?.pupilSamplingMode === "stop" || payload?.pupilSamplingMode === "entrance")
+    ? payload.pupilSamplingMode
+    : "stop";
+  const requestedChiefRayMode = sanitizeOpdChiefRayMode(payload?.chiefRayMode);
+  const pupilNormalizationMode = sanitizeOpdPupilNormalizationMode(payload?.pupilNormalizationMode);
+  const requestedExitPupilReferencePointMode = sanitizeOpdExitPupilReferencePointMode(
+    payload?.exitPupilReferencePointMode,
+  );
+  const referenceSphereOptions = payload?.referenceSphereOptions || readConfiguredOpdReferenceSphereOptions();
+  if (opticalSystemRows.length === 0) throw new Error("runNativeOpdMap(web): opticalSystemRows is empty");
+
+  const sourceRows = Array.isArray(payload?.sourceRows) ? payload.sourceRows : [];
+  const inputObjectRows = Array.isArray(payload?.objectRows) ? payload.objectRows : [];
+  let objectRows = inputObjectRows;
+  const objectIndex = Number.isInteger(payload?.objectIndex) ? Math.max(0, Number(payload.objectIndex)) : 0;
+  let selectedObject = objectRows[objectIndex] || objectRows[0] || {};
+  const wavelengthUm = (() => {
+    const explicit = Number(payload?.wavelengthUm);
+    if (Number.isFinite(explicit) && explicit > 0) return explicit;
+    for (const row of sourceRows) {
+      const primaryRaw = String((row as any)?.primary ?? '').trim().toLowerCase();
+      const primaryBool = Boolean((row as any)?.primary === true || (row as any)?.isPrimary === true);
+      const wl = Number((row as any)?.wavelength);
+      if ((primaryBool || primaryRaw.includes('primary')) && Number.isFinite(wl) && wl > 0) {
+        return wl;
+      }
+    }
+    for (const row of sourceRows) {
+      const wl = Number((row as any)?.wavelength);
+      if (Number.isFinite(wl) && wl > 0) return wl;
+    }
+    return 0.5876;
+  })();
+  const traceRows = enrichRowsWithResolvedRindex(opticalSystemRows, wavelengthUm);
+  const referenceWavelengthMode = String(referenceSphereOptions.referenceSphereWavelengthMode || "primary-wavelength");
+  const referenceWavelength = referenceWavelengthMode === "primary-wavelength"
+    ? getPrimaryWavelengthFromSourceRows(sourceRows)
+    : wavelengthUm;
+  const referenceRows = referenceWavelengthMode === "primary-wavelength"
+    ? enrichRowsWithResolvedRindex(opticalSystemRows, referenceWavelength)
+    : undefined;
+  // Keep the same object for all wavelengths when the reference is primary.
+  // An inverse solve seeded from the previously visited edge of a field can
+  // select a different branch, even when the two spectra are otherwise equal.
+  const fieldRows = spectralPsf ? (referenceRows ?? traceRows) : opticalSystemRows;
+  objectRows = await normalizeTransverseObjectRowsForImageHeight(
+    fieldRows, sourceRows, inputObjectRows, spectralPsf ? referenceWavelength : wavelengthUm,
+    { preferParaxialImageHeight: false, independentField: spectralPsf, executionOwner },
+  );
+  selectedObject = objectRows[objectIndex] || objectRows[0] || {};
+  const objectType = String((selectedObject as any)?.position ?? (selectedObject as any)?.object ?? '').toLowerCase();
+  const isAngle = isAngleObjectPositionTagNativeLike(objectType);
+  const xVal = Number((selectedObject as any)?.xHeightAngle ?? (selectedObject as any)?.xFieldAngle ?? (selectedObject as any)?.xHeight ?? (selectedObject as any)?.x ?? 0) || 0;
+  const yVal = Number((selectedObject as any)?.yHeightAngle ?? (selectedObject as any)?.yFieldAngle ?? (selectedObject as any)?.fieldAngle ?? (selectedObject as any)?.yHeight ?? (selectedObject as any)?.y ?? 0) || 0;
+  const gridSize = Number.isFinite(Number(payload?.gridSize)) ? Math.max(17, Math.floor(Number(payload.gridSize))) : 129;
+  const referenceMode = sanitizeOpdReferenceMode(payload?.referenceMode || readConfiguredOpdReferenceMode());
+  const opdDisplayMode = String(payload?.opdDisplayMode || "pistonTiltRemoved");
+  const targetSurface = Number.isInteger(payload?.surfaceIndex) && Number(payload.surfaceIndex) >= 0
+    ? Number(payload.surfaceIndex)
+    : pickImageSurfaceIndexNativeLike(opticalSystemRows);
+
+  let chiefRayLaunchOrigin = payload?.chiefRayLaunchOrigin;
+  let chiefRayLaunchDirection = payload?.chiefRayLaunchDirection;
+  if (isAngle && (Math.abs(xVal) > 1e-12 || Math.abs(yVal) > 1e-12)
+    && (!chiefRayLaunchOrigin || !chiefRayLaunchDirection)) {
+    try {
+      const { generateRayStartPointsForObject } = await import("../../../optical/ray-renderer.ts");
+      const chiefRays = withExecution(executionOwner, () => generateRayStartPointsForObject(
+        selectedObject,
+        spectralPsf ? traceRows : fieldRows,
+        3,
+        null,
+        {
+          pattern: "annular",
+          wavelengthUm,
+          aimThroughStop: true,
+          useChiefRayAnalysis: true,
+          allowStopBasedOriginSolve: true,
+          originSolveTraceBackend: "rust",
+          strictChiefDirectionSolve: true,
+          targetSurfaceIndex: targetSurface,
+        },
+      )) as any;
+      const solvedOrigin = chiefRays?.expectedChiefOrigin ?? chiefRays?.[0]?.startP;
+      const solvedDirection = chiefRays?.expectedChiefDir ?? chiefRays?.[0]?.dir;
+      if ([solvedOrigin?.x, solvedOrigin?.y, solvedOrigin?.z, solvedDirection?.x, solvedDirection?.y, solvedDirection?.z]
+        .every((value) => Number.isFinite(Number(value)))) {
+        chiefRayLaunchOrigin = {
+          x: Number(solvedOrigin.x),
+          y: Number(solvedOrigin.y),
+          z: Number(solvedOrigin.z),
+        };
+        chiefRayLaunchDirection = {
+          x: Number(solvedDirection.x),
+          y: Number(solvedDirection.y),
+          z: Number(solvedDirection.z),
+        };
+      }
+    } catch (_) {}
+  }
+
+  const request = {
+    opticalSystemRows: traceRows,
+    referenceOpticalSystemRows: referenceRows,
+    sourceRows,
+    objectRows,
+    objectIndex,
+    surfaceIndex: targetSurface,
+    gridSize,
+    wavelengthUm,
+    opdReferenceWavelengthUm: Number.isFinite(Number(payload?.opdReferenceWavelengthUm))
+      ? Number(payload.opdReferenceWavelengthUm)
+      : undefined,
+    opdWaveNormalization: payload?.opdWaveNormalization,
+    pupilRadiusMm: Number.isFinite(Number(payload?.pupilRadiusMm)) && Number(payload.pupilRadiusMm) > 0
+      ? Number(payload.pupilRadiusMm)
+      : undefined,
+    entrancePupilPositionFromFirstSurfaceMm: Number.isFinite(Number(payload?.entrancePupilPositionFromFirstSurfaceMm))
+      ? Number(payload.entrancePupilPositionFromFirstSurfaceMm)
+      : undefined,
+    exitPupilPositionFromLastSurfaceMm: Number.isFinite(Number(payload?.exitPupilPositionFromLastSurfaceMm))
+      ? Number(payload.exitPupilPositionFromLastSurfaceMm)
+      : undefined,
+    pupilGridSampling: (payload as any)?.pupilGridSampling,
+    pupilSamplingMode: requestedPupilSamplingMode,
+    chiefRayMode: requestedChiefRayMode,
+    referenceRayPupilCoordinate: payload?.referenceRayPupilCoordinate,
+    chiefRayLaunchOrigin,
+    chiefRayLaunchDirection,
+    sampleRayLaunchOrigin: payload?.sampleRayLaunchOrigin,
+    preserveImageHeightChiefRay: payload?.preserveImageHeightChiefRay === true,
+    resolveImageHeightChiefRayInRuntime: payload?.resolveImageHeightChiefRayInRuntime === true ||
+      (spectralPsf && referenceWavelengthMode === 'per-wavelength'),
+    aimPupilSamplesToStop: payload?.aimPupilSamplesToStop === true,
+    aimPupilSamplesAtReferenceWavelength: (payload as any)?.aimPupilSamplesAtReferenceWavelength === true,
+    includeMeridionalTermSamples: (payload as any)?.includeMeridionalTermSamples === true,
+    excludeObjectSpaceOpl: (payload as any)?.excludeObjectSpaceOpl === true,
+    pupilNormalizationMode,
+    exitPupilReferencePointMode: requestedExitPupilReferencePointMode,
+    referenceSphereOptions,
+    referenceMode,
+    referenceSphereGeometry: payload?.referenceSphereGeometry,
+    opdDisplayMode,
+  };
+  return { request, selectedObject, isAngle, xVal, yVal, referenceWavelength };
+}
+
 export async function runNativeOpdMap(
   payload: NativeOpdMapRequest,
 ): Promise<NativeOpdMapResponse> {
@@ -3380,104 +3583,11 @@ export async function runNativeOpdMap(
   const requestedPupilSamplingMode = (payload?.pupilSamplingMode === "stop" || payload?.pupilSamplingMode === "entrance")
     ? payload.pupilSamplingMode
     : "stop";
-  const requestedChiefRayMode = sanitizeOpdChiefRayMode(payload?.chiefRayMode);
-  const pupilNormalizationMode = sanitizeOpdPupilNormalizationMode(payload?.pupilNormalizationMode);
-  const requestedExitPupilReferencePointMode = sanitizeOpdExitPupilReferencePointMode(
-    payload?.exitPupilReferencePointMode,
-  );
-  const referenceSphereOptions = payload?.referenceSphereOptions || readConfiguredOpdReferenceSphereOptions();
   if ((!isTauriRuntime() || hasCatalogRows(payload)) || configuredReferenceMode !== "exit-pupil" || requestedPupilSamplingMode === "entrance") {
-    if (opticalSystemRows.length === 0) throw new Error("runNativeOpdMap(web): opticalSystemRows is empty");
-
-    const sourceRows = Array.isArray(payload?.sourceRows) ? payload.sourceRows : [];
-    const inputObjectRows = Array.isArray(payload?.objectRows) ? payload.objectRows : [];
-    let objectRows = inputObjectRows;
-    const objectIndex = Number.isInteger(payload?.objectIndex) ? Math.max(0, Number(payload.objectIndex)) : 0;
-    let selectedObject = objectRows[objectIndex] || objectRows[0] || {};
-    const wavelengthUm = (() => {
-      const explicit = Number(payload?.wavelengthUm);
-      if (Number.isFinite(explicit) && explicit > 0) return explicit;
-      for (const row of sourceRows) {
-        const primaryRaw = String((row as any)?.primary ?? '').trim().toLowerCase();
-        const primaryBool = Boolean((row as any)?.primary === true || (row as any)?.isPrimary === true);
-        const wl = Number((row as any)?.wavelength);
-        if ((primaryBool || primaryRaw.includes('primary')) && Number.isFinite(wl) && wl > 0) {
-          return wl;
-        }
-      }
-      for (const row of sourceRows) {
-        const wl = Number((row as any)?.wavelength);
-        if (Number.isFinite(wl) && wl > 0) return wl;
-      }
-      return 0.5876;
-    })();
-    objectRows = await normalizeTransverseObjectRowsForImageHeight(
-      opticalSystemRows,
-      sourceRows,
-      inputObjectRows,
-      wavelengthUm,
-      { preferParaxialImageHeight: false },
-    );
-    selectedObject = objectRows[objectIndex] || objectRows[0] || {};
-    const objectType = String((selectedObject as any)?.position ?? (selectedObject as any)?.object ?? '').toLowerCase();
-    const isAngle = isAngleObjectPositionTagNativeLike(objectType);
-    const xVal = Number((selectedObject as any)?.xHeightAngle ?? (selectedObject as any)?.xFieldAngle ?? (selectedObject as any)?.xHeight ?? (selectedObject as any)?.x ?? 0) || 0;
-    const yVal = Number((selectedObject as any)?.yHeightAngle ?? (selectedObject as any)?.yFieldAngle ?? (selectedObject as any)?.fieldAngle ?? (selectedObject as any)?.yHeight ?? (selectedObject as any)?.y ?? 0) || 0;
-    const gridSize = Number.isFinite(Number(payload?.gridSize)) ? Math.max(17, Math.floor(Number(payload.gridSize))) : 129;
-    const referenceMode = sanitizeOpdReferenceMode(payload?.referenceMode);
-    const opdDisplayMode = String(payload?.opdDisplayMode || "pistonTiltRemoved");
-    const targetSurface = Number.isInteger(payload?.surfaceIndex) && Number(payload.surfaceIndex) >= 0
-      ? Number(payload.surfaceIndex)
-      : pickImageSurfaceIndexNativeLike(opticalSystemRows);
-
-    let chiefRayLaunchOrigin = payload?.chiefRayLaunchOrigin;
-    let chiefRayLaunchDirection = payload?.chiefRayLaunchDirection;
-    if (isAngle && (Math.abs(xVal) > 1e-12 || Math.abs(yVal) > 1e-12)
-      && (!chiefRayLaunchOrigin || !chiefRayLaunchDirection)) {
-      try {
-        const { generateRayStartPointsForObject } = await import("../../../optical/ray-renderer.ts");
-        const chiefRays = generateRayStartPointsForObject(
-          selectedObject,
-          opticalSystemRows,
-          3,
-          null,
-          {
-            pattern: "annular",
-            wavelengthUm,
-            aimThroughStop: true,
-            useChiefRayAnalysis: true,
-            allowStopBasedOriginSolve: true,
-            originSolveTraceBackend: "rust",
-            strictChiefDirectionSolve: true,
-            targetSurfaceIndex: targetSurface,
-          },
-        ) as any;
-        const solvedOrigin = chiefRays?.expectedChiefOrigin ?? chiefRays?.[0]?.startP;
-        const solvedDirection = chiefRays?.expectedChiefDir ?? chiefRays?.[0]?.dir;
-        if ([solvedOrigin?.x, solvedOrigin?.y, solvedOrigin?.z, solvedDirection?.x, solvedDirection?.y, solvedDirection?.z]
-          .every((value) => Number.isFinite(Number(value)))) {
-          chiefRayLaunchOrigin = {
-            x: Number(solvedOrigin.x),
-            y: Number(solvedOrigin.y),
-            z: Number(solvedOrigin.z),
-          };
-          chiefRayLaunchDirection = {
-            x: Number(solvedDirection.x),
-            y: Number(solvedDirection.y),
-            z: Number(solvedDirection.z),
-          };
-        }
-      } catch (_) {}
-    }
-
-    const rowsForWasm = enrichRowsWithResolvedRindex(opticalSystemRows, wavelengthUm);
-    const referenceWavelengthMode = String(referenceSphereOptions.referenceSphereWavelengthMode || "primary-wavelength");
-    const referenceWavelength = referenceWavelengthMode === "primary-wavelength"
-      ? getPrimaryWavelengthFromSourceRows(sourceRows)
-      : wavelengthUm;
-    const referenceRowsForWasm = referenceWavelengthMode === "primary-wavelength"
-      ? enrichRowsWithResolvedRindex(opticalSystemRows, referenceWavelength)
-      : undefined;
+    const {request, selectedObject, isAngle, xVal, yVal} = await prepareOpdInput(payload);
+    const { objectIndex, wavelengthUm, gridSize, surfaceIndex:targetSurface,
+      chiefRayMode:requestedChiefRayMode, pupilNormalizationMode, referenceMode,
+      exitPupilReferencePointMode:requestedExitPupilReferencePointMode } = request;
     const { preloadRustRayTracingWasm, getRustRayTracingWasmInitError } = await import("../../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts");
     const rust = await preloadRustRayTracingWasm();
     const runNativeWasm = (rust as any)?.run_native_opd_map_wasm_json;
@@ -3488,49 +3598,7 @@ export async function runNativeOpdMap(
         + `Reason=${initError || "missing export run_native_opd_map_wasm_json"}`,
       );
     }
-
-    const wasmOutRaw = runNativeWasm(JSON.stringify({
-      opticalSystemRows: rowsForWasm,
-      referenceOpticalSystemRows: referenceRowsForWasm,
-      sourceRows,
-      objectRows,
-      objectIndex,
-      surfaceIndex: targetSurface,
-      gridSize,
-      wavelengthUm,
-      opdReferenceWavelengthUm: Number.isFinite(Number(payload?.opdReferenceWavelengthUm))
-        ? Number(payload.opdReferenceWavelengthUm)
-        : undefined,
-      opdWaveNormalization: payload?.opdWaveNormalization,
-      pupilRadiusMm: Number.isFinite(Number(payload?.pupilRadiusMm)) && Number(payload.pupilRadiusMm) > 0
-        ? Number(payload.pupilRadiusMm)
-        : undefined,
-      entrancePupilPositionFromFirstSurfaceMm: Number.isFinite(Number(payload?.entrancePupilPositionFromFirstSurfaceMm))
-        ? Number(payload.entrancePupilPositionFromFirstSurfaceMm)
-        : undefined,
-      exitPupilPositionFromLastSurfaceMm: Number.isFinite(Number(payload?.exitPupilPositionFromLastSurfaceMm))
-        ? Number(payload.exitPupilPositionFromLastSurfaceMm)
-        : undefined,
-      pupilGridSampling: (payload as any)?.pupilGridSampling,
-      pupilSamplingMode: requestedPupilSamplingMode,
-      chiefRayMode: requestedChiefRayMode,
-      referenceRayPupilCoordinate: payload?.referenceRayPupilCoordinate,
-      chiefRayLaunchOrigin,
-      chiefRayLaunchDirection,
-      sampleRayLaunchOrigin: payload?.sampleRayLaunchOrigin,
-      preserveImageHeightChiefRay: payload?.preserveImageHeightChiefRay === true,
-      resolveImageHeightChiefRayInRuntime: payload?.resolveImageHeightChiefRayInRuntime === true,
-      aimPupilSamplesToStop: payload?.aimPupilSamplesToStop === true,
-      aimPupilSamplesAtReferenceWavelength: (payload as any)?.aimPupilSamplesAtReferenceWavelength === true,
-      includeMeridionalTermSamples: (payload as any)?.includeMeridionalTermSamples === true,
-      excludeObjectSpaceOpl: (payload as any)?.excludeObjectSpaceOpl === true,
-      pupilNormalizationMode,
-      exitPupilReferencePointMode: requestedExitPupilReferencePointMode,
-      referenceSphereOptions,
-      referenceMode,
-      referenceSphereGeometry: payload?.referenceSphereGeometry,
-      opdDisplayMode,
-    }));
+    const wasmOutRaw = runNativeWasm(JSON.stringify(request));
     const wasmOut = (typeof wasmOutRaw === "string") ? JSON.parse(wasmOutRaw) : wasmOutRaw;
     const rawOpdGrid = Array.isArray(wasmOut?.rawOpdGrid) ? wasmOut.rawOpdGrid : null;
     const displayOpdGrid = Array.isArray(wasmOut?.displayOpdGrid) ? wasmOut.displayOpdGrid : rawOpdGrid;
@@ -3545,7 +3613,7 @@ export async function runNativeOpdMap(
     }
 
     return scaleToReferenceWavelength(clampIdealParaxialNativeOpdResponse(opticalSystemRows, {
-      backend: String(wasmOut?.backend || "web-rust-wasm-native-api"),
+      backend: String(wasmOut?.backend || kernelBackend('-native-api')),
       chiefReferenceMode: String(wasmOut?.chiefReferenceMode || ""),
       chiefRayLaunchOrigin: wasmOut?.chiefRayLaunchOrigin && typeof wasmOut.chiefRayLaunchOrigin === "object"
         ? normalizeNativePoint(wasmOut.chiefRayLaunchOrigin)
@@ -4012,7 +4080,7 @@ export async function runNativeOpdRmsWaves(
     }));
     const wasmOut = (typeof wasmOutRaw === "string") ? JSON.parse(wasmOutRaw) : wasmOutRaw;
     return clampIdealParaxialNativeOpdRmsResponse(opticalSystemRows, {
-      backend: String(wasmOut?.backend || "web-rust-wasm-native-api"),
+      backend: String(wasmOut?.backend || kernelBackend('-native-api')),
       chiefReferenceMode: String(wasmOut?.chiefReferenceMode || ""),
       chiefRayLaunchOrigin: wasmOut?.chiefRayLaunchOrigin && typeof wasmOut.chiefRayLaunchOrigin === "object"
         ? normalizeNativePoint(wasmOut.chiefRayLaunchOrigin)
@@ -4174,69 +4242,8 @@ export async function runNativePsfMap(
   payload: NativePsfMapRequest,
 ): Promise<NativePsfMapResponse> {
   if (!isTauriRuntime()) {
-    const size = Array.isArray(payload?.gridOpd) ? payload.gridOpd.length : 0;
-    if (size <= 0) throw new Error("runNativePsfMap(web): gridOpd is empty");
-    const wavelengthUm = Number(payload?.wavelengthUm) || 0.5876;
-    const { preloadRustRayTracingWasm, getRustRayTracingWasmInitError } = await import("../../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts");
-    const rust = await preloadRustRayTracingWasm();
-    const runNativePsfWasm = (rust as any)?.run_native_psf_from_opd_wasm_json;
-    if (typeof runNativePsfWasm !== "function") {
-      const initError = String(getRustRayTracingWasmInitError?.() || "").trim();
-      throw new Error(
-        "runNativePsfMap(web): Rust-WASM PSF API is unavailable. "
-        + `Reason=${initError || "missing export run_native_psf_from_opd_wasm_json"}`,
-      );
-    }
-
-    const rawOpdGrid = Array.from({ length: size }, (_, y) =>
-      Array.from({ length: size }, (_, x) => {
-        if (!payload?.pupilMask?.[y]?.[x]) return null;
-        const opdUm = Number(payload?.gridOpd?.[y]?.[x]);
-        if (!Number.isFinite(opdUm)) return null;
-        return opdUm / Math.max(1e-12, wavelengthUm);
-      }),
-    );
-    const displayOpdGrid = rawOpdGrid;
-    const psfRaw = runNativePsfWasm(JSON.stringify({
-      rawOpdGrid,
-      displayOpdGrid,
-      wavelengthUm,
-      pixelSizeUm: Number.isFinite(Number(payload?.pixelSizeUm)) ? Number(payload?.pixelSizeUm) : 1,
-      removeTilt: payload?.removeTilt === true,
-      zeroPadTo: Number.isFinite(Number(payload?.zeroPadTo)) ? Number(payload.zeroPadTo) : 0,
-      propagationMode: payload?.propagationMode,
-      targetHitXGridMm: payload?.targetHitXGridMm,
-      targetHitYGridMm: payload?.targetHitYGridMm,
-      rayHitsUm: payload?.rayHitsUm,
-      hybridOutputSize: payload?.hybridOutputSize,
-      diffractionFwhmXUm: payload?.diffractionFwhmXUm,
-      diffractionFwhmYUm: payload?.diffractionFwhmYUm,
-      gridAmplitude: payload?.gridAmplitude,
-      includeComplexField: payload?.includeComplexField === true,
-    }));
-    const res: any = (typeof psfRaw === "string") ? JSON.parse(psfRaw) : psfRaw;
-
-    return {
-      backend: String((res as any)?.backend || "web-rust-wasm-psf"),
-      gridSize: size,
-      fftSize: Array.isArray((res as any)?.psfData) ? (res as any).psfData.length : size,
-      psfData: Array.isArray((res as any)?.psfData) ? (res as any).psfData : [],
-      fieldReal: Array.isArray((res as any)?.fieldReal) ? (res as any).fieldReal : undefined,
-      fieldImag: Array.isArray((res as any)?.fieldImag) ? (res as any).fieldImag : undefined,
-      metrics: ((res as any)?.metrics || {}) as any,
-      pixelSizeUm: Number.isFinite(Number((res as any)?.pixelSizeUm))
-        ? Number((res as any).pixelSizeUm)
-        : (Number.isFinite(Number(payload?.pixelSizeUm)) ? Number(payload?.pixelSizeUm) : undefined),
-      method: (res as any)?.method === "hybrid-geometric" ? "hybrid-geometric" : "coherent-fft",
-      fieldOfViewUm: Number.isFinite(Number((res as any)?.fieldOfViewUm))
-        ? Number((res as any).fieldOfViewUm)
-        : undefined,
-      geometricSpanUm: (res as any)?.geometricSpanUm,
-      geometricSampling: (res as any)?.geometricSampling,
-      phaseSampling: (res as any)?.phaseSampling,
-      diagnostic: typeof (res as any)?.diagnostic === "string" ? (res as any).diagnostic : undefined,
-      message: String((res as any)?.message || "Computed via Web Rust/WASM PSF API"),
-    };
+    const { runWasmPsfMap } = await import('./wasm-psf');
+    return runWasmPsfMap(payload);
   }
   return invokeCommand<NativePsfMapRequest, NativePsfMapResponse>("run_native_psf_map", payload);
 }
@@ -4382,9 +4389,7 @@ export async function runMtfBatchViaWasm(
     if (!wasmOut || typeof wasmOut !== "object") {
       throw new Error("runMtfBatchViaWasm(web): Rust-WASM batch API returned invalid response");
     }
-    return wasmThreadsActive && preparedRequest?.parallel === true
-      ? { ...wasmOut, backend: "web-rust-wasm-opd-psf-mtf-rayon" }
-      : wasmOut;
+    return wasmOut;
   }
 }
 
@@ -4647,6 +4652,7 @@ function buildSharedMtfWorkerRequest(request: any, jobs: unknown[]): any {
 }
 
 export async function runMtfBatchViaWasmWorkerPool(request: any): Promise<any> {
+  const execution = currentExecution();
   const jobs = Array.isArray(request?.jobs) ? request.jobs : [];
   const forceWorker = request?.forceWorker === true;
   const signal = request?.signal as AbortSignal | undefined;
@@ -4767,12 +4773,16 @@ export async function runMtfBatchViaWasmWorkerPool(request: any): Promise<any> {
       throw new Error(`TF-MTF WASM worker pool returned ${uniqueJobIndexes.size}/${jobs.length} unique job indexes`);
     }
     return {
-      backend: "web-rust-wasm-opd-psf-mtf-worker-pool",
+      // The parent did not necessarily execute a kernel. Use worker receipts.
+      backend: responses.some(r => r.backend?.startsWith('native-rust-'))
+        ? 'native-rust-opd-psf-mtf-worker-pool' : 'web-rust-wasm-opd-psf-mtf-worker-pool',
+      webWorkersObserved: responses.filter(r => r.results?.some((job: any) => job && !job.error)).length,
+      rayonWorkersObserved: Math.max(0, ...results.map((job: any) => Number(job?.mtf?.rayonWorkersObserved) || 0)),
       results,
       workerCount,
       workerStrategy: strategy,
       sharedBatchCount,
-      message: `Computed ${jobs.length} TF-MTF jobs across ${workerCount} persistent WASM workers (${strategy})`,
+      message: `Computed ${jobs.length} TF-MTF jobs across ${workerCount} persistent optical workers (${strategy})`,
     };
   };
 
@@ -4786,6 +4796,11 @@ export async function runMtfBatchViaWasmWorkerPool(request: any): Promise<any> {
     if (!forceWorker && globalThis.crossOriginIsolated
       && response.results.some((result: any) => typeof result?.error === "string")) {
       return runMtfBatchViaWasm(workerRequest);
+    }
+    if (response.webWorkersObserved > 0) {
+      const stage = request.shared?.physicalMtf?.section ? 'Chromatic focus'
+        : request.shared?.physicalMtf && jobs.length > 1 ? 'Field MTF' : 'MTF';
+      execution?.response(stage, response);
     }
     return response;
   } catch (error) {
@@ -4961,7 +4976,7 @@ export async function runNativeMtfMap(
       }
 
       return {
-        backend: "web-rust-wasm-hopkins-tcc",
+        backend: kernelBackend('-hopkins-tcc'),
         frequencyAxis,
         mtfTangential,
         mtfSagittal,
@@ -5042,7 +5057,7 @@ export async function runNativeMtfMap(
     }
 
     return {
-      backend: "web-rust-wasm",
+      backend: kernelBackend(),
       frequencyAxis,
       mtfTangential,
       mtfSagittal,
@@ -5291,7 +5306,9 @@ export async function runNativeThroughFocusMtfMap(
     setProgress(100, "Through-Focus MTF computation complete");
 
     return {
-      backend: "web-rust-wasm-batch",
+      backend: kernelBackend('-batch'),
+      rayonWorkersObserved: batchResp.rayonWorkersObserved || 0,
+      webWorkersObserved: batchResp.webWorkersObserved || 0,
       xAxis,
       series,
       message: "Computed via Web Rust/WASM Through-Focus MTF Batch API (optimized)",
@@ -5382,10 +5399,31 @@ async function runPupilSweep(
     reference: resolve(primary), lines: spectrum.map(s => ({ ...resolve(s.wavelength), weight: s.weight })),
     surface: rows.length - 1, infinite, grid, frequencies, removeDefocus, section,
   };
-  const { results } = await runMtfBatchViaWasmWorkerPool({ shared: { physicalMtf }, jobs, forceWorker: true });
-  const byIndex = new Map<number, any>(results.map((r: any) => [r.meta?.fieldIndex ?? r.jobIndex, r]));
-  return jobs.map((job, i) => {
-    const p = byIndex.get(i);
+  const owner = currentExecution();
+  // A monochromatic-curve response from the legacy field command cannot
+  // supply the complex spectral sum. Both hosts compute the same pupil.
+  // Focus sections still use the portable path.
+  const useNative = !section && isTauriRuntime() && grid <= 1024 && fields.length <= 2048 &&
+    spectrum.length <= 256 && frequencies.length <= 4096 && physicalMtf.surface <= 2048;
+  type NativeSweep = { backend: string; rayonWorkersObserved: number; results: MtfPoint[] };
+  let native: NativeSweep | undefined;
+  let points: any[];
+  if (useNative) {
+    native = await invoke<NativeSweep>('run_physical_mtf', {spec:physicalMtf, fields:jobs});
+    if (native?.backend !== 'native-rust-physical-pupil' || native.results?.length !== jobs.length ||
+        !Number.isInteger(native.rayonWorkersObserved) || native.rayonWorkersObserved < 0 ||
+        native.rayonWorkersObserved > Math.min(8, jobs.length) ||
+        (jobs.length === 1 && native.rayonWorkersObserved !== 0)) {
+      throw new Error('Invalid desktop MTF response');
+    }
+    points = native.results;
+  } else {
+    const { results } = await runMtfBatchViaWasmWorkerPool({ shared: { physicalMtf }, jobs, forceWorker: true });
+    const byIndex = new Map<number, any>(results.map((r: any) => [r.meta?.fieldIndex ?? r.jobIndex, r]));
+    points = jobs.map((_, i) => byIndex.get(i));
+  }
+  const validated = jobs.map((job, i) => {
+    const p = points[i];
     if (section) {
       if (p?.backend !== 'rust-focus-section' || p.lines?.length !== spectrum.length ||
           !p.lines.every((line: FocusLine) => line.intensity?.length === line.width*line.height)) {
@@ -5400,6 +5438,8 @@ async function runPupilSweep(
     }
     return p;
   });
+  if (native) owner?.response(jobs.length > 1 ? 'Field MTF' : 'MTF', native);
+  return validated;
 }
 
 export async function runNativeFieldMtfMap(
@@ -5426,9 +5466,8 @@ export async function runNativeFieldMtfMap(
     return normalizedRow;
   });
   const hasImageHeightObjectRows = normalizedInputObjectRows.some((row) => String((row as any)?.position ?? "").trim().toLowerCase() === "imageheight");
-  // Prefer the dedicated native field-MTF command on desktop for all object row types.
-  // Shared route remains as a full fallback if native path is unavailable/fails.
-  const preferSharedFieldMtfRoute = (!isTauriRuntime() || hasCatalogRows(payload));
+  // Keep the older series-only command for legacy or ideal paraxial curves.
+  const preferSharedFieldMtfRoute = !isTauriRuntime() || hasCatalogRows(payload);
   const sampleFromObjectRows = payload?.sampleFromObjectRows === true && normalizedInputObjectRows.length > 0;
 
   const samplingSize = Number.isFinite(Number(payload?.samplingSize)) ? Math.max(32, Math.floor(Number(payload?.samplingSize))) : 32;
@@ -5453,7 +5492,8 @@ export async function runNativeFieldMtfMap(
     : "hopkins-tcc";
   const onProgress = typeof (payload as any)?.onProgress === "function" ? (payload as any).onProgress : null;
 
-  if (!preferSharedFieldMtfRoute && isTauriRuntime()) {
+  const physicalPupil = mtfMethod === "hopkins-tcc" && !isIdealParaxialOnlyNativeOpdSystem(opticalSystemRows);
+  if (!physicalPupil && !preferSharedFieldMtfRoute && isTauriRuntime()) {
     try {
       const nativePayload: NativeFieldMtfMapRequest = {
         ...(payload as NativeFieldMtfMapRequest),
@@ -5590,7 +5630,7 @@ export async function runNativeFieldMtfMap(
     return position === "imageheight";
   };
 
-  if (mtfMethod === "hopkins-tcc" && !isIdealParaxialOnlyNativeOpdSystem(opticalSystemRows)) {
+  if (physicalPupil) {
     const position = normalizedInputObjectRows.some((_, i) => isImageHeightObject(i))
       ? "ImageHeight" : axisMode === "angle" ? "Angle" : "Rectangle";
     const fields = sampleFromObjectRows ? normalizedInputObjectRows : syntheticXAxis.map(yHeightAngle =>
@@ -6389,7 +6429,7 @@ export async function runNativeFieldMtfMap(
       }
 
       return {
-        backend: isTauriRuntime() ? "tauri-rust-wasm-field-mtf" : "web-rust-wasm-field-mtf",
+        backend: kernelBackend('-field-mtf'),
         xAxis,
         axisMode,
         series,
@@ -6634,7 +6674,7 @@ export async function runNativeFieldMtfMap(
         onProgress({ percent: 100, message: "Object MTF batch computation complete" });
       }
       return {
-        backend: "web-rust-wasm-object-mtf-batch",
+        backend: kernelBackend('-object-mtf-batch'),
         xAxis,
         axisMode,
         series: batchSeries,
@@ -7107,7 +7147,7 @@ export async function runNativeDistortion(
             // continue to the spot-based fallback path.
             if (!hasSparseCoverage && finitePairCount > 0) {
               return {
-                backend: String((wasmResp as any).backend || "web-rust-wasm"),
+                backend: String((wasmResp as any).backend || kernelBackend()),
                 fieldValues,
                 idealHeights,
                 realHeights,
@@ -7183,7 +7223,7 @@ export async function runNativeDistortion(
 
               if (recoveredFinitePairs >= minimumFinitePairs) {
                 return {
-                  backend: "web-rust-wasm-native-distortion-api-chief-direct",
+                  backend: kernelBackend('-native-distortion-api-chief-direct'),
                   fieldValues: mergedFieldValues,
                   idealHeights: mergedIdealHeights,
                   realHeights: mergedRealHeights,
@@ -7357,7 +7397,7 @@ export async function runNativeDistortion(
         if (finitePairCount >= minimumFinitePairs) {
           emitProgress(90, "Distortion: centerline reconstruction complete");
           return {
-            backend: "web-rust-wasm-centerline-spot-fallback",
+            backend: kernelBackend('-centerline-spot-fallback'),
             fieldValues: fieldSamples,
             idealHeights,
             realHeights,
@@ -7507,6 +7547,7 @@ export async function runNativeDistortion(
         const row = rows[idx];
           let starts: any[] = [];
           try {
+            const aim = aimInfiniteAngle(row,conjugateType);
             const generated = generateRayStartPointsForObject(
               row,
               opticalSystemRows,
@@ -7516,10 +7557,9 @@ export async function runNativeDistortion(
                 pattern: requestedPattern,
                 wavelengthUm: wavelength,
                 conjugateType,
-                // Keep fallback responsive: avoid render-only expensive chief/stop solves.
-                aimThroughStop: strictChiefOnly && preferAccurateChief,
-                useChiefRayAnalysis: strictChiefOnly && preferAccurateChief,
-                allowStopBasedOriginSolve: false,
+                aimThroughStop: aim || (strictChiefOnly && preferAccurateChief),
+                useChiefRayAnalysis: aim || (strictChiefOnly && preferAccurateChief),
+                allowStopBasedOriginSolve: aim,
                 originSolveTraceBackend: "rust",
                 imageHeightValidationTraceBackend: "rust",
                 targetSurfaceIndex: surfaceIndex,
@@ -7587,7 +7627,7 @@ export async function runNativeDistortion(
 
       if (raySeries.length === 0) {
         return {
-          backend: "web-rust-wasm-render-raytrace-fallback-empty",
+          backend: kernelBackend('-render-raytrace-fallback-empty'),
           surfaceIndex,
           tracedRays: 0,
           requestedRays: 0,
@@ -7658,7 +7698,7 @@ export async function runNativeDistortion(
       const meanHitRatePercent = totalAttemptedRays > 0 ? (totalHitRays / totalAttemptedRays) * 100 : 0;
 
       return {
-        backend: "web-rust-wasm-render-raytrace-fallback",
+        backend: kernelBackend('-render-raytrace-fallback'),
         surfaceIndex,
         tracedRays: totalHitRays,
         requestedRays: totalAttemptedRays,
@@ -8029,7 +8069,7 @@ export async function runNativeDistortion(
       return out;
     })();
     const diagnosticsPayload = {
-      backend: "web-rust-wasm-render-raytrace-fallback",
+      backend: kernelBackend('-render-raytrace-fallback'),
       surfaceIndex,
       directWasmError,
       focalLength,
@@ -8058,7 +8098,7 @@ export async function runNativeDistortion(
     emitProgress(100, "Distortion: done");
 
     return {
-      backend: "web-rust-wasm-render-raytrace-fallback",
+      backend: kernelBackend('-render-raytrace-fallback'),
       fieldValues: fieldSamples,
       idealHeights,
       realHeights,
@@ -8556,7 +8596,7 @@ export async function runNativeGridDistortion(
     }
 
     return {
-      backend: "web-rust-wasm",
+      backend: kernelBackend(),
       idealX,
       idealY,
       realX,
@@ -8645,10 +8685,10 @@ export async function runNativeMagnificationChromaticAberration(
   if (!result) throw new Error("LCA WASM calculation failed");
 
   const normalized = result as NativeMagnificationChromaticAberrationResponse & { meta?: any };
-  normalized.backend = tauriRuntime ? "tauri-rust-wasm" : "web-rust-wasm";
+  normalized.backend = kernelBackend();
   normalized.meta = {
     ...(normalized.meta || {}),
-    executionMode: tauriRuntime ? "tauri-wasm" : "web-wasm",
+    executionMode: kernelBackend() === "native-rust" ? "native-rust" : "web-wasm",
     nativeTauriInvokeDisabled: true,
     exactStopCenterChiefFallback: useExactStopCenterWasmInTauri,
   };

@@ -1,3 +1,5 @@
+import { cargoTestTarget } from '../ci/cargo-test-target.mjs';
+
 // These are evidence scopes, not a claim that every feature is certified.
 const node = (id, title, file, evidence, extra = {}) => ({
   id, title, file: `diagnostics/${file}`, evidence, contract: 'ok', timeoutMs: 240_000, ...extra,
@@ -21,7 +23,7 @@ export const checks = [
   node('undo', '編集→Undo→Redo→同一画面通知', 'coherent-undo-redo-verification.mjs', '本番データストア＋メモリ保存/DOMスタブ', { contract: 'marker', marker: 'COHERENT_UNDO_REDO_PASS' }),
   node('optimizer-sync', '最適化結果の設定への反映', 'optimized-result-sync-smoke.mjs', '保存スナップショットの単体テスト', { contract: 'marker', marker: 'optimized result sync smoke: PASS' }),
   node('repeat', 'Grid Distortion・OPD・PSF・MTFの6回反復', 'analysis-repeat-stability.mjs', 'WASM実計算・再現性・処理時間。ブラウザのメモリ検証とは別'),
-  { id: 'web-rust', title: 'Web用Rust計算核', command: 'cargo', args: ['test', '--offline', '--manifest-path', 'rust-wasm/Cargo.toml'], contract: 'rust', evidence: 'ホスト向けにコンパイルしたRust単体テスト', timeoutMs: 600_000 },
+  { id: 'web-rust', title: 'Web用Rust計算核', command: 'cargo', args: ['test', '--offline', '--manifest-path', 'rust-wasm/Cargo.toml', ...cargoTestTarget('rust-wasm')], contract: 'rust', evidence: 'ホスト向けにコンパイルしたRust単体テスト', timeoutMs: 600_000 },
   { id: 'native-rust', title: 'Tauri用Rust計算核', command: 'cargo', args: ['test', '--offline', '--manifest-path', 'src-tauri/Cargo.toml', '--lib', 'commands::optics'], contract: 'rust', evidence: 'ホスト向けRust単体テスト。Webとの同一Config比較とは別', timeoutMs: 600_000, native: true },
   { id: 'production-build', title: '配信用ビルド', file: 'node_modules/vite/bin/vite.js', contract: 'build', evidence: '専用フォルダへのビルド。公開サイトの確認とは別', timeoutMs: 240_000 },
   { id: 'typecheck', title: 'TypeScript全体の型検査', file: 'node_modules/typescript/bin/tsc', args: ['node_modules/typescript/bin/tsc', '--noEmit', '--pretty', 'false'], contract: 'typecheck', evidence: 'Viteビルドとは別の静的検査。未解消のエラーも失敗として残す', timeoutMs: 240_000 },

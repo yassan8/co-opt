@@ -1,4 +1,7 @@
 // @ts-nocheck
+import { diagramMetrics } from '../data/curve-operand-definitions';
+import { optimizerCompute, reportOptimizerCompute } from './compute-report.ts';
+import { currentExecution } from '../src/shared/execution';
 /**
  * Optimize prescription fields, placements, and connections against optical requirements.
  * - Objective is derived from System Requirements (hard/soft, all-scenarios)
@@ -19,11 +22,11 @@ import {
   getAssemblyDesignVariableValue,
   getAssemblyVariableEntry,
   listAssemblyDesignVariables,
-  listDesignVariables, designVariableOptions, getDesignVariableValue, findPrescriptionParameter,
+  listDesignVariables, designVariableOptions, getDesignVariableValue, findPrescriptionParameter, prescriptionRowOwner,
   setAssemblyDesignVariableValue,
   setDesignVariableValue,
 } from './design-variables.ts';
-import { findSimilarGlassesByNdVd, getGlassDataWithSellmeier } from '../data/glass.ts';
+import { glassCandidates, glassRadiusSeed, glassExists, isAirMaterialName, isMaterialKey } from './glass-candidates';
 import { loadSystemConfigurations, saveSystemConfigurations } from '../data/table-configuration.ts';
 import { tryLoadPersistedTableData as tryLoadPersistedOpticalSystemTableData } from '../data/table-optical-system.ts';
 import { loadTableData as loadSystemRequirementsTableData } from '../data/table-system-requirements.ts';
@@ -48,6 +51,8 @@ import {
 import { isTauriRuntime } from '../src/desktop/runtime.ts';
 import { primaryMetricKeys, dimensionOperations } from '../rust-wasm/ts/requirement-kernels.ts';
 import { OptimizerSpotPool } from './optimizer-spot-pool.ts';
+import { spotJacobian } from './spot-jacobian.ts';
+import { runOptimizerSpotKernel } from '../src/desktop/ipc/client.ts';
 import { opticalWorkersEnabled } from '../src/shared/optical-worker-mode.ts';
 import { evaluateOptimizerCandidates, evaluateOptimizerCandidatesMultiScenario, runMtfBatchViaWasm, runMtfBatchViaWasmWorkerPool, runNativeOptimizerMtfBatch, runOptimizerStep, requestOptimizerStop, dropOptimizerSession, clearOptimizerStop } from '../src/desktop/ipc/client.ts';
 import { expandConditions } from '../ui/editors/requirement-scope.ts';
@@ -408,6 +413,7 @@ async function runOptimizationMvpnative(options = {}) {
 
       lastResp = resp;
       lastNativeSpotRayCount = nativeSpotRayCount;
+      reportOptimizerCompute(opts, optimizerCompute('native', { maxOptimizerRayonWorkers: resp?.rayonWorkersObserved }));
       const iterDone = Number.isFinite(Number(resp?.iterations))
         ? Math.max(0, Math.floor(Number(resp.iterations)))
         : iterBudget;
@@ -622,6 +628,7 @@ function findUnsupportedNativeRequirementOperands(requirementRows = []) {
 
 function hasAsyncPreferredRequirementOperands(requirementRows = []) {
   const asyncPreferredOperands = new Set([
+    ...diagramMetrics, 'DIST',
     'TOT3_SPH',
     'TOT3_COMA',
     'TOT3_ASTI',
@@ -653,6 +660,7 @@ function hasAsyncPreferredRequirementOperands(requirementRows = []) {
     'SPOT_SIZE_CURRENT',
     'CRA_DEG',
     'LA_RMS_UM',
+    'LCA_RMS_UM',
     'TA_RMS_UM',
     'OPD_RMS_WAVES',
     'OPD_RMS_UM',
@@ -773,7 +781,24 @@ async function prefetchOptimizerSpotRequirementGroups(editor, items, operandValu
         values = await editor.calculateSpotSizeBatchViaNativeAsync(group.map(entry => ({
           ...entry.item.req,
           configId,
-        })), { uiYieldIntervalMs: 16 });
+        })), {
+          uiYieldIntervalMs: 16,
+          onBatchBackend(backend, result) {
+            currentExecution()?.response('Spot tracing', result);
+            if (backend === 'native-rust-raytrace') {
+              bumpOptimizerProfileCount('nativeSpotBatches');
+              if (result?.rayonWorkersObserved > 0) {
+                bumpOptimizerProfileCount('nativeSpotRayonCalls');
+                const counts = (globalThis as any).__cooptOptimizerProfileContext?.counts;
+                if (counts) counts.maxSpotRayonWorkers = Math.max(Number(counts.maxSpotRayonWorkers) || 0, result.rayonWorkersObserved);
+              }
+            }
+            if (backend.startsWith('web-rust-wasm')) {
+              bumpOptimizerProfileCount('wasmSpotBatches');
+              if (backend.includes('worker')) bumpOptimizerProfileCount('workerSpotBatches');
+            }
+          },
+        });
       } finally {
         const elapsedMs = Math.max(0, nowMs() - spotBatchStartedAt);
         addOptimizerProfileSectionMs('spotRequirementBatch', elapsedMs);
@@ -799,11 +824,13 @@ async function prefetchOptimizerSpotRequirementGroups(editor, items, operandValu
 async function prefetchOptimizerAsyncRequirementGroups(editor, items, operandValueCache, taPool: OptimizerSpotPool | undefined, checkpoint) {
   if (!editor || typeof editor.calculateOperandValueAsync !== 'function') return;
   const asyncPrefetchOperands = new Set([
+    ...diagramMetrics, 'DIST',
     'TA_RMS_UM',
     'OPD_RMS_WAVES',
     'OPD_RMS_UM',
     'CRA_DEG',
     'LA_RMS_UM',
+    'LCA_RMS_UM',
     'SA',
     'ZERN_COEFF',
     'ROUTE_OPL',
@@ -3413,104 +3440,6 @@ function getMaterialIssueForSurface(config,owner) {
   return material && !isAirMaterialName(material) && !glassExists(material) ? 'Unknown glass '+material : null;
 }
 
-function normalizeStringList(list) {
-  if (!Array.isArray(list)) return [];
-  const out = [];
-  const seen = new Set();
-  for (const v of list) {
-    const s = String(v ?? '').trim();
-    if (!s) continue;
-    const key = s.toUpperCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(s);
-  }
-  return out;
-}
-
-function isAirMaterialName(name) {
-  const s = String(name ?? '').trim();
-  if (!s) return false;
-  return s.toUpperCase() === 'AIR';
-}
-
-function isMaterialKey(key) {
-  const s = String(key ?? '').trim();
-  if (!s) return false;
-  return /^material\d*$/i.test(s);
-}
-
-function glassExists(name) {
-  const s = String(name ?? '').trim();
-  if (!s) return false;
-  if (s.toUpperCase() === 'AIR') return true;
-  try {
-    return !!getGlassDataWithSellmeier(s);
-  } catch {
-    return false;
-  }
-}
-
-function getPreferredGlassManufacturers() {
-  try {
-    if (typeof localStorage === 'undefined') return [];
-    const raw = JSON.parse(localStorage.getItem('coopt.glassMap.defaultManufacturers') || '[]');
-    if (!Array.isArray(raw)) return [];
-    const allow = new Set(['SCHOTT', 'HOYA', 'HIKARI', 'OHARA', 'SUMITA', 'CDGM', 'SPECIAL']);
-    const out = [];
-    for (const value of raw) {
-      const upper = String(value ?? '').trim().toUpperCase();
-      if (!upper || !allow.has(upper)) continue;
-      out.push(upper);
-    }
-    return Array.from(new Set(out));
-  } catch {
-    return [];
-  }
-}
-
-function isGlassAllowedByPreferredManufacturers(name, preferredManufacturers) {
-  if (!Array.isArray(preferredManufacturers) || preferredManufacturers.length === 0) return true;
-  try {
-    const glass = getGlassDataWithSellmeier(name);
-    const manufacturer = String(glass?.manufacturer ?? '').trim().toUpperCase();
-    if (!manufacturer) return false;
-    return preferredManufacturers.includes(manufacturer);
-  } catch {
-    return false;
-  }
-}
-
-function defaultMaterialCandidatesFromConfig(activeCfg) {
-  // Conservative defaults: prefer materials already present in the current design,
-  // plus a small list of common glasses (only if found in DB).
-  const fromDesign = [];
-  try {
-    for (const b of (Array.isArray(activeCfg?.opticalSubsystems) ? activeCfg.opticalSubsystems : [])) {
-      const params = b?.parameters;
-      if (params && typeof params === 'object') {
-        for (const k of Object.keys(params)) {
-          if (!isMaterialKey(k)) continue;
-          const m = params[k];
-          if (m !== undefined && m !== null && String(m).trim() !== '') {
-            fromDesign.push(String(m));
-          }
-        }
-      }
-    }
-  } catch (_) {}
-
-  const common = ['N-BK7', 'FUSED SILICA', 'N-SF11', 'N-F2', 'N-LAK10', 'S-BSL7', 'S-FPL53'];
-  const merged = normalizeStringList([...fromDesign, ...common]);
-  const preferredManufacturers = getPreferredGlassManufacturers();
-  // NOTE: material(V) discrete optimization must not pick AIR for Lens blocks.
-  return merged
-    .filter(glassExists)
-    .filter(m => !isAirMaterialName(m))
-    .filter(m => isGlassAllowedByPreferredManufacturers(m, preferredManufacturers))
-    .slice(0, 10);
-}
-
 function getCategoricalMaterialVariables(activeCfg) {
   const all = listDesignVariables(activeCfg);
   return all.filter(v => {
@@ -3730,68 +3659,8 @@ function getJointVariableEntry({ groupsByConfigId, assemblyByConfigId, activeCon
 }
 
 function getMaterialCandidatesForVar(activeCfg, variableId, currentValue) {
-  const entry = getVariableEntryById(activeCfg, variableId);
-  let candidates = [];
-  const preferredManufacturers = getPreferredGlassManufacturers();
-
-  if (isPlainObject(entry)) {
-    // Support either `candidates` or `options` arrays.
-    candidates = normalizeStringList(entry.candidates || entry.options || []);
-  }
-
-  if (candidates.length === 0) {
-    candidates = defaultMaterialCandidatesFromConfig(activeCfg);
-  }
-
-  try {
-    const id = String(variableId ?? '').trim();
-    const dot = id.indexOf('.');
-    if (dot > 0 && activeCfg && Array.isArray(activeCfg.opticalSubsystems)) {
-      const blockId = id.slice(0, dot);
-      const key = id.slice(dot + 1);
-      const params = findPrescriptionParameter(activeCfg, id)?.row;
-      const materialText = String(currentValue ?? '').trim();
-      const numericMaterial = Number(materialText);
-      const glass = materialText ? getGlassDataWithSellmeier(materialText) : null;
-      const match = key.match(/^material(\d*)$/i);
-      const suffix = match ? String(match[1] ?? '') : '';
-      const rindexKey = suffix ? `rindex${suffix}` : 'rindex';
-      const abbeKey = suffix ? `abbe${suffix}` : 'abbe';
-      const ndRaw = params && Object.prototype.hasOwnProperty.call(params, rindexKey) ? params[rindexKey] : null;
-      const vdRaw = params && Object.prototype.hasOwnProperty.call(params, abbeKey) ? params[abbeKey] : null;
-      const vdTarget = Number.isFinite(Number(vdRaw)) && Number(vdRaw) > 0
-        ? Number(vdRaw)
-        : (Number.isFinite(Number(glass?.vd)) ? Number(glass.vd) : NaN);
-      const ndTarget = Number.isFinite(Number(ndRaw)) && Number(ndRaw) > 1 && Number(ndRaw) < 4
-        ? Number(ndRaw)
-        : (Number.isFinite(numericMaterial) && numericMaterial > 1 && numericMaterial < 4
-        ? numericMaterial
-        : (Number.isFinite(Number(glass?.nd)) ? Number(glass.nd) : NaN));
-
-      if (Number.isFinite(ndTarget) && Number.isFinite(vdTarget)) {
-        const nearby = findSimilarGlassesByNdVd(ndTarget, vdTarget, 8)
-          .filter(g => isGlassAllowedByPreferredManufacturers(g?.name, preferredManufacturers))
-          .map(g => String(g?.name ?? '').trim())
-          .filter(Boolean);
-        candidates = normalizeStringList([...candidates, ...nearby]);
-      }
-    }
-  } catch (_) {}
-
-  // Ensure current value is included.
-  const cur = String(currentValue ?? '').trim();
-  let merged = normalizeStringList([cur, ...candidates])
-    .filter(glassExists)
-    .filter(m => !isAirMaterialName(m))
-    .filter(m => m === cur || isGlassAllowedByPreferredManufacturers(m, preferredManufacturers))
-    .slice(0, 12);
-
-  // If the variable only offered AIR (or current is AIR), fall back to defaults (still excluding AIR).
-  if (merged.length === 0) {
-    merged = defaultMaterialCandidatesFromConfig(activeCfg);
-  }
-
-  return merged;
+  return glassCandidates(activeCfg, String(currentValue ?? '').trim(),
+    findPrescriptionParameter(activeCfg, variableId)?.row, getVariableEntryById(activeCfg,variableId));
 }
 
 function toFiniteNumber(value, fallback = 0) {
@@ -4473,6 +4342,8 @@ async function sanitizeAirMaterialsInDesignIntent({
 }
 
 async function runCategoricalMaterialSweep({
+  commitTrial = null,
+  acceptedSnapshot,
   activeCfg,
   systemConfig,
   jointState,
@@ -4509,7 +4380,8 @@ async function runCategoricalMaterialSweep({
   for (const v of catVars) {
     if (shouldStop && shouldStop()) break;
 
-    const baseValue = String(v.value ?? '').trim();
+    const liveValue = jointState ? getJointCurrentValue(jointState, v.id) : getCurrentDesignValueByVariableId(activeCfg,v.id);
+    const baseValue = String(liveValue ?? v.value ?? '').trim();
     const forceReplaceNonGlassBase = baseValue !== '' && !isAirMaterialName(baseValue) && !glassExists(baseValue);
   const js = jointState || { groupsByConfigId: null, targetConfigIds: null, activeConfigId: activeCfg?.id };
   const { configId, baseId } = parseJointVariableId(v.id);
@@ -4533,7 +4405,16 @@ async function runCategoricalMaterialSweep({
         : setDesignVariableValue(activeCfg, v.id, cand);
       if (!okSet) continue;
 
-      const e = evalState ? withCurrentSweepSnapshot(evalState()) : null;
+      let e;
+      try {
+        const trial = commitTrial ? await evalState(v.id, baseValue, cand) : await evalState?.();
+        // SQP trial geometry is temporary. Only snapshot the winning pair after applying both parts.
+        e = commitTrial ? trial : withCurrentSweepSnapshot(trial);
+      } catch (error) {
+        if (jointState) setJointDesignVariableValue(jointState, v.id, baseValue);
+        else setDesignVariableValue(activeCfg, v.id, baseValue);
+        throw error;
+      }
 
       let materialIssue = null;
       try {
@@ -4571,21 +4452,30 @@ async function runCategoricalMaterialSweep({
       }
     }
 
-    if (shouldStop && shouldStop()) break;
+    if (shouldStop && shouldStop()) {
+      if (jointState) setJointDesignVariableValue(jointState, v.id, baseValue);
+      else setDesignVariableValue(activeCfg, v.id, baseValue);
+      break;
+    }
 
     if (bestLocalEval && (forceReplaceNonGlassBase || compareEval(bestLocalEval, best))) {
       if (jointState) setJointDesignVariableValue(jointState, v.id, bestLocalValue);
       else setDesignVariableValue(activeCfg, v.id, bestLocalValue);
-      best = bestLocalEval;
+      best = commitTrial ? commitTrial(bestLocalEval) : bestLocalEval;
       changed = true;
 
       if (onProgress) {
         try {
+          // Only the winner is installed here, including any adjusted radii.
+          // Freeze it before testing the next glass mutates the working rows.
+          const snapshot = acceptedSnapshot();
           onProgress({
             phase: 'accept',
             iter,
             variableId: v.id,
             acceptedValue: bestLocalValue,
+            acceptedSystemConfig: snapshot?.systemConfigSnapshot,
+            rows: snapshot?.opticalSystemRowsSnapshot ?? [],
             effectiveValue: jointState ? getJointCurrentValue(jointState, v.id) : getCurrentDesignValueByVariableId(activeCfg, v.id),
             materialIssue: (() => {
               try {
@@ -5870,6 +5760,7 @@ export async function runOptimizationMVP(options = {}) {
   // developer-console table and instead prints one compact System Console line.
   // Keeping the timing collection separate from its presentation makes cost data
   // available without flooding the user-facing console.
+  reportOptimizerCompute(effectiveOpts, optimizerCompute('shared'));
   const __profileEnabled = (effectiveOpts.profile === undefined) ? false : !!effectiveOpts.profile;
   const __profileConsole = effectiveOpts.profileConsole !== false;
   const __profile = __profileEnabled ? {
@@ -6075,6 +5966,7 @@ export async function runOptimizationMVP(options = {}) {
     } catch (_) {}
 
     try {
+      __profile.compute = reportOptimizerCompute(effectiveOpts, optimizerCompute('shared', __profile.counts));
       setLastOptimizeProfile(__profile);
     } catch (_) {}
 
@@ -7273,6 +7165,11 @@ export async function runOptimizationMVP(options = {}) {
     .map(coerceBlankAsphereToZero)
     .filter(v => v && typeof v.value === 'number' && Number.isFinite(v.value));
   const catVars = Array.isArray(jointVars.categoricalMaterial) ? jointVars.categoricalMaterial : [];
+  const sweepMaterials = ({evalState, iter, bestEval, commitTrial = null}) => runCategoricalMaterialSweep({
+    activeCfg, systemConfig, jointState, categoricalVars: catVars,
+    evalState, commitTrial, iter, bestEval, onProgress, shouldStop, multiScenario,
+    acceptedSnapshot: buildOptimizerResultSnapshotForUi,
+  });
   const hasInfiniteRadiusSeedVars = targetConfigs.some((cfg) => {
     const all = listDesignVariables(cfg || {});
     return Array.isArray(all) && all.some((v) => {
@@ -8119,7 +8016,7 @@ export async function runOptimizationMVP(options = {}) {
         before,
         best,
         iterations: 0,
-        variables: vars.length,
+        variables: vars.length + catVars.length,
         method: 'lm',
         feasible: true,
         violationScore: 0,
@@ -8132,16 +8029,9 @@ export async function runOptimizationMVP(options = {}) {
     // Optional: categorical material sweep (discrete) before LM.
     // This keeps LM on numeric vars but allows Material to change.
     if (catVars && catVars.length > 0) {
-      const sweep = await runCategoricalMaterialSweep({
-        activeCfg,
-        systemConfig,
-        jointState,
-        categoricalVars: catVars,
+      const sweep = await sweepMaterials({
         evalState: evalStateLM,
-        onProgress,
-        shouldStop,
         iter: 0,
-        multiScenario,
         bestEval: getBestEvalSoFar() || initialEval
       });
       if (sweep && sweep.bestEval) {
@@ -8189,16 +8079,9 @@ export async function runOptimizationMVP(options = {}) {
         if (shouldStop && shouldStop()) break;
         completed0 = iter;
 
-        const sweep = await runCategoricalMaterialSweep({
-          activeCfg,
-          systemConfig,
-          jointState,
-          categoricalVars: catVars,
+        const sweep = await sweepMaterials({
           evalState: evalStateLM,
-          onProgress,
-          shouldStop,
           iter,
-          multiScenario,
           bestEval: getBestEvalSoFar() || before0Eval
         });
 
@@ -8287,7 +8170,7 @@ export async function runOptimizationMVP(options = {}) {
         before: before0,
           best: finalBestScore0,
         iterations: completed0,
-        variables: 0,
+        variables: catVars.length,
         method: 'lm',
         feasible: finalFeasible0,
         violationScore: finalViolationScore0,
@@ -9123,7 +9006,7 @@ export async function runOptimizationMVP(options = {}) {
       before,
         best: finalBestScore,
       iterations: completedIterations,
-      variables: vars.length,
+      variables: vars.length + catVars.length,
       method: 'lm',
       feasible: finalFeasible,
       violationScore: finalViolationScore,
@@ -9222,16 +9105,9 @@ export async function runOptimizationMVP(options = {}) {
         if (shouldStopKKT()) break;
         completed0 = iter;
 
-        const sweep = await runCategoricalMaterialSweep({
-          activeCfg,
-          systemConfig,
-          jointState,
-          categoricalVars: catVars,
+        const sweep = await sweepMaterials({
           evalState: evalStateKKT,
-          onProgress,
-          shouldStop,
           iter,
-          multiScenario,
           bestEval: getBestEvalSoFar() || before0Eval
         });
 
@@ -9284,7 +9160,7 @@ export async function runOptimizationMVP(options = {}) {
         before: before0,
         best: finalEval0 ? finalEval0.score : best0,
         iterations: completed0,
-        variables: 0,
+        variables: catVars.length,
         method: constrainedMethod,
         feasible: finalEval0 ? finalEval0.feasible : true,
         violationScore: finalEval0 ? finalEval0.violationScore : 0,
@@ -9329,16 +9205,9 @@ export async function runOptimizationMVP(options = {}) {
       if (initialStateEval) recordEval(initialStateEval);
 
       if (catVars.length > 0 && !hasHeavyAsyncRequirementOperands) {
-        const sweep = await runCategoricalMaterialSweep({
-          activeCfg,
-          systemConfig,
-          jointState,
-          categoricalVars: catVars,
+        const sweep = await sweepMaterials({
           evalState: evalStateKKT,
-          onProgress,
-          shouldStop,
           iter: 0,
-          multiScenario,
           bestEval: getBestEvalSoFar() || initialStateEval
         });
 
@@ -9548,6 +9417,10 @@ export async function runOptimizationMVP(options = {}) {
         ? Math.max(1, Math.floor(Number(opts.kktCategoricalSweepInterval)))
         : 3;
 
+      // Two designs can have identical numeric vectors but different refractive indices.
+      const withGlassKey = (key:string) => !catVars.length ? key : key + '|' + JSON.stringify(
+        catVars.map(v => jointState ? getJointCurrentValue(jointState,v.id) : getCurrentDesignValueByVariableId(activeCfg,v.id))
+      );
       const buildKktXKey = (x: number[]) => {
         const clamped = clampToBounds(x);
         const parts = new Array(clamped.length);
@@ -9555,7 +9428,7 @@ export async function runOptimizationMVP(options = {}) {
           const v = Number(clamped[i]);
           parts[i] = Number.isFinite(v) ? v.toExponential(kktCachePrecision) : String(v);
         }
-        return parts.join('|');
+        return withGlassKey(parts.join('|'));
       };
 
       const buildKktApproxXKey = (x: number[]) => {
@@ -9572,7 +9445,7 @@ export async function runOptimizationMVP(options = {}) {
           const bucket = Math.round(value / quantum);
           parts[i] = String(bucket);
         }
-        return parts.join('|');
+        return withGlassKey(parts.join('|'));
       };
 
       const cloneKktEval = (src: any) => {
@@ -9748,14 +9621,22 @@ export async function runOptimizationMVP(options = {}) {
       const parallelOperands = new Set<string>([...primaryMetricKeys, ...Object.keys(dimensionOperations),
         'EFFL', 'PP1', 'PP2', 'SPOT_SIZE_ANNULAR', 'SPOT_SIZE_RECT']);
       const fastSampling = (globalThis as any).__cooptMeritFastMode;
-      if (!isTauriRuntime() && opticalWorkersEnabled() && navigator.hardwareConcurrency > 1
+      if ((isTauriRuntime() || (opticalWorkersEnabled() && navigator.hardwareConcurrency > 1))
           && fastSampling?.enabled && targetConfigIds.length === 1 && !multiScenario
           && groupsByConfigId[targetConfigIds[0]]?.length === 1
           && groupsByConfigId[targetConfigIds[0]][0]?.rows?.every(row => String(row.surfType).toLowerCase() === 'spherical')
           && !(window as any).__cooptDisableRequirementRustFirst
           && spotGroups.length > 0 && spotGroups.every(g => g.length > 1)
           && residualItems.every(it => !it.scenarioId && parallelOperands.has(it.req.operand))) {
-        sqpSpotPool = new OptimizerSpotPool(fastSampling.imageHeightAngleSeeds);
+        sqpSpotPool = new OptimizerSpotPool(fastSampling.imageHeightAngleSeeds, isTauriRuntime()
+          ? async job => {
+            const result = await runOptimizerSpotKernel(job);
+            bumpOptimizerProfileCount('nativeSpotBatches');
+            bumpOptimizerProfileCount('nativeSpotRayonCalls');
+            if (__profile?.counts) __profile.counts.maxSpotRayonWorkers = Math.max(
+              result.workers, Number(__profile.counts.maxSpotRayonWorkers) || 0);
+            return result.metrics;
+          } : undefined);
       }
       const parallelSpots = async (candidates: Array<Record<string, any[]> | undefined>) => {
         const pool = sqpSpotPool;
@@ -9778,7 +9659,7 @@ export async function runOptimizationMVP(options = {}) {
             }));
             return cache;
           }));
-          bumpOptimizerProfileCount('kktParallelSpotColumns', columns.length);
+          if (!pool.native) bumpOptimizerProfileCount('kktParallelSpotColumns', columns.length);
           bumpOptimizerProfileCount('spotRequirementBatchCalls', columns.length * spotGroups.length);
           return columns;
         } catch (error) {
@@ -9843,7 +9724,7 @@ export async function runOptimizationMVP(options = {}) {
                 const v = Number(xClamped[i]);
                 approxParts[i] = Number.isFinite(v) ? v.toExponential(kktTaCachePrecision) : String(v);
               }
-              (globalThis as any).__cooptEvalXKeyApproxTa = approxParts.join('|');
+              (globalThis as any).__cooptEvalXKeyApproxTa = withGlassKey(approxParts.join('|'));
             }
           } catch (_) {}
 
@@ -10127,6 +10008,16 @@ export async function runOptimizationMVP(options = {}) {
           kktApproxEvalCache.set(approxKey, storable);
         }
         return cloneKktEval(storable);
+      };
+
+      // Opt-in diagnostics only. Capture before summation so tests can check
+      // individual condition coverage independently of the displayed merit.
+      const captureResiduals = (key: 'initialConditions' | 'strictConditions', base: any) => {
+        if (!__profile || !(globalThis as any).__COOPT_SPOT_PROFILE ||
+            base.residuals?.length !== residualItems.length) return;
+        (__profile as any)[key] = residualItems.map(({ req }, i) => ({
+          operand: req.operand, wavelength: req.param1, field: req.param2, residual: base.residuals[i],
+        }));
       };
 
       const kktEvaluationToComposite = (evaluation: any) => {
@@ -10848,18 +10739,29 @@ export async function runOptimizationMVP(options = {}) {
             if (!group.request.frequencies.includes(freq)) group.request.frequencies.push(freq);
             group.entries.push({item, index:group.request.frequencies.indexOf(freq)});
           }
-          const values: Array<Map<string,number>> = [];
-          for (const candidate of candidateRows) {
-            const results = new Map<string,number>();
-            for (const {cid, request, entries} of batches.values()) {
-              if (!candidate[cid]?.length) return null;
-              const result = await evaluateTransfer({...request, rows:candidate[cid]});
-              for (const {item, index} of entries) results.set(optimizerOperandCacheKey(item),
-                operandMtfValue(item.req, result.tangential.mtf[index], result.sagittal.mtf[index]));
+          const started = nowMs();
+          bumpOptimizerProfileCount('kktMtfBatchCalls');
+          try {
+            const values: Array<Map<string,number>> = [];
+            for (const candidate of candidateRows) {
+              const results = new Map<string,number>();
+              for (const {cid, request, entries} of batches.values()) {
+                if (!candidate[cid]?.length) return null;
+                const result = await evaluateTransfer({...request, rows:candidate[cid]});
+                bumpOptimizerProfileCount('kktMtfBatchJobs');
+                bumpOptimizerProfileCount('wasmTransferJobs');
+                for (const {item, index} of entries) results.set(optimizerOperandCacheKey(item),
+                  operandMtfValue(item.req, result.tangential.mtf[index], result.sagittal.mtf[index]));
+              }
+              values.push(results);
             }
-            values.push(results);
+            return values;
+          } catch (error) {
+            bumpOptimizerProfileCount('kktMtfBatchFailures');
+            throw error;
+          } finally {
+            bumpOptimizerProfileCount('kktMtfBatchMs', nowMs() - started);
           }
-          return values;
         }
         for (const item of mtfItems) {
           const requirement = item.req;
@@ -11135,8 +11037,10 @@ export async function runOptimizationMVP(options = {}) {
         }
         if (__profile?.counts) {
           __profile.counts.kktMtfBatchMs = (Number(__profile.counts.kktMtfBatchMs) || 0) + (nowMs() - mtfBatchStartedAt);
-          if (String(response?.backend ?? '').toLowerCase().includes('rayon')) {
-            __profile.counts.kktMtfBatchRayonCalls = (Number(__profile.counts.kktMtfBatchRayonCalls) || 0) + 1;
+          if (Number(response?.rayonWorkersObserved) > 0) {
+            const counter = String(response.backend).startsWith('native-rust-') ? 'kktMtfBatchRayonCalls' : 'wasmMtfRayonCalls';
+            __profile.counts[counter] = (Number(__profile.counts[counter]) || 0) + 1;
+            __profile.counts.maxMtfRayonWorkers = Math.max(Number(__profile.counts.maxMtfRayonWorkers) || 0, response.rayonWorkersObserved);
           }
         }
         const results = Array.isArray(response?.results) ? response.results : [];
@@ -11225,6 +11129,7 @@ export async function runOptimizationMVP(options = {}) {
             bumpOptimizerProfileCount('kktInteriorStartSelected');
           }
         }
+        captureResiduals('initialConditions', initialBase);
         initialStateEval = kktEvaluationToComposite(initialBase);
         initialScore = initialStateEval.score;
         recordEval(initialStateEval);
@@ -11665,6 +11570,13 @@ export async function runOptimizationMVP(options = {}) {
         return residuals;
       });
 
+      const boundedSqpSteps = (x: number[]) => x.map((xi, i) => {
+        const step = finiteDifferenceStepForVar({ id: varIds[i], key: vars[i]?.key, value: xi }, true);
+        const eps = Number.isFinite(step) && xi + step !== xi ? step : Math.max(1e-8, Math.abs(xi) * 1e-6);
+        return Core
+          ? Core.bounded_step(xi, eps, varBounds[i]?.min ?? -Infinity, varBounds[i]?.max ?? Infinity)
+          : boundedDifferenceStep(xi, eps, varBounds[i]);
+      });
       const finiteDiffJacobian = async (x: number[], r0: number[], lambdaVec: number[], mu: number, maxViol: number = 1.0, baseResidualCount: number = 0) => {
         const __fdT0 = nowMs();
         const n = x.length;
@@ -11682,22 +11594,7 @@ export async function runOptimizationMVP(options = {}) {
         const canUseGrouping = kktUseSparseFdGrouping
           && Array.isArray(jacobianColumnSupports)
           && jacobianColumnSupports.length === n;
-        const fdSteps = new Array(n).fill(0);
-
-        for (let i = 0; i < n; i++) {
-          const vObj = { id: varIds[i], key: vars[i]?.key, value: x[i] };
-          let eps = finiteDifferenceStepForVar(vObj, true);
-          const xi = Number(x[i]);
-          if (!Number.isFinite(eps) || eps === 0) {
-            eps = Math.max(1e-8, Math.abs(xi) * 1e-6);
-          }
-          if (xi + eps === xi) {
-            eps = Math.max(1e-8, Math.abs(xi) * 1e-6);
-          }
-          fdSteps[i] = Core
-            ? Core.bounded_step(xi, eps, varBounds[i]?.min ?? -Infinity, varBounds[i]?.max ?? Infinity)
-            : boundedDifferenceStep(xi, eps, varBounds[i]);
-        }
+        const fdSteps = boundedSqpSteps(x);
 
         let effectiveEvals = 0;
         let groupCount = 0;
@@ -12360,6 +12257,7 @@ export async function runOptimizationMVP(options = {}) {
         ? Math.max(0.01, Math.min(2.0, Number(opts.kktInitialTrustRegion)))
         : 0.5;
       let trustRegionDeltaEff = kktInitialTrustRegion;
+      let lastSpotAd = false;
       let qconStagnationRestartIndex = 0;
       
       // 【重要】Stop後のRun時に現在のシステム状態から再開するため、
@@ -12580,6 +12478,34 @@ export async function runOptimizationMVP(options = {}) {
         sqpBfgsUpdatePending = false;
       };
 
+      // Keep the existing fixed-geometry search during SQP. Only try coupled
+      // glass and radius changes once, starting from its best accepted design.
+      const evaluateGlassAtBest = async (id:string, from:string, to:string) => {
+        const {configId,baseId} = parseJointVariableId(id);
+        const cfgId = String(configId || activeConfigId);
+        const param = findPrescriptionParameter({opticalSubsystems:groupsByConfigId[cfgId]},baseId);
+        const group = param?.group;
+        const seed = group && param.row ? glassRadiusSeed(group,group.rows.indexOf(param.row),from,to,bestScoreXSnapshot,row => {
+          const owner = prescriptionRowOwner(group.id,surfaceIdentity(row));
+          return varIds.findIndex(key => {
+            const variable = parseJointVariableId(key);
+            return variable.baseId === owner+'.radius' && (!variable.configId || variable.configId === cfgId);
+          });
+        }) : bestScoreXSnapshot;
+        const bounded = clampToBounds(seed);
+        // Different glass means different constraint gradients. Recalculate
+        // them at the candidate rather than using the last numeric Jacobian.
+        const projected = kktRequirementIneqCount
+          ? await restoreSqpFeasibility(bounded, null, trustScales, varBounds, async candidate =>
+              (await evalSQPAtXUncached(candidate, null, { constraintsOnly: true, forceFullOperandEval: true })).constraints,
+              exactEqualityStarts)
+          : bounded;
+        const glassX = projected ?? bestScoreXSnapshot;
+        const trial = await evalSQPAtXUncached(glassX, null, { forceFullOperandEval: true });
+        bumpOptimizerProfileCount('kktGlassEvaluations');
+        return { ...kktEvaluationToComposite(trial), glassX };
+      };
+
       const kktLimit = kktAutoStopEnabled ? Math.min(maxIterations, kktHardIterCap) : maxIterations;
       for (const {index: iter, run} of iterations(Core, kktLimit, shouldStopKKT, () => nowMs() - t0,
         kktAutoStopEnabled ? kktMaxWallMs : Infinity)) {
@@ -12719,7 +12645,9 @@ export async function runOptimizationMVP(options = {}) {
           : Math.max(3, Math.floor(n / 5));
         const reuseDue = jacobianReuseSinceRefresh >= kktJacobianMaxReuseWithoutRefresh;
         // The feasibility projection needs fresh normals after a nonlinear correction.
-        const mode = projectedAl && currentConstraints.length ? 0 : run?.jacobian_mode(hasReusableJacobian, canUseBroyden, forceJacobianRefreshNextIter,
+        // The full AD pass is cheaper than even a partial set of finite differences.
+        // Refresh the pupil and constraint derivatives after every accepted step.
+        const mode = lastSpotAd || (projectedAl && currentConstraints.length) ? 0 : run?.jacobian_mode(hasReusableJacobian, canUseBroyden, forceJacobianRefreshNextIter,
           kktJacobianRefreshInterval, kktJacobianFullRefreshInterval, reuseDue,
           kktRejectStreak, kktJacobianRejectRefreshInterval) ?? (() => {
           if (!hasReusableJacobian) return 0;
@@ -12754,7 +12682,47 @@ export async function runOptimizationMVP(options = {}) {
             jacobianReuseSinceRefresh++;
             bumpOptimizerProfileCount('kktJacobianReuseCalls');
           } else {
-            J = mode === 1 && prevJ
+            lastSpotAd = false;
+            if (useKktSqp && opts?.kktUseAutoDiff !== false && sqpSpotPool && !sqpSpotPool.closed
+                && !escapeMinima.length && !kktHasMtfResidualItems) {
+              const t = nowMs();
+              let reason = 'error';
+              const pool = sqpSpotPool;
+              const cancel = setInterval(() => { if (shouldStopKKT() && !pool.closed) pool.dispose('stop'); }, 50);
+              try {
+                const result = await spotJacobian({
+                  vars, x: currentX, config: String(targetConfigIds[0]), project: buildNativeCandidateRows,
+                  items: residualItems, groups: spotGroups, pool, editor: window.meritFunctionEditor,
+                  r0, limit: isRequirementLimit, steps: () => boundedSqpSteps(currentX),
+                });
+                if (result.jacobian) {
+                  J = result.jacobian;
+                  lastSpotAd = true;
+                  jacobianColumnSupports = buildSupportsFromJacobian(J, m, n, kktFdSupportThreshold);
+                  bumpOptimizerProfileCount('kktAdJacobianCalls');
+                  bumpOptimizerProfileCount('kktAdColumns', n);
+                  bumpOptimizerProfileCount('kktAdSpotRows', result.adSpotRows);
+                  bumpOptimizerProfileCount('kktFdSpotRows', result.fdSpotRows);
+                  if (result.fdSpotRows) bumpOptimizerProfileCount('kktMixedJacobianCalls');
+                  if (!pool.native) bumpOptimizerProfileCount('kktAdWasmJobs', spotGroups.length);
+                } else {
+                  reason = result.reason || 'unavailable';
+                }
+              } catch (error) {
+                if (shouldStopKKT()) throw Object.assign(new Error('stop'), { __cooptStop: true });
+                reason = 'kernel';
+                if (__profile) __profile.adKernelError = String(error instanceof Error ? error.message : error);
+              } finally {
+                clearInterval(cancel);
+                bumpOptimizerProfileCount('kktAdJacobianMs', nowMs() - t);
+                if (!J) {
+                  bumpOptimizerProfileCount('kktAdFallbacks');
+                  if (__profile) __profile.adFallbackReason = reason;
+                }
+              }
+              if (shouldStopKKT()) throw Object.assign(new Error('stop'), { __cooptStop: true });
+            }
+            if (!J) J = mode === 1 && prevJ
               ? await finiteDiffJacobianPartial(currentX, r0, lambdaVec, mu, currentMaxViol, prevJ,
                   pickJacobianRefreshColumns(currentX, prevX, jacobianRefreshMaxCols), baseCount)
               : await finiteDiffJacobian(currentX, r0, lambdaVec, mu, currentMaxViol, baseCount);
@@ -14030,16 +13998,16 @@ export async function runOptimizationMVP(options = {}) {
 
           if (catVars.length > 0 && (iter % kktCategoricalSweepInterval === 0)) {
             const bestEvalBeforeMaterialSweep = getBestScoreEvalSoFar();
-            const sweep = await runCategoricalMaterialSweep({
-              activeCfg,
-              systemConfig,
-              jointState,
-              categoricalVars: catVars,
-              evalState: evalStateKKT,
-              onProgress,
-              shouldStop,
+            const sweep = await sweepMaterials({
+              // Use the same RMS normalization, constraints and field/wavelength sampling as the accepted step.
+              evalState: hasHeavyAsyncRequirementOperands
+                ? async () => {
+                    const trial = await evalSQPAtXUncached(currentX, null, { forceFullOperandEval: true });
+                    bumpOptimizerProfileCount('kktGlassEvaluations');
+                    return kktEvaluationToComposite(trial);
+                  }
+                : evalStateKKT,
               iter,
-              multiScenario,
               bestEval: bestEvalBeforeMaterialSweep || currentEval
             });
 
@@ -14049,8 +14017,9 @@ export async function runOptimizationMVP(options = {}) {
 
             if (sweep && sweep.changed) {
               kktEvalCache.clear();
+              kktApproxEvalCache.clear();
               postEvalCached = null;
-              iterAcceptedCompositeEval = null;
+              iterAcceptedCompositeEval = sweep.bestEval;
               forceJacobianRefreshNextIter = true;
               lastJ = null;
               lastX = null;
@@ -14058,16 +14027,13 @@ export async function runOptimizationMVP(options = {}) {
               broydenSkipCount = 0;
               resetSqpBfgsState();
 
-              const materialEval = evalStateKKT();
-              const materialEvalWithSnapshot = snapshotAppliedDesign(materialEval);
-              recordEval(materialEvalWithSnapshot);
-              lastAcceptedScore = materialEvalWithSnapshot?.score ?? lastAcceptedScore;
+              lastAcceptedScore = sweep.bestEval.score;
 
               const bestEvalAfterMaterialSweep = getBestScoreEvalSoFar();
               if (bestEvalAfterMaterialSweep) {
                 bestScore = bestEvalAfterMaterialSweep.score;
                 bestEval = bestEvalAfterMaterialSweep;
-                if (!bestEvalBeforeMaterialSweep || compareEval(materialEvalWithSnapshot, bestEvalBeforeMaterialSweep)) {
+                if (!bestEvalBeforeMaterialSweep || compareEval(sweep.bestEval, bestEvalBeforeMaterialSweep)) {
                   bestX = currentX.slice();
                   bestScoreXSnapshot = currentX.slice();
                 }
@@ -14480,6 +14446,27 @@ export async function runOptimizationMVP(options = {}) {
         }
       }
 
+      if (catVars.length > 0 && hasHeavyAsyncRequirementOperands && !shouldStopKKT() && completedIterations > 0) {
+        applyXToDesignState(bestScoreXSnapshot);
+        const sweep = await sweepMaterials({
+          evalState: evaluateGlassAtBest,
+          commitTrial: ({glassX, ...result}) => {
+            applyXToDesignState(glassX);
+            bestScoreXSnapshot = glassX.slice();
+            bestX = glassX.slice();
+            const candidate = snapshotAppliedDesign(result);
+            recordEval(candidate);
+            return candidate;
+          },
+          iter: completedIterations,
+          bestEval: getBestScoreEvalSoFar()
+        });
+        if (sweep.changed) {
+          bestEval = getBestScoreEvalSoFar();
+          bestScore = bestEval.score;
+        }
+      }
+
       const totalImprovement = initialScore - bestScore;
       const improvementPercent = (totalImprovement / Math.max(1e-10, initialScore)) * 100;
       const t1 = nowMs();
@@ -14513,7 +14500,7 @@ export async function runOptimizationMVP(options = {}) {
           before: initialScore,
           best: stoppedBestScore,
           iterations: completedIterations,
-          variables: vars.length,
+          variables: vars.length + catVars.length,
           method: constrainedMethod,
           feasible: stoppedFinalEval?.feasible ?? false,
           violationScore: Number.isFinite(stoppedFinalEval?.violationScore) ? stoppedFinalEval.violationScore : stoppedBestScore,
@@ -14571,7 +14558,7 @@ export async function runOptimizationMVP(options = {}) {
       if (shouldTryCdFallback) {
         console.warn(`[${constrainedLabel}] Improvement is insufficient. Keeping constrained optimizer result.`, {
           iterations: kktNoImproveFallbackIterations,
-          variables: vars.length,
+          variables: vars.length + catVars.length,
           relativeImprove: kktRelativeImprove,
           fallbackEnabled: !disableKktNoImproveFallback,
         });
@@ -14589,6 +14576,7 @@ export async function runOptimizationMVP(options = {}) {
             ? bestScoreXSnapshot
             : bestX;
           const strictBaseEval = await evalSQPAtXStrict(strictTargetX);
+          captureResiduals('strictConditions', strictBaseEval);
           strictFinalCompositeEval = kktEvaluationToComposite(strictBaseEval);
           strictValidation = {
             executed: true,
@@ -14662,7 +14650,7 @@ export async function runOptimizationMVP(options = {}) {
         before: initialScore,
         best: finalBestScore,
         iterations: completedIterations,
-        variables: vars.length,
+        variables: vars.length + catVars.length,
         method: constrainedMethod,
         feasible: finalFeasible,
         violationScore: finalViolationScore,
@@ -14690,7 +14678,7 @@ export async function runOptimizationMVP(options = {}) {
           before: initialScore,
           best: stoppedBestScore,
           iterations: completedIterations,
-          variables: vars.length,
+          variables: vars.length + catVars.length,
           method: constrainedMethod,
           feasible: stoppedFinalEval?.feasible ?? false,
           violationScore: Number.isFinite(stoppedFinalEval?.violationScore) ? stoppedFinalEval.violationScore : stoppedBestScore,
@@ -14753,16 +14741,9 @@ export async function runOptimizationMVP(options = {}) {
       if (shouldStop && shouldStop()) break;
       completed0 = iter;
 
-      const sweep = await runCategoricalMaterialSweep({
-        activeCfg,
-        systemConfig,
-        jointState,
-        categoricalVars: catVars,
+      const sweep = await sweepMaterials({
         evalState: evalStateCD,
-        onProgress,
-        shouldStop,
         iter,
-        multiScenario,
         bestEval: getBestEvalSoFar() || before0Eval
       });
       if (sweep && sweep.bestEval) {
@@ -14812,7 +14793,7 @@ export async function runOptimizationMVP(options = {}) {
       before: before0,
       best: best0,
       iterations: completed0,
-      variables: 0,
+      variables: catVars.length,
       method: 'cd',
       feasible: finalEval ? finalEval.feasible : true,
       violationScore: finalEval ? finalEval.violationScore : 0,
@@ -14849,7 +14830,7 @@ export async function runOptimizationMVP(options = {}) {
       before,
       best,
       iterations: 0,
-      variables: vars.length,
+      variables: vars.length + catVars.length,
       method: 'cd',
       feasible: finalEval ? finalEval.feasible : true,
       violationScore: finalEval ? finalEval.violationScore : 0,
@@ -14876,16 +14857,9 @@ export async function runOptimizationMVP(options = {}) {
 
     // Discrete sweep for Material variables (if any)
     if (catVars && catVars.length > 0) {
-      const sweep = await runCategoricalMaterialSweep({
-        activeCfg,
-        systemConfig,
-        jointState,
-        categoricalVars: catVars,
+      const sweep = await sweepMaterials({
         evalState: evalStateCD,
-        onProgress,
-        shouldStop,
         iter,
-        multiScenario,
         bestEval: getBestEvalSoFar() || beforeEval
       });
       if (sweep && sweep.changed && sweep.bestEval) {
@@ -15104,7 +15078,7 @@ export async function runOptimizationMVP(options = {}) {
     before,
     best: finalBestScore,
     iterations: completedIterations,
-    variables: vars.length,
+    variables: vars.length + catVars.length,
     method: 'cd',
     feasible: finalFeasible,
     violationScore: finalViolationScore,

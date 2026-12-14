@@ -44,7 +44,8 @@ test('Qcon optimization completes in local Edge without losing its run inputs', 
 
   await page.getByRole('menubar').getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.frameLocator('iframe[data-coopt-window="settings"]');
-  const workerSetting = settings.getByRole('combobox', { name: 'MTF, spot and optimization' });
+  await settings.getByRole('tab', { name: 'Calculations' }).click();
+  const workerSetting = settings.getByRole('combobox', { name: 'MTF, PSF, spot and optimization' });
   await expect(workerSetting).toHaveValue('auto');
   await workerSetting.selectOption(workerMode);
 
@@ -88,7 +89,7 @@ test('Qcon optimization completes in local Edge without losing its run inputs', 
   await expect(body).toContainText(/Variables\s*6/);
   await expect(body).toContainText(/Requirements\s*3/);
 
-  await expect(optimizer.getByRole('combobox', { name: /Web Workers|MTF, spot and optimization/ })).toHaveCount(0);
+  await expect(optimizer.getByRole('combobox', { name: /Web Workers|MTF, PSF, spot and optimization/ })).toHaveCount(0);
   // Pin the sampling for the reference score even if the UI default changes.
   await optimizer.locator('select[data-coopt-optimize-grid]').selectOption('8');
   const numericInputs = optimizer.locator('input[type="number"]');
@@ -187,6 +188,7 @@ test('Qcon optimization completes in local Edge without losing its run inputs', 
     expect(mtfWorkerUrls.length).toBe(measurement.profile.counts.kktMtfWorkerPoolWorkers);
   }
   if (workerMode === 'off') expect(postRunWorkers.created).toBe(0);
+  await optimizer.getByText('Run details', { exact: true }).click();
   await expect(optimizer.getByText('Last run time', { exact: true })).toBeVisible();
   expect(postRunWorkers.live).toBe(0);
   expect(postRunWorkers.terminated).toBe(postRunWorkers.created);
@@ -200,11 +202,37 @@ test('Qcon optimization completes in local Edge without losing its run inputs', 
   for (let index = 1; index < consoleScores.length; index++) {
     expect(consoleScores[index].score).toBeLessThan(consoleScores[index - 1].score);
   }
-  // Same initial score with the saved pre-migration TS optimizer and Rust
-  // on this 8x8 Qcon fixture. The cached JSON operands are not the runtime baseline.
-  expect(consoleScores[0].score).toBeCloseTo(1445.1392, 3);
+  // Three operands expand to 33 spot and 2 × 11 polychromatic MTF
+  // conditions. Check the former worst-per-operand score separately.
+  const checkConditions = (items: {operand: string; wavelength: string; field: string; residual: number}[], score: number) => {
+    expect(items).toHaveLength(55);
+    const residuals = new Map(items.map(row => [
+      [row.operand, row.field, row.wavelength].join('/'), row.residual,
+    ]));
+    expect(residuals.size).toBe(55);
+    let sum = 0, worst = 0;
+    for (const operand of ['SPOT_SIZE_RECT', 'MTFT', 'MTFS']) {
+      let maximum = 0;
+      for (let field = 1; field <= 11; field++) {
+        for (const line of operand === 'SPOT_SIZE_RECT' ? ['1', '2', '3'] : ['ALL_WEIGHTED']) {
+          const residual = residuals.get([operand, field, line].join('/'))!;
+          expect(Number.isFinite(residual)).toBe(true);
+          maximum = Math.max(maximum, Math.abs(residual));
+          sum += Math.abs(residual);
+        }
+      }
+      worst += maximum;
+    }
+    expect(sum).toBeCloseTo(score, 3);
+    return worst;
+  };
+  expect(checkConditions(measurement.profile.initialConditions, consoleScores[0].score)).toBeCloseTo(1445.1392, 3);
+  expect(consoleScores[0].score).toBeCloseTo(16564.6006, 3);
   expect(measurement.profile?.counts?.rustIterations).toBe(measurement.profile?.counts?.kktIterCount);
   expect(measurement.profile?.counts?.rustFdColumns).toBeGreaterThan(0);
+  expect(measurement.profile.counts.wasmTransferJobs).toBeGreaterThanOrEqual(11);
+  expect(measurement.profile.counts.kktMtfBatchJobs).toBe(measurement.profile.counts.wasmTransferJobs);
+  expect(measurement.profile.counts.kktMtfBatchMs).toBeGreaterThan(0);
   expect(measurement.profile?.counts?.rustTrialChecks).toBeGreaterThan(0);
   // A successful score alone cannot detect a swallowed write failure.
   expect(measurement.profile?.counts?.kktDesignWrites).toBeGreaterThan(0);
@@ -218,7 +246,10 @@ test('Qcon optimization completes in local Edge without losing its run inputs', 
   expect(coefficients).toHaveLength(6);
   expect(coefficients.every((c: unknown) => c !== '' && c != null && Number.isFinite(Number(c)))).toBe(true);
   expect(coefficients.some((c: unknown) => Number(c) !== 0)).toBe(true);
-  expect(measurement.score).toBeLessThan(requestedIterations >= 5 ? 100 : requestedIterations >= 2 ? 400 : 850);
+  const finalWorst = checkConditions(measurement.profile.strictConditions, measurement.score);
+  // Baselines from the full-condition implementation before chief-only aiming.
+  expect(measurement.score).toBeLessThan(requestedIterations >= 5 ? 908.46 : requestedIterations >= 2 ? 3130.05 : 3146.25);
+  expect(finalWorst).toBeLessThan(requestedIterations >= 5 ? 100 : requestedIterations >= 2 ? 401.46 : 850);
   expect(measurement.spot?.preparedGenerationMs).toBeLessThan(1_000);
   expect(measurement.profile?.totalMs).toBeLessThan(requestedIterations * 16_000);
   expect(wallMs).toBeLessThan(requestedIterations * 18_000 + 15_000);
@@ -298,17 +329,18 @@ test('Stop interrupts a live KKT evaluation and the next run can finish', async 
   const stop = panel.getByRole('button', { name: 'Stop', exact: true });
   const status = panel.locator('.optimize-progress-status');
   const limit = panel.getByLabel('Max iterations', { exact: true });
+  await panel.getByText('Run details', { exact: true }).click();
   await limit.fill('24');
   await run.click();
   await expect(panel.locator('dd').filter({ hasText: /^Evaluation [1-9]\d*$/ })).toBeVisible({ timeout: 45_000 });
   await stop.click({ timeout: 5_000 });
-  await expect(status).toHaveText('stopped', { timeout: 5_000 });
+  await expect(status).toHaveText('Stopped', { timeout: 5_000 });
   await expect(run).toBeEnabled();
   await expect(stop).toBeDisabled();
 
   await limit.fill('1');
   await run.click();
-  await expect(status).toHaveText('done', { timeout: 60_000 });
+  await expect(status).toHaveText('Done', { timeout: 60_000 });
   await expect(panel.locator('.optimize-progress-percent')).toHaveText('100%');
   await expectFixedStop(page);
 });

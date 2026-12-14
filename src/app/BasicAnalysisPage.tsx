@@ -1,8 +1,12 @@
+import { AnalysisRunButton } from './AnalysisRunButton';
+import { AnalysisOptions } from './AnalysisOptions';
+import { ExecutionPanel } from './ExecutionPanel';
+import { computationFailed, currentExecution } from '../shared/execution';
 import { analysisCaption, analysisProgress } from '../shared/analysis-language';
 import { useRayCount, useSamplingDefault, fanGridOptions } from './AnalysisSamplingDefaults';
 import { spotDot, spotFieldTitle } from '../shared/spot-chart';
 import { wavelengthColor } from '../shared/spectral-color';
-import { trackAnalysisRun } from '../shared/analysis-result';
+import { recordAnalysisResult, trackAnalysisRun } from '../shared/analysis-result';
 import { primaryTraceRows } from '../../data/optical-subsystems';
 import { uiText } from '../shared/ui-language';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -247,9 +251,11 @@ async function renderThroughFocusSpot(options: ThroughFocusSpotOptions): Promise
       objectRows,
       defocusMm: shiftMm,
     }));
+    currentExecution()?.response('Spot tracing', result);
+    recordAnalysisResult('through-focus-spot', { ...result, defocusMm: shiftMm });
     const stats = Array.isArray(result?.seriesStats) ? result.seriesStats : [];
     stats.forEach((stat: any) => traceStats.push({
-      backend: String(result?.backend || 'native-rust-raytrace'),
+      backend: String(result?.backend || 'unknown'),
       defocusMm: shiftMm,
       label: String(stat?.label || ''),
       attemptedRays: Number(stat?.attemptedRays || 0),
@@ -466,7 +472,9 @@ async function renderNativeSpotDiagram(options: {
     onProgress,
   }));
   const series = Array.isArray(result?.series) ? result.series : [];
-  if (!series.length) throw new Error('Native Rust Spot result is empty');
+  if (!series.length) throw new Error('Spot result is empty');
+  currentExecution()?.response('Spot tracing', result);
+  recordAnalysisResult('spot-diagram', result);
 
   const wavelengthLabel = (item: any) => {
     const wavelength = Number(item?.wavelengthUm);
@@ -725,6 +733,8 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
           }));
           setProgress(80);
           setProgressText('Rendering...');
+          currentExecution()?.response('Spherical aberration', precomputedAberrationData);
+          recordAnalysisResult('spherical-aberration', precomputedAberrationData);
           await Promise.resolve(renderer.fn({ containerElement, onProgress: reportProgress, precomputedAberrationData }));
         } else {
           await Promise.resolve(renderer.fn({ containerElement, onProgress: reportProgress, rayCount, referenceFocusMode }));
@@ -739,11 +749,11 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
           ringCount: Math.round(clampNumber(lateralRingCount, 30, 1, 99)),
           chiefRayDefinition: lateralChiefRay,
           smoothingAdjacentPoints: Math.round(clampNumber(lateralSmoothN, 0, 0, 50)),
-          onProgress: reportProgress,
+          onKernel: currentExecution()?.response, onProgress: reportProgress,
         }));
       } else if (type === 'integrated-aberration') {
         const { fn } = await waitForAnalysisFunction('showIntegratedAberrationDiagram');
-        await Promise.resolve(fn({ containerElement, onProgress: reportProgress, useActiveConfigSnapshot: true, rayCount: integratedRays && integratedRays >= 9 ? integratedRays : undefined, pointCount: integratedFields ?? undefined }));
+        await Promise.resolve(fn({ containerElement, onKernel: currentExecution()?.response, onProgress: reportProgress, useActiveConfigSnapshot: true, rayCount: integratedRays && integratedRays >= 9 ? integratedRays : undefined, pointCount: integratedFields ?? undefined }));
       } else if (type === 'transverse-aberration') {
         const { fn } = await waitForAnalysisFunction('showTransverseAberrationDiagram');
         const profileTransverse = (() => {
@@ -760,7 +770,7 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
         await Promise.resolve(fn({
           rayCount: Math.round(clampNumber(transverseRayCount, 21, 9)),
           containerElement,
-          onProgress: reportProgress,
+          onKernel: currentExecution()?.response, onProgress: reportProgress,
           profileTransverse,
         }));
       } else if (type === 'opd-fan') {
@@ -770,7 +780,7 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
         try {
           localStorage.setItem('coopt.opdFan.scaleWaves', String(aberrationScaleWaves));
         } catch (_) {}
-        await Promise.resolve(fn({ containerElement, gridSize, aberrationScaleWaves, onProgress: reportProgress }));
+        await Promise.resolve(fn({ containerElement, gridSize, aberrationScaleWaves, onKernel: currentExecution()?.response, onProgress: reportProgress }));
       } else if (type === 'through-focus-spot') {
         const defocusMagnitude = Math.abs(Number(throughFocusDefocus) || 0.5);
         const host = getBestRowsHost();
@@ -791,6 +801,7 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
       setProgress(100);
       setProgressText('Done');
     } catch (caught: any) {
+      computationFailed(caught);
       setProgress(100);
       setProgressText('Failed');
       setError(String(caught?.message || caught || 'Analysis failed'));
@@ -836,13 +847,13 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
     if (commandView || autoRunDoneRef.current || type === 'through-focus-spot') return;
     if (type === 'spot-diagram' && !surfaceId) return;
     autoRunDoneRef.current = true;
-    const timer = window.setTimeout(() => { void runAnalysis(); }, 0);
+    const timer = window.setTimeout(() => { trackAnalysisRun(() => runAnalysis()); }, 0);
     return () => window.clearTimeout(timer);
   }, [runAnalysis, surfaceId, type]);
 
   useEffect(() => {
     if (type !== 'opd-fan') return;
-    const rerun = () => { void runAnalysis(); };
+    const rerun = () => { trackAnalysisRun(() => runAnalysis()); };
     for (const host of getWindowCandidates()) {
       try { host.addEventListener?.('coopt:primary-wavelength-updated', rerun); } catch (_) {}
     }
@@ -853,7 +864,6 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
     };
   }, [runAnalysis, type]);
 
-  const actionLabel = uiText(busy ? 'Calculating…' : 'Show');
   const actionTitle = type === 'spot-diagram'
     ? 'Show spot diagram'
     : type === 'magnification-chromatic-aberration'
@@ -891,53 +901,53 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
                   {surfaceOptions.map((option) => <option key={`${option.surfaceId}-${option.rowIndex ?? ''}`} value={option.surfaceId}>{analysisCaption(option.label)}</option>)}
                 </select>
               </label>
-              <details className="analysis-window-options"><summary>{uiText("Options")}</summary><div className="analysis-window-options__panel">
+              <AnalysisOptions>
                 <AnalysisRayCountField value={spotRayCount} onValueChange={(value) => setSpotRayCount(Number(value))} />
                 <label className="analysis-window-field"><span>{uiText("Rings")}</span><select value={spotRingCount} onChange={(event) => setSpotRingCount(Number(event.target.value))}>{RING_OPTIONS.map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
                 <label className="analysis-window-field"><span>{uiText("Pupil pattern")}</span><select value={spotPattern} onChange={(event) => setSpotPattern(event.target.value as 'annular' | 'grid')}><option value="annular">{uiText("Annular")}</option><option value="grid">{uiText("Rectangle")}</option></select></label>
-              </div></details>
+              </AnalysisOptions>
             </>
           ) : null}
 
           {type === 'spherical-aberration' ? (
             <>
-              <details className="analysis-window-options"><summary>{uiText("Options")}</summary><div className="analysis-window-options__panel">
+              <AnalysisOptions>
                 <AnalysisRayCountField value={sphericalRayCount} onValueChange={(value) => setSphericalRayCount(Number(value))} />
                 <label className="analysis-window-field"><span>{uiText("Reference focus")}</span><select value={referenceFocusMode} onChange={(event) => setReferenceFocusMode(event.target.value as any)}><option value="primary-paraxial">{uiText("Primary paraxial")}</option><option value="current-paraxial">{uiText("Current paraxial")}</option><option value="chief-ray">{uiText("Chief ray")}</option></select></label>
                 <span className="analysis-window-status">{uiText("(Always normalized by stop diameter)")}</span>
-              </div></details>
+              </AnalysisOptions>
             </>
           ) : null}
 
           {type === 'magnification-chromatic-aberration' ? (
             <>
               <label className="analysis-window-field"><span>{uiText("Lateral displacement (+/- mm)")}</span><input type="number" min={0} step={0.01} value={lateralRange} onChange={(event) => setLateralRange(Number(event.target.value))} /></label>
-              <details className="analysis-window-options"><summary>{uiText("Options")}</summary><div className="analysis-window-options__panel">
+              <AnalysisOptions>
                 <AnalysisRayCountField value={lateralRayCount} onValueChange={(value) => setLateralRayCount(Number(value))} />
                 <label className="analysis-window-field"><span>{uiText("Field samples")}</span><input type="number" min={2} max={201} step={1} value={lateralPointCount} onChange={(event) => setLateralPointCount(Number(event.target.value))} /></label>
                 <label className="analysis-window-field"><span>{uiText("Rings")}</span><input type="number" min={1} max={99} step={1} value={lateralRingCount} onChange={(event) => setLateralRingCount(Number(event.target.value))} /></label>
                 <label className="analysis-window-field"><span>{uiText("Chief ray")}</span><select value={lateralChiefRay} onChange={(event) => setLateralChiefRay(event.target.value as any)}><option value="stop-center">{uiText("Stop center")}</option><option value="beam-centroid">{uiText("Beam centroid")}</option></select></label>
                 <label className="analysis-window-field"><span>{uiText("Smooth N")}</span><input type="number" min={0} max={50} step={1} value={lateralSmoothN} onChange={(event) => setLateralSmoothN(Number(event.target.value))} /></label>
-              </div></details>
+              </AnalysisOptions>
             </>
           ) : null}
 
           {type === 'transverse-aberration' ? (
             <>
-              <details className="analysis-window-options"><summary>{uiText("Options")}</summary><div className="analysis-window-options__panel">
+              <AnalysisOptions>
                 <AnalysisRayCountField value={transverseRayCount} min={9} onValueChange={(value) => setTransverseRayCount(Number(value))} />
                 <span className="analysis-window-status">{uiText("(Always normalized by stop diameter)")}</span>
-              </div></details>
+              </AnalysisOptions>
             </>
           ) : null}
 
           {type === 'opd-fan' ? (
             <>
-              <details className="analysis-window-options"><summary>{uiText("Options")}</summary><div className="analysis-window-options__panel">
+              <AnalysisOptions>
                 <AnalysisGridSamplingField value={opdFanGridSize} options={fanGridOptions} onValueChange={(value) => setOpdFanGridSize(Number(value))} />
                 <label className="analysis-window-field"><span>{uiText("Aberration scale (± waves)")}</span><input type="number" min={0.001} step={0.01} value={opdFanScale} onChange={(event) => setOpdFanScale(Number(event.target.value))} /></label>
                 <span className="analysis-window-status">{uiText("Entrance pupil / image-point reference sphere / raw OPD")}</span>
-              </div></details>
+              </AnalysisOptions>
             </>
           ) : null}
 
@@ -945,18 +955,20 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
             <>
               <label className="analysis-window-field"><span>{uiText("Wavelength")}</span><select value={throughFocusWavelength} onChange={(event) => setThroughFocusWavelength(event.target.value as 'all' | 'primary')}><option value="all">{uiText("All")}</option><option value="primary">{uiText("Primary")}</option></select></label>
               <label className="analysis-window-field"><span>{uiText("Defocus ±mm")}</span><input type="number" min={0} step={0.001} value={throughFocusDefocus} onChange={(event) => setThroughFocusDefocus(Number(event.target.value))} /></label>
-              <details className="analysis-window-options"><summary>{uiText("Options")}</summary><div className="analysis-window-options__panel">
+              <AnalysisOptions>
                 <AnalysisRayCountField value={throughFocusRayCount} onValueChange={(value) => setThroughFocusRayCount(Number(value))} />
                 <label className="analysis-window-field"><span>{uiText("Rings")}</span><select value={throughFocusRingCount} onChange={(event) => setThroughFocusRingCount(Number(event.target.value))}>{RING_OPTIONS.map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
                 <label className="analysis-window-field"><span>{uiText("Pupil pattern")}</span><select value={throughFocusPattern} onChange={(event) => setThroughFocusPattern(event.target.value as 'annular' | 'grid')}><option value="annular">{uiText("Annular")}</option><option value="grid">{uiText("Rectangle")}</option></select></label>
                 <label className="analysis-window-field"><span>{uiText("Steps")}</span><input type="number" min={3} max={61} step={1} value={throughFocusSteps} onChange={(event) => setThroughFocusSteps(Number(event.target.value))} /></label>
                 <label className="analysis-window-field"><span>{uiText("Scale (µm)")}</span><input type="number" min={1} step={1} value={throughFocusScale} onChange={(event) => setThroughFocusScale(Number(event.target.value))} /></label>
-              </div></details>
+              </AnalysisOptions>
             </>
           ) : null}
 
-          <button className="analysis-window-primary-action" type="button" title={actionTitle && uiText(actionTitle)} data-coopt-action="calculate" onClick={() => trackAnalysisRun(runAnalysis())} disabled={busy || (type === 'spot-diagram' && !selectedSurface)}>{actionLabel}</button>
+          <AnalysisRunButton busy={busy} title={actionTitle && uiText(actionTitle)} run={runAnalysis}
+            disabled={type === 'spot-diagram' && !selectedSurface} />
         </div>
+        <ExecutionPanel />
       {(busy || !!progressText) ? <ProgressBar value={progress} text={progressText || 'Working...'} /> : null}
       <div className="analysis-window-result">
         {error ? <div className="analysis-window-error">{uiText(error)}</div> : null}

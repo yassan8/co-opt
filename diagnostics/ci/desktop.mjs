@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { verifyExecution } from './workspace-cases.mjs';
+import { prepareWebPsfReferences } from './psf-web-reference.mjs';
+import { verifyPhysicalMtf } from './physical-mtf-parity.mjs';
+import { spawnSync, execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { build } from 'esbuild';
+import { spotRequests, verifySpotKernels } from './spot-parity.mjs';
 import { inputs, waveCases, verifyWave, verifyMtf, finiteClose } from './references.mjs';
 
 const html = readFileSync('dist-desktop/index.html', 'utf8');
@@ -12,7 +16,27 @@ for (const asset of ['vendor/tabulator.min.js','vendor/tabulator.min.css','vendo
 }
 const dir = resolve('.tmp/desktop-verification');
 mkdirSync(dir, { recursive: true });
-const probe = { ...inputs(), waves: waveCases.map(row => row.conditions) };
+const full = process.env.COOPT_DESKTOP_OPT_FULL === '1';
+execFileSync(process.execPath,['--import','tsx','diagnostics/web-commands-fixture.mjs',dir],{windowsHide:true});
+const workspaceCases = {
+  singlet: JSON.parse(readFileSync(dir+'/singlet.json','utf8')),
+  interferometer: JSON.parse(readFileSync('Examples/Michelson_Interferometer.json','utf8')),
+};
+// Fixed n selects the path that used to return only separate curves on Desktop.
+const constantIndex=structuredClone(workspaceCases.singlet);
+const glass=constantIndex.configurations.configurations[0].opticalSubsystems[0].rows[1];
+assert.equal(glass.material,'N-BK7');
+glass.material='1.5168';
+// The wide setting exercises a pupil edge at 18.38805 mm image height.
+const mtfModels = {
+  constantIndex,
+  wide: JSON.parse(readFileSync('Examples/WO2023090050A1_NIKKOR_Z_28-400mm_f4-8_VR_Estimated.json','utf8')),
+};
+const probe = { ...inputs(), spotRequests, workspace:{...workspaceCases,mtfModels}, waves: waveCases.map(row => row.conditions), optimizer: {
+  triplet: JSON.parse(readFileSync('Examples/Cooke Triplet Start.json', 'utf8')),
+  iterations: full ? 10 : 2, grid: full ? 32 : 8,
+} };
+probe.workspace.stopped = await prepareWebPsfReferences(dir,probe.optimizer.triplet,workspaceCases.singlet,full);
 await build({
   stdin: {
     contents: "import { verify } from './diagnostics/ci/desktop-probe.mjs'; verify(" + JSON.stringify(probe) + ");",
@@ -21,9 +45,12 @@ await build({
   bundle: true, platform: 'browser', target: 'es2020', outfile: dir + '/probe.js',
 });
 
+const requested = process.env.COOPT_GPU;
+const expectedGpu = requested==='cufft' ? 'cuda-cufft' : requested==='cubecl' ? 'cubecl-cuda' : undefined;
+const features = expectedGpu ? 'tauri/custom-protocol,cuda,cubecl-cuda' : 'tauri/custom-protocol';
 const cargo = spawnSync('cargo', [
   'build', '--release', '--locked', '--manifest-path', 'src-tauri/Cargo.toml',
-  '--features', 'tauri/custom-protocol', '--example', 'verify_desktop',
+  '--features', features, '--example', 'verify_desktop',
 ], { stdio: 'inherit', env: { ...process.env, COOPT_TAURI_TEST_MANIFEST: '1' } });
 assert.ifError(cargo.error);
 assert.equal(cargo.status, 0, 'Desktop verification build failed');
@@ -31,19 +58,69 @@ const win = process.platform === 'win32';
 const program = resolve(process.env.CARGO_TARGET_DIR || 'src-tauri/target',
   'release/examples/verify_desktop' + (win ? '.exe' : ''));
 const child = spawnSync(program, [], {
-  windowsHide: true, encoding: 'utf8', timeout: 200000, maxBuffer: 4 * 1024 ** 2,
+  stdio: ['ignore','pipe','inherit'],
+  windowsHide: true, encoding: 'utf8', timeout: full ? 640000 : 440000, maxBuffer: 4 * 1024 ** 2,
   env: { ...process.env, ...(win && {
     WEBVIEW2_USER_DATA_FOLDER: dir + '/profile', APPDATA: dir + '/roaming', LOCALAPPDATA: dir + '/local',
   }) },
 });
 assert.ifError(child.error);
-if (child.stderr) process.stderr.write(child.stderr);
 assert.equal(child.status, 0, 'WebView process failed');
 const key = 'COOPT_DESKTOP_RESULT=';
 const results = child.stdout.split(/\r?\n/).filter(line => line.startsWith(key));
 assert.equal(results.length, 1, 'Expected one result from the bundled WebView');
-const { error, native, mtf, waves } = JSON.parse(results[0].slice(key.length));
+const { error, native, mtf, waves, optimizer, spots, profiles, workspace } = JSON.parse(results[0].slice(key.length));
 assert.ok(!error, error);
+assert.equal(profiles.length,full ? 81 : 6);
+assert.ok(profiles.every(p=>p.pass));
+for (const p of profiles) {
+  assert.equal(p.accelerator, p.method==='coherent-fft' ? expectedGpu : undefined, 'Wrong FFT execution path: '+JSON.stringify(p));
+}
+assert.ok(profiles.some(p=>p.method==='coherent-fft') && profiles.some(p=>p.method==='hybrid-geometric'));
+console.log(JSON.stringify({spectralPsf:{
+  frames:profiles.length, accelerator:expectedGpu??'cpu', gpuFrames:profiles.filter(p=>p.accelerator).length,
+  samples:profiles.reduce((sum,p)=>sum+p.samples,0),
+  maxIntensityDelta:Math.max(...profiles.map(p=>p.maxPixel)),
+  maxFwhmDeltaUm:Math.max(...profiles.map(p=>p.widthUm)),
+  maxOpdRmsDeltaUm:Math.max(...profiles.map(p=>p.opdRmsUm)),
+  maxWorkers:Math.max(...profiles.map(p=>p.workers)),
+}}));
+finiteClose(workspace.efl,49.2129957616001,1e-8,'Desktop singlet EFL (mm)');
+assert.ok(workspace.checks.length>=23);
+assert.equal(new Set(workspace.checks.map(check=>check.name)).size,workspace.checks.length);
+const { physicalMtf, ...summary } = workspace;
+const parity = await verifyPhysicalMtf({singlet:workspaceCases.singlet,...mtfModels},physicalMtf);
+console.log(JSON.stringify({workspace:summary,physicalMtf:parity}));
+console.log(JSON.stringify({ optimizer, spotKernels: verifySpotKernels(spots) }));
+verifyExecution('optimize',{execution:optimizer.execution,text:optimizer.label});
+assert.ok(optimizer.execution.nativeRust && optimizer.execution.rustWasm===false && optimizer.execution.rayon);
+assert.ok(!optimizer.profile.engines.includes('WASM') && optimizer.profile.nativeSolves>0);
+for(const check of workspace.checks) {
+  assert.ok(check.execution.nativeRust && check.execution.rustWasm===false,
+    check.name+' must complete with Native Rust and no WASM steps');
+}
+for(const check of workspace.checks.filter(c=>c.name==='psf' || c.name==='multi-field-psf')) {
+  const stages=check.execution.steps.filter(s=>['PSF','Detector','Wavefront (OPD)'].includes(s.stage));
+  assert.ok(stages.every(s=>s.engine==='native-rust' && s.rayonWorkersObserved>0),
+    check.name+' did not use the native spectrum on Desktop');
+}
+assert.deepEqual(optimizer.before, ['main']);
+assert.deepEqual(optimizer.after, optimizer.before, 'optimization opened a native window');
+assert.equal(optimizer.renderFrames, 0);
+assert.ok(optimizer.accepted > 0);
+assert.equal(optimizer.device, 'CPU');
+assert.equal(optimizer.cuda, 'false');
+assert.equal(optimizer.profile.device, optimizer.device);
+assert.equal(optimizer.profile.cudaUsed, false);
+assert.ok(optimizer.profile.adJacobianCalls > 0, 'Cooke KKT-SQP did not consume an AD Jacobian');
+assert.ok(optimizer.profile.nativeSpotBatches > 0 && optimizer.profile.nativeRayonBatches > 0);
+if (full) {
+  const {adSpotRows, fdSpotRows, adJacobianCalls, mixedJacobians} = optimizer.profile;
+  assert.ok(adSpotRows > 0 && fdSpotRows > 0 && mixedJacobians > 0);
+  assert.equal(adSpotRows + fdSpotRows, 24 * adJacobianCalls);
+}
+assert.ok(optimizer.profile.rayonWorkers >= 1 && optimizer.profile.rayonWorkers <= 8);
+assert.equal(optimizer.profile.workerSpotColumns, 0, 'Desktop unexpectedly ran spot FD jobs on Web workers');
 assert.equal(native.backend, 'native-rust-mtf-map');
 assert.deepEqual(native.sampledFrequenciesLpmm, [0, 25, 50]);
 for (const [i, sag] of [1, Math.SQRT1_2, 0].entries()) {

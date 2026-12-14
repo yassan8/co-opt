@@ -51,6 +51,65 @@ async function evaluate(page:Page) {
   });
 }
 
+test('lateral color uses the glass spectrum and distinguishes an unpowered start from corrected color', async ({page}) => {
+  const design = expandedTriplet();
+  design.systemRequirements = ['TOT_TCA','TOT_LCA','LCA_RMS_UM'].map((operand,i) => ({
+    id:i+1, operand, configId:'1', enabled:true, op:'=', target:0, tol:0, weight:1,
+    fieldScope:'DEFAULT', wavelengthScope:'DEFAULT',
+  }));
+  page.on('dialog', d => d.accept());
+  await page.goto('./', {waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>window.getWASMSystem?.()?.isWASMReady && typeof window.__loadAllDataObjectIntoApp === 'function');
+  await load(page,design);
+  const nav = page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
+  if (await nav.isVisible()) await nav.click();
+  await page.locator('.win-tree-leaf').filter({hasText:/^設計要件$/}).click();
+  await page.waitForFunction(()=>(window as any).systemRequirementsEditor?.getData()[0]?.operand==='TOT_TCA');
+  const current = page.getByRole('gridcell',{name:/^\d+ 現在値$/});
+  await evaluate(page);
+  const score = page.getByRole('gridcell',{name:'1 評価値',exact:true});
+  await expect(current.first()).toHaveText('FAIL');
+  await expect(score).toHaveText('');
+
+  // The start file overrides the six powered radii with zero. Restore the
+  // stored prescription in memory, keeping all three real catalog glasses.
+  const config = design.configurations.configurations[0];
+  for (const row of config.opticalSubsystems[0].rows) {
+    const radius = row.configurationLensValues?.[':radius'];
+    if (radius) row.radius = radius.override = radius.common;
+  }
+  await load(page,design);
+  const {rows} = await evaluate(page);
+  const comparison = await page.evaluate(() => {
+    const w = window as any;
+    const [op] = w.systemRequirementsEditor.getData();
+    return ['TCA','LCA'].map(key => w.meritFunctionEditor.calculateSeidelTotal(op,w.tableOpticalSystem.getData(),key));
+  });
+  for (const [i,expected] of comparison.entries()) {
+    expect(Math.abs(expected)).toBeGreaterThan(1e-7);
+    expect(rows[i].current).toBeCloseTo(expected,9);
+    await expect(current.nth(i)).toHaveText(expected.toFixed(6));
+  }
+  const error = Math.abs(rows[0].current);
+  await expect(score).toHaveText(error.toFixed(6));
+  expect(rows[2].current).toBeGreaterThan(0.01);
+  expect(rows[2].status).toBe('NG');
+
+  design.systemRequirements[0].weight = 1e-6;
+  await load(page,design);
+  await evaluate(page);
+  await expect(score).toHaveText((error * 1e-6).toExponential(3));
+
+  const primary = design.source.filter((line:any) => line.primary);
+  expect(primary).toHaveLength(1);
+  design.source = config.sourceSets[0].rows = primary;
+  await load(page,design);
+  const mono = await evaluate(page);
+  expect(mono.rows.map((r:any) => r.current)).toEqual([0,0,0]);
+  await expect(current.first()).toHaveText('0.000000');
+  await expect(score).toHaveText('0.000000');
+});
+
 test('transverse RMS preserves the order of 8 fields and 3 wavelengths in workers',async({page}) => {
   await start(page);
   const powered = structuredClone(model);
@@ -139,7 +198,7 @@ for (const method of ['kkt-sqp','kkt']) test(method+' gives the same design for 
       await expect(frame.locator('input[type=number]').first()).toHaveValue('10');
       if(method==='kkt') await frame.locator('.optimize-progress-field select').first().selectOption('kkt');
       await frame.locator('button[data-coopt-action=calculate]').press('Enter');
-      await expect(frame.locator('.optimize-progress-status')).toHaveText(/done/i,{timeout:125000});
+      await expect(frame.locator('.optimize-progress-status')).toHaveText('完了',{timeout:125000});
       const score=Number((await frame.locator('body').innerText()).match(/評価値\s*([0-9.]+)/)?.[1]);
       const saved=await exportProject(page);
       const tag=grouped?'grouped':'separate';

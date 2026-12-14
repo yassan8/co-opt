@@ -1,3 +1,5 @@
+import { PhoneLensSheet } from './PhoneLensSheet';
+import { usePhoneLayout } from '../../app/PhoneLayout';
 import {getAllGlassDatabases,catalogMaterialName,glassRevision,glassChange} from '../../../data/glass';
 import { apertureFieldApplies, isApertureField, lensApertureShape } from '../../../data/lens-aperture';
 import { edgeFlatWidth, setEdgeFlatWidth, supportsEdgeFlat } from '../../../data/lens-edge-flat';
@@ -49,6 +51,8 @@ function watchCatalog(callback:()=>void){
 export function SubsystemLensDataEditor({config,group,changeRows,changePrescription,openExtended,contextControls}:Props) {
   const revision=useSyncExternalStore(watchCatalog,glassRevision,glassRevision);
   const suggestions=useMemo(()=>getAllGlassDatabases().flat().map(catalogMaterialName),[revision]);
+  const phone=usePhoneLayout();
+  const [full,setFull]=useState(false);
   const [advanced, setAdvanced] = useState(false);
   const [selection,setSelection] = useState<[number,number] | null>(null);
   const [flip,setFlip] = useState<[number,number] | null>(null);
@@ -150,6 +154,10 @@ export function SubsystemLensDataEditor({config,group,changeRows,changePrescript
     draft.splice(before,0,added);
     draft.forEach((s,j)=>{s.id=j;});
   });
+  if(phone && !full) return <div className="di-lens-body">{contextControls}
+    <PhoneLensSheet config={config} group={group} selected={index} select={i=>selectRow(identities,i)}
+      add={()=>insert(Math.max(0,rows.length-1))} full={()=>setFull(true)}/>
+  </div>;
   const selectable = faces.filter((_,i)=>!/^(object|image)$/i.test(String(rows[i]['object type']??'')));
   const openFlip = () => {
     const range = selection && index >= selection[0] && index <= selection[1] ? selection : [index,index];
@@ -205,7 +213,9 @@ export function SubsystemLensDataEditor({config,group,changeRows,changePrescript
   }), xyz(pose && origins?.[i] ? geometry.rowFrame(origins[i]).premultiply(pose).elements.slice(12,15) : [])]);
   const flipReason = config.metadata?.locked ? 'This configuration is locked.'
     : selectable.length < 2 ? 'Lens flip requires two or more surfaces between object and image.' : '';
-  return <><div className="di-lens-body">{contextControls}{shapeToolbar(faces,index)}
+  return <><div className="di-lens-body">{contextControls}
+    {phone && <div className="di-row-tools phone-sheet-tools"><button type="button" onClick={()=>setFull(false)}>{uiText('Compact columns')}</button></div>}
+    {shapeToolbar(faces,index)}
     {advanced && <p>{uiText('Use a coordinate break to change the frame for subsequent surfaces. For a mirror, enter the tilt on its reflecting surface. XYZ is calculated from the surface spacing and subsystem placement.')}</p>}
     <LensSheet caption={uiText(group.name)} headingHints={apertureHints} ids={faces.map(s=>s.id)} headings={[...columns.map(([,t])=>t),'Calculated XYZ (mm)']} cells={cells}
     selectedRow={index} onSelectRow={i=>selectRow(identities,i)} onSelectRows={(first,last)=>setSelection([first,last])}

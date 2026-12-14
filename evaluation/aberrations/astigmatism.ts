@@ -29,7 +29,8 @@ import { usesFullPolynomial, polynomialFamily, polynomialAt } from '../../optica
 import { calculateChiefRayNewton } from './transverse-aberration.ts';
 import { getObjectRows, getSourceRows } from '../../utils/data-utils.ts';
 import { getRustRayTracingWasmSync, preloadRustRayTracingWasm } from '../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
-import { traceRay, traceRayHitPoint, calculateSurfaceOrigins, solveRayOriginsToStopPointsWithRustMeta } from '../../raytracing/core/ray-tracing.ts';
+import { desktopKernels } from '../../src/desktop/ipc/kernel-runtime';
+import { traceRay, traceRayHitPoint, traceRayHitPointBatch, calculateSurfaceOrigins, solveRayOriginsToStopPointsWithRustMeta } from '../../raytracing/core/ray-tracing.ts';
 import { calculateParaxialData } from '../../raytracing/core/ray-paraxial.ts';
 import { findInfiniteSystemChiefRayOrigin } from '../../raytracing/generation/gen-ray-cross-infinite.ts';
 import { asphericSurfaceZ } from '../../optical/surface.ts';
@@ -277,6 +278,27 @@ function adjustChiefRayByMode(chiefRay, rayGroup, targetSurfaceIndex, opticalSys
         ...chiefRay,
         segments: adjustedSegments
     };
+}
+
+// A field fan is monochromatic. Send all launch points at once per
+// physical surface so WKWebView need not cross the host boundary per ray.
+// Keep unusual surfaces on the full diagnostic path.
+function nativeFanPaths(rows, rays, target) {
+    if (!desktopKernels() || rays.length < 2 || rows.length > 64 ||
+        rows.some(r => isGapRow(r) || isCoordTransRow(r) ||
+            /qcon|toric|ideal|thin|freeform/i.test(String(r?.surfType)) ||
+            String(r?.material).toUpperCase()==='MIRROR')) return null;
+    const paths = rays.map(r => [{...r.pos}]);
+    for (let i=0; i<=target; ++i) {
+        if (isObjectRow(rows[i])) continue;
+        const hits = traceRayHitPointBatch(rows, rays, 1.0, i, RUST_RT_OPTIONS);
+        if (!Array.isArray(hits) || hits.length!==rays.length) return null;
+        for (let j=0;j<hits.length;++j) {
+            if (!hits[j]) paths[j]=null;
+            else if(paths[j]) paths[j].push(hits[j]);
+        }
+    }
+    return paths;
 }
 
 function traceRayPathWrapped(opticalSystemRows, ray0, targetSurfaceIndex, options = RUST_RT_OPTIONS) {
@@ -807,6 +829,7 @@ function buildStopSolveRayFan(
             }
         );
 
+        const launchRays = [];
         for (let i = 0; i < sampleOffsets.length; i++) {
             const stopTarget = stopTargets[i];
             const guess = guessOrigins[i];
@@ -820,7 +843,13 @@ function buildStopSolveRayFan(
                 origin = refined || guess;
             }
 
-            const traced = traceRayPathWrapped(opticalSystemRows, { pos: origin, dir, wavelength }, targetSurfaceIndex, RUST_RT_OPTIONS);
+            launchRays.push({ pos: origin, dir, wavelength });
+        }
+        const paths = nativeFanPaths(opticalSystemRows,launchRays,targetSurfaceIndex);
+        for (const [i,ray] of launchRays.entries()) {
+            const origin = ray.pos;
+            const traced = paths ? {success:!!paths[i],rayPath:paths[i]} :
+                traceRayPathWrapped(opticalSystemRows,ray,targetSurfaceIndex,RUST_RT_OPTIONS);
             if (!traced.success || !traced.rayPath || traced.rayPath.length <= targetPointIndex) continue;
             fan.push({ segments: traced.rayPath, type: `${axis}_stop_solve`, dir,
                 originalRay: { pos: { ...origin }, dir: { ...dir }, wavelength } });
@@ -2545,6 +2574,10 @@ function traceRayHitPointWrapped(opticalSystemRows, ray0, targetSurfaceIndex, op
 }
 
 function countRaysHittingSurfaceWeb(starts, opticalSystemRows, targetSurfaceIndex, wavelengthUm) {
+    if (desktopKernels() && starts.length>1) {
+        const rays=starts.map(s=>({pos:s.startP,dir:s.dir,wavelength:wavelengthUm}));
+        return traceRayHitPointBatch(opticalSystemRows,rays,1.0,targetSurfaceIndex,RUST_RT_OPTIONS).filter(Boolean).length;
+    }
     let hits = 0;
     for (const start of starts) {
         const hit = traceRayHitPointWrapped(opticalSystemRows, {
@@ -3215,13 +3248,17 @@ export async function calculateAstigmatismDataNativeLike(
                 };
             }
 
+            const paths = nativeFanPaths(opticalSystemRows, starts.map(s=>({
+                pos:s.startP,dir:s.dir,wavelength:wavelength.wavelengthUm
+            })),targetSurfaceIndex);
             const rayEntries = starts.map((start, index) => {
                 const ray0 = {
                     pos: { ...start.startP },
                     dir: { ...start.dir },
                     wavelength: wavelength.wavelengthUm
                 };
-                const traced = traceRayPathWrapped(opticalSystemRows, ray0, targetSurfaceIndex, RUST_RT_OPTIONS);
+                const traced = paths ? {rayPath:paths[index]} :
+                    traceRayPathWrapped(opticalSystemRows, ray0, targetSurfaceIndex, RUST_RT_OPTIONS);
                 return {
                     path: Array.isArray(traced?.rayPath) ? traced.rayPath : [],
                     dir: { ...start.dir },

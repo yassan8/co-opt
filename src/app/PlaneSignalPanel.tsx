@@ -1,7 +1,9 @@
+import { AnalysisRunButton } from './AnalysisRunButton';
+import { computationFailed, currentExecution, resetExecution } from '../shared/execution';
 import { useEffect, useRef, useState } from 'react';
 import { densityToLines, type PlaneSignalInput, type PlaneSignalResult } from '../../analysis/plane-wave-signal';
 import { getActiveAnalysisSetId, type Configuration } from '../../data/table-configuration';
-import { recordAnalysisResult, trackAnalysisRun } from '../shared/analysis-result';
+import { recordAnalysisResult } from '../shared/analysis-result';
 import { uiText as t } from '../shared/ui-language';
 import './PlaneSignalPanel.css';
 
@@ -84,7 +86,7 @@ export function PlaneSignalPanel({ config, active }: { config: Configuration; ac
   const signature = JSON.stringify([lines, density]);
   useEffect(() => { setResult(null); setError(''); return () => stop.current?.(); }, [signature]);
   useEffect(() => { if (!active) stop.current?.(); }, [active]);
-  const reset = () => { setResult(null); setError(''); };
+  const reset = () => { resetExecution(); setResult(null); setError(''); };
   const run = async () => {
     if (busy) return;
     reset();
@@ -100,16 +102,22 @@ export function PlaneSignalPanel({ config, active }: { config: Configuration; ac
       };
       const task = new Worker(new URL('./plane-wave-worker.ts', import.meta.url), {type:'module'});
       worker = task;
+      let engine:'native-rust'|'rust-wasm'='rust-wasm';
       const next = await new Promise<PlaneSignalResult | null>((resolve, reject) => {
         stop.current = () => { task.terminate(); resolve(null); };
         task.onerror = e => reject(new Error(e.message));
-        task.onmessage = ({data}) => data.error ? reject(new Error(data.error)) : resolve(data.result);
+        task.onmessage = ({data}) => {
+          if(data.engine)engine=data.engine;
+          if(data.error)reject(new Error(data.error));else resolve(data.result);
+        };
         task.postMessage(input);
       });
-      if (!next) return;
+      if (!next) { currentExecution()?.mark('cancelled'); return; }
+      currentExecution()?.add({stage:'Signal integration', engine, webWorkersObserved:1});
       setResult(next);
       recordAnalysisResult('coherent-signal', { model:'plane-waves', input, ...next, image: Array.from(next.image) });
     } catch (e) {
+      computationFailed(e);
       setError(t(e instanceof Error ? e.message : String(e)));
     } finally {
       worker?.terminate();
@@ -134,8 +142,7 @@ export function PlaneSignalPanel({ config, active }: { config: Configuration; ac
           {['128x1','256x1','512x1','128x128','256x256','512x256','512x512','1024x1024'].map(s=><option key={s} value={s}>{s.replace('x',' × ')}</option>)}
         </select></label>
         <label>{t('Pixel pitch')} <input type="number" min="0" step="any" value={pitch} onChange={e=>setPitch(e.target.value)} /> µm</label>
-        <button type="button" className="analysis-window-primary-action" data-coopt-action={active ? 'calculate' : undefined}
-          onClick={()=>trackAnalysisRun(run())}>{t(busy?'Calculating…':'Show')}</button>
+        <AnalysisRunButton active={active} busy={busy} run={run} />
       </div>
       <div className="plane-paths"><table><thead><tr><th>{t('On')}</th><th>{t('Optical paths')}</th>
         {columns.map(([key,title])=><th key={key}>{t(title)}</th>)}<th /></tr></thead>

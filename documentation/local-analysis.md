@@ -2,18 +2,25 @@
 
 保存したco-optのJSONを `inspect` で確認してから、同じ設計と条件を使って計算する。CLIとMCPサーバーはPC上で動作する。CLIにAIの契約は不要。MCPでは接続するクライアントの利用条件を確認し、モデル名や計算結果を共有してよい範囲のフォルダーを選ぶ。
 
-| 操作 | Web・CLI | MCP |
+| 操作 | CLI | MCP |
 | --- | --- | --- |
 | 構成、面数、視野数、波長、入射瞳径、参照球の確認 | `inspect` | `coopt_inspect_design` |
 | 波面RMSと有効サンプル数 | `wavefront-rms` | `coopt_wavefront_rms` |
 | 像高別のサジタル・タンジェンシャルMTF | `mtf` | `coopt_mtf` |
+| 入力仕様、コマンド、解析ID一覧 | `catalog` | `coopt_catalog` |
+| 17種類の計算器に直接入力 | `calculate` | `coopt_calculate` |
+| 保存した設計から23種類の解析 | `analyze` | `coopt_analyze` |
+| 保存した変数と要件で最適化 | `optimize` | `coopt_optimize` |
+| 編集や評価、解析を連続実行 | `workflow` | `coopt_workflow` |
 
 ## 配布ZIPから試す
 
 [ダウンロード画面](https://yassan8.github.io/co-opt/download/?lang=ja)に安定版がある場合は、Windows x64またはMac（Apple Silicon）の「CLI・MCPサーバー」を選ぶ。SHA-256を照合してZIP全体を展開し、ターミナルで `co-opt-cli-mcp` フォルダーに移動する。Node.js 24は同梱。別途のNode.js、npm、Webサーバー、AI契約は不要。未公開の場合は次のソース版を使用する。
 
 ```powershell
+.\co-opt.cmd catalog
 .\co-opt.cmd inspect --model examples/model.json
+.\co-opt.cmd calculate --model examples/model.json --conditions examples/paraxial.json --out paraxial.csv
 .\co-opt.cmd wavefront-rms --model examples/model.json --conditions examples/wavefront.json --out wave.csv
 .\co-opt.cmd mtf --model examples/model.json --conditions examples/conditions.json --out mtf.json
 ```
@@ -33,7 +40,47 @@ node --import tsx tools/cli/main.mjs wavefront-rms --model "$example/model.json"
 node --import tsx tools/cli/main.mjs mtf --model "$example/model.json" --conditions "$example/conditions.json" --out mtf.json
 ```
 
-`--conditions` にはファイル名かJSONを指定する。`--out` を省略すると標準出力へ書き出す。`--format csv` でCSVを選べる。結果ファイルの拡張子は `.json` か `.csv`。成功時は終了コード0、失敗時は1。既存ファイルの上書きは行わない。入力の識別にはJSONファイルのSHA-256を使う。計算条件やスペクトル、診断を保存するときはJSONを残す。
+`--conditions` にはファイル名かJSONを指定する。PowerShellから `.cmd` に直接JSONを渡すと引用符が消えることがあるため、Windowsの例では同梱のUTF-8の条件ファイルを使う。`--out` を省略すると標準出力へ書き出す。`--format csv` でCSVを選べる。結果ファイルの拡張子は `.json` か `.csv`。成功時は終了コード0、失敗時は1。既存ファイルの上書きは行わない。入力の識別にはJSONファイルのSHA-256を使う。計算条件やスペクトル、診断を保存するときはJSONを残す。
+
+## 設計からPSFを求める
+
+`analyze`、`optimize`、`workflow` は、PC上のEdge、Chrome、またはPlaywright Chromiumを画面を出さずに使う。ソース版では先に `npm run build:desktop-ui` を実行する。ZIPにはオフライン用画面を同梱する。サーバーの起動やブラウザーの自動ダウンロードは行わない。その他の操作はNode.js内で完結する。
+
+```powershell
+.\co-opt.cmd catalog --conditions examples/psf-input.json
+.\co-opt.cmd analyze --model examples/model.json --conditions examples/psf.json --out metrics.csv
+.\co-opt.cmd analyze --model examples/model.json --conditions examples/multi-field-psf.json
+```
+
+`analyze` は初期設定で要約を返す。大きな表や画像には `omitted` を付ける。`detail` を `full` とすると全データを取得できる。`pick` は要約前の結果からJSON Pointerで値を選ぶ。単一視野PSFでは `/responses/0/result/psf` が強度配列、`/responses/0/result/pixelSizeUm` が像面の画素ピッチ（µm）。多視野PSFの各点は `responses` に並ぶ。計算できない点の `field-psf-error` も確認する。32点は動作確認用で、解析の収束は格子を増やして確認する。
+
+`calculate` は数値計算器を直接呼ぶ。例えば `{"name":"spot","parameters":{"rayCount":257,"wavelengthMode":"primary"}}`。面番号と物点番号は0始まり、波長はµm。`calculate` の `psf` は波面配列と瞳マスクを、`mtf` はPSF配列と画素ピッチを入力する。入力項目は `catalog --conditions examples/psf-input.json` で確認できる。既存の `wavefront-rms` と `mtf` は引き続きnmで波長を指定する。
+
+### このPCで使った計算方式を調べる
+
+`analyze` と `optimize` で `pick` を省くと `result.execution` に[画面と共通の計算記録](architecture/execution-ui.md)が入る。条件ファイルを `{"name":"psf","pick":"/execution"}` とすれば `analyze` で計算記録だけを取得できる。`workflow` の通常の出力では該当する行の `results[i].data.execution` を見る。ローカルブラウザーの処理はWeb版と同じ方式で動く。Tauriのネイティブ計算を確認するときはDesktopで実行する。数値計算器を直接呼ぶ `calculate` などは画面の記録の対象外。
+
+## 最適化と複数の操作
+
+```powershell
+.\co-opt.cmd optimize --model "Cooke Triplet Start.json" --conditions examples/kkt-sqp.json --out cooke-run.json
+```
+
+同梱の `examples/kkt-sqp.json` は格子32、自動微分併用、最大10反復、最適化後の設計を出力する設定。上の例では手元の設計に保存した変数、連動、制約、評価項目を使う。`result.responses` の `optimize` に評価値、反復数、演算の実績を返す。`includeModel` を有効にした場合は `optimizedModel` に変更後の設計を含める。入力ファイルはそのまま残る。
+
+`workflow` は1回の呼び出しの中で同じ設計を続けて操作する。操作例は[Webコマンド](web-commands.md)を参照。次のJSONを条件ファイルとして渡す。
+
+```json
+{"steps":[
+  {"op":"configure","id":1},
+  {"op":"operand","name":"EFL","parameters":{"param3":"Y"}},
+  {"op":"analyze","name":"spot-diagram","pick":"/responses/0/result/series/0/rmsUm"}
+]}
+```
+
+画面上の選択肢は `view` と `controls` で調べ、`options` に `target` と `value` を渡す。ファイルを扱うステップには内容を渡す。入力JSONで外部の保存先やブラウザー起動オプションを指定することはできない。呼び出しごとに新規の作業環境を用意し、終了時に閉じる。既定の制限時間は180秒、`timeoutMs` の上限は1800000。各画面の計算パスはWeb版と同じ。デスクトップ固有のネイティブ計算やOSのダイアログを呼ぶ操作には対応しない。
+
+大きな配列はJSON内の `__cooptBinary`、`dtype`、`shape`、`base64` で型と次元を保持する。新操作のCSVは `pointer,value` の2列で、配列も行・列の順に展開する。設計確認、波面RMS、MTFでは従来の表形式を維持する。
 
 ## 条件と単位
 
@@ -53,8 +100,10 @@ args = ["--import", "tsx", "tools/cli/main.mjs", "mcp", "--root", "C:/optics/des
 cwd = "C:/optics/co-opt"
 ```
 
-各ツールの `path` に指定するのは `--root` 内の設計の絶対パス。省略した場合のルートはプロセスの作業フォルダー。波面の `conditions` は配列、MTFはオブジェクト。サーバーの標準出力はMCP専用で、診断は標準エラー出力に送る。自動でAIアカウントを作成したり、既存のクライアント設定を書き換えたりしない。
+`coopt_catalog` は設計ファイルを必要としない。単独の入力仕様は `{"conditions":{"calculator":"spot"}}` や `{"conditions":{"step":"analyze"}}` で取得できる。ほかのツールの `path` に指定するのは `--root` 内の設計の絶対パス。省略した場合のルートはプロセスの作業フォルダー。波面の `conditions` は配列、MTFはオブジェクト。サーバーの標準出力はMCP専用で、診断は標準エラー出力に送る。自動でAIアカウントを作成したり、既存のクライアント設定を書き換えたりしない。
 
 ## 開発時の確認
 
 `npm run verify:local-api` で実際のCLIとMCPを起動し、同じ入力から返るJSONを照合する。公開設計の波面4条件とMTF 96値は[08の基準](../diagnostics/ci/README.md)とも照合する。操作の追加時は [登録表](../src/analysis/operation-schema.mjs)、[共通API](../src/analysis/saved-design.mjs)、CSV表の列、試験をそろえる。
+
+全解析は `npm run build:desktop-ui` の後、`npm run verify:workspace-api` で確認する。3波長の単レンズとMichelson干渉計を使う。光学的な正しさの判定は[他ソフトとの比較検証](../diagnostics/cross-tool/README.md)を別に行う。

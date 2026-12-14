@@ -1,5 +1,9 @@
+import { AnalysisRunButton } from './AnalysisRunButton';
+import { AnalysisOptions } from './AnalysisOptions';
+import { ExecutionPanel } from './ExecutionPanel';
+import { computationFailed, currentExecution } from '../shared/execution';
 import { analysisProgress } from '../shared/analysis-language';
-import { recordAnalysisResult, trackAnalysisRun } from '../shared/analysis-result';
+import { recordAnalysisResult } from '../shared/analysis-result';
 import { safeCall, getWindowCandidates, getRowsFromWindow, getBestAnalysisWindow } from './analysis-rows';
 import { uiText, analysisChoice } from '../shared/ui-language';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -384,7 +388,10 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
 
   // ── Option state ──
   const [wlOptions, setWlOptions] = useState<WlOption[]>([]);
-  const [wavelength, setWavelength] = useState<string>('');
+  const [missingWavelength, setMissingWavelength] = useState(false);
+  // The displayed default is the entire spectrum. Never turn an unmounted
+  // selector into a single primary wavelength during the first render.
+  const [wavelength, setWavelength] = useState('all');
   const [objOptions, setObjOptions] = useState<ObjOption[]>([]);
   const [objectIdx, setObjectIdx] = useState<string>('0');
 
@@ -437,6 +444,7 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
   const syncOptions = useCallback(() => {
     const opts = buildWavelengthOptions();
     if (opts.length < 2) return; // tables not ready yet
+    setMissingWavelength(false);
     setWlOptions(opts);
     setWavelength(prev => prev && opts.some(o => o.value === prev) ? prev : defaultWavelength(opts));
     const objs = buildObjectOptions();
@@ -461,7 +469,10 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
       tries++;
       const opts = buildWavelengthOptions();
       if (opts.length > 1) { syncOptions(); clearInterval(interval); return; }
-      if (tries > 100) clearInterval(interval);
+      if (tries > 100) {
+        clearInterval(interval);
+        setMissingWavelength(true);
+      }
     }, 100);
     window.addEventListener('coopt:main-ready', syncOptions);
     window.addEventListener('focus', syncOptions);
@@ -563,6 +574,8 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
         method: mtfParams.method,
       });
       
+      currentExecution()?.response('PSF', nativePsfResp);
+      currentExecution()?.response('MTF', mtfResp);
       return {
         index: job.index,
         wavelengthUm: wl,
@@ -749,6 +762,7 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
     const primary = getPrimaryWavelength();
     const wlValue = wavelength;
     if (wlValue !== 'all' && !Number.isFinite(Number(wlValue)) && primary === null) {
+      computationFailed();
       setErrorMsg('Primary wavelength is unavailable. Please set Source Primary Wavelength.');
       return;
     }
@@ -814,6 +828,7 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
 
       // ── Phase 2: Build OPD grids from responses (sequential but fast) ──
       const opdGrids = opdResponses.map((nativeOpdResp, wli) => {
+        currentExecution()?.response('Wavefront (OPD)', nativeOpdResp);
         const wl = wavelengthList[wli];
         const s = samplingN;
         const opdGrid: Float32Array[] = Array.from({ length: s }, () => new Float32Array(s));
@@ -907,6 +922,8 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
           method: mtfMethod,
         });
 
+        currentExecution()?.response('PSF', nativePsfResp);
+        currentExecution()?.response('MTF', mtfResp);
         return { wli, wl, nativePsfResp, mtfResp, pixelSizeUm, grids };
       });
 
@@ -990,6 +1007,8 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
               directEvalOnly: true,
               method: mtfMethod,
             });
+            currentExecution()?.response('PSF', idealPsfResp);
+            currentExecution()?.response('MTF', idealMtfRespResult);
             const idealTan = Array.isArray(idealMtfRespResult?.sampledMtfTangential)
               ? idealMtfRespResult.sampledMtfTangential
               : (Array.isArray(idealMtfRespResult?.mtfTangential) ? idealMtfRespResult.mtfTangential : []);
@@ -1148,6 +1167,7 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
       });
       hideProgress();
     } catch (err: any) {
+      computationFailed(err);
       setProgress(100, 'Failed');
       setErrorMsg(String(err?.message ?? err ?? 'Unknown error'));
     }
@@ -1162,14 +1182,15 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
     const primary = getPrimaryWavelength();
     const wlValue = wavelength;
     if (wlValue !== 'all' && !Number.isFinite(Number(wlValue)) && primary === null) {
+      computationFailed();
       setErrorMsg('Primary wavelength is unavailable. Please set Source Primary Wavelength.');
       return;
     }
     const samplingN = Number(sampling) || 256;
     const zeroPadTo = samplingN;
     const opdDisplayMode = removePtd ? 'pistonTiltDefocusRemoved' : 'pistonTiltRemoved';
-    const sourceRows: any[] = typeof w.getSourceRows === 'function'
-      ? safeCall(() => w.getSourceRows(w.tableSource), []) : [];
+    const host = getBestAnalysisWindow();
+    const sourceRows = getRowsFromWindow(host).sourceRows;
     const wavelengthEntries = buildWeightedWavelengthEntries(wlValue, sourceRows, primary);
     const wavelengthList = wavelengthEntries.map((e) => e.wavelength);
     const useWeightedComposite = wlValue === 'all' && wavelengthEntries.length > 1;
@@ -1179,9 +1200,9 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
     const stepsN = Number(tfSteps) || 21;
     const objIdxN = parseInt(objectIdx, 10) || 0;
     try {
-      const throughFocusRunner = typeof w.runDesktopNativeThroughFocusMtfForPopup === 'function'
-        ? w.runDesktopNativeThroughFocusMtfForPopup
-        : (typeof w.runPortableThroughFocusMtfForPopup === 'function' ? w.runPortableThroughFocusMtfForPopup : null);
+      const throughFocusRunner = typeof host.runDesktopNativeThroughFocusMtfForPopup === 'function'
+        ? host.runDesktopNativeThroughFocusMtfForPopup
+        : (typeof host.runPortableThroughFocusMtfForPopup === 'function' ? host.runPortableThroughFocusMtfForPopup : null);
       if (typeof throughFocusRunner !== 'function') throw new Error('Through-Focus MTF runner unavailable');
       setProgress(0, formatAnalysisProgress('Through-Focus MTF', 'Starting...'));
       await new Promise(r => setTimeout(r, 0));
@@ -1202,6 +1223,8 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
       const xAxis: number[] = Array.isArray(nativeResp?.xAxis) ? nativeResp.xAxis : [];
       const series: any[] = Array.isArray(nativeResp?.series) ? nativeResp.series : [];
       if (!xAxis.length || !series.length) throw new Error('Through-Focus MTF did not produce valid data');
+      currentExecution()?.response('Through-Focus MTF', nativeResp);
+      recordAnalysisResult('through-focus-mtf', { ...nativeResp, targetFrequencyLpmm: targetFreqN, objectIndex: objIdxN });
       const traces: any[] = [];
       if (useWeightedComposite) {
         const tanComposite = new Array(xAxis.length).fill(0);
@@ -1271,6 +1294,7 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
       });
       hideProgress();
     } catch (err: any) {
+      computationFailed(err);
       setProgress(100, formatAnalysisProgress('Through-Focus MTF', 'Failed'));
       setErrorMsg(String(err?.message ?? err ?? 'Unknown error'));
     }
@@ -1287,6 +1311,7 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
     const primary = getPrimaryWavelength();
     const wlValue = wavelength;
     if (wlValue !== 'all' && !Number.isFinite(Number(wlValue)) && primary === null) {
+      computationFailed();
       setErrorMsg('Primary wavelength is unavailable. Please set Source Primary Wavelength.');
       return;
     }
@@ -1515,6 +1540,7 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
         try { (window as any).OpticsChart?.resize?.(container); } catch (_) {}
       });
     } catch (err: any) {
+      computationFailed(err);
       setProgress(100, formatAnalysisProgress('Field MTF', 'Failed'));
       setErrorMsg(String(err?.message ?? err ?? 'Unknown error'));
     }
@@ -1584,6 +1610,7 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
       }, { responsive: true, displayModeBar: 'hover' });
       recordAnalysisResult(type, { ...output, frequencies, spectrum, grid, removeDefocus: removePtd });
     } catch (err: any) {
+      computationFailed(err);
       const reason = String(err?.message ?? err);
       setErrorMsg(reason.replace(/: ([^:]+)(: .*)?$/, (_, message, detail) =>
         ': ' + uiText(message) + (detail || '')));
@@ -1594,9 +1621,10 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
 
   // ─── Render ────────────────────────────────────────────────────────────────
 
+  const inputsReady = wlOptions.length > 1 && objOptions.length > 0;
   const wlSelect = (
     <label className="analysis-window-field"><span>{uiText("Wavelength")}</span>
-      <select value={wavelength} onChange={e => setWavelength(e.target.value)}>
+      <select id="analysis-mtf-wavelength" value={wavelength} disabled={!inputsReady} onChange={e => setWavelength(e.target.value)}>
         {wlOptions.map(o => <option key={o.value} value={o.value}>{analysisChoice(o.label)}</option>)}
       </select></label>
   );
@@ -1615,7 +1643,7 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
   );
 
   return (
-    <div className="analysis-window-page" data-analysis-kind={type}>
+    <div className="analysis-window-page" data-analysis-kind={type} data-coopt-inputs-ready={String(inputsReady)}>
       <div className="analysis-window-commandbar">
         {wlSelect}
         {type !== 'field-mtf' && (
@@ -1641,9 +1669,7 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
           <input type="number" min="0" step="1" value={freq3} onChange={e => setFreq3(e.target.value)} />
           </label>
         </>)}
-        <details className="analysis-window-options">
-          <summary>{uiText("Options")}</summary>
-          <div className="analysis-window-options__panel">
+        <AnalysisOptions>
             {samplingSelect}
             {type === 'through-focus-mtf' && (<>
               <label className="analysis-window-field"><span>{uiText("Defocus min · mm")}</span><input type="number" step="0.001" value={defocusMin} onChange={e => setDefocusMin(e.target.value)} /></label>
@@ -1665,12 +1691,11 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
             {type === 'mtf' && (
               <label className="analysis-window-toggle"><input type="checkbox" checked={showDiffLimit} onChange={e => setShowDiffLimit(e.target.checked)} />{uiText("Diffraction limit")}</label>
             )}
-          </div>
-        </details>
-        <button className="analysis-window-primary-action" type="button" data-coopt-action="calculate" onClick={() => trackAnalysisRun(handleCompute())} disabled={progressVisible}>
-          {progressVisible ? uiText("Calculating…") : uiText("Show")}
-        </button>
+          </AnalysisOptions>
+        <AnalysisRunButton busy={progressVisible} disabled={!inputsReady}
+          label={inputsReady || missingWavelength ? undefined : uiText('Loading…')} run={handleCompute} />
       </div>
+      <ExecutionPanel />
       {progressVisible && (
         <div className="analysis-window-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progressValue)}>
           <div className="analysis-window-progress__label"><span>{Math.round(progressValue)}%</span><span>{analysisProgress(progressText)}</span></div>
@@ -1678,7 +1703,9 @@ export function MtfAnalysisPage({ type }: { type: MtfAnalysisType }) {
         </div>
       )}
       <div className="analysis-window-result">
-        {errorMsg ? <div className="analysis-window-error">{uiText(errorMsg)}</div> : null}
+        {!inputsReady && missingWavelength
+          ? <div role="alert" className="analysis-window-error" data-coopt-input-error="">{uiText('No wavelength is available. Check the source table.')}</div>
+          : errorMsg ? <div className="analysis-window-error">{uiText(errorMsg)}</div> : null}
         <div className="analysis-window-chart" ref={chartRef} />
       </div>
     </div>

@@ -1,6 +1,9 @@
 // Keep the numeric type and shape of large arrays while crossing the WebView IPC.
 function encode(array, shape) {
   const bytes = new Uint8Array(array.buffer, array.byteOffset, array.byteLength);
+  if (typeof bytes.toBase64 === 'function') {
+    return {__cooptBinary:1, dtype:array.constructor.name, shape, base64:bytes.toBase64()};
+  }
   const chunks = [];
   for (let i = 0; i < bytes.length; i += 24576) {
     chunks.push(btoa(String.fromCharCode(...bytes.subarray(i, i + 24576))));

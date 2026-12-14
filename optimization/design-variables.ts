@@ -1,5 +1,5 @@
 import { displaySurfaceNumber } from '../data/optical-subsystems';
-import { cellControl, resolvePickups, setEffectiveNumber } from '../data/lens-cell-controls';
+import { cellControl, resolvePickups, setEffectiveGlass, setEffectiveNumber } from '../data/lens-cell-controls';
 import { lensFields, lensValue, lensValueState, supportsLensField, surfaceIdentity } from '../data/configuration-lens-values';
 
 import { isApertureField } from '../data/lens-aperture';
@@ -53,7 +53,7 @@ function* prescriptionParameters(config) {
         if (!supportsLensField(row, key)) continue;
         const control = cellControl(row, key);
         yield {id: owner + '.' + key, blockId: owner, blockType: row.surfType, key, value: lensValue(row,key),
-          mode: control?.mode ?? (key === 'material' && row.optimizeMaterial === 'V' ? 'V' : 'F'), group, row};
+          mode: control?.mode ?? 'F', group, row};
       }
     }
   }
@@ -72,7 +72,7 @@ export function findPrescriptionParameter(config, id: string) {
   const field = lensFields.find(f => f === key);
   const group = config?.opticalSubsystems?.find(g => g.source === 'rows' && keyPart(g.id) === owner.slice(0,slash));
   const row = group?.rows.find(r => keyPart(surfaceIdentity(r)) === owner.slice(slash+1));
-  if (row && field && supportsLensField(row,field)) return {row,field};
+  if (row && field && supportsLensField(row,field)) return {group,row,field};
 }
 
 export function listDesignVariables(config) {
@@ -96,6 +96,7 @@ export function designVariableOptions(config, id: string) {
   const limits = control?.mode === 'V' ? {
     min: isApertureField(parameter.field) ? Math.max(Number.MIN_VALUE, control.min ?? 0) : Number.isFinite(control.min) ? control.min : undefined,
     max: Number.isFinite(control.max) ? control.max : undefined,
+    ...(parameter.field==='material' && control.glassRange ? {glassRange:control.glassRange} : {}),
     scale: Number.isFinite(control.scale) && Number(control.scale) > 0 ? control.scale : undefined,
   } : {};
   return { optimize: {...limits, scope: state && state.override === undefined ? 'global' : 'perConfig'} };
@@ -114,8 +115,7 @@ export function setDesignVariableValue(config, id: string, value) {
   const state = lensValueState(p.row,p.field);
   const common = state !== undefined && state.override === undefined;
   if (p.field === 'material') {
-    p.row.material = String(value);
-    if (state) state.override = p.row.material;
+    setEffectiveGlass(p.row,String(value));
   } else {
     const n = Number(value);
     if (!Number.isFinite(n) || (isApertureField(p.field) && n <= 0)) return false;

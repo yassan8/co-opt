@@ -1,3 +1,5 @@
+import { AnalysisRunButton } from './AnalysisRunButton';
+import { computationFailed, currentExecution, type Evidence } from '../shared/execution';
 import {syncGlassWorker} from '../../data/glass.ts';
 import { recordAnalysisResult, trackAnalysisRun } from '../shared/analysis-result';
 import { opticalSubsystems, prescriptionSubsystems, scanInputSignature } from '../../data/optical-subsystems';
@@ -134,7 +136,7 @@ export function CalibratedCameraScanPanel({ configId, primary = false }: { confi
     if (!config || worker.current) return;
     setLoadedRun('');
     let request: MeridionalScanRequest;
-    try { request=connectedScanRequest(config); } catch(cause) { fail(cause); return; }
+    try { request=connectedScanRequest(config); } catch(cause) { computationFailed(cause); fail(cause); return; }
     const signature=scanInputSignature(config);
     setScan(undefined);
     setLinePower(undefined);
@@ -145,7 +147,7 @@ export function CalibratedCameraScanPanel({ configId, primary = false }: { confi
     try {
       task = new Worker(new URL('./meridional-camera-scan-worker.ts', import.meta.url), { type: 'module' });
       worker.current = task;
-      const data = await new Promise<{ result: CameraScanBundle; engine: string } | null>((resolve, reject) => {
+      const data = await new Promise<{ result: CameraScanBundle; engine: string; steps: Evidence[] } | null>((resolve, reject) => {
         cancel.current = () => {
           task.terminate();
           worker.current = null;
@@ -162,7 +164,9 @@ export function CalibratedCameraScanPanel({ configId, primary = false }: { confi
         };
         syncGlassWorker(task); task.postMessage(request);
       });
-      if (!data || worker.current !== task) return;
+      if (!data || worker.current !== task) { currentExecution()?.mark('cancelled'); return; }
+      for (const step of data.steps) currentExecution()?.add({ ...step, webWorkersObserved: 1 });
+      currentExecution()?.add({stage:'Camera scan',engine:'javascript',webWorkersObserved:1});
       setProgress('');
       const [results, packed] = await Promise.all([reconstructCameraScan(data.result), packCameraScan(data.result)]);
       if (worker.current !== task) return;
@@ -200,6 +204,7 @@ export function CalibratedCameraScanPanel({ configId, primary = false }: { confi
         saveSystemConfigurations(system);
       }
     } catch (cause) {
+      computationFailed(cause);
       if (!task || worker.current === task) fail(cause);
     } finally {
       if (task && worker.current === task) cancel.current?.();
@@ -215,9 +220,7 @@ export function CalibratedCameraScanPanel({ configId, primary = false }: { confi
       {spectrum?.length ? <span>{spectrum[0].wavelengthNm}–{spectrum[spectrum.length - 1].wavelengthNm} nm · Δλ {settings.carrierWavelengthStepNm} nm</span> : null}
       <span>{settings.pixels} px × {settings.xUm.length} X · {settings.pixelMm * 1000} µm/px</span>
       <span>{uiText('Valley width')} {settings.gapsUm.join(' / ')} µm</span>
-      <button className="analysis-window-primary-action" data-coopt-action="calculate" type="button" disabled={busy}
-        onClick={() => trackAnalysisRun(runPrescription())}>{uiText(busy ? 'Calculating…' : 'Show')}</button>
-      {busy && worker.current && <button type="button" onClick={() => cancel.current?.()}>{uiText('Stop')}</button>}
+      <AnalysisRunButton busy={busy} run={runPrescription} stop={worker.current ? () => cancel.current?.() : undefined} />
     </div>}
     {!primary && <>
     <label>{uiText('OpTaliX interferometer prescription')} <input type="file" accept=".otx" onChange={async event => {
@@ -254,7 +257,7 @@ export function CalibratedCameraScanPanel({ configId, primary = false }: { confi
     </>}
     {prescription && !primary && <PrescriptionPhasePanel key={`${prescription.name}:${prescriptionRevision}`} prescription={prescription} />}
     {config && opticalSubsystems(config).length>0 && <div>
-      {!primary && <button type="button" disabled={busy} onClick={() => trackAnalysisRun(runPrescription())}
+      {!primary && <button type="button" disabled={busy} onClick={() => trackAnalysisRun(() => runPrescription())}
         title={uiText('Calculate broadband X scan from connected systems')}>{uiText(busy ? 'Calculating…' : 'Show')}</button>}
       {!primary && busy && worker.current && <button type="button" onClick={() => cancel.current?.()}>{uiText('Stop')}</button>}
       {study && <label>{uiText('Saved calculation')} <select value={runKey} disabled={busy}

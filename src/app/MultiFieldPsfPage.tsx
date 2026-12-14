@@ -1,5 +1,8 @@
+import { AnalysisRunButton } from './AnalysisRunButton';
+import { AnalysisOptions } from './AnalysisOptions';
+import { ExecutionPanel } from './ExecutionPanel';
+import { computationFailed, currentExecution } from '../shared/execution';
 import { preloadRustRayTracingWasm } from '../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
-import { trackAnalysisRun } from '../shared/analysis-result';
 import { recordAnalysisResult } from '../shared/analysis-result';
 import { uiText, analysisChoice } from '../shared/ui-language';
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
@@ -9,28 +12,18 @@ import {
   usePupilSampling,
   AnalysisGridSamplingField,
 } from './AnalysisGridSamplingField';
+import { ProgressBar } from './PsfAnalysisPage';
 import {
-  buildWavelengthEntries,
-  buildWavelengthOptions,
-  createCancelToken,
-  derivePsfScale,
-  getBestHost,
-  getPrimaryWavelength,
-  getRows,
-  ProgressBar,
-  raceWithCancel,
-  sampleBilinear,
-  throwIfCancelled,
-  waitForFunction,
-  type CancelToken,
-  type SelectOption,
-  type WavelengthEntry,
-} from './PsfAnalysisPage';
+  buildWavelengthEntries, buildWavelengthOptions, createCancelToken, getBestHost,
+  getPrimaryWavelength, getRows, throwIfCancelled, type CancelToken, type SelectOption,
+} from './psf-input';
+import { computePsfSpectrum, describePsfSpectrum, mixPsfSpectrum } from './psf-spectrum-model';
+export { applyImagePlaneDefocus } from './psf-input';
 import {
   MULTI_FIELD_PSF_GRID_PRESETS,
   buildMultiFieldPsfGrid,
+  circularImageRadiusMm,
   buildMultiFieldPsfObjectRow,
-  calculateMultiFieldPsfOpdRmsUm,
   deriveMultiFieldPsfFieldDefinition,
   getMultiFieldPsfFieldAzimuthDeg,
   getMultiFieldPsfLocalToGlobalRotationDeg,
@@ -40,6 +33,9 @@ import {
   type MultiFieldPsfFieldDefinition,
   type MultiFieldPsfGridPoint,
   type MultiFieldPsfImage,
+  type FieldPsfRaster,
+  commonPsfSpanUm,
+  fieldPsfBounds,
   type MultiFieldPsfPositionMode,
   type MultiFieldPsfShape,
 } from './multi-field-psf-model';
@@ -49,8 +45,8 @@ export type OpdMode = 'raw' | 'pistonTiltRemoved' | 'pistonTiltDefocusRemoved';
 export type ZeroPadMode = 'none' | 'auto' | '128' | '256' | '512' | '1024';
 
 type MultiFieldPsfTile = MultiFieldPsfGridPoint & {
-  status: 'outside' | 'pending' | 'computing' | 'done' | 'error';
-  image?: MultiFieldPsfImage | null;
+  status: 'outside' | 'pending' | 'computing' | 'done' | 'error' | 'cancelled';
+  image?: FieldPsfRaster;
   metrics?: any;
   backend?: string;
   fieldAzimuthDeg?: number;
@@ -91,6 +87,7 @@ export type FieldPsfComputeResult = {
   trueColorData: null | { red: Float32Array[]; green: Float32Array[]; blue: Float32Array[] };
   pixelSizeUm: number;
   wavelengthCount: number;
+  spectrum: ReturnType<typeof describePsfSpectrum>;
   spectralComponents: Array<{
     wavelengthUm: number;
     weight: number;
@@ -109,30 +106,7 @@ export type FieldPsfComputeResult = {
   }>;
 };
 
-export function applyImagePlaneDefocus(opticalRows: any[], defocusMm: number): any[] {
-  const cloned = (Array.isArray(opticalRows) ? opticalRows : [])
-    .map((row) => row && typeof row === 'object' ? { ...row } : row);
-  const shift = Number(defocusMm);
-  if (!Number.isFinite(shift) || Math.abs(shift) < 1e-15) return cloned;
-  let imageIndex = -1;
-  for (let index = cloned.length - 1; index >= 0; index -= 1) {
-    const row = cloned[index] || {};
-    const objectType = String(row?.['object type'] ?? row?.object ?? row?.Object ?? '').trim().toLowerCase();
-    if (objectType === 'image') {
-      imageIndex = index;
-      break;
-    }
-  }
-  const precedingIndex = imageIndex > 0 ? imageIndex - 1 : Math.max(0, cloned.length - 2);
-  if (precedingIndex < 0 || precedingIndex >= cloned.length) return cloned;
-  const preceding = cloned[precedingIndex] && typeof cloned[precedingIndex] === 'object'
-    ? { ...cloned[precedingIndex] }
-    : {};
-  const thickness = Number(preceding.thickness);
-  preceding.thickness = (Number.isFinite(thickness) ? thickness : 0) + shift;
-  cloned[precedingIndex] = preceding;
-  return cloned;
-}
+
 
 function formatMetric(value: unknown, digits = 3): string {
   const numeric = Number(value);
@@ -146,56 +120,68 @@ function fieldSignature(rows: any[], definition: MultiFieldPsfFieldDefinition): 
   });
 }
 
-function PsfCanvas({
-  image,
-  label,
-  className = '',
-}: {
-  image?: MultiFieldPsfImage | null;
-  label: string;
-  className?: string;
-}) {
+function spanLabel(spanUm: number) {
+  return spanUm >= 1000 ? Number((spanUm / 1000).toPrecision(5)) + ' mm' : Number(spanUm.toPrecision(5)) + ' µm';
+}
+
+// The mosaic and detail both use the same physical square. Keep offsets
+// within the PSF intact; never center or zoom to the intensity peak.
+function drawFieldPsf(
+  context: CanvasRenderingContext2D, source: HTMLCanvasElement,
+  image: FieldPsfRaster, spanUm: number, left: number, top: number, side: number,
+) {
+  if (!(spanUm > 0 && image.pixelSizeUm > 0)) return;
+  if (source.width !== image.width) source.width = image.width;
+  if (source.height !== image.height) source.height = image.height;
+  const { rgba } = image;
+  // ImageData needs a non-shared view. Only copy if memory is shared.
+  const pixels = rgba.buffer instanceof ArrayBuffer
+    ? new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.length)
+    : new Uint8ClampedArray(rgba);
+  source.getContext('2d')?.putImageData(new ImageData(pixels, image.width, image.height), 0, 0);
+  const bounds = fieldPsfBounds(image, spanUm, side);
+  context.fillStyle = '#000';
+  context.fillRect(left, top, side, side);
+  context.drawImage(source, left + bounds.x, top + bounds.y, bounds.width, bounds.height);
+}
+
+function PsfCanvas({ image, spanUm }: { image: FieldPsfRaster; spanUm: number }) {
   const ref = useRef<HTMLCanvasElement | null>(null);
   useEffect(() => {
     const canvas = ref.current;
-    if (!canvas || !image) return;
-    canvas.width = image.width;
-    canvas.height = image.height;
+    if (!canvas) return;
+    const side = Math.max(768, image.width, image.height);
+    canvas.width = canvas.height = side;
     const context = canvas.getContext('2d');
     if (!context) return;
-    context.putImageData(new ImageData(image.rgba, image.width, image.height), 0, 0);
-  }, [image]);
-  return <canvas ref={ref} className={className} aria-label={label} role="img" />;
+    context.imageSmoothingQuality = 'high';
+    drawFieldPsf(context, document.createElement('canvas'), image, spanUm, 0, 0, side);
+  }, [image, spanUm]);
+  return <canvas ref={ref} className="multi-field-psf-dialog__canvas" role="img"
+    aria-label={uiText("Selected field PSF")} data-span-um={spanUm} />;
 }
 
-function getMosaicGeometry(width: number, height: number, rows: number, columns: number) {
-  const marginX = Math.max(10, Math.min(56, width / Math.max(4, columns + 1) * 0.42));
-  const marginY = Math.max(10, Math.min(56, height / Math.max(4, rows + 1) * 0.42));
-  const usableWidth = Math.max(1, width - marginX * 2);
-  const usableHeight = Math.max(1, height - marginY * 2);
-  const spacingX = columns > 1 ? usableWidth / (columns - 1) : usableWidth;
-  const spacingY = rows > 1 ? usableHeight / (rows - 1) : usableHeight;
-  const spotSize = Math.max(3, Math.min(spacingX, spacingY) * 0.78);
-  return { marginX, marginY, usableWidth, usableHeight, spacingX, spacingY, spotSize };
+// Allocate a complete cell even at the edge. Draw and hit-test using the
+// grid from this run, independent of edits to the next run's settings.
+function getMosaicGeometry(width: number, height: number, tiles: MultiFieldPsfTile[]) {
+  const last = tiles[tiles.length - 1];
+  const dx = width / (last.column + 1);
+  const dy = height / (last.row + 1);
+  return { dx, dy, spotSize: Math.min(dx, dy) * 0.86 };
 }
 
 function PsfMosaicCanvas({
   tiles,
-  rows,
-  columns,
-  maxX,
-  maxY,
+  spanUm,
   unit,
   onSelect,
 }: {
   tiles: MultiFieldPsfTile[];
-  rows: number;
-  columns: number;
-  maxX: number;
-  maxY: number;
+  spanUm: number;
   unit: string;
   onSelect: (key: string) => void;
 }) {
+  const last = tiles[tiles.length - 1];
   const ref = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -215,34 +201,24 @@ function PsfMosaicCanvas({
       }
       const context = canvas.getContext('2d');
       if (!context) return;
-      context.setTransform(dpr, 0, 0, dpr, 0, 0);
+      context.setTransform(pixelWidth / width, 0, 0, pixelHeight / height, 0, 0);
       context.fillStyle = '#020617';
       context.fillRect(0, 0, width, height);
       context.imageSmoothingEnabled = true;
       context.imageSmoothingQuality = 'high';
 
-      const geometry = getMosaicGeometry(width, height, rows, columns);
+      const { dx, dy, spotSize } = getMosaicGeometry(width, height, tiles);
+      const source = document.createElement('canvas');
       tiles.forEach((tile) => {
         if (!tile.inside) return;
-        const normalizedX = maxX > 0 ? (tile.x + maxX) / (2 * maxX) : 0.5;
-        const normalizedY = maxY > 0 ? (maxY - tile.y) / (2 * maxY) : 0.5;
-        const centerX = geometry.marginX + normalizedX * geometry.usableWidth;
-        const centerY = geometry.marginY + normalizedY * geometry.usableHeight;
+        const centerX = (tile.column + 0.5) * dx;
+        const centerY = (tile.row + 0.5) * dy;
         if (tile.status === 'done' && tile.image) {
-          const source = document.createElement('canvas');
-          source.width = tile.image.width;
-          source.height = tile.image.height;
-          source.getContext('2d')?.putImageData(new ImageData(tile.image.rgba, tile.image.width, tile.image.height), 0, 0);
-          context.drawImage(
-            source,
-            centerX - geometry.spotSize / 2,
-            centerY - geometry.spotSize / 2,
-            geometry.spotSize,
-            geometry.spotSize,
-          );
+          drawFieldPsf(context, source, tile.image, spanUm,
+            centerX - spotSize / 2, centerY - spotSize / 2, spotSize);
         } else {
           context.beginPath();
-          context.arc(centerX, centerY, Math.max(1, geometry.spotSize * 0.035), 0, Math.PI * 2);
+          context.arc(centerX, centerY, Math.max(1, spotSize * 0.035), 0, Math.PI * 2);
           context.fillStyle = tile.status === 'computing' ? '#60a5fa' : tile.status === 'error' ? '#fb7185' : '#334155';
           context.fill();
         }
@@ -261,38 +237,30 @@ function PsfMosaicCanvas({
       resizeObserver?.disconnect();
       window.removeEventListener('resize', scheduleDraw);
     };
-  }, [columns, maxX, maxY, rows, tiles]);
+  }, [spanUm, tiles]);
 
   const handleClick = useCallback((event: ReactMouseEvent<HTMLCanvasElement>) => {
     const canvas = ref.current;
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
-    const geometry = getMosaicGeometry(rect.width, rect.height, rows, columns);
-    const pointerX = event.clientX - rect.left;
-    const pointerY = event.clientY - rect.top;
-    let nearest: MultiFieldPsfTile | null = null;
-    let nearestDistance = Number.POSITIVE_INFINITY;
-    tiles.forEach((tile) => {
-      if (!tile.inside || tile.status !== 'done') return;
-      const normalizedX = maxX > 0 ? (tile.x + maxX) / (2 * maxX) : 0.5;
-      const normalizedY = maxY > 0 ? (maxY - tile.y) / (2 * maxY) : 0.5;
-      const centerX = geometry.marginX + normalizedX * geometry.usableWidth;
-      const centerY = geometry.marginY + normalizedY * geometry.usableHeight;
-      const distance = Math.hypot(pointerX - centerX, pointerY - centerY);
-      if (distance < nearestDistance) {
-        nearestDistance = distance;
-        nearest = tile;
-      }
-    });
-    if (nearest && nearestDistance <= Math.max(8, geometry.spotSize * 0.65)) onSelect(nearest.key);
-  }, [columns, maxX, maxY, onSelect, rows, tiles]);
+    const { dx, dy, spotSize } = getMosaicGeometry(rect.width, rect.height, tiles);
+    const x = event.clientX - rect.left;
+    const y = event.clientY - rect.top;
+    const column = Math.floor(x / dx);
+    const row = Math.floor(y / dy);
+    const tile = tiles[row * (last.column + 1) + column];
+    if (tile?.status === 'done' && tile.column === column &&
+        Math.abs(x - (column + 0.5) * dx) <= spotSize / 2 &&
+        Math.abs(y - (row + 0.5) * dy) <= spotSize / 2) onSelect(tile.key);
+  }, [last.column, onSelect, tiles]);
 
   return (
     <canvas
       ref={ref}
       className="multi-field-psf-mosaic"
       role="img"
-      aria-label={`PSF mosaic over ${rows} by ${columns} field grid in ${unit}`}
+      data-span-um={spanUm || undefined}
+      aria-label={`PSF mosaic over ${last.row + 1} by ${last.column + 1} field grid in ${unit}`}
       title={uiText("All field PSFs in global image coordinates. Click a PSF to inspect it.")}
       onClick={handleClick}
     />
@@ -326,196 +294,12 @@ export async function computeFieldPsf(options: FieldPsfComputeOptions): Promise<
       : Number(zeroPad);
   const autoFftSize = Math.min(1024, Math.max(selectedSamplingSize, selectedSamplingSize * 2));
   const fftSize = !requestedZeroPad ? autoFftSize : Math.max(selectedSamplingSize, requestedZeroPad);
-  const opdRunner = await waitForFunction('runDesktopNativeOpdMapForPopup');
-  const psfRunner = await waitForFunction('runDesktopNativePsfMapForPopup');
-  const spotRunner = await waitForFunction('runDesktopNativeSpotRaytraceForPopup');
-
-  const computeOne = async (entry: WavelengthEntry, index: number) => {
-    throwIfCancelled(token);
-    const base = (index / wavelengthEntries.length) * 92;
-    const span = 92 / wavelengthEntries.length;
-    onProgress(base + span * 0.1, `OPD ${(entry.wavelength * 1000).toFixed(1)} nm`);
-    const opd = await raceWithCancel(Promise.resolve(opdRunner.fn({
-      objectIndex: 0,
-      objectRowsOverride: [fieldObjectRow],
-      gridSize: selectedSamplingSize,
-      wavelengthUm: entry.wavelength,
-      opdDisplayMode: opdMode,
-      suppressProgressHud: true,
-      defocusMm,
-    })), token);
-    onProgress(base + span * 0.48, `Detector rays ${(entry.wavelength * 1000).toFixed(1)} nm`);
-    const spot = await raceWithCancel(Promise.resolve(spotRunner.fn({
-      objectRows: [fieldObjectRow],
-      rayCount: Math.max(257, selectedSamplingSize * selectedSamplingSize),
-      ringCount: Math.max(8, Math.round(Math.sqrt(selectedSamplingSize))),
-      pattern: 'grid',
-      wavelengthMode: 'primary',
-      wavelengthUm: entry.wavelength,
-      defocusMm,
-    })), token);
-    const rayHitsUm = (Array.isArray((spot as any)?.series) ? (spot as any).series : [])
-      .flatMap((series: any) => Array.isArray(series?.points) ? series.points : [])
-      .map((point: any) => ({ xUm: Number(point?.xUm), yUm: Number(point?.yUm), weight: 1 }))
-      .filter((point: any) => Number.isFinite(point.xUm) && Number.isFinite(point.yUm));
-
-    const gridOpd = Array.from({ length: selectedSamplingSize }, () => new Array(selectedSamplingSize).fill(0));
-    const gridAmplitude = Array.from({ length: selectedSamplingSize }, () => new Array(selectedSamplingSize).fill(0));
-    const pupilMask = Array.from({ length: selectedSamplingSize }, () => new Array(selectedSamplingSize).fill(false));
-    const displayGrid = Array.isArray((opd as any)?.displayOpdGrid) ? (opd as any).displayOpdGrid : [];
-    const rawGrid = Array.isArray((opd as any)?.rawOpdGrid) ? (opd as any).rawOpdGrid : [];
-    for (let y = 0; y < selectedSamplingSize; y += 1) {
-      const displayRow = displayGrid[y] || [];
-      const rawRow = rawGrid[y] || [];
-      for (let x = 0; x < selectedSamplingSize; x += 1) {
-        const rawCell = rawRow[x];
-        if (rawCell === null || rawCell === undefined || rawCell === '') continue;
-        const rawWaves = Number(rawCell);
-        if (!Number.isFinite(rawWaves)) continue;
-        const displayCell = displayRow[x];
-        const displayWaves = displayCell === null || displayCell === undefined || displayCell === '' ? NaN : Number(displayCell);
-        gridOpd[y][x] = (Number.isFinite(displayWaves) ? displayWaves : rawWaves) * entry.wavelength;
-        gridAmplitude[y][x] = 1;
-        pupilMask[y][x] = true;
-      }
-    }
-    const validCount = pupilMask.reduce((sum, row) => sum + row.filter(Boolean).length, 0);
-    if (validCount <= 0) throw new Error(`No valid pupil samples at ${(entry.wavelength * 1000).toFixed(1)} nm.`);
-    const scaleRows = applyImagePlaneDefocus(opticalRows, defocusMm);
-    const scale = derivePsfScale(scaleRows, entry.wavelength, selectedSamplingSize, fftSize);
-    onProgress(base + span * 0.7, `PSF ${(entry.wavelength * 1000).toFixed(1)} nm`);
-    const psf = await raceWithCancel(Promise.resolve(psfRunner.fn({
-      gridOpd,
-      gridAmplitude,
-      pupilMask,
-      wavelengthUm: entry.wavelength,
-      pixelSizeUm: scale.pixelSizeUm,
-      removeTilt: false,
-      zeroPadTo: fftSize,
-      recenterIfWrapped: false,
-      propagationMode: 'auto',
-      targetHitXGridMm: (opd as any)?.targetHitXGridMm,
-      targetHitYGridMm: (opd as any)?.targetHitYGridMm,
-      rayHitsUm,
-      hybridOutputSize: 512,
-      diffractionFwhmXUm: 1.028 * entry.wavelength * scale.fNumberWorking,
-      diffractionFwhmYUm: 1.028 * entry.wavelength * scale.fNumberWorking,
-      suppressProgressHud: true,
-      referenceModeHint: (opd as any)?.referenceMode,
-      chiefReferenceModeHint: (opd as any)?.chiefReferenceMode,
-      referenceSphereCenterHint: (opd as any)?.referenceSphereCenter,
-      referenceSphereRadiusMmHint: (opd as any)?.referenceSphereRadiusMm,
-      objectIndexHint: 0,
-      includeComplexField,
-    })), token);
-    return {
-      wavelength: entry.wavelength,
-      weight: entry.weight,
-      psfData: Array.isArray((psf as any)?.psfData) ? (psf as any).psfData : [],
-      metrics: (psf as any)?.metrics || null,
-      backend: String((psf as any)?.backend || 'NativeRust'),
-      scale: {
-        ...scale,
-        pixelSizeUm: Number.isFinite(Number((psf as any)?.pixelSizeUm))
-          ? Number((psf as any).pixelSizeUm)
-          : scale.pixelSizeUm,
-      },
-      method: (psf as any)?.method === 'hybrid-geometric' ? 'hybrid-geometric' : 'coherent-fft',
-      geometricSpanUm: (psf as any)?.geometricSpanUm,
-      diagnostic: (psf as any)?.diagnostic,
-      geometricSampling: (psf as any)?.geometricSampling,
-      opdRmsUm: calculateMultiFieldPsfOpdRmsUm(gridOpd, pupilMask),
-      fieldReal: Array.isArray((psf as any)?.fieldReal) ? (psf as any).fieldReal : undefined,
-      fieldImag: Array.isArray((psf as any)?.fieldImag) ? (psf as any).fieldImag : undefined,
-    };
-  };
-
-  const results: any[] = [];
-  for (let index = 0; index < wavelengthEntries.length; index += 1) {
-    results.push(await computeOne(wavelengthEntries[index], index));
-  }
-  throwIfCancelled(token);
-  if (!results.length || !Array.isArray(results[0]?.psfData) || !results[0].psfData.length) {
-    throw new Error('PSF returned no image data.');
-  }
-
-  const first = results[0];
-  const trueColor = colorMode !== 'pseudo';
-  const falseColor = colorMode === 'false';
-  const targetPitch = Number(first.scale?.pixelSizeUm);
-  const accumulator = first.psfData.map((row: any[]) => new Array(row.length).fill(0));
-  const trueColorAccumulator = trueColor ? {
-    red: accumulator.map((row: any[]) => new Float32Array(row.length)),
-    green: accumulator.map((row: any[]) => new Float32Array(row.length)),
-    blue: accumulator.map((row: any[]) => new Float32Array(row.length)),
-  } : null;
-  let sumWeights = 0;
-  let weightedStrehl = 0;
-  let strehlWeight = 0;
-  let weightedFwhmX = 0;
-  let weightedFwhmY = 0;
-  let fwhmWeightX = 0;
-  let fwhmWeightY = 0;
-  let weightedOpdRmsUm = 0;
-  let opdRmsWeight = 0;
-
-  results.forEach((result) => {
-    const grid = result.psfData;
-    const weight = Number(result.weight);
-    if (!Array.isArray(grid) || !grid.length || !(weight > 0)) return;
-    const sourcePitch = Number(result.scale?.pixelSizeUm);
-    const pitchRatio = Number.isFinite(sourcePitch) && sourcePitch > 0 && Number.isFinite(targetPitch) && targetPitch > 0
-      ? targetPitch / sourcePitch
-      : 1;
-    const sourceCenterY = (grid.length - 1) / 2;
-    const sourceCenterX = ((grid[0]?.length || 1) - 1) / 2;
-    const targetCenterY = (accumulator.length - 1) / 2;
-    const targetCenterX = ((accumulator[0]?.length || 1) - 1) / 2;
-    const rgb = trueColor
-      ? (falseColor ? PSFPlotter.wavelengthToFalseColorLinearRGB(result.wavelength) : PSFPlotter.wavelengthToLinearRGB(result.wavelength))
-      : [0, 0, 0];
-    for (let y = 0; y < accumulator.length; y += 1) {
-      for (let x = 0; x < accumulator[y].length; x += 1) {
-        const sourceY = sourceCenterY + (y - targetCenterY) * pitchRatio;
-        const sourceX = sourceCenterX + (x - targetCenterX) * pitchRatio;
-        const value = sampleBilinear(grid, sourceY, sourceX);
-        accumulator[y][x] += value * weight;
-        if (trueColorAccumulator) {
-          trueColorAccumulator.red[y][x] += value * weight * (Number(rgb[0]) || 0);
-          trueColorAccumulator.green[y][x] += value * weight * (Number(rgb[1]) || 0);
-          trueColorAccumulator.blue[y][x] += value * weight * (Number(rgb[2]) || 0);
-        }
-      }
-    }
-    sumWeights += weight;
-    const strehl = Number(result.metrics?.strehlRatio);
-    const fwhmX = Number(result.metrics?.fwhm?.x);
-    const fwhmY = Number(result.metrics?.fwhm?.y);
-    const opdRmsUm = Number(result.opdRmsUm);
-    if (Number.isFinite(strehl)) { weightedStrehl += strehl * weight; strehlWeight += weight; }
-    if (Number.isFinite(fwhmX)) { weightedFwhmX += fwhmX * weight; fwhmWeightX += weight; }
-    if (Number.isFinite(fwhmY)) { weightedFwhmY += fwhmY * weight; fwhmWeightY += weight; }
-    if (Number.isFinite(opdRmsUm)) { weightedOpdRmsUm += opdRmsUm * weight; opdRmsWeight += weight; }
+  const results = await computePsfSpectrum({
+    opticalRows, fieldObjectRow, wavelengthEntries, selectedSamplingSize, fftSize,
+    opdMode, token, onProgress, includeComplexField, defocusMm,
   });
-  if (sumWeights > 0 && Math.abs(sumWeights - 1) > 1e-12) {
-    accumulator.forEach((row: number[]) => row.forEach((_, index) => { row[index] /= sumWeights; }));
-    if (trueColorAccumulator) {
-      [trueColorAccumulator.red, trueColorAccumulator.green, trueColorAccumulator.blue].forEach((plane) => {
-        plane.forEach((row) => row.forEach((_, index) => { row[index] /= sumWeights; }));
-      });
-    }
-  }
-
-  const metrics = {
-    ...(first.metrics || {}),
-    strehlRatio: strehlWeight > 0 ? weightedStrehl / strehlWeight : first.metrics?.strehlRatio,
-    opdRmsUm: opdRmsWeight > 0 ? weightedOpdRmsUm / opdRmsWeight : Number.NaN,
-    fwhm: {
-      ...(first.metrics?.fwhm || {}),
-      x: fwhmWeightX > 0 ? weightedFwhmX / fwhmWeightX : first.metrics?.fwhm?.x,
-      y: fwhmWeightY > 0 ? weightedFwhmY / fwhmWeightY : first.metrics?.fwhm?.y,
-    },
-  };
+  throwIfCancelled(token);
+  const {first, targetPitch, accumulator, trueColorAccumulator, metrics} = mixPsfSpectrum(results, colorMode);
   const image = prepareMultiFieldPsfImage(accumulator, trueColorAccumulator, colorMode, logScale);
   if (!image) throw new Error('PSF image conversion failed.');
   onProgress(100, 'Done');
@@ -530,6 +314,7 @@ export async function computeFieldPsf(options: FieldPsfComputeOptions): Promise<
     trueColorData: trueColorAccumulator,
     pixelSizeUm: Number.isFinite(targetPitch) && targetPitch > 0 ? targetPitch : 1,
     wavelengthCount: results.length,
+    spectrum: describePsfSpectrum(results),
     spectralComponents: results.map((result) => ({
       wavelengthUm: Number(result.wavelength),
       weight: Number(result.weight),
@@ -553,6 +338,7 @@ export function MultiFieldPsfPage() {
   const [gridPreset, setGridPreset] = useState('5');
   const [customRows, setCustomRows] = useState(5);
   const [customColumns, setCustomColumns] = useState(5);
+  const [imageRadius, setImageRadius] = useState<number | null>(null);
   const [maxX, setMaxX] = useState(1);
   const [maxY, setMaxY] = useState(1);
   const [shape, setShape] = useState<MultiFieldPsfShape>('rectangle');
@@ -572,6 +358,8 @@ export function MultiFieldPsfPage() {
   const columns = gridPreset === 'custom' ? customColumns : Number(gridPreset);
   const gridPoints = useMemo(() => buildMultiFieldPsfGrid({ rows, columns, maxX, maxY, shape }), [columns, maxX, maxY, rows, shape]);
   const activePointCount = gridPoints.filter((point) => point.inside).length;
+  const beyondImage = fieldDefinition.mode === 'imageheight' && imageRadius !== null
+    ? gridPoints.filter(p => p.inside && Math.hypot(p.x,p.y) > imageRadius + 1e-9).length : 0;
   const sourceCount = Math.max(1, wavelengthOptions.filter((option) => option.value !== 'all').length);
   const spectralJobCount = activePointCount * (wavelength === 'all' ? sourceCount : 1);
 
@@ -579,6 +367,7 @@ export function MultiFieldPsfPage() {
     const host = getBestHost();
     const objectRows = getRows(host, 'object');
     const sourceRows = getRows(host, 'source');
+    setImageRadius(circularImageRadiusMm(getRows(host, 'optical')));
     const definition = deriveMultiFieldPsfFieldDefinition(objectRows);
     const signature = fieldSignature(objectRows, definition);
     if (signature !== fieldSignatureRef.current) {
@@ -626,6 +415,7 @@ export function MultiFieldPsfPage() {
       await preloadRustRayTracingWasm();
       const host = getBestHost();
       const opticalRows = getRows(host, 'optical');
+      setImageRadius(circularImageRadiusMm(opticalRows));
       const objectRows = getRows(host, 'object');
       const sourceRows = getRows(host, 'source');
       if (!opticalRows.length) throw new Error('No optical system data.');
@@ -658,11 +448,16 @@ export function MultiFieldPsfPage() {
           });
           const fieldAzimuthDeg = getMultiFieldPsfFieldAzimuthDeg(point, fieldDefinition.mode);
           const imageRotationDeg = getMultiFieldPsfLocalToGlobalRotationDeg(point, fieldDefinition.mode);
-          recordAnalysisResult('field-psf', { point, metrics:result.metrics, psf:result.psfData, pixelSizeUm:result.pixelSizeUm, fieldAzimuthDeg, imageRotationDeg, backend:result.backend });
+          recordAnalysisResult('field-psf', { point, metrics:result.metrics, psf:result.psfData, pixelSizeUm:result.pixelSizeUm, fieldAzimuthDeg, imageRotationDeg, backend:result.backend, spectrum:result.spectrum });
           updateTile(point.key, {
             status: 'done',
-            ...result,
-            image: rotateMultiFieldPsfImageCartesian(result.image, imageRotationDeg),
+            // Do not retain all FP64 spectral grids in the mosaic.
+            metrics: result.metrics,
+            backend: result.backend,
+            image: {
+              ...rotateMultiFieldPsfImageCartesian(result.image, imageRotationDeg),
+              pixelSizeUm: result.pixelSizeUm,
+            },
             fieldAzimuthDeg,
             imageRotationDeg,
           });
@@ -675,11 +470,15 @@ export function MultiFieldPsfPage() {
         setProgress(((index + 1) / activePoints.length) * 100);
         await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
       }
+      if (failures) currentExecution()?.mark(failures === activePoints.length ? 'failed' : 'partial');
       setProgress(100);
       setProgressText(failures > 0 ? `Done · ${failures} field${failures === 1 ? '' : 's'} unavailable` : 'Done');
     } catch (caught: any) {
+      computationFailed(caught);
       const message = String(caught?.message || caught || 'Multi-Field PSF failed');
       if (token.aborted || caught?.code === 'CANCELLED' || message.toLowerCase().includes('cancel')) {
+        setTiles(current => current.map(tile =>
+          tile.status === 'computing' || tile.status === 'pending' ? {...tile, status:'cancelled'} : tile));
         setProgressText('Cancelled');
       } else {
         setError(message);
@@ -691,6 +490,8 @@ export function MultiFieldPsfPage() {
     }
   }, [activePointCount, busy, colorMode, fieldDefinition.mode, gridPoints, logScale, opdMode, samplingSize, updateTile, wavelength, zeroPad]);
 
+  const spanUm = useMemo(() => commonPsfSpanUm(tiles), [tiles]);
+  const scaleText = uiText("Common PSF width") + ' ' + spanLabel(spanUm);
   const selectedTile = selectedKey ? tiles.find((tile) => tile.key === selectedKey && tile.status === 'done') : null;
   const completedCount = tiles.filter((tile) => tile.status === 'done').length;
   const failedCount = tiles.filter((tile) => tile.status === 'error').length;
@@ -704,7 +505,7 @@ export function MultiFieldPsfPage() {
           <label className="analysis-window-field"><span>{uiText("Columns")}</span><input type="number" min={1} max={31} value={customColumns} onChange={(event) => setCustomColumns(Math.max(1, Math.min(31, Number(event.target.value) || 1)))} /></label>
         </> : null}
         <label className="analysis-window-field"><span>{uiText("Color")}</span><select value={colorMode} onChange={(event) => setColorMode(event.target.value as ColorMode)}><option value="true">{uiText("True color")}</option><option value="pseudo">{uiText("Pseudo color")}</option><option value="false">{uiText("False color (UV/IR)")}</option></select></label>
-        <details className="analysis-window-options multi-field-psf-options"><summary>{uiText("Options")}</summary><div className="analysis-window-options__panel">
+        <AnalysisOptions className="multi-field-psf-options">
           <label className="analysis-window-field"><span>{uiText("Wavelength")}</span><select value={wavelength} onChange={(event) => setWavelength(event.target.value)}>{wavelengthOptions.map((option) => <option key={option.value} value={option.value}>{analysisChoice(option.label)}</option>)}</select></label>
           <label className="analysis-window-field"><span>{uiText("Field shape")}</span><select value={shape} onChange={(event) => setShape(event.target.value as MultiFieldPsfShape)}><option value="ellipse">{uiText("Ellipse")}</option><option value="rectangle">{uiText("Rectangle")}</option></select></label>
           <label className="analysis-window-field"><span>{uiText("Half width X (")}{uiText(fieldDefinition.unit)})</span><input type="number" min={0} step="any" value={maxX} onChange={(event) => setMaxX(Math.max(0, Number(event.target.value) || 0))} /></label>
@@ -713,15 +514,25 @@ export function MultiFieldPsfPage() {
           <label className="analysis-window-field"><span>{uiText("Zero pad")}</span><select value={zeroPad} onChange={(event) => setZeroPad(event.target.value as ZeroPadMode)}><option value="none">{uiText("None")}</option><option value="auto">{uiText("Auto 2x")}</option><option value="128">128</option><option value="256">256</option><option value="512">512</option><option value="1024">1024</option></select></label>
           <label className="analysis-window-field"><span>{uiText("Wavefront")}</span><select value={opdMode} onChange={(event) => setOpdMode(event.target.value as OpdMode)}><option value="raw">{uiText("Preserve P/T (Raw)")}</option><option value="pistonTiltRemoved">{uiText("Remove P/T")}</option><option value="pistonTiltDefocusRemoved">{uiText("Remove P/T/D")}</option></select></label>
           <label className="analysis-window-toggle"><input type="checkbox" checked={logScale} onChange={(event) => setLogScale(event.target.checked)} />{uiText("Log scale")}</label>
-        </div></details>
-        <button className="analysis-window-primary-action" type="button" title={uiText("Calculate the PSF at every field-grid point")} data-coopt-action="calculate" onClick={() => trackAnalysisRun(run())} disabled={busy || activePointCount <= 0}>{busy ? uiText("Calculating…") : uiText("Show")}</button>
+        </AnalysisOptions>
+        <AnalysisRunButton busy={busy} run={run} disabled={activePointCount <= 0}
+          title={uiText("Calculate the PSF at every field-grid point")}
+          stop={() => cancelRef.current?.abort('Cancelled by user')} />
       </div>
+      <ExecutionPanel />
       <div className="multi-field-psf-summary">
+        {spanUm > 0 && <strong className="multi-field-psf-scale"
+          title={uiText("All fields use the widest computed square. Areas outside each calculated image are black.")}>
+          {scaleText}
+        </strong>}
         <span><strong>{rows}×{columns}</strong> {uiText("grid")}</span>
         <span>{activePointCount} {uiText("field points")}</span>
         <span>{spectralJobCount} {uiText("spectral PSFs")}</span>
         <span>{uiText(fieldDefinition.mode === 'angle' ? 'Angle field' : fieldDefinition.mode === 'imageheight' ? 'Image-height field' : 'Object-height field')}</span>
         <span title={uiText("Every local field PSF is transformed into these global image coordinates")}>{uiText("Global image: +Y ↑ · +X →")}</span>
+        {beyondImage > 0 && <span role="status" className="multi-field-psf-outside">
+          {uiText("Diagnostic points beyond the circular image aperture")} ({imageRadius} mm) · {beyondImage}/{activePointCount}
+        </span>}
         {tiles.length ? <span>{completedCount} {uiText("complete")}{failedCount ? ` · ${failedCount} unavailable` : ''}</span> : null}
       </div>
       {(busy || !!progressText) ? <ProgressBar value={progress} text={progressText || 'Working...'} /> : null}
@@ -730,10 +541,7 @@ export function MultiFieldPsfPage() {
         {tiles.length ? (
           <PsfMosaicCanvas
             tiles={tiles}
-            rows={rows}
-            columns={columns}
-            maxX={maxX}
-            maxY={maxY}
+            spanUm={spanUm}
             unit={fieldDefinition.unit}
             onSelect={setSelectedKey}
           />
@@ -741,11 +549,11 @@ export function MultiFieldPsfPage() {
           <div className="multi-field-psf-empty"><strong>{uiText("Multi-Field PSF")}</strong><span>{uiText("Choose a Field Grid and press Show. Every PSF is placed at its global field position.")}</span></div>
         )}
       </div>
-      {selectedTile ? (
+      {selectedTile?.image ? (
         <div className="multi-field-psf-dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedKey(null); }}>
           <section className="multi-field-psf-dialog" role="dialog" aria-modal="true" aria-label={uiText("Field PSF detail")}>
-            <header><div><strong>{uiText("Field PSF")}</strong><span>X {selectedTile.x.toFixed(4)}, Y {selectedTile.y.toFixed(4)} {uiText(fieldDefinition.unit)}</span></div><button type="button" onClick={() => setSelectedKey(null)} aria-label={uiText("Close PSF detail")}>{uiText("Close")}</button></header>
-            <PsfCanvas image={selectedTile.image} label={uiText("Selected field PSF")} className="multi-field-psf-dialog__canvas" />
+            <header><div><strong>{uiText("Field PSF")}</strong><span>X {selectedTile.x.toFixed(4)}, Y {selectedTile.y.toFixed(4)} {uiText(fieldDefinition.unit)}</span><span>{scaleText}</span></div><button type="button" onClick={() => setSelectedKey(null)} aria-label={uiText("Close PSF detail")}>{uiText("Close")}</button></header>
+            <PsfCanvas image={selectedTile.image} spanUm={spanUm} />
             <div className="multi-field-psf-dialog__metrics">
               <span><small>{uiText("Strehl")}</small>{formatMetric(selectedTile.metrics?.strehlRatio, 4)}</span>
               <span><small>OPD RMS</small>{formatMetric(selectedTile.metrics?.opdRmsUm, 4)} µm</span>

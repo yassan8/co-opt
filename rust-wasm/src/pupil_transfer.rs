@@ -133,6 +133,11 @@ pub(crate) fn evaluate(
     } else {
         vec![C::default(); mesh * mesh]
     };
+    // The box is only a broad-phase filter. Rounding an outer vertex to
+    // 30.999999999999996 must not drop the last pixel of a 32-point mesh.
+    // At most two barycentric weights can be negative at the accepted edge.
+    const EDGE_TOLERANCE: f64 = 1e-9;
+    let padding = 2. * EDGE_TOLERANCE * (mesh - 1) as f64;
     for row in 0..n - 1 {
         for col in 0..n - 1 {
             let a = row * n + col;
@@ -172,8 +177,10 @@ pub(crate) fn evaluate(
                 }
                 let bounds = |k: usize| {
                     (
-                        pa[k].min(qa[k]).min(ra[k]).ceil().max(0.) as usize,
-                        pa[k].max(qa[k]).max(ra[k]).floor().min((mesh - 1) as f64) as usize,
+                        (pa[k].min(qa[k]).min(ra[k]) - padding).ceil().max(0.) as usize,
+                        (pa[k].max(qa[k]).max(ra[k]) + padding)
+                            .floor()
+                            .min((mesh - 1) as f64) as usize,
                     )
                 };
                 let (x0, x1) = bounds(0);
@@ -183,7 +190,10 @@ pub(crate) fn evaluate(
                         let offset = sub([x as f64, y as f64], pa);
                         let b = cross(offset, g) / det;
                         let c = cross(e, offset) / det;
-                        if b >= -1e-9 && c >= -1e-9 && b + c <= 1. + 1e-9 {
+                        if b >= -EDGE_TOLERANCE
+                            && c >= -EDGE_TOLERANCE
+                            && b + c <= 1. + EDGE_TOLERANCE
+                        {
                             let phase = p.phase + b * (q.phase - p.phase) + c * (r.phase - p.phase);
                             pupil[y * mesh + x] = C::from_polar(1., TAU * phase);
                         }
@@ -295,6 +305,43 @@ mod tests {
             &json!({"method":"diffraction","frequencies":[10.],"direction":[0.,1.],"validateCoverage":true}),
         );
         assert!(result.unwrap_err().contains("12/1024"));
+    }
+
+    #[test]
+    fn one_mesh_shift_includes_the_last_row_and_preserves_a_vignetted_hole() {
+        let n = 32;
+        // The outer vertex lands one ULP below 31 after division by the pitch.
+        let span = 0.0067_f64;
+        let pitch = span / (n - 1) as f64;
+        assert!(span / pitch < (n - 1) as f64);
+        let angle = |i: usize| if i == n - 1 { span } else { i as f64 * pitch };
+        let mut samples = (0..n * n)
+            .map(|i| {
+                Some(Sample {
+                    entrance: [0., 0.],
+                    angular: [angle(i % n), angle(i / n)],
+                    hit: [0., 0.],
+                    phase: 0.,
+                })
+            })
+            .collect::<Vec<_>>();
+        let options = json!({"method":"diffraction","direction":[0.,1.],
+            "frequencies":[0.,pitch/(0.55 * 0.001)],"validateCoverage":true});
+        for removed in [0, 1] {
+            if removed == 1 {
+                samples[n / 2 * n + n / 2] = None;
+            }
+            let transfer = evaluate(&samples, n, [0., 0.], 0.55, &options).unwrap();
+            // A missing interior sample removes two pairs at a one-pixel shift.
+            let overlap = (n * (n - 1) - 2 * removed) as f64 / (n * n - removed) as f64;
+            for axis in transfer["axes"].as_array().unwrap() {
+                for key in ["ideal", "real"] {
+                    assert_eq!(axis[key][0], 1.);
+                    let value = axis[key][1].as_f64().unwrap();
+                    assert!((value - overlap).abs() < 1e-12, "{value} vs {overlap}");
+                }
+            }
+        }
     }
 
     #[test]

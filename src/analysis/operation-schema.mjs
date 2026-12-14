@@ -1,6 +1,6 @@
 import { z } from 'zod';
+import { calculatorInput, configurationId as id } from './calculator-schema.mjs';
 
-const id = z.union([z.string().trim().min(1), z.int()]);
 const positive = z.number().positive();
 const grid = z.int().min(17).max(2049);
 export const waveCondition = z.strictObject({
@@ -28,6 +28,11 @@ export const savedOperations = Object.freeze({
   inspect: {
     label: '設計情報', tool: 'coopt_inspect_design', example: {},
     description: 'Read saved configuration IDs, wavelengths, field counts, hashes, entrance pupil and reference sphere.',
+  },
+  calculate: {
+    label: '保存設計の計算', tool: 'coopt_calculate', conditions: calculatorInput,
+    example: { conditions: { name: 'paraxial', configurationId: 1 } },
+    description: 'Run a named optical calculator. Inspect first. Object and surface indices are zero based, wavelengths in micrometres. PSF and MTF kernels require input arrays. Use analyze for a complete analysis from a saved lens.',
   },
   'wavefront-rms': {
     label: '波面RMS', tool: 'coopt_wavefront_rms', conditions: waveConditions,

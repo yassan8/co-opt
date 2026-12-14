@@ -10,8 +10,12 @@ const coherentSignalSource = await readFile(new URL('../src/app/CoherentSignalPa
 if (/setTimeout\(\(\) => void run\('(preview|full)'\)/u.test(coherentSignalSource)) {
   throw new Error('Coherent Signal must not auto-run after Design Intent changes');
 }
-if (!coherentSignalSource.includes('Settings changed · press Run')) {
-  throw new Error('Coherent Signal does not expose the manual Run pending state');
+// Check the behaviour after a change independently of localized button labels.
+const onChange = coherentSignalSource.match(/subscribeActiveCoherentDesign\(\(next\) => \{([\s\S]*?)\n  \}\)/u)?.[1] || '';
+if (!onChange.includes('clearComputedResults()') || !onChange.includes('running: false') ||
+    !onChange.includes("setStatus(uiText('Ready'))") ||
+    !/<AnalysisRunButton\b[^]*?\brun=\{\(\) => run\('full'\)\}/u.test(coherentSignalSource)) {
+  throw new Error('Coherent Signal must clear stale results and wait for an explicit calculation');
 }
 if (!coherentSignalSource.includes('totalPowerW: detectorResult.integratedPowerW')) {
   throw new Error('Coherent Signal does not suppress the sequential source-ray grid artifact');
@@ -20,7 +24,8 @@ if (!coherentSignalSource.includes('totalPowerW: detectorResult.integratedPowerW
 const stubPlugin = {
   name: 'multi-field-psf-ui-stubs',
   setup(esbuild) {
-    esbuild.onResolve({ filter: /PsfAnalysisPage$/ }, () => ({ path: 'psf-analysis-page', namespace: 'multi-field-psf-stub' }));
+    esbuild.onResolve({ filter: /(?:PsfAnalysisPage|psf-input)$/ }, () => ({ path: 'psf-analysis-page', namespace: 'multi-field-psf-stub' }));
+    esbuild.onResolve({ filter: /rust-raytracing-wasm\.ts$/ }, () => ({ path: 'wasm', namespace: 'multi-field-psf-stub' }));
     esbuild.onResolve({ filter: /AnalysisGridSamplingField$/ }, () => ({ path: 'analysis-grid-sampling', namespace: 'multi-field-psf-stub' }));
     esbuild.onResolve({ filter: /evaluation\/psf\/psf-plot\.ts$/ }, () => ({ path: 'psf-plotter', namespace: 'multi-field-psf-stub' }));
     esbuild.onLoad({ filter: /.*/, namespace: 'multi-field-psf-stub' }, ({ path }) => {
@@ -30,12 +35,16 @@ const stubPlugin = {
           resolveDir: root,
           contents: `
             import React from 'react';
+            export const usePupilSampling = v => React.useState(v);
             export const ANALYSIS_PUPIL_SAMPLING_OPTIONS = [{ value: 32, label: '32 × 32' }];
             export function AnalysisGridSamplingField({ value }) {
               return <label><span>Pupil Sampling</span><select value={value} readOnly><option value={32}>32 × 32</option></select></label>;
             }
           `,
         };
+      }
+      if (path === 'wasm') {
+        return { loader:'js', contents:'export const getRustRayTracingWasmSync = () => null; export const preloadRustRayTracingWasm = async () => null;' };
       }
       if (path === 'psf-plotter') {
         return { loader: 'js', contents: 'export class PSFPlotter {}' };
@@ -54,7 +63,7 @@ const stubPlugin = {
           export const getRows = () => [];
           export function ProgressBar({ value, text }) { return <div aria-label={text}>{value}</div>; }
           export const raceWithCancel = (promise) => promise;
-          export const sampleBilinear = () => 0;
+          export const applyImagePlaneDefocus = rows => rows;
           export const throwIfCancelled = () => {};
           export const waitForFunction = async (name) => ({ fn: (payload) => globalThis.__multiFieldPsfRunner(name, payload) });
         `,
@@ -67,7 +76,13 @@ const entry = `
   import { renderToStaticMarkup } from 'react-dom/server';
   import { MultiFieldPsfPage, computeFieldPsf } from './src/app/MultiFieldPsfPage.tsx';
 
+  // Match this fixture's language, independent of the host OS.
+  const storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable:true,
+    value:{ getItem:key=>key==='coopt.ui.language'?'en':null } });
   const html = renderToStaticMarkup(<MultiFieldPsfPage />);
+  if (storage) Object.defineProperty(globalThis, 'localStorage', storage);
+  else delete globalThis.localStorage;
   const expect = (condition, message) => { if (!condition) throw new Error(message); };
   const fieldGrid = html.match(/<span>Field Grid<\\/span><select[^>]*>([\\s\\S]*?)<\\/select>/u)?.[1] || '';
   const presetCount = (fieldGrid.match(/<option /gu) || []).length - 1;
@@ -95,6 +110,7 @@ const entry = `
   const targetY = Array.from({ length: 32 }, (_, y) => Array(32).fill((y - 15.5) / 2));
   globalThis.__multiFieldPsfRunner = (name, payload) => {
     calls.push({ name, payload });
+    if (name === 'runDesktopNativePsfBatchForPopup') return null; // Unsupported layout
     if (name === 'runDesktopNativeOpdMapForPopup') {
       return { rawOpdGrid: pupil, displayOpdGrid: pupil, targetHitXGridMm: targetX, targetHitYGridMm: targetY };
     }
@@ -130,6 +146,9 @@ const entry = `
     const opdCall = calls.find((call) => call.name === 'runDesktopNativeOpdMapForPopup');
     const spotCall = calls.find((call) => call.name === 'runDesktopNativeSpotRaytraceForPopup');
     const psfCall = calls.find((call) => call.name === 'runDesktopNativePsfMapForPopup');
+    const batch=calls.find(call=>call.name==='runDesktopNativePsfBatchForPopup');
+    expect(batch?.payload.defocusMm===2.5 && batch?.payload.lines.length===1,
+      'Spectral batch lost the defocus or wavelength');
     expect(Boolean(spotCall), 'Multi-Field PSF did not trace detector rays');
     expect(opdCall.payload.defocusMm === 2.5, 'Detector defocus was not passed to OPD tracing');
     expect(spotCall.payload.defocusMm === 2.5, 'Detector defocus was not passed to spot tracing');
@@ -155,6 +174,7 @@ const result = await build({
   jsx: 'automatic',
   write: false,
   minify: true,
+  loader: { '.css': 'empty' },
   plugins: [stubPlugin],
 });
 

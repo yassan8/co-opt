@@ -1,0 +1,224 @@
+/* Keep the operating controls outside the scrollport in both modes. */
+.analysis-window-page.optimize-progress-page {
+  --opt-pad: 12px;
+  color: var(--analysis-ink);
+  background: var(--analysis-sheet);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+}
+.optimize-toolbar, .optimize-progress-actions, .optimize-progress-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.optimize-toolbar {
+  flex: none;
+  padding: 7px var(--opt-pad);
+  border-bottom: 1px solid var(--analysis-rule);
+}
+.optimize-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.optimize-body .execution-details { max-height: none; overflow: visible; }
+.optimize-body .execution-panel[open] > summary {
+  position: sticky;
+  top: 0;
+  background: var(--exec-bg);
+}
+.optimize-body .execution-panel[open] > summary:hover { background: var(--exec-hover); }
+.optimize-progress-page [hidden] { display: none; }
+.optimize-progress-actions { margin-inline-start: auto; flex: none; }
+.optimize-progress-page :is(.optimize-toolbar button,.optimize-export) {
+  margin: 0;
+  min-width: 0;
+  min-height: var(--analysis-height);
+  padding: 0 12px;
+  box-sizing: border-box;
+  border: 1px solid var(--analysis-rule);
+  border-radius: 5px;
+  background: var(--analysis-sheet);
+  color: var(--analysis-ink);
+  font: 550 var(--analysis-size)/1.25 var(--coopt-ui-font);
+  box-shadow: none;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.optimize-progress-page button.optimize-view {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px;
+  margin-inline-start: -5px;
+  border-color: transparent;
+  color: var(--analysis-ink);
+}
+.optimize-progress-page button.optimize-view:hover,
+.optimize-progress-page button.optimize-export:hover:not(:disabled) {
+  background: var(--analysis-tint);
+  border-color: var(--analysis-rule);
+  transform: none;
+}
+.optimize-toolbar .optimize-method {
+  font-size: var(--analysis-label);
+  color: var(--analysis-secondary);
+  white-space: nowrap;
+}
+.optimize-toolbar .optimize-method::before {
+  content: '';
+  border-inline-start: 1px solid var(--analysis-rule);
+  margin-inline-end: 12px;
+}
+.optimize-progress-page .optimize-toolbar .analysis-window-stop:not(:disabled) {
+  color: var(--analysis-bad);
+  border-color: currentColor;
+}
+.optimize-progress-page .optimize-toolbar .analysis-window-stop:hover:not(:disabled) {
+  background: var(--analysis-tint);
+  transform: none;
+}
+.optimize-progress-page :is(button,select,input):disabled { opacity: .56; cursor: default; }
+.optimize-progress-page .optimize-toolbar button:disabled {
+  color: var(--analysis-secondary);
+  border-color: var(--analysis-rule);
+  background: var(--analysis-tint);
+}
+.optimize-body .analysis-window-commandbar.optimize-progress-settings-grid,
+.optimize-global:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0,1.7fr) minmax(92px,.85fr) minmax(96px,.86fr);
+  align-items: end;
+  padding: 8px var(--opt-pad);
+  gap: 6px 10px;
+  background: var(--analysis-sheet);
+  border-color: var(--analysis-rule);
+}
+.optimize-global:not([hidden]) { grid-template-columns: repeat(3,minmax(0,1fr)); padding-bottom: 0; }
+.optimize-progress-page .analysis-window-field { min-width: 0; }
+.optimize-progress-page .analysis-window-field > span {
+  color: var(--analysis-secondary);
+  overflow-wrap: anywhere;
+}
+.optimize-progress-header {
+  padding: 10px var(--opt-pad);
+  border-bottom: 1px solid var(--analysis-rule);
+}
+.optimize-progress-heading {
+  font-size: var(--analysis-label);
+  color: var(--analysis-secondary);
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.optimize-progress-heading h1 {
+  margin: 0;
+  color: var(--analysis-ink);
+  font: 600 13px/1.4 var(--coopt-ui-font);
+}
+.optimize-progress-heading time { margin-inline-start: auto; }
+.optimize-progress-status, .optimize-iterations b { color: var(--analysis-ink); font-weight: 600; }
+.optimize-progress-status.is-complete { color: var(--analysis-good); }
+.optimize-progress-status.is-error { color: var(--analysis-bad); }
+.optimize-progress-percent { text-align: end; min-width: 4ch; }
+.optimize-progress-track {
+  height: 3px;
+  margin: 7px 0 9px;
+  background: var(--analysis-rule);
+  overflow: hidden;
+}
+.optimize-progress-track-value { height: 100%; background: var(--analysis-accent); }
+.optimize-progress-metrics {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1.2fr)) minmax(0,.95fr);
+  column-gap: 10px;
+  margin: 0;
+}
+.optimize-progress-metrics dt, .optimize-progress-details dt {
+  color: var(--analysis-secondary);
+  font-size: var(--analysis-label);
+}
+.optimize-progress-metrics dd {
+  font: 600 14px/1.45 var(--coopt-ui-font);
+  overflow-wrap: anywhere;
+  margin: 1px 0 0;
+}
+.optimize-notice {
+  padding: 6px var(--opt-pad);
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--analysis-rule);
+}
+.optimize-notice[role="alert"] { color: var(--analysis-bad); }
+.optimize-section { border-bottom: 1px solid var(--analysis-rule); }
+.optimize-section > summary {
+  display: flex;
+  list-style: none;
+  align-items: center;
+  gap: 9px;
+  padding: 7px var(--opt-pad);
+  color: var(--analysis-ink);
+  font-weight: 600;
+  font-size: var(--analysis-label);
+  cursor: pointer;
+}
+.optimize-section > summary::-webkit-details-marker { display: none; }
+.optimize-section > summary:hover { background: var(--analysis-tint); }
+.optimize-progress-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  padding: 3px var(--opt-pad) 10px;
+  gap: 4px 18px;
+}
+.optimize-progress-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  cursor: pointer;
+  line-height: 1.4;
+}
+.optimize-progress-toggle input[type="checkbox"] { margin: 0; flex: none; width: 15px; height: 15px; }
+.optimize-progress-details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 6px var(--opt-pad) 10px;
+  gap: 6px 24px;
+  margin: 0;
+}
+.optimize-progress-details > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+.optimize-progress-details dd { margin: 0; font-weight: 550; }
+.optimize-progress-details .is-wide { grid-column: 1/-1; }
+.optimize-progress-page button.optimize-export { margin: 0 var(--opt-pad) 10px; }
+@media (max-width: 480px) {
+  .analysis-window-page.optimize-progress-page { --opt-pad: 10px; }
+  .optimize-progress-heading h1, .optimize-toolbar .optimize-method span { display: none; }
+  .optimize-progress-heading { column-gap: 9px; }
+  .optimize-progress-details { column-gap: 12px; }
+}
+@media (max-width: 414px) {
+  .optimize-body .analysis-window-commandbar.optimize-progress-settings-grid {
+    grid-template-columns: repeat(2,minmax(0,1fr));
+  }
+  .optimize-progress-field.is-method { grid-column: 1/-1; }
+  .optimize-progress-actions { gap: 5px; }
+  .optimize-progress-page .optimize-toolbar .optimize-progress-actions button { padding-inline: 10px; }
+  .optimize-progress-details { grid-template-columns: minmax(0,1fr); }
+  .optimize-progress-metrics dd { font-size: 13px; }
+}
+@media (max-width: 354px) {
+  .optimize-toolbar .optimize-method { display: none; }
+  .optimize-progress-metrics { column-gap: 5px; }
+  .optimize-progress-heading { column-gap: 6px; }
+}
+@media (max-width: 300px) {
+  .optimize-toolbar { flex-wrap: wrap; }
+  .optimize-global:not([hidden]) { grid-template-columns: 1fr; }
+}

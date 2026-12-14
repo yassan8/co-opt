@@ -61,8 +61,11 @@ co-opt-personal-glass*.json
 /.tmp/analysis-verification/
 /.tmp/desktop-verification/
 /.tmp/optics/
+/.tmp/wasm-rayon-test/
 /.tmp/packages/
 /.tmp/verify-packages/
 /.tmp/incoming/
 /.tmp/release/
 /.tmp/software-validation/
+
+/crates/*/target/

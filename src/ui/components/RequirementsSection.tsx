@@ -1,3 +1,7 @@
+import { DiagramTarget } from './DiagramTarget';
+import { isDiagramMetric } from '../../../data/curve-operand-definitions';
+import { PhoneRequirements,PhoneField } from './PhoneRequirements';
+import { usePhoneLayout } from '../../app/PhoneLayout';
 import { allWaves, canCombine, getScopeParamKey, type ConditionResult } from '../../../ui/editors/requirement-scope';
 import { displayRms, requirementRole } from '../../../optimization/sqp-spot-objective';
 import { operandNamesJa } from '../../shared/operand-names-ja';
@@ -31,7 +35,9 @@ const formatValue = (value: any, operand?: any): string => {
   if (value === null || value === undefined || value === '') return '';
   const numeric = Number(value);
   if (!Number.isFinite(numeric)) return String(value);
-  const formatted = numeric.toFixed(6);
+  // Preserve the distinction between a small residual and a satisfied constraint.
+  const formatted = numeric !== 0 && Math.abs(numeric) < 5e-7
+    ? numeric.toExponential(3) : numeric.toFixed(6);
   return String(operand ?? '').trim().toUpperCase() === 'DIST' ? `${formatted}%` : formatted;
 };
 
@@ -160,6 +166,7 @@ const getHeightOptions = (row: RequirementRow): SelectOption[] | null => {
 
 const getOperandDefaults = (operand: string, row: RequirementRow): RequirementRow => {
   if (['MTFT', 'MTFS', 'MTFA'].includes(operand)) return { param1: '', param2: '1', param3: '', param4: '10', param5: '32' };
+  if (isDiagramMetric(operand)) return {param1:'',param2:'',param3:'0.5',param4:'',param5:''};
   if (operand === 'TA_RMS_UM') return { param1: '', param2: '1', param3: '', param4: '' };
   if (operand === 'OPD_RMS_WAVES') return { param1: '', param2: '1', param3: '', param4: '' };
   if (operand === 'ZERN_COEFF') return { param1: '', param2: '1', param3: '', param4: '', param5: '0' };
@@ -185,6 +192,9 @@ function optionCell(raw:unknown, options:SelectOption[], allowText=false, litera
 }
 
 export default function RequirementsSection() {
+  const phone=usePhoneLayout();
+  const [diagram,setDiagram]=useState(false);
+  const [full,setFull]=useState(false);
   const [rows, setRows] = useState<RequirementRow[]>([]);
   const [matrixOpen,setMatrixOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -423,10 +433,25 @@ export default function RequirementsSection() {
     }
     commitRows(next);
   };
-  return (
-    <section ref={section} className="merit-function-section requirements-section ide-section-card" id="requirements-container" aria-label={uiText("Requirements")}>
+  const compact=phone && !full;
+  return <>
+    {diagram && <DiagramTarget close={()=>setDiagram(false)} save={row=>{
+      commitRows([...rows,{...row,id:rows.length+1}]);
+      setDiagram(false);setSelection(new Set());setSelectedId(null);setExpandedId(null);
+    }}/>}
+    {compact && <PhoneRequirements rows={rows} cells={cells} headings={headings} diagram={()=>setDiagram(true)}
+      selected={selectedIndex} select={id=>{setSelectedId(id);setExpandedId(id);setMatrixOpen(false);setSelection(new Set());}}
+      add={addRequirement} change={applyEdits} remove={deleteSelected} save={commitRows}
+      recalculate={recalculate} full={()=>setFull(true)}
+      details={selected && selected.rowType!=='memo' && <RequirementDetails compact
+        row={selected} rows={rows} patch={(patch,evaluate)=>patchRow(selected.id,patch,evaluate)}
+        configurationOptions={configurationOptions()} wavelengthOptions={scopeOptions('wavelength',selected)} fieldOptions={scopeOptions('field',selected)}/>}/>}
+    <section ref={section} className="merit-function-section requirements-section ide-section-card" id="requirements-container" aria-label={uiText("Requirements")}
+      style={compact?{display:'none'}:undefined}>
+      {phone && <div className="phone-target-tools"><button type="button" onClick={()=>setFull(false)}>{uiText('Compact columns')}</button></div>}
       <div className="merit-function-buttons-container ide-toolbar window-commandbar" role="toolbar" aria-label={uiText("Requirements controls")}>
         <button className="window-primary-action" type="button" onClick={addRequirement}>{uiText("Add requirement")}</button>
+        <button type="button" onClick={()=>setDiagram(true)}>{uiText("Target on diagram")}</button>
         <button type="button" className="requirements-react-detailsButton" disabled={!rows.some(row=>row.rowType!=='memo') || selected?.rowType==='memo'}
           aria-expanded={!!detailed} onClick={()=>{
             setMatrixOpen(false);
@@ -486,7 +511,7 @@ export default function RequirementsSection() {
         <div id="requirement-inspector" className="operand-inspector requirement-inspector" style={{ display: 'none' }}><div id="requirement-inspector-content" /></div>
       </div>
     </section>
-  );
+  </>;
 }
 
 function EvaluationMatrix({ row, result, fields, waves, recalculate }: {
@@ -534,7 +559,8 @@ function EvaluationMatrix({ row, result, fields, waves, recalculate }: {
   </div>;
 }
 
-function RequirementDetails({ row, rows, patch, configurationOptions, wavelengthOptions, fieldOptions }: {
+function RequirementDetails({ row, rows, patch, configurationOptions, wavelengthOptions, fieldOptions, compact }: {
+  compact?:boolean;
   row: RequirementRow; rows: RequirementRow[]; patch: (patch: RequirementRow, evaluate?: boolean) => void;
   configurationOptions: SelectOption[]; wavelengthOptions: SelectOption[]; fieldOptions: SelectOption[];
 }) {
@@ -622,12 +648,17 @@ function RequirementDetails({ row, rows, patch, configurationOptions, wavelength
     ...parameters.filter((parameter:any)=>![wavelengthParamKey,fieldParamKey].includes(String(parameter?.key??'')))
       .map(parameterControl).filter((item:ReturnType<typeof parameterControl>)=>item!==null)
   ];
+  const rationale=<label className="requirement-rationale">{uiText('Rationale')}<textarea value={String(row.rationale??'')}
+      onChange={event=>patch({rationale:event.target.value},false)}/></label>;
+  if (compact) return <>
+    {fields.map(({label,cell,key})=><PhoneField key={key} cell={cell} label={label} change={value=>patch({[key]:value})}/>)}
+    {rationale}
+  </>;
   return <div className="requirement-detail-sheet record-sheet">
     <LensSheet caption={uiText('Details')+' · '+row.id+' · '+operandLabel(row.operand)} rowHeading="Parameter"
       headings={['Value']} rowLabels={fields.map(item=>item.label)} cells={fields.map(item=>[item.cell])}
       selectedRow={Math.min(selectedParam,fields.length-1)} onSelectRow={setSelectedParam}
       apply={edits=>patch(Object.fromEntries(edits.map(edit=>[fields[edit.r].key,edit.value])))}/>
-    <label className="requirement-rationale">{uiText('Rationale')}<textarea value={String(row.rationale??'')}
-      onChange={event=>patch({rationale:event.target.value},false)}/></label>
+    {rationale}
   </div>;
 }

@@ -1,27 +1,33 @@
 <h1>Language, theme and references</h1>
+<h2 id="touch-settings">Design on a phone</h2>
+<p>On the Web, choose Settings → View → Workspace layout → Phone layout. Auto selects it for small touch screens. Select Desktop layout to restore multiple windows. This preference stays in the browser.</p>
+<p>Use the bottom bar to switch between Lens, Render, Targets and Optimize. Choose More for sources, fields and analyses. You can change pages during a run.</p>
 <!-- src/app/App.tsx, src/shared/appearance.ts, src/shared/ui-language.ts -->
 <h2 id="s1-2">Switch the display language</h2>
-<p>Open Settings on the menu bar. Under Display language, choose English. If the interface starts in Japanese, open 設定 and select English under 表示言語.</p>
+<p>Open Settings → View and choose a display language. To switch from Japanese to English, open 設定 → 表示 and choose English under 表示言語.</p>
 <figure>
-<img src="../images/3cc3cf852138.png" loading="lazy" alt="Figure 2a. Display language is the first group in Settings.">
+<img src="../images/settings-en-view.png" alt="Figure 2a. The View tab controls language, row height, decimal places and colours." loading="lazy">
 <figcaption>
-<p>Figure 2a. Display language is the first group in Settings.</p>
+<p>Figure 2a. The View tab controls language, row height, decimal places and colours.</p>
 </figcaption>
 </figure>
 <p>Changing Language updates the menus and open windows. Design names, glass designations, JSON keys and commands retain their original spelling.</p>
 <figure>
-<img src="../images/c30efae1fa76.png" loading="lazy" alt="Figure 2b. Detail of the language selector showing the current setting.">
+<img src="../images/settings-en-language.png" alt="Figure 2b. Display language selector." loading="lazy">
 <figcaption>
-<p>Figure 2b. Detail of the language selector showing the current setting.</p>
+<p>Figure 2b. Display language selector.</p>
 </figcaption>
 </figure>
 <p>The first time, if the browser's preferred language is Japanese, the application will open in Japanese; otherwise, it will open in English. The selected language will be saved to the same site in the same browser and will continue to be used even after reloading.</p>
+<h3>Change the height of editor rows</h3>
+<p>In Settings → View → Editor tables, enter a whole number from 20 to 72 in Row height (px). Try 24 to fit more rows in the same window. Open tables in the lens, source, field and requirements editors update immediately. Headers keep their original size. Rows expand as needed for multiline content.</p>
+<p>The browser remembers this setting for the site. Clear the field to restore automatic sizing.</p>
 <h2 id="s1-4">Switch to Dark Mode</h2>
-<p>Open the [Settings] menu, and check [Enable Dark Mode] in [Appearance]. In English, it’s Settings → Appearance → Enable Dark Mode. Unchecking this will revert to the light-colored display.</p>
+<p>In Settings → View, select Enable Dark Mode. Clear the checkbox to return to the light theme.</p>
 <figure>
-<img src="../images/22cedfc454cf.png" alt="Figure 2e: The dark mode is selected in [Appearance]. This change is also reflected in the background data table." loading="lazy">
+<img src="../images/settings-en-dark.png" alt="Figure 2e. Dark mode enabled on the View tab." loading="lazy">
 <figcaption>
-<p>Figure 2e: The dark mode is selected in [Appearance]. This change is also reflected in the background data table.</p>
+<p>Figure 2e. Dark mode enabled on the View tab.</p>
 </figcaption>
 </figure>
 <h3>Changing the color while the analysis is open.</h3>
@@ -30,12 +36,12 @@
 <p>The color scheme is saved in the browser being used. If you reopen the same website, the previous settings will be used. In this manual, Segoe UI is used for all English numbers and characters, while Japanese text uses Meio. Both are the font settings confirmed in the menu of the Windows version of Microsoft Edge.</p>
 <h2 id="s1-19">Environmental Settings and Wavefront Reference</h2>
 <figure>
-<img src="../images/3cc3cf852138.png" alt="Figure 14. Settings and wavefront references" loading="lazy">
+<img src="../images/settings-en-wavefront.png" alt="Figure 14. The Wavefront / OPD tab controls the reference and pupil conventions." loading="lazy">
 <figcaption>
-<p>Figure 14. Settings and wavefront references</p>
+<p>Figure 14. The Wavefront / OPD tab controls the reference and pupil conventions.</p>
 </figcaption>
 </figure>
-<p>In Settings, specify the default display settings of the glass manufacturer, Dark Mode, the Ray grid for optimization, and the standards related to wavefronts. Since changes will be applied to subsequent calculations, do not assume that conditions have changed just because the Show option is re-selected, without reviewing the existing diagrams.</p>
+<p>Use Calculations for analysis sampling, parallel computation and the optimization ray grid. Use Wavefront / OPD for pupil sampling and optical path references. Click Show in the analysis window to recalculate with the new settings. Glass Map lets you select the manufacturers to show by default.</p>
 <div class="table-wrap"><table>
 
 <thead>

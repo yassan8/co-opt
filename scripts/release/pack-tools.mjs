@@ -6,6 +6,7 @@ import { readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { build } from 'esbuild';
 import JSZip from 'jszip';
+import { build as buildSite } from 'vite';
 import { assetsFor } from '../../src/distribution/assets.mjs';
 import { platform, version, staging } from './settings.mjs';
 
@@ -21,12 +22,13 @@ function add(name, bytes, executable = false) {
 const { outputFiles, metafile } = await build({
   entryPoints: ['tools/cli/main.mjs'], bundle: true, write: false, platform: 'node',
   target: 'node24', format: 'esm', metafile: true, legalComments: 'eof',
-  define: { 'import.meta.env.BASE_URL': '"/co-opt/"' },
+  external: ['playwright-core'],
+  define: { 'import.meta.env.BASE_URL': '"/co-opt/"', __COOPT_PACKAGED__:'true' },
   banner: { js: "import { createRequire as createNodeRequire } from 'node:module'; const require = createNodeRequire(import.meta.url);" }
 });
 assert.equal(outputFiles.length, 1);
 for (const output of Object.values(metafile.outputs)) {
-  for (const external of output.imports) assert.ok(isBuiltin(external.path), external.path);
+  for (const external of output.imports) assert.ok(isBuiltin(external.path) || external.path==='playwright-core', external.path);
 }
 add('engine/ts/raytracing/main.mjs', outputFiles[0].contents);
 for (const name of ['package.json', 'surface_origins.js', 'surface_origins_bg.wasm']) {
@@ -34,6 +36,40 @@ for (const name of ['package.json', 'surface_origins.js', 'surface_origins_bg.wa
 }
 for (const name of ['model.json', 'conditions.json', 'wavefront.json']) {
   add('examples/' + name, readFileSync('tests/fixtures/mtf-comparison/' + name));
+}
+
+// A fresh in-memory build reuses the Desktop site. Do not include the public
+// tree, loose design examples, private files or stale chunks from dist-desktop.
+const site = await buildSite({ mode:'desktop', logLevel:'error',
+  build:{ write:false,copyPublicDir:false } });
+for (const part of [site].flat()) {
+  for (const chunk of part.output) {
+    if (chunk.fileName.startsWith('manual/')) continue;
+    assert.match(chunk.fileName,/^(?:index\.html|(?:assets|vendor|legal)\/[a-zA-Z0-9_.-]+)$/);
+    add('engine/workspace/' + chunk.fileName,chunk.type === 'asset' ? chunk.source : chunk.code);
+  }
+}
+for (const name of ['themes/dark.css','favicon.ico']) {
+  add('engine/workspace/' + name,readFileSync('public/' + name));
+}
+for (const name of ['index.html','vendor/tabulator.min.js','vendor/lz-string.min.js']) {
+  assert.ok(kit.file('engine/workspace/' + name),name);
+}
+// playwright-core locates its manifest, utility bundles and their notices
+// relative to package.json. Ship only the in-process runtime, no browser.
+for (const name of ['index.js','index.mjs','package.json','browsers.json','LICENSE','NOTICE','ThirdPartyNotices.txt',
+  'lib/bootstrap.js','lib/coreBundle.js','lib/package.js','lib/serverRegistry.js','lib/serverRegistry.js.LICENSE',
+  'lib/utilsBundle.js','lib/utilsBundle.js.LICENSE','lib/webp_codec.wasm','lib/webp_codec.LICENSE']) {
+  add('engine/node_modules/playwright-core/' + name,readFileSync('node_modules/playwright-core/' + name));
+}
+for (const [name, params] of Object.entries({
+  'psf-input': { calculator: 'psf' },
+  psf: { name: 'psf', pupilGrid: 32, pick: '/responses/0/result/metrics' },
+  'multi-field-psf': { name: 'multi-field-psf', pupilGrid: 32 },
+  'kkt-sqp': { method: 'kkt-sqp', grid: 32, maxIterations: 10, autoDiff: true, includeModel: true },
+  paraxial: { name: 'paraxial' },
+})) {
+  add('examples/' + name + '.json', JSON.stringify(params, null, 2) + '\n');
 }
 
 const notice = [];
@@ -88,9 +124,16 @@ add('README.txt', [
   'ZIPを展開し、co-opt-cli-mcp フォルダーでターミナルを開きます。Node.jsの追加インストールやAI契約は不要です。',
   'Extract the ZIP and open a terminal in co-opt-cli-mcp. The CLI needs no AI subscription or separate Node.js installation.',
   '',
+  run + ' catalog',
   run + ' inspect --model examples/model.json',
+  run + ' catalog --conditions examples/psf-input.json',
+  run + ' calculate --model examples/model.json --conditions examples/paraxial.json --out paraxial.csv',
   run + ' wavefront-rms --model examples/model.json --conditions examples/wavefront.json --out wave.csv',
   run + ' mtf --model examples/model.json --conditions examples/conditions.json --out mtf.json',
+  '',
+  'analyze、optimize、workflow はインストール済みのEdge、Chrome、Playwright Chromiumのいずれかをオフラインで使います。',
+  'The workspace uses a local sandboxed Edge, Chrome or Playwright Chromium in offline mode. Other commands need no browser.',
+  run + ' analyze --model examples/model.json --conditions examples/psf.json --out psf.csv',
   '',
   '出力先には新しいファイルを指定します。条件はこのサンプル専用です。自分の設計では波長、視野、像高、焦点距離、波面基準を確認してください。',
   'Use new output files. Review wavelengths, fields, image heights, focal lengths and wavefront references before using other models.',

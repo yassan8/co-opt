@@ -8,7 +8,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
 
 use crate::commands::analysis::{paraxial_effective_focal_length_mm, SpotPoint};
-use crate::commands::gpu_fft;
+use crate::commands::psf_fft::fft2d_forward;
 
 #[path = "../../../rust-shared/axis_aperture.rs"]
 mod axis_aperture;
@@ -219,7 +219,8 @@ fn should_emit_native_analysis_events(job_id: &str) -> bool {
     let is_nested_field_mtf_job = job_id.starts_with("native-field-mtf-")
         && ((job_id.contains("-w") && job_id.contains("-s")) || job_id.ends_with("-ref-radius"));
     let is_optimizer_mtf_job = job_id.starts_with("optimizer-mtf-");
-    !(is_nested_through_focus_job || is_nested_field_mtf_job || is_optimizer_mtf_job)
+    let is_psf_component = job_id.starts_with("psf-spectrum-");
+    !(is_nested_through_focus_job || is_nested_field_mtf_job || is_optimizer_mtf_job || is_psf_component)
 }
 
 fn build_native_job_id(prefix: &str) -> String {
@@ -318,6 +319,7 @@ pub struct NativeSpotVec3 {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NativeSpotRaytraceResponse {
+    pub rayon_workers_observed: usize,
     pub backend: String,
     pub surface_index: usize,
     pub traced_rays: u32,
@@ -610,6 +612,7 @@ pub struct NativeOpdMapRequest {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NativeOpdMapResponse {
+    pub rayon_workers_observed: usize,
     pub backend: String,
     pub target_surface: usize,
     pub stop_surface: usize,
@@ -653,6 +656,7 @@ pub struct NativeOpdRmsWavesRequest {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NativeOpdRmsWavesResponse {
+    pub rayon_workers_observed: usize,
     pub backend: String,
     pub target_surface: usize,
     pub stop_surface: usize,
@@ -957,6 +961,8 @@ pub struct NativePsfCenterPosition {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NativePsfMapResponse {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub accelerator: Option<&'static str>,
     pub backend: String,
     pub grid_size: usize,
     pub fft_size: usize,
@@ -1106,6 +1112,7 @@ pub struct NativeOptimizerMtfBatchResult {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NativeOptimizerMtfBatchResponse {
+    pub rayon_workers_observed: usize,
     pub backend: String,
     pub results: Vec<NativeOptimizerMtfBatchResult>,
     pub worker_count: usize,
@@ -1160,6 +1167,7 @@ pub struct NativeThroughFocusMtfBatchSeries {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NativeThroughFocusMtfMapResponse {
+    pub rayon_workers_observed: usize,
     pub backend: String,
     pub x_axis: Vec<f64>,
     pub series: Vec<NativeThroughFocusMtfSeries>,
@@ -1243,6 +1251,7 @@ pub struct NativeFieldMtfPointDiagnostic {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NativeFieldMtfMapResponse {
+    pub rayon_workers_observed: usize,
     pub backend: String,
     pub x_axis: Vec<f64>,
     pub axis_mode: String,
@@ -1269,6 +1278,7 @@ pub struct NativeDistortionRequest {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NativeDistortionResponse {
+    pub rayon_workers_observed: usize,
     pub backend: String,
     pub field_values: Vec<f64>,
     pub ideal_heights: Vec<f64>,
@@ -1298,6 +1308,7 @@ pub struct NativeGridDistortionRequest {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NativeGridDistortionResponse {
+    pub rayon_workers_observed: usize,
     pub backend: String,
     pub ideal_x: Vec<f64>,
     pub ideal_y: Vec<f64>,
@@ -1337,6 +1348,7 @@ pub struct NativeMagnificationChromaticAberrationSeries {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NativeMagnificationChromaticAberrationResponse {
+    pub rayon_workers_observed: usize,
     pub backend: String,
     pub field_values: Vec<f64>,
     pub height_mode: bool,
@@ -1406,6 +1418,7 @@ pub fn run_raytrace_preview(
 pub fn run_native_spot_raytrace(
     req: NativeSpotRaytraceRequest,
 ) -> Result<NativeSpotRaytraceResponse, String> {
+    let observed = super::execution::Scope::begin();
     let cmd_start = Instant::now();
     if req.optical_system_rows.is_empty() {
         return Err("run_native_spot_raytrace: opticalSystemRows is empty".to_string());
@@ -1634,6 +1647,7 @@ pub fn run_native_spot_raytrace(
         let ray_count = rays.len();
         let mut ray_hits = rays
             .par_iter()
+            .inspect(super::execution::leaf())
             .enumerate()
             .filter_map(|(i, r)| {
                 let start_dir = [
@@ -1775,6 +1789,7 @@ pub fn run_native_spot_raytrace(
     let trace_ms = trace_start.elapsed().as_secs_f64() * 1000.0;
 
     Ok(NativeSpotRaytraceResponse {
+        rayon_workers_observed: observed.count(),
         backend: "native-rust-raytrace".to_string(),
         surface_index,
         traced_rays: total_attempted_rays as u32,
@@ -2116,6 +2131,7 @@ pub fn run_native_opd_map(
     req: NativeOpdMapRequest,
     app: AppHandle,
 ) -> Result<NativeOpdMapResponse, String> {
+    let observed = super::execution::Scope::begin();
     let job_id = req
         .job_id
         .clone()
@@ -3226,6 +3242,7 @@ pub fn run_native_opd_map(
             Vec<Option<f64>>,
         )> = (0..grid_size)
             .into_par_iter()
+            .inspect(super::execution::leaf())
             .map(|y| {
                 let mut attempted_samples = 0usize;
                 let mut hit_count = 0usize;
@@ -3385,6 +3402,7 @@ pub fn run_native_opd_map(
         let display_grid = apply_opd_display_mode_grid(&raw_grid, &mode);
 
         Ok(NativeOpdMapResponse {
+            rayon_workers_observed: observed.count(),
             backend: "native-rust-opd-map-marginal-v7".to_string(),
             target_surface: target_surface_index,
             stop_surface: stop_surface_index,
@@ -3449,6 +3467,7 @@ pub fn run_native_opd_rms_waves(
     req: NativeOpdRmsWavesRequest,
     app: AppHandle,
 ) -> Result<NativeOpdRmsWavesResponse, String> {
+    let observed = super::execution::Scope::begin();
     let map_req = NativeOpdMapRequest {
         job_id: req.job_id,
         optical_system_rows: req.optical_system_rows,
@@ -3467,6 +3486,7 @@ pub fn run_native_opd_rms_waves(
         .ok_or_else(|| "run_native_opd_rms_waves: no finite OPD samples".to_string())?;
 
     Ok(NativeOpdRmsWavesResponse {
+        rayon_workers_observed: observed.count(),
         backend: format!("{}+scalar-rms", map_resp.backend),
         target_surface: map_resp.target_surface,
         stop_surface: map_resp.stop_surface,
@@ -3621,64 +3641,6 @@ fn zero_pad_complex(
         }
     }
     (out_real, out_imag)
-}
-
-/// CPU-based FFT implementation using rustfft
-fn fft2d_forward_cpu(real: &mut [Vec<f64>], imag: &mut [Vec<f64>]) -> Result<(), String> {
-    let h = real.len();
-    if h == 0 || imag.len() != h {
-        return Err("run_native_psf_map: invalid FFT input".to_string());
-    }
-    let w = real[0].len();
-    if w == 0 {
-        return Err("run_native_psf_map: invalid FFT width".to_string());
-    }
-    for y in 0..h {
-        if real[y].len() != w || imag[y].len() != w {
-            return Err("run_native_psf_map: FFT input is not rectangular".to_string());
-        }
-    }
-
-    let mut planner = FftPlanner::<f64>::new();
-    let fft_row = planner.plan_fft_forward(w);
-    let fft_col = planner.plan_fft_forward(h);
-
-    for y in 0..h {
-        let mut row = Vec::<Complex<f64>>::with_capacity(w);
-        for x in 0..w {
-            row.push(Complex {
-                re: real[y][x],
-                im: imag[y][x],
-            });
-        }
-        fft_row.process(&mut row);
-        for x in 0..w {
-            real[y][x] = row[x].re;
-            imag[y][x] = row[x].im;
-        }
-    }
-
-    for x in 0..w {
-        let mut col = Vec::<Complex<f64>>::with_capacity(h);
-        for y in 0..h {
-            col.push(Complex {
-                re: real[y][x],
-                im: imag[y][x],
-            });
-        }
-        fft_col.process(&mut col);
-        for y in 0..h {
-            real[y][x] = col[y].re;
-            imag[y][x] = col[y].im;
-        }
-    }
-
-    Ok(())
-}
-
-/// Main FFT function - tries GPU first, falls back to CPU
-fn fft2d_forward(real: &mut [Vec<f64>], imag: &mut [Vec<f64>]) -> Result<(), String> {
-    gpu_fft::fft2d_forward_hybrid(real, imag, fft2d_forward_cpu)
 }
 
 fn next_power_of_two_usize(v: usize) -> usize {
@@ -3970,50 +3932,7 @@ fn circular_shift_2d(data: &[Vec<f64>], shift_y: isize, shift_x: isize) -> Vec<V
     out
 }
 
-fn find_peak_2d(data: &[Vec<f64>]) -> Option<(usize, usize, f64)> {
-    if data.is_empty() || data[0].is_empty() {
-        return None;
-    }
-    let h = data.len();
-    let w = data[0].len();
-    let mut best = (0usize, 0usize, f64::NEG_INFINITY);
-    for y in 0..h {
-        if data[y].len() != w {
-            return None;
-        }
-        for x in 0..w {
-            let v = data[y][x];
-            if v.is_finite() && v > best.2 {
-                best = (y, x, v);
-            }
-        }
-    }
-    Some(best)
-}
-
-fn find_fwhm_from_profile(profile: &[f64], center: usize, half_max: f64) -> f64 {
-    if profile.is_empty() || center >= profile.len() {
-        return 0.0;
-    }
-
-    let mut left = center;
-    let mut right = center;
-
-    for i in (0..=center).rev() {
-        if profile[i] < half_max {
-            left = i;
-            break;
-        }
-    }
-    for i in center..profile.len() {
-        if profile[i] < half_max {
-            right = i;
-            break;
-        }
-    }
-
-    (right.saturating_sub(left)) as f64
-}
+use surface_origins::{fwhm_profile_pixels, psf_peak as find_peak_2d};
 
 fn calculate_psf_metrics(
     psf: &[Vec<f64>],
@@ -4045,11 +3964,10 @@ fn calculate_psf_metrics(
         .filter(|v| v.is_finite())
         .sum::<f64>();
 
-    let half_max = peak_val * 0.5;
     let x_profile = &psf[peak_y];
     let y_profile = (0..h).map(|yy| psf[yy][peak_x]).collect::<Vec<_>>();
-    let fwhm_x = find_fwhm_from_profile(x_profile, peak_x, half_max) * pixel_size_um;
-    let fwhm_y = find_fwhm_from_profile(&y_profile, peak_y, half_max) * pixel_size_um;
+    let fwhm_x = fwhm_profile_pixels(x_profile, peak_x) * pixel_size_um;
+    let fwhm_y = fwhm_profile_pixels(&y_profile, peak_y) * pixel_size_um;
 
     let center_y = h / 2;
     let center_x = w / 2;
@@ -4626,6 +4544,7 @@ fn run_hybrid_geometric_psf_native(
     }
     let metrics = calculate_psf_metrics(&image, pixel_size_um, Some(0.0));
     Ok(NativePsfMapResponse {
+        accelerator: None,
         backend: "native-rust-hybrid-psf".to_string(),
         grid_size,
         fft_size: output_size,
@@ -4808,7 +4727,7 @@ pub fn run_native_psf_map(
             "Running FFT for PSF map...",
             Some(56.0),
         );
-        fft2d_forward(&mut fft_real, &mut fft_imag)?;
+        let measured_fft = fft2d_forward(&mut fft_real, &mut fft_imag)?;
 
         let intensity_rows: Vec<(Vec<f64>, f64)> = (0..fft_size)
             .into_iter()
@@ -4858,7 +4777,7 @@ pub fn run_native_psf_map(
         } else {
             (ideal_real, ideal_imag)
         };
-        fft2d_forward(&mut ideal_fft_real, &mut ideal_fft_imag)?;
+        let ideal_fft = fft2d_forward(&mut ideal_fft_real, &mut ideal_fft_imag)?;
         let ideal_peak = (0..fft_size)
             .into_iter()
             .map(|y| {
@@ -4956,6 +4875,7 @@ pub fn run_native_psf_map(
         let metrics = calculate_psf_metrics(&psf, pixel_size_um, strehl_ratio_override);
 
         Ok(NativePsfMapResponse {
+            accelerator: measured_fft.or(ideal_fft),
             backend: "native-rust-psf-map".to_string(),
             grid_size,
             fft_size,
@@ -5392,16 +5312,19 @@ pub fn run_native_optimizer_mtf_batch(
     req: NativeOptimizerMtfBatchRequest,
     app: AppHandle,
 ) -> Result<NativeOptimizerMtfBatchResponse, String> {
+    let observed = super::execution::Scope::begin();
     if req.jobs.is_empty() {
         return Err("run_native_optimizer_mtf_batch: jobs is empty".to_string());
     }
 
     let started_at = Instant::now();
+    let worker_scope = super::execution::task();
     let results = req
         .jobs
         .par_iter()
         .enumerate()
         .map(|(job_index, job)| {
+            let _worker = worker_scope();
             if job.optical_system_rows.is_empty() {
                 return Err(format!(
                     "native optimizer MTF job {}: opticalSystemRows is empty",
@@ -5450,6 +5373,7 @@ pub fn run_native_optimizer_mtf_batch(
         .collect::<Result<Vec<_>, _>>()?;
 
     Ok(NativeOptimizerMtfBatchResponse {
+        rayon_workers_observed: observed.count(),
         backend: "native-rust-optimizer-mtf-rayon".to_string(),
         results,
         worker_count: rayon::current_num_threads(),
@@ -5982,6 +5906,7 @@ pub fn run_native_through_focus_mtf_map(
     req: NativeThroughFocusMtfMapRequest,
     app: AppHandle,
 ) -> Result<NativeThroughFocusMtfMapResponse, String> {
+    let observed = super::execution::Scope::begin();
     let job_id = req
         .job_id
         .clone()
@@ -6092,10 +6017,12 @@ pub fn run_native_through_focus_mtf_map(
                 .map(|_| Vec::<f64>::with_capacity(x_axis.len()))
                 .collect::<Vec<Vec<f64>>>();
 
+            let worker_scope = super::execution::task();
             let job_results = x_axis
                 .par_iter()
                 .enumerate()
                 .map(|(si, defocus_mm)| {
+                    let _worker = worker_scope();
                     let sub_job =
                         format!("{}-w{}-s{}", job_id, (wl * 1_000_000.0).round() as i64, si);
                     compute_native_through_focus_job(
@@ -6165,6 +6092,7 @@ pub fn run_native_through_focus_mtf_map(
         }
 
         Ok(NativeThroughFocusMtfMapResponse {
+            rayon_workers_observed: observed.count(),
             backend: "native-rust-through-focus-mtf".to_string(),
             x_axis,
             series,
@@ -6199,6 +6127,7 @@ pub fn run_native_field_mtf_map(
     req: NativeFieldMtfMapRequest,
     app: AppHandle,
 ) -> Result<NativeFieldMtfMapResponse, String> {
+    let observed = super::execution::Scope::begin();
     let job_id = req
         .job_id
         .clone()
@@ -6928,6 +6857,7 @@ pub fn run_native_field_mtf_map(
         }
 
         Ok(NativeFieldMtfMapResponse {
+            rayon_workers_observed: observed.count(),
             backend: if use_tf_mtf_parity {
                 "native-rust-field-mtf-tf-parity".to_string()
             } else {
@@ -9814,6 +9744,7 @@ fn distortion_estimate_height_magnification(
 fn run_native_distortion_impl(
     req: NativeDistortionRequest,
 ) -> Result<NativeDistortionResponse, String> {
+    let observed = super::execution::Scope::begin();
     if req.optical_system_rows.is_empty() {
         return Err("run_native_distortion: opticalSystemRows is empty".to_string());
     }
@@ -10013,6 +9944,7 @@ fn run_native_distortion_impl(
     meta.insert("mirrorSign".to_string(), Value::from(mirror_sign));
 
     Ok(NativeDistortionResponse {
+        rayon_workers_observed: observed.count(),
         backend: "native-rust-distortion".to_string(),
         field_values: req.field_samples,
         ideal_heights,
@@ -10204,6 +10136,7 @@ fn run_native_grid_distortion_impl<F>(
 where
     F: FnMut(f64, &str),
 {
+    let observed = super::execution::Scope::begin();
     if req.optical_system_rows.is_empty() {
         return Err("run_native_grid_distortion: opticalSystemRows is empty".to_string());
     }
@@ -10533,6 +10466,7 @@ where
     meta.insert("chunkCount".to_string(), Value::from(total_chunks as i64));
 
     Ok(NativeGridDistortionResponse {
+        rayon_workers_observed: observed.count(),
         backend: "native-rust-grid-distortion".to_string(),
         ideal_x,
         ideal_y,
@@ -10816,6 +10750,7 @@ fn lca_fill_missing_linear(field_values: &[f64], values: &mut [Option<f64>]) {
 fn run_native_magnification_chromatic_aberration_impl(
     req: NativeMagnificationChromaticAberrationRequest,
 ) -> Result<NativeMagnificationChromaticAberrationResponse, String> {
+    let observed = super::execution::Scope::begin();
     if req.optical_system_rows.is_empty() {
         return Err(
             "run_native_magnification_chromatic_aberration: opticalSystemRows is empty".to_string(),
@@ -11055,6 +10990,7 @@ fn run_native_magnification_chromatic_aberration_impl(
     meta.insert("ringCount".to_string(), Value::from(lca_ring_count as i64));
 
     Ok(NativeMagnificationChromaticAberrationResponse {
+        rayon_workers_observed: observed.count(),
         backend: "native-rust-lateral-chromatic-aberration".to_string(),
         field_values: field_values.clone(),
         height_mode,

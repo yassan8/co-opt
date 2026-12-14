@@ -324,3 +324,124 @@ pub fn requirement_statistics(data: &[f64], mode: u32) -> Vec<f64> {
         2. * max.sqrt(),
     ]
 }
+
+// Signed real-ray diagram values. Samples are triples (pupil or field,
+// meridional or distortion, sagittal). Lengths arrive in mm. A missing ray
+// breaks the polyline, it must never be interpreted as a perfect correction.
+fn curve_at(curve: &[(f64, f64)], x: f64) -> f64 {
+    if !x.is_finite() {
+        return f64::NAN;
+    }
+    let i = curve.partition_point(|&(p, _)| p < x);
+    for j in [i, i.saturating_sub(1)] {
+        if let Some(&(u, v)) = curve.get(j) {
+            if (u - x).abs() <= 1e-10 {
+                return v;
+            }
+        }
+    }
+    if i == 0 || i >= curve.len() {
+        return f64::NAN;
+    }
+    let (p, a) = curve[i - 1];
+    let (q, b) = curve[i];
+    a + (x - p) * (b - a) / (q - p)
+}
+
+/// 0 spherical, 1 meridional field curvature, 2 sagittal field curvature,
+/// 3 astigmatic separation, 4 distortion (%), 5 even part of the transverse
+/// fan (coma including higher orders), 6 signed meridional ray fan.
+/// The first value is the requested ordinate. Remaining pairs are the
+/// underlying diagram in normalized coordinates, shared with the editor.
+#[wasm_bindgen]
+pub fn requirement_curve(samples: &[f64], mode: u32, coordinate: f64) -> Vec<f64> {
+    if mode > 6 || samples.len() % 3 != 0 || !coordinate.is_finite() {
+        return vec![];
+    }
+    let field = (1..=4).contains(&mode);
+    let scale = if field {
+        samples
+            .chunks_exact(3)
+            .filter_map(|r| r[0].is_finite().then_some(r[0].abs()))
+            .fold(0., f64::max)
+    } else {
+        1.
+    };
+    if scale <= 0. {
+        return vec![];
+    }
+    let mut curve: Vec<_> = samples
+        .chunks_exact(3)
+        .filter_map(|r| {
+            let u = if field { r[0].abs() / scale } else { r[0] };
+            if !u.is_finite() || u.abs() > 1. + 1e-9 {
+                return None;
+            }
+            let v = match mode {
+                2 => r[2] * 1000.,
+                3 => (r[1] - r[2]) * 1000.,
+                4 => r[1],
+                _ => r[1] * 1000.,
+            };
+            Some((u.clamp(-1., 1.), if v.is_finite() { v } else { f64::NAN }))
+        })
+        .collect();
+    curve.sort_by(|a, b| a.0.total_cmp(&b.0));
+    curve.dedup_by(|a, b| (a.0 - b.0).abs() <= 1e-12);
+    if curve.len() < 2 {
+        return vec![];
+    }
+    if mode == 5 {
+        let zero = curve_at(&curve, 0.);
+        // Merge the two sets of knots before interpolation. Unpaired edge
+        // rays and missing centre rays cannot be used as coma measurements.
+        let mut knots = curve.iter().map(|&(x, _)| x.abs()).collect::<Vec<_>>();
+        knots.push(0.);
+        knots.sort_by(f64::total_cmp);
+        knots.dedup_by(|a, b| (*a - *b).abs() <= 1e-12);
+        curve = knots
+            .into_iter()
+            .map(|x| {
+                let even = (curve_at(&curve, x) + curve_at(&curve, -x)) * 0.5 - zero;
+                (x, even)
+            })
+            .collect();
+    }
+    let mut result = Vec::with_capacity(1 + curve.len() * 2);
+    result.push(curve_at(&curve, coordinate));
+    for (x, y) in curve {
+        result.extend([x, y]);
+    }
+    result
+}
+
+#[cfg(test)]
+mod curve_tests {
+    use super::*;
+    #[test]
+    fn real_ray_diagrams_keep_the_sign_and_units() {
+        let r = [10., -0.004, 0.002, 0., 0., 0., 5., -0.003, 0.002];
+        assert_eq!(requirement_curve(&r, 3, 0.75)[0], -5.5);
+        assert_eq!(requirement_curve(&r, 1, 0.25)[0], -1.5);
+        assert_eq!(requirement_curve(&r, 2, 0.5)[0], 2.);
+        assert_eq!(requirement_curve(&r, 4, 1.)[0], -0.004);
+        assert_eq!(
+            requirement_curve(&[0., 0., 0., 1., -0.25, 0.], 0, 0.5)[0],
+            -125.
+        );
+    }
+    #[test]
+    fn paired_coma_cancels_odd_terms_and_chief_offset() {
+        let rays = [
+            -1., 0.007, 0., -0.5, 0.005, 0., 0., 0.006, 0., 0.5, 0.011, 0., 1., 0.019, 0.,
+        ];
+        let y = requirement_curve(&rays, 5, 0.5);
+        assert_eq!(y, vec![2., 0., 0., 0.5, 2., 1., 7.]);
+        assert_eq!(requirement_curve(&rays, 6, -0.5)[0], 5.);
+        assert!(requirement_curve(&rays[3..], 5, 0.8)[0].is_nan());
+        assert!(
+            requirement_curve(&[0., 0., 0., 0.5, f64::NAN, 0., 1., 1., 0.], 0, 0.7)[0].is_nan()
+        );
+        assert!(requirement_curve(&[0., 0.], 0, 0.).is_empty());
+    }
+}

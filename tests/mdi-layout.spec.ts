@@ -1,6 +1,57 @@
 import { test, expect, type Locator } from '@playwright/test';
 
 test.use({locale:'ja-JP',viewport:{width:1550,height:920}});
+test('glass editor moves and resizes independently while LDE stays usable',async({page},info)=>{
+  await page.goto('./');
+  await page.waitForFunction(()=>typeof window.__loadAllDataObjectIntoApp==='function');
+  const nav=page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
+  if(await nav.isVisible()) await nav.click();
+  const tree=(title:string)=>page.locator('.win-tree-leaf').filter({hasText:new RegExp('^'+title+'$')});
+  await tree('設計意図').click();
+  const lens=page.getByRole('region',{name:'レンズデータエディタ',exact:true});
+  await lens.getByRole('button',{name:'ガラスエディタ',exact:true}).click({timeout:6000});
+  const win=page.locator('[data-mdi-window-id="glass-editor"]');
+  const search=win.getByRole('searchbox',{name:'検索'});
+  await expect(search).toBeVisible();
+  await win.screenshot({path:info.outputPath('glass-default.png')});
+  await search.fill('N-BK7');
+  await win.getByRole('button',{name:'N-BK7',exact:true}).click();
+  await expect(win.locator('aside')).toContainText('SCHOTT/N-BK7');
+  const bounds=()=>win.evaluate(el=>[el.offsetLeft,el.offsetTop,el.offsetWidth,el.offsetHeight]);
+  const before=await bounds();
+  const drag=async(control:Locator,dx:number,dy:number)=>{
+    const b=(await control.boundingBox())!;
+    const x=b.x+b.width/2,y=b.y+b.height/2;
+    await page.mouse.move(x,y);await page.mouse.down();
+    await page.mouse.move(x+dx,y+dy,{steps:5});await page.mouse.up();
+  };
+  await drag(win.locator('.win-mdi-titlebar'),84,38);
+  await drag(win.locator('.win-mdi-resizeHandle'),-260,-70);
+  const after=before.map((n,i)=>n+[84,38,-260,-70][i]);
+  await expect.poll(bounds).toEqual(after);
+  await expect(search).toHaveValue('N-BK7');
+  await win.screenshot({path:info.outputPath('glass-compact.png')});
+  await win.getByRole('button',{name:'ウィンドウを折りたたむ'}).click();
+  await expect(search).toBeHidden();
+  await win.getByRole('button',{name:'ウィンドウを展開する'}).click();
+  await win.getByRole('button',{name:'ウィンドウを最大化'}).click();
+  await win.getByRole('button',{name:'元のサイズに戻す'}).click();
+  await expect.poll(bounds).toEqual(after);
+  await tree('設計意図').click();
+  await lens.getByRole('button',{name:'ガラスエディタ',exact:true}).click({timeout:6000});
+  await expect(win).toHaveCount(1);
+  await expect(search).toHaveValue('N-BK7');
+  await win.getByRole('button',{name:'閉じる',exact:true}).click();
+  await expect(win).toHaveCount(0);
+  await tree('ガラスエディタ').click({timeout:6000});
+  await expect.poll(bounds).toEqual(after);
+  await page.reload({waitUntil:'domcontentloaded'});
+  await expect(search).toBeVisible();
+  await expect.poll(bounds).toEqual(after);
+  await search.press('Escape');
+  await expect(win).toHaveCount(0);
+});
+
 test('a project switch and reload preserve the tab layout and maximize restore bounds',async({page})=>{
   page.on('dialog',d=>d.accept());
   await page.goto('./',{waitUntil:'domcontentloaded'});

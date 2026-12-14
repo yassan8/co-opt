@@ -39,7 +39,19 @@ Web版のシステムコンソールの「コマンド」には、光学コマ�
 {"op":"wavefront-rms","conditions":[{"configurationId":1,"field":1,"wavelengthNm":550,"gridSize":33,"referenceMode":"exit-pupil"}]}
 ```
 
-`inspect`、`wavefront-rms`、`mtf` はステップに `model` を入れると、その保存設計を編集中の設計に読み込まずに解析できる。外部プログラムからの利用は[CLI・MCPガイド](local-analysis.md)を参照。
+`inspect`、`calculate`、`wavefront-rms`、`mtf` はステップに `model` を入れると、その保存設計を編集中の設計に読み込まずに解析できる。外部プログラムからの利用は[CLI・MCPガイド](local-analysis.md)を参照。
+
+`{"op":"calculate","conditions":{"name":"paraxial","configurationId":1}}` のように保存設計用の計算器を呼べる。現在の画面でレンズからPSFまで評価する例は `{"op":"analyze","name":"psf","pick":"/responses/0/result/metrics"}`。計算時の選択値は `settings`、表示用のグラフは `plots`、解析ごとの応答は `responses` にある。
+
+PSFと多視野PSFでは各視野の `responses[i].result.spectrum` に波長別の方式、測定値、条件と実行情報を含む。例として `"pick":"/responses/0/result/spectrum/0/execution"` で最初の視野・波長の処理経路を取得できる。適用条件と数値の定義は[PSFの実行経路](architecture/README.md#psf多視野psfの実行経路)を参照。
+
+## 解析や最適化の計算経路を確認する
+
+```json
+{"op":"analyze","name":"psf","pick":"/execution"}
+```
+
+`analyze` と `optimize` は、抽出やファイル指定のない場合に `results[i].data.execution` を返す。上の例は実行経路だけを取り出す。各段階は `steps`、再利用は `reused` に記録する。`nativeRust`、`rustWasm`、`rayon`、`cubecl`、`cuda` の値は使用が `true`、未使用が `false`、未確認が `null`。並列数は `rayonWorkersObserved` と `webWorkersObserved` で別々に確認できる。`computeLabel` は画面の要約。詳しくは[計算経路の読み方](architecture/execution-ui.md)を参照。
 
 ## 任意の設計でMTFを計算する
 

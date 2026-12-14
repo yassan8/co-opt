@@ -251,6 +251,7 @@ struct CandidateEvaluatorSession {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EvaluateOptimizerCandidatesResponse {
+    pub rayon_workers_observed: usize,
     pub currents_per_candidate: Vec<Vec<Option<f64>>>,
     pub candidate_count: usize,
     pub requirement_count: usize,
@@ -263,6 +264,7 @@ pub struct EvaluateOptimizerCandidatesResponse {
 pub fn evaluate_optimizer_candidates(
     req: EvaluateOptimizerCandidatesRequest,
 ) -> Result<EvaluateOptimizerCandidatesResponse, String> {
+    let observed = super::execution::Scope::begin();
     if req.candidates.is_empty()
         && req.candidate_deltas.is_empty()
         && req.candidate_vectors.is_empty()
@@ -340,9 +342,11 @@ pub fn evaluate_optimizer_candidates(
     };
 
     let started_at = Instant::now();
+    let worker_scope = super::execution::task();
     let currents_per_candidate = candidates
         .par_iter()
         .map(|rows_by_config| {
+            let _worker = worker_scope();
             let mut currents = vec![None; evaluator_session.requirements.len()];
             for (config_id, indexes, scoped_requirements) in
                 &evaluator_session.requirements_by_config
@@ -365,6 +369,7 @@ pub fn evaluate_optimizer_candidates(
         .collect::<Vec<_>>();
 
     Ok(EvaluateOptimizerCandidatesResponse {
+        rayon_workers_observed: observed.count(),
         candidate_count: currents_per_candidate.len(),
         requirement_count: evaluator_session.requirements.len(),
         session_reused,
@@ -378,6 +383,7 @@ pub fn evaluate_optimizer_candidates(
 pub fn evaluate_optimizer_candidates_multi_scenario(
     req: EvaluateOptimizerCandidatesMultiScenarioRequest,
 ) -> Result<EvaluateOptimizerCandidatesResponse, String> {
+    let observed = super::execution::Scope::begin();
     if req.candidates.is_empty()
         && req.candidate_deltas.is_empty()
         && req.candidate_vectors.is_empty()
@@ -447,9 +453,11 @@ pub fn evaluate_optimizer_candidates_multi_scenario(
     }
 
     let started_at = Instant::now();
+    let worker_scope = super::execution::task();
     let currents_per_candidate = candidates
         .par_iter()
         .map(|rows_by_config| {
+            let _worker = worker_scope();
             let mut merged = Vec::with_capacity(requirement_count);
             for evaluator_session in &scenario_sessions {
                 let mut currents = vec![None; evaluator_session.requirements.len()];
@@ -476,6 +484,7 @@ pub fn evaluate_optimizer_candidates_multi_scenario(
         .collect::<Vec<_>>();
 
     Ok(EvaluateOptimizerCandidatesResponse {
+        rayon_workers_observed: observed.count(),
         candidate_count: currents_per_candidate.len(),
         requirement_count,
         session_reused: false,
@@ -667,6 +676,7 @@ pub struct OptimizeProgressEvent {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OptimizeStepResponse {
+    pub rayon_workers_observed: usize,
     pub iterations: u32,
     pub variable_count: usize,
     pub merit_before: f64,
@@ -866,6 +876,7 @@ pub fn run_optimizer_step(
     app: AppHandle,
     req: OptimizeStepRequest,
 ) -> Result<OptimizeStepResponse, String> {
+    let observed = super::execution::Scope::begin();
     let _app_guard = OptimizerAppHandleGuard::install(app);
     let _system_config_guard =
         OptimizerSystemConfigGuard::install(req.system_config_snapshot.clone());
@@ -1010,6 +1021,7 @@ pub fn run_optimizer_step(
             });
         }
         return Ok(OptimizeStepResponse {
+            rayon_workers_observed: observed.count(),
             iterations: 0,
             variable_count,
             merit_before: before_eval.score,
@@ -1027,6 +1039,7 @@ pub fn run_optimizer_step(
 
     if is_stop_requested() {
         return Ok(OptimizeStepResponse {
+            rayon_workers_observed: observed.count(),
             iterations: 0,
             variable_count,
             merit_before: before_eval.score,
@@ -1198,6 +1211,7 @@ pub fn run_optimizer_step(
     );
 
     Ok(OptimizeStepResponse {
+        rayon_workers_observed: observed.count(),
         iterations: completed_iterations,
         variable_count,
         merit_before: before_eval.score,
@@ -2368,9 +2382,11 @@ fn approximate_gradient(
 ) -> Vec<f64> {
     let f0 = evaluate_state(rows, source_rows, object_rows, vars, requirements).score;
     let base_values = current_values(rows, vars);
+    let worker_scope = super::execution::task();
     vars.par_iter()
         .enumerate()
         .map(|(i, v)| {
+            let _worker = worker_scope();
             if is_stop_requested() {
                 return 0.0;
             }
@@ -2406,9 +2422,11 @@ fn approximate_augmented_gradient(
     let f0 = e0.score + rho * e0.squared_violation_score;
     let base_values = current_values(rows, vars);
 
+    let worker_scope = super::execution::task();
     vars.par_iter()
         .enumerate()
         .map(|(i, v)| {
+            let _worker = worker_scope();
             if is_stop_requested() {
                 return 0.0;
             }
@@ -3546,12 +3564,14 @@ fn prefill_parallel_spot_cache<'a>(
         groups.entry(group_key).or_default().push(requirement);
     }
 
+    let worker_scope = super::execution::task();
     let results = groups
         .into_values()
         .filter(|group| !group.is_empty())
         .collect::<Vec<_>>()
         .into_par_iter()
         .filter_map(|group| {
+            let _worker = worker_scope();
             let t0 = Instant::now();
             let values =
                 evaluate_batched_spot_requirements(rows, source_rows, object_rows, &group)?;

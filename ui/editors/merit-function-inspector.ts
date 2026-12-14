@@ -1,3 +1,4 @@
+import { diagramDefinitions,diagramMetrics } from '../../data/curve-operand-definitions';
 // Typed window reference to avoid TypeScript 'as any' syntax in compiled output
 declare global {
   interface Window {
@@ -340,6 +341,7 @@ export const OPERAND_DEFINITIONS: Record<string, any> = {
     ],
     notes: "実光線ベースの縦球面収差（LSA）を返します。\n\n定義:\n- 球面収差図（meridional）の縦収差データを使用\n- paraxial 側（最小 pupil coordinate）と marginal 側（最大 pupil coordinate）の差分 |L_marginal - L_paraxial|\n- 単位は µm（mm × 1000）\n\nこれは Seidel 3次係数（TOT3_SPH）とは別の評価量です。"
   },
+  ...diagramDefinitions,
   "TA_RMS_UM": {
     name: "Transverse Aberration RMS (µm)",
     description: "Transverse Aberration RMS",
@@ -750,6 +752,7 @@ export const OPERAND_DEFINITIONS: Record<string, any> = {
 // Keep other definitions for backward compatibility / future work, but hide them from dropdowns.
 const VISIBLE_OPERANDS_IN_UI = new Set([
   ...Object.keys(connectedOperandDefinitions),
+  ...diagramMetrics,
   'FL', 'EFL', 'PP1', 'PP2', 'BFL', 'IMD', 'OBJD', 'TSL',
   'BEXP', 'EXPD', 'EXPP',
   'ENPD', 'ENPP', 'ENPM',

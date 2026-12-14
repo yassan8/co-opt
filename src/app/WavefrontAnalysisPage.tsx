@@ -1,5 +1,9 @@
+import { AnalysisRunButton } from './AnalysisRunButton';
+import { AnalysisOptions } from './AnalysisOptions';
+import { ExecutionPanel } from './ExecutionPanel';
+import { computationFailed, currentExecution } from '../shared/execution';
 import { analysisProgress } from '../shared/analysis-language';
-import { trackAnalysisRun } from '../shared/analysis-result';
+import { recordAnalysisResult } from '../shared/analysis-result';
 import { primaryTraceRows } from '../../data/optical-subsystems';
 import { uiText, analysisChoice } from '../shared/ui-language';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -272,6 +276,8 @@ export function WavefrontAnalysisPage() {
     }
     if (!reportMap?.zernike?.coefficientsMicrons) throw new Error('Reference-sphere Zernike fit did not produce coefficients');
 
+    currentExecution()?.add({ stage: 'Zernike fitting', engine: 'javascript' });
+    recordAnalysisResult('zernike', reportMap.zernike);
     map.zernike = reportMap.zernike;
     map.statistics = reportMap.statistics || map.statistics || {};
     map.raw = reportMap.raw || map.raw || {};
@@ -316,13 +322,18 @@ export function WavefrontAnalysisPage() {
         throwOnError: true,
         showAlert: false,
       }));
+      if (token.aborted) throw new DOMException('Cancelled', 'AbortError');
       if (result?.error) throw new Error(String(result.error?.message || result.error || 'Wavefront plot failed'));
-      if (zernikeFit) await runZernikeFit(renderer.host, selectedObjectIndex, selectedGridSize);
-      else {
+      currentExecution()?.response('Wavefront (OPD)', result?.nativeMeta);
+      if (zernikeFit) {
+        await runZernikeFit(renderer.host, selectedObjectIndex, selectedGridSize);
+        if (token.aborted) throw new DOMException('Cancelled', 'AbortError');
+      } else {
         setProgress(100);
         setProgressText('Done');
       }
     } catch (caught: any) {
+      computationFailed(caught);
       const message = String(caught?.message || caught || 'OPD analysis failed');
       if (token.aborted || message.toLowerCase().includes('cancel')) {
         setProgress(100);
@@ -344,13 +355,15 @@ export function WavefrontAnalysisPage() {
       <div className="analysis-window-commandbar">
         <label className="analysis-window-field"><span>{uiText("Object")}</span><select value={objectIndex} onChange={(event) => setObjectIndex(event.target.value)}>{objects.map((option) => <option key={option.value} value={option.value}>{analysisChoice(option.label)}</option>)}</select></label>
         <label className="analysis-window-field"><span>{uiText("Plot type")}</span><select value={plotType} onChange={(event) => setPlotType(event.target.value as any)}><option value="surface">{uiText("3D Surface")}</option><option value="heatmap">{uiText("Heatmap")}</option><option value="multifield">{uiText("Multi-field Comparison")}</option></select></label>
-        <details className="analysis-window-options"><summary>{uiText("Options")}</summary><div className="analysis-window-options__panel">
+        <AnalysisOptions>
           <AnalysisGridSamplingField value={gridSize} options={ANALYSIS_PUPIL_SAMPLING_OPTIONS} onValueChange={(value) => setGridSize(Number(value))} />
           <label className="analysis-window-toggle"><input type="checkbox" checked={zernikeFit} onChange={(event) => setZernikeFit(event.target.checked)} />{uiText("Zernike (calc)")}</label>
           <label className="analysis-window-toggle"><input type="checkbox" checked={removePtd} onChange={(event) => setRemovePtd(event.target.checked)} />{uiText("Remove P/T/D")}</label>
-        </div></details>
-        <button className="analysis-window-primary-action" type="button" title={uiText("Show wavefront diagram")} data-coopt-action="calculate" onClick={() => trackAnalysisRun(run())} disabled={busy}>{busy ? uiText("Calculating…") : uiText("Show")}</button>
+        </AnalysisOptions>
+        <AnalysisRunButton busy={busy} run={run} title={uiText("Show wavefront diagram")}
+          stop={() => cancelTokenRef.current?.abort('Cancelled by user')} />
       </div>
+      <ExecutionPanel />
       {(busy || !!progressText) ? <ProgressBar value={progress} text={progressText || 'Working...'} /> : null}
       {error ? <div className="analysis-window-error">{uiText(error)}</div> : null}
       <div className="analysis-window-opd-content">

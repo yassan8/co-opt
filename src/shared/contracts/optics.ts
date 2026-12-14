@@ -83,13 +83,20 @@ export interface NativeSpotInputRay {
 }
 
 export interface NativeSpotInputSeries {
+  objectIndex?: number;
   label: string;
   color?: string;
   hasFieldAngle?: boolean;
   rays: NativeSpotInputRay[];
 }
 
-export interface NativeSpotRaytraceResponse {
+/** Counts come from finished work, never from the configured pool size. */
+interface KernelWorkers {
+  rayonWorkersObserved?: number;
+  webWorkersObserved?: number;
+}
+
+export interface NativeSpotRaytraceResponse extends KernelWorkers {
   backend: string;
   surfaceIndex: number;
   tracedRays: number;
@@ -461,7 +468,7 @@ export interface NativeOpdMapRequest {
   opdDisplayMode?: "raw" | "pistonRemoved" | "pistonTiltRemoved" | "pistonDefocusRemoved" | "pistonTiltDefocusRemoved";
 }
 
-export interface NativeOpdMapResponse {
+export interface NativeOpdMapResponse extends KernelWorkers {
   backend: string;
   chiefReferenceMode?: string;
   chiefRayLaunchOrigin?: { x: number; y: number; z: number };
@@ -642,7 +649,7 @@ export interface NativeOpdRmsWavesRequest {
   opdDisplayMode?: "raw" | "pistonRemoved" | "pistonTiltRemoved" | "pistonDefocusRemoved" | "pistonTiltDefocusRemoved";
 }
 
-export interface NativeOpdRmsWavesResponse {
+export interface NativeOpdRmsWavesResponse extends KernelWorkers {
   backend: string;
   chiefReferenceMode?: string;
   chiefRayLaunchOrigin?: { x: number; y: number; z: number };
@@ -871,7 +878,7 @@ export interface NativeOptimizerMtfBatchResult {
   };
 }
 
-export interface NativeOptimizerMtfBatchResponse {
+export interface NativeOptimizerMtfBatchResponse extends KernelWorkers {
   backend: string;
   results: NativeOptimizerMtfBatchResult[];
   workerCount: number;
@@ -905,7 +912,7 @@ export interface NativeThroughFocusMtfMapRequest {
   method?: "legacy-otf-axis" | "hopkins-tcc" | "malacara-wasm-required";
 }
 
-export interface NativeThroughFocusMtfMapResponse {
+export interface NativeThroughFocusMtfMapResponse extends KernelWorkers {
   backend: string;
   xAxis: number[];
   series: NativeThroughFocusMtfSeries[];
@@ -974,7 +981,7 @@ export interface NativeFieldMtfMapRequest {
   adaptiveInitialSteps?: number;
 }
 
-export interface NativeFieldMtfMapResponse {
+export interface NativeFieldMtfMapResponse extends KernelWorkers {
   points?: Array<{ tangential: number[]; sagittal: number[] }>;
   backend: string;
   xAxis: number[];
@@ -995,7 +1002,7 @@ export interface NativeDistortionRequest {
   onProgress?: (evt: { percent?: number; message?: string }) => void;
 }
 
-export interface NativeDistortionResponse {
+export interface NativeDistortionResponse extends KernelWorkers {
   backend: string;
   fieldValues: number[];
   idealHeights: number[];
@@ -1020,7 +1027,7 @@ export interface NativeGridDistortionRequest {
   onProgress?: (evt: { percent?: number; message?: string }) => void;
 }
 
-export interface NativeGridDistortionResponse {
+export interface NativeGridDistortionResponse extends KernelWorkers {
   backend: string;
   idealX: number[];
   idealY: number[];
@@ -1052,7 +1059,7 @@ export interface NativeMagnificationChromaticAberrationSeries {
   imageHeights: Array<number | null>;
 }
 
-export interface NativeMagnificationChromaticAberrationResponse {
+export interface NativeMagnificationChromaticAberrationResponse extends KernelWorkers {
   backend: string;
   fieldValues: number[];
   heightMode: boolean;

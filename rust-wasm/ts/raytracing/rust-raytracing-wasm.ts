@@ -1,3 +1,4 @@
+import { observeWasmApi } from '../../../src/shared/kernel-observation.ts';
 import { opticalWorkersEnabled } from "../../../src/shared/optical-worker-mode.ts";
 import {
   REQUIRED_RUST_RAYTRACING_WASM_FUNCTIONS,
@@ -7,7 +8,9 @@ import {
 export type RustRayTracingWasm = {
   EscapeSearch?: typeof import('../../pkg/surface_origins.js').EscapeSearch;
   OptimizerLoop?: typeof import('../../pkg/surface_origins.js').OptimizerLoop;
+  psf_detector_hits?: typeof import('../../pkg/surface_origins.js').psf_detector_hits;
   optimizer_spots?: typeof import('../../pkg/surface_origins.js').optimizer_spots;
+  optimizer_spots_with_jacobian?: typeof import('../../pkg/surface_origins.js').optimizer_spots_with_jacobian;
   requirement_basis?: typeof import('../../pkg/surface_origins.js').requirement_basis;
   requirement_paraxial?: typeof import('../../pkg/surface_origins.js').requirement_paraxial;
   requirement_geometry?: typeof import('../../pkg/surface_origins.js').requirement_geometry;
@@ -32,6 +35,7 @@ export type RustRayTracingWasm = {
   sensitivity_rss?: typeof import('../../pkg/surface_origins.js').sensitivity_rss;
   intensity_rgba?: typeof import('../../pkg/surface_origins.js').intensity_rgba;
   accumulate_fringe_modes?: typeof import('../../pkg/surface_origins.js').accumulate_fringe_modes;
+  requirement_curve?: typeof import('../../pkg/surface_origins.js').requirement_curve;
   requirement_statistics?: typeof import('../../pkg/surface_origins.js').requirement_statistics;
   intersect_aspheric_rt10: (ray: Float64Array, params: Float64Array, modeOdd: number, maxIter: number, tol: number) => number;
   intersect_aspheric_rt10_batch: (rays: Float64Array, rayCount: number, params: Float64Array, modeOdd: number, maxIter: number, tol: number) => Float64Array;
@@ -228,6 +232,13 @@ export type RustRayTracingWasm = {
     angleYDeg: number,
   ) => Float64Array | number[];
   trace_image_height_infinite_candidate_exact_with_rows?: (
+    opticalSystemRows: any[],
+    imageSurfaceIndex: number,
+    wavelengthUm: number,
+    angleXDeg: number,
+    angleYDeg: number,
+  ) => Float64Array | number[];
+  trace_image_height_infinite_chief_ray_validated?: (
     opticalSystemRows: any[],
     imageSurfaceIndex: number,
     wavelengthUm: number,
@@ -547,7 +558,9 @@ export async function preloadRustRayTracingWasm(): Promise<RustRayTracingWasm | 
           register_trace_system_metadata: mod.register_trace_system_metadata,
           register_trace_system_metadata_with_rows_json: mod.register_trace_system_metadata_with_rows_json,
           clear_trace_system_metadata_cache: mod.clear_trace_system_metadata_cache,
+          psf_detector_hits: mod.psf_detector_hits,
           optimizer_spots: mod.optimizer_spots,
+          optimizer_spots_with_jacobian: mod.optimizer_spots_with_jacobian,
           requirement_basis: mod.requirement_basis,
           requirement_paraxial: mod.requirement_paraxial,
           requirement_geometry: mod.requirement_geometry,
@@ -572,6 +585,7 @@ export async function preloadRustRayTracingWasm(): Promise<RustRayTracingWasm | 
           sensitivity_rss: mod.sensitivity_rss,
           intensity_rgba: mod.intensity_rgba,
           accumulate_fringe_modes: mod.accumulate_fringe_modes,
+          requirement_curve: mod.requirement_curve,
           requirement_statistics: mod.requirement_statistics,
           trace_ray_batch_spot_metrics_cached: mod.trace_ray_batch_spot_metrics_cached,
           trace_spot_metric_jobs_cached: mod.trace_spot_metric_jobs_cached,
@@ -596,6 +610,7 @@ export async function preloadRustRayTracingWasm(): Promise<RustRayTracingWasm | 
           solve_image_height_pair_exact_with_rows: mod.solve_image_height_pair_exact_with_rows,
           trace_image_height_infinite_candidate_with_rows: mod.trace_image_height_infinite_candidate_with_rows,
           trace_image_height_infinite_candidate_exact_with_rows: mod.trace_image_height_infinite_candidate_exact_with_rows,
+          trace_image_height_infinite_chief_ray_validated: (mod as any).trace_image_height_infinite_chief_ray_validated,
           trace_image_height_infinite_chief_ray_exact_with_rows: mod.trace_image_height_infinite_chief_ray_exact_with_rows,
           trace_image_height_finite_candidate_with_rows: mod.trace_image_height_finite_candidate_with_rows,
           fft_2d_forward: mod.fft_2d_forward,
@@ -645,15 +660,16 @@ export async function preloadRustRayTracingWasm(): Promise<RustRayTracingWasm | 
           typeof api.reflect_ray_batch !== 'function' ||
           typeof api.advance_ray_batch !== 'function' ||
           typeof api.calculate_surface_origins !== 'function' ||
-          typeof api.trace_ray_batch_with_system_json !== 'function' ||
-          typeof api.fft_2d_forward !== 'function' ||
-          typeof api.fft_2d_inverse !== 'function'
+          (mod.native ?
+            typeof api.fft_2d_forward_arrays !== 'function' || typeof api.fft_2d_inverse_arrays !== 'function' :
+            typeof api.trace_ray_batch_with_system_json !== 'function' ||
+            typeof api.fft_2d_forward !== 'function' || typeof api.fft_2d_inverse !== 'function')
         ) {
           rustWasmInitError = 'Rust WASM exports are missing required functions.';
           rustWasmApi = null;
           return null;
         }
-        rustWasmApi = api;
+        rustWasmApi = mod.native ? api : observeWasmApi(api);
         rustWasmInitError = null;
         return api;
       } catch (error) {

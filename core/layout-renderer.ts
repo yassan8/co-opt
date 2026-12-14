@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { rayLayer } from './layout-display';
 
 /**
  * Use the same scene, camera and traced vertices when WebGL2 is unavailable.
@@ -47,7 +48,7 @@ export function createCanvasRenderer() {
       if (camera.layers.test(obj.layers) && ('material' in obj)) objects.push(obj);
     });
     // Paint transparent fills first, then the outlines, rays and labels.
-    objects.sort((a, b) => a.renderOrder - b.renderOrder || Number('isMesh' in b) - Number('isMesh' in a));
+    objects.sort((a, b) => (api.sortObjects && rayLayer(a) - rayLayer(b)) || a.renderOrder - b.renderOrder || Number('isMesh' in b) - Number('isMesh' in a));
     for (const obj of objects) {
       const drawable = obj as THREE.Mesh | THREE.Line | THREE.Sprite;
       const mat = (Array.isArray(drawable.material) ? drawable.material[0] : drawable.material) as THREE.MeshBasicMaterial;
@@ -104,7 +105,7 @@ export function createCanvasRenderer() {
     }
     ctx.globalAlpha = 1;
   };
-  return {
+  const api = {
     domElement: canvas, info: {render: stats}, shadowMap: { enabled: false }, sortObjects: false,
     setClearColor(color: THREE.ColorRepresentation, opacity = 1) { clearColor.set(color); alpha = opacity; },
     getPixelRatio: () => ratio,
@@ -112,6 +113,7 @@ export function createCanvasRenderer() {
     setSize, getSize: (target: THREE.Vector2) => target.copy(size),
     clear, render, dispose() { canvas.width = canvas.height = 0; },
   };
+  return api;
 }
 
 export function createLayoutRenderer(options: THREE.WebGLRendererParameters): THREE.WebGLRenderer {

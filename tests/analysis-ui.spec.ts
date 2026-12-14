@@ -11,6 +11,41 @@ test.beforeEach(async ({page})=>{
   await expect(page.locator('.win-tree-leaf').filter({hasText:'ガラスマップ'})).toBeVisible();
 });
 
+test('image simulation wipe follows the divider drag, range track and keyboard',async({page})=>{
+  await page.locator('.win-tree-leaf').filter({hasText:/^結像シミュレーション/}).click();
+  const view=page.frameLocator('iframe[src*="coopt_analysis=image-simulation"]');
+  const wipe=view.locator('.image-simulation-wipe');
+  const slider=wipe.getByRole('slider');
+  await expect(slider).toHaveValue('50');
+  const box=(await wipe.boundingBox())!;
+  const y=box.y+84;
+  await page.mouse.move(box.x+box.width/2,y);
+  await page.mouse.down();
+  await page.mouse.move(box.x+box.width*0.21,y,{steps:7});
+  await expect(slider).toHaveValue('21');
+  await expect(wipe.locator('.image-simulation-wipe__result')).toHaveCSS('clip-path','inset(0px 79% 0px 0px)');
+  await page.mouse.move(box.x+box.width+4,y);
+  await page.mouse.up();
+  await expect(slider).toHaveValue('100');
+  await page.mouse.move(box.x+box.width*0.3,y);
+  await expect(slider).toHaveValue('100');
+  await slider.press('ArrowLeft');
+  await expect(slider).toHaveValue('99');
+  await slider.scrollIntoViewIfNeeded();
+  const track=(await slider.boundingBox())!;
+  await page.mouse.click(track.x+track.width/2,track.y+track.height/2);
+  await expect(slider).toHaveValue('50');
+  const viewport=view.locator('.image-simulation-content');
+  await viewport.evaluate(el=>{el.scrollTop=(el.scrollHeight-el.clientHeight)/2;});
+  const handle=wipe.locator('.image-simulation-wipe__handle');
+  const area=(await wipe.boundingBox())!;
+  const icon=(await handle.boundingBox())!;
+  expect(Math.abs(icon.x+icon.width/2-area.x-area.width/2)).toBeLessThan(1);
+  expect(Math.abs(icon.y+icon.height/2-area.y-area.height/2)).toBeLessThan(1);
+  await page.mouse.dblclick(area.x+area.width*0.35,icon.y+icon.height/2);
+  await expect(slider).toHaveValue('50');
+});
+
 test('glass map is reachable from the navigator and Analysis menu without a popup', async ({page,context},info)=>{
   await page.locator('.win-tree-leaf').getByText('ガラスマップ',{exact:true}).or(
     page.locator('.win-tree-leaf').filter({hasText:/^ガラスマップ$/})).first().click();
@@ -32,9 +67,12 @@ test('glass map is reachable from the navigator and Analysis menu without a popu
 });
 
 test('sampling persists and changes already open analyses, but local choices do not change defaults',async({page},info)=>{
-  const openSettings = async()=>page.getByRole('button',{name:'設定',exact:true}).click();
-  await openSettings();
   const settings = page.frameLocator('iframe[src*="coopt_settings_window"]');
+  const openSettings = async()=>{
+    await page.getByRole('button',{name:'設定',exact:true}).click();
+    await settings.getByRole('tab',{name:'計算',exact:true}).click();
+  };
+  await openSettings();
   const pref = (kind:string)=>settings.locator('[data-sampling="'+kind+'"]');
   await pref('pupil').selectOption('64');
   await pref('rays').fill('41');
@@ -93,4 +131,46 @@ test('sampling persists and changes already open analyses, but local choices do 
   await expect(fan.locator('select').first()).toHaveValue('129');
   await pref('rays').fill('');
   await expect(transverse.locator('input[type="number"]').first()).toHaveValue('21');
+});
+test('image display scale changes without resampling and both comparison panes stay aligned',async({page})=>{
+  await page.locator('.win-tree-leaf').filter({hasText:/^結像シミュレーション/}).click();
+  const window=page.locator('#mdi-aux-analysis-image-simulation');
+  const view=window.frameLocator('iframe');
+  const zoom=view.getByRole('combobox',{name:'表示倍率',exact:true});
+  const pane=view.locator('.image-viewport').first();
+  const canvas=pane.locator('canvas').first();
+  const size=()=>canvas.evaluate(el=>({pixels:el.width,display:el.getBoundingClientRect().width,height:el.getBoundingClientRect().height}));
+  await expect(zoom).toHaveValue('fit');
+  await expect(canvas).toBeVisible();
+  const fit=await size();
+  expect(fit.height).toBeLessThanOrEqual(await pane.evaluate(p=>p.clientHeight));
+  const slider=view.getByRole('slider');
+  await slider.press('ArrowLeft');
+  await zoom.selectOption('100');
+  const full=await size();
+  expect(full.display).toBe(fit.pixels);
+  await view.getByRole('button',{name:'拡大',exact:true}).click();
+  expect((await size()).display).toBeCloseTo(full.display*1.25,1);
+  await view.getByRole('button',{name:'縮小',exact:true}).click();
+  expect((await size()).display).toBe(full.display);
+  await expect(slider).toHaveValue('49');
+  const compare=view.getByRole('combobox',{name:'比較',exact:true});
+  await compare.selectOption('side-by-side');
+  const frames=view.locator('.image-viewport');
+  await expect(frames).toHaveCount(2);
+  await pane.evaluate(el=>{el.scrollLeft=76;el.scrollTop=58;});
+  await expect.poll(()=>frames.nth(1).evaluate(el=>[el.scrollLeft,el.scrollTop])).toEqual([76,58]);
+  await compare.selectOption('difference');
+  expect((await size()).display).toBe(full.display);
+  await pane.press('0');
+  await expect(zoom).toHaveValue('fit');
+  await compare.selectOption('wipe');
+  await expect(slider).toHaveValue('49');
+  await expect.poll(async()=>Math.abs((await size()).display-fit.display)).toBeLessThan(1);
+  await window.evaluate(el=>{el.style.width='365px';el.style.height='590px';});
+  await expect.poll(()=>pane.evaluate(p=>p.scrollWidth-p.clientWidth)).toBe(0);
+  await expect.poll(()=>pane.evaluate(p=>p.scrollHeight-p.clientHeight)).toBe(0);
+  await zoom.selectOption('200');
+  expect((await size()).pixels).toBe(fit.pixels);
+  expect((await size()).display).toBe(2*fit.pixels);
 });

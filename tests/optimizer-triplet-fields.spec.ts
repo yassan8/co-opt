@@ -39,7 +39,7 @@ test('an open optimizer cannot reuse stale fields or overwrite the new ones', as
   await iter.fill('4');
   await iter.press('Tab');
   await run.press('Enter');
-  await expect(frame.locator('.optimize-progress-status')).toHaveText(/done/i, { timeout: 65_000 });
+  await expect(frame.locator('.optimize-progress-status')).toHaveText('完了', { timeout: 65_000 });
   // Cross the 5-second autosave interval with the original child frame still open.
   await page.waitForTimeout(5500);
   const saved = await exportProject(page);
@@ -59,7 +59,7 @@ test('an open optimizer cannot reuse stale fields or overwrite the new ones', as
   await expect.poll(() => page.evaluate(() => (window as any).tableObject.getData().length)).toBe(8);
 });
 
-for (const method of ['kkt-sqp', 'kkt']) test(`${method} optimize the unmodified eight-field sample and compare the accepted score with a fresh evaluation`, async ({ page }) => {
+for (const method of ['kkt-sqp', 'kkt', 'kkt-sqp with glass', 'kkt-sqp with glass from all N-BK7']) test(`${method} optimize the eight-field sample and compare the accepted score with a fresh evaluation`, async ({ page }) => {
   test.setTimeout(150_000);
   page.on('dialog', d => d.accept());
   await page.goto('./', { waitUntil: 'domcontentloaded' });
@@ -83,18 +83,64 @@ for (const method of ['kkt-sqp', 'kkt']) test(`${method} optimize the unmodified
   expect(expected[7]).toBe(21.633);
   const nav = page.getByRole('button', { name: 'ナビゲーターを開く', exact: true });
   if (await nav.count()) await nav.first().click();
+  const varyGlass = method.includes('with glass');
+  const allBk7 = method.endsWith('all N-BK7');
+  if (varyGlass) {
+    await page.locator('.win-tree-leaf').filter({ hasText: /^設計意図$/ }).click();
+    const lens = page.getByRole('region', { name:'レンズデータエディタ', exact:true });
+    for (const i of [1,3,6]) {
+      const material = lens.getByRole('gridcell', { name:'S'+i+' 媒質', exact:true });
+      await material.press('v');
+      await expect(material).toHaveAttribute('data-control','V');
+    }
+    if (allBk7) {
+      const center = lens.getByRole('gridcell', { name:'S3 媒質', exact:true });
+      await center.press('F2');
+      await center.locator('input').fill('N-BK7');
+      await center.locator('input').press('Enter');
+      for (const i of [1,3,6]) {
+        const cell = lens.getByRole('gridcell', { name:'S'+i+' 媒質', exact:true });
+        await expect(cell).toHaveText('N-BK7');
+        await expect(cell).toHaveAttribute('data-control','V');
+      }
+      // Sample the rendered cell during the run. A final update on save would
+      // otherwise mask a missing preview for the last material sweep.
+      await lens.evaluate(editor => {
+        const seen = { accepted: [] as string[], displayed: [] as string[] };
+        (window as any).glassPreview = seen;
+        const observer = new MutationObserver(() => {
+          const cell = editor.querySelector('[role="gridcell"][aria-label="S3 媒質"][aria-readonly="true"]');
+          const name = cell?.textContent?.trim();
+          if (name && name !== seen.displayed.at(-1)) seen.displayed.push(name);
+        });
+        window.addEventListener('coopt:optimizer-lens-preview', (event:any) => {
+          const { phase, configurations } = event.detail;
+          if (phase === 'start') observer.observe(editor, { childList:true, characterData:true, subtree:true });
+          if (phase === 'accepted') seen.accepted.push(configurations[0].opticalSubsystems[0].rows[3].material);
+          if (phase === 'end') observer.disconnect();
+        });
+      });
+    }
+  }
   await page.locator('.win-tree-leaf').filter({ hasText: /^設計要件$/ }).click();
   await page.waitForFunction(() => (window as any).systemRequirementsEditor?.getData().length === 4);
   await top.getByRole('button', { name: '最適化', exact: true }).click();
   const frame = page.frameLocator('iframe[src*="coopt_optimize_window"]');
   await expect(frame.locator('select[data-coopt-optimize-grid]')).toHaveValue('32');
   await expect(frame.locator('input[type=number]').first()).toHaveValue('10');
+  if (allBk7) await frame.getByRole('checkbox', { name: /採択したステップ/ }).uncheck();
   if (method === 'kkt') {
     await frame.locator('.optimize-progress-field select').first().selectOption('kkt');
     await expect(frame.getByLabel('設計要件の必須制約をALで守る')).toBeChecked();
   }
   await frame.locator('button[data-coopt-action=calculate]').press('Enter');
-  await expect(frame.locator('.optimize-progress-status')).toHaveText(/done/i, { timeout: 115_000 });
+  await expect(frame.locator('.optimize-progress-status')).toHaveText('完了', { timeout: 115_000 });
+  if (varyGlass) {
+    const trials = await frame.locator('body').evaluate(el =>
+      (el.ownerDocument.defaultView as any).OptimizationMVP.getLastProfile().counts.kktGlassEvaluations);
+    expect(trials).toBeGreaterThanOrEqual(3);
+    console.log({trials});
+  }
   const accepted = await page.evaluate(() => (window as any).acceptedHeights);
   expect(accepted.length).toBeGreaterThan(0);
   for (const heights of accepted) expect(heights).toEqual(expected);
@@ -114,6 +160,18 @@ for (const method of ['kkt-sqp', 'kkt']) test(`${method} optimize the unmodified
   const spots = evaluated.cells;
   expect(spots).toHaveLength(24);
   const rms = Math.sqrt(spots.reduce((s: number, r: any) => s + r.current ** 2, 0) / spots.length);
+  if (varyGlass) {
+    const rows = saved.configurations.configurations[0].opticalSubsystems[0].rows;
+    for (const i of [1,3,6]) expect(rows[i].lensCellControls.material.mode).toBe('V');
+    if (allBk7) {
+      expect(rows[3].material).not.toBe('N-BK7');
+      const seen = await page.evaluate(() => (window as any).glassPreview);
+      expect(seen.displayed).toContain(rows[3].material);
+      expect(seen.accepted).toEqual(expect.arrayContaining(seen.displayed));
+    }
+    console.log({score,rms,materials:[1,3,6].map(i=>rows[i].material),
+      constraints:evaluated.req.filter((r:any)=>r.sqpRole==='constraint').map((r:any)=>[r.operand,r.current,r.status])});
+  }
   expect(rms).toBeCloseTo(objectives[0].current, 4);
   expect(rms).toBeCloseTo(score, 2);
   expect(rms).toBeLessThan(40);

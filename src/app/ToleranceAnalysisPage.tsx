@@ -1,7 +1,10 @@
+import { AnalysisRunButton } from './AnalysisRunButton';
+import { AnalysisOptions } from './AnalysisOptions';
+import { ExecutionPanel } from './ExecutionPanel';
+import { computationFailed, currentExecution } from '../shared/execution';
 import { usePupilSampling } from './AnalysisGridSamplingField';
 import { analysisProgress, toleranceLabel, metricText } from '../shared/analysis-language';
 import { preloadRustRayTracingWasm } from '../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
-import { trackAnalysisRun } from '../shared/analysis-result';
 import { recordAnalysisResult } from '../shared/analysis-result';
 import { uiText } from '../shared/ui-language';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -292,6 +295,7 @@ export default function ToleranceAnalysisPage({ mode }: { mode: EngineeringAnaly
     if (!study || busy) return;
     setError('');
     if (study.parameters.length === 0) {
+      computationFailed();
       setError(`Add at least one ${mode === 'sensitivity' ? 'sensitivity' : 'tolerance'} parameter before running.`);
       return;
     }
@@ -347,11 +351,13 @@ export default function ToleranceAnalysisPage({ mode }: { mode: EngineeringAnaly
         signal: controller.signal,
       };
       const next = runMethod === 'sensitivity' ? await runSensitivityAnalysis(context) : await runMonteCarloTolerance(context);
+      currentExecution()?.add({ stage: 'Candidate aggregation', engine: 'javascript' });
       recordAnalysisResult(mode, next);
       setResult(next);
       const nextStudies = studies.map((entry) => entry.id === study.id ? { ...entry, lastResultSummary: resultSummary(next) } : entry);
       persistStudies(nextStudies);
     } catch (nextError) {
+      computationFailed(nextError);
       if ((nextError as any)?.name === 'AbortError') {
         setProgress((current) => current ? { ...current, phase: 'cancelled', message: 'Cancelled' } : current);
       } else {
@@ -399,7 +405,7 @@ export default function ToleranceAnalysisPage({ mode }: { mode: EngineeringAnaly
       <button className="is-danger" type="button" disabled={studies.length <= 1 || busy} onClick={deleteStudy}>{uiText("Delete")}</button>
       <label className="analysis-window-field"><span>{uiText("Config")}</span><select value={study.configScope} onChange={(event) => patchStudy({ configScope: event.target.value as any })}><option value="requirements">{uiText("Referenced by Requirements")}</option><option value="active">{uiText("Active Config")}</option><option value="all">{uiText("All Configs")}</option></select></label>
       {mode === 'tolerance' ? <label className="analysis-window-field"><span>{uiText("Trials")}</span><select value={study.runSettings.trials} onChange={(event) => patchStudy({ runSettings: { ...study.runSettings, trials: Number(event.target.value) } })}><option value={100}>{uiText("Draft · 100")}</option><option value={500}>{uiText("Standard · 500")}</option><option value={2000}>{uiText("Final · 2000")}</option></select></label> : null}
-      <details className="analysis-window-options"><summary>{uiText("Options")}</summary><div className="analysis-window-options__panel tolerance-options">
+      <AnalysisOptions panelClassName="tolerance-options">
         <label className="analysis-window-field"><span>{uiText("Study name")}</span><input value={study.name} onChange={(event) => patchStudy({ name: event.target.value })} /></label>
         {mode === 'tolerance' ? <label className="analysis-window-field"><span>{uiText("Seed")}</span><input type="number" value={study.runSettings.seed} onChange={(event) => patchStudy({ runSettings: { ...study.runSettings, seed: Number(event.target.value) } })} /></label> : null}
         {mode === 'sensitivity' ? <label className="analysis-window-field"><span>{uiText("Difference step")}</span><select value={study.runSettings.sensitivityStepFraction} onChange={(event) => patchStudy({ runSettings: { ...study.runSettings, sensitivityStepFraction: Number(event.target.value) } })}><option value={0.1}>{uiText("10% of specified step")}</option><option value={0.25}>{uiText("25% of specified step")}</option><option value={0.5}>{uiText("50% of specified step")}</option><option value={1}>{uiText("Full specified step")}</option></select></label> : null}
@@ -410,10 +416,10 @@ export default function ToleranceAnalysisPage({ mode }: { mode: EngineeringAnaly
           const next = event.target.checked ? Array.from(new Set([...base, String(row.id)])) : base.filter((id) => id !== String(row.id));
           patchStudy({ requirementIds: next.length === requirements.length ? [] : next });
         }} />{row.operand} {uiText("· Config")} {row.configId || systemConfig.activeConfigId}</label>)}</div>
-      </div></details>
-      <button className="analysis-window-primary-action" type="button" disabled={busy} data-coopt-action="calculate" onClick={() => trackAnalysisRun(run())}>{uiText(busy ? 'Calculating…' : 'Show')}</button>
-      {busy ? <button type="button" onClick={() => abortRef.current?.abort('Stopped')}>{uiText("Stop")}</button> : null}
+      </AnalysisOptions>
+      <AnalysisRunButton busy={busy} run={run} stop={() => abortRef.current?.abort('Stopped')} />
     </div>
+    <ExecutionPanel />
 
     <ProgressBar progress={progress} />
     {error ? <div className="analysis-window-error">{uiText(error)}</div> : null}

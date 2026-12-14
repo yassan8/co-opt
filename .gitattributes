@@ -1,2 +1,9 @@
 # The reviewed optical inputs have a byte-level digest on every platform.
 tests/fixtures/mtf-comparison/*.json text eol=lf
+
+# Source and public copies are compared byte-for-byte when staging builds.
+rust-wasm/pkg/package.json text eol=lf
+rust-wasm/pkg/surface_origins.js text eol=lf
+public/rust-wasm/pkg/package.json text eol=lf
+public/rust-wasm/pkg/surface_origins.js text eol=lf
+scripts/build-rust-wasm.sh text eol=lf

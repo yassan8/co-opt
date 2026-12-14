@@ -27,6 +27,36 @@ model {
     component web 'Web・システムコンソール' {
       technology 'React / Vite'
       description 'src/commands/。MTFは条件と対象設計を指定し、設計を省略すると編集中のものを使う。結果JSONを保存できる。'
+      source display '表示設定' {
+        description '自動、PC用、スマホ用。選択はブラウザーに保存。'
+      }
+      task small 'スマホのレンズ表' {
+        description '面ごとの半径・肉厚・空気間隔・ガラス。全項目表示に切り替え可能。'
+      }
+      task large 'PCのワークスペース' {
+        description '複数ウインドウ。スマホ版と同じJSONを使用。'
+      }
+      task variables '変数と制約' {
+        description 'V、数値の上下限、nd・Vdの範囲とメーカー。'
+      }
+      task diagram '設計要件' {
+        description '焦点距離と収差図の指定点。実光線から符号付きの値を計算。'
+      }
+      verified evaluate '02 共通の評価と最適化' {
+        description '収差図の補間と単位をRustで共通化。WebはWASM、DesktopはNative。'
+      }
+      verified proof '08 保存と再計算' {
+        description 'PCとタッチの入力、保存した要件の数値、画像の倍率と比較位置をCIで検査。'
+      }
+      display -> small
+      display -> large
+      small -> variables
+      large -> variables
+      small -> diagram
+      large -> diagram
+      variables -> evaluate
+      diagram -> evaluate
+      evaluate -> proof
     }
     component downloads '05 ダウンロード' {
       technology 'GitHub Releases'
@@ -34,7 +64,7 @@ model {
     }
     component desktop 'Desktop' {
       technology 'Tauri IPC'
-      description 'Windows x64・Mac arm64。WebViewの保存設計APIとsrc-tauri/のネイティブ計算。'
+      description 'Windows x64・Apple Silicon。画面からRustに直接要求。MCPサーバーの起動は不要。'
     }
     component cli 'CLI（AI契約不要）' {
       technology 'Node.js 24'
@@ -44,16 +74,115 @@ model {
       description 'tools/mcp/。指定フォルダー内の保存設計をstdioで読み取り、共通APIを呼ぶ。'
     }
     component saved '02 保存設計の共通API' {
-      technology 'TypeScript / Rust WASM'
-      description 'src/analysis/。設計確認・波面RMS・MTFを登録。評価条件と数値を返す。'
+      technology 'TypeScript / Rust'
+      description 'src/analysis/。設計確認、波面RMS、MTF、17種類の計算器を登録。Web・Desktop・CLI・MCPで共有。'
+    }
+    component workspace '07 オフライン解析' {
+      technology 'Playwright Core'
+      description 'tools/local/workspace.mjs。PC上のEdge・Chrome・Chromiumで23解析、最適化、連続操作を実行。呼び出しごとに分離。'
     }
     component wasm 'Web・保存設計の計算経路' {
       technology 'TypeScript / Rust WASM'
-      description 'evaluation/、raytracing/、rust-wasm/'
+      description 'evaluation/、raytracing/、rust-wasm/。KKT-SQPのスポット微分はRust-WASMとWeb Workers。照準残差が1 µmを超える視野は数値微分を併用。'
+    }
+    component psf '02 PSF・多視野PSF' {
+      description '同じ光学条件で波長別の計算経路を選択。実際の方式とワーカーの記録を返す。'
+      source request '入力と照準' {
+        description '物体方向、波長別の屈折率、基準球、瞳、像面。TypeScriptと各環境のRustで準備。'
+      }
+      task select '波長ごとの計算' {
+        description '無限遠・軸対称球面・単一絞り。瞳32〜1024、FFT幅2048以下。'
+      }
+      verified browser 'Web・CLI・MCP' {
+        technology 'Rust-WASM'
+        description 'OPD・検出光線・PSF。Web Workerは最大3個。未使用時は同じWASMで直列実行。'
+      }
+      verified native 'Desktop' {
+        technology 'Native Rust / Rayon'
+        description 'OPD・検出光線・PSFを同じIPCで処理。Rayonで波長と格子を分配。FP64のRustFFTが標準。WindowsのGPU版では正方のFFTを選択可。'
+      }
+      task general '個別処理' {
+        description '一般面・有限距離・複素振幅など。OPD・スポット・PSFの実行先を段階ごとに確認。'
+      }
+      task output 'スペクトルと強度' {
+        description '波長別の実行先、参加したワーカー、透過数を記録。像面ピッチを合わせて合成。'
+      }
+      verified parity '08 両方式を照合' {
+        description '幾何・回折併用と回折FFT。透過数、全画素、半値幅、OPD RMS、Strehlを比較。'
+      }
+      request -> select
+      select -> browser 'Web'
+      select -> native 'Desktop'
+      select -> general '適用外'
+      browser -> output
+      native -> output
+      general -> output
+      output -> parity
+    }
+    component execution '05・06 実際の計算経路' {
+      description '解析、最適化、光学配置の実行結果を画面ごとに記録。07の解析と最適化も同じ記録を返す。'
+      source start '画面で実行' {
+        description '開始時に前回の記録を分離。親画面で行う準備や、ワーカーからの応答を元の実行に結びつける。'
+      }
+      task nativeCall 'Native Rust' {
+        description 'Tauriの応答と計算結果に付いた記録を確認。Rayonの参加数とGPUで完了したFFTを区別。'
+      }
+      task wasmCall 'Rust-WASM' {
+        description '成功した関数とワーカーの応答で確認。Web Worker数とRayonの参加数を区別。'
+      }
+      task scriptCall 'JavaScript・再利用' {
+        description '光学処理の段階を記録。再表示やキャッシュは新たな計算に数えない。'
+      }
+      verified trace '実行単位の記録' {
+        description '使用、未使用、未確認を区別。現行の光学計算はCPU。描画GPUや搭載機器を根拠にしない。'
+      }
+      verified receipt '共通UIと解析結果' {
+        description '計算経路を要約。詳細に段階別の内訳とCubeCL・CUDAの使用状況。JSONにも記録。'
+      }
+      verified test '08 表示と結果を照合' {
+        description 'WebとDesktopで解析・最適化を確認。停止、失敗、再実行、表示言語も試験。'
+      }
+      start -> nativeCall
+      start -> wasmCall
+      start -> scriptCall
+      nativeCall -> trace
+      wasmCall -> trace
+      scriptCall -> trace
+      trace -> receipt
+      receipt -> test
     }
     component rust 'Desktop計算経路' {
       technology 'Rust / Rayon / RustFFT'
-      description 'src-tauri/。rust-shared/ に一部の共有実装。'
+      description 'src-tauri/ からホスト向けにビルドした共通Rustを使用。光線・FFT・画像・視野等をRayonで並列化。'
+    }
+    component gpu '04 Windows GPU（選択式）' {
+      technology 'CubeCL / CUDA・cuFFT'
+      description 'crates/co-opt-gpu/。FP64複素FFT。計算失敗時はCPUで再実行。NVIDIAライブラリは同梱しない。'
+      source profile '演算ごとの実測' {
+        description 'Windows x64・RTX 5060 Laptop。FP64複素瞳512²。変換と転送込み。準備後の9回の中央値。'
+      }
+      verified cpu '標準 CPU' {
+        description '直列8.56 ms、Rayon 7.29 ms。対応する光線束、画像処理、視野や波長も並列化。'
+      }
+      verified cube 'CubeCL / CUDA' {
+        description 'Stockham FFT 38.45 ms。比較用に選択可能。小さい格子の標準処理には使用しない。'
+      }
+      verified cufft 'cuFFT / CUDA' {
+        description 'プラン・転送領域を再利用して6.96 ms。初回は初期化時間が加わる。'
+      }
+      task output '実行結果' {
+        description '実行した方式と強度を返す。未対応・失敗時は元の入力をCPUに戻す。画面描画は計算に含めない。'
+      }
+      verified validation '08 数値と速度' {
+        description '複素瞳128²〜2048²で最大差をピークで正規化。振幅・強度とも10⁻¹⁰未満を要求。実画像はWeb版の全画素と比較。'
+      }
+      profile -> cpu '通常'
+      profile -> cube 'Windowsで選択'
+      profile -> cufft 'Windowsで選択'
+      cpu -> output
+      cube -> output
+      cufft -> output
+      output -> validation
     }
   }
 
@@ -72,7 +201,7 @@ model {
     }
     planned gpu '04 GPU' {
       technology 'CubeCL'
-      description 'crates/co-opt-gpu/。大量光線とFFTを候補に検証。'
+      description 'Windows版の選択式FFTから開始。大規模な光線束と他環境は精度・転送時間を比較して判断する。'
       planned cuda 'Windows / CUDA'
       planned metal 'Mac / Metal'
       planned webgpu 'ブラウザー / WebGPU'
@@ -183,7 +312,7 @@ model {
       description 'ローカルで対象に応じて検査を選択する。'
     }
     review diagnostics '個別の検証結果' {
-      description '詳細診断・性能試験や非公開モデルの照合。'
+      description 'ローカルでOptilandの別環境・OpTaliX・co-optを照合。瞳や波面基準の差は参考値として記録。'
     }
     task dev '開発用の検査' {
       technology 'tools/development'
@@ -192,7 +321,8 @@ model {
     local -> dev 'tools/development'
     pr -> dev 'development.yml'
     task regression '08 数値の回帰試験' {
-      description '波面RMS 4条件、MTF 3,616値。独立計算と統合試験。'
+      technology 'verify:optics / verify:cross-tool'
+      description '波面4条件、MTF 3,616値。公開4モデルをOptiland固定値と照合。外部ソフトの実行は不要。'
     }
     task optics '再生成したWASM' {
       description 'Rust試験後に1回だけ生成。各製品でSHA-256を照合。'
@@ -202,7 +332,7 @@ model {
       description 'Windows x64とMac arm64でWebViewとRust IPCを検査。'
     }
     task parity '4つの入口で照合' {
-      description 'Web・Desktop・CLI・MCPで波面4条件とMTF 96値を照合。'
+      description '4入口で波面4条件とMTF 96値を照合。17計算器の数値応答、23解析、KKT-SQPを検査。'
     }
     task typecheck '型検査とテストの判定' {
       description '診断の内容と件数を比較。新規のエラー・試験の欠落を検出。'
@@ -377,7 +507,7 @@ model {
       description 'Windows x64とMac arm64でWebViewの計算とRust IPCのMTFを確認。'
     }
     task integration '07 CLI・MCP' {
-      description '配布ZIPを展開し、CLIのJSON・CSVとMCPのstdioで照合。AI契約は不要。'
+      description '配布ZIPを展開し、CLI・MCPで保存設計とオフライン画面の計算を確認。AI契約不要。'
     }
     task compare '08 同条件で比較' {
       description '入口ごとの結果、単位、サンプル数を照合。独立した基準値と実装間の一致を区別する。'
@@ -439,16 +569,28 @@ model {
   user -> entry '実行方法を選ぶ'
   user -> current.web 'コマンドまたはJSON'
   script -> current.cli 'モデルと条件を指定'
-  codex -> current.mcp '設計確認・波面RMS・MTF'
+  codex -> current.mcp 'stdio・8操作'
   current.mcp -> current.saved '保存JSONと条件'
   current.web -> current.downloads 'ヘルプ'
   current.web -> current.wasm '解析'
   user -> current.desktop 'アプリで操作'
   current.desktop -> current.saved 'WebView・保存設計'
-  current.desktop -> current.rust 'ネイティブ解析'
+  current.desktop -> current.rust 'ネイティブ解析・スポット微分'
+  current.web -> current.psf '波長別解析'
+  current.desktop -> current.psf '波長別解析'
+  current.psf -> current.wasm 'Web・CLI・MCP'
+  current.psf -> current.rust '対応するDesktop計算'
+  current.rust -> current.gpu '対応するFFTを選択時のみ'
+  current.gpu -> current.execution '完了したFFTの方式'
   current.cli -> current.saved 'ファイルを読み取り'
+  current.cli -> current.workspace '解析・最適化・連続操作'
+  current.mcp -> current.workspace '同じ入力定義'
+  current.workspace -> current.web '同梱版のコマンドAPI'
   current.web -> current.saved '設計と条件を入力'
-  current.saved -> current.wasm '共通の光学計算'
+  current.saved -> current.wasm 'Web・CLI・MCP'
+  current.saved -> current.rust 'Desktop'
+  current.wasm -> current.execution '計算とワーカーの記録'
+  current.rust -> current.execution 'IPCの応答'
 
   user -> target.web '対話して解析'
   user -> target.desktop 'アプリで操作'
@@ -527,8 +669,73 @@ views {
   view implemented {
     title '実装を確認した入口と計算経路'
     description 'Web、Desktop、CLI、ローカルMCPの実装範囲。'
-    autoLayout LeftRight
+    autoLayout TopBottom 44 30
+    rank same { codex, script, user }
+    rank same { current.cli, current.mcp, current.workspace }
+    rank same { current.web, current.desktop, current.downloads }
+    rank same { current.psf, current.saved }
+    rank same { current.wasm, current.rust, current.execution }
     include user, codex, script, current.*
+    style current.cli, current.mcp, current.workspace, current.web, current.desktop, current.saved, current.downloads, current.psf, current.wasm, current.rust, current.gpu, current.execution, user, codex, script {
+      textSize lg
+      padding sm
+    }
+    style user, codex, script { color indigo }
+    style current.rust, current.wasm { color green }
+    style current.execution { color slate }
+    include current.web with { navigateTo phoneDesign }
+    include current.psf with { navigateTo spectralPsf }
+    include current.gpu with { navigateTo nativeFft }
+    include current.execution with { navigateTo executionUi }
+  }
+  view phoneDesign of current.web {
+    title '02・05・08｜スマホとPCで設計する'
+    description '画面サイズに応じた編集と、共有する計算・保存・検証の範囲。'
+    autoLayout TopBottom 36 26
+    rank same { small, large }
+    rank same { variables, diagram }
+    include *
+    style display, small, large, variables, diagram, evaluate, proof {
+      textSize lg
+      padding sm
+    }
+    include proof with { navigateTo checks }
+  }
+  view nativeFft of current.gpu {
+    title '03・04・06・08｜Desktopの複素FFT'
+    description '512角の測定。初期化と繰り返しの時間を分け、実行記録と光学精度を確認します。'
+    autoLayout TopBottom 36 30
+    rank same { cpu, cube, cufft }
+    include *
+    style profile, cpu, cube, cufft, output, validation {
+      textSize lg
+      padding sm
+    }
+    include validation with { navigateTo checks }
+  }
+  view spectralPsf of current.psf {
+    title '02・03・08｜PSFと多視野PSF'
+    description '実装済みの経路。Web WorkerとRayonの記録は別に扱います。GPUによるFFTの完了も記録します。'
+    autoLayout TopBottom 40 32
+    rank same { browser, native, general }
+    include *
+    style request, select, browser, native, general, output, parity {
+      textSize lg
+      padding sm
+    }
+    include parity with { navigateTo checks }
+  }
+  view executionUi of current.execution {
+    title '05・06・07・08｜計算経路の表示'
+    description '各画面の実行記録。完了した計算の根拠を使い、複数の実行先を併記します。'
+    autoLayout TopBottom 40 32
+    rank same { nativeCall, wasmCall, scriptCall }
+    include *
+    style start, nativeCall, wasmCall, scriptCall, trace, receipt, test {
+      textSize lg
+      padding sm
+    }
+    include test with { navigateTo checks }
   }
   view commonApi {
     title '移行方針｜入口を共通光学計算APIへ接続'

@@ -24,6 +24,7 @@ export default function GlassMapPage() {
   }, [language]);
   return <div className="analysis-window-page analysis-window-page--glass-map">
     <div className="analysis-window-commandbar">
+      <span className="analysis-reference-note">{uiText('Catalog values · no optical calculation')}</span>
       <span>{uiText('Drag to select a region. Double-click a glass to inspect it.')}</span>
     </div>
     <div className="analysis-window-canvas" ref={ref} />

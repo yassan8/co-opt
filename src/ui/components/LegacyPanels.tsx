@@ -1,3 +1,6 @@
+import { runSystemDataCalculation } from '../../../ui/system-data-actions';
+import { ExecutionPanel } from '../../app/ExecutionPanel';
+import { resetExecution } from '../../shared/execution';
 import { systemReport } from '../../shared/system-report';
 import { createSequentialPrescription } from '../../../data/optical-subsystems';
 import { uiText } from '../../shared/ui-language';
@@ -2239,15 +2242,6 @@ export function LiteratureImportPanel() {
 export function SystemDataPanel({ visible = false }: { visible?: boolean }) {
   const [calculationKind, setCalculationKind] = useState<'paraxial' | 'seidel' | 'seidel-afocal'>('paraxial');
 
-  const runSelectedCalculation = () => {
-    const targetId = calculationKind === 'seidel'
-      ? 'calculate-seidel-btn'
-      : calculationKind === 'seidel-afocal'
-        ? 'calculate-seidel-afocal-btn'
-        : 'calculate-paraxial-btn';
-    (document.getElementById(targetId) as HTMLButtonElement | null)?.click();
-  };
-
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
@@ -2282,7 +2276,11 @@ export function SystemDataPanel({ visible = false }: { visible?: boolean }) {
       } catch (_) {}
       try {
         const ta = document.getElementById('system-data') as HTMLTextAreaElement | null;
-        if (ta) ta.value = systemReport(next);
+        if (ta) {
+          const display = systemReport(next);
+          if (visible && ta.value !== display) resetExecution();
+          ta.value = display;
+        }
       } catch (_) {}
     };
 
@@ -2485,14 +2483,15 @@ export function SystemDataPanel({ visible = false }: { visible?: boolean }) {
             <input type="text" id="reference-focal-length" placeholder={uiText("Auto")} />
           </label>
         )}
-        <button className="analysis-window-primary-action" type="button" onClick={runSelectedCalculation}>{uiText("Show")}</button>
-        <button id="coord-transform-btn" className="window-quiet-action" type="button">{uiText("Coordinate transform")}</button>
+        <button className="analysis-window-primary-action" type="button" data-coopt-action="calculate" onClick={() => runSystemDataCalculation(calculationKind)}>{uiText("Show")}</button>
+        <button id="coord-transform-btn" onClick={() => runSystemDataCalculation('transform')} className="window-quiet-action" type="button">{uiText("Coordinate transform")}</button>
         <div className="window-legacy-actions" aria-hidden="true">
-          <button id="calculate-paraxial-btn" type="button" tabIndex={-1}>{uiText("Calculate Paraxial")}</button>
-          <button id="calculate-seidel-btn" type="button" tabIndex={-1}>{uiText("Aberration Coefficients")}</button>
-          <button id="calculate-seidel-afocal-btn" type="button" tabIndex={-1}>{uiText("Aberration Coefficients (Afocal)")}</button>
+          <button id="calculate-paraxial-btn" onClick={() => runSystemDataCalculation('paraxial')} type="button" tabIndex={-1}>{uiText("Calculate Paraxial")}</button>
+          <button id="calculate-seidel-btn" onClick={() => runSystemDataCalculation('seidel')} type="button" tabIndex={-1}>{uiText("Aberration Coefficients")}</button>
+          <button id="calculate-seidel-afocal-btn" onClick={() => runSystemDataCalculation('seidel-afocal')} type="button" tabIndex={-1}>{uiText("Aberration Coefficients (Afocal)")}</button>
         </div>
       </div>
+      {visible && <ExecutionPanel operation="system-data" />}
       <textarea id="system-data" rows={15} cols={100}></textarea>
     </div>
   );

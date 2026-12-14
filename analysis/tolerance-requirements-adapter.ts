@@ -1,3 +1,4 @@
+import { currentExecution } from '../src/shared/execution';
 import { buildCandidateEvaluation, type CandidateEvaluation } from './tolerance-study.ts';
 import { isTauriRuntime } from '../src/desktop/runtime.ts';
 import { calculateImageSpaceDiffractionParams } from '../raytracing/core/ray-paraxial.ts';
@@ -134,6 +135,7 @@ async function evaluateCandidateInternal(
   if (!meritEditor || (typeof meritEditor.calculateOperandValueAsync !== 'function' && typeof meritEditor.calculateOperandValue !== 'function')) {
     return { valid: false, passed: false, score: Number.POSITIVE_INFINITY, requirements: [], reason: 'Requirements evaluator is not ready.' };
   }
+  const owner = currentExecution();
   const requirementEditor = host?.systemRequirementsEditor;
   return withCandidateOverrides(host, candidateSystemConfig, async () => {
     const values = new Map<string, any>();
@@ -151,7 +153,7 @@ async function evaluateCandidateInternal(
           : [operand];
         const scopedOperands = Array.isArray(scoped) && scoped.length > 0 ? scoped : [operand];
         const rawValues = typeof meritEditor.calculateOperandValuesBatchAsync === 'function'
-          ? await meritEditor.calculateOperandValuesBatchAsync(scopedOperands)
+          ? await meritEditor.calculateOperandValuesBatchAsync(scopedOperands, owner)
           : await Promise.all(scopedOperands.map(async (scopedOperand: any) => (
             typeof meritEditor.calculateOperandValueAsync === 'function'
               ? meritEditor.calculateOperandValueAsync(scopedOperand)

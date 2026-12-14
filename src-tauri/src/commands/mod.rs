@@ -1,11 +1,15 @@
 pub mod ai;
 pub mod analysis;
-pub mod gpu_fft;
+mod execution;
+mod psf_fft;
 pub mod io;
 pub mod optics;
 pub mod optimizer;
 pub mod power;
 pub mod project;
 pub mod settings;
+pub mod spot_kernel;
+pub mod psf_kernel;
+pub mod mtf_kernel;
 pub mod window;
 pub mod zemax;

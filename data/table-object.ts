@@ -1,4 +1,5 @@
 import { uiText } from '../src/shared/ui-language.ts';
+import { primaryTraceRows } from './optical-subsystems';
 import { publishInputSheet } from './analysis-input-sheet';
 import type { SheetEdit } from '../src/ui/components/LensSheet';
 // Typed window reference to avoid TypeScript 'as any' syntax in compiled output
@@ -231,10 +232,6 @@ function scheduleRenderObjectRowsSync(): void {
     objectRowsRenderSyncTimer = null;
     try {
       const objectRows = tableObject && typeof tableObject.getData === 'function' ? tableObject.getData() : [];
-      const opticalRows = typeof w.getOpticalSystemRows === 'function'
-        ? w.getOpticalSystemRows(w.tableOpticalSystem)
-        : [];
-      if (!Array.isArray(opticalRows) || opticalRows.length === 0) return;
       const token = `${Date.now()}-object-rows-sync`;
       const systemConfig = (() => {
         try {
@@ -246,6 +243,12 @@ function scheduleRenderObjectRowsSync(): void {
           return undefined;
         }
       })();
+      // A field refresh may run while the optical table is still applying an LDE edit.
+      // Use the same configuration snapshot for the layout and its trace rows.
+      const active = systemConfig?.configurations?.find((c: any) =>
+        String(c.id) === String(systemConfig.activeConfigId));
+      const opticalRows = primaryTraceRows(active) ?? w.getOpticalSystemRows?.(w.tableOpticalSystem);
+      if (!Array.isArray(opticalRows) || opticalRows.length === 0) return;
       try {
         if (systemConfig && typeof systemConfig === 'object') {
           w.__cooptPendingRenderSystemConfig = systemConfig;

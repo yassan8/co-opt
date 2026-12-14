@@ -94,21 +94,22 @@ export function solveBoxSqpStep<T extends {dx: number[]}>(
 
 // Restore the real constraints after clipping an SQP step to the variable bounds.
 export async function restoreSqpFeasibility(
-    trial: number[], jacobian: number[][], scales: number[], bounds: Bounds[],
+    trial: number[], jacobian: number[][] | null, scales: number[], bounds: Bounds[],
     evaluate: (x: number[]) => Promise<number[]>, exactEqualityStarts: ReadonlySet<number> = new Set(),
 ): Promise<number[] | null> {
     const clamp = (value: number, i: number) => Math.min(bounds[i]?.max ?? Infinity, Math.max(bounds[i]?.min ?? -Infinity, value));
     let point = trial.slice();
-    let slopes = jacobian;
     let residuals = await evaluate(point);
+    const limitCount = jacobian?.length ?? residuals.length;
+    let slopes = jacobian ?? [];
     // Aim just inside a violated bound so roundoff cannot keep a converging step outside.
     const inward = residuals.map(v => Math.min(1e-8, Math.abs(v) * 1e-6));
     for (let pass = 0; pass < 12; pass++) {
-        if (!residuals.length || residuals.length !== slopes.length || !residuals.every(Number.isFinite)) return null;
+        if (!residuals.length || residuals.length !== limitCount || !residuals.every(Number.isFinite)) return null;
         if (residuals.every(value => value <= 0)) return point;
         // The step may be far from where SQP calculated its Jacobian. Re-linearize locally
         // using only hard requirements, including one-sided differences at variable bounds.
-        if (pass === 1 || pass === 4 || pass === 8) {
+        if (pass === (jacobian ? 1 : 0) || pass === 4 || pass === 8) {
             slopes = residuals.map(() => point.map(() => 0));
             for (let col = 0; col < point.length; col++) {
                 const h = 1e-5 * Math.max(1e-8, Math.abs(point[col]), scales[col]);
@@ -157,5 +158,5 @@ export async function restoreSqpFeasibility(
         point = next;
         residuals = await evaluate(point);
     }
-    return residuals.length === jacobian.length && residuals.every(v => Number.isFinite(v) && v <= 0) ? point : null;
+    return residuals.length === limitCount && residuals.every(v => Number.isFinite(v) && v <= 0) ? point : null;
 }

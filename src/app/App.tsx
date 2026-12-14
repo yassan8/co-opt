@@ -1,19 +1,28 @@
+import { LayoutPreference, PhoneNavigation, usePhoneLayout } from './PhoneLayout';
+import { AnalysisRunButton } from './AnalysisRunButton';
+import { AnalysisOptions } from './AnalysisOptions';
 import { analysisProgress } from '../shared/analysis-language';
 import { OpticalPaletteField } from './OpticalPaletteField';
+import { LayoutDisplayControls } from './LayoutDisplayControls';
 import { onPaletteChange } from '../shared/optical-palette';
 import { updateRayPalette } from '../../optical/layout-ray-batch';
 import { AnalysisSamplingDefaults, useRayCount, useSamplingDefault } from './AnalysisSamplingDefaults';
+import { EditorTabs } from '../ui/components/EditorTabs';
+import { EditorRowHeightField, installEditorRowHeight } from './EditorRowHeight';
 import { readOpticalWorkerMode, setOpticalWorkerMode, subscribeOpticalWorkerMode, withOptimizerWorkerMode } from '../shared/optical-worker-mode';
 import { lensPreviewEvent, receiveLensPreview, type LensPreviewUpdate } from './optimizer-lens-preview';
 import { OptimizerCommandEndpoint, sendOptimizerCommand } from './optimizer-command-endpoint';
 import type { OptimizationSettings } from '../commands/optimization-command';
-import { trackAnalysisRun } from '../shared/analysis-result';
+import { recordAnalysisResult, trackAnalysisRun, trackViewCompletion } from '../shared/analysis-result';
+import { ExecutionPanel } from './ExecutionPanel';
+import { OptimizerPanel } from './OptimizerPanel';
+import { beginExecution, currentExecution, computationFailed } from '../shared/execution';
 import { WIN_ANALYSIS_GROUPS, WIN_ANALYSIS_ITEMS } from './analysis-menu';
 import { traversePrescription } from '../../optical/traverse-prescription';
 import { edgeFlatWidth, setEdgeFlatWidth } from '../../data/lens-edge-flat';
 import { layoutVisibilityEvent, layoutVisibilityKey, readLayoutVisibility, type LayoutFeature } from './optical-layout-visibility';
 import { opticalSubsystems, primaryTraceRows, subsystemColors } from '../../data/optical-subsystems';
-import { GlassEditorHost, openGlass } from './GlassEditor';
+import { GlassEditor, openGlass, useGlassCatalog } from './GlassEditor';
 import { glassRevision } from '../../data/glass';
 import { uiText, useUiLanguage, setUiLanguage, updateDocumentLanguage } from '../shared/ui-language';
 import { decimalPlaces, setEditorDecimalPlaces, useEditorDecimalPlaces } from '../shared/editor-number-display';
@@ -28,6 +37,7 @@ import { openGhostLayout, setGhostPath } from './ghost-selection';
 import { isInSection } from '../../optical/section-plane';
 import type { BasicAnalysisType } from './BasicAnalysisPage';
 const GhostPage = lazy(() => import('./GhostPage'));
+const IlluminationPage = lazy(() => import('./IlluminationPage'));
 const GlassMapPage = lazy(() => import('./GlassMapPage'));
 const BasicAnalysisPage = lazy(() => import('./BasicAnalysisPage').then(m => ({ default: m.BasicAnalysisPage })));
 const DistortionAnalysisPage = lazy(() => import('./DistortionAnalysisPage').then(m => ({ default: m.DistortionAnalysisPage })));
@@ -52,6 +62,7 @@ import {
 } from './nonsequential-render-overlay';
 const CoherentInterferometerPage = lazy(() => import('./CoherentInterferometerEntry').then(m => ({ default: m.CoherentInterferometerPage })));
 import { cloneOptimizeConfigWithLiveObjectRows, missingSpotInput } from './optimize-run-config';
+import { invalidateLensRequirements } from '../../data/configuration-lens-values';
 const WavefrontAnalysisPage = lazy(() => import('./WavefrontAnalysisPage').then(m => ({ default: m.WavefrontAnalysisPage })));
 import { AnalysisRayCountField } from './AnalysisRayCountField';
 import {
@@ -80,6 +91,7 @@ import {
   handleSaveAs,
   handleShareUrl,
 } from "../../ui/toolbar-handlers";
+import type { OptimizerCompute } from "../../optimization/compute-report";
 import { OPTIMIZER_POLICY_ID, runOptimizationMVP } from "../../optimization/optimizer-mvp.ts";
 import { listAssemblyDesignVariables, listDesignVariables, designVariableOptions } from "../../optimization/design-variables.ts";
 import { clearOptimizerStop, exportFreeCadDocument, readDesktopSetting, releaseWebOptimizerWorkerResources, runNativeChiefRayAngle, startPreventDisplaySleep, stopPreventDisplaySleep, writeDesktopSetting } from "../../src/desktop/ipc/client.ts";
@@ -112,7 +124,8 @@ import {
   formatOptimizeElapsed,
   shouldAppendOptimizeConsoleRow,
 } from './optimize-console-format.ts';
-import { calculateMdiTileLayout, recallMdiLayout, rememberMdiLayout, type MdiTileRect, type MdiWindowLayout } from './mdi-layout.ts';
+import { HistoryActions } from './HistoryActions';
+import { calculateMdiTileLayout, recallMdiLayout, rememberMdiLayout, optimizerViewEvent, optimizerStatusEvent, optimizerWindow, type MonitorWindow, type MdiTileRect, type MdiWindowLayout } from './mdi-layout.ts';
 
 const SURFACE_COLOR_OVERRIDES_STORAGE_KEY = 'coopt.surfaceColorOverrides';
 const RENDER_SHOW_LABELS_KEY = 'coopt.render.showDesignIntentLabels';
@@ -182,7 +195,7 @@ type RenderZoomUiState = {
 const WORKSPACE_KEYS = ['configuration', 'source', 'field', 'intent', 'extended', 'literature', 'requirements'] as const;
 type WorkspaceFocus = typeof WORKSPACE_KEYS[number];
 
-type MdiAuxWindowState = MdiWindowLayout & { id: string; title: string; url: string };
+type MdiAuxWindowState = MonitorWindow & { id: string; title: string; url: string };
 
 const buildMdiModeUrl = (mode: 'render' | 'analysis' | 'settings' | 'optimize', analysis?: string) => {
   const url = new URL(window.location.href);
@@ -205,6 +218,7 @@ const buildMdiModeUrl = (mode: 'render' | 'analysis' | 'settings' | 'optimize', 
 };
 
 function restoreAuxWindow(id: string, layout: MdiWindowLayout): MdiAuxWindowState | undefined {
+  if (id === 'glass-editor') return { ...layout, id, title: 'Glass editor', url: '' };
   if (id === SYSTEM_TEXT_WINDOW_ID) return { ...layout, id, title: SYSTEM_TEXT_WINDOW_TITLE, url: '' };
   if (id === 'render' || id === 'optimize' || id === 'settings') {
     const title = { render: 'Render', optimize: 'Optimize', settings: 'Settings' }[id];
@@ -4117,7 +4131,7 @@ function OpticalWorkerSetting() {
     <section>
       <div className="settings-section-title">{uiText('Parallel computation')}</div>
       <label className="settings-field-row">
-        <span>{uiText('MTF, spot and optimization')}</span>
+        <span>{uiText('MTF, PSF, spot and optimization')}</span>
         <select value={mode} onChange={event => setOpticalWorkerMode(event.target.value === 'off' ? 'off' : 'auto')}>
           <option value="auto">{uiText('Auto (use available CPU cores)')}</option>
           <option value="off">{uiText('Off (calculate sequentially)')}</option>
@@ -4166,7 +4180,15 @@ function OptimizeRayGrid({ value, onChange, disabled = false, run = false }: {
   );
 }
 
+const settingsTabs = [
+  ['display', 'View'],
+  ['calculations', 'Calculations'],
+  ['wavefront', 'Wavefront / OPD'],
+  ['glass', 'Glass Map'],
+] as const;
+
 function DesktopSettingsPage() {
+  const [tab, setTab] = useState<typeof settingsTabs[number][0]>('display');
   const editorDigits=useEditorDecimalPlaces();
   const language = useUiLanguage();
   const [forceMode, setForceMode] = useState<'stop' | 'entrance' | ''>(readForceModeFromUrl);
@@ -4309,24 +4331,30 @@ function DesktopSettingsPage() {
 
   const mfrSet = new Set(mfrs.map(s => String(s).toUpperCase()));
 
+  const panel = (key: typeof tab) => ({
+    id: 'settings-' + key, role: 'tabpanel', 'aria-labelledby': 'settings-tab-' + key,
+    className: 'settings-page__content', hidden: tab !== key,
+  });
+
   return (
     <div className="settings-page">
-      <div className="settings-page__content">
-        <div className="settings-section-title is-first">{uiText('Display language')}</div>
-        <div className="settings-section-help">{uiText('Choose the language for menus, settings and analysis controls.')}</div>
+      <EditorTabs<typeof tab> id="settings" label="Settings" tabs={settingsTabs} active={tab} select={setTab} />
+      <div {...panel('display')}>
+        <div className="settings-section-title is-first">{uiText('Appearance')}</div>
+        <LayoutPreference />
         <label className="settings-field-row" htmlFor="ui-language">
-          <span>{uiText('Language')}</span>
+          <span>{uiText('Display language')}</span>
           <select id="ui-language" value={language} onChange={event => setUiLanguage(event.target.value === 'ja' ? 'ja' : 'en')}>
             <option value="ja" lang="ja">日本語</option>
             <option value="en" lang="en">English</option>
           </select>
         </label>
-        <div className="settings-section-title">{uiText('Colours for layout and analysis')}</div>
-        <OpticalPaletteField target="layout" />
-        <OpticalPaletteField target="analysis" />
-        <AnalysisSamplingDefaults />
-        <OpticalWorkerSetting />
-        <div className="settings-section-title">{uiText('Editor number format')}</div>
+        <label className="settings-toggle-row">
+          <input type="checkbox" checked={darkMode} onChange={e => setDarkMode(e.target.checked)} />{' '}{uiText("Enable Dark Mode")}
+        </label>
+
+        <div className="settings-section-title">{uiText('Editor tables')}</div>
+        <EditorRowHeightField />
         <label className="settings-field-row">
           <span>{uiText('Decimal places')}</span>
           <select value={editorDigits??'auto'} onChange={e=>setEditorDecimalPlaces(e.target.value==='auto'?null:Number(e.target.value))}>
@@ -4335,25 +4363,15 @@ function DesktopSettingsPage() {
           </select>
         </label>
         <div className="settings-section-help">{uiText('Applies to editors and the system console. Editing, copying and saving keep the original values.')}</div>
-        <div className="settings-section-title">{uiText("Glass Map: Default Manufacturers")}</div>
-        <div className="settings-section-help">
-          {uiText("Choose which manufacturers are enabled by default when opening Glass Map.")}<br />
-          {uiText("If nothing is selected, Glass Map will show all manufacturers.")}
-        </div>
-        <div className="settings-choice-grid">
-          {ALLOWED_MFR.map(mfr => (
-            <label key={mfr}>
-              <input type="checkbox" checked={mfrSet.has(mfr.toUpperCase())} onChange={e => handleMfrChange(mfr, e.target.checked)} />{' '}{mfr}
-            </label>
-          ))}
-        </div>
 
-        <div className="settings-section-title">{uiText("Appearance")}</div>
-        <div className="settings-section-help">{uiText("Use a dark workspace palette throughout Co-opt.")}</div>
-        <label className="settings-toggle-row">
-          <input type="checkbox" checked={darkMode} onChange={e => setDarkMode(e.target.checked)} />{' '}{uiText("Enable Dark Mode")}
-        </label>
+        <div className="settings-section-title">{uiText('Colours for layout and analysis')}</div>
+        <OpticalPaletteField target="layout" />
+        <OpticalPaletteField target="analysis" />
+      </div>
 
+      <div {...panel('calculations')}>
+        <AnalysisSamplingDefaults />
+        <OpticalWorkerSetting />
         <div className="settings-section-title">{uiText("Optimization")}</div>
         <div className="settings-section-help">
           {uiText("Select the pupil sampling density used by Spot operands during optimization.")}
@@ -4362,8 +4380,11 @@ function DesktopSettingsPage() {
           <span>{uiText("Ray grid")}</span>
             <OptimizeRayGrid value={optimizeRayGridSize} onChange={n => handleOptimizeRayGridSizeChange(String(n))} />
         </label>
+      </div>
 
-        <div className="settings-section-title">{uiText("Analysis Defaults")}</div>
+      <div {...panel('wavefront')}>
+
+        <div className="settings-section-title is-first">{uiText("Analysis Defaults")}</div>
         <div className="settings-section-help">
           {uiText("Fix the sampling mode used for infinite-field wavefront/PSF/MTF generation.")}<br />
         </div>
@@ -4546,6 +4567,21 @@ function DesktopSettingsPage() {
           </div>
         </details>
       </div>
+
+      <div {...panel('glass')}>
+        <div className="settings-section-title is-first">{uiText("Glass Map: Default Manufacturers")}</div>
+        <div className="settings-section-help">
+          {uiText("Choose which manufacturers are enabled by default when opening Glass Map.")}<br />
+          {uiText("If nothing is selected, Glass Map will show all manufacturers.")}
+        </div>
+        <div className="settings-choice-grid">
+          {ALLOWED_MFR.map(mfr => (
+            <label key={mfr}>
+              <input type="checkbox" checked={mfrSet.has(mfr.toUpperCase())} onChange={e => handleMfrChange(mfr, e.target.checked)} />{' '}{mfr}
+            </label>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }
@@ -4571,6 +4607,13 @@ function OpticalLayoutStatus({ status, ready }: { status: string; ready: boolean
 }
 
 export default function App() {
+  const phone=usePhoneLayout();
+  const [phonePage,setPhonePage]=useState('intent');
+  useLayoutEffect(()=>{
+    document.documentElement.toggleAttribute('data-phone',phone);
+    return ()=>document.documentElement.removeAttribute('data-phone');
+  },[phone]);
+  useLayoutEffect(installEditorRowHeight, []);
   const language = useUiLanguage();
   useEffect(() => { updateDocumentLanguage(language); }, [language]);
   const optimizeRowsSyncKey = 'coopt.optimizeRowsSync';
@@ -4758,6 +4801,7 @@ export default function App() {
   useLayoutEffect(() => {
     const desktop = mdiDesktopRef.current;
     if (!desktop) return;
+    if(phone) return;
     const saved = recallMdiLayout(desktop);
     if (!saved) return;
     const workspace = { ...mdiWindowStates };
@@ -4779,7 +4823,13 @@ export default function App() {
   useLayoutEffect(() => {
     const desktop = mdiDesktopRef.current;
     if (!desktop) return;
-    const save = () => rememberMdiLayout({ ...mdiWindowStates, ...mdiAuxWindows }, workspaceFocus, desktop);
+    const save = () => {
+      if(phone) return;
+      const windows: Record<string, MdiWindowLayout> = { ...mdiWindowStates, ...mdiAuxWindows };
+      // A new editor session opens in settings, never at the temporary monitor size.
+      if (mdiAuxWindows.optimize?.beforeMonitor) windows.optimize = optimizerWindow(mdiAuxWindows.optimize, false);
+      rememberMdiLayout(windows, workspaceFocus, desktop);
+    };
     const capture = () => {
       beforeProject.current = {
         workspace: mdiWindowStates, auxiliary: mdiAuxWindows, focus: workspaceFocus,
@@ -4804,7 +4854,31 @@ export default function App() {
       window.removeEventListener('coopt:project-replaced', restore);
       window.removeEventListener('pagehide', save);
     };
-  }, [mdiWindowStates, mdiAuxWindows, workspaceFocus]);
+  }, [mdiWindowStates, mdiAuxWindows, workspaceFocus, phone]);
+
+  const [optimizerFrameStatus, setOptimizerFrameStatus] = useState('idle');
+  useEffect(() => {
+    const desktop = mdiDesktopRef.current;
+    if (!desktop) return;
+    const receiveOptimizerStatus = (event: Event) => {
+      if (event.target !== desktop.querySelector('iframe[data-coopt-window="optimize"]')) return;
+      const state = (event as CustomEvent).detail;
+      if (typeof state === 'string') setOptimizerFrameStatus(state);
+    };
+    const resizeOptimizer = (event: Event) => {
+      if (event.target !== desktop.querySelector('iframe[data-coopt-window="optimize"]')) return;
+      const compact = (event as CustomEvent).detail;
+      if (typeof compact !== 'boolean') return;
+      setMdiAuxWindows(prev => prev.optimize?.open
+        ? { ...prev, optimize: optimizerWindow(prev.optimize, compact) } : prev);
+    };
+    desktop.addEventListener(optimizerViewEvent, resizeOptimizer);
+    desktop.addEventListener(optimizerStatusEvent, receiveOptimizerStatus);
+    return () => {
+      desktop.removeEventListener(optimizerViewEvent, resizeOptimizer);
+      desktop.removeEventListener(optimizerStatusEvent, receiveOptimizerStatus);
+    };
+  }, []);
 
   const [systemTextLines, setSystemTextLines] = useState<SystemConsoleMessage[]>([]);
   const systemTextSequenceRef = useRef(0);
@@ -4983,7 +5057,7 @@ export default function App() {
   })();
   function readRunDefaults() {
     const defaults = { method: 'kkt-sqp', maxIterations: 20, maxEscapeLoops: 1,
-      width: 1, height: 0.1, autoRender: true, inequalityConstraints: false, grid: loadOptimizeRayGridSize() };
+      width: 1, height: 0.1, autoRender: true, autoDiff: true, inequalityConstraints: false, grid: loadOptimizeRayGridSize() };
     if (!isOptimizeWindowMode) return defaults;
     try {
       const host = window.parent !== window ? window.parent : window.opener;
@@ -4997,6 +5071,7 @@ export default function App() {
       if (valid(run.width)) defaults.width = run.width;
       if (valid(run.height)) defaults.height = run.height;
       defaults.inequalityConstraints = run.inequalityConstraints === true;
+      defaults.autoDiff = run.autoDiff !== false;
       if (typeof run.autoRender === 'boolean') defaults.autoRender = run.autoRender;
       if (valid(run.grid) && sanitizeOptimizeRayGridSize(run.grid) === run.grid) defaults.grid = run.grid;
     } catch { /* Legacy standalone window without a host. */ }
@@ -5011,6 +5086,7 @@ export default function App() {
   const [optEscapeFunctionHeight, setOptEscapeFunctionHeight] = useState(runDefaults.height);
   const [optAutoRenderOnAccept, setOptAutoRenderOnAccept] = useState(runDefaults.autoRender);
   const [optInequalityConstraints, setOptInequalityConstraints] = useState(runDefaults.inequalityConstraints);
+  const [optAutoDiff, setOptAutoDiff] = useState(runDefaults.autoDiff);
   const [optRunGrid, setOptRunGrid] = useState(runDefaults.grid);
   useEffect(() => {
     if (!isOptimizeWindowMode) return;
@@ -5024,6 +5100,7 @@ export default function App() {
       setOptEscapeFunctionHeight(next.height);
       setOptAutoRenderOnAccept(next.autoRender);
       setOptInequalityConstraints(next.inequalityConstraints);
+      setOptAutoDiff(next.autoDiff);
       setOptRunGrid(next.grid);
     };
     host.addEventListener('coopt:project-replaced', resetRunSettings);
@@ -5034,6 +5111,7 @@ export default function App() {
   const [optStopRequested, setOptStopRequested] = useState(false);
   const primaryRun = useRef(false);
   const [, setSystemConfigVersion] = useState(0);
+  const [optCompute, setOptCompute] = useState<OptimizerCompute | null>(null);
   const [optimizeState, setOptimizeState] = useState<any>({
     status: 'idle',
     phase: 'ready',
@@ -7017,6 +7095,7 @@ const collectLegacyCrossRays = async (
       );
       const cachedRays = renderLegacyCrossRaysCache.get(cacheKey);
       if (cachedRays) {
+        currentExecution()?.reuse('Ray tracing');
         return attachRenderObjectColorSlots(cloneRenderLegacyCrossRays(cachedRays), normalizedObjectRows);
       }
 
@@ -7843,12 +7922,13 @@ const collectLegacyCrossRays = async (
     }
     timingStages.push({ label: 'rows', ms: performance.now() - rowsStartMs });
 
-    if (!rows.length) {
-      setRenderWindowStatus('No optical data');
-      return false;
-    }
-
+    const execution = beginExecution('render');
     try {
+      if (!rows.length) {
+        execution.mark('failed');
+        setRenderWindowStatus('No optical data');
+        return false;
+      }
       if (!isLatestRenderDrawRequest(requestId)) return false;
       const scenePrepStartMs = performance.now();
       const sceneForDraw = w.scene || (typeof w.getScene === 'function' ? w.getScene() : null);
@@ -8110,10 +8190,13 @@ const collectLegacyCrossRays = async (
       }
       return true;
     } catch (err) {
+      computationFailed(err, execution);
       console.error('[RenderWindow] Cross-section draw failed:', err);
       setRenderWindowStatus('Draw failed');
       return false;
     } finally {
+      if (!isLatestRenderDrawRequest(requestId)) execution.mark('cancelled');
+      execution.finish();
       if (rustOriginsGlobal) {
         if (hadOwnRustOriginsFlag) {
           rustOriginsGlobal.__COOPT_USE_RUST_SURFACE_ORIGINS = previousRustOriginsFlag;
@@ -8142,6 +8225,7 @@ const collectLegacyCrossRays = async (
     const previousRustOriginsFlag = rustOriginsGlobal ? rustOriginsGlobal.__COOPT_USE_RUST_SURFACE_ORIGINS : undefined;
     if (rustOriginsGlobal) rustOriginsGlobal.__COOPT_USE_RUST_SURFACE_ORIGINS = true;
 
+    const execution = beginExecution('render');
     try {
       setRenderVisibleDebug('');
       ensureRenderCanvasAttached();
@@ -8174,6 +8258,7 @@ const collectLegacyCrossRays = async (
       }
 
       if (!rows.length) {
+        execution.mark('failed');
         setRenderWindowStatus('No optical data');
         return false;
       }
@@ -8228,6 +8313,7 @@ const collectLegacyCrossRays = async (
         if (!sceneForDraw) {
           const elapsedMs = Math.round(performance.now() - sceneWaitStartMs);
           console.error(`[RenderWindow] Scene initialization timed out after ${elapsedMs}ms (${attemptCount} polls)`);
+          execution.mark('failed');
           setRenderWindowStatus('Scene unavailable');
           return false;
         }
@@ -8517,10 +8603,13 @@ const collectLegacyCrossRays = async (
       }
       return true;
     } catch (err) {
+      computationFailed(err, execution);
       console.error('[RenderWindow] 3D draw failed:', err);
       setRenderWindowStatus('Draw failed');
       return false;
     } finally {
+      if (!isLatestRenderDrawRequest(requestId)) execution.mark('cancelled');
+      execution.finish();
       if (rustOriginsGlobal) {
         if (hadOwnRustOriginsFlag) {
           rustOriginsGlobal.__COOPT_USE_RUST_SURFACE_ORIGINS = previousRustOriginsFlag;
@@ -9598,7 +9687,7 @@ const collectLegacyCrossRays = async (
   useEffect(() => {
     if (!analysisWindowMode.enabled) return;
     if (analysisWindowMode.analysis === 'astigmatism' || analysisWindowMode.analysis === 'glass-map') return;
-    if (analysisWindowMode.analysis === 'ghost' || analysisWindowMode.analysis === 'chromatic-focus' || analysisWindowMode.analysis === 'mtf' || analysisWindowMode.analysis === 'through-focus-mtf' || analysisWindowMode.analysis === 'field-mtf' || analysisWindowMode.analysis === 'distortion' || analysisWindowMode.analysis === 'distortion-grid' || analysisWindowMode.analysis === 'spot-diagram' || analysisWindowMode.analysis === 'spherical-aberration' || analysisWindowMode.analysis === 'magnification-chromatic-aberration' || analysisWindowMode.analysis === 'integrated-aberration' || analysisWindowMode.analysis === 'transverse-aberration' || analysisWindowMode.analysis === 'opd-fan' || analysisWindowMode.analysis === 'through-focus-spot' || analysisWindowMode.analysis === 'opd' || analysisWindowMode.analysis === 'psf' || analysisWindowMode.analysis === 'multi-field-psf' || analysisWindowMode.analysis === 'image-simulation' || analysisWindowMode.analysis === 'sensitivity-analysis' || analysisWindowMode.analysis === 'tolerance-analysis') return;
+    if (analysisWindowMode.analysis === 'ghost' || analysisWindowMode.analysis === 'relative-illumination' || analysisWindowMode.analysis === 'chromatic-focus' || analysisWindowMode.analysis === 'mtf' || analysisWindowMode.analysis === 'through-focus-mtf' || analysisWindowMode.analysis === 'field-mtf' || analysisWindowMode.analysis === 'distortion' || analysisWindowMode.analysis === 'distortion-grid' || analysisWindowMode.analysis === 'spot-diagram' || analysisWindowMode.analysis === 'spherical-aberration' || analysisWindowMode.analysis === 'magnification-chromatic-aberration' || analysisWindowMode.analysis === 'integrated-aberration' || analysisWindowMode.analysis === 'transverse-aberration' || analysisWindowMode.analysis === 'opd-fan' || analysisWindowMode.analysis === 'through-focus-spot' || analysisWindowMode.analysis === 'opd' || analysisWindowMode.analysis === 'psf' || analysisWindowMode.analysis === 'multi-field-psf' || analysisWindowMode.analysis === 'image-simulation' || analysisWindowMode.analysis === 'sensitivity-analysis' || analysisWindowMode.analysis === 'tolerance-analysis') return;
 
     let restoreOpener: (() => void) | null = null;
     let tauriCloseUnlisten: (() => void) | null = null;
@@ -9619,7 +9708,9 @@ const collectLegacyCrossRays = async (
       };
     } catch (_) {}
 
-    if (isTauriRuntime()) {
+    // Workflow iframes share the host Tauri window. A removed frame cannot
+    // reply to close requests on that window.
+    if (isTauriRuntime() && window.self === window.top) {
       (async () => {
         try {
           const [{ getCurrentWindow }, { getCurrentWebviewWindow }] = await Promise.all([
@@ -9696,7 +9787,7 @@ const collectLegacyCrossRays = async (
       'through-focus-mtf': 'Through-Focus MTF',
       'field-mtf': 'Field MTF',
     };
-    const reactManagedAnalysis = new Set(['ghost', 'chromatic-focus', 'mtf', 'through-focus-mtf', 'field-mtf', 'distortion', 'distortion-grid', 'spot-diagram', 'spherical-aberration', 'magnification-chromatic-aberration', 'integrated-aberration', 'transverse-aberration', 'opd-fan', 'through-focus-spot', 'opd', 'psf', 'multi-field-psf', 'image-simulation', 'coherent-interferometer', 'sensitivity-analysis', 'tolerance-analysis']);
+    const reactManagedAnalysis = new Set(['ghost', 'relative-illumination', 'chromatic-focus', 'mtf', 'through-focus-mtf', 'field-mtf', 'distortion', 'distortion-grid', 'spot-diagram', 'spherical-aberration', 'magnification-chromatic-aberration', 'integrated-aberration', 'transverse-aberration', 'opd-fan', 'through-focus-spot', 'opd', 'psf', 'multi-field-psf', 'image-simulation', 'coherent-interferometer', 'sensitivity-analysis', 'tolerance-analysis']);
 
     const targetButtonId = analysisButtonMap[analysisWindowMode.analysis];
     const targetPopupTitle = analysisPopupTitleMap[analysisWindowMode.analysis];
@@ -9792,6 +9883,7 @@ const collectLegacyCrossRays = async (
   if (analysisWindowMode.analysis === 'glass-map') return <GlassMapPage />;
 
   if (analysisWindowMode.analysis === 'ghost') return <GhostPage />;
+  if (analysisWindowMode.analysis === 'relative-illumination') return <IlluminationPage />;
   if (analysisWindowMode.analysis === 'chromatic-focus') return <ChromaticFocusPage />;
   if (analysisWindowMode.analysis === 'mtf' || analysisWindowMode.analysis === 'through-focus-mtf' || analysisWindowMode.analysis === 'field-mtf') {
     return <MtfAnalysisPage type={analysisWindowMode.analysis as any} />;
@@ -9831,6 +9923,15 @@ const collectLegacyCrossRays = async (
   if (analysisWindowMode.analysis === 'tolerance-analysis') {
     return <ToleranceAnalysisPage mode="tolerance" />;
   }
+
+  const showPhase = (phase: string) => {
+    const names: Record<string, string> = {
+      idle: 'Ready', starting: 'Starting', running: 'Running', done: 'Done', finished: 'Done',
+      complete: 'Done', stopping: 'Stop requested', stopped: 'Stopped', error: 'Failed',
+      failed: 'Failed', accept: 'Accepted', reject: 'Rejected',
+    };
+    return uiText(names[phase.toLowerCase()] ?? phase);
+  };
 
   if (isOptimizeWindowMode) {
     const optimizeStateStatus = String(optimizeState?.status || 'Idle');
@@ -9875,7 +9976,7 @@ const collectLegacyCrossRays = async (
         synchronizedHostConfigAtRunClick.optimizationRules = {
           ...synchronizedHostConfigAtRunClick.optimizationRules,
           runSettings: {method:optMethod, maxIterations:optMaxIterations, maxEscapeLoops:optMaxEscapeLoops,
-            inequalityConstraints:optInequalityConstraints,
+            inequalityConstraints:optInequalityConstraints, autoDiff:optAutoDiff,
             width:optEscapeFunctionWidth, height:optEscapeFunctionHeight, autoRender:optAutoRenderOnAccept, grid:optRunGrid},
         };
         try {
@@ -10365,21 +10466,8 @@ const collectLegacyCrossRays = async (
 
           const renderRows = await materializeAutoImageSemidiaForRender(rowsForRender, options?.finalizeAutoSemidia === true);
 
-          // Ensure Render window is opened/focused in desktop mode as auto-render target.
-          try {
-            const openRender = (hostWindow as any).__cooptOpenRenderWindow || (window as any).__cooptOpenRenderWindow;
-            if (isTauriRuntime() && typeof openRender === 'function') {
-              await Promise.resolve(openRender());
-              await new Promise<void>((resolve) => setTimeout(resolve, 220));
-            } else if (typeof (hostWindow as any).handleRender3D === 'function') {
-              (hostWindow as any).handleRender3D();
-            } else {
-              const openBtn = hostWindow?.document?.getElementById?.('open-3d-window-btn') as HTMLButtonElement | null;
-              if (openBtn && typeof openBtn.click === 'function') {
-                openBtn.click();
-              }
-            }
-          } catch (_) {}
+          // Auto-render must never open, recreate or focus a window. The following
+          // sync routes already cover the main view and any existing render views.
 
           // Signal the main window via localStorage (works across Tauri WebviewWindows
           // where hostWindow === w and direct DOM access is impossible).
@@ -10679,6 +10767,7 @@ const collectLegacyCrossRays = async (
         };
 
         let tsResult: any = null;
+        let completedCompute: OptimizerCompute | null = null;
         try {
           publishRunConfigForOptimizerOnly(clickSnapshot?.config || frozenHostConfigForRun, systemRequirementsRows);
           tsResult = await optimizerRunner.run({
@@ -10691,6 +10780,7 @@ const collectLegacyCrossRays = async (
             maxIterations,
             spotRayCountFast: optRunGrid * optRunGrid,
             mtfSamplingSizeFast: Math.max(16, optRunGrid),
+            kktUseAutoDiff: optMethod === 'kkt-sqp' && optAutoDiff,
             kktRequirementsAsConstraints: (optMethod === 'kkt-sqp' || optMethod === 'kkt') && optInequalityConstraints,
             kktStrictRayGridSize: optRunGrid,
             kktStrictMtfSamplingSize: Math.max(16, optRunGrid),
@@ -10704,6 +10794,7 @@ const collectLegacyCrossRays = async (
             // concise, non-overlapping-in-total cost summary is printed below.
             profile: true,
             profileConsole: false,
+            onCompute: (report: OptimizerCompute) => { completedCompute = report; setOptCompute(report); },
             shouldStop: () => !!(window as any).__cooptOptimizeStopRequested,
             onProgress: (ev: any) => {
             const phase = String(ev?.phase ?? 'running');
@@ -10827,8 +10918,11 @@ const collectLegacyCrossRays = async (
             const acceptedRows = Array.isArray(ev?.rows) ? ev.rows : [];
             const isSqp = progressMethod === 'kkt-sqp' || progressMethod === 'kkt';
             let acceptedRender: Promise<void> | undefined;
-            // A new best also emits an 'accept' hint. Only the completed iteration owns the preview.
-            if (isSqp && phaseLower === 'iter' && ev.accepted && ev.acceptedSystemConfig) {
+            // Glass choices are committed separately, sometimes after the last numeric
+            // iteration. Numeric 'accept' hints are followed by their own 'iter' event.
+            const glassAccepted = phaseLower === 'accept' && ev.kind === 'categorical';
+            const stepAccepted = isSqp && phaseLower === 'iter' && ev.accepted;
+            if ((glassAccepted || stepAccepted) && ev.acceptedSystemConfig) {
               const configurations = ev.acceptedSystemConfig.configurations.map(({ id, opticalSubsystems }) => ({ id, opticalSubsystems }));
               sendLensPreview({ runId: previewRunId, phase: 'accepted', configurations });
               if (optAutoRenderOnAccept && acceptedRows.length) {
@@ -10874,6 +10968,9 @@ const collectLegacyCrossRays = async (
               phase,
               modeUsed: progressMethod || optMethod,
               iterations: completed,
+              // Evaluating reports the in-flight index separately. Only advance
+              // the displayed completion count with its progress notification.
+              completedIterations: completed,
               escapeLoop: Number.isFinite(Number(ev?.escapeLoop)) ? Number(ev.escapeLoop) : prev.escapeLoop,
               escapeLoops: Number.isFinite(Number(ev?.escapeLoops)) ? Number(ev.escapeLoops) : prev.escapeLoops,
               meritBefore: phaseLower==='start' && Number.isFinite(requirementDisplayScore) ? requirementDisplayScore : prev.meritBefore,
@@ -10937,7 +11034,8 @@ const collectLegacyCrossRays = async (
             const rejected = asInt(counts?.kktRejectedSteps);
             const backtracks = asInt(counts?.kktLineSearchBacktracks);
             appendOptimizeConsoleLine(
-              `[Cost] total ${asSeconds(totalMs)} | FD Jacobian ${asSeconds(fdMs)} (${fdCalls}x, ${fdColumns} cols) `
+              `[Cost] total ${asSeconds(totalMs)} | AD ${asSeconds(counts.kktAdJacobianMs)} (${asInt(counts.kktAdJacobianCalls)}x, fallback ${asInt(counts.kktAdFallbacks)}) `
+              + `| FD Jacobian ${asSeconds(fdMs)} (${fdCalls}x, ${fdColumns} cols) `
               + `| MTF ${asSeconds(mtfMs)} (${mtfCalls} batches, ${mtfJobs} jobs, pool ${workerPoolCalls}x/${workers}, shared ${sharedBatches}) `
               + `| trial ${candidateEvals}, accept/reject ${accepted}/${rejected}, backtrack ${backtracks}`
             );
@@ -11032,6 +11130,14 @@ const collectLegacyCrossRays = async (
         const resultConfigSnapshot = tsResult?.systemConfigSnapshot && typeof tsResult.systemConfigSnapshot === 'object'
           ? (cloneJsonLocal(tsResult.systemConfigSnapshot) || tsResult.systemConfigSnapshot)
           : null;
+        const detachedRequirements = !hostWindow.systemRequirementsEditor
+          && resultConfigSnapshot && Array.isArray(resultConfigSnapshot.systemRequirements)
+          && resultConfigSnapshot.systemRequirements.length > 0;
+        if (detachedRequirements) {
+          // The cached Current and Status values belong to the previous lens.
+          const ids = new Set<string>((resultConfigSnapshot.configurations || []).map((c: any) => String(c.id)));
+          invalidateLensRequirements(resultConfigSnapshot, ids);
+        }
         const resultRowsDirect = Array.isArray(tsResult?.opticalSystemRowsSnapshot)
           ? (cloneJsonLocal(tsResult.opticalSystemRowsSnapshot) || tsResult.opticalSystemRowsSnapshot)
           : [];
@@ -11296,6 +11402,17 @@ const collectLegacyCrossRays = async (
           finalTableScore = abortedTrackedBest;
         }
 
+        if (detachedRequirements && !tsAborted && !hostWindow.systemRequirementsEditor
+            && typeof hostWindow.__cooptEvaluateCommittedRequirements === 'function') {
+          try {
+            const evaluated = await hostWindow.__cooptEvaluateCommittedRequirements(resultConfigSnapshot.systemRequirements);
+            if (Array.isArray(evaluated) && evaluated.length === resultConfigSnapshot.systemRequirements.length) {
+              resultConfigSnapshot.systemRequirements = evaluated;
+            }
+          } catch (error) {
+            console.warn('[Optimize] Final requirements left pending', error);
+          }
+        }
         await finalizeHostResultSnapshot(tsAborted ? 'after-stop-score' : 'after-done-score');
 
         try {
@@ -11374,6 +11491,12 @@ const collectLegacyCrossRays = async (
           }
         } catch (_) {}
         const aborted = tsAborted || !!w.__cooptOptimizeStopRequested;
+        if (aborted) currentExecution()?.mark('cancelled');
+        recordAnalysisResult('optimize', {
+          method: optMethod, iterations: tsIterations, variables: tsResult?.variables, aborted,
+          requirements: countActiveRequirements(systemRequirementsRows, false),
+          score: finalScore, best: finalBest, compute: completedCompute,
+        });
 
         setOptimizeState((prev: any) => ({
           ...prev,
@@ -11405,6 +11528,7 @@ const collectLegacyCrossRays = async (
         }));
 
       } catch (tsErr) {
+        computationFailed(tsErr);
         setOptimizeState((prev: any) => ({
           ...prev,
           status: 'error',
@@ -11473,13 +11597,16 @@ const collectLegacyCrossRays = async (
     const runOptimize = async (settings: OptimizationSettings) => {
       if (primaryRun.current) return;
       primaryRun.current = true;
+      setOptCompute(null);
+      setOptLastRunMs(null);
       const w = window as any;
       w.__cooptOptimizeStopRequested = false;
       w.__stopOptimization = false;
       setOptStopRequested(false);
       setOptRunning(true);
       setOptimizeState((prev: any) => ({
-        ...prev, status: 'running', phase: 'starting', iterations: 0, percent: 0, issue: '-',
+        ...prev, status: 'running', phase: 'starting', iterations: 0, completedIterations: 0,
+        runLimit: settings.maxIterations, acceptCount: 0, rejectCount: 0, percent: 0, issue: '-',
         requirementScoreBefore: NaN, requirementScoreAfter: NaN, requirementScoreTable: NaN,
         meritBefore: NaN, meritAfter: NaN, best: NaN, bestRequirementScore: NaN,
       }));
@@ -11487,9 +11614,11 @@ const collectLegacyCrossRays = async (
         await clearOptimizerStop();
         if (!w.__cooptOptimizeStopRequested) await performOptimize(settings);
       } catch (error) {
+        computationFailed(error);
         setOptimizeState((prev: any) => ({ ...prev, status: 'error', phase: 'error', issue: String(error) }));
       } finally {
         if (w.__cooptOptimizeStopRequested) {
+          currentExecution()?.mark('cancelled');
           setOptimizeState((prev: any) => ({ ...prev, status: 'stopped', phase: 'stopped', issue: 'Stopped by user' }));
           for (const win of [getOptimizeHostWindow(), w]) {
             if (!win) continue;
@@ -11512,7 +11641,7 @@ const collectLegacyCrossRays = async (
       setOptMethod(settings.method);
       setOptMaxIterations(settings.maxIterations);
       setOptRunGrid(settings.grid);
-      trackAnalysisRun(withOptimizerWorkerMode(() => runOptimize(settings)));
+      trackAnalysisRun(() => withOptimizerWorkerMode(() => runOptimize(settings)));
       return settings;
     };
 
@@ -11593,13 +11722,13 @@ const collectLegacyCrossRays = async (
     const optimizeStatusLabel = optimizeHasTerminalStatus
       ? optimizeStateStatus
       : (optStopRequested && optRunning ? 'Stopping' : (optRunning ? 'Running' : optimizeStateStatus));
-    const optimizeStatusClass = optimizeHasTerminalStatus
-      ? (/error|fail/i.test(optimizeStatusLabel) ? ' is-error' : (optimizeHasDoneStatus ? ' is-complete' : ''))
-      : (optRunning ? ' is-running' : '');
     const usesEscapeLoops = optMethod === 'global-al' || optMethod === 'global-lm';
+    const computeLabel = optCompute
+      ? optCompute.device + ' · ' + uiText(optCompute.cudaUsed ? 'CUDA active' : 'CUDA not used')
+      : uiText(optRunning ? 'Starting' : 'Ready');
 
     return (
-      <div className="optimize-progress-page">
+      <>
         <OptimizerCommandEndpoint handle={request => {
           if (request.action === 'run') {
             const { method, maxIterations, grid } = startOptimization(request.options);
@@ -11614,146 +11743,142 @@ const collectLegacyCrossRays = async (
           return 'OPT · ' + optimizeStatusLabel + ' · ' + uiText('Iteration') + ' '
             + optimizeState.iterations + '/' + optMaxIterations + ' · ' + uiText('Score') + ' '
             + (Number.isFinite(optimizeDisplayScore) ? optimizeDisplayScore : '-')
+            + ' · ' + computeLabel
+            + (optCompute ? ' · ' + optCompute.engines.join(' + ') : '')
             + (optimizeStateStatus === 'error' ? ' · ' + optimizeState.issue : '');
         }} />
-        <header className="optimize-progress-header">
-          <div className="optimize-progress-heading">
-            <h1>{uiText("Optimize Progress")}</h1>
-            <span className={`optimize-progress-status${optimizeStatusClass}`}>{optimizeStatusLabel}</span>
-          </div>
-          <div className="optimize-progress-track-row">
-            <div
-              className="optimize-progress-track"
-              role="progressbar"
-              aria-label={uiText("Optimization progress")}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={Math.round(percent)}
-            >
-              <div className="optimize-progress-track-value" style={{ width: `${percent}%` }} />
+        <OptimizerPanel
+          running={optRunning} stopping={optStopRequested}
+          state={optimizeStatusLabel.toLowerCase()} status={showPhase(optimizeStatusLabel)}
+          percent={percent} elapsed={optLastRunMs} method={optMethod} grid={optRunGrid}
+          completed={Number(optRunning && !optimizeHasTerminalStatus ? optimizeState.completedIterations ?? 0 : optimizeState.iterations ?? 0)}
+          limit={optimizeStateStatus === 'idle' ? optMaxIterations : optimizeState.runLimit ?? optMaxIterations}
+          score={optimizeDisplayScore} best={optimizeDisplayBest} issue={optimizeState.issue}
+          accepted={Number(optimizeState.acceptCount || 0)} rejected={Number(optimizeState.rejectCount || 0)}
+          onRun={() => { if (!primaryRun.current) startOptimization(); }} onStop={requestOptimizeStop}
+          settings={
+            <section className="analysis-window-commandbar optimize-progress-settings-grid" aria-label={uiText("Run settings")}>
+              <label className="analysis-window-field optimize-progress-field is-method">
+                <span>{uiText("Method")}</span>
+                <select data-coopt-optimize-method="" value={optMethod} disabled={optRunning} onChange={(e) => setOptMethod((e.target.value as 'kkt-sqp' | 'kkt' | 'lm' | 'cd' | 'global-al' | 'global-lm'))}>
+                  <option value="kkt-sqp">KKT-SQP</option>
+                  <option value="kkt">AL + Gauss-Newton</option>
+                  <option value="global-al">{uiText("Global AL + Gauss-Newton (Escape Function)")}</option>
+                  <option value="global-lm">{uiText("Global LM (LM + Escape Function)")}</option>
+                  <option value="lm">Levenberg-Marquardt (LM)</option>
+                  <option value="cd">{uiText("Coordinate Descent (CD)")}</option>
+                </select>
+              </label>
+              <label className="analysis-window-field optimize-progress-field">
+                <span>{uiText("Max iterations")}</span>
+                <input
+                  type="number"
+                  min={1}
+                  step={1}
+                  data-coopt-optimize-iterations="" value={optMaxIterations}
+                  disabled={optRunning}
+                  onChange={(e) => {
+                    const n = Number(e.target.value);
+                    setOptMaxIterations(Number.isFinite(n) ? Math.max(1, Math.floor(n)) : 1);
+                  }}
+                />
+              </label>
+              <label className="analysis-window-field optimize-progress-field">
+                <span>{uiText("Ray grid")}</span>
+                <OptimizeRayGrid run value={optRunGrid} disabled={optRunning} onChange={setOptRunGrid} />
+              </label>
+            </section>
+          }
+        >
+          <details open className="optimize-section">
+            <summary>{uiText("Run options")}</summary>
+            <div className="optimize-global" hidden={!usesEscapeLoops}>
+              <label className="analysis-window-field optimize-progress-field">
+                <span>{uiText("Escape limit")}</span>
+                <input
+                  type="number"
+                  min={1}
+                  step={1}
+                  value={optMaxEscapeLoops}
+                  disabled={optRunning || !usesEscapeLoops}
+                  onChange={(e) => {
+                    const n = Number(e.target.value);
+                    setOptMaxEscapeLoops(Number.isFinite(n) ? Math.max(1, Math.floor(n)) : 1);
+                  }}
+                />
+              </label>
+              <label className="analysis-window-field optimize-progress-field">
+                <span>{uiText("Escape width (W)")}</span>
+                <input
+                  type="number"
+                  min={0}
+                  step={0.01}
+                  value={optEscapeFunctionWidth}
+                  disabled={optRunning || !usesEscapeLoops}
+                  onChange={(e) => {
+                    const n = Number(e.target.value);
+                    setOptEscapeFunctionWidth(Number.isFinite(n) ? n : 1);
+                  }}
+                />
+              </label>
+              <label className="analysis-window-field optimize-progress-field">
+                <span>{uiText("Escape height (H)")}</span>
+                <input
+                  type="number"
+                  min={0}
+                  step={0.01}
+                  value={optEscapeFunctionHeight}
+                  disabled={optRunning || !usesEscapeLoops}
+                  onChange={(e) => {
+                    const n = Number(e.target.value);
+                    setOptEscapeFunctionHeight(Number.isFinite(n) ? n : 0.1);
+                  }}
+                />
+              </label>
             </div>
-            <span className="optimize-progress-percent">{Math.round(percent)}%</span>
-          </div>
-          <section className="optimize-progress-metrics" aria-label={uiText("Optimization summary")}>
-            <div className="optimize-progress-metric"><span>{uiText("Iteration")}</span><strong>{String(optimizeState?.iterations ?? 0)}</strong></div>
-            <div className="optimize-progress-metric"><span>{uiText("Score")}</span><strong>{Number.isFinite(optimizeDisplayScore) ? optimizeDisplayScore.toFixed(6) : '-'}</strong></div>
-            <div className="optimize-progress-metric"><span>{uiText("Best")}</span><strong>{Number.isFinite(optimizeDisplayBest) ? optimizeDisplayBest.toFixed(6) : '-'}</strong></div>
-            <div className="optimize-progress-metric"><span>{uiText("Accept / Reject")}</span><strong>{`${Number(optimizeState?.acceptCount || 0)} / ${Number(optimizeState?.rejectCount || 0)}`}</strong></div>
-          </section>
-        </header>
-
-        <div className="optimize-progress-actions">
-          <button type="button" className="optimize-progress-button" disabled={optRunning} data-coopt-action="calculate" onClick={() => { if (!primaryRun.current) startOptimization(); }}>{uiText("Run")}</button>
-          <button type="button" className="optimize-progress-button" disabled={!optRunning || optStopRequested} onClick={requestOptimizeStop}>{uiText("Stop")}</button>
-          <button type="button" className="optimize-progress-button" disabled={optRunning} onClick={() => { void exportEscapeSnapshots(); }}>{uiText("Export Snapshots")}</button>
-        </div>
-
-        <section className="optimize-progress-card" aria-labelledby="optimize-run-settings-title">
-          <div className="optimize-progress-card-header">
-            <h2 id="optimize-run-settings-title">{uiText("Run settings")}</h2>
-            <span>{uiText("Locked while optimization is running")}</span>
-          </div>
-          <div className="optimize-progress-settings-grid">
-            <label className="optimize-progress-field is-wide">
-              <span>{uiText("Method")}</span>
-              <select value={optMethod} disabled={optRunning} onChange={(e) => setOptMethod((e.target.value as 'kkt-sqp' | 'kkt' | 'lm' | 'cd' | 'global-al' | 'global-lm'))}>
-                <option value="kkt-sqp">KKT-SQP</option>
-                <option value="kkt">AL + Gauss-Newton</option>
-                <option value="global-al">{uiText("Global AL + Gauss-Newton (Escape Function)")}</option>
-                <option value="global-lm">{uiText("Global LM (LM + Escape Function)")}</option>
-                <option value="lm">Levenberg-Marquardt (LM)</option>
-                <option value="cd">{uiText("Coordinate Descent (CD)")}</option>
-              </select>
-            </label>
-            <label className="optimize-progress-field">
-              <span>{uiText("Max iterations")}</span>
-              <input
-                type="number"
-                min={1}
-                step={1}
-                value={optMaxIterations}
-                disabled={optRunning}
-                onChange={(e) => {
-                  const n = Number(e.target.value);
-                  setOptMaxIterations(Number.isFinite(n) ? Math.max(1, Math.floor(n)) : 1);
-                }}
-              />
-            </label>
-            <label className="optimize-progress-field">
-              <span>{uiText("Max escape loops (Global only)")}</span>
-              <input
-                type="number"
-                min={1}
-                step={1}
-                value={optMaxEscapeLoops}
-                disabled={optRunning || !usesEscapeLoops}
-                onChange={(e) => {
-                  const n = Number(e.target.value);
-                  setOptMaxEscapeLoops(Number.isFinite(n) ? Math.max(1, Math.floor(n)) : 1);
-                }}
-              />
-            </label>
-            <label className="optimize-progress-field">
-              <span>{uiText("Escape width (W)")}</span>
-              <input
-                type="number"
-                min={0}
-                step={0.01}
-                value={optEscapeFunctionWidth}
-                disabled={optRunning}
-                onChange={(e) => {
-                  const n = Number(e.target.value);
-                  setOptEscapeFunctionWidth(Number.isFinite(n) ? n : 1);
-                }}
-              />
-            </label>
-            <label className="optimize-progress-field">
-              <span>{uiText("Escape height (H)")}</span>
-              <input
-                type="number"
-                min={0}
-                step={0.01}
-                value={optEscapeFunctionHeight}
-                disabled={optRunning}
-                onChange={(e) => {
-                  const n = Number(e.target.value);
-                  setOptEscapeFunctionHeight(Number.isFinite(n) ? n : 0.1);
-                }}
-              />
-            </label>
-            <label className="optimize-progress-field">
-              <span>{uiText("Optimize Ray Grid Size")}</span>
-              <OptimizeRayGrid run value={optRunGrid} disabled={optRunning} onChange={setOptRunGrid} />
-            </label>
-            {(optMethod === 'kkt-sqp' || optMethod === 'kkt') && <label className="optimize-progress-toggle is-wide">
-              <input type="checkbox" checked={optInequalityConstraints} disabled={optRunning} onChange={e => setOptInequalityConstraints(e.target.checked)} />
-              <span>{uiText(optMethod === "kkt" ? "Enforce required design constraints in AL" : "Enforce required design constraints in SQP")}</span>
-            </label>}
-            <label className="optimize-progress-toggle is-wide">
-              <input type="checkbox" checked={optAutoRenderOnAccept} disabled={optRunning} onChange={(e) => setOptAutoRenderOnAccept(!!e.target.checked)} />
-              <span>
-                <strong>{uiText("Auto-render accepted steps")}</strong>
-                <small>{uiText("Refresh the optical view after each accepted update.")}</small>
-              </span>
-            </label>
-          </div>
-        </section>
-
-        <section className="optimize-progress-card" aria-labelledby="optimize-run-details-title">
-          <div className="optimize-progress-card-header">
-            <h2 id="optimize-run-details-title">{uiText("Run details")}</h2>
-          </div>
-          <dl className="optimize-progress-details">
-            {optLastRunMs !== null && <div><dt>{uiText('Last run time')}</dt><dd>{formatOptimizeElapsed(optLastRunMs)}</dd></div>}
-            <div><dt>{uiText("Phase")}</dt><dd>{optimizePhase}</dd></div>
-            <div><dt>{uiText("Decision")}</dt><dd>{optimizeDecision}</dd></div>
-            <div><dt>{uiText("Escape loop")}</dt><dd>{optimizeEscapeLoopLabel}</dd></div>
-            <div><dt>{uiText("Variables")}</dt><dd>{String(optimizeState?.variableCount ?? 0)}</dd></div>
-            <div><dt>{uiText("Requirements")}</dt><dd>{String(optimizeState?.requirementCount ?? '-')}</dd></div>
-            <div className="is-wide"><dt>{uiText("Issue")}</dt><dd>{String(optimizeState?.issue || '-')}</dd></div>
-          </dl>
-        </section>
-      </div>
+            <div className="optimize-progress-toggles">
+              {optMethod === 'kkt-sqp' && <label className="optimize-progress-toggle">
+                <input type="checkbox" data-coopt-ad="" aria-label={uiText("Use automatic differentiation")} checked={optAutoDiff} disabled={optRunning} onChange={e => setOptAutoDiff(e.target.checked)} />
+                <span title={uiText("Use finite differences for unsupported spot designs and other operands.")}>{uiText("Automatic differentiation")}</span>
+              </label>}
+              {(optMethod === 'kkt-sqp' || optMethod === 'kkt') && <label className="optimize-progress-toggle">
+                <input type="checkbox" data-coopt-optimize-constraints="" aria-label={uiText(optMethod === "kkt" ? "Enforce required design constraints in AL" : "Enforce required design constraints in SQP")} checked={optInequalityConstraints} disabled={optRunning} onChange={e => setOptInequalityConstraints(e.target.checked)} />
+                <span>{uiText("Enforce constraints")}</span>
+              </label>}
+              <label className="optimize-progress-toggle">
+                <input type="checkbox" aria-label={uiText("Auto-render accepted steps")} checked={optAutoRenderOnAccept} disabled={optRunning} onChange={(e) => setOptAutoRenderOnAccept(!!e.target.checked)} />
+                <span title={uiText("Refresh open optical views after each accepted update.")}>{uiText("Redraw on accept")}</span>
+              </label>
+            </div>
+          </details>
+          <details className="optimize-section">
+            <summary>{uiText("Run details")}</summary>
+            <dl className="optimize-progress-details">
+              {optLastRunMs !== null && <div><dt>{uiText('Last run time')}</dt><dd>{formatOptimizeElapsed(optLastRunMs)}</dd></div>}
+              {optCompute && (optCompute.adJacobianCalls + optCompute.fdJacobianCalls > 0) && <div className="is-wide">
+                <dt>{uiText("Jacobian evaluations")}</dt>
+                <dd data-coopt-ad-count={optCompute.adJacobianCalls} data-coopt-fd-count={optCompute.fdJacobianCalls}>
+                  {uiText("Automatic differentiation")} {optCompute.adJacobianCalls - optCompute.mixedJacobians}
+                  {' · '}{uiText("Mixed derivatives")} {optCompute.mixedJacobians}
+                  {' · '}{uiText("Finite differences")} {optCompute.fdJacobianCalls}
+                </dd>
+              </div>}
+              {optCompute && (optCompute.adSpotRows + optCompute.fdSpotRows > 0) && <div className="is-wide">
+                <dt>{uiText("Spot derivatives by field and wavelength")}</dt>
+                <dd>{uiText("Automatic differentiation")} {optCompute.adSpotRows}
+                  {' · '}{uiText("Finite differences")} {optCompute.fdSpotRows}</dd>
+              </div>}
+              <div><dt>{uiText("Phase")}</dt><dd>{showPhase(optimizePhase)}</dd></div>
+              <div><dt>{uiText("Decision")}</dt><dd>{showPhase(optimizeDecision)}</dd></div>
+              {usesEscapeLoops && <div><dt>{uiText("Escape loop")}</dt><dd>{optimizeEscapeLoopLabel}</dd></div>}
+              <div><dt>{uiText("Variables")}</dt><dd>{String(optimizeState?.variableCount ?? 0)}</dd></div>
+              <div><dt>{uiText("Requirements")}</dt><dd>{String(optimizeState?.requirementCount ?? '-')}</dd></div>
+            </dl>
+            <button className="optimize-export" type="button" disabled={optRunning}
+              onClick={() => { void exportEscapeSnapshots(); }}>{uiText("Export Snapshots")}</button>
+          </details>
+        </OptimizerPanel>
+      </>
     );
   }
 
@@ -11789,6 +11914,7 @@ const collectLegacyCrossRays = async (
     const rerenderAstigmatism = async () => {
       const w = window as any;
       if (typeof w.showAstigmatismDiagram !== 'function') {
+        computationFailed();
         setAstigStatus('Astigmatism function unavailable');
         return;
       }
@@ -11828,6 +11954,7 @@ const collectLegacyCrossRays = async (
         setAstigProgressText('');
       } catch (err) {
         setAstigProgressText('');
+        computationFailed(err);
         setAstigStatus(`Astigmatism error: ${(err as any)?.message || String(err)}`);
       } finally {
         setAstigBusy(false);
@@ -11835,7 +11962,7 @@ const collectLegacyCrossRays = async (
     };
 
     return (
-      <div className="analysis-window-page">
+      <div className="analysis-window-page" data-analysis-kind="astigmatism">
         <div className="analysis-window-commandbar">
           <label className="analysis-window-field" htmlFor="analysis-astig-chief-ray"><span>{uiText("Chief ray")}</span>
           <select
@@ -11859,9 +11986,7 @@ const collectLegacyCrossRays = async (
             <option value="annular">{uiText("Annular")}</option>
           </select>
           </label>
-          <details className="analysis-window-options">
-            <summary>{uiText("Options")}</summary>
-            <div className="analysis-window-options__panel">
+          <AnalysisOptions>
               <AnalysisRayCountField
                 id="analysis-astig-ray-count"
                 value={astigRayCount}
@@ -11919,20 +12044,13 @@ const collectLegacyCrossRays = async (
                   }}
                 />
               </label>
-            </div>
-          </details>
-          <button
-            type="button"
-            className="analysis-window-primary-action"
-            data-coopt-action="calculate" onClick={() => trackAnalysisRun(rerenderAstigmatism())}
-            disabled={astigBusy}
-          >
-            {astigBusy ? 'Rendering...' : uiText("Show")}
-          </button>
+            </AnalysisOptions>
+          <AnalysisRunButton busy={astigBusy} run={rerenderAstigmatism} />
           <span className={`analysis-window-status${astigStatus.startsWith('Astigmatism error:') ? ' is-error' : ''}`}>
             {uiText(astigStatus || '')}
           </span>
         </div>
+        <ExecutionPanel operation="astigmatism" />
         {(astigBusy || !!astigProgressText) && (
           <div className="analysis-window-progress">
             <div className="analysis-window-progress__label">
@@ -12017,6 +12135,9 @@ const collectLegacyCrossRays = async (
         } catch (_) {}
 
         if (rowCount === 0) {
+          const empty = beginExecution('render');
+          empty.mark('failed');
+          empty.finish();
           setRenderWindowStatus('No optical data');
           setRenderLensColorTargets([]);
           return;
@@ -12295,7 +12416,7 @@ const collectLegacyCrossRays = async (
         <div className="render-window-page">
           <div className="render-window-commandbar window-commandbar">
             <div className="window-segmented-control" role="group" aria-label={uiText("Render view")}>
-              <button type="button" aria-pressed={renderViewMode === '3D'} data-coopt-action="render-3d" onClick={() => trackAnalysisRun(handleRenderDraw())}>3D</button>
+              <button type="button" aria-pressed={renderViewMode === '3D'} data-coopt-action="render-3d" onClick={() => trackViewCompletion(handleRenderDraw())}>3D</button>
               <button type="button" aria-pressed={renderViewMode === 'XZ'} onClick={() => { void handleViewXZ(); }}>X-Z</button>
               <button type="button" aria-pressed={renderViewMode === 'YZ'} onClick={() => { void handleViewYZ(); }}>Y-Z</button>
             </div>
@@ -12476,6 +12597,7 @@ const collectLegacyCrossRays = async (
             {layoutRayStatus && <span className="render-window-status" role="status">{layoutRayStatus.error || (uiText('Primary wavelength')+' '+Number(layoutRayStatus.wavelengthNm?.toFixed(3))+' nm')}</span>}
             <OpticalLayoutStatus status={renderWindowStatus} ready={renderViewportVisible} />
           </div>
+          <ExecutionPanel operation="render" />
           <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
             <div style={{ flex: 1, minHeight: 0, position: 'relative', background: 'var(--ray-background, #fff)', overflow: 'hidden' }}>
               <div
@@ -12601,11 +12723,12 @@ const collectLegacyCrossRays = async (
                       <button type="button" onClick={() => setRenderSurfaceColorsCollapsed(true)} aria-label={uiText("Close surface colors")}>×</button>
                     </div>
                     <OpticalPaletteField target="layout" />
+                    <LayoutDisplayControls />
                     <div className="render-surface-colors-actions">
                       <span>{uiText("Surface Colors")}</span>
                       <button type="button" onClick={handleResetAllLensColors}>{uiText("Reset colors")}</button>
                     </div>
-                    <div style={{ padding: 8, overflow: 'auto', flex: 1, minHeight: 0 }}>
+                    <div style={{ padding: 8, overflow: 'auto', flex: 1, minHeight: 80 }}>
                       {renderLensColorTargets.length === 0 ? (
                         <div style={{ fontSize: 12, color: '#777' }}>{uiText("No object intervals detected.")}</div>
                       ) : (
@@ -12753,10 +12876,11 @@ const collectLegacyCrossRays = async (
     }
   })();
 
-  const optimizeStatusText = optRunning ? 'Running' : String(optimizeState?.status || 'Idle');
-  const optimizeTone = optRunning
-    ? '#2563eb'
-    : (String(optimizeState?.status || '').toLowerCase() === 'error' ? '#b91c1c' : '#4b5563');
+  const displayedState = mdiAuxWindows.optimize?.open ? optimizerFrameStatus : 'idle';
+  const optimizeStatusText = showPhase(displayedState);
+  const optimizeTone = ['running', 'starting', 'stopping'].includes(displayedState)
+    ? 'var(--analysis-accent, #2563eb)'
+    : (displayedState === 'error' ? 'var(--analysis-bad, #b91c1c)' : 'inherit');
   const resolveStatusFile = () => {
     try {
       const rawName = String(getLoadedFileName() || '').trim();
@@ -12936,6 +13060,7 @@ const collectLegacyCrossRays = async (
 
 
   const openMdiAuxWindow = (id: string, title: string, url: string, defaultBounds?: { width?: number; height?: number; x?: number; y?: number }) => {
+    setPhonePage(id);
     const nextZ = getNextMdiZIndex();
     setMdiAuxWindows((prev) => {
       const existing = prev[id];
@@ -12972,8 +13097,12 @@ const collectLegacyCrossRays = async (
   };
 
   const closeMdiAuxWindow = (id: string) => {
+    setPhonePage(page=>page===id?'intent':page);
+    if (id === 'optimize') setOptimizerFrameStatus('idle');
     if (id==='analysis-ghost') setGhostPath();
-    setMdiAuxWindows((prev) => prev[id] ? ({ ...prev, [id]: { ...prev[id], open: false } }) : prev);
+    setMdiAuxWindows((prev) => prev[id] ? ({ ...prev, [id]: {
+      ...(id === 'optimize' ? optimizerWindow(prev[id], false) : prev[id]), open: false,
+    } }) : prev);
   };
 
   const minimizeMdiAuxWindow = (id: string) => {
@@ -12984,6 +13113,15 @@ const collectLegacyCrossRays = async (
     const nextZ = getNextMdiZIndex();
     setMdiAuxWindows((prev) => prev[id] ? ({ ...prev, [id]: { ...prev[id], zIndex: nextZ } }) : prev);
   };
+
+  const glassCatalog = useGlassCatalog(!!mdiAuxWindows['glass-editor']?.open);
+  const openGlassWindow = () => openMdiAuxWindow('glass-editor', 'Glass editor', '', {
+    width: 860, height: 570, x: 144, y: 70,
+  });
+  useEffect(() => {
+    window.addEventListener('coopt:open-glass', openGlassWindow);
+    return () => window.removeEventListener('coopt:open-glass', openGlassWindow);
+  }, [openGlassWindow]);
 
   const openRenderMdiWindow = () => {
     openMdiAuxWindow('render', 'Render', buildMdiModeUrl('render'));
@@ -13003,6 +13141,7 @@ const collectLegacyCrossRays = async (
     const title = label || item?.label || (value === 'glass-map' ? 'Glass Map' : value);
     openMdiAuxWindow(`analysis-${value}`, title, buildMdiModeUrl('analysis', value),
       value === 'ghost' ? {width: 1140, height: 732} :
+      value === 'relative-illumination' ? {width: 970, height: 676} :
       value === 'chromatic-focus' ? {width: 1080, height: 698} : undefined);
   };
 
@@ -13011,7 +13150,7 @@ const collectLegacyCrossRays = async (
   };
 
   const openOptimizeMdiWindow = () => {
-    openMdiAuxWindow('optimize', 'Optimize', buildMdiModeUrl('optimize'), { width: 620, height: 680, x: 200, y: 80 });
+    openMdiAuxWindow('optimize', 'Optimize', buildMdiModeUrl('optimize'), { width: 570, height: 460, x: 200, y: 80 });
   };
 
   const focusSystemConsoleWindow = () => {
@@ -14462,6 +14601,7 @@ const collectLegacyCrossRays = async (
   };
 
   const openMdiWindow = (key: WorkspaceFocus) => {
+    setPhonePage(key);
     setMdiWindowStates(prev => {
       const max = getNextMdiZIndex();
       const current = prev[key];
@@ -14506,7 +14646,22 @@ const collectLegacyCrossRays = async (
     }, 120);
   };
 
+  const phoneActive = (mdiWindowStates[phonePage as WorkspaceFocus]?.open || mdiAuxWindows[phonePage]?.open) ? phonePage : 'intent';
+  function openPhonePage(key:string){
+    closeWorkspaceMenus();
+    if(WORKSPACE_KEYS.includes(key as WorkspaceFocus)){
+      openMdiWindow(key as WorkspaceFocus);
+      if(key==='intent')window.dispatchEvent(new Event(OPEN_LENS_WORKSPACE));
+    } else if(key==='optimize') openOptimizeMdiWindow();
+    else if(key==='render') openRenderMdiWindow();
+    else if(key==='glass-editor') openGlassWindow();
+    else if(key==='console') focusSystemConsoleWindow();
+    else if(key==='analysis-system-data') openSystemDataMdiWindow();
+    else if(key.startsWith('analysis-')) openAnalysisMdiWindow(key.slice('analysis-'.length));
+  }
+
   const closeMdiWindow = (key: WorkspaceFocus) => {
+    setPhonePage(page=>page===key?'intent':page);
     setMdiWindowStates(prev => ({ ...prev, [key]: { ...prev[key], open: false } }));
   };
 
@@ -14624,6 +14779,7 @@ const collectLegacyCrossRays = async (
   };
 
   const handleWinTitlePointerDown = (e: React.PointerEvent, key: string, wsState: { x: number; y: number }) => {
+    if (phone) return;
     if (e.button !== 0) return;
     const isMaximized = (WORKSPACE_KEYS as readonly string[]).includes(key)
       ? !!mdiWindowStates[key as WorkspaceFocus]?.maximized
@@ -14698,8 +14854,8 @@ const collectLegacyCrossRays = async (
 
       if (!mdiResizeRef.current || e.pointerId !== mdiResizeRef.current.pointerId) return;
       const { key, startMouseX, startMouseY, startWidth, startHeight } = mdiResizeRef.current;
-      const width = Math.max(420, Math.round(startWidth + e.clientX - startMouseX));
-      const height = Math.max(280, Math.round(startHeight + e.clientY - startMouseY));
+      const width = Math.max(key === 'optimize' ? 320 : 420, Math.round(startWidth + e.clientX - startMouseX));
+      const height = Math.max(key === 'optimize' ? 210 : 280, Math.round(startHeight + e.clientY - startMouseY));
       if ((WORKSPACE_KEYS as readonly string[]).includes(key)) {
         setMdiWindowStates(prev => {
           const w = prev[key as WorkspaceFocus];
@@ -14847,6 +15003,7 @@ const collectLegacyCrossRays = async (
   };
 
   const syncWindowGeometry = (key: WorkspaceFocus, el: HTMLElement | null) => {
+    if (phone) return;
     if (!el) return;
     setMdiWindowStates(prev => {
       const w = prev[key];
@@ -14869,14 +15026,15 @@ const collectLegacyCrossRays = async (
   };
 
   const syncAuxWindowGeometry = (key: string, el: HTMLElement | null) => {
+    if (phone) return;
     if (!el) return;
     setMdiAuxWindows(prev => {
       const w = prev[key];
       if (!w || w.maximized || w.minimized) return prev;
       const x = Math.max(0, Math.round(el.offsetLeft));
       const y = Math.max(0, Math.round(el.offsetTop));
-      const width = Math.max(420, Math.round(el.offsetWidth));
-      const height = Math.max(280, Math.round(el.offsetHeight));
+      const width = Math.max(key === 'optimize' ? 320 : 420, Math.round(el.offsetWidth));
+      const height = Math.max(key === 'optimize' ? 210 : 280, Math.round(el.offsetHeight));
       return {
         ...prev,
         [key]: {
@@ -14892,13 +15050,13 @@ const collectLegacyCrossRays = async (
 
   return (
     <div className="app-shell win-mdi-shell">
-      <GlassEditorHost />
+      {glassCatalog.warning}
 
       {/* ── Windows-style menu bar ── */}
       <div className="app-shell__menubar win-menubar" role="menubar" aria-label={uiText("Application menu")}>
         <div className={`app-shell__menu${openMenu === 'file' ? ' is-open' : ''}`} onMouseEnter={() => handleMenuMouseEnter('file')}>
           <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'file'} onClick={toggleWorkspaceMenu('file')}>{uiText("File")}</button>
-          <div className="app-shell__menuPanel" role="menu">
+          <div className="app-shell__menuPanel app-shell__fileMenu" role="menu">
             <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleNewFile)}>{uiText("New")}</button>
             <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleLoad)}>{uiText("Open…")}</button>
             <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleSave)}>{uiText("Save")}</button>
@@ -14929,14 +15087,13 @@ const collectLegacyCrossRays = async (
             <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleClearStorage)}>{uiText("Clear Cache")}</button>
           </div>
         </div>
-        <div className={`app-shell__menu${openMenu === 'edit' ? ' is-open' : ''}`} onMouseEnter={() => handleMenuMouseEnter('edit')}>
+        <div data-wide-menu className={`app-shell__menu${openMenu === 'edit' ? ' is-open' : ''}`} onMouseEnter={() => handleMenuMouseEnter('edit')}>
           <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'edit'} onClick={toggleWorkspaceMenu('edit')}>{uiText("Edit")}</button>
           <div className="app-shell__menuPanel" role="menu">
-            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleUndoMenu)}>{uiText("Undo")}</button>
-            <button type="button" className="app-shell__menuAction" onClick={runMenuAction(handleRedoMenu)}>{uiText("Redo")}</button>
+            <HistoryActions onUndo={runMenuAction(handleUndoMenu)} onRedo={runMenuAction(handleRedoMenu)} />
           </div>
         </div>
-        <div className={`app-shell__menu${openMenu === 'view' ? ' is-open' : ''}`} onMouseEnter={() => handleMenuMouseEnter('view')}>
+        <div data-wide-menu className={`app-shell__menu${openMenu === 'view' ? ' is-open' : ''}`} onMouseEnter={() => handleMenuMouseEnter('view')}>
           <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'view'} onClick={toggleWorkspaceMenu('view')}>{uiText("View")}</button>
           <div className="app-shell__menuPanel" role="menu">
             <button type="button" className="app-shell__menuAction" onClick={runMenuAction(openRenderMdiWindow)}>{uiText("Render")}</button>
@@ -14944,16 +15101,16 @@ const collectLegacyCrossRays = async (
             <button type="button" className="app-shell__menuAction" onClick={runMenuAction(focusSystemConsoleWindow)}>{uiText(SYSTEM_TEXT_WINDOW_TITLE)}</button>
           </div>
         </div>
-        <div className={`app-shell__menu${openMenu === 'window' ? ' is-open' : ''}`} onMouseEnter={() => handleMenuMouseEnter('window')}>
+        <div data-wide-menu className={`app-shell__menu${openMenu === 'window' ? ' is-open' : ''}`} onMouseEnter={() => handleMenuMouseEnter('window')}>
           <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'window'} onClick={toggleWorkspaceMenu('window')}>{uiText("Window")}</button>
           <div className="app-shell__menuPanel" role="menu">
             <button type="button" className="app-shell__menuAction" onClick={runMenuAction(autoArrangeMdiWindows)}>{uiText("Auto Arrange")}</button>
           </div>
         </div>
-        <div className="app-shell__menu">
+        <div className="app-shell__menu" data-wide-menu>
           <button type="button" className="app-shell__menuItem" onClick={runMenuAction(openOptimizeMdiWindow)}>{uiText("Optimize")}</button>
         </div>
-        <div className={`app-shell__menu${openMenu === 'analysis' ? ' is-open' : ''}`} onMouseEnter={() => handleMenuMouseEnter('analysis')}>
+        <div data-wide-menu className={`app-shell__menu${openMenu === 'analysis' ? ' is-open' : ''}`} onMouseEnter={() => handleMenuMouseEnter('analysis')}>
           <button type="button" className="app-shell__menuSummary" aria-haspopup="menu" aria-expanded={openMenu === 'analysis'} onClick={toggleWorkspaceMenu('analysis')}>{uiText("Analysis")}</button>
           <div className="app-shell__menuPanel" role="menu">
             <button type="button" className="app-shell__menuAction" onClick={runMenuAction(openGlass)}>{uiText('Glass editor')}</button>
@@ -14989,6 +15146,9 @@ const collectLegacyCrossRays = async (
               {language === 'ja' ? '設計とデータの注意事項' : 'Design and data guidance'}
             </a>
           </div>
+        </div>
+        <div className="app-shell__history">
+          <HistoryActions icons onUndo={runMenuAction(handleUndoMenu)} onRedo={runMenuAction(handleRedoMenu)} />
         </div>
       </div>
 
@@ -15081,7 +15241,7 @@ const collectLegacyCrossRays = async (
                     <div className={'win-tree-leaf' + (mdiAuxWindows['analysis-glass-map']?.open ? ' is-open' : '')}
                       onClick={() => { closeWorkspaceMenus(); openAnalysisMdiWindow('glass-map'); }}
                     >{uiText("Glass Map")}</div>
-                    <div className="win-tree-leaf" onClick={()=>{closeWorkspaceMenus();openGlass()}}>{uiText('Glass editor')}</div>
+                    <div className={`win-tree-leaf${mdiAuxWindows['glass-editor']?.open ? ' is-open' : ''}`} onClick={()=>{closeWorkspaceMenus();openGlass()}}>{uiText('Glass editor')}</div>
                   </div>}
                 </div>
                 {WIN_ANALYSIS_GROUPS.map((group) => {
@@ -15119,10 +15279,11 @@ const collectLegacyCrossRays = async (
         <div className="win-mdi-desktop" ref={mdiDesktopRef}>
           {workspaceSections.map(s => {
             const ws = mdiWindowStates[s.key];
-            if (!ws.open) return null;
+            if (!ws.open && !(phone && s.key==='intent')) return null;
             return (
               <div
                 key={s.key}
+                data-phone-active={phone?phoneActive===s.key:undefined}
                 className={`win-mdi-window win-mdi-window--${s.key}${ws.minimized ? ' is-minimized' : ''}${ws.maximized ? ' is-maximized' : ''}${workspaceFocus === s.key ? ' is-focused' : ''}`}
                 style={{ left: ws.x, top: ws.y, width: ws.width, height: ws.minimized ? 'auto' : ws.height, zIndex: ws.zIndex }}
                 onPointerDownCapture={() => bringMdiToFront(s.key)}
@@ -15141,7 +15302,7 @@ const collectLegacyCrossRays = async (
                   onToggleMaximize={() => toggleMdiWindowMaximize(s.key)}
                   onClose={() => closeMdiWindow(s.key)}
                 />
-                <div id={`mdi-workspace-${s.key}`} className="win-mdi-content" hidden={ws.minimized}>
+                <div id={`mdi-workspace-${s.key}`} className="win-mdi-content" hidden={!phone && ws.minimized}>
                   {s.key === 'configuration' && <ConfigurationSection compare />}
                   {s.key === 'source'        && <SourceSection />}
                   {s.key === 'field'         && <FieldSection />}
@@ -15165,6 +15326,7 @@ const collectLegacyCrossRays = async (
             return (
               <div
                 key={aux.id}
+                data-phone-active={phone?phoneActive===aux.id:undefined}
                 className={`win-mdi-window${isSystemConsoleWindow ? ' win-mdi-window--system-console' : ''}${aux.minimized ? ' is-minimized' : ''}${aux.maximized ? ' is-maximized' : ''}`}
                 data-mdi-window-id={aux.id}
                 style={{ left: aux.x, top: aux.y, width: aux.width, height: aux.minimized ? 'auto' : aux.height, zIndex: aux.zIndex, display: aux.open ? undefined : 'none' }}
@@ -15184,8 +15346,10 @@ const collectLegacyCrossRays = async (
                   onToggleMaximize={() => toggleMdiAuxWindowMaximize(aux.id)}
                   onClose={isSystemConsoleWindow ? undefined : () => closeMdiAuxWindow(aux.id)}
                 />
-                <div id={`mdi-aux-${aux.id}`} className="win-mdi-content" hidden={aux.minimized} style={{ padding: 0 }}>
-                  {isSystemConsoleWindow ? (
+                <div id={`mdi-aux-${aux.id}`} className="win-mdi-content" hidden={!phone && aux.minimized} style={{ padding: 0 }}>
+                  {aux.id === 'glass-editor' ? (
+                    <GlassEditor issues={glassCatalog.issues} version={glassCatalog.version} close={() => closeMdiAuxWindow(aux.id)} />
+                  ) : isSystemConsoleWindow ? (
                     <SystemConsole onOptimize={request => sendOptimizerCommand(request, openOptimizeMdiWindow)} diagnosticLines={systemTextLines} onClearDiagnostics={() => setSystemTextLines([])} onLegacyCommand={runSystemTextCommand} onAnalysis={(value) => value === "render" ? openRenderMdiWindow() : openAnalysisMdiWindow(value)} onRequestOpen={focusSystemConsoleWindow} />
                   ) : (
                     <iframe data-coopt-window={aux.id} title={uiText(aux.title)} src={aux.url} onLoad={(event) => syncCommandFrame(event.currentTarget)} onFocus={() => bringMdiAuxToFront(aux.id)} style={{ width: "100%", height: "100%", border: "none", background: "var(--ui-bg, #ffffff)" }}
@@ -15205,6 +15369,8 @@ const collectLegacyCrossRays = async (
       </div>
 
       {/* ── Windows-style status bar ── */}
+      {phone && <PhoneNavigation active={phoneActive} open={openPhonePage} editors={workspaceSections}
+        analyses={WIN_ANALYSIS_ITEMS} optimizing={['starting','running','stopping'].includes(displayedState)} />}
       <div className="app-shell__statusbar win-statusbar">
         <span className="win-statusbar-pane">{uiText("Ready")}</span>
         <span className="win-statusbar-pane" style={{ color: statusFileColor }}>{statusFileText}</span>

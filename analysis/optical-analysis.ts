@@ -2713,7 +2713,7 @@ export async function runSpotParityDiagnostics(options: any = {}): Promise<any> 
 /**
  * Show transverse aberration diagram
  */
-async function computeTransverseFans(opticalSystemRows:any[],sourceRows:any[],objectRows:any[],targetSurfaceIndex:number,rayCount:number,profileTransverse:boolean,onProgress?:(p:any)=>void) {
+async function computeTransverseFans(opticalSystemRows:any[],sourceRows:any[],objectRows:any[],targetSurfaceIndex:number,rayCount:number,profileTransverse:boolean,onProgress?:(p:any)=>void,onKernel?:(stage:string,value:unknown)=>void) {
     const {
         getPrimaryWavelengthForAberration,
         runNativeTransverseAberration,
@@ -2759,6 +2759,7 @@ async function computeTransverseFans(opticalSystemRows:any[],sourceRows:any[],ob
             profileTransverse,
         });
 
+        onKernel?.('Transverse aberration', aberrationData);
         if (!aberrationData) {
             throw new Error(`Failed to calculate transverse aberration data for λ=${wavelength.toFixed(4)} μm`);
         }
@@ -2903,7 +2904,7 @@ export async function showTransverseAberrationDiagram(options: any = {}): Promis
         const {plotTransverseAberration} = await preloadTransverseAberrationModules();
         const sourceRows = getSourceRows(getTableSource());
         const objectRows = getObjectRows(getTableObject());
-        const mergedAberrationData = await computeTransverseFans(opticalSystemRows,sourceRows,objectRows,targetSurfaceIndex,rayCount,profileTransverse,onProgress);
+        const mergedAberrationData = await computeTransverseFans(opticalSystemRows,sourceRows,objectRows,targetSurfaceIndex,rayCount,profileTransverse,onProgress,options.onKernel);
         try { onProgress?.({ percent: 95, message: 'Rendering...' }); } catch (_) {}
         await plotTransverseAberration(containerTarget, mergedAberrationData, {
             objectRows,
@@ -3014,6 +3015,7 @@ export async function showOpticalPathDifferenceFan(options: any = {}): Promise<a
             referenceSphereGeometry,
             opdDisplayMode: referenceSphereOptions.opdDisplayMode || 'raw',
         });
+        options.onKernel?.('Wavefront (OPD)', result);
         opdMapCache.set(cacheKey, result);
         return result;
     };
@@ -3271,6 +3273,7 @@ export async function showMagnificationChromaticAberrationDiagram(options: any =
             chiefRayDefinition,
         } as any);
         try {
+            options.onKernel?.('Lateral chromatic aberration', data);
             console.log('📊 [LCA] backend:', (data as any)?.backend || (data as any)?.meta?.backend || 'unknown');
             if ((data as any)?.meta?.absoluteHeightStats) {
                 console.log('📊 [LCA] absoluteHeightStats:', (data as any).meta.absoluteHeightStats);
@@ -4243,6 +4246,7 @@ export async function showIntegratedAberrationDiagram(options: any = {}): Promis
             referenceFocusMode: 'current-paraxial',
             wavelengthMode: 'all',
         });
+        options.onKernel?.('Spherical aberration', longitudinalData);
         try { onProgress?.({ percent: 35, message: 'Spherical: Done' }); } catch (_) {}
         
         if (!longitudinalData) {
@@ -4268,6 +4272,7 @@ export async function showIntegratedAberrationDiagram(options: any = {}): Promis
             wavelengthMode: 'all',
         });
         
+        options.onKernel?.('Astigmatism', astigmatismData);
         if (!astigmatismData) {
             throw new Error('Failed to calculate astigmatism');
         }
@@ -4293,6 +4298,7 @@ export async function showIntegratedAberrationDiagram(options: any = {}): Promis
                 distortionMetric: 'chief-ray',
                 wavelength,
             } as any);
+            options.onKernel?.('Distortion', distData);
             if (distData) {
                 const responseFieldValues = Array.isArray(distData?.fieldValues) ? distData.fieldValues : fieldValues;
                 distortionDataByWavelengthRaw.push({
@@ -4453,9 +4459,10 @@ export async function showIntegratedAberrationDiagram(options: any = {}): Promis
             } as any)
             : null;
         
+        options.onKernel?.('Lateral chromatic aberration', lcaData);
         const transverse = await computeTransverseFans(opticalSystemRows, sourceRows || [], objectRows || [], surfaceIndex,
             Math.max(9,Math.round(Number(options.rayCount) || 21)), false,
-            p => onProgress?.({...p, percent: 90 + Math.round(p.percent * .05)}));
+            p => onProgress?.({...p, percent: 90 + Math.round(p.percent * .05)}), options.onKernel);
 
         // 5. 統合収差図を表示
         console.log('📊 Plotting integrated aberration diagram...');

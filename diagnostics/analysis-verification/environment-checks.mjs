@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { cargoTestTarget } from '../ci/cargo-test-target.mjs';
 
 function parseLastJson(text) {
   const source = String(text || '').trim();
@@ -57,11 +58,13 @@ function executeCommand(projectRoot, definition) {
   const durationMs = performance.now() - startedAt;
   if (child.error || child.status !== 0) {
     const detail = String(child.error?.message || child.stderr || child.stdout || '').trim();
+    const firstError = detail.search(/^error\[/m);
+    const excerpt = firstError < 0 ? detail.slice(-1600) : detail.slice(firstError, firstError + 1600);
     return {
       ...definition.meta,
       status: 'fail',
       durationMs,
-      error: detail.length > 1600 ? detail.slice(-1600) : detail || `${definition.command} exited ${child.status}`,
+      error: excerpt || `${definition.command} exited ${child.status}`,
     };
   }
   const output = `${child.stdout || ''}\n${child.stderr || ''}`;
@@ -100,7 +103,7 @@ export async function runEnvironmentChecks({ projectRoot }) {
     }),
     executeCommand(projectRoot, {
       command: 'cargo',
-      args: ['test', '--locked', '--manifest-path', 'rust-wasm/Cargo.toml'],
+      args: ['test', '--locked', '--manifest-path', 'rust-wasm/Cargo.toml', ...cargoTestTarget('rust-wasm')],
       timeoutMs: 600_000,
       meta: {
         id: 'web-rust-kernel-tests',

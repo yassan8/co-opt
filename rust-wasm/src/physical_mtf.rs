@@ -4,7 +4,6 @@ use super::{normalize_coord_trans_row, run_native_opd_map_value_with_rows, solve
 use num_complex::Complex64;
 use serde_json::{json, Value};
 use std::f64::consts::TAU;
-use wasm_bindgen::JsValue;
 
 const AIM_TOLERANCE_MM: f64 = 1.0e-6;
 
@@ -81,8 +80,8 @@ fn phase_shift(axis: usize, dir: [f64; 2], delta: [f64; 2], f: f64) -> Complex64
     Complex64::from_polar(1., -TAU * f * shift)
 }
 
-pub(super) fn calculate(req: &Value) -> Result<Value, String> {
-    let spec = &req["physicalMtf"];
+/// Keep the shared spectrum separate from each field for native batch evaluation.
+pub fn calculate_point(spec: &Value, req: &Value) -> Result<Value, String> {
     let target = [number(&req["field"][0])?, number(&req["field"][1])?];
     let image = spec["surface"].as_u64().ok_or("Invalid image surface")? as usize;
     let infinite = spec["infinite"] == true;
@@ -130,12 +129,7 @@ pub(super) fn calculate(req: &Value) -> Result<Value, String> {
             "pupilSamplingMode":"stop","resolveImageHeightChiefRayInRuntime":true,
             "pupilTransfer":{"method":"diffraction","frequencies":frequencies,"direction":dir,
                 "removeDefocus":spec["removeDefocus"],"section":config,"validateCoverage":true}});
-        let part = run_native_opd_map_value_with_rows(&input, Some(&optics), None).map_err(
-            |e: JsValue| {
-                e.as_string()
-                    .unwrap_or_else(|| "Invalid transmitted pupil".into())
-            },
-        )?;
+        let part = run_native_opd_map_value_with_rows(&input, Some(&optics), None, None)?;
         let chief = [number(&part["chief"][0])?, number(&part["chief"][1])?];
         if by_height
             && wavelength == number(&spec["reference"]["wavelength"])?

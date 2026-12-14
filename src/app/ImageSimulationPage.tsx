@@ -1,7 +1,11 @@
+import { useImageViewport } from './useImageViewport';
+import { AnalysisRunButton } from './AnalysisRunButton';
+import { AnalysisOptions } from './AnalysisOptions';
+import { ExecutionPanel } from './ExecutionPanel';
+import { computationFailed, currentExecution } from '../shared/execution';
 import { analysisProgress } from '../shared/analysis-language';
 import { getUiLanguage } from '../shared/ui-language';
 import { preloadRustRayTracingWasm } from '../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
-import { trackAnalysisRun } from '../shared/analysis-result';
 import { recordAnalysisResult } from '../shared/analysis-result';
 import { uiText, analysisChoice } from '../shared/ui-language';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -118,6 +122,7 @@ function CanvasImage({
 }
 
 function ComparisonViewer({
+  pane,
   original,
   simulated,
   difference,
@@ -125,6 +130,7 @@ function ComparisonViewer({
   split,
   onSplitChange,
 }: {
+  pane: ReturnType<typeof useImageViewport>['pane'];
   original: ImageSimulationImage | null;
   simulated: ImageSimulationImage | null;
   difference: ImageSimulationImage | null;
@@ -132,32 +138,62 @@ function ComparisonViewer({
   split: number;
   onSplitChange: (value: number) => void;
 }) {
+  function moveSplit(event:React.PointerEvent<HTMLDivElement>) {
+    const bounds=event.currentTarget.getBoundingClientRect();
+    const width=event.currentTarget.clientWidth;
+    if(!width) return;
+    const x=event.clientX-bounds.left-event.currentTarget.clientLeft;
+    onSplitChange(Math.round(100*Math.max(0,Math.min(1,x/width))));
+  }
   if (!original) {
     return <div className="image-simulation-empty"><strong>{uiText("Image Simulation")}</strong><span>{uiText("Select a source and run the simulation.")}</span></div>;
   }
   if (mode === 'side-by-side') {
     return (
       <div className="image-simulation-side-by-side">
-        <figure><figcaption>{uiText("Original")}</figcaption><CanvasImage image={original} label={uiText("Original source image")} /></figure>
-        <figure><figcaption>{uiText("Simulated")}</figcaption><CanvasImage image={simulated || original} label={uiText("Simulated optical image")} /></figure>
+        <figure><figcaption>{uiText("Original")}</figcaption>{pane(uiText("Original"), <CanvasImage image={original} label={uiText("Original source image")} />)}</figure>
+        <figure><figcaption>{uiText("Simulated")}</figcaption>{pane(uiText("Simulated"), <CanvasImage image={simulated || original} label={uiText("Simulated optical image")} />)}</figure>
       </div>
     );
   }
   if (mode === 'difference') {
-    return (
+    return pane(uiText('Difference'),
       <div className="image-simulation-single">
         <span className="image-simulation-canvas-label">{uiText("Difference ×3")}</span>
         <CanvasImage image={difference || original} label={uiText("Difference between original and simulated image")} />
       </div>
     );
   }
-  return (
-    <div className="image-simulation-wipe" style={{ '--image-simulation-split': split + '%' } as React.CSSProperties}>
+  return pane(uiText('Wipe slider'),
+    <div className="image-simulation-wipe" style={{ '--image-simulation-split': split + '%' } as React.CSSProperties}
+      onDoubleClick={event=>{if (!(event.target instanceof HTMLInputElement)) onSplitChange(50);}}
+      onPointerDown={event=>{
+        // Keep the native range accessible for keyboard and track interaction.
+        if (!event.isPrimary || event.button!==0 || event.target instanceof HTMLInputElement) return;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        event.currentTarget.querySelector('input')?.focus({preventScroll:true});
+        // Defer a touch change until a drag or tap. A second finger can begin a pinch.
+        if(event.pointerType!=='touch') moveSplit(event);
+      }}
+      onPointerMove={event=>{
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) moveSplit(event);
+      }}
+      onPointerUp={event=>{
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+          moveSplit(event);
+          event.currentTarget.releasePointerCapture(event.pointerId);
+        }
+      }}>
       <CanvasImage image={simulated || original} className="image-simulation-wipe__canvas" label={uiText("Simulated optical image")} />
       <div className="image-simulation-wipe__result">
         <CanvasImage image={original} className="image-simulation-wipe__canvas" label={uiText("Original source image")} />
       </div>
-      <span className="image-simulation-wipe__divider" aria-hidden="true" />
+      <span className="image-simulation-wipe__divider" aria-hidden="true">
+        <svg className="image-simulation-wipe__handle" viewBox="0 0 20 20" fill="none"
+          stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M2 10H18 M6 6L2 10L6 14 M14 6L18 10L14 14" />
+        </svg>
+      </span>
       <input
         className="image-simulation-wipe__slider"
         type="range"
@@ -282,6 +318,7 @@ export function ImageSimulationPage() {
   const [simulatedImage, setSimulatedImage] = useState<ImageSimulationImage | null>(null);
   const [differenceImage, setDifferenceImage] = useState<ImageSimulationImage | null>(null);
   const [split, setSplit] = useState(50);
+  const view = useImageViewport(sourceImage, comparisonMode);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [progressText, setProgressText] = useState('');
@@ -462,11 +499,13 @@ export function ImageSimulationPage() {
           sensorHeightMm: requestedSensorHeightMm,
           onProgress: (event) => {
             const nativePercent = Number(event?.percent);
+            if (token.aborted) return;
             const fraction = Number.isFinite(nativePercent) ? nativePercent / 100 : 0.45;
             setProgress(2 + ((index + fraction) / Math.max(1, distortionEntries.length)) * 18);
             setProgressText('Distortion ' + (entry.wavelength * 1000).toFixed(1) + ' nm · ' + String(event?.message || 'chief-ray grid'));
           },
         }), token);
+        currentExecution()?.response('Grid Distortion', response);
         distortionLayers.push({
           wavelengthUm: entry.wavelength,
           weight: entry.weight,
@@ -609,6 +648,7 @@ export function ImageSimulationPage() {
             });
           } catch (caught: any) {
             if (token.aborted || caught?.code === 'CANCELLED') throw caught;
+            currentExecution()?.mark('partial');
             failedFields += 1;
           }
           await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
@@ -702,6 +742,7 @@ export function ImageSimulationPage() {
       if (lineSpreadFields > 0) completionNotices.push(lineSpreadFields + ' full-span line PSFs');
       setProgressText(completionNotices.length ? 'Done · ' + completionNotices.join(' · ') : 'Done');
     } catch (caught: any) {
+      computationFailed(caught);
       const message = String(caught?.message || caught || 'Image simulation failed');
       if (token.aborted || caught?.code === 'CANCELLED' || message.toLowerCase().includes('cancel')) {
         setProgressText('Cancelled');
@@ -797,7 +838,8 @@ export function ImageSimulationPage() {
             <option value="difference">{uiText("Difference")}</option>
           </select>
         </label>
-        <details className="analysis-window-options image-simulation-options"><summary>{uiText("Options")}</summary><div className="analysis-window-options__panel">
+        {view.controls}
+        <AnalysisOptions className="image-simulation-options">
           <label className="analysis-window-field"><span>{uiText("Raster output")}</span><select value={outputSize} onChange={(event) => setOutputSize(Number(event.target.value))}><option value={1024}>1024×1024</option><option value={1536}>1536×1536</option><option value={2048}>2048×2048</option><option value={3072}>{uiText("3072×3072 · slow")}</option><option value={4096}>{uiText("4096×4096 · very slow")}</option></select></label>
           <label className="analysis-window-field"><span>{uiText("Image scale")}</span><select value={scaleMode} onChange={(event) => setScaleMode(event.target.value as ImageSimulationScaleMode)}>
             <option value="field-fit">{uiText("Field fit")}</option>
@@ -821,10 +863,12 @@ export function ImageSimulationPage() {
           <label className="analysis-window-field"><span>{uiText("Zero pad")}</span><select value={zeroPad} onChange={(event) => setZeroPad(event.target.value as ZeroPadMode)}><option value="none">{uiText("None")}</option><option value="auto">{uiText("Auto 2×")}</option><option value="128">128</option><option value="256">256</option><option value="512">512</option></select></label>
           <label className="analysis-window-field"><span>{uiText("Kernel support")}</span><select value={kernelSize} onChange={(event) => setKernelSize(Number(event.target.value))}><option value={15}>15×15</option><option value={21}>21×21</option><option value={31}>31×31</option><option value={41}>41×41</option></select></label>
           <p className="image-simulation-options__note">{uiText("Field fit maps the source across the full traced field. Sensor size and Pixel pitch define a centered physical sensor area, and the same width and height are used for distortion coordinates, field-PSF placement, and convolution. USAF 1951 Radial Grid is a 240 × 240 mm native SVG: a central Group −2/−1 pair is surrounded by eight radial and sixteen orthogonal Group 0/1 pairs. Each pair follows the classic imaginary-square layout: the horizontal bars of primary Elements 2–6 share its left edge, the secondary elements share its right edge, and primary Element 1 closes the lower-right corner with its bottom aligned to Element 6. Four binary radial charts sample the field corners; an sRGB color bar and an eleven-step grayscale bar span the upper and lower edges. Frequencies follow 2^(group + (element−1)/6); every tri-bar occupies a 5w × 5w square, with equal bar and space widths. Within each pair, both group headings are 3.75× the coarser Element 1 bar width; primary and secondary element numbers are 2.70× and 1.65×. The calibrated chart remains available for eSFR, USAF and Siemens-star evaluation. Every Source wavelength uses its own distortion map and monochromatic Remove P/T PSF.")}</p>
-        </div></details>
-        <button className="analysis-window-primary-action" type="button" disabled={busy || !sourceImage} data-coopt-action="calculate" onClick={() => trackAnalysisRun(run())}>{uiText(busy ? 'Calculating…' : 'Show')}</button>
+        </AnalysisOptions>
+        <AnalysisRunButton busy={busy} run={run} disabled={!sourceImage}
+          stop={() => cancelRef.current?.abort('Cancelled by user')} />
         <button className="analysis-window-primary-action" type="button" title={uiText("Save the latest simulated image as PNG")} disabled={busy || !simulatedImage} onClick={() => void downloadSimulatedPng()}>{uiText("Save PNG")}</button>
       </div>
+      <ExecutionPanel />
       {(busy || progressText) && (
         <div
           className="image-simulation-progress"
@@ -843,8 +887,8 @@ export function ImageSimulationPage() {
       )}
       {error && <div className="analysis-window-error">{uiText(error)}</div>}
 
-      <main className="image-simulation-content">
-        <ComparisonViewer original={sourceImage} simulated={simulatedImage} difference={differenceImage} mode={comparisonMode} split={split} onSplitChange={setSplit} />
+      <main className="image-simulation-content" ref={view.host}>
+        <ComparisonViewer pane={view.pane} original={sourceImage} simulated={simulatedImage} difference={differenceImage} mode={comparisonMode} split={split} onSplitChange={setSplit} />
       </main>
 
       {summary && <footer className="image-simulation-metrics">

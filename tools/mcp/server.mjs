@@ -2,7 +2,7 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
-import { savedOperations } from '../../src/analysis/operation-schema.mjs';
+import { localOperations, lookup, toolConditions } from '../local/operations.mjs';
 import { analysisRoot, runLocal, version } from '../local/model.mjs';
 
 const pathSchema = z.string().min(1).describe('Absolute saved co-opt JSON path inside the configured design directory');
@@ -15,11 +15,12 @@ export async function startServer(args) {
   });
   // The optical engine holds shared WASM state. Serialize concurrent requests.
   let queue = Promise.resolve();
-  for (const [op, { tool: name, description, conditions }] of Object.entries(savedOperations)) {
-    const inputSchema = z.strictObject(conditions ? { path: pathSchema, conditions } : { path: pathSchema });
+  for (const [op, { tool: name, description, conditions, needsModel }] of Object.entries(localOperations)) {
+    const inputSchema = z.strictObject(needsModel === false ? { conditions:lookup.optional() } :
+      conditions ? { path: pathSchema, conditions:toolConditions[op] ?? conditions } : { path: pathSchema });
     server.registerTool(name, {
       description, inputSchema,
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: !localOperations[op].workspace, openWorldHint: false },
     }, async (input, extra) => {
       const task = queue.then(() => runLocal(op, input.path, input.conditions, { root, signal: extra?.signal }));
       queue = task.then(() => undefined, () => undefined);

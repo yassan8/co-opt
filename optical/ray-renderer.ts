@@ -12,7 +12,8 @@ import { findInfiniteSystemChiefRayOrigin } from '../raytracing/generation/gen-r
 import { findFiniteSystemChiefRayDirection } from '../raytracing/generation/gen-ray-cross-finite.ts';
 import { detectConjugateType, ConjugateType } from '../utils/conjugate-detection.ts';
 import { getRustRayTracingWasmSync } from '../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
-import { calculateParaxialData } from '../raytracing/core/ray-paraxial.ts';
+import { calculateParaxialData, enrichRowsWithResolvedRindex } from '../raytracing/core/ray-paraxial.ts';
+import { desktopKernels } from '../src/desktop/ipc/kernel-runtime';
 
 function getAsphericModeFromSurfType(surfType) {
     const normalized = String(surfType ?? '').trim().toLowerCase();
@@ -103,10 +104,10 @@ function traceImageHeightInfiniteCandidateExactLocalWithRust(opticalSystemRows, 
     }
 }
 
-function traceImageHeightInfiniteChiefRayExactWithRust(opticalSystemRows, imageSurfaceIndex, wavelengthUm, angleXDeg, angleYDeg) {
+function traceImageHeightInfiniteChiefRayExactWithRust(opticalSystemRows, imageSurfaceIndex, wavelengthUm, angleXDeg, angleYDeg, validate = false) {
     try {
         const rust = getRustRayTracingWasmSync();
-        const rustFn = rust?.trace_image_height_infinite_chief_ray_exact_with_rows;
+        const rustFn = validate ? rust?.trace_image_height_infinite_chief_ray_validated : rust?.trace_image_height_infinite_chief_ray_exact_with_rows;
         if (typeof rustFn !== 'function') return null;
         const result = rustFn(opticalSystemRows, imageSurfaceIndex, wavelengthUm, angleXDeg, angleYDeg);
         const status = Number(result?.[0]);
@@ -1690,13 +1691,12 @@ export function traceChiefRayForAngleDetails(opticalSystemRows, angleXDeg, angle
         }
         return memo.get(key);
     }
-    if (traceBackend === 'rust') {
+    if (traceBackend === 'rust' || desktopKernels()) {
+        // Use the interactive check's stop tolerances and catalog index at this wavelength.
+        const validate = traceBackend === 'ts';
         const exact = traceImageHeightInfiniteChiefRayExactWithRust(
-            opticalSystemRows,
-            imageSurfaceIndex,
-            wavelengthUm,
-            angleXDeg,
-            angleYDeg,
+            validate ? enrichRowsWithResolvedRindex(opticalSystemRows, wavelengthUm) : opticalSystemRows,
+            imageSurfaceIndex, wavelengthUm, angleXDeg, angleYDeg, validate,
         );
         if (exact) return exact;
     }

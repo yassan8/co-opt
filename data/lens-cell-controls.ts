@@ -1,21 +1,33 @@
+import { validGlassRange, type GlassRange } from './glass-range';
+import { findCatalogGlass } from './glass';
 import { isApertureField } from './lens-aperture';
 import { asphereFamily, lensValue, lensValueState, supportsLensField, surfaceIdentity, type LensField } from './configuration-lens-values';
 import type { RowSubsystem } from './optical-subsystems';
 import type { Configuration } from './table-configuration';
 import { calculateImageDistance } from '../raytracing/core/ray-paraxial';
 
-export type CellControl = {mode:'V'; min?:number; max?:number; scale?:number} | {mode:'S'; kind?:'pickup'; sourceId:string; scale:number; offset:number} | {mode:'S'; kind:'focus'};
+export type CellControl = {mode:'V'; min?:number; max?:number; scale?:number; glassRange?:GlassRange} | {mode:'S'; kind?:'pickup'; sourceId:string; scale:number; offset:number} | {mode:'S'; kind:'focus'};
 type Row = RowSubsystem['rows'][number];
+export function canVaryGlass(row:Row) {
+  if (!supportsLensField(row,'material') || /^(object|image)$/i.test(String(row['object type'] ?? '').trim())
+    || row.interaction === 'reflect') return false;
+  const glass = findCatalogGlass(String(lensValue(row,'material')));
+  return !!glass && glass.nd > 1;
+}
 export function canControl(row:Row, field:LensField) {
-  return !field.startsWith('A') && field!=='order' && field!=='material' && field!=='groovesPerMm' && field!=='diffractionOrder' && supportsLensField(row,field);
+  if (field === 'material') return canVaryGlass(row);
+  return !field.startsWith('A') && field!=='order' && field!=='groovesPerMm' && field!=='diffractionOrder' && supportsLensField(row,field);
 }
 function storageKey(row:Row,field:LensField) {
   return (field==='conic'||field.startsWith('coef') ? asphereFamily(row)+':' : '')+field;
 }
 export function cellControl(row:Row,field:LensField):CellControl|undefined {
-  return canControl(row,field) ? row.lensCellControls?.[storageKey(row,field)] : undefined;
+  if (!canControl(row,field)) return;
+  const saved = row.lensCellControls?.[storageKey(row,field)];
+  return saved ?? (field === 'material' && row.optimizeMaterial === 'V' ? {mode:'V'} : undefined);
 }
 export function pickupSources(group:RowSubsystem,row:Row,field:LensField) {
+  if (field === 'material') return [];
   return group.rows.filter(other=>other!==row && canControl(other,field) && storageKey(row,field)===storageKey(other,field)
     && Number.isFinite(Number(lensValue(other,field))));
 }
@@ -27,7 +39,20 @@ export function canFocus(group:RowSubsystem,row:Row,field:LensField) {
 }
 export function setCellControl(group:RowSubsystem,row:Row,field:LensField,control:CellControl|undefined) {
   if (!canControl(row,field)) throw Error('この項目に V／S は設定できません。');
-  if (control?.mode==='V' && !Number.isFinite(Number(lensValue(row,field)))) throw Error('可変にする前に有限の初期値を入力してください。');
+  if (field === 'material') {
+    if (control?.mode === 'S') throw Error('ガラスには固定または最適化変数を指定してください。');
+    if(control?.mode==='V' && control.glassRange!==undefined && !validGlassRange(control.glassRange)) throw Error('ガラスの範囲を確認してください。');
+    delete row.optimizeMaterial;
+  } else if (control?.mode==='V' && !Number.isFinite(Number(lensValue(row,field)))) throw Error('可変にする前に有限の初期値を入力してください。');
+  if (control?.mode==='V' && field!=='material') {
+    const {min,max}=control;
+    const start=Number(lensValue(row,field));
+    if ((min!==undefined && (!Number.isFinite(min) || min>start)) ||
+        (max!==undefined && (!Number.isFinite(max) || max<start)) ||
+        (min!==undefined && max!==undefined && min>=max)) {
+      throw Error('初期値を含む範囲で、下限を上限より小さくしてください。');
+    }
+  }
   if (control?.mode === 'V' && isApertureField(field)) {
     const initial = Number(lensValue(row,field));
     if (!(initial > 0)) throw Error('開口を可変にするには、正の初期寸法を入力してください。');
@@ -45,6 +70,12 @@ export function setCellControl(group:RowSubsystem,row:Row,field:LensField,contro
   const controls={...row.lensCellControls};
   if (control) controls[key]=control; else delete controls[key];
   if (Object.keys(controls).length) row.lensCellControls=controls; else delete row.lensCellControls;
+}
+
+export function setEffectiveGlass(row:Row,value:string) {
+  row.material=value;
+  const saved=lensValueState(row,'material');
+  if(saved) saved.override=value;
 }
 
 export function setEffectiveNumber(row:Row,field:LensField,value:number) {
@@ -82,6 +113,7 @@ export function resolvePickups(config:Configuration) {
       const field=key.split(':').pop() as LensField;
       if(storageKey(row,field)!==key || !canControl(row,field)) throw Error('面形状を変更する前に V／S を解除してください。');
       const rule=cellControl(row,field);
+      if(field==='material' && rule?.mode==='S') throw Error('ガラスには参照面を指定できません。');
       if(rule?.mode==='S' && rule.kind==='focus') {
         if(!canFocus(group,row,field)) throw Error('この面に設定した近軸合焦を解除してから処方を変更してください。');
         focus=row;

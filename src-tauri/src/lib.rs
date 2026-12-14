@@ -1,4 +1,7 @@
 pub mod commands;
+mod kernel_transport;
+#[cfg(windows)]
+mod optical_buffer;
 
 fn configure_native_rayon_pool() {
     // Optimizer MTF batches are CPU-bound and do not share the WebView's WASM
@@ -17,12 +20,51 @@ fn configure_native_rayon_pool() {
 /// Reuse the production command registry in the desktop verification executable.
 pub fn desktop_builder() -> tauri::Builder<tauri::Wry> {
     configure_native_rayon_pool();
-    tauri::Builder::default()
+    #[cfg(all(windows, any(feature = "cuda", feature = "cubecl-cuda")))]
+    if co_opt_gpu::Engine::selected().is_some() {
+        surface_origins::accelerator::install(|field, n| {
+            use std::sync::OnceLock;
+            static FAILURE: OnceLock<String> = OnceLock::new();
+            if let Some(err) = FAILURE.get() { return Err(err.clone()); }
+            let engine = co_opt_gpu::Engine::selected().ok_or("GPU disabled")?;
+            match co_opt_gpu::forward(engine, field, n) {
+                Ok(output) => Ok((output, engine.id())),
+                Err(err) => {
+                    // Suppress repeated initialization and driver failures for this process.
+                    FAILURE.get_or_init(|| {
+                        eprintln!("{} unavailable, using RustFFT: {err}", engine.id());
+                        err.clone()
+                    });
+                    Err(err)
+                }
+            }
+        });
+    }
+    let builder = tauri::Builder::default();
+    #[cfg(windows)]
+    let builder = builder.manage(optical_buffer::Links::default())
+        .on_window_event(|window, event| {
+            use tauri::Manager;
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                window.state::<optical_buffer::Links>().detach(window.label());
+            }
+        });
+    builder
+        .register_asynchronous_uri_scheme_protocol("cooptkernel", |ctx, req, reply| {
+            kernel_transport::receive(ctx.webview_label(), req, reply)
+        })
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
+            #[cfg(windows)]
+            optical_buffer::attach_optical_buffer,
+            #[cfg(windows)]
+            optical_buffer::wake_optical_buffer,
             commands::optics::optics_echo,
             commands::optics::run_raytrace_preview,
             commands::optics::run_native_spot_raytrace,
+            commands::spot_kernel::run_optimizer_spot_kernel,
+            commands::psf_kernel::run_psf_spectrum,
+            commands::mtf_kernel::run_physical_mtf,
             commands::optics::run_native_chief_ray_angle,
             commands::optics::run_native_spherical_aberration,
             commands::optics::run_native_astigmatism,
