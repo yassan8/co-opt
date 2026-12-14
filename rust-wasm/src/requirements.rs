@@ -3,6 +3,25 @@
 //! the caller. All values here are f64, in the same units as the prescription.
 use super::wasm_bindgen;
 
+mod observables;
+#[cfg(not(target_arch = "wasm32"))]
+pub use observables::*;
+
+mod zernike;
+#[cfg(not(target_arch = "wasm32"))]
+pub use zernike::*;
+
+mod group;
+#[cfg(not(target_arch = "wasm32"))]
+pub use group::*;
+
+mod score;
+#[cfg(not(target_arch = "wasm32"))]
+pub use score::*;
+mod route;
+#[cfg(not(target_arch = "wasm32"))]
+pub use route::*;
+
 // Isolated lens groups need no stop. Preserve both principal rays in the
 // same reduced-angle convention as the full-system calculation.
 #[wasm_bindgen]
@@ -152,32 +171,77 @@ const GAP: u32 = 2;
 const ELEMENT: u32 = 4;
 const DISTANCE: u32 = 8;
 const THICKNESS: u32 = 16;
-const ATTACHED: u32 = 32;
+
 const ODD: u32 = 64;
 fn has(row: &[f64], flag: u32) -> bool {
     row[0] as u32 & flag != 0
 }
-fn sag(row: &[f64], height: f64) -> f64 {
-    let radius = row[1];
-    if !radius.is_finite() || radius == 0. {
-        return 0.;
+/// Positive sag is measured in the direction of increasing prescription z.
+/// A cemented back surface has the same sign convention as an air interface.
+pub fn edge_surface_sag(row: &serde_json::Value, height: f64, direction: u32) -> f64 {
+    use crate::{
+        asphere_polynomial, aspheric_sag, base_radius, parse_finite_numeric_json, qcon_total_sag,
+        toric_surface_sag,
+    };
+    let number = |key: &str| parse_finite_numeric_json(row.get(key));
+    let shape = row
+        .get("surfType")
+        .or_else(|| row.get("type"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    let radius = base_radius(row);
+    let conic = number("conic").unwrap_or(0.);
+    if shape == "toric" {
+        let x = number("radiusX").unwrap_or(f64::INFINITY);
+        let y = match row.get("radiusY") {
+            Some(v)
+                if v.as_str().is_some_and(|s| {
+                    s.eq_ignore_ascii_case("inf") || s.eq_ignore_ascii_case("infinity")
+                }) =>
+            {
+                f64::INFINITY
+            }
+            _ => number("radiusY").unwrap_or(radius),
+        };
+        let eval = |a, b| toric_surface_sag(a, b, x, y, conic, number("axis").unwrap_or(0.));
+        return match direction {
+            1 => eval(height, 0.),
+            2 => eval(0., height),
+            _ => 0.5 * (eval(height, 0.) + eval(0., height)),
+        };
     }
-    let r2 = height * height;
-    let radicand = 1. - (1. + row[5]) * r2 / (radius.abs() * radius.abs());
-    if radicand < 0. {
-        return 0.;
+    let coefficients = std::array::from_fn(|i| number(&format!("coef{}", i + 1)).unwrap_or(0.));
+    if shape.contains("qcon") {
+        let semidia = number("semidia")
+            .or_else(|| number("semiDia"))
+            .unwrap_or(0.);
+        let nrad = ["qconNrad", "qconNRadius", "nrad", "NRAD"]
+            .iter()
+            .find_map(|k| number(k))
+            .unwrap_or(0.);
+        let offset = number("qconOffset")
+            .or_else(|| number("qcon_offset"))
+            .unwrap_or(0.);
+        return qcon_total_sag(height, semidia, radius, conic, nrad, offset, &coefficients);
     }
-    let base = r2 / (radius.abs() * (1. + radicand.sqrt()));
-    let mut extra = 0.;
-    for (i, c) in row[6..].iter().enumerate() {
-        if *c != 0. {
-            extra += c * height.powi(2 * i as i32 + if has(row, ODD) { 3 } else { 4 });
-        }
-    }
-    base.copysign(radius) + extra
+    aspheric_sag(height, radius, conic, &coefficients, shape.contains("odd"))
+        + asphere_polynomial::polynomial(height, &asphere_polynomial::terms(row), false)
 }
-fn edge(rows: &[f64], i: usize, height: f64, air: bool) -> f64 {
+
+type Shapes<'a> = Option<(&'a [serde_json::Value], u32)>;
+
+fn edge(rows: &[f64], i: usize, height: f64, air: bool, shapes: Shapes<'_>) -> f64 {
     let row = |j: usize| &rows[j * WIDTH..(j + 1) * WIDTH];
+    let sag = |j: usize, h: f64| {
+        if let Some((surfaces, axis)) = shapes {
+            return edge_surface_sag(&surfaces[j], h, axis);
+        }
+        let r = row(j);
+        let coefficients: &[f64; 10] = r[6..].try_into().unwrap();
+        crate::aspheric_sag(h, r[1], r[5], coefficients, has(r, ODD))
+    };
     let count = rows.len() / WIDTH;
     let r = row(i);
     let positive = |v: f64| v.is_finite() && v > 0.;
@@ -190,16 +254,18 @@ fn edge(rows: &[f64], i: usize, height: f64, air: bool) -> f64 {
             10.
         };
         let back = if i + 1 < count && has(row(i + 1), REAL) {
-            sag(row(i + 1), h)
+            sag(i + 1, h)
         } else {
             0.
         };
-        return r[2] - sag(r, h) - back;
+        return r[2] - sag(i, h) + back;
     }
     if !has(r, GAP) {
         return f64::NAN;
     }
-    let prev = if has(r, ATTACHED) && has(r, REAL) {
+    // On a prescription surface, thickness describes the space following it.
+    // A dedicated Gap entry instead starts on the previous real surface.
+    let prev = if has(r, REAL) {
         Some(i)
     } else {
         (0..i).rev().find(|&j| has(row(j), REAL))
@@ -217,7 +283,7 @@ fn edge(rows: &[f64], i: usize, height: f64, air: bool) -> f64 {
             .reduce(f64::min)
             .unwrap_or(10.)
     };
-    r[3] - sag(row(a), h) + sag(row(b), h)
+    r[3] - sag(a, h) + sag(b, h)
 }
 
 // Operations and flag layout are shared with geometryRequirement in the editor.
@@ -229,6 +295,47 @@ pub fn requirement_geometry(
     end: usize,
     maximum: bool,
     height: f64,
+) -> f64 {
+    geometry(rows, op, start, end, maximum, height, None)
+}
+
+// Only complex surfaces need the extra shape data. The same geometry and
+// row selection are used for simple surfaces, X/Y toric profiles and QCON.
+#[wasm_bindgen]
+pub fn requirement_edge_shapes(
+    rows: &[f64],
+    op: u32,
+    start: usize,
+    maximum: u32,
+    height: f64,
+    direction: u32,
+    surfaces: String,
+) -> f64 {
+    let Ok(extra) = serde_json::from_str::<Vec<serde_json::Value>>(&surfaces) else {
+        return f64::NAN;
+    };
+    if extra.len() != rows.len() / WIDTH || !matches!(op, 3 | 4 | 8 | 9) || direction > 2 {
+        return f64::NAN;
+    }
+    geometry(
+        rows,
+        op,
+        start,
+        0,
+        maximum != 0,
+        height,
+        Some((&extra, direction)),
+    )
+}
+
+fn geometry(
+    rows: &[f64],
+    op: u32,
+    start: usize,
+    end: usize,
+    maximum: bool,
+    height: f64,
+    shapes: Shapes<'_>,
 ) -> f64 {
     if rows.is_empty() || rows.len() % WIDTH != 0 {
         return f64::NAN;
@@ -253,7 +360,7 @@ pub fn requirement_geometry(
                 .reduce(|a, b| a + b)
                 .unwrap_or(f64::NAN);
         }
-        3 | 4 => return edge(rows, start, height, op == 4),
+        3 | 4 => return edge(rows, start, height, op == 4, shapes),
         _ => {}
     }
     let mut result = f64::NAN;
@@ -267,8 +374,8 @@ pub fn requirement_geometry(
                 }
                 r[1].abs()
             }
-            8 if has(r, ELEMENT) => edge(rows, i, height, false),
-            9 if has(r, GAP) => edge(rows, i, height, true),
+            8 if has(r, ELEMENT) => edge(rows, i, height, false, shapes),
+            9 if has(r, GAP) => edge(rows, i, height, true, shapes),
             _ => continue,
         };
         if value.is_finite() {
@@ -413,6 +520,59 @@ pub fn requirement_curve(samples: &[f64], mode: u32, coordinate: f64) -> Vec<f64
         result.extend([x, y]);
     }
     result
+}
+
+#[cfg(test)]
+mod edge_tests {
+    use super::*;
+    fn pack(flags: u32, r: f64, t: f64) -> [f64; WIDTH] {
+        let mut row = [0.; WIDTH];
+        row[..5].copy_from_slice(&[flags as f64, r, t, t, 8.]);
+        row
+    }
+    #[test]
+    fn edge_is_the_difference_of_signed_surface_positions() {
+        let front = pack(REAL | ELEMENT, 22.748, 5.639);
+        let rear = pack(REAL | GAP, -84.25, 5.17);
+        let second = pack(REAL | ELEMENT, -24.01, 3.5);
+        let rows = [front, rear, second].concat();
+        // Independent circular sections, z = t + R - sign(R) sqrt(R² - h²).
+        let check =
+            |v: f64, expected: f64| assert!((v - expected).abs() < 1e-12, "{v} vs {expected}");
+        check(
+            requirement_geometry(&rows, 3, 0, 0, false, 3.),
+            5.386883312043705,
+        );
+        check(
+            requirement_geometry(&rows, 4, 1, 0, false, 3.),
+            5.035270223634244,
+        );
+        let separate = [front, pack(REAL, -84.25, 0.), pack(GAP, 0., 5.17), second].concat();
+        check(
+            requirement_geometry(&separate, 4, 2, 0, false, 3.),
+            5.035270223634244,
+        );
+        let cement = [front, pack(REAL | ELEMENT, -84.25, 5.17)].concat();
+        check(
+            requirement_geometry(&cement, 3, 0, 0, false, 3.),
+            5.386883312043705,
+        );
+    }
+    #[test]
+    fn special_surface_uses_trace_conventions() {
+        let data = [pack(REAL | ELEMENT, 0., 2.), pack(REAL, 0., 0.)].concat();
+        let json = r#"[{"surfType":"Toric","radiusX":5,"radiusY":"INF"},{"surfType":"Aspheric even","radius":"INF","coef0":0.02,"higherEven":{"24":1e-15}}]"#;
+        for (axis, sag) in [(0, 0.5), (1, 1.), (2, 0.)] {
+            let t = requirement_edge_shapes(&data, 3, 0, 0, 3., axis, json.to_owned());
+            assert!(
+                (t - (2. - sag + 0.18 + 3f64.powi(24) * 1e-15)).abs() < 1e-12,
+                "{axis}: {t}"
+            );
+        }
+        assert!(requirement_edge_shapes(&data, 3, 0, 0, 3., 1, "[]".into()).is_nan());
+        let q = serde_json::json!({"surfType":"Qcon","radius":"INF","qconOffset":0.5});
+        assert_eq!(edge_surface_sag(&q, 2., 0), 0.5);
+    }
 }
 
 #[cfg(test)]

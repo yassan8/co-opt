@@ -17,6 +17,7 @@ mod pupil_sampling;
 pub mod optimizer_spot;
 mod optimizer_loop;
 mod requirements;
+pub use requirements::edge_surface_sag;
 mod aberration_analysis;
 mod analysis_kernels;
 mod focus_analysis;
@@ -15616,7 +15617,9 @@ pub fn generate_annular_offsets_flat(
     }
 
     let safe_ring_count = ring_count.max(1);
-    let rings = safe_ring_count.min(ray_count);
+    // Reserve four directions per complete ring. A sparse final request
+    // must still reach the pupil rim instead of spending all rays near zero.
+    let rings = safe_ring_count.min((ray_count.saturating_sub(1) / 4).max(1));
 
     let center_rays = ray_count.min(1);
     let mut remaining_rays = ray_count.saturating_sub(center_rays);
@@ -15642,8 +15645,7 @@ pub fn generate_annular_offsets_flat(
         }
         let radius = step * ((idx + 1) as f64);
         let rings_remaining = rings - idx;
-        let rays_for_this_ring = ((remaining_rays / rings_remaining).max(4)) as usize;
-        let angles = rays_for_this_ring;
+        let angles = remaining_rays / rings_remaining;
         let angle_step = (2.0 * std::f64::consts::PI) / (angles as f64);
         let start_angle = if (idx % 2) == 0 {
             0.0
@@ -18492,6 +18494,26 @@ pub fn run_native_opd_psf_mtf_batch_wasm_json(req_json: String) -> Result<Kernel
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn sparse_annuli_always_cover_the_pupil() {
+        for count in 0..=131 {
+            for rings in [1, 3, 10, 64] {
+                let p = super::generate_annular_offsets_flat(count, 4.15, rings);
+                assert_eq!(p.len(), count * 2);
+                if count == 0 { continue; }
+                assert_eq!(p[..2], [0., 0.]);
+                if count == 1 { continue; }
+                let r = p.chunks_exact(2).map(|v| v[0].hypot(v[1])).fold(0., f64::max);
+                assert!((r - 4.15).abs() < 1e-12);
+                if count > 2 {
+                    for axis in [0,1] {
+                        assert!(p.chunks_exact(2).map(|v| v[axis]).sum::<f64>().abs() < 1e-10);
+                    }
+                }
+            }
+        }
+    }
+
     use super::{
         apply_display_mode_grid, build_packed_meta_for_opd, clear_trace_system_metadata_cache,
         register_trace_system_metadata, run_native_mtf_malacara_from_opd_value,

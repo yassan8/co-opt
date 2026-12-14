@@ -3762,7 +3762,7 @@ export function traceRayHitPointBatch(opticalSystemRows, rays, n0 = 1.0, targetS
 
   // Trace the whole bundle with one native call. The lockstep path is
   // still needed for mixed wavelengths and unsupported surface features.
-  if (desktopKernels() && options?.disableWasmRayTracing !== true &&
+  if ((desktopKernels() || options?.preferRustBundle === true) && options?.disableWasmRayTracing !== true &&
       !options?.requireForwardHit && !options?.disableLockstep && effectiveSystemRows && surfaceData &&
       list.every(r => (Number(r?.wavelength) || 0.55) === (Number(list[0]?.wavelength) || 0.55)) &&
       __getLockstepBatchIncompatReason(effectiveSystemRows, idx) === null) {

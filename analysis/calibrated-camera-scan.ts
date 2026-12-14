@@ -1,4 +1,5 @@
 import { fft2D_WASM, ifft2D_WASM } from '../rust-wasm/ts/raytracing/fft-wasm-wrapper.ts';
+import { requirementWasm, usedRequirementKernel } from '../rust-wasm/ts/requirement-kernels';
 
 export interface CameraScanBundle {
   kind: 'coopt-x-scan-v1';
@@ -181,26 +182,50 @@ export async function reconstructCameraScan(bundle: CameraScanBundle): Promise<C
         const interference = readPower(capture.interferenceF64, length);
         return Uint8Array.from(measurement, (power, i) => quantizeCameraPower(reference[i % pixels] + power + interference[i]));
       })();
+      const evaluate = requirementWasm()?.requirement_profile;
       const heightUm: Array<number | null> = [];
+      const measurements = new Float64Array(xUm.length * 2);
       for (let i = 0; i < xUm.length; i++) {
         const envelope = await extract(frames.subarray(i * pixels, (i + 1) * pixels), pixelMm);
-        let height: number | null = null;
-        if (envelope.valid) {
-          const shift = await correlate(envelope);
+        measurements[i*2] = xUm[i];
+        measurements[i*2+1] = envelope.valid ? await correlate(envelope) : NaN;
+      }
+      let validCount = 0;
+      let rmsHeightUm: number | null = null;
+      if (evaluate && capture.gapUm > 0 && shifts.length >= 2) {
+        const calibration = new Float64Array(shifts.length * 2);
+        shifts.forEach((shift,i) => {
+          calibration[i*2] = envelopes[i].valid ? shift : NaN;
+          calibration[i*2+1] = heightsUm[i];
+        });
+        const result = evaluate(calibration, measurements, barWidthUm, barHeightUm, capture.gapUm);
+        if (result.length !== xUm.length + 2) throw Error('Invalid profile reconstruction.');
+        for (const z of result.subarray(0,xUm.length)) heightUm.push(Number.isFinite(z) ? z : null);
+        validCount = result[xUm.length];
+        rmsHeightUm = validCount ? result[xUm.length+1] : null;
+        usedRequirementKernel('PROFILE_RMS_UM');
+      } else {
+        for (let i=0; i<xUm.length; i++) {
+          let height: number | null = null;
+          const shift = measurements[2*i+1];
           for (let j = 0; j + 1 < shifts.length; j++) {
             const a = shifts[j], b = shifts[j + 1];
             if (envelopes[j].valid && envelopes[j + 1].valid && b < a && shift >= b && shift <= a) {
               height = heightsUm[j] + (shift - a) / (b - a) * (heightsUm[j + 1] - heightsUm[j]);
             }
           }
+          heightUm.push(height);
         }
-        heightUm.push(height);
       }
       const center = (barWidthUm + capture.gapUm) / 2;
       const valley = heightUm.filter((v, i) => v !== null && Math.abs(xUm[i]) < capture.gapUm / 2) as number[];
-      const errors = heightUm.flatMap((v, i) => v === null ? [] : [
-        (v - (Math.abs(Math.abs(xUm[i]) - center) < barWidthUm / 2 ? barHeightUm : 0)) ** 2,
-      ]);
+      if (!evaluate || !(capture.gapUm > 0) || shifts.length < 2) {
+        const errors = heightUm.flatMap((v, i) => v === null ? [] : [
+          (v - (Math.abs(Math.abs(xUm[i]) - center) < barWidthUm / 2 ? barHeightUm : 0)) ** 2,
+        ]);
+        validCount = errors.length;
+        rmsHeightUm = errors.length ? Math.sqrt(errors.reduce((sum, error) => sum + error, 0) / errors.length) : null;
+      }
       const separatedPhases = [0, 1].filter(phase => {
         const samples = xUm.flatMap((x, i) => i % 2 === phase ? [{ x, height: heightUm[i] }] : []);
         const signs = samples.map(({ height }) => height === null ? 0 : Math.sign(height - barHeightUm / 2));
@@ -211,9 +236,9 @@ export async function reconstructCameraScan(bundle: CameraScanBundle): Promise<C
         return runs.join(',') === '-1,1,-1,1,-1' && pairIn(x => Math.abs(x) < capture.gapUm / 2, -1)
           && [-center, center].every(c => pairIn(x => Math.abs(x - c) < barWidthUm / 2, 1));
       }).length;
-      results.push({ mode: mode.mode, gapUm: capture.gapUm, frames, heightUm, validCount: errors.length,
+      results.push({ mode: mode.mode, gapUm: capture.gapUm, frames, heightUm, validCount,
         separatedPhases, valleyMinUm: valley.length ? Math.min(...valley) : null,
-        rmsHeightUm: errors.length ? Math.sqrt(errors.reduce((sum, error) => sum + error, 0) / errors.length) : null });
+        rmsHeightUm });
     }
   }
   return results;

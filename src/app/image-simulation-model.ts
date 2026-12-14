@@ -1,3 +1,4 @@
+import { yieldAnalysis } from '../shared/analysis-task.ts';
 import { getRustRayTracingWasmSync } from '../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
 import {
   CALIBRATED_CAMERA_TARGET_SPEC,
@@ -1072,7 +1073,7 @@ export async function convolveImageSpatiallyVarying(
         (completedTiles / Math.max(1, tileColumns * tileRows)) * 100,
         'Spatially varying PSF convolution ' + completedTiles + '/' + (tileColumns * tileRows),
       );
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      await yieldAnalysis();
     }
     if (detector) {
       const data = detector.finish();

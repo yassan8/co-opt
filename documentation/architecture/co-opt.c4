@@ -43,7 +43,7 @@ model {
         description '焦点距離と収差図の指定点。実光線から符号付きの値を計算。'
       }
       verified evaluate '02 共通の評価と最適化' {
-        description '収差図の補間と単位をRustで共通化。WebはWASM、DesktopはNative。'
+        description '設計要件の数値処理をRustで共通化。WebはWASM、DesktopはNative。'
       }
       verified proof '08 保存と再計算' {
         description 'PCとタッチの入力、保存した要件の数値、画像の倍率と比較位置をCIで検査。'
@@ -134,7 +134,7 @@ model {
         description '光学処理の段階を記録。再表示やキャッシュは新たな計算に数えない。'
       }
       verified trace '実行単位の記録' {
-        description '使用、未使用、未確認を区別。現行の光学計算はCPU。描画GPUや搭載機器を根拠にしない。'
+        description '使用、未使用、未確認を区別。CPUとGPUを処理ごとに記録。描画GPUや搭載機器を根拠にしない。'
       }
       verified receipt '共通UIと解析結果' {
         description '計算経路を要約。詳細に段階別の内訳とCubeCL・CUDAの使用状況。JSONにも記録。'
@@ -184,6 +184,45 @@ model {
       cufft -> output
       output -> validation
     }
+  }
+
+  component merit '02・08 設計要件の検証' {
+    description '同一の処方・波長・視野・瞳で、実機の編集経路と外部参照を検査。'
+    source inputs '評価条件を固定' {
+      description '処方、波長、視野、絞りと像面。要件ごとに単位と許容差を決める。'
+    }
+    task kernel '共通のRust計算' {
+      description '物理量、範囲制約、重みと式の評価。入力の組み立てと表示はTypeScript。'
+    }
+    task browser 'Web' {
+      technology 'Rust-WASM'
+      description 'ブラウザーで設計要件を再計算。収差図の点指定と保存も試験。'
+    }
+    task host 'Desktop' {
+      technology 'Native Rust / Rayon'
+      description 'WindowsとMac arm64のWebViewから計算。光学WASMの読み込みを禁止。'
+    }
+    verified regression '75項目の回帰試験' {
+      description '構成や検出面を含む固定ケース。失敗や無効値をゼロ扱いしない。'
+    }
+    source optiland 'Optiland 0.6.3' {
+      description '独立環境で再計算し、49項目を含む68比較の参照値を固定。'
+    }
+    review external 'OpTaliXの補足比較' {
+      description '公開4系の出力をローカルで照合。瞳や基準が異なる値は判定から分ける。'
+    }
+    verified decision '08 差を記録' {
+      description '同条件の外部照合と内部回帰を区別。数値差、実行経路、経過時間を残す。'
+    }
+    inputs -> kernel
+    inputs -> optiland
+    kernel -> browser
+    kernel -> host
+    browser -> regression
+    host -> regression
+    regression -> decision
+    optiland -> decision
+    external -> decision
   }
 
   planned target '共通APIへの移行方針' {
@@ -322,7 +361,7 @@ model {
     pr -> dev 'development.yml'
     task regression '08 数値の回帰試験' {
       technology 'verify:optics / verify:cross-tool'
-      description '波面4条件、MTF 3,616値。公開4モデルをOptiland固定値と照合。外部ソフトの実行は不要。'
+      description '波面、MTF、公開4モデル、設計要件75項目。Optilandの固定値とも照合。'
     }
     task optics '再生成したWASM' {
       description 'Rust試験後に1回だけ生成。各製品でSHA-256を照合。'
@@ -699,7 +738,21 @@ views {
       textSize lg
       padding sm
     }
+    include evaluate with { navigateTo requirementPath }
     include proof with { navigateTo checks }
+  }
+  view requirementPath of merit {
+    title '02・08｜設計要件と外部ソフトの照合'
+    description '同じ計算を二つの環境で再現し、定義が一致する項目を外部の計算とも比較します。'
+    autoLayout TopBottom 34 27
+    rank same { browser, host }
+    rank same { regression, optiland, external }
+    include *
+    style inputs, kernel, browser, host, regression, optiland, external, decision {
+      textSize lg
+      padding sm
+    }
+    include decision with { navigateTo checks }
   }
   view nativeFft of current.gpu {
     title '03・04・06・08｜Desktopの複素FFT'
@@ -786,6 +839,7 @@ views {
     include kits with { navigateTo automationFlow }
     include diagnostics with { navigateTo checks }
     include dev with { navigateTo contracts }
+    include regression with { navigateTo requirementPath }
   }
   view changeFlow of delivery {
     title '開発案｜機能追加・修正を各入口に反映'

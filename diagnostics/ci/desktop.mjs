@@ -1,10 +1,12 @@
+import {compareRequirements} from './requirement-cases.mjs';
+import {compareMerit} from '../cross-tool/merit.mjs';
 import assert from 'node:assert/strict';
 import { verifyExecution } from './workspace-cases.mjs';
 import { prepareWebPsfReferences } from './psf-web-reference.mjs';
 import { verifyPhysicalMtf } from './physical-mtf-parity.mjs';
 import { spawnSync, execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { basename, dirname, resolve } from 'node:path';
 import { build } from 'esbuild';
 import { spotRequests, verifySpotKernels } from './spot-parity.mjs';
 import { inputs, waveCases, verifyWave, verifyMtf, finiteClose } from './references.mjs';
@@ -57,20 +59,41 @@ assert.equal(cargo.status, 0, 'Desktop verification build failed');
 const win = process.platform === 'win32';
 const program = resolve(process.env.CARGO_TARGET_DIR || 'src-tauri/target',
   'release/examples/verify_desktop' + (win ? '.exe' : ''));
-const child = spawnSync(program, [], {
-  stdio: ['ignore','pipe','inherit'],
-  windowsHide: true, encoding: 'utf8', timeout: (full ? 640000 : 440000) + (process.platform === 'darwin' ? 300000 : 0), maxBuffer: 4 * 1024 ** 2,
-  env: { ...process.env, ...(win && {
-    WEBVIEW2_USER_DATA_FOLDER: dir + '/profile', APPDATA: dir + '/roaming', LOCALAPPDATA: dir + '/local',
-  }) },
-});
+// Give each run its own settings, browser cache and local storage. A prior
+// run or the user's Desktop profile must not affect timing or numerical tests.
+function runWebView() {
+  const profile = win ? mkdtempSync(resolve(dir,'webview-')) : undefined;
+  try {
+    return spawnSync(program, [], {
+      stdio: ['ignore','pipe','inherit'], windowsHide: true, encoding: 'utf8',
+      timeout: (full ? 640000 : 440000) + (process.platform === 'darwin' ? 300000 : 0),
+      maxBuffer: 4 * 1024 ** 2,
+      env: { ...process.env, ...(profile && {
+        WEBVIEW2_USER_DATA_FOLDER: resolve(profile,'data'),
+        APPDATA: resolve(profile,'roaming'), LOCALAPPDATA: resolve(profile,'local'),
+      }) },
+    });
+  } finally {
+    if (profile && dirname(profile) === dir && /^webview-[a-z0-9]+$/i.test(basename(profile))) {
+      try {
+        rmSync(profile,{recursive:true,force:true,maxRetries:5,retryDelay:200});
+      } catch (error) {
+        // Windows may be waiting for WebView2 helper processes to release files.
+        if (!['EBUSY','EPERM','ENOTEMPTY'].includes(error.code)) throw error;
+        console.warn('Locked verification profile:',profile);
+      }
+    }
+  }
+}
+const child = runWebView();
 assert.ifError(child.error);
 assert.equal(child.status, 0, 'WebView process failed');
 const key = 'COOPT_DESKTOP_RESULT=';
 const results = child.stdout.split(/\r?\n/).filter(line => line.startsWith(key));
 assert.equal(results.length, 1, 'Expected one result from the bundled WebView');
-const { error, native, mtf, waves, optimizer, spots, profiles, workspace } = JSON.parse(results[0].slice(key.length));
+const { error, native, mtf, waves, optimizer, spots, profiles, workspace, requirements } = JSON.parse(results[0].slice(key.length));
 assert.ok(!error, error);
+console.log(JSON.stringify({requirements:compareRequirements(requirements,true),optiland:compareMerit(requirements)}));
 assert.equal(profiles.length,full ? 81 : 6);
 assert.ok(profiles.every(p=>p.pass));
 for (const p of profiles) {

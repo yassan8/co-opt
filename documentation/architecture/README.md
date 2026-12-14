@@ -59,6 +59,7 @@ $job.results[0].data.records | Export-Csv -LiteralPath .\mtf.csv -NoTypeInformat
 | CLI | `tools/cli/`。設計確認、波面RMS、MTF、17計算器、一覧、23解析、最適化、連続操作。JSON・CSV。AI契約不要。 | オフライン画面での計算から直接APIに移す候補を、処理時間と使用頻度から選ぶ。 |
 | MCP | `tools/mcp/`。CLIと同じ8操作をstdioで提供。指定した設計ディレクトリ内のJSONだけ読み取る。 | 既存のクライアント設定を維持する。新サーバーの起動後に一覧を更新する。 |
 | [スマホ設計・収差図](phone-design.md) | Webの表示設定、基本レンズ表、変数範囲、焦点距離。PCと共通の収差図指定と結像シミュレーションの拡大。 | Webのタッチ操作と保存後の再評価をCIで確認。実機の操作性も別途確認する。 |
+| [設計要件の検証](requirement-validation.md) | 75項目を共通Rustで評価。WebとDesktopの操作に加え、49項目を含む68比較をOptilandの固定値で検査。 | 独立照合、内部回帰、定義の異なる参考値を分ける。OpTaliXの生データはローカルに限定する。 |
 | [共通UIと計算経路](execution-ui.md) | 解析23種類、最適化、光学配置、システムデータ。処理別にNative Rust、Rust-WASM、JavaScript、Rayon、Web Workersを表示。 | 画面追加時は計算結果と表示の照合を同じ変更に含める。 |
 | GPU | Windowsで[CubeCL / CUDA・cuFFT](native-validation.md)を選択可能。標準版はCPU。成功した計算だけを表示する。 | 大量光線とFFTを候補に、Windows/CUDA、Mac/Metal、ブラウザー/WebGPUの対応と精度・速度を個別に確認する。 |
 
@@ -126,6 +127,8 @@ LikeC4の「08・09｜検証と公開の自動化」（`automationFlow`）は、
 ### 08 で外部の光学ソフトと照合する
 
 [公開4モデルの比較手順](../../diagnostics/cross-tool/README.md)に従う。通常の CI では `npm run verify:cross-tool` で、co-opt の光線追跡とFFTを独立した Optiland 0.6.3 の固定値と比較する。処方・屈折率・主波長・像面・基準を固定する。保存モデルやUIの回帰試験も継続する。
+
+設計要件については[入力条件と再現方法](requirement-validation.md)を参照する。LikeC4の「スマホとPCで設計する」の共通評価、または「GitHub Actionsとローカルの開発ツール」の数値回帰から「設計要件と外部ソフトの照合」に進める。
 
 精度検証と版更新時は `--full` を使い、別のPython環境でOptilandを再計算する。OpTaliXはローカルの比較マクロで追加できる。同条件の量だけ3者で判定し、瞳格子・基準の異なる回折量は参考欄に分ける。アプリと配布物には外部ソフトやライセンスを含めない。
 

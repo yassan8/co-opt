@@ -381,16 +381,16 @@ export const OPERAND_DEFINITIONS: Record<string, any> = {
     notes: "Rust/WASM OPDマップ（runNativeOpdMap）を優先して使用し、波面収差のRMSを返します。\n\n定義:\n- OPDサンプル: 瞳内の有限値のみ\n- RMS(OPD): sqrt(mean((OPD - mean(OPD))^2))\n- 単位: waves（波長単位）\n\nSamplingはOPDサンプリングのグリッドサイズ（32, 64, 128, 256, 512）。"
   },
   "ZERN_COEFF": {
-    name: "Zernike Coefficient (Noll)",
-    description: "Nth Zernike coefficient (Noll index) for the current system (live). n=0 returns RMS over coefficients.",
+    name: "Zernike Coefficient",
+    description: "Zernike fit in waves or µm. Use N4 for Noll defocus, or 0 for the coefficient RMS without piston and tilt.",
     parameters: [
       { key: "param1", label: "λ idx", description: "Source row (1-based, blank=Primary)" },
       { key: "param2", label: "Object idx", description: "Object row (1-based, default 1)" },
       { key: "param3", label: "Unit", description: "waves | um (default waves)" },
       { key: "param4", label: "Sampling", description: "OPD sampling grid (default 32)" },
-      { key: "param5", label: "n (Noll)", description: "0 = RMS, 1-37 = coefficient index" }
+      { key: "param5", label: "Index", description: "0 = RMS, N1–N37 = Noll, 1–37 = saved co-opt order" }
     ],
-    notes: "現在の光学系に対してOPDをサンプリングし、Zernikeフィットで係数を推定します。\n\n- Unit=waves: coefficientsWaves を使用\n- Unit=um: coefficientsMicrons を使用\n- Sampling: OPDサンプリングのグリッドサイズ（2の倍数: 32, 64, 128, 256, 512）\n\nparam5=0 の場合: piston(n=1) と tilt(n=2,3) を除いた係数の RMS を返します（RMS = sqrt(Σ c_n^2)）。\n\n注: この実装のNoll順では defocus は n=5 です（n=4 は m=-2 成分）。\n注: 重い評価です（最適化やRequirements更新で頻繁に呼ばれます）。"
+    notes: "OPDの有効点で最大8次までフィットします。欠測点は除外します。\n\n単位は waves または um。番号0はピストン・傾きを除いた全係数の二乗和平方根です。N1〜N37はNoll順です。数字だけの1〜37は従来のco-opt順（各次数で |m| の小さい順、同じ |m| では負、正の順）です。N4も4もデフォーカスです。"
   },
   
   // ===== Other Operands (未実装/非表示) =====
@@ -722,7 +722,7 @@ export const OPERAND_DEFINITIONS: Record<string, any> = {
     parameters: [
       { key: "param1", label: "Mode", description: "MIN or MAX" }
     ],
-    notes: "Evaluates all finite thickness values together, excluding Object thickness and Gap/AirGap thickness. Mode=MIN returns the smallest finite thickness, and Mode=MAX returns the largest finite thickness. Use `>= target` for lower bounds and `<= target` for upper bounds. INF/Infinity entries are ignored."
+    notes: "Evaluates all finite thickness values together, excluding Object, Image, coordinate transforms and Gap/AirGap thickness. Mode=MIN returns the smallest finite thickness, and Mode=MAX returns the largest finite thickness. Use `>= target` for lower bounds and `<= target` for upper bounds. INF/Infinity entries are ignored."
   },
   "REQMATH": {
     name: "REQMATH",

@@ -15,10 +15,11 @@
  * - Y軸: 正規化瞳座標（Normalized Pupil Coordinate）- 絞り面での高さを半径で正規化
  */
 
+import { yieldAnalysis } from '../../src/shared/analysis-task.ts';
 import { getRustRayTracingWasmSync } from '../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
 import { generateFiniteSystemCrossBeam } from '../../raytracing/generation/gen-ray-cross-finite.ts';
 import { generateInfiniteSystemCrossBeam } from '../../raytracing/generation/gen-ray-cross-infinite.ts';
-import { traceRay, traceRayHitPoint, calculateSurfaceOrigins } from '../../raytracing/core/ray-tracing.ts';
+import { traceRay, solveRayOriginsToStopPointsWithRustMeta, traceRayHitPoint, calculateSurfaceOrigins } from '../../raytracing/core/ray-tracing.ts';
 import { getObjectRows } from '../../utils/data-utils.ts';
 import { calculateBackFocalLength, getRefractiveIndex } from '../../raytracing/core/ray-paraxial.ts';
 import { setWindowDebugBagValue } from '../../utils/window-debug-bag.ts';
@@ -75,7 +76,7 @@ function solveRayDirectionToStopPointFast(centerPoint, stopTarget3d, stopSurface
     let v = ((initial.z > 1e-9) || (initial.z < -1e-9)) ? (initial.y / initial.z) : 0;
 
     const maxIter = 15;
-    const tolMm = 1e-3;
+    const tolMm = 1e-8;
     const eps = 1e-4;
     const maxSlope = 2.5;
 
@@ -154,7 +155,7 @@ function solveRayOriginToStopPointFast(initialOrigin, dirVector, stopTarget3d, s
     if (![origin.x, origin.y, origin.z].every(Number.isFinite)) return null;
 
     const eps = 1e-3;
-    const tolMm = 1e-3;
+    const tolMm = 1e-8;
     const maxIter = 20;
 
     const hitAt = (o) => traceRayHitPoint(
@@ -791,7 +792,12 @@ export function calculateLongitudinalAberration(
 ) {
     const traceOptions = (() => {
         if (!options || typeof options !== 'object') return null;
-        const out = {};
+        const out: {
+            requireRustWasm?: boolean;
+            requireWasmRayTracing?: boolean;
+            useRustWasm?: boolean;
+            __forceRustWasmOpd?: boolean;
+        } = {};
         if (options.requireRustWasm === true) out.requireRustWasm = true;
         if (options.requireWasmRayTracing === true || options.requireRustWasm === true) out.requireWasmRayTracing = true;
         if (options.useRustWasm === true || options.requireRustWasm === true) out.useRustWasm = true;
@@ -1373,7 +1379,7 @@ export function calculateLongitudinalAberration(
                     if (diag) {
                         diag.mode = 'infinite-stop-solve';
                     }
-                    const traceAtTargetStop = (targetStop, pNorm = null, countDiagnostics = false) => {
+                    const launch = (targetStop) => {
                         const stopTarget = {
                             x: stopPlaneCenter3d.x + axisVec.x * targetStop,
                             y: stopPlaneCenter3d.y + axisVec.y * targetStop,
@@ -1384,7 +1390,11 @@ export function calculateLongitudinalAberration(
                             y: Number(chiefOrigin.y) + axisVec.y * targetStop,
                             z: baseZ
                         };
-                        const refined = solveRayOriginToStopPointFast(
+                        return {stopTarget, guess};
+                    };
+                    const traceAtTargetStop = (targetStop, pNorm = null, countDiagnostics = false, solved = null) => {
+                        const {stopTarget, guess} = launch(targetStop);
+                        const refined = solved || solveRayOriginToStopPointFast(
                             guess,
                             direction,
                             stopTarget,
@@ -1438,11 +1448,22 @@ export function calculateLongitudinalAberration(
                     }
                     if (diag) diag.reachableStopMax = reachableStopMax;
 
+                    // Solve one fan per native call. Keep per-ray fallback for
+                    // unsupported surfaces and individual unconfirmed starts.
+                    const starts = normalizedSamples.map(p => launch(p * reachableStopMax));
+                    const solved = traceOptions?.useRustWasm ? solveRayOriginsToStopPointsWithRustMeta(
+                        opticalSystemRows, starts.map(p => p.guess), starts.map(() => direction),
+                        starts.map(p => p.stopTarget), stopSurfaceIndex, wavelength,
+                        { ...traceOptions, maxIter: 20, tolMm: 1e-8, eps: 1e-4, maxStep: 5 }
+                    ) : null;
                     const aimed = [];
                     for (let idx = 0; idx < normalizedSamples.length; idx++) {
                         const pNorm = normalizedSamples[idx];
                         const targetStop = pNorm * reachableStopMax;
-                        const { traced: trSolved, posSolved, stopTarget } = traceAtTargetStop(targetStop, pNorm, true);
+                        const origin = solved?.[idx];
+                        const { traced: trSolved, posSolved, stopTarget } = traceAtTargetStop(
+                            targetStop, pNorm, true, origin?.__status === 1 ? origin : null
+                        );
                         if (trSolved.success) {
                             if (diag) diag.stopSolveTraceOk++;
                             aimed.push(trSolved);
@@ -1977,7 +1998,6 @@ export async function calculateLongitudinalAberrationAsync(
         ? options.onProgress
         : null;
 
-    const yieldToUI = async () => new Promise(resolve => setTimeout(resolve, 0));
     const safeProgress = (percent, message) => {
         try { onProgress?.({ percent, message }); } catch (_) {}
     };
@@ -1987,7 +2007,7 @@ export async function calculateLongitudinalAberrationAsync(
     const wlCount = Array.isArray(wlList) ? wlList.length : 0;
 
     safeProgress(0, 'Starting spherical aberration...');
-    await yieldToUI();
+    await yieldAnalysis();
 
     const meridionalData = [];
     const sagittalData = [];
@@ -2021,11 +2041,11 @@ export async function calculateLongitudinalAberrationAsync(
         }
 
         // Yield between wavelengths so progress UI can repaint.
-        await yieldToUI();
+        await yieldAnalysis();
     }
 
     safeProgress(95, 'Finalizing...');
-    await yieldToUI();
+    await yieldAnalysis();
 
     // Preserve the sync function's output shape as closely as possible.
     const out = (lastMeta && typeof lastMeta === 'object') ? { ...lastMeta } : {};

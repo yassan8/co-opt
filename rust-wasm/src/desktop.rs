@@ -1151,6 +1151,97 @@ impl Session {
                 r.number()? as u32,
                 r.number()?,
             ))?,
+            "requirement_limits" => out.put(super::requirements::requirement_limits(
+                &r.floats()?,
+                r.number()? as u32,
+                r.number()?,
+                r.number()?,
+                r.number()?,
+            ))?,
+            "requirement_conditions" => out.put(super::requirements::requirement_conditions(
+                &r.floats()?,
+                r.number()? as u32,
+            ))?,
+            "requirement_arithmetic" => out.put(super::requirements::requirement_arithmetic(
+                r.number()? as u32,
+                r.number()?,
+                r.number()?,
+            ))?,
+            "requirement_weighted_mean" => {
+                out.put(super::requirements::requirement_weighted_mean(&r.floats()?))?
+            }
+            "requirement_route" => out.put(super::requirements::requirement_route(
+                &r.floats()?,
+                r.number()?,
+                r.number()? as u32,
+            ))?,
+            "requirement_route_pair" => out.put(super::requirements::requirement_route_pair(
+                r.number()?,
+                r.number()?,
+                r.number()?,
+                r.number()?,
+            ))?,
+            "requirement_cardinal" => out.put(super::requirements::requirement_cardinal(
+                &r.floats()?,
+                &r.floats()?,
+                r.number()?,
+            ))?,
+            "requirement_connected_length" => out.put(
+                super::requirements::requirement_connected_length(&r.floats()?),
+            )?,
+            "requirement_fringe" => out.put(super::requirements::requirement_fringe(
+                &r.floats()?,
+                r.number()?,
+            ))?,
+            "requirement_profile" => out.put(super::requirements::requirement_profile(
+                &r.floats()?,
+                &r.floats()?,
+                r.number()?,
+                r.number()?,
+                r.number()?,
+            ))?,
+            "requirement_zernike" => out.put(super::requirements::requirement_zernike(
+                &r.floats()?,
+                r.size()?,
+                r.number()?,
+                &r.floats()?,
+            ))?,
+            "requirement_endpoints" => out.put(super::requirements::requirement_endpoints(
+                &r.floats()?,
+                r.number()? as u32,
+            ))?,
+            "requirement_chief_angle" => out.put(super::requirements::requirement_chief_angle(
+                r.number()?,
+                r.number()?,
+                r.number()?,
+            ))?,
+            "requirement_spot" => out.put(super::requirements::requirement_spot(
+                &r.floats()?,
+                r.number()?,
+                r.number()?,
+                r.number()?,
+            ))?,
+            "requirement_seidel_sum" => {
+                out.put(super::requirements::requirement_seidel_sum(&r.floats()?))?
+            }
+            "requirement_transfer" => out.put(super::requirements::requirement_transfer(
+                &r.floats()?,
+                &r.floats()?,
+            ))?,
+            "requirement_mtf" => out.put(super::requirements::requirement_mtf(
+                r.number()?,
+                r.number()?,
+                r.number()? as u32,
+            ))?,
+            "requirement_edge_shapes" => out.put(super::requirements::requirement_edge_shapes(
+                &r.floats()?,
+                r.number()? as u32,
+                r.size()?,
+                r.number()? as u32,
+                r.number()?,
+                r.number()? as u32,
+                r.string()?,
+            ))?,
             "requirement_statistics" => out.put(super::requirements::requirement_statistics(
                 &r.floats()?,
                 r.number()? as u32,

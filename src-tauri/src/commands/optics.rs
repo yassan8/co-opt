@@ -14068,57 +14068,7 @@ fn trace_single_ray_hit_point_with_meta_core(
     out
 }
 
-fn generate_annular_offsets_flat(ray_count: usize, max_radius: f64, ring_count: usize) -> Vec<f64> {
-    let mut out = Vec::<f64>::new();
-    if ray_count == 0 {
-        return out;
-    }
-
-    let safe_ring_count = ring_count.max(1);
-    let rings = safe_ring_count.min(ray_count);
-    let center_rays = ray_count.min(1);
-    let mut remaining_rays = ray_count.saturating_sub(center_rays);
-
-    if center_rays == 1 {
-        out.push(0.0);
-        out.push(0.0);
-    }
-    if remaining_rays == 0 {
-        return out;
-    }
-
-    let step = if rings > 0 {
-        max_radius / rings as f64
-    } else {
-        max_radius
-    };
-
-    for idx in 0..rings {
-        if remaining_rays == 0 {
-            break;
-        }
-        let radius = step * (idx + 1) as f64;
-        let rings_remaining = rings - idx;
-        let rays_for_ring = (remaining_rays / rings_remaining).max(4);
-        let angle_step = (2.0 * PI) / rays_for_ring as f64;
-        let start_angle = if (idx % 2) == 0 {
-            0.0
-        } else {
-            angle_step * 0.5
-        };
-        for i in 0..rays_for_ring {
-            if remaining_rays == 0 {
-                break;
-            }
-            let angle = start_angle + i as f64 * angle_step;
-            out.push(radius * angle.cos());
-            out.push(radius * angle.sin());
-            remaining_rays = remaining_rays.saturating_sub(1);
-        }
-    }
-
-    out
-}
+use surface_origins::generate_annular_offsets_flat;
 
 fn generate_centered_grid_offsets_flat(ray_count: usize, half_extent: f64) -> Vec<f64> {
     let mut out = Vec::<f64>::new();

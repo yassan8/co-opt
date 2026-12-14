@@ -2,7 +2,7 @@
 import { getOpticalSystemRows, getObjectRows, getSourceRows } from '../utils/data-utils.ts';
 import { calculateImageSpaceDiffractionParams } from '../raytracing/core/ray-paraxial.ts';
 import { ensureMtfWasmReady, setRayTracingWasmStrict, isRayTracingWasmStrict } from '../core/wasm-service.ts';
-import { isTauriRuntime } from '../src/desktop/runtime.ts';
+import { hasOpticalHost } from '../src/desktop/ipc/optical-invoke.ts';
 import { runNativeMtfMap, runNativeOpdMap, runMtfBatchViaWasm, runMtfBatchViaWasmWorkerPool } from '../src/desktop/ipc/client.ts';
 import { convertImageHeightToEffectiveObject } from '../optical/ray-renderer.ts';
 import { opticalWorkersEnabled } from '../src/shared/optical-worker-mode.ts';
@@ -800,12 +800,12 @@ async function showMTFDiagram({ wavelengthMicrons, objectIndex, objectOverride, 
         return Number.isFinite(val) ? Math.max(0, Math.min(1, val)) : null;
     };
 
-    let webFusedMalacaraPromise: Promise<Map<number, any>> | null = null;
-    const getWebFusedMalacaraResults = async (): Promise<Map<number, any>> => {
-        if (isTauriRuntime() || !useMalacaraMtfMethod) return new Map();
-        if (webFusedMalacaraPromise) return webFusedMalacaraPromise;
+    let fusedMalacaraPromise: Promise<Map<number, any>> | null = null;
+    const getFusedMalacaraResults = async (): Promise<Map<number, any>> => {
+        if (!useMalacaraMtfMethod) return new Map();
+        if (fusedMalacaraPromise) return fusedMalacaraPromise;
 
-        webFusedMalacaraPromise = (async () => {
+        fusedMalacaraPromise = (async () => {
             const output = new Map<number, any>();
             const requested = resolveRequestedPupilSamplingMode({
                 objectIndex: objIndex,
@@ -867,18 +867,18 @@ async function showMTFDiagram({ wavelengthMicrons, objectIndex, objectOverride, 
                     output.set(wavelengthIndex, result);
                 }
             }
-            ensureConsoleLog(`⚡ [MTF] Web fused OPD→MTF batch: wavelengths=${jobs.length}, backend=${String(response?.backend || 'unknown')}, elapsed=${elapsedMs.toFixed(1)}ms`);
+            ensureConsoleLog(`⚡ [MTF] Fused OPD→MTF batch: wavelengths=${jobs.length}, backend=${String(response?.backend || 'unknown')}, elapsed=${elapsedMs.toFixed(1)}ms`);
             return output;
         })().catch((error) => {
-            ensureConsoleError('⚠️ [MTF] Web fused OPD→MTF batch failed; using compatibility pipeline.', error);
+            ensureConsoleError('⚠️ [MTF] Fused OPD→MTF batch failed; using compatibility pipeline.', error);
             return new Map<number, any>();
         });
 
-        return webFusedMalacaraPromise;
+        return fusedMalacaraPromise;
     };
 
-    const appendWebFusedMalacaraTraces = async (wlLocal: number, idx: number): Promise<boolean> => {
-        const fusedResults = await getWebFusedMalacaraResults();
+    const appendFusedMalacaraTraces = async (wlLocal: number, idx: number): Promise<boolean> => {
+        const fusedResults = await getFusedMalacaraResults();
         const result = fusedResults.get(idx);
         const mtf = result?.mtf;
         const meta = result?.meta || {};
@@ -993,10 +993,10 @@ async function showMTFDiagram({ wavelengthMicrons, objectIndex, objectOverride, 
         const titleNmLocal = (wlLocal * 1000).toFixed(1);
         reportProgress(localBase, `λ=${titleNmLocal} nm: Generating wavefront...`);
 
-        if (!isTauriRuntime() && useMalacaraMtfMethod) {
-            reportProgress(localBase, `λ=${titleNmLocal} nm: Computing fused Web OPD→MTF...`);
-            if (await appendWebFusedMalacaraTraces(wlLocal, idx)) {
-                reportProgress(localBase + localSpan, `λ=${titleNmLocal} nm: Complete (fused Web Rust/WASM)`);
+        if (useMalacaraMtfMethod) {
+            reportProgress(localBase, `λ=${titleNmLocal} nm: Computing fused OPD→MTF...`);
+            if (await appendFusedMalacaraTraces(wlLocal, idx)) {
+                reportProgress(localBase + localSpan, `λ=${titleNmLocal} nm: Complete (fused OPD→MTF)`);
                 return;
             }
         }
@@ -1024,7 +1024,7 @@ async function showMTFDiagram({ wavelengthMicrons, objectIndex, objectOverride, 
                         const objectRowsForOpd = hasOverride
                             ? objects.map((row, index) => index === objIndex ? { ...row, ...selectedObject } : row)
                             : objects;
-                        ensureConsoleLog(`🚀 [MTF] Using native ${isTauriRuntime() ? 'Tauri/Rayon' : 'Rust/WASM'} OPD map for ${(wlLocal * 1000).toFixed(1)}nm`);
+                        ensureConsoleLog(`🚀 [MTF] Using native ${hasOpticalHost() ? 'Tauri/Rayon' : 'Rust/WASM'} OPD map for ${(wlLocal * 1000).toFixed(1)}nm`);
                         const nativeResponse = await runNativeOpdMap({
                             opticalSystemRows,
                             sourceRows,
@@ -1623,7 +1623,7 @@ async function showMTFDiagram({ wavelengthMicrons, objectIndex, objectOverride, 
             if (sag.mtfVals.length > 0 && Number(sag.freq[0]) <= 1e-12) sag.mtfVals[0] = 1.0;
         }
 
-        if (!useMalacaraMtfMethod && !useLegacyBaselineMode && isTauriRuntime()) {
+        if (!useMalacaraMtfMethod && !useLegacyBaselineMode && hasOpticalHost()) {
             try {
                 const nativePoints = Math.max(2, Math.min(1024, resolvedPlotPointCount));
                 const nativeResp = await runNativeMtfMap({
@@ -2085,7 +2085,7 @@ async function showThroughFocusMTFDiagram({
 
     // The native batch path keeps the optical rows shared and sends all
     // defocus jobs through one WASM boundary. This is the cache-cold fast path.
-    if (!isTauriRuntime()) {
+    if (!hasOpticalHost()) {
         try {
             const opticalSystemRows = getOpticalSystemRows(window.tableOpticalSystem);
             const sourceRows = getSourceRows(window.tableSource);

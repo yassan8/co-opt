@@ -1,3 +1,4 @@
+import { yieldAnalysis } from '../shared/analysis-task.ts';
 import { useImageViewport } from './useImageViewport';
 import { AnalysisRunButton } from './AnalysisRunButton';
 import { AnalysisOptions } from './AnalysisOptions';
@@ -450,7 +451,7 @@ export function ImageSimulationPage() {
     const startedAt = performance.now();
 
     try {
-      await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+      await yieldAnalysis();
       await preloadRustRayTracingWasm();
       const host = getBestHost();
       const opticalRows = getRows(host, 'optical');
@@ -651,7 +652,7 @@ export function ImageSimulationPage() {
             currentExecution()?.mark('partial');
             failedFields += 1;
           }
-          await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+          await yieldAnalysis();
         }
         const missingWavelengths = wavelengthEntries.filter((entry) => !(fieldKernelsByWavelength.get(wavelengthKey(entry.wavelength))?.length));
         if (missingWavelengths.length) {
@@ -669,7 +670,7 @@ export function ImageSimulationPage() {
           if (!distortionLayer) throw new Error('Missing distortion map at ' + (entry.wavelength * 1000).toFixed(1) + ' nm.');
           setProgressText('Warping ' + (entry.wavelength * 1000).toFixed(1) + ' nm image coordinates...');
           layerImage = warpImageWithDistortion(layerImage, distortionLayer.map, rasterExtent);
-          await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+          await yieldAnalysis();
         }
         if (simulationMode !== 'distortion') {
           const kernels = fieldKernelsByWavelength.get(wavelengthKey(entry.wavelength)) || [];

@@ -1,5 +1,6 @@
 
 import { preloadRustRayTracingWasm } from '../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
+import { requirementWasm, usedRequirementKernel } from '../rust-wasm/ts/requirement-kernels';
 import { Vector3 } from 'three';
 import { calculatePrescriptionSlitRoundTrip, projectReturnSlitToCamera } from './prescription-slit-diffraction';
 import { buildInterferometerTrace, sampleCameraRow, slitCrossings, interferometerIndex, type AirIndexTable } from './interferometer-prescription-trace';
@@ -249,8 +250,13 @@ export async function acquireMeridionalScan(request: MeridionalScanRequest, prog
   }
 
   if (!(total > 0)) throw new Error('No spectral power in the selected band.');
-  fringeScans?.forEach((frame, i) => onFringeRms!(gapsUm[i],
-    255 / total * Math.sqrt(frame.reduce((sum, value) => sum + value * value, 0) / frame.length)));
+  const evaluate = requirementWasm()?.requirement_fringe;
+  fringeScans?.forEach((frame, i) => {
+    const rms = evaluate ? evaluate(frame,total)
+      : 255 / total * Math.sqrt(frame.reduce((sum, value) => sum + value * value, 0) / frame.length);
+    if (evaluate && Number.isFinite(rms)) usedRequirementKernel('FRINGE_RMS_DN');
+    onFringeRms!(gapsUm[i], rms);
+  });
   function encode(values: Float64Array) {
     const bytes = Uint8Array.from(values, value => quantizeCameraPower(value / total));
     let text = '';

@@ -12,6 +12,7 @@
  * 作成日: 2025/07/24
  */
 
+import { yieldAnalysis } from '../../src/shared/analysis-task.ts';
 import { getRustRayTracingWasmSync } from '../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
 import { generateFiniteSystemCrossBeam } from '../../raytracing/generation/gen-ray-cross-finite.ts';
 import { generateInfiniteSystemCrossBeam } from '../../raytracing/generation/gen-ray-cross-infinite.ts';
@@ -191,7 +192,7 @@ export function calculateTransverseAberration(opticalSystemRows, targetSurfaceIn
         targetSurface: targetSurfaceIndex,
         stopSurface: stopSurfaceIndex,
         stopRadius: stopRadius,
-        pupilRadius: entrancePupilRadius,  // 正規化基準（絞り半径と同じ）
+        pupilRadius: entrancePupilRadius,  // 入射瞳半径。光線の正規化は絞り面で行う。
         isFiniteSystem: isFinite,
         meridionalData: [],
         sagittalData: [],
@@ -225,11 +226,11 @@ export function calculateTransverseAberration(opticalSystemRows, targetSurfaceIn
             if (crossBeamData) {
                 // メリジオナル・サジタル光線を分離して横収差を計算（絞り半径と入射瞳半径を別々に渡す）
                 const meridionalResult = calculateMeridionalAberrationFromCrossBeam(
-                    crossBeamData, opticalSystemRows, targetSurfaceIndex, stopSurfaceIndex, stopRadius, entrancePupilRadius, fieldSetting, targetSurfaceInfo, stopSurfaceInfo, mirrorSign, lightweight
+                    crossBeamData, opticalSystemRows, targetSurfaceIndex, stopSurfaceIndex, stopRadius, fieldSetting, targetSurfaceInfo, stopSurfaceInfo, mirrorSign, lightweight
                 );
                 
                 const sagittalResult = calculateSagittalAberrationFromCrossBeam(
-                    crossBeamData, opticalSystemRows, targetSurfaceIndex, stopSurfaceIndex, stopRadius, entrancePupilRadius, fieldSetting, targetSurfaceInfo, stopSurfaceInfo, mirrorSign, lightweight
+                    crossBeamData, opticalSystemRows, targetSurfaceIndex, stopSurfaceIndex, stopRadius, fieldSetting, targetSurfaceInfo, stopSurfaceInfo, mirrorSign, lightweight
                 );
                 
                 aberrationData.meridionalData.push(meridionalResult);
@@ -260,7 +261,6 @@ export async function calculateTransverseAberrationAsync(
         ? options.onProgress
         : null;
     const yieldEvery = Number.isInteger(options?.yieldEvery) ? options.yieldEvery : 1;
-    const yieldToUI = async () => new Promise(resolve => setTimeout(resolve, 0));
     const safeProgress = (percent, message) => {
         try { onProgress?.({ percent, message }); } catch (_) {}
     };
@@ -272,7 +272,7 @@ export async function calculateTransverseAberrationAsync(
 
     const totalFields = Array.isArray(fields) ? fields.length : 0;
     safeProgress(0, 'Starting transverse aberration...');
-    await yieldToUI();
+    await yieldAnalysis();
 
     let baseMeta = null;
     const meridionalData = [];
@@ -300,12 +300,12 @@ export async function calculateTransverseAberrationAsync(
         }
 
         if (yieldEvery > 0 && ((i + 1) % yieldEvery) === 0) {
-            await yieldToUI();
+            await yieldAnalysis();
         }
     }
 
     safeProgress(95, 'Finalizing...');
-    await yieldToUI();
+    await yieldAnalysis();
 
     const out = (baseMeta && typeof baseMeta === 'object') ? { ...baseMeta } : {};
     out.fieldSettings = fields;
@@ -717,14 +717,13 @@ function convertToRayGroupsFormat(rawCrossBeamData, stopSurfaceIndex, opticalSys
  * @param {number} targetSurfaceIndex - 評価面インデックス
  * @param {number} stopSurfaceIndex - 絞り面インデックス
  * @param {number} stopRadius - 絞り半径
- * @param {number} entrancePupilRadius - 入射瞳半径
  * @param {Object} fieldSetting - フィールド設定
  * @param {Object} targetSurfaceInfo - 評価面の座標変換情報
  * @param {Object} stopSurfaceInfo - 絞り面の座標変換情報
  * @param {number} mirrorSign - ミラーによる符号反転 (1 or -1)
  * @returns {Object} メリジオナル横収差データ
  */
-function calculateMeridionalAberrationFromCrossBeam(crossBeamData, opticalSystemRows, targetSurfaceIndex, stopSurfaceIndex, stopRadius, entrancePupilRadius, fieldSetting, targetSurfaceInfo = null, stopSurfaceInfo = null, mirrorSign = 1, lightweight = false) {
+function calculateMeridionalAberrationFromCrossBeam(crossBeamData, opticalSystemRows, targetSurfaceIndex, stopSurfaceIndex, stopRadius, fieldSetting, targetSurfaceInfo = null, stopSurfaceInfo = null, mirrorSign = 1, lightweight = false) {
     const points = [];
     
     if (!crossBeamData || !crossBeamData.rayGroups || crossBeamData.rayGroups.length === 0) {
@@ -840,7 +839,8 @@ function calculateMeridionalAberrationFromCrossBeam(crossBeamData, opticalSystem
     const sampledMaxAbsY = stopYCoordinates.length > 0
         ? Math.max(...stopYCoordinates.map((value) => Math.abs(value - pupilCenterY)))
         : 0;
-    const maxAbsY = entrancePupilRadius > 0 ? entrancePupilRadius : sampledMaxAbsY;
+    // The ray coordinates above are measured at the physical stop.
+    const maxAbsY = stopRadius > 0 ? stopRadius : sampledMaxAbsY;
     const maxCorrectedY = maxAbsY;
     
     // メリジオナル光線の横収差を計算（座標分布に基づく正規化）
@@ -1103,14 +1103,13 @@ function calculateMeridionalAberrationFromCrossBeam(crossBeamData, opticalSystem
  * @param {number} targetSurfaceIndex - 評価面インデックス
  * @param {number} stopSurfaceIndex - 絞り面インデックス
  * @param {number} stopRadius - 絞り半径
- * @param {number} entrancePupilRadius - 入射瞳半径
  * @param {Object} fieldSetting - フィールド設定
  * @param {Object} targetSurfaceInfo - 評価面の座標変換情報
  * @param {Object} stopSurfaceInfo - 絞り面の座標変換情報
  * @param {number} mirrorSign - ミラーによる符号反転 (1 or -1)
  * @returns {Object} サジタル横収差データ
  */
-function calculateSagittalAberrationFromCrossBeam(crossBeamData, opticalSystemRows, targetSurfaceIndex, stopSurfaceIndex, stopRadius, entrancePupilRadius, fieldSetting, targetSurfaceInfo = null, stopSurfaceInfo = null, mirrorSign = 1, lightweight = false) {
+function calculateSagittalAberrationFromCrossBeam(crossBeamData, opticalSystemRows, targetSurfaceIndex, stopSurfaceIndex, stopRadius, fieldSetting, targetSurfaceInfo = null, stopSurfaceInfo = null, mirrorSign = 1, lightweight = false) {
     const points = [];
     
     if (!crossBeamData || !crossBeamData.rayGroups || crossBeamData.rayGroups.length === 0) {
@@ -1220,7 +1219,7 @@ function calculateSagittalAberrationFromCrossBeam(crossBeamData, opticalSystemRo
     const sampledMaxAbsX = stopXCoordinates.length > 0
         ? Math.max(...stopXCoordinates.map((value) => Math.abs(value - pupilCenterX)))
         : 0;
-    const maxCorrectedX = entrancePupilRadius > 0 ? entrancePupilRadius : sampledMaxAbsX;
+    const maxCorrectedX = stopRadius > 0 ? stopRadius : sampledMaxAbsX;
     
     // サジタル光線の横収差を計算（座標分布に基づく正規化）
     sagittalRays.forEach((ray, index) => {

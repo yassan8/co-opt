@@ -6,7 +6,7 @@ const chromium = process.platform !== 'win32' || process.env.COOPT_CHROMIUM === 
 export default defineConfig({
   testDir: './tests',
   testMatch: ['mtf-browser-workers.spec.ts', 'ci-optics.spec.ts', 'ci-download.spec.ts', 'optimizer-render-policy.spec.ts', 'optimizer-controls.spec.ts', 'history-actions.spec.ts', 'execution-panels.spec.ts', 'analysis-layout.spec.ts',
-    'phone-layout.spec.ts','diagram-target.spec.ts','analysis-ui.spec.ts'],
+    'requirement-cases.spec.ts','phone-layout.spec.ts','diagram-target.spec.ts','analysis-ui.spec.ts'],
   forbidOnly: true,
   workers: 1,
   retries: 0,

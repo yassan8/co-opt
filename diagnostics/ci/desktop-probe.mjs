@@ -1,3 +1,4 @@
+import {measureRequirements} from './requirement-cases.mjs';
 import { workspaceCases,verifyAnalysis } from './workspace-cases.mjs';
 import { verifyDesktopPsf } from './psf-parity.mjs';
 import { invoke } from '@tauri-apps/api/core';
@@ -110,10 +111,10 @@ function physicalResult(model, name, data) {
   return data.responses[0].result;
 }
 
-async function verifyWorkspace({ singlet,interferometer,mtfModels }) {
+async function verifyWorkspace({ singlet,interferometer,mtfModels },mac) {
   const { ids,steps,michelson }=workspaceCases(window.coopt.catalog());
   async function run(model,requests) {
-    const reply=await window.coopt.run({model,steps:requests,timeoutMs:120000});
+    const reply=await window.coopt.run({model,steps:requests,timeoutMs:mac?240000:120000});
     if (!reply.ok) throw new Error(requests.at(-1).name+' '+reply.error);
     return reply.results.at(-1).data;
   }
@@ -159,6 +160,7 @@ export async function verify({ model, conditions, waves, optimizer, spotRequests
   if (window.self !== window.top || /coopt_\w+_window=1/.test(location.search)) return;
   try {
     await ready();
+    const historyBefore = localStorage.getItem('ai_assistant_history');
     for (const el of document.querySelectorAll('script[src], link[rel=stylesheet]')) {
       const url = new URL(el.src || el.href, location.href);
       if (url.host !== location.host) throw new Error('Remote application dependency: ' + url.host);
@@ -196,14 +198,20 @@ export async function verify({ model, conditions, waves, optimizer, spotRequests
       ...(optimizer.iterations===10 ? await verifyDesktopPsf(run,optimizer.triplet,'multi-field-psf') : []),
     ];
     await stage('PSF parity',{done:true});
-    const desktopWorkspace=await verifyWorkspace(workspace);
+    await stage('requirements');
+    const requirements=await measureRequirements(workspace.interferometer);
+    await stage('requirements',{done:true,elapsedMs:Math.round(requirements.elapsed)});
+    const desktopWorkspace=await verifyWorkspace(workspace,optimizer.mac);
+    if (localStorage.getItem('ai_assistant_history') !== historyBefore) {
+      throw new Error('Unrelated application events modified assistant history');
+    }
     if (!window.__cooptSurfaceOriginsModule?.native ||
         performance.getEntriesByType('resource').some(r=>/surface_origins[^/]*\.wasm/i.test(r.name))) {
       throw new Error('Desktop loaded the Web optical runtime');
     }
     await emit('coopt-verified', {
       native, waves: result.results[0].data.results, mtf: result.results[1].data,
-      spots,optimizer:optimized,profiles,
+      spots,optimizer:optimized,profiles,requirements,
       workspace: desktopWorkspace,
     });
   } catch (error) {

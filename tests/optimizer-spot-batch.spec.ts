@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 
 test('SQP worker preserves all image-height spot hits and metrics for consecutive candidates', async ({ page }) => {
@@ -120,15 +121,30 @@ test('Rust requirement metrics use the same glass, stop, distances, and sign con
     }
     sample[2].surfType = 'Toric';
     const fallback = requirementParaxialMetrics(sample, 0.5875618) === null;
+    Object.assign(sample[2], {radiusX:5, radiusY:'INF', axis:0});
+    editor._runtimeCache = new Map();
+    const toric=['X','Y',''].map(param3=>editor.calculateOperandValue({
+      operand:'EDGE', param1:'2', param2:'3', param3, configId:'test',
+    }));
     const pair = rustStatistics('spot', 'spot', 4, (v: Float64Array) => v.set([0,0,3,4]));
     const longitudinal = rustStatistics('longitudinal', 'longitudinal', 6, (v: Float64Array) => v.set([0,0,0.5,1,1,4]));
     const scalar = rustStatistics('TA', 'scalar', 3, (v: Float64Array) => v.set([3,NaN,4]));
-    return {actual,expected,fallback,counters:g.__cooptRequirementKernels,pair,longitudinal,scalar,
+    return {actual,expected,toric,fallback,counters:g.__cooptRequirementKernels,pair,longitudinal,scalar,
       large:webSpotRayCount(1024*1024+1)};
   });
-  expect(comparison.actual).toEqual(comparison.expected);
+  expect(comparison.actual).toHaveLength(comparison.expected.length);
+  comparison.expected.forEach((value, i) => {
+    // The ray tracer uses curvature, while the legacy editor divides by R.
+    // Only allow the final f64 rounding of that reciprocal in the comparison.
+    if (!Object.is(comparison.actual[i],value)) {
+      expect(Number.isFinite(value)).toBe(true);
+      expect(Math.abs(comparison.actual[i]-value),String(i)).toBeLessThanOrEqual(Number.EPSILON*Math.abs(value));
+    }
+  });
   expect(comparison.fallback).toBe(true);
-  expect(comparison.counters.basis).toBeGreaterThanOrEqual(10);
+  const atX = 5.639 - (22.748-Math.sqrt(22.748**2-9)) + 1;
+  for (const [i,delta] of [0,-1,-0.5].entries()) expect(comparison.toric[i]).toBeCloseTo(atX+delta,12);
+  expect(comparison.counters.cardinal).toBeGreaterThanOrEqual(6);
   expect(comparison.counters.paraxial).toBeGreaterThanOrEqual(6);
   for (const key of ['CTCT','RADI','SDIST','GMIN','GMAX','GAP','THIC','RADI_ALL','EDGE','EDGE_AIR','ALL_EDGE_AIR','ALL_EDGE_ELEMENT']) {
     expect(comparison.counters[key],key).toBeGreaterThan(0);
@@ -164,4 +180,52 @@ test('Optimization accepts custom grid sides and keeps the requested ray budget'
   await expect(grid).toHaveValue('71');
   await grid.selectOption('32');
   await expect(grid).toHaveValue('32');
+});
+
+test('KKT-SQP recalculates row arithmetic for each candidate and verifies the final design', async ({page}) => {
+  await page.goto('./', {waitUntil:'domcontentloaded'});
+  await page.waitForFunction(() => {
+    const w=window as any;
+    return !!w.__loadAllDataObjectIntoApp && !!w.getWASMSystem?.()?.isWASMReady && !!w.meritFunctionEditor;
+  });
+  const data = JSON.parse(readFileSync('Examples/Cooke Triplet Start.json', 'utf8'));
+  const result = await page.evaluate(async model => {
+    const g = window as any;
+    const modules = (name:string) => import(new URL(name, document.baseURI).href);
+    const {runOptimizationMVP} = await modules('optimization/optimizer-mvp.ts');
+    const base = {enabled:true, configId:'1', op:'>=', target:0, tol:0, weight:1,
+      fieldScope:'DEFAULT', wavelengthScope:'PRIMARY', sqpRole:'constraint'};
+    const formula = {...base, id:3, operand:'REQMATH', param1:'1', param2:'-', param3:'2',
+      sqpRole:'objective', op:'=', target:1};
+    const rows = [{...base,id:1,operand:'CTCT',param1:'1'}, {...base,id:2,operand:'CTCT',param1:'2'}, formula];
+    model.systemRequirements = rows;
+    await g.__loadAllDataObjectIntoApp(model,{filename:'requirement-math.json'});
+    g.__cooptRequirementKernels = {};
+    const run = await runOptimizationMVP({method:'kkt-sqp', maxIterations:2, systemRequirementsRows:rows});
+    const values = g.loadSystemConfigurations().configurations[0].opticalSubsystems[0].rows;
+    const delta = Number(values[1].thickness)-Number(values[2].thickness);
+    // Separate scenarios and scoped RMS must not reuse a previous cell.
+    const {referencePass} = await modules('optimization/requirement-references.ts');
+    const journal = referencePass(rows);
+    const spot = {...base,id:1,operand:'SPOT_SIZE_RECT',param3:'rms',op:'=',sqpRole:'objective'};
+    const read = (scenario:string) => {
+      const cell:any = {};
+      journal.bind(formula,cell,scenario);
+      return cell.__reqEvaluationState.currentById.get('1') ?? null;
+    };
+    journal.record(spot,'a',3,3);
+    journal.record(spot,'b',7,7);
+    journal.record(spot,'a',4,4);
+    const checkpoints=[read('a'), read('b'), read('missing')];
+    journal.record(spot,'b',NaN,null);
+    checkpoints.push(read('b'));
+    return {ok:run.ok, before:run.before, best:run.best, delta,
+      count:g.__cooptRequirementKernels.REQMATH, score:run.strictValidation?.score, checkpoints};
+  }, data);
+  expect(result.ok).toBe(true);
+  expect(result.before).toBeCloseTo(1,10);
+  expect(result.count).toBeGreaterThan(2);
+  expect(result.best).toBeLessThan(0.001);
+  expect(result.score).toBeCloseTo(Math.abs(result.delta-1),10);
+  expect(result.checkpoints).toEqual([Math.sqrt(12.5),7,null,null]);
 });

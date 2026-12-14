@@ -1,3 +1,4 @@
+import { requirementWasm, usedRequirementKernel } from '../rust-wasm/ts/requirement-kernels';
 import type { Configuration } from '../data/table-configuration.ts';
 import { buildHybridAssemblyFromConfiguration } from './hybrid-design.ts';
 import { assemblyRoutingMode, compileAutomaticAssemblyRouting } from './automatic-assembly-routing.ts';
@@ -104,6 +105,7 @@ export interface PortRouteMetrics {
   /** Ray-distribution MTF at options.mtfFrequencyLpMm. */
   mtf: number;
   receivedPowerW: number;
+  spotRmsUm?: number;
   failureReason?: string;
 }
 
@@ -964,6 +966,40 @@ interface DetectorHit {
   pupilYmm: number;
 }
 
+// Keep grouping identical to the ray tracer, including lines with coincident
+// wavelengths. The first 7 columns are physical quantities, the last is a
+// dense group index. No user prescription or ray identifiers cross the wire.
+export function reduceDetectorHits(hits: DetectorHit[], frequency:number, orientation: PortRoutedTraceOptions['mtfOrientation']) {
+  const reduce = requirementWasm()?.requirement_route;
+  if (reduce && hits.length) {
+    const groups = new Map<string,number>();
+    const samples = new Float64Array(hits.length * 8);
+    for (const [i,h] of hits.entries()) {
+      const key = h.wavelengthNm.toPrecision(12);
+      const group = groups.get(key) ?? groups.size;
+      groups.set(key,group);
+      samples.set([h.x,h.y,h.power,h.opl,h.wavelengthNm,h.pupilXmm,h.pupilYmm,group], 8*i);
+    }
+    const result = reduce(samples, frequency, orientation === 'tangential' ? 1 : orientation === 'sagittal' ? 2 : 0);
+    if (result.length !== 9 || !result.every(Number.isFinite)) throw Error('Invalid detector samples in route analysis.');
+    const [oplMm,centroidXmm,centroidYmm,receivedPowerW,spotRmsMm,spotRmsUm,wavefrontRmsUm,strehl,mtf]=result;
+    usedRequirementKernel('route');
+    return {oplMm,centroidXmm,centroidYmm,receivedPowerW,spotRmsMm,spotRmsUm,wavefrontRmsUm,strehl,mtf};
+  }
+  // The standalone geometry tools can be used without the optical runtime.
+  const receivedPowerW = hits.reduce((sum, hit) => sum + hit.power, 0);
+  const weight = receivedPowerW || 1;
+  const centroidXmm = hits.reduce((sum, hit) => sum + hit.x * hit.power, 0) / weight;
+  const centroidYmm = hits.reduce((sum, hit) => sum + hit.y * hit.power, 0) / weight;
+  const spotRmsMm = Math.sqrt(hits.reduce((sum, hit) => sum + ((hit.x - centroidXmm) ** 2 + (hit.y - centroidYmm) ** 2) * hit.power, 0) / weight);
+  const wavefront = routeWavefrontMetrics(hits);
+  return {
+    oplMm: hits.reduce((sum, hit) => sum + hit.opl * hit.power, 0) / weight,
+    centroidXmm, centroidYmm, receivedPowerW, spotRmsMm, ...wavefront,
+    mtf: routeMtf(hits,frequency,orientation),
+  };
+}
+
 function routeWavefrontMetrics(hits: DetectorHit[]): { wavefrontRmsUm: number; strehl: number } {
   const byWavelength = new Map<string, DetectorHit[]>();
   for (const hit of hits) {
@@ -1342,20 +1378,11 @@ export async function runPortRoutedTrace(config: Configuration, options: PortRou
       }
     }
 
-    const receivedPowerW = hits.reduce((sum, hit) => sum + hit.power, 0);
-    const weight = receivedPowerW || 1;
-    const centroidXmm = hits.reduce((sum, hit) => sum + hit.x * hit.power, 0) / weight;
-    const centroidYmm = hits.reduce((sum, hit) => sum + hit.y * hit.power, 0) / weight;
-    const spotRmsMm = Math.sqrt(hits.reduce((sum, hit) => sum + ((hit.x - centroidXmm) ** 2 + (hit.y - centroidYmm) ** 2) * hit.power, 0) / weight);
-    const wavefront = routeWavefrontMetrics(hits);
-    const mtf = routeMtf(hits, Math.max(0, finite(options.mtfFrequencyLpMm, 0)), options.mtfOrientation ?? 'average');
     routeMetrics.push({
       routeId: resolved.route.id, routeLabel: resolved.route.label, detectorId,
       valid: hits.length > 0, reachedRays: hits.length, launchedRays: rays.length,
-      oplMm: hits.reduce((sum, hit) => sum + hit.opl * hit.power, 0) / weight,
-      centroidXmm, centroidYmm, spotRmsMm,
-      wavefrontRmsUm: wavefront.wavefrontRmsUm, strehl: wavefront.strehl, mtf,
-      receivedPowerW, failureReason: hits.length > 0 ? undefined : failureReason || 'No Detector hits.',
+      ...reduceDetectorHits(hits, Math.max(0, finite(options.mtfFrequencyLpMm, 0)), options.mtfOrientation ?? 'average'),
+      failureReason: hits.length > 0 ? undefined : failureReason || 'No Detector hits.',
     });
     completedRouteSteps += Math.max(1, resolved.steps.length);
     reportProgress(completedRouteSteps / totalRouteSteps * 92, `${resolved.route.label} traced`, resolved);

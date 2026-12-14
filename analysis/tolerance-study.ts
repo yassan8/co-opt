@@ -9,6 +9,7 @@ import {
 } from '../optimization/design-variables.ts';
 
 import { equalityTolerance } from '../data/requirement-comparison.ts';
+import { rustLimits, rustScore } from '../rust-wasm/ts/requirement-kernels.ts';
 
 export type ToleranceDistribution = 'normal' | 'uniform';
 export type ToleranceSigmaMode = 'three-sigma' | 'one-sigma' | 'full-width';
@@ -343,6 +344,8 @@ export function computeRequirementViolation(operator: any, current: any, target:
   const spec = Number(target);
   const allowance = Math.max(0, finite(tolerance, 0));
   if (!Number.isFinite(value) || !Number.isFinite(spec)) return Number.POSITIVE_INFINITY;
+  const score = rustScore(value, operator, spec, allowance);
+  if (score) return score.amount;
   if (operator === '<=') return Math.max(0, value - (spec + allowance));
   if (operator === '>=') return Math.max(0, (spec - allowance) - value);
   return Math.max(0, Math.abs(value - spec) - equalityTolerance(spec, allowance));
@@ -353,6 +356,8 @@ export function computeRequirementMargin(operator: any, current: any, target: an
   const spec = Number(target);
   const allowance = Math.max(0, finite(tolerance, 0));
   if (!Number.isFinite(value) || !Number.isFinite(spec)) return Number.NEGATIVE_INFINITY;
+  const score = rustScore(value, operator, spec, allowance);
+  if (score) return score.margin;
   if (operator === '<=') return spec + allowance - value;
   if (operator === '>=') return value - (spec - allowance);
   return equalityTolerance(spec, allowance) - Math.abs(value - spec);
@@ -368,12 +373,13 @@ export function buildCandidateEvaluation(requirementRows: any[], values: Map<str
     const id = String(row.id ?? '');
     const raw = values.get(id);
     const current = Number(raw);
-    const rowValid = Number.isFinite(current) && !errors.has(id);
+    const rowValid = raw != null && raw !== '' && Number.isFinite(current) && !errors.has(id);
     const monitorOnly = row.analysisMonitor === true;
     const operator = (row.op === '<=' || row.op === '>=') ? row.op : '=';
+    const evaluated = rowValid && !monitorOnly ? rustScore(current, operator, finite(row.target,0), Math.max(0, finite(row.tol,0))) : null;
     const violation = monitorOnly && rowValid
       ? 0
-      : rowValid ? computeRequirementViolation(operator, current, row.target, row.tol) : Number.POSITIVE_INFINITY;
+      : rowValid ? evaluated?.amount ?? computeRequirementViolation(operator, current, row.target, row.tol) : Number.POSITIVE_INFINITY;
     const weight = Math.max(0, finite(row.weight, 1));
     const contribution = Number.isFinite(violation) ? weight * violation : Number.POSITIVE_INFINITY;
     const rowPassed = rowValid && (monitorOnly || violation <= 0);
@@ -389,7 +395,7 @@ export function buildCandidateEvaluation(requirementRows: any[], values: Map<str
       violation,
       contribution,
       margin: rowValid
-        ? monitorOnly ? Math.max(Math.abs(current), 1e-12) : computeRequirementMargin(operator, current, row.target, row.tol)
+        ? monitorOnly ? Math.max(Math.abs(current), 1e-12) : evaluated?.margin ?? computeRequirementMargin(operator, current, row.target, row.tol)
         : Number.NEGATIVE_INFINITY,
       passed: rowPassed,
       valid: rowValid,
@@ -862,7 +868,8 @@ export async function runMonteCarloTolerance(context: ToleranceRunContext): Prom
   const passedTrials = trials.filter((trial) => trial.valid && trial.passed).length;
   const summaries: MonteCarloRequirementSummary[] = nominal.requirements.map((requirement) => {
     const values = trials.map((trial) => trial.requirementValues[requirement.id]).filter((value): value is number => Number.isFinite(value));
-    const passed = values.filter((value) => computeRequirementViolation(requirement.operator, value, requirement.target, requirement.tolerance) <= 0).length;
+    const scores = rustLimits(Float64Array.from(values), requirement.operator, requirement.target, requirement.tolerance);
+    const passed = values.filter((value, i) => (scores?.violationAt(i) ?? computeRequirementViolation(requirement.operator, value, requirement.target, requirement.tolerance)) <= 0).length;
     return {
       requirementId: requirement.id,
       samples: trials.length,

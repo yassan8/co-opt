@@ -1,3 +1,4 @@
+import { annularPupil } from '../src/shared/spot-sampling';
 /**
  * Ray rendering utilities for optical system visualization
  */
@@ -1121,67 +1122,7 @@ function ensureCenterOffsetIncluded(offsets, rayCount) {
 }
 
 function generateAnnularOffsets(rayCount, maxRadius, ringCount) {
-    try {
-        const rust = getRustRayTracingWasmSync();
-        const rustFn = rust?.generate_annular_offsets_flat;
-        if (typeof rustFn === 'function') {
-            const flat = rustFn(rayCount, maxRadius, ringCount);
-            if (flat && typeof (flat as any).length === 'number') {
-                const offsets = [];
-                for (let i = 0; i + 1 < (flat as any).length; i += 2) {
-                    offsets.push({ offsetU: Number((flat as any)[i]) || 0, offsetV: Number((flat as any)[i + 1]) || 0 });
-                }
-                if (offsets.length > 0) {
-                    return ensureCenterOffsetIncluded(offsets, rayCount);
-                }
-            }
-        }
-    } catch (_) {}
-
-    const offsets = [];
-    if (rayCount <= 0) {
-        return offsets;
-    }
-
-    const safeRingCount = Math.max(1, Math.floor(ringCount));
-    const rings = Math.min(safeRingCount, rayCount);
-
-    const centerRays = Math.min(rayCount, 1);
-    const remainingRays = rayCount - centerRays;
-
-    if (centerRays === 1) {
-        offsets.push({ offsetU: 0, offsetV: 0 });
-    }
-
-    if (remainingRays <= 0) {
-        return offsets;
-    }
-
-    const ringRadii = [];
-    const step = rings > 0 ? maxRadius / rings : maxRadius;
-    for (let r = 1; r <= rings; r++) {
-        ringRadii.push(step * r);
-    }
-
-    let raysLeft = remainingRays;
-    for (let idx = 0; idx < ringRadii.length && raysLeft > 0; idx++) {
-        const radius = ringRadii[idx];
-        const ringsRemaining = ringRadii.length - idx;
-        const raysForThisRing = Math.max(4, Math.floor(raysLeft / ringsRemaining));
-        const angles = raysForThisRing;
-        const angleStep = (2 * Math.PI) / angles;
-        const startAngle = (idx % 2 === 0) ? 0 : angleStep / 2;
-
-        for (let i = 0; i < angles && raysLeft > 0; i++) {
-            const angle = startAngle + i * angleStep;
-            const offsetU = radius * Math.cos(angle);
-            const offsetV = radius * Math.sin(angle);
-            offsets.push({ offsetU, offsetV });
-            raysLeft--;
-        }
-    }
-
-    return offsets;
+    return annularPupil(rayCount, maxRadius, ringCount, getRustRayTracingWasmSync()?.generate_annular_offsets_flat);
 }
 
 function generateCenteredGridOffsets(rayCount, halfExtent) {

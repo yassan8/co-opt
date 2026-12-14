@@ -1606,6 +1606,19 @@ export function relative_illumination(rows_json, wavelength_um, heights, samples
 }
 
 /**
+ * Four operations on evaluated rows. A missing reference or undefined
+ * quotient stays invalid. The editor maps this to its standard FAIL sentinel.
+ * @param {number} op
+ * @param {number} left
+ * @param {number} right
+ * @returns {number}
+ */
+export function requirement_arithmetic(op, left, right) {
+    const ret = wasm.requirement_arithmetic(op, left, right);
+    return ret;
+}
+
+/**
  * @param {Float64Array} steps
  * @param {number} height
  * @param {number} alpha
@@ -1618,6 +1631,64 @@ export function requirement_basis(steps, height, alpha) {
     var v2 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
     wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
     return v2;
+}
+
+/**
+ * Return the selected conjugate focal value, EFL, front and back focal
+ * distances and both principal points. A reversed isolated prescription
+ * respects the actual boundary media when a group ends in glass.
+ * @param {Float64Array} forward
+ * @param {Float64Array} reverse
+ * @param {number} object
+ * @returns {Float64Array}
+ */
+export function requirement_cardinal(forward, reverse, object) {
+    const ptr0 = passArrayF64ToWasm0(forward, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArrayF64ToWasm0(reverse, wasm.__wbindgen_malloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ret = wasm.requirement_cardinal(ptr0, len0, ptr1, len1, object);
+    var v3 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v3;
+}
+
+/**
+ * @param {number} dx
+ * @param {number} dy
+ * @param {number} dz
+ * @returns {number}
+ */
+export function requirement_chief_angle(dx, dy, dz) {
+    const ret = wasm.requirement_chief_angle(dx, dy, dz);
+    return ret;
+}
+
+/**
+ * Worst cell and root mean square across the requested field/wavelength grid.
+ * The first invalid cell takes precedence over every valid cell.
+ * @param {Float64Array} pairs
+ * @param {number} op
+ * @returns {Float64Array}
+ */
+export function requirement_conditions(pairs, op) {
+    const ptr0 = passArrayF64ToWasm0(pairs, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.requirement_conditions(ptr0, len0, op);
+    var v2 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v2;
+}
+
+/**
+ * @param {Float64Array} data
+ * @returns {number}
+ */
+export function requirement_connected_length(data) {
+    const ptr0 = passArrayF64ToWasm0(data, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.requirement_connected_length(ptr0, len0);
+    return ret;
 }
 
 /**
@@ -1644,6 +1715,53 @@ export function requirement_curve(samples, mode, coordinate) {
  * @param {Float64Array} rows
  * @param {number} op
  * @param {number} start
+ * @param {number} maximum
+ * @param {number} height
+ * @param {number} direction
+ * @param {string} surfaces
+ * @returns {number}
+ */
+export function requirement_edge_shapes(rows, op, start, maximum, height, direction, surfaces) {
+    const ptr0 = passArrayF64ToWasm0(rows, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passStringToWasm0(surfaces, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ret = wasm.requirement_edge_shapes(ptr0, len0, op, start, maximum, height, direction, ptr1, len1);
+    return ret;
+}
+
+/**
+ * Field/pupil coordinate and value pairs. SA is the absolute marginal
+ * minus paraxial difference in µm. DIST retains its signed percentage.
+ * @param {Float64Array} data
+ * @param {number} mode
+ * @returns {Float64Array}
+ */
+export function requirement_endpoints(data, mode) {
+    const ptr0 = passArrayF64ToWasm0(data, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.requirement_endpoints(ptr0, len0, mode);
+    var v2 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v2;
+}
+
+/**
+ * @param {Float64Array} frame
+ * @param {number} total
+ * @returns {number}
+ */
+export function requirement_fringe(frame, total) {
+    const ptr0 = passArrayF64ToWasm0(frame, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.requirement_fringe(ptr0, len0, total);
+    return ret;
+}
+
+/**
+ * @param {Float64Array} rows
+ * @param {number} op
+ * @param {number} start
  * @param {number} end
  * @param {boolean} maximum
  * @param {number} height
@@ -1653,6 +1771,34 @@ export function requirement_geometry(rows, op, start, end, maximum, height) {
     const ptr0 = passArrayF64ToWasm0(rows, wasm.__wbindgen_malloc);
     const len0 = WASM_VECTOR_LEN;
     const ret = wasm.requirement_geometry(ptr0, len0, op, start, end, maximum, height);
+    return ret;
+}
+
+/**
+ * @param {Float64Array} values
+ * @param {number} op
+ * @param {number} target
+ * @param {number} tolerance
+ * @param {number} weight
+ * @returns {Float64Array}
+ */
+export function requirement_limits(values, op, target, tolerance, weight) {
+    const ptr0 = passArrayF64ToWasm0(values, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.requirement_limits(ptr0, len0, op, target, tolerance, weight);
+    var v2 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v2;
+}
+
+/**
+ * @param {number} t
+ * @param {number} s
+ * @param {number} axis
+ * @returns {number}
+ */
+export function requirement_mtf(t, s, axis) {
+    const ret = wasm.requirement_mtf(t, s, axis);
     return ret;
 }
 
@@ -1674,6 +1820,83 @@ export function requirement_paraxial(steps, stop, diameter, object, image_gap) {
 }
 
 /**
+ * A calibration interval with an invalid endpoint cannot bridge a missing
+ * measurement. Null heights use NaN on the numeric wire, never zero.
+ * @param {Float64Array} calibration
+ * @param {Float64Array} samples
+ * @param {number} width
+ * @param {number} height
+ * @param {number} gap
+ * @returns {Float64Array}
+ */
+export function requirement_profile(calibration, samples, width, height, gap) {
+    const ptr0 = passArrayF64ToWasm0(calibration, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArrayF64ToWasm0(samples, wasm.__wbindgen_malloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ret = wasm.requirement_profile(ptr0, len0, ptr1, len1, width, height, gap);
+    var v3 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v3;
+}
+
+/**
+ * @param {Float64Array} data
+ * @param {number} frequency
+ * @param {number} axis
+ * @returns {Float64Array}
+ */
+export function requirement_route(data, frequency, axis) {
+    const ptr0 = passArrayF64ToWasm0(data, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.requirement_route(ptr0, len0, frequency, axis);
+    var v2 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v2;
+}
+
+/**
+ * @param {number} opl_a
+ * @param {number} opl_b
+ * @param {number} a
+ * @param {number} b
+ * @returns {Float64Array}
+ */
+export function requirement_route_pair(opl_a, opl_b, a, b) {
+    const ret = wasm.requirement_route_pair(opl_a, opl_b, a, b);
+    var v1 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v1;
+}
+
+/**
+ * @param {Float64Array} values
+ * @returns {number}
+ */
+export function requirement_seidel_sum(values) {
+    const ptr0 = passArrayF64ToWasm0(values, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.requirement_seidel_sum(ptr0, len0);
+    return ret;
+}
+
+/**
+ * @param {Float64Array} xy
+ * @param {number} x
+ * @param {number} y
+ * @param {number} scale
+ * @returns {Float64Array}
+ */
+export function requirement_spot(xy, x, y, scale) {
+    const ptr0 = passArrayF64ToWasm0(xy, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.requirement_spot(ptr0, len0, x, y, scale);
+    var v2 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v2;
+}
+
+/**
  * @param {Float64Array} data
  * @param {number} mode
  * @returns {Float64Array}
@@ -1685,6 +1908,58 @@ export function requirement_statistics(data, mode) {
     var v2 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
     wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
     return v2;
+}
+
+/**
+ * Per line: weight, chief x/y, unit field direction x/y, followed by
+ * (real, imaginary, diffraction limit) for every tangential then sagittal
+ * frequency. Shift each OTF to the same origin before summing.
+ * @param {Float64Array} data
+ * @param {Float64Array} freq
+ * @returns {Float64Array}
+ */
+export function requirement_transfer(data, freq) {
+    const ptr0 = passArrayF64ToWasm0(data, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArrayF64ToWasm0(freq, wasm.__wbindgen_malloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ret = wasm.requirement_transfer(ptr0, len0, ptr1, len1);
+    var v3 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v3;
+}
+
+/**
+ * @param {Float64Array} pairs
+ * @returns {number}
+ */
+export function requirement_weighted_mean(pairs) {
+    const ptr0 = passArrayF64ToWasm0(pairs, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.requirement_weighted_mean(ptr0, len0);
+    return ret;
+}
+
+/**
+ * Options: coefficient number (0 = RSS, no piston/tilt), Noll flag,
+ * MAD multiplier (zero disables), absolute floor in waves, minimum samples,
+ * order safety factor and optional rotational symmetry. Outputs in λ, µm,
+ * retained sample count and OSA coefficients in waves.
+ * @param {Float64Array} grid
+ * @param {number} size
+ * @param {number} wl
+ * @param {Float64Array} options
+ * @returns {Float64Array}
+ */
+export function requirement_zernike(grid, size, wl, options) {
+    const ptr0 = passArrayF64ToWasm0(grid, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArrayF64ToWasm0(options, wasm.__wbindgen_malloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ret = wasm.requirement_zernike(ptr0, len0, size, wl, ptr1, len1);
+    var v3 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v3;
 }
 
 /**

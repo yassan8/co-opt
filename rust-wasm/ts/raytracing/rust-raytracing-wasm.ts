@@ -36,6 +36,24 @@ export type RustRayTracingWasm = {
   intensity_rgba?: typeof import('../../pkg/surface_origins.js').intensity_rgba;
   accumulate_fringe_modes?: typeof import('../../pkg/surface_origins.js').accumulate_fringe_modes;
   requirement_curve?: typeof import('../../pkg/surface_origins.js').requirement_curve;
+  requirement_limits?: typeof import('../../pkg/surface_origins.js').requirement_limits;
+  requirement_conditions?: typeof import('../../pkg/surface_origins.js').requirement_conditions;
+  requirement_arithmetic?: typeof import('../../pkg/surface_origins.js').requirement_arithmetic;
+  requirement_weighted_mean?: typeof import('../../pkg/surface_origins.js').requirement_weighted_mean;
+  requirement_route?: typeof import('../../pkg/surface_origins.js').requirement_route;
+  requirement_route_pair?: typeof import('../../pkg/surface_origins.js').requirement_route_pair;
+  requirement_cardinal?: typeof import('../../pkg/surface_origins.js').requirement_cardinal;
+  requirement_connected_length?: typeof import('../../pkg/surface_origins.js').requirement_connected_length;
+  requirement_fringe?: typeof import('../../pkg/surface_origins.js').requirement_fringe;
+  requirement_profile?: typeof import('../../pkg/surface_origins.js').requirement_profile;
+  requirement_zernike?: typeof import('../../pkg/surface_origins.js').requirement_zernike;
+  requirement_endpoints?: typeof import('../../pkg/surface_origins.js').requirement_endpoints;
+  requirement_chief_angle?: typeof import('../../pkg/surface_origins.js').requirement_chief_angle;
+  requirement_spot?: typeof import('../../pkg/surface_origins.js').requirement_spot;
+  requirement_seidel_sum?: typeof import('../../pkg/surface_origins.js').requirement_seidel_sum;
+  requirement_transfer?: typeof import('../../pkg/surface_origins.js').requirement_transfer;
+  requirement_mtf?: typeof import('../../pkg/surface_origins.js').requirement_mtf;
+  requirement_edge_shapes?: typeof import('../../pkg/surface_origins.js').requirement_edge_shapes;
   requirement_statistics?: typeof import('../../pkg/surface_origins.js').requirement_statistics;
   intersect_aspheric_rt10: (ray: Float64Array, params: Float64Array, modeOdd: number, maxIter: number, tol: number) => number;
   intersect_aspheric_rt10_batch: (rays: Float64Array, rayCount: number, params: Float64Array, modeOdd: number, maxIter: number, tol: number) => Float64Array;
@@ -586,6 +604,24 @@ export async function preloadRustRayTracingWasm(): Promise<RustRayTracingWasm | 
           intensity_rgba: mod.intensity_rgba,
           accumulate_fringe_modes: mod.accumulate_fringe_modes,
           requirement_curve: mod.requirement_curve,
+          requirement_limits: mod.requirement_limits,
+          requirement_conditions: mod.requirement_conditions,
+          requirement_arithmetic: mod.requirement_arithmetic,
+          requirement_weighted_mean: mod.requirement_weighted_mean,
+          requirement_route: mod.requirement_route,
+          requirement_route_pair: mod.requirement_route_pair,
+          requirement_cardinal: mod.requirement_cardinal,
+          requirement_connected_length: mod.requirement_connected_length,
+          requirement_fringe: mod.requirement_fringe,
+          requirement_profile: mod.requirement_profile,
+          requirement_zernike: mod.requirement_zernike,
+          requirement_endpoints: mod.requirement_endpoints,
+          requirement_chief_angle: mod.requirement_chief_angle,
+          requirement_spot: mod.requirement_spot,
+          requirement_seidel_sum: mod.requirement_seidel_sum,
+          requirement_transfer: mod.requirement_transfer,
+          requirement_mtf: mod.requirement_mtf,
+          requirement_edge_shapes: mod.requirement_edge_shapes,
           requirement_statistics: mod.requirement_statistics,
           trace_ray_batch_spot_metrics_cached: mod.trace_ray_batch_spot_metrics_cached,
           trace_spot_metric_jobs_cached: mod.trace_spot_metric_jobs_cached,

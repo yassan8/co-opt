@@ -1,3 +1,4 @@
+import { requirementWasm, usedRequirementKernel, rustMtf } from '../rust-wasm/ts/requirement-kernels';
 import { getRefractiveIndex } from '../raytracing/core/ray-paraxial.ts';
 import { preloadRustRayTracingWasm } from '../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
 export type MtfModel = 'diffraction' | 'geometric';
@@ -47,6 +48,27 @@ export function mtfSpectrum(source: Row[], choice: number | 'all'): SpectralLine
 }
 // Shift each complex OTF from its own chief image point to the same detector coordinates.
 export function combineTransfer(parts: MonoTransfer[], lines: SpectralLine[], frequencies: number[]) {
+    const run = requirementWasm()?.requirement_transfer;
+    const n = frequencies.length;
+    if (run && n && parts.length === lines.length && parts.length) {
+        const stride = 5 + n*6;
+        const data = new Float64Array(parts.length * stride);
+        parts.forEach((part,j) => {
+            let k = j * stride;
+            data.set([lines[j].weight, part.chief[0], part.chief[1], part.direction[0], part.direction[1]], k);
+            k += 5;
+            for (const axis of part.axes) for (let i=0; i<n; i++) {
+                data[k++] = axis.real[i]; data[k++] = axis.imag[i]; data[k++] = axis.ideal[i];
+            }
+        });
+        const out = run(data, Float64Array.from(frequencies));
+        if (out.length !== 4*n) throw new Error('Invalid spectral transfer samples');
+        usedRequirementKernel('transfer');
+        return [0, 1].map(axis => ({
+            mtf: frequencies.map((_, i) => out[2*(axis*n+i)]),
+            ideal: frequencies.map((_, i) => out[2*(axis*n+i)+1]),
+        }));
+    }
     const weight = lines.reduce((sum, line) => sum + line.weight, 0);
     const origin = parts[0].chief;
     return [0, 1].map(axisIndex => {
@@ -178,5 +200,7 @@ export function operandTransferRequest(operand: Row, rows: Row[], source: Row[],
 }
 export function operandMtfValue(operand: Row, m: number, s: number) {
     const type = String(operand.operand).toUpperCase() === 'MTF' ? String(operand.param3 ?? '').toUpperCase().replace(/^GEOMETRIC-/, '') : String(operand.operand).toUpperCase();
+    const rust = rustMtf(type, m, s);
+    if (rust !== null) return rust;
     return type === 'MTFT' ? m : type === 'MTFS' ? s : (s + m) / 2;
 }

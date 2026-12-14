@@ -13,7 +13,7 @@ use crate::commands::analysis::{
     compute_paraxial_metrics, run_native_seidel, NativeSeidelRequest, ParaxialMetrics,
 };
 use crate::commands::optics::{
-    aspheric_sag, compute_finite_opd_grid_rms_waves, compute_native_chief_ray_angle_deg,
+    compute_finite_opd_grid_rms_waves, compute_native_chief_ray_angle_deg,
     compute_native_transverse_rms_batch, reduce_native_transverse_rms_stats, run_native_opd_map,
     run_native_spherical_aberration, run_native_spot_raytrace, run_native_transverse_rms_um,
     NativeOpdMapRequest, NativeSphericalAberrationPoint, NativeSphericalAberrationRequest,
@@ -2980,7 +2980,7 @@ fn evaluate_operand_value(
         "PP1" => native_principal_point_for_range(rows, source_rows, object_rows, req, "pp1"),
         "PP2" => native_principal_point_for_range(rows, source_rows, object_rows, req, "pp2"),
 
-        // ── Edge thickness: thickness - sag_front - sag_back (TS parity) ──
+        // Signed sag on both faces, including cemented interfaces.
         "EDGE" => evaluate_edge_thickness(rows, req),
 
         "SPOT_SIZE_ANNULAR" => native_spot_size_um(rows, source_rows, object_rows, req, "annular"),
@@ -3002,62 +3002,34 @@ fn evaluate_operand_value(
         "TOT_TCA" => native_seidel_operand(rows, source_rows, object_rows, req, "tca"),
 
         // Operands that TS returns 0 for
-        "REAY" | "RSCE" | "TRAC" | "DIST" => Some(0.0),
+        "REAY" | "RSCE" | "TRAC" => Some(0.0),
 
         _ => None,
     }
 }
 
-/// Edge thickness = center_thickness - sag_front + sag_back
-/// Mirrors the TS EDGE implementation in merit-function-editor.ts.
+// EDGE uses the displayed 1-based row position. The selected element may be
+// part of a cemented doublet, so a glass/glass surface also contributes sag.
 fn evaluate_edge_thickness(rows: &[Value], req: &RequirementSpec) -> Option<f64> {
-    let (surf_idx, obj) = resolve_surface_row_by_param1(rows, &req.param1)?;
-
-    let thickness = parse_number(obj.get("thickness")?)?;
-    if !thickness.is_finite() {
-        return None;
-    }
-
-    let dir = req.param3.trim().to_ascii_lowercase();
-
-    // Height: param2 or fallback to semidia
-    let mut height = parse_number_from_str(&req.param2).unwrap_or(0.0);
-    if !height.is_finite() || height <= 0.0 {
-        height = obj
-            .get("semidia")
-            .and_then(parse_number)
-            .filter(|v| v.is_finite() && *v > 0.0)
-            .unwrap_or(10.0);
-    }
-
-    let sag_front = compute_surface_sag(obj, height, &dir);
-
-    // Sag of next surface (back side of the same lens)
-    let mut sag_back = 0.0;
-    let next_idx = surf_idx + 1;
-    if next_idx < rows.len() {
-        if let Some(next_obj) = rows[next_idx].as_object() {
-            let next_material = next_obj
-                .get("material")
-                .and_then(|v| match v {
-                    Value::String(s) => Some(s.as_str()),
-                    _ => None,
-                })
-                .unwrap_or("")
-                .trim()
-                .to_lowercase();
-            if next_material == "air" {
-                sag_back = compute_surface_sag(next_obj, height, &dir);
-            }
-        }
-    }
-
-    let edge = thickness - sag_front + sag_back;
-    if edge.is_finite() {
-        Some(edge)
-    } else {
-        None
-    }
+    let i = parse_usize_str(&req.param1)?.checked_sub(1)?;
+    let front = rows.get(i)?;
+    let thickness = parse_number(front.get("thickness")?)?;
+    let height = parse_number_from_str(&req.param2)
+        .filter(|v| v.is_finite() && *v > 0.)
+        .or_else(|| front.get("semidia").and_then(parse_number).filter(|v| v.is_finite() && *v > 0.))
+        .unwrap_or(10.);
+    let direction = match req.param3.trim().to_ascii_lowercase().as_str() {
+        "x" => 1,
+        "y" => 2,
+        _ => 0,
+    };
+    let sag = |r: &Value| surface_origins::edge_surface_sag(r, height, direction);
+    let back = rows.get(i + 1)
+        .filter(|r| !is_gap_optical_row(r) && !is_coord_trans_optical_row(r))
+        .filter(|r| !r.get("object type").and_then(Value::as_str).is_some_and(|v| v.eq_ignore_ascii_case("image")))
+        .map(sag).unwrap_or(0.);
+    let value = thickness - sag(front) + back;
+    value.is_finite().then_some(value)
 }
 
 fn evaluate_surface_distance(
@@ -3178,78 +3150,6 @@ fn read_requirement_gap_thickness(rows: &[Value], row_index: usize) -> Option<f6
     direct_thickness.filter(|value| value.is_finite())
 }
 
-/// Compute aspheric sag at given height for a surface row.
-fn compute_surface_sag(obj: &serde_json::Map<String, Value>, height: f64, direction: &str) -> f64 {
-    let surf_type = obj
-        .get("surfType")
-        .or_else(|| obj.get("type"))
-        .and_then(|v| match v {
-            Value::String(s) => Some(s.as_str()),
-            _ => None,
-        })
-        .unwrap_or("")
-        .trim()
-        .to_lowercase();
-
-    // TS parity for EDGE on toric surfaces: respect param3 (x/y/radial)
-    if surf_type == "toric" {
-        let radius_x = parse_radius_allow_inf(obj.get("radiusX"));
-        let radius_y = parse_radius_allow_inf(obj.get("radiusY"))
-            .or_else(|| parse_radius_allow_inf(obj.get("radius")));
-        let conic = obj.get("conic").and_then(parse_number).unwrap_or(0.0);
-        let axis_deg = obj.get("axis").and_then(parse_number).unwrap_or(0.0);
-
-        if let (Some(rx), Some(ry)) = (radius_x, radius_y) {
-            let (x, y) = if direction == "x" {
-                (height, 0.0)
-            } else if direction == "y" {
-                (0.0, height)
-            } else {
-                (height, 0.0)
-            };
-            let sx = toric_surface_sag(x, y, rx, ry, conic, axis_deg);
-            if direction == "x" || direction == "y" {
-                return if sx.is_finite() { sx } else { 0.0 };
-            }
-            // Radial (blank/other): average x/y meridians, matching TS behavior.
-            let sy = toric_surface_sag(0.0, height, rx, ry, conic, axis_deg);
-            let avg = if sx.is_finite() && sy.is_finite() {
-                0.5 * (sx + sy)
-            } else if sx.is_finite() {
-                sx
-            } else if sy.is_finite() {
-                sy
-            } else {
-                0.0
-            };
-            return avg;
-        }
-    }
-
-    let radius_raw = obj.get("radius").and_then(parse_number);
-    let radius = match radius_raw {
-        Some(r) if r.is_finite() && r.abs() > 1e-12 => r,
-        _ => f64::INFINITY, // flat base
-    };
-    let conic = obj.get("conic").and_then(parse_number).unwrap_or(0.0);
-    let mut coefs = [0.0_f64; 10];
-    for i in 0..10 {
-        let key = format!("coef{}", i + 1);
-        coefs[i] = obj.get(&key).and_then(parse_number).unwrap_or(0.0);
-    }
-    let mode_odd = surf_type.contains("odd");
-
-    let extra = if obj.contains_key("coef0") || obj.contains_key("higherEven") || obj.contains_key("higherOdd") {
-        super::optics::asphere_polynomial::terms(&Value::Object(obj.clone()))
-    } else { Vec::new() };
-    let sag = aspheric_sag(height, radius, conic, &coefs, mode_odd)
-        + super::optics::asphere_polynomial::polynomial(height, &extra, false);
-    if sag.is_finite() {
-        sag
-    } else {
-        0.0
-    }
-}
 
 fn native_seidel_operand(
     rows: &[Value],
@@ -4782,65 +4682,6 @@ fn resolve_surface_row_by_param1<'a>(
     None
 }
 
-fn parse_radius_allow_inf(v: Option<&Value>) -> Option<f64> {
-    let val = v?;
-    if let Some(n) = parse_number(val) {
-        if n.is_finite() {
-            if n.abs() < 1.0e-12 {
-                return Some(f64::INFINITY);
-            }
-            return Some(n);
-        }
-    }
-    if let Value::String(s) = val {
-        let t = s.trim().to_ascii_uppercase();
-        if t == "INF" || t == "INFINITY" {
-            return Some(f64::INFINITY);
-        }
-    }
-    None
-}
-
-fn toric_surface_sag(
-    x: f64,
-    y: f64,
-    radius_x: f64,
-    radius_y: f64,
-    conic: f64,
-    axis_deg: f64,
-) -> f64 {
-    let axis = axis_deg.to_radians();
-    let cos_a = axis.cos();
-    let sin_a = axis.sin();
-    let x_rot = x * cos_a + y * sin_a;
-    let y_rot = -x * sin_a + y * cos_a;
-
-    let sag_axis = |u: f64, r: f64| -> Option<f64> {
-        if !r.is_finite() {
-            return Some(0.0);
-        }
-        if r.abs() < 1.0e-12 {
-            return Some(0.0);
-        }
-        let abs_r = r.abs();
-        let u2 = u * u;
-        let disc = 1.0 - (1.0 + conic) * u2 / (abs_r * abs_r);
-        if !disc.is_finite() || disc < 0.0 {
-            return None;
-        }
-        let sag_abs = u2 / (abs_r * (1.0 + disc.sqrt()));
-        Some(if r > 0.0 { sag_abs } else { -sag_abs })
-    };
-
-    let sx = sag_axis(x_rot, radius_x).unwrap_or(0.0);
-    let sy = sag_axis(y_rot, radius_y).unwrap_or(0.0);
-    let s = sx + sy;
-    if s.is_finite() {
-        s
-    } else {
-        0.0
-    }
-}
 
 fn collect_ta_stats(series_list: &[NativeTransverseAberrationSeries]) -> (f64, usize) {
     let mut sum_sq_mm = 0.0_f64;

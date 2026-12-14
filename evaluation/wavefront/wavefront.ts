@@ -10,6 +10,7 @@
  * このファイルは `eva-wavefront-plot.js` などの描画スクリプトから import して使用される。
  */
 
+import { yieldAnalysis } from '../../src/shared/analysis-task.ts';
 import { traceRay, traceRayHitPoint, traceRayHitPointBatch, traceRayEvalBatchSummary, calculateSurfaceOrigins } from '../../raytracing/core/ray-tracing.ts';
 import { calculateExitPupilDiameter, getRefractiveIndex as getCatalogRefractiveIndex } from '../../raytracing/core/ray-paraxial.ts';
 import { findFiniteSystemChiefRayDirection } from '../../raytracing/generation/gen-ray-cross-finite.ts';
@@ -6751,7 +6752,7 @@ export class WavefrontAberrationAnalyzer {
             // ignore
         }
 
-        await new Promise(resolve => setTimeout(resolve, 0));
+        await yieldAnalysis();
     }
 
     /**

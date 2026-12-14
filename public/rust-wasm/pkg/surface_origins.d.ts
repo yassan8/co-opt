@@ -274,7 +274,30 @@ export function register_trace_system_metadata_with_rows_json(optical_rows_json:
 
 export function relative_illumination(rows_json: string, wavelength_um: number, heights: Float64Array, samples: number, step: number): Float64Array;
 
+/**
+ * Four operations on evaluated rows. A missing reference or undefined
+ * quotient stays invalid. The editor maps this to its standard FAIL sentinel.
+ */
+export function requirement_arithmetic(op: number, left: number, right: number): number;
+
 export function requirement_basis(steps: Float64Array, height: number, alpha: number): Float64Array;
+
+/**
+ * Return the selected conjugate focal value, EFL, front and back focal
+ * distances and both principal points. A reversed isolated prescription
+ * respects the actual boundary media when a group ends in glass.
+ */
+export function requirement_cardinal(forward: Float64Array, reverse: Float64Array, object: number): Float64Array;
+
+export function requirement_chief_angle(dx: number, dy: number, dz: number): number;
+
+/**
+ * Worst cell and root mean square across the requested field/wavelength grid.
+ * The first invalid cell takes precedence over every valid cell.
+ */
+export function requirement_conditions(pairs: Float64Array, op: number): Float64Array;
+
+export function requirement_connected_length(data: Float64Array): number;
 
 /**
  * 0 spherical, 1 meridional field curvature, 2 sagittal field curvature,
@@ -285,11 +308,56 @@ export function requirement_basis(steps: Float64Array, height: number, alpha: nu
  */
 export function requirement_curve(samples: Float64Array, mode: number, coordinate: number): Float64Array;
 
+export function requirement_edge_shapes(rows: Float64Array, op: number, start: number, maximum: number, height: number, direction: number, surfaces: string): number;
+
+/**
+ * Field/pupil coordinate and value pairs. SA is the absolute marginal
+ * minus paraxial difference in µm. DIST retains its signed percentage.
+ */
+export function requirement_endpoints(data: Float64Array, mode: number): Float64Array;
+
+export function requirement_fringe(frame: Float64Array, total: number): number;
+
 export function requirement_geometry(rows: Float64Array, op: number, start: number, end: number, maximum: boolean, height: number): number;
+
+export function requirement_limits(values: Float64Array, op: number, target: number, tolerance: number, weight: number): Float64Array;
+
+export function requirement_mtf(t: number, s: number, axis: number): number;
 
 export function requirement_paraxial(steps: Float64Array, stop: number, diameter: number, object: number, image_gap: number): Float64Array;
 
+/**
+ * A calibration interval with an invalid endpoint cannot bridge a missing
+ * measurement. Null heights use NaN on the numeric wire, never zero.
+ */
+export function requirement_profile(calibration: Float64Array, samples: Float64Array, width: number, height: number, gap: number): Float64Array;
+
+export function requirement_route(data: Float64Array, frequency: number, axis: number): Float64Array;
+
+export function requirement_route_pair(opl_a: number, opl_b: number, a: number, b: number): Float64Array;
+
+export function requirement_seidel_sum(values: Float64Array): number;
+
+export function requirement_spot(xy: Float64Array, x: number, y: number, scale: number): Float64Array;
+
 export function requirement_statistics(data: Float64Array, mode: number): Float64Array;
+
+/**
+ * Per line: weight, chief x/y, unit field direction x/y, followed by
+ * (real, imaginary, diffraction limit) for every tangential then sagittal
+ * frequency. Shift each OTF to the same origin before summing.
+ */
+export function requirement_transfer(data: Float64Array, freq: Float64Array): Float64Array;
+
+export function requirement_weighted_mean(pairs: Float64Array): number;
+
+/**
+ * Options: coefficient number (0 = RSS, no piston/tilt), Noll flag,
+ * MAD multiplier (zero disables), absolute floor in waves, minimum samples,
+ * order safety factor and optional rotational symmetry. Outputs in λ, µm,
+ * retained sample count and OSA coefficients in waves.
+ */
+export function requirement_zernike(grid: Float64Array, size: number, wl: number, options: Float64Array): Float64Array;
 
 export function run_native_chief_ray_angle_wasm_json(req_json: string): any;
 
@@ -573,11 +641,29 @@ export interface InitOutput {
     readonly register_trace_system_metadata: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => number;
     readonly register_trace_system_metadata_with_rows_json: (a: number, b: number, c: number, d: number) => [number, number, number];
     readonly relative_illumination: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number, number];
+    readonly requirement_arithmetic: (a: number, b: number, c: number) => number;
     readonly requirement_basis: (a: number, b: number, c: number, d: number) => [number, number];
+    readonly requirement_cardinal: (a: number, b: number, c: number, d: number, e: number) => [number, number];
+    readonly requirement_chief_angle: (a: number, b: number, c: number) => number;
+    readonly requirement_conditions: (a: number, b: number, c: number) => [number, number];
+    readonly requirement_connected_length: (a: number, b: number) => number;
     readonly requirement_curve: (a: number, b: number, c: number, d: number) => [number, number];
+    readonly requirement_edge_shapes: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => number;
+    readonly requirement_endpoints: (a: number, b: number, c: number) => [number, number];
+    readonly requirement_fringe: (a: number, b: number, c: number) => number;
     readonly requirement_geometry: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
+    readonly requirement_limits: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
+    readonly requirement_mtf: (a: number, b: number, c: number) => number;
     readonly requirement_paraxial: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
+    readonly requirement_profile: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
+    readonly requirement_route: (a: number, b: number, c: number, d: number) => [number, number];
+    readonly requirement_route_pair: (a: number, b: number, c: number, d: number) => [number, number];
+    readonly requirement_seidel_sum: (a: number, b: number) => number;
+    readonly requirement_spot: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly requirement_statistics: (a: number, b: number, c: number) => [number, number];
+    readonly requirement_transfer: (a: number, b: number, c: number, d: number) => [number, number];
+    readonly requirement_weighted_mean: (a: number, b: number) => number;
+    readonly requirement_zernike: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly run_native_chief_ray_angle_wasm_json: (a: number, b: number) => [number, number, number];
     readonly run_native_distortion_wasm_json: (a: number, b: number) => [number, number, number];
     readonly run_native_mtf_from_psf_wasm_json: (a: number, b: number) => [number, number, number];

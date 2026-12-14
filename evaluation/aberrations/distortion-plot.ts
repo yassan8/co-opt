@@ -1,3 +1,4 @@
+import { yieldAnalysis } from '../../src/shared/analysis-task.ts';
 import { wavelengthColor as getWavelengthColor } from '../../src/shared/spectral-color.ts';
 // eva-distortion-plot.js
 // Plotting utilities for distortion using OpticsChart.
@@ -464,7 +465,7 @@ export async function plotGridDistortion(data, targetDivId = 'distortion-grid', 
     });
 
     if ((i + 1) % 10 === 0) {
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await yieldAnalysis();
     }
   }
 
@@ -488,7 +489,7 @@ export async function plotGridDistortion(data, targetDivId = 'distortion-grid', 
     });
 
     if ((j + 1) % 10 === 0) {
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await yieldAnalysis();
     }
   }
 
@@ -573,7 +574,7 @@ export async function plotGridDistortion(data, targetDivId = 'distortion-grid', 
     reportProgress(pct, `Grid distortion: ${i + 1}/${totalPoints}`);
 
     if ((i + 1) % 50 === 0) {
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await yieldAnalysis();
     }
   }
 

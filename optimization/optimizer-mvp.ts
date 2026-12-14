@@ -49,13 +49,15 @@ import {
   solveQpSubproblemUnconstrainedWasm
 } from '../rust-wasm/ts/optimization/optimizer-wasm-bridge.ts';
 import { hasOpticalHost } from '../src/desktop/ipc/optical-invoke.ts';
-import { primaryMetricKeys, dimensionOperations } from '../rust-wasm/ts/requirement-kernels.ts';
+import { rustScore, primaryMetricKeys, dimensionOperations } from '../rust-wasm/ts/requirement-kernels.ts';
 import { OptimizerSpotPool } from './optimizer-spot-pool.ts';
 import { spotJacobian } from './spot-jacobian.ts';
 import { runOptimizerSpotKernel } from '../src/desktop/ipc/client.ts';
 import { opticalWorkersEnabled } from '../src/shared/optical-worker-mode.ts';
 import { evaluateOptimizerCandidates, evaluateOptimizerCandidatesMultiScenario, runMtfBatchViaWasm, runMtfBatchViaWasmWorkerPool, runNativeOptimizerMtfBatch, runOptimizerStep, requestOptimizerStop, dropOptimizerSession, clearOptimizerStop } from '../src/desktop/ipc/client.ts';
 import { expandConditions } from '../ui/editors/requirement-scope.ts';
+import { postUiTask as yieldViaMessageChannel } from '../src/shared/analysis-task.ts';
+import { referencePass } from './requirement-references.ts';
 import { loadOptimizeRayGridSize, optimizeRayCountFromGridSize } from '../ui/optimization-settings-storage.ts';
 import {
   adaptiveSpotIterationsUntilNextTransition,
@@ -605,7 +607,7 @@ const NATIVE_OPTIMIZER_REQUIREMENT_OPERANDS = new Set([
     'SPOT_SIZE_ANNULAR', 'SPOT_SIZE_RECT', 'SPOT_SIZE_CURRENT',
     'TA_RMS_UM',
     'TOT3_SPH', 'TOT3_COMA', 'TOT3_ASTI', 'TOT3_FCUR', 'TOT3_DIST', 'TOT_LCA', 'TOT_TCA',
-    'REAY', 'RSCE', 'TRAC', 'DIST'
+  'REAY', 'RSCE', 'TRAC'
 ]);
 
 function isNativeOptimizerRequirementOperand(operand) {
@@ -2855,19 +2857,7 @@ function addOptimizerProfileSectionMs(name, elapsedMs) {
   }
 }
 
-// Yield via MessageChannel.postMessage — not subject to Chrome's background/low-power
-// timer throttling (unlike setTimeout which can be delayed to 1000ms+ in background tabs).
-function yieldViaMessageChannel(callback: () => void): void {
-  try {
-    const ch = new MessageChannel();
-    ch.port1.onmessage = () => { ch.port1.close(); callback(); };
-    ch.port2.postMessage(null);
-    ch.port2.close();
-  } catch (_) {
-    // Fallback if MessageChannel is unavailable
-    setTimeout(callback, 0);
-  }
-}
+
 
 let __cooptLastOptimizerUiYieldAt = 0;
 const COOPT_OPTIMIZER_UI_YIELD_MIN_INTERVAL_MS = 32;
@@ -3782,6 +3772,8 @@ function computeViolationAmount(op, current, target, tol) {
   const z = Math.max(0, toFiniteNumber(tol, 0));
   if (!Number.isFinite(c) || !Number.isFinite(t)) return NaN;
 
+  const computed = rustScore(c, op, t, z);
+  if (computed) return computed.amount;
   if (op === '<=') return Math.max(0, c - (t + z));
   if (op === '>=') return Math.max(0, (t - z) - c);
   // '='
@@ -3948,6 +3940,7 @@ function evaluateRequirementsAllScenarios({
   const softViolations = [];
 
   const evalOnce = (scenarioId, scenarioWeight) => {
+    const refs = referencePass(rows);
     for (const r of rows) {
       if (!r || !r.enabled) continue;
       if (!r.operand) continue;
@@ -3969,7 +3962,9 @@ function evaluateRequirementsAllScenarios({
         weight: r.weight
       };
 
+      refs?.bind(r, opObj, scenarioId);
       const evaluated = computeAmountOrPenalty(r.op, editor.calculateOperandValue(opObj), r.target, r.tol);
+      refs?.record(r, scenarioId, evaluated.current, evaluated.ok ? evaluated.amount : null);
       const current = evaluated.current;
       const amount = evaluated.amount;
       if (!Number.isFinite(amount) || amount <= 0) continue;
@@ -4092,6 +4087,7 @@ function evaluateRequirementsAllConfigsAllScenarios({
   const requirementSnapshotsById = new Map();
   const byCondition = new Map<string, number>();
   const rmsById = new Map<string, { sum: number; count: number; failed: boolean }>();
+  const refs = referencePass(rows);
 
   try {
     for (const it of items) {
@@ -4120,6 +4116,7 @@ function evaluateRequirementsAllConfigsAllScenarios({
         target: r.target,
         weight: r.weight
       };
+      refs?.bind(r, opObj, it.scenarioId);
 
       const opCacheKey = [
         String(cfgId),
@@ -4143,6 +4140,7 @@ function evaluateRequirementsAllConfigsAllScenarios({
       }
 
       const evaluated = computeAmountOrPenalty(r.op, rawValue, r.target, r.tol);
+      refs?.record(r, it.scenarioId, evaluated.current, evaluated.ok ? evaluated.amount : null);
       const current = evaluated.current;
       const amount = evaluated.amount;
       try {
@@ -7653,6 +7651,7 @@ export async function runOptimizationMVP(options = {}) {
       let __prevRuntimeCache = null;
 
       const itemsArr = Array.isArray(residualItemsForLM) ? residualItemsForLM : [];
+      const refs = referencePass(expandedRequirements);
       try {
         try {
           __prevRuntimeCache = (editor && editor._runtimeCache !== undefined) ? editor._runtimeCache : null;
@@ -7726,6 +7725,7 @@ export async function runOptimizationMVP(options = {}) {
           target: r?.target,
           weight: r?.weight
         };
+        refs?.bind(r, opObj, sid);
 
         const opCacheKey = [
           String(cfgId),
@@ -7753,6 +7753,7 @@ export async function runOptimizationMVP(options = {}) {
         }
 
         const evaluated = computeAmountOrPenalty(r?.op, rawValue, r?.target, r?.tol);
+        refs?.record(r, sid, evaluated.current, evaluated.ok ? evaluated.amount : null);
         const current = evaluated.current;
         let residualVal = 0;
         const amount = evaluated.amount;
@@ -9361,7 +9362,8 @@ export async function runOptimizationMVP(options = {}) {
       const kktPriorityOperandTopK = Number.isFinite(Number(opts?.kktPriorityOperandTopK))
         ? Math.max(1, Math.floor(Number(opts.kktPriorityOperandTopK)))
         : 12;
-      const kktNeighborOperandCacheEnabled = opts?.kktNeighborOperandCache !== false;
+      const hasArithmetic = expandedRequirements.some(r => r.operand === 'REQMATH');
+      const kktNeighborOperandCacheEnabled = !hasArithmetic && opts?.kktNeighborOperandCache !== false;
       const kktNeighborOperandCacheMax = Number.isFinite(Number(opts?.kktNeighborOperandCacheMax))
         ? Math.max(64, Math.floor(Number(opts.kktNeighborOperandCacheMax)))
         : 2048;
@@ -9749,7 +9751,8 @@ export async function runOptimizationMVP(options = {}) {
             else setDesignVariableValue(activeCfg, varId, newVal);
           }
 
-          const items = evalPolicy?.constraintsOnly
+          const refs = hasArithmetic ? referencePass(expandedRequirements) : null;
+          const items = evalPolicy?.constraintsOnly && !refs
             ? residualItems.filter(it => isRequirementLimit(it.req)) : residualItems;
           const worstContributionByRequirement = new Map<string, number>();
           const operandValueCache = seededOperandValues instanceof Map
@@ -9850,6 +9853,7 @@ export async function runOptimizationMVP(options = {}) {
               target: r.target,
               weight: r.weight
             };
+            refs?.bind(r, opObj, it.scenarioId);
 
             const opCacheKey = optimizerOperandCacheKey(it);
             const canUseNeighborCache = kktNeighborOperandCacheEnabled
@@ -9867,6 +9871,11 @@ export async function runOptimizationMVP(options = {}) {
                   ? await editor.calculateOperandValueAsync(opObj)
                   : editor.calculateOperandValue(opObj);
             const s = sanitizeOperandCurrentForScore(currentRaw);
+            if (refs) {
+              refs.record(r, it.scenarioId, s.current,
+                s.ok ? computeViolationAmount(r.op, s.current, r.target, r.tol) : null);
+              if (evalPolicy?.constraintsOnly && !isRequirementLimit(r)) continue;
+            }
             const requirementKey = conditionKey(r, cfgId);
             if (!s.ok || !Number.isFinite(s.current)) {
               const penalty = __INVALID_OPERAND_PENALTY_AMOUNT;
@@ -9892,9 +9901,10 @@ export async function runOptimizationMVP(options = {}) {
             }
             const target = toFiniteNumber(r.target, 0);
             const tol = Math.max(0, toFiniteNumber(r.tol, 0));
-            const amount = computeViolationAmount(r.op, current, target, tol);
+            const score = rustScore(current, r.op, target, tol, w);
+            const amount = score?.amount ?? computeViolationAmount(r.op, current, target, tol);
             const violationAmount = Number.isFinite(amount) ? Math.max(0, amount) : __INVALID_OPERAND_PENALTY_AMOUNT;
-            const contribution = w * violationAmount;
+            const contribution = score?.contribution ?? w * violationAmount;
             worstContributionByRequirement.set(
               requirementKey,
               Math.max(worstContributionByRequirement.get(requirementKey) || 0, contribution)
@@ -9904,14 +9914,14 @@ export async function runOptimizationMVP(options = {}) {
               Math.max(Number(kktOperandPriorityScores.get(opCacheKey)) || 0, contribution)
             );
             const scale = Math.max(1, Math.abs(tol));
-            const weightedResidual = Math.sqrt(w) * (violationAmount / scale);
+            const weightedResidual = score?.residual ?? Math.sqrt(w) * (violationAmount / scale);
             objective += weightedResidual * weightedResidual;
             residuals.push(weightedResidual);
 
             // Keep every scoped inequality explicit even though the objective
             // uses the UI's worst scoped value once per Requirement row.
             if (isRequirementLimit(r)) {
-              for (const limit of requirementConstraintResiduals(r.op, current, target, tol)) {
+              for (const limit of score?.constraints ?? requirementConstraintResiduals(r.op, current, target, tol)) {
                 constraints.push(Math.sqrt(w) * limit);
               }
             }
@@ -10644,22 +10654,23 @@ export async function runOptimizationMVP(options = {}) {
             : Number.NaN;
           const target = toFiniteNumber(requirement.target, 0);
           const tolerance = Math.max(0, toFiniteNumber(requirement.tol, 0));
+          const score = rustScore(current, requirement.op, target, tolerance, weight);
           const violationAmount = Number.isFinite(current)
-            ? Math.max(0, computeViolationAmount(requirement.op, current, target, tolerance))
+            ? score?.amount ?? Math.max(0, computeViolationAmount(requirement.op, current, target, tolerance))
             : __INVALID_OPERAND_PENALTY_AMOUNT;
           const requirementKey = conditionKey(requirement, item.configId);
-          const contribution = weight * violationAmount;
+          const contribution = score?.contribution ?? weight * violationAmount;
           worstContributionByRequirement.set(
             requirementKey,
             Math.max(worstContributionByRequirement.get(requirementKey) || 0, contribution),
           );
           const scale = Math.max(1, Math.abs(tolerance));
-          const weightedResidual = Math.sqrt(weight) * (violationAmount / scale);
+          const weightedResidual = score?.residual ?? Math.sqrt(weight) * (violationAmount / scale);
           objective += weightedResidual * weightedResidual;
           residuals.push(weightedResidual);
 
           if (isRequirementLimit(requirement)) {
-            for (const limit of requirementConstraintResiduals(requirement.op, current, target, tolerance)) {
+            for (const limit of score?.constraints ?? requirementConstraintResiduals(requirement.op, current, target, tolerance)) {
               constraints.push(Number.isFinite(limit) ? Math.sqrt(weight) * limit : __INVALID_OPERAND_PENALTY_AMOUNT);
             }
           }

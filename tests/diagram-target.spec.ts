@@ -41,22 +41,24 @@ test('real-ray diagram targets keep signed results, field, wavelength and coordi
   await coordinate.fill('0.8');
   await expect(chart.locator('output')).toContainText('-323.861');
   await metric.selectOption('COMA_AT');
-  await expect(chart.locator('output')).toContainText('-64.058');
+  await expect(chart.locator('output')).toContainText('-36.651');
   await coordinate.fill('0.8');
+  await expect(chart.locator('output')).toContainText('-98.5668');
+  await coordinate.fill('1');
   await expect(ok).toBeDisabled();
   await expect(chart.getByRole('status').last()).toContainText('光線データがありません');
   await coordinate.fill('0.5');
   await chart.locator('input').nth(1).fill('-62');
   await ok.click();
   const requirements=()=>page.evaluate(()=>window.systemRequirementsEditor.getData());
-  await expect.poll(async()=>Number((await requirements())[0]?.current)).toBeCloseTo(-64.0582,3);
+  await expect.poll(async()=>Number((await requirements())[0]?.current)).toBeCloseTo(-36.6511,3);
   await open.click();
   await metric.selectOption('AST_AT');
   await coordinate.fill('0.8');
   await expect(chart.locator('output')).toContainText('345.102');
   await chart.locator('input').nth(1).fill('100');
   await ok.click();
-  await expect.poll(async()=>Number((await requirements())[1]?.current)).toBeCloseTo(345.10162724,6);
+  await expect.poll(async()=>Number((await requirements())[1]?.current)).toBeCloseTo(345.10163831,6);
   const saved=await exportProject(page);
   expect(saved.systemRequirements[0]).toMatchObject({operand:'COMA_AT',target:-62,param3:'0.5',fieldScope:'3',wavelengthScope:'2'});
   expect(saved.systemRequirements[1]).toMatchObject({operand:'AST_AT',target:100,param3:'0.8',wavelengthScope:'PRIMARY'});
@@ -65,8 +67,8 @@ test('real-ray diagram targets keep signed results, field, wavelength and coordi
   await page.evaluate(data=>window.__loadAllDataObjectIntoApp(data,{filename:'reopen.json'}),saved);
   const values=await page.evaluate(async data=>Promise.all(data.systemRequirements.map((r:any)=>
     window.meritFunctionEditor.calculateOperandValueAsync({...r,param1:r.wavelengthScope}))),saved);
-  expect(values[0]).toBeCloseTo(-64.0582,3);
-  expect(values[1]).toBeCloseTo(345.10162724,6);
+  expect(values[0]).toBeCloseTo(-36.6511,3);
+  expect(values[1]).toBeCloseTo(345.10163831,6);
 });
 
 test.describe('phone diagram',()=>{

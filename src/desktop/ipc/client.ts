@@ -1,3 +1,4 @@
+import { yieldAnalysis } from '../../shared/analysis-task.ts';
 import {kernelBackend} from './kernel-runtime';
 import { observeNative } from '../../shared/kernel-observation';
 import { currentExecution, withExecution, type Execution } from '../../shared/execution';
@@ -1066,7 +1067,7 @@ export async function normalizeTransverseObjectRowsForImageHeight(
         const percent = progressStart + ((progressEnd - progressStart) * convertedCount) / Math.max(1, imageHeightCount);
         emitProgress(percent, `${progressLabel}: converting ${convertedCount}/${imageHeightCount}`);
         if ((convertedCount % 3) === 0) {
-          await new Promise((resolve) => setTimeout(resolve, 0));
+          await yieldAnalysis();
         }
         continue;
       }
@@ -1083,7 +1084,7 @@ export async function normalizeTransverseObjectRowsForImageHeight(
     const percent = progressStart + ((progressEnd - progressStart) * convertedCount) / Math.max(1, imageHeightCount);
     emitProgress(percent, `${progressLabel}: converting ${convertedCount}/${imageHeightCount}`);
     if ((convertedCount % 3) === 0) {
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await yieldAnalysis();
     }
   }
 
@@ -2432,7 +2433,7 @@ export async function runNativeSphericalAberration(
       const picked = sourceRows
         .map((row: any) => Number(row?.wavelength))
         .filter((wl: number) => Number.isFinite(wl) && wl > 0);
-      if (payload?.wavelengthMode === 'primary' && picked.length > 0) return [picked[0]];
+      if (payload?.wavelengthMode === 'primary' && picked.length > 0) return [getPrimaryWavelengthUm(sourceRows, picked[0])];
       return picked;
     })();
 
@@ -2464,7 +2465,7 @@ export async function runNativeChiefRayAngle(
   const sourceRows = Array.isArray(payload?.sourceRows) ? payload.sourceRows : [];
   const objectRows = Array.isArray(payload?.objectRows) ? payload.objectRows : [];
 
-  if (!hasOpticalHost()) {
+  if (!hasOpticalHost() || hasCatalogRows(payload)) {
     if (opticalSystemRows.length === 0) throw new Error("runNativeChiefRayAngle(web): opticalSystemRows is empty");
     if (objectRows.length === 0) throw new Error("runNativeChiefRayAngle(web): objectRows is empty");
 
@@ -2494,9 +2495,9 @@ export async function runNativeChiefRayAngle(
     }
 
     return {
-      backend: String((wasmOut as any)?.backend || kernelBackend()),
+      backend: kernelBackend("-chief-ray"),
       chiefRayAngleDeg,
-      message: String((wasmOut as any)?.message || "Computed via Web Rust/WASM chief ray angle API"),
+      message: String((wasmOut as any)?.message || "Computed via Rust chief ray angle API"),
     } as NativeChiefRayAngleResponse;
   }
 
@@ -3121,6 +3122,14 @@ function isIdealParaxialOnlyNativeOpdSystem(opticalSystemRows: any[] = []): bool
 
 function computeFiniteGridRmsNativeLike(grid: any): number {
   if (!Array.isArray(grid) || grid.length === 0) return Number.NaN;
+  const length = grid.reduce((n:number, row:any) => n + (Array.isArray(row) ? row.length : 0), 0);
+  const reduced = rustStatistics('OPD_RMS_WAVES', 'scalar', length, values => {
+    let i = 0;
+    for (const row of grid) if (Array.isArray(row)) {
+      for (const value of row) values[i++] = Number(value ?? NaN);
+    }
+  });
+  if (reduced) return reduced.rms;
   let directSumSq = 0;
   let directCount = 0;
   for (const row of grid) {
@@ -5557,13 +5566,7 @@ export async function runNativeFieldMtfMap(
       : Date.now();
     if ((now - lastProgressYieldAt) < 12) return;
     lastProgressYieldAt = now;
-    await new Promise<void>((resolve) => {
-      if (typeof requestAnimationFrame === "function") {
-        requestAnimationFrame(() => resolve());
-        return;
-      }
-      setTimeout(resolve, 0);
-    });
+    await yieldAnalysis();
   };
 
   const suppressFieldCurveOutliersInPlace = ({
@@ -7622,7 +7625,7 @@ export async function runNativeDistortion(
           if (((idx + 1) % 2) === 0 || idx === rows.length - 1) {
             const progress = 64 + ((idx + 1) / Math.max(1, rows.length)) * 18;
             emitProgress(progress, `Distortion: generating render rays ${idx + 1}/${rows.length}...`);
-            await new Promise((resolve) => setTimeout(resolve, 0));
+            await yieldAnalysis();
           }
       }
 
@@ -7689,7 +7692,7 @@ export async function runNativeDistortion(
         if (((i + 1) % 2) === 0 || i === raySeries.length - 1) {
           const progress = 84 + ((i + 1) / Math.max(1, raySeries.length)) * 10;
           emitProgress(progress, `Distortion: tracing render rays ${i + 1}/${raySeries.length}...`);
-          await new Promise((resolve) => setTimeout(resolve, 0));
+          await yieldAnalysis();
         }
       }
 
@@ -7802,7 +7805,7 @@ export async function runNativeDistortion(
         if (((i + 1) % 2) === 0 || i === lowFieldIndices.length - 1) {
           const progress = 94 + ((i + 1) / Math.max(1, lowFieldIndices.length)) * 3;
           emitProgress(progress, `Distortion: refining low-field chief rays ${i + 1}/${lowFieldIndices.length}...`);
-          await new Promise((resolve) => setTimeout(resolve, 0));
+          await yieldAnalysis();
         }
       }
     }

@@ -3,7 +3,8 @@ import type { Configuration } from '../data/table-configuration';
 import { connectedSubsystems, opticalSubsystems, scanInputSignature, type OpticalSubsystem } from '../data/optical-subsystems';
 import { subsystemGeometry } from '../data/subsystem-geometry';
 import { resolvePickups } from '../data/lens-cell-controls';
-import { calculateFocalLength } from '../raytracing/core/ray-paraxial';
+import { calculateFocalLength, requirementCardinal } from '../raytracing/core/ray-paraxial';
+import { requirementWasm, usedRequirementKernel } from '../rust-wasm/ts/requirement-kernels';
 import { connectedScanRequest } from './subsystem-interferometer';
 import type { MeridionalScanRequest } from './meridional-camera-scan';
 
@@ -44,6 +45,9 @@ function geometryValue(config:Configuration,operand:string,wave:string|number|un
     return geometry.rowOrigins.get(group.id)!.map(origin=>geometry.rowFrame(origin).premultiply(pose));
   }
   const end=new Map<string,{length:number;point:Vector3}>();
+  const lengthKernel = operand === 'CONNECTED_LENGTH' ? requirementWasm()?.requirement_connected_length : null;
+  const layout:number[] = [];
+  const order = new Map(groups.map((g,i)=>[g.id,i]));
   const prescription:Configuration['opticalSystem']=[];
   const points:Vector3[]=[];
   let axis:Vector3|undefined, origin:Vector3|undefined;
@@ -52,6 +56,12 @@ function geometryValue(config:Configuration,operand:string,wave:string|number|un
     if(!faces.length) throw Error('面のない光学系があります。');
     const entry=vertex(faces[0]);
     const incoming=edges.filter(e=>e.to===group.id);
+    if (lengthKernel) {
+      layout.push(faces.length, incoming.length);
+      for(const face of faces) {const p = vertex(face); layout.push(p.x,p.y,p.z);}
+      for(const e of incoming) layout.push(order.get(e.from)!, Number(!!e.sharedSurface));
+      continue;
+    }
     let length=0;
     for(const e of incoming){
       const upstream=end.get(e.from)!;
@@ -81,6 +91,12 @@ function geometryValue(config:Configuration,operand:string,wave:string|number|un
       prescription.push({...row});points.push(p);
     }
   }
+  if (lengthKernel) {
+    const length = lengthKernel(Float64Array.from(layout));
+    if (!Number.isFinite(length)) throw Error('共有面の頂点または光学系の接続順を確認してください。');
+    usedRequirementKernel('CONNECTED_LENGTH');
+    return length;
+  }
   if(operand==='CONNECTED_LENGTH') return Math.max(...[...end.values()].map(v=>v.length));
   if(!prescription.length) throw Error('接続内に評価する屈折面がありません。');
   prescription.forEach((row,i)=>{
@@ -91,7 +107,10 @@ function geometryValue(config:Configuration,operand:string,wave:string|number|un
   const source=config.source?.find(r=>/^(true|1|yes|primary|primary wavelength)$/i.test(String(r.primary)))??config.source?.[0];
   const wavelength=wave==null||String(wave).trim()===''?Number(source?.wavelength??0.5875618):Number(wave)/1000;
   if(!(wavelength>0 && Number.isFinite(wavelength))) throw Error('評価波長を確認してください。');
-  const result=calculateFocalLength([{'object type':'Object',thickness:'INF'},...prescription,{'object type':'Image'}],wavelength);
+  const rows = [{'object type':'Object',thickness:'INF'},...prescription,{'object type':'Image'}];
+  const cardinal = requirementCardinal(rows, wavelength);
+  if (cardinal) usedRequirementKernel('CONNECTED_EFL');
+  const result = cardinal?.effectiveFocalLengthMm ?? calculateFocalLength(rows,wavelength);
   if(typeof result!=='number'||!Number.isFinite(result)) throw Error('接続 EFL を計算できません。');
   return result;
 }

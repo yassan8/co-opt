@@ -7,7 +7,7 @@ const source = readFileSync('documentation/architecture/co-opt.c4', 'utf8');
 const ids = [...source.matchAll(/^\s*view\s+(\w+)[^{\n]*\{/gm)].map(match => match[1]);
 const views = [...source.matchAll(/^\s*view\s+(\w+)[^{\n]*\{\s*title\s+'([^']+)'/gm)];
 assert.deepEqual(views.map(match => match[1]), ids, 'Each view needs a title');
-for (const id of ['index', 'automationFlow', 'priorities', 'ciToday', 'implemented', 'spectralPsf', 'executionUi', 'instructions']) {
+for (const id of ['index', 'phoneDesign', 'nativeFft', 'requirementPath', 'automationFlow', 'priorities', 'ciToday', 'implemented', 'spectralPsf', 'executionUi', 'instructions']) {
   assert.ok(ids.includes(id), 'Missing architecture view: ' + id);
 }
 // A title alone can appear while the diagram is empty. For the release
@@ -20,6 +20,10 @@ const flows = {
   phoneDesign: {
     group: 'current.web', edges: 9,
     stages: 'display small large variables diagram evaluate proof',
+  },
+  requirementPath: {
+    group: 'merit', edges: 9,
+    stages: 'inputs kernel browser host regression optiland external decision',
   },
   nativeFft: {
     group: 'current.gpu', edges: 7,

@@ -39,6 +39,29 @@ async function popup(page:Page, kind:string) {
   return child;
 }
 
+test('unrelated UI errors never become assistant messages',async({page})=>{
+  const saved = JSON.stringify([{id:1,role:'user',content:'preserve this message',timestamp:1}]);
+  await page.addInitScript(data=>{
+    if(window===top && /^https?:$/.test(location.protocol)) {
+      localStorage.setItem('ai_assistant_history',data);
+    }
+  },saved);
+  await editor(page);
+  const history = page.locator('#ai-chat-history');
+  await expect(history).toHaveCount(1);
+  await expect(history.locator('.ai-message')).toHaveCount(0);
+  const after = await page.evaluate(()=>{
+    for(let i=0; i<5; i++) {
+      window.dispatchEvent(new ErrorEvent('error',{
+        message:'ResizeObserver loop completed with undelivered notifications.'
+      }));
+    }
+    return localStorage.getItem('ai_assistant_history');
+  });
+  expect(after).toBe(saved);
+  await expect(history.locator('.ai-message')).toHaveCount(0);
+});
+
 test('PSF shows only observed kernels, supports keyboard disclosure and retains focus',async({page},info)=>{
   await editor(page);
   const view=await popup(page,'psf');
@@ -88,7 +111,18 @@ test('narrow windows keep Options, Show and the whole calculation panel accessib
       await expect(view.locator('body')).toHaveClass(/dark-mode/);
       await trigger.press('Enter');
       await expect(panel).toBeVisible();
-      const [b,p] = await Promise.all([bar.boundingBox(), panel.boundingBox()]);
+      // WebKit can reflow a wrapped toolbar between two remote calls after
+      // resizing. Measure both rectangles in the same layout pass.
+      const [b,p] = await bar.evaluate(async root => {
+        await document.fonts.ready;
+        await new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+        const sheet = root.querySelector('.analysis-window-options__panel');
+        if (!sheet) throw Error('Missing options panel');
+        return [root, sheet].map(el => {
+          const { x, y, width, height } = el.getBoundingClientRect();
+          return { x, y, width, height };
+        });
+      });
       expect(p!.y,kind).toBeGreaterThanOrEqual(b!.y+b!.height-1);
       expect(p!.x,kind).toBeGreaterThanOrEqual(0);
       expect(p!.x+p!.width,kind).toBeLessThanOrEqual(width+1);

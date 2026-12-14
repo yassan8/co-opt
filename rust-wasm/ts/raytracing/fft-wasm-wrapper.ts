@@ -97,13 +97,7 @@ export async function ensureFFTWasmReady(): Promise<{ success: boolean; error?: 
             return { success: false, error: _fftWasmInitError };
         }
 
-        // Verify that FFT functions exist
-        if (typeof (api as any).fft_2d_forward !== 'function' || typeof (api as any).fft_2d_inverse !== 'function') {
-            // Potentially transient if module is still initializing/reloading.
-            _fftWasmInitError = 'FFT functions not found in WASM API';
-            return { success: false, error: _fftWasmInitError };
-        }
-
+        // Native Rust exposes arrays only. Pointer APIs require WASM memory.
         let hasArrayApi =
             typeof (api as any).fft_2d_forward_arrays === 'function' &&
             typeof (api as any).fft_2d_inverse_arrays === 'function';
@@ -118,7 +112,9 @@ export async function ensureFFTWasmReady(): Promise<{ success: boolean; error?: 
             typeof (api as any).__wbindgen_free === 'function';
         let hasMemory = !!(api as any).memory?.buffer;
 
-        if (!hasArrayApi && (!hasAlloc || !hasFree || !hasMemory)) {
+        if (!hasArrayApi && (!hasAlloc || !hasFree || !hasMemory ||
+            typeof (api as any).fft_2d_forward !== 'function' ||
+            typeof (api as any).fft_2d_inverse !== 'function')) {
             try {
                 await preloadRustRayTracingWasm();
                 const refreshedApi = getRustRayTracingWasmSync();
@@ -142,7 +138,9 @@ export async function ensureFFTWasmReady(): Promise<{ success: boolean; error?: 
             }
         }
 
-        if (!hasArrayApi && (!hasAlloc || !hasFree || !hasMemory)) {
+        if (!hasArrayApi && (!hasAlloc || !hasFree || !hasMemory ||
+            typeof (api as any).fft_2d_forward !== 'function' ||
+            typeof (api as any).fft_2d_inverse !== 'function')) {
             _fftWasmInitError = 'FFT WASM low-level memory API is unavailable in this build';
             return { success: false, error: _fftWasmInitError };
         }

@@ -86,33 +86,9 @@ function fetchWithTimeout(url, options = {}, timeoutMs = DEFAULT_AI_REQUEST_TIME
         });
 }
 
-let __aiGlobalErrorHandlersInstalled = false;
-function installAIGlobalErrorHandlers() {
-    if (__aiGlobalErrorHandlersInstalled) return;
-    __aiGlobalErrorHandlersInstalled = true;
-
-    const report = (label, err) => {
-        const message = (err && typeof err === 'object' && 'message' in err) ? String(err.message) : String(err);
-        const stack = (err && typeof err === 'object' && 'stack' in err) ? String(err.stack) : '';
-        const text = [`❌ ${label}: ${message}`, stack ? `\n${stack}` : ''].join('');
-        try {
-            // If panel exists, show in chat. If not, at least log it.
-            const hasPanel = !!document.getElementById('ai-chat-history');
-            if (hasPanel) addMessage('assistant', text);
-        } catch (_) {}
-        try { console.error(`[AI Assistant] ${label}:`, err); } catch (_) {}
-    };
-
-    try {
-        window.addEventListener('error', (e) => {
-            // Some browsers provide e.error, some only e.message.
-            report('Unhandled error', e?.error || e?.message || e);
-        });
-        window.addEventListener('unhandledrejection', (e) => {
-            report('Unhandled promise rejection', e?.reason || e);
-        });
-    } catch (_) {}
-}
+// Global UI errors belong to the browser's diagnostics. Appending them
+// to the assistant would turn unrelated resize events into persistent
+// chat messages and feed them back into layout and the next AI request.
 
 const SYSTEM_INSTRUCTIONS_JA = `あなたは「co-opt」（ブラウザで動作する光学設計・解析ツール）の熟練した光学設計コンサルタントです。
 ユーザーの目的に合わせて、設計・解析・最適化の方針を日本語で簡潔に提案してください。
@@ -208,14 +184,12 @@ export function initAIAssistant() {
     if (__aiAssistantInitialized) return;
     __aiAssistantInitialized = true;
     loadConfig();
-    loadHistory();
     renderAIButton();
     renderAIModal();
     renderAIPanel();
     attachEventListeners();
     enableAIPanelDrag();
     installAIRefreshMessageHandler();
-    installAIGlobalErrorHandlers();
 }
 
 export function initAIAssistantPopup() {
@@ -225,7 +199,6 @@ export function initAIAssistantPopup() {
     renderAIPanel();
     attachEventListeners();
     installAIRefreshMessageHandler();
-    installAIGlobalErrorHandlers();
 
     const panel = document.getElementById('ai-assistant-panel');
     if (panel) {
@@ -1255,6 +1228,10 @@ function formatQuotedKeyValues(obj, preferredOrder) {
 function toggleAIPanel() {
     const panel = document.getElementById('ai-assistant-panel');
     const isVisible = panel.style.display !== 'none';
+    if (!isVisible) {
+        loadHistory();
+        renderChatHistory();
+    }
     panel.style.display = isVisible ? 'none' : 'flex';
 }
 

@@ -1,3 +1,4 @@
+import { yieldAnalysis } from '../../src/shared/analysis-task.ts';
 import {kernelBackend} from '../../src/desktop/ipc/kernel-runtime';
 // eva-distortion.js
 // Distortion (歪曲収差) core calculation module
@@ -486,7 +487,7 @@ export async function calculateGridDistortion(opticalSystemRows, gridSize = 20, 
   const onProgress = (options && typeof options === 'object' && typeof options.onProgress === 'function')
     ? options.onProgress
     : null;
-  const yieldToUi = async () => new Promise((resolve) => setTimeout(resolve, 0));
+  const yieldToUi = async () => yieldAnalysis();
   if (!opticalSystemRows || !Array.isArray(opticalSystemRows)) {
     console.error('❌ calculateGridDistortion: opticalSystemRows invalid');
     return null;

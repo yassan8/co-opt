@@ -1,3 +1,5 @@
+import { yieldAnalysis } from '../../src/shared/analysis-task.ts';
+import { annularPupil } from '../../src/shared/spot-sampling';
 import { usesFullPolynomial, polynomialFamily, polynomialAt } from '../../optical/asphere-polynomial.ts';
 /**
  * Astigmatism Diagram Calculator (Refactored with Draw Cross Rays)
@@ -29,7 +31,7 @@ import { usesFullPolynomial, polynomialFamily, polynomialAt } from '../../optica
 import { calculateChiefRayNewton } from './transverse-aberration.ts';
 import { getObjectRows, getSourceRows } from '../../utils/data-utils.ts';
 import { getRustRayTracingWasmSync, preloadRustRayTracingWasm } from '../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
-import { desktopKernels } from '../../src/desktop/ipc/kernel-runtime';
+
 import { traceRay, traceRayHitPoint, traceRayHitPointBatch, calculateSurfaceOrigins, solveRayOriginsToStopPointsWithRustMeta } from '../../raytracing/core/ray-tracing.ts';
 import { calculateParaxialData } from '../../raytracing/core/ray-paraxial.ts';
 import { findInfiniteSystemChiefRayOrigin } from '../../raytracing/generation/gen-ray-cross-infinite.ts';
@@ -41,6 +43,7 @@ import {
 } from '../../utils/ideal-thin-lens.ts';
 
 const RUST_RT_OPTIONS = Object.freeze({
+    preferRustBundle: true,
     useRustWasm: true,
     requireRustWasm: true,
     allowNonStrict: true,
@@ -283,8 +286,8 @@ function adjustChiefRayByMode(chiefRay, rayGroup, targetSurfaceIndex, opticalSys
 // A field fan is monochromatic. Send all launch points at once per
 // physical surface so WKWebView need not cross the host boundary per ray.
 // Keep unusual surfaces on the full diagnostic path.
-function nativeFanPaths(rows, rays, target) {
-    if (!desktopKernels() || rays.length < 2 || rows.length > 64 ||
+function batchFanPaths(rows, rays, target) {
+    if (rays.length < 2 || rows.length > 64 ||
         rows.some(r => isGapRow(r) || isCoordTransRow(r) ||
             /qcon|toric|ideal|thin|freeform/i.test(String(r?.surfType)) ||
             String(r?.material).toUpperCase()==='MIRROR')) return null;
@@ -301,7 +304,7 @@ function nativeFanPaths(rows, rays, target) {
     return paths;
 }
 
-function traceRayPathWrapped(opticalSystemRows, ray0, targetSurfaceIndex, options = RUST_RT_OPTIONS) {
+function traceRayPathWrapped(opticalSystemRows, ray0, targetSurfaceIndex, options: typeof RUST_RT_OPTIONS | typeof RENDER_RT_OPTIONS = RUST_RT_OPTIONS) {
     try {
         const rayPath = traceRay(opticalSystemRows, ray0, 1.0, null, targetSurfaceIndex, options || RUST_RT_OPTIONS);
         return { success: Array.isArray(rayPath) && rayPath.length > 1, rayPath };
@@ -845,7 +848,7 @@ function buildStopSolveRayFan(
 
             launchRays.push({ pos: origin, dir, wavelength });
         }
-        const paths = nativeFanPaths(opticalSystemRows,launchRays,targetSurfaceIndex);
+        const paths = batchFanPaths(opticalSystemRows,launchRays,targetSurfaceIndex);
         for (const [i,ray] of launchRays.entries()) {
             const origin = ray.pos;
             const traced = paths ? {success:!!paths[i],rayPath:paths[i]} :
@@ -2447,31 +2450,7 @@ function generateCrossOffsetsNativeLike(rayCount, maxRadius) {
 }
 
 function generateAnnularOffsetsNativeLike(rayCount, maxRadius, ringCount) {
-    const offsets = [];
-    if (rayCount <= 0) return offsets;
-    offsets.push({ offsetU: 0, offsetV: 0 });
-    if (rayCount === 1) return offsets;
-
-    const safeRingCount = Math.max(1, Math.floor(ringCount || 1));
-    const rings = Math.min(safeRingCount, rayCount);
-    let raysLeft = rayCount - 1;
-    for (let ringIndex = 1; ringIndex <= rings && raysLeft > 0; ringIndex++) {
-        const ringsRemaining = rings - ringIndex + 1;
-        let raysForThisRing = Math.max(4, Math.floor(raysLeft / ringsRemaining));
-        if (ringIndex === rings) raysForThisRing = raysLeft;
-        const radius = (ringIndex / rings) * maxRadius;
-        const angleStep = (2 * Math.PI) / Math.max(1, raysForThisRing);
-        const startAngle = (ringIndex % 2 === 0) ? angleStep / 2 : 0;
-        for (let i = 0; i < raysForThisRing && raysLeft > 0; i++) {
-            const angle = startAngle + angleStep * i;
-            offsets.push({
-                offsetU: radius * Math.cos(angle),
-                offsetV: radius * Math.sin(angle)
-            });
-            raysLeft -= 1;
-        }
-    }
-    return offsets;
+    return annularPupil(rayCount, maxRadius, ringCount, getRustRayTracingWasmSync()?.generate_annular_offsets_flat);
 }
 
 function generateCenteredGridOffsetsNativeLike(rayCount, halfExtent) {
@@ -2574,7 +2553,7 @@ function traceRayHitPointWrapped(opticalSystemRows, ray0, targetSurfaceIndex, op
 }
 
 function countRaysHittingSurfaceWeb(starts, opticalSystemRows, targetSurfaceIndex, wavelengthUm) {
-    if (desktopKernels() && starts.length>1) {
+    if (starts.length>1) {
         const rays=starts.map(s=>({pos:s.startP,dir:s.dir,wavelength:wavelengthUm}));
         return traceRayHitPointBatch(opticalSystemRows,rays,1.0,targetSurfaceIndex,RUST_RT_OPTIONS).filter(Boolean).length;
     }
@@ -3139,7 +3118,6 @@ export async function calculateAstigmatismDataNativeLike(
     const safeProgress = (percent, message) => {
         try { progressCb?.({ percent, message }); } catch (_) {}
     };
-    const yieldToUI = async () => new Promise(resolve => setTimeout(resolve, 0));
 
     const systemMode = detectSystemConjugateMode(opticalSystemRows);
     const infiniteConjugate = systemMode === 'angle';
@@ -3204,7 +3182,7 @@ export async function calculateAstigmatismDataNativeLike(
     const totalSeries = Math.max(1, effectiveObjectRows.length * wavelengths.length);
 
     safeProgress(5, 'Generating native-like ray series...');
-    await yieldToUI();
+    await yieldAnalysis();
 
     for (let objectIndex = 0; objectIndex < effectiveObjectRows.length; objectIndex++) {
         const objectRow = effectiveObjectRows[objectIndex];
@@ -3248,7 +3226,7 @@ export async function calculateAstigmatismDataNativeLike(
                 };
             }
 
-            const paths = nativeFanPaths(opticalSystemRows, starts.map(s=>({
+            const paths = batchFanPaths(opticalSystemRows, starts.map(s=>({
                 pos:s.startP,dir:s.dir,wavelength:wavelength.wavelengthUm
             })),targetSurfaceIndex);
             const rayEntries = starts.map((start, index) => {
@@ -3284,7 +3262,7 @@ export async function calculateAstigmatismDataNativeLike(
             seriesCounter++;
             const percent = 5 + (25 * (seriesCounter / totalSeries));
             safeProgress(percent, `Generating rays (${seriesCounter}/${totalSeries})...`);
-            await yieldToUI();
+            await yieldAnalysis();
         }
     }
 
@@ -3294,7 +3272,7 @@ export async function calculateAstigmatismDataNativeLike(
     });
 
     safeProgress(35, 'Computing field curves from traced rays...');
-    await yieldToUI();
+    await yieldAnalysis();
 
     let primaryReferenceZ = null;
     let bestAxis = Infinity;
@@ -3378,7 +3356,7 @@ export async function calculateAstigmatismDataNativeLike(
 
         const percent = 35 + (55 * ((index + 1) / tracedSeries.length));
         safeProgress(percent, `Computing curves (${index + 1}/${tracedSeries.length})...`);
-        await yieldToUI();
+        await yieldAnalysis();
     }
 
     // A pure ideal cylindrical/anamorphic system can be perfectly afocal in
@@ -3537,11 +3515,10 @@ export async function calculateAstigmatismData(
     const safeProgress = (percent, message) => {
         try { progressCb?.({ percent, message }); } catch (_) {}
     };
-    const yieldToUI = async () => new Promise(resolve => setTimeout(resolve, 0));
 
     try {
         safeProgress(0, 'Preparing...');
-        await yieldToUI();
+        await yieldAnalysis();
 
         // Sourceテーブルから波長を取得
         const wavelengths = sourceRows
@@ -3608,7 +3585,7 @@ export async function calculateAstigmatismData(
         }
         
         safeProgress(5, 'Computing reference focus...');
-        await yieldToUI();
+        await yieldAnalysis();
 
         // スポット表示モードでは、既存のスポットダイアグラム計算ロジックをそのまま使用し、
         // 結果を非点データ形式に詰め替えて返す
@@ -3821,7 +3798,7 @@ export async function calculateAstigmatismData(
                 safeProgress(Math.min(95, Math.max(0, pct)), `Calculating (${completed}/${totalTasks})...`);
 
                 if (yieldEvery > 0 && (completed % yieldEvery) === 0) {
-                    await yieldToUI();
+                    await yieldAnalysis();
                 }
             }
         }
@@ -3832,7 +3809,7 @@ export async function calculateAstigmatismData(
         // the on-axis field at the primary wavelength.  Adding a second shift here
         // caused a systematic Image Position offset vs native output.
         safeProgress(95, 'Finalizing...');
-        await yieldToUI();
+        await yieldAnalysis();
         
         const endTime = performance.now();
         void endTime;

@@ -4,6 +4,7 @@
  * - System Evaluation UI is deprecated (no transfer)
  */
 
+import { yieldAnalysis } from '../../src/shared/analysis-task.ts';
 import { allWaves, expandConditions, getScopeParamKey, conditionResult, type ConditionValue, type ConditionResult } from './requirement-scope.ts';
 import { displayRms } from '../../optimization/sqp-spot-objective.ts';
 import { OPERAND_DEFINITIONS, InspectorManager } from './merit-function-inspector.ts';
@@ -16,6 +17,7 @@ import { loadSpotDiagramSettingsByConfigId, saveSpotDiagramSettingsByConfigId } 
 import { generateSurfaceOptions } from '../../evaluation/spot-diagram.ts';
 import { calculateChiefRayNewton } from '../../evaluation/aberrations/transverse-aberration.ts';
 import { computeRequirementViolation } from '../../analysis/tolerance-study.ts';
+import { rustLimits, rustScore } from '../../rust-wasm/ts/requirement-kernels.ts';
 import { connectedRequirementOptions } from './connected-requirement-options';
 
 // Extend Window interface for global properties
@@ -2933,7 +2935,7 @@ class SystemRequirementsEditor {
     // suspended after this call.
     return new Promise<void>(resolve => {
       if (typeof requestAnimationFrame !== 'function' || document.hidden) {
-        setTimeout(resolve, 0);
+        void yieldAnalysis().then(resolve);
         return;
       }
       const frame = requestAnimationFrame(() => {
@@ -3952,6 +3954,7 @@ class SystemRequirementsEditor {
 
       let current: any = 'FAIL';
       let result: ConditionResult | undefined;
+      let score: ReturnType<typeof rustScore> = null;
       try {
         const scopedOperands = this._buildScopedOperandObjects(row, opObj);
         const field = getScopeParamKey(operand, 'field');
@@ -3970,12 +3973,17 @@ class SystemRequirementsEditor {
             field: field ? String(scoped[field] || '1') : '',
             wave: wave ? String(scoped[wave] || 'PRIMARY') : '',
             current: value.current,
-            violation: value.ok ? this.computeViolationAmount(op, value.current, target, tol) : null,
+            violation: value.ok ? 0 : null,
           });
         }
+        const batch = rustLimits(Float64Array.from(cells, cell => cell.violation === null ? NaN : Number(cell.current)), op, target, tol, wEff);
+        for (const [i,cell] of cells.entries()) {
+          if (cell.violation !== null) cell.violation = batch?.violationAt(i) ?? this.computeViolationAmount(op, cell.current, target, tol);
+        }
         result = conditionResult(cells, op, displayRms(row));
+        if (batch && !(result.rms && cells.length > 1)) score = batch.scoreAt(cells.indexOf(result.worst));
         current = result.rms && cells.length > 1 && result.worst.violation !== null
-          ? Math.sqrt(cells.reduce((sum, cell) => sum + Number(cell.current) ** 2, 0) / cells.length)
+          ? result.rmsValue ?? Math.sqrt(cells.reduce((sum, cell) => sum + Number(cell.current) ** 2, 0) / cells.length)
           : result.worst.current;
 
         // If this is a Spot Size operand, capture its debug snapshot keyed by requirement row id.
@@ -4018,8 +4026,9 @@ class SystemRequirementsEditor {
 
       // Violation amount (hinge with tol/op). Used for Status.
       // Keep optimizer-aligned diagnostics in hidden fields, but show raw operand value in the UI.
-      const amount = sanitized.ok ? this.computeViolationAmount(op, current, target, tol) : Number.POSITIVE_INFINITY;
-      const contribution = (enabled && Number.isFinite(amount)) ? (wEff * Math.max(0, amount)) : null;
+      if (sanitized.ok && !score) score = rustScore(Number(current), op, target, tol, wEff);
+      const amount = sanitized.ok ? score?.amount ?? this.computeViolationAmount(op, current, target, tol) : Number.POSITIVE_INFINITY;
+      const contribution = (enabled && Number.isFinite(amount)) ? score?.contribution ?? (wEff * Math.max(0, amount)) : null;
 
       let status = 'OK';
 

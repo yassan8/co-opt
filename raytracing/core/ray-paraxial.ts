@@ -1806,7 +1806,7 @@ function resolveNextMediumIndex(surface, prevN, wavelength, meridian = 'average'
 
 // Resolve glass data and surface power through the same catalog and sign
 // conventions as the full trace. The worker and the UI share this code.
-function requirementSteps(rows: any[], wavelength: number) {
+function requirementSteps(rows: any[], wavelength: number, meridian = 'average') {
   if (!Array.isArray(rows) || rows.length < 3 || rows[0]?.['object type'] !== 'Object'
       || rows[rows.length - 1]?.['object type'] !== 'Image') return null;
   const steps = new Float64Array(3 * (rows.length - 2));
@@ -1815,14 +1815,31 @@ function requirementSteps(rows: any[], wavelength: number) {
     const row = rows[i];
     if (!row || isCoordTransSurface(row) || row.comment === 'Image' || row['object type'] === 'Image'
         || String(row.material).toLowerCase() === 'mirror'
-        || /toric|biconic|cylindrical/i.test(row.surfType ?? row.type ?? '')
+        || (meridian === 'average' && /toric|biconic|cylindrical/i.test(row.surfType ?? row.type ?? ''))
         || Number.isFinite(getIdealThinLensPower(row, 'average')) || isIdealThinLensBackRow(row)) return null;
-    const { nextN, phi, thickness } = resolveNextMediumIndex(row, previous, wavelength);
+    const { nextN, phi, thickness } = resolveNextMediumIndex(row, previous, wavelength, meridian);
     if (Number(row.thickness) !== thickness) return null;
     steps.set([phi, thickness, nextN], 3 * (i - 1));
     previous = nextN;
   }
   return steps;
+}
+
+// Reuse the prescription resolver for isolated principal planes and for
+// connected lenses (a subsystem need not own an aperture stop).
+export function requirementCardinal(rows: any[], wavelength: number, reverse: any[] | null = null,
+    meridian = 'average') {
+  const run = requirementWasm()?.requirement_cardinal;
+  if (!run) return null;
+  const forward = requirementSteps(rows, wavelength, meridian);
+  const backward = reverse ? requirementSteps(reverse, wavelength, meridian) : new Float64Array(0);
+  if (!forward || !backward) return null;
+  const data = run(forward, backward, Number(rows[0].thickness));
+  if (data.length !== 7 || !Number.isFinite(data[1])) return null;
+  usedRequirementKernel('cardinal');
+  return { conjugate:data[0], effectiveFocalLengthMm:data[1], frontFocalLengthMm:data[2],
+    backFocalLengthMm:data[3], frontPrincipalFromFirstSurfaceMm:data[4], rearPrincipalFromLastSurfaceMm:data[5],
+    lastSurfacePositionMm:data[6], reverseBackFocalLengthMm:-data[2], rearPrincipalFromFirstSurfaceMm:data[5]+data[6] };
 }
 
 export function requirementBasis(rows: any[], wavelength: number, height: number, alpha: number) {
@@ -1836,10 +1853,10 @@ export function requirementBasis(rows: any[], wavelength: number, height: number
   return { finalHeight: result[0], finalAlpha: result[1], finalN: result[2] };
 }
 
-export function requirementParaxialMetrics(rows: any[], wavelength: number) {
+export function requirementParaxialMetrics(rows: any[], wavelength: number, meridian = 'average') {
   const run = requirementWasm()?.requirement_paraxial;
   if (!run) return null;
-  const steps = requirementSteps(rows, wavelength);
+  const steps = requirementSteps(rows, wavelength, meridian);
   if (!steps) return null;
   const stop = findStopSurfaceIndex(rows);
   if (stop < 1 || stop >= rows.length - 1) return null;
@@ -2645,6 +2662,9 @@ export function calculatePrincipalPointPositions(opticalSystemRows, wavelength =
     const singleThinLensSubsystem = effectivePhysicalSurfaces.length === 1
       && isThinLensSurface(effectivePhysicalSurfaces[0]);
 
+    const reverseSystem = createReversedIsolatedOpticalSystem(principalRows, wavelength);
+    const cardinal = !singleThinLensSubsystem && requirementCardinal(principalRows, wavelength, reverseSystem, meridian);
+    if (cardinal) return cardinal;
     const heightRay = requirementBasis(principalRows, wavelength, 1, 0)
       ?? traceParaxialBasisRay(principalRows, 1.0, 0, wavelength, meridian);
     const angleRay = requirementBasis(principalRows, wavelength, 0, 1)
@@ -2662,7 +2682,6 @@ export function calculatePrincipalPointPositions(opticalSystemRows, wavelength =
       return null;
     }
 
-    const reverseSystem = createReversedIsolatedOpticalSystem(principalRows, wavelength);
     const reverseTrace = reverseSystem
       ? calculateFullSystemParaxialTrace(reverseSystem, wavelength, meridian)
       : null;

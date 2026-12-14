@@ -1,3 +1,4 @@
+import { limitCode, requirementWasm, usedRequirementKernel } from '../../rust-wasm/ts/requirement-kernels.ts';
 import { OPERAND_DEFINITIONS } from './merit-function-inspector.ts';
 
 type Dimension = 'field' | 'wavelength';
@@ -50,9 +51,22 @@ export function expandConditions(row: Row, base: Row, fieldCount: number, waveCo
 }
 
 export type ConditionValue = { field: string; wave: string; current: number | string; violation: number | null };
-export type ConditionResult = { cells: ConditionValue[]; rms: boolean; worst: ConditionValue };
+export type ConditionResult = { cells: ConditionValue[]; rms: boolean; worst: ConditionValue; rmsValue?: number };
 
 export function conditionResult(cells: ConditionValue[], op: string, rms: boolean): ConditionResult {
+  const evaluate = requirementWasm()?.requirement_conditions;
+  if (evaluate && cells.length > 1) {
+    const pairs = new Float64Array(2*cells.length);
+    cells.forEach((cell,i) => {
+      pairs[2*i] = Number(cell.current);
+      pairs[2*i+1] = cell.violation ?? NaN;
+    });
+    const [worst,value] = evaluate(pairs, limitCode(op));
+    if (Number.isInteger(worst) && cells[worst]) {
+      usedRequirementKernel('conditions');
+      return { cells, rms, worst: cells[worst], rmsValue:value };
+    }
+  }
   // A failed trace always wins. For passing inequalities show the closest limit.
   const worst = cells.reduce((a, b) => {
     if (a.violation == null) return a;

@@ -2,8 +2,12 @@ import { isDiagramMetric,diagrams } from '../../data/curve-operand-definitions';
 import { diagramResult,packCurve } from '../../rust-wasm/ts/requirement-curve';
 import { withExecution, type Execution } from '../../src/shared/execution';
 import { primaryTraceRows, surfaceIdentity } from '../../data/optical-subsystems';
-import { requirementBasis, requirementParaxialMetrics } from '../../raytracing/core/ray-paraxial.ts';
-import { dimensionOperations, requirementWasm, usedRequirementKernel, rustStatistics, transverseStatistics } from '../../rust-wasm/ts/requirement-kernels.ts';
+import { requirementBasis, requirementCardinal, requirementParaxialMetrics } from '../../raytracing/core/ray-paraxial.ts';
+import {
+    dimensionOperations, requirementWasm, usedRequirementKernel, rustStatistics, transverseStatistics,
+    rustChiefAngle, rustMtf, rustSeidelSum, rustSpherical, rustSpotMetric, rustZernike,
+} from '../../rust-wasm/ts/requirement-kernels.ts';
+import { preloadRustRayTracingWasm } from '../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
 import { webSpotRayCount } from '../../src/shared/spot-sampling.ts';
 // Typed window reference to avoid TypeScript 'as any' syntax in compiled output
 declare global {
@@ -333,11 +337,7 @@ function calculateRequirementEdgeAirGapAtRow(rows: any[], gapRowIndex: number, h
     const gapThickness = readRequirementGapThickness(gapRow, rows);
     if (!Number.isFinite(gapThickness)) return Number.NaN;
 
-    const gapThicknessRaw = gapRow?.__cooptGapThickness;
-    const hasAttachedGapThickness = gapThicknessRaw !== undefined
-        && gapThicknessRaw !== null
-        && String(gapThicknessRaw).trim() !== '';
-    const isRealSurfaceGapHost = isRequirementRealSurfaceRow(gapRow) && hasAttachedGapThickness;
+    const isRealSurfaceGapHost = isRequirementRealSurfaceRow(gapRow);
 
     let prevSurfaceIdx = -1;
     if (isRealSurfaceGapHost) {
@@ -443,7 +443,7 @@ function calculateRequirementElementEdgeThicknessAtRow(rows: any[], surfaceIndex
         }
     }
 
-    return thickness - sag - sag2;
+    return thickness - sag + sag2;
 }
 
 function collectRequirementElementEdgeThicknessValues(rows: any[], heightRaw: number, directionRaw: string): number[] {
@@ -469,9 +469,7 @@ function collectFiniteThicknessValues(rows: any[]): number[] {
     if (!Array.isArray(rows) || rows.length === 0) return [];
     const values: number[] = [];
     for (const row of rows) {
-        const objectType = String(row?.['object type'] ?? row?.object ?? row?.objectType ?? row?.type ?? '').trim().toLowerCase();
-        if (objectType === 'object') continue;
-        if (isRequirementGapLikeRow(row)) continue;
+        if (!isRequirementRealSurfaceRow(row) || isRequirementGapLikeRow(row)) continue;
         const tRaw = row ? row.thickness : undefined;
         if (tRaw === undefined || tRaw === null) continue;
         const s = String(tRaw).trim().toUpperCase();
@@ -570,27 +568,32 @@ function packRequirementDimensions(rows: any[]) {
     const data = new Float64Array(16 * rows.length);
     const ids = new Set<string>();
     let supportsEdges = true;
+    let detailedSag = false;
     rows.forEach((row, i) => {
         const type = String(row['object type'] ?? row.object ?? row.objectType ?? row.type ?? '').trim().toLowerCase();
         const real = isRequirementRealSurfaceRow(row);
         const gap = isRequirementGapLikeRow(row);
         const glass = !!String(row.material ?? '').trim() && String(row.material).trim().toLowerCase() !== 'air';
-        const attached = String(row.__cooptGapThickness ?? '').trim() !== '' && Number.isFinite(Number(row.__cooptGapThickness));
+
         const element = real && glass && !['stop','sto','aperturestop'].includes(type);
         const distance = !['object','image','ct'].includes(type) && !/coordinate|coordtrans/.test(type);
         const shape = String(row.surfType || row.type || '').toLowerCase();
         const id = String(row.id ?? '').trim();
-        if (shape === 'toric' || (id && ids.has(id))) supportsEdges = false;
+        if (id && ids.has(id)) supportsEdges = false;
+        if (shape === 'toric' || shape.includes('qcon') || row.higherEven || row.higherOdd || Number(row.coef0)) detailedSag = true;
         if (id) ids.add(id);
         const flags = Number(real) | (Number(gap) << 1) | (Number(element) << 2) | (Number(distance) << 3)
-            | (Number(!gap && type !== 'object') << 4) | (Number(attached) << 5) | (Number(shape.includes('odd')) << 6);
+            | (Number(real && !gap) << 4) | (Number(shape.includes('odd')) << 6);
         const radius = readRequirementRadiusState(row);
         const offset = i * 16;
         data.set([flags, radius.kind === 'infinite' ? Infinity : radius.kind === 'invalid' ? NaN : Number(row.radius),
             Number(row.thickness ?? NaN), readRequirementGapThickness(row, rows), Number(row.semidia), Number(row.conic) || 0], offset);
         for (let j=1; j<=10; ++j) data[offset + j + 5] = Number(row['coef' + j]) || 0;
     });
-    return { data, supportsEdges };
+    // Send shape metadata only for prescriptions that need it. Ordinary
+    // spherical and polynomial surfaces stay on the fixed-width binary path.
+    const shapes = detailedSag ? JSON.stringify(rows, (_, v) => v === Infinity ? 'INF' : v) : null;
+    return { data, supportsEdges, shapes };
 }
 
 function geometryRequirement(operand: any, rows: any[], cache: Map<string, any> | null): number | null {
@@ -627,8 +630,14 @@ function geometryRequirement(operand: any, rows: any[], cache: Map<string, any> 
         packed = packRequirementDimensions(rows);
         cache?.set(cacheKey, packed);
     }
-    if (!packed.supportsEdges && [3,4,8,9].includes(op)) return null;
-    const value = run(packed.data, op, start, end, maximum, Number(p2));
+    const edges = [3,4,8,9].includes(op);
+    if (!packed.supportsEdges && edges) return null;
+    const extra = edges && packed.shapes ? requirementWasm()?.requirement_edge_shapes : null;
+    if (edges && packed.shapes && !extra) return null;
+    const axis = String(operand.param3 ?? '').trim().toUpperCase();
+    const value = extra
+        ? extra(packed.data,op,start,Number(maximum),Number(p2),axis === 'X' ? 1 : axis === 'Y' ? 2 : 0,packed.shapes)
+        : run(packed.data, op, start, end, maximum, Number(p2));
     if (!Number.isFinite(value) || (op === 0 && Math.abs(value) <= 1e-12)
         || (op === 7 && value >= 1e8)) return null;
     usedRequirementKernel(key);
@@ -679,6 +688,7 @@ function resolveRequirementArithmeticRefCurrent(operand: any, refRaw: any): numb
     if (!byId || typeof byId.get !== 'function') return null;
 
     const value = byId.get(refId);
+    if (value == null || (typeof value === 'string' && value.trim() === '')) return null;
     const numeric = Number(value);
     return Number.isFinite(numeric) ? numeric : null;
 }
@@ -1102,6 +1112,7 @@ const __taFastCrossEvalCacheMax = 512;
 
 
 class MeritFunctionEditor {
+    availableOperands(): string[] { return InspectorManager.getAvailableOperands(); }
     operands: any[] = [];
     table: any | null = null;
     totalMeritValue: HTMLElement | null = null;
@@ -1847,18 +1858,27 @@ class MeritFunctionEditor {
             && String(operand.param1 ?? '').trim().toUpperCase() === 'ALL_WEIGHTED';
         if (usesWeightedAllWavelengths) {
             const { source: sourceRows } = this.getConfigTablesByConfigId(operand.configId);
-            let weightedValue = 0;
-            let totalWeight = 0;
+            const samples: number[] = [];
             for (let index = 0; index < sourceRows.length; index++) {
                 const wavelength = Number(sourceRows[index]?.wavelength ?? sourceRows[index]?.Wavelength);
                 const weight = Number(sourceRows[index]?.weight ?? sourceRows[index]?.Weight);
                 if (!(Number.isFinite(wavelength) && wavelength > 0 && Number.isFinite(weight) && weight > 0)) continue;
                 const value = Number(this.calculateOperandValue({ ...operand, param1: String(index + 1) }));
                 if (!Number.isFinite(value)) continue;
-                weightedValue += weight * value;
-                totalWeight += weight;
+                samples.push(value, weight);
             }
-            return totalWeight > 0 ? weightedValue / totalWeight : 0;
+            const evaluate = requirementWasm()?.requirement_weighted_mean;
+            if (evaluate) {
+                const mean = evaluate(Float64Array.from(samples));
+                usedRequirementKernel('weighted');
+                return Number.isFinite(mean) ? mean : 1e9;
+            }
+            let total = 0, weight = 0;
+            for (let i = 0; i < samples.length; i += 2) {
+                total += samples[i] * samples[i+1];
+                weight += samples[i+1];
+            }
+            return weight > 0 ? total / weight : 1e9;
         }
 
         const dimension = geometryRequirement(operand, opticalSystemData, this._runtimeCache);
@@ -1934,7 +1954,8 @@ class MeritFunctionEditor {
                 return 0;
 
             case 'DIST':
-                return 0;
+                // Requires the asynchronous distortion map. A missing result is not a perfect lens.
+                return 1e9;
 
             case 'CLRH':
                 return this.calculateClearanceVsSemidia(operand, opticalSystemData);
@@ -2119,6 +2140,14 @@ class MeritFunctionEditor {
                     return 1e9;
                 }
 
+                const evaluate = requirementWasm()?.requirement_arithmetic;
+                if (evaluate) {
+                    const op = ['+','-','*','/'].indexOf(operator);
+                    if (op < 0) return 1e9;
+                    const value = evaluate(op, Number(left), Number(right));
+                    usedRequirementKernel('REQMATH');
+                    return Number.isFinite(value) ? value : 1e9;
+                }
                 switch (operator) {
                     case '+':
                         return left + right;
@@ -2258,7 +2287,7 @@ class MeritFunctionEditor {
             }
 
             case 'EDGE': {
-                // Edge Thickness: thickness - sag(front) - sag(back) at specified height
+                // Edge Thickness: thickness - sag(front) + sag(back) at specified height
                 const param1Raw = (operand.param1 !== undefined && operand.param1 !== null) ? String(operand.param1).trim() : '';
                 const param2Raw = (operand.param2 !== undefined && operand.param2 !== null) ? String(operand.param2).trim() : '';
                 const param3Raw = (operand.param3 !== undefined && operand.param3 !== null) ? String(operand.param3).trim().toUpperCase() : '';
@@ -2660,11 +2689,8 @@ class MeritFunctionEditor {
                 return packCurve(samples,'x','y');
             }
             if(definition.driver==='pupil'){
-                const response=await ipc.runNativeSphericalAberration({opticalSystemRows:optical,
-                    sourceRows:[{wavelength,primary:'Primary Wavelength'}],surfaceIndex,
-                    rayCount:51,wavelengthMode:'primary',referenceFocusMode:'current-paraxial'});
-                this.executionOwner?.response('Spherical aberration',response);
-                return packCurve(response.meridionalData?.[0]?.points??[],'pupilCoordinate','longitudinalAberration');
+                const points = await this.sphericalRequirementSamples(configId, optical, wavelength);
+                return packCurve(points,'pupilCoordinate','longitudinalAberration');
             }
             if(definition.driver==='field'){
                 const primary=this.getPrimaryWavelengthFromSourceRows(source);
@@ -2689,6 +2715,9 @@ class MeritFunctionEditor {
     }
 
     async calculateOperandValueAsync(operand: any): Promise<number> {
+        if (!requirementWasm() && !(globalThis as any).__cooptDisableRequirementRustFirst) {
+            await preloadRustRayTracingWasm();
+        }
         if(isDiagramMetric(operand?.operand))return (await this.requirementDiagram(operand)).value;
         if (!operand || !operand.operand) return 0;
         if (isConnectedOperand(operand.operand)) {
@@ -2836,13 +2865,13 @@ class MeritFunctionEditor {
             case 'DIST':
                 return this.calculateDistortionAtMaxFieldAsync(operand, opticalSystemData);
             case 'CRA_DEG': {
-                return withRequirementRustRayTracing(async () => {
-                    const renderVal = await this.calculateChiefRayAngleDegViaRenderAsync(operand, opticalSystemData);
-                    if (Number.isFinite(renderVal as any)) {
-                        return Number(renderVal);
-                    }
-                    return this.calculateChiefRayAngleDeg(operand, opticalSystemData);
-                });
+                // The render window follows its own primary wavelength. Trace
+                // the requested field and source even when no window is open.
+                if (!disableRequirementRustFirst) {
+                    const angle = await this.calculateChiefRayAngleDegViaNativeAsync(operand, opticalSystemData);
+                    if (Number.isFinite(angle)) return Number(angle);
+                }
+                return withRequirementRustRayTracing(() => this.calculateChiefRayAngleDeg(operand, opticalSystemData));
             }
             case 'OPD_RMS_WAVES':
             case 'OPD_RMS_UM': {
@@ -2977,6 +3006,14 @@ class MeritFunctionEditor {
             const measurement = metrics.find((entry) => entry.routeId === routeSet.measurementRouteId);
             const reference = metrics.find((entry) => entry.routeId === routeSet.referenceRouteId);
             if (!measurement?.valid || !reference?.valid || measurement.detectorId !== reference.detectorId) return 1e9;
+            const pair = requirementWasm()?.requirement_route_pair;
+            if (pair) {
+                const values = pair(measurement.oplMm, reference.oplMm, measurement.receivedPowerW, reference.receivedPowerW);
+                const selected = values[type === 'ROUTE_OPD' ? 0 : 1];
+                if (!Number.isFinite(selected)) return 1e9;
+                usedRequirementKernel(type);
+                return selected;
+            }
             if (type === 'ROUTE_OPD') return measurement.oplMm - reference.oplMm;
             const sum = measurement.receivedPowerW + reference.receivedPowerW;
             return sum > 0 ? 2 * Math.sqrt(measurement.receivedPowerW * reference.receivedPowerW) / sum : 1e9;
@@ -2988,7 +3025,7 @@ class MeritFunctionEditor {
         if (type === 'ROUTE_CY') return metric.centroidYmm;
         if (type === 'ROUTE_POWER') return metric.receivedPowerW;
         if (type === 'ROUTE_SPOT') return metric.spotRmsMm;
-        if (type === 'ROUTE_PSF_RMS') return metric.spotRmsMm * 1000;
+        if (type === 'ROUTE_PSF_RMS') return metric.spotRmsUm ?? metric.spotRmsMm * 1000;
         if (type === 'ROUTE_WFE') return metric.wavefrontRmsUm;
         if (type === 'ROUTE_STREHL') return metric.strehl;
         if (type === 'ROUTE_MTF') return metric.mtf;
@@ -3159,19 +3196,31 @@ class MeritFunctionEditor {
             const responseValues = Array.isArray(correctedData?.distortionPercent)
                 ? correctedData.distortionPercent
                 : [];
+            const run = requirementWasm()?.requirement_endpoints;
+            const samples = run ? new Float64Array(2 * Math.min(responseFields.length, responseValues.length)) : null;
             let maxFieldIndex = -1;
             let maxResolvedField = Number.NEGATIVE_INFINITY;
             for (let index = 0; index < Math.min(responseFields.length, responseValues.length); index++) {
                 const responseField = Number(responseFields[index]);
                 const responseValue = responseValues[index] == null ? NaN : Number(responseValues[index]);
                 diagram?.push({x:responseField,y:responseValue});
+                if (samples) {
+                    samples[2*index] = responseField;
+                    samples[2*index+1] = responseValue;
+                    continue;
+                }
                 if (!Number.isFinite(responseField) || !Number.isFinite(responseValue)) continue;
                 if (responseField >= maxResolvedField) {
                     maxResolvedField = responseField;
                     maxFieldIndex = index;
                 }
             }
-            const distortionPercent = maxFieldIndex >= 0 ? Number(responseValues[maxFieldIndex]) : Number.NaN;
+            const edge = run && samples ? run(samples,1) : null;
+            if (edge?.length === 2) {
+                usedRequirementKernel('DIST');
+                maxResolvedField = edge[0];
+            }
+            const distortionPercent = edge ? edge[1] : maxFieldIndex >= 0 ? Number(responseValues[maxFieldIndex]) : Number.NaN;
             if (!Number.isFinite(distortionPercent)) return 1e9;
 
             this.stampRequirementBackend('distortion', {
@@ -3244,13 +3293,15 @@ class MeritFunctionEditor {
             const grid = Array.isArray(opdResp?.displayOpdGrid) ? opdResp.displayOpdGrid : [];
             const size = Number(opdResp?.gridSize);
             if (!Array.isArray(grid) || !Number.isFinite(size) || size < 4) return null;
+            const fitted = rustZernike(grid, size, wavelengthUm, operand.param5, unit);
+            if (fitted !== null) return Number.isFinite(fitted) ? fitted : 1e9;
 
             const wavefrontPoints: any[] = [];
             for (let iy = 0; iy < grid.length; iy++) {
                 const row = grid[iy];
                 if (!Array.isArray(row)) continue;
                 for (let ix = 0; ix < row.length; ix++) {
-                    const opd = Number(row[ix]);
+                    const opd = Number(row[ix] ?? NaN);
                     if (!Number.isFinite(opd)) continue;
                     const nx = (2 * ix) / (size - 1) - 1;
                     const ny = (2 * iy) / (size - 1) - 1;
@@ -3263,7 +3314,7 @@ class MeritFunctionEditor {
             const analyzer = new WavefrontAberrationAnalyzer(createOPDCalculator(opticalSystemData, wavelengthUm));
             const fit = analyzer.fitZernikePolynomials({
                 pupilCoordinates: wavefrontPoints.map((pt) => ({ x: pt.x, y: pt.y })),
-                opds: wavefrontPoints.map((pt) => pt.opd)
+                opds: wavefrontPoints.map((pt) => pt.opd * wavelengthUm)
             }, 37) as any;
             if (!fit || !fit.coefficientsWaves) return null;
 
@@ -3317,43 +3368,37 @@ class MeritFunctionEditor {
         }
     }
 
+    /** One single-wavelength fan for the diagram and both scalar operands.
+     * Explicit µm values need not coincide with a row of the source table. */
+    private async sphericalRequirementSamples(configId: any, optical: any[], wavelength: number) {
+        if (!optical?.length || !(wavelength > 0) || !Number.isFinite(wavelength)) return [];
+        const key = ['requirement-spherical', configId, wavelength].join(':');
+        const cached = this._runtimeCache?.get(key);
+        if (cached) return cached;
+        const trace = async () => {
+            const { runNativeSphericalAberration } = await import('../../src/desktop/ipc/client.ts');
+            const image = optical.findIndex(row =>
+                String(row?.['object type'] || row?.objectType || row?.object || '').trim().toLowerCase() === 'image');
+            const result = await runNativeSphericalAberration({
+                opticalSystemRows: optical,
+                sourceRows: [{ wavelength, primary: 'Primary Wavelength' }],
+                surfaceIndex: image < 0 ? optical.length - 1 : image,
+                rayCount: 51, wavelengthMode: 'primary', referenceFocusMode: 'current-paraxial',
+            });
+            this.executionOwner?.response('Spherical aberration', result);
+            const series = result?.meridionalData?.find(d => Math.abs(Number(d.wavelength) - wavelength) < 1e-9);
+            return series?.points ?? [];
+        };
+        const pending = trace();
+        this._runtimeCache?.set(key, pending);
+        return pending;
+    }
+
     async calculateSphericalAberrationUmViaNativeAsync(operand: any, opticalSystemData: any[]): Promise<number | null> {
         try {
-            const ipcMod = await import('../../src/desktop/ipc/client.ts');
-            if (!ipcMod || typeof ipcMod.runNativeSphericalAberration !== 'function') {
-                return null;
-            }
-
-            if (!Array.isArray(opticalSystemData) || opticalSystemData.length === 0) return null;
-            const { source: sourceRows, object: objectRows } = this.getConfigTablesByConfigId(operand.configId);
-
-            const param1Raw = (operand.param1 !== undefined && operand.param1 !== null) ? String(operand.param1).trim() : '';
-            const wavelength = (param1Raw === '')
-                ? this.getPrimaryWavelengthFromSourceRows(sourceRows)
-                : this.getSystemWavelengthFromOperandOrPrimary(operand, sourceRows);
-
-            const imageSurfaceIndex = (() => {
-                for (let i = opticalSystemData.length - 1; i >= 0; i--) {
-                    const row = opticalSystemData[i];
-                    const ot = String(row?.['object type'] || row?.objectType || row?.object || '').trim().toLowerCase();
-                    if (ot === 'image') return i;
-                }
-                return Math.max(0, opticalSystemData.length - 1);
-            })();
-
-            const resp = await ipcMod.runNativeSphericalAberration({
-                opticalSystemRows: opticalSystemData,
-                sourceRows,
-                objectRows,
-                surfaceIndex: imageSurfaceIndex,
-                wavelengthMode: 'primary'
-            });
-            this.executionOwner?.response('Spherical aberration', resp);
-
-            const list = Array.isArray(resp?.meridionalData) ? resp.meridionalData : [];
-            if (list.length === 0) return null;
-            const series = list.find((d: any) => Math.abs(Number(d?.wavelength) - Number(wavelength)) < 1e-9) || list[0];
-            const pointsRaw = Array.isArray(series?.points) ? series.points : [];
+            const { source } = this.getConfigTablesByConfigId(operand.configId);
+            const wavelength = this.getSystemWavelengthFromOperandOrPrimary(operand, source);
+            const pointsRaw = await this.sphericalRequirementSamples(operand.configId, opticalSystemData, wavelength);
             const points = pointsRaw
                 .map((d: any) => ({
                     pupilCoordinate: toFiniteNumber(d?.pupilCoordinate, NaN),
@@ -3363,6 +3408,8 @@ class MeritFunctionEditor {
                 .sort((a: any, b: any) => a.pupilCoordinate - b.pupilCoordinate);
             if (points.length === 0) return null;
 
+            const native = rustSpherical(points);
+            if (native !== null) return Number.isFinite(native) ? native : 1e9;
             const paraxial = points[0].longitudinalAberration;
             const marginal = points[points.length - 1].longitudinalAberration;
             const lsaMm = Math.abs(marginal - paraxial);
@@ -3374,41 +3421,9 @@ class MeritFunctionEditor {
 
     async calculateLongitudinalAberrationRmsUmViaNativeAsync(operand: any, opticalSystemData: any[]): Promise<number | null> {
         try {
-            const ipcMod = await import('../../src/desktop/ipc/client.ts');
-            if (!ipcMod || typeof ipcMod.runNativeSphericalAberration !== 'function') {
-                return null;
-            }
-
-            if (!Array.isArray(opticalSystemData) || opticalSystemData.length === 0) return null;
-            const { source: sourceRows, object: objectRows } = this.getConfigTablesByConfigId(operand.configId);
-
-            const param1Raw = (operand.param1 !== undefined && operand.param1 !== null) ? String(operand.param1).trim() : '';
-            const wavelength = (param1Raw === '')
-                ? this.getPrimaryWavelengthFromSourceRows(sourceRows)
-                : this.getSystemWavelengthFromOperandOrPrimary(operand, sourceRows);
-
-            const imageSurfaceIndex = (() => {
-                for (let i = opticalSystemData.length - 1; i >= 0; i--) {
-                    const row = opticalSystemData[i];
-                    const ot = String(row?.['object type'] || row?.objectType || row?.object || '').trim().toLowerCase();
-                    if (ot === 'image') return i;
-                }
-                return Math.max(0, opticalSystemData.length - 1);
-            })();
-
-            const resp = await ipcMod.runNativeSphericalAberration({
-                opticalSystemRows: opticalSystemData,
-                sourceRows,
-                objectRows,
-                surfaceIndex: imageSurfaceIndex,
-                wavelengthMode: 'primary'
-            });
-            this.executionOwner?.response('Spherical aberration', resp);
-
-            const list = Array.isArray(resp?.meridionalData) ? resp.meridionalData : [];
-            if (list.length === 0) return null;
-            const series = list.find((d: any) => Math.abs(Number(d?.wavelength) - Number(wavelength)) < 1e-9) || list[0];
-            const data = Array.isArray(series?.points) ? series.points : [];
+            const { source } = this.getConfigTablesByConfigId(operand.configId);
+            const wavelength = this.getSystemWavelengthFromOperandOrPrimary(operand, source);
+            const data = await this.sphericalRequirementSamples(operand.configId, opticalSystemData, wavelength);
             if (data.length === 0) return null;
 
             const nativeRms = longitudinalRms(data);
@@ -3687,7 +3702,7 @@ class MeritFunctionEditor {
             }
 
             if (!count && wavelengths.some(w => Math.abs(w - referenceWavelength) >= 1e-6)) return null;
-            const rmsUm = (count > 0) ? (Math.sqrt(sumSq / count) * 1000) : 0;
+            const rmsUm = (count > 0) ? ((native?.rms ?? Math.sqrt(sumSq / count)) * 1000) : 0;
             this.stampRequirementBackend('lca', {
                 backend: String(response?.backend || response?.meta?.backend || 'unknown'),
                 route: 'ipc-wrapper',
@@ -3849,7 +3864,8 @@ class MeritFunctionEditor {
             });
             this.executionOwner?.response('Wavefront (OPD)', opdResp);
             const rmsWaves = Number(opdResp?.rmsWaves);
-            return Number.isFinite(rmsWaves) ? rmsWaves : null;
+            if (!Number.isFinite(rmsWaves)) return null;
+            return operand.operand === 'OPD_RMS_UM' ? rmsWaves * wavelengthUm : rmsWaves;
         } catch {
             return null;
         }
@@ -4238,6 +4254,8 @@ class MeritFunctionEditor {
             if (!chief) chief = hits[0];
             if (!chief) return 1e9;
 
+            const reduced = rustSpotMetric(hits, chief.x, chief.y, metric, 'mm');
+            if (reduced !== null) return reduced;
             let maxRUm = 0;
             let sumX2 = 0;
             let sumY2 = 0;
@@ -4341,6 +4359,8 @@ class MeritFunctionEditor {
             })();
             if (!chief) return null;
 
+            const reduced = rustSpotMetric(points, chief.xUm, chief.yUm, ctx.metric, 'um');
+            if (reduced !== null) return reduced;
             let maxRUm = 0;
             let sumX2 = 0;
             let sumY2 = 0;
@@ -4601,6 +4621,8 @@ class MeritFunctionEditor {
                 const chiefX = exactChief ? exactChief.x * 1000 : Number(responseChief?.xUm ?? points[0]?.xUm);
                 const chiefY = exactChief ? exactChief.y * 1000 : Number(responseChief?.yUm ?? points[0]?.yUm);
                 if (!Number.isFinite(chiefX) || !Number.isFinite(chiefY)) return null;
+                const reduced = rustSpotMetric(points, chiefX, chiefY, metric, 'um');
+                if (reduced !== null) return reduced;
                 let sumSquared = 0;
                 let maxRadiusSquared = 0;
                 let count = 0;
@@ -4752,6 +4774,8 @@ class MeritFunctionEditor {
 
         if (data.length === 0) return 0;
 
+        const native = rustSpherical(data);
+        if (native !== null) return Number.isFinite(native) ? native : 1e9;
         const paraxial = data[0].longitudinalAberration;
         const marginal = data[data.length - 1].longitudinalAberration;
         const lsaMm = Math.abs(marginal - paraxial);
@@ -5179,7 +5203,7 @@ class MeritFunctionEditor {
         const ux = dx / norm;
         const uy = dy / norm;
         const uz = dz / norm;
-        const angleDeg = Math.atan2(Math.hypot(ux, uy), Math.abs(uz)) * 180 / Math.PI;
+        const angleDeg = rustChiefAngle(ux, uy, uz) ?? Math.atan2(Math.hypot(ux, uy), Math.abs(uz)) * 180 / Math.PI;
         return Number.isFinite(angleDeg) ? Math.abs(angleDeg) : 1e9;
     }
 
@@ -5423,7 +5447,7 @@ class MeritFunctionEditor {
                     const ux = dx / norm;
                     const uy = dy / norm;
                     const uz = dz / norm;
-                    const angleDeg = Math.atan2(Math.hypot(ux, uy), Math.abs(uz)) * 180 / Math.PI;
+                    const angleDeg = rustChiefAngle(ux, uy, uz) ?? Math.atan2(Math.hypot(ux, uy), Math.abs(uz)) * 180 / Math.PI;
                     if (Number.isFinite(angleDeg)) {
                         maxChief3D = Math.max(maxChief3D, Math.abs(angleDeg));
                     }
@@ -5702,6 +5726,8 @@ class MeritFunctionEditor {
         metrics = await metrics;
         const tangential = Number(metrics?.tangential);
         const sagittal = Number(metrics?.sagittal);
+        const value = rustMtf(mtfType, tangential, sagittal);
+        if (value !== null) return Number.isFinite(value) ? value : 1e9;
 
         if (mtfType === 'MTFT') return Number.isFinite(tangential) ? tangential : 0;
         if (mtfType === 'MTFS') return Number.isFinite(sagittal) ? sagittal : 0;
@@ -5799,8 +5825,7 @@ class MeritFunctionEditor {
                 });
                 value = coeff ? Number(coeff[fieldKey]) : NaN;
             } else if ((scope.kind === 'subsystem') && selectedSurfaceIds && selectedSurfaceIds.size > 0) {
-                let sum = 0;
-                let matched = false;
+                const selected: number[] = [];
                 for (const coeff of coeffs) {
                     if (!coeff) continue;
                     const surfaceIndex = Number(coeff.surfaceIndex);
@@ -5808,10 +5833,9 @@ class MeritFunctionEditor {
                     if (!(selectedSurfaceIds.has(surfaceId) || selectedSurfaceIds.has(surfaceIndex))) continue;
                     const coeffValue = Number(coeff[fieldKey]);
                     if (!Number.isFinite(coeffValue)) continue;
-                    sum += coeffValue;
-                    matched = true;
+                    selected.push(coeffValue);
                 }
-                value = matched ? sum : NaN;
+                value = rustSeidelSum(normalizedKey,selected);
             }
 
             return Number.isFinite(value) ? value : null;
@@ -6320,11 +6344,12 @@ class MeritFunctionEditor {
                         chief = hits[bestIdx] || hits[0];
                     }
 
+                    const reduced = rustSpotMetric(hits, chief.x, chief.y, metric, 'mm');
                     let maxRUm = 0;
                     let sumX2 = 0;
                     let sumY2 = 0;
-                    let n = 0;
-                    for (const h of hits) {
+                    let n = reduced === null ? 0 : hits.length;
+                    if (reduced === null) for (const h of hits) {
                         const dxUm = (h.x - chief.x) * 1000;
                         const dyUm = (h.y - chief.y) * 1000;
                         const rUm = Math.hypot(dxUm, dyUm);
@@ -6351,7 +6376,7 @@ class MeritFunctionEditor {
                     const rmsTotal = Math.sqrt(rmsX * rmsX + rmsY * rmsY);
                     const diameter = 2 * maxRUm;
 
-                    const valueUm = (metric === 'diameter') ? diameter : rmsTotal;
+                    const valueUm = reduced ?? ((metric === 'diameter') ? diameter : rmsTotal);
 
                     stampSpotDebug({
                         ok: true,
@@ -6849,7 +6874,7 @@ class MeritFunctionEditor {
         const cached = this._runtimeCache ? this._runtimeCache.get(cacheKey) : null;
         if (cached) return cached;
 
-        const nativeMetrics = requirementParaxialMetrics(opticalSystemData, wavelength);
+        const nativeMetrics = requirementParaxialMetrics(opticalSystemData, wavelength, getParaxialMeridianFromAxis(axis));
         if (nativeMetrics) {
             usedRequirementKernel('paraxial');
             this._runtimeCache?.set(cacheKey, nativeMetrics);
@@ -7002,7 +7027,11 @@ class MeritFunctionEditor {
             
             // Calculate paraxial trace for this isolated system
             const meridian = getParaxialMeridianFromAxis(axis);
-            const native = requirementParaxialMetrics(rangeData, wavelength);
+            const native = requirementParaxialMetrics(rangeData, wavelength, meridian);
+            if (!native) {
+                const group = requirementCardinal(rangeData, wavelength, null, meridian);
+                if (group && Number.isFinite(group.conjugate)) return group.conjugate;
+            }
             if (native) return native.EFL;
             const eflTrace = calculateFullSystemParaxialTrace(rangeData, wavelength, meridian) as any;
             const efl = (eflTrace && Number.isFinite(eflTrace.finalAlpha) && Math.abs(eflTrace.finalAlpha) > 1e-12)
@@ -7272,8 +7301,7 @@ class MeritFunctionEditor {
                         : null;
                     v = c ? Number(c[totalKey]) : NaN;
                 } else if ((scope.kind === 'subsystem') && Array.isArray(coeffs) && selectedSurfaceIds && selectedSurfaceIds.size > 0) {
-                    let sum = 0;
-                    let matched = false;
+                    const selected: number[] = [];
                     for (const coeff of coeffs) {
                         if (!coeff) continue;
                         const surfaceIndex = Number(coeff.surfaceIndex);
@@ -7283,10 +7311,9 @@ class MeritFunctionEditor {
                         if (!isSelected) continue;
                         const value = Number(coeff[totalKey]);
                         if (!Number.isFinite(value)) continue;
-                        sum += value;
-                        matched = true;
+                        selected.push(value);
                     }
-                    v = matched ? sum : NaN;
+                    v = rustSeidelSum(operand.operand,selected);
                 }
             }
 
@@ -7337,6 +7364,9 @@ class MeritFunctionEditor {
         }
 
         const objectDistance = Number(subSystemData[0]?.thickness);
+        const axis = this.getParaxialAxisSelectionForOperand(operand, 'EFFL');
+        const group = requirementCardinal(subSystemData, wavelength, null, getParaxialMeridianFromAxis(axis));
+        if (group && Number.isFinite(group.conjugate)) return group.conjugate;
         const initialAlpha = Number.isFinite(objectDistance) && objectDistance !== 0 ? -1 / objectDistance : 0;
         const paraxialResult = requirementBasis(subSystemData, wavelength, 1, initialAlpha)
             ?? calculateFullSystemParaxialTrace(subSystemData, wavelength) as any;
