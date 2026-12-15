@@ -3,6 +3,7 @@ import { AnalysisOptions } from './AnalysisOptions';
 import { ExecutionPanel } from './ExecutionPanel';
 import { computationFailed, currentExecution } from '../shared/execution';
 import { analysisCaption, analysisProgress } from '../shared/analysis-language';
+import { maxSharedFieldSamples } from '../shared/field-sampling';
 import { useRayCount, useSamplingDefault, fanGridOptions } from './AnalysisSamplingDefaults';
 import { spotDot, spotFieldTitle } from '../shared/spot-chart';
 import { wavelengthColor } from '../shared/spectral-color';
@@ -753,7 +754,12 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
         }));
       } else if (type === 'integrated-aberration') {
         const { fn } = await waitForAnalysisFunction('showIntegratedAberrationDiagram');
-        await Promise.resolve(fn({ containerElement, onKernel: currentExecution()?.response, onProgress: reportProgress, useActiveConfigSnapshot: true, rayCount: integratedRays && integratedRays >= 9 ? integratedRays : undefined, pointCount: integratedFields ?? undefined }));
+        const executionOwner = currentExecution();
+        await Promise.resolve(fn({
+          containerElement, executionOwner, onKernel: executionOwner?.response, onProgress: reportProgress,
+          useActiveConfigSnapshot: true, rayCount: integratedRays && integratedRays >= 9 ? integratedRays : undefined,
+          pointCount: integratedFields ?? undefined,
+        }));
       } else if (type === 'transverse-aberration') {
         const { fn } = await waitForAnalysisFunction('showTransverseAberrationDiagram');
         const profileTransverse = (() => {
@@ -890,7 +896,9 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
           </label>}
           {type === 'integrated-aberration' && <label className="analysis-window-field">
             <span>{uiText('Field samples')}</span>
-            <input type="number" min={3} max={21} placeholder={uiText('Default')} value={integratedFields ?? ''}
+            <input type="number" min={3} max={maxSharedFieldSamples}
+              title={uiText('Field curvature defaults to 51 samples. Other plots keep their analysis defaults.')}
+              placeholder={uiText('Default')} value={integratedFields ?? ''}
               onChange={e=>setIntegratedFields(e.target.value ? Number(e.target.value) : null)} />
           </label>}
           {type === 'spot-diagram' ? (

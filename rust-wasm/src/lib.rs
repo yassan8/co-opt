@@ -21,6 +21,7 @@ pub use requirements::edge_surface_sag;
 mod aberration_analysis;
 mod analysis_kernels;
 mod focus_analysis;
+mod astigmatism;
 mod fan_aperture;
 mod pupil_geometry;
 pub use fan_aperture::trace_fan_bounds_with_meta;

@@ -306,16 +306,10 @@ function createIntegratedPlot(target, longitudinalData, astigmatismData, distort
                 .sort((a, b) => Number(a.v) - Number(b.v));
             
             // メリディオナル曲線（実線）
-            const meridionalX = [];
-            const meridionalY = [];
-            for (const entry of sortedPoints) {
-                const d = Number(entry.p?.meridionalDeviation);
-                if (!Number.isFinite(d)) continue;
-                meridionalX.push(d);
-                meridionalY.push(Number(entry.v));
-            }
-            
-            if (meridionalX.length > 0) {
+            const meridionalX = sortedPoints.map(({ p }) =>
+                Number.isFinite(p?.meridionalDeviation) ? p.meridionalDeviation : null);
+            const meridionalY = sortedPoints.map(({ v }) => Number(v));
+            if (meridionalX.some(Number.isFinite)) {
                 traces.push({
                     x: meridionalX,
                     y: meridionalY,
@@ -331,16 +325,10 @@ function createIntegratedPlot(target, longitudinalData, astigmatismData, distort
             }
             
             // サジタル曲線（実線）
-            const sagittalX = [];
-            const sagittalY = [];
-            for (const entry of sortedPoints) {
-                const d = Number(entry.p?.sagittalDeviation);
-                if (!Number.isFinite(d)) continue;
-                sagittalX.push(d);
-                sagittalY.push(Number(entry.v));
-            }
-            
-            if (sagittalX.length > 0) {
+            const sagittalX = sortedPoints.map(({ p }) =>
+                Number.isFinite(p?.sagittalDeviation) ? p.sagittalDeviation : null);
+            const sagittalY = sortedPoints.map(({ v }) => Number(v));
+            if (sagittalX.some(Number.isFinite)) {
                 traces.push({
                     x: sagittalX,
                     y: sagittalY,

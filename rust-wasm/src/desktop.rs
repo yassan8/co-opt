@@ -514,6 +514,28 @@ impl Session {
                     r.size()?,
                 ))?
             }
+            "solve_image_height_fans_with_meta" => out.put(super::astigmatism::solve_image_height_fans_with_meta(
+                &r.floats()?,
+                r.size()?,
+                r.number()?,
+                &r.ints()?,
+                &r.floats()?,
+                &r.floats()?,
+                &r.floats()?,
+                &r.floats()?,
+                r.size()?,
+            ))?,
+            "trace_astigmatism_fans_with_meta" => out.put(super::astigmatism::trace_astigmatism_fans_with_meta(
+                &r.floats()?,
+                &r.floats()?,
+                r.number()?,
+                &r.ints()?,
+                &r.floats()?,
+                &r.floats()?,
+                &r.floats()?,
+                &r.floats()?,
+                r.size()?,
+            ))?,
             "trace_fan_bounds_with_meta" => out.put(super::trace_fan_bounds_with_meta(
                 &r.floats()?,
                 r.size()?,

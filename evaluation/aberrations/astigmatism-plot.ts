@@ -361,19 +361,14 @@ export function plotAstigmaticFieldCurves(containerId, astigmatismData, options 
         wlData.sort((a, b) => a.fieldAngle - b.fieldAngle);
         
         // メリディオナル曲線（meridionalDeviationは既に主波長軸上基準の相対値）
-        const meridionalAngles = [];
-        const meridionalZ = [];
-        wlData.forEach(d => {
-            if (d.meridionalDeviation !== null) {
-                meridionalAngles.push(normalizeAngleDeg(d.fieldAngle));
-                meridionalZ.push(d.meridionalDeviation);  // 既に相対値
-            }
-        });
-        if (meridionalAngles.length === 0 && wlData.some(d => d.meridionalFocusStatus === 'afocal')) {
+        const meridionalAngles = wlData.map(d => normalizeAngleDeg(d.fieldAngle));
+        const meridionalZ = wlData.map(d => Number.isFinite(d.meridionalDeviation) ? d.meridionalDeviation : null);
+        const hasM = meridionalZ.some(Number.isFinite);
+        if (!hasM && wlData.some(d => d.meridionalFocusStatus === 'afocal')) {
             axisNotes.push(`M/Y (${(wlNum * 1000).toFixed(1)}nm): afocal`);
         }
         
-        if (meridionalAngles.length > 0) {
+        if (hasM) {
             traces.push({
                 x: meridionalZ,
                 y: meridionalAngles,
@@ -392,19 +387,14 @@ export function plotAstigmaticFieldCurves(containerId, astigmatismData, options 
         }
         
         // サジタル曲線（sagittalDeviationは既に主波長軸上基準の相対値）
-        const sagittalAngles = [];
-        const sagittalZ = [];
-        wlData.forEach(d => {
-            if (d.sagittalDeviation !== null) {
-                sagittalAngles.push(normalizeAngleDeg(d.fieldAngle));
-                sagittalZ.push(d.sagittalDeviation);  // 既に相対値
-            }
-        });
-        if (sagittalAngles.length === 0 && wlData.some(d => d.sagittalFocusStatus === 'afocal')) {
+        const sagittalAngles = wlData.map(d => normalizeAngleDeg(d.fieldAngle));
+        const sagittalZ = wlData.map(d => Number.isFinite(d.sagittalDeviation) ? d.sagittalDeviation : null);
+        const hasS = sagittalZ.some(Number.isFinite);
+        if (!hasS && wlData.some(d => d.sagittalFocusStatus === 'afocal')) {
             axisNotes.push(`S/X (${(wlNum * 1000).toFixed(1)}nm): afocal`);
         }
         
-        if (sagittalAngles.length > 0) {
+        if (hasS) {
             traces.push({
                 x: sagittalZ,
                 y: sagittalAngles,

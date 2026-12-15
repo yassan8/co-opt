@@ -122,7 +122,15 @@ test('sampling persists and changes already open analyses, but local choices do 
   await expect(transverse.locator('input[type="number"]').first()).toHaveValue('41');
   await expect.poll(()=>transverse.locator('.optics-chart').evaluateAll(els=>Math.max(0,...els.flatMap((e:any)=>e.data.map((s:any)=>s.x.length)))),{timeout:30000}).toBeGreaterThanOrEqual(41);
   const astig=await open('astigmatism');
-  await expect(astig.locator('#analysis-astig-point-count')).toHaveValue('13');
+  const astigFields = astig.locator('#analysis-astig-point-count');
+  await expect(astigFields).toHaveValue('13');
+  await pref('fields').fill('51');
+  await expect(astigFields).toHaveValue('51');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('coopt.analysis.fieldSamples'))).toBe('51');
+  await pref('fields').fill('11');
+  await expect(astigFields).toHaveValue('11');
+  await pref('fields').fill('');
+  await expect(astigFields).toHaveValue('51');
   const dist=await open('distortion-grid');
   await expect(dist.locator('select').first()).toHaveValue('15');
   const fan=await open('opd-fan');

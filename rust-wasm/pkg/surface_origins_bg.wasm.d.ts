@@ -130,6 +130,7 @@ export const run_native_seidel_wasm_json: (a: number, b: number) => [number, num
 export const run_nonsequential_trace_wasm_json: (a: number, b: number) => [number, number, number];
 export const sensitivity_rss: (a: number, b: number) => [number, number];
 export const solve_image_height_component_with_rows: (a: any, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => [number, number];
+export const solve_image_height_fans_with_meta: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number) => [number, number];
 export const solve_image_height_pair_exact_with_rows: (a: any, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
 export const solve_image_height_pair_with_rows: (a: any, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
 export const solve_linear_system: (a: number, b: number, c: number, d: number, e: number) => [number, number];
@@ -143,6 +144,7 @@ export const surface_normal_aspheric_rt10_batch: (a: number, b: number, c: numbe
 export const surface_normal_qcon_surface: (a: number, b: number, c: number, d: number, e: number) => [number, number];
 export const surface_normal_qcon_surface_batch: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
 export const tolerance_deltas: (a: number, b: number, c: number, d: number) => [number, number];
+export const trace_astigmatism_fans_with_meta: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number) => [number, number];
 export const trace_fan_bounds_with_meta: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number) => [number, number];
 export const trace_ghosts: (a: number, b: number, c: number) => [number, number, number];
 export const trace_image_height_finite_candidate_with_rows: (a: any, b: number, c: number, d: number, e: number) => [number, number];

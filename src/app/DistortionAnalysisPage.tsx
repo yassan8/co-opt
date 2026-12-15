@@ -5,6 +5,7 @@ import { computationFailed, currentExecution } from '../shared/execution';
 import { getBestAnalysisWindow, getRowsFromWindow, getWindowCandidates } from './analysis-rows';
 import { analysisProgress } from '../shared/analysis-language';
 import { getUiLanguage } from '../shared/ui-language';
+import { maxSharedFieldSamples } from '../shared/field-sampling';
 import { useSamplingDefault, fieldGridOptions } from './AnalysisSamplingDefaults';
 import { recordAnalysisResult } from '../shared/analysis-result';
 import { uiText } from '../shared/ui-language';
@@ -397,7 +398,7 @@ export function DistortionAnalysisPage({ type }: { type: DistortionAnalysisType 
       const requestedSamplingPoints = (() => {
         const parsed = Math.floor(Number(samplingPointsInput));
         if (!Number.isFinite(parsed)) return 21;
-        return Math.max(3, Math.min(21, parsed));
+        return Math.max(3, Math.min(maxSharedFieldSamples, parsed));
       })();
       const distortionMetric: 'chief-ray' = 'chief-ray';
       const { fieldValues, heightMode } = deriveFieldValues(normalizedObjectRows, requestedSamplingPoints);

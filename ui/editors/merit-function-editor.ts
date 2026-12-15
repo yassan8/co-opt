@@ -2694,10 +2694,9 @@ class MeritFunctionEditor {
             }
             if(definition.driver==='field'){
                 const primary=this.getPrimaryWavelengthFromSourceRows(source);
-                const effective=object.map(row=>normalizeDiagramObject(row,optical,primary));
                 const response=await ipc.runNativeAstigmatism({opticalSystemRows:optical,
                     sourceRows:source.filter(r=>[primary,wavelength].includes(Number(r?.wavelength))),
-                    objectRows:effective,surfaceIndex,pointCount:21,rayCount:51,ringCount:10,
+                    objectRows:object,surfaceIndex,pointCount:21,rayCount:51,ringCount:10,
                     pattern:'annular',chiefRayMode:'stopCenter',wavelengthMode:'all'});
                 this.executionOwner?.response('Astigmatism',response);
                 return packCurve(response.data.filter(r=>Math.abs(r.wavelength-wavelength)<1e-8),

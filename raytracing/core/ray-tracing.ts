@@ -5702,6 +5702,28 @@ export function traceFanBounds(rows, target, wavelength, origin, direction, radi
     values.every(v => Number.isFinite(v) && v > 0 && v <= radius) ? values : null;
 }
 
+/** Trace centred meridional chiefs at a set of requested detector heights. */
+export function solveImageHeightFans(rows, wavelength, heights, stop, launchZ) {
+  const target = rows.length - 1;
+  const active = sequentialFanRows(rows, target);
+  if (!active || stop < 1 || stop >= target || !(wavelength > 0)) return null;
+  const values = __traceRayEvalBatch_rustMeta(rows, [{ wavelength }], 1, target, {
+    __effectiveSystemRows: active, __heightFans: { heights, stop, launchZ },
+  });
+  return (Array.isArray(values) || ArrayBuffer.isView(values)) && values.length === heights.length * 3 ? values : null;
+}
+
+/** Batched image-height fans. A failed or unsupported batch must fall
+ * back to the full paths, never to the preceding field's result. */
+export function traceAstigmatismFans(rows, rays, target, pupil, radius) {
+  const active = sequentialFanRows(rows, target);
+  if (!active || !rays.length || rays.length > 201 || !rays.every(r => r.wavelength === rays[0].wavelength)) return null;
+  const values = __traceRayEvalBatch_rustMeta(rows, rays, 1, target, {
+    __effectiveSystemRows: active, __astigmatismFans: { pupil, radius },
+  });
+  return (Array.isArray(values) || ArrayBuffer.isView(values)) && values.length === rays.length * 5 ? values : null;
+}
+
 /**
  * Full paths for a monochromatic fan. Row indices and path indices
  * coincide for a centered sequential system with an explicit object.
@@ -5898,7 +5920,7 @@ function __traceRayEvalBatch_rustMeta(opticalSystemRows, rays, n0, targetSurface
     }
 
     let metadataHandle = Number(cachedMetadata?.handle) || 0;
-    const inline = options?.__fanBounds || options?.__collectFanPaths ||
+    const inline = options?.__fanBounds || options?.__heightFans || options?.__astigmatismFans || options?.__collectFanPaths ||
       (desktopKernels() && rayCount <= 64 && rowCount <= 64);
     if (!metadataHandle && !inline && typeof rust.register_trace_system_metadata === 'function') {
       metadataHandle = Number(rust.register_trace_system_metadata(
@@ -5928,6 +5950,11 @@ function __traceRayEvalBatch_rustMeta(opticalSystemRows, rays, n0, targetSurface
         __rustTraceMetadataCache.delete(oldestKey);
       }
     }
+    if (options?.__heightFans) {
+      const { heights, stop, launchZ } = options.__heightFans;
+      return rust.solve_image_height_fans_with_meta?.(heights, stop, launchZ,
+        rowMeta, rowParams, rowOrigins, rowInvRots, rowRots, rowCount) ?? null;
+    }
     if (options?.__fanBounds) {
       const { launch, stop, iterations } = options.__fanBounds;
       const bounds = rust.trace_fan_bounds_with_meta;
@@ -5948,6 +5975,11 @@ function __traceRayEvalBatch_rustMeta(opticalSystemRows, rays, n0, targetSurface
     }
 
     const nStart = Number.isFinite(Number(n0)) && Number(n0) > 0 ? Number(n0) : 1.0;
+    if (options?.__astigmatismFans) {
+      const { pupil, radius } = options.__astigmatismFans;
+      return rust.trace_astigmatism_fans_with_meta?.(raysFlat, pupil, radius,
+        rowMeta, rowParams, rowOrigins, rowInvRots, rowRots, rowCount) ?? null;
+    }
     if (options?.__collectFanPaths) {
       const collect = rust.trace_ray_batch_paths_with_meta;
       if (typeof collect !== 'function') return null;

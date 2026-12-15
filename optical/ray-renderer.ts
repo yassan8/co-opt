@@ -2220,7 +2220,7 @@ function acceptRustImageHeightPairWithValidation(
     };
 }
 
-function isImageHeightPairNearParaxialBranch(
+export function isImageHeightPairNearParaxialBranch(
     solvedX: number,
     solvedY: number,
     paraxialX: number,

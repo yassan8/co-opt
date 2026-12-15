@@ -7,7 +7,7 @@ fn shifted(p: [f64; 3], axis: &[f64], t: f64) -> [f64; 3] {
     [p[0] + axis[0] * t, p[1] + axis[1] * t, p[2] + axis[2] * t]
 }
 
-fn bound(radius: f64, steps: usize, aimed: bool, reaches: impl Fn(f64) -> bool) -> f64 {
+pub(super) fn bound(radius: f64, steps: usize, aimed: bool, reaches: impl Fn(f64) -> bool) -> f64 {
     if reaches(radius) {
         return radius;
     }

@@ -1,4 +1,6 @@
 import { yieldAnalysis } from '../../src/shared/analysis-task.ts';
+import { withExecution, type Execution } from '../../src/shared/execution.ts';
+import { astigmatismDefaults } from '../../src/shared/field-sampling.ts';
 import { annularPupil } from '../../src/shared/spot-sampling';
 import { usesFullPolynomial, polynomialFamily, polynomialAt } from '../../optical/asphere-polynomial.ts';
 /**
@@ -32,7 +34,7 @@ import { calculateChiefRayNewton } from './transverse-aberration.ts';
 import { getObjectRows, getSourceRows } from '../../utils/data-utils.ts';
 import { getRustRayTracingWasmSync, preloadRustRayTracingWasm } from '../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
 
-import { traceAimedFanPaths, traceRay, traceRayHitPoint, traceRayHitPointBatch, calculateSurfaceOrigins, solveRayOriginsToStopPointsWithRustMeta } from '../../raytracing/core/ray-tracing.ts';
+import { traceAimedFanPaths, solveImageHeightFans, traceAstigmatismFans, traceFanBounds, traceRay, traceRayHitPoint, traceRayHitPointBatch, calculateSurfaceOrigins, solveRayOriginsToStopPointsWithRustMeta } from '../../raytracing/core/ray-tracing.ts';
 import { calculateParaxialData } from '../../raytracing/core/ray-paraxial.ts';
 import { findInfiniteSystemChiefRayOrigin } from '../../raytracing/generation/gen-ray-cross-infinite.ts';
 import { asphericSurfaceZ } from '../../optical/surface.ts';
@@ -49,6 +51,10 @@ const RUST_RT_OPTIONS = Object.freeze({
     allowNonStrict: true,
     requireForwardHit: false
 });
+
+const ASTIG_STOP_OPTIONS = {
+    ...RUST_RT_OPTIONS, maxIter: 18, tolMm: 1e-6, eps: 1e-4, maxStep: 5.0,
+};
 
 const RENDER_RT_OPTIONS = Object.freeze({
     ...RUST_RT_OPTIONS,
@@ -601,23 +607,32 @@ function selectAxisFanRaysByStopPlane(rays, chiefRayEntry, meridional, desiredCo
         return selectAxisFanRaysFromExistingRays(rays, chiefRayEntry, meridional, desiredCount);
     }
 
+    return selectAxisSamples(rays, meridional, desiredCount, ray => {
+        if (!ray || ray === chiefRayEntry || String(ray.rayType || '').toLowerCase() === 'chief') return null;
+        // Preserve fan membership as the physical pupil becomes asymmetric.
+        if (ray.normalizedPupil) return ray.normalizedPupil;
+        const current = extractRayStartAndDirection(ray);
+        const point = current && intersectRayWithPlane(current.start, current.dir, stopCenter, stopNormal);
+        if (!point) return null;
+        const x = point.x - chiefPoint.x, y = point.y - chiefPoint.y, z = point.z - chiefPoint.z;
+        return {
+            u: x * stopPlaneU.x + y * stopPlaneU.y + z * stopPlaneU.z,
+            v: x * stopPlaneV.x + y * stopPlaneV.y + z * stopPlaneV.z,
+        };
+    }) ?? selectAxisFanRaysFromExistingRays(rays, chiefRayEntry, meridional, desiredCount);
+}
+
+function axisSampleCount(pattern, count) {
+    return Math.max(25, pattern === 'cross' ? count - 1 : Math.round(Math.sqrt(count) * 3));
+}
+
+function selectAxisSamples(rays, meridional, desiredCount, coordinates) {
     const extractCandidates = (strictRatio) => {
         const out = [];
         for (const ray of rays || []) {
-            if (!ray || ray === chiefRayEntry || String(ray?.rayType || '').toLowerCase() === 'chief') continue;
-            const current = extractRayStartAndDirection(ray);
-            if (!current) continue;
-
-            const point = intersectRayWithPlane(current.start, current.dir, stopCenter, stopNormal);
-            if (!point) continue;
-
-            const rel = {
-                x: point.x - chiefPoint.x,
-                y: point.y - chiefPoint.y,
-                z: point.z - chiefPoint.z,
-            };
-            const du = rel.x * stopPlaneU.x + rel.y * stopPlaneU.y + rel.z * stopPlaneU.z;
-            const dv = rel.x * stopPlaneV.x + rel.y * stopPlaneV.y + rel.z * stopPlaneV.z;
+            const uv = coordinates(ray);
+            if (!uv) continue;
+            const { u: du, v: dv } = uv;
             const primary = meridional ? dv : du;
             const secondary = meridional ? Math.abs(du) : Math.abs(dv);
             const primaryAbs = Math.abs(primary);
@@ -634,9 +649,7 @@ function selectAxisFanRaysByStopPlane(rays, chiefRayEntry, meridional, desiredCo
     if (candidates.length < 5) {
         candidates = extractCandidates(0.8);
     }
-    if (candidates.length < 5) {
-        return selectAxisFanRaysFromExistingRays(rays, chiefRayEntry, meridional, desiredCount);
-    }
+    if (candidates.length < 5) return null;
 
     candidates.sort((a, b) => a.metric - b.metric);
     const takeCount = Math.max(3, Math.min(desiredCount, candidates.length));
@@ -1019,6 +1032,10 @@ function findAxisIntersection(opticalSystemRows, rayData, targetSurfaceIndex, im
         return null;
     }
 
+    return axisIntersectionZ(segLocal, { x: dx, y: dy, z: dz });
+}
+
+function axisIntersectionZ(segLocal, { x: dx, y: dy, z: dz }) {
     const numerator = -(segLocal.x * dx + segLocal.y * dy);
     const denominator = dx * dx + dy * dy;
     if (Math.abs(denominator) < 1e-12) {
@@ -1566,9 +1583,7 @@ function traceMeridionalMarginalRay(
 
         const rayFan = [];
         const chiefRayEntry = rayGroup.rays.find(r => (r?.rayType || '').toLowerCase() === 'chief') || null;
-        const axisFanTarget = samplingPattern === 'cross'
-            ? Math.max(25, rayCount - 1)
-            : Math.max(25, Math.round(Math.sqrt(rayCount) * 3));
+        const axisFanTarget = axisSampleCount(samplingPattern, rayCount);
 
         if (chiefRayEntry) {
             const { stopPlaneCenter3d, stopPlaneU, stopPlaneV } = computeStopPlaneFrame(opticalSystemRows, stopSurfaceIndex);
@@ -1726,9 +1741,7 @@ function traceSagittalMarginalRay(
 
         const rayFan = [];
         const chiefRayEntry = rayGroup.rays.find(r => (r?.rayType || '').toLowerCase() === 'chief') || null;
-        const axisFanTarget = samplingPattern === 'cross'
-            ? Math.max(25, rayCount - 1)
-            : Math.max(25, Math.round(Math.sqrt(rayCount) * 3));
+        const axisFanTarget = axisSampleCount(samplingPattern, rayCount);
 
         if (chiefRayEntry) {
             const { stopPlaneCenter3d, stopPlaneU, stopPlaneV } = computeStopPlaneFrame(opticalSystemRows, stopSurfaceIndex);
@@ -2218,6 +2231,7 @@ function getAstigObjectPositionTag(objectRow) {
     return String(
         objectRow?.__cooptOriginalPosition
         ?? objectRow?.position
+        ?? objectRow?.objectType
         ?? objectRow?.fieldType
         ?? objectRow?.field_type
         ?? objectRow?.field
@@ -2294,15 +2308,74 @@ function maybeInterpolateAngleObjectRowsForAstigWeb(objectRows, infiniteConjugat
     return out;
 }
 
-function resolveNativeLikeHeightInterpolationPointCount(objectRows, maxPoints = 17) {
-    const sourceCount = Array.isArray(objectRows) ? objectRows.length : 0;
-    if (sourceCount <= 1) return sourceCount;
-    const expanded = sourceCount * 4 + 1;
-    const capped = Math.max(3, Math.min(maxPoints, expanded));
-    return (capped % 2) === 0 ? capped + 1 : capped;
+// Interpolate in detector coordinates. In a distorted system, interpolating
+// object angles (or reusing a failed angle) does not sample these heights.
+const ASTIG_IMAGE_TOLERANCE_MM = 1e-3;
+
+function imageHeightTarget(row) {
+    return {
+        x: Number(row?.__cooptImageHeightTarget?.x ?? row?.__cooptImageHeightTargetX
+            ?? row?.xHeightAngle ?? row?.xHeight ?? row?.['object x'] ?? row?.x ?? 0),
+        y: Number(row?.__cooptImageHeightTarget?.y ?? row?.__cooptImageHeightTargetY
+            ?? row?.yHeightAngle ?? row?.yHeight ?? row?.['object y'] ?? row?.y ?? 0)
+    };
 }
 
-function maybeInterpolateHeightObjectRowsForAstigWeb(objectRows, totalPoints = 17) {
+function reachesImageHeight(point, target) {
+    return Number.isFinite(point?.x) && Number.isFinite(point?.y)
+        && Math.hypot(point.x - target.x, point.y - target.y) <= ASTIG_IMAGE_TOLERANCE_MM;
+}
+
+async function sampleAstigmatismImageHeights(rows, opticalSystemRows, primary, count, stop, surfaceOrigins, owner?: Execution) {
+    const { convertImageHeightToEffectiveObject, isImageHeightPairNearParaxialBranch } = await import('../../optical/ray-renderer.ts');
+    // Discard any old solved angles, including aliases such as yFieldAngle.
+    const targets = rows.map(row => {
+        const { x, y } = imageHeightTarget(row);
+        return { id: row.id, name: row.name ?? row.comment, position: 'ImageHeight', xHeightAngle: x, yHeightAngle: y };
+    });
+    const samples = maybeInterpolateHeightObjectRowsForAstigWeb(targets, count);
+    const paraxial = calculateParaxialData(opticalSystemRows, primary);
+    const efl = Number(paraxial?.focalLength);
+    const launchZ = resolveInfiniteObjectZNativeLike(opticalSystemRows, null, surfaceOrigins[0]?.origin?.z ?? 0);
+    const meridional = efl > 0 && samples.every(s => imageHeightTarget(s).x === 0)
+        ? withExecution(owner, () => solveImageHeightFans(opticalSystemRows, primary,
+            Float64Array.from(samples, s => imageHeightTarget(s).y), stop, launchZ))
+        : null;
+    const fields = [];
+    for (const [index, sample] of samples.entries()) {
+        const { x, y } = imageHeightTarget(sample);
+        const target = { x, y };
+        const field = { id: sample.id, name: sample.name, position: 'ImageHeight', xHeightAngle: x, yHeightAngle: y };
+        if (meridional) {
+            const j = 3 * index;
+            const origin = { x: 0, y: meridional[j], z: launchZ };
+            const angle = Math.atan(meridional[j + 1]) * 180 / Math.PI;
+            const hit = { x: 0, y: meridional[j + 2] };
+            const seed = Math.atan2(y, efl) * 180 / Math.PI;
+            if (Number.isFinite(origin.y) && reachesImageHeight(hit, target)
+                && isImageHeightPairNearParaxialBranch(0, angle, 0, seed, 0, y, 'angle')) {
+                fields.push({ ...field, yHeightAngle: angle, __cooptEffectivePosition: 'Angle',
+                    __cooptImageHeightTarget: target,
+                    __cooptImageHeightSolve: { hit, chiefRay: { origin, dir: buildDirectionFromFieldAngles(0, angle) } },
+                });
+                continue;
+            }
+        }
+        // Share the primary object direction across wavelengths (lateral colour).
+        // Each solve must also work alone, without a preceding field as its seed.
+        const effective = withExecution(owner, () => convertImageHeightToEffectiveObject(
+            field, opticalSystemRows, primary, 'infinite',
+            { validationTraceBackend: 'rust', disableWarmStartCache: true, disableSolveCache: true,
+                precomputedParaxial: paraxial, precomputedSurfaceOrigins: surfaceOrigins }
+        ));
+        fields.push(reachesImageHeight(effective?.__cooptImageHeightSolve?.hit, target)
+            ? effective : { ...field, __cooptImageHeightTarget: target });
+        if ((index + 1) % 4 === 0) await yieldAnalysis();
+    }
+    return fields;
+}
+
+function maybeInterpolateHeightObjectRowsForAstigWeb(objectRows, totalPoints: number = astigmatismDefaults.pointCount) {
     if (!Array.isArray(objectRows) || objectRows.length <= 1) {
         return Array.isArray(objectRows) ? objectRows : [];
     }
@@ -2332,7 +2405,7 @@ function maybeInterpolateHeightObjectRowsForAstigWeb(objectRows, totalPoints = 1
 
     const firstRow = sourceRows[0].row;
     const lastRow = sourceRows[sourceRows.length - 1].row;
-    const sampleCount = Math.max(3, Math.round(Number(totalPoints) || 17));
+    const sampleCount = Math.max(2, Math.round(Number(totalPoints) || astigmatismDefaults.pointCount));
     const representativePosition = String(firstRow?.position ?? firstRow?.fieldType ?? 'Rectangle');
     const representativeOriginalPosition = firstRow?.__cooptOriginalPosition ?? firstRow?.position ?? firstRow?.fieldType ?? firstRow?.type ?? null;
     const representativeEffectivePosition: string | null = firstRow?.__cooptEffectivePosition ?? null;
@@ -2632,6 +2705,90 @@ function searchHighFieldOriginByBundleWeb(initialOrigin, chiefDir, uAxis, vAxis,
     return bestOrigin;
 }
 
+// Select the same two pupil fans once for the entire field sweep. Only
+// these offsets can enter the RMS fit. The other pupil rays need no paths.
+async function imageHeightFocusBatches(rows, fields, wavelengths, stop, target, pattern, rayCount, ringCount, primary, owner?: Execution) {
+    if (!getRustRayTracingWasmSync()?.trace_astigmatism_fans_with_meta
+        || fields.length > 201 || target !== rows.length - 1 || rayCount > 4096
+        || !fields.every(f => f.__cooptImageHeightSolve?.chiefRay?.origin)) return null;
+    const { stopPlaneCenter3d: center, stopSolveMax: radius } = computeStopPlaneFrame(rows, stop);
+    const rim = Number(rows[1]?.semidia ?? rows[1]?.semiDiameter);
+    if (!center || !(radius > 0) || !Number.isFinite(rim) || rim <= 0) return null;
+    const scale = pattern === 'annular' ? ringCount / (ringCount + 1) : 1;
+    const offsets = generateOffsetsForPatternNativeLike(pattern, rayCount, radius * scale, ringCount)
+        .map(({ offsetU, offsetV }) => ({ u: offsetU / radius, v: offsetV / radius }));
+    const desired = axisSampleCount(pattern, rayCount);
+    const pupil = [];
+    for (const meridional of [false, true]) {
+        const fan = selectAxisSamples(offsets, meridional, desired, p => p);
+        if (!fan || fan.length < 5) return null;
+        for (const p of fan) pupil.push(p.u, p.v, Number(meridional));
+    }
+    const packed = new Float64Array(pupil);
+    const origins = fields.map(f => f.__cooptImageHeightSolve.chiefRay.origin);
+    const dirs = fields.map(f => buildDirectionFromFieldAngles(f.xHeightAngle, f.yHeightAngle));
+    const batches = [];
+    for (const { wavelengthUm } of wavelengths) {
+        // The integrated plot runs on the model window on behalf of its iframe.
+        // Scope the receipt to synchronous kernel calls, never to yieldAnalysis().
+        const aimed = withExecution(owner, () => solveRayOriginsToStopPointsWithRustMeta(
+            rows, origins, dirs, fields.map(() => center), stop, wavelengthUm, ASTIG_STOP_OPTIONS));
+        if (!aimed || aimed.length !== fields.length) return null;
+        const rays = aimed.map((pos, i) => ({ pos, dir: dirs[i], wavelength: wavelengthUm }));
+        const values = withExecution(owner, () => traceAstigmatismFans(rows, rays, target, packed, 2 * rim));
+        if (!values) return null;
+        batches.push(fields.map((field, i) => {
+            const j = 5 * i;
+            const hit = { x: values[j], y: values[j+1], z: values[j+2] };
+            if (![hit.x, hit.y, hit.z, values[j+3], values[j+4]].every(Number.isFinite)) return null;
+            if (Math.abs(primary - wavelengthUm) < 1e-9
+                && !reachesImageHeight(hit, field.__cooptImageHeightTarget)) return null;
+            return {
+                paraxialImageZ: axisIntersectionZ(hit, dirs[i]),
+                meridionalFocusZ: values[j+3], sagittalFocusZ: values[j+4],
+            };
+        }));
+        await yieldAnalysis();
+    }
+    return batches;
+}
+
+// Measure the four transmitted semi-apertures about the aimed chief. A
+// mechanical stop radius is not an entrance pupil radius. Choosing from a
+// short list of bundle scales makes the fitted focus jump as a field clips.
+function imageHeightPupilStarts(rows, target, wavelength, origin, dir, offsets, radius) {
+    // Keep the orientation fixed across the axis, including asymmetric fans.
+    const u = normalize3({ x: dir.z, y: 0, z: -dir.x });
+    if (!u) return null;
+    const v = normalize3(crossProduct(dir, u));
+    if (!v) return null;
+    const opposite = a => ({ x: -a.x, y: -a.y, z: -a.z });
+    const rim = Number(rows?.[1]?.semidia ?? rows?.[1]?.semiDiameter);
+    const searchRadius = Number.isFinite(rim) && rim > 0 ? 2 * rim : radius;
+    const limits = traceFanBounds(rows, target, wavelength, origin, dir, searchRadius,
+        [u, opposite(u), v, opposite(v)], 28);
+    if (!limits) return null;
+
+    // Grid order need not start at zero. Always put the true chief first.
+    const starts = [{ startP: origin, dir, isChief: true, normalizedPupil: { u: 0, v: 0 } }];
+    for (const { offsetU, offsetV } of offsets) {
+        const a = offsetU / radius;
+        const b = offsetV / radius;
+        if (Math.hypot(a, b) < 1e-12) continue;
+        const du = a * limits[a < 0 ? 1 : 0];
+        const dv = b * limits[b < 0 ? 3 : 2];
+        starts.push({
+            startP: {
+                x: origin.x + du * u.x + dv * v.x,
+                y: origin.y + du * u.y + dv * v.y,
+                z: origin.z + du * u.z + dv * v.z,
+            },
+            dir, isChief: false, normalizedPupil: { u: a, v: b }
+        });
+    }
+    return starts;
+}
+
 function buildNativeLikeRayStartsForAstig(
     opticalSystemRows,
     objectRow,
@@ -2736,12 +2893,10 @@ function buildNativeLikeRayStartsForAstig(
             ) || emissionOrigin;
         }
 
-        const buildCandidateRays = (pupilScale, allowOriginSolve, candidateRayCount = rayCount) => {
-            const count = Math.max(1, Math.round(Number(candidateRayCount) || rayCount));
-            const candidateRadius = Math.max(0.005, Math.min(samplingRadius, effectiveRadius * pupilScale));
-            const candidateOffsets = generateOffsetsForPatternNativeLike(pattern, count, candidateRadius, ringCount);
+        // The stop-centred origin does not depend on the pupil scale.
+        const stopCenteredOrigin = (() => {
             let baseOrigin = { ...emissionOrigin };
-            if (allowOriginSolve && infiniteConjugate) {
+            if (infiniteConjugate && !isOnAxis) {
                 const solved = solveRayOriginsToStopPointsWithRustMeta(
                     opticalSystemRows,
                     [{ ...baseOrigin }],
@@ -2749,20 +2904,26 @@ function buildNativeLikeRayStartsForAstig(
                     [{ ...stopOrigin }],
                     stopSurfaceIndex,
                     wavelengthUm,
-                    {
-                        ...RUST_RT_OPTIONS,
-                        maxIter: 18,
-                        tolMm: 1e-6,
-                        eps: 1e-4,
-                        maxStep: 5.0
-                    }
+                    ASTIG_STOP_OPTIONS
                 );
                 const solvedChief = Array.isArray(solved) ? solved[0] : null;
                 if (solvedChief && Number.isFinite(solvedChief.x) && Number.isFinite(solvedChief.y) && Number.isFinite(solvedChief.z)) {
                     baseOrigin = { x: solvedChief.x, y: solvedChief.y, z: solvedChief.z };
                 }
             }
+            return baseOrigin;
+        })();
+        if (infiniteConjugate && objectRow?.__cooptImageHeightSolve?.chiefRay) {
+            const starts = imageHeightPupilStarts(opticalSystemRows, targetSurfaceIndex, wavelengthUm,
+                stopCenteredOrigin, chiefDir, offsets, samplingRadius);
+            if (starts) return { starts, refinedOrigin: stopCenteredOrigin, mode: null };
+        }
 
+        const buildCandidateRays = (pupilScale, allowOriginSolve, candidateRayCount = rayCount) => {
+            const count = Math.max(1, Math.round(Number(candidateRayCount) || rayCount));
+            const candidateRadius = Math.max(0.005, Math.min(samplingRadius, effectiveRadius * pupilScale));
+            const candidateOffsets = generateOffsetsForPatternNativeLike(pattern, count, candidateRadius, ringCount);
+            const baseOrigin = allowOriginSolve ? stopCenteredOrigin : emissionOrigin;
             return candidateOffsets.map(({ offsetU, offsetV }, index) => {
                 const startP = {
                     x: baseOrigin.x + offsetU * basis.u.x + offsetV * basis.v.x,
@@ -2827,11 +2988,13 @@ function buildNativeLikeRayStartsForAstig(
                     return penalty;
                 })();
                 const score = hits - continuityPenalty;
-                const bestScore = bestHits - (bestMode ? 0 : 0);
+                const bestScore = bestHits;
                 if (score > bestScore || (Math.abs(score - bestScore) < 1e-9 && hits > bestHits)) {
                     bestHits = hits;
                     best = probeRayCount === rayCount ? starts : buildCandidateRays(scale, allowOriginSolve, rayCount);
                     bestMode = { scale, allowOriginSolve };
+                    // No later candidate can beat a fully transmitted fan.
+                    if (bestHits === probeRayCount) break;
                 }
             }
             return {
@@ -3079,6 +3242,9 @@ export async function calculateAstigmatismDataNativeLike(
         requireRustWasm?: boolean;
         verbose?: boolean;
         onProgress?: any;
+        executionOwner?: Execution;
+        // This solver measures both fans relative to the stop-centre chief.
+        chiefRayMode?: 'stopCenter';
         wavelengthMode?: 'all' | 'primary';
     } = {}
 ) {
@@ -3129,24 +3295,47 @@ export async function calculateAstigmatismDataNativeLike(
     const samplingPointCount = Number.isFinite(Number(pointCount))
         ? Math.max(2, Math.min(201, Math.round(Number(pointCount))))
         : null;
-    effectiveObjectRows = isAngleField
-        ? maybeInterpolateAngleObjectRowsForAstigWeb(
-            effectiveObjectRows,
-            infiniteConjugate,
-            samplingPointCount ?? 51
-        )
-        : maybeInterpolateHeightObjectRowsForAstigWeb(
-            effectiveObjectRows,
-            samplingPointCount ?? resolveNativeLikeHeightInterpolationPointCount(effectiveObjectRows)
-        );
-
     const wavelengths = collectSpotWavelengthsForAstigWeb(sourceRows, wavelengthMode);
-    const primaryWavelength = __pickPrimaryWavelengthMicrons(sourceRows, wavelengths[0]?.wavelengthUm || 0.5876);
+    const isImageHeight = row => getAstigObjectPositionTag(row) === 'imageheight';
+    const imageHeightSweep = infiniteConjugate && effectiveObjectRows.every(isImageHeight);
+    const primaryWavelength = imageHeightSweep
+        ? collectSpotWavelengthsForAstigWeb(sourceRows, 'primary')[0].wavelengthUm
+        : __pickPrimaryWavelengthMicrons(sourceRows, wavelengths[0]?.wavelengthUm || 0.5876);
+    const fieldCount = samplingPointCount ?? astigmatismDefaults.pointCount;
+    if (imageHeightSweep) {
+        effectiveObjectRows = await sampleAstigmatismImageHeights(
+            effectiveObjectRows, opticalSystemRows, primaryWavelength, fieldCount, stopSurfaceIndex, surfaceOrigins, options.executionOwner
+        );
+    } else if (isAngleField) {
+        effectiveObjectRows = maybeInterpolateAngleObjectRowsForAstigWeb(
+            effectiveObjectRows, infiniteConjugate, fieldCount
+        );
+    } else {
+        // Retain the existing per-row conversion for finite conjugates or
+        // mixed field types. Their coordinates do not define an angular sweep.
+        if (effectiveObjectRows.some(isImageHeight)) {
+            const { convertImageHeightToEffectiveObject } = await import('../../optical/ray-renderer.ts');
+            effectiveObjectRows = effectiveObjectRows.map(row => {
+                if (!isImageHeight(row) || row.__cooptImageHeightSolve) return row;
+                const solved = convertImageHeightToEffectiveObject(
+                    row, opticalSystemRows, primaryWavelength, infiniteConjugate ? 'infinite' : 'finite'
+                );
+                return { ...row, ...solved, position: 'ImageHeight', __cooptOriginalPosition: 'ImageHeight' };
+            });
+        }
+        effectiveObjectRows = maybeInterpolateHeightObjectRowsForAstigWeb(effectiveObjectRows, fieldCount);
+    }
+
     const rawTargetPointIndex = surfaceIndexToRayPathPointIndex(opticalSystemRows, targetSurfaceIndex);
     if (rawTargetPointIndex === null) {
         throw new Error('Astigmatism(native-like web): target surface conversion failed');
     }
 
+    const batches = imageHeightSweep ? await imageHeightFocusBatches(
+        opticalSystemRows, effectiveObjectRows, wavelengths, stopSurfaceIndex, targetSurfaceIndex,
+        pattern, rayCount, ringCount, primaryWavelength, options.executionOwner
+    ) : null;
+    const computedRows = [];
     const tracedSeries = [];
     const fieldSettings = [];
     const previousAngleOriginByWl = Array.from({ length: wavelengths.length }, () => null);
@@ -3173,9 +3362,18 @@ export async function calculateAstigmatismDataNativeLike(
             position: fieldSetting.position
         });
 
+        // Do not launch a raw height as an angle when aiming failed.
+        if (imageHeightSweep && !objectRow.__cooptImageHeightSolve) continue;
         for (let wlIndex = 0; wlIndex < wavelengths.length; wlIndex++) {
             const wavelength = wavelengths[wlIndex];
-            const generation = buildNativeLikeRayStartsForAstig(
+            const batch = batches?.[wlIndex]?.[objectIndex];
+            if (batch) {
+                computedRows.push({ wavelength: wavelength.wavelengthUm, fieldAngle: Math.abs(fieldSetting.y),
+                    fieldName: fieldSetting.displayName, ...batch });
+                seriesCounter++;
+                continue;
+            }
+            const generation = withExecution(options.executionOwner, () => buildNativeLikeRayStartsForAstig(
                 opticalSystemRows,
                 objectRow,
                 wavelength.wavelengthUm,
@@ -3189,7 +3387,7 @@ export async function calculateAstigmatismDataNativeLike(
                 previousModeByWl[wlIndex],
                 fieldSetting.y,
                 maxFieldMagnitude
-            ) || { starts: [], refinedOrigin: null, mode: null };
+            )) || { starts: [], refinedOrigin: null, mode: null };
             const starts = Array.isArray(generation?.starts) ? generation.starts : [];
             if (generation?.refinedOrigin && Number.isFinite(generation.refinedOrigin.x) && Number.isFinite(generation.refinedOrigin.y) && Number.isFinite(generation.refinedOrigin.z)) {
                 previousAngleOriginByWl[wlIndex] = {
@@ -3206,9 +3404,9 @@ export async function calculateAstigmatismDataNativeLike(
                 };
             }
 
-            const paths = traceAimedFanPaths(opticalSystemRows, starts.map(s=>({
+            const paths = withExecution(options.executionOwner, () => traceAimedFanPaths(opticalSystemRows, starts.map(s=>({
                 pos:s.startP,dir:s.dir,wavelength:wavelength.wavelengthUm
-            })),targetSurfaceIndex);
+            })),targetSurfaceIndex));
             const rayEntries = starts.map((start, index) => {
                 const ray0 = {
                     pos: { ...start.startP },
@@ -3223,6 +3421,7 @@ export async function calculateAstigmatismDataNativeLike(
                     wavelength: wavelength.wavelengthUm,
                     rayType: index === 0 ? 'chief' : 'generated',
                     isChief: index === 0,
+                    normalizedPupil: start.normalizedPupil,
                     originalRay: {
                         pos: { ...start.startP },
                         dir: { ...start.dir },
@@ -3236,7 +3435,8 @@ export async function calculateAstigmatismDataNativeLike(
                 fieldSetting,
                 wavelengthUm: wavelength.wavelengthUm,
                 rays: rayEntries,
-                hasFieldAngle: fieldSetting.isAngleField
+                hasFieldAngle: fieldSetting.isAngleField,
+                imageTarget: imageHeightSweep ? objectRow.__cooptImageHeightTarget : null
             });
 
             seriesCounter++;
@@ -3254,17 +3454,24 @@ export async function calculateAstigmatismDataNativeLike(
     safeProgress(35, 'Computing field curves from traced rays...');
     await yieldAnalysis();
 
-    let primaryReferenceZ = null;
+    let primaryReferenceZ = computedRows.length ? 0 : null;
     let bestAxis = Infinity;
-    const computedRows = [];
 
     for (let index = 0; index < tracedSeries.length; index++) {
         const series = tracedSeries[index];
-        const chiefEntry = pickChiefLikeRayEntry(series.rays, opticalSystemRows, targetSurfaceIndex);
+        // An adjacent pupil ray cannot represent the requested chief ray.
+        const chiefEntry = series.imageTarget ? series.rays[0]
+            : pickChiefLikeRayEntry(series.rays, opticalSystemRows, targetSurfaceIndex);
+        if (series.imageTarget && !chiefEntry?.path?.[rawTargetPointIndex]) continue;
         const chiefResult = buildNativeLikeChiefResult(series.rays, chiefEntry);
         if (!chiefResult) continue;
 
         const chiefRay = chiefResult.rayData;
+        if (series.imageTarget && Math.abs(series.wavelengthUm - primaryWavelength) < 1e-9
+            && targetSurfaceIndex === opticalSystemRows.length - 1) {
+            const hit = buildTargetHitForFocusSearch(chiefRay, opticalSystemRows, targetSurfaceIndex, imageSurfaceInfo);
+            if (!hit || !reachesImageHeight({ x: hit.hx, y: hit.hy }, series.imageTarget)) continue;
+        }
         const paraxialImageZ = calculateParaxialImagePosition(opticalSystemRows, chiefRay, targetSurfaceIndex, imageSurfaceInfo);
         if (paraxialImageZ === null || !Number.isFinite(paraxialImageZ)) {
             continue;
@@ -3288,7 +3495,11 @@ export async function calculateAstigmatismDataNativeLike(
             const axisAbs = Math.abs(series.fieldSetting.y);
             if (axisAbs < bestAxis) {
                 bestAxis = axisAbs;
-                primaryReferenceZ = paraxialImageZ;
+                // Image-height curves reference the detector vertex in the local
+                // frame used by the focus fit. An off-axis chief intersects the
+                // axis far from this plane when the selected range omits zero.
+                primaryReferenceZ = series.imageTarget && targetSurfaceIndex === opticalSystemRows.length - 1
+                    && imageSurfaceInfo?.origin && imageSurfaceInfo?.rotationMatrix ? 0 : paraxialImageZ;
             }
         }
 
@@ -3377,6 +3588,21 @@ export async function calculateAstigmatismDataNativeLike(
                     sagittalFocusStatus: Number.isFinite(sagittalFocusZ) ? 'finite' : 'afocal',
                     paraxialFallback: true,
                 });
+            }
+        }
+    }
+
+    // Keep unresolved samples in the series so the charts leave a gap instead
+    // of drawing an invented line between the last and next successful fields.
+    if (imageHeightSweep && computedRows.length < totalSeries) {
+        for (const field of resolvedFieldSettings) {
+            for (const { wavelengthUm } of wavelengths) {
+                const fieldAngle = Math.abs(field.y);
+                if (!computedRows.some(row => row.wavelength === wavelengthUm && row.fieldAngle === fieldAngle
+                    && row.fieldName === field.displayName)) {
+                    computedRows.push({ wavelength: wavelengthUm, fieldAngle, fieldName: field.displayName,
+                        paraxialImageZ: null, meridionalFocusZ: null, sagittalFocusZ: null });
+                }
             }
         }
     }

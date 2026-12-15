@@ -10,6 +10,7 @@ const w: Record<string, any> = window;
  * Handles PSF, spot diagram, and aberration analysis functions
  */
 
+import { astigmatismDefaults, maxSharedFieldSamples } from '../src/shared/field-sampling.ts';
 import * as THREE from 'three';
 import { getOpticalSystemRows, getObjectRows, getSourceRows } from '../utils/data-utils.ts';
 import { primaryTraceRows } from '../data/optical-subsystems';
@@ -125,49 +126,12 @@ function getPrimaryWavelengthFromSourceRows(sourceRows: any[]): number {
     return fallback;
 }
 
-function normalizeAstigmatismObjectRowsForImageHeight(objectRows: any[], opticalSystemRows: any[], sourceRows: any[]): any[] {
-    if (!Array.isArray(objectRows) || objectRows.length === 0) return [];
-
-    const conjugateType = String(detectConjugateType(opticalSystemRows) || '').toLowerCase() === 'finite'
-        ? 'finite'
-        : 'infinite';
-    const wavelengthUm = getPrimaryWavelengthFromSourceRows(sourceRows);
-
-    return objectRows.map((row: any) => {
-        if (!row || typeof row !== 'object') return row;
-
-        const normalizedRow = { ...row } as any;
-        if (normalizedRow.xHeightAngle == null && normalizedRow['object x'] != null) normalizedRow.xHeightAngle = normalizedRow['object x'];
-        if (normalizedRow.yHeightAngle == null && normalizedRow['object y'] != null) normalizedRow.yHeightAngle = normalizedRow['object y'];
-        if (normalizedRow.xHeightAngle == null && normalizedRow.x != null) normalizedRow.xHeightAngle = normalizedRow.x;
-        if (normalizedRow.yHeightAngle == null && normalizedRow.y != null) normalizedRow.yHeightAngle = normalizedRow.y;
-        if (normalizedRow.position == null && normalizedRow.objectType != null) normalizedRow.position = normalizedRow.objectType;
-
-        const posNorm = String(normalizedRow.position ?? '').trim().toLowerCase();
-        if (posNorm !== 'imageheight') return normalizedRow;
-
-        try {
-            if (typeof w.convertImageHeightToEffectiveObject === 'function') {
-                const effective = w.convertImageHeightToEffectiveObject(normalizedRow, opticalSystemRows, wavelengthUm, conjugateType);
-                if (effective && typeof effective === 'object') {
-                    return {
-                        ...normalizedRow,
-                        ...effective,
-                        position: normalizedRow.position,
-                        __cooptOriginalPosition: normalizedRow.position,
-                    };
-                }
-            }
-        } catch (error) {
-            console.warn('⚠️ [Astigmatism] ImageHeight conversion failed; using raw object row:', error);
-        }
-
-        return normalizedRow;
-    });
-}
-
-function normalizeDistortionObjectRowsForImageHeight(objectRows: any[], opticalSystemRows: any[], sourceRows: any[]): any[] {
-    return normalizeAstigmatismObjectRowsForImageHeight(objectRows, opticalSystemRows, sourceRows);
+// These panels need detector heights for sampling. Solving a chief angle
+// per input row here duplicates the trace performed by the analysis and
+// can lose the original height when the model is strongly distorted.
+function integratedImageHeightY(row: any): number {
+    return Number(row?.__cooptImageHeightTarget?.y ?? row?.__cooptImageHeightTargetY
+        ?? row?.yHeightAngle ?? row?.yHeight ?? row?.y ?? row?.height ?? row?.y_height ?? Number.NaN);
 }
 
 function deriveDisplayDistortionFieldValues(originalObjectRows: any[], fallbackFieldValues: number[]): number[] {
@@ -182,7 +146,7 @@ function deriveDisplayDistortionFieldValues(originalObjectRows: any[], fallbackF
 
     const sampleCount = Math.max(1, Array.isArray(fallbackFieldValues) ? fallbackFieldValues.length : 0);
     const heights = rows
-        .map((row: any) => parseFloat(row?.yHeightAngle ?? row?.y ?? row?.height ?? row?.yHeight ?? row?.y_height ?? Number.NaN))
+        .map(integratedImageHeightY)
         .filter((value) => Number.isFinite(value));
 
     if (!heights.length) {
@@ -222,7 +186,7 @@ function deriveIntegratedDistortionFieldValues(objectRows: any[], count?: number
         const heights = rows
             .map((row: any) => {
                 if (imageHeightMode) {
-                    const targetY = Number(row?.__cooptImageHeightTarget?.y ?? row?.__cooptImageHeightTargetY);
+                    const targetY = integratedImageHeightY(row);
                     if (Number.isFinite(targetY)) return targetY;
                 }
                 return parseFloat(row?.yHeight ?? row?.y ?? row?.height ?? row?.y_height ?? Number.NaN);
@@ -325,7 +289,7 @@ function deriveIntegratedLcaFieldValues(objectRows: any[], pointCount = 21): { f
         .map((row: any) => {
             if (heightMode) {
                 if (imageHeightMode) {
-                    const targetY = Number(row?.__cooptImageHeightTarget?.y ?? row?.__cooptImageHeightTargetY);
+                    const targetY = integratedImageHeightY(row);
                     if (Number.isFinite(targetY)) return targetY;
                 }
                 return parseFloat(row?.yHeight ?? row?.y ?? row?.yHeightAngle ?? Number.NaN);
@@ -3508,7 +3472,7 @@ export async function showAstigmatismDiagram(options: any = {}): Promise<void> {
             ? Math.max(2, Math.min(201, Math.round(pointCountFromOption)))
             : (Number.isFinite(pointCountFromInput)
                 ? Math.max(2, Math.min(201, Math.round(pointCountFromInput)))
-                : 21);
+                : astigmatismDefaults.pointCount);
 
         const rayCountFromOption = Number(options?.rayCount);
         const rayCountFromInput = Number(rayCountInput?.value);
@@ -3516,14 +3480,14 @@ export async function showAstigmatismDiagram(options: any = {}): Promise<void> {
             ? Math.max(9, Math.round(rayCountFromOption))
             : (Number.isFinite(rayCountFromInput)
                 ? Math.max(9, Math.round(rayCountFromInput))
-                : 101);
+                : astigmatismDefaults.rayCount);
         const ringCountFromOption = Number(options?.ringCount);
         const ringCountFromInput = Number(ringCountInput?.value);
         const ringCount = Number.isFinite(ringCountFromOption)
             ? Math.max(1, Math.min(1024, Math.round(ringCountFromOption)))
             : (Number.isFinite(ringCountFromInput)
                 ? Math.max(1, Math.min(1024, Math.round(ringCountFromInput)))
-                : 256);
+                : astigmatismDefaults.ringCount);
         const focusRangeFromOption = Number(options?.focusRange);
         const focusRangeFromInput = Number(focusRangeInput?.value);
         const focusRange = Number.isFinite(focusRangeFromOption)
@@ -3568,7 +3532,7 @@ export async function showAstigmatismDiagram(options: any = {}): Promise<void> {
 
         // 補間モードの場合、0°から最大値まで100等分した画角を生成
         // ただし Rectangle/height 指定が1件でもあれば高さモードとみなし、補間は行わずそのまま使う
-        let processedObjectRows = normalizeAstigmatismObjectRowsForImageHeight(objectRows, opticalSystemRows, sourceRows);
+        let processedObjectRows = objectRows;
         const objectFieldMode = inferAstigmatismObjectFieldMode(objectRows);
         const hasHeightRect = objectFieldMode === 'height';
         const interpolationSubdivisionsFromOption = Number(options?.interpolationSubdivisions);
@@ -4199,10 +4163,10 @@ export async function showIntegratedAberrationDiagram(options: any = {}): Promis
         
         // デフォルト設定
         const fields = Math.round(Number(options.pointCount));
-        const fieldCount = fields >= 3 && fields <= 21 ? fields : undefined;
+        const fieldCount = fields >= 3 && fields <= maxSharedFieldSamples ? fields : undefined;
         const requestedRays = Math.round(Number(options.rayCount));
         const rayCountSpherical = requestedRays >= 9 ? requestedRays : 100;
-        const rayCountAstigmatism = requestedRays >= 9 ? requestedRays : 30;
+        const rayCountAstigmatism = requestedRays >= 9 ? requestedRays : astigmatismDefaults.rayCount;
 
         // Wavelengths:
         // - Prefer Source table wavelengths (μm). If the user entered nm (e.g. 587.6), normalize to μm.
@@ -4257,21 +4221,21 @@ export async function showIntegratedAberrationDiagram(options: any = {}): Promis
         console.log('📊 Calculating astigmatism...');
         let astigmatismData: any = null;
         const { runNativeAstigmatism } = await import('../src/desktop/ipc/client.ts');
-        const astigRingCount = 32;
+        const astigRingCount = astigmatismDefaults.ringCount;
         const astigPattern: 'annular' = 'annular';
         astigmatismData = await runNativeAstigmatism({
             opticalSystemRows,
             sourceRows: sourceRows || [],
-            objectRows: normalizeAstigmatismObjectRowsForImageHeight(objectRows || [], opticalSystemRows, sourceRows),
+            objectRows: objectRows || [],
             surfaceIndex,
-            pointCount: fieldCount,
+            pointCount: fieldCount ?? astigmatismDefaults.pointCount,
             rayCount: rayCountAstigmatism,
             ringCount: astigRingCount,
             pattern: astigPattern,
             chiefRayMode: 'stopCenter',
             wavelengthMode: 'all',
-        });
-        
+        }, options.executionOwner);
+
         options.onKernel?.('Astigmatism', astigmatismData);
         if (!astigmatismData) {
             throw new Error('Failed to calculate astigmatism');
@@ -4282,8 +4246,7 @@ export async function showIntegratedAberrationDiagram(options: any = {}): Promis
         const { runNativeDistortion, runNativeMagnificationChromaticAberration } = await import('../src/desktop/ipc/client.ts');
         
         // Decide field sweep (object angles vs object heights) based on Object table setting
-        const normalizedDistortionObjectRows = normalizeDistortionObjectRowsForImageHeight(objectRows, opticalSystemRows, sourceRows);
-        const { fieldValues, heightMode, imageHeightMode: distortionImageHeightMode } = deriveIntegratedDistortionFieldValues(normalizedDistortionObjectRows,fieldCount);
+        const { fieldValues, heightMode, imageHeightMode: distortionImageHeightMode } = deriveIntegratedDistortionFieldValues(objectRows, fieldCount);
         
         // 各波長で歪曲収差を計算（chief-ray モード - standalone Distortion と同一）
         const distortionDataByWavelengthRaw = [];
@@ -4292,7 +4255,7 @@ export async function showIntegratedAberrationDiagram(options: any = {}): Promis
             const distData = await runNativeDistortion({
                 opticalSystemRows,
                 sourceRows,
-                objectRows: normalizedDistortionObjectRows,
+                objectRows,
                 fieldSamples: fieldValues,
                 heightMode,
                 distortionMetric: 'chief-ray',
@@ -4431,8 +4394,7 @@ export async function showIntegratedAberrationDiagram(options: any = {}): Promis
 
         // 4. Lateral Chromatic Aberration (LCA) データを計算
         console.log('📊 Calculating lateral chromatic aberration...');
-        const lcaNormalized = normalizeDistortionObjectRowsForImageHeight(objectRows, opticalSystemRows, sourceRows);
-        const { fieldValues: lcaFieldValues, heightMode: lcaHeightMode, imageHeightMode: lcaImageHeightMode } = deriveIntegratedLcaFieldValues(lcaNormalized, fieldCount ?? 21);
+        const { fieldValues: lcaFieldValues, heightMode: lcaHeightMode, imageHeightMode: lcaImageHeightMode } = deriveIntegratedLcaFieldValues(objectRows, fieldCount ?? 21);
 
         // Primary wavelength from Source table (not hardcoded)
         const lcaReferenceWavelength = (() => {

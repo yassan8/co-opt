@@ -2829,12 +2829,16 @@ function hasQconSurfaceNativeLike(opticalSystemRows: any[] = []): boolean {
 
 export async function runNativeAstigmatism(
   payload: NativeAstigmatismRequest,
+  executionOwner?: Execution,
 ): Promise<NativeAstigmatismResponse> {
   const opticalSystemRows = Array.isArray(payload?.opticalSystemRows) ? payload.opticalSystemRows : [];
   const forceWebQconFallback = hasQconSurfaceNativeLike(opticalSystemRows);
   const forceWasmInTauri = payload?.forceWasmInTauri === true || payload?.requireRustWasm === true;
 
-  if ((!hasOpticalHost() || hasCatalogRows(payload)) || forceWebQconFallback || forceWasmInTauri) {
+  // The legacy command interprets every infinite field as degrees. Image heights
+  // need the shared field sampler, backed by host Rust kernels on Desktop.
+  const imageHeightFields = Array.isArray(payload?.objectRows) && payload.objectRows.some(isImageHeightNativeObjectRow);
+  if (!hasOpticalHost() || hasCatalogRows(payload) || forceWebQconFallback || forceWasmInTauri || imageHeightFields) {
     const {
       calculateAstigmatismDataNativeLike,
     } = await import("../../../evaluation/aberrations/astigmatism.ts");
@@ -2857,6 +2861,7 @@ export async function runNativeAstigmatism(
           ? payload.pattern
           : "annular",
         requireRustWasm: true,
+        executionOwner,
         // Keep the web fallback aligned with the native Rust implementation.
         // The native astigmatism backend currently ignores chiefRayMode and always
         // evaluates against the stop-center chief reference.
@@ -2878,11 +2883,11 @@ export async function runNativeAstigmatism(
     const hasUsableRows = (() => {
       const rows = Array.isArray((webResult as any)?.data) ? (webResult as any).data : [];
       return rows.some((row: any) => (
-        Number.isFinite(Number(row?.meridionalDeviation)) || Number.isFinite(Number(row?.sagittalDeviation))
+        Number.isFinite(row?.meridionalDeviation) || Number.isFinite(row?.sagittalDeviation)
       ));
     })();
 
-    if (forceWebQconFallback && hasOpticalHost() && !hasCatalogRows(payload) && !hasUsableRows) {
+    if (forceWebQconFallback && !imageHeightFields && hasOpticalHost() && !hasCatalogRows(payload) && !hasUsableRows) {
       try {
         return await invokeCommand<NativeAstigmatismRequest, NativeAstigmatismResponse>("run_native_astigmatism", payload);
       } catch {

@@ -6,6 +6,7 @@ import { OpticalPaletteField } from './OpticalPaletteField';
 import { LayoutDisplayControls } from './LayoutDisplayControls';
 import { onPaletteChange } from '../shared/optical-palette';
 import { updateRayPalette } from '../../optical/layout-ray-batch';
+import { astigmatismDefaults } from '../shared/field-sampling';
 import { AnalysisSamplingDefaults, useRayCount, useSamplingDefault } from './AnalysisSamplingDefaults';
 import { EditorTabs } from '../ui/components/EditorTabs';
 import { EditorRowHeightField, installEditorRowHeight } from './EditorRowHeight';
@@ -4987,9 +4988,9 @@ export default function App() {
   });
   const [astigChiefRayDefinition, setAstigChiefRayDefinition] = useState('stop-center');
   const [astigBeamPattern, setAstigBeamPattern] = useState<'cross' | 'grid' | 'annular'>('annular');
-  const [astigPointCount, setAstigPointCount] = useSamplingDefault<number>('fields',21);
-  const [astigRayCount, setAstigRayCount] = useRayCount(101);
-  const [astigRingCount, setAstigRingCount] = useState(256);
+  const [astigPointCount, setAstigPointCount] = useSamplingDefault<number>('fields', astigmatismDefaults.pointCount);
+  const [astigRayCount, setAstigRayCount] = useRayCount(astigmatismDefaults.rayCount);
+  const [astigRingCount, setAstigRingCount] = useState<number>(astigmatismDefaults.ringCount);
   const [astigFocusRange, setAstigFocusRange] = useState(0);
   const [astigStatus, setAstigStatus] = useState('');
   const [astigBusy, setAstigBusy] = useState(false);
@@ -11959,9 +11960,6 @@ const collectLegacyCrossRays = async (
             }
           },
         }));
-        setAstigProgress(100);
-        setAstigProgressText('Done');
-        await new Promise<void>((resolve) => window.setTimeout(resolve, 700));
         setAstigProgress(0);
         setAstigProgressText('');
       } catch (err) {

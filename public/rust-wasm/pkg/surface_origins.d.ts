@@ -401,6 +401,13 @@ export function sensitivity_rss(impacts: Float64Array): Float64Array;
 
 export function solve_image_height_component_with_rows(optical_system_rows: any, image_surface_index: number, wavelength_um: number, conjugate_mode: number, component_index: number, target_value: number, initial_guess: number, fixed_value: number, initial_step: number, max_step: number): Float64Array;
 
+/**
+ * A row per requested detector height in mm. Return [launch_y, dy/dz,
+ * actual_height]. A missing, singular or clipped solution is NaN so the
+ * general two-axis solver can retry this one field without a warm start.
+ */
+export function solve_image_height_fans_with_meta(heights: Float64Array, stop: number, launch_z: number, row_meta: Int32Array, row_params: Float64Array, row_origins: Float64Array, row_inv_rots: Float64Array, row_rots: Float64Array, row_count: number): Float64Array;
+
 export function solve_image_height_pair_exact_with_rows(optical_system_rows: any, image_surface_index: number, wavelength_um: number, conjugate_mode: number, target_x: number, target_y: number, initial_x: number, initial_y: number): Float64Array;
 
 export function solve_image_height_pair_with_rows(optical_system_rows: any, image_surface_index: number, wavelength_um: number, conjugate_mode: number, target_x: number, target_y: number, initial_x: number, initial_y: number): Float64Array;
@@ -457,6 +464,14 @@ export function surface_normal_qcon_surface_batch(points: Float64Array, count: n
  * the normal distribution's sigma divisor. A batch starts at an explicit state.
  */
 export function tolerance_deltas(spec: Float64Array, seed: number, count: number): Float64Array;
+
+/**
+ * Each launch is [x,y,z,dx,dy,dz] after stop aiming. Pupil triples are
+ * [u,v,axis] with axis 0 for sagittal and 1 for meridional. Output per
+ * field is [chief_x,chief_y,chief_z,M,S], relative to the detector vertex.
+ * A non-finite result asks the caller to use the full-path calculation.
+ */
+export function trace_astigmatism_fans_with_meta(launches: Float64Array, pupil: Float64Array, radius: number, row_meta: Int32Array, row_params: Float64Array, row_origins: Float64Array, row_inv_rots: Float64Array, row_rots: Float64Array, row_count: number): Float64Array;
 
 /**
  * Launch contains origin, direction, radius, stop centre and up to four
@@ -692,6 +707,7 @@ export interface InitOutput {
     readonly run_nonsequential_trace_wasm_json: (a: number, b: number) => [number, number, number];
     readonly sensitivity_rss: (a: number, b: number) => [number, number];
     readonly solve_image_height_component_with_rows: (a: any, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => [number, number];
+    readonly solve_image_height_fans_with_meta: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number) => [number, number];
     readonly solve_image_height_pair_exact_with_rows: (a: any, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
     readonly solve_image_height_pair_with_rows: (a: any, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
     readonly solve_linear_system: (a: number, b: number, c: number, d: number, e: number) => [number, number];
@@ -705,6 +721,7 @@ export interface InitOutput {
     readonly surface_normal_qcon_surface: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly surface_normal_qcon_surface_batch: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly tolerance_deltas: (a: number, b: number, c: number, d: number) => [number, number];
+    readonly trace_astigmatism_fans_with_meta: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number) => [number, number];
     readonly trace_fan_bounds_with_meta: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number) => [number, number];
     readonly trace_ghosts: (a: number, b: number, c: number) => [number, number, number];
     readonly trace_image_height_finite_candidate_with_rows: (a: any, b: number, c: number, d: number, e: number) => [number, number];

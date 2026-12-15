@@ -98,6 +98,8 @@ export type RustRayTracingWasm = {
     rowRots: Float64Array,
     rowCount: number
   ) => Float64Array | number[];
+  solve_image_height_fans_with_meta?: typeof import('../../pkg/surface_origins.js').solve_image_height_fans_with_meta;
+  trace_astigmatism_fans_with_meta?: typeof import('../../pkg/surface_origins.js').trace_astigmatism_fans_with_meta;
   trace_fan_bounds_with_meta?: (
     launch: Float64Array, stop: number, iterations: number, rowMeta: Int32Array,
     rowParams: Float64Array, rowOrigins: Float64Array, rowInvRots: Float64Array,
@@ -642,6 +644,8 @@ export async function preloadRustRayTracingWasm(): Promise<RustRayTracingWasm | 
           trace_single_ray_hit_point_with_meta: mod.trace_single_ray_hit_point_with_meta,
           trace_ray_batch_hit_point_with_meta: mod.trace_ray_batch_hit_point_with_meta,
           trace_ray_batch_paths_with_meta: mod.trace_ray_batch_paths_with_meta,
+          solve_image_height_fans_with_meta: mod.solve_image_height_fans_with_meta,
+          trace_astigmatism_fans_with_meta: mod.trace_astigmatism_fans_with_meta,
           trace_fan_bounds_with_meta: mod.trace_fan_bounds_with_meta,
           trace_ray_batch_hit_point_cached: mod.trace_ray_batch_hit_point_cached,
           trace_ray_batch_hit_point_with_rows_json: mod.trace_ray_batch_hit_point_with_rows_json,
