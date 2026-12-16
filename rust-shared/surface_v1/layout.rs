@@ -313,6 +313,35 @@ mod tests {
         assert!(blocked["rays"].as_array().unwrap().is_empty());
     }
     #[test]
+    fn polar_mesh_accepts_the_normalization_circle_but_not_a_larger_aperture() {
+        let mut v = e1();
+        v["op"] = json!("traceLayout");
+        v["layoutFaces"] = json!([0]);
+        v["layoutPoints"] = json!([]);
+        v["layoutFields"] = json!([{"kind":"parallel","direction":[0,0,1]}]);
+        v["surfaces"][0]["aperture"] = json!({"outerRadiusMm":9.});
+        v["surfaces"][0]["shape"]["base"] = json!({"kind":"conic","c":0,"k":0});
+        for (kind, term, rim) in [
+            ("qcon", json!({"n":0,"a":0.01}), 0.01),
+            ("qbfs", json!({"n":0,"a":0.01}), 0.),
+            ("q2d", json!({"n":0,"m":0,"component":"cos","a":0.01}), 0.),
+            ("zernikeRMS", json!({"n":0,"m":0,"a":0.01}), 0.01),
+        ] {
+            v["surfaces"][0]["shape"]["deformations"] =
+                json!([{"kind":kind,"id":"a","L":9.,"terms":[term]}]);
+            let result = call(&v);
+            let mesh = &result["meshes"][0];
+            let steps = mesh["radial"].as_u64().unwrap() as usize;
+            let angles = mesh["angles"].as_u64().unwrap() as usize;
+            assert_eq!(mesh["radius"], 9.);
+            for j in 0..angles {
+                close(&mesh["sag"][j * (steps + 1) + steps], rim, 1e-14);
+            }
+            v["surfaces"][0]["shape"]["deformations"][0]["L"] = json!(9. - 1e-9);
+            assert_eq!(api(&v).unwrap_err().code, "OUTSIDE_DOMAIN");
+        }
+    }
+    #[test]
     fn layout_uses_real_intersection_and_detector() {
         let mut v = e1();
         v["op"] = json!("traceLayout");

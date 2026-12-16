@@ -184,7 +184,13 @@ impl Basis {
         let u = x / l;
         let v = y / l;
         let s = u.sq() + v.sq();
-        let s = if chart { s.restrict(0., 1.)? } else { s };
+        // On the circle, sin/cos, scaling by L and forming u²+v² can
+        // round just above one. Keep the value and its derivatives intact.
+        let s = if chart {
+            s.restrict(0., 1. + 8. * f64::EPSILON)?
+        } else {
+            s
+        };
         match self {
             Self::Zernike(_, ts) => {
                 for &(n, h, sin, a) in ts {
