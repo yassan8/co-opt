@@ -43,6 +43,9 @@ function tabStore(): TabStore | null {
       owner = owner.opener;
     }
   } catch { /* Cross-origin embedding has its own session. */ }
+  // WKWebView installs Tauri in the main frame only. Its MDI frames must
+  // follow the same live Desktop store, including after a project reload.
+  if ((owner as any).__TAURI_INTERNALS__) return null;
   const host = owner as Window & { __cooptTabProject?: TabStore };
   if (host.__cooptTabProject) {
     // Use the frame's own Storage handle to let the parent receive its events.

@@ -139,9 +139,15 @@ test('floating navigator leaves the entire desktop available, even on narrow scr
   await expect(button).toBeFocused();
   await drag(window.locator('.win-mdi-titlebar'),4,135);
   await expect.poll(async()=>(await geometry())[2][0]).toBe(0);
-  await drag(button,1470,780);
+  await drag(button,1470.5,780);
   await expect(button).toHaveAttribute('aria-expanded','false');
-  const offset=()=>button.evaluate(b=>({x:(b as HTMLElement).offsetLeft,y:(b as HTMLElement).offsetTop}));
+  // Measure at rest: hover lifts the button 1px, and offsetLeft/Top round fractional drags.
+  await page.mouse.move(725,120);
+  const offset=()=>button.evaluate(b=>{
+    const parent=(b as HTMLElement).offsetParent!.getBoundingClientRect();
+    const rect=b.getBoundingClientRect();
+    return {x:rect.left-parent.left,y:rect.top-parent.top};
+  });
   const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('coopt.workspace.navigatorPosition')!));
   expect(saved.x).toBeGreaterThan(1400);
   await expect.poll(offset).toEqual(saved);

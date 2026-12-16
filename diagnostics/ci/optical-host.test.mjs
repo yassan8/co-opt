@@ -38,6 +38,30 @@ test('WKWebView keeps the optical command in its owning main frame', async t => 
   assert.equal(calls.length,1);
 });
 
+test('WKWebView analysis frames read the current prescription from the Desktop host', async t => {
+  // On macOS only the top frame has an IPC registry. The optimizer, analysis
+  // frame and main window must still agree after a second load of the same ID.
+  const {storageGetItem, projectChannelName, isOtherTabProjectEvent} =
+    await tsImport('../../utils/local-storage-gateway.ts', import.meta.url);
+  const storage = () => {
+    const values = new Map();
+    return {getItem:k=>values.get(k) ?? null, setItem:(k,v)=>values.set(k,v), removeItem:k=>values.delete(k)};
+  };
+  const main = {location:new URL('tauri://localhost/'), __TAURI_INTERNALS__:{invoke(){}}, sessionStorage:storage()};
+  globalThis.location = new URL('tauri://localhost/?coopt_analysis_window=1&coopt_analysis=psf');
+  globalThis.window = {document:{}, top:main, parent:main, sessionStorage:main.sessionStorage};
+  globalThis.localStorage = storage();
+  t.after(()=>{delete globalThis.window; delete globalThis.location; delete globalThis.localStorage;});
+  const key = 'systemConfigurations';
+  localStorage.setItem(key, 'optimized');
+  assert.equal(storageGetItem(key), 'optimized');
+  localStorage.setItem(key, 'reopened');
+  assert.equal(storageGetItem(key), 'reopened');
+  assert.equal(isOtherTabProjectEvent({key,storageArea:localStorage}), false);
+  assert.equal(projectChannelName('coopt-coherent-design'), 'coopt-coherent-design');
+  assert.equal(main.sessionStorage.getItem(key), null);
+});
+
 test('Desktop spot batches preserve field order, derivatives, failed aims and cancellation', async t => {
   const {nativeSurfaceSpots} = await tsImport('../../src/desktop/ipc/surface-spots.ts', import.meta.url);
   const calls=[], observed=[];
