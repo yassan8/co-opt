@@ -1,3 +1,5 @@
+import {checkAnalysisRows} from '../../raytracing/core/versioned-trace.ts';
+import {newShape} from '../analysis/surface-contract.mjs';
 import {desktopKernels} from '../desktop/ipc/kernel-runtime';
 import { AnalysisRunButton } from './AnalysisRunButton';
 import { ExecutionPanel } from './ExecutionPanel';
@@ -33,9 +35,10 @@ function prepare(s:Settings, grid:number) {
   if (!/inf|∞/i.test(String(rows[0].thickness))) throw Error('Ghost analysis supports a distant point source only.');
   if (rows.some(row=>['decenterX','decenterY','tiltX','tiltY'].some(key=>
       Math.abs(Number(row[key] ?? row.parameters?.[key] ?? 0))>1e-10) ||
-      /grating|diffract|freeform/i.test(row.surfType))) {
+      /grating|diffract/i.test(row.surfType) || (/freeform/i.test(row.surfType) && !newShape(row)))) {
     throw Error('Ghost tracing requires a centred, sequential refracting lens.');
   }
+  checkAnalysisRows(rows);
   const sensor=rows[detectorIndex];
   const rect=/rect|square/i.test(sensor.apertureShape ?? '') && sensor.semiX>0 && sensor.semiY>0;
   const radius=Number(sensor.__cooptActualSemidia ?? sensor.semidia);

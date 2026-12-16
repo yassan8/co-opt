@@ -141,8 +141,8 @@ export function distortion_affine(samples: Float64Array): Float64Array;
 export function distortion_series(ideal: Float64Array, real: Float64Array): Float64Array;
 
 /**
- * Keep the same search windows, tie breaking and stopping criteria as the
- * original meridional/sagittal analysis. First entry is the chief ray.
+ * The first hit is the chief ray. The minimum of the squared RMS is
+ * also the minimum of the RMS. A flat fan has no unique finite focus.
  */
 export function fan_best_focus(hits: Float64Array, reference: number, meridional: boolean): number;
 
@@ -458,6 +458,8 @@ export function surface_normal_qcon_surface(pt: Float64Array, params: Float64Arr
 
 export function surface_normal_qcon_surface_batch(points: Float64Array, count: number, params: Float64Array, _mode_odd: number): Float64Array;
 
+export function surface_v1_wasm_json(request_json: string): any;
+
 /**
  * Mulberry32 + Box-Muller, matching the original ordered stream.
  * Each descriptor contains lower and upper widths, then 0 for uniform or
@@ -594,6 +596,7 @@ export interface InitOutput {
     readonly calculate_surface_origins: (a: number, b: number) => [number, number, number];
     readonly cholesky_factorization: (a: number, b: number, c: number) => [number, number];
     readonly chromatic_offsets: (a: number, b: number, c: number, d: number) => [number, number];
+    readonly clear_trace_system_metadata_cache: () => void;
     readonly compute_lca_series_from_image_heights: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number];
     readonly compute_native_opd_grid_rms_waves_wasm_json: (a: number, b: number) => [number, number, number];
     readonly detector_difference: (a: number, b: number, c: number, d: number, e: number, f: number, g: any, h: number) => number;
@@ -720,6 +723,7 @@ export interface InitOutput {
     readonly surface_normal_aspheric_rt10_batch: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly surface_normal_qcon_surface: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly surface_normal_qcon_surface_batch: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
+    readonly surface_v1_wasm_json: (a: number, b: number) => [number, number, number];
     readonly tolerance_deltas: (a: number, b: number, c: number, d: number) => [number, number];
     readonly trace_astigmatism_fans_with_meta: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number) => [number, number];
     readonly trace_fan_bounds_with_meta: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number) => [number, number];
@@ -749,7 +753,6 @@ export interface InitOutput {
     readonly warp_detector: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => [number, number];
     readonly wilson_interval: (a: number, b: number) => [number, number];
     readonly free: (a: number, b: number) => void;
-    readonly clear_trace_system_metadata_cache: () => void;
     readonly malloc: (a: number) => number;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;

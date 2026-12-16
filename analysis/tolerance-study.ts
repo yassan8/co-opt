@@ -4,6 +4,7 @@ import {
   getAssemblyDesignVariableValue,
   getDesignVariableValue,
   listToleranceVariablesFromConfig,
+  toleranceCoefficient,
   setAssemblyDesignVariableValue,
   setDesignVariableValue,
   type ToleranceVariableDescriptor,
@@ -315,6 +316,7 @@ export function listToleranceCandidates(systemConfig: any, configIds?: string[])
 export function getToleranceVariableValue(systemConfig: any, configId: string, variableRef: string): number | null {
   const config = (systemConfig?.configurations || []).find((entry: any) => String(entry?.id) === String(configId));
   if (!config) return null;
+  if (variableRef.includes('.shape/')) return toleranceCoefficient(config,variableRef)?.value ?? null;
   const raw = variableRef.startsWith('connection:') || variableRef.startsWith('group:')
     ? getAssemblyDesignVariableValue(config, variableRef)
     : getDesignVariableValue(config, variableRef);
@@ -325,6 +327,7 @@ export function getToleranceVariableValue(systemConfig: any, configId: string, v
 export function setToleranceVariableValue(systemConfig: any, configId: string, variableRef: string, value: number): boolean {
   const config = (systemConfig?.configurations || []).find((entry: any) => String(entry?.id) === String(configId));
   if (!config || !Number.isFinite(value)) return false;
+  if (variableRef.includes('.shape/')) return toleranceCoefficient(config,variableRef)?.set(value) ?? false;
   return variableRef.startsWith('connection:') || variableRef.startsWith('group:')
     ? setAssemblyDesignVariableValue(config, variableRef, value)
     : setDesignVariableValue(config, variableRef, value);

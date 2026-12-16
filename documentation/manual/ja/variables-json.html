@@ -1,4 +1,4 @@
-<h1>最適化変数と設計要件のJSON</h1>
+<h1>最適化変数と評価・制約のJSON</h1>
 <!-- ui/editors/system-requirements-editor.ts -->
 <h2 id="s6-8">最適化変数の形式</h2>
 <pre><code>"variables": {
@@ -16,7 +16,7 @@
 <p>公差解析では、minusToleranceとplusToleranceで製造公差の幅を指定します。最適化の探索範囲とは個別に設定します。Stopの半径は固定値として扱われ、正規化するとvariablesは空になります。</p>
 <h3>参照と単位</h3>
 <p>variableRefはBlockや接続の特定パラメーターを識別します。接続はconnection:、グループはgroup:で始まる経路もあります。表示名を変更しても識別子を勝手に書き換えません。角度はdeg、長さはmm、屈折率は無次元など、対象パラメーターの単位でmin/maxと公差を指定します。</p>
-<h2 id="s6-9">Requirements行のJSON</h2>
+<h2 id="s6-9">評価・制約行のJSON</h2>
 <pre><code>{
 "id": 1, "enabled": true,
 "operand": "EFFL",

@@ -1,4 +1,5 @@
-import { primaryTraceRows } from '../../data/optical-subsystems';
+import { surfaceMetadata, assertSurfaceReader, checkSurfaceRow } from './surface-contract.mjs';
+import { primaryTraceRows, primaryPrescriptionRows } from '../../data/optical-subsystems';
 import { runNativeOpdMap, runNativeOpdRmsWaves } from '../desktop/ipc/client';
 import { designConfigurations, selectDesignConfiguration } from './configurations.mjs';
 import type { z } from 'zod';
@@ -11,7 +12,7 @@ export interface DesignIdentity {
   documentSha256?: string;
 }
 
-function canonical(value: any): string {
+export function canonical(value: any): string {
   if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
   if (value && typeof value === 'object') return '{' + Object.keys(value).filter(key => value[key] !== undefined).sort().map(key => JSON.stringify(key) + ':' + canonical(value[key])).join(',') + '}';
   return JSON.stringify(value);
@@ -20,11 +21,21 @@ export async function sha256Text(text: string): Promise<string> {
   const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
 }
+export async function prescriptionIdentity(config:any) {
+  const opticalSystemRows=primaryTraceRows(config)??config.opticalSystem;
+  const settings=config.opticalSubsystems?.find((g:any)=>g.id==='sequential')?.surfaceV1??config.surfaceV1;
+  const metadata=surfaceMetadata(primaryPrescriptionRows(config)??opticalSystemRows,settings);
+  const prescriptionSha256=await sha256Text(canonical({
+    opticalSystemRows,sourceRows:config.source,objectRows:config.object,
+    systemData:{entrancePupilDiameterMm:config.systemData?.entrancePupilDiameterMm},...metadata,
+  }));
+  return {metadata,prescriptionSha256,opticalSystemRows};
+}
 export async function inspectSavedDesign(document: any, identity: DesignIdentity = {}) {
+  assertSurfaceReader(document);
   return { apiVersion: ANALYSIS_API_VERSION, ...identity, configurations: await Promise.all(designConfigurations(document).map(async config => {
-    const opticalSystemRows = primaryTraceRows(config) ?? config.opticalSystem;
-    const prescriptionSha256 = await sha256Text(canonical({opticalSystemRows, sourceRows: config.source, objectRows: config.object, systemData: { entrancePupilDiameterMm: config.systemData?.entrancePupilDiameterMm }}));
-    return { configurationId: config.id, configurationName: config.name, prescriptionSha256, surfaceCount: opticalSystemRows?.length ?? 0,
+    const {opticalSystemRows,prescriptionSha256,metadata}=await prescriptionIdentity(config);
+    return { ...metadata, configurationId: config.id, configurationName: config.name, prescriptionSha256, surfaceCount: opticalSystemRows?.length ?? 0,
       fieldCount: config.object?.length ?? 0, wavelengthsNm: (config.source ?? []).map((row: any) => Number(row.wavelength) * 1000),
       entrancePupilDiameterMm: config.systemData?.entrancePupilDiameterMm ?? null,
       savedReferenceSphereRadiusMm: config.systemData?.optalixReferenceSphereRadiusMm ?? null };
@@ -50,6 +61,7 @@ export async function analyzeSavedDesignWavefront(document: any, condition: Wave
   const explicitSphere = referenceMode === 'optalix-direct';
   const pupilSamplingMode = explicitSphere || (Number.isFinite(pupilRadiusMm) && pupilRadiusMm > 0) ? 'entrance' as const : 'stop' as const;
   const opticalSystemRows = primaryTraceRows(config) ?? config.opticalSystem;
+  opticalSystemRows.forEach(checkSurfaceRow);
   if (!Array.isArray(opticalSystemRows) || !opticalSystemRows.length) throw new Error('The selected configuration has no sequential optical prescription.');
   const images = opticalSystemRows.map((row: any, index: number) => /image/i.test(String(row['object type'] ?? '')) ? index : -1).filter((index: number) => index >= 0);
   if (!images.length) throw new Error('The saved prescription has no image plane.');

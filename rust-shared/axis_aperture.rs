@@ -34,3 +34,11 @@ pub fn outside(flags: i32, x: f64, y: f64, w: f64, h: f64) -> bool {
     if flags & ELLIPSE != 0 { (x / w).powi(2) + (y / h).powi(2) > 1.0 }
     else { x.abs() > w || y.abs() > h }
 }
+
+// A sample on a closed circular rim may round outwards after sin/cos,
+// a coordinate transform and a norm. Match outsideCircularAperture in TS.
+// Use only a relative floating-point allowance, with no length offset.
+#[inline]
+pub fn outside_circle(radius: f64, limit: f64) -> bool {
+    radius > limit && radius - limit > 16.0 * f64::EPSILON * limit
+}

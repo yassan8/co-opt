@@ -17,6 +17,7 @@ fn normalized(v: V) -> V {
     let s = 1.0 / (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
     v.map(|x| x * s)
 }
+#[derive(Clone)]
 struct Surface {
     z: f64,
     params: [f64; 13],
@@ -53,7 +54,10 @@ fn hit(rows: &[Surface], start: V, dir: V) -> Option<V> {
                 1e-7,
             )
         };
-        if !t.is_finite() {
+        // Positions already include the gap to the next vertex. Trace
+        // from the preceding hit, just as the stop solver does. Advancing
+        // twice can select a different intersection near the pupil rim.
+        if !t.is_finite() || (i > 1 && rows[i - 1].gap >= 0. && t < -1e-7) {
             return None;
         }
         for j in 0..3 {
@@ -63,7 +67,7 @@ fn hit(rows: &[Surface], start: V, dir: V) -> Option<V> {
         if i + 1 == rows.len() {
             return Some(p);
         }
-        if (p[0] * p[0] + p[1] * p[1]).sqrt() > s.limit {
+        if super::axis_aperture::outside_circle((p[0] * p[0] + p[1] * p[1]).sqrt(), s.limit) {
             return None;
         }
         if !s.stop_only {
@@ -80,16 +84,20 @@ fn hit(rows: &[Surface], start: V, dir: V) -> Option<V> {
             d = [r[0], r[1], r[2]];
             medium = s.index;
         }
-        for j in 0..3 {
-            p[j] += d[j] * s.gap;
-        }
     }
     None
 }
 
 // Polish only unresolved stop targets, including the same retry and
 // no-progress limits as solveRayOriginsToStopPointsFastBatch.
-fn polish(rows: &[Surface], dir: V, origins: &mut [V], targets: &[f64], solved: &[f64]) {
+fn polish(
+    rows: &[Surface],
+    dir: V,
+    origins: &mut [V],
+    targets: &[f64],
+    solved: &[f64],
+    tolerance_mm: f64,
+) {
     let mut pending: Vec<_> = (0..origins.len())
         .filter(|&i| solved[4 * i + 3] != 1.)
         .collect();
@@ -117,7 +125,7 @@ fn polish(rows: &[Surface], dir: V, origins: &mut [V], targets: &[f64], solved: 
                 errors[i] = err;
                 best[i] = p;
             }
-            if err < AIM_TOLERANCE_MM {
+            if err < tolerance_mm {
                 progress = true;
                 return false;
             }
@@ -308,16 +316,43 @@ fn trace_fields(
         values
     };
     let mut stop_params = params[..24 * (stop + 1)].to_vec();
-    stop_params[24 * stop + 17] = f64::INFINITY;
+    // Initial guesses and Newton probes can encounter an upstream aperture
+    // before they reach their target. Only the final hit uses physical limits.
+    let mut trials = rows[..=stop].to_vec();
+    for (trial, p) in trials.iter_mut().zip(stop_params.chunks_exact_mut(24)) {
+        trial.limit = f64::INFINITY;
+        p[17] = f64::INFINITY;
+    }
     let mut out = Vec::new();
     for field in fields.chunks_exact(25) {
-        let offsets = if grid {
+        let mut offsets = if grid {
             generate_centered_grid_offsets_flat(count, field[24])
         } else {
             generate_annular_offsets_flat(count, field[24], rings)
         };
         if offsets.len() != count * 2 || offsets[0] != 0. || offsets[1] != 0. {
             return vec![];
+        }
+        // Match the closed stop in generateRayStartPointsForObject. Move
+        // mathematical rim targets to the transmitted side by 1e-10 R and
+        // aim more tightly than that. Grid points outside it stay outside.
+        let radius = field[24];
+        let sampled_stop = radius > 0. && radius == rows[stop].limit;
+        let inset = radius * 1e-10;
+        let tolerance_mm = if sampled_stop {
+            1e-10_f64.min(inset / 4.)
+        } else {
+            AIM_TOLERANCE_MM
+        };
+        if sampled_stop {
+            for uv in offsets.chunks_exact_mut(2) {
+                let r = uv[0].hypot(uv[1]);
+                if (r - radius).abs() <= 4. * f64::EPSILON * radius {
+                    let scale = (radius - inset) / r;
+                    uv[0] *= scale;
+                    uv[1] *= scale;
+                }
+            }
         }
         let v = |i: usize| [field[3 * i], field[3 * i + 1], field[3 * i + 2]];
         let mut initial = Vec::with_capacity(count * 3);
@@ -344,13 +379,18 @@ fn trace_fields(
             rotations,
             stop + 1,
             20,
-            AIM_TOLERANCE_MM,
+            tolerance_mm,
             1e-3,
             10.,
         );
         let mut origins: Vec<V> = solved.chunks_exact(4).map(|p| [p[0], p[1], p[2]]).collect();
-        polish(&rows[..=stop], v(2), &mut origins, &targets, &solved);
-        origins[0] = v(0);
+        if solved.len() != count * 4 {
+            return vec![];
+        }
+        polish(&trials, v(2), &mut origins, &targets, &solved, tolerance_mm);
+        if !sampled_stop {
+            origins[0] = v(0);
+        }
         if detector {
             for p in origins {
                 if let Some(h) = hit(&rows, p, v(1)) {

@@ -1,3 +1,4 @@
+import { storageSetItem } from '../../utils/local-storage-gateway.ts';
 import { uiText } from '../../src/shared/ui-language';
 import { drawThemeAwarePlot } from '../../src/shared/appearance.ts';
 /**
@@ -1146,7 +1147,7 @@ export class WavefrontPlotter {
             }
         } catch (_) {}
         try {
-            localStorage.setItem('coopt.systemDataText', value);
+            storageSetItem('coopt.systemDataText', value);
         } catch (_) {}
         try {
             if (typeof window !== 'undefined' && typeof window.__cooptPushSystemDataText === 'function') {

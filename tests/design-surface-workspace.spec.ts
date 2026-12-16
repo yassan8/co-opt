@@ -26,7 +26,7 @@ test('surface frames, stable pickups and configuration comparisons agree in the 
   });
   const nav=page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
   if(await nav.isVisible()) await nav.click();
-  const openLde=()=>page.locator('.win-tree-leaf').filter({hasText:/^設計意図$/}).click();
+  const openLde=async()=>{if(await nav.isVisible())await nav.click();await page.locator('.win-tree-leaf').filter({hasText:/^光学系編集$/}).click();};
   await openLde();
   const lens=page.getByRole('region',{name:'レンズデータエディタ',exact:true});
   const cell=(n:number,field:string)=>lens.locator('tr[data-subsystem-surface="'+n+'"] td[data-column="'+field+'"]');

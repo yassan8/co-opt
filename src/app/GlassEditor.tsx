@@ -1,3 +1,4 @@
+import { storageGetItem } from '../../utils/local-storage-gateway.ts';
 import { catalogIssues } from '../../data/glass-issues';
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { useUiLanguage } from '../shared/ui-language';
@@ -22,6 +23,7 @@ import {
   catalogMaterialName,
 } from '../../data/glass';
 import { fileLimit, markDuplicates, type Preview } from '../../data/glass-import';
+import { DispersionEquation } from './DispersionEquation';
 import './glass-editor.css';
 
 export function openGlass() {
@@ -44,6 +46,9 @@ function draft(g?: Glass) {
     coefficients: g?.coefficients.join(' ') ?? '',
   };
 }
+function parseCoefficients(text: string) {
+  return text.trim() ? text.trim().split(/[,\s;]+/).map(Number) : [];
+}
 function readDraft(d: ReturnType<typeof draft>) {
   return validateGlass({
     ...d,
@@ -51,12 +56,7 @@ function readDraft(d: ReturnType<typeof draft>) {
     max: +d.max,
     nd: d.nd ? +d.nd : undefined,
     vd: d.vd ? +d.vd : undefined,
-    coefficients: d.coefficients.trim()
-      ? d.coefficients
-          .trim()
-          .split(/[,\s;]+/)
-          .map(Number)
-      : [],
+    coefficients: parseCoefficients(d.coefficients),
   });
 }
 export function GlassEditor({ close, issues, version, onPick }: {
@@ -370,7 +370,7 @@ export function GlassEditor({ close, issues, version, onPick }: {
                 </label>
               ))}
               <label className="gc-wide">
-                {t('分散式', 'Dispersion')}
+                {t('分散式の種類', 'Dispersion model')}
                 <select
                   value={edit.formula}
                   onChange={(e) => setEdit({ ...edit, formula: e.target.value as Formula, coefficients: '' })}
@@ -382,6 +382,11 @@ export function GlassEditor({ close, issues, version, onPick }: {
                   ))}
                 </select>
               </label>
+              <div className="gc-wide gc-dispersion">
+                <DispersionEquation glass={{
+                  formula: edit.formula, coefficients: parseCoefficients(edit.coefficients), nd: +edit.nd, vd: +edit.vd,
+                }} />
+              </div>
               {edit.formula !== 'ND' && (
                 <label className="gc-wide">
                   {t('係数（式の順、空白区切り）', 'Coefficients in formula order, space separated')}
@@ -506,6 +511,7 @@ export function GlassEditor({ close, issues, version, onPick }: {
                       <br />
                       {formulaLabels[target.formula]}
                     </p>
+                    <DispersionEquation glass={target} />
                     {target.coefficients.length > 0 && (
                       <details>
                         <summary>{t('係数', 'Coefficients')}</summary>
@@ -618,8 +624,8 @@ export function useGlassCatalog(open: boolean) {
       timer = window.setTimeout(() => {
         try {
           const next = catalogIssues(
-            JSON.parse(localStorage.getItem('systemConfigurations') || 'null'),
-            JSON.parse(localStorage.getItem('sourceTableData') || '[]'),
+            JSON.parse(storageGetItem('systemConfigurations') || 'null'),
+            JSON.parse(storageGetItem('sourceTableData') || '[]'),
           );
           if (catalogWarning()) next.push(catalogWarning());
           setIssues((prev) => (JSON.stringify(next) === JSON.stringify(prev) ? prev : next));

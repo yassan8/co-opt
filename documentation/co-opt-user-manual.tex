@@ -77,14 +77,15 @@ co-opt は、光学系の設計・解析を行うためのツールです。\par
 \end{itemize}
 
 \subsection{ナビゲーター}
-左側のナビゲーターでは、作業内容に応じて表示項目を切り替えます。
+矢印を押すと作業領域の左にナビゲーターが重なって開きます。項目を選ぶか、外側を押すか、Esc キーを押すと閉じます。開閉してもウィンドウの位置は変わりません。
+閉じた状態の矢印はドラッグで移動でき、次回も同じ位置に表示されます。
 
 \paragraph{Workspace}
 Workspace では、以下の項目を管理できます。
 \begin{itemize}
   \item \textbf{config}: 構成の追加・削除・複製・名称変更
   \item \textbf{Sources / Fields}: 光源や視野に関する入力
-  \item \textbf{Design Intent}: 設計意図に関する設定
+  \item \textbf{Design Intent}: 光学系編集に関する設定
   \item \textbf{Requirements}: 要件と制約
   \item \textbf{Patent}: 特許関連情報
   \item \textbf{System Console}: コマンド入力と状態確認
@@ -170,7 +171,7 @@ Sources / Fields は、光源条件、波長条件、視野条件を入力する
 \end{itemize}
 
 \subsection{Design Intent}
-Design Intent は、光学系を Block 単位で表現しながら設計意図を編集する領域です。Surface の羅列ではなく、Lens、Gap、Stop などの意味を持った要素として扱えます。
+Design Intent は、光学系を Block 単位で表現しながら光学系編集を編集する領域です。Surface の羅列ではなく、Lens、Gap、Stop などの意味を持った要素として扱えます。
 
 \paragraph{主な役割}
 \begin{itemize}
@@ -465,7 +466,7 @@ Render は光学系の 3D 表示です。別ウィンドウで開き、レンズ
 \paragraph{確認できる内容}
 \begin{itemize}
   \item レンズやギャップの並び
-  \item 設計意図 Block に対応するラベル
+  \item 光学系編集 Block に対応するラベル
   \item 物体側から像面側までの全体構成
 \end{itemize}
 

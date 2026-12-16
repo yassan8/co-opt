@@ -29,7 +29,7 @@ async function start(page:Page) {
   await load(page,model);
   const nav=page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
   if(await nav.isVisible()) await nav.click();
-  await page.locator('.win-tree-leaf').filter({hasText:/^設計要件$/}).click();
+  await page.locator('.win-tree-leaf').filter({hasText:/^評価・制約$/}).click();
   await page.waitForFunction(()=>(window as any).systemRequirementsEditor.getData().length===27);
 }
 const cell = (page:Page, id:number) => page.getByRole('gridcell',{name:id+' 要件',exact:true});
@@ -63,7 +63,7 @@ test('lateral color uses the glass spectrum and distinguishes an unpowered start
   await load(page,design);
   const nav = page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
   if (await nav.isVisible()) await nav.click();
-  await page.locator('.win-tree-leaf').filter({hasText:/^設計要件$/}).click();
+  await page.locator('.win-tree-leaf').filter({hasText:/^評価・制約$/}).click();
   await page.waitForFunction(()=>(window as any).systemRequirementsEditor?.getData()[0]?.operand==='TOT_TCA');
   const current = page.getByRole('gridcell',{name:/^\d+ 現在値$/});
   await evaluate(page);

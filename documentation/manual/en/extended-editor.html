@@ -6,3 +6,10 @@
 <ol><li>Open Workspace → Extended data editor and select the configuration and optical system.</li><li>Choose By surface and select the target in the surface list. A spherical surface has no aspheric coefficients. Use Open lens data editor to inspect or change its surface type.</li><li>Enter the conic constant K and the coefficients for that surface family. Even, odd and Q-con coefficients have different definitions. Check the coefficient names and normalization before transferring values.</li></ol>
 <h2 id="compare">Compare surfaces</h2>
 <p>Compare surfaces places the surfaces of one optical system on separate rows. An em dash marks an inapplicable cell. In By surface, V/S only filters supported rows to variable or solved parameters. Select the surface again after editing and check the value in the intended configuration.</p>
+<h2 id="mesh">Read the control mesh</h2>
+<p>Equations align at the equals signs. Use Substitute values to inspect the coefficients. In an XY polynomial i and j are exponents. At a NURBS control point P(i,j), i runs across columns and j down rows.</p>
+<p>A new NURBS XYZ patch starts with X and Y variable at every point, giving 72 variables on the default 6 × 6 mesh. Z and weight w start fixed. Opening an existing design preserves its selections. NURBS H exposes height H and weight.</p>
+<ol><li>Use V for all points to toggle an axis. The count shows selected points out of eligible points. A dash indicates mixed selections.</li>
+<li>The upper line in each cell shows Z or H in mm. The lower line lists that point’s variables. V YZ means Y and Z vary. Select the point to edit individual flags and bounds. The weight at P(0,0) is always fixed.</li>
+<li>Apply to commit. The surface list shows axes selected on at least one point. Compare surfaces lists selected and eligible point counts per axis under V X, V Y and the other axis headings. Replacing the mesh with a flat one resets the points and their variable selections.</li></ol>
+<p>If Z is fixed at zero everywhere, changing X and Y leaves the patch flat. Enable V for Z to optimize height.</p>

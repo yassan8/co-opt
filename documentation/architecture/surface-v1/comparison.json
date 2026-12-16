@@ -1,0 +1,264 @@
+{
+  "optiland": "0.6.3",
+  "numpy": "2.3.5",
+  "systems": [
+    {
+      "design": "US3834556",
+      "configurationId": 1,
+      "requestSha256": "2fda08b7e152e024f5a4f15ddf02fc1dd6ba56738908086700d3228f8c7604b7",
+      "wavelengthNm": 587.5618000000001,
+      "radiusMm": 0.1663054328575872,
+      "domain": "entrance",
+      "metrics": [
+        "spotRmsUm",
+        "waveRms"
+      ],
+      "coopt": [
+        0.645937595165541,
+        0.03972263302829317
+      ],
+      "externalTraceReduced": [
+        0.6459375951656188,
+        0.039722633028116225
+      ],
+      "maxSurfaceXYZmm": 2.220446049250313e-16,
+      "maxImageXYmm": 2.3592239273284576e-16,
+      "passed": 32,
+      "blocked": 16,
+      "variable": "sequential-s1.base.c",
+      "ad": [
+        70.6054340395799,
+        3.312179494616005
+      ],
+      "curvatureScale": 0.6152710268873439,
+      "steps": [
+        {
+          "relativeStep": 0.001,
+          "central": [
+            70.60148814919586,
+            3.312179608267074
+          ],
+          "passed": [
+            false,
+            true
+          ]
+        },
+        {
+          "relativeStep": 0.0001,
+          "central": [
+            70.60539475038308,
+            3.3121794983019783
+          ],
+          "passed": [
+            true,
+            true
+          ]
+        },
+        {
+          "relativeStep": 0.00001,
+          "central": [
+            70.60543360060406,
+            3.312179515484077
+          ],
+          "passed": [
+            true,
+            true
+          ]
+        },
+        {
+          "relativeStep": 0.000001,
+          "central": [
+            70.60543398463518,
+            3.312178936518723
+          ],
+          "passed": [
+            true,
+            true
+          ]
+        }
+      ]
+    },
+    {
+      "design": "WO2023090050A1",
+      "configurationId": "1",
+      "requestSha256": "cb3d1fa41ffb5c56a0a799bc4cd8cd7d05e206aff5f431cc62c17d03d94ecbf6",
+      "wavelengthNm": 587.5618000000001,
+      "radiusMm": 3.504004854368932,
+      "domain": "entrance",
+      "metrics": [
+        "spotRmsUm",
+        "waveRms"
+      ],
+      "coopt": [
+        10.155182438552655,
+        0.6506305694216092
+      ],
+      "externalTraceReduced": [
+        10.155182438531673,
+        0.6506305694467057
+      ],
+      "maxSurfaceXYZmm": 5.610789610699385e-14,
+      "maxImageXYmm": 5.727363028285026e-14,
+      "passed": 48,
+      "blocked": 0,
+      "variable": "s1.base.c",
+      "ad": [
+        66789.46071945516,
+        2893.114516755362
+      ],
+      "defaultIntersectionTolerance": {
+        "tol": 0.000001,
+        "metrics": [
+          10.155205231487367,
+          0.6500390418215863
+        ],
+        "maxSurfaceXYZmm": 7.232499541487414e-7,
+        "maxImageXYmm": 5.6224763428369684e-8
+      },
+      "comparisonTolerance": 1e-12,
+      "maxSagResidualMm": [
+        {
+          "surfaceId": "s6",
+          "externalDefault": 2.2370993946196904e-14,
+          "externalTight": 2.2370993946196904e-14,
+          "coopt": 1.6861512186494565e-15
+        },
+        {
+          "surfaceId": "s18",
+          "externalDefault": 7.262382643175025e-7,
+          "externalTight": 6.0923488476305465e-15,
+          "coopt": 6.3352101342672995e-15
+        },
+        {
+          "surfaceId": "s36",
+          "externalDefault": 6.764586869569249e-7,
+          "externalTight": 3.977027041024428e-14,
+          "coopt": 1.2564602136500014e-14
+        }
+      ],
+      "curvatureScale": 0.00773052502943011,
+      "steps": [
+        {
+          "relativeStep": 0.001,
+          "central": [
+            66786.71528518375,
+            2893.1125004658807
+          ],
+          "passed": [
+            false,
+            true
+          ]
+        },
+        {
+          "relativeStep": 0.0001,
+          "central": [
+            66789.43333375167,
+            2893.114485022118
+          ],
+          "passed": [
+            true,
+            true
+          ]
+        },
+        {
+          "relativeStep": 0.00001,
+          "central": [
+            66789.46039134031,
+            2893.114717650321
+          ],
+          "passed": [
+            true,
+            true
+          ]
+        },
+        {
+          "relativeStep": 0.000001,
+          "central": [
+            66789.46233066625,
+            2893.11595819146
+          ],
+          "passed": [
+            true,
+            true
+          ]
+        }
+      ]
+    },
+    {
+      "design": "JPA1981042208",
+      "configurationId": 1,
+      "requestSha256": "14d39b0496f23cf00632bd432aecad0a0775b7cf4fb4831a139829c0c2401966",
+      "wavelengthNm": 587.5618000000001,
+      "radiusMm": 12,
+      "domain": "stop",
+      "metrics": [
+        "spotRmsUm",
+        "waveRms"
+      ],
+      "coopt": [
+        12.668007702319077,
+        0.6329219613693254
+      ],
+      "externalTraceReduced": [
+        12.668007702336256,
+        0.6329219613589453
+      ],
+      "maxSurfaceXYZmm": 4.1744385725905886e-14,
+      "maxImageXYmm": 7.149836278586008e-14,
+      "passed": 48,
+      "blocked": 0,
+      "variable": "sequential-s1.base.c",
+      "ad": [
+        280554.9462344489,
+        9899.597599634626
+      ],
+      "curvatureScale": 0.006930199035316295,
+      "steps": [
+        {
+          "relativeStep": 0.001,
+          "central": [
+            280438.2621646645,
+            9897.7782165972
+          ],
+          "passed": [
+            false,
+            false
+          ]
+        },
+        {
+          "relativeStep": 0.0001,
+          "central": [
+            280553.80576473055,
+            9899.579623592741
+          ],
+          "passed": [
+            true,
+            true
+          ]
+        },
+        {
+          "relativeStep": 0.00001,
+          "central": [
+            280554.93446726515,
+            9899.597619454124
+          ],
+          "passed": [
+            true,
+            true
+          ]
+        },
+        {
+          "relativeStep": 0.000001,
+          "central": [
+            280554.9453944168,
+            9899.595841116154
+          ],
+          "passed": [
+            true,
+            true
+          ]
+        }
+      ]
+    }
+  ]
+}

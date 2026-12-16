@@ -281,6 +281,25 @@ export function deriveMultiFieldPsfFieldDefinition(objectRows: any[]): MultiFiel
   return { mode, unit: mode === 'angle' ? 'deg' : 'mm', maxX, maxY };
 }
 
+/** An image-height field is already in detector millimetres. PSF-only
+ * convolution needs its physical size, not a traced distortion grid.
+ * For a square fitted to the field circle use the same inscribed bounds
+ * as the geometric grid. Never infer a scale from an axial point alone. */
+export function imageHeightPsfExtent(rows: any[], sensorWidthMm?: number, sensorHeightMm?: number) {
+  if (!rows?.length || detectMultiFieldPsfPositionMode(rows) !== 'imageheight') return null;
+  let widthMm = Number(sensorWidthMm), heightMm = Number(sensorHeightMm);
+  if (!(widthMm > 0 && heightMm > 0 && Number.isFinite(widthMm + heightMm))) {
+    if (!rows.some(row => {
+      const {x,y}=readMultiFieldPsfCoordinates(row,'imageheight');
+      return Math.abs(x)>0 || Math.abs(y)>0;
+    })) return null;
+    const {maxX,maxY}=deriveMultiFieldPsfFieldDefinition(rows);
+    widthMm=maxX*Math.SQRT2;
+    heightMm=maxY*Math.SQRT2;
+  }
+  return {widthMm, heightMm, minXmm:-widthMm/2, maxXmm:widthMm/2, minYmm:-heightMm/2, maxYmm:heightMm/2};
+}
+
 /** Preserve manual dimensions only while the same field table is active. */
 export function resolveMultiFieldPsfRange(
   rows: any[], previous?: MultiFieldPsfFieldDefinition & { fieldKey: string },

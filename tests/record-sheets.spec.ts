@@ -67,7 +67,7 @@ test('change selected operands together without changing field or source, with o
   page.on('dialog', d=>d.accept());
   await page.waitForFunction(()=>typeof window.__loadAllDataObjectIntoApp==='function');
   await page.evaluate(data=>window.__loadAllDataObjectIntoApp(data,{filename:'expanded.json'}),expandedTriplet());
-  const grid=await openEditor(page,'設計要件');
+  const grid=await openEditor(page,'評価・制約');
   const cell=(r:number)=>grid.getByRole('gridcell',{name:r+' 要件',exact:true});
   const bulk=page.getByRole('combobox',{name:'要件を一括変更'});
   await expect(cell(26)).toHaveText(/スポット/);
@@ -137,7 +137,7 @@ test('change selected operands together without changing field or source, with o
 
 test('moving requirement and memo rows keeps arithmetic references attached to the original operands',async({page})=>{
   await page.goto('./');
-  const grid=await openEditor(page,'設計要件');
+  const grid=await openEditor(page,'評価・制約');
   await page.waitForFunction(()=>typeof (window as any).systemRequirementsEditor?.setData==='function');
   await page.evaluate(()=>{
     const editor=(window as any).systemRequirementsEditor;
@@ -146,7 +146,7 @@ test('moving requirement and memo rows keeps arithmetic references attached to t
     editor.saveToStorage();
   });
   await expect(grid.getByRole('gridcell',{name:'1 要件',exact:true})).toHaveText('指定面間の有効焦点距離');
-  await expect(grid.getByRole('gridcell',{name:'3 要件',exact:true})).toHaveText('設計要件間の四則演算');
+  await expect(grid.getByRole('gridcell',{name:'3 要件',exact:true})).toHaveText('評価項目間の四則演算');
   await edit(grid.getByRole('gridcell',{name:'2 目標',exact:true}),'25.25');
   await grid.getByRole('button',{name:'行を移動 2',exact:true}).press('ArrowUp');
   await expect(grid.getByRole('gridcell',{name:'1 目標',exact:true})).toHaveText('25.25');
@@ -156,7 +156,7 @@ test('moving requirement and memo rows keeps arithmetic references attached to t
   await page.reload();
   await page.waitForFunction(()=>typeof (window as any).__loadAllDataObjectIntoApp==='function');
   await page.evaluate(data=>(window as any).__loadAllDataObjectIntoApp(data),saved);
-  await expect((await openEditor(page,'設計要件')).getByRole('gridcell',{name:'1 要件',exact:true})).toHaveText('Review');
+  await expect((await openEditor(page,'評価・制約')).getByRole('gridcell',{name:'1 要件',exact:true})).toHaveText('Review');
   const rows=await page.evaluate(()=>(window as any).systemRequirementsEditor.getData());
   expect(rows.map((r:any)=>r.id)).toEqual([1,2,3,4]);
   expect(rows[3]).toMatchObject({operand:'REQMATH',param1:'3',param3:'2'});

@@ -1,0 +1,35 @@
+.sv-eq {
+  flex:0 1 auto; min-width:0; min-height:0; overflow:auto;
+  border-bottom:1px solid var(--ui-line,#d7e0ed); padding:3px 0 5px; margin-bottom:5px;
+  color:var(--ui-text,#21314a); font:12px/1.45 var(--coopt-ui-font,sans-serif);
+}
+.sv-eq {container-type:inline-size;}
+.sv-eq-tools,.sv-eq-tools label {display:flex;align-items:center;gap:5px;}
+.sv-eq-tools {flex-wrap:wrap;gap:4px 14px;}
+.sv-eq-tools span,.sv-eq-note {color:var(--ui-muted,#52627a);font-size:11px;}
+.sv-eq-tools span {margin-inline-start:auto;}
+.sv-eq-tools input[type=checkbox] {width:13px;height:13px;margin:0;accent-color:var(--ui-link,#145fbc);}
+.sv-eq .sv-eq-tools button[aria-expanded] {
+  border:none;padding:2px 0;min-height:0;line-height:1.5;background:none;color:inherit;
+  font:inherit;font-weight:600;cursor:pointer;box-shadow:none;
+}
+.sv-eq-tools button::before {content:'▸';display:inline-block;width:1.2em;}
+.sv-eq-tools button[aria-expanded=true]::before {content:'▾';}
+.sv-eq-tools button:hover {text-decoration:underline;}
+.sv-eq-body,.sv-eq-source {box-sizing:border-box;max-width:100%;width:100%;max-height:clamp(140px,24vh,240px);overflow:auto;}
+.sv-eq-body {font-size:16px;user-select:text;padding:4px 0 4px 1em;text-align:left;}
+.sv-eq-body .sv-math {width:max-content;padding-right:.5em;}
+.sv-main .sv-eq-body {max-height:none;}
+@container (max-width:440px) {
+  .sv-eq-body {font-size:15px;padding-inline-start:.5em;}
+}
+.sv-eq-body math {font-size:1em;margin:0;}
+/* Native MathML in Chromium needs explicit cell alignment. Scope to
+   the outer array so a nested cases environment keeps its own spacing. */
+.sv-eq-body semantics > mtable > mtr > mtd {padding:.19em 0;text-align:left;}
+.sv-eq-body semantics > mtable > mtr > mtd:first-child {text-align:right;}
+.sv-eq-source {font:12px/1.45 Consolas,monospace;color:inherit;resize:vertical;
+  background:transparent;border:1px solid var(--ui-line,#d7e0ed);padding:4px 6px;}
+.sv-eq-note {padding-top:2px;}
+.extended-editor-body > [data-layout] > .sv-eq {padding-inline:6px;max-height:44%;}
+.sv-editor .sv-main .sv-check-note {margin:3px 0;color:var(--ui-muted,#52627a);}

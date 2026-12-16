@@ -1,3 +1,5 @@
+import { isOtherTabProjectEvent, storageGetItem, storageRemoveItem, storageSetItem } from '../../utils/local-storage-gateway.ts';
+import { allSurfaces, LayoutSurfaceRange, shownSurfaces, type LayoutRange } from './LayoutSurfaceRange';
 import { LayoutPreference, PhoneNavigation, usePhoneLayout } from './PhoneLayout';
 import { AnalysisRunButton } from './AnalysisRunButton';
 import { AnalysisOptions } from './AnalysisOptions';
@@ -51,6 +53,7 @@ const ToleranceAnalysisPage = lazy(() => import('./ToleranceAnalysisPage'));
 import {
   DESIGN_CONNECTION_SELECTED_EVENT,
   installNonSequentialRenderOverlay,
+  fitVisibleLayout,
   SUBSYSTEM_RAY_STATUS_EVENT,
   PORT_ROUTED_RENDER_STATUS_EVENT,
   RENDER_CONNECTIONS_STORAGE_KEY,
@@ -63,6 +66,7 @@ import {
 } from './nonsequential-render-overlay';
 const CoherentInterferometerPage = lazy(() => import('./CoherentInterferometerEntry').then(m => ({ default: m.CoherentInterferometerPage })));
 import { cloneOptimizeConfigWithLiveObjectRows, missingSpotInput } from './optimize-run-config';
+import { observeRequirementScore, requirementTableScore } from '../../optimization/requirement-score';
 import { invalidateLensRequirements } from '../../data/configuration-lens-values';
 const WavefrontAnalysisPage = lazy(() => import('./WavefrontAnalysisPage').then(m => ({ default: m.WavefrontAnalysisPage })));
 import { AnalysisRayCountField } from './AnalysisRayCountField';
@@ -72,6 +76,10 @@ import {
   selectCanonicalOptimizedRows,
 } from './optimized-result-sync.ts';
 import { MdiTitlebar } from './MdiTitlebar';
+import { NavigatorButton } from './NavigatorButton';
+import { getMaxRenderImageHeightTargetMm, getRenderImageHeightTarget, getRenderImageSemidiaWarning,
+  isRenderImageHeightObjectRow, normalizeRenderObjectPositionTag, readRenderSurfaceSemidiaMm,
+  type RenderImageSemidiaWarning } from './image-aperture';
 import MainToolbar from "../ui/components/MainToolbar";
 import { getActiveAnalysisSetId, getActiveConfiguration, loadActiveConfigurationToTables, loadSystemConfigurations, saveSystemConfigurations } from '../../data/table-configuration';
 import ConfigurationSection, { ActiveConfigurationPicker } from "../ui/components/ConfigurationSection";
@@ -102,7 +110,7 @@ import { calculateSurfaceOrigins, transformPointToGlobal, transformPointToLocal,
 import { calculateParaxialData, enrichRowsWithResolvedRindex } from "../../raytracing/core/ray-paraxial.ts";
 import { calculateChiefRayNewton } from "../../evaluation/aberrations/transverse-aberration.ts";
 import type { AreaPattern, LayoutPupilPattern } from "../../optical/layout-pupil";
-import { aimContactStopLayout, convertImageHeightToEffectiveObject, generateRayStartPointsForObject, solveRayOriginToStopPointFast } from "../../optical/ray-renderer.ts";
+import { aimContactStopLayout, prepareFiniteLayoutAim, convertImageHeightToEffectiveObject, generateRayStartPointsForObject, solveRayOriginToStopPointFast } from "../../optical/ray-renderer.ts";
 import { findStopSurface } from "../../optical/system-renderer.ts";
 import { detectConjugateType } from "../../utils/conjugate-detection.ts";
 import { listBundledExampleProjectFiles } from "../../utils/default-project-loader.ts";
@@ -125,6 +133,9 @@ import {
   formatOptimizeElapsed,
   shouldAppendOptimizeConsoleRow,
 } from './optimize-console-format.ts';
+import { SurfaceSession, installSurfaceSession, useShapeOptimization, ShapeOptimizer } from './SurfaceSession';
+import { newShape } from '../analysis/surface-contract.mjs';
+import { layoutConfig, layoutSettingsKey, traceSurfaceLayout } from './surface-layout';
 import { HistoryActions } from './HistoryActions';
 import { calculateMdiTileLayout, recallMdiLayout, rememberMdiLayout, optimizerViewEvent, optimizerStatusEvent, optimizerWindow, type MonitorWindow, type MdiTileRect, type MdiWindowLayout } from './mdi-layout.ts';
 
@@ -248,14 +259,6 @@ type RenderRedrawOptions = {
   quickInitialRayCount?: number;
   scheduleFullRayPass?: boolean;
   skipRayGeneration?: boolean;
-};
-
-type RenderImageSemidiaWarning = {
-  imageSurfaceIndex: number;
-  semidia: number;
-  maxTargetHeight: number;
-  shortfall: number;
-  message: string;
 };
 
 type CooptPerfCounter = {
@@ -835,25 +838,6 @@ function buildRenderLegacyCrossRayCacheKey(
   ].join('#');
 }
 
-function normalizeRenderObjectPositionTag(value: any): string {
-  return String(value ?? '')
-    .trim()
-    .toLowerCase()
-    .replace(/[\s_-]+/g, '');
-}
-
-function isRenderImageHeightObjectRow(row: any): boolean {
-  const currentPosNorm = normalizeRenderObjectPositionTag(row?.position);
-  const originalPosNorm = normalizeRenderObjectPositionTag(row?.__cooptOriginalPosition);
-  const storedTarget = row?.__cooptImageHeightTarget;
-  const hasStoredImageHeightTarget = storedTarget
-    && Number.isFinite(Number(storedTarget.x))
-    && Number.isFinite(Number(storedTarget.y));
-  if (currentPosNorm === 'imageheight') return true;
-  if (currentPosNorm && currentPosNorm !== 'imageheight') return false;
-  return originalPosNorm === 'imageheight' || !!hasStoredImageHeightTarget;
-}
-
 function hasRenderImageHeightObjectRows(rows: any[]): boolean {
   return Array.isArray(rows) && rows.some((row: any) => isRenderImageHeightObjectRow(row));
 }
@@ -1283,6 +1267,8 @@ function buildExactLayoutRays(
   const objectDebug: any[] = [];
   const layoutRayCount = Math.max(1, Math.floor(Number(rayCount) || 1));
   const aimingRows = layoutFieldAimingRows(opticalSystemRows);
+  const finiteAim = conjugateType === 'finite' && objectRows.some(isRenderImageHeightObjectRow)
+    ? prepareFiniteLayoutAim(aimingRows, surfaceInfos, wavelengthUm, targetSurfaceIndex) : null;
   objectRows.forEach((row: any, objectIndex: number) => {
     const imageHeight = isRenderImageHeightObjectRow(row);
     if (!imageHeight && !layoutAreaPattern) return;
@@ -1294,7 +1280,7 @@ function buildExactLayoutRays(
       const crossType = axis === 'YZ' ? 'vertical' : (axis === 'XZ' ? 'horizontal' : 'both');
       const contact = imageHeight && conjugateType === 'infinite'
         ? aimContactStopLayout(row, aimingRows, wavelengthUm, targetSurfaceIndex) : null;
-      const resolvedRow = !imageHeight ? row : contact ?? convertImageHeightToEffectiveObject(
+      const resolvedRow = !imageHeight ? row : contact ?? finiteAim?.(row) ?? convertImageHeightToEffectiveObject(
         row,
         aimingRows,
         wavelengthUm,
@@ -1404,7 +1390,7 @@ function buildExactLayoutRays(
         chiefStartCandidate,
         'Chief layout ray'
       );
-      const chiefStart = ensureRenderChiefStartHitsStopCenter(
+      const chiefStart = conjugateType === 'finite' ? rawChiefStart : ensureRenderChiefStartHitsStopCenter(
         rawChiefStart,
         launchRows,
         wavelengthUm,
@@ -2693,35 +2679,6 @@ function replaceImageHeightChiefRaysWithExactRenderTrace(
   return replacedRays.filter((ray: any) => !!ray);
 }
 
-function getRenderImageHeightTarget(row: any): { x: number; y: number } | null {
-  const positionNorm = normalizeRenderObjectPositionTag(row?.position);
-  const effectivePositionNorm = normalizeRenderObjectPositionTag(row?.__cooptEffectivePosition);
-  const isRawImageHeightRow = positionNorm === 'imageheight' && !effectivePositionNorm;
-  const tableX = Number(row?.xHeightAngle);
-  const tableY = Number(row?.yHeightAngle);
-  if (isRawImageHeightRow && Number.isFinite(tableX) && Number.isFinite(tableY)) {
-    return { x: tableX, y: tableY };
-  }
-
-  if (positionNorm && positionNorm !== 'imageheight') return null;
-
-  const storedTarget = row?.__cooptImageHeightTarget;
-  if (storedTarget && Number.isFinite(Number(storedTarget.x)) && Number.isFinite(Number(storedTarget.y))) {
-    return { x: Number(storedTarget.x), y: Number(storedTarget.y) };
-  }
-
-  const heightX = Number(row?.xHeight ?? row?.heightX ?? row?.['object x']);
-  const heightY = Number(row?.yHeight ?? row?.heightY ?? row?.['object y']);
-  if (Number.isFinite(heightX) && Number.isFinite(heightY)) {
-    return { x: heightX, y: heightY };
-  }
-
-  if (Number.isFinite(tableX) && Number.isFinite(tableY)) {
-    return { x: tableX, y: tableY };
-  }
-  return null;
-}
-
 function getExactImageHeightChiefStart(resolvedRow: any, fallbackRayStart: any, label: string): any {
   const chiefOrigin = resolvedRow?.__cooptImageHeightSolve?.chiefRay?.origin;
   const chiefDir = resolvedRow?.__cooptImageHeightSolve?.chiefRay?.dir;
@@ -2837,58 +2794,6 @@ function preserveRenderImageHeightRow(
       wavelengthUm,
       normalization: 'preserve-imageheight-row',
     },
-  };
-}
-
-function readRenderSurfaceSemidiaMm(surface: any): number | null {
-  const candidates: Array<{ value: any; isDiameter: boolean }> = [
-    { value: surface?.__cooptActualSemidia, isDiameter: false },
-    { value: surface?.semidia, isDiameter: false },
-    { value: surface?.semiDiameter, isDiameter: false },
-    { value: surface?.['Semi Diameter'], isDiameter: false },
-    { value: surface?.['semi diameter'], isDiameter: false },
-    { value: surface?.diameter, isDiameter: true },
-  ];
-  for (const candidate of candidates) {
-    const parsed = Number(candidate.value);
-    if (!Number.isFinite(parsed) || parsed <= 0) continue;
-    return candidate.isDiameter ? parsed * 0.5 : parsed;
-  }
-  return null;
-}
-
-function getMaxRenderImageHeightTargetMm(objectRows: any[]): number | null {
-  if (!Array.isArray(objectRows) || objectRows.length === 0) return null;
-  let maxTarget = 0;
-  for (const row of objectRows) {
-    const target = getRenderImageHeightTarget(row);
-    if (!target) continue;
-    const candidate = Math.max(Math.abs(Number(target.x) || 0), Math.abs(Number(target.y) || 0));
-    if (Number.isFinite(candidate)) maxTarget = Math.max(maxTarget, candidate);
-  }
-  return maxTarget > 0 ? maxTarget : null;
-}
-
-function getRenderImageSemidiaWarning(opticalSystemRows: any[], objectRows: any[]): RenderImageSemidiaWarning | null {
-  if (!Array.isArray(opticalSystemRows) || opticalSystemRows.length === 0) return null;
-  const maxTargetHeight = getMaxRenderImageHeightTargetMm(objectRows);
-  if (!(Number.isFinite(maxTargetHeight) && maxTargetHeight > 0)) return null;
-  const imageSurfaceIndex = opticalSystemRows.findIndex((row: any) => {
-    const raw = row?.['object type'] ?? row?.object ?? row?.Object ?? row?.type ?? '';
-    const normalized = String(raw ?? '').trim().toLowerCase().replace(/[\s_-]+/g, '');
-    return normalized === 'image' || normalized.startsWith('image');
-  });
-  if (imageSurfaceIndex < 0) return null;
-  const semidia = readRenderSurfaceSemidiaMm(opticalSystemRows[imageSurfaceIndex]);
-  if (!(Number.isFinite(semidia) && semidia > 0)) return null;
-  const shortfall = Number(maxTargetHeight) - Number(semidia);
-  if (!(Number.isFinite(shortfall) && shortfall > 1e-6)) return null;
-  return {
-    imageSurfaceIndex,
-    semidia: Number(semidia),
-    maxTargetHeight: Number(maxTargetHeight),
-    shortfall,
-    message: `Warning: Image semidia ${Number(semidia).toFixed(2)} < max Image Height ${Number(maxTargetHeight).toFixed(2)}`,
   };
 }
 
@@ -4184,6 +4089,7 @@ function OptimizeRayGrid({ value, onChange, disabled = false, run = false }: {
 const settingsTabs = [
   ['display', 'View'],
   ['calculations', 'Calculations'],
+  ['quadrature', 'Pupil quadrature'],
   ['wavefront', 'Wavefront / OPD'],
   ['glass', 'Glass Map'],
 ] as const;
@@ -4368,6 +4274,10 @@ function DesktopSettingsPage() {
         <div className="settings-section-title">{uiText('Colours for layout and analysis')}</div>
         <OpticalPaletteField target="layout" />
         <OpticalPaletteField target="analysis" />
+      </div>
+
+      <div {...panel('quadrature')}>
+        <SurfaceSession view="pupil" />
       </div>
 
       <div {...panel('calculations')}>
@@ -4587,7 +4497,25 @@ function DesktopSettingsPage() {
   );
 }
 
-function OpticalLayoutStatus({ status, ready }: { status: string; ready: boolean }) {
+function SurfaceLayoutStatus({info}: {info: Record<string, any>}) {
+  const rim = info.rimFields?.length > 0;
+  const label = info.error || [
+    rim ? uiText('Rim reference for field')+' '+info.rimFields.join(', ') : null,
+    Number(info.wavelengthNm?.toFixed(3))+' nm',
+    uiText('Passed rays')+' '+info.passed+'/'+info.attempted,
+    info.blocked ? uiText('Blocked rays')+' '+info.blocked : null,
+    info.failed ? uiText('Failed rays')+' '+info.failed : null,
+  ].filter(Boolean).join(' · ');
+  const description = [
+    label,
+    rim ? uiText('The chief ray could not be aimed. The reference through the first clear rim reaches the requested image height and is excluded from the ray counts.') : null,
+    info.diagnostics?.[0]?.issue?.message,
+    info.blocked ? uiText('Blocked rays')+' · '+Object.entries(info.blockedBySurface??{}).map(([id,n])=>id+' × '+n).join(', ') : null,
+  ].filter(Boolean).join('\n');
+  return <span className="render-window-status" role="status" data-layout-kernel={info.engine} title={description}>{label}</span>;
+}
+
+function OpticalLayoutStatus({ status, ready, warning }: { status: string; ready: boolean; warning: RenderImageSemidiaWarning | null }) {
   const currentGroups = () => opticalSubsystems(getActiveConfiguration());
   const [groups, setGroups] = useState(currentGroups);
   useEffect(() => {
@@ -4600,6 +4528,7 @@ function OpticalLayoutStatus({ status, ready }: { status: string; ready: boolean
       window.removeEventListener('coopt:system-configurations-updated', refresh);
     };
   }, []);
+  if (ready && warning) return <span role="status" className="render-window-status" data-image-aperture-warning="" title={warning.message}>{warning.message}</span>;
   if (!ready || !groups.length) return <span className="render-window-status" title={status}>{status}</span>;
   return <div className="render-window-status" aria-label={uiText('Optical subsystems')}>
     {groups.map((g, i) => g.visible && <span key={g.id} className="subsystem-legend">
@@ -4697,10 +4626,11 @@ export default function App() {
   });
   const [renderSectionAngle, setRenderSectionAngle] = useState<number>(() => {
     try {
-      const stored = Number(localStorage.getItem(RENDER_SECTION_ANGLE_KEY));
-      return Number.isFinite(stored) ? ((stored % 360) + 360) % 360 : 90;
+      const saved = localStorage.getItem(RENDER_SECTION_ANGLE_KEY);
+      const stored = saved?.trim() ? Number(saved) : 180;
+      return Number.isFinite(stored) ? ((stored % 360) + 360) % 360 : 180;
     } catch (_) {
-      return 90;
+      return 180;
     }
   });
   const [projectSectionRays, setProjectSectionRays] = useState(true);
@@ -4745,6 +4675,14 @@ export default function App() {
     window.dispatchEvent(new Event(layoutVisibilityEvent));
   };
   const [renderOptionsOpen, setRenderOptionsOpen] = useState(false);
+  const [layoutRange, setLayoutRange] = useState<LayoutRange>(allSurfaces);
+  const layoutRangeRef = useRef(layoutRange);
+  const layoutRowsRef = useRef<any[]>([]);
+  const changeLayoutRange = (range: LayoutRange) => {
+    layoutRangeRef.current = range;
+    setLayoutRange(range);
+    void scheduleRenderRedraw().catch(() => setRenderWindowStatus('Draw failed'));
+  };
   const [renderSurfaceColorsCollapsed, setRenderSurfaceColorsCollapsed] = useState(true);
   const [renderLensColorTargets, setRenderLensColorTargets] = useState<RenderLensColorTarget[]>([]);
   const [renderColorUiRevision, setRenderColorUiRevision] = useState(0);
@@ -4924,6 +4862,7 @@ export default function App() {
   const renderRedrawInFlightRef = useRef(false);
   const renderDrawRequestSeqRef = useRef(0);
   const renderImageSemidiaWarningRef = useRef<RenderImageSemidiaWarning | null>(null);
+  const [surfaceLayoutInfo,setSurfaceLayoutInfo]=useState<Record<string,any>|null>(null);
   const renderLastTimingRef = useRef<{ mode: string; summary: string; stages: RenderTimingStage[]; blockPerf: Array<{ name: string; countDelta: number; totalMsDelta: number }> } | null>(null);
   const renderActiveRowsRef = useRef<any[] | null>(null);
   const renderActiveObjectRowsRef = useRef<any[] | null>(null);
@@ -5080,6 +5019,7 @@ export default function App() {
   }
   const [runDefaults] = useState(readRunDefaults);
   type OptMethod = OptimizationSettings['method'];
+  const shapeRun = useShapeOptimization(isOptimizeWindowMode);
   const [optMethod, setOptMethod] = useState<OptMethod>(runDefaults.method as OptMethod);
   const [optMaxIterations, setOptMaxIterations] = useState(runDefaults.maxIterations);
   const [optMaxEscapeLoops, setOptMaxEscapeLoops] = useState(runDefaults.maxEscapeLoops);
@@ -5873,361 +5813,43 @@ export default function App() {
     };
   }, []);
 
+  const idleScoreOptions = useRef({hardLimits: false, rows: [] as any[]});
+  const supportsHardLimits = optMethod === 'kkt-sqp' || optMethod === 'kkt' || optMethod === 'global-al';
+  const hardLimits = supportsHardLimits && optInequalityConstraints;
   useEffect(() => {
-    const optimizeStatus = String(optimizeState?.status || 'idle').toLowerCase();
-    // Keep host score synchronization active whenever the optimize window is open
-    // and the optimizer is not currently running. If this is limited to `idle`, the
-    // listener is torn down after a run finishes with `done` / `stopped`, and score
-    // changes in the host are only picked up after reopening the window.
+    idleScoreOptions.current.hardLimits = hardLimits;
+    if (!isOptimizeWindowMode || optRunning || optimizeState.status !== 'idle') return;
+    const {score} = requirementTableScore(idleScoreOptions.current.rows, hardLimits);
+    setOptimizeState((prev: any) => ({ ...prev, requirementScoreBefore: score, meritBefore: score,
+      requirementScoreAfter: score, requirementScoreTable: score, meritAfter: score, best: score, bestRequirementScore: score }));
+  }, [hardLimits]);
+
+  useEffect(() => {
     if (!isOptimizeWindowMode || optRunning) return;
-    let cancelled = false;
-    let retryTimer: any = null;
-
-    const refreshPreRunScore = async (triggerEval = true): Promise<boolean> => {
-      try {
-        const w = window as any;
-        const hostWin = getOptimizeHostWindow();
-        const sre = hostWin.systemRequirementsEditor || w.systemRequirementsEditor;
-        if (triggerEval && sre && typeof sre.evaluateAndUpdateNow === 'function') {
-          const p = sre.evaluateAndUpdateNow({ reason: 'optimize-window-prerun', forceSilent: true, silent: true });
-          if (p && typeof p.then === 'function') await p;
+    const host = getOptimizeHostWindow();
+    return observeRequirementScore({
+      host,
+      readProject: () => getSystemConfigFromWindow(host) ?? getSystemConfigFromWindow(window),
+      finished: optimizeState.status !== 'idle',
+      stopped: () => primaryRun.current,
+      publish(rows, changed) {
+        idleScoreOptions.current.rows = rows;
+        const {score, reqCount} = requirementTableScore(rows, idleScoreOptions.current.hardLimits);
+        const variableCount = countPrescriptionVariables(host);
+        if (changed) {
+          setOptCompute(null);
+          setOptLastRunMs(null);
         }
-
-        const cfg = getSystemConfigFromWindow(hostWin) || getSystemConfigFromWindow(w) || null;
-        const activeConfigId = (cfg && cfg.activeConfigId !== undefined && cfg.activeConfigId !== null)
-          ? String(cfg.activeConfigId).trim()
-          : '';
-
-        const rows = (() => {
-          try {
-            if (sre && typeof sre.getData === 'function') {
-              const d = sre.getData();
-              if (Array.isArray(d)) return d;
-            }
-          } catch (_) {}
-          try {
-            if (Array.isArray(cfg?.systemRequirements)) {
-              return cfg.systemRequirements;
-            }
-          } catch (_) {}
-          return [];
-        })();
-
-        const opticalRows = await (async () => {
-          try {
-            if (typeof hostWin.getOpticalSystemRows === 'function') {
-              const d0 = hostWin.getOpticalSystemRows(hostWin.tableOpticalSystem);
-              if (Array.isArray(d0) && d0.length > 0) return d0;
-            }
-            if (typeof w.getOpticalSystemRows === 'function') {
-              const d0 = w.getOpticalSystemRows(w.tableOpticalSystem);
-              if (Array.isArray(d0) && d0.length > 0) return d0;
-            }
-            const table = hostWin.tableOpticalSystem || w.tableOpticalSystem;
-            if (table && typeof table.getData === 'function') {
-              const d = await table.getData();
-              if (Array.isArray(d)) return d;
-            }
-          } catch (_) {}
-          try {
-            const activeId = cfg?.activeConfigId;
-            const activeCfg = Array.isArray(cfg?.configurations)
-              ? (cfg.configurations.find((c: any) => c && String(c.id) === String(activeId)) || cfg.configurations[0])
-              : null;
-            return primaryTraceRows(activeCfg) ?? activeCfg?.opticalSystem ?? [];
-          } catch (_) {}
-          return [];
-        })();
-
-        const parseLocalRows = (key: string) => {
-          try {
-            const raw = localStorage.getItem(key);
-            if (!raw) return [];
-            const parsed = JSON.parse(raw);
-            return Array.isArray(parsed) ? parsed : [];
-          } catch (_) {
-            return [];
-          }
-        };
-
-        const sourceRows = (() => {
-          try {
-            const table = hostWin.tableSource || w.tableSource;
-            if (table && typeof table.getData === 'function') {
-              const d = table.getData();
-              if (Array.isArray(d) && d.length > 0) return d;
-            }
-          } catch (_) {}
-          try {
-            if (Array.isArray(cfg?.source) && cfg.source.length > 0) {
-              return cfg.source;
-            }
-          } catch (_) {}
-          const v = parseLocalRows('tableData_source');
-          return Array.isArray(v) ? v : [];
-        })();
-
-        const objectRows = (() => {
-          try {
-            const table = hostWin.tableObject || w.tableObject;
-            if (table && typeof table.getData === 'function') {
-              const d = table.getData();
-              if (Array.isArray(d) && d.length > 0) return d;
-            }
-          } catch (_) {}
-          try {
-            const activeId = cfg?.activeConfigId;
-            const activeCfg = Array.isArray(cfg?.configurations)
-              ? (cfg.configurations.find((c: any) => c && String(c.id) === String(activeId)) || cfg.configurations[0])
-              : null;
-            if (Array.isArray(activeCfg?.object) && activeCfg.object.length > 0) {
-              return activeCfg.object;
-            }
-          } catch (_) {}
-          const v = parseLocalRows('tableData_object');
-          return Array.isArray(v) ? v : [];
-        })();
-
-        const normalizeConfigId = (row: any): string => {
-          try {
-            if (sre && typeof sre._normalizeConfigId === 'function') {
-              return String(sre._normalizeConfigId(row?.configId, cfg, activeConfigId) || '').trim();
-            }
-          } catch (_) {}
-          const rawCfg = String(row?.configId ?? '').trim();
-          return rawCfg || activeConfigId;
-        };
-
-        const enabledRows = Array.isArray(rows)
-          ? rows.filter((row: any) => {
-            const enabled = (row?.enabled === undefined || row?.enabled === null) ? true : !!row.enabled;
-            const operand = String(row?.operand ?? '').trim();
-            const weight = Number(row?.weight ?? 1);
-            return enabled && !!operand && Number.isFinite(weight) && weight > 0;
-          })
-          : [];
-
-        const activeRows = Array.isArray(enabledRows)
-          ? enabledRows
-          : [];
-
-        let tableScore = Number.NaN;
-        {
-          let sum = 0;
-          let cnt = 0;
-          for (const row of activeRows) {
-            const c = Number.isFinite(Number(row?._contribution))
-              ? Number(row?._contribution)
-              : Number(row?.score);
-            if (Number.isFinite(c)) {
-              if (c > 0) sum += c;
-              cnt += 1;
-            }
-          }
-          if (cnt > 0 && Number.isFinite(sum)) tableScore = sum;
-        }
-
-        // Use TS-side table score (same evaluation as "Update Requirement").
-        let safeScore = Number.isFinite(tableScore) ? tableScore : Number.NaN;
-        let variableCount = 0;
-        if (!Number.isFinite(safeScore)) {
-          let score = 0;
-          let finiteCount = 0;
-          for (const row of activeRows) {
-            const c = Number.isFinite(Number(row?._contribution))
-              ? Number(row?._contribution)
-              : Number(row?.score);
-            if (Number.isFinite(c)) {
-              if (c > 0) score += c;
-              finiteCount += 1;
-            }
-          }
-          if (finiteCount > 0 && Number.isFinite(score)) safeScore = score;
-        }
-        variableCount = countPrescriptionVariables(hostWin);
-
-        if (!cancelled) {
-          setOptimizeState((prev: any) => ({
-            ...prev,
-            requirementCount: activeRows.length,
-            variableCount: Number.isFinite(variableCount) ? variableCount : prev.variableCount,
-            requirementScoreBefore: safeScore,
-            meritBefore: safeScore,
-            requirementScoreAfter: optimizeStatus === 'idle'
-              ? safeScore
-              : prev.requirementScoreAfter,
-            requirementScoreTable: optimizeStatus === 'idle'
-              ? tableScore
-              : prev.requirementScoreTable,
-            meritAfter: optimizeStatus === 'idle'
-              ? safeScore
-              : prev.meritAfter,
-            best: optimizeStatus === 'idle'
-              ? (Number.isFinite(safeScore) ? safeScore : prev.best)
-              : prev.best,
-            bestRequirementScore: optimizeStatus === 'idle'
-              ? (Number.isFinite(tableScore) ? tableScore : (Number.isFinite(safeScore) ? safeScore : prev.bestRequirementScore))
-              : prev.bestRequirementScore,
-          }));
-        }
-        return Number.isFinite(safeScore) || Number.isFinite(tableScore);
-      } catch (_) {
-        return false;
-      }
-    };
-
-    let attempts = 0;
-    const maxAttempts = 50;
-    const runWithRetry = async () => {
-      if (cancelled || optRunning) return;
-      const ok = await refreshPreRunScore(true);
-      attempts += 1;
-      if (!ok && attempts < maxAttempts && !cancelled && !optRunning) {
-        retryTimer = setTimeout(() => {
-          void runWithRetry();
-        }, 200);
-      }
-    };
-
-    void runWithRetry();
-
-    const w = window as any;
-    const hostWin = getOptimizeHostWindow();
-    let refreshScheduledTimer: any = null;
-    let refreshInFlight = false;
-    let refreshPending = false;
-    const getRecentBestRequirementSnapshotScore = (): number => {
-      try {
-        const state = hostWin?.__cooptOptimizeBestRequirementSnapshotApplied || w.__cooptOptimizeBestRequirementSnapshotApplied;
-        const at = Number(state?.at ?? 0);
-        const score = Number(state?.score);
-        if (Number.isFinite(at) && at > 0 && (Date.now() - at) < 10000 && Number.isFinite(score)) return score;
-      } catch (_) {}
-      return Number.NaN;
-    };
-    const scheduleHostScoreRefresh = (reason: string, triggerEval = true, delayMs = 120) => {
-      if (cancelled || optRunning) return;
-      const lockedBestScore = getRecentBestRequirementSnapshotScore();
-      if (Number.isFinite(lockedBestScore)) {
         setOptimizeState((prev: any) => ({
           ...prev,
-          requirementScoreAfter: lockedBestScore,
-          requirementScoreTable: lockedBestScore,
-          meritAfter: lockedBestScore,
-          best: lockedBestScore,
-          bestRequirementScore: lockedBestScore,
+          ...(changed ? {status:'idle', phase:'ready', issue:'-', percent:0, iterations:0, completedIterations:0,
+            acceptCount:0, rejectCount:0, progressEvents:[], glassDecisions:undefined, escapeLoop:null, escapeLoops:null} : {}),
+          requirementCount: reqCount, variableCount, requirementScoreBefore: score, meritBefore: score,
+          requirementScoreAfter: score, requirementScoreTable: score, meritAfter: score, best: score, bestRequirementScore: score,
         }));
-        return;
-      }
-      if (refreshScheduledTimer) {
-        clearTimeout(refreshScheduledTimer);
-        refreshScheduledTimer = null;
-      }
-      refreshScheduledTimer = setTimeout(() => {
-        refreshScheduledTimer = null;
-        if (cancelled || optRunning || refreshInFlight) {
-          refreshPending = true;
-          return;
-        }
-        refreshInFlight = true;
-        void refreshPreRunScore(triggerEval)
-          .catch(() => false)
-          .finally(() => {
-            refreshInFlight = false;
-            if (refreshPending && !cancelled && !optRunning) {
-              refreshPending = false;
-              scheduleHostScoreRefresh(`${reason}:pending`, triggerEval, 0);
-            }
-          });
-      }, delayMs);
-    };
-
-    let lastObservedRequirementEvalAt = 0;
-    try {
-      const state = hostWin?.__cooptLastRequirementsEval;
-      const at = Number(state?.at ?? 0);
-      const stage = String(state?.stage ?? '').trim().toLowerCase();
-      if (Number.isFinite(at) && at > 0 && stage === 'done') {
-        lastObservedRequirementEvalAt = at;
-      }
-    } catch (_) {}
-
-    const requirementEvalPollTimer = window.setInterval(() => {
-      if (cancelled || optRunning) return;
-      try {
-        const state = hostWin?.__cooptLastRequirementsEval;
-        const at = Number(state?.at ?? 0);
-        const stage = String(state?.stage ?? '').trim().toLowerCase();
-        if (!Number.isFinite(at) || at <= lastObservedRequirementEvalAt || stage !== 'done') return;
-        lastObservedRequirementEvalAt = at;
-        scheduleHostScoreRefresh('host-requirement-eval-done', false, 0);
-      } catch (_) {}
-    }, 250);
-
-    const forceRefreshPollTimer = window.setInterval(() => {
-      if (cancelled || optRunning) return;
-      scheduleHostScoreRefresh('host-periodic-refresh', true, 0);
-    }, 1500);
-
-    const onHostRequirementsUpdated = () => {
-      scheduleHostScoreRefresh('host-requirements-updated', true, 0);
-    };
-    const onHostSystemConfigurationsUpdated = () => {
-      scheduleHostScoreRefresh('host-system-configurations-updated', true, 0);
-    };
-    try { hostWin?.addEventListener?.('coopt:requirements-updated', onHostRequirementsUpdated); } catch (_) {}
-    try { hostWin?.addEventListener?.('coopt:system-configurations-updated', onHostSystemConfigurationsUpdated); } catch (_) {}
-
-    // Listen for requirement score changes pushed by the main window while this popup is idle
-    const onRequirementScoreSync = (e: StorageEvent) => {
-      if (e.key !== 'coopt.requirementScoreSync' || !e.newValue) return;
-      if (cancelled) return;
-      try {
-        const payload = JSON.parse(e.newValue);
-        const score = Number(payload?.score);
-        if (!Number.isFinite(score)) return;
-        setOptimizeState((prev: any) => ({
-          ...prev,
-          requirementScoreBefore: score,
-          meritBefore: score,
-          requirementScoreAfter: optimizeStatus === 'idle'
-            ? score
-            : prev.requirementScoreAfter,
-          requirementScoreTable: optimizeStatus === 'idle'
-            ? score
-            : prev.requirementScoreTable,
-          meritAfter: optimizeStatus === 'idle'
-            ? score
-            : prev.meritAfter,
-          best: optimizeStatus === 'idle'
-            ? (Number.isFinite(score) ? score : prev.best)
-            : prev.best,
-          bestRequirementScore: optimizeStatus === 'idle'
-            ? (Number.isFinite(score) ? score : prev.bestRequirementScore)
-            : prev.bestRequirementScore,
-        }));
-      } catch (_) {}
-    };
-    window.addEventListener('storage', onRequirementScoreSync);
-
-    return () => {
-      cancelled = true;
-      if (retryTimer) {
-        clearTimeout(retryTimer);
-        retryTimer = null;
-      }
-      if (refreshScheduledTimer) {
-        clearTimeout(refreshScheduledTimer);
-        refreshScheduledTimer = null;
-      }
-      try { window.clearInterval(requirementEvalPollTimer); } catch (_) {}
-      try { window.clearInterval(forceRefreshPollTimer); } catch (_) {}
-      try { hostWin?.removeEventListener?.('coopt:requirements-updated', onHostRequirementsUpdated); } catch (_) {}
-      try { hostWin?.removeEventListener?.('coopt:system-configurations-updated', onHostSystemConfigurationsUpdated); } catch (_) {}
-      window.removeEventListener('storage', onRequirementScoreSync);
-    };
-  }, [isOptimizeWindowMode, optRunning, optMethod, optimizeState?.status]);
-
+      },
+    });
+  }, [isOptimizeWindowMode, optRunning]);
 
   useEffect(() => {
     if (isOptimizeWindowMode || analysisWindowMode.enabled || isSettingsWindowMode) return;
@@ -6275,49 +5897,8 @@ export default function App() {
     };
 
     const readRequirementTableScoreFromHost = (): number => {
-      try {
-        const w = getOptimizeSyncTargetWindow();
-        const sre = w.systemRequirementsEditor;
-        if (!sre || typeof sre.getData !== 'function') return Number.NaN;
-        const rr = sre.getData();
-        if (!Array.isArray(rr) || rr.length === 0) return Number.NaN;
-
-        const cfg = getSystemConfigFromWindow(w);
-
-        const activeConfigId = (cfg && cfg.activeConfigId !== undefined && cfg.activeConfigId !== null)
-          ? String(cfg.activeConfigId).trim()
-          : '';
-
-        const normalizeConfigId = (row: any): string => {
-          try {
-            if (typeof sre._normalizeConfigId === 'function') {
-              return String(sre._normalizeConfigId(row?.configId, cfg, activeConfigId) || '').trim();
-            }
-          } catch (_) {}
-          const rawCfg = String(row?.configId ?? '').trim();
-          return rawCfg || activeConfigId;
-        };
-
-        let sum = 0;
-        let cnt = 0;
-        for (const row of rr) {
-          const enabled = (row?.enabled === undefined || row?.enabled === null) ? true : !!row.enabled;
-          const operand = String(row?.operand ?? '').trim();
-          const weight = Number(row?.weight ?? 1);
-          if (!enabled || !operand || !(Number.isFinite(weight) && weight > 0)) continue;
-          const c = Number.isFinite(Number(row?._contribution))
-            ? Number(row?._contribution)
-            : Number(row?.score);
-          if (Number.isFinite(c)) {
-            if (c > 0) sum += c;
-            cnt += 1;
-          }
-        }
-
-        return (cnt > 0 && Number.isFinite(sum)) ? sum : Number.NaN;
-      } catch (_) {
-        return Number.NaN;
-      }
+      const editor = getOptimizeSyncTargetWindow()?.systemRequirementsEditor;
+      return requirementTableScore(editor?.getData?.() ?? []).score;
     };
 
     const syncRowsToPrescription = (rows: any[], objectRows?: any[]) => {
@@ -6520,7 +6101,7 @@ export default function App() {
       const ts = crypto.randomUUID();
       // Detached and newly opened views replay the last render request.
       const payload = { ts, rows, objectRows, systemConfig: snapshot, senderId: currentRenderSyncSenderId };
-      try { localStorage.setItem('coopt.renderSyncRequest', JSON.stringify(payload)); } catch (_) {}
+      try { storageSetItem('coopt.renderSyncRequest', JSON.stringify(payload)); } catch (_) {}
       applyRenderSync(rows, ts, objectRows, snapshot);
     };
 
@@ -6550,7 +6131,10 @@ export default function App() {
       afterRowsSnapshot: any[],
       description = 'Optimization apply'
     ) => {
-      recordOptimizationUndoFromSnapshots(beforeSnapshot, beforeRowsSnapshot, afterSnapshot, afterRowsSnapshot, description);
+      // Undo entries outlive the optimizer iframe. Copy the plain data into
+      // the workspace's JS realm before a history entry captures it.
+      const copy = structuredClone({beforeSnapshot, beforeRowsSnapshot, afterSnapshot, afterRowsSnapshot});
+      recordOptimizationUndoFromSnapshots(copy.beforeSnapshot, copy.beforeRowsSnapshot, copy.afterSnapshot, copy.afterRowsSnapshot, description);
     };
 
     let lastOptimizeApplyToken: string | null = null;
@@ -6809,6 +6393,7 @@ export default function App() {
     };
 
     const onStorage = (ev: StorageEvent) => {
+      if (isOtherTabProjectEvent(ev)) return;
 
       if (ev.key === OPTIMIZE_PROGRESS_SYNC_KEY && ev.newValue && !isOptimizeWindowMode) {
         try {
@@ -6851,7 +6436,7 @@ export default function App() {
           afterRows: getDiagRowsFingerprint(Array.isArray(payload?.afterRowsSnapshot) ? payload.afterRowsSnapshot : []),
         });
         void applyOptimizedRows(rows, token, undoSnapshots, { syncBlocks: payload?.syncBlocks === true, recordUndo: false });
-        try { localStorage.removeItem(optimizeRowsSyncKey); } catch (_) {}
+        try { storageRemoveItem(optimizeRowsSyncKey); } catch (_) {}
       } catch (_) {}
     };
 
@@ -6896,7 +6481,7 @@ export default function App() {
                 afterRows: getDiagRowsFingerprint(Array.isArray(ev?.payload?.afterRowsSnapshot) ? ev.payload.afterRowsSnapshot : []),
               });
               void applyOptimizedRows(rows, token, undoSnapshots, { syncBlocks: ev?.payload?.syncBlocks === true, recordUndo: false });
-              try { localStorage.removeItem(optimizeRowsSyncKey); } catch (_) {}
+              try { storageRemoveItem(optimizeRowsSyncKey); } catch (_) {}
             } catch (_) {}
           });
           if (tauriListenerCancelled) {
@@ -6918,7 +6503,7 @@ export default function App() {
     const renderSyncPollTimer = !isOptimizeWindowMode
       ? window.setInterval(() => {
           try {
-            const raw = localStorage.getItem('coopt.renderSyncRequest');
+            const raw = storageGetItem('coopt.renderSyncRequest');
             if (!raw) return;
             const payload = JSON.parse(raw);
             applyRenderSyncPayload(payload);
@@ -6928,7 +6513,7 @@ export default function App() {
     const optimizeProgressPollTimer = !isOptimizeWindowMode
       ? window.setInterval(() => {
           try {
-            const raw = localStorage.getItem(OPTIMIZE_PROGRESS_SYNC_KEY);
+            const raw = storageGetItem(OPTIMIZE_PROGRESS_SYNC_KEY);
             if (!raw) return;
             const payload = JSON.parse(raw);
             applyOptimizeProgressPayload(payload);
@@ -6969,6 +6554,11 @@ export default function App() {
       return false;
     }
   })();
+
+  useEffect(()=>{
+    if (!isSettingsWindowMode && !isOptimizeWindowMode && !analysisWindowMode.enabled && !isRenderWindowMode)
+      return installSurfaceSession();
+  }, [isSettingsWindowMode,isOptimizeWindowMode,analysisWindowMode.enabled,isRenderWindowMode]);
 
   const ensureRenderCanvasAttached = (): boolean => {
     try {
@@ -7790,6 +7380,7 @@ const collectLegacyCrossRays = async (
       layoutPatternRef.current,
       Number(quickRayCount || resolveRenderRedrawRayCountOverride(redrawOptions) || getLiveRenderRayCount(renderRayCountRef.current) || 0),
       buildRenderRowsSignature(rows),
+      layoutSettingsKey(getRenderHostWindow(),rows),
       buildRenderObjectRowsSignature(Array.isArray(objectRows) ? objectRows : []),
     ].join('#');
   };
@@ -7817,7 +7408,7 @@ const collectLegacyCrossRays = async (
 
     if (rows.length === 0 && !hasActiveRows) {
       try {
-        const raw = localStorage.getItem('coopt.renderSyncRequest');
+        const raw = storageGetItem('coopt.renderSyncRequest');
         if (raw) {
           const payload = JSON.parse(raw);
           syncStamp = String(payload?.ts ?? payload?.token ?? '').trim();
@@ -7943,7 +7534,18 @@ const collectLegacyCrossRays = async (
       const imageSemidiaWarning = !compareEnabled ? getRenderImageSemidiaWarning(rows, renderObjectRows) : null;
       const rowsWithObjectDistance = rows;
       const rowsWithDisplaySpacing = !compareEnabled ? applyRenderImageHeightDisplaySpacing(rowsWithObjectDistance, renderObjectRows) : rowsWithObjectDistance;
-      const rowsForRender = !compareEnabled ? applyRenderImageSemidiaWarning(rowsWithDisplaySpacing, imageSemidiaWarning) : rowsWithObjectDistance;
+      const sectionRows = !compareEnabled ? applyRenderImageSemidiaWarning(rowsWithDisplaySpacing, imageSemidiaWarning) : rowsWithObjectDistance;
+      const special=!compareEnabled && sectionRows.some(newShape)
+        ? await traceSurfaceLayout(layoutConfig(hostWindow),sectionRows,renderObjectRows,axis,
+          effectiveRayCountOverride??renderRayCountRef.current,layoutPatternRef.current,shouldSkipRayGeneration)
+        : null;
+      if(!isLatestRenderDrawRequest(requestId))return false;
+      const rowsForRender=special?.rows??sectionRows;
+      layoutRowsRef.current = rowsForRender;
+      const visibleRange = shownSurfaces(layoutRangeRef.current, rowsForRender.length);
+      if (sceneForDraw) sceneForDraw.userData.layoutSurfaceRange = visibleRange;
+      setSurfaceLayoutInfo(special?.summary??null);
+      if(sceneForDraw)sceneForDraw.userData.surfaceLayout=special?.summary;
       renderImageSemidiaWarningRef.current = imageSemidiaWarning;
       let rayCollectMs = 0;
       let rayDrawMs = 0;
@@ -7987,7 +7589,13 @@ const collectLegacyCrossRays = async (
           const offsets = buildRenderCompareOffsets(compareEntries.length, getRenderCompareStep(compareEntries));
           const compareReferenceImageZ = resolveRenderCompareReferenceZ(compareEntries);
           for (let index = 0; index < compareEntries.length; index += 1) {
-            const entry = compareEntries[index];
+            const original = compareEntries[index];
+            const specialCompare=original.rows.some(newShape)
+              ?await traceSurfaceLayout(layoutConfig(hostWindow,original.configId),original.rows,original.objectRows,axis,
+                effectiveRayCountOverride??renderRayCountRef.current,layoutPatternRef.current,shouldSkipRayGeneration)
+              :null;
+            if(!isLatestRenderDrawRequest(requestId))return false;
+            const entry=specialCompare?{...original,rows:specialCompare.rows}:original;
             const entryImageZ = renderCompareAlignReference === 'image' ? resolveRenderCompareImageZ(entry.rows) : null;
             const imageAlignZOffset = (Number.isFinite(Number(compareReferenceImageZ)) && Number.isFinite(Number(entryImageZ)))
               ? Number(compareReferenceImageZ) - Number(entryImageZ)
@@ -8007,6 +7615,7 @@ const collectLegacyCrossRays = async (
             sceneForDraw.add(group);
             w.drawOpticalSystemSurfaces({
               opticalSystemData: entry.rows,
+              layoutSurfaceRange: shownSurfaces(layoutRangeRef.current, entry.rows.length),
               scene: group,
               crossSectionOnly: true,
               showSurfaceOrigins: false,
@@ -8026,7 +7635,7 @@ const collectLegacyCrossRays = async (
             }
 
             const collectStartMs = performance.now();
-            const compareRays = await collectLegacyCrossRays(entry.rows, axis, entry.objectRows, {
+            const compareRays = specialCompare?attachRenderObjectColorSlots(specialCompare.rays,entry.objectRows):await collectLegacyCrossRays(entry.rows, axis, entry.objectRows, {
               rayCountOverride: effectiveRayCountOverride,
               pattern: layoutPatternRef.current,
             });
@@ -8040,6 +7649,7 @@ const collectLegacyCrossRays = async (
         } else {
           w.drawOpticalSystemSurfaces({
             opticalSystemData: rowsForRender,
+            layoutSurfaceRange: visibleRange,
             scene: sceneForDraw,
             crossSectionOnly: true,
             showSurfaceOrigins: false,
@@ -8079,7 +7689,7 @@ const collectLegacyCrossRays = async (
 
       if (!compareEnabled && !shouldSkipRayGeneration) {
         const collectStartMs = performance.now();
-        const legacyCrossRays = await collectLegacyCrossRays(
+        const legacyCrossRays = special?attachRenderObjectColorSlots(special.rays,renderObjectRows):await collectLegacyCrossRays(
           rowsForRender,
           axis,
           Array.isArray(renderObjectRows) ? renderObjectRows : [],
@@ -8099,7 +7709,7 @@ const collectLegacyCrossRays = async (
         const sectionAxisRayCount = requestedSectionRayCount > 1 && requestedSectionRayCount % 2 === 0
           ? requestedSectionRayCount + 1
           : requestedSectionRayCount;
-        const sectionRays = layoutPatternRef.current !== 'cross' ? legacyCrossRays : Array.from(groupedSectionRays.entries())
+        const sectionRays = special||layoutPatternRef.current !== 'cross' ? legacyCrossRays : Array.from(groupedSectionRays.entries())
           .sort((a, b) => a[0] - b[0])
           .flatMap(([, group]) => selectCrossRaysForAxis(group, sectionAxisRayCount, axis));
         rayCollectMs += performance.now() - collectStartMs;
@@ -8192,6 +7802,7 @@ const collectLegacyCrossRays = async (
       return true;
     } catch (err) {
       computationFailed(err, execution);
+      if(isLatestRenderDrawRequest(requestId))setSurfaceLayoutInfo({error:String(err?.message??err)});
       console.error('[RenderWindow] Cross-section draw failed:', err);
       setRenderWindowStatus('Draw failed');
       return false;
@@ -8268,7 +7879,15 @@ const collectLegacyCrossRays = async (
       const imageSemidiaWarning = getRenderImageSemidiaWarning(rows, renderObjectRows);
       const rowsWithObjectDistance = rows;
       const rowsWithDisplaySpacing = applyRenderImageHeightDisplaySpacing(rowsWithObjectDistance, renderObjectRows);
-      const rowsForRender = applyRenderImageSemidiaWarning(rowsWithDisplaySpacing, imageSemidiaWarning);
+      const spatialRows = applyRenderImageSemidiaWarning(rowsWithDisplaySpacing, imageSemidiaWarning);
+      const special=spatialRows.some(newShape)
+        ?await traceSurfaceLayout(layoutConfig(hostWindow),spatialRows,renderObjectRows,'BOTH',
+          effectiveRayCountOverride??renderRayCountRef.current,layoutPatternRef.current,shouldSkipRayGeneration)
+        :null;
+      if(!isLatestRenderDrawRequest(requestId))return false;
+      const rowsForRender=special?.rows??spatialRows;
+      layoutRowsRef.current = rowsForRender;
+      setSurfaceLayoutInfo(special?.summary??null);
       renderImageSemidiaWarningRef.current = imageSemidiaWarning;
 
       let sceneForDraw = w.scene || (typeof w.getScene === 'function' ? w.getScene() : null);
@@ -8381,7 +8000,7 @@ const collectLegacyCrossRays = async (
         });
         if (!isLatestRenderDrawRequest(requestId)) return false;
         const rayCollectStartMs = performance.now();
-        collectedCrossRays = await collectLegacyCrossRays(
+        collectedCrossRays = special?attachRenderObjectColorSlots(special.rays,renderObjectRows):await collectLegacyCrossRays(
           rowsForRender, 'BOTH', Array.isArray(renderObjectRows) ? renderObjectRows : [],
           { rayCountOverride: effectiveRayCountOverride, pattern: layoutPatternRef.current },
         );
@@ -8390,6 +8009,7 @@ const collectLegacyCrossRays = async (
       }
 
       sceneForDraw.userData.renderSectionAxis = undefined;
+      sceneForDraw.userData.surfaceLayout=special?.summary;
       sceneForDraw.userData.renderCompareActive = false;
       const scenePrepStartMs = performance.now();
       setRenderWindowStatus('Preparing render scene...');
@@ -8421,6 +8041,7 @@ const collectLegacyCrossRays = async (
         setRenderWindowStatus('Drawing surfaces...');
         w.drawOpticalSystemSurfaces({
           opticalSystemData: rowsForRender,
+          layoutSurfaceRange: shownSurfaces(layoutRangeRef.current, rowsForRender.length),
           surfaceOrigins: nextSurfaceOrigins,
           scene: sceneForDraw,
           crossSectionOnly: false,
@@ -8501,7 +8122,7 @@ const collectLegacyCrossRays = async (
         // iterative pupil solve for cardinal rays. If the combined sampler
         // returned only chiefs, aim directly at uniformly sampled Stop points
         // and trace those rays through the same exact surface sequence.
-        const legacyCrossRays = layoutPatternRef.current !== 'cross' ? collectedCrossRays : appendDirectStopCardinalRenderRays(
+        const legacyCrossRays = special||layoutPatternRef.current !== 'cross' ? collectedCrossRays : appendDirectStopCardinalRenderRays(
           collectedCrossRays,
           rowsForRender,
           primaryWavelength,
@@ -8605,6 +8226,7 @@ const collectLegacyCrossRays = async (
       return true;
     } catch (err) {
       computationFailed(err, execution);
+      if(isLatestRenderDrawRequest(requestId))setSurfaceLayoutInfo({error:String(err?.message??err)});
       console.error('[RenderWindow] 3D draw failed:', err);
       setRenderWindowStatus('Draw failed');
       return false;
@@ -8849,6 +8471,17 @@ const collectLegacyCrossRays = async (
     });
     return renderScheduledRedrawPromiseRef.current.promise;
   };
+
+  useEffect(() => {
+    if (!isRenderWindowMode) return;
+    const host = window.parent ?? window;
+    const reset = () => {
+      layoutRangeRef.current = allSurfaces;
+      setLayoutRange(allSurfaces);
+    };
+    host.addEventListener('coopt:project-replaced', reset);
+    return () => host.removeEventListener('coopt:project-replaced', reset);
+  }, [isRenderWindowMode]);
 
   useEffect(() => {
     if (!isRenderWindowMode) return;
@@ -9191,7 +8824,7 @@ const collectLegacyCrossRays = async (
     } catch (_) {}
 
     try {
-      const raw = localStorage.getItem('coopt.renderSyncRequest');
+      const raw = storageGetItem('coopt.renderSyncRequest');
       if (raw) {
         const payload = JSON.parse(raw);
         const stamp = String(payload?.ts ?? payload?.token ?? '').trim();
@@ -9312,7 +8945,7 @@ const collectLegacyCrossRays = async (
         if (Array.isArray(w.__cooptPendingRenderRows) && w.__cooptPendingRenderRows.length > 0) return true;
       } catch (_) {}
       try {
-        const raw = localStorage.getItem('coopt.renderSyncRequest');
+        const raw = storageGetItem('coopt.renderSyncRequest');
         if (!raw) return false;
         const payload = JSON.parse(raw);
         const stamp = String(payload?.ts ?? payload?.token ?? '').trim();
@@ -9333,7 +8966,7 @@ const collectLegacyCrossRays = async (
         }
       } catch (_) {}
       try {
-        const raw = localStorage.getItem('coopt.renderSyncRequest');
+        const raw = storageGetItem('coopt.renderSyncRequest');
         if (!raw) return false;
         const payload = JSON.parse(raw);
         const stamp = String(payload?.ts ?? payload?.token ?? '').trim();
@@ -9895,11 +9528,12 @@ const collectLegacyCrossRays = async (
   }
 
   if (['spot-diagram', 'spherical-aberration', 'magnification-chromatic-aberration', 'integrated-aberration', 'transverse-aberration', 'opd-fan', 'through-focus-spot'].includes(analysisWindowMode.analysis)) {
-    return <BasicAnalysisPage type={analysisWindowMode.analysis as BasicAnalysisType} />;
+    const analysis=<BasicAnalysisPage type={analysisWindowMode.analysis as BasicAnalysisType} />;
+    return analysisWindowMode.analysis==='spot-diagram'?<SurfaceSession view="spot">{analysis}</SurfaceSession>:analysis;
   }
 
   if (analysisWindowMode.analysis === 'opd') {
-    return <WavefrontAnalysisPage />;
+    return <SurfaceSession view="opd"><WavefrontAnalysisPage /></SurfaceSession>;
   }
 
   if (analysisWindowMode.analysis === 'psf') {
@@ -9947,8 +9581,10 @@ const collectLegacyCrossRays = async (
       const clickedAt = performance.now();
       const w = window as any;
       const hostWindow = getOptimizeHostWindow();
-      const cloneJsonLocal = (v: any) => {
-        try { return JSON.parse(JSON.stringify(v)); } catch (_) { return null; }
+      // Tabulator retains row data by reference. Deserialize committed rows
+      // in the receiving window, including any nested surface definition.
+      const cloneJsonLocal = (v: any, receiver = w) => {
+        try { return receiver.JSON.parse(JSON.stringify(v)); } catch (_) { return null; }
       };
       const loadHostSystemConfigSnapshot = () => {
         return getSystemConfigFromWindow(hostWindow) || getSystemConfigFromWindow(w) || null;
@@ -10170,7 +9806,7 @@ const collectLegacyCrossRays = async (
         // 3rd fallback: read directly from shared 'systemRequirementsData' localStorage key.
         // This works in Tauri WebviewWindow where systemRequirementsEditor is not initialized.
         try {
-          const rawReqs = localStorage.getItem('systemRequirementsData');
+          const rawReqs = storageGetItem('systemRequirementsData');
           if (rawReqs) {
             const parsed = JSON.parse(rawReqs);
             if (Array.isArray(parsed) && parsed.length > 0) return parsed;
@@ -10221,7 +9857,7 @@ const collectLegacyCrossRays = async (
           ...prev,
           status: 'error',
           phase: 'error',
-          issue: 'No active System Requirements (check enabled/weight/operand)',
+          issue: language === 'ja' ? '「評価・制約」で有効な項目と重みを確認してください。' : 'No active System Requirements (check enabled/weight/operand)',
         }));
         return;
       }
@@ -10230,7 +9866,7 @@ const collectLegacyCrossRays = async (
       if (missing) {
         clearRunConfigForOptimizerOnly();
         const issue = language === 'ja'
-          ? `設計要件 ${missing.id} の${missing.kind === 'field' ? '視野' : '波長'} ${missing.index} がありません。入力を確認してください。`
+          ? `評価項目 ${missing.id} の${missing.kind === 'field' ? '視野' : '波長'} ${missing.index} がありません。入力を確認してください。`
           : `Requirement ${missing.id} refers to missing ${missing.kind === 'field' ? 'field' : 'wavelength'} ${missing.index}.`;
         setOptimizeState((prev: any) => ({ ...prev, status: 'error', phase: 'error', issue }));
         return;
@@ -10246,7 +9882,7 @@ const collectLegacyCrossRays = async (
           ...prev,
           status: 'error',
           phase: 'error',
-          issue: 'No optimize variables found (check Design Intent -> Optimize flags)',
+          issue: language === 'ja' ? '「光学系編集」で最適化する項目に V を付けてください。' : 'No optimize variables found (check Design Intent -> Optimize flags)',
           variableCount: 0,
         }));
         return;
@@ -10493,7 +10129,7 @@ const collectLegacyCrossRays = async (
               systemConfig,
               senderId: getOrCreateCooptWindowSyncSenderId(),
             };
-            localStorage.setItem('coopt.renderSyncRequest', JSON.stringify(payload));
+            storageSetItem('coopt.renderSyncRequest', JSON.stringify(payload));
             if (isTauriRuntime()) {
               await (async () => {
                 try {
@@ -10718,32 +10354,8 @@ const collectLegacyCrossRays = async (
         };
 
         const getRequirementTableScoreSnapshot = () => {
-          try {
-            const sre = hostWindow.systemRequirementsEditor || w.systemRequirementsEditor;
-            if (sre && typeof sre.getData === 'function') {
-              const rr = sre.getData();
-              if (Array.isArray(rr)) {
-                let sum = 0;
-                let cnt = 0;
-                for (const row of rr) {
-                  const weight = Number(row?.weight ?? 1);
-                  const enabled = (row?.enabled === undefined || row?.enabled === null) ? true : !!row.enabled;
-                  const operand = String(row?.operand ?? '').trim();
-                  if (!enabled || !operand || !(Number.isFinite(weight) && weight > 0)) continue;
-                  const c = Number.isFinite(Number(row?._contribution)) ? Number(row._contribution) : Number(row?.score);
-                  if (Number.isFinite(c) && c > 0) {
-                    sum += c;
-                    cnt += 1;
-                  }
-                }
-                return {
-                  score: (cnt > 0 && Number.isFinite(sum)) ? sum : Number.NaN,
-                  reqCount: cnt,
-                };
-              }
-            }
-          } catch (_) {}
-          return { score: Number.NaN, reqCount: Number.NaN };
+          const editor = hostWindow.systemRequirementsEditor || w.systemRequirementsEditor;
+          return requirementTableScore(editor?.getData?.() ?? []);
         };
 
         const getRequirementSnapshotScore = (snapshotRows: any[]): number => {
@@ -10783,7 +10395,7 @@ const collectLegacyCrossRays = async (
             spotRayCountFast: optRunGrid * optRunGrid,
             mtfSamplingSizeFast: Math.max(16, optRunGrid),
             kktUseAutoDiff: optMethod === 'kkt-sqp' && optAutoDiff,
-            kktRequirementsAsConstraints: (optMethod === 'kkt-sqp' || optMethod === 'kkt') && optInequalityConstraints,
+            kktRequirementsAsConstraints: hardLimits,
             kktStrictRayGridSize: optRunGrid,
             kktStrictMtfSamplingSize: Math.max(16, optRunGrid),
             escapeGlobalMaxRestarts: maxEscapeLoops,
@@ -10802,13 +10414,16 @@ const collectLegacyCrossRays = async (
             const phase = String(ev?.phase ?? 'running');
             const phaseLower = phase.toLowerCase();
             if (w.__cooptOptimizeStopRequested) return;
+            const escape = ev?.escapeProgress;
+            const startsRound = phaseLower === 'escape-start' || phaseLower === 'escape-restart';
+            const iter = (escape?.offset ?? 0) + (startsRound ? 0 : Number(ev?.iter ?? 0));
+            const runLimit = escape?.limit ?? maxIterations;
             if (phaseLower === 'evaluating') {
-              setOptimizeState((prev: any) => ({ ...prev, phase: uiText('Evaluation')+' '+ev.evaluations, iterations: ev.iter }));
+              setOptimizeState((prev: any) => ({ ...prev, phase: uiText('Evaluation')+' '+ev.evaluations, iterations: iter }));
               return;
             }
             const elapsedMs = Math.max(0, Date.now() - optimizeConsoleStartedAtRef.current);
             const progressMethod = String(ev?.method ?? (optMethod || 'kkt')).trim().toLowerCase();
-            const iter = Number(ev?.iter ?? 0);
             const requirementSnapshots = Array.isArray(ev?.requirementSnapshots) ? ev.requirementSnapshots : [];
             try {
               if (requirementSnapshots.length > 0) {
@@ -10821,9 +10436,11 @@ const collectLegacyCrossRays = async (
             } catch (_) {}
             // The saved design and its undo entry are applied only when the run finishes.
             const snap = getRequirementTableScoreSnapshot();
-            const progressBestScore = Number(ev?.best);
+            // A restarted AL solve ranks points with an escape penalty. Keep
+            // showing the last verified winner until the new round is scored.
+            const progressBestScore = escape?.committedBest ?? (ev?.best == null ? NaN : Number(ev.best));
             const snapshotScore = getRequirementSnapshotScore(requirementSnapshots);
-            const eventRequirementScore = Number(ev?.requirementScore);
+            const eventRequirementScore = ev?.requirementScore == null ? NaN : Number(ev.requirementScore);
             const tableScore = Number(snap.score);
             // Only externally meaningful Requirement scores may reach the console.
             // KKT/SQP objective, merit, violation, and best values stay internal.
@@ -10966,9 +10583,10 @@ const collectLegacyCrossRays = async (
             const completed = ['kkt', 'kkt-sqp'].includes(progressMethod) && ['iter', 'kkt-iter'].includes(phaseLower) ? iter + 1 : iter;
             const runningPercent = phaseLower === 'initializing'
               ? Math.round((Math.max(0, Number(ev?.candidate) || 0) / Math.max(1, Number(ev?.candidates) || 1)) * 100)
-              : (maxIterations > 0 ? Math.round((Math.max(0, completed) / maxIterations) * 100) : 0);
+              : Math.round((Math.max(0, completed) / runLimit) * 100);
             setOptimizeState((prev: any) => ({
               ...prev,
+              runLimit,
               status: 'running',
               phase,
               modeUsed: progressMethod || optMethod,
@@ -10978,9 +10596,9 @@ const collectLegacyCrossRays = async (
               completedIterations: completed,
               escapeLoop: Number.isFinite(Number(ev?.escapeLoop)) ? Number(ev.escapeLoop) : prev.escapeLoop,
               escapeLoops: Number.isFinite(Number(ev?.escapeLoops)) ? Number(ev.escapeLoops) : prev.escapeLoops,
-              meritBefore: phaseLower==='start' && Number.isFinite(requirementDisplayScore) ? requirementDisplayScore : prev.meritBefore,
+              meritBefore: phaseLower==='start' && iter===0 && Number.isFinite(requirementDisplayScore) ? requirementDisplayScore : prev.meritBefore,
               meritAfter: Number.isFinite(requirementDisplayScore) ? requirementDisplayScore : prev.meritAfter,
-              requirementScoreBefore: phaseLower==='start' && Number.isFinite(requirementDisplayScore) ? requirementDisplayScore : prev.requirementScoreBefore,
+              requirementScoreBefore: phaseLower==='start' && iter===0 && Number.isFinite(requirementDisplayScore) ? requirementDisplayScore : prev.requirementScoreBefore,
               requirementScoreAfter: Number.isFinite(requirementDisplayScore) ? requirementDisplayScore : prev.requirementScoreAfter,
               requirementScoreTable: Number.isFinite(requirementDisplayScore) ? requirementDisplayScore : prev.requirementScoreTable,
               acceptCount: sqpAcceptedSteps + sqpRejectedSteps > 0 ? sqpAcceptedSteps : tsAcceptCount,
@@ -11075,13 +10693,13 @@ const collectLegacyCrossRays = async (
             try {
               clearOptimizeRuntimeConfigOverride();
               if (typeof target.saveSystemConfigurationsFromTableConfig === 'function') {
-                target.saveSystemConfigurationsFromTableConfig(cloneJsonLocal(cloned) || cloned);
+                target.saveSystemConfigurationsFromTableConfig(cloneJsonLocal(cloned, target) || cloned);
               } else if (typeof target.saveSystemConfigurations === 'function') {
-                target.saveSystemConfigurations(cloneJsonLocal(cloned) || cloned);
+                target.saveSystemConfigurations(cloneJsonLocal(cloned, target) || cloned);
               }
               clearOptimizeRuntimeConfigOverride();
               if (Array.isArray(rowsSnapshot) && rowsSnapshot.length > 0) {
-                const rows = cloneJsonLocal(rowsSnapshot) || rowsSnapshot;
+                const rows = cloneJsonLocal(rowsSnapshot, target) || rowsSnapshot;
                 const table = target.tableOpticalSystem;
                 const previousDepth = Number(target.__suppressOpticalSystemDataChangedDepth || 0);
                 try {
@@ -11206,7 +10824,7 @@ const collectLegacyCrossRays = async (
               return;
             }
             if (Array.isArray(committedRowsSnapshot) && committedRowsSnapshot.length > 0) {
-              const rows = cloneJsonLocal(committedRowsSnapshot) || committedRowsSnapshot;
+              const rows = cloneJsonLocal(committedRowsSnapshot, hostWindow) || committedRowsSnapshot;
               const table = hostWindow.tableOpticalSystem;
               const previousDepth = Number(hostWindow.__suppressOpticalSystemDataChangedDepth || 0);
               try {
@@ -11254,8 +10872,8 @@ const collectLegacyCrossRays = async (
         } catch (_) {}
 
         if (tsAborted) {
-          try { localStorage.removeItem(OPTIMIZE_PROGRESS_SYNC_KEY); } catch (_) {}
-          try { localStorage.removeItem(optimizeRowsSyncKey); } catch (_) {}
+          try { storageRemoveItem(OPTIMIZE_PROGRESS_SYNC_KEY); } catch (_) {}
+          try { storageRemoveItem(optimizeRowsSyncKey); } catch (_) {}
         }
 
         let afterHostConfigSnapshot: any = null;
@@ -11290,7 +10908,7 @@ const collectLegacyCrossRays = async (
                 afterRows: getDiagRowsFingerprintLocal(afterHostRowsSnapshot),
               });
               if (shouldBroadcastRowsSync) {
-                localStorage.setItem(optimizeRowsSyncKey, JSON.stringify({
+                storageSetItem(optimizeRowsSyncKey, JSON.stringify({
                   rows: rowsAfter,
                   token: applyToken,
                   createdAt: applyCreatedAt,
@@ -11304,7 +10922,7 @@ const collectLegacyCrossRays = async (
                 }));
                 logDoneApplyDiag('after-optimizeRowsSync-setItem', { applyToken });
               } else {
-                try { localStorage.removeItem(optimizeRowsSyncKey); } catch (_) {}
+                try { storageRemoveItem(optimizeRowsSyncKey); } catch (_) {}
                 logDoneApplyDiag('skip-optimizeRowsSync-setItem', { applyToken, hostResultSnapshotApplied });
               }
               try {
@@ -11333,6 +10951,22 @@ const collectLegacyCrossRays = async (
 
         tsAborted ||= !!w.__cooptOptimizeStopRequested;
         let finalTableScore = Number.NaN;
+        if (hardLimits && Number.isFinite(tsResult?.objectiveScore)) {
+          tsBestRequirementScore = finalTableScore = tsResult.objectiveScore;
+        }
+        const readCommittedScore = (rows: any[]) => {
+          const table = requirementTableScore(rows, hardLimits);
+          // The solver can use a different grid or a warm-started chief ray.
+          // For one RMS objective the re-evaluated prescription is authoritative.
+          // Preserve the solver's units for compound constrained objectives.
+          if (table.measuredRms) {
+            tsBestRequirementScore = table.score;
+            tsBestRequirementSnapshot = null;
+          } else if (hardLimits && Number.isFinite(tsResult?.objectiveScore)) {
+            return;
+          }
+          finalTableScore = table.score;
+        };
         if (!tsAborted) {
           try {
             const sre = hostWindow.systemRequirementsEditor || w.systemRequirementsEditor;
@@ -11344,18 +10978,7 @@ const collectLegacyCrossRays = async (
               }
               logDoneApplyDiag('after-optimize-final-score-eval');
             }
-            if (sre && typeof sre.getData === 'function') {
-              const rr = sre.getData();
-              if (Array.isArray(rr)) {
-                let sum = 0;
-                let cnt = 0;
-                for (const row of rr) {
-                  const c = Number.isFinite(Number(row?._contribution)) ? Number(row._contribution) : Number(row?.score);
-                  if (Number.isFinite(c) && c > 0) { sum += c; cnt += 1; }
-                }
-                if (cnt > 0 && Number.isFinite(sum)) finalTableScore = sum;
-              }
-            }
+            readCommittedScore(sre?.getData?.() ?? []);
 
             if (
               Array.isArray(tsBestRequirementSnapshot)
@@ -11404,10 +11027,6 @@ const collectLegacyCrossRays = async (
           return best;
         };
 
-        if ((optMethod === 'kkt' || optMethod === 'kkt-sqp') && optInequalityConstraints
-            && Number.isFinite(tsResult?.objectiveScore)) {
-          tsBestRequirementScore = finalTableScore = tsResult.objectiveScore;
-        }
         const abortedTrackedBest = pickBestFiniteMin(tsBestRequirementScore, finalTableScore);
 
         if (tsAborted && Number.isFinite(abortedTrackedBest)) {
@@ -11420,10 +11039,17 @@ const collectLegacyCrossRays = async (
             const evaluated = await hostWindow.__cooptEvaluateCommittedRequirements(resultConfigSnapshot.systemRequirements);
             if (Array.isArray(evaluated) && evaluated.length === resultConfigSnapshot.systemRequirements.length) {
               resultConfigSnapshot.systemRequirements = evaluated;
+              readCommittedScore(evaluated);
             }
           } catch (error) {
             console.warn('[Optimize] Final requirements left pending', error);
           }
+        }
+        // An intermediate grid can be coarser than the saved requirements.
+        // Always display the committed lens at its own sampling after LM/CD.
+        if (!tsAborted && !hardLimits && Number.isFinite(finalTableScore)) {
+          tsBestRequirementScore = finalTableScore;
+          tsBestRequirementSnapshot = null;
         }
         await finalizeHostResultSnapshot(tsAborted ? 'after-stop-score' : 'after-done-score');
 
@@ -11739,6 +11365,30 @@ const collectLegacyCrossRays = async (
       ? optCompute.device + ' · ' + uiText(optCompute.cudaUsed ? 'CUDA active' : 'CUDA not used')
       : uiText(optRunning ? 'Starting' : 'Ready');
 
+    // Sampling settings never replace the requirements optimizer. A saved
+    // coefficient-only study is available as an explicit, separate method.
+    const methodField = (disabled: boolean) => (
+      <label className="analysis-window-field optimize-progress-field is-method">
+        <span>{uiText("Method")}</span>
+        <select data-coopt-optimize-method="" value={shapeRun.active?'shape-sqp':optMethod} disabled={disabled} onChange={e=>{
+          const shape = e.target.value === 'shape-sqp';
+          shapeRun.choose(shape);
+          if (!shape) setOptMethod(e.target.value as OptMethod);
+        }}>
+          <option value="kkt-sqp">KKT-SQP</option>
+          <option value="kkt">AL + Gauss-Newton</option>
+          <option value="global-al">{uiText("Global AL + Gauss-Newton (Escape Function)")}</option>
+          <option value="global-lm">{uiText("Global LM (LM + Escape Function)")}</option>
+          <option value="lm">Levenberg-Marquardt (LM)</option>
+          <option value="cd">{uiText("Coordinate Descent (CD)")}</option>
+          {shapeRun.available && <option value="shape-sqp">{uiText('KKT-SQP (surface coefficients only)')}</option>}
+        </select>
+      </label>
+    );
+    if (shapeRun.active) {
+      const {config,group,revision} = shapeRun.active;
+      return <ShapeOptimizer key={revision} config={config} group={group} methodField={methodField}/>;
+    }
     return (
       <>
         <OptimizerCommandEndpoint handle={request => {
@@ -11753,7 +11403,7 @@ const collectLegacyCrossRays = async (
             return uiText('Optimizer stop requested.');
           }
           return 'OPT · ' + optimizeStatusLabel + ' · ' + uiText('Iteration') + ' '
-            + optimizeState.iterations + '/' + optMaxIterations + ' · ' + uiText('Score') + ' '
+            + optimizeState.iterations + '/' + (optimizeState.runLimit ?? optMaxIterations) + ' · ' + uiText('Score') + ' '
             + (Number.isFinite(optimizeDisplayScore) ? optimizeDisplayScore : '-')
             + ' · ' + computeLabel
             + (optCompute ? ' · ' + optCompute.engines.join(' + ') : '')
@@ -11771,17 +11421,7 @@ const collectLegacyCrossRays = async (
           onRun={() => { if (!primaryRun.current) startOptimization(); }} onStop={requestOptimizeStop}
           settings={
             <section className="analysis-window-commandbar optimize-progress-settings-grid" aria-label={uiText("Run settings")}>
-              <label className="analysis-window-field optimize-progress-field is-method">
-                <span>{uiText("Method")}</span>
-                <select data-coopt-optimize-method="" value={optMethod} disabled={optRunning} onChange={(e) => setOptMethod((e.target.value as 'kkt-sqp' | 'kkt' | 'lm' | 'cd' | 'global-al' | 'global-lm'))}>
-                  <option value="kkt-sqp">KKT-SQP</option>
-                  <option value="kkt">AL + Gauss-Newton</option>
-                  <option value="global-al">{uiText("Global AL + Gauss-Newton (Escape Function)")}</option>
-                  <option value="global-lm">{uiText("Global LM (LM + Escape Function)")}</option>
-                  <option value="lm">Levenberg-Marquardt (LM)</option>
-                  <option value="cd">{uiText("Coordinate Descent (CD)")}</option>
-                </select>
-              </label>
+              {methodField(optRunning)}
               <label className="analysis-window-field optimize-progress-field">
                 <span>{uiText("Max iterations")}</span>
                 <input
@@ -11854,8 +11494,8 @@ const collectLegacyCrossRays = async (
                 <input type="checkbox" data-coopt-ad="" aria-label={uiText("Use automatic differentiation")} checked={optAutoDiff} disabled={optRunning} onChange={e => setOptAutoDiff(e.target.checked)} />
                 <span title={uiText("Use finite differences for unsupported spot designs and other operands.")}>{uiText("Automatic differentiation")}</span>
               </label>}
-              {(optMethod === 'kkt-sqp' || optMethod === 'kkt') && <label className="optimize-progress-toggle">
-                <input type="checkbox" data-coopt-optimize-constraints="" aria-label={uiText(optMethod === "kkt" ? "Enforce required design constraints in AL" : "Enforce required design constraints in SQP")} checked={optInequalityConstraints} disabled={optRunning} onChange={e => setOptInequalityConstraints(e.target.checked)} />
+              {supportsHardLimits && <label className="optimize-progress-toggle">
+                <input type="checkbox" data-coopt-optimize-constraints="" aria-label={uiText(optMethod === "kkt-sqp" ? "Enforce required design constraints in SQP" : "Enforce required design constraints in AL")} checked={optInequalityConstraints} disabled={optRunning} onChange={e => setOptInequalityConstraints(e.target.checked)} />
                 <span>{uiText("Enforce constraints")}</span>
               </label>}
               <label className="optimize-progress-toggle">
@@ -12400,6 +12040,11 @@ const collectLegacyCrossRays = async (
       } catch (_) {}
     };
 
+    const handleFitLayout = () => {
+      fitVisibleLayout();
+      scheduleRenderScaleOverlayUpdate();
+    };
+
     const handleToggleRenderSurfaceNumbers = (enabled: boolean) => {
       setRenderShowSurfaceNumberLabels(enabled);
       try {
@@ -12430,6 +12075,10 @@ const collectLegacyCrossRays = async (
               <button type="button" aria-pressed={renderViewMode === 'XZ'} onClick={() => { void handleViewXZ(); }}>X-Z</button>
               <button type="button" aria-pressed={renderViewMode === 'YZ'} onClick={() => { void handleViewYZ(); }}>Y-Z</button>
             </div>
+            <button type="button" onClick={handleFitLayout}
+              title={uiText("Fit the visible surfaces and rays (double-click the drawing)")}>
+              {uiText("Fit all")}
+            </button>
             <button
               type="button"
               className="render-toolbar-popover-button"
@@ -12443,6 +12092,8 @@ const collectLegacyCrossRays = async (
             </button>
             {renderOptionsOpen && (
               <div className="render-options-panel render-options-panel--unified">
+                {!renderUsesOpticalSystem && <LayoutSurfaceRange rows={layoutRowsRef.current}
+                  value={layoutRange} change={changeLayoutRange} />}
                 <label className="render-option-toggle"><input type="checkbox" checked={layoutVisibility.surfaces} onChange={e => toggleLayoutFeature('surfaces', e.target.checked)} />{uiText("Optical surfaces")}</label>
                 <label className="render-option-toggle"><input type="checkbox" checked={layoutVisibility.apertures} onChange={e => toggleLayoutFeature('apertures', e.target.checked)} />{uiText("Aperture outlines")}</label>
                 <span className="render-options-divider" />
@@ -12605,13 +12256,15 @@ const collectLegacyCrossRays = async (
               {uiText("Colors")}
             </button>
             {layoutRayStatus && <span className="render-window-status" role="status">{layoutRayStatus.error || (uiText('Primary wavelength')+' '+Number(layoutRayStatus.wavelengthNm?.toFixed(3))+' nm')}</span>}
-            <OpticalLayoutStatus status={renderWindowStatus} ready={renderViewportVisible} />
+            {surfaceLayoutInfo && <SurfaceLayoutStatus info={surfaceLayoutInfo} />}
+            <OpticalLayoutStatus status={renderWindowStatus} ready={renderViewportVisible} warning={renderImageSemidiaWarningRef.current} />
           </div>
           <ExecutionPanel operation="render" />
           <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
             <div style={{ flex: 1, minHeight: 0, position: 'relative', background: 'var(--ray-background, #fff)', overflow: 'hidden' }}>
               <div
                 id="threejs-canvas-container"
+                onDoubleClick={event => { if (event.button === 0) handleFitLayout(); }}
                 aria-label={uiText("Optical system 3D canvas")}
                 style={{
                   width: '100%',
@@ -12940,6 +12593,9 @@ const collectLegacyCrossRays = async (
       const target = event.target;
       if (!(target instanceof Node)) return;
       const menuHost = document.querySelector('.app-shell__menubar');
+      if (!navigatorCollapsed && !document.querySelector('.win-tree-panel')?.contains(target)) {
+        setNavigatorHidden(true);
+      }
       if (menuHost && !menuHost.contains(target)) {
         setOpenMenu(null);
       }
@@ -12948,6 +12604,10 @@ const collectLegacyCrossRays = async (
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setOpenMenu(null);
+        if (!navigatorCollapsed && !document.querySelector('dialog[open]')) {
+          setNavigatorHidden(true);
+          document.querySelector<HTMLButtonElement>('.win-tree-collapse-button')?.focus({preventScroll:true});
+        }
       }
     };
 
@@ -12957,7 +12617,7 @@ const collectLegacyCrossRays = async (
       document.removeEventListener('mousedown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, []);
+  }, [navigatorCollapsed]);
 
   useEffect(() => {
     if (openMenu !== 'file' && isExamplesMenuExpanded) {
@@ -14544,7 +14204,9 @@ const collectLegacyCrossRays = async (
     const wAny = window as any;
     const previousWriter = wAny.__cooptTextWindowWrite;
     const nextWriter = (message: any, optimization?: SystemConsoleMessage['optimization']) => {
-      appendSystemTextLine(message, optimization);
+      // Logs outlive the window that emitted them. Keep their numeric
+      // fields in this realm, without a prototype from the closed iframe.
+      appendSystemTextLine(message, typeof optimization === 'object' && optimization ? { ...optimization } : optimization);
     };
     wAny.__cooptTextWindowWrite = nextWriter;
     return () => {
@@ -15002,15 +14664,10 @@ const collectLegacyCrossRays = async (
     window.requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
   };
 
-  const toggleNavigatorCollapsed = () => {
-    setNavigatorCollapsed((collapsed) => {
-      const next = !collapsed;
-      try {
-        localStorage.setItem(NAVIGATOR_COLLAPSED_KEY, String(next));
-      } catch (_) {}
-      return next;
-    });
-  };
+  function setNavigatorHidden(hidden: boolean) {
+    setNavigatorCollapsed(hidden);
+    try { localStorage.setItem(NAVIGATOR_COLLAPSED_KEY, String(hidden)); } catch { /* session only */ }
+  }
 
   const syncWindowGeometry = (key: WorkspaceFocus, el: HTMLElement | null) => {
     if (phone) return;
@@ -15167,29 +14824,19 @@ const collectLegacyCrossRays = async (
         <MainToolbar minimal />
       </div>
 
-      {/* ── Main body: left navigator tree + MDI desktop ── */}
-      <div className={`win-mdi-body${navigatorCollapsed ? ' is-navigator-collapsed' : ''}`}>
+      {/* Navigator and windows share a single full-width work area. */}
+      <div className="win-mdi-body">
 
         {/* Left navigator tree */}
         <aside className={`win-tree-panel${navigatorCollapsed ? ' is-collapsed' : ''}`} aria-label={uiText("Workspace navigator")}>
           <div className="win-tree-panel-header">
             {!navigatorCollapsed && <div className="win-tree-section-header">{uiText("Navigator")}</div>}
-            <button
-              type="button"
-              className="win-tree-collapse-button"
-              onClick={toggleNavigatorCollapsed}
-              aria-expanded={!navigatorCollapsed}
-              aria-label={uiText(navigatorCollapsed ? 'Open navigator' : 'Collapse navigator')}
-              title={navigatorCollapsed ? uiText("Open Navigator") : uiText("Collapse Navigator")}
-            >
-              <svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 18 18"
-                fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M2 9h14 M11 4l5 5-5 5" />
-              </svg>
-            </button>
+            <NavigatorButton collapsed={navigatorCollapsed} toggle={()=>setNavigatorHidden(!navigatorCollapsed)} />
           </div>
 
-          {!navigatorCollapsed && <div className="win-tree-content">
+          {!navigatorCollapsed && <div id="coopt-navigator-items" className="win-tree-content" onClick={event=>{
+            if((event.target as Element).closest('.win-tree-leaf'))setNavigatorHidden(true);
+          }}>
 
           <div className="win-tree-group">
             <div
@@ -15384,7 +15031,7 @@ const collectLegacyCrossRays = async (
       <div className="app-shell__statusbar win-statusbar">
         <span className="win-statusbar-pane">{uiText("Ready")}</span>
         <span className="win-statusbar-pane" style={{ color: statusFileColor }}>{statusFileText}</span>
-        <span className="win-statusbar-pane">{uiText("View:")} {activeWorkspaceLabel}</span>
+        <span className="win-statusbar-pane">{uiText("View:")} {uiText(activeWorkspaceLabel)}</span>
         <span className="win-statusbar-pane">{uiText("Variables:")} {variableCountSummary}</span>
         <span className="win-statusbar-pane" style={{ color: optimizeTone }}>{uiText("Optimizer:")} {optimizeStatusText}</span>
       </div>

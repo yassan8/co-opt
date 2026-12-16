@@ -1,3 +1,4 @@
+import { storageGetItem, storageSetItem } from '../utils/local-storage-gateway.ts';
 import { uiText } from '../src/shared/ui-language.ts';
 import { primaryTraceRows } from './optical-subsystems';
 import { publishInputSheet } from './analysis-input-sheet';
@@ -86,7 +87,7 @@ export function loadTableData(): ObjectRow[] {
   if (typeof localStorage === 'undefined' || !localStorage) {
     return initialTableData;
   }
-  const json = localStorage.getItem(STORAGE_KEY);
+  const json = storageGetItem(STORAGE_KEY);
   if (json) {
     try {
       const parsed = JSON.parse(json);
@@ -105,7 +106,7 @@ export function tryLoadPersistedTableData(): ObjectRow[] | null {
   if (typeof localStorage === 'undefined' || !localStorage) {
     return null;
   }
-  const json = localStorage.getItem(STORAGE_KEY);
+  const json = storageGetItem(STORAGE_KEY);
   if (!json) return null;
   try {
     const parsed = JSON.parse(json);
@@ -121,7 +122,7 @@ export function saveTableData(data: ObjectRow[]): void {
     return;
   }
   if (data && Array.isArray(data)) {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    storageSetItem(STORAGE_KEY, JSON.stringify(data));
     persistRowsToActiveAnalysisSet('field', data);
   } else {
     console.warn('⚠️ [TableObject] Invalid data, not saving:', data);
@@ -271,7 +272,7 @@ function scheduleRenderObjectRowsSync(): void {
         }
       } catch (_) {}
       try {
-        localStorage.setItem('coopt.renderSyncRequest', JSON.stringify({
+        storageSetItem('coopt.renderSyncRequest', JSON.stringify({
           action: 'request-redraw',
           rows: opticalRows,
           objectRows,

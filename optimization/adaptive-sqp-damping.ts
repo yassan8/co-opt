@@ -45,6 +45,16 @@ export function sqpHessianDiagonalScale(hessian: number[][] | null | undefined):
   return Math.max(1e-12, scale);
 }
 
+// Marquardt scaling for mixed units. Keep a small relative diagonal for
+// temporarily insensitive variables (e.g. the conic constant at c = 0).
+export function withColumnDamping(matrix: number[][], damping: number, peak: number) {
+  return matrix.map((row, i) => {
+    const copy = row.slice();
+    copy[i] += damping * Math.max(1e-10, row[i] / peak);
+    return copy;
+  });
+}
+
 export function initializeAdaptiveSqpDamping(
   currentDampingInput: unknown,
   hessianScaleInput: unknown,

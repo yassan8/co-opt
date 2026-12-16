@@ -35,7 +35,7 @@ type Bounds = { min: number | null; max: number | null };
 
 // A design started outside several bounds can collapse onto a corner
 // when projected. Try one interior start as well, only for such designs.
-export function interiorStart(x: number[], bounds: Bounds[]): number[] | null {
+export function interiorStart(x: number[], bounds: Bounds[], minOutside = 2): number[] | null {
   let outside = 0;
   const center = x.map((v, i) => {
     const { min, max } = bounds[i];
@@ -43,5 +43,5 @@ export function interiorStart(x: number[], bounds: Bounds[]): number[] | null {
     if (v < min || v > max) outside++;
     return min * 0.5 + max * 0.5;
   });
-  return outside >= 2 ? center : null;
+  return outside >= minOutside ? center : null;
 }

@@ -17,29 +17,66 @@
 
         url.searchParams.set('v', String(Date.now()));
         location.replace(url.toString());
+        window.__cooptCacheRedirect = true;
       } catch (_) {
         console.warn('⚠️ [Startup] Auto cache-bust redirect skipped:', _);
       }
     })();
   </script>
-  <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-6256283356932127"
-     crossorigin="anonymous"></script>
-  <!-- Google tag (gtag.js) -->
-  <script async src="https://www.googletagmanager.com/gtag/js?id=G-JCN7K04XZY"></script>
   <script>
-    window.dataLayer = window.dataLayer || [];
-    function gtag(){dataLayer.push(arguments);}
-    gtag('js', new Date());
+    // Only the published workspace owns a page view. Analysis windows also
+    // load this document, sometimes as top-level windows.
+    (() => {
+      const measurement = 'G-JCN7K04XZY';
+      const disabled = 'ga-disable-' + measurement;
+      const key = 'coopt.analytics.disabled';
+      const url = new URL(location.href);
+      const exclude = url.searchParams.get('coopt_analytics') === 'off';
+      let optedOut = exclude;
+      try {
+        if (exclude) {
+          localStorage.setItem(key, '1');
+          // Keep the browser preference out of design links.
+          url.searchParams.delete('coopt_analytics');
+          history.replaceState(history.state, '', url);
+        }
+        optedOut = optedOut || localStorage.getItem(key) === '1';
+      } catch {
+        // Never start tracking if the preference cannot be checked.
+        optedOut = true;
+      }
+      const panel = Array.from(url.searchParams.keys()).some(k => /^coopt_.*_window$/.test(k));
+      if (optedOut || window.self !== window.top || panel || navigator.webdriver ||
+          /\bCodex\b/i.test(navigator.userAgent) || window.__cooptCacheRedirect ||
+          location.origin !== 'https://yassan8.github.io' || !/^\/co-opt(?:\/|$)/.test(location.pathname)) {
+        window[disabled] = true;
+        return;
+      }
+      if (window.__cooptGaInitialized) return;
+      window.__cooptGaInitialized = true;
+      window.addEventListener('storage', event => {
+        if (event.key === key && event.newValue === '1') window[disabled] = true;
+      });
+      window.dataLayer = window.dataLayer || [];
+      window.gtag = function () { window.dataLayer.push(arguments); };
+      window.gtag('js', new Date());
+      window.gtag('config', measurement);
+      const tag = document.createElement('script');
+      tag.async = true;
+      tag.src = 'https://www.googletagmanager.com/gtag/js?id=' + measurement;
+      document.head.appendChild(tag);
 
-    gtag('config', 'G-JCN7K04XZY');
+      // Loading the ad client in a panel leaves event handlers on its parent.
+      const adClient = document.createElement('script');
+      adClient.async = true;
+      adClient.crossOrigin = 'anonymous';
+      adClient.src = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-6256283356932127';
+      document.head.appendChild(adClient);
+    })();
   </script>
   <!-- web-only:end -->
   <title>co-opt</title>
-  <!-- SVG favicon for modern browsers -->
-  <link rel="icon" type="image/svg+xml" href="favicon.svg">
-  <link rel="shortcut icon" href="/co-opt/favicon.ico">
-  <!-- Fallback for Safari and older browsers -->
-  <link rel="icon" type="image/png" sizes="32x32" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%231a4d8f' rx='4'/><text x='16' y='22' font-family='Arial, sans-serif' font-size='18' font-weight='bold' fill='%23ffffff' text-anchor='middle'>CO</text></svg>">
+  <link rel="icon" type="image/svg+xml" sizes="any" href="/manual/co-opt-logo.svg?v=__COOPT_ICON_HASH__">
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="/themes/dark.css?v=__COOPT_THEME_HASH__" id="coopt-theme">
   <!-- web-only:start -->

@@ -10,6 +10,7 @@ async function open(page:Page,zoom:boolean){
   await bar.getByRole('button',{name:'ファイル',exact:true}).click();
   await menu.getByRole('button',{name:/^サンプル/}).click();
   await menu.getByRole('button',{name:zoom?/NIKKOR.*28-400/:/Cooke Triplet Start/}).click();
+  await page.locator('dialog.win-mdi-prompt[open] button[type=submit]').click();
   await page.waitForFunction(zoom=>{
     const c=(window as any).getActiveConfiguration?.();
     return zoom ? c?.name?.startsWith('Wide') : c?.name?.includes('トリプレット');
@@ -84,7 +85,7 @@ for(const zoom of [true,false]){
       expect(hit.last).toEqual(hit.detector);
       expect(hit.valid).toBe(true);
     }
-    await frame.getByRole('button',{name:'光学配置で確認'}).click();
+    await frame.getByRole('button',{name:'光路図で確認'}).click();
     const host=page.locator('iframe[data-coopt-window="render"]');
     const layout=(await (await host.elementHandle())!.contentFrame())!;
     const legend=layout.locator('.ghost-layout');
@@ -215,7 +216,7 @@ test('Pixel averaging on the Wide zoom uses distinct samples and preserves the d
   console.log('Completed passes retained on stop',ended);
   await expect(frame.locator('tbody tr.selected small')).toHaveText('×'+ended);
   await expect(frame.locator('canvas')).toBeVisible();
-  await expect(frame.getByRole('button',{name:'光学配置で確認'})).toBeEnabled();
+  await expect(frame.getByRole('button',{name:'光路図で確認'})).toBeEnabled();
   await frame.getByRole('button',{name:'全経路',exact:true}).click();
   await expect(status).toHaveText('1');
   await enabled.uncheck();

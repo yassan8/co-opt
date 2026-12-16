@@ -1,4 +1,5 @@
 import { annularPupil } from '../src/shared/spot-sampling';
+import { lensApertureShape } from '../data/lens-aperture.ts';
 /**
  * Ray rendering utilities for optical system visualization
  */
@@ -13,6 +14,7 @@ import { findInfiniteSystemChiefRayOrigin } from '../raytracing/generation/gen-r
 import { findFiniteSystemChiefRayDirection } from '../raytracing/generation/gen-ray-cross-finite.ts';
 import { detectConjugateType, ConjugateType } from '../utils/conjugate-detection.ts';
 import { getRustRayTracingWasmSync } from '../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
+import { newShape } from '../src/analysis/surface-contract.mjs';
 import { calculateParaxialData, enrichRowsWithResolvedRindex } from '../raytracing/core/ray-paraxial.ts';
 import { desktopKernels } from '../src/desktop/ipc/kernel-runtime';
 
@@ -71,12 +73,18 @@ function traceRayHitPointBatchForRender(opticalSystemRows, rays, n0, targetSurfa
     return traceRayHitPointBatchForRenderTs(opticalSystemRows, rays, n0, targetSurfaceIndex);
 }
 
+// Use the trial indices prepared by the image-height solver. Independent
+// freeform traces and interactive checks must also use the catalog.
+function imageHeightRows(rows, wavelength, validate=false) {
+    return validate || rows.some(newShape) ? enrichRowsWithResolvedRindex(rows, wavelength) : rows;
+}
+
 function traceImageHeightInfiniteCandidateLocalWithRust(opticalSystemRows, imageSurfaceIndex, wavelengthUm, angleXDeg, angleYDeg) {
     try {
         const rust = getRustRayTracingWasmSync();
         const rustFn = rust?.trace_image_height_infinite_candidate_with_rows;
         if (typeof rustFn !== 'function') return null;
-        const result = rustFn(opticalSystemRows, imageSurfaceIndex, wavelengthUm, angleXDeg, angleYDeg);
+        const result = rustFn(imageHeightRows(opticalSystemRows, wavelengthUm), imageSurfaceIndex, wavelengthUm, angleXDeg, angleYDeg);
         const status = Number(result?.[0]);
         const hitX = Number(result?.[1]);
         const hitY = Number(result?.[2]);
@@ -93,7 +101,7 @@ function traceImageHeightInfiniteCandidateExactLocalWithRust(opticalSystemRows, 
         const rust = getRustRayTracingWasmSync();
         const rustFn = rust?.trace_image_height_infinite_candidate_exact_with_rows;
         if (typeof rustFn !== 'function') return null;
-        const result = rustFn(opticalSystemRows, imageSurfaceIndex, wavelengthUm, angleXDeg, angleYDeg);
+        const result = rustFn(imageHeightRows(opticalSystemRows, wavelengthUm), imageSurfaceIndex, wavelengthUm, angleXDeg, angleYDeg);
         const status = Number(result?.[0]);
         const hitX = Number(result?.[1]);
         const hitY = Number(result?.[2]);
@@ -110,7 +118,7 @@ function traceImageHeightInfiniteChiefRayExactWithRust(opticalSystemRows, imageS
         const rust = getRustRayTracingWasmSync();
         const rustFn = validate ? rust?.trace_image_height_infinite_chief_ray_validated : rust?.trace_image_height_infinite_chief_ray_exact_with_rows;
         if (typeof rustFn !== 'function') return null;
-        const result = rustFn(opticalSystemRows, imageSurfaceIndex, wavelengthUm, angleXDeg, angleYDeg);
+        const result = rustFn(imageHeightRows(opticalSystemRows, wavelengthUm, validate), imageSurfaceIndex, wavelengthUm, angleXDeg, angleYDeg);
         const status = Number(result?.[0]);
         if (status !== 1) return null;
         const ox = Number(result?.[1]);
@@ -138,7 +146,7 @@ function traceImageHeightFiniteCandidateLocalWithRust(opticalSystemRows, imageSu
         const rust = getRustRayTracingWasmSync();
         const rustFn = rust?.trace_image_height_finite_candidate_with_rows;
         if (typeof rustFn !== 'function') return null;
-        const result = rustFn(opticalSystemRows, imageSurfaceIndex, wavelengthUm, objectX, objectY);
+        const result = rustFn(imageHeightRows(opticalSystemRows, wavelengthUm), imageSurfaceIndex, wavelengthUm, objectX, objectY);
         const status = Number(result?.[0]);
         const hitX = Number(result?.[1]);
         const hitY = Number(result?.[2]);
@@ -358,7 +366,7 @@ function buildImageHeightSolveScopeKey(opticalSystemRows, wavelengthUm, conjugat
 }
 
 function buildImageHeightWarmStartScopeKey(opticalSystemRows, wavelengthUm, conjugateType, validationMode) {
-    const retainedKeys = new Set(['id', 'objecttype', 'surftype', 'radius', 'thickness', 'semidia', 'material', 'rindex', 'abbe', 'conic', 'qconnrad', 'objectrenderdistance']);
+    const retainedKeys = new Set(['id', 'objecttype', 'surftype', 'radius', 'thickness', 'semidia', 'material', 'rindex', 'abbe', 'conic', 'qconnrad', 'shape', 'objectrenderdistance']);
     const continuationRows = Array.isArray(opticalSystemRows)
         ? opticalSystemRows.map((row) => {
             if (!row || typeof row !== 'object') return row ?? null;
@@ -879,7 +887,8 @@ function solveRayOriginsToStopPointsFastBatch(
     opticalSystemRows,
     wavelengthUm,
     traceBackend: 'ts' | 'rust' = 'rust',
-    tolMm = 1e-3
+    tolMm = 1e-3,
+    trialOrigins = false
 ) {
     const count = Math.min(
         Array.isArray(initialOrigins) ? initialOrigins.length : 0,
@@ -918,7 +927,8 @@ function solveRayOriginsToStopPointsFastBatch(
                     maxIter,
                     tolMm,
                     eps,
-                    maxStep: maxStep
+                    maxStep: maxStep,
+                    trialOrigins
                 }
             );
             if (Array.isArray(solvedByRust) && solvedByRust.length === count) {
@@ -975,7 +985,14 @@ function solveRayOriginsToStopPointsFastBatch(
 
         if (rays.length === 0) break;
 
-        const hits = traceRayHitPointBatchForRender(opticalSystemRows, rays, 1.0, stopIdx, traceBackend);
+        // An upstream aperture can intercept a finite-difference probe even
+        // when the converged path transmits. Keep all sag domains intact.
+        const hits = trialOrigins
+            ? traceRayHitPointBatch(opticalSystemRows, rays, 1.0, stopIdx, {
+                ...(traceBackend === 'rust' ? RENDER_RUST_TRACE_OPTIONS : RENDER_TS_TRACE_OPTIONS),
+                __stopOriginProbe: true
+            })
+            : traceRayHitPointBatchForRender(opticalSystemRows, rays, 1.0, stopIdx, traceBackend);
         if (!Array.isArray(hits) || hits.length !== rays.length) {
             break;
         }
@@ -1546,8 +1563,7 @@ function transformPointToSurfaceLocal(point, surfaceInfo) {
     };
 }
 
-function resolveFiniteObjectSurfacePoint(opticalSystemRows, x, y) {
-    const surfaceOrigins = calculateSurfaceOrigins(opticalSystemRows);
+function resolveFiniteObjectSurfacePoint(opticalSystemRows, x, y, surfaceOrigins = calculateSurfaceOrigins(opticalSystemRows)) {
     const firstSurfaceOrigin = surfaceOrigins?.[0]?.origin ?? { x: 0, y: 0, z: 0 };
     const surf = opticalSystemRows?.[0] ?? {};
     let sag = 0;
@@ -1636,7 +1652,7 @@ export function traceChiefRayForAngleDetails(opticalSystemRows, angleXDeg, angle
         // Use the interactive check's stop tolerances and catalog index at this wavelength.
         const validate = traceBackend === 'ts';
         const exact = traceImageHeightInfiniteChiefRayExactWithRust(
-            validate ? enrichRowsWithResolvedRindex(opticalSystemRows, wavelengthUm) : opticalSystemRows,
+            opticalSystemRows,
             imageSurfaceIndex, wavelengthUm, angleXDeg, angleYDeg, validate,
         );
         if (exact) return exact;
@@ -1778,7 +1794,7 @@ function traceChiefRayForFiniteObjectDetails(opticalSystemRows, objectX, objectY
             objectY,
         );
         if (localHit) {
-            const surfacePoint = resolveFiniteObjectSurfacePoint(opticalSystemRows, objectX, objectY);
+            const surfacePoint = resolveFiniteObjectSurfacePoint(opticalSystemRows, objectX, objectY, precomputedContext?.surfaceOrigins);
             const surfaceOrigins = Array.isArray(precomputedContext?.surfaceOrigins)
                 ? precomputedContext.surfaceOrigins
                 : calculateSurfaceOrigins(opticalSystemRows);
@@ -1825,7 +1841,7 @@ function traceChiefRayForFiniteObjectDetails(opticalSystemRows, objectX, objectY
     const stopCenter3d = precomputedContext?.stopCenter3d || extractStopCenter3d(stopInfo);
     if (!stopInfo || !stopCenter3d || !Number.isInteger(stopInfo.index)) return null;
 
-    const objectPoint = resolveFiniteObjectSurfacePoint(opticalSystemRows, objectX, objectY);
+    const objectPoint = resolveFiniteObjectSurfacePoint(opticalSystemRows, objectX, objectY, surfaceOrigins);
     const chiefDirection = findFiniteSystemChiefRayDirection(
         objectPoint,
         stopCenter3d,
@@ -2015,7 +2031,7 @@ function solveImageHeightComponentWithRust(
         const initialStep = Number(options?.initialStep);
         const maxStep = Number(options?.maxStep);
         const raw = rustFn(
-            opticalSystemRows,
+            imageHeightRows(opticalSystemRows, wavelengthUm),
             imageSurfaceIndex,
             Number.isFinite(Number(wavelengthUm)) ? Number(wavelengthUm) : 0.5876,
             conjugateType === 'infinite' ? 0 : 1,
@@ -2063,7 +2079,7 @@ function solveImageHeightPairWithRust(
         if (typeof rustFn !== 'function') return null;
 
         const raw = rustFn(
-            opticalSystemRows,
+            imageHeightRows(opticalSystemRows, wavelengthUm),
             imageSurfaceIndex,
             Number.isFinite(Number(wavelengthUm)) ? Number(wavelengthUm) : 0.5876,
             conjugateType === 'infinite' ? 0 : 1,
@@ -2111,7 +2127,7 @@ function solveImageHeightPairExactWithRust(
         if (typeof rustFn !== 'function') return null;
 
         const raw = rustFn(
-            opticalSystemRows,
+            imageHeightRows(opticalSystemRows, wavelengthUm),
             imageSurfaceIndex,
             Number.isFinite(Number(wavelengthUm)) ? Number(wavelengthUm) : 0.5876,
             conjugateType === 'infinite' ? 0 : 1,
@@ -2973,6 +2989,78 @@ const mirrorChiefRayDiagToOpener = (label, payload) => {
  * Rectangle (finite) object row by computing paraxial EFL / magnification.
  * xHeightAngle and yHeightAngle are treated as target image heights in mm.
  */
+// An edited freeform may be far from focus, tilted at the vertex or have
+// cross-coupled X/Y powers. Seed the solve at the saved detector, including
+// its chief-ray offset. This is only a starting direction. The exact trace
+// through the original pupils must still reach the requested position.
+function detectorAngleSeed(rows, image, wavelength, x, y) {
+    if (!rows.some(newShape)) return null;
+    const h = 0.001;
+    const angle = Math.atan(h) * 180 / Math.PI;
+    const ray = (a,b) => traceImageHeightInfiniteCandidateExactLocalWithRust(rows, image, wavelength, a, b);
+    const c = ray(0,0);
+    const u = c && ray(angle,0);
+    const v = u && ray(0,angle);
+    if (!v) return null;
+    const xx = (u.x-c.x)/h, xy = (v.x-c.x)/h;
+    const yx = (u.y-c.y)/h, yy = (v.y-c.y)/h;
+    const det = xx*yy-xy*yx;
+    const norm = Math.hypot(xx,yx)*Math.hypot(xy,yy);
+    if (!(Math.abs(det) > 1e-10*Math.max(1,norm))) return null;
+    const tx = ((x-c.x)*yy-(y-c.y)*xy)/det;
+    const ty = ((y-c.y)*xx-(x-c.x)*yx)/det;
+    if (!Number.isFinite(tx) || !Number.isFinite(ty)) return null;
+    return {x:Math.atan(tx)*180/Math.PI, y:Math.atan(ty)*180/Math.PI};
+}
+
+// At a fixed detector height the chief ray between S1, the stop and the
+// detector is independent of the distance to a plane object. Solve it once
+// in a coordinate frame anchored at S1. Intersect its incident line with the
+// actual object plane, then verify it with the original finite prescription.
+// Only the chief is shared. All marginal rays start at that finite point.
+export function prepareFiniteLayoutAim(rows: any[], origins: any[], wave: number, image: number) {
+    const first = rows[0];
+    const distance = Number(first?.thickness);
+    const radius = Number(first?.radius);
+    if (!(distance > 0 && Number.isFinite(distance)) || (Number.isFinite(radius) && radius !== 0)
+        || !origins?.[1]?.origin || !origins[image] || rows.some(newShape)) return null;
+    const reference = [{ ...first, thickness: 'INF' }, ...rows.slice(1)];
+    const base = calculateSurfaceOrigins(reference);
+    const pivot = base?.[1]?.origin;
+    if (!pivot || !origins[0]?.origin) return null;
+    const z = Number(origins[0].origin.z);
+    const front = origins[1].origin;
+    const paraxial = calculateParaxialData(reference, wave);
+    return (row: any) => {
+        const angular = convertImageHeightToEffectiveObject(row, reference, wave, 'infinite', {
+            skipTsValidation: true, validationTraceBackend: 'rust',
+            disableSolveCache: true, disableWarmStartCache: true,
+            precomputedSurfaceOrigins: base, precomputedImageSurfaceIndex: image,
+            precomputedParaxial: paraxial,
+        });
+        const chief = angular?.__cooptImageHeightSolve?.chiefRay;
+        const target = angular?.__cooptImageHeightTarget;
+        if (!chief?.origin || !target || !(chief.dir?.z > 1e-9)) return null;
+        const { origin: p, dir } = chief;
+        const t = (z - front.z - (p.z - pivot.z)) / dir.z;
+        const x = front.x + (p.x - pivot.x) + t * dir.x;
+        const y = front.y + (p.y - pivot.y) + t * dir.y;
+        if (![x, y, z].every(Number.isFinite)) return null;
+        const origin = { x, y, z };
+        const hit = traceRayHitPointForRender(rows, { pos: origin, dir, wavelength: wave }, 1, image);
+        const local = hit && transformPointToSurfaceLocal(hit, origins[image]);
+        if (!local || !(Math.hypot(local.x - target.x, local.y - target.y) <= 1e-5)) return null;
+        return {
+            ...row, __cooptEffectivePosition: 'Rectangle', xHeightAngle: x, yHeightAngle: y,
+            __cooptImageHeightTarget: target,
+            __cooptImageHeightSolve: {
+                conjugateType: 'finite', mode: 'finite-rectangle', solver: 'incident-line',
+                solved: { x, y }, hit: local, chiefRay: { origin, dir }, imageSurfaceIndex: image, wavelengthUm: wave,
+            },
+        };
+    };
+}
+
 export function convertImageHeightToEffectiveObject(
     obj,
     opticalSystemRows,
@@ -3025,10 +3113,18 @@ export function convertImageHeightToEffectiveObject(
     const skipTsValidation = options?.skipTsValidation === true;
     const validationTraceBackend: 'ts' | 'rust' = options?.validationTraceBackend === 'rust' ? 'rust' : 'ts';
     const disableSolveCache = options?.disableSolveCache === true;
-    const disableWarmStartCache = options?.disableWarmStartCache === true;
+    // The last field visited can shift the converged angle within the
+    // solver tolerance. Special surfaces need a reproducible starting
+    // direction for each requested field. Keep within-run optimizer seeds.
+    const angleSeeds = !options?.disableWarmStartCache && conjugateType === 'infinite' && obj?.__cooptAngleSeedScope
+        ? (globalThis as any).__cooptMeritFastMode?.imageHeightAngleSeeds : null;
+    const fixedStart = !angleSeeds && opticalSystemRows.some(newShape);
+    const disableWarmStartCache = fixedStart || options?.disableWarmStartCache === true;
     const validationMode = skipTsValidation ? 'rust-only' : `rust-${validationTraceBackend}-validated`;
-    const solveScopeKey = String(options?.precomputedSolveScopeKey || buildImageHeightSolveScopeKey(opticalSystemRows, wavelengthUm, conjugateType, validationMode));
-    const warmStartScopeKey = buildImageHeightWarmStartScopeKey(opticalSystemRows, wavelengthUm, conjugateType, validationMode);
+    const solveFamily = String(options?.precomputedSolveScopeKey || buildImageHeightSolveScopeKey(opticalSystemRows, wavelengthUm, conjugateType, validationMode));
+    // Never reuse a pair from the optimizer in a fixed-start measurement.
+    const solveScopeKey = fixedStart ? solveFamily + '|fixed-start' : solveFamily;
+    const warmStartScopeKey = disableWarmStartCache ? '' : buildImageHeightWarmStartScopeKey(opticalSystemRows, wavelengthUm, conjugateType, validationMode);
     const recordImageHeightWarmStart = (source) => {
         if (typeof globalThis === 'undefined' || (globalThis as any).__COOPT_SPOT_PROFILE !== true) return;
         const diag = (globalThis as any).__cooptImageHeightWarmStartDiag || {};
@@ -3041,11 +3137,9 @@ export function convertImageHeightToEffectiveObject(
         stableSerializeForCache(obj),
         Number.isFinite(Number(wavelengthUm)) ? Number(wavelengthUm) : 0.5876,
         String(conjugateType || ''),
-        validationMode
+        fixedStart ? validationMode + '|fixed-start' : validationMode
     ].join('||');
     // Only a starting angle crosses prescriptions. A new run owns a new map.
-    const angleSeeds = !disableWarmStartCache && conjugateType === 'infinite' && obj?.__cooptAngleSeedScope
-        ? (globalThis as any).__cooptMeritFastMode?.imageHeightAngleSeeds : null;
     const seedKey = angleSeeds ? JSON.stringify([obj.__cooptAngleSeedScope, targetX, targetY, wavelengthUm, validationMode]) : null;
     const rememberAngle = (result) => {
         const solve = result?.__cooptImageHeightSolve;
@@ -3093,8 +3187,21 @@ export function convertImageHeightToEffectiveObject(
         if (conjugateType === 'infinite') {
             const efl = Number(paraxial.focalLength);
             const hasFiniteEfl = Number.isFinite(efl) && Math.abs(efl) >= 1e-12;
-            const paraxialAngleXDeg = hasFiniteEfl ? Math.atan2(targetX, efl) * (180 / Math.PI) : targetX;
-            const paraxialAngleYDeg = hasFiniteEfl ? Math.atan2(targetY, efl) * (180 / Math.PI) : targetY;
+            // Keep the original afocal launch convention when there is no
+            // finite first-order scale. Powered surfaces of either format
+            // must agree on the glass during aiming and the final trace.
+            if (hasFiniteEfl) opticalSystemRows = enrichRowsWithResolvedRindex(opticalSystemRows, wavelengthUm);
+            let paraxialAngleXDeg = hasFiniteEfl ? Math.atan2(targetX, efl) * (180 / Math.PI) : targetX;
+            let paraxialAngleYDeg = hasFiniteEfl ? Math.atan2(targetY, efl) * (180 / Math.PI) : targetY;
+            const seed = detectorAngleSeed(opticalSystemRows, imageSurfaceIndex, wavelengthUm, targetX, targetY);
+            // Keep the existing start on its own branch. Only replace it
+            // when a strongly defocused detector implies a different one.
+            if (seed && (!hasFiniteEfl || !isImageHeightPairNearParaxialBranch(
+                seed.x, seed.y, paraxialAngleXDeg, paraxialAngleYDeg, targetX, targetY, 'angle'
+            ))) {
+                paraxialAngleXDeg = seed.x;
+                paraxialAngleYDeg = seed.y;
+            }
             const warmStart = disableWarmStartCache
                 ? {
                     x: paraxialAngleXDeg,
@@ -5210,7 +5317,8 @@ function generateRaysForAngleObject(obj, opticalSystemRows, rayCount, pattern, a
         // the incident direction. Re-aim only origins, never the field angle.
         const fitLayoutPupil = options?.fitLayoutPupil === true && (hasImageHeightChiefRayOverride || !!options.layoutAreaPattern)
             && options?.exactCrossBeamSampling === true && isInfiniteObject && aimThroughStop;
-        if (!fitLayoutPupil && chiefDirOverride && aimThroughStop && chiefRayOrigin && stopSurfaceCenter3d && Number.isInteger(stopSurfaceIndex)) {
+        const versionedBeam = isInfiniteObject && aimThroughStop && opticalSystemRows.some(newShape);
+        if (!fitLayoutPupil && !versionedBeam && chiefDirOverride && aimThroughStop && chiefRayOrigin && stopSurfaceCenter3d && Number.isInteger(stopSurfaceIndex)) {
             const useStrictChiefDirectionSolve = options?.strictChiefDirectionSolve === true;
             const chiefDirectionTraceBackend = originSolveTraceBackend;
             const refinedChiefDir = solveRayDirectionToStopPointFast(
@@ -5275,10 +5383,11 @@ function generateRaysForAngleObject(obj, opticalSystemRows, rayCount, pattern, a
         let targetOffsetUAxis = stopPlaneU;
         let targetOffsetVAxis = stopPlaneV;
 
-        // Infinite-angle with preserved chief-normal emission plane:
-        // compensate projection shrink so requested pupil offsets map to stop-plane offsets 1:1.
-        // Without this, stop-plane coordinates shrink by a fixed factor (|proj(stopAxis on chief plane)|).
-        if (isInfiniteObject && options?.preserveChiefNormalEmissionPlane === true) {
+        // Start aimed rays on the same side as their stop target. The arbitrary
+        // perpendicular basis can flip sign or rotate off-axis and put the
+        // initial ray outside a real upstream aperture before Newton starts.
+        if (isInfiniteObject && (options?.preserveChiefNormalEmissionPlane === true
+            || (shouldSolveOriginsThroughStop && versionedBeam))) {
             const buildCompensatedStartAxis = (stopAxis, fallbackAxis) => {
                 const projectedUnit = projectVectorOntoPlane(stopAxis, unitChief, fallbackAxis);
                 if (!projectedUnit) return fallbackAxis;
@@ -5449,8 +5558,17 @@ function generateRaysForAngleObject(obj, opticalSystemRows, rayCount, pattern, a
             })();
             // Keep marginal targets inside the physical aperture by more than the aiming tolerance.
             const scaledStopRadius = stopSamplingRadius * pupilScale;
-            const rimInset = scaledStopRadius * 1e-7;
+            // Image-height spot diagrams and spherical optimization workers
+            // sample the physical disk. Single-ray field and wavefront solves
+            // above retain their own chief, including at wide field angles.
+            const sampledStop = shouldSolveOriginsThroughStop && !!obj?.__cooptImageHeightTarget &&
+                !versionedBeam && !fitLayoutPupil && !useExactCrossBeamSampling && !options.layoutAreaPattern &&
+                stopConfig.hasStop && pupilScale === 1 && scaledStopRadius === stopConfig.radius &&
+                lensApertureShape(opticalSystemRows[stopConfig.index]) === 'circular';
+            const rimInset = scaledStopRadius * (sampledStop ? 1e-10 : 1e-7);
             const halfExtentForExactCross = scaledStopRadius - rimInset;
+            const aimTolerance = sampledStop ? Math.min(1e-10, rimInset / 4)
+                : useExactCrossBeamSampling || versionedBeam ? Math.min(1e-7, rimInset / 4) : undefined;
             // The optimizer uses the same ImageHeight solve and pupil basis as the diagram.
             // Send one frame per field to WASM instead of allocating individual rays here.
             if (options?.onOptimizerLaunch && (pattern === 'annular' || pattern === 'grid') && !useExactCrossBeamSampling
@@ -5467,6 +5585,19 @@ function generateRaysForAngleObject(obj, opticalSystemRows, rayCount, pattern, a
                 : (pattern === 'annular'
                     ? generateAnnularOffsets(rayCount, halfExtent, annularRingCount || 3)
                     : generateCenteredGridOffsets(rayCount, halfExtent));
+
+            // Resolve the inclusive stop rim on the transmitted side, as for
+            // cross sampling. Only exact edge targets move. Never expand the
+            // physical aperture or rescue points outside the requested pupil.
+            if (sampledStop || (versionedBeam && !useExactCrossBeamSampling && !options.layoutAreaPattern && pupilScale === 1)) {
+                for (const p of offsets) {
+                    const r = Math.hypot(p.offsetU, p.offsetV);
+                    if (Math.abs(r - scaledStopRadius) <= 4 * Number.EPSILON * scaledStopRadius) {
+                        p.offsetU *= halfExtentForExactCross / r;
+                        p.offsetV *= halfExtentForExactCross / r;
+                    }
+                }
+            }
 
             if (isInfiniteObject) {
                 const dot = (a, b) => Number(a?.x || 0) * Number(b?.x || 0) + Number(a?.y || 0) * Number(b?.y || 0) + Number(a?.z || 0) * Number(b?.z || 0);
@@ -5582,7 +5713,8 @@ function generateRaysForAngleObject(obj, opticalSystemRows, rayCount, pattern, a
                     opticalSystemRows,
                     options?.wavelength ?? options?.wavelengthUm ?? 0.5876,
                     originSolveTraceBackend,
-                    useExactCrossBeamSampling ? Math.min(1e-7, rimInset / 4) : undefined
+                    aimTolerance,
+                    sampledStop
                 );
             })();
 
@@ -5625,8 +5757,12 @@ function generateRaysForAngleObject(obj, opticalSystemRows, rayCount, pattern, a
                 }
                 if (shouldSolveOriginsThroughStop) {
                     if (isCenterOffset) {
+                        const center = sampledStop && solvedOriginsBatch?.[index]
+                            ? anchorStartToChiefEmissionPlane(solvedOriginsBatch[index])
+                            : emissionOrigin;
+                        if (sampledStop) rayStartData.expectedChiefOrigin = { ...center };
                         rayStartData.push({
-                            startP: { x: emissionOrigin.x, y: emissionOrigin.y, z: emissionOrigin.z },
+                            startP: { x: center.x, y: center.y, z: center.z },
                             dir: unitChief,
                             description: `${pattern === 'annular' ? 'Annular' : 'Grid'} chief angle ray`,
                             isChief: true,
@@ -5764,7 +5900,7 @@ function generateRaysForAngleObject(obj, opticalSystemRows, rayCount, pattern, a
         if (chiefDir && Number.isFinite(chiefDir.x) && Number.isFinite(chiefDir.y) && Number.isFinite(chiefDir.z)) {
             rayStartData.nominalFieldDir = { x: chiefDir.x, y: chiefDir.y, z: chiefDir.z };
         }
-        rayStartData.expectedChiefOrigin = chiefRayOrigin ? { ...chiefRayOrigin } : { x: emissionOrigin.x, y: emissionOrigin.y, z: emissionOrigin.z };
+        rayStartData.expectedChiefOrigin ??= chiefRayOrigin ? { ...chiefRayOrigin } : { x: emissionOrigin.x, y: emissionOrigin.y, z: emissionOrigin.z };
         if (chiefRayAnalysisMeta) {
             rayStartData.chiefRayAnalysis = chiefRayAnalysisMeta;
         }
@@ -6071,7 +6207,7 @@ function generateRaysForRectangleObject(obj, opticalSystemRows, rayCount, patter
                 let dirVector = unitChief;
                 if (canAimAtStop && !isInfiniteObject) {
                     // Place 2D samples in the physical stop plane, including for off-axis fields.
-                    const localOffset = options.layoutAreaPattern && stopConfig.hasStop
+                    const localOffset = (options.layoutAreaPattern || options.fitLayoutPupil) && stopConfig.hasStop
                         ? applyRotationMatrixToVector(surfaceOrigins[stopConfig.index]?.rotationMatrix,
                             { x: coord.offsetU, y: coord.offsetV, z: 0 }) : null;
                     const targetPoint = localOffset ? {
@@ -6090,8 +6226,8 @@ function generateRaysForRectangleObject(obj, opticalSystemRows, rayCount, patter
                             stopConfig.index,
                             opticalSystemRows,
                             wavelengthUm,
-                            options.layoutAreaPattern ? options.originSolveTraceBackend : undefined,
-                            options.layoutAreaPattern ? { toleranceMm: 1e-7 } : undefined
+                            localOffset ? options.originSolveTraceBackend : undefined,
+                            localOffset ? { toleranceMm: 1e-7 } : undefined
                         );
                         if (solved) {
                             dirVector = solved;

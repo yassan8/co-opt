@@ -8,7 +8,7 @@ export function rayLineColor(objectId: string | number): number {
   if (typeof objectId === 'number') return colors[objectId % colors.length];
   const key = String(objectId ?? '').split('-ray', 1)[0];
   if (key === 'cross-horizontal' || key === 'cross-vertical') return 0x0000ff;
-  const field = /^(?:chief|cross-horizontal|cross-vertical)-obj(\d+)$/.exec(key);
+  const field = /^(?:chief|rim-reference|cross-horizontal|cross-vertical)-obj(\d+)$/.exec(key);
   if (field) return field[1] === '0' ? 0x0000ff : colors[Number(field[1]) % colors.length];
   let hash = 0;
   for (const c of String(objectId ?? '')) hash += c.charCodeAt(0);

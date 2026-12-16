@@ -24,7 +24,7 @@ function fieldData(row:Row,index:number,ja:boolean){
 
 export function aberrationSheet(options:{
   summary?:Series[]; transverse?:Row; opd?:Row[]; objectRows?:Row[];
-  limit?:number; fieldAxis?:string; configName?:string;
+  limit?:number; fieldAxis?:string; configName?:string; missingDistortionScale?:boolean;
 }){
   const ja=getUiLanguage()==='ja';
   const traces:Series[]=[],legend=new Set<string>();
@@ -41,6 +41,7 @@ export function aberrationSheet(options:{
   const summary=options.summary;
   if(summary){
     const labels=ja?['球面収差','像面湾曲','歪曲','倍率色収差']:['Spherical aberration','Field curvature','Distortion','Lateral colour'];
+    if (options.missingDistortionScale) labels[2]+=ja?'（近軸焦点なし）':' (no paraxial focus)';
     for(let i=0;i<4;i++){
       const axis=i===0?'':String(i+1);
       const set=summary.filter(s=>(s.xaxis||'x')==='x'+axis);

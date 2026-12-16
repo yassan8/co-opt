@@ -1,0 +1,405 @@
+{
+  "build": "local 2026-12-15",
+  "baseCommit": "faffd97962a5bb38dc9181dc4b2eae516e043552",
+  "browser": "Microsoft Edge, Windows x64",
+  "desktop": "Tauri, Windows x64",
+  "node": "v24.18.0",
+  "numericTolerance": "abs(x-y)/max(1,abs(x),abs(y)) <= 1e-9",
+  "matrix": [
+    {
+      "name": "E1",
+      "requestSha256": "bd02256b07794228759ec1763c0d0925801a26b1f0bfa142a7d10ee97ddf7849",
+      "backend": "native-rust",
+      "web": {
+        "compared": 2330,
+        "largestScaled": 0,
+        "worstPath": ""
+      },
+      "desktop": {
+        "compared": 2330,
+        "largestScaled": 4.2632564145606024e-14,
+        "worstPath": "result.rows.66.derivatives.1"
+      },
+      "cliVsMcp": {
+        "compared": 2330,
+        "largestScaled": 0,
+        "worstPath": ""
+      }
+    },
+    {
+      "name": "annular",
+      "requestSha256": "90f35cf3a53d5de611675bdf50508b0616c7f15101004a3c635cd3072b2d87e1",
+      "backend": "native-rust",
+      "web": {
+        "compared": 2591,
+        "largestScaled": 0,
+        "worstPath": ""
+      },
+      "desktop": {
+        "compared": 2591,
+        "largestScaled": 7.105427357601002e-15,
+        "worstPath": "result.wavefront.samples.30.residualWaves"
+      },
+      "cliVsMcp": {
+        "compared": 2591,
+        "largestScaled": 0,
+        "worstPath": ""
+      }
+    },
+    {
+      "name": "Q2D",
+      "requestSha256": "c52814693d34ff6d9792422aca1fed91848b7f64dda33b1e575a0d9f1a04a9a0",
+      "backend": "native-rust",
+      "web": {
+        "compared": 2398,
+        "largestScaled": 0,
+        "worstPath": ""
+      },
+      "desktop": {
+        "compared": 2398,
+        "largestScaled": 4.471646129689976e-15,
+        "worstPath": "result.rows.63.derivatives.2"
+      },
+      "cliVsMcp": {
+        "compared": 2398,
+        "largestScaled": 0,
+        "worstPath": ""
+      }
+    },
+    {
+      "name": "height",
+      "requestSha256": "dc1113864cb09db5675cdaa7eb9d0606864fd6b5f3b5b1996e44ab15ca222aa9",
+      "backend": "native-rust",
+      "web": {
+        "compared": 2330,
+        "largestScaled": 0,
+        "worstPath": ""
+      },
+      "desktop": {
+        "compared": 2330,
+        "largestScaled": 4.916736342724101e-16,
+        "worstPath": "result.rows.56.derivatives.1"
+      },
+      "cliVsMcp": {
+        "compared": 2330,
+        "largestScaled": 0,
+        "worstPath": ""
+      }
+    },
+    {
+      "name": "XYZ",
+      "requestSha256": "c4e9b4bc7be738ae321db94219a751c1ca7f9883069615128c248cdb283bf47d",
+      "backend": "native-rust",
+      "web": {
+        "compared": 2520,
+        "largestScaled": 0,
+        "worstPath": ""
+      },
+      "desktop": {
+        "compared": 2520,
+        "largestScaled": 2.581154012468198e-16,
+        "worstPath": "result.rays.18.events.0.local.residualMm"
+      },
+      "cliVsMcp": {
+        "compared": 2520,
+        "largestScaled": 0,
+        "worstPath": ""
+      }
+    },
+    {
+      "name": "N1",
+      "requestSha256": "5a4225c3f60e2306a7e8bed0ca6ee9b5af34e470f23265dec5ab854c7f8f5d38",
+      "backend": "native-rust",
+      "web": {
+        "compared": 55,
+        "largestScaled": 0,
+        "worstPath": ""
+      },
+      "desktop": {
+        "compared": 55,
+        "largestScaled": 1.8503717077085946e-16,
+        "worstPath": "result.pointMm.0"
+      },
+      "cliVsMcp": {
+        "compared": 55,
+        "largestScaled": 0,
+        "worstPath": ""
+      }
+    },
+    {
+      "name": "shape",
+      "requestSha256": "cdd500d47dfe19fcc97669d0df2247e2ff09885545e15388ffc125c6a6dea366",
+      "backend": "native-rust",
+      "web": {
+        "compared": 37,
+        "largestScaled": 0,
+        "worstPath": ""
+      },
+      "desktop": {
+        "compared": 37,
+        "largestScaled": 1.8306919630126034e-16,
+        "worstPath": "result.rows.7.derivatives.0"
+      },
+      "cliVsMcp": {
+        "compared": 37,
+        "largestScaled": 0,
+        "worstPath": ""
+      }
+    },
+    {
+      "name": "zoom",
+      "requestSha256": "c709601f124f02538fbe03e1f736e2f6a6da27b375b973116efbe9dd7fe814ad",
+      "backend": "native-rust",
+      "web": {
+        "compared": 4662,
+        "largestScaled": 0,
+        "worstPath": ""
+      },
+      "desktop": {
+        "compared": 4662,
+        "largestScaled": 2.4868995751603507e-14,
+        "worstPath": "result.configurationSet.1.result.wavefront.samples.18.residualWaves"
+      },
+      "cliVsMcp": {
+        "compared": 4662,
+        "largestScaled": 0,
+        "worstPath": ""
+      }
+    },
+    {
+      "name": "Z28400",
+      "requestSha256": "51cd019e06a2a229e40aa2af3c4f708cd637f40f1f42ea9ac94982dd02681337",
+      "backend": "native-rust",
+      "web": {
+        "compared": 369,
+        "largestScaled": 0,
+        "worstPath": ""
+      },
+      "desktop": {
+        "compared": 369,
+        "largestScaled": 1.3837855730566565e-12,
+        "worstPath": "result.configurationSet.2.result.spotMeanSquareUm2"
+      },
+      "cliVsMcp": {
+        "compared": 369,
+        "largestScaled": 0,
+        "worstPath": ""
+      }
+    },
+    {
+      "name": "SQP",
+      "requestSha256": "a14e284c29e91a36f4849a3de7db759a3daebf18ba8d6227478d219f99f663ee",
+      "backend": "native-rust",
+      "web": {
+        "compared": 295,
+        "largestScaled": 0,
+        "worstPath": ""
+      },
+      "desktop": {
+        "compared": 295,
+        "largestScaled": 5.551115123125783e-15,
+        "worstPath": "result.history.2.convergence.tests.0.metrics.0.absoluteDelta"
+      },
+      "cliVsMcp": {
+        "compared": 295,
+        "largestScaled": 0,
+        "worstPath": ""
+      }
+    }
+  ],
+  "comparedPerRoute": 17587,
+  "worstScaled": 1.3837855730566565e-12,
+  "e1": {
+    "spot": {
+      "derivatives": [
+        -55837.930992456255,
+        -2377223.424747686
+      ],
+      "id": "spotRmsUm",
+      "unit": "um",
+      "value": 554.1624906463118
+    },
+    "wave": {
+      "derivatives": [
+        -1241.7835819460886,
+        -146628.72471031238
+      ],
+      "id": "waveRms",
+      "unit": "waves",
+      "value": 16.123993734117708
+    },
+    "gradient": {
+      "columns": [
+        {
+          "id": "S1.base.c",
+          "issue": null,
+          "method": "forwardAD",
+          "step": null,
+          "valid": true
+        },
+        {
+          "id": "S1.a.radial.4",
+          "issue": null,
+          "method": "forwardAD",
+          "step": null,
+          "valid": true
+        }
+      ],
+      "direction": null,
+      "mode": "adRequired",
+      "units": [
+        "1/mm",
+        "mm^-3"
+      ],
+      "variables": [
+        "S1.base.c",
+        "S1.a.radial.4"
+      ]
+    },
+    "parameters": [
+      {
+        "id": "S1.base.c",
+        "initial": 0.04,
+        "unit": "1/mm",
+        "value": 0.049946982435023934
+      }
+    ],
+    "accepted": 5,
+    "decision": "verifiedCandidate",
+    "finalSpotRmsUm": 0.9694950997712266,
+    "convergence": {
+      "baseRule": {
+        "domain": "entrance",
+        "illumination": "uniform",
+        "innerRatio": 0,
+        "kind": "gaussDisk",
+        "normalization": "mean",
+        "phaseRad": 0,
+        "rings": 3,
+        "spokes": 16,
+        "version": 1
+      },
+      "status": "converged",
+      "tests": [
+        {
+          "metrics": [
+            {
+              "absoluteDelta": 6.005091747196545e-7,
+              "base": 0.9694950997712266,
+              "id": "spotRmsUm",
+              "tolerance": 0.01,
+              "unit": "um",
+              "value": 0.9694944992620519,
+              "within": true
+            },
+            {
+              "absoluteDelta": 0,
+              "base": 1,
+              "id": "throughput",
+              "tolerance": 0.001,
+              "unit": "1",
+              "value": 1,
+              "within": true
+            }
+          ],
+          "sampling": {
+            "domain": "entrance",
+            "illumination": "uniform",
+            "innerRatio": 0,
+            "kind": "gaussDisk",
+            "normalization": "mean",
+            "phaseRad": 0,
+            "rings": 6,
+            "spokes": 32,
+            "version": 1
+          },
+          "test": "double",
+          "within": true
+        },
+        {
+          "metrics": [
+            {
+              "absoluteDelta": 1.6409096303959814e-13,
+              "base": 0.9694950997712266,
+              "id": "spotRmsUm",
+              "tolerance": 0.01,
+              "unit": "um",
+              "value": 0.9694950997713907,
+              "within": true
+            },
+            {
+              "absoluteDelta": 0,
+              "base": 1,
+              "id": "throughput",
+              "tolerance": 0.001,
+              "unit": "1",
+              "value": 1,
+              "within": true
+            }
+          ],
+          "sampling": {
+            "domain": "entrance",
+            "illumination": "uniform",
+            "innerRatio": 0,
+            "kind": "gaussDisk",
+            "normalization": "mean",
+            "phaseRad": 0.19634954084936207,
+            "rings": 3,
+            "spokes": 16,
+            "version": 1
+          },
+          "test": "phaseShift",
+          "within": true
+        }
+      ]
+    }
+  },
+  "cookeXY": {
+    "requestSha256": "3429abb45b88f67b90cc920325c746b81a707a4aa3f97dd42cbd10d4d0a062a2",
+    "gradient": {
+      "columns": [
+        {
+          "id": "triplet-s1.d1.xy.2.1",
+          "issue": null,
+          "method": "forwardAD",
+          "step": null,
+          "valid": true
+        }
+      ],
+      "direction": null,
+      "mode": "adRequired",
+      "units": [
+        "mm"
+      ],
+      "variables": [
+        "triplet-s1.d1.xy.2.1"
+      ]
+    },
+    "spot": {
+      "derivatives": [
+        -0.025603882692641394
+      ],
+      "id": "spotRmsUm",
+      "unit": "um",
+      "value": 3206.192943540351
+    },
+    "wave": {
+      "derivatives": [
+        14.059340151527284
+      ],
+      "id": "waveRms",
+      "unit": "waves",
+      "value": 0.044168753591510866
+    },
+    "repeat": {
+      "compared": 9222,
+      "largestScaled": 1.772656850647278e-13,
+      "worstPath": "result.rows.9.derivatives.0"
+    }
+  },
+  "residuals": {
+    "pupils": 8.326672684688674e-16,
+    "spotUm": 2.098232698699576e-11,
+    "wave": 2.50964804493492e-11
+  }
+}

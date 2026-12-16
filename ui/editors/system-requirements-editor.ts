@@ -1,3 +1,4 @@
+import { requirementTableScore } from '../../optimization/requirement-score';
 /**
  * System Requirements Editor (DOM)
  * - Requirements are the source of truth (pass/fail constraints)
@@ -109,6 +110,7 @@ class SystemRequirementsEditor {
   _isEvaluating: boolean;
   _pendingEvalRequested: boolean;
   _evaluationPromise: Promise<void> | null;
+  private _projectRevision = 0;
   inspector: InspectorManager;
   _renderBody: any;
   _renderRow: any;
@@ -3772,25 +3774,9 @@ class SystemRequirementsEditor {
 
     try {
       const syncedAt = Date.now();
-      let syncedScore = Number.NaN;
-      let contributionCount = 0;
-      for (const row of live) {
-        const enabled = (row?.enabled === undefined || row?.enabled === null) ? true : !!row.enabled;
-        const operand = String(row?.operand ?? '').trim();
-        const weight = Number(row?.weight ?? 1);
-        if (!enabled || !operand || !(Number.isFinite(weight) && weight > 0)) continue;
-        const contribution = Number(row?._contribution);
-        if (!Number.isFinite(contribution)) continue;
-        if (contribution > 0) {
-          syncedScore = Number.isFinite(syncedScore) ? (syncedScore + contribution) : contribution;
-        } else if (!Number.isFinite(syncedScore)) {
-          syncedScore = 0;
-        }
-        contributionCount += 1;
-      }
-
-      if (!contributionCount || !Number.isFinite(syncedScore)) this._notifyReactTable();
-      if (contributionCount > 0 && Number.isFinite(syncedScore)) {
+      const {score: syncedScore} = requirementTableScore(live);
+      if (!Number.isFinite(syncedScore)) this._notifyReactTable();
+      if (Number.isFinite(syncedScore)) {
         try {
           localStorage.setItem('coopt.requirementScoreSync', JSON.stringify({
             ts: syncedAt,
@@ -3813,6 +3799,16 @@ class SystemRequirementsEditor {
     return true;
   }
 
+  // Let the in-flight operand release the shared calculation context
+  // before clearing the old lens's field-angle and ray caches.
+  cancelForProjectLoad(): Promise<void> | null {
+    this._projectRevision++;
+    if (this._evalTimer) clearTimeout(this._evalTimer);
+    this._evalTimer = null;
+    this._pendingEvalRequested = false;
+    return this._evaluationPromise;
+  }
+
   async evaluateAndUpdateNow(options: any = null): Promise<void> {
     if (this._isEvaluating) {
       this._pendingEvalRequested = true;
@@ -3820,6 +3816,7 @@ class SystemRequirementsEditor {
       return;
     }
     this._isEvaluating = true;
+    const revision = this._projectRevision;
     this._evaluationPromise = (async () => {
 
     try {
@@ -3897,7 +3894,8 @@ class SystemRequirementsEditor {
     const reqCurrentById = new Map<string, number>();
     const lensRevisions = new Map(live.map(row=>[String(row?.id),row?._lensEvaluationRevision]));
     try {
-    for (let i = 0; i < live.length; i++) {
+    rows: for (let i = 0; i < live.length; i++) {
+      if (revision !== this._projectRevision) break;
       const row = live[i];
       if (!row || typeof row !== 'object') continue;
 
@@ -3960,10 +3958,12 @@ class SystemRequirementsEditor {
         const field = getScopeParamKey(operand, 'field');
         const wave = getScopeParamKey(operand, 'wavelength');
         const cells: ConditionValue[] = [];
+        const parallel = await editor.parallelSurfaceConditions?.(scopedOperands);
         for (const scoped of scopedOperands) {
+          if (revision !== this._projectRevision) break rows;
           let candidate: unknown;
           try {
-            candidate = typeof editor.calculateOperandValueAsync === 'function'
+            candidate = parallel ? parallel[cells.length] : typeof editor.calculateOperandValueAsync === 'function'
               ? await editor.calculateOperandValueAsync(scoped)
               : editor.calculateOperandValue(scoped);
           } catch (_) { candidate = 'FAIL'; }
@@ -4063,6 +4063,11 @@ class SystemRequirementsEditor {
 
     }
 
+    if (revision !== this._projectRevision) {
+      this._isEvaluating = false;
+      return;
+    }
+
     try {
       const currentUpdates = updates.filter(update=>{
         const row=this.requirements.find(entry=>String(entry?.id)===String(update.id));
@@ -4115,29 +4120,9 @@ class SystemRequirementsEditor {
       const syncedAt = Date.now();
       w.__cooptLastRequirementsEval = { at: syncedAt, stage: 'done', updated: Array.isArray(updates) ? updates.length : 0 };
 
-      let syncedScore = Number.NaN;
-      let contributionCount = 0;
-      const currentRows = Array.isArray(this.requirements) ? this.requirements : [];
-      for (const row of currentRows) {
-        const enabled = (row?.enabled === undefined || row?.enabled === null) ? true : !!row.enabled;
-        const operand = String(row?.operand ?? '').trim();
-        const weight = Number(row?.weight ?? 1);
-        if (!enabled || !operand || !(Number.isFinite(weight) && weight > 0)) continue;
-        this._normalizeConfigId(row?.configId, systemConfig, activeConfigId);
-        const contribution = Number.isFinite(Number(row?._contribution))
-          ? Number(row?._contribution)
-          : Number(row?.score);
-        if (!Number.isFinite(contribution)) continue;
-        if (contribution > 0) {
-          syncedScore = Number.isFinite(syncedScore) ? (syncedScore + contribution) : contribution;
-        } else if (!Number.isFinite(syncedScore)) {
-          syncedScore = 0;
-        }
-        contributionCount += 1;
-      }
-
-      if (!contributionCount || !Number.isFinite(syncedScore)) this._notifyReactTable();
-      if (contributionCount > 0 && Number.isFinite(syncedScore)) {
+      const {score: syncedScore} = requirementTableScore(this.requirements);
+      if (!Number.isFinite(syncedScore)) this._notifyReactTable();
+      if (Number.isFinite(syncedScore)) {
         try {
           localStorage.setItem('coopt.requirementScoreSync', JSON.stringify({
             ts: syncedAt,
@@ -5107,7 +5092,8 @@ const __cooptScheduleSystemRequirementsInit = (): void => {
   const shouldSkipForPopup = (() => {
     try {
       const url = new URL(window.location.href);
-      return url.searchParams.get('coopt_analysis_window') === '1';
+      return url.searchParams.get('coopt_analysis_window') === '1'
+        || url.searchParams.get('coopt_optimize_window') === '1';
     } catch (_) {
       return false;
     }
@@ -5132,18 +5118,8 @@ const __cooptScheduleSystemRequirementsInit = (): void => {
       }, 100);
     }, { once: true });
     
-    // Fallback: retry multiple times
-    let retryCount = 0;
-    const maxRetries = 20;
-    const retryInterval = setInterval(() => {
-      retryCount++;
-      if (__cooptInitSystemRequirementsEditor() || retryCount >= maxRetries) {
-        clearInterval(retryInterval);
-        if (retryCount >= maxRetries) {
-          console.warn('[Requirements] Failed to initialize after max retries');
-        }
-      }
-    }, 100);
+    // RequirementsSection initializes the table when it is opened.
+    // The main workspace and the optimizer may have no table at all.
   }
 };
 

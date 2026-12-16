@@ -51,8 +51,17 @@ export function asphereFamily(row: LensRow) {
   return /qcon/i.test(type)?'qcon':/aspher.*odd/i.test(type)?'odd':/aspher/i.test(type)?'even':'';
 }
 export function supportsLensField(row: LensRow, field: LensField) {
+  if (row.surfType==='Freeform v1' && ['radius','radiusX','radiusY','conic','groovesPerMm','diffractionOrder'].includes(field)) return false;
   if (isApertureField(field)) return !/coord/i.test(row.surfType) && apertureFieldApplies(row,field);
-  if (field==='groovesPerMm' || field==='diffractionOrder') return !/coord/i.test(row.surfType) && !/^(object|image)$/i.test(String(row['object type'] ?? ''));
+  if (field==='groovesPerMm' || field==='diffractionOrder') {
+    if (/coord/i.test(row.surfType) || /^(object|image|stop)$/i.test(String(row['object type'] ?? '').trim())) return false;
+    // Sequential lenses have no grating interaction. A connected reflective
+    // element may already carry grating data, including an order of zero.
+    const mirror = row.interaction === 'reflect' || row.opticalRole === 'sample'
+      || (row.interaction !== 'transmit' && String(row.material).toUpperCase() === 'MIRROR');
+    return mirror && (Number(row.groovesPerMm || 0) !== 0 || Number(row.diffractionOrder || 0) !== 0
+      || !!lensValueState(row,'groovesPerMm') || !!lensValueState(row,'diffractionOrder'));
+  }
   if (poseLensFields.some(key=>key===field)) return true;
   if (field==='order') return /coord/i.test(row.surfType);
   if (field.startsWith('A')) {

@@ -1,3 +1,4 @@
+import { openSurfaceProject, saveSurfaceProject, checkSurfaceRow } from '../analysis/surface-contract.mjs';
 import { savedOperations } from '../analysis/operation-schema.mjs';
 import { WIN_ANALYSIS_ITEMS } from '../app/analysis-menu';
 import { buildAllDataForExport, importWebPrescription } from '../../ui/toolbar-handlers';
@@ -14,6 +15,7 @@ const analysisIds = new Set(WIN_ANALYSIS_ITEMS.map(a => a.value));
 const timeoutDefault = 120000;
 
 async function load(model) {
+  model=openSurfaceProject(model);
   if (!isCurrentProject(model)) throw new Error('Invalid co-opt project');
   const ok = await window.__loadAllDataObjectIntoApp(structuredClone(model), {filename:'command-project.json'});
   if (!ok) throw new Error('Project could not be loaded');
@@ -25,7 +27,9 @@ function design(id) {
   const system = window.loadSystemConfigurations();
   const config = system.configurations.find(c => String(c.id) === String(id ?? system.activeConfigId));
   if (!config) throw new Error('No matching configuration: ' + id);
-  return { opticalSystemRows: primaryTraceRows(config) ?? config.opticalSystem ?? [],
+  const opticalSystemRows=primaryTraceRows(config) ?? config.opticalSystem ?? [];
+  opticalSystemRows.forEach(checkSurfaceRow);
+  return { opticalSystemRows,
     objectRows: config.object ?? [], sourceRows: config.source ?? [] };
 }
 
@@ -93,6 +97,7 @@ export async function runWorkflow(job, options) {
           data=captureValue(await client[calculators[step.name]]({...design(step.configurationId),...step.parameters}));
           break;
         }
+        case 'surface':
         case 'inspect':
         case 'calculate':
         case 'wavefront-rms':
@@ -112,7 +117,8 @@ export async function runWorkflow(job, options) {
           data=await importWebPrescription(file); break;
         }
         case 'export': {
-          if (step.format === 'json') { data=buildAllDataForExport(); break; }
+          if (step.format === 'json') { data=saveSurfaceProject(buildAllDataForExport()); break; }
+          design(step.configurationId);
           if (step.format === 'zmx') {
             const {opticalSystemRows,sourceRows,objectRows}=design(step.configurationId);
             const {generateZMXText}=await import('../../import-export/zemax-export.ts');
@@ -138,7 +144,7 @@ export async function runWorkflow(job, options) {
           data=await window.__cooptConsoleCommand(step.text);
           const error=data.find(line=>line.tone==='error'); if(error) throw new Error(error.text); break;
         }
-        case 'save': data=buildAllDataForExport();break;
+        case 'save': data=saveSurfaceProject(buildAllDataForExport());break;
         case 'edit': {
           const project=buildAllDataForExport();
           edit(project,step.patch);
@@ -159,6 +165,7 @@ export async function runWorkflow(job, options) {
           data={id:c.id};break;
         }
         case 'operand': {
+          design(step.configurationId);
           const editor=window.meritFunctionEditor ?? (window.__cooptInitMeritFunctionEditor?.(),window.meritFunctionEditor);
           if(!editor)throw new Error('Operand editor unavailable');
           data=await editor.calculateOperandValueAsync({...step.parameters,operand:step.name,configId:step.configurationId??window.loadSystemConfigurations().activeConfigId});
@@ -169,6 +176,12 @@ export async function runWorkflow(job, options) {
         case 'read': data=snapshot(doc,step.images===true);break;
         case 'analyze':
         case 'optimize': {
+          if(step.surfaceV1!==undefined) {
+            const {op,model,pick,output,...conditions}=step;
+            data=await runSavedAnalysis({op,model:model??buildAllDataForExport(),conditions},{},options);
+            break;
+          }
+          design(step.configurationId);
           const isOpt=step.op==='optimize';
           await view(isOpt?'optimize':step.name);
           for(const entry of step.options??[]) setControl(await until(()=>locate(doc,entry.target),'option',timeout),entry.value);

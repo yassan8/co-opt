@@ -1,3 +1,4 @@
+import { isOtherTabProjectEvent, storageGetItem, storageRemoveItem, storageSetItem } from '../../../utils/local-storage-gateway.ts';
 import { runSystemDataCalculation } from '../../../ui/system-data-actions';
 import { ExecutionPanel } from '../../app/ExecutionPanel';
 import { resetExecution } from '../../shared/execution';
@@ -2272,7 +2273,7 @@ export function SystemDataPanel({ visible = false }: { visible?: boolean }) {
         w.__cooptSystemDataText = next;
       } catch (_) {}
       try {
-        localStorage.setItem(storageKey, next);
+        storageSetItem(storageKey, next);
       } catch (_) {}
       try {
         const ta = document.getElementById('system-data') as HTMLTextAreaElement | null;
@@ -2296,7 +2297,7 @@ export function SystemDataPanel({ visible = false }: { visible?: boolean }) {
       } catch (_) {}
       if (!initial) {
         try {
-          const cached = localStorage.getItem(storageKey);
+          const cached = storageGetItem(storageKey);
           if (typeof cached === 'string') initial = cached;
         } catch (_) {}
       }
@@ -2307,6 +2308,7 @@ export function SystemDataPanel({ visible = false }: { visible?: boolean }) {
     if (initial) applySystemDataText(initial);
 
     const handleStorage = (event: StorageEvent) => {
+      if (isOtherTabProjectEvent(event)) return;
       if (event.key !== storageKey) return;
       applySystemDataText(event.newValue ?? '');
     };
@@ -2382,7 +2384,7 @@ export function SystemDataPanel({ visible = false }: { visible?: boolean }) {
         }
       } catch (_) {}
       try {
-        const cached = localStorage.getItem('coopt.systemDataText');
+        const cached = storageGetItem('coopt.systemDataText');
         if (typeof cached === 'string' && cached.trim().length > 0) return true;
       } catch (_) {}
       return false;
@@ -2393,7 +2395,7 @@ export function SystemDataPanel({ visible = false }: { visible?: boolean }) {
         w.__cooptSystemDataText = '';
       } catch (_) {}
       try {
-        localStorage.removeItem('coopt.systemDataText');
+        storageRemoveItem('coopt.systemDataText');
       } catch (_) {}
       try {
         const ta = document.getElementById('system-data') as HTMLTextAreaElement | null;

@@ -17,12 +17,12 @@ let running=false;
 function requirements(project:SystemConfiguration,config:Configuration,connected=false) {
   const rows=project.systemRequirements.filter(r=>r.enabled!==false && r.rowType!=='memo' && !r.analysisMonitor && r.operand &&
     Number(r.weight??1)>0 && (!String(r.configId??'').trim() || [String(config.id),config.name].includes(String(r.configId))));
-  if(!rows.length) throw Error('選択した構成の設計要件に目標値を設定してください。');
+  if(!rows.length) throw Error('選択した構成の評価・制約に目標値を設定してください。');
   for(const r of rows) {
     if(connected ? !isConnectedOperand(r.operand) : !supported.has(r.operand))
-      throw Error((connected?'接続系の評価に未対応の設計要件: ':'この光学系の単独評価に未対応の設計要件: ')+r.operand);
-    if(r.target==null || String(r.target).trim()==='' || !Number.isFinite(Number(r.target))) throw Error('設計要件の目標値を確認してください。');
-    if(!Number.isFinite(Number(r.weight??1)) || !Number.isFinite(Number(r.tol??0)) || Number(r.tol??0)<0) throw Error('設計要件の重みと許容差を確認してください。');
+      throw Error((connected?'接続系の評価に未対応の評価項目: ':'この光学系の単独評価に未対応の評価項目: ')+r.operand);
+    if(r.target==null || String(r.target).trim()==='' || !Number.isFinite(Number(r.target))) throw Error('評価・制約の目標値を確認してください。');
+    if(!Number.isFinite(Number(r.weight??1)) || !Number.isFinite(Number(r.tol??0)) || Number(r.tol??0)<0) throw Error('評価・制約の重みと許容差を確認してください。');
   }
   return rows;
 }
@@ -72,7 +72,7 @@ export async function optimizeLensSubsystem(groupId:string,progress?:(message:st
       const values:number[]=[];
       for(const {row,operands} of terms){
         let worst=0;
-        if(!operands.length) throw Error('設計要件の評価条件が空です。');
+        if(!operands.length) throw Error('評価条件が空です。');
         for(const op of operands) {
           if(performance.now()-lastYield>=32){
             await new Promise<void>(resolve=>setTimeout(resolve,0));
@@ -81,7 +81,7 @@ export async function optimizeLensSubsystem(groupId:string,progress?:(message:st
           signal?.throwIfAborted();
           const current=scope.calculateOperandValue(op);
           if(!Number.isFinite(current) || row.operand.startsWith('SPOT_SIZE_') && (current>=1e9 || window.__cooptLastSpotSizeDebug?.ok===false))
-            throw Error('設計要件を評価できません: '+row.operand);
+            throw Error('評価項目を計算できません: '+row.operand);
           const error=Math.sign(current-Number(row.target))*computeRequirementViolation(row.op,current,row.target,row.tol);
           if(Math.abs(error)>Math.abs(worst)) worst=error;
         }

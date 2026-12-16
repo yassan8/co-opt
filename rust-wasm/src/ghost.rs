@@ -158,6 +158,7 @@ struct Face<'a> {
     coeff: [f64; 10],
     odd: bool,
     extra: &'a [f64],
+    versioned: Option<(&'a [f64], i32)>,
     qcon: Option<[f64; 2]>,
     sphere: bool,
     semi: f64,
@@ -192,6 +193,8 @@ impl<'a> Face<'a> {
             coeff,
             odd: flags & 32 != 0,
             extra,
+            versioned: (flags & surface_v1::packed::FLAG != 0)
+                .then_some((&p.row_params, p.row_meta[4 * i + 3])),
             qcon,
             sphere,
         }
@@ -236,6 +239,22 @@ impl<'a> Face<'a> {
 
     fn hit(&self, pos: Vec3, d: Vec3) -> Option<(Vec3, Vec3)> {
         let z = pos.z - self.z;
+        if let Some((params, offset)) = self.versioned {
+            // Both legs use the same local surface, with a signed direction.
+            let hit = surface_v1::packed::intersect(
+                params, offset, [pos.x, pos.y, z], [d.x, d.y, d.z], -1e-7,
+            )?;
+            let [x, y, h] = hit.point;
+            if x.hypot(y) > self.limit {
+                return None;
+            }
+            let [a, b, c] = hit.normal;
+            let normal = Vec3::new(a, b, c);
+            return Some((
+                Vec3::new(x, y, h + self.z),
+                if c < 0. { normal.scale(-1.) } else { normal },
+            ));
+        }
         let ray = [pos.x, pos.y, z, d.x, d.y, d.z];
         let t = if self.sphere && self.radius == 0. {
             -z / d.z
@@ -529,8 +548,25 @@ fn integrate_group(
             let (rho, angle) = sampler.polar(k);
             let r = first.limit * rho;
             let (s, c) = angle.sin_cos();
-            let z = first.z + first.sag(r, false);
-            let projected = dz - first.sag(r, true) * (dx * c + dy * s);
+            let (z, projected) = if first.versioned.is_some() {
+                // For a non-radial sag, project the full two-axis slope
+                // onto the illumination direction at this aperture point.
+                let Some((q, n)) = first.hit(
+                    Vec3::new(r * c, r * s, first.z - lead),
+                    Vec3::new(0., 0., 1.),
+                ) else {
+                    continue;
+                };
+                if n.z <= 1e-12 {
+                    continue;
+                }
+                (q.z, d.dot(n) / n.z)
+            } else {
+                (
+                    first.z + first.sag(r, false),
+                    dz - first.sag(r, true) * (dx * c + dy * s),
+                )
+            };
             if !z.is_finite() || !projected.is_finite() || projected <= 0. {
                 continue;
             }
@@ -881,6 +917,33 @@ mod tests {
             reflections: 2,
         }
     }
+    #[test]
+    fn freeform_ghost_uses_both_slopes_on_both_legs() {
+        let mut req = plate();
+        let original = calculate(&req).unwrap();
+        let set = |r: &mut Request, a: f64| {
+            let front = &mut r.lines[0].rows[1];
+            front["surfType"] = json!("Freeform v1");
+            front["radius"] = json!(3.);
+            front["shape"] = json!({"kind":"graph","version":1,"base":{"kind":"plane"},
+                "deformations":[{"kind":"xy","id":"m","Lx":2,"Ly":2,"terms":[{"i":2,"j":1,"a":a}]}]});
+        };
+        set(&mut req, 0.);
+        let zero = calculate(&req).unwrap();
+        assert_eq!(original.map, zero.map);
+        assert_eq!(original.direct.hits, zero.direct.hits);
+        set(&mut req, 0.05);
+        let shaped = calculate(&req).unwrap();
+        assert_ne!(zero.map, shaped.map);
+        assert!(shaped.total > 0.);
+        assert!(shaped.direct.power > 0.);
+        // The plate with z = 0.05 (x/2)^2 (y/2) changes the y-centroid.
+        assert!((zero.direct.y - shaped.direct.y).abs() > 0.001);
+        set(&mut req, -0.05);
+        let other = calculate(&req).unwrap();
+        assert!((zero.direct.y - other.direct.y) * (zero.direct.y - shaped.direct.y) < 0.);
+    }
+
     #[test]
     fn all_samplers_replay_selected_paths_and_preserve_flux() {
         use SamplingMethod::*;

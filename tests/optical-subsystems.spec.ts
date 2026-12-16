@@ -10,8 +10,8 @@ test('design exposes the LDE, connections and configurations and rejects block s
   await page.waitForFunction(() => typeof (window as any).__loadAllDataObjectIntoApp === 'function');
   const nav=page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
   if(await nav.count()) await nav.first().click();
-  await page.locator('.win-tree-leaf').filter({hasText:/^設計意図$/}).click();
-  const tabs = page.getByRole('tablist', {name:'設計意図'});
+  await page.locator('.win-tree-leaf').filter({hasText:/^光学系編集$/}).click();
+  const tabs = page.getByRole('tablist', {name:'光学系編集'});
   await expect(tabs.getByRole('tab')).toHaveCount(2);
   await expect(tabs.getByRole('tab', {name:'光学部品'})).toHaveCount(0);
   await expect(page.locator('#block-inspector')).toHaveCount(0);
@@ -169,7 +169,7 @@ test('connected project displays both arms and edits the actual even asphere coe
   await page.evaluate(async project=>{await (window as any).__loadAllDataObjectIntoApp(project,{filename:'connected.json'});},JSON.parse(readFileSync(fixture!,'utf8')));
   const navigator = page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
   if (await navigator.count()) await navigator.first().click();
-  await page.locator('.win-tree-leaf').filter({hasText:/^設計意図$/}).click();
+  await page.locator('.win-tree-leaf').filter({hasText:/^光学系編集$/}).click();
   const win = page.locator('.win-mdi-window--intent');
   const lensTab = win.getByRole('tab',{name:'レンズデータエディタ',exact:true});
   await expect(lensTab).toHaveAttribute('aria-selected','true');
@@ -228,7 +228,7 @@ test('connected project displays both arms and edits the actual even asphere coe
   await page.waitForFunction(()=>typeof (window as any).__loadAllDataObjectIntoApp==='function');
   await page.evaluate(async p=>{await (window as any).__loadAllDataObjectIntoApp(p,{filename:'lens-assembly.json'});},saved);
   if(await navigator.count()) await navigator.first().click();
-  await page.locator('.win-tree-leaf').filter({hasText:/^設計意図$/}).click();
+  await page.locator('.win-tree-leaf').filter({hasText:/^光学系編集$/}).click();
   await lens.getByLabel('編集する光学系').selectOption({label:'測定系'});
   await lens.getByLabel('選択面').selectOption('36');
   await edit.click();
@@ -244,7 +244,7 @@ test('imported route shows named surface types and supports per-surface asphere 
   await page.evaluate(async project=>{await (window as any).__loadAllDataObjectIntoApp(project,{filename:'route.json'});},JSON.parse(readFileSync(fixture!,'utf8')));
   const navigator = page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
   if (await navigator.count()) await navigator.first().click();
-  await page.locator('.win-tree-leaf').filter({hasText:/^設計意図$/}).click();
+  await page.locator('.win-tree-leaf').filter({hasText:/^光学系編集$/}).click();
   const lens = page.getByRole('region',{name:'レンズデータエディタ',exact:true});
   await page.getByRole('tab',{name:'光学系の接続'}).click();
   await page.getByRole('button',{name:'測定系 · S53',exact:true}).click();
@@ -274,7 +274,8 @@ test('imported route shows named surface types and supports per-surface asphere 
   await expect(original).toHaveText('0.0003');
   await expect(matrix.getByRole('gridcell',{name:'S3 · A3 f150反転',exact:true})).toHaveAttribute('aria-readonly','true');
   await editCell(original,'0.00042');
-  await page.locator('.win-tree-leaf').filter({hasText:/^設計意図$/}).click();
+  if(await navigator.isVisible())await navigator.click();
+  await page.locator('.win-tree-leaf').filter({hasText:/^光学系編集$/}).click();
   await lens.getByRole('button',{name:'拡張データエディタ',exact:true}).click();
   await expect(odd).toHaveText('0.00042');
 });
@@ -288,7 +289,7 @@ test('design intent fits wide and compact CAD windows and opens either end of a 
   await page.evaluate(async project=>{await (window as any).__loadAllDataObjectIntoApp(project,{filename:'connected.json'});},JSON.parse(readFileSync(fixture!,'utf8')));
   const navigator = page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
   if (await navigator.count()) await navigator.first().click();
-  await page.locator('.win-tree-leaf').filter({hasText:/^設計意図$/}).click();
+  await page.locator('.win-tree-leaf').filter({hasText:/^光学系編集$/}).click();
   const win=page.locator('.win-mdi-window--intent');
   const lens=win.getByRole('region',{name:'レンズデータエディタ',exact:true});
   await lens.getByLabel('構成',{exact:true}).selectOption({label:'f150反転'});
@@ -328,7 +329,7 @@ test('lens data entered on screen drives an attached subsystem through save and 
   const navigator = page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
   if (await navigator.count()) await navigator.first().click();
   const leaf = (name: string) => page.locator('.win-tree-leaf').filter({hasText:new RegExp('^'+name+'$')});
-  await leaf('設計意図').click();
+  await leaf('光学系編集').click();
   const lens = page.getByRole('region',{name:'レンズデータエディタ',exact:true});
   const connections = page.getByRole('region',{name:'光学系の接続',exact:true});
   const create = async (name: string) => {
@@ -369,8 +370,9 @@ test('lens data entered on screen drives an attached subsystem through save and 
   await connections.getByRole('button',{name:'新しい接続'}).click();
   await connections.getByLabel('接続元（出射面）').selectOption({label:'Second'});
   await expect(connections.getByLabel('接続先（入射面）').locator('option').filter({hasText:'First'})).toHaveCount(0);
-  if (!(await leaf('光学配置').count())) await page.locator('.win-tree-subgroup-label').filter({hasText:'光学系'}).click();
-  await leaf('光学配置').click();
+  if(await navigator.isVisible())await navigator.click();
+  if (!(await leaf('光路図').count())) await page.locator('.win-tree-subgroup-label').filter({hasText:'光学系'}).click();
+  await leaf('光路図').click();
   const placement = async () => {
     const handle = await page.locator('iframe[data-coopt-window="render"]').elementHandle();
     return (await handle!.contentFrame())!.evaluate(() => {
@@ -387,7 +389,7 @@ test('lens data entered on screen drives an attached subsystem through save and 
   await page.waitForFunction(()=>typeof (window as any).__loadAllDataObjectIntoApp === 'function');
   await page.evaluate(async project=>{await (window as any).__loadAllDataObjectIntoApp(project,{filename:'lens-assembly.json'});},file);
   if (await navigator.count()) await navigator.first().click();
-  await leaf('設計意図').click();
+  await leaf('光学系編集').click();
   await lens.getByLabel('編集する光学系').selectOption({label:'First'});
   await expect(lens.getByRole('gridcell',{name:'S1 曲率半径 (mm)',exact:true})).toHaveText('55');
   await page.getByRole('tab',{name:'光学系の接続'}).click();
@@ -401,7 +403,7 @@ test('independently authored prescriptions share the normal optical layout', asy
   const navigator = page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
   if (await navigator.count()) await navigator.first().click();
   const leaf = (label: string) => page.locator('.win-tree-leaf').filter({hasText:new RegExp('^'+label+'$')});
-  await leaf('設計意図').click();
+  await leaf('光学系編集').click();
   const editor = page.locator('.optical-subsystems');
   const upload = editor.locator('input[type=file]');
   for (const name of ['Branch A','Branch B']) {
@@ -422,8 +424,9 @@ test('independently authored prescriptions share the normal optical layout', asy
   await group.locator('summary').click();
   const z = group.getByRole('spinbutton',{name:'Z positionMm',exact:true});
   await z.fill('75'); await z.press('Tab');
-  if (!(await leaf('光学配置').count())) await page.locator('.win-tree-subgroup-label').filter({hasText:'光学系'}).click();
-  await leaf('光学配置').click();
+  if(await navigator.isVisible())await navigator.click();
+  if (!(await leaf('光路図').count())) await page.locator('.win-tree-subgroup-label').filter({hasText:'光学系'}).click();
+  await leaf('光路図').click();
   const frame = page.frameLocator('iframe[data-coopt-window="render"]');
   await expect(frame.locator('.subsystem-legend').filter({hasText:'Branch B'})).toBeVisible({timeout:30000});
   const objectPoses = async () => {
@@ -440,7 +443,7 @@ test('independently authored prescriptions share the normal optical layout', asy
   await expect.poll(objectPoses).toEqual([['Optical system',0,true],['Branch A',0,true],['Branch B',75,true]]);
   await page.reload();
   if (await navigator.count()) await navigator.first().click();
-  await leaf('設計意図').click();
+  await leaf('光学系編集').click();
   await page.getByRole('tab',{name:'光学系の接続'}).click();
   await editor.getByText('光学系の配置・表示設定',{exact:true}).click();
   await editor.locator('summary').filter({hasText:'Branch B'}).click();

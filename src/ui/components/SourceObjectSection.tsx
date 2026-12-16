@@ -1,3 +1,4 @@
+import { storageSetItem } from '../../../utils/local-storage-gateway.ts';
 import { uiText } from '../../shared/ui-language';
 import { parseSourceSpectrum, withSourceSpectrum } from '../../../analysis/broadband-spectrum';
 import { applyHybridDesignToConfiguration, readActiveCoherentDesign } from '../../../data/coherent-config-store';
@@ -66,7 +67,7 @@ function AnalysisSetToolbar({ kind }: { kind: AnalysisSetKind }) {
     if (!selected) return;
     setActiveAnalysisSetId(kind, refreshedConfig, selected.id);
     const rows = JSON.parse(JSON.stringify(selected.rows ?? []));
-    try { localStorage.setItem(storageKey, JSON.stringify(rows)); } catch (_) {}
+    try { storageSetItem(storageKey, JSON.stringify(rows)); } catch (_) {}
     if (table && typeof table.replaceData === 'function') await table.replaceData(rows);
     notifyAnalysisInputSetsChanged();
   }, [kind, storageKey, tableName]);
@@ -131,7 +132,7 @@ function AnalysisSetToolbar({ kind }: { kind: AnalysisSetKind }) {
     const defaultRows = JSON.parse(JSON.stringify(
       (kind === 'source' ? currentConfig.sourceSets : currentConfig.fieldSets)?.find((entry) => entry.id === defaultSetId)?.rows ?? []
     ));
-    try { localStorage.setItem(storageKey, JSON.stringify(defaultRows)); } catch (_) {}
+    try { storageSetItem(storageKey, JSON.stringify(defaultRows)); } catch (_) {}
     const table = (window as any)[tableName];
     if (table && typeof table.replaceData === 'function') await table.replaceData(defaultRows);
     notifyAnalysisInputSetsChanged();

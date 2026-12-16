@@ -1,3 +1,4 @@
+import { surfaceOperations } from '../analysis/surface-contract.mjs';
 import { savedOperations } from '../analysis/operation-schema.mjs';
 import { operandNamesJa } from '../shared/operand-names-ja.ts';
 import { COMMANDS } from './command-engine.ts';
@@ -18,7 +19,7 @@ export const operations = {
   file: {target:'input[type=file]',input:'design'}, wait: {target:'#…',enabled:true},
 };
 const operationNamesJa = {
-  'design-intent':'非球面の設計要件による最適化',
+  'design-intent':'非球面の評価・制約による最適化',
   catalog:'コマンド一覧', import:'読み込み', export:'書き出し', command:'コマンド', configure:'構成切替', save:'保存',
   edit:'編集', operand:'評価', compute:'計算', analyze:'解析', optimize:'最適化',
   ...Object.fromEntries(Object.entries(savedOperations).map(([op, entry]) => [op, entry.label])),
@@ -29,6 +30,9 @@ export { calculators };
 import { calculators } from '../analysis/calculator-schema.mjs';
 
 export function catalog() {
-  return structuredClone({version:1, console:COMMANDS, analyses:WIN_ANALYSIS_GROUPS,
+  return structuredClone({version:1, surfaceV1:{version:1,operations:surfaceOperations,
+    aliases:{analyze:{name:'spot-diagram',surfaceV1:{pupilRule:{rings:3}}},optimize:{surfaceV1:{}}},
+    supported:['sequential','gaussDisk','stop','weightedSpot','opd','forwardAD','firstOrder','KKT-SQP','manufacturing'],
+    unsupported:['FFT','nonsequential','ZMX/STL/FCStd']}, console:COMMANDS, analyses:WIN_ANALYSIS_GROUPS,
     operations, operationNamesJa, operandNamesJa, calculators:Object.keys(calculators), views:['main','settings','render','optimize','system-data']});
 }

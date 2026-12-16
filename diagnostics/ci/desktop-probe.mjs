@@ -156,10 +156,18 @@ async function verifyWorkspace({ singlet,interferometer,mtfModels },mac) {
   return { efl:paraxial.result.metrics.EFL,checks,physicalMtf };
 }
 
-export async function verify({ model, conditions, waves, optimizer, spotRequests, workspace }) {
+export async function verify({ model, conditions, waves, optimizer, spotRequests, workspace, surfaces }) {
   if (window.self !== window.top || /coopt_\w+_window=1/.test(location.search)) return;
   try {
     await ready();
+    const surfaceResults=[];
+    for (const {name,request} of surfaces) {
+      const reply=await window.coopt.run(request);
+      const data=reply.results?.[0]?.data;
+      if (!reply.ok || data?.conditions?.backend!=='native-rust')
+        throw new Error('Native surface v1 '+name+': '+(reply.error||data?.conditions?.backend));
+      surfaceResults.push(data);
+    }
     const historyBefore = localStorage.getItem('ai_assistant_history');
     for (const el of document.querySelectorAll('script[src], link[rel=stylesheet]')) {
       const url = new URL(el.src || el.href, location.href);
@@ -211,7 +219,7 @@ export async function verify({ model, conditions, waves, optimizer, spotRequests
     }
     await emit('coopt-verified', {
       native, waves: result.results[0].data.results, mtf: result.results[1].data,
-      spots,optimizer:optimized,profiles,requirements,
+      spots,optimizer:optimized,profiles,requirements,surfaceResults,
       workspace: desktopWorkspace,
     });
   } catch (error) {

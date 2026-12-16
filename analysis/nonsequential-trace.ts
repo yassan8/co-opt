@@ -1,3 +1,4 @@
+import { projectChannelName } from '../utils/local-storage-gateway.ts';
 import {
   normalizeCoherentAssemblyDesign,
   resolveComponentTransform,
@@ -338,7 +339,7 @@ export function publishNonSequentialTrace(result: NonSequentialTraceResult, desi
   const detail = { result, design, revision: design.revision ?? 0 };
   window.dispatchEvent(new CustomEvent('coopt:nonsequential-trace-updated', { detail }));
   if (typeof BroadcastChannel !== 'undefined') {
-    const channel = new BroadcastChannel(NONSEQUENTIAL_TRACE_CHANNEL);
+    const channel = new BroadcastChannel(projectChannelName(NONSEQUENTIAL_TRACE_CHANNEL));
     channel.postMessage(detail);
     channel.close();
   }

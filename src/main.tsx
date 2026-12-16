@@ -9,29 +9,6 @@ import { installAppearance } from "./shared/appearance";
 import "../core/undo-history.ts";
 Object.assign(window, { OpticsChart });
 
-function initializeGA(measurementId: string): void {
-  const w = window as any;
-  if (w.__cooptGaInitialized) return;
-  w.__cooptGaInitialized = true;
-
-  const script = document.createElement("script");
-  script.async = true;
-  script.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(measurementId)}`;
-  document.head.appendChild(script);
-
-  w.dataLayer = w.dataLayer || [];
-  w.gtag = w.gtag || function (...args: any[]) { w.dataLayer.push(args); };
-  w.gtag("js", new Date());
-  w.gtag("config", measurementId);
-}
-
-function installProductionAnalytics(): void {
-  if (import.meta.env.PROD) {
-    // Run GA only in production builds (yassan8.github.io)
-    initializeGA("G-JCN7K04XZY");
-  }
-}
-
 function installVersionUpdatePrompt(): void {
   if (!import.meta.env.PROD) return;
   const w = window as any;
@@ -129,13 +106,21 @@ const bootReactApp = () => {
   if (w.__cooptReactRootMounted) return;
   w.__cooptReactRootMounted = true;
 
-  ReactDOM.createRoot(container).render(
+  const root = ReactDOM.createRoot(container);
+  // Removing an MDI iframe destroys its document without a React update.
+  // The parent is still alive and would retain callbacks from every closed
+  // editor. Unmount here so every effect can release its host subscriptions.
+  if (window.parent !== window || window.opener) {
+    window.addEventListener('pagehide', event => {
+      if (!event.persisted) root.unmount();
+    });
+  }
+  root.render(
     <React.Suspense fallback={<div role="status">{uiText('Loading...')}</div>}>
       <App />
     </React.Suspense>
   );
   if (import.meta.env.MODE !== 'desktop') {
-    installProductionAnalytics();
     installVersionUpdatePrompt();
   }
 

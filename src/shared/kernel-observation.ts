@@ -3,6 +3,7 @@ import { currentExecution } from './execution';
 // Stages are public labels, not method names. Named calls are evidence only
 // inside the adapters that have actually invoked the native or WASM kernel.
 const nativeStages: Record<string, string> = {
+  surface_v1: 'Freeform surface and pupil',
   run_native_spot_raytrace: 'Spot tracing',
   run_native_chief_ray_angle: 'Chief ray',
   run_native_spherical_aberration: 'Spherical aberration',

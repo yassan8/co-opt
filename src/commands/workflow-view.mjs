@@ -124,7 +124,8 @@ export async function runView(doc, button, timeout) {
     const settings=controls(doc).filter(c=>['input','select','textarea'].includes(c.tag) && c.type!=='file')
       .map(({name,id,type,value,checked})=>({name,id,type,value,checked}));
     const execution=win.__cooptExecutionReport===before ? null : win.__cooptExecutionReport ?? null;
-    return {...snapshot(doc),settings,responses,execution,
+    const warnings = [...new Set(Array.from(doc.querySelectorAll('[data-coopt-warning]'), node => node.innerText.trim()).filter(Boolean))];
+    return {...snapshot(doc),settings,responses,execution,...(warnings.length ? { warnings } : {}),
         computeLabel:execution ? doc.querySelector('[data-coopt-compute]')?.innerText ?? '' : ''};
   } finally { delete win.__cooptAnalysisReceive; delete win.__cooptAnalysisTrack; }
 }

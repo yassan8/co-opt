@@ -1,0 +1,15 @@
+{
+  "compiler": "rustc 1.96.1 (31fca3adb 2026-06-26)",
+  "os": "Windows-11-10.0.26300-SP0",
+  "processor": "Intel64 Family 6 Model 204 Stepping 2, GenuineIntel",
+  "threads": 1,
+  "repeat": 11,
+  "warm": 2,
+  "build": "release, locked, no default parallel features",
+  "metric": "spotRmsUm",
+  "cpu": {
+    "Name": "Intel(R) Core(TM) Ultra 9 386H",
+    "NumberOfCores": 16,
+    "NumberOfLogicalProcessors": 16
+  }
+}

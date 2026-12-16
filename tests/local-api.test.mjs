@@ -6,6 +6,7 @@ import { createInterface } from 'node:readline';
 import { mkdir, mkdtemp, readFile, rmdir, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fixture, inputs, reference, waveCases, verifyMtf, verifyWave } from '../diagnostics/ci/references.mjs';
+import { transportCases, compareResults } from '../diagnostics/surface-v1/transport-cases.mjs';
 import { asCsv } from '../tools/cli/csv.mjs';
 
 const executable = process.env.COOPT_LOCAL_RUNTIME || process.execPath;
@@ -108,7 +109,7 @@ test('stdio negotiates MCP and returns the same saved-model results as CLI', { t
   assert.equal(init.protocolVersion, '2025-11-25');
   send({ method: 'notifications/initialized' });
   const catalog = await request('tools/list', {});
-  const ops = { inspect: 'coopt_inspect_design', 'wavefront-rms': 'coopt_wavefront_rms', mtf: 'coopt_mtf',
+  const ops = { surface:'coopt_surface', inspect: 'coopt_inspect_design', 'wavefront-rms': 'coopt_wavefront_rms', mtf: 'coopt_mtf',
     calculate:'coopt_calculate',catalog:'coopt_catalog',analyze:'coopt_analyze',optimize:'coopt_optimize',workflow:'coopt_workflow' };
   assert.deepEqual(catalog.tools.map(tool => tool.name).sort(), Object.values(ops).sort());
   assert.ok(catalog.tools.every(tool => tool.annotations.readOnlyHint === true));
@@ -129,6 +130,38 @@ test('stdio negotiates MCP and returns the same saved-model results as CLI', { t
   const rejected=await call('calculate',{path:model,conditions:{name:'paraxial',parameters:{opticalSystemRows:[]}}});
   assert.equal(rejected.isError,true);
   assert.ok(JSON.stringify(catalog.tools).length<20000,'Keep MCP tool discovery compact');
+  const surfaceFixture=async name=>JSON.parse(await readFile(path.join(cwd,'tests/fixtures/surface-'+name+'.json'),'utf8'));
+  const cases=transportCases(await surfaceFixture('e1'),(await surfaceFixture('v1')).groups.nurbs);
+  let compared=0;
+  for (const {name,request:{model:design,conditions}} of cases) {
+    const v1=path.join(base,'surface-'+name+'.json');
+    await writeFile(v1,JSON.stringify(design));
+    try {
+      const inspect=await call('inspect',{path:v1});
+      assert.ok(!inspect.isError,inspect.content[0].text.slice(0,220));
+      assert.deepEqual(inspect.structuredContent.configurations[0].wavelengthsNm,[550]);
+      const mcp=await call('surface',{path:v1,conditions});
+      assert.ok(!mcp.isError,mcp.content[0].text.slice(0,220));
+      const values=JSON.parse(cli(['surface','--model',v1,'--conditions',JSON.stringify(conditions)]));
+      assert.deepEqual(mcp.structuredContent,values);
+      compared+=compareResults(mcp.structuredContent,values).compared;
+      if (name==='E1'||name==='SQP') {
+        const op=name==='E1'?'analyze':'optimize';
+        const alias=name==='E1'?{name:'spot-diagram',surfaceV1:conditions}:{surfaceV1:conditions};
+        const other=await call(op,{path:v1,conditions:alias});
+        assert.ok(!other.isError,other.content[0].text.slice(0,200));
+        assert.deepEqual(other.structuredContent,values);
+        assert.deepEqual(JSON.parse(cli([op,'--model',v1,'--conditions',JSON.stringify(alias)])),values);
+      }
+      if (name==='E1') {
+        assert.ok(Math.abs(values.result.spotRmsUm-554.1624906463)<1e-6);
+        assert.equal(values.result.gradient.columns.length,2);
+        const bad=await call('surface',{path:v1,conditions:{op:'traceWithJacobian',surfaces:[]}});
+        assert.ok(bad.isError);
+      }
+    } finally {await unlink(v1);}
+  }
+  t.diagnostic('CLI and MCP surface v1: '+cases.length+' cases, '+compared+' numeric results');
   const denied = await call('inspect', { path: path.join(cwd, 'package.json') });
   assert.equal(denied.isError, true);
   assert.match(denied.content[0].text, /outside/);

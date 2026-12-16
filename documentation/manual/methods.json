@@ -1,0 +1,688 @@
+{
+  "spot": {
+    "analysis": "spot-diagram",
+    "files": [
+      "evaluation/spot-diagram.ts",
+      "src/analysis/surface-spot.mjs"
+    ],
+    "notes": [
+      {
+        "refs": [
+          "R06",
+          "R02"
+        ],
+        "ja": "スポット図は像面上の光線交点を示します。RMS半径の比較では、基準点が主光線か重心かを揃えます。Bentley・Olsonの9頁に図と包囲エネルギーの解説があります。",
+        "en": "The diagram plots ray intercepts. Match the chief-ray or centroid reference before comparing RMS radii. See Bentley and Olson, p. 9, on spot diagrams and encircled energy."
+      },
+      {
+        "refs": [
+          "R30",
+          "R31"
+        ],
+        "ja": "瞳のガウス求積を選んだ場合は標本の重みを使います。通過した光線だけで小さく見える場合があるため、通過率も確認します。",
+        "en": "Pupil quadrature uses weighted samples. Check throughput alongside RMS because clipping can reduce the radius of the surviving bundle."
+      }
+    ]
+  },
+  "psf": {
+    "analysis": "psf",
+    "files": [
+      "src/app/PsfAnalysisPage.tsx",
+      "evaluation/psf/psf-plot.ts"
+    ],
+    "notes": [
+      {
+        "refs": [
+          "R11",
+          "R12"
+        ],
+        "ja": "Goodmanの6〜7章は瞳から像への伝搬と強度像を扱います。FFTは離散フーリエ変換を効率よく計算する手順です。Cooley・Tukeyはこの数値手法の原典です。",
+        "en": "Goodman, Chs. 6–7, explains propagation from pupil to image and the formation of an intensity PSF. Cooley and Tukey describe the computational FFT algorithm."
+      }
+    ]
+  },
+  "field-psf": {
+    "analysis": "multi-field-psf",
+    "files": [
+      "src/app/multi-field-psf-model.ts"
+    ],
+    "notes": [
+      {
+        "refs": [
+          "R11",
+          "R12"
+        ],
+        "ja": "各視野の複素瞳を変換して点像を求めます。視野間の広がりを比べるときは、像面の物理寸法と表示範囲を揃えます。",
+        "en": "The calculation transforms a complex pupil for each field. Compare PSF widths over the same physical extent in the image plane."
+      }
+    ]
+  },
+  "mtf": {
+    "analysis": "mtf",
+    "files": [
+      "rust-wasm/src/physical_mtf.rs",
+      "rust-wasm/src/pupil_transfer.rs",
+      "evaluation/mtf-plot.ts"
+    ],
+    "notes": [
+      {
+        "refs": [
+          "R11",
+          "R13",
+          "R15"
+        ],
+        "ja": "通常のHopkins-TCCでは、周波数に応じてずらした複素瞳の自己相関からOTFを求めます。多波長では基準波長で物点方向を揃え、各波長の複素OTFを重み付きで合成した後に絶対値を取ります。",
+        "en": "The standard Hopkins-TCC path correlates shifted complex pupils. For a common object direction fixed at the reference wavelength it combines the weighted complex OTFs before taking the magnitude."
+      },
+      {
+        "refs": [
+          "R14",
+          "R03"
+        ],
+        "ja": "Hopkinsの1953年論文は部分コヒーレンスを含む結像理論の背景です。画面の名称から任意の部分コヒーレント照明に対する完全なTCC計算を仮定できません。比較時には照明と計算経路を確認してください。",
+        "en": "Hopkins (1953) provides context for partial coherence. The method label alone does not imply a full TCC computation for arbitrary partially coherent illumination. Match illumination and calculation paths across tools."
+      }
+    ]
+  },
+  "field-mtf": {
+    "analysis": "field-mtf",
+    "files": [
+      "rust-wasm/src/physical_mtf.rs",
+      "src/app/MtfAnalysisPage.tsx"
+    ],
+    "notes": [
+      {
+        "refs": [
+          "R13",
+          "R11"
+        ],
+        "ja": "通常のMTFと同じ複素瞳の相関を使い、指定周波数の値を視野に沿って並べます。単一視野のMTF曲線と照合するときは周波数・方向・焦点を一致させます。",
+        "en": "The standard path samples the same pupil correlation at selected frequencies across fields. Match frequency, orientation and focus when checking a single-field MTF."
+      }
+    ]
+  },
+  "relative-illumination": {
+    "analysis": "relative-illumination",
+    "files": [
+      "rust-wasm/src/relative_illumination.rs",
+      "analysis/illumination-series.ts"
+    ],
+    "notes": [
+      {
+        "refs": [
+          "R09"
+        ],
+        "ja": "像点から見える射出瞳を方向余弦の平面に投影して積分します。自然減光と口径食がこの積分に含まれます。Ansysの資料は有効射出瞳の比較用です。",
+        "en": "The integral uses the visible exit pupil projected into direction-cosine space. It includes natural falloff and vignetting. The Ansys description is a comparison for effective pupil area."
+      }
+    ]
+  },
+  "spherical": {
+    "analysis": "spherical-aberration",
+    "files": [
+      "evaluation/aberrations/longitudinal-aberration.ts"
+    ],
+    "notes": [
+      {
+        "refs": [
+          "R06",
+          "R07"
+        ],
+        "ja": "瞳上の高さを変えた光線の軸との交点から縦収差を読みます。Bentley・Olsonの17頁を参照してください。比較には基準焦点と符号の一致が必要です。",
+        "en": "Longitudinal spherical aberration tracks axial crossings as pupil height changes. See Bentley and Olson, p. 17. Match reference focus and sign."
+      }
+    ]
+  },
+  "astigmatism": {
+    "analysis": "astigmatism",
+    "files": [
+      "evaluation/aberrations/astigmatism.ts",
+      "rust-wasm/src/astigmatism.rs",
+      "rust-wasm/src/focus_analysis.rs"
+    ],
+    "notes": [
+      {
+        "refs": [
+          "R06",
+          "R21"
+        ],
+        "ja": "像面湾曲と非点収差はBentley・Olsonの19〜21頁を参照してください。平行光束の計算では、各方向で主光線からのずれを a + bΔz と表し、その二乗和が最小になる焦点を求めます。開口と有効光線が変わると結果も変わります。",
+        "en": "See Bentley and Olson, pp. 19–21, for field curvature and astigmatism. For collimated fans the solver fits the shift that minimizes the sum of squared separations a + bΔz from the chief ray in each direction. The result depends on the admitted rays."
+      }
+    ]
+  },
+  "lateral-color": {
+    "analysis": "magnification-chromatic-aberration",
+    "files": [
+      "evaluation/aberrations/magnification-chromatic-aberration.ts"
+    ],
+    "notes": [
+      {
+        "refs": [
+          "R06"
+        ],
+        "ja": "基準波長に対する各波長の像位置の差を視野ごとに見ます。軸上色収差との区別はBentley・Olsonの23〜24頁を参照してください。",
+        "en": "Compare image position at each wavelength with the reference wavelength for the same field. Bentley and Olson, pp. 23–24, distinguish lateral and axial color."
+      }
+    ]
+  },
+  "chromatic-focus": {
+    "analysis": "chromatic-focus",
+    "files": [
+      "src/app/ChromaticFocusPage.tsx",
+      "rust-wasm/src/focus_section.rs"
+    ],
+    "notes": [
+      {
+        "refs": [
+          "R06",
+          "R11",
+          "R13"
+        ],
+        "ja": "基準主光線の傾きを取り除いた座標で波長ごとの子午断面の強度を求めます。ピークを波長ごとに再中心化しないため、横方向のずれも残ります。",
+        "en": "The meridional intensity section follows the reference chief ray. Individual colors retain their lateral offsets because the calculation uses the same reference for every wavelength."
+      }
+    ]
+  },
+  "transverse": {
+    "analysis": "transverse-aberration",
+    "files": [
+      "evaluation/aberrations/transverse-aberration.ts"
+    ],
+    "notes": [
+      {
+        "refs": [
+          "R06"
+        ],
+        "ja": "瞳座標に対する像面上の光線のずれを描きます。ファンの読み方はBentley・Olsonの10頁、コマ収差は18頁を参照してください。",
+        "en": "The fan plots transverse image-plane displacement against pupil position. See Bentley and Olson, p. 10 for ray fans and p. 18 for coma."
+      }
+    ]
+  },
+  "integrated": {
+    "analysis": "integrated-aberration",
+    "files": [
+      "evaluation/aberrations/integrated-aberration-plot.ts"
+    ],
+    "notes": [
+      {
+        "refs": [
+          "R06"
+        ],
+        "ja": "球面収差、非点収差、歪曲、倍率色収差を同じ条件で並べます。各曲線の基準と単位は個別図に従います。Bentley・Olsonの17〜24頁が対応します。",
+        "en": "The sheet combines spherical aberration, astigmatism, distortion and lateral color. Each graph retains its own units and reference. See Bentley and Olson, pp. 17–24."
+      }
+    ]
+  },
+  "opd-fan": {
+    "analysis": "opd-fan",
+    "files": [
+      "evaluation/wavefront/wavefront.ts",
+      "src/app/WavefrontAnalysisPage.tsx"
+    ],
+    "notes": [
+      {
+        "refs": [
+          "R06",
+          "R01"
+        ],
+        "ja": "瞳の断面上で基準波面からの光路差を見ます。Bentley・Olsonの11頁を参照してください。OpTaliXとの比較では瞳座標、参照球と除去項を一致させます。",
+        "en": "The fan samples optical path difference along a pupil section. See Bentley and Olson, p. 11. Match pupil coordinates, reference sphere and removed terms for OpTaliX comparisons."
+      }
+    ]
+  },
+  "wavefront": {
+    "analysis": "opd",
+    "files": [
+      "evaluation/wavefront/wavefront.ts",
+      "evaluation/wavefront/zernike-fitting.ts"
+    ],
+    "notes": [
+      {
+        "refs": [
+          "R01",
+          "R17",
+          "R18"
+        ],
+        "ja": "OPDは参照球と除去項に依存します。Nollは円形瞳、Mahajanは輪帯瞳の基底を扱います。開口の欠けた標本に円形瞳の基底を当てはめる場合は直交性を仮定できません。番号と正規化も確認します。",
+        "en": "OPD depends on the reference sphere and removed terms. Noll treats a disk and Mahajan an annulus. A clipped sample set may lose disk orthogonality. Verify indexing and normalization."
+      },
+      {
+        "refs": [
+          "R19",
+          "R20"
+        ],
+        "ja": "波面フィットの実装は、最小二乗計算の前にOPDの大きさを揃える箇所で両書を参照しています。",
+        "en": "The wavefront fitter cites these books where it rescales OPD for the least-squares problem."
+      }
+    ]
+  },
+  "distortion": {
+    "analysis": "distortion",
+    "files": [
+      "evaluation/aberrations/distortion.ts",
+      "evaluation/aberrations/distortion-normalization.ts"
+    ],
+    "notes": [
+      {
+        "refs": [
+          "R06",
+          "R02"
+        ],
+        "ja": "実像高と理想像高の差を評価します。基準倍率と原点、投影方式を揃えてください。Bentley・Olsonの22頁に歪曲収差の定義があります。",
+        "en": "Compare actual and ideal image heights with the same reference scale, origin and projection. See Bentley and Olson, p. 22."
+      }
+    ]
+  },
+  "grid-distortion": {
+    "analysis": "distortion-grid",
+    "files": [
+      "evaluation/aberrations/distortion-normalization.ts",
+      "src/app/DistortionAnalysisPage.tsx"
+    ],
+    "notes": [
+      {
+        "refs": [
+          "R06",
+          "R02"
+        ],
+        "ja": "理想格子と実際の像点の位置を比較します。基準に含める平行移動や倍率が違うと残る歪みも変わります。",
+        "en": "Compare ideal grid nodes with traced image points. Translation and magnification absorbed by the reference affect the residual distortion."
+      }
+    ]
+  },
+  "focus-spot": {
+    "analysis": "through-focus-spot",
+    "files": [
+      "src/app/BasicAnalysisPage.tsx",
+      "rust-wasm/src/focus_analysis.rs"
+    ],
+    "notes": [
+      {
+        "refs": [
+          "R06"
+        ],
+        "ja": "像面を移動してRMS半径の最小位置を探します。Bentley・Olsonの9、15頁を参照してください。波長や基準点が変われば最小位置も変わります。",
+        "en": "Sweep the detector and locate the minimum RMS radius. See Bentley and Olson, pp. 9 and 15. Spectrum and reference point can move the minimum."
+      }
+    ]
+  },
+  "focus-mtf": {
+    "analysis": "through-focus-mtf",
+    "files": [
+      "src/app/MtfAnalysisPage.tsx",
+      "evaluation/mtf-plot.ts"
+    ],
+    "notes": [
+      {
+        "refs": [
+          "R13",
+          "R11",
+          "R03"
+        ],
+        "ja": "Hopkinsの1955年論文は焦点ずれと周波数応答を関連付けています。周波数と方向を固定してピーク位置を比較します。実装は通常の視野別MTFとは別に焦点を掃引します。",
+        "en": "Hopkins (1955) relates defocus to frequency response. Compare peaks at fixed frequency and orientation. The focus sweep has a separate calculation path from Field MTF."
+      }
+    ]
+  },
+  "image-simulation": {
+    "analysis": "image-simulation",
+    "files": [
+      "src/app/ImageSimulationPage.tsx",
+      "rust-wasm/src/image_analysis.rs"
+    ],
+    "notes": [
+      {
+        "refs": [
+          "R11",
+          "R06"
+        ],
+        "ja": "歪曲は像の幾何学的な位置、PSFはその周りへのエネルギーの広がりを表します。像面上の画素寸法を合わせてPSFを再標本化し、画像に畳み込みます。",
+        "en": "Distortion determines image position. The PSF distributes energy around it. The simulation resamples the PSF to the image pixel pitch for convolution."
+      }
+    ]
+  },
+  "ghost": {
+    "analysis": "ghost",
+    "files": [
+      "src/app/GhostPage.tsx",
+      "rust-wasm/src/ghost.rs"
+    ],
+    "notes": [
+      {
+        "refs": [
+          "R10",
+          "R07"
+        ],
+        "ja": "同じ面で反射と透過に分かれる経路を追跡します。Ansysの資料は二回反射の考え方を比較するために参照できます。co-optの高次経路や集計方法は独自の実装です。",
+        "en": "Trace reflected and transmitted paths at the same surface. The Ansys example illustrates double reflections. Higher-order tracing and aggregation are specific to co-opt."
+      }
+    ]
+  },
+  "interference": {
+    "analysis": "coherent-interferometer",
+    "files": [
+      "analysis/coherent-interferometer.ts",
+      "src/app/CoherentSignalPage.tsx"
+    ],
+    "notes": [
+      {
+        "refs": [
+          "R16"
+        ],
+        "ja": "干渉する経路の電場を位相込みで合成してから強度を求めます。位相の基準、光路差、偏光と検出面を揃えて比較します。",
+        "en": "Combine coherent path fields with phase before computing intensity. Match reference phase, optical path difference, polarization and detector plane."
+      }
+    ]
+  },
+  "sensitivity": {
+    "analysis": "sensitivity-analysis",
+    "files": [
+      "analysis/tolerance-study.ts"
+    ],
+    "notes": [
+      {
+        "refs": [
+          "R21"
+        ],
+        "ja": "第8章の差分近似に対応します。co-optでは正負の摂動点を結ぶ割線の傾きと、要件への影響の大きさを区別します。非対称の幅では公称点での中心差分とは異なります。",
+        "en": "See Ch. 8 for differencing. The slope between the two perturbed points and the normalized impact measure different quantities. Asymmetric steps give a secant off the nominal center."
+      }
+    ]
+  },
+  "tolerance": {
+    "analysis": "tolerance-analysis",
+    "files": [
+      "analysis/tolerance-study.ts"
+    ],
+    "notes": [
+      {
+        "refs": [
+          "R29"
+        ],
+        "ja": "モンテカルロ法で入力誤差の分布を出力に伝播させます。分布、幅の定義、試行数、追跡失敗の扱いを記録します。JCGMは原理の参考資料であり、規格適合の認証を示すものではありません。",
+        "en": "Propagate input distributions through Monte Carlo trials. Record distribution, width convention, trial count and failed traces. JCGM supplies the principle without implying certification."
+      }
+    ]
+  },
+  "optimization": {
+    "files": [
+      "optimization/optimizer-mvp.ts",
+      "optimization/sqp-feasibility.ts",
+      "rust-wasm/src/optimizer_loop.rs",
+      "optimization/adaptive-sqp-damping.ts",
+      "rust-shared/surface_v1/optimize.rs"
+    ],
+    "notes": [
+      {
+        "refs": [
+          "R21",
+          "R27"
+        ],
+        "ja": "KKT-SQPでは制約を線形化し、二次部分問題で有効な制約を扱います。KKTは最適性条件、SQPは反復法です。Nocedal・Wrightの12、16、18章が対応します。松居氏の論文はレンズの境界条件を比較する資料です。",
+        "en": "KKT-SQP linearizes constraints and treats active bounds in a quadratic subproblem. KKT supplies optimality conditions and SQP defines the iteration. See Nocedal and Wright, Chs. 12, 16 and 18. Matsui discusses lens-specific constraints."
+      },
+      {
+        "refs": [
+          "R21"
+        ],
+        "ja": "AL + GNは拡張ラグランジュ法とガウス・ニュートン法を組み合わせます。残差の二乗和は10章、乗数とペナルティの更新は17章に対応します。",
+        "en": "AL + GN combines an augmented Lagrangian with Gauss–Newton steps. See Ch. 10 for least squares and Ch. 17 for multipliers and penalties."
+      },
+      {
+        "refs": [
+          "R22",
+          "R23"
+        ],
+        "ja": "LMの減衰はMarquardtの論文、実際の改善量と予測量の比を使う更新則はNielsenの報告を参照してください。後者は実装コメントにも出典があります。",
+        "en": "See Marquardt for damped least squares and Nielsen for gain-ratio control. The implementation explicitly cites Nielsen for updating damping."
+      },
+      {
+        "refs": [
+          "R24"
+        ],
+        "ja": "CDは変数方向を順番に探索します。Wrightの解説は座標降下法の基礎を扱います。",
+        "en": "CD searches one coordinate at a time. Wright surveys the coordinate descent family."
+      },
+      {
+        "refs": [
+          "R25",
+          "R26"
+        ],
+        "ja": "Global ALとGlobal LMは、それぞれAL + GNとLMを局所探索に用います。一色氏らのエスケープ関数と同様に既知の解付近の評価値を上げ、別の解を探します。距離の尺度、幅と高さ、採否の条件はco-optの実装で決まります。",
+        "en": "Global AL and Global LM use AL + GN and LM respectively for local searches. As in the escape-function work of Isshiki and colleagues, a penalty discourages returning to known solutions. Scaling, widths, heights and acceptance rules are specific to co-opt."
+      },
+      {
+        "refs": [
+          "R37",
+          "R38"
+        ],
+        "ja": "自動微分では変数から光線や残差への微分を伝播します。自由曲面では収束後の交点の微分も扱います。適用できる面・変数と実行時の微分方式を確認してください。",
+        "en": "Automatic differentiation propagates derivatives from variables to rays and residuals, including implicit differentiation at converged freeform intersections. Check variable coverage and the method actually used."
+      },
+      {
+        "refs": [
+          "R28"
+        ],
+        "ja": "奥平定男氏のODEPAC解説は書誌情報を確認した関連資料です。co-optのKKT-SQPやエスケープ関数の実装に使用した記録は確認できません。",
+        "en": "Okudaira’s ODEPAC article is listed for historical context based on its bibliographic record. No implementation citation was found for co-opt’s KKT-SQP or escape function."
+      }
+    ]
+  },
+  "ray-trace": {
+    "files": [
+      "raytracing/core/ray-tracing.ts",
+      "raytracing/core/ray-paraxial.ts"
+    ],
+    "notes": [
+      {
+        "refs": [
+          "R07",
+          "R06"
+        ],
+        "ja": "近軸追跡は一次量、実光線追跡は面との交点と屈折・反射を扱います。符号規約と面の向きを確認します。",
+        "en": "Paraxial tracing gives first-order properties. Real-ray tracing computes intersections, refraction and reflection. Check signs and surface orientation."
+      }
+    ]
+  },
+  "render": {
+    "files": [
+      "optical/ray-renderer.ts",
+      "raytracing/core/versioned-trace.ts"
+    ],
+    "notes": [
+      {
+        "refs": [
+          "R07"
+        ],
+        "ja": "光路図は実際の光線の通過点を各断面に投影します。図の線の密度は光量を直接表しません。",
+        "en": "The layout projects traced ray paths into a selected section. Line density is a drawing choice."
+      }
+    ]
+  },
+  "system-data": {
+    "files": [
+      "raytracing/core/ray-paraxial.ts"
+    ],
+    "notes": [
+      {
+        "refs": [
+          "R07",
+          "R06"
+        ],
+        "ja": "焦点距離や主点などの一次量については近軸行列と符号規約を参照してください。",
+        "en": "Use the paraxial matrices and sign convention to interpret focal length and principal planes."
+      }
+    ]
+  },
+  "source-code": {
+    "files": [
+      "src/app/GlassMapPage.tsx",
+      "src/app/GlassEditor.tsx"
+    ],
+    "notes": [
+      {
+        "refs": [
+          "R43",
+          "R08"
+        ],
+        "ja": "ガラスマップの屈折率・アッベ数には指定された基準線が関係します。組込みの元データとTIE-29の分散の定義を区別し、個々の硝種の出典と波長範囲はガラスエディタで確認します。",
+        "en": "Check reference lines for refractive index and Abbe number. The database supplies catalog data and TIE-29 explains dispersion. Inspect each glass and its applicable range in the editor."
+      }
+    ]
+  },
+  "requirements": {
+    "files": [
+      "ui/editors/merit-function-editor.ts",
+      "optimization/requirement-score.ts"
+    ],
+    "notes": [
+      {
+        "refs": [
+          "R21",
+          "R27"
+        ],
+        "ja": "目標残差と重みを使う目的関数、許容範囲を守る制約、監視値を区別します。評価関数の具体的な単位と集計規則はco-optの設定に従います。",
+        "en": "Distinguish weighted target residuals, constraints and monitored values. Units and aggregation rules are specific to co-opt."
+      }
+    ]
+  },
+  "extended-editor": {
+    "files": [
+      "src/ui/components/surface-equations.ts",
+      "rust-shared/surface_v1/basis.rs",
+      "rust-shared/surface_v1/nurbs.rs"
+    ],
+    "notes": [
+      {
+        "refs": [
+          "R33",
+          "R34",
+          "R36",
+          "R17"
+        ],
+        "ja": "Forbesの2007年論文が回転対称Q面、2012年論文がQ2Dに対応します。多項式の再帰はDLMF、円形瞳上のゼルニケの正規化はNollが参考になります。",
+        "en": "Forbes (2007) describes rotational Q surfaces and Forbes (2012) the freeform Q basis. See DLMF for recurrences and Noll for disk normalization."
+      },
+      {
+        "refs": [
+          "R35",
+          "R42"
+        ],
+        "ja": "NURBSの基底、重み、有理曲面はPiegl・Tillerの2〜5章を参照してください。制御メッシュは制御点の配列です。",
+        "en": "See Piegl and Tiller, Chs. 2–5, for basis functions, weights and rational surfaces. The control mesh is the array of control points."
+      },
+      {
+        "refs": [
+          "R39",
+          "R40"
+        ],
+        "ja": "形状評価で得る傾斜・基準面からの偏差・主曲率は公称形状の量です。製造誤差の分布と歩留まりは公差解析で扱います。",
+        "en": "Slope, departure and principal curvature characterize the nominal shape. Tolerance analysis models manufacturing variation and yield."
+      },
+      {
+        "refs": [
+          "R41"
+        ],
+        "ja": "式の配置はamsmathの等号揃えに従います。TeX欄で式をコピーできます。",
+        "en": "The display follows amsmath alignment at relation signs. Use TeX to copy the equations."
+      }
+    ]
+  },
+  "settings": {
+    "files": [
+      "src/ui/components/SurfacePupil.tsx",
+      "rust-shared/surface_v1/pupil.rs",
+      "rust-shared/surface_v1/boundary.rs"
+    ],
+    "notes": [
+      {
+        "refs": [
+          "R30",
+          "R31",
+          "R32"
+        ],
+        "ja": "円形・輪帯瞳の節点と重みはPeirce、Forbes、DLMFに対応します。通過瞳の境界探索はco-opt独自の処理です。ガウス求積の設定とFFT用の直交格子は別々に指定します。",
+        "en": "See Peirce, Forbes and DLMF for pupil nodes and weights. The transmitted-boundary search is specific to co-opt. Configure the Cartesian FFT grid separately from pupil quadrature."
+      }
+    ]
+  },
+  "routes": {
+    "files": [
+      "analysis/port-routes.ts",
+      "analysis/port-routed-trace.ts"
+    ],
+    "notes": [
+      {
+        "refs": [
+          "R07",
+          "R16"
+        ],
+        "ja": "経路の接続順はプロジェクトで定義します。反射・屈折で進行方向を決め、干渉の評価には光路長と位相を保持します。",
+        "en": "The project defines the route order. Reflection and refraction determine direction. Optical path length and phase matter for interference."
+      }
+    ]
+  },
+  "broadband": {
+    "files": [
+      "analysis/broadband-spectrum.ts",
+      "analysis/broadband-sampling.ts"
+    ],
+    "notes": [
+      {
+        "refs": [
+          "R16"
+        ],
+        "ja": "干渉する電場は同一波長で重ね、スペクトルの重みに従って強度を積算します。光路差の大きい系では波長の刻みを変えて縞の収束を確認します。",
+        "en": "Combine interfering fields within each wavelength, then sum spectral intensities with weights. Refine sampling for large optical path differences."
+      }
+    ]
+  },
+  "gratings": {
+    "files": [
+      "analysis/rcwa-grating.ts",
+      "analysis/grating-response.ts"
+    ],
+    "notes": [
+      {
+        "refs": [
+          "R04",
+          "R05"
+        ],
+        "ja": "一次元RCWAのTM偏光にLiの逆因子分解を用います。金属の分散モデルはRakićらの材料フィットを参照しています。一般の球面レンズに格子パラメーターは不要です。",
+        "en": "The 1D RCWA solver uses Li’s inverse factorization for TM. The metal dispersion model cites the fits of Rakić and colleagues. Ordinary spherical lenses need no grating parameters."
+      }
+    ]
+  },
+  "detector": {
+    "files": [
+      "analysis/coherent-ray-field.ts",
+      "src/app/CoherentSignalPage.tsx"
+    ],
+    "notes": [
+      {
+        "refs": [
+          "R16"
+        ],
+        "ja": "検出面で重ね合わせる電場と、検出器が記録する強度を区別し、画素の大きさと位相基準を確認します。",
+        "en": "Distinguish the fields combined on the detector from recorded intensity. Check pixel dimensions and phase reference."
+      }
+    ]
+  },
+  "comparison": {
+    "files": [
+      "src/analysis/saved-design-wavefront.ts"
+    ],
+    "notes": [
+      {
+        "refs": [
+          "R01",
+          "R02",
+          "R03"
+        ],
+        "ja": "他製品との比較では開口、波長、視野、像面、基準球、除去項、標本化と単位を揃えます。機能名だけでは計算条件は決まりません。",
+        "en": "Match aperture, spectrum, field, image plane, reference sphere, removed terms, sampling and units across products."
+      }
+    ]
+  }
+}

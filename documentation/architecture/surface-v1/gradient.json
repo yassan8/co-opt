@@ -1,0 +1,185 @@
+{
+  "outputScales": {
+    "spotRmsUm": 1000,
+    "spotMeanSquareUm2": 1000000,
+    "centroid.x": 1,
+    "centroid.y": 1,
+    "throughput": 1
+  },
+  "steps": [
+    0.001,
+    0.0001,
+    0.00001,
+    0.000001
+  ],
+  "cases": [
+    {
+      "model": "triplet",
+      "rays": 48,
+      "variables": 64,
+      "entries": 320,
+      "acceptedByStep": [
+        320,
+        320,
+        320,
+        320
+      ],
+      "worstConsecutivePair": 0.00011102230233925612,
+      "failed": []
+    },
+    {
+      "model": "triplet",
+      "rays": 168,
+      "variables": 64,
+      "entries": 320,
+      "acceptedByStep": [
+        320,
+        320,
+        320,
+        320
+      ],
+      "worstConsecutivePair": 0.00009454088191303999,
+      "failed": []
+    },
+    {
+      "model": "triplet",
+      "rays": 288,
+      "variables": 64,
+      "entries": 320,
+      "acceptedByStep": [
+        320,
+        320,
+        320,
+        320
+      ],
+      "worstConsecutivePair": 0.00011102230233925612,
+      "failed": []
+    },
+    {
+      "model": "asymmetric",
+      "rays": 48,
+      "variables": 64,
+      "entries": 320,
+      "acceptedByStep": [
+        320,
+        320,
+        320,
+        320
+      ],
+      "worstConsecutivePair": 0.00013203535948064343,
+      "failed": []
+    },
+    {
+      "model": "asymmetric",
+      "rays": 168,
+      "variables": 64,
+      "entries": 320,
+      "acceptedByStep": [
+        320,
+        320,
+        320,
+        320
+      ],
+      "worstConsecutivePair": 0.00008168955648171105,
+      "failed": []
+    },
+    {
+      "model": "asymmetric",
+      "rays": 288,
+      "variables": 64,
+      "entries": 320,
+      "acceptedByStep": [
+        320,
+        320,
+        320,
+        320
+      ],
+      "worstConsecutivePair": 0.00005351267824714439,
+      "failed": []
+    },
+    {
+      "model": "xyz6",
+      "rays": 48,
+      "variables": 64,
+      "entries": 320,
+      "acceptedByStep": [
+        320,
+        320,
+        320,
+        320
+      ],
+      "worstConsecutivePair": 0.00014073712938690995,
+      "failed": []
+    },
+    {
+      "model": "xyz6",
+      "rays": 168,
+      "variables": 64,
+      "entries": 320,
+      "acceptedByStep": [
+        320,
+        320,
+        320,
+        320
+      ],
+      "worstConsecutivePair": 0.00013406688478075985,
+      "failed": []
+    },
+    {
+      "model": "xyz6",
+      "rays": 288,
+      "variables": 64,
+      "entries": 320,
+      "acceptedByStep": [
+        320,
+        320,
+        320,
+        320
+      ],
+      "worstConsecutivePair": 0.00013615206770654456,
+      "failed": []
+    },
+    {
+      "model": "xyz16",
+      "rays": 48,
+      "variables": 64,
+      "entries": 320,
+      "acceptedByStep": [
+        320,
+        320,
+        320,
+        320
+      ],
+      "worstConsecutivePair": 0.00036285492010673735,
+      "failed": []
+    },
+    {
+      "model": "xyz16",
+      "rays": 168,
+      "variables": 64,
+      "entries": 320,
+      "acceptedByStep": [
+        320,
+        320,
+        320,
+        320
+      ],
+      "worstConsecutivePair": 0.00020015566561245262,
+      "failed": []
+    },
+    {
+      "model": "xyz16",
+      "rays": 288,
+      "variables": 64,
+      "entries": 320,
+      "acceptedByStep": [
+        320,
+        320,
+        320,
+        320
+      ],
+      "worstConsecutivePair": 0.00022790818938107617,
+      "failed": []
+    }
+  ]
+}

@@ -4,6 +4,8 @@
 // @ts-nocheck
 import { traceRay, traceRayHitPointBatch, traceRaySpotMetricBatch, calculateSurfaceOrigins, transformPointToLocal } from '../raytracing/core/ray-tracing.ts';
 import { findStopSurfaceIndex, calculateFocalLength, calculateParaxialData } from '../raytracing/core/ray-paraxial.ts';
+import { newShape } from '../src/analysis/surface-contract.mjs';
+import { faceType } from '../src/analysis/surface-presets.mjs';
 import { spotDot, spotFieldTitle } from '../src/shared/spot-chart.ts';
 import { analysisCaption } from '../src/shared/analysis-language.ts';
 import { generateRayStartPointsForObject } from '../optical/ray-renderer.ts';
@@ -4209,7 +4211,7 @@ export function generateSurfaceOptions(opticalSystemRows) {
         // Avoid using `Object` (capital O) here because it is ambiguous and can cause false positives.
         const objTypeRaw = surfaceData?.['object type'] ?? surfaceData?.objectType ?? surfaceData?.object ?? '';
         const surfTypeRaw = surfaceData?.surfType ?? surfaceData?.['surf type'] ?? surfaceData?.type ?? '';
-        const surfaceType = (objTypeRaw || surfTypeRaw || 'Standard');
+        const surfaceType = newShape(surfaceData) ? faceType(surfaceData) : (objTypeRaw || surfTypeRaw || 'Standard');
         const blockType = String(surfaceData?.elementKind ?? surfaceData?.blockType ?? '').trim();
         const surfaceRole = String(surfaceData?.surfaceRole ?? '').trim().toLowerCase();
         const isParaxialLike = /^(paraxial|thinlens)$/i.test(blockType);
@@ -4282,7 +4284,7 @@ export function generateSurfaceOptions(opticalSystemRows) {
             displayName += ` (${surfaceType})`;
         }
         
-        if (!isParaxialLike && radius !== 'INF') {
+        if (!isParaxialLike && !newShape(surfaceData) && radius !== 'INF') {
             displayName += `, R=${radius}`;
         }
         

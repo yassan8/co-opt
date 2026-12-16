@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>視野別の通過瞳 ｜ co-opt</title>
+<style>
+/*SHARED*/
+.controls{gap:10px 26px}
+#fieldname{font-size:15px;color:var(--blue);font-weight:650}
+#finding{margin-top:12px}
+#backend button:disabled{background:#f0f3f5;color:#63737d;cursor:default}#note{padding:8px 0 2px}
+#focus{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(330px,1fr);align-items:center;gap:22px;border-block:1px solid var(--line);padding-block:9px}
+#profile{display:grid;grid-template-columns:minmax(156px,40%) 1fr;align-items:center;gap:12px}
+#chart{max-height:265px}
+svg text{font:13px "Yu Gothic UI","Meiryo",sans-serif}
+#pupil{max-width:250px;margin:auto}
+#profile p{margin-top:8px}
+#profile dl {gap:0 8px}
+#profile dd{overflow-wrap:anywhere;white-space:normal}
+#lens button{font-size:13px}
+tr[data-case] th button{border:0;border-radius:0;background:none;font-size:13px;color:#124d7b;text-decoration:underline;padding:4px 6px;min-height:26px}
+td,th{padding:5px 8px}
+#target td{font-weight:600}
+#legend{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 14px}
+#legend span{white-space:nowrap}
+#legend b{font-size:14px}
+.rowlinks{margin-top:8px}
+#placement{font-size:12px;line-height:1.7;min-height:1.7em;overflow-wrap:anywhere}
+@media(max-width:900px){#focus{grid-template-columns:1fr}#profile{max-width:530px;width:100%;margin:auto}#pupil{max-width:180px}}
+@media(max-width:480px){#profile{grid-template-columns:minmax(110px,36%) 1fr;gap:6px}#profile dl{font-size:11px;gap:0 3px}#profile dd,#profile dt{padding-block:3px}#profile span{font-size:14px}.choices{row-gap:4px}#lens{width:100%}#lens button{padding-inline:9px}}
+@media print{#focus{grid-template-columns:1.3fr 1fr}#profile{grid-template-columns:1fr 1.4fr}.controls{margin:6px 0}#profile dl{font-size:10px}.top a{display:none}#chart{max-height:200px}#pupil{max-height:155px}tr[data-case] th button{font-size:10px;min-height:16px;padding:0}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="top"><b>co-opt　/　08 検証</b><a href="index.html">← 代表視野の精度と速度</a></div>
+  <h1>像高による通過瞳の変化</h1>
+  <p class="lede" id="lead"></p>
+  <div class="controls">
+    <div class="choices" id="lens" role="group" aria-label="構成"><span>構成</span></div>
+    <div class="choices" id="grid" role="group" aria-label="リング数と方位数"><span>求積</span>
+      <button data-val="80">12 × 80</button><button data-val="52">12 × 52</button>
+    </div>
+    <div class="choices" id="backend" role="group" aria-label="時間の計算経路"><span>時間</span>
+      <button data-val="native">Native Rust</button><button data-val="wasm">Rust-WASM</button>
+    </div>
+  </div>
+  <p id="finding" aria-live="polite"></p>
+</header>
+<section>
+  <div class="section-head">
+    <h2 id="figureTitle">像高と通過率</h2>
+    <div class="choices" id="which" role="group" aria-label="比較項目">
+      <button data-val="throughput">透過率</button><button data-val="spotRmsUm">スポット</button><button data-val="waveRms">波面</button>
+    </div>
+  </div>
+  <div id="focus">
+    <figure>
+      <svg id="chart" viewBox="0 0 610 232" role="img" aria-label="像高ごとの計算値と参照値"></svg>
+      <figcaption id="legend">
+        <span><b style="color:#a65328">×</b> 固定点</span>
+        <span><b style="color:#175985">●</b> 通過瞳</span>
+        <span><b style="color:#08775e">○</b> Optiland 独立積分</span>
+      </figcaption>
+    </figure>
+    <div>
+      <div id="profile"><svg id="pupil" viewBox="-112 -112 224 224" role="img" aria-label="選択視野の通過半径"></svg>
+        <div><span id="fieldname"></span><dl id="info"></dl></div>
+      </div>
+      <p class="annotation" id="placement"></p>
+    </div>
+  </div>
+</section>
+<section>
+  <div class="section-head"><h2>視野別の比較 <small id="unit"></small></h2>
+    <span class="annotation">視野番号を押すと通過瞳が切り替わります。</span></div>
+  <div class="scroller" tabindex="0" role="region" aria-label="視野ごとの値、誤差、速度、判定">
+    <table>
+      <thead><tr><th rowspan="2">視野</th><th rowspan="2">像高 mm</th><th colspan="3" id="column"></th>
+      <th colspan="2">差（計算 − 参照）</th><th colspan="2" id="clock"></th>
+      <th colspan="2">3項目の判定</th></tr>
+      <tr><th>固定点</th><th>通過瞳</th><th>参照</th><th>固定点</th><th>通過瞳</th>
+      <th>固定点</th><th>通過瞳</th><th>固定点</th><th>通過瞳</th></tr></thead>
+      <tbody id="values"></tbody>
+    </table>
+  </div>
+  <p class="annotation" id="note"></p>
+</section>
+<section id="radial" hidden>
+  <div class="section-head"><h2>積分変数と開始角の影響</h2>
+    <span class="annotation">全構成・全視野の合格数　12 × 80点に固定</span></div>
+  <div class="scroller" tabindex="0" role="region" aria-label="積分変数と開始角による合格数">
+    <table>
+      <thead><tr><th>積分範囲</th><th>積分変数</th><th>開始角</th><th>透過率</th><th>スポット</th><th>波面</th><th>3項目すべて</th></tr></thead>
+      <tbody id="radialRows"></tbody>
+    </table>
+  </div>
+  <p class="annotation">1行目と2行目は半径²のまま積分範囲だけを変更しました。3行目は通過区間を半径で積分し、4行目はさらに開始角を等間隔の半刻みだけ変えました。軸外の設定では「半径」も試し、収束を確認してください。</p>
+</section>
+<details open><summary>検証条件と読み方</summary>
+  <ul>
+    <li>587.5618 nm、開始面 Z = −10 mm、像面固定。構成と視野を選び、絞り中心を通る主光線に入射瞳中心を合わせました。遮蔽がある設計では、呼び径が同じでも通過域は異なります。</li>
+    <li>円は指定瞳です。青で通過範囲を示し、開口で制限される外縁を面ごとに色分けしました。半径は計算した方位での値です。点の間は表示用に直線で結んでいます。別の光学系では、細い遮蔽に対して方位数や境界探索の分割数を増やして収束を確認してください。</li>
+    <li>スポットは主光線基準、波面は検出面までの光路差からピストンのみを除去。固定点は半径²で求積し、遮蔽点の寄与をゼロとします。通過瞳は各区間を半径で求積し、面積の重みを適用します。</li>
+    <li>参照値はOptiland 0.6.3で同じ処方・屈折率から主光線と通過域を別に求め、半径方向を複合Simpson則で積分しました。指定した入射瞳半径は共通です。通過境界、分割角度、求積点はそれぞれ独立に決めています。</li>
+    <li>両経路での絶対差がスポット10⁻⁶ µm、波面10⁻⁸ λ、透過率10⁻⁹以内なら合格です。透過率は0〜1の比で判定します。丸め前の数値で判定します。</li>
+    <li id="machine"></li>
+  </ul>
+</details>
+<footer>
+  <div class="filelinks"><b>検証記録</b><a href="all-fields.csv" download>全視野 CSV</a>
+    <a href="all-fields.json" download>通過域・参照値・速度 JSON</a>
+    <a href="index.html">代表視野の比較と設計例</a></div>
+  <!--FIELD_LINKS-->
+  <p class="annotation" id="sourceName"></p>
+</footer>
+</main>
+<script id="source" type="application/json">__DATA__</script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),set=(id,t)=>{$(id).textContent=t};
+const data=JSON.parse($('source').textContent);
+const states={lens:'0',grid:'80',backend:'native',which:'throughput'};
+const specs={throughput:['透過率','%',100],spotRmsUm:['スポット RMS','µm',1],waveRms:['波面 RMS','λ',1]};
+const lensNames=['広角','中間','望遠'];
+const engine=()=>states.backend==='native'?'Native Rust':'Rust-WASM';
+const num=(x,n=6)=>x.toFixed(n);
+const error=(x,k=1)=>x===0?'0':(x>0?'+':'−')+Math.abs(x*k).toExponential(2).replace('e-','e−');
+const elem=(tag,s,cls)=>{const e=document.createElement(tag);e.textContent=s;if(cls)e.className=cls;return e};
+if(data.radial){
+  const metrics=['throughput','spotRmsUm','waveRms'];
+  function addCounts(caption,variable,angle,rows,check){
+    const tr=elem('tr','');
+    const scores=metrics.map(k=>rows.filter(r=>check(r,k)).length);
+    scores.push(rows.filter(r=>metrics.every(k=>check(r,k))).length);
+    for(const text of [caption,variable,angle,...scores.map(n=>n+' / '+rows.length)])tr.append(elem('td',text));
+    $('radialRows').append(tr);
+  }
+  const standard=(mode,variable)=>addCounts(mode==='fixed'?'指定瞳・固定点':'通過瞳',variable,'0°',
+    data.rows.filter(v=>v.key===mode+'-80'),
+    (r,k)=>!r.issue&&Math.max(Math.abs(r.residual[k]),Math.abs(r.residual[k]+r.nativeDelta[k]))<=data.tolerances[k]);
+  const extra=(v,angle)=>addCounts('通過瞳',v==='radius'?'半径':'半径²',angle,
+    data.radial.records.filter(r=>r.variable===v),(r,k)=>r.within[k]);
+  standard('fixed','半径²');
+  extra('squaredRadius','0°');
+  standard('transmitted','半径');
+  extra('radius','2.25°');
+  $('radial').hidden=false;
+}
+function svg(dst,tag,attrs,s){
+  const n=document.createElementNS('http://www.w3.org/2000/svg',tag);
+  for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));
+  if(s!==undefined)n.textContent=s;
+  dst.append(n);
+  return n;
+}
+const chart=$('chart'),pupil=$('pupil');
+let selected=data.configurations[0].fieldCount;
+function chartPlot(rows){
+  chart.replaceChildren();
+  const m=states.which,[title,unit,scale]=specs[m];
+  set('figureTitle',title+'（'+unit+'）');
+  chart.setAttribute('aria-label','像高ごとの'+title+' '+unit);
+  const heights=rows.map(v=>v.b.imageYmm);
+  const maxY=Math.max(...rows.flatMap(({a,b})=>[a.value?.[m]??0,b.value[m],b.reference[m]]))*scale;
+  const minY=Math.min(...rows.flatMap(({a,b})=>[a.value?.[m]??Infinity,b.value[m],b.reference[m]]))*scale;
+  const hi=m==='throughput'?100:Math.ceil(1.05*maxY*10)/10;
+  const lo=m==='throughput'?Math.max(0,Math.min(98,Math.floor(minY-0.06*(hi-minY)))):0;
+  const left=56,right=587,top=12,bottom=176,span=Math.max(...heights)-Math.min(...heights);
+  const x=h=>left+(h-Math.min(...heights))*(right-left)/(span||1);
+  const y=v=>top+(hi-v*scale)*(bottom-top)/(hi-lo||1);
+  const axis=(x1,y1,x2,y2,stroke,sw=1)=>svg(chart,'line',{x1,y1,x2,y2,stroke,'stroke-width':sw});
+  for(let i=0;i<=4;i++){
+    const v=lo+(hi-lo)*i/4,cy=y(v/scale);
+    axis(left,cy,right,cy,'#d6e0e7');
+    svg(chart,'text',{x:left-8,y:cy+4,'text-anchor':'end'},Number(v.toFixed(2)));
+  }
+  axis(left,top,left,bottom,'#93aab8');
+  axis(left,bottom,right,bottom,'#93aab8');
+  for(const {b} of rows){
+    const cx=x(b.imageYmm);
+    if(b.field===selected)axis(cx,top,cx,bottom,'#aacde6',2);
+    axis(cx,bottom,cx,bottom+4,'#89a3b5');
+    svg(chart,'text',{x:cx,y:bottom+20,'text-anchor':'middle'},Number(num(b.imageYmm,2)));
+  }
+  svg(chart,'text',{x:(left+right)/2,y:225,'text-anchor':'middle'},'像高（mm）');
+  for(const [mode,stroke] of [['a','#a65328'],['b','#175985'],['ref','#08775e']]){
+    let d='',next='M';
+    const pts=[];
+    for(const {a,b} of rows){
+      const v=(mode==='ref'?b.reference:mode==='a'?a.value:b.value)?.[m];
+      if(v==null){next='M';continue}
+      const cx=x(b.imageYmm),cy=y(v);
+      d+=next+cx+','+cy;next='L';pts.push({cx,cy,v,b});
+    }
+    if(mode!=='ref')svg(chart,'path',{d,fill:'none',stroke,'stroke-width':mode==='a'?1.3:2,'stroke-dasharray':mode==='a'?'4 4':'none'});
+    for(const {cx,cy,v,b} of pts){
+      const marker=mode==='a'?svg(chart,'path',{d:'M'+(cx-4)+','+(cy-4)+'l8 8m-8 0l8 -8',stroke,'stroke-width':2})
+        :svg(chart,'circle',{cx,cy,r:mode==='b'?3.1:6.5,fill:mode==='b'?stroke:'none',stroke,'stroke-width':1.5});
+      svg(marker,'title',{},'F'+b.field+'　'+({a:'固定点',b:'通過瞳',ref:'Optiland'})[mode]+'　'+num(v*scale,9)+' '+unit);
+    }
+  }
+}
+function drawPupil(b){
+  pupil.replaceChildren();
+  const p=data.profiles.find(v=>v.id===b.id&&v.spokes===b.spokes);
+  const point=(az,r)=>[100*r*Math.cos(az),-100*r*Math.sin(az)];
+  const unitCircle=(r,fill,stroke)=>svg(pupil,'circle',{cx:0,cy:0,r,fill,stroke,'stroke-width':1.1});
+  const edges=p.limits.map(([a,r])=>point(a,r));
+  unitCircle(100,'#eff2f3','#8299a8');
+  if(p.rotational||!b.limits.length)unitCircle(100*p.limits[0][1],'#d6eafa','#3272a4');
+  else svg(pupil,'polygon',{points:edges.map(q=>q.join(',')).join(' '),fill:'#d6eafa',stroke:'#5c8cac','stroke-width':.85});
+  svg(pupil,'path',{d:'M-104 0H104M0 -104V104',stroke:'#809bac',fill:'none','stroke-width':.65});
+  const label=$('placement');
+  label.replaceChildren();
+  label.append('外縁　');
+  const hues=['#194c82','#ac4c17','#08705e','#784885','#78632b'];
+  const limits=b.limits.slice().sort((x,y)=>x.localeCompare(y,'en',{numeric:true}));
+  const color=id=>hues[limits.indexOf(id)%hues.length];
+  if(!limits.length)label.append('全周で指定瞳を通過');
+  for(const id of limits){
+    const key=elem('b','● '+id.toUpperCase());key.style.color=color(id);
+    label.append(key,'　');
+  }
+  if(p.rotational&&limits.length)unitCircle(100*p.limits[0][1],'none',color(limits[0]));
+  if(!p.rotational)for(const [i,[a,r,edge]] of p.limits.entries()){
+    if(!edge)continue;
+    const [cx,cy]=edges[i];
+    const dot=svg(pupil,'circle',{cx,cy,r:1.8,fill:color(edge)});
+    svg(dot,'title',{},edge+' · '+num(a*180/Math.PI,2)+'° · ρ '+num(r));
+  }
+  for(const q of b.switches??[]){
+    const [cx,cy]=point(q.angleRad,q.rho);
+    const mark=svg(pupil,'circle',{cx,cy,r:3.5,stroke:'#153445','stroke-width':1.6,fill:'white'});
+    svg(mark,'title',{},q.fromSurfaceId+' → '+q.toSurfaceId+' · ρ '+num(q.rho));
+  }
+  if(b.switches?.length)label.append('○ 面の切替');
+  svg(pupil,'path',{d:'M-3 0H3M0 -3V3',stroke:'#152f45','stroke-width':1.7,fill:'none'});
+  set('fieldname','F'+b.field+'　像高 '+num(b.imageYmm,3)+' mm');
+  pupil.setAttribute('aria-label','第'+b.field+'視野の通過瞳　通過率'+num(b.value.throughput*100,5)+'%');
+  const info=$('info');info.replaceChildren();
+  const add=(k,s)=>info.append(elem('dt',k),elem('dd',s));
+  add('通過面積率',num(b.value.throughput*100,5)+' %');
+  add('瞳中心 Y',num(p.centreYMm,3)+' mm');
+  add('指定半径',num(p.radiusMm,3)+' mm');
+  const [l,h]=p.radiusRangeMm.map(v=>num(v,3));
+  add('外側半径',(l===h?h:l+'～'+h)+' mm');
+  add('実追跡 / 積分点',b.actualTraces+' / '+(b.rings*b.spokes));
+  add('境界探索',String(b.probes)+' 回');
+}
+function show(){
+  const config=data.configurations[Number(states.lens)],m=states.which,[title,unit,scale]=specs[m],spokes=Number(states.grid);
+  for(const [id,v] of Object.entries(states))for(const b of $(id).querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.val===v));
+  for(const b of $('backend').querySelectorAll('button'))b.disabled=spokes!==80;
+  const rows=data.rows.filter(v=>v.configurationId===config.configurationId&&v.spokes===spokes&&v.mode==='transmitted')
+    .map(b=>({a:data.rows.find(v=>v.id===b.id&&v.spokes===spokes&&v.mode==='fixed'),b}));
+  const row=rows.find(v=>v.b.field===selected)??rows.at(-1);
+  selected=row.b.field;
+  const group=s=>data.summary[s+'-'+spokes];
+  const score=s=>group(s).passed+' / '+group(s).total;
+  set('finding','全構成の合格数　固定点 '+score('fixed')+'　通過瞳 '+score('transmitted')+'　｜　'+(group('transmitted').passed===group('transmitted').total?'全視野で3項目の絶対差が許容差内です。':data.rows.filter(v=>v.mode==='transmitted'&&v.spokes===spokes&&!v.within).map(v=>{const i=data.configurations.findIndex(c=>c.configurationId===v.configurationId);return (lensNames[i]??v.configurationId)+'・第'+v.field+'視野'}).join('、')+'の通過瞳で許容差を超えます。'));
+  set('unit',config.configurationName);
+  set('column',title+'（'+unit+'）');
+  set('clock',spokes===80?engine()+' 中央値 ms':'時間　未測定');
+  const body=$('values');body.replaceChildren();
+  const result=(rec)=>elem('td',rec.issue?'計算不可':rec.within?'合格':'範囲外',rec.within?'ok':'warn');
+  for(const {a,b} of rows){
+    const tr=document.createElement('tr'),th=elem('th',''),key=elem('button','F'+b.field);
+    th.scope='row';th.append(key);
+    key.setAttribute('aria-pressed',String(b.field===selected));
+    tr.dataset.case=b.id;tr.dataset.selected=String(b.field===selected);
+    tr.addEventListener('click',event=>{
+      const byKeyboard=event.detail===0;
+      selected=b.field;show();
+      if(byKeyboard)body.querySelector('[data-selected=true] button').focus({preventScroll:true});
+    });
+    tr.append(th);
+    const number=v=>v==null?'—':num(v*scale,7);
+    const clock=t=>t.clocks?num(t.clocks[states.backend].medianMs,2):'—';
+    const fields=[num(b.imageYmm,3),number(a.value?.[m]),number(b.value[m]),number(b.reference[m]),
+       a.issue?'—':error(a.residual[m],scale),error(b.residual[m],scale),clock(a),clock(b)];
+    for(const f of fields)tr.append(elem('td',f));
+    tr.append(result(a),result(b));
+    body.append(tr);
+  }
+  const missing=rows.find(r=>r.a.issue)?.a;
+  const notes=[m==='throughput'?'透過率の差はパーセントポイントで表示します。':'判定は3項目すべての丸め前の値を使います。'];
+  if(missing)notes.push('固定点の第'+missing.field+'視野は'+missing.issue.surfaceId.toUpperCase()+'で交点がなく、未計算です。');
+  if(spokes===52)notes.push('速度は12 × 80点で測定しました。');
+  set('note',notes.join(' '));
+  chartPlot(rows);drawPupil(row.b);
+}
+for(const [i,c] of data.configurations.entries()){
+  const btn=elem('button',lensNames[i]??c.configurationName);
+  btn.dataset.val=String(i);btn.title=c.configurationName;$('lens').append(btn);
+}
+for(const id of Object.keys(states))$(id).addEventListener('click',event=>{
+  const button=event.target.closest('button[data-val]');
+  if(button&&!button.disabled){states[id]=button.dataset.val;show()}
+});
+set('lead','推定ズーム設計を広角・中間・望遠の各8視野で比較しました。制限面が変わる場所と、積分点を増やしたときの差を確認できます。');
+set('machine',data.machine.cpu+'、単一CPUスレッド、FP64。12 × 80点で予熱2回と実測7回を3ブロック繰り返しました。Nativeは処方の処理と計算、WASMはNode.jsとのJSON変換も含みます。表示とファイル入出力は除きました。');
+set('sourceName',data.model+'　·　'+data.documentSha256.slice(0,12));
+show();
+</script>
+</body>
+</html>

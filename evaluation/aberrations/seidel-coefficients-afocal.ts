@@ -1,3 +1,4 @@
+import { classicalSeidelRows } from '../../raytracing/core/versioned-trace.ts';
 /**
  * Afocal System Seidel Aberration Coefficients Calculator
  * アフォーカル系の収差係数計算（Table 1の方法）
@@ -716,6 +717,7 @@ export function performAfocalParaxialTrace(opticalSystemRows, wavelength, stopIn
  * @returns {Object} Seidel coefficients in standard format
  */
 export function calculateAfocalSeidelCoefficientsIntegrated(opticalSystemRows, wavelength, stopIndex, objectRows, referenceFocalLength) {
+    opticalSystemRows = classicalSeidelRows(opticalSystemRows);
     console.log('\n🔭 ===== Afocal System Seidel Coefficients (Integrated) =====');
     
     // アフォーカル系専用の近軸追跡を実行
@@ -918,6 +920,7 @@ export function calculateAfocalSeidelCoefficientsIntegrated(opticalSystemRows, w
  * @returns {Object} Aberration coefficients for each surface and totals
  */
 export function calculateAfocalSeidelCoefficients(opticalSystemRows, wavelength, stopIndex, referenceFocalLength) {
+    opticalSystemRows = classicalSeidelRows(opticalSystemRows);
     console.log('\n🔬 ===== Afocal System Seidel Coefficients =====');
     
     // 近軸光線追跡実行

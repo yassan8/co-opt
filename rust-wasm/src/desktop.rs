@@ -403,6 +403,7 @@ impl Session {
                 r.number()?,
                 r.number()?,
             ))?,
+            "surface_v1_wasm_json" => out.put(super::surface_v1_wasm_json(r.string()?)?)?,
             "run_nonsequential_trace_wasm_json" => {
                 out.put(super::run_nonsequential_trace_wasm_json(r.string()?)?)?
             }

@@ -1,6 +1,8 @@
 import {desktopKernels, lastKernelEngine} from '../../src/desktop/ipc/kernel-runtime';
 import {glassRevision} from '../../data/glass.ts';
-import { apertureHalfSize, lensApertureShape } from '../../data/lens-aperture';
+import { newShape } from '../../src/analysis/surface-contract.mjs';
+import { intersectVersioned, packShapes, shapeRevision } from './versioned-trace.ts';
+import { apertureHalfSize, lensApertureShape, outsideCircularAperture } from '../../data/lens-aperture';
 import { usesFullPolynomial, needsFullPolynomial, polynomialAt } from '../../optical/asphere-polynomial.ts';
 import { setWindowDebugBagValue } from '../../utils/window-debug-bag.ts';
 
@@ -3425,7 +3427,7 @@ function __getHitPointPrecomputed(opticalSystemRows, targetSurfaceIndex) {
     const cached = perSystem.get(idx);
     if (cached && cached.rowsLength === effectiveSystemRows.length && cached.signature === signature && cached.surfaceData) {
       return {
-        effectiveSystemRows: cached.effectiveSystemRows,
+        effectiveSystemRows,
         surfaceData: cached.surfaceData
       };
     }
@@ -3443,7 +3445,7 @@ function __getHitPointPrecomputed(opticalSystemRows, targetSurfaceIndex) {
   }
 }
 
-function __buildRustStopSolverPackedMeta(effectiveSystemRows, surfaceData, stopSurfaceIndex, wavelengthRef) {
+function __buildRustStopSolverPackedMeta(effectiveSystemRows, surfaceData, stopSurfaceIndex, wavelengthRef, trialOrigins = false) {
   try {
     if (!Array.isArray(effectiveSystemRows) || !Array.isArray(surfaceData)) return null;
     if (__rtNeedsSurfaceTracing(effectiveSystemRows)) return null;
@@ -3469,7 +3471,7 @@ function __buildRustStopSolverPackedMeta(effectiveSystemRows, surfaceData, stopS
       const radius = Number(row?.radius);
       const isIdealThinLens = __rtIsThinLensRow(row);
       const isIdealThinLensBack = __rtIsThinLensBackRow(row);
-      const isPlaneSurface = isIdealThinLens || ((!Number.isFinite(radius) || radius === 0) && !usesFullPolynomial(row));
+      const isPlaneSurface = isIdealThinLens || ((!Number.isFinite(radius) || radius === 0) && !usesFullPolynomial(row) && !newShape(row));
       const isToricSurface = !isIdealThinLens && surfType === 'toric';
       // Toric surfaces are now supported by rust-wasm hit-point solver path.
       const isOddAsphere = !isToricSurface && surfType.includes('odd');
@@ -3491,14 +3493,17 @@ function __buildRustStopSolverPackedMeta(effectiveSystemRows, surfaceData, stopS
         ? Infinity
         : semiDiaNum;
       if (Number.isFinite(semiDia)) apertureLimit = Math.min(apertureLimit, semiDia);
-      if (i === stopSurfaceIndex || isImageSurface) apertureLimit = Infinity;
+      // Newton trials may start outside a clear aperture even for rays
+      // whose final paths transmit. Keep all surface domains intact.
+      // The separate image trace always applies the physical apertures.
+      if (trialOrigins || i === stopSurfaceIndex || isImageSurface) apertureLimit = Infinity;
 
       let flags = 0;
       if (isMirror) flags |= 1;
       if (isPlaneSurface) flags |= 2;
       if (isToricSurface) flags |= 4;
       if (isImageSurface) flags |= 8;
-      if (Number.isFinite(rectHalfW) && Number.isFinite(rectHalfH)) flags |= shape === 'elliptical' ? 16 | 512 : 16;
+      if (!trialOrigins && Number.isFinite(rectHalfW) && Number.isFinite(rectHalfH)) flags |= shape === 'elliptical' ? 16 | 512 : 16;
       if (isOddAsphere) flags |= 32;
       if (isIdealThinLens) flags |= 128;
       if (isIdealThinLensBack) flags |= 256;
@@ -3596,7 +3601,7 @@ function __buildRustStopSolverPackedMeta(effectiveSystemRows, surfaceData, stopS
     return {
       rowCount,
       rowMeta,
-      rowParams,
+      rowParams: packShapes(effectiveSystemRows, rowMeta, rowParams),
       rowOrigins,
       rowInvRots,
       rowRots
@@ -3632,7 +3637,7 @@ function packOptimizerSpotSurfaces(rows, origins, stop: number, wavelength: numb
   return { ...packed, stopOnly: !rayParaxial.hasStopMedium(rows[stop]) };
 }
 
-function __getCachedRustStopSolverPackedMeta(opticalSystemRows, stopSurfaceIndex, effectiveSystemRows, surfaceData, wavelengthRef) {
+function __getCachedRustStopSolverPackedMeta(opticalSystemRows, stopSurfaceIndex, effectiveSystemRows, surfaceData, wavelengthRef, trial = false) {
   try {
     if (!Array.isArray(opticalSystemRows) || !Array.isArray(effectiveSystemRows) || !Array.isArray(surfaceData)) return null;
     const idx = Number(stopSurfaceIndex);
@@ -3645,24 +3650,28 @@ function __getCachedRustStopSolverPackedMeta(opticalSystemRows, stopSurfaceIndex
     }
 
     const signature = __computeSurfaceOriginsSignature(effectiveSystemRows);
+    const shapes = shapeRevision(effectiveSystemRows);
     const wavelengthKey = Math.round((Number(wavelengthRef) || 0.5876) * 1e6);
-    const cacheKey = `${idx}|${wavelengthKey}`;
+    const trialOrigins = trial || opticalSystemRows.some(newShape);
+    const cacheKey = `${idx}|${wavelengthKey}|${trialOrigins}`;
     const cached = perSystem.get(cacheKey);
     if (
       cached
       && cached.rowsLength === effectiveSystemRows.length
       && cached.signature === signature
+      && cached.shapes === shapes
       && cached.packed
     ) {
       return cached.packed;
     }
 
-    const packed = __buildRustStopSolverPackedMeta(effectiveSystemRows, surfaceData, idx, wavelengthRef);
+    const packed = __buildRustStopSolverPackedMeta(effectiveSystemRows, surfaceData, idx, wavelengthRef, trialOrigins);
     if (!packed) return null;
 
     perSystem.set(cacheKey, {
       rowsLength: effectiveSystemRows.length,
       signature,
+      shapes,
       packed
     });
     return packed;
@@ -3670,6 +3679,7 @@ function __getCachedRustStopSolverPackedMeta(opticalSystemRows, stopSurfaceIndex
     return null;
   }
 }
+
 
 export function traceRay(opticalSystemRows, ray0, n0 = 1.0, debugLog = null, maxSurfaceIndex = null, options = null) {
   // During optimization / merit fast-mode, disable detailed debug logging.
@@ -3762,7 +3772,7 @@ export function traceRayHitPointBatch(opticalSystemRows, rays, n0 = 1.0, targetS
 
   // Trace the whole bundle with one native call. The lockstep path is
   // still needed for mixed wavelengths and unsupported surface features.
-  if ((desktopKernels() || options?.preferRustBundle === true) && options?.disableWasmRayTracing !== true &&
+  if (!options?.__stopOriginProbe && (desktopKernels() || options?.preferRustBundle === true) && options?.disableWasmRayTracing !== true &&
       !options?.requireForwardHit && !options?.disableLockstep && effectiveSystemRows && surfaceData &&
       list.every(r => (Number(r?.wavelength) || 0.55) === (Number(list[0]?.wavelength) || 0.55)) &&
       __getLockstepBatchIncompatReason(effectiveSystemRows, idx) === null) {
@@ -4276,7 +4286,7 @@ function __traceRayHitPointBatch_lockstep(opticalSystemRows, rays, n0, targetSur
 
     const radius = Number(row.radius);
     const isIdealThinLens = __rtIsThinLensRow(row);
-    const isPlaneSurface = isIdealThinLens || ((!Number.isFinite(radius) || radius === 0) && !usesFullPolynomial(row));
+    const isPlaneSurface = isIdealThinLens || ((!Number.isFinite(radius) || radius === 0) && !usesFullPolynomial(row) && !newShape(row));
     const apertureOnlyStop = __rtIsStopSurfaceRow(row) && !rayParaxial.hasStopMedium(row);
     const rowIsImageSurface = __rtIsImageSurfaceRow(row);
     const surfType = String(row.surfType ?? row.type ?? '').trim().toLowerCase();
@@ -4482,6 +4492,7 @@ function __traceRayHitPointBatch_lockstep(opticalSystemRows, rays, n0, targetSur
 
     let planeNormals = null;
     const localHits = (() => {
+      if (newShape(row)) return intersectVersioned(effectiveSystemRows, i, localRays, requireForwardHit);
       if (isPlaneSurface) {
         const eps = 1e-9;
         const hits = new Array(localRays.length).fill(null);
@@ -4560,7 +4571,7 @@ function __traceRayHitPointBatch_lockstep(opticalSystemRows, rays, n0, targetSur
     })();
 
     const rustNormalsFlat = (() => {
-      if (!useRustWasm || isPlaneSurface || isToricSurface || usesFullPolynomial(row)) return null;
+      if (!useRustWasm || newShape(row) || isPlaneSurface || isToricSurface || usesFullPolynomial(row)) return null;
       const rust = getRustRayTracingWasmSync();
       if (!rust) return null;
       if (!__rustBatchPointBuffer || __rustBatchPointCapacity < localHits.length) {
@@ -4611,7 +4622,7 @@ function __traceRayHitPointBatch_lockstep(opticalSystemRows, rays, n0, targetSur
       const imageTypeNorm = String(imageTypeRaw).trim().toLowerCase().replace(/[\s_-]+/g, '');
       const isImageSurface = imageTypeNorm === 'image' || imageTypeNorm.startsWith('image');
 
-      if (!isImageSurface && !isEvaluationSurface) {
+      if (!options?.__stopOriginProbe && !isImageSurface && !isEvaluationSurface) {
         const shape = lensApertureShape(row);
         const rectHalfW = shape === 'circular' ? NaN : apertureHalfSize(row, 'semiX') ?? NaN;
         const rectHalfH = shape === 'circular' ? NaN : apertureHalfSize(row, 'semiY') ?? NaN;
@@ -4644,7 +4655,7 @@ function __traceRayHitPointBatch_lockstep(opticalSystemRows, rays, n0, targetSur
           }
 
           const hitRadius = Math.sqrt(hitPoint.x * hitPoint.x + hitPoint.y * hitPoint.y);
-          if (isFinite(apertureLimit) && hitRadius > apertureLimit) {
+          if (isFinite(apertureLimit) && outsideCircularAperture(hitRadius, apertureLimit)) {
             alive[ridx] = 0;
             continue;
           }
@@ -4673,7 +4684,7 @@ function __traceRayHitPointBatch_lockstep(opticalSystemRows, rays, n0, targetSur
       }
 
       const localRay = localRays[k];
-      let normal = isPlaneSurface
+      let normal = newShape(row) ? hitPoint.localNormal : isPlaneSurface
         ? (planeNormals?.[k] || vec3(0, 0, localRay?.dir?.z > 0 ? -1 : 1))
         : (isToricSurface
           ? toricSurfaceNormal(hitPoint, toricParams)
@@ -4926,7 +4937,8 @@ export function solveRayOriginsToStopPointsWithRustMeta(
       stopSurfaceIndex,
       effectiveSystemRows,
       surfaceData,
-      wavelengthRef
+      wavelengthRef,
+      options?.trialOrigins === true
     );
     if (!packedMeta) return null;
     const {
@@ -5006,6 +5018,7 @@ export function solveRayOriginsToStopPointsWithRustMeta(
 }
 
 function __traceRayEvalBatch_wasmFull(opticalSystemRows, rays, n0, targetSurfaceIndex, options) {
+  if (opticalSystemRows.some(newShape)) return null;
   try {
     if (__rtNeedsSurfaceTracing(opticalSystemRows)) return null;
     const list = Array.isArray(rays) ? rays : [];
@@ -5494,7 +5507,7 @@ function __traceSingleRayHitPoint_rustMeta(opticalSystemRows, ray0, n0, targetSu
       const radius = Number(row?.radius);
       const isIdealThinLens = __rtIsThinLensRow(row);
       const isIdealThinLensBack = __rtIsThinLensBackRow(row);
-      const isPlaneSurface = isIdealThinLens || ((!Number.isFinite(radius) || radius === 0) && !usesFullPolynomial(row));
+      const isPlaneSurface = isIdealThinLens || ((!Number.isFinite(radius) || radius === 0) && !usesFullPolynomial(row) && !newShape(row));
       const isToricSurface = !isIdealThinLens && surfType === 'toric';
       const isOddAsphere = !isToricSurface && surfType.includes('odd');
       const isMirror = String(row?.material ?? '').trim().toUpperCase() === 'MIRROR';
@@ -5622,7 +5635,7 @@ function __traceSingleRayHitPoint_rustMeta(opticalSystemRows, ray0, n0, targetSu
       Number(ray0?.dir?.x), Number(ray0?.dir?.y), Number(ray0?.dir?.z)
     ]);
     const nStart = Number.isFinite(Number(n0)) && Number(n0) > 0 ? Number(n0) : 1.0;
-    const raw = fn(ray, targetSurfaceIndex, nStart, rowMeta, rowParams, rowOrigins, rowInvRots, rowRots, rowCount);
+    const raw = fn(ray, targetSurfaceIndex, nStart, rowMeta, packShapes(effectiveSystemRows, rowMeta, rowParams), rowOrigins, rowInvRots, rowRots, rowCount);
     if (!raw || typeof (raw as any).length !== 'number' || (raw as any).length < 5) return null;
 
     const status = Number((raw as any)[0]);
@@ -5675,7 +5688,7 @@ function sequentialFanRows(rows, target) {
   const active = rows.slice(0, target + 1);
   if (active.some((r,i) => (i !== 0 && isObjectRow(r)) || __rtIsGapRow(r) ||
       __rtIsCoordTransRow(r) || __rtIsThinLensRow(r) || __rtIsThinLensBackRow(r) ||
-      /qcon|toric|ideal|thin|freeform/i.test(String(r?.surfType ?? r?.type)) ||
+      (!newShape(r) && /qcon|toric|ideal|thin|freeform/i.test(String(r?.surfType ?? r?.type))) ||
       String(r?.material).trim().toUpperCase()==='MIRROR')) return null;
   return active;
 }
@@ -5766,7 +5779,7 @@ function __traceRayEvalBatch_rustMeta(opticalSystemRows, rays, n0, targetSurface
 
     const wavelengthRef = Number(list[0]?.wavelength) || 0.55;
     const systemHash = __computeWasmTraceBatchSystemHash(effectiveSystemRows, surfaceData, wavelengthRef);
-    const metadataCacheKey = `${rowCount}:${systemHash}`;
+    const metadataCacheKey = rowCount + ":" + systemHash + ":" + shapeRevision(effectiveSystemRows);
     const cachedMetadataCandidate = __rustTraceMetadataCache.get(metadataCacheKey) || null;
     const cachedMetadata = (
       cachedMetadataCandidate
@@ -5775,7 +5788,7 @@ function __traceRayEvalBatch_rustMeta(opticalSystemRows, rays, n0, targetSurface
       && cachedMetadataCandidate.rowCount === rowCount
     ) ? cachedMetadataCandidate : null;
     const rowMeta = cachedMetadata?.rowMeta || new Int32Array(rowCount * 4);
-    const rowParams = cachedMetadata?.rowParams || new Float64Array(rowCount * 24);
+    let rowParams = cachedMetadata?.rowParams || new Float64Array(rowCount * 24);
     const rowOrigins = cachedMetadata?.rowOrigins || new Float64Array(rowCount * 3);
     const rowRots = cachedMetadata?.rowRots || new Float64Array(rowCount * 9);
     const rowInvRots = cachedMetadata?.rowInvRots || new Float64Array(rowCount * 9);
@@ -5793,7 +5806,7 @@ function __traceRayEvalBatch_rustMeta(opticalSystemRows, rays, n0, targetSurface
       const radius = Number(row?.radius);
       const isIdealThinLens = __rtIsThinLensRow(row);
       const isIdealThinLensBack = __rtIsThinLensBackRow(row);
-      const isPlaneSurface = isIdealThinLens || ((!Number.isFinite(radius) || radius === 0) && !usesFullPolynomial(row));
+      const isPlaneSurface = isIdealThinLens || ((!Number.isFinite(radius) || radius === 0) && !usesFullPolynomial(row) && !newShape(row));
       const isToricSurface = !isIdealThinLens && surfType === 'toric';
       const isOddAsphere = !isToricSurface && surfType.includes('odd');
       if (isToricSurface) {
@@ -5919,6 +5932,7 @@ function __traceRayEvalBatch_rustMeta(opticalSystemRows, rays, n0, targetSurface
       rowInvRots[r + 8] = Number(invRot?.[2]?.[2]) || 0;
     }
 
+    if (!cachedMetadata) rowParams = packShapes(effectiveSystemRows, rowMeta, rowParams);
     let metadataHandle = Number(cachedMetadata?.handle) || 0;
     const inline = options?.__fanBounds || options?.__heightFans || options?.__astigmatismFans || options?.__collectFanPaths ||
       (desktopKernels() && rayCount <= 64 && rowCount <= 64);
@@ -6293,7 +6307,7 @@ function __traceRayEvalBatch_lockstep(opticalSystemRows, rays, n0, targetSurface
 
     const radius = Number(row.radius);
     const isIdealThinLens = __rtIsThinLensRow(row);
-    const isPlaneSurface = isIdealThinLens || ((!Number.isFinite(radius) || radius === 0) && !usesFullPolynomial(row));
+    const isPlaneSurface = isIdealThinLens || ((!Number.isFinite(radius) || radius === 0) && !usesFullPolynomial(row) && !newShape(row));
     const apertureOnlyStop = __rtIsStopSurfaceRow(row) && !rayParaxial.hasStopMedium(row);
     const rowIsImageSurface = __rtIsImageSurfaceRow(row);
     const surfType = String(row.surfType ?? row.type ?? '').trim().toLowerCase();
@@ -6468,6 +6482,7 @@ function __traceRayEvalBatch_lockstep(opticalSystemRows, rays, n0, targetSurface
 
     let planeNormals = null;
     const localHits = (() => {
+      if (newShape(row)) return intersectVersioned(effectiveSystemRows, i, localRays, requireForwardHit);
       if (isPlaneSurface) {
         const eps = 1e-9;
         const hits = new Array(localRays.length).fill(null);
@@ -6545,7 +6560,7 @@ function __traceRayEvalBatch_lockstep(opticalSystemRows, rays, n0, targetSurface
     })();
 
     const rustNormalsFlat = (() => {
-      if (!useRustWasm || isPlaneSurface || isToricSurface || usesFullPolynomial(row) || asphereMode === 'qcon') return null;
+      if (!useRustWasm || newShape(row) || isPlaneSurface || isToricSurface || usesFullPolynomial(row) || asphereMode === 'qcon') return null;
       const rust = getRustRayTracingWasmSync();
       if (!rust || typeof rust.surface_normal_aspheric_rt10_batch !== 'function') return null;
       if (!__rustBatchPointBuffer || __rustBatchPointCapacity < localHits.length) {
@@ -6632,7 +6647,7 @@ function __traceRayEvalBatch_lockstep(opticalSystemRows, rays, n0, targetSurface
             : semiDiaNum;
           if (isFinite(semiDia)) apertureLimit = Math.min(apertureLimit, semiDia);
           const hitRadius = Math.sqrt(hitPoint.x * hitPoint.x + hitPoint.y * hitPoint.y);
-          if (isFinite(apertureLimit) && hitRadius > apertureLimit) {
+          if (isFinite(apertureLimit) && outsideCircularAperture(hitRadius, apertureLimit)) {
             alive[ridx] = 0;
             rayState[ridx].status = 'aperture_block';
             continue;
@@ -6661,7 +6676,7 @@ function __traceRayEvalBatch_lockstep(opticalSystemRows, rays, n0, targetSurface
       }
 
       const localRay = localRays[k];
-      let normal = isPlaneSurface
+      let normal = newShape(row) ? hitPoint.localNormal : isPlaneSurface
         ? (planeNormals?.[k] || vec3(0, 0, localRay?.dir?.z > 0 ? -1 : 1))
         : (isToricSurface
           ? toricSurfaceNormal(hitPoint, toricParams)
@@ -7125,6 +7140,7 @@ function __traceRay_impl(opticalSystemRows, ray0, n0 = 1.0, debugLog = null, max
     // 評価面判定: maxSurfaceIndexが指定されていて、現在の面がそれと一致する場合は評価面
     // CT/Mirror変換後の座標系では aperture 判定が正しく機能しないため、評価面では aperture チェックをスキップ
     const isEvaluationSurface = (maxSurfaceIndex !== null && maxSurfaceIndex !== undefined && i === maxSurfaceIndex);
+    const probe = options?.__stopOriginProbe === true;
     
     if (isDetailedDebug && (i >= 6 || isEvaluationSurface)) {
       debugLog.push(`🔍 Surface ${i}: maxSurfaceIndex=${maxSurfaceIndex}, i=${i}, isEvaluationSurface=${isEvaluationSurface}`);
@@ -7304,7 +7320,7 @@ function __traceRay_impl(opticalSystemRows, ray0, n0 = 1.0, debugLog = null, max
       debugLog.push(`Global ray before transform: pos=(${ray.pos.x.toFixed(6)}, ${ray.pos.y.toFixed(6)}, ${ray.pos.z.toFixed(6)}), dir=(${ray.dir.x.toFixed(6)}, ${ray.dir.y.toFixed(6)}, ${ray.dir.z.toFixed(6)})`);
     }
     
-    if (isIdealThinLensFront || ((!isFinite(row.radius) || row.radius === 0) && !usesFullPolynomial(row))) {
+    if (isIdealThinLensFront || ((!isFinite(row.radius) || row.radius === 0) && !usesFullPolynomial(row) && !newShape(row))) {
       // 平面処理（Z=0平面との交点）
       const epsilon = 1e-9;
       let t;
@@ -7383,7 +7399,7 @@ function __traceRay_impl(opticalSystemRows, ray0, n0 = 1.0, debugLog = null, max
       const imageTypeRaw = row["object type"] ?? row.object ?? row.Object ?? row.type ?? '';
       const imageTypeNorm = String(imageTypeRaw).trim().toLowerCase().replace(/[\s_-]+/g, '');
       const isImageSurface = imageTypeNorm === 'image' || imageTypeNorm.startsWith('image');
-      if (!isImageSurface && !isEvaluationSurface && useRectAperture) {
+      if (!probe && !isImageSurface && !isEvaluationSurface && useRectAperture) {
         const hitX = Math.abs(hitPoint.x);
         const hitY = Math.abs(hitPoint.y);
         if (shape === 'elliptical' ? (hitX / rectHalfW) ** 2 + (hitY / rectHalfH) ** 2 > 1 : hitX > rectHalfW || hitY > rectHalfH) {
@@ -7422,7 +7438,7 @@ function __traceRay_impl(opticalSystemRows, ray0, n0 = 1.0, debugLog = null, max
           if (partialPath) return partialPath;
           return __traceReturn(null);
         }
-      } else if (!isImageSurface && !isEvaluationSurface && isFinite(apertureLimit) && hitRadius > apertureLimit) {
+      } else if (!probe && !isImageSurface && !isEvaluationSurface && isFinite(apertureLimit) && outsideCircularAperture(hitRadius, apertureLimit)) {
         if (isDetailedDebug) {
           debugLog.push(`❌ PHYSICAL APERTURE BLOCK: Ray physically blocked on PLANE Surface ${i + 1}`);
           debugLog.push(`   Hit radius: ${hitRadius.toFixed(6)}mm > Aperture limit: ${apertureLimit.toFixed(6)}mm`);
@@ -7542,7 +7558,9 @@ function __traceRay_impl(opticalSystemRows, ray0, n0 = 1.0, debugLog = null, max
       const surfTypeStr = String(row.surfType ?? row.type ?? '').trim();
       
       let intersectionParamsForDiagnostics: any = null;
-      if (surfTypeStr === 'Toric') {
+      if (newShape(row)) {
+        [hitPoint] = intersectVersioned(effectiveSystemRows, i, [localRay], requireForwardHit);
+      } else if (surfTypeStr === 'Toric') {
         // Parse radiusX: handle "INF" string and Infinity
         let radiusX_val = Infinity;
         if (row.radiusX !== undefined && row.radiusX !== null && row.radiusX !== "") {
@@ -7730,8 +7748,9 @@ function __traceRay_impl(opticalSystemRows, ray0, n0 = 1.0, debugLog = null, max
         break;
       }
       
-      // 法線ベクトル計算（トーリック面 vs 非球面）
-      if (surfTypeStr === 'Toric') {
+      if (newShape(row)) {
+        normal = hitPoint.localNormal;
+      } else if (surfTypeStr === 'Toric') {
         // Parse radiusX: handle "INF" string and Infinity
         let radiusX_val = Infinity;
         if (row.radiusX !== undefined && row.radiusX !== null && row.radiusX !== "") {
@@ -7822,7 +7841,7 @@ function __traceRay_impl(opticalSystemRows, ray0, n0 = 1.0, debugLog = null, max
       const imageTypeRaw = row["object type"] ?? row.object ?? row.Object ?? row.type ?? '';
       const imageTypeNorm = String(imageTypeRaw).trim().toLowerCase().replace(/[\s_-]+/g, '');
       const isImageSurface = imageTypeNorm === 'image' || imageTypeNorm.startsWith('image');
-      if (!isImageSurface && !isEvaluationSurface && isFinite(apertureLimit) && hitRadius > apertureLimit) {
+      if (!probe && !isImageSurface && !isEvaluationSurface && isFinite(apertureLimit) && outsideCircularAperture(hitRadius, apertureLimit)) {
         if (isDetailedDebug) {
           debugLog.push(`❌ PHYSICAL APERTURE BLOCK: Ray physically blocked on Surface ${i + 1}`);
           debugLog.push(`   Hit radius: ${hitRadius.toFixed(6)}mm > Aperture limit: ${apertureLimit.toFixed(6)}mm`);

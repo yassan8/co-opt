@@ -187,9 +187,12 @@ test('dark mode paints the contents of the workspace editors', async ({ page }) 
   if (await navigator.isVisible()) await navigator.click();
   const group = page.locator('.win-tree-group-label', { hasText: 'Workspace' });
   if ((await group.innerText()).includes('▸')) await group.click();
-  const open = (name: string) => page.locator('.win-tree-leaf').getByText(name, { exact: true }).or(
+  const open = async (name: string) => {
+    if (await navigator.isVisible()) await navigator.click();
+    return page.locator('.win-tree-leaf').getByText(name, { exact: true }).or(
     page.locator('.win-tree-leaf').filter({ hasText: new RegExp('^' + name + '$') })
   ).first().click();
+  };
   await open('Source');
   await expect(page.locator('.win-mdi-content #table-source thead').first()).toHaveCSS('background-color', 'rgb(34, 48, 67)');
   await open('Field');

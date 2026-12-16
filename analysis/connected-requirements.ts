@@ -21,7 +21,7 @@ export function connectedComponent(config:Configuration, anchor=''):Configuratio
     if(e.from===id) ids.add(e.to);
     if(e.to===id) ids.add(e.from);
   }
-  if(!anchor && ids.size!==members.size) throw Error('複数の接続があります。設計要件の Component を指定してください。');
+  if(!anchor && ids.size!==members.size) throw Error('複数の接続があります。評価・制約の Component を指定してください。');
   const links=edges.filter(e=>ids.has(e.from));
   if(new Set(links.map(e=>JSON.stringify([e.from,e.to]))).size!==links.length) throw Error('同じ光学系間に重複した接続があります。');
   const aligned=links.filter(e=>e.align).map(e=>e.to);
@@ -129,9 +129,9 @@ export function connectedEvaluation(config:Configuration,runScan:ScanEvaluator,s
       components.set(anchor,component);
     }
     const component=components.get(anchor)!;
-    if(selectedId && !component.opticalSubsystems!.some(g=>g.id===selectedId)) throw Error('設計要件が選択した接続系の外を参照しています。');
+    if(selectedId && !component.opticalSubsystems!.some(g=>g.id===selectedId)) throw Error('評価・制約が選択した接続系の外を参照しています。');
     if(row.operand==='CONNECTED_LENGTH'||row.operand==='CONNECTED_EFL') return geometryValue(component,row.operand,row.param2);
-    if(row.operand!=='FRINGE_RMS_DN' && row.operand!=='PROFILE_RMS_UM') throw Error('未対応の接続系設計要件: '+row.operand);
+    if(row.operand!=='FRINGE_RMS_DN' && row.operand!=='PROFILE_RMS_UM') throw Error('未対応の接続系評価項目: '+row.operand);
     const id=component.opticalSubsystems![0].id;
     const gap=Number(row.param2);
     if(!(gap>0) || !(component.meridionalScanSettings?.gapsUm??[10,20,30,40]).includes(gap)) throw Error('走査設定にある谷幅 (µm) を指定してください。');

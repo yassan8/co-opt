@@ -1,3 +1,4 @@
+import { classicalSeidelRows } from '../../raytracing/core/versioned-trace.ts';
 /**
  * Seidel Aberration Coefficients Calculator
  * 
@@ -153,6 +154,7 @@ function getWavelengthRange() {
  * @returns {Object} Seidel coefficients for each surface and totals
  */
 export function calculateSeidelCoefficients(opticalSystemRows, wavelength = 0.5875618, objectRows = null, options = {}) {
+    opticalSystemRows = classicalSeidelRows(opticalSystemRows);
     console.log('🔬 Calculating Seidel coefficients...');
     
     if (!opticalSystemRows || opticalSystemRows.length < 2) {

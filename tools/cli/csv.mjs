@@ -1,11 +1,4 @@
-function cell(value) {
-  if (value == null) return '';
-  if (typeof value === 'number') return String(value);
-  let s = typeof value === 'object' ? JSON.stringify(value) : String(value);
-  // Identifiers and names in a design are untrusted text when opened in a spreadsheet.
-  if (/^[\s]*[=+@-]|^[\r\t\n]/.test(s)) s = "'" + s;
-  return /[",\r\n]/.test(s) ? '"' + s.replaceAll('"', '""') + '"' : s;
-}
+import { csvCell as cell, surfaceCsv } from '../../src/analysis/surface-csv.mjs';
 
 function table(op, data) {
   let rows;
@@ -64,6 +57,11 @@ function* entries(item,pointer='') {
 export function* csvChunks(op,data) {
   if (['inspect','mtf','wavefront-rms'].includes(op)) {
     yield table(op,data);
+    return;
+  }
+  if ((op==='surface' || (['analyze','optimize'].includes(op)&&data.conditions?.requestSha256)) &&
+      (data.result?.result??data.result)?.rows?.length) {
+    yield* surfaceCsv(data);
     return;
   }
   let buffer='pointer,value\r\n';

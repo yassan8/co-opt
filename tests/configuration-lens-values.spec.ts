@@ -68,7 +68,7 @@ test('a single configuration can be renamed, saved and reopened',async({page})=>
   })).toBe(true);
   const nav=page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
   if(await nav.isVisible()) await nav.click();
-  await page.locator('.win-tree-leaf').filter({hasText:/^設計意図$/}).click();
+  await page.locator('.win-tree-leaf').filter({hasText:/^光学系編集$/}).click();
   await page.getByRole('button',{name:'構成比較',exact:true}).click();
   const row=page.locator('#config-order-list .config-order-row.active');
   await row.dblclick();
@@ -96,7 +96,7 @@ test('decimal places only format displayed lens values across editors and reload
   await page.evaluate(async configurations=>{await (window as any).__loadAllDataObjectIntoApp({configurations},{filename:'precision.json'});},system);
   const nav=page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
   if(await nav.count()) await nav.first().click();
-  await page.locator('.win-tree-leaf').filter({hasText:/^設計意図$/}).click();
+  await page.locator('.win-tree-leaf').filter({hasText:/^光学系編集$/}).click();
   const lens=page.getByRole('region',{name:'レンズデータエディタ',exact:true});
   await lens.getByLabel('選択面').selectOption('1');
   const spacing=lens.getByRole('gridcell',{name:'S1 面間隔 (mm)',exact:true});
@@ -146,7 +146,8 @@ test('GUI and console share the zoom surface, overrides, and undo history',async
   const leaf=(name:string)=>page.locator('.win-tree-leaf').filter({hasText:new RegExp('^'+name+'$')});
   const lde=page.getByRole('region',{name:'レンズデータエディタ',exact:true});
   const showLde=async()=>{
-    await leaf('設計意図').click();
+    if(await navigator.isVisible())await navigator.click();
+    await leaf('光学系編集').click();
     await page.getByRole('tab',{name:'レンズデータエディタ',exact:true}).click();
     await expect(lde).toBeVisible();
   };
@@ -168,6 +169,7 @@ test('GUI and console share the zoom surface, overrides, and undo history',async
   await expect.poll(()=>values('coef1')).toEqual([0.002,0.002]);
   await editCell(coefficient,'0.003','Tab');
   await expect.poll(()=>values('coef1')).toEqual([0.003,0.003]);
+  if(await navigator.isVisible())await navigator.click();
   await leaf('システムコンソール').click();
   const consoleInput=page.getByRole('textbox',{name:'光学コマンド入力'});
   const command=async(text:string)=>{await consoleInput.fill(text);await consoleInput.press('Enter');await expect(consoleInput).toHaveValue('');};
@@ -204,6 +206,7 @@ test('GUI and console share the zoom surface, overrides, and undo history',async
   await page.getByRole('menu').getByRole('button',{name:'名前をつけて保存…',exact:true}).click();
   await page.waitForFunction(()=>!!(window as any).savedZoom);
   const saved=await page.evaluate(()=>(window as any).savedZoom.configurations as SystemConfiguration);
+  if(await navigator.isVisible())await navigator.click();
   await leaf('システムコンソール').click();
   await command('LDE RESET THICKNESS');
   await expect.poll(()=>values('thickness')).toEqual([10,10]);

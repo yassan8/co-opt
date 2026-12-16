@@ -1,5 +1,22 @@
 import { test, expect } from '@playwright/test';
+import { createHash } from 'node:crypto';
 import { latestApi, releaseFiles, releases, checksumsFile } from '../src/distribution/release.mjs';
+
+test('the workspace tab uses the current manual logo with a content revision', async ({page,request}) => {
+  await page.goto('./',{waitUntil:'domcontentloaded'});
+  const icon = page.locator('link[rel~="icon"]');
+  await expect(icon).toHaveCount(1);
+  const url = new URL(await icon.evaluate((link:HTMLLinkElement)=>link.href));
+  expect(url.pathname).toBe(new URL('manual/co-opt-logo.svg',page.url()).pathname);
+  const response = await request.get(url.toString());
+  expect(response.headers()['content-type']).toContain('image/svg+xml');
+  const logo = await response.body();
+  expect(url.searchParams.get('v')).toBe(createHash('sha256').update(logo).digest('hex').slice(0,16));
+  await page.goto('./manual/ja/index.html');
+  const manual = await page.locator('link[rel~="icon"]').evaluate((link:HTMLLinkElement)=>link.href);
+  expect(new URL(manual).pathname).toBe(url.pathname);
+  expect(await (await request.get(manual)).body()).toEqual(logo);
+});
 
 const tag = 'v1.2.3';
 const files = [...releaseFiles(tag.slice(1)), checksumsFile];

@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "op": "traceWithJacobian",
+  "wavelengthNm": 550,
+  "nIn": 1,
+  "pupilRadiusMm": 4,
+  "originZMm": -10,
+  "detectorZMm": 60,
+  "pupilRule": {
+    "kind": "gaussDisk",
+    "version": 1,
+    "rings": 3,
+    "spokes": 16,
+    "phaseRad": 0,
+    "innerRatio": 0,
+    "domain": "entrance",
+    "normalization": "mean",
+    "illumination": "uniform"
+  },
+  "spotReference": "chief",
+  "surfaces": [
+    {
+      "surfaceId": "S1",
+      "shape": {
+        "version": 1,
+        "kind": "graph",
+        "base": {
+          "kind": "conic",
+          "c": 0.04,
+          "k": -1
+        },
+        "deformations": [
+          {
+            "id": "a",
+            "kind": "radial",
+            "terms": [
+              {
+                "p": 4,
+                "a": 0.00001
+              }
+            ]
+          }
+        ]
+      },
+      "interaction": "refract",
+      "nOut": 1.5
+    }
+  ],
+  "gradient": {
+    "mode": "adRequired",
+    "variables": [
+      "S1.base.c",
+      "S1.a.radial.4"
+    ]
+  }
+}

@@ -1,13 +1,17 @@
+import { evaluateSurfaceSpot, surfaceSpotRequest, usesSurfaceSpot } from '../../src/analysis/surface-spot.mjs';
+import { opticalWorkersEnabled } from '../../src/shared/optical-worker-mode';
+import { hasOpticalHost } from '../../src/desktop/ipc/optical-invoke';
+import { newShape } from '../../src/analysis/surface-contract.mjs';
 import { isDiagramMetric,diagrams } from '../../data/curve-operand-definitions';
 import { diagramResult,packCurve } from '../../rust-wasm/ts/requirement-curve';
 import { withExecution, type Execution } from '../../src/shared/execution';
 import { primaryTraceRows, surfaceIdentity } from '../../data/optical-subsystems';
-import { requirementBasis, requirementCardinal, requirementParaxialMetrics } from '../../raytracing/core/ray-paraxial.ts';
+import { getRefractiveIndex, requirementBasis, requirementCardinal, requirementParaxialMetrics } from '../../raytracing/core/ray-paraxial.ts';
 import {
     dimensionOperations, requirementWasm, usedRequirementKernel, rustStatistics, transverseStatistics,
     rustChiefAngle, rustMtf, rustSeidelSum, rustSpherical, rustSpotMetric, rustZernike,
 } from '../../rust-wasm/ts/requirement-kernels.ts';
-import { preloadRustRayTracingWasm } from '../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
+import { getRustRayTracingWasmSync, preloadRustRayTracingWasm } from '../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
 import { webSpotRayCount } from '../../src/shared/spot-sampling.ts';
 // Typed window reference to avoid TypeScript 'as any' syntax in compiled output
 declare global {
@@ -2722,7 +2726,7 @@ class MeritFunctionEditor {
         if (isConnectedOperand(operand.operand)) {
             const system = loadSystemConfigurations();
             const config = system.configurations.find(c=>String(c.id)===String(operand.configId || system.activeConfigId));
-            if(!config) throw Error('設計要件の構成を確認してください。');
+            if(!config) throw Error('評価・制約の構成を確認してください。');
             const { connectedEvaluation, connectedInputSignature } = await import('../../analysis/connected-requirements');
             const { scanInWorker } = await import('../../src/app/connected-scan-evaluator');
             const key = 'connected:' + connectedInputSignature(config);
@@ -4104,86 +4108,205 @@ class MeritFunctionEditor {
         }
     }
 
+    private spotConditions(operand: any, opticalSystemData: any[], options: any) {
+        const useUiDefaults = (options.useUiDefaults !== undefined) ? options.useUiDefaults : true;
+        const { source: sourceRows, object: objectRows } = this.getConfigTablesByConfigId(operand.configId, {
+            preferConfigTables: !useUiDefaults
+        });
+
+        const param1Raw = (operand.param1 !== undefined && operand.param1 !== null) ? String(operand.param1).trim() : '';
+        const wavelength = (param1Raw === '')
+            ? this.getPrimaryWavelengthFromSourceRows(sourceRows)
+            : this.getSystemWavelengthFromOperandOrPrimary(operand, sourceRows);
+
+        const param2Raw = (operand.param2 !== undefined && operand.param2 !== null) ? String(operand.param2).trim() : '';
+        const objectIndex1 = (param2Raw === '') ? 1 : Math.max(1, Math.floor(Number(param2Raw)));
+        const objectIndex0 = objectIndex1 - 1;
+
+        const param3Raw = (operand.param3 !== undefined && operand.param3 !== null) ? String(operand.param3).trim().toLowerCase() : '';
+        const metric: 'diameter' | 'rms' = (param3Raw === 'diameter' || param3Raw === 'dia') ? 'diameter' : 'rms';
+
+        const param4Raw = (operand.param4 !== undefined && operand.param4 !== null) ? String(operand.param4).trim() : '';
+        const defaultRayCount = options.pattern === 'annular' ? 101 : 501;
+        let rayCount = (param4Raw === '') ? defaultRayCount : Math.floor(Number(param4Raw));
+        if (!Number.isFinite(rayCount) || rayCount < 1) rayCount = defaultRayCount;
+
+
+        const meritFast = (typeof globalThis !== 'undefined' && w.__cooptMeritFastMode) || null;
+        if (meritFast?.enabled === true) {
+            const fastRayCount = Math.floor(Number(meritFast.spotRayCount));
+            if (Number.isFinite(fastRayCount) && fastRayCount > 0) {
+                rayCount = fastRayCount;
+            }
+        }
+
+        const param5Raw = (operand.param5 !== undefined && operand.param5 !== null) ? String(operand.param5).trim() : '';
+        let targetSurfaceNumber1: number | null = null;
+        if (param5Raw !== '') {
+            const parsed = Math.floor(Number(param5Raw));
+            if (Number.isFinite(parsed) && parsed > 0) targetSurfaceNumber1 = parsed;
+        }
+
+        const objectRow = optimizerSpotField(objectRows?.[objectIndex0], operand.configId);
+        if (!objectRow || typeof objectRow !== 'object') return null;
+
+        const imageSurfaceIndex = (() => {
+            for (let i = opticalSystemData.length - 1; i >= 0; i--) {
+                const row = opticalSystemData[i];
+                const ot = String(row?.['object type'] || row?.objectType || row?.object || '').trim().toLowerCase();
+                if (ot === 'image') return i;
+            }
+            return opticalSystemData.length - 1;
+        })();
+
+        const targetSurfaceIndex = (() => {
+            if (targetSurfaceNumber1 === null) return imageSurfaceIndex;
+            try {
+                const opts = generateSurfaceOptions(opticalSystemData);
+                const hit = Array.isArray(opts)
+                    ? opts.find((o: any) => Number(o?.value) === targetSurfaceNumber1 || Number(o?.surfaceId) === targetSurfaceNumber1)
+                    : null;
+                if (hit && Number.isInteger(hit.rowIndex) && hit.rowIndex >= 0 && hit.rowIndex < opticalSystemData.length) {
+                    return hit.rowIndex;
+                }
+            } catch (_) {}
+            const idx = targetSurfaceNumber1 - 1;
+            return (idx >= 0 && idx < opticalSystemData.length) ? idx : imageSurfaceIndex;
+        })();
+
+        const surfaceNumber1 = targetSurfaceIndex + 1;
+        const pattern: 'annular' | 'grid' = (options.pattern === 'grid' || options.pattern === 'annular') ? options.pattern : 'annular';
+        let ringCount = (options.annularRingCount !== undefined && options.annularRingCount !== null)
+            ? Math.max(1, Math.floor(Number(options.annularRingCount)))
+            : 10;
+        if (pattern === 'annular' && meritFast?.enabled === true) {
+            const fastRingCount = Math.floor(Number(meritFast.spotAnnularRingCount));
+            if (Number.isFinite(fastRingCount) && fastRingCount > 0) {
+                ringCount = Math.min(ringCount, fastRingCount);
+            }
+        }
+        return { sourceRows, objectRow, wavelength, targetSurfaceIndex, surfaceNumber1, metric, pattern, rayCount, ringCount };
+    }
+
+    // Inputs and snapshots use the same kernel as the optimizer.
+    usesSurfaceSpot(data: any[], operand: any): boolean {
+        if (!data?.length) return false;
+        if (data.some(newShape)) return true;
+        if (!['SPOT_SIZE_ANNULAR','SPOT_SIZE_RECT','SPOT_SIZE_CURRENT'].includes(operand?.operand)) return false;
+        const {object} = this.getConfigTablesByConfigId(operand.configId, {preferConfigTables:true});
+        return usesSurfaceSpot(data,object);
+    }
+
+    private surfaceSpot(operand: any, data: any[], options: any) {
+        const conditions = this.spotConditions(operand, data, options);
+        if (!conditions) throw new Error('Missing spot field');
+        const spot = evaluateSurfaceSpot(data, {...conditions, variables:options.surfaceVariables},
+            getRefractiveIndex, getRustRayTracingWasmSync());
+        const { result, backend } = spot;
+        usedRequirementKernel('surfaceSpot');
+        w.__cooptLastSpotSizeDebug = {
+            ok: true, impl: 'surface-v1', backend, operand: operand.operand, pattern: conditions.pattern,
+            wavelength: conditions.wavelength, targetSurfaceIndex: conditions.targetSurfaceIndex,
+            rayCountRequested: conditions.rayCount, rayStartsGenerated: result.pointCount,
+            hits: result.passed, blocked: result.blocked, ringCount: conditions.ringCount,
+        };
+        return spot;
+    }
+
+    // Unlike an optimizer batch, each cell in the requirements table
+    // has its own success or failure. Keep original field/wavelength order.
+    async parallelSurfaceConditions(operands: any[]): Promise<(number|string)[]|undefined> {
+        if (operands.length < 4 || !opticalWorkersEnabled() || hasOpticalHost() ||
+            navigator.hardwareConcurrency < 2 || w.__cooptDisableRequirementRustFirst === true) return;
+        const first = operands[0];
+        if (!['SPOT_SIZE_ANNULAR','SPOT_SIZE_RECT'].includes(first?.operand) ||
+            !operands.every(op => op.operand === first.operand && op.configId === first.configId)) return;
+        const data = this.getOpticalSystemDataByConfigId(first.configId);
+        if (!this.usesSurfaceSpot(data,first)) return;
+        const {OptimizerSpotPool} = await import('../../optimization/optimizer-spot-pool.ts');
+        // A single row starts a fresh set of WASM instances. Starting six
+        // concurrently can take down WebKit when a design is replaced.
+        // Long-running optimization retains its own, reusable pool.
+        const pool = new OptimizerSpotPool(new Map(), undefined, 2);
+        const release = () => pool.dispose();
+        window.addEventListener('pagehide',release,{once:true});
+        try {
+            const values: (number|string)[] = [];
+            // Bound message buffers even when the scope is every wavelength
+            // and every user-defined field. One pool lives for this row only.
+            for (let at=0; at<operands.length; at+=48) {
+                values.push(...await Promise.all(operands.slice(at,at+48).map(async (op,index)=>{
+                    try {
+                        const last = at+index===operands.length-1;
+                        return (await this.poolSurfaceSpot(op,data,pool,undefined,last)).value;
+                    } catch(error) {
+                        if ((error as any)?.diagnostic) return 'FAIL';
+                        throw error;
+                    }
+                })));
+            }
+            usedRequirementKernel('surfaceSpot');
+            return values;
+        } catch {
+            // A blocked Worker or a startup error may use the serial kernel.
+            return;
+        } finally {
+            window.removeEventListener('pagehide',release);
+            release();
+        }
+    }
+
+    private async poolSurfaceSpot(operand: any, data: any[],
+        pool: import('../../optimization/optimizer-spot-pool.ts').OptimizerSpotPool, variables?: string[], includeCounts=false) {
+        const conditions = this.spotConditions(operand, data, {
+            useUiDefaults:false, pattern:operand.operand==='SPOT_SIZE_RECT'?'grid':'annular',
+        });
+        if (!conditions) throw new Error('Missing spot field');
+        const surfaceRequest=surfaceSpotRequest(data,{...conditions,variables},getRefractiveIndex);
+        const result=await pool.submit({surfaceRequest,metric:conditions.metric,includeCounts});
+        const n=variables?.length??0,packed=n*(n+1)/2;
+        const withNormal=n>0 && n<=16 && !includeCounts && result.length===1+n+packed;
+        if ((!withNormal && result.length!==(includeCounts?4:1+n)) || !result.every(Number.isFinite))
+            throw new Error('Incomplete surface spot result');
+        if (includeCounts) {
+            w.__cooptLastSpotSizeDebug={
+                ok:true,impl:'surface-v1',backend:'rust-wasm',operand:operand.operand,reqRowId:operand.__reqRowId,
+                pattern:conditions.pattern,wavelength:conditions.wavelength,targetSurfaceIndex:conditions.targetSurfaceIndex,
+                rayCountRequested:conditions.rayCount,ringCount:conditions.ringCount,rayStartsGenerated:result[1],
+                hits:result[2],blocked:result[3],
+            };
+        }
+        return {value:result[0], gradient:variables?Array.from(result.subarray(1,1+n)):null,
+            normal:withNormal?Array.from(result.subarray(1+n)):null};
+    }
+
+    surfaceSpotGradient(operand: any, data: any[], variables: string[],
+        pool?: import('../../optimization/optimizer-spot-pool.ts').OptimizerSpotPool) {
+        if (pool && !pool.closed) return this.poolSurfaceSpot(operand,data,pool,variables);
+        const {gradient, value, normal} = this.surfaceSpot(operand, data, {
+            useUiDefaults:false, pattern:operand.operand==='SPOT_SIZE_RECT'?'grid':'annular',
+            surfaceVariables:variables,
+        });
+        return gradient ? {value,gradient,normal} : null;
+    }
+
+    surfaceFirstOrder(operand: any, data: any[]) {
+        const {source} = this.getConfigTablesByConfigId(operand.configId, {preferConfigTables:true});
+        const wavelength = this.getSystemWavelengthFromOperandOrPrimary(operand,source);
+        const axis = this.getParaxialAxisSelectionForOperand(operand,operand.operand);
+        return requirementParaxialMetrics(data,wavelength,getParaxialMeridianFromAxis(axis));
+    }
+
     async calculateSpotSizeUmAsync(operand: any, opticalSystemData: any[], options: any = {}): Promise<number> {
+        if (this.usesSurfaceSpot(opticalSystemData,operand)) {
+            await preloadRustRayTracingWasm();
+            return this.surfaceSpot(operand, opticalSystemData, options).value;
+        }
         try {
             if (!Array.isArray(opticalSystemData) || opticalSystemData.length === 0) return 1e9;
-
-            const useUiDefaults = (options.useUiDefaults !== undefined) ? options.useUiDefaults : true;
-            const { source: sourceRows, object: objectRows } = this.getConfigTablesByConfigId(operand.configId, {
-                preferConfigTables: !useUiDefaults
-            });
-
-            const param1Raw = (operand.param1 !== undefined && operand.param1 !== null) ? String(operand.param1).trim() : '';
-            const wavelength = (param1Raw === '')
-                ? this.getPrimaryWavelengthFromSourceRows(sourceRows)
-                : this.getSystemWavelengthFromOperandOrPrimary(operand, sourceRows);
-
-            const param2Raw = (operand.param2 !== undefined && operand.param2 !== null) ? String(operand.param2).trim() : '';
-            const objectIndex1 = (param2Raw === '') ? 1 : Math.max(1, Math.floor(Number(param2Raw)));
-            const objectIndex0 = objectIndex1 - 1;
-
-            const param3Raw = (operand.param3 !== undefined && operand.param3 !== null) ? String(operand.param3).trim().toLowerCase() : '';
-            const metric = (param3Raw === 'diameter' || param3Raw === 'dia') ? 'diameter' : 'rms';
-
-            const param4Raw = (operand.param4 !== undefined && operand.param4 !== null) ? String(operand.param4).trim() : '';
-            const defaultRayCount = options.pattern === 'annular' ? 101 : 501;
-            let rayCount = (param4Raw === '') ? defaultRayCount : Math.floor(Number(param4Raw));
-            if (!Number.isFinite(rayCount) || rayCount < 1) rayCount = defaultRayCount;
-
-
-            const meritFast = (typeof globalThis !== 'undefined' && w.__cooptMeritFastMode) || null;
-            if (meritFast?.enabled === true) {
-                const fastRayCount = Math.floor(Number(meritFast.spotRayCount));
-                if (Number.isFinite(fastRayCount) && fastRayCount > 0) {
-                    rayCount = fastRayCount;
-                }
-            }
-
-            const param5Raw = (operand.param5 !== undefined && operand.param5 !== null) ? String(operand.param5).trim() : '';
-            let targetSurfaceNumber1: number | null = null;
-            if (param5Raw !== '') {
-                const parsed = Math.floor(Number(param5Raw));
-                if (Number.isFinite(parsed) && parsed > 0) targetSurfaceNumber1 = parsed;
-            }
-
-            const objectRow = optimizerSpotField(objectRows?.[objectIndex0], operand.configId);
-            if (!objectRow || typeof objectRow !== 'object') return 1e9;
-
-            const imageSurfaceIndex = (() => {
-                for (let i = opticalSystemData.length - 1; i >= 0; i--) {
-                    const row = opticalSystemData[i];
-                    const ot = String(row?.['object type'] || row?.objectType || row?.object || '').trim().toLowerCase();
-                    if (ot === 'image') return i;
-                }
-                return opticalSystemData.length - 1;
-            })();
-
-            const targetSurfaceIndex = (() => {
-                if (targetSurfaceNumber1 === null) return imageSurfaceIndex;
-                try {
-                    const opts = generateSurfaceOptions(opticalSystemData);
-                    const hit = Array.isArray(opts)
-                        ? opts.find((o: any) => Number(o?.value) === targetSurfaceNumber1 || Number(o?.surfaceId) === targetSurfaceNumber1)
-                        : null;
-                    if (hit && Number.isInteger(hit.rowIndex) && hit.rowIndex >= 0 && hit.rowIndex < opticalSystemData.length) {
-                        return hit.rowIndex;
-                    }
-                } catch (_) {}
-                const idx = targetSurfaceNumber1 - 1;
-                return (idx >= 0 && idx < opticalSystemData.length) ? idx : imageSurfaceIndex;
-            })();
-
-            const surfaceNumber1 = targetSurfaceIndex + 1;
-            const pattern = (options.pattern === 'grid' || options.pattern === 'annular') ? options.pattern : 'annular';
-            let ringCount = (options.annularRingCount !== undefined && options.annularRingCount !== null)
-                ? Math.max(1, Math.floor(Number(options.annularRingCount)))
-                : 10;
-            if (pattern === 'annular' && meritFast?.enabled === true) {
-                const fastRingCount = Math.floor(Number(meritFast.spotAnnularRingCount));
-                if (Number.isFinite(fastRingCount) && fastRingCount > 0) {
-                    ringCount = Math.min(ringCount, fastRingCount);
-                }
-            }
+            const conditions = this.spotConditions(operand, opticalSystemData, options);
+            if (!conditions) return 1e9;
+            const { sourceRows, objectRow, wavelength, targetSurfaceIndex, surfaceNumber1, metric, pattern, rayCount, ringCount } = conditions;
             const exactChief = this.resolveExactChiefSpotPoint(
                 opticalSystemData,
                 objectRow,
@@ -4405,6 +4528,21 @@ class MeritFunctionEditor {
             const opticalSystemData = options.candidateRows ?? this.getOpticalSystemDataByConfigId(first?.configId);
             if (!Array.isArray(opticalSystemData) || opticalSystemData.length === 0) {
                 return rows.map(() => null);
+            }
+            if (this.usesSurfaceSpot(opticalSystemData,first)) {
+                const pool=options.spotPool;
+                if (pool && !pool.closed) {
+                    const values=await Promise.all(rows.map(operand=>this.poolSurfaceSpot(operand,opticalSystemData,pool)));
+                    return values.map(spot=>spot.value);
+                }
+                await preloadRustRayTracingWasm();
+                const values = rows.map(operand => this.surfaceSpot(operand, opticalSystemData, {
+                    pattern: String(operand.operand).trim().toUpperCase() === 'SPOT_SIZE_RECT' ? 'grid' : 'annular',
+                    useUiDefaults: false,
+                }));
+                const backend = values[0].backend;
+                options.onBatchBackend?.(backend, { backend });
+                return values.map(spot => spot.value);
             }
             const { source: sourceRows, object: objectRows } = this.getConfigTablesByConfigId(first?.configId, {
                 preferConfigTables: true,
@@ -4641,7 +4779,9 @@ class MeritFunctionEditor {
                     ? 2 * Math.sqrt(maxRadiusSquared)
                     : Math.sqrt(sumSquared / count);
             });
-        } catch (_) {
+        } catch (error) {
+            // Preserve the structured optical failure for trial rejection.
+            if ((error as any)?.diagnostic) throw error;
             return rows.map(() => null);
         }
     }
@@ -5846,6 +5986,7 @@ class MeritFunctionEditor {
     }
 
     calculateSpotSizeUm(operand: any, opticalSystemData: any[], options: any = {}): number {
+        if (this.usesSurfaceSpot(opticalSystemData,operand)) return this.surfaceSpot(operand, opticalSystemData, options).value;
         const getLastRayTraceFailureForThisEval = () => {
             try {
                 if (typeof window === 'undefined') return null;

@@ -1175,26 +1175,6 @@ function projectHitToZForFocusSearch(hit, targetZ) {
     return { x, y };
 }
 
-function calculateRMSAtZFromHitsNativeLike(fanHits, chiefHit, targetZ, meridional) {
-    const chiefAtZ = projectHitToZForFocusSearch(chiefHit, targetZ);
-    if (!chiefAtZ) return null;
-
-    const deviations = [];
-    for (const hit of fanHits) {
-        const pointAtZ = projectHitToZForFocusSearch(hit, targetZ);
-        if (!pointAtZ) continue;
-        const dev = meridional ? (pointAtZ.y - chiefAtZ.y) : (pointAtZ.x - chiefAtZ.x);
-        if (Number.isFinite(dev)) deviations.push(dev);
-    }
-
-    if (deviations.length === 0) {
-        return null;
-    }
-
-    const sumSq = deviations.reduce((sum, value) => sum + value * value, 0);
-    return Math.sqrt(sumSq / deviations.length);
-}
-
 /**
  * 指定のZ平面での横収差RMSを計算
  * @param {Array} rayFan - 光線ファンの配列 [{segments: [...], ...}, ...]
@@ -1332,7 +1312,7 @@ function calculateRMSAtZ(rayFan, chiefRay, opticalSystemRows, targetSurfaceIndex
 }
 
 /**
- * RMSが最小となるZ位置を黄金分割法とニュートン法のハイブリッドで探索
+ * 主光線からの偏差の二乗平均を最小化するZ位置を求める
  * @param {Array} rayFan - 光線ファンの配列
  * @param {Object} chiefRay - 主光線データ
  * @param {number} targetSurfaceIndex - 評価面のインデックス
@@ -1381,156 +1361,23 @@ function findBestFocusZ(rayFan, chiefRay, opticalSystemRows, targetSurfaceIndex,
         const z = focus(packed, referenceZ, meridional);
         return Number.isFinite(z) ? z : null;
     }
-    const coarseSampleCount = 201;
-    let chosen = null;
-
-    const scanCoarse = (rangeMm) => {
-        const zMinLocal = referenceZ - rangeMm;
-        const zMaxLocal = referenceZ + rangeMm;
-        const coarseSamplesLocal = [];
-        let bestZLocal = referenceZ;
-        let bestRmsLocal = Infinity;
-        let bestSampleIndex = -1;
-
-        for (let index = 0; index < coarseSampleCount; index++) {
-            const z = zMinLocal + (zMaxLocal - zMinLocal) * index / (coarseSampleCount - 1);
-            const rms = calculateRMSAtZFromHitsNativeLike(fanHits, chiefHit, z, meridional);
-            if (rms !== null) {
-                coarseSamplesLocal.push([z, rms, index]);
-                if (rms < bestRmsLocal) {
-                    bestRmsLocal = rms;
-                    bestZLocal = z;
-                    bestSampleIndex = index;
-                }
-            }
-        }
-
-        return {
-            zMinLocal,
-            zMaxLocal,
-            coarseSamplesLocal,
-            bestZLocal,
-            bestRmsLocal,
-            bestSampleIndex
-        };
-    };
-
-    const searchRanges = [1.0, 2.0, 5.0, 10.0];
-    for (const rangeMm of searchRanges) {
-        const scan = scanCoarse(rangeMm);
-        if (!Number.isFinite(scan.bestRmsLocal) || scan.coarseSamplesLocal.length < 3) {
-            continue;
-        }
-        const edgeMargin = 2;
-        const onLowerEdge = scan.bestSampleIndex >= 0 && scan.bestSampleIndex <= edgeMargin;
-        const onUpperEdge = scan.bestSampleIndex >= (coarseSampleCount - 1 - edgeMargin);
-        chosen = scan;
-        if (!onLowerEdge && !onUpperEdge) {
-            break;
-        }
+    // Match fan_best_focus when running without the Rust kernel. The
+    // separation from the chief is linear in defocus along either axis.
+    const origin = projectHitToZForFocusSearch(chiefHit, referenceZ);
+    if (!origin) return null;
+    const component = meridional ? 'y' : 'x';
+    const slope = hit => (meridional ? hit.dy : hit.dx) / hit.dz;
+    let ab = 0, bb = 0, count = 0;
+    for (const hit of fanHits) {
+        const at = projectHitToZForFocusSearch(hit, referenceZ);
+        if (!at) continue;
+        const b = slope(hit) - slope(chiefHit);
+        ab += (at[component] - origin[component]) * b;
+        bb += b * b;
+        count++;
     }
-
-    if (!chosen || !Number.isFinite(chosen.bestRmsLocal) || chosen.coarseSamplesLocal.length < 3) {
-        return null;
-    }
-
-    let zMin = chosen.zMinLocal;
-    let zMax = chosen.zMaxLocal;
-    const coarseSamples = chosen.coarseSamplesLocal;
-    const bestZ = chosen.bestZLocal;
-
-    coarseSamples.sort((left, right) => left[0] - right[0]);
-    const bestIndex = coarseSamples.findIndex(([z]) => Math.abs(z - bestZ) < 1e-12);
-    const leftIndex = Math.max(0, bestIndex >= 0 ? bestIndex - 2 : 0);
-    const rightIndex = Math.min(coarseSamples.length - 1, (bestIndex >= 0 ? bestIndex + 2 : 0));
-    zMin = coarseSamples[leftIndex][0];
-    zMax = coarseSamples[rightIndex][0];
-
-    const tolerance = 1e-3;
-    const maxIterations = 30;
-    const phi = (1 + Math.sqrt(5)) * 0.5;
-    const resphi = 2 - phi;
-
-    let a = zMin;
-    let b = zMax;
-    let x1 = a + resphi * (b - a);
-    let x2 = b - resphi * (b - a);
-    let f1 = calculateRMSAtZFromHitsNativeLike(fanHits, chiefHit, x1, meridional);
-    let f2 = calculateRMSAtZFromHitsNativeLike(fanHits, chiefHit, x2, meridional);
-    if (f1 === null || f2 === null) {
-        return null;
-    }
-
-    let iteration = 0;
-    while (iteration < maxIterations && (b - a) > tolerance) {
-        if (f1 < f2) {
-            b = x2;
-            x2 = x1;
-            f2 = f1;
-            x1 = a + resphi * (b - a);
-            f1 = calculateRMSAtZFromHitsNativeLike(fanHits, chiefHit, x1, meridional);
-            if (f1 === null) break;
-        } else {
-            a = x1;
-            x1 = x2;
-            f1 = f2;
-            x2 = b - resphi * (b - a);
-            f2 = calculateRMSAtZFromHitsNativeLike(fanHits, chiefHit, x2, meridional);
-            if (f2 === null) break;
-        }
-        iteration += 1;
-    }
-
-    // Safeguarded Newton refinement inside the bracket from golden-section search.
-    const evalRmsAt = (z) => calculateRMSAtZFromHitsNativeLike(fanHits, chiefHit, z, meridional);
-    const bracketMin = Math.min(a, b);
-    const bracketMax = Math.max(a, b);
-    let zNewton = (a + b) * 0.5;
-    let fNewton = evalRmsAt(zNewton);
-    if (!Number.isFinite(fNewton)) {
-        return zNewton;
-    }
-
-    const newtonIterations = 3;
-    for (let i = 0; i < newtonIterations; i++) {
-        const h = Math.max(1e-4, Math.min(1e-2, (bracketMax - bracketMin) * 0.25));
-        const zp = Math.min(bracketMax, zNewton + h);
-        const zm = Math.max(bracketMin, zNewton - h);
-        if (Math.abs(zp - zm) < 1e-12) break;
-
-        const fp = evalRmsAt(zp);
-        const fm = evalRmsAt(zm);
-        if (!Number.isFinite(fp) || !Number.isFinite(fm)) break;
-
-        const hEff = (zp - zm) * 0.5;
-        if (!Number.isFinite(hEff) || Math.abs(hEff) < 1e-10) break;
-        const d1 = (fp - fm) / (2 * hEff);
-        const d2 = (fp - 2 * fNewton + fm) / (hEff * hEff);
-
-        if (!Number.isFinite(d1) || !Number.isFinite(d2) || Math.abs(d2) < 1e-10) {
-            break;
-        }
-
-        let zNext = zNewton - d1 / d2;
-        if (!Number.isFinite(zNext)) break;
-        zNext = Math.min(bracketMax, Math.max(bracketMin, zNext));
-
-        const fNext = evalRmsAt(zNext);
-        if (!Number.isFinite(fNext)) break;
-        if (fNext > fNewton && Math.abs(zNext - zNewton) > 1e-6) {
-            break;
-        }
-
-        const step = Math.abs(zNext - zNewton);
-        zNewton = zNext;
-        fNewton = fNext;
-
-        if (step < 1e-6) {
-            break;
-        }
-    }
-
-    return zNewton;
+    const z = referenceZ - ab / bb;
+    return count >= 3 && bb > 1e-20 && Number.isFinite(z) ? z : null;
 }
 
 /**

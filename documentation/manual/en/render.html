@@ -1,5 +1,12 @@
 <h1>Ray layout and section views</h1>
 <!-- src/app/App.tsx, src/app/nonsequential-render-overlay.ts, src/commands/command-engine.ts -->
+<p>After zooming or panning, select <strong>Fit all</strong> or double-click the drawing to fit the visible surfaces and rays. This keeps the selected 3D orientation or section.</p>
+<h2 id="image-height">Check an image-height field</h2>
+<p>In Cooke Triplet Start, change S1 from Spherical to NURBS H with zero height correction. The outermost chief ray still passes through the centre of stop S5 and reaches 21.633 mm at the image. The Fields table keeps the Y image heights in millimetres.</p>
+<p>A rim reference indicates that the chief ray could not be aimed through the stop centre. The extra ray passes near the edge of the first clear aperture, clears every aperture and reaches the requested image height. It is excluded from the counts. Hover over the status to see which surfaces blocked rays.</p>
+<h2 id="surface-range">Inspect a lens with a distant object</h2>
+<p>For a sequential system, open Options in Render and select the first and last surfaces under Surface range. Start at S1 to omit the long object space. Choose All surfaces to restore the full range.</p>
+<p>The range applies to 3D, X–Z and Y–Z. Rays still pass through every prescribed surface, including hidden ones. The object distance, fields and evaluation results stay unchanged.</p>
 <h2 id="command-example">Command example</h2>
 <!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
 <p>Run the <a href="commands.html#singlet">singlet example</a>, then enter these lines in View → System Console.</p>

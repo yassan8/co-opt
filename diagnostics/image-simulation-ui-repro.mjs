@@ -22,7 +22,11 @@ assert.match(files.page, /scaleFieldExtentForDistortionGrid/);
 assert.match(files.page, /Math\.tan/);
 assert.match(files.page, /colorMode:\s*'true'/);
 assert.match(files.page, /buildWavelengthEntries/);
-assert.match(files.page, /distortionEntries = simulationMode === 'psf'/);
+// An image-height PSF already defines the image extent. Other PSF inputs
+// use the reference map only. Distortion and full rendering need every line.
+assert.match(files.page, /directExtent\s*=\s*simulationMode === 'psf'\s*\?\s*imageHeightPsfExtent\(objectRows, requestedSensorWidthMm, requestedSensorHeightMm\)\s*:\s*null/);
+assert.match(files.page, /distortionEntries\s*=\s*directExtent\s*\?\s*\[\]\s*:\s*simulationMode === 'psf'\s*\?\s*\[referenceEntry\]\s*:\s*wavelengthEntries/);
+assert.match(files.page, /fieldExtent\s*=\s*directExtent\s*\?\?\s*getImageSimulationPhysicalExtent\(referenceDistortion\.map\)/);
 assert.match(files.page, /normalizeDistortionMapsToReference/);
 assert.match(files.page, /local affine reference/);
 assert.match(files.page, /PSFPlotter\.wavelengthToLinearRGB/);

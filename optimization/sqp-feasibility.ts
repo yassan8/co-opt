@@ -21,6 +21,32 @@ export function boundedDifferenceStep(value: number, h: number, bounds: Bounds):
     return (value + step) - value;
 }
 
+// A derivative probe may leave the traceable set although its design
+// variables remain within their bounds. Keep every optical condition,
+// change the signed step and record the displacement actually evaluated.
+// Never change the denominator for a column on a failed probe.
+export async function probeDifference<T>(
+    x: number[], columns: number[], steps: Record<number,number>, bounds: Bounds[],
+    evaluate: (point: number[]) => Promise<T>, retryable: (error: unknown) => boolean,
+): Promise<T> {
+    let firstError: unknown;
+    for (const factor of [1,-1,0.5,-0.5,0.25,-0.25,0.125,-0.125]) {
+        const point=x.slice();
+        for (const col of columns) point[col]=x[col]+factor*steps[col];
+        if (columns.some(col => point[col]===x[col] || point[col]<(bounds[col]?.min??-Infinity)
+            || point[col]>(bounds[col]?.max??Infinity))) continue;
+        try {
+            const result=await evaluate(point);
+            for (const col of columns) steps[col]=point[col]-x[col];
+            return result;
+        } catch (error) {
+            if (!retryable(error)) throw error;
+            firstError??=error;
+        }
+    }
+    throw firstError??new Error('No finite difference step within the supplied bounds.');
+}
+
 // Compare the predicted residual vector to the one actually evaluated. A
 // norm error above 20% of the remaining residual invalidates the local model.
 export function needsSqpRelinearization(base: number[], jacobian: number[][], step: number[], actual: number[]) {
@@ -96,6 +122,7 @@ export function solveBoxSqpStep<T extends {dx: number[]}>(
 export async function restoreSqpFeasibility(
     trial: number[], jacobian: number[][] | null, scales: number[], bounds: Bounds[],
     evaluate: (x: number[]) => Promise<number[]>, exactEqualityStarts: ReadonlySet<number> = new Set(),
+    maxPasses = 12,
 ): Promise<number[] | null> {
     const clamp = (value: number, i: number) => Math.min(bounds[i]?.max ?? Infinity, Math.max(bounds[i]?.min ?? -Infinity, value));
     let point = trial.slice();
@@ -104,12 +131,12 @@ export async function restoreSqpFeasibility(
     let slopes = jacobian ?? [];
     // Aim just inside a violated bound so roundoff cannot keep a converging step outside.
     const inward = residuals.map(v => Math.min(1e-8, Math.abs(v) * 1e-6));
-    for (let pass = 0; pass < 12; pass++) {
+    for (let pass = 0; pass < maxPasses; pass++) {
         if (!residuals.length || residuals.length !== limitCount || !residuals.every(Number.isFinite)) return null;
         if (residuals.every(value => value <= 0)) return point;
         // The step may be far from where SQP calculated its Jacobian. Re-linearize locally
         // using only hard requirements, including one-sided differences at variable bounds.
-        if (pass === (jacobian ? 1 : 0) || pass === 4 || pass === 8) {
+        if (pass === (jacobian ? 1 : 0) || (pass > 0 && pass % 4 === 0)) {
             slopes = residuals.map(() => point.map(() => 0));
             for (let col = 0; col < point.length; col++) {
                 const h = 1e-5 * Math.max(1e-8, Math.abs(point[col]), scales[col]);

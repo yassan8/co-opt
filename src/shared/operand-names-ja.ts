@@ -75,7 +75,7 @@ export const operandNamesJa: Record<string,string> = {
   "SDIST": "面間距離",
   "GAP": "空気間隔",
   "THIC": "全面の厚み",
-  "REQMATH": "設計要件間の四則演算",
+  "REQMATH": "評価項目間の四則演算",
   "GMIN": "最小空気間隔",
   "GMAX": "最大空気間隔",
   "CONNECTED_LENGTH": "接続系の最長経路（mm）",

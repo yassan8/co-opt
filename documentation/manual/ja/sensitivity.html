@@ -4,7 +4,7 @@
 <!-- src/commands/command-engine.ts, src/app/analysis-menu.ts, ui/editors/merit-function-editor.ts -->
 <p><a href="commands.html#singlet">単レンズの入力例</a>を実行してから、［表示］→［システムコンソール］に次の行を入力します。</p>
 <pre><code>ANALYSIS sensitivity-analysis</code></pre>
-<p>先に有効な設計要件を登録します。画面でレンズ前面の曲率半径を選び、正負の摂動量を入力して計算します。基準値から評価量がどれだけ変わるかを確認します。</p>
+<p>先に有効な評価項目を登録します。画面でレンズ前面の曲率半径を選び、正負の摂動量を入力して計算します。基準値から評価量がどれだけ変わるかを確認します。</p>
 <h2 id="s3-3">感度解析のパラメーターを指定する</h2>
 <figure>
 <img src="../images/8799c7f9f548.png" alt="図52 感度解析のパラメーターを指定します" loading="lazy">
@@ -15,7 +15,7 @@
 <ol><li>AnalysisからSensitivity Analysisを開きます。StudyとConfigの対象を選びます。</li>
 <li>Select parameterからLens-1のFront Radius等を選び、［追加］をクリックします。</li>
 <li>−Stepと+Stepを対象パラメーターの単位で入力します。OptionsのDifference stepで実際の摂動割合を選びます。</li>
-<li>評価するRequirementsを選びRun Sensitivityを押します。</li>
+<li>評価する評価・制約を選びRun Sensitivityを押します。</li>
 </ol>
 <p>本書の実行例は単レンズのFront Radiusを摂動し、焦点距離の要件を評価しました。Add lens defaultsの値は提案であり、部品の製造公差の実測値ではありません。取引先仕様や実験で得た値へ置き換えます。</p>
 <p>−Stepと+Stepはそれぞれ非負の幅で指定します。公称値から負側、正側へ変化させます。異なる単位のパラメーターを同じ数値のStepで並べず、製造上の意味に合わせます。</p>
@@ -26,13 +26,13 @@
 <p>図53　感度解析の結果を読みます</p>
 </figcaption>
 </figure>
-<p>Nominalは公称設計の判定、Parametersは評価した項目数です。各行の影響はRequirementsの余裕に対する変化を示します。Asymmetryが大きい場合は正側と負側の応答が非対称で、線形近似が十分でない可能性があります。</p>
+<p>Nominalは公称設計の判定、Parametersは評価した項目数です。各行の影響は評価・制約の余裕に対する変化を示します。Asymmetryが大きい場合は正側と負側の応答が非対称で、線形近似が十分でない可能性があります。</p>
 <p>Contributionは二乗効果のRSSに基づく構成比です。ある項目を除外すると全体に対する割合も変わります。Disable contribution &lt; 1%は小さい寄与の設定を無効にする操作であり、その製造誤差が存在しないことを意味しません。</p>
 <p>実装の傾きは正側と負側の差を両側の摂動幅の和で割る割線です。非対称Stepについて一般的な三点の二次精度微分と同じと仮定しません。Stepを半分にして順位と値の安定性を確認します。</p>
 <h2 id="s5-21">感度解析</h2>
 <h3>Sensitivity Analysisの目的</h3>
 <p>設計変数を少し変えたときに要件がどれだけ変わるかを調べ、影響の大きいパラメータを順位付けします。OptimizeのVフラグとは独立してパラメータを選べます。Tolerance AnalysisとEngineering Studyを共有します。</p>
-<ol><li>Requirementsに評価したい条件を作ります。まず公称状態で有限のCurrentを得ます。</li>
+<ol><li>評価・制約に評価したい条件を作ります。まず公称状態で有限のCurrentを得ます。</li>
 <li>AnalysisのEngineeringからSensitivity Analysisを開き、Studyを作成または選択します。</li>
 <li>パラメータと正負の許容幅を設定し、感度計算に使うstep fractionを指定します。</li>
 <li>Sensitivityを実行し、各要件の正負の変化、derivative、normalized impact、非対称性を調べます。</li>

@@ -78,7 +78,7 @@ function Cut({data,point,brightness,primary}: {data: Result; point: FocusCut; br
         <td>{digits(l.peak[0])}</td><td>{digits(l.peak[1])}</td></tr>)}</tbody>
     </table>
     {lines.some(line => Math.abs(line.peak[0]) >= data.zUm-1e-8 || Math.abs(line.peak[1]) >= data.yUm-1e-8) &&
-      <div className="analysis-window-error">{t('Peak at limit')}</div>}
+      <div className="ca-limit" role="status" data-coopt-warning="">{t('Peak at limit')}</div>}
   </article>;
 }
 

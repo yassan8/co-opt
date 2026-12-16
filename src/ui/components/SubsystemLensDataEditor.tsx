@@ -3,6 +3,8 @@ import { usePhoneLayout } from '../../app/PhoneLayout';
 import {getAllGlassDatabases,catalogMaterialName,glassRevision,glassChange} from '../../../data/glass';
 import { apertureFieldApplies, isApertureField, lensApertureShape } from '../../../data/lens-aperture';
 import { edgeFlatWidth, setEdgeFlatWidth, supportsEdgeFlat } from '../../../data/lens-edge-flat';
+import { newShape } from '../../analysis/surface-contract.mjs';
+import {changesPrescription,confirmPrescription,editFace,faceType,setNativeType,specialAvailable,typeList,typeLabel} from './SurfaceTypes';
 import { useId, useMemo, useSyncExternalStore, useState, type ReactNode } from 'react';
 import { displaySurfaceNumber, lensSurface, opticalSubsystems, prescriptionPoseFields, prescriptionValue, subsystemSurfaces, type OpticalSubsystem, type PrescriptionField } from '../../../data/optical-subsystems';
 import { subsystemGeometry } from '../../../data/subsystem-geometry';
@@ -20,7 +22,6 @@ type Props = {
   changeRows: (fn: (rows: Configuration['opticalSystem'], group: Extract<OpticalSubsystem,{source:'rows'}>) => void) => boolean;
   changePrescription: (changes: {id:number; field:PrescriptionField; value:string}[]) => void;
 };
-const nativeTypes = ['Spherical','Toric','Aspheric even','Aspheric odd','Qcon','Coord Break'];
 const routeTypes: Record<string,string> = {
   S: 'Spherical', SD: 'Spherical', SM: 'Spherical mirror', SDM: 'Spherical mirror',
   A: 'Toric', AD: 'Toric', AM: 'Toric mirror', ADM: 'Toric mirror',
@@ -182,7 +183,11 @@ export function SubsystemLensDataEditor({config,group,changeRows,changePrescript
       value, display:objectTypeLabel(value), choiceLabel:objectTypeLabel,
       choices:[...new Set(['','Stop',value])], readOnly:i===0||i===rows.length-1,
     };
-    if(k==='surfType')return {value:value||'Spherical',display:uiText(value||'Spherical'),choices:[...new Set([...nativeTypes,value||'Spherical'])]};
+    if(k==='surfType'){
+      const name=faceType(r);
+      return {value:name,display:typeLabel(name),choices:typeList(r,specialAvailable(group,i)),choiceLabel:typeLabel};
+    }
+    if(k==='radius'&&newShape(r))return {value:'',display:'—',readOnly:true};
     const options:Record<string,string[]>={interaction:['transmit','reflect'],opticalRole:['surface','slit','sample'],apertureShape:['circular','elliptical','rectangular','square']};
     if(options[k]){const v=k==='apertureShape'?lensApertureShape(r):value||options[k][0];return {value:v,display:uiText(v),choices:options[k],choiceLabel:uiText,readOnly:k==='apertureShape' && r.opticalRole==='slit'};}
     if (k === 'edgeFlatWidthMm') {
@@ -211,7 +216,7 @@ export function SubsystemLensDataEditor({config,group,changeRows,changePrescript
     return {...cell,scopeLabel:valueScopeLabel(r,field),address:{config,group,row:r,field},
       readOnly:!!config.metadata?.locked || cellControl(r,field)?.mode==='S'};
   }), xyz(pose && origins?.[i] ? geometry.rowFrame(origins[i]).premultiply(pose).elements.slice(12,15) : [])]);
-  const flipReason = config.metadata?.locked ? 'This configuration is locked.'
+  const flipReason = rows.some(newShape) ? 'Lens flip is unavailable for freeform surfaces.' : config.metadata?.locked ? 'This configuration is locked.'
     : selectable.length < 2 ? 'Lens flip requires two or more surfaces between object and image.' : '';
   return <><div className="di-lens-body">{contextControls}
     {phone && <div className="di-row-tools phone-sheet-tools"><button type="button" onClick={()=>setFull(false)}>{uiText('Compact columns')}</button></div>}
@@ -232,7 +237,22 @@ export function SubsystemLensDataEditor({config,group,changeRows,changePrescript
       });
       if(moved){selectRow(identities,from);setSelection(null);setFlip(null);}
     }}
-    apply={edits=>changeRows(draft=>{for(const {r,c,value} of edits){
+    apply={edits=>{
+      const convert=edits.find(e=>columns[e.c][0]==='surfType'&&changesPrescription(rows[e.r],e.value));
+      if (convert) {
+        if(edits.length!==1)throw new Error(uiText('Select one surface.'));
+        const {r,value}=convert;
+        const initial=faceType(rows[r]);
+        confirmPrescription(rows[r],value,()=>{
+          if (changeRows((draft,owner)=>{
+            if (!draft[r] || surfaceIdentity(draft[r])!==identities[r] || faceType(draft[r])!==initial)
+              throw Error(uiText('The configuration changed. Select the surface again.'));
+            editFace(owner,config,r,value);
+          })) selectRow(identities,r);
+        });
+        return;
+      }
+      return changeRows(draft=>{for(const {r,c,value} of edits){
       const column=columns[c][0];
       const k=column, row=draft[r];
       if (k === 'edgeFlatWidthMm') {
@@ -244,19 +264,19 @@ export function SubsystemLensDataEditor({config,group,changeRows,changePrescript
         continue;
       }
       if(k==='object type'&&value==='Stop')for(const other of draft)if(other['object type']==='Stop')other['object type']='';
-      row[k]=['object type','surfType','material','comment','interaction','apertureShape','opticalRole'].includes(k)||value==='INF'||value===''?value:Number(value);
+      if(k==='surfType'){
+        setNativeType(row,value);
+        continue;
+      }
+      row[k]=['object type','material','comment','interaction','apertureShape','opticalRole'].includes(k)||value==='INF'||value===''?value:Number(value);
       if(k==='apertureShape') {
         if (row._apertureShape) row._apertureShape=value;
         if (value==='circular') { delete row.semiX; delete row.semiY; }
       }
       if(k==='semidia') delete row.__cooptActualSemidia;
-      if(k==='surfType' && value==='Coord Break'){
-        row.decenterX??=row.parameters?.decenterX??0;
-        row.order??=0;
-        row.__cooptGapThickness??=row.thickness??0;
-      }
       if(row.surfType==='Toric'&&(k==='radius'||k==='radiusY'))row.radius=row.radiusY=row[k];
-    }})}/>
+    }});
+    }}/>
     </div>
     <div className="di-row-tools di-surface-actions" role="group" aria-label={uiText('Surface operations')}>
       <button type="button" disabled={config.metadata?.locked} onClick={()=>insert(Math.max(0,rows.length-1))}>{uiText('Add surface')}</button>

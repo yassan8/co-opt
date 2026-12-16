@@ -421,7 +421,7 @@ function createIntegratedPlot(target, longitudinalData, astigmatismData, distort
         });
     }
     
-    const sheet = aberrationSheet({summary: traces, transverse: options.transverse, objectRows,
+    const sheet = aberrationSheet({summary: traces, transverse: options.transverse, objectRows, missingDistortionScale:options.missingDistortionScale,
         fieldAxis: fieldAxisLabel.axisTitle, configName: options.configName});
     chartApi.render(containerElement, sheet.traces, sheet.layout);
 

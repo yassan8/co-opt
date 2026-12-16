@@ -31,7 +31,7 @@ for (const initiallyOpen of [false, true]) {
     const render = page.locator('iframe[data-coopt-window="render"]');
     if (initiallyOpen) {
       await top.getByRole('button', { name: '表示', exact: true }).click();
-      await page.getByRole('menu').getByRole('button', { name: '光学配置', exact: true }).click();
+      await page.getByRole('menu').getByRole('button', { name: '光路図', exact: true }).click();
       const layout = (await (await render.elementHandle())!.contentFrame())!;
       await layout.waitForFunction(() => typeof (window as any).__cooptRenderWindowRedraw === 'function');
       await layout.evaluate(() => {
@@ -87,10 +87,11 @@ for (const initiallyOpen of [false, true]) {
     } else {
       expect(compute.adJacobianCalls).toBeGreaterThan(0);
       expect(compute.adFallbacks).toBe(0);
-      expect(compute.adSpotRows).toBeGreaterThan(0);
-      expect(compute.fdSpotRows).toBeGreaterThan(0);
-      expect(compute.mixedJacobians).toBeGreaterThan(0);
-      expect(compute.adSpotRows + compute.fdSpotRows).toBe(compute.adJacobianCalls * 24);
+      // All 8 fields × 3 wavelengths now reach their stop targets in the shared
+      // Cooke trace. Off-target fallback has its own test in spot-jacobian.test.mjs.
+      expect(compute.fdSpotRows).toBe(0);
+      expect(compute.mixedJacobians).toBe(0);
+      expect(compute.adSpotRows).toBe(compute.adJacobianCalls * 24);
       const score = Number((await frame.locator('body').innerText()).match(/評価値\s*([0-9.]+)/)?.[1]);
       const saved = await exportProject(page);
       expect(saved.configurations.optimizationRules.runSettings.autoDiff).toBe(true);

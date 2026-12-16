@@ -38,7 +38,7 @@ const steps = {
     path:z.string().startsWith('/'), value:z.unknown().optional() })).min(1).max(1000) },
   operand:{ name:text, parameters:dict.optional(), configurationId:id },
   compute:{ name:text, parameters:dict.optional(), configurationId:id },
-  analyze, optimize:{ options }, save:{}, view:{ name:view },
+  analyze:{...analyze,surfaceV1:dict.optional()}, optimize:{ options, surfaceV1:dict.optional() }, save:{}, view:{ name:view },
   controls:{}, read:{ images:z.boolean().optional() }, set:{ target, value }, click:{ target },
   key:{ target, key:text, modifiers:dict.optional() },
   pointer:{ target, event:z.enum(['pointerdown','pointermove','pointerup','pointercancel']),properties:dict.optional() },
@@ -55,15 +55,15 @@ export const localOperations = Object.freeze({
   },
   analyze:{
     tool:'coopt_analyze', label:'解析', workspace:true,
-    conditions:z.strictObject({ ...analyze,configurationId:id,pupilGrid:grid(ANALYSIS_PUPIL_SAMPLING_OPTIONS).optional(),detail,pick,timeoutMs }),
+    conditions:z.strictObject({ ...analyze,surfaceV1:dict.optional(),configurationId:id,pupilGrid:grid(ANALYSIS_PUPIL_SAMPLING_OPTIONS).optional(),detail,pick,timeoutMs }),
     example:{ conditions:{ name:'psf',pupilGrid:32 } },
-    description:'Run a full analysis from a saved lens in an isolated offline Web session. Use the menu ID from coopt_catalog. Use pick for a specific raw value.',
+    description:'Run a full analysis from a saved lens in an isolated offline Web session. Use the menu ID from coopt_catalog. Use surfaceV1 with spot-diagram or opd for a full v1 calculation.',
   },
   optimize:{
     tool:'coopt_optimize', label:'最適化', workspace:true,
-    conditions:z.strictObject({ ...optimizer,configurationId:id,includeModel:z.boolean().optional(),detail,pick,timeoutMs }),
+    conditions:z.strictObject({ ...optimizer,surfaceV1:dict.optional(),configurationId:id,includeModel:z.boolean().optional(),detail,pick,timeoutMs }),
     example:{ conditions:{ method:'kkt-sqp',maxIterations:10,grid:32,autoDiff:true } },
-    description:'Optimize a disposable copy of a saved lens using its variables and requirements. includeModel returns the updated design. Never writes the input.',
+    description:'Optimize a disposable copy of a saved lens using its variables and requirements. includeModel returns the updated design. A surfaceV1 request returns a separate KKT-SQP candidate. Never writes the input.',
   },
   workflow:{
     tool:'coopt_workflow',label:'一連の操作',workspace:true,
@@ -88,6 +88,10 @@ export function describeInput(input) {
 }
 
 export const toolConditions={
+  // Leave defaults to runLocal. The surface path always returns full data.
+  analyze:localOperations.analyze.conditions.extend({detail:detail.removeDefault().optional()}),
+  optimize:localOperations.optimize.conditions.extend({detail:detail.removeDefault().optional()}),
+  surface:z.looseObject({op:savedOperations.surface.conditions.shape.op}).describe('See coopt_catalog with conditions.step=surface.'),
   calculate:z.strictObject({name:calculatorNames,configurationId:id,parameters:dict.optional()
     .describe('See coopt_catalog with conditions.calculator for the exact parameters.')}),
   workflow:localOperations.workflow.conditions.extend({

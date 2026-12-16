@@ -1,3 +1,4 @@
+import { storageGetItem } from '../../utils/local-storage-gateway.ts';
 import { useSyncExternalStore } from 'react';
 import { COMMAND_MODEL_EVENT, readCommandDocument } from './browser-command-host.ts';
 import { newLensDocument } from './command-engine.ts';
@@ -16,7 +17,7 @@ const getSnapshot = () => {
 export function refreshCommandSnapshot() {
   try {
     const next = readCommandDocument();
-    signature = localStorage.getItem('systemConfigurations');
+    signature = storageGetItem('systemConfigurations');
     if (JSON.stringify(snapshot) !== JSON.stringify(next)) {
       snapshot = next;
       listeners.forEach(listener => listener());
@@ -36,7 +37,7 @@ function subscribe(listener: () => void) {
     window.addEventListener('storage', onStorage);
     // Some legacy editors persist asynchronously without a same-window event.
     const timer = window.setInterval(() => {
-      if (localStorage.getItem('systemConfigurations') !== signature) refreshCommandSnapshot();
+      if (storageGetItem('systemConfigurations') !== signature) refreshCommandSnapshot();
     }, 1200);
     stopWatching = () => {
       clearInterval(timer);

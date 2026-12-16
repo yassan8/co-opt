@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { storageGetItem } from '../utils/local-storage-gateway.ts';
 import { diagramMetrics } from '../data/curve-operand-definitions';
 import { optimizerCompute, reportOptimizerCompute } from './compute-report.ts';
 import { currentExecution } from '../src/shared/execution';
@@ -16,6 +17,8 @@ import { currentExecution } from '../src/shared/execution';
  */
 
 import { iterations, factors, updateColumns, rustBoxStep } from './optimizer-control.ts';
+import { newShape } from '../src/analysis/surface-contract.mjs';
+import { usesSurfaceSpot } from '../src/analysis/surface-spot.mjs';
 import { primaryTraceRows, surfaceIdentity } from '../data/optical-subsystems';
 import { resolvePickups } from '../data/lens-cell-controls';
 import {
@@ -50,9 +53,11 @@ import {
 } from '../rust-wasm/ts/optimization/optimizer-wasm-bridge.ts';
 import { hasOpticalHost } from '../src/desktop/ipc/optical-invoke.ts';
 import { rustScore, primaryMetricKeys, dimensionOperations } from '../rust-wasm/ts/requirement-kernels.ts';
-import { OptimizerSpotPool } from './optimizer-spot-pool.ts';
+import { OptimizerSpotPool, rejectedSpotTrial } from './optimizer-spot-pool.ts';
 import { spotJacobian } from './spot-jacobian.ts';
+import { curvatureStart } from './sqp-curvature-start.ts';
 import { runOptimizerSpotKernel } from '../src/desktop/ipc/client.ts';
+import { nativeSurfaceSpots } from '../src/desktop/ipc/surface-spots.ts';
 import { opticalWorkersEnabled } from '../src/shared/optical-worker-mode.ts';
 import { evaluateOptimizerCandidates, evaluateOptimizerCandidatesMultiScenario, runMtfBatchViaWasm, runMtfBatchViaWasmWorkerPool, runNativeOptimizerMtfBatch, runOptimizerStep, requestOptimizerStop, dropOptimizerSession, clearOptimizerStop } from '../src/desktop/ipc/client.ts';
 import { expandConditions } from '../ui/editors/requirement-scope.ts';
@@ -71,9 +76,10 @@ import {
 import { equalityTolerance } from '../data/requirement-comparison.ts';
 import { boundedAlStep } from './al-gauss-newton.ts';
 import { displayRms, interiorStart, requirementRole, spotRmsWeight } from './sqp-spot-objective.ts';
-import { boundedDifferenceStep, needsSqpRelinearization, requirementConstraintResiduals, restoreSqpFeasibility, solveBoxSqpStep } from './sqp-feasibility.ts';
+import { boundedDifferenceStep, probeDifference, needsSqpRelinearization, requirementConstraintResiduals, restoreSqpFeasibility, solveBoxSqpStep } from './sqp-feasibility.ts';
 import {
   initializeAdaptiveSqpDamping,
+  withColumnDamping,
   shouldRollbackRejectedSqpState,
   sqpHessianDiagonalScale,
   updateAdaptiveSqpDamping,
@@ -3495,7 +3501,7 @@ function enumerateJointVariables({
       continue;
     }
     const cfgView = { ...(assemblyByConfigId?.[cfgId] ?? {}), opticalSubsystems: blocks };
-    const all = [...listDesignVariables(cfgView), ...listAssemblyDesignVariables(cfgView)];
+    const all = [...listDesignVariables(cfgView, true), ...listAssemblyDesignVariables(cfgView)];
     for (const v0 of all) {
       const entry = getVariableEntryById(cfgView, v0.id);
       const scope = getScopeFromVariableEntry(entry);
@@ -4259,7 +4265,7 @@ async function sanitizeAirMaterialsInDesignIntent({
         : setDesignVariableValue(activeCfg, v.id, cand);
       if (!okSet) continue;
 
-      const e = evalState ? evalState() : null;
+      const e = evalState ? await evalState() : null;
       const c = e ? e.score : NaN;
 
       let materialIssue = null;
@@ -4545,6 +4551,9 @@ function formatNoVariableReason(activeCfg) {
       return 'No design variables are marked as variable (V). Open a Block in “Design Intent” and check “Optimize” for numeric parameters (e.g. frontRadius/backRadius/centerThickness or Gap.thickness).';
     }
 
+    if (!listDesignVariables(activeCfg, true).length) {
+      return 'NURBS XYZ の平面で Z がすべて固定されています。Z または別の設計値に V を付けてください。 / All Z coordinates are fixed on a flat NURBS patch. Vary Z or another design variable.';
+    }
     const nonNumeric = allMarked.filter(v => !(v && typeof v.value === 'number' && Number.isFinite(v.value)));
     if (nonNumeric.length > 0) {
       const sample = nonNumeric.slice(0, 6).map(v => `${String(v?.id ?? '')}=${String(v?.value ?? '')}`).filter(Boolean).join(', ');
@@ -4856,7 +4865,7 @@ async function readCurrentRequirementScoreForEscapeSearch() {
 }
 
 function captureEscapeVariableState(activeCfg) {
-  const allMarked = listDesignVariables(activeCfg || {});
+  const allMarked = listDesignVariables(activeCfg || {}, true);
   const numericVars = Array.isArray(allMarked)
     ? allMarked.filter((entry) => Number.isFinite(Number(entry?.value)))
     : [];
@@ -4884,7 +4893,7 @@ function getEscapeSnapshotBaseFileName() {
 
   if (!loadedName) {
     try {
-      loadedName = String(localStorage.getItem('loadedFileName') || '').trim();
+      loadedName = String(storageGetItem('loadedFileName') || '').trim();
     } catch (_) {}
   }
 
@@ -5318,11 +5327,18 @@ async function runEscapeFunctionGlobalOptimization(options = {}) {
       if (iterBudget <= 0) { interrupted ||= stopped; break; }
       readPoint = null;
 
+      // Keep the inner solver's iteration index intact for API consumers.
+      // Earlier rounds may stop short of their budget. Count only completed work.
+      const escapeProgress = {
+        offset: totalIterations, limit: plannedTotalIterations,
+        committedBest: Number.isFinite(bestScore) ? bestScore : undefined
+      };
       if (progress) {
         try {
           progress({
             phase: loopIndex === 0 ? 'escape-start' : 'escape-restart',
             iter: loopIndex,
+            escapeProgress,
             current: Number.isFinite(bestScore) ? bestScore : Number.NaN,
             best: Number.isFinite(bestScore) ? bestScore : Number.NaN,
             method: methodRaw,
@@ -5336,7 +5352,10 @@ async function runEscapeFunctionGlobalOptimization(options = {}) {
 
       // Progress events can describe a rejected probe. Compare only the
       // persisted winner of each round, without its artificial escape penalty.
-      const result = await runOptimizationMVP(makeInnerOpts(minima, iterBudget, progress));
+      const reportInner = progress ? event => progress({
+        ...event, escapeProgress, escapeLoop: loopIndex + 1, escapeLoops: outerLoops
+      }) : null;
+      const result = await runOptimizationMVP(makeInnerOpts(minima, iterBudget, reportInner));
       interrupted ||= !!result?.aborted;
       const innerProfile = outerOpts.profile ? getLastOptimizeProfile() : null;
       if (search && innerProfile?.counts) innerProfile.counts.rustEscapeRounds = loopIndex + 1;
@@ -5348,8 +5367,17 @@ async function runEscapeFunctionGlobalOptimization(options = {}) {
       const actualScore = Number.isFinite(rawScore) ? rawScore : await readCurrentRequirementScoreForEscapeSearch();
       const candidateScore = Number.isFinite(actualScore) ? actualScore : Number(result?.objectiveScore ?? result?.best);
       const escapeLoopExternalBestScore = candidateScore;
-      const improves = search ? search.complete(consumed, candidateScore, interrupted || !result?.ok)
+      // Complete each round for the iteration budget. A smaller raw score
+      // cannot displace a feasible lens when AL is enforcing hard limits.
+      let improves = search ? search.complete(consumed, candidateScore, interrupted || !result?.ok)
         : Number.isFinite(candidateScore) && candidateScore < bestScore;
+      if (innerMethod === 'kkt' && outerOpts.kktRequirementsAsConstraints && bestResult?.ok) {
+        const feasible = result?.feasible === true, previous = bestResult.feasible === true;
+        const violation = result?.violationScore ?? Infinity;
+        const previousViolation = bestResult.violationScore ?? Infinity;
+        improves = Number.isFinite(candidateScore) && (feasible !== previous ? feasible
+          : !feasible && violation !== previousViolation ? violation < previousViolation : candidateScore < bestScore);
+      }
       if (innerProfile?.counts) {
         innerProfile.counts.escapeRawScore = candidateScore;
         innerProfile.counts.escapeBestRawScore = improves ? candidateScore : bestScore;
@@ -5516,6 +5544,7 @@ async function runEscapeFunctionGlobalOptimization(options = {}) {
  * @returns {{ ok: boolean, before?: number, best?: number, iterations?: number, variables?: number, reason?: string }}
  */
 export async function runOptimizationMVP(options = {}) {
+
   const opts = isPlainObject(options) ? options : {};
   const configuredRayGridSize = loadOptimizeRayGridSize();
   const configuredSpotRayCount = Number.isFinite(Number(opts.spotRayCountFast))
@@ -5536,14 +5565,35 @@ export async function runOptimizationMVP(options = {}) {
     kktUseMatrixFreeCore: opts.kktUseMatrixFreeCore !== false,
     kktMatrixFreePriority: opts.kktMatrixFreePriority === undefined ? true : !!opts.kktMatrixFreePriority,
   };
+  const systemConfigForRoute = loadSystemConfigurationsRaw();
+  const activeCfgForRoute = getActiveConfigRef(systemConfigForRoute);
+  const activeRequirementRows = getActiveRequirementRowsForOptimizer(optsWithSpeedPreset);
+  const surfaceConfigs = (systemConfigForRoute?.configurations ?? []).filter(c =>
+    (primaryTraceRows(c) ?? c?.opticalSystem)?.some(newShape));
+  const hasFreeform = surfaceConfigs.length > 0;
+  // This affects spot routing and rejection of untraceable trial steps.
+  // Restrictions on other freeform operands apply only to actual new shapes.
+  const commonSpots = hasFreeform || (activeRequirementRows.some(r=>r.enabled!==false &&
+    ['SPOT_SIZE_ANNULAR','SPOT_SIZE_RECT','SPOT_SIZE_CURRENT'].includes(r.operand)) &&
+    systemConfigForRoute?.configurations?.some(c=>usesSurfaceSpot(primaryTraceRows(c) ?? c.opticalSystem,c.object)));
+  if (hasFreeform) {
+    // The shared solver calls the full surface kernel for each candidate.
+    // Never pass a versioned row to an optimizer that only knows a radius.
+    const supported = new Set<string>([...primaryMetricKeys, 'SPOT_SIZE_ANNULAR',
+      'SPOT_SIZE_RECT', 'SPOT_SIZE_CURRENT', 'THIC', 'SDIST', 'CTCT']);
+    const unsupported = activeRequirementRows.filter(r => r?.enabled !== false && Number(r?.weight ?? 1)>0 &&
+      (r.configId == null || r.configId === '' || surfaceConfigs.some(c => String(c.id)===String(r.configId)) ||
+        !systemConfigForRoute.configurations.some(c => String(c.id)===String(r.configId))) &&
+      !supported.has(String(r?.operand ?? '').trim().toUpperCase()));
+    if (unsupported.length) throw new Error('自由曲面で未対応の評価項目 / Unsupported freeform operands: ' +
+      [...new Set(unsupported.map(r => r.operand))].join(', '));
+  }
   const methodRaw = String(opts.method || '').trim().toLowerCase();
   const escapeGlobalDepth = Number(optsWithSpeedPreset.__escapeGlobalDepth || 0);
   if (escapeGlobalDepth <= 0 && (methodRaw === 'global' || methodRaw === 'escape' || methodRaw === 'escapefunction' || methodRaw === 'global-al' || methodRaw === 'global-lm')) {
     return runEscapeFunctionGlobalOptimization(optsWithSpeedPreset);
   }
   const kktUseWasmPilotOptimizer = optsWithSpeedPreset?.kktUseWasmPilotOptimizer !== false;
-  const systemConfigForRoute = loadSystemConfigurationsRaw();
-  const activeCfgForRoute = getActiveConfigRef(systemConfigForRoute);
   const categoricalMaterialVarsForRoute = activeCfgForRoute
     ? getCategoricalMaterialVariables(activeCfgForRoute)
     : [];
@@ -5558,7 +5608,6 @@ export async function runOptimizationMVP(options = {}) {
     : (methodRaw === 'cd' || methodRaw === 'coordinatedescent')
     ? 'cd'
     : 'lm';
-  const activeRequirementRows = getActiveRequirementRowsForOptimizer(optsWithSpeedPreset);
   const coupledQconMultiStartDepth = Math.max(0, Math.floor(Number(optsWithSpeedPreset.__coupledQconMultiStartDepth) || 0));
   const numericRouteVars = activeCfgForRoute
     ? listDesignVariables(activeCfgForRoute).filter(entry => Number.isFinite(Number(entry?.value)))
@@ -5708,7 +5757,7 @@ export async function runOptimizationMVP(options = {}) {
   // placements use the shared evaluator so each trial updates the whole model.
   const groups = activeCfgForRoute?.opticalSubsystems ?? [];
   const primary = groups.find(g => g.id === 'sequential' && g.source === 'rows');
-  const supportsNativePrescription = canAttemptNativeRoute && primary && groups.length === 1
+  const supportsNativePrescription = !hasFreeform && canAttemptNativeRoute && primary && groups.length === 1
     && systemConfigForRoute.configurations.length === 1 && !activeCfgForRoute.scenarios?.length
     && !activeCfgForRoute.opticalSurfaces?.length && !listAssemblyDesignVariables(activeCfgForRoute).length
     && !primary.rows.some(r => Object.values(r.lensCellControls ?? {}).some(c => c.mode === 'S'))
@@ -6295,7 +6344,9 @@ export async function runOptimizationMVP(options = {}) {
   const lmLambda0 = Number.isFinite(Number(opts.lmLambda0)) ? Math.max(1e-12, Number(opts.lmLambda0)) : 1e-3;
   const lmLambdaUp = Number.isFinite(Number(opts.lmLambdaUp)) ? Math.max(1.1, Number(opts.lmLambdaUp)) : 10;
   const lmLambdaDown = Number.isFinite(Number(opts.lmLambdaDown)) ? Math.min(0.95, Math.max(1e-3, Number(opts.lmLambdaDown))) : 0.3;
-  // Nielsen/Marquardt adaptive damping: use tau to scale initial lambda based on J^T*J
+  // Both LM kernels apply lambda * (diag(JᵀJ) + I). Lambda is
+  // dimensionless. Scaling it by max(diag(JᵀJ)) again freezes variables
+  // when a curvature or a high-order departure has a large derivative.
   const lmTau = Number.isFinite(Number(opts.lmTau)) ? Math.max(1e-6, Number(opts.lmTau)) : 1e-3;
   const fdStepFraction = Number.isFinite(Number(opts.fdStepFraction)) ? Math.max(1e-10, Number(opts.fdStepFraction)) : 2e-3;
   // Default must be tiny enough for asphere coefficients (often ~1e-12 and smaller).
@@ -7184,6 +7235,79 @@ export async function runOptimizationMVP(options = {}) {
     return { ok: false, reason: formatNoVariableReason(activeCfg) };
   }
 
+  // Box constraints (bounds) from Design Intent optimize.min/max/clampAbsMax
+  const resolveBoundsForVarId = (varId: string) => {
+    try {
+      const parsed = parseJointVariableId(varId);
+      const cfgId = parsed.configId ? String(parsed.configId) : String(activeConfigId ?? '');
+      const blocks = (jointState && jointState.groupsByConfigId && cfgId)
+        ? jointState.groupsByConfigId[cfgId]
+        : activeCfg?.opticalSubsystems;
+      const entry = groupVariableOptions(blocks, parsed.baseId);
+      const opt = (entry && typeof entry === 'object') ? entry.optimize : null;
+      let minV = Number.isFinite(Number(opt?.min)) ? Number(opt.min) : null;
+      let maxV = Number.isFinite(Number(opt?.max)) ? Number(opt.max) : null;
+      const absMaxRaw = Number(opt?.clampAbsMax);
+      const clampAbsMax = Number.isFinite(absMaxRaw) ? Math.abs(absMaxRaw) : null;
+
+      if (clampAbsMax !== null) {
+        minV = (minV === null) ? -clampAbsMax : Math.max(minV, -clampAbsMax);
+        maxV = (maxV === null) ? clampAbsMax : Math.min(maxV, clampAbsMax);
+      }
+
+      if (minV !== null && maxV !== null && minV > maxV) {
+        const tmp = minV;
+        minV = maxV;
+        maxV = tmp;
+      }
+      return { min: minV, max: maxV };
+    } catch (_) {
+      return { min: null, max: null };
+    }
+  };
+
+  // LM differences and coordinate moves must start inside the box. Otherwise
+  // writing a probe also clamps unrelated coordinates and corrupts the step.
+  const evaluateBoxStart = async <T>(evaluate: () => T | Promise<T>, merit: (state:T) => number): Promise<T> => {
+    const x = vars.map(v => Number(getJointCurrentValue(jointState, v.id)));
+    const bounds = vars.map(v => resolveBoundsForVarId(v.id));
+    const clamp = (point:number[]) => point.map((v,i) => Math.max(bounds[i].min ?? -Infinity, Math.min(bounds[i].max ?? Infinity, v)));
+    const projected = clamp(x);
+    if (x.every((v,i) => v === projected[i])) return evaluate();
+    const setPoint = (point: number[]) => point.forEach((v,i) => {
+      if (!setJointDesignVariableValue(jointState, vars[i].id, v)) throw new Error('Invalid variable ' + vars[i].id);
+    });
+    // A midpoint may itself be close to zero optical power. Compare the
+    // exact objective of both bounded designs before building a Jacobian.
+    const center = interiorStart(x,bounds);
+    const candidates = center ? [clamp(center),projected] : [projected];
+    let best: { point:number[], state:T } | undefined;
+    let failure: unknown;
+    for (const point of candidates) {
+      setPoint(point);
+      try {
+        const state = await evaluate();
+        if (!best || merit(state) < merit(best.state)) best = {point,state};
+      } catch (error) {
+        if (!rejectOpticalProbe(error)) throw error;
+        failure ??= error;
+        if (candidates.length === 1) {
+          const retry = interiorStart(x,bounds,1);
+          if (retry) candidates.push(clamp(retry));
+        }
+      }
+    }
+    if (!best) throw failure;
+    if (best.point !== candidates.at(-1)) setPoint(best.point);
+    return best.state;
+  };
+  const rejectOpticalProbe = (error: unknown) => {
+    if (!commonSpots || !rejectedSpotTrial(error) || shouldStop?.()) return false;
+    bumpOptimizerProfileCount('untraceableProbes');
+    if (__profile) __profile.lastRejectedSpot = (error as any).diagnostic;
+    return true;
+  };
+
   // Helper functions used by both LM and AL methods
   const getScaleForVar = (v) => {
     try {
@@ -7596,22 +7720,10 @@ export async function runOptimizationMVP(options = {}) {
     return completeMatrixFreeSuccess(x, predictedReduction, cgIters, finalResidualNorm);
   };
 
-  // DLS/LM mode
-  if (method === 'lm') {
-    const t0 = nowMs();
-
-    let __prevOpticalSystemRowsOverride;
-    try {
-      __prevOpticalSystemRowsOverride = (typeof globalThis !== 'undefined') ? globalThis.__cooptOpticalSystemRowsOverride : undefined;
-    } catch (_) {
-      __prevOpticalSystemRowsOverride = undefined;
-    }
-
-    try {
-
-    // Use a fixed-length residual vector for LM so the Jacobian dimension is stable.
-    // Multi-config: residual items are pre-expanded by (configs × requirements × scenarios).
-    const residualItemsForLM = residualItems;
+  // CD and LM must trace the same fields as the requirements editor.
+  // Keep the asynchronous per-design cache and restore the configuration
+  // override when a probe fails as well as when it succeeds.
+  const createResidualEvaluator = () => {
     const nonFiniteResidualPenalty = Number.isFinite(Number(opts.nonFiniteResidualPenalty))
       ? Math.max(1, Number(opts.nonFiniteResidualPenalty))
       : 1e4;
@@ -7651,7 +7763,10 @@ export async function runOptimizationMVP(options = {}) {
       const overrideMap = (prev && typeof prev === 'object') ? { ...prev } : {};
       let __prevRuntimeCache = null;
 
-      const itemsArr = Array.isArray(residualItemsForLM) ? residualItemsForLM : [];
+      const itemsArr = Array.isArray(residualItems) ? residualItems : [];
+      // The table reduces each requirement to one value. The solver
+      // still sees one residual per condition.
+      const displayed = new Map<string,{rms:boolean, sum:number, count:number}>();
       const refs = referencePass(expandedRequirements);
       try {
         try {
@@ -7715,6 +7830,13 @@ export async function runOptimizationMVP(options = {}) {
           }
         } catch (_) {}
 
+        // Evaluate this whole candidate with the same wavelength batches as
+        // the table. Coupled rows and mixed configurations stay sequential.
+        if (method === 'cd' && itemIndex === 0 && !refs && !multiScenario &&
+            itemsArr.every(item => String(item.configId) === cfgId && !item.scenarioId && Number(item.req?.weight ?? 1) > 0)) {
+          await prefetchOptimizerSpotRequirementGroups(editor, itemsArr, operandValueCache, async () => {});
+        }
+
         const opObj = {
           operand: r?.operand,
           configId: cfgId,
@@ -7728,16 +7850,7 @@ export async function runOptimizationMVP(options = {}) {
         };
         refs?.bind(r, opObj, sid);
 
-        const opCacheKey = [
-          String(cfgId),
-          String(sid ?? ''),
-          String(r?.operand ?? ''),
-          String(r?.param1 ?? ''),
-          String(r?.param2 ?? ''),
-          String(r?.param3 ?? ''),
-          String(r?.param4 ?? ''),
-          String(r?.param5 ?? '')
-        ].join('|');
+        const opCacheKey = optimizerOperandCacheKey(it);
 
         let rawValue;
         if (operandValueCache.has(opCacheKey)) {
@@ -7768,6 +7881,14 @@ export async function runOptimizationMVP(options = {}) {
         }
 
         residuals.push(residualVal);
+        if (!multiScenario && Number.isFinite(amount)) {
+          const key = String(r.id ?? itemIndex);
+          const cell = displayed.get(key) ?? {rms:displayRms(r),sum:0,count:0};
+          const value = w * Math.max(0,amount);
+          cell.sum = cell.rms ? cell.sum + value*value : Math.max(cell.sum,value);
+          cell.count++;
+          displayed.set(key,cell);
+        }
 
         // Composite score (linear penalty) and violation lists.
         try {
@@ -7841,6 +7962,15 @@ export async function runOptimizationMVP(options = {}) {
       if (escapeMinima.length) residuals.push(Math.sqrt(escapePenalty));
       const cost = norm2Squared(residuals);
 
+      const tableScore = !nonFiniteCount && displayed.size
+        ? Array.from(displayed.values()).reduce((sum, r) => sum + (r.rms ? Math.sqrt(r.sum / r.count) : r.sum), 0)
+        : NaN;
+      // CD ranks scalar scores. Count a multi-field RMS once, as in the
+      // requirements table. Summing every condition would multiply its
+      // weight relative to focal length and F-number as fields are added.
+      if (method === 'cd' && displayed.size) {
+        violationScore = Number.isFinite(tableScore) ? tableScore : Infinity;
+      }
       const composite = {
         merit: 0,
         feasible,
@@ -7848,6 +7978,7 @@ export async function runOptimizationMVP(options = {}) {
         softPenalty,
         score: violationScore + softPenalty + escapePenalty,
         requirementScore: violationScore + softPenalty,
+        tableScore,
         escapePenalty,
         hardViolations,
         softViolations
@@ -7890,7 +8021,7 @@ export async function runOptimizationMVP(options = {}) {
             __cooptLastResidualDebugAt = t;
             setLastOptimizerResidualDebug({
               at: t,
-              method: 'lm',
+              method,
               residualCount: residuals.length,
               nonFiniteCount,
               cost,
@@ -7927,6 +8058,22 @@ export async function runOptimizationMVP(options = {}) {
         }
       }
       : evalResidualsNow;
+    return evalResidualsNowProfiled;
+  };
+
+  // DLS/LM mode
+  if (method === 'lm') {
+    const t0 = nowMs();
+
+    let __prevOpticalSystemRowsOverride;
+    try {
+      __prevOpticalSystemRowsOverride = (typeof globalThis !== 'undefined') ? globalThis.__cooptOpticalSystemRowsOverride : undefined;
+    } catch (_) {
+      __prevOpticalSystemRowsOverride = undefined;
+    }
+
+    try {
+    const evalResidualsNowProfiled = createResidualEvaluator();
 
     const snapshotX = () => {
       return vars.map(v => ({
@@ -7953,8 +8100,8 @@ export async function runOptimizationMVP(options = {}) {
     };
 
 
-    let lambda = lmLambda0;
-    let lambdaInitialized = false; // Will be set adaptively from first Jacobian (Nielsen method)
+    const initialDamping = opts.lmLambda0 != null ? lmLambda0 : lmTau;
+    let lambda = initialDamping;
     let completedIterations = 0;
     let best = Infinity;
     let before = Infinity;
@@ -7983,7 +8130,7 @@ export async function runOptimizationMVP(options = {}) {
       const ab = groupsByConfigId[String(activeConfigId)];
       if (Array.isArray(ab)) updateActivePrescriptionOverride(ab);
     } catch (_) {}
-    const initial = await evalResidualsNowProfiled();
+    const initial = await evaluateBoxStart(evalResidualsNowProfiled, state => state.cost);
     const initialEval = (initial && initial.composite) ? initial.composite : evalCompositeFromRequirementsProfiled();
     recordEval(initialEval);
     before = initialEval.score;
@@ -8178,6 +8325,7 @@ export async function runOptimizationMVP(options = {}) {
         violationScore: finalViolationScore0,
         softPenalty: finalSoftPenalty0,
         objectiveScore: finalObjectiveScore0,
+        ...buildOptimizerResultSnapshotForUi(),
         hardViolations: finalEval ? finalEval.hardViolations : [],
         softViolations: finalEval ? finalEval.softViolations : []
       };
@@ -8190,6 +8338,7 @@ export async function runOptimizationMVP(options = {}) {
           phase: 'start',
           iter: 0,
           current: before,
+          requirementScore: initialEval.tableScore,
           best,
           method: 'lm',
           multiScenario,
@@ -8331,18 +8480,16 @@ export async function runOptimizationMVP(options = {}) {
 
         const xj = x0[j];
         const h = finiteDifferenceStepForVar({ id: ids[j], key: keys[j], value: xj });
-        const xPert = x0.slice();
-        xPert[j] = xj + h;
-
-        // apply perturbed
-        for (let k = 0; k < n; k++) {
-          setJointDesignVariableValue(jointState, ids[k], xPert[k]);
-        }
-        maybeSave('jacobian');
-
-        const br = await evalResidualsNowProfiled();
-        const r1 = br.residuals;
-        updateColumns(Core, J, r0, r1, { [j]: h }, [j]);
+        const bounds = resolveBoundsForVarId(ids[j]);
+        const steps = [boundedDifferenceStep(xj, h, bounds)];
+        if (!steps[0]) continue;
+        // Restore the base even if a surface cannot be aimed on this side.
+        const br = await probeDifference([xj], [0], steps, [bounds], async ([probe]) => {
+          if (!setJointDesignVariableValue(jointState, ids[j], probe)) throw new Error('Invalid variable ' + ids[j]);
+          try { return await evalResidualsNowProfiled(); }
+          finally { setJointDesignVariableValue(jointState, ids[j], xj); }
+        }, rejectOpticalProbe);
+        updateColumns(Core, J, r0, br.residuals, { [j]: steps[0] }, [j]);
         if (Core) bumpOptimizerProfileCount('rustFdColumns');
         
         if (onProgress) {
@@ -8351,11 +8498,6 @@ export async function runOptimizationMVP(options = {}) {
         }
       }
 
-      // restore x0
-      for (let k = 0; k < n; k++) {
-        setJointDesignVariableValue(jointState, ids[k], x0[k]);
-      }
-      maybeSave('jacobian');
 
       if (shouldStop && shouldStop()) break;
 
@@ -8363,19 +8505,6 @@ export async function runOptimizationMVP(options = {}) {
       const ne = buildNormalEquationsWithOptionalWasm(J, r0, m, n);
       const A = ne.A;
       const g = ne.g;
-
-      // Nielsen adaptive initialization: lambda_0 = tau * max(diag(A))
-      if (!lambdaInitialized) {
-        let maxDiag = 0;
-        for (let i = 0; i < n; i++) {
-          const d = A[i][i];
-          if (Number.isFinite(d) && d > maxDiag) maxDiag = d;
-        }
-        if (maxDiag > 0 && lmTau > 0) {
-          lambda = lmTau * maxDiag;
-          lambdaInitialized = true;
-        }
-      }
 
       // Add Tikhonov regularization for aspheric coefficients (if enabled)
       // Adds alphaReg to diagonal elements for aspheric coefficient variables
@@ -8434,15 +8563,9 @@ export async function runOptimizationMVP(options = {}) {
         // Stability tuning: linear solver failed, increase damping
         lambda *= lmLambdaUp;
         // Safety check: if lambda becomes too large, the problem may be ill-conditioned
-        // Reset to Nielsen-based initialization and reduce trust region
         if (lambda > 1e10) {
-          let maxDiag = 0;
-          for (let i = 0; i < n; i++) {
-            const d = A[i][i];
-            if (Number.isFinite(d) && d > maxDiag) maxDiag = d;
-          }
-          lambda = (maxDiag > 0) ? lmTau * maxDiag : lmLambda0;
-          trustRegionDeltaEff = Math.max(trustRegionDelta * 0.5, trustRegionDelta);
+          lambda = initialDamping;
+          trustRegionDeltaEff = trustRegionDelta * 0.5;
         }
         continue;
       }
@@ -8649,7 +8772,14 @@ export async function runOptimizationMVP(options = {}) {
         }
         maybeSave('candidate');
 
-        const cand = await evalResidualsNowProfiled();
+        const cand = await evalResidualsNowProfiled().catch(error => {
+          if (!rejectOpticalProbe(error)) throw error;
+          return null;
+        });
+        if (!cand) {
+          for (let k = 0; k < n; k++) setJointDesignVariableValue(jointState, ids[k], x0[k]);
+          continue;
+        }
         const cost1 = cand.cost;
         const candEval = (cand && cand.composite) ? cand.composite : evalCompositeFromRequirementsProfiled();
 
@@ -8770,6 +8900,7 @@ export async function runOptimizationMVP(options = {}) {
               phase: 'accept',
               iter,
               current: acceptedEval.score,
+              requirementScore: acceptedEval.tableScore,
               best,
               lambda,
               method: 'lm',
@@ -8816,7 +8947,7 @@ export async function runOptimizationMVP(options = {}) {
         
         // Stability check: if lambda is becoming extremely large, reset
         if (lambda > 1e12) {
-          lambda = lmLambda0 * 100;
+          lambda = initialDamping * 100;
           trustRegionDeltaEff = trustRegionDelta * 0.5;
         }
 
@@ -8831,7 +8962,7 @@ export async function runOptimizationMVP(options = {}) {
           restartCount++;
           rejectStreak = 0;
           stageNoImprove = 0;
-          lambda = lmLambda0;
+          lambda = initialDamping;
           trustRegionDeltaEff = trustRegionDelta;
 
           try {
@@ -9014,6 +9145,7 @@ export async function runOptimizationMVP(options = {}) {
       violationScore: finalViolationScore,
       softPenalty: finalSoftPenalty,
       objectiveScore: finalObjectiveScore,
+      ...buildOptimizerResultSnapshotForUi(),
       rawRequirementScore: finalEval?.requirementScore ?? finalCompositeEval?.requirementScore,
       hardViolations: finalEval ? finalEval.hardViolations : [],
       softViolations: finalEval ? finalEval.softViolations : []
@@ -9034,7 +9166,9 @@ export async function runOptimizationMVP(options = {}) {
     const isRequirementLimit = (row) => opts?.kktRequirementsAsConstraints === true
       && ['=', '<=', '>='].includes(row?.op) && requirementRole(row) === 'constraint';
     const projectedAl = !useKktSqp && enforceRequiredLimits;
-    const rmsWeight = hasHeavyAsyncRequirementOperands && !escapeMinima.length
+    // Compare all constrained escape rounds in the same units. The
+    // artificial escape penalty is removed before selecting the winner.
+    const rmsWeight = hasHeavyAsyncRequirementOperands && (!escapeMinima.length || enforceRequiredLimits)
       ? spotRmsWeight(residualItems, isRequirementLimit) : 0;
     const scoreForSelection = (squaredError: number, requirementSum: number) =>
       rmsWeight > 0 ? Math.sqrt(squaredError / rmsWeight) : requirementSum;
@@ -9245,37 +9379,6 @@ export async function runOptimizationMVP(options = {}) {
         } catch (_) {}
         await nextFrame();
       }
-
-      // Box constraints (bounds) from Design Intent optimize.min/max/clampAbsMax
-      const resolveBoundsForVarId = (varId: string) => {
-        try {
-          const parsed = parseJointVariableId(varId);
-          const cfgId = parsed.configId ? String(parsed.configId) : String(activeConfigId ?? '');
-          const blocks = (jointState && jointState.groupsByConfigId && cfgId)
-            ? jointState.groupsByConfigId[cfgId]
-            : activeCfg?.opticalSubsystems;
-          const entry = groupVariableOptions(blocks, parsed.baseId);
-          const opt = (entry && typeof entry === 'object') ? entry.optimize : null;
-          let minV = Number.isFinite(Number(opt?.min)) ? Number(opt.min) : null;
-          let maxV = Number.isFinite(Number(opt?.max)) ? Number(opt.max) : null;
-          const absMaxRaw = Number(opt?.clampAbsMax);
-          const clampAbsMax = Number.isFinite(absMaxRaw) ? Math.abs(absMaxRaw) : null;
-
-          if (clampAbsMax !== null) {
-            minV = (minV === null) ? -clampAbsMax : Math.max(minV, -clampAbsMax);
-            maxV = (maxV === null) ? clampAbsMax : Math.min(maxV, clampAbsMax);
-          }
-
-          if (minV !== null && maxV !== null && minV > maxV) {
-            const tmp = minV;
-            minV = maxV;
-            maxV = tmp;
-          }
-          return { min: minV, max: maxV };
-        } catch (_) {
-          return { min: null, max: null };
-        }
-      };
 
       const resolveScaleForVarId = (varId: string, fallbackKey?: string) => {
         try {
@@ -9624,20 +9727,27 @@ export async function runOptimizationMVP(options = {}) {
       const parallelOperands = new Set<string>([...primaryMetricKeys, ...Object.keys(dimensionOperations),
         'EFFL', 'PP1', 'PP2', 'SPOT_SIZE_ANNULAR', 'SPOT_SIZE_RECT']);
       const fastSampling = (globalThis as any).__cooptMeritFastMode;
-      if ((hasOpticalHost() || (opticalWorkersEnabled() && navigator.hardwareConcurrency > 1))
+      const nativeSpotHost = hasOpticalHost();
+      if ((nativeSpotHost || (opticalWorkersEnabled() && navigator.hardwareConcurrency > 1))
           && fastSampling?.enabled && targetConfigIds.length === 1 && !multiScenario
           && groupsByConfigId[targetConfigIds[0]]?.length === 1
-          && groupsByConfigId[targetConfigIds[0]][0]?.rows?.every(row => String(row.surfType).toLowerCase() === 'spherical')
+          && (groupsByConfigId[targetConfigIds[0]][0]?.rows?.every(row => String(row.surfType).toLowerCase() === 'spherical')
+            || commonSpots)
           && !(window as any).__cooptDisableRequirementRustFirst
           && spotGroups.length > 0 && spotGroups.every(g => g.length > 1)
           && residualItems.every(it => !it.scenarioId && parallelOperands.has(it.req.operand))) {
-        sqpSpotPool = new OptimizerSpotPool(fastSampling.imageHeightAngleSeeds, hasOpticalHost()
+        const observed = (workers:number) => {
+          bumpOptimizerProfileCount('nativeSpotBatches');
+          bumpOptimizerProfileCount('nativeSpotRayonCalls');
+          if (__profile?.counts) __profile.counts.maxSpotRayonWorkers = Math.max(
+            workers, Number(__profile.counts.maxSpotRayonWorkers) || 0);
+        };
+        const surfaces = nativeSpotHost ? nativeSurfaceSpots(() => !!sqpSpotPool?.closed, observed) : undefined;
+        sqpSpotPool = new OptimizerSpotPool(fastSampling.imageHeightAngleSeeds, nativeSpotHost
           ? async job => {
+            if ('surfaceRequest' in job) return surfaces!(job);
             const result = await runOptimizerSpotKernel(job);
-            bumpOptimizerProfileCount('nativeSpotBatches');
-            bumpOptimizerProfileCount('nativeSpotRayonCalls');
-            if (__profile?.counts) __profile.counts.maxSpotRayonWorkers = Math.max(
-              result.workers, Number(__profile.counts.maxSpotRayonWorkers) || 0);
+            observed(result.workers);
             return result.metrics;
           } : undefined);
       }
@@ -9666,6 +9776,9 @@ export async function runOptimizationMVP(options = {}) {
           bumpOptimizerProfileCount('spotRequirementBatchCalls', columns.length * spotGroups.length);
           return columns;
         } catch (error) {
+          // A different step can be traced by the same workers. No failed
+          // optical result is stored or substituted with a zero residual.
+          if (rejectedSpotTrial(error)) throw error;
           pool.dispose();
           // A partial batch must not seed the serial retry with a later column.
           fastSampling.imageHeightAngleSeeds.clear();
@@ -9965,6 +10078,15 @@ export async function runOptimizationMVP(options = {}) {
           constraints, feasible, residuals, escapePenalty };
       };
 
+      // When both passes call the same surface kernel with the same pupil,
+      // evaluate every operand strictly on the first pass. Only a fresh full
+      // evaluation may serve the line search twice. No cache entry (even an
+      // exact hit) carries this flag. Final verification always traces again.
+      const singlePassSpots = commonSpots && rmsWeight > 0 && !multiScenario
+        && targetConfigIds.length === 1 && !catVars.length && !escapeMinima.length
+        && residualItems.every(({req}) => isRequirementLimit(req)
+          ? primaryMetricKeys.includes(req.operand)
+          : ['SPOT_SIZE_ANNULAR','SPOT_SIZE_RECT'].includes(req.operand));
       const evalSQPAtX = async (x: number[]) => {
         const key = buildKktXKey(x);
         if (kktEvalCache.has(key)) {
@@ -9994,7 +10116,9 @@ export async function runOptimizationMVP(options = {}) {
           __profile.counts.kktEvalCacheMisses = (Number(__profile.counts.kktEvalCacheMisses) || 0) + 1;
         }
         const __evalT0 = (__profile) ? nowMs() : 0;
-        const value = await evalSQPAtXUncached(x, null, {
+        const strictSpot = singlePassSpots && kktStrictRefineAcceptedCandidates
+          && activeSpotRayCount === kktStrictSpotRayCount;
+        const value = strictSpot ? await evalSQPAtXStrict(x) : await evalSQPAtXUncached(x, null, {
           forceFullOperandEval: kktForceFullOperandSweep,
           priorityOperandKeys: kktPriorityOperandKeys,
         });
@@ -10018,7 +10142,9 @@ export async function runOptimizationMVP(options = {}) {
           }
           kktApproxEvalCache.set(approxKey, storable);
         }
-        return cloneKktEval(storable);
+        const evaluated = cloneKktEval(storable);
+        if (strictSpot) Object.assign(evaluated, {freshStrictSpot: true});
+        return evaluated;
       };
 
       // Opt-in diagnostics only. Capture before summation so tests can check
@@ -10085,6 +10211,17 @@ export async function runOptimizationMVP(options = {}) {
           rConstr[i] = muScale * smoothMax(shiftedConstraint, adaptiveBeta);
         }
         return { base: baseEval, residuals: residualVector.concat(rConstr) };
+      };
+
+      // Only trial designs can backtrack. A failure in the starting lens,
+      // the accepted state, a derivative or the final check remains an error.
+      const tryOpticalStep = async <T>(evaluate: () => Promise<T>): Promise<T | null> => {
+        try { return await evaluate(); } catch (error) {
+          if (!commonSpots || !rejectedSpotTrial(error) || shouldStopKKT()) throw error;
+          bumpOptimizerProfileCount('kktUntraceableTrials');
+          if (__profile) __profile.lastRejectedSpot = (error as any).diagnostic;
+          return null;
+        }
       };
 
       const evalAugmentedResiduals = async (x: number[], lambdaVec: number[], mu: number, maxViolContext: number = 1.0) => {
@@ -10421,7 +10558,7 @@ export async function runOptimizationMVP(options = {}) {
       // if the native subset then fails the strict parity check, that first batch
       // is pure overhead.  Use the already-parity-validated Web batch by default
       // and retain the native route only as an explicit diagnostic opt-in.
-      const kktNativeBatchFdEnabled = useKktSqp
+      const kktNativeBatchFdEnabled = useKktSqp && !commonSpots
         && hasOpticalHost()
         && (opts?.kktUseNativeBatchFd === true
           || (opts?.kktUseNativeBatchFd !== false && !kktHasMtfResidualItems));
@@ -11126,13 +11263,28 @@ export async function runOptimizationMVP(options = {}) {
       // and its native-batch dependencies above exist; doing this earlier
       // silently fell back from the first MTF batch through a TDZ error.
       if (hasHeavyAsyncRequirementOperands) {
-        let initialBase = await evalSQPAtX(initialX);
-        const center = rmsWeight > 0 ? interiorStart(initialX, varBounds) : null;
+        // A box projection creates a trial design, not the user's lens.
+        // If it cannot be aimed, try an interior point or feasibility repair.
+        // An in-bounds start, a worker failure or a bad model must still fail.
+        const projected = clampToBounds(initialX);
+        const moved = projected.some((v, i) => v !== initialX[i]);
+        let projectionError: unknown;
+        let initialBase = await evalSQPAtX(initialX).catch(error => {
+          if (!moved || !commonSpots || !rejectedSpotTrial(error) || shouldStopKKT()) throw error;
+          projectionError = error;
+          bumpOptimizerProfileCount('kktUntraceableProjection');
+          if (__profile) __profile.lastRejectedSpot = error.diagnostic;
+          return null;
+        });
+        const center = rmsWeight > 0 || !initialBase
+          ? interiorStart(initialX, varBounds, initialBase ? 2 : 1) : null;
+        // Preserve both guesses: ranking them before satisfying the EFL/F#
+        // constraints can discard the better feasible lens at a bound.
         if (center) {
           const trialX = clampToBounds(center);
-          const trial = await evalSQPAtX(trialX);
+          const trial = await tryOpticalStep(() => evalSQPAtX(trialX));
           bumpOptimizerProfileCount('kktInteriorStartTrials');
-          if ((trial.feasible || !initialBase.feasible) && trial.objective < initialBase.objective) {
+          if (trial && (!initialBase || ((trial.feasible || !initialBase.feasible) && trial.objective < initialBase.objective))) {
             for (let i = 0; i < varIds.length; i++) {
               setJointDesignVariableValue(jointState, varIds[i], trialX[i]);
               initialX[i] = trialX[i];
@@ -11141,6 +11293,56 @@ export async function runOptimizationMVP(options = {}) {
             bumpOptimizerProfileCount('kktInteriorStartSelected');
           }
         }
+        // A projected start can sit far outside the feasible region (e.g.
+        // the vertex power is fixed after converting the first lens to XY).
+        // Restore only the cheap first-order constraints before spending a
+        // full spot Jacobian at an infeasible point. Keep the user's bounds.
+        if (commonSpots && enforceRequiredLimits && rmsWeight>0 && !initialBase?.feasible
+            && (!initialBase || initialBase.constraints.length === kktRequirementIneqCount) && kktRequirementIneqCount>0
+            && residualItems.every(it => !isRequirementLimit(it.req) || primaryMetricKeys.includes(it.req.operand))) {
+          const seeds = [projected];
+          const mid = center && clampToBounds(center);
+          if (mid && mid.some((v,i) => v !== projected[i])) seeds.push(mid);
+          if (useKktSqp && !multiScenario && targetConfigIds.length===1 &&
+              vars.some((v,i)=>v.key?.startsWith('shape/') && projected[i]===0)) {
+            const config=String(targetConfigIds[0]);
+            const limits=residualItems.filter(it=>isRequirementLimit(it.req));
+            for (const start of seeds.slice()) {
+              const proposed=await tryOpticalStep(async()=>curvatureStart({
+                vars,config,start,bounds:varBounds,limits,project:buildNativeCandidateRows,
+                measure:(req,rows)=>window.meritFunctionEditor.surfaceFirstOrder({...req,configId:config},rows),
+              }));
+              if (proposed && !seeds.some(seed=>seed.every((v,i)=>v===proposed[i]))) {
+                seeds.push(proposed);
+                bumpOptimizerProfileCount('kktCurvatureStartTrials');
+              }
+            }
+          }
+          let selected: number[] | null = null;
+          for (const seed of seeds) {
+            await checkpoint();
+            const point = await restoreSqpFeasibility(seed,null,trustScales,varBounds,async candidate =>
+              (await evalSQPAtXUncached(candidate,null,{constraintsOnly:true,forceFullOperandEval:true})).constraints,
+              exactEqualityStarts,32);
+            if (!point) continue;
+            const trial = await tryOpticalStep(() => evalSQPAtX(point));
+            if (!trial || !trial.feasible || trial.constraints.length!==kktRequirementIneqCount
+                || !Number.isFinite(trial.objective) || !trial.residuals.every(v=>Number.isFinite(v)&&Math.abs(v)<1e8)) continue;
+            bumpOptimizerProfileCount('kktFeasibleStartTrials');
+            if (!selected || !initialBase || trial.objective < initialBase.objective) {
+              selected = point;
+              initialBase = trial;
+            }
+          }
+          if (selected) {
+            for (let i=0;i<varIds.length;i++) {
+              setJointDesignVariableValue(jointState,varIds[i],selected[i]);
+              initialX[i]=selected[i];
+            }
+            bumpOptimizerProfileCount('kktInitialFeasibilityRestored');
+          }
+        }
+        if (!initialBase) throw projectionError;
         captureResiduals('initialConditions', initialBase);
         initialStateEval = kktEvaluationToComposite(initialBase);
         initialScore = initialStateEval.score;
@@ -11158,7 +11360,7 @@ export async function runOptimizationMVP(options = {}) {
               feasible: initialStateEval.feasible,
               violationScore: initialStateEval.violationScore,
               softPenalty: initialStateEval.softPenalty,
-              requirementScore: initialScore
+              requirementScore: initialStateEval.requirementScore
             });
           } catch (_) {}
           await nextFrame();
@@ -11619,7 +11821,8 @@ export async function runOptimizationMVP(options = {}) {
           for (const col of group) xp[col] = x[col] + fdSteps[col];
           return xp;
         });
-        const nativeBatchResiduals = await evalAugmentedResidualsNativeBatchForFiniteDifference(nativeCandidatePoints, lambdaVec, mu, maxViol);
+        const nativeBatchResiduals = await tryOpticalStep(() =>
+          evalAugmentedResidualsNativeBatchForFiniteDifference(nativeCandidatePoints, lambdaVec, mu, maxViol));
         const nativeBatchComplete = Array.isArray(nativeBatchResiduals)
           && nativeBatchResiduals.length === nativeGroups.length
           && nativeBatchResiduals.every((residuals) => Array.isArray(residuals) && residuals.length === m);
@@ -11633,7 +11836,8 @@ export async function runOptimizationMVP(options = {}) {
             probe = nativeBatchResiduals[gi];
           } else {
             await maybeYieldKktCpu();
-            const e1 = await evalAugmentedResidualsForFiniteDifference(nativeCandidatePoints[gi], lambdaVec, mu, maxViol);
+            const e1 = await probeDifference(x,group,fdSteps,varBounds,
+              point=>evalAugmentedResidualsForFiniteDifference(point,lambdaVec,mu,maxViol),rejectOpticalProbe);
             probe = e1?.residuals ?? [];
             await maybeYieldKktCpu();
           }
@@ -11752,7 +11956,8 @@ export async function runOptimizationMVP(options = {}) {
           for (const col of group) xp[col] = x[col] + stepByCol[col];
           return xp;
         });
-        const nativeBatchResiduals = await evalAugmentedResidualsNativeBatchForFiniteDifference(nativeCandidatePoints, lambdaVec, mu, maxViol);
+        const nativeBatchResiduals = await tryOpticalStep(() =>
+          evalAugmentedResidualsNativeBatchForFiniteDifference(nativeCandidatePoints, lambdaVec, mu, maxViol));
         const nativeBatchComplete = Array.isArray(nativeBatchResiduals)
           && nativeBatchResiduals.length === groups.length
           && nativeBatchResiduals.every((residuals) => Array.isArray(residuals) && residuals.length === m);
@@ -11765,7 +11970,8 @@ export async function runOptimizationMVP(options = {}) {
             probe = nativeBatchResiduals[gi];
           } else {
             await maybeYieldKktCpu();
-            const e1 = await evalAugmentedResidualsForFiniteDifference(nativeCandidatePoints[gi], lambdaVec, mu, maxViol);
+            const e1 = await probeDifference(x,group,stepByCol,varBounds,
+              point=>evalAugmentedResidualsForFiniteDifference(point,lambdaVec,mu,maxViol),rejectOpticalProbe);
             probe = e1?.residuals ?? [];
             await maybeYieldKktCpu();
           }
@@ -12270,6 +12476,9 @@ export async function runOptimizationMVP(options = {}) {
         : 0.5;
       let trustRegionDeltaEff = kktInitialTrustRegion;
       let lastSpotAd = false;
+      // One exact local model for a retry at the same point. No ray buffers
+      // or surface traces survive a step or leave this optimization call.
+      let retryModel: {x:number[]; r:number[]; J:number[][]; H:number[][]} | null = null;
       let qconStagnationRestartIndex = 0;
       
       // 【重要】Stop後のRun時に現在のシステム状態から再開するため、
@@ -12670,7 +12879,17 @@ export async function runOptimizationMVP(options = {}) {
           return canUseBroyden ? 3 : 2;
         })();
         let J: number[][] | null = null;
-        if (mode === 3 && prevJ && prevX && prevR) {
+        let rayNormal: number[][] | null = null;
+        const retry = retryModel;
+        if (retry && kktRejectStreak > 0 && !samplingTransitionEval &&
+            retry.x.length === n && retry.r.length === m &&
+            currentX.every((v,i)=>v === retry.x[i]) && r0.every((v,i)=>v === retry.r[i])) {
+          J = retry.J;
+          rayNormal = retry.H;
+          bumpOptimizerProfileCount('kktAdRetryReuses');
+        }
+        retryModel = null;
+        if (!J && mode === 3 && prevJ && prevX && prevR) {
           const dx = currentX.map((v,i)=>v-prevX[i]);
           const dr = r0.map((v,i)=>v-prevR[i]);
           const flat = Core?.broyden(Float64Array.from(prevJ.flat()), Float64Array.from(dx), Float64Array.from(dr));
@@ -12686,7 +12905,7 @@ export async function runOptimizationMVP(options = {}) {
           }
         }
         if (J) {
-          broydenSkipCount++;
+          if (!rayNormal) broydenSkipCount++;
         } else {
           const baseCount = aug0.base?.residuals?.length || 0;
           if (mode >= 2 && prevJ) {
@@ -12695,20 +12914,22 @@ export async function runOptimizationMVP(options = {}) {
             bumpOptimizerProfileCount('kktJacobianReuseCalls');
           } else {
             lastSpotAd = false;
-            if (useKktSqp && opts?.kktUseAutoDiff !== false && sqpSpotPool && !sqpSpotPool.closed
+            const surfaceAd = commonSpots && targetConfigIds.length===1 && !multiScenario && spotGroups.length>0;
+            if (useKktSqp && opts?.kktUseAutoDiff !== false && (surfaceAd || (sqpSpotPool && !sqpSpotPool.closed))
                 && !escapeMinima.length && !kktHasMtfResidualItems) {
               const t = nowMs();
               let reason = 'error';
-              const pool = sqpSpotPool;
-              const cancel = setInterval(() => { if (shouldStopKKT() && !pool.closed) pool.dispose('stop'); }, 50);
+              const pool = sqpSpotPool?.closed ? null : sqpSpotPool;
+              const cancel = pool ? setInterval(() => { if (shouldStopKKT() && !pool.closed) pool.dispose('stop'); }, 50) : undefined;
               try {
                 const result = await spotJacobian({
                   vars, x: currentX, config: String(targetConfigIds[0]), project: buildNativeCandidateRows,
                   items: residualItems, groups: spotGroups, pool, editor: window.meritFunctionEditor,
-                  r0, limit: isRequirementLimit, steps: () => boundedSqpSteps(currentX),
+                  r0, limit: isRequirementLimit, steps: () => boundedSqpSteps(currentX), checkpoint,
                 });
                 if (result.jacobian) {
                   J = result.jacobian;
+                  rayNormal = result.normal ?? null;
                   lastSpotAd = true;
                   jacobianColumnSupports = buildSupportsFromJacobian(J, m, n, kktFdSupportThreshold);
                   bumpOptimizerProfileCount('kktAdJacobianCalls');
@@ -12716,7 +12937,8 @@ export async function runOptimizationMVP(options = {}) {
                   bumpOptimizerProfileCount('kktAdSpotRows', result.adSpotRows);
                   bumpOptimizerProfileCount('kktFdSpotRows', result.fdSpotRows);
                   if (result.fdSpotRows) bumpOptimizerProfileCount('kktMixedJacobianCalls');
-                  if (!pool.native) bumpOptimizerProfileCount('kktAdWasmJobs', spotGroups.length);
+                  if (surfaceAd) bumpOptimizerProfileCount('kktAdSurfaceRows', result.adSpotRows);
+                  else if (!pool?.native) bumpOptimizerProfileCount('kktAdWasmJobs', spotGroups.length);
                 } else {
                   reason = result.reason || 'unavailable';
                 }
@@ -12759,13 +12981,17 @@ export async function runOptimizationMVP(options = {}) {
         let sqpCandidateMultipliers: number[] | null = null;
         let sqpModelHessian: number[][] | null = null;
         let sqpModelGradient: number[] | null = null;
+        // A full per-ray Gauss-Newton model is rebuilt at each new point.
+        const useBfgs = kktSqpUseBfgs && (!rayNormal || opts?.kktSqpUseBfgs === true);
 
         if (useKktSqp) {
           const objectiveRowCount = Math.max(0, Math.min(m, Number(aug0.baseResidualCount) || 0));
           const objectiveJacobian = J.slice(0, objectiveRowCount);
           const objectiveResiduals = r0.slice(0, objectiveRowCount);
-          const { A: hessian, g: gradient } = buildNormalEquationsWithOptionalWasm(
+          const { A: scalarHessian, g: gradient } = buildNormalEquationsWithOptionalWasm(
             objectiveJacobian, objectiveResiduals, objectiveRowCount, n);
+          const hessian=rayNormal ?? scalarHessian;
+          if (rayNormal) bumpOptimizerProfileCount('kktAdRayNormalCalls');
 
           const constraints = Array.isArray(aug0.base?.constraints) ? aug0.base.constraints : [];
           const activeTolerance = Number.isFinite(Number(opts?.kktSqpActiveTolerance))
@@ -12802,7 +13028,7 @@ export async function runOptimizationMVP(options = {}) {
             }
           }
 
-          if (kktSqpUseBfgs) {
+          if (useBfgs) {
             const canApplyBfgsUpdate = sqpBfgsUpdatePending
               && sqpBfgsHessian?.length === n
               && sqpBfgsPreviousX?.length === n
@@ -12847,17 +13073,24 @@ export async function runOptimizationMVP(options = {}) {
             sqpBfgsUpdatePending = false;
           }
 
-          const qpHessian = kktSqpUseBfgs && sqpBfgsHessian
+          const model = useBfgs && sqpBfgsHessian
             ? sqpBfgsHessian
             : hessian;
-          lmDampHessianScale = sqpHessianDiagonalScale(qpHessian);
+          lmDampHessianScale = sqpHessianDiagonalScale(model);
           // Match damping to the scale of J^T J on the very first solve, too.
           if (iter === 0 && opts?.kktSqpInitialDamping == null) {
             lmDamp = initializeAdaptiveSqpDamping(lmDamp, lmDampHessianScale, lmTau).damping;
           }
-          sqpModelHessian = qpHessian;
+          sqpModelHessian = model;
           sqpModelGradient = gradient;
-          const qpDamping = Math.max(1e-12, lmDamp);
+          // A single damping based on curvature's diagonal can freeze all the
+          // lengths. Regularize in units of the column norms instead. Retain
+          // the undamped matrix for the predicted reduction.
+          const scaleDamping = rayNormal && opts?.kktSqpInitialDamping == null;
+          const qpHessian = scaleDamping
+            ? withColumnDamping(model, lmDamp, lmDampHessianScale)
+            : model;
+          const qpDamping = scaleDamping ? 1e-12 : Math.max(1e-12, lmDamp);
           // A multiplier from the previous point cannot keep a now slack bound
           // active. In particular, the two sides of an EFL interval are dependent.
           const inactiveLimits = enforceRequiredLimits && !useElasticRestorationStep
@@ -12900,7 +13133,7 @@ export async function runOptimizationMVP(options = {}) {
                   for (let row = 0; row < n; row++) {
                     modelChange += gradient[row] * fallbackDx[row];
                     for (let col = 0; col < n; col++) {
-                      modelChange += 0.5 * fallbackDx[row] * qpHessian[row][col] * fallbackDx[col];
+                      modelChange += 0.5 * fallbackDx[row] * model[row][col] * fallbackDx[col];
                     }
                   }
                   qpResult = { dx: fallbackDx, predictedReduction: -modelChange };
@@ -12919,7 +13152,7 @@ export async function runOptimizationMVP(options = {}) {
               for (let row = 0; row < n; row++) {
                 let value = gradient[row];
                 for (let col = 0; col < n; col++) {
-                  value += qpHessian[row][col] * dx[col];
+                  value += model[row][col] * dx[col];
                 }
                 stationarityWithoutMultipliers[row] = value;
               }
@@ -13248,8 +13481,10 @@ export async function runOptimizationMVP(options = {}) {
         // Line search requests one optical evaluation at a time.
         const kktSqpLineSearchMaxBacktrack = Number.isFinite(Number(opts?.kktSqpLineSearchMaxBacktrack))
           ? Math.max(1, Math.floor(Number(opts.kktSqpLineSearchMaxBacktrack)))
-          : Math.min(5, lineSearchMaxBacktrack);
-        const kktSqpStepLookahead = useKktSqp && opts?.kktSqpStepLookahead !== false;
+          : Math.min(rayNormal && kktRejectStreak > 0 ? 2 : 5, lineSearchMaxBacktrack);
+        // With signed ray coordinates, accept a successful Newton step.
+        // Rejected proposals still use the normal backtracking checks.
+        const kktSqpStepLookahead = useKktSqp && (opts?.kktSqpStepLookahead ?? !rayNormal);
         const backtrackLimit = useKktSqp ? kktSqpLineSearchMaxBacktrack
           : projectedAl ? Math.min(5, lineSearchMaxBacktrack) : lineSearchMaxBacktrack;
         const recoveryAlphas = [1, 0.5];
@@ -13372,7 +13607,8 @@ export async function runOptimizationMVP(options = {}) {
             }
           }
           const actualDxStep = trialX.map((value, index) => value - currentX[index]);
-          let aug1 = await evalAugmentedResiduals(trialX, lambdaVec, mu, currentMaxViol);
+          let aug1 = await tryOpticalStep(() => evalAugmentedResiduals(trialX, lambdaVec, mu, currentMaxViol));
+          if (!aug1) continue;
           let r1 = aug1.residuals;
           let cost1 = useKktSqp || projectedAl
             ? evaluateSqpFilterMerit(aug1.base, mu)
@@ -13397,7 +13633,10 @@ export async function runOptimizationMVP(options = {}) {
               && (preFeasible || strictRefineForcedSweep || alpha <= 1)
               && (!strictRefineTailThrottle || strictRefineForcedSweep);
             if (shouldRunStrictRefine) {
-              const strictBase = await evalSQPAtXStrict(trialX);
+              const strictBase = aug1.base.freshStrictSpot ? aug1.base
+                : await tryOpticalStep(() => evalSQPAtXStrict(trialX));
+              if (aug1.base.freshStrictSpot) bumpOptimizerProfileCount('kktStrictSpotReuses');
+              if (!strictBase) continue;
               const strictAug = buildAugmentedResidualsFromBase(strictBase, lambdaVec, mu, currentMaxViol);
               const strictResiduals = Array.isArray(strictAug?.residuals) ? strictAug.residuals : [];
               const strictCost = useKktSqp || projectedAl
@@ -13500,7 +13739,8 @@ export async function runOptimizationMVP(options = {}) {
                 continue;
               }
               recoveryTriedKeys.add(trialKey);
-              const aug1 = await evalAugmentedResiduals(trialX, lambdaVec, mu, currentMaxViol);
+              const aug1 = await tryOpticalStep(() => evalAugmentedResiduals(trialX, lambdaVec, mu, currentMaxViol));
+              if (!aug1) continue;
               const score1 = recoveryScore(aug1.base);
               lastAlpha = alpha;
               if (Core ? !Core.lm_accept(score0 - 1e-12, score1) : !Number.isFinite(score1) || score1 >= score0 - 1e-12) continue;
@@ -13603,7 +13843,8 @@ export async function runOptimizationMVP(options = {}) {
                 if (scoreProbeEvalCache.has(plusKey)) {
                   plusScore = Number(scoreProbeEvalCache.get(plusKey));
                 } else {
-                  plusScore = recoveryScore(await evalSQPAtX(plusX));
+                  const probe = await tryOpticalStep(() => evalSQPAtX(plusX));
+                  plusScore = probe ? recoveryScore(probe) : Number.NaN;
                   scoreProbeEvalCache.set(plusKey, plusScore);
                   scoreProbeExecutedEvaluations += 1;
                 }
@@ -13612,7 +13853,8 @@ export async function runOptimizationMVP(options = {}) {
                 if (scoreProbeEvalCache.has(minusKey)) {
                   minusScore = Number(scoreProbeEvalCache.get(minusKey));
                 } else {
-                  minusScore = recoveryScore(await evalSQPAtX(minusX));
+                  const probe = await tryOpticalStep(() => evalSQPAtX(minusX));
+                  minusScore = probe ? recoveryScore(probe) : Number.NaN;
                   scoreProbeEvalCache.set(minusKey, minusScore);
                   scoreProbeExecutedEvaluations += 1;
                 }
@@ -13697,7 +13939,8 @@ export async function runOptimizationMVP(options = {}) {
                   continue;
                 }
                 recoveryTriedKeys.add(trialKey);
-                const aug1 = await evalAugmentedResiduals(trialX, lambdaVec, mu, currentMaxViol);
+                const aug1 = await tryOpticalStep(() => evalAugmentedResiduals(trialX, lambdaVec, mu, currentMaxViol));
+                if (!aug1) continue;
                 const score1 = recoveryScore(aug1.base);
                 lastAlpha = alpha;
                 if (Core ? !Core.lm_accept(score0 - 1e-12, score1) : !Number.isFinite(score1) || score1 >= score0 - 1e-12) continue;
@@ -13724,6 +13967,9 @@ export async function runOptimizationMVP(options = {}) {
         bumpOptimizerProfileCount(accepted ? 'kktAcceptedSteps' : 'kktRejectedSteps');
         if (!accepted) {
           // 失敗：進まない。ダンピングを増やして次回はより安全な歩幅にする
+          if (rayNormal && singlePassSpots && !kktApproxEvalCacheEnabled) {
+            retryModel = {x:currentX.slice(), r:r0.slice(), J, H:rayNormal};
+          }
           kktRejectStreak++;  // 【追加】Consecutive rejection counter
           if (qconVariableFlags.some(Boolean)
             || (kktRejectStreak >= kktForceRefreshOnRejectStreak && jacobianReuseSinceRefresh >= 2)) {
@@ -13859,7 +14105,7 @@ export async function runOptimizationMVP(options = {}) {
           kktRejectStreak = 0;  // 【追加】Reset counter on success
           consecutiveRestarts = 0;  // 【追加】受理されたら連続リスタートもリセット
           currentX = nextX;
-          sqpBfgsUpdatePending = kktSqpUseBfgs
+          sqpBfgsUpdatePending = useBfgs
             && acceptedSqpModelStep
             && acceptedAlpha >= 0.5
             && Number.isFinite(acceptedRho)
@@ -14587,7 +14833,16 @@ export async function runOptimizationMVP(options = {}) {
           const strictTargetX = Array.isArray(bestScoreXSnapshot) && bestScoreXSnapshot.length === currentX.length
             ? bestScoreXSnapshot
             : bestX;
-          const strictBaseEval = await evalSQPAtXStrict(strictTargetX);
+          // The spherical worker kernel owns its launch seeds. At high fields
+          // the last trial can leave a different intercept within the aiming
+          // tolerance. Verify the winner once with the editor's wavelength
+          // batches and fresh launch angles. Freeform requests share the
+          // exact stop solver and do not reuse previous launch angles.
+          const checkEditorRms = rmsWeight > 0 && !commonSpots && sqpSpotPool && !sqpSpotPool.closed;
+          if (checkEditorRms) sqpSpotPool.dispose();
+          const strictBaseEval = checkEditorRms
+            ? await withTemporaryMeritSampling({ imageHeightAngleSeeds: null }, () => evalSQPAtXStrict(strictTargetX))
+            : await evalSQPAtXStrict(strictTargetX);
           captureResiduals('strictConditions', strictBaseEval);
           strictFinalCompositeEval = kktEvaluationToComposite(strictBaseEval);
           strictValidation = {
@@ -14711,14 +14966,13 @@ export async function runOptimizationMVP(options = {}) {
 
   // Coordinate descent: variable IDs remain stable as the editor refreshes.
 
-  // Per-variable step sizes
-  const stepById = new Map();
-  for (const v of vars) {
-    stepById.set(v.id, initialStepForValue(v.value, stepFraction, minStep));
-  }
 
   const t0 = nowMs();
-  const evalStateCD = () => evalCompositeFromRequirementsProfiled();
+  // Multi-scenario CD uses its existing worst-scenario-per-condition score.
+  const cdResiduals = hasHeavyAsyncRequirementOperands && !multiScenario ? createResidualEvaluator() : null;
+  const evalStateCD = async () => cdResiduals
+    ? (await cdResiduals()).composite
+    : evalCompositeFromRequirementsProfiled();
 
   // If a previous run ever set material(V)=AIR, fix it up before starting CD.
   await sanitizeAirMaterialsInDesignIntent({
@@ -14735,7 +14989,7 @@ export async function runOptimizationMVP(options = {}) {
 
   // If there are only categorical vars, we can still optimize via discrete sweep.
   if (vars.length === 0) {
-    const before0Eval = evalStateCD();
+    const before0Eval = await evalStateCD();
     recordEval(before0Eval);
     const before0 = before0Eval.score;
     let best0 = (getBestEvalSoFar() || before0Eval).score;
@@ -14743,7 +14997,7 @@ export async function runOptimizationMVP(options = {}) {
     let completed0 = 0;
 
     if (onProgress) {
-      try { onProgress({ phase: 'start', iter: 0, current: before0, best: best0, multiScenario, method: 'cd', feasible: before0Eval.feasible, violationScore: before0Eval.violationScore, softPenalty: before0Eval.softPenalty }); } catch (_) {}
+      try { onProgress({ phase: 'start', iter: 0, current: before0, requirementScore: before0Eval.tableScore, best: best0, multiScenario, method: 'cd', feasible: before0Eval.feasible, violationScore: before0Eval.violationScore, softPenalty: before0Eval.softPenalty }); } catch (_) {}
       await nextFrame();
     }
 
@@ -14815,14 +15069,18 @@ export async function runOptimizationMVP(options = {}) {
     };
   }
 
-  const beforeEval = evalStateCD();
+  const beforeEval = await evaluateBoxStart(evalStateCD, state => state.score);
+  const stepById = new Map();
+  for (const v of vars) {
+    stepById.set(v.id, initialStepForValue(getJointCurrentValue(jointState, v.id), stepFraction, minStep));
+  }
   recordEval(beforeEval);
   const before = beforeEval.score;
   let best = (getBestEvalSoFar() || beforeEval).score;
 
   if (onProgress) {
     try {
-      onProgress({ phase: 'start', iter: 0, current: before, best, multiScenario, feasible: beforeEval.feasible, violationScore: beforeEval.violationScore, softPenalty: beforeEval.softPenalty });
+      onProgress({ phase: 'start', iter: 0, current: before, requirementScore: beforeEval.tableScore, best, multiScenario, feasible: beforeEval.feasible, violationScore: beforeEval.violationScore, softPenalty: beforeEval.softPenalty });
     } catch (_) {}
     await nextFrame();
   }
@@ -14901,7 +15159,7 @@ export async function runOptimizationMVP(options = {}) {
 
       const baseValue = v.value;
       let bestLocalValue = baseValue;
-      const baseEvalVar = evalStateCD();
+      const baseEvalVar = await evalStateCD();
       let bestLocalEval = baseEvalVar;
 
       const candidates = Core ? Core.cd_candidates(baseValue, step, stepFraction, minStep)
@@ -14921,7 +15179,16 @@ export async function runOptimizationMVP(options = {}) {
         const okSet = setJointDesignVariableValue(jointState, v.id, cand);
         if (!okSet) continue;
 
-        const e = evalStateCD();
+        const actual = Number(getJointCurrentValue(jointState, v.id));
+        if (actual === baseValue) continue;
+        let e;
+        try { e = await evalStateCD(); }
+        catch (error) {
+          if (!rejectOpticalProbe(error)) throw error;
+          continue;
+        } finally {
+          setJointDesignVariableValue(jointState, v.id, baseValue);
+        }
 
         if (onProgress) {
           try {
@@ -14930,7 +15197,7 @@ export async function runOptimizationMVP(options = {}) {
               iter,
               variableId: v.id,
               baseValue,
-              candidateValue: cand,
+              candidateValue: actual,
               current: e.score,
               best,
               multiScenario,
@@ -14945,7 +15212,7 @@ export async function runOptimizationMVP(options = {}) {
         if (Core) bumpOptimizerProfileCount('rustTrialChecks');
         if (compareEval(e, bestLocalEval)) {
           bestLocalEval = e;
-          bestLocalValue = cand;
+          bestLocalValue = actual;
         }
       }
 
@@ -14969,6 +15236,7 @@ export async function runOptimizationMVP(options = {}) {
               iter,
               variableId: v.id,
               acceptedValue: bestLocalValue,
+              requirementScore: bestLocalEval.tableScore ?? bestLocalEval.requirementScore,
               current: best,
               best,
               multiScenario,
@@ -15057,7 +15325,7 @@ export async function runOptimizationMVP(options = {}) {
   const t1 = nowMs();
 
   const finalEval = getBestEvalSoFar();
-  const finalCompositeEval = evalCompositeFromRequirementsProfiled();
+  const finalCompositeEval = cdResiduals && finalEval ? finalEval : evalCompositeFromRequirementsProfiled();
   const finalViolationScore = Number.isFinite(finalCompositeEval?.violationScore)
     ? finalCompositeEval.violationScore
     : (finalEval ? finalEval.violationScore : 0);
@@ -15096,6 +15364,7 @@ export async function runOptimizationMVP(options = {}) {
     violationScore: finalViolationScore,
     softPenalty: finalSoftPenalty,
     objectiveScore: finalObjectiveScore,
+    ...buildOptimizerResultSnapshotForUi(),
     hardViolations: finalEval ? finalEval.hardViolations : [],
     softViolations: finalEval ? finalEval.softViolations : []
   };

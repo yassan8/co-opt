@@ -36,7 +36,7 @@ export async function minimizeLensResiduals(initial:number[],evaluate:(x:number[
     signal?.throwIfAborted();
     const residual=await evaluate(x,materials);
     const score=squared(residual);
-    if(!Number.isFinite(score)) throw Error('設計要件の評価値が有限ではありません。');
+    if(!Number.isFinite(score)) throw Error('評価値が有限ではありません。');
     return {x,residual,score,materials};
   };
   let current=await sample(initial);

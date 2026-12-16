@@ -1,7 +1,7 @@
 import { GlassRangeEditor } from './GlassRangeEditor';
 import { displaySurfaceNumber } from '../../../data/optical-subsystems';
-import { WindowCloseAction } from '../../app/MdiTitlebar';
-import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { EditorDialog } from '../../app/EditorDialog';
+import { useId, useState, useSyncExternalStore } from 'react';
 import { GlassEditor } from '../../app/GlassEditor';
 import { glassChange, glassRevision } from '../../../data/glass';
 import { canControl, canFocus, cellControl, pickupSources, type CellControl } from '../../../data/lens-cell-controls';
@@ -23,57 +23,6 @@ export function toggleLensVariable(address:CellAddress) {
   if(config.metadata?.locked || initial.rule?.mode==='S' || !canControl(row,field)) return;
   commitCellControl(config.id,{groupId:group.id,surfaceId:surfaceIdentity(row)},field,
     initial.rule?.mode==='V' ? undefined : {mode:'V'},undefined,initial);
-}
-
-function positionDialog(dialog:HTMLDialogElement,x:number,y:number) {
-  const clamp=(v:number,max:number)=>Math.max(4,Math.min(v,max-4));
-  dialog.style.left=clamp(x,window.innerWidth-dialog.offsetWidth)+'px';
-  dialog.style.top=clamp(y,window.innerHeight-dialog.offsetHeight)+'px';
-}
-
-function EditorDialog({anchor,close,label,title,children}:{anchor?:DOMRect;close:()=>void;label:string;title:string;children:ReactNode}) {
-  const ref=useRef<HTMLDialogElement>(null);
-  const drag=useRef<{x:number;y:number}|null>(null);
-  useLayoutEffect(()=>{
-    const dialog=ref.current!;
-    dialog.showModal();
-    const {offsetWidth:w,offsetHeight:h}=dialog;
-    if(anchor) {
-      const gap=6;
-      const beside=anchor.right+w+2*gap<=window.innerWidth || anchor.left>=w+2*gap;
-      const x=anchor.right+w+2*gap<=window.innerWidth ? anchor.right+gap
-        : beside ? anchor.left-w-gap : anchor.left;
-      const y=beside ? anchor.top-30 : anchor.bottom+h+2*gap<=window.innerHeight
-        ? anchor.bottom+gap : anchor.top-h-gap;
-      positionDialog(dialog,x,y);
-    } else positionDialog(dialog,(window.innerWidth-w)/2,(window.innerHeight-h)/2);
-    const valueInput=dialog.querySelector<HTMLInputElement>('.lens-cell-value input, input[type=search]');
-    valueInput?.focus({preventScroll:true});
-    valueInput?.select();
-    const fit=()=>positionDialog(dialog,dialog.offsetLeft,dialog.offsetTop);
-    const observer=new ResizeObserver(fit);
-    observer.observe(dialog);
-    window.addEventListener('resize',fit);
-    return ()=>{observer.disconnect();window.removeEventListener('resize',fit);dialog.close();};
-  },[anchor]);
-  return <dialog ref={ref} className={anchor?'lens-cell-properties':'lens-glass-picker'} aria-label={label} onCancel={close}>
-    <div className="win-mdi-titlebar is-focused" onPointerDown={event=>{
-      if(event.button!==0 || !event.isPrimary || (event.target as HTMLElement).closest('button'))return;
-      event.preventDefault();
-      event.stopPropagation();
-      const box=ref.current!.getBoundingClientRect();
-      drag.current={x:event.clientX-box.left,y:event.clientY-box.top};
-      event.currentTarget.setPointerCapture(event.pointerId);
-    }} onPointerMove={event=>{
-      const start=drag.current;
-      if(start && event.currentTarget.hasPointerCapture(event.pointerId))
-        positionDialog(ref.current!,event.clientX-start.x,event.clientY-start.y);
-    }} onLostPointerCapture={()=>{drag.current=null;}}>
-      <span className="win-mdi-title" title={title}>{title}</span>
-      <WindowCloseAction onClick={close}/>
-    </div>
-    {children}
-  </dialog>;
 }
 
 function GlassPicker({label,pick,close}:{label:string;pick:(name:string)=>void;close:()=>void}) {

@@ -16,6 +16,16 @@ pub(super) fn step(m: &mut [f64; 4], power: f64, gap: f64, index: f64) {
     ];
 }
 
+/// First vertex to stop, using reduced angles and air in object space.
+/// The entrance pupil is the stop conjugate, at -B/A from the first vertex.
+pub(super) fn entrance_from_matrix(m: [f64; 4], diameter: f64) -> Option<(f64, f64, f64)> {
+    if m[0].abs() < 1e-12 {
+        return None;
+    }
+    let magnification = 1. / m[0];
+    Some((-m[1] / m[0], magnification.abs() * diameter, magnification))
+}
+
 /// Remove propagation from the last surface to the image plane to express
 /// the conjugate of the stop relative to the last surface, irrespective of
 /// image defocus. The caller handles an afocal rear group (D = 0).
@@ -73,6 +83,24 @@ pub(super) fn from_vertex(
 mod tests {
     use super::from_vertex;
     use serde_json::json;
+
+    #[test]
+    fn entrance_pupil_uses_shape_power_and_resolved_glass_before_the_stop() {
+        let rows = [
+            json!({"object type":"Object"}),
+            json!({"radius":-87., "__cooptResolvedRindex":1.5, "rindex":1.2, "thickness":6.,
+                "shape":{"version":1, "kind":"graph", "base":{"kind":"conic","c":0.05,"k":0.},
+                    "deformations":[]}}),
+            json!({"object type":"Stop","semidia":4.}),
+            json!({"object type":"Image"}),
+        ];
+        // Front section power is 0.025/mm. Six mm in n=1.5 gives A=0.9 and B=-4.
+        let p = super::super::estimate_entrance_pupil_json(&rows, 2, 8.).unwrap();
+        assert!((p.position_mm - 4. / 0.9).abs() < 1e-12);
+        assert!((p.diameter_mm - 8. / 0.9).abs() < 1e-12);
+        assert!((p.magnification - 1. / 0.9).abs() < 1e-12);
+        assert!(super::entrance_from_matrix([0., 1., -1., 0.], 8.).is_none());
+    }
 
     #[test]
     fn pupil_is_referenced_to_last_vertex_not_image_or_focus() {

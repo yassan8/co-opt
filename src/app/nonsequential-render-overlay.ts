@@ -4,6 +4,7 @@ import { buildSubsystemRays, layoutRayInputs } from './subsystem-layout-rays';
 import { buildSubsystemLayout } from './optical-subsystem-layout';
 import { opticalSubsystems } from '../../data/optical-subsystems';
 import * as THREE from 'three';
+import { projectChannelName } from '../../utils/local-storage-gateway.ts';
 import { resolveComponentTransform, type CoherentAssemblyDesign } from '../../analysis/coherent-assembly.ts';
 import { buildCoherentRenderConnectionOverlay } from '../../analysis/coherent-render-connections.ts';
 import { NONSEQUENTIAL_TRACE_CHANNEL, runNonSequentialTrace, type NonSequentialTraceResult } from '../../analysis/nonsequential-trace.ts';
@@ -713,14 +714,32 @@ function addConnectionOverlay(group: THREE.Group, design: CoherentAssemblyDesign
 }
 
 function fitCameraToAssembly(group: THREE.Group): void {
+  const parts = group.children.filter((child) =>
+    child.userData.type === 'nonSequentialComponent' || child.userData.type === 'portRoutedExactGroup' || child.userData.type === 'opticalSubsystem');
+  fitLayoutObjects(group, parts.length ? parts : group.children.filter(child => child.userData.type === 'nonSequentialRay'));
+}
+
+// An explicit fit includes the visible rays and respects the active section,
+// range, orientation and layer filters. No ray tracing is needed.
+export function fitVisibleLayout(): void {
+  const w = window as any;
+  const scene: THREE.Scene = w.scene ?? w.getScene?.();
+  const camera: THREE.Camera = w.camera ?? w.getCamera?.();
+  if (!scene || !camera) return;
+  const objects: THREE.Object3D[] = [];
+  scene.traverseVisible(child => {
+    if (!child.layers.test(camera.layers) || child.type.endsWith('Helper') || child.type === 'Sprite') return;
+    if ((child as THREE.Mesh).geometry?.getAttribute('position')) objects.push(child);
+  });
+  fitLayoutObjects(scene, objects);
+  (w.renderer ?? w.getRenderer?.())?.render(scene, camera);
+}
+
+function fitLayoutObjects(group: THREE.Object3D, fitObjects: THREE.Object3D[]): void {
   const camera = (window as any).camera ?? (typeof (window as any).getCamera === 'function' ? (window as any).getCamera() : null);
   const controls = (window as any).controls ?? (typeof (window as any).getControls === 'function' ? (window as any).getControls() : null);
   const renderer = (window as any).renderer ?? (typeof (window as any).getRenderer === 'function' ? (window as any).getRenderer() : null);
   if (!camera || !controls || !renderer) return;
-  const parts = group.children.filter((child) =>
-    child.userData.type === 'nonSequentialComponent' || child.userData.type === 'portRoutedExactGroup' || child.userData.type === 'opticalSubsystem');
-  const fitObjects = parts.length > 0 ? parts : group.children.filter((child) =>
-    child.userData.type === 'nonSequentialRay');
   group.updateWorldMatrix(true, true);
   const box = new THREE.Box3();
   for (const object of fitObjects) box.expandByObject(object);
@@ -772,6 +791,7 @@ function fitCameraToAssembly(group: THREE.Group): void {
     ortho.top = fitHeight / 2;
     ortho.bottom = -fitHeight / 2;
     ortho.zoom = 1;
+    ortho.far = Math.max(ortho.far, 2 * distance);
     ortho.updateProjectionMatrix();
   }
   controls.update?.();
@@ -1273,7 +1293,7 @@ export function installNonSequentialRenderOverlay(): () => void {
   window.addEventListener(RENDER_CONNECTIONS_VISIBILITY_EVENT, visibilityListener);
   window.addEventListener(OPTICAL_ROUTE_SELECTED_EVENT, routeSelectionListener);
   window.addEventListener(RENDER_RAY_SAMPLING_EVENT, raySamplingListener);
-  const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(NONSEQUENTIAL_TRACE_CHANNEL) : null;
+  const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(projectChannelName(NONSEQUENTIAL_TRACE_CHANNEL)) : null;
   if (channel) channel.onmessage = (event) => deliver(event.data as OverlayPayload);
   const unsubscribeDesign = subscribeActiveCoherentDesign((snapshot) => scheduleTrace(snapshot));
   scheduleTrace(readActiveCoherentDesign(), 0);

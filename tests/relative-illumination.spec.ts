@@ -12,6 +12,7 @@ for(const sample of [/NIKKOR.*28-400/,/Cooke Triplet Start/]) {
     await bar.getByRole('button',{name:'ファイル',exact:true}).click();
     await menu.getByRole('button',{name:/^サンプル/}).click();
     await menu.getByRole('button',{name:sample}).click();
+    await page.locator('dialog.win-mdi-prompt[open] button[type=submit]').click();
     await page.waitForFunction((zoom)=>{
       const config=(window as any).getActiveConfiguration?.();
       return zoom ? config?.name?.startsWith('Wide') : config?.name?.includes('トリプレット');

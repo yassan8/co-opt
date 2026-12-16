@@ -40,6 +40,10 @@ jobs:
         if: github.ref_type == 'tag'
         run: node -e "require('node:assert/strict').equal(process.env.GITHUB_REF, 'refs/tags/v'+require('./src-tauri/tauri.conf.json').version)"
       - run: npm run verify:ci-tests
+      - name: Validate the independent surface fixtures and derived Q polynomials
+        run: |
+          python3 -B diagnostics/surface-v1/verify-reference.py
+          python3 -B scripts/generate-freeform-q.py --check
       - run: node --import tsx --test tests/spot-jacobian.test.mjs tests/psf-spectrum.test.mjs tests/pupil-transfer.test.mjs tests/execution.test.mjs
       - run: npm run diag:multi-field-psf
       - run: npm run diag:multi-field-psf-ui
@@ -124,7 +128,8 @@ jobs:
       download: ${{ steps.digests.outputs.download }}
     name: WASM, optics and browser
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    # One job runs the full Web suite, both offline engines and the full MTF series.
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -138,6 +143,7 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run glass:audit
       - run: npm run test:glass
+      - run: npm run verify:surface
       - run: npm run build:pages
       - run: node diagnostics/ci/optics-package.mjs check-web
       - run: npx --no-install playwright install --with-deps chromium webkit

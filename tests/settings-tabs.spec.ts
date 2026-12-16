@@ -9,15 +9,15 @@ test('settings tabs and row height update existing editor tables without changin
   await page.waitForFunction(() => window.getWASMSystem?.()?.isWASMReady && typeof window.__loadAllDataObjectIntoApp === 'function');
   await page.evaluate(data => window.__loadAllDataObjectIntoApp(data, {filename:'triplet.json'}), expandedTriplet());
   const nav = page.getByRole('button', { name: 'ナビゲーターを開く', exact:true });
-  if (await nav.isVisible()) await nav.click();
-  for (const name of ['光源', '視野', '設計要件']) {
+  for (const name of ['光源', '視野', '評価・制約']) {
+    if (await nav.isVisible()) await nav.click();
     await page.locator('.win-tree-leaf').filter({hasText:new RegExp('^'+name+'$')}).click();
   }
 
   const lens = page.locator('#design-intent-container .lens-sheet table').first();
   const rows = [
     lens.locator('tbody tr').nth(1),
-    ...['光源','視野','設計要件'].map(name => page.getByRole('grid', {name,exact:true}).locator('tbody tr').first()),
+    ...['光源','視野','評価・制約'].map(name => page.getByRole('grid', {name,exact:true}).locator('tbody tr').first()),
   ];
   const measure = async () => Promise.all(rows.map(row => row.evaluate(el => Math.round(el.getBoundingClientRect().height))));
   const before = await measure();
@@ -27,7 +27,7 @@ test('settings tabs and row height update existing editor tables without changin
   await open();
   const frame = page.frameLocator('iframe[data-coopt-window="settings"]');
   const tabs = frame.getByRole('tab');
-  await expect(tabs).toHaveText(['表示', '計算', '波面・OPD', 'ガラスマップ']);
+  await expect(tabs).toHaveText(['表示', '計算', '瞳のガウス求積', '波面・OPD', 'ガラスマップ']);
   const height = frame.getByRole('spinbutton',{name:'行の高さ (px)'});
   await expect(height).toHaveValue('');
   for (const px of [20, 27, 48]) {
@@ -42,8 +42,10 @@ test('settings tabs and row height update existing editor tables without changin
   await tabs.first().press('ArrowRight');
   await expect(frame.getByRole('tabpanel',{name:'計算'})).toBeVisible();
   await tabs.nth(1).press('ArrowRight');
+  await expect(frame.getByRole('tabpanel',{name:'瞳のガウス求積'})).toBeVisible();
+  await tabs.nth(2).press('ArrowRight');
   await expect(frame.locator('input[name="opd-reference-mode"]').first()).toBeVisible();
-  await tabs.nth(2).press('End');
+  await tabs.nth(3).press('End');
   await expect(frame.getByRole('checkbox',{name:'SCHOTT'})).toBeVisible();
   await tabs.last().press('Home');
   await expect(height).toHaveValue('48');

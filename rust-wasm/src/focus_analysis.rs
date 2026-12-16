@@ -1,124 +1,57 @@
 //! Image-side ray fan reductions in mm, with packed [x,y,z,dx,dy,dz] hits.
 use wasm_bindgen::prelude::*;
 
-fn project(hit: &[f64], z: f64, axis: usize) -> Option<f64> {
-    if !hit[5].is_finite() || hit[5].abs() < 1e-12 {
-        return None;
-    }
-    let t = (z - hit[2]) / hit[5];
-    let x = hit[0] + t * hit[3];
-    let y = hit[1] + t * hit[4];
-    (x.is_finite() && y.is_finite()).then_some(if axis == 1 { y } else { x })
+// In image space each ray's separation from the chief is a + b*z. Minimising
+// the mean squared separation is a one-variable linear least squares fit.
+// The chief is a fixed reference, not another observation or a centroid.
+#[derive(Default)]
+pub(crate) struct Focus {
+    ab: f64,
+    bb: f64,
+    count: usize,
 }
 
-/// Keep the same search windows, tie breaking and stopping criteria as the
-/// original meridional/sagittal analysis. First entry is the chief ray.
+impl Focus {
+    pub(crate) fn add(&mut self, a: f64, b: f64) {
+        self.ab += a * b;
+        self.bb += b * b;
+        self.count += 1;
+    }
+    pub(crate) fn position(&self, reference: f64, minimum: usize) -> f64 {
+        let dz = -self.ab / self.bb;
+        let position = reference + dz;
+        if self.count >= minimum && self.bb > 1e-20 && position.is_finite() {
+            position
+        } else {
+            f64::NAN
+        }
+    }
+}
+
+/// The first hit is the chief ray. The minimum of the squared RMS is
+/// also the minimum of the RMS. A flat fan has no unique finite focus.
 #[wasm_bindgen]
 pub fn fan_best_focus(hits: &[f64], reference: f64, meridional: bool) -> f64 {
     if hits.len() < 24 || hits.len() % 6 != 0 || !reference.is_finite() {
         return f64::NAN;
     }
     let axis = usize::from(meridional);
-    let rms = |z: f64| {
-        let Some(chief) = project(&hits[..6], z, axis) else {
-            return f64::NAN;
-        };
-        let (mut sum, mut count) = (0., 0);
-        for hit in hits[6..].chunks_exact(6) {
-            if let Some(pos) = project(hit, z, axis) {
-                let diff = pos - chief;
-                if diff.is_finite() {
-                    sum += diff * diff;
-                    count += 1;
-                }
-            }
+    let line = |hit: &[f64]| {
+        if !hit[5].is_finite() || hit[5].abs() < 1e-12 {
+            return None;
         }
-        (sum / count as f64).sqrt()
+        let slope = hit[axis + 3] / hit[5];
+        let intercept = hit[axis] + (reference - hit[2]) * slope;
+        (intercept.is_finite() && slope.is_finite()).then_some((intercept, slope))
     };
-    let mut bracket = None;
-    for span in [1., 2., 5., 10.] {
-        let (lo, hi) = (reference - span, reference + span);
-        let mut samples = Vec::with_capacity(201);
-        let (mut best, mut best_index, mut best_step) = (f64::INFINITY, 0usize, 0usize);
-        for step in 0..=200 {
-            let z = lo + (hi - lo) * step as f64 / 200.;
-            let f = rms(z);
-            if !f.is_finite() {
-                continue;
-            }
-            if f < best {
-                best = f;
-                best_step = step;
-                best_index = samples.len();
-            }
-            samples.push(z);
-        }
-        if samples.len() < 3 {
-            continue;
-        }
-        bracket = Some((
-            samples[best_index.saturating_sub(2)],
-            samples[(best_index + 2).min(samples.len() - 1)],
-        ));
-        if best_step > 2 && best_step < 198 {
-            break;
-        }
-    }
-    let Some((mut a, mut b)) = bracket else {
+    let Some((center, tilt)) = line(hits) else {
         return f64::NAN;
     };
-    let phi = 2. - (1. + 5f64.sqrt()) * 0.5;
-    let (mut x1, mut x2) = (a + phi * (b - a), b - phi * (b - a));
-    let (mut f1, mut f2) = (rms(x1), rms(x2));
-    if !f1.is_finite() || !f2.is_finite() {
-        return f64::NAN;
+    let mut focus = Focus::default();
+    for (y, slope) in hits[6..].chunks_exact(6).filter_map(line) {
+        focus.add(y - center, slope - tilt);
     }
-    for _ in 0..30 {
-        if b - a <= 1e-3 {
-            break;
-        }
-        if f1 < f2 {
-            b = x2;
-            x2 = x1;
-            f2 = f1;
-            x1 = a + phi * (b - a);
-            f1 = rms(x1);
-        } else {
-            a = x1;
-            x1 = x2;
-            f1 = f2;
-            x2 = b - phi * (b - a);
-            f2 = rms(x2);
-        }
-    }
-    let mut z = (a + b) * 0.5;
-    let mut f = rms(z);
-    for _ in 0..3 {
-        let h = ((b - a) * 0.25).clamp(1e-4, 1e-2);
-        let (zp, zm) = ((z + h).min(b), (z - h).max(a));
-        let h = (zp - zm) * 0.5;
-        if h.abs() < 1e-10 {
-            break;
-        }
-        let (fp, fm) = (rms(zp), rms(zm));
-        let d1 = (fp - fm) / (2. * h);
-        let d2 = (fp - 2. * f + fm) / (h * h);
-        if !d1.is_finite() || !d2.is_finite() || d2.abs() < 1e-10 {
-            break;
-        }
-        let next = (z - d1 / d2).clamp(a, b);
-        let next_f = rms(next);
-        let step = (next - z).abs();
-        if !next_f.is_finite() || (next_f > f && step > 1e-6) {
-            break;
-        }
-        z = next;
-        f = next_f;
-        if step < 1e-6 {
-            break;
-        }
-    }
-    z
+    focus.position(reference, 3)
 }
 
 /// X and Y centroid, centroid-referenced spot RMS and largest radius.
@@ -145,6 +78,17 @@ pub fn spot_statistics(xy: &[f64]) -> Vec<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn distant_focus_is_not_clipped_and_parallel_fan_has_no_minimum() {
+        let mut hits = vec![];
+        for (s, z) in [(0., 3.), (0.1, 4.), (-0.2, 6.), (0.3, 7.)] {
+            let x = 2. + (z - 56.) * (s + 0.4);
+            hits.extend_from_slice(&[x, 0., z, 2. * (s + 0.4), 0.2, 2.]);
+        }
+        assert!((fan_best_focus(&hits, 3., false) - 56.).abs() < 1e-10);
+        assert!(fan_best_focus(&hits, 3., true).is_nan());
+    }
+
     #[test]
     fn rays_intersect_in_two_focal_planes() {
         let hits = [

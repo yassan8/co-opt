@@ -17,6 +17,7 @@ export const build_normal_equations: (a: number, b: number, c: number, d: number
 export const calculate_surface_origins: (a: number, b: number) => [number, number, number];
 export const cholesky_factorization: (a: number, b: number, c: number) => [number, number];
 export const chromatic_offsets: (a: number, b: number, c: number, d: number) => [number, number];
+export const clear_trace_system_metadata_cache: () => void;
 export const compute_lca_series_from_image_heights: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number];
 export const compute_native_opd_grid_rms_waves_wasm_json: (a: number, b: number) => [number, number, number];
 export const detector_difference: (a: number, b: number, c: number, d: number, e: number, f: number, g: any, h: number) => number;
@@ -143,6 +144,7 @@ export const surface_normal_aspheric_rt10: (a: number, b: number, c: number, d: 
 export const surface_normal_aspheric_rt10_batch: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
 export const surface_normal_qcon_surface: (a: number, b: number, c: number, d: number, e: number) => [number, number];
 export const surface_normal_qcon_surface_batch: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
+export const surface_v1_wasm_json: (a: number, b: number) => [number, number, number];
 export const tolerance_deltas: (a: number, b: number, c: number, d: number) => [number, number];
 export const trace_astigmatism_fans_with_meta: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number) => [number, number];
 export const trace_fan_bounds_with_meta: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number) => [number, number];
@@ -172,7 +174,6 @@ export const vector_norm: (a: number, b: number) => number;
 export const warp_detector: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => [number, number];
 export const wilson_interval: (a: number, b: number) => [number, number];
 export const free: (a: number, b: number) => void;
-export const clear_trace_system_metadata_cache: () => void;
 export const malloc: (a: number) => number;
 export const __wbindgen_malloc: (a: number, b: number) => number;
 export const __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;

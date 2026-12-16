@@ -1,0 +1,303 @@
+[
+  {
+    "id": "R01",
+    "title": "OpTaliX Reference Manual",
+    "url": "https://optenso.com/download/optalix_reference.pdf",
+    "section": "compare",
+    "basis": "comparison"
+  },
+  {
+    "id": "R02",
+    "title": "Ansys, OpticStudio User Guide",
+    "url": "https://ansyshelp.ansys.com/public/Views/Secured/Zemax/v261/en/OpticStudio_User_Guide/index.html",
+    "section": "compare",
+    "basis": "comparison"
+  },
+  {
+    "id": "R03",
+    "title": "Ansys, Methods for analyzing MTF in OpticStudio",
+    "url": "https://optics.ansys.com/hc/en-us/articles/42661772706835-Methods-for-analyzing-MTF-in-OpticStudio",
+    "section": "compare",
+    "basis": "comparison"
+  },
+  {
+    "id": "R04",
+    "title": "L. Li (1996), Use of Fourier series in the analysis of discontinuous periodic structures, JOSA A 13, 1870–1876",
+    "url": "https://doi.org/10.1364/JOSAA.13.001870",
+    "section": "optics",
+    "basis": "analysis/rcwa-grating.ts"
+  },
+  {
+    "id": "R05",
+    "title": "A. D. Rakić et al. (1998), Optical properties of metallic films for vertical-cavity optoelectronic devices, Applied Optics 37, 5271–5283",
+    "url": "https://doi.org/10.1364/AO.37.005271",
+    "section": "optics",
+    "basis": "analysis/rcwa-grating.ts"
+  },
+  {
+    "id": "R06",
+    "title": "J. Bentley & C. Olson (2012), Field Guide to Lens Design, SPIE FG27, pp. 1–25",
+    "url": "https://www.gbv.de/dms/tib-ub-hannover/725430826.pdf",
+    "section": "optics",
+    "basis": "theory"
+  },
+  {
+    "id": "R07",
+    "title": "TU Delft, Interactive Optics, Ch. 2, Geometrical Optics",
+    "url": "https://interactivetextbooks.tudelft.nl/interactive-optics/content/Chap2_Geometrical_optics/GeometricalOptics_2022_01Clean.html",
+    "section": "optics",
+    "basis": "theory"
+  },
+  {
+    "id": "R08",
+    "title": "SCHOTT, TIE-29, Refractive Index and Dispersion",
+    "url": "https://media.schott.com/api/public/content/aaa572afd854434fb7b3faa4bc46103f?v=c0f4fa52",
+    "section": "optics",
+    "basis": "theory"
+  },
+  {
+    "id": "R09",
+    "title": "Ansys, Relative Illumination",
+    "url": "https://ansyshelp.ansys.com/public/views/secured/zemax/v26103/en/opticstudio_user_guide/OpticStudio_Help/topics/Relative_Illumination.html",
+    "section": "compare",
+    "basis": "comparison"
+  },
+  {
+    "id": "R10",
+    "title": "Ansys, Stray Light Analysis with Ghost Focus Generator",
+    "url": "https://optics.ansys.com/hc/en-us/articles/43071067483795-Stray-Light-Analysis-with-Ghost-Focus-Generator",
+    "section": "compare",
+    "basis": "comparison"
+  },
+  {
+    "id": "R11",
+    "title": "J. W. Goodman, Introduction to Fourier Optics, 4th ed., Chs. 6–8",
+    "url": "https://store.macmillanlearning.com/us/product/Introduction-to-Fourier-Optics/p/1319119166",
+    "section": "fourier",
+    "basis": "theory"
+  },
+  {
+    "id": "R12",
+    "title": "J. W. Cooley & J. W. Tukey (1965), An Algorithm for the Machine Calculation of Complex Fourier Series, Mathematics of Computation 19, 297–301",
+    "url": "https://research.ibm.com/publications/an-algorithm-for-the-machine-calculation-of-complex-fourier-series",
+    "section": "fourier",
+    "basis": "theory"
+  },
+  {
+    "id": "R13",
+    "title": "H. H. Hopkins (1955), The frequency response of a defocused optical system, Proc. R. Soc. A 231, 91–103",
+    "url": "https://doi.org/10.1098/rspa.1955.0158",
+    "section": "fourier",
+    "basis": "theory"
+  },
+  {
+    "id": "R14",
+    "title": "H. H. Hopkins (1953), On the diffraction theory of optical images, Proc. R. Soc. A 217, 408–432",
+    "url": "https://doi.org/10.1098/rspa.1953.0071",
+    "section": "fourier",
+    "basis": "related"
+  },
+  {
+    "id": "R15",
+    "title": "D. Malacara-Hernández & Z. Malacara-Hernández, Handbook of Optical Design, 3rd ed.",
+    "url": "https://www.routledge.com/Handbook-of-Optical-Design/Malacara-Hernandez-Malacara-Hernandez/p/book/9781439867990",
+    "section": "fourier",
+    "basis": "theory"
+  },
+  {
+    "id": "R16",
+    "title": "TU Delft, Interactive Optics, Ch. 5, Interference and Coherence",
+    "url": "https://interactivetextbooks.tudelft.nl/interactive-optics/content/Chap5_Interference/InterferenceCoherence_2022_01Clean.html",
+    "section": "fourier",
+    "basis": "theory"
+  },
+  {
+    "id": "R17",
+    "title": "R. J. Noll (1976), Zernike polynomials and atmospheric turbulence, JOSA 66, 207–211",
+    "url": "https://doi.org/10.1364/JOSA.66.000207",
+    "section": "fourier",
+    "basis": "documentation/architecture/surface-pupil-ad.md"
+  },
+  {
+    "id": "R18",
+    "title": "V. N. Mahajan (1981), Zernike annular polynomials for imaging systems with annular pupils, JOSA 71, 75–85",
+    "url": "https://opg.optica.org/josa/abstract.cfm?uri=josa-71-1-75",
+    "section": "fourier",
+    "basis": "documentation/ZERNIKE_FITTING_README.md"
+  },
+  {
+    "id": "R19",
+    "title": "G. H. Golub & C. F. Van Loan (2013), Matrix Computations, 4th ed., §§2.7, 5.3",
+    "url": "https://www.press.jhu.edu/books/title/10678/matrix-computations",
+    "section": "fourier",
+    "basis": "evaluation/wavefront/wavefront.ts"
+  },
+  {
+    "id": "R20",
+    "title": "W. H. Press et al. (2007), Numerical Recipes, 3rd ed., §15.4, General Linear Least Squares",
+    "url": "https://numerical.recipes/book.html",
+    "section": "fourier",
+    "basis": "evaluation/wavefront/wavefront.ts"
+  },
+  {
+    "id": "R21",
+    "title": "J. Nocedal & S. J. Wright (2006), Numerical Optimization, 2nd ed., Chs. 8, 10, 12, 16–18",
+    "url": "https://doi.org/10.1007/978-0-387-40065-5",
+    "section": "numeric",
+    "basis": "theory"
+  },
+  {
+    "id": "R22",
+    "title": "D. W. Marquardt (1963), An Algorithm for Least-Squares Estimation of Nonlinear Parameters, J. SIAM 11, 431–441",
+    "url": "https://doi.org/10.1137/0111030",
+    "section": "numeric",
+    "basis": "theory"
+  },
+  {
+    "id": "R23",
+    "title": "H. B. Nielsen (1999), Damping Parameter in Marquardt’s Method, DTU",
+    "url": "https://orbit.dtu.dk/en/publications/damping-parameter-in-marquardts-method/",
+    "section": "numeric",
+    "basis": "optimization/optimizer-mvp.ts"
+  },
+  {
+    "id": "R24",
+    "title": "S. J. Wright, Coordinate Descent Algorithms",
+    "url": "https://optimization-online.org/2014/12/4679/",
+    "section": "numeric",
+    "basis": "theory"
+  },
+  {
+    "id": "R25",
+    "title": "M. Isshiki, H. Ono & S. Nakadate (1995), Lens Design: An Attempt to Use ‘Escape Function’ as a Tool in Global Optimization, Optical Review 2, 47–51",
+    "url": "https://www.jstage.jst.go.jp/article/or/2/1/2_1_47/_article/-char/en",
+    "section": "numeric",
+    "basis": "theory"
+  },
+  {
+    "id": "R26",
+    "title": "M. Isshiki et al. (1995), Lens Design: Global Optimization with Escape Function, Optical Review 2, 463–470",
+    "url": "https://annex.jsap.or.jp/photonics/opticalreview/TOC-Lists/vol02/2f463tx.html",
+    "section": "numeric",
+    "basis": "theory"
+  },
+  {
+    "id": "R27",
+    "title": "松居 寛（1993）「レンズ自動設計の境界条件保持手法の改良および数値比較検討」光学 22(8)",
+    "url": "https://annex.jsap.or.jp/photonics/kogaku/public/22-08-kenkyu3.pdf",
+    "section": "numeric",
+    "basis": "related"
+  },
+  {
+    "id": "R28",
+    "title": "奥平定男（2004）「ODEPACの特徴＝ODEPACを利用した設計技法＝」光アライアンス 15(2), 7–8. J-GLOBAL 200902240085162406",
+    "url": "https://jglobal.jst.go.jp/detail?JGLOBAL_ID=200902240085162406",
+    "section": "numeric",
+    "basis": "related"
+  },
+  {
+    "id": "R29",
+    "title": "JCGM 101:2008, Propagation of distributions using a Monte Carlo method",
+    "url": "https://www.bipm.org/en/doi/10.59161/jcgm101-2008",
+    "section": "numeric",
+    "basis": "theory"
+  },
+  {
+    "id": "R30",
+    "title": "W. H. Peirce (1957), Numerical Integration over the Planar Annulus",
+    "url": "https://doi.org/10.1137/0105006",
+    "section": "surface",
+    "basis": "documentation/architecture/surface-pupil-ad.md"
+  },
+  {
+    "id": "R31",
+    "title": "G. W. Forbes (1988), Optical system assessment for design: numerical ray tracing in the Gaussian pupil",
+    "url": "https://doi.org/10.1364/JOSAA.5.001943",
+    "section": "surface",
+    "basis": "documentation/architecture/surface-pupil-ad.md"
+  },
+  {
+    "id": "R32",
+    "title": "NIST DLMF, §3.5 Quadrature",
+    "url": "https://dlmf.nist.gov/3.5",
+    "section": "surface",
+    "basis": "documentation/architecture/surface-pupil-ad.md"
+  },
+  {
+    "id": "R33",
+    "title": "G. W. Forbes (2007), Shape specification for axially symmetric optical surfaces",
+    "url": "https://doi.org/10.1364/OE.15.005218",
+    "section": "surface",
+    "basis": "documentation/architecture/surface-pupil-ad.md"
+  },
+  {
+    "id": "R34",
+    "title": "G. W. Forbes (2012), Characterizing the shape of freeform optics",
+    "url": "https://doi.org/10.1364/OE.20.002483",
+    "section": "surface",
+    "basis": "documentation/architecture/surface-pupil-ad.md"
+  },
+  {
+    "id": "R35",
+    "title": "L. Piegl & W. Tiller (1997), The NURBS Book, 2nd ed., Chs. 2–5",
+    "url": "https://doi.org/10.1007/978-3-642-59223-2",
+    "section": "surface",
+    "basis": "documentation/architecture/surface-pupil-ad.md"
+  },
+  {
+    "id": "R36",
+    "title": "NIST DLMF, §18.9 Recurrence Relations and Derivatives",
+    "url": "https://dlmf.nist.gov/18.9",
+    "section": "surface",
+    "basis": "documentation/architecture/surface-pupil-ad.md"
+  },
+  {
+    "id": "R37",
+    "title": "C. Wang, N. Chen & W. Heidrich (2022), dO: A Differentiable Engine for Deep Lens Design of Computational Imaging Systems",
+    "url": "https://vccimaging.org/Publications/Wang2022DiffOptics/",
+    "section": "surface",
+    "basis": "documentation/architecture/surface-pupil-ad.md"
+  },
+  {
+    "id": "R38",
+    "title": "J.-B. Volatier et al. (2017), Generalization of differential ray tracing by automatic differentiation of computational graphs",
+    "url": "https://doi.org/10.1364/JOSAA.34.001146",
+    "section": "surface",
+    "basis": "documentation/architecture/surface-pupil-ad.md"
+  },
+  {
+    "id": "R39",
+    "title": "G. W. Forbes (2011), Manufacturability estimates for optical aspheres",
+    "url": "https://doi.org/10.1364/OE.19.009923",
+    "section": "surface",
+    "basis": "documentation/architecture/surface-pupil-ad.md"
+  },
+  {
+    "id": "R40",
+    "title": "N. M. Patrikalakis, T. Maekawa & W. Cho, Shape Interrogation for Computer Aided Design and Manufacturing, §3.4",
+    "url": "https://web.mit.edu/hyperbook/Patrikalakis-Maekawa-Cho/node30.html",
+    "section": "surface",
+    "basis": "documentation/architecture/surface-pupil-ad.md"
+  },
+  {
+    "id": "R41",
+    "title": "American Mathematical Society & LaTeX Project, User’s Guide for the amsmath Package, §§3.4, 3.6",
+    "url": "https://tug.ctan.org/info/amslatex/english/amsldoc.pdf",
+    "section": "surface",
+    "basis": "src/ui/components/SurfaceEquation.tsx"
+  },
+  {
+    "id": "R42",
+    "title": "PTC, Creo Parametric, スタイルの用語集「制御メッシュ」",
+    "url": "https://support.ptc.com/help/creo/creo_pma/r12/japanese/surfacing/style/Glossary_for_Style.html",
+    "section": "surface",
+    "basis": "related"
+  },
+  {
+    "id": "R43",
+    "title": "RefractiveIndex.INFO, database/data/specs (aa6abb827d85)",
+    "url": "https://github.com/polyanskiy/refractiveindex.info-database/tree/aa6abb827d852dac62e30a3add14a4bf1b49c176/database/data/specs",
+    "section": "optics",
+    "basis": "documentation/manual/ja/source-code.html"
+  }
+]

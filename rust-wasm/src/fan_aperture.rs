@@ -51,7 +51,7 @@ pub fn trace_fan_bounds_with_meta(
         || launch.iter().any(|x| !x.is_finite())
         || launch[6] <= 0.0
         || row_meta.len() != 4 * row_count
-        || row_params.len() != 24 * row_count
+        || row_params.len() < 24 * row_count
         || row_origins.len() != 3 * row_count
         || row_inv_rots.len() != 9 * row_count
         || row_rots.len() != 9 * row_count

@@ -39,6 +39,56 @@ async function popup(page:Page, kind:string) {
   return child;
 }
 
+for (const lang of ['ja','en']) {
+  test('System Data aligns decimal points without rounding in '+lang, async ({page}) => {
+    await editor(page,lang);
+    const data = await popup(page,'system-data');
+    await data.locator('button[data-coopt-action=calculate]').click();
+    await expect(data.locator('#system-data')).toHaveValue(/0\.587/);
+    const report = [
+      'Primary Wavelength:    0.5875618 μm',
+      'Exit Pupil Magnification (βexp): -1.510000',
+      'Effective Focal Length:    103.200001 mm',
+      'SH1 X / Y:   2.000000 / -12.345678 mm',
+      'SH2 X / Y:   -35.000000 / 0.000000 mm',
+      'Object Distance:   Infinity (infinite object)',
+      'Surface\tObject\t        TCA',
+    ].join('\n');
+    const raw = await data.evaluate(s => {
+      (window as any).__cooptPushSystemDataText(s);
+      return (window as any).__cooptSystemDataText;
+    }, report);
+    expect(raw).toBe(report);
+    const output = data.locator('#system-data');
+    const value = await output.inputValue();
+    expect(value.match(/-?\d+\.\d+/g)).toEqual(report.match(/-?\d+\.\d+/g));
+    expect(value).toContain(lang === 'ja' ? '無限遠' : 'Infinity');
+    expect(value.endsWith('\t        TCA')).toBe(true);
+    // Measure rendered text. CJK characters and β have different advances on Windows.
+    const dots = await output.evaluate((node: HTMLTextAreaElement) => {
+      const style = getComputedStyle(node);
+      const view = document.createElement('pre');
+      Object.assign(view.style, { position:'absolute', whiteSpace:'pre', font:style.font, tabSize:style.tabSize,
+        letterSpacing:style.letterSpacing, visibility:'hidden' });
+      const text = document.createTextNode(node.value);
+      view.append(text);
+      document.body.append(view);
+      const dots = Array.from(node.value.matchAll(/(?<=\d)\.(?=\d)/g), m => {
+        const range = document.createRange();
+        range.setStart(text, m.index!);
+        range.setEnd(text, m.index! + 1);
+        return range.getBoundingClientRect().x;
+      });
+      view.remove();
+      return dots;
+    });
+    const x = [dots[0], dots[1], dots[2], dots[3], dots[5]];
+    expect(Math.max(...x) - Math.min(...x)).toBeLessThan(1);
+    expect(Math.abs(dots[4] - dots[6])).toBeLessThan(1);
+    expect(dots[4]).toBeGreaterThan(dots[0]);
+  });
+}
+
 test('unrelated UI errors never become assistant messages',async({page})=>{
   const saved = JSON.stringify([{id:1,role:'user',content:'preserve this message',timestamp:1}]);
   await page.addInitScript(data=>{

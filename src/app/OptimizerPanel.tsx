@@ -8,6 +8,8 @@ import './OptimizerPanel.css';
 type Props = {
   method: string;
   grid: number;
+  spokes?: number;
+  readOnly?: boolean;
   running: boolean;
   stopping: boolean;
   state: string;
@@ -81,7 +83,7 @@ export function OptimizerPanel(p: Props) {
     window.frameElement?.dispatchEvent(new CustomEvent(optimizerViewEvent, { bubbles: true, detail: next }));
   };
   const progress = Math.round(p.percent);
-  const method = names[p.method] || p.method;
+  const method = p.method==='shape-sqp' ? t('KKT-SQP (surface coefficients only)') : names[p.method] || p.method;
   return <div className="analysis-window-page optimize-progress-page" data-analysis-kind="optimize"
     data-optimizer-view={compact ? 'monitor' : 'settings'}>
     <div className="optimize-toolbar">
@@ -94,9 +96,9 @@ export function OptimizerPanel(p: Props) {
         </svg>
         {t(compact ? 'Show settings' : 'Compact monitor')}
       </button>
-      {compact && <span className="optimize-method">{method}<span> · {p.grid} × {p.grid}</span></span>}
+      {compact && <span className="optimize-method">{method}<span> · {p.grid} × {p.spokes ?? p.grid}</span></span>}
       <div className="optimize-progress-actions">
-        <button type="button" className="analysis-window-primary-action" disabled={p.running}
+        <button type="button" className="analysis-window-primary-action" disabled={p.running || p.readOnly}
           data-coopt-action="calculate" onClick={p.onRun}>{t('Run')}</button>
         <button type="button" className="analysis-window-stop" disabled={!p.running || p.stopping}
           data-coopt-action="stop" onClick={p.onStop}>{t('Stop')}</button>

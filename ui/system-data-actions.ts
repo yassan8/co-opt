@@ -1,3 +1,6 @@
+import { storageSetItem } from '../utils/local-storage-gateway.ts';
+import { seidelShapeMessage } from '../raytracing/core/versioned-trace.ts';
+import { uiText } from '../src/shared/ui-language';
 import { trackAnalysisRun } from '../src/shared/analysis-result';
 import { computationFailed, currentExecution } from '../src/shared/execution';
 
@@ -10,7 +13,7 @@ export function setSystemDataText(text: string): void {
         w.__cooptSystemDataText = value;
     } catch (_) {}
     try {
-        localStorage.setItem('coopt.systemDataText', value);
+        storageSetItem('coopt.systemDataText', value);
     } catch (_) {}
     try {
         if (typeof w.__cooptPushSystemDataText === 'function') {
@@ -117,6 +120,10 @@ export function runSystemDataCalculation(kind: SystemDataAction) {
             }
         } catch (error) {
             computationFailed(error, owner);
+            if (error instanceof Error && error.message === seidelShapeMessage) {
+                setSystemDataText(uiText(seidelShapeMessage));
+                return;
+            }
             console.error('System data calculation failed', kind, error);
             if (kind === 'seidel-afocal') alert(String(error));
         }

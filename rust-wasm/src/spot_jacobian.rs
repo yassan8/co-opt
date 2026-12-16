@@ -3,89 +3,14 @@
 //! differentiate the implicit stop and fixed-image-height equations, not
 //! Newton's iterations. Trial points are always evaluated by the full tracer.
 use super::{Surface, V};
-use std::ops::{Add, Div, Mul, Neg, Sub};
+use crate::surface_v1::forward::Dual;
 
 // Four independent launch coordinates, plus 16 simultaneous lens tangents.
 // Larger prescriptions are evaluated in blocks without changing the ray set.
 const BLOCK: usize = 16;
 const N: usize = BLOCK + 4;
 
-#[derive(Clone, Copy)]
-struct Jet {
-    x: f64,
-    d: [f64; N],
-}
-
-impl Jet {
-    #[inline(always)]
-    fn constant(x: f64) -> Self {
-        Self { x, d: [0.0; N] }
-    }
-    fn seed(x: f64, j: usize) -> Self {
-        let mut a = Self::constant(x);
-        a.d[j] = 1.;
-        a
-    }
-    #[inline(always)]
-    fn sqrt(self) -> Self {
-        let x = self.x.sqrt();
-        let scale = 0.5 / x;
-        Self {
-            x,
-            d: self.d.map(|v| v * scale),
-        }
-    }
-}
-
-impl Add for Jet {
-    type Output = Self;
-    #[inline(always)]
-    fn add(self, rhs: Self) -> Self {
-        Self {
-            x: self.x + rhs.x,
-            d: std::array::from_fn(|i| self.d[i] + rhs.d[i]),
-        }
-    }
-}
-impl Neg for Jet {
-    type Output = Self;
-    #[inline(always)]
-    fn neg(self) -> Self {
-        Self {
-            x: -self.x,
-            d: self.d.map(|v| -v),
-        }
-    }
-}
-impl Sub for Jet {
-    type Output = Self;
-    #[inline(always)]
-    fn sub(self, rhs: Self) -> Self {
-        self + (-rhs)
-    }
-}
-impl Mul for Jet {
-    type Output = Self;
-    #[inline(always)]
-    fn mul(self, rhs: Self) -> Self {
-        Self {
-            x: self.x * rhs.x,
-            d: std::array::from_fn(|i| self.d[i] * rhs.x + self.x * rhs.d[i]),
-        }
-    }
-}
-impl Div for Jet {
-    type Output = Self;
-    #[inline(always)]
-    fn div(self, rhs: Self) -> Self {
-        let inv = 1. / rhs.x;
-        let x = self.x * inv;
-        Self {
-            x,
-            d: std::array::from_fn(|i| (self.d[i] - x * rhs.d[i]) * inv),
-        }
-    }
-}
+type Jet = Dual<N>;
 
 struct Plane {
     z: Jet,
@@ -483,12 +408,71 @@ mod tests {
     }
 
     #[test]
+    fn weighted_cooke_uses_independent_chief_and_forward_lens_columns() {
+        use crate::surface_v1::{
+            pupil::Rule,
+            weighted::{reduce, Hit, Reference},
+        };
+        let rule = Rule::parse(
+            &serde_json::json!({"version":1,"kind":"gaussDisk","rings":3,"innerRatio":0.15}),
+        )
+        .unwrap();
+        let mut rows = cooke([1.5168, 1.6200]);
+        let run = |rows: &[Surface], keys: &[i32], mode| {
+            let lens = planes(rows, keys).unwrap();
+            let ray = |x, y| trace(&lens, 5, [x, y, 0.], [0., 0.03, 1.]).unwrap().1;
+            let chief = ray(0., 0.);
+            let points = rule
+                .samples(Jet::constant(0.15), Jet::constant(0.0))
+                .unwrap()
+                .map(|p| Hit {
+                    id: p.id,
+                    xy: Some(ray(3. * p.uv[0].x, 3. * p.uv[1].x)),
+                    input: Jet::constant(p.weight),
+                    transmission: Jet::constant(1.),
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(points.len(), 48);
+            let c = reduce(&points, Reference::Centroid, None).unwrap().rms;
+            let m = reduce(&points, mode, Some(chief)).unwrap();
+            if mode == Reference::Centroid {
+                assert_eq!(c.x, m.rms.x);
+            }
+            m.rms
+        };
+        let keys = [3, 4, 6, 7, 9, 10, 12, 13, 16, 18, 19, 21, 22];
+        for mode in [Reference::Centroid, Reference::Chief] {
+            let rms = run(&rows, &keys, mode);
+            for (i, &key) in keys.iter().enumerate() {
+                let mut good = 0;
+                for h in [1e-3, 1e-4, 1e-5, 1e-6] {
+                    vary(&mut rows, key, h);
+                    let p = run(&rows, &[], mode).x;
+                    vary(&mut rows, key, -2. * h);
+                    let m = run(&rows, &[], mode).x;
+                    vary(&mut rows, key, h);
+                    let fd = (p - m) / (2. * h);
+                    let ad = rms.d[4 + i];
+                    if (ad - fd).abs() <= 1e-8 + 1e-5 * ad.abs().max(fd.abs()) {
+                        good += 1
+                    }
+                }
+                assert!(good >= 2, "{key} {mode:?} {good}");
+            }
+            println!(
+                "Weighted Cooke {mode:?} 48 samples, RMS {} um, {} columns",
+                rms.x,
+                keys.len()
+            );
+        }
+    }
+
+    #[test]
     fn inaccessible_target_invalidates_the_field_derivative() {
         let rows = cooke([1.5168, 1.6200]);
         let (dir, mut samples, rms) = reference(&rows, 21.633);
         samples[3].target[0] += 0.003;
-        let (_, missed) =
-            rms_gradient(&rows, &KEYS, 5, dir, rows[5].limit, &samples, rms).unwrap();
+        let (_, missed) = rms_gradient(&rows, &KEYS, 5, dir, rows[5].limit, &samples, rms).unwrap();
         assert_eq!(missed, 1);
     }
 

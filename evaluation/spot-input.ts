@@ -1,3 +1,5 @@
+import { calculateParaxialData } from '../raytracing/core/ray-paraxial.ts';
+import { newShape } from '../src/analysis/surface-contract.mjs';
 import { generateRayStartPointsForObject } from '../optical/ray-renderer.ts';
 import { calculateSurfaceOrigins } from '../raytracing/core/ray-tracing.ts';
 import { detectConjugateType } from '../utils/conjugate-detection.ts';
@@ -98,8 +100,18 @@ export async function prepareSpotSeries(payload: NativeSpotRaytraceRequest & {
         payload?.wavelengthUm,
     );
     const precomputedSurfaceOrigins = calculateSurfaceOrigins(effectiveOpticalRows);
+    const versioned = effectiveOpticalRows.some(newShape);
     const raySeries: NativeSpotInputSeries[] = [];
     const conjugateType = detectConjugateType(effectiveOpticalRows);
+    const heightFields = Array.isArray(effectiveObjectRows) && effectiveObjectRows.some(row =>
+        row && typeof row === 'object' && 'position' in row && /image[ _-]*height/i.test(String(row.position))
+    );
+    const rustAiming = wavelengths.map(wl => {
+        if (versioned) return true;
+        if (!heightFields || conjugateType !== 'infinite') return false;
+        const efl = Number(calculateParaxialData(effectiveOpticalRows, wl.wavelengthUm)?.focalLength);
+        return Number.isFinite(efl) && Math.abs(efl) >= 1e-12;
+    });
     const totalSeriesWork = Math.max(1, (Array.isArray(effectiveObjectRows) ? effectiveObjectRows.length : 0) * Math.max(1, wavelengths.length));
     let completedSeriesWork = 0;
     try {
@@ -126,6 +138,9 @@ export async function prepareSpotSeries(payload: NativeSpotRaytraceRequest & {
                         pattern: safePattern,
                         targetSurfaceIndex: targetSurfaceIndex,
                         precomputedSurfaceOrigins,
+                        // Validate the coupled X/Y solution with the same full
+                        // Rust trace used by the field and wavefront routines.
+                        imageHeightValidationTraceBackend: rustAiming[wlIndex] ? 'rust' : 'ts',
                         disableCrossExtent: true,
                     } as any,
                 );

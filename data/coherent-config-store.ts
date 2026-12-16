@@ -10,6 +10,7 @@ import {
   saveSystemConfigurations,
 } from './table-configuration.ts';
 import { isTauriRuntime } from '../src/desktop/runtime.ts';
+import { isOtherTabProjectEvent, projectChannelName } from '../utils/local-storage-gateway.ts';
 
 const CHANNEL_NAME = 'coopt-coherent-design-v1';
 const EVENT_NAME = 'coopt:coherent-design-updated';
@@ -84,7 +85,7 @@ function announce(detail: CoherentUpdateDetail): void {
   window.dispatchEvent(new CustomEvent(EVENT_NAME, { detail }));
   window.dispatchEvent(new CustomEvent('coopt:system-configurations-updated', { detail }));
   if (typeof BroadcastChannel !== 'undefined') {
-    const channel = new BroadcastChannel(CHANNEL_NAME);
+    const channel = new BroadcastChannel(projectChannelName(CHANNEL_NAME));
     channel.postMessage(detail);
     channel.close();
   }
@@ -367,6 +368,7 @@ export function subscribeActiveCoherentDesign(
   // by Design Intents stays in the host window, while the persisted Config
   // change is observable here through the cross-document storage event.
   const storageListener = (event: StorageEvent) => {
+    if (isOtherTabProjectEvent(event)) return;
     if (event.key !== null && event.key !== 'systemConfigurations') return;
     if (storageRefreshTimer !== null) window.clearTimeout(storageRefreshTimer);
     storageRefreshTimer = window.setTimeout(() => {
@@ -375,7 +377,7 @@ export function subscribeActiveCoherentDesign(
     }, 40);
   };
   window.addEventListener('storage', storageListener);
-  const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(CHANNEL_NAME) : null;
+  const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(projectChannelName(CHANNEL_NAME)) : null;
   if (channel) channel.onmessage = (event) => deliver(event.data as CoherentUpdateDetail);
   let unlistenTauri: (() => void) | undefined;
   if (isTauriRuntime()) {

@@ -14,7 +14,7 @@ import { PSFPlotter } from '../../evaluation/psf/psf-plot.ts';
 import { normalizeDistortionMapsToReference } from '../../evaluation/aberrations/distortion-normalization.ts';
 import { calculateImageSpaceDiffractionParams } from '../../raytracing/core/ray-paraxial.ts';
 import { detectConjugateType } from '../../utils/conjugate-detection.ts';
-import { runNativeGridDistortion } from '../desktop/ipc/client.ts';
+import { DistortionScaleError, runNativeGridDistortion } from '../desktop/ipc/client.ts';
 import {
   ANALYSIS_PUPIL_SAMPLING_OPTIONS,
   usePupilSampling,
@@ -41,6 +41,7 @@ import {
   buildMultiFieldPsfGrid,
   buildMultiFieldPsfObjectRow,
   deriveMultiFieldPsfFieldDefinition,
+  imageHeightPsfExtent,
   getMultiFieldPsfLocalToGlobalRotationDeg,
 } from './multi-field-psf-model';
 import {
@@ -461,7 +462,6 @@ export function ImageSimulationPage() {
       const conjugateType = detectConjugateType(opticalRows);
       if (!objectRows.length) throw new Error('No field data.');
 
-      const normalizedObjectRows = normalizeDistortionObjectRows(objectRows, opticalRows, sourceRows);
       const requestedSensorWidthMm: number | undefined = scaleMode === 'sensor-width'
         ? Math.abs(Number(sensorWidthMm))
         : scaleMode === 'pixel-pitch' ? Math.abs(Number(pixelPitchUm)) * sourceImage.width / 1000 : undefined;
@@ -476,7 +476,10 @@ export function ImageSimulationPage() {
       const wavelengthKey = (value: number) => Number(value).toFixed(9);
       const referenceEntry = wavelengthEntries.find((entry) => Math.abs(entry.wavelength - primaryWavelength) < 1e-9)
         || wavelengthEntries[0];
-      const distortionEntries = simulationMode === 'psf' ? [referenceEntry] : wavelengthEntries;
+      const directExtent = simulationMode === 'psf'
+        ? imageHeightPsfExtent(objectRows, requestedSensorWidthMm, requestedSensorHeightMm) : null;
+      const normalizedObjectRows = directExtent ? [] : normalizeDistortionObjectRows(objectRows, opticalRows, sourceRows);
+      const distortionEntries = directExtent ? [] : simulationMode === 'psf' ? [referenceEntry] : wavelengthEntries;
       const distortionLayers: Array<{
         wavelengthUm: number;
         weight: number;
@@ -539,8 +542,8 @@ export function ImageSimulationPage() {
         };
       });
       const referenceDistortion = distortionLayers[referenceLayerIndex] || distortionLayers[0];
-      if (!referenceDistortion) throw new Error('No wavelength-specific distortion map was available.');
-      const fieldExtent = getImageSimulationPhysicalExtent(referenceDistortion.map);
+      if (!referenceDistortion && !directExtent) throw new Error('No wavelength-specific distortion map was available.');
+      const fieldExtent = directExtent ?? getImageSimulationPhysicalExtent(referenceDistortion.map);
       const rasterExtent = resolveImageSimulationRasterExtent(
         fieldExtent,
         scaleMode,
@@ -582,8 +585,8 @@ export function ImageSimulationPage() {
       let failedFields = 0;
       if (simulationMode !== 'distortion') {
         const definition = deriveMultiFieldPsfFieldDefinition(objectRows);
-        const responseFieldMaxX = Math.abs(Number(referenceDistortion.meta?.fieldMaxX));
-        const responseFieldMaxY = Math.abs(Number(referenceDistortion.meta?.fieldMaxY));
+        const responseFieldMaxX = directExtent?.maxXmm ?? Math.abs(Number(referenceDistortion?.meta?.fieldMaxX));
+        const responseFieldMaxY = directExtent?.maxYmm ?? Math.abs(Number(referenceDistortion?.meta?.fieldMaxY));
         const useResponseFieldBounds = requestedSensorWidthMm !== undefined && requestedSensorHeightMm !== undefined
           && Number.isFinite(responseFieldMaxX) && responseFieldMaxX > 0 && Number.isFinite(responseFieldMaxY) && responseFieldMaxY > 0;
         const simulationMaxX = useResponseFieldBounds ? responseFieldMaxX : scaleFieldExtentForDistortionGrid(definition.maxX, definition.mode);
@@ -744,7 +747,9 @@ export function ImageSimulationPage() {
       setProgressText(completionNotices.length ? 'Done · ' + completionNotices.join(' · ') : 'Done');
     } catch (caught: any) {
       computationFailed(caught);
-      const message = String(caught?.message || caught || 'Image simulation failed');
+      const message = caught instanceof DistortionScaleError && simulationMode !== 'psf'
+        && imageHeightPsfExtent(getRows(getBestHost(), 'object'))
+        ? 'Distortion needs a finite focal length. For image-height fields, choose PSF only to simulate without distortion.' : String(caught?.message || caught || 'Image simulation failed');
       if (token.aborted || caught?.code === 'CANCELLED' || message.toLowerCase().includes('cancel')) {
         setProgressText('Cancelled');
       } else {
@@ -899,10 +904,10 @@ export function ImageSimulationPage() {
         </div>}
         <span><small>{uiText("Distortion map")}</small>{summary.distortionMaps > 0 ? (getUiLanguage()==='ja' ? uiText('local affine reference') : summary.backend + ' · local affine reference') : uiText('Not applied')}</span>
         <span><small>{uiText("Conjugate")}</small>{uiText(summary.conjugateType === 'infinite' ? 'Infinite' : 'Finite')}</span>
-        <span><small>{uiText("Max displacement")}</small>{summary.maxDistortionPercent.toFixed(3)}{uiText("% field diagonal")}</span>
-        <span><small>{uiText("Lateral chromatic")}</small>{summary.maxLateralChromaticUm.toFixed(3)} {uiText("µm max separation")}</span>
+        <span><small>{uiText("Max displacement")}</small>{summary.distortionMaps ? summary.maxDistortionPercent.toFixed(3) + uiText("% field diagonal") : uiText("Not applied")}</span>
+        <span><small>{uiText("Lateral chromatic")}</small>{summary.distortionMaps ? summary.maxLateralChromaticUm.toFixed(3) + " " + uiText("µm max separation") : uiText("Not applied")}</span>
         <span><small>{uiText("Image pitch")}</small>{summary.imagePixelPitchXUm.toFixed(2)} × {summary.imagePixelPitchYUm.toFixed(2)} µm/px</span>
-        <span><small>{uiText("Distortion fields")}</small>{summary.distortionPoints - summary.unreachedDistortionPoints}/{summary.distortionPoints} {uiText("reached")}{summary.unreachedDistortionPoints > 0 ? ' · ' + summary.unreachedDistortionPoints + uiText(' extrapolated') : ''}</span>
+        <span><small>{uiText("Distortion fields")}</small>{summary.distortionMaps ? (summary.distortionPoints - summary.unreachedDistortionPoints) + "/" + summary.distortionPoints + " " + uiText("reached") : uiText("Not applied")}{summary.unreachedDistortionPoints > 0 ? ' · ' + summary.unreachedDistortionPoints + uiText(' extrapolated') : ''}</span>
         <span><small>{uiText("Image scale")}</small>{summary.scaleMode === 'field-fit' ? uiText("Field fit") : summary.scaleMode === 'sensor-width' ? uiText('Sensor size') : uiText('Pixel pitch')} · {summary.rasterWidthMm.toFixed(3)} × {summary.rasterHeightMm.toFixed(3)} mm</span>
         <span><small>{uiText("EFL · F/# · Airy diameter")}</small>{Number.isFinite(summary.focalLengthMm) && Number.isFinite(summary.workingFNumber) && Number.isFinite(summary.airyDiameterUm) ? summary.focalLengthMm.toFixed(3) + ' mm · F/' + summary.workingFNumber.toFixed(2) + ' · ' + summary.airyDiameterUm.toFixed(2) + ' µm · ' + summary.airyDiameterPixels.toFixed(2) + ' px' : uiText('Unavailable')}</span>
         <span><small>{uiText("Nyquist · cutoff")}</small>{summary.nyquistLpmm.toFixed(1)} lp/mm · {Number.isFinite(summary.cutoffLpmm) ? summary.cutoffLpmm.toFixed(1) + ' lp/mm · MTF ' + summary.diffractionMtfAtNyquist.toFixed(3) : uiText('cutoff unavailable')}</span>

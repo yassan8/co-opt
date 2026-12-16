@@ -39,6 +39,7 @@ for (const original of [false, true]) {
       await menu.getByRole('button', {name:/^サンプル/}).click();
       page.once('dialog', dialog => dialog.accept());
       await menu.getByRole('button', {name:filename, exact:true}).click();
+      await page.locator('dialog.win-mdi-prompt[open] button[type=submit]').click();
       await page.waitForFunction(() => {
         const state = window.loadSystemConfigurations?.();
         const active = state?.configurations?.find(c => c.id === state.activeConfigId);
@@ -46,7 +47,7 @@ for (const original of [false, true]) {
       });
     }
     await page.getByRole('button', {name: '表示', exact: true}).first().click();
-    await page.getByRole('menu').getByRole('button', {name: '光学配置', exact: true}).click();
+    await page.getByRole('menu').getByRole('button', {name: '光路図', exact: true}).click();
     const host = page.locator('iframe[data-coopt-window="render"]');
     const frame = (await (await host.elementHandle())!.contentFrame())!;
     for (const [label, axis] of [['3D','3D'], ['Y-Z','YZ'], ['X-Z','XZ']]) {

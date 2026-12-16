@@ -12,6 +12,7 @@ test.beforeEach(async ({page})=>{
 
 test('Cooke Triplet Start uses eight full-frame heights up to 21.633 mm in all field tables',async({page})=>{
   await page.getByRole('menu').getByRole('button',{name:/Cooke Triplet Start/}).click();
+  await page.locator('dialog.win-mdi-prompt[open] button[type=submit]').click();
   await page.waitForFunction(()=> (window as any).getActiveConfiguration?.()?.name?.includes('トリプレット'));
   const fields=await page.evaluate(()=>{
     const w=window as any;
@@ -27,10 +28,11 @@ test('Cooke Triplet Start uses eight full-frame heights up to 21.633 mm in all f
 
 test('layout and analysis palettes recolour existing plots independently and persist',async({page})=>{
   await page.getByRole('menu').getByRole('button',{name:/NIKKOR.*28-400/}).click();
+  await page.locator('dialog.win-mdi-prompt[open] button[type=submit]').click();
   await page.waitForFunction(()=> (window as any).getActiveConfiguration?.()?.name?.startsWith('Wide'));
   const bar=page.getByRole('menubar'),menu=page.getByRole('menu');
   await bar.getByRole('button',{name:'表示',exact:true}).click();
-  await menu.getByRole('button',{name:'光学配置',exact:true}).click();
+  await menu.getByRole('button',{name:'光路図',exact:true}).click();
   const frame=(await (await page.locator('iframe[data-coopt-window="render"]').elementHandle())!.contentFrame())!;
   const colours=()=>frame.evaluate(()=>{
     const w=window as any, ids=new Set<number>();

@@ -49,7 +49,7 @@ for (const part of [site].flat()) {
     add('engine/workspace/' + chunk.fileName,chunk.type === 'asset' ? chunk.source : chunk.code);
   }
 }
-for (const name of ['themes/dark.css','favicon.ico']) {
+for (const name of ['themes/dark.css','manual/co-opt-logo.svg']) {
   add('engine/workspace/' + name,readFileSync('public/' + name));
 }
 for (const name of ['index.html','vendor/tabulator.min.js','vendor/lz-string.min.js']) {
@@ -62,7 +62,9 @@ for (const name of ['index.js','index.mjs','package.json','browsers.json','LICEN
   'lib/utilsBundle.js','lib/utilsBundle.js.LICENSE','lib/webp_codec.wasm','lib/webp_codec.LICENSE']) {
   add('engine/node_modules/playwright-core/' + name,readFileSync('node_modules/playwright-core/' + name));
 }
+add('examples/surface-e1.json', readFileSync('tests/fixtures/surface-e1.json'));
 for (const [name, params] of Object.entries({
+  'surface-trace': { op: 'traceWithJacobian' },
   'psf-input': { calculator: 'psf' },
   psf: { name: 'psf', pupilGrid: 32, pick: '/responses/0/result/metrics' },
   'multi-field-psf': { name: 'multi-field-psf', pupilGrid: 32 },
@@ -125,6 +127,11 @@ add('README.txt', [
   'Extract the ZIP and open a terminal in co-opt-cli-mcp. The CLI needs no AI subscription or separate Node.js installation.',
   '',
   run + ' catalog',
+  run + ' inspect --model examples/surface-e1.json',
+  run + ' surface --model examples/surface-e1.json --conditions examples/surface-trace.json --out surface.csv',
+  'E1 は 550 nm、軸上、48点と主光線。スポットRMSは約 554.16249 µm。曲率と4次係数に対する感度も出力します。',
+  'E1 uses 48 pupil points and a separate on-axis chief ray at 550 nm. Expect a spot RMS of 554.16249 µm and two derivatives.',
+  '',
   run + ' inspect --model examples/model.json',
   run + ' catalog --conditions examples/psf-input.json',
   run + ' calculate --model examples/model.json --conditions examples/paraxial.json --out paraxial.csv',

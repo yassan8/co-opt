@@ -1,0 +1,1890 @@
+[
+  {
+    "design": "US3834556",
+    "sourceRequestSha256": "2fda08b7e152e024f5a4f15ddf02fc1dd6ba56738908086700d3228f8c7604b7",
+    "sweeps": [
+      {
+        "pointCount": 48,
+        "passed": 32,
+        "blocked": 16,
+        "spotRmsUm": 0.645937595165541,
+        "waveRms": 0.03972263302829317,
+        "throughput": 0.7222222222222222,
+        "baseRule": {
+          "domain": "entrance",
+          "illumination": "uniform",
+          "innerRatio": 0,
+          "kind": "gaussDisk",
+          "normalization": "mean",
+          "phaseRad": 0,
+          "rings": 3,
+          "spokes": 16,
+          "version": 1
+        },
+        "status": "hold",
+        "tests": [
+          {
+            "metrics": [
+              {
+                "absoluteDelta": 0.08824881050162015,
+                "base": 0.645937595165541,
+                "id": "spotRmsUm",
+                "tolerance": 0.01,
+                "unit": "um",
+                "value": 0.5576887846639208,
+                "within": false
+              },
+              {
+                "absoluteDelta": 0.011734745064123309,
+                "base": 0.7222222222222222,
+                "id": "throughput",
+                "tolerance": 0.001,
+                "unit": "1",
+                "value": 0.7339569672863455,
+                "within": false
+              },
+              {
+                "absoluteDelta": 0.0059976159916284785,
+                "base": 0.03972263302829317,
+                "id": "waveRms",
+                "tolerance": 0.0001,
+                "unit": "waves",
+                "value": 0.03372501703666469,
+                "within": false
+              }
+            ],
+            "sampling": {
+              "domain": "entrance",
+              "illumination": "uniform",
+              "innerRatio": 0,
+              "kind": "gaussDisk",
+              "normalization": "mean",
+              "phaseRad": 0,
+              "rings": 6,
+              "spokes": 32,
+              "version": 1
+            },
+            "test": "double",
+            "within": false
+          },
+          {
+            "metrics": [
+              {
+                "absoluteDelta": 2.9531932455029164e-14,
+                "base": 0.645937595165541,
+                "id": "spotRmsUm",
+                "tolerance": 0.01,
+                "unit": "um",
+                "value": 0.6459375951655114,
+                "within": true
+              },
+              {
+                "absoluteDelta": 0,
+                "base": 0.7222222222222222,
+                "id": "throughput",
+                "tolerance": 0.001,
+                "unit": "1",
+                "value": 0.7222222222222222,
+                "within": true
+              },
+              {
+                "absoluteDelta": 4.218847493575595e-15,
+                "base": 0.03972263302829317,
+                "id": "waveRms",
+                "tolerance": 0.0001,
+                "unit": "waves",
+                "value": 0.03972263302828895,
+                "within": true
+              }
+            ],
+            "sampling": {
+              "domain": "entrance",
+              "illumination": "uniform",
+              "innerRatio": 0,
+              "kind": "gaussDisk",
+              "normalization": "mean",
+              "phaseRad": 0.19634954084936207,
+              "rings": 3,
+              "spokes": 16,
+              "version": 1
+            },
+            "test": "phaseShift",
+            "within": true
+          },
+          {
+            "metrics": [
+              {
+                "absoluteDelta": 0.06899307294382273,
+                "base": 0.645937595165541,
+                "id": "spotRmsUm",
+                "tolerance": 0.01,
+                "unit": "um",
+                "value": 0.5769445222217182,
+                "within": false
+              },
+              {
+                "absoluteDelta": 0.02739800347222221,
+                "base": 0.7222222222222222,
+                "id": "throughput",
+                "tolerance": 0.001,
+                "unit": "1",
+                "value": 0.69482421875,
+                "within": false
+              },
+              {
+                "absoluteDelta": 0.0012745869391279571,
+                "base": 0.03972263302829317,
+                "id": "waveRms",
+                "tolerance": 0.0001,
+                "unit": "waves",
+                "value": 0.040997219967421124,
+                "within": false
+              }
+            ],
+            "sampling": {
+              "count": 2048,
+              "domain": "entrance",
+              "innerRatio": 0,
+              "kind": "goldenAngleArea",
+              "phaseRad": 0
+            },
+            "test": "independent",
+            "within": false
+          }
+        ]
+      },
+      {
+        "pointCount": 168,
+        "passed": 112,
+        "blocked": 56,
+        "spotRmsUm": 0.557688784663831,
+        "waveRms": 0.03372501703666744,
+        "throughput": 0.7339569672863455,
+        "baseRule": {
+          "domain": "entrance",
+          "illumination": "uniform",
+          "innerRatio": 0,
+          "kind": "gaussDisk",
+          "normalization": "mean",
+          "phaseRad": 0,
+          "rings": 6,
+          "spokes": 28,
+          "version": 1
+        },
+        "status": "hold",
+        "tests": [
+          {
+            "metrics": [
+              {
+                "absoluteDelta": 0.0008262519015926895,
+                "base": 0.557688784663831,
+                "id": "spotRmsUm",
+                "tolerance": 0.01,
+                "unit": "um",
+                "value": 0.5568625327622383,
+                "within": true
+              },
+              {
+                "absoluteDelta": 0.007362823889533354,
+                "base": 0.7339569672863455,
+                "id": "throughput",
+                "tolerance": 0.001,
+                "unit": "1",
+                "value": 0.7413197911758789,
+                "within": false
+              },
+              {
+                "absoluteDelta": 0.016981672804664068,
+                "base": 0.03372501703666744,
+                "id": "waveRms",
+                "tolerance": 0.0001,
+                "unit": "waves",
+                "value": 0.05070668984133151,
+                "within": false
+              }
+            ],
+            "sampling": {
+              "domain": "entrance",
+              "illumination": "uniform",
+              "innerRatio": 0,
+              "kind": "gaussDisk",
+              "normalization": "mean",
+              "phaseRad": 0,
+              "rings": 12,
+              "spokes": 56,
+              "version": 1
+            },
+            "test": "double",
+            "within": false
+          },
+          {
+            "metrics": [
+              {
+                "absoluteDelta": 6.17284001691587e-14,
+                "base": 0.557688784663831,
+                "id": "spotRmsUm",
+                "tolerance": 0.01,
+                "unit": "um",
+                "value": 0.5576887846638927,
+                "within": true
+              },
+              {
+                "absoluteDelta": 0,
+                "base": 0.7339569672863455,
+                "id": "throughput",
+                "tolerance": 0.001,
+                "unit": "1",
+                "value": 0.7339569672863455,
+                "within": true
+              },
+              {
+                "absoluteDelta": 7.764622278472189e-15,
+                "base": 0.03372501703666744,
+                "id": "waveRms",
+                "tolerance": 0.0001,
+                "unit": "waves",
+                "value": 0.03372501703665968,
+                "within": true
+              }
+            ],
+            "sampling": {
+              "domain": "entrance",
+              "illumination": "uniform",
+              "innerRatio": 0,
+              "kind": "gaussDisk",
+              "normalization": "mean",
+              "phaseRad": 0.1121997376282069,
+              "rings": 6,
+              "spokes": 28,
+              "version": 1
+            },
+            "test": "phaseShift",
+            "within": true
+          },
+          {
+            "metrics": [
+              {
+                "absoluteDelta": 0.01925573755788723,
+                "base": 0.557688784663831,
+                "id": "spotRmsUm",
+                "tolerance": 0.01,
+                "unit": "um",
+                "value": 0.5769445222217182,
+                "within": false
+              },
+              {
+                "absoluteDelta": 0.03913274853634552,
+                "base": 0.7339569672863455,
+                "id": "throughput",
+                "tolerance": 0.001,
+                "unit": "1",
+                "value": 0.69482421875,
+                "within": false
+              },
+              {
+                "absoluteDelta": 0.007272202930753681,
+                "base": 0.03372501703666744,
+                "id": "waveRms",
+                "tolerance": 0.0001,
+                "unit": "waves",
+                "value": 0.040997219967421124,
+                "within": false
+              }
+            ],
+            "sampling": {
+              "count": 2048,
+              "domain": "entrance",
+              "innerRatio": 0,
+              "kind": "goldenAngleArea",
+              "phaseRad": 0
+            },
+            "test": "independent",
+            "within": false
+          }
+        ]
+      },
+      {
+        "pointCount": 288,
+        "passed": 180,
+        "blocked": 108,
+        "spotRmsUm": 0.5874113230479666,
+        "waveRms": 0.032269867164602686,
+        "throughput": 0.681341891689181,
+        "baseRule": {
+          "domain": "entrance",
+          "illumination": "uniform",
+          "innerRatio": 0,
+          "kind": "gaussDisk",
+          "normalization": "mean",
+          "phaseRad": 0,
+          "rings": 8,
+          "spokes": 36,
+          "version": 1
+        },
+        "status": "hold",
+        "tests": [
+          {
+            "metrics": [
+              {
+                "absoluteDelta": 0.006065098488963194,
+                "base": 0.5874113230479666,
+                "id": "spotRmsUm",
+                "tolerance": 0.01,
+                "unit": "um",
+                "value": 0.5813462245590034,
+                "within": true
+              },
+              {
+                "absoluteDelta": 0.0046851210608149785,
+                "base": 0.681341891689181,
+                "id": "throughput",
+                "tolerance": 0.001,
+                "unit": "1",
+                "value": 0.686027012749996,
+                "within": false
+              },
+              {
+                "absoluteDelta": 0.0050257254710666804,
+                "base": 0.032269867164602686,
+                "id": "waveRms",
+                "tolerance": 0.0001,
+                "unit": "waves",
+                "value": 0.03729559263566937,
+                "within": false
+              }
+            ],
+            "sampling": {
+              "domain": "entrance",
+              "illumination": "uniform",
+              "innerRatio": 0,
+              "kind": "gaussDisk",
+              "normalization": "mean",
+              "phaseRad": 0,
+              "rings": 16,
+              "spokes": 72,
+              "version": 1
+            },
+            "test": "double",
+            "within": false
+          },
+          {
+            "metrics": [
+              {
+                "absoluteDelta": 6.5503158452884236e-15,
+                "base": 0.5874113230479666,
+                "id": "spotRmsUm",
+                "tolerance": 0.01,
+                "unit": "um",
+                "value": 0.5874113230479601,
+                "within": true
+              },
+              {
+                "absoluteDelta": 0,
+                "base": 0.681341891689181,
+                "id": "throughput",
+                "tolerance": 0.001,
+                "unit": "1",
+                "value": 0.681341891689181,
+                "within": true
+              },
+              {
+                "absoluteDelta": 2.248201624865942e-15,
+                "base": 0.032269867164602686,
+                "id": "waveRms",
+                "tolerance": 0.0001,
+                "unit": "waves",
+                "value": 0.03226986716460044,
+                "within": true
+              }
+            ],
+            "sampling": {
+              "domain": "entrance",
+              "illumination": "uniform",
+              "innerRatio": 0,
+              "kind": "gaussDisk",
+              "normalization": "mean",
+              "phaseRad": 0.08726646259971647,
+              "rings": 8,
+              "spokes": 36,
+              "version": 1
+            },
+            "test": "phaseShift",
+            "within": true
+          },
+          {
+            "metrics": [
+              {
+                "absoluteDelta": 0.01048898995741887,
+                "base": 0.5874113230479666,
+                "id": "spotRmsUm",
+                "tolerance": 0.01,
+                "unit": "um",
+                "value": 0.5769223330905477,
+                "within": false
+              },
+              {
+                "absoluteDelta": 0.013536580533041187,
+                "base": 0.681341891689181,
+                "id": "throughput",
+                "tolerance": 0.001,
+                "unit": "1",
+                "value": 0.6948784722222222,
+                "within": false
+              },
+              {
+                "absoluteDelta": 0.008739143028063834,
+                "base": 0.032269867164602686,
+                "id": "waveRms",
+                "tolerance": 0.0001,
+                "unit": "waves",
+                "value": 0.04100901019266652,
+                "within": false
+              }
+            ],
+            "sampling": {
+              "count": 2304,
+              "domain": "entrance",
+              "innerRatio": 0,
+              "kind": "goldenAngleArea",
+              "phaseRad": 0
+            },
+            "test": "independent",
+            "within": false
+          }
+        ]
+      },
+      {
+        "pointCount": 1088,
+        "passed": 680,
+        "blocked": 408,
+        "spotRmsUm": 0.5813462245589981,
+        "waveRms": 0.03729559263566858,
+        "throughput": 0.686027012749996,
+        "baseRule": {
+          "domain": "entrance",
+          "illumination": "uniform",
+          "innerRatio": 0,
+          "kind": "gaussDisk",
+          "normalization": "mean",
+          "phaseRad": 0,
+          "rings": 16,
+          "spokes": 68,
+          "version": 1
+        },
+        "status": "hold",
+        "tests": [
+          {
+            "metrics": [
+              {
+                "absoluteDelta": 0.001698451827220615,
+                "base": 0.5813462245589981,
+                "id": "spotRmsUm",
+                "tolerance": 0.01,
+                "unit": "um",
+                "value": 0.5796477727317775,
+                "within": true
+              },
+              {
+                "absoluteDelta": 0.0025715304352894597,
+                "base": 0.686027012749996,
+                "id": "throughput",
+                "tolerance": 0.001,
+                "unit": "1",
+                "value": 0.6885985431852855,
+                "within": false
+              },
+              {
+                "absoluteDelta": 0.0019057276561744788,
+                "base": 0.03729559263566858,
+                "id": "waveRms",
+                "tolerance": 0.0001,
+                "unit": "waves",
+                "value": 0.03920132029184306,
+                "within": false
+              }
+            ],
+            "sampling": {
+              "domain": "entrance",
+              "illumination": "uniform",
+              "innerRatio": 0,
+              "kind": "gaussDisk",
+              "normalization": "mean",
+              "phaseRad": 0,
+              "rings": 32,
+              "spokes": 136,
+              "version": 1
+            },
+            "test": "double",
+            "within": false
+          },
+          {
+            "metrics": [
+              {
+                "absoluteDelta": 3.219646771412954e-15,
+                "base": 0.5813462245589981,
+                "id": "spotRmsUm",
+                "tolerance": 0.01,
+                "unit": "um",
+                "value": 0.5813462245589949,
+                "within": true
+              },
+              {
+                "absoluteDelta": 0,
+                "base": 0.686027012749996,
+                "id": "throughput",
+                "tolerance": 0.001,
+                "unit": "1",
+                "value": 0.686027012749996,
+                "within": true
+              },
+              {
+                "absoluteDelta": 2.4147350785597155e-15,
+                "base": 0.03729559263566858,
+                "id": "waveRms",
+                "tolerance": 0.0001,
+                "unit": "waves",
+                "value": 0.037295592635671,
+                "within": true
+              }
+            ],
+            "sampling": {
+              "domain": "entrance",
+              "illumination": "uniform",
+              "innerRatio": 0,
+              "kind": "gaussDisk",
+              "normalization": "mean",
+              "phaseRad": 0.04619989196455578,
+              "rings": 16,
+              "spokes": 68,
+              "version": 1
+            },
+            "test": "phaseShift",
+            "within": true
+          },
+          {
+            "metrics": [
+              {
+                "absoluteDelta": 0.0044134596267736415,
+                "base": 0.5813462245589981,
+                "id": "spotRmsUm",
+                "tolerance": 0.01,
+                "unit": "um",
+                "value": 0.5769327649322245,
+                "within": true
+              },
+              {
+                "absoluteDelta": 0.00882592842647456,
+                "base": 0.686027012749996,
+                "id": "throughput",
+                "tolerance": 0.001,
+                "unit": "1",
+                "value": 0.6948529411764706,
+                "within": false
+              },
+              {
+                "absoluteDelta": 0.003707924791850989,
+                "base": 0.03729559263566858,
+                "id": "waveRms",
+                "tolerance": 0.0001,
+                "unit": "waves",
+                "value": 0.04100351742751957,
+                "within": false
+              }
+            ],
+            "sampling": {
+              "count": 8704,
+              "domain": "entrance",
+              "innerRatio": 0,
+              "kind": "goldenAngleArea",
+              "phaseRad": 0
+            },
+            "test": "independent",
+            "within": false
+          }
+        ]
+      },
+      {
+        "pointCount": 4224,
+        "passed": 2640,
+        "blocked": 1584,
+        "spotRmsUm": 0.5796477727317708,
+        "waveRms": 0.03920132029184386,
+        "throughput": 0.6885985431852855,
+        "baseRule": {
+          "domain": "entrance",
+          "illumination": "uniform",
+          "innerRatio": 0,
+          "kind": "gaussDisk",
+          "normalization": "mean",
+          "phaseRad": 0,
+          "rings": 32,
+          "spokes": 132,
+          "version": 1
+        },
+        "status": "hold",
+        "tests": [
+          {
+            "metrics": [
+              {
+                "absoluteDelta": 0.0006771955587883127,
+                "base": 0.5796477727317708,
+                "id": "spotRmsUm",
+                "tolerance": 0.01,
+                "unit": "um",
+                "value": 0.5789705771729825,
+                "within": true
+              },
+              {
+                "absoluteDelta": 0.0013491309755531145,
+                "base": 0.6885985431852855,
+                "id": "throughput",
+                "tolerance": 0.001,
+                "unit": "1",
+                "value": 0.6899476741608386,
+                "within": false
+              },
+              {
+                "absoluteDelta": 0.0006531000990058419,
+                "base": 0.03920132029184386,
+                "id": "waveRms",
+                "tolerance": 0.0001,
+                "unit": "waves",
+                "value": 0.0398544203908497,
+                "within": false
+              }
+            ],
+            "sampling": {
+              "domain": "entrance",
+              "illumination": "uniform",
+              "innerRatio": 0,
+              "kind": "gaussDisk",
+              "normalization": "mean",
+              "phaseRad": 0,
+              "rings": 64,
+              "spokes": 264,
+              "version": 1
+            },
+            "test": "double",
+            "within": false
+          },
+          {
+            "metrics": [
+              {
+                "absoluteDelta": 2.220446049250313e-16,
+                "base": 0.5796477727317708,
+                "id": "spotRmsUm",
+                "tolerance": 0.01,
+                "unit": "um",
+                "value": 0.5796477727317706,
+                "within": true
+              },
+              {
+                "absoluteDelta": 0,
+                "base": 0.6885985431852855,
+                "id": "throughput",
+                "tolerance": 0.001,
+                "unit": "1",
+                "value": 0.6885985431852855,
+                "within": true
+              },
+              {
+                "absoluteDelta": 2.7824964554667986e-15,
+                "base": 0.03920132029184386,
+                "id": "waveRms",
+                "tolerance": 0.0001,
+                "unit": "waves",
+                "value": 0.03920132029184108,
+                "within": true
+              }
+            ],
+            "sampling": {
+              "domain": "entrance",
+              "illumination": "uniform",
+              "innerRatio": 0,
+              "kind": "gaussDisk",
+              "normalization": "mean",
+              "phaseRad": 0.02379994434537722,
+              "rings": 32,
+              "spokes": 132,
+              "version": 1
+            },
+            "test": "phaseShift",
+            "within": true
+          },
+          {
+            "metrics": [
+              {
+                "absoluteDelta": 0.0026972120825330403,
+                "base": 0.5796477727317708,
+                "id": "spotRmsUm",
+                "tolerance": 0.01,
+                "unit": "um",
+                "value": 0.5769505606492378,
+                "within": true
+              },
+              {
+                "absoluteDelta": 0.006210879163199401,
+                "base": 0.6885985431852855,
+                "id": "throughput",
+                "tolerance": 0.001,
+                "unit": "1",
+                "value": 0.6948094223484849,
+                "within": false
+              },
+              {
+                "absoluteDelta": 0.0017927586863337036,
+                "base": 0.03920132029184386,
+                "id": "waveRms",
+                "tolerance": 0.0001,
+                "unit": "waves",
+                "value": 0.04099407897817756,
+                "within": false
+              }
+            ],
+            "sampling": {
+              "count": 33792,
+              "domain": "entrance",
+              "innerRatio": 0,
+              "kind": "goldenAngleArea",
+              "phaseRad": 0
+            },
+            "test": "independent",
+            "within": false
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "design": "WO2023090050A1",
+    "sourceRequestSha256": "cb3d1fa41ffb5c56a0a799bc4cd8cd7d05e206aff5f431cc62c17d03d94ecbf6",
+    "sweeps": [
+      {
+        "pointCount": 48,
+        "passed": 48,
+        "blocked": 0,
+        "spotRmsUm": 10.155182438552655,
+        "waveRms": 0.6506305694216092,
+        "throughput": 1,
+        "baseRule": {
+          "domain": "entrance",
+          "illumination": "uniform",
+          "innerRatio": 0,
+          "kind": "gaussDisk",
+          "normalization": "mean",
+          "phaseRad": 0,
+          "rings": 3,
+          "spokes": 16,
+          "version": 1
+        },
+        "status": "hold",
+        "tests": [
+          {
+            "metrics": [
+              {
+                "absoluteDelta": 0.019231116364565537,
+                "base": 10.155182438552655,
+                "id": "spotRmsUm",
+                "tolerance": 0.010155182438552656,
+                "unit": "um",
+                "value": 10.13595132218809,
+                "within": false
+              },
+              {
+                "absoluteDelta": 0,
+                "base": 1,
+                "id": "throughput",
+                "tolerance": 0.001,
+                "unit": "1",
+                "value": 1,
+                "within": true
+              },
+              {
+                "absoluteDelta": 0.004671697073028835,
+                "base": 0.6506305694216092,
+                "id": "waveRms",
+                "tolerance": 0.0006506305694216093,
+                "unit": "waves",
+                "value": 0.6459588723485804,
+                "within": false
+              }
+            ],
+            "sampling": {
+              "domain": "entrance",
+              "illumination": "uniform",
+              "innerRatio": 0,
+              "kind": "gaussDisk",
+              "normalization": "mean",
+              "phaseRad": 0,
+              "rings": 6,
+              "spokes": 32,
+              "version": 1
+            },
+            "test": "double",
+            "within": false
+          },
+          {
+            "metrics": [
+              {
+                "absoluteDelta": 2.604139126560767e-12,
+                "base": 10.155182438552655,
+                "id": "spotRmsUm",
+                "tolerance": 0.01015518243855526,
+                "unit": "um",
+                "value": 10.15518243855526,
+                "within": true
+              },
+              {
+                "absoluteDelta": 0,
+                "base": 1,
+                "id": "throughput",
+                "tolerance": 0.001,
+                "unit": "1",
+                "value": 1,
+                "within": true
+              },
+              {
+                "absoluteDelta": 5.2513549064769904e-14,
+                "base": 0.6506305694216092,
+                "id": "waveRms",
+                "tolerance": 0.0006506305694216618,
+                "unit": "waves",
+                "value": 0.6506305694216618,
+                "within": true
+              }
+            ],
+            "sampling": {
+              "domain": "entrance",
+              "illumination": "uniform",
+              "innerRatio": 0,
+              "kind": "gaussDisk",
+              "normalization": "mean",
+              "phaseRad": 0.19634954084936207,
+              "rings": 3,
+              "spokes": 16,
+              "version": 1
+            },
+            "test": "phaseShift",
+            "within": true
+          },
+          {
+            "metrics": [
+              {
+                "absoluteDelta": 0.08062282360310391,
+                "base": 10.155182438552655,
+                "id": "spotRmsUm",
+                "tolerance": 0.010155182438552656,
+                "unit": "um",
+                "value": 10.074559614949552,
+                "within": false
+              },
+              {
+                "absoluteDelta": 0.01220703125,
+                "base": 1,
+                "id": "throughput",
+                "tolerance": 0.001,
+                "unit": "1",
+                "value": 0.98779296875,
+                "within": false
+              },
+              {
+                "absoluteDelta": 0.006261228714051659,
+                "base": 0.6506305694216092,
+                "id": "waveRms",
+                "tolerance": 0.0006506305694216093,
+                "unit": "waves",
+                "value": 0.6443693407075576,
+                "within": false
+              }
+            ],
+            "sampling": {
+              "count": 2048,
+              "domain": "entrance",
+              "innerRatio": 0,
+              "kind": "goldenAngleArea",
+              "phaseRad": 0
+            },
+            "test": "independent",
+            "within": false
+          }
+        ]
+      },
+      {
+        "pointCount": 168,
+        "passed": 168,
+        "blocked": 0,
+        "spotRmsUm": 10.1359513221864,
+        "waveRms": 0.6459588723482859,
+        "throughput": 1,
+        "baseRule": {
+          "domain": "entrance",
+          "illumination": "uniform",
+          "innerRatio": 0,
+          "kind": "gaussDisk",
+          "normalization": "mean",
+          "phaseRad": 0,
+          "rings": 6,
+          "spokes": 28,
+          "version": 1
+        },
+        "status": "hold",
+        "tests": [
+          {
+            "metrics": [
+              {
+                "absoluteDelta": 0.12177722366189592,
+                "base": 10.1359513221864,
+                "id": "spotRmsUm",
+                "tolerance": 0.010135951322186402,
+                "unit": "um",
+                "value": 10.014174098524505,
+                "within": false
+              },
+              {
+                "absoluteDelta": 0.023587668193255862,
+                "base": 1,
+                "id": "throughput",
+                "tolerance": 0.001,
+                "unit": "1",
+                "value": 0.9764123318067441,
+                "within": false
+              },
+              {
+                "absoluteDelta": 0.0034905544454303383,
+                "base": 0.6459588723482859,
+                "id": "waveRms",
+                "tolerance": 0.0006459588723482859,
+                "unit": "waves",
+                "value": 0.6424683179028555,
+                "within": false
+              }
+            ],
+            "sampling": {
+              "domain": "entrance",
+              "illumination": "uniform",
+              "innerRatio": 0,
+              "kind": "gaussDisk",
+              "normalization": "mean",
+              "phaseRad": 0,
+              "rings": 12,
+              "spokes": 56,
+              "version": 1
+            },
+            "test": "double",
+            "within": false
+          },
+          {
+            "metrics": [
+              {
+                "absoluteDelta": 9.965361869035405e-13,
+                "base": 10.1359513221864,
+                "id": "spotRmsUm",
+                "tolerance": 0.010135951322187397,
+                "unit": "um",
+                "value": 10.135951322187397,
+                "within": true
+              },
+              {
+                "absoluteDelta": 0,
+                "base": 1,
+                "id": "throughput",
+                "tolerance": 0.001,
+                "unit": "1",
+                "value": 1,
+                "within": true
+              },
+              {
+                "absoluteDelta": 2.0194956817931597e-13,
+                "base": 0.6459588723482859,
+                "id": "waveRms",
+                "tolerance": 0.0006459588723484878,
+                "unit": "waves",
+                "value": 0.6459588723484878,
+                "within": true
+              }
+            ],
+            "sampling": {
+              "domain": "entrance",
+              "illumination": "uniform",
+              "innerRatio": 0,
+              "kind": "gaussDisk",
+              "normalization": "mean",
+              "phaseRad": 0.1121997376282069,
+              "rings": 6,
+              "spokes": 28,
+              "version": 1
+            },
+            "test": "phaseShift",
+            "within": true
+          },
+          {
+            "metrics": [
+              {
+                "absoluteDelta": 0.06139170723684906,
+                "base": 10.1359513221864,
+                "id": "spotRmsUm",
+                "tolerance": 0.010135951322186402,
+                "unit": "um",
+                "value": 10.074559614949552,
+                "within": false
+              },
+              {
+                "absoluteDelta": 0.01220703125,
+                "base": 1,
+                "id": "throughput",
+                "tolerance": 0.001,
+                "unit": "1",
+                "value": 0.98779296875,
+                "within": false
+              },
+              {
+                "absoluteDelta": 0.0015895316407282811,
+                "base": 0.6459588723482859,
+                "id": "waveRms",
+                "tolerance": 0.0006459588723482859,
+                "unit": "waves",
+                "value": 0.6443693407075576,
+                "within": false
+              }
+            ],
+            "sampling": {
+              "count": 2048,
+              "domain": "entrance",
+              "innerRatio": 0,
+              "kind": "goldenAngleArea",
+              "phaseRad": 0
+            },
+            "test": "independent",
+            "within": false
+          }
+        ]
+      },
+      {
+        "pointCount": 288,
+        "passed": 288,
+        "blocked": 0,
+        "spotRmsUm": 10.135953891773779,
+        "waveRms": 0.6459626920186218,
+        "throughput": 1,
+        "baseRule": {
+          "domain": "entrance",
+          "illumination": "uniform",
+          "innerRatio": 0,
+          "kind": "gaussDisk",
+          "normalization": "mean",
+          "phaseRad": 0,
+          "rings": 8,
+          "spokes": 36,
+          "version": 1
+        },
+        "status": "hold",
+        "tests": [
+          {
+            "metrics": [
+              {
+                "absoluteDelta": 0.0682138677330375,
+                "base": 10.135953891773779,
+                "id": "spotRmsUm",
+                "tolerance": 0.01013595389177378,
+                "unit": "um",
+                "value": 10.067740024040742,
+                "within": false
+              },
+              {
+                "absoluteDelta": 0.01357622970587713,
+                "base": 1,
+                "id": "throughput",
+                "tolerance": 0.001,
+                "unit": "1",
+                "value": 0.9864237702941229,
+                "within": false
+              },
+              {
+                "absoluteDelta": 0.0017505845024654576,
+                "base": 0.6459626920186218,
+                "id": "waveRms",
+                "tolerance": 0.0006459626920186218,
+                "unit": "waves",
+                "value": 0.6442121075161563,
+                "within": false
+              }
+            ],
+            "sampling": {
+              "domain": "entrance",
+              "illumination": "uniform",
+              "innerRatio": 0,
+              "kind": "gaussDisk",
+              "normalization": "mean",
+              "phaseRad": 0,
+              "rings": 16,
+              "spokes": 72,
+              "version": 1
+            },
+            "test": "double",
+            "within": false
+          },
+          {
+            "metrics": [
+              {
+                "absoluteDelta": 8.526512829121202e-13,
+                "base": 10.135953891773779,
+                "id": "spotRmsUm",
+                "tolerance": 0.01013595389177378,
+                "unit": "um",
+                "value": 10.135953891772926,
+                "within": true
+              },
+              {
+                "absoluteDelta": 0,
+                "base": 1,
+                "id": "throughput",
+                "tolerance": 0.001,
+                "unit": "1",
+                "value": 1,
+                "within": true
+              },
+              {
+                "absoluteDelta": 1.2612133559741778e-13,
+                "base": 0.6459626920186218,
+                "id": "waveRms",
+                "tolerance": 0.0006459626920186218,
+                "unit": "waves",
+                "value": 0.6459626920184957,
+                "within": true
+              }
+            ],
+            "sampling": {
+              "domain": "entrance",
+              "illumination": "uniform",
+              "innerRatio": 0,
+              "kind": "gaussDisk",
+              "normalization": "mean",
+              "phaseRad": 0.08726646259971647,
+              "rings": 8,
+              "spokes": 36,
+              "version": 1
+            },
+            "test": "phaseShift",
+            "within": true
+          },
+          {
+            "metrics": [
+              {
+                "absoluteDelta": 0.06337842421889661,
+                "base": 10.135953891773779,
+                "id": "spotRmsUm",
+                "tolerance": 0.01013595389177378,
+                "unit": "um",
+                "value": 10.072575467554882,
+                "within": false
+              },
+              {
+                "absoluteDelta": 0.01258680555555558,
+                "base": 1,
+                "id": "throughput",
+                "tolerance": 0.001,
+                "unit": "1",
+                "value": 0.9874131944444444,
+                "within": false
+              },
+              {
+                "absoluteDelta": 0.0016534809235206893,
+                "base": 0.6459626920186218,
+                "id": "waveRms",
+                "tolerance": 0.0006459626920186218,
+                "unit": "waves",
+                "value": 0.6443092110951011,
+                "within": false
+              }
+            ],
+            "sampling": {
+              "count": 2304,
+              "domain": "entrance",
+              "innerRatio": 0,
+              "kind": "goldenAngleArea",
+              "phaseRad": 0
+            },
+            "test": "independent",
+            "within": false
+          }
+        ]
+      },
+      {
+        "pointCount": 1088,
+        "passed": 1020,
+        "blocked": 68,
+        "spotRmsUm": 10.067740024040672,
+        "waveRms": 0.6442121075161833,
+        "throughput": 0.9864237702941229,
+        "baseRule": {
+          "domain": "entrance",
+          "illumination": "uniform",
+          "innerRatio": 0,
+          "kind": "gaussDisk",
+          "normalization": "mean",
+          "phaseRad": 0,
+          "rings": 16,
+          "spokes": 68,
+          "version": 1
+        },
+        "status": "hold",
+        "tests": [
+          {
+            "metrics": [
+              {
+                "absoluteDelta": 0.009818361766690487,
+                "base": 10.067740024040672,
+                "id": "spotRmsUm",
+                "tolerance": 0.010077558385807362,
+                "unit": "um",
+                "value": 10.077558385807363,
+                "within": true
+              },
+              {
+                "absoluteDelta": 0.0019297273356891909,
+                "base": 0.9864237702941229,
+                "id": "throughput",
+                "tolerance": 0.001,
+                "unit": "1",
+                "value": 0.9883534976298121,
+                "within": false
+              },
+              {
+                "absoluteDelta": 0.00025860491324136703,
+                "base": 0.6442121075161833,
+                "id": "waveRms",
+                "tolerance": 0.0006444707124294247,
+                "unit": "waves",
+                "value": 0.6444707124294247,
+                "within": true
+              }
+            ],
+            "sampling": {
+              "domain": "entrance",
+              "illumination": "uniform",
+              "innerRatio": 0,
+              "kind": "gaussDisk",
+              "normalization": "mean",
+              "phaseRad": 0,
+              "rings": 32,
+              "spokes": 136,
+              "version": 1
+            },
+            "test": "double",
+            "within": false
+          },
+          {
+            "metrics": [
+              {
+                "absoluteDelta": 5.453415496958769e-13,
+                "base": 10.067740024040672,
+                "id": "spotRmsUm",
+                "tolerance": 0.010067740024040673,
+                "unit": "um",
+                "value": 10.067740024040127,
+                "within": true
+              },
+              {
+                "absoluteDelta": 0,
+                "base": 0.9864237702941229,
+                "id": "throughput",
+                "tolerance": 0.001,
+                "unit": "1",
+                "value": 0.9864237702941229,
+                "within": true
+              },
+              {
+                "absoluteDelta": 4.0967229608668276e-14,
+                "base": 0.6442121075161833,
+                "id": "waveRms",
+                "tolerance": 0.0006442121075161833,
+                "unit": "waves",
+                "value": 0.6442121075161423,
+                "within": true
+              }
+            ],
+            "sampling": {
+              "domain": "entrance",
+              "illumination": "uniform",
+              "innerRatio": 0,
+              "kind": "gaussDisk",
+              "normalization": "mean",
+              "phaseRad": 0.04619989196455578,
+              "rings": 16,
+              "spokes": 68,
+              "version": 1
+            },
+            "test": "phaseShift",
+            "within": true
+          },
+          {
+            "metrics": [
+              {
+                "absoluteDelta": 0.005769565450771452,
+                "base": 10.067740024040672,
+                "id": "spotRmsUm",
+                "tolerance": 0.010073509589491443,
+                "unit": "um",
+                "value": 10.073509589491444,
+                "within": true
+              },
+              {
+                "absoluteDelta": 0.001168141470582973,
+                "base": 0.9864237702941229,
+                "id": "throughput",
+                "tolerance": 0.001,
+                "unit": "1",
+                "value": 0.9875919117647058,
+                "within": false
+              },
+              {
+                "absoluteDelta": 0.00012545372310934777,
+                "base": 0.6442121075161833,
+                "id": "waveRms",
+                "tolerance": 0.0006443375612392927,
+                "unit": "waves",
+                "value": 0.6443375612392926,
+                "within": true
+              }
+            ],
+            "sampling": {
+              "count": 8704,
+              "domain": "entrance",
+              "innerRatio": 0,
+              "kind": "goldenAngleArea",
+              "phaseRad": 0
+            },
+            "test": "independent",
+            "within": false
+          }
+        ]
+      },
+      {
+        "pointCount": 4224,
+        "passed": 3960,
+        "blocked": 264,
+        "spotRmsUm": 10.07755838580714,
+        "waveRms": 0.644470712429383,
+        "throughput": 0.9883534976298121,
+        "baseRule": {
+          "domain": "entrance",
+          "illumination": "uniform",
+          "innerRatio": 0,
+          "kind": "gaussDisk",
+          "normalization": "mean",
+          "phaseRad": 0,
+          "rings": 32,
+          "spokes": 132,
+          "version": 1
+        },
+        "status": "hold",
+        "tests": [
+          {
+            "metrics": [
+              {
+                "absoluteDelta": 0.0051556849748664035,
+                "base": 10.07755838580714,
+                "id": "spotRmsUm",
+                "tolerance": 0.010082714070782007,
+                "unit": "um",
+                "value": 10.082714070782007,
+                "within": true
+              },
+              {
+                "absoluteDelta": 0.0010057364813873537,
+                "base": 0.9883534976298121,
+                "id": "throughput",
+                "tolerance": 0.001,
+                "unit": "1",
+                "value": 0.9893592341111994,
+                "within": false
+              },
+              {
+                "absoluteDelta": 0.00014310042195420092,
+                "base": 0.644470712429383,
+                "id": "waveRms",
+                "tolerance": 0.0006446138128513373,
+                "unit": "waves",
+                "value": 0.6446138128513372,
+                "within": true
+              }
+            ],
+            "sampling": {
+              "domain": "entrance",
+              "illumination": "uniform",
+              "innerRatio": 0,
+              "kind": "gaussDisk",
+              "normalization": "mean",
+              "phaseRad": 0,
+              "rings": 64,
+              "spokes": 264,
+              "version": 1
+            },
+            "test": "double",
+            "within": false
+          },
+          {
+            "metrics": [
+              {
+                "absoluteDelta": 3.7836400679225335e-13,
+                "base": 10.07755838580714,
+                "id": "spotRmsUm",
+                "tolerance": 0.01007755838580714,
+                "unit": "um",
+                "value": 10.077558385806762,
+                "within": true
+              },
+              {
+                "absoluteDelta": 0,
+                "base": 0.9883534976298121,
+                "id": "throughput",
+                "tolerance": 0.001,
+                "unit": "1",
+                "value": 0.9883534976298121,
+                "within": true
+              },
+              {
+                "absoluteDelta": 6.52811138479592e-14,
+                "base": 0.644470712429383,
+                "id": "waveRms",
+                "tolerance": 0.000644470712429383,
+                "unit": "waves",
+                "value": 0.6444707124293177,
+                "within": true
+              }
+            ],
+            "sampling": {
+              "domain": "entrance",
+              "illumination": "uniform",
+              "innerRatio": 0,
+              "kind": "gaussDisk",
+              "normalization": "mean",
+              "phaseRad": 0.02379994434537722,
+              "rings": 32,
+              "spokes": 132,
+              "version": 1
+            },
+            "test": "phaseShift",
+            "within": true
+          },
+          {
+            "metrics": [
+              {
+                "absoluteDelta": 0.004312600974484937,
+                "base": 10.07755838580714,
+                "id": "spotRmsUm",
+                "tolerance": 0.01007755838580714,
+                "unit": "um",
+                "value": 10.073245784832656,
+                "within": true
+              },
+              {
+                "absoluteDelta": 0.0008120677055696301,
+                "base": 0.9883534976298121,
+                "id": "throughput",
+                "tolerance": 0.001,
+                "unit": "1",
+                "value": 0.9875414299242424,
+                "within": true
+              },
+              {
+                "absoluteDelta": 0.00014115271861170342,
+                "base": 0.644470712429383,
+                "id": "waveRms",
+                "tolerance": 0.000644470712429383,
+                "unit": "waves",
+                "value": 0.6443295597107713,
+                "within": true
+              }
+            ],
+            "sampling": {
+              "count": 33792,
+              "domain": "entrance",
+              "innerRatio": 0,
+              "kind": "goldenAngleArea",
+              "phaseRad": 0
+            },
+            "test": "independent",
+            "within": true
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "design": "JPA1981042208",
+    "sourceRequestSha256": "14d39b0496f23cf00632bd432aecad0a0775b7cf4fb4831a139829c0c2401966",
+    "sweeps": [
+      {
+        "pointCount": 48,
+        "passed": 48,
+        "blocked": 0,
+        "spotRmsUm": 12.668007702319077,
+        "waveRms": 0.6329219613693254,
+        "throughput": 1,
+        "baseRule": {
+          "domain": "stop",
+          "illumination": "uniform",
+          "innerRatio": 0,
+          "kind": "gaussDisk",
+          "normalization": "mean",
+          "phaseRad": 0,
+          "rings": 3,
+          "spokes": 16,
+          "version": 1
+        },
+        "status": "hold",
+        "tests": [
+          {
+            "metrics": [
+              {
+                "absoluteDelta": 0.010377760791019597,
+                "base": 12.668007702319077,
+                "id": "spotRmsUm",
+                "tolerance": 0.012678385463110097,
+                "unit": "um",
+                "value": 12.678385463110097,
+                "within": true
+              },
+              {
+                "absoluteDelta": 0,
+                "base": 1,
+                "id": "throughput",
+                "tolerance": 0.001,
+                "unit": "1",
+                "value": 1,
+                "within": true
+              },
+              {
+                "absoluteDelta": 0.014404054272186162,
+                "base": 0.6329219613693254,
+                "id": "waveRms",
+                "tolerance": 0.0006473260156415116,
+                "unit": "waves",
+                "value": 0.6473260156415116,
+                "within": false
+              }
+            ],
+            "sampling": {
+              "domain": "stop",
+              "illumination": "uniform",
+              "innerRatio": 0,
+              "kind": "gaussDisk",
+              "normalization": "mean",
+              "phaseRad": 0,
+              "rings": 6,
+              "spokes": 32,
+              "version": 1
+            },
+            "test": "double",
+            "within": false
+          },
+          {
+            "metrics": [
+              {
+                "absoluteDelta": 1.9060308886764687e-12,
+                "base": 12.668007702319077,
+                "id": "spotRmsUm",
+                "tolerance": 0.012668007702319076,
+                "unit": "um",
+                "value": 12.66800770231717,
+                "within": true
+              },
+              {
+                "absoluteDelta": 0,
+                "base": 1,
+                "id": "throughput",
+                "tolerance": 0.001,
+                "unit": "1",
+                "value": 1,
+                "within": true
+              },
+              {
+                "absoluteDelta": 1.0536016503692736e-13,
+                "base": 0.6329219613693254,
+                "id": "waveRms",
+                "tolerance": 0.0006329219613694308,
+                "unit": "waves",
+                "value": 0.6329219613694308,
+                "within": true
+              }
+            ],
+            "sampling": {
+              "domain": "stop",
+              "illumination": "uniform",
+              "innerRatio": 0,
+              "kind": "gaussDisk",
+              "normalization": "mean",
+              "phaseRad": 0.19634954084936207,
+              "rings": 3,
+              "spokes": 16,
+              "version": 1
+            },
+            "test": "phaseShift",
+            "within": true
+          },
+          {
+            "metrics": [
+              {
+                "absoluteDelta": 0.0051654670637155675,
+                "base": 12.668007702319077,
+                "id": "spotRmsUm",
+                "tolerance": 0.012673173169382792,
+                "unit": "um",
+                "value": 12.673173169382792,
+                "within": true
+              },
+              {
+                "absoluteDelta": 0.00146484375,
+                "base": 1,
+                "id": "throughput",
+                "tolerance": 0.001,
+                "unit": "1",
+                "value": 0.99853515625,
+                "within": false
+              },
+              {
+                "absoluteDelta": 0.014645966219862583,
+                "base": 0.6329219613693254,
+                "id": "waveRms",
+                "tolerance": 0.000647567927589188,
+                "unit": "waves",
+                "value": 0.647567927589188,
+                "within": false
+              }
+            ],
+            "sampling": {
+              "count": 2048,
+              "domain": "stop",
+              "innerRatio": 0,
+              "kind": "goldenAngleArea",
+              "phaseRad": 0
+            },
+            "test": "independent",
+            "within": false
+          }
+        ]
+      },
+      {
+        "pointCount": 168,
+        "passed": 168,
+        "blocked": 0,
+        "spotRmsUm": 12.678385463110937,
+        "waveRms": 0.6473260156415155,
+        "throughput": 1,
+        "baseRule": {
+          "domain": "stop",
+          "illumination": "uniform",
+          "innerRatio": 0,
+          "kind": "gaussDisk",
+          "normalization": "mean",
+          "phaseRad": 0,
+          "rings": 6,
+          "spokes": 28,
+          "version": 1
+        },
+        "status": "converged",
+        "tests": [
+          {
+            "metrics": [
+              {
+                "absoluteDelta": 1.2077450151082303e-10,
+                "base": 12.678385463110937,
+                "id": "spotRmsUm",
+                "tolerance": 0.012678385463231712,
+                "unit": "um",
+                "value": 12.678385463231711,
+                "within": true
+              },
+              {
+                "absoluteDelta": 0,
+                "base": 1,
+                "id": "throughput",
+                "tolerance": 0.001,
+                "unit": "1",
+                "value": 1,
+                "within": true
+              },
+              {
+                "absoluteDelta": 1.4367818046423508e-10,
+                "base": 0.6473260156415155,
+                "id": "waveRms",
+                "tolerance": 0.0006473260157851937,
+                "unit": "waves",
+                "value": 0.6473260157851937,
+                "within": true
+              }
+            ],
+            "sampling": {
+              "domain": "stop",
+              "illumination": "uniform",
+              "innerRatio": 0,
+              "kind": "gaussDisk",
+              "normalization": "mean",
+              "phaseRad": 0,
+              "rings": 12,
+              "spokes": 56,
+              "version": 1
+            },
+            "test": "double",
+            "within": true
+          },
+          {
+            "metrics": [
+              {
+                "absoluteDelta": 7.016609515630989e-13,
+                "base": 12.678385463110937,
+                "id": "spotRmsUm",
+                "tolerance": 0.012678385463110937,
+                "unit": "um",
+                "value": 12.678385463110235,
+                "within": true
+              },
+              {
+                "absoluteDelta": 0,
+                "base": 1,
+                "id": "throughput",
+                "tolerance": 0.001,
+                "unit": "1",
+                "value": 1,
+                "within": true
+              },
+              {
+                "absoluteDelta": 2.183808689437683e-13,
+                "base": 0.6473260156415155,
+                "id": "waveRms",
+                "tolerance": 0.0006473260156415155,
+                "unit": "waves",
+                "value": 0.6473260156412971,
+                "within": true
+              }
+            ],
+            "sampling": {
+              "domain": "stop",
+              "illumination": "uniform",
+              "innerRatio": 0,
+              "kind": "gaussDisk",
+              "normalization": "mean",
+              "phaseRad": 0.1121997376282069,
+              "rings": 6,
+              "spokes": 28,
+              "version": 1
+            },
+            "test": "phaseShift",
+            "within": true
+          }
+        ]
+      },
+      {
+        "pointCount": 288,
+        "passed": 288,
+        "blocked": 0,
+        "spotRmsUm": 12.678385463226888,
+        "waveRms": 0.6473260157849247,
+        "throughput": 1,
+        "baseRule": {
+          "domain": "stop",
+          "illumination": "uniform",
+          "innerRatio": 0,
+          "kind": "gaussDisk",
+          "normalization": "mean",
+          "phaseRad": 0,
+          "rings": 8,
+          "spokes": 36,
+          "version": 1
+        },
+        "status": "converged",
+        "tests": [
+          {
+            "metrics": [
+              {
+                "absoluteDelta": 4.973799150320701e-13,
+                "base": 12.678385463226888,
+                "id": "spotRmsUm",
+                "tolerance": 0.01267838546322689,
+                "unit": "um",
+                "value": 12.678385463226391,
+                "within": true
+              },
+              {
+                "absoluteDelta": 0,
+                "base": 1,
+                "id": "throughput",
+                "tolerance": 0.001,
+                "unit": "1",
+                "value": 1,
+                "within": true
+              },
+              {
+                "absoluteDelta": 6.17284001691587e-14,
+                "base": 0.6473260157849247,
+                "id": "waveRms",
+                "tolerance": 0.0006473260157849864,
+                "unit": "waves",
+                "value": 0.6473260157849864,
+                "within": true
+              }
+            ],
+            "sampling": {
+              "domain": "stop",
+              "illumination": "uniform",
+              "innerRatio": 0,
+              "kind": "gaussDisk",
+              "normalization": "mean",
+              "phaseRad": 0,
+              "rings": 16,
+              "spokes": 72,
+              "version": 1
+            },
+            "test": "double",
+            "within": true
+          },
+          {
+            "metrics": [
+              {
+                "absoluteDelta": 9.254819133275305e-13,
+                "base": 12.678385463226888,
+                "id": "spotRmsUm",
+                "tolerance": 0.012678385463227814,
+                "unit": "um",
+                "value": 12.678385463227814,
+                "within": true
+              },
+              {
+                "absoluteDelta": 0,
+                "base": 1,
+                "id": "throughput",
+                "tolerance": 0.001,
+                "unit": "1",
+                "value": 1,
+                "within": true
+              },
+              {
+                "absoluteDelta": 1.9317880628477724e-14,
+                "base": 0.6473260157849247,
+                "id": "waveRms",
+                "tolerance": 0.0006473260157849246,
+                "unit": "waves",
+                "value": 0.6473260157849053,
+                "within": true
+              }
+            ],
+            "sampling": {
+              "domain": "stop",
+              "illumination": "uniform",
+              "innerRatio": 0,
+              "kind": "gaussDisk",
+              "normalization": "mean",
+              "phaseRad": 0.08726646259971647,
+              "rings": 8,
+              "spokes": 36,
+              "version": 1
+            },
+            "test": "phaseShift",
+            "within": true
+          }
+        ]
+      }
+    ]
+  }
+]

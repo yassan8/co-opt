@@ -1,3 +1,4 @@
+import { openSurfaceProject } from '../../analysis/surface-contract.mjs';
 import { isCurrentProject } from '../../../data/project-format';
 import { useEffect, useState } from 'react';
 import { getActiveConfiguration, loadSystemConfigurations, type Configuration } from '../../../data/table-configuration';
@@ -87,7 +88,7 @@ export function OpticalSubsystemEditor({active, panelId, openLens, openExtended,
     if (!file) return;
     setImportOptions([]);
     try {
-      const project = JSON.parse(await file.text());
+      const project = openSurfaceProject(JSON.parse(await file.text()));
       if (!isCurrentProject(project)) throw Error(uiText('No surface prescription found'));
       const system = project.configurations;
       const cfg = system?.configurations?.find((c: any) => String(c.id) === String(system.activeConfigId));

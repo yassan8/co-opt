@@ -63,6 +63,7 @@ pub fn desktop_builder() -> tauri::Builder<tauri::Wry> {
             commands::optics::run_raytrace_preview,
             commands::optics::run_native_spot_raytrace,
             commands::spot_kernel::run_optimizer_spot_kernel,
+            commands::spot_kernel::run_optimizer_surface_spots,
             commands::psf_kernel::run_psf_spectrum,
             commands::mtf_kernel::run_physical_mtf,
             commands::optics::run_native_chief_ray_angle,

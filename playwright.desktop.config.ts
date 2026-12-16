@@ -6,8 +6,8 @@ const baseURL = 'http://127.0.0.1:5289/';
 export default defineConfig({
   ...web,
   projects: [
-    { name: 'desktop-offline-chromium', testMatch: ['ci-optics.spec.ts','execution-panels.spec.ts'], use: { channel } },
-    { name: 'desktop-offline-webkit', testMatch: ['ci-optics.spec.ts','execution-panels.spec.ts'], use: { browserName: 'webkit' } },
+    { name: 'desktop-offline-chromium', testMatch: ['ci-optics.spec.ts','execution-panels.spec.ts','surface-editor.spec.ts'], use: { channel } },
+    { name: 'desktop-offline-webkit', testMatch: ['ci-optics.spec.ts','execution-panels.spec.ts','surface-editor.spec.ts'], use: { browserName: 'webkit' } },
   ],
   use: { ...common, baseURL, serviceWorkers: 'block' },
   outputDir: 'node_modules/.cache/co-opt-offline',

@@ -1,0 +1,339 @@
+//! Finite, unweighted layout rays. These are deliberately separate from
+//! quadrature points: changing the drawing density cannot change an RMS.
+use super::{
+    aim::{Layout, Solver},
+    design::{Book, Tape},
+    forward::{values, Dual as D},
+    geometry::Chart,
+    intersect::Ray,
+    issue,
+    train::{Field, Path, System},
+    Result,
+};
+use serde_json::{json, Value};
+use std::f64::consts::TAU;
+
+// Tabulate actual sag for the viewer. Section cuts and mesh vertices share
+// the same local polar table. This approximation is never used by follow().
+fn mesh(sys: &System, x: &[D<0>], indices: &[usize]) -> Result<Vec<Value>> {
+    const R: usize = 40;
+    const M: usize = 80;
+    let mut out = vec![];
+    for &i in indices {
+        let face = sys
+            .faces
+            .get(i)
+            .ok_or_else(|| issue("INVALID_INPUT", "Unknown layout face"))?;
+        let ap = face.aperture.as_ref().ok_or_else(|| {
+            issue(
+                "INVALID_INPUT",
+                "Set a finite radius for the surface display",
+            )
+            .at("surfaceId", face.shape.id.as_str())
+        })?;
+        let radius = x[ap.outer].x;
+        let chart = Chart::new(&face.shape, x)?;
+        let mut sag = Vec::with_capacity((R + 1) * M);
+        for j in 0..M {
+            let (s, c) = (TAU * j as f64 / M as f64).sin_cos();
+            for k in 0..=R {
+                let r = radius * k as f64 / R as f64;
+                let z = chart
+                    .point([r * c, r * s], x)
+                    .map_err(|e| e.at("surfaceId", face.shape.id.as_str()))?
+                    .0
+                    .v
+                    .x;
+                sag.push(z);
+            }
+        }
+        out.push(json!({"face":i,"radius":radius,"radial":R,"angles":M,"sag":sag}));
+    }
+    Ok(out)
+}
+
+// Drawing-only alternative when no stop-centred chief can be aimed. Solve
+// the SAME image coordinates through a point just inside the first clear rim.
+// A failed solve is never counted as a clip or replaced in the requested rays.
+fn rim_reference(
+    sys: &System,
+    x: &[D<0>],
+    layout: &Layout<0>,
+    aim: &mut Solver,
+) -> Option<(Ray<0>, Path<0>)> {
+    let Field::Image(keys, _) = sys.field else {
+        return None;
+    };
+    let stop = sys.stop.as_ref()?;
+    if stop.at == 0 {
+        return None;
+    }
+    let first = sys.faces.first()?.aperture.as_ref()?;
+    let [a, b] = keys.map(|k| x[k].x);
+    let radius = a.hypot(b);
+    if radius <= 1e-12 {
+        return None;
+    }
+    let rim = x[first.outer].x * (1.0 - 1e-7);
+    let mut best = None;
+    let mut distance = f64::INFINITY;
+    for side in [-1., 1.] {
+        let target = [a, b].map(|v| side * rim * (v / radius));
+        let target = std::array::from_fn(|i| target[i] + first.center[i]);
+        let Ok(ray) = aim.layout_rim(layout, target) else {
+            continue;
+        };
+        // Validate the physical ray through every aperture, including the
+        // original stop. No continuation outside the surface is drawable.
+        let Ok(path) = sys.follow(
+            x,
+            &mut Tape::values(),
+            &layout.f,
+            layout.det,
+            ray,
+            false,
+            true,
+            None,
+            None,
+        ) else {
+            continue;
+        };
+        let Some([u, v]) = path.xy else { continue };
+        if path.singular.is_some() || (u.x - a).hypot(v.x - b) > 1e-8 {
+            continue;
+        }
+        let front = layout.f[0].local(path.tracked.first()?.p);
+        if (front[0].x - target[0]).hypot(front[1].x - target[1]) > 1e-8 {
+            continue;
+        }
+        let p = layout.f[stop.at].local(path.tracked.get(stop.at)?.p);
+        let delta = (p[0].x - x[stop.center[0]].x).hypot(p[1].x - x[stop.center[1]].x);
+        if delta < distance {
+            distance = delta;
+            best = Some((ray, path));
+        }
+    }
+    best
+}
+
+fn record(
+    field: usize,
+    point: usize,
+    layout: &Layout<0>,
+    ray: Ray<0>,
+    path: &Path<0>,
+    [a, b]: [D<0>; 2],
+) -> Value {
+    let mut pts = Vec::with_capacity(path.tracked.len() + 2);
+    pts.push(values(ray.o));
+    pts.extend(path.tracked.iter().map(|p| values(p.p)));
+    pts.push(values(layout.det.world([a, b, D::default()])));
+    json!({"field":field,"point":point,"points":pts,"incident":values(ray.d)})
+}
+
+#[derive(Default)]
+struct Drawing {
+    rays: Vec<Value>,
+    diagnostics: Vec<Value>,
+    blocked: Vec<Value>,
+    references: Vec<Value>,
+}
+
+fn trace_field(
+    sys: &System,
+    b: &Book,
+    points: &[[f64; 2]],
+    field: usize,
+    allow_rim: bool,
+    drawing: &mut Drawing,
+) -> Result<()> {
+    let x = b.values::<0>();
+    let work = b.values::<4>();
+    let l = Layout::new(sys, &x);
+    let mut tape = Tape::default();
+    let mut aim = Solver::new(sys, &work);
+    let mut missed_chief = None;
+    let dir = match aim.field(&l, &mut tape) {
+        Ok(dir) => dir,
+        Err(e) if allow_rim && e.code == "AIM_FAILED" => {
+            let center = points.iter().position(|uv| *uv == [0., 0.]);
+            let Some(point) = center else { return Err(e) };
+            let Some((ray, path)) = rim_reference(sys, &x, &l, &mut aim) else {
+                return Err(e);
+            };
+            let Some(hit) = path.xy else { return Err(e) };
+            missed_chief = Some(point);
+            drawing
+                .diagnostics
+                .push(json!({"field":field,"point":point,"issue":e}));
+            drawing
+                .references
+                .push(record(field, point, &l, ray, &path, hit));
+            ray.d
+        }
+        Err(e) => return Err(e),
+    };
+    for (i, uv) in points.iter().enumerate() {
+        if missed_chief == Some(i) {
+            continue;
+        }
+        tape.records.clear();
+        let before = aim.report.stop_recoveries;
+        let hit = aim
+            .launch(
+                &l,
+                dir,
+                uv.map(|q| D::constant(q) * x[sys.radius]),
+                &mut tape,
+            )
+            .and_then(|ray| {
+                sys.follow(&x, &mut tape, &l.f, l.det, ray, false, true, None, None)
+                    .map(|p| (ray, p))
+            });
+        match hit {
+            Ok((ray, path)) => {
+                if let Some(hit) = path.xy {
+                    drawing.rays.push(record(field, i, &l, ray, &path, hit));
+                } else {
+                    // These are physical clips, separate from failed solves.
+                    // No post-clip continuation is ever added to the drawing.
+                    drawing
+                        .blocked
+                        .push(json!({"field":field,"point":i,"blockedAt":path.blocked,
+                        "launchMm":values(ray.o),"incident":values(ray.d),
+                        "stopResidualMm":sys.stop.as_ref().map(|_|aim.report.last_residual),
+                        "recoveredAim":aim.report.stop_recoveries>before}));
+                }
+            }
+            Err(e) => drawing
+                .diagnostics
+                .push(json!({"field":field,"point":i,"issue":e})),
+        }
+    }
+    Ok(())
+}
+pub fn api(req: &Value) -> Result<Value> {
+    let fields = req["layoutFields"]
+        .as_array()
+        .ok_or_else(|| issue("INVALID_INPUT", "Missing layout fields"))?;
+    let uv: Vec<[f64; 2]> = serde_json::from_value(req["layoutPoints"].clone())
+        .map_err(|_| issue("INVALID_INPUT", "Invalid layout points"))?;
+    let faces: Vec<usize> = serde_json::from_value(req["layoutFaces"].clone())
+        .map_err(|_| issue("INVALID_INPUT", "Invalid layout faces"))?;
+    let surfaces = req["surfaces"].as_array().map_or(0, Vec::len);
+    if fields.is_empty()
+        || fields.len() > 256
+        || faces.len() > 64
+        || uv.len() > 32768
+        || fields.len() * uv.len() * (surfaces + 2) > 1_000_000
+        || uv.iter().any(|p| p[0].hypot(p[1]) > 1. + 1e-12)
+    {
+        return Err(issue(
+            "INVALID_INPUT",
+            "Layout limits or normalized pupil exceeded",
+        ));
+    }
+    let mut v = req.clone();
+    let mut drawing = Drawing::default();
+    let allow_rim = req["layoutRimReference"] == true;
+    let mut shapes = vec![];
+    for (i, field) in fields.iter().enumerate() {
+        let mut book = Book::default();
+        v["field"] = field.clone();
+        let sys = System::read(&mut book, &v)?;
+        if i == 0 {
+            shapes = mesh(&sys, &book.values(), &faces)?;
+        }
+        if !uv.is_empty() {
+            if let Err(e) = trace_field(&sys, &book, &uv, i, allow_rim, &mut drawing) {
+                drawing.diagnostics.push(json!({"field":i,"issue":e}));
+            }
+        }
+    }
+    let Drawing {
+        rays,
+        diagnostics,
+        blocked,
+        references,
+    } = drawing;
+    let mut result = json!({"rays":rays,"meshes":shapes,"blocked":blocked.len(),"blockedRays":blocked,"attempted":fields.len()*uv.len(),"diagnostics":diagnostics});
+    if !references.is_empty() {
+        result["rimReferences"] = Value::Array(references);
+    }
+    Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{
+        shape::tests::{call, close},
+        train::tests::e1,
+    };
+    use super::*;
+    #[test]
+    fn front_rim_is_a_separate_opt_in_reference_not_a_chief() {
+        let mut v = e1();
+        v["op"] = json!("traceLayout");
+        v["layoutFaces"] = json!([]);
+        v["layoutPoints"] = json!([[0, 0], [0, 0.5]]);
+        v["layoutFields"] = json!([{"kind":"imageHeight","xyMm":[0,1.2]}]);
+        v["detectorZMm"] = json!(10.);
+        v["pupilRule"]["domain"] = json!("stop");
+        v["pupilRadiusMm"] = json!(0.5);
+        v["stopSurfaceId"] = json!("S2");
+        v["surfaces"] = json!([
+            {"surfaceId":"S1","interaction":"pass","gapMm":10,"aperture":{"outerRadiusMm":1},
+             "shape":{"version":1,"kind":"graph","base":{"kind":"plane"},
+                "deformations":[{"id":"h","kind":"nurbsHeight","degreeU":1,"degreeV":1,
+                  "U":[0,0,1,1],"V":[0,0,1,1],"xmin":-1,"xmax":1,"ymin":-1,"ymax":1,
+                  "points":[[[0,1],[0,1]],[[0,1],[0,1]]]}]}},
+            {"surfaceId":"S2","interaction":"pass","aperture":{"outerRadiusMm":0.5},
+             "shape":{"version":1,"kind":"graph","base":{"kind":"plane"}}}
+        ]);
+        // A ray through (S2,0) and (image,1.2) needs y=-1.2 at S1.
+        let original = call(&v);
+        assert!(original.get("rimReferences").is_none());
+        assert_eq!(original["diagnostics"][0]["issue"]["code"], "AIM_FAILED");
+        v["layoutRimReference"] = json!(true);
+        let shown = call(&v);
+        assert_eq!(shown["diagnostics"][0]["issue"]["code"], "AIM_FAILED");
+        assert_eq!(shown["diagnostics"][0]["point"], 0);
+        assert_eq!(shown["rays"].as_array().unwrap().len(), 1);
+        assert_eq!(shown["rays"][0]["point"], 1);
+        close(&shown["rays"][0]["points"][2][1], 0.25, 1e-9);
+        let r = &shown["rimReferences"][0]["points"];
+        close(&r[1][1], -0.9999999, 1e-9);
+        close(&r[2][1], 0.10000005, 1e-9);
+        close(&r[3][1], 1.2, 1e-9);
+        // Even the rim would need y=0.1 mm at S2. A smaller opening
+        // must prevent drawing this reference.
+        v["surfaces"][1]["aperture"]["outerRadiusMm"] = json!(0.05);
+        let blocked = call(&v);
+        assert!(blocked.get("rimReferences").is_none());
+        assert!(blocked["rays"].as_array().unwrap().is_empty());
+    }
+    #[test]
+    fn layout_uses_real_intersection_and_detector() {
+        let mut v = e1();
+        v["op"] = json!("traceLayout");
+        v["layoutPoints"] = json!([[0, 0], [0.5, 0], [0, 0.75]]);
+        v["layoutFields"] =
+            json!([{"kind":"parallel","direction":[0,0,1]},{"kind":"imageHeight","xyMm":[0,1.25]}]);
+        v["layoutFaces"] = json!([0]);
+        v["surfaces"][0]["aperture"] = json!({"outerRadiusMm":4.});
+        let r = call(&v);
+        assert_eq!(r["rays"].as_array().unwrap().len(), 6);
+        assert_eq!(r["rays"][0]["points"].as_array().unwrap().len(), 3);
+        close(&r["rays"][3]["points"][2][1], 1.25, 1e-8);
+        let sag = r["rays"][1]["points"][1][2].as_f64().unwrap();
+        close(&r["meshes"][0]["sag"][20], sag, 1e-11);
+        let radius = r["meshes"][0]["radius"].as_f64().unwrap();
+        let c = v["surfaces"][0]["shape"]["base"]["c"].as_f64().unwrap();
+        let u = radius * 0.5;
+        close(
+            &r["meshes"][0]["sag"][20],
+            0.5 * c * u * u + 1e-5 * u.powi(4),
+            1e-12,
+        );
+    }
+}

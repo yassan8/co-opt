@@ -9,10 +9,10 @@ export async function fitConnectedSystem(config:Configuration,groupId:string,row
   onEvaluation?:(count:number)=>void, signal?:AbortSignal, options?:LensFitOptions){
   const candidate=connectedComponent(config,groupId);
   candidate.opticalSubsystems=structuredClone(candidate.opticalSubsystems!);
-  if(!rows.length) throw Error('設計要件に接続系の目標を追加してください。');
+  if(!rows.length) throw Error('評価・制約に接続系の目標を追加してください。');
   for(const row of rows){
     const component=connectedComponent(config,String(row.param1??'').trim());
-    if(!component.opticalSubsystems!.some(g=>g.id===groupId)) throw Error('設計要件が選択した接続系の外を参照しています。');
+    if(!component.opticalSubsystems!.some(g=>g.id===groupId)) throw Error('評価・制約が選択した接続系の外を参照しています。');
   }
   const variables=candidate.opticalSubsystems.flatMap(group=>group.source==='rows'?subsystemVariables(group).map(v=>({
     ...v,group,scale:variableScale(group.rows[v.index],v.field,v.value),

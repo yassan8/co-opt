@@ -152,3 +152,129 @@ pub async fn run_optimizer_spot_kernel(request: SpotRequest) -> Result<SpotRespo
         .await
         .map_err(|e| e.to_string())?
 }
+
+/// Each v1 request is already resolved for one field, one wavelength and
+/// one candidate. Preserve its exact sampling, input precision, ordering
+/// and optical error envelope. Parallelism is between independent traces.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SurfaceSpots {
+    answers: Vec<serde_json::Value>,
+    backend: &'static str,
+    rayon_workers_observed: usize,
+}
+
+fn compute_surface_spots(requests: Vec<String>) -> Result<SurfaceSpots, String> {
+    use serde_json::Value;
+    if !(1..=24).contains(&requests.len())
+        || requests.iter().map(String::len).sum::<usize>() > 50 * 1024 * 1024
+    {
+        return Err("Invalid surface spot batch size".into());
+    }
+    let mut total = 0;
+    let jobs = requests
+        .iter()
+        .map(|text| {
+            let q: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+            let count = q["rayCount"].as_u64().unwrap_or(0);
+            if q["version"] != 1
+                || q["op"] != "spotRequirement"
+                || q["returnRays"] == true
+                || !(1..=1_048_576).contains(&count)
+            {
+                return Err("Invalid surface spot request".to_owned());
+            }
+            total += count;
+            if total > 8_388_608 {
+                return Err("Surface spot ray budget exceeded".to_owned());
+            }
+            Ok(q)
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let groups: Vec<_> = jobs
+        .into_par_iter()
+        .map(|q| {
+            let answer = surface_origins::surface_v1::execute(&q);
+            (rayon::current_thread_index(), answer)
+        })
+        .collect();
+    let observed = groups
+        .iter()
+        .filter_map(|(id, _)| *id)
+        .collect::<BTreeSet<_>>()
+        .len();
+    Ok(SurfaceSpots {
+        answers: groups.into_iter().map(|(_, answer)| answer).collect(),
+        backend: "native-rust-surface-spot-rayon",
+        rayon_workers_observed: observed,
+    })
+}
+
+#[tauri::command]
+pub async fn run_optimizer_surface_spots(requests: Vec<String>) -> Result<SurfaceSpots, String> {
+    tauri::async_runtime::spawn_blocking(move || compute_surface_spots(requests))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[cfg(test)]
+mod surface_tests {
+    use super::compute_surface_spots;
+    use serde_json::{json, Value};
+
+    fn spot() -> Value {
+        let mut q: Value =
+            serde_json::from_str(include_str!("../../../tests/fixtures/surface-e1.json")).unwrap();
+        q["op"] = json!("spotRequirement");
+        q["pupilRule"]["domain"] = json!("stop");
+        q["stopSurfaceId"] = json!("S1");
+        q["surfaces"][0]["aperture"] = json!({"outerRadiusMm":4.0});
+        q["pattern"] = json!("annular");
+        q["ringCount"] = json!(3);
+        q["rayCount"] = json!(64);
+        q["rayNormal"] = json!(true);
+        q
+    }
+
+    #[test]
+    fn spot_values_derivatives_and_failures_keep_their_input_positions() {
+        let a = spot();
+        let mut b = a.clone();
+        b["surfaces"][0]["shape"]["base"]["c"] = json!(0.025);
+        let mut invalid = a.clone();
+        invalid["pattern"] = json!("other");
+        let requests = [a, invalid, b];
+        let result =
+            compute_surface_spots(requests.iter().map(Value::to_string).collect()).unwrap();
+        assert!((1..=3).contains(&result.rayon_workers_observed));
+        assert_eq!(result.answers.len(), 3);
+        for (q, answer) in requests.iter().zip(&result.answers) {
+            assert_eq!(*answer, surface_origins::surface_v1::execute(q));
+        }
+        let a = &result.answers[0]["result"];
+        let b = &result.answers[2]["result"];
+        assert!(a["spotRmsUm"].is_number() && b["spotRmsUm"].is_number());
+        assert_ne!(a["spotRmsUm"], b["spotRmsUm"]);
+        assert_eq!(a["rayNormal"].as_array().unwrap().len(), 3);
+        assert_eq!(result.answers[1]["ok"], false);
+    }
+
+    #[test]
+    fn only_bounded_spot_batches_can_reach_rayon() {
+        assert!(compute_surface_spots(vec![]).is_err());
+        assert!(compute_surface_spots(vec![spot().to_string(); 25]).is_err());
+        for (key, value) in [
+            ("op", json!("optimize")),
+            ("returnRays", json!(true)),
+            ("rayCount", json!(0)),
+            ("rayCount", json!(1_048_577)),
+        ] {
+            let mut q = spot();
+            q[key] = value;
+            assert!(compute_surface_spots(vec![q.to_string()]).is_err());
+        }
+        let mut q = spot();
+        q["rayCount"] = json!(1_048_576);
+        assert!(compute_surface_spots(vec![q.to_string(); 9]).is_err());
+    }
+}

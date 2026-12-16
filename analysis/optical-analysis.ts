@@ -10,6 +10,7 @@ const w: Record<string, any> = window;
  * Handles PSF, spot diagram, and aberration analysis functions
  */
 
+import { storageGetItem } from '../utils/local-storage-gateway.ts';
 import { astigmatismDefaults, maxSharedFieldSamples } from '../src/shared/field-sampling.ts';
 import * as THREE from 'three';
 import { getOpticalSystemRows, getObjectRows, getSourceRows } from '../utils/data-utils.ts';
@@ -3397,7 +3398,7 @@ export async function showAstigmatismDiagram(options: any = {}): Promise<void> {
 
         if ((!Array.isArray(objectRows) || objectRows.length === 0) && typeof localStorage !== 'undefined') {
             try {
-                const raw = localStorage.getItem('objectTableData');
+                const raw = storageGetItem('objectTableData');
                 if (raw) {
                     const parsed = JSON.parse(raw);
                     if (Array.isArray(parsed) && parsed.length > 0) {
@@ -4243,12 +4244,13 @@ export async function showIntegratedAberrationDiagram(options: any = {}): Promis
         
         // 3. 歪曲収差データを計算
         console.log('📊 Calculating distortion...');
-        const { runNativeDistortion, runNativeMagnificationChromaticAberration } = await import('../src/desktop/ipc/client.ts');
+        const { runNativeDistortion, runNativeMagnificationChromaticAberration, DistortionScaleError } = await import('../src/desktop/ipc/client.ts');
         
         // Decide field sweep (object angles vs object heights) based on Object table setting
         const { fieldValues, heightMode, imageHeightMode: distortionImageHeightMode } = deriveIntegratedDistortionFieldValues(objectRows, fieldCount);
         
         // 各波長で歪曲収差を計算（chief-ray モード - standalone Distortion と同一）
+        let missingDistortionScale = false;
         const distortionDataByWavelengthRaw = [];
         for (let wlIndex = 0; wlIndex < wavelengths.length; wlIndex++) {
             const wavelength = wavelengths[wlIndex];
@@ -4260,7 +4262,12 @@ export async function showIntegratedAberrationDiagram(options: any = {}): Promis
                 heightMode,
                 distortionMetric: 'chief-ray',
                 wavelength,
-            } as any);
+            } as any).catch(error => {
+                if (!(error instanceof DistortionScaleError)) throw error;
+                missingDistortionScale = true;
+                return null;
+            });
+            if (!distData && missingDistortionScale) continue;
             options.onKernel?.('Distortion', distData);
             if (distData) {
                 const responseFieldValues = Array.isArray(distData?.fieldValues) ? distData.fieldValues : fieldValues;
@@ -4388,7 +4395,7 @@ export async function showIntegratedAberrationDiagram(options: any = {}): Promis
             applyIntegratedDistortionOffset(distortionDataByWavelengthRaw)
         );
         
-        if (distortionDataByWavelength.length === 0) {
+        if (distortionDataByWavelength.length === 0 && !missingDistortionScale) {
             throw new Error('Failed to calculate distortion for any wavelength');
         }
 
@@ -4438,7 +4445,7 @@ export async function showIntegratedAberrationDiagram(options: any = {}): Promis
         const configName = activeConfig ? activeConfig.name : 'Default';
         
         plotIntegratedAberrationDiagram(longitudinalData, astigmatismData, distortionDataByWavelength, lcaData, {
-            transverse,
+            transverse, missingDistortionScale,
             width: 1440,
             height: 600,
             mainTitle: `Integrated Aberration Diagram - ${configName}`,
@@ -4453,6 +4460,7 @@ export async function showIntegratedAberrationDiagram(options: any = {}): Promis
         console.log('✅ Integrated aberration diagram generated successfully');
         
     } catch (error) {
+        if (options?.containerElement) throw error;
         console.error('❌ Error generating integrated aberration diagram:', error);
         alert(`Error generating integrated aberration diagram: ${(error as any).message}`);
     }

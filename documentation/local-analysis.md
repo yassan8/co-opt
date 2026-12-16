@@ -5,6 +5,7 @@
 | 操作 | CLI | MCP |
 | --- | --- | --- |
 | 構成、面数、視野数、波長、入射瞳径、参照球の確認 | `inspect` | `coopt_inspect_design` |
+| [自由曲面と瞳の評価・設計感度](architecture/surface-pupil-ad.md) | `surface` | `coopt_surface` |
 | 波面RMSと有効サンプル数 | `wavefront-rms` | `coopt_wavefront_rms` |
 | 像高別のサジタル・タンジェンシャルMTF | `mtf` | `coopt_mtf` |
 | 入力仕様、コマンド、解析ID一覧 | `catalog` | `coopt_catalog` |
@@ -12,6 +13,8 @@
 | 保存した設計から23種類の解析 | `analyze` | `coopt_analyze` |
 | 保存した変数と要件で最適化 | `optimize` | `coopt_optimize` |
 | 編集や評価、解析を連続実行 | `workflow` | `coopt_workflow` |
+
+自由曲面 v1 はこのソース版で追加した機能。配布済みのツールで使う前に `catalog` またはMCPの操作一覧で対応を確認する。既存の `analyze` のスポット・OPDと `optimize` では、`surfaceV1` を明示して同じ計算を呼び出せる。[通常のスポット・収差・結像](architecture/surface-pupil-ad.md#特殊面を含む通常の解析)は、追加の指定がなくても保存したXYやNURBS等の実面を追跡する。色収差マップでピークが表示範囲の端にある場合は、有効な数値とともに `warnings` を返す。
 
 ## 配布ZIPから試す
 
@@ -41,6 +44,20 @@ node --import tsx tools/cli/main.mjs mtf --model "$example/model.json" --conditi
 ```
 
 `--conditions` にはファイル名かJSONを指定する。PowerShellから `.cmd` に直接JSONを渡すと引用符が消えることがあるため、Windowsの例では同梱のUTF-8の条件ファイルを使う。`--out` を省略すると標準出力へ書き出す。`--format csv` でCSVを選べる。結果ファイルの拡張子は `.json` か `.csv`。成功時は終了コード0、失敗時は1。既存ファイルの上書きは行わない。入力の識別にはJSONファイルのSHA-256を使う。計算条件やスペクトル、診断を保存するときはJSONを残す。
+
+## 開口による遮蔽を考慮してスポットと波面を求める
+
+`surface` の `pupilRule.boundary` に `transmitted` を指定する。次は推定モデルの広角、視野1、587.5618 nm、入射面 Z = −10 mm、8リング・36方位、像面固定。スポットは主光線基準。波面は検出面でピストンのみを除く。構成・視野・波長などは `inspect` で確認してから指定する。
+
+```powershell
+$file = 'Examples/WO2023090050A1_NIKKOR_Z_28-400mm_f4-8_VR_Estimated.json'
+node --import tsx tools/cli/main.mjs inspect --model $file
+$conditions = '{"op":"traceWithJacobian","configurationId":"1","fieldNumber":1,"wavelengthNm":587.5618000000001,"originZMm":-10,"spotReference":"chief","includeReference":true,"gradient":{"mode":"valueOnly"},"returnRays":false,"pupilRule":{"boundary":"transmitted","rings":8,"spokes":36,"radialScan":16,"domain":"entrance","radialVariable":"squaredRadius","innerRatio":0,"phaseRad":0},"wavefront":{"reference":{"kind":"detector"},"sign":"rayMinusChief","remove":["piston"]}}'
+node --import tsx tools/cli/main.mjs surface --model $file --conditions $conditions
+node --import tsx tools/cli/main.mjs surface --model $file --conditions $conditions --format csv
+```
+
+JSONに `result.pupilBoundary` として通過面積率、各方位の通過区間、制限面、探索数を含む。CSVは主な評価値と感度の表。MCPの `coopt_surface` では、許可した `--root` 内の設計ファイルの絶対パスを `path` に、同じ条件オブジェクトを `conditions` に渡す。設計JSONに設定を保存した場合は、明示しなかった条件を保存値から補う。[軸外の中心合わせ、使用範囲と数値比較](architecture/surface-v1/transmitted-pupil.md)を参照。
 
 ## 設計からPSFを求める
 

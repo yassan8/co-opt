@@ -1,6 +1,9 @@
+import { storageRemoveItem, storageSetItem } from '../utils/local-storage-gateway.ts';
+import { confirmLoad, mdiMessage, reportLoadFailure } from '../src/app/EditorDialog';
 import { setSystemDataText } from './system-data-actions';
 import {reportGlassIssues} from '../data/glass-issues';
 import { createDefaultConfiguration, exportRequirements } from '../data/table-configuration';
+import { saveSurfaceProject, openSurfaceProject, checkSurfaces, requiresSurfaceReader } from '../src/analysis/surface-contract.mjs';
 import { isCurrentProject, serializePrescriptionProject } from '../data/project-format';
 import { createSequentialPrescription, primaryTraceRows } from '../data/optical-subsystems';
 import { installAppearance } from '../src/shared/appearance.ts';
@@ -1450,6 +1453,8 @@ async function __loadAllDataObjectIntoApp(allData: any, options: { filename?: st
         try { console.error('❌ [Load] ' + reason, detail); } catch (_) {}
         return false;
     };
+    try { allData=openSurfaceProject(allData); checkSurfaces(allData); }
+    catch (e) { return failLoad(String(e)); }
     const candidateConfig = allData?.configurations;
     const glassIssues = reportGlassIssues(allData,!isCurrentProject(allData));
     if (!isCurrentProject(allData)) return failLoad('Unsupported co-opt project format.'+glassIssues);
@@ -1457,7 +1462,7 @@ async function __loadAllDataObjectIntoApp(allData: any, options: { filename?: st
     if (Array.isArray(allData.source)) active.source = allData.source;
     if (Array.isArray(allData.systemRequirements)) candidateConfig.systemRequirements = allData.systemRequirements;
     if (Array.isArray(allData.meritFunction)) candidateConfig.meritFunction = allData.meritFunction;
-    try { localStorage.removeItem('coopt.renderSyncRequest'); } catch (_) {}
+    try { storageRemoveItem('coopt.renderSyncRequest'); } catch (_) {}
     try { delete (window as any).__cooptRenderSnapshotRows; } catch (_) {}
     try { delete (window as any).__cooptRenderSnapshotObjectRows; } catch (_) {}
     try { delete (window as any).__cooptRenderSnapshotSystemConfig; } catch (_) {}
@@ -1512,7 +1517,7 @@ async function __loadAllDataObjectIntoApp(allData: any, options: { filename?: st
             || (!popupRunDisabled && popupStopDisabled);
 
         if (g?.__cooptOptimizerIsRunning === true && !popupLooksIdle) {
-            alert('Optimization is still running. Stop it or close the optimize window before loading a file.');
+            void mdiMessage({title:'Load File',message:'Stop optimization before loading a design.'});
             return failLoad('optimization-still-running');
         }
 
@@ -1527,7 +1532,16 @@ async function __loadAllDataObjectIntoApp(allData: any, options: { filename?: st
             g.__cooptOptimizerIsRunning = false;
         }
         if (g?.__cooptOptimizerIsRunning !== true) {
+            const retiring = g.systemRequirementsEditor?.cancelForProjectLoad?.();
+            if (retiring) {
+                try { await retiring; } catch (_) {}
+                if (isStaleLoadSession()) return false;
+            }
             g.__cooptOpticalSystemRowsOverride = null;
+            // A previous prescription can seed a slightly different field
+            // angle and flip rays at the pupil rim. Keep reuse within a
+            // design, including during optimization, but not across loads.
+            g.__cooptClearRenderRayTracingCaches?.();
         }
     } catch (_) {}
 
@@ -1544,7 +1558,7 @@ async function __loadAllDataObjectIntoApp(allData: any, options: { filename?: st
                 'lastSpotSettings'
             ];
             for (const key of keys) {
-                try { localStorage.removeItem(key); } catch (_) {}
+                try { storageRemoveItem(key); } catch (_) {}
             }
         } catch (_) {}
     };
@@ -1561,7 +1575,7 @@ async function __loadAllDataObjectIntoApp(allData: any, options: { filename?: st
                 'systemData'
             ];
             for (const key of keys) {
-                try { localStorage.removeItem(key); } catch (_) {}
+                try { storageRemoveItem(key); } catch (_) {}
             }
         } catch (_) {}
     };
@@ -1851,7 +1865,7 @@ async function __loadAllDataObjectIntoApp(allData: any, options: { filename?: st
     } catch (_) {}
 
     if (!persistedConfigOk) {
-        alert('Load completed partially: the file was applied to tables, but persistent storage failed.\n\nTry reducing file size or clearing old local data.');
+        void mdiMessage({title:'Load File',message:'The tables were updated, but storage failed. Save a copy of the design.'});
     }
 
     try {
@@ -1916,7 +1930,7 @@ function setupLoadAllButton(): void {
                 }
             } catch (err) {
                 console.error('❌ Load failed:', err);
-                alert(`Load failed: ${(err as Error)?.message || String(err)}`);
+                void reportLoadFailure(err);
             }
         });
         
@@ -2407,7 +2421,8 @@ function setupOptimizeDesignIntentButton(): void {
                 popup = window.open('', 'coopt-optimizer-progress', 'width=500,height=550,resizable=yes,scrollbars=no');
                 if (popup && popup.document) {
                     const baseOrigin = (window && window.location && window.location.origin) ? window.location.origin : '';
-                    const faviconHref = `${baseOrigin}/favicon.svg`;
+                    const faviconHref = document.querySelector<HTMLLinkElement>('link[rel="icon"]')?.href
+                        ?? new URL('manual/co-opt-logo.svg', document.baseURI).href;
                     popup.document.open();
                     popup.document.write(`<!doctype html>
 <html>
@@ -2877,7 +2892,7 @@ function setupOptimizeDesignIntentButton(): void {
                             systemConfig,
                             senderId: getOrCreateCooptWindowSyncSenderId(),
                         };
-                        localStorage.setItem('coopt.renderSyncRequest', JSON.stringify(payload));
+                        storageSetItem('coopt.renderSyncRequest', JSON.stringify(payload));
                         if (isTauriRuntime()) {
                             void (async () => {
                                 try {
@@ -4118,7 +4133,7 @@ function setupNewFileButton(): void {
 
     // Remove existing listener to prevent duplicates
     const newHandler = async () => {
-        if (!confirm('Create new file? Current data will be cleared.')) return;
+        if (!await mdiMessage({title:'New File',message:'Create a new file and discard unsaved changes?',accept:'Create file'})) return;
         
         try {
             clearAllPersistedState();
@@ -4161,7 +4176,7 @@ function setupSaveButton(): void {
             if (document.activeElement) (document.activeElement as HTMLElement).blur();
 
             // Build export data using the same logic as original JS
-            const allData = buildAllDataForExport();
+            const allData = saveSurfaceProject(buildAllDataForExport());
             const serialized = JSON.stringify(allData, null, 2);
 
             if (isTauriRuntime()) {
@@ -4323,6 +4338,8 @@ function __compactSharePayloadValue(value: any): any {
 }
 
 function buildAllDataForShareExport(): any {
+    const complete = buildAllDataForExport();
+    if (requiresSurfaceReader(complete)) return saveSurfaceProject(complete);
     const configurations = getSanitizedConfigurationsForExport();
     if (!configurations || !Array.isArray(configurations.configurations)) {
         return buildAllDataForExport();
@@ -4361,7 +4378,7 @@ function setupLoadDefaultButton(): void {
     if (isReactManagedButton(btn as HTMLElement)) return;
 
     const defaultHandler = async () => {
-        if (!confirm('Load default optical system? Current data will be replaced.')) return;
+        if (!await confirmLoad(DEFAULT_EXAMPLE_FILE)) return;
         
         try {
             const data = await loadBundledExampleProjectJson(DEFAULT_EXAMPLE_FILE);
@@ -4369,7 +4386,7 @@ function setupLoadDefaultButton(): void {
             await __loadAllDataObjectIntoApp(data, { filename: DEFAULT_EXAMPLE_FILE });
         } catch (err) {
             console.error('❌ Failed to load default system:', err);
-            alert('Failed to load default optical system. Check console for details.');
+            await reportLoadFailure(err);
         }
     };
     
@@ -5208,7 +5225,7 @@ function __cooptRequestRenderRedrawWithRows(rowsSnapshot: any[] | null): void {
 
         try {
             if (needsExternalSync) {
-                localStorage.setItem('coopt.renderSyncRequest', JSON.stringify({ ts: token, token, rows: renderRowsPayload, objectRows: renderObjectRowsPayload, systemConfig, senderId: getOrCreateCooptWindowSyncSenderId() }));
+                storageSetItem('coopt.renderSyncRequest', JSON.stringify({ ts: token, token, rows: renderRowsPayload, objectRows: renderObjectRowsPayload, systemConfig, senderId: getOrCreateCooptWindowSyncSenderId() }));
             }
         } catch (_) {}
 
@@ -5274,10 +5291,7 @@ export async function loadFromCompressedDataHashIfPresent(): Promise<{ ok: boole
     const compressed = getCompressedStringFromLocation();
     if (!compressed) return { ok: false, reason: 'no_hash' };
     
-    const confirmed = confirm(
-        'リンクから設計を読み込みます。現在の設計は上書きされます。続行しますか？\n\n' +
-        'Load design from URL? Current design will be overwritten.'
-    );
+    const confirmed = await confirmLoad(uiText('Load from shared link'));
     if (!confirmed) return { ok: false, reason: 'cancelled' };
     
     let allData;
@@ -5285,7 +5299,7 @@ export async function loadFromCompressedDataHashIfPresent(): Promise<{ ok: boole
         allData = await decodeAllDataFromCompressedString(compressed);
     } catch (e) {
         console.warn('❌ [URL Load] Decode failed:', e);
-        alert((e as any)?.message || 'Failed to load design from URL');
+        await reportLoadFailure(e);
         return { ok: false, reason: 'decode_failed' };
     }
 

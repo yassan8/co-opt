@@ -32,6 +32,24 @@ export type Glass = {
   personal?: boolean;
 };
 export const count = [0, 6, 6, 6, 5, 3, 8, 4, 4, 5, 8, 10, 8, 9];
+// Share the coefficient order with the glass editor and the import validator.
+export const polynomialPowers = {
+  AGF1: [0, 2, -2, -4, -6, -8],
+  AGF10: [0, 2, -2, -4, -6, -8, -10, -12],
+  AGF12: [0, 2, -2, -4, -6, -8, 4, 6],
+  AGF13: [0, 2, 4, -2, -4, -6, -8, -10, -12],
+} as const;
+export function coefficientCount(formula: Formula): number | undefined {
+  if (formula === 'ND') return 0;
+  if (formula === 'RII3') return undefined; // a constant and a variable number of coefficient/exponent pairs
+  return formula.startsWith('RII') ? 7 : count[+formula.slice(3)];
+}
+export function validCoefficientCount(formula: Formula, c: number[]) {
+  return formula === 'RII3'
+    ? c.length >= 3 && c.length <= 31 && c.length % 2 === 1 &&
+      c.every((v, i) => i === 0 || i % 2 === 1 || Math.abs(v) <= 40)
+    : c.length === coefficientCount(formula);
+}
 export const lines = { d: 0.5875618, F: 0.4861327, C: 0.6562725 };
 export function normalized(value: string) {
   return value.toUpperCase().replace(/\s+/gu, '');
@@ -57,7 +75,7 @@ export function indexAt(g: Glass, w: number): number {
     for (let i = start; i < c.length; i += 2) sum += (c[i] * q) / (q - (square ? c[i + 1] ** 2 : c[i + 1]));
     return Math.sqrt(sum);
   }
-  function polynomial(powers: number[]) {
+  function polynomial(powers: readonly number[]) {
     return Math.sqrt(c.reduce((v, k, i) => v + k * w ** powers[i], 0));
   }
   let n: number;
@@ -76,7 +94,10 @@ export function indexAt(g: Glass, w: number): number {
       break;
     }
     case 'AGF1':
-      n = polynomial([0, 2, -2, -4, -6, -8]);
+    case 'AGF10':
+    case 'AGF12':
+    case 'AGF13':
+      n = polynomial(polynomialPowers[g.formula]);
       break;
     case 'AGF2':
     case 'AGF6':
@@ -100,15 +121,6 @@ export function indexAt(g: Glass, w: number): number {
       break;
     case 'AGF9':
       n = sell(c[0], 1);
-      break;
-    case 'AGF10':
-      n = polynomial([0, 2, -2, -4, -6, -8, -10, -12]);
-      break;
-    case 'AGF12':
-      n = polynomial([0, 2, -2, -4, -6, -8, 4, 6]);
-      break;
-    case 'AGF13':
-      n = polynomial([0, 2, 4, -2, -4, -6, -8, -10, -12]);
       break;
     default:
       throw new GlassError('Unsupported formula / 未対応の式');
@@ -150,24 +162,9 @@ export function validateGlass(raw: Partial<Glass>): Glass {
     throw new GlassError('Invalid range / 波長域が不正です (µm)');
   if (!Array.isArray(c) || !c.every((v) => Number.isFinite(v) && Math.abs(v) < 1e12))
     throw new GlassError('Invalid coefficients / 係数が不正です');
-  const len =
-    formula === 'ND'
-      ? 0
-      : formula === 'RII3'
-        ? c.length
-        : formula.startsWith('RII')
-          ? 7
-          : count[+formula.slice(3)];
-  if (
-    c.length !== len ||
-    (formula === 'RII3' &&
-      (c.length < 3 ||
-        c.length > 31 ||
-        !(c.length % 2) ||
-        c.some((v, i) => i > 0 && i % 2 === 0 && Math.abs(v) > 40)))
-  )
+  if (!validCoefficientCount(formula, c))
     throw new GlassError(
-      'Coefficient count / 係数の数 ' + c.length + ' (expected ' + (formula === 'RII3' ? '1 + 2k' : len) + ')',
+      'Coefficient count / 係数の数 ' + c.length + ' (expected ' + (coefficientCount(formula) ?? '1 + 2k') + ')',
     );
   const okNd = (x: any) => typeof x === 'number' && x > 1 && x < 5,
     okVd = (x: any) => typeof x === 'number' && x > 0 && x < 10000;

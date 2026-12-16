@@ -2022,9 +2022,17 @@ export function drawOpticalSystemSurfaces(options: any = {}) {
 
     // Surface origins calculation - NOW with the correct parameter
     const originsStartMs = performance.now();
-    const surfaceOrigins = Array.isArray(precomputedSurfaceOrigins) && precomputedSurfaceOrigins.length === opticalSystemData.length
+    const origins = Array.isArray(precomputedSurfaceOrigins) && precomputedSurfaceOrigins.length === opticalSystemData.length
         ? precomputedSurfaceOrigins
         : calculateSurfaceOrigins(opticalSystemData);
+    // Keep absolute LDE indices and transforms. Missing origins omit profile
+    // lines, connecting edges and labels without changing the traced system.
+    const range = options.layoutSurfaceRange ?? null;
+    scene.userData.layoutSurfaceRange = range;
+    const distance = Number(opticalSystemData[0]?.thickness);
+    scene.userData.showFiniteObject = !range?.first && distance > 0 && distance <= 1e6 &&
+        String(opticalSystemData[0]?.['object type'] ?? '').toLowerCase() === 'object';
+    const surfaceOrigins = range ? origins.map((p, i) => i >= range.first && i <= range.last ? p : null) : origins;
     recordCooptPerfSample('surfaceRenderer.origins', performance.now() - originsStartMs);
 
     // Opt-in Coord Break debug: helps verify that decenter params are numeric at render time.
@@ -2115,6 +2123,7 @@ export function drawOpticalSystemSurfaces(options: any = {}) {
             return -1;
         })();
         for (let i = 0; i < opticalSystemData.length; i++) {
+            if (range && (i < range.first || i > range.last)) continue;
             const surface = opticalSystemData[i];
             const renderSurfaceMeta = __coopt_withSurfaceRenderMeta(surface, i);
             const isStopSurface = __coopt_isStopSurface(surface);
@@ -2823,7 +2832,7 @@ export function drawOpticalSystemSurfaces(options: any = {}) {
         drawConnectionCornerRings3D(scene, opticalSystemData, surfaceOrigins);
 
         // Hard guard: keep only one ImageSurface ring/crosshair set in 3D Render.
-        if (lastImageSurfaceIndex >= 0 && !prescribedLayout) {
+        if (lastImageSurfaceIndex >= 0 && !prescribedLayout && surfaceOrigins[lastImageSurfaceIndex]) {
             const expectedImageOrigin = __coopt_getExpectedImageOriginFromPreviousRow(
                 opticalSystemData,
                 surfaceOrigins,

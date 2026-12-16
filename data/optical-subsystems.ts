@@ -142,7 +142,11 @@ export function sequentialTraceRows(rows: Configuration['opticalSystem']): Confi
   }).map((row, id) => ({...row, id}));
 }
 
-export function primaryTraceRows(config?: Pick<Configuration, 'opticalSubsystems' | 'scenarios' | 'activeScenarioId'> | null) {
+type SequentialSource = Pick<Configuration, 'opticalSubsystems' | 'scenarios' | 'activeScenarioId'>;
+
+// V1 can aim directly at the sag of a powered surface. Keep its row and
+// identity intact. The original tracer still expands command stops below.
+export function primaryPrescriptionRows(config?: SequentialSource | null) {
   const scenario = config?.scenarios?.find(s => String(s.id) === String(config.activeScenarioId));
   let groups = config?.opticalSubsystems;
   if (groups && scenario?.overrides && Object.keys(scenario.overrides).length) {
@@ -152,7 +156,11 @@ export function primaryTraceRows(config?: Pick<Configuration, 'opticalSubsystems
     }
   }
   const primary = groups?.find(group => group.id === 'sequential');
-  return primary?.source === 'rows' ? sequentialTraceRows(primary.rows) : undefined;
+  return primary?.source === 'rows' ? primary.rows : undefined;
+}
+export function primaryTraceRows(config?: SequentialSource | null) {
+  const rows = primaryPrescriptionRows(config);
+  return rows ? sequentialTraceRows(rows) : undefined;
 }
 
 type NativeSurface = OptalixInterferometerPrescription['routes'][number]['surfaces'][number];

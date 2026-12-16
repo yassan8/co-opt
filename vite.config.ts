@@ -51,7 +51,9 @@ export default defineConfig(({ mode }) => ({
           if (resolve(ctx.filename) !== resolve(__dirname, 'index.html')) return html;
           const theme = readFileSync(resolve(__dirname, 'public/themes/dark.css'));
           const themeHash = createHash('sha256').update(theme).digest('hex').slice(0, 16);
-          html = html.replace('__COOPT_THEME_HASH__', themeHash);
+          const logo = readFileSync(resolve(__dirname, 'public/manual/co-opt-logo.svg'));
+          const iconHash = createHash('sha256').update(logo).digest('hex').slice(0, 16);
+          html = html.replace('__COOPT_THEME_HASH__', themeHash).replace('__COOPT_ICON_HASH__', iconHash);
           // In production: Remove the dev mode main.ts script tag and add bundled version
           // In development: Keep the /main.ts script tag as-is
           if (ctx.bundle) {

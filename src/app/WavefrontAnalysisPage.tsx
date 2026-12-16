@@ -1,3 +1,5 @@
+import { storageSetItem } from '../../utils/local-storage-gateway.ts';
+import { PupilAnalysisMode } from './SurfaceSession';
 import { AnalysisRunButton } from './AnalysisRunButton';
 import { AnalysisOptions } from './AnalysisOptions';
 import { ExecutionPanel } from './ExecutionPanel';
@@ -288,7 +290,7 @@ export function WavefrontAnalysisPage() {
 
     const reportText = analyzer.formatZernikeReportText(reportMap, { maxNoll });
     host.__cooptSystemDataText = reportText;
-    try { localStorage.setItem('coopt.systemDataText', reportText); } catch (_) {}
+    try { storageSetItem('coopt.systemDataText', reportText); } catch (_) {}
     try { host.__cooptPushSystemDataText?.(reportText); } catch (_) {}
     try { host.__cooptOpenSystemDataWindow?.(reportText); } catch (_) {}
     setProgress(100);
@@ -353,6 +355,7 @@ export function WavefrontAnalysisPage() {
   return (
     <div className="analysis-window-page" data-analysis-kind="opd">
       <div className="analysis-window-commandbar">
+        <PupilAnalysisMode/>
         <label className="analysis-window-field"><span>{uiText("Object")}</span><select value={objectIndex} onChange={(event) => setObjectIndex(event.target.value)}>{objects.map((option) => <option key={option.value} value={option.value}>{analysisChoice(option.label)}</option>)}</select></label>
         <label className="analysis-window-field"><span>{uiText("Plot type")}</span><select value={plotType} onChange={(event) => setPlotType(event.target.value as any)}><option value="surface">{uiText("3D Surface")}</option><option value="heatmap">{uiText("Heatmap")}</option><option value="multifield">{uiText("Multi-field Comparison")}</option></select></label>
         <AnalysisOptions>

@@ -14,7 +14,7 @@ function asset(url) {
   const { origin,pathname } = new URL(url);
   if (origin !== site) return;
   const module = /^\/rust-wasm\/pkg\/surface_origins(?:\.js|_bg\.wasm)$/.test(pathname);
-  if (!module && !/^\/(?:assets\/[a-zA-Z0-9_.-]+|vendor\/(?:tabulator\.min\.(?:css|js)|lz-string\.min\.js)|themes\/dark\.css|index\.html|favicon\.ico)$/.test(pathname)) return;
+  if (!module && !/^\/(?:assets\/[a-zA-Z0-9_.-]+|vendor\/(?:tabulator\.min\.(?:css|js)|lz-string\.min\.js)|themes\/dark\.css|index\.html|manual\/co-opt-logo\.svg)$/.test(pathname)) return;
   const folder = module ? wasm : root;
   const path = resolve(folder, module ? pathname.split('/').at(-1) : pathname.slice(1));
   if (!existsSync(path)) return;

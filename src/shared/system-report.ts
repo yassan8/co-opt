@@ -2,7 +2,7 @@ import { getUiLanguage } from './ui-language';
 
 // Keep the numerical report and the text shared with other windows unchanged.
 const headings:Record<string,string> = {
-  "System Data": "光学系データ",
+  "System Data": "光学諸量",
   "Calculation Time": "計算日時",
   "Primary Optical System Data": "光学系の主要諸量",
   "Primary Wavelength": "基準波長",
@@ -71,14 +71,40 @@ const headings:Record<string,string> = {
 const terms = new RegExp(Object.keys(headings).sort((a,b)=>b.length-a.length)
   .map(s=>s.replace(/[.*+?^${}()|[\]{}\\]/g,'\\$&')).join('|'),'g');
 
-export function systemReport(text:string){
-  if (getUiLanguage()!=='ja') return text;
-  return text.split('\n').map(line=>{
-    const translated = line.replace(terms,key=>headings[key]);
-    const split = translated.match(/^([^:\t]+):\s+(.*)$/);
-    if (!split) return translated;
-    const [,label,value] = split;
-    const width = label.replace(/[^\x00-\x7f]/g,'  ').length;
-    return label+'　'+' '.repeat(Math.max(1,32-width))+value;
+// Keep the original number strings (including -0, significant zeros and units).
+// A tab stop absorbs the small difference between CJK and Latin font widths.
+const columns = (s: string) => s.replace(/[\u3000-\u9fff\uff01-\uff60]/gu, '  ').length;
+const integerWidth = (s: string) => s.match(/^([+−-]?\d+)(?:\.\d+)?(?:[eE][+-]?\d+)?(?=\s|$)/)?.[1].length ?? 0;
+
+export function systemReport(text: string) {
+  const ja = getUiLanguage() === 'ja';
+  const lines = text.split('\n').map(line => ja ? line.replace(terms, key => headings[key]) : line);
+  const widths = [0, 0];
+  let labelStop = 32;
+  let firstWidth = 0;
+  const rows = lines.map(line => {
+    // Seidel tables already use tab-separated, fixed-precision numerical columns.
+    const pair = line.match(/^([^:\t]+): +(.+)$/);
+    if (!pair) return;
+    const label = pair[1] + (ja ? '' : ':');
+    labelStop = Math.max(labelStop, Math.ceil((columns(label) + 4) / 8) * 8);
+    const values = pair[1].endsWith('X / Y') ? pair[2].split(' / ') : [pair[2]];
+    values.forEach((value, i) => { widths[i] = Math.max(widths[i], integerWidth(value)); });
+    return { label, values };
+  });
+  const pad = (value: string, i: number) => {
+    const width = integerWidth(value);
+    return width ? ' '.repeat(widths[i] - width) + value : value;
+  };
+  for (const row of rows) {
+    if (row?.values.length === 2) firstWidth = Math.max(firstWidth, columns(pad(row.values[0], 0)));
+  }
+  return rows.map((row, index) => {
+    if (!row) return lines[index];
+    const { label, values } = row;
+    const prefix = label + ' '.repeat(labelStop - 4 - columns(label)) + '\t';
+    const first = pad(values[0], 0);
+    if (values.length !== 2) return prefix + first;
+    return prefix + first + ' '.repeat(firstWidth - columns(first)) + ' / ' + pad(values[1], 1);
   }).join('\n');
 }

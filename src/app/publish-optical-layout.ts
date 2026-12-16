@@ -1,3 +1,4 @@
+import { storageSetItem } from '../../utils/local-storage-gateway.ts';
 import { getOrCreateCooptWindowSyncSenderId } from '../../core/window-facade';
 import type { Configuration, SystemConfiguration } from '../../data/table-configuration';
 
@@ -9,7 +10,7 @@ export function publishOpticalLayout(
   frames: NodeListOf<HTMLIFrameElement>,
 ) {
   const payload = { ts: crypto.randomUUID(), senderId: getOrCreateCooptWindowSyncSenderId(), rows, objectRows, systemConfig };
-  try { localStorage.setItem('coopt.renderSyncRequest', JSON.stringify(payload)); } catch { /* Open views can still receive a large project directly. */ }
+  try { storageSetItem('coopt.renderSyncRequest', JSON.stringify(payload)); } catch { /* Open views can still receive a large project directly. */ }
   const message = { action: 'request-redraw', ...payload };
   for (const frame of frames) frame.contentWindow?.postMessage(message, window.location.origin);
   const popup = window.popup3DWindow;

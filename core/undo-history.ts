@@ -11,6 +11,7 @@ const w: Record<string, any> = window;
  * Implements Command Pattern for system-wide undo functionality
  */
 
+import { storageGetItem, storageSetItem } from '../utils/local-storage-gateway.ts';
 import { surfaceIdentity } from '../data/optical-subsystems';
 import type { Configuration } from '../data/table-configuration';
 import { loadPersistedSystemConfigurations } from '../data/table-configuration.ts';
@@ -596,9 +597,9 @@ export class AddRowCommand extends Command {
     if (w.undoHistory) w.undoHistory.isExecuting = true;
     try {
       const storageKey = this.getStorageKey();
-      const data = JSON.parse(localStorage.getItem(storageKey) || '[]');
+      const data = JSON.parse(storageGetItem(storageKey) || '[]');
       data.splice(this.rowIndex, 0, this.rowData);
-      localStorage.setItem(storageKey, JSON.stringify(data));
+      storageSetItem(storageKey, JSON.stringify(data));
       
       // Temporarily set isExecuting to false for refreshUI to work properly
       if (w.undoHistory) w.undoHistory.isExecuting = false;
@@ -613,9 +614,9 @@ export class AddRowCommand extends Command {
     if (w.undoHistory) w.undoHistory.isExecuting = true;
     try {
       const storageKey = this.getStorageKey();
-      const data = JSON.parse(localStorage.getItem(storageKey) || '[]');
+      const data = JSON.parse(storageGetItem(storageKey) || '[]');
       data.splice(this.rowIndex, 1);
-      localStorage.setItem(storageKey, JSON.stringify(data));
+      storageSetItem(storageKey, JSON.stringify(data));
       
       // Temporarily set isExecuting to false for refreshUI to work properly
       if (w.undoHistory) w.undoHistory.isExecuting = false;
@@ -672,9 +673,9 @@ export class DeleteRowCommand extends Command {
     if (w.undoHistory) w.undoHistory.isExecuting = true;
     try {
       const storageKey = this.getStorageKey();
-      const data = JSON.parse(localStorage.getItem(storageKey) || '[]');
+      const data = JSON.parse(storageGetItem(storageKey) || '[]');
       data.splice(this.rowIndex, 1);
-      localStorage.setItem(storageKey, JSON.stringify(data));
+      storageSetItem(storageKey, JSON.stringify(data));
       
       // Temporarily set isExecuting to false for refreshUI to work properly
       if (w.undoHistory) w.undoHistory.isExecuting = false;
@@ -689,9 +690,9 @@ export class DeleteRowCommand extends Command {
     if (w.undoHistory) w.undoHistory.isExecuting = true;
     try {
       const storageKey = this.getStorageKey();
-      const data = JSON.parse(localStorage.getItem(storageKey) || '[]');
+      const data = JSON.parse(storageGetItem(storageKey) || '[]');
       data.splice(this.rowIndex, 0, this.rowData);
-      localStorage.setItem(storageKey, JSON.stringify(data));
+      storageSetItem(storageKey, JSON.stringify(data));
       
       // Temporarily set isExecuting to false for refreshUI to work properly
       if (w.undoHistory) w.undoHistory.isExecuting = false;

@@ -36,7 +36,7 @@ export const COMMANDS: CommandSpec[] = [
   spec('TIT', "TIT 'Lens title'", 'レンズ名を設定。引用符の中の空白や ; ! も保持。', 'レンズ', '共通', ['TITLE']),
   spec('S', 'S1 50 5 N-BK7 / S1 / S 50 5 N-BK7', 'Sn は面を選択・上書き。S は現在位置に面を挿入。', '面編集'),
   surfaceSpec('LDE', 'LDE SHOW / S1 LDE SHOW / LDE SYSTEM <name> / LDE SURFACE S1 / S2..S4 FLIP / S1 LDE V RDY / S2 LDE S RDY S1 -1 0 / S2 LDE S THI FOCUS / S1 LDE FIX RDY / LDE OPTIMIZE / LDE OPTIMIZE CONNECTED / S1 LDE COMMON A4 0.0001 / S1 LDE OVERRIDE THI 25 / S1 LDE RESET THI / LDE CLEAR',
-    '光学系・面を選び、数値の編集、固定・可変・ソルブの設定、設計要件に対する最適化を行います。', '面編集', 'co-opt'),
+    '光学系・面を選び、数値の編集、固定・可変・ソルブの設定、評価・制約に対する最適化を行います。', '面編集', 'co-opt'),
   surfaceSpec('FLIP', 'S2..S4 FLIP / S2 FLIP S4', '選択中の光学系の指定面範囲を前後反転します。', '面編集', 'co-opt'),
   surfaceSpec('INS', 'S2 INS / S2..4 INS', '指定面の直前に平面を挿入。', '面編集'),
   surfaceSpec('DEL', 'S2 DEL / S2..4 DEL', '指定した面を削除。物面と像面は保護。', '面編集'),

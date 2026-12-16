@@ -53,6 +53,13 @@
 </tbody>
 </table>
 </div>
+<h3>After changing a surface</h3>
+<p>Check the saved surface type in the lens data editor. A variable spherical radius carries its bounds to base curvature when a reciprocal interval exists. Toric X and Y radii can vary independently. Select additional variables in the extended editor. Fixed zero departures can give identical results for different surface families with the same base.</p>
+<p>For focal length or F-number limits, enable required constraints in KKT-SQP, AL + Gauss-Newton or Global AL. Review each field and wavelength. An annular spot operand keeps the ray count from its row regardless of the optimizer grid.</p>
+<p><code>AIM_FAILED</code> means the solver could not aim a ray at its requested stop coordinate. The optimizer can retry a projected start or a difference probe. If it stops, check the reported surface and ray, variable bounds, aperture and surface domain. Verify RMS improvement and constraint satisfaction separately. The iteration limit alone does not establish convergence.</p>
+<h3>Reading the iteration count and score</h3>
+<p>Global search counts completed iterations across rounds. Two rounds with a budget of 10 each have a total limit of 20. While a new round explores another solution, compare its current score with the best verified score from the previous rounds. The best score excludes the escape penalty.</p>
+<p>In the Cooke triplet example, the score for coordinate descent combines the spot term with penalties for focal length and f-number. To compare optical performance, check the RMS spot radius and the status of each constraint separately in the requirements table.</p>
 <h3>Acceptance of Stop and Results</h3>
 <p>“Stop” refers to a request to halt, and it may take some time for the current calculation to be reflected after it is completed. After stopping, check which value, Best or current value, was applied. Do not manually edit the values in the table during optimization. “Redraw on accept” refers to the update displayed on the screen, not the actual convergence determination.</p>
 <h3>Re-calculation before acceptance</h3>
@@ -68,10 +75,16 @@
 <li>After termination, recalculate Spot, OPD, MTF, and Render. Verify and save the results for the entire field of view and all wavelengths.</li>
 </ol>
 <h3>What the solver does</h3>
-<p>“Automatic differentiation” supports multi-field RMS spot radii with optional EFL, ENPD and FNO_IMG limits in a single, centered spherical configuration at infinity. Vary radii, spacings or the stop radius directly. Unsupported designs and inconsistent nominal residuals trigger finite differences. A ray missing its stop target by more than 1 µm triggers a numeric retry for that field and wavelength. Run details counts matrices that use both methods under “Mixed derivatives”. Starting a run saves this preference with the design.</p>
+<p>For spherical systems, automatic differentiation supports multi-field RMS spot radii with optional EFL, ENPD and FNO_IMG limits in a single, centered spherical configuration at infinity. Vary radii, spacings or the stop radius directly. Unsupported designs and inconsistent nominal residuals trigger finite differences. A ray missing its stop target by more than 1 µm triggers a numeric retry for that field and wavelength. Run details counts matrices that use both methods under “Mixed derivatives”. Starting a run saves this preference with the design.</p>
 <p>Each derivative estimates how a variable affects the solution. The KKT solver considers equality and inequality constraints, as well as upper and lower limits. It adjusts the update amount using SQP-type subproblems, damping, extended Lagrangian, and line search methods. Avoid dangerous updates and candidates that cannot be tracked, and use the good states that have been retained.</p>
 <p><span class="math display">\[L(x) = F(x) + \mu^{\text{T}}c(x) + \frac{\rho}{2}\left\| c(x) \right\|^{2}\]</span></p>
 <p>This is the conceptual formula for the extended Lagrangian method. F represents the objective function derived from the residuals, c represents the constraints, μ represents the multiplier, and ρ represents the penalty. Do not replace the internal score of the implementation with the display contribution of the Requirements.</p>
 <h3>Conditions for adopting results</h3>
 <p>Local search does not guarantee a globally optimal solution. Results such as variables getting stuck at upper or lower limits, the image plane shifting excessively, or the lens being too thin can indicate insufficient requirements or issues with the initial shape. Results of exploration with fewer rays are re-evaluated at the usual density before adoption.</p>
 <p>Changing the focal position significantly affects the wavefronts and MTF. Compare which parameters change and which requirements improve between different configurations.</p>
+<h2 id="escape">Escape penalty and original score</h2>
+<p>Global AL and Global LM add the following term to the search score to discourage a return to known minima.</p>
+<p><span class="math display">\[E(x)=\sum_m H_m \exp\left[-\sum_i \left(\frac{x_i-x_{mi}}{s_{mi}w_m}\right)^2\right]\]</span></p>
+<p>For minimum m, xₘᵢ is the stored value of variable i, sₘᵢ its scale, wₘ the width and Hₘ the height. Each term peaks at its stored point. Compare candidates by recomputing the original requirements and checking constraints. Repeated escapes cannot guarantee a global optimum.</p>
+<p>For freeforms, supported spot terms and surface coefficients can use forward differentiation. Check the actual method in the run details. The coefficient-only study has a separate variable set.</p>
+<p>The coefficient-only KKT-SQP study reports the stopping reason and candidate verification separately. Even if the step is small, a change in RMS or throughput when refining pupil sampling can hold the candidate for review. If throughput varies, select Integrate transmitted pupil in Settings → Pupil quadrature and repeat the trial from the same model. The working design changes only when you apply a verified candidate.</p>

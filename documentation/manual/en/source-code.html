@@ -20,6 +20,7 @@ npx --no-install vite preview</code></pre>
 <h2 id="glass-editor">Glass editor and glass map</h2>
 <p>Open <strong>Analysis → Glass editor</strong> or use the button in the Lens Data Editor. Filter by maker or name. Select a row to see its range, formula, coefficients and source. Enter the indicated name in the Material cell. Browsing leaves the prescription unchanged. The glass map plots nd against Vd with a different color for each maker.</p>
 <p>Try <code>SCHOTT/N-BK7</code>. Its nd at 0.5875618 µm should be about 1.517. Matching ignores case and whitespace. Qualify the 27 duplicate names as <code>maker/name</code>. F2, SF5 and SF10 default to SCHOTT and E-F8 to HOYA. Use qualified names for personal entries with the same short names.</p>
+<p>The details pane and the Add and Edit forms show the same dispersion equation. Choose <strong>Substitute values</strong> to insert the coefficients or nd and Vd. Wavelength λ is in µm. Choose <strong>TeX</strong> to copy the expression. Incomplete or invalid coefficient lists show the symbolic form.</p>
 <h3>Adding and editing materials</h3>
 <ol>
 <li>Choose Add and enter a maker, name and valid wavelength interval in µm. The nd/Vd option uses a two-term Cauchy approximation. For measured dispersion, select the correct equation and enter coefficients separated by spaces in formula order. Leave nd and Vd blank to derive them if the range covers the F, d and C lines.</li>

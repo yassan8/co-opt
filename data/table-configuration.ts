@@ -1070,6 +1070,8 @@ export function getConfigurationList(): ConfigurationListItem[] {
 // グローバルにエクスポート
 if (typeof window !== 'undefined') {
   w.ConfigurationManager = {
+    // The scripts in legacy analysis popups run outside the module graph.
+    readObjectTable: () => storageGetItem('objectTableData'),
     loadSystemConfigurations,
     saveSystemConfigurations,
     getActiveConfiguration,

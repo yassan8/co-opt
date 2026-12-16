@@ -1,3 +1,7 @@
+import { newShape, requireLegacy } from '../../analysis/surface-contract.mjs';
+import { checkAnalysisRows, classicalSeidelRows } from '../../../raytracing/core/versioned-trace.ts';
+import { preloadRustRayTracingWasm as prepareRayKernels } from '../../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
+
 import { yieldAnalysis } from '../../shared/analysis-task.ts';
 import {desktopKernels, kernelBackend, lastKernelEngine} from './kernel-runtime';
 import { observeNative } from '../../shared/kernel-observation';
@@ -5,14 +9,30 @@ import { currentExecution, withExecution, type Execution } from '../../shared/ex
 import { glassRevision, syncGlassWorker } from '../../../data/glass.ts';
 import { aimInfiniteAngle } from '../../../evaluation/spot-aim.ts';
 
+async function prepareVersionedTrace(request: { opticalSystemRows?: unknown } | null | undefined) {
+  const rows = request?.opticalSystemRows;
+  if (!Array.isArray(rows) || !rows.some(newShape)) return;
+  await prepareRayKernels();
+  checkAnalysisRows(rows);
+}
+
+export class DistortionScaleError extends Error {
+  constructor() {
+    super('Distortion requires a finite paraxial focal length. Check the surface curvatures.');
+  }
+}
+
 // Multi-colour desktop calls must resolve n for each wavelength, just like Web.
 // Raw native commands may otherwise use saved nd or cached legacy coefficients.
 function opticalRuntimeLabel(): string {
   return lastKernelEngine() === 'native-rust' ? 'Native Rust' : 'Web Rust/WASM';
 }
 
-function hasCatalogRows(request: any): boolean {
+// Route versioned rows through the same packed Rust kernels on both
+// platforms. Raw host commands only understand the historical row layout.
+function needsSharedTrace(request: any): boolean {
   return Array.isArray(request?.opticalSystemRows) && request.opticalSystemRows.some((row:any)=>{
+    if (newShape(row)) return true;
     const value=String(row?.__cooptGapMaterial??row?.__cooptActualMaterial??row?.material??'').trim();
     return value && !Number.isFinite(Number(value)) && !/^(air|vacuum|empty|mirror|null|-)$/i.test(value);
   });
@@ -1045,15 +1065,22 @@ export async function normalizeTransverseObjectRowsForImageHeight(
           effectiveRow.x = solvedX;
           effectiveRow.y = solvedY;
         } else if (effectivePosition.toLowerCase() === "angle") {
-          const solvedX = parseFiniteNumber(effectiveRow?.xFieldAngle)
-            ?? parseFiniteNumber(effectiveRow?.xAngle)
+          // A grid point can carry field aliases in millimetres. The solve
+          // writes the actual angle to x/yHeightAngle. Never reuse millimetres
+          // as degrees when the source row also has x/yFieldAngle.
+          const solvedX = parseFiniteNumber(effectiveRow?.__cooptImageHeightSolve?.solved?.x)
             ?? parseFiniteNumber(effectiveRow?.xHeightAngle)
+            ?? parseFiniteNumber(effectiveRow?.xFieldAngle)
+            ?? parseFiniteNumber(effectiveRow?.xAngle)
             ?? 0;
-          const solvedY = parseFiniteNumber(effectiveRow?.yFieldAngle)
+          const solvedY = parseFiniteNumber(effectiveRow?.__cooptImageHeightSolve?.solved?.y)
+            ?? parseFiniteNumber(effectiveRow?.yHeightAngle)
+            ?? parseFiniteNumber(effectiveRow?.yFieldAngle)
             ?? parseFiniteNumber(effectiveRow?.yAngle)
             ?? parseFiniteNumber(effectiveRow?.fieldAngle)
-            ?? parseFiniteNumber(effectiveRow?.yHeightAngle)
             ?? 0;
+          for (const key of ['xFieldAngle','xAngle']) if (key in effectiveRow) effectiveRow[key]=solvedX;
+          for (const key of ['yFieldAngle','yAngle','fieldAngle']) if (key in effectiveRow) effectiveRow[key]=solvedY;
           effectiveRow.position = "Angle";
           effectiveRow.xHeightAngle = solvedX;
           effectiveRow.yHeightAngle = solvedY;
@@ -1936,6 +1963,7 @@ export async function runOptimizerSpotKernel(
 export async function runNativeSpotRaytrace(
   payload: NativeSpotRaytraceRequest,
 ): Promise<NativeSpotRaytraceResponse> {
+  await prepareVersionedTrace(payload);
   const nowMs = () => {
     try {
       if (typeof performance !== "undefined" && typeof performance.now === "function") {
@@ -1951,7 +1979,7 @@ export async function runNativeSpotRaytrace(
       : pickImageSurfaceIndexNativeLike(Array.isArray((payload as any)?.opticalSystemRows) ? (payload as any).opticalSystemRows : []),
   } as NativeSpotRaytraceRequest;
 
-  if ((!hasOpticalHost() || hasCatalogRows(payload)) || normalizedPayload?.forceRustWasm === true) {
+  if ((!hasOpticalHost() || needsSharedTrace(payload)) || normalizedPayload?.forceRustWasm === true) {
     const strictChiefOnly = normalizedPayload?.strictChiefOnly === true;
     const opticalSystemRows = Array.isArray(normalizedPayload?.opticalSystemRows) ? normalizedPayload.opticalSystemRows : [];
     if (opticalSystemRows.length === 0) {
@@ -2402,7 +2430,8 @@ export async function runNativeSpotRaytrace(
 export async function runNativeSphericalAberration(
   payload: NativeSphericalAberrationRequest,
 ): Promise<NativeSphericalAberrationResponse> {
-  if (!hasOpticalHost() || hasCatalogRows(payload)) {
+  await prepareVersionedTrace(payload);
+  if (!hasOpticalHost() || needsSharedTrace(payload)) {
     const {
       preloadRustRayTracingWasm,
       getRustRayTracingWasmSync,
@@ -2465,11 +2494,12 @@ export async function runNativeSphericalAberration(
 export async function runNativeChiefRayAngle(
   payload: NativeChiefRayAngleRequest,
 ): Promise<NativeChiefRayAngleResponse> {
+  await prepareVersionedTrace(payload);
   const opticalSystemRows = Array.isArray(payload?.opticalSystemRows) ? payload.opticalSystemRows : [];
   const sourceRows = Array.isArray(payload?.sourceRows) ? payload.sourceRows : [];
   const objectRows = Array.isArray(payload?.objectRows) ? payload.objectRows : [];
 
-  if (!hasOpticalHost() || hasCatalogRows(payload)) {
+  if (!hasOpticalHost() || needsSharedTrace(payload)) {
     if (opticalSystemRows.length === 0) throw new Error("runNativeChiefRayAngle(web): opticalSystemRows is empty");
     if (objectRows.length === 0) throw new Error("runNativeChiefRayAngle(web): objectRows is empty");
 
@@ -2562,7 +2592,7 @@ async function addAxisResolvedParaxialMetrics(
   opticalSystemRows: any[],
   sourceRows: any[],
 ): Promise<NativeParaxialMetricsResponse> {
-  const { calculateParaxialData } = await import("../../../raytracing/core/ray-paraxial.ts");
+  const { calculateParaxialData, hasDecenteredGeometry, requirementParaxialMetrics } = await import("../../../raytracing/core/ray-paraxial.ts");
   const wavelength = getPrimaryWavelengthUm(sourceRows, 0.5876);
   const paraxial = calculateParaxialData(opticalSystemRows, wavelength);
   if (!paraxial || !response?.metrics) return response;
@@ -2593,21 +2623,26 @@ async function addAxisResolvedParaxialMetrics(
   const imageDistanceForX = paraxial.imageDistanceX ?? paraxial.imageDistance;
   const imageDistanceForY = paraxial.imageDistanceY ?? paraxial.imageDistance;
 
+  // Aperture magnification also changes with meridian. Reuse the merit
+  // kernel's pupil transfer for each section of a centered prescription.
+  const directional = opticalSystemRows.some(newShape) && !hasDecenteredGeometry(opticalSystemRows);
+  const horizontal = directional ? requirementParaxialMetrics(opticalSystemRows, wavelength, "sagittal") : null;
+  const vertical = directional ? requirementParaxialMetrics(opticalSystemRows, wavelength, "tangential") : null;
   const x = buildAxisParaxialMetricSet(
-    response.metrics,
+    horizontal ? { ...response.metrics, ...horizontal } : response.metrics,
     paraxial.focalLengthX ?? paraxial.focalLength,
     paraxial.backFocalLengthX ?? paraxial.backFocalLength,
     imageDistanceForX,
     magnificationFor(paraxial.finalAlphaX ?? paraxial.finalAlpha),
-    workingFNumberFor(imageDistanceForX),
+    horizontal && Number.isFinite(imageDistanceForX) ? Math.abs(horizontal.FNO_WRK) : workingFNumberFor(imageDistanceForX),
   );
   const y = buildAxisParaxialMetricSet(
-    response.metrics,
+    vertical ? { ...response.metrics, ...vertical } : response.metrics,
     paraxial.focalLengthY ?? paraxial.focalLength,
     paraxial.backFocalLengthY ?? paraxial.backFocalLength,
     imageDistanceForY,
     magnificationFor(paraxial.finalAlphaY ?? paraxial.finalAlpha),
-    workingFNumberFor(imageDistanceForY),
+    vertical && Number.isFinite(imageDistanceForY) ? Math.abs(vertical.FNO_WRK) : workingFNumberFor(imageDistanceForY),
   );
   const yPowered = Math.abs(Number(y.EFL)) > 1e-12;
   const xPowered = Math.abs(Number(x.EFL)) > 1e-12;
@@ -2632,11 +2667,12 @@ async function addAxisResolvedParaxialMetrics(
 export async function runNativeParaxialMetrics(
   payload: NativeParaxialMetricsRequest,
 ): Promise<NativeParaxialMetricsResponse> {
+  await prepareVersionedTrace(payload);
   const opticalSystemRows = Array.isArray(payload?.opticalSystemRows) ? payload.opticalSystemRows : [];
   const sourceRows = Array.isArray(payload?.sourceRows) ? payload.sourceRows : [];
   const objectRows = Array.isArray(payload?.objectRows) ? payload.objectRows : [];
 
-  if (!hasOpticalHost()) {
+  if (!hasOpticalHost() || opticalSystemRows.some(newShape)) {
     if (opticalSystemRows.length === 0) throw new Error("runNativeParaxialMetrics(web): opticalSystemRows is empty");
 
     const { preloadRustRayTracingWasm, getRustRayTracingWasmInitError } = await import("../../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts");
@@ -2706,6 +2742,10 @@ export async function runNativeParaxialMetrics(
 export async function runNativeSeidel(
   payload: NativeSeidelRequest,
 ): Promise<NativeSeidelResponse> {
+  if (payload?.opticalSystemRows?.some(newShape)) {
+    await prepareVersionedTrace(payload);
+    payload = {...payload, opticalSystemRows: classicalSeidelRows(payload.opticalSystemRows)};
+  }
   const opticalSystemRows = Array.isArray(payload?.opticalSystemRows) ? payload.opticalSystemRows : [];
   const sourceRows = Array.isArray(payload?.sourceRows) ? payload.sourceRows : [];
   const objectRows = Array.isArray(payload?.objectRows) ? payload.objectRows : [];
@@ -2736,7 +2776,7 @@ export async function runNativeSeidel(
     );
   }
 
-  if (!hasOpticalHost() || hasCatalogRows(payload)) {
+  if (!hasOpticalHost() || needsSharedTrace(payload)) {
     if (opticalSystemRows.length === 0) throw new Error("runNativeSeidel(web): opticalSystemRows is empty");
 
     const wavelengthUm = (() => {
@@ -2831,6 +2871,7 @@ export async function runNativeAstigmatism(
   payload: NativeAstigmatismRequest,
   executionOwner?: Execution,
 ): Promise<NativeAstigmatismResponse> {
+  await prepareVersionedTrace(payload);
   const opticalSystemRows = Array.isArray(payload?.opticalSystemRows) ? payload.opticalSystemRows : [];
   const forceWebQconFallback = hasQconSurfaceNativeLike(opticalSystemRows);
   const forceWasmInTauri = payload?.forceWasmInTauri === true || payload?.requireRustWasm === true;
@@ -2838,7 +2879,7 @@ export async function runNativeAstigmatism(
   // The legacy command interprets every infinite field as degrees. Image heights
   // need the shared field sampler, backed by host Rust kernels on Desktop.
   const imageHeightFields = Array.isArray(payload?.objectRows) && payload.objectRows.some(isImageHeightNativeObjectRow);
-  if (!hasOpticalHost() || hasCatalogRows(payload) || forceWebQconFallback || forceWasmInTauri || imageHeightFields) {
+  if (!hasOpticalHost() || needsSharedTrace(payload) || forceWebQconFallback || forceWasmInTauri || imageHeightFields) {
     const {
       calculateAstigmatismDataNativeLike,
     } = await import("../../../evaluation/aberrations/astigmatism.ts");
@@ -2887,7 +2928,7 @@ export async function runNativeAstigmatism(
       ));
     })();
 
-    if (forceWebQconFallback && !imageHeightFields && hasOpticalHost() && !hasCatalogRows(payload) && !hasUsableRows) {
+    if (forceWebQconFallback && !imageHeightFields && hasOpticalHost() && !needsSharedTrace(payload) && !hasUsableRows) {
       try {
         return await invokeCommand<NativeAstigmatismRequest, NativeAstigmatismResponse>("run_native_astigmatism", payload);
       } catch {
@@ -2904,6 +2945,7 @@ export async function runNativeTransverseAberration(
   payload: NativeTransverseAberrationRequest,
   inline = false,
 ): Promise<NativeTransverseAberrationResponse> {
+  await prepareVersionedTrace(payload);
   const profileTransverse = !!(
     (payload && typeof payload === 'object' && payload.profileTransverse === true) ||
     (typeof globalThis !== 'undefined' && (globalThis as any).__COOPT_PROFILE_TRANSVERSE === true)
@@ -2915,10 +2957,10 @@ export async function runNativeTransverseAberration(
     sourceRows,
     Array.isArray(payload?.objectRows) ? payload.objectRows : [],
     Number(payload?.wavelength),
-    { preferParaxialImageHeight: true },
+    { preferParaxialImageHeight: !opticalSystemRows.some(newShape) },
   );
 
-  if (!hasOpticalHost() || hasCatalogRows(payload)) {
+  if (!hasOpticalHost() || needsSharedTrace(payload)) {
     const {
       calculateTransverseAberration, calculateTransverseAberrationAsync,
       getPrimaryWavelengthForAberration,
@@ -2997,6 +3039,7 @@ export async function runNativeTransverseRmsUm(
   payload: NativeTransverseRmsRequest,
   inline = false,
 ): Promise<NativeTransverseRmsResponse> {
+  await prepareVersionedTrace(payload);
   const opticalSystemRows = Array.isArray(payload?.opticalSystemRows) ? payload.opticalSystemRows : [];
   const sourceRows = Array.isArray(payload?.sourceRows) ? payload.sourceRows : [];
   const normalizedObjectRows = await normalizeTransverseObjectRowsForImageHeight(
@@ -3011,7 +3054,7 @@ export async function runNativeTransverseRmsUm(
     ? componentRaw
     : "total";
 
-  if (!hasOpticalHost() || hasCatalogRows(payload)) {
+  if (!hasOpticalHost() || needsSharedTrace(payload)) {
     const aberrationResponse = await runNativeTransverseAberration({
       ...payload,
       opticalSystemRows,
@@ -3100,7 +3143,7 @@ export async function runNativeTransverseRmsBatch(
     return { backend: "native-rust-transverse-rms-batch", results: [], message: "No transverse RMS items" };
   }
 
-  if (!hasOpticalHost() || items.some(hasCatalogRows)) {
+  if (!hasOpticalHost() || items.some(needsSharedTrace)) {
     // Keep each wavelength's field order deterministic. The chief-ray solve uses
     // neighbouring fields as seeds, so concurrent module loads can change a gradient.
     const results: NativeTransverseRmsResponse[] = [];
@@ -3561,6 +3604,7 @@ export async function prepareOpdInput(payload: NativeOpdMapRequest, spectralPsf 
 export async function runNativeOpdMap(
   payload: NativeOpdMapRequest,
 ): Promise<NativeOpdMapResponse> {
+  await prepareVersionedTrace(payload);
   const scaleToReferenceWavelength = (response: NativeOpdMapResponse): NativeOpdMapResponse => {
     if ((payload as any)?.opdWaveNormalization === "trace") {
       return response;
@@ -3602,7 +3646,7 @@ export async function runNativeOpdMap(
   const requestedPupilSamplingMode = (payload?.pupilSamplingMode === "stop" || payload?.pupilSamplingMode === "entrance")
     ? payload.pupilSamplingMode
     : "stop";
-  if ((!hasOpticalHost() || hasCatalogRows(payload)) || configuredReferenceMode !== "exit-pupil" || requestedPupilSamplingMode === "entrance") {
+  if ((!hasOpticalHost() || needsSharedTrace(payload)) || configuredReferenceMode !== "exit-pupil" || requestedPupilSamplingMode === "entrance") {
     const {request, selectedObject, isAngle, xVal, yVal} = await prepareOpdInput(payload);
     const { objectIndex, wavelengthUm, gridSize, surfaceIndex:targetSurface,
       chiefRayMode:requestedChiefRayMode, pupilNormalizationMode, referenceMode,
@@ -3892,6 +3936,7 @@ export async function runNativeOpdMap(
 export async function runNativeOpdRmsWaves(
   payload: NativeOpdRmsWavesRequest,
 ): Promise<NativeOpdRmsWavesResponse> {
+  await prepareVersionedTrace(payload);
   const normalizedPayload: NativeOpdRmsWavesRequest = {
     ...(payload || {} as any),
     referenceMode: sanitizeOpdReferenceMode((payload as any)?.referenceMode || readConfiguredOpdReferenceMode()),
@@ -3995,7 +4040,7 @@ export async function runNativeOpdRmsWaves(
       message: `${mapResponse.message} (RMS)`,
     } as NativeOpdRmsWavesResponse;
   }
-  if ((!hasOpticalHost() || hasCatalogRows(payload)) || normalizedPayload.referenceMode === "optalix-direct") {
+  if ((!hasOpticalHost() || needsSharedTrace(payload)) || normalizedPayload.referenceMode === "optalix-direct") {
     const opticalSystemRows = Array.isArray(payload?.opticalSystemRows) ? payload.opticalSystemRows : [];
     const sourceRows = Array.isArray(payload?.sourceRows) ? payload.sourceRows : [];
     const inputObjectRows = Array.isArray(payload?.objectRows) ? payload.objectRows : [];
@@ -4421,6 +4466,7 @@ export async function runMtfBatchViaWasm(
 export async function runNativeOptimizerMtfBatch(
   request: NativeOptimizerMtfBatchRequest,
 ): Promise<NativeOptimizerMtfBatchResponse> {
+  for (const job of request.jobs) requireLegacy(job.opticalSystemRows, 'runNativeOptimizerMtfBatch');
   if (!hasOpticalHost()) {
     throw new Error("runNativeOptimizerMtfBatch is available only in the desktop runtime");
   }
@@ -5094,7 +5140,8 @@ export async function runNativeThroughFocusMtfMap(
   payload: NativeThroughFocusMtfMapRequest,
   onProgress?: (evt: { percent?: number; message?: string }) => void,
 ): Promise<NativeThroughFocusMtfMapResponse> {
-  if (!hasOpticalHost() || hasCatalogRows(payload)) {
+  await prepareVersionedTrace(payload);
+  if (!hasOpticalHost() || needsSharedTrace(payload)) {
     const opticalSystemRows = Array.isArray(payload?.opticalSystemRows) ? payload.opticalSystemRows : [];
     if (opticalSystemRows.length === 0) {
       throw new Error("runNativeThroughFocusMtfMap(web): opticalSystemRows is empty");
@@ -5462,6 +5509,7 @@ async function runPupilSweep(
 export async function runNativeFieldMtfMap(
   payload: NativeFieldMtfMapRequest,
 ): Promise<NativeFieldMtfMapResponse> {
+  await prepareVersionedTrace(payload);
   const opticalSystemRows = Array.isArray(payload?.opticalSystemRows) ? payload.opticalSystemRows : [];
   const sourceRows = Array.isArray(payload?.sourceRows) ? payload.sourceRows : [];
   const objectRows = Array.isArray(payload?.objectRows) ? payload.objectRows : [];
@@ -5484,7 +5532,7 @@ export async function runNativeFieldMtfMap(
   });
   const hasImageHeightObjectRows = normalizedInputObjectRows.some((row) => String((row as any)?.position ?? "").trim().toLowerCase() === "imageheight");
   // Keep the older series-only command for legacy or ideal paraxial curves.
-  const preferSharedFieldMtfRoute = !hasOpticalHost() || hasCatalogRows(payload);
+  const preferSharedFieldMtfRoute = !hasOpticalHost() || needsSharedTrace(payload);
   const sampleFromObjectRows = payload?.sampleFromObjectRows === true && normalizedInputObjectRows.length > 0;
 
   const samplingSize = Number.isFinite(Number(payload?.samplingSize)) ? Math.max(32, Math.floor(Number(payload?.samplingSize))) : 32;
@@ -6456,7 +6504,7 @@ export async function runNativeFieldMtfMap(
   // an independent OPD -> PSF -> direct-frequency MTF job, so Rayon can work
   // across fields and the JS/WASM boundary is crossed once per wavelength.
   const batchCompatibleMtfMethod = ["hopkins-tcc", "hopkins", "auto"].includes(mtfMethod.toLowerCase());
-  if ((!hasOpticalHost() || hasCatalogRows(payload)) && batchCompatibleMtfMethod && !isIdealParaxialOnlyNativeOpdSystem(opticalSystemRows)) {
+  if ((!hasOpticalHost() || needsSharedTrace(payload)) && batchCompatibleMtfMethod && !isIdealParaxialOnlyNativeOpdSystem(opticalSystemRows)) {
     try {
       const batchSeries: any[] = [];
       const targetFrequencies = [firstFrequencyLpmm, secondFrequencyLpmm, thirdFrequencyLpmm]
@@ -6696,7 +6744,7 @@ export async function runNativeFieldMtfMap(
     }
   }
 
-  if (!hasOpticalHost() || hasCatalogRows(payload)) {
+  if (!hasOpticalHost() || needsSharedTrace(payload)) {
     let runNativeOpdWasmDirect: ((json: string) => unknown) | null = null;
     // Pure paraxial/ThinLens systems must skip the raw WASM OPD path because the Rust fast path
     // does not apply the ideal thin-lens bend and returns incorrect (large) OPD values.
@@ -6991,9 +7039,10 @@ export async function runNativeFieldMtfMap(
 export async function runNativeDistortion(
   payload: NativeDistortionRequest,
 ): Promise<NativeDistortionResponse> {
+  await prepareVersionedTrace(payload);
   const opticalSystemRows = Array.isArray(payload?.opticalSystemRows) ? payload.opticalSystemRows : [];
   const forceWebQconFallback = hasQconSurfaceNativeLike(opticalSystemRows);
-  if ((!hasOpticalHost() || hasCatalogRows(payload)) || forceWebQconFallback) {
+  if ((!hasOpticalHost() || needsSharedTrace(payload)) || forceWebQconFallback) {
     const onProgress = typeof (payload as any)?.onProgress === "function"
       ? (payload as any).onProgress as ((evt: { percent?: number; message?: string }) => void)
       : null;
@@ -7302,7 +7351,7 @@ export async function runNativeDistortion(
       // Keep invalid focalLength and throw below.
     }
     if (!(Number.isFinite(focalLength) && Math.abs(focalLength) > 1e-12)) {
-      throw new Error("runNativeDistortion(web): failed to resolve paraxial focal length");
+      throw new DistortionScaleError();
     }
 
     const computeParaxialIdealHeight = (sampleRaw: number): number => {
@@ -8151,9 +8200,10 @@ export async function runNativeDistortion(
 export async function runNativeGridDistortion(
   payload: NativeGridDistortionRequest,
 ): Promise<NativeGridDistortionResponse> {
+  await prepareVersionedTrace(payload);
   const opticalSystemRows = Array.isArray(payload?.opticalSystemRows) ? payload.opticalSystemRows : [];
   const forceWebQconFallback = hasQconSurfaceNativeLike(opticalSystemRows);
-  if ((!hasOpticalHost() || hasCatalogRows(payload)) || forceWebQconFallback) {
+  if ((!hasOpticalHost() || needsSharedTrace(payload)) || forceWebQconFallback) {
     const onProgress = typeof (payload as any)?.onProgress === "function"
       ? (payload as any).onProgress as ((evt: { percent?: number; message?: string }) => void)
       : null;
@@ -8244,7 +8294,12 @@ export async function runNativeGridDistortion(
       : -1;
     const hasFiniteFocalLengthX = Number.isFinite(focalLengthX) && Math.abs(focalLengthX) > 1e-12;
     const hasFiniteFocalLengthY = Number.isFinite(focalLengthY) && Math.abs(focalLengthY) > 1e-12;
-    // Keep the grid operational for an afocal axis while reporting the fallback.
+    // Without an angular scale the grid has no physical size. An actual
+    // finite-conjugate object-height grid can use its magnification instead.
+    if (opticalSystemRows.some(newShape) && (!hasFiniteFocalLengthX || !hasFiniteFocalLengthY)
+        && !(finiteSystem && gridFieldMode === 'height' && magnificationX > 1e-9 && magnificationY > 1e-9)) {
+      throw new DistortionScaleError();
+    }
     const focalLengthForGridX = hasFiniteFocalLengthX ? focalLengthX : 1.0;
     const focalLengthForGridY = hasFiniteFocalLengthY ? focalLengthY : 1.0;
     const axisAnamorphic = Math.abs(focalLengthForGridX - focalLengthForGridY) > 1e-9 * Math.max(1, focalLengthForGridX, focalLengthForGridY);
@@ -8388,11 +8443,15 @@ export async function runNativeGridDistortion(
       );
       const rust = await preloadRustRayTracingWasm();
       const traceRadialDistortion = (rust as any)?.run_native_distortion_wasm_json;
+      const gridRows = enrichRowsWithResolvedRindex(opticalSystemRows, wavelength);
 
       // A conventional grid-distortion plot is radial for a centred optical
       // system. Reuse the same robust distortion solver as the 1-D plot, then
       // project each traced radial image height back onto its grid azimuth.
-      if (typeof traceRadialDistortion === "function" && !axisAnamorphic) {
+      // Equal first-order powers do not imply rotational symmetry. XY and
+      // spline terms may act only away from both axes.
+      const needsXY = opticalSystemRows.some(newShape);
+      if (typeof traceRadialDistortion === "function" && !axisAnamorphic && !needsXY) {
         try {
           const radialSamples = idealX.map((x, index) => {
             const radius = Math.hypot(x, idealY[index]);
@@ -8419,7 +8478,7 @@ export async function runNativeGridDistortion(
             .sort((a, b) => a.sample - b.sample);
           const sortedRadialSamples = radialOrder.map((entry) => entry.sample);
           const radialRaw = traceRadialDistortion(JSON.stringify({
-            opticalSystemRows,
+            opticalSystemRows: gridRows,
             sourceRows,
             objectRows: inputObjectRows,
             fieldSamples: sortedRadialSamples,
@@ -8453,7 +8512,9 @@ export async function runNativeGridDistortion(
           radialWasmChiefRayError = String((error as any)?.message || error || "radial WASM distortion failed");
         }
       } else {
-        radialWasmChiefRayError = axisAnamorphic
+        radialWasmChiefRayError = needsXY
+          ? ""
+          : axisAnamorphic
           ? "radial shortcut disabled for axis-resolved X/Y power"
           : "missing run_native_distortion_wasm_json";
       }
@@ -8479,7 +8540,7 @@ export async function runNativeGridDistortion(
           : Number(row?.yHeightAngle ?? row?.yFieldAngle ?? row?.y ?? 0);
         try {
           const traced = Array.from(exactTrace(
-            opticalSystemRows,
+            gridRows,
             surfaceIndex,
             wavelength,
             Number.isFinite(inputX) ? inputX : 0,
@@ -8657,8 +8718,9 @@ export async function runNativeGridDistortion(
 export async function runNativeMagnificationChromaticAberration(
   payload: NativeMagnificationChromaticAberrationRequest,
 ): Promise<NativeMagnificationChromaticAberrationResponse> {
+  await prepareVersionedTrace(payload);
   const opticalSystemRows = Array.isArray(payload?.opticalSystemRows) ? payload.opticalSystemRows : [];
-  const tauriRuntime = hasOpticalHost() && !hasCatalogRows(payload);
+  const tauriRuntime = hasOpticalHost() && !needsSharedTrace(payload);
   const chiefRayDefinition = String(payload?.chiefRayDefinition || "stop-center").trim().toLowerCase();
   const useExactStopCenterWasmInTauri = tauriRuntime && chiefRayDefinition.startsWith("stop-center");
   if (tauriRuntime && !useExactStopCenterWasmInTauri) {

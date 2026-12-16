@@ -1,3 +1,4 @@
+import { storageGetItem } from '../../utils/local-storage-gateway.ts';
 import { primaryTraceRows } from '../../data/optical-subsystems';
 
 export function safeCall<T>(fn: () => T, fallback: T): T {
@@ -68,7 +69,7 @@ export function getRowsFromWindow(w: any): { opticalSystemRows: any[]; sourceRow
 
   if (!Array.isArray(objectRows) || objectRows.length === 0) {
     try {
-      const raw = w?.localStorage?.getItem?.('objectTableData');
+      const raw = storageGetItem('objectTableData');
       const parsed = raw ? JSON.parse(raw) : null;
       if (Array.isArray(parsed) && parsed.length > 0) objectRows = parsed;
     } catch (_) {}

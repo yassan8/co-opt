@@ -1,3 +1,5 @@
+import { primaryTraceRows } from '../../data/optical-subsystems.ts';
+import { ParaxialEstimate, usesVertexPower } from '../ui/components/ParaxialEstimate';
 import { AnalysisRunButton } from './AnalysisRunButton';
 import { AnalysisOptions } from './AnalysisOptions';
 import { ExecutionPanel } from './ExecutionPanel';
@@ -123,6 +125,8 @@ function isSuggestedLensDefault(variable: ToleranceVariableDescriptor): boolean 
   // Do not turn every unused conic/asphere coefficient into a study variable.
   // A non-zero prescription is included; a zero coefficient can still be
   // added explicitly when its manufacturing tolerance is intentional.
+  // Never auto-select a complete NURBS control net or fixed shape terms.
+  if (variable.key.startsWith('shape/')) return false;
   if (variable.category === 'asphere') return Math.abs(variable.value) > 0;
   return variable.category === 'decenter' || variable.category === 'tilt';
 }
@@ -441,6 +445,10 @@ export default function ToleranceAnalysisPage({ mode }: { mode: EngineeringAnaly
 
     {activeResult && <section className="tolerance-results">
       <div className="tolerance-result-heading"><strong>{uiText(analysisTitle)} {uiText("results")}</strong></div>
+      {selectedRequirements.some(row => usesVertexPower(row.operand)) && (
+        <ParaxialEstimate rows={systemConfig.configurations.filter(c => referencedConfigIds.includes(String(c.id)))
+          .flatMap(c => primaryTraceRows(c) ?? c.opticalSystem ?? [])} />
+      )}
       {activeResult?.method === 'sensitivity' ? <SensitivityResultView result={activeResult} onDisableLowImpact={() => {
         const contributions = sensitivityContributionFractions(activeResult.parameters);
         const low = new Set(activeResult.parameters.filter((entry) => (contributions[entry.parameterId] ?? 0) < 0.01).map((entry) => entry.parameterId));

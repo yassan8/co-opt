@@ -1,3 +1,4 @@
+import { storageGetItem, storageSetItem } from '../utils/local-storage-gateway.ts';
 import { setUiLabel } from '../src/shared/ui-language.ts';
 import { calculateGlassRefractiveIndex, catalogMaterialName, getGlassDataWithSellmeier, getAllGlassDatabases, getPrimaryWavelength } from './glass.ts';
 import { loadSystemConfigurations, saveSystemConfigurations, loadActiveConfigurationToTables, getActiveConfiguration } from './table-configuration.ts';
@@ -332,7 +333,7 @@ const initialTableData = [
 
 // ローカルストレージからデータを取得
 export function loadTableData() {
-  const json = localStorage.getItem(STORAGE_KEY);
+  const json = storageGetItem(STORAGE_KEY);
   if (json) {
     try {
       const parsed = JSON.parse(json);
@@ -351,7 +352,7 @@ export function loadTableData() {
 export function tryLoadPersistedTableData() {
   try {
     if (typeof localStorage === 'undefined' || !localStorage) return null;
-    const json = localStorage.getItem(STORAGE_KEY);
+    const json = storageGetItem(STORAGE_KEY);
     if (!json) return null;
     const parsed = JSON.parse(json);
     return Array.isArray(parsed) ? parsed : null;
@@ -363,7 +364,7 @@ export function tryLoadPersistedTableData() {
 // テーブルデータをローカルストレージに保存
 export function saveTableData(data) {
   if (data && Array.isArray(data)) {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    storageSetItem(STORAGE_KEY, JSON.stringify(data));
   } else {
     console.warn('⚠️ [TableOpticalSystem] Invalid data, not saving:', data);
   }
@@ -836,7 +837,7 @@ let tabulatorOptions = {
       },
       mutator: function(value) {
         try {
-          return value === "" ? "" : Number(value);
+          return value == null || value === "" ? "" : Number(value);
         } catch (e) {
           return value;
         }
@@ -931,7 +932,7 @@ let tabulatorOptions = {
     },
     { title: "Conic", field: "conic", editor: "input", width: 100, headerSort: false , mutator: function(value) {
         try {
-          return value === "" ? "" : Number(value);
+          return value == null || value === "" ? "" : Number(value);
         } catch (e) {
           console.warn("Mutator error for conic:", e);
           return value;
@@ -958,7 +959,7 @@ let tabulatorOptions = {
     // 各面typeごとの係数
     { title: "Coef1", field: "coef1", editor: "input", width: 80, headerSort: false , mutator: function(value) {
         try {
-          return value === "" ? "" : Number(value);
+          return value == null || value === "" ? "" : Number(value);
         } catch (e) {
           console.warn("Mutator error for coef1:", e);
           return value;
@@ -966,7 +967,7 @@ let tabulatorOptions = {
       }},
     { title: "Coef2", field: "coef2", editor: "input", width: 80, headerSort: false , mutator: function(value) {
         try {
-          return value === "" ? "" : Number(value);
+          return value == null || value === "" ? "" : Number(value);
         } catch (e) {
           console.warn("Mutator error for coef2:", e);
           return value;
@@ -974,7 +975,7 @@ let tabulatorOptions = {
       }},
     { title: "Coef3", field: "coef3", editor: "input", width: 80, headerSort: false , mutator: function(value) {
         try {
-          return value === "" ? "" : Number(value);
+          return value == null || value === "" ? "" : Number(value);
         } catch (e) {
           console.warn("Mutator error for coef3:", e);
           return value;
@@ -982,7 +983,7 @@ let tabulatorOptions = {
       }},
     { title: "Coef4", field: "coef4", editor: "input", width: 80, headerSort: false , mutator: function(value) {
         try {
-          return value === "" ? "" : Number(value);
+          return value == null || value === "" ? "" : Number(value);
         } catch (e) {
           console.warn("Mutator error for coef4:", e);
           return value;
@@ -990,7 +991,7 @@ let tabulatorOptions = {
       }},
     { title: "Coef5", field: "coef5", editor: "input", width: 80, headerSort: false , mutator: function(value) {
         try {
-          return value === "" ? "" : Number(value);
+          return value == null || value === "" ? "" : Number(value);
         } catch (e) {
           console.warn("Mutator error for coef5:", e);
           return value;
@@ -998,7 +999,7 @@ let tabulatorOptions = {
       }},
     { title: "Coef6", field: "coef6", editor: "input", width: 80, headerSort: false , mutator: function(value) {
         try {
-          return value === "" ? "" : Number(value);
+          return value == null || value === "" ? "" : Number(value);
         } catch (e) {
           console.warn("Mutator error for coef6:", e);
           return value;
@@ -1006,7 +1007,7 @@ let tabulatorOptions = {
       }},
     { title: "Coef7", field: "coef7", editor: "input", width: 80, headerSort: false , mutator: function(value) {
         try {
-          return value === "" ? "" : Number(value);
+          return value == null || value === "" ? "" : Number(value);
         } catch (e) {
           console.warn("Mutator error for coef7:", e);
           return value;
@@ -1014,7 +1015,7 @@ let tabulatorOptions = {
       }},
     { title: "Coef8", field: "coef8", editor: "input", width: 80, headerSort: false , mutator: function(value) {
         try {
-          return value === "" ? "" : Number(value);
+          return value == null || value === "" ? "" : Number(value);
         } catch (e) {
           console.warn("Mutator error for coef8:", e);
           return value;
@@ -1022,7 +1023,7 @@ let tabulatorOptions = {
       }},
     { title: "Coef9", field: "coef9", editor: "input", width: 80, headerSort: false , mutator: function(value) {
         try {
-          return value === "" ? "" : Number(value);
+          return value == null || value === "" ? "" : Number(value);
         } catch (e) {
           console.warn("Mutator error for coef9:", e);
           return value;
@@ -1030,7 +1031,7 @@ let tabulatorOptions = {
       }},
     { title: "Coef10", field: "coef10", editor: "input", width: 80, headerSort: false , mutator: function(value) {
         try {
-          return value === "" ? "" : Number(value);
+          return value == null || value === "" ? "" : Number(value);
         } catch (e) {
           console.warn("Mutator error for coef10:", e);
           return value;

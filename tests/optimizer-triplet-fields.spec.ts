@@ -33,7 +33,7 @@ test('an open optimizer cannot reuse stale fields or overwrite the new ones', as
   await expect(grid).toHaveValue('32');
   const nav = page.getByRole('button', { name: 'ナビゲーターを開く', exact: true });
   if (await nav.count()) await nav.first().click();
-  await page.locator('.win-tree-leaf').filter({ hasText: /^設計要件$/ }).click();
+  await page.locator('.win-tree-leaf').filter({ hasText: /^評価・制約$/ }).click();
   await page.waitForFunction(() => (window as any).systemRequirementsEditor?.getData?.().length === 27);
   const iter = frame.locator('input[type=number]').first();
   await iter.fill('4');
@@ -69,6 +69,7 @@ for (const method of ['kkt-sqp', 'kkt', 'kkt-sqp with glass', 'kkt-sqp with glas
   await top.getByRole('button', { name: 'ファイル', exact: true }).click();
   await menu.getByRole('button', { name: /^サンプル/ }).click();
   await menu.getByRole('button', { name: 'Cooke Triplet Start.json', exact: true }).click();
+  await page.locator('dialog.win-mdi-prompt[open] button[type=submit]').click();
   await page.waitForFunction(() => (window as any).getActiveConfiguration?.().name.includes('トリプレット'));
   const expected = await page.evaluate(() => {
     const w = window as any;
@@ -86,7 +87,7 @@ for (const method of ['kkt-sqp', 'kkt', 'kkt-sqp with glass', 'kkt-sqp with glas
   const varyGlass = method.includes('with glass');
   const allBk7 = method.endsWith('all N-BK7');
   if (varyGlass) {
-    await page.locator('.win-tree-leaf').filter({ hasText: /^設計意図$/ }).click();
+    await page.locator('.win-tree-leaf').filter({ hasText: /^光学系編集$/ }).click();
     const lens = page.getByRole('region', { name:'レンズデータエディタ', exact:true });
     for (const i of [1,3,6]) {
       const material = lens.getByRole('gridcell', { name:'S'+i+' 媒質', exact:true });
@@ -122,7 +123,7 @@ for (const method of ['kkt-sqp', 'kkt', 'kkt-sqp with glass', 'kkt-sqp with glas
       });
     }
   }
-  await page.locator('.win-tree-leaf').filter({ hasText: /^設計要件$/ }).click();
+  await page.locator('.win-tree-leaf').filter({ hasText: /^評価・制約$/ }).click();
   await page.waitForFunction(() => (window as any).systemRequirementsEditor?.getData().length === 4);
   await top.getByRole('button', { name: '最適化', exact: true }).click();
   const frame = page.frameLocator('iframe[src*="coopt_optimize_window"]');
@@ -131,7 +132,7 @@ for (const method of ['kkt-sqp', 'kkt', 'kkt-sqp with glass', 'kkt-sqp with glas
   if (allBk7) await frame.getByRole('checkbox', { name: /採択したステップ/ }).uncheck();
   if (method === 'kkt') {
     await frame.locator('.optimize-progress-field select').first().selectOption('kkt');
-    await expect(frame.getByLabel('設計要件の必須制約をALで守る')).toBeChecked();
+    await expect(frame.getByLabel('必須制約をALで守る')).toBeChecked();
   }
   await frame.locator('button[data-coopt-action=calculate]').press('Enter');
   await expect(frame.locator('.optimize-progress-status')).toHaveText('完了', { timeout: 115_000 });

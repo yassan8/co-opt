@@ -29,7 +29,7 @@ test('real-ray diagram targets keep signed results, field, wavelength and coordi
   await prepare(page);
   const nav=page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
   if(await nav.isVisible())await nav.click();
-  await page.locator('.win-tree-leaf').filter({hasText:/^設計要件$/}).click();
+  await page.locator('.win-tree-leaf').filter({hasText:/^評価・制約$/}).click();
   const open=page.getByRole('button',{name:'収差図で指定',exact:true});
   await open.click();
   const chart=page.locator('.diagram-target');

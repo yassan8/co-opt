@@ -7,33 +7,7 @@ use super::{
 };
 use wasm_bindgen::prelude::*;
 
-// In image space each ray's separation from the chief is a + b*z. Minimising
-// the mean squared separation is a one-variable linear least squares fit.
-// The chief is a fixed reference, not another observation or a centroid.
-#[derive(Default)]
-struct Focus {
-    ab: f64,
-    bb: f64,
-    count: usize,
-}
-
-impl Focus {
-    fn add(&mut self, a: f64, b: f64) {
-        self.ab += a * b;
-        self.bb += b * b;
-        self.count += 1;
-    }
-    fn position(&self, reference: f64) -> f64 {
-        let dz = -self.ab / self.bb;
-        // Let the general focus search handle undersampled, nearly afocal
-        // or out-of-window cases. Its largest search window is ±10 mm.
-        if self.count >= 5 && self.bb > 1e-20 && dz.abs() < 10. {
-            reference + dz
-        } else {
-            f64::NAN
-        }
-    }
-}
+use super::focus_analysis::Focus;
 
 // In a centred meridional section both constraints are scalar. Solve for
 // launch height and slope together. One trace observes the stop and the
@@ -92,7 +66,7 @@ pub fn solve_image_height_fans_with_meta(
         || !(1..=201).contains(&heights.len())
         || !launch_z.is_finite()
         || row_meta.len() != 4 * row_count
-        || row_params.len() != 24 * row_count
+        || row_params.len() < 24 * row_count
         || row_origins.len() != 3 * row_count
         || row_inv_rots.len() != 9 * row_count
         || row_rots.len() != 9 * row_count
@@ -164,7 +138,7 @@ pub fn trace_astigmatism_fans_with_meta(
             !(p[0].abs() <= 1.0000001 && p[1].abs() <= 1.0000001 && (p[2] == 0. || p[2] == 1.))
         })
         || row_meta.len() != 4 * row_count
-        || row_params.len() != 24 * row_count
+        || row_params.len() < 24 * row_count
         || row_origins.len() != 3 * row_count
         || row_inv_rots.len() != 9 * row_count
         || row_rots.len() != 9 * row_count
@@ -182,7 +156,9 @@ pub fn trace_astigmatism_fans_with_meta(
         && row_rots
             .chunks_exact(9)
             .all(|r| r == [1., 0., 0., 0., 1., 0., 0., 0., 1.])
-        && row_meta.chunks_exact(4).all(|m| m[1] & 4 == 0);
+        && row_meta
+            .chunks_exact(4)
+            .all(|m| m[1] & (4 | crate::surface_v1::packed::FLAG) == 0);
 
     let mut result = vec![f64::NAN; launches.len() / 6 * 5];
     parallel::records(&mut result, 5, 4, |i, dst| {
@@ -264,8 +240,8 @@ pub fn trace_astigmatism_fans_with_meta(
             let a = (h[axis] - chief[axis]) + (chief[2] - h[2]) * slope;
             axes[axis].add(a, slope - chief[3 + axis]);
         }
-        dst[3] = axes[1].position(chief[2]);
-        dst[4] = axes[0].position(chief[2]);
+        dst[3] = axes[1].position(chief[2], 5);
+        dst[4] = axes[0].position(chief[2], 5);
     });
     result
 }
@@ -291,12 +267,12 @@ mod tests {
         for slope in [-0.2, -0.1, 0., 0.1, 0.2] {
             fan.add(0.25 * slope, slope);
         }
-        assert!((fan.position(0.1) + 0.15).abs() < 1e-12);
+        assert!((fan.position(0.1, 5) + 0.15).abs() < 1e-12);
         let mut afocal = Focus::default();
         for _ in 0..5 {
             afocal.add(1., 0.);
         }
-        assert!(!afocal.position(0.).is_finite());
+        assert!(!afocal.position(0., 5).is_finite());
     }
 
     #[test]

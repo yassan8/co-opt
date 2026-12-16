@@ -65,7 +65,7 @@ test('a saved connected optimization project reopens with configuration-specific
   await page.waitForFunction(()=>typeof window.__loadAllDataObjectIntoApp==='function');
   await page.evaluate(async p=>{await window.__loadAllDataObjectIntoApp(p,{filename:'connected.json'});},project);
   const nav=page.getByRole('button',{name:'ナビゲーターを開く',exact:true});if(await nav.count())await nav.first().click();
-  await page.locator('.win-tree-leaf').filter({hasText:/^設計要件$/}).click();
+  await page.locator('.win-tree-leaf').filter({hasText:/^評価・制約$/}).click();
   await page.waitForFunction(()=>!!window.systemRequirementsEditor?.getData);
   const actual=await page.evaluate(()=>{
     const saved=JSON.parse(localStorage.getItem('systemConfigurations')!);
@@ -111,8 +111,8 @@ test('connected LDE and console optimize both lenses against the same Requiremen
     await window.__loadAllDataObjectIntoApp({systemRequirements:rows,configurations:{activeConfigId:1,configurations:[config],systemRequirements:rows,meritFunction:[],optimizationRules:{}}},{filename:'pair.json'});
   },{config,rows});
   const nav=page.getByRole('button',{name:'ナビゲーターを開く',exact:true});if(await nav.count())await nav.first().click();
-  const open=(title:string)=>page.locator('.win-tree-leaf').filter({hasText:new RegExp('^'+title+'$')}).click();
-  await open('設計意図');
+  const open=async(title:string)=>{if(await nav.isVisible())await nav.click();await page.locator('.win-tree-leaf').filter({hasText:new RegExp('^'+title+'$')}).click();};
+  await open('光学系編集');
   const lde=page.getByRole('region',{name:'レンズデータエディタ',exact:true});
   await lde.getByRole('button',{name:'接続系を最適化'}).click();
   await expect(lde.locator('output')).toContainText('→',{timeout:60000});
@@ -132,8 +132,8 @@ test('connected LDE and console optimize both lenses against the same Requiremen
   await command('UNDO');expect((await check()).radii).toEqual([[40,-40],[60,-60],[120,-120]]);
   await command('LDE SYSTEM Front');await command('LDE OPTIMIZE CONNECTED');
   expect((await check()).current).toBeCloseTo(28,5);
-  await open('設計要件');
-  const requirements=page.getByRole('region',{name:'設計要件',exact:true});
+  await open('評価・制約');
+  const requirements=page.getByRole('region',{name:'評価・制約',exact:true});
   await requirements.locator('.requirements-react-detailsButton').first().click();
   const detail=requirements.getByRole('grid',{name:/^詳細/});
   const component=detail.getByRole('gridcell',{name:'接続系 値',exact:true});

@@ -132,10 +132,8 @@
       "tol": 0,
       "target": 0,
       "weight": 1,
-      "current": 1120.7042767378382,
-      "status": "NG",
-      "_violation": 1120.7042767378382,
-      "_contribution": 1120.7042767378382
+      "current": null,
+      "status": "Pending"
     },
     {
       "id": 2,
@@ -155,10 +153,8 @@
       "tol": 0,
       "target": "1",
       "weight": 1,
-      "current": 0.6633639053942036,
-      "status": "NG",
-      "_violation": 0.33663609460579635,
-      "_contribution": 0.33663609460579635
+      "current": null,
+      "status": "Pending"
     },
     {
       "id": 3,
@@ -178,10 +174,8 @@
       "tol": 0,
       "target": "1",
       "weight": 1,
-      "current": 0.686486077749563,
-      "status": "NG",
-      "_violation": 0.31351392225043695,
-      "_contribution": 0.31351392225043695
+      "current": null,
+      "status": "Pending"
     }
   ],
   "systemData": {
@@ -289,7 +283,7 @@
         },
         "metadata": {
           "created": "2026-07-07T06:18:47.701Z",
-          "modified": "2026-07-28T07:16:47.501Z",
+          "modified": "2026-12-16T17:54:55.433Z",
           "locked": false,
           "importedFrom": "zemax",
           "importAnalyzeMode": false,
@@ -1140,10 +1134,137 @@
             ]
           }
         ],
-        "designConnections": []
+        "designConnections": [],
+        "sourceSets": [
+          {
+            "id": "source-default",
+            "label": "Default source",
+            "rows": [
+              {
+                "id": 1,
+                "wavelength": 0.475,
+                "weight": 13,
+                "primary": "",
+                "angle": 0
+              },
+              {
+                "id": 2,
+                "wavelength": 0.55,
+                "weight": 96,
+                "primary": "Primary Wavelength",
+                "angle": 0
+              },
+              {
+                "id": 3,
+                "wavelength": 0.625,
+                "weight": 29,
+                "primary": "",
+                "angle": 0
+              }
+            ]
+          }
+        ],
+        "fieldSets": [
+          {
+            "id": "field-default",
+            "label": "Default field",
+            "rows": [
+              {
+                "id": 1,
+                "xHeightAngle": 0,
+                "yHeightAngle": 0,
+                "position": "ImageHeight",
+                "angle": 0,
+                "enabled": true
+              },
+              {
+                "id": 2,
+                "xHeightAngle": 0,
+                "yHeightAngle": 2.16,
+                "position": "ImageHeight",
+                "angle": 0,
+                "enabled": true
+              },
+              {
+                "id": 3,
+                "xHeightAngle": 0,
+                "yHeightAngle": 4.33,
+                "position": "ImageHeight",
+                "angle": 0,
+                "enabled": true
+              },
+              {
+                "id": 4,
+                "xHeightAngle": 0,
+                "yHeightAngle": 6.49,
+                "position": "ImageHeight",
+                "angle": 0,
+                "enabled": true
+              },
+              {
+                "id": 5,
+                "xHeightAngle": 0,
+                "yHeightAngle": 8.65,
+                "position": "ImageHeight",
+                "angle": 0,
+                "enabled": true
+              },
+              {
+                "id": 6,
+                "xHeightAngle": 0,
+                "yHeightAngle": 10.82,
+                "position": "ImageHeight",
+                "angle": 0,
+                "enabled": true
+              },
+              {
+                "id": 7,
+                "xHeightAngle": 0,
+                "yHeightAngle": 12.98,
+                "position": "ImageHeight",
+                "angle": 0,
+                "enabled": true
+              },
+              {
+                "id": 8,
+                "xHeightAngle": 0,
+                "yHeightAngle": 15.14,
+                "position": "ImageHeight",
+                "angle": 0,
+                "enabled": true
+              },
+              {
+                "id": 9,
+                "xHeightAngle": 0,
+                "yHeightAngle": 17.31,
+                "position": "ImageHeight",
+                "angle": 0,
+                "enabled": true
+              },
+              {
+                "id": 10,
+                "xHeightAngle": 0,
+                "yHeightAngle": 19.47,
+                "position": "ImageHeight",
+                "angle": 0,
+                "enabled": true
+              },
+              {
+                "id": 11,
+                "xHeightAngle": 0,
+                "yHeightAngle": 21.63,
+                "position": "ImageHeight",
+                "angle": 0,
+                "enabled": true
+              }
+            ]
+          }
+        ],
+        "lensSectionInputs": []
       }
     ],
     "activeConfigId": 1,
-    "optimizationRules": {}
+    "optimizationRules": {},
+    "toleranceStudies": []
   }
 }

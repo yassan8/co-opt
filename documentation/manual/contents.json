@@ -34,6 +34,7 @@
       "spherical",
       "astigmatism",
       "lateral-color",
+      "chromatic-focus",
       "transverse",
       "integrated",
       "distortion",
@@ -46,7 +47,9 @@
       "focus-spot",
       "focus-mtf",
       "field-psf",
-      "image-simulation"
+      "relative-illumination",
+      "image-simulation",
+      "ghost"
     ]
   },
   {

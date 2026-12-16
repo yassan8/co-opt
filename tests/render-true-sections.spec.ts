@@ -54,7 +54,7 @@ for(const anisotropic of [false,true]) {
     }
     const navigator=page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
     if(await navigator.count())await navigator.first().click();
-    const render=page.locator('.win-tree-leaf').filter({hasText:/^光学配置$/});
+    const render=page.locator('.win-tree-leaf').filter({hasText:/^光路図$/});
     if(!await render.count()) await page.locator('.win-tree-subgroup-label').filter({hasText:'光学系'}).click();
     await render.click();
     const host=page.locator('iframe[data-coopt-window="render"]');
@@ -248,7 +248,7 @@ test('flat width edits preserve the mechanical diameter and survive project relo
   await page.evaluate(async project=>window.__loadAllDataObjectIntoApp(project,{filename:'rim.json'}),fixture());
   const nav=page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
   if(await nav.count()) await nav.first().click();
-  await page.locator('.win-tree-leaf').filter({hasText:/^設計意図$/}).click();
+  await page.locator('.win-tree-leaf').filter({hasText:/^光学系編集$/}).click();
   const lens=page.getByRole('region',{name:'レンズデータエディタ',exact:true});
   const flat=lens.getByRole('gridcell',{name:'S7 平コバ幅 (mm)',exact:true});
   const clear=lens.getByRole('gridcell',{name:'S7 開口半径 (mm)',exact:true});
@@ -271,7 +271,7 @@ test('Wide S6 flat clips real rays without blocking image-height layout or furth
   await page.waitForFunction(() => typeof window.__loadAllDataObjectIntoApp === 'function' && window.getWASMSystem?.()?.isWASMReady);
   await page.evaluate(project => window.__loadAllDataObjectIntoApp(project, {filename:'wide-flat.json'}), fixture());
   await page.getByRole('menubar').getByRole('button', {name:'表示', exact:true}).click();
-  await page.getByRole('menu').getByRole('button', {name:'光学配置', exact:true}).click();
+  await page.getByRole('menu').getByRole('button', {name:'光路図', exact:true}).click();
   const host = page.locator('iframe[data-coopt-window="render"]');
   const frame = (await (await host.elementHandle())!.contentFrame())!;
   await frame.getByRole('button', {name:'Y-Z', exact:true}).click();
@@ -304,7 +304,7 @@ test('Wide S6 flat clips real rays without blocking image-height layout or furth
   await expect.poll(read).toMatchObject({chiefs:8, edgeChief:true});
   const nav = page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
   if (await nav.count()) await nav.first().click();
-  await page.locator('.win-tree-leaf').filter({hasText:/^設計意図$/}).click();
+  await page.locator('.win-tree-leaf').filter({hasText:/^光学系編集$/}).click();
   const lens = page.getByRole('region',{name:'レンズデータエディタ',exact:true});
   const flat = lens.getByRole('gridcell',{name:'S6 平コバ幅 (mm)',exact:true});
   const clear = lens.getByRole('gridcell',{name:'S6 開口半径 (mm)',exact:true});

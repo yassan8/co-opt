@@ -13947,7 +13947,7 @@ fn trace_single_ray_hit_point_with_meta_core(
             }
         } else if aperture_limit.is_finite() {
             let hr = (hx * hx + hy * hy).sqrt();
-            if hr > aperture_limit {
+            if axis_aperture::outside_circle(hr, aperture_limit) {
                 out[0] = 4.0;
                 out[1] = opl;
                 return out;

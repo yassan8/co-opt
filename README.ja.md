@@ -6,29 +6,29 @@
 
 *[「光学系、光学機器及び光学系の製造方法」](https://patents.google.com/patent/WO2023090050A1/ja)（WO 2023/090050 A1、実施例1）。広角端（28.9 mm、F4.12）の断面図で、8つの視野を色分けしています。*
 
-**[co-opt を開く](https://yassan8.github.io/co-opt/)** · [ダウンロード](https://yassan8.github.io/co-opt/download/?lang=ja) · [日本語マニュアル](https://yassan8.github.io/co-opt/manual/ja/index.html) · [解説動画](https://youtu.be/bw_j1Rkr2t0) · [English](README.md) · [CLI・MCP](documentation/local-analysis.md) · [配布手順](documentation/distribution.md)
+**[co-opt を開く](https://yassan8.github.io/co-opt/)** · [ダウンロード](https://yassan8.github.io/co-opt/download/?lang=ja) · [日本語マニュアル](https://yassan8.github.io/co-opt/manual/ja/index.html) · [解説動画](https://youtu.be/bw_j1Rkr2t0) · [English](README.md) · [CLI・MCP](documentation/local-analysis.md) · [自由曲面と瞳の計算（ソース版）](documentation/architecture/surface-pupil-ad.md) · [配布手順](documentation/distribution.md)
 
 ## ズームレンズを動かしてみる
 
 1. 作業中のデータがあれば **ファイル → 保存** で保存します。**ファイル → サンプル** から、ファイル名が **WO2023090050A1** で始まるサンプルを開きます。
 2. 左端の矢印でナビゲーターを開き、**作業領域 → 使用中の構成** で **Wide** を選びます。
-3. **表示 → 光学配置** で **Y-Z** を選ぶと、上の図と同じ向きの断面を表示できます。**Mid** や **Tele** に切り替えてレンズ群の動きを比べてみてください。**3D** ではドラッグで回転できます。
+3. **表示 → 光路図** で **Y-Z** を選ぶと、上の図と同じ向きの断面を表示できます。**Mid** や **Tele** に切り替えてレンズ群の動きを比べてみてください。**3D** ではドラッグで回転できます。
 
 このサンプルは公報の実施例1をもとに再構成したモデルです。製品の光学設計とは異なる場合があります。
 
 ## スマホで設計する
 
-Web版の「設定」→「表示」→「画面レイアウト」で「スマホ用」を選びます。基本のレンズ表で半径、肉厚、空気間隔、ガラスの範囲を指定し、設計要件で焦点距離や収差図の目標を指定できます。[操作と計算条件](documentation/architecture/phone-design.md)
+Web版の「設定」→「表示」→「画面レイアウト」で「スマホ用」を選びます。基本のレンズ表で半径、肉厚、空気間隔、ガラスの範囲を指定し、評価・制約で焦点距離や収差図の目標を指定できます。[操作と計算条件](documentation/architecture/phone-design.md)
 
 ## 解析と最適化
 
-最適化の進捗欄とシステムコンソールの `OPT STATUS` で、実行中の計算装置とCUDAの使用状況を確認できます。現在の最適化はCPUで実行します。途中の形状を追うときは **表示 → 光学配置** を先に開いてください。自動描画では既に開いている図を更新します。
+最適化の進捗欄とシステムコンソールの `OPT STATUS` で、実行中の計算装置とCUDAの使用状況を確認できます。現在の最適化はCPUで実行します。途中の形状を追うときは **表示 → 光路図** を先に開いてください。自動描画では既に開いている図を更新します。
 
 | 目的 | 操作 |
 | --- | --- |
-| 光線がどの面で曲がるか調べる | **設計意図** で曲率半径や面間隔を変え、[3D表示と断面図](https://yassan8.github.io/co-opt/manual/ja/render.html)を比べます。 |
+| 光線がどの面で曲がるか調べる | **光学系編集** で曲率半径や面間隔を変え、[3D表示と断面図](https://yassan8.github.io/co-opt/manual/ja/render.html)を比べます。 |
 | 中心と周辺の画質を比べる | 視野ごとの[スポットダイアグラム](https://yassan8.github.io/co-opt/manual/ja/spot.html)と[MTF曲線](https://yassan8.github.io/co-opt/manual/ja/mtf.html)を調べます。 |
-| 焦点距離を保ちながらぼけを減らす | [最適化](https://yassan8.github.io/co-opt/manual/ja/optimization.html)で変数の範囲と設計要件を指定します。 |
+| 焦点距離を保ちながらぼけを減らす | [最適化](https://yassan8.github.io/co-opt/manual/ja/optimization.html)で変数の範囲と評価・制約を指定します。 |
 | キーボードでレンズを入力する | **表示 → システムコンソール** で [BK7単レンズの入力例](https://yassan8.github.io/co-opt/manual/ja/commands.html#singlet)を試せます。 |
 
 <details>
@@ -39,9 +39,9 @@ Web版の「設定」→「表示」→「画面レイアウト」で「スマ�
 サンプルの **Cooke Triplet Start** は、6面すべてが平らな状態から始まります。目標は **焦点距離50 mm、F4.6**。8視野と3波長で評価したRMSスポット半径を小さくするために、レンズの形がどう変わるかを観察できます。
 
 1. パソコンのブラウザで [co-opt を開きます](https://yassan8.github.io/co-opt/)。作業中のデータがあれば、先に **ファイル → 保存** を選びます。
-2. **ファイル → サンプル → Cooke Triplet Start.json** を選び、読み込みを確定します。**表示 → 光学配置** を開き、**Y-Z** を選んで断面を表示します。
+2. **ファイル → サンプル → Cooke Triplet Start.json** を選び、読み込みを確定します。**表示 → 光路図** を開き、**Y-Z** を選んで断面を表示します。
 3. **最適化** を開きます。動画と同じ条件で試すには、計算法を **KKT-SQP**、最大反復回数を **30**、最適化用の光線格子数を **64 × 64** にして **実行** を押します。最初の反復に入る前に、計算プログラムが曲率半径の制約を満たす初期値を選びます。
-4. 左端の矢印でナビゲーターを開き、**設計要件** の **3行目** を選んで **内訳 8 × 3** を開きます。縦は中心から最周辺までの8視野、横はF線・d線・C線の3波長です。
+4. 左端の矢印でナビゲーターを開き、**評価・制約** の **3行目** を選んで **内訳 8 × 3** を開きます。縦は中心から最周辺までの8視野、横はF線・d線・C線の3波長です。
 
 **結果の見方**　[動画の比較場面](https://youtu.be/bw_j1Rkr2t0?t=376)では、10回と30回の設計をそれぞれ1条件あたり1,024本の光線で再評価しています。F線（約486 nm）の最周辺ではRMSスポット半径が58.96 µmから43.55 µmに縮まりました。一方、内側の6視野では少し大きくなりました。どちらの設計を採用するか、重視する視野の値を見ながら考えてみてください。
 

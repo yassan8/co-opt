@@ -1,3 +1,4 @@
+import { fixedFlatMesh, surfaceVariables } from '../src/analysis/surface-variables.mjs';
 import { displaySurfaceNumber } from '../data/optical-subsystems';
 import { cellControl, resolvePickups, setEffectiveGlass, setEffectiveNumber } from '../data/lens-cell-controls';
 import { lensFields, lensValue, lensValueState, supportsLensField, surfaceIdentity } from '../data/configuration-lens-values';
@@ -75,9 +76,36 @@ export function findPrescriptionParameter(config, id: string) {
   if (row && field && supportsLensField(row,field)) return {group,row,field};
 }
 
-export function listDesignVariables(config) {
+// Shape variables use the same qualified owner as LDE variables. Encode the
+// entire surface parameter name so its dots never act as field separators.
+function* shapeParameters(config, filter?: string, includeFixed=false, opticalOnly=false) {
+  for (const group of config?.opticalSubsystems ?? []) {
+    if (group.source !== 'rows') continue;
+    const settings = group.surfaceV1 ?? (group.id === 'sequential' ? config.surfaceV1 : undefined);
+    if (!settings && !includeFixed) continue;
+    for (const [i,row] of group.rows.entries()) {
+      const blockId = prescriptionRowOwner(group.id, surfaceIdentity(row));
+      if (filter && !filter.startsWith(blockId+'.shape/')) continue;
+      if (opticalOnly && fixedFlatMesh(row,i,settings)) continue;
+      for (const surface of surfaceVariables(row,i,settings,{includeFixed})) {
+        const key = 'shape/' + keyPart(surface.name);
+        const id = blockId + '.' + key;
+        if (!filter || filter===id) yield {id, blockId, blockType:row.surfType, key, ...surface};
+      }
+    }
+  }
+}
+function shapeParameter(config, id: string) {
+  if (id.includes('.shape/')) {
+    for (const entry of shapeParameters(config,id)) return entry;
+  }
+}
+
+export function listDesignVariables(config, opticalOnly=false) {
   const parameters: {id:string; blockId:string; blockType:string; key:string; value:any}[] = Array.from(prescriptionParameters(config)).filter(p => p.mode === 'V')
     .map(({group,row,mode,...descriptor}) => descriptor);
+  for (const {id,blockId,blockType,key,value} of shapeParameters(config,undefined,false,opticalOnly))
+    parameters.push({id,blockId,blockType,key,value});
   for (const surface of config?.opticalSurfaces ?? []) {
     for (const key of Object.keys(surface.variables ?? {})) {
       if (surface.variables[key].optimize?.mode !== 'V') continue;
@@ -88,6 +116,8 @@ export function listDesignVariables(config) {
 }
 
 export function designVariableOptions(config, id: string) {
+  const shape = shapeParameter(config,id);
+  if (shape) return {optimize:shape.limits};
   const parameter = findPrescriptionParameter(config,id);
   if (parameter?.surface) return parameter.surface.variables?.[parameter.key];
   if (!parameter?.row) return null;
@@ -103,12 +133,16 @@ export function designVariableOptions(config, id: string) {
 }
 
 export function getDesignVariableValue(config, id: string) {
+  const shape = shapeParameter(config,id);
+  if (shape) return shape.value;
   const p = findPrescriptionParameter(config,id);
   if (p?.row) return lensValue(p.row,p.field);
   return p?.surface ? p.surface.parameters[p.key] : '';
 }
 
 export function setDesignVariableValue(config, id: string, value) {
+  const shape = shapeParameter(config,id);
+  if (shape) return shape.set(Number(value));
   const p = findPrescriptionParameter(config,id);
   if (!p) return false;
   if (p.surface) { p.surface.parameters[p.key] = value; return true; }
@@ -161,8 +195,17 @@ function readableToleranceKey(key) {
  * Enumerates manufacturing/alignment values independently from Optimize's V flags.
  * Categorical and calculation-control fields are intentionally omitted.
  */
+export function toleranceCoefficient(config, id: string) {
+  if (id.includes('.shape/')) {
+    for (const entry of shapeParameters(config,id,true)) return entry;
+  }
+}
+
 export function listToleranceVariablesFromConfig(config): ToleranceVariableDescriptor[] {
   const out: ToleranceVariableDescriptor[] = [];
+  for (const {id,blockId,blockType,key,name,value,unit} of shapeParameters(config,undefined,true)) {
+    out.push({id,blockId,blockType,key,value,category:'asphere',label:name,unit});
+  }
   for (const p of prescriptionParameters(config)) {
     if (p.key === 'order' || p.key === 'material' || !Number.isFinite(Number(p.value))) continue;
     const category = toleranceCategory(p.key);

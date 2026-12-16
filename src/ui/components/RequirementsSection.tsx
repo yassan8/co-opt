@@ -1,3 +1,5 @@
+import { ParaxialEstimate, usesVertexPower } from './ParaxialEstimate';
+import {SurfaceSession} from '../../app/SurfaceSession';
 import { DiagramTarget } from './DiagramTarget';
 import { isDiagramMetric } from '../../../data/curve-operand-definitions';
 import { PhoneRequirements,PhoneField } from './PhoneRequirements';
@@ -493,6 +495,7 @@ export default function RequirementsSection() {
         </details>
       </div>
 
+      {!compact && <SurfaceSession view="targets"/>}
       <div className="requirements-layout">
         <div id="table-system-requirements" className="ide-table-container requirements-react-table record-sheet" data-react-managed="true">
           <LensSheet caption={uiText('Requirements')} headings={headings} rowHeading="Num" cells={cells}
@@ -648,10 +651,12 @@ function RequirementDetails({ row, rows, patch, configurationOptions, wavelength
     ...parameters.filter((parameter:any)=>![wavelengthParamKey,fieldParamKey].includes(String(parameter?.key??'')))
       .map(parameterControl).filter((item:ReturnType<typeof parameterControl>)=>item!==null)
   ];
+  const estimate=usesVertexPower(row.operand) && <ParaxialEstimate rows={getOpticalRows(row.configId)} />;
   const rationale=<label className="requirement-rationale">{uiText('Rationale')}<textarea value={String(row.rationale??'')}
       onChange={event=>patch({rationale:event.target.value},false)}/></label>;
   if (compact) return <>
     {fields.map(({label,cell,key})=><PhoneField key={key} cell={cell} label={label} change={value=>patch({[key]:value})}/>)}
+    {estimate}
     {rationale}
   </>;
   return <div className="requirement-detail-sheet record-sheet">
@@ -659,6 +664,7 @@ function RequirementDetails({ row, rows, patch, configurationOptions, wavelength
       headings={['Value']} rowLabels={fields.map(item=>item.label)} cells={fields.map(item=>[item.cell])}
       selectedRow={Math.min(selectedParam,fields.length-1)} onSelectRow={setSelectedParam}
       apply={edits=>patch(Object.fromEntries(edits.map(edit=>[fields[edit.r].key,edit.value])))}/>
+    {estimate}
     {rationale}
   </div>;
 }

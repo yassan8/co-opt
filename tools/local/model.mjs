@@ -65,7 +65,8 @@ export async function runLocal(op, file, conditions, options = {}) {
     return { ...catalog(),local };
   }
   const { model, identity } = await readJson(file, options.root);
-  if (definition.workspace) {
+  const versioned=(op==='analyze'||op==='optimize') && conditions?.surfaceV1!==undefined;
+  if (definition.workspace && !versioned) {
     const input=definition.conditions.parse(conditions);
     const { runWorkspace }=await import('./workspace.mjs');
     return runWorkspace(op,model,identity,input,options.signal);

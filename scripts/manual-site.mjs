@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { addMethodNotes } from "./manual-methods.mjs";
 import katex from "katex";
 
 const labels = {
@@ -83,6 +84,8 @@ function manualPages(root) {
   const groups = JSON.parse(
     readFileSync(resolve(dir, "contents.json"), "utf8"),
   );
+  const methods = JSON.parse(readFileSync(resolve(dir, 'methods.json'), 'utf8'));
+  const publications = JSON.parse(readFileSync(resolve(dir, 'bibliography.json'), 'utf8'));
   const pages = new Map();
   const slugs = groups.flatMap((group) => group.topics);
   for (const lang of ["ja", "en"]) {
@@ -99,6 +102,7 @@ function manualPages(root) {
         ];
       }),
     );
+    addMethodNotes(topics, methods, publications, lang, buildSource());
     const link = (slug, active = "") =>
       `<a href="${slug}.html"${slug === active ? ' aria-current="page"' : ""}>${topics.get(slug).title}</a>`;
     const list = (items, active) =>

@@ -1,3 +1,5 @@
+import {newShape, surfaceKey, checkSurfaceRow} from '../../src/analysis/surface-contract.mjs';
+import {invokeSurfaceSync} from '../../src/analysis/surface-kernel.mjs';
 import { requirementWasm, primaryMetricKeys, usedRequirementKernel } from '../../rust-wasm/ts/requirement-kernels.ts';
 import { vertexCurvature } from '../../optical/asphere-polynomial.ts';
 // ray-paraxial.js
@@ -76,6 +78,7 @@ function hasToricSurfaces(opticalSystemRows) {
     surface && (
       (surface.surfType === 'Toric' && !isIdealThinLensRow(surface))
       || isAnamorphicIdealThinLensRow(surface)
+      || (newShape(surface) && getSafeRadius(surface,'sagittal') !== getSafeRadius(surface,'tangential'))
     )
   );
 }
@@ -93,7 +96,7 @@ function getIdealThinLensPower(surface, meridian = 'average') {
 /**
  * 面の曲率半径を安全に取得（トーリック面対応）
  * @param {Object} surface - 面データ
- * @param {string} meridian - 子午線方向: 'tangential'(X), 'sagittal'(Y), 'average'
+ * @param {string} meridian - 子午線方向: 'tangential'(Y), 'sagittal'(X), 'average'
  * @returns {number} 曲率半径（無効な値の場合はInfinity）
  */
 export function getSafeRadius(surface, meridian = 'average') {
@@ -102,6 +105,10 @@ export function getSafeRadius(surface, meridian = 'average') {
     return Infinity;
   }
   
+  if (newShape(surface)) {
+    const curvature=surfaceVertexCurvature(surface,Number(surface.id) || 0,meridian);
+    return curvature===0 ? Infinity : 1/curvature;
+  }
   // Ideal Paraxial/ThinLens blocks carry their optical power explicitly.
   // Their serialized front/back radii are editor geometry only and must never
   // be interpreted as real refracting toric surfaces.
@@ -1804,11 +1811,46 @@ function resolveNextMediumIndex(surface, prevN, wavelength, meridian = 'average'
   return { nextN, phi, thickness };
 }
 
+// Nominal first-order estimates share the vertex Hessian used for system
+// data. The X and Y sections use the diagonal derivatives. The default
+// uses mean power per surface (packed::vertex_radius), not mean focal length.
+// Tilt, offsets and cross derivatives remain part of real ray propagation.
+const vertexCache = new WeakMap<object,{key:string,z:Record<string,number>}>();
+function vertexDerivatives(row:any,index:number) {
+  checkSurfaceRow(row,index);
+  const key=JSON.stringify(row.shape);
+  const last=vertexCache.get(row);
+  if (last?.key===key) return last.z;
+  const id = surfaceKey(row,index);
+  const {result} = invokeSurfaceSync({version:1, op:'evalXY', surfaceId:id, shape:row.shape,
+    x:0, y:0, gradient:{mode:'valueOnly'}}, requirementWasm());
+  const z = Object.fromEntries(result.rows.map(r => [r.id, r.value]));
+  if (!['z','zx','zy','zxx','zxy','zyy'].every(k=>Number.isFinite(z[k]))) {
+    throw new Error('Non-finite vertex derivatives at ' + id);
+  }
+  vertexCache.set(row,{key,z});
+  return z;
+}
+function surfaceVertexCurvature(row: any, index: number, meridian: string) {
+  const z=vertexDerivatives(row,index);
+  return meridian==='sagittal' ? z.zxx : meridian==='tangential' ? z.zyy : (z.zxx+z.zyy)/2;
+}
+
+export function hasDecenteredGeometry(rows: any[]) {
+  return rows.some(row => {
+    const pose = row?.pose;
+    if (pose && Object.values(pose).some(v => !Array.isArray(v) || v.some(Number))) return true;
+    return ['X','Y','Z'].some(k => ['tilt','decenter'].some(p =>
+      Number(row?.[p+k] ?? row?.parameters?.[p+k] ?? 0) !== 0));
+  });
+}
+
 // Resolve glass data and surface power through the same catalog and sign
 // conventions as the full trace. The worker and the UI share this code.
 function requirementSteps(rows: any[], wavelength: number, meridian = 'average') {
   if (!Array.isArray(rows) || rows.length < 3 || rows[0]?.['object type'] !== 'Object'
       || rows[rows.length - 1]?.['object type'] !== 'Image') return null;
+  if (rows.some(newShape) && hasDecenteredGeometry(rows)) throw new Error('UNSUPPORTED_SHAPE / decentered first-order system');
   const steps = new Float64Array(3 * (rows.length - 2));
   let previous = 1;
   for (let i = 1; i < rows.length - 1; ++i) {
@@ -1819,7 +1861,8 @@ function requirementSteps(rows: any[], wavelength: number, meridian = 'average')
         || Number.isFinite(getIdealThinLensPower(row, 'average')) || isIdealThinLensBackRow(row)) return null;
     const { nextN, phi, thickness } = resolveNextMediumIndex(row, previous, wavelength, meridian);
     if (Number(row.thickness) !== thickness) return null;
-    steps.set([phi, thickness, nextN], 3 * (i - 1));
+    const power = newShape(row) ? (nextN-previous)*surfaceVertexCurvature(row,i,meridian) : phi;
+    steps.set([power, thickness, nextN], 3 * (i - 1));
     previous = nextN;
   }
   return steps;
@@ -2007,6 +2050,7 @@ function calculateStrictExitPupil(opticalSystemRows, stopIndex, stopRadius, wave
  * 近軸データの統合計算
  */
 export function calculateParaxialData(opticalSystemRows, wavelength = 0.5875618) {
+  opticalSystemRows?.forEach(checkSurfaceRow);
   try {
     if (!opticalSystemRows || opticalSystemRows.length === 0) {
       return null;

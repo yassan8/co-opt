@@ -1,0 +1,918 @@
+{
+  "model": "WO2023090050A1_NIKKOR_Z_28-400mm_f4-8_VR_Estimated.json",
+  "requestSha256": "51cd019e06a2a229e40aa2af3c4f708cd637f40f1f42ea9ac94982dd02681337",
+  "configurations": [
+    {
+      "id": "wide",
+      "configurationId": "1",
+      "prescriptionSha256": "5748f9d58d6196b5303dd217a2b4f3f6d367db18ff6876e0f5b8c938944f59b2"
+    },
+    {
+      "id": "mid",
+      "configurationId": "2",
+      "prescriptionSha256": "a2ca0b377b322db9a51a351f774e4cfc78fa6548795d36de3011238aa858c889"
+    },
+    {
+      "id": "tele",
+      "configurationId": "3",
+      "prescriptionSha256": "6332f3c35cd0cf90a01bcd2e3216a4002d35ae8f1579f46dee9344f8ca3ca936"
+    }
+  ],
+  "backend": "rust-wasm",
+  "conditions": {
+    "op": "traceWithJacobian",
+    "fieldNumber": 1,
+    "wavelengthNm": 587.5618000000001,
+    "originZMm": -10,
+    "pupilRule": {
+      "rings": 3,
+      "domain": "entrance"
+    },
+    "wavefront": {
+      "reference": {
+        "kind": "detector"
+      },
+      "sign": "rayMinusChief",
+      "remove": [
+        "piston"
+      ]
+    },
+    "configurationSet": [
+      {
+        "id": "wide",
+        "configurationId": "1"
+      },
+      {
+        "id": "mid",
+        "configurationId": "2"
+      },
+      {
+        "id": "tele",
+        "configurationId": "3"
+      }
+    ],
+    "sharedParameters": [
+      "s1.base.c"
+    ],
+    "gradient": {
+      "mode": "adRequired",
+      "variables": [
+        "shared.s1.base.c",
+        "config.wide.pupil.radius",
+        "config.mid.pupil.radius",
+        "config.tele.pupil.radius"
+      ]
+    }
+  },
+  "metrics": [
+    {
+      "derivatives": [
+        66789.46071945516,
+        2.7597573747693414,
+        0,
+        0
+      ],
+      "id": "config.wide.spotRmsUm",
+      "unit": "um",
+      "value": 10.155182438552655
+    },
+    {
+      "derivatives": [
+        2893.114516755362,
+        0.051052673718943065,
+        0,
+        0
+      ],
+      "id": "config.wide.waveRms",
+      "unit": "waves",
+      "value": 0.6506305694216092
+    },
+    {
+      "derivatives": [
+        536838.5139990504,
+        0,
+        2.633891712631246,
+        0
+      ],
+      "id": "config.mid.spotRmsUm",
+      "unit": "um",
+      "value": 10.747361806140304
+    },
+    {
+      "derivatives": [
+        14319.391763504616,
+        0,
+        0.1539842465046468,
+        0
+      ],
+      "id": "config.mid.waveRms",
+      "unit": "waves",
+      "value": 0.5137438856325219
+    },
+    {
+      "derivatives": [
+        5718924.124713863,
+        0,
+        0,
+        0.4885220322039056
+      ],
+      "id": "config.tele.spotRmsUm",
+      "unit": "um",
+      "value": 3.334377189643603
+    },
+    {
+      "derivatives": [
+        121079.06191832742,
+        0,
+        0,
+        0.03768332236282691
+      ],
+      "id": "config.tele.waveRms",
+      "unit": "waves",
+      "value": 0.17860787143881457
+    }
+  ],
+  "ratioOrder": "by row, then gradient variable",
+  "metricScale": {
+    "um": 1000,
+    "waves": 1
+  },
+  "coarse": {
+    "scales": [
+      0.01,
+      3.504004854368932,
+      7.843059701492536,
+      23.53768203883495
+    ],
+    "measurements": [
+      {
+        "step": 0.001,
+        "within": 14,
+        "maxRatio": 94706.99919098358,
+        "ratios": [
+          6.87980712283029,
+          2.367005639289978,
+          0,
+          0,
+          0.11651155080174717,
+          24.988367467329997,
+          0,
+          0,
+          1053.7566858721304,
+          0,
+          0.5878004100546285,
+          0,
+          71.64957750848787,
+          0,
+          1.2888550803915,
+          0,
+          94706.99919098358,
+          0,
+          0,
+          5.938134547673612,
+          85569.82534384946,
+          0,
+          0,
+          7.8142730667647395
+        ]
+      },
+      {
+        "step": 0.0001,
+        "within": 21,
+        "maxRatio": 48669.7455710344,
+        "ratios": [
+          0.06850669215629165,
+          0.023568033609202663,
+          0,
+          0,
+          0.0011427186866946944,
+          0.2484284803868165,
+          0,
+          0,
+          8.110375131625545,
+          0,
+          0.005799808854745598,
+          0,
+          0.6622763335957742,
+          0,
+          0.013029669039261295,
+          0,
+          48669.7455710344,
+          0,
+          0,
+          0.060254570061040146,
+          8742.817101524253,
+          0,
+          0,
+          0.07916148512031845
+        ]
+      },
+      {
+        "step": 0.00001,
+        "within": 22,
+        "maxRatio": 322.31601247520786,
+        "ratios": [
+          0.0006137412513657442,
+          0.0020968371577296677,
+          0,
+          0,
+          0.00007208723134289367,
+          0.022169908626110253,
+          0,
+          0,
+          0.08091972644856796,
+          0,
+          0.004787238605880191,
+          0,
+          0.006575485109862631,
+          0,
+          0.00723766100825256,
+          0,
+          322.31601247520786,
+          0,
+          0,
+          0.0004201257205304368,
+          62.40999185353372,
+          0,
+          0,
+          0.006472915807042247
+        ]
+      },
+      {
+        "step": 0.000001,
+        "within": 23,
+        "maxRatio": 3.1449384561855713,
+        "ratios": [
+          0.0002237345086162625,
+          0.04046166447329339,
+          0,
+          0,
+          0.0015616059385369727,
+          0.4209739742968841,
+          0,
+          0,
+          0.000772268348722957,
+          0,
+          0.02785641920811996,
+          0,
+          0.00048673462207652,
+          0,
+          0.038189972633930064,
+          0,
+          3.1449384561855713,
+          0,
+          0,
+          0.10176620818409032,
+          0.6219358259207972,
+          0,
+          0,
+          0.06895294784199778
+        ]
+      }
+    ],
+    "adjacentPass": 22,
+    "total": 24
+  },
+  "fine": {
+    "scales": [
+      0.0001,
+      3.504004854368932,
+      7.843059701492536,
+      23.53768203883495
+    ],
+    "measurements": [
+      {
+        "step": 0.001,
+        "within": 17,
+        "maxRatio": 321.7590268258886,
+        "ratios": [
+          0.0005346153097118597,
+          2.367005639289978,
+          0,
+          0,
+          0.00007184140446088023,
+          24.988367467329997,
+          0,
+          0,
+          0.07945475046144827,
+          0,
+          0.5878004100546285,
+          0,
+          0.0065709421883163414,
+          0,
+          1.2888550803915,
+          0,
+          321.7590268258886,
+          0,
+          0,
+          5.938134547673612,
+          62.404889337174595,
+          0,
+          0,
+          7.8142730667647395
+        ]
+      },
+      {
+        "step": 0.0001,
+        "within": 23,
+        "maxRatio": 3.1395037724581463,
+        "ratios": [
+          0.00019488977380198262,
+          0.023568033609202663,
+          0,
+          0,
+          0.0015562806582348385,
+          0.2484284803868165,
+          0,
+          0,
+          0.0007582871523429767,
+          0,
+          0.005799808854745598,
+          0,
+          0.00048639834313055454,
+          0,
+          0.013029669039261295,
+          0,
+          3.1395037724581463,
+          0,
+          0,
+          0.060254570061040146,
+          0.6218849776890985,
+          0,
+          0,
+          0.07916148512031845
+        ]
+      },
+      {
+        "step": 0.00001,
+        "within": 24,
+        "maxRatio": 0.03147630544580277,
+        "ratios": [
+          0.0021558589544910384,
+          0.0020968371577296677,
+          0,
+          0,
+          0.01588325011399645,
+          0.022169908626110253,
+          0,
+          0,
+          0.0016803932239690016,
+          0,
+          0.004787238605880191,
+          0,
+          0.00749290270040212,
+          0,
+          0.00723766100825256,
+          0,
+          0.03147630544580277,
+          0,
+          0,
+          0.0004201257205304368,
+          0.006783240841997198,
+          0,
+          0,
+          0.006472915807042247
+        ]
+      },
+      {
+        "step": 0.000001,
+        "within": 24,
+        "maxRatio": 0.4209739742968841,
+        "ratios": [
+          0.0003147262725089187,
+          0.04046166447329339,
+          0,
+          0,
+          0.03526261757080904,
+          0.4209739742968841,
+          0,
+          0,
+          0.0074435630019307145,
+          0,
+          0.02785641920811996,
+          0,
+          0.058255768715936976,
+          0,
+          0.038189972633930064,
+          0,
+          0.0018054550490651826,
+          0,
+          0,
+          0.10176620818409032,
+          0.010715581777612405,
+          0,
+          0,
+          0.06895294784199778
+        ]
+      }
+    ],
+    "adjacentPass": 24,
+    "total": 24
+  },
+  "convergence": {
+    "status": "hold",
+    "tests": [
+      {
+        "baseRule": {
+          "domain": "entrance",
+          "illumination": "uniform",
+          "innerRatio": 0,
+          "kind": "gaussDisk",
+          "normalization": "mean",
+          "phaseRad": 0,
+          "rings": 3,
+          "spokes": 16,
+          "version": 1
+        },
+        "configurationId": "1",
+        "configurationKey": "wide",
+        "metrics": [
+          {
+            "absoluteDelta": 0.019231116364565537,
+            "base": 10.155182438552655,
+            "id": "config.wide.spotRmsUm",
+            "tolerance": 0.010155182438552656,
+            "unit": "um",
+            "value": 10.13595132218809,
+            "within": false
+          },
+          {
+            "absoluteDelta": 0,
+            "base": 1,
+            "id": "config.wide.throughput",
+            "tolerance": 0.001,
+            "unit": "1",
+            "value": 1,
+            "within": true
+          },
+          {
+            "absoluteDelta": 0.004671697073028835,
+            "base": 0.6506305694216092,
+            "id": "config.wide.waveRms",
+            "tolerance": 0.0006506305694216093,
+            "unit": "waves",
+            "value": 0.6459588723485804,
+            "within": false
+          }
+        ],
+        "sampling": {
+          "domain": "entrance",
+          "illumination": "uniform",
+          "innerRatio": 0,
+          "kind": "gaussDisk",
+          "normalization": "mean",
+          "phaseRad": 0,
+          "rings": 6,
+          "spokes": 32,
+          "version": 1
+        },
+        "test": "wide.double",
+        "within": false
+      },
+      {
+        "baseRule": {
+          "domain": "entrance",
+          "illumination": "uniform",
+          "innerRatio": 0,
+          "kind": "gaussDisk",
+          "normalization": "mean",
+          "phaseRad": 0,
+          "rings": 3,
+          "spokes": 16,
+          "version": 1
+        },
+        "configurationId": "1",
+        "configurationKey": "wide",
+        "metrics": [
+          {
+            "absoluteDelta": 2.604139126560767e-12,
+            "base": 10.155182438552655,
+            "id": "config.wide.spotRmsUm",
+            "tolerance": 0.01015518243855526,
+            "unit": "um",
+            "value": 10.15518243855526,
+            "within": true
+          },
+          {
+            "absoluteDelta": 0,
+            "base": 1,
+            "id": "config.wide.throughput",
+            "tolerance": 0.001,
+            "unit": "1",
+            "value": 1,
+            "within": true
+          },
+          {
+            "absoluteDelta": 5.2513549064769904e-14,
+            "base": 0.6506305694216092,
+            "id": "config.wide.waveRms",
+            "tolerance": 0.0006506305694216618,
+            "unit": "waves",
+            "value": 0.6506305694216618,
+            "within": true
+          }
+        ],
+        "sampling": {
+          "domain": "entrance",
+          "illumination": "uniform",
+          "innerRatio": 0,
+          "kind": "gaussDisk",
+          "normalization": "mean",
+          "phaseRad": 0.19634954084936207,
+          "rings": 3,
+          "spokes": 16,
+          "version": 1
+        },
+        "test": "wide.phaseShift",
+        "within": true
+      },
+      {
+        "baseRule": {
+          "domain": "entrance",
+          "illumination": "uniform",
+          "innerRatio": 0,
+          "kind": "gaussDisk",
+          "normalization": "mean",
+          "phaseRad": 0,
+          "rings": 3,
+          "spokes": 16,
+          "version": 1
+        },
+        "configurationId": "1",
+        "configurationKey": "wide",
+        "metrics": [
+          {
+            "absoluteDelta": 0.08062282360310391,
+            "base": 10.155182438552655,
+            "id": "config.wide.spotRmsUm",
+            "tolerance": 0.010155182438552656,
+            "unit": "um",
+            "value": 10.074559614949552,
+            "within": false
+          },
+          {
+            "absoluteDelta": 0.01220703125,
+            "base": 1,
+            "id": "config.wide.throughput",
+            "tolerance": 0.001,
+            "unit": "1",
+            "value": 0.98779296875,
+            "within": false
+          },
+          {
+            "absoluteDelta": 0.006261228714051659,
+            "base": 0.6506305694216092,
+            "id": "config.wide.waveRms",
+            "tolerance": 0.0006506305694216093,
+            "unit": "waves",
+            "value": 0.6443693407075576,
+            "within": false
+          }
+        ],
+        "sampling": {
+          "count": 2048,
+          "domain": "entrance",
+          "innerRatio": 0,
+          "kind": "goldenAngleArea",
+          "phaseRad": 0
+        },
+        "test": "wide.independent",
+        "within": false
+      },
+      {
+        "baseRule": {
+          "domain": "entrance",
+          "illumination": "uniform",
+          "innerRatio": 0,
+          "kind": "gaussDisk",
+          "normalization": "mean",
+          "phaseRad": 0,
+          "rings": 3,
+          "spokes": 16,
+          "version": 1
+        },
+        "configurationId": "2",
+        "configurationKey": "mid",
+        "metrics": [
+          {
+            "absoluteDelta": 0.012559045588252715,
+            "base": 10.747361806140304,
+            "id": "config.mid.spotRmsUm",
+            "tolerance": 0.010747361806140304,
+            "unit": "um",
+            "value": 10.734802760552052,
+            "within": false
+          },
+          {
+            "absoluteDelta": 0,
+            "base": 1,
+            "id": "config.mid.throughput",
+            "tolerance": 0.001,
+            "unit": "1",
+            "value": 1,
+            "within": true
+          },
+          {
+            "absoluteDelta": 0.0023898011282954545,
+            "base": 0.5137438856325219,
+            "id": "config.mid.waveRms",
+            "tolerance": 0.000513743885632522,
+            "unit": "waves",
+            "value": 0.5113540845042265,
+            "within": false
+          }
+        ],
+        "sampling": {
+          "domain": "entrance",
+          "illumination": "uniform",
+          "innerRatio": 0,
+          "kind": "gaussDisk",
+          "normalization": "mean",
+          "phaseRad": 0,
+          "rings": 6,
+          "spokes": 32,
+          "version": 1
+        },
+        "test": "mid.double",
+        "within": false
+      },
+      {
+        "baseRule": {
+          "domain": "entrance",
+          "illumination": "uniform",
+          "innerRatio": 0,
+          "kind": "gaussDisk",
+          "normalization": "mean",
+          "phaseRad": 0,
+          "rings": 3,
+          "spokes": 16,
+          "version": 1
+        },
+        "configurationId": "2",
+        "configurationKey": "mid",
+        "metrics": [
+          {
+            "absoluteDelta": 3.735678433258727e-12,
+            "base": 10.747361806140304,
+            "id": "config.mid.spotRmsUm",
+            "tolerance": 0.01074736180614404,
+            "unit": "um",
+            "value": 10.74736180614404,
+            "within": true
+          },
+          {
+            "absoluteDelta": 0,
+            "base": 1,
+            "id": "config.mid.throughput",
+            "tolerance": 0.001,
+            "unit": "1",
+            "value": 1,
+            "within": true
+          },
+          {
+            "absoluteDelta": 2.957634137601417e-13,
+            "base": 0.5137438856325219,
+            "id": "config.mid.waveRms",
+            "tolerance": 0.0005137438856328177,
+            "unit": "waves",
+            "value": 0.5137438856328177,
+            "within": true
+          }
+        ],
+        "sampling": {
+          "domain": "entrance",
+          "illumination": "uniform",
+          "innerRatio": 0,
+          "kind": "gaussDisk",
+          "normalization": "mean",
+          "phaseRad": 0.19634954084936207,
+          "rings": 3,
+          "spokes": 16,
+          "version": 1
+        },
+        "test": "mid.phaseShift",
+        "within": true
+      },
+      {
+        "baseRule": {
+          "domain": "entrance",
+          "illumination": "uniform",
+          "innerRatio": 0,
+          "kind": "gaussDisk",
+          "normalization": "mean",
+          "phaseRad": 0,
+          "rings": 3,
+          "spokes": 16,
+          "version": 1
+        },
+        "configurationId": "2",
+        "configurationKey": "mid",
+        "metrics": [
+          {
+            "absoluteDelta": 0.21066198697820226,
+            "base": 10.747361806140304,
+            "id": "config.mid.spotRmsUm",
+            "tolerance": 0.010747361806140304,
+            "unit": "um",
+            "value": 10.536699819162102,
+            "within": false
+          },
+          {
+            "absoluteDelta": 0.01904296875,
+            "base": 1,
+            "id": "config.mid.throughput",
+            "tolerance": 0.001,
+            "unit": "1",
+            "value": 0.98095703125,
+            "within": false
+          },
+          {
+            "absoluteDelta": 0.013809047677672381,
+            "base": 0.5137438856325219,
+            "id": "config.mid.waveRms",
+            "tolerance": 0.000513743885632522,
+            "unit": "waves",
+            "value": 0.49993483795484955,
+            "within": false
+          }
+        ],
+        "sampling": {
+          "count": 2048,
+          "domain": "entrance",
+          "innerRatio": 0,
+          "kind": "goldenAngleArea",
+          "phaseRad": 0
+        },
+        "test": "mid.independent",
+        "within": false
+      },
+      {
+        "baseRule": {
+          "domain": "entrance",
+          "illumination": "uniform",
+          "innerRatio": 0,
+          "kind": "gaussDisk",
+          "normalization": "mean",
+          "phaseRad": 0,
+          "rings": 3,
+          "spokes": 16,
+          "version": 1
+        },
+        "configurationId": "3",
+        "configurationKey": "tele",
+        "metrics": [
+          {
+            "absoluteDelta": 0.12649057936315522,
+            "base": 3.334377189643603,
+            "id": "config.tele.spotRmsUm",
+            "tolerance": 0.01,
+            "unit": "um",
+            "value": 3.2078866102804477,
+            "within": false
+          },
+          {
+            "absoluteDelta": 0,
+            "base": 1,
+            "id": "config.tele.throughput",
+            "tolerance": 0.001,
+            "unit": "1",
+            "value": 1,
+            "within": true
+          },
+          {
+            "absoluteDelta": 0.01875882597354739,
+            "base": 0.17860787143881457,
+            "id": "config.tele.waveRms",
+            "tolerance": 0.00017860787143881456,
+            "unit": "waves",
+            "value": 0.15984904546526718,
+            "within": false
+          }
+        ],
+        "sampling": {
+          "domain": "entrance",
+          "illumination": "uniform",
+          "innerRatio": 0,
+          "kind": "gaussDisk",
+          "normalization": "mean",
+          "phaseRad": 0,
+          "rings": 6,
+          "spokes": 32,
+          "version": 1
+        },
+        "test": "tele.double",
+        "within": false
+      },
+      {
+        "baseRule": {
+          "domain": "entrance",
+          "illumination": "uniform",
+          "innerRatio": 0,
+          "kind": "gaussDisk",
+          "normalization": "mean",
+          "phaseRad": 0,
+          "rings": 3,
+          "spokes": 16,
+          "version": 1
+        },
+        "configurationId": "3",
+        "configurationKey": "tele",
+        "metrics": [
+          {
+            "absoluteDelta": 1.708544417056146e-11,
+            "base": 3.334377189643603,
+            "id": "config.tele.spotRmsUm",
+            "tolerance": 0.01,
+            "unit": "um",
+            "value": 3.3343771896606884,
+            "within": true
+          },
+          {
+            "absoluteDelta": 0,
+            "base": 1,
+            "id": "config.tele.throughput",
+            "tolerance": 0.001,
+            "unit": "1",
+            "value": 1,
+            "within": true
+          },
+          {
+            "absoluteDelta": 3.146927163300006e-13,
+            "base": 0.17860787143881457,
+            "id": "config.tele.waveRms",
+            "tolerance": 0.00017860787143912928,
+            "unit": "waves",
+            "value": 0.17860787143912926,
+            "within": true
+          }
+        ],
+        "sampling": {
+          "domain": "entrance",
+          "illumination": "uniform",
+          "innerRatio": 0,
+          "kind": "gaussDisk",
+          "normalization": "mean",
+          "phaseRad": 0.19634954084936207,
+          "rings": 3,
+          "spokes": 16,
+          "version": 1
+        },
+        "test": "tele.phaseShift",
+        "within": true
+      },
+      {
+        "baseRule": {
+          "domain": "entrance",
+          "illumination": "uniform",
+          "innerRatio": 0,
+          "kind": "gaussDisk",
+          "normalization": "mean",
+          "phaseRad": 0,
+          "rings": 3,
+          "spokes": 16,
+          "version": 1
+        },
+        "configurationId": "3",
+        "configurationKey": "tele",
+        "metrics": [
+          {
+            "absoluteDelta": 0.23591443736689888,
+            "base": 3.334377189643603,
+            "id": "config.tele.spotRmsUm",
+            "tolerance": 0.01,
+            "unit": "um",
+            "value": 3.098462752276704,
+            "within": false
+          },
+          {
+            "absoluteDelta": 0.02197265625,
+            "base": 1,
+            "id": "config.tele.throughput",
+            "tolerance": 0.001,
+            "unit": "1",
+            "value": 0.97802734375,
+            "within": false
+          },
+          {
+            "absoluteDelta": 0.025129355293159378,
+            "base": 0.17860787143881457,
+            "id": "config.tele.waveRms",
+            "tolerance": 0.00017860787143881456,
+            "unit": "waves",
+            "value": 0.1534785161456552,
+            "within": false
+          }
+        ],
+        "sampling": {
+          "count": 2048,
+          "domain": "entrance",
+          "innerRatio": 0,
+          "kind": "goldenAngleArea",
+          "phaseRad": 0
+        },
+        "test": "tele.independent",
+        "within": false
+      }
+    ]
+  }
+}

@@ -21,6 +21,7 @@ test('published samples load sequentially, retain eight image heights and round-
     await menu.getByRole('button',{name:/^サンプル/}).click();
     if(!development) await expect(menu.getByRole('button',{name:/\.json$/})).toHaveCount(4);
     await menu.getByRole('button',{name,exact:true}).click();
+    await page.locator('dialog.win-mdi-prompt[open] button[type=submit]').click();
     await expect.poll(()=>page.evaluate(()=>window.loadSystemConfigurations()?.configurations?.length)).toBe(count);
     const fields=await page.evaluate(()=>{
       const w=window as any;
@@ -47,7 +48,7 @@ test('published samples load sequentially, retain eight image heights and round-
   expect(c.object).toEqual(c.fieldSets[0].rows);
   expect(await page.evaluate(model=>window.__loadAllDataObjectIntoApp(model,{filename:'round-trip.json'}),saved)).toBeTruthy();
   await bar.getByRole('button',{name:'表示',exact:true}).click();
-  await menu.getByRole('button',{name:'光学配置',exact:true}).click();
+  await menu.getByRole('button',{name:'光路図',exact:true}).click();
   const frame=(await (await page.locator('iframe[data-coopt-window="render"]').elementHandle())!.contentFrame())!;
   await frame.getByRole('button',{name:'Y-Z',exact:true}).click();
   const read=()=>frame.evaluate(()=>{
@@ -88,7 +89,7 @@ test('opening a file while the lens table mounts waits for its renderer', async 
   await page.waitForFunction(()=>window.getWASMSystem?.()?.isWASMReady && typeof window.__loadAllDataObjectIntoApp==='function');
   const nav=page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
   if(await nav.count()) await nav.first().click();
-  await page.locator('.win-tree-leaf').filter({hasText:/^設計意図$/}).click();
+  await page.locator('.win-tree-leaf').filter({hasText:/^光学系編集$/}).click();
   const lens=page.getByRole('region',{name:'レンズデータエディタ',exact:true});
   await expect(lens).toBeVisible();
   await page.getByRole('menubar').getByRole('button',{name:'ファイル',exact:true}).click();

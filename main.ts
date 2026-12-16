@@ -2245,7 +2245,11 @@ function fitCameraToOpticalSystem() {
         const systemLength = totalLength;
         
         // Y方向とZ方向の両方を考慮してカメラ距離を計算
-        const systemSize = Math.max(systemLength, maxY * 2);
+        // A finite off-axis source can be far outside the nominal object aperture.
+        const bounds = __coopt_calculateOpticalElementsBounds(scene, !scene.userData.showFiniteObject);
+        const objectExtent = scene.userData.showFiniteObject && bounds
+            ? Math.max(Math.abs(bounds.min.x), Math.abs(bounds.max.x), Math.abs(bounds.min.y), Math.abs(bounds.max.y)) : 0;
+        const systemSize = Math.max(systemLength, maxY * 2, objectExtent * 2);
         const cameraDistance = Math.max(systemSize * 1.5, 600); // 光学系のサイズの1.5倍またはmin 600
         
         
@@ -2266,7 +2270,7 @@ function fitCameraToOpticalSystem() {
         controls.update();
         
         // Orthographic framing depends on the frustum, not camera distance.
-        const bounds = __coopt_calculateOpticalElementsBounds(scene, true);
+        camera.far = Math.max(APP_CONFIG.CAMERA_CLIP_FAR, cameraDistance * 2);
         if (camera.isOrthographicCamera && renderer && bounds) {
             camera.updateMatrixWorld(true);
             const projected = bounds.clone().applyMatrix4(camera.matrixWorldInverse);
@@ -2313,8 +2317,10 @@ function calculateOpticalSystemZRange() {
         // 各面のZ座標とY方向の最大サイズを取得
         const zPositions = [];
         let maxY = 0;
+        const range = getScene?.()?.userData?.layoutSurfaceRange;
         
         surfaceOrigins.forEach((surfaceInfo, index) => {
+            if (range && (index < range.first || index > range.last)) return;
             if (surfaceInfo && surfaceInfo.origin) {
                 const z = surfaceInfo.origin.z;
                 if (isFinite(z)) {
@@ -2325,6 +2331,7 @@ function calculateOpticalSystemZRange() {
         
         // Y方向の最大サイズを計算（semidia から）
         opticalSystemRows.forEach((row, index) => {
+            if (range && (index < range.first || index > range.last)) return;
             const semidia = parseFloat(row.semidia);
             if (isFinite(semidia) && semidia > 0) {
                 maxY = Math.max(maxY, semidia);
@@ -3020,7 +3027,7 @@ function setCameraForYZCrossSection(options: CameraOptions = {}) {
         let effectiveMaxZ = maxZ;
         // Render view switching must not change the lens scale or position based
         // on which rays/labels happen to exist in the current scene.
-        const sceneBounds = options.fitOpticalSystemOnly === true
+        const sceneBounds = options.fitOpticalSystemOnly === true && !scene.userData.showFiniteObject
             ? null
             : __coopt_calculateOpticalElementsBounds(scene);
         if (Number.isFinite(Number(sceneBounds?.min?.z))) {
@@ -3123,7 +3130,8 @@ function setCameraForYZCrossSection(options: CameraOptions = {}) {
             }
         }
 
-        const cameraDistance = 300;
+        const cameraDistance = Math.max(300, 2 * Math.abs(sceneBounds?.min.x ?? 0), 2 * Math.abs(sceneBounds?.max.x ?? 0));
+        camera.far = Math.max(APP_CONFIG.CAMERA_CLIP_FAR, 2 * cameraDistance);
         const targetX = targetOverride ? targetOverride.x : 0;
         const targetY = targetOverride ? targetOverride.y : targetCenterY;
         const targetZ = targetOverride ? targetOverride.z : systemCenterZ;
@@ -3176,7 +3184,7 @@ function setCameraForXZCrossSection(options: CameraOptions = {}) {
 
         let effectiveMinZ = minZ;
         let effectiveMaxZ = maxZ;
-        const sceneBounds = options.fitOpticalSystemOnly === true
+        const sceneBounds = options.fitOpticalSystemOnly === true && !scene.userData.showFiniteObject
             ? null
             : __coopt_calculateOpticalElementsBounds(scene);
         if (Number.isFinite(Number(sceneBounds?.min?.z))) {
@@ -3275,7 +3283,8 @@ function setCameraForXZCrossSection(options: CameraOptions = {}) {
             }
         }
 
-        const cameraDistance = options.cameraDistance || 300;
+        const cameraDistance = options.cameraDistance || Math.max(300, 2 * Math.abs(sceneBounds?.min.y ?? 0), 2 * Math.abs(sceneBounds?.max.y ?? 0));
+        camera.far = Math.max(APP_CONFIG.CAMERA_CLIP_FAR, 2 * cameraDistance);
     const targetX = targetOverride ? targetOverride.x : targetCenterX;
         const targetY = targetOverride ? targetOverride.y : 0;
         const targetZ = targetOverride ? targetOverride.z : targetCenterZ;
@@ -4000,7 +4009,7 @@ function drawCrossBeamRays(tracedRays, targetScene, sectionAxis?: SectionAxis, p
     
     // 余計なパターン（円環・グリッド等）が混入した場合に備え、クロスビーム関連の光線だけに限定
     const allowedTypes = new Set([
-        'chief',
+        'chief', 'rim_reference',
         'left_marginal', 'right_marginal', 'upper_marginal', 'lower_marginal',
         'horizontal_cross', 'vertical_cross'
     ]);
@@ -4169,6 +4178,11 @@ function drawCrossBeamRays(tracedRays, targetScene, sectionAxis?: SectionAxis, p
         }
     });
     const displayPath = layoutEntrancePlanes(tracedRays, entranceZ);
+    // A coordinate break has a row but no ray vertex. Clip the display copy
+    // only after the complete trace, including refractions outside the view.
+    const range = scene.userData?.layoutSurfaceRange;
+    const start = range?.first ? (__cooptGetRayPathPointIndexForSurfaceIndex(rows, range.first - 1) ?? 0) + 1 : 0;
+    const end = range ? (__cooptGetRayPathPointIndexForSurfaceIndex(rows, range.last) ?? 0) + 1 : undefined;
     const batch = new LayoutRayBatch(scene, projectSectionRays ? sectionAxis : undefined);
     const primaryUm = Number(window.getPrimaryWavelength?.());
     try {
@@ -4276,7 +4290,9 @@ function drawCrossBeamRays(tracedRays, targetScene, sectionAxis?: SectionAxis, p
             // 光線の型に応じたobjectIdを構築
             // chief も Raynum>=2 のクロスビーム色に合わせて同一Object色へ寄せる
             let objectIdBase;
-            if (beamType === 'chief') {
+            if (beamType === 'rim') {
+                objectIdBase = `rim-reference-obj${normalizedColorSlot}`;
+            } else if (beamType === 'chief') {
                 objectIdBase = `chief-obj${normalizedColorSlot}`;
             } else if (beamType === 'horizontal') {
                 objectIdBase = `cross-horizontal-obj${normalizedColorSlot}`;
@@ -4289,7 +4305,10 @@ function drawCrossBeamRays(tracedRays, targetScene, sectionAxis?: SectionAxis, p
             // Projection affects only the uploaded vertices, never the traced hits.
             const wave = Number(rayData.wavelengthUm ?? rayData.wavelength ?? rayData.originalRay?.wavelengthUm ??
                 rayData.originalRay?.wavelength ?? primaryUm);
-            batch.add(objectIdBase, index, displayPath(rayData, rayPath),
+            const path = displayPath(rayData, rayPath);
+            const visible = range ? path.slice(start, end) : path;
+            if (visible.length < 2) return;
+            batch.add(objectIdBase, index, visible,
                 wave > 0 ? (wave > 100 ? wave / 1000 : wave) : undefined);
         });
         batch.flush();

@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>通過瞳の検証 ｜ co-opt</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#132d40;--dim:#465f71;--line:#cdd9df;--blue:#174e82;--paper:#f1f5f7;--green:#07604e;--rust:#97431e}
+body{margin:0;background:white;color:var(--ink);font:14px/1.6 "Yu Gothic UI","Meiryo",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1220px;margin:0 auto;padding:0 34px 52px}
+header{padding-top:24px}
+.top,.controls,.section-head,.filelinks,.choices{display:flex;flex-wrap:wrap;align-items:center}
+.top,.section-head{justify-content:space-between;gap:10px}
+.top{font-size:13px;padding-bottom:10px;border-bottom:2px solid var(--blue);letter-spacing:.035em;color:var(--dim)}
+.top b{color:var(--blue);font-size:16px}
+h1,h2,p,figure{margin:0}h1{font-size:clamp(23px,2.3vw,31px);font-weight:650;line-height:1.35;margin:20px 0 6px}
+h2{font-size:18px;font-weight:650}h2 small{font-size:13px;font-weight:500;color:var(--dim);padding-left:8px}
+.lede{font-size:15px;color:#2a4457;line-height:1.8;max-width:80ch}
+.matrix-link{margin:10px 0;color:var(--dim);font-size:13px}.matrix-link a{font-weight:600;font-size:14px}
+.controls{margin:18px 0 10px;gap:14px 26px}
+.choices{gap:0}
+.choices>span{margin-right:9px;font-size:13px;color:var(--dim)}
+button,a{touch-action:manipulation}
+a{color:var(--blue);text-underline-offset:3px}
+button{font:inherit;font-weight:550;color:#1f4667;background:white;border:1px solid #a4bacb;cursor:pointer;padding:5px 14px;min-height:34px}
+button+button{margin-left:-1px}
+button:first-of-type{border-radius:4px 0 0 4px}
+button:last-of-type{border-radius:0 4px 4px 0}
+button:hover{background:#edf4fa}
+button[aria-pressed=true]{background:var(--blue);color:white;border-color:var(--blue);z-index:1}
+:focus-visible{outline:3px solid #c25b0c;outline-offset:3px;z-index:2}
+.annotation{color:var(--dim);font-size:13px;line-height:1.65}
+#finding{font-weight:600;padding:9px 12px;background:#edf5fb;color:#153e62;border-left:3px solid var(--blue);margin-bottom:13px}
+.section-head{margin:19px 0 9px}
+.scroller{overflow:auto;border-top:1px solid #7391a5;border-bottom:1px solid #a3b7c4;scrollbar-width:thin}
+table{border-collapse:collapse;width:100%;font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
+th,td{text-align:right;border-bottom:1px solid #d9e2e8;padding:7px 10px}
+th{font-weight:600}thead th{background:var(--paper);color:#35536a;font-size:12px}
+thead tr:first-child th[colspan]{text-align:center;border-left:2px solid white}
+th:first-child,td:first-child{text-align:left}
+tr:last-child td,tbody tr:last-child th{border-bottom:0}
+thead small,tbody small{display:block;font-weight:400;color:var(--dim);font-size:12px}
+tbody tr[data-selected=true]{background:#edf6fc}
+tbody tr[data-selected=true]>:first-child{box-shadow:inset 3px 0 var(--blue)}
+tbody tr[data-selected=true] th{color:#0d477c}
+tbody tr:hover{background:#f3f8fb}
+tbody tr[data-case]{cursor:pointer}
+.ok{color:var(--green);font-weight:600}.warn{color:var(--rust)}.muted{color:var(--dim)}
+.scroller+p{margin:6px 0 0}
+.readout{display:grid;grid-template-columns: minmax(0,1.3fr) minmax(320px,1fr);align-items:center;gap:24px;padding:12px 0 10px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+svg{display:block;width:100%;height:auto;overflow:visible;font:12px "Yu Gothic UI","Meiryo",sans-serif}
+svg text{fill:#3c5668}figcaption{color:var(--dim);font-size:12px;line-height:1.6}
+dl{margin:0;display:grid;grid-template-columns:auto auto;gap:0 14px;font-size:13px}
+dt,dd{margin:0;padding:4px 0;border-bottom:1px solid #e0e8ec}
+dt{color:var(--dim)}dd{text-align:right}
+dl :nth-last-child(-n+2){border-bottom:0}
+#ref{font-size:13px;margin-bottom:8px}
+#series td{padding-top:6px;padding-bottom:6px}
+details{border-bottom:1px solid var(--line);padding:11px 0}
+summary{cursor:pointer;font-weight:600;padding:3px 0}
+details p,details li{margin:6px 0;font-size:13px;line-height:1.8;color:#354c5e}
+details ul{padding-left:22px;margin:5px 0}
+a:hover{text-decoration-thickness:2px}
+.filelinks{gap:8px 21px;margin-top:15px;font-size:13px}.filelinks b{font-weight:600}
+footer{margin-top:24px;padding-top:3px;border-top:2px solid var(--blue)}
+#file{overflow-wrap:anywhere;margin-top:12px}
+.mobile{display:none}
+@media(max-width:880px){main{padding:0 20px 36px}.readout{grid-template-columns:1fr;gap:9px}.mobile{display:inline}th:first-child{position:sticky;left:0;background:#f6f9fa;z-index:1}tr[data-selected=true] th:first-child{background:#edf6fc}td,th{padding:6px 8px}}
+@media(max-width:540px){main{padding:0 14px 34px}header{padding-top:14px}.top{font-size:11px}.top b{font-size:14px}h1{margin-top:14px}.lede{font-size:14px}.controls{gap:10px}.choices>span{font-size:12px;min-width:34px;margin-right:5px}button{font-size:13px;padding:6px 11px;min-height:38px}.section-head{margin-top:16px;gap:7px}#finding{font-size:13px}dl{font-size:12px;gap:0 7px}h2{font-size:17px}h2 small{padding-left:4px;font-size:12px}}
+@media print{@page{size:A4 landscape;margin:8mm}body{font-size:11px}main{padding:0}header{padding-top:0}h1{font-size:21px;margin-top:8px}.scroller{overflow:visible}td,th,thead th{padding:3px 5px;font-size:10px}.controls{margin:9px 0}.section-head{margin:11px 0 6px}.mobile,.choices button[aria-pressed=false],footer,details{display:none}.readout{grid-template-columns:45% 1fr;gap:18px}#finding{padding:4px 8px}button{padding:2px 6px;min-height:0}section,table,.readout{break-inside:avoid}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="top"><b>co-opt　/　08 検証</b><span>WO2023090050A1　推定ズーム設計</span></div>
+  <h1>通過瞳の境界と積分精度</h1>
+  <p class="lede">Z 28–400 mm の推定モデルを広角・中間・望遠で比較しました。固定点を置く従来の方法と、開口を通る範囲を先に求める方法で、スポット・波面の誤差と計算時間がどう変わるかを確認できます。</p>
+  <!--MATRIX_LINK-->
+  <div class="controls">
+    <div class="choices" role="group" aria-label="視野" id="field"><span>視野</span>
+      <button data-id="0" aria-pressed="true">軸上　Field 1</button><button data-id="1" aria-pressed="false">軸外　Field 2</button>
+    </div>
+    <div class="choices" role="group" aria-label="計算経路" id="backend"><span>時間</span>
+      <button data-id="native" aria-pressed="true">Native Rust</button><button data-id="wasm" aria-pressed="false">Rust-WASM</button>
+    </div>
+  </div>
+  <p id="finding" aria-live="polite"></p>
+</header>
+<section>
+  <div class="section-head"><h2>3構成の比較<small id="conditions"></small></h2><span class="annotation" id="setting"></span></div>
+  <div class="scroller" tabindex="0" role="region" aria-label="構成別の測定値と計算時間">
+    <table id="summary">
+      <thead>
+        <tr><th rowspan="2" scope="col">構成<small>焦点距離 mm / F値</small></th><th colspan="2" scope="colgroup">スポット RMS（µm）</th><th colspan="2" scope="colgroup">波面 RMS（λ）</th><th colspan="2" scope="colgroup">透過率（%）</th><th colspan="2" scope="colgroup">時間の中央値（ms）</th><th rowspan="2" scope="col">通過瞳<br>の判定</th></tr>
+        <tr><th>通過瞳</th><th>独立積分</th><th>通過瞳</th><th>独立積分</th><th>固定点</th><th>通過瞳</th><th>固定点</th><th>通過瞳</th></tr>
+      </thead><tbody id="totals"></tbody>
+    </table>
+  </div>
+  <p class="annotation"><span class="mobile">表は左右にスクロールできます。 </span>独立積分はOptilandの光線から通過境界を別途求めた値です。判定は丸め前のスポット・波面・透過率で行いました。</p>
+</section>
+<section>
+  <div class="section-head"><h2>方位ごとの通過境界<small id="plotSub"></small></h2>
+    <div class="choices" id="config" role="group" aria-label="構成"></div>
+  </div>
+  <div class="readout">
+    <figure><svg id="plot" role="img" aria-label="方位角に対する通過半径の減少率"></svg><figcaption id="plotCaption"></figcaption></figure>
+    <dl id="stats"></dl>
+  </div>
+</section>
+<section>
+  <div class="section-head"><h2>点数と誤差の関係<small id="selected"></small></h2>
+    <div class="choices" id="metric" role="group" aria-label="比較項目">
+      <button data-id="spotRmsUm" aria-pressed="true">スポット</button><button data-id="waveRms" aria-pressed="false">波面</button><button data-id="throughput" aria-pressed="false">透過率</button>
+    </div>
+  </div>
+  <p id="ref"></p>
+  <div class="scroller" tabindex="0" role="region" aria-label="積分精度と計算時間の詳細">
+    <table>
+      <thead><tr><th>方式</th><th>リング × 方位</th><th>変数</th><th>点数</th><th id="number"></th><th>差（計算 − 基準）</th><th>項目判定</th><th>中央値 ms</th><th>P95 ms</th><th>回数</th></tr></thead>
+      <tbody id="series"></tbody>
+    </table>
+  </div>
+  <p class="annotation">青い行は上の比較に使った条件です。誤差の符号は基準より大きい場合が正。時間の「—」は精度だけを測った条件です。透過率の詳細は0〜1の比で示します。</p>
+</section>
+<details open><summary>照合条件と精度の読み方</summary>
+  <ul>
+    <li>波長587.5618 nm、入射面 Z = −10 mm、像面固定。スポットは主光線が基準です。波面は検出面までの光路差を波長で割り、ピストンのみを除きました。推定モデルの計算値です。</li>
+    <li id="accuracy"></li>
+    <li id="gradient"></li>
+    <li>境界探索は16分割から開始しました。ごく細い遮蔽を見落とすことがあるため、他の設計では方位・リング・境界の分割数を変えて収束を確認してください。</li>
+  </ul>
+</details>
+<details><summary>計算経路と速度測定の範囲</summary>
+  <p id="system"></p>
+  <p>各条件を3ブロックに分け、実行順を入れ替えました。通常は各ブロックで予熱2回・測定7回、2,400点は予熱1回・測定3回です。P95は小さい順に並べた時間の95パーセンタイルです。</p>
+  <p>時間には処方のコンパイルと境界探索を含みます。ファイル入出力、プロセス起動、表示は除きました。Nativeは処理用の要求を読み込んだ後、WASMはNode.jsからのJSON変換を含めて測定したため、倍率は各経路の中で比較しています。</p>
+</details>
+<footer>
+  <div class="filelinks"><b>検証記録</b><a href="comparison.csv" download>全条件の比較 CSV</a><a href="gradients.csv" download>自動微分と中央差分 CSV</a><a href="transmitted-pupil.json" download>条件・境界・結果 JSON</a></div>
+  <!--LOCAL_LINKS-->
+  <p class="annotation" id="file"></p>
+</footer>
+</main>
+<script id="source" type="application/json">__DATA__</script>
+<script>
+'use strict';
+const data=JSON.parse(document.getElementById('source').textContent);
+const {common,groups}=data;
+const get=id=>document.getElementById(id);
+const set=(id,value)=>{get(id).textContent=value};
+const labels=['広角','中間','望遠'];
+const metrics={
+  spotRmsUm:['スポット RMS','µm'],waveRms:['波面 RMS','λ'],throughput:['透過率','比']
+};
+let group=0,index=0,backend='native',metric='spotRmsUm';
+const current=()=>groups[group];
+const target=c=>c.items.find(s=>s.key===current().target);
+const fixed=c=>c.items.find(s=>s.key===current().target.replace('transmitted','fixed'));
+const value=(x,n=8)=>x.toFixed(n);
+function sci(x){
+  if(x===0)return '0';
+  const [mantissa,power]=x.toExponential(3).split('e');
+  const sup={'-':'⁻','+':'','0':'⁰','1':'¹','2':'²','3':'³','4':'⁴','5':'⁵','6':'⁶','7':'⁷','8':'⁸','9':'⁹'};
+  return String(Number(mantissa))+'×10'+[...power].map(c=>sup[c]).join('');
+}
+const signed=x=>x>0?'+'+sci(x):sci(x).replace(/^-/, '−');
+const pct=(x,n=5)=>value(x*100,n);
+const joinRange=(a,b)=>a===b?a:a+' ～ '+b;
+function element(tag,text,cls){
+  const el=document.createElement(tag);
+  if(text!==undefined)el.textContent=text;
+  if(cls)el.className=cls;
+  return el;
+}
+const td=(text,cls)=>element('td',text,cls);
+function rowHead(text){
+  const e=element('th',text);
+  e.scope='row';
+  return e;
+}
+const verdict=ok=>td(ok?'範囲内':'範囲外',ok?'ok':'warn');
+function buttonGroup(id,choose){
+  get(id).addEventListener('click',ev=>{
+    const b=ev.target.closest('button');
+    if(!b)return;
+    choose(b.dataset.id);
+    draw();
+  });
+}
+function pressed(id,selection){
+  for(const b of get(id).querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.id===String(selection)));
+}
+labels.forEach((name,i)=>{
+  const b=element('button',name);
+  b.dataset.id=String(i);
+  get('config').append(b);
+});
+buttonGroup('field',v=>group=Number(v));
+buttonGroup('backend',v=>backend=v);
+buttonGroup('config',v=>index=Number(v));
+buttonGroup('metric',v=>metric=v);
+get('totals').addEventListener('click',e=>{
+  const row=e.target.closest('[data-case]');
+  if(!row)return;
+  index=Number(row.dataset.case);
+  draw();
+});
+function summary(g){
+  const table=get('totals');
+  table.replaceChildren();
+  const a=target(g.cases[0]);
+  const ratios=g.ratios[backend].map(r=>group?100/r-100:r);
+  const range=joinRange(...[Math.min(...ratios),Math.max(...ratios)].map(n=>value(n,1)));
+  const word=group?'計算時間は固定点より '+range+'% 増えました。':'固定点の '+range+' 倍の速さでした。';
+  const title=group?'軸外では方位ごとに境界を探索します。':'軸上では境界探索後に対称性を利用し、積分光線'+a.pointCount+'本のうち'+a.traced+'本を追跡します。';
+  const passed=g.cases.filter(c=>target(c).valid).length;
+  set('finding',passed+'構成で許容差内。'+title+word);
+  set('setting',a.rings+' × '+a.spokes+' 点　'+(group?'半径':'半径²')+'で求積　/　'+(backend==='native'?'Native Rust':'Rust-WASM'));
+  set('conditions','像高 '+value(g.cases[0].imageXYmm[1],group?6:0)+' mm　587.5618 nm');
+  g.cases.forEach((c,i)=>{
+    const item=target(c),old=fixed(c),m=item.metrics,ref=c.independent;
+    const tr=element('tr');
+    tr.dataset.case=String(i);
+    tr.dataset.selected=String(i===index);
+    const name=rowHead(labels[i]);
+    name.append(element('small',c.name.replace(/^.*?—\s*/,'').replace(' mm F/',' / F')));
+    tr.append(name,td(value(m.spotRmsUm)),td(value(ref.spotRmsUm),'muted'),
+      td(value(m.waveRms,9)),td(value(ref.waveRms,9),'muted'),
+      td(pct(old.metrics.throughput),'muted'),td(pct(m.throughput)),
+      td(value(old.clocks[backend].medianMs,2),'muted'),td(value(item.clocks[backend].medianMs,2)),
+      verdict(item.valid));
+    table.append(tr);
+  });
+}
+function graph(c){
+  const e=c.boundary,svg=get('plot');
+  svg.replaceChildren();
+  const w=Math.max(292,Math.round(svg.getBoundingClientRect().width));
+  const h=w<460?185:202;
+  svg.setAttribute('viewBox','0 0 '+w+' '+h);
+  function mark(tag,attrs={},text){
+    const m=document.createElementNS('http://www.w3.org/2000/svg',tag);
+    Object.entries(attrs).forEach(([k,v])=>m.setAttribute(k,String(v)));
+    if(text!==undefined)m.textContent=text;
+    svg.append(m);
+    return m;
+  }
+  const x0=40,x1=w-18,y0=32,y1=h-28;
+  const extent=Math.max(...groups.flatMap(g=>g.cases.flatMap(c=>c.boundary.intervals.map(s=>100*(1-s.rho[1])))));
+  const max=Math.max(1.5,1.5*Math.ceil(extent/1.5));
+  const X=t=>x0+(x1-x0)*t/360,Y=t=>y1-(y1-y0)*t/max;
+  const line=(x,y,x2,y2,stroke='#d3e0e8')=>mark('line',{x1:x,y1:y,x2,y2,stroke});
+  const label=(x,y,s,anchor='start')=>mark('text',{x,y,'text-anchor':anchor},s);
+  label(0,15,'指定半径からの減少率（%）');
+  label(x1,15,'方位角','end');
+  for(const deg of [0,90,180,270,360]){
+    line(X(deg),y0,X(deg),y1);
+    label(X(deg),y1+18,deg+'°','middle');
+  }
+  for(const v of [0,max/3,2*max/3,max]){
+    line(x0,Y(v),x1,Y(v),v===0?'#536e83':'#d8e2e8');
+    label(x0-8,Y(v)+4,value(v,1),'end');
+  }
+  const deg=rad=>((rad*180/Math.PI)%360+360)%360;
+  const points=e.intervals.map(s=>[deg(s.angleRad),100*(1-s.rho[1])]).sort((a,b)=>a[0]-b[0]);
+  const start=points[0],end=points[points.length-1];
+  const atZero=start[0]<1e-8?start[1]:start[1]+(end[1]-start[1])*start[0]/(start[0]+360-end[0]);
+  const knots=(e.rimAnglesRad||[]).map(a=>[deg(a),0]);
+  const seq=[[0,atZero],...[...points,...knots].sort((a,b)=>a[0]-b[0]),[360,atZero]];
+  const pathData=seq.map(([t,v],i)=>(i?'L':'M')+X(t)+' '+Y(v)).join(' ');
+  mark('path',{d:pathData+' L'+x1+' '+y1+' L'+x0+' '+y1+' Z',fill:'#cee6f4','fill-opacity':.68});
+  mark('path',{d:pathData,fill:'none',stroke:'#145e91','stroke-width':2});
+  for(const [t] of knots){
+    line(X(t),y0,X(t),y1,'#ae4e20').setAttribute('stroke-dasharray','4 3');
+  }
+  for(const [t,v] of points){
+    const dot=mark('circle',{cx:X(t),cy:Y(v),r:2.15,fill:'#0c5180',stroke:'white','stroke-width':.5});
+    const tip=document.createElementNS(svg.namespaceURI,'title');
+    tip.textContent=value(t,2)+'°　'+value(v,6)+'%';
+    dot.append(tip);
+  }
+  const fraction=pct(e.clearFraction,6);
+  svg.setAttribute('aria-label',labels[index]+'　'+(group?'軸外':'軸上')+'　通過面積率 '+fraction+'%。方位角と指定半径からの減少率');
+  set('plotSub',labels[index]+'　'+e.limitingSurfaceIds.join('・').toUpperCase());
+  const detail=e.rotationalSymmetry?'回転対称のため全方位で同じ値です。':'点は各方位での計算値です。線は表示用の補間です。';
+  set('plotCaption',detail+(knots.length?' 破線は外周の遮蔽が切り替わる角度です。':'')+' 縦軸は半径の減少率です。面積率とは異なります。');
+  const stats=get('stats'),a=target(c);
+  stats.replaceChildren();
+  for(const [k,v] of [
+    ['通過面積率',fraction+' %'],
+    ['入射瞳中心 Y',value(c.originMm[1],6)+' mm'],
+    ['指定半径',value(c.nominalRadiusMm,6)+' mm'],
+    ['通過外縁の半径',joinRange(...e.outerRangeMm.map(r=>value(r,6)))+' mm'],
+    ['境界探索',a.probes+' 回'],
+    ['積分光線の実追跡',a.traced+' / '+a.pointCount+' 本'],
+    [e.rotationalSymmetry?'回転で再利用':'鏡映で再利用',(a.mirrored+a.rotated)+' 点']
+  ])stats.append(element('dt',k),element('dd',v));
+}
+function details(c){
+  const body=get('series');
+  body.replaceChildren();
+  const [title,unit]=metrics[metric],tol=common.tolerances[metric];
+  set('selected',labels[index]+'　'+(group?'軸外':'軸上'));
+  set('number',title+'（'+unit+'）');
+  set('ref','独立積分　'+value(c.independent[metric],12)+' '+unit+'　　 絶対許容差　'+sci(tol)+' '+unit);
+  for(const s of c.items){
+    const time=s.clocks[backend],err=s.delta[metric],tr=element('tr');
+    tr.dataset.selected=String(s.key===current().target);
+    const valid=Math.abs(err)<=tol;
+    tr.append(rowHead(s.mode==='fixed'?'固定点':'通過瞳'),td(s.rings+' × '+s.spokes),
+      td(s.radialVariable==='radius'?'半径':'半径²'),td(s.pointCount.toLocaleString('ja-JP')),
+      td(value(s.metrics[metric],10)),td(signed(err),valid?'ok':''),verdict(valid),
+      td(time?value(time.medianMs,3):'—'),td(time?value(time.p95Ms,3):'—'),td(time?.trials??'—'));
+    body.append(tr);
+  }
+}
+function draw(){
+  for(const [id,v] of Object.entries({field:group,backend,config:index,metric}))pressed(id,v);
+  const g=current(),c=g.cases[index];
+  summary(g);
+  graph(c);
+  details(c);
+  set('accuracy','Optiland '+common.optiland+' で各面の交点を求め、別の境界探索とSimpson則で積分しました。処方と屈折率は両者で共通です。この視野の3構成での最大絶対差は、スポット '+sci(g.maxError.spotRmsUm)+' µm、波面 '+sci(g.maxError.waveRms)+' λ、透過率 '+sci(g.maxError.throughput)+' です。');
+  const a=g.gradient;
+  set('gradient','自動微分も中央差分と比較しました。この視野の '+a.metrics+' 項目すべてが、連続する2刻み以上で判定基準を満たしました。個別の刻みでは '+a.passed+' / '+a.tests+' 件が範囲内でした。');
+}
+set('file',common.model+'　/　SHA-256　'+common.documentSha256);
+set('system',common.machine.cpu+'、Windows x64、Node.js '+common.machine.node+'。いずれもCPUの1スレッド、FP64、値のみの計算です。主光線1本は別に追跡します。');
+draw();
+let previousWidth=0;
+new ResizeObserver(entries=>{
+  const width=entries[0].contentRect.width;
+  if(width!==previousWidth){
+    previousWidth=width;
+    graph(current().cases[index]);
+  }
+}).observe(get('plot').parentElement);
+</script>
+</body>
+</html>

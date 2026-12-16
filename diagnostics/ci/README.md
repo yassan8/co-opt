@@ -4,17 +4,18 @@
 
 | コマンド | 検証するもの |
 | --- | --- |
-| `npm --prefix tools/development run check` の後に `npm run verify:diagrams` | 生成したLikeC4をサーバーなし・オフラインで開き、全ビューの表題と描画を検査。自動化・優先順位・現在のCI・実装全体・PSF・計算経路の6図では、主要な工程の有無、矢印数の下限、1440×930の表示内に収まるかも確認。 |
+| `npm --prefix tools/development run check` の後に `npm run verify:diagrams` | 生成したLikeC4をサーバーなし・オフラインで開き、全ビューの表題と描画を検査。自動化・優先順位・現在のCI・実装全体・スマホ・自由曲面2図・評価・制約・FFT・PSF・計算経路の11図では、主要な工程の有無、矢印数の下限、1440×930の表示内に収まるかも確認。 |
 | `npm run verify:wasm-threads` | 任意の並列版の検査。標準のRust-WASMと別に共有メモリ版を作り、同一OPDでMTFの数値とRayonの実参加を照合。[準備と判定](../../documentation/architecture/execution-ui.md#並列版の追加試験)を参照。 |
 | `npm run verify:analysis -- --profile full` | 幾何光学、波面、PSF、MTF、結像、実行環境の総合試験。`CARGO_TARGET_DIR` 等を指定した場合、単独のRust計算核テストには配下の `co-opt-wasm-host-tests` を使い、Desktop依存関係の同名ライブラリの上書きを防ぐ。 |
 | `npm run verify:types` | TypeScriptの診断をファイル・番号・内容・件数で照合。新規エラーで停止。 |
 | `npm run verify:ci-tests` | 不合格・未実行・重複・欠落や同数の別エラーを検出する試験。 |
 | `npm run verify:optics` | 円形開口の理論MTF、保存設計の波面4条件とMTF 96値。 |
 | `npm run verify:optics -- --full` | 同じ波面4条件とMTF 3,616値。 |
-| `npm run build:pages` の後に `npm run verify:browser` | 生成したdistを専用ポート5288で起動し、実ブラウザーでMTF、Worker、最適化の別窓、計算経路を試験。解析一覧とシステムデータ、最適化、光学配置、ガラスマップの操作欄も幅320〜1024pxの5段階で確認。WindowsはEdge、他はPlaywright Chromium。 |
-| `npm run verify:local-api` | CLIのJSON・CSV、MCPの8操作、保存設計の数値一致、上書き拒否と読み取り範囲を検証。先に `npm run build:desktop-ui` を実行。 |
+| `npm run build:pages` の後に `npm run verify:browser` | 生成したdistを専用ポート5288で起動し、実ブラウザーでMTF、Worker、最適化の別窓、計算経路を試験。解析一覧と光学諸量、最適化、光路図、ガラスマップの操作欄も幅320〜1024pxの5段階で確認。WindowsはEdge、他はPlaywright Chromium。 |
+| `npm run verify:surface` | [自由曲面・瞳・設計感度](../../documentation/architecture/surface-pupil-ad.md)の旧設計の維持、WASM、保存・再読込、勾配、最適化とエラー。Rust単体、実ブラウザー、Desktop、外部光線の比較は別途実行。 |
+| `npm run verify:local-api` | CLIのJSON・CSV、MCPの9操作、保存設計の数値一致、上書き拒否と読み取り範囲を検証。先に `npm run build:desktop-ui` を実行。 |
 | `npm run verify:workspace-api` | 保存設計の17計算器とオフライン画面の全解析、KKT-SQPと連動半径、入力エラーを確認。起動済みサーバーは不要。 |
-| `npm run build:desktop-ui` の後に `npm run verify:offline` | PlaywrightのChromiumとWebKit（`npx playwright install chromium webkit`）でポート5289のDesktop画面の外部HTTP要求、読み込みエラー、MTFと波面RMSを検査。 |
+| `npm run build:desktop-ui` の後に `npm run verify:offline` | PlaywrightのChromiumとWebKit（`npx playwright install chromium webkit`）でポート5289のDesktop画面の外部HTTP要求、読み込みエラー、MTF、波面RMS、自由曲面の編集と保存・勾配を検査。 |
 | `npm run verify:desktop` | Windows x64とMac arm64のTauriで、非表示のWebViewとRust IPC、最適化、全解析の数値応答を検査。N-BK7、固定屈折率、ズーム広角端の複素瞳MTFをオフラインWebと照合する。CLIと同じ実行可能なブラウザーが必要。DesktopジョブではChromiumのヘッドレス版も用意する。 |
 | `npm run package:tools` の後に `npm run verify:package` | Windows x64とMac（Apple Silicon）でNode.js 24同梱ZIPを展開。空白と日本語を含むパスで起動し、CLI・MCPの応答と数値を再確認。Windowsの開発用検査ではPowerShell 7を使用する。 |
 | `npm run verify:analysis:integrated -- --profile full` | 光線追跡から画像シミュレーションまで28件。結果の漏れ・重複・不明な状態も失敗。 |

@@ -16,8 +16,7 @@ export function desktopSite() {
       transformIndexHtml: {
         order: 'pre',
         handler(html) {
-          return html.replace(/<!-- web-only:start -->[\s\S]*?<!-- web-only:end -->/g, '')
-            .replace('href="/co-opt/favicon.ico"', 'href="/favicon.ico"');
+          return html.replace(/<!-- web-only:start -->[\s\S]*?<!-- web-only:end -->/g, '');
         },
       },
       generateBundle() {

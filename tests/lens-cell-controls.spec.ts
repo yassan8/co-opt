@@ -109,7 +109,7 @@ test('V shortcut toggles only the focused editable LDE cell and respects typing,
   await page.evaluate(data=>window.__loadAllDataObjectIntoApp(data,{filename:'singlet.json'}),project);
   const nav=page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
   if(await nav.count()) await nav.first().click();
-  await page.locator('.win-tree-leaf').filter({hasText:/^設計意図$/}).click();
+  await page.locator('.win-tree-leaf').filter({hasText:/^光学系編集$/}).click();
   const lens=page.getByRole('region',{name:'レンズデータエディタ',exact:true});
   const cell=(name:string)=>lens.getByRole('gridcell',{name,exact:true});
   const material=cell('S1 媒質'),radius=cell('S1 曲率半径 (mm)');
@@ -215,7 +215,7 @@ for (const route of ['main','subsystem','mixed'] as const) test('catalog glass i
   const material=lens.getByRole('gridcell',{name:'S1 媒質',exact:true});
   const openNav=page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
   if(await openNav.count()) await openNav.first().click();
-  await page.locator('.win-tree-leaf').filter({hasText:/^設計意図$/}).click();
+  await page.locator('.win-tree-leaf').filter({hasText:/^光学系編集$/}).click();
   await material.dblclick({timeout:5000});
   const dialog=page.getByRole('dialog',{name:/セルの設定/});
   await expect(dialog.getByRole('radio')).toHaveCount(2);
@@ -286,7 +286,7 @@ test('LDE spacing and Undo update the visible surfaces and rays in each layout v
   await page.evaluate(data => window.__loadAllDataObjectIntoApp(data, { filename: 'singlet.json' }), project);
 
   await page.getByRole('menubar').getByRole('button', { name: '表示', exact: true }).click();
-  await page.getByRole('menu').getByRole('button', { name: '光学配置', exact: true }).click();
+  await page.getByRole('menu').getByRole('button', { name: '光路図', exact: true }).click();
   const layout = page.locator('iframe[data-coopt-window="render"]');
   const cell = page.locator('.di-lens-body table:visible tbody tr').nth(1).locator('[data-column="Thickness (mm)"]');
 
@@ -424,7 +424,7 @@ test('native cell controls round-trip through the two sheets and console and dri
   await cmd('LDE S THICKNESS FOCUS');
   await cmd('LDE SHOW');await expect(page.getByRole('log')).toContainText('S ← S1');
   await expect(page.getByRole('log')).toContainText('S FOCUS');
-  await open('設計意図');
+  await open('光学系編集');
   const lens=page.getByRole('region',{name:'レンズデータエディタ',exact:true});
   const radius=(r:number)=>lens.getByRole('gridcell',{name:'S'+r+' 曲率半径 (mm)',exact:true});
   await expect(radius(1)).toHaveAttribute('data-control','V');await expect(radius(2)).toHaveAttribute('data-control','S');
@@ -485,7 +485,7 @@ test('Save As keeps inactive requirements, shared variables, bounds and restart 
   await expect(frame.locator('.optimize-progress-settings-grid select').first()).toHaveValue('lm');
   await expect(frame.locator('.optimize-progress-settings-grid input[type=number]').first()).toHaveValue('3');
   await expect(frame.locator('.optimize-progress-details')).toContainText(/変数\s*3/);
-  await expect(frame.locator('.optimize-progress-details')).toContainText(/設計要件\s*2/);
+  await expect(frame.locator('.optimize-progress-details')).toContainText(/評価・制約\s*2/);
 });
 
 test('glass map limits filter every replacement, not the original lens or an unrelated surface',()=>{

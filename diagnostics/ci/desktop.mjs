@@ -1,3 +1,4 @@
+import {transportCases,compareResults} from '../surface-v1/transport-cases.mjs';
 import {compareRequirements} from './requirement-cases.mjs';
 import {compareMerit} from '../cross-tool/merit.mjs';
 import assert from 'node:assert/strict';
@@ -38,6 +39,13 @@ const probe = { ...inputs(), spotRequests, workspace:{...workspaceCases,mtfModel
   triplet: JSON.parse(readFileSync('Examples/Cooke Triplet Start.json', 'utf8')),
   iterations: full ? 10 : 2, grid: full ? 32 : 8, mac: process.platform === 'darwin',
 } };
+const surfaceFixture=name=>JSON.parse(readFileSync('tests/fixtures/surface-'+name+'.json','utf8'));
+probe.surfaces=transportCases(surfaceFixture('e1'),surfaceFixture('v1').groups.nurbs);
+// Freeze the independent WASM reference before compiling the WebView.
+// A local build can take several minutes; do not reread test cases afterwards.
+const surfaceReference=JSON.parse(execFileSync(process.execPath,['--import','tsx','diagnostics/surface-v1/replay.mjs'],
+  {maxBuffer:8*1024**2,encoding:'utf8',windowsHide:true}));
+assert.equal(surfaceReference.length,probe.surfaces.length);
 probe.workspace.stopped = await prepareWebPsfReferences(dir,probe.optimizer.triplet,workspaceCases.singlet,full);
 await build({
   stdin: {
@@ -91,8 +99,12 @@ assert.equal(child.status, 0, 'WebView process failed');
 const key = 'COOPT_DESKTOP_RESULT=';
 const results = child.stdout.split(/\r?\n/).filter(line => line.startsWith(key));
 assert.equal(results.length, 1, 'Expected one result from the bundled WebView');
-const { error, native, mtf, waves, optimizer, spots, profiles, workspace, requirements } = JSON.parse(results[0].slice(key.length));
+const { error, native, mtf, waves, optimizer, spots, profiles, workspace, requirements, surfaceResults } = JSON.parse(results[0].slice(key.length));
 assert.ok(!error, error);
+assert.equal(surfaceResults.length,probe.surfaces.length);
+console.log(JSON.stringify({surfaces:probe.surfaces.map(({name},i)=>({
+  name,...compareResults(surfaceResults[i],surfaceReference[i]),
+}))}));
 console.log(JSON.stringify({requirements:compareRequirements(requirements,true),optiland:compareMerit(requirements)}));
 assert.equal(profiles.length,full ? 81 : 6);
 assert.ok(profiles.every(p=>p.pass));
@@ -143,8 +155,10 @@ assert.ok(optimizer.profile.adJacobianCalls > 0, 'Cooke KKT-SQP did not consume 
 assert.ok(optimizer.profile.nativeSpotBatches > 0 && optimizer.profile.nativeRayonBatches > 0);
 if (full) {
   const {adSpotRows, fdSpotRows, adJacobianCalls, mixedJacobians} = optimizer.profile;
-  assert.ok(adSpotRows > 0 && fdSpotRows > 0 && mixedJacobians > 0);
-  assert.equal(adSpotRows + fdSpotRows, 24 * adJacobianCalls);
+  assert.equal(fdSpotRows, 0);
+  assert.equal(mixedJacobians, 0);
+  assert.equal(adSpotRows, 24 * adJacobianCalls);
+  assert.equal(optimizer.profile.adFallbacks, 0);
 }
 assert.ok(optimizer.profile.rayonWorkers >= 1 && optimizer.profile.rayonWorkers <= 8);
 assert.equal(optimizer.profile.workerSpotColumns, 0, 'Desktop unexpectedly ran spot FD jobs on Web workers');

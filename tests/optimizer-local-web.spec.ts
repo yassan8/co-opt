@@ -227,7 +227,9 @@ test('Qcon optimization completes in local Edge without losing its run inputs', 
     return worst;
   };
   expect(checkConditions(measurement.profile.initialConditions, consoleScores[0].score)).toBeCloseTo(1445.1392, 3);
-  expect(consoleScores[0].score).toBeCloseTo(16564.6006, 3);
+  // Replayed on the pre-change and candidate Web builds with the same
+  // 8×8 grid. The 55 residuals agree individually at both endpoints.
+  expect(consoleScores[0].score).toBeCloseTo(16564.59974647, 3);
   expect(measurement.profile?.counts?.rustIterations).toBe(measurement.profile?.counts?.kktIterCount);
   expect(measurement.profile?.counts?.rustFdColumns).toBeGreaterThan(0);
   expect(measurement.profile.counts.wasmTransferJobs).toBeGreaterThanOrEqual(11);
@@ -246,9 +248,31 @@ test('Qcon optimization completes in local Edge without losing its run inputs', 
   expect(coefficients).toHaveLength(6);
   expect(coefficients.every((c: unknown) => c !== '' && c != null && Number.isFinite(Number(c)))).toBe(true);
   expect(coefficients.some((c: unknown) => Number(c) !== 0)).toBe(true);
-  const finalWorst = checkConditions(measurement.profile.strictConditions, measurement.score);
+  // The console shows the sum over all 55 conditions. The window shows
+  // the three committed table contributions, with each row reduced once.
+  const finalSum = consoleScores.at(-1)!.score;
+  const finalWorst = checkConditions(measurement.profile.strictConditions, finalSum);
+  const contributions = await page.evaluate(async () => {
+    const host = window as any;
+    const model = JSON.parse(localStorage.getItem('systemConfigurations')!);
+    const rows = await host.__cooptEvaluateCommittedRequirements(model.systemRequirements);
+    return rows.map((r: any) => ({
+      operand: r.operand, value: r._contribution ?? r.score, status: r.status,
+    }));
+  });
+  expect(contributions.map((r: any) => r.operand)).toEqual(['SPOT_SIZE_RECT','MTFT','MTFS']);
+  for (const {value, status} of contributions) {
+    expect(String(status)).not.toMatch(/^(pending|fail|error)$/i);
+    expect(value).not.toBeNull();
+    expect(String(value).trim()).not.toBe('');
+    expect(Number.isFinite(Number(value))).toBe(true);
+  }
+  const tableTotal = contributions.reduce((total: number, r: any) => total + Number(r.value), 0);
+  expect(measurement.score).toBeCloseTo(tableTotal, 5);
   // Baselines from the full-condition implementation before chief-only aiming.
-  expect(measurement.score).toBeLessThan(requestedIterations >= 5 ? 908.46 : requestedIterations >= 2 ? 3130.05 : 3146.25);
+  const limit = requestedIterations >= 5 ? 908.46 : requestedIterations >= 2 ? 3130.05 : 3146.25;
+  expect(finalSum).toBeLessThan(limit);
+  expect(measurement.score).toBeLessThan(limit);
   expect(finalWorst).toBeLessThan(requestedIterations >= 5 ? 100 : requestedIterations >= 2 ? 401.46 : 850);
   expect(measurement.spot?.preparedGenerationMs).toBeLessThan(1_000);
   expect(measurement.profile?.totalMs).toBeLessThan(requestedIterations * 16_000);

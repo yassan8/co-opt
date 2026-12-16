@@ -1,0 +1,324 @@
+{
+  "optiland": "0.6.3",
+  "numpy": "2.3.5",
+  "systems": [
+    {
+      "design": "WO2023090050A1-1",
+      "configurationId": "1",
+      "requestSha256": "0aafd1de1f02bf7180b53a2a39e98c464870c147f85c976347d68eb6420a7b18",
+      "wavelengthNm": 587.5618000000001,
+      "radiusMm": 3.504004854368932,
+      "domain": "entrance",
+      "metrics": [
+        "spotRmsUm",
+        "waveRms"
+      ],
+      "coopt": [
+        10.155182438552655,
+        0.6506305694216092
+      ],
+      "externalTraceReduced": [
+        10.155182438531673,
+        0.6506305694467057
+      ],
+      "maxSurfaceXYZmm": 5.610789610699385e-14,
+      "maxImageXYmm": 5.727363028285026e-14,
+      "passed": 48,
+      "blocked": 0,
+      "variable": "s1.base.c",
+      "ad": [
+        66789.46071945516,
+        2893.114516755362
+      ],
+      "defaultIntersectionTolerance": {
+        "tol": 0.000001,
+        "metrics": [
+          10.155205231487367,
+          0.6500390418215863
+        ],
+        "maxSurfaceXYZmm": 7.232499541487414e-7,
+        "maxImageXYmm": 5.6224763428369684e-8
+      },
+      "comparisonTolerance": 1e-12,
+      "maxSagResidualMm": [
+        {
+          "surfaceId": "s6",
+          "externalDefault": 2.2370993946196904e-14,
+          "externalTight": 2.2370993946196904e-14,
+          "coopt": 1.6861512186494565e-15
+        },
+        {
+          "surfaceId": "s18",
+          "externalDefault": 7.262382643175025e-7,
+          "externalTight": 6.0923488476305465e-15,
+          "coopt": 6.3352101342672995e-15
+        },
+        {
+          "surfaceId": "s36",
+          "externalDefault": 6.764586869569249e-7,
+          "externalTight": 3.977027041024428e-14,
+          "coopt": 1.2564602136500014e-14
+        }
+      ],
+      "curvatureScale": 0.0001,
+      "steps": [
+        {
+          "relativeStep": 0.001,
+          "central": [
+            66789.46012769415,
+            2893.1145677452137
+          ],
+          "passed": [
+            true,
+            true
+          ]
+        },
+        {
+          "relativeStep": 0.0001,
+          "central": [
+            66789.46345850534,
+            2893.1154142042283
+          ],
+          "passed": [
+            true,
+            true
+          ]
+        },
+        {
+          "relativeStep": 0.00001,
+          "central": [
+            66789.48744642809,
+            2893.1141625720966
+          ],
+          "passed": [
+            true,
+            true
+          ]
+        },
+        {
+          "relativeStep": 0.000001,
+          "central": [
+            66789.44526328224,
+            2892.9762574403385
+          ],
+          "passed": [
+            true,
+            false
+          ]
+        }
+      ]
+    },
+    {
+      "design": "WO2023090050A1-2",
+      "configurationId": "2",
+      "requestSha256": "3e9fcc9c193d02103541251c7076fbd4cb62ab762b49de07f5169c8f3e3b18fb",
+      "wavelengthNm": 587.5618000000001,
+      "radiusMm": 7.843059701492536,
+      "domain": "entrance",
+      "metrics": [
+        "spotRmsUm",
+        "waveRms"
+      ],
+      "coopt": [
+        10.747361806140304,
+        0.5137438856325219
+      ],
+      "externalTraceReduced": [
+        10.747361806161294,
+        0.5137438857584797
+      ],
+      "maxSurfaceXYZmm": 1.7053025658242404e-13,
+      "maxImageXYmm": 5.3214377349064534e-14,
+      "passed": 48,
+      "blocked": 0,
+      "variable": "s1.base.c",
+      "ad": [
+        536838.5139990504,
+        14319.391763504616
+      ],
+      "defaultIntersectionTolerance": {
+        "tol": 0.000001,
+        "metrics": [
+          10.747365232598879,
+          0.5136994008923894
+        ],
+        "maxSurfaceXYZmm": 1.1008921774191549e-7,
+        "maxImageXYmm": 7.69881901285796e-9
+      },
+      "comparisonTolerance": 1e-12,
+      "maxSagResidualMm": [
+        {
+          "surfaceId": "s6",
+          "externalDefault": 1.8263723866596138e-12,
+          "externalTight": 1.0517975379542577e-13,
+          "coopt": 5.4817261840867104e-15
+        },
+        {
+          "surfaceId": "s18",
+          "externalDefault": 1.1029859127084651e-7,
+          "externalTight": 9.345345677869155e-14,
+          "coopt": 6.0233935894604684e-15
+        },
+        {
+          "surfaceId": "s36",
+          "externalDefault": 1.5313444956532862e-13,
+          "externalTight": 1.665091675651098e-13,
+          "coopt": 1.211530875622202e-14
+        }
+      ],
+      "curvatureScale": 0.0001,
+      "steps": [
+        {
+          "relativeStep": 0.001,
+          "central": [
+            536838.0795503923,
+            14319.390998847046
+          ],
+          "passed": [
+            true,
+            true
+          ]
+        },
+        {
+          "relativeStep": 0.0001,
+          "central": [
+            536838.5077475501,
+            14319.390160888457
+          ],
+          "passed": [
+            true,
+            true
+          ]
+        },
+        {
+          "relativeStep": 0.00001,
+          "central": [
+            536838.5085260385,
+            14319.373360993646
+          ],
+          "passed": [
+            true,
+            true
+          ]
+        },
+        {
+          "relativeStep": 0.000001,
+          "central": [
+            536838.5573234491,
+            14319.30644002488
+          ],
+          "passed": [
+            true,
+            true
+          ]
+        }
+      ]
+    },
+    {
+      "design": "WO2023090050A1-3",
+      "configurationId": "3",
+      "requestSha256": "ff252e0749ca59f123bc317c82189fb281509d7e37c9c7bcab0ef2b593da53c9",
+      "wavelengthNm": 587.5618000000001,
+      "radiusMm": 23.53768203883495,
+      "domain": "entrance",
+      "metrics": [
+        "spotRmsUm",
+        "waveRms"
+      ],
+      "coopt": [
+        3.334377189643603,
+        0.17860787143881457
+      ],
+      "externalTraceReduced": [
+        3.3343771896483245,
+        0.17860787159292096
+      ],
+      "maxSurfaceXYZmm": 9.663381206337363e-13,
+      "maxImageXYmm": 1.4079709620418157e-13,
+      "passed": 48,
+      "blocked": 0,
+      "variable": "s1.base.c",
+      "ad": [
+        5718924.124713863,
+        121079.06191832742
+      ],
+      "defaultIntersectionTolerance": {
+        "tol": 0.000001,
+        "metrics": [
+          3.3344143531216934,
+          0.17828487004417937
+        ],
+        "maxSurfaceXYZmm": 7.2661239869376e-7,
+        "maxImageXYmm": 7.410382742850663e-8
+      },
+      "comparisonTolerance": 1e-12,
+      "maxSagResidualMm": [
+        {
+          "surfaceId": "s6",
+          "externalDefault": 7.480392971714878e-10,
+          "externalTight": 2.7408630920433552e-14,
+          "coopt": 5.245803791353865e-15
+        },
+        {
+          "surfaceId": "s18",
+          "externalDefault": 7.295216505956437e-7,
+          "externalTight": 9.72712362046213e-13,
+          "coopt": 1.2378986724570495e-14
+        },
+        {
+          "surfaceId": "s36",
+          "externalDefault": 4.329703262584417e-12,
+          "externalTight": 2.4293761446969597e-13,
+          "coopt": 1.387084891391055e-14
+        }
+      ],
+      "curvatureScale": 0.0001,
+      "steps": [
+        {
+          "relativeStep": 0.001,
+          "central": [
+            5700490.7948179245,
+            121003.49656447115
+          ],
+          "passed": [
+            false,
+            false
+          ]
+        },
+        {
+          "relativeStep": 0.0001,
+          "central": [
+            5718744.27079555,
+            121078.31002296649
+          ],
+          "passed": [
+            false,
+            true
+          ]
+        },
+        {
+          "relativeStep": 0.00001,
+          "central": [
+            5718922.341910071,
+            121079.05752928305
+          ],
+          "passed": [
+            true,
+            true
+          ]
+        },
+        {
+          "relativeStep": 0.000001,
+          "central": [
+            5718924.220021737,
+            121078.99442670433
+          ],
+          "passed": [
+            true,
+            true
+          ]
+        }
+      ]
+    }
+  ]
+}

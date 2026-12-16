@@ -1,0 +1,799 @@
+//! Legacy spot operands keep their exact centre, ring/grid positions and
+//! equal ray weights. The versioned tracer supplies the real intercepts.
+//! This internal adapter does not change any saved quadrature settings.
+use super::{
+    aim::{Layout, Solver},
+    design::{invalid, solve, Book, Output, Problem, Tape},
+    forward::Dual as D,
+    issue,
+    train::{System, TraceTarget},
+    weighted::{reduce, Hit, Reference},
+    Result,
+};
+use serde_json::{json, Value};
+
+pub(super) fn evaluate(v: &Value) -> Result<Value> {
+    let count = v["rayCount"]
+        .as_u64()
+        .filter(|&n| (1..=1_048_576).contains(&n))
+        .ok_or_else(|| invalid("Invalid spot ray count"))? as usize;
+    let mut book = Book::default();
+    let mut sys = System::read(&mut book, v)?;
+    if sys.rule.transmitted() || sys.rule.inner_ratio != 0. || !sys.illumination.is_empty() {
+        return Err(issue(
+            "UNSUPPORTED_SAMPLING",
+            "Choose a clear reference disk for the legacy spot pattern",
+        ));
+    }
+    let target = v
+        .get("targetFace")
+        .map(|q| {
+            q.as_u64()
+                .filter(|&i| i < sys.faces.len() as u64)
+                .map(|i| i as usize)
+                .ok_or_else(|| invalid("Invalid target surface"))
+        })
+        .transpose()?;
+    let x = book.values::<0>();
+    // A conventional spot requests no UVs or surface events. Compile
+    // inactive, exactly zero terms out of this local trace only. The Book
+    // and the stored prescription continue to describe the original shape.
+    if v["gradient"]["mode"] != "finiteDifferenceCheck" {
+        if let Some(stop) = &sys.stop {
+            for face in sys.faces.iter_mut().take(stop.at) {
+                let (Some(_), Some(ap)) = (&face.aim_reference, &face.aperture) else {
+                    continue;
+                };
+                let prefix = format!("{}.", face.shape.id);
+                let active = v["gradient"]["variables"].as_array().is_some_and(|ids| {
+                    ids.iter()
+                        .filter_map(|id| id.as_str()?.strip_prefix(&prefix))
+                        .any(|id| {
+                            !id.starts_with("base.")
+                                && !id.starts_with("pose.")
+                                && !matches!(id, "gap" | "nOut" | "transmission")
+                        })
+                });
+                if !active && super::shadow::zero_departure(&face.shape, ap, &x) {
+                    face.shape = face.aim_reference.take().unwrap().base;
+                }
+            }
+        }
+    }
+    let radius = x[sys.radius].x;
+    let offsets = match v["pattern"].as_str() {
+        Some("annular") => {
+            let rings = v["ringCount"]
+                .as_u64()
+                .filter(|&n| (1..=64).contains(&n))
+                .ok_or_else(|| invalid("Invalid ring count"))? as usize;
+            super::super::generate_annular_offsets_flat(count, radius, rings)
+        }
+        Some("grid") => super::super::generate_centered_grid_offsets_flat(count, radius),
+        _ => return Err(invalid("Unknown spot pattern")),
+    };
+    // Cross terms require every selected column in the same AD replay.
+    // Longer lists and directional derivatives keep the scalar RMS model.
+    let normal_columns =
+        if v["rayNormal"].as_bool() == Some(true) && v["gradient"]["direction"].is_null() {
+            v["gradient"]["variables"].as_array().map_or(0, Vec::len)
+        } else {
+            0
+        };
+    let problem = Spot {
+        normal_columns,
+        sys,
+        target,
+        offsets,
+        radius,
+    };
+    if v["gradient"].is_null() {
+        return Ok(problem.run(&x, &mut Tape::values())?.meta);
+    }
+    solve(&book, &problem, v)
+}
+
+struct Spot {
+    sys: System,
+    target: Option<usize>,
+    offsets: Vec<f64>,
+    radius: f64,
+    normal_columns: usize,
+}
+
+// Lower triangle of J^T J for the two *signed* spot coordinates per
+// transmitted ray. Offsets are in micrometres relative to the moving chief.
+// The chief itself counts in the RMS denominator, as in weighted::reduce.
+fn spot_normal<const N: usize>(
+    hits: &[Hit<N>],
+    reference: [D<N>; 2],
+    passed: usize,
+    cols: usize,
+) -> Option<Vec<f64>> {
+    if cols == 0 || cols > N || passed < 2 {
+        return None;
+    }
+    let mut out = vec![0.; cols * (cols + 1) / 2];
+    for [x, y] in hits.iter().filter_map(|hit| hit.xy) {
+        let dx = x - reference[0];
+        let dy = y - reference[1];
+        let mut k = 0;
+        for i in 0..cols {
+            for j in 0..=i {
+                out[k] += dx.d[i] * dx.d[j] + dy.d[i] * dy.d[j];
+                k += 1;
+            }
+        }
+    }
+    for v in &mut out {
+        *v *= 1e6 / passed as f64;
+    }
+    out.iter().all(|v| v.is_finite()).then_some(out)
+}
+
+impl Problem for Spot {
+    fn run<const N: usize>(&self, x: &[D<N>], tape: &mut Tape) -> Result<Output<N>> {
+        let sys = &self.sys;
+        let target = self.target;
+        let offsets = &self.offsets;
+        let radius = self.radius;
+        let work = x.iter().map(|a| D::<4>::constant(a.x)).collect::<Vec<_>>();
+        let layout = Layout::new(sys, x);
+        let mut solver = Solver::new(sys, &work);
+        let direction = solver.field(&layout, tape)?;
+        let mut hits = Vec::with_capacity(offsets.len() / 2);
+        let mut singular = None;
+        let mut max_radius: f64 = 0.;
+        let mut chief = None;
+        let mut intercepts = vec![];
+        for (id, uv) in offsets.chunks_exact(2).enumerate() {
+            // The rim follows the physical stop. Keep the original rounded
+            // offsets at the nominal point, and differentiate their scale.
+            let xy =
+                [uv[0], uv[1]].map(|u| D::constant(u) + (x[sys.radius] - radius) * (u / radius));
+            // The square grid can include points outside the stop. They cannot
+            // transmit, so do not solve an extrapolated surface at those targets.
+            let p = if sys.stop.is_some() && uv[0].hypot(uv[1]) > radius * (1. + 8. * f64::EPSILON)
+            {
+                None
+            } else {
+                let path = solver
+                    .launch(&layout, direction, xy, tape)
+                    .and_then(|ray| {
+                        sys.follow(
+                            x,
+                            tape,
+                            &layout.f,
+                            layout.det,
+                            ray,
+                            false,
+                            false,
+                            Some(TraceTarget::Spot(target)),
+                            None,
+                        )
+                    })
+                    .map_err(|e| e.at("rayId", id))?;
+                if singular.is_none() {
+                    singular = path.singular;
+                }
+                path.xy
+            };
+            if id == 0 {
+                if p.is_none() {
+                    return Err(issue("REFERENCE_UNAVAILABLE", "Chief ray blocked").at("rayId", id));
+                }
+                chief = p;
+            }
+            if let (Some([a, b]), Some([cx, cy])) = (p, chief) {
+                max_radius = max_radius.max((a.x - cx.x).hypot(b.x - cy.x));
+            }
+            if sys.details {
+                intercepts.push(json!({"id":id,"offsetMm":uv,"xyMm":p.map(|q|q.map(|a|a.x))}));
+            }
+            // The centre is one of the requested, unweighted rays. The reference
+            // is the same physical hit and must not be inserted a second time.
+            hits.push(Hit {
+                id,
+                xy: p,
+                input: D::constant(1.),
+                transmission: D::constant(1.),
+            });
+        }
+        let metrics = reduce(&hits, Reference::Chief, chief)?;
+        let mut m = metrics.details();
+        m["diameterUm"] = json!(2000. * max_radius);
+        m["pointCount"] = json!(hits.len());
+        m["aiming"] = solver.report.meta();
+        if sys.details {
+            m["intercepts"] = json!(intercepts);
+        }
+        let mut out = Output::new(m);
+        if singular.is_none() && metrics.rms.x > 0. {
+            out.normal = spot_normal(
+                &hits,
+                metrics.reference,
+                metrics.passed,
+                self.normal_columns,
+            );
+        }
+        out.active = format!("{:016x}", metrics.mask);
+        out.add("spotRmsUm", metrics.rms, "µm");
+        if let Some(err) = singular {
+            out.flag(err);
+        }
+        Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::surface_v1::{shape::tests::close, train::tests::e1};
+    fn plate() -> Value {
+        let mut v = e1();
+        v["op"] = json!("spotRequirement");
+        // The base in this fixture is a plane. Drop the inherited E1
+        // gradient with respect to the curvature of the original conic.
+        v.as_object_mut().unwrap().remove("gradient");
+        v["surfaces"][0] = json!({"surfaceId":"S1","shape":{"version":1,"kind":"graph","base":{"kind":"plane"}},"interaction":"pass","aperture":{"outerRadiusMm":4.}});
+        v["pupilRule"]["domain"] = json!("stop");
+        v["stopSurfaceId"] = json!("S1");
+        v["pattern"] = json!("annular");
+        v["ringCount"] = json!(2);
+        v["rayCount"] = json!(9);
+        v["returnRays"] = json!(true);
+        v
+    }
+    // A bounded S1 has the same clear disk as the reference plane. The
+    // outer ring aims at real stop coordinates in the shadow of S1.
+    fn bounded_stop() -> Value {
+        let mut v = plate();
+        v["surfaces"][0]["aperture"]["outerRadiusMm"] = json!(2.5);
+        v["surfaces"][0]["gapMm"] = json!(5.);
+        v["surfaces"][0]["shape"]["base"] = json!({"kind":"conic","c":0.,"k":0.});
+        v["surfaces"].as_array_mut().unwrap().push(json!({
+            "surfaceId":"S2","interaction":"pass","aperture":{"outerRadiusMm":4.},
+            "shape":{"version":1,"kind":"graph","base":{"kind":"plane"}}
+        }));
+        v["stopSurfaceId"] = json!("S2");
+        v
+    }
+
+    #[test]
+    fn bounded_stop_preserves_every_sample_and_clear_intercept() {
+        let mut v = bounded_stop();
+        let flat = evaluate(&v).unwrap();
+        assert_eq!(
+            (flat["passed"].as_u64(), flat["blocked"].as_u64()),
+            (Some(5), Some(4))
+        );
+        for term in [
+            json!({"kind":"zernikeRMS","L":2.5,"terms":[{"n":2,"m":0,"a":0.}]}),
+            json!({"kind":"chebyshev","Lx":2.5,"Ly":2.5,"terms":[{"i":2,"j":1,"a":0.}]}),
+            json!({"kind":"qcon","L":2.5,"terms":[{"n":0,"a":0.}]}),
+            json!({"kind":"qbfs","L":2.5,"terms":[{"n":0,"a":0.}]}),
+            json!({"kind":"q2d","L":2.5,"terms":[{"n":0,"m":1,"component":"cos","a":0.}]}),
+            json!({"kind":"nurbsHeight","degreeU":1,"degreeV":1,"U":[0,0,1,1],"V":[0,0,1,1],
+                "xmin":-2.5,"xmax":2.5,"ymin":-2.5,"ymax":2.5,"points":[[[0,1],[0,1]],[[0,1],[0,1]]]}),
+            json!({"version":1,"kind":"nurbsPatch","degreeU":1,"degreeV":1,"orientation":1,
+                "U":[0,0,1,1],"V":[0,0,1,1],
+                "points":[[[-2.5,-2.5,0,1],[2.5,-2.5,0,1]],[[-2.5,2.5,0,1],[2.5,2.5,0,1]]]}),
+        ] {
+            let mut q = v.clone();
+            let shape = &mut q["surfaces"][0]["shape"];
+            if term["kind"] == "nurbsPatch" {
+                *shape = term;
+            } else {
+                shape["deformations"] = json!([term]);
+                shape["deformations"][0]["id"] = json!("d1");
+            }
+            let answer = evaluate(&q).unwrap();
+            assert_eq!(answer["pointCount"], 9);
+            assert_eq!(answer["passed"], 5);
+            assert_eq!(answer["blocked"], 4);
+            close(
+                &answer["spotRmsUm"],
+                flat["spotRmsUm"].as_f64().unwrap(),
+                1e-9,
+            );
+            for i in 0..9 {
+                let xy = &answer["intercepts"][i]["xyMm"];
+                let expected = &flat["intercepts"][i]["xyMm"];
+                assert_eq!(xy.is_null(), expected.is_null());
+                if !xy.is_null() {
+                    for j in 0..2 {
+                        close(&xy[j], expected[j].as_f64().unwrap(), 1e-11);
+                    }
+                }
+            }
+            // Requesting a chart parameter must exercise the complete
+            // bounded intersection and tape even at a zero departure.
+            q["gradient"] = json!({"mode":"adRequired","variables":["S1.outerRadius"]});
+            let full = evaluate(&q).unwrap();
+            assert_eq!(full["passed"], answer["passed"]);
+            assert_eq!(full["activeSetId"], answer["activeSetId"]);
+            close(
+                &full["spotRmsUm"],
+                flat["spotRmsUm"].as_f64().unwrap(),
+                1e-9,
+            );
+            q.as_object_mut().unwrap().remove("gradient");
+            // A missing surface in the CLEAR aperture is an actual error.
+            q["surfaces"][0]["aperture"]["outerRadiusMm"] = json!(5.);
+            assert_eq!(evaluate(&q).unwrap_err().code, "AIM_FAILED");
+        }
+        v["surfaces"][0]["aperture"]["centerMm"] = json!([0., 1.5]);
+        v["surfaces"][0]["shape"]["deformations"] =
+            json!([{"id":"d1","kind":"zernikeRMS","L":1.,"terms":[{"n":2,"m":0,"a":0.}]}]);
+        assert_eq!(evaluate(&v).unwrap_err().code, "AIM_FAILED");
+    }
+
+    // The first untraceable sample in this off-axis Cooke start used to
+    // be #996. The equivalent XY polynomial is independent of the chart.
+    #[test]
+    fn cooke_annular_shadow_at_ray_996() {
+        let radius = 4.534241601217275;
+        let bk7 = 1.5223762897312285;
+        let rows = [
+            (-0.008, 5., 9., bk7),
+            (-1. / 52., 5., 9., 1.),
+            (-1. / 24., 3.5, 8., 1.6320778636348956),
+            (1. / 21., 2.6, 8., 1.),
+            (0., 2.6, radius, 1.),
+            (1. / 50., 5., 8., bk7),
+            (-1. / 19., 49., 8., 1.),
+        ];
+        compare_chebyshev(
+            cooke_request(rows, 15.452142857, 486.1327),
+            0.003,
+            996,
+            1017,
+        );
+    }
+
+    // An AL-GN difference probe near the clear rim has a real intercept
+    // within the rectangular chart. Dropping the departure there used to
+    // make the stop equation jump as ray 902 crossed the circular rim.
+    #[test]
+    fn cooke_chebyshev_continuity_at_ray_902() {
+        let bk7 = 1.5223762897312285;
+        let rows = [
+            (0.0413313443844902, 4.895056238868649, 9., bk7),
+            (-0.01354176839430956, 3.4929366724762874, 9., 1.),
+            (
+                -0.02911854104291656,
+                2.4959070675283432,
+                8.,
+                1.6320778636348956,
+            ),
+            (0.03316886602721772, 1.8055059029442477, 8., 1.),
+            (0., 1.804057481729714, 4.479755660617736, 1.),
+            (0.0138274930565326, 4.700024991508117, 8., bk7),
+            (-0.04276681900956629, 43.49928917234292, 8., 1.),
+        ];
+        compare_chebyshev(
+            cooke_request(rows, 18.542571429, 486.1327),
+            0.0039609375,
+            902,
+            985,
+        );
+    }
+
+    #[test]
+    fn stop_equation_retains_the_slope_across_the_chart_edge() {
+        let bk7 = 1.5168000345005885;
+        let rows = [
+            (0.04088602360587342, 4.894831403289182, 9., bk7),
+            (-0.013541767872964683, 3.4922254655847187, 9., 1.),
+            (
+                -0.029118495427278377,
+                2.4958554760115326,
+                8.,
+                1.6200531373031555,
+            ),
+            (0.03316869909949953, 1.8056652350598708, 8., 1.),
+            (0., 1.804296101301617, 4.479921969183839, 1.),
+            (0.013827498563447798, 4.700107295438007, 8., bk7),
+            (-0.042767457694932634, 43.49898919960975, 8., 1.),
+        ];
+        let lens = cooke_request(rows, 18.542571429, 587.5618);
+        compare_chebyshev(lens, 0.004546875000000001, 891, 986);
+    }
+
+    #[test]
+    fn qcon_shadow_matches_the_radial_fourth_power() {
+        let radius = 4.534241601217275;
+        let bk7 = 1.5223762897312285;
+        let rows = [
+            (1. / 32., 5., 9., bk7),
+            (-1. / 52., 5., 9., 1.),
+            (-1. / 24., 3.5, 8., 1.6320778636348956),
+            (1. / 21., 2.6, 8., 1.),
+            (0., 2.6, radius, 1.),
+            (1. / 50., 5., 8., bk7),
+            (-1. / 19., 49., 8., 1.),
+        ];
+        let lens = cooke_request(rows, 18.542571429, 486.1327);
+        let bounded = json!({"id":"d1","kind":"qcon","L":9.,"terms":[{"n":0,"a":0.003}]});
+        let polynomial =
+            json!({"id":"d1","kind":"radial","terms":[{"p":4,"a":0.003/9_f64.powi(4)}]});
+        compare_cooke_spot(lens, bounded, polynomial, 675, 855);
+    }
+
+    #[test]
+    fn rim_disk_normalization_matches_the_unbounded_defocus_polynomial() {
+        // The projected S1 rim has r=L=9. Its computed normalized r² can
+        // occasionally exceed one by a few ulps while aiming at the stop.
+        let bk7 = 1.5223762897312285;
+        let rows = [
+            (1. / 32., 5., 9., bk7),
+            (-1. / 52., 5., 9., 1.),
+            (-1. / 24., 3.5, 8., 1.6320778636348956),
+            (1. / 21., 2.6, 8., 1.),
+            (0., 2.6, 4.534241601217275, 1.),
+            (1. / 50., 5., 8., bk7),
+            (-1. / 19., 49., 8., 1.),
+        ];
+        let v = cooke_request(rows, 21.633, 486.1327);
+        let a = 0.003 * 3_f64.sqrt();
+        let disk = json!({"id":"d1","kind":"zernikeRMS","L":9.,
+            "terms":[{"n":2,"m":0,"a":0.003}]});
+        let xy = json!({"id":"d1","kind":"xy","Lx":9.,"Ly":9.,
+            "terms":[{"i":2,"j":0,"a":2.*a},{"i":0,"j":2,"a":2.*a},{"i":0,"j":0,"a":-a}]});
+        compare_cooke_spot(v, disk, xy, 689, 713);
+    }
+
+    #[test]
+    fn rim_enclosure_converges_for_a_nearly_tangent_q2d_shadow() {
+        // This SQP candidate needs more than eight interval contractions
+        // to prove that ray 575 misses the first clear aperture. Compare to
+        // the same m=1,n=0 graph with its chart radius and amplitude doubled.
+        let bk7 = 1.5223762897312285;
+        let rows = [
+            (0.049999994720752346, 5.999999854304438, 9., bk7),
+            (-0.013451028697881773, 2.7083189609785925, 9., 1.),
+            (
+                -0.03961981467973866,
+                3.499999969791175,
+                8.,
+                1.6320778636348956,
+            ),
+            (0.04752601522212772, 2.599999960229982, 8., 1.),
+            (0., 1.0873464352198277, 4.423005753263784, 1.),
+            (0.01956836645660707, 3.40002081632344, 8., bk7),
+            (-0.05263148032035457, 40.97162809865959, 8., 1.),
+        ];
+        let v = cooke_request(rows, 21.633, 486.1327);
+        let q = |scale: f64| {
+            json!({"id":"d1","kind":"q2d","L":9.*scale,
+            "terms":[{"n":0,"m":1,"component":"cos","a":-0.0001706943783190359*scale}]})
+        };
+        compare_cooke_spot(v, q(1.), q(2.), 575, 835);
+    }
+
+    // With 40 iterations the spherical S1 solution gives a caustic in the
+    // extrapolated stop map. Rays 995..=1001 have crossed the first rim
+    // long before the fold. Direct sphere intersections and Snell refraction
+    // give 760 clear rays. The reference derivative uses centred differences
+    // of the same 760 intercepts at steps 2e-7 and 1e-7 inverse mm.
+    #[test]
+    fn outer_stop_fold_requires_a_real_aperture_miss() {
+        let bk7 = 1.5223762897312285;
+        let rows = [
+            (0.04958837354307738, 5.9999718677743985, 9., bk7),
+            (-0.011665997210605428, 3.2801680377205695, 9., 1.),
+            (
+                -0.03740660083896902,
+                3.496219050890974,
+                8.,
+                1.6320778636348956,
+            ),
+            (0.04163754106048563, 2.599997140931162, 8., 1.),
+            (0., 1.4367799828250067, 4.289539151251437, 1.),
+            (0.015653288995337352, 3.4000000053022146, 8., bk7),
+            (-0.050307594242832064, 39.38902936142828, 8., 1.),
+        ];
+        let mut v = cooke_request(rows, 21.633, 486.1327);
+        let plain = evaluate(&v).unwrap();
+        assert_eq!(plain["passed"], 760);
+        assert_eq!(plain["blocked"], 264);
+        assert_eq!(plain["failed"], 0);
+        for id in 995..=1001 {
+            assert!(plain["intercepts"][id]["xyMm"].is_null());
+        }
+        close(&plain["spotRmsUm"], 49.53966728091566, 1e-7);
+        v["gradient"] = json!({"mode":"adRequired","variables":["S1.base.c"]});
+        let ad = evaluate(&v).unwrap();
+        assert_eq!(ad["activeSetId"], plain["activeSetId"]);
+        close(&ad["rows"][0]["derivatives"][0], 81195.771, 0.002);
+        // Removing the physical obstruction must not turn a true aiming
+        // failure into a vignetted or transmitted sample.
+        for i in 0..4 {
+            v["surfaces"][i]["aperture"]["outerRadiusMm"] = json!(16.);
+        }
+        assert_eq!(evaluate(&v).unwrap_err().code, "AIM_FAILED");
+    }
+
+    fn cooke_request(rows: [(f64, f64, f64, f64); 7], field: f64, wavelength: f64) -> Value {
+        let mut v = plate();
+        let radius = rows[4].2;
+        v["pupilRadiusMm"] = json!(radius);
+        v["wavelengthNm"] = json!(wavelength);
+        v["originZMm"] = json!(-10.);
+        v["field"] = json!({"kind":"imageHeight","xyMm":[0.,field]});
+        v["stopSurfaceId"] = json!("S5");
+        v["rayCount"] = json!(1024);
+        v["ringCount"] = json!(10);
+        v["detectorZMm"] = json!(0.);
+        v["surfaces"]=Value::Array(rows.iter().enumerate().map(|(i,&(c,g,r,n))| {
+            let mut f=json!({"surfaceId":format!("S{}",i+1),"gapMm":g,"aperture":{"outerRadiusMm":r},
+                "interaction":"pass","shape":{"kind":"graph","version":1,"base":{"kind":"conic","c":c,"k":0.}}});
+            if i!=4 {f["interaction"]=json!("refract");f["nOut"]=json!(n);}
+            f
+        }).collect());
+        v
+    }
+
+    fn compare_chebyshev(v: Value, a: f64, shadow: usize, passed: usize) {
+        let bounded = json!({"id":"d1","kind":"chebyshev",
+            "Lx":9.,"Ly":9.,"terms":[{"i":2,"j":1,"a":a}]});
+        // T2(u)T1(v) = (2u^2-1)v. No finite rectangular chart for XY.
+        let polynomial = json!({"id":"d1","kind":"xy",
+            "Lx":9.,"Ly":9.,"terms":[{"i":2,"j":1,"a":2.*a},{"i":0,"j":1,"a":-a}]});
+        compare_cooke_spot(v, bounded, polynomial, shadow, passed);
+    }
+
+    fn compare_cooke_spot(
+        mut v: Value,
+        bounded: Value,
+        polynomial: Value,
+        shadow: usize,
+        passed: usize,
+    ) {
+        v["surfaces"][0]["shape"]["deformations"] = json!([bounded]);
+        let r = evaluate(&v).unwrap();
+        v["gradient"] = json!({"mode":"adRequired","variables":["S1.base.c"]});
+        let ad = evaluate(&v).unwrap();
+        v["surfaces"][0]["shape"]["deformations"] = json!([polynomial]);
+        let reference = evaluate(&v).unwrap();
+        assert_eq!(r["pointCount"], 1024);
+        assert_eq!(r["passed"], passed);
+        assert_eq!(r["blocked"], 1024 - passed);
+        assert_eq!(r["failed"], 0);
+        assert_eq!(r["intercepts"][shadow]["id"], shadow);
+        assert!(r["intercepts"][shadow]["xyMm"].is_null());
+        assert_eq!(ad["activeSetId"], reference["activeSetId"]);
+        close(
+            &ad["rows"][0]["derivatives"][0],
+            reference["rows"][0]["derivatives"][0].as_f64().unwrap(),
+            1e-6,
+        );
+        assert_eq!(r["activeSetId"], reference["activeSetId"]);
+        close(
+            &r["spotRmsUm"],
+            reference["spotRmsUm"].as_f64().unwrap(),
+            1e-7,
+        );
+    }
+
+    #[test]
+    fn bounded_stop_nonzero_sag_and_derivative_replay() {
+        let mut v = bounded_stop();
+        v["surfaces"][0]["interaction"] = json!("refract");
+        v["surfaces"][0]["nOut"] = json!(1.5);
+        v["surfaces"][0]["shape"]["deformations"] = json!([{
+            "id":"d1","kind":"zernikeRMS","L":3.,"terms":[{"n":2,"m":0,"a":0.002}]
+        }]);
+        v["field"] = json!({"kind":"imageHeight","xyMm":[0.05,0.4]});
+        let r = evaluate(&v).unwrap();
+        assert_eq!(r["blocked"], 4);
+        crate::surface_v1::shape::tests::check_gradients(
+            &mut v,
+            [
+                "S1.base.c",
+                "S1.d1.zernikeRMS.2.0",
+                "S1.gap",
+                "pupil.radius",
+            ]
+            .map(str::to_owned)
+            .to_vec(),
+            vec![0.01, 0.01, 1., 1.],
+            &["spotRmsUm"],
+        );
+    }
+
+    #[test]
+    fn annular_includes_centre_and_all_rim_hits() {
+        let mut v = plate();
+        let r = evaluate(&v).unwrap();
+        assert_eq!(r["passed"], 9);
+        assert_eq!(r["blocked"], 0);
+        close(
+            &r["spotRmsUm"],
+            (4_f64 * (4. + 16.) / 9.).sqrt() * 1000.,
+            1e-9,
+        );
+        close(&r["diameterUm"], 8000., 1e-9);
+        v["pattern"] = json!("grid");
+        let grid = evaluate(&v).unwrap();
+        assert_eq!(grid["passed"], 5);
+        assert_eq!(grid["blocked"], 4);
+        close(&grid["spotRmsUm"], (64_f64 / 5.).sqrt() * 1000., 1e-9);
+    }
+    #[test]
+    fn exterior_crossing_before_stop_blocks_only_proven_misses() {
+        // The extension of the concave entrance face crosses the previous
+        // plane outside the glass. The physical aperture (r=2.1) remains
+        // downstream. Equal indices make all physical intercepts analytic.
+        let mut v = plate();
+        v["surfaces"][0]["aperture"]["outerRadiusMm"] = json!(5.);
+        v["surfaces"][0]["gapMm"] = json!(0.8);
+        v["surfaces"].as_array_mut().unwrap().extend([
+            json!({"surfaceId":"edge","shape":{"version":1,"kind":"graph",
+                "base":{"kind":"conic","c":-0.2,"k":0.}},"nOut":1.,"interaction":"refract",
+                "aperture":{"outerRadiusMm":2.1},"gapMm":2.}),
+            json!({"surfaceId":"stop","shape":{"version":1,"kind":"graph","base":{"kind":"plane"}},
+                "interaction":"pass","aperture":{"outerRadiusMm":4.}}),
+        ]);
+        v["stopSurfaceId"] = json!("stop");
+        v["pattern"] = json!("grid");
+        v["rayCount"] = json!(25);
+        let a = evaluate(&v).unwrap();
+        assert_eq!(a["passed"], 5);
+        assert_eq!(a["blocked"], 20);
+        close(&a["spotRmsUm"], 1000. * (16_f64 / 5.).sqrt(), 1e-9);
+        // Keep clear samples away from the physical rim for differentiation.
+        v["gradient"] = json!({"mode":"adRequired","variables":["pupil.radius"]});
+        let ad = evaluate(&v).unwrap();
+        close(&ad["rows"][0]["derivatives"][0], 1000. / 5_f64.sqrt(), 1e-8);
+        // No extension inside the aperture or when a trace range was requested.
+        v["surfaces"][1]["aperture"]["outerRadiusMm"] = json!(4.1);
+        assert_eq!(evaluate(&v).unwrap_err().code, "AIM_FAILED");
+        v["surfaces"][1]["aperture"]["outerRadiusMm"] = json!(2.1);
+        v["surfaces"][1]["range"] = json!([0., 10.]);
+        assert_eq!(evaluate(&v).unwrap_err().code, "AIM_FAILED");
+    }
+    #[test]
+    fn physical_clips_and_failed_solves_are_distinct() {
+        let mut v = plate();
+        v["surfaces"].as_array_mut().unwrap().push(json!({"surfaceId":"S2","shape":{"version":1,"kind":"graph","base":{"kind":"plane"}},"pose":{"originMm":[0,0,10]},"interaction":"pass","aperture":{"outerRadiusMm":3.}}));
+        let r = evaluate(&v).unwrap();
+        assert_eq!(r["passed"], 5);
+        assert_eq!(r["blocked"], 4);
+        close(&r["spotRmsUm"], (16_f64 / 5.).sqrt() * 1000., 1e-9);
+        v["targetFace"] = json!(0);
+        assert_eq!(evaluate(&v).unwrap()["passed"], 9);
+        v["surfaces"][0]["aperture"]["innerRadiusMm"] = json!(1.);
+        assert_eq!(evaluate(&v).unwrap_err().code, "REFERENCE_UNAVAILABLE");
+        v["rayCount"] = json!(0);
+        assert_eq!(evaluate(&v).unwrap_err().code, "INVALID_SHAPE");
+    }
+    fn example_with_xy() -> Value {
+        let mut v = plate();
+        v["surfaces"][0]["interaction"] = json!("refract");
+        v["surfaces"][0]["nOut"] = json!(1.5);
+        v["surfaces"][0]["aperture"]["outerRadiusMm"] = json!(6.);
+        v["surfaces"][0]["shape"]["base"] = json!({"kind":"conic","c":0.025,"k":0.});
+        v["surfaces"][0]["shape"]["deformations"] =
+            json!([{"id":"d1","kind":"xy","Lx":4.,"Ly":4.,"terms":[{"i":2,"j":1,"a":0.02}]}]);
+        v["surfaces"][0]["gapMm"] = json!(5.);
+        v["surfaces"].as_array_mut().unwrap().push(json!({"surfaceId":"S2","shape":{"version":1,"kind":"graph","base":{"kind":"plane"}},"interaction":"pass","aperture":{"outerRadiusMm":4.5}}));
+        v["stopSurfaceId"] = json!("S2");
+        v["field"] = json!({"kind":"imageHeight","xyMm":[0.0,1.0]});
+        v["rayCount"] = json!(41);
+        v["ringCount"] = json!(5);
+        v
+    }
+    #[test]
+    fn normal_uses_signed_ray_offsets_and_replays_only_complete_ad_columns() {
+        for pattern in ["annular", "grid"] {
+            let mut v = example_with_xy();
+            v["pattern"] = json!(pattern);
+            let paths = [
+                "/surfaces/0/shape/base/c",
+                "/surfaces/0/gapMm",
+                "/pupilRadiusMm",
+                "/surfaces/0/shape/deformations/0/terms/0/a",
+            ];
+            let names = ["S1.base.c", "S1.gap", "pupil.radius", "S1.d1.xy.2.1"];
+            let mut ad = v.clone();
+            ad["gradient"] = json!({"mode":"adRequired","variables":names});
+            let baseline = evaluate(&ad).unwrap();
+            assert!(baseline.get("rayNormal").is_none());
+            ad["rayNormal"] = json!(true);
+            let r = evaluate(&ad).unwrap();
+            let normal = r["rayNormal"].as_array().unwrap();
+            assert_eq!(normal.len(), 10);
+            assert_eq!(r["rows"], baseline["rows"]);
+            assert_eq!(r["intercepts"], baseline["intercepts"]);
+            let points = |result: &Value| {
+                let rays = result["intercepts"].as_array().unwrap();
+                let mut offsets = vec![];
+                for (i, hit) in rays.iter().enumerate() {
+                    let xy = &hit["xyMm"];
+                    assert_eq!(xy.is_null(), r["intercepts"][i]["xyMm"].is_null());
+                    if !xy.is_null() {
+                        for k in 0..2 {
+                            offsets.push(
+                                1000.
+                                    * (xy[k].as_f64().unwrap()
+                                        - rays[0]["xyMm"][k].as_f64().unwrap()),
+                            );
+                        }
+                    }
+                }
+                offsets
+            };
+            let mut derivatives = vec![];
+            for (path, h) in paths.iter().zip([1e-6, 1e-4, 1e-4, 1e-6]) {
+                let sample = |delta: f64| {
+                    let mut q = v.clone();
+                    *q.pointer_mut(path).unwrap() =
+                        json!(v.pointer(path).unwrap().as_f64().unwrap() + delta);
+                    points(&evaluate(&q).unwrap())
+                };
+                let diff: Vec<f64> = sample(h)
+                    .iter()
+                    .zip(sample(-h))
+                    .map(|(p, m)| (p - m) / (2. * h))
+                    .collect();
+                derivatives.push(diff);
+            }
+            let passed = r["passed"].as_f64().unwrap();
+            assert_eq!(derivatives[0].len(), 2 * passed as usize);
+            let mut k = 0;
+            for i in 0..4 {
+                for j in 0..=i {
+                    let expected = derivatives[i]
+                        .iter()
+                        .zip(&derivatives[j])
+                        .map(|(a, b)| a * b)
+                        .sum::<f64>()
+                        / passed;
+                    let value = normal[k].as_f64().unwrap();
+                    assert!(
+                        (value - expected).abs() < 2e-6 * expected.abs().max(1.),
+                        "{pattern} [{i},{j}] {value} vs {expected}"
+                    );
+                    k += 1;
+                }
+            }
+            ad["gradient"]["direction"] = json!([1., 0., 0., 1.]);
+            assert!(evaluate(&ad).unwrap().get("rayNormal").is_none());
+            ad["gradient"] = json!({"mode":"adRequired","variables":[names[3]]});
+            let single = evaluate(&ad).unwrap();
+            close(&single["rayNormal"][0], normal[9].as_f64().unwrap(), 1e-7);
+        }
+    }
+    #[test]
+    fn follows_reaimed_image_height_and_moving_stop() {
+        let mut v = example_with_xy();
+        for pattern in ["annular", "grid"] {
+            v["pattern"] = json!(pattern);
+            crate::surface_v1::shape::tests::check_gradients(
+                &mut v,
+                ["S1.base.c", "S1.gap", "pupil.radius", "S1.d1.xy.2.1"]
+                    .map(str::to_owned)
+                    .to_vec(),
+                vec![0.01, 1., 1., 0.01],
+                &["spotRmsUm"],
+            );
+        }
+    }
+    #[test]
+    fn xy_deformation_reaches_the_spot_image() {
+        let mut v = plate();
+        v["surfaces"][0]["interaction"] = json!("refract");
+        v["surfaces"][0]["nOut"] = json!(1.5);
+        let flat = evaluate(&v).unwrap();
+        v["surfaces"][0]["shape"]["deformations"] =
+            json!([{"id":"d1","kind":"xy","Lx":4.,"Ly":4.,"terms":[{"i":2,"j":1,"a":0.02}]}]);
+        let xy = evaluate(&v).unwrap();
+        assert_eq!(xy["passed"], 9);
+        assert_ne!(flat["spotRmsUm"], xy["spotRmsUm"]);
+        assert_ne!(flat["intercepts"][1]["xyMm"], xy["intercepts"][1]["xyMm"]);
+        v["pupilRule"]["rings"] = json!(12);
+        v["pupilRule"]["spokes"] = json!(80);
+        assert_eq!(xy, evaluate(&v).unwrap());
+    }
+}

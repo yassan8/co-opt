@@ -1,3 +1,4 @@
+import { storageGetItem, storageSetItem } from '../utils/local-storage-gateway.ts';
 // Typed window reference to avoid TypeScript 'as any' syntax in compiled output
 declare global {
   interface Window {
@@ -16,7 +17,7 @@ const STORAGE_KEY = 'meritFunctionData';
 export function loadTableData(): MeritRow[] {
   try {
     if (typeof localStorage === 'undefined' || !localStorage) return [];
-    const json = localStorage.getItem(STORAGE_KEY);
+    const json = storageGetItem(STORAGE_KEY);
     if (!json) return [];
     const parsed = JSON.parse(json);
     return Array.isArray(parsed) ? parsed : [];
@@ -29,7 +30,7 @@ export function saveTableData(rows: MeritRow[]): void {
   try {
     if (typeof localStorage === 'undefined' || !localStorage) return;
     if (!Array.isArray(rows)) return;
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(rows));
+    storageSetItem(STORAGE_KEY, JSON.stringify(rows));
   } catch {
     // ignore
   }
@@ -40,7 +41,7 @@ export function saveTableData(rows: MeritRow[]): void {
 export function tryLoadPersistedTableData(): MeritRow[] | null {
   try {
     if (typeof localStorage === 'undefined' || !localStorage) return null;
-    const json = localStorage.getItem(STORAGE_KEY);
+    const json = storageGetItem(STORAGE_KEY);
     if (!json) return null;
     const parsed = JSON.parse(json);
     return Array.isArray(parsed) ? parsed : null;

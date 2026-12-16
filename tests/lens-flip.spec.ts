@@ -77,7 +77,7 @@ async function openLde(page: Page, project: unknown) {
   await page.evaluate(data=>(window as any).__loadAllDataObjectIntoApp(data),project);
   const nav=page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
   if(await nav.isVisible()) await nav.click();
-  await page.locator('.win-tree-leaf').filter({hasText:/^設計意図$/}).click();
+  await page.locator('.win-tree-leaf').filter({hasText:/^光学系編集$/}).click();
   return page.getByRole('region',{name:'レンズデータエディタ',exact:true});
 }
 

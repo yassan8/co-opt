@@ -1,3 +1,4 @@
+import { PupilAnalysisMode } from './SurfaceSession';
 import { AnalysisRunButton } from './AnalysisRunButton';
 import { AnalysisOptions } from './AnalysisOptions';
 import { ExecutionPanel } from './ExecutionPanel';
@@ -12,6 +13,7 @@ import { primaryTraceRows } from '../../data/optical-subsystems';
 import { uiText } from '../shared/ui-language';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getRustRayTracingWasmSync, preloadRustRayTracingWasm } from '../../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts';
+import { newShape } from '../analysis/surface-contract.mjs';
 import { generateSurfaceOptions } from '../../evaluation/spot-diagram.ts';
 import { AnalysisGridSamplingField } from './AnalysisGridSamplingField';
 import { AnalysisRayCountField } from './AnalysisRayCountField';
@@ -462,7 +464,7 @@ async function renderNativeSpotDiagram(options: {
 }): Promise<void> {
   const { containerElement, nativeRunner, host, surfaceIndex, rayCount, ringCount, pattern, onProgress } = options;
   const objectRows = getObjectRowsFromHost(host);
-  onProgress({ percent: 25, message: 'Computing Spot Diagram (Native Rust)...' });
+  onProgress({ percent: 25, message: 'Computing Spot Diagram...' });
   const result = await Promise.resolve(nativeRunner({
     surfaceIndex,
     rayCount,
@@ -699,6 +701,7 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
             });
             nativeRendered = true;
           } catch (nativeError) {
+            if (getOpticalRowsFromHost(nativeRunner.host).some(newShape)) throw nativeError;
             console.warn('[Spot Diagram] Native path failed; falling back to Rust-WASM.', nativeError);
           }
         }
@@ -903,6 +906,7 @@ export function BasicAnalysisPage({ type }: { type: BasicAnalysisType }) {
           </label>}
           {type === 'spot-diagram' ? (
             <>
+              <PupilAnalysisMode/>
               <label className="analysis-window-field"><span>{uiText("Surf")}</span>
                 <select value={surfaceId} onChange={(event) => setSurfaceId(event.target.value)} aria-label={uiText("Surf")}>
                   {!surfaceOptions.length ? <option value="">{uiText("Select Surf")}</option> : null}

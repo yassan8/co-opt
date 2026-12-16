@@ -2,10 +2,12 @@ import { useSyncExternalStore } from 'react';
 import { flipLensRange } from '../../data/lens-flip';
 import { uiText } from '../shared/ui-language';
 import { publishOpticalLayout } from './publish-optical-layout';
+import { getRenderImageSemidiaWarning, readRenderSurfaceSemidiaMm } from './image-aperture';
+import { mdiMessage } from './EditorDialog';
 import { Command } from '../../core/undo-history';
 import { editConfigurationLensValue, invalidateLensRequirements, lensValue, lensValueState, resolveLensTarget, surfaceIdentity, type LensField, type LensScope, type LensTarget, type LensValue } from '../../data/configuration-lens-values';
 import { canControl, cellControl, resolvePickups, setCellControl, type CellControl } from '../../data/lens-cell-controls';
-import { opticalSubsystems, primaryTraceRows, scanInputSignature } from '../../data/optical-subsystems';
+import { opticalSubsystems, primaryPrescriptionRows, primaryTraceRows, scanInputSignature } from '../../data/optical-subsystems';
 import { loadSystemConfigurations, saveSystemConfigurations, type Configuration, type SystemConfiguration } from '../../data/table-configuration';
 import { activateConfiguration } from '../../ui/configuration-handlers';
 import { saveTableData as saveRequirements } from '../../data/table-system-requirements';
@@ -105,6 +107,20 @@ export function commitSubsystemChange(edit: (project: SystemConfiguration)=>void
   command.undo = ()=>apply(before);
   command.execute = ()=>apply(after);
   window.undoHistory?.record(command);
+  // Warn once per committed edit (inline, paste, or cell dialog), even
+  // when the drawing is closed. Do not change an intentional field stop.
+  const active = affected.find(c=>String(c.id)===String(after.activeConfigId));
+  const rows = primaryPrescriptionRows(active);
+  if (active && rows) {
+    const warning = getRenderImageSemidiaWarning(rows, active.object ?? []);
+    if (!warning) return;
+    const prior = primaryPrescriptionRows(before.configurations.find(c=>c.id===active.id));
+    if (readRenderSurfaceSemidiaMm(prior?.[warning.imageSurfaceIndex]) === warning.semidia) return;
+    queueMicrotask(()=>void mdiMessage({
+      title:'Image aperture radius', detail:warning.message,
+      message:'The image aperture is smaller than the maximum image height. Part of the field falls outside the aperture.',
+    }));
+  }
 }
 
 export function commitLensFlip(configId: ConfigurationId, groupId: string | undefined, first: number, last: number) {

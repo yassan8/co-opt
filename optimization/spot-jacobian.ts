@@ -1,3 +1,5 @@
+import {newShape,surfaceKey,isStopRow} from '../src/analysis/surface-contract.mjs';
+import {surfaceVariables} from '../src/analysis/surface-variables.mjs';
 import { isRmsMinimum } from './sqp-spot-objective.ts';
 import { requirementConstraintResiduals } from './sqp-feasibility.ts';
 import type { OptimizerSpotPool } from './optimizer-spot-pool.ts';
@@ -5,9 +7,10 @@ import type { OptimizerSpotPool } from './optimizer-spot-pool.ts';
 type Variable = { id: string; key: string };
 type Item = { req: any; scenarioWeight?: number; scenarioId?: string };
 type Group = { item: Item }[];
-type Operand = { value:number; gradient:number[] };
+type Operand = { value:number; gradient:number[]; normal?:number[]|null };
 type Design = Record<string, any[]>;
 const cells = ['radius', 'thickness', 'semidia'];
+const surfaceCells = [...cells,'radiusX','radiusY'];
 const firstOrder = ['EFL', 'ENPD', 'FNO_IMG'];
 
 // Only direct, independent lens-table cells qualify. Do not infer a derivative
@@ -15,10 +18,14 @@ const firstOrder = ['EFL', 'ENPD', 'FNO_IMG'];
 // rays are evaluated here) and require exactly one unit-scaled cell per column.
 export function derivativeKeys(variables: Variable[], x: number[], rows: any[], config: string,
   project: (point:number[])=>Design|null): number[] | null {
+  return projectedKeys(variables,x,rows,config,project,cells);
+}
+function projectedKeys(variables: Variable[], x: number[], rows: any[], config: string,
+  project: (point:number[])=>Design|null, columns:string[]): number[] | null {
   if (!x.length || x.length!==variables.length || x.length>128 || rows.length<3) return null;
   const keys:number[] = [];
   for (const [col,v] of variables.entries()) {
-    const code=cells.indexOf(v.key);
+    const code=columns.indexOf(v.key);
     if (code<0 || !Number.isFinite(x[col])) return null;
     const step=Math.max(1,Math.abs(x[col]))*1e-6;
     // A projected parameter at an upper box bound can only move inward.
@@ -30,13 +37,13 @@ export function derivativeKeys(variables: Variable[], x: number[], rows: any[], 
       if (!changed || changed.length!==rows.length) return null;
       let matches=0;
       for (let i=0; i<rows.length; i++) {
-        for (const cell of cells) {
+        for (const cell of surfaceCells) {
           const value=rows[i]?.[cell], next=changed[i]?.[cell];
           if (value===next) continue;
           if (cell!==v.key || i===0 || i===rows.length-1 || ++matches>1
             || (code===2 && String(rows[i]?.['object type']).toLowerCase()!=='stop')) return null;
           if (Math.abs(Number(value)-x[col])<=step*1e-7 && Math.abs(Number(next)-q[col])<=step*1e-7) {
-            key=3*i+code;
+            key=columns.length*i+code;
           }
         }
         if (rows[i]?.material!==changed[i]?.material || rows[i]?.conic!==changed[i]?.conic) return null;
@@ -52,11 +59,69 @@ export function derivativeKeys(variables: Variable[], x: number[], rows: any[], 
 const active = (it: Item)=>it.req?.enabled && Number(it.req.weight??1)>0 && Number(it.scenarioWeight??1)>0;
 const isSpot = (r:any)=>['SPOT_SIZE_ANNULAR','SPOT_SIZE_RECT'].includes(r.operand) && isRmsMinimum(r);
 
+// Check each projection before connecting the derivative columns. Radius
+// cells are in mm, but the graph kernel differentiates c = 1/R in mm^-1.
+export function surfaceColumns(variables: Variable[], x: number[], rows: any[], config: string,
+  project:(point:number[])=>Design|null) {
+  if (!x.length || x.length!==variables.length || x.length>128 ||
+      rows.some(r=>r.__commandStop || r.__cooptActualThickness!=null ||
+        Object.values(r.lensCellControls??{}).some((c:any)=>c.mode==='S'))) return null;
+  const names:string[]=[], factors:number[]=[];
+  for (const [col,v] of variables.entries()) {
+    const candidate=(a:number)=>{
+      const point=x.slice();
+      point[col]=a;
+      return project(point);
+    };
+    let name:string, factor=1;
+    if (v.key.startsWith('shape/')) {
+      name=decodeURIComponent(v.key.slice(6));
+      const settings={optimization:{variables:[{id:name}]}};
+      const match=(rs:any[])=>rs.flatMap((r,i)=>Array.from(surfaceVariables(r,i,settings)));
+      const [binding]=match(rows);
+      if (!binding || Math.abs(binding.value-x[col])>1e-10*Math.max(1,Math.abs(x[col]))) return null;
+      const step=1e-6*Math.max(1,Math.abs(x[col]));
+      const direct=[1,-1].some(d=>{
+        const requested=x[col]+d*step;
+        const changed=candidate(requested)?.[config];
+        if (!changed) return false;
+        const [next]=match(changed);
+        return next && Math.abs(next.value-requested)<=step*1e-7;
+      });
+      if (!direct) return null;
+    } else {
+      const key=projectedKeys([v],[x[col]],rows,config,([a])=>candidate(a),surfaceCells)?.[0];
+      if (key==null) return null;
+      const index=Math.floor(key/surfaceCells.length), row=rows[index], id=surfaceKey(row,index);
+      if (['radius','radiusX','radiusY'].includes(v.key)) {
+        if (newShape(row) || !x[col]) return null;
+        const type=String(row.surfType).toLowerCase();
+        if (v.key==='radius') {
+          if (!['spherical','standard','aspheric even','aspheric odd','qcon'].includes(type)) return null;
+          // Avoid differentiating a normalization length inferred from radius.
+          if (type==='qcon' && ![row.qconNrad,row.semidia].some(q=>Number.isFinite(Number(q)) && Number(q)>0)) return null;
+          name=id+'.base.c';
+        } else {
+          if (type!=='toric') return null;
+          name=id+(v.key==='radiusX'?'.base.cx':'.base.cy');
+        }
+        factor=-1/(x[col]*x[col]);
+      } else if (v.key==='thickness') name=id+'.gap';
+      else if (v.key==='semidia' && isStopRow(row) && row.__cooptActualSemidia==null) name='pupil.radius';
+      else return null;
+    }
+    if (names.includes(name)) return null;
+    names.push(name);
+    factors.push(factor);
+  }
+  return {names,factors};
+}
+
 // Assemble the same weighted residuals as SQP. Verify the nominal result
 // against the accepted merit evaluator before using *any* gradient row.
-export async function spotJacobian({vars,x,config,project,items,groups,pool,editor,r0,limit,steps}:{
+export async function spotJacobian({vars,x,config,project,items,groups,pool,editor,r0,limit,steps,checkpoint}:{
   vars:Variable[]; x:number[]; config:string; project:(point:number[])=>Design|null;
-  items:Item[]; groups:Group[]; pool:OptimizerSpotPool; editor:any; r0:number[]; limit:(row:any)=>boolean; steps:()=>number[];
+  items:Item[]; groups:Group[]; pool:OptimizerSpotPool|null; editor:any; checkpoint?:()=>Promise<void>; r0:number[]; limit:(row:any)=>boolean; steps:()=>number[];
 }) {
   const used=items.filter(active);
   if (!used.length || !groups.length || !used.every(it=>!it.scenarioId && (isSpot(it.req)
@@ -64,61 +129,108 @@ export async function spotJacobian({vars,x,config,project,items,groups,pool,edit
     return {reason:'unsupported-operands'};
   }
   const rows=project(x)?.[config];
-  if (!rows || rows.some(r=>String(r.surfType).toLowerCase()!=='spherical')) return {reason:'surface'};
-  const keys=derivativeKeys(vars,x,rows,config,project);
-  if (!keys) return {reason:'variables'};
+  if (!rows) return {reason:'surface'};
   const values=new Map<Item,Operand>();
   const para=new Map<string,Operand>();
   const offTarget=new Set<Item>();
-  const n=keys.length;
-  await Promise.all(groups.map(async group=>{
-    await editor.calculateSpotSizeBatchViaNativeAsync(
-      group.map(entry=>({...entry.item.req,configId:config})),{
-        candidateRows:rows,spotPool:pool,gradientKeys:keys,
-        onGradient(i:number, data:Float64Array) {
-          if (data.length!==7+4*n || !(data[0]>1) || !data.every(Number.isFinite)) return;
-          const missed=data[data.length-1];
-          if (!Number.isInteger(missed) || missed<0 || missed>data[0]) return;
-          const item=group[i].item;
-          if (missed>0) offTarget.add(item);
-          values.set(item,{value:data[1],gradient:missed>0 ? Array(n).fill(NaN) : Array.from(data.subarray(3,3+n))});
-          firstOrder.forEach((operand,j)=>{
-            const offset=3+n+j*(n+1);
-            para.set(operand+'|'+String(item.req.param1??''),{
-              value:data[offset],gradient:Array.from(data.subarray(offset+1,offset+1+n)),
-            });
-          });
-        },
-      });
-  }));
-  // A clipped pupil may retain a best-effort launch that misses the requested
-  // stop coordinate. The implicit derivative would describe a different ray.
-  // Re-evaluate only those wavelength/field pairs with the normal SQP step.
-  const retry=groups.map(g=>g.filter(entry=>offTarget.has(entry.item))).filter(g=>g.length);
-  if (retry.length) {
+  const n=x.length;
+  const common = rows.some(newShape) || editor.usesSurfaceSpot?.(rows,{...groups[0][0]?.item.req,configId:config});
+  if (common) {
+    const plan=surfaceColumns(vars,x,rows,config,project);
+    if (!plan) return {reason:'surface-variables'};
+    // Continuous first-order constraints are inexpensive. Use the standard
+    // bounded step for these rows and AD through re-aiming for every spot.
     const delta=steps();
     if (delta.length!==n || !delta.every(Number.isFinite)) return {reason:'step'};
-    const ok=await Promise.all(delta.map(async(h,col)=>{
-      if (h===0) {
-        for (const item of offTarget) values.get(item)!.gradient[col]=0;
-        return true;
+    for (const {req} of used) {
+      if (isSpot(req)) continue;
+      const key=req.operand+'|'+String(req.param1??'');
+      if (para.has(key)) continue;
+      const metric=(data:any[])=>editor.surfaceFirstOrder({...req,configId:config},data)?.[req.operand];
+      const value=metric(rows);
+      const gradient=delta.map((h,col)=>{
+        if (!h) return 0;
+        const point=x.slice();point[col]+=h;
+        const projected=project(point)?.[config];
+        return projected?(metric(projected)-value)/h:NaN;
+      });
+      if (!Number.isFinite(value) || !gradient.every(Number.isFinite)) return {reason:'first-order'};
+      para.set(key,{value,gradient});
+    }
+    const measure=async(item:Item)=>{
+      const r=await editor.surfaceSpotGradient({...item.req,configId:config},rows,plan.names,pool);
+      if (r?.gradient) {
+        const factors=plan.factors;
+        const normal=r.normal?.slice();
+        if (normal) {
+          let k=0;
+          for (let i=0;i<n;i++) for (let j=0;j<=i;j++) normal[k++]*=factors[i]*factors[j];
+        }
+        values.set(item,{value:r.value,gradient:factors.map((factor,j)=>factor*r.gradient[j]),normal});
       }
-      const point=x.slice(); point[col]+=h;
-      const candidateRows=project(point)?.[config];
-      if (!candidateRows) return false;
-      const complete=await Promise.all(retry.map(async group=>{
-        const samples=await editor.calculateSpotSizeBatchViaNativeAsync(
-          group.map(entry=>({...entry.item.req,configId:config})), {candidateRows,spotPool:pool});
-        if (samples?.length!==group.length || !samples.every(Number.isFinite)) return false;
-        group.forEach((entry,i)=>{
-          const z=values.get(entry.item)!;
-          z.gradient[col]=(samples[i]-z.value)/h;
+    };
+    const spots=groups.flatMap(group=>group.map(e=>e.item)).filter(active);
+    if (pool) {
+      await checkpoint?.();
+      await Promise.all(spots.map(measure));
+    } else for (const item of spots) {
+      await checkpoint?.();
+      await measure(item);
+    }
+    if (!spots.every(item=>values.has(item))) return {reason:'surface-gradient'};
+  } else {
+    if (!pool || rows.some(r=>String(r.surfType).toLowerCase()!=='spherical')) return {reason:'surface'};
+    const keys=derivativeKeys(vars,x,rows,config,project);
+    if (!keys) return {reason:'variables'};
+    await Promise.all(groups.map(async group=>{
+      await editor.calculateSpotSizeBatchViaNativeAsync(
+        group.map(entry=>({...entry.item.req,configId:config})),{
+          candidateRows:rows,spotPool:pool,gradientKeys:keys,
+          onGradient(i:number, data:Float64Array) {
+            if (data.length!==7+4*n || !(data[0]>1) || !data.every(Number.isFinite)) return;
+            const missed=data[data.length-1];
+            if (!Number.isInteger(missed) || missed<0 || missed>data[0]) return;
+            const item=group[i].item;
+            if (missed>0) offTarget.add(item);
+            values.set(item,{value:data[1],gradient:missed>0 ? Array(n).fill(NaN) : Array.from(data.subarray(3,3+n))});
+            firstOrder.forEach((operand,j)=>{
+              const offset=3+n+j*(n+1);
+              para.set(operand+'|'+String(item.req.param1??''),{
+                value:data[offset],gradient:Array.from(data.subarray(offset+1,offset+1+n)),
+              });
+            });
+          },
         });
-        return true;
-      }));
-      return complete.every(Boolean);
     }));
-    if (!ok.every(Boolean)) return {reason:'field-retry'};
+    // A clipped pupil may retain a best-effort launch that misses the requested
+    // stop coordinate. The implicit derivative would describe a different ray.
+    // Re-evaluate only those wavelength/field pairs with the normal SQP step.
+    const retry=groups.map(g=>g.filter(entry=>offTarget.has(entry.item))).filter(g=>g.length);
+    if (retry.length) {
+      const delta=steps();
+      if (delta.length!==n || !delta.every(Number.isFinite)) return {reason:'step'};
+      const ok=await Promise.all(delta.map(async(h,col)=>{
+        if (h===0) {
+          for (const item of offTarget) values.get(item)!.gradient[col]=0;
+          return true;
+        }
+        const point=x.slice(); point[col]+=h;
+        const candidateRows=project(point)?.[config];
+        if (!candidateRows) return false;
+        const complete=await Promise.all(retry.map(async group=>{
+          const samples=await editor.calculateSpotSizeBatchViaNativeAsync(
+            group.map(entry=>({...entry.item.req,configId:config})), {candidateRows,spotPool:pool});
+          if (samples?.length!==group.length || !samples.every(Number.isFinite)) return false;
+          group.forEach((entry,i)=>{
+            const z=values.get(entry.item)!;
+            z.gradient[col]=(samples[i]-z.value)/h;
+          });
+          return true;
+        }));
+        return complete.every(Boolean);
+      }));
+      if (!ok.every(Boolean)) return {reason:'field-retry'};
+    }
   }
   const J:number[][]=[], C:number[][]=[], residual:number[]=[], constraints:number[]=[];
   for (const it of used) {
@@ -144,5 +256,32 @@ export async function spotJacobian({vars,x,config,project,items,groups,pool,edit
       || Math.abs(v-r0[j])>1e-5+1e-7*Math.abs(r0[j]))) return {reason:'nominal-mismatch'};
   const jacobian=J.concat(C);
   if (!jacobian.every(row=>row.length===n && row.every(Number.isFinite))) return {reason:'invalid'};
-  return {jacobian,adSpotRows:values.size-offTarget.size,fdSpotRows:offTarget.size};
+  const normal=common ? spotNormalMatrix(used,values,J,limit) : null;
+  return {jacobian,adSpotRows:values.size-offTarget.size,fdSpotRows:offTarget.size,normal};
+}
+
+// For a pure RMS objective, differentiating one positive length loses changes
+// perpendicular to its current direction. Use both signed ray coordinates
+// for J'J. Keep the scalar RMS Jacobian for the gradient and the constraints.
+export function spotNormalMatrix(items: Item[], values: Map<Item,Operand>, J:number[][], limit:(req:any)=>boolean) {
+  const n=J[0]?.length;
+  if (!n || n>16 || items.length!==J.length) return null;
+  const H=Array.from({length:n},()=>new Array(n).fill(0));
+  let any=false;
+  for (const [index,it] of items.entries()) {
+    const row=J[index];
+    const spot=isSpot(it.req) && !limit(it.req);
+    const packed=spot ? values.get(it)?.normal : null;
+    if (spot && (!packed || packed.length!==n*(n+1)/2)) return null;
+    const weight=Number(it.req.weight??1)*Number(it.scenarioWeight??1);
+    let at=0;
+    for(let i=0;i<n;i++) for(let j=0;j<=i;j++) {
+      const v=packed ? weight*packed[at++] : row[i]*row[j];
+      if(!Number.isFinite(v))return null;
+      H[i][j]+=v;
+      H[j][i]=H[i][j];
+    }
+    any ||= spot;
+  }
+  return any ? H : null;
 }

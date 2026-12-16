@@ -11,6 +11,7 @@ test('Chromatic focus compares two physical through-focus sections with one comm
   await bar.getByRole('button', { name: 'ファイル', exact: true }).click();
   await menu.getByRole('button', { name: /^サンプル/ }).click();
   await menu.getByRole('button', { name: /NIKKOR.*28-400/ }).click();
+  await page.locator('dialog.win-mdi-prompt[open] button[type=submit]').click();
   await page.waitForFunction(() => (window as any).loadSystemConfigurations?.().configurations.some((c: any) => c.name.startsWith('Wide')));
 
   await bar.getByRole('button', {name:'解析', exact:true}).click();
@@ -79,6 +80,15 @@ test('Chromatic focus compares two physical through-focus sections with one comm
   expect(axis.lines.every((l:any)=>l.peak[1]===0)).toBe(true);
   expect(Math.abs(axis.lines[1].peak[0]-axis.lines[2].peak[0])).toBeGreaterThan(10);
   const numeric=frame.locator('input[type=number]');
+  // A clipped peak is a useful measurement with a range warning.
+  await numeric.nth(1).fill('0.001');
+  await numeric.nth(2).fill('1');
+  await show.click();
+  await expect(frame.locator('[data-coopt-warning]').first()).toContainText('範囲を広げて', {timeout:20000});
+  await expect(frame.locator('.analysis-window-error,[role="alert"]')).toHaveCount(0);
+  await expect(frame.locator('canvas')).toHaveCount(2);
+  await numeric.nth(1).fill('0.2');
+  await numeric.nth(2).fill('60');
   await numeric.first().fill('101');
   await show.click();
   await expect(frame.getByRole('alert')).toContainText('100以下');

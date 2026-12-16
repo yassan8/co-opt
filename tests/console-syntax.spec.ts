@@ -187,7 +187,7 @@ test('odd asphere orders and values agree in SUR and both extended editor views 
   await page.reload();
   const nav=page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
   if (await nav.count()) await nav.first().click();
-  const open=(name:string)=>page.locator('.win-tree-leaf').filter({hasText:new RegExp('^'+name+'$')}).click();
+  const open=async(name:string)=>{if(await nav.isVisible())await nav.click();await page.locator('.win-tree-leaf').filter({hasText:new RegExp('^'+name+'$')}).click();};
   await open('拡張データエディタ');
   const ext=page.getByRole('region',{name:'拡張データエディタ',exact:true});
   await ext.getByRole('combobox',{name:'編集する光学系'}).selectOption('sequential');

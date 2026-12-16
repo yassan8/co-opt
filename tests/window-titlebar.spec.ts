@@ -71,7 +71,7 @@ for (const locale of ['en-US', 'ja-JP']) {
       if (!(await group.evaluate(el => el.classList.contains('is-open')))) await group.click();
       const leaf = (name: string) => page.locator('.win-tree-leaf').getByText(name, { exact: true })
         .or(page.locator('.win-tree-leaf').filter({ hasText: new RegExp('^' + name + '$') })).first();
-      await leaf(ja ? '設計意図' : 'Design Intent').click();
+      await leaf(ja ? '光学系編集' : 'Design Intent').click();
       await page.getByRole('button',{name:ja?'構成比較':'Configuration comparison',exact:true}).click();
       const editor = page.locator('.win-mdi-window--configuration');
       await verifyTitlebar(editor.locator('.win-mdi-titlebar'), names);
@@ -82,6 +82,7 @@ for (const locale of ['en-US', 'ja-JP']) {
       await editor.getByRole('button', { name: close, exact: true }).click();
       await expect(editor).toHaveCount(0);
       const consoleName = ja ? 'システムコンソール' : 'System Console';
+      await page.getByRole('button', { name: ja ? 'ナビゲーターを開く' : 'Open navigator' }).click();
       await leaf(consoleName).click();
       const consoleBar = page.locator('.win-mdi-titlebar').filter({ has: page.getByText(consoleName, { exact: true }) });
       await verifyTitlebar(consoleBar, [collapse, maximize]);

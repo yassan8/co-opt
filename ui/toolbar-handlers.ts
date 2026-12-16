@@ -1,5 +1,7 @@
+import { storageRemoveItem, storageSetItem } from '../utils/local-storage-gateway.ts';
 import {reportGlassIssues} from '../data/glass-issues';
 import { createDefaultConfiguration, exportRequirements } from '../data/table-configuration';
+import { saveSurfaceProject, requiresSurfaceReader } from '../src/analysis/surface-contract.mjs';
 import { isCurrentProject, serializePrescriptionProject } from '../data/project-format';
 import { createSequentialPrescription, primaryTraceRows } from '../data/optical-subsystems';
 /**
@@ -7,6 +9,7 @@ import { createSequentialPrescription, primaryTraceRows } from '../data/optical-
  * Extracted from dom-event-handlers.ts for use in React components
  */
 
+import { confirmLoad, mdiMessage, reportLoadFailure } from '../src/app/EditorDialog';
 import { PRESCRIPTION_VERSION } from '../data/surface-schema.ts';
 import { loadSystemConfigurations, loadPersistedSystemConfigurations, saveSystemConfigurations, clearAllPersistedState, shouldPreferImportedOpticalRows } from '../data/table-configuration.ts';
 import { parseZMXArrayBufferToOpticalSystemRows } from '../import-export/zemax-import.ts';
@@ -38,7 +41,7 @@ function clearSystemDataCache(): void {
     w.__cooptSystemDataText = '';
   } catch (_) {}
   try {
-    localStorage.removeItem(SYSTEM_DATA_STORAGE_KEY);
+    storageRemoveItem(SYSTEM_DATA_STORAGE_KEY);
   } catch (_) {}
   try {
     if (typeof w.__cooptPushSystemDataText === 'function') {
@@ -106,7 +109,7 @@ function syncRenderAfterZemaxImport(fallbackRows: any[], fallbackObjectRows: any
         }
       } catch (_) {}
       try {
-        localStorage.setItem('coopt.renderSyncRequest', JSON.stringify(payload));
+        storageSetItem('coopt.renderSyncRequest', JSON.stringify(payload));
       } catch (_) {}
     } catch (_) {}
   };
@@ -271,7 +274,7 @@ async function requestRenderWindowRefresh(targetWindow?: any, reason = 'render-o
   } catch (_) {}
 
   try {
-    localStorage.setItem('coopt.renderSyncRequest', JSON.stringify(payload));
+    storageSetItem('coopt.renderSyncRequest', JSON.stringify(payload));
   } catch (_) {}
 
   if (!isTauriRuntime()) return;
@@ -434,8 +437,8 @@ function installDesktopForceInfinitePupilModeBridge(): void {
   })();
 }
 
-export function handleNewFile(): void {
-  if (!isTauriRuntime() && !confirm('Create new file? Current data will be cleared.')) return;
+export async function handleNewFile(): Promise<void> {
+  if (!isTauriRuntime() && !await mdiMessage({title:'New File',message:'Create a new file and discard unsaved changes?',accept:'Create file'})) return;
   
   try {
     projectSaveTarget = undefined;
@@ -568,6 +571,8 @@ function __compactSharePayloadValue(value: any): any {
 }
 
 function buildAllDataForShareExport(): any {
+    const complete = buildAllDataForExport();
+    if (requiresSurfaceReader(complete)) return saveSurfaceProject(complete);
   const configurations = getSanitizedConfigurationsForExport();
   if (!configurations || !Array.isArray(configurations.configurations)) {
     return buildAllDataForExport();
@@ -708,7 +713,7 @@ async function saveProject(saveAs: boolean): Promise<void> {
   projectSaveInProgress = true;
   try {
     (document.activeElement as HTMLElement | null)?.blur();
-    const serialized = JSON.stringify(buildAllDataForExport(), null, 2);
+    const serialized = JSON.stringify(saveSurfaceProject(buildAllDataForExport()), null, 2);
     const loadedName = getLoadedFileName();
     const existing = !saveAs && projectSaveTarget?.name === loadedName ? projectSaveTarget : undefined;
     let filename = (loadedName || 'optical_system_data.json').replace(/\.(otx|zmx)$/i, '');
@@ -762,7 +767,7 @@ async function saveProject(saveAs: boolean): Promise<void> {
 
 export async function handleLoadExample(fileName: string): Promise<void> {
   const normalizedFileName = String(fileName || '').trim() || DEFAULT_EXAMPLE_FILE;
-  if (!isTauriRuntime() && !confirm(`Load example ${normalizedFileName}? Current data will be replaced.`)) return;
+  if (!isTauriRuntime() && !await confirmLoad(normalizedFileName)) return;
 
   try {
     clearSystemDataCache();
@@ -779,7 +784,7 @@ export async function handleLoadExample(fileName: string): Promise<void> {
     } catch (_) {}
   } catch (err) {
     console.error('❌ Failed to load example system:', err);
-    alert(`Failed to load example: ${normalizedFileName}. Check console for details.`);
+    await reportLoadFailure(err);
   }
 }
 
@@ -814,7 +819,7 @@ export function handleLoad(): void {
         console.log('✅ File loaded:', picked.path);
       } catch (err) {
         console.error('❌ Failed to load file (native):', err);
-        alert(`Load failed: ${(err as Error)?.message || String(err)}`);
+        await reportLoadFailure(err);
       }
     })();
     return;
@@ -867,7 +872,7 @@ export function handleLoad(): void {
       console.log('✅ File loaded:', file.name);
     } catch (err) {
       console.error('❌ Failed to load file:', err);
-      alert(`Load failed: ${(err as Error)?.message || String(err)}`);
+      await reportLoadFailure(err);
     } finally {
       cleanup();
     }
@@ -1118,7 +1123,7 @@ export function handleImportZemax(): void {
         console.log('✅ Zemax file imported:', syntheticFile.name);
       } catch (err) {
         console.error('❌ Zemax import failed:', err);
-        alert(`Import failed: ${(err as Error)?.message || String(err)}`);
+        await reportLoadFailure(err);
       }
     })();
     return;
@@ -1142,7 +1147,7 @@ export function handleImportZemax(): void {
       await importWebPrescription(file);
     } catch (err) {
       console.error('❌ Zemax import failed:', err);
-      alert(`Import failed: ${(err as Error)?.message || String(err)}`);
+      await reportLoadFailure(err);
     }
   };
 
@@ -1366,7 +1371,7 @@ export function handleOptimize(): void {
 
   const publishOptimizeProgress = (payload: Record<string, any>) => {
     try {
-      localStorage.setItem(
+      storageSetItem(
         optimizeProgressStorageKey,
         JSON.stringify({
           ts: Date.now(),
@@ -2262,7 +2267,7 @@ w.__cooptOpenSystemDataWindow = (text?: string): boolean => {
       }
     } catch (_) {}
     try {
-      localStorage.setItem(SYSTEM_DATA_STORAGE_KEY, value);
+      storageSetItem(SYSTEM_DATA_STORAGE_KEY, value);
     } catch (_) {}
   }
 

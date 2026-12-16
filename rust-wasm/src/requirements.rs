@@ -95,12 +95,13 @@ pub fn requirement_paraxial(
     };
     let imd = if alpha.abs() > 1e-10 { h / alpha } else { 0. };
     let efl = if alpha.abs() > 1e-12 { 1. / alpha } else { 0. };
-    if entrance[0].abs() < 1e-12 || exit[3].abs() < 1e-12 {
+    let Some((enpp, enpd, enpm)) = super::pupil_geometry::entrance_from_matrix(entrance, diameter)
+    else {
+        return vec![];
+    };
+    if exit[3].abs() < 1e-12 {
         return vec![];
     }
-    let enpm = 1. / entrance[0];
-    let enpd = enpm.abs() * diameter;
-    let enpp = -entrance[1] / entrance[0];
     let (exit_pos, bexp) = if stop == last {
         (0., 1.)
     } else {

@@ -1,0 +1,84 @@
+{
+  "optiland": "0.6.3",
+  "numpy": "2.3.5",
+  "results": [
+    {
+      "design": "US3834556",
+      "requestSha256": "2fda08b7e152e024f5a4f15ddf02fc1dd6ba56738908086700d3228f8c7604b7",
+      "pupilRadiusMm": 0.1663054328575872,
+      "blockedAt": "sequential-s9",
+      "clearRadiusMm": 0.13862478845580284,
+      "intervalWidthMm": 1.5124013152956195e-13,
+      "throughput": 0.6948145732725143,
+      "coopt": [
+        {
+          "pointCount": 624,
+          "spotRmsUm": 0.5769484542480593,
+          "waveRms": 0.040995196355355916
+        },
+        {
+          "pointCount": 2400,
+          "spotRmsUm": 0.5769484542479704,
+          "waveRms": 0.04099519635534542
+        }
+      ],
+      "independent": {
+        "clearRadiusMm": 0.13862478846540743,
+        "intervalWidthMm": 1.9360485437047714e-11,
+        "blockedAt": "sequential-s9",
+        "throughput": 0.6948145733687945,
+        "simpson": [
+          {
+            "samples": 2049,
+            "spotRmsUm": 0.576948454254181,
+            "waveRms": 0.04099519635233559
+          },
+          {
+            "samples": 4097,
+            "spotRmsUm": 0.5769484542540689,
+            "waveRms": 0.040995196352186895
+          }
+        ]
+      }
+    },
+    {
+      "design": "WO2023090050A1",
+      "requestSha256": "cb3d1fa41ffb5c56a0a799bc4cd8cd7d05e206aff5f431cc62c17d03d94ecbf6",
+      "pupilRadiusMm": 3.504004854368932,
+      "blockedAt": "s14",
+      "clearRadiusMm": 3.4821262971950073,
+      "intervalWidthMm": 3.1867841698840493e-12,
+      "throughput": 0.987551242291568,
+      "coopt": [
+        {
+          "pointCount": 624,
+          "spotRmsUm": 10.073297065390637,
+          "waveRms": 0.6443311154665889
+        },
+        {
+          "pointCount": 2400,
+          "spotRmsUm": 10.073297065391966,
+          "waveRms": 0.6443311154666924
+        }
+      ],
+      "independent": {
+        "clearRadiusMm": 3.4821262972157223,
+        "intervalWidthMm": 4.079199200646144e-10,
+        "blockedAt": "s14",
+        "throughput": 0.9875512423033178,
+        "simpson": [
+          {
+            "samples": 2049,
+            "spotRmsUm": 10.073297064737181,
+            "waveRms": 0.6443311154868127
+          },
+          {
+            "samples": 4097,
+            "spotRmsUm": 10.073297064738398,
+            "waveRms": 0.644331115486663
+          }
+        ]
+      }
+    }
+  ]
+}

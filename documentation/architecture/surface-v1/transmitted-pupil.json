@@ -1,0 +1,4953 @@
+{
+  "version": 1,
+  "groups": [
+    {
+      "id": "axis",
+      "fieldNumber": 1,
+      "target": "transmitted-8",
+      "ratios": {
+        "native": [
+          10.795816464237516,
+          10.99231756352126,
+          9.86539390232124
+        ],
+        "wasm": [
+          9.098057838152563,
+          8.830118456858411,
+          7.837881240200714
+        ]
+      },
+      "maxError": {
+        "spotRmsUm": 1.9468780365627936e-8,
+        "waveRms": 6.026754817423097e-9,
+        "throughput": 1.0718637089013328e-10
+      },
+      "maxImageXYmm": 2.2404387373109458e-13,
+      "maxMatchedError": {
+        "spotRmsUm": 6.193978663304733e-11,
+        "waveRms": 4.059989011651055e-10,
+        "throughput": 2.220446049250313e-16
+      },
+      "gradient": {
+        "metrics": 18,
+        "passed": 70,
+        "tests": 72
+      },
+      "cases": [
+        {
+          "id": "c1",
+          "configId": "1",
+          "name": "Wide — 28.873 mm F/4.12",
+          "wavelengthNm": 587.5618000000001,
+          "imageXYmm": [
+            0,
+            0
+          ],
+          "originMm": [
+            0,
+            0,
+            -10
+          ],
+          "nominalRadiusMm": 3.504004854368932,
+          "independent": {
+            "spotRmsUm": 10.073297064738398,
+            "waveRms": 0.644331115486663,
+            "throughput": 0.9875512423033178
+          },
+          "independentDetail": {
+            "clearRadiusMm": 3.4821262972157223,
+            "intervalWidthMm": 4.079199200646144e-10,
+            "blockedAt": "s14",
+            "throughput": 0.9875512423033178,
+            "simpson": [
+              {
+                "samples": 2049,
+                "spotRmsUm": 10.073297064737181,
+                "waveRms": 0.6443311154868127
+              },
+              {
+                "samples": 4097,
+                "spotRmsUm": 10.073297064738398,
+                "waveRms": 0.644331115486663
+              }
+            ]
+          },
+          "independentTiming": {
+            "trials": 3,
+            "warmupPerBlock": 1,
+            "medianMs": 223.0373,
+            "p95Ms": 228.34359999999998
+          },
+          "gradient": {
+            "count": 6,
+            "passed": 24,
+            "tests": 24,
+            "issues": []
+          },
+          "convergence": "converged",
+          "maxFullTraceDelta": {
+            "spotRmsUm": 1.5436540934388177e-12,
+            "waveRms": 4.624078897563777e-13,
+            "throughput": 0
+          },
+          "boundary": {
+            "arcCount": 0,
+            "azimuth": "uniform",
+            "clearFraction": 0.9875512422921375,
+            "coincident": false,
+            "emptySpokes": 0,
+            "excludedFraction": 0.012448757707862468,
+            "integrationTraces": 8,
+            "intervalCount": 36,
+            "intervals": [
+              {
+                "angleRad": 0,
+                "angularWeight": 0.027777777777777776,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9937561281784065
+                ],
+                "spoke": 0,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              }
+            ],
+            "kind": "transmitted",
+            "limitingSurfaceIds": [
+              "s14"
+            ],
+            "maxIntervalsPerSpoke": 1,
+            "nominalContact": false,
+            "nominalPointCount": 288,
+            "outerRangeMm": [
+              3.4821262971960114,
+              3.4821262971960114
+            ],
+            "probes": 23,
+            "radialScan": 16,
+            "radialVariable": "squaredRadius",
+            "reflectedNodes": 0,
+            "rotatedNodes": 280,
+            "rotationalSymmetry": true,
+            "scannedSpokes": 1
+          },
+          "items": [
+            {
+              "key": "fixed-3",
+              "mode": "fixed",
+              "rings": 3,
+              "spokes": 16,
+              "radialVariable": "squaredRadius",
+              "pointCount": 48,
+              "blocked": 0,
+              "probes": 0,
+              "traced": 48,
+              "rotated": 0,
+              "mirrored": 0,
+              "requestSha256": "d88f590f4b7c3d031fd161247d77b8f4afed5889970f1432985faa5dd256d9ca",
+              "metrics": {
+                "spotRmsUm": 10.155182438552655,
+                "waveRms": 0.6506305694216092,
+                "throughput": 1
+              },
+              "delta": {
+                "spotRmsUm": 0.08188537381425753,
+                "waveRms": 0.006299453934946242,
+                "throughput": 0.012448757696682189
+              },
+              "valid": false,
+              "matched": {
+                "imageXYmm": 5.727363028285026e-14,
+                "passed": 48,
+                "blocked": 0,
+                "throughput": 0.9999999999999998,
+                "spotRmsUm": 10.155182438531673,
+                "waveRms": 0.6506305694467057
+              },
+              "matchedTiming": {
+                "trials": 11,
+                "warmupPerBlock": 1,
+                "medianMs": 26.202299999999997,
+                "p95Ms": 29.0708
+              },
+              "clocks": {
+                "native": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 11.0641,
+                  "p95Ms": 11.9685
+                },
+                "wasm": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 12.699800000002142,
+                  "p95Ms": 13.593499999999949
+                }
+              }
+            },
+            {
+              "key": "transmitted-3",
+              "mode": "transmitted",
+              "rings": 3,
+              "spokes": 16,
+              "radialVariable": "squaredRadius",
+              "pointCount": 48,
+              "blocked": 0,
+              "probes": 23,
+              "traced": 3,
+              "rotated": 45,
+              "mirrored": 0,
+              "requestSha256": "d7ba1d69a949d37c81a3f1f11cba5e605d947b03b2e1abf8588ae574626561d0",
+              "metrics": {
+                "spotRmsUm": 10.092453458790105,
+                "waveRms": 0.649103315433128,
+                "throughput": 0.9875512422921373
+              },
+              "delta": {
+                "spotRmsUm": 0.019156394051707437,
+                "waveRms": 0.00477219994646505,
+                "throughput": -1.1180500969487639e-11
+              },
+              "valid": false,
+              "matched": {
+                "imageXYmm": 6.514580541683301e-14,
+                "passed": 48,
+                "blocked": 0,
+                "throughput": 0.9875512422921373,
+                "spotRmsUm": 10.092453458754624,
+                "waveRms": 0.649103315839127
+              },
+              "matchedTiming": {
+                "trials": 11,
+                "warmupPerBlock": 1,
+                "medianMs": 26.595599999999997,
+                "p95Ms": 30.523999999999997
+              },
+              "clocks": {
+                "native": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 4.653499999999999,
+                  "p95Ms": 5.5892
+                },
+                "wasm": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 6.2251000000032946,
+                  "p95Ms": 7.499900000000025
+                }
+              }
+            },
+            {
+              "key": "fixed-8",
+              "mode": "fixed",
+              "rings": 8,
+              "spokes": 36,
+              "radialVariable": "squaredRadius",
+              "pointCount": 288,
+              "blocked": 0,
+              "probes": 0,
+              "traced": 288,
+              "rotated": 0,
+              "mirrored": 0,
+              "requestSha256": "0bd3f7f6abf7172854c16e4cf2b0ea1aa2450b275b84b548ccc70b2e4e18626c",
+              "metrics": {
+                "spotRmsUm": 10.135953891773779,
+                "waveRms": 0.6459626920186218,
+                "throughput": 1
+              },
+              "delta": {
+                "spotRmsUm": 0.06265682703538111,
+                "waveRms": 0.0016315765319587783,
+                "throughput": 0.012448757696682189
+              },
+              "valid": false,
+              "matched": {
+                "imageXYmm": 8.616718449871996e-14,
+                "passed": 288,
+                "blocked": 0,
+                "throughput": 1,
+                "spotRmsUm": 10.13595389175557,
+                "waveRms": 0.6459626921024519
+              },
+              "matchedTiming": {
+                "trials": 11,
+                "warmupPerBlock": 1,
+                "medianMs": 30.9437,
+                "p95Ms": 36.7033
+              },
+              "clocks": {
+                "native": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 63.9976,
+                  "p95Ms": 72.0326
+                },
+                "wasm": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 66.09830000000011,
+                  "p95Ms": 75.11869999999999
+                }
+              }
+            },
+            {
+              "key": "transmitted-8",
+              "mode": "transmitted",
+              "rings": 8,
+              "spokes": 36,
+              "radialVariable": "squaredRadius",
+              "pointCount": 288,
+              "blocked": 0,
+              "probes": 23,
+              "traced": 8,
+              "rotated": 280,
+              "mirrored": 0,
+              "requestSha256": "69a98c03e7f9f9701add345de45f6b10448179b7186a2041f26dd34b2ff4c159",
+              "metrics": {
+                "spotRmsUm": 10.07329706522335,
+                "waveRms": 0.6443311153606454,
+                "throughput": 0.9875512422921375
+              },
+              "delta": {
+                "spotRmsUm": 4.84952522583626e-10,
+                "waveRms": -1.260176407669178e-10,
+                "throughput": -1.1180278924882714e-11
+              },
+              "valid": true,
+              "matched": {
+                "imageXYmm": 5.865967434015573e-14,
+                "passed": 288,
+                "blocked": 0,
+                "throughput": 0.9875512422921375,
+                "spotRmsUm": 10.073297065217497,
+                "waveRms": 0.6443311154844185
+              },
+              "matchedTiming": {
+                "trials": 11,
+                "warmupPerBlock": 1,
+                "medianMs": 29.5995,
+                "p95Ms": 32.6488
+              },
+              "clocks": {
+                "native": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 5.928,
+                  "p95Ms": 6.3638
+                },
+                "wasm": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 7.265100000004168,
+                  "p95Ms": 8.013299999998708
+                }
+              }
+            },
+            {
+              "key": "transmitted-12",
+              "mode": "transmitted",
+              "rings": 12,
+              "spokes": 52,
+              "radialVariable": "squaredRadius",
+              "pointCount": 624,
+              "blocked": 0,
+              "probes": 23,
+              "traced": 12,
+              "rotated": 612,
+              "mirrored": 0,
+              "requestSha256": "596a2b6bc99baa5a2518ca84d8360d524537bb46c5f8e2ea51cacd9a3f33cf1d",
+              "metrics": {
+                "spotRmsUm": 10.073297065394062,
+                "waveRms": 0.644331115466467,
+                "throughput": 0.9875512422921379
+              },
+              "delta": {
+                "spotRmsUm": 6.556639675636688e-10,
+                "waveRms": -2.019595601865376e-11,
+                "throughput": -1.1179945857975326e-11
+              },
+              "valid": true,
+              "clocks": {
+                "native": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 6.6415,
+                  "p95Ms": 7.587
+                },
+                "wasm": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 8.39890000000014,
+                  "p95Ms": 9.16319999999996
+                }
+              }
+            },
+            {
+              "key": "fixed-24",
+              "mode": "fixed",
+              "rings": 24,
+              "spokes": 100,
+              "radialVariable": "squaredRadius",
+              "pointCount": 2400,
+              "blocked": 100,
+              "probes": 0,
+              "traced": 2400,
+              "rotated": 0,
+              "mirrored": 0,
+              "requestSha256": "8f007f106d1921bc61eec1fe255f8e4b3e32f2a5064e750bddf9518b17522b2c",
+              "metrics": {
+                "spotRmsUm": 10.105579919090196,
+                "waveRms": 0.6452534713415001,
+                "throughput": 0.9938293851000063
+              },
+              "delta": {
+                "spotRmsUm": 0.03228285435179856,
+                "waveRms": 0.0009223558548371313,
+                "throughput": 0.0062781427966884795
+              },
+              "valid": false,
+              "clocks": {
+                "native": {
+                  "trials": 9,
+                  "warmupPerBlock": 1,
+                  "block": 3,
+                  "medianMs": 510.7456,
+                  "p95Ms": 520.6383999999999
+                },
+                "wasm": {
+                  "trials": 9,
+                  "warmupPerBlock": 1,
+                  "block": 3,
+                  "medianMs": 510.7628000000004,
+                  "p95Ms": 541.4936000000016
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "c2",
+          "configId": "2",
+          "name": "Mid — 105.097 mm F/6.7",
+          "wavelengthNm": 587.5618000000001,
+          "imageXYmm": [
+            0,
+            0
+          ],
+          "originMm": [
+            0,
+            0,
+            -10
+          ],
+          "nominalRadiusMm": 7.843059701492536,
+          "independent": {
+            "spotRmsUm": 10.535796892631057,
+            "waveRms": 0.49988243544715605,
+            "throughput": 0.980871257688913
+          },
+          "independentDetail": {
+            "clearRadiusMm": 7.767683564350169,
+            "intervalWidthMm": 9.130527445222469e-10,
+            "blockedAt": "s14",
+            "throughput": 0.980871257688913,
+            "simpson": [
+              {
+                "samples": 2049,
+                "spotRmsUm": 10.535796892631355,
+                "waveRms": 0.4998824354480469
+              },
+              {
+                "samples": 4097,
+                "spotRmsUm": 10.535796892631057,
+                "waveRms": 0.49988243544715605
+              }
+            ]
+          },
+          "independentTiming": {
+            "trials": 3,
+            "warmupPerBlock": 1,
+            "medianMs": 224.0793,
+            "p95Ms": 233.328
+          },
+          "gradient": {
+            "count": 6,
+            "passed": 24,
+            "tests": 24,
+            "issues": []
+          },
+          "convergence": "converged",
+          "maxFullTraceDelta": {
+            "spotRmsUm": 4.902744876744691e-12,
+            "waveRms": 1.6264767310758543e-13,
+            "throughput": 0
+          },
+          "boundary": {
+            "arcCount": 0,
+            "azimuth": "uniform",
+            "clearFraction": 0.9808712577960994,
+            "coincident": false,
+            "emptySpokes": 0,
+            "excludedFraction": 0.019128742203900595,
+            "integrationTraces": 8,
+            "intervalCount": 36,
+            "intervals": [
+              {
+                "angleRad": 0,
+                "angularWeight": 0.027777777777777776,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9903894475387445
+                ],
+                "spoke": 0,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              }
+            ],
+            "kind": "transmitted",
+            "limitingSurfaceIds": [
+              "s14"
+            ],
+            "maxIntervalsPerSpoke": 1,
+            "nominalContact": false,
+            "nominalPointCount": 288,
+            "outerRangeMm": [
+              7.767683564774583,
+              7.767683564774583
+            ],
+            "probes": 23,
+            "radialScan": 16,
+            "radialVariable": "squaredRadius",
+            "reflectedNodes": 0,
+            "rotatedNodes": 280,
+            "rotationalSymmetry": true,
+            "scannedSpokes": 1
+          },
+          "items": [
+            {
+              "key": "fixed-3",
+              "mode": "fixed",
+              "rings": 3,
+              "spokes": 16,
+              "radialVariable": "squaredRadius",
+              "pointCount": 48,
+              "blocked": 0,
+              "probes": 0,
+              "traced": 48,
+              "rotated": 0,
+              "mirrored": 0,
+              "requestSha256": "c1bc2e899c62e6d08194c67cf2e1fd248d91fbd79a52f8f1b39187e3e64780e6",
+              "metrics": {
+                "spotRmsUm": 10.747361806140304,
+                "waveRms": 0.5137438856325219,
+                "throughput": 1
+              },
+              "delta": {
+                "spotRmsUm": 0.2115649135092479,
+                "waveRms": 0.013861450185365887,
+                "throughput": 0.019128742311086966
+              },
+              "valid": false,
+              "matched": {
+                "imageXYmm": 5.3214377349064534e-14,
+                "passed": 48,
+                "blocked": 0,
+                "throughput": 0.9999999999999998,
+                "spotRmsUm": 10.747361806161294,
+                "waveRms": 0.5137438857584797
+              },
+              "matchedTiming": {
+                "trials": 11,
+                "warmupPerBlock": 1,
+                "medianMs": 25.9678,
+                "p95Ms": 29.9975
+              },
+              "clocks": {
+                "native": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 10.8473,
+                  "p95Ms": 12.4921
+                },
+                "wasm": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 12.54320000000007,
+                  "p95Ms": 13.7516999999998
+                }
+              }
+            },
+            {
+              "key": "transmitted-3",
+              "mode": "transmitted",
+              "rings": 3,
+              "spokes": 16,
+              "radialVariable": "squaredRadius",
+              "pointCount": 48,
+              "blocked": 0,
+              "probes": 23,
+              "traced": 3,
+              "rotated": 45,
+              "mirrored": 0,
+              "requestSha256": "0c51c8bb3a2d3d0058a3dfd4b0d40a33ea3b15732b2eab28934b48da10ac78fb",
+              "metrics": {
+                "spotRmsUm": 10.547308675932852,
+                "waveRms": 0.5019711571764728,
+                "throughput": 0.9808712577960992
+              },
+              "delta": {
+                "spotRmsUm": 0.011511783301795475,
+                "waveRms": 0.0020887217293167337,
+                "throughput": 1.0718614884552835e-10
+              },
+              "valid": false,
+              "matched": {
+                "imageXYmm": 6.66654231817887e-14,
+                "passed": 48,
+                "blocked": 0,
+                "throughput": 0.9808712577960992,
+                "spotRmsUm": 10.547308675927379,
+                "waveRms": 0.501971157237007
+              },
+              "matchedTiming": {
+                "trials": 11,
+                "warmupPerBlock": 1,
+                "medianMs": 25.7577,
+                "p95Ms": 30.380499999999998
+              },
+              "clocks": {
+                "native": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 4.6415,
+                  "p95Ms": 5.4337
+                },
+                "wasm": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 6.466500000000451,
+                  "p95Ms": 6.845099999999547
+                }
+              }
+            },
+            {
+              "key": "fixed-8",
+              "mode": "fixed",
+              "rings": 8,
+              "spokes": 36,
+              "radialVariable": "squaredRadius",
+              "pointCount": 288,
+              "blocked": 0,
+              "probes": 0,
+              "traced": 288,
+              "rotated": 0,
+              "mirrored": 0,
+              "requestSha256": "79724ca7da701a886cdd9a684ef4f2293104d3911948b204a04f975242e5e6d2",
+              "metrics": {
+                "spotRmsUm": 10.734803154059517,
+                "waveRms": 0.5113543877857237,
+                "throughput": 1
+              },
+              "delta": {
+                "spotRmsUm": 0.19900626142846,
+                "waveRms": 0.011471952338567681,
+                "throughput": 0.019128742311086966
+              },
+              "valid": false,
+              "matched": {
+                "imageXYmm": 8.817252483694915e-14,
+                "passed": 288,
+                "blocked": 0,
+                "throughput": 1,
+                "spotRmsUm": 10.734803154062169,
+                "waveRms": 0.5113543880620207
+              },
+              "matchedTiming": {
+                "trials": 11,
+                "warmupPerBlock": 1,
+                "medianMs": 29.7854,
+                "p95Ms": 31.3585
+              },
+              "clocks": {
+                "native": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 64.2446,
+                  "p95Ms": 70.5119
+                },
+                "wasm": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 66.19409999999334,
+                  "p95Ms": 69.3072000000002
+                }
+              }
+            },
+            {
+              "key": "transmitted-8",
+              "mode": "transmitted",
+              "rings": 8,
+              "spokes": 36,
+              "radialVariable": "squaredRadius",
+              "pointCount": 288,
+              "blocked": 0,
+              "probes": 23,
+              "traced": 8,
+              "rotated": 280,
+              "mirrored": 0,
+              "requestSha256": "f4fdd0ae4d69cd87481a8b5cae4f77b74906ee5bd80b3434e65d6fd4210f49c4",
+              "metrics": {
+                "spotRmsUm": 10.535796895164554,
+                "waveRms": 0.4998824353740479,
+                "throughput": 0.9808712577960994
+              },
+              "delta": {
+                "spotRmsUm": 2.533496967771498e-9,
+                "waveRms": -7.310813066041533e-11,
+                "throughput": 1.0718637089013328e-10
+              },
+              "valid": true,
+              "matched": {
+                "imageXYmm": 1.1410317135585046e-13,
+                "passed": 288,
+                "blocked": 0,
+                "throughput": 0.9808712577960994,
+                "spotRmsUm": 10.535796895168124,
+                "waveRms": 0.49988243562145457
+              },
+              "matchedTiming": {
+                "trials": 11,
+                "warmupPerBlock": 1,
+                "medianMs": 30.3277,
+                "p95Ms": 43.564299999999996
+              },
+              "clocks": {
+                "native": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 5.8445,
+                  "p95Ms": 7.1093
+                },
+                "wasm": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 7.496399999999994,
+                  "p95Ms": 8.247299999999086
+                }
+              }
+            },
+            {
+              "key": "transmitted-12",
+              "mode": "transmitted",
+              "rings": 12,
+              "spokes": 52,
+              "radialVariable": "squaredRadius",
+              "pointCount": 624,
+              "blocked": 0,
+              "probes": 23,
+              "traced": 12,
+              "rotated": 612,
+              "mirrored": 0,
+              "requestSha256": "e055440441f33f8654262ebd927d7fe42f14a6773fbdc5b7aa71ea61be44f4a6",
+              "metrics": {
+                "spotRmsUm": 10.535796895193267,
+                "waveRms": 0.499882435389391,
+                "throughput": 0.9808712577960997
+              },
+              "delta": {
+                "spotRmsUm": 2.5622099997235637e-9,
+                "waveRms": -5.776507050470059e-11,
+                "throughput": 1.0718670395704066e-10
+              },
+              "valid": true,
+              "clocks": {
+                "native": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 6.8546,
+                  "p95Ms": 7.2087
+                },
+                "wasm": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 8.751900000001115,
+                  "p95Ms": 10.369500000000698
+                }
+              }
+            },
+            {
+              "key": "fixed-24",
+              "mode": "fixed",
+              "rings": 24,
+              "spokes": 100,
+              "radialVariable": "squaredRadius",
+              "pointCount": 2400,
+              "blocked": 200,
+              "probes": 0,
+              "traced": 2400,
+              "rotated": 0,
+              "mirrored": 0,
+              "requestSha256": "6ad2ef2f5234b1a728ea15fdfd45dbc806e532cb4efe0b76e43c06839bee68e3",
+              "metrics": {
+                "spotRmsUm": 10.521752614816577,
+                "waveRms": 0.4990461750875981,
+                "throughput": 0.9795636907855394
+              },
+              "delta": {
+                "spotRmsUm": -0.014044277814479145,
+                "waveRms": -0.0008362603595579721,
+                "throughput": -0.001307566903373636
+              },
+              "valid": false,
+              "clocks": {
+                "native": {
+                  "trials": 9,
+                  "warmupPerBlock": 1,
+                  "block": 3,
+                  "medianMs": 509.0711999999999,
+                  "p95Ms": 541.3875
+                },
+                "wasm": {
+                  "trials": 9,
+                  "warmupPerBlock": 1,
+                  "block": 3,
+                  "medianMs": 503.53240000000005,
+                  "p95Ms": 569.598
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "c3",
+          "configId": "3",
+          "name": "Tele — 387.901 mm F/8.24",
+          "wavelengthNm": 587.5618000000001,
+          "imageXYmm": [
+            0,
+            0
+          ],
+          "originMm": [
+            0,
+            0,
+            -10
+          ],
+          "nominalRadiusMm": 23.53768203883495,
+          "independent": {
+            "spotRmsUm": 3.0982593374443113,
+            "waveRms": 0.15346598475406817,
+            "throughput": 0.9779890577226442
+          },
+          "independentDetail": {
+            "clearRadiusMm": 23.277197404905813,
+            "intervalWidthMm": 2.7401476643262868e-9,
+            "blockedAt": "s14",
+            "throughput": 0.9779890577226442,
+            "simpson": [
+              {
+                "samples": 2049,
+                "spotRmsUm": 3.098259337443789,
+                "waveRms": 0.1534659847547959
+              },
+              {
+                "samples": 4097,
+                "spotRmsUm": 3.0982593374443113,
+                "waveRms": 0.15346598475406817
+              }
+            ]
+          },
+          "independentTiming": {
+            "trials": 3,
+            "warmupPerBlock": 1,
+            "medianMs": 305.2948,
+            "p95Ms": 305.5129
+          },
+          "gradient": {
+            "count": 6,
+            "passed": 22,
+            "tests": 24,
+            "issues": [
+              {
+                "variable": "s1.base.c",
+                "id": "spotRmsUm",
+                "step": 1.0000000000000001e-7,
+                "scaledError": 0.0016306368880589495,
+                "tolerance": 0.00005806481314263607
+              },
+              {
+                "variable": "s1.base.c",
+                "id": "waveRms",
+                "step": 1.0000000000000001e-7,
+                "scaledError": 0.009276585514067848,
+                "tolerance": 0.001191898756969045
+              }
+            ]
+          },
+          "convergence": "converged",
+          "maxFullTraceDelta": {
+            "spotRmsUm": 1.5584866730478097e-11,
+            "waveRms": 6.110945083293018e-13,
+            "throughput": 0
+          },
+          "boundary": {
+            "arcCount": 0,
+            "azimuth": "uniform",
+            "clearFraction": 0.9779890576812623,
+            "coincident": false,
+            "emptySpokes": 0,
+            "excludedFraction": 0.02201094231873768,
+            "integrationTraces": 8,
+            "intervalCount": 36,
+            "intervals": [
+              {
+                "angleRad": 0,
+                "angularWeight": 0.027777777777777776,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9889332928369144
+                ],
+                "spoke": 0,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              }
+            ],
+            "kind": "transmitted",
+            "limitingSurfaceIds": [
+              "s14"
+            ],
+            "maxIntervalsPerSpoke": 1,
+            "nominalContact": false,
+            "nominalPointCount": 288,
+            "outerRangeMm": [
+              23.277197404413347,
+              23.277197404413347
+            ],
+            "probes": 23,
+            "radialScan": 16,
+            "radialVariable": "squaredRadius",
+            "reflectedNodes": 0,
+            "rotatedNodes": 280,
+            "rotationalSymmetry": true,
+            "scannedSpokes": 1
+          },
+          "items": [
+            {
+              "key": "fixed-3",
+              "mode": "fixed",
+              "rings": 3,
+              "spokes": 16,
+              "radialVariable": "squaredRadius",
+              "pointCount": 48,
+              "blocked": 0,
+              "probes": 0,
+              "traced": 48,
+              "rotated": 0,
+              "mirrored": 0,
+              "requestSha256": "96b0f2514d2e651a39962b79b756b7591debf276394149fd8d16f4b3de24b1c6",
+              "metrics": {
+                "spotRmsUm": 3.334377189643603,
+                "waveRms": 0.17860787143881457,
+                "throughput": 1
+              },
+              "delta": {
+                "spotRmsUm": 0.2361178521992917,
+                "waveRms": 0.0251418866847464,
+                "throughput": 0.022010942277355783
+              },
+              "valid": false,
+              "matched": {
+                "imageXYmm": 1.4079709620418157e-13,
+                "passed": 48,
+                "blocked": 0,
+                "throughput": 0.9999999999999998,
+                "spotRmsUm": 3.3343771896483245,
+                "waveRms": 0.17860787159292096
+              },
+              "matchedTiming": {
+                "trials": 11,
+                "warmupPerBlock": 1,
+                "medianMs": 27.428099999999997,
+                "p95Ms": 32.7576
+              },
+              "clocks": {
+                "native": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 11.6659,
+                  "p95Ms": 13.1216
+                },
+                "wasm": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 13.706500000000233,
+                  "p95Ms": 16.046800000000076
+                }
+              }
+            },
+            {
+              "key": "transmitted-3",
+              "mode": "transmitted",
+              "rings": 3,
+              "spokes": 16,
+              "radialVariable": "squaredRadius",
+              "pointCount": 48,
+              "blocked": 0,
+              "probes": 23,
+              "traced": 3,
+              "rotated": 45,
+              "mirrored": 0,
+              "requestSha256": "a44185a2e60d82ba34e24c3fc7216a0ddf5bd91836523947f172bec698af40f3",
+              "metrics": {
+                "spotRmsUm": 3.2004923468627067,
+                "waveRms": 0.16817385592707518,
+                "throughput": 0.9779890576812622
+              },
+              "delta": {
+                "spotRmsUm": 0.10223300941839542,
+                "waveRms": 0.014707871173007009,
+                "throughput": -4.1382008930668235e-11
+              },
+              "valid": false,
+              "matched": {
+                "imageXYmm": 1.0334875316653225e-13,
+                "passed": 48,
+                "blocked": 0,
+                "throughput": 0.9779890576812622,
+                "spotRmsUm": 3.2004923468607633,
+                "waveRms": 0.16817385610175503
+              },
+              "matchedTiming": {
+                "trials": 11,
+                "warmupPerBlock": 1,
+                "medianMs": 27.689799999999998,
+                "p95Ms": 33.330999999999996
+              },
+              "clocks": {
+                "native": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 5.1043,
+                  "p95Ms": 6.2484
+                },
+                "wasm": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 6.849099999999453,
+                  "p95Ms": 7.82760000000053
+                }
+              }
+            },
+            {
+              "key": "fixed-8",
+              "mode": "fixed",
+              "rings": 8,
+              "spokes": 36,
+              "radialVariable": "squaredRadius",
+              "pointCount": 288,
+              "blocked": 36,
+              "probes": 0,
+              "traced": 288,
+              "rotated": 0,
+              "mirrored": 0,
+              "requestSha256": "3614bdadd9053054623e8b03fe2bc144b60073423acacf1cdd58f38fa9e01f74",
+              "metrics": {
+                "spotRmsUm": 2.9355219523077567,
+                "waveRms": 0.14287687805247892,
+                "throughput": 0.9493857318548119
+              },
+              "delta": {
+                "spotRmsUm": -0.16273738513655456,
+                "waveRms": -0.010589106701589246,
+                "throughput": -0.02860332586783232
+              },
+              "valid": false,
+              "matched": {
+                "imageXYmm": 1.9037549314759872e-13,
+                "passed": 252,
+                "blocked": 36,
+                "throughput": 0.9493857318548119,
+                "spotRmsUm": 2.9355219523208205,
+                "waveRms": 0.1428768780642939
+              },
+              "matchedTiming": {
+                "trials": 11,
+                "warmupPerBlock": 1,
+                "medianMs": 30.007399999999997,
+                "p95Ms": 49.6932
+              },
+              "clocks": {
+                "native": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 61.2858,
+                  "p95Ms": 64.15650000000001
+                },
+                "wasm": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 61.98510000000533,
+                  "p95Ms": 66.1218000000008
+                }
+              }
+            },
+            {
+              "key": "transmitted-8",
+              "mode": "transmitted",
+              "rings": 8,
+              "spokes": 36,
+              "radialVariable": "squaredRadius",
+              "pointCount": 288,
+              "blocked": 0,
+              "probes": 23,
+              "traced": 8,
+              "rotated": 280,
+              "mirrored": 0,
+              "requestSha256": "9d810d9c1329d68dec6fa56089676bf1583248a0cf26a7002f922b7e8ea34381",
+              "metrics": {
+                "spotRmsUm": 3.098259317975531,
+                "waveRms": 0.15346597872731335,
+                "throughput": 0.9779890576812624
+              },
+              "delta": {
+                "spotRmsUm": -1.9468780365627936e-8,
+                "waveRms": -6.026754817423097e-9,
+                "throughput": -4.138178688606331e-11
+              },
+              "valid": true,
+              "matched": {
+                "imageXYmm": 2.2404387373109458e-13,
+                "passed": 288,
+                "blocked": 0,
+                "throughput": 0.9779890576812624,
+                "spotRmsUm": 3.0982593180374707,
+                "waveRms": 0.1534659786367471
+              },
+              "matchedTiming": {
+                "trials": 11,
+                "warmupPerBlock": 1,
+                "medianMs": 45.0162,
+                "p95Ms": 49.5111
+              },
+              "clocks": {
+                "native": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 6.2122,
+                  "p95Ms": 7.867799999999999
+                },
+                "wasm": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 7.908400000000256,
+                  "p95Ms": 9.399600000000646
+                }
+              }
+            },
+            {
+              "key": "transmitted-12",
+              "mode": "transmitted",
+              "rings": 12,
+              "spokes": 52,
+              "radialVariable": "squaredRadius",
+              "pointCount": 624,
+              "blocked": 0,
+              "probes": 23,
+              "traced": 12,
+              "rotated": 612,
+              "mirrored": 0,
+              "requestSha256": "4562842357cce32264dfa7a2fb8f8ef1cffa9038c580c8f1d62901e4b3f1004e",
+              "metrics": {
+                "spotRmsUm": 3.098259337923923,
+                "waveRms": 0.15346598485615717,
+                "throughput": 0.9779890576812627
+              },
+              "delta": {
+                "spotRmsUm": 4.796119057459691e-10,
+                "waveRms": 1.020890039171718e-10,
+                "throughput": -4.1381564841458385e-11
+              },
+              "valid": true,
+              "clocks": {
+                "native": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 7.5796,
+                  "p95Ms": 8.783900000000001
+                },
+                "wasm": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 8.84809999999925,
+                  "p95Ms": 10.297199999999066
+                }
+              }
+            },
+            {
+              "key": "fixed-24",
+              "mode": "fixed",
+              "rings": 24,
+              "spokes": 100,
+              "radialVariable": "squaredRadius",
+              "pointCount": 2400,
+              "blocked": 200,
+              "probes": 0,
+              "traced": 2400,
+              "rotated": 0,
+              "mirrored": 0,
+              "requestSha256": "749f6aa4dcb97ce5ce93b5a41e35856954a7880d81f4cb70417eb0b17e8f076f",
+              "metrics": {
+                "spotRmsUm": 3.1067044889900193,
+                "waveRms": 0.1539902079661197,
+                "throughput": 0.9795636907855394
+              },
+              "delta": {
+                "spotRmsUm": 0.008445151545708018,
+                "waveRms": 0.0005242232120515333,
+                "throughput": 0.001574633062895181
+              },
+              "valid": false,
+              "clocks": {
+                "native": {
+                  "trials": 9,
+                  "warmupPerBlock": 1,
+                  "block": 3,
+                  "medianMs": 515.8828,
+                  "p95Ms": 556.0929
+                },
+                "wasm": {
+                  "trials": 9,
+                  "warmupPerBlock": 1,
+                  "block": 3,
+                  "medianMs": 528.0607999999993,
+                  "p95Ms": 552.0380000000005
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "field",
+      "fieldNumber": 2,
+      "target": "transmitted-12",
+      "ratios": {
+        "native": [
+          0.7941037789426851,
+          0.7277785709022585,
+          0.739746085821044
+        ],
+        "wasm": [
+          0.7835422129965464,
+          0.7322909087990239,
+          0.7368272124424172
+        ]
+      },
+      "maxError": {
+        "spotRmsUm": 1.1573520808383364e-8,
+        "waveRms": 4.2366112007474754e-9,
+        "throughput": 1.2989609388114332e-14
+      },
+      "maxImageXYmm": 3.045133589729687e-13,
+      "maxMatchedError": {
+        "spotRmsUm": 4.68221017513315e-11,
+        "waveRms": 2.0934090572133357e-10,
+        "throughput": 2.220446049250313e-16
+      },
+      "gradient": {
+        "metrics": 18,
+        "passed": 68,
+        "tests": 72
+      },
+      "cases": [
+        {
+          "id": "c1",
+          "configId": "1",
+          "name": "Wide — 28.873 mm F/4.12",
+          "wavelengthNm": 587.5618000000001,
+          "imageXYmm": [
+            0,
+            3.090428571
+          ],
+          "originMm": [
+            0,
+            -4.9792988094112935,
+            -10
+          ],
+          "nominalRadiusMm": 3.504004854368932,
+          "initialSlopes": [
+            0,
+            0.10721225551944553
+          ],
+          "independent": {
+            "spotRmsUm": 10.311498809745228,
+            "waveRms": 0.9302612224007277,
+            "throughput": 0.9944099569860363
+          },
+          "independentDetail": {
+            "centreYMm": -4.979298809411281,
+            "slope": 0.10721225551944524,
+            "chiefResidualMm": 7.993605777301127e-15,
+            "splitAnglesRad": [
+              -1.5707963267948966,
+              -0.6471689061844612,
+              1.5707963267948966
+            ],
+            "limits": [
+              "s14"
+            ],
+            "simpson": [
+              {
+                "perArc": 16,
+                "radialIntervals": 128,
+                "spotRmsUm": 10.311498837288797,
+                "waveRms": 0.9302612478545941,
+                "throughput": 0.9944099569860363
+              },
+              {
+                "perArc": 16,
+                "radialIntervals": 256,
+                "spotRmsUm": 10.311498811525778,
+                "waveRms": 0.9302612239377948,
+                "throughput": 0.9944099569860365
+              },
+              {
+                "perArc": 32,
+                "radialIntervals": 256,
+                "spotRmsUm": 10.31149881152585,
+                "waveRms": 0.9302612239396886,
+                "throughput": 0.9944099569860363
+              },
+              {
+                "perArc": 32,
+                "radialIntervals": 512,
+                "spotRmsUm": 10.311498809745228,
+                "waveRms": 0.9302612224007277,
+                "throughput": 0.9944099569860363
+              }
+            ]
+          },
+          "gradient": {
+            "count": 6,
+            "passed": 22,
+            "tests": 24,
+            "issues": [
+              {
+                "variable": "s14.outerRadius",
+                "id": "waveRms",
+                "step": 0.001,
+                "scaledError": 0.000010930099712321006,
+                "tolerance": 0.000003947669867768078
+              },
+              {
+                "variable": "pupil.radius",
+                "id": "waveRms",
+                "step": 0.001,
+                "scaledError": 0.0001776679435845363,
+                "tolerance": 0.000060877819255364815
+              }
+            ]
+          },
+          "convergence": "converged",
+          "maxFullTraceDelta": {
+            "spotRmsUm": 6.110667527536862e-13,
+            "waveRms": 2.0095036745715333e-14,
+            "throughput": 1.1102230246251565e-16
+          },
+          "boundary": {
+            "arcCount": 2,
+            "azimuth": "rimArcs",
+            "clearFraction": 0.994409956986035,
+            "coincident": false,
+            "emptySpokes": 0,
+            "excludedFraction": 0.00559004301396504,
+            "integrationTraces": 312,
+            "intervalCount": 52,
+            "intervals": [
+              {
+                "angleRad": 3.7925616390127783,
+                "angularWeight": 0.0015510503984849542,
+                "from": null,
+                "rho": [
+                  0,
+                  1
+                ],
+                "spoke": 0,
+                "to": null
+              },
+              {
+                "angleRad": 3.808725354573153,
+                "angularWeight": 0.003589420925683308,
+                "from": null,
+                "rho": [
+                  0,
+                  1
+                ],
+                "spoke": 1,
+                "to": null
+              },
+              {
+                "angleRad": 3.837566894736171,
+                "angularWeight": 0.005580465392661622,
+                "from": null,
+                "rho": [
+                  0,
+                  1
+                ],
+                "spoke": 2,
+                "to": null
+              },
+              {
+                "angleRad": 3.8786879001748327,
+                "angularWeight": 0.007493439669667428,
+                "from": null,
+                "rho": [
+                  0,
+                  1
+                ],
+                "spoke": 3,
+                "to": null
+              },
+              {
+                "angleRad": 3.931511924981416,
+                "angularWeight": 0.009301276557320211,
+                "from": null,
+                "rho": [
+                  0,
+                  1
+                ],
+                "spoke": 4,
+                "to": null
+              },
+              {
+                "angleRad": 3.9952976290772826,
+                "angularWeight": 0.01097856027415198,
+                "from": null,
+                "rho": [
+                  0,
+                  1
+                ],
+                "spoke": 5,
+                "to": null
+              },
+              {
+                "angleRad": 4.069149666200232,
+                "angularWeight": 0.012501735371151913,
+                "from": null,
+                "rho": [
+                  0,
+                  1
+                ],
+                "spoke": 6,
+                "to": null
+              },
+              {
+                "angleRad": 4.152031342680613,
+                "angularWeight": 0.013849416363576462,
+                "from": null,
+                "rho": [
+                  0,
+                  1
+                ],
+                "spoke": 7,
+                "to": null
+              },
+              {
+                "angleRad": 4.242779194418018,
+                "angularWeight": 0.015002683368830833,
+                "from": null,
+                "rho": [
+                  0,
+                  1
+                ],
+                "spoke": 8,
+                "to": null
+              },
+              {
+                "angleRad": 4.340119327427484,
+                "angularWeight": 0.015945346409215543,
+                "from": null,
+                "rho": [
+                  0,
+                  1
+                ],
+                "spoke": 9,
+                "to": null
+              },
+              {
+                "angleRad": 4.442685303684517,
+                "angularWeight": 0.016664172246001547,
+                "from": null,
+                "rho": [
+                  0,
+                  1
+                ],
+                "spoke": 10,
+                "to": null
+              },
+              {
+                "angleRad": 4.549037324326252,
+                "angularWeight": 0.017149069975775925,
+                "from": null,
+                "rho": [
+                  0,
+                  1
+                ],
+                "spoke": 11,
+                "to": null
+              },
+              {
+                "angleRad": 4.657682441968055,
+                "angularWeight": 0.017393232612840624,
+                "from": null,
+                "rho": [
+                  0,
+                  1
+                ],
+                "spoke": 12,
+                "to": null
+              },
+              {
+                "angleRad": 4.767095518801314,
+                "angularWeight": 0.017393232612840624,
+                "from": null,
+                "rho": [
+                  0,
+                  1
+                ],
+                "spoke": 13,
+                "to": null
+              },
+              {
+                "angleRad": 4.875740636443117,
+                "angularWeight": 0.017149069975775925,
+                "from": null,
+                "rho": [
+                  0,
+                  1
+                ],
+                "spoke": 14,
+                "to": null
+              },
+              {
+                "angleRad": 4.982092657084853,
+                "angularWeight": 0.016664172246001547,
+                "from": null,
+                "rho": [
+                  0,
+                  1
+                ],
+                "spoke": 15,
+                "to": null
+              },
+              {
+                "angleRad": 5.084658633341885,
+                "angularWeight": 0.015945346409215543,
+                "from": null,
+                "rho": [
+                  0,
+                  1
+                ],
+                "spoke": 16,
+                "to": null
+              },
+              {
+                "angleRad": 5.1819987663513505,
+                "angularWeight": 0.015002683368830833,
+                "from": null,
+                "rho": [
+                  0,
+                  1
+                ],
+                "spoke": 17,
+                "to": null
+              },
+              {
+                "angleRad": 5.272746618088756,
+                "angularWeight": 0.013849416363576462,
+                "from": null,
+                "rho": [
+                  0,
+                  1
+                ],
+                "spoke": 18,
+                "to": null
+              },
+              {
+                "angleRad": 5.355628294569137,
+                "angularWeight": 0.012501735371151913,
+                "from": null,
+                "rho": [
+                  0,
+                  1
+                ],
+                "spoke": 19,
+                "to": null
+              },
+              {
+                "angleRad": 5.429480331692086,
+                "angularWeight": 0.01097856027415198,
+                "from": null,
+                "rho": [
+                  0,
+                  1
+                ],
+                "spoke": 20,
+                "to": null
+              },
+              {
+                "angleRad": 5.493266035787953,
+                "angularWeight": 0.009301276557320211,
+                "from": null,
+                "rho": [
+                  0,
+                  1
+                ],
+                "spoke": 21,
+                "to": null
+              },
+              {
+                "angleRad": 5.546090060594537,
+                "angularWeight": 0.007493439669667428,
+                "from": null,
+                "rho": [
+                  0,
+                  1
+                ],
+                "spoke": 22,
+                "to": null
+              },
+              {
+                "angleRad": 5.587211066033198,
+                "angularWeight": 0.005580465392661622,
+                "from": null,
+                "rho": [
+                  0,
+                  1
+                ],
+                "spoke": 23,
+                "to": null
+              },
+              {
+                "angleRad": 5.616052606196217,
+                "angularWeight": 0.003589420925683308,
+                "from": null,
+                "rho": [
+                  0,
+                  1
+                ],
+                "spoke": 24,
+                "to": null
+              },
+              {
+                "angleRad": 5.632216321756591,
+                "angularWeight": 0.0015510503984849542,
+                "from": null,
+                "rho": [
+                  0,
+                  1
+                ],
+                "spoke": 25,
+                "to": null
+              },
+              {
+                "angleRad": 5.6451417728121935,
+                "angularWeight": 0.0037246359101865373,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9999308652531771
+                ],
+                "spoke": 26,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 5.683956730389986,
+                "angularWeight": 0.00861950462063257,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9996371274582575
+                ],
+                "spoke": 27,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 5.753215754017584,
+                "angularWeight": 0.01340072625451978,
+                "from": null,
+                "rho": [
+                  0,
+                  0.999117187472636
+                ],
+                "spoke": 28,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 5.851962238122433,
+                "angularWeight": 0.017994472978906485,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9983959421843766
+                ],
+                "spoke": 29,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 5.978811926506104,
+                "angularWeight": 0.022335746607467268,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9975284197208746
+                ],
+                "spoke": 30,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 6.131984592116494,
+                "angularWeight": 0.026363514608677936,
+                "from": null,
+                "rho": [
+                  0,
+                  0.996609184504905
+                ],
+                "spoke": 31,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 6.309330183063927,
+                "angularWeight": 0.03002121178559069,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9957684735186245
+                ],
+                "spoke": 32,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 6.508359220944854,
+                "angularWeight": 0.033257483814380595,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9951473771134525
+                ],
+                "spoke": 33,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 6.726277805462534,
+                "angularWeight": 0.03602689717838186,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9948530757093956
+                ],
+                "spoke": 34,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 6.960026854019262,
+                "angularWeight": 0.03829057385507275,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9949089444677444
+                ],
+                "spoke": 35,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 7.206325052132897,
+                "angularWeight": 0.04001673602715837,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9952260220714119
+                ],
+                "spoke": 36,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 7.4617149192771475,
+                "angularWeight": 0.041181151766872384,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9956212499157748
+                ],
+                "spoke": 37,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 7.7226113460021395,
+                "angularWeight": 0.04176747502679052,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9958874856339786
+                ],
+                "spoke": 38,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 7.985351921946815,
+                "angularWeight": 0.04176747502679052,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9958874856339786
+                ],
+                "spoke": 39,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 8.24624834867181,
+                "angularWeight": 0.041181151766872384,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9956212499157748
+                ],
+                "spoke": 40,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 8.501638215816058,
+                "angularWeight": 0.04001673602715837,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9952260220714119
+                ],
+                "spoke": 41,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 8.747936413929695,
+                "angularWeight": 0.03829057385507275,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9949089444677444
+                ],
+                "spoke": 42,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 8.981685462486421,
+                "angularWeight": 0.03602689717838186,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9948530757093956
+                ],
+                "spoke": 43,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 9.199604047004101,
+                "angularWeight": 0.033257483814380595,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9951473771134525
+                ],
+                "spoke": 44,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 9.398633084885029,
+                "angularWeight": 0.03002121178559069,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9957684735186245
+                ],
+                "spoke": 45,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 9.575978675832463,
+                "angularWeight": 0.026363514608677936,
+                "from": null,
+                "rho": [
+                  0,
+                  0.996609184504905
+                ],
+                "spoke": 46,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 9.72915134144285,
+                "angularWeight": 0.022335746607467268,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9975284197208746
+                ],
+                "spoke": 47,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 9.856001029826523,
+                "angularWeight": 0.017994472978906485,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9983959421843766
+                ],
+                "spoke": 48,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 9.954747513931371,
+                "angularWeight": 0.01340072625451978,
+                "from": null,
+                "rho": [
+                  0,
+                  0.999117187472636
+                ],
+                "spoke": 49,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 10.02400653755897,
+                "angularWeight": 0.00861950462063257,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9996371274582575
+                ],
+                "spoke": 50,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 10.062821495136763,
+                "angularWeight": 0.0037246359101865373,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9999308652531771
+                ],
+                "spoke": 51,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              }
+            ],
+            "kind": "transmitted",
+            "limitingSurfaceIds": [
+              "s14"
+            ],
+            "maxIntervalsPerSpoke": 1,
+            "nominalContact": false,
+            "nominalPointCount": 624,
+            "outerRangeMm": [
+              3.485970006669585,
+              3.504004854368932
+            ],
+            "probes": 547,
+            "radialScan": 16,
+            "radialVariable": "radius",
+            "reflectedNodes": 312,
+            "rimAnglesRad": [
+              3.7887615597742843,
+              5.636016400995085
+            ],
+            "rotatedNodes": 0,
+            "rotationalSymmetry": false,
+            "scannedSpokes": 26
+          },
+          "items": [
+            {
+              "key": "fixed-3",
+              "mode": "fixed",
+              "rings": 3,
+              "spokes": 16,
+              "radialVariable": "squaredRadius",
+              "pointCount": 48,
+              "blocked": 0,
+              "probes": 0,
+              "traced": 48,
+              "rotated": 0,
+              "mirrored": 0,
+              "requestSha256": "7a16fcac1f36a50107c5792d8a5cca9f8c74fcc28a1d737231e148802b245c55",
+              "metrics": {
+                "spotRmsUm": 10.332640246814712,
+                "waveRms": 0.9337446387418546,
+                "throughput": 1
+              },
+              "delta": {
+                "spotRmsUm": 0.02114143706948468,
+                "waveRms": 0.0034834163411269214,
+                "throughput": 0.005590043013963708
+              },
+              "valid": false,
+              "matched": {
+                "imageXYmm": 5.81756864903582e-14,
+                "spotRmsUm": 10.332640246811591,
+                "waveRms": 0.9337446388511891,
+                "throughput": 0.9999999999999998
+              },
+              "clocks": {
+                "native": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 11.622399999999999,
+                  "p95Ms": 12.409099999999999
+                },
+                "wasm": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 13.865299999990384,
+                  "p95Ms": 15.0317
+                }
+              }
+            },
+            {
+              "key": "transmitted-3",
+              "mode": "transmitted",
+              "rings": 3,
+              "spokes": 16,
+              "radialVariable": "radius",
+              "pointCount": 48,
+              "blocked": 0,
+              "probes": 179,
+              "traced": 24,
+              "rotated": 0,
+              "mirrored": 24,
+              "requestSha256": "9890c20be63c8d5c5455aa1150bd68b35c23f4fbc29270815b3ba69cb29cd19c",
+              "metrics": {
+                "spotRmsUm": 10.497075060996249,
+                "waveRms": 0.9315754547496758,
+                "throughput": 0.9944099528731646
+              },
+              "delta": {
+                "spotRmsUm": 0.18557625125102106,
+                "waveRms": 0.001314232348948119,
+                "throughput": -4.112871709871513e-9
+              },
+              "valid": false,
+              "matched": {
+                "imageXYmm": 8.482103908136196e-14,
+                "spotRmsUm": 10.497075060985367,
+                "waveRms": 0.9315754547576375,
+                "throughput": 0.9944099528731646
+              },
+              "clocks": {
+                "native": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 42.7745,
+                  "p95Ms": 44.2055
+                },
+                "wasm": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 44.4372999999905,
+                  "p95Ms": 46.071200000005774
+                }
+              }
+            },
+            {
+              "key": "fixed-8",
+              "mode": "fixed",
+              "rings": 8,
+              "spokes": 36,
+              "radialVariable": "squaredRadius",
+              "pointCount": 288,
+              "blocked": 0,
+              "probes": 0,
+              "traced": 288,
+              "rotated": 0,
+              "mirrored": 0,
+              "requestSha256": "ad1722fd9bc4b2d1e507438e73fc3f4476e425a60f729a759fdea8c0b71e185a",
+              "metrics": {
+                "spotRmsUm": 10.326873845154761,
+                "waveRms": 0.9306346276163935,
+                "throughput": 1
+              },
+              "delta": {
+                "spotRmsUm": 0.015375035409533666,
+                "waveRms": 0.00037340521566575635,
+                "throughput": 0.005590043013963708
+              },
+              "valid": false,
+              "matched": {
+                "imageXYmm": 1.1546319456101628e-13,
+                "spotRmsUm": 10.326873845144583,
+                "waveRms": 0.9306346276310954,
+                "throughput": 1
+              },
+              "clocks": {
+                "native": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 67.84049999999999,
+                  "p95Ms": 71.3046
+                },
+                "wasm": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 69.58669999999984,
+                  "p95Ms": 71.76260000000184
+                }
+              }
+            },
+            {
+              "key": "transmitted-8",
+              "mode": "transmitted",
+              "rings": 8,
+              "spokes": 36,
+              "radialVariable": "radius",
+              "pointCount": 288,
+              "blocked": 0,
+              "probes": 385,
+              "traced": 144,
+              "rotated": 0,
+              "mirrored": 144,
+              "requestSha256": "4737909ea01bb9d609fe954eb5de68d45bbb19237928afb8efa03f03aa270357",
+              "metrics": {
+                "spotRmsUm": 10.311463192139604,
+                "waveRms": 0.9302435098914291,
+                "throughput": 0.9944099569860337
+              },
+              "delta": {
+                "spotRmsUm": -0.000035617605623983195,
+                "waveRms": -0.00001771250929860635,
+                "throughput": -2.55351295663786e-15
+              },
+              "valid": false,
+              "matched": {
+                "imageXYmm": 1.0835776720341528e-13,
+                "spotRmsUm": 10.311463192128658,
+                "waveRms": 0.9302435098908759,
+                "throughput": 0.9944099569860336
+              },
+              "clocks": {
+                "native": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 113.5766,
+                  "p95Ms": 127.6523
+                },
+                "wasm": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 114.39849999999933,
+                  "p95Ms": 130.6146000000008
+                }
+              }
+            },
+            {
+              "key": "transmitted-8s",
+              "mode": "transmitted",
+              "rings": 8,
+              "spokes": 36,
+              "radialVariable": "squaredRadius",
+              "pointCount": 288,
+              "blocked": 0,
+              "probes": 385,
+              "traced": 144,
+              "rotated": 0,
+              "mirrored": 144,
+              "requestSha256": "4a3190b4bb6c032026085b965aec9dbe94872aba5ca73dd56a552a85de0e0b87",
+              "metrics": {
+                "spotRmsUm": 10.311498798675649,
+                "waveRms": 0.930261174149873,
+                "throughput": 0.9944099569860336
+              },
+              "delta": {
+                "spotRmsUm": -1.106957903118655e-8,
+                "waveRms": -4.825085475612667e-8,
+                "throughput": -2.6645352591003757e-15
+              },
+              "valid": false,
+              "matched": {
+                "imageXYmm": 1.5984435997040691e-13,
+                "spotRmsUm": 10.311498798664966,
+                "waveRms": 0.9302611741777109,
+                "throughput": 0.9944099569860336
+              },
+              "clocks": {}
+            },
+            {
+              "key": "fixed-12",
+              "mode": "fixed",
+              "rings": 12,
+              "spokes": 52,
+              "radialVariable": "squaredRadius",
+              "pointCount": 624,
+              "blocked": 14,
+              "probes": 0,
+              "traced": 624,
+              "rotated": 0,
+              "mirrored": 0,
+              "requestSha256": "84eefcef7a4d2e9cafe4eac9fffcc50a174511462ab5f03529339d9357cb45b1",
+              "metrics": {
+                "spotRmsUm": 10.308347835698061,
+                "waveRms": 0.9321702287370507,
+                "throughput": 0.9936494739479695
+              },
+              "delta": {
+                "spotRmsUm": -0.003150974047166244,
+                "waveRms": 0.0019090063363229604,
+                "throughput": -0.0007604830380667504
+              },
+              "valid": false,
+              "matched": {
+                "imageXYmm": 1.1102230246251565e-13,
+                "spotRmsUm": 10.30834783568487,
+                "waveRms": 0.932170228767382,
+                "throughput": 0.9936494739479697
+              },
+              "clocks": {
+                "native": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 143.3212,
+                  "p95Ms": 147.7863
+                },
+                "wasm": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 144.49490000000515,
+                  "p95Ms": 166.83260000000882
+                }
+              }
+            },
+            {
+              "key": "transmitted-12",
+              "mode": "transmitted",
+              "rings": 12,
+              "spokes": 52,
+              "radialVariable": "radius",
+              "pointCount": 624,
+              "blocked": 0,
+              "probes": 547,
+              "traced": 312,
+              "rotated": 0,
+              "mirrored": 312,
+              "requestSha256": "46191cd8673a4b7d76b613c6de1cd43b331e55dacb8a877b2f6c62bcc506411e",
+              "metrics": {
+                "spotRmsUm": 10.311498809313761,
+                "waveRms": 0.9302612221233869,
+                "throughput": 0.9944099569860353
+              },
+              "delta": {
+                "spotRmsUm": -4.3146641814928444e-10,
+                "waveRms": -2.773408169787217e-10,
+                "throughput": -9.992007221626409e-16
+              },
+              "valid": true,
+              "matched": {
+                "imageXYmm": 1.2523315717771766e-13,
+                "spotRmsUm": 10.311498809304165,
+                "waveRms": 0.9302612221130501,
+                "throughput": 0.9944099569860353
+              },
+              "clocks": {
+                "native": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 180.4817,
+                  "p95Ms": 184.8742
+                },
+                "wasm": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 184.41240000000107,
+                  "p95Ms": 186.74049999999988
+                }
+              }
+            },
+            {
+              "key": "fixed-24",
+              "mode": "fixed",
+              "rings": 24,
+              "spokes": 100,
+              "radialVariable": "squaredRadius",
+              "pointCount": 2400,
+              "blocked": 65,
+              "probes": 0,
+              "traced": 2400,
+              "rotated": 0,
+              "mirrored": 0,
+              "requestSha256": "a217050ed3d93d599d8e018ee49e3f0f451dcb4208d8e67660415adb49652bc2",
+              "metrics": {
+                "spotRmsUm": 10.315573899888447,
+                "waveRms": 0.9301025548522768,
+                "throughput": 0.9959891003150041
+              },
+              "delta": {
+                "spotRmsUm": 0.004075090143219384,
+                "waveRms": -0.00015866754845095254,
+                "throughput": 0.0015791433289678025
+              },
+              "valid": false,
+              "clocks": {
+                "native": {
+                  "trials": 9,
+                  "warmupPerBlock": 1,
+                  "block": 3,
+                  "medianMs": 544.9699,
+                  "p95Ms": 557.2926
+                },
+                "wasm": {
+                  "trials": 9,
+                  "warmupPerBlock": 1,
+                  "block": 3,
+                  "medianMs": 544.0226999999995,
+                  "p95Ms": 559.3021000000008
+                }
+              }
+            },
+            {
+              "key": "transmitted-16",
+              "mode": "transmitted",
+              "rings": 16,
+              "spokes": 68,
+              "radialVariable": "radius",
+              "pointCount": 1088,
+              "blocked": 0,
+              "probes": 1345,
+              "traced": 1088,
+              "rotated": 0,
+              "mirrored": 0,
+              "requestSha256": "dd98430eb015e3e7db2846c8730486f1b5f31d18740282a97bdf90a7618eb799",
+              "metrics": {
+                "spotRmsUm": 10.311498809634388,
+                "waveRms": 0.930261222305015,
+                "throughput": 0.9944099569860343
+              },
+              "delta": {
+                "spotRmsUm": -1.1083933770805743e-10,
+                "waveRms": -9.57127710421446e-11,
+                "throughput": -1.9984014443252818e-15
+              },
+              "valid": true,
+              "clocks": {}
+            }
+          ]
+        },
+        {
+          "id": "c2",
+          "configId": "2",
+          "name": "Mid — 105.097 mm F/6.7",
+          "wavelengthNm": 587.5618000000001,
+          "imageXYmm": [
+            0,
+            3.090428571
+          ],
+          "originMm": [
+            0,
+            -4.459685263686925,
+            -10
+          ],
+          "nominalRadiusMm": 7.843059701492536,
+          "initialSlopes": [
+            0,
+            0.02938432337975817
+          ],
+          "independent": {
+            "spotRmsUm": 11.093153836405605,
+            "waveRms": 0.7621904633673935,
+            "throughput": 0.98248652692549
+          },
+          "independentDetail": {
+            "centreYMm": -4.459685263686914,
+            "slope": 0.02938432337975808,
+            "chiefResidualMm": 1.2156942119645464e-14,
+            "splitAnglesRad": [
+              -1.5707963267948966,
+              1.5707963267948966
+            ],
+            "limits": [
+              "s14"
+            ],
+            "simpson": [
+              {
+                "perArc": 16,
+                "radialIntervals": 128,
+                "spotRmsUm": 11.093153468659144,
+                "waveRms": 0.7621904282146683,
+                "throughput": 0.9824865269254912
+              },
+              {
+                "perArc": 16,
+                "radialIntervals": 256,
+                "spotRmsUm": 11.093153814769567,
+                "waveRms": 0.7621904612927322,
+                "throughput": 0.9824865269254912
+              },
+              {
+                "perArc": 32,
+                "radialIntervals": 256,
+                "spotRmsUm": 11.093153814770172,
+                "waveRms": 0.7621904612989504,
+                "throughput": 0.9824865269254899
+              },
+              {
+                "perArc": 32,
+                "radialIntervals": 512,
+                "spotRmsUm": 11.093153836405605,
+                "waveRms": 0.7621904633673935,
+                "throughput": 0.98248652692549
+              }
+            ]
+          },
+          "gradient": {
+            "count": 6,
+            "passed": 23,
+            "tests": 24,
+            "issues": [
+              {
+                "variable": "pupil.radius",
+                "id": "waveRms",
+                "step": 0.000001,
+                "scaledError": 2.6917357230183686e-7,
+                "tolerance": 1.0002691735723203e-7
+              }
+            ]
+          },
+          "convergence": "converged",
+          "maxFullTraceDelta": {
+            "spotRmsUm": 1.2434497875801753e-13,
+            "waveRms": 4.674038933671909e-14,
+            "throughput": 0
+          },
+          "boundary": {
+            "arcCount": 0,
+            "azimuth": "uniform",
+            "clearFraction": 0.9824865269254887,
+            "coincident": false,
+            "emptySpokes": 0,
+            "excludedFraction": 0.017513473074511343,
+            "integrationTraces": 324,
+            "intervalCount": 52,
+            "intervals": [
+              {
+                "angleRad": 0,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9907904507851871
+                ],
+                "spoke": 0,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 0.1208304866765305,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.990491126110234
+                ],
+                "spoke": 1,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 0.241660973353061,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9902195507066253
+                ],
+                "spoke": 2,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 0.36249146002959154,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.989978121263524
+                ],
+                "spoke": 3,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 0.483321946706122,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9897678845598649
+                ],
+                "spoke": 4,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 0.6041524333826526,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9895886657909077
+                ],
+                "spoke": 5,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 0.7249829200591831,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9894392581544461
+                ],
+                "spoke": 6,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 0.8458134067357135,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9893176604471715
+                ],
+                "spoke": 7,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 0.966643893412244,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.989221346863234
+                ],
+                "spoke": 8,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 1.0874743800887745,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9891475514779652
+                ],
+                "spoke": 9,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 1.2083048667653051,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9890935491601498
+                ],
+                "spoke": 10,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 1.3291353534418353,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9890569149653684
+                ],
+                "spoke": 11,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 1.4499658401183662,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9890357454449114
+                ],
+                "spoke": 12,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 1.5707963267948968,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9890288277145599
+                ],
+                "spoke": 13,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 1.691626813471427,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9890357454449114
+                ],
+                "spoke": 14,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 1.8124573001479574,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9890569149653684
+                ],
+                "spoke": 15,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 1.933287786824488,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9890935491601498
+                ],
+                "spoke": 16,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 2.0541182735010186,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9891475514779652
+                ],
+                "spoke": 17,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 2.174948760177549,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.989221346863234
+                ],
+                "spoke": 18,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 2.2957792468540794,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9893176604471715
+                ],
+                "spoke": 19,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 2.4166097335306103,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9894392581544461
+                ],
+                "spoke": 20,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 2.5374402202071407,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9895886657909077
+                ],
+                "spoke": 21,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 2.6582707068836706,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9897678845598649
+                ],
+                "spoke": 22,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 2.7791011935602015,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.989978121263524
+                ],
+                "spoke": 23,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 2.8999316802367323,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9902195507066253
+                ],
+                "spoke": 24,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 3.0207621669132627,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.990491126110234
+                ],
+                "spoke": 25,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 3.1415926535897936,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9907904507851871
+                ],
+                "spoke": 26,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 3.2624231402663235,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9911137210527046
+                ],
+                "spoke": 27,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 3.383253626942854,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9914557465967427
+                ],
+                "spoke": 28,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 3.5040841136193848,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9918100502613587
+                ],
+                "spoke": 29,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 3.6249146002959147,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9921690449494055
+                ],
+                "spoke": 30,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 3.7457450869724456,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9925242809306412
+                ],
+                "spoke": 31,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 3.866575573648976,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9928667527355001
+                ],
+                "spoke": 32,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 3.987406060325507,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9931872511156159
+                ],
+                "spoke": 33,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 4.108236547002037,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9934767425199871
+                ],
+                "spoke": 34,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 4.229067033678567,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9937267563853202
+                ],
+                "spoke": 35,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 4.349897520355098,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9939297594630714
+                ],
+                "spoke": 36,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 4.470728007031629,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9940794965457357
+                ],
+                "spoke": 37,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 4.591558493708159,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9941712783790699
+                ],
+                "spoke": 38,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 4.71238898038469,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9942022002287313
+                ],
+                "spoke": 39,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 4.8332194670612205,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9941712783790699
+                ],
+                "spoke": 40,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 4.9540499537377505,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9940794965457357
+                ],
+                "spoke": 41,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 5.074880440414281,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9939297594630714
+                ],
+                "spoke": 42,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 5.195710927090811,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9937267563853202
+                ],
+                "spoke": 43,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 5.316541413767341,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9934767425199871
+                ],
+                "spoke": 44,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 5.437371900443873,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9931872511156159
+                ],
+                "spoke": 45,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 5.558202387120403,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9928667527355001
+                ],
+                "spoke": 46,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 5.679032873796934,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9925242809306412
+                ],
+                "spoke": 47,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 5.799863360473465,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9921690449494055
+                ],
+                "spoke": 48,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 5.920693847149995,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9918100502613587
+                ],
+                "spoke": 49,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 6.041524333826525,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9914557465967427
+                ],
+                "spoke": 50,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 6.162354820503055,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9911137210527046
+                ],
+                "spoke": 51,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              }
+            ],
+            "kind": "transmitted",
+            "limitingSurfaceIds": [
+              "s14"
+            ],
+            "maxIntervalsPerSpoke": 1,
+            "nominalContact": false,
+            "nominalPointCount": 624,
+            "outerRangeMm": [
+              7.757012142262469,
+              7.7975872117491765
+            ],
+            "probes": 647,
+            "radialScan": 16,
+            "radialVariable": "radius",
+            "reflectedNodes": 300,
+            "rotatedNodes": 0,
+            "rotationalSymmetry": false,
+            "scannedSpokes": 27
+          },
+          "items": [
+            {
+              "key": "fixed-3",
+              "mode": "fixed",
+              "rings": 3,
+              "spokes": 16,
+              "radialVariable": "squaredRadius",
+              "pointCount": 48,
+              "blocked": 0,
+              "probes": 0,
+              "traced": 48,
+              "rotated": 0,
+              "mirrored": 0,
+              "requestSha256": "7672920d8407838212352fd66676b93d7998370285cd21e0c5bababaf698fde2",
+              "metrics": {
+                "spotRmsUm": 11.289832481985155,
+                "waveRms": 0.7751634907089691,
+                "throughput": 1
+              },
+              "delta": {
+                "spotRmsUm": 0.19667864557954928,
+                "waveRms": 0.012973027341575571,
+                "throughput": 0.01751347307451001
+              },
+              "valid": false,
+              "matched": {
+                "imageXYmm": 9.557632463241816e-14,
+                "spotRmsUm": 11.289832481965982,
+                "waveRms": 0.7751634906671608,
+                "throughput": 0.9999999999999998
+              },
+              "clocks": {
+                "native": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 11.1795,
+                  "p95Ms": 12.018799999999999
+                },
+                "wasm": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 12.599399999991874,
+                  "p95Ms": 13.520100000008824
+                }
+              }
+            },
+            {
+              "key": "transmitted-3",
+              "mode": "transmitted",
+              "rings": 3,
+              "spokes": 16,
+              "radialVariable": "radius",
+              "pointCount": 48,
+              "blocked": 0,
+              "probes": 215,
+              "traced": 27,
+              "rotated": 0,
+              "mirrored": 21,
+              "requestSha256": "efa0dedc9f2ae14b4524346bef4ada401eedf58be56d51edc4409bb32bb70b7e",
+              "metrics": {
+                "spotRmsUm": 11.218162344171002,
+                "waveRms": 0.7626955717540469,
+                "throughput": 0.9824865269254877
+              },
+              "delta": {
+                "spotRmsUm": 0.12500850776539707,
+                "waveRms": 0.0005051083866534078,
+                "throughput": -2.3314683517128287e-15
+              },
+              "valid": false,
+              "matched": {
+                "imageXYmm": 1.0758061108617767e-13,
+                "spotRmsUm": 11.218162344151043,
+                "waveRms": 0.7626955715659712,
+                "throughput": 0.9824865269254877
+              },
+              "clocks": {
+                "native": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 42.2823,
+                  "p95Ms": 43.7008
+                },
+                "wasm": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 43.57310000000143,
+                  "p95Ms": 45.748200000001816
+                }
+              }
+            },
+            {
+              "key": "fixed-8",
+              "mode": "fixed",
+              "rings": 8,
+              "spokes": 36,
+              "radialVariable": "squaredRadius",
+              "pointCount": 288,
+              "blocked": 15,
+              "probes": 0,
+              "traced": 288,
+              "rotated": 0,
+              "mirrored": 0,
+              "requestSha256": "76ec5b8e98b21bb36eaf91bd9620a4c9ddcf2e7c7caa79cb7938a1fb6e2b4620",
+              "metrics": {
+                "spotRmsUm": 11.001273016657661,
+                "waveRms": 0.7780392624407252,
+                "throughput": 0.9789107216061717
+              },
+              "delta": {
+                "spotRmsUm": -0.09188081974794393,
+                "waveRms": 0.0158487990733317,
+                "throughput": -0.003575805319318337
+              },
+              "valid": false,
+              "matched": {
+                "imageXYmm": 1.3322676295501878e-13,
+                "spotRmsUm": 11.001273016648138,
+                "waveRms": 0.7780392623611999,
+                "throughput": 0.9789107216061717
+              },
+              "clocks": {
+                "native": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 60.7346,
+                  "p95Ms": 62.355399999999996
+                },
+                "wasm": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 61.85339999999269,
+                  "p95Ms": 65.2555999999895
+                }
+              }
+            },
+            {
+              "key": "transmitted-8",
+              "mode": "transmitted",
+              "rings": 8,
+              "spokes": 36,
+              "radialVariable": "radius",
+              "pointCount": 288,
+              "blocked": 0,
+              "probes": 455,
+              "traced": 152,
+              "rotated": 0,
+              "mirrored": 136,
+              "requestSha256": "b3f9802cb255d55db794319c54592494b3a786caed80305647c1836bcf53344e",
+              "metrics": {
+                "spotRmsUm": 11.093149313649837,
+                "waveRms": 0.7621892505226252,
+                "throughput": 0.9824865269254881
+              },
+              "delta": {
+                "spotRmsUm": -0.000004522755768121556,
+                "waveRms": -0.0000012128447682835386,
+                "throughput": -1.887379141862766e-15
+              },
+              "valid": false,
+              "matched": {
+                "imageXYmm": 1.9451107391432743e-13,
+                "spotRmsUm": 11.09314931364088,
+                "waveRms": 0.7621892504747945,
+                "throughput": 0.9824865269254881
+              },
+              "clocks": {
+                "native": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 107.0715,
+                  "p95Ms": 111.13770000000001
+                },
+                "wasm": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 108.43369999999413,
+                  "p95Ms": 118.35970000000088
+                }
+              }
+            },
+            {
+              "key": "transmitted-8s",
+              "mode": "transmitted",
+              "rings": 8,
+              "spokes": 36,
+              "radialVariable": "squaredRadius",
+              "pointCount": 288,
+              "blocked": 0,
+              "probes": 455,
+              "traced": 152,
+              "rotated": 0,
+              "mirrored": 136,
+              "requestSha256": "07ae2bd577ee289a525a7a7a8522bd7fd60d0361d15a94dde0b430187831552f",
+              "metrics": {
+                "spotRmsUm": 11.093153836721484,
+                "waveRms": 0.7621904336804562,
+                "throughput": 0.982486526925488
+              },
+              "delta": {
+                "spotRmsUm": 3.1587887860951014e-10,
+                "waveRms": -2.9686937241812927e-8,
+                "throughput": -1.9984014443252818e-15
+              },
+              "valid": false,
+              "matched": {
+                "imageXYmm": 1.903616153597909e-13,
+                "spotRmsUm": 11.093153836716573,
+                "waveRms": 0.7621904335991146,
+                "throughput": 0.9824865269254881
+              },
+              "clocks": {}
+            },
+            {
+              "key": "fixed-12",
+              "mode": "fixed",
+              "rings": 12,
+              "spokes": 52,
+              "radialVariable": "squaredRadius",
+              "pointCount": 624,
+              "blocked": 52,
+              "probes": 0,
+              "traced": 624,
+              "rotated": 0,
+              "mirrored": 0,
+              "requestSha256": "41c9333a6d68a34fa723caee9b81fe42b0ba7debda4c72d25732550da78f56d3",
+              "metrics": {
+                "spotRmsUm": 11.04141048335363,
+                "waveRms": 0.7518060860066607,
+                "throughput": 0.9764123318067441
+              },
+              "delta": {
+                "spotRmsUm": -0.051743353051975305,
+                "waveRms": -0.010384377360732833,
+                "throughput": -0.006074195118745851
+              },
+              "valid": false,
+              "matched": {
+                "imageXYmm": 1.4320489238883738e-13,
+                "spotRmsUm": 11.041410483344912,
+                "waveRms": 0.7518060859655358,
+                "throughput": 0.9764123318067444
+              },
+              "clocks": {
+                "native": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 126.4262,
+                  "p95Ms": 130.1096
+                },
+                "wasm": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 127.72639999999956,
+                  "p95Ms": 132.85319999999774
+                }
+              }
+            },
+            {
+              "key": "transmitted-12",
+              "mode": "transmitted",
+              "rings": 12,
+              "spokes": 52,
+              "radialVariable": "radius",
+              "pointCount": 624,
+              "blocked": 0,
+              "probes": 647,
+              "traced": 324,
+              "rotated": 0,
+              "mirrored": 300,
+              "requestSha256": "3bfd8ef5336393bf7d32d7f1e7c757976793423f2615fb82db69a49fc43e21c1",
+              "metrics": {
+                "spotRmsUm": 11.09315383782066,
+                "waveRms": 0.7621904635373122,
+                "throughput": 0.9824865269254889
+              },
+              "delta": {
+                "spotRmsUm": 1.4150547400504365e-9,
+                "waveRms": 1.699187457404605e-10,
+                "throughput": -1.1102230246251565e-15
+              },
+              "valid": true,
+              "matched": {
+                "imageXYmm": 1.412203687323199e-13,
+                "spotRmsUm": 11.093153837810615,
+                "waveRms": 0.7621904634936951,
+                "throughput": 0.9824865269254889
+              },
+              "clocks": {
+                "native": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 173.71519999999998,
+                  "p95Ms": 179.8347
+                },
+                "wasm": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 174.4203000000016,
+                  "p95Ms": 182.63459999999031
+                }
+              }
+            },
+            {
+              "key": "fixed-24",
+              "mode": "fixed",
+              "rings": 24,
+              "spokes": 100,
+              "radialVariable": "squaredRadius",
+              "pointCount": 2400,
+              "blocked": 183,
+              "probes": 0,
+              "traced": 2400,
+              "rotated": 0,
+              "mirrored": 0,
+              "requestSha256": "21ba118a51704a715a59548dc78849889f52243eecd2df9e693abf5b4463e7e9",
+              "metrics": {
+                "spotRmsUm": 11.089535992702627,
+                "waveRms": 0.7623994125160947,
+                "throughput": 0.9819888588189988
+              },
+              "delta": {
+                "spotRmsUm": -0.0036178437029779076,
+                "waveRms": 0.0002089491487011763,
+                "throughput": -0.0004976681064912114
+              },
+              "valid": false,
+              "clocks": {
+                "native": {
+                  "trials": 9,
+                  "warmupPerBlock": 1,
+                  "block": 3,
+                  "medianMs": 489.8404,
+                  "p95Ms": 496.107
+                },
+                "wasm": {
+                  "trials": 9,
+                  "warmupPerBlock": 1,
+                  "block": 3,
+                  "medianMs": 478.8672000000006,
+                  "p95Ms": 496.42450000000827
+                }
+              }
+            },
+            {
+              "key": "transmitted-16",
+              "mode": "transmitted",
+              "rings": 16,
+              "spokes": 68,
+              "radialVariable": "radius",
+              "pointCount": 1088,
+              "blocked": 0,
+              "probes": 839,
+              "traced": 560,
+              "rotated": 0,
+              "mirrored": 528,
+              "requestSha256": "0117176f0f149cf1a057dc0e36fced37dabf386385c0ea40e4674485b8d1a88d",
+              "metrics": {
+                "spotRmsUm": 11.093153837853436,
+                "waveRms": 0.76219046355317,
+                "throughput": 0.9824865269254882
+              },
+              "delta": {
+                "spotRmsUm": 1.4478303000942105e-9,
+                "waveRms": 1.8577650529039147e-10,
+                "throughput": -1.7763568394002505e-15
+              },
+              "valid": true,
+              "clocks": {}
+            }
+          ]
+        },
+        {
+          "id": "c3",
+          "configId": "3",
+          "name": "Tele — 387.901 mm F/8.24",
+          "wavelengthNm": 587.5618000000001,
+          "imageXYmm": [
+            0,
+            3.090428571
+          ],
+          "originMm": [
+            0,
+            -3.5059802881650923,
+            -10
+          ],
+          "nominalRadiusMm": 23.53768203883495,
+          "initialSlopes": [
+            0,
+            0.007966424923193398
+          ],
+          "independent": {
+            "spotRmsUm": 4.162491303599448,
+            "waveRms": 0.2487202314024726,
+            "throughput": 0.9779995460205073
+          },
+          "independentDetail": {
+            "centreYMm": -3.5059802881650928,
+            "slope": 0.007966424923193391,
+            "chiefResidualMm": 3.552713678800501e-15,
+            "splitAnglesRad": [
+              -1.5707963267948966,
+              1.5707963267948966
+            ],
+            "limits": [
+              "s14"
+            ],
+            "simpson": [
+              {
+                "perArc": 16,
+                "radialIntervals": 128,
+                "spotRmsUm": 4.1624901247103905,
+                "waveRms": 0.24872013749471372,
+                "throughput": 0.9779995460205101
+              },
+              {
+                "perArc": 16,
+                "radialIntervals": 256,
+                "spotRmsUm": 4.16249123499212,
+                "waveRms": 0.24872022601633492,
+                "throughput": 0.9779995460205102
+              },
+              {
+                "perArc": 32,
+                "radialIntervals": 256,
+                "spotRmsUm": 4.162491234990584,
+                "waveRms": 0.24872022601447916,
+                "throughput": 0.9779995460205073
+              },
+              {
+                "perArc": 32,
+                "radialIntervals": 512,
+                "spotRmsUm": 4.162491303599448,
+                "waveRms": 0.2487202314024726,
+                "throughput": 0.9779995460205073
+              }
+            ]
+          },
+          "gradient": {
+            "count": 6,
+            "passed": 23,
+            "tests": 24,
+            "issues": [
+              {
+                "variable": "pupil.radius",
+                "id": "waveRms",
+                "step": 0.000001,
+                "scaledError": 3.0586644328423063e-7,
+                "tolerance": 1.0003058664432842e-7
+              }
+            ]
+          },
+          "convergence": "converged",
+          "maxFullTraceDelta": {
+            "spotRmsUm": 4.645173135031655e-13,
+            "waveRms": 1.0366707492437399e-13,
+            "throughput": 3.3306690738754696e-16
+          },
+          "boundary": {
+            "arcCount": 0,
+            "azimuth": "uniform",
+            "clearFraction": 0.9779995460204941,
+            "coincident": false,
+            "emptySpokes": 0,
+            "excludedFraction": 0.022000453979505896,
+            "integrationTraces": 324,
+            "intervalCount": 52,
+            "intervals": [
+              {
+                "angleRad": 0,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9889498073126568
+                ],
+                "spoke": 0,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 0.1208304866765305,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9887162847041123
+                ],
+                "spoke": 1,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 0.241660973353061,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9884855783692512
+                ],
+                "spoke": 2,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 0.36249146002959154,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9882611822343446
+                ],
+                "spoke": 3,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 0.483321946706122,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9880465009058013
+                ],
+                "spoke": 4,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 0.6041524333826526,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9878447882296951
+                ],
+                "spoke": 5,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 0.7249829200591831,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9876590909012872
+                ],
+                "spoke": 6,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 0.8458134067357135,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9874921986603975
+                ],
+                "spoke": 7,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 0.966643893412244,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9873466019845066
+                ],
+                "spoke": 8,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 1.0874743800887745,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9872244575668786
+                ],
+                "spoke": 9,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 1.2083048667653051,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.98712756131647
+                ],
+                "spoke": 10,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 1.3291353534418353,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9870573282003402
+                ],
+                "spoke": 11,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 1.4499658401183662,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9870147780067764
+                ],
+                "spoke": 12,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 1.5707963267948968,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9870005260553377
+                ],
+                "spoke": 13,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 1.691626813471427,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9870147780067764
+                ],
+                "spoke": 14,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 1.8124573001479574,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9870573282003402
+                ],
+                "spoke": 15,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 1.933287786824488,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.98712756131647
+                ],
+                "spoke": 16,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 2.0541182735010186,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9872244575668786
+                ],
+                "spoke": 17,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 2.174948760177549,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9873466019845066
+                ],
+                "spoke": 18,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 2.2957792468540794,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9874921986603975
+                ],
+                "spoke": 19,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 2.4166097335306103,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9876590909012872
+                ],
+                "spoke": 20,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 2.5374402202071407,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9878447882296951
+                ],
+                "spoke": 21,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 2.6582707068836706,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9880465009058013
+                ],
+                "spoke": 22,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 2.7791011935602015,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9882611822343446
+                ],
+                "spoke": 23,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 2.8999316802367323,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9884855783692512
+                ],
+                "spoke": 24,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 3.0207621669132627,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9887162847041123
+                ],
+                "spoke": 25,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 3.1415926535897936,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9889498073126568
+                ],
+                "spoke": 26,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 3.2624231402663235,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9891826273597645
+                ],
+                "spoke": 27,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 3.383253626942854,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9894112660159354
+                ],
+                "spoke": 28,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 3.5040841136193848,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9896323472362646
+                ],
+                "spoke": 29,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 3.6249146002959147,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9898426558454971
+                ],
+                "spoke": 30,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 3.7457450869724456,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9900391887085987
+                ],
+                "spoke": 31,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 3.866575573648976,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9902191973342234
+                ],
+                "spoke": 32,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 3.987406060325507,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9903802209964848
+                ],
+                "spoke": 33,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 4.108236547002037,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9905201102844055
+                ],
+                "spoke": 34,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 4.229067033678567,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9906370417992116
+                ],
+                "spoke": 35,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 4.349897520355098,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9907295254163176
+                ],
+                "spoke": 36,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 4.470728007031629,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9907964060235441
+                ],
+                "spoke": 37,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 4.591558493708159,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9908368618761533
+                ],
+                "spoke": 38,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 4.71238898038469,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9908504016439568
+                ],
+                "spoke": 39,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 4.8332194670612205,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9908368618761533
+                ],
+                "spoke": 40,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 4.9540499537377505,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9907964060235441
+                ],
+                "spoke": 41,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 5.074880440414281,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9907295254163176
+                ],
+                "spoke": 42,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 5.195710927090811,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9906370417992116
+                ],
+                "spoke": 43,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 5.316541413767341,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9905201102844055
+                ],
+                "spoke": 44,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 5.437371900443873,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9903802209964848
+                ],
+                "spoke": 45,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 5.558202387120403,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9902191973342234
+                ],
+                "spoke": 46,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 5.679032873796934,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9900391887085987
+                ],
+                "spoke": 47,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 5.799863360473465,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9898426558454971
+                ],
+                "spoke": 48,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 5.920693847149995,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9896323472362646
+                ],
+                "spoke": 49,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 6.041524333826525,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9894112660159354
+                ],
+                "spoke": 50,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              },
+              {
+                "angleRad": 6.162354820503055,
+                "angularWeight": 0.019230769230769232,
+                "from": null,
+                "rho": [
+                  0,
+                  0.9891826273597645
+                ],
+                "spoke": 51,
+                "to": {
+                  "edge": "outer",
+                  "surfaceId": "s14"
+                }
+              }
+            ],
+            "kind": "transmitted",
+            "limitingSurfaceIds": [
+              "s14"
+            ],
+            "maxIntervalsPerSpoke": 1,
+            "nominalContact": false,
+            "nominalPointCount": 624,
+            "outerRangeMm": [
+              23.231704554453373,
+              23.32232170194736
+            ],
+            "probes": 648,
+            "radialScan": 16,
+            "radialVariable": "radius",
+            "reflectedNodes": 300,
+            "rotatedNodes": 0,
+            "rotationalSymmetry": false,
+            "scannedSpokes": 27
+          },
+          "items": [
+            {
+              "key": "fixed-3",
+              "mode": "fixed",
+              "rings": 3,
+              "spokes": 16,
+              "radialVariable": "squaredRadius",
+              "pointCount": 48,
+              "blocked": 0,
+              "probes": 0,
+              "traced": 48,
+              "rotated": 0,
+              "mirrored": 0,
+              "requestSha256": "80d3eb2472300e09012f3590af0784a0a26b426daf704487607296b5df3d2347",
+              "metrics": {
+                "spotRmsUm": 4.3193316070219545,
+                "waveRms": 0.26116849668349723,
+                "throughput": 1
+              },
+              "delta": {
+                "spotRmsUm": 0.15684030342250654,
+                "waveRms": 0.012448265281024634,
+                "throughput": 0.022000453979492685
+              },
+              "valid": false,
+              "matched": {
+                "imageXYmm": 1.758593271006248e-13,
+                "spotRmsUm": 4.319331607068777,
+                "waveRms": 0.261168496888277,
+                "throughput": 0.9999999999999998
+              },
+              "clocks": {
+                "native": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 11.7013,
+                  "p95Ms": 12.405299999999999
+                },
+                "wasm": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 13.001500000005763,
+                  "p95Ms": 13.952000000004773
+                }
+              }
+            },
+            {
+              "key": "transmitted-3",
+              "mode": "transmitted",
+              "rings": 3,
+              "spokes": 16,
+              "radialVariable": "radius",
+              "pointCount": 48,
+              "blocked": 0,
+              "probes": 215,
+              "traced": 27,
+              "rotated": 0,
+              "mirrored": 21,
+              "requestSha256": "2fe5421c7846c585f82ce0f4d7bccc26fe5a2789bf6660d3b5a435b6da6d6d1f",
+              "metrics": {
+                "spotRmsUm": 4.114070363949426,
+                "waveRms": 0.2357467872149812,
+                "throughput": 0.9779995460204924
+              },
+              "delta": {
+                "spotRmsUm": -0.04842093965002192,
+                "waveRms": -0.012973444187491384,
+                "throughput": -1.4876988529977098e-14
+              },
+              "valid": false,
+              "matched": {
+                "imageXYmm": 2.3359092438113294e-13,
+                "spotRmsUm": 4.114070363966603,
+                "waveRms": 0.2357467870056403,
+                "throughput": 0.9779995460204924
+              },
+              "clocks": {
+                "native": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 43.9417,
+                  "p95Ms": 44.9127
+                },
+                "wasm": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 45.1137999999919,
+                  "p95Ms": 47.23180000000866
+                }
+              }
+            },
+            {
+              "key": "fixed-8",
+              "mode": "fixed",
+              "rings": 8,
+              "spokes": 36,
+              "radialVariable": "squaredRadius",
+              "pointCount": 288,
+              "blocked": 25,
+              "probes": 0,
+              "traced": 288,
+              "rotated": 0,
+              "mirrored": 0,
+              "requestSha256": "4aa3d0913e0bdff57ee8893cd80d6be3c2fb790f700ddb4879f6780c828c4547",
+              "metrics": {
+                "spotRmsUm": 4.150132790527462,
+                "waveRms": 0.25139392696162677,
+                "throughput": 0.9648512026769527
+              },
+              "delta": {
+                "spotRmsUm": -0.012358513071985655,
+                "waveRms": 0.002673695559154171,
+                "throughput": -0.013148343343554636
+              },
+              "valid": false,
+              "matched": {
+                "imageXYmm": 2.708944180085382e-13,
+                "spotRmsUm": 4.150132790544137,
+                "waveRms": 0.25139392696120166,
+                "throughput": 0.9648512026769527
+              },
+              "clocks": {
+                "native": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 61.4495,
+                  "p95Ms": 62.878600000000006
+                },
+                "wasm": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 62.90200000000186,
+                  "p95Ms": 63.862600000000384
+                }
+              }
+            },
+            {
+              "key": "transmitted-8",
+              "mode": "transmitted",
+              "rings": 8,
+              "spokes": 36,
+              "radialVariable": "radius",
+              "pointCount": 288,
+              "blocked": 0,
+              "probes": 456,
+              "traced": 152,
+              "rotated": 0,
+              "mirrored": 136,
+              "requestSha256": "e49bffc0e38c75214eea20f24324a28e72ecdc8fe11ee908a786863a5d80af6b",
+              "metrics": {
+                "spotRmsUm": 4.161975585385,
+                "waveRms": 0.24861433306029102,
+                "throughput": 0.9779995460204938
+              },
+              "delta": {
+                "spotRmsUm": -0.0005157182144479577,
+                "waveRms": -0.00010589834218158178,
+                "throughput": -1.354472090042691e-14
+              },
+              "valid": false,
+              "matched": {
+                "imageXYmm": 2.3314683517128287e-13,
+                "spotRmsUm": 4.161975585400419,
+                "waveRms": 0.2486143330755526,
+                "throughput": 0.9779995460204938
+              },
+              "clocks": {
+                "native": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 110.4926,
+                  "p95Ms": 114.2773
+                },
+                "wasm": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 113.14359999999579,
+                  "p95Ms": 116.39310000000478
+                }
+              }
+            },
+            {
+              "key": "transmitted-8s",
+              "mode": "transmitted",
+              "rings": 8,
+              "spokes": 36,
+              "radialVariable": "squaredRadius",
+              "pointCount": 288,
+              "blocked": 0,
+              "probes": 456,
+              "traced": 152,
+              "rotated": 0,
+              "mirrored": 136,
+              "requestSha256": "45312da31600a8a672ac810ffd7b56dfe1c2370ca1fbec1b4e297515da1a5a85",
+              "metrics": {
+                "spotRmsUm": 4.162491264488076,
+                "waveRms": 0.24872018985873406,
+                "throughput": 0.9779995460204938
+              },
+              "delta": {
+                "spotRmsUm": -3.911137191892067e-8,
+                "waveRms": -4.154373853260118e-8,
+                "throughput": -1.354472090042691e-14
+              },
+              "valid": false,
+              "matched": {
+                "imageXYmm": 3.045133589729687e-13,
+                "spotRmsUm": 4.162491264500653,
+                "waveRms": 0.24872018986401648,
+                "throughput": 0.9779995460204938
+              },
+              "clocks": {}
+            },
+            {
+              "key": "fixed-12",
+              "mode": "fixed",
+              "rings": 12,
+              "spokes": 52,
+              "radialVariable": "squaredRadius",
+              "pointCount": 624,
+              "blocked": 52,
+              "probes": 0,
+              "traced": 624,
+              "rotated": 0,
+              "mirrored": 0,
+              "requestSha256": "681254001011416b56370a3970c04164db7a5495d3f590d317b8b5fab1b6fb07",
+              "metrics": {
+                "spotRmsUm": 4.151533609352174,
+                "waveRms": 0.24769068631041286,
+                "throughput": 0.9764123318067441
+              },
+              "delta": {
+                "spotRmsUm": -0.010957694247274219,
+                "waveRms": -0.0010295450920597415,
+                "throughput": -0.0015872142137631773
+              },
+              "valid": false,
+              "matched": {
+                "imageXYmm": 2.7122054602202184e-13,
+                "spotRmsUm": 4.151533609363227,
+                "waveRms": 0.2476906863281219,
+                "throughput": 0.9764123318067444
+              },
+              "clocks": {
+                "native": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 132.1097,
+                  "p95Ms": 134.473
+                },
+                "wasm": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 132.80219999999827,
+                  "p95Ms": 135.15909999998985
+                }
+              }
+            },
+            {
+              "key": "transmitted-12",
+              "mode": "transmitted",
+              "rings": 12,
+              "spokes": 52,
+              "radialVariable": "radius",
+              "pointCount": 624,
+              "blocked": 0,
+              "probes": 648,
+              "traced": 324,
+              "rotated": 0,
+              "mirrored": 300,
+              "requestSha256": "bdd2277b1fbd6337b0ecc859b693141a34fd7d089aee9f52d8ea30c9525b2bc9",
+              "metrics": {
+                "spotRmsUm": 4.162491292025927,
+                "waveRms": 0.2487202271658614,
+                "throughput": 0.9779995460204943
+              },
+              "delta": {
+                "spotRmsUm": -1.1573520808383364e-8,
+                "waveRms": -4.2366112007474754e-9,
+                "throughput": -1.2989609388114332e-14
+              },
+              "valid": true,
+              "matched": {
+                "imageXYmm": 2.0136670109138777e-13,
+                "spotRmsUm": 4.162491292052246,
+                "waveRms": 0.24872022716663622,
+                "throughput": 0.9779995460204944
+              },
+              "clocks": {
+                "native": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 178.5879,
+                  "p95Ms": 181.279
+                },
+                "wasm": {
+                  "trials": 21,
+                  "warmupPerBlock": 2,
+                  "block": 7,
+                  "medianMs": 180.23519999999553,
+                  "p95Ms": 186.13999999999942
+                }
+              }
+            },
+            {
+              "key": "fixed-24",
+              "mode": "fixed",
+              "rings": 24,
+              "spokes": 100,
+              "radialVariable": "squaredRadius",
+              "pointCount": 2400,
+              "blocked": 200,
+              "probes": 0,
+              "traced": 2400,
+              "rotated": 0,
+              "mirrored": 0,
+              "requestSha256": "e2311669627910351ac30ea11f05c7be219db5dcacf70b5e711867a169e014f1",
+              "metrics": {
+                "spotRmsUm": 4.161885338591181,
+                "waveRms": 0.24823635830022414,
+                "throughput": 0.9795636907855394
+              },
+              "delta": {
+                "spotRmsUm": -0.0006059650082672619,
+                "waveRms": -0.0004838731022484555,
+                "throughput": 0.0015641447650320828
+              },
+              "valid": false,
+              "clocks": {
+                "native": {
+                  "trials": 9,
+                  "warmupPerBlock": 1,
+                  "block": 3,
+                  "medianMs": 508.7564,
+                  "p95Ms": 514.596
+                },
+                "wasm": {
+                  "trials": 9,
+                  "warmupPerBlock": 1,
+                  "block": 3,
+                  "medianMs": 502.40460000000166,
+                  "p95Ms": 511.19349999999395
+                }
+              }
+            },
+            {
+              "key": "transmitted-16",
+              "mode": "transmitted",
+              "rings": 16,
+              "spokes": 68,
+              "radialVariable": "radius",
+              "pointCount": 1088,
+              "blocked": 0,
+              "probes": 839,
+              "traced": 560,
+              "rotated": 0,
+              "mirrored": 528,
+              "requestSha256": "037a9351723e5415d186a3fc0389f09e2a9f24b88b27555e483d81042b93f13d",
+              "metrics": {
+                "spotRmsUm": 4.162491308140981,
+                "waveRms": 0.24872023177369382,
+                "throughput": 0.9779995460204934
+              },
+              "delta": {
+                "spotRmsUm": 4.541533371593687e-9,
+                "waveRms": 3.712212204298737e-10,
+                "throughput": -1.3877787807814457e-14
+              },
+              "valid": true,
+              "clocks": {}
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "common": {
+    "model": "WO2023090050A1_NIKKOR_Z_28-400mm_f4-8_VR_Estimated.json",
+    "documentSha256": "99ef77a4de5d7fa5ccce8b4103567e6f80ebff70f8d08ab12a90120da7b3b32f",
+    "optiland": "0.6.3",
+    "numpy": "2.3.5",
+    "tolerances": {
+      "spotRmsUm": 0.000001,
+      "waveRms": 1e-8,
+      "throughput": 1e-9,
+      "clearRadiusMm": 1e-9,
+      "imageXYmm": 1e-9
+    },
+    "machine": {
+      "cpu": "Intel(R) Core(TM) Ultra 9 386H",
+      "os": "win32",
+      "arch": "x64",
+      "node": "v24.18.0",
+      "rustc": "rustc 1.96.1 (31fca3adb 2026-06-26)"
+    },
+    "kernelSha256": {
+      "native": "f96fd90dfe676040057e7004f3ac223db3ce692e625a4cb14e54c9b7b7830166",
+      "wasm": "f85555f1f5441dcadf64dbdab49cb5898178a144164144de3feafdb946926366"
+    },
+    "rounds": 3,
+    "scope": {
+      "native": "FP64, single-threaded surface_probe release, parsed request to result",
+      "wasm": "FP64, single-threaded Node, invokeSurface including JSON bridge",
+      "order": "Rotated blocks with alternating backends and fresh warm-up per block"
+    }
+  }
+}

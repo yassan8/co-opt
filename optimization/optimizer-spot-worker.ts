@@ -1,5 +1,6 @@
 import {lastKernelEngine} from '../src/desktop/ipc/kernel-runtime';
 import '../data/glass.ts';
+import { packSurfaceSpot, surfaceSpotResult } from '../src/analysis/surface-spot.mjs';
 import { prepareSpotLaunch, spotStride } from './spot-launch.ts';
 import type { OpticalJob, SpotJob, SpotReply } from './optimizer-spot-pool.ts';
 
@@ -7,19 +8,19 @@ const scope = globalThis as any;
 scope.window = scope;
 scope.__cooptOptimizerIsRunning = true;
 scope.__cooptMeritFastMode = { enabled: true, imageHeightAngleSeeds: new Map() };
-const ready = (async () => {
-  const [renderer, trace, wasm] = await Promise.all([
+const ready = import('../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts')
+  .then(wasm => wasm.preloadRustRayTracingWasm());
+
+// A resolved surface request needs only the Rust API. Load the legacy
+// renderer and launch helpers on first use by a conventional spot job.
+async function evaluate(job: SpotJob) {
+  const [renderer, trace, api] = await Promise.all([
     import('../optical/ray-renderer.ts'),
     import('../raytracing/core/ray-tracing.ts'),
-    import('../rust-wasm/ts/raytracing/rust-raytracing-wasm.ts'),
+    ready,
   ]);
-  const api = await wasm.preloadRustRayTracingWasm();
   if (!api?.optimizer_spots) throw new Error('Spot kernel unavailable');
-  return { renderer, trace, kernel: api.optimizer_spots, ad: api.optimizer_spots_with_jacobian };
-})();
-
-async function evaluate(job: SpotJob) {
-  const { renderer, trace, kernel, ad } = await ready;
+  const kernel = api.optimizer_spots, ad = api.optimizer_spots_with_jacobian;
   const { p, fields } = prepareSpotLaunch(job,renderer,trace);
   const args = [job.pattern === 'grid', fields, job.count, job.rings, p.stop, p.stopOnly, job.wavelength,
     p.rowMeta, p.rowParams, p.rowOrigins, p.rowInvRots, p.rowRots] as const;
@@ -37,7 +38,10 @@ scope.onmessage = ({ data }: MessageEvent<{ id: number; job: OpticalJob }>) => {
   queue = queue.then(async () => {
     const reply: SpotReply = { id: data.id };
     try {
-      if ('transverse' in data.job) {
+      if ('surfaceRequest' in data.job) {
+        const {surfaceRequest,metric}=data.job;
+        reply.metrics=packSurfaceSpot(data.job,surfaceSpotResult(surfaceRequest,metric,await ready));
+      } else if ('transverse' in data.job) {
         await ready;
         const { runNativeTransverseRmsBatch } = await import('../src/desktop/ipc/client.ts');
         const { results } = await runNativeTransverseRmsBatch({ items: data.job.transverse });
@@ -46,7 +50,10 @@ scope.onmessage = ({ data }: MessageEvent<{ id: number; job: OpticalJob }>) => {
         reply.metrics = await evaluate(data.job);
         reply.seeds = Array.from(scope.__cooptMeritFastMode.imageHeightAngleSeeds);
       }
-    } catch (error) { reply.error = String(error); }
+    } catch (error) {
+      reply.error = String(error);
+      if ('surfaceRequest' in data.job) reply.diagnostic = (error as SpotReply)?.diagnostic;
+    }
     reply.engine=lastKernelEngine();
     scope.postMessage(reply);
   });

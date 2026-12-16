@@ -15,6 +15,30 @@ mod ghost;
 #[path = "../../rust-shared/pupil_sampling.rs"]
 mod pupil_sampling;
 pub mod optimizer_spot;
+#[path = "../../rust-shared/surface_v1/mod.rs"]
+pub mod surface_v1;
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
+pub fn surface_v1_wasm_json(request_json: String) -> Result<KernelValue,KernelError> {
+    let input: Value = serde_json::from_str(&request_json).map_err(|e| wire::error(&format!("Invalid surface request: {e}")))?;
+    #[cfg(target_arch = "wasm32")]
+    if input["op"] == "optimize" {
+        use wasm_bindgen::{JsCast, JsValue};
+        let global = js_sys::global();
+        if let Some(callback) = js_sys::Reflect::get(&global, &"cooptSurfaceIteration".into())
+            .ok().and_then(|f| f.dyn_into::<Function>().ok())
+        {
+            let mut report = |iteration: usize, accepted: usize, cost: f64, best: f64| {
+                let _ = callback.call4(
+                    &JsValue::UNDEFINED, &(iteration as f64).into(), &(accepted as f64).into(),
+                    &cost.into(), &best.into(),
+                );
+            };
+            return wire::object(&surface_v1::execute_with_progress(&input, &mut report));
+        }
+    }
+    wire::object(&surface_v1::execute(&input))
+}
 mod optimizer_loop;
 mod requirements;
 pub use requirements::edge_surface_sag;
@@ -412,6 +436,9 @@ fn parse_finite_numeric_json(v: Option<&Value>) -> Option<f64> {
 }
 
 fn get_safe_radius_json(row: &Value) -> f64 {
+    if surface_v1::packed::has_shape(row) {
+        return surface_v1::packed::vertex_radius(row).unwrap_or(f64::NAN);
+    }
     asphere_polynomial::vertex_radius(row, base_radius(row))
 }
 
@@ -660,6 +687,37 @@ fn estimate_entrance_pupil_json(
             diameter_mm: stop_diameter,
             magnification: 1.0,
         });
+    }
+
+    // Reversing a serialized radius does not reverse a versioned shape.
+    // Trace the resolved media in their original order as in the merit kernel.
+    if rows.iter().any(surface_v1::packed::has_shape) {
+        let mut matrix = [1., 0., 0., 1.];
+        let mut medium = 1.;
+        for row in rows.get(1..stop_index)? {
+            if is_coord_trans_surface_json(row) {
+                continue;
+            }
+            let index = if is_mirror_surface_json(row) {
+                -medium
+            } else {
+                get_refractive_index_json(row)
+            };
+            let radius = get_safe_radius_json(row);
+            if radius.is_nan() || !index.is_finite() || index.abs() < 1e-12 {
+                return None;
+            }
+            let power = if radius.is_finite() && radius.abs() > 1e-12 {
+                (index - medium) / radius
+            } else {
+                0.
+            };
+            pupil_geometry::step(&mut matrix, power, get_safe_thickness_json(row), index);
+            medium = index;
+        }
+        let (position_mm, diameter_mm, magnification) =
+            pupil_geometry::entrance_from_matrix(matrix, stop_diameter)?;
+        return Some(WasmPupilEstimate { position_mm, diameter_mm, magnification });
     }
 
     let reversed = build_reversed_system_for_entrance_json(rows, stop_index);
@@ -4489,7 +4547,18 @@ fn trace_single_ray_hit_point_with_meta_core_impl(
         let ldy = im10 * dx + im11 * dy + im12 * dz;
         let ldz = im20 * dx + im21 * dy + im22 * dz;
 
-        let t = if is_ideal_thin_lens {
+        let versioned = flags & surface_v1::packed::FLAG != 0;
+        let shape_hit = if versioned {
+            let min_t = surface_v1::packed::near_limit(lpz, preceding_surface_thickness, semidia);
+            surface_v1::packed::intersect(
+                row_params, row_meta[m + 3], [lpx, lpy, lpz], [ldx, ldy, ldz], min_t,
+            )
+        } else {
+            None
+        };
+        let t = if versioned {
+            shape_hit.as_ref().map_or(f64::NAN, |hit| hit.t)
+        } else if is_ideal_thin_lens {
             if ldz.abs() < EPS_R {
                 f64::NAN
             } else {
@@ -4573,7 +4642,7 @@ fn trace_single_ray_hit_point_with_meta_core_impl(
             }
         } else if aperture_limit.is_finite() {
             let hr = (hx * hx + hy * hy).sqrt();
-            if hr > aperture_limit {
+            if axis_aperture::outside_circle(hr, aperture_limit) {
                 out[0] = 4.0;
                 out[1] = opl;
                 return out;
@@ -4610,7 +4679,10 @@ fn trace_single_ray_hit_point_with_meta_core_impl(
         }
 
         // Compute local normal
-        let (mut nx, mut ny, mut nz) = if is_plane {
+        let (mut nx, mut ny, mut nz) = if let Some(hit) = shape_hit {
+            let [a, b, c] = hit.normal;
+            (a, b, c)
+        } else if is_plane {
             if ldz > 0.0 {
                 (0.0, 0.0, -1.0)
             } else {
@@ -4918,7 +4990,18 @@ fn trace_single_ray_hit_state_with_meta_core_direction(
         let ldy = im10 * dx + im11 * dy + im12 * dz;
         let ldz = im20 * dx + im21 * dy + im22 * dz;
 
-        let t = if is_ideal_thin_lens {
+        let versioned = flags & surface_v1::packed::FLAG != 0;
+        let shape_hit = if versioned {
+            let min_t = surface_v1::packed::near_limit(lpz, preceding_surface_thickness, semidia);
+            surface_v1::packed::intersect(
+                row_params, row_meta[m + 3], [lpx, lpy, lpz], [ldx, ldy, ldz], min_t,
+            )
+        } else {
+            None
+        };
+        let t = if versioned {
+            shape_hit.as_ref().map_or(f64::NAN, |hit| hit.t)
+        } else if is_ideal_thin_lens {
             if ldz.abs() < EPS_R {
                 f64::NAN
             } else {
@@ -4993,7 +5076,7 @@ fn trace_single_ray_hit_state_with_meta_core_direction(
             }
         } else if aperture_limit.is_finite() {
             let hr = (hx * hx + hy * hy).sqrt();
-            if hr > aperture_limit {
+            if axis_aperture::outside_circle(hr, aperture_limit) {
                 out[0] = 4.0;
                 out[1] = opl;
                 return out;
@@ -5019,7 +5102,10 @@ fn trace_single_ray_hit_state_with_meta_core_direction(
         let ghy = rm10 * hx + rm11 * hy + rm12 * hz + oy;
         let ghz = rm20 * hx + rm21 * hy + rm22 * hz + oz;
 
-        let (mut nx, mut ny, mut nz) = if is_plane {
+        let (mut nx, mut ny, mut nz) = if let Some(hit) = shape_hit {
+            let [a, b, c] = hit.normal;
+            (a, b, c)
+        } else if is_plane {
             if ldz > 0.0 {
                 (0.0, 0.0, -1.0)
             } else {
@@ -5590,6 +5676,7 @@ pub fn register_trace_system_metadata(
 
 #[wasm_bindgen]
 pub fn clear_trace_system_metadata_cache() {
+    surface_v1::packed::clear();
     TRACE_SYSTEM_METADATA_CACHE.with(|cache| cache.borrow_mut().clear());
 }
 
@@ -6482,6 +6569,7 @@ fn build_packed_meta_for_opd(
         };
         row_params[p + 20] = n2;
         asphere_polynomial::pack(row, &mut row_params, p);
+        surface_v1::packed::pack(row, &mut row_meta[m..m+4], &mut row_params);
 
         if surf_type.contains("qcon") {
             row_meta[m + 1] |= 64;
@@ -6944,6 +7032,7 @@ fn build_trace_packed_meta_for_wavelength(
         };
         row_params[p + 20] = n2;
         asphere_polynomial::pack(row, &mut row_params, p);
+        surface_v1::packed::pack(row, &mut row_meta[m..m+4], &mut row_params);
 
         if surf_type.contains("qcon") {
             row_meta[m + 1] |= 64;
@@ -8229,24 +8318,34 @@ fn find_chief_origin(
     direction: [f64; 3],
     aim: ChiefAim,
 ) -> Option<[f64; 3]> {
-    let family_key = build_chief_ray_origin_seed_family_key_native(
-        stop_center,
-        stop_surface_index,
-        packed_stop.row_count,
-        wavelength_um,
-    );
-    // Never carry the image-height check's approximate launches between
-    // prescriptions, glasses or the separate exact trace's seed cache.
-    let family_key = if aim == ChiefAim::Validate {
-        use std::hash::{DefaultHasher, Hash, Hasher};
-        let mut state = DefaultHasher::new();
-        packed_stop.row_meta.hash(&mut state);
-        for values in [&packed_stop.row_params, &packed_stop.row_origins, &packed_stop.row_rots] {
-            for x in values { x.to_bits().hash(&mut state); }
+    // A continuation seed from another field can choose a different
+    // entrance branch on an asymmetric stop. The caller already provides
+    // a field-specific estimate, including optimizer continuation.
+    let family_key = (!rows.iter().any(surface_v1::packed::has_shape)).then(|| {
+        let family_key = build_chief_ray_origin_seed_family_key_native(
+            stop_center,
+            stop_surface_index,
+            packed_stop.row_count,
+            wavelength_um,
+        );
+        // Never carry the image-height check's approximate launches between
+        // prescriptions, glasses or the separate exact trace's seed cache.
+        if aim == ChiefAim::Validate {
+            use std::hash::{DefaultHasher, Hash, Hasher};
+            let mut state = DefaultHasher::new();
+            packed_stop.row_meta.hash(&mut state);
+            for values in [&packed_stop.row_params, &packed_stop.row_origins, &packed_stop.row_rots] {
+                for x in values { x.to_bits().hash(&mut state); }
+            }
+            format!("check#{}#{family_key}", state.finish())
+        } else {
+            family_key
         }
-        format!("check#{}#{family_key}", state.finish())
-    } else {
-        family_key
+    });
+    let remember = |origin| {
+        if let Some(key) = family_key.as_deref() {
+            store_chief_ray_origin_seed_native(key, direction, origin);
+        }
     };
     let object_plane_z = packed_stop.row_origins.get(2).copied().unwrap_or(0.0);
     let dummy_obj = Map::<String, Value>::new();
@@ -8282,7 +8381,9 @@ fn find_chief_origin(
         stop_center,
         direction,
     );
-    let nearby_seed = get_nearby_chief_ray_origin_seed_native(&family_key, direction);
+    let nearby_seed = family_key
+        .as_deref()
+        .and_then(|key| get_nearby_chief_ray_origin_seed_native(key, direction));
     let mut candidate_origins = Vec::with_capacity(4);
     if let Some(seed) = nearby_seed {
         candidate_origins.push(seed);
@@ -8368,7 +8469,7 @@ fn find_chief_origin(
                 best_origin = Some(solved_origin);
             }
             if aim == ChiefAim::Trace && error <= 1.0e-3 {
-                store_chief_ray_origin_seed_native(&family_key, direction, solved_origin);
+                remember(solved_origin);
                 return Some(solved_origin);
             }
         }
@@ -8376,7 +8477,7 @@ fn find_chief_origin(
 
     if aim == ChiefAim::Validate && best_error <= 5e-3 {
         if let Some(origin) = best_origin {
-            store_chief_ray_origin_seed_native(&family_key, direction, origin);
+            remember(origin);
             return Some(origin);
         }
     }
@@ -8391,7 +8492,7 @@ fn find_chief_origin(
             n_start,
             dynamic_half_range,
         ) {
-            store_chief_ray_origin_seed_native(&family_key, direction, newton_origin);
+            remember(newton_origin);
             return Some(newton_origin);
         }
     }
@@ -8404,7 +8505,7 @@ fn find_chief_origin(
         n_start,
         dynamic_half_range,
     ) {
-        store_chief_ray_origin_seed_native(&family_key, direction, newton_origin);
+        remember(newton_origin);
         return Some(newton_origin);
     }
     if let Some(grid_origin) = search_entrance_origin_grid_brent_native(
@@ -8428,7 +8529,7 @@ fn find_chief_origin(
         )
         .or(Some(grid_origin))
         {
-            store_chief_ray_origin_seed_native(&family_key, direction, refined_grid_origin);
+            remember(refined_grid_origin);
             return Some(refined_grid_origin);
         }
     }
@@ -8474,14 +8575,14 @@ fn find_chief_origin(
             best_origin = Some(refined_origin);
         }
         if error <= 1e-3 {
-            store_chief_ray_origin_seed_native(&family_key, direction, refined_origin);
+            remember(refined_origin);
             return Some(refined_origin);
         }
     }
 
     if best_error <= 5e-3 {
         if let Some(origin) = best_origin {
-            store_chief_ray_origin_seed_native(&family_key, direction, origin);
+            remember(origin);
         }
         best_origin
     } else {
@@ -18584,6 +18685,20 @@ pub fn run_native_opd_psf_mtf_batch_wasm_json(req_json: String) -> Result<Kernel
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn annular_samples_on_a_circular_rim_are_inside() {
+        use super::axis_aperture::outside_circle;
+        for limit in [1e-6, 4.534241601217275, 1e5] {
+            let offsets = super::generate_annular_offsets_flat(1024, limit, 10);
+            for p in offsets.chunks_exact(2) {
+                let radius = (p[0] * p[0] + p[1] * p[1]).sqrt();
+                assert!(!outside_circle(radius, limit));
+            }
+            assert!(!outside_circle(limit * (1.0 + f64::EPSILON), limit));
+            assert!(outside_circle(limit * (1.0 + 1e-12), limit));
+        }
+    }
+
     #[test]
     fn sparse_annuli_always_cover_the_pupil() {
         for count in 0..=131 {

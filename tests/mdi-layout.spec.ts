@@ -1,13 +1,72 @@
 import { test, expect, type Locator } from '@playwright/test';
 
 test.use({locale:'ja-JP',viewport:{width:1550,height:920}});
+test('dispersion equations follow the selected glass and the unsaved input',async({page},info)=>{
+  await page.goto('./');
+  await page.waitForFunction(()=>typeof window.__loadAllDataObjectIntoApp==='function');
+  const nav=page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
+  if(await nav.isVisible())await nav.click();
+  await page.locator('.win-tree-leaf').filter({hasText:/^ガラスエディタ$/}).click();
+  const win=page.locator('[data-mdi-window-id="glass-editor"]');
+  const eq=win.locator('.sv-eq');
+  const numeric=eq.getByLabel('数値を代入');
+  const tex=eq.getByLabel('TeX',{exact:true});
+  const source=eq.locator('textarea');
+  const math=eq.locator('math');
+  await expect(win.locator('aside math')).toBeVisible();
+  await numeric.check();
+  await tex.check();
+  await expect(source).toHaveValue(/\(0\.0684043\)\^2/);
+  await win.getByRole('searchbox').fill('N-BK7');
+  await win.getByRole('button',{name:'N-BK7',exact:true}).click();
+  await expect(source).toHaveValue(/1\.03961212.*\\lambda\^2-0\.00600069867/);
+  await expect(source).not.toHaveValue(/0\.0684043/);
+  await tex.uncheck();
+  await expect(math).toBeVisible();
+  await win.screenshot({path:info.outputPath('glass-nbk7.png')});
+  await win.getByRole('button',{name:'追加',exact:true}).click();
+  await expect(win.locator('form math')).toBeVisible();
+  await numeric.check();
+  await expect(eq).toContainText('nd と Vd');
+  await win.getByLabel('nd',{exact:true}).fill('1.5168');
+  await win.getByLabel('Vd',{exact:true}).fill('64.17');
+  await tex.check();
+  await expect(source).toHaveValue(/1\.5168.*64\.17.*0\.5875618/);
+  await tex.uncheck();
+  const model=win.locator('form select');
+  const entries=await model.locator('option').evaluateAll(opts=>opts.map(el=>(el as HTMLOptionElement).value));
+  expect(entries.length).toBe(17);
+  for(const name of entries){
+    await model.selectOption(name);
+    await expect(math).toBeVisible();
+    await expect(eq.locator('code')).toHaveCount(0);
+    if (name!=='ND') await expect(eq).toContainText('有効な係数');
+  }
+  await model.selectOption('AGF4');
+  const c=win.locator('textarea:not(.sv-eq-source)');
+  await c.fill('0.7 0.4 0.1 0.02 0.2');
+  await expect(eq).not.toContainText('有効な係数');
+  await expect(math).toBeVisible();
+  await win.screenshot({path:info.outputPath('glass-add.png')});
+  await tex.check();
+  await expect(source).toHaveValue(/\\frac\{0\.4\\lambda\^2\}.*\\frac\{0\.02\}.*\(0\.2\)\^2/);
+  await c.fill('0.7 0.4 x');
+  await expect(source).not.toHaveValue(/0\.4/);
+  await expect(eq).toContainText('有効な係数');
+  await eq.getByRole('button',{name:'分散式'}).click();
+  await expect(source).toHaveCount(0);
+  await expect(c).toHaveValue('0.7 0.4 x');
+  await win.getByRole('button',{name:'戻る'}).click();
+  await expect(win.locator('aside math')).toBeVisible();
+});
+
 test('glass editor moves and resizes independently while LDE stays usable',async({page},info)=>{
   await page.goto('./');
   await page.waitForFunction(()=>typeof window.__loadAllDataObjectIntoApp==='function');
   const nav=page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
   if(await nav.isVisible()) await nav.click();
-  const tree=(title:string)=>page.locator('.win-tree-leaf').filter({hasText:new RegExp('^'+title+'$')});
-  await tree('設計意図').click();
+  const tree=async(title:string)=>{if(await nav.isVisible())await nav.click();return page.locator('.win-tree-leaf').filter({hasText:new RegExp('^'+title+'$')}).click({timeout:6000});};
+  await tree('光学系編集');
   const lens=page.getByRole('region',{name:'レンズデータエディタ',exact:true});
   await lens.getByRole('button',{name:'ガラスエディタ',exact:true}).click({timeout:6000});
   const win=page.locator('[data-mdi-window-id="glass-editor"]');
@@ -37,19 +96,71 @@ test('glass editor moves and resizes independently while LDE stays usable',async
   await win.getByRole('button',{name:'ウィンドウを最大化'}).click();
   await win.getByRole('button',{name:'元のサイズに戻す'}).click();
   await expect.poll(bounds).toEqual(after);
-  await tree('設計意図').click();
+  await tree('光学系編集');
   await lens.getByRole('button',{name:'ガラスエディタ',exact:true}).click({timeout:6000});
   await expect(win).toHaveCount(1);
   await expect(search).toHaveValue('N-BK7');
   await win.getByRole('button',{name:'閉じる',exact:true}).click();
   await expect(win).toHaveCount(0);
-  await tree('ガラスエディタ').click({timeout:6000});
+  await tree('ガラスエディタ');
   await expect.poll(bounds).toEqual(after);
   await page.reload({waitUntil:'domcontentloaded'});
   await expect(search).toBeVisible();
   await expect.poll(bounds).toEqual(after);
   await search.press('Escape');
   await expect(win).toHaveCount(0);
+});
+
+test('floating navigator leaves the entire desktop available, even on narrow screens',async({page},info)=>{
+  await page.goto('./');
+  const button=page.locator('.win-tree-collapse-button');
+  const desktop=page.locator('.win-mdi-desktop');
+  const window=page.locator('.win-mdi-window--intent');
+  await expect(button).toHaveAttribute('aria-expanded','false');
+  const geometry=()=>desktop.evaluate(el=>{
+    const rect=(node:Element)=>{const r=node.getBoundingClientRect();return [r.x,r.y,r.width,r.height]};
+    return [rect(el),rect(el.parentElement!),rect(el.querySelector('.win-mdi-window--intent')!)];
+  });
+  const drag=async(from:Locator,x:number,y:number)=>{
+    const b=(await from.boundingBox())!;
+    await page.mouse.move(b.x+15,b.y+12);await page.mouse.down();
+    await page.mouse.move(x,y,{steps:8});await page.mouse.up();
+  };
+  await button.click();
+  await page.locator('.win-tree-leaf').filter({hasText:/^光学系編集$/}).click();
+  await expect(button).toHaveAttribute('aria-expanded','false');
+  await expect(window).toBeVisible();
+  const closed=await geometry();
+  expect(closed[0]).toEqual(closed[1]);
+  await button.click();
+  await expect(button).toHaveAttribute('aria-expanded','true');
+  expect(await geometry()).toEqual(closed);
+  await page.keyboard.press('Escape');
+  await expect(button).toBeFocused();
+  await drag(window.locator('.win-mdi-titlebar'),4,135);
+  await expect.poll(async()=>(await geometry())[2][0]).toBe(0);
+  await drag(button,1470,780);
+  await expect(button).toHaveAttribute('aria-expanded','false');
+  const offset=()=>button.evaluate(b=>({x:(b as HTMLElement).offsetLeft,y:(b as HTMLElement).offsetTop}));
+  const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('coopt.workspace.navigatorPosition')!));
+  expect(saved.x).toBeGreaterThan(1400);
+  await expect.poll(offset).toEqual(saved);
+  await page.screenshot({path:info.outputPath('floating.png')});
+  await page.reload();
+  await expect(button).toBeVisible();
+  await expect.poll(offset).toEqual(saved);
+  await page.setViewportSize({width:820,height:625});
+  await expect(button).toBeInViewport({ratio:1});
+  const narrow=await geometry();
+  expect(narrow[0]).toEqual(narrow[1]);
+  await button.click();
+  await expect(page.locator('.win-tree-content')).toBeVisible();
+  expect(await geometry()).toEqual(narrow);
+  await page.screenshot({path:info.outputPath('overlay.png')});
+  await page.mouse.click(725,120);
+  await expect(button).toHaveAttribute('aria-expanded','false');
+  await page.setViewportSize({width:1550,height:920});
+  await expect.poll(offset).toEqual(saved);
 });
 
 test('a project switch and reload preserve the tab layout and maximize restore bounds',async({page})=>{
@@ -77,7 +188,7 @@ test('a project switch and reload preserve the tab layout and maximize restore b
     await page.waitForFunction(()=>(window as any).replaced);
     await expect(page.locator('.win-statusbar')).toContainText(path.split('/').pop()!);
   };
-  await top('表示');await item('光学配置');
+  await top('表示');await item('光路図');
   await top('最適化');
   await top('ウィンドウ');await item('自動整列');
   await page.locator('.win-mdi-window--system-console .win-mdi-btn').first().click();
@@ -101,7 +212,7 @@ test('a project switch and reload preserve the tab layout and maximize restore b
   const maximized=await layout();
   await load('Examples/JPA1981042208_ex1.json');
   expect(await layout()).toEqual(maximized);
-  await top('表示');await item('光学配置');
+  await top('表示');await item('光路図');
   await expect(render).toHaveClass(/is-maximized/);
   const focused=await layout();
   await page.reload({waitUntil:'domcontentloaded'});

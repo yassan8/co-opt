@@ -1,3 +1,6 @@
+import { storageGetItem, storageSetItem } from './local-storage-gateway.ts';
+import { seidelShapeMessage } from '../raytracing/core/versioned-trace.ts';
+import { uiText as translateSeidel } from '../src/shared/ui-language';
 import { primaryTraceRows } from '../data/optical-subsystems';
 /**
  * Data Utilities Module
@@ -31,7 +34,7 @@ function pushSystemDataText(text) {
     }
   } catch (_) {}
   try {
-    localStorage.setItem('coopt.systemDataText', value);
+    storageSetItem('coopt.systemDataText', value);
   } catch (_) {}
   try {
     if (typeof window !== 'undefined' && typeof window.__cooptPushSystemDataText === 'function') {
@@ -91,7 +94,7 @@ function resolvePrimaryWavelength(): number {
 function tryGetLocalStorageArray(key) {
   try {
     if (typeof localStorage === 'undefined') return null;
-    const raw = localStorage.getItem(key);
+    const raw = storageGetItem(key);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : null;
@@ -817,8 +820,12 @@ export function outputSeidelCoefficientsToDebug() {
         debugOutput += "Seidel coefficients calculation failed.\n";
       }
     } catch (error) {
-      console.error('❌ Seidel coefficients calculation error:', error);
-      debugOutput += `Seidel coefficients calculation error: ${error.message}\n`;
+      if (error?.message === seidelShapeMessage) {
+        debugOutput += translateSeidel(seidelShapeMessage) + '\n';
+      } else {
+        console.error('❌ Seidel coefficients calculation error:', error);
+        debugOutput += `Seidel coefficients calculation error: ${error.message}\n`;
+      }
     }
     
     duLog('📝 Final Seidel output length:', debugOutput.length);

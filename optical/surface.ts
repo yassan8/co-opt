@@ -796,6 +796,20 @@ export function drawLensSurface(scene, params, mode = "even", segments = 100, zO
 }
 
 // 座標変換1.5.md仕様準拠: 原点O(s)・回転行列R(s)を使用した3Dレンズサーフェス描画
+// Interpolate the Rust mesh for graphics only. Ray intersections and
+// measurements always use the exact shape, never this display grid.
+export function layoutSag(grid, x:number, y:number):number {
+  const {radial,angles,radius,sag}=grid;
+  const r=Math.min(radial,Math.hypot(x,y)/radius*radial);
+  const angle=(Math.atan2(y,x)/(2*Math.PI)+1)*angles;
+  const i=Math.min(Math.floor(r),radial-1),j=Math.floor(angle),a=r-i,b=angle-j;
+  const value=(q:number)=>{
+    const m=(q%angles)*(radial+1)+i;
+    return (1-a)*sag[m]+a*sag[m+1];
+  };
+  return (1-b)*value(j)+b*value(j+1);
+}
+
 export function drawLensSurfaceWithOrigin(scene, params, origin = {x: 0, y: 0, z: 0}, rotationMatrix = null, mode = "even", segments = 100, color = 0x00ccff, opacity = 0.5, surfaceType = 'Spherical') {
   const { THREE: THREE_CTX, globalScope } = getSceneThreeContext(scene);
   
@@ -897,7 +911,7 @@ export function drawLensSurfaceWithOrigin(scene, params, origin = {x: 0, y: 0, z
       for (let ix = 0; ix <= segments; ix++) {
         const x = -halfW + (2 * halfW * ix / segments);
         const r = Math.sqrt(x * x + y * y);
-        let z = isIdealThinLens ? 0 : asphericSurfaceZ(r, paramsForZ, resolvedMode);
+        let z = params.__cooptLayoutSag ? layoutSag(params.__cooptLayoutSag,x,y) : isIdealThinLens ? 0 : asphericSurfaceZ(r, paramsForZ, resolvedMode);
         if (!isFinite(z)) z = 0;
 
         let vertex = new THREE_CTX.Vector3(x, y, z);
@@ -931,7 +945,7 @@ export function drawLensSurfaceWithOrigin(scene, params, origin = {x: 0, y: 0, z
         const x = halfX * radialFraction * Math.cos(theta);
         const y = halfY * radialFraction * Math.sin(theta);
         const r = flat ? Math.min(semidia, Math.hypot(x, y)) : Math.hypot(x, y);
-        let z = isIdealThinLens ? 0 : asphericSurfaceZ(r, paramsForZ, resolvedMode);
+        let z = params.__cooptLayoutSag ? layoutSag(params.__cooptLayoutSag,x,y) : isIdealThinLens ? 0 : asphericSurfaceZ(r, paramsForZ, resolvedMode);
         if (!isFinite(z)) z = 0;
         
         // 座標変換を適用（回転行列と原点オフセット）
@@ -1026,6 +1040,7 @@ export function drawLensSurfaceWithOrigin(scene, params, origin = {x: 0, y: 0, z
     isLensSurface: true,
     surfaceType: '3DSurface',
     edgeFlatWidthMm: flat,
+    surfaceShape: params.__cooptLayoutSag ? params.shape?.kind : undefined,
     surfaceIndex0: Number.isInteger(Number(params?.__cooptSurfaceIndex0)) ? Number(params.__cooptSurfaceIndex0) : undefined,
   };
   scene.add(mesh);
@@ -1261,7 +1276,9 @@ export function drawSemidiaRingWithOriginAndSurface(scene, semidia = 20, segment
     
     // 各点でsagを計算
     let sagZ = 0;
-    if (isIdealThinLens) {
+    if (surf?.__cooptLayoutSag) {
+      sagZ=layoutSag(surf.__cooptLayoutSag,x,y);
+    } else if (isIdealThinLens) {
       sagZ = 0;
     } else if (toricParams) {
       // Toric surface: use x, y coordinates directly
@@ -1411,7 +1428,9 @@ export function drawRectApertureWithOriginAndSurface(scene, width = 20, height =
   const positions = [];
   const pushPoint = (x, y) => {
     let sagZ = 0;
-    if (isIdealThinLens) {
+    if (surf?.__cooptLayoutSag) {
+      sagZ=layoutSag(surf.__cooptLayoutSag,x,y);
+    } else if (isIdealThinLens) {
       sagZ = 0;
     } else if (toricParams) {
       // Toric surface: use x, y coordinates directly
@@ -2399,6 +2418,7 @@ export function drawLensCrossSectionWithSurfaceOrigins(scene, rows, surfaceOrigi
     };
 
     const __coopt_calculateSurfaceSag = (surf, x, y) => {
+      if(surf?.__cooptLayoutSag)return layoutSag(surf.__cooptLayoutSag,x,y);
       if (!surf) return 0;
       if (__coopt_isThinLensProfileSurface(surf)) return 0;
 
@@ -2546,6 +2566,7 @@ export function drawLensCrossSectionWithSurfaceOrigins(scene, rows, surfaceOrigi
                 if (startSemidia > 0 && endSemidia > 0) {
                     // sag計算関数（非球面・Toric対応）
                     const calculateSag = (surf, x, y) => {
+                      if(surf?.__cooptLayoutSag)return layoutSag(surf.__cooptLayoutSag,x,y);
                         // Toric面の場合
                         if (surf.surfType === 'Toric') {
                             const radiusX = (surf.radiusX === "INF" || surf.radiusX === Infinity) ? Infinity : parseFloat(surf.radiusX);
@@ -3023,6 +3044,7 @@ export function drawConnectionCornerRings3D(scene, rows, surfaceOrigins) {
   }
 
   const calculateSag = (surf, x, y) => {
+    if(surf?.__cooptLayoutSag)return layoutSag(surf.__cooptLayoutSag,x,y);
     if (!surf) return 0;
 
     if (surf.surfType === 'Toric') {

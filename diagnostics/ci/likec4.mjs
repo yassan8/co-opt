@@ -7,7 +7,7 @@ const source = readFileSync('documentation/architecture/co-opt.c4', 'utf8');
 const ids = [...source.matchAll(/^\s*view\s+(\w+)[^{\n]*\{/gm)].map(match => match[1]);
 const views = [...source.matchAll(/^\s*view\s+(\w+)[^{\n]*\{\s*title\s+'([^']+)'/gm)];
 assert.deepEqual(views.map(match => match[1]), ids, 'Each view needs a title');
-for (const id of ['index', 'phoneDesign', 'nativeFft', 'requirementPath', 'automationFlow', 'priorities', 'ciToday', 'implemented', 'spectralPsf', 'executionUi', 'instructions']) {
+for (const id of ['index', 'phoneDesign', 'nativeFft', 'surfacePath', 'surfaceCalculation', 'surfaceEditing', 'surfaceAnalysis', 'optimizerWorkflow', 'surfaceShapeReview', 'pupilAiming', 'pupilAcceleration', 'pupilIntegration', 'pupilVerification', 'requirementPath', 'automationFlow', 'priorities', 'ciToday', 'implemented', 'spectralPsf', 'executionUi', 'instructions']) {
   assert.ok(ids.includes(id), 'Missing architecture view: ' + id);
 }
 // A title alone can appear while the diagram is empty. For the release
@@ -20,6 +20,46 @@ const flows = {
   phoneDesign: {
     group: 'current.web', edges: 9,
     stages: 'display small large variables diagram evaluate proof',
+  },
+  surfacePath: {
+    group: 'current.saved', edges: 8,
+    stages: 'inputs resolve classic contract wasm native core proof',
+  },
+  surfaceCalculation: {
+    group: 'pupilSurface', edges: 8,
+    stages: 'geometry sampling trace quality metrics gradient refine evidence',
+  },
+  surfaceEditing: {
+    group: 'surfaceTools', edges: 7,
+    stages: 'lens coefficients settings project layout results solver',
+  },
+  surfaceAnalysis: {
+    group: 'lensAnalysis', edges: 10,
+    stages: 'lens normal gauss trace geometry image study checks',
+  },
+  optimizerWorkflow: {
+    group: 'optimizerStudy', edges: 7,
+    stages: 'variables objectives panel standard spot coefficients proof',
+  },
+  surfaceShapeReview: {
+    group: 'surfaceReview', edges: 10,
+    stages: 'draft equation survey local sag gap scope design',
+  },
+  pupilAiming: {
+    group: 'stopSolution', edges: 9,
+    stages: 'fan solve continuation physical draw blocked unresolved compare',
+  },
+  pupilAcceleration: {
+    group: 'apertureSpeed', edges: 9,
+    stages: 'input contact fallback search paired direct reduce comparison',
+  },
+  pupilVerification: {
+    group: 'pupilValidation', edges: 12,
+    stages: 'cases matched separate axial offAxis allFields differential record',
+  },
+  pupilIntegration: {
+    group: 'pupilDomain', edges: 10,
+    stages: 'request fixed limits weights rays integral sensitivity reference',
   },
   requirementPath: {
     group: 'merit', edges: 9,

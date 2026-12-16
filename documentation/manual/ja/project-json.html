@@ -43,7 +43,7 @@
 </tr>
 <tr>
 <td>meritFunction</td>
-<td>旧評価表との互換用。Requirementsと同一とは限りません。</td>
+<td>旧評価表との互換用。評価・制約と同一とは限りません。</td>
 </tr>
 <tr>
 <td>systemRequirements</td>
@@ -63,7 +63,7 @@
 <p>保存処理は重複したmeritFunctionやsystemRequirements、各構成の旧sourceなどを整理します。上は階層説明用の模式例であり、空配列だけではレンズは作成されません。実データの保存を基本にします。</p>
 <h2 id="s6-2">保存時の正本と読込時の優先関係</h2>
 <h3>正本となるBlocks</h3>
-<p>通常の構成はblocks配列が設計の正本です。opticalSystemはBlocksの順序とパラメーターから展開します。ブロック情報と面列を別々に手で変更すると不整合になるため、Design Intentで編集してSaveします。importRowsPreferredやimportAnalyzeModeが指定されたインポート構成では、明示的な面列を優先する互換経路もあります。</p>
+<p>通常の構成はblocks配列が設計の正本です。opticalSystemはBlocksの順序とパラメーターから展開します。ブロック情報と面列を別々に手で変更すると不整合になるため、光学系編集で編集してSaveします。importRowsPreferredやimportAnalyzeModeが指定されたインポート構成では、明示的な面列を優先する互換経路もあります。</p>
 <h3>保存時の同期</h3>
 <p>書き出し前にActive構成のSource、Field、面列、systemDataが同期されます。その後、重複する旧フィールドを整理してトップレベルの表とSystemConfigurationをまとめます。ソース内のConfiguration型で省略可能になっていても、任意の省略がどの解析でも有効とは限りません。必要な値は読み込み時の正規化と検証に従います。</p>
 <h3>バージョン</h3>

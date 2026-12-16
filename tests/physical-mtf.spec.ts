@@ -11,6 +11,7 @@ test('NIKKOR wide: the two diffraction MTF windows share aim, pupil and complex 
   await bar.getByRole('button', { name: 'ファイル', exact: true }).click();
   await menu.getByRole('button', { name: /^サンプル/ }).click();
   await menu.getByRole('button', { name: /NIKKOR.*28-400/ }).click();
+  await page.locator('dialog.win-mdi-prompt[open] button[type=submit]').click();
   await page.waitForFunction(() => (window as any).loadSystemConfigurations?.().configurations.some((c: any) => c.name.startsWith('Wide')));
   const open = async (id: string, name: RegExp) => {
     await bar.getByRole('button', { name: '解析', exact: true }).click();

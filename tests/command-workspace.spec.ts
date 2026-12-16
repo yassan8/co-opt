@@ -269,7 +269,7 @@ test('Design Intent owns surface data and commands preserve coordinate breaks an
   await consoleWindow.getByTitle('ウィンドウを折りたたむ',{exact:true}).click();
   const navigator = page.getByRole('button', { name:'ナビゲーターを開く',exact:true });
   if (await navigator.count()) await navigator.first().click();
-  await page.locator('.win-tree-leaf').filter({hasText:/^設計意図$/}).click();
+  await page.locator('.win-tree-leaf').filter({hasText:/^光学系編集$/}).click();
   await expect(page.getByRole('grid',{name:'Test lens'})).toBeVisible();
   await expect(consoleWindow.getByRole('table')).toHaveCount(0);
   await openCommands(page);

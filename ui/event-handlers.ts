@@ -1,3 +1,4 @@
+import { storageGetItem } from '../utils/local-storage-gateway.ts';
 import { primaryTraceRows } from '../data/optical-subsystems';
 import { uiText } from '../src/shared/ui-language';
 import { installAppearance } from '../src/shared/appearance.ts';
@@ -36,6 +37,7 @@ function readRenderShowDesignIntentLabelsEnabled(): boolean {
 import { clearAllOpticalElements } from '../optical/system-renderer.ts';
 import * as THREE_NS from 'three';
 import { isInSection, isSectionRay } from '../optical/section-plane';
+import { newShape } from '../src/analysis/surface-contract.mjs';
 import { prepareSpotSeries } from '../evaluation/spot-input.ts';
 import { setRayEmissionPattern, setRayColorMode } from '../optical/ray-renderer.ts';
 import { calculateOpticalSystemOffset } from '../utils/math.ts';
@@ -148,7 +150,7 @@ function collectPopupRowsFromMainWindow(): {
 
     if (!Array.isArray(objectRows) || objectRows.length === 0) {
         try {
-            const raw = localStorage.getItem('objectTableData');
+            const raw = storageGetItem('objectTableData');
             if (raw) {
                 const parsed = JSON.parse(raw);
                 if (Array.isArray(parsed) && parsed.length > 0) {
@@ -2778,6 +2780,9 @@ async function runDesktopNativeSpotRaytraceForPopup(payload: {
     let result = await runNativeSpotRaytrace(requestBody);
 
     const selectedSurfaceHasNoHit = (Number(result?.totalHitRays) || 0) <= 0;
+    if (selectedSurfaceHasNoHit && effectiveOpticalRows.some(newShape)) {
+        throw new Error('No rays reached the selected surface. Check the aperture and field.');
+    }
     if (selectedSurfaceHasNoHit) {
         const findImageSurfaceIndex = (rows: any[]): number | undefined => {
             if (!Array.isArray(rows) || rows.length === 0) return undefined;
@@ -7986,7 +7991,7 @@ export function setupAnalysisWindows() {
                                 }
                             } catch (_) {}
                             try {
-                                const raw = opener.localStorage && opener.localStorage.getItem('objectTableData');
+                                const raw = opener.ConfigurationManager?.readObjectTable?.();
                                 if (raw) {
                                     const parsed = JSON.parse(raw);
                                     if (Array.isArray(parsed)) return parsed;
@@ -11165,7 +11170,7 @@ export function setupAnalysisWindows() {
                                 }
                             } catch (_) {}
                             try {
-                                const raw = localStorage.getItem('objectTableData');
+                                const raw = (window.opener || window.parent || window).ConfigurationManager?.readObjectTable?.();
                                 const parsed = raw ? JSON.parse(raw) : null;
                                 if (Array.isArray(parsed) && parsed.length > 0) return parsed;
                             } catch (_) {}
@@ -11524,8 +11529,8 @@ export function setupAnalysisWindows() {
 
                 if (!Array.isArray(objects) || objects.length === 0) {
                     try {
-                        if (opener.localStorage && typeof opener.localStorage.getItem === 'function') {
-                            const raw = opener.localStorage.getItem('objectTableData');
+                        if (opener.ConfigurationManager?.readObjectTable) {
+                            const raw = opener.ConfigurationManager.readObjectTable();
                             const parsed = raw ? JSON.parse(raw) : null;
                             if (Array.isArray(parsed) && parsed.length > 0) objects = parsed;
                         }
@@ -11564,7 +11569,7 @@ export function setupAnalysisWindows() {
 
             if (!Array.isArray(objects) || objects.length === 0) {
                 try {
-                    const raw = localStorage.getItem('objectTableData');
+                    const raw = (window.opener || window.parent || window).ConfigurationManager?.readObjectTable?.();
                     const parsed = raw ? JSON.parse(raw) : null;
                     if (Array.isArray(parsed) && parsed.length > 0) objects = parsed;
                 } catch (_) {}
@@ -11572,8 +11577,7 @@ export function setupAnalysisWindows() {
 
             if (!Array.isArray(objects) || objects.length === 0) {
                 try {
-                    const rawCfg = localStorage.getItem('systemConfigurations');
-                    const parsedCfg = rawCfg ? JSON.parse(rawCfg) : null;
+                    const parsedCfg = (window.opener || window.parent || window).ConfigurationManager?.loadSystemConfigurations?.();
                     const list = Array.isArray(parsedCfg && parsedCfg.configurations) ? parsedCfg.configurations : [];
                     const activeId = Number(parsedCfg && parsedCfg.activeConfigId);
                     const active = Number.isFinite(activeId)
@@ -11947,13 +11951,12 @@ export function setupAnalysisWindows() {
                             }
                         } catch (_) {}
                         try {
-                            const raw = localStorage.getItem('objectTableData');
+                            const raw = (window.opener || window.parent || window).ConfigurationManager?.readObjectTable?.();
                             const parsed = raw ? JSON.parse(raw) : null;
                             if (Array.isArray(parsed) && parsed.length > 0) return cloneRows(parsed);
                         } catch (_) {}
                         try {
-                            const rawCfg = localStorage.getItem('systemConfigurations');
-                            const parsedCfg = rawCfg ? JSON.parse(rawCfg) : null;
+                            const parsedCfg = (window.opener || window.parent || window).ConfigurationManager?.loadSystemConfigurations?.();
                             const list = Array.isArray(parsedCfg && parsedCfg.configurations) ? parsedCfg.configurations : [];
                             const activeId = Number(parsedCfg && parsedCfg.activeConfigId);
                             const active = Number.isFinite(activeId)
@@ -14845,7 +14848,7 @@ export function setupAnalysisWindows() {
                             }
                         } catch (_) {}
                         try {
-                            const raw = opener.localStorage && opener.localStorage.getItem('objectTableData');
+                            const raw = opener.ConfigurationManager?.readObjectTable?.();
                             if (raw) {
                                 const parsed = JSON.parse(raw);
                                 if (Array.isArray(parsed)) return parsed;

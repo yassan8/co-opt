@@ -1,0 +1,123 @@
+{
+  "optiland": "0.6.3",
+  "numpy": "2.3.5",
+  "results": [
+    {
+      "design": "WO2023090050A1-1",
+      "requestSha256": "0aafd1de1f02bf7180b53a2a39e98c464870c147f85c976347d68eb6420a7b18",
+      "pupilRadiusMm": 3.504004854368932,
+      "blockedAt": "s14",
+      "clearRadiusMm": 3.4821262971950073,
+      "intervalWidthMm": 3.1867841698840493e-12,
+      "throughput": 0.987551242291568,
+      "coopt": [
+        {
+          "pointCount": 624,
+          "spotRmsUm": 10.073297065390637,
+          "waveRms": 0.6443311154665889
+        },
+        {
+          "pointCount": 2400,
+          "spotRmsUm": 10.073297065391966,
+          "waveRms": 0.6443311154666924
+        }
+      ],
+      "independent": {
+        "clearRadiusMm": 3.4821262972157223,
+        "intervalWidthMm": 4.079199200646144e-10,
+        "blockedAt": "s14",
+        "throughput": 0.9875512423033178,
+        "simpson": [
+          {
+            "samples": 2049,
+            "spotRmsUm": 10.073297064737181,
+            "waveRms": 0.6443311154868127
+          },
+          {
+            "samples": 4097,
+            "spotRmsUm": 10.073297064738398,
+            "waveRms": 0.644331115486663
+          }
+        ]
+      }
+    },
+    {
+      "design": "WO2023090050A1-2",
+      "requestSha256": "3e9fcc9c193d02103541251c7076fbd4cb62ab762b49de07f5169c8f3e3b18fb",
+      "pupilRadiusMm": 7.843059701492536,
+      "blockedAt": "s14",
+      "clearRadiusMm": 7.767683564774595,
+      "intervalWidthMm": 7.132960888611706e-12,
+      "throughput": 0.9808712577961025,
+      "coopt": [
+        {
+          "pointCount": 624,
+          "spotRmsUm": 10.53579689518641,
+          "waveRms": 0.4998824353888314
+        },
+        {
+          "pointCount": 2400,
+          "spotRmsUm": 10.535796895189398,
+          "waveRms": 0.4998824353886318
+        }
+      ],
+      "independent": {
+        "clearRadiusMm": 7.767683564350169,
+        "intervalWidthMm": 9.130527445222469e-10,
+        "blockedAt": "s14",
+        "throughput": 0.980871257688913,
+        "simpson": [
+          {
+            "samples": 2049,
+            "spotRmsUm": 10.535796892631355,
+            "waveRms": 0.4998824354480469
+          },
+          {
+            "samples": 4097,
+            "spotRmsUm": 10.535796892631057,
+            "waveRms": 0.49988243544715605
+          }
+        ]
+      }
+    },
+    {
+      "design": "WO2023090050A1-3",
+      "requestSha256": "ff252e0749ca59f123bc317c82189fb281509d7e37c9c7bcab0ef2b593da53c9",
+      "pupilRadiusMm": 23.53768203883495,
+      "blockedAt": "s14",
+      "clearRadiusMm": 23.27719740440274,
+      "intervalWidthMm": 2.1405099914773018e-11,
+      "throughput": 0.9779890576803713,
+      "coopt": [
+        {
+          "pointCount": 624,
+          "spotRmsUm": 3.0982593379363585,
+          "waveRms": 0.15346598485724794
+        },
+        {
+          "pointCount": 2400,
+          "spotRmsUm": 3.0982593379312573,
+          "waveRms": 0.1534659848566252
+        }
+      ],
+      "independent": {
+        "clearRadiusMm": 23.277197404905813,
+        "intervalWidthMm": 2.7401476643262868e-9,
+        "blockedAt": "s14",
+        "throughput": 0.9779890577226442,
+        "simpson": [
+          {
+            "samples": 2049,
+            "spotRmsUm": 3.098259337443789,
+            "waveRms": 0.1534659847547959
+          },
+          {
+            "samples": 4097,
+            "spotRmsUm": 3.0982593374443113,
+            "waveRms": 0.15346598475406817
+          }
+        ]
+      }
+    }
+  ]
+}

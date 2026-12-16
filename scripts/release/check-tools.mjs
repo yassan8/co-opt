@@ -32,6 +32,15 @@ assert.equal(execFileSync(runtime, [entry, '--version'], opts).trim(), version);
 const launch = (...args) => win
   ? execFileSync(process.env.ComSpec, ['/d', '/c', 'co-opt.cmd', ...args], opts)
   : execFileSync(join(cwd, 'co-opt'), args, opts);
+const e1 = 'examples/surface-e1.json';
+const [setup] = JSON.parse(launch('inspect', '--model', e1)).configurations;
+assert.deepEqual(setup.wavelengthsNm, [550]);
+const surface = JSON.parse(launch('surface', '--model', e1, '--conditions', 'examples/surface-trace.json'));
+assert.equal(surface.conditions.backend, 'rust-wasm');
+const rms = surface.result.rows.find(row => row.id === 'spotRmsUm');
+assert.ok(Math.abs(rms.value - 554.1624906463) <= 1e-6);
+assert.ok(Math.abs(rms.derivatives[0] / -55837.93099246 - 1) <= 1e-6);
+assert.ok(Math.abs(rms.derivatives[1] / -2377223.424748 - 1) <= 1e-6);
 const inspected = launch('inspect', '--model', 'examples/model.json');
 assert.equal(JSON.parse(inspected).documentSha256, reference.modelSha256);
 const lookup = JSON.parse(launch('catalog', '--conditions', 'examples/psf-input.json'));

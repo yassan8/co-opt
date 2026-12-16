@@ -26,7 +26,7 @@ async function openImage(page: Page, radius: number | 'INF', rectangle = false) 
       configurations:{activeConfigId:'1',configurations:[config],systemRequirements:[],meritFunction:[]}});
   const nav=page.getByRole('button',{name:'ナビゲーターを開く',exact:true});
   if(await nav.isVisible()) await nav.click();
-  const layout=page.locator('.win-tree-leaf').filter({hasText:/^光学配置$/});
+  const layout=page.locator('.win-tree-leaf').filter({hasText:/^光路図$/});
   if(!await layout.count()) await page.locator('.win-tree-subgroup-label').filter({hasText:'光学系'}).click();
   await layout.click();
   const host=page.locator('iframe[data-coopt-window="render"]');
@@ -99,7 +99,8 @@ test('editing the detector radius in the LDE keeps the outline registered and in
   const frame=await openImage(page,'INF');
   const rings=async()=>(await geometry(frame)).filter(o=>o.type==='semidiaRing');
   await expect.poll(async()=>(await rings()).length).toBe(1);
-  await page.locator('.win-tree-leaf').filter({hasText:/^設計意図$/}).click();
+  await page.getByRole('button',{name:'ナビゲーターを開く',exact:true}).click();
+  await page.locator('.win-tree-leaf').filter({hasText:/^光学系編集$/}).click();
   const cell=page.getByRole('gridcell',{name:'S4 曲率半径 (mm)',exact:true});
   for(const value of [25,-25,'INF'] as const) {
     await editCell(cell,String(value));

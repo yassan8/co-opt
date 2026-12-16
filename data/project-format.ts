@@ -1,5 +1,8 @@
+import { openSurfaceProject, checkSurfaces } from '../src/analysis/surface-contract.mjs';
+
 /** Shape written by Save, Save As, and the share exporter. */
 export function isCurrentProject(value: any): boolean {
+  try { value = openSurfaceProject(value); checkSurfaces(value); } catch { return false; }
   const system = value?.configurations;
   if (!Array.isArray(system?.configurations) || !system.configurations.length) return false;
   if (system.activeConfigId == null) return false;

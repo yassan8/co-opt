@@ -89,7 +89,9 @@ function inferPrimaryWavelengthIndexOneBased(sourceRows) {
   return 1;
 }
 
+import { requireLegacy } from '../src/analysis/surface-contract.mjs';
 export function generateZMXText(opticalSystemRows, options: any = {}) {
+  requireLegacy(opticalSystemRows,'ZMX');
   const rows = Array.isArray(opticalSystemRows) ? opticalSystemRows : [];
 
   const { odd } = inferUnsupportedSurfaceTypes(rows);

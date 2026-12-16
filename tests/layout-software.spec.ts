@@ -11,7 +11,7 @@ test('layout draws the traced model in every view without WebGL or an analysis c
   await page.waitForFunction(() => typeof window.__loadAllDataObjectIntoApp === 'function');
   await page.evaluate(data => window.__loadAllDataObjectIntoApp(data, {filename:'layout.json'}), project);
   await page.getByRole('menubar').getByRole('button', {name:'表示', exact:true}).click();
-  await page.getByRole('menu').getByRole('button',{name:'光学配置',exact:true}).click();
+  await page.getByRole('menu').getByRole('button',{name:'光路図',exact:true}).click();
   const host = page.locator('iframe[data-coopt-window="render"]');
   const layout = page.frameLocator('iframe[data-coopt-window="render"]');
   for (const label of ['3D','X-Z','Y-Z']) {

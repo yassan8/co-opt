@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>通過瞳の積分と絞りへの照準｜co-opt 検証記録</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#172737;background:#fff;font:15px/1.65 system-ui,"Yu Gothic UI",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1180px;margin:0 auto;padding:26px clamp(14px,3.6vw,48px) 60px}
+nav{border-bottom:2px solid #153f63;display:flex;align-items:baseline;gap:8px 20px;flex-wrap:wrap;padding-bottom:11px;font-size:13px}
+nav b{margin-right:auto;color:#173e60;letter-spacing:.04em}a{color:#095890;text-underline-offset:3px}
+h1{font-size:clamp(23px,3vw,32px);line-height:1.4;margin:22px 0 8px;letter-spacing:.015em}
+h2{font-size:19px;margin:30px 0 8px;color:#113554;border-bottom:1px solid #b7c7d5;padding-bottom:6px}
+h3{font-size:16px;margin:18px 0 5px}
+p{margin:6px 0 12px}strong{color:#085685}small,.note{color:#4a6274;font-size:13px}
+fieldset{padding:0;border:0;display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap;margin:14px 0}
+label{cursor:pointer;white-space:nowrap}input{accent-color:#064e86;vertical-align:middle;margin:0 6px 2px 0}
+select{font:inherit;padding:3px 8px;margin-left:8px;color:inherit;background:#fff;border:1px solid #97adbf;border-radius:3px;max-width:100%}
+.box{max-width:100%;overflow-x:auto;margin:9px 0 13px}table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:14px}
+th,td{padding:6px 10px;text-align:right;border-bottom:1px solid #d8e2ea}
+thead th{background:#edf3f8;color:#2f4c65;font-weight:600}
+th:first-child,td:first-child{text-align:left}tbody th{font-weight:500}td.accent,th.accent{color:#075791;font-weight:650}tr.total td,tr.total th{border-top:2px solid #aec3d4;font-weight:650}
+tbody tr:hover{background:#f6f9fb}
+.plot{display:block;min-width:120px;width:100%}.bar{display:block;background:#98abba;height:5px;margin:3px 0}.bar.next{background:#08659a}
+.bar.old{background:#98abba}.legend{display:inline-block;width:18px;height:5px;vertical-align:middle;margin:0 4px 3px 10px}.legend:first-child{margin-left:0}
+summary{cursor:pointer;color:#194e79}details{margin:9px 0 18px}code{font:12px/1.65 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+#identity{overflow-wrap:anywhere}#headline{font-weight:550}#config{max-width:70vw}
+@media(max-width:650px){th,td{padding:5px 7px;font-size:13px}main{padding-top:14px}nav b{width:100%}fieldset{gap:8px 12px}nav{gap:6px 14px}}
+@media print{main{padding:0}nav a,fieldset,select{display:none}.box{overflow:visible}table,th,td{font-size:9pt;padding:3px}tr,h2,h3{break-inside:avoid}h2,h3{break-after:avoid}*{print-color-adjust:exact}}
+</style>
+</head>
+<body>
+<main>
+<nav><b>co-opt　08 ｜ 光学計算の検証</b><a href="#aim">照準の確認</a><a href="speed.csv">精度・時間 CSV</a><a href="layout.csv">光線 CSV</a><a href="results.json">全結果 JSON</a></nav>
+<h1>軸外の通過瞳をどれだけ速く積分できたか</h1>
+<p class="note" id="conditions"></p>
+<p id="headline" aria-live="polite"></p>
+<fieldset aria-label="計算環境">
+  <label><input type="radio" name="engine" value="wasm" checked>Rust-WASM</label>
+  <label><input type="radio" name="engine" value="native">Native Rust</label>
+</fieldset>
+<div class="box" id="overview"></div>
+<p class="note">各視野の中央値を足し、変更前の合計を変更後の合計で割った。軸上は上表の集計から除外。表示を含む実際の待ち時間は計算以外の処理にも依存する。</p>
+<h2>Optiland との照合</h2>
+<p id="verdict"></p>
+<div class="box" id="errors"></div>
+<p class="note">変更後と Optiland の独立積分との差、変更前と変更後の差をそれぞれ比較した。透過率は 0〜1 で表し、差は絶対値。波面は固定像面を基準にピストンのみ除去。実測レンズとの性能差を示す値ではない。</p>
+<h2>視野別の記録</h2>
+<label>構成<select id="config"></select></label>
+<h3>所要時間とばらつき</h3>
+<p class="note"><i class="legend bar old"></i>変更前の中央値 <i class="legend bar next"></i>変更後の中央値　P95 は所要時間の95パーセンタイル。横棒は表示中の構成で共通の尺度。</p>
+<div id="times" class="box"></div>
+<label>比較量<select id="metric"><option value="spotRmsUm">スポット RMS（µm）</option><option value="waveRms">波面 RMS（λ）</option><option value="throughput">透過率</option></select></label>
+<div id="values" class="box"></div>
+<p class="note">わずかな差も分かるように、誤差は丸める前の値で計算し、指数表記で示す。</p>
+<h2 id="aim">光路図で照準できなかった光線</h2>
+<p id="raySummary"></p>
+<div class="box" id="rays"></div>
+<p>絞り上の指定点まで開口外の面を延長すると、交点の順序が逆転する場合がある。前の開口を明確に外れた後だけ、照準の補助計算で逆向きの交点を検討する。入射位置を確定してから物理的に追跡し直し、最初の開口で遮られたところで止める。</p>
+<p class="note" id="aimCheck"></p>
+<h2>比較条件と再現用データ</h2>
+<p id="timing"></p>
+<p>入射瞳の中心は各視野の絞り主光線に固定。半径方向はガウス求積を使い、制限面の切替位置で方位角を分割。スポット RMS は主光線基準。Optiland では同じ光学処方から主光線と境界を独立に求め、実光線を使って Simpson 則で積分した。点配置の粗い場合や別の光学系では、分割数と開始角を変えて収束を確かめる。</p>
+<p id="identity" class="note"></p>
+<details><summary>バイナリと処方の SHA-256</summary><div id="hash"></div></details>
+<a href="speed-samples.json">全試行の計時値を開く</a>
+</main>
+<script>
+'use strict';
+const data=__DATA__;
+const el=id=>document.getElementById(id),text=(id,v)=>el(id).textContent=v;
+const actions=()=>document.querySelector('input[name="engine"]:checked').value;
+const fixed=(n,d=2)=>n.toFixed(d),exp=n=>n===0?'0':n.toExponential(3);
+const metrics=['spotRmsUm','waveRms','throughput'];
+const metricLabels=Array.from(el('metric').options,o=>o.text);
+const name=id=>data.configurations.find(c=>c.id===id).name;
+for(const c of data.configurations)el('config').add(new Option(c.name,c.id));
+function table(id,labels,rows,accent=-1,total=false){
+  const t=document.createElement('table');
+  t.setAttribute('aria-label',el(id).previousElementSibling.textContent);
+  const line=(dest,list,header)=>{
+    const tr=dest.insertRow();
+    list.forEach((value,i)=>{
+      const c=document.createElement(header||!i?'th':'td');
+      if(c.tagName==='TH')c.scope=header?'col':'row';
+      if(i===accent)c.className='accent';
+      if(value instanceof Node)c.append(value);else c.textContent=value;
+      tr.append(c);
+    });
+  };
+  line(t.createTHead(),labels,true);
+  const body=t.createTBody();
+  rows.forEach(r=>line(body,r,false));
+  if(total)body.lastChild.classList.add('total');
+  el(id).replaceChildren(t);
+}
+function bars(pair,scale){
+  const root=document.createElement('span');
+  root.setAttribute('aria-hidden','true');
+  root.className='plot';
+  for(const [rec,kind] of [[pair.before,'old'],[pair.after,'next']]){
+    const bar=document.createElement('i');
+    bar.className='bar '+kind;
+    bar.style.width=100*rec.medianMs/scale+'%';
+    root.append(bar);
+  }
+  return root;
+}
+const first=data.rows[0];
+text('conditions',data.configurations.length+'構成　'+data.rows.length+'条件　'+Number(first.wavelengthNm.toFixed(6))+
+  ' nm　半径 '+first.rings+' 点 × 方位 '+first.spokes+' 点　固定像面　Optiland '+data.optiland);
+function show(){
+  const engine=actions(),label=engine==='native'?'Native Rust':'Rust-WASM';
+  const {offAxis:off,byConfiguration:by,all}=data.summary[engine];
+  text('headline',label+' ｜ 軸外 '+off.count+' 条件で '+fixed(off.speedup)+' 倍。所要時間の合計は '+
+    fixed(off.beforeMs)+' ms から '+fixed(off.afterMs)+' ms に短縮。');
+  table('overview',['構成','軸外視野数','変更前 (ms)','変更後 (ms)','速度比','最小の速度比'],
+    [...by,off].map(r=>[r.id?name(r.id):'合計',r.count,fixed(r.beforeMs),fixed(r.afterMs),
+      fixed(r.speedup)+' 倍',fixed(r.slowestGain)+' 倍']),4,true);
+  text('verdict',label+' で軸上を含む全 '+all.count+' 条件が許容差内。次の表は各量の最大絶対差を示す。');
+  table('errors',['比較量','変更後と Optiland','変更前と変更後','許容差'],
+    metrics.map((k,i)=>[metricLabels[i],exp(all.maxError[k]),exp(all.maxChange[k]),exp(data.tolerances[k])]),1);
+  const group=data.rows.filter(r=>r.configurationId===el('config').value);
+  const top=Math.max(...group.flatMap(r=>[r[engine].before.medianMs,r[engine].after.medianMs]));
+  table('times',['視野','像高 (mm)','前 (ms)','後 (ms)','中央値','速度比','前 P95 (ms)','後 P95 (ms)'],
+    group.map(r=>{
+      const p=r[engine];
+      return ['F'+r.field,fixed(r.imageYmm,3),fixed(p.before.medianMs,3),fixed(p.after.medianMs,3),
+        bars(p,top),fixed(p.speedup)+' 倍',fixed(p.before.p95Ms,3),fixed(p.after.p95Ms,3)];
+    }),5);
+  const m=el('metric').value;
+  table('values',['視野','変更前','変更後','Optiland','変更後と Optiland の差','前後差'],
+    group.map(r=>{
+      const p=r[engine];
+      return ['F'+r.field,fixed(p.before.value[m],10),fixed(p.after.value[m],10),fixed(r.reference[m],10),
+        exp(p.after.residual[m]),exp(p.change[m])];
+    }),4);
+}
+for(const control of document.querySelectorAll('input,select'))control.addEventListener('change',show);
+const sum=key=>data.configurations.reduce((n,c)=>n+c[key],0);
+const total=sum('attempted'),blocked=sum('blocked');
+const candidates=data.configurations.flatMap(c=>c.recovered.map(v=>[c.name,'F'+v.field,
+  fixed(v.targetMm[0],4),fixed(v.targetMm[1],4),v.blockedAt.toUpperCase(),
+  fixed(v.outsideMm,5),v.reversedFaces.map(s=>s.toUpperCase()).join('・')]));
+text('raySummary',total+' 本を再追跡し、透過 '+(total-blocked)+' 本、開口での遮蔽 '+blocked+
+  ' 本、照準失敗 0 本。表は照準を回復した '+candidates.length+' 本の内訳。');
+table('rays',['構成','視野','目標 X (mm)','目標 Y (mm)','最初の遮蔽面','開口外 (mm)','補助計算での逆転面'],candidates,4);
+text('aimCheck','Optiland と最初の遮蔽面を照合。透過光線の各交点と遮蔽光線の入射位置における最大座標差は '+
+  exp(Math.max(...data.configurations.map(c=>c.maximumDeltaMm)))+' mm。描画用光線の本数と積分点数は独立。');
+text('timing',data.cpu+'、Node.js '+data.node+'。FP64、CPU 1 スレッド。変更前後の実行順を入れ替えながら、各区間で '+
+ data.warmup+' 回準備して '+data.trials+' 回ずつ '+data.rounds+' 区間、計 '+(data.rounds*data.trials)+
+ ' 回を計時。Native は要求をメモリに展開した後から結果作成まで、WASM は同じ文字列を渡して JSON の受け渡しを含めて測定した。処方ファイル読込・起動・描画を除く。環境間で計時範囲が異なるため、速度比は同じ環境内で比べる。');
+text('identity','計算モデル　'+data.model);
+for(const [what,hash] of [['保存設計',data.documentSha256],...['before','after'].flatMap(k=>
+  Object.entries(data.sha256[k]).map(([b,h])=>[(k==='before'?'変更前':'変更後')+' '+b,h]))]){
+  const line=document.createElement('p'),code=document.createElement('code');
+  code.textContent=hash;
+  line.append(what+'　',code);
+  el('hash').append(line);
+}
+show();
+</script>
+</body>
+</html>

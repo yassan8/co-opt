@@ -1,6 +1,8 @@
+import { openSurfaceProject } from './surface-contract.mjs';
 // Project both saved co-opt documents and in-memory exports to the same shape.
 // Saved analysis uses default sets. Session-local editor selections are never consulted.
 export function designConfigurations(document) {
+  document=openSurfaceProject(document);
   if (!document || typeof document !== 'object' || Array.isArray(document)) {
     throw new Error('Expected a saved co-opt design object.');
   }
@@ -27,6 +29,7 @@ export function designConfigurations(document) {
 }
 
 export function selectDesignConfiguration(document, configurationId) {
+  document=openSurfaceProject(document);
   const configs = designConfigurations(document);
   const id = configurationId ?? document.configurations?.activeConfigId ?? document.activeConfigId ?? configs[0].id;
   const config = configs.find(item => String(item.id) === String(id));

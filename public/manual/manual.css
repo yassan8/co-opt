@@ -370,3 +370,8 @@ math[display="block"] {
     break-inside: avoid;
   }
 }
+
+.manual-reference {padding:.6em 0;border-bottom:1px solid var(--line);}
+.manual-reference p {margin:.2em 0;}
+.manual-reference p + p {font-size:.9em;}
+.manual-reference:target {border-inline-start:3px solid currentColor;padding-inline-start:.7em;}

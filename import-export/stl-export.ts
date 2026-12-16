@@ -798,10 +798,12 @@ export function createOpticalSceneSolidGroup(
  * intended to be interpreted as millimetres by the receiving CAD application.
  * Rays, labels, cross-section fills, rings, and debug markers are excluded.
  */
+import { requireLegacy } from '../src/analysis/surface-contract.mjs';
 export function generateOpticalSceneStl(
   scene: THREE.Object3D,
   options: { binary?: boolean; opticalSystemRows?: any[]; solid?: boolean } = {},
 ): OpticalStlExport {
+  requireLegacy(options.opticalSystemRows,'STL / FCStd');
   if (!scene || typeof scene.traverse !== 'function') {
     throw new Error('A rendered Three.js scene is required for STL export.');
   }

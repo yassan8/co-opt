@@ -180,3 +180,50 @@
   max-height: 180px;
   overflow: auto;
 }
+
+.glass-catalog :is(form, fieldset, .gc-wide, aside) {
+  min-width: 0;
+}
+@container glass-catalog (min-width: 720px) {
+  .glass-catalog fieldset {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(270px, 1.6fr);
+  }
+  .glass-catalog fieldset > label.gc-wide {
+    grid-column: 1 / 3;
+  }
+  .glass-catalog fieldset > .gc-dispersion {
+    grid-column: 3;
+    grid-row: 1 / 6;
+    border-left: 1px solid var(--ui-line, #d7e0ed);
+    padding-left: 12px;
+  }
+}
+.glass-catalog .sv-eq {
+  /* The catalog already supplies a size container. Nested size queries
+     can leave a stale, zero-height equation after the fieldset changes. */
+  container-type: normal;
+}
+.glass-catalog aside .sv-eq-body {
+  font-size: 15px;
+}
+.glass-catalog .sv-eq-tools {
+  gap: 4px 10px;
+}
+.glass-catalog .sv-eq-tools input[type='checkbox'] {
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  padding: 0;
+}
+.glass-catalog .sv-eq .sv-eq-tools button {
+  height: auto;
+  margin: 0;
+}
+.glass-catalog .sv-eq-body {
+  padding-inline-start: 3px;
+  overflow-wrap: normal;
+}
+.glass-catalog .sv-eq-source {
+  font: 12px/1.4 Consolas, monospace;
+  height: auto;
+}

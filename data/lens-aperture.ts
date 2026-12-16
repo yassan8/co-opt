@@ -47,3 +47,8 @@ export function projectLensAperture(row: ApertureRow) {
   if (x !== undefined) row._apertureWidth = 2 * x;
   if (y !== undefined) row._apertureHeight = 2 * y;
 }
+
+/** Match axis_aperture::outside_circle for rounding at the closed rim. */
+export function outsideCircularAperture(radius: number, limit: number): boolean {
+  return radius > limit && radius - limit > 16 * Number.EPSILON * limit;
+}
