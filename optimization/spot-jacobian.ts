@@ -57,7 +57,12 @@ function projectedKeys(variables: Variable[], x: number[], rows: any[], config: 
 }
 
 const active = (it: Item)=>it.req?.enabled && Number(it.req.weight??1)>0 && Number(it.scenarioWeight??1)>0;
-const isSpot = (r:any)=>['SPOT_SIZE_ANNULAR','SPOT_SIZE_RECT'].includes(r.operand) && isRmsMinimum(r);
+// Keep the derivative of the spot radius for nonzero limits too. The hinge,
+// tolerance and sign are applied to its scalar residual below.
+export const isRmsSpot = (r:any)=>['SPOT_SIZE_ANNULAR','SPOT_SIZE_RECT'].includes(r.operand)
+  && ['rms',''].includes(String(r.param3??'').trim().toLowerCase())
+  && ['=','<=','>='].includes(r.op) && Number.isFinite(Number(r.target??0))
+  && Number.isFinite(Number(r.tol??0)) && Number(r.tol??0)>=0;
 
 // Check each projection before connecting the derivative columns. Radius
 // cells are in mm, but the graph kernel differentiates c = 1/R in mm^-1.
@@ -124,7 +129,7 @@ export async function spotJacobian({vars,x,config,project,items,groups,pool,edit
   items:Item[]; groups:Group[]; pool:OptimizerSpotPool|null; editor:any; checkpoint?:()=>Promise<void>; r0:number[]; limit:(row:any)=>boolean; steps:()=>number[];
 }) {
   const used=items.filter(active);
-  if (!used.length || !groups.length || !used.every(it=>!it.scenarioId && (isSpot(it.req)
+  if (!used.length || !groups.length || !used.every(it=>!it.scenarioId && (isRmsSpot(it.req)
     || (firstOrder.includes(it.req.operand) && ['=','<=','>='].includes(it.req.op))))) {
     return {reason:'unsupported-operands'};
   }
@@ -143,7 +148,7 @@ export async function spotJacobian({vars,x,config,project,items,groups,pool,edit
     const delta=steps();
     if (delta.length!==n || !delta.every(Number.isFinite)) return {reason:'step'};
     for (const {req} of used) {
-      if (isSpot(req)) continue;
+      if (isRmsSpot(req)) continue;
       const key=req.operand+'|'+String(req.param1??'');
       if (para.has(key)) continue;
       const metric=(data:any[])=>editor.surfaceFirstOrder({...req,configId:config},data)?.[req.operand];
@@ -270,7 +275,8 @@ export function spotNormalMatrix(items: Item[], values: Map<Item,Operand>, J:num
   let any=false;
   for (const [index,it] of items.entries()) {
     const row=J[index];
-    const spot=isSpot(it.req) && !limit(it.req);
+    // The signed-ray normal is equivalent only for an unshifted RMS minimum.
+    const spot=isRmsSpot(it.req) && isRmsMinimum(it.req) && !limit(it.req);
     const packed=spot ? values.get(it)?.normal : null;
     if (spot && (!packed || packed.length!==n*(n+1)/2)) return null;
     const weight=Number(it.req.weight??1)*Number(it.scenarioWeight??1);

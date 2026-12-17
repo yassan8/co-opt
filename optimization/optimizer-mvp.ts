@@ -56,7 +56,7 @@ import { hasOpticalHost } from '../src/desktop/ipc/optical-invoke.ts';
 import { rustScore, primaryMetricKeys, dimensionOperations } from '../rust-wasm/ts/requirement-kernels.ts';
 import { OptimizerSpotPool, rejectedSpotTrial } from './optimizer-spot-pool.ts';
 import { prepareTrialLimits } from './trial-limits';
-import { spotJacobian } from './spot-jacobian.ts';
+import { isRmsSpot, spotJacobian } from './spot-jacobian.ts';
 import { curvatureStart } from './sqp-curvature-start.ts';
 import { runOptimizerSpotKernel } from '../src/desktop/ipc/client.ts';
 import { nativeSurfaceSpots } from '../src/desktop/ipc/surface-spots.ts';
@@ -10088,11 +10088,12 @@ export async function runOptimizationMVP(options = {}) {
       // evaluate every operand strictly on the first pass. Only a fresh full
       // evaluation may serve the line search twice. No cache entry (even an
       // exact hit) carries this flag. Final verification always traces again.
-      const singlePassSpots = commonSpots && rmsWeight > 0 && !multiScenario
+      const singlePassSpots = commonSpots && hasHeavyAsyncRequirementOperands && !multiScenario
+        && residualItems.some(({req}) => !isRequirementLimit(req) && isRmsSpot(req))
         && targetConfigIds.length === 1 && !catVars.length && !escapeMinima.length
         && residualItems.every(({req}) => isRequirementLimit(req)
           ? primaryMetricKeys.includes(req.operand)
-          : ['SPOT_SIZE_ANNULAR','SPOT_SIZE_RECT'].includes(req.operand));
+          : isRmsSpot(req));
       // Use a private copy only for a single, directly mapped prescription.
       // Check the first projected point against the complete evaluator before
       // enabling this path. All line search and final scores remain independent.

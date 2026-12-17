@@ -176,11 +176,21 @@ impl Problem for Spot {
                 if singular.is_none() {
                     singular = path.singular;
                 }
+                if id == 0 && path.xy.is_none() {
+                    let mut err =
+                        issue("REFERENCE_UNAVAILABLE", "Chief ray blocked").at("rayId", id);
+                    if let Some(surface) = path.blocked {
+                        err = err.at("surfaceId", surface);
+                    }
+                    return Err(err);
+                }
                 path.xy
             };
             if id == 0 {
                 if p.is_none() {
-                    return Err(issue("REFERENCE_UNAVAILABLE", "Chief ray blocked").at("rayId", id));
+                    return Err(
+                        issue("REFERENCE_UNAVAILABLE", "Chief ray outside stop").at("rayId", id)
+                    );
                 }
                 chief = p;
             }
@@ -664,7 +674,10 @@ mod tests {
         v["targetFace"] = json!(0);
         assert_eq!(evaluate(&v).unwrap()["passed"], 9);
         v["surfaces"][0]["aperture"]["innerRadiusMm"] = json!(1.);
-        assert_eq!(evaluate(&v).unwrap_err().code, "REFERENCE_UNAVAILABLE");
+        let err = evaluate(&v).unwrap_err();
+        assert_eq!(err.code, "REFERENCE_UNAVAILABLE");
+        assert_eq!(err.details["surfaceId"], "S1");
+        assert_eq!(err.details["rayId"], 0);
         v["rayCount"] = json!(0);
         assert_eq!(evaluate(&v).unwrap_err().code, "INVALID_SHAPE");
     }

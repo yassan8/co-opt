@@ -7,6 +7,7 @@ import { requirementTableScore } from '../../optimization/requirement-score';
 
 import { yieldAnalysis } from '../../src/shared/analysis-task.ts';
 import { allWaves, expandConditions, getScopeParamKey, conditionResult, type ConditionValue, type ConditionResult } from './requirement-scope.ts';
+import { surfaceKey } from '../../src/analysis/surface-contract.mjs';
 import { displayRms } from '../../optimization/sqp-spot-objective.ts';
 import { OPERAND_DEFINITIONS, InspectorManager } from './merit-function-inspector.ts';
 import { getOpticalSystemRows } from '../../utils/data-utils.ts';
@@ -3958,7 +3959,17 @@ class SystemRequirementsEditor {
         const field = getScopeParamKey(operand, 'field');
         const wave = getScopeParamKey(operand, 'wavelength');
         const cells: ConditionValue[] = [];
-        const parallel = await editor.parallelSurfaceConditions?.(scopedOperands);
+        // Diagnostics belong to one calculation, never to the saved prescription.
+        const blocked = new Map<number,string>();
+        const capture = (i: number, error: any) => {
+          const issue = error?.diagnostic;
+          if (issue?.code !== 'REFERENCE_UNAVAILABLE' || issue.rayId !== 0 || !issue.surfaceId) return;
+          const rows = editor.getOpticalSystemDataByConfigId(configId) ?? [];
+          const n = rows.findIndex((row:any, j:number) => row && surfaceKey(row,j) === issue.surfaceId);
+          blocked.set(i, n > 0 ? 'S'+n : String(issue.surfaceId));
+        };
+        const parallel = await editor.parallelSurfaceConditions?.(scopedOperands, capture);
+        if (!parallel) blocked.clear();
         for (const scoped of scopedOperands) {
           if (revision !== this._projectRevision) break rows;
           let candidate: unknown;
@@ -3966,7 +3977,7 @@ class SystemRequirementsEditor {
             candidate = parallel ? parallel[cells.length] : typeof editor.calculateOperandValueAsync === 'function'
               ? await editor.calculateOperandValueAsync(scoped)
               : editor.calculateOperandValue(scoped);
-          } catch (_) { candidate = 'FAIL'; }
+          } catch (error) { capture(cells.length,error); candidate = 'FAIL'; }
           if (yieldEvery > 0 && cells.length && cells.length % 8 === 0) await this._yieldToUI();
           const value = sanitizeRequirementCurrent(candidate);
           cells.push({
@@ -3974,6 +3985,7 @@ class SystemRequirementsEditor {
             wave: wave ? String(scoped[wave] || 'PRIMARY') : '',
             current: value.current,
             violation: value.ok ? 0 : null,
+            blockedAt: value.ok ? undefined : blocked.get(cells.length),
           });
         }
         const batch = rustLimits(Float64Array.from(cells, cell => cell.violation === null ? NaN : Number(cell.current)), op, target, tol, wEff);

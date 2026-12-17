@@ -50,7 +50,7 @@ export function expandConditions(row: Row, base: Row, fieldCount: number, waveCo
   return result;
 }
 
-export type ConditionValue = { field: string; wave: string; current: number | string; violation: number | null };
+export type ConditionValue = { field: string; wave: string; current: number | string; violation: number | null; blockedAt?: string };
 export type ConditionResult = { cells: ConditionValue[]; rms: boolean; worst: ConditionValue; rmsValue?: number };
 
 export function conditionResult(cells: ConditionValue[], op: string, rms: boolean): ConditionResult {

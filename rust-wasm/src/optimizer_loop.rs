@@ -245,56 +245,94 @@ impl OptimizerLoop {
         {
             return vec![];
         }
+        // The supplied rows are equalities for this subproblem. Additional
+        // faces use the outward normal of an inequality (a d + b <= 0).
+        // A bound that blocked the first step need not be active at the
+        // optimum, especially when many variables start on a box corner.
         let (mut a, mut b) = (rows.to_vec(), values.to_vec());
+        let mut multipliers = vec![];
+        let mut active = Vec::<usize>::new();
         let mut used = vec![false; n + offsets.len()];
-        let mut sol = vec![];
-        loop {
-            let next = super::solve_qp_subproblem_kkt_equality(h, n, g, &a, b.len(), &b, damping);
-            if next.len() != n + 1 || next.iter().any(|v| !v.is_finite()) {
-                break;
-            }
-            sol = next;
-            if b.len() >= n {
+        let mut anchor = vec![0.; n];
+        let mut best = vec![];
+        let dual_tol = 1e-10 * g.iter().fold(1_f64, |scale, v| scale.max(v.abs()));
+        // Bound the work even for dependent or numerically degenerate faces.
+        for _ in 0..4 * (used.len() + 1) {
+            multipliers.clear();
+            let sol =
+                super::solve_qp_with_duals(h, n, g, &a, b.len(), &b, damping, &mut multipliers);
+            if sol.len() != n + 1 || sol.iter().any(|v| !v.is_finite()) {
                 break;
             }
             let mut fraction = 1.;
             let mut face = None;
             for i in 0..n {
-                if used[i] || sol[i] == 0. {
+                if used[i] {
                     continue;
                 }
-                let bound = if sol[i] < 0. { lo[i] } else { hi[i] };
-                let t = (bound - x[i]) / sol[i];
-                if t >= 0. && t < fraction {
-                    fraction = t;
-                    face = Some((i, x[i] - bound));
+                let step = sol[i] - anchor[i];
+                let (edge, sign) = if step < 0. { (lo[i], -1.) } else { (hi[i], 1.) };
+                let slack = sign * (edge - x[i] - anchor[i]);
+                if step != 0. && slack < fraction * step.abs() {
+                    fraction = (slack / step.abs()).max(0.);
+                    face = Some((i, sign, sign * (x[i] - edge)));
                 }
             }
             for (k, row) in limits.chunks_exact(n).enumerate() {
                 if used[n + k] {
                     continue;
                 }
-                let slope = row.iter().zip(&sol).map(|(v, d)| v * d).sum::<f64>();
-                if slope > 0. && -offsets[k] / slope < fraction {
-                    fraction = -offsets[k] / slope;
-                    face = Some((n + k, offsets[k]));
+                let mut slack = -offsets[k];
+                let mut slope = 0.;
+                for i in 0..n {
+                    slack -= row[i] * anchor[i];
+                    slope += row[i] * (sol[i] - anchor[i]);
+                }
+                if slope > 0. && slack < fraction * slope {
+                    fraction = (slack / slope).max(0.);
+                    face = Some((n + k, 1., offsets[k]));
                 }
             }
-            let Some((i, offset)) = face else {
-                break;
-            };
-            used[i] = true;
-            if i < n {
-                let p = a.len();
-                a.resize(p + n, 0.);
-                a[p + i] = 1.;
-            } else {
-                let p = (i - n) * n;
-                a.extend_from_slice(&limits[p..p + n]);
+            if let Some((i, sign, offset)) = face {
+                if b.len() >= n {
+                    // Existing equality constraints can already span the box.
+                    return if best.is_empty() { sol } else { best };
+                }
+                for j in 0..n {
+                    anchor[j] += fraction * (sol[j] - anchor[j]);
+                }
+                used[i] = true;
+                active.push(i);
+                if i < n {
+                    let p = a.len();
+                    a.resize(p + n, 0.);
+                    a[p + i] = sign;
+                } else {
+                    let p = (i - n) * n;
+                    a.extend_from_slice(&limits[p..p + n]);
+                }
+                b.push(offset);
+                continue;
             }
-            b.push(offset);
+            // KKT complementarity: a negative multiplier indicates an inward
+            // descent direction. Release one such face, keeping the last
+            // feasible point as the origin for the next blocking test.
+            let release = active
+                .iter()
+                .enumerate()
+                .filter(|&(_, &i)| i >= n || lo[i] != hi[i])
+                .map(|(j, _)| (j, multipliers[values.len() + j]))
+                .filter(|&(_, lambda)| lambda < -dual_tol)
+                .min_by(|p, q| p.1.total_cmp(&q.1));
+            let Some((j, _)) = release else { return sol };
+            anchor.copy_from_slice(&sol[..n]);
+            best = sol;
+            used[active.remove(j)] = false;
+            let k = values.len() + j;
+            a.drain(k * n..(k + 1) * n);
+            b.remove(k);
         }
-        sol
+        best
     }
 }
 
@@ -701,6 +739,44 @@ mod tests {
         assert_eq!(r.next_alpha(true, true), 2.);
         assert_eq!(r.next_alpha(true, true), 0.);
     }
+    #[test]
+    fn corner_can_release_an_earlier_bound_but_keeps_required_rows() {
+        // Without releasing the first bound, the step is zero for both
+        // coordinates. The constrained minimum is (0.5, 0) or its reflection.
+        for sign in [-1., 1.] {
+            let (lo, hi) = if sign > 0. { (0., 3.) } else { (-3., 0.) };
+            let sol = Run::box_qp(
+                &[0.; 3],
+                &[lo, lo, -1.],
+                &[hi, hi, 1.],
+                &[2., -1., 0., -1., 2., 0., 0., 0., 1.],
+                &[-sign, 4. * sign, 2.],
+                &[0., 0., 1.],
+                &[0.],
+                &[],
+                &[],
+                1e-9,
+            );
+            assert!((sol[0] - sign * 0.5).abs() < 1e-8);
+            assert!(sol[1].abs() < 1e-8 && sol[2].abs() < 1e-8);
+            assert!((sol[3] - 0.25).abs() < 1e-8);
+        }
+        // An inactive linear limit can become the next blocking face.
+        let sol = Run::box_qp(
+            &[0., 0.],
+            &[0., 0.],
+            &[3., 3.],
+            &[2., -1., -1., 2.],
+            &[-1., 4.],
+            &[],
+            &[],
+            &[1., 0.],
+            &[-0.125],
+            1e-9,
+        );
+        assert!((sol[0] - 0.125).abs() < 1e-8 && sol[1].abs() < 1e-8);
+    }
+
     #[test]
     fn active_faces_and_sparse_derivatives() {
         assert_eq!(Run::bounded_step(1., 0.25, 0., 1.), -0.25);

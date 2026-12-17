@@ -15613,6 +15613,19 @@ pub fn solve_qp_subproblem_kkt_equality(
     c: &[f64],
     damping: f64,
 ) -> Vec<f64> {
+    solve_qp_with_duals(h_flat, n, g, a_flat, m, c, damping, &mut Vec::new())
+}
+
+fn solve_qp_with_duals(
+    h_flat: &[f64],
+    n: usize,
+    g: &[f64],
+    a_flat: &[f64],
+    m: usize,
+    c: &[f64],
+    damping: f64,
+    multipliers: &mut Vec<f64>,
+) -> Vec<f64> {
     if n == 0 || h_flat.len() != n * n || g.len() != n {
         return vec![f64::NAN; n.saturating_add(1)];
     }
@@ -15682,6 +15695,7 @@ pub fn solve_qp_subproblem_kkt_equality(
         None => return vec![f64::NAN; n + 1],
     };
 
+    multipliers.extend_from_slice(&packed[n..]);
     let dx = &packed[..n];
 
     // Predicted reduction (quadratic model only)

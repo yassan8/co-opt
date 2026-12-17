@@ -6,7 +6,7 @@ import { canControl, cellControl } from '../../../data/lens-cell-controls';
 import { GlassEntryAlert, MissingLensGlass, validateLensMaterial } from './LensGlassEntry';
 import { LensCellProperties, toggleLensVariable, type CellAddress } from './LensCellProperties';
 
-export type SheetCell = { value: string; display?: string; numeric?: boolean; coefficient?: boolean; different?: boolean; coordinates?: number[]; scopeLabel?: string; address?:CellAddress; readOnly?: boolean; choices?: string[]; suggestions?: string[]; toggle?: 'checkbox'|'radio'; choiceLabel?: (value: string) => string; normalize?: (s: string) => string };
+export type SheetCell = { value: string; display?: string; hint?: string; numeric?: boolean; coefficient?: boolean; different?: boolean; coordinates?: number[]; scopeLabel?: string; address?:CellAddress; readOnly?: boolean; choices?: string[]; suggestions?: string[]; toggle?: 'checkbox'|'radio'; choiceLabel?: (value: string) => string; normalize?: (s: string) => string };
 type Point = { r: number; c: number };
 export type SheetEdit = Point & { value: string };
 export function numberValue(v:string, infinity=false, positive=false, nonzero=false) {
@@ -200,8 +200,8 @@ export function LensSheet({ caption, headings, headingHints, ids, rowLabels, row
           return <td key={headings[c]} role="gridcell" tabIndex={selected||selectedRow<0&&r===0&&c===0?0:-1} data-pos={r+','+c} aria-label={label} data-control={mode} data-different={cell.different || undefined}
             onFocus={e=>{if(onMoveRow && selectedRow<0 && e.target===e.currentTarget) setActive(p);}}
             data-column={headings[c]} aria-keyshortcuts={canToggle && !edit?'V':undefined}
-            title={[displayed!==raw?raw:undefined,hint,canToggle?uiText('V toggles the optimization variable'):undefined].filter(Boolean).join('\n')||undefined}
-            aria-selected={inRange(r,c)} aria-readonly={!!cell.readOnly} aria-description={[cell.scopeLabel,rule && uiText(rule.mode==='V'?'Optimization variable':rule.kind==='focus'?'Paraxial focus solve':'Pickup solve')].filter(Boolean).join(' ') || undefined}
+            title={[displayed!==raw?raw:undefined,cell.hint,hint,canToggle?uiText('V toggles the optimization variable'):undefined].filter(Boolean).join('\n')||undefined}
+            aria-selected={inRange(r,c)} aria-readonly={!!cell.readOnly} aria-description={[cell.hint,cell.scopeLabel,rule && uiText(rule.mode==='V'?'Optimization variable':rule.kind==='focus'?'Paraxial focus solve':'Pickup solve')].filter(Boolean).join(' ') || undefined}
             data-value-scope={edit?undefined:cell.scopeLabel} className={selected?'is-active':''}
             onMouseDown={e=>{
               if(e.button!==0||edit)return;

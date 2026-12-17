@@ -5,7 +5,7 @@ import {SurfaceSession} from '../../app/SurfaceSession';
 import { isDiagramMetric } from '../../../data/curve-operand-definitions';
 import { PhoneRequirements,PhoneField } from './PhoneRequirements';
 import { usePhoneLayout } from '../../app/PhoneLayout';
-import { allWaves, canCombine, getScopeParamKey, type ConditionResult } from '../../../ui/editors/requirement-scope';
+import { allWaves, canCombine, getScopeParamKey, type ConditionValue, type ConditionResult } from '../../../ui/editors/requirement-scope';
 import { displayRms, requirementRole } from '../../../optimization/sqp-spot-objective';
 import { operandNamesJa } from '../../shared/operand-names-ja';
 import { analysisChoice, getUiLanguage, uiText } from '../../shared/ui-language';
@@ -32,6 +32,14 @@ const formatValue = (value: any, operand?: any): string => {
     ? numeric.toExponential(3) : numeric.toFixed(6);
   return String(operand ?? '').trim().toUpperCase() === 'DIST' ? `${formatted}%` : formatted;
 };
+
+function obstruction(cell?: ConditionValue) {
+  if (!cell?.blockedAt) return;
+  const {blockedAt,field,wave} = cell;
+  return getUiLanguage()==='ja'
+    ? '視野 '+field+'・波長 '+wave+' の主光線が '+blockedAt+' で遮られています。開口を確認してください。'
+    : 'Chief ray blocked at '+blockedAt+' for field '+field+', wavelength '+wave+'. Check the aperture.';
+}
 
 function statusLabel(value:unknown):string {
   const status=String(value??'');
@@ -399,7 +407,8 @@ export default function RequirementsSection() {
       {value:row.enabled===false?'0':'1',toggle:'checkbox',choices:['0','1']},
       {value:String(row.operand??''),display:operandLabel(row.operand),choices:REQUIREMENT_OPERAND_KEYS,choiceLabel:operandLabel},
       {value:row.op||'=',choices:['=','<=','>=']},numeric('target'),numeric('tol'),numeric('weight'),
-      {value:String(row.current??''),display:formatValue(row.current,row.operand),readOnly:true},
+      {value:String(row.current??''),display:formatValue(row.current,row.operand),readOnly:true,
+        hint:row.current==='FAIL' ? obstruction(getEditor()?.getConditionResult?.(row.id)?.worst) : undefined},
       {value:String(row.status??''),display:minimizing ? uiText('Minimize') : statusLabel(row.status),readOnly:true},
       {value:String(row._contribution??''),display:formatValue(row._contribution),readOnly:true},
       optionCell(row.configId,configurationOptions(),false,true),
@@ -526,6 +535,7 @@ function EvaluationMatrix({ row, result, fields, waves, recalculate }: {
       <strong>{row.id} · {operandLabel(row.operand)}</strong>
       {rms && <span>RMS {formatValue(row.current, row.operand)}</span>}
       <span>{uiText(rms ? 'Peak value' : 'Worst condition')} {formatValue(worst.current, row.operand)}</span>
+      {worst.blockedAt && <span role="status">{obstruction(worst)}</span>}
     </div>
     <div className="requirement-matrix-scroll">
       <table aria-label={uiText('Condition breakdown')}>
@@ -539,7 +549,7 @@ function EvaluationMatrix({ row, result, fields, waves, recalculate }: {
             if (!c) return <td key={w}>—</td>;
             const failed = c.violation == null || (!rms && c.violation > 0);
             return <td key={w} className={failed ? 'is-failed' : c === worst ? 'is-peak' : ''}
-              title={failed ? statusLabel('NG') : c === worst ? uiText('Worst condition') : ''}>
+              title={failed ? obstruction(c) ?? statusLabel('NG') : c === worst ? uiText('Worst condition') : ''}>
               {failed && <span aria-hidden="true">! </span>}{formatValue(c.current, row.operand)}
             </td>;
           })}

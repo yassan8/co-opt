@@ -84,7 +84,7 @@
       "enabled": true,
       "position": "ImageHeight",
       "xHeightAngle": 0,
-      "yHeightAngle": 14,
+      "yHeightAngle": 21.633,
       "angle": 0
     }
   ],
@@ -135,10 +135,10 @@
       "param4": "1024",
       "param5": "",
       "op": "<=",
-      "target": 0,
+      "target": "10",
       "tol": 0,
       "weight": 1,
-      "rationale": "全視野と全波長の各組合せでRMSスポット半径（µm）を求め、全条件の二乗平均平方根を最小化する。",
+      "rationale": "各視野・波長の主光線を基準に、RMSスポット半径の10 µmを超える分を小さくする。",
       "sqpRole": "objective"
     },
     {
@@ -150,10 +150,10 @@
       "fieldScope": "DEFAULT",
       "enabled": true,
       "op": "=",
-      "target": 4.6,
+      "target": "2.8",
       "tol": 0,
       "weight": 1,
-      "rationale": "d線で像側F値を4.6に保つ",
+      "rationale": "d線で像側F値を2.8に保つ",
       "sqpRole": "constraint",
       "param5": ""
     }
@@ -230,19 +230,21 @@
             "enabled": true,
             "position": "ImageHeight",
             "xHeightAngle": 0,
-            "yHeightAngle": 14,
+            "yHeightAngle": 21.633,
             "angle": 0
           }
         ],
         "systemData": {
-          "referenceFocalLength": ""
+          "referenceFocalLength": "",
+          "paraxialWorkingFNumber": 2.8000000000000003,
+          "entrancePupilDiameterMm": 17.83928571428572
         },
         "meritFunction": [],
         "opticalSurfaces": [],
         "opticalSubsystems": [
           {
             "id": "sequential",
-            "name": "Double Gauss 50 mm F/4.6",
+            "name": "Double Gauss 50 mm F/2.8",
             "source": "rows",
             "pathId": "main",
             "visible": true,
@@ -274,10 +276,10 @@
                 "id": 1,
                 "object type": "",
                 "surfType": "Spherical",
-                "radius": 30.4956496,
-                "thickness": 4.6759996,
+                "radius": 26.836172,
+                "thickness": 5.438391,
                 "material": "N-SK16",
-                "semidia": 15.2,
+                "semidia": 16,
                 "apertureShape": "Circular",
                 "configurationSurfaceId": "gauss-s1",
                 "conic": 0,
@@ -299,8 +301,8 @@
                 "id": 2,
                 "object type": "",
                 "surfType": "Spherical",
-                "radius": 96.569557,
-                "thickness": 0.6607391,
+                "radius": 84.98121000107209,
+                "thickness": 1.5,
                 "material": "AIR",
                 "semidia": 15.2,
                 "apertureShape": "Circular",
@@ -324,8 +326,8 @@
                 "id": 3,
                 "object type": "",
                 "surfType": "Spherical",
-                "radius": 19.3139114,
-                "thickness": 5.1842604,
+                "radius": 18.778412636081697,
+                "thickness": 5.946652,
                 "material": "N-SK16",
                 "semidia": 12.9,
                 "apertureShape": "Circular",
@@ -349,8 +351,8 @@
                 "id": 4,
                 "object type": "",
                 "surfType": "Spherical",
-                "radius": 50.8260826,
-                "thickness": 2.0330433,
+                "radius": 61.499559999999384,
+                "thickness": 2.795435,
                 "material": "N-F2",
                 "semidia": 12.9,
                 "apertureShape": "Circular",
@@ -374,8 +376,8 @@
                 "id": 5,
                 "object type": "",
                 "surfType": "Spherical",
-                "radius": 16.2643464,
-                "thickness": 6.0991299,
+                "radius": 14.312625000000008,
+                "thickness": 8.132173,
                 "material": "AIR",
                 "semidia": 12.9,
                 "apertureShape": "Circular",
@@ -400,9 +402,9 @@
                 "object type": "Stop",
                 "surfType": "Spherical",
                 "radius": "INF",
-                "thickness": 6.0991299,
+                "thickness": 4.26939100013392,
                 "material": "AIR",
-                "semidia": 3.456382955,
+                "semidia": 4.493298,
                 "apertureShape": "Circular",
                 "configurationSurfaceId": "gauss-s6",
                 "conic": 0,
@@ -424,8 +426,8 @@
                 "id": 7,
                 "object type": "",
                 "surfType": "Spherical",
-                "radius": -16.2643464,
-                "thickness": 2.0330433,
+                "radius": -14.312625000000004,
+                "thickness": 1.677261,
                 "material": "N-F2",
                 "semidia": 11.4,
                 "apertureShape": "Circular",
@@ -449,8 +451,8 @@
                 "id": 8,
                 "object type": "",
                 "surfType": "Spherical",
-                "radius": -50.8260826,
-                "thickness": 5.1842604,
+                "radius": -61.499559999997985,
+                "thickness": 4.625174,
                 "material": "N-SK16",
                 "semidia": 11.4,
                 "apertureShape": "Circular",
@@ -474,8 +476,8 @@
                 "id": 9,
                 "object type": "",
                 "surfType": "Spherical",
-                "radius": -19.3139114,
-                "thickness": 0.6607391,
+                "radius": -18.60899154687722,
+                "thickness": 0.30000000011136263,
                 "material": "AIR",
                 "semidia": 11.4,
                 "apertureShape": "Circular",
@@ -499,8 +501,8 @@
                 "id": 10,
                 "object type": "",
                 "surfType": "Spherical",
-                "radius": -96.569557,
-                "thickness": 4.6759996,
+                "radius": -116.84916399918141,
+                "thickness": 4.116913000076963,
                 "material": "N-BAK4",
                 "semidia": 13,
                 "apertureShape": "Circular",
@@ -524,8 +526,8 @@
                 "id": 11,
                 "object type": "",
                 "surfType": "Spherical",
-                "radius": -30.4956496,
-                "thickness": 26.1616077,
+                "radius": -26.836172015252902,
+                "thickness": 20.144438,
                 "material": "AIR",
                 "semidia": 13,
                 "apertureShape": "Circular",
@@ -552,18 +554,26 @@
                 "radius": "INF",
                 "thickness": 0,
                 "material": "AIR",
-                "semidia": 17,
+                "semidia": 24,
                 "apertureShape": "Circular",
                 "configurationSurfaceId": "gauss-s12",
                 "conic": 0,
-                "comment": "Image"
+                "comment": "Image",
+                "configurationLensValues": {
+                  ":semidia": {
+                    "common": 17,
+                    "override": 24
+                  }
+                }
               }
             ]
           }
         ],
         "designConnections": [],
         "metadata": {
-          "locked": false
+          "locked": false,
+          "created": "2026-12-17T18:25:37.815Z",
+          "modified": "2026-12-17T18:36:07.690Z"
         },
         "sourceSets": [
           {
@@ -660,7 +670,7 @@
                 "enabled": true,
                 "position": "ImageHeight",
                 "xHeightAngle": 0,
-                "yHeightAngle": 14,
+                "yHeightAngle": 21.633,
                 "angle": 0
               }
             ]
@@ -677,6 +687,7 @@
         "maxIterations": 10,
         "maxEscapeLoops": 1,
         "inequalityConstraints": true,
+        "autoDiff": true,
         "width": 1,
         "height": 0.1,
         "autoRender": true,

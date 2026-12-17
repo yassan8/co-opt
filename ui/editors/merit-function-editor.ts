@@ -4222,7 +4222,7 @@ class MeritFunctionEditor {
 
     // Unlike an optimizer batch, each cell in the requirements table
     // has its own success or failure. Keep original field/wavelength order.
-    async parallelSurfaceConditions(operands: any[]): Promise<(number|string)[]|undefined> {
+    async parallelSurfaceConditions(operands: any[], onFailure?: (i:number,error:unknown)=>void): Promise<(number|string)[]|undefined> {
         if (operands.length < 4 || !opticalWorkersEnabled() || hasOpticalHost() ||
             navigator.hardwareConcurrency < 2 || w.__cooptDisableRequirementRustFirst === true) return;
         const first = operands[0];
@@ -4247,7 +4247,10 @@ class MeritFunctionEditor {
                         const last = at+index===operands.length-1;
                         return (await this.poolSurfaceSpot(op,data,pool,undefined,last)).value;
                     } catch(error) {
-                        if ((error as any)?.diagnostic) return 'FAIL';
+                        if ((error as any)?.diagnostic) {
+                        onFailure?.(at+index,error);
+                        return 'FAIL';
+                    }
                         throw error;
                     }
                 })));
