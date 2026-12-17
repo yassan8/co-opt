@@ -1237,8 +1237,39 @@ test('nominal checks and the displayed equation follow the draft without changin
   expect(group(await run(page,{op:'save'})).rows[1].shape.deformations[0].terms[0].a).toBe(0);
 });
 
+// When the editor is closed, observe the single evaluation already requested
+// by the monitor. Retain only its four numbers, never an iframe or a project.
+async function observeXYReadings(page:Page) {
+  await page.evaluate(()=>{
+    const w=window as any, evaluate=w.__cooptEvaluateCommittedRequirements;
+    w.__cooptEvaluateCommittedRequirements=async (rows:any[])=>{
+      const result=await evaluate(rows);
+      w.xyReadings=result.map((r:any)=>r.current);
+      return result;
+    };
+  });
+}
+
+// The reference RMS is the third row. The displayed score also includes
+// the two 50 ± 0.05 mm EFL bounds and the image-space f/4.6 target.
+async function checkXYScore(page:Page,score:Locator,referenceRms:string) {
+  const readings=()=>page.evaluate(()=>{
+    const w=window as any;
+    return (w.systemRequirementsEditor?.getData()?.map((r:any)=>r.current) ?? w.xyReadings ?? []) as number[];
+  });
+  await expect.poll(async()=>Number((await readings())?.[2]).toFixed(6),{timeout:30000}).toBe(referenceRms);
+  const vals=await readings();
+  expect(vals).toHaveLength(4);
+  const [lower,upper,rms,fno]=vals;
+  expect(vals.every(Number.isFinite)).toBe(true);
+  expect(upper).toBeCloseTo(lower,10);
+  const total=Math.max(49.95-lower,0)+Math.max(upper-50.05,0)+rms+Math.abs(fno-4.6);
+  await expect(score).toHaveText(total.toFixed(6),{timeout:30000});
+}
+
 test('a zero XY surface can regain power with c and A variable and k fixed',async({page})=>{
   test.setTimeout(160000);
+  await observeXYReadings(page);
   const input=commonXY({zero:true});
   const face=group(input).rows[1].shape;
   face.base.c=0;
@@ -1265,7 +1296,7 @@ test('a zero XY surface can regain power with c and A variable and k fixed',asyn
   await page.getByRole('menubar').getByRole('button',{name:'最適化',exact:true}).click();
   const f=page.locator('[data-mdi-window-id="optimize"] iframe').contentFrame();
   const score=f.locator('.optimize-progress-metrics dd').first();
-  await expect(score).toHaveText('2816.668079',{timeout:30000});
+  await checkXYScore(page,score,'2816.668079');
   await f.locator('body').evaluate(b=>{(b.ownerDocument.defaultView as any).__COOPT_SPOT_PROFILE=true;});
   const it=f.locator('[data-coopt-optimize-iterations]');
   await it.fill('10');await it.press('Tab');
@@ -1291,7 +1322,7 @@ test('a zero XY surface can regain power with c and A variable and k fixed',asyn
   expect(doc.project.systemRequirements[2].current).toBeCloseTo(rms,6);
   expect(doc.project.systemRequirements.filter(r=>r.sqpRole==='constraint').every(r=>r.status==='OK')).toBe(true);
   await load(page,input);
-  await expect(score).toHaveText('2816.668079',{timeout:30000});
+  await checkXYScore(page,score,'2816.668079');
   await load(page,doc);
   await expect(score).toHaveText(rms.toFixed(6),{timeout:30000});
 });
@@ -1299,6 +1330,7 @@ test('a zero XY surface can regain power with c and A variable and k fixed',asyn
 test('common XY with zero LDE radii refreshes once per edit, compares feasible starts and survives reopening',async({page})=>{
   test.setTimeout(160000);
   await begin(page,commonXY({zero:true}));
+  await observeXYReadings(page);
   await page.evaluate(()=>{
     const w=window as any, evaluate=w.__cooptEvaluateCommittedRequirements;
     w.previews=0;
@@ -1307,7 +1339,7 @@ test('common XY with zero LDE radii refreshes once per edit, compares feasible s
   await page.getByRole('menubar').getByRole('button',{name:'最適化',exact:true}).click();
   const f=page.locator('[data-mdi-window-id="optimize"] iframe').contentFrame();
   const score=f.locator('.optimize-progress-metrics dd').first();
-  await expect(score).toHaveText('1468.021188',{timeout:30000});
+  await checkXYScore(page,score,'1468.021188');
   expect(await page.evaluate(()=>(window as any).previews)).toBe(1);
   const it=f.locator('[data-coopt-optimize-iterations]');
   await it.fill('3');await it.press('Tab');
@@ -1326,7 +1358,7 @@ test('common XY with zero LDE radii refreshes once per edit, compares feasible s
   expect(doc.project.systemRequirements.filter(r=>r.sqpRole==='constraint').every(r=>r.status==='OK')).toBe(true);
   await load(page,commonXY());
   await expect(f.locator('[data-optimize-state=idle]')).toBeVisible();
-  await expect(score).toHaveText('78.751986',{timeout:30000});
+  await checkXYScore(page,score,'78.751986');
   await load(page,doc);
   await expect(score).toHaveText(final.toFixed(6),{timeout:30000});
 });
@@ -1349,7 +1381,7 @@ test('an XY table completion never schedules another optical sweep, including af
   await page.getByRole('menubar').getByRole('button',{name:'最適化',exact:true}).click();
   const modal=page.locator('[data-mdi-window-id="optimize"]');
   const f=modal.locator('iframe').contentFrame();
-  await expect(f.locator('.optimize-progress-metrics dd').first()).toHaveText('78.751986',{timeout:25000});
+  await checkXYScore(page,f.locator('.optimize-progress-metrics dd').first(),'78.751986');
   const pending=await page.evaluate(()=>(window as any).previews);
   await page.evaluate(()=>{
     for(let i=0;i<4;i++) window.dispatchEvent(new CustomEvent('coopt:requirements-updated'));
@@ -1368,6 +1400,7 @@ test('an XY table completion never schedules another optical sweep, including af
 test('closing an optimization releases its document while keeping undo and redo',async({page,browserName})=>{
   test.setTimeout(90000);
   await begin(page,commonXY({zero:true}));
+  await observeXYReadings(page);
   const cdp=browserName==='chromium' ? await page.context().newCDPSession(page) : null;
   const documents=async()=>{
     if(!cdp)return 0;
@@ -1381,7 +1414,7 @@ test('closing an optimization releases its document while keeping undo and redo'
   expect(await radius()).toBe(0);
   for(const optimize of [false,true]){
     await page.getByRole('menubar').getByRole('button',{name:'最適化',exact:true}).click();
-    await expect(f.locator('.optimize-progress-metrics dd').first()).toHaveText('1468.021188',{timeout:25000});
+    await checkXYScore(page,f.locator('.optimize-progress-metrics dd').first(),'1468.021188');
     // Catch a client injected into the iframe even if the CDN is blocked.
     await expect(f.locator('script[src*="/pagead/js/adsbygoogle.js"]')).toHaveCount(0);
     if(optimize){
