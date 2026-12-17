@@ -1,6 +1,29 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
+async function checkAxisTargets(page: import('@playwright/test').Page, view: import('@playwright/test').Locator) {
+  const colors = { X: 'rgb(198, 58, 50)', Y: 'rgb(25, 130, 71)', Z: 'rgb(48, 92, 206)' };
+  for (const key of ['X', '-X', 'Y', '-Y', 'Z', '-Z']) {
+    const button = view.locator('[data-axis="' + key + '"]');
+    const mark = button.locator('span');
+    const color = colors[key.slice(-1) as keyof typeof colors];
+    await page.mouse.move(10, 10);
+    await expect(mark).toHaveCSS('border-top-color', color);
+    const box = (await button.boundingBox())!;
+    const glyph = await mark.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    // Wait for any shared window button transitions, including transforms.
+    await button.evaluate(async el => { await Promise.all(el.getAnimations({subtree:true}).map(a => a.finished)); });
+    expect(await button.evaluate(el => el.matches(':hover'))).toBe(true);
+    expect(await button.boundingBox()).toEqual(box);
+    expect(await mark.boundingBox()).toEqual(glyph);
+    await expect(mark).toHaveCSS('border-top-color', color);
+    await button.focus();
+    expect(await button.boundingBox()).toEqual(box);
+  }
+  await page.mouse.move(10, 10);
+}
+
 test.use({locale:'ja-JP',viewport:{width:1450,height:910}});
 for (const canvas of [false,true]) test('3D layout axes, fit and projected grid · '+(canvas?'software':'default'),async({page})=>{
   if (canvas) await page.addInitScript(()=>{
@@ -36,6 +59,14 @@ for (const canvas of [false,true]) test('3D layout axes, fit and projected grid 
   await f.getByRole('checkbox',{name:'基準グリッド'}).check();
   await button('オプション').click();
   await expect(grid).toHaveAttribute('data-plane','XZ');
+  await button('等角表示').click();
+  await expect(view.locator('.layout-axis')).toHaveCount(6);
+  await checkAxisTargets(page, view);
+  await page.evaluate(() => (window as any).__cooptSetDarkMode(true));
+  await expect(f.locator('html')).toHaveClass(/dark-mode/);
+  await checkAxisTargets(page, view);
+  await page.evaluate(() => (window as any).__cooptSetDarkMode(false));
+  await expect(f.locator('html')).not.toHaveClass(/dark-mode/);
   const before=await state();
   for(const [i,key] of ['X','Y','Z'].entries()){
     const control=view.locator('[data-axis='+key+']');

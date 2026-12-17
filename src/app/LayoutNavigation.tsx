@@ -140,10 +140,10 @@ export function LayoutNavigation({grid}:{grid:boolean}) {
         return <button key={axis.key+sign} type="button" title={label} aria-label={label}
           data-axis={sign>0?axis.key:'-'+axis.key} aria-pressed={Math.abs(z)>.999999}
           className={sign>0?'layout-axis':'layout-axis layout-axis-back'}
-          style={{left:(50+x/1.12)+'%',top:(50+y/1.12)+'%',color:axis.color,zIndex:sign>0?3:1}}
+          style={{left:(50+x/1.12)+'%',top:(50+y/1.12)+'%',zIndex:sign>0?3:1}}
           onClick={()=>select({direction:new THREE.Vector3(axis.x,axis.y,axis.z).multiplyScalar(side),
             up:axis.y?new THREE.Vector3(1,0,0):new THREE.Vector3(0,1,0)})}>
-          <span>{sign>0?(z<-.999999?'−':'')+axis.key:''}</span>
+          <span style={{color:axis.color}}>{sign>0?(z<-.999999?'−':'')+axis.key:''}</span>
         </button>;
       })}
       <button type="button" className="layout-iso" title={t('等角表示','Isometric view')} aria-label={t('等角表示','Isometric view')}

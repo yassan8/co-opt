@@ -32,8 +32,7 @@
   pointer-events: auto;
   display: grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  transition: none;
   min-height: 0;
   min-width: 0;
   padding: 0;
@@ -46,7 +45,16 @@
   box-shadow: none;
   color: inherit;
 }
-.layout-navigation .layout-axis { transform: translate(-50%,-50%); }
+/* The window resets transforms on hover and focus. Center the hit box
+   independently so that the line tip, glyph and pointer stay coincident. */
+.layout-navigation .layout-axis {
+  --axis-size: 26px;
+  width: var(--axis-size);
+  height: var(--axis-size);
+  margin: calc(var(--axis-size) / -2);
+  transform: none;
+  background: transparent !important;
+}
 .layout-axis span {
   box-sizing: border-box;
   display: grid;
@@ -71,7 +79,6 @@
 }
 .layout-iso svg {width:16px;height:16px}
 .layout-navigation button:focus-visible {outline: 2px solid var(--ray-rule,#315882);outline-offset:1px}
-.layout-navigation .layout-axis:hover span, .layout-navigation button:focus-visible span { transform: scale(1.14); }
 .layout-navigation .layout-iso:hover {box-shadow:0 0 0 2px #6599d780}
 @media (max-height:320px), (max-width:380px) {
   .layout-navigation {transform:scale(.82);transform-origin:right top}
