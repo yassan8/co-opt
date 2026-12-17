@@ -20,8 +20,12 @@ export function derivativeKeys(variables: Variable[], x: number[], rows: any[], 
   project: (point:number[])=>Design|null): number[] | null {
   return projectedKeys(variables,x,rows,config,project,cells);
 }
+export function paraxialLimitKeys(variables: Variable[], x: number[], rows: any[], config: string,
+  project: (point:number[])=>Design|null) {
+  return projectedKeys(variables,x,rows,config,project,cells,focusGapIndex(rows));
+}
 function projectedKeys(variables: Variable[], x: number[], rows: any[], config: string,
-  project: (point:number[])=>Design|null, columns:string[]): number[] | null {
+  project: (point:number[])=>Design|null, columns:string[], focus=-1): number[] | null {
   if (!x.length || x.length!==variables.length || x.length>128 || rows.length<3) return null;
   const keys:number[] = [];
   for (const [col,v] of variables.entries()) {
@@ -39,7 +43,7 @@ function projectedKeys(variables: Variable[], x: number[], rows: any[], config: 
       for (let i=0; i<rows.length; i++) {
         for (const cell of surfaceCells) {
           const value=rows[i]?.[cell], next=changed[i]?.[cell];
-          if (value===next) continue;
+          if (value===next || (i===focus && cell==='thickness')) continue;
           if (cell!==v.key || i===0 || i===rows.length-1 || ++matches>1
             || (code===2 && String(rows[i]?.['object type']).toLowerCase()!=='stop')) return null;
           if (Math.abs(Number(value)-x[col])<=step*1e-7 && Math.abs(Number(next)-q[col])<=step*1e-7) {
@@ -64,14 +68,43 @@ export const isRmsSpot = (r:any)=>['SPOT_SIZE_ANNULAR','SPOT_SIZE_RECT'].include
   && ['=','<=','>='].includes(r.op) && Number.isFinite(Number(r.target??0))
   && Number.isFinite(Number(r.tol??0)) && Number(r.tol??0)>=0;
 
+// A paraxial solve moves one more gap, after the last refracting face.
+// Other pickups change the projection in ways not described by this map.
+export function focusGapIndex(rows:any[]) {
+  const i=rows.length-2;
+  const s=rows[i]?.lensCellControls?.thickness;
+  return i>0 && s?.mode==='S' && s.kind==='focus'
+    && rows[i+1]?.['object type']==='Image' ? i : -1;
+}
+
+// Differentiate just the projected focus distance, without tracing a pupil.
+// Use both sides when available, and the inward side at a variable bound.
+function focusSlope(x:number, sample:(a:number)=>any[]|undefined, i:number, base:number,
+    accepts:(rows:any[],a:number)=>boolean) {
+  const h=Math.max(1,Math.abs(x))*1e-6;
+  const gap=(d:number)=>{
+    const a=x+d, q=sample(a);
+    if (!q || focusGapIndex(q)!==i || !accepts(q,a)) return NaN;
+    return Number(q[i].thickness);
+  };
+  const lo=gap(-h), hi=gap(h);
+  if (Number.isFinite(lo) && Number.isFinite(hi)) return (hi-lo)/(2*h);
+  const delta=Number.isFinite(hi)?h:-h, first=delta>0?hi:lo;
+  if (!Number.isFinite(first)) return NaN;
+  const second=gap(2*delta);
+  return Number.isFinite(second) ? (4*(first-base)-(second-base))/(2*delta) : (first-base)/delta;
+}
+
 // Check each projection before connecting the derivative columns. Radius
 // cells are in mm, but the graph kernel differentiates c = 1/R in mm^-1.
 export function surfaceColumns(variables: Variable[], x: number[], rows: any[], config: string,
   project:(point:number[])=>Design|null) {
-  if (!x.length || x.length!==variables.length || x.length>128 ||
-      rows.some(r=>r.__commandStop || r.__cooptActualThickness!=null ||
-        Object.values(r.lensCellControls??{}).some((c:any)=>c.mode==='S'))) return null;
-  const names:string[]=[], factors:number[]=[];
+  const focus=focusGapIndex(rows);
+  if (!x.length || x.length!==variables.length || x.length+(focus>=0?1:0)>128 ||
+      rows.some((r,i)=>r.__commandStop || r.__cooptActualThickness!=null ||
+        Object.entries(r.lensCellControls??{}).some(([field,c]:[string,any])=>
+          c.mode==='S' && !(i===focus && field==='thickness')))) return null;
+  const names:string[]=[], factors:number[]=[], slopes:number[]=[];
   for (const [col,v] of variables.entries()) {
     const candidate=(a:number)=>{
       const point=x.slice();
@@ -79,10 +112,12 @@ export function surfaceColumns(variables: Variable[], x: number[], rows: any[], 
       return project(point);
     };
     let name:string, factor=1;
+    let readValue:(q:any[])=>number;
     if (v.key.startsWith('shape/')) {
       name=decodeURIComponent(v.key.slice(6));
       const settings={optimization:{variables:[{id:name}]}};
       const match=(rs:any[])=>rs.flatMap((r,i)=>Array.from(surfaceVariables(r,i,settings)));
+      readValue=q=>match(q)[0]?.value;
       const [binding]=match(rows);
       if (!binding || Math.abs(binding.value-x[col])>1e-10*Math.max(1,Math.abs(x[col]))) return null;
       const step=1e-6*Math.max(1,Math.abs(x[col]));
@@ -95,9 +130,11 @@ export function surfaceColumns(variables: Variable[], x: number[], rows: any[], 
       });
       if (!direct) return null;
     } else {
-      const key=projectedKeys([v],[x[col]],rows,config,([a])=>candidate(a),surfaceCells)?.[0];
+      const key=projectedKeys([v],[x[col]],rows,config,([a])=>candidate(a),surfaceCells,focus)?.[0];
       if (key==null) return null;
       const index=Math.floor(key/surfaceCells.length), row=rows[index], id=surfaceKey(row,index);
+      if (index===focus && v.key==='thickness') return null;
+      readValue=q=>q[index]?.[v.key];
       if (['radius','radiusX','radiusY'].includes(v.key)) {
         if (newShape(row) || !x[col]) return null;
         const type=String(row.surfType).toLowerCase();
@@ -115,11 +152,41 @@ export function surfaceColumns(variables: Variable[], x: number[], rows: any[], 
       else if (v.key==='semidia' && isStopRow(row) && row.__cooptActualSemidia==null) name='pupil.radius';
       else return null;
     }
+    if (focus>=0) {
+      const eps=Math.max(1,Math.abs(x[col]))*1e-12;
+      const d=focusSlope(x[col],a=>candidate(a)?.[config],focus,Number(rows[focus].thickness),
+        (q,a)=>Math.abs(Number(readValue(q))-a)<=eps);
+      if (!Number.isFinite(d)) return null;
+      slopes.push(d);
+    }
     if (names.includes(name)) return null;
     names.push(name);
     factors.push(factor);
   }
+  if (focus>=0) {
+    const gap=surfaceKey(rows[focus],focus)+'.gap';
+    if (names.includes(gap)) return null;
+    names.push(gap);
+    return {names,factors,slopes};
+  }
   return {names,factors};
+}
+
+// The Rust kernel returns partials for independent surface parameters. Pull
+// back the gradient and packed lower triangle through c=1/R and the focus solve.
+function projectSpot(r:Operand, plan:NonNullable<ReturnType<typeof surfaceColumns>>) {
+  const {factors,slopes}=plan, n=factors.length;
+  const gradient=factors.map((f,j)=>f*r.gradient[j]+(slopes?slopes[j]*r.gradient[n]:0));
+  const source=r.normal;
+  if (!source || source.length!==plan.names.length*(plan.names.length+1)/2) return {value:r.value,gradient};
+  const normal:number[]=[];
+  const last=n*(n+1)/2;
+  for (let i=0;i<n;i++) for (let j=0;j<=i;j++) {
+    const base=factors[i]*factors[j]*source[normal.length];
+    normal.push(slopes ? base+factors[i]*slopes[j]*source[last+i]
+      +slopes[i]*factors[j]*source[last+j]+slopes[i]*slopes[j]*source[last+n] : base);
+  }
+  return {value:r.value,gradient,normal};
 }
 
 // Assemble the same weighted residuals as SQP. Verify the nominal result
@@ -164,15 +231,7 @@ export async function spotJacobian({vars,x,config,project,items,groups,pool,edit
     }
     const measure=async(item:Item)=>{
       const r=await editor.surfaceSpotGradient({...item.req,configId:config},rows,plan.names,pool);
-      if (r?.gradient) {
-        const factors=plan.factors;
-        const normal=r.normal?.slice();
-        if (normal) {
-          let k=0;
-          for (let i=0;i<n;i++) for (let j=0;j<=i;j++) normal[k++]*=factors[i]*factors[j];
-        }
-        values.set(item,{value:r.value,gradient:factors.map((factor,j)=>factor*r.gradient[j]),normal});
-      }
+      if (r?.gradient) values.set(item,projectSpot(r,plan));
     };
     const spots=groups.flatMap(group=>group.map(e=>e.item)).filter(active);
     if (pool) {

@@ -6,7 +6,7 @@ test.use({locale:'ja-JP'});
 const samples = [
   {name:'JPA1981042208_ex1.json', count:3, max:21.633},
   {name:'Cooke Triplet Start.json', count:1, max:21.633},
-  {name:'Double Gauss Optimization Start.json', count:1, max:21.633, heights:[0,2,4,6,8,10,12,21.633]},
+  {name:'Double Gauss Optimization Start.json', count:1, max:21.633},
   {name:'WO2023090050A1_NIKKOR_Z_28-400mm_f4-8_VR_Estimated.json', count:3, max:21.633},
   {name:'US3834556_RETROFUCUS WIDE-ANGLE LENS SYSTEM_1／3.5.json', count:1, max:1.0037071704864502},
 ];
@@ -17,7 +17,7 @@ test('published samples load sequentially, retain eight image heights and round-
   await page.waitForFunction(()=>window.getWASMSystem?.()?.isWASMReady && typeof window.__loadAllDataObjectIntoApp==='function');
   const bar=page.getByRole('menubar'), menu=page.getByRole('menu');
   const development=await page.locator('script[src*="@vite/client"]').count();
-  for(const {name,count,max,heights} of samples){
+  for(const {name,count,max} of samples){
     await bar.getByRole('button',{name:'ファイル',exact:true}).click();
     await menu.getByRole('button',{name:/^サンプル/}).click();
     if(!development) {
@@ -33,6 +33,9 @@ test('published samples load sequentially, retain eight image heights and round-
       const c = await page.evaluate(()=>window.loadSystemConfigurations().configurations[0]);
       expect(c.name).toBe('Double Gauss Optimization Start');
       expect(c.opticalSubsystems[0].name).toBe('Double Gauss 50 mm F/2.8');
+      const last=c.opticalSubsystems[0].rows[11];
+      expect(last.lensCellControls.thickness).toEqual({mode:'S',kind:'focus'});
+      expect(Number(last.thickness)).toBeCloseTo(19.72779559124,9);
     }
     const fields=await page.evaluate(()=>{
       const w=window as any;
@@ -44,7 +47,7 @@ test('published samples load sequentially, retain eight image heights and round-
         expect(r.position).toBe('ImageHeight');
         expect(r.enabled).not.toBe(false);
         expect(Number(r.xHeightAngle)).toBe(0);
-        expect(Number(r.yHeightAngle)).toBeCloseTo(heights?.[i]??max*i/7,8);
+        expect(Number(r.yHeightAngle)).toBeCloseTo(max*i/7,8);
       }
     }
   }

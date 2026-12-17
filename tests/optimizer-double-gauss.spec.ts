@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 
 // Keep the unclipped regression and the wide-field vignetted starting point separate.
-for (const wide of [false,true]) test('Double Gauss F/'+(wide?'2.8':'4.6')+' · 22 variables, 24 field/wavelength pairs, KKT-SQP', async ({ page }, info) => {
+for (const wide of [false,true]) test('Double Gauss F/'+(wide?'2.8':'4.6')+' · '+(wide?21:22)+' variables, 24 field/wavelength pairs, KKT-SQP', async ({ page }, info) => {
   test.setTimeout(190_000);
   const name = 'Double Gauss Optimization Start.json';
   const model = JSON.parse(readFileSync(wide ? 'Examples/' + name : 'tests/fixtures/double-gauss-f46.json', 'utf8'));
@@ -52,7 +52,7 @@ for (const wide of [false,true]) test('Double Gauss F/'+(wide?'2.8':'4.6')+' · 
   expect(profile.compute.adJacobianCalls).toBeGreaterThan(0);
   expect(profile.compute.adFallbacks).toBe(0);
   expect(profile.compute.adSpotRows).toBe(24 * profile.compute.adJacobianCalls);
-  expect(profile.counts.kktAdColumns).toBe(22 * profile.compute.adJacobianCalls);
+  expect(profile.counts.kktAdColumns).toBe((wide?21:22) * profile.compute.adJacobianCalls);
   expect(profile.counts.kktDirectLimitTrials).toBeGreaterThan(0);
   expect(profile.strictConditions.filter((r: any) => r.operand === 'SPOT_SIZE_ANNULAR')).toHaveLength(24);
   const metric = (list: any[], name: string) => Number(list.find(r => r.operand === name).current);
@@ -64,10 +64,14 @@ for (const wide of [false,true]) test('Double Gauss F/'+(wide?'2.8':'4.6')+' · 
     // and selection scores the sum of all positive excesses.
     const values = (list:any[]) => list.map(r=>Number(r.current));
     const initial = values(out.before), final = values(out.after);
+    const solved=out.rows[11];
+    expect(solved.lensCellControls.thickness).toEqual({mode:'S',kind:'focus'});
+    expect(Number(solved.thickness)).not.toBeCloseTo(19.72779559124,5);
+    for (const [i,f] of model.object.entries()) expect(f.yHeightAngle).toBeCloseTo(i*21.633/7,12);
     expect(final).toHaveLength(24);
     expect(out.grid).toHaveLength(3);
     expect([...initial,...final,...values(out.grid)].every(v=>Number.isFinite(v) && v>0 && v<500)).toBe(true);
-    expect(Math.max(...initial)).toBeCloseTo(161.58040034, 4);
+    expect(Math.max(...initial)).toBeCloseTo(125.35540852, 4);
     expect(Math.max(...initial)).toBeCloseTo(metric(out.start,'SPOT_SIZE_ANNULAR'),5);
     expect(Math.max(...final)).toBeCloseTo(score,5);
     const excess = (samples:number[]) => samples.reduce((s,v)=>s+Math.max(0,v-10),0);
@@ -127,7 +131,7 @@ test.describe('Blocked spot reference', () => {
         await expect(cell).toHaveAttribute('title',/視野 8.*S1/);
         await expect(matrix.locator('td').last()).toHaveAttribute('title',/波長 3.*S1/);
       } else {
-        await expect(cell).toHaveText('161.580400');
+        await expect(cell).toHaveText('125.355409');
         await expect(cell).not.toHaveAttribute('title',/S1/);
         await expect(matrix).not.toContainText('FAIL');
       }

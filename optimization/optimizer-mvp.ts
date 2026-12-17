@@ -3161,8 +3161,8 @@ function getPrimaryWavelengthForOptimization() {
   return 0.5875618;
 }
 
-function projectedPrescription(groups) {
-  const config = { opticalSubsystems: groups };
+function projectedPrescription(groups, source = undefined) {
+  const config = { opticalSubsystems: groups, source };
   resolvePickups(config);
   return { rows: primaryTraceRows(config) ?? [], issues: [] };
 }
@@ -3390,7 +3390,7 @@ function restoreBestSnapshotAndPersist({
       const activeId = String(jointState?.activeConfigId ?? '').trim();
       if (activeId) {
         const ab = restoredGroupsByConfigId ? restoredGroupsByConfigId[activeId] : null;
-        if (Array.isArray(ab)) updateActivePrescriptionOverride(ab);
+        if (Array.isArray(ab)) updateActivePrescriptionOverride(ab,configsById?.[activeId]?.source);
       }
     } catch (_) {}
 
@@ -3560,9 +3560,9 @@ function enumerateJointVariables({
   return { numeric, categoricalMaterial, errors };
 }
 
-function updateActivePrescriptionOverride(activeBlocks) {
+function updateActivePrescriptionOverride(activeBlocks, source = undefined) {
   try {
-    const expanded = projectedPrescription(activeBlocks);
+    const expanded = projectedPrescription(activeBlocks, source);
     const rows = (expanded && Array.isArray(expanded.rows)) ? expanded.rows : null;
     if (typeof globalThis !== 'undefined') {
       globalThis.__cooptOpticalSystemRowsOverride = rows;
@@ -3573,7 +3573,7 @@ function updateActivePrescriptionOverride(activeBlocks) {
     } catch (_) {}
   }
 }
-function setJointDesignVariableValue({ groupsByConfigId, assemblyByConfigId, targetConfigIds, activeConfigId }, jointVariableId, newValue) {
+function setJointDesignVariableValue({ groupsByConfigId, assemblyByConfigId, targetConfigIds, activeConfigId, configsById = undefined }, jointVariableId, newValue) {
   const { configId, baseId } = parseJointVariableId(jointVariableId);
   const activeId = String(activeConfigId ?? '').trim();
   const ids = Array.isArray(targetConfigIds) ? targetConfigIds.map(id => String(id)) : [];
@@ -3630,7 +3630,7 @@ function setJointDesignVariableValue({ groupsByConfigId, assemblyByConfigId, tar
 
     if (ok) okAny = true;
     if (cid === activeId) {
-      updateActivePrescriptionOverride(blocks);
+      updateActivePrescriptionOverride(blocks,configsById?.[cid]?.source);
     }
   }
   return okAny;
@@ -7001,7 +7001,7 @@ export async function runOptimizationMVP(options = {}) {
   try {
     if (activeConfigId !== null && activeConfigId !== undefined) {
       const ab = groupsByConfigId[String(activeConfigId)];
-      if (Array.isArray(ab)) updateActivePrescriptionOverride(ab);
+      if (Array.isArray(ab)) updateActivePrescriptionOverride(ab,configsById?.[String(activeConfigId)]?.source);
     }
   } catch (_) {}
 
@@ -7042,6 +7042,7 @@ export async function runOptimizationMVP(options = {}) {
   }
 
   const jointState = {
+    configsById,
     groupsByConfigId,
     assemblyByConfigId,
     baselineGroupsByConfigId: snapshotGroupsByConfigId(groupsByConfigId),
@@ -7823,7 +7824,7 @@ export async function runOptimizationMVP(options = {}) {
               const blocks = (groupsByConfigId && cfgId) ? groupsByConfigId[cfgId] : null;
               let rows = null;
               if (Array.isArray(blocks)) {
-                const expanded = projectedPrescription(blocks);
+                const expanded = projectedPrescription(blocks,configsById[cfgId]?.source);
                 rows = (expanded && Array.isArray(expanded.rows)) ? expanded.rows : null;
               }
               __rowsByCfg.set(cfgId, rows);
@@ -8130,7 +8131,7 @@ export async function runOptimizationMVP(options = {}) {
 
     try {
       const ab = groupsByConfigId[String(activeConfigId)];
-      if (Array.isArray(ab)) updateActivePrescriptionOverride(ab);
+      if (Array.isArray(ab)) updateActivePrescriptionOverride(ab,configsById?.[String(activeConfigId)]?.source);
     } catch (_) {}
     const initial = await evaluateBoxStart(evalResidualsNowProfiled, state => state.cost);
     const initialEval = (initial && initial.composite) ? initial.composite : evalCompositeFromRequirementsProfiled();
@@ -9680,7 +9681,9 @@ export async function runOptimizationMVP(options = {}) {
             groupsByConfigId: candidateGroupsByConfigId,
             assemblyByConfigId: snapshotAssemblyByConfigId(assemblyByConfigId),
             targetConfigIds,
-            activeConfigId,
+            // Never install a partly updated trial in the active editor. Resolve
+            // pickups and the paraxial image distance once after all V cells.
+            activeConfigId:null,
           };
           for (let index = 0; index < varIds.length && index < candidateX.length; index++) {
             setJointDesignVariableValue(candidateState, varIds[index], candidateX[index]);
@@ -9688,7 +9691,7 @@ export async function runOptimizationMVP(options = {}) {
           const rowsByConfig: Record<string, any[]> = {};
           for (const configId of targetConfigIds) {
             const configBlocks = candidateGroupsByConfigId[String(configId)];
-            const expanded = projectedPrescription(configBlocks);
+            const expanded = projectedPrescription(configBlocks,configsById[String(configId)]?.source);
             if (!Array.isArray(expanded?.rows)) return null;
             rowsByConfig[String(configId)] = expanded.rows;
           }
@@ -12090,7 +12093,7 @@ export async function runOptimizationMVP(options = {}) {
               try {
                 const activeId = String(jointState?.activeConfigId ?? activeConfigId ?? '').trim();
                 const activeBlocks = activeId && groupsByConfigId ? groupsByConfigId[activeId] : null;
-                if (Array.isArray(activeBlocks)) updateActivePrescriptionOverride(activeBlocks);
+                if (Array.isArray(activeBlocks)) updateActivePrescriptionOverride(activeBlocks,configsById[activeId]?.source);
               } catch (_) {}
             } else if (!applyXToDesignState(bestX)) {
               return sourceEval || null;

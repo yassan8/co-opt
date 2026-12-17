@@ -82,3 +82,41 @@ test('invalid derivatives are never accepted as zero gradients',async()=>{
   assert.equal(attempts.rayonWorkers,0);
   assert.equal(attempts.cudaUsed,false);
 });
+
+test('the last paraxial gap follows both a bounded radius and an independent spacing in the spot gradient and normal',async()=>{
+  const gap=(r,d)=>18+0.2*(r-20)-0.4*(d-3)+0.01*(r-20)**2;
+  const project=([radius,d])=>{
+    const r=Math.max(20,radius);
+    return {A:[
+      {...row(Infinity),id:0,'object type':'Object'},
+      {...row(r),id:1,thickness:d},
+      {...row(-40),id:2,thickness:gap(r,d),lensCellControls:{thickness:{mode:'S',kind:'focus'}}},
+      {...row(Infinity),id:3,'object type':'Image'}
+    ]};
+  };
+  const spot={req:{operand:'SPOT_SIZE_ANNULAR',enabled:true,op:'<=',target:0}};
+  const input={vars:[variable,{id:'d',key:'thickness'}],x:[20,3],config:'A',project,items:[spot],groups:[[{item:spot}]],
+    pool:null,limit:()=>false,r0:[8],steps:()=>[1e-5,1e-5],editor:{
+      usesSurfaceSpot:()=>true,
+      surfaceSpotGradient(_,rows,names) {
+        assert.deepEqual(names,['S1.base.c','S1.gap','S2.gap']);
+        return {value:8,gradient:[-80,1,3],normal:[5,1,6,2,-1,7]};
+      },
+    }};
+  const out=await spotJacobian(input);
+  const close=(v,e)=>assert.ok(Math.abs(v-e)<1e-7,v+' vs '+e);
+  close(out.jacobian[0][0],0.8);
+  close(out.jacobian[0][1],-0.2);
+  const A=[[-1/400,0],[0,1],[.2,-.4]],N=[[5,1,2],[1,6,-1],[2,-1,7]];
+  for(let i=0;i<2;i++)for(let j=0;j<2;j++){
+    let v=0;
+    for(let k=0;k<3;k++)for(let l=0;l<3;l++)v+=A[k][i]*N[k][l]*A[l][j];
+    close(out.normal[i][j],v);
+  }
+  const coupled=point=>{
+    const obj=project(point);
+    obj.A[1].lensCellControls={thickness:{mode:'S',kind:'pickup'}};
+    return obj;
+  };
+  assert.equal((await spotJacobian({...input,project:coupled})).reason,'surface-variables');
+});
