@@ -92,7 +92,11 @@ async function checkSheets(page:Page,panel:Locator,n:number){
   for(const [i,file] of names.entries())check(await archive.file(file)!.async('nodebuffer'),i);
   if(n===2){
     const preview=panel.getByLabel('プレビューのページ');
-    await preview.selectOption('2');
+    const next=preview.getByRole('button',{name:'次のページ'});
+    await next.click();
+    await next.click();
+    await expect(preview).toContainText('3 / 3');
+    await expect(next).toBeDisabled();
     await expect(panel.locator('.ld-scroll svg')).toContainText('S2 左面（接合面）');
     await open();
     await layout.selectOption('current');
@@ -104,6 +108,7 @@ async function checkSheets(page:Page,panel:Locator,n:number){
     await expect(layout).toHaveCount(0);
     check(await download(prefix+'.dxf'),0);
     await panel.getByLabel('単体図も出力').check();
+    await expect(preview).toContainText('1 / 3');
   }
 }
 
@@ -121,10 +126,28 @@ for(const n of [1,2,3]){
     if(n>1){
       await expect(panel.getByLabel('単体図も出力')).toBeChecked();
       await panel.getByLabel('接合剤').fill('未選定');
-      await expect(panel.getByLabel('プレビューのページ').locator('option')).toHaveCount(n+1);
-      await panel.getByLabel('プレビューのページ').selectOption('2');
-      await expect(svg).toContainText('R 36 CC');
-      await panel.getByLabel('プレビューのページ').selectOption('0');
+      const nav=panel.getByRole('group',{name:'プレビューのページ'});
+      const prev=nav.getByRole('button',{name:'前のページ'}),next=nav.getByRole('button',{name:'次のページ'});
+      await expect(prev).toBeDisabled();
+      await expect(nav).toContainText('1 / '+(n+1));
+      await expect(nav).toContainText('組立図');
+      await expect(panel.getByLabel('表示倍率')).toHaveValue('-1');
+      for(let i=1;i<=n;i++) {
+        await next.click();
+        await expect(nav).toContainText((i+1)+' / '+(n+1));
+        await expect(nav).toContainText('P'+i+' '+(i===2?'N-F2':'N-BK7')+' S'+i+'–S'+(i+1));
+        await expect(svg).toContainText('S'+i+' 左面'+(i>1?'（接合面）':''));
+        if(i===2)await expect(svg).toContainText('R 36 CC');
+        const room=await panel.locator('.ld-scroll').evaluate(el=>({
+          x:el.scrollWidth-el.clientWidth, y:el.scrollHeight-el.clientHeight,
+        }));
+        expect(room).toEqual({x:0,y:0});
+      }
+      await expect(next).toBeDisabled();
+      for(let i=n;i>0;i--)await prev.click();
+      await expect(prev).toBeDisabled();
+      await expect(svg).toContainText('R 36 CX/CC');
+      await expect(panel.getByLabel('接合剤')).toHaveValue('未選定');
     }
     await panel.getByLabel('外径 (mm)',{exact:true}).fill('18');
     await panel.getByLabel('図名').fill(n===1?'単レンズ　検討用':n+'枚接合レンズ　検討用');
@@ -192,6 +215,7 @@ for(const n of [1,2,3]){
       const choice=panel.locator('.ld-choice select');
       await expect(choice.locator('option')).toHaveCount(3);
       await choice.selectOption({index:1});
+      await expect(panel.getByRole('group',{name:'プレビューのページ'})).toHaveCount(0);
       await expect(svg).toContainText('N-F2');
       await expect(svg).not.toContainText('EX-01');
     }

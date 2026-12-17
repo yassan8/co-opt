@@ -10,7 +10,7 @@ import './drawing.css';
 
 function Preview({sheet, zoom}:{sheet:Sheet; zoom:number}) {
   return <svg role="img" aria-label={sheet.name} viewBox="0 0 297 210" width="297mm" height="210mm"
-    style={{width:zoom?zoom+'%':'100%'}} xmlns="http://www.w3.org/2000/svg">
+    style={{width:zoom<0?undefined:(zoom||100)+'%'}} xmlns="http://www.w3.org/2000/svg">
     <g stroke="black" fill="none">{sheet.lines.map(({points,stroke,dash,solid},i)=>
       <polyline key={i} points={points.map(p=>p.join(',')).join(' ')} strokeWidth={stroke}
         strokeDasharray={dash?.join(' ')} fill={solid?'black':'none'}/>)}</g>
@@ -18,6 +18,24 @@ function Preview({sheet, zoom}:{sheet:Sheet; zoom:number}) {
       <text key={i} transform={`translate(${l.x},${l.y}) rotate(${l.vertical?-90:0})`} y={.34*l.size}
         fontSize={l.size} textAnchor={l.align}>{l.text}</text>)}</g>
   </svg>;
+}
+
+function SheetNavigation({lens,index,count,turn}:{lens:Lens;index:number;count:number;turn:(page:number)=>void}) {
+  const t=useLabel();
+  const previous=t('前のページ','Previous page'), next=t('次のページ','Next page');
+  const label=index
+    ? 'P'+index+'　'+lens.materials[index-1]+'　S'+lens.numbers[index-1]+'–S'+lens.numbers[index]
+    : t('組立図','Assembly')+'　'+faceSpan(lens);
+  return <div className="ld-pages" role="group" aria-label={t('プレビューのページ','Preview page')}>
+    <button type="button" aria-label={previous} title={previous} disabled={index===0} onClick={()=>turn(index-1)}>
+      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 3 5.5 8l5 5"/></svg>
+    </button>
+    <span className="ld-page-count">{index+1} / {count}</span>
+    <button type="button" aria-label={next} title={next} disabled={index===count-1} onClick={()=>turn(index+1)}>
+      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="m5.5 3 5 5-5 5"/></svg>
+    </button>
+    <span className="ld-page-name" aria-live="polite" title={label}>{label}</span>
+  </div>;
 }
 
 function DxfMenu({disabled,preparing,rotational,count,page,onExport}:{
@@ -80,7 +98,7 @@ function DxfMenu({disabled,preparing,rotational,count,page,onExport}:{
 function Editor({lens}:{lens:Lens}) {
   const t=useLabel(), language=t('ja','en');
   const [o,set]=useState(()=>defaultOptions(lens));
-  const [page,turn]=useState(0),[zoom,zoomTo]=useState(0),[face,selectFace]=useState(0);
+  const [page,turn]=useState(0),[zoom,zoomTo]=useState(-1),[face,selectFace]=useState(0);
   const [saving,save]=useState<'pdf'|'dxf'|null>(null),[fileError,warn]=useState('');
   const [reply,update]=useState<{data?:Drawing;error?:string;key:object}>();
   const key=useMemo(()=>({lens,od:o.od}),[lens,o.od,language]);
@@ -100,7 +118,8 @@ function Editor({lens}:{lens:Lens}) {
     try{return {sheets:buildSheets(r.data,o,t),error:''};}
     catch(e){return {sheets:[] as Sheet[],error:(e as Error).message};}
   },[r,o,language]);
-  const idx=Math.max(0,Math.min(page,sheets.length-1));
+  const count=o.parts&&lens.materials.length>1?lens.materials.length+1:1;
+  const idx=Math.max(0,Math.min(page,count-1));
   const report=executionReport('sagMap',error?'failed':r?.data?'completed':'running',r?.data?[{
     stage:'Surface sag',engine:r.data.backend,webWorkersObserved:r.data.workers,
   }]:[]);
@@ -127,12 +146,9 @@ function Editor({lens}:{lens:Lens}) {
     <div className="ld-toolbar">
       {assembled&&<label><input type="checkbox" checked={o.parts} onChange={e=>{change({parts:e.target.checked});turn(0);}}/>
         {t('単体図も出力','Include part sheets')}</label>}
-      {sheets.length>1&&<select aria-label={t('プレビューのページ','Preview page')} value={idx} onChange={e=>turn(Number(e.target.value))}>
-        {sheets.map((s,i)=><option key={i} value={i}>
-          {i+1} / {sheets.length}　{i?'P'+i+'　'+lens.materials[i-1]+'　S'+lens.numbers[i-1]+'–S'+lens.numbers[i]:s.name}
-        </option>)}
-      </select>}
+      {count>1&&<SheetNavigation lens={lens} index={idx} count={count} turn={turn}/>}
       <select aria-label={t('表示倍率','Zoom')} value={zoom} onChange={e=>zoomTo(Number(e.target.value))}>
+        <option value={-1}>{t('用紙全体','Fit page')}</option>
         {[0,125,150,200,300].map(v=><option value={v} key={v}>{v?v+'%':t('幅に合わせる','Fit width')}</option>)}
       </select>
       <div className="ld-output">
@@ -172,9 +188,9 @@ function Editor({lens}:{lens:Lens}) {
         <p>{t('寸法はmm。空欄は未指定です。公差に正の数だけを入力すると±を付けます。入力値はこの図面だけに使います。',
           'In mm. Blank fields are unspecified. Unsigned tolerances are symmetric. Entries apply only to this drawing.')}</p>
       </div>
-      <div className="ld-scroll">
+      <div key={idx} className="ld-scroll">
         {(fileError||error)&&<p role="alert">{fileError||error}</p>}
-        {sheets[idx]&&<Preview sheet={sheets[idx]} zoom={zoom}/>}
+        {sheets[idx]&&<div className={zoom<0?'ld-fit':''}><Preview sheet={sheets[idx]} zoom={zoom}/></div>}
         {!r&&<p role="status">{t('断面を計算中…','Computing profiles…')}</p>}
       </div>
     </div>

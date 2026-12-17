@@ -37,6 +37,21 @@
 }
 .lens-print-pane .ld-choice, .ld-toolbar { padding:6px 8px; border-bottom:1px solid var(--edge); }
 .lens-print-pane .ld-choice select { flex:1; max-width:460px; }
+.ld-pages {
+  display:grid;
+  grid-template-columns:28px 43px 28px minmax(0,1fr);
+  gap:2px;
+  align-items:center;
+  width:244px;
+  max-width:100%;
+}
+.ld-pages .ld-page-count { font-variant-numeric:tabular-nums; text-align:center; white-space:nowrap; }
+.ld-pages .ld-page-name { margin-inline-start:5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.lens-print-pane .ld-pages button {
+  display:grid; place-items:center; padding:0; height:27px; cursor:pointer;
+}
+.ld-pages svg { stroke:currentColor; stroke-width:1.7; stroke-linejoin:round; stroke-linecap:round; fill:none; }
+.lens-print-pane .ld-pages button:is(:hover,:focus-visible):enabled { background:var(--strip); border-color:var(--ui-link,#0d5dbc); }
 .lens-print-pane button.ld-pdf { background:var(--ui-link,#0d5dbc); border-color:transparent; color:white; padding:3px 12px; font-weight:600; cursor:pointer; }
 .ld-output { display:flex; align-items:center; gap:6px; margin-inline-start:auto; position:relative; }
 .lens-print-pane .ld-dxf { display:flex; gap:6px; align-items:center; cursor:pointer; font-weight:600; }
@@ -70,6 +85,8 @@
 .ld-fields p { color:var(--ui-dim,#53657a); }
 .ld-scroll { overflow:auto; background:var(--strip); padding:10px; }
 .ld-scroll svg { display:block; background:white; border:1px solid var(--edge); height:auto; }
+.ld-fit { container-type:size; display:grid; place-items:center; width:100%; height:100%; }
+.ld-scroll .ld-fit svg { width:min(100%,calc(100cqh * 297 / 210)); min-width:0; max-height:100%; }
 .ld-scroll svg text { font-family:DrawingBIZ,'BIZ UDGothic',monospace; fill:black; font-weight:400; }
 .ld-scroll [role=alert] { color:var(--ui-error,#a52e20); }
 @container sheet (max-width:810px) {
@@ -81,4 +98,10 @@
   .lens-print-pane { grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto auto minmax(180px,1fr); }
   .ld-body { grid-row:4; }
   .ld-toolbar { justify-content:flex-start; }
+}
+@container sheet (max-width:540px) {
+  .ld-body { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,3fr) minmax(64px,2fr); }
+  .ld-scroll { grid-row:1; padding:5px; }
+  .ld-fields { border-right:0; border-top:1px solid var(--edge); }
+  .ld-pages { order:-1; }
 }

@@ -1,7 +1,8 @@
 <h1>Lens drawing</h1>
 <h2 id="parts">Choose an element or a cemented group</h2>
 <p>Open Analysis → Lens drawing. Each interval with glass after the first surface forms an element. A continuous run of glass sharing interfaces is also offered as a possible assembly. An air row separates the parts even at zero thickness.</p>
-<p>For groups of two to five elements, Include part sheets is on by default. A doublet has three sheets (assembly, P1 and P2). A triplet has four. Check the glass and surface numbers in the preview. Clear the checkbox to export only the assembly.</p>
+<p>For groups of two to five elements, Include part sheets is on by default. A doublet has three sheets (assembly, P1 and P2). A triplet has four. Clear the checkbox to export only the assembly.</p>
+<p>Use ‹ and › above the preview to change sheets. For a doublet, 1 / 3 is the assembly, 2 / 3 is P1 and 3 / 3 is P2. Each part shows its glass and surface numbers. Fit page shows the entire sheet. When zoomed in, scrolling moves within the current sheet.</p>
 <p>The assembly assumes shared surfaces with zero cement thickness. Check the selected group and bonding method before use.</p>
 <h2 id="dimensions">Enter drawing data</h2>
 <p>Dimensions are in mm. Each φe is a clear diameter. Without an outside diameter (OD), the largest clear diameter is marked as provisional. Enter the mechanical OD if known. An invalid sag sample or intersecting profiles at the checked heights blocks export. Edge thickness is axial thickness at the lower rim before bevel.</p>
@@ -11,7 +12,7 @@
 <p>Under Export DXF, choose Sheets and Lettering, then Drawing with dimensions and tables. By default a cemented group downloads as a ZIP archive. Extract the archive to open the assembly (<code>-assembly</code>) and each part (<code>-P1</code>, <code>-P2</code> and so on) as separate DXF files. A singlet saves directly as a DXF.</p>
 <p>For a single part, select its preview page and choose Current sheet. Choose the side-by-side option to place all sheets in one file.</p>
 <figure>
-<img src="../images/en-lens-drawing-0-eca2af000d71.png" loading="lazy" alt="DXF export choices for the front cemented pair of the double Gauss sample">
+<img src="../images/en-lens-drawing-0-14b5a972068a.png" loading="lazy" alt="DXF export choices for the front cemented pair of the double Gauss sample">
 <figcaption>The front doublet from Double Gauss Optimization Start with a 26 mm outside diameter. The assembly spans S3 to S5. S4 is the right side of P1 (S3 to S4) and the left side of P2 (S4 to S5). Tolerances are unspecified.</figcaption>
 </figure>
 <ul>
