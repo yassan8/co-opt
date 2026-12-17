@@ -677,6 +677,9 @@ export function setActiveConfiguration(configId: number | string): boolean {
 
 // 現在のテーブルデータをアクティブなConfigurationに保存
 export function saveCurrentToActiveConfiguration(options: SaveConfigurationOptions = {}): void {
+  // Loading stores the incoming project before replacing the editor tables.
+  // An autosave here would copy the previous lens, fields and sources into it.
+  if (w.__cooptFileLoadInProgress) return;
   cfgLog('🔵 [Configuration] Saving current table data to active configuration...');
   
   let systemConfig = loadSystemConfigurations();

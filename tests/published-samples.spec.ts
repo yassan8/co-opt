@@ -15,6 +15,23 @@ test('published samples load sequentially, retain eight image heights and round-
   page.on('dialog',d=>d.accept());
   await page.goto('./',{waitUntil:'domcontentloaded'});
   await page.waitForFunction(()=>window.getWASMSystem?.()?.isWASMReady && typeof window.__loadAllDataObjectIntoApp==='function');
+  await page.evaluate(()=>{
+    const w=window as any;
+    // Invoke the real autosave action between saving the new project and
+    // swapping the visible tables. Do not rely on the five-second timer.
+    w.testedMidLoadSave=false;
+    window.addEventListener('coopt:loaded-file-updated',()=>{
+      if(!w.__cooptFileLoadInProgress)return;
+      const loaded=w.loadSystemConfigurations().configurations[0];
+      const previous=w.getObjectRows(w.tableObject);
+      const oldHeight=Number(previous?.at(-1)?.yHeightAngle);
+      const newHeight=Number(loaded.object.at(-1).yHeightAngle);
+      if(oldHeight===21.633 && newHeight<2) {
+        w.ConfigurationManager.saveCurrentToActiveConfiguration();
+        w.testedMidLoadSave=true;
+      }
+    });
+  });
   const bar=page.getByRole('menubar'), menu=page.getByRole('menu');
   const development=await page.locator('script[src*="@vite/client"]').count();
   for(const {name,count,max} of samples){
@@ -59,6 +76,7 @@ test('published samples load sequentially, retain eight image heights and round-
     }
   }
 
+  expect(await page.evaluate(()=>(window as any).testedMidLoadSave)).toBe(true);
   const saved=await exportProject(page);
   const c=saved.configurations.configurations[0], rows=c.opticalSubsystems[0].rows;
   expect(rows).toHaveLength(17);
